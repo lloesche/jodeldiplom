@@ -232,11 +232,13 @@ pub fn shown_path(state: &State) -> Option<&Path> {
     shown_song(state).map(|(path, _)| path.as_path())
 }
 
-/// The story's scenes of the song whose preparation shows, in order:
-/// the window makes their pictures ready.
-pub fn shown_scenes(state: &State) -> Vec<Arc<image::RgbaImage>> {
+/// The story's pictures of the song whose preparation shows, every tile
+/// [`StoryView`] can hold: its characters' portraits, then its scenes. The
+/// window makes them ready; a tile whose picture it has not is not drawn.
+pub fn shown_pictures(state: &State) -> Vec<Arc<image::RgbaImage>> {
     shown_song(state).map_or_else(Vec::new, |(_, s)| {
-        (s.story.scenes.iter())
+        (s.story.portraits.iter())
+            .chain(&s.story.scenes)
             .map(|s| Arc::clone(&s.picture))
             .collect()
     })

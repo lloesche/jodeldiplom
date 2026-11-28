@@ -321,14 +321,16 @@ fn a_rows_caption_follows_the_step_running() {
 
 /// The story's tiles on the cover are its characters' portraits (first) and
 /// its scenes: the grid holds the characters plus the scenes, each scene
-/// after the portraits.
+/// after the portraits; the window is given every tile's picture to make
+/// ready, the portraits' too.
 #[test]
 fn the_cover_s_tiles_are_the_characters_and_the_scenes() {
     let (mut state, path) = on_the_queue(1_000);
     working(&mut state, &path, Job::Story, true);
-    let picture = Arc::new(image::RgbaImage::new(2, 2));
-    for index in 0..2 {
-        let picture = Arc::clone(&picture);
+    let picture = || Arc::new(image::RgbaImage::new(2, 2));
+    let (portraits, scene) = ([picture(), picture()], picture());
+    for (index, picture) in portraits.iter().enumerate() {
+        let picture = Arc::clone(picture);
         heard(
             &mut state,
             &path,
@@ -345,7 +347,7 @@ fn the_cover_s_tiles_are_the_characters_and_the_scenes() {
         Heard::Story(Story::Scene {
             index: 0,
             of: 3,
-            picture,
+            picture: Arc::clone(&scene),
         }),
     );
     let Hero::Story(story) = PrepView::of(&state).unwrap().hero else {
@@ -354,6 +356,18 @@ fn the_cover_s_tiles_are_the_characters_and_the_scenes() {
     assert_eq!(story.of, 5, "two characters and three scenes");
     let tiles: Vec<usize> = story.scenes.iter().map(|t| t.0).collect();
     assert_eq!(tiles, [0, 1, 2], "the portraits, then the scene after them");
+    let ready = prep::shown_pictures(&state);
+    let expected = [&portraits[0], &portraits[1], &scene];
+    assert_eq!(ready.len(), expected.len());
+    for (made, want) in ready.iter().zip(expected) {
+        assert!(Arc::ptr_eq(made, want), "the portraits, then the scene");
+    }
+    for (index, tile, _) in &story.scenes {
+        assert!(
+            ready.iter().any(|p| Arc::ptr_eq(p, tile)),
+            "tile {index}'s picture is made ready"
+        );
+    }
 }
 
 /// While its story is made, the preparation view's card is the story built

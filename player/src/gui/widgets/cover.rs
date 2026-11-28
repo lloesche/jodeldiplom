@@ -115,15 +115,17 @@ impl<M> Widget<M, Theme, Renderer> for Loaded<'_> {
 
 /// The covers that show, each with the art fitted to its place, at the
 /// window's scale; the cover of the song whose preparation shows, fitted
-/// to the preparation view's card; and its story's scenes as drawn so far.
+/// to the preparation view's card; and its story's pictures as drawn so
+/// far.
 #[derive(Debug)]
 pub struct Covers {
     shown: Vec<Fitted>,
     /// The card's place (pixels), and the cover fitted to it.
     card: Option<((u32, u32), Option<Fitted>)>,
-    /// A story's scenes as drawn so far, each by its picture (held, so its
-    /// address is its own while it is a key).
-    scenes: Vec<(Arc<image::RgbaImage>, Handle)>,
+    /// A story's pictures as drawn so far (its portraits and its scenes),
+    /// each by its picture (held, so its address is its own while it is a
+    /// key).
+    pictures: Vec<(Arc<image::RgbaImage>, Handle)>,
     /// Pixels a point.
     scale: f32,
 }
@@ -133,7 +135,7 @@ impl Default for Covers {
         Covers {
             shown: Vec::new(),
             card: None,
-            scenes: Vec::new(),
+            pictures: Vec::new(),
             scale: 1.0,
         }
     }
@@ -192,9 +194,9 @@ impl Covers {
             },
             |f| self.size(f),
         );
-        // Each scene's picture as made ready for the GPU, by its picture.
+        // Each tile's picture as made ready for the GPU, by its picture.
         let handle = |picture: &Arc<image::RgbaImage>| {
-            (self.scenes.iter()).find_map(|(k, h)| Arc::ptr_eq(k, picture).then(|| h.clone()))
+            (self.pictures.iter()).find_map(|(k, h)| Arc::ptr_eq(k, picture).then(|| h.clone()))
         };
         let tiles = (story.scenes.iter())
             .filter_map(|(index, picture, shown)| {
@@ -216,18 +218,18 @@ impl Covers {
         )
     }
 
-    /// A story's `scenes` as drawn so far, in order: the pictures seen
-    /// before kept as they were.
-    pub fn show_scenes(&mut self, scenes: &[Arc<image::RgbaImage>]) {
-        let before = std::mem::take(&mut self.scenes);
-        for picture in scenes {
+    /// A story's `pictures` as drawn so far (its portraits, then its
+    /// scenes): those seen before kept as they were.
+    pub fn show_pictures(&mut self, pictures: &[Arc<image::RgbaImage>]) {
+        let before = std::mem::take(&mut self.pictures);
+        for picture in pictures {
             let handle = (before.iter().find(|(k, _)| Arc::ptr_eq(k, picture)))
                 .map(|(_, h)| h.clone())
                 .unwrap_or_else(|| {
                     let (w, h) = picture.dimensions();
                     Handle::from_rgba(w, h, picture.as_raw().clone())
                 });
-            self.scenes.push((Arc::clone(picture), handle));
+            self.pictures.push((Arc::clone(picture), handle));
         }
     }
 

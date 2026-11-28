@@ -654,7 +654,7 @@ impl Gui {
                 let card = super::screens::prep_card(&app.state, self.size, self.scale);
                 self.covers.show_card(app.prep_art(), card);
                 self.covers
-                    .show_scenes(&crate::view::prep::shown_scenes(&app.state));
+                    .show_pictures(&crate::view::prep::shown_pictures(&app.state));
                 // Karaoke mode is fullscreen; leaving it, the window comes
                 // back.
                 let fullscreen = crate::core::karaoke::in_mode(&app.state);
