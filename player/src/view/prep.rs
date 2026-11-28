@@ -343,7 +343,10 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
             stage(Kind::Beat, Stand::Running, "Finding the downbeat…", None)
         }
         None if done(Job::Rhythm) && facts.tempo == Some(true) => {
-            stage(Kind::Beat, Stand::Found, "Found it", None)
+            let line = facts.bpm.map_or("Found it".to_owned(), |bpm| {
+                format!("Found it: {bpm:.0} BPM")
+            });
+            stage(Kind::Beat, Stand::Found, &line, None)
         }
         None if done(Job::Rhythm) && facts.tempo == Some(false) => {
             stage(Kind::Beat, Stand::Missing, "No clear beat", None)
@@ -361,7 +364,9 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
         Some(None) => stage(Kind::Key, Stand::Missing, "No clear key", song.key_at),
         None if analysing => stage(Kind::Key, Stand::Running, "Listening for the key…", None),
         None if done(Job::Rhythm) && facts.key == Some(true) => {
-            stage(Kind::Key, Stand::Found, "Found it", None)
+            let key = (facts.camelot.as_deref()).and_then(jodel_rhythm::key::Key::from_tag);
+            let line = key.map_or("Found it".to_owned(), |k| format!("Found it: {}", k.name()));
+            stage(Kind::Key, Stand::Found, &line, None)
         }
         None if done(Job::Rhythm) && facts.key == Some(false) => {
             stage(Kind::Key, Stand::Missing, "No clear key", None)

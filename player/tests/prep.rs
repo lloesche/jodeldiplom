@@ -319,6 +319,37 @@ fn a_rows_caption_follows_the_step_running() {
     assert_eq!(caption(&state), running("timing the words…"));
 }
 
+/// A song analysed before (its facts from the caches, nothing found now)
+/// says what was found: its tempo and its key by name, not only that they
+/// were.
+#[test]
+fn a_song_analysed_before_says_its_tempo_and_key() {
+    use jodeldiplom::core::RhythmFacts;
+    let (mut state, path) = on_the_queue(1_000);
+    update(
+        &mut state,
+        Action::Ready {
+            path: path.clone(),
+            job: Job::Rhythm,
+            facts: Some(Facts::Rhythm(RhythmFacts {
+                bpm: Some(117.4),
+                key: Some("8A".into()),
+                stems: true,
+            })),
+        },
+    );
+    working(&mut state, &path, Job::Lyrics, true);
+    let view = PrepView::of(&state).expect("shown");
+    assert_eq!(
+        stage(&view, Kind::Beat),
+        (Stand::Found, "Found it: 117 BPM".into())
+    );
+    assert_eq!(
+        stage(&view, Kind::Key),
+        (Stand::Found, "Found it: A minor".into())
+    );
+}
+
 /// The story's tiles on the cover are its characters' portraits (first) and
 /// its scenes: the grid holds the characters plus the scenes, each scene
 /// after the portraits; the window is given every tile's picture to make

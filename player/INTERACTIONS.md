@@ -244,7 +244,8 @@ really found, as its workers tell it: never a progress they did not tell.
 - **P3.** While the queue's selected song is being got ready, and for 12 s
   after nothing is left to do for it, the right column shows its
   preparation in place of the cover and the track's text: its steps, each
-  what it does or found, and in the cover's place the latest result big
+  what it does or found (a song analysed before its tempo and key too,
+  from the caches), and in the cover's place the latest result big
   (held 3 s, then the stems as they are separated): the beat's stretch of
   waveform with its ticks coming in and a pulse on each beat the play
   head passes, the key's chord on a keyboard, the stems' lanes filling,
@@ -259,6 +260,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `an_idle_preparation_view_rests`
   - `the_story_is_built_on_the_cover_and_the_cover_comes_back`
   - `the_cover_s_tiles_are_the_characters_and_the_scenes`
+  - `a_song_analysed_before_says_its_tempo_and_key`
 - **P4.** The preparation view moves only while it shows and something
   changes: a worker at its song, a result coming in or held, its song
   just ready. Waiting for the rest of its work with nothing new, it rests

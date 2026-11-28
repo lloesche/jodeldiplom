@@ -165,6 +165,10 @@ pub struct QueueFacts {
     pub stems: Option<bool>,
     /// Its tempo (a clear beat).
     pub tempo: Option<bool>,
+    /// Its tempo as the analysis found it, beats a minute, to say it.
+    pub bpm: Option<f64>,
+    /// Its key on the Camelot wheel as the analysis found it, to say it.
+    pub camelot: Option<String>,
     /// Its lyrics, once settled.
     pub lyrics: Option<SettledLyrics>,
     /// Its story, as its worker last told it.
@@ -177,6 +181,8 @@ impl QueueFacts {
         self.key = Some(f.key.is_some());
         self.stems = Some(f.stems);
         self.tempo = Some(f.bpm.is_some());
+        self.bpm = f.bpm;
+        self.camelot.clone_from(&f.key);
     }
 
     /// Takes in what finished `facts` found, and what that makes of its
