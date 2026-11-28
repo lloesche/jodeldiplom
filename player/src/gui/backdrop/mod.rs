@@ -8,7 +8,8 @@
 //! cut landing with a punch, the layers' edges lit on a bar's first beat
 //! harder as the singer climbs the tiers, a phrase landing flaring it, a
 //! section begun and the singer's glow lifting its light ([`music`],
-//! [`pulse`]). The song's look draws over it ([`looks`]). The text needs
+//! [`pulse`]). The song's look draws over the story, never over the
+//! blurred cover ([`looks`], [`Shows::looked_over`]). The text needs
 //! nothing of it: the lane has its glass, the bubbles their dark bodies
 //! and the lyrics their dark outline. The game switched mid-song cuts from
 //! one to the other. The Shader tab shows the song's story's scenes as the
@@ -84,6 +85,13 @@ impl Shows {
         } else {
             Shows::Blur(art.cloned())
         }
+    }
+
+    /// Whether the song's look draws over it: over the story's scenes and
+    /// the Shader tab's picture, never over the blurred cover (plain
+    /// karaoke's backdrop is the cover as it is, blurred, dark and still).
+    pub fn looked_over(&self) -> bool {
+        !matches!(self, Shows::Blur(_))
     }
 
     /// What its ground is made of.
@@ -243,9 +251,6 @@ impl Visualiser {
         // move by the same drivers.
         let song_heard = self.looks.hear(state, song, heard);
         let signals = song_heard.signals;
-        let look = self
-            .looks
-            .cue(state, (app.art(), &song_heard), (heard, dt), window);
         // The story where it shows, cut on its bars again where it or the
         // analysis is new; else the cover (on the Shader tab sharp, else
         // the built-in picture).
@@ -259,6 +264,11 @@ impl Visualiser {
             None
         };
         let shows = Shows::of(state, scenes, self.showing.clone(), app.art());
+        let look = if shows.looked_over() {
+            (self.looks).cue(state, (app.art(), &song_heard), (heard, dt), window)
+        } else {
+            None
+        };
         let song = song.filter(|_| playing);
         let section = song.zip(self.heard).is_some_and(|(s, was)| {
             heard > was && heard - was < 0.5 && s.section_between(was, heard)

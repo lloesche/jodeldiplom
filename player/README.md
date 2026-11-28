@@ -1183,7 +1183,8 @@ Karaoke mode fills the window (fullscreen): its title and, once they are
 known, its lyrics, over the song's story with the game on (where stories
 are made), else (plain lyrics karaoke, the notes on or not, or a machine
 that makes no stories) over the song's cover blurred heavily under a
-dark layer, still; switching the game mid-song cuts to the other.
+dark layer, still, with no look over it; switching the game mid-song
+cuts to the other.
 
 The game's backdrop is the song's story (`work::scenes`): a picture a
 scene, each with its span in the song, cut in on the bars, each filling

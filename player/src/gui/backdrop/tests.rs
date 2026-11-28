@@ -153,9 +153,9 @@ fn shows_for(state: &crate::core::State, story: Option<&Arc<Showing>>, art: Opti
 }
 
 /// Where the choice is made: the mode with the game off shows the cover
-/// blurred, with it on the story (the plain ground till it comes); the
-/// Shader tab, the game off, the song's story where it has one, else its
-/// cover sharp.
+/// blurred, no look over it; with it on the story (the plain ground till it
+/// comes); the Shader tab, the game off, the song's story where it has one,
+/// else its cover sharp; the look over all but the blur.
 #[test]
 fn the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab() {
     use crate::core::{Screen, Side};
@@ -168,6 +168,7 @@ fn the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab() {
         matches!(off, Shows::Blur(Some(ref a)) if a.id == red.id),
         "{off:?}"
     );
+    assert!(!off.looked_over(), "the blurred cover as it is, no look");
     let on = shows_for(&mode(true), Some(&s), Some(&red));
     assert!(matches!(on, Shows::Story(Some(_))), "{on:?}");
     let coming = shows_for(&mode(true), None, Some(&red));
@@ -176,6 +177,9 @@ fn the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab() {
     assert!(matches!(story, Shows::Story(Some(_))), "{story:?}");
     let cover = shows_for(&tab(false), None, Some(&red));
     assert!(matches!(cover, Shows::Still(Some(_))), "{cover:?}");
+    for looked in [&on, &coming, &story, &cover] {
+        assert!(looked.looked_over(), "the look over {looked:?}");
+    }
 }
 
 /// The Shader tab's backdrop: a song with a story shows its scenes (its

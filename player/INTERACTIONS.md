@@ -1060,7 +1060,8 @@ really found, as its workers tell it: never a progress they did not tell.
   with it off (the notes on or not), or where no stories are made (no
   story's models, no scenes' models, no data folder: the game is played
   then all the same), the song's cover blurred heavily, dark and still,
-  fills the window. Switched mid-song, the next frame cuts to the other.
+  fills the window, no look over it. Switched mid-song, the next frame
+  cuts to the other.
   The game and the notes (`p` on the tab, `karaoke_notes`) set its
   sounds. The
   game's live sounds (the pops, the clinks, the
@@ -1070,6 +1071,8 @@ really found, as its workers tell it: never a progress they did not tell.
   diploma still shows after it with the game on, notes or not (the game
   scored it), and its sounds play.
   - `plain_karaoke_has_the_blur_alone_and_the_game_its_story`
+    (`gui::backdrop`)
+  - `the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab`
     (`gui::backdrop`)
   - `the_game_is_silent_with_its_notes_hidden` (sfx)
 - **K25.** The game's sounds follow the sung song's loudness as the

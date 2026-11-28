@@ -1,9 +1,9 @@
 # The looks
 
 Every song in Karaoke mode can have a look of its own: a stack of shader
-passes over whatever the backdrop draws (the blurred cover, or with the
-game the song's story scenes),
-under the stage and the lyrics. The passes are a library
+passes over the song's story scenes the game shows (and the Shader tab's
+picture), under the stage and the lyrics; never over the blurred cover
+of plain karaoke, which shows as it is. The passes are a library
 (`looks/`, the `jodel-looks` crate); a look is data (JSON), written by a
 person, a preset, or a language model that picks from the catalogue and
 never writes shader code. The catalogue the model is given is generated
