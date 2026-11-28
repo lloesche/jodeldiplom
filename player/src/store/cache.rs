@@ -188,10 +188,12 @@ pub const PATCH: Schema = Schema {
 /// asked, and had no line for a context short of room; version 2 had no
 /// scene shown again (a scene's `same_as`); version 3 no camera angle (a
 /// scene's `angle`); version 4 no cover's look (the plan's `cover`, its
-/// art's `style` always one).
+/// art's `style` always one); version 5 a story in sentences, no reading
+/// (the plan's `reading`), and scenes of what they show and their camera's
+/// angle, not a focal element, its size and its motifs.
 pub const STORY_PLAN: Schema = Schema {
     name: "story-plan",
-    version: 5,
+    version: 6,
     user_data: false,
 };
 

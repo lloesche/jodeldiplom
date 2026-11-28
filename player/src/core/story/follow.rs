@@ -16,8 +16,8 @@
 use serde_json::Value;
 
 use super::repair;
-use super::rules::{nearest, PROMPT_WORDS};
-use super::{Angle, Shot, Style};
+use super::rules::nearest;
+use super::{Shot, Style};
 
 /// The most choices a question lists where there are many (the nearest
 /// to what was written); the catalogue in the prompt has the rest.
@@ -35,6 +35,12 @@ pub struct Question {
 /// What a question settles.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
+    /// The looks of the character `character` (its place), which say no
+    /// skin tone.
+    Looks {
+        /// The character.
+        character: usize,
+    },
     /// The first line of the scene `scene` (from 0), one of `lo` to `hi`.
     Start {
         /// The scene.
@@ -47,11 +53,6 @@ pub enum What {
     /// The earlier scene the scene `scene` shows again (by a line of it),
     /// or none.
     Again {
-        /// The scene.
-        scene: usize,
-    },
-    /// The picture's prompt of the scene `scene`.
-    Prompt {
         /// The scene.
         scene: usize,
     },
@@ -191,13 +192,27 @@ pub fn figures(key: &str) -> Option<usize> {
 }
 
 /// A scene as a question names it: its place in the answer (from 1) and
-/// what it shows.
-pub fn scene_named(scene: usize, shows: &str) -> String {
-    let shows = shows.trim();
-    if shows.is_empty() {
+/// its idea.
+pub fn scene_named(scene: usize, focal: &str) -> String {
+    let focal = focal.trim();
+    if focal.is_empty() {
         format!("Scene {} of your plan", scene + 1)
     } else {
-        format!("Scene {} of your plan (\"{shows}\")", scene + 1)
+        format!("Scene {} of your plan (\"{focal}\")", scene + 1)
+    }
+}
+
+/// The question of the character `character` (its place), named `name`,
+/// whose `looks` say no skin tone.
+pub fn looks(character: usize, name: &str, looks: &str) -> Question {
+    Question {
+        what: What::Looks { character },
+        asks: format!(
+            "The looks of the character \"{name}\" (\"{looks}\") do not say their ethnicity and \
+             skin tone: write their looks again, the same person with both said outright (as \
+             the lyrics, the song's story, the artist and the cover, then the song's world \
+             decide). Answer the looks as a string."
+        ),
     }
 }
 
@@ -221,11 +236,11 @@ pub fn nearest_few<'a>(written: &str, among: &[&'a str]) -> Vec<&'a str> {
     few
 }
 
-/// The question of the scene `scene` (showing `shows`) whose first line
+/// The question of the scene `scene` (its focal element `focal`) whose first line
 /// `written` (none: none written) fits nowhere: one of `lo` to `hi`.
 pub fn start(
     scene: usize,
-    shows: &str,
+    focal: &str,
     written: Option<f64>,
     (lo, hi): (usize, usize),
 ) -> Question {
@@ -239,15 +254,15 @@ pub fn start(
         what: What::Start { scene, lo, hi },
         asks: format!(
             "{} {has}: which line does it start at? A line's number from {lo} to {hi}.",
-            scene_named(scene, shows)
+            scene_named(scene, focal)
         ),
     }
 }
 
-/// The question of the scene `scene` (showing `shows`) that shows again
+/// The question of the scene `scene` (its focal element `focal`) that shows again
 /// the scene at line `line`, which is none before it: which of those
 /// starting at `earlier` (their first lines), or none.
-pub fn again(scene: usize, shows: &str, line: i64, earlier: &[usize]) -> Question {
+pub fn again(scene: usize, focal: &str, line: i64, earlier: &[usize]) -> Question {
     let lines: Vec<String> = earlier.iter().map(usize::to_string).collect();
     Question {
         what: What::Again { scene },
@@ -255,29 +270,8 @@ pub fn again(scene: usize, shows: &str, line: i64, earlier: &[usize]) -> Questio
             "{} shows again the scene at line {line}, but no scene before it starts there: which \
              earlier scene does it show again? The first line of one of the scenes starting at \
              lines {}, or null for a picture of its own.",
-            scene_named(scene, shows),
+            scene_named(scene, focal),
             lines.join(", ")
-        ),
-    }
-}
-
-/// The question of the scene `scene` (showing `shows`, its lines `lines`)
-/// whose prompt asks for writing in the picture (`word`), or that has none.
-pub fn prompt(scene: usize, shows: &str, lines: &str, word: Option<&str>) -> Question {
-    let why = match word {
-        Some(word) => format!(
-            "has a picture prompt that asks for writing in the picture ({word:?}): write it again, \
-             nothing written in the picture"
-        ),
-        None => format!("(its lines: {lines}) has no picture prompt: write it"),
-    };
-    Question {
-        what: What::Prompt { scene },
-        asks: format!(
-            "{} {why}, {}, a concrete visual description of what the song is about there. Answer \
-             the prompt as a string.",
-            scene_named(scene, shows),
-            PROMPT_WORDS.said()
         ),
     }
 }
@@ -336,7 +330,7 @@ pub fn pass(index: usize, written: &str, names: &[&str]) -> Question {
 /// very words of the earlier scene `earlier`, starting at line `line`.
 pub fn reuse(
     scene: usize,
-    shows: &str,
+    focal: &str,
     (a, b): (usize, usize),
     (earlier, line): (usize, usize),
 ) -> Question {
@@ -345,7 +339,7 @@ pub fn reuse(
         asks: format!(
             "{} (lines {a} to {b}) has the same words as the scene starting at line {line}: does it \
              show that scene's picture again? true or false.",
-            scene_named(scene, shows)
+            scene_named(scene, focal)
         ),
     }
 }
@@ -355,13 +349,13 @@ pub fn reuse(
 const REDRAW: &str = "Rewrite them whole as a storyboard's shots: something happening in a \
     place, often with other people around; a character doing something, small in the frame or \
     seen from behind, never posed or looking at the viewer, or no character at all (the place, \
-    an object, the weather); each from another angle and distance than the scenes before and \
-    after it. Answer a list of the scenes rewritten, each {\"scene\": its number, \"shot\": \
-    \"...\", \"angle\": \"...\", \"characters\": [], \"shows\": \"...\", \"prompt\": \"...\"}.";
+    an object, the weather); each from another distance than the scenes before and after it. \
+    Answer a list of the scenes rewritten, each {\"scene\": its number, \"shot\": \"...\", \
+    \"characters\": [], \"focal\": \"...\"}.";
 
 /// The fields a rewritten scene is told by: an answer's object holding one
 /// of them is a scene ([`scene_shaped`]); no other question's answer is.
-const SCENE_SHAPED: [&str; 4] = ["prompt", "shows", "shot", "angle"];
+const SCENE_SHAPED: [&str; 3] = ["focal", "shot", "characters"];
 
 /// The fields a rewritten scene names itself by.
 const SCENE_NUMBER: [&str; 4] = ["scene", "number", "place", "index"];
@@ -437,17 +431,12 @@ pub fn close(scenes: &[(usize, usize)], k: usize) -> Finding {
     Finding::new(scenes, "are all close-ups", k, instead)
 }
 
-/// The `scenes` that all share the shot `shot` and the angle `angle`: `k`
-/// of them to show from another.
-pub fn camera(shot: Shot, angle: Angle, scenes: &[(usize, usize)], k: usize) -> Finding {
-    let share = format!(
-        "are all {} shots at the angle \"{}\"",
-        shot.name(),
-        angle.name()
-    );
-    let angles = quoted(Angle::ALL.iter().map(|a| a.name()));
-    let instead = format!("be seen from another distance and angle (one of {angles})");
-    Finding::new(scenes, &share, k, &instead)
+/// The `scenes` that all share the shot `shot`: `k` of them to show from
+/// another distance.
+pub fn camera(shot: Shot, scenes: &[(usize, usize)], k: usize) -> Finding {
+    let share = format!("are all {} shots", shot.name());
+    let instead = "be seen from another distance (\"wide\", \"medium\" or \"close-up\")";
+    Finding::new(scenes, &share, k, instead)
 }
 
 /// The storyboard's one question of what was `found` (one finding at
@@ -478,7 +467,7 @@ pub fn board_words() -> String {
     let found = [
         posed("name", &one, 1),
         close(&one, 1),
-        camera(Shot::Medium, Angle::EyeLevel, &one, 1),
+        camera(Shot::Medium, &one, 1),
     ];
     redraw(&found, 1).asks
 }
@@ -531,13 +520,13 @@ mod tests {
             style("fresco"),
             redraw(&[close(&[(0, 0), (1, 1), (2, 2)], 2)], 3),
         ];
-        let scene = |n: usize| serde_json::json!({"scene": n, "prompt": format!("p{n}")});
+        let scene = |n: usize| serde_json::json!({"scene": n, "focal": format!("p{n}")});
         let all = Some(Value::Array(vec![scene(1), scene(2), scene(5)]));
         let mut notes = Vec::new();
         for patch in [
-            r#"{"1": {"scene": 1, "prompt": "p1"}, "2": {"scene": 2, "prompt": "p2"}, "3": {"scene": 5, "prompt": "p5"}}"#,
-            r#"[{"scene": 1, "prompt": "p1"}, {"scene": 2, "prompt": "p2"}, {"scene": 5, "prompt": "p5"}]"#,
-            r#"{"1": "ink wash", "2": [{"scene": 1, "prompt": "p1"}, {"scene": 2, "prompt": "p2"}, {"scene": 5, "prompt": "p5"}]}"#,
+            r#"{"1": {"scene": 1, "focal": "p1"}, "2": {"scene": 2, "focal": "p2"}, "3": {"scene": 5, "focal": "p5"}}"#,
+            r#"[{"scene": 1, "focal": "p1"}, {"scene": 2, "focal": "p2"}, {"scene": 5, "focal": "p5"}]"#,
+            r#"{"1": "ink wash", "2": [{"scene": 1, "focal": "p1"}, {"scene": 2, "focal": "p2"}, {"scene": 5, "focal": "p5"}]}"#,
         ] {
             let got = answers(patch, &questions, &mut notes);
             assert_eq!(got[1], all, "{patch}");
@@ -551,11 +540,12 @@ mod tests {
             answers("{\"1\": \"gouache painting\"}", &questions, &mut notes)[1],
             None
         );
-        // A prompt asked for, in an object of its one field: that
-        // question's answer, never a rewritten scene.
-        let both = [prompt(0, "", "", None), questions[1].clone()];
-        let got = answers("{\"1\": {\"prompt\": \"A quay\"}}", &both, &mut notes);
-        assert_eq!(got, [Some("A quay".into()), None]);
+        // Looks asked for, in an object of its one field: that question's
+        // answer, never a rewritten scene; one idea alone is no scene either.
+        let both = [looks(0, "you", "a man"), questions[1].clone()];
+        let patch = "{\"1\": {\"looks\": \"A man, dark skin\"}, \"2\": [{\"focal\": \"a quay\"}]}";
+        let got = answers(patch, &both, &mut notes);
+        assert_eq!(got, [Some("A man, dark skin".into()), None]);
     }
 
     /// The few choices listed are the nearest to what was written.

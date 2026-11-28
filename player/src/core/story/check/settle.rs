@@ -5,26 +5,33 @@
 
 use serde_json::Value;
 
+use super::super::cast::appearance;
 use super::super::follow::{self, Question, What};
 use super::super::repair::{number, text};
 use super::super::rules::nearest_by;
 use super::super::Style;
-use super::fields::{plain, text_word, without_text, words_of};
+use super::fields::plain;
 use super::{Again, Read, RenderingRead, StyleRead};
 
 impl Read {
     /// What needs the model's judgement, as the follow-up asks it
-    /// ([`follow`]): a scene's first line that fits nowhere, a scene shown
-    /// again that names no scene before it, a picture's prompt missing or
-    /// asking for writing, the style, the preset or a pass no one knows,
-    /// each scene of the same words as an earlier one drawn anew, and a
-    /// storyboard that reads as a portrait session ([`Read::board`]).
+    /// ([`follow`]): a character's looks that say no skin tone, a scene's
+    /// first line that fits nowhere, a scene shown again that names no
+    /// scene before it, the style, the preset or a pass no one knows, each
+    /// scene of the same words as an earlier one drawn anew, and a storyboard
+    /// that reads as a portrait session ([`Read::board`]). Its pictures'
+    /// prompts are asked apart, after ([`super::super::prompt::scene`]).
     pub fn questions(&self) -> Vec<Question> {
         let mut asked = Vec::new();
+        for (k, c) in self.characters.iter().enumerate() {
+            if !says_skin(&c.looks) {
+                asked.push(follow::looks(k, &c.name, &c.looks));
+            }
+        }
         let spans = self.spans();
         for (k, s) in self.scenes.iter().enumerate() {
             if let Some(bounds) = s.bounds {
-                asked.push(follow::start(k, &s.shows, s.written, bounds));
+                asked.push(follow::start(k, &s.focal, s.written, bounds));
             }
             // A scene shown again needs no prompt (one naming no scene
             // before it shows the nearest, where it has none).
@@ -34,15 +41,9 @@ impl Read {
                         .filter(|&j| self.scenes[j].same_as.is_none())
                         .map(|j| self.scenes[j].first)
                         .collect();
-                    asked.push(follow::again(k, &s.shows, again.written(), &earlier));
+                    asked.push(follow::again(k, &s.focal, again.written(), &earlier));
                 }
                 continue;
-            }
-            let (a, b) = spans[k];
-            let word = text_word(&s.prompt);
-            if word.is_some() || (s.prompt.is_empty() && s.shows.is_empty()) {
-                let lines = words_of(&self.lines[a..=b]);
-                asked.push(follow::prompt(k, &s.shows, &lines, word));
             }
         }
         if let RenderingRead::Style(StyleRead {
@@ -86,7 +87,7 @@ impl Read {
                 let s = &self.scenes[k];
                 asked.push(follow::reuse(
                     k,
-                    &s.shows,
+                    &s.focal,
                     spans[k],
                     (j, self.scenes[j].first),
                 ));
@@ -113,6 +114,17 @@ impl Read {
         let answered = answer.filter(|a| !a.is_null());
         let said = answer.map_or("nothing".to_owned(), Value::to_string);
         match *what {
+            What::Looks { character } => {
+                let written = text(answered).unwrap_or_default();
+                let (looks, _) = appearance(&written);
+                let c = &mut self.characters[character];
+                if says_skin(&looks) {
+                    c.looks = looks;
+                    format!("{:?}'s looks written again: {:?}", c.name, c.looks)
+                } else {
+                    format!("{:?}'s looks kept as they were (answered {said})", c.name)
+                }
+            }
             What::Start { scene, lo, hi } => {
                 let s = &mut self.scenes[scene];
                 let within = |l: &f64| l.fract() == 0.0 && *l >= lo as f64 && *l <= hi as f64;
@@ -140,20 +152,6 @@ impl Read {
                     None => {
                         self.scenes[scene].same_as = None;
                         format!("scene {scene} drawn anew (answered {said})")
-                    }
-                }
-            }
-            What::Prompt { scene } => {
-                let written = text(answered).filter(|p| !p.is_empty() && text_word(p).is_none());
-                let s = &mut self.scenes[scene];
-                match written {
-                    Some(prompt) => {
-                        s.prompt = prompt;
-                        format!("scene {scene}'s prompt written again: {:?}", s.prompt)
-                    }
-                    None => {
-                        s.prompt = without_text(&s.prompt);
-                        format!("scene {scene}'s prompt kept, without writing (answered {said})")
                     }
                 }
             }
@@ -224,4 +222,12 @@ impl Read {
         .unwrap_or_default();
         *nearest_by(to, Style::ALL, |s| s.name()).expect("there are styles")
     }
+}
+
+/// Whether a character's `looks` say a skin tone (the word "skin" or
+/// "skinned": the prompt asks for the ethnicity and the skin tone
+/// outright, and klein draws a white person where none is said).
+fn says_skin(looks: &str) -> bool {
+    (looks.split(|c: char| !c.is_alphanumeric()))
+        .any(|w| w.eq_ignore_ascii_case("skin") || w.eq_ignore_ascii_case("skinned"))
 }

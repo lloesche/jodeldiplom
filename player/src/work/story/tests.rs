@@ -6,14 +6,15 @@
 use std::cell::RefCell;
 
 use super::*;
-use crate::core::story::tests::{song, GOOD};
+use crate::core::story::reading;
+use crate::core::story::tests::{posed, song, story, GOOD, READING};
 use jodel_gpu::GemmaVision;
 
 /// The context the tests' plans are written in.
 const CONTEXT: usize = 32_752;
 
 /// A writer that answers each turn with the next of its answers (said to
-/// think first where the answer has a thought), its text streamed in
+/// think first where the answer has a thought; out of them, short of room), its text streamed in
 /// pieces of seven characters, and keeps each turn's words with its
 /// conversation's number and its rooms.
 struct Fake {
@@ -56,7 +57,7 @@ struct FakeTalk<'a> {
 }
 
 impl Writer for Fake {
-    fn converse(&self, _context: usize) -> Box<dyn Conversation + '_> {
+    fn converse(&self, _context: usize, _thinking: bool) -> Box<dyn Conversation + '_> {
         let mut talks = self.talks.borrow_mut();
         *talks += 1;
         Box::new(FakeTalk {
@@ -78,7 +79,12 @@ impl Conversation for FakeTalk<'_> {
             words: words.to_owned(),
             rooms,
         });
-        let answer = self.fake.answers.borrow_mut().remove(0)?;
+        // Out of answers (a scene's picture not told): no room for it.
+        let mut answers = self.fake.answers.borrow_mut();
+        if answers.is_empty() {
+            return Err(Failure::Short("no answer".into()));
+        }
+        let answer = answers.remove(0)?;
         if answer.thought_tokens > 0 {
             seen(Writing::Thinking);
         }
@@ -122,26 +128,33 @@ fn unsure() -> String {
 fn planned_by(fake: &Fake) -> (Planned, String) {
     let song = song();
     let mut told = String::new();
-    let planned = plan(fake, &song, (None, CONTEXT), &mut |story| match story {
-        Story::Words(words) => told.push_str(&words),
-        Story::Thinking => told.push_str("[thinking]"),
-        _ => {}
-    });
+    let planned = plan(
+        fake,
+        &song,
+        (&Looked::default(), CONTEXT),
+        &mut |heard| match heard {
+            Story::Words(words) => told.push_str(&words),
+            Story::Thinking => told.push_str("[thinking]"),
+            _ => {}
+        },
+    );
     (planned, told)
 }
 
 /// A song with a cover: the model looks at it first in a conversation of
-/// its own (a photograph or an artwork, then how it is rendered), then is
-/// asked its plan in a new one, without an art style; the plan keeps the
-/// cover's look (its palette measured on the cover). A look with nothing
-/// usable leaves the song to an art style.
+/// its own (a photograph or an artwork, then how it is rendered, then who
+/// is on it), then is asked its reading and its plan in a new one, without
+/// an art style, the cover's people told for the cast's looks; the plan
+/// keeps the cover's look (its palette measured on the cover). A look
+/// with nothing usable leaves the song to an art style.
 #[test]
 fn a_cover_is_looked_at_first_and_its_look_kept() {
     let song = song();
     let kind = r#"{"kind": "artwork", "sure": true, "why": "an illustration"}"#;
     let style = r#"{"style": "1960s poster illustration",
         "traits": ["thick black outlines", "a woman's shadow", "flat fills"]}"#;
-    let fake = Fake::new(vec![says(kind), says(style)]);
+    let people = r#"{"people": ["a young woman with light olive skin, long dark hair"]}"#;
+    let fake = Fake::new(vec![says(kind), says(style), says(people)]);
     let cover = RgbImage::from_fn(64, 64, |x, _| match x < 40 {
         true => image::Rgb([83, 184, 247]),
         false => image::Rgb([249, 169, 249]),
@@ -160,19 +173,37 @@ fn a_cover_is_looked_at_first_and_its_look_kept() {
         fake.words(),
         [
             format!("[picture]{}", cover::kind_ask(&song.title, &song.artist)),
-            cover::ART_ASK.to_owned()
+            cover::ART_ASK.to_owned(),
+            cover::PEOPLE_ASK.to_owned()
         ]
     );
+    assert_eq!(
+        looked.people,
+        ["a young woman with light olive skin, long dark hair"]
+    );
     let unstyled = GOOD.replacen("\"style\": \"watercolor\",", "", 1);
+    fake.answers.borrow_mut().push(says(READING));
     fake.answers.borrow_mut().push(says(&unstyled));
-    let planned = plan(&fake, &song, (Some(&look), CONTEXT), &mut |_| {});
+    let planned = plan(&fake, &song, (&looked, CONTEXT), &mut |_| {});
     let turns = fake.asked.borrow();
-    assert_eq!((turns[0].talk, turns[1].talk, turns[2].talk), (1, 1, 2));
-    assert_eq!(turns[2].words, prompt::prompt(&song, Some(&look)));
+    let talks: Vec<usize> = turns.iter().map(|t| t.talk).collect();
+    assert_eq!(talks[..5], [1, 1, 1, 2, 2]);
+    assert_eq!(turns[3].words, reading::ask(&song));
+    assert_eq!(
+        turns[4].words,
+        prompt::prompt(&song, &story(), (Some(&look), &looked.people))
+    );
+    assert!(turns[4]
+        .words
+        .contains("the cover shows: a young woman with light olive skin"));
     let plan = planned.plan.expect("a plan");
     assert_eq!(plan.rendering, crate::core::story::Rendering::Cover(look));
     // Nothing usable: no look, an art style instead.
-    let fake = Fake::new(vec![says(kind), says("I cannot tell.")]);
+    let fake = Fake::new(vec![
+        says(kind),
+        says("I cannot tell."),
+        says("{\"people\": []}"),
+    ]);
     let looked = look_at(&fake, &song, &cover, CONTEXT).expect("an answer");
     assert!(looked.look.is_none() && looked.notes.iter().any(|n| n.contains("art style")));
     // No room for the picture: the same.
@@ -202,16 +233,21 @@ fn another_cover_is_another_ask() {
 }
 
 /// The model thinks before it writes: "thinking…" told first, the
-/// thought not in the answer read.
+/// thought not in the answer read; the reading's prose before the plan's.
 #[test]
 fn a_thought_is_told_before_the_plan() {
-    let thought = Written {
+    let thought = |text: &str| Written {
         thought_tokens: 900,
-        ..says(GOOD).unwrap()
+        ..says(text).unwrap()
     };
-    let (planned, told) = planned_by(&Fake::new(vec![Ok(thought)]));
+    let fake = Fake::new(vec![Ok(thought(READING)), Ok(thought(GOOD))]);
+    let (planned, told) = planned_by(&fake);
     assert!(planned.plan.is_ok());
-    assert!(told.starts_with("[thinking]A woman remembers"), "{told}");
+    assert!(told.starts_with("[thinking]A woman looks back"), "{told}");
+    assert!(
+        told.contains("A song of the kind: Story\n\n[thinking]narrator: "),
+        "{told}"
+    );
 }
 
 /// A thought that never ends is cut off: where the context filled its
@@ -243,7 +279,7 @@ fn a_thought_that_never_ends_is_cut_off() {
         thought_room: MOST_THOUGHT,
         ..Written::default()
     };
-    let (planned, _) = planned_by(&Fake::new(vec![Ok(runaway)]));
+    let (planned, _) = planned_by(&Fake::new(vec![says(READING), Ok(runaway)]));
     let Err(Failure::CutOff(why)) = planned.plan else {
         panic!("cut off: {:?}", planned.plan);
     };
@@ -251,7 +287,7 @@ fn a_thought_that_never_ends_is_cut_off() {
         why,
         format!("the model's thought did not end (cut off after {MOST_THOUGHT} tokens)")
     );
-    assert_eq!(planned.tries.len(), 1, "not asked again");
+    assert_eq!(planned.tries.len(), 2, "not asked again");
     // Ended on a stop token within its room: for good too.
     let stopped = Written {
         thinking: true,
@@ -263,22 +299,119 @@ fn a_thought_that_never_ends_is_cut_off() {
     assert!(matches!(planned.plan, Err(Failure::CutOff(_))));
 }
 
-/// A good answer is taken at once, its prose told as it came, the model
-/// asked nothing more.
+/// A good reading and a good answer are taken at once, their prose told
+/// as it came, the model asked nothing more: the reading first, then the
+/// plan in the same conversation, each with its rooms; then each scene's
+/// picture in a conversation of its own, merged (its world after its
+/// prompt).
 #[test]
 fn a_good_answer_is_taken_at_once() {
-    let fake = Fake::new(vec![says(GOOD)]);
+    let picture = |k: usize| {
+        says(&format!(
+            "{{\"focal\": \"focal {k}\", \"size\": \"a third\", \"motifs\": [\"gulls\"], \"world\": \"tiny boats in the bay\", \"prompt\": \"Picture {k} on the quay\"}}"
+        ))
+    };
+    let mut answers = vec![says(READING), says(GOOD)];
+    answers.extend((0..5).map(picture));
+    let fake = Fake::new(answers);
     let (planned, told) = planned_by(&fake);
-    assert!(planned.plan.is_ok());
-    assert_eq!(planned.tries.len(), 1);
+    let plan = planned.plan.expect("a plan");
+    assert_eq!(plan.reading, story());
+    assert_eq!(plan.scenes[3].focal, "focal 3");
+    // Its cast in it, named or not by the answer.
     assert_eq!(
-        planned.notes,
-        ["read: scene 5 shows scene 2 again (same_as 4 read as a line of it)"]
+        plan.scenes[3].prompt,
+        "Father in the foreground. Picture 3 on the quay. Tiny boats in the bay."
     );
-    assert!(told.starts_with("A woman remembers") && told.contains("father: Man, 60s"));
-    assert_eq!(fake.asked.borrow()[0].rooms, (MOST_THOUGHT, MOST_ANSWER));
+    // A chorus drawn without its cast shows the lead.
+    assert_eq!(plan.scenes[2].characters, ["narrator"]);
+    assert_eq!(plan.scenes[5].same_as, Some(2), "shown again, not asked");
+    assert_eq!(planned.tries.len(), 7);
+    let notes: Vec<&String> = (planned.notes.iter())
+        .filter(|n| !n.contains("its cast put in its prompt"))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            "read: the song is of the kind \"Story (also Inner weather)\": cast \"people\" (the \
+             narrator walking down to the harbour; a friend running with his coat undone; the \
+             father mending nets all winter), world \"real\"",
+            "read: scene 5 shows scene 2 again (same_as 4 read as a line of it)",
+            "scene 2, a chorus, shows the lead \"narrator\""
+        ]
+    );
+    assert!(told.starts_with("A woman looks back") && told.contains("father: Man, 60s"));
+    let asked = fake.asked.borrow();
+    assert_eq!(asked[0].rooms, (READING_THOUGHT, READING_ANSWER));
+    assert_eq!((asked[2].rooms, asked[2].talk), ((0, SCENE_ANSWER), 2));
+    assert!(asked[2].words.contains("narrator: Woman, late 20s"));
+    assert_eq!(
+        (asked[1].rooms, asked[1].talk),
+        ((MOST_THOUGHT, MOST_ANSWER), asked[0].talk)
+    );
 }
 
+/// A scene's picture not answered (no room for it, its answer holds no
+/// JSON) is drawn from its idea, said with its number: the plan stands; an
+/// empty prompt for a cast's scene takes its idea's words after its cast,
+/// the answer's own words kept as written. A cast's scene whose answer
+/// shows its person by their looks (not their name) is not given them
+/// again. A model's failure there fails the plan (tried again, as a look
+/// at the cover is).
+#[test]
+fn a_picture_not_answered_is_drawn_from_its_idea() {
+    let by_looks = r#"{"focal": "a woman at the rail", "prompt": "A slender woman, late 20s, at the rail of a rowing boat at nightfall"}"#;
+    let empty = r#"{"focal": "a quay in the rain", "size": "a third", "prompt": ""}"#;
+    // Scene 1 as the plan writes it now: its idea, no prompt.
+    let unprompted = GOOD.replace(
+        ", \"prompt\": \"Rain-soaked quay in the afternoon, friend running toward narrator with his coat open, both laughing, puddles in front, low clouds over the sea\"",
+        "",
+    );
+    let fake = Fake::new(vec![
+        says(READING),
+        says(&unprompted),
+        Err(Failure::Short("no room".into())),
+        says(empty),
+        says(by_looks),
+        says("I see a net."),
+    ]);
+    let (planned, _) = planned_by(&fake);
+    let plan = planned.plan.expect("the plan stands");
+    let said = |s: &str| planned.notes.iter().any(|n| n.contains(s));
+    assert!(
+        said("scene 0's picture: not answered (no room): drawn from its idea"),
+        "{:?}",
+        planned.notes
+    );
+    assert!(said(
+        "scene 3's picture: its answer holds no JSON: drawn from its idea"
+    ));
+    assert!(said(
+        "scene 4's picture: not answered (no answer): drawn from its idea"
+    ));
+    assert_eq!(
+        plan.scenes[1].prompt,
+        "Narrator and friend in the foreground. A quay in the rain, a third, an open coat, low \
+         clouds."
+    );
+    assert_eq!(plan.scenes[2].characters, ["narrator"], "the chorus's lead");
+    assert!(
+        plan.scenes[2]
+            .prompt
+            .starts_with("A slender woman, late 20s"),
+        "{}",
+        plan.scenes[2].prompt
+    );
+    // A model's failure in a picture's turn: no plan, nothing drawn from
+    // ideas.
+    let fake = Fake::new(vec![
+        says(READING),
+        says(GOOD),
+        Err(Failure::Model("device lost".into())),
+    ]);
+    let (planned, _) = planned_by(&fake);
+    assert_eq!(planned.plan, Err(Failure::Model("device lost".into())));
+}
 /// What needs judgement goes back to the model once, in the same
 /// conversation: only what is wrong, its choices listed, a patch the
 /// answer; the patch merged into the plan, the rest of it as it was; the
@@ -286,7 +419,7 @@ fn a_good_answer_is_taken_at_once() {
 #[test]
 fn what_needs_judgement_is_asked_in_the_same_conversation() {
     let patch = "```json\n{\"1\": \"ink wash\", \"2\": \"grain\"}\n```";
-    let fake = Fake::new(vec![says(&unsure()), says(patch)]);
+    let fake = Fake::new(vec![says(READING), says(&unsure()), says(patch)]);
     let (planned, told) = planned_by(&fake);
     let plan = planned.plan.expect("a plan");
     assert_eq!(
@@ -296,10 +429,14 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
     assert!(plan.look.layers.iter().any(|l| l.pass == "grain"));
     assert_eq!(plan.scenes.len(), 6, "the rest as it was");
     let asked = fake.asked.borrow();
-    assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1].talk, asked[0].talk, "the same conversation");
-    assert_eq!(asked[1].rooms, (FOLLOW_UP_THOUGHT, MOST_PATCH));
-    let follow_up = &asked[1].words;
+    assert_eq!(
+        asked.len(),
+        8,
+        "the reading, the plan, the follow-up, a picture a scene"
+    );
+    assert_eq!(asked[2].talk, asked[0].talk, "the same conversation");
+    assert_eq!(asked[2].rooms, (FOLLOW_UP_THOUGHT, MOST_PATCH));
+    let follow_up = &asked[2].words;
     assert!(
         follow_up.contains("1. The art style \"fresco\" is not one of the styles"),
         "{follow_up}"
@@ -310,9 +447,9 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
         ),
         "{follow_up}"
     );
-    assert!(!follow_up.contains("You direct"), "only what is wrong");
+    assert!(!follow_up.contains("You plan"), "only what is wrong");
     assert_eq!(
-        planned.tries[1].follow_up.as_deref(),
+        planned.tries[2].follow_up.as_deref(),
         Some(follow_up.as_str())
     );
     assert!(
@@ -337,61 +474,47 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
 /// was: never a refusal.
 #[test]
 fn a_portrait_session_is_asked_to_be_redrawn_in_the_same_conversation() {
-    // The narrator near (medium, at eye level or from low) in three of
-    // five scenes drawn.
-    let posed = GOOD
-        .replacen(
-            "\"shot\": \"wide\", \"angle\": \"bird's-eye\"",
-            "\"shot\": \"medium\", \"angle\": \"eye level\"",
-            1,
-        )
-        .replacen(
-            "a small rowing boat crossing",
-            "narrator rowing a small boat",
-            1,
-        )
-        .replacen(
-            "\"shot\": \"wide\", \"angle\": \"low\"",
-            "\"shot\": \"medium\", \"angle\": \"low\"",
-            1,
-        )
-        .replacen(
-            "Lonely lighthouse on",
-            "narrator walking to a lonely lighthouse on",
-            1,
-        );
+    // The narrator near (a medium shot, a close-up of her face) in three
+    // of five scenes drawn.
+    let posed = posed();
     // A key each, as a model wrote them: both merged.
-    let patch = "```json\n{\"1\": {\"scene\": 5, \"shot\": \"wide\", \"angle\": \"low\", \"characters\": [], \"shows\": \"The lighthouse goes dark.\", \"prompt\": \"A lighthouse on a rocky point at night, its lamp going out, waves on the rocks\"}, \"2\": {\"scene\": 3, \"shot\": \"wide\", \"angle\": \"high\", \"shows\": \"The boat is gone.\", \"prompt\": \"An empty mooring on the dark sea at nightfall\"}}\n```";
-    let fake = Fake::new(vec![says(&posed), says(patch)]);
+    let patch = "```json\n{\"1\": {\"scene\": 5, \"shot\": \"wide\", \"characters\": [], \"focal\": \"a lighthouse going dark\", \"prompt\": \"A lighthouse on a rocky point at night, its lamp going out, waves on the rocks\"}, \"2\": {\"scene\": 3, \"shot\": \"wide\", \"focal\": \"an empty mooring\", \"prompt\": \"An empty mooring on the sea at nightfall\"}}\n```";
+    let fake = Fake::new(vec![says(READING), says(&posed), says(patch)]);
     let (planned, told) = planned_by(&fake);
     let plan = planned.plan.expect("a plan");
     let asked = fake.asked.borrow();
-    assert_eq!(asked.len(), 2);
-    assert_eq!(asked[1].talk, asked[0].talk, "the same conversation");
+    assert_eq!(
+        asked.len(),
+        8,
+        "the reading, the plan, the follow-up, a picture a scene"
+    );
+    assert_eq!(asked[2].talk, asked[0].talk, "the same conversation");
     assert!(
-        asked[1]
+        asked[2]
             .words
             .contains("show \"narrator\" near and facing us"),
         "{}",
-        asked[1].words
+        asked[2].words
     );
     assert!(
         told.contains("(Settling one thing with the model.)"),
         "{told}"
     );
     let five = &plan.scenes[4];
-    assert_eq!(five.shows, "The lighthouse goes dark.");
-    assert!(five.characters.is_empty());
+    assert_eq!(five.focal, "a lighthouse going dark");
     let three = &plan.scenes[2];
-    assert_eq!(three.shows, "The boat is gone.");
-    assert!(three.characters.is_empty());
+    assert_eq!(three.focal, "an empty mooring");
     assert_eq!(
         plan.scenes[1].characters,
-        ["narrator", "you"],
+        ["narrator", "friend"],
         "the rest as it was"
     );
     // Not answered: the plan as the first answer had it.
-    let fake = Fake::new(vec![says(&posed), says("I would keep them.")]);
+    let fake = Fake::new(vec![
+        says(READING),
+        says(&posed),
+        says("I would keep them."),
+    ]);
     let plan = planned_by(&fake).0.plan.expect("a plan");
     assert_eq!(plan.scenes.len(), 6);
     assert_eq!(plan.scenes[4].characters, ["narrator"]);
@@ -416,7 +539,7 @@ fn a_patch_wrong_too_takes_the_nearest_valid_choice() {
         (Err(Failure::Short("no room".into())), true),
         (Err(Failure::Model("device lost".into())), false),
     ] {
-        let fake = Fake::new(vec![says(&unsure()), second]);
+        let fake = Fake::new(vec![says(READING), says(&unsure()), second]);
         let (planned, _) = planned_by(&fake);
         assert_eq!(planned.cramped, cramped);
         let plan = planned.plan.expect("a plan");
@@ -445,19 +568,20 @@ fn only_an_answer_with_nothing_to_draw_is_refused() {
         ..Written::default()
     };
     let patch = "{\"1\": \"watercolor\", \"2\": \"folk\"}";
-    let fake = Fake::new(vec![Ok(cut), says(patch)]);
+    let fake = Fake::new(vec![says(READING), Ok(cut), says(patch)]);
     let (planned, _) = planned_by(&fake);
     let plan = planned.plan.expect("a plan");
     assert_eq!(plan.scenes.len(), 3);
     assert_eq!(plan.look.id, "folk+song");
-    assert!(planned.notes[0].contains(&format!("cut off at {MOST_ANSWER} tokens")));
-    let fake = Fake::new(vec![says("I would rather not say.")]);
+    let cut_off = format!("cut off at {MOST_ANSWER} tokens");
+    assert!(planned.notes.iter().any(|n| n.contains(&cut_off)));
+    let fake = Fake::new(vec![says(READING), says("I would rather not say.")]);
     let (planned, told) = planned_by(&fake);
     let Err(Failure::Refused(why)) = &planned.plan else {
         panic!("refused: {:?}", planned.plan);
     };
     assert!(why.starts_with(check::NOTHING), "{why}");
-    assert_eq!(fake.asked.borrow().len(), 1, "not asked again");
+    assert_eq!(fake.asked.borrow().len(), 2, "not asked again");
     assert!(told.ends_with(&format!("\nNo story for this song: {why}\n")));
     for failure in [
         Failure::Short("too long".into()),
@@ -478,11 +602,16 @@ fn a_song_with_no_lines_is_not_asked() {
     silent.lines.clear();
     let fake = Fake::new(vec![]);
     let mut told = String::new();
-    let planned = plan(&fake, &silent, (None, CONTEXT), &mut |story| {
-        if let Story::Words(words) = story {
-            told.push_str(&words);
-        }
-    });
+    let planned = plan(
+        &fake,
+        &silent,
+        (&Looked::default(), CONTEXT),
+        &mut |heard| {
+            if let Story::Words(words) = heard {
+                told.push_str(&words);
+            }
+        },
+    );
     assert_eq!(planned.plan, Err(Failure::Refused(NO_LINES.into())));
     assert!(planned.tries.is_empty() && fake.words().is_empty());
     assert!(told.contains(NO_LINES));
@@ -502,7 +631,7 @@ fn a_plan_is_kept_with_what_made_it() {
             settled_short_at: None,
         },
     );
-    assert!(text.starts_with("jodeldiplom-cache story-plan 5 by "));
+    assert!(text.starts_with("jodeldiplom-cache story-plan 6 by "));
     assert_eq!(
         from_text(&text, asked),
         Some(Kept::Plan {
@@ -552,7 +681,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     ));
     assert_eq!(job.kept(), None, "a model's failure is not kept");
     let plan = job
-        .run(&Fake::new(vec![says(GOOD)]), CONTEXT, tell)
+        .run(&Fake::new(vec![says(READING), says(GOOD)]), CONTEXT, tell)
         .unwrap();
     assert_eq!(
         job.kept(),
@@ -565,7 +694,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     other.lines[0].text = "I ran down to the harbour".into();
     let other = StoryJob::new(file.clone(), other, None, dir.join("stories"));
     assert_eq!(other.kept(), None, "other words, another ask");
-    let refused = Fake::new(vec![says("no plan")]);
+    let refused = Fake::new(vec![says(READING), says("no plan")]);
     assert!(matches!(
         other.run(&refused, CONTEXT, tell),
         Err(Failure::Refused(_))
@@ -597,7 +726,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     // A thought that runs to its most: none, whatever the context.
     let fifth = job("I sailed out of the harbour");
     let cut = fifth.run(
-        &Fake::new(vec![Ok(endless(MOST_THOUGHT))]),
+        &Fake::new(vec![says(READING), Ok(endless(MOST_THOUGHT))]),
         CONTEXT,
         &mut |_| {},
     );
@@ -655,16 +784,11 @@ fn a_song_is_planned_on_the_model() {
         let looked = (cover.as_ref())
             .map(|c| look_at(&model_, &song, c, context).expect("a look"))
             .unwrap_or_default();
-        let planned = plan(
-            &model_,
-            &song,
-            (looked.look.as_ref(), context),
-            &mut |story| {
-                if let Story::Words(words) = story {
-                    prose.push_str(&words);
-                }
-            },
-        );
+        let planned = plan(&model_, &song, (&looked, context), &mut |heard| {
+            if let Story::Words(words) = heard {
+                prose.push_str(&words);
+            }
+        });
         runs.push((looked, planned, prose, started.elapsed()));
     }
     let (looked, first, prose, took) = &runs[0];

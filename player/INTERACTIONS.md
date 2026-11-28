@@ -1248,7 +1248,20 @@ really found, as its workers tell it: never a progress they did not tell.
   song plays). A plan kept is not asked again, a song made is not made
   again (told ready, and not looked at again while its lyrics stay), a
   picture kept is not drawn again (a new plan draws only what it
-  changed). A plan is read forgivingly: every slip of the model mended
+  changed). A plan is made in one conversation: the lyrics read first
+  (what the song is about, its images, its mood from start to end, its
+  people and places, and its kind of song, of eight, which code turns
+  into two switches: who recurs, a Story's people or a Portrait's one
+  person or no one, and whether the world behind the pictures is real or
+  imagined; the model may change a default with its reason, never adding
+  a cast where nobody in the lyrics is one), then the scenes from that
+  reading as scenarios, then each scene's picture in a conversation of its
+  own: one focal element each, from its own lines, its size, its
+  motifs and a living world behind it, only what can be seen (the clause
+  of a feeling left out with the rest of its sentence, colour words taken out: the palette is the
+  cover's), a cast's looks with their skin tone said (asked again where
+  they say none). A plan is read
+  forgivingly: every slip of the model mended
   and said in the trace (its JSON, a field missing or unknown, a count or
   a number held to its range, a character no one described dropped from
   its scene, a group no character, a character's looks its appearance
@@ -1259,9 +1272,9 @@ really found, as its workers tell it: never a progress they did not tell.
   back showing its earlier scene again (nothing new drawn); what needs
   the model's judgement (a scene that fits nowhere, a prompt asking for
   writing, a style, preset or pass no one knows, a section of the same
-  words drawn twice, a storyboard that reads as a portrait session: more
-  than half its scenes drawn, three at least, showing one character near
-  enough for a portrait, or close-ups, or of one shot and angle) is
+  words drawn twice, a cast's storyboard that reads as a portrait
+  session: more than half its scenes drawn, three at least, showing one
+  character near enough for a portrait, or close-ups, or of one shot) is
   asked once more in the same
   conversation, a patch for answer (every scene rewritten whole merged,
   wherever the patch has it, the rest as it was: never a refusal), and
@@ -1295,7 +1308,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `what_needs_judgement_is_asked_in_the_same_conversation`,
     `a_portrait_session_is_asked_to_be_redrawn_in_the_same_conversation`,
     `a_patch_wrong_too_takes_the_nearest_valid_choice`,
-    `only_an_answer_with_nothing_to_draw_is_refused`
+    `only_an_answer_with_nothing_to_draw_is_refused`,
+    `a_picture_not_answered_is_drawn_from_its_idea`
     (`work::story`)
   - `every_slip_is_mended_and_said`,
     `the_scenes_lines_come_from_their_first_lines_alone`,
@@ -1308,11 +1322,13 @@ really found, as its workers tell it: never a progress they did not tell.
     `what_needs_judgement_is_asked_and_the_patch_merged`,
     `a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again`,
     `a_slip_is_read_as_it_was_meant_or_left_out`,
-    `an_answer_cut_off_keeps_every_whole_scene` (`core::story`)
+    `an_answer_cut_off_keeps_every_whole_scene`,
+    `the_cast_comes_from_the_switches_and_is_never_added`,
+    `a_prompt_keeps_only_what_can_be_seen` (`core::story`)
+  - `a_reading_s_kind_makes_its_two_switches` (`core::story::reading`)
   - `a_portrait_session_is_asked_to_be_redrawn_and_every_rewrite_merged`,
-    `close_ups_and_one_camera_are_asked_and_never_refused`,
-    `a_storyboard_half_or_short_is_asked_nothing`,
-    `an_angle_is_read_as_it_was_meant` (`core::story::check::board`)
+    `close_ups_and_one_shot_are_asked_and_never_refused`,
+    `a_storyboard_half_or_short_is_asked_nothing` (`core::story::check::board`)
   - `every_rewritten_scene_answers_the_storyboard_s_question`
     (`core::story::follow`)
   - `looks_are_appearance_and_the_cast_follows_the_prompt` (`core::story::cast`)

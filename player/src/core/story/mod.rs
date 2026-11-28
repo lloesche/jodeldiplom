@@ -1,43 +1,54 @@
 //! The karaoke story's plan: what a language model (Gemma 4 E4B, greedy,
 //! so the same song always gives the same plan) writes for a song from
-//! its timed lyrics and its tags, in one JSON answer, read into a
-//! [`Plan`]:
+//! its timed lyrics and its tags, read into a [`Plan`]:
 //!
-//! - first the story, from the lyrics alone: what they tell, the
-//!   characters where the song is about beings to be seen (each with a
-//!   short visual description, so every picture repeats it), and the
-//!   scenes as the lyrics move (a new place, time, event or feeling: as
-//!   many as the song needs), each from its first line to the next
-//!   one's (its time span is theirs), with what it shows (what the song is
-//!   about, its images and metaphors, not its lines word for word), a
-//!   picture prompt (no text in the picture, ever) and who appears; a
-//!   section that comes back shows its earlier scene again;
-//! - then, so that the whole storyboard is already written when it is
-//!   chosen, the song's art: what the model knows of the artist, the
-//!   album and the song (and how sure it is), the genre, the era, an art
-//!   style from a wide list ([`Style`]) for a song without a cover, a
-//!   palette, motifs ([`Art`]);
-//! - and the very last, the shaders over the pictures, picked from the
-//!   looks' catalogue (a preset, passes added after it, knobs moved
-//!   within their ranges, what in the music moves them, mood tags), kept
-//!   as the [`jodel_looks::Look`] they make ([`shader`]).
+//! - first the reading of the lyrics ([`reading`]): what the song is
+//!   really about, its central images, its mood from start to end, its
+//!   people and places, and its kind of song, which code turns into two
+//!   switches: who recurs in the pictures (a Story's people, a Portrait's
+//!   one person, else no one) and whether the world behind them is real
+//!   or imagined;
+//! - then, in the same conversation and one JSON answer, the scenes as the
+//!   song moves (a new section, a new image in the words: as many as the
+//!   song needs), each from its first line to the next one's (its time
+//!   span is theirs), with its idea in a few words, a cast's scene with
+//!   who is in it and its shot, and the cast's looks (their ethnicity and
+//!   skin tone said outright); a section that comes back shows its earlier
+//!   scene again; then, so that the scenes are written when it is chosen,
+//!   the song's art (what the model knows of the artist, the album and the
+//!   song, and how sure it is, the genre, the era, an art style from a
+//!   wide list, [`Style`], for a song without a cover, a palette, motifs:
+//!   [`Art`]); and the very last, the shaders over the pictures, picked
+//!   from the looks' catalogue (a preset, passes added after it, knobs
+//!   moved within their ranges, what in the music moves them, mood tags),
+//!   kept as the [`jodel_looks::Look`] they make ([`shader`]);
+//! - last, each scene's picture asked in a conversation of its own
+//!   ([`prompt::scene`]): one focal element taken from its own lines and
+//!   named precisely, its size in the frame, two or three motifs from the
+//!   lines, a whole living world behind it, real or imagined as the switch
+//!   says, in a picture prompt of visible things only (no feelings, no
+//!   colours: the palette is the cover's, no writing, ever); a cast's
+//!   scene shows its cast acting.
 //!
-//! What the model is asked is [`prompt::prompt`], every count in it from
-//! [`rules`]; its answer is read forgivingly ([`check::read`], its JSON
+//! What the model is asked is [`reading::ask`], [`prompt::prompt`] and
+//! [`prompt::scene`], every count in it from [`rules`]; its answers are
+//! read forgivingly ([`check::read`], its JSON
 //! mended by [`repair`]): every slip is mended and said, nothing usable
 //! thrown away, and what needs the model's judgement (a scene's first line
 //! that fits nowhere, a preset no one knows, ...) is asked once more in
 //! the same conversation, a small patch for answer ([`follow`]); the
 //! answer is refused only when nothing is left to draw. While it writes,
-//! the prose of it (the story, the characters, what each scene shows) is
-//! told as it comes ([`prose::Prose`]). The job that asks it, keeps its
-//! plan and tells the preparation view is `crate::work::story`.
+//! the prose of it (what the song is about, the characters, each scene's
+//! idea) is told as it comes ([`prose::Prose`]). The job that asks it,
+//! keeps its plan and tells the preparation view is `crate::work::story`.
 //!
 //! A song with a cover has its pictures drawn in the cover's look
 //! ([`cover::CoverLook`]: how it is rendered, as the model sees it, never
 //! what it shows, and its palette as code measures it), asked before the
 //! plan; its plan is then asked no art style, so the two never fight
-//! ([`Rendering`]).
+//! ([`Rendering`]). Who is on the cover is asked apart, for the cast's
+//! looks only (the narrator looks like the artist by default), never for
+//! the look.
 //!
 //! What the image model is asked for the plan's pictures (a portrait of
 //! each character, then each scene with those portraits as its reference
@@ -51,6 +62,7 @@ pub mod follow;
 pub mod pictures;
 pub mod prompt;
 pub mod prose;
+pub mod reading;
 pub mod repair;
 pub mod rules;
 pub mod shader;
@@ -285,17 +297,18 @@ pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
     lines
 }
 
-/// A song's plan, read from the model's answer: the story in two
-/// sentences, its characters, its scenes in order (together taking every
-/// line once, each with its time span, at most
+/// A song's plan, read from the model's answers: its reading (what the
+/// song is about, its kind and the two switches made of it), its
+/// characters (only where the switches give a cast), its scenes in order
+/// (together taking every line once, each with its time span, at most
 /// [`rules::MOST_SCENES`]), the song's art, the look of its cover (where
 /// it has one) and the look the shaders make (the preset, the passes
 /// added, the knobs moved, what the music moves, the mood among its
 /// tags). It is kept as it reads and writes ([`Plan::to_json`]).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
-    /// What the lyrics tell.
-    pub story: String,
+    /// The reading of its lyrics.
+    pub reading: reading::Reading,
     /// Who is in it.
     pub characters: Vec<Character>,
     /// Its scenes.
@@ -309,7 +322,8 @@ pub struct Plan {
 }
 
 /// A character: its name (how the scenes and the prompts name it) and how
-/// it looks, the same in every picture.
+/// it looks, the same in every picture (its ethnicity and skin tone said
+/// outright: klein draws a white person otherwise).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Character {
@@ -319,14 +333,14 @@ pub struct Character {
     pub looks: String,
 }
 
-/// A scene: the lines it takes (first and last, from 0), its time span
-/// (from its first line's start, the first scene's from the song's start,
-/// to the next scene's start, the last one's to the song's end), the
-/// earlier scene whose picture it shows again (a section that comes back:
-/// nothing new drawn for it), the song's section it is in, its shot and
-/// its camera's angle, the characters seen (those its prompt names), what
-/// it shows (an event: something that happens or changes) and its
-/// picture's prompt.
+/// A scene: the lines it takes (first and last, from 0), its time span (from its first line's
+/// start, the first scene's from the song's start, to the next scene's
+/// start, the last one's to the song's end), the earlier scene whose
+/// picture it shows again (a section that comes back: nothing new drawn
+/// for it), the song's section it is in, its focal element (a visible
+/// thing named precisely, from its own lines), the focal element's size in
+/// the frame, the motifs around it, its shot (a cast's storyboard only),
+/// the characters seen (those its prompt names) and its picture's prompt.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Scene {
     /// Its first line.
@@ -342,18 +356,19 @@ pub struct Scene {
     pub same_as: Option<usize>,
     /// The song's section (verse 1, chorus, ...).
     pub section: String,
+    /// Its focal element.
+    pub focal: String,
+    /// The focal element's size in the frame.
+    pub size: String,
+    /// The motifs around it.
+    pub motifs: Vec<String>,
     /// Its shot.
     pub shot: Shot,
-    /// Where its camera looks from.
-    pub angle: Angle,
     /// The characters seen, by name.
     pub characters: Vec<String>,
-    /// What it shows, a sentence.
-    pub shows: String,
     /// Its picture's prompt for the image model.
     pub prompt: String,
 }
-
 /// How near a scene's camera is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -382,71 +397,6 @@ impl Shot {
             Shot::Wide => "wide shot of the whole place, any people small in it",
             Shot::Medium => "medium shot",
             Shot::CloseUp => "close-up",
-        }
-    }
-}
-
-/// Where a scene's camera looks from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Angle {
-    /// At the height of the eyes.
-    #[serde(rename = "eye level")]
-    EyeLevel,
-    /// From above.
-    #[serde(rename = "high")]
-    High,
-    /// From below.
-    #[serde(rename = "low")]
-    Low,
-    /// Straight down from high above.
-    #[serde(rename = "bird's-eye")]
-    BirdsEye,
-    /// From behind the people in it.
-    #[serde(rename = "from behind")]
-    FromBehind,
-    /// Over someone's shoulder.
-    #[serde(rename = "over the shoulder")]
-    OverTheShoulder,
-    /// From outside, through a window.
-    #[serde(rename = "through a window")]
-    ThroughAWindow,
-}
-
-impl Angle {
-    /// Every angle.
-    pub const ALL: [Angle; 7] = [
-        Angle::EyeLevel,
-        Angle::High,
-        Angle::Low,
-        Angle::BirdsEye,
-        Angle::FromBehind,
-        Angle::OverTheShoulder,
-        Angle::ThroughAWindow,
-    ];
-
-    /// Its name, as the model writes it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Angle::EyeLevel => "eye level",
-            Angle::High => "high",
-            Angle::Low => "low",
-            Angle::BirdsEye => "bird's-eye",
-            Angle::FromBehind => "from behind",
-            Angle::OverTheShoulder => "over the shoulder",
-            Angle::ThroughAWindow => "through a window",
-        }
-    }
-
-    /// The words that tell the image model where the camera is.
-    pub fn words(self) -> &'static str {
-        match self {
-            Angle::EyeLevel => "camera at eye level",
-            Angle::High => "high-angle view looking down",
-            Angle::Low => "low-angle view looking up",
-            Angle::BirdsEye => "bird's-eye view from straight above",
-            Angle::FromBehind => "seen from behind, backs to the camera",
-            Angle::OverTheShoulder => "over-the-shoulder view",
-            Angle::ThroughAWindow => "seen from outside through a window",
         }
     }
 }

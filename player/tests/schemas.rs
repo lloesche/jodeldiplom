@@ -466,9 +466,8 @@ fn loudness_files_are_pinned() {
 #[test]
 fn story_plan_files_are_pinned() {
     use jodeldiplom::core::story::cover::{CoverLook, Paint};
-    use jodeldiplom::core::story::{
-        Angle, Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot,
-    };
+    use jodeldiplom::core::story::reading::{Cast, Category, Reading, World};
+    use jodeldiplom::core::story::{Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot};
     use jodeldiplom::work::story::{from_text, to_text, Kept, VERSION};
     let mut grain = jodel_looks::Layer::of("grain");
     grain.knobs.insert("amount".into(), 0.45);
@@ -478,10 +477,23 @@ fn story_plan_files_are_pinned() {
         amount: 0.6,
     }]);
     let plan = Plan {
-        story: "Two friends leave a grey town by the sea.".into(),
+        reading: Reading {
+            about: "Two friends leave a grey town by the sea.".into(),
+            category: Category::Story,
+            second: Some(Category::InnerWeather),
+            why: "People and a leaving.".into(),
+            who: vec!["the narrator packing her bags".into()],
+            places: vec!["the harbour".into()],
+            images: vec!["boats asleep in the rain".into()],
+            arc: "grey to open".into(),
+            cast: Cast::People,
+            world: World::Real,
+            overridden: String::new(),
+            people: vec!["the narrator packing her bags".into()],
+        },
         characters: vec![Character {
             name: "narrator".into(),
-            looks: "Woman, 20s, long dark hair, yellow raincoat".into(),
+            looks: "Woman, 20s, long dark hair, light olive skin, yellow raincoat".into(),
         }],
         scenes: vec![Scene {
             first_line: 0,
@@ -490,10 +502,11 @@ fn story_plan_files_are_pinned() {
             to: 41.5,
             same_as: None,
             section: "verse 1".into(),
+            focal: "a stone quay with moored boats".into(),
+            size: "half the frame".into(),
+            motifs: vec!["coiled ropes".into(), "rain".into()],
             shot: Shot::CloseUp,
-            angle: Angle::OverTheShoulder,
             characters: vec!["narrator".into()],
-            shows: "The narrator at the harbour.".into(),
             prompt: "Narrator on a rainy quay at dusk, boats in front, hills behind".into(),
         }],
         art: Art {

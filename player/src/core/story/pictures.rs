@@ -4,8 +4,8 @@
 //! the cover's look, a sentence of its own that leads every prompt,
 //! [`super::cover::CoverLook::words`]; else its art style's words), then a picture of
 //! each scene drawn (a scene shown again takes the picture of the one it
-//! shows), from the look, its shot and angle and its prompt with the
-//! characters named by their looks, the portraits of the characters seen
+//! shows), from the look and its prompt (a cast's scene: its shot first,
+//! the characters named by their looks), the portraits of the characters seen
 //! as its reference pictures for who they are, never for how they stand
 //! (klein copies a reference's pose, framing and expression). Every
 //! prompt ends asking for one single picture ([`ONE_PICTURE`]), no text
@@ -143,7 +143,7 @@ pub fn pictures(plan: &Plan) -> Pictures {
 }
 
 /// The picture of `scene`, in the plan's look ([`led`], [`fitting`]): its
-/// shot and angle, its prompt with the characters named by their looks,
+/// shot where it shows characters, its prompt with them named by their looks,
 /// the looks of those seen, then which reference picture each of the first
 /// of them is, in one sentence (who they are, not how they stand:
 /// [`IDENTITY`], said once: the text encoder reads 512 tokens at most, and
@@ -153,7 +153,12 @@ fn scene(plan: &Plan, scene: &Scene) -> Ask {
         .filter_map(|name| (plan.characters.iter().enumerate()).find(|(_, c)| c.name == *name))
         .collect();
     let named = named(&scene.prompt, plan);
-    let mut parts = vec![scene.shot.words(), scene.angle.words(), named.as_str()];
+    // A cast's storyboard says its shot; a scene of no one has its focal
+    // element's size in its prompt.
+    let mut parts = match seen.is_empty() {
+        true => vec![named.as_str()],
+        false => vec![scene.shot.words(), named.as_str()],
+    };
     let looks: Vec<String> = (seen.iter())
         .map(|(_, c)| {
             let words: Vec<&str> = clause(&c.looks).split_whitespace().collect();
@@ -357,7 +362,8 @@ mod tests {
             format!(
                 "watercolor painting, soft washes, paper texture, loose brush strokes, watercolor, \
                  soft washes, neutral reference portrait of Woman, late 20s, slender, long dark \
-                 hair, yellow raincoat, head and shoulders, facing the viewer, neutral expression, \
+                 hair, light olive skin, yellow raincoat, head and shoulders, facing the viewer, \
+                 neutral expression, \
                  mouth closed, arms down, nothing in the hands, plain light grey background. \
                  {ONE_PICTURE} {NO_TEXT} {NO_FRAME}"
             )
@@ -368,20 +374,20 @@ mod tests {
             two.prompt,
             format!(
                 "watercolor painting, soft washes, paper texture, loose brush strokes, watercolor, \
-                 soft washes, medium shot, camera at eye level, Rain-soaked quay in the afternoon, \
-                 the man, late 20s running toward the woman, late 20s with his coat open, both \
-                 laughing, puddles in front, low clouds over the sea, Woman, late 20s, slender, \
-                 long dark hair, yellow raincoat, Man, late 20s, tall, curly red hair, open navy \
-                 coat. The woman, late 20s is the person from image 1, the man, late 20s the \
+                 soft washes, medium shot, Rain-soaked quay in the afternoon, the man, late 20s \
+                 running toward the woman, late 20s with his coat open, both laughing, puddles in \
+                 front, low clouds over the sea, Woman, late 20s, slender, long dark hair, light \
+                 olive skin, yellow raincoat, Man, late 20s, tall, curly red hair, pale freckled \
+                 skin, open navy coat. The woman, late 20s is the person from image 1, the man, \
+                 late 20s the \
                  person from image 2: each with {IDENTITY}. {ONE_PICTURE} {NO_TEXT} {NO_FRAME}"
             )
         );
-        // The camera's distance and angle lead, after the style.
-        assert!(scenes[2].prompt.contains(
-            "wide shot of the whole place, any people small in it, bird's-eye view from straight \
-             above, Wide dark sea"
-        ));
-        // A scene with no one in it takes no portrait.
+        // A scene with no one in it says no shot (its focal element's size
+        // is in its prompt) and takes no portrait.
+        assert!(scenes[2]
+            .prompt
+            .contains("watercolor, soft washes, Wide dark sea"));
         assert!(scenes[2].refs.is_empty());
         let every = portraits.iter().chain(&scenes);
         let one_and_no_text = format!("{ONE_PICTURE} {NO_TEXT} {NO_FRAME}");
@@ -414,6 +420,9 @@ mod tests {
         assert!(drawn.portraits[0]
             .prompt
             .starts_with(&format!("{look}Neutral reference portrait of Woman")));
+        assert!(drawn.scenes[2]
+            .prompt
+            .starts_with(&format!("{look}Wide dark sea")));
         let style = "watercolor painting, soft washes, paper texture, loose brush strokes, \
                      watercolor, soft washes, ";
         for (with, without) in drawn.scenes.iter().zip(&fallback.scenes) {

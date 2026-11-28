@@ -8,14 +8,13 @@ use super::super::cast;
 use super::super::follow::figures;
 use super::super::repair::{list, number, text};
 use super::super::rules::{self, CHARACTERS, KEYWORDS, MOTIFS, PALETTE};
-use super::super::{Angle, Character, Confidence, Rgb, Shot, Style};
+use super::super::{Character, Confidence, Rgb, Shot, Style};
 use super::{ArtRead, Drafted, StyleRead};
 
-/// Words that ask for text in a picture (whole words, case ignored): the
-/// image model would write it. Things that may carry writing (a sign, a
-/// billboard, a label) are only asked against in the prompt: the model
-/// writes them often, and the pictures are to be checked for text anyway
-/// (`docs/todo.md`).
+/// Words that ask for text in a picture (whole words, case ignored), or
+/// for a thing klein draws with writing on it (a shop's or a street's sign,
+/// a billboard, a storefront, a banner, an inscription): the image model
+/// would write it.
 const TEXT_WORDS: &[&str] = &[
     "text",
     "texts",
@@ -35,27 +34,93 @@ const TEXT_WORDS: &[&str] = &[
     "typography",
     "font",
     "graffiti",
+    "sign",
+    "signs",
+    "signage",
+    "signboard",
+    "billboard",
+    "billboards",
+    "storefront",
+    "storefronts",
+    "placard",
+    "placards",
+    "banner",
+    "banners",
+    "inscription",
+    "inscriptions",
+    "plaque",
 ];
 
 /// The answer's fields.
-pub(super) const FIELDS: [&str; 5] = ["story", "characters", "scenes", "art", "shader"];
+pub(super) const FIELDS: [&str; 4] = ["characters", "scenes", "art", "shader"];
 
 /// A scene's fields (with those its first line is looked for in, and
-/// `last_line`, which older answers wrote and the scenes' first lines
-/// make needless: passed over).
-const SCENE_FIELDS: [&str; 12] = [
+/// `last_line`, which a model writes and the scenes' first lines make
+/// needless: passed over).
+const SCENE_FIELDS: [&str; 14] = [
     "first_line",
     "start_line",
     "line",
     "lines",
     "same_as",
     "section",
+    "focal",
+    "size",
+    "motifs",
+    "world",
     "shot",
-    "angle",
     "characters",
-    "shows",
     "prompt",
     "last_line",
+];
+
+/// The most motifs a scene keeps.
+const SCENE_MOTIFS: usize = 3;
+
+/// Words that say a feeling or an idea rather than something seen (whole
+/// words, case ignored, a phrase's words in a row): a sentence of a
+/// scene's prompt holding one is left out whole ([`visible`]).
+const UNSEEN: &[&str] = &[
+    "feel",
+    "feels",
+    "feeling",
+    "feelings",
+    "suggest",
+    "suggests",
+    "suggesting",
+    "sense of",
+    "hope",
+    "hopes",
+    "hopeful",
+    "journey",
+    "passage of time",
+    "uncertain",
+    "uncertainty",
+    "evoke",
+    "evokes",
+    "evoking",
+    "convey",
+    "conveys",
+    "conveying",
+    "emotion",
+    "emotions",
+    "emotional",
+    "symbol",
+    "symbolic",
+    "symbolizing",
+    "symbolising",
+    "represent",
+    "represents",
+    "representing",
+    "representation",
+    "metaphor",
+    "embodies",
+    "embodying",
+    "longing",
+    "yearning",
+    "melancholy",
+    "nostalgia",
+    "nostalgic",
 ];
 
 /// The fields a scene's first line is looked for in, in order: its own,
@@ -91,13 +156,20 @@ pub(super) fn unknown(
     }
 }
 
-/// The characters in `value`: each named as [`rules::name`] has it, its
-/// looks its appearance alone ([`cast::appearance`]); one without a name
-/// or looks, one named twice, a group, and those past [`CHARACTERS`]' most
-/// left out (each said in `notes`).
+/// The characters in `value` (a list of each's name and looks, or an
+/// object of each's looks by its name): each named as [`rules::name`] has
+/// it, its looks its appearance alone ([`cast::appearance`]); one without
+/// a name or looks, one named twice, a group, and those past
+/// [`CHARACTERS`]' most left out (each said in `notes`).
 pub(super) fn characters(value: Option<&Value>, notes: &mut Vec<String>) -> Vec<Character> {
     let mut kept: Vec<Character> = Vec::new();
-    for v in list(value) {
+    let all = match value {
+        Some(Value::Object(by_name)) => (by_name.iter())
+            .map(|(name, looks)| serde_json::json!({"name": name, "looks": looks}))
+            .collect(),
+        other => list(other),
+    };
+    for v in all {
         if let Value::Object(fields) = &v {
             unknown(fields, &["name", "looks"], "a character", notes);
         }
@@ -180,14 +252,140 @@ pub(super) fn scene(
         bounds: None,
         same_as,
         section: text(fields.get("section")).unwrap_or_default(),
+        focal: text(fields.get("focal")).unwrap_or_default(),
+        size: text(fields.get("size")).unwrap_or_default(),
+        motifs: motifs(fields.get("motifs")),
+        world: text(fields.get("world")).unwrap_or_default(),
         shot: shot(text(fields.get("shot")).as_deref(), notes),
-        angle: angle(text(fields.get("angle")).as_deref(), notes),
         characters: seen(fields.get("characters"), characters, notes),
-        shows: text(fields.get("shows")).unwrap_or_default(),
         prompt: text(fields.get("prompt")).unwrap_or_default(),
     }
 }
 
+/// A scene's motifs in `value`: its first [`SCENE_MOTIFS`], none empty (a
+/// list's items, or one written as a string split at its commas).
+pub(super) fn motifs(value: Option<&Value>) -> Vec<String> {
+    let all: Vec<String> = match value {
+        Some(Value::String(s)) => s.split(',').map(|m| m.trim().to_owned()).collect(),
+        other => list(other).iter().filter_map(|v| text(Some(v))).collect(),
+    };
+    (all.into_iter())
+        .filter(|m| !m.is_empty())
+        .take(SCENE_MOTIFS)
+        .collect()
+}
+
+/// Words a sentence does not end after (with its full stop): an
+/// abbreviation before a name ("St. Louis", "Mr. Jones").
+const ABBREVIATIONS: [&str; 9] = ["st", "mr", "mrs", "ms", "dr", "mt", "ft", "jr", "sr"];
+
+/// Words a clause may start with: a part after a comma that starts with
+/// one is a phrase of its own ("its sails torn"), never a word of a list.
+const DETERMINERS: [&str; 12] = [
+    "a", "an", "the", "its", "their", "his", "her", "this", "that", "these", "those", "some",
+];
+/// `text`'s sentences: each to a full stop, a question or an exclamation
+/// mark before a space, but for one after an abbreviation
+/// ([`ABBREVIATIONS`]) or a single letter.
+fn sentences(text: &str) -> Vec<&str> {
+    let (mut all, mut from) = (Vec::new(), 0);
+    let bytes = text.as_bytes();
+    for (k, c) in text.char_indices() {
+        let ends = matches!(c, '.' | '!' | '?')
+            && bytes.get(k + 1).is_none_or(|b| b.is_ascii_whitespace());
+        let word = text[from..k].rsplit(|c: char| !c.is_alphanumeric()).next();
+        let short = word.is_some_and(|w| {
+            ABBREVIATIONS.contains(&w.to_lowercase().as_str()) || w.chars().count() == 1
+        });
+        if ends && !(c == '.' && short) {
+            all.push(text[from..=k].trim());
+            from = k + 1;
+        }
+    }
+    all.push(text[from..].trim());
+    all.retain(|s| !s.is_empty());
+    all
+}
+
+/// A sentence's clauses: its parts between commas, a short part (one or
+/// two words, neither a determiner first nor a word in "-ing", the commas
+/// aside) joined with the one before: a list of adjectives is one phrase
+/// with its noun ("casting a heavy, dark, melancholy shadow"), while a part
+/// of its own ("gulls evoking longing", "a deep sky") is a clause.
+fn clauses(sentence: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for part in sentence.split(", ") {
+        let words: Vec<String> = (part.split_whitespace())
+            .map(|w| {
+                w.trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase()
+            })
+            .filter(|w| !w.is_empty())
+            .collect();
+        let short = (1..=2).contains(&words.len())
+            && !DETERMINERS.contains(&words[0].as_str())
+            && !words.iter().any(|w| w.ends_with("ing"));
+        match (short, all.last_mut()) {
+            (true, Some(last)) => {
+                last.push_str(", ");
+                last.push_str(part);
+            }
+            _ => all.push(part.to_owned()),
+        }
+    }
+    all
+}
+/// Whether `clause` says a feeling or an idea ([`UNSEEN`], whole words; a
+/// capitalised word past the first, or before another, is a name: "Hope
+/// Street") or asks for writing ([`text_word`]).
+fn unseen(clause: &str) -> bool {
+    let raw: Vec<&str> = (clause.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let capital = |k: usize| {
+        raw.get(k)
+            .is_some_and(|w| w.starts_with(char::is_uppercase))
+    };
+    let words: Vec<String> = (0..raw.len())
+        .map(|k| match capital(k) && (k > 0 || capital(k + 1)) {
+            true => String::new(),
+            false => raw[k].to_lowercase(),
+        })
+        .collect();
+    let feeling = UNSEEN.iter().any(|entry| {
+        let parts: Vec<&str> = entry.split(' ').collect();
+        (words.windows(parts.len())).any(|w| w.iter().zip(&parts).all(|(a, b)| a == b))
+    });
+    feeling || text_word(clause).is_some()
+}
+
+/// `prompt` with only what can be seen and nothing written: in each
+/// sentence ([`sentences`]) each clause ([`clauses`]) saying a feeling or
+/// an idea, or asking for writing ([`unseen`]: "a billboard of a smiling
+/// woman", "a sign above the bar"), left out, the clauses before and after
+/// it kept (a sentence whose every clause goes, gone); then its colour
+/// words taken out (its palette is the cover's or the plan's:
+/// [`crate::core::story::cover::colourless`]); and the clauses left out.
+pub fn visible(prompt: &str) -> (String, Vec<String>) {
+    let (mut kept, mut out) = (Vec::new(), Vec::new());
+    for sentence in sentences(prompt) {
+        let stop = sentence
+            .chars()
+            .last()
+            .filter(|c| matches!(c, '.' | '!' | '?'));
+        let body = sentence.trim_end_matches(['.', '!', '?']);
+        let (seen, unseen): (Vec<String>, Vec<String>) =
+            clauses(body).into_iter().partition(|c| !unseen(c));
+        out.extend(unseen);
+        if !seen.is_empty() {
+            let mut kept_sentence = seen.join(", ");
+            kept_sentence.push(stop.unwrap_or('.'));
+            kept.push(super::capitalised(&kept_sentence));
+        }
+    }
+    let seen = crate::core::story::cover::colourless(&kept.join(" "));
+    (seen, out)
+}
 /// The characters a scene's `value` lists, among `characters`: a name no
 /// one described dropped, a name twice once (each said in `notes`).
 pub(super) fn seen(
@@ -238,39 +436,6 @@ pub(super) fn shot(written: Option<&str>, notes: &mut Vec<String>) -> Shot {
     };
     notes.push(format!("the shot {w:?} taken as {:?}", shot.name()));
     shot
-}
-
-/// The angle `written`: by its name, else by the whole words it says
-/// ("aerial" is bird's-eye, "worm's-eye" low, "back view" from behind,
-/// ...; never "low" in "yellow" or "back" in "background"), else eye
-/// level (said in `notes`, but where it is its name or none is written).
-pub(super) fn angle(written: Option<&str>, notes: &mut Vec<String>) -> Angle {
-    let Some(written) = written.filter(|w| !w.is_empty()) else {
-        return Angle::EyeLevel;
-    };
-    let w = written.to_lowercase();
-    if let Some(named) = Angle::ALL.into_iter().find(|a| a.name() == w) {
-        return named;
-    }
-    let all: Vec<&str> = w.split(|c: char| !c.is_alphanumeric()).collect();
-    let says = |words: &[&str]| words.iter().any(|word| all.contains(word));
-    let angle = if says(&["bird", "birds", "aerial", "overhead", "top", "above"]) {
-        Angle::BirdsEye
-    } else if says(&["shoulder"]) {
-        Angle::OverTheShoulder
-    } else if says(&["window", "doorway", "through"]) {
-        Angle::ThroughAWindow
-    } else if says(&["behind", "back"]) {
-        Angle::FromBehind
-    } else if says(&["low", "worm", "below"]) {
-        Angle::Low
-    } else if says(&["high"]) {
-        Angle::High
-    } else {
-        Angle::EyeLevel
-    };
-    notes.push(format!("the angle {w:?} taken as {:?}", angle.name()));
-    angle
 }
 
 /// The art's style in `value` (the art's object), as written where it is
@@ -365,14 +530,6 @@ pub fn text_word(prompt: &str) -> Option<&str> {
     prompt
         .split(|c: char| !c.is_alphanumeric())
         .find(|w| TEXT_WORDS.iter().any(|t| t.eq_ignore_ascii_case(w)))
-}
-
-/// `prompt` without the words that ask for text in a picture.
-pub(super) fn without_text(prompt: &str) -> String {
-    let kept: Vec<&str> = (prompt.split(' '))
-        .filter(|w| text_word(w).is_none())
-        .collect();
-    kept.join(" ")
 }
 
 /// The words of the lines of a scene, one after another: what a scene

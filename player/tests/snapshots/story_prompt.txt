@@ -1,6 +1,12 @@
-You direct an illustrated karaoke video for the song "Harbour Song" by The Example Band: still pictures, one after another, that show what the song is about while it is sung, with a look of their own over them. Write one JSON answer: first the story, then the art, then its shaders.
+You plan the pictures of an illustrated karaoke video of "Harbour Song" by The Example Band: still pictures, one after another, shown while the lines are sung, with a look of their own over them. Write one JSON answer: first the scenes, then the art, then its shaders.
 
-THE STORY comes from the lyrics alone. The song's tags and what you know of the artist play no part in it.
+THE SCENES come from the lyrics and your reading of them.
+What the song is about: A woman looks back on the harbour town she left and the father whose work died with it.
+The song's central images, the thread through all pictures: boats asleep in the rain; the lighthouse turning for no one
+The mood from start to end: warm memory to an empty town
+Its kind of song: Story (also Inner weather). What its pictures show: a storyboard: the cast acting out what the lines tell, in real places, with varied shots; time passes
+Cast: these people, recurring with fixed looks: the narrator walking down to the harbour; a friend running with his coat undone; the father mending nets all winter
+World behind every picture: the song's real world: the harbour; the quay: its real streets, buildings, landscape and tiny generic figures
 
 The lyrics, numbered lines with the time each starts at, minutes:seconds (the song lasts 2:00):
 0. [0:08] I walked down to the harbour
@@ -16,35 +22,21 @@ The lyrics, numbered lines with the time each starts at, minutes:seconds (the so
 10. [1:38] Carry me over the water
 11. [1:47] Carry me home before the night
 
-Rules for the story:
-- Show what the song tells, not its lines word for word: what happens to its people, in its world, with its images and metaphors as places and things the story passes through. A line such as "my heart is a frozen lake" is a frozen lake at dawn that someone crosses alone, not someone singing about a heart.
-- What happens comes from the lyrics: their people, their events, their images. Give them a place and a time to happen in, and people around (passers-by, a crowd, a driver), but no other story.
-- A new scene starts where the lyrics move: a new place, time, event or feeling. Plan as many scenes as the song needs, no more: a song that stays in one place may need only one or two, a song that travels many. A scene shows from its first line until the next scene starts; the first starts at line 0.
-- A section that comes back (a chorus sung again, a refrain) shows its earlier scene again: give it "same_as", the first line of that earlier scene, and nothing new is drawn for it.
-- A plot across the scenes, so a viewer follows what happens from picture to picture: a beginning (where we are, who is there), a turn (something happens, changes or goes wrong) and an end (what is left after it). The "story" says it in three sentences, and the scenes follow it in order. Each scene's "shows" names an event, something that happens or changes (someone leaves, a door slams, a glass falls, the train pulls out, the rain starts, the room is empty now), never only a mood or a symbol.
-- A storyboard, not a portrait session. Each scene is a picture of something happening in a place, often with other people around (passers-by, a crowd, a waiter, a driver: describe them in the prompt):
-  - characters do something with their hands or their feet (walk, carry, open, pack, throw, dance, run, drive, turn away, fall asleep), often small in the frame or seen from behind; never just standing or looking, never posed. A feeling is shown by what they do and where they are, not by a face;
-  - mix wide shots of the place, action at medium distance, and a detail or an object in close-up (hands, a cup, keys, a window, a phone, a shoe in a puddle), the object being used, found, left or broken; a face only now and then, at most one scene in five;
-  - many scenes have no character at all: the place, an object, the weather, something left behind;
-  - no subject (an object, a place) in more than two scenes drawn;
-  - vary the camera: its angle, and the subject's size and place in the frame (tiny in a wide landscape, off-centre, partly in frame, a detail filling it). Two scenes in a row never share both their shot and their angle.
-- A protagonist to follow: where the song tells of people (most songs do), its story has a lead, the "I" or the "you" of the song or someone standing in for them, seen in several scenes (not all), so a viewer follows them from picture to picture; others it tells of may be characters too. No characters only where the song is truly about places, objects or abstractions. Characters are beings to be seen (a person, an animal, a creature, a machine with a face), never the singer as a singer: at most 6 characters, each one single being. A crowd or a group is never a character: describe it in the scenes' prompts. Describe each character once with fixed looks, appearance only (for a person: age, gender, build, face, hair, clothes), so every picture can repeat them: never an action, a habit, a prop, an expression or a pose in the looks (not "smoking", "holding a guitar", "smiling"); those belong in a scene's prompt. A name is one or two lowercase words.
-- A scene's fields, each written once, in this order:
-  - "first_line": the number of its first line. "section": the song's section (verse 1, chorus, ...).
-  - "same_as": only in a section that comes back: the first_line of the earlier scene it shows again (it needs no prompt then).
-  - "shot": "wide", "medium" or "close-up".
-  - "angle": where the camera looks from: "eye level", "high", "low", "bird's-eye", "from behind", "over the shoulder", "through a window".
-  - "characters": the names of the characters its prompt shows (often empty).
-  - "shows": the event the scene shows, one sentence.
-  - "prompt": a concrete visual description for an image generator, 20 to 45 words: what happens, the place, the time of day, the people around, where the subject is in the frame, foreground and background. For each character in it, say what they do, their pose and how big they are in the frame (small in the distance, from behind, at the edge, only their hands). Name characters by their name only. No style words. Nothing written in the picture: never the words text, letters, sign, poster, logo, label, banner, billboard or caption (say "the border at night", not "a border sign").
+Rules for the scenes:
+- A new scene starts where the song moves: a new section, a new image in the words. Plan as many scenes as the song needs, no more. A scene shows from its first line until the next scene starts; the first starts at line 0. "first_line": the number of its first line; "section": the song's section (verse 1, chorus, ...).
+- A section that comes back (a chorus sung again, a refrain) shows its earlier scene again: give it "same_as", the first_line of that earlier scene, and nothing new is drawn for it.
+- Each new scene's "focal": in a few words, in English, the one visible thing, place, being or image of that scene's own lines that its picture shows, named as precisely as the words allow, never a stock symbolic prop the words do not name, never one an earlier scene has. Nothing that carries writing.
+- A storyboard: in most scenes, a chorus's too, the characters (by their names) do what the lines tell, in places, with varied shots (wide, medium, close-up); their looks are fixed. Every person of the cast above is a character. Nobody else recurs.
+- "characters": the cast above, at most 6 characters, each one single person described once with fixed looks, appearance only (gender, age, build, face, hair, clothes), each their own (no two alike), so every picture can repeat them: never an action, a habit, a prop, an expression or a pose in the looks, written in English. Every character's looks say their ethnicity and skin tone outright. For each character the most specific of these decides: what the lyrics say of that person; then a known person or story the song is about (what you know of it); then the artist and the people on the cover, mainly for the narrator, who looks like the artist unless the lyrics say otherwise; then the song's own world (its places, its era, its scene); the genre only as a weak tiebreak, never alone. A name is one or two lowercase words taken from its person's words in the cast above (the narrator: "narrator").
+- A scene's "characters": the names of the characters it shows doing what its lines tell; "shot": "wide", "medium" or "close-up", varied.
 
-THE ART comes once every scene is written: from the file's tags, what you yourself know of the artist, the album and the song (their visual identity, the era, the genre, the mood), and the story above.
+THE ART comes once every scene is written: from the file's tags, what you yourself know of the artist, the album and the song (their visual identity, the era, the genre, the mood), and the scenes above.
 The file's tags:
 title: Harbour Song
 artist: The Example Band
 album: Grey Water
 date: 1994
-First say what you know of them and how sure you are. If you are sure, lean on it; if not, say so and go by the tags and the lyrics. Do not invent facts.
+First say what you know of them and how sure you are. If you are sure, lean on it; if not, say so and go by the tags and the words. Do not invent facts.
 - "style": exactly one of "watercolor", "gouache painting", "oil painting", "impressionist painting", "surrealist painting", "ink wash", "charcoal drawing", "coloured pencil", "comic ink", "pop-art halftone", "psychedelic 60s cartoon", "art nouveau", "ukiyo-e woodblock", "linocut print", "risograph print", "stained glass", "paper cut-out", "claymation", "low-poly 3D", "anime cel", "storybook illustration", "neon synthwave", "pixel art", "35mm film photo", "black-and-white film noir", "polaroid snapshot". Pick the one that fits the artist, the genre, the era and the mood best, and be bold: every song should look strongly different.
 - "style_keywords": 6 to 10 comma-separated keywords for the image generator (medium, lighting, texture, era); never text, lettering or posters.
 - "palette": 5 colours as "#rrggbb". "motifs": 3 to 5 recurring objects or symbols from the lyrics.
@@ -58,13 +50,33 @@ THE SHADER, the very last: the shaders drawn over the pictures, from the catalog
 
 <the catalogue>
 
-Answer only JSON, in this order (the scenes below show the form only, what each kind of scene holds; yours come from this song):
-{"story": "...",
- "characters": [{"name": "mara", "looks": "..."}],
- "scenes": [{"first_line": 0, "section": "verse 1", "shot": "wide", "angle": "high", "characters": [], "shows": "the day starts in the place", "prompt": "the whole place seen from above at a time of day, its people busy and small in the frame, what is in front and what is behind"},
-            {"first_line": 4, "section": "verse 1", "shot": "medium", "angle": "from behind", "characters": ["mara"], "shows": "mara arrives and does something", "prompt": "mara seen from behind at the left of the frame, carrying or opening or pushing something, people passing her on both sides, the place ahead of her, the light"},
-            {"first_line": 6, "section": "chorus", "shot": "close-up", "angle": "eye level", "characters": [], "shows": "a thing of the story is found, used, left or broken", "prompt": "hands doing something with that thing, the surface it lies on, the light falling on it"},
-            {"first_line": 11, "section": "verse 2", "shot": "wide", "angle": "low", "characters": [], "shows": "something happens to the place or its people", "prompt": "the place from low down as it changes, people reacting small in the frame, the weather, something left behind in front"},
-            {"first_line": 17, "section": "chorus", "same_as": 6}],
+Answer only JSON, in this order (the scenes below show the form only; yours come from this song):
+{
+ "characters": [{"name": "...", "looks": "..."}],
+ "scenes": [{"first_line": 0, "section": "verse 1", "shot": "wide", "characters": [], "focal": "..."},
+            {"first_line": 4, "section": "chorus", "shot": "wide", "characters": [], "focal": "..."},
+            {"first_line": 12, "section": "chorus", "same_as": 4}],
  "art": {"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...", "style": "...", "style_keywords": "...", "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"},
  "shader": {"preset": "an id", "add": [], "knobs": {}, "drive": [], "mood": ["..."]}}
+
+You plan one picture of a karaoke video of "Harbour Song" by The Example Band: the still picture shown while these lines are sung.
+What the song is about: A woman looks back on the harbour town she left and the father whose work died with it.
+The song's central images: boats asleep in the rain; the lighthouse turning for no one
+Its kind of song: Story (also Inner weather). What its pictures show: a storyboard: the cast acting out what the lines tell, in real places, with varied shots; time passes
+Cast: these people, with fixed looks: narrator: Woman, late 20s, slender, long dark hair, light olive skin, yellow raincoat
+World behind the picture: the song's real world: the harbour; the quay: its real streets, buildings, landscape and tiny generic figures
+The plan's idea for this picture: a small stone harbour of moored fishing boats. The other pictures show: a rain-soaked quay with puddles; a small rowing boat on the open sea; rough hands mending a fishing net; a lonely lighthouse on a rocky point; never the same.
+
+The lines (verse 1):
+I walked down to the harbour
+The boats were sleeping in the rain
+
+Rules:
+- ONE focal element: a precisely named visible thing taken from these lines, as this song's era and setting has it (never a vague word such as path, thing, open, night, object, place, shape, sky or tears, never a stock symbolic prop the words do not name), with its size in the frame ("fills the frame", "half the frame", "a third", "small in a vast space").
+- 2 to 3 visible motifs from the words around it.
+- Behind it a living world: places, tiny people or creatures doing things, weather and light. Never barren, empty or desolate land unless the words say so.
+- Describe only what can be seen. No feelings and no abstract words: never "feeling", "suggesting", "sense of", "hope", "journey", "passage of time", "uncertainty", "symbol", "representation", "metaphor".
+- Never name colours, the art style, the medium or an art movement. No text, letters, words, inscriptions or logos in the picture: no shop signs, street signs, billboards or storefront names. Never use the words photo, photograph, film still, candid, realistic or camera. Write every field in English, whatever the language of the lines.
+- The focal element is narrator (by their names), doing what these lines tell, in the place they tell.
+Answer only JSON:
+{"focal": "...", "size": "...", "motifs": ["..."], "world": "one sentence of 15 to 25 words: the living world behind it, its places, tiny people or creatures doing things, the weather and the light", "prompt": "30 to 45 words describing the one picture: the focal element with its size and place, the motifs, the light"}

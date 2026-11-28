@@ -509,7 +509,6 @@ mod tests {
         plan.scenes.push(Scene {
             same_as: None,
             shot: Shot::Wide,
-            angle: crate::core::story::Angle::OverTheShoulder,
             characters: vec!["ada".into(), "bo".into(), "cy".into()],
             prompt: format!("ada bo cy {prompt}"),
             ..plan.scenes[0].clone()

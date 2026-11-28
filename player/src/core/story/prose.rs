@@ -1,8 +1,9 @@
-//! The prose of a plan as the model writes its JSON ([`Prose`]): fed the
+//! The prose of a plan as the model writes its JSON ([`Prose`]): fed an
 //! answer as it comes, piece by piece, it gives the words worth showing
-//! as they come (the story, each character with its looks, what each
-//! scene shows, the art's style and why), unescaped, and nothing of the
-//! JSON around them. It reads the JSON as it goes, without waiting for
+//! as they come (of the reading, what the song is about and its kind; of
+//! the plan, each character with its looks, each scene's focal element,
+//! the art's style and why), unescaped, and nothing of the JSON around
+//! them (nor what is written before it). It reads the JSON as it goes, without waiting for
 //! it to be whole: which string is a key and which a value, and which key
 //! of which field a value is of (serde cannot read a string not yet
 //! finished). The decorations around the words are the preparation
@@ -12,10 +13,11 @@
 /// list they are in, none at the top), their key, and what comes before
 /// and after each.
 const SHOWN: &[(&str, &str, &str, &str)] = &[
-    ("", "story", "", "\n\n"),
+    ("", "about", "", "\n"),
+    ("", "category", "A song of the kind: ", "\n\n"),
     ("characters", "name", "", ": "),
     ("characters", "looks", "", "\n"),
-    ("scenes", "shows", "· ", "\n"),
+    ("scenes", "focal", "· ", "\n"),
     ("art", "style", "\nThe look: ", "\n"),
     ("art", "why", "", "\n"),
 ];

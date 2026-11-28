@@ -11,6 +11,7 @@ use super::check::{read, text_word, Read, NOTHING};
 use super::follow::What;
 use super::prompt::prompt;
 use super::prose::Prose;
+use super::reading::Reading;
 use super::rules::{self, COUNTS, MOST_SCENES};
 use super::*;
 
@@ -47,22 +48,55 @@ pub(crate) fn song() -> Song {
     }
 }
 
-/// The story of [`GOOD`].
-const STORY: &str = "A woman remembers the harbour of her youth and a friend who ran to her in the rain. Her father's work is over and the town is empty, and she longs to be carried home.";
+/// A reading of [`song`] as the model writes it: three sentences, then
+/// its JSON (a Story: its three people are its cast, its world real).
+pub(crate) const READING: &str = r#"The singer remembers a harbour and a father's lost trade. She speaks to an old friend. It is a story song.
+```json
+{"about": "A woman looks back on the harbour town she left and the father whose work died with it.",
+ "category": "Story", "second": "Inner weather", "category_why": "People and events over years.",
+ "who": ["the narrator walking down to the harbour", "a friend running with his coat undone", "the father mending nets all winter"],
+ "world": ["the harbour", "the quay"],
+ "images": ["boats asleep in the rain", "the lighthouse turning for no one"],
+ "arc": "warm memory to an empty town",
+ "override": {"cast": null, "world": null, "why": null}}
+```"#;
 
-/// A good answer for [`song`], fenced as the model writes it: its second
-/// chorus shows the first again.
+/// [`READING`] as read.
+pub(crate) fn story() -> Reading {
+    let mut notes = Vec::new();
+    let read = reading::read(READING, &mut notes);
+    assert!(notes.is_empty(), "{notes:?}");
+    read
+}
+
+/// [`story`] as another kind, its switches that kind's defaults (its
+/// people the first of [`READING`]'s for one person, none for no cast).
+pub(crate) fn read_as(category: reading::Category) -> Reading {
+    let (cast, world) = category.defaults();
+    let mut read = story();
+    read.category = category;
+    read.second = None;
+    (read.cast, read.world) = (cast, world);
+    read.people = match cast {
+        reading::Cast::People => read.who.clone(),
+        reading::Cast::OnePerson => read.who[..1].to_vec(),
+        reading::Cast::Nobody => Vec::new(),
+    };
+    read
+}
+
+/// A good answer for [`song`] after [`READING`], fenced as the model
+/// writes it: its second chorus shows the first again.
 pub(crate) const GOOD: &str = r##"```json
-{"story": "A woman remembers the harbour of her youth and a friend who ran to her in the rain. Her father's work is over and the town is empty, and she longs to be carried home.",
- "characters": [{"name": "narrator", "looks": "Woman, late 20s, slender, long dark hair, yellow raincoat"},
-                {"name": "you", "looks": "Man, late 20s, tall, curly red hair, open navy coat"},
-                {"name": "father", "looks": "Man, 60s, broad, grey beard, wool sweater"}],
+{"characters": [{"name": "narrator", "looks": "Woman, late 20s, slender, long dark hair, light olive skin, yellow raincoat"},
+                {"name": "friend", "looks": "Man, late 20s, tall, curly red hair, pale freckled skin, open navy coat"},
+                {"name": "father", "looks": "Man, 60s, broad, grey beard, weathered tan skin, wool sweater"}],
  "scenes": [
-  {"first_line": 0, "section": "verse 1", "shot": "wide", "angle": "high", "characters": ["narrator"], "shows": "The narrator walks to a rainy harbour.", "prompt": "A small harbour in steady rain at dusk, narrator walking along the quay, moored fishing boats in the foreground, grey hills behind"},
-  {"first_line": 2, "section": "verse 1", "shot": "medium", "angle": "eye level", "characters": ["narrator", "you"], "shows": "The two laugh under a grey sky.", "prompt": "Rain-soaked quay in the afternoon, you running toward narrator with his coat open, both laughing, puddles in front, low clouds over the sea"},
-  {"first_line": 4, "section": "chorus", "shot": "wide", "angle": "bird's-eye", "characters": [], "shows": "The sea at nightfall.", "prompt": "Wide dark sea at nightfall, a small rowing boat crossing toward distant lights, waves in the foreground, a fading sky above"},
-  {"first_line": 6, "section": "verse 2", "shot": "close-up", "angle": "eye level", "characters": ["father"], "shows": "The father mends nets.", "prompt": "Close view of father's rough hands mending a fishing net by lamplight in winter, coils of rope in front, a frosted window behind"},
-  {"first_line": 8, "section": "verse 2", "shot": "wide", "angle": "low", "characters": [], "shows": "An empty lighthouse turns.", "prompt": "Lonely lighthouse on a rocky point at night, its beam sweeping over empty water, rocks in the foreground, clouds drifting behind"},
+  {"first_line": 0, "section": "verse 1", "focal": "a small stone harbour of moored fishing boats", "size": "fills the frame", "motifs": ["rain on the quay", "coiled ropes"], "shot": "wide", "characters": ["narrator"], "prompt": "A small stone harbour in steady rain at dusk, narrator walking along the quay, moored fishing boats in the foreground, hills behind"},
+  {"first_line": 2, "section": "verse 1", "focal": "a rain-soaked quay with puddles", "size": "half the frame", "motifs": ["an open coat", "low clouds"], "shot": "medium", "characters": ["narrator", "friend"], "prompt": "Rain-soaked quay in the afternoon, friend running toward narrator with his coat open, both laughing, puddles in front, low clouds over the sea"},
+  {"first_line": 4, "section": "chorus", "focal": "a small rowing boat on the open sea", "size": "small in a vast space", "motifs": ["distant harbour lights", "waves"], "shot": "wide", "characters": [], "prompt": "Wide dark sea at nightfall, a small rowing boat crossing toward distant lights, waves in the foreground, a fading sky above"},
+  {"first_line": 6, "section": "verse 2", "focal": "rough hands mending a fishing net", "size": "fills the frame", "motifs": ["coils of rope", "a frosted window"], "shot": "close-up", "characters": ["father"], "prompt": "Close view of father's rough hands mending a fishing net by lamplight in winter, coils of rope in front, a frosted window behind"},
+  {"first_line": 8, "section": "verse 2", "focal": "a lonely lighthouse on a rocky point", "size": "a third", "motifs": ["its beam", "rocks"], "shot": "medium", "characters": [], "prompt": "Lonely lighthouse on a rocky point at night, its beam sweeping over empty water, rocks in the foreground, clouds drifting behind"},
   {"first_line": 10, "section": "chorus", "same_as": 4}
  ],
  "art": {"knowledge": "I do not know this band.", "confidence": "low", "genre": "folk rock", "era": "90s",
@@ -72,6 +106,25 @@ pub(crate) const GOOD: &str = r##"```json
  "shader": {"preset": "folk", "add": ["grain"], "knobs": {"canvas": {"amount": 0.5}, "grain": {"amount": 0.45, "size": 2}},
             "drive": [{"pass": "liquid", "knob": "amount", "by": "chorus", "amount": 0.6}], "mood": ["longing", "rain"]}}
 ```"##;
+/// [`GOOD`] with its narrator near (a medium shot, a close-up of her
+/// face) in three of its five scenes drawn.
+pub(crate) fn posed() -> String {
+    GOOD.replacen(
+        "\"shot\": \"wide\", \"characters\": [], \"prompt\": \"Wide dark sea",
+        "\"shot\": \"medium\", \"characters\": [\"narrator\"], \"prompt\": \"Wide dark sea",
+        1,
+    )
+    .replacen(
+        "a small rowing boat crossing",
+        "narrator rowing a small boat",
+        1,
+    )
+    .replacen(
+        "\"shot\": \"medium\", \"characters\": [], \"prompt\": \"Lonely lighthouse on",
+        "\"shot\": \"close-up\", \"characters\": [\"narrator\"], \"prompt\": \"narrator's face lit by a lonely lighthouse on",
+        1,
+    )
+}
 
 /// [`GOOD`] with `from` replaced by `to` (which must be there).
 fn bad(from: &str, to: &str) -> String {
@@ -79,9 +132,10 @@ fn bad(from: &str, to: &str) -> String {
     GOOD.replacen(from, to, 1)
 }
 
-/// `answer` read for [`song`], which must hold something to draw.
-fn reading(answer: &str) -> Read {
-    read(answer, &song(), None).expect("something to draw")
+/// `answer` read for [`song`] after [`READING`], which must hold
+/// something to draw.
+pub(crate) fn reading(answer: &str) -> Read {
+    read(answer, &song(), (&story(), None)).expect("something to draw")
 }
 
 /// The plan `read` makes with `answers` to its questions (none: none
@@ -157,6 +211,16 @@ fn a_good_answer_is_read_and_its_scenes_timed() {
     let again: Vec<Option<usize>> = plan.scenes.iter().map(|s| s.same_as).collect();
     assert_eq!(again, [None, None, None, None, None, Some(2)]);
     assert_eq!(plan.scenes[3].shot, Shot::CloseUp);
+    let two = &plan.scenes[2];
+    assert_eq!(
+        (two.focal.as_str(), two.size.as_str(), two.motifs.len()),
+        (
+            "a small rowing boat on the open sea",
+            "small in a vast space",
+            2
+        )
+    );
+    assert_eq!(plan.reading, story());
     assert_eq!(plan.art.confidence, Confidence::Low);
     assert_eq!(style_of(&plan), Some(Style::Watercolor));
     assert_eq!(plan.art.palette[0], Rgb([0x3a, 0x4a, 0x5a]));
@@ -170,10 +234,10 @@ fn a_good_answer_is_read_and_its_scenes_timed() {
 fn only_an_answer_with_nothing_to_draw_is_refused() {
     for answer in [
         "I would rather not.",
-        "{\"story\": \"a story\"}",
+        "{\"about\": \"a story\"}",
         "{\"scenes\": [\"one\", 2]}",
     ] {
-        let refused = read(answer, &song(), None).expect_err(answer);
+        let refused = read(answer, &song(), (&story(), None)).expect_err(answer);
         assert!(refused.why.starts_with(NOTHING), "{}", refused.why);
     }
 }
@@ -191,14 +255,14 @@ fn every_slip_is_mended_and_said() {
         // The JSON.
         (bad("\"era\": \"90s\",", "\"era\": \"90s\",,"), "a comma too many"),
         (bad("\"mood\": [\"longing\", \"rain\"]", "\"mood\": [\"longing\", \"rain\",]"), "a comma too many"),
-        (bad("The sea at nightfall.", "The sea \"at\" nightfall."), "a quote inside a string"),
-        (bad("\"story\": \"A", "\"stroy\": \"x\", \"story\": \"A"), "field \"stroy\" is not asked for"),
+        (bad("a small rowing boat on the open sea", "a small \"rowing\" boat on the open sea"), "a quote inside a string"),
+        (bad("{\"characters\": [", "{\"stroy\": \"x\", \"characters\": ["), "field \"stroy\" is not asked for"),
         (bad("\"shot\": \"wide\"", "\"shot\": \"wide\", \"shot\": \"medium\""), "the field \"shot\" twice"),
         (bad("\"first_line\": 0,", "\"first_line\": 0, \"from\": 3,"), "field \"from\" is not asked for"),
         // The characters.
         (bad(characters, &format!("[{}]", seven.join(", "))), "7 characters: the first 6 kept"),
         (bad("{\"name\": \"father\"", "{\"name\": \"Father\""), "the character \"Father\" named \"father\""),
-        (bad("{\"name\": \"father\"", "{\"name\": \"you\""), "two characters named \"you\": the first kept"),
+        (bad("{\"name\": \"father\"", "{\"name\": \"friend\""), "two characters named \"friend\": the first kept"),
         (bad("[\"father\"]", "[\"mother\"]"), "names \"mother\", whom no one described: the name dropped"),
         // The scenes.
         (bad("\"shot\": \"wide\"", "\"shot\": \"aerial\""), "the shot \"aerial\" taken as \"wide\""),
@@ -239,32 +303,36 @@ fn every_slip_is_mended_and_said() {
     }
     // A name twice in a scene is named once.
     let (plan, _) = mended(&bad(
-        "[\"narrator\", \"you\"]",
-        "[\"narrator\", \"Narrator\", \"you\"]",
+        "[\"narrator\", \"friend\"]",
+        "[\"narrator\", \"Narrator\", \"friend\"]",
     ));
-    assert_eq!(plan.scenes[1].characters, ["narrator", "you"]);
+    assert_eq!(plan.scenes[1].characters, ["narrator", "friend"]);
     // A real slip: a name written with an underscore (the model's answer
     // was refused twice for it before).
     let (plan, notes) = mended(
-        &bad("\"father\", \"looks\"", "\"white_man\", \"looks\"")
-            .replacen("[\"father\"]", "[\"white_man\"]", 1)
-            .replacen("view of father's", "view of white_man's", 1),
+        &bad("\"father\", \"looks\"", "\"father_mending\", \"looks\"")
+            .replacen("[\"father\"]", "[\"father_mending\"]", 1)
+            .replacen("view of father's", "view of father_mending's", 1),
     );
     assert!(
-        says(&notes, "the character \"white_man\" named \"white man\""),
+        says(
+            &notes,
+            "the character \"father_mending\" named \"father mending\""
+        ),
         "{notes:?}"
     );
-    assert_eq!(plan.scenes[3].characters, ["white man"]);
+    assert_eq!(plan.scenes[3].characters, ["father mending"]);
 }
 
 /// A crowd is never a character (it would be one portrait): it stays in
-/// the scenes' prompts; a character seen in no scene drawn has no
-/// portrait either.
+/// the scenes' prompts; a character who is none of the reading's people,
+/// or seen in no scene drawn, has no portrait either.
 #[test]
 fn a_group_or_a_character_never_seen_is_no_portrait() {
+    let father = "{\"name\": \"father\", \"looks\": \"Man, 60s, broad, grey beard, weathered tan skin, wool sweater\"}";
     let crowd = bad(
-        "{\"name\": \"father\", \"looks\": \"Man, 60s, broad, grey beard, wool sweater\"}",
-        "{\"name\": \"father\", \"looks\": \"Man, 60s, broad, grey beard, wool sweater\"}, {\"name\": \"the crowd\", \"looks\": \"Dozens of dancers\"}, {\"name\": \"cat\", \"looks\": \"A black cat\"}",
+        father,
+        &format!("{father}, {{\"name\": \"the crowd\", \"looks\": \"Dozens of dancers\"}}, {{\"name\": \"cat\", \"looks\": \"A black cat\"}}"),
     )
     .replacen("\"characters\": []", "\"characters\": [\"the crowd\"]", 1);
     let (plan, notes) = mended(&crowd);
@@ -278,13 +346,176 @@ fn a_group_or_a_character_never_seen_is_no_portrait() {
     assert!(
         says(
             &notes,
-            "the character \"cat\" is seen in no scene drawn: left out"
+            "the character \"cat\" is none of the reading's cast (\"people\"): left out"
         ),
         "{notes:?}"
     );
     let names: Vec<&str> = plan.characters.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["narrator", "you", "father"]);
+    assert_eq!(names, ["narrator", "friend", "father"]);
     assert!(plan.scenes[2].characters.is_empty());
+    let unseen = bad("[\"father\"]", "[]").replacen("father's rough hands", "rough hands", 1);
+    let (plan, notes) = mended(&unseen);
+    assert!(
+        says(
+            &notes,
+            "the character \"father\" is seen in no scene drawn: left out"
+        ),
+        "{notes:?}"
+    );
+    assert_eq!(plan.characters.len(), 2);
+}
+
+/// The reading's switches decide who recurs, and the answer never adds
+/// anyone, by who they are: no cast keeps no character (no portrait, no
+/// scene's cast, no looks asked in the prompt); one person keeps the
+/// reading's person (the father, not the narrator the answer led with), or
+/// where no name is in that person's words the first character not the
+/// singer, taken as them; a cast of people keeps the reading's people and
+/// the narrator, never another; a cast's looks that say no skin tone are
+/// asked again, the answer taken where it says one.
+#[test]
+fn the_cast_comes_from_the_switches_and_is_never_added() {
+    use reading::Category;
+    let nobody = read_as(Category::Address);
+    let (plan, notes) = settled(read(GOOD, &song(), (&nobody, None)).unwrap(), &[]);
+    assert!(plan.characters.is_empty(), "{notes:?}");
+    assert!(plan.scenes.iter().all(|s| s.characters.is_empty()));
+    assert!(says(
+        &notes,
+        "the character \"narrator\" is none of the reading's cast (\"none\"): left out"
+    ));
+    assert!(pictures::pictures(&plan).portraits.is_empty());
+    let words = prompt(&song(), &nobody, (None, &[]));
+    assert!(!words.contains("\"characters\"") && !words.contains("skin tone"));
+    assert!(words.contains("Cast: none: no recurring people"));
+    let names = |read: &Reading| -> Vec<String> {
+        let (plan, _) = settled(
+            super::check::read(GOOD, &song(), (read, None)).unwrap(),
+            &[],
+        );
+        plan.characters.into_iter().map(|c| c.name).collect()
+    };
+    let mut jolene = read_as(Category::Portrait);
+    jolene.people = vec!["the father mending nets all winter".into()];
+    assert_eq!(names(&jolene), ["father"], "the reading's person");
+    jolene.people = vec!["a stranger on the pier".into()];
+    let mut notes = Vec::new();
+    let held = super::check::cast_of(reading(GOOD).plan().0.characters, &jolene, &mut notes);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].name, "friend", "the first not the singer");
+    assert!(
+        says(&notes, "\"friend\" taken as the reading's person"),
+        "{notes:?}"
+    );
+    // A cast of people: the reading's people and the narrator, no stranger.
+    let stranger = bad(
+        "{\"name\": \"father\"",
+        "{\"name\": \"stranger\", \"looks\": \"Man, 40s, dark skin\"}, {\"name\": \"father\"",
+    );
+    let (plan, notes) = mended(&stranger);
+    let kept: Vec<&str> = plan.characters.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(kept, ["narrator", "friend", "father"]);
+    assert!(
+        says(&notes, "\"stranger\" is none of the reading's cast"),
+        "{notes:?}"
+    );
+    // Looks with no skin tone: asked, and the answer taken where it says one.
+    let pale = bad("light olive skin, ", "");
+    assert_eq!(asked(&pale), [What::Looks { character: 0 }]);
+    let answers = [Value::from(
+        "Woman, late 20s, slender, long dark hair, light brown skin, Moroccan, yellow raincoat",
+    )];
+    let (plan, notes) = settled(reading(&pale), &answers);
+    assert!(
+        plan.characters[0].looks.contains("light brown skin"),
+        "{notes:?}"
+    );
+    let (plan, _) = settled(reading(&pale), &[Value::from("a woman")]);
+    assert_eq!(
+        plan.characters[0].looks,
+        "Woman, late 20s, slender, long dark hair, yellow raincoat"
+    );
+}
+
+/// A scene's prompt keeps only what can be seen and nothing written: a
+/// clause of a feeling or an idea, or of a thing that carries writing,
+/// left out (a list of adjectives one phrase with it and its noun, a
+/// clause before or after it kept, no sentence cut after "St." or "Mr.", "Hope Street" a name),
+/// colour words taken out (said); one with nothing seen left is drawn
+/// from its focal element, size and motifs.
+#[test]
+fn a_prompt_keeps_only_what_can_be_seen() {
+    let cases = [
+        (
+            "A tall lighthouse on a cliff. It evokes a sense of longing! Waves below, a deep red \
+             sky. The passage of time is felt. Gulls over the rocks, creating a sense of awe.",
+            "A tall lighthouse on a cliff. Waves below, a sky. Gulls over the rocks.",
+        ),
+        (
+            "A ship on the sea, its sails torn, casting a heavy, melancholy shadow.",
+            "A ship on the sea, its sails torn.",
+        ),
+        (
+            "A ship on the sea, casting a heavy, dark, melancholy shadow.",
+            "A ship on the sea.",
+        ),
+        (
+            "Mist on the bay, gulls evoking longing.",
+            "Mist on the bay.",
+        ),
+        (
+            "Mist on the bay, evoking longing, gulls over the rocks.",
+            "Mist on the bay, gulls over the rocks.",
+        ),
+        (
+            "A tram on St. Louis Avenue, Mr. Jones waving at the corner.",
+            "A tram on St. Louis Avenue, Mr. Jones waving at the corner.",
+        ),
+        (
+            "A rainy night on Hope Street, puddles on the cobbles.",
+            "A rainy night on Hope Street, puddles on the cobbles.",
+        ),
+        (
+            "A crowded square, a billboard of a smiling woman, pigeons on the cobbles.",
+            "A crowded square, pigeons on the cobbles.",
+        ),
+        (
+            "A flickering neon sign above the bar. Dancers under a mirror ball.",
+            "Dancers under a mirror ball.",
+        ),
+    ];
+    for (prompt, want) in cases {
+        assert_eq!(super::check::visible(prompt).0, want, "{prompt}");
+    }
+    let felt = bad(
+        "clouds drifting behind\"",
+        "clouds drifting behind. The scene conveys deep loneliness.\"",
+    );
+    let (plan, notes) = mended(&felt);
+    assert!(!plan.scenes[4].prompt.contains("loneliness"));
+    assert!(
+        says(&notes, "scene 4's prompt says what cannot be seen"),
+        "{notes:?}"
+    );
+    // The world behind the focal element is a sentence of its own after
+    // the prompt.
+    let world = bad(
+        "a fading sky above\"",
+        "a fading sky above\", \"world\": \"tiny fishing villages along the shore, gulls over the waves\"",
+    );
+    let (plan, _) = mended(&world);
+    assert!(plan.scenes[2].prompt.ends_with(
+        "a fading sky above. Tiny fishing villages along the shore, gulls over the waves."
+    ));
+    let empty = bad(
+        "Lonely lighthouse on a rocky point at night, its beam sweeping over empty water, rocks in the foreground, clouds drifting behind",
+        "A symbol of hope.",
+    );
+    let (plan, _) = mended(&empty);
+    assert_eq!(
+        plan.scenes[4].prompt,
+        "a lonely lighthouse on a rocky point, a third, its beam, rocks"
+    );
 }
 
 /// The scenes' lines come from their first lines alone: the first scene
@@ -469,11 +700,11 @@ fn a_plan_has_one_scene_or_more_and_at_most_its_ceiling() {
         })
         .collect();
     let scene = |k: usize| {
-        format!("{{\"first_line\": {}, \"shot\": \"wide\", \"shows\": \"s\", \"prompt\": \"a field of wheat at noon {k}\"}}", 2 * k)
+        format!("{{\"first_line\": {}, \"focal\": \"s\", \"prompt\": \"a field of wheat at noon {k}\"}}", 2 * k)
     };
     let all: Vec<String> = (0..25).map(scene).collect();
-    let answer = format!("{{\"story\": \"s\", \"scenes\": [{}], \"art\": {{\"style\": \"watercolor\"}}, \"shader\": {{\"preset\": \"folk\"}}}}", all.join(", "));
-    let mut read = read(&answer, &long, None).unwrap();
+    let answer = format!("{{\"scenes\": [{}], \"art\": {{\"style\": \"watercolor\"}}, \"shader\": {{\"preset\": \"folk\"}}}}", all.join(", "));
+    let mut read = read(&answer, &long, (&story(), None)).unwrap();
     assert!(says(
         &read.notes,
         "25 scenes: those past the 20th merged into it"
@@ -590,7 +821,7 @@ fn a_slip_is_read_as_it_was_meant_or_left_out() {
 fn a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again() {
     let twice = bad(
         "{\"first_line\": 10, \"section\": \"chorus\", \"same_as\": 4}",
-        "{\"first_line\": 10, \"section\": \"chorus\", \"shot\": \"wide\", \"shows\": \"The sea again.\", \"prompt\": \"A dark sea at night under a thin moon, a ship far out, waves in front\"}",
+        "{\"first_line\": 10, \"section\": \"chorus\", \"shot\": \"wide\", \"focal\": \"the sea again\", \"prompt\": \"A dark sea at night under a thin moon, a ship far out, waves in front\"}",
     );
     assert_eq!(
         asked(&twice),
@@ -631,9 +862,10 @@ fn a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again() {
     );
 }
 
-/// A name no one knows (the style, the preset, a pass to add) and a
-/// prompt asking for writing are asked again, their choices listed; an
-/// answer that is a valid choice is taken, any other the nearest.
+/// A name no one knows (the style, the preset, a pass to add) is asked
+/// again, its choices listed; an answer that is a valid choice is taken,
+/// any other the nearest. A prompt's writing is no question (the pictures'
+/// prompts are asked after): its clause is left out.
 #[test]
 fn what_needs_judgement_is_asked_and_the_patch_merged() {
     let wrong = bad("\"style\": \"watercolor\"", "\"style\": \"fresco\"")
@@ -643,52 +875,43 @@ fn what_needs_judgement_is_asked_and_the_patch_merged() {
             "\"add\": [\"grain\", \"glitchy\"]",
             1,
         )
-        .replacen("Lonely lighthouse", "Lonely lighthouse with a poster", 1);
+        .replacen(
+            "Lonely lighthouse on a rocky point at night,",
+            "Lonely lighthouse on a rocky point at night, a poster on its door,",
+            1,
+        );
     let read = reading(&wrong);
     let questions = read.questions();
     let whats: Vec<&What> = questions.iter().map(|q| &q.what).collect();
     assert_eq!(
         whats,
-        [
-            &What::Prompt { scene: 4 },
-            &What::Style,
-            &What::Preset,
-            &What::Pass { index: 1 }
-        ]
+        [&What::Style, &What::Preset, &What::Pass { index: 1 }]
     );
     let words = super::follow::ask(&questions);
-    assert!(words.contains("1. Scene 5 of your plan (\"An empty lighthouse turns.\") has a picture prompt that asks for writing in the picture (\"poster\")"), "{words}");
     assert!(
         words.contains("\"watercolor\", \"gouache painting\""),
         "{words}"
     );
     assert!(words.contains("One of \"folk\""), "{words}");
-    let patch = "{\"1\": \"Lonely lighthouse on a rocky point at night, its beam over the water\", \"2\": \"ink wash\", \"3\": \"rock\", \"4\": \"glow\"}";
+    let patch = "{\"1\": \"ink wash\", \"2\": \"rock\", \"3\": \"glow\"}";
     let mut notes = Vec::new();
     let answers = super::follow::answers(patch, &questions, &mut notes);
     let values: Vec<Value> = answers.into_iter().map(Option::unwrap).collect();
     let (plan, notes) = settled(read, &values);
     assert_eq!(
         plan.scenes[4].prompt,
-        "Lonely lighthouse on a rocky point at night, its beam over the water"
+        "Lonely lighthouse on a rocky point at night, its beam sweeping over empty water, rocks \
+         in the foreground, clouds drifting behind."
     );
+    assert!(text_word(&plan.scenes[4].prompt).is_none());
     assert_eq!(style_of(&plan), Some(Style::InkWash));
     assert_eq!(plan.look.id, "rock+song");
     assert!(
-        says(&notes, "question 4: the pass to add \"glow\""),
+        says(&notes, "question 3: the pass to add \"glow\""),
         "{notes:?}"
     );
     // The patch wrong too: the nearest of each.
-    let (plan, notes) = settled(
-        reading(&wrong),
-        &[
-            Value::from("a sign with a poster"),
-            Value::from(3),
-            Value::Null,
-        ],
-    );
-    assert_eq!(plan.scenes[4].prompt, "Lonely lighthouse with a on a rocky point at night, its beam sweeping over empty water, rocks in the foreground, clouds drifting behind");
-    assert!(text_word(&plan.scenes[4].prompt).is_none());
+    let (plan, notes) = settled(reading(&wrong), &[Value::from(3), Value::Null]);
     assert_eq!(plan.look.id, "folk+song", "{notes:?}");
     assert!(
         says(&notes, "the pass \"glitchy\" taken as \"glitch\""),
@@ -696,7 +919,6 @@ fn what_needs_judgement_is_asked_and_the_patch_merged() {
     );
     assert!(plan.look.faults().is_empty());
 }
-
 /// An answer cut off keeps every whole scene (the one cut off left out);
 /// the art and shaders it never wrote are asked (else their nearest), and
 /// the last scene kept shows on to the song's end.
@@ -715,7 +937,7 @@ fn an_answer_cut_off_keeps_every_whole_scene() {
     let (plan, notes) = mended(cut);
     assert_eq!(plan.scenes.len(), 3);
     assert_eq!((plan.scenes[2].last_line, plan.scenes[2].to), (11, 120.0));
-    assert_eq!(plan.story, STORY);
+    assert_eq!(plan.reading.about, story().about);
     assert!(says(&notes, "question 1: the style"), "{notes:?}");
     assert!(plan.look.faults().is_empty());
 }
@@ -749,12 +971,23 @@ fn no_style_asks_for_writing() {
 #[test]
 fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     let song = song();
-    let asked = prompt(&song, None);
-    assert_eq!(asked, prompt(&song, None), "the same prompt every time");
+    let asked = prompt(&song, &story(), (None, &[]));
+    assert_eq!(
+        asked,
+        prompt(&song, &story(), (None, &[])),
+        "the same prompt every time"
+    );
     let brief = jodel_looks::catalogue::brief();
     assert!(asked.contains(brief));
+    // A scene's picture, asked apart: the first of the good answer's.
+    let read = reading(GOOD).placed();
+    let first = read.picture(0);
+    assert_eq!(first.cast.len(), 1, "the narrator, with her looks");
+    let picture = super::prompt::scene(&song, &story(), &first);
+    assert!(picture.contains("narrator: Woman, late 20s") && picture.contains("I walked down"));
+    let both = format!("{asked}\n\n{picture}");
     for count in COUNTS {
-        assert!(asked.contains(&count.said()), "{count:?}");
+        assert!(both.contains(&count.said()), "{count:?}");
     }
     for most in [
         format!("{MOST_SCENES} scenes"),
@@ -762,7 +995,15 @@ fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     ] {
         assert!(!asked.contains(&most), "the most scenes is never said");
     }
-    assert!(!asked.contains("narrator"));
+    // The cover's people are said for the cast's looks only.
+    let people = ["a young woman with light brown skin".to_owned()];
+    let seen = prompt(&song, &story(), (None, &people));
+    assert!(seen.contains(
+        "the people on the cover (the cover shows: a young woman with light brown skin)"
+    ));
+    assert!(
+        !prompt(&song, &read_as(reading::Category::Myth), (None, &people)).contains("light brown")
+    );
     // A song with a cover is asked no art style: its look is the cover's;
     // all else as without.
     let look = crate::core::story::cover::CoverLook::Artwork {
@@ -772,13 +1013,13 @@ fn the_prompt_is_as_its_snapshot_and_says_every_count() {
         traits: Vec::new(),
         palette: Vec::new(),
     };
-    let covered = prompt(&song, Some(&look));
+    let covered = prompt(&song, &story(), (Some(&look), &[]));
     assert!(
         covered.contains("drawn in the look of the song's cover (1960s psychedelic illustration)")
     );
     assert!(!covered.contains("\"style\"") && !covered.contains("style_keywords"));
     assert!(!covered.contains("still from a film") && !asked.contains("still from a film"));
-    let shown = asked.replace(brief, "<the catalogue>\n");
+    let shown = both.replace(brief, "<the catalogue>\n");
     let file =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/story_prompt.txt");
     if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
@@ -810,17 +1051,18 @@ fn names_are_read_and_the_nearest_found() {
 }
 
 /// The prose of the good answer streamed in pieces of any size is the
-/// same: the story, every character with its looks, what every scene
-/// shows, the art's style and why, and nothing else.
+/// same: every character with its looks, every scene's focal element,
+/// the art's style and why, and nothing else; of the reading, what the
+/// song is about and its kind, nothing of the sentences before its JSON.
 #[test]
 fn the_prose_of_an_answer_streams_out_of_its_json() {
     let plan = planned(GOOD);
-    let mut want = format!("{STORY}\n\n");
+    let mut want = String::new();
     for c in &plan.characters {
         want.push_str(&format!("{}: {}\n", c.name, c.looks));
     }
-    for s in plan.scenes.iter().filter(|s| !s.shows.is_empty()) {
-        want.push_str(&format!("· {}\n", s.shows));
+    for s in plan.scenes.iter().filter(|s| !s.focal.is_empty()) {
+        want.push_str(&format!("· {}\n", s.focal));
     }
     want.push_str(&format!(
         "\nThe look: {}\n{}\n",
@@ -841,13 +1083,18 @@ fn the_prose_of_an_answer_streams_out_of_its_json() {
 /// a space; a key of the same name elsewhere is not shown.
 #[test]
 fn the_prose_reads_escapes_and_only_its_fields() {
-    let answer = r##"{"story": "She said \"go\"\nand left été 🚗.", "shader": {"name": "not shown", "knobs": {"why": 1}},
+    let answer = r##"{"about": "She said \"go\"\nand left été 🚗.", "shader": {"name": "not shown", "knobs": {"why": 1}},
  "art": {"style": "watercolor", "palette": ["#000000"], "why": "Soft."}}"##;
-    let want = "She said \"go\" and left été 🚗.\n\n\nThe look: watercolor\nSoft.\n";
+    let want = "She said \"go\" and left été 🚗.\n\nThe look: watercolor\nSoft.\n";
     // Half a pair alone is dropped, and the string still ends at its quote.
-    let lone = r#"{"story": "a\ud83d", "art": {"why": "b\ud83dx\ud83d\n"}}"#;
+    let lone = r#"{"about": "a\ud83d", "art": {"why": "b\ud83dx\ud83d\n"}}"#;
     let mut prose = Prose::new();
-    assert_eq!(prose.feed(lone), "a\n\nbx \n");
+    assert_eq!(prose.feed(lone), "a\nbx \n");
+    let mut prose = Prose::new();
+    assert_eq!(
+        prose.feed(READING),
+        format!("{}\nA song of the kind: Story\n\n", story().about)
+    );
     for size in [1, 2, 5, answer.len()] {
         let mut prose = Prose::new();
         let chars: Vec<char> = answer.chars().collect();

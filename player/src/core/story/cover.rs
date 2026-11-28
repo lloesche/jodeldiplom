@@ -12,7 +12,9 @@
 //! movement is known for, and its lines, fills, texture and light
 //! ([`ART_ASK`]): a medium line, then four to six traits ([`read`]); an
 //! artwork's density and patterns lead the pictures' prompts
-//! ([`CoverLook::words`]).
+//! ([`CoverLook::words`]). A third turn, apart from the look, asks who is
+//! on the cover ([`PEOPLE_ASK`], read by [`people`]): their gender, age,
+//! ethnicity and skin tone, for the cast's looks only, never the look.
 //!
 //! What slips in that the pictures must not take from the cover is
 //! cleaned out, each said, in one pipeline ([`Phrase`]): a phrase is taken
@@ -73,14 +75,24 @@ Then give 4 to 6 concrete visible traits: the lines, the fills, the texture, the
 Never describe what the cover shows (no people, faces, objects, places, text or logos) and never name colours (the palette is measured separately). Do not use design-theory words such as implied, negative space, motifs, layering, balance, emphasis, composition, rhythmic or structural.
 Answer only JSON: {"style": "medium plus era or movement", "density": "how the space is filled", "patterns": "the patterns and ornament, or none", "traits": ["4 to 6 traits"]}"#;
 
+/// The third question, apart from the look: who is on the cover, for the
+/// cast's looks only ([`people`]: the narrator looks like the artist by
+/// default), never for how the pictures are drawn.
+pub const PEOPLE_ASK: &str = r#"Now only the people on the cover, if any: for each person shown, say how they look in a few words: gender, apparent age, ethnicity and skin tone, hair, build.
+Answer only JSON: {"people": ["a few words for each person"]}, an empty list when the cover shows no person."#;
+
 /// The version of how the answers are read (the lists and the cleaning):
 /// a plan's file names it, so a change reads the cover again.
-pub const READING: u32 = 3;
+pub const READING: u32 = 4;
 
 /// The most tokens the first answer takes.
 pub const KIND_ANSWER: usize = 120;
 /// The most tokens the second answer takes.
 pub const STYLE_ANSWER: usize = 300;
+/// The most tokens the third answer takes.
+pub const PEOPLE_ANSWER: usize = 200;
+/// The most people of the cover kept.
+pub const MOST_PEOPLE: usize = 4;
 
 /// The traits kept at most.
 pub const MOST_TRAITS: usize = 6;
@@ -635,6 +647,36 @@ pub fn read(
         return None;
     }
     Some(look)
+}
+
+/// The people on the cover in the model's third answer ([`PEOPLE_ASK`]):
+/// each said in a few words, at most [`MOST_PEOPLE`]; none where it holds
+/// none (or no JSON, said in `notes`).
+pub fn people(answer: &str, notes: &mut Vec<String>) -> Vec<String> {
+    let Some(value) = repair::json(answer, notes) else {
+        notes.push("who is on the cover is not said".into());
+        return Vec::new();
+    };
+    let mut people: Vec<String> = (repair::list(value.get("people")).iter())
+        .filter_map(|v| text(Some(v)))
+        .filter(|p| !p.is_empty())
+        .collect();
+    if people.len() > MOST_PEOPLE {
+        notes.push(format!(
+            "{} people on the cover: the first {MOST_PEOPLE} kept",
+            people.len()
+        ));
+        people.truncate(MOST_PEOPLE);
+    }
+    people
+}
+
+/// `text` without its colour words ([`COLOURS`], each with a shade word
+/// right before it, "and" or "or" between two of them; a rendering
+/// phrase such as "golden hour" kept), tidied: a scene's prompt, its
+/// palette the cover's.
+pub fn colourless(text: &str) -> String {
+    Phrase::new(text).without(&[], true).0
 }
 
 /// The medium line as a look keeps it: `written` without its words of

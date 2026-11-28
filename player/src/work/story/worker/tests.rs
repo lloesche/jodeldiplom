@@ -25,7 +25,7 @@ use super::*;
 use crate::clock::AppClock;
 use crate::core::prep::Picture as Begun;
 use crate::core::story::pictures::{PORTRAIT, SCENE};
-use crate::core::story::tests::{song, GOOD};
+use crate::core::story::tests::{song, story, GOOD, READING};
 use crate::work::scenes::ByRed;
 use crate::work::story::draw::{Encoder, Painter, REFERENCE};
 use crate::work::story::{Conversation, Writer, Writing, Written};
@@ -114,7 +114,7 @@ struct Encodes<'a>(&'a Fakes);
 struct Paints<'a>(&'a Fakes);
 
 impl Writer for Writes<'_> {
-    fn converse(&self, _: usize) -> Box<dyn Conversation + '_> {
+    fn converse(&self, _: usize, _: bool) -> Box<dyn Conversation + '_> {
         Box::new(Writes(self.0, self.1.clone()))
     }
 }
@@ -126,6 +126,18 @@ impl Conversation for Writes<'_> {
         _: (usize, usize),
         seen: &mut dyn FnMut(Writing),
     ) -> Result<Written, Failure> {
+        // The reading: always the same, not a step of its own here; a
+        // scene's picture: no room for it (drawn as the plan has it).
+        if words.starts_with("You plan one picture of") {
+            return Err(Failure::Short("no room for a picture".into()));
+        }
+        if words.starts_with("Read the lyrics of") {
+            return Ok(Written {
+                text: READING.to_owned(),
+                stopped: true,
+                ..Written::default()
+            });
+        }
         if words.starts_with(crate::core::story::follow::PREAMBLE) {
             self.0.did("follow-up".into());
             if self.0.cramped {
@@ -408,8 +420,10 @@ fn good() -> Plan {
         duration: frames() as f64 / f64::from(RATE),
         ..song()
     };
-    let read = crate::core::story::check::read(GOOD, &song, None).expect("a plan");
-    read.plan().0
+    let read = crate::core::story::check::read(GOOD, &song, (&story(), None)).expect("a plan");
+    // As the job makes it: its chorus given its lead, its pictures not
+    // asked (the stand-in has no room for them).
+    read.placed().with_choruses_cast().plan().0
 }
 
 /// The pictures `plan` draws: a portrait of each character, a picture of

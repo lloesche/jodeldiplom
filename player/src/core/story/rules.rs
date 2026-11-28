@@ -167,8 +167,8 @@ pub const CHARACTERS: Count = Count {
 /// The words of a picture's prompt.
 pub const PROMPT_WORDS: Count = Count {
     what: "words",
-    asked: (20, 45),
-    most: 70,
+    asked: (30, 45),
+    most: 72,
 };
 /// The style's keywords for the image model.
 pub const KEYWORDS: Count = Count {
@@ -251,10 +251,27 @@ pub const MOST_SCENES: usize = 20;
 /// The most tokens an answer may take (20 scenes take about 3 000, the
 /// rest about 800).
 pub const MOST_ANSWER: usize = 5_500;
-/// The most tokens a song's prompt is given room for (the measured ones
-/// take 9 268 to 9 480: the looks' catalogue in brief and the lyrics); a
-/// longer one may be short of room for its thought on any card.
+/// The most tokens a song's two prompts are given room for, its reading's
+/// and its plan's (the plan's measured before the reading took 9 268 to
+/// 9 480: the looks' catalogue in brief and the lyrics; the reading's is
+/// the lyrics and some 700 more); longer ones may be short of room for
+/// their thought on any card.
 pub const MOST_PROMPT: usize = 16_384;
+/// The most tokens the model's thought over the reading may take, where
+/// the context leaves it more (a guard against one that never ends).
+pub const READING_THOUGHT: usize = 8_192;
+/// The most tokens a scene's picture's answer may take (its fields and
+/// prompt take some 150; it is written without a thought: the reading
+/// has thought the song over, and a thought a picture cost some 900
+/// tokens, 7 s on the 5080).
+pub const SCENE_ANSWER: usize = 512;
+/// The context a scene's picture is asked in, a conversation of its own:
+/// room for its words (some 700 to 900 tokens: the reading, the cast's
+/// looks, the lines) and its answer, not the whole plan's.
+pub const SCENE_CONTEXT: usize = 4_096;
+/// The most tokens the reading's answer may take (its three sentences and
+/// its JSON take some 400).
+pub const READING_ANSWER: usize = 1_024;
 /// The most tokens the model's thought may take, where the context leaves
 /// it more: a guard against a thought that never ends (the longest
 /// measured was 1 743 tokens; one that never ends is cut off after about

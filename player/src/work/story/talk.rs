@@ -29,11 +29,12 @@ impl OnDevice for StoryModel {
 }
 
 impl Writer for StoryModel {
-    fn converse(&self, context: usize) -> Box<dyn Conversation + '_> {
+    fn converse(&self, context: usize, thinking: bool) -> Box<dyn Conversation + '_> {
         Box::new(Talk {
             gemma: &self.gemma,
             eyes: &self.eyes,
             context,
+            thinking,
             reserved: false,
             talked: Talked::Not,
         })
@@ -41,11 +42,13 @@ impl Writer for StoryModel {
 }
 
 /// A conversation with Gemma ([`Writer::converse`]): its eyes, its
-/// context, whether its room is made, and what its cache holds.
+/// context, whether it thinks, whether its room is made, and what its
+/// cache holds.
 struct Talk<'a> {
     gemma: &'a Gemma,
     eyes: &'a GemmaVision,
     context: usize,
+    thinking: bool,
     reserved: bool,
     talked: Talked,
 }
@@ -88,7 +91,8 @@ impl Conversation for Talk<'_> {
     ) -> Result<Written, Failure> {
         let tokens = self.gemma.tokens();
         let (ids, held) = match self.talked {
-            Talked::Not => (tokens.chat_thinking(words), 0),
+            Talked::Not if self.thinking => (tokens.chat_thinking(words), 0),
+            Talked::Not => (tokens.chat(words), 0),
             Talked::Holds(held, _) => (tokens.next_turn(words), held),
         };
         // The answer's room, the thought's two specials and one token past
