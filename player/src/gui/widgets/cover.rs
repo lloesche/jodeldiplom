@@ -23,7 +23,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Tree, Widget};
 use iced::advanced::{mouse, renderer};
 use iced::gradient::Linear;
-use iced::widget::{container, Container, Image};
+use iced::widget::{container, stack, Container, Image, Space};
 use iced::{
     border, Background, Border, Color, ContentFit, Element, Length, Rectangle, Renderer, Shadow,
     Size, Theme, Vector, Widget as _,
@@ -205,16 +205,35 @@ impl Covers {
                 Some((*index, handle(picture)?, *shown, shape))
             })
             .collect();
-        let building = Building {
-            cover: fitted.as_ref().map(|f| f.image.clone()),
-            tiles,
-            of: story.of,
-        };
-        Some(
-            iced::widget::canvas::Canvas::new(building)
+        let canvas = |program: Building| {
+            iced::widget::canvas::Canvas::new(program)
                 .width(size.width)
                 .height(size.height)
-                .boxed(),
+        };
+        // The shade is a layer of its own between the cover and the tiles:
+        // in one canvas iced draws the images after the shapes, so a shade
+        // there would go under the cover.
+        let shade = container(Space::new().width(size.width).height(size.height)).style(|_| {
+            container::Style {
+                background: Some(Background::Color(look::alpha(Color::BLACK, UNDER_STORY))),
+                border: Border {
+                    radius: radius::PANEL.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            }
+        });
+        let cover = Building::Cover(fitted.as_ref().map(|f| f.image.clone()));
+        Some(
+            stack![
+                canvas(cover),
+                shade,
+                canvas(Building::Tiles {
+                    tiles,
+                    of: story.of
+                })
+            ]
+            .boxed(),
         )
     }
 
@@ -297,15 +316,18 @@ fn fitted(tile: Rectangle, shape: f32) -> Rectangle {
     )
 }
 
-/// A song's story being built on its cover: the cover darkened (none: the
-/// card's ground), each scene drawn so far over its tile (the `of` tiles
-/// in the song's order, row by row), fading in as it came.
-struct Building {
-    cover: Option<Handle>,
-    /// Each scene drawn: which, its picture, how far it has faded in, and
-    /// its picture's shape (width over height).
-    tiles: Vec<(usize, Handle, f32, f32)>,
-    of: usize,
+/// A song's story being built on its cover, a layer each (the shade
+/// between them, [`Covers::building`]): the cover (none: the card's
+/// ground), or each scene drawn so far over its tile (the `of` tiles in the
+/// song's order, row by row), fading in as it came.
+enum Building {
+    Cover(Option<Handle>),
+    Tiles {
+        /// Each scene drawn: which, its picture, how far it has faded in,
+        /// and its picture's shape (width over height).
+        tiles: Vec<(usize, Handle, f32, f32)>,
+        of: usize,
+    },
 }
 
 impl<M> iced::widget::canvas::Program<M> for Building {
@@ -321,17 +343,20 @@ impl<M> iced::widget::canvas::Program<M> for Building {
     ) -> Vec<iced::widget::canvas::Geometry> {
         use iced::advanced::image::Image as Picture;
         let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
-        let whole = Rectangle::new(iced::Point::ORIGIN, bounds.size());
-        if let Some(cover) = &self.cover {
-            let mut cover = Picture::new(cover.clone());
-            cover.border_radius = radius::PANEL.into();
-            frame.draw_image(whole, cover);
-        }
-        let shade = look::alpha(Color::BLACK, UNDER_STORY);
-        frame.fill_rectangle(iced::Point::ORIGIN, bounds.size(), shade);
-        let (rows, columns) = grid(self.of, bounds.size(), SCENE_SHAPE);
+        let (tiles, of) = match self {
+            Building::Cover(cover) => {
+                if let Some(cover) = cover {
+                    let mut cover = Picture::new(cover.clone());
+                    cover.border_radius = radius::PANEL.into();
+                    frame.draw_image(Rectangle::new(iced::Point::ORIGIN, bounds.size()), cover);
+                }
+                return vec![frame.into_geometry()];
+            }
+            Building::Tiles { tiles, of } => (tiles, *of),
+        };
+        let (rows, columns) = grid(of, bounds.size(), SCENE_SHAPE);
         let tile = Size::new(bounds.width / columns as f32, bounds.height / rows as f32);
-        for (index, handle, shown, shape) in &self.tiles {
+        for (index, handle, shown, shape) in tiles {
             let (row, column) = (index / columns, index % columns);
             let at = iced::Point::new(
                 column as f32 * tile.width + TILE_GAP / 2.0,
