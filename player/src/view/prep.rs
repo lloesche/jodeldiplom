@@ -423,7 +423,7 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
     } else if done(Job::Lyrics) {
         match facts.lyrics.map(|l| l.how) {
             Some(LyricsFacts::Timed | LyricsFacts::Untimed) => {
-                stage(Kind::Words, Stand::Found, "Found them", None)
+                stage(Kind::Words, Stand::Found, "Found lyrics", None)
             }
             Some(LyricsFacts::Heard) => stage(Kind::Words, Stand::Found, "Heard them", None),
             Some(LyricsFacts::Instrumental) => stage(
