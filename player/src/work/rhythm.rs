@@ -251,12 +251,16 @@ impl Feeding {
 }
 
 impl Drop for Feeding {
+    /// Dropped before its end ([`Feeding::end`] takes the thread first):
+    /// the thread told to stop and joined. After its end, nothing: the
+    /// thread separates what it was sent, up to the end told.
     fn drop(&mut self) {
+        let Some(worker) = self.worker.take() else {
+            return;
+        };
         self.stop.store(true, Ordering::Release);
         self.tx.take();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        let _ = worker.join();
     }
 }
 
@@ -843,6 +847,33 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    /// The stems thread told the feed's end separates on up to it (behind
+    /// the decoder as it mostly is): the end never tells it to stop. Dropped
+    /// before its end (an early return), the feed tells it to.
+    #[test]
+    fn the_feed_s_end_lets_the_stems_finish_and_only_a_drop_stops_them() {
+        let feeding = |stop: &Arc<AtomicBool>| {
+            let (tx, _rx) = std::sync::mpsc::sync_channel::<Fed>(STEMS_BEHIND);
+            let worker = thread::spawn(|| -> Separated { Err("a stand-in".into()) });
+            (
+                Feeding {
+                    tx: Some(tx),
+                    worker: Some(worker),
+                    stop: Arc::clone(stop),
+                },
+                _rx,
+            )
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let (fed, _rx) = feeding(&stop);
+        let worker = fed.end().expect("its thread");
+        assert!(!stop.load(Ordering::Acquire), "the end: not told to stop");
+        let _ = worker.join();
+        let stop = Arc::new(AtomicBool::new(false));
+        drop(feeding(&stop));
+        assert!(stop.load(Ordering::Acquire), "dropped early: told to stop");
+    }
 
     #[test]
     fn the_last_three_analyses_are_kept_newest_first() {
