@@ -217,7 +217,10 @@ fn main() {
                 count: None,
                 cue: None,
                 controls: None,
-                next: Some(Next { ready: true }),
+                next: Some(Next {
+                    ready: true,
+                    word: jodeldiplom::view::karaoke::Word::Next,
+                }),
                 before: Vec::new(),
                 moved: 1.0,
                 score: None,

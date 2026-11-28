@@ -556,7 +556,10 @@ mod tests {
             count: None,
             cue: None,
             controls: None,
-            next: Some(Next { ready: true }),
+            next: Some(Next {
+                ready: true,
+                word: crate::view::karaoke::Word::Next,
+            }),
             before: Vec::new(),
             moved: 1.0,
             score: None,
@@ -573,7 +576,7 @@ mod tests {
     /// `look`, its line clear above nine tenths of the height, Next's
     /// button at its place for `stage`.
     pub(super) fn room_in(stage: &mut Stage, area: (f32, f32, f32, f32), look: Look) -> Room {
-        let button = Place::of(stage, area, 0.15);
+        let button = Place::of(stage, area, 0.15, "Next");
         let line = Line::above(area, area.3 * 0.9);
         Room::new(area, (line, &button), &Tint::STAGE, look)
     }
@@ -683,7 +686,7 @@ mod tests {
             let mut stage = stage();
             let shown = picture(&r, 1, 3.0);
             let line = Line::of(&shown, area);
-            let button = Place::of(&mut stage, area, shown.reach);
+            let button = Place::of(&mut stage, area, shown.reach, "Next");
             let look = seal::look(r.verdict(), &Tint::STAGE);
             let room = Room::new(area, (line, &button), &Tint::STAGE, look);
             assert_eq!(room.sheet.2, 2.0 * hx, "{size:?}: the same sheet");

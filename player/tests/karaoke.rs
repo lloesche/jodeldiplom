@@ -233,6 +233,39 @@ fn space_never_plays_a_song_without_its_count_in() {
     assert_eq!(state.karaoke.resume_at, None);
 }
 
+/// A song paused mid-song goes on with space even while its preparation is
+/// under way again (its analysis made anew, its story planned again): it
+/// was sung already, the preparation is for its next time.
+#[test]
+fn a_paused_song_goes_on_while_it_is_prepared_again() {
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnter);
+    op(&mut state, Op::PlayPause);
+    state.karaoke.countdown = None;
+    state.karaoke.held = None;
+    state.playing.state = PlayState::Playing;
+    op(&mut state, Op::PlayPause);
+    update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
+    let path = state.queue.paths[state.queue.cursor].clone();
+    state
+        .working
+        .insert(path, vec![jodeldiplom::core::Job::Rhythm]);
+    use jodeldiplom::view::karaoke::{Next, Word};
+    assert_eq!(
+        jodeldiplom::view::karaoke::picture(&state, 0.1, 0.0).next,
+        Some(Next {
+            ready: true,
+            word: Word::Resume
+        }),
+        "paused: Resume, lit"
+    );
+    op(&mut state, Op::PlayPause);
+    assert!(
+        state.karaoke.resume_at.is_some(),
+        "its count-in, not refused"
+    );
+}
+
 /// Track `index`'s words timed by us, lines starting at `starts` seconds.
 fn timed(state: &mut State, index: usize, starts: &[f64]) {
     use jodel_lyrics::{Lyrics, Source};
@@ -1073,9 +1106,14 @@ fn next_is_the_stages_button_and_the_game_is_set_on_the_tab() {
     stopped(&mut state);
     assert!(!karaoke::controls::shown(&state));
     let shown = jodeldiplom::view::karaoke::picture(&state, 0.1, 0.0);
+    use jodeldiplom::view::karaoke::{Next, Word};
     assert_eq!(
         shown.next,
-        Some(jodeldiplom::view::karaoke::Next { ready: true })
+        Some(Next {
+            ready: true,
+            word: Word::Start
+        }),
+        "entering the mode: Start"
     );
     // The game is set on the tab, not here: it stays as it is from a
     // song's start to its end. No keys for it, and the ops do nothing.

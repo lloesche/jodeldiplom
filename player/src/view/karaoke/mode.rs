@@ -20,6 +20,43 @@ use crate::core::State;
 pub struct Next {
     /// Whether the song it plays can be sung yet (else greyed).
     pub ready: bool,
+    /// What it says.
+    pub word: Word,
+}
+
+/// What Next's button says: what pressing it does now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word {
+    /// No song sung yet since the mode began: the first starts.
+    Start,
+    /// A song paused mid-song: it goes on.
+    Resume,
+    /// After a song (its result shown): the next one.
+    Next,
+}
+
+impl Word {
+    /// For `state`, while the mode waits for Next.
+    pub fn of(state: &State) -> Word {
+        let paused = state.playing.state == jodel_playback::PlayState::Paused
+            && state.karaoke.held.is_none();
+        if paused {
+            Word::Resume
+        } else if state.karaoke.result.is_some() {
+            Word::Next
+        } else {
+            Word::Start
+        }
+    }
+
+    /// The word on the button.
+    pub fn text(self) -> &'static str {
+        match self {
+            Word::Start => "Start",
+            Word::Resume => "Resume",
+            Word::Next => "Next",
+        }
+    }
 }
 
 /// The keys of the mode, as its controls' bar says them, from the keymap
@@ -66,9 +103,16 @@ pub fn picture(state: &State, bar: f32, heard: f64) -> KaraokePicture {
     let lines = lines_now(state, t);
     let (before, moved) = scrolling(&lines, t, |t| lines_now(state, t));
     let result = result_now(state);
-    // Next lit once the song it plays can be sung (N goes on).
-    let next = karaoke::waiting(state).then(|| Next {
-        ready: karaoke::song_index(state).is_none_or(|i| karaoke::not_singable(state, i).is_none()),
+    // Next lit once the song it plays can be sung (N goes on); a song
+    // paused mid-song always goes on.
+    let next = karaoke::waiting(state).then(|| {
+        let word = Word::of(state);
+        Next {
+            ready: word == Word::Resume
+                || karaoke::song_index(state)
+                    .is_none_or(|i| karaoke::not_singable(state, i).is_none()),
+            word,
+        }
     });
     KaraokePicture {
         bar,

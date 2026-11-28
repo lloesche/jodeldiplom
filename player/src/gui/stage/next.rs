@@ -1,4 +1,6 @@
-//! Next on the stage: a gold button, "Next" and an arrow on it, the only
+//! Next on the stage: a gold button, its word and an arrow on it ("Start"
+//! on entering the mode, "Next" after a song, "Resume" for a song
+//! paused: [`crate::view::karaoke::Word`]), the only
 //! Next there is to click (its keys are `enter` and `space`), at the
 //! picture's right edge a little above its middle while Karaoke mode waits
 //! for it: on entering the mode, before each song, and beside a song's
@@ -22,8 +24,6 @@ const HIGH: f32 = 0.42;
 const PAD: (f32, f32) = (0.7, 0.85);
 /// How much larger it grows at the height of its pulse.
 const PULSE: f32 = 0.06;
-/// Its word.
-const WORD: &str = "Next";
 /// The gap between its word and its arrow, the arrow's depth (half of it)
 /// and its half height, in its text's size.
 const ARROW: (f32, f32, f32) = (0.32, 0.24, 0.34);
@@ -37,28 +37,35 @@ pub(super) fn text_px((_, _, _, h): (f32, f32, f32, f32)) -> f32 {
 }
 
 /// Where Next's button goes in the window's area (pixels): its middle,
-/// half its width and height, its text's size and its word's width.
+/// half its width and height, its text's size, its word and the word's
+/// width.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Place {
     pub c: (f32, f32),
     pub half: (f32, f32),
     pub px: f32,
+    text: &'static str,
     word: f32,
 }
 
 impl Place {
-    /// The button's place in the window's `area` (pixels) for `stage`'s
-    /// faces: at its right edge, a little above its middle, its bottom
-    /// (at the height of its pulse) above the last `reach` of the height
-    /// (the controls' reach:
+    /// The button saying `text` placed in the window's `area` (pixels)
+    /// for `stage`'s faces: at its right edge, a little above its middle,
+    /// its bottom (at the height of its pulse) above the last `reach` of
+    /// the height (the controls' reach:
     /// [`crate::view::karaoke::KaraokePicture::reach`]); its text
     /// [`text_px`], smaller where the window is narrow; as wide as its
     /// word and arrow.
-    pub(super) fn of(stage: &mut Stage, area: (f32, f32, f32, f32), reach: f32) -> Place {
+    pub(super) fn of(
+        stage: &mut Stage,
+        area: (f32, f32, f32, f32),
+        reach: f32,
+        text: &'static str,
+    ) -> Place {
         let (x, y, w, h) = area;
         let u = h / 100.0;
         let px = text_px(area).min((w * 0.04).round()).max(10.0);
-        let word = stage.measure(Face::SHOUT, WORD, px);
+        let word = stage.measure(Face::SHOUT, text, px);
         let inner = word + px * (ARROW.0 + 2.0 * ARROW.1);
         let half = (inner / 2.0 + px * PAD.0, px * PAD.1);
         let air = (1.6 * u).max(8.0);
@@ -67,6 +74,7 @@ impl Place {
             c: (x + w - air - half.0, (y + h * HIGH).min(lowest)),
             half,
             px,
+            text,
             word,
         }
     }
@@ -103,7 +111,8 @@ impl Look {
 
 impl Stage {
     /// Next's button at `place` into `out` as `look` says: a gold pill,
-    /// "Next" and an arrow pointing right on it; where it is, a target
+    /// its word ("Start", "Resume" or "Next") and an arrow pointing right
+    /// on it; where it is, a target
     /// ([`Stage::targets`]) while it shows at all.
     pub(super) fn next_button(&mut self, out: &mut Vec<Instance>, place: &Place, look: Look) {
         let (c, px) = (place.c, place.px);
@@ -127,7 +136,7 @@ impl Stage {
         let at = ((left, c.1), 0.0);
         self.written(
             out,
-            (Face::SHOUT, WORD),
+            (Face::SHOUT, place.text),
             (px, scale),
             at,
             white,

@@ -550,11 +550,10 @@ fn start(state: &mut State, fx: &mut Vec<Effect>) {
     let song = song_index(state);
     match state.playing.state {
         PlayState::Playing if !held => {}
-        // Nothing held: the song is the one paused.
+        // Nothing held: the song is the one paused, sung already: it goes
+        // on whatever its preparation does now (its analysis or story
+        // being made again is for its next time).
         PlayState::Paused if !held => {
-            if refused(state, song) {
-                return;
-            }
             state.karaoke.resume_at =
                 Some(state.now_ms + (COUNT as f64 * COUNT_STEP * 1000.0) as u64);
         }

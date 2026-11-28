@@ -43,7 +43,8 @@ impl Stage {
             let (x, y, w, h) = area;
             clip(&mut under, 0, [x, y, x + w, y + h * (1.0 - picture.bar)]);
         }
-        let place = Place::of(self, area, picture.reach);
+        let word = picture.next.map_or("Next", |n| n.word.text());
+        let place = Place::of(self, area, picture.reach, word);
         let dress = (tint, song.theme);
         let (mut frame, button, always) = match self.result(picture, dress, area, &place) {
             Some((frame, button)) => (frame, button, true),
@@ -102,7 +103,10 @@ mod tests {
             count: None,
             cue: None,
             controls: None,
-            next: Some(Next { ready }),
+            next: Some(Next {
+                ready,
+                word: crate::view::karaoke::Word::Next,
+            }),
             before: Vec::new(),
             moved: 1.0,
             score: None,

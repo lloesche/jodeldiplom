@@ -419,7 +419,10 @@ really found, as its workers tell it: never a progress they did not tell.
   while a song is held for Next or counting in. Nothing plays in the mode
   without a count-in: `space` pauses a song playing and is Next
   otherwise, and a paused song goes on at Next only after the same
-  count-in. A song played to its end (the game on; sought on or not, the
+  count-in, whatever its preparation does then (its analysis or story
+  made again is for its next time). Next's button says what it does:
+  "Start" on entering the mode, "Resume" for a song paused, "Next" after a
+  song. A song played to its end (the game on; sought on or not, the
   last of the queue too, nothing scored too) shows its result while the
   next waits, a diploma headed "Jodeldiplom" filled in beat by beat, each
   moment with its sound (heard after the song, on the device that stays
@@ -435,6 +438,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `start_during_the_reveal_completes_it_and_the_next_starts_the_song`
   - `a_song_sought_on_and_played_out_shows_its_result`
   - `a_song_played_out_with_nothing_scored_shows_its_result`
+  - `a_paused_song_goes_on_while_it_is_prepared_again`
+  - `space_never_plays_a_song_without_its_count_in`
 - **K3b.** The mode's lines never move for its controls: those come up
   over the picture's bottom (a translucent bar: previous, pause, next, the
   time heard, the seek bar and the length, the voice slider, the way out,
