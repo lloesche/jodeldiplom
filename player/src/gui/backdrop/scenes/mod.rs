@@ -37,8 +37,9 @@ use crate::work::scenes::Story;
 use jodel_looks::math::srgb_to_linear;
 
 /// How much larger than the window the picture is at the least: room for
-/// the warp's and the layers' slide, so no edge ever shows.
-pub const MARGIN: f32 = 1.06;
+/// the warp's and the layers' slide at the fastest speed, so no edge ever
+/// shows.
+pub const MARGIN: f32 = 1.12;
 /// How much the camera pushes in (or pulls out) over a scene, at the
 /// song's own speed ([`speed`]).
 pub const PUSH: f32 = 0.07;
@@ -53,10 +54,10 @@ pub const PUNCH: f32 = 0.02;
 pub const PUNCH_FALL: f32 = 0.25;
 /// The most the warp moves the nearest (and the farthest the other way),
 /// a share of the picture, at either end of a scene.
-pub const WARP: f32 = 0.0125;
+pub const WARP: f32 = 0.035;
 /// How far the layers slide at either end of a scene (the nearest by all
 /// of it), a share of the picture.
-pub const SLIDE: f32 = 0.014;
+pub const SLIDE: f32 = 0.04;
 /// How much of a slide is up or down (the rest across): pictures are wide.
 pub const UPRIGHT: f32 = 0.5;
 /// The turn from one scene's slide to the next's (the golden angle, in
@@ -172,8 +173,11 @@ pub fn camera(
     let push = PUSH * speed * if index % 2 == 0 { e } else { 1.0 - e };
     let punch = PUNCH * (-since.max(0.0) / PUNCH_FALL).exp();
     let zoom = MARGIN + push + KICK * kick + punch;
+    // As far from the edge as the slide reaches at its fullest (the
+    // nearest layer by all of it), so it never shows the edge either.
+    let reach = speed * most;
     let centre = [0, 1].map(|i| {
-        let half = (extent[i] / (2.0 * zoom)).min(0.5);
+        let half = (extent[i] / (2.0 * zoom) + reach).min(0.5);
         (0.5 + (focus[i] - 0.5) * TOWARDS * e).clamp(half, 1.0 - half)
     });
     let angle = index as f32 * TURN.0 + TURN.1;
@@ -328,12 +332,18 @@ mod tests {
         assert!((start.zoom - MARGIN).abs() < 1e-4 && (end.zoom - MARGIN - PUSH).abs() < 1e-4);
         let (start, end) = (at(1, 0.0), at(1, 1.0));
         assert!(start.zoom > end.zoom);
-        // Towards the subject, never past the edge.
+        // Towards the subject, never past the edge, the slide at its
+        // fullest included.
         assert!(at(0, 1.0).centre[0] > at(0, 0.0).centre[0]);
         for e in [0.0, 0.5, 1.0] {
             let c = at(0, e);
-            let half = 1.0 / (2.0 * c.zoom);
+            let half = 1.0 / (2.0 * c.zoom) + WARP;
             assert!(c.centre[0] >= half - 1e-6 && c.centre[0] <= 1.0 - half + 1e-6);
+        }
+        // The margin has room for the fullest slide at the fastest speed:
+        // the window fills the picture's width with the slide to spare.
+        for most in [SLIDE, WARP] {
+            assert!(1.0 / (2.0 * MARGIN) + TEMPO.2 * most <= 0.5, "{most}");
         }
         // One slide across: from one side through the middle to the other.
         let (a, m, b) = (at(2, 0.0).slide, at(2, 0.5).slide, at(2, 1.0).slide);
