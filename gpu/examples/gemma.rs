@@ -6,6 +6,7 @@
 //! ```text
 //! cargo run --release -p jodel-gpu --example gemma -- run MODEL.gguf PROMPT.txt OUT.txt [MAX_TOKENS]
 //! cargo run --release -p jodel-gpu --example gemma -- logits MODEL.gguf PROMPT.txt OUT.f32
+//! cargo run --release -p jodel-gpu --example gemma -- look MODEL.gguf MMPROJ.gguf PICTURE.png PROMPT.txt OUT.txt [MAX_TOKENS]
 //! ```
 //!
 //! `run` writes the text to `OUT.txt`, the prompt's and the answer's token
@@ -13,14 +14,19 @@
 //! prompt's and the answer's tokens a second and the GPU memory held;
 //! with `JODEL_GEMMA_PROFILE` set it writes again, profiled
 //! ([`jodel_gpu::profile`]), and prints the kernels' GPU time. `logits`
-//! writes the logits after the prompt (f32s). `JODEL_GEMMA_PRECISION=full`
-//! runs it in f32 throughout (`Precision::Full`), else fast.
+//! writes the logits after the prompt (f32s). `look` writes after a prompt
+//! with a picture before its words (the vision tower's soft tokens, from
+//! the projector file `MMPROJ.gguf`), and says how long the tower took.
+//! `JODEL_GEMMA_PRECISION=full` runs it in f32 throughout
+//! (`Precision::Full`), else fast.
 
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::time::Instant;
 
-use jodel_gpu::{profile, Gemma, Precision};
+use jodel_gpu::vision::prep::Rgb;
+use jodel_gpu::{profile, Gemma, GemmaVision, Precision};
+use jodel_tensors::gguf::Gguf;
 
 fn write(path: &str, bytes: &[u8]) {
     durable::write_atomic(Path::new(path), bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -145,6 +151,50 @@ fn main() {
                 }
             }
         }
-        _ => eprintln!("gemma run MODEL.gguf PROMPT OUT [MAX] | logits MODEL.gguf PROMPT OUT"),
+        Some("look") => look(&args[1..]),
+        _ => eprintln!(
+            "gemma run MODEL.gguf PROMPT OUT [MAX] | logits MODEL.gguf PROMPT OUT \
+             | look MODEL.gguf MMPROJ.gguf PICTURE.png PROMPT OUT [MAX]"
+        ),
     }
+}
+
+/// `look`: a picture's soft tokens, then the answer after them and the
+/// prompt's words.
+fn look(args: &[String]) {
+    let most: usize = args.get(5).map_or(1000, |n| n.parse().unwrap());
+    let started = Instant::now();
+    let tower = GemmaVision::new(&Gguf::open(Path::new(&args[1])).unwrap()).unwrap();
+    println!(
+        "vision tower set up in {:.2} s",
+        started.elapsed().as_secs_f64()
+    );
+    let picture = image::open(&args[2]).unwrap().to_rgb8();
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let picture = Rgb::new(w, h, picture.into_raw());
+    let started = Instant::now();
+    let soft = tower.look(&picture).unwrap();
+    println!(
+        "{} soft tokens in {:.1} ms",
+        soft.tokens(),
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    drop(tower);
+    let gemma = open(&args[0]);
+    let text = std::fs::read_to_string(&args[3]).unwrap();
+    let (ids, at) = gemma.tokens().chat_seeing(&text, soft.tokens()).unwrap();
+    gemma.reserve(ids.len() + most).unwrap();
+    let out = gemma
+        .look((&ids, at), &soft, most, |_| ControlFlow::Continue(()))
+        .unwrap();
+    println!(
+        "prompt: {} tokens in {:.3} s; answer: {} tokens in {:.2} s",
+        out.prompt_tokens,
+        out.prompt_time.as_secs_f64(),
+        out.tokens.len(),
+        out.step_time.as_secs_f64()
+    );
+    let answer = gemma.tokens().decode(&out.tokens);
+    println!("{answer}");
+    write(&args[4], answer.as_bytes());
 }

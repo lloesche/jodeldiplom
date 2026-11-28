@@ -60,10 +60,11 @@ use serde_json::Value;
 pub use self::fields::text_word;
 use self::fields::{without_text, words_of};
 use super::cast;
+use super::cover::CoverLook;
 use super::repair::{self, list, text};
 use super::rules::{MOST_SCENES, PROMPT_WORDS};
 use super::shader::Shader;
-use super::{Angle, Art, Character, Confidence, Plan, Rgb, Scene, Shot, Song, Style};
+use super::{Angle, Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot, Song, Style};
 
 /// Why an answer with nothing to draw is refused.
 pub const NOTHING: &str = "nothing to draw";
@@ -132,18 +133,32 @@ struct Drafted {
     prompt: String,
 }
 
-/// The art as read: the style as written where it is none of them.
+/// The art as read.
 #[derive(Clone, Debug)]
 struct ArtRead {
     knowledge: String,
     confidence: Confidence,
     genre: String,
     era: String,
-    style: Result<Style, String>,
-    style_keywords: String,
     palette: Vec<Rgb>,
     motifs: Vec<String>,
     why: String,
+}
+
+/// The art's style as read: as written where it is none of them, and its
+/// keywords.
+#[derive(Clone, Debug)]
+struct StyleRead {
+    style: Result<Style, String>,
+    keywords: String,
+}
+
+/// How the plan's pictures are rendered, as read: the cover's look it was
+/// asked with, or the style it chose.
+#[derive(Clone, Debug)]
+enum RenderingRead {
+    Cover(CoverLook),
+    Style(StyleRead),
 }
 
 /// An answer read: everything usable of it, what was mended, and the
@@ -154,6 +169,7 @@ pub struct Read {
     characters: Vec<Character>,
     scenes: Vec<Drafted>,
     art: ArtRead,
+    rendering: RenderingRead,
     shader: Shader,
     /// The song's lines' words.
     lines: Vec<String>,
@@ -167,8 +183,10 @@ pub struct Read {
 /// The plan in a model's `answer` for `song`, read forgivingly (see the
 /// module's doc): what it holds, its questions still to settle; refused
 /// ([`NOTHING`], why, and what was mended) only where it holds no JSON
-/// object or no scene.
-pub fn read(answer: &str, song: &Song) -> Result<Read, Refused> {
+/// object or no scene. The pictures are rendered in the `cover`'s look
+/// where it was asked with one ([`super::prompt::prompt`]), else in the
+/// art's style the answer chose.
+pub fn read(answer: &str, song: &Song, cover: Option<&CoverLook>) -> Result<Read, Refused> {
     let mut notes = Vec::new();
     let Some(value) = repair::json(answer, &mut notes) else {
         let why = format!("{NOTHING}: the answer holds no JSON object");
@@ -203,12 +221,17 @@ pub fn read(answer: &str, song: &Song) -> Result<Read, Refused> {
         scenes.truncate(MOST_SCENES);
     }
     let art = fields::art(field("art"), &mut notes);
+    let rendering = match cover {
+        Some(look) => RenderingRead::Cover(look.clone()),
+        None => RenderingRead::Style(fields::style(field("art"), &mut notes)),
+    };
     let shader = Shader::of(field("shader"), &mut notes);
     Ok(Read {
         story: text(field("story")).unwrap_or_default(),
         characters,
         scenes,
         art,
+        rendering,
         shader,
         lines: song.lines.iter().map(|l| l.text.clone()).collect(),
         end,
@@ -342,14 +365,17 @@ impl Read {
             ));
         }
         self.characters = seen;
-        let style = match self.art.style.clone() {
-            Ok(style) => style,
-            Err(written) => {
-                let style = self.nearest_style("");
-                self.notes
-                    .push(format!("the style {written:?} taken as {:?}", style.name()));
-                style
-            }
+        let rendering = match self.rendering.clone() {
+            RenderingRead::Cover(look) => Rendering::Cover(look),
+            RenderingRead::Style(read) => Rendering::Style {
+                style: read.style.unwrap_or_else(|written| {
+                    let style = self.nearest_style("");
+                    self.notes
+                        .push(format!("the style {written:?} taken as {:?}", style.name()));
+                    style
+                }),
+                keywords: read.keywords,
+            },
         };
         let look = (self.shader).to_look(&self.art.why, &self.art.genre, &mut self.notes);
         let end = self.end;
@@ -381,12 +407,11 @@ impl Read {
                 confidence: a.confidence,
                 genre: a.genre,
                 era: a.era,
-                style,
-                style_keywords: a.style_keywords,
                 palette: a.palette,
                 motifs: a.motifs,
                 why: a.why,
             },
+            rendering,
             look,
         };
         (plan, self.notes)

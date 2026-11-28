@@ -15,7 +15,8 @@
 //! - then, so that the whole storyboard is already written when it is
 //!   chosen, the song's art: what the model knows of the artist, the
 //!   album and the song (and how sure it is), the genre, the era, an art
-//!   style from a wide list ([`Style`]), a palette, motifs ([`Art`]);
+//!   style from a wide list ([`Style`]) for a song without a cover, a
+//!   palette, motifs ([`Art`]);
 //! - and the very last, the shaders over the pictures, picked from the
 //!   looks' catalogue (a preset, passes added after it, knobs moved
 //!   within their ranges, what in the music moves them, mood tags), kept
@@ -32,6 +33,12 @@
 //! told as it comes ([`prose::Prose`]). The job that asks it, keeps its
 //! plan and tells the preparation view is `crate::work::story`.
 //!
+//! A song with a cover has its pictures drawn in the cover's look
+//! ([`cover::CoverLook`]: how it is rendered, as the model sees it, never
+//! what it shows, and its palette as code measures it), asked before the
+//! plan; its plan is then asked no art style, so the two never fight
+//! ([`Rendering`]).
+//!
 //! What the image model is asked for the plan's pictures (a portrait of
 //! each character, then each scene with those portraits as its reference
 //! pictures) is [`pictures::pictures`]; the job that draws them is
@@ -39,6 +46,7 @@
 
 pub mod cast;
 pub mod check;
+pub mod cover;
 pub mod follow;
 pub mod pictures;
 pub mod prompt;
@@ -50,7 +58,10 @@ pub mod shader;
 use std::fmt;
 
 /// Art styles, each its name as the model writes it and the words that
-/// carry it into the image model's prompts.
+/// carry it into the image model's prompts: the fallback of a song without
+/// a cover (one with a cover takes its look). Only the photographs' words
+/// say a photograph's look (no "still", no "glazes" elsewhere: such words
+/// made a painted style's pictures realistic).
 macro_rules! styles {
     ($($s:ident $name:literal $words:literal,)*) => {
         /// The art styles a song's pictures can be drawn in. None of them
@@ -87,7 +98,7 @@ styles! {
     Gouache "gouache painting" "gouache painting, matte opaque colours, visible brush strokes",
     Oil "oil painting" "oil painting, thick impasto brush strokes, canvas texture",
     Impressionist "impressionist painting" "impressionist painting, broken colour, dabs of light, plein air",
-    Surrealist "surrealist painting" "surrealist painting, dreamlike, smooth glazes, uncanny light",
+    Surrealist "surrealist painting" "surrealist painting, dreamlike, visible brush strokes, uncanny light",
     InkWash "ink wash" "ink wash painting, sumi brush, grey washes, rice paper",
     Charcoal "charcoal drawing" "charcoal drawing, smudged tones, rough paper, strong contrast",
     ColouredPencil "coloured pencil" "coloured pencil drawing, hatched strokes, soft paper grain",
@@ -102,7 +113,7 @@ styles! {
     PaperCutOut "paper cut-out" "layered paper cut-out collage, craft paper textures, soft cast shadows, handmade",
     Claymation "claymation" "claymation stop-motion scene, plasticine figures, clay texture, miniature set",
     LowPoly "low-poly 3D" "low-poly 3D render, faceted geometry, flat shaded polygons",
-    AnimeCel "anime cel" "anime cel animation still, clean line art, flat cel shading, painted background",
+    AnimeCel "anime cel" "anime cel animation, clean line art, flat cel shading, painted background",
     Storybook "storybook illustration" "children's storybook illustration, soft gouache and pencil, warm and gentle",
     Synthwave "neon synthwave" "neon synthwave illustration, glowing magenta and cyan neon, retro 80s, night",
     PixelArt "pixel art" "16-bit pixel art, limited palette, crisp pixels",
@@ -277,10 +288,10 @@ pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
 /// A song's plan, read from the model's answer: the story in two
 /// sentences, its characters, its scenes in order (together taking every
 /// line once, each with its time span, at most
-/// [`rules::MOST_SCENES`]), the song's art, and the
-/// look the shaders make (the preset, the passes added, the knobs moved,
-/// what the music moves, the mood among its tags). It is kept as it
-/// reads and writes ([`Plan::to_json`]).
+/// [`rules::MOST_SCENES`]), the song's art, the look of its cover (where
+/// it has one) and the look the shaders make (the preset, the passes
+/// added, the knobs moved, what the music moves, the mood among its
+/// tags). It is kept as it reads and writes ([`Plan::to_json`]).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     /// What the lyrics tell.
@@ -291,6 +302,8 @@ pub struct Plan {
     pub scenes: Vec<Scene>,
     /// The song's art.
     pub art: Art,
+    /// How its pictures are rendered.
+    pub rendering: Rendering,
     /// The look over its pictures.
     pub look: jodel_looks::Look,
 }
@@ -450,9 +463,26 @@ pub enum Confidence {
     Low,
 }
 
+/// How a plan's pictures are rendered: in the look of the song's cover,
+/// else (a song without one, or a look that could not be read) in an art
+/// style the model chose, with its keywords.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rendering {
+    /// The cover's look.
+    Cover(cover::CoverLook),
+    /// An art style.
+    Style {
+        /// The style.
+        style: Style,
+        /// The model's keywords for the image model, comma-separated.
+        keywords: String,
+    },
+}
+
 /// The song's art, as the model writes it: what it knows of the artist,
-/// the album and the song, and how sure it is; its genre and era; the
-/// art style with its keywords, a palette, the motifs, and why.
+/// the album and the song, and how sure it is; its genre and era; a
+/// palette, the motifs, and why.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Art {
@@ -464,10 +494,6 @@ pub struct Art {
     pub genre: String,
     /// The era.
     pub era: String,
-    /// The art style.
-    pub style: Style,
-    /// Keywords for the image model, comma-separated.
-    pub style_keywords: String,
     /// The palette.
     pub palette: Vec<Rgb>,
     /// Recurring objects or symbols from the lyrics.

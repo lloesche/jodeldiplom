@@ -108,6 +108,9 @@ pub(crate) struct ConvW {
     pub(crate) stride: usize,
     pub(crate) pad: usize,
     pub(crate) up: usize,
+    /// A clipped linear layer's bounds: its input held to the first two,
+    /// its product (before the bias) to the last two.
+    pub(crate) clamp: Option<[f32; 4]>,
 }
 
 /// A band of a convolution's rows ([`Plan::conv_band`]): its output from
@@ -126,6 +129,31 @@ pub(crate) const RELU_IN: u32 = 4;
 pub(crate) const GELU: u32 = 8;
 pub(crate) const RELU: u32 = 16;
 pub(crate) const UP_IN: u32 = 32;
+/// The convolution's input and product held to [`ConvW::clamp`].
+const CLAMP: u32 = 64;
+
+/// How rows are normed ([`Plan::layernorm_rows`], [`Plan::rmsnorm_rows`]).
+#[derive(Clone, Copy, Debug)]
+enum Norm {
+    /// To zero mean and unit variance, then weighted and biased.
+    Layer,
+    /// To a unit root mean square, weighted where `weighted`, no bias;
+    /// added to what is there where `add`.
+    Rms { weighted: bool, add: bool },
+}
+
+/// Where a token's 2-D rotary position comes from ([`Plan::rope`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Grid {
+    /// A class token first at (0, 0), each patch at its row and column
+    /// plus one, a head's first half turned by the row (DINOv2's).
+    AfterClass,
+    /// A class token first at (0, 0), every patch at (1, 1).
+    Flat,
+    /// Patches only, each at its column and row, a head's first half
+    /// turned by the column (Gemma 4's).
+    ColumnsFirst,
+}
 
 /// The resize modes.
 #[derive(Clone, Copy, Debug)]
@@ -155,6 +183,8 @@ pub(crate) struct Attend {
     pub(crate) nk: usize,
     pub(crate) heads: usize,
     pub(crate) d: usize,
+    /// What the scores are scaled by (most networks: 1/√d).
+    pub(crate) scale: f32,
     /// Swin's bias: the table's offset, the window's size and shift, and
     /// the windows across and down.
     pub(crate) swin: Option<(usize, usize, usize, usize, usize)>,
@@ -294,6 +324,11 @@ impl Plan {
         if w.bias.is_some() {
             f |= 1;
         }
+        if w.clamp.is_some() {
+            f |= CLAMP;
+        }
+        let [in_min, in_max, out_min, out_max] =
+            w.clamp.unwrap_or_default().map(|b| b.to_bits() as usize);
         let p = params(&[
             rows,
             n,
@@ -313,6 +348,10 @@ impl Plan {
             w.k | (w.stride << 8) | (w.pad << 16) | (w.up << 24),
             band.out_row,
             band.in_row,
+            in_min,
+            in_max,
+            out_min,
+            out_max,
         ]);
         assert!(rows.div_ceil(64) <= 65_535, "{rows} rows");
         self.push(
@@ -327,6 +366,18 @@ impl Plan {
 
     /// `out` (+)= `x`'s rows through a linear layer (`[in][out]` at `w`).
     pub(crate) fn linear(&mut self, x: Img, w: usize, bias: Option<usize>, out: Img, flags: u32) {
+        self.clipped(x, (w, bias, None), out, flags);
+    }
+
+    /// [`Plan::linear`], its input and product held to `clamp`'s bounds
+    /// where it has them (a clipped linear layer: [`ConvW::clamp`]).
+    pub(crate) fn clipped(
+        &mut self,
+        x: Img,
+        (w, bias, clamp): (usize, Option<usize>, Option<[f32; 4]>),
+        out: Img,
+        flags: u32,
+    ) {
         let rows = x.pixels();
         let cw = ConvW {
             at: w,
@@ -337,6 +388,7 @@ impl Plan {
             stride: 1,
             pad: 0,
             up: 1,
+            clamp,
         };
         assert_eq!(rows, out.pixels());
         let x = Img {
@@ -379,7 +431,59 @@ impl Plan {
         dim: usize,
         (w, b, eps): (usize, usize, f32),
     ) {
+        self.norm_rows(from, to, (rows, dim), (Norm::Layer, w, b, eps));
+    }
+
+    /// RMSNorm of each pixel's channels of `x` into `out` (not `x`), times
+    /// the weights at `w` (none: 1), added to `out` where `add`.
+    pub(crate) fn rmsnorm(&mut self, x: Img, out: Img, w: Option<usize>, eps: f32, add: bool) {
+        assert_eq!(x.pixels(), out.pixels());
+        assert_eq!(x.c, out.c);
+        self.rmsnorm_rows(
+            (x.buf, x.off, x.ld, 0, 1),
+            (out.buf, out.off, out.ld, 0),
+            (x.pixels(), x.c),
+            (w, eps),
+            add,
+        );
+    }
+
+    /// RMSNorm of rows as [`Plan::layernorm_rows`] lays them out (`rows`
+    /// of `dim`), times the weights at `w` (none: 1), added to `to` where
+    /// `add`.
+    pub(crate) fn rmsnorm_rows(
+        &mut self,
+        from: (usize, usize, usize, usize, usize),
+        to: (usize, usize, usize, usize),
+        (rows, dim): (usize, usize),
+        (w, eps): (Option<usize>, f32),
+        add: bool,
+    ) {
+        let norm = Norm::Rms {
+            weighted: w.is_some(),
+            add,
+        };
+        self.norm_rows(from, to, (rows, dim), (norm, w.unwrap_or(0), 0, eps));
+    }
+
+    /// `rows` rows of `dim` values normed as `norm` says (`layernorm`'s
+    /// numbers in `ops.wgsl`), by the weights at `w` and `b`.
+    fn norm_rows(
+        &mut self,
+        from: (usize, usize, usize, usize, usize),
+        to: (usize, usize, usize, usize),
+        (rows, dim): (usize, usize),
+        (norm, w, b, eps): (Norm, usize, usize, f32),
+    ) {
         let in_place = from.0 == to.0;
+        let flags = usize::from(in_place)
+            | match norm {
+                Norm::Layer => 0,
+                Norm::Rms { weighted, add } => {
+                    2 | if add { 4 } else { 0 } | if weighted { 0 } else { 8 }
+                }
+            };
+        assert!(!(in_place && flags & 4 != 0), "a norm added in place");
         let p = params(&[
             rows,
             dim,
@@ -393,7 +497,7 @@ impl Plan {
             w,
             b,
             eps.to_bits() as usize,
-            usize::from(in_place),
+            flags,
         ]);
         let x = rows.clamp(1, 65_535);
         let src = if in_place { SPARE } else { from.0 };
@@ -643,19 +747,16 @@ impl Plan {
 
     /// 2-D rotary positions on the queries and keys (heads of 64) of the
     /// qkv rows `qkv` (`tokens` of 3·C, C = 64·heads), from the table at
-    /// `table`, a grid `cols` wide; every patch at (1, 1) if `flat`.
-    pub(crate) fn rope(&mut self, qkv: Img, heads: usize, cols: usize, flat: bool, table: usize) {
+    /// `table`, a grid `cols` wide, each token placed as `grid` says.
+    pub(crate) fn rope(&mut self, qkv: Img, heads: usize, cols: usize, grid: Grid, table: usize) {
         assert_eq!(qkv.off, 0);
         let tokens = qkv.pixels();
-        let p = params(&[
-            tokens,
-            heads,
-            qkv.ld,
-            cols,
-            heads * 64,
-            usize::from(flat),
-            table,
-        ]);
+        let mode = match grid {
+            Grid::AfterClass => 0,
+            Grid::Flat => 1,
+            Grid::ColumnsFirst => 2,
+        };
+        let p = params(&[tokens, heads, qkv.ld, cols, heads * 64, mode, table]);
         self.push(
             Kernel::Rope,
             SPARE,
@@ -679,6 +780,17 @@ impl Plan {
     ) {
         let p = params(&[count, off, table, usize::from(add), period]);
         self.push(Kernel::Table, SPARE, SPARE, buf, p, spread(count));
+    }
+
+    /// A gated unit: `out` = GELU (tanh's) of `x`'s first half of channels
+    /// times its second (the gate's and the up projection's products side
+    /// by side, `out.c` each).
+    pub(crate) fn glu(&mut self, x: Img, out: Img) {
+        assert_eq!((x.pixels(), x.c), (out.pixels(), 2 * out.c));
+        let rows = x.pixels();
+        let p = params(&[rows, out.c, x.off, x.ld, out.off, out.ld]);
+        let groups = spread(rows * out.c);
+        self.push(Kernel::Glu, x.buf, SPARE, out.buf, p, groups);
     }
 
     /// Four views `x` (packed, the quarters of a picture) each times the
@@ -758,7 +870,7 @@ impl Plan {
             }
         };
         self.grow(scores, len);
-        let scale = (a.d as f32).powf(-0.5);
+        let scale = a.scale;
         let mut g0 = 0;
         while g0 < a.groups {
             let gs = group_chunk.min(a.groups - g0);

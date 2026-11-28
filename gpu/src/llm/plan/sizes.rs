@@ -6,7 +6,8 @@ use super::super::kernels::{Sums, GEMV_ROWS, MOST_SPLITS, Q8_BLOCK, TOKENS};
 use super::super::model::Layout;
 use super::super::{
     head_of, is_global, kv_of, Buf, Shape, DIM, FF, GLOBAL_BASE, GLOBAL_HEAD, GLOBAL_TURNED, HEADS,
-    KV_HEADS, LOCAL_BASE, LOCAL_HEAD, OWN_KV, PER_LAYER, PER_LAYERS, STEPS_A_READ, VOCAB, WINDOW,
+    KV_HEADS, LOCAL_BASE, LOCAL_HEAD, MOST_PICTURE, OWN_KV, PER_LAYER, PER_LAYERS, STEPS_A_READ,
+    VOCAB, WINDOW,
 };
 use super::{Op, Plan, CHUNK, KEPT_CHUNKS_A_SPLIT};
 use crate::engine::{self, PARAM_STRIDE};
@@ -142,6 +143,7 @@ impl Sizes {
             (Buf::H, self.h),
             (Buf::PerLayer, self.per_layer),
             (Buf::Parts, self.parts),
+            (Buf::Picture, MOST_PICTURE * DIM),
             (Buf::Logits, VOCAB),
             (Buf::Ints, self.ints),
             (Buf::Spare, 1),
@@ -251,6 +253,7 @@ impl ContextPlan {
                 per: KEPT_CHUNKS_A_SPLIT,
                 sums: Sums::Shared,
             },
+            picture: 0..0,
         });
         let most =
             |ops: &dyn Fn(&Plan) -> Vec<Op>| plans.iter().map(|p| ops(p).len()).fold(0, usize::max);
@@ -354,6 +357,7 @@ mod tests {
                 per: SPREAD_CHUNKS_A_SPLIT,
                 sums: Sums::Shared,
             },
+            picture: 0..0,
         });
         // Each piece planned as the more of the two paths', the chunks
         // before the last each as the deepest of them.

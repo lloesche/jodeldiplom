@@ -219,6 +219,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             crate::work::scenes::DEPTH_FILE,
             crate::work::scenes::MATTE_FILE,
             story::LANGUAGE_FILE,
+            story::VISION_FILE,
             story::TRANSFORMER_DIR,
             story::PIPELINE_DIR,
             story::ENCODER_DIR,
@@ -253,6 +254,10 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     }
     assert!(story::LANGUAGE_URL.ends_with("/gemma-4-E4B-it-Q4_K_M.gguf"));
     assert!(story::LANGUAGE_FILE.ends_with("/gemma-4-E4B-it-Q4_K_M.gguf"));
+    // The vision tower from the language model's repository, at its revision.
+    let repository = story::LANGUAGE_URL.rsplit_once('/').unwrap().0;
+    assert_eq!(story::VISION_URL, format!("{repository}/mmproj-BF16.gguf"));
+    assert!(story::VISION_FILE.ends_with("/mmproj-BF16.gguf"));
     // No two files at one place.
     let mut paths: Vec<&PathBuf> = all.iter().map(|(path, _)| path).collect();
     paths.sort();
@@ -263,7 +268,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     for need in &m[4..] {
         assert!(need.file.starts_with("story/"), "{}", need.file);
     }
-    let Source::Folder(files) = &m[6].source else {
+    let Source::Folder(files) = &m[7].source else {
         panic!("the pipeline's folder")
     };
     assert!(files.iter().any(
@@ -287,6 +292,7 @@ fn the_models_found_are_known_by_their_paths() {
             found.story,
             gpu.then(|| story::StoryModels {
                 language: store.join("story").join("gemma-4-E4B-it-Q4_K_M.gguf"),
+                vision: store.join("story").join("mmproj-BF16.gguf"),
                 transformer: store.join("story").join("flux2-klein-4b-fp8"),
                 pipeline: store.join("story").join("flux2-klein-4b"),
                 encoder: store.join("story").join("qwen3-4b-fp8"),

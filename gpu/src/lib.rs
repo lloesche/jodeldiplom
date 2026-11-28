@@ -84,4 +84,4 @@ pub use precision::Precision;
 pub use resident::{Footprint, Resident};
 pub use separator::GpuSeparator;
 pub use speech::GpuSpeech;
-pub use vision::{GpuDepth, GpuMatte};
+pub use vision::{GemmaVision, GpuDepth, GpuMatte};

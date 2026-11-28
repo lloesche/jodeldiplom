@@ -1,7 +1,8 @@
 //! A song's story planned for the karaoke: the language model's unit of
 //! work ([`StoryJob`]). In: the song (its timed lyrics and tags:
-//! [`Song`]); out: its plan ([`Plan`]), or why it has none ([`Failure`]);
-//! the model it needs: Gemma 4 E4B ([`Gemma`], as a [`Writer`]), opened,
+//! [`Song`], and its cover: [`Cover`]); out: its plan ([`Plan`]), or why it
+//! has none ([`Failure`]); the model it needs: Gemma 4 E4B with its vision
+//! tower ([`StoryModel`], as a [`Writer`]), opened,
 //! with room for what a plan can use where the card holds it ([`context`],
 //! decided once by whoever runs the model's work; [`Gemma::planned`] says
 //! what that takes before anything is loaded). Whoever runs the model's work
@@ -9,6 +10,14 @@
 //! keeps and lets go of nothing on the GPU but the room for its context,
 //! which its conversation makes as it is first spoken to and lets go once
 //! over (the stages count it only while a job runs).
+//!
+//! A song with a cover has the model look at it first ([`look_at`], a
+//! conversation of its own, no thought): whether it is a photograph or an
+//! artwork, then how it is rendered, read forgivingly into the cover's look
+//! with the palette code measures ([`crate::core::story::cover`]), which
+//! the plan keeps and its pictures are drawn in; its plan is then asked no
+//! art style. A look that does not fit the context or has nothing usable
+//! leaves the song to an art style (noted in the trace).
 //!
 //! The model thinks first (its thinking switched on as its chat template
 //! does it), then writes the plan greedily, so the same song always gives
@@ -38,8 +47,9 @@
 //! hash of its path, size and modification time, with what made it
 //! ([`VERSION`]) and a hash of what it was asked and the rooms of the
 //! answer, the thought and the follow-up ([`MOST_ANSWER`],
-//! [`MOST_THOUGHT`], [`FOLLOW_UP_THOUGHT`], [`MOST_PATCH`]), both compared
-//! when it is read: new lyrics, new tags, another prompt or another room,
+//! [`MOST_THOUGHT`], [`FOLLOW_UP_THOUGHT`], [`MOST_PATCH`]), and of the
+//! cover's question and which cover it is, both compared when it is read:
+//! new lyrics, new tags, another cover, another prompt or another room,
 //! and it is planned again. A song whose answer had nothing to draw, or
 //! whose thought was cut off at its most, is kept as having no story: the
 //! model writes greedily, so it would get the same again until the
@@ -59,17 +69,20 @@
 //! the models taking turns ([`worker`]).
 
 pub mod draw;
+mod talk;
 pub mod worker;
 
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use jodel_gpu::llm::Take;
-use jodel_gpu::{Gemma, Resident};
+use image::RgbImage;
+use jodel_gpu::Gemma;
 use serde_json::Value;
 
+pub use talk::StoryModel;
+
 use crate::core::prep::Story;
+use crate::core::story::cover::{self, CoverLook};
 use crate::core::story::follow;
 use crate::core::story::follow::Question;
 use crate::core::story::prose::Prose;
@@ -90,8 +103,8 @@ use crate::work::stages::plan::{room, MARGIN};
 /// for any rule broken; version 4 had no camera angle and let a portrait
 /// session stand. The follow-up's words, its choices, the storyboard's
 /// question and the most scenes are in the plan's hash ([`StoryJob`]); how
-/// they are read is this version's.
-pub const VERSION: u32 = 5;
+/// they are read is this version's. Version 5 kept no cover's look.
+pub const VERSION: u32 = 6;
 
 /// What the process holds on the card beside the stages' models at the
 /// least (the window, the track playing's stems), where nothing better is
@@ -109,8 +122,9 @@ pub const NEED: usize =
 /// The positions a plan takes at most, its prompt, the model's thought
 /// and its answer, for the model in the file at `model`: what it can use
 /// ([`NEED`]) where the card holds that, else the largest the card's
-/// budget holds for the model alone beside what the stages keep free and
-/// what else the process holds ([`room`] with [`BESIDE`]), in steps
+/// budget holds for the model alone beside what the stages keep free, its
+/// vision tower (`eyes` bytes at its most) and what else the process
+/// holds ([`room`] with [`BESIDE`]), in steps
 /// ([`Gemma::fitting`]: from [`jodel_gpu::llm::LEAST_CONTEXT`]). A card's
 /// memory is used where it helps the story, never held for positions the
 /// story cannot reach. Worked out from the budget as it is now (only the
@@ -119,8 +133,8 @@ pub const NEED: usize =
 /// count of its room, each plan's room and the comparison of a song short
 /// of room alike (`worker::GpuModels`; on a card with room for the need it
 /// is always the need).
-pub fn context(model: &Path) -> Result<usize, String> {
-    let room = jodel_gpu::memory::budget().map(|b| room(b.budget, BESIDE));
+pub fn context(model: &Path, eyes: u64) -> Result<usize, String> {
+    let room = jodel_gpu::memory::budget().map(|b| room(b.budget, BESIDE + eyes));
     let context = Gemma::fitting(model, room, NEED)?;
     crate::trace::note(format_args!(
         "story: a context of {context} positions (the stages keep {} MB free)",
@@ -153,6 +167,12 @@ pub trait Conversation {
         rooms: (usize, usize),
         seen: &mut dyn FnMut(Writing),
     ) -> Result<Written, Failure>;
+
+    /// What the model writes after it sees `picture`, then `words`: the
+    /// first turn of the conversation anew (what it held before goes), no
+    /// thought, at most `most` tokens; the turns after go on from it.
+    /// Failures as [`Conversation::say`]'s.
+    fn look(&mut self, picture: &RgbImage, words: &str, most: usize) -> Result<Written, Failure>;
 }
 
 /// What a writer shows as it writes: that it thinks (once, as its thought
@@ -193,135 +213,6 @@ pub struct Written {
     pub answer_tokens: usize,
     /// How long the answer took.
     pub answer_time: Duration,
-}
-
-/// The room for its context is made for the conversation's first turn
-/// and let go when it is over (the stages count it only while a job
-/// runs).
-impl Writer for Gemma {
-    fn converse(&self, context: usize) -> Box<dyn Conversation + '_> {
-        Box::new(Talk {
-            gemma: self,
-            context,
-            reserved: false,
-            talked: Talked::Not,
-        })
-    }
-}
-
-/// A conversation with Gemma ([`Writer::converse`]): its context, whether
-/// its room is made, and what its cache holds.
-struct Talk<'a> {
-    gemma: &'a Gemma,
-    context: usize,
-    reserved: bool,
-    talked: Talked,
-}
-
-/// What a conversation's cache holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Talked {
-    /// Nothing yet, or nothing to go on from (a turn failed): the next
-    /// turn starts the conversation.
-    Not,
-    /// Its turns so far: these many tokens, the last this one.
-    Holds(usize, u32),
-}
-
-impl Drop for Talk<'_> {
-    fn drop(&mut self) {
-        if self.reserved {
-            self.gemma.release();
-        }
-    }
-}
-
-impl Conversation for Talk<'_> {
-    fn say(
-        &mut self,
-        words: &str,
-        (thought, most): (usize, usize),
-        seen: &mut dyn FnMut(Writing),
-    ) -> Result<Written, Failure> {
-        let tokens = self.gemma.tokens();
-        let (ids, held) = match self.talked {
-            Talked::Not => (tokens.chat_thinking(words), 0),
-            Talked::Holds(held, _) => (tokens.next_turn(words), held),
-        };
-        // The answer's room, the thought's two specials and one token past
-        // to find either over ([`jodel_gpu::llm::Thinking::most`]); the
-        // thought has what the context leaves, at most `thought`.
-        let answer = most + 3;
-        let Some(left) = self.context.checked_sub(held + ids.len() + answer) else {
-            return Err(Failure::Short(format!(
-                "its words are too long for the model ({} tokens asked after {held}, at most {})",
-                ids.len(),
-                self.context.saturating_sub(held + answer)
-            )));
-        };
-        if !self.reserved {
-            self.gemma.reserve(self.context).map_err(Failure::Model)?;
-            self.reserved = true;
-        }
-        let mut out = Written {
-            thought_room: left.min(thought),
-            ..Written::default()
-        };
-        let mut thinking = tokens.thinking(out.thought_room, most);
-        let at_most = thinking.most();
-        let mut stream = tokens.stream();
-        let (mut opened, mut closed) = (None, None);
-        let take = |got: &[u32]| {
-            let now = Instant::now();
-            for &t in got {
-                match thinking.take(t) {
-                    Take::Over => return ControlFlow::Break(()),
-                    Take::Opened => {
-                        opened = Some(now);
-                        seen(Writing::Thinking);
-                    }
-                    Take::Thought => {}
-                    Take::Closed => closed = Some(now),
-                    Take::Answer => {
-                        let piece = stream.push(t);
-                        if !piece.is_empty() {
-                            seen(Writing::Answer(&piece));
-                            out.text.push_str(&piece);
-                        }
-                    }
-                }
-            }
-            ControlFlow::Continue(())
-        };
-        let generated = match self.talked {
-            Talked::Not => self.gemma.generate(&ids, at_most, take),
-            Talked::Holds(held, last) => self.gemma.go_on((held, last), &ids, at_most, take),
-        };
-        // A turn that failed leaves nothing to go on from.
-        self.talked = Talked::Not;
-        let generated = generated.map_err(Failure::Model)?;
-        let last = generated
-            .tokens
-            .last()
-            .or(ids.last())
-            .copied()
-            .unwrap_or_default();
-        self.talked = Talked::Holds(held + ids.len() + generated.tokens.len(), last);
-        let rest = stream.finish();
-        if !rest.is_empty() {
-            seen(Writing::Answer(&rest));
-            out.text.push_str(&rest);
-        }
-        let ended = Instant::now();
-        [out.thought_tokens, out.answer_tokens] = thinking.taken();
-        out.thinking = thinking.in_thought();
-        out.stopped = thinking.ended(generated.stopped);
-        out.prompt_tokens = generated.prompt_tokens;
-        out.prompt_time = generated.prompt_time;
-        out.thought_time = opened.map_or(Duration::ZERO, |o| closed.unwrap_or(ended) - o);
-        out.answer_time = generated.step_time.saturating_sub(out.thought_time);
-        Ok(out)
-    }
 }
 
 /// A turn of a plan's conversation: what was written, and the follow-up's
@@ -387,17 +278,102 @@ pub struct Planned {
     pub cramped: bool,
 }
 
-/// `song`'s plan as `writer` writes it after `asked` (the song's prompt,
-/// [`prompt::prompt`]) in a context of `context` positions, read
-/// forgivingly; what needs the model's judgement asked once more in the
-/// same conversation ([`follow_up`]), the patch it answers merged; a song
-/// with no lines is not asked at all. `tell` is told the prose as it is
-/// written, a note at the follow-up, and why there is no plan, if there is
-/// none.
+/// What the model made of a song's cover ([`look_at`]): its look (none:
+/// the song takes an art style), its two turns, and what was left out of
+/// its answers or why there is no look, in words.
+#[derive(Clone, Debug, Default)]
+pub struct Looked {
+    /// The cover's look.
+    pub look: Option<CoverLook>,
+    /// The turns: is it a photograph, then how it is rendered.
+    pub turns: Vec<Written>,
+    /// What was left out, and why there is no look.
+    pub notes: Vec<String>,
+}
+
+/// `song`'s `picture` (its cover) as `writer` sees it in a conversation of
+/// its own in a context of `context` positions: whether it is a photograph
+/// or an artwork ([`cover::kind_ask`]), then how it is rendered
+/// ([`cover::PHOTO_ASK`], [`cover::ART_ASK`]), read into its look with the
+/// palette measured on it ([`cover::read`]). No look where the context has
+/// no room for it or its answer nothing usable (said in the notes: the
+/// song then takes an art style); an error where the model fails.
+pub fn look_at(
+    writer: &dyn Writer,
+    song: &Song,
+    picture: &RgbImage,
+    context: usize,
+) -> Result<Looked, Failure> {
+    let mut looked = Looked::default();
+    let mut talk = writer.converse(context);
+    let ask = cover::kind_ask(&song.title, &song.artist);
+    let kind = match talk.look(picture, &ask, cover::KIND_ANSWER) {
+        Ok(written) => written,
+        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
+        Err(failure) => {
+            looked
+                .notes
+                .push(format!("no look at the cover: {}", failure.why()));
+            return Ok(looked);
+        }
+    };
+    let (photo, sure) = cover::kind(&kind.text, &mut looked.notes);
+    looked.notes.push(format!(
+        "{} the cover is {}{}",
+        check::READ,
+        if photo { "a photograph" } else { "an artwork" },
+        if sure == Some(false) {
+            " (not sure)"
+        } else {
+            ""
+        }
+    ));
+    looked.turns.push(kind);
+    let ask = if photo {
+        cover::PHOTO_ASK
+    } else {
+        cover::ART_ASK
+    };
+    let style = match talk.say(ask, (0, cover::STYLE_ANSWER), &mut |_| {}) {
+        Ok(written) => written,
+        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
+        Err(failure) => {
+            looked
+                .notes
+                .push(format!("no look at the cover: {}", failure.why()));
+            return Ok(looked);
+        }
+    };
+    let colours = crate::work::picture::cover_colours(picture);
+    let mut slipped = Vec::new();
+    let notes = (&mut looked.notes, &mut slipped);
+    looked.look = cover::read(&style.text, photo, &colours, notes);
+    if !slipped.is_empty() {
+        let said = slipped.join(", ");
+        looked
+            .notes
+            .push(format!("the cover's look named what it shows: {said}"));
+    }
+    if looked.look.is_none() {
+        looked
+            .notes
+            .push("no look from the cover: an art style instead".into());
+    }
+    looked.turns.push(style);
+    Ok(looked)
+}
+
+/// `song`'s plan as `writer` writes it (its pictures in the `cover`'s look
+/// where it has one: [`prompt::prompt`]) in a context of `context`
+/// positions, read forgivingly; what needs the model's judgement asked
+/// once more in the same conversation ([`follow_up`]), the patch it
+/// answers merged; a song with no lines is not asked at all. `tell` is
+/// told the prose as it is written, a note at the follow-up, and why there
+/// is no plan, if there is none.
 pub fn plan(
     writer: &dyn Writer,
     song: &Song,
-    (asked, context): (&str, usize),
+    (cover, context): (Option<&CoverLook>, usize),
     tell: &mut dyn FnMut(Story),
 ) -> Planned {
     let mut planned = Turns::default();
@@ -405,10 +381,11 @@ pub fn plan(
     if song.lines.is_empty() {
         return failed(planned.with(Err(Failure::Refused(NO_LINES.into()))), tell);
     }
+    let asked = prompt::prompt(song, cover);
     let mut talk = writer.converse(context);
     let mut prose = Prose::new();
     let said = talk.say(
-        asked,
+        &asked,
         (MOST_THOUGHT, MOST_ANSWER),
         &mut |writing| match writing {
             Writing::Thinking => tell(Story::Thinking),
@@ -438,7 +415,7 @@ pub fn plan(
     if let Err(failure) = ended {
         return failed(planned.with(Err(failure)), tell);
     }
-    let mut read = match check::read(&answer, song) {
+    let mut read = match check::read(&answer, song, cover) {
         Ok(read) => read,
         Err(refused) => {
             planned.notes.extend(refused.notes);
@@ -587,25 +564,34 @@ pub enum Kept {
 }
 
 /// The language model's unit of work for a song: its file (the news it
-/// tells is of it), the song as the plan is made from it, where its plan
-/// is kept (the data folder's `stories`), and what it asks.
+/// tells is of it), the song as the plan is made from it, its cover as its
+/// file holds it (decoded only to plan), where its plan is kept (the data
+/// folder's `stories`), and what it is asked (its hash, [`StoryJob::hash`]).
 #[derive(Clone, Debug)]
 pub struct StoryJob {
     path: PathBuf,
     song: Song,
+    cover: Option<jodel_playback::Cover>,
     dir: PathBuf,
-    asked: String,
+    hash: String,
 }
 
 impl StoryJob {
-    /// The job of planning `song`, of the file `path`, kept in `dir`.
-    pub fn new(path: PathBuf, song: Song, dir: PathBuf) -> StoryJob {
-        let asked = prompt::prompt(&song);
+    /// The job of planning `song` with its `cover`, of the file `path`,
+    /// kept in `dir`.
+    pub fn new(
+        path: PathBuf,
+        song: Song,
+        cover: Option<jodel_playback::Cover>,
+        dir: PathBuf,
+    ) -> StoryJob {
+        let hash = hash(&song, cover.as_ref());
         StoryJob {
             path,
             song,
+            cover,
             dir,
-            asked,
+            hash,
         }
     }
 
@@ -635,8 +621,37 @@ impl StoryJob {
         context: usize,
         tell: &mut dyn FnMut(Story),
     ) -> Result<Plan, Failure> {
-        let planned = plan(writer, &self.song, (&self.asked, context), tell);
         let name = crate::work::song_name(&self.path);
+        let picture = self.cover.as_ref().and_then(|c| {
+            let decoded = crate::work::art::decode(&c.data);
+            if decoded.is_none() {
+                crate::trace::note(format_args!("story: {name}: its cover is no picture"));
+            }
+            decoded
+        });
+        let looked = match picture.map(|p| look_at(writer, &self.song, &p, context)) {
+            Some(Ok(looked)) => looked,
+            Some(Err(failure)) => {
+                crate::trace::note(format_args!("story: {name}: not kept: {}", failure.why()));
+                return Err(failure);
+            }
+            None => Looked::default(),
+        };
+        for w in &looked.turns {
+            crate::trace::note(format_args!(
+                "story: {name}: the cover: {} prompt tokens in {:.1} s, {} written in {:.1} s{}: {}",
+                w.prompt_tokens,
+                w.prompt_time.as_secs_f64(),
+                w.answer_tokens,
+                w.answer_time.as_secs_f64(),
+                if w.stopped { "" } else { " (cut off)" },
+                w.text.trim().replace('\n', " | ")
+            ));
+        }
+        for note in &looked.notes {
+            crate::trace::note(format_args!("story: {name}: {note}"));
+        }
+        let planned = plan(writer, &self.song, (looked.look.as_ref(), context), tell);
         for t in &planned.tries {
             let w = &t.written;
             crate::trace::note(format_args!(
@@ -701,21 +716,43 @@ impl StoryJob {
         cache::file_for(dir, &self.path, "story")
     }
 
-    /// What the song is asked, as the file names it: the hash of the
-    /// prompt, the rooms of the answer, the thought and the follow-up, the
-    /// follow-up's words and choices, the storyboard's policy and all of
-    /// its question's words, and the most scenes (the context is kept
-    /// apart, for a song short of room only: [`Kept::Short`], and a plan
-    /// settled short of room).
+    /// What it is asked, as the file names it ([`hash`]).
     fn hash(&self) -> String {
-        cache::name(&format!(
-            "{MOST_ANSWER} {MOST_THOUGHT} {FOLLOW_UP_THOUGHT} {MOST_PATCH} {MOST_SCENES} {} {BOARD:?}\n{}\n{}\n{}",
-            follow::CHOICES,
-            follow::PREAMBLE,
-            follow::board_words(),
-            self.asked
-        ))
+        self.hash.clone()
     }
+}
+
+/// What `song` with its `cover` is asked, as its plan's file names it: the
+/// hash of its prompt (an art style's: a cover's look is said in its place,
+/// [`prompt::cover_rule`]), the rooms of the answer, the thought and the
+/// follow-up, the follow-up's words and choices, the storyboard's policy
+/// and all of its question's words, the most scenes, and where it has a
+/// cover its questions, their answers' rooms, how its answers are read
+/// ([`cover::READING`]) and which cover it is
+/// (FNV-1a of its bytes, the same in every build; the context is kept
+/// apart, for a song short of room only: [`Kept::Short`], and a plan
+/// settled short of room).
+fn hash(song: &Song, cover: Option<&jodel_playback::Cover>) -> String {
+    let cover = cover.map_or(String::new(), |c| {
+        format!(
+            "\n{:016x} {} {} {}\n{}\n{}\n{}\n{}",
+            jodel_dsp::fnv1a(&c.data),
+            cover::KIND_ANSWER,
+            cover::STYLE_ANSWER,
+            cover::READING,
+            cover::kind_ask(&song.title, &song.artist),
+            cover::PHOTO_ASK,
+            cover::ART_ASK,
+            prompt::cover_rule("")
+        )
+    });
+    cache::name(&format!(
+        "{MOST_ANSWER} {MOST_THOUGHT} {FOLLOW_UP_THOUGHT} {MOST_PATCH} {MOST_SCENES} {} {BOARD:?}\n{}\n{}\n{}{cover}",
+        follow::CHOICES,
+        follow::PREAMBLE,
+        follow::board_words(),
+        prompt::prompt(song, None)
+    ))
 }
 
 /// What starts the line of what made a kept plan's file.

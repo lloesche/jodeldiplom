@@ -139,6 +139,13 @@ fn gelu(x: f32) -> f32 {
     return 0.5 * x * (1.0 + erf);
 }
 
+// GELU with tanh (PyTorch's `approximate="tanh"`), its tanh held
+// ([`tanh_held`]).
+fn gelu_tanh(x: f32) -> f32 {
+    let inner = 0.7978845608028654 * (x + 0.044715 * x * x * x);
+    return 0.5 * x * (1.0 + tanh_held(inner));
+}
+
 // A head of 64 values as sixteen vectors, each a variable of its own: the
 // attention kernels hold a query and its weighted values so (an array
 // indexed in a loop may be kept in memory rather than registers on Apple's

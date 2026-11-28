@@ -9,7 +9,7 @@ use super::super::follow::figures;
 use super::super::repair::{list, number, text};
 use super::super::rules::{self, CHARACTERS, KEYWORDS, MOTIFS, PALETTE};
 use super::super::{Angle, Character, Confidence, Rgb, Shot, Style};
-use super::{ArtRead, Drafted};
+use super::{ArtRead, Drafted, StyleRead};
 
 /// Words that ask for text in a picture (whole words, case ignored): the
 /// image model would write it. Things that may carry writing (a sign, a
@@ -273,27 +273,12 @@ pub(super) fn angle(written: Option<&str>, notes: &mut Vec<String>) -> Angle {
     angle
 }
 
-/// The art in `value`, a field missing its default, the style as written
-/// where it is none, the keywords asking for writing left out, colours
-/// that are none left out, the counts past their most (each said in
-/// `notes`).
-pub(super) fn art(value: Option<&Value>, notes: &mut Vec<String>) -> ArtRead {
+/// The art's style in `value` (the art's object), as written where it is
+/// none of them, and its keywords, those asking for writing left out, the
+/// count past its most (each said in `notes`).
+pub(super) fn style(value: Option<&Value>, notes: &mut Vec<String>) -> StyleRead {
     let field = |key: &str| value.and_then(|v| v.get(key));
-    let words = |key: &str| text(field(key)).unwrap_or_default();
-    if let Some(Value::Object(fields)) = value {
-        unknown(fields, &ART_FIELDS, "the art", notes);
-    }
-    let confidence = match words("confidence").to_lowercase().as_str() {
-        "high" => Confidence::High,
-        "medium" => Confidence::Medium,
-        "low" => Confidence::Low,
-        other => {
-            notes.push(format!("the confidence {other:?} taken as \"low\""));
-            Confidence::Low
-        }
-    };
-    let style_written = words("style");
-    let style = Style::named(&style_written).ok_or(style_written);
+    let written = text(field("style")).unwrap_or_default();
     // A list of keywords is taken as written one after another.
     let keywords: Vec<String> = match field("style_keywords") {
         Some(Value::Array(items)) => items.iter().filter_map(|v| text(Some(v))).collect(),
@@ -314,6 +299,30 @@ pub(super) fn art(value: Option<&Value>, notes: &mut Vec<String>) -> ArtRead {
         })
         .collect();
     notes.extend(KEYWORDS.hold(&mut keywords));
+    StyleRead {
+        style: Style::named(&written).ok_or(written),
+        keywords: keywords.join(", "),
+    }
+}
+
+/// The art in `value`, a field missing its default, colours that are none
+/// left out, the counts past their most (each said in `notes`); its style
+/// is read apart ([`style`]).
+pub(super) fn art(value: Option<&Value>, notes: &mut Vec<String>) -> ArtRead {
+    let field = |key: &str| value.and_then(|v| v.get(key));
+    let words = |key: &str| text(field(key)).unwrap_or_default();
+    if let Some(Value::Object(fields)) = value {
+        unknown(fields, &ART_FIELDS, "the art", notes);
+    }
+    let confidence = match words("confidence").to_lowercase().as_str() {
+        "high" => Confidence::High,
+        "medium" => Confidence::Medium,
+        "low" => Confidence::Low,
+        other => {
+            notes.push(format!("the confidence {other:?} taken as \"low\""));
+            Confidence::Low
+        }
+    };
     let mut palette = Vec::new();
     for v in list(field("palette")) {
         let written = text(Some(&v)).unwrap_or_default();
@@ -335,8 +344,6 @@ pub(super) fn art(value: Option<&Value>, notes: &mut Vec<String>) -> ArtRead {
         confidence,
         genre: words("genre"),
         era: words("era"),
-        style,
-        style_keywords: keywords.join(", "),
         palette,
         motifs,
         why: words("why"),

@@ -127,6 +127,7 @@ pub(crate) fn plan(p: &mut Plan, w: &Named, views: Img) -> [Img; 5] {
                 nk: WINDOW * WINDOW,
                 heads: heads(s),
                 d: 32,
+                scale: 32f32.powf(-0.5),
                 swin: Some((
                     w.at(&n("attn.relative_position_bias_table")),
                     WINDOW,

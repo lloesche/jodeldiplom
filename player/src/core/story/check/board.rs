@@ -254,7 +254,7 @@ mod tests {
     /// The plan of `answer` with the storyboard's question answered by
     /// `patch`, and what was mended.
     fn rewritten(answer: &str, patch: &str) -> (Plan, Vec<String>) {
-        let mut read = read(answer, &song()).expect("something to draw");
+        let mut read = read(answer, &song(), None).expect("something to draw");
         let questions = read.questions();
         let mut notes = Vec::new();
         let answers = follow::answers(patch, &questions, &mut notes);
@@ -272,7 +272,7 @@ mod tests {
     /// were.
     #[test]
     fn a_portrait_session_is_asked_to_be_redrawn_and_every_rewrite_merged() {
-        let read = read(&posed(), &song()).expect("something to draw");
+        let read = read(&posed(), &song(), None).expect("something to draw");
         let questions = read.questions();
         let whats: Vec<&What> = questions.iter().map(|q| &q.what).collect();
         let scenes = vec![1, 2, 4];
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn close_ups_and_one_camera_are_asked_and_never_refused() {
         let close = no_angles(&GOOD.replace("\"shot\": \"wide\"", "\"shot\": \"close-up\""));
-        let mut read = read(&close, &song()).expect("something to draw");
+        let mut read = read(&close, &song(), None).expect("something to draw");
         let questions = read.questions();
         let whats: Vec<&What> = questions.iter().map(|q| &q.what).collect();
         assert_eq!(
@@ -354,7 +354,7 @@ mod tests {
         );
         // One camera: four of five medium shots at eye level.
         let medium = no_angles(&GOOD.replace("\"shot\": \"wide\"", "\"shot\": \"medium\""));
-        let one_camera = super::super::read(&medium, &song()).expect("something to draw");
+        let one_camera = super::super::read(&medium, &song(), None).expect("something to draw");
         let board = one_camera.board().expect("asked");
         assert!(board.asks.contains(
             "Scenes 1, 2, 3 and 5 are all medium shots at the angle \"eye level\" (3 of them"
@@ -366,7 +366,7 @@ mod tests {
     /// character in two of three scenes is no portrait session).
     #[test]
     fn a_storyboard_half_or_short_is_asked_nothing() {
-        let good = read(GOOD, &song()).expect("something to draw");
+        let good = read(GOOD, &song(), None).expect("something to draw");
         assert_eq!(good.board(), None);
         let half = GOOD
             .replacen("\"shot\": \"wide\"", "\"shot\": \"close-up\"", 1)
@@ -375,14 +375,14 @@ mod tests {
                 "{\"first_line\": 10, \"section\": \"chorus\", \"shot\": \"close-up\", \"angle\": \"low\", \"shows\": \"A rope.\", \"prompt\": \"A wet rope on a bollard\"}",
                 1,
             );
-        let half = read(&half, &song()).expect("something to draw");
+        let half = read(&half, &song(), None).expect("something to draw");
         assert_eq!(half.drawn().len(), 6);
         assert_eq!(half.board(), None, "three close-ups of six");
         let cut = &GOOD[..GOOD.find("Close view of father").unwrap()];
         let short = cut
             .replacen("\"shot\": \"wide\"", "\"shot\": \"close-up\"", 1)
             .replacen("\"shot\": \"medium\"", "\"shot\": \"close-up\"", 1);
-        let short = read(&short, &song()).expect("something to draw");
+        let short = read(&short, &song(), None).expect("something to draw");
         assert_eq!(short.board(), None, "two close-ups of three");
         // A close-up of the narrator's hands is no portrait of her.
         let hands = posed()
@@ -396,7 +396,7 @@ mod tests {
                 "narrator's hands on the door of a lonely lighthouse on",
                 1,
             );
-        let hands = read(&hands, &song()).expect("something to draw");
+        let hands = read(&hands, &song(), None).expect("something to draw");
         assert_eq!(hands.board(), None, "near in two of five");
     }
 

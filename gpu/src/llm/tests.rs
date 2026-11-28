@@ -722,6 +722,39 @@ fn embeddings_and_per_layer_inputs_are_the_references() {
             .collect();
         assert!(off(&got.dst, &want) < 1e-6, "{kind:?}");
     }
+    // A picture's soft token at position 2: that row is it as it is, the
+    // row before it its token's.
+    let (wq, m, table) = matrix(&mut noise, Kind::Q4K, (vocab, width), at);
+    let picture = noise.values(width, 2.0);
+    let data = Data {
+        src: picture.clone(),
+        dst: vec![0.0; 2 * width],
+        wq,
+        ints: ints.clone(),
+        ..Data::default()
+    };
+    let got = rig.run(
+        Kernel::Embed,
+        &[
+            2,
+            0,
+            1,
+            m.at,
+            3.0f32.to_bits() as usize,
+            width,
+            Kind::Q4K.id() as usize,
+            2,
+            1,
+        ],
+        crate::engine::spread(2 * width),
+        &data,
+    );
+    let mut want: Vec<f32> = table[3 * width..4 * width]
+        .iter()
+        .map(|v| v * 3.0)
+        .collect();
+    want.extend(&picture);
+    assert!(off(&got.dst, &want) < 1e-6, "a picture's row");
     // The per-layer inputs of rows 0 and 1 (projection rows 1 and 2), a
     // layer's slice from 256 of 768, its embeddings Q5_K.
     let (wq, m, table) = matrix(&mut noise, Kind::Q5K, (vocab, width), at);

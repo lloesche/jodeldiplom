@@ -4,7 +4,8 @@
 
 // Each row's token's embeddings, scaled, from dst's start: an invocation a
 // value. The embeddings are in `wq` (`at` in words), the scale is f32
-// bits.
+// bits. The rows at the positions `picture..picture + pictured` are a
+// picture's soft tokens instead, from src's start.
 @compute @workgroup_size(256)
 fn embed(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
@@ -13,7 +14,15 @@ fn embed(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups)
         return;
     }
     let row = i / width;
-    let token = ints[TOKENS + first_position(embed_stated(), embed_first()) + row];
+    let pos = first_position(embed_stated(), embed_first()) + row;
+    // A picture's row: its soft token as it is (past it, the difference
+    // wraps over the rows it has).
+    let pictured = pos - embed_picture();
+    if (pictured < embed_pictured()) {
+        dst[i] = src[pictured * width + i % width];
+        return;
+    }
+    let token = ints[TOKENS + pos];
     dst[i] = value(embed_kind(), embed_at() * 4u + token * row_bytes(embed_kind(), width), i % width) * bitcast<f32>(embed_scale());
 }
 

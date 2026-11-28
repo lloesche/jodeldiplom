@@ -47,10 +47,12 @@
 //! Metal, where it is emulated), else as f32s; those of BF16 and F32 ones
 //! always as f32s.
 //!
-//! Text only for now: a picture (the cover's questions) would come in at
-//! the prompt's embeddings, its soft tokens in the rows of its placeholders
-//! (and the per-layer inputs taking the padding token's there), as the
-//! reference's `Gemma4Model` does; the vision tower is a network of its own.
+//! A picture comes in at the prompt's embeddings ([`Gemma::look`]): its
+//! soft tokens ([`Picture`], from the vision tower, a network of its own:
+//! [`crate::vision::GemmaVision`]) in the rows of its placeholders, as they
+//! are (not scaled), the per-layer inputs taking the padding token's there,
+//! as the reference's `Gemma4Model` does; the attention stays causal over
+//! them (E4B's, `use_bidirectional_attention` unset).
 
 mod kernels;
 mod model;
@@ -60,7 +62,7 @@ mod tests;
 mod tokens;
 
 use std::collections::{HashMap, VecDeque};
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -75,8 +77,13 @@ use crate::pace::{Paces, Phase};
 use crate::{Footprint, Precision, Resident, Turned};
 use jodel_tensors::gguf::{Gguf, Header};
 
-/// The width of the residual stream.
-const DIM: usize = 2560;
+/// The width of the residual stream (and of a picture's soft tokens).
+pub(crate) const DIM: usize = 2560;
+/// The most soft tokens a picture has in a prompt (Gemma 4's budget of
+/// 280).
+pub const MOST_PICTURE: usize = 280;
+/// The padding token, whose per-layer inputs a picture's rows take.
+const PAD: u32 = 0;
 const LAYERS: usize = 42;
 /// The feed-forward's width.
 const FF: usize = 10_240;
@@ -165,6 +172,8 @@ enum Buf {
     Global(usize),
     /// A step's attention chunks.
     Parts,
+    /// A picture's soft tokens, for its rows of a prompt.
+    Picture,
     Logits,
     Ints,
     /// Bound where a kernel writes nothing to dst.
@@ -183,6 +192,22 @@ pub struct Generated {
     pub step_time: Duration,
     /// It ended on a stop token (else at its limit).
     pub stopped: bool,
+}
+
+/// A picture as the decoder takes it in a prompt: its soft tokens (the
+/// vision tower's, [`crate::vision::GemmaVision::look`]), rows of the
+/// decoder's width, in the place of as many placeholders
+/// ([`Tokenizer::chat_seeing`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picture {
+    pub rows: Vec<f32>,
+}
+
+impl Picture {
+    /// Its soft tokens.
+    pub fn tokens(&self) -> usize {
+        self.rows.len() / DIM
+    }
 }
 
 /// What a generation wrote as text ([`Gemma::generate_text`]), and the
@@ -326,7 +351,23 @@ impl Gemma {
         most: usize,
         seen: impl FnMut(&[u32]) -> ControlFlow<()>,
     ) -> Result<Generated, String> {
-        self.using(|inner| inner.generate(prompt, 0, (most, self.tokens.stop()), seen))
+        self.using(|inner| inner.generate((prompt, 0, None), (most, self.tokens.stop()), seen))
+    }
+
+    /// [`Gemma::generate`] after a prompt with a picture in it:
+    /// `picture`'s soft tokens in its rows from `at` (its placeholders:
+    /// [`Tokenizer::chat_seeing`]), whatever tokens are there. A picture of
+    /// more than [`MOST_PICTURE`] rows, or not wholly in the prompt, is an
+    /// error.
+    pub fn look(
+        &self,
+        (prompt, at): (&[u32], usize),
+        picture: &Picture,
+        most: usize,
+        seen: impl FnMut(&[u32]) -> ControlFlow<()>,
+    ) -> Result<Generated, String> {
+        let stop = self.tokens.stop();
+        self.using(|inner| inner.generate((prompt, 0, Some((at, picture))), (most, stop), seen))
     }
 
     /// [`Gemma::generate`] going on in the conversation of the last
@@ -371,7 +412,7 @@ impl Gemma {
             let from = said.len() - 1;
             let mut all = said;
             all.extend_from_slice(more);
-            inner.generate(&all, from, (most, self.tokens.stop()), seen)
+            inner.generate((&all, from, None), (most, self.tokens.stop()), seen)
         })
     }
 
@@ -407,7 +448,7 @@ impl Gemma {
     pub fn logits(&self, prompt: &[u32]) -> Result<Vec<f32>, String> {
         self.using(|inner| {
             inner.ready()?;
-            let in_flight = inner.prompt(prompt, 0, Wanted::Logits)?;
+            let in_flight = inner.prompt((prompt, 0, None), Wanted::Logits)?;
             inner.read(in_flight, Phase::Prompt)
         })
     }
@@ -483,6 +524,11 @@ struct Inner {
     reserved: Option<(usize, u64)>,
     paces: Paces,
 }
+
+/// A prompt as it runs: its tokens, the position it runs from (those
+/// before in the cache already), and a picture's soft tokens in its rows
+/// from a position, where it has one.
+type Prompt<'a> = (&'a [u32], usize, Option<(usize, &'a Picture)>);
 
 /// What a prompt's run reads back: the token chosen, or the logits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -583,12 +629,14 @@ impl Inner {
         })
     }
 
-    /// A plan of dispatches for the context `plan`.
-    fn plan<'a>(&'a self, plan: &ContextPlan) -> Plan<'a> {
+    /// A plan of dispatches for the context `plan`, a picture's soft tokens
+    /// in the prompt's rows `picture`.
+    fn plan<'a>(&'a self, plan: &ContextPlan, picture: Range<usize>) -> Plan<'a> {
         Plan {
             layout: &self.layout,
             sizes: plan.sizes,
             shape: self.shape,
+            picture,
         }
     }
 
@@ -600,7 +648,7 @@ impl Inner {
         // is gigabytes on a large card).
         let rope = bytes(&room.sizes.rope());
         let buffers = (self.program).room(&room.sizes.buffers(), &[(Buf::Rope, &rope)])?;
-        let mut steps = self.record(&buffers, &self.plan(&room).step())?;
+        let mut steps = self.record(&buffers, &self.plan(&room, 0..0).step())?;
         steps.repeat(STEPS_A_READ);
         let staging = [0, 1].map(|_| self.program.staging(plan::STAGING_WORDS));
         let bytes = room.held_bytes();
@@ -651,10 +699,14 @@ impl Inner {
     }
 
     /// `prompt` through the decoder from its position `from` (those before
-    /// it in the cache already, as they are), its first token chosen; it
-    /// reads back what `read` says. The conversation the cache held is
-    /// gone.
-    fn prompt(&mut self, prompt: &[u32], from: usize, wanted: Wanted) -> Result<InFlight, String> {
+    /// it in the cache already, as they are), a picture's soft tokens in its
+    /// rows from `at` where it has one, its first token chosen; it reads
+    /// back what `read` says. The conversation the cache held is gone.
+    fn prompt(
+        &mut self,
+        (prompt, from, picture): Prompt,
+        wanted: Wanted,
+    ) -> Result<InFlight, String> {
         if let Some(context) = &mut self.context {
             context.said = None;
         }
@@ -669,16 +721,36 @@ impl Inner {
         if prompt.iter().any(|&t| t as usize >= VOCAB) {
             return Err("a token past the vocabulary".into());
         }
+        let mut tokens = prompt[from..].to_vec();
+        let pictured = match picture {
+            None => 0..0,
+            Some((at, picture)) => {
+                let rows = at..at + picture.tokens();
+                let whole = picture.rows.len() == rows.len() * DIM;
+                if !whole || rows.len() > MOST_PICTURE || at < from || rows.end > n {
+                    return Err(format!(
+                        "a picture of {} values in a prompt's rows {rows:?} of {from}..{n}",
+                        picture.rows.len()
+                    ));
+                }
+                // Its rows' per-layer inputs are the padding token's.
+                tokens[rows.start - from..rows.end - from].fill(PAD);
+                let into = &context.buffers[&Buf::Picture];
+                self.program
+                    .queue
+                    .write_buffer(into, 0, &bytes(&picture.rows));
+                rows
+            }
+        };
         let ints = &context.buffers[&Buf::Ints];
         let at = kernels::TOKENS;
         let mut state = vec![0u32; at];
         state[0] = (n - 1) as u32;
         self.program.queue.write_buffer(ints, 0, &bytes(&state));
-        let tokens = &bytes(&prompt[from..]);
         self.program
             .queue
-            .write_buffer(ints, ((at + from) * 4) as u64, tokens);
-        let plan = self.plan(&context.plan);
+            .write_buffer(ints, ((at + from) * 4) as u64, &bytes(&tokens));
+        let plan = self.plan(&context.plan, pictured);
         let mut ops = Vec::new();
         for first in (from..n).step_by(CHUNK) {
             let rows = CHUNK.min(n - first);
@@ -720,12 +792,11 @@ impl Inner {
 
     /// [`Gemma::generate`]'s work: at most `most` tokens, until one of
     /// `stop`, after `prompt` run from its position `from` (those before it
-    /// in the cache already); `prompt` and the tokens written are the
-    /// conversation the cache holds then.
+    /// in the cache already), a picture in it where it has one; `prompt`
+    /// and the tokens written are the conversation the cache holds then.
     fn generate(
         &mut self,
-        prompt: &[u32],
-        from: usize,
+        (prompt, from, picture): Prompt,
         (most, stop): (usize, &[u32]),
         mut seen: impl FnMut(&[u32]) -> ControlFlow<()>,
     ) -> Result<Generated, String> {
@@ -738,7 +809,7 @@ impl Inner {
             ));
         }
         let started = Instant::now();
-        let first_run = self.prompt(prompt, from, Wanted::Token)?;
+        let first_run = self.prompt((prompt, from, picture), Wanted::Token)?;
         let mut flying = VecDeque::from([(first_run, Phase::Prompt)]);
         // The decoder's position after the runs made so far.
         let mut pos = n;

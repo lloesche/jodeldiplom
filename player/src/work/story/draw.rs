@@ -471,20 +471,23 @@ mod tests {
     }
 
     /// The longest scene prompt there can be (the wordiest style and
-    /// keywords, three characters seen with long looks, a prompt of the
-    /// most words) fits the text encoder's tokens, its wishes at the end
+    /// keywords, or the wordiest cover's look; three characters seen with
+    /// long looks, a prompt of the most words) fits the text encoder's
+    /// tokens, its wishes at the end
     /// (one picture, no text) not cut off: counted as English takes them
     /// at the most (four tokens for three words, a token for every mark,
     /// some 20 for the chat template around it).
     #[test]
     fn the_longest_scene_prompt_fits_the_text_encoder() {
         use crate::core::story::rules::{KEYWORDS, PROMPT_WORDS};
-        use crate::core::story::{pictures, Character, Scene, Shot, Style};
+        use crate::core::story::{cover, pictures, Character, Rendering, Scene, Shot, Style};
         let mut plan = crate::core::story::tests::planned(crate::core::story::tests::GOOD);
-        plan.art.style = *(Style::ALL.iter())
-            .max_by_key(|s| s.words().len())
-            .expect("styles");
-        plan.art.style_keywords = vec!["muted earthy film grain texture"; KEYWORDS.most].join(", ");
+        plan.rendering = Rendering::Style {
+            style: *(Style::ALL.iter())
+                .max_by_key(|s| s.words().len())
+                .expect("styles"),
+            keywords: vec!["muted earthy film grain texture"; KEYWORDS.most].join(", "),
+        };
         let looks = "woman in her late twenties, slender build, long dark wavy hair, pale skin, \
                      grey eyes, worn dark leather jacket over a striped shirt, faded blue jeans, \
                      scuffed brown boots, a silver ring, a red scarf";
@@ -511,18 +514,33 @@ mod tests {
             prompt: format!("ada bo cy {prompt}"),
             ..plan.scenes[0].clone()
         });
-        let asks = pictures::pictures(&plan);
-        let longest = asks.scenes.last().expect("the scene");
-        assert_eq!(longest.refs.len(), 3);
-        assert!(longest.prompt.ends_with(pictures::NO_TEXT));
-        let text = &longest.prompt;
-        let words = text.split_whitespace().count();
-        let marks = text.chars().filter(|c| c.is_ascii_punctuation()).count();
-        let tokens = words * 4 / 3 + marks + 20;
-        assert!(
-            tokens <= jodel_gpu::image::TOKENS,
-            "{tokens} tokens: {}",
-            longest.prompt
-        );
+        let fits = |plan: &crate::core::story::Plan| {
+            let asks = pictures::pictures(plan);
+            let longest = asks.scenes.last().expect("the scene").clone();
+            assert_eq!(longest.refs.len(), 3);
+            assert!(longest.prompt.ends_with(pictures::NO_FRAME));
+            let tokens = pictures::tokens(&longest.prompt);
+            assert!(
+                tokens <= jodel_gpu::image::TOKENS,
+                "{tokens} tokens: {}",
+                longest.prompt
+            );
+        };
+        fits(&plan);
+        // The wordiest cover's look: its medium line and traits at their
+        // most words, its palette's colours of two words each.
+        let words = |n: usize| vec!["dense"; n].join(" ");
+        let paint = || cover::Paint {
+            name: "lemon yellow".into(),
+            rgb: crate::core::story::Rgb([1, 2, 3]),
+        };
+        plan.rendering = Rendering::Cover(cover::CoverLook::Artwork {
+            density: words(cover::LEAD_WORDS),
+            patterns: words(cover::LEAD_WORDS),
+            medium: words(cover::MEDIUM_WORDS),
+            traits: vec![words(cover::TRAIT_WORDS); cover::MOST_TRAITS],
+            palette: vec![paint(); cover::MOST_PAINTS],
+        });
+        fits(&plan);
     }
 }

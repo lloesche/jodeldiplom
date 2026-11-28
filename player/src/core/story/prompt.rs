@@ -8,8 +8,10 @@
 //! scenes with none, the camera's distance and angle varied; characters
 //! only where beings are to be seen; an example of such scenes), then the
 //! art from the file's tags, what the model knows of
-//! the artist and the song, and the storyboard it has just written, then
-//! the shaders from the looks' catalogue in brief
+//! the artist and the song, and the storyboard it has just written (no
+//! art style where the song has a cover: its pictures take the cover's
+//! look, [`super::cover`]), then the shaders from the looks' catalogue in
+//! brief
 //! ([`jodel_looks::catalogue::brief`]), and the answer's JSON laid out
 //! field by field. Every count it asks for is [`super::rules`]'s; the
 //! most scenes a plan has is never said (a number would anchor the
@@ -22,11 +24,27 @@ use std::fmt::Write as _;
 
 use jodel_looks::catalogue;
 
+use super::cover::CoverLook;
 use super::rules::{self, CHARACTERS, KEYWORDS, MOOD, MOTIFS, PALETTE, PROMPT_WORDS};
 use super::{Angle, Song, Style};
 
-/// What the model is asked for `song`'s plan.
-pub fn prompt(song: &Song) -> String {
+/// How the model is told of the cover's look its pictures take: its
+/// `medium` line in parentheses where it has one.
+pub fn cover_rule(medium: &str) -> String {
+    let named = match medium.is_empty() {
+        true => String::new(),
+        false => format!(" ({medium})"),
+    };
+    format!(
+        "- The pictures are drawn in the look of the song's cover{named}: there is no art style \
+         to choose."
+    )
+}
+
+/// What the model is asked for `song`'s plan: with the `cover`'s look its
+/// pictures take, said ([`cover_rule`]); else an art style and its
+/// keywords asked.
+pub fn prompt(song: &Song, cover: Option<&CoverLook>) -> String {
     let mut numbered = String::new();
     for (k, line) in song.lines.iter().enumerate() {
         let _ = writeln!(numbered, "{k}. [{}] {}", clock(line.start), line.text);
@@ -47,6 +65,23 @@ pub fn prompt(song: &Song) -> String {
     let angles: Vec<String> = (Angle::ALL.iter())
         .map(|a| format!("\"{}\"", a.name()))
         .collect();
+    let style_rules = if let Some(look) = cover {
+        format!("{}\n", cover_rule(look.medium()))
+    } else {
+        format!(
+            "- \"style\": exactly one of {}. Pick the one that fits the artist, the genre, the era \
+             and the mood best, and be bold: every song should look strongly different.\n- \
+             \"style_keywords\": {} for the image generator (medium, lighting, texture, era); \
+             never text, lettering or posters.\n",
+            styles.join(", "),
+            KEYWORDS.said()
+        )
+    };
+    let style_fields = if cover.is_some() {
+        ""
+    } else {
+        " \"style\": \"...\", \"style_keywords\": \"...\","
+    };
     let by = if song.artist.is_empty() {
         String::new()
     } else {
@@ -65,7 +100,7 @@ Rules for the story:
 - A new scene starts where the lyrics move: a new place, time, event or feeling. Plan as many scenes as the song needs, no more: a song that stays in one place may need only one or two, a song that travels many. A scene shows from its first line until the next scene starts; the first starts at line 0.
 - A section that comes back (a chorus sung again, a refrain) shows its earlier scene again: give it "same_as", the first line of that earlier scene, and nothing new is drawn for it.
 - A plot across the scenes, so a viewer follows what happens from picture to picture: a beginning (where we are, who is there), a turn (something happens, changes or goes wrong) and an end (what is left after it). The "story" says it in three sentences, and the scenes follow it in order. Each scene's "shows" names an event, something that happens or changes (someone leaves, a door slams, a glass falls, the train pulls out, the rain starts, the room is empty now), never only a mood or a symbol.
-- A storyboard, not a portrait session. Each scene is a still from a film of something happening in a place, often with other people around (passers-by, a crowd, a waiter, a driver: describe them in the prompt):
+- A storyboard, not a portrait session. Each scene is a picture of something happening in a place, often with other people around (passers-by, a crowd, a waiter, a driver: describe them in the prompt):
   - characters do something with their hands or their feet (walk, carry, open, pack, throw, dance, run, drive, turn away, fall asleep), often small in the frame or seen from behind; never just standing or looking, never posed. A feeling is shown by what they do and where they are, not by a face;
   - mix wide shots of the place, action at medium distance, and a detail or an object in close-up (hands, a cup, keys, a window, a phone, a shoe in a puddle), the object being used, found, left or broken; a face only now and then, at most one scene in five;
   - many scenes have no character at all: the place, an object, the weather, something left behind;
@@ -85,9 +120,7 @@ THE ART comes once every scene is written: from the file's tags, what you yourse
 The file's tags:
 {about}
 First say what you know of them and how sure you are. If you are sure, lean on it; if not, say so and go by the tags and the lyrics. Do not invent facts.
-- "style": exactly one of {styles}. Pick the one that fits the artist, the genre, the era and the mood best, and be bold: every song should look strongly different.
-- "style_keywords": {keywords} for the image generator (medium, lighting, texture, era); never text, lettering or posters.
-- "palette": {palette} as "#rrggbb". "motifs": {motifs}.
+{style_rules}- "palette": {palette} as "#rrggbb". "motifs": {motifs}.
 
 THE SHADER, the very last: the shaders drawn over the pictures, from the catalogue below.
 - "preset": the one id of the preset that fits the genre, the era and the mood best, exactly as the catalogue quotes it.
@@ -105,7 +138,7 @@ Answer only JSON, in this order (the scenes below show the form only, what each 
             {{"first_line": 6, "section": "chorus", "shot": "close-up", "angle": "eye level", "characters": [], "shows": "a thing of the story is found, used, left or broken", "prompt": "hands doing something with that thing, the surface it lies on, the light falling on it"}},
             {{"first_line": 11, "section": "verse 2", "shot": "wide", "angle": "low", "characters": [], "shows": "something happens to the place or its people", "prompt": "the place from low down as it changes, people reacting small in the frame, the weather, something left behind in front"}},
             {{"first_line": 17, "section": "chorus", "same_as": 6}}],
- "art": {{"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...", "style": "...", "style_keywords": "...", "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"}},
+ "art": {{"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...",{style_fields} "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"}},
  "shader": {{"preset": "an id", "add": [], "knobs": {{}}, "drive": [], "mood": ["..."]}}}}"##,
         title = song.title,
         length = clock(song.duration),
@@ -113,12 +146,10 @@ Answer only JSON, in this order (the scenes below show the form only, what each 
         name = rules::NAME,
         prompt_words = PROMPT_WORDS.said(),
         angles = angles.join(", "),
-        keywords = KEYWORDS.said(),
         palette = PALETTE.said(),
         motifs = MOTIFS.said(),
         mood = MOOD.said(),
         about = about.join("\n"),
-        styles = styles.join(", "),
         brief = catalogue::brief(),
     )
 }

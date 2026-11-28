@@ -9,15 +9,13 @@
 //! 8, 10 and 12, each the layer before's tokens beside its own normed. Its
 //! first output channel's exponential is the depth (larger is farther).
 
-use std::sync::Mutex;
-
 use jodel_tensors::SafeTensors;
 
-use super::net::Net;
-use super::ops::{Img, Plan, Resize, ADD, GELU, RELU, RELU_IN};
+use super::net::{Io, Net, SizedNet};
+use super::ops::{Grid, Img, Plan, Resize, ADD, GELU, RELU, RELU_IN};
 use super::prep::{self, Rgb};
 use super::{Named, Packer};
-use crate::engine::{rotary, Angles, Freqs, Input, OnDevice, Output};
+use crate::engine::{rotary, Angles, Freqs, OnDevice};
 use crate::Footprint;
 
 const C: usize = 384;
@@ -305,7 +303,12 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
                     ),
                 );
             }
-            p.rope(rows(qkv, 3 * C), HEADS, w0, l % 2 == 1, rope);
+            let grid = if l % 2 == 1 {
+                Grid::Flat
+            } else {
+                Grid::AfterClass
+            };
+            p.rope(rows(qkv, 3 * C), HEADS, w0, grid, rope);
         }
         p.attend(&super::ops::Attend {
             q: rows(qkv, 3 * C),
@@ -323,6 +326,7 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
             nk: n,
             heads: HEADS,
             d: 64,
+            scale: 64f32.powf(-0.5),
             swin: None,
         });
         p.linear(
@@ -542,17 +546,10 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
     (p, input, out)
 }
 
-/// The network on the GPU and the size it is planned for.
-struct Planned {
-    net: Net,
-    /// The size planned, its input's and output's buffers.
-    size: Option<(usize, usize, usize, usize)>,
-}
-
 /// Depth Anything 3 Small on the GPU.
 pub struct GpuDepth {
     weights: Weights,
-    on: Mutex<Planned>,
+    net: SizedNet<(usize, usize)>,
 }
 
 /// The size whose constants are the most: a square at the longest side.
@@ -586,60 +583,29 @@ impl GpuDepth {
         let net = Net::new("jodel-gpu depth", &weights.packer.data, tail.data.len())?;
         Ok(GpuDepth {
             weights,
-            on: Mutex::new(Planned { net, size: None }),
+            net: SizedNet::new("depth model", net),
         })
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Planned>, String> {
-        self.on
-            .lock()
-            .map_err(|_| "the depth model failed before".to_owned())
     }
 
     /// The GPU's name.
     pub fn name(&self) -> String {
-        self.lock()
-            .map(|p| p.net.gpu_name().to_owned())
-            .unwrap_or_default()
+        self.net.name()
     }
 
     /// The bytes it keeps on the GPU now.
     pub fn gpu_bytes(&self) -> u64 {
-        self.lock().map(|p| p.net.bytes()).unwrap_or(0)
+        self.net.bytes()
     }
 
     /// The bytes its weights take on the GPU, and its working buffers while
     /// it runs (the last plan's).
     pub fn gpu_sizes(&self) -> (u64, u64) {
-        self.lock().map(|p| p.net.sizes()).unwrap_or((0, 0))
+        self.net.sizes()
     }
 
     /// Lets the plan's buffers go until it runs again (the weights stay).
     pub fn release(&self) {
-        if let Ok(mut p) = self.lock() {
-            p.net.release();
-        }
-    }
-
-    /// The network planned for `width × height`; its input's and output's
-    /// buffers.
-    fn planned(
-        &self,
-        on: &mut Planned,
-        width: usize,
-        height: usize,
-    ) -> Result<(usize, usize), String> {
-        if let Some((w, h, input, out)) = on.size {
-            if (w, h) == (width, height) && on.net.is_planned() {
-                return Ok((input, out));
-            }
-        }
-        on.size = None;
-        let mut tail = Packer::at(on.net.tail_origin());
-        let (p, input, out) = plan(&self.weights, &mut tail, width, height);
-        on.net.plan(&p, &tail.data, width * height * 2)?;
-        on.size = Some((width, height, input, out));
-        Ok((input, out))
+        self.net.release();
     }
 
     /// The network's raw output for a normalised input of `width × height`
@@ -656,19 +622,19 @@ impl GpuDepth {
                 input.len()
             ));
         }
-        let mut on = self.lock()?;
-        let (i, o) = self.planned(&mut on, width, height)?;
-        let input = Input {
-            buf: i,
-            at: 0,
-            values: input,
+        let planned = |tail: &mut Packer| {
+            let (p, input, output) = plan(&self.weights, tail, width, height);
+            let count = width * height * 2;
+            (
+                p,
+                Io {
+                    input,
+                    output,
+                    count,
+                },
+            )
         };
-        let output = Output {
-            buf: o,
-            first: 0,
-            count: width * height * 2,
-        };
-        on.net.run(input, output)
+        self.net.run((width, height), planned, input)
     }
 
     /// The depth of `image`, at the size the network takes it
@@ -686,6 +652,6 @@ impl GpuDepth {
 
 impl OnDevice for GpuDepth {
     fn lost(&self) -> bool {
-        self.lock().map_or(true, |p| p.net.lost())
+        self.net.lost()
     }
 }

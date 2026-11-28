@@ -67,11 +67,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use jodel_gpu::image::{Drawer, TextEncoder};
-use jodel_gpu::{Gemma, Precision, Resident};
+use jodel_gpu::{Footprint, Gemma, GemmaVision, Precision, Resident};
 use jodel_lyrics::Lyrics;
+use jodel_tensors::gguf::Gguf;
 
 use super::draw::{Drawing, Drawn, Encoded, PROMPT_BYTES};
-use super::{Failure, Kept, StoryJob};
+use super::{Failure, Kept, StoryJob, StoryModel};
 use crate::core::prep::Story;
 use crate::core::story::{Plan, Song};
 use crate::core::{Action, Facts, Heard, Job, StoryFact, StorySong};
@@ -146,13 +147,14 @@ pub trait Models: Send + Sync {
     ) -> Result<TakenApart, String>;
 }
 
-/// The language model's file and its context on this card, decided once
-/// (the first time it can be: the file there, a GPU) and kept: the
-/// stages' count of its room, the room each plan makes and the comparison
-/// of a song short of room take the same value ([`super::context`] works
-/// it out from a budget that moves).
+/// The language model's file, its vision tower's, and its context on this
+/// card, decided once (the first time it can be: the files there, a GPU)
+/// and kept: the stages' count of its room, the room each plan makes and
+/// the comparison of a song short of room take the same value
+/// ([`super::context`] works it out from a budget that moves).
 struct Language {
     file: PathBuf,
+    vision: PathBuf,
     context: OnceLock<usize>,
 }
 
@@ -162,13 +164,31 @@ impl Language {
         if let Some(&context) = self.context.get() {
             return Ok(context);
         }
-        let context = super::context(&locate(&self.file))?;
+        let eyes = GemmaVision::footprint(&Gguf::open(&self.vision())?)?.total();
+        let context = super::context(&self.file(), eyes)?;
         Ok(*self.context.get_or_init(|| context))
     }
 
     /// Its file, where it is now.
     fn file(&self) -> PathBuf {
         locate(&self.file)
+    }
+
+    /// Its vision tower's file, where it is now.
+    fn vision(&self) -> PathBuf {
+        locate(&self.vision)
+    }
+
+    /// What the model and its vision tower take on the GPU with its
+    /// context; none while it cannot be worked out.
+    fn footprint(&self) -> Option<Footprint> {
+        let context = self.context().ok()?;
+        let gemma = Gemma::planned(&self.file(), context).ok()?;
+        let eyes = GemmaVision::footprint(&Gguf::open(&self.vision()).ok()?).ok()?;
+        Some(Footprint {
+            resident: gemma.resident + eyes.resident,
+            working: gemma.working + eyes.working,
+        })
     }
 }
 
@@ -177,8 +197,8 @@ impl Language {
 pub struct GpuModels {
     /// The language model's file and the context decided for it.
     language: Arc<Language>,
-    /// The language model, held for the story's plans.
-    writer: Arc<jodel_gpu::Kept<Gemma>>,
+    /// The language model and its eyes, held for the story's plans.
+    writer: Arc<jodel_gpu::Kept<StoryModel>>,
     encoder: Arc<jodel_gpu::Kept<TextEncoder>>,
     drawer: Arc<jodel_gpu::Kept<Drawer>>,
     nets: GpuNets,
@@ -194,27 +214,28 @@ impl GpuModels {
     /// again at once).
     pub fn new(files: &StoryModels, scenes: SceneModels, unreadable: Unreadable) -> GpuModels {
         use crate::work::story_models::{
-            ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, TRANSFORMER_DIR,
+            ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, TRANSFORMER_DIR, VISION_FILE,
         };
         let language = Arc::new(Language {
             file: files.language.clone(),
+            vision: files.vision.clone(),
             context: OnceLock::new(),
         });
         let (planned, opened) = (Arc::clone(&language), Arc::clone(&language));
         let told = unreadable.clone();
         let writer = Arc::new(jodel_gpu::Kept::new(
-            move || {
-                let context = planned.context().ok()?;
-                Gemma::planned(&planned.file(), context).ok()
-            },
+            move || planned.footprint(),
             Box::new(move || {
-                let opened = Gemma::open(&opened.file(), Precision::Fast);
-                let gemma = told.report(LANGUAGE_FILE, opened)?;
+                let gemma =
+                    told.report(LANGUAGE_FILE, Gemma::open(&opened.file(), Precision::Fast))?;
+                let eyes = Gguf::open(&opened.vision()).and_then(|f| GemmaVision::new(&f));
+                let eyes = told.report(VISION_FILE, eyes)?;
                 let name = gemma.gpu_name().to_owned();
-                Ok((gemma, name))
+                Ok((StoryModel { gemma, eyes }, name))
             }),
         ));
         unreadable.retries(LANGUAGE_FILE, &writer);
+        unreadable.retries(VISION_FILE, &writer);
         let encoder = files.encoder.clone();
         let told = unreadable.clone();
         let encoder = Arc::new(jodel_gpu::Kept::new(
@@ -913,7 +934,13 @@ fn job_of(path: &Path, lyrics: &Lyrics, places: &Places) -> Result<StoryJob, Sto
     if song.lines.is_empty() {
         return Err(StoryFact::NoStory);
     }
-    Ok(StoryJob::new(path.to_owned(), song, places.stories.clone()))
+    let cover = info.cover.clone();
+    Ok(StoryJob::new(
+        path.to_owned(),
+        song,
+        cover,
+        places.stories.clone(),
+    ))
 }
 
 #[cfg(test)]

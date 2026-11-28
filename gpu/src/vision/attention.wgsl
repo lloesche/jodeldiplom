@@ -98,9 +98,11 @@ fn swin_region(win: u32, g: u32, l: u32) -> u32 {
     return ry * 3u + rx;
 }
 
-// ---- Each row's softmax in place, a workgroup a row: rows of n scores from
-// f2, row r of query i = r % nq of z = r / nq (group g0 + z / heads, head z
-// % heads). With f5 = 1, Swin's bias first: the relative positions' table at
+// ---- Each row's softmax in place (its exponentials held, `exp_held`: a
+// score far below the row's largest is 0 on Metal too), a workgroup a row:
+// rows of n scores from f2, row r of query i = r % nq of z = r / nq (group
+// g0 + z / heads, head z % heads). With f5 = 1, Swin's bias first: the
+// relative positions' table at
 // f7 (a row of `heads` per relative position) and, when shifted, -100 where
 // the two tokens' regions differ. f0 rows, f1 n, f2 off, f3 nq, f4 heads,
 // f5 bias, f6 Swin's window (as swin_region), f8 g0.
@@ -136,7 +138,7 @@ fn softmax(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
     let most = max64(t, best);
     var sum = 0.0;
     for (var j = t; j < n; j += 64u) {
-        sum += exp(dst[base + j] - most);
+        sum += exp_held(dst[base + j] - most);
     }
     let total = sum64(t, sum);
     if (!live) {
@@ -144,6 +146,6 @@ fn softmax(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
     }
     let inv = 1.0 / total;
     for (var j = t; j < n; j += 64u) {
-        dst[base + j] = exp(dst[base + j] - most) * inv;
+        dst[base + j] = exp_held(dst[base + j] - most) * inv;
     }
 }

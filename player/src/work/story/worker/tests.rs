@@ -150,6 +150,11 @@ impl Conversation for Writes<'_> {
             ..Written::default()
         })
     }
+
+    fn look(&mut self, _: &image::RgbImage, _: &str, _: usize) -> Result<Written, Failure> {
+        self.0.did("look".into());
+        Ok(Written::default())
+    }
 }
 
 impl Encoder for Encodes<'_> {
@@ -403,7 +408,7 @@ fn good() -> Plan {
         duration: frames() as f64 / f64::from(RATE),
         ..song()
     };
-    let read = crate::core::story::check::read(GOOD, &song).expect("a plan");
+    let read = crate::core::story::check::read(GOOD, &song, None).expect("a plan");
     read.plan().0
 }
 

@@ -1,18 +1,21 @@
-//! The vision networks on the device: one GPU for both ([`Gpu`]: the
+//! The vision networks on the device: one GPU for all ([`Gpu`]: the
 //! device and the program of their kernels, an `engine::SharedDevice` set
 //! up when first needed and again once its device is lost), and each
 //! network's own part ([`Net`]: its weights uploaded once, and the buffers,
 //! bind groups and dispatches of its plan for one input size, made when it
-//! runs and let go when asked).
+//! runs and let go when asked), behind a lock with the size it is planned
+//! for ([`SizedNet`]: what every network shares, each keeping only its
+//! layout and its plan).
 //!
 //! A network's weight buffer ends in a tail kept for its size-dependent
 //! constants (positions and their like), as large as the largest size
 //! needs: planning another size rewrites the tail and makes the plan's
 //! buffers again, nothing more (no new device, no weights uploaded again).
 
-use std::sync::Arc;
+use std::borrow::Borrow;
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::{source, Kernel, Plan};
+use super::{source, Kernel, Packer, Plan};
 use crate::engine::{bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice};
 use crate::Turned;
 
@@ -195,5 +198,106 @@ impl Net {
         let (write, read) = (input.write(buffer), output.read(buffer, &p.staging));
         let program = &self.gpu.program;
         program.run(&mut self.pieces, &p.recorded, &[write], |_| {}, Some(read))
+    }
+}
+
+/// Where a plan's input goes and its output comes from: their buffers,
+/// and the output's f32s read back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Io {
+    pub(crate) input: usize,
+    pub(crate) output: usize,
+    pub(crate) count: usize,
+}
+
+/// A network's part on the GPU behind a lock, planned for one input (its
+/// `K`: a size, or `()` for a network of one size) at a time: planned again
+/// when another comes, run one use at a time.
+pub(crate) struct SizedNet<K> {
+    /// What it is, as its errors say it.
+    what: &'static str,
+    on: Mutex<Sized<K>>,
+}
+
+/// A network and what it is planned for now.
+struct Sized<K> {
+    net: Net,
+    planned: Option<(K, Io)>,
+}
+
+impl<K: Copy + PartialEq> SizedNet<K> {
+    /// `net` (its weights on the GPU), not planned yet; `what` names it in
+    /// its errors.
+    pub(crate) fn new(what: &'static str, net: Net) -> SizedNet<K> {
+        SizedNet {
+            what,
+            on: Mutex::new(Sized { net, planned: None }),
+        }
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, Sized<K>>, String> {
+        (self.on.lock()).map_err(|_| format!("the {} failed before", self.what))
+    }
+
+    /// The GPU's name.
+    pub(crate) fn name(&self) -> String {
+        (self.lock().map(|s| s.net.gpu_name().to_owned())).unwrap_or_default()
+    }
+
+    /// The bytes it keeps on the GPU now.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.lock().map(|s| s.net.bytes()).unwrap_or(0)
+    }
+
+    /// The bytes its weights take on the GPU, and its working buffers while
+    /// it runs (the last plan's).
+    pub(crate) fn sizes(&self) -> (u64, u64) {
+        self.lock().map(|s| s.net.sizes()).unwrap_or((0, 0))
+    }
+
+    /// Lets the plan's buffers go until it runs again (the weights stay).
+    pub(crate) fn release(&self) {
+        if let Ok(mut s) = self.lock() {
+            s.net.release();
+        }
+    }
+
+    /// Whether its device was lost (or a use panicked).
+    pub(crate) fn lost(&self) -> bool {
+        self.lock().map_or(true, |s| s.net.lost())
+    }
+
+    /// `input` through the network planned for `key`: planned first where it
+    /// is not (or was let go), `plan` making the plan and its [`Io`] with its
+    /// constants packed into the tail it is given; its output read back.
+    pub(crate) fn run<P: Borrow<Plan>>(
+        &self,
+        key: K,
+        plan: impl FnOnce(&mut Packer) -> (P, Io),
+        input: &[f32],
+    ) -> Result<Vec<f32>, String> {
+        let mut on = self.lock()?;
+        let io = match on.planned {
+            Some((k, io)) if k == key && on.net.is_planned() => io,
+            _ => {
+                on.planned = None;
+                let mut tail = Packer::at(on.net.tail_origin());
+                let (p, io) = plan(&mut tail);
+                on.net.plan(p.borrow(), &tail.data, io.count)?;
+                on.planned = Some((key, io));
+                io
+            }
+        };
+        let input = Input {
+            buf: io.input,
+            at: 0,
+            values: input,
+        };
+        let output = Output {
+            buf: io.output,
+            first: 0,
+            count: io.count,
+        };
+        on.net.run(input, output)
     }
 }

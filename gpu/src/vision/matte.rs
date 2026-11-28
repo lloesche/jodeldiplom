@@ -18,15 +18,13 @@
 //! (twice: first for its instance norm's statistics, merged from each
 //! band's), so its 512 MB are never held at once.
 
-use std::sync::Mutex;
-
 use jodel_tensors::SafeTensors;
 
-use super::net::Net;
+use super::net::{Io, Net, SizedNet};
 use super::ops::{Act, Attend, Band, ConvW, Img, Plan, Resize, ADD, GELU, NORM_CHUNK, UP_IN};
 use super::prep::{self, Rgb};
 use super::{swin, Named};
-use crate::engine::{Input, OnDevice, Output};
+use crate::engine::OnDevice;
 use crate::Footprint;
 
 const SIDE: usize = 1024;
@@ -209,6 +207,7 @@ fn mha(
         nk,
         heads: 1,
         d: D,
+        scale: (D as f32).powf(-0.5),
         swin: None,
     });
     p.linear(
@@ -471,6 +470,7 @@ fn plan(w: &Named) -> (Plan, usize, usize) {
         stride,
         pad,
         up: 1,
+        clamp: None,
     };
     p.conv(ii, &shallow(4, 0), fin, ADD);
     let f512 = Img::new(m1, 1, 512, 512, D);
@@ -521,12 +521,11 @@ fn plan(w: &Named) -> (Plan, usize, usize) {
     (p, input, out)
 }
 
-/// BEN2 Base on the GPU.
+/// BEN2 Base on the GPU: its plan (of one size) and the network.
 pub struct GpuMatte {
     plan: Plan,
-    input: usize,
-    out: usize,
-    net: Mutex<Net>,
+    io: Io,
+    net: SizedNet<()>,
 }
 
 impl GpuMatte {
@@ -549,52 +548,38 @@ impl GpuMatte {
     /// the GPU (planned when it first runs).
     pub fn new(checkpoint: &SafeTensors) -> Result<GpuMatte, String> {
         let w = read(checkpoint)?;
-        let (plan, input, out) = plan(&w);
+        let (plan, input, output) = plan(&w);
         let net = Net::new("jodel-gpu matte", &w.packer.data, 0)?;
         Ok(GpuMatte {
             plan,
-            input,
-            out,
-            net: Mutex::new(net),
+            io: Io {
+                input,
+                output,
+                count: SIDE * SIDE,
+            },
+            net: SizedNet::new("matte model", net),
         })
-    }
-
-    /// The network, planned.
-    fn planned(&self) -> Result<std::sync::MutexGuard<'_, Net>, String> {
-        let mut net = self
-            .net
-            .lock()
-            .map_err(|_| "the matte model failed before".to_owned())?;
-        if !net.is_planned() {
-            net.plan(&self.plan, &[], SIDE * SIDE)?;
-        }
-        Ok(net)
     }
 
     /// The GPU's name.
     pub fn name(&self) -> String {
-        self.net
-            .lock()
-            .map(|n| n.gpu_name().to_owned())
-            .unwrap_or_default()
+        self.net.name()
     }
 
     /// The bytes it keeps on the GPU now.
     pub fn gpu_bytes(&self) -> u64 {
-        self.net.lock().map(|n| n.bytes()).unwrap_or(0)
+        self.net.bytes()
     }
 
     /// The bytes its weights take on the GPU, and its working buffers while
     /// it runs (the last plan's).
     pub fn gpu_sizes(&self) -> (u64, u64) {
-        self.net.lock().map(|n| n.sizes()).unwrap_or((0, 0))
+        self.net.sizes()
     }
 
     /// Lets the plan's buffers go until it runs again (the weights stay).
     pub fn release(&self) {
-        if let Ok(mut n) = self.net.lock() {
-            n.release();
-        }
+        self.net.release();
     }
 
     /// The network's sigmoid for a normalised 1024 × 1024 input.
@@ -605,17 +590,7 @@ impl GpuMatte {
                 input.len()
             ));
         }
-        let input = Input {
-            buf: self.input,
-            at: 0,
-            values: input,
-        };
-        let output = Output {
-            buf: self.out,
-            first: 0,
-            count: SIDE * SIDE,
-        };
-        self.planned()?.run(input, output)
+        self.net.run((), |_| (&self.plan, self.io), input)
     }
 
     /// The matte of `image` at 1024 × 1024, stretched to its range as BEN2's
@@ -639,6 +614,6 @@ impl GpuMatte {
 
 impl OnDevice for GpuMatte {
     fn lost(&self) -> bool {
-        self.net.lock().map_or(true, |n| n.lost())
+        self.net.lost()
     }
 }

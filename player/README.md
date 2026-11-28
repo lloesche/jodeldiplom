@@ -112,8 +112,10 @@ big for that: the speech model that times karaoke's words
 fetched lyrics belong to the song (Qwen3-ASR-0.6B, packed at 4 bits to
 589 MB); and where the machine has a usable GPU (they run nowhere else)
 karaoke story mode's depth and cut-out models for its scenes (518 MB) and its
-models (14.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
-Q4_K_M GGUF, 4.98 GB), and its image model, FLUX.2 [klein] 4B at 8 bits
+models (15.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
+Q4_K_M GGUF, 4.98 GB) with its vision tower (llama.cpp's projector file from
+the same repository, 992 MB, which holds the audio tower too), and its image
+model, FLUX.2 [klein] 4B at 8 bits
 (4.07 GB) with its VAE and settings (168 MB) and its text encoder Qwen3-4B
 at 8 bits with the tokenizer (5.2 GB). Every file's name, length and
 SHA-256 is built in, each downloaded from its repository at a fixed
@@ -123,6 +125,7 @@ of its own with its files at the paths its repository has them:
 
 ```text
 story/gemma-4-E4B-it-Q4_K_M.gguf     unsloth/gemma-4-E4B-it-GGUF
+story/mmproj-BF16.gguf               unsloth/gemma-4-E4B-it-GGUF
 story/flux2-klein-4b-fp8/            black-forest-labs/FLUX.2-klein-4b-fp8: flux-2-klein-4b-fp8.safetensors
 story/flux2-klein-4b/                black-forest-labs/FLUX.2-klein-4B: model_index.json,
                                      scheduler/scheduler_config.json, transformer/config.json,
@@ -164,7 +167,7 @@ checkpoint with its vocabulary and tokenizer; packing it at 4 bits with the
 calibration built in, then checking the packed file against its checksum:
 packing gives the same bytes on every machine; removing the download; with
 a GPU, downloading the depth and cut-out models, the story's language
-model, and each of the image model's folders in a step of its own; of a
+model and its vision tower, and each of the image model's folders in a step of its own; of a
 folder only the files not there and right yet), with a bar for the step
 (its MB and speed, the time left) and one for the whole. A list of more
 than eight steps shows the last one done, the one under way and the next
@@ -1206,7 +1209,8 @@ playing, on a thread of its own in rounds by model, each turn a job of
 the GPU's stages (`work::stages`, where the story's models take turns
 with the others): Gemma plans every song wanted (`stories/`, a plan kept
 is not asked again; shaders over the budget lose their dearest passes,
-as the catalogue says), then Qwen3-4B encodes their pictures' prompts,
+as the catalogue says), first looking at the song's cover where it has one
+(below), then Qwen3-4B encodes their pictures' prompts,
 then FLUX.2 [klein] draws them (`work::story::draw`), then Depth
 Anything 3 Small and BEN2 take the scenes apart; a song no longer wanted
 (out of the queue) is given up before its turns and between its
@@ -1218,14 +1222,54 @@ subject in more than two, its shot and camera angle varied; where more
 than half the scenes drawn show one character near enough for a
 portrait (a close-up, or a medium shot at eye level or from low), are
 close-ups, or share one shot and angle, the follow-up asks for some of
-them to be rewritten. FLUX.2
+them to be rewritten.
+
+A song with a cover has its pictures drawn in the cover's look
+(`core::story::cover`, `work::story::look_at`). Before the plan, in the
+same turn of the GPU, Gemma's vision tower (`jodel_gpu::vision::GemmaVision`,
+about 0.12 s on the 5080, 0.3 s on the M4 Max) turns the cover (at 768²,
+its 256 soft tokens) into the model's input, and Gemma is asked in two
+turns: whether the cover is a photograph or an artwork (what it knows of
+the album and its era a hint), then for a photograph the kind and era of
+photography with its lens, light, grade and grain, for an artwork its
+medium with an era or movement, how densely its space is filled, the
+patterns and ornament its movement is known for (in abstract terms, never
+objects) and its lines, fills, texture and light: a medium line and four
+to six traits, never what it shows (`CoverLook::Photograph` or
+`CoverLook::Artwork`, only an artwork with a density and patterns). The
+answers are cleaned in one pipeline: a phrase is taken apart into tokens
+(a hyphen's parts each one, so "flower-filled" names a flower), the
+rendering phrases ("charcoal drawing", "black and white", "comic book",
+"eye-level", "wave patterns", …; each holding a word a list would take,
+a test holds that) are masked, and only what the mask leaves is looked
+up, the colours too. A trait that names a subject (a person, an animal,
+an object, a place, the sky, writing), speaks design theory
+("composition", "balance", "negative space", …), names a frame or a
+border around the picture (how it is framed or filled stays) or, on an
+artwork, a photograph's words is left out; "poster", "cover", "sleeve"
+and "album" and the colour words (but a line's: "thick black outlines")
+are taken out of it. The medium line loses only such words, never
+itself, each said in the trace; an empty one is not named to the plan.
+The palette is measured, not asked: k-means of ten colours in
+CIELAB over the cover at 384², the near ones merged, of those taking 4 %
+of it or more the five most distinct (the largest first, then each the
+farthest from those taken: a dark cover keeps its accents), each said by
+the nearest of a table of plain names and its hex. The plan keeps this
+look (`Rendering::Cover`) and is asked no art style of its own; a song
+without a cover, or whose look does not fit the context or has nothing
+usable (said in the trace), takes one of the 26 styles
+(`Rendering::Style`). FLUX.2
 [klein] draws a 1024² neutral reference portrait of each character from
-its looks in the plan's style (a neutral expression, a plain
+its looks in the plan's rendering (a neutral expression, a plain
 background, no props: klein copies a reference's pose and framing),
-then a 1344 × 768 picture of each scene (the style, its shot and angle,
-its prompt with the characters named by their looks, and sentences
-asking for one single picture, not a collage of panels, and no text at
-all), the heads of the portraits of those in it (512², at most three)
+then a 1344 × 768 picture of each scene (the cover's look as a sentence
+of its own, an artwork's density and patterns first, then the medium
+line, the traits and the palette, fewer traits
+where a prompt would not fit the text encoder; or the style; then its
+shot and angle, its prompt with the characters named by their looks,
+and sentences asking for one single picture, not a collage of panels,
+no text at all and no frame or border),
+the heads of the portraits of those in it (512², at most three)
 as its reference pictures, for who they are ("the person from image 1:
 the same face, hair and clothes, in the pose and action described
 here"). Each picture's seed is the song's and the picture's, and its
@@ -1247,7 +1291,11 @@ processor alone, only while that backdrop shows (at once if the story is
 finished while the song plays). `--example story_scenes SONG FOLDER`
 puts a folder of scenes made elsewhere in its song's place, takes them
 apart and makes them ready, prints each scene's split and timings, and
-shows the song playing's story held as when it plays.
+shows the song playing's story held as when it plays. `--example
+story_look SONG.json COVER.png SONG_FILE OUT --models DIR --vision
+MMPROJ` plans a song with its cover's look and draws all its pictures as
+the player does, writing the plan, the cover's look, every prompt and the
+times.
 
 The voice plays at its level (as on the tab). Going in stops the song and
 holds it at its start (with shift, it goes on where it is). Each song
@@ -1550,12 +1598,12 @@ preset of your own.
 | `work::rhythm` | the beat analysis in the background (decode, mono, resample to 22.05 kHz, [`jodel-rhythm`](../rhythm)), the waveforms, and their cache |
 | `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics/`; the edits by hand in `lyric-edits/`) |
 | `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/<song>/`), each picture's depth and cut-out on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small and BEN2 Base, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), layers and plate derived once and kept (`scene-parts/<picture>.parts`); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
-| `work::picture` | the picture tools the story scenes are taken apart with: float planes, the fill and the plate, masks, depth as nearness, the palette, and their codecs |
+| `work::picture` | the picture tools the story scenes are taken apart with: float planes, the fill and the plate, masks, depth as nearness, the palette (and a cover's, for its look), and their codecs |
 | `work::art` | cover decoding and fitting |
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness/`), for the game's sounds to follow (`sfx::conductor::calibration`) |
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine/`) |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
-| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, greedy, its thinking on: the thought left out of the answer, its tokens and time in the trace; the thought takes what the context sized by the card leaves, at most 16 384 tokens, `core::story::rules::MOST_THOUGHT`, a guard against one that never ends, the longest measured 1 743: one cut off there is kept as no story, one cut off sooner by the context is planned again in a larger one) from a song's timed lyrics and tags, its answer read forgivingly (every slip mended and said in the trace; what needs judgement asked once more in the same conversation, its prompt and answer still in the model's cache, `Conversation`, a small patch for answer, else the nearest valid choice; refused only with nothing to draw), its prose told as it is written (`Heard::Story`), kept (`stories/`), the model behind a `Writer` (Gemma, or a fake in the tests); `core::story` the plan's types, its rules (every count the prompt asks for and the most an answer is taken with, the 20 scenes at most never said), the prompt with the looks' catalogue in brief (`jodel_looks::catalogue::brief`), the forgiving reading of the answer (`check`, its JSON mended by `repair`, the follow-up's questions and patch `follow`), its shaders as a look of the catalogue, every name no one knows taken as the nearest, what the image model is asked for the plan's pictures (`core::story::pictures`); `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described with the plan's look), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
+| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, greedy, its thinking on: the thought left out of the answer, its tokens and time in the trace; the thought takes what the context sized by the card leaves, at most 16 384 tokens, `core::story::rules::MOST_THOUGHT`, a guard against one that never ends, the longest measured 1 743: one cut off there is kept as no story, one cut off sooner by the context is planned again in a larger one) from a song's timed lyrics and tags, its answer read forgivingly (every slip mended and said in the trace; what needs judgement asked once more in the same conversation, its prompt and answer still in the model's cache, `Conversation`, a small patch for answer, else the nearest valid choice; refused only with nothing to draw), its prose told as it is written (`Heard::Story`), kept (`stories/`), the model behind a `Writer` (`StoryModel` in `work::story::talk`: Gemma and its vision tower, which first looks at the song's cover for the look its pictures take, `work::story::look_at` and `core::story::cover`; or a fake in the tests); `core::story` the plan's types, its rules (every count the prompt asks for and the most an answer is taken with, the 20 scenes at most never said), the prompt with the looks' catalogue in brief (`jodel_looks::catalogue::brief`), the forgiving reading of the answer (`check`, its JSON mended by `repair`, the follow-up's questions and patch `follow`), its shaders as a look of the catalogue, every name no one knows taken as the nearest, what the image model is asked for the plan's pictures (`core::story::pictures`); `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described with the plan's look), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
 | `store` | what is kept on disk between runs: the two folders (`store::dirs`), a move of the data folder (`store::mover`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept per track in the settings folder |

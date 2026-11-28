@@ -156,7 +156,9 @@ const NUMBERS: [(&str, &[&str]); 10] = [
     ("mm", &MM),
     (
         "embed",
-        &["rows", "first", "stated", "at", "scale", "width", "kind"],
+        &[
+            "rows", "first", "stated", "at", "scale", "width", "kind", "picture", "pictured",
+        ],
     ),
     (
         "quant",

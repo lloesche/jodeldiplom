@@ -2,8 +2,11 @@
 //! the generated scene (`jodel_gpu::vision::scene`): Depth Anything 3
 //! Small's depth at 504 × 504 and BEN2's matte at 1024 × 1024, each averaged
 //! over blocks (`fixtures/scene.depth.f32`: 8 × 8, `scene.matte.f32`:
-//! 16 × 16; made by the official code in full precision on the same
-//! pixels). The weights: `JODEL_DEPTH_MODEL` and `JODEL_MATTE_MODEL`, else
+//! 16 × 16), and Gemma 4's vision tower's soft tokens of it at 768 × 768,
+//! each token's averaged over blocks of 64 of its 2560 values
+//! (`scene.gemma.f32`); made by the official code (Hugging Face's for
+//! Gemma) in full precision on the same pixels. The weights:
+//! `JODEL_DEPTH_MODEL`, `JODEL_MATTE_MODEL` and `JODEL_GEMMA_VISION`, else
 //! the player's data folder's; skipped with a note where they or a usable
 //! GPU are not.
 
@@ -11,7 +14,7 @@ use std::path::PathBuf;
 
 use jodel_gpu::vision::check::{pooled, scene, stats};
 use jodel_gpu::vision::prep;
-use jodel_gpu::{GpuDepth, GpuMatte};
+use jodel_gpu::{GemmaVision, GpuDepth, GpuMatte};
 use jodel_tensors::SafeTensors;
 
 fn fixture(name: &str) -> Vec<f32> {
@@ -28,7 +31,16 @@ fn fixture(name: &str) -> Vec<f32> {
 /// The checkpoint named by `var`, else the data folder's `file` (mapped,
 /// as the player opens it).
 fn checkpoint(var: &str, file: &str) -> Option<SafeTensors> {
-    let path = std::env::var_os(var).map(PathBuf::from).or_else(|| {
+    let tensors = SafeTensors::open(&model(var, file)?).ok();
+    if tensors.is_none() {
+        eprintln!("no {file} here ({var}): skipped");
+    }
+    tensors
+}
+
+/// The path named by `var`, else the data folder's `file`.
+fn model(var: &str, file: &str) -> Option<PathBuf> {
+    std::env::var_os(var).map(PathBuf::from).or_else(|| {
         let data = if cfg!(windows) {
             std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         } else if cfg!(target_os = "macos") {
@@ -39,12 +51,7 @@ fn checkpoint(var: &str, file: &str) -> Option<SafeTensors> {
                 .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         }?;
         Some(data.join("Jodeldiplom Data/models").join(file))
-    })?;
-    let tensors = SafeTensors::open(&path).ok();
-    if tensors.is_none() {
-        eprintln!("no {file} here ({var}): skipped");
-    }
-    tensors
+    })
 }
 
 #[test]
@@ -99,4 +106,30 @@ fn the_matte_is_the_official_models() {
     // The figure is the subject; the sky is not.
     assert!(ours[600 * 1024 + 512] > 0.9);
     assert!(ours[40 * 1024 + 100] < 0.1);
+}
+
+#[test]
+fn the_soft_tokens_are_the_official_models() {
+    let file = "story/mmproj-BF16.gguf";
+    let Some(path) = model("JODEL_GEMMA_VISION", file).filter(|p| p.exists()) else {
+        eprintln!("no {file} here (JODEL_GEMMA_VISION): skipped");
+        return;
+    };
+    let file = jodel_tensors::gguf::Gguf::open(&path).unwrap();
+    let tower = match GemmaVision::new(&file) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("no usable GPU ({e}): skipped");
+            return;
+        }
+    };
+    let picture = tower.look(&scene(768)).unwrap();
+    assert_eq!(picture.tokens(), 256, "three by three of 48 × 48 patches");
+    let blocks: Vec<f32> = (picture.rows.chunks_exact(64))
+        .map(|b| b.iter().sum::<f32>() / 64.0)
+        .collect();
+    let s = stats(&blocks, &fixture("scene.gemma.f32"));
+    eprintln!("soft tokens against the reference: {s:?}");
+    assert!(s.correlation > 0.99999, "{s:?}");
+    assert!(s.max_abs < 1e-4, "{s:?}");
 }

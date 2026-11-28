@@ -634,6 +634,58 @@ full-precision one). `cargo test -p jodel-gpu --test vision` holds both to
 the reference on a generated scene (`tests/fixtures`);
 `examples/vision_check.rs` runs the comparison on reference dumps.
 
+## The language model's vision tower
+
+`GemmaVision` runs Gemma 4 E4B's vision tower (`src/vision/gemma.rs`) on the
+same device and kernels as the depth and cut-out, and with the same shell
+(`vision::net::SizedNet`: the network behind a lock, planned again for
+another input size; `footprint` and `new` from the file), for the story to
+see a song's cover: a picture as the language model's soft tokens, which
+take the place of their placeholders in a prompt (`Gemma::look`;
+`Tokenizer::chat_seeing`, an error where the placeholder is not one
+token).
+
+- **Weights:** llama.cpp's projector file of the model, Unsloth's
+  `mmproj-BF16.gguf` (`unsloth/gemma-4-E4B-it-GGUF`, the language model's
+  repository and revision; 992 MB, the audio tower in it not read): the
+  tower's BF16 matrices and F32 patch layer, norms, position tables and
+  clipping bounds, read through `jodel_tensors::gguf` and kept as f32s
+  (586 MiB, and 8 MB for a size's constants).
+- **The network,** as Hugging Face's `Gemma4VisionModel` and
+  `embed_vision`: the picture at its processor's size (at most 2520
+  patches of 16 pixels, each side a multiple of 48: a square cover at
+  768², resized by a Pillow-style bicubic, close to but not checked
+  against the processor's own resize; scaled to -1..1), the patches
+  through a linear
+  layer (a 16 × 16 convolution of stride 16), each one's column and row
+  embeddings added; 16 layers of 768 (12 heads of 64), RMS-normed before
+  and after attention and the feed-forward, the queries and keys
+  RMS-normed per head (the values without weights), 2-D rotary positions
+  (a head's first half turned by the column, the second by the row, base
+  100), scores unscaled; every linear layer clipped (its input and its
+  product held to bounds of its own, `conv.wgsl`'s flag 64); a gated
+  feed-forward of 3072 with tanh's GELU (`glu`, its tanh held). Then three
+  by three patches averaged, scaled by √768 (taken into the next norm's
+  epsilon), RMS-normed and projected to the decoder's 2560: 256 soft
+  tokens for a square cover.
+- **In the decoder,** a soft token's row takes the place of its
+  placeholder's embedding as it is (`embed`: the prompt's rows of the
+  picture read from `Buf::Picture`, at most 280), and its per-layer
+  inputs are the padding token's (the placeholders written as `<pad>`),
+  as the reference does; attention stays causal (E4B's).
+- **Speed:** a 768² cover takes about 0.12 s on the RTX 5080, 0.30 to
+  0.34 s on the M4 Max (set up in 0.7 s; 791 MB on the GPU there: 593 MB
+  of weights, 212 MB working). A look at a cover in one turn (779 prompt
+  tokens with the tower, 160 written) took about 3.9 s on the Mac.
+
+`cargo test -p jodel-gpu --test vision` holds its soft tokens of the
+generated scene at 768² to Hugging Face's, run in f32 on the same pixels
+(`tests/fixtures/scene.gemma.f32`, each token's averaged over blocks of 64:
+correlation 0.99999999999, at most 6e-6 off, on the 5080 and the Mac
+alike); `examples/vision_check.rs
+gemma` runs it on any picture and compares with a reference's dump, and
+`examples/gemma.rs look` writes after a picture.
+
 ## The language model
 
 `Gemma` runs the text decoder of Gemma 4 E4B-it (Apache-2.0,

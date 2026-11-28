@@ -187,10 +187,11 @@ pub const PATCH: Schema = Schema {
 /// of room for it and why. Version 1 hashed the context with what was
 /// asked, and had no line for a context short of room; version 2 had no
 /// scene shown again (a scene's `same_as`); version 3 no camera angle (a
-/// scene's `angle`).
+/// scene's `angle`); version 4 no cover's look (the plan's `cover`, its
+/// art's `style` always one).
 pub const STORY_PLAN: Schema = Schema {
     name: "story-plan",
-    version: 4,
+    version: 5,
     user_data: false,
 };
 

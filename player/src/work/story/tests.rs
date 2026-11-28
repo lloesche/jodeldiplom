@@ -7,6 +7,7 @@ use std::cell::RefCell;
 
 use super::*;
 use crate::core::story::tests::{song, GOOD};
+use jodel_gpu::GemmaVision;
 
 /// The context the tests' plans are written in.
 const CONTEXT: usize = 32_752;
@@ -87,6 +88,17 @@ impl Conversation for FakeTalk<'_> {
         }
         Ok(answer)
     }
+
+    /// A look kept as a turn of rooms (0, `most`), its words after
+    /// `[picture]`.
+    fn look(&mut self, _picture: &RgbImage, words: &str, most: usize) -> Result<Written, Failure> {
+        self.fake.asked.borrow_mut().push(Turn {
+            talk: self.talk,
+            words: format!("[picture]{words}"),
+            rooms: (0, most),
+        });
+        self.fake.answers.borrow_mut().remove(0)
+    }
 }
 
 /// An answer that ended by itself.
@@ -110,17 +122,83 @@ fn unsure() -> String {
 fn planned_by(fake: &Fake) -> (Planned, String) {
     let song = song();
     let mut told = String::new();
-    let planned = plan(
-        fake,
-        &song,
-        (&prompt::prompt(&song), CONTEXT),
-        &mut |story| match story {
-            Story::Words(words) => told.push_str(&words),
-            Story::Thinking => told.push_str("[thinking]"),
-            _ => {}
-        },
-    );
+    let planned = plan(fake, &song, (None, CONTEXT), &mut |story| match story {
+        Story::Words(words) => told.push_str(&words),
+        Story::Thinking => told.push_str("[thinking]"),
+        _ => {}
+    });
     (planned, told)
+}
+
+/// A song with a cover: the model looks at it first in a conversation of
+/// its own (a photograph or an artwork, then how it is rendered), then is
+/// asked its plan in a new one, without an art style; the plan keeps the
+/// cover's look (its palette measured on the cover). A look with nothing
+/// usable leaves the song to an art style.
+#[test]
+fn a_cover_is_looked_at_first_and_its_look_kept() {
+    let song = song();
+    let kind = r#"{"kind": "artwork", "sure": true, "why": "an illustration"}"#;
+    let style = r#"{"style": "1960s poster illustration",
+        "traits": ["thick black outlines", "a woman's shadow", "flat fills"]}"#;
+    let fake = Fake::new(vec![says(kind), says(style)]);
+    let cover = RgbImage::from_fn(64, 64, |x, _| match x < 40 {
+        true => image::Rgb([83, 184, 247]),
+        false => image::Rgb([249, 169, 249]),
+    });
+    let looked = look_at(&fake, &song, &cover, CONTEXT).expect("a look");
+    let look = looked.look.clone().expect("the cover's look");
+    assert_eq!(look.traits(), ["thick black outlines", "flat fills"]);
+    let names: Vec<&str> = look.palette().iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["sky blue", "bubblegum pink"]);
+    assert!(
+        looked.notes.iter().any(|n| n.contains("\"woman\"")),
+        "{:?}",
+        looked.notes
+    );
+    assert_eq!(
+        fake.words(),
+        [
+            format!("[picture]{}", cover::kind_ask(&song.title, &song.artist)),
+            cover::ART_ASK.to_owned()
+        ]
+    );
+    let unstyled = GOOD.replacen("\"style\": \"watercolor\",", "", 1);
+    fake.answers.borrow_mut().push(says(&unstyled));
+    let planned = plan(&fake, &song, (Some(&look), CONTEXT), &mut |_| {});
+    let turns = fake.asked.borrow();
+    assert_eq!((turns[0].talk, turns[1].talk, turns[2].talk), (1, 1, 2));
+    assert_eq!(turns[2].words, prompt::prompt(&song, Some(&look)));
+    let plan = planned.plan.expect("a plan");
+    assert_eq!(plan.rendering, crate::core::story::Rendering::Cover(look));
+    // Nothing usable: no look, an art style instead.
+    let fake = Fake::new(vec![says(kind), says("I cannot tell.")]);
+    let looked = look_at(&fake, &song, &cover, CONTEXT).expect("an answer");
+    assert!(looked.look.is_none() && looked.notes.iter().any(|n| n.contains("art style")));
+    // No room for the picture: the same.
+    let fake = Fake::new(vec![Err(Failure::Short("no room".into()))]);
+    assert!(look_at(&fake, &song, &cover, CONTEXT)
+        .unwrap()
+        .look
+        .is_none());
+    // A model's failure is the job's.
+    let fake = Fake::new(vec![Err(Failure::Model("lost".into()))]);
+    assert!(look_at(&fake, &song, &cover, CONTEXT).is_err());
+}
+/// What a song is asked names its cover by its bytes: another cover is
+/// another ask (planned again), the same bytes the same, none another.
+#[test]
+fn another_cover_is_another_ask() {
+    let cover = |bytes: &[u8]| jodel_playback::Cover {
+        data: bytes.into(),
+        mime: "image/png".into(),
+        origin: jodel_playback::CoverOrigin::Embedded,
+    };
+    let song = song();
+    let one = hash(&song, Some(&cover(b"one")));
+    assert_eq!(one, hash(&song, Some(&cover(b"one"))));
+    assert_ne!(one, hash(&song, Some(&cover(b"two"))));
+    assert_ne!(one, hash(&song, None));
 }
 
 /// The model thinks before it writes: "thinking…" told first, the
@@ -211,7 +289,10 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
     let fake = Fake::new(vec![says(&unsure()), says(patch)]);
     let (planned, told) = planned_by(&fake);
     let plan = planned.plan.expect("a plan");
-    assert_eq!(plan.art.style, crate::core::story::Style::InkWash);
+    assert_eq!(
+        crate::core::story::tests::style_of(&plan),
+        Some(crate::core::story::Style::InkWash)
+    );
     assert!(plan.look.layers.iter().any(|l| l.pass == "grain"));
     assert_eq!(plan.scenes.len(), 6, "the rest as it was");
     let asked = fake.asked.borrow();
@@ -397,8 +478,7 @@ fn a_song_with_no_lines_is_not_asked() {
     silent.lines.clear();
     let fake = Fake::new(vec![]);
     let mut told = String::new();
-    let asked = prompt::prompt(&silent);
-    let planned = plan(&fake, &silent, (&asked, CONTEXT), &mut |story| {
+    let planned = plan(&fake, &silent, (None, CONTEXT), &mut |story| {
         if let Story::Words(words) = story {
             told.push_str(&words);
         }
@@ -422,7 +502,7 @@ fn a_plan_is_kept_with_what_made_it() {
             settled_short_at: None,
         },
     );
-    assert!(text.starts_with("jodeldiplom-cache story-plan 4 by "));
+    assert!(text.starts_with("jodeldiplom-cache story-plan 5 by "));
     assert_eq!(
         from_text(&text, asked),
         Some(Kept::Plan {
@@ -463,7 +543,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     durable::write_atomic(&file, b"not really a song").unwrap();
     let mut told = Vec::new();
     let tell = &mut |story: Story| told.push(story);
-    let job = StoryJob::new(file.clone(), song(), dir.join("stories"));
+    let job = StoryJob::new(file.clone(), song(), None, dir.join("stories"));
     assert_eq!(job.kept(), None, "none kept yet");
     let failed = Fake::new(vec![Err(Failure::Model("device lost".into()))]);
     assert!(matches!(
@@ -483,7 +563,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     );
     let mut other = song();
     other.lines[0].text = "I ran down to the harbour".into();
-    let other = StoryJob::new(file.clone(), other, dir.join("stories"));
+    let other = StoryJob::new(file.clone(), other, None, dir.join("stories"));
     assert_eq!(other.kept(), None, "other words, another ask");
     let refused = Fake::new(vec![says("no plan")]);
     assert!(matches!(
@@ -496,7 +576,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     let job = |line: &str| {
         let mut song = song();
         song.lines[0].text = line.into();
-        StoryJob::new(file.clone(), song, dir.join("stories"))
+        StoryJob::new(file.clone(), song, None, dir.join("stories"))
     };
     let endless = |tokens| Written {
         thinking: true,
@@ -526,53 +606,86 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
 }
 
 /// The whole job on the model, end to end: `JODEL_GEMMA` names the
-/// model's file and `JODEL_STORY_SONG` a song as the plan is made from it
-/// (a [`Song`] as JSON); skipped where either is not there. The song is
-/// planned twice, the same answers both times (greedy), the plan read and
-/// its look checked whole; the plan, the answers (the follow-up's too),
-/// what was mended and the times go to the folder `JODEL_STORY_OUT`
-/// names, where it names one.
+/// model's file, `JODEL_GEMMA_VISION` its vision tower's and
+/// `JODEL_STORY_SONG` a song as the plan is made from it (a [`Song`] as
+/// JSON), `JODEL_STORY_COVER` its cover (a PNG) where it has one; skipped
+/// where any of the first three is not there. The song is planned twice,
+/// the same answers both times (greedy), the plan read and its look
+/// checked whole; the plan, the cover's look, the answers (the
+/// follow-up's too), what was mended and the times go to the folder
+/// `JODEL_STORY_OUT` names, where it names one.
 #[test]
-#[ignore = "runs the language model: JODEL_GEMMA, JODEL_STORY_SONG"]
+#[ignore = "runs the language model: JODEL_GEMMA, JODEL_GEMMA_VISION, JODEL_STORY_SONG"]
 fn a_song_is_planned_on_the_model() {
-    let (Some(model), Some(input)) = (
-        std::env::var_os("JODEL_GEMMA").map(PathBuf::from),
-        std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from),
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (Some(model), Some(vision), Some(input)) = (
+        var("JODEL_GEMMA"),
+        var("JODEL_GEMMA_VISION"),
+        var("JODEL_STORY_SONG"),
     ) else {
-        eprintln!("skipped: JODEL_GEMMA and JODEL_STORY_SONG name the model and a song");
+        eprintln!("skipped: JODEL_GEMMA, JODEL_GEMMA_VISION and JODEL_STORY_SONG name them");
         return;
     };
-    if !model.exists() {
-        eprintln!("skipped: no model at {}", model.display());
+    if !model.exists() || !vision.exists() {
+        eprintln!(
+            "skipped: no model at {} or {}",
+            model.display(),
+            vision.display()
+        );
         return;
     }
     let song: Song =
         serde_json::from_str(&std::fs::read_to_string(&input).expect("the song")).expect("a song");
-    let asked = prompt::prompt(&song);
+    let cover = var("JODEL_STORY_COVER").map(|c| image::open(c).expect("the cover").to_rgb8());
     let started = std::time::Instant::now();
-    let gemma = Gemma::open(&model, jodel_gpu::Precision::Fast).expect("the model");
+    let file = jodel_tensors::gguf::Gguf::open(&vision).expect("its vision tower");
+    let model_ = StoryModel {
+        gemma: Gemma::open(&model, jodel_gpu::Precision::Fast).expect("the model"),
+        eyes: GemmaVision::new(&file).expect("its vision tower"),
+    };
     let loaded = started.elapsed();
+    let eyes = GemmaVision::footprint(&file)
+        .expect("its footprint")
+        .total();
     let mut runs = Vec::new();
     for _ in 0..2 {
         let started = std::time::Instant::now();
         let mut prose = String::new();
-        let context = context(&model).expect("its context");
-        let planned = plan(&gemma, &song, (&asked, context), &mut |story| {
-            if let Story::Words(words) = story {
-                prose.push_str(&words);
-            }
-        });
-        runs.push((planned, prose, started.elapsed()));
+        let context = context(&model, eyes).expect("its context");
+        let looked = (cover.as_ref())
+            .map(|c| look_at(&model_, &song, c, context).expect("a look"))
+            .unwrap_or_default();
+        let planned = plan(
+            &model_,
+            &song,
+            (looked.look.as_ref(), context),
+            &mut |story| {
+                if let Story::Words(words) = story {
+                    prose.push_str(&words);
+                }
+            },
+        );
+        runs.push((looked, planned, prose, started.elapsed()));
     }
-    let (first, prose, took) = &runs[0];
+    let (looked, first, prose, took) = &runs[0];
     let mut report = format!(
-        "model loaded in {:.1} s on {}; GPU memory held {:.0} MB\n",
+        "models loaded in {:.1} s on {}; GPU memory held {:.0} MB\n",
         loaded.as_secs_f64(),
-        gemma.gpu_name(),
-        gemma.held().total() as f64 / f64::from(1 << 20)
+        model_.gemma.gpu_name(),
+        (model_.gemma.held().total() + model_.eyes.gpu_bytes()) as f64 / f64::from(1 << 20)
     );
-    for (k, (planned, _, took)) in runs.iter().enumerate() {
+    for (k, (looked, planned, _, took)) in runs.iter().enumerate() {
         report.push_str(&format!("run {k}: {:.1} s\n", took.as_secs_f64()));
+        for w in &looked.turns {
+            report.push_str(&format!(
+                "  the cover: prompt {} tokens in {:.2} s (the vision tower's time in the \
+                 first); answer {} tokens in {:.1} s\n",
+                w.prompt_tokens,
+                w.prompt_time.as_secs_f64(),
+                w.answer_tokens,
+                w.answer_time.as_secs_f64(),
+            ));
+        }
         for t in &planned.tries {
             let w = &t.written;
             report.push_str(&format!(
@@ -601,16 +714,29 @@ fn a_song_is_planned_on_the_model() {
                 put(&format!("follow-up-{k}.txt"), asked);
             }
         }
-        put("mended.txt", &first.notes.join("\n"));
+        put(
+            "mended.txt",
+            &[&looked.notes[..], &first.notes[..]].concat().join("\n"),
+        );
+        for (k, w) in looked.turns.iter().enumerate() {
+            put(&format!("cover-answer-{k}.txt"), &w.text);
+        }
+        if let Some(look) = &looked.look {
+            put("cover-look.txt", &look.words());
+        }
         if let Ok(plan) = &first.plan {
             put("plan.json", &plan.to_json());
         }
     }
-    let answers =
-        |p: &Planned| -> Vec<String> { p.tries.iter().map(|t| t.written.text.clone()).collect() };
+    let answers = |(looked, planned, _, _): &(Looked, Planned, String, Duration)| -> Vec<String> {
+        let turns = looked.turns.iter().map(|w| w.text.clone());
+        turns
+            .chain(planned.tries.iter().map(|t| t.written.text.clone()))
+            .collect()
+    };
     assert_eq!(
-        answers(first),
-        answers(&runs[1].0),
+        answers(&runs[0]),
+        answers(&runs[1]),
         "the same song, the same plan"
     );
     let plan = first.plan.as_ref().expect("a plan");

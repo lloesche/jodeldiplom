@@ -81,7 +81,7 @@ fn bad(from: &str, to: &str) -> String {
 
 /// `answer` read for [`song`], which must hold something to draw.
 fn reading(answer: &str) -> Read {
-    read(answer, &song()).expect("something to draw")
+    read(answer, &song(), None).expect("something to draw")
 }
 
 /// The plan `read` makes with `answers` to its questions (none: none
@@ -102,6 +102,14 @@ pub(crate) fn planned(answer: &str) -> Plan {
 /// The plan of `answer` and what was mended, its questions not answered.
 fn mended(answer: &str) -> (Plan, Vec<String>) {
     settled(reading(answer), &[])
+}
+
+/// The art style `plan`'s pictures are rendered in (none: the cover's look).
+pub(crate) fn style_of(plan: &Plan) -> Option<Style> {
+    match plan.rendering {
+        Rendering::Style { style, .. } => Some(style),
+        Rendering::Cover(_) => None,
+    }
 }
 
 /// Whether one of `notes` says `said`.
@@ -150,7 +158,7 @@ fn a_good_answer_is_read_and_its_scenes_timed() {
     assert_eq!(again, [None, None, None, None, None, Some(2)]);
     assert_eq!(plan.scenes[3].shot, Shot::CloseUp);
     assert_eq!(plan.art.confidence, Confidence::Low);
-    assert_eq!(plan.art.style, Style::Watercolor);
+    assert_eq!(style_of(&plan), Some(Style::Watercolor));
     assert_eq!(plan.art.palette[0], Rgb([0x3a, 0x4a, 0x5a]));
     assert_eq!(plan.art.palette[0].to_string(), "#3a4a5a");
     assert_eq!(Plan::from_json(&plan.to_json()), Ok(plan));
@@ -165,7 +173,7 @@ fn only_an_answer_with_nothing_to_draw_is_refused() {
         "{\"story\": \"a story\"}",
         "{\"scenes\": [\"one\", 2]}",
     ] {
-        let refused = read(answer, &song()).expect_err(answer);
+        let refused = read(answer, &song(), None).expect_err(answer);
         assert!(refused.why.starts_with(NOTHING), "{}", refused.why);
     }
 }
@@ -465,7 +473,7 @@ fn a_plan_has_one_scene_or_more_and_at_most_its_ceiling() {
     };
     let all: Vec<String> = (0..25).map(scene).collect();
     let answer = format!("{{\"story\": \"s\", \"scenes\": [{}], \"art\": {{\"style\": \"watercolor\"}}, \"shader\": {{\"preset\": \"folk\"}}}}", all.join(", "));
-    let mut read = read(&answer, &long).unwrap();
+    let mut read = read(&answer, &long, None).unwrap();
     assert!(says(
         &read.notes,
         "25 scenes: those past the 20th merged into it"
@@ -608,7 +616,7 @@ fn a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again() {
         &[Value::from("watercolour"), Value::from(true)],
     );
     assert_eq!(plan.scenes[5].same_as, Some(2));
-    assert_eq!(plan.art.style, Style::Watercolor);
+    assert_eq!(style_of(&plan), Some(Style::Watercolor));
     assert!(
         says(&notes, "the style \"watercolor\", the nearest"),
         "{notes:?}"
@@ -618,8 +626,8 @@ fn a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again() {
         &[Value::from("ink wash"), Value::from(false)],
     );
     assert_eq!(
-        (plan.scenes[5].same_as, plan.art.style),
-        (None, Style::InkWash)
+        (plan.scenes[5].same_as, style_of(&plan)),
+        (None, Some(Style::InkWash))
     );
 }
 
@@ -664,7 +672,7 @@ fn what_needs_judgement_is_asked_and_the_patch_merged() {
         plan.scenes[4].prompt,
         "Lonely lighthouse on a rocky point at night, its beam over the water"
     );
-    assert_eq!(plan.art.style, Style::InkWash);
+    assert_eq!(style_of(&plan), Some(Style::InkWash));
     assert_eq!(plan.look.id, "rock+song");
     assert!(
         says(&notes, "question 4: the pass to add \"glow\""),
@@ -741,8 +749,8 @@ fn no_style_asks_for_writing() {
 #[test]
 fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     let song = song();
-    let asked = prompt(&song);
-    assert_eq!(asked, prompt(&song), "the same prompt every time");
+    let asked = prompt(&song, None);
+    assert_eq!(asked, prompt(&song, None), "the same prompt every time");
     let brief = jodel_looks::catalogue::brief();
     assert!(asked.contains(brief));
     for count in COUNTS {
@@ -755,6 +763,21 @@ fn the_prompt_is_as_its_snapshot_and_says_every_count() {
         assert!(!asked.contains(&most), "the most scenes is never said");
     }
     assert!(!asked.contains("narrator"));
+    // A song with a cover is asked no art style: its look is the cover's;
+    // all else as without.
+    let look = crate::core::story::cover::CoverLook::Artwork {
+        density: "every area filled".into(),
+        patterns: "swirling bands".into(),
+        medium: "1960s psychedelic illustration".into(),
+        traits: Vec::new(),
+        palette: Vec::new(),
+    };
+    let covered = prompt(&song, Some(&look));
+    assert!(
+        covered.contains("drawn in the look of the song's cover (1960s psychedelic illustration)")
+    );
+    assert!(!covered.contains("\"style\"") && !covered.contains("style_keywords"));
+    assert!(!covered.contains("still from a film") && !asked.contains("still from a film"));
     let shown = asked.replace(brief, "<the catalogue>\n");
     let file =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/story_prompt.txt");
@@ -801,7 +824,7 @@ fn the_prose_of_an_answer_streams_out_of_its_json() {
     }
     want.push_str(&format!(
         "\nThe look: {}\n{}\n",
-        plan.art.style.name(),
+        style_of(&plan).map_or("none", Style::name),
         plan.art.why
     ));
     let chars: Vec<char> = GOOD.chars().collect();

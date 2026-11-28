@@ -465,8 +465,9 @@ fn loudness_files_are_pinned() {
 /// same.
 #[test]
 fn story_plan_files_are_pinned() {
+    use jodeldiplom::core::story::cover::{CoverLook, Paint};
     use jodeldiplom::core::story::{
-        Angle, Art, Character, Confidence, Plan, Rgb, Scene, Shot, Style,
+        Angle, Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot,
     };
     use jodeldiplom::work::story::{from_text, to_text, Kept, VERSION};
     let mut grain = jodel_looks::Layer::of("grain");
@@ -500,12 +501,21 @@ fn story_plan_files_are_pinned() {
             confidence: Confidence::Low,
             genre: "folk".into(),
             era: "90s".into(),
-            style: Style::Watercolor,
-            style_keywords: "watercolor, rain, muted greys".into(),
+
             palette: vec![Rgb([0x3a, 0x4a, 0x5a]), Rgb([0xf0, 0xec, 0xe0])],
             motifs: vec!["boats".into()],
             why: "Soft washes for a rainy town.".into(),
         },
+        rendering: Rendering::Cover(CoverLook::Artwork {
+            density: "every area filled".into(),
+            patterns: "swirling bands".into(),
+            medium: "1960s psychedelic illustration".into(),
+            traits: vec!["thick black outlines".into(), "flat unshaded fills".into()],
+            palette: vec![Paint {
+                name: "sky blue".into(),
+                rgb: Rgb([0x53, 0xb8, 0xf7]),
+            }],
+        }),
         look: jodel_looks::Look {
             id: "film+song".into(),
             name: "Film, the song's own".into(),

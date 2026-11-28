@@ -10,7 +10,7 @@ use super::super::repair::{number, text};
 use super::super::rules::nearest_by;
 use super::super::Style;
 use super::fields::{plain, text_word, without_text, words_of};
-use super::{Again, Read};
+use super::{Again, Read, RenderingRead, StyleRead};
 
 impl Read {
     /// What needs the model's judgement, as the follow-up asks it
@@ -45,7 +45,11 @@ impl Read {
                 asked.push(follow::prompt(k, &s.shows, &lines, word));
             }
         }
-        if let Err(written) = &self.art.style {
+        if let RenderingRead::Style(StyleRead {
+            style: Err(written),
+            ..
+        }) = &self.rendering
+        {
             asked.push(follow::style(written));
         }
         let ids: Vec<&str> = (jodel_looks::presets::all().iter())
@@ -156,7 +160,9 @@ impl Read {
             What::Style => {
                 let written = text(answered).unwrap_or_default();
                 let style = Style::named(&written).unwrap_or_else(|| self.nearest_style(&written));
-                self.art.style = Ok(style);
+                if let RenderingRead::Style(read) = &mut self.rendering {
+                    read.style = Ok(style);
+                }
                 let how = match Style::named(&written) {
                     Some(_) => "as answered",
                     None => "the nearest",
@@ -201,12 +207,16 @@ impl Read {
     /// The style nearest to `written` (where nothing was, to what the
     /// answer wrote for it, else its genre, else its keywords).
     pub(super) fn nearest_style(&self, written: &str) -> Style {
-        let first = self.art.style.as_ref().err().map(String::as_str);
+        let read = match &self.rendering {
+            RenderingRead::Style(read) => Some(read),
+            RenderingRead::Cover(_) => None,
+        };
+        let first = read.and_then(|r| r.style.as_ref().err().map(String::as_str));
         let to = [
             Some(written),
             first,
             Some(&self.art.genre),
-            Some(&self.art.style_keywords),
+            read.map(|r| r.keywords.as_str()),
         ]
         .into_iter()
         .flatten()

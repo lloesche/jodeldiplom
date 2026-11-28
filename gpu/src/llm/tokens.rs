@@ -50,6 +50,12 @@ const TURNS: [&str; 8] = [
 /// The specials a thought is between.
 const THOUGHT_PIECES: [&str; 2] = ["<|channel>", "<channel|>"];
 
+/// The specials a picture is written with in a prompt: its begin and end,
+/// and the placeholder of each soft token.
+const BEGIN_PICTURE: &str = "<|image>";
+const END_PICTURE: &str = "<image|>";
+const PLACEHOLDER: &str = "<|image|>";
+
 /// The tokeniser.
 pub struct Tokenizer {
     /// Each id's text: its piece's bytes with `▁` a space, a byte piece's
@@ -294,6 +300,29 @@ impl Tokenizer {
         self.turns("<|turn>system\n<|think|>\n<turn|>\n", user)
     }
 
+    /// [`Tokenizer::chat`]'s prompt with a picture of `rows` soft tokens
+    /// before the user's words, as the model's processor writes it (the
+    /// picture's begin token, a placeholder a soft token, its end token,
+    /// the words right after); and where its placeholders start
+    /// ([`crate::Gemma::look`] puts the soft tokens there). An error where
+    /// the vocabulary has no single token for the placeholder, so the
+    /// picture's rows would not be its own.
+    pub fn chat_seeing(&self, user: &str, rows: usize) -> Result<(Vec<u32>, usize), String> {
+        let placeholder = match self.encode(PLACEHOLDER)[..] {
+            [id] => id,
+            _ => return Err(format!("{PLACEHOLDER} is not one token here")),
+        };
+        let picture = format!("{BEGIN_PICTURE}{}{END_PICTURE}", PLACEHOLDER.repeat(rows));
+        let ids = self.turns("", &format!("{picture}{}", user.trim()));
+        let at = (ids.iter())
+            .position(|&t| t == placeholder)
+            .unwrap_or(ids.len());
+        match ids.get(at..at + rows) {
+            Some(held) if held.iter().all(|&t| t == placeholder) => Ok((ids, at)),
+            _ => Err(format!("{rows} placeholders not found in a row")),
+        }
+    }
+
     /// The user's next turn after the model's answer, as the chat template
     /// writes it: the model's turn ended (its stop token, never among the
     /// tokens written: [`Tokenizer::stop`]), the user's turn, then the
@@ -468,9 +497,9 @@ mod tests {
     use super::*;
 
     /// A small vocabulary's pieces: `<bos>` (0), the bytes, letters, `▁`,
-    /// the stop pieces (`<turn|>` a special), the thought's specials; and
-    /// a few merges.
-    const LETTERS: [&str; 13] = [
+    /// the stop pieces (`<turn|>` a special), the thought's specials, a
+    /// picture's; and a few merges.
+    const LETTERS: [&str; 16] = [
         "a",
         "b",
         "c",
@@ -484,6 +513,9 @@ mod tests {
         "<|tool_response>",
         "<|channel>",
         "<channel|>",
+        BEGIN_PICTURE,
+        PLACEHOLDER,
+        END_PICTURE,
     ];
     const MERGES: [(&str, &str); 4] = [("a", "b"), ("ab", "c"), (SPACE, "a"), ("b", "c")];
 
@@ -501,12 +533,21 @@ mod tests {
 
     /// Its specials.
     fn specials() -> Vec<u32> {
-        vec![0, id("<turn|>"), id("<|channel>"), id("<channel|>")]
+        let picture = [BEGIN_PICTURE, PLACEHOLDER, END_PICTURE].map(id);
+        [0, id("<turn|>"), id("<|channel>"), id("<channel|>")]
+            .into_iter()
+            .chain(picture)
+            .collect()
     }
 
     /// Its tokeniser.
     fn small() -> Tokenizer {
-        Tokenizer::new(Parts {
+        Tokenizer::new(parts()).unwrap()
+    }
+
+    /// Its parts.
+    fn parts() -> Parts<'static> {
+        Parts {
             pieces: pieces(),
             merges: MERGES
                 .iter()
@@ -515,8 +556,7 @@ mod tests {
             specials: specials(),
             bos: 0,
             eos: id("<turn|>"),
-        })
-        .unwrap()
+        }
     }
 
     #[test]
@@ -544,6 +584,29 @@ mod tests {
             thinking[1..],
             t.encode("<|turn>system\n<|think|>\n<turn|>\n<|turn>user\nab<turn|>\n<|turn>model\n")
         );
+    }
+
+    /// A picture's placeholders, one a soft token, come between its begin
+    /// and end tokens right before the user's words; they start where told.
+    #[test]
+    fn a_picture_s_placeholders_come_before_the_words() {
+        let t = small();
+        let (ids, at) = t.chat_seeing(" ab ", 3).unwrap();
+        let picture = "<|image><|image|><|image|><|image|><image|>";
+        let words = format!("<|turn>user\n{picture}ab<turn|>\n<|turn>model\n");
+        assert_eq!(ids[0], 0);
+        assert_eq!(ids[1..], t.encode(&words));
+        assert_eq!(ids[at - 1], id(BEGIN_PICTURE));
+        assert_eq!(ids[at..at + 3], [id(PLACEHOLDER); 3]);
+        assert_eq!(ids[at + 3], id(END_PICTURE));
+        // A vocabulary without the placeholder as a token of its own: no
+        // place for a picture.
+        let plain = Tokenizer::new(Parts {
+            specials: vec![0, id("<turn|>"), id("<|channel>"), id("<channel|>")],
+            ..parts()
+        })
+        .unwrap();
+        assert!(plain.chat_seeing("ab", 3).is_err());
     }
 
     /// A thought is what is between its specials at the answer's start;

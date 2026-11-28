@@ -41,12 +41,6 @@ fn first_position(stated: u32, first: u32) -> u32 {
     return first;
 }
 
-// GELU with tanh (PyTorch's `approximate="tanh"`).
-fn gelu_tanh(x: f32) -> f32 {
-    let inner = 0.7978845608028654 * (x + 0.044715 * x * x * x);
-    return 0.5 * x * (1.0 + tanh_held(inner));
-}
-
 // Signed bytes (each -127 to 127) of four values, the first lowest.
 fn pack_i8(a: i32, b: i32, c: i32, d: i32) -> u32 {
     return (u32(a) & 255u) | ((u32(b) & 255u) << 8u) | ((u32(c) & 255u) << 16u) | ((u32(d) & 255u) << 24u);

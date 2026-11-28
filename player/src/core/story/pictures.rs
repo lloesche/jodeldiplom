@@ -1,28 +1,37 @@
 //! What the image model (FLUX.2 [klein] 4B) is asked for a plan's
 //! pictures ([`pictures`]): a neutral reference portrait of each
-//! character, from its looks in the plan's art style, then a picture of
+//! character, from its looks in the plan's rendering ([`super::Rendering`]:
+//! the cover's look, a sentence of its own that leads every prompt,
+//! [`super::cover::CoverLook::words`]; else its art style's words), then a picture of
 //! each scene drawn (a scene shown again takes the picture of the one it
-//! shows), from the style, its shot and angle and its prompt with the
+//! shows), from the look, its shot and angle and its prompt with the
 //! characters named by their looks, the portraits of the characters seen
 //! as its reference pictures for who they are, never for how they stand
 //! (klein copies a reference's pose, framing and expression). Every
-//! prompt ends asking for one single picture ([`ONE_PICTURE`]) and no text
-//! at all ([`NO_TEXT`]): the model is distilled and takes no negative
-//! prompt, so the wishes go in the prompt itself. The no-text wording is
-//! the image models' bake-off's, the one klein won with.
+//! prompt ends asking for one single picture ([`ONE_PICTURE`]), no text
+//! at all ([`NO_TEXT`]) and no frame ([`NO_FRAME`]): the model is distilled
+//! and takes no negative prompt, so the wishes go in the prompt itself.
+//! The no-text wording is the image models' bake-off's, the one klein won
+//! with.
 
-use super::{Character, Plan, Scene};
+use super::{Character, Plan, Rendering, Scene};
 
 /// What every prompt asks before [`NO_TEXT`]: one picture, one moment.
 /// Given reference pictures of the people in it, klein at times drew a
 /// grid of them instead (a scene on the owner's Mac came out four panels
-/// of one woman, its prompt asking for none).
+/// of one woman, its prompt asking for none). A "picture", not a
+/// "photograph": the word made the pictures realistic whatever the look.
 pub const ONE_PICTURE: &str =
-    "One single photograph of one moment: not a collage, grid, split screen or panels.";
+    "One single picture of one moment: not a collage, grid, split screen or panels.";
 
-/// What every prompt ends with: nothing written in the picture.
+/// What every prompt asks after [`ONE_PICTURE`]: nothing written in the
+/// picture.
 pub const NO_TEXT: &str = "Pure picture with no text anywhere: no writing, no letters, no words, \
                            no numbers, no captions, no logos, no watermark.";
+
+/// What every prompt ends with: no frame (a poster's or a print's look
+/// drew a border round the pictures).
+pub const NO_FRAME: &str = "No frame, no border: the picture fills the whole canvas.";
 
 /// What a character's portrait is: a reference for who it is, nothing
 /// more. klein copies a reference picture's pose, framing and expression
@@ -38,8 +47,7 @@ pub const REFERENCE_POSE: &str = "head and shoulders, facing the viewer, neutral
 /// FLUX.2's guide has it, "the person from image 1"), not the pose,
 /// framing or expression of the picture.
 pub const IDENTITY: &str = "the same face, hair and clothes, in the pose and action described \
-    here, caught in the middle of it like a candid film still, not posing, not looking at the \
-    camera";
+    here, caught in the middle of it, not posing, not looking at the camera";
 
 /// A portrait's size: square, the size klein draws best at (the
 /// bake-off's), its head then taken as a scene's reference picture.
@@ -97,15 +105,23 @@ pub struct Pictures {
 
 /// The pictures of `plan`.
 pub fn pictures(plan: &Plan) -> Pictures {
-    let style = style(plan);
     let portraits = (plan.characters.iter())
-        .map(|c| Ask {
-            prompt: format!(
-                "{style}, {REFERENCE_PORTRAIT} of {}, {REFERENCE_POSE}. {ONE_PICTURE} {NO_TEXT}",
+        .map(|c| {
+            let portrait = format!(
+                "{REFERENCE_PORTRAIT} of {}, {REFERENCE_POSE}",
                 clause(&c.looks)
-            ),
-            size: PORTRAIT,
-            refs: Vec::new(),
+            );
+            let prompt = fitting(plan, |fields| {
+                format!(
+                    "{}. {ONE_PICTURE} {NO_TEXT} {NO_FRAME}",
+                    led(plan, &portrait, fields)
+                )
+            });
+            Ask {
+                prompt,
+                size: PORTRAIT,
+                refs: Vec::new(),
+            }
         })
         .collect();
     let mut scenes = Vec::new();
@@ -115,7 +131,7 @@ pub fn pictures(plan: &Plan) -> Pictures {
             Some(picture) => shown.push(picture),
             None => {
                 shown.push(scenes.len());
-                scenes.push(scene(plan, &style, s));
+                scenes.push(scene(plan, s));
             }
         }
     }
@@ -126,23 +142,18 @@ pub fn pictures(plan: &Plan) -> Pictures {
     }
 }
 
-/// The picture of `scene`, in `style`: the style, its shot and angle, its
-/// prompt with the characters named by their looks, the looks of those
-/// seen, then which reference picture each of the first of them is, in
-/// one sentence (who they are, not how they stand: [`IDENTITY`], said
-/// once: the text encoder reads 512 tokens at most, and what is past them,
-/// the wishes at the end, would be lost).
-fn scene(plan: &Plan, style: &str, scene: &Scene) -> Ask {
+/// The picture of `scene`, in the plan's look ([`led`], [`fitting`]): its
+/// shot and angle, its prompt with the characters named by their looks,
+/// the looks of those seen, then which reference picture each of the first
+/// of them is, in one sentence (who they are, not how they stand:
+/// [`IDENTITY`], said once: the text encoder reads 512 tokens at most, and
+/// what is past them, the wishes at the end, would be lost).
+fn scene(plan: &Plan, scene: &Scene) -> Ask {
     let seen: Vec<(usize, &Character)> = (scene.characters.iter())
         .filter_map(|name| (plan.characters.iter().enumerate()).find(|(_, c)| c.name == *name))
         .collect();
     let named = named(&scene.prompt, plan);
-    let mut parts = vec![
-        style,
-        scene.shot.words(),
-        scene.angle.words(),
-        named.as_str(),
-    ];
+    let mut parts = vec![scene.shot.words(), scene.angle.words(), named.as_str()];
     let looks: Vec<String> = (seen.iter())
         .map(|(_, c)| {
             let words: Vec<&str> = clause(&c.looks).split_whitespace().collect();
@@ -154,7 +165,7 @@ fn scene(plan: &Plan, style: &str, scene: &Scene) -> Ask {
         .filter(|p| !p.is_empty())
         .collect();
     let refs: Vec<(usize, &Character)> = seen.into_iter().take(MOST_REFERENCES).collect();
-    let mut sentences = vec![format!("{}.", described.join(", "))];
+    let mut sentences = Vec::new();
     if !refs.is_empty() {
         let who: Vec<String> = (refs.iter().enumerate())
             .map(|(k, (_, c))| match k {
@@ -167,24 +178,72 @@ fn scene(plan: &Plan, style: &str, scene: &Scene) -> Ask {
     }
     sentences.push(ONE_PICTURE.to_owned());
     sentences.push(NO_TEXT.to_owned());
+    sentences.push(NO_FRAME.to_owned());
+    let rest = sentences.join(" ");
+    let described = described.join(", ");
     Ask {
-        prompt: sentences.join(" "),
+        prompt: fitting(plan, |fields| {
+            format!("{}. {rest}", led(plan, &described, fields))
+        }),
         size: SCENE,
         refs: refs.into_iter().map(|(k, _)| k).collect(),
     }
 }
 
-/// The plan's style in words: its style's own words first, then the
-/// first of the plan's keywords.
-fn style(plan: &Plan) -> String {
-    let keywords: Vec<&str> = (plan.art.style_keywords.split(','))
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-        .take(STYLE_KEYWORDS)
-        .collect();
-    let mut style = vec![plan.art.style.words()];
-    style.extend(keywords);
-    style.join(", ")
+/// The text encoder's tokens `prompt` takes at the most, as English takes
+/// them: four for three words, one for every mark, some 20 for the chat
+/// template around it.
+pub fn tokens(prompt: &str) -> usize {
+    let words = prompt.split_whitespace().count();
+    let marks = prompt.chars().filter(|c| c.is_ascii_punctuation()).count();
+    words * 4 / 3 + marks + 20
+}
+
+/// The prompt `make` makes with as much of the plan's rendering as fits
+/// the text encoder ([`tokens`]): its cover's look with all its traits
+/// where they fit, else one fewer at a time from the last (its medium line
+/// and palette always); a style, the prompt it makes.
+fn fitting(plan: &Plan, make: impl Fn(usize) -> String) -> String {
+    let traits = match &plan.rendering {
+        Rendering::Cover(look) => look.traits().len(),
+        Rendering::Style { .. } => return make(0),
+    };
+    (0..=traits)
+        .rev()
+        .map(&make)
+        .find(|p| tokens(p) <= jodel_gpu::image::TOKENS)
+        .unwrap_or_else(|| make(0))
+}
+
+/// `what` (a picture's description) in the plan's rendering: the cover's
+/// look (its first `traits` traits: [`super::cover::CoverLook::words_within`])
+/// as a sentence of its own before it; else its style's own words, then
+/// the first of its keywords, before it in the same sentence.
+fn led(plan: &Plan, what: &str, traits: usize) -> String {
+    match &plan.rendering {
+        Rendering::Cover(look) => {
+            let lead = capitalised(&look.words_within(traits));
+            format!("{lead}. {}", capitalised(what))
+        }
+        Rendering::Style { style, keywords } => {
+            let keywords = (keywords.split(','))
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .take(STYLE_KEYWORDS);
+            let mut parts = vec![style.words()];
+            parts.extend(keywords);
+            parts.push(what);
+            parts.join(", ")
+        }
+    }
+}
+/// `text` with its first letter upper case.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    (chars.next().into_iter())
+        .flat_map(char::to_uppercase)
+        .chain(chars)
+        .collect()
 }
 
 /// `text` without the spaces and full stops at its ends.
@@ -300,7 +359,7 @@ mod tests {
                  soft washes, neutral reference portrait of Woman, late 20s, slender, long dark \
                  hair, yellow raincoat, head and shoulders, facing the viewer, neutral expression, \
                  mouth closed, arms down, nothing in the hands, plain light grey background. \
-                 {ONE_PICTURE} {NO_TEXT}"
+                 {ONE_PICTURE} {NO_TEXT} {NO_FRAME}"
             )
         );
         let two = &scenes[1];
@@ -314,7 +373,7 @@ mod tests {
                  laughing, puddles in front, low clouds over the sea, Woman, late 20s, slender, \
                  long dark hair, yellow raincoat, Man, late 20s, tall, curly red hair, open navy \
                  coat. The woman, late 20s is the person from image 1, the man, late 20s the \
-                 person from image 2: each with {IDENTITY}. {ONE_PICTURE} {NO_TEXT}"
+                 person from image 2: each with {IDENTITY}. {ONE_PICTURE} {NO_TEXT} {NO_FRAME}"
             )
         );
         // The camera's distance and angle lead, after the style.
@@ -325,10 +384,45 @@ mod tests {
         // A scene with no one in it takes no portrait.
         assert!(scenes[2].refs.is_empty());
         let every = portraits.iter().chain(&scenes);
-        let one_and_no_text = format!("{ONE_PICTURE} {NO_TEXT}");
+        let one_and_no_text = format!("{ONE_PICTURE} {NO_TEXT} {NO_FRAME}");
         assert!(every
             .into_iter()
             .all(|a| a.prompt.ends_with(&one_and_no_text)));
+    }
+
+    /// With a cover, its look leads every prompt as a sentence of its own,
+    /// in place of the art style, the rest as before.
+    #[test]
+    fn a_cover_s_look_leads_every_prompt() {
+        use crate::core::story::cover::{CoverLook, Paint};
+        use crate::core::story::Rgb;
+        let mut plan = planned(GOOD);
+        let fallback = pictures(&plan);
+        plan.rendering = Rendering::Cover(CoverLook::Artwork {
+            density: "every area filled".into(),
+            patterns: "swirling bands".into(),
+            medium: "1960s psychedelic illustration".into(),
+            traits: vec!["thick black outlines".into(), "flat unshaded fills".into()],
+            palette: vec![Paint {
+                name: "sky blue".into(),
+                rgb: Rgb([0x53, 0xb8, 0xf7]),
+            }],
+        });
+        let look = "Every area filled, swirling bands, 1960s psychedelic illustration, \
+                    thick black outlines, flat unshaded fills, palette of sky blue #53b8f7. ";
+        let drawn = pictures(&plan);
+        assert!(drawn.portraits[0]
+            .prompt
+            .starts_with(&format!("{look}Neutral reference portrait of Woman")));
+        let style = "watercolor painting, soft washes, paper texture, loose brush strokes, \
+                     watercolor, soft washes, ";
+        for (with, without) in drawn.scenes.iter().zip(&fallback.scenes) {
+            let rest = without.prompt.strip_prefix(style).unwrap();
+            let mut chars = rest.chars();
+            let first = chars.next().unwrap().to_uppercase().collect::<String>();
+            assert_eq!(with.prompt, format!("{look}{first}{}", chars.as_str()));
+            assert_eq!(with.refs, without.refs);
+        }
     }
 
     /// A name is replaced as a whole word in any case, "the" before it but
