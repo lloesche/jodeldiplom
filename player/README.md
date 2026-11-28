@@ -1588,11 +1588,14 @@ follows the window's scale factor.
 The window is an iced application (`gui::window`, iced's development
 version pinned to a commit on the same wgpu as the rest of the player, so
 there is one GPU stack): `core::State` is its state, keys go through
-`core::keymap`, and the frames come at every refresh of the display while
-something moves smoothly, 30 a second while only the spectrum and the
-clock move, four a second at rest; the player's threads wake it. Without
-a GPU (or with `JODELDIPLOM_SOFTWARE=1` set) iced draws on the processor.
-Karaoke mode makes it fullscreen.
+`core::keymap`, and the frames come at every refresh of the display for
+input and while something moves smoothly, 60 a second on the Shader tab,
+30 a second while only the spectrum and the clock move, four a second at
+rest; while background GPU work runs, what moves by itself outside the
+game (Karaoke mode, the Transition tab while music plays, a lane following
+the playhead) at 30 a second (`gui::paint::cap`); the player's threads
+wake it. Without a GPU (or with `JODELDIPLOM_SOFTWARE=1` set) iced draws
+on the processor. Karaoke mode makes it fullscreen.
 
 Every screen but Karaoke mode is drawn in iced's own widgets
 (`gui::screens`, what shows chosen there; `gui::pacer` around it all ticks
@@ -1703,23 +1706,30 @@ With `JODELDIPLOM_TRACE=FILE` set, the player writes a timing trace to
 that took longer than 30 ms, with what it was. Slow work belongs on a
 thread of its own; the trace says which. Every 5 s it also writes a line
 on the window's frames: how many, how many came late (the frame before
-the last was not through the GPU by the next one), the longest gap, how
-long drawing and handing the changes to the GPU took, and how
-background GPU work gave way (ticks late while it ran, how many of them
-found the window starved and how long that held it giving way, its
-rests, the share of the GPU it keeps to now).
+the last was not through the GPU by the next one, or its tick missed a
+refresh), the longest gap, how long drawing and handing the changes to
+the GPU took, and how background GPU work gave way (refreshes missed
+while it was on the GPU, how many of them found the window starved, its
+rests, the share of the GPU it keeps to now and the size of its pieces).
 
 The window comes first on the GPU: every network runs in submissions of
-about 5 ms (`jodel_gpu::pace`), and background work (the analyses, the
-lyrics' timing, the queue got ready, the stories) rests between them
-while something on screen moves smoothly, and while the window is
-starved of the GPU (its ticks a quarter of their interval late, four
-within a second, as while the Mac's `nextDrawable` waits behind other
-work; until ten seconds after the last late tick): one submission on the
-GPU at most, to a share of the time that falls with each late tick past
-the fourth of a second and climbs back while they come on time. It waits
-whenever the stems of the tracks playing are on the GPU.
-Those have their own separator and never rest.
+about 5 ms (`jodel_gpu::pace`). Background work (the analyses, the lyrics'
+timing, the queue got ready, the stories) keeps one piece's worth on the
+GPU at most while something on screen moves (submissions of half a piece),
+and otherwise runs flat out; while the window is starved of the GPU (two
+refreshes missed within a second while it was on the GPU, as while the
+Mac's `nextDrawable` waits behind other work) its pieces shrink, down to
+1.5 ms, and only then it rests, to a share of the time no less than half
+(a tenth in the game: Karaoke mode, the Transition tab while music plays,
+a lane following the playhead); five seconds after, a step a second comes
+back. It waits whenever the stems of the tracks playing are on the GPU.
+Those have their own separator and never rest. Karaoke mode takes the
+card: while it shows (but while a song held for Next waits for its
+preparation) no job for another song runs, nor any of the story's (not
+even the song sung's: its story cannot show while it is sung), one running
+stops at its next submission and is queued again in its place, and every
+model the song sung's light jobs do not need is let go (`work::stages`);
+leaving the mode, the work goes on in its order, the models loaded again.
 
 `--diag` prints the build, the system, the settings, the output devices,
 the microphones (and two seconds of what comes in from karaoke's one), the

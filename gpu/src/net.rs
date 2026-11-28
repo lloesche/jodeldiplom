@@ -488,6 +488,38 @@ impl NetRunner for GpuNetwork {
     }
 }
 
+impl GpuNetwork {
+    /// The network run for the calling thread's job: each piece under its
+    /// cut ([`pace::Cut::current`]) on whatever thread the analysis runs it,
+    /// and stopped once the job is ([`NetRunner::stopped`]: the pieces left
+    /// run nowhere).
+    pub fn for_job(&'static self) -> Arc<dyn NetRunner> {
+        let cut = pace::Cut::current();
+        Arc::new(ForJob { net: self, cut })
+    }
+}
+
+/// The network run for a job ([`GpuNetwork::for_job`]).
+struct ForJob {
+    net: &'static GpuNetwork,
+    cut: Option<pace::Cut>,
+}
+
+impl NetRunner for ForJob {
+    fn name(&self) -> String {
+        self.net.name()
+    }
+
+    fn forward(&self, spect: &[f32], frames: usize) -> Result<(Vec<f32>, Vec<f32>), String> {
+        let _here = self.cut.as_ref().map(pace::Cut::here);
+        self.net.forward(spect, frames)
+    }
+
+    fn stopped(&self) -> bool {
+        self.cut.as_ref().is_some_and(pace::Cut::refused)
+    }
+}
+
 /// The network on a device, its runs paced as `pieces` say.
 fn on(
     device: wgpu::Device,

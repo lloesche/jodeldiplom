@@ -127,13 +127,21 @@ pub(crate) struct Sizing {
 impl Sizing {
     /// Where the submission from dispatch `start` of a run whose dispatches
     /// cost `costs` ends, and what it holds: whole steps of `whole`
-    /// dispatches (`Recorded::whole`), as many as fit a piece by the sizes
+    /// dispatches (`Recorded::whole`), as many as fit `target` of a piece
+    /// by the sizes (the whole of one, but while the window is starved)
     /// (one step at least; one alone where a [`Bound`] of it has none yet:
     /// a run's first submission is one dispatch). Whole steps of more than
     /// one (the recogniser's decoder steps, never estimated) are taken
     /// while the submission is short of the piece, as many as it was
     /// counted in, rounded up, as before.
-    pub(crate) fn end(&self, start: usize, whole: usize, costs: &[Cost]) -> (usize, Spent) {
+    pub(crate) fn end(
+        &self,
+        start: usize,
+        whole: usize,
+        costs: &[Cost],
+        target: f32,
+    ) -> (usize, Spent) {
+        let target = f64::from(target);
         let len = costs.len();
         let (mut end, mut spent, mut filled) = (start, Spent::default(), 0.0);
         while end < len {
@@ -149,8 +157,8 @@ impl Sizing {
                 })
                 .sum();
             if end > start {
-                let fits = filled + share <= 1.0 + SLACK;
-                let short = whole > 1 && filled < 1.0 - SLACK;
+                let fits = filled + share <= target + SLACK;
+                let short = whole > 1 && filled < target - SLACK;
                 if !(fits || short) {
                     break;
                 }
@@ -224,7 +232,7 @@ pub(crate) fn submissions(costs: &[Cost], took: impl Fn(usize) -> f64) -> Vec<(f
     let all = Spent::of(costs);
     let (mut at, mut made, mut running) = (0, Vec::new(), None);
     while at < costs.len() {
-        let (end, spent) = sizing.end(at, 1, costs);
+        let (end, spent) = sizing.end(at, 1, costs, 1.0);
         let time = 150e-6 + (at..end).map(&took).sum::<f64>();
         made.push((time, at..end));
         // As the run does: the one before is settled once this one is
@@ -323,7 +331,7 @@ mod tests {
                 let (mut at, mut running) = (0, None);
                 let mut first = Vec::new();
                 while at < len {
-                    let (end, spent) = sizing.end(at, whole, &costs);
+                    let (end, spent) = sizing.end(at, whole, &costs, 1.0);
                     let want = (at + per.next_multiple_of(whole)).min(len);
                     assert_eq!(end, want, "whole {whole}, {len} of {us} µs, from {at}");
                     first.push(end - at);
@@ -375,23 +383,27 @@ mod tests {
     }
 
     /// A step of a bound not sized yet goes alone; sized, the sizes are
-    /// filled by each bound's share of a piece.
+    /// filled by each bound's share of a piece, or of the share of one the
+    /// target is (a starved window's smaller pieces).
     #[test]
     fn a_submission_fills_a_piece_by_each_bounds_size() {
         let work = Cost::work(1e9, 1e12); // 1.01 ms
         let traffic = Cost::traffic(0.0, 1.0); // 10 µs
         let costs = [work, work, traffic, traffic, work, traffic];
         let mut sizing = Sizing::default();
-        assert_eq!(sizing.end(0, 1, &costs).0, 1);
+        assert_eq!(sizing.end(0, 1, &costs, 1.0).0, 1);
         sizing.sizes[Bound::Work.at()] = Some(2.0 * work.seconds);
         // Two of the work fill it; the traffic is not sized yet.
-        assert_eq!(sizing.end(0, 1, &costs).0, 2);
-        assert_eq!(sizing.end(2, 1, &costs).0, 3);
+        assert_eq!(sizing.end(0, 1, &costs, 1.0).0, 2);
+        assert_eq!(sizing.end(2, 1, &costs, 1.0).0, 3);
         sizing.sizes[Bound::Traffic.at()] = Some(10.0 * traffic.seconds);
         // One work (half) and two of the traffic (a fifth) fit.
-        assert_eq!(sizing.end(1, 1, &costs).0, 4);
-        let (end, spent) = sizing.end(0, 1, &costs);
+        assert_eq!(sizing.end(1, 1, &costs, 1.0).0, 4);
+        let (end, spent) = sizing.end(0, 1, &costs, 1.0);
         assert_eq!((end, spent.dispatches), (2, [2, 0]));
+        // Half a piece: one of the work fills it.
+        assert_eq!(sizing.end(0, 1, &costs, 0.5).0, 1);
+        assert_eq!(sizing.end(1, 1, &costs, 0.5).0, 2);
     }
 
     /// Estimates off in unlike ways, as each pace learns them: the

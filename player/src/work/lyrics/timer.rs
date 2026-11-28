@@ -128,14 +128,14 @@ impl SpeechTimer {
         path: &Path,
         steps: &mut Steps,
         (asr, voice): (Option<&Kept<GpuAsr>>, &[f32]),
-        enough: impl FnOnce(&Transcript) -> Result<(), String>,
+        enough: impl Fn(&Transcript) -> Result<(), String>,
     ) -> Result<(Transcript, Vec<Part>), String> {
         let Some(asr) = asr else {
             return steps.listen(None, voice, enough);
         };
         let name = crate::work::song_name(path);
         stages::run(&[Stage::Hearing], &name, || {
-            steps.listen(asr.usable().then_some(asr), voice, enough)
+            steps.listen(asr.usable().then_some(asr), voice, &enough)
         })
     }
 
@@ -143,7 +143,7 @@ impl SpeechTimer {
     fn timing<T>(
         &self,
         path: &Path,
-        f: impl FnOnce(Arc<dyn Acoustic + Send + Sync>) -> T,
+        mut f: impl FnMut(Arc<dyn Acoustic + Send + Sync>) -> T,
     ) -> Result<T, String> {
         if !(self.unreadable).present(MODEL_FILE, &self.models.speech_now()) {
             return Err("the speech model is not here".into());
@@ -285,7 +285,7 @@ impl Steps {
         &mut self,
         asr: Option<&Kept<GpuAsr>>,
         voice: &[f32],
-        enough: impl FnOnce(&Transcript) -> Result<(), String>,
+        enough: impl Fn(&Transcript) -> Result<(), String>,
     ) -> Result<(Transcript, Vec<Part>), String> {
         let asr = asr.ok_or("the speech recogniser does not set up here")?;
         let heard = self.hear(asr, || asr.run(|a| a.transcribe(voice)), |s| &mut s.heard)?;

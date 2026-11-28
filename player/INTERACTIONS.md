@@ -291,10 +291,18 @@ really found, as its workers tell it: never a progress they did not tell.
   A model whose footprint is not known yet (its files not there yet) runs
   alone, as does one whose footprint panics; one whose release panics is
   taken as let go: neither stops any work. A
-  minute with nothing to do lets every model go, on any card. While a
-  song is sung nothing new is loaded but for that song's own work (the
-  singer's phrases), and a job held back holds no queue. A job that
-  queues another inside its turn panics.
+  minute with nothing to do lets every model go, on any card. Karaoke
+  mode takes the card (but while a song held for Next waits for its
+  preparation): no job starts but the song sung's own light ones (the
+  singer's phrases; never the story's models, not even for the song
+  sung), a job running for another song stops at its next background
+  submission (refused, on the job's own threads too; no model set up for
+  it) and is queued again in its old place, and every model the song's
+  jobs do not need is let go; a job held back holds no queue. An analysis
+  stopped so keeps no stems file and tells no stems. Leaving the mode, a
+  job asked to stop and not stopped yet goes on, the jobs stopped run
+  again in their order, what they kept (a story's pictures) not done
+  twice. A job that queues another inside its turn panics.
   - `a_stage_runs_its_jobs_first_in_first_out_one_at_a_time`
   - `a_job_needing_two_models_runs_once_both_are_its_turn`
   - `on_a_small_card_a_model_drains_its_queue_before_the_next_takes_its_room`
@@ -303,16 +311,42 @@ really found, as its workers tell it: never a progress they did not tell.
   - `models_that_fit_stay_loaded_together`
   - `the_models_not_in_use_make_room_the_oldest_first`
   - `every_model_goes_after_a_minute_with_nothing_to_do`
-  - `singing_takes_the_gpu_first`
+  - `karaoke_mode_takes_the_card`
+  - `the_story_never_runs_while_the_mode_holds_the_card`
+  - `a_job_stopped_for_the_mode_waits_again_in_its_old_place`
   - `a_job_held_back_by_singing_holds_no_queue`
   - `a_model_whose_footprint_is_not_known_runs_alone`
   - `a_model_that_panics_stops_no_work`
-  - `while_a_song_is_sung_a_model_not_loaded_waits_for_its_end`
+  - `entering_the_mode_stops_a_running_job_and_lets_its_model_go`
+  - `a_drawing_stopped_for_the_song_sung_keeps_its_pictures` (`work::story`)
+  - `a_cut_analysis_keeps_no_stems_and_tells_none` (`work::rhythm`)
+  - `a_cut_job_has_its_next_submission_refused`,
+    `a_job_cut_sets_nothing_up_and_nothing_stands`,
+    `a_submission_dropped_is_on_the_gpu_no_more` (jodel-gpu)
   - `the_planner_lets_models_go_and_then_starts_the_jobs`
   - `a_turn_inside_a_turn_panics`
   - `the_models_register_themselves_where_they_are_made`
   - `each_network_takes_about_what_its_shapes_say` (jodel-gpu)
 
+- **P7.** The window draws what moves smoothly by itself at the cap of
+  what shows, one table (`gui::paint::cap`): the game (Karaoke mode, the
+  Transition tab while music plays, its slide too, a lane following the
+  playhead) at the display's refresh always; with no background GPU work
+  running, the Shader tab at 60 a second and anything else at the
+  refresh; with it running, everything but the game at 30. Input and a
+  press holding the pointer are drawn at the refresh always; what moves
+  calmly (the spectrum, the clock) at 30 everywhere. Background GPU work
+  keeps one piece's worth on the GPU at most while something moves and
+  gives way more only while refreshes are
+  missed with it on the GPU: its pieces shrink first, then it rests, never
+  under half the time but in the game.
+  - `the_frame_rate_is_capped_by_what_shows`,
+    `a_tick_that_missed_a_refresh_is_told` (`gui::paint`)
+  - `moving_alone_keeps_a_piece_on_the_gpu_and_rests_none`,
+    `only_refreshes_missed_while_background_work_was_on_the_gpu_starve`,
+    `a_starved_window_shrinks_the_pieces_before_any_rest`,
+    `only_where_a_dropped_frame_hurts_does_the_share_go_under_half`
+    (jodel-gpu)
 ## Karaoke
 
 - **K1.** Karaoke mode exists only fullscreen. On the Karaoke tab, as in
@@ -1206,7 +1240,8 @@ really found, as its workers tell it: never a progress they did not tell.
   (out of the queue, or other lyrics of it settled: the same lyrics told
   settled again, as every track change has them, change nothing) is
   given up before its turns and between its pictures, what is drawn
-  kept; nothing new is loaded while a song is sung. As a song plays, its
+  kept; nothing runs while Karaoke mode holds the card (a drawing stopped
+  there keeps its pictures, P6). As a song plays, its
   look (its plan's) is the song's at once, and its story is made ready
   for the game's backdrop from what was kept only while that backdrop
   shows (on the processor alone; at once if it is finished while the
@@ -1365,8 +1400,9 @@ really found, as its workers tell it: never a progress they did not tell.
   the limiter). While something on the tab moves by itself (a meter lit,
   falling or its tick or clip lamp to go out, the LIMIT lamp, a head's
   automation playing, the microphone's strip listening) the window draws
-  30 frames a second; while a cap glides or a fader is dragged, every
-  refresh; otherwise it rests as on any tab. A strip's meter is on its
+  30 frames a second, a cap gliding too (the window's cap for the tab);
+  while a fader is dragged, every refresh; otherwise it rests as on any
+  tab. A strip's meter is on its
   fader's ruler, so its marks read both.
   - `the_faders_are_set_on_the_mixer_and_again_on_a_new_one`
   - `a_meter_rises_at_once_and_falls_at_its_rate`

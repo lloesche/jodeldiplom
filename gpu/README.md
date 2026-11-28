@@ -349,31 +349,55 @@ Background work gives way to the window: `GpuSeparator::background()` (a
 separator of its own, so the analyses never wait for the stems of the
 track playing nor hold them up; the shared one where a second does not
 fit), `GpuNetwork`, `GpuSpeech`, `GpuAsr`, Gemma and klein. The window
-tells the pace of each tick (`pace::tick(late, smooth)`): whether it
-came late, and whether something on it moves smoothly. While something
-moves, and while the window is starved of the GPU, background work
-keeps to a share of the time: one submission on the GPU at most (it
-waits for each before it makes the next, the next recorded meanwhile, so
-a frame never queues behind several) and a rest after each, so the GPU
-is idle the rest of the time for the window's frames and the
-compositor's. The share starts at 50 %, each late tick past the fourth
-of a second (while background work ran: a model's weights going up
-included) cuts it by 40 % (to 10 % at least), and a second of ticks on
-time gives back 5 points (to 75 % at most). A tick is late a quarter of
-its interval past it: on the M4 Max the window's main thread waited in
-`nextDrawable` for most of its time while stories were made, and iced
-gets and presents the frames, so that wait is not timed itself; it shows
-as the next tick coming late (`gui::paint`'s `Lateness`: the refresh's
-interval the shortest gap between refresh ticks lately, a timer's its
-own). Four late ticks within a second are a starved window (a starved
-one's ticks are nearly all late; the 5080's few late ones, while a model
-loads, come one or two at a time), and background work keeps to the
-share until ten seconds after the last late tick (so it does not flap).
-Where the ticks come on time, as on the 5080 (the system shares its GPU
-between the window and the work), nothing is given way for lateness and
-the work runs at full speed (giving way there regardless cost klein
-10–25 % and Gemma's steps a fifth, and bought nothing). Otherwise
-background work runs flat out. A model's weights go up the same way
+tells the pace of each tick (`pace::tick(Tick)`): whether it missed a
+refresh, how long after the tick before it came, whether something on it
+moves at a frame rate, and whether a dropped frame hurts there (the
+transition while music plays). It gives way in three steps, the cheapest
+first. While something moves, background work keeps one piece's worth on
+the GPU at most: submissions of half a piece, the next made while the last
+runs, so a frame queues behind one piece at most and the GPU never waits
+for the processor (waiting for each before making the next, as the pace
+did while anything moved, cost klein 5 to 39 % on the 5080 beside other
+agents' builds: each wait's wake-up left the GPU idle); no rests. While
+the window is starved, two missed refreshes within a second, each while a
+background submission was on the GPU or was made or found done within
+that frame (a model's weights going up included), its pieces shrink
+(a miss behind a submission more than twice its piece is told but not
+counted: that is one dispatch, or one batch of weights, no pace splits,
+and neither smaller pieces nor rests would shorten it; on the 5080 the
+first picture's dispatches and the uploads of 60 ms were all the misses,
+and counting them rested klein 27 to 80 % longer),
+from 5 ms by 40 % a step to 1.5 ms. Only once they are the smallest does
+it keep one submission on the GPU at most (each waited for before the
+next is made, the next recorded meanwhile) and rest after each, keeping to
+a share of the time that falls
+by 40 % a step: to 50 % at least, 10 % where a dropped frame hurts.
+Five seconds after the last starving, each second of ticks on time gives
+a step back (the share first, then the pieces). A tick misses a refresh
+when it comes a whole interval late (three quarters of one more than due,
+for the timers' jitter): on the M4 Max the window's main thread waited in
+`nextDrawable` while stories were made, and iced gets and presents the
+frames, so that wait is not timed itself; it shows as the next tick coming
+late (`gui::paint`'s `Lateness`: the refresh's interval the shortest gap
+between refresh ticks lately, a timer's its own). A tick a quarter late,
+as the pace counted before, is no frame anyone sees dropped: counting
+those, the Shader tab's 7 to 14 a second on the M4 Max held background
+work at 10 to 40 % of the time, and the fan spun down. Elsewhere
+background work runs flat out. A background job can be stopped between
+two submissions (`pace::Cut`: Karaoke mode taking the card,
+`player/src/work/stages`): its next submission is refused
+(`pace::INTERRUPTED`), and so is one of a thread the job started, which
+takes its cut along (`Cut::current`; the stems' masks and the beat
+network's pieces, made on the analysis's own threads, run under it:
+`GpuSeparator::for_job`, `GpuNetwork::for_job`), and the beat network
+says so (`NetRunner::stopped`: the pieces left are not run on the
+processor instead). No model is set up for a job cut (`Kept`: refused
+before anything goes up, and that stands as no failure); a model's
+weights going up for a job not cut are never refused, so none is left
+half loaded. A submission counts as on the GPU until it is found done
+or dropped (`OnGpu`: a run that ended on an error or a refusal leaves
+none counted). Karaoke mode letting go of the card withdraws a cut not
+refused yet (`Cut::withdraw`). A model's weights go up the same way
 (`pace::Uploading`): in batches of about 5 ms of the GPU's copying (32 MB
 to start, then learned, 4 to 256 MB; a large tensor written in parts),
 each sent and waited for, a background thread's giving way between them
@@ -435,9 +459,10 @@ much longer (`docs/todo.md`).
 `GpuSeparator::shared()` never rests, and while it has work on the GPU
 background work waits before each submission (a second at most at a
 time), so one network is on the GPU at once.
-`pace::report()` says how it went (ticks late, those that found the
-window starved and how long that held it giving way, rests, time
-waited);
+`pace::report()` says how it went (refreshes missed while background
+work was on the GPU, those that found the window starved, rests, time
+waited, the share and the pieces' size now); `pace::working()` whether
+background work runs (the window caps its frames then);
 `GpuSeparator::tally()`, `GpuNetwork::tally()` and `GpuAsr::hearing()`
 what each network's GPU work cost (submissions and the processor's time
 recording them, waits for the GPU and their time, rests, time held back),

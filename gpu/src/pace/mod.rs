@@ -15,39 +15,61 @@
 //! Background work gives way to the window: the beat network, the speech
 //! models, the story's language and picture models, and
 //! [`crate::GpuSeparator::background`] (the analyses' stems, the lyrics'
-//! voice). The window tells the pace of each of its ticks ([`tick`]):
-//! whether it came late (its frame, or getting it, waited for the GPU, as
-//! Metal's `nextDrawable` does while the GPU is busy with other work) and
-//! whether something on it moves smoothly. While something moves, and
-//! until [`HOLD`] after the window was last starved of the GPU (its ticks
-//! late [`STARVING`] times within a second while background work ran),
-//! background work keeps to a share of the time ([`duty`]): it has one
-//! submission on the GPU at most, waiting for each before it makes the
-//! next, so a frame of the window never queues behind more than one, and
-//! rests after it (before its next submission, its processor work done
-//! meanwhile), so the GPU is idle for the window's frames and the
-//! compositor's. Each late tick past the [`STARVING`]th of a second cuts
-//! the share, a second of ticks on time gives some back. Where the
-//! window's ticks come on time (the 5080's: the system shares its GPU
-//! between the window and the work) nothing is given way for lateness.
-//! Otherwise background work runs flat out. The stems of the track playing
-//! ([`crate::GpuSeparator::shared`]), which have to keep up with it, never
-//! rest, and background work does not run beside them: while they have
-//! work on the GPU, it waits (at most [`LONGEST_WAIT`] at a time), so the
-//! GPU has one network on it at once, as when they shared a separator.
+//! voice). The window tells the pace of each of its ticks ([`tick`],
+//! [`Tick`]): whether it missed a refresh (it came a whole frame or more
+//! late: its frame, or getting it, waited for the GPU, as Metal's
+//! `nextDrawable` does while the GPU is busy with other work), whether
+//! something on it moves, and whether a dropped frame hurts there. It
+//! gives way in three steps, the cheapest first:
+//!
+//! 1. **While something moves** background work keeps one piece's worth
+//!    on the GPU at most: its submissions are half a piece each, the next
+//!    made while the last runs (so the GPU does not wait for the processor
+//!    between them, however busy the processor is), so a frame of the
+//!    window never queues behind more than one piece. No rests.
+//! 2. **While the window is starved** ([`STARVING`] missed refreshes
+//!    within a second, each while a background submission was on the GPU
+//!    or finished within that frame, but behind one far longer than its
+//!    piece: one dispatch no pace splits) its pieces shrink, step by step from
+//!    [`PIECE`] to [`SMALLEST`] of it (each submission's dispatches fill a
+//!    smaller share of a piece: [`cost::Sizing`]).
+//! 3. **Still starved with the smallest pieces**, it keeps to a share of
+//!    the time ([`duty`]): one submission on the GPU at most, waited for
+//!    before the next is made (that one recorded meanwhile), and a rest
+//!    after each (before its next, its processor work done meanwhile) so
+//!    the GPU is idle for the
+//!    window's frames and the compositor's: never under [`FLOOR`], but
+//!    where the window says a dropped frame hurts ([`Tick::strict`]: the
+//!    transition while music plays), down to [`LEAST`].
+//!
+//! Each missed refresh past the [`STARVING`]th of a second takes the next
+//! step down; once [`HOLD`] has gone by since the last, each second of
+//! ticks on time gives one back (the share first, then the piece). The
+//! stems of the track playing ([`crate::GpuSeparator::shared`]), which
+//! have to keep up with it, never give way, and background work does not
+//! run beside them: while they have work on the GPU, it waits (at most
+//! [`LONGEST_WAIT`] at a time), so the GPU has one network on it at once,
+//! as when they shared a separator.
+//!
+//! A background job can be stopped between two submissions ([`Cut`]): its
+//! next submission is refused ([`INTERRUPTED`]) and every one after, so
+//! the job ends at once, and whoever asked for it reads that it was
+//! ([`Cut::refused`]). A model's weights going up are never refused: a
+//! model is not left half loaded.
 //!
 //! [`background`] marks a thread whose work is background work, and
 //! [`crate::GpuSeparator::for_this_thread`] picks the background separator
 //! there. Each network keeps a [`Tally`] of what its GPU work cost so far:
 //! its submissions, the times it waited for the GPU, and how long it gave
 //! way. All of this is the process's one pace, which every network's work
-//! keeps to. The submissions themselves are made in [`submit`].
+//! keeps to ([`working`] tells the window whether background work runs).
+//! The submissions themselves are made in [`submit`].
 
 mod cost;
 mod submit;
 
-use std::cell::Cell;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -58,6 +80,8 @@ pub(crate) use submit::{dispatch, dispatch_left, finish, Ran, Track, Uploading};
 
 thread_local! {
     static BACKGROUND: Cell<bool> = const { Cell::new(false) };
+    /// The cut of the job this thread works on ([`Cut::here`]).
+    static CUT: RefCell<Option<Cut>> = const { RefCell::new(None) };
 }
 
 /// Marks the calling thread as one doing background work (see the
@@ -71,37 +95,45 @@ pub fn is_background() -> bool {
     BACKGROUND.with(Cell::get)
 }
 
-/// The share of the time background work keeps to while it gives way, at
-/// most.
-pub const MOST: f32 = 0.75;
-/// And at least.
+/// The least share of the time background work keeps to where a dropped
+/// frame hurts ([`Tick::strict`]).
 pub const LEAST: f32 = 0.1;
-/// Where it starts.
-const START: f32 = 0.5;
-/// Background work gives way this long after the window's last tick of
-/// something moving smoothly.
-const MOVING: Duration = Duration::from_millis(500);
-/// This many late ticks within a second, while background work runs,
-/// mean the window is starved of the GPU (each one past it cuts the
-/// share): a starved window's ticks are nearly all late (on the M4 Max its
-/// main thread waited for nine frames in ten), while the 5080's few late
-/// ones come one or two at a time.
-pub const STARVING: u64 = 4;
-/// And background work gives way until this long after the window was
-/// last starved, or a tick came late while it gave way: long enough that
-/// it does not flap (given way, the ticks come on time; each time it stops,
-/// the next few late ticks start it again).
-pub const HOLD: Duration = Duration::from_secs(10);
-/// Background work counts as running this long after its last submission:
-/// late ticks then say it held the window up.
-const WORKING: Duration = Duration::from_millis(250);
+/// And elsewhere.
+pub const FLOOR: f32 = 0.5;
 /// How long one submission should take on the GPU (and a picture model's
 /// dispatch at most: `image::plan`).
 pub(crate) const PIECE: Duration = Duration::from_millis(5);
+/// The smallest share of a [`PIECE`] a starved window shrinks the pieces
+/// to: about 1.5 ms.
+pub const SMALLEST: f32 = 0.3;
+/// Each step down: the piece, then the share, times this.
+const STEP: f32 = 0.6;
+/// Each step back: the share up by this, then the piece over [`STEP`].
+const BACK: f32 = 0.1;
+/// Background work keeps one submission on the GPU this long after the
+/// window's last tick of something moving.
+const MOVING: Duration = Duration::from_millis(500);
+/// This many missed refreshes within a second, while background work was
+/// on the GPU, mean the window is starved of it (it and each one past it
+/// take a step down).
+pub const STARVING: u64 = 2;
+/// Nothing is given back until this long after the window was last
+/// starved: long enough that it does not flap (given way, the ticks come
+/// on time; given back at once, the next few miss again).
+pub const HOLD: Duration = Duration::from_secs(5);
+/// Background work counts as running this long after a submission of it
+/// was made or found done: ticks on time then give some back.
+const WORKING: Duration = Duration::from_millis(250);
+/// And as working for the window ([`working`]) this long: a model loading
+/// between its uploads, or its processor work between two runs, still
+/// works.
+const BUSY: Duration = Duration::from_secs(1);
 /// The longest rest after one.
 const LONGEST_REST: Duration = Duration::from_millis(60);
 /// The longest background work waits for other work at a time.
 pub const LONGEST_WAIT: Duration = Duration::from_secs(1);
+/// Why a submission of a job that was cut was refused ([`Cut`]).
+pub const INTERRUPTED: &str = "background GPU work interrupted";
 
 /// What a network's GPU work cost so far, for traces: the difference of
 /// two ([`Tally::since`]) is what was done between them.
@@ -204,41 +236,155 @@ impl Counts {
     }
 }
 
-/// A pace that work keeps to: the window's ticks and the share of the time
-/// they leave background work, the runs of work that does not rest under
-/// way, and what the trace is told. The process has one
-/// ([`Pace::global`]); a test makes its own.
+/// A background job's way to be stopped between two of its submissions:
+/// asked ([`Cut::ask`]), the next background submission of a thread
+/// working on it ([`Cut::here`]) is refused with [`INTERRUPTED`], and
+/// every one after; [`Cut::refused`] then says the job was stopped (not
+/// failed). A job asked that makes no submission more ends as it would
+/// have; one asked and then let off ([`Cut::withdraw`]) before its next
+/// goes on. A refusal is final. A cut reaches a thread only by being handed
+/// to it: the job's own thread works under it ([`Cut::here`]), and a
+/// thread it starts takes [`Cut::current`] along.
+#[derive(Clone, Debug, Default)]
+pub struct Cut(Arc<AtomicU8>);
+
+impl Cut {
+    const ASKED: u8 = 1;
+    const REFUSED: u8 = 2;
+
+    /// Its job's next submission is refused.
+    pub fn ask(&self) {
+        let _ = self
+            .0
+            .compare_exchange(0, Cut::ASKED, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// Asked and nothing refused yet: asked no more.
+    pub fn withdraw(&self) {
+        let _ = self
+            .0
+            .compare_exchange(Cut::ASKED, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// Whether a submission of its job was refused: the job was stopped.
+    pub fn refused(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Cut::REFUSED
+    }
+
+    /// The calling thread works on its job until what this gives goes (a
+    /// thread's cut before comes back then).
+    pub fn here(&self) -> CutHere {
+        CutHere(CUT.with(|c| c.replace(Some(self.clone()))))
+    }
+
+    /// The cut the calling thread works under, for a thread it starts for
+    /// the same job.
+    pub fn current() -> Option<Cut> {
+        CUT.with(|c| c.borrow().clone())
+    }
+
+    /// Whether the calling thread's job had a submission refused: what it
+    /// does next is for nothing (a fallback to the processor, a setup
+    /// counted as failed).
+    pub fn refused_here() -> bool {
+        CUT.with(|c| c.borrow().as_ref().is_some_and(Cut::refused))
+    }
+}
+
+/// A cut point of the calling thread's job ([`Cut`]): refused, as its next
+/// background submission would be, where the job was asked to stop (the cut
+/// marked so). The GPU's runs check it before each background submission,
+/// a model before it is set up ([`crate::Kept`]); a job checks it itself
+/// between pieces of its own work that would go on without the GPU.
+pub fn checkpoint() -> Result<(), String> {
+    CUT.with(|c| {
+        let Some(cut) = c.borrow().clone() else {
+            return Ok(());
+        };
+        match (cut.0).compare_exchange(
+            Cut::ASKED,
+            Cut::REFUSED,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Err(0) => Ok(()),
+            _ => Err(INTERRUPTED.to_owned()),
+        }
+    })
+}
+
+/// A thread working on a job until it goes ([`Cut::here`]).
+pub struct CutHere(Option<Cut>);
+
+impl Drop for CutHere {
+    fn drop(&mut self) {
+        let before = self.0.take();
+        CUT.with(|c| *c.borrow_mut() = before);
+    }
+}
+
+/// A tick of the window, as it tells the pace ([`tick`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tick {
+    /// It missed a refresh: it came a whole frame or more after it was
+    /// due (getting its frame waited for the GPU), or its last frame was
+    /// not through the GPU by then.
+    pub missed: bool,
+    /// How long after the tick before it came: a background submission
+    /// finished within that held it up.
+    pub since: Duration,
+    /// Something on it moves at a frame rate.
+    pub moving: bool,
+    /// A dropped frame hurts where it is (the transition while music
+    /// plays): the share may go down to [`LEAST`].
+    pub strict: bool,
+}
+
+/// A pace that work keeps to: the window's ticks and how background work
+/// gives way to them, the runs of work that does not rest under way, and
+/// what the trace is told. The process has one ([`Pace::global`]); a test
+/// makes its own.
 #[derive(Debug)]
 pub(crate) struct Pace {
     epoch: Instant,
-    /// The window's last tick of something moving smoothly, in µs from
-    /// `epoch`, plus one (0: none yet).
+    /// The window's last tick of something moving, and of a place where a
+    /// dropped frame hurts, in µs from `epoch`, plus one (0: none yet).
     moving_at: AtomicU64,
-    /// The late ticks counted since the second they are counted in began
-    /// (the same way), and when the window was last starved: the
-    /// [`STARVING`]th late tick of a second, or a late one while it gave
-    /// way.
+    strict_at: AtomicU64,
+    /// The missed refreshes counted since the second they are counted in
+    /// began (the same way), and when the window was last starved.
     lates: AtomicU64,
     lates_from: AtomicU64,
     starved_at: AtomicU64,
-    /// Background work's last submission, the same way.
+    /// When a background submission was last made or found done, the same
+    /// way; how many are on the GPU now ([`OnGpu`]); and when the last one
+    /// far longer than its piece was found done ([`Pace::overlong`]).
     worked_at: AtomicU64,
-    /// When the share last climbed, the same way.
+    on_gpu: AtomicU32,
+    long_at: AtomicU64,
+    /// When the last step was given back, the same way.
     climbed_at: AtomicU64,
-    /// The share, as `f32` bits.
+    /// The share of the time background work keeps to (1: no rests), and
+    /// its pieces' share of a [`PIECE`], as `f32` bits.
     share: AtomicU32,
+    piece: AtomicU32,
     /// Runs of work that does not rest under way now.
     live: AtomicU32,
-    /// For the trace: late ticks while background work ran, those that
-    /// cut the share (the window starved), how long it was held giving way
-    /// for that (µs), rests taken and their total (µs), and the time
-    /// background work waited for other work (µs).
+    /// For the trace: missed refreshes while background work was on the
+    /// GPU, those that found the window starved (each a step down), rests
+    /// taken and their total (µs), and the time background work waited
+    /// for other work (µs).
     late: AtomicU64,
     starved: AtomicU64,
-    starved_for: AtomicU64,
     rests: AtomicU64,
     rested: AtomicU64,
     waited: AtomicU64,
+    /// And the misses behind a submission far longer than its piece, the
+    /// submissions made, their GPU time (µs) and the longest (µs).
+    overlong: AtomicU64,
+    submissions: AtomicU64,
+    busy: AtomicU64,
+    longest: AtomicU64,
 }
 
 impl Pace {
@@ -246,19 +392,26 @@ impl Pace {
         Pace {
             epoch: Instant::now(),
             moving_at: AtomicU64::new(0),
+            strict_at: AtomicU64::new(0),
             lates: AtomicU64::new(0),
             lates_from: AtomicU64::new(0),
             starved_at: AtomicU64::new(0),
             worked_at: AtomicU64::new(0),
+            on_gpu: AtomicU32::new(0),
+            long_at: AtomicU64::new(0),
             climbed_at: AtomicU64::new(0),
-            share: AtomicU32::new(START.to_bits()),
+            share: AtomicU32::new(1.0f32.to_bits()),
+            piece: AtomicU32::new(1.0f32.to_bits()),
             live: AtomicU32::new(0),
             late: AtomicU64::new(0),
             starved: AtomicU64::new(0),
-            starved_for: AtomicU64::new(0),
             rests: AtomicU64::new(0),
             rested: AtomicU64::new(0),
             waited: AtomicU64::new(0),
+            overlong: AtomicU64::new(0),
+            submissions: AtomicU64::new(0),
+            busy: AtomicU64::new(0),
+            longest: AtomicU64::new(0),
         }
     }
 
@@ -285,66 +438,130 @@ impl Pace {
         self.since(at).is_some_and(|d| d < long)
     }
 
-    /// The share background work keeps to while it gives way.
-    fn share(&self) -> f32 {
-        f32::from_bits(self.share.load(Ordering::Relaxed))
+    fn load(at: &AtomicU32) -> f32 {
+        f32::from_bits(at.load(Ordering::Relaxed))
     }
 
-    fn set_share(&self, d: f32) {
-        self.share
-            .store(d.clamp(LEAST, MOST).to_bits(), Ordering::Relaxed);
+    fn store(at: &AtomicU32, v: f32, least: f32) {
+        at.store(v.clamp(least, 1.0).to_bits(), Ordering::Relaxed);
     }
 
-    /// See [`tick`].
-    fn tick(&self, late: bool, smooth: bool) {
-        let now = self.now();
-        if smooth {
-            self.moving_at.store(now, Ordering::Relaxed);
-        }
-        // Late while no background work ran (the window's own work, a file
-        // being read): not what giving way would help.
-        if !self.within(&self.worked_at, WORKING) {
-            return;
-        }
-        if !late {
-            if !self.within(&self.climbed_at, Duration::from_secs(1)) {
-                self.set_share(self.share() + 0.05);
-                self.climbed_at.store(now, Ordering::Relaxed);
-            }
-            return;
-        }
-        self.late.fetch_add(1, Ordering::Relaxed);
-        if !self.within(&self.lates_from, Duration::from_secs(1)) {
-            self.lates_from.store(now, Ordering::Relaxed);
-            self.lates.store(0, Ordering::Relaxed);
-        }
-        let lates = self.lates.fetch_add(1, Ordering::Relaxed) + 1;
-        let held = self.within(&self.starved_at, HOLD);
-        if lates < STARVING && !held {
-            return;
-        }
-        // Starved: held giving way from now (the time added counted).
-        let until = |at: u64| at + HOLD.as_micros() as u64;
-        let before = match self.starved_at.swap(now, Ordering::Relaxed) {
-            0 => now,
-            at => until(at).max(now),
-        };
-        self.starved_for
-            .fetch_add(until(now) - before, Ordering::Relaxed);
-        if lates >= STARVING {
-            self.starved.fetch_add(1, Ordering::Relaxed);
-            self.set_share(self.share() * 0.6);
-            self.climbed_at.store(now, Ordering::Relaxed);
+    /// Whether a dropped frame hurts where the window is now.
+    fn strict(&self) -> bool {
+        self.within(&self.strict_at, MOVING)
+    }
+
+    /// The least share there now.
+    fn floor(&self) -> f32 {
+        if self.strict() {
+            LEAST
+        } else {
+            FLOOR
         }
     }
 
     /// See [`duty`].
     fn duty(&self) -> f32 {
-        if self.within(&self.moving_at, MOVING) || self.within(&self.starved_at, HOLD) {
-            self.share()
+        Pace::load(&self.share).max(self.floor())
+    }
+
+    /// The share of a [`PIECE`] a background submission fills now.
+    fn piece(&self) -> f32 {
+        Pace::load(&self.piece)
+    }
+
+    /// Whether background work gives way: while something moves, or while
+    /// the window is starved (its pieces halved: [`Pieces::target`]).
+    fn giving_way(&self) -> bool {
+        self.within(&self.moving_at, MOVING) || self.duty() < 1.0 || self.piece() < 1.0
+    }
+
+    /// Whether a background submission is on the GPU now, or was made or
+    /// found done within `long`.
+    fn ran_within(&self, long: Duration) -> bool {
+        let on = self.on_gpu.load(Ordering::Acquire) > 0;
+        on || self
+            .since(&self.worked_at)
+            .is_some_and(|d| d <= long.max(Duration::from_millis(1)))
+    }
+
+    /// Whether a background submission that took more than twice its piece
+    /// on the GPU (one dispatch longer than any piece) was found done within
+    /// `long`: the frame a miss is told of. Not only the last found done:
+    /// beside a long one in flight, shorter ones come and go.
+    fn overlong(&self, long: Duration) -> bool {
+        (self.since(&self.long_at)).is_some_and(|d| d <= long.max(Duration::from_millis(1)))
+    }
+
+    /// Whether a submission that took `took` on the GPU is far longer than
+    /// its piece ([`Pace::overlong`]).
+    fn is_long(&self, took: Duration) -> bool {
+        took > PIECE.mul_f32(2.0 * self.piece())
+    }
+
+    /// One step down: the pieces shrink, and once they are the smallest,
+    /// the share.
+    fn step_down(&self) {
+        let piece = self.piece();
+        if piece > SMALLEST {
+            Pace::store(&self.piece, piece * STEP, SMALLEST);
         } else {
-            1.0
+            Pace::store(&self.share, self.duty() * STEP, LEAST);
         }
+    }
+
+    /// One step back: the share, and once it is whole, the pieces.
+    fn step_back(&self) {
+        let duty = self.duty();
+        if duty < 1.0 {
+            Pace::store(&self.share, duty + BACK, LEAST);
+        } else {
+            Pace::store(&self.piece, self.piece() / STEP, SMALLEST);
+        }
+    }
+
+    /// See [`tick`].
+    fn tick(&self, t: Tick) {
+        let now = self.now();
+        if t.moving {
+            self.moving_at.store(now, Ordering::Relaxed);
+        }
+        if t.strict {
+            self.strict_at.store(now, Ordering::Relaxed);
+        }
+        if !t.missed {
+            let back = self.within(&self.worked_at, WORKING)
+                && !self.within(&self.starved_at, HOLD)
+                && !self.within(&self.climbed_at, Duration::from_secs(1));
+            if back {
+                self.step_back();
+                self.climbed_at.store(now, Ordering::Relaxed);
+            }
+            return;
+        }
+        // Missed while no background work was on the GPU (the window's own
+        // work, a file being read): not what giving way would help.
+        if !self.ran_within(t.since) {
+            return;
+        }
+        self.late.fetch_add(1, Ordering::Relaxed);
+        // Behind a submission far longer than its piece (a dispatch no pace
+        // splits, a first use far over its estimate): smaller pieces would
+        // not shorten it, nor would rests; it is cut where it is planned.
+        if self.overlong(t.since) {
+            self.overlong.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        if !self.within(&self.lates_from, Duration::from_secs(1)) {
+            self.lates_from.store(now, Ordering::Relaxed);
+            self.lates.store(0, Ordering::Relaxed);
+        }
+        if self.lates.fetch_add(1, Ordering::Relaxed) + 1 < STARVING {
+            return;
+        }
+        self.starved.fetch_add(1, Ordering::Relaxed);
+        self.starved_at.store(now, Ordering::Relaxed);
+        self.step_down();
     }
 
     /// See [`report`].
@@ -353,18 +570,57 @@ impl Pace {
         Report {
             late: self.late.swap(0, Ordering::Relaxed),
             starved: self.starved.swap(0, Ordering::Relaxed),
-            starved_for: us(&self.starved_for),
             rests: self.rests.swap(0, Ordering::Relaxed),
             rested: us(&self.rested),
             waited: us(&self.waited),
             duty: self.duty(),
+            piece: PIECE.mul_f32(self.piece()),
+            overlong: self.overlong.swap(0, Ordering::Relaxed),
+            submissions: self.submissions.swap(0, Ordering::Relaxed),
+            busy: us(&self.busy),
+            longest: us(&self.longest),
         }
     }
 
-    /// Background work just ran on the GPU (late ticks now say it held the
-    /// window up: [`tick`]).
-    fn worked(&self) {
+    /// A background submission made now: on the GPU until what this gives
+    /// is found done or dropped.
+    fn made(&'static self) -> OnGpu {
         self.worked_at.store(self.now(), Ordering::Relaxed);
+        self.on_gpu.fetch_add(1, Ordering::AcqRel);
+        self.submissions.fetch_add(1, Ordering::Relaxed);
+        OnGpu(self)
+    }
+
+    /// See [`working`].
+    fn working(&self) -> bool {
+        self.on_gpu.load(Ordering::Acquire) > 0 || self.within(&self.worked_at, BUSY)
+    }
+}
+
+/// A background submission on the GPU, counted while it lives: found done
+/// ([`OnGpu::done`]) or dropped (its run ended on an error, or refused
+/// before it was waited for), it is counted no more.
+pub(crate) struct OnGpu(&'static Pace);
+
+impl OnGpu {
+    /// Found done, having taken `took` on the GPU where that is known.
+    fn done(self, took: Option<Duration>) {
+        let p = self.0;
+        p.worked_at.store(p.now(), Ordering::Relaxed);
+        if let Some(took) = took {
+            let us = took.as_micros() as u64;
+            if p.is_long(took) {
+                p.long_at.store(p.now(), Ordering::Relaxed);
+            }
+            p.busy.fetch_add(us, Ordering::Relaxed);
+            p.longest.fetch_max(us, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for OnGpu {
+    fn drop(&mut self) {
+        self.0.on_gpu.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -385,7 +641,7 @@ impl Drop for Live {
 }
 
 /// Background work, before a submission: the rest it owes for the one
-/// before (while it still gives way), then waits while other work is on
+/// before (while it keeps to a share), then waits while other work is on
 /// the GPU (at most [`LONGEST_WAIT`]); both counted.
 fn give_way(pieces: &mut Pieces) {
     let p = pieces.pace;
@@ -410,43 +666,60 @@ fn give_way(pieces: &mut Pieces) {
     }
 }
 
-/// A tick of the window: `late`, it came a quarter of a frame or more
-/// after it was due (getting its frame waited for the GPU, or its last
-/// frame was not through the GPU yet), `smooth`, something on it moves
-/// smoothly (at the display's refresh). Background work gives way while
-/// something moves, and while the window is starved: [`STARVING`] late
-/// ticks within a second while background work runs (a model's weights
-/// going up included; a tick late while none ran says nothing), each
-/// cutting the share, and it holds that until [`HOLD`] after the last
-/// late tick. A second of ticks on time, while background work runs, gives
-/// some of the share back.
-pub fn tick(late: bool, smooth: bool) {
-    Pace::global().tick(late, smooth);
+/// A tick of the window (see the module's doc and [`Tick`]): while it
+/// moves, background work keeps one submission on the GPU at most; while
+/// it misses refreshes ([`STARVING`] within a second while background work
+/// was on the GPU) the pieces shrink, then the share; [`HOLD`] after the
+/// last, each second of ticks on time while background work runs gives a
+/// step back.
+pub fn tick(t: Tick) {
+    Pace::global().tick(t);
 }
 
-/// The share of the time background work keeps to now: [`MOST`] down to
-/// [`LEAST`] while the window moves or is starved of the GPU ([`tick`]), 1
-/// otherwise. Below 1, each of its submissions is waited for before the
-/// next is made.
+/// The share of the time background work keeps to now: 1 (no rests) but
+/// while the window is starved with the smallest pieces, down to
+/// [`FLOOR`], or [`LEAST`] where a dropped frame hurts ([`tick`]).
 pub fn duty() -> f32 {
     Pace::global().duty()
+}
+
+/// Whether background work gives way now: one piece's worth on the GPU at
+/// most (something on the window moves, or it is starved).
+pub fn giving_way() -> bool {
+    Pace::global().giving_way()
+}
+
+/// Whether background work runs on the GPU: a submission of it made or
+/// found done within the last second (a model loading, its processor's
+/// work between two runs, included). The window caps its frames then.
+pub fn working() -> bool {
+    Pace::global().working()
 }
 
 /// How background work has given way since the last call, for a trace.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Report {
-    /// The window's ticks late while it ran, those that found the window
-    /// starved (each cut its share), and how long that held it giving way.
+    /// The window's missed refreshes while it was on the GPU, and those
+    /// that found the window starved (each a step down).
     pub late: u64,
     pub starved: u64,
-    pub starved_for: Duration,
     /// Rests it took, and their total.
     pub rests: u64,
     pub rested: Duration,
     /// How long it waited for the work that does not rest.
     pub waited: Duration,
-    /// Its share of the time now.
+    /// Its share of the time now, and the GPU time its submissions fill.
     pub duty: f32,
+    pub piece: Duration,
+    /// The window's missed refreshes behind a submission far longer than
+    /// its piece (told, not counted: [`STARVING`]).
+    pub overlong: u64,
+    /// Its submissions made, the GPU time of those found done (from when
+    /// the GPU could start each to when it was found done), and the
+    /// longest of them.
+    pub submissions: u64,
+    pub busy: Duration,
+    pub longest: Duration,
 }
 
 /// [`Report`] since the last call.
@@ -468,11 +741,12 @@ fn owe(pieces: &mut Pieces, took: Duration, duty: f32) {
 }
 
 /// How large a submission is, learned per run: about [`PIECE`] of GPU
-/// time, reckoned in its dispatches' estimated costs ([`Cost`]: a norm
-/// some microseconds, a multiply's slice a piece), each kind corrected by
-/// the submissions' times ([`cost::Sizing`]); whether the work is
-/// background work, which rests, and the rest it owes; what its runs cost
-/// so far; and the pace it keeps to (the process's).
+/// time (a share of it while the window is starved), reckoned in its
+/// dispatches' estimated costs ([`Cost`]: a norm some microseconds, a
+/// multiply's slice a piece), each kind corrected by the submissions'
+/// times ([`cost::Sizing`]); whether the work is background work, which
+/// gives way, and the rest it owes; what its runs cost so far; and the
+/// pace it keeps to (the process's).
 #[derive(Clone, Debug)]
 pub(crate) struct Pieces {
     sizing: cost::Sizing,
@@ -521,6 +795,16 @@ impl Pieces {
         self.counts.tally()
     }
 
+    /// Before a run's submission: background work refused where its job
+    /// was cut ([`Cut`]), then it gives way ([`give_way`]).
+    fn admit(&mut self) -> Result<(), String> {
+        if self.rests {
+            checkpoint()?;
+        }
+        self.before();
+        Ok(())
+    }
+
     /// Before a submission: background work gives way ([`give_way`]).
     fn before(&mut self) {
         if self.rests {
@@ -528,23 +812,36 @@ impl Pieces {
         }
     }
 
-    /// After one that took `took`: background work counts as running, and
-    /// owes the rest that keeps it to its share now ([`owe`]).
+    /// A submission made: background work's, counted on the GPU while what
+    /// this gives lives ([`OnGpu`]); none for other work.
+    fn made(&self) -> Option<OnGpu> {
+        self.rests.then(|| self.pace.made())
+    }
+
+    /// After one that took `took`: background work owes the rest that
+    /// keeps it to its share now ([`owe`]).
     fn after(&mut self, took: Duration) {
         if self.rests {
-            self.pace.worked();
             let duty = self.pace.duty();
             owe(self, took, duty);
         }
     }
 
-    /// The share it keeps to now: background work's, 1 for work that does
-    /// not rest.
-    fn duty(&self) -> f32 {
-        if self.rests {
-            self.pace.duty()
-        } else {
-            1.0
+    /// Whether it keeps one submission on the GPU at most now, each waited
+    /// for before the next is made: background work while it rests (its
+    /// share under 1); never other work.
+    fn single(&self) -> bool {
+        self.rests && self.pace.duty() < 1.0
+    }
+
+    /// The share of a [`PIECE`] its submissions fill now: background
+    /// work's ([`Pace::piece`]), halved while it gives way (two in flight
+    /// are a piece's worth); the whole of it for other work.
+    fn target(&self) -> f32 {
+        match (self.rests, self.pace.giving_way()) {
+            (true, true) => self.pace.piece() / 2.0,
+            (true, false) => self.pace.piece(),
+            (false, _) => 1.0,
         }
     }
 }
@@ -586,148 +883,4 @@ impl Paces {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `pieces` on a pace of their own, so that no other test's work (nor
-    /// the window's ticks) moves it, its clock started a while ago (so
-    /// that "long ago" is on it).
-    pub(super) fn alone(pieces: Pieces) -> (&'static Pace, Pieces) {
-        let mut pace = Pace::new();
-        pace.epoch -= Duration::from_secs(60);
-        let pace: &'static Pace = Box::leak(Box::new(pace));
-        (pace, Pieces { pace, ..pieces })
-    }
-
-    /// Late ticks while no background work runs, or fewer than
-    /// [`STARVING`] in a second, give nothing way; that many while it runs
-    /// cut the share and hold background work to it, as while something
-    /// moves; a late tick while it gives way holds it longer, and [`HOLD`]
-    /// after the last it runs flat out again. The trace is told.
-    #[test]
-    fn background_work_gives_way_to_a_window_starved_of_the_gpu() {
-        let (p, _) = alone(Pieces::resting());
-        let ago = |d: Duration| p.now() - d.as_micros() as u64;
-        assert_eq!(p.duty(), 1.0, "ticks on time");
-        for _ in 0..2 * STARVING {
-            p.tick(true, false);
-        }
-        assert_eq!(p.duty(), 1.0, "no background work ran");
-        p.worked();
-        for _ in 1..STARVING {
-            p.tick(true, false);
-        }
-        assert_eq!(p.duty(), 1.0, "fewer than STARVING: hiccups");
-        // As many more, but in the next second: still hiccups.
-        p.lates_from
-            .store(ago(Duration::from_secs(2)), Ordering::Relaxed);
-        for _ in 1..STARVING {
-            p.tick(true, false);
-        }
-        assert_eq!(p.duty(), 1.0);
-        p.tick(true, false);
-        assert!((p.duty() - START * 0.6).abs() < 1e-6, "{}", p.duty());
-        // Each late tick past it cuts again, down to the least.
-        for _ in 0..20 {
-            p.tick(true, false);
-        }
-        assert_eq!(p.duty(), LEAST);
-        // Given way, a late tick alone holds it: it does not flap.
-        p.starved_at.store(ago(HOLD / 2), Ordering::Relaxed);
-        p.lates_from.store(ago(HOLD / 2), Ordering::Relaxed);
-        p.tick(true, false);
-        assert!(
-            p.within(&p.starved_at, Duration::from_secs(1)),
-            "held from now"
-        );
-        p.starved_at
-            .store(ago(HOLD - Duration::from_secs(1)), Ordering::Relaxed);
-        assert_eq!(p.duty(), LEAST);
-        p.starved_at
-            .store(ago(HOLD + Duration::from_secs(1)), Ordering::Relaxed);
-        assert_eq!(p.duty(), 1.0, "HOLD after the last late tick");
-        let report = p.report();
-        assert_eq!(report.late, (STARVING - 1) * 2 + 1 + 20 + 1);
-        assert_eq!(report.starved, 21);
-        assert!(report.starved_for >= HOLD, "{report:?}");
-    }
-
-    #[test]
-    fn the_share_falls_on_late_ticks_and_climbs_back() {
-        let (p, mut pieces) = alone(Pieces::resting());
-        p.set_share(0.5);
-        // No background work: late ticks change nothing.
-        p.tick(true, true);
-        assert_eq!(p.share(), 0.5);
-        // With it: a few late ticks in a second cut the share, down to the
-        // least.
-        p.worked();
-        for _ in 0..STARVING {
-            p.tick(true, true);
-        }
-        assert!((p.share() - 0.3).abs() < 1e-6, "{}", p.share());
-        for _ in 0..20 {
-            p.tick(true, true);
-        }
-        assert_eq!(p.share(), LEAST);
-        // Something moves: background work keeps to the share.
-        assert_eq!(p.duty(), LEAST);
-        // A tick on time, with no change for a second, gives some back.
-        p.climbed_at.store(0, Ordering::Relaxed);
-        p.tick(false, true);
-        assert!(p.share() > LEAST);
-        // The rest owed keeps to the share: about 0.85 / 0.15 of the work,
-        // taken before the next submission.
-        owe(&mut pieces, Duration::from_millis(4), p.duty());
-        let started = Instant::now();
-        pieces.before();
-        let rested = started.elapsed();
-        assert!(rested >= Duration::from_millis(12), "{rested:?}");
-        let tally = pieces.counts().tally();
-        assert_eq!(tally.rests, 1);
-        assert!(tally.rested >= Duration::from_millis(12), "{tally:?}");
-        // Taken once.
-        let started = Instant::now();
-        pieces.before();
-        assert!(started.elapsed() < Duration::from_millis(10));
-        // While nothing moves and the window is not starved, none.
-        owe(&mut pieces, Duration::from_millis(20), p.duty());
-        p.moving_at.store(0, Ordering::Relaxed);
-        p.starved_at.store(0, Ordering::Relaxed);
-        assert_eq!(p.duty(), 1.0);
-        let started = Instant::now();
-        pieces.before();
-        assert!(started.elapsed() < Duration::from_millis(10));
-        assert_eq!(pieces.counts().tally().rests, 1);
-        // What the trace is told: the late ticks and the rest.
-        let report = p.report();
-        assert_eq!((report.late, report.rests), (STARVING + 20, 1));
-    }
-
-    /// Background work waits while work that does not rest is under way,
-    /// and goes on once it ends.
-    #[test]
-    fn background_work_waits_for_the_work_that_does_not_rest() {
-        let (pace, mut pieces) = alone(Pieces::resting());
-        let started = Instant::now();
-        pieces.before();
-        assert!(
-            started.elapsed() < Duration::from_millis(50),
-            "nothing to wait for"
-        );
-        let live = Live::start(pace);
-        let ended = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(80));
-            drop(live);
-        });
-        let started = Instant::now();
-        pieces.before();
-        let waited = started.elapsed();
-        ended.join().unwrap();
-        assert!(waited >= Duration::from_millis(60), "{waited:?}");
-        assert!(waited < LONGEST_WAIT, "{waited:?}");
-        let held = pieces.counts().tally().held;
-        assert!(held >= Duration::from_millis(60), "{held:?}");
-        assert_eq!(pace.live.load(Ordering::Acquire), 0);
-    }
-}
+mod tests;

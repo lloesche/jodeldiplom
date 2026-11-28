@@ -18,13 +18,16 @@
 //! another recipe is analysed afresh.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jodel_dsp::FULL_SCALE;
 use jodel_gpu::GpuSeparator;
 use jodel_playback::{Resampler, Source, StereoFeed};
+use jodel_rhythm::parts::Parts;
 use jodel_rhythm::stems::{PartsBuilder, Separator, Splitter};
 use jodel_rhythm::waveform::{Lane, LaneBuilder, Melody, Waveform};
 use jodel_rhythm::{Analysis, Analyzer, Evidence, Method, SAMPLE_RATE};
@@ -137,6 +140,126 @@ impl VoiceFeed {
 /// longer track's decoding waits (about 100 MB at most).
 const STEMS_BEHIND: usize = 300;
 
+/// What the analysis's stems thread is sent: a second of stereo, or that
+/// the file was decoded whole.
+enum Fed {
+    Stereo(Vec<f32>, Vec<f32>),
+    End,
+}
+
+/// What the stems thread gives once the whole file came: the parts, the
+/// voice's melody, and how long the separation took.
+type Separated = Result<(Parts, Option<Melody>, Duration), String>;
+
+/// The analysis's stems thread ([`Feeding::start`]) as it is fed: its
+/// stereo sent, and its end told once the file was decoded whole
+/// ([`Feeding::end`]). Dropped before that (an early return: an error, the
+/// job cut), the thread is told to stop (what it was sent and has not
+/// separated yet left alone) and joined there: no stems file kept, nothing
+/// told, no GPU work past the job's turn.
+struct Feeding {
+    tx: Option<SyncSender<Fed>>,
+    worker: Option<JoinHandle<Separated>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Feeding {
+    /// The stems thread started: `gpu` separates what it is sent, under
+    /// the calling thread's cut (a background thread where that is one),
+    /// each chunk told to `report` with the stems' waveforms so far (the
+    /// song `lane_frames` long in the waveform's frames); once the whole
+    /// file came, the stems are kept by `writer` (none: not kept) and told.
+    /// At each second it takes, it stops where its job was cut
+    /// ([`jodel_gpu::pace::checkpoint`]), or where it was told to.
+    fn start(
+        gpu: &'static GpuSeparator,
+        mut writer: Option<crate::store::stems::Keeping>,
+        (report, lane_frames): (Option<Report>, Option<usize>),
+    ) -> Feeding {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Fed>(STEMS_BEHIND);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let background = jodel_gpu::pace::is_background();
+        let cut = jodel_gpu::pace::Cut::current();
+        let worker = thread::spawn(move || -> Separated {
+            if background {
+                jodel_gpu::pace::background();
+            }
+            let _here = cut.as_ref().map(jodel_gpu::pace::Cut::here);
+            let began = Instant::now();
+            let mut splitter = Splitter::overlapped(gpu.for_job());
+            let mut parts = PartsBuilder::new();
+            let mut voice = VoiceFeed::new();
+            let mut take = |b: &jodel_rhythm::stems::StemBlock| {
+                parts.take(b);
+                voice.take(b);
+                if let Some(w) = writer.as_mut() {
+                    if w.push(b.stems).is_err() {
+                        writer = None;
+                    }
+                }
+                // Each chunk: the stems' waveforms so far, as they are.
+                if let (Some(report), Some(frames)) = (&report, lane_frames) {
+                    let so_far = crate::core::prep::Separating::of(parts.lanes(), frames);
+                    report(Heard::Separating(Arc::new(so_far)));
+                }
+            };
+            // Kept and told only once the whole file came: an analysis that
+            // ended before (an error, its job cut) keeps nothing.
+            loop {
+                jodel_gpu::pace::checkpoint()?;
+                if stopped.load(Ordering::Acquire) {
+                    return Err("told to stop".into());
+                }
+                match rx.recv() {
+                    Ok(Fed::Stereo(left, right)) => splitter.push(&left, &right, &mut take)?,
+                    Ok(Fed::End) => break,
+                    Err(_) => return Err("fed no more".into()),
+                }
+            }
+            splitter.finish(&mut take)?;
+            if let Some(w) = writer {
+                let _ = w.finish();
+            }
+            if let Some(report) = &report {
+                report(Heard::Stems);
+            }
+            Ok((parts.finish(), voice.melody(), began.elapsed()))
+        });
+        Feeding {
+            tx: Some(tx),
+            worker: Some(worker),
+            stop,
+        }
+    }
+
+    /// A second of stereo for it (none where it stopped: it says why when
+    /// joined).
+    fn send(&self, left: Vec<f32>, right: Vec<f32>) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Fed::Stereo(left, right));
+        }
+    }
+
+    /// The file was decoded whole: told so; the thread, to be joined.
+    fn end(mut self) -> Option<JoinHandle<Separated>> {
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(Fed::End);
+        }
+        self.worker.take()
+    }
+}
+
+impl Drop for Feeding {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.tx.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 /// Decodes `path` and gathers what `recipe` hears in it, before the
 /// analysis decides on the beat.
 pub fn listen_file(path: &Path, recipe: &RhythmRecipe) -> Result<Listened, String> {
@@ -183,7 +306,9 @@ pub fn listen_reporting(
         return listen_now(path, recipe, keep, report);
     }
     let name = crate::work::song_name(path);
-    stages::run(&needs, &name, || listen_now(path, recipe, keep, report))
+    stages::run(&needs, &name, || {
+        listen_now(path, recipe, keep.clone(), report.clone())
+    })
 }
 
 /// The background separator and the beat network, registered for their
@@ -238,8 +363,9 @@ fn listen_now(
         .then(jodel_gpu::GpuNetwork::shared)
         .flatten();
     let network_before = network.map(|n| (n, n.tally()));
+    // Under the job's cut, on whatever thread the analysis runs it.
     if let Some(network) = network {
-        analyzer.run_network_on(network);
+        analyzer.run_network_on(network.for_job());
     }
     let mut mix = LaneBuilder::new(SAMPLE_RATE);
     // The stems in a thread of their own, fed a second of stereo at a
@@ -247,74 +373,35 @@ fn listen_now(
     let gpu = separator(recipe);
     let separator_name = gpu.map(|g| g.name());
     let stems_before = gpu.map(|g| (g, g.tally()));
-    let background = jodel_gpu::pace::is_background();
-    if background && gpu.is_some_and(GpuSeparator::plays) {
+    if jodel_gpu::pace::is_background() && gpu.is_some_and(GpuSeparator::plays) {
         crate::trace::note(format_args!(
             "beats: the background separator does not fit; {}'s stems on the track playing's, beside the GPU's stages",
             path.display()
         ));
     }
-    let stems_report = report.clone();
     let stems = gpu.map(|gpu| {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<(Vec<f32>, Vec<f32>)>(STEMS_BEHIND);
         // The stems' audio into their file as they come (a file that cannot
         // be written is left out: they are separated live then); what
         // wants them meanwhile waits for it.
-        let mut writer = keep
+        let writer = keep
             .as_deref()
             .and_then(|to| crate::store::stems::Keeping::create(to, path, rate, &gpu.name()));
-        let worker = thread::spawn(move || {
-            if background {
-                jodel_gpu::pace::background();
-            }
-            let began = Instant::now();
-            let mut splitter = Splitter::overlapped(gpu);
-            let mut parts = PartsBuilder::new();
-            let mut voice = VoiceFeed::new();
-            let mut take = |b: &jodel_rhythm::stems::StemBlock| {
-                parts.take(b);
-                voice.take(b);
-                if let Some(w) = writer.as_mut() {
-                    if w.push(b.stems).is_err() {
-                        writer = None;
-                    }
-                }
-                // Each chunk: the stems' waveforms so far, as they are.
-                if let (Some(report), Some(frames)) = (&stems_report, lane_frames) {
-                    let so_far = crate::core::prep::Separating::of(parts.lanes(), frames);
-                    report(Heard::Separating(Arc::new(so_far)));
-                }
-            };
-            for (left, right) in rx {
-                splitter.push(&left, &right, &mut take)?;
-            }
-            splitter.finish(&mut take)?;
-            if let Some(w) = writer {
-                let _ = w.finish();
-            }
-            if let Some(report) = &stems_report {
-                report(Heard::Stems);
-            }
-            let parts = parts.finish();
-            let melody = voice.melody();
-            Ok::<_, String>((parts, melody, began.elapsed()))
-        });
-        (StereoFeed::new(rate), tx, worker)
+        let feeding = Feeding::start(gpu, writer, (report.clone(), lane_frames));
+        (StereoFeed::new(rate), feeding)
     });
-    let (mut feed, stems_tx, stems_worker) = match stems {
-        Some((feed, tx, worker)) => (Some(feed), Some(tx), Some(worker)),
-        None => (None, None, None),
-    };
-    // A worker that stopped (on an error) says why when joined.
+    let (mut feed, feeding) = stems.unzip();
     let mut put = |left, right| {
-        if let Some(tx) = &stems_tx {
-            let _ = tx.send((left, right));
+        if let Some(feeding) = &feeding {
+            feeding.send(left, right);
         }
     };
     let (mut block, mut mono, mut out, mut samples) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let scale = 1.0 / (FULL_SCALE * channels as f64);
     loop {
+        // Stopped for the song sung (a stems' submission refused): at once,
+        // not decoded on for nothing.
+        jodel_gpu::pace::checkpoint()?;
         block.clear();
         let frames = source
             .read_unquantized(&mut block)
@@ -367,7 +454,7 @@ fn listen_now(
     if let Some(feed) = feed {
         feed.finish(&mut put);
     }
-    drop(stems_tx);
+    let stems_worker = feeding.and_then(Feeding::end);
     if let Some(r) = to_key.as_mut().filter(|_| for_key.len() < key_most) {
         key_out.clear();
         r.finish_f64(&mut key_out);
@@ -787,6 +874,60 @@ mod tests {
             .map(|i| if i % (rate / 2) < 200 { 12_000 } else { 0 })
             .collect();
         fs::write(path, jodel_dsp::wav::pcm16(rate as u32, 1, &samples)).unwrap();
+    }
+
+    /// An analysis cut for the song sung in the middle of its stems (as the
+    /// first chunk is told) keeps no stems file and tells no stems: its
+    /// stems thread stops at its next second, the rest it was sent left
+    /// alone (on the playing separator too, which no cut refuses). Skipped
+    /// (with a note) where there is no usable GPU.
+    #[test]
+    fn a_cut_analysis_keeps_no_stems_and_tells_none() {
+        if GpuSeparator::for_this_thread().is_none() {
+            eprintln!("no usable GPU: skipped");
+            return;
+        }
+        let dir = jodel_testkit::TempDir::new("rhythm-cut");
+        let song = dir.join("song.wav");
+        clicks_wav(&song, 30);
+        let keep = dir.join("stems");
+        fs::create_dir_all(&keep).unwrap();
+        let recipe = RhythmRecipe {
+            methods: vec![Method::Flux],
+            stems: true,
+        };
+        let cut = jodel_gpu::pace::Cut::default();
+        let stems_told = Arc::new(AtomicBool::new(false));
+        let report: Report = {
+            let (told, cut) = (Arc::clone(&stems_told), cut.clone());
+            Arc::new(move |heard| match heard {
+                Heard::Separating(_) => cut.ask(),
+                Heard::Stems => told.store(true, Ordering::SeqCst),
+                _ => {}
+            })
+        };
+        {
+            let _here = cut.here();
+            let _ = listen_now(&song, &recipe, Some(keep.clone()), Some(report));
+        }
+        assert!(cut.refused(), "cut in the middle");
+        assert!(!stems_told.load(Ordering::SeqCst), "no stems told");
+        let files = walkdir(&keep);
+        assert!(files.is_empty(), "{files:?}");
+    }
+
+    /// Every file under `dir`.
+    fn walkdir(dir: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.extend(walkdir(&path));
+            } else {
+                found.push(path);
+            }
+        }
+        found
     }
 
     /// A file in the cache is answered at once, even while another is

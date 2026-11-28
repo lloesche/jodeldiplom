@@ -220,8 +220,8 @@ pub struct App {
     session: SessionKeeper,
     /// A move of the data folder, for the settings' row.
     moving: MoveView,
-    /// A song being sung, as the GPU's stages are told
-    /// ([`crate::work::stages::sing`]).
+    /// Karaoke mode holding the GPU's card, as its stages are told
+    /// ([`crate::work::stages::sing`], [`core::karaoke::holds_the_card`]).
     singing: Option<crate::work::stages::Singing<'static>>,
 }
 
@@ -589,10 +589,10 @@ impl App {
     fn follow(&mut self) {
         self.session.note(&self.state, self.clock.now());
         self.mic_turn();
-        // Singing takes the GPU first.
-        let singing = core::karaoke::singing(&self.state);
-        if singing != self.singing.is_some() {
-            self.singing = singing.then(crate::work::stages::sing);
+        // Karaoke mode takes the card.
+        let holds = core::karaoke::holds_the_card(&self.state);
+        if holds != self.singing.is_some() {
+            self.singing = holds.then(crate::work::stages::sing);
         }
         // The delays changed: kept beside the settings at once.
         if std::mem::take(&mut self.state.karaoke.lag.changed) {

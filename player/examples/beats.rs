@@ -744,7 +744,7 @@ fn write_stems(file: &Path, dir: &Path) -> Result<String, String> {
             }
         }
     };
-    let mut splitter = Splitter::overlapped(gpu);
+    let mut splitter = Splitter::overlapped(std::sync::Arc::new(gpu));
     let mut split_error = None;
     let mut put = |left: Vec<f32>, right: Vec<f32>| {
         if split_error.is_none() {

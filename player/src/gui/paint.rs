@@ -54,9 +54,11 @@ enum Due {
 /// `nextDrawable`, which waits while the GPU is busy with other work) and
 /// presents it on the thread that ticks, inside its own loop, so that wait
 /// cannot be timed here; it shows as the next tick coming late, a refresh
-/// tick and a timer's alike. A tick a quarter of its interval or more past
-/// it is late (the pace starts giving way only on several close together:
-/// [`jodel_gpu::pace::tick`]): the refresh's interval is the shortest gap
+/// tick and a timer's alike. A tick a whole interval past it (three
+/// quarters of one, for the timers' jitter) missed a refresh: a frame
+/// anyone could see was dropped (the pace gives way only on several close
+/// together: [`jodel_gpu::pace::tick`]); one a little late is no matter.
+/// The refresh's interval is the shortest gap
 /// between refresh ticks lately, [`SHORTEST`] at least (it creeps up a
 /// hundredth a tick, so another display's slower refresh, or a 120 Hz one
 /// drawn at 60, is taken in within a second or two), a timer's is its own.
@@ -85,7 +87,7 @@ impl Lateness {
         }
     }
 
-    /// A tick at `at`, due as `due`: whether it came late.
+    /// A tick at `at`, due as `due`: whether it missed a refresh.
     fn tick(&mut self, at: Instant, due: Due) -> bool {
         let drew = std::mem::take(&mut self.drew);
         let before = self.last.replace((at, due));
@@ -108,9 +110,50 @@ impl Lateness {
                 r
             }
         };
-        // Late, unless the window's own frame left it less than a quarter of
-        // the interval.
-        drew + interval / 4 < interval && gap >= interval + interval / 4
+        // Missed, unless the window's own frame left it less than a quarter
+        // of the interval.
+        drew + interval / 4 < interval && gap >= interval + interval * 3 / 4
+    }
+}
+
+/// What the window shows, as far as its frame rate goes ([`cap`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Showing {
+    /// The game, where a dropped frame shows: Karaoke mode, the Transition
+    /// tab while music plays (its slide too), a lane following the
+    /// playhead while it does (the Karaoke tab's voice lane). Background
+    /// GPU work gives way strictly there ([`jodel_gpu::pace::Tick::strict`]).
+    Game,
+    /// The Shader tab's picture.
+    Shader,
+    /// Anything else (the queue, the prep view, the browser, the Mixer
+    /// tab, the lyrics editor).
+    #[default]
+    Other,
+}
+
+/// How often what moves smoothly by itself (the Shader tab's picture, a
+/// pan gliding, the lyrics editor's playhead, a cap gliding on the Mixer
+/// tab) is drawn: by what shows, and whether background GPU work runs
+/// (`busy`: [`jodel_gpu::pace::working`]). One table, with input and what
+/// moves calmly beside it ([`Paint::plan`]):
+///
+/// | What | GPU idle | background work on it |
+/// |---|---|---|
+/// | input, a press holding the pointer | the refresh | the refresh |
+/// | the game ([`Showing::Game`]) | the refresh | the refresh |
+/// | the Shader tab | 60 a second | 30 |
+/// | anything else, moving smoothly | the refresh | 30 |
+/// | anything, moving calmly (the spectrum, the clock) | 30 | 30 |
+///
+/// Input comes in short bursts (typing, a drag, a scroll): drawn at the
+/// refresh wherever it is.
+pub fn cap(showing: Showing, busy: bool) -> Pace {
+    match (showing, busy) {
+        (Showing::Game, _) => Pace::Refresh,
+        (_, true) => Pace::Every(CALM),
+        (Showing::Shader, false) => Pace::Every(FRAME),
+        (Showing::Other, false) => Pace::Refresh,
     }
 }
 
@@ -135,11 +178,12 @@ pub enum Draw {
     Whole,
 }
 
-/// A tick's decision.
+/// A tick's decision, and what it was made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub pace: Pace,
     pub draw: Draw,
+    pub showing: Showing,
 }
 
 /// How the window stands, for [`Paint::plan`].
@@ -156,6 +200,11 @@ pub struct Seen {
     /// What the stage draws moves by itself
     /// ([`super::stage_view::StageView::moving`]), whatever else does.
     pub pictures_moving: bool,
+    /// A press holds the pointer (a drag): what follows it goes at the
+    /// refresh.
+    pub grabbed: bool,
+    /// Background GPU work runs ([`jodel_gpu::pace::working`]).
+    pub busy: bool,
 }
 
 /// What moves at a tick, for [`Paint::plan`]'s decision.
@@ -173,6 +222,8 @@ struct Moves {
     gliding: bool,
     /// Something is due within the rest's tick.
     due_soon: bool,
+    /// What shows, for its frame rate's cap ([`cap`]).
+    showing: Showing,
 }
 
 /// Where a frame is drawn: the window's size in pixels, its scale
@@ -182,6 +233,21 @@ pub struct Place {
     pub size: (u32, u32),
     pub scale: f32,
     pub points: iced::Size,
+}
+
+/// What `app` shows, for its frame rate's cap ([`cap`]).
+fn showing(app: &App) -> Showing {
+    use crate::core::{Screen, Side};
+    let state = &app.state;
+    let playing = state.playing.state == jodel_playback::PlayState::Playing;
+    let transition = state.screen == Screen::Main && state.side == Side::Transition;
+    if crate::core::karaoke::in_mode(state) || app.layer_moves() || (transition && playing) {
+        Showing::Game
+    } else if crate::core::shader_tab::shows(state) {
+        Showing::Shader
+    } else {
+        Showing::Other
+    }
 }
 
 /// The frames' state.
@@ -214,6 +280,9 @@ pub struct Paint {
     lateness: Lateness,
     late: bool,
     paced_by: Option<Pace>,
+    /// When the last tick came, and how long after the one before it.
+    ticked_at: Option<Instant>,
+    since: Duration,
 }
 
 impl Paint {
@@ -233,13 +302,17 @@ impl Paint {
             lateness: Lateness::new(),
             late: false,
             paced_by: None,
+            ticked_at: None,
+            since: Duration::ZERO,
         }
     }
 
     /// A tick at `at`, the rest's (`rest`) or one the plan paced: whether
-    /// it came late ([`Lateness`]), told to background GPU work with its
-    /// frame ([`Paint::draw`]).
+    /// it missed a refresh ([`Lateness`]), and how long after the tick before
+    /// it came, told to background GPU work with its frame ([`Paint::draw`]).
     pub fn ticked(&mut self, at: Instant, rest: bool) {
+        let before = self.ticked_at.replace(at);
+        self.since = before.map_or(Duration::ZERO, |b| at.saturating_duration_since(b));
         let due = match (rest, self.paced_by) {
             (false, Some(Pace::Refresh)) => Due::Refresh,
             (false, Some(Pace::Every(every))) => Due::Every(every),
@@ -264,11 +337,15 @@ impl Paint {
             due_soon: state
                 .due()
                 .is_some_and(|due| due.saturating_sub(app.now_ms()) < REST.as_millis() as u64),
+            showing: showing(app),
         };
         self.decide(moves, seen, at)
     }
 
-    /// [`Paint::plan`]'s decision for what `moves` at the tick `at`.
+    /// [`Paint::plan`]'s decision for what `moves` at the tick `at`: input
+    /// and what follows the pointer at the refresh, what moves smoothly by
+    /// itself at the cap of what shows ([`cap`]), what moves calmly at the
+    /// calm rate.
     fn decide(&self, moves: Moves, seen: Seen, at: Instant) -> Plan {
         let Moves {
             smooth,
@@ -277,8 +354,10 @@ impl Paint {
             ..
         } = moves;
         let moving = moves.moving || seen.pictures_moving;
-        let pace = if self.dirty || smooth || layer || gliding {
+        let pace = if self.dirty || seen.grabbed {
             Pace::Refresh
+        } else if smooth || layer || gliding {
+            cap(moves.showing, seen.busy)
         } else if moving {
             Pace::Every(CALM)
         } else if moves.due_soon {
@@ -307,7 +386,11 @@ impl Paint {
         } else {
             Draw::Nothing
         };
-        Plan { pace, draw }
+        Plan {
+            pace,
+            draw,
+            showing: moves.showing,
+        }
     }
 
     /// Whether a calm frame is due at the tick `at`: [`CALM`] after the
@@ -320,10 +403,12 @@ impl Paint {
 
     /// Draws what `plan` says, for the tick at `at`, `heard` seconds into
     /// the track. Background GPU work is told of each tick
-    /// ([`jodel_gpu::pace::tick`]): whether it came late ([`Lateness`], or
-    /// in Karaoke mode the stage's last frame not through the GPU yet),
-    /// and whether what moves (no input in it) is drawn at the display's
-    /// refresh; it gives way while that moves, or the ticks come late.
+    /// ([`jodel_gpu::pace::tick`]): whether it missed a refresh
+    /// ([`Lateness`], or in Karaoke mode the stage's last frame not through
+    /// the GPU yet), whether what moves (no input in it) is drawn at a frame
+    /// rate, and whether a dropped frame hurts (the plan's for the game:
+    /// [`Showing::Game`]); it gives way while that moves, the more
+    /// the more refreshes are missed.
     pub fn draw(
         &mut self,
         plan: Plan,
@@ -334,8 +419,17 @@ impl Paint {
     ) {
         self.paced_by = Some(plan.pace);
         let draw = plan.draw;
+        let strict = plan.showing == Showing::Game;
+        let missed = std::mem::take(&mut self.late);
+        let since = self.since;
+        let tick = |missed, moving| jodel_gpu::pace::Tick {
+            missed,
+            since,
+            moving,
+            strict,
+        };
         if draw == Draw::Nothing {
-            jodel_gpu::pace::tick(std::mem::take(&mut self.late), false);
+            jodel_gpu::pace::tick(tick(missed, false));
             return;
         }
         let paced = !self.dirty;
@@ -368,12 +462,12 @@ impl Paint {
         } else {
             (false, Duration::ZERO)
         };
-        let smooth = paced && plan.pace == Pace::Refresh;
-        let tick_late = std::mem::take(&mut self.late);
-        jodel_gpu::pace::tick(tick_late || (smooth && late), smooth);
+        let moving = paced && plan.pace != Pace::Every(REST);
+        let missed = missed || (moving && late);
+        jodel_gpu::pace::tick(tick(missed, moving));
         let drew = started.elapsed();
         self.lateness.drew = drew;
-        self.frames.frame(gap, late, drew, handed, &what);
+        self.frames.frame(gap, missed, drew, handed, &what);
     }
 
     /// The whole frame: what the core keeps of the window's size, the
@@ -477,11 +571,11 @@ mod tests {
             .count()
     }
 
-    /// A tick a quarter of its interval or more late is told, at 60 Hz and
-    /// at 120 Hz; one on time, the ticks starting again after a pause or
-    /// after the rest's tick, are not.
+    /// A tick that missed a refresh (a whole interval late) is told, at
+    /// 60 Hz and at 120 Hz; one a little late, one on time, the ticks
+    /// starting again after a pause or after the rest's tick, are not.
     #[test]
-    fn a_tick_a_quarter_of_a_frame_late_is_told() {
+    fn a_tick_that_missed_a_refresh_is_told() {
         for hz in [60.0, 120.0] {
             let frame = Duration::from_secs_f64(1.0 / hz);
             let mut l = Lateness::new();
@@ -490,7 +584,7 @@ mod tests {
             at += frame / 5;
             assert!(!l.tick(at, Due::Refresh), "{hz} Hz, a fifth late");
             at += frame + frame / 3;
-            assert!(l.tick(at, Due::Refresh), "{hz} Hz, a third late");
+            assert!(!l.tick(at, Due::Refresh), "{hz} Hz, a third late");
             at += 2 * frame;
             assert!(l.tick(at, Due::Refresh), "{hz} Hz, a frame missed");
             at += REST;
@@ -502,7 +596,7 @@ mod tests {
     }
 
     /// Calm ticks after ticks at the refresh are on time at their own
-    /// interval, and late past it.
+    /// interval, and missed a whole one past it.
     #[test]
     fn calm_ticks_are_late_only_past_their_own_interval() {
         let frame = Duration::from_secs_f64(1.0 / 60.0);
@@ -511,7 +605,8 @@ mod tests {
         assert_eq!(late_ticks(&mut l, &mut at, (60, frame), Due::Refresh), 0);
         let calm = Due::Every(CALM);
         assert_eq!(late_ticks(&mut l, &mut at, (60, CALM), calm), 0);
-        assert_eq!(late_ticks(&mut l, &mut at, (5, CALM * 3 / 2), calm), 5);
+        assert_eq!(late_ticks(&mut l, &mut at, (5, CALM * 3 / 2), calm), 0);
+        assert_eq!(late_ticks(&mut l, &mut at, (5, CALM * 2), calm), 5);
     }
 
     /// A burst of ticks 4 ms apart (going fullscreen) does not make the
@@ -564,6 +659,8 @@ mod tests {
             gliding: false,
             stage: true,
             pictures_moving: false,
+            grabbed: false,
+            busy: false,
         }
     }
 
@@ -579,6 +676,7 @@ mod tests {
         let rest = Plan {
             pace: Pace::Every(REST),
             draw: Draw::Nothing,
+            showing: Showing::Other,
         };
         for k in 1..20 {
             let at = t0 + REST * k;
@@ -591,7 +689,8 @@ mod tests {
             plan,
             Plan {
                 pace: Pace::Every(REST),
-                draw: Draw::Whole
+                draw: Draw::Whole,
+                showing: Showing::Other,
             }
         );
     }
@@ -612,14 +711,16 @@ mod tests {
                 plan,
                 Plan {
                     pace: Pace::Every(REST),
-                    draw: Draw::Nothing
+                    draw: Draw::Nothing,
+                    showing: Showing::Other,
                 }
             );
         }
     }
 
     /// The Mixer tab keeps its pace while something on it moves: a cap
-    /// gliding or a fader dragged at the refresh; its meters lit (a
+    /// gliding or a fader dragged (the pointer held) at the refresh (30 a
+    /// second while background GPU work runs: [`cap`]); its meters lit (a
     /// track playing, a peak falling, the microphone listened to) at the
     /// calm rate, each calm frame whole.
     #[test]
@@ -634,12 +735,22 @@ mod tests {
             ..Moves::default()
         };
         assert_eq!(paint.decide(gliding, still(), at).pace, Pace::Refresh);
-        // A fader dragged moves smoothly ([`crate::app::App::smooth`]).
+        let busy = Seen {
+            busy: true,
+            ..still()
+        };
+        assert_eq!(paint.decide(gliding, busy, at).pace, Pace::Every(CALM));
+        // A fader dragged moves smoothly ([`crate::app::App::smooth`]),
+        // the pointer held.
         let dragged = Moves {
             smooth: true,
             ..Moves::default()
         };
-        assert_eq!(paint.decide(dragged, still(), at).pace, Pace::Refresh);
+        let held = Seen {
+            grabbed: true,
+            ..still()
+        };
+        assert_eq!(paint.decide(dragged, held, at).pace, Pace::Refresh);
         let lit = Moves {
             moving: true,
             ..Moves::default()
@@ -648,7 +759,8 @@ mod tests {
             paint.decide(lit, still(), at),
             Plan {
                 pace: Pace::Every(CALM),
-                draw: Draw::Whole
+                draw: Draw::Whole,
+                showing: Showing::Other,
             }
         );
         // Between two calm frames, nothing.
@@ -671,6 +783,7 @@ mod tests {
             layer: true,
             gliding: true,
             due_soon: true,
+            showing: Showing::Game,
         };
         let at = Instant::now();
         let covered = Seen {
@@ -683,7 +796,8 @@ mod tests {
             plan,
             Plan {
                 pace: Pace::Refresh,
-                draw: Draw::Nothing
+                draw: Draw::Nothing,
+                showing: Showing::Game,
             }
         );
     }
@@ -707,7 +821,8 @@ mod tests {
             plan,
             Plan {
                 pace: Pace::Every(CALM),
-                draw: Draw::Whole
+                draw: Draw::Whole,
+                showing: Showing::Other,
             }
         );
         let plan = paint.decide(Moves::default(), seen(false), at);
@@ -715,7 +830,8 @@ mod tests {
             plan,
             Plan {
                 pace: Pace::Every(REST),
-                draw: Draw::Nothing
+                draw: Draw::Nothing,
+                showing: Showing::Other,
             }
         );
     }
@@ -733,5 +849,80 @@ mod tests {
         assert!(paint.calm_due(t0 + CALM - Duration::from_millis(2)));
         assert!(!paint.calm_due(t0 + Duration::from_micros(16_667)));
         assert!(paint.calm_due(t0 + Duration::from_micros(33_333)));
+    }
+
+    /// What moves smoothly by itself is drawn at the cap of what shows: the
+    /// game at the refresh, background work or not; the Shader tab at 60 a
+    /// second; anything else at the refresh; all but the game at 30 while
+    /// background work runs. Input and a press holding the pointer at the
+    /// refresh always; what moves calmly (the spectrum) at 30 everywhere. The
+    /// plan says what it was made for: background work gives way strictly for
+    /// the game.
+    #[test]
+    fn the_frame_rate_is_capped_by_what_shows() {
+        let mut paint = Paint::new();
+        paint.dirty = false;
+        let at = Instant::now();
+        let table = [
+            (Showing::Game, false, Pace::Refresh),
+            (Showing::Game, true, Pace::Refresh),
+            (Showing::Shader, false, Pace::Every(FRAME)),
+            (Showing::Shader, true, Pace::Every(CALM)),
+            (Showing::Other, false, Pace::Refresh),
+            (Showing::Other, true, Pace::Every(CALM)),
+        ];
+        for (showing, busy, want) in table {
+            let smooth = Moves {
+                smooth: true,
+                showing,
+                ..Moves::default()
+            };
+            let seen = Seen { busy, ..still() };
+            let plan = paint.decide(smooth, seen, at);
+            assert_eq!(
+                (plan.pace, plan.draw),
+                (want, Draw::Whole),
+                "{showing:?} {busy}"
+            );
+            assert_eq!(plan.showing, showing);
+            let grabbed = Seen {
+                grabbed: true,
+                ..seen
+            };
+            assert_eq!(
+                paint
+                    .decide(
+                        Moves {
+                            showing,
+                            ..Moves::default()
+                        },
+                        grabbed,
+                        at
+                    )
+                    .pace,
+                Pace::Refresh
+            );
+            paint.dirty = true;
+            assert_eq!(
+                paint
+                    .decide(
+                        Moves {
+                            showing,
+                            ..Moves::default()
+                        },
+                        seen,
+                        at
+                    )
+                    .pace,
+                Pace::Refresh
+            );
+            paint.dirty = false;
+            let calm = Moves {
+                moving: true,
+                showing,
+                ..Moves::default()
+            };
+            assert_eq!(paint.decide(calm, seen, at).pace, Pace::Every(CALM));
+        }
     }
 }

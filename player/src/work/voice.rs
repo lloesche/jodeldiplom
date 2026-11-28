@@ -87,7 +87,7 @@ fn separate_now(path: &Path, mix: bool) -> Result<(Vec<f32>, Vec<f32>), String> 
         usize::from(source.info().channels).max(1),
     );
     let mut feed = StereoFeed::new(rate);
-    let mut splitter = Splitter::overlapped(gpu);
+    let mut splitter = Splitter::overlapped(gpu.for_job());
     let mut voice: Vec<f64> = Vec::new();
     let mut whole: Vec<f64> = Vec::new();
     let mut take = |b: &StemBlock| {
@@ -114,6 +114,8 @@ fn separate_now(path: &Path, mix: bool) -> Result<(Vec<f32>, Vec<f32>), String> 
     };
     let mut block = Vec::new();
     loop {
+        // Stopped for the song sung: at once ([`jodel_gpu::pace::checkpoint`]).
+        jodel_gpu::pace::checkpoint()?;
         block.clear();
         let frames = source
             .read_unquantized(&mut block)

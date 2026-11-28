@@ -169,6 +169,9 @@ impl Painter for Paints<'_> {
         (width, height): (usize, usize),
         refs: &[Reference],
     ) -> Result<Picture, String> {
+        // As the image model's first submission would be: refused where the
+        // job was stopped for the song sung.
+        jodel_gpu::pace::checkpoint()?;
         let sizes = refs.iter().map(|r| (r.width, r.height));
         assert!(sizes.into_iter().all(|s| s == (REFERENCE, REFERENCE)));
         self.0.did(paint((width, height), refs.len()));
@@ -633,6 +636,43 @@ fn a_song_no_longer_wanted_is_given_up_between_its_pictures() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), DRAWN);
     assert_eq!(round_of(&song, &fakes, &places, &out), paths);
     assert_eq!(fakes.painted(), pictures_of(&good()));
+}
+
+/// A story's drawing stopped for the song sung (Karaoke mode taking the
+/// card: its next picture's first submission refused) keeps the pictures
+/// it drew, waits while the mode holds the card, and once it lets go draws
+/// only the rest, none twice; the song is made.
+#[test]
+fn a_drawing_stopped_for_the_song_sung_keeps_its_pictures() {
+    let (_dir, places, paths, _) = setting("stopped", 1);
+    let fakes = Fakes::new();
+    let (go, gate) = std::sync::mpsc::channel();
+    const DRAWN: usize = 2;
+    *fakes.gate.lock().unwrap() = Some((DRAWN, gate));
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    let guard = Instant::now() + Duration::from_secs(20);
+    let made = std::thread::scope(|s| {
+        let round = s.spawn(|| round_of(&song, &fakes, &places, &out));
+        while fakes.painted() < DRAWN {
+            assert!(Instant::now() < guard, "never painted {DRAWN}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let singing = fakes.stages().sing();
+        go.send(()).unwrap();
+        while fakes.stages().queued(Stage::StoryDraw) == 0 {
+            assert!(Instant::now() < guard, "never queued again");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(fakes.painted(), DRAWN, "nothing drawn while sung");
+        let folder = folder(&places, &paths[0]);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), DRAWN, "kept");
+        drop(singing);
+        round.join().unwrap()
+    });
+    assert_eq!(made, paths);
+    assert_eq!(fakes.painted(), pictures_of(&good()), "none drawn twice");
+    assert!(of(&told(&rx), &paths[0]).iter().any(|n| n == "story"));
 }
 
 /// No models to run (no GPU): nothing kept, the song told ready as not

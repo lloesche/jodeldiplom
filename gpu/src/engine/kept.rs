@@ -2,7 +2,10 @@
 //! needed, and set up again when its device is lost (a driver reset, a
 //! GPU unplugged or switched) or after it was let go. A setup that failed
 //! stands a while ([`Retrying`]: 30 s at first, doubled after each failure
-//! up to half an hour); the next use after that tries again. It is a
+//! up to half an hour); the next use after that tries again. A job cut
+//! ([`crate::pace::Cut`]) sets nothing up: it is refused before the setup
+//! starts (nothing uploaded), and a setup stopped so did not fail and does
+//! not stand. It is a
 //! [`Resident`]: what it takes on the GPU is said before it is set up (its
 //! footprint, worked out from its shapes once they can be read; until
 //! then [`UNKNOWN`]), and a scheduler may let it go.
@@ -12,6 +15,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use super::retrying::{Retrying, RETRY};
+use crate::pace::Cut;
 use crate::{Footprint, Resident, Turned};
 
 /// The footprint of a network whose shapes cannot be read yet (its files
@@ -100,7 +104,8 @@ impl<T: OnDevice> Kept<T> {
 
     /// Sets the network up where it is not, or where its device was lost;
     /// a failed setup stands a while: `retry`, doubled after each failure
-    /// in a row ([`Retrying`]).
+    /// in a row ([`Retrying`]). Not for a job cut: refused before anything
+    /// goes up ([`crate::pace::checkpoint`]).
     fn ready(&self, slot: &mut Retrying<Turned<T>>) -> Result<(), String> {
         if slot.on.as_ref().is_some_and(|on| on.lost()) {
             slot.on = None;
@@ -108,12 +113,20 @@ impl<T: OnDevice> Kept<T> {
         if slot.on.is_some() {
             return Ok(());
         }
+        crate::pace::checkpoint()?;
         self.up.store(false, Ordering::Release);
-        slot.ready(self.retry, || {
-            let (on, name) = (self.set_up)()?;
-            let _ = self.name.set(name);
-            Ok(Turned::new(on))
-        })?;
+        let set = slot
+            .ready(self.retry, || {
+                let (on, name) = (self.set_up)()?;
+                let _ = self.name.set(name);
+                Ok(Turned::new(on))
+            })
+            .map(|_| ());
+        if set.is_err() && Cut::refused_here() {
+            // Stopped by its job's cut, not failed: set up at the next use.
+            slot.forgive();
+        }
+        set?;
         self.up.store(true, Ordering::Release);
         Ok(())
     }
@@ -331,6 +344,24 @@ mod tests {
         assert_eq!(kept.footprint(), footprint);
         known.store(false, Ordering::SeqCst);
         assert_eq!(kept.footprint(), footprint, "kept once known");
+    }
+
+    /// A job cut sets nothing up (nothing uploaded for it), and nothing
+    /// stands for it: the next use sets it up at once.
+    #[test]
+    fn a_job_cut_sets_nothing_up_and_nothing_stands() {
+        let (kept, setups, _) = fake(RETRY, Arc::new(AtomicBool::new(false)));
+        let cut = crate::pace::Cut::default();
+        {
+            let _here = cut.here();
+            cut.ask();
+            let refused = Err(crate::pace::INTERRUPTED.to_owned());
+            assert_eq!(kept.run(|_| Ok(())), refused);
+            assert!(cut.refused());
+        }
+        assert_eq!(setups.load(Ordering::SeqCst), 0, "nothing set up");
+        assert_eq!(kept.run(|_| Ok(3)), Ok(3), "set up at once");
+        assert_eq!(setups.load(Ordering::SeqCst), 1);
     }
 
     #[test]

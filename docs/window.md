@@ -82,24 +82,33 @@ read the numbers.
 One decision a tick (`gui::paint::Paint::plan`): how often the ticks come
 and what is drawn now.
 
-- **At the display's refresh** while something moves smoothly (a lane
-  following the playhead, a fader gliding, Karaoke mode). The tick comes
-  from inside each redraw (`gui::pacer`: a widget round everything that
-  sends it before the redraw is drawn and asks for the next), so the
-  frame shown is the one ticked for it. iced's own frame subscription
-  hands the redraw on after it, which on a 60 Hz display missed every
-  other refresh. Two ticks are at least 4 ms apart: redraws that do not
-  wait for the display (a window going in or out of fullscreen) came
-  thousands a second.
+- **At the display's refresh** while input comes or a press holds the
+  pointer (always: short bursts), and while something moves smoothly by
+  itself (a lane following the playhead, a pan gliding, Karaoke mode);
+  that last, while background GPU work runs (`jodel_gpu::pace::working`),
+  only in the game (Karaoke mode, the Transition tab while music plays, a
+  lane following the playhead). The tick comes from inside each redraw
+  (`gui::pacer`: a widget round everything that sends it before the redraw
+  is drawn and asks for the next), so the frame shown is the one ticked
+  for it. iced's own frame subscription hands the redraw on after it,
+  which on a 60 Hz display missed every other refresh. Two ticks are at
+  least 4 ms apart: redraws that do not wait for the display (a window
+  going in or out of fullscreen) came thousands a second.
+- **At most the cap of what shows** (`gui::paint::cap`, one table): the
+  Shader tab at 60 a second, and what moves by itself outside the game at
+  30 while background GPU work runs. Only the game needs every refresh;
+  the GPU time the rest would take goes to the work.
 - **30 a second** while only the spectrum and the clock move.
 - **Four a second at rest** (`REST`), whatever else: the engine's and the
   workers' news taken in, what is due done.
 - **Nothing** while the window is covered: when the refresh's ticks stop
   coming, the window draws nothing until they come again.
 
-Background GPU work gives way while the window draws at the refresh, and
-while its ticks come late, the window starved of the GPU
-(`jodel_gpu::pace::tick`).
+Background GPU work keeps one piece's worth on the GPU at most while
+something moves, and gives way more (smaller pieces, then rests) while
+the ticks miss refreshes, the window starved of the GPU
+(`jodel_gpu::pace::tick`). In Karaoke mode it does not run at all: the
+mode takes the card (`work::stages`).
 
 ## What shows
 

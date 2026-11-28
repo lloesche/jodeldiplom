@@ -266,7 +266,7 @@ pub struct Analyzer {
     frontend: Frontend,
     network: Option<NetFrontend>,
     /// Where the network's layers run, if not here ([`net::NetRunner`]).
-    runner: Option<&'static dyn net::NetRunner>,
+    runner: Option<std::sync::Arc<dyn net::NetRunner>>,
     samples: u64,
 }
 
@@ -420,7 +420,7 @@ impl Analyzer {
 
     /// Runs the network's layers on `runner` (a GPU) rather than here; a
     /// piece it fails on still runs here.
-    pub fn run_network_on(&mut self, runner: &'static dyn net::NetRunner) {
+    pub fn run_network_on(&mut self, runner: std::sync::Arc<dyn net::NetRunner>) {
         self.runner = Some(runner);
     }
 
@@ -450,7 +450,7 @@ impl Analyzer {
         let flux = self.methods.contains(&Method::Flux);
         let (logits, (cues, stems, stem_candidates), onsets, flux_candidates) =
             std::thread::scope(|s| {
-                let runner = self.runner;
+                let runner = self.runner.as_deref();
                 let network = self.network.map(|frontend| {
                     s.spawn(move || Network::shared().predict_with(&frontend.finish(), runner))
                 });

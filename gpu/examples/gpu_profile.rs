@@ -68,7 +68,7 @@ fn separate(gpu: &'static GpuSeparator, left: &[f32], right: &[f32]) -> Vec<f64>
             }
         }
     };
-    let mut splitter = Splitter::overlapped(gpu);
+    let mut splitter = Splitter::overlapped(std::sync::Arc::new(gpu));
     for (l, r) in left.chunks(1 << 16).zip(right.chunks(1 << 16)) {
         splitter.push(l, r, &mut take).unwrap();
     }

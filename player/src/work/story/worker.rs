@@ -781,7 +781,7 @@ fn turn<T, E>(
     song: &StorySong,
     stage: Stage,
     begun: Option<Story>,
-    job: impl FnOnce(&mut dyn FnMut(Story)) -> Result<T, E>,
+    mut job: impl FnMut(&mut dyn FnMut(Story)) -> Result<T, E>,
 ) -> Result<T, E> {
     let name = song_name(&song.path);
     ask.models.stages().run(&[stage], &name, || {
@@ -795,7 +795,7 @@ fn turn<T, E>(
         };
         working(true);
         let tell = &mut teller(ask.outbox, &song.path);
-        if let Some(begun) = begun {
+        if let Some(begun) = begun.clone() {
             tell(begun);
         }
         let made = job(tell);

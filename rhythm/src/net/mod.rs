@@ -48,6 +48,13 @@ pub trait NetRunner: Send + Sync {
     /// (frame-major, [`mel::BANDS`] each; at most [`PIECE_FRAMES`]), as
     /// the network here gives them.
     fn forward(&self, spect: &[f32], frames: usize) -> Result<(Vec<f32>, Vec<f32>), String>;
+
+    /// Whether its work was stopped from outside (the job it ran for was
+    /// cut): the pieces left are run nowhere, here neither, and the logits
+    /// are for nothing (whoever stopped it drops them).
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 /// The network's output for a track.
@@ -123,7 +130,8 @@ impl Network {
 
     /// The logits for a whole track's spectrogram, each piece through
     /// `runner` where there is one (a piece it fails on runs here, and the
-    /// logits say so: [`Logits::fell_back`]).
+    /// logits say so: [`Logits::fell_back`]; none more once the runner was
+    /// stopped: [`NetRunner::stopped`]).
     pub fn predict_with(&self, mel: &NetMel, runner: Option<&dyn NetRunner>) -> Logits {
         let n = mel.frames;
         let mut out = Logits {
@@ -145,6 +153,9 @@ impl Network {
         }
         // The earlier piece wins where they overlap: write the last first.
         for &start in starts.iter().rev() {
+            if runner.is_some_and(|r| r.stopped()) {
+                return out;
+            }
             let from = start.max(0) as usize;
             let to = (start + MAX_FRAMES as isize).min(n as isize) as usize;
             let left = (-start).max(0) as usize;
@@ -165,6 +176,7 @@ impl Network {
             });
             let (beat, downbeat) = match ran {
                 Some(Ok(logits)) => logits,
+                Some(Err(_)) if runner.is_some_and(|r| r.stopped()) => return out,
                 Some(Err(why)) => {
                     out.fell_back
                         .get_or_insert(FellBack {

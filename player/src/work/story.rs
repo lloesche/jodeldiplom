@@ -550,9 +550,11 @@ fn thought_ended(written: &Written) -> Result<(), Failure> {
     })
 }
 
-/// `planned` with no plan: why told.
+/// `planned` with no plan: why told (not where the plan was stopped for
+/// the song sung: it is made again later, [`crate::work::stages::run`]).
 fn failed(planned: Planned, tell: &mut dyn FnMut(Story)) -> Planned {
-    if let Err(failure) = &planned.plan {
+    let stopped = jodel_gpu::pace::Cut::refused_here();
+    if let (Err(failure), false) = (&planned.plan, stopped) {
         tell(Story::Words(format!(
             "\nNo story for this song: {}\n",
             failure.why()
@@ -624,8 +626,9 @@ impl StoryJob {
     /// Plans the song with `writer` ([`plan`]) in a context of `context`
     /// positions, its news told to `tell`, and keeps the plan, or that it
     /// has none where that is the song's for good ([`Failure::for_good`];
-    /// short of room, with that context); each turn, the follow-up and
-    /// every mending noted in the trace.
+    /// short of room, with that context), nothing where it was stopped for
+    /// the song sung; each turn, the follow-up and every mending noted in
+    /// the trace.
     pub fn run(
         &self,
         writer: &dyn Writer,
@@ -659,6 +662,11 @@ impl StoryJob {
                     (check::READ, n.trim_start())
                 });
             crate::trace::note(format_args!("story: {name}: {how} {note}"));
+        }
+        // Stopped for the song sung: nothing kept of it, planned again later.
+        if jodel_gpu::pace::Cut::refused_here() {
+            crate::trace::note(format_args!("story: {name}: stopped for the song sung"));
+            return planned.plan;
         }
         let kept = match &planned.plan {
             Ok(plan) => Kept::Plan {

@@ -645,3 +645,73 @@ tests that need no GPU (`gui::stage::gpu::groups`, `gui::particles`):
   before the ground (the iced port's K2) the normal scene's first frame timed went
   over, 4.0–4.7 ms, its pixmap step 3.1–3.3 ms, the whole pixmap sent
   over; the ground sends nothing).
+
+## Background work beside the window (November 2026)
+
+The owner's M4 Max trace, a story drawing while the Shader tab showed:
+52 to 62 frames a second with none dropped, yet the pace counted 7 to 14
+ticks "late" in every 5 s (a quarter of a frame), called the window
+starved on four in a second, cut background work's share to 10 to 40 %
+and rested 2.2 to 3.7 s of every 5 s; anything moving held it at 75 %
+besides. A portrait took 50.4 s against about 30 s alone, and the fan
+spun down. Now (`jodel_gpu::pace`):
+
+- Moving alone costs no rests: background work keeps a piece's worth on
+  the GPU (two submissions of half a piece, the next made while the last
+  runs). Waiting for each before making the next, the first try, cost
+  klein 5 to 39 % on the 5080 beside other agents' builds: each wake-up
+  left the GPU idle.
+- Only a missed refresh (a tick a whole interval late) with background
+  work on the GPU then counts, two in a second starve the window; a miss
+  behind one submission more than twice its piece (klein's first-use
+  dispatches of 24 ms, an upload batch of 60 ms) is told but not counted:
+  no pace splits it, and counting those rested klein 27 to 80 % longer
+  on the 5080.
+- Starved, the pieces shrink first (5 ms to 1.5 ms), then the share,
+  never under half but in the game (Karaoke mode, the Transition tab
+  while music plays, a lane following the playhead: a tenth there); five
+  seconds on, a step a second comes back.
+- The window caps what moves by itself by what shows, one table
+  (`gui::paint::cap`): the game at the refresh always; the Shader tab at
+  60; everything else at 30 while background work runs (the spectrum at 30
+  always, as before). Input and a press holding the pointer are drawn at
+  the refresh always: they come in short bursts. On the 5080 (143 Hz, 3840
+  × 2160) the Shader tab's frame is 1.2 to 1.7 ms of GPU on average at its
+  picture's size (`frame_cost --look heaviest --size 1920x1080 --density
+  1.5`, worst frames 2.4 to 12 ms): uncapped about 215 ms of GPU a second,
+  at 60 about 90, at 30 about 45: the cap gives the work 12 to 17 % of the
+  GPU.
+- Karaoke mode takes the card (`work::stages`): no background work runs
+  for another song, nor the story's models even for the song sung (its
+  story cannot show while it is sung), a job running stops at its next
+  submission and is queued again, every model the song sung's light jobs
+  (its stems, beats, hearing, timing) do not need is let go.
+
+The frames probe on the 5080 (`frames MODELS --told --moving` against
+the same probe told nothing, run in turn, the machine shared with other
+agents' builds), klein's picture: 3.91 / 3.72 s, 4.86 / 5.49 s, 4.88 /
+5.64 s (moving / flat out); Gemma's steps 121 tokens a second either way;
+the frames' longest latency while klein drew 24 to 26 ms both ways (its
+first-use dispatches). Before, the 5080 never starved (its few late
+frames came one or two at a time), so its numbers there were flat out's
+too.
+
+On the M4 Max (the frames probe, the window at the player's rates):
+
+| The window | klein's picture | Missed | Gemma's prompt (2,779 tokens), steps |
+|---|---|---|---|
+| nothing moving (60 a second) | 25.6 s | 0 | 6.3 s, 73 a second |
+| moving outside the game (30 a second, the cap while background work runs) | 25.4 s | 0 | 7.9 s, 61 a second |
+| the game (120 a second, strict) | 49.9 s | 278 (240 behind a dispatch far longer than its piece), the share down to 19 % | 123.5 s |
+
+main before (8e8eb59), nothing moving: 24.9 s; the owner's
+Shader tab on main, about 50 s a picture. So outside the game the work
+runs flat out beside the window, none of its frames missed. In the game
+klein's and Gemma's single dispatches (up to 51 to 61 ms on the M4 Max)
+hold a 120 Hz window up whatever the pace does: so the story's models
+never run while Karaoke mode holds the card, not even for the song sung,
+and only the song's light jobs do there.
+What going back costs after the mode, the models loaded again from the
+file cache on the 5080: the text encoder 2.2 to 2.4 s, klein's drawer
+2.4 to 2.6 s, Gemma 3.1 to 4.3 s, the depth model 0.3 to 0.9 s, the
+cut-out 1.0 to 2.2 s.

@@ -1,5 +1,5 @@
 //! A window's frames on the GPU while the story's models work: a thread
-//! stands for the window, a frame every 16.7 ms on a device of its own (a
+//! stands for the window, a frame at its rate on a device of its own (a
 //! pass over a 2560 × 1440 picture, as a window's frame), timed from its
 //! submission until the GPU has done it; meanwhile background work (as the
 //! player's story makes it: [`jodel_gpu::pace::background`]) paints a
@@ -11,25 +11,38 @@
 //! seconds, Gemma's prompt of some 3,000 tokens and its tokens a second).
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--tokens N]
+//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--moving | --game [--hz N]] [--tokens N]
 //! ```
 //!
 //! `MODELS` is the player's models folder (its `story/`: klein's
 //! transformer, autoencoder and text encoder, and Gemma's GGUF; the depth
 //! and cut-out checkpoints beside it).
-//! `--told` tells the pace of each frame, late or not, as the player's
-//! window tells it of its ticks ([`jodel_gpu::pace::tick`], nothing moving
-//! smoothly). It tests how background work answers late frames, not how
-//! the window finds them: the stand-in has no surface to get its frames
-//! from and no ticks, so its late frame is one the GPU took a quarter of a
-//! frame past its slot to do (the next frame starts that late, as a
-//! window's next tick does when getting its frame waited), where the
-//! player times the gaps between its ticks (`gui::paint`'s `Lateness`).
-//! The player's own trace (its frames' line: ticks late, those starved,
-//! the share) shows how that goes. Each part's line says how many frames
-//! came late, and in how many background work was giving way. Without
-//! `--told` the frames say nothing.
-
+//! The window draws as the player's would, and tells the pace of each
+//! frame as the player's window tells it of its ticks
+//! ([`jodel_gpu::pace::tick`]):
+//! - with neither `--moving` nor `--game`, 60 frames a second, nothing
+//!   moving: background work runs flat out;
+//! - `--moving`: something moves outside the game (the Shader tab's
+//!   picture, a glide), 30 frames a second, the window's cap while
+//!   background work runs (`gui::paint::cap`);
+//! - `--game`: the game (Karaoke mode, the Transition tab while music
+//!   plays), at the display's refresh (`--hz`, 120 by default: the M4
+//!   Max's), a dropped frame hurting there;
+//! - `--told`: each frame says whether it missed its refresh. It tests how
+//!   background work answers missed frames, not how the window finds
+//!   them: the stand-in has no surface to get its frames from and no
+//!   ticks, so its missed frame is one the GPU took longer than its slot
+//!   to do (it was not there for its refresh), where the player times the
+//!   gaps between its ticks (`gui::paint`'s `Lateness`).
+//!
+//! Each part's lines say how many frames missed their refresh and in how
+//! many background work was giving way, and how background work went then
+//! ([`jodel_gpu::pace::report`]): its submissions, their GPU time and the
+//! longest, its share of the part's time on the GPU, its rests, the
+//! misses while it ran (those behind one submission far longer than its
+//! piece apart), the times the window was starved, and its share and
+//! piece at the part's end. The player's own trace (its frames' line)
+//! tells the same.
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,8 +52,6 @@ use jodel_gpu::image::{Drawer, TextEncoder};
 use jodel_gpu::{Gemma, GpuDepth, GpuMatte, Precision};
 use jodel_tensors::SafeTensors;
 
-/// A frame's interval.
-const FRAME: Duration = Duration::from_micros(16_667);
 /// The picture a frame writes: 2560 × 1440.
 const PIXELS: u32 = 2560 * 1440;
 
@@ -152,36 +163,139 @@ impl Window {
     }
 }
 
-/// Each part's frames: their latencies, and whether background work was
-/// giving way then ([`jodel_gpu::pace::duty`] below 1).
-type Latencies = Arc<Mutex<[Vec<(Duration, bool)>; PARTS.len()]>>;
-
-/// A frame the GPU took this long to do is late: the next starts a quarter
-/// of a frame past its slot.
-const LATE: Duration = Duration::from_micros(16_667 + 16_667 / 4);
-
-/// The window's thread: a frame every [`FRAME`] until `stop`, each one's
-/// latency kept under the part `part` says; `told`: the pace is told of
-/// each late frame ([`LATE`]).
-fn window(
+/// How the window draws and tells the pace of its frames: its interval
+/// (the frame it misses its refresh past), whether it tells the pace of
+/// each miss, whether something on it moves, and whether a dropped frame
+/// hurts there.
+#[derive(Clone, Copy)]
+struct Mode {
+    every: Duration,
     told: bool,
+    moving: bool,
+    strict: bool,
+}
+
+impl Mode {
+    /// The mode the arguments ask for (see the module's doc).
+    fn of(args: &[String]) -> Mode {
+        let has = |a: &str| args.iter().any(|x| x == a);
+        let hz: f64 = args
+            .iter()
+            .position(|a| a == "--hz")
+            .map_or(120.0, |i| args[i + 1].parse().expect("a refresh rate"));
+        let (every, moving, strict) = if has("--game") {
+            (Duration::from_secs_f64(1.0 / hz), true, true)
+        } else if has("--moving") {
+            (Duration::from_secs_f64(1.0 / 30.0), true, false)
+        } else {
+            (Duration::from_secs_f64(1.0 / 60.0), false, false)
+        };
+        Mode {
+            every,
+            told: has("--told"),
+            moving,
+            strict,
+        }
+    }
+
+    /// What it is, for the first line.
+    fn name(&self) -> String {
+        let what = match (self.moving, self.strict) {
+            (true, true) => "the game",
+            (true, false) => "moving",
+            _ => "nothing moving",
+        };
+        let told = if self.told {
+            ", missed frames told"
+        } else {
+            ""
+        };
+        format!(
+            "{what}, {:.0} frames a second{told}",
+            1.0 / self.every.as_secs_f64()
+        )
+    }
+}
+
+/// A part as the window saw it: its frames' latencies (and whether
+/// background work was giving way then: [`jodel_gpu::pace::giving_way`]),
+/// how long it lasted, and how background work went in it.
+#[derive(Default)]
+struct Part {
+    frames: Vec<(Duration, bool)>,
+    wall: Duration,
+    pace: Option<jodel_gpu::pace::Report>,
+}
+
+/// Each part as the window saw it.
+type Parts = Arc<Mutex<[Part; PARTS.len()]>>;
+
+/// `report` added to what `part` has (the share and the piece the later's).
+fn add(part: &mut Part, report: jodel_gpu::pace::Report, wall: Duration) {
+    part.wall += wall;
+    part.pace = Some(match part.pace.take() {
+        None => report,
+        Some(p) => jodel_gpu::pace::Report {
+            late: p.late + report.late,
+            starved: p.starved + report.starved,
+            rests: p.rests + report.rests,
+            rested: p.rested + report.rested,
+            waited: p.waited + report.waited,
+            overlong: p.overlong + report.overlong,
+            submissions: p.submissions + report.submissions,
+            busy: p.busy + report.busy,
+            longest: p.longest.max(report.longest),
+            ..report
+        },
+    });
+}
+
+/// The window's thread: a frame at `mode`'s interval until `stop`, each
+/// one's latency kept under the part `part` says, the pace told of each
+/// as `mode` says, and how background work went in each part (the pace's
+/// report taken as the part changes).
+fn window(
+    mode: Mode,
     part: Arc<AtomicU8>,
     stop: Arc<AtomicBool>,
-) -> (std::thread::JoinHandle<()>, Latencies) {
-    let latencies: Latencies = Arc::default();
-    let kept = Arc::clone(&latencies);
+) -> (std::thread::JoinHandle<()>, Parts) {
+    let parts: Parts = Arc::default();
+    let kept = Arc::clone(&parts);
     let thread = std::thread::spawn(move || {
         let window = Window::new();
         let mut next = Instant::now();
-        while !stop.load(Ordering::Acquire) {
-            let giving = jodel_gpu::pace::duty() < 1.0;
-            let took = window.frame();
-            if told {
-                jodel_gpu::pace::tick(took >= LATE, false);
-            }
+        let mut last = next;
+        let _ = jodel_gpu::pace::report();
+        let (mut was, mut began) = (0usize, Instant::now());
+        loop {
             let at = usize::from(part.load(Ordering::Acquire));
-            kept.lock().unwrap()[at].push((took, giving));
-            next += FRAME;
+            let stopping = stop.load(Ordering::Acquire);
+            if at != was || stopping {
+                let now = Instant::now();
+                add(
+                    &mut kept.lock().unwrap()[was],
+                    jodel_gpu::pace::report(),
+                    now - began,
+                );
+                (was, began) = (at, now);
+            }
+            if stopping {
+                break;
+            }
+            let giving = jodel_gpu::pace::giving_way();
+            let took = window.frame();
+            let now = Instant::now();
+            if mode.told || mode.moving {
+                jodel_gpu::pace::tick(jodel_gpu::pace::Tick {
+                    missed: mode.told && took > mode.every,
+                    since: now - last,
+                    moving: mode.moving,
+                    strict: mode.strict,
+                });
+            }
+            last = now;
+            kept.lock().unwrap()[at].frames.push((took, giving));
+            next += mode.every;
             let now = Instant::now();
             if next > now {
                 std::thread::sleep(next - now);
@@ -190,26 +304,27 @@ fn window(
             }
         }
     });
-    (thread, latencies)
+    (thread, parts)
 }
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
 
-/// The frames' line for a part.
-fn summary(kept: Vec<(Duration, bool)>) -> String {
-    if kept.is_empty() {
+/// A part's lines: its frames (a frame the GPU took longer than `every`
+/// missed its refresh), and how background work went.
+fn summary(part: &Part, every: Duration) -> String {
+    if part.frames.is_empty() {
         return "no frames".into();
     }
-    let giving = kept.iter().filter(|f| f.1).count();
-    let mut frames: Vec<Duration> = kept.into_iter().map(|f| f.0).collect();
+    let giving = part.frames.iter().filter(|f| f.1).count();
+    let mut frames: Vec<Duration> = part.frames.iter().map(|f| f.0).collect();
     frames.sort();
     let at = |q: f64| frames[((frames.len() - 1) as f64 * q).round() as usize];
-    let late = frames.iter().filter(|&&d| d >= LATE).count();
-    format!(
+    let late = frames.iter().filter(|&&d| d > every).count();
+    let mut line = format!(
         "{} frames: latency median {:.2} ms, 95 % {:.2} ms, 99 % {:.2} ms, longest {:.2} ms; \
-         {} late; background work giving way in {}",
+         {} missed; background work giving way in {}",
         frames.len(),
         ms(at(0.5)),
         ms(at(0.95)),
@@ -217,9 +332,31 @@ fn summary(kept: Vec<(Duration, bool)>) -> String {
         ms(frames[frames.len() - 1]),
         late,
         giving
-    )
+    );
+    if let Some(p) = part.pace.filter(|p| p.submissions > 0) {
+        let wall = part.wall.as_secs_f64().max(1e-9);
+        line += &format!(
+            "\n    in {:.2} s: {} background submissions, {:.2} ms each on the GPU, the \
+             longest {:.1} ms; on the GPU {:.0} % of the time; {} rests ({:.0} ms), {:.0} ms \
+             behind the stems playing; {} missed while it ran ({} behind one far longer \
+             than its piece), {} starved; share {:.0} %, piece {:.2} ms at the end",
+            wall,
+            p.submissions,
+            ms(p.busy) / p.submissions as f64,
+            ms(p.longest),
+            100.0 * p.busy.as_secs_f64() / wall,
+            p.rests,
+            ms(p.rested),
+            ms(p.waited),
+            p.late,
+            p.overlong,
+            p.starved,
+            p.duty * 100.0,
+            ms(p.piece),
+        );
+    }
+    line
 }
-
 /// `load` run, its time told in `lines` as `what`'s load.
 fn timed<T>(lines: &mut Vec<String>, what: &str, load: impl FnOnce() -> T) -> T {
     let started = Instant::now();
@@ -235,7 +372,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = Path::new(&args[0]);
     let models = root.join("story");
-    let told = args.iter().any(|a| a == "--told");
+    let mode = Mode::of(&args);
     let tokens: usize = args
         .iter()
         .position(|a| a == "--tokens")
@@ -243,7 +380,7 @@ fn main() {
     jodel_gpu::pace::background();
     let part = Arc::new(AtomicU8::new(0));
     let stop = Arc::new(AtomicBool::new(false));
-    let (thread, latencies) = window(told, Arc::clone(&part), Arc::clone(&stop));
+    let (thread, parts) = window(mode, Arc::clone(&part), Arc::clone(&stop));
     std::thread::sleep(Duration::from_secs(2));
     let mut lines = Vec::new();
     {
@@ -327,20 +464,16 @@ fn main() {
     std::thread::sleep(Duration::from_secs(1));
     stop.store(true, Ordering::Release);
     thread.join().unwrap();
-    let all = std::mem::take(&mut *latencies.lock().unwrap());
+    let all = std::mem::take(&mut *parts.lock().unwrap());
     println!(
         "{} ({})",
         jodel_gpu::gpu_name().unwrap_or_default(),
-        if told {
-            "late frames told"
-        } else {
-            "no frame told"
-        }
+        mode.name()
     );
     for line in lines {
         println!("{line}");
     }
-    for (name, frames) in PARTS.iter().zip(all) {
-        println!("{name}: {}", summary(frames));
+    for (name, part) in PARTS.iter().zip(&all) {
+        println!("{name}: {}", summary(part, mode.every));
     }
 }

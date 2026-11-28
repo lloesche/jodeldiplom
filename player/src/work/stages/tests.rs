@@ -261,11 +261,12 @@ fn every_model_goes_after_a_minute_with_nothing_to_do() {
     assert_eq!(plan.deadline(), None, "nothing left to let go");
 }
 
-/// While a song is sung nothing new goes on the card: a model already
-/// loaded goes on with its jobs, a job for the song loads its model, any
-/// other job for a model not loaded waits for the song's end.
+/// While Karaoke mode holds the card no job but the song's starts, its
+/// model loaded or not, and every model the song's jobs do not need goes;
+/// a job for the song loads its model. Once the mode lets go, the others
+/// go in their order.
 #[test]
-fn singing_takes_the_gpu_first() {
+fn karaoke_mode_takes_the_card() {
     let (mut plan, t) = (plan(), Instant::now());
     for stage in Stage::ALL {
         plan.declare(stage, model(1));
@@ -277,9 +278,82 @@ fn singing_takes_the_gpu_first() {
     let stems = plan.queue(&[Stage::Stems], false);
     let scenes = plan.queue(&[Stage::Scenes], false);
     let shine = plan.queue(&[Stage::Hearing], true);
-    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[stems, shine], &[]));
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[shine], &[Stage::Stems]));
+    plan.done(shine, t);
+    assert_eq!(
+        step(&mut plan, SIXTEEN, t),
+        did(&[], &[Stage::Hearing]),
+        "the song's job done: its model goes too"
+    );
     plan.sing(false);
-    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[scenes], &[]));
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[stems, scenes], &[]));
+}
+
+/// While Karaoke mode holds the card the story's models never run, not
+/// even for the song sung: its light jobs do, its story waits for the
+/// mode's end, and the story's model goes meanwhile.
+#[test]
+fn the_story_never_runs_while_the_mode_holds_the_card() {
+    let (mut plan, t) = (plan(), Instant::now());
+    for stage in Stage::ALL {
+        plan.declare(stage, model(1));
+    }
+    let drawn = plan.queue(&[Stage::StoryDraw], false);
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[drawn], &[]));
+    plan.done(drawn, t);
+    plan.sing(true);
+    let story = plan.queue(&[Stage::StoryDraw], true);
+    let timing = plan.queue(&[Stage::Timing], true);
+    assert_eq!(
+        step(&mut plan, SIXTEEN, t),
+        did(&[timing], &[Stage::StoryDraw])
+    );
+    plan.done(timing, t);
+    assert!(
+        step(&mut plan, SIXTEEN, t).granted.is_empty(),
+        "not the story"
+    );
+    plan.sing(false);
+    assert_eq!(step(&mut plan, SIXTEEN, t).granted, [story]);
+}
+
+/// The song sung's story granted just before Karaoke mode takes the card,
+/// and picked up after (its cut not yet known when the mode came): it is
+/// cut all the same, at its first submission.
+#[test]
+fn the_song_s_story_granted_as_the_mode_comes_is_cut() {
+    let (stages, _, _) = stages(&[Stage::StoryDraw]);
+    let ticket = stages.lock().plan.queue(&[Stage::StoryDraw], true);
+    stages.plan_once();
+    assert!(stages.lock().started.contains(&ticket), "granted");
+    let singing = stages.sing();
+    let (turn, cut) = stages.granted(ticket, (&[Stage::StoryDraw], "the song's story"));
+    let refused = {
+        let _here = cut.here();
+        jodel_gpu::pace::checkpoint().is_err()
+    };
+    turn.end(true);
+    drop(singing);
+    assert!(refused, "the story does not run in the mode");
+}
+
+/// A job stopped for Karaoke mode waits again in its old place, before
+/// the jobs queued after it; its model goes meanwhile.
+#[test]
+fn a_job_stopped_for_the_mode_waits_again_in_its_old_place() {
+    let (mut plan, t) = (plan(), Instant::now());
+    let first = plan.queue(&[Stage::Stems], false);
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[first], &[]));
+    let second = plan.queue(&[Stage::Stems], false);
+    plan.sing(true);
+    assert_eq!(plan.others_running(), [first]);
+    plan.again(first, t);
+    assert_eq!(plan.waiting(Stage::Stems), 2);
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[], &[Stage::Stems]));
+    plan.sing(false);
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[first], &[]));
+    plan.done(first, t);
+    assert_eq!(step(&mut plan, SIXTEEN, t), did(&[second], &[]));
 }
 
 /// A fake model: its releases told on a channel with the thread that
@@ -415,13 +489,36 @@ fn the_planner_lets_models_go_and_then_starts_the_jobs() {
     assert_eq!(released.try_recv(), Ok(thread::current().id()));
 }
 
-/// While a song is sung, a job for a model not loaded waits for its end;
-/// one for the song does not.
+/// Entering Karaoke mode stops a job running for another song at its next
+/// background submission (refused: [`jodel_gpu::pace::checkpoint`]) and
+/// queues it again; its model goes; the song's own job loads its model and
+/// runs. Leaving the mode, the job stopped runs again, whole, and ends.
 #[test]
-fn while_a_song_is_sung_a_model_not_loaded_waits_for_its_end() {
-    let (stages, _, _) = stages(&[Stage::Scenes, Stage::Hearing]);
+fn entering_the_mode_stops_a_running_job_and_lets_its_model_go() {
+    let (stages, released, _) = stages(&[Stage::Scenes, Stage::Hearing]);
+    let (started_tx, started) = mpsc::channel();
+    let (go_tx, go) = mpsc::channel::<()>();
+    let other = {
+        let stages = Arc::clone(&stages);
+        thread::spawn(move || {
+            let mut runs = 0;
+            stages.run(&[Stage::Scenes], "another song's", || {
+                runs += 1;
+                started_tx.send(runs).unwrap();
+                go.recv().unwrap();
+                jodel_gpu::pace::checkpoint().map(|()| runs)
+            })
+        })
+    };
+    until_waiting(&stages, Stage::Scenes, 1);
+    stages.plan_once();
+    assert_eq!(started.recv_timeout(GUARD), Ok(1));
     let singing = stages.sing();
-    let (started, end, scenes) = job(&stages, Stage::Scenes);
+    go_tx.send(()).unwrap();
+    until_waiting(&stages, Stage::Scenes, 1);
+    stages.plan_once();
+    assert!(released.recv_timeout(GUARD).is_ok(), "its model let go");
+    assert!(!stages.loaded(Stage::Scenes));
     let shine = {
         let stages = Arc::clone(&stages);
         thread::spawn(move || {
@@ -429,17 +526,47 @@ fn while_a_song_is_sung_a_model_not_loaded_waits_for_its_end() {
             stages.run(&[Stage::Hearing], "the song's", || 7)
         })
     };
-    until_waiting(&stages, Stage::Scenes, 1);
     until_waiting(&stages, Stage::Hearing, 1);
     stages.plan_once();
     assert_eq!(shine.join().unwrap(), 7, "the song's own job");
     stages.plan_once();
-    assert!(started.recv_timeout(Duration::from_millis(50)).is_err());
+    assert!(
+        started.recv_timeout(Duration::from_millis(50)).is_err(),
+        "not while the mode holds the card"
+    );
     drop(singing);
     stages.plan_once();
-    started.recv_timeout(GUARD).unwrap();
-    end.send(()).unwrap();
-    scenes.join().unwrap();
+    assert_eq!(started.recv_timeout(GUARD), Ok(2), "run again");
+    go_tx.send(()).unwrap();
+    assert_eq!(other.join().unwrap(), Ok(2));
+}
+
+/// Leaving Karaoke mode before a job asked to stop made its next
+/// submission lets it go on: it runs once, and what it gives is kept.
+#[test]
+fn leaving_the_mode_lets_a_job_asked_to_stop_go_on() {
+    let (stages, _, _) = stages(&[Stage::Scenes]);
+    let (started_tx, started) = mpsc::channel();
+    let (go_tx, go) = mpsc::channel::<()>();
+    let other = {
+        let stages = Arc::clone(&stages);
+        thread::spawn(move || {
+            let mut runs = 0;
+            stages.run(&[Stage::Scenes], "another song's", || {
+                runs += 1;
+                started_tx.send(runs).unwrap();
+                go.recv().unwrap();
+                jodel_gpu::pace::checkpoint().map(|()| runs)
+            })
+        })
+    };
+    until_waiting(&stages, Stage::Scenes, 1);
+    stages.plan_once();
+    assert_eq!(started.recv_timeout(GUARD), Ok(1));
+    drop(stages.sing());
+    go_tx.send(()).unwrap();
+    assert_eq!(other.join().unwrap(), Ok(1), "its result kept");
+    assert!(started.try_recv().is_err(), "run once");
 }
 
 /// A turn inside a turn panics rather than wait for ever; the outer turn

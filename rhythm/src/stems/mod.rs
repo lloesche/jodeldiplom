@@ -126,6 +126,17 @@ pub trait Separator: Send + Sync {
     fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String>;
 }
 
+/// A separator lent (a process's, kept for good) is one.
+impl<S: Separator + ?Sized> Separator for &S {
+    fn name(&self) -> String {
+        (**self).name()
+    }
+
+    fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
+        (**self).masks(frames, stft)
+    }
+}
+
 /// The network on the processor: the reference, and slow (several minutes
 /// for a track).
 pub struct CpuSeparator {
@@ -302,7 +313,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(separator: &'static dyn Separator) -> Worker {
+    fn start(separator: std::sync::Arc<dyn Separator>) -> Worker {
         let (to, jobs) = std::sync::mpsc::sync_channel::<(usize, Vec<f32>)>(2);
         let (done, from) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -346,6 +357,14 @@ impl Drop for Worker {
     }
 }
 
+/// Where a [`Splitter`]'s separator makes the masks.
+enum Runs<'a> {
+    /// On the caller's thread, a chunk at a time.
+    Here(&'a dyn Separator),
+    /// On a thread of its own ([`Splitter::overlapped`]).
+    Worker(Worker),
+}
+
 /// A chunk on the separator's thread: where it starts, and its transform.
 struct InFlight {
     start: usize,
@@ -361,8 +380,7 @@ struct InFlight {
 /// one before turned back meanwhile: the same stems, sooner, but each
 /// handed on only once the next chunk is in (or at [`Splitter::finish`]).
 pub struct Splitter<'a> {
-    separator: &'a dyn Separator,
-    worker: Option<Worker>,
+    runs: Runs<'a>,
     /// The chunk whose masks the worker is making.
     in_flight: Option<InFlight>,
     fade: Vec<f32>,
@@ -381,9 +399,13 @@ pub struct Splitter<'a> {
 impl<'a> Splitter<'a> {
     /// A splitter running `separator`, a chunk at a time.
     pub fn new(separator: &'a dyn Separator) -> Splitter<'a> {
+        Splitter::running(Runs::Here(separator))
+    }
+
+    /// A splitter whose masks are made as `runs` says.
+    fn running(runs: Runs<'a>) -> Splitter<'a> {
         Splitter {
-            separator,
-            worker: None,
+            runs,
             in_flight: None,
             fade: fade(),
             input: Default::default(),
@@ -445,11 +467,15 @@ impl<'a> Splitter<'a> {
         let (left, right) = (piece(&self.input[0]), piece(&self.input[1]));
         self.next += STEP;
         let (chunk, packed) = forward(&left, &right);
-        let Some(worker) = &self.worker else {
-            let masks = self.separator.masks(chunk.frames, &packed)?;
-            let stems = inverse(&chunk, &masks)?;
-            self.add(start, &stems);
-            return Ok(());
+        let worker = match &self.runs {
+            Runs::Here(separator) => {
+                let separator: &dyn Separator = *separator;
+                let masks = separator.masks(chunk.frames, &packed)?;
+                let stems = inverse(&chunk, &masks)?;
+                self.add(start, &stems);
+                return Ok(());
+            }
+            Runs::Worker(worker) => worker,
         };
         // This one goes to the worker first, so it starts on it as soon as
         // the one before is done; that one is turned back meanwhile.
@@ -465,7 +491,7 @@ impl<'a> Splitter<'a> {
 
     /// Adds in the chunk on the worker, if any.
     fn land(&mut self) -> Result<(), String> {
-        if let (Some(worker), Some(last)) = (&self.worker, self.in_flight.take()) {
+        if let (Runs::Worker(worker), Some(last)) = (&self.runs, self.in_flight.take()) {
             let masks = worker.receive()?;
             let stems = inverse(&last.chunk, &masks)?;
             self.add(last.start, &stems);
@@ -535,11 +561,8 @@ impl Splitter<'static> {
     /// A splitter whose `separator` makes a chunk's masks on a thread of
     /// its own while the next chunk is transformed and the one before
     /// turned back (see [`Splitter`]).
-    pub fn overlapped(separator: &'static dyn Separator) -> Splitter<'static> {
-        Splitter {
-            worker: Some(Worker::start(separator)),
-            ..Splitter::new(separator)
-        }
+    pub fn overlapped(separator: std::sync::Arc<dyn Separator>) -> Splitter<'static> {
+        Splitter::running(Runs::Worker(Worker::start(separator)))
     }
 }
 
@@ -936,7 +959,7 @@ mod tests {
             got
         };
         let one_by_one = run(Splitter::new(&SEPARATOR));
-        let overlapped = run(Splitter::overlapped(&SEPARATOR));
+        let overlapped = run(Splitter::overlapped(std::sync::Arc::new(&SEPARATOR)));
         assert_eq!(one_by_one[0].len(), n);
         assert!(one_by_one == overlapped);
     }

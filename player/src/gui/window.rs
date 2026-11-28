@@ -605,6 +605,8 @@ impl Gui {
             gliding: self.caps.moving(),
             stage: self.stage.gpu(),
             pictures_moving: self.stage.moving(),
+            grabbed: self.pointer.grabbed(),
+            busy: jodel_gpu::pace::working(),
         }
     }
 

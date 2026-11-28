@@ -556,6 +556,36 @@ impl Separator for GpuSeparator {
     }
 }
 
+impl GpuSeparator {
+    /// The separator run for the calling thread's job: each chunk's masks
+    /// under its cut ([`pace::Cut::current`]) on whatever thread makes them
+    /// (`Splitter::overlapped`'s own).
+    pub fn for_job(&'static self) -> Arc<dyn Separator> {
+        let cut = pace::Cut::current();
+        Arc::new(ForJob {
+            separator: self,
+            cut,
+        })
+    }
+}
+
+/// The separator run for a job ([`GpuSeparator::for_job`]).
+struct ForJob {
+    separator: &'static GpuSeparator,
+    cut: Option<pace::Cut>,
+}
+
+impl Separator for ForJob {
+    fn name(&self) -> String {
+        self.separator.name()
+    }
+
+    fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
+        let _here = self.cut.as_ref().map(pace::Cut::here);
+        self.separator.masks(frames, stft)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

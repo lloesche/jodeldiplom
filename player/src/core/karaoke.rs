@@ -285,6 +285,14 @@ pub fn singing(state: &State) -> bool {
     in_mode(state) && !waiting(state)
 }
 
+/// Whether Karaoke mode holds the GPU's card ([`crate::work::stages::sing`]:
+/// other songs' work stopped, the models let go): in the mode, but while a
+/// song held for Next waits for its preparation ([`start_when_ready`]: that
+/// work, and what was queued before it, runs then).
+pub fn holds_the_card(state: &State) -> bool {
+    in_mode(state) && state.karaoke.start_when_ready.is_none()
+}
+
 /// Whether nothing plays in the mode, so Next shows.
 pub fn waiting(state: &State) -> bool {
     let k = &state.karaoke;

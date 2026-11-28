@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::cost::{toward, Spent};
-use super::{Counts, Live, Pieces, PIECE};
+use super::{Counts, Live, OnGpu, Pieces, PIECE};
 use crate::engine::{Kernels, Program, Recorded};
 use crate::profile::Stamps;
 
@@ -86,12 +86,14 @@ pub(crate) struct Ran {
 }
 
 /// How to time a run whose last submission was left running: that one's
-/// number ([`Track`]), what its dispatches cost (with those of the one
-/// before it where that was still running), the run's, and when the GPU
+/// number ([`Track`]) and its count on the GPU ([`Pieces::made`]), what
+/// its dispatches cost (with those of the one before it where that was
+/// still running), the run's, and when the GPU
 /// could start them as the run saw it (when they were made, or when the
 /// one before them was done, if later).
 pub(crate) struct Left {
     number: u64,
+    on_gpu: Option<OnGpu>,
     spent: Spent,
     all: Spent,
     from: Instant,
@@ -112,17 +114,21 @@ pub(crate) fn finish<K: Kernels>(
     track.finishing(left.number);
     let start = track.start(left.number, left.from);
     wait(&pieces.counts, program, last.clone(), left.number)?;
+    let now = Instant::now();
+    if let Some(on_gpu) = left.on_gpu {
+        on_gpu.done(start.map(|from| now - from));
+    }
     if let Some(from) = start {
-        let now = Instant::now();
         track.found_done(now);
         pieces.sizing.learn(left.spent, left.all, now - from);
     }
     Ok(())
 }
 
-/// What `amount` that took `took` would be in a piece's time ([`PIECE`]).
-fn in_a_piece(amount: f64, took: Duration) -> f64 {
-    amount * PIECE.as_secs_f64() / took.as_secs_f64().max(1e-5)
+/// What `amount` that took `took` would be in `target` of a piece's time
+/// ([`PIECE`]).
+fn in_a_piece(amount: f64, took: Duration, target: f32) -> f64 {
+    amount * PIECE.as_secs_f64() * f64::from(target) / took.as_secs_f64().max(1e-5)
 }
 
 /// Waits until the GPU has done the submission `index` (numbered `number`)
@@ -392,6 +398,7 @@ impl Uploading {
         self.pieces.before();
         let made = Instant::now();
         program.queue.submit([encoder.finish()]);
+        let on_gpu = self.pieces.made();
         if copied {
             // Mapped once the GPU has copied from it: the wait below covers
             // it.
@@ -409,7 +416,11 @@ impl Uploading {
         }
         program.wait()?;
         let took = made.elapsed();
-        self.batch = next_batch(self.batch, self.batched, took, self.bounds);
+        if let Some(on_gpu) = on_gpu {
+            on_gpu.done(Some(took));
+        }
+        let target = self.pieces.target();
+        self.batch = next_batch(self.batch, self.batched, (took, target), self.bounds);
         self.batched = 0;
         self.cursor = 0;
         self.pieces.after(took);
@@ -418,9 +429,15 @@ impl Uploading {
 }
 
 /// The next batch's bytes, from `batch` where `staged` bytes took `took`:
-/// towards a piece's time ([`toward`]), within `(least, most)`.
-fn next_batch(batch: u64, staged: u64, took: Duration, (least, most): (u64, u64)) -> u64 {
-    (toward(batch as f64, in_a_piece(staged as f64, took)) as u64).clamp(least, most)
+/// towards `target` of a piece's time ([`toward`], [`Pieces::target`]),
+/// within `(least, most)`.
+fn next_batch(
+    batch: u64,
+    staged: u64,
+    (took, target): (Duration, f32),
+    (least, most): (u64, u64),
+) -> u64 {
+    (toward(batch as f64, in_a_piece(staged as f64, took, target)) as u64).clamp(least, most)
 }
 
 /// Runs `program`'s `recorded` dispatches in submissions of about
@@ -430,11 +447,15 @@ fn next_batch(batch: u64, staged: u64, took: Duration, (least, most): (u64, u64)
 /// first and `finish` after the last (one submission of the two where
 /// `ops` is empty), and waits until they are done (the caller then reads
 /// their result: [`crate::device::read_back`]). Each submission is made
-/// while the one before runs, which is waited for then; but while
-/// background work (`pieces.rests`) gives way to the window
-/// ([`super::duty`] below 1), the one before is waited for before the next
-/// is made (that one recorded meanwhile), so one is on the GPU at most,
-/// and the rest it owes is taken before the next ([`super::give_way`]).
+/// while the one before runs, which is waited for then (background work,
+/// `pieces.rests`, giving way to the window in submissions of half a
+/// piece: [`super::giving_way`]); but while background work rests (its
+/// share under 1: [`super::duty`]), the one before is waited for before
+/// the next is made (that one recorded meanwhile), so one is on the GPU at
+/// most, and the rest it owes is taken before the next
+/// ([`super::give_way`]).
+/// A background submission of a job cut ([`super::Cut`]) is refused, and
+/// the run ends with [`super::INTERRUPTED`].
 pub(crate) fn dispatch<K: Kernels, B>(
     program: &Program<K>,
     pieces: &mut Pieces,
@@ -451,8 +472,8 @@ pub(crate) fn dispatch<K: Kernels, B>(
 /// still run, for [`finish`]: the caller does more meanwhile. The [`Ran`]
 /// holds that last submission, after which what it wrote can be read
 /// without waiting for work sent later ([`crate::device::read_after`]),
-/// and what was left running (none where it was waited for: given way,
-/// or profiled).
+/// and what was left running (none where it was waited for: resting, or
+/// profiled).
 pub(crate) fn dispatch_left<K: Kernels, B>(
     program: &Program<K>,
     pieces: &mut Pieces,
@@ -473,16 +494,16 @@ enum Mode {
     /// profiled.
     Wait,
     /// Running while the next is made: waited for then (before the next is
-    /// made, while giving way; after, otherwise).
+    /// made, while resting; after, otherwise).
     Pipeline,
 }
 
 impl Mode {
     /// The mode of a submission, the run's `last` or not, of a run that
-    /// may `leave` its last running, `giving_way` or not, `profiled` or
-    /// not.
-    fn of(last: bool, leave: bool, giving_way: bool, profiled: bool) -> Mode {
-        match (last, giving_way) {
+    /// may `leave` its last running, resting (`single`: one on the GPU at
+    /// most) or not, `profiled` or not.
+    fn of(last: bool, leave: bool, single: bool, profiled: bool) -> Mode {
+        match (last, single) {
             _ if profiled => Mode::Wait,
             (true, false) if leave => Mode::Leave,
             (true, _) => Mode::Wait,
@@ -491,10 +512,11 @@ impl Mode {
     }
 }
 
-/// A submission made: its index, its number, what its dispatches cost
-/// (with those of the one before it where that still ran), and when they
-/// were made.
-type Made = (wgpu::SubmissionIndex, u64, Spent, Instant);
+/// A submission made: its index, its number and its count on the GPU
+/// ([`Pieces::made`]: dropped with it where the run ends early), what its
+/// dispatches cost (with those of the one before it where that still ran),
+/// and when they were made.
+type Made = (wgpu::SubmissionIndex, (u64, Option<OnGpu>), Spent, Instant);
 
 /// A run's submissions as they go: the one still running, when the one
 /// before it was done, and whether its first wait may also wait for work
@@ -554,7 +576,7 @@ fn submissions<K: Kernels, B>(
     // decoder steps (`Recorded::whole`).
     let whole = recorded.whole;
     loop {
-        let (end, spent) = pieces.sizing.end(start, whole, costs);
+        let (end, spent) = pieces.sizing.end(start, whole, costs, pieces.target());
         let last = end == ops.len();
         let recording = Instant::now();
         let mut encoder =
@@ -575,19 +597,20 @@ fn submissions<K: Kernels, B>(
         }
         let commands = encoder.finish();
         let recorded = recording.elapsed();
-        // Giving way: the one before, recorded after, is waited for now,
+        // Resting: the one before, recorded after, is waited for now,
         // before this one is made.
-        let giving_way = pieces.duty() < 1.0;
-        if giving_way {
+        let single = pieces.single();
+        if single {
             if let Some(before) = timing.running.take() {
                 settle(program, pieces, &mut timing, before, all, None)?;
             }
         }
-        pieces.before();
+        pieces.admit()?;
         pieces.counts.add(Counts::SUBMISSIONS, 1);
         let made = Instant::now();
         let index = queue.submit([commands]);
         let number = program.track.number();
+        let on_gpu = pieces.made();
         // Where it is the run's last, what the run reads back is read once
         // it is done.
         let written = last.then(|| index.clone());
@@ -597,12 +620,13 @@ fn submissions<K: Kernels, B>(
         // The submission to wait for now: this one with the one before, or
         // the one before while this one runs; none where this one is left
         // running.
-        let waited = match Mode::of(last, leave, giving_way, stamps.is_some()) {
+        let waited = match Mode::of(last, leave, single, stamps.is_some()) {
             Mode::Leave => {
                 program.track.leave(number);
                 let (spent, at) = timing.with_running(spent, made);
                 let left = Left {
                     number,
+                    on_gpu,
                     spent,
                     all,
                     from: timing.done_at.map_or(at, |d| d.max(at)),
@@ -614,9 +638,11 @@ fn submissions<K: Kernels, B>(
             }
             Mode::Wait => {
                 let (spent, at) = timing.with_running(spent, made);
-                Some((index, number, spent, at))
+                Some((index, (number, on_gpu), spent, at))
             }
-            Mode::Pipeline => timing.running.replace((index, number, spent, made)),
+            Mode::Pipeline => timing
+                .running
+                .replace((index, (number, on_gpu), spent, made)),
         };
         if let Some(made) = waited {
             settle(program, pieces, &mut timing, made, all, stamps)?;
@@ -635,15 +661,18 @@ fn settle<K: Kernels>(
     program: &Program<K>,
     pieces: &mut Pieces,
     timing: &mut Timing,
-    (index, number, spent, at): Made,
+    (index, (number, on_gpu), spent, at): Made,
     all: Spent,
     stamps: Option<Stamps>,
 ) -> Result<(), String> {
     wait(&pieces.counts, program, index, number)?;
+    let took = timing.took(at);
+    if let Some(on_gpu) = on_gpu {
+        on_gpu.done(Some(took));
+    }
     if let Some(stamps) = stamps {
         stamps.add(&program.device, &program.queue)?;
     }
-    let took = timing.took(at);
     // Towards PIECE a submission, smoothly.
     if !std::mem::take(&mut timing.after_left) {
         pieces.sizing.learn(spent, all, took);
@@ -677,23 +706,30 @@ mod tests {
         let bounds = (UPLOAD_LEAST, UPLOAD_MOST);
         let ns = Duration::from_nanos(1);
         assert_eq!(
-            next_batch(UPLOAD_FIRST, UPLOAD_MOST, ns, bounds),
+            next_batch(UPLOAD_FIRST, UPLOAD_MOST, (ns, 1.0), bounds),
             UPLOAD_MOST
         );
         let long = Duration::from_secs(10);
-        assert_eq!(next_batch(UPLOAD_LEAST, 4, long, bounds), UPLOAD_LEAST);
+        assert_eq!(
+            next_batch(UPLOAD_LEAST, 4, (long, 1.0), bounds),
+            UPLOAD_LEAST
+        );
         // 32 MB in 10 ms: 16 MB would take a piece; halfway there.
         let ms = Duration::from_millis(10);
-        let next = next_batch(UPLOAD_FIRST, UPLOAD_FIRST, ms, bounds);
+        let next = next_batch(UPLOAD_FIRST, UPLOAD_FIRST, (ms, 1.0), bounds);
         assert!(next.abs_diff(24 << 20) <= 1, "{next}");
+        // Pieces a fifth as long while the window is starved: halfway to
+        // 3.2 MB, past the fewest.
+        let next = next_batch(UPLOAD_FIRST, UPLOAD_FIRST, (ms, 0.2), bounds);
+        assert!(next.abs_diff((16 << 20) + (16 << 20) / 10) <= 1, "{next}");
     }
 
-    /// Giving way, a submission is made only once the one before is done
+    /// Resting, a submission is made only once the one before is done
     /// (no run left running); otherwise the next is made while it runs,
     /// and a run's last is left running where it may be. Profiled, each is
     /// waited for at once.
     #[test]
-    fn giving_way_has_one_submission_on_the_gpu_at_most() {
+    fn resting_has_one_submission_on_the_gpu_at_most() {
         assert_eq!(Mode::of(false, true, false, false), Mode::Pipeline);
         assert_eq!(Mode::of(true, true, false, false), Mode::Leave);
         assert_eq!(Mode::of(true, false, false, false), Mode::Wait);

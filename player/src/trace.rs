@@ -81,8 +81,9 @@ const FRAMES_EVERY: Duration = Duration::from_secs(5);
 
 impl Frames {
     /// A frame drawn in `draw` and shown in `show`, `gap` after the last
-    /// one of what moves (`None`: not one of those); `late`: later than it
-    /// was wanted. `what`: what the window shows. Writes the line every
+    /// one of what moves (`None`: not one of those); `late`: it missed a
+    /// refresh (its tick came a frame late, or the frame before it was not
+    /// through the GPU). `what`: what the window shows. Writes the line every
     /// few seconds, when the trace is on.
     pub fn frame(
         &mut self,
@@ -114,9 +115,10 @@ impl Frames {
         note(format_args!(
             "frames ({what}): {} in {:.1} s ({:.0} a second), {} late, longest gap {:.0} ms; \
              drawing {:.1} ms on average, {:.1} at most; showing {:.1} ms on average, {:.1} at most; \
-             background GPU work: {} ticks late while it ran, {} of them starved (held \
-             {:.1} s), {} rests, {:.0} ms in all, {:.0} ms waiting for the stems playing, its \
-             share now {:.0} %",
+             background GPU work: {} submissions, {:.0} ms on the GPU, the longest {:.1} ms; {} \
+             refreshes missed while it ran ({} behind one far longer than its piece), {} of \
+             them starved, {} rests, {:.0} ms in all, {:.0} ms waiting for the stems playing, its \
+             share now {:.0} %, its pieces {:.1} ms",
             self.count,
             span.as_secs_f64(),
             n / span.as_secs_f64(),
@@ -126,13 +128,17 @@ impl Frames {
             ms(self.draw.1),
             ms(self.show.0) / n,
             ms(self.show.1),
+            gpu.submissions,
+            ms(gpu.busy),
+            ms(gpu.longest),
             gpu.late,
+            gpu.overlong,
             gpu.starved,
-            gpu.starved_for.as_secs_f64(),
             gpu.rests,
             ms(gpu.rested),
             ms(gpu.waited),
             gpu.duty * 100.0,
+            ms(gpu.piece),
         ));
         *self = Frames::default();
     }

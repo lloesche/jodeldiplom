@@ -104,9 +104,12 @@ pub struct Step {
 ///   is loaded beside.
 /// - Weights count while a model is loaded, its working buffers while a
 ///   job of it runs.
-/// - While a song is sung nothing new goes on the card, but for the jobs
-///   for that song; a job held back by it holds no queue's front, so the
-///   song's own jobs behind it go on.
+/// - While Karaoke mode holds the card no job starts but the song sung's
+///   light ones (none of the story's models: `Stage::story`), and every
+///   model none of those runs or waits for goes; a job held
+///   back by it holds no queue's front, so the song's own jobs behind it go
+///   on. A job stopped for it ([`Plan::again`]) waits again in its old
+///   place.
 /// - Every model goes once every queue has been empty for [`IDLE`].
 #[derive(Debug, Default)]
 pub struct Plan {
@@ -171,9 +174,41 @@ impl Plan {
         }
     }
 
-    /// Someone sings now, or no more.
+    /// `ticket`'s job was stopped at `now` (for the song sung): its models
+    /// free, it waits again in its old place in each of its queues.
+    pub fn again(&mut self, ticket: u64, now: Instant) {
+        let Some(t) = self.tickets.get_mut(&ticket) else {
+            return;
+        };
+        debug_assert!(t.started, "only a job running is stopped");
+        t.started = false;
+        for stage in t.stages.clone() {
+            let slot = self.slot(stage);
+            slot.running = None;
+            slot.used = Some(now);
+            let at = slot.waiting.partition_point(|&w| w < ticket);
+            slot.waiting.insert(at, ticket);
+        }
+    }
+
+    /// Karaoke mode holds the card now, or no more.
     pub fn sing(&mut self, on: bool) {
         self.singing = on;
+    }
+
+    /// The tickets running whose jobs may not run while Karaoke mode holds
+    /// the card ([`Plan::sung_may_run`]).
+    pub fn others_running(&self) -> Vec<u64> {
+        (self.tickets.iter())
+            .filter(|(&k, t)| t.started && !self.sung_may_run(k))
+            .map(|(&k, _)| k)
+            .collect()
+    }
+
+    /// Whether `ticket`'s job may run while Karaoke mode holds the card:
+    /// for the song sung, and none of the story's models (`Stage::story`).
+    pub(crate) fn sung_may_run(&self, ticket: u64) -> bool {
+        (self.tickets.get(&ticket)).is_some_and(|t| t.sung && !t.stages.iter().any(|s| s.story()))
     }
 
     /// Whether `stage`'s model may be on the card now.
@@ -222,6 +257,9 @@ impl Plan {
                 }
             }
         }
+        if self.singing {
+            step.released.extend(self.not_the_songs());
+        }
         let waiting: Vec<u64> = (self.tickets.iter())
             .filter(|(_, t)| !t.started)
             .map(|(&k, _)| k)
@@ -238,8 +276,7 @@ impl Plan {
             if !first {
                 continue;
             }
-            let loads = stages.iter().any(|&s| !self.slots[s as usize].loaded);
-            if loads && self.singing && !self.tickets[&ticket].sung {
+            if self.singing && !self.sung_may_run(ticket) {
                 barred.push(ticket);
                 continue;
             }
@@ -269,6 +306,24 @@ impl Plan {
             step.granted.push(ticket);
         }
         step
+    }
+
+    /// While Karaoke mode holds the card: the models loaded that nothing runs
+    /// on and no job for the song sung waits for, let go (in the plan).
+    fn not_the_songs(&mut self) -> Vec<Stage> {
+        let wanted: Vec<Stage> = (self.tickets.iter())
+            .filter(|(&k, _)| self.sung_may_run(k))
+            .flat_map(|(_, t)| t.stages.iter().copied())
+            .collect();
+        let mut released = Vec::new();
+        for stage in Stage::ALL {
+            let slot = self.slot(stage);
+            if slot.loaded && slot.running.is_none() && !wanted.contains(&stage) {
+                slot.loaded = false;
+                released.push(stage);
+            }
+        }
+        released
     }
 
     /// Room for `need` more bytes for `ticket`'s `stages` within `room`:
