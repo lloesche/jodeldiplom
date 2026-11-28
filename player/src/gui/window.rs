@@ -462,6 +462,14 @@ impl Gui {
                     _ => {}
                 }
                 self.paint.dirty = true;
+                // macOS: covering a screen, a move (its screen went away) or
+                // a new scale refits the window to the screen it is on now.
+                #[cfg(target_os = "macos")]
+                if self.fullscreen
+                    && matches!(event, window::Event::Moved(_) | window::Event::Rescaled(_))
+                {
+                    return window::run(id, |w| super::cover::cover(w, true)).discard();
+                }
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Phase::Running(app) = &mut self.phase {
@@ -738,6 +746,8 @@ impl Gui {
                 | window::Event::CloseRequested
                 | window::Event::Unfocused,
             ) => Some(Message::Event(event, id)),
+            #[cfg(target_os = "macos")]
+            iced::Event::Window(window::Event::Moved(_)) => Some(Message::Event(event, id)),
             _ => None,
         });
         // While a press holds the pointer, its moves anywhere.

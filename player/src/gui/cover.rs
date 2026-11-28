@@ -28,8 +28,9 @@ thread_local! {
     static BEFORE: Cell<Option<Before>> = const { Cell::new(None) };
 }
 
-/// Makes `window` cover its screen (`on`) or puts it back as it was. On
-/// the main thread, as iced runs window tasks.
+/// Makes `window` cover its screen (`on`; covering, it is refitted to the
+/// screen it is on now) or puts it back as it was. On the main thread, as
+/// iced runs window tasks.
 pub fn cover(window: &dyn iced::window::Window, on: bool) {
     use iced::window::raw_window_handle::RawWindowHandle;
     let Some(mtm) = MainThreadMarker::new() else {
@@ -49,12 +50,17 @@ pub fn cover(window: &dyn iced::window::Window, on: bool) {
     };
     let app = NSApplication::sharedApplication(mtm);
     if on {
-        if BEFORE.get().is_some() {
-            return;
-        }
         let Some(screen) = ns.screen() else {
             return;
         };
+        // Covering already: it covers the screen it is on now (its screen
+        // went away, or changed its size).
+        if BEFORE.get().is_some() {
+            if ns.frame() != screen.frame() {
+                ns.setFrame_display(screen.frame(), true);
+            }
+            return;
+        }
         BEFORE.set(Some(Before {
             style: ns.styleMask(),
             frame: ns.frame(),

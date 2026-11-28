@@ -4,11 +4,6 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Karaoke
 
-- **Fullscreen does not follow a display change** (the owner on the Mac,
-  2026-11-28): the external screen went off mid-song and the game came
-  back on the laptop's screen at the external screen's 4K size, not
-  refitted; leaving and entering Karaoke mode fixed it. Refit on a scale
-  factor or monitor change.
 - **Deiche's tempo needs a tap** (the story test on the Mac, 2026-11-28):
   Kettcar's "Deiche" reads 95 in some sections and 190 in others (7 of
   8 candidates read 190, the snare on every other beat, the meter's two
