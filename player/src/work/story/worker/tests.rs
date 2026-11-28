@@ -968,11 +968,12 @@ fn a_round_is_due_once_the_queue_has_settled() {
 
 /// A plan whose follow-up had no room in the context is drawn, kept with
 /// that context, not planned again in one as large (nor where there is no
-/// context to be had now: drawn as kept), and planned again in a larger
-/// one.
+/// context to be had now: drawn as kept); in a larger one it is planned
+/// again only while none of it is drawn: a story drawn stands (the song may
+/// have been sung with it).
 #[test]
 fn a_plan_settled_short_of_room_is_planned_again_in_a_larger_context() {
-    let (_dir, places, paths, _) = setting("cramped", 1);
+    let (dir, places, paths, _) = setting("cramped", 1);
     let fakes = Fakes {
         answer: Mutex::new(GOOD.replacen("\"style\": \"watercolor\"", "\"style\": \"fresco\"", 1)),
         cramped: true,
@@ -1005,9 +1006,18 @@ fn a_plan_settled_short_of_room_is_planned_again_in_a_larger_context() {
     *fakes.context.lock().unwrap() += 2048;
     next_round(&song, with, &always, &mut Tried::default());
     assert_eq!(
+        fakes.took(),
+        Vec::<String>::new(),
+        "larger, but drawn: the story stands"
+    );
+    // Its pictures gone (none of it drawn): planned again in the larger.
+    std::fs::remove_dir_all(dir.join("scenes")).unwrap();
+    std::fs::remove_dir_all(dir.join("scene-parts")).ok();
+    next_round(&song, with, &always, &mut Tried::default());
+    assert_eq!(
         fakes.took()[..2],
         ["plan", "follow-up"],
-        "larger: planned again"
+        "larger, none drawn: planned again"
     );
 }
 

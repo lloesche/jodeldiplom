@@ -848,12 +848,18 @@ fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
         Ok(ask.models.context().map_err(StoryFact::NotNow)? > had)
     };
     let plan = match job.kept() {
-        // Settled short of room: planned again in a larger context.
-        // (Where the context cannot be read now, what is kept is drawn.)
+        // Settled short of room: planned again in a larger context, but
+        // only while none of it is drawn: a story drawn stands (the song
+        // may have been sung with it). Where the context cannot be read
+        // now, what is kept is drawn.
         Some(Kept::Plan {
+            plan,
             settled_short_at: Some(had),
-            ..
-        }) if larger(had).unwrap_or(false) => return Ok(Stands::Plan(job)),
+        }) if !Drawing::new(song.path.clone(), (*plan).clone(), &places.scenes).begun()
+            && larger(had).unwrap_or(false) =>
+        {
+            return Ok(Stands::Plan(job))
+        }
         Some(Kept::Plan { plan, .. }) => *plan,
         Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
         Some(Kept::Short { context: had, .. }) => {

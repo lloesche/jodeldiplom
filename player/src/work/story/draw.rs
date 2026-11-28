@@ -296,6 +296,11 @@ impl Drawing {
             .collect()
     }
 
+    /// Whether any of its pictures is drawn (in its folder) already.
+    pub fn begun(&self) -> bool {
+        self.missing().len() < self.all().count()
+    }
+
     /// How many of its pictures are still to draw (not in its folder): the
     /// prompts to encode, [`PROMPT_BYTES`] each.
     pub fn to_encode(&self) -> usize {
