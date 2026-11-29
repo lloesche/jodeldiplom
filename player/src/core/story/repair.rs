@@ -81,6 +81,22 @@ pub fn number(value: Option<&Value>) -> Option<f64> {
     }
 }
 
+/// `value` as a yes or a no: a truth; a string that says one ("true",
+/// "yes", "y", "1"; "false", "no", "n", "0"); the number 1 or 0; none
+/// where it says neither.
+pub fn yes(value: Option<&Value>) -> Option<bool> {
+    match value? {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => match s.trim().to_lowercase().as_str() {
+            "true" | "yes" | "y" | "1" => Some(true),
+            "false" | "no" | "n" | "0" => Some(false),
+            _ => None,
+        },
+        other => number(Some(other))
+            .filter(|n| *n == 1.0 || *n == 0.0)
+            .map(|n| n == 1.0),
+    }
+}
 /// `value` as a list: a list's items, one value alone as a list of it,
 /// nothing as none.
 pub fn list(value: Option<&Value>) -> Vec<Value> {

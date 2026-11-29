@@ -5,20 +5,24 @@
 //! numbered lines with their times; the scenarios (a new scene where the
 //! song moves, as many as it needs; a section that comes back showing its
 //! earlier scene again; each new scene's idea in a few words, from its own
-//! lines, never a weapon); with a cast its storyboard (a few scenes of no
+//! lines); with a cast its storyboard (a few scenes of no
 //! one among the cast's) and its looks, each character's ethnicity, skin
 //! tone and age said outright, the most specific source deciding (the
 //! lyrics, a known story, the artist and the cover's people, the song's
-//! world, the genre last); and the answer's JSON laid out field by field;
+//! world, the genre last), and who the people of the song's world are, the
+//! same sources deciding; and the answer's JSON laid out field by field;
 //! no art style, no colours (every picture is drawn in the house style,
 //! [`super::pictures`]) and never shaders over the pictures (the looks are
 //! the themes' and the Shader tab's). Then each scene's picture is asked
 //! apart ([`scene`]): one focal element from its own lines, named
-//! precisely as the song's era and setting has it, never a weapon, its
+//! precisely as the song's era and setting has it, its
 //! size in the frame, two or three motifs, a living world behind it whose
-//! people, where it has any, are the song's own (the same sources
-//! deciding); only visible things, no faces on things, no colours, no
-//! writing. Every count it asks for is
+//! people, where it has any, are the song's own (who they are decided
+//! once in the plan, `people`, the same sources deciding as for the cast;
+//! a picture says only whether it shows any, and who where its lines make
+//! them someone else); only visible things, no faces on things, no
+//! colours, no writing, never the lines' words. Every count it asks for
+//! is
 //! [`super::rules`]'s; the most scenes a plan has is never said (a number
 //! would anchor the model). What reaches klein is asked in English.
 //!
@@ -26,6 +30,7 @@
 //! reading, so the same song always gives the same plan.
 use std::fmt::Write as _;
 
+use super::artist::Artist;
 use super::reading::{Cast, Reading, World};
 use super::rules::{self, CHARACTERS, PROMPT_WORDS};
 use super::{Character, Song};
@@ -91,59 +96,106 @@ fn world_words(reading: &Reading) -> String {
 }
 
 /// The rule of a new scene's focal element in the plan: its idea in a few
-/// words, from its own lines (its picture is asked apart: [`scene`]),
-/// never a weapon (the house style's pictures are gentle; a song's gun is
-/// told by who holds it and where).
+/// words, from its own lines (its picture is asked apart: [`scene`]):
+/// what the lines show, as they show it.
 const FOCAL_RULE: &str =
     "- Each new scene's \"focal\": in a few words, in English, the one visible \
     thing, place, being or image of that scene's own lines that its picture shows, named as \
     precisely as the words allow, never a stock symbolic prop the words do not name, never one \
-    an earlier scene has. Nothing that carries writing. Never a weapon (a gun, a knife, a sword, \
-    a bomb): where the lines name one, the people, the place or what happens there instead.\n";
+    an earlier scene has. Nothing that carries writing.\n";
 
 /// The rules of one picture: its focal element taken from its lines
-/// (never a weapon), its size, its motifs, the living world behind it
-/// with people only where the lines or the place have them, and those the
-/// song's own (their ethnicity and skin tone said, the most specific
-/// source deciding, as for the cast: klein draws generic, white figures
-/// where no one says who they are), only what can be seen, no faces on things (klein
+/// (what they show, as they show it), its size, its motifs, the living world behind it
+/// with people only where the lines or the place have them, whether it
+/// shows any said apart (`others`: any sentence of people draws some into
+/// a quiet place), who they are the song's people (`CROWD_RULE`) but
+/// where its lines make them someone else (`people`, in a pattern of
+/// brackets: the model copied a concrete example into songs of other
+/// lands), only what can be seen, never the lines' words (repeated, they
+/// are drawn as writing), no motifs or themes in the prompt, no faces on
+/// things (klein
 /// gave houses and cars eyes and mouths where a plan made a motif of a
 /// feeling; the rule never asks the prompt to say "no face", which would
 /// name one), no colours, no writing, in English.
 const PICTURE_RULES: &str = "- ONE focal element: a precisely named visible thing taken from \
     these lines, as this song's era and setting has it (never a vague word such as path, thing, \
     open, night, object, place, shape, sky or tears, never a stock symbolic prop the words do not \
-    name, never a weapon: where the lines name one, show the people, the place or what happens \
-    there instead), with its size in the frame (\"fills the frame\", \"half the frame\", \"a \
+    name), with its size in the frame (\"fills the frame\", \"half the frame\", \"a \
     third\", \"small in a vast space\").\n- 2 to 3 visible motifs from the words around it.\n- \
-    Behind it a living world: places, weather and light, and creatures or people only where the \
-    lines or the place have them (a market, a street, a party), never added to a quiet place. \
-    Never barren, empty or desolate land unless the words say so.\n- Any people, a crowd too, \
-    are this song's own, their ethnicity and skin tone said (\"a crowd of Ghanaian market \
-    women\", \"elderly Japanese men on a platform\"), never generic figures; the most specific \
-    of these decides who they are: what the lines say of them or of their place (a Swedish \
-    band's song of a Mexican market: a Mexican crowd); then a known story the song is about; \
-    then the artist's own people; then the song's world, its era and its scene; the genre only \
-    as a weak tiebreak, never alone. A source counts only where you know it: unsure, go on to \
-    the next (a guessed heritage of the artist never outranks the song's own world).\n- \
+    Behind it a living world: places, weather and light, and creatures only where the lines or \
+    the place have them; its people are never in it (said apart below), never added to a quiet \
+    place. Never barren, empty or desolate land unless the words say so.\n- People besides the \
+    cast: \"others\" is true where the picture shows any (a crowd, passers-by, the people of a street, \
+    a market, a bar or a party), false for a quiet place (never add people to it). They are the \
+    song's crowd above; only where these lines make them someone else, \"people\" says who, as \
+    \"[who they are], [their ethnicity or heritage], [their skin tone]\", else \"\".\n- \
     Describe only what can be seen. No feelings and no abstract words: never \"feeling\", \
     \"suggesting\", \"sense of\", \"hope\", \"journey\", \"passage of time\", \"uncertainty\", \
-    \"symbol\", \"representation\", \"metaphor\".\n- Things are things: a house, a car, a tree, \
-    the sun or the moon has no eyes and no mouth unless the lines give it them, and the prompt \
-    never speaks of its face; a feeling shows in people, weather and light.\n- Never name \
-    colours, the art style, the medium or an art movement. No text, letters, words, \
-    inscriptions or logos in the picture: no shop signs, street signs, billboards or storefront \
-    names. Never use the words photo, photograph, film still, candid, realistic or camera. Write \
-    every field in English, whatever the language of the lines.\n";
+    \"symbol\", \"representation\", \"metaphor\", \"motif\", \"theme\".\n- Things are things: a \
+    house, a car, a tree, the sun or the moon has no eyes and no mouth unless the lines give it \
+    them, and the prompt never speaks of its face; a feeling shows in people, weather and \
+    light.\n- Never name colours, the art style, the medium or an art movement. No text, \
+    letters, words, inscriptions or logos in the picture: no shop signs, street signs, \
+    billboards or storefront names. The prompt never quotes the lines. Never use the words \
+    photo, photograph, film still, candid, realistic or camera. Write every field in English, whatever the language of the lines.\n";
+
+/// The rule of the song's people in the plan: who the people of its world
+/// are (anyone its pictures show besides the cast), decided once for the
+/// whole song by the most specific source, as a character's looks are
+/// (asked of each picture, the model wrote "various ethnicities" and
+/// copied the rule's example into songs of other lands), in three parts
+/// (who they are, their heritage, their skin tone) and no example to paste,
+/// after the cast (asked first, the model wrote "mixed" there and then
+/// gave a Black songwriter's cast mixed looks).
+const CROWD_RULE: &str = "- \"people\": the people of this song's world, anyone its pictures \
+    show besides the cast, never the cast themselves (crowds, passers-by, the people of its \
+    streets, markets and bars), in three parts: \"who\", what they are in plain words of your \
+    own (never the lyrics' words for them); \"heritage\", their ethnicity or the people they \
+    belong to; \"skin\", their skin tone. Never \"various\", \"diverse\" or \"mixed\": name them. The most specific of these \
+    decides (a later one never overrules an earlier): what the lyrics say of them or of their \
+    place (a song of a market in another land than its artist's: that land's people); then a \
+    known story the song is about; then the artist's own people and those on the cover; then \
+    the song's world, its era and its scene; the genre only as a weak tiebreak, never alone. A \
+    source counts only where you know it: unsure, go on to the next (a guessed heritage of the \
+    artist never outranks the song's own world).";
+/// The rule of the song's crowd ([`CROWD_RULE`]), anchored on the
+/// `artist` where the model knows them: the song's people are the
+/// artist's own unless the lyrics or a known story place the song
+/// elsewhere.
+fn crowd_rule(artist: Option<&Artist>) -> String {
+    match artist {
+        None => format!("{CROWD_RULE}\n"),
+        Some(a) => format!(
+            "{CROWD_RULE} Unless the lyrics or a known story place the song elsewhere, they are \
+             the artist's own people: {}.\n",
+            a.kin()
+        ),
+    }
+}
+
 /// The rules of the cast's looks: only where the switches give a cast
 /// (no scene ever gains people by them), the people on the cover
 /// (`people`, as the model saw them) for the narrator's; each one's age
 /// said plainly, an adult a grown woman or man (a song's "girl" drawn as a
 /// child is not what it means; klein draws the age it is told).
-fn looks_rule(people: &[String]) -> String {
+fn looks_rule(people: &[String], artist: Option<&Artist>) -> String {
     let cover = match people.is_empty() {
         true => String::new(),
         false => format!(" (the cover shows: {})", people.join("; ")),
+    };
+    let (known, narrator) = match artist {
+        None => (String::new(), String::new()),
+        Some(a) => (
+            format!(
+                " (as you know them: {}; for the narrator this outranks the cover)",
+                a.described()
+            ),
+            format!(
+                " The narrator (the \"I\" of the song) has the artist's gender, heritage and skin \
+                 tone ({}), unless the lyrics say otherwise.",
+                a.described()
+            ),
+        ),
     };
     format!(
         "- \"characters\": the cast above, {characters}, each one single person described once \
@@ -156,11 +208,11 @@ fn looks_rule(people: &[String]) -> String {
          specific of these decides (a later one never overrules an earlier): what the lyrics \
          say of that person; then a known person \
          or story the song is about (what you know of it); then the artist and \
-         the people on the cover{cover}, mainly for the narrator, who looks like the artist \
+         the people on the cover{cover}{known}, mainly for the narrator, who looks like the artist \
          unless the lyrics say otherwise; then the song's own world (its places, its era, its \
          scene); the genre only as a weak tiebreak, never alone. A source counts only where you \
          know it: unsure, go on to the next (a guessed heritage of the artist never outranks the \
-         song's own world). A name is {name} taken from \
+         song's own world).{narrator} A name is {name} taken from \
          its person's words in the cast above (the narrator: \"narrator\").\n- A scene's \
          \"characters\": the names of the characters it shows doing what its lines tell; \
          \"shot\": \"wide\", \"medium\" or \"close-up\", varied.\n",
@@ -194,7 +246,12 @@ pub(super) fn by(song: &Song) -> String {
 
 /// What the model is asked for `song`'s plan after its `reading`, the
 /// `people` of its cover (as the model saw them) for the cast's looks.
-pub fn prompt(song: &Song, reading: &Reading, people: &[String]) -> String {
+pub fn prompt(
+    song: &Song,
+    reading: &Reading,
+    people: &[String],
+    artist: Option<&Artist>,
+) -> String {
     let mut numbered = String::new();
     for (k, line) in song.lines.iter().enumerate() {
         let _ = writeln!(numbered, "{k}. [{}] {}", clock(line.start), line.text);
@@ -207,7 +264,7 @@ pub fn prompt(song: &Song, reading: &Reading, people: &[String]) -> String {
     };
     let (looks, characters, scene_cast) = match cast {
         true => (
-            looks_rule(people),
+            looks_rule(people, artist),
             "\n \"characters\": [{\"name\": \"...\", \"looks\": \"...\"}],",
             " \"shot\": \"wide\", \"characters\": [],",
         ),
@@ -231,9 +288,10 @@ Rules for the scenes:
 - A new scene starts where the song moves: a new section, a new image in the words. Plan as many scenes as the song needs, no more. A scene shows from its first line until the next scene starts; the first starts at line 0. "first_line": the number of its first line; "section": the song's section (verse 1, chorus, ...).
 - A section that comes back (a chorus sung again, a refrain) shows its earlier scene again: give it "same_as", the first_line of that earlier scene, and nothing new is drawn for it.
 {rules}- {cast_rule}
-{looks}
+{looks}{people}
 Answer only JSON, in this order (the scenes below show the form only; yours come from this song):
 {{{characters}
+ "people": {{"who": "...", "heritage": "...", "skin": "..."}},
  "scenes": [{{"first_line": 0, "section": "verse 1",{scene_cast} "focal": "..."}},
             {{"first_line": 4, "section": "chorus",{scene_cast} "focal": "..."}},
             {{"first_line": 12, "section": "chorus", "same_as": 4}}]}}"##,
@@ -247,14 +305,16 @@ Answer only JSON, in this order (the scenes below show the form only; yours come
         world = world_words(reading),
         length = clock(song.duration),
         rules = FOCAL_RULE,
+        people = crowd_rule(artist),
         file = file_words(song),
     )
 }
 
 /// One scene's picture as it is asked ([`scene`]): its lines, its
 /// section, the plan's idea of its focal element, the characters it shows
-/// (with their looks), and the other scenes' focal elements (those already
-/// pictured, else their ideas: never the same again).
+/// (with their looks), the other scenes' focal elements (those already
+/// pictured, else their ideas: never the same again) and who the song's
+/// people are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture<'a> {
     /// Its lines.
@@ -267,6 +327,9 @@ pub struct Picture<'a> {
     pub cast: Vec<&'a Character>,
     /// The other scenes' focal elements.
     pub others: Vec<&'a str>,
+    /// Who the song's people are (anyone a picture shows besides the
+    /// cast).
+    pub crowd: &'a str,
 }
 
 /// What the model is asked for one `picture` of `song`'s plan after its
@@ -275,7 +338,9 @@ pub struct Picture<'a> {
 /// kind, the cast it shows with their looks (the focal element then), the
 /// world behind it, the plan's idea and the other scenes' focal elements,
 /// its lines; one focal element from them, its size, its motifs, the
-/// living world behind it (apart, added after the prompt), and its prompt.
+/// living world behind it (apart, added after the prompt), whether it
+/// shows people besides the cast and who they are where its lines make
+/// them other than the song's people, and its prompt.
 pub fn scene(song: &Song, reading: &Reading, picture: &Picture) -> String {
     let names: Vec<&str> = picture.cast.iter().map(|c| c.name.as_str()).collect();
     let looks: Vec<String> = (picture.cast.iter())
@@ -323,6 +388,7 @@ The song's central images: {images}
 Its kind of song: {kind}. What its pictures show: {what}
 Cast: {cast_text}
 World behind the picture: {world}
+The song's people (anyone it shows besides the cast): {people}
 The plan's idea for this picture: {idea}.{others}
 
 The lines ({section}):
@@ -331,7 +397,7 @@ The lines ({section}):
 Rules:
 {rules}- {cast_rule}
 Answer only JSON:
-{{"focal": "...", "size": "...", "motifs": ["..."], "world": "one sentence of 15 to 25 words: the living world behind it: its places, the weather and the light, and people or creatures only where the lines or the place have them", "prompt": "{prompt_words} describing the one picture: the focal element with its size and place, the motifs, the light"}}"#,
+{{"focal": "...", "size": "...", "motifs": ["..."], "world": "one sentence of 15 to 25 words: the living world behind it: its places, the weather and the light, creatures where it has any, no people", "others": "true or false: whether it shows any people besides the cast", "people": "\"\", or who they are where these lines make them other than the song's people", "prompt": "{prompt_words} describing the one picture: the focal element with its size and place, the things around it (never the word motif), the light"}}"#,
         title = song.title,
         by = by(song),
         about = reading.about,
@@ -340,6 +406,7 @@ Answer only JSON:
         what = reading.category.what(),
         world = world_words(reading),
         idea = picture.idea,
+        people = picture.crowd,
         section = picture.section,
         lines = picture.lines.join("\n"),
         rules = PICTURE_RULES,

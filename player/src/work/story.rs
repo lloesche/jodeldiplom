@@ -11,10 +11,13 @@
 //! which its conversation makes as it is first spoken to and lets go once
 //! over (the stages count it only while a job runs).
 //!
-//! A song with a cover has the model look at it first ([`look_at`], a
-//! conversation of its own, no thought), asked who is on it, for the
-//! cast's looks alone ([`crate::core::story::cover`]). Nothing else of the
-//! cover is taken: every picture is drawn in the house style.
+//! The model is first asked who the song's artist is, as far as it knows
+//! ([`ask_artist`], a conversation of its own, no thought): the plan's
+//! anchor for who the narrator and the song's people are
+//! ([`crate::core::story::artist`]). A song with a cover then has the
+//! model look at it ([`look_at`], another such conversation), asked who is on it, for
+//! the cast's looks alone ([`crate::core::story::cover`]). Nothing else of
+//! the cover is taken: every picture is drawn in the house style.
 //!
 //! The plan's conversation reads the lyrics first
 //! ([`crate::core::story::reading`]: what the song is about, its kind and
@@ -89,6 +92,7 @@ use serde_json::Value;
 pub use talk::StoryModel;
 
 use crate::core::prep::Story;
+use crate::core::story::artist::{self, Artist};
 use crate::core::story::cover;
 use crate::core::story::follow;
 use crate::core::story::follow::Question;
@@ -116,9 +120,13 @@ use crate::work::stages::plan::{room, MARGIN};
 /// pictures in the cover's look, else an art style it chose (with the
 /// shaders over them asked too until 2026-11-29, their words kept in its
 /// hash). This version draws every picture in the house style (nothing of
-/// the cover but who is on it, no art asked), and asks for no weapon as a
-/// scene's focus, no faces on things, adults as their age, a few scenes
-/// of no one in a cast's song, and the song's own people in its crowds.
+/// the cover but who is on it, no art asked), and asks for no faces on
+/// things, adults as their age, a few scenes
+/// of no one in a cast's song (asked again which, by their lines, where
+/// too few), and who the people of the song's world are, once (each
+/// picture's own sentence of them only where it shows any), anchored on
+/// who the artist is, asked first; it leaves
+/// quoted words, motifs and themes out of the prompts.
 pub const VERSION: u32 = 8;
 
 /// What the process holds on the card beside the stages' models at the
@@ -305,25 +313,64 @@ pub struct Planned {
     pub cramped: bool,
 }
 
-/// What a song's cover gives its plan ([`look_at`]): who is on it as the
-/// model sees them (for the cast's looks only, [`cover::people_ask`]), the
-/// model's turn, and what was left out of its answer or why it was not
-/// asked, in words.
+/// What the plan is given before it is asked ([`ask_artist`], [`look_at`]):
+/// who the song's artist is where the model knows them (the anchor of the
+/// narrator and the song's crowd), who is on its cover as the model sees
+/// them (for the cast's looks only, [`cover::people_ask`]), the model's
+/// turns, and what was left out of its answers or why one was not asked,
+/// in words.
 #[derive(Clone, Debug, Default)]
 pub struct Looked {
-    /// The people on it, each in a few words.
+    /// The people on the cover, each in a few words.
     pub people: Vec<String>,
-    /// The turn: who is on it.
-    pub turns: Vec<Written>,
-    /// What was left out, and why who is on it was not asked.
+    /// Who the artist is, where the model knows them
+    /// ([`crate::core::story::artist`]).
+    pub artist: Option<Artist>,
+    /// The turns, each with what it asked of: "artist", "cover".
+    pub turns: Vec<(&'static str, Written)>,
+    /// What was left out, and why a turn was not asked.
     pub notes: Vec<String>,
 }
 
-/// `song`'s `picture` (its cover): who is on it as `writer` sees it in a
-/// conversation of its own in a context of `context` positions
-/// ([`cover::people_ask`], read by [`cover::people`]); no one where the
-/// context has no room for it (said in the notes), an error where the
-/// model fails.
+impl Looked {
+    /// This and `more`, what each found.
+    pub fn and(mut self, more: Looked) -> Looked {
+        self.people.extend(more.people);
+        self.artist = self.artist.or(more.artist);
+        self.turns.extend(more.turns);
+        self.notes.extend(more.notes);
+        self
+    }
+}
+
+/// Who `song`'s artist is as `writer` knows them ([`artist::ask`], read
+/// by [`artist::read`]), in a conversation of its own in a context of
+/// `context` positions, no thought; nothing where the song names no artist
+/// or the context has no room for it (said in the notes), an error where
+/// the model fails.
+pub fn ask_artist(writer: &dyn Writer, song: &Song, context: usize) -> Result<Looked, Failure> {
+    let mut looked = Looked::default();
+    let Some(ask) = artist::ask(song) else {
+        return Ok(looked);
+    };
+    let mut talk = writer.converse(context, false);
+    match talk.say(&ask, (0, artist::ANSWER), &mut |_| {}) {
+        Ok(known) => {
+            looked.artist = artist::read(&known.text, &mut looked.notes);
+            looked.turns.push(("artist", known));
+        }
+        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
+        Err(failure) => {
+            (looked.notes).push(format!("who the artist is not asked: {}", failure.why()))
+        }
+    }
+    Ok(looked)
+}
+
+/// Who is on `song`'s `picture` (its cover) as `writer` sees them
+/// ([`cover::people_ask`], read by [`cover::people`]), in a conversation of
+/// its own in a context of `context` positions; no one where the context
+/// has no room for it (said in the notes), an error where the model fails.
 pub fn look_at(
     writer: &dyn Writer,
     song: &Song,
@@ -336,7 +383,7 @@ pub fn look_at(
     match talk.look(picture, &ask, cover::PEOPLE_ANSWER) {
         Ok(people) => {
             looked.people = cover::people(&people.text, &mut looked.notes);
-            looked.turns.push(people);
+            looked.turns.push(("cover", people));
         }
         Err(Failure::Model(why)) => return Err(Failure::Model(why)),
         Err(failure) => looked
@@ -346,6 +393,20 @@ pub fn look_at(
     Ok(looked)
 }
 
+/// Who `song`'s artist is ([`ask_artist`]), then who is on its `picture`
+/// where it has one ([`look_at`]): what the plan is given.
+pub fn before_plan(
+    writer: &dyn Writer,
+    song: &Song,
+    picture: Option<&RgbImage>,
+    context: usize,
+) -> Result<Looked, Failure> {
+    let known = ask_artist(writer, song, context)?;
+    match picture {
+        Some(p) => Ok(known.and(look_at(writer, song, p, context)?)),
+        None => Ok(known),
+    }
+}
 /// `song`'s plan as `writer` writes it in one conversation in a context of
 /// `context` positions: first its reading ([`reading::ask`], read
 /// forgivingly by [`reading::read`]), then the plan from it
@@ -386,13 +447,13 @@ pub fn plan(
     };
     let reading = reading::read(&text, &mut planned.notes);
     planned.notes.push(read_said(&reading));
-    let asked = prompt::prompt(song, &reading, &looked.people);
+    let asked = prompt::prompt(song, &reading, &looked.people, looked.artist.as_ref());
     let rooms = (MOST_THOUGHT, MOST_ANSWER);
     let answer = match turn(&mut *talk, &asked, rooms, ("the plan", &mut planned), tell) {
         Ok(answer) => answer,
         Err(failure) => return failed(planned.with(Err(failure)), tell),
     };
-    let mut read = match check::read(&answer, song, &reading) {
+    let mut read = match check::read(&answer, song, &reading, looked.artist.as_ref()) {
         Ok(read) => read,
         Err(refused) => {
             planned.notes.extend(refused.notes);
@@ -687,17 +748,16 @@ impl StoryJob {
             }
             decoded
         });
-        let looked = match picture.map(|p| look_at(writer, &self.song, &p, context)) {
-            Some(Ok(looked)) => looked,
-            Some(Err(failure)) => {
+        let looked = match before_plan(writer, &self.song, picture.as_ref(), context) {
+            Ok(looked) => looked,
+            Err(failure) => {
                 crate::trace::note(format_args!("story: {name}: not kept: {}", failure.why()));
                 return Err(failure);
             }
-            None => Looked::default(),
         };
-        for w in &looked.turns {
+        for (what, w) in &looked.turns {
             crate::trace::note(format_args!(
-                "story: {name}: the cover: {} prompt tokens in {:.1} s, {} written in {:.1} s{}: {}",
+                "story: {name}: the {what}: {} prompt tokens in {:.1} s, {} written in {:.1} s{}: {}",
                 w.prompt_tokens,
                 w.prompt_time.as_secs_f64(),
                 w.answer_tokens,

@@ -42,14 +42,27 @@
 //!   good ([`Read::placed`], [`Placed::pictured`]): one not answered
 //!   is drawn from its idea (said with its number); a cast's scene whose
 //!   answer neither names nor describes its cast has it put first.
-//! - A picture's prompt is followed by the world behind its focal
-//!   element, a sentence of its own, and keeps only what can be seen and
-//!   nothing written ([`visible`]: each clause of a feeling or an idea, or
-//!   of a thing that carries writing, left out, the clauses around it kept;
-//!   colour words taken out); one with nothing left is its focal element,
-//!   its size and its motifs, else its lines' words. A scene of the very
-//!   words of an earlier one drawn anew is asked whether it shows that one
-//!   again ([`super::follow`]).
+//! - Who the people of the song's world are is the answer's `people` (who,
+//!   their heritage and their skin tone, made one phrase:
+//!   [`fields::crowd_of`]), asked again where
+//!   it says no skin tone or no one heritage ([`super::rules::says_who`]:
+//!   "various", "mixed", ...), as a character's looks are.
+//! - A picture's prompt is followed by who its people are besides its
+//!   cast, where its answer says it shows any (`others`; one that says
+//!   nothing shows none unless it names them): as its lines make them
+//!   where it says who (`people`, a skin tone and no vague word), else the
+//!   song's people where they say who, a sentence of its own (so no people
+//!   are put into a quiet place; its colour words kept, a skin tone being
+//!   one); then by the world behind its focal element, a sentence of its
+//!   own (places, weather and light: a clause of it that puts people in
+//!   it left out, [`fields::world_of`]); each keeps only what can be seen and nothing written
+//!   ([`visible`]: each clause of a feeling or an idea (a motif, a theme),
+//!   of a thing that carries writing or of quoted words, a lyric's, left
+//!   out, the clauses around it kept, but for the focal element's, which
+//!   keeps its subject; colour words taken out of the prompt and the
+//!   world); one with nothing left is its focal element, its size and its motifs, else its lines'
+//!   words. A scene of the very words of an earlier one drawn anew is
+//!   asked whether it shows that one again ([`super::follow`]).
 //! - A cast's storyboard that reads as a portrait session (more than half
 //!   of its scenes drawn listing one character in a medium shot or a
 //!   close-up, or close-ups, or of one shot: [`super::rules::BOARD`]; the
@@ -57,6 +70,12 @@
 //!   is asked to be rewritten, some of them ([`board`]); never refused for
 //!   it. A Portrait's one person is its focal element by design: never
 //!   asked.
+//! - A cast's song (a Story's people, a Portrait's person) with fewer
+//!   scenes drawn of no one than [`super::rules::BREATHERS`] says is asked
+//!   which of the cast's scenes have lines about a place, a thing or the
+//!   weather ([`Read::breathers`]): those chosen, as many as are short
+//!   after the storyboard's rewrites, show no one and take no reference
+//!   portrait. Chosen by the lines, never at random: not answered, none.
 //!
 //! What needs the model's judgement is [`Read::questions`]; their answers
 //! (or none: the nearest valid choice) are taken with [`Read::settle`]
@@ -72,11 +91,12 @@ use serde_json::Value;
 pub use self::fields::text_word;
 pub use self::fields::visible;
 use self::fields::words_of;
+use super::artist::Artist;
 use super::cast;
 use super::prompt::Picture;
 use super::reading::{Cast, Reading};
 use super::repair::{self, list, text};
-use super::rules::{MOST_SCENES, PROMPT_WORDS};
+use super::rules::{says_who, MOST_SCENES, PROMPT_WORDS};
 use super::{Character, Plan, Scene, Shot, Song};
 
 /// Why an answer with nothing to draw is refused.
@@ -145,8 +165,18 @@ struct Drafted {
     /// The living world behind its focal element, a sentence (added to
     /// its prompt).
     world: String,
+    /// Whether its picture shows people besides its cast, as its answer
+    /// says (none: not said).
+    others: Option<bool>,
+    /// Who they are where its lines make them other than the song's
+    /// people ([`Read::crowd`]); empty where they are the song's.
+    crowd: String,
     shot: Shot,
     characters: Vec<String>,
+    /// Whether it shows no one by the model's choice (a breather of a
+    /// cast's song: [`Read::breathers`]): no character its prompt names is
+    /// seen.
+    alone: bool,
     prompt: String,
 }
 
@@ -155,6 +185,13 @@ struct Drafted {
 #[derive(Clone, Debug)]
 pub struct Read {
     reading: Reading,
+    /// Who the song's artist is, where the model knows them: the anchor
+    /// of the cast's looks and the song's crowd ([`Read::questions`]).
+    artist: Option<Artist>,
+    /// Who the song's crowd is (anyone its pictures show besides the
+    /// cast), their heritage and skin tone: the people
+    /// sentence of a picture that shows any.
+    crowd: String,
     characters: Vec<Character>,
     scenes: Vec<Drafted>,
     /// The song's lines' words.
@@ -166,12 +203,18 @@ pub struct Read {
     pub notes: Vec<String>,
 }
 
-/// The plan in a model's `answer` for `song` after its `reading`, read
+/// The plan in a model's `answer` for `song` after its `reading`, anchored
+/// on who its `artist` is where the model knows them, read
 /// forgivingly (see the module's doc): what it holds, its questions still
 /// to settle; refused ([`NOTHING`], why, and what was mended) only where
 /// it holds no JSON object or no scene. Its characters are the reading's
 /// people alone ([`cast_of`]): the answer never adds one.
-pub fn read(answer: &str, song: &Song, reading: &Reading) -> Result<Read, Refused> {
+pub fn read(
+    answer: &str,
+    song: &Song,
+    reading: &Reading,
+    artist: Option<&Artist>,
+) -> Result<Read, Refused> {
     let mut notes = Vec::new();
     let Some(value) = repair::json(answer, &mut notes) else {
         let why = format!("{NOTHING}: the answer holds no JSON object");
@@ -208,6 +251,8 @@ pub fn read(answer: &str, song: &Song, reading: &Reading) -> Result<Read, Refuse
     }
     Ok(Read {
         reading: reading.clone(),
+        artist: artist.cloned(),
+        crowd: fields::crowd_of(field("people")),
         characters,
         scenes,
         lines: song.lines.iter().map(|l| l.text.clone()).collect(),
@@ -292,17 +337,37 @@ pub fn cast_of(
         .collect()
 }
 
-/// `prompt` with the `world` behind its focal element after it, a sentence
-/// of its own (where the prompt does not hold it already).
-fn with_world(prompt: &str, world: &str) -> String {
-    let (prompt, world) = (prompt.trim(), world.trim().trim_end_matches('.'));
-    if world.is_empty() || prompt.contains(world) {
+/// The sentence of who a picture's people are, `who` (their heritage and
+/// skin tone): as written where it is a sentence (it says who "are" or
+/// "is"), else "The people in it are …" ("The other people …" beside a
+/// `cast`); empty where `who` is.
+fn people_sentence(who: &str, cast: bool) -> String {
+    let who = bare(who);
+    let sentence = (who.split_whitespace()).any(|w| matches!(w, "are" | "is"));
+    match (who.is_empty(), sentence, cast) {
+        (true, _, _) => String::new(),
+        (false, true, _) => who.to_owned(),
+        (false, false, true) => format!("The other people in it are {who}"),
+        (false, false, false) => format!("The people in it are {who}"),
+    }
+}
+
+/// `sentence` without the spaces and full stops at its ends.
+fn bare(sentence: &str) -> &str {
+    sentence.trim().trim_end_matches('.').trim_end()
+}
+
+/// `prompt` with `sentence` after it, a sentence of its own (the
+/// prompt as it is where `sentence` is empty).
+fn followed(prompt: &str, sentence: &str) -> String {
+    let (prompt, sentence) = (prompt.trim(), bare(sentence));
+    if sentence.is_empty() {
         return prompt.to_owned();
     }
-    let world = capitalised(world);
+    let sentence = capitalised(sentence);
     match prompt.is_empty() {
-        true => format!("{world}."),
-        false => format!("{}. {world}.", prompt.trim_end_matches('.')),
+        true => format!("{sentence}."),
+        false => format!("{}. {sentence}.", prompt.trim_end_matches('.')),
     }
 }
 
@@ -332,6 +397,104 @@ fn focal_words(s: &Drafted) -> String {
     parts.join(", ")
 }
 
+/// A scene's picture's prompt as it is drawn ([`Drafted::drawn`]): its
+/// prompt and world as seen (what names its cast), its prompt as the image
+/// model takes it, and each mending, said.
+struct Drawn {
+    seen: String,
+    prompt: String,
+    notes: Vec<String>,
+}
+
+impl Drafted {
+    /// Who the people of its picture are, where it shows any besides its
+    /// cast ([`Drafted::others`]; one that does not say shows none unless
+    /// it names them): as its lines make them where it says who
+    /// ([`says_who`]), else the song's `crowd` where that says who, else
+    /// no one (a vague crowd is drawn as no one's: none said); and, where
+    /// its own was passed over (it is the `k`th scene), what was taken.
+    fn crowd_shown(&self, k: usize, crowd: &str) -> (String, Option<String>) {
+        let (own, _) = fields::crowd_said(&self.crowd);
+        if !self.others.unwrap_or(!own.is_empty()) {
+            return (String::new(), None);
+        }
+        if says_who(&own) {
+            return (own, None);
+        }
+        let song = says_who(crowd).then(|| crowd.to_owned());
+        let note = (!own.is_empty()).then(|| match song {
+            Some(_) => format!(
+                "scene {k}'s people say no one heritage ({own:?}): the song's crowd \
+                 taken"
+            ),
+            None => format!(
+                "scene {k}'s people say no one heritage ({own:?}), nor does the song's \
+                 crowd: none said"
+            ),
+        });
+        (song.unwrap_or_default(), note)
+    }
+
+    /// Its picture's prompt (it is the `k`th scene) as it is drawn: its
+    /// prompt, who its people are ([`Drafted::crowd_shown`], of the song's
+    /// `crowd`) and the world behind it where the prompt does not hold it
+    /// already, each a sentence of its own (the people before the world, so
+    /// a cast's looks after the prompt, pictures.rs, are never read as
+    /// theirs), each only what can be seen and nothing written (the prompt
+    /// keeping its focal element: [`fields::focused`]; [`visible`],
+    /// [`fields::world_of`], [`fields::crowd_said`]); where nothing is left,
+    /// its idea, size and motifs, else its `lines`' words; of
+    /// [`PROMPT_WORDS`] at most.
+    fn drawn(&self, k: usize, crowd: &str, lines: &[String]) -> Drawn {
+        let mut notes = Vec::new();
+        let world = match self.prompt.contains(bare(&self.world)) {
+            true => "",
+            false => self.world.as_str(),
+        };
+        let written = followed(&self.prompt, world);
+        let (prompt, mut unseen) = fields::focused(&self.prompt, &self.focal);
+        let (world, gone) = fields::world_of(world);
+        unseen.extend(gone);
+        unseen.extend(fields::crowd_said(&self.crowd).1);
+        for clause in unseen {
+            notes.push(format!(
+                "scene {k}'s prompt says what cannot be seen or asks for writing: \
+                 {clause:?} left out"
+            ));
+        }
+        let (who, note) = self.crowd_shown(k, crowd);
+        notes.extend(note);
+        let people = people_sentence(&who, !self.characters.is_empty());
+        let mut seen = followed(&prompt, &world);
+        if bare(&seen) != bare(&written) && !seen.is_empty() {
+            notes.push(format!("scene {k}'s prompt as seen: {seen:?}"));
+        }
+        let mut drawn = followed(&followed(&prompt, &people), &world);
+        if seen.is_empty() {
+            let idea = match self.focal.is_empty() {
+                true => words_of(lines),
+                false => focal_words(self),
+            };
+            notes.push(format!("scene {k} has no prompt: drawn from {idea:?}"));
+            drawn = followed(&idea, &people);
+            seen = idea;
+        }
+        let words: Vec<&str> = drawn.split_whitespace().collect();
+        if words.len() > PROMPT_WORDS.most {
+            notes.push(format!(
+                "scene {k}'s prompt of {} words: its first {} kept",
+                words.len(),
+                PROMPT_WORDS.most
+            ));
+            drawn = words[..PROMPT_WORDS.most].join(" ");
+        }
+        Drawn {
+            seen,
+            prompt: drawn,
+            notes,
+        }
+    }
+}
 /// A plan's answer read with its scenes placed for good ([`Read::placed`]):
 /// their lines final, each shown again resolved. Its pictures are asked
 /// apart, then it makes the plan ([`Placed::plan`]).
@@ -360,6 +523,7 @@ impl Placed {
             .filter(|f| !f.is_empty())
             .collect();
         Picture {
+            crowd: &read.crowd,
             lines: read.lines[a..=b].iter().map(String::as_str).collect(),
             section: &s.section,
             idea: &s.focal,
@@ -386,12 +550,14 @@ impl Placed {
             ("focal", &mut s.focal),
             ("size", &mut s.size),
             ("world", &mut s.world),
+            ("people", &mut s.crowd),
             ("prompt", &mut s.prompt),
         ] {
             if let Some(t) = text(value.get(field)).filter(|t| !t.is_empty()) {
                 *to = t;
             }
         }
+        s.others = repair::yes(value.get("others")).or(s.others);
         let motifs = fields::motifs(value.get("motifs"));
         if !motifs.is_empty() {
             s.motifs = motifs;
@@ -515,11 +681,13 @@ impl Read {
     }
 
     /// The plan: the scenes placed for good ([`Read::placed`]) and timed
-    /// by their first lines; each drawn with a prompt (the world behind its
-    /// focal element after it, only what can be seen and nothing written:
-    /// [`visible`]; where nothing is left, its idea, size and motifs, else
-    /// its lines' words), of [`PROMPT_WORDS`] at most, its cast those it
-    /// lists (asked to be in its picture) and those its prompt names; the
+    /// by their first lines; each drawn with a prompt (who its people are
+    /// and the world behind its focal element after it, only what can be
+    /// seen and nothing written: [`visible`], [`fields::crowd_said`]; where
+    /// nothing is left, its idea, size and motifs, else its lines' words),
+    /// of [`PROMPT_WORDS`] at most, its cast those it lists (asked to be in
+    /// its picture) and those its prompt names (none in a scene chosen to
+    /// show no one); the
     /// characters seen in no scene drawn left out; each mending said in the
     /// notes.
     pub fn plan(self) -> (Plan, Vec<String>) {
@@ -530,46 +698,28 @@ impl Read {
     /// says (see [`Read::plan`]).
     fn finished(mut self, again: Vec<Option<usize>>) -> (Plan, Vec<String>) {
         let spans = self.spans();
+        let (crowd, gone) = fields::crowd_said(&self.crowd);
+        for clause in gone {
+            self.notes.push(format!(
+                "the song's crowd says what cannot be seen: {clause:?} left out"
+            ));
+        }
         for (k, s) in self.scenes.iter_mut().enumerate() {
             if again[k].is_some() {
                 continue;
             }
-            s.prompt = with_world(&s.prompt, &s.world);
-            let (seen, unseen) = visible(&s.prompt);
-            for sentence in unseen {
-                self.notes.push(format!(
-                    "scene {k}'s prompt says what cannot be seen or asks for writing: {sentence:?} left out"
-                ));
-            }
-            let same = |a: &str, b: &str| a.trim_end_matches('.') == b.trim_end_matches('.');
-            if !same(&seen, &s.prompt) && !seen.is_empty() {
-                self.notes
-                    .push(format!("scene {k}'s prompt as seen: {seen:?}"));
-            }
-            s.prompt = seen;
-            if s.prompt.is_empty() {
-                let (a, b) = spans[k];
-                s.prompt = match s.focal.is_empty() {
-                    true => words_of(&self.lines[a..=b]),
-                    false => focal_words(s),
-                };
-                self.notes.push(format!(
-                    "scene {k} has no prompt: drawn from {:?}",
-                    s.prompt
-                ));
-            }
-            let words: Vec<String> = s.prompt.split_whitespace().map(str::to_owned).collect();
-            if words.len() > PROMPT_WORDS.most {
-                s.prompt = words[..PROMPT_WORDS.most].join(" ");
-                self.notes.push(format!(
-                    "scene {k}'s prompt of {} words: its first {} kept",
-                    words.len(),
-                    PROMPT_WORDS.most
-                ));
-            }
-            // Those listed were asked to be in its picture: they stay, named
-            // or not; one its prompt names besides is seen too (said).
-            let named = cast::cast(&s.prompt, &s.characters, &self.characters).0;
+            let (a, b) = spans[k];
+            let drawn = s.drawn(k, &crowd, &self.lines[a..=b]);
+            self.notes.extend(drawn.notes);
+            s.prompt = drawn.prompt;
+            let seen = drawn.seen; // Those listed were asked to be in its picture: they stay, named
+                                   // or not; one its prompt names besides is seen too (said), but
+                                   // in a scene chosen to show no one (and never by who its other
+                                   // people are).
+            let named = match s.alone {
+                true => Vec::new(),
+                false => cast::cast(&seen, &s.characters, &self.characters).0,
+            };
             for name in named.iter().filter(|n| !s.characters.contains(n)) {
                 self.notes.push(format!(
                     "scene {k}: {name:?} is in its prompt but was not listed: seen"
@@ -627,34 +777,82 @@ impl Read {
     /// The scene `k` shows again, for good (see [`Read::plan`]), its
     /// reading said in the notes: the earlier scene it names; one naming
     /// none before it with a prompt of its own drawn anew, else the nearest
-    /// earlier scene of its section, else the one before.
+    /// earlier scene of its section, else the one before. Either only where
+    /// its lines are sung again there ([`Read::sung_again`]: a chorus
+    /// again); else it is drawn anew (the model wrote `"same_as": 0` for
+    /// scenes of their own, the first scene's picture shown five times).
     fn resolve(&mut self, k: usize) -> Option<usize> {
         let again = self.scenes[k].same_as?;
-        if let (Some(j), Some((_, how))) = (self.shown_again(k), self.named_again(k)) {
-            self.notes.push(format!(
-                "{READ} scene {k} shows scene {j} again (same_as {} read as {how})",
-                again.written()
-            ));
-            return Some(j);
-        }
+        let named = match (self.shown_again(k), self.named_again(k)) {
+            (Some(j), Some((_, how))) => Some((
+                j,
+                format!(
+                    "{READ} scene {k} shows scene {j} again (same_as {} read as {how})",
+                    again.written()
+                ),
+            )),
+            _ => None,
+        };
         let s = &self.scenes[k];
-        if k == 0 || !s.prompt.is_empty() || !s.focal.is_empty() {
+        let own = k == 0 || !s.prompt.is_empty() || !s.focal.is_empty();
+        let shown = named.or_else(|| {
+            (!own).then(|| {
+                let drawn = |j: &usize| self.scenes[*j].same_as.is_none();
+                let section = (0..k)
+                    .rev()
+                    .filter(drawn)
+                    .find(|&j| self.scenes[j].section == s.section);
+                let j = section.or_else(|| (0..k).rev().find(drawn)).unwrap_or(0);
+                let said = format!(
+                    "scene {k} shows no scene before it again, and has no prompt: it shows \
+                     scene {j} again"
+                );
+                (j, said)
+            })
+        });
+        let Some((j, said)) = shown else {
             self.scenes[k].same_as = None;
             self.notes.push(format!(
                 "scene {k} shows no scene before it again: drawn anew"
             ));
             return None;
+        };
+        if !self.sung_again(k, j) {
+            self.scenes[k].same_as = None;
+            self.notes.push(format!(
+                "scene {k} would show scene {j} again (same_as {}), but its lines are not sung \
+                 there: drawn anew",
+                again.written()
+            ));
+            return None;
         }
-        let drawn = |j: &usize| self.scenes[*j].same_as.is_none();
-        let section = (0..k)
-            .rev()
-            .filter(drawn)
-            .find(|&j| self.scenes[j].section == s.section);
-        let j = section.or_else(|| (0..k).rev().find(drawn)).unwrap_or(0);
+        self.notes.push(said);
         self.scenes[k].same_as = Some(Again::Scene(j));
-        self.notes.push(format!(
-            "scene {k} shows no scene before it again, and has no prompt: it shows scene {j} again"
-        ));
         Some(j)
+    }
+
+    /// Whether the scene `k`'s lines are sung again in the scene `j`'s (and
+    /// those of the scenes right after it of its section): more than half of
+    /// them, each as its words ([`fields::plain`]), among `j`'s
+    /// (a chorus again, a line of it maybe changed; a verse that opens on
+    /// the same line as another, Fast Car's "You got a fast car", is not).
+    fn sung_again(&self, k: usize, j: usize) -> bool {
+        let spans = self.spans();
+        // The earlier section whole: the scenes after `j` of its section,
+        // before `k` (a chorus told in two scenes is sung again in one).
+        let section = &self.scenes[j].section;
+        let last = (j..k)
+            .take_while(|&i| self.scenes[i].section == *section)
+            .last()
+            .unwrap_or(j);
+        let lines = |(a, b): (usize, usize)| -> Vec<String> {
+            (self.lines[a..=b].iter())
+                .map(|l| fields::plain(l))
+                .filter(|l| !l.is_empty())
+                .collect()
+        };
+        let (mine, theirs) = (lines(spans[k]), lines((spans[j].0, spans[last].1)));
+        let sung = mine.iter().filter(|l| theirs.contains(l)).count();
+        !mine.is_empty() && sung * 2 > mine.len()
     }
 }

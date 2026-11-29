@@ -1349,12 +1349,20 @@ weather, light, people or creatures where the place has them: a sentence of its
 own, added after the prompt). A picture not answered is drawn from its
 idea; the plan stands. With a cast, the storyboard: its people acting in
 places with varied shots, a few scenes of no one among theirs (where the
-lines are about a place or a thing), their looks fixed, each character's ethnicity
+lines are about a place or a thing; one with fewer than one in five of
+its scenes drawn is asked which of the cast's scenes have such lines,
+and those show no one, with no reference portrait), their looks fixed, each character's ethnicity
 and skin tone said outright (klein draws a white person otherwise; looks
 that say none are asked again), the most specific source deciding: what
 the lyrics say of the person, then a known person or story the song is
-about, then the artist and who is on the cover (asked of the cover
-apart, for this only; the narrator looks like the artist by default),
+about, then the artist (asked first, apart, who the artist is as far as
+the model knows: their heritage, skin tone and gender, or not known; the
+narrator is of the artist's heritage and gender and the song's people
+the artist's own unless the lyrics or a known story say otherwise, and
+looks or the song's people that share neither are asked again, told it:
+asked inside the long plan, who the people were shifted with every word
+of the prompt) and who is on the cover (asked of the cover apart, for
+this only; the artist's answer outranks it for the narrator),
 then the song's world, the genre only as a weak tiebreak, a later one
 never overruling an earlier. The cast is
 who the reading names, matched by name (a Portrait keeps its person, a
@@ -1364,7 +1372,8 @@ neither names nor describes them). Every scene shows only what can be
 seen and nothing written: code leaves out each clause of a feeling or an
 idea ("evokes", "a sense of", "journey", …) or of a thing that carries
 writing (text, a sign, a billboard, a storefront, a banner, an
-inscription), the clauses around it kept, and takes out the colour words
+inscription) or of quoted words (a lyric quoted is drawn as writing),
+the clauses around it kept, and takes out the colour words
 (a phrase of light, "golden hour", kept). A cast's storyboard that reads as a
 portrait session (more than half its scenes drawn listing one character
 in a medium shot or a close-up, or close-ups, or of one shot) is asked
@@ -1386,13 +1395,24 @@ turn of the GPU, Gemma's vision tower
 M4 Max) turns the cover (at 768², its 256 soft tokens) into the model's
 input, and Gemma is asked who is on it (`core::story::cover`,
 `work::story::look_at`), for the cast's looks only (never to add
-anyone). The plan asks Gemma for no weapon as a scene's focus, no faces
-on things (houses, cars, the moon: unless the lyrics give them one),
+anyone). The plan asks Gemma for no faces on things (houses, cars, the moon: unless the lyrics give them one),
 every character's age said plainly (an adult a grown woman or man),
 people in a picture's world only where the lines or the place have them,
 and those of the song's own world, their ethnicity and skin tone said,
 the same sources deciding as for the cast (a Swedish band's song of a
-Mexican market: a Mexican crowd). FLUX.2 [klein] draws a 1024² neutral
+Mexican market: a Mexican crowd): asked in the prompt alone, the rule
+was ignored (a rap anthem's street crowds drawn white), and asked of each
+picture it was answered "various ethnicities" or with the rule's own
+example, so who the people of the song's world are is decided once in
+the plan (asked again where it says no skin tone or calls them various,
+diverse or mixed), in three parts (who they are, their heritage, their
+skin tone) rather than after an example; each
+picture says only whether it shows people besides its cast (and who,
+where its lines make them someone else), and only one that does has them
+as a sentence of its prompt (its skin tones kept): any sentence of people
+draws people into an empty place. A picture's prompt never holds a
+motif or a theme (the lines' words came with them, drawn as writing).
+FLUX.2 [klein] draws a 1024² neutral
 reference portrait of each character from its looks (a neutral
 expression, a plain background, no props: klein copies a reference's
 pose and framing), then a 1344 × 768 picture of each scene (its prompt,

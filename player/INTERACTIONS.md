@@ -1438,14 +1438,25 @@ really found, as its workers tell it: never a progress they did not tell.
   reading as scenarios, then each scene's picture in a conversation of its
   own: one focal element each, from its own lines, its size, its
   motifs and a living world behind it, only what can be seen (the clause
-  of a feeling left out with the rest of its sentence, colour words taken
-  out), people in it only where the lines or the place have them; a
-  cast's song with a few scenes of no one among the cast's; a cast's
+  of a feeling, a motif or a theme, or of quoted words left out with the
+  rest of its sentence, colour words taken
+  out), people in it only where the lines or the place have them (never in
+  the world behind it), who they are (their heritage and skin tone)
+  decided once for the song (asked again where it says no skin tone or
+  calls them various, diverse or mixed) and a sentence of a picture's own
+  only where it shows any; a cast's song with a few scenes of no one among
+  the cast's (fewer than one in five drawn: asked which, by their lines,
+  and those show no one); a cast's
   looks with their ethnicity, skin tone and age said, the most specific
   source deciding (the lyrics, a known story, the artist and who is on
   the cover, the song's world, the genre never alone; the same for a
-  picture's crowds), asked again where they say no skin tone; the cover
-  adds no one. A plan is read
+  picture's crowds), asked again where they say no skin tone; who the
+  artist is asked first, apart, as far as the model knows (a source only
+  where known): the narrator of the artist's heritage and gender and the
+  song's people the artist's own unless the lyrics or a known story say
+  otherwise, outranking the cover's guess for the narrator, looks or the
+  song's people that share neither its heritage nor its skin tone asked
+  again, told it; the cover adds no one. A plan is read
   forgivingly: every slip of the model mended
   and said in the trace (its JSON, a field missing or unknown, a count or
   a number held to its range, a character no one described dropped from
@@ -1454,7 +1465,9 @@ really found, as its workers tell it: never a progress they did not tell.
   lines alone (written by the clock, as minutes:seconds or as seconds,
   read as the lines sung then), as many scenes as the lyrics need (at most 20, never said
   to the model: those past it merged into the last), a section that comes
-  back showing its earlier scene again (nothing new drawn); what needs
+  back showing its earlier scene again (nothing new drawn; only where its
+  lines are sung there, else drawn anew), a picture's focal element never
+  lost to the writing filter; what needs
   the model's judgement (a scene that fits nowhere, a prompt asking for
   writing, looks without a skin tone, a section of the same
   words drawn twice, a cast's storyboard that reads as a portrait
@@ -1513,7 +1526,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_reading_s_kind_makes_its_two_switches` (`core::story::reading`)
   - `a_portrait_session_is_asked_to_be_redrawn_and_every_rewrite_merged`,
     `close_ups_and_one_shot_are_asked_and_never_refused`,
-    `a_storyboard_half_or_short_is_asked_nothing` (`core::story::check::board`)
+    `a_storyboard_half_or_short_is_asked_nothing`,
+    `a_cast_s_song_short_of_scenes_of_no_one_is_asked_which_by_their_lines`
+    (`core::story::check::board`)
   - `every_rewritten_scene_answers_the_storyboard_s_question`
     (`core::story::follow`)
   - `looks_are_appearance_and_the_cast_follows_the_prompt` (`core::story::cast`)
@@ -1527,9 +1542,14 @@ really found, as its workers tell it: never a progress they did not tell.
     `the_longest_picture_fits_the_text_encoder`,
     `the_prompts_fit_the_real_tokenizer` (`core::story::pictures`)
   - `a_cast_s_song_may_have_scenes_of_no_one`,
+    `a_picture_s_people_are_said_only_where_it_has_any`,
+    `a_scene_shown_again_is_only_one_sung_again`,
+    `a_picture_keeps_its_focal_element`,
     `a_character_s_heritage_comes_from_the_most_specific_source`
     (`core::story`)
   - `a_cover_is_looked_at_first_for_its_people` (`work::story`)
+  - `an_artist_is_an_anchor_only_where_known`,
+    `looks_share_the_artist_s_heritage_or_whole_tone` (`core::story::artist`)
   - `the_song_playing_s_story_is_held_once_it_is_finished_and_wanted`
     (`work::scenes`)
   - `the_story_held_follows_the_track_heard` (`app`)

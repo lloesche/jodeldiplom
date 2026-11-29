@@ -24,9 +24,18 @@
 //!   named precisely, its size in the frame, two or three motifs from the
 //!   lines, a whole living world behind it, real or imagined as the switch
 //!   says, in a picture prompt of visible things only (no feelings, no
-//!   colours: the house style sets them, no writing, ever); a cast's
-//!   scene shows its cast acting, and its people, crowds too, are of the
-//!   song's own world.
+//!   colours: the house style sets them, no writing, ever, no lines
+//!   quoted); a cast's scene shows its cast
+//!   acting, and its other people, crowds too, are of the song's own world:
+//!   who they are (their ethnicity and skin tone) is decided once in the
+//!   plan (its `people`), and each picture says only whether it shows any
+//!   (and who, where its lines make them someone else), a sentence of its
+//!   prompt only where it has any.
+//!
+//! A cast's song with too few scenes of no one (fewer than
+//! [`rules::BREATHERS`] says) is asked which of the cast's scenes have
+//! lines about a place, a thing or the weather, and those show no one
+//! ([`check`]).
 //!
 //! What the model is asked is [`reading::ask`], [`prompt::prompt`] and
 //! [`prompt::scene`], every count in it from [`rules`]; its answers are
@@ -40,6 +49,10 @@
 //! idea) is told as it comes ([`prose::Prose`]). The job that asks it,
 //! keeps its plan and tells the preparation view is `crate::work::story`.
 //!
+//! Who the song's artist is, as far as the model knows, is asked before
+//! the plan, apart ([`artist`]): the anchor of the narrator's and the
+//! song's people's heritage, outranking the cover's guess.
+//!
 //! Every picture is drawn in the house style, felt and clay miniature
 //! ([`pictures`]), whatever the song: nothing of its cover's look or
 //! colours. Who is on the cover is asked of the model before the plan
@@ -51,6 +64,7 @@
 //! pictures) is [`pictures::pictures`]; the job that draws them is
 //! `crate::work::story::draw`.
 
+pub mod artist;
 pub mod cast;
 pub mod check;
 pub mod cover;

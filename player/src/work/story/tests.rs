@@ -107,6 +107,9 @@ impl Conversation for FakeTalk<'_> {
     }
 }
 
+/// The answer of a model that does not know who the artist is.
+const UNKNOWN: &str = "{\"known\": false}";
+
 /// An answer that ended by itself.
 fn says(text: &str) -> Result<Written, Failure> {
     Ok(Written {
@@ -141,51 +144,94 @@ fn planned_by(fake: &Fake) -> (Planned, String) {
     (planned, told)
 }
 
-/// A song with a cover: the model looks at it first in a conversation of
-/// its own, asked only who is on it; then its reading and its plan in a
-/// new one, the cover's people told for the cast's looks. With no room for
-/// the picture, no one is on it.
+/// The model is asked first who the artist is, in a conversation of its
+/// own, then looks at the cover in another, asked only who is on it; then
+/// its reading and its plan in a new one, the artist told as the anchor of
+/// the narrator and the song's people (outranking the cover for the
+/// narrator), the cover's people for the cast's looks. Looks that share
+/// neither the artist's heritage nor skin tone are asked again, told the
+/// artist. An artist not known anchors nothing; with no room for the
+/// picture, no one is on it; a model's failure is the job's.
 #[test]
 fn a_cover_is_looked_at_first_for_its_people() {
     let song = song();
-    let people = r#"{"people": ["a young woman with light olive skin, long dark hair"]}"#;
-    let fake = Fake::new(vec![says(people)]);
+    let artist = r#"{"known": true, "singer": "Ana", "heritage": "Breton", "skin": "light", "gender": "woman"}"#;
+    let people = r#"{"people": ["a young man with light olive skin, long dark hair"]}"#;
+    let fake = Fake::new(vec![says(artist), says(people)]);
     let cover = RgbImage::from_fn(64, 64, |x, _| match x < 40 {
         true => image::Rgb([83, 184, 247]),
         false => image::Rgb([249, 169, 249]),
     });
-    let looked = look_at(&fake, &song, &cover, CONTEXT).expect("a look");
+    let looked = before_plan(&fake, &song, Some(&cover), CONTEXT).expect("a look");
+    let ask = crate::core::story::artist::ask(&song).expect("an artist");
     assert_eq!(
         fake.words(),
-        [format!("[picture]{}", cover::people_ask(&song))]
+        [ask, format!("[picture]{}", cover::people_ask(&song))]
     );
     assert_eq!(
         looked.people,
-        ["a young woman with light olive skin, long dark hair"]
+        ["a young man with light olive skin, long dark hair"]
     );
+    let known = looked.artist.as_ref().expect("known");
+    assert_eq!(known.said(), "Ana, woman, Breton, light skin");
+    let asked: Vec<&str> = looked.turns.iter().map(|(what, _)| *what).collect();
+    assert_eq!(asked, ["artist", "cover"]);
     fake.answers.borrow_mut().push(says(READING));
     fake.answers.borrow_mut().push(says(GOOD));
     let planned = plan(&fake, &song, (&looked, CONTEXT), &mut |_| {});
     let turns = fake.asked.borrow();
     let talks: Vec<usize> = turns.iter().map(|t| t.talk).collect();
-    assert_eq!(talks[..3], [1, 2, 2]);
-    assert_eq!(turns[1].words, reading::ask(&song));
+    assert_eq!(talks[..4], [1, 2, 3, 3]);
+    assert_eq!(turns[2].words, reading::ask(&song));
+    let words = &turns[3].words;
     assert_eq!(
-        turns[2].words,
-        prompt::prompt(&song, &story(), &looked.people)
+        *words,
+        prompt::prompt(&song, &story(), &looked.people, looked.artist.as_ref())
     );
-    assert!(turns[2]
-        .words
-        .contains("the cover shows: a young woman with light olive skin"));
+    assert!(words.contains("the cover shows: a young man with light olive skin"));
+    assert!(words.contains(
+        "(as you know them: woman, Breton, light skin; for the narrator this outranks the \
+         cover)"
+    ));
+    assert!(words.contains(
+        "The narrator (the \"I\" of the song) has the artist's gender, heritage and skin \
+         tone (woman, Breton, light skin), unless the lyrics say otherwise."
+    ));
+    assert!(words.contains("they are the artist's own people: Breton, light skin."));
+    // The friend (pale) and the father (tan) share neither "Breton" nor
+    // "light": asked again, told the artist (the song's people share both).
+    let follow_up = &turns[4].words;
+    assert!(
+        follow_up.contains("The looks of the character \"father\"")
+            && follow_up.contains(
+                "share neither the heritage nor the skin tone of the song's artist as you know \
+                 them (woman, Breton, light skin)"
+            ),
+        "{follow_up}"
+    );
     assert!(planned.plan.is_ok());
-    // No room for the picture: no one on it.
-    let fake = Fake::new(vec![Err(Failure::Short("no room".into()))]);
-    let looked = look_at(&fake, &song, &cover, CONTEXT).unwrap();
-    assert!(looked.people.is_empty());
+    drop(turns);
+    // Not known: no anchor; no room for the picture: no one on it.
+    let fake = Fake::new(vec![says(UNKNOWN), Err(Failure::Short("no room".into()))]);
+    let looked = before_plan(&fake, &song, Some(&cover), CONTEXT).unwrap();
+    assert!(looked.people.is_empty() && looked.artist.is_none());
     assert!(looked.notes.iter().any(|n| n.contains("not asked")));
+    // No cover: the artist alone.
+    let fake = Fake::new(vec![says(UNKNOWN)]);
+    let looked = before_plan(&fake, &song, None, CONTEXT).unwrap();
+    assert_eq!(fake.words().len(), 1);
+    assert!(looked.people.is_empty());
     // A model's failure is the job's.
     let fake = Fake::new(vec![Err(Failure::Model("lost".into()))]);
-    assert!(look_at(&fake, &song, &cover, CONTEXT).is_err());
+    assert!(before_plan(&fake, &song, Some(&cover), CONTEXT).is_err());
+    // The cover alone, as look_at asks it.
+    let fake = Fake::new(vec![says("{\"people\": []}")]);
+    let looked = look_at(&fake, &song, &cover, CONTEXT).unwrap();
+    assert!(looked.artist.is_none() && looked.people.is_empty());
+    assert_eq!(
+        fake.words(),
+        [format!("[picture]{}", cover::people_ask(&song))]
+    );
 }
 /// What a song is asked names its cover by its bytes: another cover is
 /// another ask (planned again), the same bytes the same, none another.
@@ -463,8 +509,10 @@ fn a_portrait_session_is_asked_to_be_redrawn_in_the_same_conversation() {
         "{}",
         asked[2].words
     );
+    // Its every scene drawn shows the cast: which could show no one is
+    // asked too (the patch answers it not: none chosen).
     assert!(
-        told.contains("(Settling one thing with the model.)"),
+        told.contains("(Settling 2 things with the model.)"),
         "{told}"
     );
     let five = &plan.scenes[4];
@@ -654,7 +702,11 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     ));
     assert_eq!(job.kept(), None, "a model's failure is not kept");
     let plan = job
-        .run(&Fake::new(vec![says(READING), says(GOOD)]), CONTEXT, tell)
+        .run(
+            &Fake::new(vec![says(UNKNOWN), says(READING), says(GOOD)]),
+            CONTEXT,
+            tell,
+        )
         .unwrap();
     assert_eq!(
         job.kept(),
@@ -667,7 +719,7 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     other.lines[0].text = "I ran down to the harbour".into();
     let other = StoryJob::new(file.clone(), other, None, dir.join("stories"));
     assert_eq!(other.kept(), None, "other words, another ask");
-    let refused = Fake::new(vec![says(READING), says("no plan")]);
+    let refused = Fake::new(vec![says(UNKNOWN), says(READING), says("no plan")]);
     assert!(matches!(
         other.run(&refused, CONTEXT, tell),
         Err(Failure::Refused(_))
@@ -687,7 +739,11 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
         ..Written::default()
     };
     let fourth = job("I flew over the harbour");
-    let short = fourth.run(&Fake::new(vec![Ok(endless(3_000))]), CONTEXT, &mut |_| {});
+    let short = fourth.run(
+        &Fake::new(vec![says(UNKNOWN), Ok(endless(3_000))]),
+        CONTEXT,
+        &mut |_| {},
+    );
     assert!(matches!(short, Err(Failure::Short(_))));
     assert!(matches!(
         fourth.kept(),
@@ -699,7 +755,11 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
     // A thought that runs to its most: none, whatever the context.
     let fifth = job("I sailed out of the harbour");
     let cut = fifth.run(
-        &Fake::new(vec![says(READING), Ok(endless(MOST_THOUGHT))]),
+        &Fake::new(vec![
+            says(UNKNOWN),
+            says(READING),
+            Ok(endless(MOST_THOUGHT)),
+        ]),
         CONTEXT,
         &mut |_| {},
     );
@@ -754,9 +814,7 @@ fn a_song_is_planned_on_the_model() {
         let started = std::time::Instant::now();
         let mut prose = String::new();
         let context = context(&model, eyes).expect("its context");
-        let looked = (cover.as_ref())
-            .map(|c| look_at(&model_, &song, c, context).expect("a look"))
-            .unwrap_or_default();
+        let looked = before_plan(&model_, &song, cover.as_ref(), context).expect("a look");
         let planned = plan(&model_, &song, (&looked, context), &mut |heard| {
             if let Story::Words(words) = heard {
                 prose.push_str(&words);
@@ -773,10 +831,10 @@ fn a_song_is_planned_on_the_model() {
     );
     for (k, (looked, planned, _, took)) in runs.iter().enumerate() {
         report.push_str(&format!("run {k}: {:.1} s\n", took.as_secs_f64()));
-        for w in &looked.turns {
+        for (what, w) in &looked.turns {
             report.push_str(&format!(
-                "  the cover: prompt {} tokens in {:.2} s (the vision tower's time in the \
-                 first); answer {} tokens in {:.1} s\n",
+                "  the {what}: prompt {} tokens in {:.2} s (the cover's: the vision tower's time in \
+                 it); answer {} tokens in {:.1} s\n",
                 w.prompt_tokens,
                 w.prompt_time.as_secs_f64(),
                 w.answer_tokens,
@@ -815,15 +873,15 @@ fn a_song_is_planned_on_the_model() {
             "mended.txt",
             &[&looked.notes[..], &first.notes[..]].concat().join("\n"),
         );
-        for (k, w) in looked.turns.iter().enumerate() {
-            put(&format!("cover-answer-{k}.txt"), &w.text);
+        for (what, w) in &looked.turns {
+            put(&format!("{what}-answer.txt"), &w.text);
         }
         if let Ok(plan) = &first.plan {
             put("plan.json", &plan.to_json());
         }
     }
     let answers = |(looked, planned, _, _): &(Looked, Planned, String, Duration)| -> Vec<String> {
-        let turns = looked.turns.iter().map(|w| w.text.clone());
+        let turns = looked.turns.iter().map(|(_, w)| w.text.clone());
         turns
             .chain(planned.tries.iter().map(|t| t.written.text.clone()))
             .collect()

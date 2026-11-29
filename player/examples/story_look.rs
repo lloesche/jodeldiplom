@@ -1,6 +1,7 @@
 //! A song's story planned and drawn as the player makes it, with its
 //! cover's people: the language model looks at the cover
-//! (`jodeldiplom::work::story::look_at`), reads the lyrics and writes the
+//! (`jodeldiplom::work::story::before_plan`: who the artist is, who is on the
+//! cover), reads the lyrics and writes the
 //! plan (`jodeldiplom::work::story::plan`), then the text encoder and the
 //! image model draw every picture of it
 //! (`jodeldiplom::work::story::draw::Drawing`), each model loaded in turn
@@ -20,7 +21,9 @@
 //! `flux2-klein-4b/`, `felt-flux2-klein-4b.safetensors`, `qwen3-4b-fp8/`),
 //! `MMPROJ` the vision tower's file.
 //! Into `OUT` go the plan (`plan.json`), the model's answer of the cover
-//! (`cover-answer-0.txt`), the answers of the reading and the plan
+//! (`artist-answer.txt`: who the artist is; `cover-answer.txt`: who is on the
+//! cover),
+//! the answers of the reading and the plan
 //! (`answer-0.txt`, ...), what was left out and mended (`mended.txt`), the
 //! times (`times.txt`), every picture's prompt (`prompts.txt`), and the
 //! pictures (in `scenes/`, as the player keeps them).
@@ -51,7 +54,7 @@ use jodeldiplom::core::story::{pictures, Plan, Song};
 use jodeldiplom::store::dirs::Data;
 use jodeldiplom::work::scenes::{SceneStore, Scenes};
 use jodeldiplom::work::story::draw::Drawing;
-use jodeldiplom::work::story::{context, look_at, plan, Looked, Planned, StoryModel};
+use jodeldiplom::work::story::{before_plan, context, plan, Looked, Planned, StoryModel};
 
 fn put(out: &Path, name: &str, text: &str) {
     durable::write_atomic(&out.join(name), text.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
@@ -85,15 +88,15 @@ fn open(args: &[String]) -> (StoryModel, usize, PathBuf) {
 /// and what was mended put into `out`.
 fn record(out: &Path, looked: &Looked, planned: &Planned) -> String {
     let mut times = String::new();
-    for (k, w) in looked.turns.iter().enumerate() {
+    for (what, w) in &looked.turns {
         times += &format!(
-            "  the cover, turn {k}: {} prompt tokens in {:.2} s (the vision tower's time in the first), {} written in {:.1} s\n",
+            "  the {what}: {} prompt tokens in {:.2} s (the cover's: the vision tower's time in it), {} written in {:.1} s\n",
             w.prompt_tokens,
             w.prompt_time.as_secs_f64(),
             w.answer_tokens,
             w.answer_time.as_secs_f64()
         );
-        put(out, &format!("cover-answer-{k}.txt"), &w.text);
+        put(out, &format!("{what}-answer.txt"), &w.text);
     }
     for (k, t) in planned.tries.iter().enumerate() {
         let w = &t.written;
@@ -183,7 +186,8 @@ fn main() {
         started.elapsed().as_secs_f64()
     );
     let started = Instant::now();
-    let looked = look_at(&model, &song, &cover, room).unwrap_or_else(|f| panic!("{}", f.why()));
+    let looked =
+        before_plan(&model, &song, Some(&cover), room).unwrap_or_else(|f| panic!("{}", f.why()));
     let planned = plan(&model, &song, (&looked, room), &mut |_| {});
     times += &format!(
         "looked and planned in {:.1} s (a context of {room})\n",
@@ -211,10 +215,10 @@ fn looks(args: &[String]) {
     for [song, cover] in files.as_chunks::<2>().0 {
         let song: Song = serde_json::from_str(&std::fs::read_to_string(song).unwrap()).unwrap();
         let picture = image::open(cover).unwrap().to_rgb8();
-        let looked =
-            look_at(&model, &song, &picture, room).unwrap_or_else(|f| panic!("{}", f.why()));
+        let looked = before_plan(&model, &song, Some(&picture), room)
+            .unwrap_or_else(|f| panic!("{}", f.why()));
         println!("== {cover}");
-        for w in &looked.turns {
+        for (_, w) in &looked.turns {
             println!("{}", w.text.trim());
         }
         println!("-- people: {}", looked.people.join(" | "));
@@ -268,6 +272,18 @@ fn one_scene(plan: &Plan, k: usize) -> Plan {
     one
 }
 
+/// A song of the sheet as planned: its file, its folder, the song, its
+/// plan, how long planning took, and who the model knows its artist as
+/// (said with the name: for the sheet only).
+struct Sheeted {
+    file: PathBuf,
+    dir: PathBuf,
+    song: Song,
+    plan: Plan,
+    planning: f64,
+    artist: Option<String>,
+}
+
 /// `sheet`: each song of its files planned (the language model loaded
 /// once), then one picture of each and every picture of the `--whole`
 /// song drawn (the text encoder and the image model each loaded once),
@@ -304,10 +320,8 @@ fn sheet(args: &[String]) {
             &serde_json::to_string_pretty(&song).unwrap(),
         );
         let began = Instant::now();
-        let looked = match &cover {
-            Some(c) => look_at(&model, &song, c, room).unwrap_or_else(|f| panic!("{}", f.why())),
-            None => Looked::default(),
-        };
+        let looked = before_plan(&model, &song, cover.as_ref(), room)
+            .unwrap_or_else(|f| panic!("{}", f.why()));
         let looking = began.elapsed().as_secs_f64();
         let began = Instant::now();
         let made = plan(&model, &song, (&looked, room), &mut |_| {});
@@ -325,11 +339,22 @@ fn sheet(args: &[String]) {
             .unwrap_or_else(|f| panic!("{}: no plan: {}", song.title, f.why()));
         put(&dir, "plan.json", &plan.to_json());
         prompts(&dir, &plan);
-        planned.push((file.clone(), dir, song, plan, planning));
+        let artist = looked.artist.as_ref().map(|a| a.said());
+        planned.push(Sheeted {
+            file: file.clone(),
+            dir,
+            song,
+            plan,
+            planning,
+            artist,
+        });
     }
     drop(model);
     let mut drawings = Vec::new();
-    for (file, dir, _, plan, _) in &planned {
+    for Sheeted {
+        file, dir, plan, ..
+    } in &planned
+    {
         let store = SceneStore::new(dir.join("scenes"), dir.join("parts"));
         let drawn = match whole.as_deref() == Some(file.as_path()) {
             true => plan.clone(),
@@ -339,7 +364,15 @@ fn sheet(args: &[String]) {
     }
     times += &draw_all(&models, &drawings);
     let mut rows = Vec::new();
-    for ((file, dir, song, plan, planning), drawing) in planned.iter().zip(&drawings) {
+    for (sheeted, drawing) in planned.iter().zip(&drawings) {
+        let Sheeted {
+            file,
+            dir,
+            song,
+            plan,
+            planning,
+            artist,
+        } = sheeted;
         let is_whole = whole.as_deref() == Some(file.as_path());
         let k = chosen(plan);
         let store = SceneStore::new(dir.join("scenes"), dir.join("parts"));
@@ -356,6 +389,7 @@ fn sheet(args: &[String]) {
         rows.push(serde_json::json!({
             "title": song.title,
             "artist": song.artist,
+            "known": artist,
             "cover": dir.join("cover.png"),
             "picture": pictures[if is_whole { k } else { 0 }],
             "kind": r.kind(),

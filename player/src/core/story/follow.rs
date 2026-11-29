@@ -4,16 +4,22 @@
 //! model's cache, so the follow-up costs only its own words. Only what is
 //! wrong is asked, each question with its choices listed; the patch
 //! answers each by its number, and an answer that is no valid choice is
-//! taken as the nearest one (`super::check::Read::settle`). A scene of the very same words as an
+//! taken as the nearest one (`super::check::Read::settle`). Who the
+//! song's crowd is is asked again as a character's looks are, where it
+//! says no skin tone or no one heritage ([`crowd`]). A scene of the very same words as an
 //! earlier one drawn anew is asked about too, by itself if nothing else
 //! is (whether it shows that one's picture again: a follow-up costs a few
 //! seconds, a picture far more), and so is a storyboard that reads as a
 //! portrait session: some of its scenes rewritten whole, in one question
 //! of all that was found ([`redraw`] of [`posed`], [`close`],
-//! [`camera`]), answered by every rewritten scene in the patch.
+//! [`camera`]), answered by every rewritten scene in the patch; and a
+//! cast's song with too few scenes of no one: which of the cast's scenes
+//! have lines about a place, a thing or the weather ([`breathers`]),
+//! answered by their numbers.
 
 use serde_json::Value;
 
+use super::artist::Artist;
 use super::repair;
 use super::Shot;
 
@@ -35,6 +41,9 @@ pub enum What {
         /// The character.
         character: usize,
     },
+    /// Who the song's crowd is, which says no skin tone or no one
+    /// heritage.
+    Crowd,
     /// The first line of the scene `scene` (from 0), one of `lo` to `hi`.
     Start {
         /// The scene.
@@ -62,6 +71,12 @@ pub enum What {
     /// storyboard's shots, the model choosing which.
     Redraw {
         /// The scenes it may rewrite.
+        scenes: Vec<usize>,
+    },
+    /// Some of the scenes `scenes` (their places) of a cast's song shown
+    /// with no one, the model choosing which by their lines.
+    Breathers {
+        /// The scenes it may choose.
         scenes: Vec<usize>,
     },
 }
@@ -197,6 +212,66 @@ pub fn looks(character: usize, name: &str, looks: &str) -> Question {
              skin tone: write their looks again, the same person with both said outright (as \
              the lyrics, the song's story, the artist and the cover, then the song's world \
              decide). Answer the looks as a string."
+        ),
+    }
+}
+
+/// The question of the character `character` (its place), named `name`,
+/// whose `looks` share neither the heritage nor the skin tone of the
+/// song's `artist` as the model knows them: written again of the artist's
+/// heritage, unless the lyrics or a known story make them someone else
+/// (then as they are).
+pub fn looks_anchored(character: usize, name: &str, looks: &str, artist: &Artist) -> Question {
+    Question {
+        what: What::Looks { character },
+        asks: format!(
+            "The looks of the character \"{name}\" (\"{looks}\") share neither the heritage nor \
+             the skin tone of the song's artist as you know them ({}). Unless the lyrics or a \
+             known story make them someone else, write their looks again with the artist's \
+             heritage and skin tone (the narrator, the artist's gender too); where they do, \
+             answer their looks as they are. Answer the looks as a string.",
+            artist.described()
+        ),
+    }
+}
+
+/// The question of who the song's crowd is, `written` so, which shares
+/// neither the heritage nor the skin tone of the song's `artist`: named
+/// again as the artist's own people, unless the lyrics or a known story
+/// place the song elsewhere (then as they are).
+pub fn crowd_anchored(written: &str, artist: &Artist) -> Question {
+    Question {
+        what: What::Crowd,
+        asks: format!(
+            "The people of the song's world (\"{written}\") are neither of the heritage nor of \
+             the skin tone of the song's artist ({}). Unless the lyrics or a known story place \
+             the song elsewhere, name them again as the artist's own people; where they do, \
+             answer them as they are. Answer an object: {{\"who\": what they are in plain words \
+             of your own, \"heritage\": their ethnicity or the people they belong to, \"skin\": \
+             their skin tone}}.",
+            artist.kin()
+        ),
+    }
+}
+
+/// The question of who the song's crowd is, `written` so (no skin tone
+/// said, or no one heritage: [`crate::core::story::rules::says_who`]).
+pub fn crowd(written: &str) -> Question {
+    let has = match written.trim() {
+        "" => "are not said".to_owned(),
+        said => format!(
+            "(\"{said}\") do not say their ethnicity and skin tone, or call them various, \
+             diverse or mixed"
+        ),
+    };
+    Question {
+        what: What::Crowd,
+        asks: format!(
+            "The people of the song's world {has}: name them again, who they are with their \
+             ethnicity and skin tone said outright, as the lyrics, the song's story, the artist \
+             and the cover, then the song's world decide. Answer an object: {{\"who\": what they \
+             are in plain words of your own, \"heritage\": their ethnicity or the people they \
+             belong to, \"skin\": their skin tone}}."
         ),
     }
 }
@@ -376,7 +451,8 @@ pub fn redraw(found: &[Finding], drawn: usize) -> Question {
 
 /// Every word the storyboard's question can be asked with, as one text
 /// (kept in the plan's hash, as it changes what is answered): the
-/// question of one of each finding.
+/// question of one of each finding, and the breathers' questions of a
+/// storyboard with none and with one.
 pub fn board_words() -> String {
     let one = [(0, 0)];
     let found = [
@@ -384,7 +460,54 @@ pub fn board_words() -> String {
         close(&one, 1),
         camera(Shot::Medium, &one, 1),
     ];
-    redraw(&found, 1).asks
+    let cast = [(0, 0, "an idea"), (1, 1, "")];
+    let none = breathers(&cast, 5, &[], 1).asks;
+    let one = breathers(&cast, 10, &[2], 1).asks;
+    format!("{}\n{none}\n{one}", redraw(&found, 1).asks)
+}
+
+/// The breathers' question of a cast's song whose `drawn` scenes drawn
+/// show the cast in all but those numbered `alone` (the model's own
+/// numbers, from 0): which `k` of the cast's `scenes` (each its place,
+/// the model's number and its idea) have lines about a place, a thing or
+/// the weather, to show that with no one in it. Answered by their
+/// numbers; chosen by their lines, never at random.
+pub fn breathers(
+    scenes: &[(usize, usize, &str)],
+    drawn: usize,
+    alone: &[usize],
+    k: usize,
+) -> Question {
+    let has = match alone.is_empty() {
+        true => "every one shows the cast".to_owned(),
+        false => format!(
+            "only {} {} no one",
+            scenes_named(alone),
+            if alone.len() == 1 { "shows" } else { "show" }
+        ),
+    };
+    let listed: Vec<String> = (scenes.iter())
+        .map(|&(_, at, focal)| match focal.trim() {
+            "" => (at + 1).to_string(),
+            focal => format!("{} (\"{focal}\")", at + 1),
+        })
+        .collect();
+    Question {
+        asks: format!(
+            "Of the {drawn} scenes drawn, {has}: a song of people is refreshing with a few \
+             pictures without them. Of the scenes with the cast ({}), which {k} have lines about a \
+             place, a thing or the weather rather than what the people do? Their pictures then show \
+             that with no one in them. Answer a list of {}.",
+            listed.join(", "),
+            match k {
+                1 => "one scene's number".to_owned(),
+                k => format!("{k} scenes' numbers"),
+            }
+        ),
+        what: What::Breathers {
+            scenes: scenes.iter().map(|&(k, _, _)| k).collect(),
+        },
+    }
 }
 
 #[cfg(test)]

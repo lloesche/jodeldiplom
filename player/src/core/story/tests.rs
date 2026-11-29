@@ -87,7 +87,8 @@ pub(crate) fn read_as(category: reading::Category) -> Reading {
 /// A good answer for [`song`] after [`READING`], fenced as the model
 /// writes it: its second chorus shows the first again.
 pub(crate) const GOOD: &str = r##"```json
-{"characters": [{"name": "narrator", "looks": "Woman, late 20s, slender, long dark hair, light olive skin, yellow raincoat"},
+{"people": {"who": "fishing families", "heritage": "Breton", "skin": "weathered light"},
+ "characters": [{"name": "narrator", "looks": "Woman, late 20s, slender, long dark hair, light olive skin, yellow raincoat"},
                 {"name": "friend", "looks": "Man, late 20s, tall, curly red hair, pale freckled skin, open navy coat"},
                 {"name": "father", "looks": "Man, 60s, broad, grey beard, weathered tan skin, wool sweater"}],
  "scenes": [
@@ -128,7 +129,7 @@ fn bad(from: &str, to: &str) -> String {
 /// `answer` read for [`song`] after [`READING`], which must hold
 /// something to draw.
 pub(crate) fn reading(answer: &str) -> Read {
-    read(answer, &song(), &story()).expect("something to draw")
+    read(answer, &song(), &story(), None).expect("something to draw")
 }
 
 /// The plan `read` makes with `answers` to its questions (none: none
@@ -217,7 +218,7 @@ fn only_an_answer_with_nothing_to_draw_is_refused() {
         "{\"about\": \"a story\"}",
         "{\"scenes\": [\"one\", 2]}",
     ] {
-        let refused = read(answer, &song(), &story()).expect_err(answer);
+        let refused = read(answer, &song(), &story(), None).expect_err(answer);
         assert!(refused.why.starts_with(NOTHING), "{}", refused.why);
     }
 }
@@ -252,7 +253,10 @@ fn every_slip_is_mended_and_said() {
             "a quote inside a string",
         ),
         (
-            bad("{\"characters\": [", "{\"stroy\": \"x\", \"characters\": ["),
+            bad(
+                "\n \"characters\": [",
+                "\n \"stroy\": \"x\", \"characters\": [",
+            ),
             "field \"stroy\" is not asked for",
         ),
         (
@@ -386,7 +390,7 @@ fn a_group_or_a_character_never_seen_is_no_portrait() {
 fn the_cast_comes_from_the_switches_and_is_never_added() {
     use reading::Category;
     let nobody = read_as(Category::Address);
-    let (plan, notes) = settled(read(GOOD, &song(), &nobody).unwrap(), &[]);
+    let (plan, notes) = settled(read(GOOD, &song(), &nobody, None).unwrap(), &[]);
     assert!(plan.characters.is_empty(), "{notes:?}");
     assert!(plan.scenes.iter().all(|s| s.characters.is_empty()));
     assert!(says(
@@ -394,11 +398,11 @@ fn the_cast_comes_from_the_switches_and_is_never_added() {
         "the character \"narrator\" is none of the reading's cast (\"none\"): left out"
     ));
     assert!(pictures::pictures(&plan).portraits.is_empty());
-    let words = prompt(&song(), &nobody, &[]);
-    assert!(!words.contains("\"characters\"") && !words.contains("skin tone"));
+    let words = prompt(&song(), &nobody, &[], None);
+    assert!(!words.contains("\"characters\"") && !words.contains("Every character's looks"));
     assert!(words.contains("Cast: none: no recurring people"));
     let names = |read: &Reading| -> Vec<String> {
-        let (plan, _) = settled(super::check::read(GOOD, &song(), read).unwrap(), &[]);
+        let (plan, _) = settled(super::check::read(GOOD, &song(), read, None).unwrap(), &[]);
         plan.characters.into_iter().map(|c| c.name).collect()
     };
     let mut jolene = read_as(Category::Portrait);
@@ -444,8 +448,8 @@ fn the_cast_comes_from_the_switches_and_is_never_added() {
 }
 
 /// A scene's prompt keeps only what can be seen and nothing written: a
-/// clause of a feeling or an idea, or of a thing that carries writing,
-/// left out (a list of adjectives one phrase with it and its noun, a
+/// clause of a feeling or an idea (a motif, a theme), of a thing that
+/// carries writing or of quoted words, left out (a list of adjectives one phrase with it and its noun, a
 /// clause before or after it kept, no sentence cut after "St." or "Mr.", "Hope Street" a name),
 /// colour words taken out (said); one with nothing seen left is drawn
 /// from its focal element, size and motifs.
@@ -488,6 +492,30 @@ fn a_prompt_keeps_only_what_can_be_seen() {
         (
             "A flickering neon sign above the bar. Dancers under a mirror ball.",
             "Dancers under a mirror ball.",
+        ),
+        // Quoted words, a lyric's, are drawn as writing: their clause goes;
+        // an apostrophe (a possessive, an elision, a decade) is no quote.
+        (
+            "Surrounded by the activity of the street. Motifs of 'shut 'em down' and 'Ruff \
+             Ryders' roll' are visible in the surrounding crowd.",
+            "Surrounded by the activity of the street.",
+        ),
+        (
+            "A wet street, a car with \"Ruff Ryders\" sprayed on its door, puddles on the \
+             cobbles, a crowd chanting “go”.",
+            "A wet street, puddles on the cobbles.",
+        ),
+        // A motif or a theme is an idea: its clause goes.
+        (
+            "A Ruff Ryders roll on a street corner, with motifs of Ruff Ryders roll visible. The \
+             theme of loyalty fills the street. Kids on bikes by the kerb.",
+            "A Ruff Ryders roll on a street corner. Kids on bikes by the kerb.",
+        ),
+        (
+            "Kids who beat 'em up in a rock 'n' roll arcade, a '70s jukebox, the Ryders' bikes \
+             and a man's coat.",
+            "Kids who beat 'em up in a rock 'n' roll arcade, a '70s jukebox, the Ryders' bikes \
+             and a man's coat.",
         ),
     ];
     for (prompt, want) in cases {
@@ -710,7 +738,7 @@ fn a_plan_has_one_scene_or_more_and_at_most_its_ceiling() {
     };
     let all: Vec<String> = (0..25).map(scene).collect();
     let answer = format!("{{\"scenes\": [{}]}}", all.join(", "));
-    let mut read = read(&answer, &long, &story()).unwrap();
+    let mut read = read(&answer, &long, &story(), None).unwrap();
     assert!(says(
         &read.notes,
         "25 scenes: those past the 20th merged into it"
@@ -949,10 +977,10 @@ fn words_that_ask_for_writing_are_whole_words() {
 #[test]
 fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     let song = song();
-    let asked = prompt(&song, &story(), &[]);
+    let asked = prompt(&song, &story(), &[], None);
     assert_eq!(
         asked,
-        prompt(&song, &story(), &[]),
+        prompt(&song, &story(), &[], None),
         "the same prompt every time"
     );
     assert!(!asked.to_lowercase().contains("shader") && !asked.contains("preset"));
@@ -976,11 +1004,13 @@ fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     }
     // The cover's people are said for the cast's looks only.
     let people = ["a young woman with light brown skin".to_owned()];
-    let seen = prompt(&song, &story(), &people);
+    let seen = prompt(&song, &story(), &people, None);
     assert!(seen.contains(
         "the people on the cover (the cover shows: a young woman with light brown skin)"
     ));
-    assert!(!prompt(&song, &read_as(reading::Category::Myth), &people).contains("light brown"));
+    assert!(
+        !prompt(&song, &read_as(reading::Category::Myth), &people, None).contains("light brown")
+    );
     assert!(!asked.contains("still from a film"));
     let file =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/story_prompt.txt");
@@ -1193,7 +1223,7 @@ fn a_song_is_made_of_its_tags_and_sung_lines() {
 fn a_cast_s_song_may_have_scenes_of_no_one() {
     let song = song();
     for category in [reading::Category::Story, reading::Category::Portrait] {
-        let asked = prompt(&song, &read_as(category), &[]);
+        let asked = prompt(&song, &read_as(category), &[], None);
         assert!(
             asked.contains("A few scenes (one in four or five) show no one"),
             "{category:?}"
@@ -1222,19 +1252,210 @@ fn a_cast_s_song_may_have_scenes_of_no_one() {
     assert!(!picture.contains("tiny people or creatures doing things"));
 }
 
+/// A scene shows an earlier one again only where its lines are sung
+/// again there (a chorus): one that writes `"same_as": 0` for a scene of
+/// its own (Fast Car's plan did, five times: the first scene's picture
+/// shown for each) is drawn anew, said, from its own idea, else its lines'
+/// words; the chorus that comes back still shows the first.
+#[test]
+fn a_scene_shown_again_is_only_one_sung_again() {
+    let answer = bad(
+        "{\"first_line\": 6, \"section\": \"verse 2\",",
+        "{\"first_line\": 6, \"section\": \"verse 2\", \"same_as\": 0,",
+    );
+    let lighthouse = answer.find("{\"first_line\": 8,").unwrap();
+    let end = lighthouse + answer[lighthouse..].find('}').unwrap() + 1;
+    let answer = format!(
+        "{}{{\"first_line\": 8, \"section\": \"verse 2\", \"same_as\": 0}}{}",
+        &answer[..lighthouse],
+        &answer[end..]
+    );
+    let (plan, notes) = mended(&answer);
+    let again: Vec<Option<usize>> = plan.scenes.iter().map(|s| s.same_as).collect();
+    assert_eq!(again, [None, None, None, None, None, Some(2)], "{notes:?}");
+    for k in [3, 4] {
+        let said = format!(
+            "scene {k} would show scene 0 again (same_as 0), but its lines are not sung there: \
+             drawn anew"
+        );
+        assert!(says(&notes, &said), "{notes:?}");
+    }
+    assert!(plan.scenes[3].prompt.starts_with("Close view of"));
+    assert_eq!(
+        plan.scenes[4].prompt,
+        "Now the lighthouse turns for no one, And the gulls have gone inland"
+    );
+    let drawn = pictures::pictures(&plan);
+    assert_eq!(drawn.shown, [0, 1, 2, 3, 4, 2]);
+    // A verse that opens on the first scene's line, its next its own
+    // (Fast Car's "You got a fast car" / "I got a job that pays all our
+    // bills"): not sung again.
+    let mut song = song();
+    song.lines[8].text = song.lines[0].text.clone();
+    let answer = bad(
+        "{\"first_line\": 8, \"section\": \"verse 2\",",
+        "{\"first_line\": 8, \"section\": \"verse 2\", \"same_as\": 0,",
+    );
+    let (plan, _) = settled(read(&answer, &song, &story(), None).unwrap(), &[]);
+    assert_eq!(plan.scenes[4].same_as, None);
+    // A chorus told in two scenes is sung again whole in one: it shows the
+    // first of them again (Fast Car's chorus, sung three times).
+    let split = bad(
+        "{\"first_line\": 6, \"section\": \"verse 2\",",
+        "{\"first_line\": 5, \"section\": \"chorus\", \"focal\": \"harbour lights\", \"prompt\": \"Harbour lights across dark water\"},\n  {\"first_line\": 6, \"section\": \"verse 2\",",
+    );
+    let (plan, notes) = mended(&split);
+    assert_eq!(plan.scenes[6].same_as, Some(2), "{notes:?}");
+}
+
+/// A picture's focal element is never lost to the writing filter: its
+/// clause stays where it names a thing that carries writing (DMX's real
+/// answer: "A storefront, half the frame, …" lost its storefront), and is
+/// the focal element alone where it asks for writing on it; other clauses
+/// of writing go as before.
+#[test]
+fn a_picture_keeps_its_focal_element() {
+    let answer = |focal: &str, prompt: &str| {
+        serde_json::json!({"focal": focal, "size": "half the frame", "prompt": prompt}).to_string()
+    };
+    let mut read = reading(GOOD).placed();
+    let dmx = "A storefront, half the frame, is shown with the entrance open, surrounded by the \
+               activity of the street. Bright sunlight illuminates the scene, showing the \
+               surrounding urban environment.";
+    read.pictured(2, &answer("storefront", dmx));
+    let sign = "A weathered sign with faded lettering hangs over the quay, a billboard behind it, \
+                gulls on the rail.";
+    read.pictured(4, &answer("weathered sign", sign));
+    let (plan, _) = read.plan();
+    assert!(
+        plan.scenes[2].prompt.starts_with(
+            "A storefront, half the frame, is shown with the entrance open, surrounded by the \
+             activity of the street."
+        ),
+        "{}",
+        plan.scenes[2].prompt
+    );
+    assert_eq!(plan.scenes[4].prompt, "Weathered sign, gulls on the rail.");
+}
+/// Who the people of a song's world are is said once, in the plan (asked
+/// again where it says no skin tone or calls them various, diverse or
+/// mixed); each picture's answer says only whether it shows people
+/// besides its cast, and who where its lines make them someone else. A
+/// picture that shows some has them in a sentence of its own (after the
+/// prompt, before the world behind it, so the cast's looks that follow are
+/// never read as theirs): its own where it says who they are, else the
+/// song's, their heritage and skin tone whole, colour words and all, its
+/// quoted words left out. One that shows none (or does not say, and names
+/// no one) has no sentence of people: one would draw people into a quiet
+/// place.
+#[test]
+fn a_picture_s_people_are_said_only_where_it_has_any() {
+    let answer = |prompt: &str, others: Value, people: &str| {
+        serde_json::json!({
+            "prompt": prompt,
+            "world": "a harbour town of slate roofs under low clouds",
+            "others": others,
+            "people": people,
+        })
+        .to_string()
+    };
+    let mut read = reading(GOOD).placed();
+    let quay = "A quay of red boats in the rain, the narrator walking past";
+    read.pictured(0, &answer(quay, true.into(), ""));
+    let both = "The narrator and friend on a quay of red boats in the rain";
+    let vague = "Various dockworkers, dark and light skin";
+    read.pictured(1, &answer(both, "yes".into(), vague));
+    let empty = "An empty quay of red boats in the rain";
+    let dockers = "Dockworkers singing 'carry me home', Black Cape Verdean men, dark brown skin.";
+    read.pictured(2, &answer(empty, false.into(), dockers));
+    read.pictured(
+        3,
+        &answer("Father mending a net by a stove", Value::Null, "None."),
+    );
+    read.pictured(4, &answer(empty, true.into(), dockers));
+    let (plan, notes) = read.plan();
+    let world = "A harbour town of slate roofs under low clouds.";
+    let breton = "The other people in it are fishing families, Breton, weathered light skin.";
+    let prompts: Vec<&str> = plan.scenes.iter().map(|s| s.prompt.as_str()).collect();
+    assert_eq!(
+        prompts[..5],
+        [
+            format!("A quay of boats in the rain, the narrator walking past. {breton} {world}"),
+            format!("The narrator and friend on a quay of boats in the rain. {breton} {world}"),
+            format!("An empty quay of boats in the rain. {world}"),
+            format!("Father mending a net by a stove. {world}"),
+            format!(
+                "An empty quay of boats in the rain. The people in it are Black Cape Verdean men, \
+                 dark brown skin. {world}"
+            ),
+        ]
+    );
+    assert!(
+        says(&notes, "scene 1's people say no one heritage"),
+        "{notes:?}"
+    );
+    let drawn = pictures::pictures(&plan);
+    assert!(
+        drawn.scenes[0].prompt.contains(&format!(
+            "{breton} A harbour town of slate roofs under low clouds, Woman, late 20s"
+        )),
+        "{}",
+        drawn.scenes[0].prompt
+    );
+    // The picture is asked whether it shows any, told the song's people.
+    let picture = super::prompt::scene(&song(), &story(), &reading(GOOD).placed().picture(4));
+    assert!(picture.contains(
+        "The song's people (anyone it shows besides the cast): fishing families, Breton, \
+         weathered light skin"
+    ));
+    assert!(picture.contains("\"others\": \"true or false"));
+    // The song's people that say no skin tone, or no one heritage, are
+    // asked again; an answer that says who they are is taken.
+    let parts =
+        "{\"who\": \"fishing families\", \"heritage\": \"Breton\", \"skin\": \"weathered light\"}";
+    let vagues = [
+        "{\"who\": \"local fishermen\"}",
+        "{\"who\": \"locals\", \"heritage\": \"various\", \"skin\": \"dark and light\"}",
+        "{\"who\": \"city inhabitants\", \"heritage\": \"local\", \"skin\": \"unspecified\"}",
+        "\"\"",
+    ];
+    for vague in vagues {
+        let answer = GOOD.replacen(parts, vague, 1);
+        assert_eq!(asked(&answer), [What::Crowd], "{vague}");
+        let (_, notes) = settled(reading(&answer), &[Value::from("mixed crowds, all skin")]);
+        let kept = "the song's crowd kept as it was";
+        assert!(says(&notes, kept), "{notes:?}");
+        let mut read = reading(&answer);
+        let questions = read.questions();
+        let pale =
+            serde_json::json!({"who": "fishing families", "heritage": "Breton", "skin": "pale"});
+        read.settle(&questions, &[Some(pale)]);
+        let again = "the song's crowd written again: \"fishing families, Breton, pale skin\"";
+        assert!(says(&read.notes, again), "{:?}", read.notes);
+    }
+    // Who they are not said: plain "people", the rest kept.
+    let unnamed = "{\"heritage\": \"African American\", \"skin\": \"dark brown\"}";
+    let read = reading(&GOOD.replacen(parts, unnamed, 1));
+    assert!(read.questions().is_empty());
+    let picture = super::prompt::scene(&song(), &story(), &read.placed().picture(0));
+    assert!(picture.contains("besides the cast): people, African American, dark brown skin"));
+}
+
 /// Who a character is comes from the most specific source, the order
 /// said to the model: the lyrics, a known story, the artist and the
 /// cover's people (mainly the narrator), the song's world, the genre last
-/// and never alone; the same order for the people in a picture's world.
+/// and never alone; the same order for who the song's people are, in a pattern of brackets
+/// (no example to paste into a song of another land).
 /// Looks the lyrics decided (a woman of Mexico for a song whose cover
 /// shows a pale man) are taken as written, never mended toward the
-/// cover; looks that say no skin tone are asked again; the cover adds no
+/// cover; looks that say no skin tone are asked again, their quoted words
+/// left out; the cover adds no
 /// one (a song of no cast is not told who is on it).
 #[test]
 fn a_character_s_heritage_comes_from_the_most_specific_source() {
     let song = song();
     let cover = ["a man in his 50s with pale white skin, grey hair".to_owned()];
-    let words = prompt(&song, &story(), &cover);
+    let words = prompt(&song, &story(), &cover, None);
     let order = [
         "what the lyrics say of that person",
         "a known person or story the song is about",
@@ -1243,26 +1464,38 @@ fn a_character_s_heritage_comes_from_the_most_specific_source() {
         "the song's own world (its places, its era, its scene)",
         "the genre only as a weak tiebreak, never alone",
     ];
-    let at: Vec<usize> = order.iter().map(|o| words.find(o).expect(o)).collect();
+    let looks = &words[words
+        .find("- \"characters\": the cast above")
+        .expect("looks")..];
+    let at: Vec<usize> = order.iter().map(|o| looks.find(o).expect(o)).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
-    assert!(words.contains("a later one never overrules an earlier"));
+    assert!(looks.contains("a later one never overrules an earlier"));
     let unsure = "A source counts only where you know it: unsure, go on to the next";
     assert!(words.contains(unsure) && words.contains("Write one JSON answer: its characters and"));
     assert!(
         words.contains("What its file says of it: title: Harbour Song; artist: The Example Band")
     );
-    let picture = super::prompt::scene(&song, &story(), &reading(GOOD).placed().picture(4));
+    // The song's people, the same order, in three parts, no example to paste.
+    let rule = &words[words
+        .find("- \"people\": the people of this song")
+        .expect("its rule")..];
     let crowd = [
-        "what the lines say of them or of their place",
+        "what the lyrics say of them or of their place",
         "then a known story the song is about",
-        "then the artist's own people",
+        "then the artist's own people and those on the cover",
         "then the song's world",
         "the genre only as a weak tiebreak, never alone",
     ];
-    let at: Vec<usize> = crowd.iter().map(|o| picture.find(o).expect(o)).collect();
+    let at: Vec<usize> = crowd.iter().map(|o| rule.find(o).expect(o)).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
-    assert!(picture.contains(unsure));
-    assert!(!prompt(&song, &read_as(reading::Category::Place), &cover).contains("pale white"));
+    assert!(rule.contains(unsure));
+    assert!(rule.contains("three parts: \"who\", what they are in plain words of your own"));
+    for pasted in ["Ghanaian", "Japanese", "Mexican", "Swedish"] {
+        assert!(!words.contains(pasted), "{pasted}");
+    }
+    assert!(
+        !prompt(&song, &read_as(reading::Category::Place), &cover, None).contains("pale white")
+    );
     // The lyrics said otherwise: their looks are taken as written.
     let mexican =
         "Woman, 40s, sturdy, long black braid, warm brown skin, Mexican, embroidered blouse";
@@ -1276,4 +1509,15 @@ fn a_character_s_heritage_comes_from_the_most_specific_source() {
     // No skin tone said: asked again.
     let unsaid = bad("light olive skin, ", "");
     assert_eq!(asked(&unsaid), [What::Looks { character: 0 }]);
+    // The lyrics' words about a person quoted in the looks: left out (a
+    // portrait would write them).
+    let quoted = bad(
+        "long dark hair, light olive skin",
+        "long dark hair, called 'mighty fine', light olive skin",
+    );
+    let looks = &planned(&quoted).characters[0].looks;
+    assert_eq!(
+        looks,
+        "Woman, late 20s, slender, long dark hair, light olive skin, yellow raincoat"
+    );
 }

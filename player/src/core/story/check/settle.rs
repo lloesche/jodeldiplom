@@ -5,26 +5,39 @@
 
 use serde_json::Value;
 
-use super::super::cast::appearance;
 use super::super::follow::{self, Question, What};
-use super::super::repair::{number, text};
+use super::super::repair::{self, number, text};
+use super::super::rules::{says_skin, says_who};
 use super::fields::plain;
 use super::{Again, Read};
 
 impl Read {
     /// What needs the model's judgement, as the follow-up asks it
-    /// ([`follow`]): a character's looks that say no skin tone, a scene's
+    /// ([`follow`]): a character's looks that say no skin tone, who the
+    /// song's people are where that says no skin tone or no one heritage
+    /// ([`says_who`]), either where it shares neither the heritage nor
+    /// the skin tone of the artist the model knows (told it: the lyrics may
+    /// make them someone else), a scene's
     /// first line that fits nowhere, a scene shown again that names no
     /// scene before it, each scene of the same words as an earlier one
-    /// drawn anew, and a storyboard that reads as
-    /// a portrait session ([`Read::board`]). Its pictures' prompts are
+    /// drawn anew, a storyboard that reads as a portrait session
+    /// ([`Read::board`]), and a cast's song with too few scenes of no one
+    /// ([`Read::breathers`]). Its pictures' prompts are
     /// asked apart, after ([`super::super::prompt::scene`]).
     pub fn questions(&self) -> Vec<Question> {
         let mut asked = Vec::new();
         for (k, c) in self.characters.iter().enumerate() {
+            let artist = self.artist.as_ref();
             if !says_skin(&c.looks) {
                 asked.push(follow::looks(k, &c.name, &c.looks));
+            } else if let Some(a) = artist.filter(|a| !a.shares(&c.looks)) {
+                asked.push(follow::looks_anchored(k, &c.name, &c.looks, a));
             }
+        }
+        if !says_who(&self.crowd) {
+            asked.push(follow::crowd(&self.crowd));
+        } else if let Some(a) = self.artist.as_ref().filter(|a| !a.shares(&self.crowd)) {
+            asked.push(follow::crowd_anchored(&self.crowd, a));
         }
         let spans = self.spans();
         for (k, s) in self.scenes.iter().enumerate() {
@@ -46,6 +59,9 @@ impl Read {
         }
         asked.extend(self.repeats(&spans));
         asked.extend(self.board());
+        // After the storyboard's: settled after its rewrites, it takes only
+        // as many as are short then.
+        asked.extend(self.breathers());
         asked
     }
 
@@ -95,13 +111,23 @@ impl Read {
         match *what {
             What::Looks { character } => {
                 let written = text(answered).unwrap_or_default();
-                let (looks, _) = appearance(&written);
+                let (looks, _) = super::fields::looks_of(&written);
                 let c = &mut self.characters[character];
                 if says_skin(&looks) {
                     c.looks = looks;
                     format!("{:?}'s looks written again: {:?}", c.name, c.looks)
                 } else {
                     format!("{:?}'s looks kept as they were (answered {said})", c.name)
+                }
+            }
+            What::Crowd => {
+                let written = super::fields::crowd_of(answered);
+                if says_who(&written) {
+                    self.crowd = written;
+                    format!("the song's crowd written again: {:?}", self.crowd)
+                } else {
+                    let kept = &self.crowd;
+                    format!("the song's crowd kept as it was, {kept:?} (answered {said})")
                 }
             }
             What::Start { scene, lo, hi } => {
@@ -136,13 +162,8 @@ impl Read {
             }
             What::Reuse { scene, earlier } => {
                 let line = self.scenes[earlier].first as f64;
-                let yes = match answered {
-                    Some(Value::Bool(b)) => *b,
-                    Some(Value::String(s)) => {
-                        ["true", "yes", "y", "1"].contains(&s.trim().to_lowercase().as_str())
-                    }
-                    other => number(other).is_some_and(|n| n == 1.0 || n == line),
-                };
+                // A yes, or the earlier scene's first line.
+                let yes = repair::yes(answered) == Some(true) || number(answered) == Some(line);
                 if yes {
                     self.scenes[scene].same_as = Some(Again::Scene(earlier));
                     format!("scene {scene} shows scene {earlier} again, as answered")
@@ -151,14 +172,7 @@ impl Read {
                 }
             }
             What::Redraw { ref scenes } => self.redraw(scenes, answered),
+            What::Breathers { ref scenes } => self.alone(scenes, answered),
         }
     }
-}
-
-/// Whether a character's `looks` say a skin tone (the word "skin" or
-/// "skinned": the prompt asks for the ethnicity and the skin tone
-/// outright, and klein draws a white person where none is said).
-fn says_skin(looks: &str) -> bool {
-    (looks.split(|c: char| !c.is_alphanumeric()))
-        .any(|w| w.eq_ignore_ascii_case("skin") || w.eq_ignore_ascii_case("skinned"))
 }

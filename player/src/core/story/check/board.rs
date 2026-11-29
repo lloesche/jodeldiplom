@@ -7,13 +7,18 @@
 //! Never a refusal: what is not answered stays as it was. A song of no
 //! cast has no one to pose, and a Portrait's one person is its focal
 //! element by design: neither is asked.
+//!
+//! A storyboard breathes too: a cast's song, a Portrait's too, whose
+//! scenes drawn show the cast in nearly all of them is asked which of the
+//! cast's scenes have lines about a place, a thing or the weather
+//! ([`Read::breathers`]), and those chosen show no one ([`Read::alone`]).
 
 use serde_json::{Map, Value};
 
 use super::super::follow::{self, figures, Finding, Question};
 use super::super::reading::Cast;
 use super::super::repair::{number, text};
-use super::super::rules::BOARD;
+use super::super::rules::{breathers, BOARD};
 use super::super::Shot;
 use super::fields;
 use super::Read;
@@ -179,6 +184,98 @@ impl Read {
         }
         said.join("; ")
     }
+
+    /// The scenes drawn that show no one, and how many more a cast's song
+    /// needs ([`breathers`]).
+    fn breathing(&self) -> (Vec<usize>, usize) {
+        let drawn = self.drawn();
+        let alone: Vec<usize> = (drawn.iter().copied())
+            .filter(|&k| self.scenes[k].characters.is_empty())
+            .collect();
+        let short = breathers(drawn.len()).saturating_sub(alone.len());
+        (alone, short)
+    }
+
+    /// The breathers' question, where a cast's song (a Story's people, a
+    /// Portrait's person) has fewer scenes drawn of no one than
+    /// [`crate::core::story::rules::BREATHERS`] says
+    /// ([`follow::breathers`]): which of the cast's scenes have lines
+    /// about a place, a thing or the weather, as many as are short. A song
+    /// of no cast shows no one anyway: never asked.
+    pub(super) fn breathers(&self) -> Option<Question> {
+        if self.reading.cast == Cast::Nobody {
+            return None;
+        }
+        let (alone, short) = self.breathing();
+        let drawn = self.drawn();
+        let cast: Vec<(usize, usize, &str)> = (drawn.iter().copied())
+            .filter(|k| !alone.contains(k))
+            .map(|k| (k, self.scenes[k].at, self.scenes[k].focal.as_str()))
+            .collect();
+        let alone: Vec<usize> = alone.iter().map(|&k| self.scenes[k].at).collect();
+        (short > 0 && !cast.is_empty())
+            .then(|| follow::breathers(&cast, drawn.len(), &alone, short.min(cast.len())))
+    }
+
+    /// The scenes of `asked` (their places) that `answer` chooses (their
+    /// numbers, the model's own: a list, or one; none: not answered), as
+    /// many as are short of [`crate::core::story::rules::BREATHERS`] now
+    /// (after the storyboard's rewrites), shown with no one: their cast
+    /// gone, and none of it seen by their prompts
+    /// ([`super::Drafted::alone`]), so their pictures take no reference
+    /// portrait. A number that names none of `asked` still
+    /// with its cast, and those past the ones short, are left out: they
+    /// are chosen by their lines, never at random. What was taken, in
+    /// words.
+    pub(super) fn alone(&mut self, asked: &[usize], answer: Option<&Value>) -> String {
+        let (_, mut short) = self.breathing();
+        let mut said = Vec::new();
+        for n in numbers(answer) {
+            let chosen = (asked.iter().copied()).find(|&k| {
+                let s = &self.scenes[k];
+                s.at + 1 == n && !s.characters.is_empty()
+            });
+            let Some(k) = chosen.filter(|_| short > 0) else {
+                continue;
+            };
+            let s = &mut self.scenes[k];
+            s.characters.clear();
+            s.alone = true;
+            short -= 1;
+            said.push(format!("scene {k} shows no one: {:?}", s.focal));
+        }
+        if said.is_empty() {
+            return "no scene chosen to show no one".to_owned();
+        }
+        said.join("; ")
+    }
+}
+
+/// The scenes' numbers in `answer`: a number, the figures in a string
+/// ("4, 9", "Scenes 4 and 9"), or a list of either (or of scenes, each by
+/// its number: [`place`]); none where it holds none.
+fn numbers(answer: Option<&Value>) -> Vec<usize> {
+    let all = |s: &str| -> Vec<usize> {
+        (s.split(|c: char| !c.is_ascii_digit()))
+            .filter_map(|d| d.parse().ok())
+            .collect()
+    };
+    let one = |v: &Value| -> Vec<usize> {
+        match v {
+            Value::String(s) => all(s),
+            Value::Object(fields) => place(fields).flatten().into_iter().collect(),
+            other => (number(Some(other)))
+                .filter(|n| *n >= 1.0 && n.fract() == 0.0)
+                .map(|n| n as usize)
+                .into_iter()
+                .collect(),
+        }
+    };
+    match answer {
+        Some(Value::Array(items)) => items.iter().flat_map(one).collect(),
+        Some(v) => one(v),
+        None => Vec::new(),
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -213,8 +310,14 @@ mod tests {
         let read = reading(&posed());
         let questions = read.questions();
         let whats: Vec<&What> = questions.iter().map(|q| &q.what).collect();
+        // Every scene drawn shows the narrator: which could show no one is
+        // asked after (settled after the rewrites).
         let scenes = vec![1, 2, 4];
-        assert_eq!(whats, [&What::Redraw { scenes }]);
+        let all = vec![0, 1, 2, 3, 4];
+        assert_eq!(
+            whats,
+            [&What::Redraw { scenes }, &What::Breathers { scenes: all }]
+        );
         let words = follow::ask(&questions);
         assert!(
             words.contains(
@@ -295,6 +398,109 @@ mod tests {
         );
     }
 
+    /// [`GOOD`] with every scene drawn showing the cast: the friend at sea,
+    /// the father by the lighthouse (his boat in its prompt).
+    fn crowded() -> String {
+        GOOD.replacen(
+            "\"shot\": \"wide\", \"characters\": [], \"prompt\": \"Wide dark sea",
+            "\"shot\": \"wide\", \"characters\": [\"friend\"], \"prompt\": \"Wide dark sea",
+            1,
+        )
+        .replacen(
+            "\"shot\": \"medium\", \"characters\": [], \"prompt\": \"Lonely lighthouse",
+            "\"shot\": \"medium\", \"characters\": [\"father\"], \"prompt\": \"Lonely lighthouse",
+            1,
+        )
+        .replacen("rocks in the foreground", "father's boat on the rocks", 1)
+    }
+
+    /// A cast's song whose every scene drawn shows the cast (fewer of no
+    /// one than one in five) is asked which of them have lines about a
+    /// place, a thing or the weather, by the model's own numbers; as many
+    /// as are short are taken of the answer (one naming no scene drawn
+    /// left out): each shows no one, its picture asked with no cast and
+    /// drawn with no reference portrait, though its prompt names one of
+    /// them; the cast keeps the rest. Not answered, none is chosen: never
+    /// at random. A Portrait's one person is asked too; a song of no cast
+    /// never.
+    #[test]
+    fn a_cast_s_song_short_of_scenes_of_no_one_is_asked_which_by_their_lines() {
+        use super::super::super::pictures::pictures;
+        use super::super::super::reading::Category;
+        use super::super::super::tests::{read_as, song};
+        let crowded = crowded();
+        let read = reading(&crowded);
+        let questions = read.questions();
+        let whats: Vec<&What> = questions.iter().map(|q| &q.what).collect();
+        let all = vec![0, 1, 2, 3, 4];
+        assert_eq!(whats, [&What::Breathers { scenes: all }]);
+        let words = follow::ask(&questions);
+        assert!(
+            words.contains(
+                "1. Of the 5 scenes drawn, every one shows the cast: a song of people is \
+                 refreshing with a few pictures without them. Of the scenes with the cast (1 (\"a \
+                 small stone harbour of moored fishing boats\"), 2 (\"a rain-soaked quay with \
+                 puddles\"), 3"
+            ),
+            "{words}"
+        );
+        assert!(
+            words.contains(
+                "which 1 have lines about a place, a thing or the weather rather than what the \
+                 people do? Their pictures then show that with no one in them. Answer a list of \
+                 one scene's number."
+            ),
+            "{words}"
+        );
+        // Scene 7 is none drawn, 5 the lighthouse (taken), 3 past the one
+        // short.
+        let mut read = reading(&crowded);
+        let mut notes = Vec::new();
+        let answers = follow::answers("{\"1\": [7, 5, 3]}", &questions, &mut notes);
+        read.settle(&questions, &answers);
+        let placed = read.placed();
+        assert!(placed.picture(4).cast.is_empty(), "its picture asked alone");
+        let (plan, notes) = placed.plan();
+        assert!(plan.scenes[4].prompt.contains("father's boat"));
+        assert!(
+            plan.scenes[4].characters.is_empty(),
+            "no one, his boat said"
+        );
+        assert_eq!(plan.scenes[2].characters, ["friend"]);
+        let said = "question 1: scene 4 shows no one: \"a lonely lighthouse on a rocky point\"";
+        assert!(notes.iter().any(|n| n == said), "{notes:?}");
+        let drawn = pictures(&plan);
+        assert!(drawn.scenes[4].refs.is_empty());
+        assert!(!drawn.scenes[4].prompt.contains("image 1"));
+        assert_eq!(drawn.scenes[2].refs, [1], "the friend's portrait");
+        // Not answered: none chosen.
+        let (plan, notes) = rewritten(&crowded, "I cannot choose.");
+        let mut drawn = plan.scenes.iter().filter(|s| s.same_as.is_none());
+        assert!(drawn.all(|s| !s.characters.is_empty()));
+        let none = "question 1: no scene chosen to show no one";
+        assert!(notes.iter().any(|n| n == none), "{notes:?}");
+        // A Portrait's one person in every scene; a song of no cast.
+        let alone = (crowded.replace(
+            "\"characters\": [\"narrator\", \"friend\"]",
+            "\"characters\": [\"narrator\"]",
+        ))
+        .replace(
+            "\"characters\": [\"friend\"]",
+            "\"characters\": [\"narrator\"]",
+        )
+        .replace(
+            "\"characters\": [\"father\"]",
+            "\"characters\": [\"narrator\"]",
+        );
+        let portrait = super::super::read(&alone, &song(), &read_as(Category::Portrait), None);
+        let whats: Vec<What> = (portrait.unwrap().questions().into_iter())
+            .map(|q| q.what)
+            .collect();
+        assert!(matches!(whats[..], [What::Breathers { .. }]), "{whats:?}");
+        let place = super::super::read(&crowded, &song(), &read_as(Category::Place), None);
+        assert!(place.unwrap().questions().is_empty());
+    }
+
     /// A good storyboard is asked nothing; neither is one with exactly half
     /// its scenes close-ups, nor a short one where two of its three are (a
     /// character in two of three scenes is no portrait session), nor one
@@ -323,7 +529,7 @@ mod tests {
         assert_eq!(reading(&short).board(), None, "two close-ups of three");
 
         for category in [Category::Portrait, Category::Address] {
-            let other = super::super::read(&posed(), &song(), &read_as(category));
+            let other = super::super::read(&posed(), &song(), &read_as(category), None);
             assert_eq!(other.unwrap().board(), None, "{category:?}");
         }
     }

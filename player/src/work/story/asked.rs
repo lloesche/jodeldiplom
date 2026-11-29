@@ -5,10 +5,10 @@
 
 use crate::core::story::reading::{self, Category, Reading};
 use crate::core::story::rules::{
-    BOARD, FOLLOW_UP_THOUGHT, MOST_ANSWER, MOST_PATCH, MOST_SCENES, MOST_THOUGHT, READING_ANSWER,
-    READING_THOUGHT, SCENE_ANSWER,
+    BOARD, BREATHERS, FOLLOW_UP_THOUGHT, MOST_ANSWER, MOST_PATCH, MOST_SCENES, MOST_THOUGHT,
+    READING_ANSWER, READING_THOUGHT, SCENE_ANSWER,
 };
-use crate::core::story::{cover, follow, prompt, Character, Song};
+use crate::core::story::{artist, cover, follow, prompt, Character, Song};
 use crate::store::cache;
 
 /// What `song` with its `cover` is asked, as its plan's file names it: the
@@ -17,7 +17,8 @@ use crate::store::cache;
 /// the model reads, its prompt's words are among them) and of a scene's
 /// picture ([`scene_words`]); the rooms of the reading, a scene's picture,
 /// the answer, the thought and the follow-up, the follow-up's words, the
-/// storyboard's policy and all of its question's words, the most scenes,
+/// storyboard's policy and all of its question's words, the breathers'
+/// share, the most scenes,
 /// and where it has a cover its question, its answer's room and which
 /// cover it is (FNV-1a of its bytes, the same in every build; the context
 /// is kept apart, for a song short of room only: [`super::Kept::Short`],
@@ -49,11 +50,21 @@ pub(super) fn hash(song: &Song, cover: Option<&jodel_playback::Cover>) -> String
             people: vec!["someone".into()],
         };
         let people = ["someone on the cover".to_owned()];
-        asked.push_str(&prompt::prompt(song, &placeholder, &people));
+        let anchor = artist::Artist {
+            singer: "someone".into(),
+            heritage: "a heritage".into(),
+            skin: "a tone".into(),
+            gender: "a gender".into(),
+        };
+        for known in [None, Some(&anchor)] {
+            asked.push_str(&prompt::prompt(song, &placeholder, &people, known));
+        }
         asked.push_str(&scene_words(song, &placeholder));
     }
+    let artist =
+        artist::ask(song).map_or(String::new(), |ask| format!("\n{} {ask}", artist::ANSWER));
     cache::name(&format!(
-        "{MOST_ANSWER} {MOST_THOUGHT} {READING_THOUGHT} {READING_ANSWER} {SCENE_ANSWER} {FOLLOW_UP_THOUGHT} {MOST_PATCH} {MOST_SCENES} {BOARD:?}\n{}\n{}\n{asked}{cover}",
+        "{MOST_ANSWER} {MOST_THOUGHT} {READING_THOUGHT} {READING_ANSWER} {SCENE_ANSWER} {FOLLOW_UP_THOUGHT} {MOST_PATCH} {MOST_SCENES} {BOARD:?} {BREATHERS:?}\n{}\n{}\n{asked}{cover}{artist}",
         follow::PREAMBLE,
         follow::board_words(),
     ))
@@ -76,6 +87,7 @@ fn scene_words(song: &Song, reading: &Reading) -> String {
                 idea: "an idea",
                 cast,
                 others: vec!["another idea"],
+                crowd: "the song's crowd",
             };
             prompt::scene(song, reading, &picture)
         })

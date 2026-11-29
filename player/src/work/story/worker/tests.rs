@@ -131,6 +131,14 @@ impl Conversation for Writes<'_> {
         if words.starts_with("You plan one picture of") {
             return Err(Failure::Short("no room for a picture".into()));
         }
+        // Who the artist is: not known here, not a step of its own.
+        if words.starts_with("Who is the artist of the song") {
+            return Ok(Written {
+                text: "{\"known\": false}".to_owned(),
+                stopped: true,
+                ..Written::default()
+            });
+        }
         if words.starts_with("Read the lyrics of") {
             return Ok(Written {
                 text: READING.to_owned(),
@@ -420,7 +428,7 @@ fn good() -> Plan {
         duration: frames() as f64 / f64::from(RATE),
         ..song()
     };
-    let read = crate::core::story::check::read(GOOD, &song, &story()).expect("a plan");
+    let read = crate::core::story::check::read(GOOD, &song, &story(), None).expect("a plan");
     // As the job makes it: its pictures not asked (the stand-in has no
     // room for them).
     read.placed().plan().0

@@ -134,7 +134,7 @@ categories! {
         "big and loud: crowds, light, motion, swagger things of this song's own world as its lines name them; no recurring people",
     Message "Message" Nobody Real
         "Message: protest, satire, social comment (e.g. Zombie). Default: no cast; world = real (the issue's places and objects)."
-        "the issue's places and objects, and its people as ordinary people of its world shown by what they do (a soldier at a checkpoint, a banker at his desk), never real people and never caricature",
+        "the issue's places and objects, and its people as ordinary people of its world shown by what they do (a soldier at a checkpoint, a banker at his desk)",
     Myth "Myth" Nobody Imagined
         "Myth: fate, cosmos, the sacred, the epic (e.g. The Killing Moon, Conquest of Paradise). Default: no cast; world = imagined (monumental)."
         "a monumental imagined world of enormous scale: the cosmos, fate, sacred places",

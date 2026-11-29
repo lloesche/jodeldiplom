@@ -97,6 +97,92 @@ pub fn is_group(name: &str) -> bool {
         .any(|w| GROUPS.iter().any(|g| g.eq_ignore_ascii_case(w)))
 }
 
+/// `text`'s words, lower case: its runs of letters and figures.
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    (text.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// Whether `text` holds a word of `list` (whole words, case ignored).
+pub fn holds(text: &str, list: &[&str]) -> bool {
+    words(text).any(|w| list.contains(&w.as_str()))
+}
+
+/// Whether people's looks (a character's, or who a song's people are)
+/// say a skin tone: the word "skin" or "skinned" (the prompt asks for the
+/// ethnicity and the skin tone outright, and klein draws a white person
+/// where none is said).
+pub fn says_skin(looks: &str) -> bool {
+    holds(looks, &["skin", "skinned"])
+}
+
+/// Words that say people are of no one heritage (whole words, case
+/// ignored), held against who the song's people are (never against the
+/// artist's own heritage: a mixed-race artist with a named heritage still
+/// anchors): the model wrote "various ethnicities, dark and light skin
+/// tones" for the crowds of a rap song from Yonkers, and klein draws
+/// such a crowd mostly white; "unspecified skin" says no one either.
+pub const VAGUE: &[&str] = &[
+    "various",
+    "varied",
+    "diverse",
+    "mixed",
+    "multi",
+    "multiethnic",
+    "multiracial",
+    "multicultural",
+    "assorted",
+    "different",
+    "unspecified",
+    "undefined",
+    "unknown",
+];
+
+/// Whether `who` says who people are: their skin tone said
+/// ([`says_skin`]) and no word of [`VAGUE`].
+pub fn says_who(who: &str) -> bool {
+    says_skin(who) && !holds(who, VAGUE)
+}
+
+/// Words that put people into a picture's world (whole words, case
+/// ignored): the world behind a picture is its places, weather and light,
+/// and who is in it is said apart (whether it shows any, and the song's
+/// crowd), so a clause of the world holding one is left out (the model
+/// wrote "populated by various city dwellers" right after the sentence
+/// of who the people are).
+pub const CROWD_WORDS: &[&str] = &[
+    "people",
+    "person",
+    "persons",
+    "figure",
+    "figures",
+    "crowd",
+    "crowds",
+    "passers",
+    "pedestrians",
+    "residents",
+    "dwellers",
+    "inhabitants",
+    "locals",
+    "shoppers",
+    "patrons",
+    "vendors",
+    "families",
+    "workers",
+    "men",
+    "women",
+    "children",
+    "kids",
+    "folk",
+    "folks",
+    "onlookers",
+    "villagers",
+    "townspeople",
+    "tourists",
+    "commuters",
+];
+
 /// A name as names are compared: lower case, without spaces, hyphens and
 /// underscores.
 fn plain(s: &str) -> String {
@@ -157,11 +243,13 @@ pub const CHARACTERS: Count = Count {
     asked: (0, 6),
     most: 6,
 };
-/// The words of a picture's prompt.
+/// The words of a picture's prompt: the most taken is that of the prompt
+/// with the sentences of who its people are and of the world behind it
+/// (some 20 and 25 words), so neither is cut.
 pub const PROMPT_WORDS: Count = Count {
     what: "words",
     asked: (30, 45),
-    most: 72,
+    most: 96,
 };
 /// Every count the prompt says.
 pub const COUNTS: [Count; 2] = [CHARACTERS, PROMPT_WORDS];
@@ -208,6 +296,22 @@ impl Board {
     pub fn rewrite(&self, n: usize, drawn: usize, (a, b): (usize, usize)) -> usize {
         n.saturating_sub(drawn * a / b).max(1)
     }
+}
+
+/// The share of a cast's scenes drawn that show no one, at the least, (a,
+/// b): a/b of them, rounded down (the prompt asks for one in four or
+/// five). A cast's song with fewer is asked which scenes' lines are about
+/// a place, a thing or the weather, and those show no one
+/// (`super::check::Read::breathers`): the owner's wish, a song of people
+/// is refreshing with a few pictures without them, and the cast still
+/// carries most. Kept in the plan's hash, as it changes what is asked.
+pub const BREATHERS: (usize, usize) = (1, 5);
+
+/// The fewest of `drawn` scenes drawn of a cast's song that show no one
+/// ([`BREATHERS`]).
+pub fn breathers(drawn: usize) -> usize {
+    let (a, b) = BREATHERS;
+    drawn * a / b
 }
 
 /// The most scenes a plan has: those past it are merged into the last

@@ -52,7 +52,7 @@ const TEXT_WORDS: &[&str] = &[
 ];
 
 /// The answer's fields.
-pub(super) const FIELDS: [&str; 2] = ["characters", "scenes"];
+pub(super) const FIELDS: [&str; 3] = ["people", "characters", "scenes"];
 
 /// A scene's fields (with those its first line is looked for in, and
 /// `last_line`, which a model writes and the scenes' first lines make
@@ -121,6 +121,13 @@ const UNSEEN: &[&str] = &[
     "melancholy",
     "nostalgia",
     "nostalgic",
+    // A motif or a theme is an idea, not a thing seen: "motifs of …" and
+    // "the theme of …" held the lines' words, drawn as writing (a theme
+    // park stays).
+    "motif of",
+    "motifs of",
+    "the theme of",
+    "themes of",
 ];
 
 /// The fields a scene's first line is looked for in, in order: its own,
@@ -162,7 +169,7 @@ pub(super) fn characters(value: Option<&Value>, notes: &mut Vec<String>) -> Vec<
         }
         let written = text(v.get("name")).unwrap_or_default();
         let name = rules::name(&written);
-        let (looks, doings) = cast::appearance(&text(v.get("looks")).unwrap_or_default());
+        let (looks, doings) = looks_of(&text(v.get("looks")).unwrap_or_default());
         if !doings.is_empty() {
             notes.push(format!(
                 "the character {written:?}'s looks are appearance only: {doings:?} left out"
@@ -191,6 +198,18 @@ pub(super) fn characters(value: Option<&Value>, notes: &mut Vec<String>) -> Vec<
     }
     notes.extend(CHARACTERS.hold(&mut kept));
     kept
+}
+
+/// A character's `written` looks as a portrait's prompt takes them: its
+/// appearance alone ([`cast::appearance`]), without a part (between
+/// commas) that quotes words (the model copied the lyrics' words about a
+/// person into the looks, "described as 'mighty fine'", and a portrait
+/// would write them); and what was left out.
+pub(super) fn looks_of(written: &str) -> (String, Vec<String>) {
+    let (looks, mut out) = cast::appearance(written);
+    let (kept, gone): (Vec<&str>, Vec<&str>) = (looks.split(", ")).partition(|p| !quotes(p));
+    out.extend(gone.into_iter().map(str::to_owned));
+    (kept.join(", "), out)
 }
 
 /// A time written as the prompt tells them, minutes:seconds (`"1:32"`):
@@ -243,8 +262,11 @@ pub(super) fn scene(
         size: text(fields.get("size")).unwrap_or_default(),
         motifs: motifs(fields.get("motifs")),
         world: text(fields.get("world")).unwrap_or_default(),
+        others: None,
+        crowd: String::new(),
         shot: shot(text(fields.get("shot")).as_deref(), notes),
         characters: seen(fields.get("characters"), characters, notes),
+        alone: false,
         prompt: text(fields.get("prompt")).unwrap_or_default(),
     }
 }
@@ -322,10 +344,43 @@ fn clauses(sentence: &str) -> Vec<String> {
     }
     all
 }
+/// Marks that open or close a quotation, other than the straight single
+/// quote (an apostrophe too: [`quotes`]).
+const QUOTES: [char; 8] = ['"', '“', '”', '„', '«', '»', '‘', '‹'];
+
+/// Words after a straight single quote that make it an apostrophe, not a
+/// quotation ("beat 'em", "rock 'n' roll", "'til dawn").
+const ELISIONS: [&str; 11] = [
+    "em", "n", "til", "cause", "cos", "bout", "round", "tis", "twas", "neath", "kay",
+];
+
+/// Whether `clause` quotes words: a quotation mark ([`QUOTES`]), or a
+/// straight single quote that opens a word of letters (one at a word's
+/// start, not an elision: [`ELISIONS`]). Quoted words in a picture's
+/// prompt (a lyric's, "motifs of 'shut 'em down'") are drawn as writing.
+fn quotes(clause: &str) -> bool {
+    let chars: Vec<char> = clause.chars().collect();
+    let opens = (0..chars.len()).any(|k| {
+        let starts = k == 0 || !chars[k - 1].is_alphanumeric();
+        let word: String = (chars[k + 1..].iter())
+            .take_while(|c| c.is_alphabetic())
+            .collect();
+        let elision = ELISIONS.iter().any(|e| e.eq_ignore_ascii_case(&word));
+        chars[k] == '\'' && starts && !word.is_empty() && !elision
+    });
+    opens || clause.contains(QUOTES)
+}
+
+/// Whether `clause` says a feeling or an idea ([`felt`]), asks for writing
+/// ([`text_word`]) or quotes words ([`quotes`]).
+fn unseen(clause: &str) -> bool {
+    felt(clause) || text_word(clause).is_some() || quotes(clause)
+}
+
 /// Whether `clause` says a feeling or an idea ([`UNSEEN`], whole words; a
 /// capitalised word past the first, or before another, is a name: "Hope
-/// Street") or asks for writing ([`text_word`]).
-fn unseen(clause: &str) -> bool {
+/// Street").
+fn felt(clause: &str) -> bool {
     let raw: Vec<&str> = (clause.split(|c: char| !c.is_alphanumeric()))
         .filter(|w| !w.is_empty())
         .collect();
@@ -343,44 +398,178 @@ fn unseen(clause: &str) -> bool {
         let parts: Vec<&str> = entry.split(' ').collect();
         (words.windows(parts.len())).any(|w| w.iter().zip(&parts).all(|(a, b)| a == b))
     });
-    feeling || text_word(clause).is_some()
+    feeling
 }
 
-/// `prompt` with only what can be seen and nothing written: in each
-/// sentence ([`sentences`]) each clause ([`clauses`]) saying a feeling or
-/// an idea, or asking for writing ([`unseen`]: "a billboard of a smiling
-/// woman", "a sign above the bar"), left out, the clauses before and after
-/// it kept (a sentence whose every clause goes, gone); then its colour
-/// words taken out (the house style sets the colours: [`colourless`]);
-/// and the clauses left out.
+/// Words that are writing itself (whole words, case ignored), of those that
+/// ask for it ([`TEXT_WORDS`]; the others are things that carry it, a sign,
+/// a storefront): taken out of the clause of a picture's focal element,
+/// which stays ([`unwritten`]).
+const WRITING: &[&str] = &[
+    "text",
+    "texts",
+    "letter",
+    "letters",
+    "lettering",
+    "writing",
+    "handwriting",
+    "written",
+    "logo",
+    "logos",
+    "caption",
+    "captions",
+    "headline",
+    "typography",
+    "font",
+    "graffiti",
+    "inscription",
+    "inscriptions",
+];
+
+/// The clause of a picture's `focal` element (as written) as its prompt
+/// keeps it: as written where it holds no word that is writing
+/// ([`WRITING`], but for the focal element's own); else the focal element
+/// alone, so the picture keeps its subject (a storefront, a sign) and asks
+/// for no writing on it.
+fn unwritten(clause: &str, focal: &str) -> String {
+    let words = |text: &str| -> Vec<String> {
+        (text.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let own = words(focal);
+    let written = (words(clause).iter()).any(|w| WRITING.contains(&w.as_str()) && !own.contains(w));
+    match written {
+        true => focal.trim().to_owned(),
+        false => clause.to_owned(),
+    }
+}
+/// `prompt` with only what can be seen and nothing written ([`kept`]),
+/// then its colour words taken out (the house style sets the colours:
+/// [`colourless`]); and the clauses left out.
 pub fn visible(prompt: &str) -> (String, Vec<String>) {
+    focused(prompt, "")
+}
+
+/// A picture's `prompt` as [`visible`] has it, but that the clause of its
+/// `focal` element (one that names it) is never left out for writing: it
+/// keeps the thing and loses only the words that are writing
+/// ([`unwritten`]), so the picture always has its subject.
+pub(super) fn focused(prompt: &str, focal: &str) -> (String, Vec<String>) {
+    let (kept, out) = kept(prompt, true, |_| false, focal);
+    (colourless(&kept), out)
+}
+
+/// The world behind a picture as its prompt takes it: [`visible`], and
+/// without a clause that puts people into it ([`rules::CROWD_WORDS`]: who
+/// is in a picture is said apart, and only where it shows any); and the
+/// clauses left out.
+pub(super) fn world_of(world: &str) -> (String, Vec<String>) {
+    let (kept, out) = kept(world, true, |c| rules::holds(c, rules::CROWD_WORDS), "");
+    (colourless(&kept), out)
+}
+
+/// Who a picture's people are (`written`: the song's crowd, or the
+/// picture's own) as its prompt takes it: only what can be seen and
+/// nothing written ([`kept`]), its first letter and its colour words as
+/// written (a skin tone is a colour, and "Black" or "white" says who the
+/// people are); nothing where it says no one ([`NO_ONE`]: a sentence of
+/// people would draw some into a quiet picture); and the clauses left out.
+pub(super) fn crowd_said(written: &str) -> (String, Vec<String>) {
+    let said = written.trim().trim_end_matches(['.', '!']).trim_end();
+    match NO_ONE.iter().any(|n| n.eq_ignore_ascii_case(said)) {
+        true => (String::new(), Vec::new()),
+        false => kept(written, false, |_| false, ""),
+    }
+}
+
+/// What a model writes for "no people" where it was asked for an empty
+/// string (ASCII case ignored, a full stop after it too).
+const NO_ONE: [&str; 9] = [
+    "",
+    "none",
+    "no one",
+    "nobody",
+    "no people",
+    "n/a",
+    "null",
+    "nothing",
+    "-",
+];
+
+/// `text` with only what can be seen and nothing written: in each
+/// sentence ([`sentences`]) each clause ([`clauses`]) saying a feeling or
+/// an idea, asking for writing or quoting words ([`unseen`]: "a billboard
+/// of a smiling woman", "a sign above the bar", "motifs of 'shut 'em
+/// down'"), or one `also` leaves out, left out, the clauses before and
+/// after it kept (a sentence whose every clause goes, gone), but for the
+/// clause of the `focal` element (where one is given): never left out for
+/// writing, only its words of writing ([`unwritten`]); each sentence
+/// `capitalised` (else its first letter as written); and the clauses left
+/// out.
+fn kept(
+    text: &str,
+    capitalised: bool,
+    also: fn(&str) -> bool,
+    focal: &str,
+) -> (String, Vec<String>) {
+    let (said, focal) = (focal.trim(), focal.trim().to_lowercase());
+    // The focal element's words, in a row, as whole words of the clause.
+    let lower = |t: &str| -> Vec<String> {
+        (t.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let focal = lower(&focal);
+    let of_focal = |c: &str| {
+        let words = lower(c);
+        !focal.is_empty() && words.windows(focal.len()).any(|w| w == focal.as_slice())
+    };
     let (mut kept, mut out) = (Vec::new(), Vec::new());
-    for sentence in sentences(prompt) {
+    for sentence in sentences(text) {
         let stop = sentence
             .chars()
             .last()
             .filter(|c| matches!(c, '.' | '!' | '?'));
         let body = sentence.trim_end_matches(['.', '!', '?']);
-        let (seen, unseen): (Vec<String>, Vec<String>) =
-            clauses(body).into_iter().partition(|c| !unseen(c));
+        // The focal element's clause goes only for what is not writing.
+        let keep = |c: &String| {
+            let gone = match of_focal(c) {
+                true => felt(c) || quotes(c),
+                false => unseen(c),
+            };
+            !gone && !also(c) && !c.trim().is_empty()
+        };
+        let (seen, unseen): (Vec<String>, Vec<String>) = (clauses(body).into_iter())
+            .map(|c| match of_focal(&c) {
+                true => unwritten(&c, said),
+                false => c,
+            })
+            .partition(keep);
         out.extend(unseen);
         if !seen.is_empty() {
             let mut kept_sentence = seen.join(", ");
             kept_sentence.push(stop.unwrap_or('.'));
-            kept.push(super::capitalised(&kept_sentence));
+            kept.push(match capitalised {
+                true => super::capitalised(&kept_sentence),
+                false => kept_sentence,
+            });
         }
     }
-    let seen = colourless(&kept.join(" "));
-    (seen, out)
+    (kept.join(" "), out)
 }
 
-/// Colour words, taken out of a scene's prompt ([`colourless`]).
+/// Colour words, taken out of a scene's prompt ([`colourless`]): words
+/// that are colours only. A thing whose name is also a colour (an orange,
+/// a rose, gold, olive, ivory, a navy) stays: removed, it left a prompt
+/// without its focal element ("A single, half the frame" of a song of a
+/// rose), and the house style sets the colours anyway.
 const COLOURS: &[&str] = &[
     "red",
     "reds",
     "reddish",
-    "orange",
-    "oranges",
     "yellow",
     "yellows",
     "yellowish",
@@ -393,8 +582,6 @@ const COLOURS: &[&str] = &[
     "purple",
     "purples",
     "purplish",
-    "violet",
-    "violets",
     "indigo",
     "pink",
     "pinks",
@@ -404,12 +591,8 @@ const COLOURS: &[&str] = &[
     "teal",
     "turquoise",
     "aqua",
-    "gold",
     "golden",
-    "silver",
     "silvery",
-    "bronze",
-    "copper",
     "black",
     "white",
     "grey",
@@ -419,33 +602,16 @@ const COLOURS: &[&str] = &[
     "brown",
     "browns",
     "beige",
-    "tan",
     "crimson",
     "scarlet",
     "vermilion",
     "azure",
     "cerulean",
     "cobalt",
-    "navy",
-    "amber",
     "ochre",
-    "lavender",
-    "lilac",
     "mauve",
     "maroon",
     "burgundy",
-    "emerald",
-    "jade",
-    "olive",
-    "lime",
-    "coral",
-    "peach",
-    "rose",
-    "ruby",
-    "sapphire",
-    "ivory",
-    "cream",
-    "charcoal",
     "sepia",
     "rainbow-coloured",
     "rainbow-colored",
@@ -598,6 +764,34 @@ pub(super) fn shot(written: Option<&str>, notes: &mut Vec<String>) -> Shot {
     shot
 }
 
+/// Who the song's crowd is as `value` writes it: an object of who they
+/// are, their heritage and their skin tone (`"who"`, `"heritage"`,
+/// `"skin"`) made one phrase ("New Yorkers, African American, dark brown
+/// skin": who they are not said, "people"; "skin" put after a skin tone
+/// that does not say it), or a string as it is; empty where it is neither.
+pub(super) fn crowd_of(value: Option<&Value>) -> String {
+    let Some(Value::Object(fields)) = value else {
+        return text(value).unwrap_or_default().trim().to_owned();
+    };
+    let part = |key: &str| text(fields.get(key)).unwrap_or_default().trim().to_owned();
+    let mut who = part("who");
+    if who.is_empty() {
+        who = "people".to_owned();
+    }
+    let skin = part("skin");
+    let skin = match skin.is_empty() || rules::says_skin(&skin) {
+        true => skin,
+        false => format!("{skin} skin"),
+    };
+    let said: Vec<String> = [part("heritage"), skin]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect();
+    match said.is_empty() {
+        true => String::new(),
+        false => format!("{who}, {}", said.join(", ")),
+    }
+}
 /// The first word of `prompt` that asks for text in a picture.
 pub fn text_word(prompt: &str) -> Option<&str> {
     prompt
@@ -630,8 +824,9 @@ mod tests {
     use super::*;
 
     /// A prompt without its colours, phrase by phrase: a colour with its
-    /// shade word and the "and" between two of them out, a medium's colour
-    /// too, a phrase of light kept, the rest as written.
+    /// shade word and the "and" between two of them out, a phrase of light
+    /// kept, a thing whose name is also a colour (a rose, an orange, gold,
+    /// charcoal) kept, the rest as written.
     #[test]
     fn a_prompt_s_colours_go_and_its_lights_stay() {
         let table: &[(&str, &str)] = &[
@@ -641,10 +836,15 @@ mod tests {
                 "cool blue hour dusk, a neon glow",
             ),
             ("golden-hour light", "golden-hour light"),
-            ("a charcoal drawing texture", "a drawing texture"),
+            ("a charcoal drawing texture", "a charcoal drawing texture"),
+            ("a single rose is visible", "a single rose is visible"),
+            (
+                "an orange on the table, gold coins",
+                "an orange on the table, gold coins",
+            ),
             ("black and white film grain", "film grain"),
             ("deep blue and red gradients", "gradients"),
-            ("charcoal grey fills", "fills"),
+            ("charcoal grey fills", "charcoal fills"),
             ("bright yellow highlights", "highlights"),
             ("flat fills of pastel", "flat fills"),
             ("rainbow-coloured kites", "kites"),
@@ -659,5 +859,23 @@ mod tests {
             .map(|(phrase, want)| format!("{phrase:?}: {:?}, not {want:?}", colourless(phrase)))
             .collect();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The world behind a picture is its places, weather and light: a
+    /// clause that puts people into it goes (they are said apart), the
+    /// rest stays; a theme park is a place, not a theme.
+    #[test]
+    fn a_world_has_no_people_and_a_theme_park_stays() {
+        let (world, out) = world_of(
+            "A busy street at dusk, populated by various city dwellers, warm streetlights over \
+             wet cobbles. Figures move through the rain.",
+        );
+        assert_eq!(
+            world,
+            "A busy street at dusk, warm streetlights over wet cobbles."
+        );
+        assert_eq!(out.len(), 2, "{out:?}");
+        let park = "A neon-lit theme park at night, the theme of loyalty in the air.";
+        assert_eq!(visible(park).0, "A neon-lit theme park at night.");
     }
 }
