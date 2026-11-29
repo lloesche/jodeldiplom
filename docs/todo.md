@@ -35,7 +35,8 @@ Work agreed on but not started, roughly in the order it was raised.
 ## Data folder
 
 - **One folder per song, keyed by the file's hash** (the owner,
-  2026-11-29): a song's identity is the SHA-256 of the whole file (not its
+  2026-11-29): a song's identity is the 128-bit xxh3 of the whole file (fast,
+  no cryptographic need; collisions are no concern at 128 bits; not its
   path, size and time: a NAS mapped to another drive letter, a moved or
   renamed file must keep its data; a retagged file is processed again,
   accepted). Everything about a song in one folder named by that hash,
