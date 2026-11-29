@@ -9,7 +9,7 @@
 //! ```text
 //! cargo run --release -p jodeldiplom --example story_look -- SONG.json COVER.png SONG_FILE OUT --models DIR --vision MMPROJ
 //! cargo run --release -p jodeldiplom --example story_look -- looks --models DIR --vision MMPROJ SONG.json COVER.png...
-//! cargo run --release -p jodeldiplom --example story_look -- sheet OUT --models DIR --vision MMPROJ [--whole SONG_FILE] SONG_FILE...
+//! cargo run --release -p jodeldiplom --example story_look -- sheet OUT --models DIR --vision MMPROJ [--data PARENT] [--whole SONG_FILE] SONG_FILE...
 //! ```
 //!
 //! `SONG.json` is the song as the plan is made from it (a
@@ -30,8 +30,9 @@
 //! left out.
 //!
 //! `sheet` plans each song's file as the player does (its tags and cover
-//! from the file, its lyrics as the data folder keeps them), the language
-//! model loaded once, then
+//! from the file, its lyrics as the data folder keeps them: the one in
+//! `--data`, the parent the settings' `data_folder` names, else in the
+//! system's place), the language model loaded once, then
 //! draws one picture of each (its first chorus's scene, else its middle
 //! one) and every picture of the `--whole` song, the text encoder and the
 //! image model each loaded once. Into `OUT` go a folder of each song (its
@@ -47,6 +48,7 @@ use jodel_gpu::image::{Drawer, TextEncoder};
 use jodel_gpu::{Gemma, GemmaVision, Precision};
 use jodel_tensors::gguf::Gguf;
 use jodeldiplom::core::story::{pictures, Plan, Song};
+use jodeldiplom::store::dirs::Data;
 use jodeldiplom::work::scenes::{SceneStore, Scenes};
 use jodeldiplom::work::story::draw::Drawing;
 use jodeldiplom::work::story::{context, look_at, plan, Looked, Planned, StoryModel};
@@ -221,12 +223,11 @@ fn looks(args: &[String]) {
 }
 
 /// The song of the file `path` as the player plans it: its tags, its
-/// lyrics as the data folder keeps them (our word times, else the text
-/// with its source's times); and its cover.
-fn song_of(path: &Path) -> (Song, Option<image::RgbImage>) {
+/// lyrics as the data folder `data` keeps them (our word times, else the
+/// text with its source's times); and its cover.
+fn song_of(path: &Path, data: &Data) -> (Song, Option<image::RgbImage>) {
     use jodeldiplom::work::lyrics::store::{cache_key, Cache, Kept};
     let info = jodel_playback::source::probe(path).unwrap();
-    let data = jodeldiplom::store::dirs::Data::chosen(None).expect("a data folder");
     let cache = Cache::new(data.lyrics());
     let key = cache_key(path).expect("the file's key");
     let lyrics = cache.timed(&key).or(match cache.text(&key) {
@@ -274,7 +275,8 @@ fn one_scene(plan: &Plan, k: usize) -> Plan {
 fn sheet(args: &[String]) {
     let out = PathBuf::from(&args[0]);
     let whole = after(args, "--whole");
-    let flags = ["--models", "--vision", "--whole"];
+    let data = Data::chosen(after(args, "--data").as_deref()).expect("a data folder");
+    let flags = ["--models", "--vision", "--whole", "--data"];
     let files: Vec<PathBuf> = (args[1..].iter().enumerate())
         .filter(|(k, a)| !a.starts_with("--") && !flags.contains(&args[*k].as_str()))
         .map(|(_, a)| PathBuf::from(a))
@@ -287,7 +289,7 @@ fn sheet(args: &[String]) {
     );
     let mut planned = Vec::new();
     for (n, file) in files.iter().enumerate() {
-        let (song, cover) = song_of(file);
+        let (song, cover) = song_of(file, &data);
         let dir = out.join(format!("{n:02}"));
         if let Some(cover) = &cover {
             let mut png = Vec::new();
