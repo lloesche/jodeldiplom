@@ -162,6 +162,10 @@ pub const LEVEL_GLIDE: f32 = 2.0;
 pub struct Level {
     gain: f32,
     to: f32,
+    /// The level `to` was set from, dB: said as it was asked for, not
+    /// worked back from the gain (which the maths library rounds its own
+    /// way on each system).
+    db: f32,
     /// What the gain moves by a sample while it glides.
     step: f32,
     rate: f32,
@@ -173,6 +177,7 @@ impl Level {
         Level {
             gain: 1.0,
             to: 1.0,
+            db: 0.0,
             step: 0.0,
             rate: rate.hz(),
         }
@@ -180,11 +185,12 @@ impl Level {
 
     /// The level it is at or gliding to, dB.
     pub fn db(&self) -> f32 {
-        20.0 * self.to.log10()
+        self.db
     }
 
     /// Glides to `db` from the next sample on.
     pub fn glide(&mut self, db: f32) {
+        self.db = db;
         self.to = 10f32.powf(db / 20.0);
         self.step = (self.to - self.gain).abs() / (LEVEL_GLIDE * self.rate);
     }

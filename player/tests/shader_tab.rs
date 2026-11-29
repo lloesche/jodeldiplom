@@ -17,8 +17,6 @@ use iced::widget::Id;
 use iced::{window, Point, Size};
 use iced_test::simulator::Simulator;
 use jodel_looks::{presets, Driver, Look};
-use jodel_output::SimClock;
-use jodeldiplom::app::{App, AppOptions, Output};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::shader_tab::{self, KnobRef, Part, ShaderAction};
 use jodeldiplom::core::{update, Action, Effect, Side, State};
@@ -247,15 +245,6 @@ fn as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one() {
     assert!(!shader_tab::revertible(&state));
 }
 
-fn player() -> App {
-    let mut options = AppOptions::new(jodel_testkit::thread_dir("shader-tab"));
-    options.output = Output::Null(SimClock::Realtime);
-    options.devices = Arc::new(|| Ok(Vec::new()));
-    options.mic = Arc::new(|_| Err("no microphone".into()));
-    options.mics = Arc::new(|| Ok(Vec::new()));
-    App::new(options)
-}
-
 fn hear(gui: &mut Gui, event: iced::Event) {
     let _ = gui.update(Message::Event(event, window::Id::unique()));
 }
@@ -269,7 +258,7 @@ fn simulator(gui: &Gui) -> Simulator<'_, Message> {
 #[test]
 fn a_shader_slider_moves_its_knob() {
     let _gpu = gpu();
-    let mut gui = Gui::headless(player());
+    let mut gui = Gui::headless(common::window_player("shader-tab", None));
     hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
     hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
     let mut state = shader_tab();

@@ -369,6 +369,7 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     options.output = Output::Memory(memory.clone());
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.separator = quarter;
+    options.gpu = Some(|| Ok("the quarter".into()));
     options.autoplay = Some(file);
     let mut app = common::fitted_app(options, 120, 40);
     // Held while the GPU is looked for: the stems are made once it is told,
@@ -379,9 +380,10 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     app.run(Effect::Engine(jodel_playback::Command::Pause));
     // The Mixer tab shows: the stems are made, on the "GPU" (the quarter).
     app.dispatch(Action::ShowSide(Side::Mixer));
-    assert!(common::wait_for(&mut app, WAIT, |a| a.state.gpu
-        != jodeldiplom::core::Gpu::Looking));
-    app.dispatch(Action::Gpu(Ok("the quarter".into())));
+    assert!(common::wait_for(&mut app, WAIT, |a| matches!(
+        a.state.gpu,
+        jodeldiplom::core::Gpu::Present(_)
+    )));
     app.run(Effect::Engine(jodel_playback::Command::Resume));
     let heard = |a: &App| a.state.playing.anchor.map_or(0, |p| p.at.frame);
     // Once the stems are there: muted half a second on (the mixer is a

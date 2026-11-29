@@ -32,7 +32,9 @@ impl Rgb {
 pub fn normalise(image: &Rgb) -> Vec<f32> {
     image
         .data
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .flat_map(|p| (0..3).map(move |c| (f32::from(p[c]) / 255.0 - MEAN[c]) / STD[c]))
         .collect()
 }

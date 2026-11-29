@@ -225,7 +225,8 @@ fn controls(state: &mut State, quarters: Option<u64>) {
 type Make = fn() -> State;
 
 /// A player with no output, no devices and no microphone, its files in
-/// `dir`, timing by `clock`.
+/// `dir`, timing by `clock`; it looks for no GPU, so the scenes' own GPU
+/// stands on any machine.
 fn player(dir: PathBuf, clock: &AppClock) -> App {
     let mut options = AppOptions::new(dir);
     options.output = Output::Null(SimClock::Realtime);
@@ -233,6 +234,7 @@ fn player(dir: PathBuf, clock: &AppClock) -> App {
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
     options.clock = clock.clone();
+    options.gpu = None;
     App::new(options)
 }
 

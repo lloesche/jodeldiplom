@@ -39,7 +39,7 @@ use crate::store::mover::MoveView;
 use crate::store::session::{Session, SessionKeeper};
 use crate::work::art::{Art, ArtWorker};
 use crate::work::outbox::{Notify, Outbox};
-use crate::work::rhythm::RhythmWorker;
+use crate::work::rhythm::{GpuLookup, RhythmWorker};
 
 mod effects;
 mod frame;
@@ -110,6 +110,10 @@ pub struct AppOptions {
     pub mover: Option<Arc<crate::store::mover::Mover>>,
     /// Where the engine separates stems (the real one: the GPU's).
     pub separator: SeparatorSource,
+    /// How the GPU is looked for, the answer told as [`Action::Gpu`] (the
+    /// real one: [`jodel_gpu::gpu_name`]); `None`: not looked for, the
+    /// state's GPU left as it is (tests that set it, on any machine).
+    pub gpu: Option<GpuLookup>,
     /// The story scenes' depth and cut-out models, as setup found them
     /// ([`crate::setup::Found`]); `None`: no stories are made.
     pub scenes: Option<crate::work::scenes::SceneModels>,
@@ -153,6 +157,7 @@ impl AppOptions {
             data: None,
             mover: None,
             separator: gpu_separator,
+            gpu: Some(jodel_gpu::gpu_name),
             scenes: None,
             story: None,
             repair: None,
@@ -280,6 +285,7 @@ impl App {
             outbox.clone(),
             options.rhythm_cache.clone(),
             options.grids.clone(),
+            options.gpu,
         );
         // The lyrics' options: their worker's, and what a song's story
         // reads them by (as that worker settled them).

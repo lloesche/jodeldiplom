@@ -674,14 +674,7 @@ fn the_result_is_heard_after_the_song() {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Ok(jodel_output::input::Input::feed(48_000, 240).0));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
-    // The beats by the flux alone, of the mix: the networks' inference
-    // (the beat network's, and the separator's where there is a GPU, as on
-    // the macOS runners), unoptimised, would take the processors from the
-    // mixer as it plays in real time on a small machine.
-    options.config.beat_voting = false;
-    options.config.beat_method = jodel_rhythm::Method::Flux;
-    options.config.stems = false;
+    common::karaoke_without_gpu_work(&mut options);
     options.autoplay = Some(song.clone());
     let mut app = common::fitted_app(options, 120, 36);
     // The device, opened as the player starts.

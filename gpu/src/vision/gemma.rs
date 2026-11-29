@@ -214,11 +214,11 @@ impl Layout {
 /// The values of `bytes` held as `kind` (F32 or BF16), as f32s.
 fn f32s(bytes: &[u8], kind: Kind) -> Vec<f32> {
     match kind {
-        Kind::Bf16 => (bytes.chunks_exact(2))
-            .map(|b| bf16_to_f32(u16::from_le_bytes([b[0], b[1]])))
+        Kind::Bf16 => (bytes.as_chunks().0.iter())
+            .map(|&b| bf16_to_f32(u16::from_le_bytes(b)))
             .collect(),
-        _ => (bytes.chunks_exact(4))
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        _ => (bytes.as_chunks().0.iter())
+            .map(|&b| f32::from_le_bytes(b))
             .collect(),
     }
 }

@@ -287,8 +287,10 @@ impl Stamps {
         let ticks: Vec<u64> = slice
             .get_mapped_range()
             .map_err(|e| e.to_string())?
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().expect("eight bytes")))
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&b| u64::from_le_bytes(b))
             .collect();
         let period = f64::from(queue.get_timestamp_period());
         let mut all = times();

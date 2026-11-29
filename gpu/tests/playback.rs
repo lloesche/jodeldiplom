@@ -95,8 +95,10 @@ fn played(path: &Path) -> Vec<Vec<f64>> {
     // 32), then the control word.
     let bytes = captures.list().remove(0).sink.bytes();
     let words: Vec<i32> = bytes
-        .chunks_exact(4)
-        .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]) >> 8)
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&b| i32::from_le_bytes(b) >> 8)
         .collect();
     let width = 2 * (1 + STEMS) + 1;
     (0..STEMS)

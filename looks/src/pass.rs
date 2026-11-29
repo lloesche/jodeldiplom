@@ -243,7 +243,7 @@ pub const KNOBS: usize = 8;
 /// The vec4s of a pass's music data.
 pub const DATA: usize = 16;
 
-const _: () = assert!(KNOBS % 4 == 0, "the knobs fill whole vec4s");
+const _: () = assert!(KNOBS.is_multiple_of(4), "the knobs fill whole vec4s");
 
 /// What works a pass's music data out from the music.
 pub type DataOf = fn(&crate::drive::Feed) -> [[f32; 4]; DATA];

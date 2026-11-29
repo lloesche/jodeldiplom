@@ -262,8 +262,10 @@ fn storage(gpu: &Gpu) -> Result<Check, String> {
         .map(|k| to_f16((k % 1000) as f32 * 0.25))
         .collect();
     let words: Vec<u32> = values
-        .chunks_exact(2)
-        .map(|p| u32::from(p[0]) | (u32::from(p[1]) << 16))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&[low, high]| u32::from(low) | (u32::from(high) << 16))
         .collect();
     let src = gpu.words(&words)?;
     let dst = gpu.zeros(VALUES as u64 * 2)?;

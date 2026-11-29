@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use iced::keyboard::Key;
@@ -15,8 +15,7 @@ use iced::mouse;
 use iced::widget::Id;
 use iced::{window, Point, Size};
 use iced_test::simulator::{press_key, release_key, Simulator};
-use jodel_output::SimClock;
-use jodeldiplom::app::{App, AppOptions, Output};
+use jodeldiplom::app::App;
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::synth_tab::{self, Bench, SynthAction};
 use jodeldiplom::core::{update, Action, Effect, Side, State};
@@ -33,19 +32,9 @@ fn gpu() -> MutexGuard<'static, ()> {
     GPU.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A player playing into the null output, no devices, no microphone.
-fn player() -> App {
-    let mut options = AppOptions::new(jodel_testkit::thread_dir("synth-tab"));
-    options.output = Output::Null(SimClock::Realtime);
-    options.devices = Arc::new(|| Ok(Vec::new()));
-    options.mic = Arc::new(|_| Err("no microphone".into()));
-    options.mics = Arc::new(|| Ok(Vec::new()));
-    App::new(options)
-}
-
 /// A window of [`SIZE`] round a player showing `state`, a frame drawn.
 fn window(state: State) -> Gui {
-    let mut gui = Gui::headless(player());
+    let mut gui = Gui::headless(common::window_player("synth-tab", None));
     hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
     hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
     gui.show(state);

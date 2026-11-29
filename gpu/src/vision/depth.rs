@@ -645,7 +645,7 @@ impl GpuDepth {
         Ok(Depth {
             width,
             height,
-            values: raw.chunks_exact(2).map(|v| v[0].exp()).collect(),
+            values: raw.as_chunks().0.iter().map(|&[v, _]| v.exp()).collect(),
         })
     }
 }

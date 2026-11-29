@@ -181,7 +181,7 @@ fn a_song_picked_while_paused_plays() {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Ok(jodel_output::input::Input::feed(48_000, 240).0));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
+    common::karaoke_without_gpu_work(&mut options);
     let mut app = common::fitted_app(options, 120, 36);
     assert!(common::wait_for(&mut app, WAIT, |a| !a
         .state
@@ -276,17 +276,10 @@ fn the_demo_sings_with_no_microphone() {
     durable::write_atomic(&dir.join("a.lrc"), b"la la la la\n").unwrap();
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Null(SimClock::Realtime);
-    // The beats by the flux alone, and of the mix: the networks' inference
-    // (the beat network's, and the separator's where there is a GPU, as on
-    // the macOS runners), unoptimised, takes longer than the wait on a slow
-    // machine, and nothing here hears the stems.
-    options.config.beat_voting = false;
-    options.config.beat_method = jodel_rhythm::Method::Flux;
-    options.config.stems = false;
+    common::karaoke_without_gpu_work(&mut options);
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
     let mut app = common::fitted_app(options, 120, 36);
     assert!(common::wait_for(&mut app, WAIT, |a| !a
         .state
@@ -586,12 +579,12 @@ fn armed_transition(
     options.output = Output::Memory(MemoryOutput::new(caps, SimClock::Paced));
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.separator = separator;
+    options.gpu = Some(if separator().is_some() {
+        || Ok("the quarter".into())
+    } else {
+        || Err("none here".into())
+    });
     let mut app = common::fitted_app(options, 120, 40);
-    if separator().is_some() {
-        assert!(common::wait_for(&mut app, WAIT, |a| a.state.gpu
-            != jodeldiplom::core::Gpu::Looking));
-        app.dispatch(Action::Gpu(Ok("the quarter".into())));
-    }
     app.run(Effect::Engine(Command::Load(vec![a, b])));
     app.run(Effect::Engine(Command::Play(0)));
     assert!(common::wait_for(&mut app, WAIT, |a| a

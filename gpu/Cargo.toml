@@ -2,7 +2,7 @@
 name = "jodel-gpu"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.88"
 license = "MIT"
 description = "The player's networks on the GPU, through wgpu: the stem separator, the beat network, the speech models, the cover's depth and cut-out, and the story's picture model"
 

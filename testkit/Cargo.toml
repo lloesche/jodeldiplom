@@ -8,7 +8,10 @@ publish = false
 description = "What the workspace's tests share: one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts, and (gpu) the shader checks' compute runner"
 
 [features]
-# The shader checks' small compute runner, on the window's GPU.
+# The shader checks' small compute runner, on the window's GPU. It needs
+# jodel-gpu's Rust (1.88); the crate without it builds with its own 1.85,
+# which the crates on 1.85 test with (Cargo takes no rust-version for a
+# feature).
 gpu = ["dep:jodel-gpu", "dep:wgpu", "dep:pollster", "dep:bytemuck"]
 
 [dependencies]

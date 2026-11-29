@@ -23,8 +23,10 @@ fn fixture(name: &str) -> Vec<f32> {
         .join(name);
     std::fs::read(&path)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&b| f32::from_le_bytes(b))
         .collect()
 }
 
@@ -68,7 +70,7 @@ fn the_depth_is_the_official_models() {
     };
     let image = scene(504);
     let raw = depth.raw(&prep::normalise(&image), 504, 504).unwrap();
-    let ours: Vec<f32> = raw.chunks_exact(2).map(|v| v[0].exp()).collect();
+    let ours: Vec<f32> = raw.as_chunks().0.iter().map(|&[v, _]| v.exp()).collect();
     let s = stats(&pooled(&ours, 504, 504, 8), &fixture("scene.depth.f32"));
     eprintln!("depth against the reference: {s:?}");
     assert!(s.correlation > 0.99999, "{s:?}");
@@ -125,7 +127,7 @@ fn the_soft_tokens_are_the_official_models() {
     };
     let picture = tower.look(&scene(768)).unwrap();
     assert_eq!(picture.tokens(), 256, "three by three of 48 × 48 patches");
-    let blocks: Vec<f32> = (picture.rows.chunks_exact(64))
+    let blocks: Vec<f32> = (picture.rows.as_chunks::<64>().0.iter())
         .map(|b| b.iter().sum::<f32>() / 64.0)
         .collect();
     let s = stats(&blocks, &fixture("scene.gemma.f32"));

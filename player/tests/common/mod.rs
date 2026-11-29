@@ -163,6 +163,42 @@ pub fn fitted_app(options: jodeldiplom::app::AppOptions, cols: u16, rows: u16) -
     app
 }
 
+/// The player round a window test's state: no output (the null one, on
+/// the wall clock), no devices, no microphone, its files in a folder of
+/// `tag` for the thread, timing by `clock` (none: the wall clock). It
+/// looks for no GPU, so the GPU of the state a test shows stands, on any
+/// machine.
+pub fn window_player(tag: &str, clock: Option<&jodeldiplom::app::AppClock>) -> App {
+    use jodel_output::SimClock;
+    use jodeldiplom::app::{AppOptions, Output};
+    let mut options = AppOptions::new(jodel_testkit::thread_dir(tag));
+    options.output = Output::Null(SimClock::Realtime);
+    options.devices = Arc::new(|| Ok(Vec::new()));
+    options.mic = Arc::new(|_| Err("no microphone".into()));
+    options.mics = Arc::new(|| Ok(Vec::new()));
+    options.gpu = None;
+    if let Some(clock) = clock {
+        options.clock = clock.clone();
+    }
+    App::new(options)
+}
+
+/// `options` for a test of Karaoke that runs nothing on the GPU, on any
+/// machine (one with no GPU, as the Linux and Windows runners, too): a GPU
+/// told as found, the stems neither separated by the engine nor by the
+/// rhythm worker (which, with stems asked for, separates on a GPU there
+/// is itself), and the beats by the flux alone, of the mix (the beat
+/// network's inference, unoptimised, takes longer than a short song plays
+/// on a slow machine, and the processors from a mixer playing in real
+/// time).
+pub fn karaoke_without_gpu_work(options: &mut jodeldiplom::app::AppOptions) {
+    options.gpu = Some(|| Ok("Test GPU".into()));
+    options.separator = || None;
+    options.config.stems = false;
+    options.config.beat_voting = false;
+    options.config.beat_method = jodel_rhythm::Method::Flux;
+}
+
 /// `state` as a window of `cols` × `rows` of the old cells (8 × 19
 /// points each, as [`window`] has it) reports to it
 /// ([`jodeldiplom::core::Fit`]), as it would be told before the first

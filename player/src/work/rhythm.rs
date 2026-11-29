@@ -10,7 +10,8 @@
 //! ([`jodel_gpu::GpuSeparator`]), chunk by chunk, and the cues listen to the
 //! stems. One [`RhythmWorker`] thread analyses the files it is asked for,
 //! in the order asked, and answers with [`Action::Rhythm`]; it first looks
-//! for the GPU and says what it found ([`Action::Gpu`]). Results are kept
+//! for the GPU, if it is told how ([`GpuLookup`]), and says what it found
+//! ([`Action::Gpu`]). Results are kept
 //! in the data folder's `analyses`, one small text file per track and
 //! recipe with its waveform beside it ([`kept`]), named by a hash of the
 //! file's path, size and modification time, [`jodel_rhythm::VERSION`] and
@@ -546,6 +547,10 @@ impl Wanted {
     }
 }
 
+/// How the GPU is looked for: its name, or why there is none (the real
+/// one: [`jodel_gpu::gpu_name`]).
+pub type GpuLookup = fn() -> Result<String, String>;
+
 /// Analyses files in the background, one at a time, and answers from the
 /// cache at once.
 ///
@@ -558,11 +563,17 @@ pub struct RhythmWorker {
 }
 
 impl RhythmWorker {
-    /// Starts the threads; the analysing one first looks for the GPU
-    /// (answered with [`Action::Gpu`]). Results go to `outbox` as
-    /// [`Action::Rhythm`] and are kept in `cache` (if any); each file whose
-    /// analysis is in the cache (or failed) is told with [`Action::Ready`].
-    pub fn new(outbox: Outbox, cache: Option<PathBuf>, grids: Option<PathBuf>) -> RhythmWorker {
+    /// Starts the threads; the analysing one first looks for the GPU by
+    /// `gpu` (answered with [`Action::Gpu`]; none: not looked for, nothing
+    /// told). Results go to `outbox` as [`Action::Rhythm`] and are kept in
+    /// `cache` (if any); each file whose analysis is in the cache (or
+    /// failed) is told with [`Action::Ready`].
+    pub fn new(
+        outbox: Outbox,
+        cache: Option<PathBuf>,
+        grids: Option<PathBuf>,
+        gpu: Option<GpuLookup>,
+    ) -> RhythmWorker {
         register_networks();
         let queue = Arc::new(Queue::new(Wanted {
             load: Lanes::default(),
@@ -583,8 +594,10 @@ impl RhythmWorker {
             jodel_gpu::pace::background();
             // Only the GPU's name for now: the separator is set up when
             // stems are first used.
-            if !outbox.send(Action::Gpu(jodel_gpu::gpu_name())) {
-                return;
+            if let Some(lookup) = gpu {
+                if !outbox.send(Action::Gpu(lookup())) {
+                    return;
+                }
             }
             analyse_wanted(&worker, &outbox, cache.as_deref(), grids.as_deref());
         });
@@ -993,7 +1006,12 @@ mod tests {
         let b = dir.join("b.wav");
         clicks_wav(&b, 240);
         let (tx, rx) = std::sync::mpsc::channel();
-        let worker = RhythmWorker::new(Outbox::new(tx, Arc::new(|| {})), Some(cache.clone()), None);
+        let worker = RhythmWorker::new(
+            Outbox::new(tx, Arc::new(|| {})),
+            Some(cache.clone()),
+            None,
+            Some(jodel_gpu::gpu_name),
+        );
         worker.prepare(vec![b.clone()], Some(recipe.clone()));
         let wait = Duration::from_secs(120);
         let next = || loop {
@@ -1051,7 +1069,12 @@ mod tests {
     #[test]
     fn dropping_the_worker_ends_both_threads() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let worker = RhythmWorker::new(Outbox::new(tx, Arc::new(|| {})), None, None);
+        let worker = RhythmWorker::new(
+            Outbox::new(tx, Arc::new(|| {})),
+            None,
+            None,
+            Some(jodel_gpu::gpu_name),
+        );
         // The analysing thread has told the GPU's name: it waits for work.
         assert!(matches!(
             rx.recv_timeout(Duration::from_secs(60)),

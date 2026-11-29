@@ -62,14 +62,9 @@ fn hear(gui: &mut Gui, event: iced::Event) {
     let _ = gui.update(Message::Event(event, window::Id::unique()));
 }
 
-/// A player with no output, no devices and no microphone.
+/// The player round a window ([`common::window_player`]).
 fn player() -> App {
-    let mut options = AppOptions::new(jodel_testkit::thread_dir("screens-window"));
-    options.output = Output::Null(SimClock::Realtime);
-    options.devices = Arc::new(|| Ok(Vec::new()));
-    options.mic = Arc::new(|_| Err("no microphone".into()));
-    options.mics = Arc::new(|| Ok(Vec::new()));
-    App::new(options)
+    common::window_player("screens-window", None)
 }
 
 /// A window of [`SIZE`] at scale 1 round a player with no output, showing
@@ -1832,23 +1827,11 @@ fn dot_follows_the_playhead_again_after_the_wheel() {
         assert!(in_view(&state), "{:?}", shown_span(&state));
     }
 }
-/// A player with no output, no devices and no microphone, timing by
-/// `clock`.
-fn mode_player(clock: &jodeldiplom::app::AppClock) -> App {
-    let mut options = AppOptions::new(jodel_testkit::thread_dir("controls-window"));
-    options.output = Output::Null(SimClock::Realtime);
-    options.devices = Arc::new(|| Ok(Vec::new()));
-    options.mic = Arc::new(|_| Err("no microphone".into()));
-    options.mics = Arc::new(|| Ok(Vec::new()));
-    options.clock = clock.clone();
-    App::new(options)
-}
-
 /// A window of [`SIZE`] at scale 1 showing `state`, a frame drawn; its
 /// player's clock stepped by hand.
 fn mode_window(state: State) -> (Gui, jodeldiplom::app::AppClock) {
     let clock = jodeldiplom::app::AppClock::stepped();
-    let mut gui = Gui::headless(mode_player(&clock));
+    let mut gui = Gui::headless(common::window_player("controls-window", Some(&clock)));
     hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
     hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
     mode_shown((&mut gui, &clock), state);

@@ -278,8 +278,10 @@ fn matrix(
     }
     bytes.resize(bytes.len().next_multiple_of(4) + 4, 0);
     let words = bytes
-        .chunks_exact(4)
-        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&w| u32::from_le_bytes(w))
         .collect();
     (words, m, held)
 }
@@ -347,7 +349,7 @@ fn written(rows: &[f32], q8: bool, qs: usize) -> (Vec<u32>, Vec<f32>) {
         return (words, rows.to_vec());
     }
     let mut held = Vec::with_capacity(rows.len());
-    for (b, block) in rows.chunks_exact(32).enumerate() {
+    for (b, block) in rows.as_chunks::<32>().0.iter().enumerate() {
         let most = block.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         let d = most / 127.0;
         let q: Vec<i32> = block
@@ -360,7 +362,7 @@ fn written(rows: &[f32], q8: bool, qs: usize) -> (Vec<u32>, Vec<f32>) {
                 }
             })
             .collect();
-        for (w, four) in q.chunks_exact(4).enumerate() {
+        for (w, four) in q.as_chunks::<4>().0.iter().enumerate() {
             words[b * 8 + w] = four
                 .iter()
                 .rev()

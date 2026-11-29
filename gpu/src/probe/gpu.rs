@@ -271,8 +271,10 @@ impl Gpu {
             let words = slice
                 .get_mapped_range()
                 .map_err(|e| e.to_string())?
-                .chunks_exact(4)
-                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .as_chunks()
+                .0
+                .iter()
+                .map(|&b| u32::from_le_bytes(b))
                 .collect();
             staging.unmap();
             Ok(words)

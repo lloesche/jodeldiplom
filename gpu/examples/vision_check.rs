@@ -33,8 +33,10 @@ use jodel_tensors::SafeTensors;
 fn f32s(path: &Path) -> Vec<f32> {
     std::fs::read(path)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&b| f32::from_le_bytes(b))
         .collect()
 }
 
@@ -153,7 +155,7 @@ fn reference(root: &Path, only: &[String]) {
             raw = depth.raw(&input, w, h).unwrap();
             dt.push(t.elapsed().as_secs_f64());
         }
-        let ours_d: Vec<f32> = raw.chunks_exact(2).map(|v| v[0].exp()).collect();
+        let ours_d: Vec<f32> = raw.as_chunks().0.iter().map(|&[v, _]| v.exp()).collect();
         let ref_d = f32s(&refs.join(format!("{name}.da3.f32")));
         let ds = stats(&ours_d, &ref_d);
         write_f32s(&ours.join(format!("{name}.da3.f32")), &ours_d);

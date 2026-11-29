@@ -53,8 +53,10 @@ pub fn pieces(count: usize, seconds: f64) -> Vec<Vec<f32>> {
     let len = (seconds * 16_000.0) as usize;
     if let Some(bytes) = std::env::var_os("JODEL_ASR_VOICE").and_then(|f| std::fs::read(f).ok()) {
         let voice: Vec<f32> = bytes[44..]
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&b| f32::from_le_bytes(b))
             .collect();
         let pieces: Vec<Vec<f32>> = (0..count)
             .map(|k| (20 + 7 * k) * 16_000)

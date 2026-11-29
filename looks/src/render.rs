@@ -22,9 +22,10 @@ pub struct Image {
 impl Image {
     /// A picture of `w` by `h` from RGB bytes.
     pub fn from_rgb(w: usize, h: usize, bytes: &[u8]) -> Image {
-        let px = bytes
-            .chunks_exact(3)
-            .map(|p| v3(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])) / 255.0)
+        let (px, _) = bytes.as_chunks::<3>();
+        let px = px
+            .iter()
+            .map(|&[r, g, b]| v3(f32::from(r), f32::from(g), f32::from(b)) / 255.0)
             .collect();
         Image { w, h, px }
     }

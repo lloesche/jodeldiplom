@@ -66,7 +66,11 @@ impl Song {
             let b = (t / beat) as usize;
             let eighth = t.rem_euclid(beat / 2.0);
             let busy = if lvl > 0.5 { 1.0 } else { 0.25 };
-            let kick = if b % 2 == 0 { hit(in_beat, 0.08) } else { 0.0 };
+            let kick = if b.is_multiple_of(2) {
+                hit(in_beat, 0.08)
+            } else {
+                0.0
+            };
             let snare = if b % 2 == 1 {
                 0.8 * hit(in_beat, 0.1)
             } else {

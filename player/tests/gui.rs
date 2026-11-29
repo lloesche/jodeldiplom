@@ -12,8 +12,6 @@ use headless::Headless;
 use iced::advanced::image::{Handle, Id as ImageId};
 use iced::Size;
 use image::{Rgb, RgbaImage};
-use jodel_output::SimClock;
-use jodeldiplom::app::{App, AppOptions, Output};
 use jodeldiplom::core::timeview::TimeView;
 use jodeldiplom::core::{Screen, Side, State};
 use jodeldiplom::gui::lanes::{Lanes, Metrics, Offscreen as LaneOffscreen};
@@ -43,20 +41,10 @@ fn near(a: &[u8], b: &[u8], by: u8) -> bool {
     a.iter().zip(b).all(|(p, q)| p.abs_diff(*q) <= by)
 }
 
-/// A player with no output, no devices and no microphone.
-fn player() -> App {
-    let mut options = AppOptions::new(jodel_testkit::thread_dir("gui-window"));
-    options.output = Output::Null(SimClock::Realtime);
-    options.devices = Arc::new(|| Ok(Vec::new()));
-    options.mic = Arc::new(|_| Err("no microphone".into()));
-    options.mics = Arc::new(|| Ok(Vec::new()));
-    App::new(options)
-}
-
 /// A window of `size` at scale 1 showing `state` with `art` as the cover,
 /// a frame drawn.
 fn window(state: State, art: Option<image::RgbImage>, size: Size) -> Gui {
-    let mut gui = Gui::headless(player());
+    let mut gui = Gui::headless(common::window_player("gui-window", None));
     let event = |e| Message::Event(iced::Event::Window(e), iced::window::Id::unique());
     let _ = gui.update(event(iced::window::Event::Resized(size)));
     let _ = gui.update(event(iced::window::Event::Rescaled(1.0)));

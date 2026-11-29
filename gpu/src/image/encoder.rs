@@ -200,8 +200,7 @@ impl TextEncoder {
             .iter()
             .flat_map(|&id| {
                 let row = &self.table[id as usize * DIM * 2..(id as usize + 1) * DIM * 2];
-                row.chunks_exact(2)
-                    .map(|b| bf16_to_f32(u16::from_le_bytes([b[0], b[1]])))
+                (row.as_chunks().0.iter()).map(|&b| bf16_to_f32(u16::from_le_bytes(b)))
             })
             .collect();
         // The plan depends on the prompt's length (the keys that count).

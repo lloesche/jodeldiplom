@@ -65,11 +65,12 @@ does the same and, on macOS, puts the player into the app
 `make diag` runs the player's `--diag`, `make clean-cache` forgets its
 analyses, stems and lyrics.
 
-- **Rust**: the player needs Rust 1.93 or newer (`jodel-gpu` 1.87;
-  `durable`, `jodel-dsp`, `jodel-output`, `jodel-playback`,
-  `jodel-rhythm`, `jodel-lyrics`, `jodel-tensors`, `jodel-synth` and
-  `jodel-testkit` build with 1.85). The
-  CI builds with Rust 1.100.0, and tests each crate with its own.
+- **Rust**: the player needs Rust 1.93 or newer (`jodel-gpu`,
+  `jodel-looks` and `jodel-testkit`'s `gpu` feature 1.88; `durable`,
+  `jodel-dsp`, `jodel-output`, `jodel-playback`, `jodel-rhythm`,
+  `jodel-lyrics`, `jodel-tensors`, `jodel-synth` and `jodel-testkit`
+  build with 1.85). The CI builds with Rust 1.100.0, and tests each crate
+  with its own.
 - **Windows**: the GNU toolchain (`x86_64-pc-windows-gnu`) with MSYS2's
   UCRT64 environment on `PATH` (`C:\msys64\ucrt64\bin`: the linker, and
   `windres`, which builds the player's icon into its executable;

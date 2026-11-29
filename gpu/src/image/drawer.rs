@@ -366,10 +366,12 @@ impl Resident for Drawer {
 /// channel of zeros.
 fn pixels(r: &Reference) -> Vec<f32> {
     r.rgb
-        .chunks_exact(3)
-        .flat_map(|p| {
+        .as_chunks()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b]| {
             let v = |c: u8| f32::from(c) / 255.0 * 2.0 - 1.0;
-            [v(p[0]), v(p[1]), v(p[2]), 0.0]
+            [v(r), v(g), v(b), 0.0]
         })
         .collect()
 }

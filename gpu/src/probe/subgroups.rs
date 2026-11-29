@@ -70,7 +70,7 @@ pub(super) fn probe(gpu: &Gpu, claimed: (u32, u32)) -> Result<Subgroups, Miss> {
 /// workgroup and local index) checked against what each subgroup should
 /// give: its members found by the first one's local index.
 pub(super) fn check(words: &[u32], claimed: (u32, u32)) -> Subgroups {
-    let records: Vec<&[u32]> = words.chunks_exact(RECORD).collect();
+    let (records, _) = words.as_chunks::<RECORD>();
     let mut sizes = BTreeSet::new();
     // (workgroup, the first's index) → members' (subgroup id, local index).
     let mut groups: BTreeMap<(usize, u32), Vec<(u32, u32)>> = BTreeMap::new();

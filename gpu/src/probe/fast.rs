@@ -73,9 +73,9 @@ pub(super) fn dot(gpu: &Gpu) -> Result<Dot, Miss> {
     )?;
     let got = gpu.read(&out)?;
     let (mut signed_wrong, mut unsigned_wrong) = (0, 0);
-    for (pair, sums) in words.chunks_exact(2).zip(got.chunks_exact(2)) {
-        signed_wrong += u64::from(sums[0] as i32 != dot4_i8(pair[0], pair[1]));
-        unsigned_wrong += u64::from(sums[1] != dot4_u8(pair[0], pair[1]));
+    for (&[a, b], &[signed, unsigned]) in words.as_chunks().0.iter().zip(got.as_chunks().0) {
+        signed_wrong += u64::from(signed as i32 != dot4_i8(a, b));
+        unsigned_wrong += u64::from(unsigned != dot4_u8(a, b));
     }
     Ok(Dot {
         pairs: PAIRS as u64,
