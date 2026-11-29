@@ -40,6 +40,14 @@ Work agreed on but not started, roughly in the order it was raised.
   but the built-in themes are Rust constants and the conductor's
   patterns (when a sound lands, the arpeggios) are code.
 
+## Themes
+
+- **Fall's diploma on the Mac** (2026-11-29, M4 Max, 4a91bf5): 12 of 1024
+  diploma frames over 4 ms and p99 4.04 ms (Spring 3, Summer 5, Classic
+  2-3; their p99 3.88-3.93). The worst frame (0.58 s into the reveal) has
+  only 22 shapes, so look at the leaves' backdrop shader and the wreath
+  trim in the per-pass table (`frame_cost --theme fall`).
+
 ## Looks
 
 - **Reversed smoothstep edges in older passes** (2026-11-29, found by the
