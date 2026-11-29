@@ -88,6 +88,11 @@ impl App {
                     store.keep(look);
                 }
             }
+            Effect::ForgetLook(id) => {
+                if let Some(store) = &self.looks {
+                    store.forget(id);
+                }
+            }
             Effect::CopyText(text) => {
                 let copied = arboard::Clipboard::new().and_then(|mut c| c.set_text(text));
                 if let Err(e) = copied {

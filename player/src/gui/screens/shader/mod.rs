@@ -6,8 +6,8 @@
 //! passes to add, by family), and on the right the song's pictures drawn
 //! through the look as Karaoke mode draws them (its stage: the backdrop,
 //! the look over it, the lyrics), what the guards measure under it
-//! ([`readout`]), Copy and Keep. A slider's press holds the pointer
-//! ([`Grab::ShaderKnob`]).
+//! ([`readout`]), Copy, As built and Keep. A slider's press holds the
+//! pointer ([`Grab::ShaderKnob`]).
 
 pub mod readout;
 
@@ -337,13 +337,17 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The song's pictures through the look, what the guards measure, Copy and
-/// Keep.
+/// The song's pictures through the look, what the guards measure, Copy,
+/// As built (where it changes something) and Keep.
 fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
     let r = &state.shader.readout;
     let checked = shader_tab::look(state).check();
     let cost = checked.cost();
     let ok = |good: bool| if good { look::GOOD } else { look::WARN };
+    let mut revert = widgets::ghost("As built").key("del").id("shader-revert");
+    if shader_tab::revertible(state) {
+        revert = revert.on_press(act(ShaderAction::AsBuilt));
+    }
     let readout = row![
         text(format!("flashes {} a second at most", r.flashes))
             .size(size::LABEL)
@@ -368,6 +372,7 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
                 .key("C")
                 .on_press(act(ShaderAction::Copy))
         ),
+        Element::from(revert),
         Element::from(
             widgets::primary("Keep")
                 .key("K")

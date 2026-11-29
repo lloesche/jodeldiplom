@@ -1652,7 +1652,11 @@ the most flashes in a second lately, the lyrics' contrast, the stack's
 cost against the budget (and what it dropped), the frame's exposure and
 the strength the look draws at to keep it. Copy puts the stack on
 the clipboard as JSON; Keep writes it to `looks` in the data folder as a
-preset of your own.
+preset of your own. As built (`del`, beside Keep, lit only when it would
+change something) puts the stack back: a built-in preset edited loses
+its edits; one of your own is deleted (from the list and the data
+folder) and the stack is the built-in preset it was kept from, else the
+first.
 
 | Key | Shader tab |
 |---|---|
@@ -1663,9 +1667,10 @@ preset of your own.
 | `/` | search the presets (`enter` keeps it, `esc` clears it) |
 | `[` `]` | the stack's pass before, after |
 | `,` `.` | move the pass earlier, later |
-| `del` (or `backspace`) | take the pass out |
+| `backspace` | take the pass out |
 | `C` | copy the stack as JSON |
 | `K` | keep the stack as a preset of your own |
+| `del` | the preset as built (one of your own deleted: its built-in one again) |
 
 ## Code
 

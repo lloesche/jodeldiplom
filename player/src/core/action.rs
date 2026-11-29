@@ -649,6 +649,9 @@ pub enum Effect {
     /// Keep a look as a preset of the user's own, in the data folder (the
     /// Shader tab's).
     KeepLook(jodel_looks::Look),
+    /// Forget the look of this id kept as a preset of the user's own, its
+    /// file gone from the data folder (the Shader tab's).
+    ForgetLook(String),
     /// Put this text on the clipboard.
     CopyText(String),
     /// List the output devices (answered with [`Action::Devices`]).

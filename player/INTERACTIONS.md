@@ -1595,7 +1595,8 @@ really found, as its workers tell it: never a progress they did not tell.
   every pass as a look of its own under its pass family), `pgup` `pgdn` the families,
   `/` searches them as it is typed (`enter` keeps the search, `esc`
   clears it), `[` `]` the stack's passes, `,` `.` move the selected one,
-  `del` takes it out, `C` copies the stack as JSON, `K` keeps it.
+  `backspace` takes it out, `C` copies the stack as JSON, `K` keeps it,
+  `del` puts it back as built (L6).
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
   - `the_shader_tab_shows_the_story_else_the_cover_else_a_picture` (`backdrop`)
   - `the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab` (`backdrop`)
@@ -1669,7 +1670,16 @@ really found, as its workers tell it: never a progress they did not tell.
   data folder as a preset of the user's own (a preset's gets an id of
   its own), whole or not at all, where the folder is while it moves, a
   file an id (no two ids share one, whatever their case); the ones kept
-  are listed first at the start.
+  are listed first at the start. `del` (As built, beside Keep, on only
+  where it changes something) puts the stack back as built: a built-in
+  preset edited loses its edits; one of the user's own is deleted, from
+  the list and from the data folder (every file holding it, durably,
+  through the same store), and the stack is the built-in preset it was
+  kept from (its id without `my-` and a `-N` after), else the first
+  preset. The status line says which.
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
+  - `as_built_drops_a_preset_s_edits_and_is_off_when_there_are_none`
+  - `as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one`
   - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
+  - `a_look_forgotten_is_gone_and_the_others_stay` (`store::looks`)
   - `distinct_looks_are_kept_in_distinct_files` (`store::looks`)

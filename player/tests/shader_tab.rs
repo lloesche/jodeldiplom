@@ -1,7 +1,8 @@
 //! The Shader tab through the core and the window, in iced's simulator:
 //! it is in the tab cycle after the Synth tab; its keys pick the presets
 //! (searched by `/`), select, move and take out the stack's passes, copy
-//! the stack as JSON and keep it as the user's own; a knob's slider moves
+//! the stack as JSON, keep it as the user's own and put it back as built
+//! (one kept deleted, its built-in one again); a knob's slider moves
 //! its knob and its driver's amount; the look in force is the tab's while
 //! it shows; and on the GPU: the look draws over the backdrop, the same
 //! look the same bytes, none the backdrop as it was.
@@ -161,6 +162,95 @@ fn a_knob_s_driver_is_chosen_and_a_pass_added() {
     assert_eq!(look.layers[3].pass, "snow");
     assert_eq!(state.shader.layer, 3);
     assert!(look.check().notes.is_empty());
+}
+
+/// The looks `del` deletes, from what it says.
+fn forgotten(fx: &[Effect]) -> Vec<String> {
+    (fx.iter())
+        .filter_map(|e| match e {
+            Effect::ForgetLook(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `del` puts a built-in preset edited back exactly as built; as built,
+/// with nothing kept, it can do nothing and does nothing.
+#[test]
+fn as_built_drops_a_preset_s_edits_and_is_off_when_there_are_none() {
+    let mut state = shader_tab();
+    assert!(!shader_tab::revertible(&state), "the first preset as built");
+    let was = state.clone();
+    let fx = update(&mut state, Action::Op(Op::ShaderAsBuilt));
+    assert!(forgotten(&fx).is_empty());
+    assert_eq!(state.shader, was.shader);
+    let noir = (shader_tab::listed(&state).iter())
+        .position(|(_, l)| l.id == "noir")
+        .unwrap();
+    update(&mut state, Action::Shader(ShaderAction::Pick(noir)));
+    assert!(!shader_tab::revertible(&state));
+    update(&mut state, Action::Op(Op::ShaderRemove));
+    assert!(shader_tab::revertible(&state));
+    let fx = update(&mut state, Action::Op(Op::ShaderAsBuilt));
+    assert!(forgotten(&fx).is_empty());
+    assert_eq!(shader_tab::look(&state), presets::named("noir").unwrap());
+    assert_eq!(state.shader.preset, noir);
+    let said = state.message.as_ref().map(|m| m.text.as_str());
+    assert_eq!(said, Some("noir as built"));
+    assert!(!shader_tab::revertible(&state));
+}
+
+/// `del` on a preset of the user's own deletes it (from the list, and the
+/// data folder through the store) and the stack is the built-in preset it
+/// was kept from (`my-noir` and `my-noir-2` are noir's), else the first.
+#[test]
+fn as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one() {
+    let mut state = shader_tab();
+    let noir = (shader_tab::listed(&state).iter())
+        .position(|(_, l)| l.id == "noir")
+        .unwrap();
+    update(&mut state, Action::Shader(ShaderAction::Pick(noir)));
+    update(&mut state, Action::Op(Op::ShaderRemove));
+    update(&mut state, Action::Op(Op::ShaderKeep));
+    update(&mut state, Action::Op(Op::ShaderAsBuilt));
+    assert_eq!(state.shader.kept.len(), 0, "the edits kept, then deleted");
+    // Kept twice: my-noir, then my-noir-2.
+    for _ in 0..2 {
+        update(&mut state, Action::Op(Op::ShaderRemove));
+        update(&mut state, Action::Op(Op::ShaderKeep));
+        let at = (shader_tab::listed(&state).iter())
+            .position(|(_, l)| l.id == "noir")
+            .unwrap();
+        update(&mut state, Action::Shader(ShaderAction::Pick(at)));
+    }
+    let ids: Vec<&str> = state.shader.kept.iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(ids, ["my-noir-2", "my-noir"]);
+    for id in ["my-noir-2", "my-noir"] {
+        update(&mut state, Action::Shader(ShaderAction::Pick(0)));
+        assert_eq!(shader_tab::look(&state).id, id);
+        assert!(shader_tab::revertible(&state), "a kept one, as kept");
+        let fx = update(&mut state, Action::Op(Op::ShaderAsBuilt));
+        assert_eq!(forgotten(&fx), [id]);
+        assert!(state.shader.kept.iter().all(|l| l.id != id));
+        assert_eq!(shader_tab::look(&state), presets::named("noir").unwrap());
+        let listed = shader_tab::listed(&state);
+        assert_eq!(listed[state.shader.preset].1.id, "noir");
+        let said = state.message.as_ref().map(|m| m.text.clone());
+        assert_eq!(said, Some(format!("{id} deleted; back to noir as built")));
+    }
+    assert!(state.shader.kept.is_empty());
+    // Kept from no preset: the first preset.
+    let own = Look {
+        id: "my-made-up".into(),
+        ..presets::named("noir").unwrap().clone()
+    };
+    state.shader.kept = vec![own.clone()];
+    state.shader.look = Some(own);
+    let fx = update(&mut state, Action::Op(Op::ShaderAsBuilt));
+    assert_eq!(forgotten(&fx), ["my-made-up"]);
+    assert!(state.shader.kept.is_empty());
+    assert_eq!(shader_tab::look(&state), &presets::all()[0]);
+    assert!(!shader_tab::revertible(&state));
 }
 
 fn player() -> App {

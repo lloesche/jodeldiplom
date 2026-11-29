@@ -2,9 +2,10 @@
 //! user's own presets, in `looks` in the data folder
 //! ([`crate::store::dirs::Data::looks`]), a file each named after its id
 //! (`my-noir.json`), as JSON ([`jodel_looks::Look::to_json`]), loaded at the
-//! start ([`load_all`]). Written whole or not at all ([`durable`]), where
-//! the data folder is now (it may be moving: [`crate::store::mover`]), on a
-//! thread of their own, one at a time and in order ([`LookStore`]).
+//! start ([`load_all`]). Written whole or not at all ([`durable`]) and
+//! deleted for good ([`forget`]), where the data folder is now (it may be
+//! moving: [`crate::store::mover`]), on a thread of their own, one at a
+//! time and in order ([`LookStore`]).
 
 use std::fmt::Write as _;
 use std::io;
@@ -31,12 +32,10 @@ fn file(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{name}.json"))
 }
 
-/// Every look kept in `dir` (where each is now: while the data folder
-/// moves, one not moved yet is where it was), by id; a file that does not
-/// read as a look is passed over. Where two files hold the same id (one
-/// kept under an older naming), the one at the id's file now ([`file`],
-/// the one [`save`] writes) is it, else the first by name.
-pub fn load_all(dir: &Path) -> Vec<Look> {
+/// Every file in `dir` that reads as a look (where each is now: while the
+/// data folder moves, one not moved yet is where it was), by name, with
+/// its look; a file that does not read as one is passed over.
+fn read_all(dir: &Path) -> Vec<(PathBuf, Look)> {
     let mut names: Vec<PathBuf> = Vec::new();
     for at in [crate::store::mover::current(dir), dir.to_owned()] {
         if let Ok(entries) = std::fs::read_dir(&at) {
@@ -50,12 +49,21 @@ pub fn load_all(dir: &Path) -> Vec<Look> {
         }
     }
     names.sort();
-    let mut looks: Vec<(bool, Look)> = (names.iter())
+    (names.into_iter())
         .filter_map(|n| {
-            let bytes = crate::store::mover::read(n).ok()?;
+            let bytes = crate::store::mover::read(&n).ok()?;
             let look = Look::from_json(&String::from_utf8(bytes).ok()?).ok()?;
-            Some((*n != file(dir, &look.id), look))
+            Some((n, look))
         })
+        .collect()
+}
+
+/// Every look kept in `dir` ([`read_all`]), by id. Where two files hold
+/// the same id (one kept under an older naming), the one at the id's file
+/// now ([`file`], the one [`save`] writes) is it, else the first by name.
+pub fn load_all(dir: &Path) -> Vec<Look> {
+    let mut looks: Vec<(bool, Look)> = (read_all(dir).into_iter())
+        .map(|(n, look)| (n != file(dir, &look.id), look))
         .collect();
     looks.sort_by(|(a_old, a), (b_old, b)| a.id.cmp(&b.id).then(a_old.cmp(b_old)));
     looks.dedup_by(|(_, a), (_, b)| a.id == b.id);
@@ -71,25 +79,62 @@ pub fn save(dir: &Path, look: &Look) -> io::Result<()> {
     )
 }
 
-/// Keeps looks in a folder, on a thread of its own: in the order asked,
-/// one at a time ([`Writer`]). A failure is said with
+/// Forgets the look `id` kept in `dir`: its id's file gone, and every
+/// other that holds it (one kept under an older naming, which would come
+/// back in its place), wherever each is while the data folder moves; the
+/// folders' entries made durable, so it stays gone.
+pub fn forget(dir: &Path, id: &str) -> io::Result<()> {
+    let held = (read_all(dir).into_iter())
+        .filter(|(_, look)| look.id == id)
+        .map(|(n, _)| n);
+    for n in std::iter::once(file(dir, id)).chain(held) {
+        crate::store::mover::remove(&n)?;
+    }
+    for at in [crate::store::mover::current(dir), dir.to_owned()] {
+        if at.is_dir() {
+            durable::sync_dir(&at)?;
+        }
+    }
+    Ok(())
+}
+
+/// What the store's thread does next: a look kept, or forgotten.
+enum Job {
+    /// [`save`].
+    Keep(Look),
+    /// [`forget`].
+    Forget(String),
+}
+
+/// Keeps and forgets looks in a folder, on a thread of its own: in the
+/// order asked, one at a time ([`Writer`]). A failure is said with
 /// [`crate::core::Action::Failed`].
 pub struct LookStore {
-    writer: Writer<Look>,
+    writer: Writer<Job>,
 }
 
 impl LookStore {
     /// A store in `dir`, saying failures to `outbox`.
     pub fn new(dir: PathBuf, outbox: Outbox) -> LookStore {
-        let writer = Writer::new(outbox, move |look: Look| {
-            save(&dir, &look).map_err(|e| format!("The look {} was not kept: {e}", look.id))
+        let writer = Writer::new(outbox, move |job: Job| match job {
+            Job::Keep(look) => {
+                save(&dir, &look).map_err(|e| format!("The look {} was not kept: {e}", look.id))
+            }
+            Job::Forget(id) => {
+                forget(&dir, &id).map_err(|e| format!("The look {id} was not deleted: {e}"))
+            }
         });
         LookStore { writer }
     }
 
     /// Keeps `look`.
     pub fn keep(&self, look: Look) {
-        self.writer.send(look);
+        self.writer.send(Job::Keep(look));
+    }
+
+    /// Forgets the look `id`.
+    pub fn forget(&self, id: String) {
+        self.writer.send(Job::Forget(id));
     }
 }
 
@@ -132,6 +177,32 @@ mod tests {
             durable::write_atomic(&dir.join(name), stale.to_json().as_bytes()).unwrap();
         }
         assert_eq!(load_all(&dir), vec![look]);
+    }
+
+    /// A look forgotten is gone from the folder, its id's file and one
+    /// under an older naming alike; the others kept stay as they were.
+    #[test]
+    fn a_look_forgotten_is_gone_and_the_others_stay() {
+        let dir = jodel_testkit::TempDir::new("looks-forget");
+        let looks: Vec<Look> = ["my-a", "my-b", "my-c"]
+            .into_iter()
+            .map(|id| Look {
+                id: id.into(),
+                ..jodel_looks::presets::all()[0].clone()
+            })
+            .collect();
+        for look in &looks {
+            save(&dir, look).unwrap();
+        }
+        let older = dir.join("older-my-b.json");
+        durable::write_atomic(&older, looks[1].to_json().as_bytes()).unwrap();
+        forget(&dir, "my-b").unwrap();
+        assert!(!file(&dir, "my-b").exists());
+        assert!(!older.exists());
+        assert!(file(&dir, "my-a").exists() && file(&dir, "my-c").exists());
+        assert_eq!(load_all(&dir), vec![looks[0].clone(), looks[2].clone()]);
+        forget(&dir, "my-none").unwrap();
+        assert_eq!(load_all(&dir).len(), 2);
     }
 
     /// Two ids never share a file, not even on a file system that takes

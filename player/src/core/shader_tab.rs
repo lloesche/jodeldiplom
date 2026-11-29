@@ -13,7 +13,8 @@
 //! second, the lyrics' contrast, the frame's exposure and the strength the
 //! look draws at; the stack's cost against the budget beside them. The
 //! stack can be copied as JSON, and kept in the data folder as a preset of
-//! the user's own ([`crate::store::looks`]).
+//! the user's own ([`crate::store::looks`]); put back as built, a kept
+//! one deleted ([`revertible`]).
 
 use jodel_looks::presets;
 use jodel_looks::{Driver, Layer, Look, Pass};
@@ -137,6 +138,8 @@ pub enum ShaderAction {
     Copy,
     /// The stack kept as a preset of the user's own.
     Keep,
+    /// The stack back to its built-in preset as built, a kept one deleted.
+    AsBuilt,
     /// What the guards measured on the frames drawn.
     Readout(Readout),
 }
@@ -275,6 +278,68 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     fx.push(Effect::KeepLook(look));
 }
 
+/// The built-in preset the look `id` is of: the one of that id, else the
+/// one a kept preset's id names without its `my-` and a `-N` after
+/// (`my-noir`, `my-noir-2`: `noir`); none for one kept from a look that
+/// is no preset.
+fn built_of(id: &str) -> Option<&'static Look> {
+    let bare = id.strip_prefix("my-").unwrap_or(id);
+    let numbered = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    let unnumbered = (bare.rsplit_once('-'))
+        .filter(|(_, n)| numbered(n))
+        .map(|(b, _)| b);
+    [Some(id), Some(bare), unnumbered]
+        .into_iter()
+        .flatten()
+        .find_map(presets::named)
+}
+
+/// What the stack is as built: the built-in preset it is of, else the
+/// first preset (as [`look`] is with none).
+fn built(id: &str) -> &'static Look {
+    built_of(id).unwrap_or(&presets::all()[0])
+}
+
+/// Whether the stack is a kept preset of the user's own.
+fn is_kept(state: &State) -> bool {
+    let id = &look(state).id;
+    state.shader.kept.iter().any(|l| &l.id == id)
+}
+
+/// Whether putting the stack back as built ([`ShaderAction::AsBuilt`])
+/// changes anything: the stack is a kept preset, or a built-in one edited.
+pub fn revertible(state: &State) -> bool {
+    let look = look(state);
+    is_kept(state) || look != built(&look.id)
+}
+
+/// The stack back to its built-in preset exactly as built: a built-in one
+/// edited loses its edits; a kept one is deleted (from the list and the
+/// data folder) and the stack is the preset it was kept from, else the
+/// first. Nothing to change, nothing is done.
+fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
+    if !revertible(state) {
+        return;
+    }
+    let id = look(state).id.clone();
+    let built = built(&id);
+    let deleted = is_kept(state);
+    if deleted {
+        state.shader.kept.retain(|l| l.id != id);
+        fx.push(Effect::ForgetLook(id.clone()));
+    }
+    state.shader.look = Some(built.clone());
+    state.shader.layer = (state.shader.layer).min(built.layers.len().saturating_sub(1));
+    state.shader.preset = (listed(state).iter())
+        .position(|(_, l)| l.id == built.id)
+        .unwrap_or(0);
+    state.info(if deleted {
+        format!("{id} deleted; back to {} as built", built.id)
+    } else {
+        format!("{} as built", built.id)
+    });
+}
+
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: ShaderAction, fx: &mut Vec<Effect>) {
     match what {
@@ -347,6 +412,7 @@ pub fn act(state: &mut State, what: ShaderAction, fx: &mut Vec<Effect>) {
             state.info("The stack copied, as JSON");
         }
         ShaderAction::Keep => keep(state, fx),
+        ShaderAction::AsBuilt => as_built(state, fx),
         ShaderAction::Readout(r) => state.shader.readout = r,
     }
 }
@@ -415,6 +481,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         Op::ShaderRemove => act(state, ShaderAction::Remove(state.shader.layer), fx),
         Op::ShaderCopy => act(state, ShaderAction::Copy, fx),
         Op::ShaderKeep => act(state, ShaderAction::Keep, fx),
+        Op::ShaderAsBuilt => act(state, ShaderAction::AsBuilt, fx),
         _ => return false,
     }
     true
