@@ -51,6 +51,22 @@ pub(super) struct Look {
     stamp: Option<(&'static str, Rgb)>,
 }
 
+impl Look {
+    /// As it looks with its seal in `wax` (light and deep; none: its
+    /// medal's metal), a theme's ([`crate::theme::Diploma::wax`]); a star
+    /// as it is.
+    pub(super) fn in_wax(self, wax: Option<(Rgb, Rgb)>) -> Look {
+        match (self.medal, wax) {
+            (Some(_), Some((light, deep))) => Look {
+                light,
+                deep,
+                ..self
+            },
+            _ => self,
+        }
+    }
+}
+
 /// How `verdict` looks in `tint`: a medal's metal, rays and Latin; a
 /// cheer's star in the tint's light; a calm blue star for a song not sung
 /// from its start; a sleepy lilac one, "Zzz" stamped beside it and the
@@ -154,9 +170,8 @@ impl Stage {
         (hit, words): (Option<f32>, &Written),
     ) {
         let t = shown.t;
-        let s = room.s;
         let look = room.look;
-        let radius = (8.5 * s).min(room.across(0.11));
+        let radius = (8.5 * room.s).min(room.across(0.11));
         let c = room.at(SEAL_AT.0, SEAL_AT.1);
         // A seal shows from its fall.
         let shown_from = if look.medal.is_some() { -FALL } else { 0.0 };
@@ -309,6 +324,7 @@ impl Stage {
             .push(burst(c, stamp, radius * 0.7, (301, light), Kind::Scored));
         stamped(d, room, (c, radius), m, (stamp, hit));
         twinkle(d, room, (c, r_now), (t, hit));
+        super::trim::on_seal(d, room, (c, r_now), shows);
     }
 }
 

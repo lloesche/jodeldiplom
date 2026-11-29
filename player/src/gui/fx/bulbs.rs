@@ -6,8 +6,9 @@
 //! (the top rung) every other bulb also flashes, the two halves in turn.
 //! Their colours are the theme's ([`crate::theme::Theme::bulbs`]: warm
 //! white and gold as made), and so is what a bulb is
-//! ([`crate::theme::BulbShape`]: a bulb, or a jack-o'-lantern, [`jack`],
-//! its stalk on top).
+//! ([`crate::theme::BulbShape`]: a bulb, a jack-o'-lantern, [`super::jack`],
+//! or a Christmas light on its wire, [`super::lights`]), each shape a line
+//! of [`SHAPES`]: the shader draws the theme's alone.
 //!
 //! Cheap per pixel: a pixel far from the row is done at once, and one
 //! near it works out its nearest bulb from where it is (the side nearest
@@ -121,14 +122,6 @@ const DIP: f32 = 0.55;
 /// beat.
 const OVERDRIVE: f32 = 0.7;
 
-/// A jack-o'-lantern's skin, its candle lit and out, unlit and lit, and
-/// its stalk.
-const SKIN_DARK: [f32; 3] = [0.36, 0.13, 0.02];
-const SKIN: [f32; 3] = [1.0, 0.5, 0.06];
-const EMBERS: [f32; 3] = [0.12, 0.04, 0.0];
-const CANDLE: [f32; 3] = [1.0, 0.92, 0.5];
-const STALK: [f32; 3] = [0.28, 0.42, 0.12];
-
 /// How lit bulb `k` is (0 to 1) at chase step `step`, the chase `dim`
 /// as lit as it might be, its flashing `flash` strong, on flashing beat
 /// `beat`.
@@ -174,58 +167,126 @@ pub fn lit_at(k: i32, time: f32, flash: f32, p: [f32; 4], m: &Music) -> f32 {
     free + (on - free) * lock
 }
 
-/// A jack-o'-lantern of radius `r` at `q` from its middle, its candle
-/// `lit` (0 to 1): its skin ribbed and darker to its rim, its face carved
-/// (two eyes and a nose, triangles pointing up, and a grin) glowing as its
-/// candle burns.
-pub fn jack(q: (f32, f32), r: f32, lit: f32) -> [f32; 3] {
-    let u = (q.0 / r, q.1 / r);
-    let rib = 0.5 + 0.5 * (u.0 * 5.5).cos();
-    let shade = (0.72 + 0.28 * rib) * (1.0 - 0.35 * smoothstep(0.3, 1.0, u.0.hypot(u.1)));
-    let skin = mix3(SKIN_DARK, SKIN, 0.35 + 0.65 * lit).map(|c| c * shade);
-    let tri = |cx: f32, cy: f32, k: f32| {
-        let (x, y) = (u.0 - cx, u.1 - cy);
-        y.max(0.866 * x.abs() - 0.5 * y) - k
-    };
-    let grin = ((u.0.hypot(u.1 + 0.55) - 0.85).abs() - 0.12).max(u.0.abs() - 0.6);
-    let face = (tri(-0.36, -0.18, 0.1).min(tri(0.36, -0.18, 0.1)))
-        .min(tri(0.0, 0.08, 0.055))
-        .min(grin);
-    let carved = (0.5 - face * r).clamp(0.0, 1.0);
-    mix3(skin, mix3(EMBERS, CANDLE, lit), carved)
+/// A bulb drawn: what it puts over the frame (premultiplied), and its
+/// glow added.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// Over the frame.
+    pub over: [f32; 4],
+    /// Its glow.
+    pub glow: [f32; 3],
 }
 
-/// How much of a jack-o'-lantern's stalk (radius `r`) covers `q` from its
-/// middle: a short stub leaning out of its top.
-fn stalk(q: (f32, f32), r: f32) -> f32 {
-    use jodel_looks::math::v2;
-    let (at, half) = (v2(q.0 / r - 0.06, q.1 / r + 1.18), v2(0.1, 0.17));
-    let d = jodel_looks::math::round_box(at, half, 0.05);
-    (0.5 - d * r).clamp(0.0, 1.0)
+/// Where and how a bulb is drawn, as a shape is given it: the pixel from
+/// its middle (pixels), its radius, how lit it is (its glow overdriven past
+/// 1) and its number round the row. In WGSL `BulbAt`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BulbAt {
+    /// The pixel from its middle.
+    pub q: (f32, f32),
+    /// Its radius.
+    pub r: f32,
+    /// How lit it is.
+    pub glowing: f32,
+    /// Its number round the row.
+    pub k: i32,
 }
 
-/// A bulb of radius `r`, `glowing` (lit, its glow overdriven past 1), at
-/// `q` from its middle, in `pal`'s colours, `pumpkin` of the way to a
-/// jack-o'-lantern ([`jack`], its stalk on top): what it puts over the
-/// frame (premultiplied) and its glow added.
-fn bulb(
-    q: (f32, f32),
-    r: f32,
-    (glowing, pumpkin): (f32, f32),
-    pal: &Palette,
-) -> ([f32; 4], [f32; 3]) {
-    let lit = glowing.min(1.0);
+/// Where a pixel is along the row, as a shape's row is given it: how far
+/// from the row's line (pixels), where along it (in bulbs, a bulb's middle
+/// a whole number), how lit the bulbs nearest it are (the most of the
+/// three it is drawn with) and the bulbs' radius. In WGSL `RowAt`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowAt {
+    /// How far from the row's line.
+    pub d: f32,
+    /// Where along the row.
+    pub along: f32,
+    /// How lit the nearest bulbs are.
+    pub lit: f32,
+    /// The bulbs' radius.
+    pub r: f32,
+}
+
+/// What a shape draws along the row under its bulbs: its call in the
+/// shader (given `w`, a `RowAt`, and `pal`, giving premultiplied colour)
+/// and the same on the processor.
+#[derive(Clone, Copy, Debug)]
+pub struct RowHook {
+    /// Its call in the shader.
+    pub call: &'static str,
+    /// The same on the processor.
+    pub cpu: fn(&RowAt, &Palette) -> [f32; 4],
+}
+
+/// How a shape of bulb is drawn ([`BulbShape`], the line of [`SHAPES`] its
+/// code says): its WGSL, its call there (given `b`, a `BulbAt`, and `pal`,
+/// giving a `BulbsLight`) and the same on the processor (`one`, in the
+/// theme's palette), and what it draws along the row under the bulbs, if
+/// anything ([`RowHook`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Shaped {
+    /// The shape.
+    pub shape: BulbShape,
+    /// Its WGSL.
+    pub wgsl: fn() -> String,
+    /// Its call in the shader.
+    pub call: &'static str,
+    /// A bulb of it on the processor.
+    pub one: fn(&BulbAt, &Palette) -> Light,
+    /// What it draws along the row, if anything.
+    pub row: Option<RowHook>,
+}
+
+/// Every shape of bulb, by its code (`shape as usize`: held by
+/// `every_shape_is_the_line_of_its_code`): a new shape is a line here and
+/// a module of its own ([`super::jack`], [`super::lights`]); the shader
+/// draws the theme's alone (one branch on the theme's uniform:
+/// `bulbs_one`, `bulbs_row`).
+pub const SHAPES: &[Shaped] = &[
+    Shaped {
+        shape: BulbShape::Bulb,
+        wgsl: String::new,
+        call: "bulbs_plain(b, pal)",
+        one: plain,
+        row: None,
+    },
+    Shaped {
+        shape: BulbShape::Jack,
+        wgsl: super::jack::wgsl,
+        call: "jack_one(b, pal)",
+        one: super::jack::one,
+        row: None,
+    },
+    Shaped {
+        shape: BulbShape::Lights,
+        wgsl: super::lights::wgsl,
+        call: "lights_one(b, pal)",
+        one: super::lights::one,
+        row: Some(RowHook {
+            call: "lights_row(w, pal)",
+            cpu: super::lights::row,
+        }),
+    },
+];
+
+/// How `shape` is drawn: its line of [`SHAPES`].
+fn shaped(shape: BulbShape) -> &'static Shaped {
+    &SHAPES[shape as usize]
+}
+/// A bulb's highlight on its glass at `q` from its middle (radius `r`).
+pub fn spec(q: (f32, f32), r: f32) -> f32 {
+    let (hx, hy) = (q.0 + 0.35 * r, q.1 + 0.4 * r);
+    (-(hx * hx + hy * hy) / (r * r * 0.03)).exp() * 0.55
+}
+
+/// A round bulb of radius `r`, `glowing`, at `q` from its middle, its
+/// glass `col`, in `pal`'s dark socket with a rim, glowing in `pal`'s glow.
+pub fn socketed(q: (f32, f32), r: f32, glowing: f32, pal: &Palette, col: [f32; 3]) -> Light {
     let dd = q.0.hypot(q.1);
     let sock = (r * 1.22 - dd + 0.5).clamp(0.0, 1.0);
     let rim = (1.0 - (dd - r * 1.14).abs() / (r * 0.08)).clamp(0.0, 1.0) * sock;
     let glass = (r - dd + 0.5).clamp(0.0, 1.0);
-    let core = (-dd * dd / (r * r * 0.3)).exp();
-    let deep = mix3(pal.on, pal.glow, smoothstep(0.5, 1.0, dd / r) * 0.7);
-    let on = mix3(deep, [1.0; 3], core * 0.9 * lit);
-    let (hx, hy) = (q.0 + 0.35 * r, q.1 + 0.4 * r);
-    let spec = (-(hx * hx + hy * hy) / (r * r * 0.03)).exp() * 0.55;
-    let col = mix3(pal.off, on, lit).map(|c| c + spec);
-    let col = mix3(col, jack(q, r, lit).map(|c| c + spec * 0.6), pumpkin);
     let under = mix3(pal.socket, pal.rim, rim);
     let over = [
         col[0] * glass + under[0] * sock * (1.0 - glass),
@@ -233,17 +294,28 @@ fn bulb(
         col[2] * glass + under[2] * sock * (1.0 - glass),
         glass + sock * (1.0 - glass),
     ];
-    let st = stalk(q, r) * pumpkin;
-    let over = [
-        STALK[0] * st + over[0] * (1.0 - st),
-        STALK[1] * st + over[1] * (1.0 - st),
-        STALK[2] * st + over[2] * (1.0 - st),
-        st + over[3] * (1.0 - st),
-    ];
     let x = (dd - r * 0.5).max(0.0) / (r * 1.3);
     let fade = (1.0 - dd / (r * REACH)).clamp(0.0, 1.0);
     let g = glowing * GLOW * (-x * x).exp() * fade * fade;
-    (over, pal.glow.map(|c| c * g))
+    Light {
+        over,
+        glow: pal.glow.map(|c| c * g),
+    }
+}
+
+/// A round light bulb ([`BulbShape::Bulb`]): its glass `pal`'s unlit
+/// colour, lit its colour deepening to its glow's at its rim and white at
+/// its core, a highlight on it.
+fn plain(b: &BulbAt, pal: &Palette) -> Light {
+    let (q, r, glowing) = (b.q, b.r, b.glowing);
+    let lit = glowing.min(1.0);
+    let dd = q.0.hypot(q.1);
+    let core = (-dd * dd / (r * r * 0.3)).exp();
+    let deep = mix3(pal.on, pal.glow, smoothstep(0.5, 1.0, dd / r) * 0.7);
+    let on = mix3(deep, [1.0; 3], core * 0.9 * lit);
+    let spec = spec(q, r);
+    let col = mix3(pal.off, on, lit).map(|c| c + spec);
+    socketed(q, r, glowing, pal, col)
 }
 
 /// The bulbs at pixel `px` of a screen of `size` pixels, `time` seconds
@@ -310,23 +382,37 @@ pub fn bulbs(
         }
     }
     let k0 = (best.1 + 0.5).floor() as i32;
-    let pumpkin = shape.pumpkin();
+    let drawn = shaped(shape);
     let flash = ((strength - FLASH_FROM) / (1.0 - FLASH_FROM)).clamp(0.0, 1.0);
-    let (mut over, mut glow) = ([0.0f32; 4], [0.0f32; 3]);
+    let (mut over, mut glow, mut lit) = ([0.0f32; 4], [0.0f32; 3], 0.0f32);
     for j in -1..=1 {
         let k = ((k0 + j) % n + n) % n;
         let at = bulb_at(k, (nw, nh), ring);
-        let (o, g) = bulb(
-            (px.0 - at.0, px.1 - at.1),
-            r,
-            (lit_at(k, time, flash, p, m), pumpkin),
+        let glowing = lit_at(k, time, flash, p, m);
+        lit = lit.max(glowing);
+        let q = (px.0 - at.0, px.1 - at.1);
+        let b = (drawn.one)(&BulbAt { q, r, glowing, k }, pal);
+        for i in 0..4 {
+            over[i] += b.over[i];
+        }
+        for i in 0..3 {
+            glow[i] += b.glow[i];
+        }
+    }
+    if let Some(row) = drawn.row {
+        // What the shape draws along the row, under the bulbs.
+        let d = outside.max(inside);
+        let under = (row.cpu)(
+            &RowAt {
+                d,
+                along: best.1,
+                lit,
+                r,
+            },
             pal,
         );
         for i in 0..4 {
-            over[i] += o[i];
-        }
-        for i in 0..3 {
-            glow[i] += g[i];
+            over[i] += under[i] * (1.0 - over[3]);
         }
     }
     let shown = marquee::shown(strength);
@@ -361,14 +447,62 @@ const BULBS_GLOW: f32 = {GLOW:?};
 const BULBS_BLINK: f32 = {BLINK:?};
 const BULBS_DIP: f32 = {DIP:?};
 const BULBS_OVERDRIVE: f32 = {OVERDRIVE:?};
-const BULBS_JACK = array<vec3<f32>, 5>({});
-{SHADER}",
-        [SKIN_DARK, SKIN, EMBERS, CANDLE, STALK]
-            .map(|c| format!("vec3<f32>({:?}, {:?}, {:?})", c[0], c[1], c[2]))
-            .join(", ")
+{SHADER}{}{}",
+        shapes_wgsl(),
+        SHAPES.iter().map(|s| (s.wgsl)()).collect::<String>()
     )
 }
 
+/// The shader's choice of shape, one branch a line of [`SHAPES`] (the
+/// first, the plain bulb, the rest): `bulbs_one`, a bulb of the theme's
+/// shape, and `bulbs_row`, what the shape draws along the row (nothing
+/// for most).
+fn shapes_wgsl() -> String {
+    let mut one = String::new();
+    let mut row = String::new();
+    for (code, s) in SHAPES.iter().enumerate().skip(1) {
+        one += &format!(
+            "    if shape == {code}u {{\n        return {};\n    }}\n",
+            s.call
+        );
+    }
+    for (code, s) in SHAPES.iter().enumerate() {
+        if let Some(hook) = s.row {
+            let call = hook.call;
+            row += &format!("    if shape == {code}u {{\n        return {call};\n    }}\n");
+        }
+    }
+    format!(
+        "
+// Where and how a bulb is drawn (`BulbAt` on the processor).
+struct BulbAt {{
+    q: vec2<f32>,
+    r: f32,
+    glowing: f32,
+    k: i32,
+}};
+
+// Where a pixel is along the row (`RowAt` on the processor).
+struct RowAt {{
+    d: f32,
+    along: f32,
+    lit: f32,
+    r: f32,
+}};
+
+// Bulb `b` of the theme's `shape`.
+fn bulbs_one(shape: u32, b: BulbAt, pal: array<vec4<f32>, BULB_COLORS>) -> BulbsLight {{
+{one}    return {};
+}}
+
+// What the theme's `shape` draws along the row at `w`.
+fn bulbs_row(shape: u32, w: RowAt, pal: array<vec4<f32>, BULB_COLORS>) -> vec4<f32> {{
+{row}    return vec4<f32>(0.0);
+}}
+",
+        SHAPES[0].call
+    )
+}
 const SHADER: &str = r"
 fn bulbs_shape(o: Out, p: vec2<f32>, k: u32) -> vec4<f32> {
     let c = fx_bulbs(p, screen.size, screen.time, o.params.y, o.shape, looks[FX_BULBS], theme.bulbs, theme.bulb, music);
@@ -423,54 +557,37 @@ struct BulbsLight {
     glow: vec3<f32>,
 };
 
-fn bulbs_tri(u: vec2<f32>, c: vec2<f32>, k: f32) -> f32 {
-    let v = u - c;
-    return max(v.y, 0.866 * abs(v.x) - 0.5 * v.y) - k;
+fn bulbs_spec(q: vec2<f32>, r: f32) -> f32 {
+    let hl = q + vec2<f32>(0.35 * r, 0.4 * r);
+    return exp(-dot(hl, hl) / (r * r * 0.03)) * 0.55;
 }
 
-fn bulbs_jack(q: vec2<f32>, r: f32, lit: f32) -> vec3<f32> {
-    let u = q / r;
-    let rib = 0.5 + 0.5 * cos(u.x * 5.5);
-    let shade = (0.72 + 0.28 * rib) * (1.0 - 0.35 * smoothstep(0.3, 1.0, length(u)));
-    let skin = mix(BULBS_JACK[0], BULBS_JACK[1], 0.35 + 0.65 * lit) * shade;
-    let grin = max(abs(length(vec2<f32>(u.x, u.y + 0.55)) - 0.85) - 0.12, abs(u.x) - 0.6);
-    let face = min(
-        min(min(bulbs_tri(u, vec2<f32>(-0.36, -0.18), 0.1), bulbs_tri(u, vec2<f32>(0.36, -0.18), 0.1)), bulbs_tri(u, vec2<f32>(0.0, 0.08), 0.055)),
-        grin,
-    );
-    let carved = clamp(0.5 - face * r, 0.0, 1.0);
-    return mix(skin, mix(BULBS_JACK[2], BULBS_JACK[3], lit), carved);
-}
-
-fn bulbs_stalk(q: vec2<f32>, r: f32) -> f32 {
-    let d = round_box(q / r - vec2<f32>(0.06, -1.18), vec2<f32>(0.1, 0.17), 0.05);
-    return clamp(0.5 - d * r, 0.0, 1.0);
-}
-
-fn bulbs_one(q: vec2<f32>, r: f32, glowing: f32, pumpkin: f32, pal: array<vec4<f32>, BULB_COLORS>) -> BulbsLight {
+fn bulbs_socketed(q: vec2<f32>, r: f32, glowing: f32, pal: array<vec4<f32>, BULB_COLORS>, col: vec3<f32>) -> BulbsLight {
     var o: BulbsLight;
-    let lit = min(glowing, 1.0);
     let dd = length(q);
     let sock = clamp(r * 1.22 - dd + 0.5, 0.0, 1.0);
     let rim = clamp(1.0 - abs(dd - r * 1.14) / (r * 0.08), 0.0, 1.0) * sock;
     let glass = clamp(r - dd + 0.5, 0.0, 1.0);
-    let core = exp(-dd * dd / (r * r * 0.3));
-    let deep = mix(pal[0].rgb, pal[1].rgb, smoothstep(0.5, 1.0, dd / r) * 0.7);
-    let on = mix(deep, vec3<f32>(1.0), core * 0.9 * lit);
-    let hl = q + vec2<f32>(0.35 * r, 0.4 * r);
-    let spec = exp(-dot(hl, hl) / (r * r * 0.03)) * 0.55;
-    let plain = mix(pal[2].rgb, on, lit) + vec3<f32>(spec);
-    let col = mix(plain, bulbs_jack(q, r, lit) + vec3<f32>(spec * 0.6), pumpkin);
     let under = mix(pal[3].rgb, pal[4].rgb, rim);
-    let over = vec4<f32>(col * glass + under * sock * (1.0 - glass), glass + sock * (1.0 - glass));
-    let st = bulbs_stalk(q, r) * pumpkin;
-    o.over = vec4<f32>(BULBS_JACK[4] * st + over.rgb * (1.0 - st), st + over.a * (1.0 - st));
+    o.over = vec4<f32>(col * glass + under * sock * (1.0 - glass), glass + sock * (1.0 - glass));
     let x = max(dd - r * 0.5, 0.0) / (r * 1.3);
     let fade = clamp(1.0 - dd / (r * BULBS_REACH), 0.0, 1.0);
     o.glow = pal[1].rgb * (glowing * BULBS_GLOW * exp(-x * x) * fade * fade);
     return o;
 }
 
+fn bulbs_plain(b: BulbAt, pal: array<vec4<f32>, BULB_COLORS>) -> BulbsLight {
+    let q = b.q;
+    let r = b.r;
+    let glowing = b.glowing;
+    let lit = min(glowing, 1.0);
+    let dd = length(q);
+    let core = exp(-dd * dd / (r * r * 0.3));
+    let deep = mix(pal[0].rgb, pal[1].rgb, smoothstep(0.5, 1.0, dd / r) * 0.7);
+    let on = mix(deep, vec3<f32>(1.0), core * 0.9 * lit);
+    let col = mix(pal[2].rgb, on, lit) + vec3<f32>(bulbs_spec(q, r));
+    return bulbs_socketed(q, r, glowing, pal, col);
+}
 fn fx_bulbs(px: vec2<f32>, size: vec2<f32>, time: f32, strength: f32, lane: vec4<f32>, p: vec4<f32>, pal: array<vec4<f32>, BULB_COLORS>, bulb: vec4<f32>, mu: Music) -> vec4<f32> {
     if strength <= 0.0 {
         return vec4<f32>(0.0);
@@ -517,14 +634,20 @@ fn fx_bulbs(px: vec2<f32>, size: vec2<f32>, time: f32, strength: f32, lane: vec4
     }
     let k0 = i32(floor(along + 0.5));
     let flash = clamp((strength - BULBS_FLASH_FROM) / (1.0 - BULBS_FLASH_FROM), 0.0, 1.0);
+    let shape = u32(bulb.x + 0.5);
     var over = vec4<f32>(0.0);
     var glow = vec3<f32>(0.0);
+    var lit = 0.0;
     for (var j = -1; j <= 1; j++) {
         let k = ((k0 + j) % n + n) % n;
-        let b = bulbs_one(px - bulbs_at(k, nw, nh, ring), r, bulbs_lit_at(k, time, flash, p, mu), bulb.x, pal);
+        let glowing = bulbs_lit_at(k, time, flash, p, mu);
+        lit = max(lit, glowing);
+        let b = bulbs_one(shape, BulbAt(px - bulbs_at(k, nw, nh, ring), r, glowing, k), pal);
         over += b.over;
         glow += b.glow;
     }
+    // What the shape draws along the row, under the bulbs.
+    over = over + bulbs_row(shape, RowAt(max(outside, inside), along, lit, r), pal) * (1.0 - over.a);
     let shown = min(strength / BULBS_SHOWN_FROM, 1.0);
     let bright = 0.55 + 0.45 * min(strength, 1.0);
     return vec4<f32>(over.rgb + glow * bright, over.a) * shown;
@@ -876,5 +999,49 @@ mod tests {
         let b = bulbs(px, SIZE, 1.03, 1.0, LANE, halloween, STILL);
         assert_ne!(a, b);
         assert!(a[3] > 0.9 && b[3] > 0.9, "{a:?} {b:?}");
+        let w = &crate::theme::WINTER;
+        let winter = (SPEC.params, &w.bulbs, w.bulb);
+        let c = bulbs(px, SIZE, 1.03, 1.0, LANE, winter, STILL);
+        assert!(c != a && c != b && c[3] > 0.9, "{c:?}");
+    }
+
+    /// Each shape of bulb is the line of [`SHAPES`] its code says, and
+    /// reads back from the theme's uniform as itself.
+    #[test]
+    fn every_shape_is_the_line_of_its_code() {
+        for (i, s) in SHAPES.iter().enumerate() {
+            assert_eq!(s.shape as usize, i, "{:?}", s.shape);
+            assert_eq!(BulbShape::of_uniform(s.shape.uniform()), s.shape);
+        }
+    }
+    /// Winter's lights: each its own colour in turn round the row (the
+    /// next bulb another), all lit at a bar's first; their wire between
+    /// them, which Classic's bulbs have none of.
+    #[test]
+    fn winter_s_lights_are_each_their_own_colour_on_a_wire() {
+        let Row { ring, r, gaps } = marquee::row(LANE, SIZE).expect("a row");
+        let w = &crate::theme::WINTER;
+        let winter = (SPEC.params, &w.bulbs, w.bulb);
+        let one = on_beat(8.0, 1.0);
+        let gap = (ring[2] - ring[0]) / gaps.0 as f32;
+        // A light's heart, a little under its middle.
+        let heart = |k: f32| {
+            let px = (ring[0] + k * gap, ring[1] + 0.3 * r);
+            bulbs(px, SIZE, 1.0, 1.0, LANE, winter, &one)
+        };
+        let (a, b) = (heart(1.0), heart(2.0));
+        let hue = |c: [f32; 4]| {
+            let m = c[0].max(c[1]).max(c[2]);
+            [c[0] / m, c[1] / m, c[2] / m]
+        };
+        assert!(
+            (0..3).any(|i| (hue(a)[i] - hue(b)[i]).abs() > 0.3),
+            "{a:?} {b:?}"
+        );
+        // Half way between two lights, on the row's line: the wire.
+        let between = (ring[0] + 1.5 * gap, ring[1]);
+        let on = bulbs(between, SIZE, 1.0, 1.0, LANE, winter, STILL);
+        let off = bulbs(between, SIZE, 1.0, 1.0, LANE, CLASSIC_P, STILL);
+        assert!(on[3] > 0.5 && off[3] < 0.1, "{on:?} {off:?}");
     }
 }

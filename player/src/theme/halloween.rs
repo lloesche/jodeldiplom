@@ -13,7 +13,7 @@ use jodel_synth::engines::{analog, fm, formant, modal, AnyParams};
 use jodel_synth::patch::{Adsr, Glide, Lfo, LfoRate, Spread};
 use jodel_synth::Patch;
 
-use super::{BulbShape, Flight, Grade, Palette, Ramp, Theme};
+use super::{BulbShape, Coins, Flight, Grade, Palette, Ramp, Theme};
 use crate::gui::fx::{Fx, Use};
 use crate::gui::stage::palette::Rgb;
 use crate::sfx::conductor::Atom;
@@ -49,7 +49,10 @@ pub static HALLOWEEN: Theme = Theme {
         rim: [0.5, 0.22, 0.6],
     },
     bulb: BulbShape::Jack,
-    coins: Some(&CANDY),
+    coins: Coins {
+        colors: Some(&CANDY),
+        ..Coins::GOLD
+    },
     flight: Flight::Ghosts,
     sounds: &[
         (Atom::Pop, BLOOP),
@@ -70,7 +73,7 @@ pub static HALLOWEEN: Theme = Theme {
         tint: [0.5, 0.66, 0.95],
         amount: 0.8,
     },
-    look: None,
+    ..Theme::PLAIN
 };
 
 /// The sweets' colours the coins come in (sRGB): strawberry, mint, lime,

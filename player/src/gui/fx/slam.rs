@@ -319,6 +319,7 @@ pub fn slam_dust(
         seed,
         rgb,
         kind: Kind::SlamDust,
+        dress: 0,
     }
 }
 

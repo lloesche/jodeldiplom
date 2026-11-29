@@ -468,7 +468,25 @@ and stayed within the machine's noise at the tiers (Diva 0.294 classic,
 0.280 Halloween); the GPU total's medians were 1.0–3.5 ms in both. Both
 runs had single frames over the budgets, in steps that draw no fog
 (the lyrics scene's bursts and composite, a tier's bloom), as often in
-classic as in Halloween: the machine's.
+classic as in Halloween: the machine's. Winter's snow
+(`gui::backdrop::snow`) is its shader over the backdrop: three layers of
+flakes, each pixel one cell a layer (a hash says whether a flake is in
+it, a few more where one is), and the frost within a quarter of the
+height of a corner (three value noises a pixel there, nothing past its
+reach). Its Christmas lights are a shape of the bulbs' own pass (one
+branch on the theme's uniform picks the shape: only its code runs), its ornaments the coins' bursts in a dress (a look picked
+once a quad in the vertex shader, two more looks), its frosted line
+the frost's lyric treatment in the fire's place, its holly and snow a
+few dozen discs and segments on the diploma. On the RTX 5080
+(`frame_cost --theme winter`, 3024 × 1964, over a bright scene and a dark
+one, the machine shared with other agents' builds) the `backdrop` step's
+median was 0.16–0.33 ms, the GPU total's 1.0–3.0 ms over the singing
+scenes and 1.4–2.4 ms over the diploma, no step's median over 0.51 ms
+(two pairs of runs, the machine busier in the second);
+single frames went over the budgets in both runs in scenes and steps
+that change nothing between them (the bright run's normal scene once,
+38.7 ms in its `backdrop` step, the dark run's 1.4 ms at worst), the
+machine's. The Mac's numbers are to be measured.
 
 **Looks.** A look (`gui::backdrop::song_look`, `docs/looks.md`: a theme's,
 or the Shader tab's; a song has none of its own) is not a screen pass:

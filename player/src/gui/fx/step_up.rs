@@ -52,6 +52,7 @@ pub fn burst(at: (f32, f32), size: f32, clock: f64, pps: f32, seed: u32) -> Spra
         seed,
         rgb: [1.0; 3],
         kind: Kind::StepUp,
+        dress: 0,
     }
 }
 

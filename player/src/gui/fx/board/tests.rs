@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::shine::Shone;
 use crate::gui::fx::Mod;
-use crate::theme::{CLASSIC, HALLOWEEN};
+use crate::theme::{CLASSIC, HALLOWEEN, WINTER};
 use crate::tiers::Tier;
 use jodel_looks::Driver;
 
@@ -298,4 +298,27 @@ fn a_theme_holds_its_own_throughout() {
     let f = board.frame(&CLASSIC, &none, &Music::NEUTRAL, 1.1);
     assert_eq!(f.looks(), Looks::SPECS);
     assert!(Fx::ALL.iter().all(|&fx| f.live(fx).strength == 0.0));
+}
+
+/// In a theme that draws one effect in another's place (Winter's line
+/// frosted where it would burn), at every tier the one is as strong as the
+/// other would be, and the other is not drawn at all.
+#[test]
+fn a_theme_draws_its_effect_in_another_s_place() {
+    let mut board = Board::default();
+    let &[(from, to)] = WINTER.instead else {
+        panic!("Winter frosts the line in the fire's place");
+    };
+    let mut seen = false;
+    for (t, row) in Tier::ALL.into_iter().zip(&TIERS) {
+        let s = step(Some(t), held_at(row.glow));
+        let classic = board.frame(&CLASSIC, &s, &Music::NEUTRAL, 1.0);
+        let winter = board.frame(&WINTER, &s, &Music::NEUTRAL, 1.0);
+        let (was, is) = (classic.live(from), winter.live(to));
+        assert_eq!((is.strength, is.aim), (was.strength, was.aim), "{t:?}");
+        assert_eq!(winter.live(from).strength, 0.0, "{t:?}");
+        assert_eq!(winter.live(from).aim, 0.0, "{t:?}");
+        seen |= was.strength > 0.0;
+    }
+    assert!(seen, "some tier burns the line");
 }

@@ -5,7 +5,7 @@
 //! the light that blooms: [`crate::gui::bloom`]). The diploma throws them
 //! too.
 //!
-//! Its coins are the theme's ([`super::coins::candied`]).
+//! Its coins are the theme's ([`super::coins::dressed`]).
 //!
 //! [`coin`] is the shader's maths on the processor ([`wgsl`]), held to it
 //! on the GPU (`crate::gui::shader_check`).
@@ -37,7 +37,7 @@ fn draw(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
         At::Mark { at, size, line } => jackpot(at, size * s, live.clock, line),
         _ => return,
     };
-    out.sprays.push(super::coins::candied(spray, live.theme));
+    out.sprays.push(super::coins::dressed(spray, live.theme));
 }
 
 /// A jackpot from `at`, its coins `size` across, at `clock`, scattered by
@@ -52,6 +52,7 @@ pub fn jackpot(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray {
         seed,
         rgb: [1.0, 0.8, 0.3],
         kind: Kind::Jackpot,
+        dress: 0,
     }
 }
 

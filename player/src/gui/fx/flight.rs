@@ -55,6 +55,7 @@ pub fn flight(
         seed,
         rgb: what.glow(),
         kind: what.kind(),
+        dress: 0,
     }
 }
 

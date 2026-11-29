@@ -20,7 +20,12 @@
 //! [`HALLOWEEN`] is its Halloween: green fire, pumpkins for bulbs, candy
 //! for coins, ghosts coming down, a cold backdrop and fog at the edges
 //! with eyes in it, and a ghostly choir, tolling bells and a skeleton's
-//! xylophone. The theme is a setting
+//! xylophone. [`WINTER`] is its Christmas: snow falling over the backdrop
+//! and frost creeping in at its corners, ice fire and the line sung
+//! frosted, a string of Christmas lights, glass ornaments and snowflakes
+//! for coins, angels coming down, a diploma in holly and snow under red
+//! wax, and sleigh bells, a celesta, carolers and a jolly deep voice. The
+//! theme is a setting
 //! ([`crate::config::Config::karaoke_theme`]: a name it was saved under
 //! before, [`Theme::formerly`], reads as it); everything reads it as the
 //! theme in force now ([`crate::core::State::theme`]), so a change is the
@@ -28,18 +33,20 @@
 //! plays.
 mod classic;
 mod halloween;
+mod winter;
 
 use jodel_synth::Patch;
 
 use crate::gui::backdrop::theme_shader::Shader;
 use crate::gui::fx::{Fx, Use};
-use crate::gui::particles::Kind;
+use crate::gui::particles::{Dress, Kind};
 use crate::gui::stage::palette::Rgb;
 use crate::sfx::conductor::{self, Atom};
 use crate::tiers::Tier;
 
 pub use classic::CLASSIC;
 pub use halloween::HALLOWEEN;
+pub use winter::WINTER;
 
 /// How many colours fire runs through ([`Ramp`]).
 pub const FIRE_STOPS: usize = 5;
@@ -115,35 +122,80 @@ pub enum BulbShape {
     /// A round light bulb.
     Bulb,
     /// A jack-o'-lantern grinning, its stalk on top
-    /// ([`crate::gui::fx::bulbs::jack`]).
+    /// ([`crate::gui::fx::jack`]).
     Jack,
+    /// A string of coloured Christmas lights on a wire, each light its own
+    /// colour in turn ([`crate::gui::fx::lights`]).
+    Lights,
 }
 
 impl BulbShape {
-    /// How much of a jack-o'-lantern it is: 0 a bulb, 1 a jack-o'-lantern
-    /// (what the bulbs' maths mixes by).
-    pub fn pumpkin(self) -> f32 {
-        match self {
-            BulbShape::Bulb => 0.0,
-            BulbShape::Jack => 1.0,
-        }
-    }
-
-    /// As the shaders read it ([`Uniform::bulb`]): `x` how much of a
-    /// jack-o'-lantern it is ([`BulbShape::pumpkin`]).
+    /// As the shaders read it ([`Uniform::bulb`]): `x` its code, its line
+    /// in the bulbs' shapes ([`crate::gui::fx::bulbs::SHAPES`]).
     pub fn uniform(self) -> [f32; 4] {
-        [self.pumpkin(), 0.0, 0.0, 0.0]
+        [self as u32 as f32, 0.0, 0.0, 0.0]
     }
 
-    /// The shape in the vec4 `v` as the shaders read it: a jack-o'-lantern
-    /// from half of one up.
+    /// The shape in the vec4 `v` as the shaders read it (its code, as
+    /// near as it is; one not known: a bulb).
     pub fn of_uniform(v: [f32; 4]) -> BulbShape {
-        if v[0] >= 0.5 {
-            BulbShape::Jack
-        } else {
-            BulbShape::Bulb
-        }
+        let code = v[0].round();
+        (crate::gui::fx::bulbs::SHAPES.iter())
+            .map(|s| s.shape)
+            .find(|s| *s as u32 as f32 == code)
+            .unwrap_or(BulbShape::Bulb)
     }
+}
+
+/// A theme's coins ([`crate::gui::fx::coins::dressed`]): the colours they
+/// come in, each spray of them one by its seed (none: gold), and what they
+/// are drawn as, moving as coins do (their dress: gold coins, or Winter's
+/// ornaments and snowflakes).
+#[derive(Clone, Copy, Debug)]
+pub struct Coins {
+    /// Their colours.
+    pub colors: Option<&'static [Rgb]>,
+    /// Their dress.
+    pub dress: &'static Dress,
+}
+
+impl Coins {
+    /// Gold coins.
+    pub const GOLD: Coins = Coins {
+        colors: None,
+        dress: &crate::gui::particles::dresses::PLAIN,
+    };
+}
+/// How a theme dresses the diploma: its seal's wax (light and deep; none:
+/// the medal's metal), its border's two inks (none: the tint's) and what
+/// trims the sheet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Diploma {
+    /// The seal's wax.
+    pub wax: Option<(Rgb, Rgb)>,
+    /// The border's inks.
+    pub border: Option<(Rgb, Rgb)>,
+    /// What trims the sheet.
+    pub trim: Trim,
+}
+
+impl Diploma {
+    /// As made: the medal's metal, the tint's border, nothing trimming it.
+    pub const PLAIN: Diploma = Diploma {
+        wax: None,
+        border: None,
+        trim: Trim::Plain,
+    };
+}
+
+/// What trims the diploma's sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trim {
+    /// Nothing.
+    Plain,
+    /// Snow lying along its top, sprigs of holly at its top corners and
+    /// on the seal (the diploma's trims' `holly`: `gui::stage::result::trim`).
+    Holly,
 }
 
 /// What comes down while the singing is at the top
@@ -231,9 +283,8 @@ pub struct Theme {
     pub bulbs: Palette,
     /// What a bulb is.
     pub bulb: BulbShape,
-    /// The colours the coins come in, each spray of them one by its seed
-    /// (none: gold).
-    pub coins: Option<&'static [Rgb]>,
+    /// Its coins.
+    pub coins: Coins,
     /// What comes down at the top.
     pub flight: Flight,
     /// The atoms' patches.
@@ -251,12 +302,60 @@ pub struct Theme {
     /// one look Karaoke mode draws (no song has one of its own;
     /// [`crate::core::State::look`]).
     pub look: Option<&'static str>,
+    /// The effects it draws in place of others, each the one it takes the
+    /// place of, then its own: as strong as that one would be, that one
+    /// not drawn ([`crate::gui::fx::Board`]).
+    pub instead: &'static [(Fx, Fx)],
+    /// How it dresses the diploma.
+    pub diploma: Diploma,
 }
 
 /// The themes, the first the default.
-pub static THEMES: [&Theme; 2] = [&CLASSIC, &HALLOWEEN];
+pub static THEMES: [&Theme; 3] = [&CLASSIC, &HALLOWEEN, &WINTER];
 
 impl Theme {
+    /// The game as made, every theme's base (`..Theme::PLAIN`): the tiers
+    /// in their rows' colours, the count-in in the accent, every sound the
+    /// palette's; the fire deep red to white hot, the marquee warm white
+    /// bulbs on gold, the coins gold, disco balls coming down at the top,
+    /// stage spotlights sweeping slowly over the backdrop; nothing held
+    /// throughout, nothing drawn in another's place, no grade, the diploma
+    /// as made. A theme names itself and says what it changes; a field
+    /// added to [`Theme`] is said here once, and by the themes that change
+    /// it. Classic is it, named.
+    pub const PLAIN: Theme = Theme {
+        name: "plain",
+        title: "Plain",
+        about: "the game as made",
+        formerly: &[],
+        colors: None,
+        accent: None,
+        fire: Ramp([
+            [0.45, 0.03, 0.01],
+            [1.0, 0.2, 0.02],
+            [1.0, 0.55, 0.08],
+            [1.0, 0.88, 0.35],
+            [1.0, 0.98, 0.85],
+        ]),
+        bulbs: Palette {
+            on: [1.0, 0.86, 0.5],
+            glow: [1.0, 0.68, 0.22],
+            off: [0.34, 0.25, 0.16],
+            socket: [0.1, 0.06, 0.03],
+            rim: [0.86, 0.64, 0.28],
+        },
+        bulb: BulbShape::Bulb,
+        coins: Coins::GOLD,
+        flight: Flight::DiscoBalls,
+        sounds: &[],
+        always: &[],
+        shader: Some(&crate::gui::backdrop::spotlights::SHADER),
+        grade: Grade::NONE,
+        look: None,
+        instead: &[],
+        diploma: Diploma::PLAIN,
+    };
+
     /// The theme named `name` (now, or [`Theme::formerly`]), if there is
     /// one.
     pub fn named(name: &str) -> Option<&'static Theme> {
@@ -293,6 +392,11 @@ impl Theme {
         self.always.iter().any(|u| u.fx == fx)
     }
 
+    /// Whether it draws `fx` in place of another ([`Theme::instead`]).
+    pub fn puts_in(&self, fx: Fx) -> bool {
+        self.instead.iter().any(|&(_, to)| to == fx)
+    }
+
     /// How it dresses the effects, as the shaders read it ([`wgsl`]).
     pub fn uniform(&self) -> Uniform {
         Uniform {
@@ -304,8 +408,9 @@ impl Theme {
 }
 
 /// How a theme dresses the effects, as the shaders read it (`theme`): the
-/// fire's colours, the bulbs' and what a bulb is (`x`: 1 a
-/// jack-o'-lantern, 0 a bulb), each colour a vec4 (its last unused).
+/// fire's colours, the bulbs' and what a bulb is (`x` its shape's code,
+/// [`BulbShape::uniform`]; the rest unused), each colour a vec4 (its last
+/// unused).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Uniform {
@@ -385,8 +490,13 @@ mod tests {
                     u.fx
                 );
             }
+            for (i, &(from, to)) in t.instead.iter().enumerate() {
+                assert_ne!(from, to, "{}", t.name);
+                assert!(t.instead[i + 1..].iter().all(|v| v.0 != from), "{from:?}");
+                assert!(!t.holds(from), "{}: {from:?} held and put aside", t.name);
+            }
             assert!((0.0..=1.0).contains(&t.grade.amount), "{}", t.name);
-            assert!(t.coins.is_none_or(|c| !c.is_empty()), "{}", t.name);
+            assert!(t.coins.colors.is_none_or(|c| !c.is_empty()), "{}", t.name);
             if let Some(id) = t.look {
                 assert!(
                     jodel_looks::presets::named(id).is_some(),
@@ -415,13 +525,15 @@ mod tests {
         let accent = crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0);
         assert_eq!(c.accent(), accent);
         assert_eq!(
-            (c.bulb, c.coins, c.flight),
-            (BulbShape::Bulb, None, Flight::DiscoBalls)
+            (c.bulb, c.coins.colors, c.coins.dress.code(), c.flight),
+            (BulbShape::Bulb, None, 0, Flight::DiscoBalls)
         );
         assert!(c
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::spotlights::SHADER));
         assert!(c.always.is_empty() && c.grade == Grade::NONE && c.look.is_none());
+        assert!(c.instead.is_empty());
+        assert_eq!(c.diploma, Diploma::PLAIN);
     }
 
     /// Every atom's patch in every theme is within its parameters' ranges
@@ -460,13 +572,63 @@ mod tests {
         let green = |r: &Ramp| r.0.iter().all(|c| c[1] >= c[0] && c[1] >= c[2]);
         assert!(green(&HALLOWEEN.fire) && !green(&CLASSIC.fire));
         assert_ne!(HALLOWEEN.bulbs, CLASSIC.bulbs);
-        let dressed = (HALLOWEEN.bulb, HALLOWEEN.coins.is_some(), HALLOWEEN.flight);
+        let dressed = (
+            HALLOWEEN.bulb,
+            HALLOWEEN.coins.colors.is_some(),
+            HALLOWEEN.flight,
+        );
         assert_eq!(dressed, (BulbShape::Jack, true, Flight::Ghosts));
         let g = HALLOWEEN.grade;
         assert!(g.amount > 0.0 && g.tint[2] > g.tint[0]);
         assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
         assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
         assert!(!HALLOWEEN.sounds.is_empty());
+    }
+
+    /// Winter looks and sounds other than classic: every tier its own
+    /// colour, the fire cold (blue or violet over red throughout), the line
+    /// sung frosted in the fire's place, Christmas lights, glass ornaments
+    /// in silver and red, angels coming down, a cool grade a little
+    /// desaturated, its snow shader over the backdrop, a diploma in red wax
+    /// trimmed with holly, and its own sounds.
+    #[test]
+    fn winter_is_its_own() {
+        for t in Tier::ALL {
+            assert_ne!(WINTER.color(t), t.spec().color, "{}", t.name());
+        }
+        let cold = |r: &Ramp| r.0.iter().all(|c| c[2] >= c[0]);
+        assert!(cold(&WINTER.fire) && !cold(&CLASSIC.fire));
+        assert_eq!(WINTER.instead, [(Fx::LyricFire, Fx::LyricFrost)]);
+        assert!(WINTER.puts_in(Fx::LyricFrost) && !CLASSIC.puts_in(Fx::LyricFrost));
+        let dressed = (WINTER.bulb, WINTER.coins.dress.name, WINTER.flight);
+        assert_eq!(dressed, (BulbShape::Lights, "ornaments", Flight::Angels));
+        let coins = WINTER.coins.colors.expect("its ornaments' colours");
+        assert!(coins.iter().any(|c| c[0] > 2.0 * c[2]), "a red");
+        assert!(
+            coins.iter().any(|c| c[0].min(c[1]).min(c[2]) > 0.6),
+            "silver"
+        );
+        let g = WINTER.grade;
+        assert!(g.amount > 0.0 && g.amount < HALLOWEEN.grade.amount && g.tint[2] > g.tint[0]);
+        assert!(WINTER
+            .shader
+            .is_some_and(|s| *s == crate::gui::backdrop::snow::SHADER));
+        let wax = WINTER.diploma.wax.expect("red wax");
+        assert!(wax.0[0] > 2.0 * wax.0[1] && wax.1[0] > 2.0 * wax.1[2]);
+        assert_eq!(WINTER.diploma.trim, Trim::Holly);
+        for a in [
+            Atom::Pop,
+            Atom::CoinA,
+            Atom::Chime,
+            Atom::Ching,
+            Atom::Choir,
+        ] {
+            assert_ne!(WINTER.patch(a), CLASSIC.patch(a), "{a:?}");
+        }
+        for a in [Atom::Wah, Atom::Singer] {
+            assert_ne!(WINTER.patch(a), CLASSIC.patch(a), "{a:?}");
+            assert_ne!(WINTER.patch(a), HALLOWEEN.patch(a), "{a:?}");
+        }
     }
 
     /// The uniform lies where the shaders read it: every field a whole

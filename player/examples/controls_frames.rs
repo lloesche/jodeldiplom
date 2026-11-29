@@ -16,8 +16,8 @@
 //! cargo run --release -p jodeldiplom --example controls_frames -- OUT_DIR [W H [SCALE]] [--theme NAME]
 //! ```
 //!
-//! `--theme NAME`: the game in that theme (`classic`, the default, or
-//! `halloween`).
+//! `--theme NAME`: the game in that theme (`classic`, the default,
+//! `halloween` or `winter`).
 
 mod headless;
 

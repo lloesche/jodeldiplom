@@ -20,8 +20,10 @@
 //! likewise, the flick held (a coin off each word hit while it is). Each
 //! draws from the playhead's slot, over the stage ([`super::Layer::Playhead`]).
 //!
-//! In a theme with coins of its own colours ([`crate::theme::Theme::coins`]:
-//! Halloween's candy) each spray of coins is one of them ([`candied`]).
+//! In a theme's coins ([`crate::theme::Theme::coins`], [`dressed`]) each spray
+//! is one of its colours (Halloween's candy, Winter's silver and red) and
+//! in its dress (Winter's glass ornaments and snowflakes:
+//! [`super::ornaments`]), moving as the coins do.
 //!
 //! [`fountain`], [`rain`] and [`flick`] are the shader's maths on the
 //! processor, held to it on the GPU (`crate::gui::shader_check`, from their
@@ -67,10 +69,17 @@ fn seed(clock: f64, salt: u32) -> u32 {
     (clock * 1000.0) as u32 ^ salt
 }
 
-/// `s` in `theme`'s coins: as it is (gold) where the theme has none of its
-/// own, else one of its colours by the spray's seed.
-pub fn candied(s: Spray, theme: &Theme) -> Spray {
-    let Some(colors) = theme.coins else {
+/// `s` in `theme`'s coins ([`crate::theme::Coins`]): in their dress (gold
+/// coins, candy, Winter's ornaments: [`crate::gui::particles::Dress`]),
+/// in one of their colours by the spray's seed where they have colours of
+/// their own (else as it is: gold).
+pub fn dressed(s: Spray, theme: &Theme) -> Spray {
+    let coins = theme.coins;
+    let s = Spray {
+        dress: coins.dress.code(),
+        ..s
+    };
+    let Some(colors) = coins.colors else {
         return s;
     };
     let rgb = colors[(s.seed % colors.len() as u32) as usize];
@@ -81,7 +90,7 @@ fn draw_fountain(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
     if let (&At::Playhead { tip, pill, .. }, true) = (at, live.fired) {
         let size = pill * 0.3 * live.strength;
         let s = coin_fountain(tip, size, live.clock, seed(live.clock, 0xF0_4417));
-        out.sprays.push(candied(s, live.theme));
+        out.sprays.push(dressed(s, live.theme));
     }
 }
 
@@ -108,7 +117,7 @@ fn draw_rain(at: &At, live: &Live, slot: &mut Slot, out: &mut Out) {
             let seed = seed(live.clock, 0x4A_1700);
             let rain = coin_rain(w, h, size, live.clock, seed);
             out.sprays
-                .extend(rain.into_iter().map(|s| candied(s, live.theme)));
+                .extend(rain.into_iter().map(|s| dressed(s, live.theme)));
             slot.playing = None;
             return;
         }
@@ -116,7 +125,7 @@ fn draw_rain(at: &At, live: &Live, slot: &mut Slot, out: &mut Out) {
         if m.land(live.clock, When::Beat) <= live.clock {
             let seed = seed(live.clock, 0x4A_1700);
             let burst = coin_burst(w, h, size, live.clock as f32, seed);
-            out.sprays.push(candied(burst, live.theme));
+            out.sprays.push(dressed(burst, live.theme));
             left -= 1;
         }
         slot.playing = Some(Playing {
@@ -138,7 +147,7 @@ fn draw_rain(at: &At, live: &Live, slot: &mut Slot, out: &mut Out) {
             let start = live.clock as f32 - late * beat;
             let size = pill * 0.4 * p.strength;
             out.sprays
-                .push(candied(coin_burst(w, h, size, start, seed), live.theme));
+                .push(dressed(coin_burst(w, h, size, start, seed), live.theme));
         }
         p.next += 1.0;
         p.left -= 1;
@@ -151,7 +160,7 @@ fn draw_flick(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
         let size = pill * 0.25 * live.listed;
         let flick = |w| coin_flick(w, size, live.clock, seed(live.clock, 0xF1_1C00));
         out.sprays
-            .extend(word.map(|w| candied(flick(w), live.theme)));
+            .extend(word.map(|w| dressed(flick(w), live.theme)));
     }
 }
 
@@ -200,6 +209,7 @@ pub fn coin_fountain(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray 
         seed,
         rgb: GOLD,
         kind: Kind::CoinFountain,
+        dress: 0,
     }
 }
 
@@ -217,6 +227,7 @@ pub fn coin_rain(width: f32, height: f32, size: f32, clock: f64, seed: u32) -> V
             seed: seed.wrapping_add(k.wrapping_mul(0x9E37)),
             rgb: GOLD,
             kind: Kind::CoinRain,
+            dress: 0,
         })
         .collect()
 }
@@ -234,6 +245,7 @@ pub fn coin_burst(width: f32, height: f32, size: f32, start: f32, seed: u32) -> 
         seed,
         rgb: GOLD,
         kind: Kind::CoinBurst,
+        dress: 0,
     }
 }
 
@@ -249,6 +261,7 @@ pub fn coin_flick(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray {
         seed,
         rgb: GOLD,
         kind: Kind::CoinFlick,
+        dress: 0,
     }
 }
 

@@ -528,6 +528,7 @@ impl Stage {
                     seed: b.seed,
                     rgb: [top_color[0], top_color[1], top_color[2]],
                     kind: Kind::Burst,
+                    dress: 0,
                 });
             }
             if b.torn() {

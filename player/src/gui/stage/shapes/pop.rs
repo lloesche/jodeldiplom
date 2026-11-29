@@ -128,6 +128,7 @@ pub fn sprays(b: &Liquid, at: &Laid, px: f32, (clock, pps): (f64, f32)) -> Vec<S
                 seed: b.seed.wrapping_add(k as u32 * 7919) & 0xFF_FFFF,
                 rgb: GOLD,
                 kind: Kind::Burst,
+                dress: 0,
             }
         })
         .collect()
@@ -256,6 +257,7 @@ pub fn scored((x, y): (f32, f32), px: f32, clock: f64, pps: f32, end: f64) -> Sp
         seed: (end * 1000.0) as u32,
         rgb: GOLD,
         kind: Kind::Scored,
+        dress: 0,
     }
 }
 

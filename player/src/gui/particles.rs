@@ -20,9 +20,11 @@
 //! bubble burst is simply gone.
 
 pub mod confetti;
+pub mod dresses;
 mod motions;
 pub mod shards;
 
+pub use dresses::{Dress, Worn, DRESSES};
 pub use motions::{Drawing, Motion, LOOKS, MOTIONS};
 
 use super::fx::Music;
@@ -103,7 +105,7 @@ impl Kind {
 /// pixels, half its width and height), when it starts (seconds, the
 /// singing's clock), how fast what it bursts from goes across (pixels a
 /// second: a lane's), its size (the text's or the pill's height), its
-/// seed, its colour (sRGB) and its kind.
+/// seed, its colour (sRGB), its kind and its dress.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spray {
     /// Its middle.
@@ -120,8 +122,11 @@ pub struct Spray {
     pub seed: u32,
     /// Its colour.
     pub rgb: [f32; 3],
-    /// What it is.
+    /// What it is: how it moves.
     pub kind: Kind,
+    /// What its coins are drawn as: its line in [`DRESSES`] (0: as they
+    /// move, [`dresses::PLAIN`]).
+    pub dress: u8,
 }
 
 /// A [`Spray`] as the GPU takes it.
@@ -131,6 +136,8 @@ pub struct Packed {
     at: [f32; 4],
     motion: [f32; 4],
     color: [f32; 4],
+    /// Whole numbers: `x` its dress; `y`, `z` and `w` free (0).
+    whole: [u32; 4],
 }
 
 impl Spray {
@@ -145,6 +152,7 @@ impl Spray {
                 self.rgb[2],
                 self.kind.code() as f32,
             ],
+            whole: [u32::from(self.dress), 0, 0, 0],
         }
     }
 
@@ -219,12 +227,19 @@ pub enum Look {
     DiscoGlint,
     /// A straight wire along its turn: over.
     Wire,
+    /// A look of a dress ([`DRESSES`]): the dress's line, the look's place
+    /// among its looks; drawn as the dress says ([`Worn`]).
+    Dressed(u8, u8),
 }
 
 impl Look {
-    /// As the shader takes it.
+    /// As the shader takes it: its line in [`LOOKS`], a dress's look's
+    /// after them ([`dresses::look_code`]).
     pub fn code(self) -> u32 {
-        self as u32
+        match self {
+            Look::Dressed(d, i) => dresses::look_code(d, i),
+            look => (LOOKS.iter().position(|l| l.look == look)).expect("a line of LOOKS") as u32,
+        }
     }
 }
 
@@ -255,7 +270,8 @@ pub fn sprite(s: &Spray, q: u32, time: f32) -> Option<Sprite> {
     if age < 0.0 || age >= s.life() || q >= QUADS {
         return None;
     }
-    (MOTIONS[s.kind.code() as usize].quad)(s, q, age)
+    let sprite = (MOTIONS[s.kind.code() as usize].quad)(s, q, age)?;
+    Some(dresses::dress(s.dress, sprite, s.seed, q))
 }
 
 /// The sparks of a word scored (and a quad none).
@@ -347,31 +363,39 @@ pub fn shader() -> String {
     let lives = each(&|m| format!("{:?}", m.life));
     let calls = each(&|m| m.call.to_owned());
     let motions: String = MOTIONS.iter().filter_map(|m| m.wgsl).map(|w| w()).collect();
-    let look = |d: &Drawing| format!("LOOK_{}", format!("{:?}", d.look).to_uppercase());
-    let codes: String = (LOOKS.iter())
-        .map(|d| format!("const {}: u32 = {}u;\n", look(d), d.look.code()))
+    // Every look: the lines of LOOKS, then every dress's own (their codes
+    // after them): its code's name, its code, its reach, its function and
+    // its function's WGSL.
+    let lines: Vec<(String, u32, &str, &str, &str)> = (LOOKS.iter())
+        .map(|d| {
+            let name = format!("LOOK_{}", format!("{:?}", d.look).to_uppercase());
+            (name, d.look.code(), d.reach, d.draw, d.wgsl)
+        })
+        .chain(dresses::worn().map(|(code, name, w)| (name, code, w.reach, w.draw, w.wgsl)))
         .collect();
-    let looks = |what: &dyn Fn(&Drawing) -> String| -> String {
-        (LOOKS.iter())
-            .map(|d| {
+    let codes: String = (lines.iter())
+        .map(|(name, code, ..)| format!("const {name}: u32 = {code}u;\n"))
+        .collect();
+    let looks = |what: &dyn Fn(&str, &str) -> String| -> String {
+        (lines.iter())
+            .map(|(name, _, reach, draw, _)| {
                 format!(
-                    "    if look == {} {{\n        return {};\n    }}\n",
-                    look(d),
-                    what(d)
+                    "    if look == {name} {{\n        return {};\n    }}\n",
+                    what(reach, draw)
                 )
             })
             .collect()
     };
-    let reaches = looks(&|d| d.reach.to_owned());
-    let draws = looks(&|d| format!("{}(p, c, half, turn, color)", d.draw));
-    let drawings: String = LOOKS.iter().map(|d| d.wgsl).collect();
+    let reaches = looks(&|reach, _| reach.to_owned());
+    let draws = looks(&|_, draw| format!("{draw}(p, c, half, turn, color)"));
+    let drawings: String = lines.iter().map(|l| l.4).collect();
     format!(
         "const QUADS: u32 = {QUADS}u;
 const BUBBLE_SPARKS: u32 = {BUBBLE_SPARKS}u;
 const DROPS: u32 = {DROPS}u;
 const SCORED_SPARKS: u32 = {SCORED_SPARKS}u;
 const SPREAD: f32 = {SPREAD:?};
-{codes}{}{}{}{SHADER}
+{codes}{}{}{}{SHADER}{}
 // How long a burst of kind `k` lasts.
 fn life_of(k: u32) -> f32 {{
 {lives}    return 0.0;
@@ -398,6 +422,7 @@ fn draw_of(look: u32, p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, co
         crate::gui::stage::gpu::SCREEN_WGSL,
         super::fx::music::wgsl(),
         super::shine::HUE,
+        dresses::wgsl(),
     )
 }
 
@@ -412,6 +437,8 @@ struct In {
     @location(0) at: vec4<f32>,
     @location(1) motion: vec4<f32>,
     @location(2) color: vec4<f32>,
+    // Whole numbers: `x` its dress; the rest free.
+    @location(3) whole: vec4<u32>,
 };
 
 struct Out {
@@ -523,14 +550,16 @@ fn scored(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32,
 }
 
 // Quad `q` of a burst (as `In`) at `time`: `sprite`.
-fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, q: u32, time: f32) -> Sp {
+fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, dress: u32, q: u32, time: f32) -> Sp {
     var o: Sp;
     let k = u32(color.w);
     let age = time - motion.x;
     if age < 0.0 || age >= life_of(k) || q >= QUADS {
         return o;
     }
-    return motion_of(k, at, color.rgb, motion.z, u32(motion.w), q, age, motion.y * age);
+    let seed = u32(motion.w);
+    let moved = motion_of(k, at, color.rgb, motion.z, seed, q, age, motion.y * age);
+    return dress_of(dress, moved, seed, q);
 }
 @vertex
 fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
@@ -541,7 +570,7 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
     let c = corners[v % 6u];
     let corner = vec2<f32>(f32(c & 1u), f32(c >> 1u)) * 2.0 - vec2<f32>(1.0);
-    let sp = sprite_of(i.at, i.motion, i.color, q, screen.time);
+    let sp = sprite_of(i.at, i.motion, i.color, i.whole.x, q, screen.time);
     if sp.shows == 0u {
         return o;
     }
@@ -633,7 +662,7 @@ impl ParticlePass {
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32x4, 2 => Float32x4
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32x4
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("jodeldiplom particles"),
@@ -783,7 +812,8 @@ mod tests {
             assert!(m.probes.iter().all(|p| p.kind == m.kind), "{:?}", m.kind);
         }
         for (i, d) in LOOKS.iter().enumerate() {
-            assert_eq!(d.look.code() as usize, i, "{:?}", d.look);
+            let twice = LOOKS[..i].iter().any(|e| e.look == d.look);
+            assert!(!twice, "{:?} has two lines", d.look);
             assert!(d.wgsl.contains(&format!("fn {}(", d.draw)), "{:?}", d.look);
         }
     }
@@ -815,13 +845,24 @@ mod tests {
         let picks: Vec<&str> = (draw_of.lines().map(str::trim))
             .filter(|l| l.starts_with("if "))
             .collect();
-        assert_eq!(picks.len(), LOOKS.len(), "{why}");
+        assert_eq!(picks.len(), LOOKS.len() + dresses::worn().count(), "{why}");
         assert!(
             picks.iter().all(|l| l.starts_with("if look == LOOK_")),
             "{why}: {picks:?}"
         );
     }
 
+    /// A spray's dress goes to the GPU whole, in a lane of its own, the
+    /// other whole lanes free (0); its kind where it was.
+    #[test]
+    fn a_spray_s_dress_is_packed_whole() {
+        let s = Spray {
+            dress: 1,
+            ..bubble(Kind::CoinRain)
+        };
+        assert_eq!(s.packed().whole, [1, 0, 0, 0]);
+        assert_eq!(s.packed().color[3], Kind::CoinRain.code() as f32);
+    }
     fn bubble(kind: Kind) -> Spray {
         Spray {
             at: (400.0, 300.0),
@@ -832,6 +873,7 @@ mod tests {
             seed: 7,
             rgb: [1.0, 0.75, 0.24],
             kind,
+            dress: 0,
         }
     }
 

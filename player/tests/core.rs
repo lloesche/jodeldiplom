@@ -1543,7 +1543,7 @@ fn the_next_track_mix_is_a_setting() {
 /// the one set from then on.
 #[test]
 fn the_karaoke_theme_is_chosen_from_a_list_and_saved() {
-    use jodeldiplom::theme::{CLASSIC, HALLOWEEN, THEMES};
+    use jodeldiplom::theme::{CLASSIC, THEMES};
     use jodeldiplom::view::choices::Mark;
     use jodeldiplom::view::settings::{Control, Settings};
     let mut state = common::playing_state(120, 36);
@@ -1560,8 +1560,9 @@ fn the_karaoke_theme_is_chosen_from_a_list_and_saved() {
             .unwrap()
             .clone()
     };
-    let titles: Vec<String> = THEMES.iter().map(|t| t.title.to_owned()).collect();
-    assert_eq!(titles, ["Classic", "Halloween"]);
+    let titles: Vec<&str> = THEMES.iter().map(|t| t.title).collect();
+    assert_eq!(THEMES[0], &CLASSIC, "the first the default");
+    let (second, last) = (THEMES[1], THEMES[THEMES.len() - 1]);
     let r = shown(&state);
     assert_eq!(r.label, "Karaoke theme");
     assert_eq!(r.about.as_deref(), Some(CLASSIC.about));
@@ -1571,25 +1572,29 @@ fn the_karaoke_theme_is_chosen_from_a_list_and_saved() {
     assert!(update(&mut state, Action::SettingsClick(row, 0)).is_empty());
     let list = shown(&state).list.expect("the list open");
     let names: Vec<&str> = list.entries.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["Classic", "Halloween"]);
+    assert_eq!(names, titles, "every theme, in their order");
     let marks: Vec<(Mark, bool)> = list.entries.iter().map(|e| (e.mark, e.selected)).collect();
-    assert_eq!(marks, [(Mark::Chosen, true), (Mark::Other, false)]);
-    // Down and enter: Halloween, saved, the list closed.
+    let want: Vec<(Mark, bool)> = (0..THEMES.len())
+        .map(|k| match k {
+            0 => (Mark::Chosen, true),
+            _ => (Mark::Other, false),
+        })
+        .collect();
+    assert_eq!(marks, want);
+    // Down and enter: the second, saved, the list closed.
     update(&mut state, Action::Op(Op::Down));
     assert!(shown(&state).list.unwrap().entries[1].selected);
     let fx = update(&mut state, Action::Op(Op::Open));
     assert_eq!(
         (state.theme(), &fx[..]),
-        (&HALLOWEEN, &[Effect::SaveConfig][..])
+        (second, &[Effect::SaveConfig][..])
     );
     assert!(shown(&state).list.is_none());
-    assert!(state
-        .config
-        .to_text()
-        .contains("karaoke_theme = \"halloween\"\n"));
+    let saved = format!("karaoke_theme = \"{}\"\n", second.name);
+    assert!(state.config.to_text().contains(&saved));
     let r = shown(&state);
-    assert_eq!(r.about.as_deref(), Some(HALLOWEEN.about));
-    assert_eq!(r.control, Control::Open("Halloween".to_owned()));
+    assert_eq!(r.about.as_deref(), Some(second.about));
+    assert_eq!(r.control, Control::Open(second.title.to_owned()));
     // A click on an entry chooses it; the one set chosen again saves
     // nothing.
     update(&mut state, Action::SettingsClick(row, 0));
@@ -1608,7 +1613,7 @@ fn the_karaoke_theme_is_chosen_from_a_list_and_saved() {
     assert_eq!(state.theme(), &CLASSIC);
     // Stepped either way round.
     update(&mut state, Action::SettingsClick(row, -1));
-    assert_eq!(state.theme(), &HALLOWEEN);
+    assert_eq!(state.theme(), last);
     update(&mut state, Action::SettingsClick(row, 1));
     assert_eq!(state.theme(), &CLASSIC);
     let (back, _) = Config::parse(&state.config.to_text()).unwrap();

@@ -60,13 +60,16 @@ impl Group {
     /// The groups the tiers' rows and the themes use: the stage's own,
     /// and those of every effect a row lists
     /// ([`crate::tiers::TierSpec::fx`]) or a theme holds throughout
-    /// ([`crate::theme::Theme::always`]). Their pipelines are made as the
+    /// ([`crate::theme::Theme::always`]) or draws in another's place
+    /// ([`crate::theme::Theme::instead`]). Their pipelines are made as the
     /// window opens; another effect's the first time it draws.
     pub fn used() -> Vec<Group> {
         let listed = |g: &Group| match g.effect() {
             Some(fx) => {
                 crate::tiers::TIERS.iter().any(|t| t.fx.lists_fx(fx))
-                    || crate::theme::THEMES.iter().any(|t| t.holds(fx))
+                    || crate::theme::THEMES
+                        .iter()
+                        .any(|t| t.holds(fx) || t.puts_in(fx))
             }
             None => true,
         };
@@ -332,13 +335,11 @@ mod tests {
             Group::Shapes(Fx::Bulbs),
             Group::Shapes(Fx::Slam),
             Group::Lyric(Fx::LyricFire),
+            // Winter's line frosted in the fire's place.
+            Group::Lyric(Fx::LyricFrost),
         ] {
             assert!(used.contains(&g), "{g:?}");
         }
-        assert!(
-            !used.contains(&Group::Lyric(Fx::LyricFrost)),
-            "no row lists it"
-        );
     }
 
     /// Each pipeline's shader carries only its own effect's code (the

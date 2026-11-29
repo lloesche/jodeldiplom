@@ -35,6 +35,7 @@ pub fn shower(
         seed,
         rgb,
         kind: Kind::Confetti,
+        dress: 0,
     }
 }
 

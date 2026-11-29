@@ -42,8 +42,9 @@ pub(super) struct Inks {
 }
 
 impl Inks {
-    /// The inks in `tint`.
-    pub(super) fn of(tint: &Tint) -> Inks {
+    /// The inks in `tint`, the border's `border` where a theme gives its
+    /// own ([`crate::theme::Diploma::border`]).
+    pub(super) fn of(tint: &Tint, border: Option<(Rgb, Rgb)>) -> Inks {
         let deep = |c: Rgb, k: f32| c.map(|v| v * k);
         Inks {
             paper: mix3([0.99, 0.96, 0.87], tint.glow, 0.05),
@@ -51,10 +52,10 @@ impl Inks {
             heading: mix3(deep(tint.ribbon.0, 0.7), tint.ink, 0.3),
             pen: mix3(deep(tint.ribbon.1, 0.45), [0.08, 0.12, 0.42], 0.55),
             gold: [0.74, 0.44, 0.04],
-            border: (
+            border: border.unwrap_or((
                 mix3(deep(tint.ribbon.0, 0.75), tint.ink, 0.25),
                 mix3(deep(tint.ribbon.1, 0.75), tint.ink, 0.25),
-            ),
+            )),
         }
     }
 }

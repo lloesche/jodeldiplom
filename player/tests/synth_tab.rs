@@ -311,7 +311,7 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
 #[test]
 fn the_theme_compared_is_chosen_from_the_header_s_list() {
     use jodeldiplom::core::keymap::{contexts, Context};
-    use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
+    use jodeldiplom::theme::{CLASSIC, THEMES};
     use jodeldiplom::view::choices::Mark;
     use jodeldiplom::view::synth::Synth;
     let mut state = common::playing_state(120, 36);
@@ -323,17 +323,18 @@ fn the_theme_compared_is_chosen_from_the_header_s_list() {
     let shown: Vec<(&str, Mark, bool)> = (list.entries.iter())
         .map(|e| (e.name.as_str(), e.mark, e.selected))
         .collect();
-    assert_eq!(
-        shown,
-        [
-            ("Classic", Mark::Chosen, true),
-            ("Halloween", Mark::Other, false)
-        ]
-    );
+    let want: Vec<(&str, Mark, bool)> = (THEMES.iter().enumerate())
+        .map(|(k, t)| match k {
+            0 => (t.title, Mark::Chosen, true),
+            _ => (t.title, Mark::Other, false),
+        })
+        .collect();
+    assert_eq!(shown, want, "every theme, the game's chosen");
+    assert_eq!(THEMES[0], &CLASSIC);
     update(&mut state, Action::Op(Op::Down));
     let fx = update(&mut state, Action::Op(Op::Open));
     assert!(fx.iter().all(|e| !matches!(e, Effect::Bench(_))), "{fx:?}");
-    assert_eq!(state.bench_theme(), &HALLOWEEN);
+    assert_eq!(state.bench_theme(), THEMES[1]);
     assert_eq!(state.theme(), &CLASSIC, "the game's own as it was");
     assert!(Synth::of(&state).themes.is_none());
     let filter = state.browser.filter.clone();

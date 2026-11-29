@@ -883,7 +883,7 @@ really found, as its workers tell it: never a progress they did not tell.
   syllables on the eighths after, the last falling a step as it ends;
   under the stinger, softer still over a line being sung, not at all
   with no key known; in a theme's voice where it has one (Halloween's a
-  ghost), on the same notes. Each of these is an effect its
+  ghost, Winter's a jolly deep voice), on the same notes. Each of these is an effect its
   tier's row lists (held while the singing is at it, eased between the
   rows as its glow eases; fired by a phrase reaching it; fired by
   reaching its rung; or held while at its rung, eased in and out), drawn
@@ -1240,15 +1240,22 @@ really found, as its workers tell it: never a progress they did not tell.
   it: a saved `"spooky"` is Halloween). Classic, the default, is a
   karaoke night: its spotlights sweeping over the backdrop, disco balls
   coming down at the top, a gospel choir, a sad trombone, a cash register
-  and a game show's MC; Halloween its Halloween. Everything that has a
+  and a game show's MC; Halloween its Halloween; Winter its Christmas:
+  snow falling over the backdrop and frost creeping in at its corners as
+  the song goes, a cold fire and the line sung frosted in its place,
+  Christmas lights, glass ornaments and snowflakes for coins, angels
+  coming down, a diploma in red wax trimmed with holly and snow, sleigh
+  bells, a celesta, carolers and a jolly deep voice. Everything that has a
   colour, a look or a sound reads the theme in force now, so a change is
   the next frame's, mid-song too: the tiers' colours and the count-in's
   accent, how the effects are dressed (the fire's colours, the bulbs, the
   coins, what comes down at the top: the shaders' theme uniform, apart
   from the effects' looks, which no theme changes), what the theme holds
-  throughout (Halloween's fog), its own shader drawn into the backdrop
-  before its look reads it, where it has one (Classic's spotlights; in
-  the mode, never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
+  throughout (Halloween's fog), an effect it draws in another's place, as
+  strong as that one would be (Winter's frost for the fire on the line
+  sung), its own shader drawn into the backdrop before its look reads it,
+  where it has one (Classic's spotlights, Winter's snow; in the mode,
+  never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
   holds every theme's): no new synth, nothing told it, nothing allocated
   on the mixer thread; the conductor plays the new theme's from then on,
   so what rings rings on in the voice it started in without a click, a
@@ -1274,6 +1281,18 @@ really found, as its workers tell it: never a progress they did not tell.
     `each_flight_comes_down_as_its_own_burst` (`gui::fx::flight`)
   - `the_balls_come_down_spin_and_go_up_again`,
     `the_beams_turn_and_the_sparkles_spread` (`gui::fx::disco`)
+  - `winter_is_its_own` (`theme`)
+  - `a_theme_draws_its_effect_in_another_s_place` (`gui::fx::board`)
+  - `the_snow_is_soft_light_and_the_frost_lies_in_the_corners`,
+    `the_frost_creeps_in_as_the_song_goes`, `the_flakes_fall`
+    (`gui::backdrop::snow`)
+  - `winter_s_lights_are_each_their_own_colour_on_a_wire` (`gui::fx::bulbs`)
+  - `the_ornaments_move_as_the_coins_and_some_are_snowflakes`
+    (`gui::fx::ornaments`), `every_dress_is_its_own_line`,
+    `every_theme_s_coins_are_a_dress_of_the_table` (`gui::particles`),
+    `every_shape_is_the_line_of_its_code` (`gui::fx::bulbs`)
+  - `winter_s_diploma_is_red_wax_in_holly_and_snow`
+    (`gui::stage::result::trim`)
   - `the_theme_compared_is_chosen_from_the_header_s_list` (synth_tab)
   - `a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing`
     (conductor)

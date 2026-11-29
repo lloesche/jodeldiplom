@@ -114,6 +114,20 @@ impl Frame {
             self.fired[i] && matches!(self.by[i], Some(By::Phrase(_))) && fx.spec().shouts
         })
     }
+
+    /// `to` drawn in `from`'s place (a theme's, [`Theme::instead`]): as
+    /// strong, aimed at, listed and fired as either is, fired by whichever
+    /// fired it; `from` not at all. Its look is its own.
+    fn instead(&mut self, from: Fx, to: Fx) {
+        let (a, b) = (from.index(), to.index());
+        self.now[b] = self.now[b].max(self.now[a]);
+        self.aim[b] = self.aim[b].max(self.aim[a]);
+        self.listed[b] = self.listed[b].max(self.listed[a]);
+        self.fired[b] |= self.fired[a];
+        self.by[b] = self.by[b].or(self.by[a]);
+        (self.now[a], self.aim[a], self.listed[a]) = (0.0, 0.0, 0.0);
+        (self.fired[a], self.by[a]) = (false, None);
+    }
 }
 
 impl Live {
@@ -248,6 +262,9 @@ impl Board {
         }
         for (u, _) in fired {
             modulate(&mut frame, u, true);
+        }
+        for &(from, to) in self.theme.instead {
+            frame.instead(from, to);
         }
         frame
     }

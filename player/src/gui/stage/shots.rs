@@ -89,6 +89,7 @@ pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, clock: f64) -> Shot
                 seed: (r.lands() * 1000.0) as u32,
                 rgb: GOLD,
                 kind: Kind::Scored,
+                dress: 0,
             });
         }
     }

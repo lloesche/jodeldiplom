@@ -280,6 +280,7 @@ mod tests {
             seed: 7,
             rgb: [1.0, 0.75, 0.24],
             kind: Kind::Burst,
+            dress: 0,
         }
     }
 

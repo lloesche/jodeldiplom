@@ -41,6 +41,7 @@ pub mod look;
 pub mod music;
 pub mod pulse;
 pub mod scenes;
+pub mod snow;
 pub mod song_look;
 pub mod spotlights;
 pub mod theme_shader;

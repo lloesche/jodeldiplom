@@ -1101,9 +1101,9 @@ and no row lists it: the jackpot only heats up.
 Where the song's beat grid is unsure they run freely, off the beat.
 
 The game comes in a **theme**: the settings' row Karaoke theme, its
-value opening a list of the themes to choose from, Classic (the default)
-or Halloween (`karaoke_theme` in the settings file, `"classic"` or
-`"halloween"`, a theme's name before read as it: `"spooky"` is
+value opening a list of the themes to choose from, Classic (the default),
+Halloween or Winter (`karaoke_theme` in the settings file, `"classic"`,
+`"halloween"` or `"winter"`, a theme's name before read as it: `"spooky"` is
 Halloween; `theme.rs`). A change is in force from the
 next frame, mid-song too: the colours, the looks, the fog and the grade
 at once, and the sounds' patches the new theme's (the synth holds every
@@ -1134,7 +1134,19 @@ backdrop graded cold, and fog creeping in at the edges, where now and
 then a pair of eyes opens and blinks. The pops bubble like a cauldron
 over a skeleton's xylophone, the clinks are sweets in a jar, the chimes
 toll as bells, the choir wails a ghost's "ooh", and a streak lost slides
-down like a theremin.
+down like a theremin. **Winter** is its Christmas: the tiers in ice,
+pine, holly red, gold and snow white; snow falling over the backdrop in
+layers, the near flakes big and soft, swaying as they fall, and frost
+creeping in at its corners as the song goes, under a cool grade; the fire
+cold, violet through aurora green to ice blue, and the line sung frosted
+where it would burn; the marquee a string of coloured Christmas lights
+on their wire; the coins glass ornaments in silver and red with
+snowflakes among them; angels drifting down at the top; the diploma's
+seal red wax, its border holly green and red, snow along its top and
+holly at its corners and on the seal. The pops tick and jingle like
+sleigh bells, the clinks are glass ornaments, the chimes a celesta, the
+register rings sleigh bells, carolers sing "ahh", a streak lost howls
+like the wind, and a jolly deep voice calls the tiers.
 The light blooms (the GPU draws it
 apart, at high range, blurs it and tone maps it over the frame). Along the bottom the song's progress shows
 each phrase sung in its tier's colour, a mark a phrase popping as its

@@ -158,6 +158,7 @@ const fn probe(kind: Kind, at: (f32, f32), half: (f32, f32), size: f32, seed: u3
         seed,
         rgb: [1.0, 0.75, 0.24],
         kind,
+        dress: 0,
     }
 }
 

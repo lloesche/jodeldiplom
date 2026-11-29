@@ -20,7 +20,7 @@
 //! bursts make, made. Skipped (with a note) without a GPU.
 
 use super::fx::Fx;
-use super::particles::{self, sprite, Spray, MOTIONS, QUADS};
+use super::particles::{self, sprite, Kind, Spray, MOTIONS, QUADS};
 use super::shine::Glow;
 use super::sparks::TAU;
 use super::stage::shapes::{glory, liquid, paper, seal};
@@ -232,17 +232,29 @@ fn the_slam_s_taps_are_their_reference() {
 
 /// Every quad of every kind's probes ([`particles::Motion::probes`]: a
 /// bubble's, small and large, drifting or not; a word scored's, a step
-/// up's, the angels', a jackpot's, confetti, the coins') at times through
-/// their lives and past them: the shader's [`sprite`] as the processor's.
+/// up's, the angels', a jackpot's, confetti, the coins', and the coins in
+/// every dress) at times through their lives and past them: the shader's
+/// [`sprite`] as the processor's.
 #[test]
 fn the_particles_shader_draws_what_sprite_says() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let sprays: Vec<Spray> = MOTIONS
+    let mut sprays: Vec<Spray> = MOTIONS
         .iter()
         .flat_map(|m| m.probes.iter().copied())
         .collect();
+    // Every dress but the plain one over coins of both looks (a fountain's
+    // solid ones and their sparkles, a jackpot's of light and its stars).
+    let coins = |k: Kind| MOTIONS[k.code() as usize].probes[0];
+    for dress in 1..particles::DRESSES.len() as u8 {
+        for kind in [Kind::CoinFountain, Kind::Jackpot] {
+            sprays.push(Spray {
+                dress,
+                ..coins(kind)
+            });
+        }
+    }
     let ages = [
         -0.01, 0.0, 0.02, 0.03, 0.05, 0.079, 0.081, 0.1, 0.12, 0.21, 0.25, 0.35, 0.4, 0.44, 0.49,
         0.59, 0.6, 0.8, 0.9, 1.1, 1.2, 1.45, 1.7, 2.0, 2.3, 2.5, 3.1, 3.39, 4.4, 5.9,
@@ -264,12 +276,14 @@ fn the_particles_shader_draws_what_sprite_says() {
                 [raw[0], raw[1], raw[2], raw[3]],
                 [raw[4], raw[5], raw[6], raw[7]],
                 [raw[8], raw[9], raw[10], raw[11]],
-                [*q as f32, *t, 0.0, 0.0],
+                // Its dress, as the instance's whole numbers carry it.
+                [*q as f32, *t, f32::from(s.dress), 0.0],
             ]
         })
         .collect();
     let body = "
-    let sp = sprite_of(ins[i * 4u], ins[i * 4u + 1u], ins[i * 4u + 2u], u32(ins[i * 4u + 3u].x), ins[i * 4u + 3u].y);
+    let e = ins[i * 4u + 3u];
+    let sp = sprite_of(ins[i * 4u], ins[i * 4u + 1u], ins[i * 4u + 2u], u32(e.z), u32(e.x), e.y);
     outs[i * 3u] = vec4<f32>(sp.at, sp.half);
     outs[i * 3u + 1u] = vec4<f32>(sp.rgb, sp.alpha);
     outs[i * 3u + 2u] = vec4<f32>(f32(sp.look), sp.turn, f32(sp.shows), 0.0);";

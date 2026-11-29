@@ -34,7 +34,7 @@ use super::next::{self, Place};
 use super::{disc, pill, rgba, Face, Rgb, Stage, COVER_PAD};
 use crate::core::karaoke::result::{Beat, Shown};
 use crate::core::shine::Tier;
-use crate::theme::Theme;
+use crate::theme::{Diploma, Theme, Trim};
 use crate::view::karaoke::{
     best_words, date_words, points_text, KaraokePicture, Next, ResultShown,
 };
@@ -45,6 +45,7 @@ mod seal;
 mod sheet;
 mod stars;
 mod tint;
+mod trim;
 
 use seal::Look;
 use sheet::Inks;
@@ -149,8 +150,8 @@ impl Written {
 /// and its unit (a hundredth of its height, or of its width a little
 /// grown where it stands upright); the shake now (the seal stamped down);
 /// the line under it naming the song Next plays (above the controls' bar);
-/// how much it twinkles (1, calming to 0 as it goes still); its inks; and
-/// how its verdict looks.
+/// how much it twinkles (1, calming to 0 as it goes still); its inks; how
+/// its verdict looks; and what trims it.
 #[derive(Clone, Copy, Debug)]
 struct Room {
     x: f32,
@@ -165,19 +166,20 @@ struct Room {
     calm: f32,
     inks: Inks,
     look: Look,
+    trim: Trim,
 }
 
 impl Room {
     /// The room in the window's area `(x, y, w, h)`, the line naming the
-    /// song Next plays at `line` and Next's button at `button`, for a
-    /// verdict that looks `look`: the sheet as large as fits over that
+    /// song Next plays at `line` and Next's button at `button`, in `tint`,
+    /// for a verdict that looks `look`, dressed as `diploma` says (its
+    /// seal's wax, its border's inks: [`Diploma`]): the sheet as large as fits over that
     /// line and left of the button (centred where it can be), landscape
     /// where the window is wide, upright where it is tall.
     fn new(
         (x, y, w, h): (f32, f32, f32, f32),
         (line, button): (Line, &Place),
-        tint: &Tint,
-        look: Look,
+        (tint, look, diploma): (&Tint, Look, &Diploma),
     ) -> Room {
         let u = h / 100.0;
         let top = y + 3.0 * u;
@@ -198,8 +200,9 @@ impl Room {
             shake: (0.0, 0.0),
             line,
             calm: 1.0,
-            inks: Inks::of(tint),
-            look,
+            inks: Inks::of(tint, diploma.border),
+            look: look.in_wax(diploma.wax),
+            trim: diploma.trim,
         }
     }
 
@@ -256,6 +259,7 @@ fn burst(at: (f32, f32), start: f64, size: f32, (seed, rgb): (u32, Rgb), kind: K
         seed,
         rgb,
         kind,
+        dress: 0,
     }
 }
 
@@ -365,8 +369,9 @@ impl Stage {
             .map(|(at, _)| (t - at) as f32);
         let look = seal::look(r.verdict(), tint);
         let line = Line::of(picture, (x, y, w, h));
-        let mut room = Room::new((x, y, w, h), (line, button), tint, look);
-        room.shake = seal::shake(&look, verdict, room.s);
+        let how = (tint, look, &theme.diploma);
+        let mut room = Room::new((x, y, w, h), (line, button), how);
+        room.shake = seal::shake(&room.look, verdict, room.s);
         room.calm = sat((reveal.still() - t) as f32 / 2.0);
         let words = self.words_of(&shown.shown);
         let mut d = StageFrame::bare(t as f32, theme);
@@ -399,6 +404,7 @@ impl Stage {
         self.verdict(&mut d, &room, shown, tint, (verdict, &words));
         self.best(&mut d, &room, shown, &words);
         self.signed(&mut d, &room, shown, &words);
+        trim::sheet(&mut d, &room, shown);
         let button = self.next(&mut d, &room, (shown, picture.next), tint);
         self.kept.written = Some(words);
         Some((d, button))
@@ -548,7 +554,7 @@ mod tests {
     }
 
     /// The picture of a result `id` at `t`, waiting for Next.
-    fn picture(r: &SongResult, id: u64, t: f64) -> KaraokePicture {
+    pub(super) fn picture(r: &SongResult, id: u64, t: f64) -> KaraokePicture {
         KaraokePicture {
             bar: 5.0 / 30.0,
             reach: 0.15,
@@ -578,7 +584,7 @@ mod tests {
     pub(super) fn room_in(stage: &mut Stage, area: (f32, f32, f32, f32), look: Look) -> Room {
         let button = Place::of(stage, area, 0.15, "Next");
         let line = Line::above(area, area.3 * 0.9);
-        Room::new(area, (line, &button), &Tint::STAGE, look)
+        Room::new(area, (line, &button), (&Tint::STAGE, look, &Diploma::PLAIN))
     }
 
     /// `picture`'s scene on `stage` in a window `size`: the result screen
@@ -688,7 +694,7 @@ mod tests {
             let line = Line::of(&shown, area);
             let button = Place::of(&mut stage, area, shown.reach, "Next");
             let look = seal::look(r.verdict(), &Tint::STAGE);
-            let room = Room::new(area, (line, &button), &Tint::STAGE, look);
+            let room = Room::new(area, (line, &button), (&Tint::STAGE, look, &Diploma::PLAIN));
             assert_eq!(room.sheet.2, 2.0 * hx, "{size:?}: the same sheet");
             let heading = crate::view::karaoke::DIPLOMA.heading;
             assert_eq!(heading, "Jodeldiplom");

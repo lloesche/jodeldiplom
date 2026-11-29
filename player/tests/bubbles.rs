@@ -291,6 +291,7 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
                     seed: 41 + k,
                     rgb: [1.0, 0.72, 0.2],
                     kind,
+                    dress: 0,
                 });
             }
         }
@@ -340,7 +341,9 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
                     | Look::DiscoGlint => &mut sparkles,
                     Look::Shard => &mut bits,
                     Look::Drop => &mut drops,
-                    Look::Sheen | Look::Puff | Look::Beam | Look::Wire => continue,
+                    Look::Sheen | Look::Puff | Look::Beam | Look::Wire | Look::Dressed(..) => {
+                        continue
+                    }
                 };
                 if sp.alpha > 0.3 {
                     *count += 1;
