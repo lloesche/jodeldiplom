@@ -25,7 +25,7 @@ mod motions;
 pub mod shards;
 
 pub use dresses::{Dress, Worn, DRESSES};
-pub use motions::{Drawing, Motion, LOOKS, MOTIONS};
+pub use motions::{Drawing, FigureOf, Motion, LOOKS, MOTIONS};
 
 use super::fx::Music;
 use super::sparks::{rand, TAU, WHITE};
@@ -82,13 +82,16 @@ pub enum Kind {
     /// A flight of ghosts descending, the angels in Halloween
     /// ([`super::fx::angels::ghost`]).
     Ghosts,
-    /// A flight of disco balls' light: their glints, the beams they throw
-    /// and the sparkles they cast, the angels in Classic
-    /// ([`super::fx::disco::disco`]).
+    /// A flight of disco balls' light: their glints and the rays they
+    /// throw, the angels in Classic ([`super::fx::disco::disco`]).
     DiscoBalls,
-    /// The same flight's bodies: the balls' mirrors and their wires, over
-    /// the stage ([`super::fx::disco::bodies`]).
+    /// The same flight's bodies, drawn before its light: the balls'
+    /// mirrors, their wires and the spots they cast
+    /// ([`super::fx::disco::bodies`]).
     DiscoBodies,
+    /// A flight's glitter: the few small sparkles falling over the stage,
+    /// held to one cap for every flight ([`super::fx::flight::glitter`]).
+    Glitter,
 }
 
 impl Kind {
@@ -105,7 +108,8 @@ impl Kind {
 /// pixels, half its width and height), when it starts (seconds, the
 /// singing's clock), how fast what it bursts from goes across (pixels a
 /// second: a lane's), its size (the text's or the pill's height), its
-/// seed, its colour (sRGB), its kind and its dress.
+/// seed, its colour (sRGB), its kind, its dress and which of its figures
+/// it shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spray {
     /// Its middle.
@@ -127,7 +131,19 @@ pub struct Spray {
     /// What its coins are drawn as: its line in [`DRESSES`] (0: as they
     /// move, [`dresses::PLAIN`]).
     pub dress: u8,
+    /// Which of its quads it shows, a bit a figure (a flight's angels, its
+    /// balls, each with what it throws: [`Motion::figure_of`]; [`REST`]
+    /// what is no figure's): [`ALL`] but where a flight is drawn in two
+    /// layers ([`super::fx::flight::Flights`]).
+    pub shows: u32,
 }
+
+/// Every figure of a burst and the rest: the whole of it.
+pub const ALL: u32 = u32::MAX;
+/// The bit of what of a burst is no figure's (a flight's spots of light,
+/// any other burst's quads), in [`Spray::shows`]; a flight's figures are
+/// fewer.
+pub const REST: u32 = 31;
 
 /// A [`Spray`] as the GPU takes it.
 #[repr(C)]
@@ -136,7 +152,8 @@ pub struct Packed {
     at: [f32; 4],
     motion: [f32; 4],
     color: [f32; 4],
-    /// Whole numbers: `x` its dress; `y`, `z` and `w` free (0).
+    /// Whole numbers: `x` its dress, `y` what of it shows; `z` and `w`
+    /// free (0).
     whole: [u32; 4],
 }
 
@@ -152,17 +169,19 @@ impl Spray {
                 self.rgb[2],
                 self.kind.code() as f32,
             ],
-            whole: [u32::from(self.dress), 0, 0, 0],
+            whole: [u32::from(self.dress), self.shows, 0, 0],
         }
     }
 
-    /// What of it is drawn over the stage rather than into the light, as a
-    /// burst of its own in step with it: a flight of disco balls' bodies
-    /// ([`super::fx::disco::bodies_of`]); none for any other.
-    pub fn body(&self) -> Option<Spray> {
-        (self.kind == Kind::DiscoBalls).then(|| super::fx::disco::bodies_of(self))
+    /// Whether it shows quad `q`: the figure the quad is of
+    /// ([`Motion::figure_of`]; what is no figure's is [`REST`]'s) among its
+    /// [`Spray::shows`].
+    pub fn draws(&self, q: u32) -> bool {
+        let figure = (MOTIONS[self.kind.code() as usize].figure_of)
+            .and_then(|(of, _)| of(q))
+            .unwrap_or(REST);
+        self.shows >> figure & 1 == 1
     }
-
     /// Its seed as the GPU has it (a float holds 24 bits exactly).
     fn seed24(&self) -> u32 {
         self.seed & 0xFF_FFFF
@@ -267,7 +286,7 @@ pub struct Sprite {
 /// show: the shader's maths ([`shader`]) on the processor.
 pub fn sprite(s: &Spray, q: u32, time: f32) -> Option<Sprite> {
     let age = time - s.start;
-    if age < 0.0 || age >= s.life() || q >= QUADS {
+    if age < 0.0 || age >= s.life() || q >= QUADS || !s.draws(q) {
         return None;
     }
     let sprite = (MOTIONS[s.kind.code() as usize].quad)(s, q, age)?;
@@ -362,6 +381,7 @@ pub fn shader() -> String {
     };
     let lives = each(&|m| format!("{:?}", m.life));
     let calls = each(&|m| m.call.to_owned());
+    let figures = each(&|m| m.figure_of.map_or("REST", |f| f.1).to_owned());
     let motions: String = MOTIONS.iter().filter_map(|m| m.wgsl).map(|w| w()).collect();
     // Every look: the lines of LOOKS, then every dress's own (their codes
     // after them): its code's name, its code, its reach, its function and
@@ -395,10 +415,16 @@ const BUBBLE_SPARKS: u32 = {BUBBLE_SPARKS}u;
 const DROPS: u32 = {DROPS}u;
 const SCORED_SPARKS: u32 = {SCORED_SPARKS}u;
 const SPREAD: f32 = {SPREAD:?};
+const REST: u32 = {REST}u;
 {codes}{}{}{}{SHADER}{}
 // How long a burst of kind `k` lasts.
 fn life_of(k: u32) -> f32 {{
 {lives}    return 0.0;
+}}
+
+// The figure quad `q` of a burst of kind `k` is of (REST: none's).
+fn figure_of(k: u32, q: u32) -> u32 {{
+{figures}    return REST;
 }}
 
 // Quad `q` of a burst of kind `k`, `age` seconds on.
@@ -437,7 +463,7 @@ struct In {
     @location(0) at: vec4<f32>,
     @location(1) motion: vec4<f32>,
     @location(2) color: vec4<f32>,
-    // Whole numbers: `x` its dress; the rest free.
+    // Whole numbers: `x` its dress, `y` what of it shows; the rest free.
     @location(3) whole: vec4<u32>,
 };
 
@@ -549,12 +575,13 @@ fn scored(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32,
     return o;
 }
 
-// Quad `q` of a burst (as `In`) at `time`: `sprite`.
-fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, dress: u32, q: u32, time: f32) -> Sp {
+// Quad `q` of a burst (as `In`, `shows` what of it shows) at `time`:
+// `sprite`.
+fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, dress: u32, shows: u32, q: u32, time: f32) -> Sp {
     var o: Sp;
     let k = u32(color.w);
     let age = time - motion.x;
-    if age < 0.0 || age >= life_of(k) || q >= QUADS {
+    if age < 0.0 || age >= life_of(k) || q >= QUADS || ((shows >> figure_of(k, q)) & 1u) == 0u {
         return o;
     }
     let seed = u32(motion.w);
@@ -570,7 +597,7 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
     let c = corners[v % 6u];
     let corner = vec2<f32>(f32(c & 1u), f32(c >> 1u)) * 2.0 - vec2<f32>(1.0);
-    let sp = sprite_of(i.at, i.motion, i.color, i.whole.x, q, screen.time);
+    let sp = sprite_of(i.at, i.motion, i.color, i.whole.x, i.whole.y, q, screen.time);
     if sp.shows == 0u {
         return o;
     }
@@ -593,6 +620,18 @@ fn out_rgb(c: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
+// Light `l` (linear, any brightness) added straight onto the frame as the
+// light that blooms is added (`bloom::tone`): rolling off to white, never
+// clipping, in the frame's encoding. For what glows but is drawn in the
+// frame (a flight's figures, behind the stage or in front of it), with a
+// glow of its own in place of the bloom.
+fn onto_frame(l: vec3<f32>) -> vec3<f32> {
+    let c = vec3<f32>(1.0) - exp(-max(l, vec3<f32>(0.0)));
+    if screen.srgb > 0.5 {
+        return c;
+    }
+    return pow(c, vec3<f32>(1.0 / 2.2));
+}
 fn round_box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
     let q = abs(p) - half + vec2<f32>(r);
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
@@ -623,8 +662,9 @@ fn draw_sparkle(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: ve
 ";
 
 /// The particles' pipeline, and the bursts it draws (the stage's and the
-/// picture's: [`crate::gui::stage::gpu::StageFrame::sprays`]), uploaded only
-/// when they change.
+/// picture's: [`crate::gui::stage::gpu::StageFrame::sprays`], and those
+/// under the stage: [`crate::gui::stage::gpu::StageFrame::under_sprays`]),
+/// uploaded only when they change, in one buffer.
 pub struct ParticlePass {
     pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
@@ -632,8 +672,10 @@ pub struct ParticlePass {
     /// The music this frame ([`super::fx::music::Music::uniform`]).
     music: wgpu::Buffer,
     sprays: Option<wgpu::Buffer>,
-    /// The bursts in the buffer.
+    /// The bursts in the buffer: those under the stage first.
     kept: Vec<Spray>,
+    /// How many of them are under the stage ([`ParticlePass::draw_under`]).
+    under: usize,
     linear: bool,
 }
 
@@ -723,23 +765,29 @@ impl ParticlePass {
             music,
             sprays: None,
             kept: Vec::new(),
+            under: 0,
             linear: crate::gui::stage::gpu::takes_linear(format),
         }
     }
 
-    /// The next frame's bursts at `time` (the singing's) with `music`, the
-    /// screen shaken by `shake` (pixels), in a window of `size`: the time,
-    /// the shake and the music, and the bursts where they changed.
+    /// The next frame's bursts (`under` the stage, then those over it) at
+    /// `time` (the singing's) with `music`, the screen shaken by `shake`
+    /// (pixels), in a window of `size`: the time, the shake and the music,
+    /// and the bursts where they changed.
     pub fn set(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
-        (sprays, music, shake): (&[Spray], &Music, [f32; 2]),
+        ((under, over), music, shake): ((&[Spray], &[Spray]), &Music, [f32; 2]),
         time: f32,
         size: (u32, u32),
     ) {
-        if self.kept.as_slice() != sprays {
-            self.kept = sprays.to_vec();
-            let packed: Vec<Packed> = sprays.iter().map(Spray::packed).collect();
+        let (kept_under, kept_over) = self.kept.split_at(self.under);
+        if (kept_under, kept_over) != (under, over) {
+            self.kept.clear();
+            self.kept.extend_from_slice(under);
+            self.kept.extend_from_slice(over);
+            self.under = under.len();
+            let packed: Vec<Packed> = self.kept.iter().map(Spray::packed).collect();
             let bytes: &[u8] = bytemuck::cast_slice(&packed);
             let fits = self
                 .sprays
@@ -768,15 +816,27 @@ impl ParticlePass {
         queue.write_buffer(&self.music, 0, bytemuck::cast_slice(&music.uniform()));
     }
 
-    /// Draws the bursts into `pass` (nothing without any).
+    /// Draws the bursts under the stage into `pass` (nothing without any).
+    pub fn draw_under(&self, pass: &mut wgpu::RenderPass) {
+        self.draw_of(pass, 0..self.under);
+    }
+
+    /// Draws the other bursts into `pass` (nothing without any).
     pub fn draw(&self, pass: &mut wgpu::RenderPass) {
-        let (Some(buffer), false) = (&self.sprays, self.kept.is_empty()) else {
+        self.draw_of(pass, self.under..self.kept.len());
+    }
+
+    /// Draws bursts `of` (of the kept) into `pass`: from where they start
+    /// in the buffer, so no draw has a first instance.
+    fn draw_of(&self, pass: &mut wgpu::RenderPass, of: std::ops::Range<usize>) {
+        let (Some(buffer), false) = (&self.sprays, of.is_empty()) else {
             return;
         };
+        let bytes = |n: usize| (n * std::mem::size_of::<Packed>()) as u64;
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(0..6 * QUADS, 0..self.kept.len() as u32);
+        pass.set_vertex_buffer(0, buffer.slice(bytes(of.start)..bytes(of.end)));
+        pass.draw(0..6 * QUADS, 0..of.len() as u32);
     }
 }
 
@@ -852,15 +912,17 @@ mod tests {
         );
     }
 
-    /// A spray's dress goes to the GPU whole, in a lane of its own, the
-    /// other whole lanes free (0); its kind where it was.
+    /// A spray's dress and what of it shows go to the GPU whole, each in a
+    /// lane of its own, the other whole lanes free (0); its kind where it
+    /// was.
     #[test]
     fn a_spray_s_dress_is_packed_whole() {
         let s = Spray {
             dress: 1,
+            shows: 0b101,
             ..bubble(Kind::CoinRain)
         };
-        assert_eq!(s.packed().whole, [1, 0, 0, 0]);
+        assert_eq!(s.packed().whole, [1, 0b101, 0, 0]);
         assert_eq!(s.packed().color[3], Kind::CoinRain.code() as f32);
     }
     fn bubble(kind: Kind) -> Spray {
@@ -874,6 +936,7 @@ mod tests {
             rgb: [1.0, 0.75, 0.24],
             kind,
             dress: 0,
+            shows: ALL,
         }
     }
 

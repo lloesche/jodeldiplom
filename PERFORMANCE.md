@@ -441,21 +441,33 @@ backdrop's own pass, after the ground or the scene: no pass of its own,
 its pixels the backdrop's (half the window's each way over the plain
 ground, as many as a scene's picture needs over a story); with it the
 backdrop is drawn every frame the song moves, the plain ground's
-stretch too. Classic's disco balls are a flight of two bursts of the
-particles' pass: their light (each ball's glints, six beams a long thin
-quad each, turned, and sparkles: 32 quads) into the light that blooms,
-and their bodies (two balls, their mirrors and seams, and two wires: 4
-quads) over the stage in the `bursts` step. On the RTX 5080
-(`frame_cost`, 3024 × 1964, the machine shared with other agents'
-builds) the `backdrop` step's median was 0.13–0.21 ms in Classic against
-0.14–0.23 in Halloween with the same build, the `bursts` step's
-0.07–0.13 against 0.09–0.18: within the machine's noise. With the balls'
-bodies over the stage, over a bright scene and a dark one, the Diva
-scene's worst frame was 2.99 and 3.11 ms (no step over 0.99 ms in it);
-two single frames went over 4 ms elsewhere, each in a step the disco
-balls do not draw in (the `all` scene's screen passes, 1.75 ms; the
-Great scene's bloom, 2.55 ms, where there are no disco balls), each
-once, the other run's same scene within the budgets: the machine's. The
+stretch too. A flight (`fx::flight::Flights`) is drawn by the particles'
+pipeline in two places of the window's one pass, from the one buffer of
+bursts: its figures behind the stage in the `flights` step (between the
+ground and the stage; nothing drawn where no flight shows), those in
+front with the other bursts in the `bursts` step, each record a mask of
+the figures it shows (a shift and a test a quad in the vertex shader);
+its glitter, eight small sparkles at most, into the light that blooms.
+Its figures' light is added onto the frame tone mapped as the bloom's
+is (`onto_frame`, an `exp` a pixel), the angels and ghosts with a glow
+of their own in place of the bloom (their quads 2.0–2.2 times their
+size each way for it). Classic's disco balls are two bursts of it:
+their bodies (three balls, their mirrors and seams, three wires and the
+spots they cast: 32 quads) and their light (each ball's glints and nine
+thin rays, a long quad each, turned: 30 quads), drawn bodies first. On
+the RTX 5080 (`fx_frames`, 3024 × 1964) a disco flight adds
+0.01–0.04 ms to the `flights` step, over a dark and a bright scene.
+`frame_cost` draws each step as a pass of its own, so its `flights`
+step is a pass's floor, 0.10–0.15 ms with nothing in it (the normal
+scene; in the window it is a draw in the one pass, nothing drawn). Three
+runs of main's build and three after, one after the other in turn over
+the dark scene (3024 × 1964, the machine shared with other agents'
+builds), medians in ms: the Diva scene's frame 2.03 / 3.17 / 2.38
+against 2.23 / 2.58 / 2.62, its `flights` step 0.15–0.17, its `bursts`
+step 0.14–0.22 against 0.14–0.18, every other step within the runs'
+spread; the `all` scene 2.48–3.15 against 2.19–3.16. What a flight adds
+in the timings is the `flights` pass's floor, its drawing within the
+machine's noise. No step's median over 0.52 ms in any of the six. The
 Mac's numbers are to be measured. The fog
 Halloween holds is a
 screen pass in four strips along the edges (0.36 of the screen at

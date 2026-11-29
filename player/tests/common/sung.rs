@@ -177,7 +177,8 @@ static NONE: Effects = Effects::NONE;
 /// in it, as the board draws them from the row `fired` names listing
 /// them, the singing at its glow, fired as it says: their screen passes,
 /// their light round the lane, the line sung in the strongest of their treatments, their bursts from
-/// the playhead, what they draw over everything as it is at the frame's
+/// the playhead, their flight (its figures behind the stage and in front
+/// of it, its glitter), what they draw over everything as it is at the frame's
 /// clock (a word slammed down, lettered by `stage`, the screen shaken),
 /// their looks and the music.
 pub fn with_effects(
@@ -271,6 +272,19 @@ pub fn with_effects(
         &mut Vec::new(),
         &mut f.sprays,
     );
+    // The flight, laid as the stage lays it: its figures behind the stage
+    // and in front of it, its glitter in the light.
+    let mut sky = Vec::new();
+    draw(
+        &mut board,
+        (&At::Sky { area }, &drawn),
+        &mut Vec::new(),
+        &mut sky,
+    );
+    let mut flights = fx::flight::Flights::default();
+    sky.into_iter().for_each(|s| flights.add(s));
+    let laid = (&mut f.under_sprays, &mut f.sprays, &mut f.light_sprays);
+    flights.lay(clock, laid);
     // What plays out over the frames after (the rain's bursts on the beat,
     // a word slammed down), frame by frame up to the frame's clock, to the
     // music then, drawn over everything as it is at the frame's clock.

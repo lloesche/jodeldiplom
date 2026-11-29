@@ -219,11 +219,14 @@ impl Stage {
             self.meter_and_verdict(d, singing, at, (step, effects));
         }
         // The effects' light round the lane (the rows' glow and flames),
-        // then over the screen (the angels).
+        // then the flights come, each figure's layer decided
+        // ([`crate::gui::fx::flight::Flights`]).
         let lane = Stage::lane_at(at.area, &at.lane);
         self.effects_at(&lane, effects, (&mut d.lights, &mut Vec::new()));
         let sky = At::Sky { area: at.area };
-        self.effects_at(&sky, effects, (&mut Vec::new(), &mut d.light_sprays));
+        let mut flights = Vec::new();
+        self.effects_at(&sky, effects, (&mut Vec::new(), &mut flights));
+        flights.into_iter().for_each(|s| self.flights.add(s));
         self.progress(d, (singing, length), at, (&step.glow, step.phrase), effects);
     }
     /// The meter, its fill, and the tier's name under it as a phrase is

@@ -130,7 +130,9 @@ one or more ways:
   sung: the rainbow, the lyrics on fire, frosted;
 - **bursts:** a record for the particles' pass, worked out in its vertex
   shader: the step-up, the jackpot, the flight at the top (angels,
-  ghosts, disco balls), the coins;
+  ghosts, disco balls: figure by figure behind the stage, the window
+  pass's `flights` step, or in front of it, `fx::flight::Flights`), the
+  coins;
 - **big words** over everything, lettered from the stage's atlas: the
   slam, shaking the screen.
 
@@ -141,7 +143,7 @@ one or more ways:
 | Jackpot | `jackpot.rs` | coins and stars from the meter and the phrase's mark |
 | Glow | `glow.rs` | a warm glow round the lane, pulsing on the beat (light) |
 | Flames | `flames.rs` | flames along the lane's edges (light); they set the bulbs on fire |
-| Flight | `flight.rs` | the theme's flight down the screen while at the top: angels or ghosts (`angels.rs`, light), or disco balls (`disco.rs`: the mirror balls over the stage on their wires, their glints, beams and sparkles light) |
+| Flight | `flight.rs` | the theme's flight down the screen while at the top, figure by figure (an angel, a ball, with what it throws) behind the stage (under the lane, the bubbles and the lyrics, over the backdrop: the window pass's `flights` step) or in front of it (`flight::Flights`, the same for every theme: decided as the flight comes, kept for the figure's life, at most a third of the figures on the screen in front, round down); over the stage besides only its glitter, at most `flight::GLITTER_SPARKLES` small, faint, short-lived sparkles (the cap the `GLITTER_` constants), falling, light: angels or ghosts (`angels.rs`, light, any of them may be in front), or disco balls (`disco.rs`: three mirror balls on their wires and the spots they cast, their glints and thin rays thrown from their surface light; only the one hanging high over the top words may be in front) |
 | EdgeFire | `edge_fire.rs` | the screen's edges on fire (a screen pass) |
 | Bulbs | `bulbs.rs` | marquee bulbs round the lane, chasing on the beat (a screen pass), each the theme's shape: a bulb, a jack-o'-lantern (`jack.rs`), a Christmas light on its wire (`lights.rs`) |
 | LyricFire | `lyric_fire.rs` | the line sung on fire (a lyric treatment) |
@@ -300,7 +302,7 @@ header's).
 | `fire` | the fire's colours (`Ramp`: the screen's edges, the lane's flames, the line sung) | the shaders' `theme.fire` |
 | `bulbs`, `bulb` | the marquee's bulbs' colours (`Palette`) and what a bulb is (`BulbShape`: a bulb, a jack-o'-lantern, a Christmas light) | the shaders' `theme.bulbs`, `theme.bulb` |
 | `coins` | the coins (`Coins`): the colours they come in (none: gold) and their dress (`particles::Dress`: what each coin is drawn as, moving as coins do) | `fx::coins::dressed` |
-| `flight` | what comes down at the top (`Flight`: angels, ghosts, disco balls; its burst's kind and glow) | `fx::flight` |
+| `flight` | what comes down at the top (`Flight`: angels, ghosts, disco balls; how it is drawn its row of `fx::flight::ROWS`: its burst's kind, its body, its glow, its figures; only how it looks: where its figures are drawn is `fx::flight::Flights`'s for every theme) | `fx::flight` |
 | `sounds` | the synth's patch for one of the sounds' atoms | `Theme::patch` |
 | `always` | effects held throughout, whatever the singing (screen passes only) | `Theme::holds` |
 | `shader` | its own shader over the backdrop, drawn into it before its look (in the mode, not on the Shader tab; none: none) | `gui::backdrop::theme_shader` |
@@ -317,11 +319,13 @@ theme.
   a karaoke night: every colour and patch the tiers' rows' and the
   palette's (a bright pop, gold coins, a bell, the cash register, a
   gospel choir's "ahh", a sad trombone's "waaah", a game show's MC
-  announcing). Disco balls come down at the top (`fx::disco`: let down
-  on their wires, spinning, each a sphere of square mirrors with dark
-  seams drawn over the stage, its glints, three beams of coloured light
-  turning with it and sparkles cast across the screen added as light),
-  and
+  announcing). Three disco balls come down at the top, one at most in
+  front of the top words (the one hanging high), the others behind the
+  lane (`fx::disco`: let down on their wires, spinning, each a sphere of
+  square mirrors with dark seams, spots of light cast across the screen;
+  its glints and nine thin rays of coloured light, each from a facet
+  on its surface out the way it faces, of its own length and brightness,
+  turning with it and flashing as the facets pass, added as light), and
   its shader over the backdrop is stage spotlights
   (`gui::backdrop::spotlights`): four lamps above the top edge sweeping
   their beams slowly to and fro, each a widening cone fading with its

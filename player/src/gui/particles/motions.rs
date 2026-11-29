@@ -5,8 +5,8 @@
 
 use super::confetti;
 use super::shards;
-use super::{burst, scored, Kind, Look, Spray, Sprite, DRAW_SPARKLE, SCORED_LIFE};
-use crate::gui::fx::{angels, coins, disco, jackpot, slam, step_up};
+use super::{burst, scored, Kind, Look, Spray, Sprite, ALL, DRAW_SPARKLE, SCORED_LIFE};
+use crate::gui::fx::{angels, coins, disco, flight, jackpot, slam, step_up};
 use crate::view::bubbles::BURST;
 
 /// How a kind of burst moves: how long it lasts, quad `q` of a burst
@@ -28,8 +28,14 @@ pub struct Motion {
     pub wgsl: Option<fn() -> String>,
     /// Bursts of it for the shader's check.
     pub probes: &'static [Spray],
+    /// Which figure quad `q` is of, where it is a flight's (its angels, its
+    /// balls, each with what it throws: none, no figure's, [`super::REST`]),
+    /// and the same in WGSL (an expression of `q`); none: it has none.
+    pub figure_of: Option<FigureOf>,
 }
 
+/// Which figure a quad is of, on the processor and in WGSL.
+pub type FigureOf = (fn(u32) -> Option<u32>, &'static str);
 /// How a quad of a look is drawn: how far its quad reaches each way from
 /// its middle (WGSL, from `half`, half its size, and `turn`: room for its
 /// glow, and for a long one turned), the
@@ -89,7 +95,8 @@ pub const LOOKS: &[Drawing] = &[
     },
     Drawing {
         look: Look::Angel,
-        reach: "half * 1.9 + vec2<f32>(4.0)",
+        // Its glow reaches past it.
+        reach: "half * 2.2 + vec2<f32>(4.0)",
         draw: "draw_angel",
         wgsl: angels::DRAW_ANGEL,
     },
@@ -114,7 +121,8 @@ pub const LOOKS: &[Drawing] = &[
     },
     Drawing {
         look: Look::Ghost,
-        reach: "half * 1.4 + vec2<f32>(3.0)",
+        // Its glow reaches past it.
+        reach: "half * 2.0 + vec2<f32>(3.0)",
         draw: "draw_ghost",
         wgsl: angels::DRAW_GHOST,
     },
@@ -159,6 +167,7 @@ const fn probe(kind: Kind, at: (f32, f32), half: (f32, f32), size: f32, seed: u3
         rgb: [1.0, 0.75, 0.24],
         kind,
         dress: 0,
+        shows: ALL,
     }
 }
 
@@ -171,6 +180,7 @@ const fn drifting(s: Spray, drift: f32) -> Spray {
 pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Burst,
+        figure_of: None,
         life: BURST as f32,
         quad: burst,
         call: "burst(at, rgb, size, seed, q, age, drift)",
@@ -185,6 +195,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Scored,
+        figure_of: None,
         life: SCORED_LIFE,
         quad: scored,
         call: "scored(at, rgb, size, seed, q, age, drift)",
@@ -196,6 +207,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::StepUp,
+        figure_of: None,
         life: step_up::STEP_LIFE,
         quad: step_up::step_up,
         call: "step_up(at, size, seed, q, age, drift)",
@@ -210,6 +222,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Angels,
+        figure_of: Some(angels::FIGURE_OF),
         life: angels::ANGELS_LIFE,
         quad: angels::angel,
         call: "angel(at, rgb, size, seed, q, age)",
@@ -224,6 +237,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Jackpot,
+        figure_of: None,
         life: jackpot::JACKPOT_LIFE,
         quad: jackpot::coin,
         call: "coin(at, rgb, size, seed, q, age)",
@@ -232,6 +246,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Confetti,
+        figure_of: None,
         life: confetti::CONFETTI_LIFE,
         quad: confetti::piece,
         call: "confetti(at, rgb, size, seed, q, age)",
@@ -246,6 +261,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinFountain,
+        figure_of: None,
         life: coins::FOUNTAIN_LIFE,
         quad: coins::fountain,
         call: "coin_fountain(at, rgb, size, seed, q, age)",
@@ -260,6 +276,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinRain,
+        figure_of: None,
         life: coins::RAIN_LIFE,
         quad: coins::rain,
         call: "coin_rain(at, rgb, size, seed, q, age)",
@@ -277,6 +294,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinFlick,
+        figure_of: None,
         life: coins::FLICK_LIFE,
         quad: coins::flick,
         call: "coin_flick(at, rgb, size, seed, q, age)",
@@ -288,6 +306,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinBurst,
+        figure_of: None,
         life: coins::BURST_LIFE,
         quad: coins::burst,
         call: "coin_burst(at, rgb, size, seed, q, age)",
@@ -303,6 +322,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::SlamDust,
+        figure_of: None,
         life: slam::DUST_LIFE,
         quad: slam::dust,
         call: "slam_dust(at, rgb, size, seed, q, age)",
@@ -314,6 +334,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Ghosts,
+        figure_of: Some(angels::FIGURE_OF),
         life: angels::ANGELS_LIFE,
         quad: angels::ghost,
         call: "ghost(at, rgb, size, seed, q, age)",
@@ -328,6 +349,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::DiscoBalls,
+        figure_of: Some(disco::LIGHT_FIGURE_OF),
         life: disco::DISCO_LIFE,
         quad: disco::disco,
         call: "disco(at, rgb, size, seed, q, age)",
@@ -345,6 +367,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::DiscoBodies,
+        figure_of: Some(disco::BODY_FIGURE_OF),
         life: disco::DISCO_LIFE,
         quad: disco::bodies,
         call: "disco_bodies(at, rgb, size, seed, q, age)",
@@ -365,6 +388,18 @@ pub const MOTIONS: &[Motion] = &[
                 120.0,
                 77,
             ),
+        ],
+    },
+    Motion {
+        kind: Kind::Glitter,
+        figure_of: None,
+        life: flight::GLITTER_LIFE,
+        quad: flight::glitter,
+        call: "glitter(at, rgb, size, seed, q, age)",
+        wgsl: Some(flight::wgsl),
+        probes: &[
+            probe(Kind::Glitter, (800.0, -90.0), (720.0, 675.0), 90.0, 4244),
+            probe(Kind::Glitter, (1512.0, -235.0), (1360.0, 1473.0), 235.0, 77),
         ],
     },
 ];

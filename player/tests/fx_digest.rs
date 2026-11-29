@@ -100,6 +100,7 @@ impl Digest {
         self.floats(&[s.at.0, s.at.1, s.half.0, s.half.1, s.start, s.drift]);
         self.floats(&[s.size, s.rgb[0], s.rgb[1], s.rgb[2]]);
         self.word(s.seed);
+        self.word(s.shows);
     }
 
     fn frame(&mut self, f: &StageFrame) {
@@ -120,7 +121,8 @@ impl Digest {
         for p in &f.paths {
             self.floats(p);
         }
-        for (list, mark) in [(&f.sprays, 5), (&f.light_sprays, 6)] {
+        let sprays = [(&f.sprays, 5), (&f.light_sprays, 6), (&f.under_sprays, 8)];
+        for (list, mark) in sprays {
             self.word(mark);
             for s in list {
                 self.spray(s);
@@ -193,7 +195,7 @@ fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
                 .entry(Shape::name_of(i.params[0]).to_owned())
                 .or_insert(0) += 1;
         }
-        for s in frame.sprays.iter().chain(&frame.light_sprays) {
+        for s in (frame.sprays.iter().chain(&frame.light_sprays)).chain(&frame.under_sprays) {
             *counts.entry(format!("{:?}", s.kind)).or_insert(0) += 1;
         }
     }
@@ -229,7 +231,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 3_795_959_871_386_322_348, "{counts:?}");
+    assert_eq!(digest, 6_225_809_815_732_220_264, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in
@@ -239,5 +241,5 @@ fn the_stage_draws_the_same_frames() {
 fn the_lyrics_set_in_the_middle_draw_the_same_frames() {
     let (digest, counts) = digest(false);
     assert!(counts.get("text").is_some_and(|&n| n > 0), "{counts:?}");
-    assert_eq!(digest, 11_625_198_638_988_985_958, "{counts:?}");
+    assert_eq!(digest, 3_427_268_590_834_251_270, "{counts:?}");
 }

@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use super::snake::Snake;
 use crate::core::bubbles::{self, Bubbles};
 use crate::core::singing::Singing;
-use crate::gui::particles::{Kind, Spray};
+use crate::gui::particles::{Kind, Spray, ALL};
 use crate::gui::stage::gpu::{Instance, Pour, Skin, Strain, Tint};
 use crate::gui::stage::palette::GOLD;
 use crate::view::bubbles::Liquid;
@@ -129,6 +129,7 @@ pub fn sprays(b: &Liquid, at: &Laid, px: f32, (clock, pps): (f64, f32)) -> Vec<S
                 rgb: GOLD,
                 kind: Kind::Burst,
                 dress: 0,
+                shows: ALL,
             }
         })
         .collect()
@@ -258,6 +259,7 @@ pub fn scored((x, y): (f32, f32), px: f32, clock: f64, pps: f32, end: f64) -> Sp
         rgb: GOLD,
         kind: Kind::Scored,
         dress: 0,
+        shows: ALL,
     }
 }
 

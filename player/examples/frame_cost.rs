@@ -550,7 +550,7 @@ impl Drew {
     fn of(frame: &StageFrame) -> Drew {
         Drew {
             shapes: frame.instances.len() + frame.top.len() + frame.screen.len(),
-            bursts: frame.sprays.len(),
+            bursts: frame.sprays.len() + frame.under_sprays.len(),
             lights: frame.lights.len() + frame.light_sprays.len(),
             uploads: frame.uploads.len(),
         }

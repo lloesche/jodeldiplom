@@ -111,8 +111,10 @@ pub struct Stage {
     board: fx::Board,
     /// How far the effects shake the screen this frame, all of them.
     shake: [f32; 2],
-    /// The bursts that are light (the angels, the jackpots) showing.
+    /// The bursts that are light (the jackpots) showing.
     lights: Vec<super::particles::Spray>,
+    /// The flights showing, each figure's layer decided.
+    flights: fx::flight::Flights,
     /// What the result screen keeps between frames ([`result::Kept`]).
     kept: result::Kept,
     /// What takes clicks as drawn last ([`Stage::targets`]).
@@ -726,25 +728,22 @@ impl Stage {
         let at = self.screen_at(area, &lane);
         self.effects_at(&at, &effects, (&mut frame.screen, &mut Vec::new()));
         frame.lights.append(&mut shots.lights);
-        // The bursts that are light, kept until they are over; what of them
-        // is drawn over the stage (the disco balls' bodies) with the other
-        // bursts, in step with them.
-        self.sprays.extend(
-            frame
-                .light_sprays
-                .iter()
-                .filter_map(super::particles::Spray::body),
-        );
+        // The bursts that are light, kept until they are over; the flights
+        // laid behind the stage and in front of it, their glitter in the
+        // light.
         self.lights.retain(|s| s.alive(clock));
         self.lights.append(&mut frame.light_sprays);
-
         self.sprays.retain(|s| s.alive(clock));
         sprays.extend_from_slice(&self.sprays);
+        let (mut under_sprays, mut light_sprays) = (Vec::new(), self.lights.clone());
+        let laid = (&mut under_sprays, &mut sprays, &mut light_sprays);
+        self.flights.lay(clock, laid);
         StageFrame {
             uploads: std::mem::take(&mut self.atlas.uploads),
             paths,
             sprays,
-            light_sprays: self.lights.clone(),
+            light_sprays,
+            under_sprays,
             music,
             looks: effects.looks(),
             theme: effects.theme,

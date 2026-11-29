@@ -458,6 +458,9 @@ pub struct StageFrame {
     pub paths: Vec<[f32; 4]>,
     /// The bursts showing ([`crate::gui::particles`]).
     pub sprays: Vec<crate::gui::particles::Spray>,
+    /// The bursts drawn under the stage, over the backdrop: the flights
+    /// ([`crate::gui::fx::flight::Flights`]), back to front.
+    pub under_sprays: Vec<crate::gui::particles::Spray>,
     /// The shapes that are light to bloom, drawn apart ([`crate::gui::bloom`]).
     pub lights: Vec<Instance>,
     /// The bursts that are light to bloom.

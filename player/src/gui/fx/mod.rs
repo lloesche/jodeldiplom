@@ -24,7 +24,8 @@
 //!   fire and frosted.
 //! - **Bursts,** records the particles' pass works out
 //!   ([`super::particles::MOTIONS`]): a step up's, the jackpot, the
-//!   flight at the top (angels, ghosts, disco balls), the coins.
+//!   flight at the top (angels, ghosts, disco balls: figure by figure
+//!   behind the stage or in front of it, [`flight::Flights`]), the coins.
 //! - **Big words** over everything ([`Layer::Over`]), lettered by the
 //!   stage from its atlas ([`Letters`]) and drawn by the effect's own
 //!   pipeline, shaking the screen as they will: the word slam.
@@ -287,7 +288,8 @@ pub enum Layer {
     Meter,
     /// Round the lane: shapes of light.
     Lane,
-    /// Over the whole screen: bursts of light.
+    /// Over the whole screen: bursts, each a flight, its figures drawn
+    /// behind the stage or in front of it as [`flight::Flights`] lays them.
     Sky,
     /// From a phrase's mark on the progress the moment it is decided:
     /// bursts of light.

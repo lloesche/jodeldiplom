@@ -1073,7 +1073,8 @@ tier keeping what the one below has:
   edges' fire higher and the line being sung warmed by low flames at its
   letters' feet; at its rung (×16) marquee bulbs light up round the
   lane, chasing a bulb a beat.
-- **Diva** has the theme's flight coming down (Classic's disco balls),
+- **Diva** has the theme's flight coming down, mostly behind the lane
+  (Classic's disco balls),
   the edges ablaze and the sung line
   burning hotter. A phrase reaching it fires a jackpot of coins and
   stars from the meter and slams "DIVA!" down onto the top of the lane
@@ -1115,13 +1116,20 @@ over the backdrop (before its look, where it has one, which restyles it
 too; in the mode, not on the Shader tab) and grade the backdrop:
 the tiers' colours (their badge, verdict, marks and stickers), the
 count-in's colour, an effect's look, the synth's patch for one of the
-sounds' atoms. **Classic** is the game as made, a karaoke night: stage
+sounds' atoms. A theme picks what comes down at the top, never where it
+is drawn: each figure of a flight (an angel, a ghost, a disco ball) flies
+behind the lane (under the lane, the bubbles and the lyrics, over the
+backdrop) or in front of it, kept so for its life, never more than a
+third of those on the screen in front at once; over the words besides
+fall only a few small, faint sparkles of its glitter. **Classic** is the game as made, a
+karaoke night: stage
 spotlights hung above the screen sweep their beams slowly to and fro
 over the backdrop, a faint haze drifting in them, brighter on a bar's
-first beat; at the top mirror balls are let down on their wires, their
-square mirrors glinting as they spin, throwing beams of coloured light
-that turn with them and sparkles across the screen, then pulled up
-again; a bright pop, gold
+first beat; at the top three mirror balls are let down on their wires,
+one hanging high in front of the top words at most, the others behind
+the lane, their square mirrors glinting as they spin, throwing thin rays
+of coloured light out from their surface that turn with them and spots
+across the screen, then pulled up again; a bright pop, gold
 coins, a bell, the cash register's ka-ching, a gospel choir's "ahh", a
 sad trombone's "waaah" for a streak lost, and a game show's MC calling
 the tiers. **Halloween** is its

@@ -232,17 +232,33 @@ fn the_slam_s_taps_are_their_reference() {
 
 /// Every quad of every kind's probes ([`particles::Motion::probes`]: a
 /// bubble's, small and large, drifting or not; a word scored's, a step
-/// up's, the angels', a jackpot's, confetti, the coins', and the coins in
-/// every dress) at times through their lives and past them: the shader's
+/// up's, the angels', a jackpot's, confetti, the coins', the coins in every
+/// dress; a flight's also showing each of its figures alone and all but
+/// each) at times through their lives and past them: the shader's
 /// [`sprite`] as the processor's.
 #[test]
 fn the_particles_shader_draws_what_sprite_says() {
     let Some(gpu) = gpu() else {
         return;
     };
+    // Each probe whole and, where its kind has figures, showing each one
+    // alone and all but each one.
     let mut sprays: Vec<Spray> = MOTIONS
         .iter()
-        .flat_map(|m| m.probes.iter().copied())
+        .flat_map(|m| {
+            let of = m.figure_of.map(|(of, _)| of);
+            let figures = (0..QUADS).filter_map(|q| of.and_then(|of| of(q))).max();
+            let picks: Vec<u32> = (0..figures.map_or(0, |n| n + 1))
+                .flat_map(|i| [1 << i, particles::ALL & !(1 << i)])
+                .collect();
+            m.probes.iter().flat_map(move |&p| {
+                let picked = picks
+                    .clone()
+                    .into_iter()
+                    .map(move |shows| Spray { shows, ..p });
+                std::iter::once(p).chain(picked)
+            })
+        })
         .collect();
     // Every dress but the plain one over coins of both looks (a fountain's
     // solid ones and their sparkles, a jackpot's of light and its stars).
@@ -276,18 +292,27 @@ fn the_particles_shader_draws_what_sprite_says() {
                 [raw[0], raw[1], raw[2], raw[3]],
                 [raw[4], raw[5], raw[6], raw[7]],
                 [raw[8], raw[9], raw[10], raw[11]],
-                // Its dress, as the instance's whole numbers carry it.
+                // Its dress and what of it shows (in halves: a float holds
+                // each exactly), as the instance's whole numbers carry them.
                 [*q as f32, *t, f32::from(s.dress), 0.0],
+                [(s.shows & 0xFFFF) as f32, (s.shows >> 16) as f32, 0.0, 0.0],
             ]
         })
         .collect();
     let body = "
-    let e = ins[i * 4u + 3u];
-    let sp = sprite_of(ins[i * 4u], ins[i * 4u + 1u], ins[i * 4u + 2u], u32(e.z), u32(e.x), e.y);
+    let e = ins[i * 5u + 3u];
+    let w = ins[i * 5u + 4u];
+    let shows = u32(w.x) | (u32(w.y) << 16u);
+    let sp = sprite_of(ins[i * 5u], ins[i * 5u + 1u], ins[i * 5u + 2u], u32(e.z), shows, u32(e.x), e.y);
     outs[i * 3u] = vec4<f32>(sp.at, sp.half);
     outs[i * 3u + 1u] = vec4<f32>(sp.rgb, sp.alpha);
     outs[i * 3u + 2u] = vec4<f32>(f32(sp.look), sp.turn, f32(sp.shows), 0.0);";
-    let outs = run(&gpu, &particles::shader(), body, &ins, (samples.len(), 3));
+    // In runs of at most a dispatch's workgroups.
+    let source = particles::shader();
+    let each = 32_768;
+    let outs: Vec<[f32; 4]> = (ins.chunks(each * 5))
+        .flat_map(|ins| run(&gpu, &source, body, ins, (ins.len() / 5, 3)))
+        .collect();
     let mut shown = 0;
     for (k, (s, q, t)) in samples.iter().enumerate() {
         let (a, c, w) = (outs[k * 3], outs[k * 3 + 1], outs[k * 3 + 2]);

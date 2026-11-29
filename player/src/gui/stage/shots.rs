@@ -7,7 +7,7 @@
 //! words go by with the lane, the shot's way with them. Made afresh each frame
 //! from the singing's rescues, by the singing's clock.
 
-use super::super::particles::{Kind, Spray};
+use super::super::particles::{Kind, Spray, ALL};
 use super::gpu::{Instance, Shape};
 use super::words::Words;
 use super::{disc, rgba, segment, Lane, Song, GOLD, GOLD_TOP};
@@ -90,6 +90,7 @@ pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, clock: f64) -> Shot
                 rgb: GOLD,
                 kind: Kind::Scored,
                 dress: 0,
+                shows: ALL,
             });
         }
     }

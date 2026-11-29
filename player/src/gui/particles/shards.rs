@@ -268,6 +268,7 @@ fn draw_drop(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gui::particles::ALL;
     use crate::gui::particles::{sprite, Kind};
 
     fn bubble() -> Spray {
@@ -281,6 +282,7 @@ mod tests {
             rgb: [1.0, 0.75, 0.24],
             kind: Kind::Burst,
             dress: 0,
+            shows: ALL,
         }
     }
 

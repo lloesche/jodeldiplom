@@ -1,6 +1,7 @@
 //! The effects ([`jodeldiplom::gui::fx`]: the screen's edges on fire, the
 //! marquee bulbs round the lane, the line sung on fire and frosted, the
-//! coins' fountain, rain and flick, a word slammed down, and the marquee
+//! coins' fountain, rain and flick, a word slammed down, the theme's flight
+//! (its figures behind the stage and in front of it), and the marquee
 //! on fire: the lane's glow and flames, the bulbs and the edges on fire
 //! at once, as Diva's row has them) seen and timed over a frame of
 //! Karaoke mode as the window
@@ -17,7 +18,7 @@
 //! the rain's bursts, the slam landing on a bar's first beat, shouting the
 //! top tier's name or the multiplier). Its GPU time is what
 //! it adds to the window pass's step it draws in (`fx`, `stage`, `bursts`
-//! or `top`), the median over a few frames. `--png OUT_DIR`: each frame
+//! or `top`; the flight's `flights`), the median over a few frames. `--png OUT_DIR`: each frame
 //! whole as a PNG (`<effect>-<what>.png`).
 //!
 //! ```text
@@ -199,6 +200,8 @@ impl Shot {
             "fx"
         } else if spec.at.contains(&Layer::Over) {
             "top"
+        } else if spec.at.contains(&Layer::Sky) {
+            "flights"
         } else if spec.lyric.is_some() {
             "stage"
         } else {
@@ -291,6 +294,9 @@ fn shots() -> Vec<Shot> {
         Shot::new(Fx::Rain, 1.0, 1.0),
         Shot::new(Fx::Flick, 1.0, 0.15),
         Shot::new(Fx::Slam, 1.0, 0.3).by_top(false),
+        Shot::new(Fx::Flight, 1.0, 1.4),
+        Shot::new(Fx::Flight, 1.0, 2.6),
+        Shot::new(Fx::Flight, 1.0, 3.6),
     ];
     // The bulbs: on the one, after it, between beats, the next beats.
     for (beats, what) in [

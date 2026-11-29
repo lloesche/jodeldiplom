@@ -9,7 +9,7 @@
 //! it on the GPU (`crate::gui::shader_check`).
 
 use super::{At, Layer, Live, Out, Slot, Spec};
-use crate::gui::particles::{Kind, Look, Spray, Sprite};
+use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
 
@@ -53,6 +53,7 @@ pub fn burst(at: (f32, f32), size: f32, clock: f64, pps: f32, seed: u32) -> Spra
         rgb: [1.0; 3],
         kind: Kind::StepUp,
         dress: 0,
+        shows: ALL,
     }
 }
 

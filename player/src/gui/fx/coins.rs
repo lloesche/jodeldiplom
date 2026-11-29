@@ -30,7 +30,7 @@
 //! motions' probes: [`crate::gui::particles::MOTIONS`]).
 
 use super::{At, Layer, Live, Out, Playing, Slot, Spec};
-use crate::gui::particles::{Kind, Look, Spray, Sprite};
+use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
 use crate::gui::sparks::{rand, TAU, WHITE};
 use crate::theme::Theme;
 use jodel_looks::math::mix3;
@@ -210,6 +210,7 @@ pub fn coin_fountain(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray 
         rgb: GOLD,
         kind: Kind::CoinFountain,
         dress: 0,
+        shows: ALL,
     }
 }
 
@@ -228,6 +229,7 @@ pub fn coin_rain(width: f32, height: f32, size: f32, clock: f64, seed: u32) -> V
             rgb: GOLD,
             kind: Kind::CoinRain,
             dress: 0,
+            shows: ALL,
         })
         .collect()
 }
@@ -246,6 +248,7 @@ pub fn coin_burst(width: f32, height: f32, size: f32, start: f32, seed: u32) -> 
         rgb: GOLD,
         kind: Kind::CoinBurst,
         dress: 0,
+        shows: ALL,
     }
 }
 
@@ -262,6 +265,7 @@ pub fn coin_flick(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray {
         rgb: GOLD,
         kind: Kind::CoinFlick,
         dress: 0,
+        shows: ALL,
     }
 }
 

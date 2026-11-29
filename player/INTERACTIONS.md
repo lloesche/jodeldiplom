@@ -897,8 +897,21 @@ really found, as its workers tell it: never a progress they did not tell.
   them, the bulbs' glow ends before the line,
   the word lands between the top of the screen and the lane, the line on
   fire keeps its letters' shapes and brightness. The line sung frosted
-  is made too and no row lists it. The glow, the flames, the angels,
-  the jackpot and the slammed word's glow are light:
+  is made too and no row lists it. What comes down at the top is
+  drawn by one rule whatever the theme: each of its figures (an angel,
+  a ghost, a disco ball, each with what it throws) behind the stage
+  (under the lane, the bubbles and the lyrics, over the backdrop) or in
+  front of it, decided as its flight comes and kept for its life, never
+  more than a third of the figures on the screen (every flight's, round
+  down) in front at once, flights of a time sought away from (or another
+  song's) counting no more; their light is added onto the frame tone
+  mapped as the bloom's is, the angels and ghosts with a glow of their
+  own in place of it; a disco flight's three balls one in front at
+  most, the one hanging high over the top words. Over the stage besides
+  goes only each flight's glitter, a few small, faint, short-lived
+  sparkles falling, held to one cap for every flight. The
+  glow, the flames, the jackpot, that glitter and the slammed word's
+  glow are light:
   drawn apart at high range, blurred down a chain of halved textures and
   back up, tone mapped and added over the frame (they bloom). Each frame
   the processor gives only the time, the tier (when it changed and how
@@ -1238,18 +1251,22 @@ really found, as its workers tell it: never a progress they did not tell.
   nothing; closed, `←` `→` step it either way round;
   saved at once as `karaoke_theme`, a name a theme had before read as
   it: a saved `"spooky"` is Halloween). Classic, the default, is a
-  karaoke night: its spotlights sweeping over the backdrop, disco balls
-  coming down at the top, a gospel choir, a sad trombone, a cash register
-  and a game show's MC; Halloween its Halloween; Winter its Christmas:
-  snow falling over the backdrop and frost creeping in at its corners as
-  the song goes, a cold fire and the line sung frosted in its place,
-  Christmas lights, glass ornaments and snowflakes for coins, angels
-  coming down, a diploma in red wax trimmed with holly and snow, sleigh
-  bells, a celesta, carolers and a jolly deep voice. Everything that has a
+  karaoke night: its spotlights sweeping over the backdrop, three disco
+  balls coming down at the top, one at most in front of the top words
+  and the others behind the lane (their mirrors throwing thin rays out
+  from their surface and spots across the screen), a gospel choir, a sad
+  trombone, a cash register and a game show's MC; Halloween its
+  Halloween; Winter its Christmas: snow falling over the backdrop and
+  frost creeping in at its corners as the song goes, a cold fire and the
+  line sung frosted in its place, Christmas lights, glass ornaments and
+  snowflakes for coins, angels coming down, a diploma in red wax trimmed
+  with holly and snow, sleigh bells, a celesta, carolers and a jolly deep
+  voice. Everything that has a
   colour, a look or a sound reads the theme in force now, so a change is
   the next frame's, mid-song too: the tiers' colours and the count-in's
   accent, how the effects are dressed (the fire's colours, the bulbs, the
-  coins, what comes down at the top: the shaders' theme uniform, apart
+  coins, what comes down at the top (only how it looks: where its
+  figures are drawn is one rule for every theme): the shaders' theme uniform, apart
   from the effects' looks, which no theme changes), what the theme holds
   throughout (Halloween's fog), an effect it draws in another's place, as
   strong as that one would be (Winter's frost for the fire on the line
@@ -1278,9 +1295,17 @@ really found, as its workers tell it: never a progress they did not tell.
     (`gui::backdrop`)
   - `every_theme_s_shader_is_its_reference` (`gui::shader_check`)
   - `a_flight_comes_every_while_at_the_top_and_at_once_after_a_seek`,
-    `each_flight_comes_down_as_its_own_burst` (`gui::fx::flight`)
+    `each_flight_comes_down_as_its_own_burst`,
+    `every_flight_s_figures_fit_and_its_bursts_agree`,
+    `a_flight_is_laid_behind_the_stage_and_in_front_figure_by_figure`,
+    `at_most_a_third_of_the_figures_are_in_front_and_each_keeps_its_layer`,
+    `flights_of_a_time_sought_away_from_count_no_more`,
+    `what_a_flight_draws_over_the_stage_stays_under_the_cap`
+    (`gui::fx::flight`)
   - `the_balls_come_down_spin_and_go_up_again`,
-    `the_beams_turn_and_the_sparkles_spread` (`gui::fx::disco`)
+    `the_ball_that_may_be_in_front_hangs_high_inside_the_others_time`,
+    `the_rays_leave_the_surface_and_turn_and_the_spots_spread`
+    (`gui::fx::disco`)
   - `winter_is_its_own` (`theme`)
   - `a_theme_draws_its_effect_in_another_s_place` (`gui::fx::board`)
   - `the_snow_is_soft_light_and_the_frost_lies_in_the_corners`,

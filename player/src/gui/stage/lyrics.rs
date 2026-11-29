@@ -21,7 +21,7 @@
 use super::super::big_text::{BigText, Face};
 use super::super::fx::rainbow::rim_of;
 use super::super::fx::step_up::burst;
-use super::super::particles::{Kind, Spray};
+use super::super::particles::{Kind, Spray, ALL};
 use super::super::pixels::mix;
 use super::super::sparks::noise;
 use super::gpu::{Instance, Pour, Shape, Tint, ATLAS};
@@ -529,6 +529,7 @@ impl Stage {
                     rgb: [top_color[0], top_color[1], top_color[2]],
                     kind: Kind::Burst,
                     dress: 0,
+                    shows: ALL,
                 });
             }
             if b.torn() {

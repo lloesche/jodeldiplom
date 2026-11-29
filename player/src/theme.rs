@@ -39,7 +39,7 @@ use jodel_synth::Patch;
 
 use crate::gui::backdrop::theme_shader::Shader;
 use crate::gui::fx::{Fx, Use};
-use crate::gui::particles::{Dress, Kind};
+use crate::gui::particles::Dress;
 use crate::gui::stage::palette::Rgb;
 use crate::sfx::conductor::{self, Atom};
 use crate::tiers::Tier;
@@ -198,38 +198,23 @@ pub enum Trim {
     Holly,
 }
 
-/// What comes down while the singing is at the top
-/// ([`crate::gui::fx::flight`]).
+/// What comes down while the singing is at the top: how it is drawn is
+/// its row of [`crate::gui::fx::flight::ROWS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flight {
     /// A flight of angels.
     Angels,
     /// A flight of little sheet ghosts.
     Ghosts,
-    /// Disco balls let down on their strings, spinning, throwing beams
-    /// and sparkles of light across the screen
+    /// Disco balls let down on their strings, spinning, throwing rays
+    /// and spots of light across the screen
     /// ([`crate::gui::fx::disco`]).
     DiscoBalls,
 }
 
 impl Flight {
-    /// The burst it comes down as.
-    pub fn kind(self) -> Kind {
-        match self {
-            Flight::Angels => Kind::Angels,
-            Flight::Ghosts => Kind::Ghosts,
-            Flight::DiscoBalls => Kind::DiscoBalls,
-        }
-    }
-
-    /// Its glow (sRGB): the colour its burst is drawn in.
-    pub fn glow(self) -> Rgb {
-        match self {
-            Flight::Angels => crate::gui::fx::angels::GLOW,
-            Flight::Ghosts => crate::gui::fx::angels::GHOST,
-            Flight::DiscoBalls => crate::gui::fx::disco::SILVER,
-        }
-    }
+    /// Every flight, in its order (its row's).
+    pub const ALL: [Flight; 3] = [Flight::Angels, Flight::Ghosts, Flight::DiscoBalls];
 }
 
 /// The backdrop's grade: what its colours are tinted to once desaturated

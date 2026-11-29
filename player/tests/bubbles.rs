@@ -13,7 +13,7 @@
 mod common;
 
 use jodeldiplom::core::singing::Singing;
-use jodeldiplom::gui::particles::{Kind, Spray};
+use jodeldiplom::gui::particles::{Kind, Spray, ALL};
 use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage};
 use jodeldiplom::view::bubbles::{BURST, SWELL};
@@ -292,6 +292,7 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
                     rgb: [1.0, 0.72, 0.2],
                     kind,
                     dress: 0,
+                    shows: ALL,
                 });
             }
         }

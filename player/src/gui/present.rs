@@ -1,7 +1,8 @@
 //! Karaoke mode's frames on the GPU ([`Painter`], inside iced's frame
 //! through [`super::stage_view`]): its backdrop ([`super::backdrop`]) is
-//! the ground, a triangle over the whole window reading it; its stage and
-//! its bursts are drawn over that, the light that blooms over them, the
+//! the ground, a triangle over the whole window reading it; the bursts
+//! under the stage (the flights), its stage and its other bursts are drawn
+//! over that, the light that blooms over them, the
 //! effects' screen passes over that ([`super::fx`]), and the shapes over
 //! everything last ([`Painter::PARTS`]).
 
@@ -60,7 +61,8 @@ pub(super) struct Painter {
     /// Whether the frame takes linear light (an sRGB format).
     linear: bool,
     size: (u32, u32),
-    /// The stage, drawn over the ground, and its bursts over that.
+    /// The stage, drawn over the ground, and its bursts: those under it
+    /// first, the others over it.
     stage: crate::gui::stage::gpu::StagePass,
     particles: super::particles::ParticlePass,
     /// The light that blooms ([`super::bloom`]).
@@ -191,9 +193,14 @@ impl Painter {
         self.stage.set(gpu, frame.map(StageFrame::feed), size);
         self.mark("uploads");
         let gpu = (&self.device, &self.queue);
-        let (sprays, music, shake, time) = frame
-            .map_or((&[][..], Music::NEUTRAL, [0.0; 2], 0.0), |f| {
-                (&f.sprays[..], f.music, f.shake, f.clock)
+        let (sprays, music, shake, time) =
+            frame.map_or(((&[][..], &[][..]), Music::NEUTRAL, [0.0; 2], 0.0), |f| {
+                (
+                    (&f.under_sprays[..], &f.sprays[..]),
+                    f.music,
+                    f.shake,
+                    f.clock,
+                )
             });
         self.particles.set(gpu, (sprays, &music, shake), time, size);
         self.mark("sprays");
@@ -220,7 +227,8 @@ impl Painter {
     }
 
     /// The frame prepared, into `pass` (its viewport the window's): the
-    /// ground, the stage and its bursts, the light and its bloom added over
+    /// ground, the bursts under the stage, the stage and its other bursts,
+    /// the light and its bloom added over
     /// them (drawn and blurred as the frame was prepared), the effects'
     /// screen passes, and the stage's shapes over everything
     /// ([`Self::PARTS`]).
@@ -231,8 +239,10 @@ impl Painter {
     }
 
     /// The window's pass, step by step: the ground first (the backdrop,
-    /// where there is one), then what goes over it.
-    const PARTS: [Part; 6] = [
+    /// where there is one), the bursts under the stage (the flights:
+    /// [`crate::gui::fx::flight::Flights`]), then the stage and what goes over
+    /// it.
+    const PARTS: [Part; 7] = [
         ("ground", |p, pass| {
             if let (Some(bind), true) = (&p.ground_bind, p.backdrop.shows()) {
                 let light = p.ground_light;
@@ -247,6 +257,7 @@ impl Painter {
                 pass.draw(0..3, 0..1);
             }
         }),
+        ("flights", |p, pass| p.particles.draw_under(pass)),
         ("stage", |p, pass| p.stage.draw(pass)),
         ("bursts", |p, pass| p.particles.draw(pass)),
         ("composite", |p, pass| p.light.composite(pass)),
