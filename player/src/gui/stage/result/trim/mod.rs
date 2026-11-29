@@ -1,14 +1,15 @@
 //! How a theme trims the diploma ([`crate::theme::Trim`]), one module a
-//! trim (Winter's [`holly`], Spring's [`flowers`], Summer's [`sun`]),
-//! each with two hooks: [`sheet`], over the sheet and everything written
-//! and stuck on it (drawn after them all), and [`on_seal`], over the seal's
-//! wax as it comes down. A trim only draws over what it trims: there is no
+//! trim (Winter's [`holly`], Spring's [`flowers`], Summer's [`sun`], Fall's
+//! [`leaves`]), each with two hooks: [`sheet`], over the sheet and
+//! everything written and stuck on it (drawn after them all), and
+//! [`on_seal`], over the seal's wax as it comes down. A trim only draws over what it trims: there is no
 //! hook under the sheet, none being needed yet. A new trim is a variant of
 //! `Trim`, a module here and its arms in the two hooks; what trims share
 //! is here ([`leaf`]).
 
 mod flowers;
 mod holly;
+mod leaves;
 mod sun;
 
 use super::super::{rgba, segment, Rgb};
@@ -19,7 +20,7 @@ use crate::theme::Trim;
 /// The sheet in `room` trimmed as its theme says, as `shown` is.
 pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
     match room.trim {
-        Trim::Plain => {}
+        Trim::Plain | Trim::Leaves => {}
         Trim::Holly => holly::sheet(d, room, shown),
         Trim::Flowers => flowers::sheet(d, room, shown),
         Trim::Sun => sun::sheet(d, room, shown),
@@ -34,6 +35,7 @@ pub(super) fn on_seal(d: &mut StageFrame, room: &Room, seal: ((f32, f32), f32), 
         Trim::Holly => holly::seal(d, seal, shows),
         Trim::Flowers => flowers::seal(d, seal, shows),
         Trim::Sun => sun::seal(d, room, seal, shows),
+        Trim::Leaves => leaves::seal(d, seal, shows),
     }
 }
 

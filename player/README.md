@@ -1103,8 +1103,9 @@ Where the song's beat grid is unsure they run freely, off the beat.
 
 The game comes in a **theme**: the settings' row Karaoke theme, its
 value opening a list of the themes to choose from, Classic (the default),
-Halloween, Winter, Spring or Summer (`karaoke_theme` in the settings
-file, `"classic"`, `"halloween"`, `"winter"`, `"spring"` or `"summer"`, a
+Halloween, Winter, Spring, Summer or Fall (`karaoke_theme` in the settings
+file, `"classic"`, `"halloween"`, `"winter"`, `"spring"`, `"summer"` or
+`"fall"`, a
 theme's name before read as it: `"spooky"` is Halloween; `theme.rs`). A
 change is in force from the
 next frame, mid-song too: the colours, the looks, the fog and the grade
@@ -1184,7 +1185,19 @@ leaves growing in at the sheet's corners. The pops are a
 ukulele plucked, the clinks shells and a marimba, the chimes a steel
 pan, the register ice cubes into a glass and a steel pan rolled, the
 choir a doo-wop "ooh", a streak lost a steel pan sliding down, and the
-announcer a laid-back beach radio's host.
+announcer a laid-back beach radio's host. **Fall** is
+autumn: the tiers in rust, mustard, burgundy, olive and copper; leaves
+drifting and tumbling down over the backdrop in three layers, their
+paler backs flipping round, through a low sun's warm haze, under a warm,
+faded grade; the fire crimson to deep amber; the marquee's bulbs amber
+paper lanterns glowing round their candles; the coins a harvest of
+acorns, chestnuts and golden leaves tumbling; crows crossing at the top,
+flapping a while and then gliding, a warm rim of the low sun on them;
+the diploma's border copper, a wreath of autumn leaves round a medal's
+seal. The pops are a wooden knock and a crunch of
+leaves, the clinks acorns dropping on wood, the chimes a kalimba, the
+register a handbell, the choir a warm hummed chord, a streak lost a
+branch creaking, and a warm radio DJ calls the tiers.
 The light blooms (the GPU draws it
 apart, at high range, blurs it and tone maps it over the frame). Along the bottom the song's progress shows
 each phrase sung in its tier's colour, a mark a phrase popping as its

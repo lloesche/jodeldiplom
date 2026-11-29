@@ -349,7 +349,9 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
                     | Look::Butterfly
                     | Look::Dressed(..)
                     | Look::BeachBall
-                    | Look::BeachGlow => continue,
+                    | Look::BeachGlow
+                    | Look::Crow
+                    | Look::CrowGlow => continue,
                 };
                 if sp.alpha > 0.3 {
                     *count += 1;

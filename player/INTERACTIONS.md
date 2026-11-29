@@ -1278,7 +1278,11 @@ really found, as its workers tell it: never a progress they did not tell.
   coins, rings of neon tube pink and teal in turn with a tube along the row
   lit as the chase runs, a sunset's fire, a sun stamped on the seal and
   palm leaves on the diploma's corners, a ukulele, shells and a marimba,
-  steel pans, ice in a glass, a doo-wop "ooh" and a beach radio's host.
+  steel pans, ice in a glass, a doo-wop "ooh" and a beach radio's host;
+  Fall autumn: leaves drifting down through a low sun's haze, crows
+  crossing at the top, acorns, chestnuts and golden leaves for coins,
+  amber lanterns, a diploma bordered in copper with a wreath of leaves,
+  wood, a kalimba, a handbell, a hummed chord and a warm radio DJ.
   Everything that has a
   colour, a look or a sound reads the theme in force now, so a change is
   the next frame's, mid-song too: the tiers' colours and the count-in's
@@ -1289,7 +1293,7 @@ really found, as its workers tell it: never a progress they did not tell.
   throughout (Halloween's fog), an effect it draws in another's place, as
   strong as that one would be (Winter's frost for the fire on the line
   sung), its own shader drawn into the backdrop before its look reads it,
-  where it has one (Classic's spotlights, Winter's snow, Summer's sun;
+  where it has one (Classic's spotlights, Winter's snow, Summer's sun, Fall's leaves;
   in the mode, never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
   holds every theme's): no new synth, nothing told it, nothing allocated
   on the mixer thread; the conductor plays the new theme's from then on,
@@ -1361,6 +1365,15 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_neon_ring_is_lit_pink_and_teal_in_turn` (`gui::fx::neon`)
   - `a_summer_diploma_has_a_sun_and_palms_on_its_corners`
     (`gui::stage::result::trim`)
+  - `fall_is_its_own` (`theme`)
+  - `the_leaves_drift_down_and_tumble`, `a_warm_haze_glows_round_the_low_sun`,
+    `leaves_are_scattered_over_the_screen` (`gui::backdrop::leaves`)
+  - `the_crows_cross_the_screen_one_way`, `the_wings_flap_then_glide`
+    (`gui::fx::crows`)
+  - `the_harvest_moves_as_the_coins_a_third_of_each` (`gui::fx::harvest`)
+  - `a_lantern_glows_amber_round_its_candle` (`gui::fx::lanterns`)
+  - `a_wreath_of_leaves_rings_the_seal_open_at_the_top`,
+    `fall_s_diploma_is_copper_with_a_leaf_wreath` (`gui::stage::result::trim`)
   - `the_theme_compared_is_chosen_from_the_header_s_list` (synth_tab)
   - `a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing`
     (conductor)

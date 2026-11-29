@@ -1,7 +1,8 @@
 //! What comes down while the singing is at the top, as the theme has it
 //! ([`crate::theme::Theme::flight`]): angels, ghosts ([`super::angels`]),
-//! disco balls ([`super::disco`]), butterflies ([`super::butterflies`]) or
-//! beach balls ([`super::beach`]), a flight each while ([`flight`]), drawn
+//! disco balls ([`super::disco`]), butterflies ([`super::butterflies`]),
+//! beach balls ([`super::beach`]) or crows ([`super::crows`]), a flight
+//! each while ([`flight`]), drawn
 //! as its row of [`ROWS`] says. A flight comes as soon as the singing is to
 //! be at the top (its glow's aim, not yet its eased strength), then one
 //! every [`EVERY`]; sought back before the last, the next comes at once.
@@ -20,7 +21,7 @@
 //! A new flight is a row of [`ROWS`] and its motions (with which figure
 //! each of their quads is of: [`crate::gui::particles::Motion::figure_of`]).
 
-use super::{angels, beach, butterflies, disco, At, Layer, Live, Out, Slot, Spec};
+use super::{angels, beach, butterflies, crows, disco, At, Layer, Live, Out, Slot, Spec};
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL, MOTIONS, REST};
 use crate::gui::sparks::{rand, TAU};
 use crate::theme::Flight;
@@ -72,7 +73,7 @@ pub struct Row {
 }
 
 /// Every flight's row, in [`Flight::ALL`]'s order.
-pub const ROWS: [Row; 5] = [
+pub const ROWS: [Row; 6] = [
     Row {
         flight: Flight::Angels,
         kind: Kind::Angels,
@@ -107,6 +108,13 @@ pub const ROWS: [Row; 5] = [
         body: Some(Kind::BeachBodies),
         glow: beach::SUN,
         figures: beach::figures,
+    },
+    Row {
+        flight: Flight::Crows,
+        kind: Kind::Crows,
+        body: None,
+        glow: crows::GLOW,
+        figures: crows::figures,
     },
 ];
 
@@ -291,7 +299,14 @@ pub const GLITTER_LIFE: f32 = 6.0;
 const _: () = {
     let mut i = 0;
     while i < ROWS.len() {
-        assert!(GLITTER_LIFE <= MOTIONS[ROWS[i].kind as usize].life);
+        let life = MOTIONS[ROWS[i].kind as usize].life;
+        assert!(GLITTER_LIFE <= life);
+        if let Some(body) = ROWS[i].body {
+            assert!(
+                MOTIONS[body as usize].life == life,
+                "a body lasts as its light"
+            );
+        }
         i += 1;
     }
 };

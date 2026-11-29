@@ -34,13 +34,19 @@
 //! corner and heat shimmering low over the backdrop, beach balls bouncing
 //! in, seashells and starfish for coins, neon tubes for bulbs, a sunset's
 //! fire, a sun stamped on the diploma and palm leaves on its corners, and a
-//! ukulele, steel pans and a doo-wop "ooh". The theme is a setting
+//! ukulele, steel pans and a doo-wop "ooh".
+//! [`FALL`] is autumn: leaves drifting down through a low sun's warm haze,
+//! crows crossing at the top, acorns, chestnuts and golden leaves for
+//! coins, amber lanterns for bulbs, a leaf wreath and a copper border on
+//! the diploma, and wood, a kalimba, a handbell, a hummed chord and a warm
+//! radio voice. The theme is a setting
 //! ([`crate::config::Config::karaoke_theme`]: a name it was saved under
 //! before, [`Theme::formerly`], reads as it); everything reads it as the
 //! theme in force now ([`crate::core::State::theme`]), so a change is the
 //! next frame's, its sounds' patches told the conductor's synth as it
 //! plays.
 mod classic;
+mod fall;
 mod halloween;
 mod spring;
 mod summer;
@@ -56,6 +62,7 @@ use crate::sfx::conductor::{self, Atom};
 use crate::tiers::Tier;
 
 pub use classic::CLASSIC;
+pub use fall::FALL;
 pub use halloween::HALLOWEEN;
 pub use spring::SPRING;
 pub use summer::SUMMER;
@@ -147,6 +154,9 @@ pub enum BulbShape {
     /// Rings of neon tube, pink and teal in turn, a tube along the row
     /// between them lit as the chase runs ([`crate::gui::fx::neon`]).
     Neon,
+    /// An amber paper lantern under a bronze cap
+    /// ([`crate::gui::fx::lanterns`]).
+    Lantern,
 }
 
 impl BulbShape {
@@ -222,6 +232,9 @@ pub enum Trim {
     /// Palm leaves on its corners and a sun stamped on the seal, wearing
     /// sunglasses (the diploma's trims' `sun`).
     Sun,
+    /// A wreath of autumn leaves round the seal (the diploma's trims'
+    /// `leaves`: `gui::stage::result::trim`).
+    Leaves,
 }
 
 /// What comes down while the singing is at the top: how it is drawn is
@@ -242,16 +255,20 @@ pub enum Flight {
     /// Beach balls bouncing in across the screen, spinning as they roll,
     /// squashing as they land ([`crate::gui::fx::beach`]).
     BeachBalls,
+    /// Crows crossing the screen, flapping their wings and gliding
+    /// ([`crate::gui::fx::crows`]).
+    Crows,
 }
 
 impl Flight {
     /// Every flight, in its order (its row's).
-    pub const ALL: [Flight; 5] = [
+    pub const ALL: [Flight; 6] = [
         Flight::Angels,
         Flight::Ghosts,
         Flight::DiscoBalls,
         Flight::Butterflies,
         Flight::BeachBalls,
+        Flight::Crows,
     ];
 }
 
@@ -334,7 +351,7 @@ pub struct Theme {
 }
 
 /// The themes, the first the default.
-pub static THEMES: [&Theme; 5] = [&CLASSIC, &HALLOWEEN, &WINTER, &SPRING, &SUMMER];
+pub static THEMES: [&Theme; 6] = [&CLASSIC, &HALLOWEEN, &WINTER, &SPRING, &SUMMER, &FALL];
 
 impl Theme {
     /// The game as made, every theme's base (`..Theme::PLAIN`): the tiers
@@ -735,6 +752,57 @@ mod tests {
                 assert_ne!(SUMMER.patch(a), other.patch(a), "{} {a:?}", other.name);
             }
         }
+    }
+
+    /// Fall looks and sounds its own: every tier its own colour, its own
+    /// accent, the fire crimson to amber (never green or blue), amber
+    /// lanterns, the harvest for coins (its leaves in golds), crows, a warm
+    /// faded grade, its leaves over the backdrop, nothing held, a copper
+    /// border and a leaf wreath on the diploma (the seal the medal's own),
+    /// and its own sounds for every moment the table names, none another
+    /// theme's.
+    #[test]
+    fn fall_is_its_own() {
+        for t in Tier::ALL {
+            assert_ne!(FALL.color(t), t.spec().color, "{}", t.name());
+        }
+        assert_ne!(FALL.accent(), CLASSIC.accent());
+        assert_ne!(FALL.fire, CLASSIC.fire);
+        assert!(FALL.fire.0.iter().all(|c| c[0] >= c[1] && c[1] >= c[2]));
+        let dressed = (FALL.bulb, FALL.coins.dress.name, FALL.flight);
+        assert_eq!(dressed, (BulbShape::Lantern, "harvest", Flight::Crows));
+        let golds = FALL.coins.colors.expect("its leaves' golds");
+        assert!(golds.iter().all(|c| c[0] > c[2] && c[1] > c[2]));
+        let g = FALL.grade;
+        assert!(g.amount > 0.0 && g.amount < 0.7 && g.tint[0] > g.tint[2]);
+        assert!(FALL
+            .shader
+            .is_some_and(|s| *s == crate::gui::backdrop::leaves::SHADER));
+        assert!(FALL.always.is_empty() && FALL.look.is_none() && FALL.instead.is_empty());
+        let copper = |c: (Rgb, Rgb)| c.0[0] > c.0[1] && c.0[1] > c.0[2];
+        assert!(FALL.diploma.wax.is_none(), "the medal's metal");
+        assert!(FALL.diploma.border.is_some_and(copper));
+        assert_eq!(FALL.diploma.trim, Trim::Leaves);
+        for a in [
+            Atom::Pop,
+            Atom::PopBody,
+            Atom::CoinA,
+            Atom::Glint,
+            Atom::Chime,
+            Atom::Ching,
+            Atom::Choir,
+            Atom::Wah,
+            Atom::Singer,
+        ] {
+            assert!(FALL.sounds.iter().any(|(b, _)| *b == a), "{a:?}");
+            for other in THEMES.iter().filter(|t| t.name != FALL.name) {
+                assert_ne!(FALL.patch(a), other.patch(a), "{} {a:?}", other.name);
+            }
+        }
+        assert_eq!(
+            BulbShape::of_uniform(FALL.uniform().bulb),
+            BulbShape::Lantern
+        );
     }
 
     /// The uniform lies where the shaders read it: every field a whole

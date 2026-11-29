@@ -241,7 +241,7 @@ pub struct Shaped {
 /// Every shape of bulb, by its code (`shape as usize`: held by
 /// `every_shape_is_the_line_of_its_code`): a new shape is a line here and
 /// a module of its own ([`super::jack`], [`super::lights`],
-/// [`super::buds`], [`super::neon`]); the shader
+/// [`super::buds`], [`super::neon`], [`super::lanterns`]); the shader
 /// draws the theme's alone (one branch on the theme's uniform:
 /// `bulbs_one`, `bulbs_row`).
 pub const SHAPES: &[Shaped] = &[
@@ -286,6 +286,13 @@ pub const SHAPES: &[Shaped] = &[
             cpu: super::neon::row,
         }),
     },
+    Shaped {
+        shape: BulbShape::Lantern,
+        wgsl: super::lanterns::wgsl,
+        call: "lantern_one(b, pal)",
+        one: super::lanterns::one,
+        row: None,
+    },
 ];
 
 /// How `shape` is drawn: its line of [`SHAPES`].
@@ -318,6 +325,21 @@ pub fn socketed(q: (f32, f32), r: f32, glowing: f32, pal: &Palette, col: [f32; 3
     Light {
         over,
         glow: pal.glow.map(|c| c * g),
+    }
+}
+
+/// `light` with something solid over it (a jack-o'-lantern's stalk, a
+/// lantern's cap), `cover` of it, in `rgb`; its glow as it was.
+pub fn capped(light: Light, cover: f32, rgb: [f32; 3]) -> Light {
+    let Light { over, glow } = light;
+    Light {
+        over: [
+            rgb[0] * cover + over[0] * (1.0 - cover),
+            rgb[1] * cover + over[1] * (1.0 - cover),
+            rgb[2] * cover + over[2] * (1.0 - cover),
+            cover + over[3] * (1.0 - cover),
+        ],
+        glow,
     }
 }
 
@@ -591,6 +613,14 @@ fn bulbs_socketed(q: vec2<f32>, r: f32, glowing: f32, pal: array<vec4<f32>, BULB
     let x = max(dd - r * 0.5, 0.0) / (r * 1.3);
     let fade = clamp(1.0 - dd / (r * BULBS_REACH), 0.0, 1.0);
     o.glow = pal[1].rgb * (glowing * BULBS_GLOW * exp(-x * x) * fade * fade);
+    return o;
+}
+
+// `l` with something solid over it (a stalk, a cap), `cover` of it, in
+// `rgb`: as `capped`.
+fn bulbs_capped(l: BulbsLight, cover: f32, rgb: vec3<f32>) -> BulbsLight {
+    var o = l;
+    o.over = vec4<f32>(rgb * cover + l.over.rgb * (1.0 - cover), cover + l.over.a * (1.0 - cover));
     return o;
 }
 

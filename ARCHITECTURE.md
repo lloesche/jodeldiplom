@@ -427,7 +427,7 @@ name means in the standard words, and where it is.
 | sync | latency calibration: clicks played, the singer's answers timed | `player/src/core/sync`, `player/src/sync.rs` |
 | take | a recording of a song sung, kept for tuning the game | `player/src/store/keep.rs` |
 | tap | a read-only hook on each buffer the device takes | `output/src/tap.rs` |
-| theme | a skin: tier colours, effect looks and sound patches overridden by key (Classic, Halloween, Winter, Summer) | `player/src/theme.rs` |
+| theme | a skin: tier colours, effect looks and sound patches overridden by key (Classic, Halloween, Winter, Spring, Summer, Fall) | `player/src/theme.rs` |
 | tier | a phrase's rating grade (Good, Great, Awesome, Amazing, Diva) | `player/src/tiers.rs` |
 | verdict | the song's medal or the words in its place | `player/src/core/karaoke/result/verdict.rs` |
 | vote | beat-tracker ensemble: the grid the candidates agree on, and the agreement as confidence | `rhythm/src/vote.rs` |

@@ -6,7 +6,9 @@
 use super::confetti;
 use super::shards;
 use super::{burst, scored, Kind, Look, Spray, Sprite, ALL, DRAW_SPARKLE, SCORED_LIFE};
-use crate::gui::fx::{angels, beach, butterflies, coins, disco, flight, jackpot, slam, step_up};
+use crate::gui::fx::{
+    angels, beach, butterflies, coins, crows, disco, flight, jackpot, slam, step_up,
+};
 use crate::view::bubbles::BURST;
 
 /// How a kind of burst moves: how long it lasts, quad `q` of a burst
@@ -171,6 +173,19 @@ pub const LOOKS: &[Drawing] = &[
         reach: "vec2<f32>(max(half.x, half.y) * 2.4) + vec2<f32>(3.0)",
         draw: "draw_beachglow",
         wgsl: beach::DRAW_GLOW,
+    },
+    Drawing {
+        look: Look::Crow,
+        reach: "abs(half) * 1.2 + vec2<f32>(3.0)",
+        draw: "draw_crow",
+        wgsl: crows::DRAW_CROW,
+    },
+    Drawing {
+        look: Look::CrowGlow,
+        // Its glow reaches past its wings.
+        reach: "abs(half) * 1.45 + vec2<f32>(3.0)",
+        draw: "draw_crowglow",
+        wgsl: crows::DRAW_CROW_GLOW,
     },
 ];
 
@@ -487,6 +502,18 @@ pub const MOTIONS: &[Motion] = &[
                 120.0,
                 77,
             ),
+        ],
+    },
+    Motion {
+        kind: Kind::Crows,
+        figure_of: Some(crows::FIGURE_OF),
+        life: crows::CROW_LIFE,
+        quad: crows::crows,
+        call: "crows(at, rgb, size, seed, q, age)",
+        wgsl: Some(crows::wgsl),
+        probes: &[
+            probe(Kind::Crows, (800.0, -90.0), (720.0, 675.0), 90.0, 4245),
+            probe(Kind::Crows, (1512.0, -120.0), (1360.0, 1473.0), 120.0, 78),
         ],
     },
 ];

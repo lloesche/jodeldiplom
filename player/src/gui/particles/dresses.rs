@@ -19,7 +19,7 @@
 //! with the motions (`crate::gui::shader_check`, a probe a dress).
 
 use super::{Look, Sprite, LOOKS};
-use crate::gui::fx::{eggs, ornaments, shells};
+use crate::gui::fx::{eggs, harvest, ornaments, shells};
 use crate::gui::sparks::rand;
 use crate::gui::stage::palette::Rgb;
 
@@ -61,7 +61,13 @@ pub static PLAIN: Dress = Dress {
 };
 
 /// Every dress, by its code: a new dress is a line here.
-pub static DRESSES: [&Dress; 4] = [&PLAIN, &ornaments::DRESS, &eggs::DRESS, &shells::DRESS];
+pub static DRESSES: [&Dress; 5] = [
+    &PLAIN,
+    &ornaments::DRESS,
+    &eggs::DRESS,
+    &shells::DRESS,
+    &harvest::DRESS,
+];
 
 impl Dress {
     /// Its line in [`DRESSES`], as a spray says it ([`super::Spray::dress`]).

@@ -8,10 +8,11 @@
 //! silent one (nothing scored), each at moments of its reveal; in Karaoke
 //! mode's own fonts (as the player embeds them), the stage drawn offscreen
 //! and the frames saved as PNGs into `OUT_DIR` (`<run>-<seconds>.png`,
-//! written whole).
+//! written whole). `--theme NAME`: the diploma dressed in that theme
+//! ([`jodeldiplom::theme`]; classic by default).
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example result_frames -- OUT_DIR [W H] [--at SECONDS ...]
+//! cargo run --release -p jodeldiplom --example result_frames -- OUT_DIR [W H] [--at SECONDS ...] [--theme NAME]
 //! ```
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use jodeldiplom::core::singing::Singing;
 use jodeldiplom::gui::backdrop::{Cue, Shows, Visualiser};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
+use jodeldiplom::theme::Theme;
 use jodeldiplom::view::karaoke::{plain_lines, KaraokePicture, Next, ResultShown};
 
 #[path = "../tests/common/sung.rs"]
@@ -182,11 +184,16 @@ fn main() {
         .iter()
         .skip_while(|a| *a != "--at")
         .skip(1)
+        .take_while(|a| !a.starts_with("--"))
         .filter_map(|a| a.parse().ok())
         .collect();
     if wanted.is_empty() {
         wanted = LOOKS.to_vec();
     }
+    let theme = (args.iter().skip_while(|a| *a != "--theme").nth(1))
+        .map_or(&jodeldiplom::theme::CLASSIC, |name| {
+            Theme::named(name).unwrap_or_else(|| panic!("no theme named {name:?}"))
+        });
     let mut gpu = Offscreen::new(false).expect("a GPU");
     for (id, (name, result, art)) in (1..).zip(runs()) {
         let next = "Take On Me";
@@ -232,7 +239,10 @@ fn main() {
                 }),
             };
             let area = (0.0, 0.0, w as f32, h as f32);
-            let song = Song::new(&singing, Vec::new(), None);
+            let song = Song {
+                theme,
+                ..Song::new(&singing, Vec::new(), None)
+            };
             let frame = stage.scene((&song, false), &picture, area, (0.0, 0.0), &tint);
             let frame = frame.expect("a result");
             gpu.set_stage(Some(&frame), w as u32, h as u32);

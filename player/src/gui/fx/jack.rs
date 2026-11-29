@@ -8,7 +8,7 @@
 //! held to it with the bulbs' ([`super::bulbs::REFERENCE`], whose samples
 //! are in every theme's dress).
 
-use super::bulbs::{socketed, spec, BulbAt, Light};
+use super::bulbs::{capped, socketed, spec, BulbAt, Light};
 use super::helpers::{mix3, smoothstep};
 use crate::theme::Palette;
 use jodel_looks::math::{round_box, v2};
@@ -56,21 +56,11 @@ pub fn one(b: &BulbAt, pal: &Palette) -> Light {
     let lit = glowing.min(1.0);
     let sp = spec(q, r) * 0.6;
     let col = face(q, r, lit).map(|c| c + sp);
-    let Light { over, glow } = socketed(q, r, glowing, pal, col);
-    let st = stalk(q, r);
-    Light {
-        over: [
-            STALK[0] * st + over[0] * (1.0 - st),
-            STALK[1] * st + over[1] * (1.0 - st),
-            STALK[2] * st + over[2] * (1.0 - st),
-            st + over[3] * (1.0 - st),
-        ],
-        glow,
-    }
+    capped(socketed(q, r, glowing, pal, col), stalk(q, r), STALK)
 }
 
 /// [`one`] in WGSL (`jack_one`), for the bulbs' shader (which gives it
-/// `BulbAt`, `BulbsLight`, `bulbs_spec`, `bulbs_socketed` and
+/// `BulbAt`, `BulbsLight`, `bulbs_spec`, `bulbs_socketed`, `bulbs_capped` and
 /// `round_box`).
 pub fn wgsl() -> String {
     let colors = [SKIN_DARK, SKIN, EMBERS, CANDLE, STALK]
@@ -105,16 +95,9 @@ fn jack_stalk(q: vec2<f32>, r: f32) -> f32 {
 }
 
 fn jack_one(b: BulbAt, pal: array<vec4<f32>, BULB_COLORS>) -> BulbsLight {
-    var o: BulbsLight;
     let q = b.q;
     let r = b.r;
-    let glowing = b.glowing;
-    let lit = min(glowing, 1.0);
-    let col = jack_face(q, r, lit) + vec3<f32>(bulbs_spec(q, r) * 0.6);
-    let s = bulbs_socketed(q, r, glowing, pal, col);
-    let st = jack_stalk(q, r);
-    o.over = vec4<f32>(JACK_COLORS[4] * st + s.over.rgb * (1.0 - st), st + s.over.a * (1.0 - st));
-    o.glow = s.glow;
-    return o;
+    let col = jack_face(q, r, min(b.glowing, 1.0)) + vec3<f32>(bulbs_spec(q, r) * 0.6);
+    return bulbs_capped(bulbs_socketed(q, r, b.glowing, pal, col), jack_stalk(q, r), JACK_COLORS[4]);
 }
 ";

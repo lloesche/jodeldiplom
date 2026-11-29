@@ -130,7 +130,7 @@ one or more ways:
   sung: the rainbow, the lyrics on fire, frosted;
 - **bursts:** a record for the particles' pass, worked out in its vertex
   shader: the step-up, the jackpot, the flight at the top (angels,
-  ghosts, disco balls, beach balls: figure by figure behind the stage, the window
+  ghosts, disco balls, beach balls, crows: figure by figure behind the stage, the window
   pass's `flights` step, or in front of it, `fx::flight::Flights`), the
   coins;
 - **big words** over everything, lettered from the stage's atlas: the
@@ -143,12 +143,12 @@ one or more ways:
 | Jackpot | `jackpot.rs` | coins and stars from the meter and the phrase's mark |
 | Glow | `glow.rs` | a warm glow round the lane, pulsing on the beat (light) |
 | Flames | `flames.rs` | flames along the lane's edges (light); they set the bulbs on fire |
-| Flight | `flight.rs` | the theme's flight down the screen while at the top, figure by figure (an angel, a ball, with what it throws) behind the stage (under the lane, the bubbles and the lyrics, over the backdrop: the window pass's `flights` step) or in front of it (`flight::Flights`, the same for every theme: decided as the flight comes, kept for the figure's life, at most a third of the figures on the screen in front, round down); over the stage besides only its glitter, at most `flight::GLITTER_SPARKLES` small, faint, short-lived sparkles (the cap the `GLITTER_` constants), falling, light: angels or ghosts (`angels.rs`, light, any of them may be in front), or disco balls (`disco.rs`: three mirror balls on their wires and the spots they cast, their glints and thin rays thrown from their surface light; only the one hanging high over the top words may be in front), or butterflies (`butterflies.rs`: four fluttering across, solid wings over what is under them, a soft halo off their edges and their pollen light; only the first may be in front, the last in and the first gone, flying a high band over the top words), or beach balls (`beach.rs`: the balls over what is under them, the sun's light off their surface and the sparkles they kick up landing light; only the first may be in front, bouncing high, its floor over the top words, the others from the middle down) |
+| Flight | `flight.rs` | the theme's flight down the screen while at the top, figure by figure (an angel, a ball, with what it throws) behind the stage (under the lane, the bubbles and the lyrics, over the backdrop: the window pass's `flights` step) or in front of it (`flight::Flights`, the same for every theme: decided as the flight comes, kept for the figure's life, at most a third of the figures on the screen in front, round down); over the stage besides only its glitter, at most `flight::GLITTER_SPARKLES` small, faint, short-lived sparkles (the cap the `GLITTER_` constants), falling, light: angels or ghosts (`angels.rs`, light, any of them may be in front), or disco balls (`disco.rs`: three mirror balls on their wires and the spots they cast, their glints and thin rays thrown from their surface light; only the one hanging high over the top words may be in front), or butterflies (`butterflies.rs`: four fluttering across, solid wings over what is under them, a soft halo off their edges and their pollen light; only the first may be in front, the last in and the first gone, flying a high band over the top words), or beach balls (`beach.rs`: the balls over what is under them, the sun's light off their surface and the sparkles they kick up landing light; only the first may be in front, bouncing high, its floor over the top words, the others from the middle down), or crows (`crows.rs`: black, flapping and gliding across, a warm rim of the sun on them, its glow round them light; any of them may be in front) |
 | EdgeFire | `edge_fire.rs` | the screen's edges on fire (a screen pass) |
-| Bulbs | `bulbs.rs` | marquee bulbs round the lane, chasing on the beat (a screen pass), each the theme's shape: a bulb, a jack-o'-lantern (`jack.rs`), a Christmas light on its wire (`lights.rs`), a flower bud opening as it is lit (`buds.rs`) |
+| Bulbs | `bulbs.rs` | marquee bulbs round the lane, chasing on the beat (a screen pass), each the theme's shape: a bulb, a jack-o'-lantern (`jack.rs`), a Christmas light on its wire (`lights.rs`), a flower bud opening as it is lit (`buds.rs`), an amber paper lantern (`lanterns.rs`) |
 | LyricFire | `lyric_fire.rs` | the line sung on fire (a lyric treatment) |
 | LyricFrost | `lyric_frost.rs` | the line frosted (a lyric treatment; in Winter in the fire's place) |
-| Fountain, Rain, Flick | `coins.rs` | coins from the playhead, down the whole screen, out of each word hit; in Winter glass ornaments and snowflakes (`ornaments.rs`), in Spring pastel eggs and blossoms (`eggs.rs`), in Summer seashells and starfish (`shells.rs`) |
+| Fountain, Rain, Flick | `coins.rs` | coins from the playhead, down the whole screen, out of each word hit; in Winter glass ornaments and snowflakes (`ornaments.rs`), in Spring pastel eggs and blossoms (`eggs.rs`), in Summer seashells and starfish (`shells.rs`), in Fall acorns, chestnuts and golden leaves (`harvest.rs`) |
 | Slam | `slam.rs` | the tier's name or the multiplier slammed down behind the playhead |
 | Fog | `fog.rs` | fog creeping in at the screen's edges, eyes blinking in it (a screen pass; held by a theme, no row lists it) |
 
@@ -290,7 +290,7 @@ patch) it may leave out, and that is as the tier's row or the palette has
 it; how it dresses the effects it always says. Everything that has a
 colour, a dress or a patch a theme may change reads it through the theme
 in force; the setting `karaoke_theme` in the settings file picks it
-(`"classic"`, the default, `"halloween"`, `"winter"`, `"spring"` or `"summer"`; a name a theme had before,
+(`"classic"`, the default, `"halloween"`, `"winter"`, `"spring"`, `"summer"` or `"fall"`; a name a theme had before,
 in its `formerly`, reads as it: `"spooky"` is Halloween), chosen in the
 window from the settings' list (and compared on the Synth tab from its
 header's).
@@ -302,7 +302,7 @@ header's).
 | `fire` | the fire's colours (`Ramp`: the screen's edges, the lane's flames, the line sung) | the shaders' `theme.fire` |
 | `bulbs`, `bulb` | the marquee's bulbs' colours (`Palette`) and what a bulb is (`BulbShape`: a bulb, a jack-o'-lantern, a Christmas light, a flower bud, a neon ring) | the shaders' `theme.bulbs`, `theme.bulb` |
 | `coins` | the coins (`Coins`): the colours they come in (none: gold) and their dress (`particles::Dress`: what each coin is drawn as, moving as coins do) | `fx::coins::dressed` |
-| `flight` | what comes down at the top (`Flight`: angels, ghosts, disco balls, butterflies, beach balls; how it is drawn its row of `fx::flight::ROWS`: its burst's kind, its body, its glow, its figures; only how it looks: where its figures are drawn is `fx::flight::Flights`'s for every theme) | `fx::flight` |
+| `flight` | what comes down at the top (`Flight`: angels, ghosts, disco balls, butterflies, beach balls, crows; how it is drawn its row of `fx::flight::ROWS`: its burst's kind, its body, its glow, its figures; only how it looks: where its figures are drawn is `fx::flight::Flights`'s for every theme) | `fx::flight` |
 | `sounds` | the synth's patch for one of the sounds' atoms | `Theme::patch` |
 | `always` | effects held throughout, whatever the singing (screen passes only) | `Theme::holds` |
 | `shader` | its own shader over the backdrop, drawn into it before its look (in the mode, not on the Shader tab; none: none) | `gui::backdrop::theme_shader` |
@@ -414,6 +414,25 @@ theme.
   ice cubes dropped into a glass, the soda fizzing and a steel pan
   rolled, the choir a doo-wop "ooh", a streak lost a steel pan sliding
   down, and the announcer a laid-back beach radio's host.
+- **Fall** (`theme/fall.rs`) is autumn. The tiers are rust, mustard,
+  burgundy, olive and copper, the count-in amber. Its shader over the
+  backdrop is leaves (`gui::backdrop::leaves`): three layers of them
+  drifting down, turning and flipping as they fall (their backs paler),
+  swaying in a light wind, the far ones small and hazy, the near ones
+  large and soft; a low sun's warm haze in the lower right lights them
+  through, a little brighter on the beat. The grade is warm and faded.
+  The fire burns crimson to deep amber. The marquee's bulbs are amber
+  paper lanterns under bronze caps (`fx::lanterns`, a line of the
+  bulbs' shapes), the coins the harvest, acorns, chestnuts and golden
+  leaves tumbling, a third each (`fx::harvest`, a dress), the flight
+  crows (`fx::crows`: four a flight crossing all one way, each flapping
+  a while and gliding on its wings held up, any of them in front by the
+  shared rule). The diploma's border is copper, a wreath of autumn leaves
+  round a medal's seal (the trim `Leaves`; the wax the medal's metal). The pops
+  are a wooden knock and a crunch of leaves, the clinks acorns dropping
+  on wood, the chimes a kalimba, the register a handbell, the choir a
+  warm hummed chord, a streak lost a branch creaking, and the announcer a
+  warm radio DJ.
 
 A theme that needs a dress an effect cannot wear yet adds it to `Theme`
 as a typed field (and to its uniform where the shaders read it), every
@@ -480,7 +499,7 @@ theme adds lines and modules, never edits another theme's:
   `RowAt` (how far from the row's line, where along it in bulbs, how lit
   the nearest bulbs are, their radius). The shader picks the theme's
   shape with one branch on the uniform, so only that shape's code runs.
-  New bulbs: a module (as `fx/jack.rs`, `fx/lights.rs`), a variant and a
+  New bulbs: a module (as `fx/jack.rs`, `fx/lights.rs`, `fx/lanterns.rs`), a variant and a
   line; the palette's colours are the shape's to use (`socketed` draws
   the round socket a bulb sits in).
 - **Diploma trims** (`gui::stage::result::trim`): a `Trim` variant and a
@@ -500,11 +519,7 @@ theme adds lines and modules, never edits another theme's:
   for every flight: a row says only which figures may be in front, and
   one that may should stay high (as the disco ball and the first
   butterfly do), off the lane's middle and the lyrics. New flights: a
-  module (as `fx/butterflies.rs`), a variant, a `Kind`, its `Look`s and
+  module (as `fx/butterflies.rs`, `fx/crows.rs`), a variant, a `Kind`, its `Look`s and
   the lines.
 - **A theme's shader** over the backdrop (`Theme::shader`, above) and the
   effects it draws in another's place (`Theme::instead`) are fields.
-
-## Not built yet
-
-Fall is to come.

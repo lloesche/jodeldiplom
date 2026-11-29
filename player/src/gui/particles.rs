@@ -101,6 +101,9 @@ pub enum Kind {
     /// The same flight's bodies, drawn before its light: the balls
     /// themselves, bouncing and spinning ([`super::fx::beach::bodies`]).
     BeachBodies,
+    /// A flight of crows, each with the low sun's glow round it, Fall's
+    /// ([`super::fx::crows::crows`]).
+    Crows,
 }
 
 impl Kind {
@@ -262,6 +265,10 @@ pub enum Look {
     BeachBall,
     /// The sun's light off a beach ball, from its surface out: light.
     BeachGlow,
+    /// A crow, its wings where its turn says: over.
+    Crow,
+    /// The low sun's glow round a crow: light.
+    CrowGlow,
     /// A look of a dress ([`DRESSES`]): the dress's line, the look's place
     /// among its looks; drawn as the dress says ([`Worn`]).
     Dressed(u8, u8),

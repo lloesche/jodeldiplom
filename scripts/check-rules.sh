@@ -8,6 +8,8 @@
 #   in random bytes;
 # - every text file is stored with LF line endings (in the index: as it
 #   is committed);
+# - no smoothstep in a shader (or the Rust writing one) has its numeric
+#   edges reversed (undefined in WGSL);
 # - no tracked .wgsl shader writes one lane of a vector by index (Apple's
 #   GPUs may write the whole vector back: gpu/README.md, "Rules for
 #   kernels"); the GPU probe's deliberately racy kernels are made as
@@ -86,6 +88,29 @@ case $? in
 0)
     printf '%s\n' "$hits"
     fail "the shader lines above write one lane of a vector (write f32s whole)"
+    ;;
+1) ;;
+*) fail "git grep failed" ;;
+esac
+
+echo "== Smoothstep edges"
+# `smoothstep(e0, e1, x)` with its edges reversed (the first not below the
+# second): undefined in WGSL (Metal gives garbage). A falling edge is
+# `1.0 - smoothstep(lo, hi, x)`. Shaders are .wgsl files and the WGSL the
+# Rust writes; their processor references follow suit. Only edges written
+# as plain numbers are checked: one worked out (`r, r * 0.85`) is not seen
+# here (docs/todo.md lists those left in the looks' passes).
+found=$(g grep -n -o -E \
+    'smoothstep\([[:space:]]*-?[0-9]+\.?[0-9]*[[:space:]]*,[[:space:]]*-?[0-9]+\.?[0-9]*[[:space:]]*,' \
+    -- '*.rs' '*.wgsl')
+case $? in
+0)
+    hits=$(printf '%s\n' "$found" |
+        awk -F'[(,]' '{ if ($(NF - 2) + 0 >= $(NF - 1) + 0) print }')
+    if [ -n "$hits" ]; then
+        printf '%s\n' "$hits"
+        fail "the smoothsteps above have their edges reversed (write 1.0 - smoothstep(lo, hi, x))"
+    fi
     ;;
 1) ;;
 *) fail "git grep failed" ;;

@@ -37,6 +37,7 @@
 
 pub mod gpu;
 pub mod ground;
+pub mod leaves;
 pub mod look;
 pub mod music;
 pub mod petals;

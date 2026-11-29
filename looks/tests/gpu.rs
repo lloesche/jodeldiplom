@@ -17,7 +17,7 @@ const CHECK_SRC: &str = r"
 fn lk_src(uv: vec2<f32>) -> vec3<f32> {
     let a = 0.5 + 0.5 * sin(vec3<f32>(7.1 * uv.x + 2.3 * uv.y, 5.3 * uv.y - 3.1 * uv.x + 1.0, 9.7 * uv.x * uv.y + 2.0));
     let d = length(uv - vec2<f32>(0.55, 0.45));
-    return mix(a, vec3<f32>(0.95, 0.9, 0.8), smoothstep(0.205, 0.2, d));
+    return mix(a, vec3<f32>(0.95, 0.9, 0.8), 1.0 - smoothstep(0.2, 0.205, d));
 }
 fn lk_prev(uv: vec2<f32>) -> vec3<f32> {
     return 0.5 + 0.5 * cos(vec3<f32>(4.3 * uv.x - 1.7 * uv.y, 3.9 * uv.y + 2.2 * uv.x, 6.1 * uv.x + 0.5));
@@ -39,7 +39,7 @@ impl Src for CheckSrc {
         jodel_looks::math::mix3(
             a,
             v3(0.95, 0.9, 0.8),
-            jodel_looks::math::smoothstep(0.205, 0.2, d),
+            1.0 - jodel_looks::math::smoothstep(0.2, 0.205, d),
         )
     }
 
