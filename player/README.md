@@ -1187,7 +1187,14 @@ known, its lyrics, over the song's story with the game on (where stories
 are made), else (plain lyrics karaoke, the notes on or not, or a machine
 that makes no stories) over the song's cover blurred heavily under a
 dark layer, still, with no look over it; switching the game mid-song
-cuts to the other.
+cuts to the other. While the mode waits for Start or Next (entering it,
+a song held after another's end, the result screen), the game on or
+off, the window shows the cover of the song Start or Next plays, sharp
+and still, never the song before's story or cover (a song paused
+mid-song keeps its story for Resume). As that song starts, the backdrop
+fades from its cover through black to its story's first scene (or, the
+game off, its blurred cover; without a story yet, the plain ground): a
+quarter second down, a quarter second up, eased.
 
 The game's backdrop is the song's story (`work::scenes`): a picture a
 scene, each with its span in the song, cut in on the bars, each filling

@@ -16,7 +16,8 @@ use super::fx::Music;
 use crate::gui::stage::gpu::StageFrame;
 
 /// Karaoke mode's ground: its backdrop over the whole window, read
-/// smoothly (it is drawn at a share of the window's size).
+/// smoothly (it is drawn at a share of the window's size), as bright as
+/// its frame has it (the blend's constant: [`BackdropFrame::bright`]).
 const GROUND: &str = r"
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var soft: sampler;
@@ -53,6 +54,11 @@ pub(super) struct Painter {
     ground: wgpu::RenderPipeline,
     ground_layout: wgpu::BindGroupLayout,
     ground_bind: Option<wgpu::BindGroup>,
+    /// What the ground's pixels are multiplied by, in the frame's light
+    /// ([`BackdropFrame::bright`]: through black from a cover).
+    ground_light: f64,
+    /// Whether the frame takes linear light (an sRGB format).
+    linear: bool,
     size: (u32, u32),
     /// The stage, drawn over the ground, and its bursts over that.
     stage: crate::gui::stage::gpu::StagePass,
@@ -134,6 +140,8 @@ impl Painter {
             ground,
             ground_layout,
             ground_bind: None,
+            ground_light: 1.0,
+            linear: format.is_srgb(),
             size: (1, 1),
             stage,
             particles,
@@ -159,6 +167,13 @@ impl Painter {
     /// window ([`backdrop_share`] of [`BackdropFrame::picture`]).
     fn set_backdrop(&mut self, frame: Option<&BackdropFrame>, size: (u32, u32)) {
         let share = frame.map_or(1.0, |f| backdrop_share(f.picture(size)));
+        // As bright to the eye in linear light as in the frame's own.
+        let bright = f64::from(frame.map_or(1.0, |f| f.bright.clamp(0.0, 1.0)));
+        self.ground_light = if self.linear {
+            bright.powf(2.2)
+        } else {
+            bright
+        };
         self.size = size;
         let drawn = |side: u32| ((side as f32 * share).round() as u32).max(1);
         let size = (drawn(size.0), drawn(size.1));
@@ -220,7 +235,14 @@ impl Painter {
     const PARTS: [Part; 6] = [
         ("ground", |p, pass| {
             if let (Some(bind), true) = (&p.ground_bind, p.backdrop.shows()) {
+                let light = p.ground_light;
                 pass.set_pipeline(&p.ground);
+                pass.set_blend_constant(wgpu::Color {
+                    r: light,
+                    g: light,
+                    b: light,
+                    a: 1.0,
+                });
                 pass.set_bind_group(0, bind, &[]);
                 pass.draw(0..3, 0..1);
             }
@@ -325,7 +347,8 @@ fn begin<'e>(
 }
 
 /// Karaoke mode's ground's pipeline ([`GROUND`]) for frames of `format`,
-/// and the layout of what it reads.
+/// its colour multiplied by the blend's constant, and the layout of what
+/// it reads.
 fn ground_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
@@ -378,7 +401,14 @@ fn ground_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Constant,
+                        dst_factor: wgpu::BlendFactor::Zero,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::REPLACE,
+                }),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

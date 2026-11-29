@@ -1102,7 +1102,16 @@ really found, as its workers tell it: never a progress they did not tell.
   story's models, no scenes' models, no data folder: the game is played
   then all the same), the song's cover blurred heavily, dark and still,
   fills the window, no look over it. Switched mid-song, the next frame
-  cuts to the other.
+  cuts to the other. While the mode waits for Start or Next (entering
+  it, a song held after another's end, the result screen; Next pressed,
+  until its song is heard), the game on or off, the backdrop is the
+  cover of the song Start or Next plays, sharp and still, no look over
+  it (none yet: the plain ground), never the song before's story or
+  cover; a song paused mid-song keeps its story for Resume. As that song
+  starts, the backdrop fades from its cover through black to what shows
+  for it then (its first scene, the plain ground without its story yet,
+  the blurred cover with the game off): 500 ms, half down, half up,
+  eased.
   The game and the notes (`p` on the tab, `karaoke_notes`) set its
   sounds. The
   game's live sounds (the pops, the clinks, the
@@ -1114,6 +1123,12 @@ really found, as its workers tell it: never a progress they did not tell.
   - `plain_karaoke_has_the_blur_alone_and_the_game_its_story`
     (`gui::backdrop`)
   - `the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab`
+    (`gui::backdrop`)
+  - `waiting_for_start_shows_the_held_song_s_cover_not_the_story_before`
+    (`gui::backdrop`)
+  - `the_song_starting_fades_from_its_cover_through_black`
+    (`gui::backdrop`)
+  - `the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without`
     (`gui::backdrop`)
   - `the_game_is_silent_with_its_notes_hidden` (sfx)
 - **K25.** The game's sounds follow the sung song's loudness as the

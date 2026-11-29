@@ -12,15 +12,19 @@
 //! blurred cover ([`looks`], [`Shows::looked_over`]). The text needs
 //! nothing of it: the lane has its glass, the bubbles their dark bodies
 //! and the lyrics their dark outline. The game switched mid-song cuts from
-//! one to the other. The Shader tab shows the song's story's scenes as the
-//! mode does wherever the song has them (the game on or off); without
+//! one to the other. While the mode waits to start a song, the game on or
+//! off, that song's cover shows sharp and still ([`Shows::Waiting`]), and
+//! as it starts the backdrop fades from it through black ([`FADE`]) to
+//! what shows for it then. The Shader tab shows the song's story's scenes
+//! as the mode does wherever the song has them (the game on or off); without
 //! them its cover, sharp and still, else a built-in picture
 //! ([`Shows::of`]): always a picture for the look to act on.
 //!
 //! [`Visualiser`] is the processor's side, frame by frame: the ground (the
 //! blurred cover without the game; with it the plain dark gradient the
 //! scenes cover once the song's story is there; the Shader tab's sharp
-//! picture), the story as shown (cut on the song's analysis), the music
+//! picture; the cover of the song waited for, sharp), the fade out of
+//! that cover, the story as shown (cut on the song's analysis), the music
 //! felt, the scene's numbers for the shader and the look's
 //! ([`BackdropFrame`]). [`gpu`] draws it at its share of the window's
 //! size. The stage's widget ([`super::stage_view`]) draws it as Karaoke
@@ -46,8 +50,9 @@ use crate::work::picture::Swatch;
 
 /// What the backdrop shows: the song's cover blurred alone, filling the
 /// window (none: the gradient); the song's story's scenes (none yet: the
-/// plain dark gradient); or, on the Shader tab, the song's cover sharp
-/// and still (none: the built-in picture).
+/// plain dark gradient); on the Shader tab, the song's cover sharp and
+/// still (none: the built-in picture); or, while the mode waits to start
+/// a song, that song's cover sharp and still (none: the gradient).
 #[derive(Clone, Debug)]
 pub enum Shows {
     /// The blurred cover.
@@ -56,6 +61,10 @@ pub enum Shows {
     Story(Option<Arc<scenes::Showing>>),
     /// The cover sharp and still.
     Still(Option<Art>),
+    /// The cover of the song the mode waits to start, sharp and still
+    /// ([`crate::core::karaoke::awaited`]); once it starts, the backdrop
+    /// fades from it through black to what shows then ([`FADE`]).
+    Waiting(Option<Art>),
 }
 
 impl Default for Shows {
@@ -65,21 +74,27 @@ impl Default for Shows {
 }
 
 impl Shows {
-    /// What the backdrop shows for `state`, with the song's `story` as
-    /// shown (none: it has none, or `scenes` are not wanted:
-    /// [`crate::core::karaoke::scenes_shown`]) and its cover `art`. On the
-    /// Shader tab the story where the song has one, else its cover sharp
-    /// and still, else the built-in picture: never the dark ground. In the
-    /// mode the story where it shows it (the plain ground till it comes),
-    /// else the blurred cover.
+    /// What the backdrop shows for `state`, with the song heard's `story`
+    /// as shown (none: it has none, or `scenes` are not wanted:
+    /// [`crate::core::karaoke::scenes_shown`]), its cover `art`, and the
+    /// cover of the song the mode waits to start (`awaited`: never another
+    /// song's). On the Shader tab the story where the song has one, else
+    /// its cover sharp and still, else the built-in picture: never the
+    /// dark ground. In the mode, while it waits to start a song (the game
+    /// on or off: [`crate::core::karaoke::awaited`]), that song's cover
+    /// sharp and still, never the song before's story or cover; else the
+    /// story where it shows it (the plain ground till it comes), else the
+    /// blurred cover. A song paused mid-song keeps its story.
     pub fn of(
         state: &crate::core::State,
         scenes: bool,
         story: Option<Arc<scenes::Showing>>,
-        art: Option<&Art>,
+        (art, awaited): (Option<&Art>, Option<&Art>),
     ) -> Shows {
         if crate::core::shader_tab::shows(state) {
             story.map_or_else(|| Shows::Still(art.cloned()), |s| Shows::Story(Some(s)))
+        } else if crate::core::karaoke::awaited(state).is_some() {
+            Shows::Waiting(awaited.cloned())
         } else if scenes {
             Shows::Story(story)
         } else {
@@ -88,18 +103,19 @@ impl Shows {
     }
 
     /// Whether the song's look draws over it: over the story's scenes and
-    /// the Shader tab's picture, never over the blurred cover (plain
-    /// karaoke's backdrop is the cover as it is, blurred, dark and still).
+    /// the Shader tab's picture, never over a cover in the mode (plain
+    /// karaoke's backdrop is the cover as it is, blurred, dark and still;
+    /// the song waited for shows its cover as it is).
     pub fn looked_over(&self) -> bool {
-        !matches!(self, Shows::Blur(_))
+        !matches!(self, Shows::Blur(_) | Shows::Waiting(_))
     }
 
     /// What its ground is made of.
     fn source(&self) -> Source {
         match self {
             Shows::Blur(Some(art)) => Source::Blurred(art.id),
-            Shows::Blur(None) | Shows::Story(_) => Source::Gradient,
-            Shows::Still(Some(art)) => Source::Cover(art.id),
+            Shows::Blur(None) | Shows::Story(_) | Shows::Waiting(None) => Source::Gradient,
+            Shows::Still(Some(art)) | Shows::Waiting(Some(art)) => Source::Cover(art.id),
             Shows::Still(None) => Source::BuiltIn,
         }
     }
@@ -108,8 +124,9 @@ impl Shows {
     fn ground(&self, window: (u32, u32)) -> RgbImage {
         match self {
             Shows::Blur(art) => ground::small(art.as_ref(), window),
-            Shows::Story(_) => ground::small(None, window),
+            Shows::Story(_) | Shows::Waiting(None) => ground::small(None, window),
             Shows::Still(art) => ground::still(art.as_ref(), window),
+            Shows::Waiting(Some(art)) => ground::still(Some(art), window),
         }
     }
 }
@@ -158,8 +175,14 @@ pub struct Cue {
     pub signals: jodel_looks::Signals,
 }
 
+/// How long the backdrop takes from the cover of the song waited for to
+/// what shows once it starts, seconds: the first half down to black, the
+/// second up from it, each eased.
+pub const FADE: f32 = 0.5;
+
 /// A frame of the backdrop: the ground, the story's scene showing instead
-/// (none: the ground), and the song's look over it (none: none).
+/// (none: the ground), and the song's look over it (none: none), as
+/// bright as the fade has it.
 #[derive(Clone, Debug)]
 pub struct BackdropFrame {
     /// The ground.
@@ -172,6 +195,8 @@ pub struct BackdropFrame {
     /// set live over them: [`song_look::Looks::hear`]), what the look and
     /// the effects move by.
     pub signals: jodel_looks::Signals,
+    /// How bright it is drawn: 1 as it is, 0 black ([`FADE`]).
+    pub bright: f32,
 }
 
 impl BackdropFrame {
@@ -204,15 +229,23 @@ pub struct Visualiser {
     looks: song_look::Looks,
     /// The song's story as shown (while it shows), cut on its analysis.
     showing: Option<Arc<scenes::Showing>>,
+    /// The ground of the song waited for's cover, while it shows
+    /// ([`Shows::Waiting`]).
+    waited: Option<Ground>,
+    /// The fade out of that cover once its song starts: the cover's
+    /// ground, and the seconds since ([`FADE`]).
+    fade: Option<(Ground, f32)>,
 }
 
 impl Visualiser {
     /// Whether its frames change by themselves (music or not): what the
-    /// music lit still settling under a story's scenes, or the look's
-    /// strength being found or eased to. While paused, the frames go on
-    /// until it is still.
+    /// music lit still settling under a story's scenes, the look's
+    /// strength being found or eased to, or the fade from a cover under
+    /// way. While paused, the frames go on until it is still.
     pub fn moving(&self) -> bool {
-        self.looks.settling() || self.showing.is_some() && !self.feel.settled()
+        self.looks.settling()
+            || self.fade.is_some()
+            || self.showing.is_some() && !self.feel.settled()
     }
 
     /// The song's picture `art` made small, as the look's strength is
@@ -263,7 +296,8 @@ impl Visualiser {
         } else {
             None
         };
-        let shows = Shows::of(state, scenes, self.showing.clone(), app.art());
+        let covers = (app.art(), app.awaited_art());
+        let shows = Shows::of(state, scenes, self.showing.clone(), covers);
         let look = if shows.looked_over() {
             (self.looks).cue(state, (app.art(), &song_heard), (heard, dt), window)
         } else {
@@ -313,12 +347,15 @@ impl Visualiser {
     /// `dt` seconds on with `cue`, in a `window` of pixels: the frame. The
     /// ground is the cover blurred where that shows, the cover sharp (or
     /// the built-in picture) where that does, else the gradient, under the
-    /// story's scene where one shows.
+    /// story's scene where one shows. The first cue after the cover of a
+    /// song waited for fades from it through black ([`FADE`]): the cover
+    /// going dark over the first half, then what shows now coming up from
+    /// black.
     pub fn step(&mut self, cue: &Cue, window: (u32, u32), dt: f32) -> BackdropFrame {
         let dt = dt.clamp(0.0, 0.1);
         let story = match &cue.shows {
             Shows::Story(story) => story.as_ref(),
-            Shows::Blur(_) | Shows::Still(_) => None,
+            Shows::Blur(_) | Shows::Still(_) | Shows::Waiting(_) => None,
         };
         let of = (cue.shows.source(), window);
         let ground = match self.ground.take() {
@@ -329,16 +366,52 @@ impl Visualiser {
             },
         };
         self.ground = Some(ground.clone());
+        if matches!(cue.shows, Shows::Waiting(_)) {
+            self.waited = Some(ground.clone());
+            self.fade = None;
+        } else if let Some(cover) = self.waited.take() {
+            self.fade = Some((cover, 0.0));
+        }
         let felt = self.feel.step(&cue.heard, dt);
         let scene = story.and_then(|s| s.frame(cue.at, &felt, window, cue.grade));
         let palette =
             (scene.as_ref()).map_or(jodel_looks::PALETTE, |s| song_look::palette_of(s.palette()));
         let look = (cue.look.as_ref()).map(|l| self.looks.frame(l, window, (dt, palette)));
-        BackdropFrame {
+        let frame = BackdropFrame {
             ground,
             scene,
             look,
             signals: cue.signals,
+            bright: 1.0,
+        };
+        self.faded(frame, dt)
+    }
+
+    /// `frame` as the fade from a cover has it `dt` seconds on: over the
+    /// first half of [`FADE`] the cover alone going dark, over the second
+    /// `frame` coming up from black, after it `frame` as it is.
+    fn faded(&mut self, frame: BackdropFrame, dt: f32) -> BackdropFrame {
+        let Some((cover, t)) = &mut self.fade else {
+            return frame;
+        };
+        *t += dt;
+        let half = FADE / 2.0;
+        if *t >= FADE {
+            self.fade = None;
+            frame
+        } else if *t < half {
+            BackdropFrame {
+                ground: cover.clone(),
+                scene: None,
+                look: None,
+                bright: scenes::ease(1.0 - *t / half),
+                ..frame
+            }
+        } else {
+            BackdropFrame {
+                bright: scenes::ease((*t - half) / half),
+                ..frame
+            }
         }
     }
 }

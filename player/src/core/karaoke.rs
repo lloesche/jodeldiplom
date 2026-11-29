@@ -301,6 +301,25 @@ pub fn waiting(state: &State) -> bool {
     in_mode(state) && !counting && (state.playing.state != PlayState::Playing || k.held.is_some())
 }
 
+/// The song the mode waits to start from its start, while its cover shows
+/// behind the stage: the one Start or Next plays while the mode waits for
+/// it ([`waiting`]: entering the mode, a song held after another's end,
+/// the result screen), and the one Next started until it is heard (the
+/// engine still opening it). None while a song plays or counts in, and for
+/// a song paused mid-song (Resume goes on with it, its story still shown).
+pub fn awaited(state: &State) -> Option<usize> {
+    let k = &state.karaoke;
+    if !in_mode(state) {
+        return None;
+    }
+    if let Some(countdown) = k.countdown {
+        let heard = state.playing.track.as_ref().map(|t| t.index);
+        return (heard != Some(countdown.index)).then_some(countdown.index);
+    }
+    let resumes = state.playing.state == PlayState::Paused && k.held.is_none();
+    song_index(state).filter(|_| waiting(state) && !resumes)
+}
+
 /// Whether the seek bar does nothing now: in the mode, while a song is held
 /// for Next or counting in (its silence before it, or a paused song's
 /// count before it goes on).

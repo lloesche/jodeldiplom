@@ -144,12 +144,173 @@ fn shown_on(
     state
 }
 
-/// What the backdrop shows for `state`, with the song's `story` (where
-/// its scenes are wanted) and cover `art`, as the frame picks it.
+/// What the backdrop shows for `state`, with the song heard's `story`
+/// (where its scenes are wanted) and cover `art`, as the frame picks it
+/// (no song waited for).
 fn shows_for(state: &crate::core::State, story: Option<&Arc<Showing>>, art: Option<&Art>) -> Shows {
+    waiting_for(state, story, (art, None))
+}
+
+/// [`shows_for`] with the cover of the song the mode waits to start
+/// (`covers`: the song heard's, the one waited for's).
+fn waiting_for(
+    state: &crate::core::State,
+    story: Option<&Arc<Showing>>,
+    covers: (Option<&Art>, Option<&Art>),
+) -> Shows {
     let scenes = crate::core::karaoke::scenes_shown(state);
     let story = story.filter(|_| scenes).cloned();
-    Shows::of(state, scenes, story, art)
+    Shows::of(state, scenes, story, covers)
+}
+
+/// The mode, the game on or off (`game`), with a queue of two songs, the
+/// second held for Next after the first (whose story and cover are still
+/// the app's), the engine still stopping the first.
+fn held_second(game: bool) -> crate::core::State {
+    use crate::core::{Screen, Side};
+    let mut state = shown_on(Screen::Karaoke, Side::Browser, game);
+    state.queue.paths = vec!["/music/a.flac".into(), "/music/b.flac".into()];
+    state.playing.state = jodel_playback::PlayState::Playing;
+    state.karaoke.held = Some(1);
+    state
+}
+
+/// Where the choice is made: while the mode waits for Start or Next (a
+/// song held after another's end, or entering the mode, the game on or
+/// off; Next pressed until its song is heard) it shows the held song's
+/// cover sharp and still, no look over it, never the song before's story
+/// or blurred cover (none yet: the plain ground). Once that song plays,
+/// its story (the game on) or the blurred cover (off); a song paused
+/// mid-song keeps its story for Resume.
+#[test]
+fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
+    let before = story([[200, 40, 40], [200, 40, 40]]);
+    let (old, held) = (
+        art([200, 40, 40]),
+        Art {
+            id: 8,
+            ..art([40, 200, 40])
+        },
+    );
+    let covers = (Some(&old), Some(&held));
+    for game in [true, false] {
+        let mut state = held_second(game);
+        let waits = waiting_for(&state, Some(&before), covers);
+        assert!(
+            matches!(waits, Shows::Waiting(Some(ref a)) if a.id == held.id),
+            "{waits:?}"
+        );
+        assert!(!waits.looked_over(), "the cover as it is");
+        assert_eq!(waits.source(), Source::Cover(held.id), "sharp, not blurred");
+        let coming = waiting_for(&state, Some(&before), (Some(&old), None));
+        assert!(matches!(coming, Shows::Waiting(None)), "{coming:?}");
+        assert_eq!(coming.source(), Source::Gradient);
+        // Stopped, nothing heard: the mode just entered.
+        state.playing.state = jodel_playback::PlayState::Stopped;
+        let entered = waiting_for(&state, Some(&before), covers);
+        assert!(matches!(entered, Shows::Waiting(Some(_))), "{entered:?}");
+        // Next pressed: its count-in under way, the song not heard yet.
+        state.karaoke.held = None;
+        state.karaoke.countdown = Some(crate::core::karaoke::Countdown {
+            index: 1,
+            beat: 1.0,
+            on: 3.0,
+            title: 0.0,
+        });
+        let next = waiting_for(&state, Some(&before), covers);
+        assert!(matches!(next, Shows::Waiting(Some(_))), "{next:?}");
+        // It plays: its story, or the blurred cover.
+        state.karaoke.countdown = None;
+        state.playing.state = jodel_playback::PlayState::Playing;
+        let plays = waiting_for(&state, Some(&before), covers);
+        if game {
+            assert!(matches!(plays, Shows::Story(Some(_))), "{plays:?}");
+        } else {
+            assert!(matches!(plays, Shows::Blur(Some(ref a)) if a.id == old.id));
+        }
+        // Paused mid-song: Resume goes on with it, its story kept.
+        state.playing.state = jodel_playback::PlayState::Paused;
+        let paused = waiting_for(&state, Some(&before), covers);
+        if game {
+            assert!(matches!(paused, Shows::Story(Some(_))), "{paused:?}");
+        } else {
+            assert!(matches!(paused, Shows::Blur(Some(_))), "{paused:?}");
+        }
+    }
+}
+
+/// The held song starting: the backdrop goes from its cover to its first
+/// scene through black over [`FADE`], eased: the cover alone going dark
+/// over the first half, black at the middle, the scene coming up from
+/// black over the second, the scene as it is at the end. Without a story
+/// (yet) the same fade to the plain ground; the game off, to the blurred
+/// cover.
+#[test]
+fn the_song_starting_fades_from_its_cover_through_black() {
+    let s = story([[40, 40, 200], [40, 40, 200]]);
+    let green = Art {
+        id: 8,
+        ..art([40, 200, 40])
+    };
+    let waiting = Cue {
+        shows: Shows::Waiting(Some(green.clone())),
+        at: 15.0,
+        ..Cue::default()
+    };
+    let frames = |to: &Cue| {
+        let mut v = Visualiser::default();
+        let still = v.step(&waiting, WINDOW, DT);
+        assert_eq!(
+            (still.ground.of.0, still.bright),
+            (Source::Cover(green.id), 1.0)
+        );
+        assert!(still.scene.is_none() && still.look.is_none());
+        let steps = (FADE / DT).round() as usize + 1;
+        (0..steps)
+            .map(|_| v.step(to, WINDOW, DT))
+            .collect::<Vec<_>>()
+    };
+    let half = (FADE / DT / 2.0).round() as usize;
+    for to in [
+        cue(Some(&s), 15.0),
+        cue(None, 15.0),
+        blurred(&art([200, 40, 40])),
+    ] {
+        let f = frames(&to);
+        let last = f.len() - 1;
+        // Down: the cover, darker frame by frame.
+        assert!(f[..half - 1]
+            .iter()
+            .all(|f| f.ground.of.0 == Source::Cover(green.id)));
+        assert!(f[..half - 1].iter().all(|f| f.scene.is_none()));
+        assert!(f[..half].windows(2).all(|w| w[1].bright < w[0].bright));
+        assert!(f[0].bright > 0.9, "{}", f[0].bright);
+        // Black at the middle.
+        assert!(f[half - 1].bright < 0.01, "{}", f[half - 1].bright);
+        // Up: what shows now, brighter frame by frame, as it is at the end.
+        assert!(f[half + 1..last]
+            .windows(2)
+            .all(|w| w[1].bright > w[0].bright));
+        assert!(f[half + 1..]
+            .iter()
+            .all(|f| f.ground.of.0 != Source::Cover(green.id)));
+        assert_eq!(f[last].bright, 1.0);
+        assert_eq!(
+            f[last].scene.is_some(),
+            matches!(to.shows, Shows::Story(Some(_)))
+        );
+    }
+    let f = frames(&cue(Some(&s), 15.0));
+    assert_eq!(f[f.len() - 1].scene.as_ref().expect("a scene").drawn.0, 0);
+    // The fade moves by itself, and is done once over.
+    let mut v = Visualiser::default();
+    v.step(&waiting, WINDOW, DT);
+    v.step(&cue(Some(&s), 15.0), WINDOW, DT);
+    assert!(v.moving());
+    for _ in 0..40 {
+        v.step(&cue(Some(&s), 15.0), WINDOW, DT);
+    }
+    assert!(!v.moving());
 }
 
 /// Where the choice is made: the mode with the game off shows the cover
@@ -307,6 +468,26 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     };
     let [r, g, b] = rgb(shown(Some(&v.step(&still, (w, h), DT)))[middle]);
     assert!(r > 200 && g < 60 && b < 60, "{:?}", [r, g, b]);
+    // A song waited for: its cover sharp; once it starts, black at the
+    // fade's middle, its scene at the end.
+    let waiting = Cue {
+        shows: Shows::Waiting(Some(Art {
+            id: 8,
+            ..art([40, 220, 40])
+        })),
+        ..Cue::default()
+    };
+    let [r, g, b] = rgb(shown(Some(&v.step(&waiting, (w, h), DT)))[middle]);
+    assert!(g > 200 && r < 60 && b < 60, "{:?}", [r, g, b]);
+    let half = (FADE / DT / 2.0).round() as usize;
+    let mut fading = (0..).map(|_| v.step(&cue(Some(&s), 15.0), (w, h), DT));
+    let middle_frame = fading.nth(half - 1).expect("a frame");
+    let dark = rgb(shown(Some(&middle_frame))[middle]);
+    assert!(dark.iter().all(|&c| c < 4), "{dark:?}");
+    let end = fading.nth(half + 1).expect("a frame");
+    assert_eq!(end.bright, 1.0);
+    let [r, g, b] = rgb(shown(Some(&end))[middle]);
+    assert!(b > 2 * g && b > 2 * r && b > 60, "{:?}", [r, g, b]);
     let gone = shown(None);
     assert_eq!(gone[middle] & 0x00ff_ffff, 0);
 }

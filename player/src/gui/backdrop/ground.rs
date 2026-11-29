@@ -6,7 +6,8 @@
 //! the story's scenes ([`super::Shows::Story`]). The Shader tab's ground,
 //! where the song has no story's scenes, is its cover sharp and still,
 //! else a built-in picture, cropped to the screen's shape ([`still`],
-//! [`super::Shows::Still`]).
+//! [`super::Shows::Still`]); the mode's while it waits to start a song,
+//! that song's cover so ([`super::Shows::Waiting`]).
 
 use image::imageops::{self, FilterType};
 use image::RgbImage;

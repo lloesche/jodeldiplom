@@ -15,7 +15,8 @@ use crate::work::outbox::Notify;
 /// A decoded cover with an id that changes when the cover does.
 #[derive(Clone, Debug)]
 pub struct Art {
-    /// Changes with every new cover (for caches).
+    /// Changes with every new cover, one of its own across all the
+    /// workers (for caches: [`fresh_id`]).
     pub id: u64,
     /// The pixels.
     pub image: Arc<RgbImage>,
@@ -30,6 +31,15 @@ pub fn identity(cover: &Cover) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     cover.data.hash(&mut h);
     h.finish()
+}
+
+/// The covers' ids given out so far, across all the workers.
+static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// An id no cover had before: two workers' covers are never taken for one
+/// another.
+fn fresh_id() -> u64 {
+    IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
 /// Which cover an [`ArtWorker`] was asked for last.
@@ -49,7 +59,7 @@ pub struct ArtWorker {
     wanted: Option<Wanted>,
     tx: Sender<(u64, Option<RgbImage>)>,
     rx: Receiver<(u64, Option<RgbImage>)>,
-    /// The id of the cover asked for last.
+    /// The id of the cover asked for last ([`fresh_id`]).
     next: u64,
     notify: Notify,
 }
@@ -98,7 +108,7 @@ impl ArtWorker {
             return;
         }
         self.art = None;
-        self.next += 1;
+        self.next = fresh_id();
         self.wanted = wanted;
         if self.wanted.is_none() {
             return;
@@ -129,7 +139,7 @@ impl ArtWorker {
 
     /// Sets the cover directly, or none (tests and screenshots).
     pub fn set(&mut self, image: Option<RgbImage>) {
-        self.next += 1;
+        self.next = fresh_id();
         self.wanted = None;
         self.art = image.map(|image| Art {
             id: self.next,
@@ -140,6 +150,13 @@ impl ArtWorker {
     /// The cover, once decoded.
     pub fn art(&self) -> Option<&Art> {
         self.art.as_ref()
+    }
+
+    /// The cover, once decoded, where it is the song's at `path`
+    /// ([`ArtWorker::want_song`]): never another song's.
+    pub fn art_of(&self, path: &Path) -> Option<&Art> {
+        let of = matches!(&self.wanted, Some(Wanted::Song(p)) if p == path);
+        self.art.as_ref().filter(|_| of)
     }
 }
 

@@ -206,6 +206,10 @@ pub struct App {
     /// The cover of the song whose preparation shows
     /// ([`crate::view::prep::shown_path`]).
     prep_art: ArtWorker,
+    /// The cover of the song Karaoke mode waits to start
+    /// ([`core::karaoke::awaited`]), read from its file: the backdrop
+    /// while it waits.
+    awaited_art: ArtWorker,
     /// The song playing's story, made ready for the backdrop
     /// ([`crate::work::scenes::PlayingStory`]): none without a data folder.
     playing_story: Option<crate::work::scenes::PlayingStory>,
@@ -422,6 +426,7 @@ impl App {
             search: None,
             spectrum: SpectrumGate::new(),
             prep_art: ArtWorker::new(options.notify.clone()),
+            awaited_art: ArtWorker::new(options.notify.clone()),
             playing_story,
             stories,
             started: options.clock.now(),
@@ -696,6 +701,12 @@ impl App {
         self.prep_art
             .want_song(crate::view::prep::shown_path(&self.state));
         any |= self.prep_art.pump();
+        // The cover of the song waited for, kept once it starts (its fade
+        // out of the backdrop has it already).
+        if let Some(path) = awaited_path(&self.state) {
+            self.awaited_art.want_song(Some(path));
+        }
+        any |= self.awaited_art.pump();
         any |= self.follow_story();
         let now = self.now_ms();
         // A tick every 250 ms, and one as soon as something is due (which
@@ -734,6 +745,13 @@ impl App {
     /// The cover of the song whose preparation shows, once decoded.
     pub fn prep_art(&self) -> Option<&Art> {
         self.prep_art.art()
+    }
+
+    /// The cover of the song Karaoke mode waits to start, once decoded
+    /// (none: it waits for none, or that song's cover is not here: never
+    /// another song's).
+    pub fn awaited_art(&self) -> Option<&Art> {
+        self.awaited_art.art_of(awaited_path(&self.state)?)
     }
 
     /// The track heard's story scenes, once ready, while the game's
@@ -861,6 +879,13 @@ impl Drop for App {
         }
         self.shutdown();
     }
+}
+
+/// The path of the song Karaoke mode waits to start
+/// ([`core::karaoke::awaited`]).
+fn awaited_path(state: &State) -> Option<&Path> {
+    let index = core::karaoke::awaited(state)?;
+    state.queue.paths.get(index).map(PathBuf::as_path)
 }
 
 /// The separator stem playback uses: the GPU's, set up on first use.
