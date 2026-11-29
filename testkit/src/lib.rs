@@ -46,9 +46,12 @@ pub struct TempDir(PathBuf);
 
 impl TempDir {
     /// A folder named after `tag`, this process and a count: tests running
-    /// at once never share one.
+    /// at once never share one. The first in a process clears what earlier
+    /// runs left behind ([`sweep`]).
     pub fn new(tag: &str) -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
+        static SWEPT: std::sync::Once = std::sync::Once::new();
+        SWEPT.call_once(|| sweep(&std::env::temp_dir(), std::time::SystemTime::now()));
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("jodel-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -59,6 +62,28 @@ impl TempDir {
     /// Where it is.
     pub fn path(&self) -> &Path {
         &self.0
+    }
+}
+
+/// How long a test's folder may stand before a later run takes it for one
+/// left behind: no test runs this long.
+const LEFT: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+/// Removes from `temp` the tests' folders ([`TempDir`]) older than
+/// [`LEFT`] at `now`: those of runs killed or crashed before their folders
+/// could go (thousands of them filled the temporary folder, 2026-11-29).
+fn sweep(temp: &Path, now: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(temp) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with("jodel-");
+        let old = (entry.metadata().and_then(|m| m.modified()).ok())
+            .and_then(|at| now.duration_since(at).ok())
+            .is_some_and(|age| age > LEFT);
+        if ours && old && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 
@@ -179,6 +204,21 @@ mod tests {
         drop(a);
         assert!(!kept.exists());
         assert!(b.is_dir());
+    }
+
+    /// A sweep takes the tests' folders older than [`LEFT`], never a
+    /// younger one or anything not a test's.
+    #[test]
+    fn a_folder_left_behind_goes_with_a_later_run() {
+        let temp = TempDir::new("kit-sweep");
+        let (left, other) = (temp.join("jodel-left-1-0"), temp.join("someone-else"));
+        std::fs::create_dir_all(left.join("inner")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        sweep(&temp, std::time::SystemTime::now());
+        assert!(left.is_dir(), "young: kept");
+        sweep(&temp, std::time::SystemTime::now() + LEFT * 2);
+        assert!(!left.exists(), "old: gone");
+        assert!(other.is_dir(), "not a test's: kept");
     }
 
     #[test]
