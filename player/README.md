@@ -1199,9 +1199,12 @@ that makes no stories) over the song's cover blurred heavily under a
 dark layer, still, with no look over it; switching the game mid-song
 cuts to the other. While the mode waits for Start or Next (entering it,
 a song held after another's end, the result screen), the game on or
-off, the window shows the cover of the song Start or Next plays, sharp
-and still, never the song before's story or cover (a song paused
-mid-song keeps its story for Resume). As that song starts, the backdrop
+off, the window shows the cover of the song Start or Next plays as an
+album cover: whole and sharp in the middle of the window, three quarters
+of its height, its corners slightly rounded and a soft shadow under it,
+over the same cover blurred and dark filling the window; never the song
+before's story or cover (a song paused mid-song keeps its story for
+Resume). As that song starts, the backdrop
 fades from its cover through black to its story's first scene (or, the
 game off, its blurred cover; without a story yet, the plain ground): a
 quarter second down, a quarter second up, eased.

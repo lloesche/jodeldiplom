@@ -1121,13 +1121,17 @@ really found, as its workers tell it: never a progress they did not tell.
   cuts to the other. While the mode waits for Start or Next (entering
   it, a song held after another's end, the result screen; Next pressed,
   until its song is heard), the game on or off, the backdrop is the
-  cover of the song Start or Next plays, sharp and still, no look over
-  it (none yet: the plain ground), never the song before's story or
-  cover; a song paused mid-song keeps its story for Resume. As that song
-  starts, the backdrop fades from its cover through black to what shows
-  for it then (its first scene, the plain ground without its story yet,
-  the blurred cover with the game off): 500 ms, half down, half up,
-  eased.
+  cover of the song Start or Next plays, as an album cover: whole (never
+  cropped, its shape kept), sharp (drawn at every pixel of the window),
+  still, in the middle of the window at three quarters of its height (at
+  most of its width), its corners slightly rounded, a soft shadow under
+  it, over that cover blurred heavily and dark filling the window; no
+  look over it (no cover yet: the plain ground), never the song before's
+  story or cover; a song paused mid-song keeps its story for Resume. As
+  that song starts, the backdrop fades from its framed cover through
+  black to what shows for it then (its first scene, the plain ground
+  without its story yet, the blurred cover with the game off): 500 ms,
+  half down, half up, eased.
   The game and the notes (`p` on the tab, `karaoke_notes`) set its
   sounds. The
   game's live sounds (the pops, the clinks, the

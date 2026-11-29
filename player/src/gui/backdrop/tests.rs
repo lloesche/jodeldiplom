@@ -178,10 +178,14 @@ fn held_second(game: bool) -> crate::core::State {
 /// Where the choice is made: while the mode waits for Start or Next (a
 /// song held after another's end, or entering the mode, the game on or
 /// off; Next pressed until its song is heard) it shows the held song's
-/// cover sharp and still, no look over it, never the song before's story
-/// or blurred cover (none yet: the plain ground). Once that song plays,
-/// its story (the game on) or the blurred cover (off); a song paused
-/// mid-song keeps its story for Resume.
+/// cover framed, no look over it, never the song before's story or
+/// blurred cover (none yet: the plain ground). Once that song plays, its
+/// story (the game on) or the blurred cover (off); a song paused mid-song
+/// keeps its story for Resume. The framed cover's ground is made at the
+/// window's size (drawn at every pixel of it): the cover whole, its shape
+/// kept, sharp, its sides where three quarters of the window's height put
+/// it in the middle, the blurred cover around it out to the window's
+/// corners.
 #[test]
 fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
     let before = story([[200, 40, 40], [200, 40, 40]]);
@@ -201,7 +205,11 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
             "{waits:?}"
         );
         assert!(!waits.looked_over(), "the cover as it is");
-        assert_eq!(waits.source(), Source::Cover(held.id), "sharp, not blurred");
+        assert_eq!(
+            waits.source(),
+            Source::Framed(held.id),
+            "framed, not blurred"
+        );
         let coming = waiting_for(&state, Some(&before), (Some(&old), None));
         assert!(matches!(coming, Shows::Waiting(None)), "{coming:?}");
         assert_eq!(coming.source(), Source::Gradient);
@@ -237,6 +245,70 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
             assert!(matches!(paused, Shows::Blur(Some(_))), "{paused:?}");
         }
     }
+    framed_whole_and_in_the_middle();
+}
+
+/// The framed cover's ground, for a cover whose red grows left to right
+/// and green top to bottom over a blue of 128 (blurred and shaded: under
+/// 70 everywhere).
+fn framed_whole_and_in_the_middle() {
+    let cover = Art {
+        id: 9,
+        image: Arc::new(RgbImage::from_fn(64, 64, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 4) as u8, 128])
+        })),
+    };
+    let waiting = Cue {
+        shows: Shows::Waiting(Some(cover.clone())),
+        ..Cue::default()
+    };
+    let f = Visualiser::default().step(&waiting, WINDOW, DT);
+    assert_eq!(f.ground.of, (Source::Framed(cover.id), WINDOW));
+    let image = &f.ground.image;
+    assert_eq!(image.dimensions(), WINDOW, "the window's size");
+    assert_eq!(
+        f.picture(WINDOW),
+        Some(((320.0, 180.0), WINDOW)),
+        "every pixel"
+    );
+    // 135 pixels square (three quarters of 180), in the middle.
+    let (x0, y0, side) = (92, 22, 135);
+    let at = |x: u32, y: u32| image.get_pixel(x, y).0;
+    let cover_s = |p: [u8; 3]| p[2].abs_diff(128) <= 2;
+    let blur = |p: [u8; 3]| p[2] < 70;
+    let (mx, my) = (x0 + side / 2, y0 + side / 2);
+    // The middle: the cover's, as it is.
+    let middle = at(mx, my);
+    assert!(cover_s(middle) && middle[0].abs_diff(126) < 6, "{middle:?}");
+    assert!(middle[1].abs_diff(126) < 6, "{middle:?}");
+    // Its sides on the expected pixels: the cover's own first and last
+    // columns and rows just inside (whole: its darkest and brightest
+    // red and green), the blur just outside.
+    let (left, right) = (at(x0, my), at(x0 + side - 1, my));
+    assert!(cover_s(left) && left[0] < 12, "{left:?}");
+    assert!(cover_s(right) && right[0] > 240, "{right:?}");
+    let (top, bottom) = (at(mx, y0), at(mx, y0 + side - 1));
+    assert!(cover_s(top) && top[1] < 12, "{top:?}");
+    assert!(cover_s(bottom) && bottom[1] > 240, "{bottom:?}");
+    for p in [
+        at(x0 - 1, my),
+        at(x0 + side, my),
+        at(mx, y0 - 1),
+        at(mx, y0 + side),
+    ] {
+        assert!(blur(p), "{p:?}");
+    }
+    // The window's corners: the blurred cover, shaded, as the game-off
+    // ground has it.
+    let small = ground::small(Some(&cover), WINDOW);
+    let (sw, sh) = small.dimensions();
+    let corners = [(0, 0), (319, 0), (0, 179), (319, 179)];
+    let small_corners = [(0, 0), (sw - 1, 0), (0, sh - 1), (sw - 1, sh - 1)];
+    for ((x, y), (sx, sy)) in corners.into_iter().zip(small_corners) {
+        let (p, s) = (at(x, y), small.get_pixel(sx, sy).0);
+        assert!(blur(p), "{p:?}");
+        assert!((0..3).all(|i| p[i].abs_diff(s[i]) < 8), "{p:?} {s:?}");
+    }
 }
 
 /// The held song starting: the backdrop goes from its cover to its first
@@ -262,7 +334,7 @@ fn the_song_starting_fades_from_its_cover_through_black() {
         let still = v.step(&waiting, WINDOW, DT);
         assert_eq!(
             (still.ground.of.0, still.bright),
-            (Source::Cover(green.id), 1.0)
+            (Source::Framed(green.id), 1.0)
         );
         assert!(still.scene.is_none() && still.look.is_none());
         let steps = (FADE / DT).round() as usize + 1;
@@ -281,7 +353,7 @@ fn the_song_starting_fades_from_its_cover_through_black() {
         // Down: the cover, darker frame by frame.
         assert!(f[..half - 1]
             .iter()
-            .all(|f| f.ground.of.0 == Source::Cover(green.id)));
+            .all(|f| f.ground.of.0 == Source::Framed(green.id)));
         assert!(f[..half - 1].iter().all(|f| f.scene.is_none()));
         assert!(f[..half].windows(2).all(|w| w[1].bright < w[0].bright));
         assert!(f[0].bright > 0.9, "{}", f[0].bright);
@@ -293,7 +365,7 @@ fn the_song_starting_fades_from_its_cover_through_black() {
             .all(|w| w[1].bright > w[0].bright));
         assert!(f[half + 1..]
             .iter()
-            .all(|f| f.ground.of.0 != Source::Cover(green.id)));
+            .all(|f| f.ground.of.0 != Source::Framed(green.id)));
         assert_eq!(f[last].bright, 1.0);
         assert_eq!(
             f[last].scene.is_some(),
@@ -435,7 +507,10 @@ fn the_look_takes_the_palette_of_the_scene_showing() {
 /// The GPU's frames: without the game the red cover blurred and dark; with
 /// it the plain ground (dark, not black) before the story, its blue scene
 /// once it is there; the Shader tab's red cover sharp, as bright as it
-/// is; black and nothing held once the backdrop is gone.
+/// is; a song waited for, its green cover framed sharp in the middle (its
+/// sides from one pixel to the next, the blurred cover dark out to the
+/// corners), then the fade through black to its scene; black and nothing
+/// held once the backdrop is gone.
 #[test]
 fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     let Ok(mut gpu) = crate::gui::present::Offscreen::new(false) else {
@@ -468,7 +543,8 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     };
     let [r, g, b] = rgb(shown(Some(&v.step(&still, (w, h), DT)))[middle]);
     assert!(r > 200 && g < 60 && b < 60, "{:?}", [r, g, b]);
-    // A song waited for: its cover sharp; once it starts, black at the
+    // A song waited for: its cover framed, 108 pixels square (three
+    // quarters of 144) in the middle, sharp; once it starts, black at the
     // fade's middle, its scene at the end.
     let waiting = Cue {
         shows: Shows::Waiting(Some(Art {
@@ -477,8 +553,26 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
         })),
         ..Cue::default()
     };
-    let [r, g, b] = rgb(shown(Some(&v.step(&waiting, (w, h), DT)))[middle]);
-    assert!(g > 200 && r < 60 && b < 60, "{:?}", [r, g, b]);
+    let framed = shown(Some(&v.step(&waiting, (w, h), DT)));
+    let at = |x: u32, y: u32| rgb(framed[(y * w + x) as usize]);
+    let cover = |[r, g, b]: [u32; 3]| g > 210 && r < 60 && b < 60;
+    let blur = |[r, g, b]: [u32; 3]| g < 120 && r < 40 && b < 40;
+    let (x0, y0, side) = (74, 18, 108);
+    let (mx, my) = (w / 2, h / 2);
+    assert!(cover(at(mx, my)), "{:?}", at(mx, my));
+    for (inside, outside) in [
+        ((x0, my), (x0 - 1, my)),
+        ((x0 + side - 1, my), (x0 + side, my)),
+        ((mx, y0), (mx, y0 - 1)),
+        ((mx, y0 + side - 1), (mx, y0 + side)),
+    ] {
+        let (i, o) = (at(inside.0, inside.1), at(outside.0, outside.1));
+        assert!(cover(i) && blur(o), "{inside:?} {i:?}, {outside:?} {o:?}");
+    }
+    for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+        let p = at(x, y);
+        assert!(blur(p) && p[1] > 60, "{p:?}");
+    }
     let half = (FADE / DT / 2.0).round() as usize;
     let mut fading = (0..).map(|_| v.step(&cue(Some(&s), 15.0), (w, h), DT));
     let middle_frame = fading.nth(half - 1).expect("a frame");

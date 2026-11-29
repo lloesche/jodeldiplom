@@ -13,8 +13,9 @@
 //! nothing of it: the lane has its glass, the bubbles their dark bodies
 //! and the lyrics their dark outline. The game switched mid-song cuts from
 //! one to the other. While the mode waits to start a song, the game on or
-//! off, that song's cover shows sharp and still ([`Shows::Waiting`]), and
-//! as it starts the backdrop fades from it through black ([`FADE`]) to
+//! off, that song's cover shows whole and sharp, framed in the middle of
+//! the window over itself blurred ([`Shows::Waiting`], [`ground::framed`]),
+//! and as it starts the backdrop fades from it through black ([`FADE`]) to
 //! what shows for it then. The Shader tab shows the song's story's scenes
 //! as the mode does wherever the song has them (the game on or off); without
 //! them its cover, sharp and still, else a built-in picture
@@ -23,7 +24,7 @@
 //! [`Visualiser`] is the processor's side, frame by frame: the ground (the
 //! blurred cover without the game; with it the plain dark gradient the
 //! scenes cover once the song's story is there; the Shader tab's sharp
-//! picture; the cover of the song waited for, sharp), the fade out of
+//! picture; the cover of the song waited for, framed), the fade out of
 //! that cover, the story as shown (cut on the song's analysis), the music
 //! felt, the scene's numbers for the shader and the look's
 //! ([`BackdropFrame`]). [`gpu`] draws it at its share of the window's
@@ -52,7 +53,8 @@ use crate::work::picture::Swatch;
 /// window (none: the gradient); the song's story's scenes (none yet: the
 /// plain dark gradient); on the Shader tab, the song's cover sharp and
 /// still (none: the built-in picture); or, while the mode waits to start
-/// a song, that song's cover sharp and still (none: the gradient).
+/// a song, that song's cover whole and sharp, framed over itself blurred
+/// (none: the gradient).
 #[derive(Clone, Debug)]
 pub enum Shows {
     /// The blurred cover.
@@ -61,9 +63,10 @@ pub enum Shows {
     Story(Option<Arc<scenes::Showing>>),
     /// The cover sharp and still.
     Still(Option<Art>),
-    /// The cover of the song the mode waits to start, sharp and still
-    /// ([`crate::core::karaoke::awaited`]); once it starts, the backdrop
-    /// fades from it through black to what shows then ([`FADE`]).
+    /// The cover of the song the mode waits to start, framed
+    /// ([`crate::core::karaoke::awaited`], [`ground::framed`]); once it
+    /// starts, the backdrop fades from it through black to what shows then
+    /// ([`FADE`]).
     Waiting(Option<Art>),
 }
 
@@ -82,7 +85,7 @@ impl Shows {
     /// its cover sharp and still, else the built-in picture: never the
     /// dark ground. In the mode, while it waits to start a song (the game
     /// on or off: [`crate::core::karaoke::awaited`]), that song's cover
-    /// sharp and still, never the song before's story or cover; else the
+    /// framed, never the song before's story or cover; else the
     /// story where it shows it (the plain ground till it comes), else the
     /// blurred cover. A song paused mid-song keeps its story.
     pub fn of(
@@ -115,7 +118,8 @@ impl Shows {
         match self {
             Shows::Blur(Some(art)) => Source::Blurred(art.id),
             Shows::Blur(None) | Shows::Story(_) | Shows::Waiting(None) => Source::Gradient,
-            Shows::Still(Some(art)) | Shows::Waiting(Some(art)) => Source::Cover(art.id),
+            Shows::Still(Some(art)) => Source::Cover(art.id),
+            Shows::Waiting(Some(art)) => Source::Framed(art.id),
             Shows::Still(None) => Source::BuiltIn,
         }
     }
@@ -126,7 +130,7 @@ impl Shows {
             Shows::Blur(art) => ground::small(art.as_ref(), window),
             Shows::Story(_) | Shows::Waiting(None) => ground::small(None, window),
             Shows::Still(art) => ground::still(art.as_ref(), window),
-            Shows::Waiting(Some(art)) => ground::still(Some(art), window),
+            Shows::Waiting(Some(art)) => ground::framed(art, window),
         }
     }
 }
@@ -140,13 +144,16 @@ pub(crate) enum Source {
     Blurred(u64),
     /// The cover of this id, sharp.
     Cover(u64),
+    /// The cover of this id, framed whole over itself blurred, at the
+    /// window's size ([`ground::framed`]).
+    Framed(u64),
     /// The built-in picture.
     BuiltIn,
 }
 
 /// The ground: the blurred cover (the gradient without one) as small as it
-/// is made, or the Shader tab's sharp picture, for a window, and which it
-/// is of.
+/// is made, the Shader tab's sharp picture, or the framed cover at the
+/// window's size, for a window, and which it is of.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Ground {
     /// What it is made of and the window it is cut for.
@@ -202,9 +209,15 @@ pub struct BackdropFrame {
 impl BackdropFrame {
     /// What it draws in a `window` of pixels, for the share of the window
     /// it is drawn at: the scene's picture filling the window (its size on
-    /// the window, pixels) and its texels; none for the ground.
+    /// the window, pixels) and its texels, or the framed cover's ground
+    /// (made at the window's size: every pixel, so the cover is sharp);
+    /// none for the other grounds.
     pub fn picture(&self, window: (u32, u32)) -> Option<((f32, f32), (u32, u32))> {
-        let picture = self.scene.as_ref()?.picture();
+        let picture = match (&self.scene, self.ground.of.0) {
+            (Some(scene), _) => scene.picture(),
+            (None, Source::Framed(_)) => self.ground.image.dimensions(),
+            (None, _) => return None,
+        };
         Some(((window.0 as f32, window.1 as f32), picture))
     }
 
@@ -346,8 +359,9 @@ impl Visualiser {
 
     /// `dt` seconds on with `cue`, in a `window` of pixels: the frame. The
     /// ground is the cover blurred where that shows, the cover sharp (or
-    /// the built-in picture) where that does, else the gradient, under the
-    /// story's scene where one shows. The first cue after the cover of a
+    /// the built-in picture) where that does, the cover framed for the
+    /// song waited for, else the gradient, under the story's scene where
+    /// one shows. The first cue after the cover of a
     /// song waited for fades from it through black ([`FADE`]): the cover
     /// going dark over the first half, then what shows now coming up from
     /// black.

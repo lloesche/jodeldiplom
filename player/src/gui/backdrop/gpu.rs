@@ -1,8 +1,9 @@
 //! The backdrop on the GPU ([`super`]): the ground (the blurred cover, or
-//! the plain gradient, small; the Shader tab's sharp picture) in a texture
-//! of its own, sent over when it or the window changes, and stretched
-//! smoothly over a texture the window's size; or the story's scene showing
-//! drawn into it instead
+//! the plain gradient, small; the Shader tab's sharp picture; the framed
+//! cover at the window's size) in a texture of its own, sent over when it
+//! or the window changes, and stretched smoothly over a texture the
+//! window's size (drawn texel for texel where it is that size already);
+//! or the story's scene showing drawn into it instead
 //! ([`super::scenes::gpu`]: its pictures' textures sent over ahead of their
 //! cuts, their smaller levels made here). Drawn in a submission of its own
 //! before the window's, and kept for the window's pass to read
@@ -324,6 +325,8 @@ pub(super) fn texture(
 /// The ground on the GPU: which it is, its texture and what reads it.
 struct GroundTexture {
     of: (Source, (u32, u32)),
+    /// Its texels.
+    size: (u32, u32),
     _texture: wgpu::Texture,
     bind: wgpu::BindGroup,
 }
@@ -461,11 +464,14 @@ impl BackdropPass {
         };
         let now = (scene.map_or(Drawn::Ground(ground.of), Drawn::Scene), size);
         if self.drawn.as_ref() != Some(&now) {
+            // A ground made at the target's size (the framed cover) is
+            // drawn texel for texel, sharp; a small one stretched smoothly.
+            let sharp = (ground.size == size).then(|| self.stretch.pipeline(device, self.format));
             let mut pass = begin(&mut encoder, &target.view);
             match &now.0 {
                 Drawn::Scene(scene) => self.scenes.draw(&mut pass, scene),
                 Drawn::Ground(_) => {
-                    pass.set_pipeline(&self.smooth);
+                    pass.set_pipeline(sharp.map_or(&self.smooth, |k| &self.stretch.pipelines[k].1));
                     pass.set_bind_group(0, &ground.bind, &[]);
                     pass.draw(0..3, 0..1);
                 }
@@ -496,6 +502,7 @@ impl BackdropPass {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         GroundTexture {
             of: ground.of,
+            size: ground.image.dimensions(),
             bind: self.stretch.bind(device, &view),
             _texture: texture,
         }
