@@ -1,12 +1,10 @@
-//! The menu a model is given to choose a song's look from, made from the
-//! passes' own definitions (so it is never out of step with them): every
-//! pass (its family, what it does, its knobs with their ranges, units,
-//! defaults and how far the music may move them, its cost, how the music
-//! moves it by itself, what it goes well with), every driver (what it is,
-//! how fast it moves) and every preset (its id, name, tags and stack), as
-//! JSON ([`json`]) or Markdown ([`markdown`], what `docs/looks-catalogue.md`
-//! is), or in brief where the whole would not fit a model's prompt
-//! ([`brief`]: the karaoke story's plan).
+//! The menu of the looks, made from the passes' own definitions (so it is
+//! never out of step with them): every pass (its family, what it does, its
+//! knobs with their ranges, units, defaults and how far the music may move
+//! them, its cost, how the music moves it by itself, what it goes well
+//! with), every driver (what it is, how fast it moves) and every preset
+//! (its id, name, tags and stack), as JSON ([`json`]) or Markdown
+//! ([`markdown`], what `docs/looks-catalogue.md` is).
 
 use serde::Serialize;
 
@@ -85,98 +83,6 @@ fn catalogue() -> Catalogue<'static> {
 /// The catalogue as JSON.
 pub fn json() -> String {
     serde_json::to_string_pretty(&catalogue()).unwrap_or_default()
-}
-
-/// The catalogue in brief, for a model's prompt where the whole of it
-/// would not fit: its rules; the presets family by family, each stack
-/// made from no other once, its id quoted and its passes in order
-/// (`"rock" curve>halation>grain>chromatic`), the presets made from it
-/// after it, each its id and the passes it adds (`"rock-70s"
-/// +split_tone`); every pass's cost and knobs (with their ranges, where
-/// not 0 to 1); and the drivers, fast and slow. Made once.
-pub fn brief() -> &'static str {
-    static BRIEF: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    BRIEF.get_or_init(|| {
-        let c = catalogue();
-        let mut out = format!(
-            "The catalogue. A look is a preset, and passes added after its passes: at most {} passes in all, costing at most {}.\nPresets, family by family, each id in quotes: \"genre\" a>b, \"genre-era\" +c, \"genre-theme\" would be the presets genre (its passes a then b), genre-era (a, b, then c) and genre-theme (a and b).\n",
-            c.rules.most_passes,
-            n(c.rules.budget)
-        );
-        for family in presets::families() {
-            out.push_str(&format!("- {}: {}\n", family.family, stacks(&family.looks)));
-        }
-        out.push_str(
-            "The passes, each its cost and its knobs, each knob 0 to 1 unless its range is given:\n",
-        );
-        for p in &c.passes {
-            let knobs: Vec<String> = (p.knobs.iter())
-                .map(|k| {
-                    if (k.lo, k.hi) == (0.0, 1.0) {
-                        k.name.to_owned()
-                    } else {
-                        format!("{} ({} to {})", k.name, n(k.lo), n(k.hi))
-                    }
-                })
-                .collect();
-            out.push_str(&format!(
-                "- {} (cost {}): {}\n",
-                p.name,
-                n(p.cost),
-                knobs.join(", ")
-            ));
-        }
-        for speed in [Speed::Fast, Speed::Slow] {
-            let of: Vec<&str> = (c.drivers.iter())
-                .filter(|d| d.speed == speed)
-                .map(|d| d.name)
-                .collect();
-            out.push_str(&format!("Drivers, {}: {}\n", speed.name(), of.join(", ")));
-        }
-        out
-    })
-}
-
-/// A family's presets as [`brief`] has them: each stack made from no
-/// other (a root) with its passes, then the presets made from it (whose
-/// id is the root's and more after a dash, and whose passes start with
-/// the root's), each with the passes it adds; in the family's order.
-fn stacks(looks: &[crate::Look]) -> String {
-    fn passes(l: &crate::Look) -> Vec<&str> {
-        l.layers.iter().map(|x| x.pass.as_str()).collect()
-    }
-    let made_from = |l: &crate::Look, root: &crate::Look| {
-        l.id.strip_prefix(root.id.as_str())
-            .is_some_and(|rest| rest.starts_with('-'))
-            && passes(l).starts_with(&passes(root))
-    };
-    // Each look's root: the shortest it is made from, else itself.
-    let roots: Vec<usize> = (looks.iter().enumerate())
-        .map(|(k, l)| {
-            (looks.iter().enumerate())
-                .filter(|(_, r)| made_from(l, r))
-                .min_by_key(|(_, r)| r.id.len())
-                .map_or(k, |(j, _)| j)
-        })
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    for (k, root) in looks.iter().enumerate() {
-        if roots[k] != k {
-            continue;
-        }
-        let base = passes(root).len();
-        let mut s = format!("\"{}\" {}", root.id, passes(root).join(">"));
-        for (j, l) in looks.iter().enumerate() {
-            if j != k && roots[j] == k {
-                s.push_str(&format!(", \"{}\"", l.id));
-                for p in &passes(l)[base..] {
-                    s.push_str(&format!(" +{p}"));
-                }
-            }
-        }
-        out.push(s);
-    }
-    out.join(", ")
 }
 
 /// A number as the catalogue writes it: as short as it is.
@@ -299,7 +205,7 @@ fn keys_of(kind: Kind) -> Vec<&'static str> {
         .collect()
 }
 
-/// The genre × theme × era matrix, worked examples for the model: for
+/// The genre × theme × era matrix, worked examples: for
 /// each genre the presets made for it (tagged with its key first), by
 /// what was added to its own look (the tags after its key: an era's key,
 /// a theme's, or both): the era its music comes from, the themes its
@@ -358,61 +264,5 @@ mod tests {
             json["passes"].as_array().map(Vec::len),
             Some(crate::passes::PASSES.len())
         );
-    }
-
-    /// The catalogue in brief names every preset with its passes (read
-    /// back from it, each preset's as it is), every pass with its cost
-    /// and knobs, every driver, and the rules.
-    #[test]
-    fn the_brief_has_the_whole_catalogue() {
-        let brief = super::brief();
-        let mut read: Vec<(String, Vec<String>)> = Vec::new();
-        for family in crate::presets::families() {
-            let line = (brief.lines())
-                .find_map(|l| l.strip_prefix(&format!("- {}: ", family.family)))
-                .expect(&family.family);
-            // A root's passes ("\"id\" a>b"), then those made from it
-            // ("\"id\" +c +d").
-            let mut root: Vec<String> = Vec::new();
-            for item in line.split(", ") {
-                let (id, rest) = item[1..].split_once('"').expect(item);
-                let rest = rest.trim();
-                if rest.is_empty() || rest.starts_with('+') {
-                    let added = rest.split_whitespace().map(|p| p[1..].to_owned());
-                    read.push((id.to_owned(), root.iter().cloned().chain(added).collect()));
-                } else {
-                    root = rest.split('>').map(str::to_owned).collect();
-                    read.push((id.to_owned(), root.clone()));
-                }
-            }
-        }
-        let mut all: Vec<(String, Vec<String>)> = (crate::presets::all().iter())
-            .map(|l| {
-                (
-                    l.id.clone(),
-                    l.layers.iter().map(|x| x.pass.clone()).collect(),
-                )
-            })
-            .collect();
-        read.sort();
-        all.sort();
-        assert_eq!(read, all);
-        assert!(brief.contains(
-            "- rock: \"rock\" curve>halation>grain>chromatic, \"rock-70s\" +split_tone, \"rock-rebellion\", \"rock-freedom\" +lens_flare +light_leak, "
-        ));
-        assert!(brief.contains("- grain (cost 1): amount, size (0.6 to 3), chroma\n"));
-        assert!(brief.contains(&format!(
-            "at most {} passes in all, costing at most {}",
-            crate::guard::MOST_LAYERS,
-            super::n(crate::guard::BUDGET)
-        )));
-        let drivers: String = (brief.lines())
-            .filter_map(|l| l.strip_prefix("Drivers, "))
-            .filter_map(|l| l.split_once(": "))
-            .map(|(_, names)| format!("{names}, "))
-            .collect();
-        for d in crate::Driver::ALL {
-            assert!(drivers.contains(&format!("{}, ", d.name())), "{}", d.name());
-        }
     }
 }

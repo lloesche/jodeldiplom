@@ -112,16 +112,10 @@ fn the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack() {
     assert_eq!(kept.id, "my-noir");
     assert_eq!(state.shader.kept, vec![kept.clone()]);
     assert_eq!(shader_tab::listed(&state)[0], (shader_tab::YOURS, &kept));
-    // The tab left, the look in force is the theme's again; a song's own,
-    // where it has one.
+    // The tab left, the look in force is the theme's again (Classic has
+    // none; a song has no look of its own).
     update(&mut state, Action::Op(Op::ToggleSide));
     assert_eq!(state.look(), None);
-    let own = Look {
-        id: "made-for-this-song".into(),
-        ..presets::named("noir").unwrap().clone()
-    };
-    state.karaoke.look = Some(Arc::new(own.clone()));
-    assert_eq!(state.look(), Some(&own));
 }
 
 /// A knob's driver steps round (none, then every driver) and its amount

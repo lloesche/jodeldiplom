@@ -17,7 +17,7 @@
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
 //! | [`PATCH`] | a game sound's patch kept on the Synth tab (`patches/*.txt`) |
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`stories/*.txt`) |
-//! | [`STORY_SCENES`] | a song's story scenes: what made them, the look over them, each one's span and picture (`scenes/<song>/scenes.txt`, beside the pictures) |
+//! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`scenes/<song>/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`scene-parts/<picture>.parts`, binary: `JDLS` and the version byte) |
 //!
 //! A text file starts with a header naming its schema and the version of
@@ -190,19 +190,22 @@ pub const PATCH: Schema = Schema {
 /// scene's `angle`); version 4 no cover's look (the plan's `cover`, its
 /// art's `style` always one); version 5 a story in sentences, no reading
 /// (the plan's `reading`), and scenes of what they show and their camera's
-/// angle, not a focal element, its size and its motifs.
+/// angle, not a focal element, its size and its motifs; version 6 the look
+/// the model chose over its pictures (the plan's `look`: still read, the
+/// look left out).
 pub const STORY_PLAN: Schema = Schema {
     name: "story-plan",
-    version: 6,
+    version: 7,
     user_data: false,
 };
 
 /// A song's story scenes as the story's drawing step leaves them: what
-/// made them (a hash of what they hold), the song's look over them, then a
-/// line a scene, its span and its picture. Version 1 had neither.
+/// made them (a hash of what they hold), then a line a scene, its span and
+/// its picture. Version 1 had neither; version 2 the song's look over them
+/// (described again: nothing drawn again).
 pub const STORY_SCENES: Schema = Schema {
     name: "story-scenes",
-    version: 2,
+    version: 3,
     user_data: false,
 };
 

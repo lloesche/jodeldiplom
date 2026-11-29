@@ -3,7 +3,7 @@
 //!
 //! The story's drawing step leaves a song's scenes in its folder in the
 //! data folder's `scenes/` ([`SceneStore::folder`]): a picture a scene and
-//! their description with the song's look ([`Scenes`], [`FILE`]),
+//! their description ([`Scenes`], [`FILE`]),
 //! `crate::work::story::draw`'s. The story's last step in the song's
 //! preparation takes each picture apart once ([`take_apart`], on the GPU
 //! by [`GpuNets`], `split.rs`: its depth and the matte of its subject, its
@@ -48,8 +48,6 @@ pub fn song_key(path: &Path) -> String {
         .unwrap_or_else(|| crate::store::cache::name(&path.display().to_string()))
 }
 
-#[cfg(test)]
-pub(crate) use describe::tests::look;
 #[cfg(test)]
 pub(crate) use job::tests::{drawn, ByRed};
 
@@ -192,8 +190,7 @@ fn focus(parts: &Derived) -> [f32; 2] {
 }
 
 /// A song's scenes ready for the backdrop: which they are (a hash of
-/// their pictures' and their spans), and each scene, in the song's order
-/// (the song's look over them is its [`Scenes::look`]).
+/// their pictures' and their spans), and each scene, in the song's order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Story {
     /// Which they are: what tells two stories apart.

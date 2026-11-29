@@ -17,10 +17,10 @@ impl Read {
     /// What needs the model's judgement, as the follow-up asks it
     /// ([`follow`]): a character's looks that say no skin tone, a scene's
     /// first line that fits nowhere, a scene shown again that names no
-    /// scene before it, the style, the preset or a pass no one knows, each
-    /// scene of the same words as an earlier one drawn anew, and a storyboard
-    /// that reads as a portrait session ([`Read::board`]). Its pictures'
-    /// prompts are asked apart, after ([`super::super::prompt::scene`]).
+    /// scene before it, the style no one knows, each scene of the same
+    /// words as an earlier one drawn anew, and a storyboard that reads as
+    /// a portrait session ([`Read::board`]). Its pictures' prompts are
+    /// asked apart, after ([`super::super::prompt::scene`]).
     pub fn questions(&self) -> Vec<Question> {
         let mut asked = Vec::new();
         for (k, c) in self.characters.iter().enumerate() {
@@ -52,18 +52,6 @@ impl Read {
         }) = &self.rendering
         {
             asked.push(follow::style(written));
-        }
-        let ids: Vec<&str> = (jodel_looks::presets::all().iter())
-            .map(|p| p.id.as_str())
-            .collect();
-        if jodel_looks::presets::named(&self.shader.preset).is_none() {
-            asked.push(follow::preset(&self.shader.preset, &self.art.genre, &ids));
-        }
-        let names: Vec<&str> = jodel_looks::passes::PASSES.iter().map(|p| p.name).collect();
-        for (index, pass) in self.shader.add.iter().enumerate() {
-            if jodel_looks::passes::named(pass).is_none() {
-                asked.push(follow::pass(index, pass, &names));
-            }
         }
         asked.extend(self.repeats(&spans));
         asked.extend(self.board());
@@ -166,21 +154,6 @@ impl Read {
                     None => "the nearest",
                 };
                 format!("the style {:?}, {how} (answered {said})", style.name())
-            }
-            What::Preset => {
-                if let Some(id) = text(answered).filter(|id| !id.is_empty()) {
-                    self.shader.preset = id;
-                }
-                format!("the preset {:?} (answered {said})", self.shader.preset)
-            }
-            What::Pass { index } => {
-                if let Some(name) = text(answered).filter(|n| !n.is_empty()) {
-                    self.shader.add[index] = name;
-                }
-                format!(
-                    "the pass to add {:?} (answered {said})",
-                    self.shader.add[index]
-                )
             }
             What::Reuse { scene, earlier } => {
                 let line = self.scenes[earlier].first as f64;

@@ -1,16 +1,13 @@
 //! The song playing's story for the app, on a thread of its own
-//! ([`PlayingStory`]): its look (the song's own, read from its scenes'
-//! description: one small file) as the song starts, and its scenes'
-//! texels for the game's backdrop, made from their parts as the song's
-//! preparation kept them ([`super::prepare`]: on the processor alone,
-//! nothing loaded on the GPU), only while that backdrop is wanted
-//! ([`PlayingStory::show_scenes`]); both again when its story is finished
-//! while it plays ([`PlayingStory::on_drawn`]).
+//! ([`PlayingStory`]): its scenes' texels for the game's backdrop, made
+//! from their description and their parts as the song's preparation kept
+//! them ([`super::prepare`]: on the processor alone, nothing loaded on the
+//! GPU), only while that backdrop is wanted ([`PlayingStory::show_scenes`]);
+//! again when its story is finished while it plays
+//! ([`PlayingStory::on_drawn`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-
-use jodel_looks::Look;
 
 use super::{SceneStore, Story};
 use crate::work::outbox::Notify;
@@ -25,12 +22,9 @@ struct Asked {
     fresh: bool,
 }
 
-/// What is held for the song playing: its look, and its scenes ready.
-#[derive(Default)]
-struct Held {
-    look: Option<Arc<Look>>,
-    story: Option<Arc<Story>>,
-}
+/// What is held for the song playing: its scenes ready (none: none yet,
+/// or none wanted).
+type Held = Option<Arc<Story>>;
 
 struct Shared {
     queue: Queue<Asked>,
@@ -56,11 +50,11 @@ impl Drop for PlayingStory {
 
 impl PlayingStory {
     /// Starts the thread: the stories in `store`, `notify` told when the
-    /// song playing's look or scenes are held.
+    /// song playing's scenes are held.
     pub fn start(store: SceneStore, notify: Notify) -> PlayingStory {
         let shared = Arc::new(Shared {
             queue: Queue::new(Asked::default()),
-            held: Mutex::new(Held::default()),
+            held: Mutex::new(None),
         });
         let thread = Arc::clone(&shared);
         std::thread::Builder::new()
@@ -70,12 +64,12 @@ impl PlayingStory {
         PlayingStory { shared }
     }
 
-    /// The song playing is now the one at `path`: the last one's look and
-    /// scenes go at once (under the queue's lock, so the thread never holds
-    /// them for this one), this one's are read.
+    /// The song playing is now the one at `path`: the last one's scenes go
+    /// at once (under the queue's lock, so the thread never holds them for
+    /// this one), this one's are read where they are wanted.
     pub fn want(&self, path: &Path) {
         self.shared.queue.change(|asked| {
-            *self.shared.held() = Held::default();
+            *self.shared.held() = None;
             asked.playing = Some(path.to_owned());
             asked.fresh = true;
         });
@@ -91,7 +85,7 @@ impl PlayingStory {
                 if scenes {
                     asked.fresh = true;
                 } else {
-                    self.shared.held().story = None;
+                    *self.shared.held() = None;
                 }
             }
         });
@@ -111,31 +105,24 @@ impl PlayingStory {
         }
     }
 
-    /// The song playing's look, its story's (none: it has none, or not
-    /// yet).
-    pub fn look(&self) -> Option<Arc<Look>> {
-        self.shared.held().look.clone()
-    }
-
     /// The song playing's scenes ready, while they are wanted (none: it has
     /// none, or not yet).
     pub fn story(&self) -> Option<Arc<Story>> {
-        self.shared.held().story.clone()
+        self.shared.held().clone()
     }
 }
 
-/// The thread: each song asked for afresh read (its look, and its scenes
-/// made ready where they are wanted) and held while it is still the one
-/// asked for (none asked anew since, under the queue's lock).
+/// The thread: each song asked for afresh read (its scenes made ready
+/// where they are wanted) and held while it is still the one asked for
+/// (none asked anew since, under the queue's lock).
 fn work(shared: &Shared, store: &SceneStore, notify: &(dyn Fn() + Send + Sync)) {
     while let Some((path, scenes)) = shared.queue.next(|asked| {
         let fresh = std::mem::take(&mut asked.fresh);
         (asked.playing.clone().filter(|_| fresh)).map(|p| (p, asked.scenes))
     }) {
-        let described = store.scenes_of(&path);
-        let look = described.as_ref().map(|s| Arc::new(s.look.clone()));
-        let story = (described.as_ref().filter(|_| scenes)).and_then(|s| {
-            (super::prepare(s, store))
+        let described = scenes.then(|| store.scenes_of(&path)).flatten();
+        let story = described.and_then(|s| {
+            (super::prepare(&s, store))
                 .map_err(|why| missed(&path, &why))
                 .ok()
         });
@@ -144,7 +131,7 @@ fn work(shared: &Shared, store: &SceneStore, notify: &(dyn Fn() + Send + Sync)) 
             let held = !asked.fresh && asked.playing.as_ref() == Some(&path);
             if held {
                 let story = story.filter(|_| asked.scenes);
-                *shared.held() = Held { look, story };
+                *shared.held() = story;
             }
             held
         };
@@ -164,7 +151,7 @@ fn missed(path: &Path, why: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::work::scenes::{drawn, look, take_apart, ByRed};
+    use crate::work::scenes::{drawn, take_apart, ByRed};
     use std::time::{Duration, Instant};
 
     /// Waits until `ok`, for a few seconds at most.
@@ -179,9 +166,9 @@ mod tests {
         false
     }
 
-    /// The song playing's look is held as soon as its scenes are described;
-    /// its scenes only once they are taken apart, and only while they are
-    /// wanted; another song playing lets both go at once.
+    /// The song playing's scenes are held only once they are taken apart,
+    /// and only while they are wanted; another song playing lets them go at
+    /// once.
     #[test]
     fn the_song_playing_s_story_is_held_once_it_is_finished_and_wanted() {
         let dir = jodel_testkit::TempDir::new("playing-story");
@@ -191,10 +178,12 @@ mod tests {
         let playing = PlayingStory::start(store.clone(), Arc::new(|| {}));
         playing.want(&song);
         drawn(&store, &song);
-        // Drawn, not taken apart: its look, no scenes (not wanted yet).
+        // Drawn, not taken apart: no scenes, wanted or not.
         (playing.on_drawn())(&song);
-        assert!(until(|| playing.look().is_some_and(|l| *l == look())));
-        assert!(playing.story().is_none());
+        playing.show_scenes(true);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(playing.story().is_none(), "not taken apart");
+        playing.show_scenes(false);
         let scenes = store.scenes_of(&song).unwrap();
         take_apart(&scenes, &store, &ByRed::default(), &|| true).unwrap();
         (playing.on_drawn())(&song);
@@ -205,10 +194,10 @@ mod tests {
             .story()
             .is_some_and(|s| s.scenes.len() == 2)));
         playing.show_scenes(false);
-        assert!(playing.story().is_none() && playing.look().is_some());
+        assert!(playing.story().is_none());
         playing.show_scenes(true);
         assert!(until(|| playing.story().is_some()));
         playing.want(&dir.join("another.wav"));
-        assert!(playing.story().is_none() && playing.look().is_none());
+        assert!(playing.story().is_none());
     }
 }

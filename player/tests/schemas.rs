@@ -462,20 +462,14 @@ fn loudness_files_are_pinned() {
 }
 
 /// A song's story planned, and a song with none: pinned, read back the
-/// same.
+/// same. A plan of version 6, which kept the look the model chose over its
+/// pictures, reads as the same plan, that look left out.
 #[test]
 fn story_plan_files_are_pinned() {
     use jodeldiplom::core::story::cover::{CoverLook, Paint};
     use jodeldiplom::core::story::reading::{Cast, Category, Reading, World};
     use jodeldiplom::core::story::{Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot};
     use jodeldiplom::work::story::{from_text, to_text, Kept, VERSION};
-    let mut grain = jodel_looks::Layer::of("grain");
-    grain.knobs.insert("amount".into(), 0.45);
-    grain.drive = Some(vec![jodel_looks::Drive {
-        knob: "amount".into(),
-        by: jodel_looks::Driver::Chorus,
-        amount: 0.6,
-    }]);
     let plan = Plan {
         reading: Reading {
             about: "Two friends leave a grey town by the sea.".into(),
@@ -529,13 +523,6 @@ fn story_plan_files_are_pinned() {
                 rgb: Rgb([0x53, 0xb8, 0xf7]),
             }],
         }),
-        look: jodel_looks::Look {
-            id: "film+song".into(),
-            name: "Film, the song's own".into(),
-            about: "Soft washes for a rainy town.".into(),
-            tags: vec!["longing".into()],
-            layers: vec![grain],
-        },
     };
     let asked = "0123456789abcdef";
     // What made it is versioned apart: the sample says "x".
@@ -552,12 +539,16 @@ fn story_plan_files_are_pinned() {
     let kept = String::from_utf8(kept)
         .unwrap()
         .replace("\nmade story x\n", &made);
+    let planned = Some(Kept::Plan {
+        plan: Box::new(plan),
+        settled_short_at: None,
+    });
+    assert_eq!(from_text(&kept, asked), planned);
+    let six = std::fs::read_to_string(sample(&cache::STORY_PLAN, 6, "txt")).unwrap();
+    assert!(six.contains("\n  \"look\": {"), "the sample keeps its look");
     assert_eq!(
-        from_text(&kept, asked),
-        Some(Kept::Plan {
-            plan: Box::new(plan),
-            settled_short_at: None
-        })
+        from_text(&six.replace("\nmade story x\n", &made), asked),
+        planned
     );
     let none = to_text(
         asked,
@@ -574,7 +565,8 @@ fn story_plan_files_are_pinned() {
 }
 
 /// A song's story scenes as the drawing step leaves them, and the parts
-/// derived from a picture: pinned, read back the same.
+/// derived from a picture: pinned, read back the same. Scenes of version 2,
+/// which kept the song's look over them, are not read (described again).
 #[test]
 fn story_scene_files_are_pinned() {
     use jodeldiplom::work::picture::{NearMap, Swatch};
@@ -596,21 +588,12 @@ fn story_scene_files_are_pinned() {
                 picture: dir.join("01.png"),
             },
         ],
-        look: {
-            let mut grain = jodel_looks::Layer::of("grain");
-            grain.knobs.insert("amount".into(), 0.45);
-            jodel_looks::Look {
-                id: "folk.song".into(),
-                name: String::new(),
-                about: String::new(),
-                tags: vec!["rain".into()],
-                layers: vec![grain],
-            }
-        },
     };
     let kept = pinned(&cache::STORY_SCENES, "txt", scenes.to_text(dir).as_bytes());
     let kept = String::from_utf8(kept).unwrap();
     assert_eq!(Scenes::from_text(&kept, dir), Some(scenes));
+    let two = std::fs::read_to_string(sample(&cache::STORY_SCENES, 2, "txt")).unwrap();
+    assert_eq!(Scenes::from_text(&two, dir), None);
     let near = |v: u16| NearMap {
         width: 2,
         height: 2,

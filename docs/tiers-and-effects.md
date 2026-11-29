@@ -179,8 +179,8 @@ frame (`fx::Music`) through the one reader of the music,
 the phases, the pulses on each beat and each bar's first, the tempo, how
 sure the grid is: where it is unsure the beat fades and the looks run on
 their own clock), the lanes' levels against how loud they get
-(`drive::Range`), the melody's pitch and a swell as a section starts. The
-song's look moves by the same numbers: every driver of the looks'
+(`drive::Range`), the melody's pitch and a swell as a section starts. A
+look moves by the same numbers: every driver of the looks'
 catalogue (`jodel_looks::Driver`: the song's curves read at the time, the
 singing's set live over them by `core::karaoke::live`), the frame's
 `Signals`, which the backdrop reads once for the look and the effects.
@@ -303,7 +303,7 @@ header's).
 | `flight` | what comes down at the top (`Flight`: angels, ghosts, disco balls; its burst's kind and glow) | `fx::flight` |
 | `sounds` | the synth's patch for one of the sounds' atoms | `Theme::patch` |
 | `always` | effects held throughout, whatever the singing (screen passes only) | `Theme::holds` |
-| `shader` | its own shader over the backdrop, drawn into it before the song's look (in the mode, not on the Shader tab; none: none) | `gui::backdrop::theme_shader` |
+| `shader` | its own shader over the backdrop, drawn into it before its look (in the mode, not on the Shader tab; none: none) | `gui::backdrop::theme_shader` |
 | `grade` | the backdrop's grade (`Grade`: the tint its colours take once desaturated, and how much) | the backdrop's shader |
 
 The shaders read a theme's dress from one uniform (`Theme::uniform`, its

@@ -1111,8 +1111,8 @@ theme's: what rings rings on in its own sound, a note held is let go of
 with its key, and nothing planned is lost). A theme overrides
 by key what the tiers and their effects look like and what the sounds
 are made of, and may hold effects throughout, draw a shader of its own
-over the backdrop (before the song's look, which restyles it too; in the
-mode, not on the Shader tab) and grade the backdrop:
+over the backdrop (before its look, where it has one, which restyles it
+too; in the mode, not on the Shader tab) and grade the backdrop:
 the tiers' colours (their badge, verdict, marks and stickers), the
 count-in's colour, an effect's look, the synth's patch for one of the
 sounds' atoms. **Classic** is the game as made, a karaoke night: stage
@@ -1228,12 +1228,12 @@ scene, each with its span in the song, cut in on the bars, each filling
 the window, the first from the song's start and each held until the
 next one's cut: a slow camera push and either a gentle warp by its depth
 or, where its depth splits cleanly, two or three layers in parallax,
-every head held flat so it moves as one piece; the song's look over it.
-A song's scenes are where the story's drawing step leaves them: its
+every head held flat so it moves as one piece; the theme's shader over
+it (Classic's spotlights) and the theme's look, where it has one
+(neither does): a story has no look of its own. A song's scenes are where the story's drawing step leaves them: its
 folder in `scenes/` in the data folder, named by the song's key, its
-pictures and their `scenes.txt` (what made it, `made HASH`, the song's
-look, `look JSON`, then a line `scene START END PICTURE` a scene, seconds
-and a file in the folder).
+pictures and their `scenes.txt` (what made it, `made HASH`, then a line
+`scene START END PICTURE` a scene, seconds and a file in the folder).
 
 Where the GPU has the story's models, every song of the queue gets its
 story made in the background as a step of its preparation, like its
@@ -1242,8 +1242,7 @@ each once its lyrics are settled, in the queue's order from the song
 playing, on a thread of its own in rounds by model, each turn a job of
 the GPU's stages (`work::stages`, where the story's models take turns
 with the others): Gemma plans every song wanted (`stories/`, a plan kept
-is not asked again; shaders over the budget lose their dearest passes,
-as the catalogue says), first looking at the song's cover where it has one
+is not asked again), first looking at the song's cover where it has one
 (below), then Qwen3-4B encodes their pictures' prompts,
 then FLUX.2 [klein] draws them (`work::story::draw`), then Depth
 Anything 3 Small and BEN2 take the scenes apart; a song no longer wanted
@@ -1363,8 +1362,12 @@ and the Karaoke tab and mode say each step as it goes; the story icon
 lights once the scenes are taken apart. A round plans no more songs than
 it can draw before the next (the song wanted first is made first); a
 model that fails, or a file not read now, leaves the song's story "not
-made now", said why, and tried again a minute later. As a song plays,
-the plan's look is the song's at once (`KaraokeState::look`), and its
+made now", said why, and tried again a minute later. Gemma is asked for
+no shaders over the pictures (it once chose them from the looks'
+catalogue, which never worked out: the looks are the themes' and the
+Shader tab's); a plan made then stands as it is, its shaders read and
+left out, its pictures kept, its scenes only described again
+(`work::story::asked`). As a song plays, its
 scenes are made ready for the game's backdrop from what was kept, on the
 processor alone, only while that backdrop shows (at once if the story is
 finished while the song plays). `--example story_scenes SONG FOLDER`
@@ -1693,7 +1696,7 @@ first.
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness/`), for the game's sounds to follow (`sfx::conductor::calibration`) |
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine/`) |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
-| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, greedy, its thinking on: the thought left out of the answer, its tokens and time in the trace; the thought takes what the context sized by the card leaves, at most 16 384 tokens, `core::story::rules::MOST_THOUGHT`, a guard against one that never ends, the longest measured 1 743: one cut off there is kept as no story, one cut off sooner by the context is planned again in a larger one) from a song's timed lyrics and tags, in one conversation: the lyrics read first (`core::story::reading`: what the song is about, its kind of song and the two switches made of it, the cast and the world), then the plan from that reading, then each scene's picture in a conversation of its own (`core::story::prompt::scene`), its answer read forgivingly (every slip mended and said in the trace; what needs judgement asked once more in the same conversation, its prompt and answer still in the model's cache, `Conversation`, a small patch for answer, else the nearest valid choice; refused only with nothing to draw), its prose told as it is written (`Heard::Story`), kept (`stories/`), the model behind a `Writer` (`StoryModel` in `work::story::talk`: Gemma and its vision tower, which first looks at the song's cover for the look its pictures take, `work::story::look_at` and `core::story::cover`; or a fake in the tests); `core::story` the plan's types, its rules (every count the prompt asks for and the most an answer is taken with, the 20 scenes at most never said), the prompt with the looks' catalogue in brief (`jodel_looks::catalogue::brief`), the forgiving reading of the answer (`check`, its JSON mended by `repair`, the follow-up's questions and patch `follow`), its shaders as a look of the catalogue, every name no one knows taken as the nearest, what the image model is asked for the plan's pictures (`core::story::pictures`); `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described with the plan's look), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
+| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, greedy, its thinking on: the thought left out of the answer, its tokens and time in the trace; the thought takes what the context sized by the card leaves, at most 16 384 tokens, `core::story::rules::MOST_THOUGHT`, a guard against one that never ends, the longest measured 1 743: one cut off there is kept as no story, one cut off sooner by the context is planned again in a larger one) from a song's timed lyrics and tags, in one conversation: the lyrics read first (`core::story::reading`: what the song is about, its kind of song and the two switches made of it, the cast and the world), then the plan from that reading, then each scene's picture in a conversation of its own (`core::story::prompt::scene`), its answer read forgivingly (every slip mended and said in the trace; what needs judgement asked once more in the same conversation, its prompt and answer still in the model's cache, `Conversation`, a small patch for answer, else the nearest valid choice; refused only with nothing to draw), its prose told as it is written (`Heard::Story`), kept (`stories/`), the model behind a `Writer` (`StoryModel` in `work::story::talk`: Gemma and its vision tower, which first looks at the song's cover for the look its pictures take, `work::story::look_at` and `core::story::cover`; or a fake in the tests); `core::story` the plan's types, its rules (every count the prompt asks for and the most an answer is taken with, the 20 scenes at most never said), the prompt (no shaders asked: those of a plan kept from when they were stay in what it is asked, `work::story::asked`), the forgiving reading of the answer (`check`, its JSON mended by `repair`, the follow-up's questions and patch `follow`), every name no one knows taken as the nearest, what the image model is asked for the plan's pictures (`core::story::pictures`); `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
 | `store` | what is kept on disk between runs: the two folders (`store::dirs`), a move of the data folder (`store::mover`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept per track in the settings folder |

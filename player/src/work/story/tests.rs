@@ -13,6 +13,16 @@ use jodel_gpu::GemmaVision;
 /// The context the tests' plans are written in.
 const CONTEXT: usize = 32_752;
 
+/// A plan's file as the player kept it while Gemma chose the shaders over
+/// the pictures (main at 430a501, 2026-11-29): the stand-in's plan of the
+/// worker's test song (`worker::tests`), with the look the shaders made,
+/// schema 6.
+pub(super) const PLANNED_WITH_SHADERS: &str =
+    include_str!("../../../tests/stories/shaders-plan.txt");
+
+/// What it was asked, as its file names it: what that song is asked now.
+pub(super) const ASKED_WITH_SHADERS: &str = "47f1b83c77317215";
+
 /// A writer that answers each turn with the next of its answers (said to
 /// think first where the answer has a thought; out of them, short of room), its text streamed in
 /// pieces of seven characters, and keeps each turn's words with its
@@ -120,7 +130,7 @@ fn says(text: &str) -> Result<Written, Failure> {
 /// misspelt: two questions for the follow-up.
 fn unsure() -> String {
     GOOD.replacen("\"style\": \"watercolor\"", "\"style\": \"fresco\"", 1)
-        .replacen("\"add\": [\"grain\"]", "\"add\": [\"grains\"]", 1)
+        .replacen("\"first_line\": 6,", "\"first_line\": 40,", 1)
 }
 
 /// The plan `fake` writes for [`song`], and what it told (its thinking
@@ -226,10 +236,10 @@ fn another_cover_is_another_ask() {
         origin: jodel_playback::CoverOrigin::Embedded,
     };
     let song = song();
-    let one = hash(&song, Some(&cover(b"one")));
-    assert_eq!(one, hash(&song, Some(&cover(b"one"))));
-    assert_ne!(one, hash(&song, Some(&cover(b"two"))));
-    assert_ne!(one, hash(&song, None));
+    let one = asked::hash(&song, Some(&cover(b"one")));
+    assert_eq!(one, asked::hash(&song, Some(&cover(b"one"))));
+    assert_ne!(one, asked::hash(&song, Some(&cover(b"two"))));
+    assert_ne!(one, asked::hash(&song, None));
 }
 
 /// The model thinks before it writes: "thinking…" told first, the
@@ -418,7 +428,7 @@ fn a_picture_not_answered_is_drawn_from_its_idea() {
 /// follow-up and every mending in the notes (for the trace).
 #[test]
 fn what_needs_judgement_is_asked_in_the_same_conversation() {
-    let patch = "```json\n{\"1\": \"ink wash\", \"2\": \"grain\"}\n```";
+    let patch = "```json\n{\"1\": 6, \"2\": \"ink wash\"}\n```";
     let fake = Fake::new(vec![says(READING), says(&unsure()), says(patch)]);
     let (planned, told) = planned_by(&fake);
     let plan = planned.plan.expect("a plan");
@@ -426,7 +436,7 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
         crate::core::story::tests::style_of(&plan),
         Some(crate::core::story::Style::InkWash)
     );
-    assert!(plan.look.layers.iter().any(|l| l.pass == "grain"));
+    assert_eq!(plan.scenes[3].first_line, 6);
     assert_eq!(plan.scenes.len(), 6, "the rest as it was");
     let asked = fake.asked.borrow();
     assert_eq!(
@@ -438,13 +448,13 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
     assert_eq!(asked[2].rooms, (FOLLOW_UP_THOUGHT, MOST_PATCH));
     let follow_up = &asked[2].words;
     assert!(
-        follow_up.contains("1. The art style \"fresco\" is not one of the styles"),
+        follow_up.contains(
+            "1. Scene 4 of your plan (\"rough hands mending a fishing net\") starts at line 40"
+        ),
         "{follow_up}"
     );
     assert!(
-        follow_up.contains(
-            "2. The pass \"grains\" to add is not in the catalogue: which is it? One of \"grain\""
-        ),
+        follow_up.contains("2. The art style \"fresco\" is not one of the styles"),
         "{follow_up}"
     );
     assert!(!follow_up.contains("You plan"), "only what is wrong");
@@ -456,7 +466,7 @@ fn what_needs_judgement_is_asked_in_the_same_conversation() {
         planned
             .notes
             .iter()
-            .any(|n| n.contains("question 1: the style \"ink wash\", as answered")),
+            .any(|n| n.contains("question 2: the style \"ink wash\", as answered")),
         "{:?}",
         planned.notes
     );
@@ -543,11 +553,11 @@ fn a_patch_wrong_too_takes_the_nearest_valid_choice() {
         let (planned, _) = planned_by(&fake);
         assert_eq!(planned.cramped, cramped);
         let plan = planned.plan.expect("a plan");
+        assert_eq!(plan.scenes.len(), 6, "the scene placed nearest");
         assert!(
-            plan.look.layers.iter().any(|l| l.pass == "grain"),
-            "grains: the nearest"
+            crate::core::story::tests::style_of(&plan).is_some(),
+            "fresco: the nearest"
         );
-        assert!(plan.look.faults().is_empty());
         assert!(
             planned.notes.iter().any(|n| n.contains("question 2")),
             "{:?}",
@@ -556,8 +566,8 @@ fn a_patch_wrong_too_takes_the_nearest_valid_choice() {
     }
 }
 
-/// An answer cut off at its room keeps every whole scene, the art and
-/// shaders it never wrote asked in the follow-up; only one with nothing to
+/// An answer cut off at its room keeps every whole scene, the art it
+/// never wrote asked in the follow-up; only one with nothing to
 /// draw is refused (for good: kept as no story), and a song is never
 /// asked twice from the start.
 #[test]
@@ -567,12 +577,15 @@ fn only_an_answer_with_nothing_to_draw_is_refused() {
         stopped: false,
         ..Written::default()
     };
-    let patch = "{\"1\": \"watercolor\", \"2\": \"folk\"}";
+    let patch = "{\"1\": \"watercolor\"}";
     let fake = Fake::new(vec![says(READING), Ok(cut), says(patch)]);
     let (planned, _) = planned_by(&fake);
     let plan = planned.plan.expect("a plan");
     assert_eq!(plan.scenes.len(), 3);
-    assert_eq!(plan.look.id, "folk+song");
+    assert_eq!(
+        crate::core::story::tests::style_of(&plan),
+        Some(crate::core::story::Style::Watercolor)
+    );
     let cut_off = format!("cut off at {MOST_ANSWER} tokens");
     assert!(planned.notes.iter().any(|n| n.contains(&cut_off)));
     let fake = Fake::new(vec![says(READING), says("I would rather not say.")]);
@@ -618,8 +631,9 @@ fn a_song_with_no_lines_is_not_asked() {
 }
 
 /// What is kept is read back the same, a plan or that there is none; one
-/// made by another version or for another ask is not read; one short of
-/// room with the context it had.
+/// made by another version or for another ask is not read, nor one of a
+/// schema before [`READ_SINCE`] or after this one; one short of room with
+/// the context it had.
 #[test]
 fn a_plan_is_kept_with_what_made_it() {
     let plan = crate::core::story::tests::planned(GOOD);
@@ -631,7 +645,11 @@ fn a_plan_is_kept_with_what_made_it() {
             settled_short_at: None,
         },
     );
-    assert!(text.starts_with("jodeldiplom-cache story-plan 6 by "));
+    assert!(text.starts_with("jodeldiplom-cache story-plan 7 by "));
+    for schema in [READ_SINCE - 1, STORY_PLAN.version + 1] {
+        let other = text.replacen("story-plan 7", &format!("story-plan {schema}"), 1);
+        assert_eq!(from_text(&other, asked), None, "schema {schema}");
+    }
     assert_eq!(
         from_text(&text, asked),
         Some(Kept::Plan {
@@ -739,8 +757,8 @@ fn a_job_keeps_what_it_planned_for_the_song_as_asked() {
 /// `JODEL_STORY_SONG` a song as the plan is made from it (a [`Song`] as
 /// JSON), `JODEL_STORY_COVER` its cover (a PNG) where it has one; skipped
 /// where any of the first three is not there. The song is planned twice,
-/// the same answers both times (greedy), the plan read and its look
-/// checked whole; the plan, the cover's look, the answers (the
+/// the same answers both times (greedy), the plan read whole; the plan,
+/// the cover's look, the answers (the
 /// follow-up's too), what was mended and the times go to the folder
 /// `JODEL_STORY_OUT` names, where it names one.
 #[test]
@@ -865,6 +883,5 @@ fn a_song_is_planned_on_the_model() {
     );
     let plan = first.plan.as_ref().expect("a plan");
     assert!(!prose.is_empty() && took.as_secs() < 600);
-    assert!(plan.look.faults().is_empty(), "{:?}", plan.look.faults());
-    assert!(plan.look.check().notes.is_empty());
+    assert!(!plan.scenes.is_empty());
 }

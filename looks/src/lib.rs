@@ -1,11 +1,10 @@
-//! Karaoke mode's looks: a song's own look over whatever its backdrop
-//! draws (its cover today, scenes made for it later), as data.
+//! Karaoke mode's looks, as data: a stack of shader passes over whatever
+//! its backdrop draws (a theme's look, or the Shader tab's).
 //!
 //! - A [`Look`] is an ordered stack of passes ([`Layer`]: a pass by name,
 //!   its knobs, how the music moves them, how much of it shows), written
-//!   as JSON by a person, a preset ([`presets`]) or a language model,
-//!   which never writes shader code: it picks from the catalogue
-//!   ([`catalogue`]).
+//!   as JSON by a person or a preset ([`presets`]), from the passes'
+//!   catalogue ([`catalogue`]).
 //! - A pass ([`pass::Pass`], the library in [`passes`]) declares its
 //!   knobs (name, meaning, range, default, unit, how far the music may
 //!   move it, how much light it moves), what it costs, what moves it by
@@ -42,8 +41,8 @@ use std::collections::BTreeMap;
 pub use drive::{Curves, Driver, Feed, Signals};
 pub use pass::{Ctx, Family, Knob, Pass, Values, BAND, KNOBS, MIX, MIX_KNOB, PALETTE};
 
-/// A look: its id (unique: a preset's name, or one a model made for a
-/// song), its name and what it is for (for people), its tags (genres,
+/// A look: its id (unique: a preset's name, or one of the user's own),
+/// its name and what it is for (for people), its tags (genres,
 /// themes, eras), and its stack of passes, drawn in order over the
 /// backdrop.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -158,23 +157,6 @@ impl Layer {
 }
 
 impl Look {
-    /// It within the budget: the passes [`Look::check`] would drop for it
-    /// let go (the dearest not kept first, the later of equals, one at a
-    /// time until it is within; a pass there is none of costs nothing and
-    /// stays, for [`Look::faults`] to say).
-    pub fn within_budget(&mut self) {
-        loop {
-            let known: Vec<(usize, (f32, bool))> = (self.layers.iter().enumerate())
-                .filter_map(|(i, l)| passes::named(&l.pass).map(|p| (i, (p.cost, l.keep))))
-                .collect();
-            let stack: Vec<(f32, bool)> = known.iter().map(|&(_, s)| s).collect();
-            let Some(k) = over_budget(&stack) else {
-                return;
-            };
-            self.layers.remove(known[k].0);
-        }
-    }
-
     /// Its name for people (none: its id).
     pub fn title(&self) -> &str {
         if self.name.is_empty() {

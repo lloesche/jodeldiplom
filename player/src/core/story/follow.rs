@@ -2,10 +2,9 @@
 //! conversation ([`Question`], [`ask`]), and its answer, a small patch,
 //! read ([`answers`]): its prompt and its first answer are still in the
 //! model's cache, so the follow-up costs only its own words. Only what is
-//! wrong is asked, each question with its choices listed (the nearest few,
-//! where there are many); the patch answers each by its number, and an
-//! answer that is no valid choice is taken as the nearest one
-//! (`super::check::Read::settle`). A scene of the very same words as an
+//! wrong is asked, each question with its choices listed; the patch
+//! answers each by its number, and an answer that is no valid choice is
+//! taken as the nearest one (`super::check::Read::settle`). A scene of the very same words as an
 //! earlier one drawn anew is asked about too, by itself if nothing else
 //! is (whether it shows that one's picture again: a follow-up costs a few
 //! seconds, a picture far more), and so is a storyboard that reads as a
@@ -16,12 +15,7 @@
 use serde_json::Value;
 
 use super::repair;
-use super::rules::nearest;
 use super::{Shot, Style};
-
-/// The most choices a question lists where there are many (the nearest
-/// to what was written); the catalogue in the prompt has the rest.
-pub const CHOICES: usize = 8;
 
 /// A question of the follow-up: what it settles, and its words.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,13 +52,6 @@ pub enum What {
     },
     /// The art style.
     Style,
-    /// The shaders' preset.
-    Preset,
-    /// The `index`th pass to add.
-    Pass {
-        /// Its place among those to add.
-        index: usize,
-    },
     /// Whether the scene `scene` shows the picture of the earlier scene
     /// `earlier` again (they have the same words).
     Reuse {
@@ -222,20 +209,6 @@ pub fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     all.join(", ")
 }
 
-/// The [`CHOICES`] of `among` nearest to `written`, the nearest first.
-pub fn nearest_few<'a>(written: &str, among: &[&'a str]) -> Vec<&'a str> {
-    let mut left: Vec<&str> = among.to_vec();
-    let mut few = Vec::new();
-    while few.len() < CHOICES {
-        let Some(next) = nearest(written, left.iter().copied()) else {
-            break;
-        };
-        left.retain(|n| *n != next);
-        few.push(next);
-    }
-    few
-}
-
 /// The question of the scene `scene` (its focal element `focal`) whose first line
 /// `written` (none: none written) fits nowhere: one of `lo` to `hi`.
 pub fn start(
@@ -289,39 +262,6 @@ pub fn style(written: &str) -> Question {
         asks: format!(
             "{has}: which is it? Exactly one of {}.",
             quoted(Style::ALL.iter().map(|s| s.name()))
-        ),
-    }
-}
-
-/// The question of the shaders' preset written `written` (empty: none),
-/// which is none of `ids`; its choices the nearest to it (or, where none
-/// was written, to `genre`).
-pub fn preset(written: &str, genre: &str, ids: &[&str]) -> Question {
-    let has = if written.is_empty() {
-        "Your plan has no shader preset".to_owned()
-    } else {
-        format!("The shader's preset {written:?} is not in the catalogue")
-    };
-    let to = if written.is_empty() { genre } else { written };
-    Question {
-        what: What::Preset,
-        asks: format!(
-            "{has}: which is it? One of {}, or another preset id of the catalogue, exactly as it \
-             quotes it.",
-            quoted(nearest_few(to, ids))
-        ),
-    }
-}
-
-/// The question of the `index`th pass to add, written `written`, which is
-/// none of `names`.
-pub fn pass(index: usize, written: &str, names: &[&str]) -> Question {
-    Question {
-        what: What::Pass { index },
-        asks: format!(
-            "The pass {written:?} to add is not in the catalogue: which is it? One of {}, or \
-             another pass of the catalogue, exactly as it names it.",
-            quoted(nearest_few(written, names))
         ),
     }
 }
@@ -481,22 +421,25 @@ mod tests {
     /// object of one field unwrapped), none where it gave none.
     #[test]
     fn a_follow_up_is_asked_by_number_and_its_patch_read() {
-        let questions = [style("fresco"), pass(0, "lazer", &["laser", "grain"])];
+        let questions = [style("fresco"), again(5, "the sea", 11, &[0, 4])];
         let words = ask(&questions);
         assert!(words.contains("\n1. The art style \"fresco\" is not one of the styles"));
-        assert!(words.contains("\n2. The pass \"lazer\" to add is not in the catalogue: which is it? One of \"laser\", \"grain\""));
+        assert!(words.contains(
+            "\n2. Scene 6 of your plan (\"the sea\") shows again the scene at line 11, but no \
+             scene before it starts there"
+        ));
         let mut notes = Vec::new();
         let three = [
             style("fresco"),
-            pass(0, "lazer", &["laser"]),
-            preset("x", "", &[]),
+            again(5, "", 11, &[4]),
+            reuse(5, "", (10, 11), (2, 4)),
         ];
         let got = answers(
-            "```json\n{\"1\": \"watercolor\", \"2\": {\"pass\": \"laser\"},}\n```",
+            "```json\n{\"1\": \"watercolor\", \"2\": {\"line\": 4},}\n```",
             &three,
             &mut notes,
         );
-        assert_eq!(got, [Some("watercolor".into()), Some("laser".into()), None]);
+        assert_eq!(got, [Some("watercolor".into()), Some(4.into()), None]);
         assert!(notes.iter().any(|n| n.contains("a comma too many")));
         assert_eq!(
             answers("I cannot say.", &questions, &mut notes),
@@ -546,16 +489,5 @@ mod tests {
         let patch = "{\"1\": {\"looks\": \"A man, dark skin\"}, \"2\": [{\"focal\": \"a quay\"}]}";
         let got = answers(patch, &both, &mut notes);
         assert_eq!(got, [Some("A man, dark skin".into()), None]);
-    }
-
-    /// The few choices listed are the nearest to what was written.
-    #[test]
-    fn the_choices_listed_are_the_nearest() {
-        let names = [
-            "film", "folk", "noir", "folklore", "vhs", "a", "b", "c", "d", "e",
-        ];
-        let few = nearest_few("folk-forever", &names);
-        assert_eq!(few.len(), CHOICES);
-        assert_eq!(&few[..2], ["folk", "folklore"]);
     }
 }

@@ -178,11 +178,6 @@ pub struct KaraokeState {
     pub bests: crate::store::scores::Bests,
     /// Whether the best scores changed since they were last saved.
     pub bests_changed: bool,
-    /// The song's own look over the backdrop (owned data, with its own
-    /// id: the one its story's plan made, which comes with its scenes:
-    /// [`crate::work::scenes::Story::look`]), drawn instead of the
-    /// theme's; none: the theme's.
-    pub look: Option<Arc<jodel_looks::Look>>,
 }
 
 impl KaraokeState {

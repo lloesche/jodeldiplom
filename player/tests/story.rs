@@ -4,8 +4,8 @@
 //! stories planned, drawn and their scenes taken apart into their folders
 //! (or none, for good), each song with a story then singable in the game;
 //! the tracks changed, every song still ready and nothing made again; the
-//! first with a story played, its look the song's, its scenes made ready
-//! once Karaoke mode shows them.
+//! first with a story played, its scenes made ready once Karaoke mode
+//! shows them.
 
 mod common;
 
@@ -43,8 +43,8 @@ const HOLD: Duration = Duration::from_secs(75);
 /// none (for good: not singable in the game, and not tried again). Then
 /// another song plays, and the first with a story after it: every song
 /// stays ready, nothing made again, for longer than a retry would wait;
-/// its look is the song's at once, its scenes made ready only once
-/// Karaoke mode is entered (the game's backdrop shows them). How long
+/// its scenes are made ready only once Karaoke mode is entered (the
+/// game's backdrop shows them). How long
 /// each song took is printed; the trace (`JODELDIPLOM_TRACE`) has each
 /// model's turn (the plan's thought and answer, their tokens and times)
 /// and each picture's time.
@@ -196,12 +196,9 @@ fn queued_songs_get_their_stories_made_in_the_background() {
         "every song still ready {:.0} s after the tracks changed",
         HOLD.as_secs_f64()
     );
-    // Its look the song's at once, its scenes not made ready (no game's
-    // backdrop shows); in Karaoke mode, they are.
+    // Its scenes not made ready (no game's backdrop shows); in Karaoke
+    // mode, they are.
     let scenes = Scenes::read(&store.folder(&song_key(&songs[first]))).expect("its scenes");
-    assert!(common::wait_for(&mut app, Duration::from_secs(60), |a| {
-        a.state.karaoke.look.as_deref() == Some(&scenes.look)
-    }));
     assert!(app.story().is_none(), "no texels outside the game");
     // Entered once the tab has its lyrics again (read as they are wanted).
     app.dispatch(Action::ShowSide(Side::Karaoke));

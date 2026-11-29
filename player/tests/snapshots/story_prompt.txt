@@ -1,4 +1,4 @@
-You plan the pictures of an illustrated karaoke video of "Harbour Song" by The Example Band: still pictures, one after another, shown while the lines are sung, with a look of their own over them. Write one JSON answer: first the scenes, then the art, then its shaders.
+You plan the pictures of an illustrated karaoke video of "Harbour Song" by The Example Band: still pictures, one after another, shown while the lines are sung. Write one JSON answer: first the scenes, then the art.
 
 THE SCENES come from the lyrics and your reading of them.
 What the song is about: A woman looks back on the harbour town she left and the father whose work died with it.
@@ -41,23 +41,13 @@ First say what you know of them and how sure you are. If you are sure, lean on i
 - "style_keywords": 6 to 10 comma-separated keywords for the image generator (medium, lighting, texture, era); never text, lettering or posters.
 - "palette": 5 colours as "#rrggbb". "motifs": 3 to 5 recurring objects or symbols from the lyrics.
 
-THE SHADER, the very last: the shaders drawn over the pictures, from the catalogue below.
-- "preset": the one id of the preset that fits the genre, the era and the mood best, exactly as the catalogue quotes it.
-- "add": passes the preset has not, to add after its passes, in order; may be empty.
-- "knobs": a few knobs moved, of the preset's passes or those added, pass by pass, each to a number within its range, such as {"grain": {"amount": 0.5}}; may be empty.
-- "drive": what in the music moves a knob (or a pass's "mix") of those passes: each a pass, one of its knobs, a driver and an amount from -1 to 1, such as [{"pass": "grain", "knob": "amount", "by": "bass", "amount": 0.6}]; may be empty.
-- "mood": 2 to 4 mood words.
-
-<the catalogue>
-
 Answer only JSON, in this order (the scenes below show the form only; yours come from this song):
 {
  "characters": [{"name": "...", "looks": "..."}],
  "scenes": [{"first_line": 0, "section": "verse 1", "shot": "wide", "characters": [], "focal": "..."},
             {"first_line": 4, "section": "chorus", "shot": "wide", "characters": [], "focal": "..."},
             {"first_line": 12, "section": "chorus", "same_as": 4}],
- "art": {"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...", "style": "...", "style_keywords": "...", "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"},
- "shader": {"preset": "an id", "add": [], "knobs": {}, "drive": [], "mood": ["..."]}}
+ "art": {"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...", "style": "...", "style_keywords": "...", "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"}}
 
 You plan one picture of a karaoke video of "Harbour Song" by The Example Band: the still picture shown while these lines are sung.
 What the song is about: A woman looks back on the harbour town she left and the father whose work died with it.

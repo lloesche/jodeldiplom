@@ -1,10 +1,9 @@
-//! The app's own glue, with no GPU: the song's look follows the story
-//! held for the track heard.
+//! The app's own glue, with no GPU: the story held for the track heard.
 
 use super::*;
 use crate::core::keymap::Op;
 use crate::store::dirs::Data;
-use crate::work::scenes::{drawn, look, take_apart, ByRed, SceneStore};
+use crate::work::scenes::{drawn, take_apart, ByRed, SceneStore};
 
 /// How long the app may take to hold a story or let it go.
 const WAIT: Duration = Duration::from_secs(60);
@@ -18,12 +17,12 @@ fn until(app: &mut App, done: impl Fn(&App) -> bool) -> bool {
     done(app)
 }
 
-/// The track heard with a story has the story's look as Karaoke's own;
-/// the next, with none, has none (the theme's). The story's scenes were
-/// taken apart in its preparation: the song playing's story is made ready
-/// from what was kept, no model asked.
+/// The track heard with a story has it held while the Shader tab shows (as
+/// the game's backdrop would); the next, with none, has none. The story's
+/// scenes were taken apart in its preparation: the song playing's story is
+/// made ready from what was kept, no model asked.
 #[test]
-fn the_song_s_look_follows_its_story() {
+fn the_story_held_follows_the_track_heard() {
     let dir = jodel_testkit::TempDir::new("app-look");
     let music = dir.join("music");
     let (a, b) = (music.join("a.wav"), music.join("b.wav"));
@@ -46,8 +45,9 @@ fn the_song_s_look_follows_its_story() {
     options.separator = || None;
     options.data = Some(data);
     let mut app = App::new(options);
-    assert!(until(&mut app, |a| a.state.karaoke.look.is_some()), "held");
-    assert_eq!(app.state.karaoke.look.as_deref(), Some(&look()));
+    app.state.side = crate::core::Side::Shader;
+    assert!(until(&mut app, |a| a.story().is_some()), "held");
+    assert_eq!(app.story().map(|s| s.scenes.len()), Some(2));
     app.dispatch(Action::Op(Op::Skip));
     let heard = |a: &App| {
         a.state
@@ -56,6 +56,6 @@ fn the_song_s_look_follows_its_story() {
             .as_ref()
             .is_some_and(|t| t.info.path == b)
     };
-    assert!(until(&mut app, |a| heard(a) && a.state.karaoke.look.is_none()));
+    assert!(until(&mut app, |a| heard(a) && a.story().is_none()));
     app.shutdown();
 }

@@ -1,9 +1,8 @@
 //! The plan's forgiving reading on good and broken answers (every slip
 //! mended and said, what needs judgement asked, the nearest valid choice
 //! where it is not answered), the prompt (a snapshot, every count it asks
-//! for, the most scenes never said), the streamed prose, the look the
-//! shaders make and the song as the plan is made from it; no model
-//! needed.
+//! for, the most scenes never said), the streamed prose and the song as
+//! the plan is made from it; no model needed.
 
 use serde_json::Value;
 
@@ -102,9 +101,7 @@ pub(crate) const GOOD: &str = r##"```json
  "art": {"knowledge": "I do not know this band.", "confidence": "low", "genre": "folk rock", "era": "90s",
   "style": "watercolor", "style_keywords": "watercolor, soft washes, rain, muted greys, paper texture, 1990s",
   "palette": ["#3a4a5a", "#8a9aa8", "#d9c27a", "#2b2b2b", "#f0ece0"], "motifs": ["boats", "rain", "lighthouse"],
-  "why": "Soft washes fit a remembered, rainy town."},
- "shader": {"preset": "folk", "add": ["grain"], "knobs": {"canvas": {"amount": 0.5}, "grain": {"amount": 0.45, "size": 2}},
-            "drive": [{"pass": "liquid", "knob": "amount", "by": "chorus", "amount": 0.6}], "mood": ["longing", "rain"]}}
+  "why": "Soft washes fit a remembered, rainy town."}}
 ```"##;
 /// [`GOOD`] with its narrator near (a medium shot, a close-up of her
 /// face) in three of its five scenes drawn.
@@ -183,7 +180,7 @@ fn asked(answer: &str) -> Vec<What> {
 /// A good answer is read whole, nothing mended or asked: its characters,
 /// its scenes from their first lines alone (each to the next one's start;
 /// the first from the song's start, the last to its end), the chorus that
-/// comes back showing the first one again, its art, its look; kept and
+/// comes back showing the first one again, its art; kept and
 /// read back the same.
 #[test]
 fn a_good_answer_is_read_and_its_scenes_timed() {
@@ -253,53 +250,87 @@ fn every_slip_is_mended_and_said() {
         &GOOD[GOOD.find("[{\"name\"").unwrap()..GOOD.find("],\n \"scenes\"").unwrap() + 1];
     let cases: Vec<(String, &str)> = vec![
         // The JSON.
-        (bad("\"era\": \"90s\",", "\"era\": \"90s\",,"), "a comma too many"),
-        (bad("\"mood\": [\"longing\", \"rain\"]", "\"mood\": [\"longing\", \"rain\",]"), "a comma too many"),
-        (bad("a small rowing boat on the open sea", "a small \"rowing\" boat on the open sea"), "a quote inside a string"),
-        (bad("{\"characters\": [", "{\"stroy\": \"x\", \"characters\": ["), "field \"stroy\" is not asked for"),
-        (bad("\"shot\": \"wide\"", "\"shot\": \"wide\", \"shot\": \"medium\""), "the field \"shot\" twice"),
-        (bad("\"first_line\": 0,", "\"first_line\": 0, \"from\": 3,"), "field \"from\" is not asked for"),
-        // The characters.
-        (bad(characters, &format!("[{}]", seven.join(", "))), "7 characters: the first 6 kept"),
-        (bad("{\"name\": \"father\"", "{\"name\": \"Father\""), "the character \"Father\" named \"father\""),
-        (bad("{\"name\": \"father\"", "{\"name\": \"friend\""), "two characters named \"friend\": the first kept"),
-        (bad("[\"father\"]", "[\"mother\"]"), "names \"mother\", whom no one described: the name dropped"),
-        // The scenes.
-        (bad("\"shot\": \"wide\"", "\"shot\": \"aerial\""), "the shot \"aerial\" taken as \"wide\""),
-        (bad("\"shot\": \"close-up\"", "\"shot\": \"extreme close up\""), "taken as \"close-up\""),
-        (bad("\"first_line\": 0,", "\"first_line\": 1,"), "the first scene starts at line 0"),
-        // The art.
-        (bad("\"#3a4a5a\"", "\"slate\""), "the colour \"slate\" is no \"#rrggbb\": left out"),
-        (bad("paper texture, 1990s", "paper texture, 1990s, hand lettering"), "the keyword \"hand lettering\" asks for writing"),
-        (bad("\"confidence\": \"low\"", "\"confidence\": \"unsure\""), "the confidence \"unsure\" taken as \"low\""),
-        // The shaders.
-        (bad("\"size\": 2", "\"size\": 4"), "grain.size set to 4: taken as 3"),
-        (bad("\"size\": 2", "\"sise\": 2"), "grain.sise taken as grain.size"),
-        (bad("\"add\": [\"grain\"]", "\"add\": []"), "grain is moved, so it is added to the look"),
-        // A real slip ("Suddenly I See", refused twice for it before): a
-        // pass the look has not, moved by the music.
-        (bad("\"pass\": \"liquid\"", "\"pass\": \"glow\""), "glow is moved, so it is added to the look"),
-        (bad("\"canvas\": {\"amount\": 0.5}", "\"canvas\": 0.5"), "canvas set to 0.5 alone: taken as its amount"),
-        (bad("\"by\": \"chorus\"", "\"by\": \"choruses\""), "moved by \"choruses\": taken as \"chorus\""),
-        (bad("\"amount\": 0.6", "\"amount\": 1.6"), "liquid.amount's amount set to 1.6: taken as 1"),
         (
-            bad("\"amount\": 0.6}]", "\"amount\": 0.6}, {\"pass\": \"liquid\", \"knob\": \"amount\", \"by\": \"bass\", \"amount\": 0.2}]"),
-            "liquid.amount moved twice: the first kept",
+            bad("\"era\": \"90s\",", "\"era\": \"90s\",,"),
+            "a comma too many",
         ),
         (
-            bad("\"add\": [\"grain\"], \"knobs\": {", "\"add\": [\"grain\", \"cutout\"], \"knobs\": {\"cutout\": {\"layers\": 2.5}, "),
-            "cutout.layers set to 2.5: taken as 3",
+            bad("\"rain\", \"lighthouse\"]", "\"rain\", \"lighthouse\",]"),
+            "a comma too many",
+        ),
+        (
+            bad(
+                "a small rowing boat on the open sea",
+                "a small \"rowing\" boat on the open sea",
+            ),
+            "a quote inside a string",
+        ),
+        (
+            bad("{\"characters\": [", "{\"stroy\": \"x\", \"characters\": ["),
+            "field \"stroy\" is not asked for",
+        ),
+        (
+            bad(
+                "\"shot\": \"wide\"",
+                "\"shot\": \"wide\", \"shot\": \"medium\"",
+            ),
+            "the field \"shot\" twice",
+        ),
+        (
+            bad("\"first_line\": 0,", "\"first_line\": 0, \"from\": 3,"),
+            "field \"from\" is not asked for",
+        ),
+        // The characters.
+        (
+            bad(characters, &format!("[{}]", seven.join(", "))),
+            "7 characters: the first 6 kept",
+        ),
+        (
+            bad("{\"name\": \"father\"", "{\"name\": \"Father\""),
+            "the character \"Father\" named \"father\"",
+        ),
+        (
+            bad("{\"name\": \"father\"", "{\"name\": \"friend\""),
+            "two characters named \"friend\": the first kept",
+        ),
+        (
+            bad("[\"father\"]", "[\"mother\"]"),
+            "names \"mother\", whom no one described: the name dropped",
+        ),
+        // The scenes.
+        (
+            bad("\"shot\": \"wide\"", "\"shot\": \"aerial\""),
+            "the shot \"aerial\" taken as \"wide\"",
+        ),
+        (
+            bad("\"shot\": \"close-up\"", "\"shot\": \"extreme close up\""),
+            "taken as \"close-up\"",
+        ),
+        (
+            bad("\"first_line\": 0,", "\"first_line\": 1,"),
+            "the first scene starts at line 0",
+        ),
+        // The art.
+        (
+            bad("\"#3a4a5a\"", "\"slate\""),
+            "the colour \"slate\" is no \"#rrggbb\": left out",
+        ),
+        (
+            bad(
+                "paper texture, 1990s",
+                "paper texture, 1990s, hand lettering",
+            ),
+            "the keyword \"hand lettering\" asks for writing",
+        ),
+        (
+            bad("\"confidence\": \"low\"", "\"confidence\": \"unsure\""),
+            "the confidence \"unsure\" taken as \"low\"",
         ),
     ];
     for (answer, said) in cases {
         let (plan, notes) = mended(&answer);
         assert!(says(&notes, said), "{said:?} not in {notes:?}");
         assert_eq!(plan.scenes.len(), 6, "{said}: every scene kept");
-        assert!(
-            plan.look.faults().is_empty(),
-            "{said}: {:?}",
-            plan.look.faults()
-        );
     }
     // A name twice in a scene is named once.
     let (plan, _) = mended(&bad(
@@ -703,7 +734,10 @@ fn a_plan_has_one_scene_or_more_and_at_most_its_ceiling() {
         format!("{{\"first_line\": {}, \"focal\": \"s\", \"prompt\": \"a field of wheat at noon {k}\"}}", 2 * k)
     };
     let all: Vec<String> = (0..25).map(scene).collect();
-    let answer = format!("{{\"scenes\": [{}], \"art\": {{\"style\": \"watercolor\"}}, \"shader\": {{\"preset\": \"folk\"}}}}", all.join(", "));
+    let answer = format!(
+        "{{\"scenes\": [{}], \"art\": {{\"style\": \"watercolor\"}}}}",
+        all.join(", ")
+    );
     let mut read = read(&answer, &long, (&story(), None)).unwrap();
     assert!(says(
         &read.notes,
@@ -727,10 +761,8 @@ fn a_plan_has_one_scene_or_more_and_at_most_its_ceiling() {
         ),
         (0.0, 120.0, 11)
     );
-    // Its art and shaders missing: their defaults, the nearest style and
-    // preset.
-    assert!(says(&notes, "question"), "{notes:?}");
-    assert!(plan.look.faults().is_empty());
+    // Its art missing: its defaults, the nearest style.
+    assert!(says(&notes, "question 1: the style"), "{notes:?}");
 }
 
 /// A scene shown again draws nothing new: it names a line of an earlier
@@ -765,9 +797,7 @@ fn a_scene_shown_again_draws_nothing_new() {
 /// The real slips of the review and the runs: `same_as` written as the
 /// earlier scene's place among the scenes ("Suddenly I See": its chorus
 /// named scene 4, read as line 4, a pre-chorus) is read as a place where
-/// only that is of its section; a first line written "line 4" is read; a
-/// pass or a knob no one knows, far from any, is left out rather than
-/// taken as something else.
+/// only that is of its section; a first line written "line 4" is read.
 #[test]
 fn a_slip_is_read_as_it_was_meant_or_left_out() {
     let by_place = bad("\"same_as\": 4", "\"same_as\": 2");
@@ -782,20 +812,6 @@ fn a_slip_is_read_as_it_was_meant_or_left_out() {
     );
     let (plan, _) = mended(&bad("\"first_line\": 4,", "\"first_line\": \"line 4\","));
     assert_eq!(plan.scenes[2].first_line, 4);
-    let far = bad(
-        "\"knobs\": {",
-        "\"knobs\": {\"zebra\": {\"intensity\": 0.9}, \"grain\": {\"wobble\": 1}, ",
-    );
-    let (plan, notes) = mended(&far);
-    assert!(
-        says(&notes, "the pass \"zebra\" is none: left out"),
-        "{notes:?}"
-    );
-    assert!(
-        says(&notes, "grain has no knob \"wobble\": left out"),
-        "{notes:?}"
-    );
-    assert!(plan.look.faults().is_empty());
     // Yes in any case and form.
     let twice = bad(
         "{\"first_line\": 10, \"section\": \"chorus\", \"same_as\": 4}",
@@ -862,38 +878,27 @@ fn a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again() {
     );
 }
 
-/// A name no one knows (the style, the preset, a pass to add) is asked
-/// again, its choices listed; an answer that is a valid choice is taken,
-/// any other the nearest. A prompt's writing is no question (the pictures'
-/// prompts are asked after): its clause is left out.
+/// A name no one knows (the style) is asked again, its choices listed; an
+/// answer that is a valid choice is taken, any other the nearest. A
+/// prompt's writing is no question (the pictures' prompts are asked
+/// after): its clause is left out.
 #[test]
 fn what_needs_judgement_is_asked_and_the_patch_merged() {
-    let wrong = bad("\"style\": \"watercolor\"", "\"style\": \"fresco\"")
-        .replacen("\"preset\": \"folk\"", "\"preset\": \"folk-forever\"", 1)
-        .replacen(
-            "\"add\": [\"grain\"]",
-            "\"add\": [\"grain\", \"glitchy\"]",
-            1,
-        )
-        .replacen(
-            "Lonely lighthouse on a rocky point at night,",
-            "Lonely lighthouse on a rocky point at night, a poster on its door,",
-            1,
-        );
+    let wrong = bad("\"style\": \"watercolor\"", "\"style\": \"fresco\"").replacen(
+        "Lonely lighthouse on a rocky point at night,",
+        "Lonely lighthouse on a rocky point at night, a poster on its door,",
+        1,
+    );
     let read = reading(&wrong);
     let questions = read.questions();
     let whats: Vec<&What> = questions.iter().map(|q| &q.what).collect();
-    assert_eq!(
-        whats,
-        [&What::Style, &What::Preset, &What::Pass { index: 1 }]
-    );
+    assert_eq!(whats, [&What::Style]);
     let words = super::follow::ask(&questions);
     assert!(
         words.contains("\"watercolor\", \"gouache painting\""),
         "{words}"
     );
-    assert!(words.contains("One of \"folk\""), "{words}");
-    let patch = "{\"1\": \"ink wash\", \"2\": \"rock\", \"3\": \"glow\"}";
+    let patch = "{\"1\": \"ink wash\"}";
     let mut notes = Vec::new();
     let answers = super::follow::answers(patch, &questions, &mut notes);
     let values: Vec<Value> = answers.into_iter().map(Option::unwrap).collect();
@@ -905,23 +910,45 @@ fn what_needs_judgement_is_asked_and_the_patch_merged() {
     );
     assert!(text_word(&plan.scenes[4].prompt).is_none());
     assert_eq!(style_of(&plan), Some(Style::InkWash));
-    assert_eq!(plan.look.id, "rock+song");
     assert!(
-        says(&notes, "question 3: the pass to add \"glow\""),
+        says(&notes, "question 1: the style \"ink wash\", as answered"),
         "{notes:?}"
     );
-    // The patch wrong too: the nearest of each.
-    let (plan, notes) = settled(reading(&wrong), &[Value::from(3), Value::Null]);
-    assert_eq!(plan.look.id, "folk+song", "{notes:?}");
+    // The patch wrong too: the nearest.
+    let (plan, notes) = settled(reading(&wrong), &[Value::from(3)]);
+    assert!(style_of(&plan).is_some());
     assert!(
-        says(&notes, "the pass \"glitchy\" taken as \"glitch\""),
+        says(&notes, "question 1: the style") && says(&notes, "the nearest (answered 3)"),
         "{notes:?}"
     );
-    assert!(plan.look.faults().is_empty());
 }
+
+/// An answer written as the prompt once asked, the shaders over its
+/// pictures last, is read as one without them: their field left out (and
+/// said), the plan as it would be otherwise.
+#[test]
+fn an_answer_s_shaders_are_left_out() {
+    let shaders = GOOD.replacen(
+        "rainy town.\"}}",
+        "rainy town.\"},\n \"shader\": {\"preset\": \"folk\", \"add\": [\"grain\"], \"mood\": [\"rain\"]}}",
+        1,
+    );
+    assert_ne!(shaders, GOOD);
+    let (plan, notes) = mended(&shaders);
+    assert!(
+        says(
+            &notes,
+            "the answer's field \"shader\" is not asked for: left out"
+        ),
+        "{notes:?}"
+    );
+    assert!(reading(&shaders).questions().is_empty());
+    assert_eq!(plan, planned(GOOD));
+}
+
 /// An answer cut off keeps every whole scene (the one cut off left out);
-/// the art and shaders it never wrote are asked (else their nearest), and
-/// the last scene kept shows on to the song's end.
+/// the art it never wrote is asked (else its nearest), and the last scene
+/// kept shows on to the song's end.
 #[test]
 fn an_answer_cut_off_keeps_every_whole_scene() {
     let cut = &GOOD[..GOOD.find("Close view of father").unwrap()];
@@ -932,14 +959,13 @@ fn an_answer_cut_off_keeps_every_whole_scene() {
             .iter()
             .map(|q| q.what.clone())
             .collect::<Vec<_>>(),
-        [What::Style, What::Preset]
+        [What::Style]
     );
     let (plan, notes) = mended(cut);
     assert_eq!(plan.scenes.len(), 3);
     assert_eq!((plan.scenes[2].last_line, plan.scenes[2].to), (11, 120.0));
     assert_eq!(plan.reading.about, story().about);
     assert!(says(&notes, "question 1: the style"), "{notes:?}");
-    assert!(plan.look.faults().is_empty());
 }
 
 /// The words that ask for writing are found as whole words only, and no
@@ -963,11 +989,11 @@ fn no_style_asks_for_writing() {
     }
 }
 
-/// The prompt, its catalogue left out, is as the snapshot has it
-/// (`tests/snapshots/story_prompt.txt`; `UPDATE_SNAPSHOTS=1` writes it
-/// anew); the same song always gives the same prompt; it says every count
-/// an answer is held to, but never how many scenes (nor the most), and its
-/// example has no narrator.
+/// The prompt is as the snapshot has it (`tests/snapshots/story_prompt.txt`;
+/// `UPDATE_SNAPSHOTS=1` writes it anew); the same song always gives the
+/// same prompt; it says every count an answer is held to, but never how
+/// many scenes (nor the most), and asks for no shaders; its example has no
+/// narrator.
 #[test]
 fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     let song = song();
@@ -977,8 +1003,7 @@ fn the_prompt_is_as_its_snapshot_and_says_every_count() {
         prompt(&song, &story(), (None, &[])),
         "the same prompt every time"
     );
-    let brief = jodel_looks::catalogue::brief();
-    assert!(asked.contains(brief));
+    assert!(!asked.to_lowercase().contains("shader") && !asked.contains("preset"));
     // A scene's picture, asked apart: the first of the good answer's.
     let read = reading(GOOD).placed();
     let first = read.picture(0);
@@ -1019,16 +1044,15 @@ fn the_prompt_is_as_its_snapshot_and_says_every_count() {
     );
     assert!(!covered.contains("\"style\"") && !covered.contains("style_keywords"));
     assert!(!covered.contains("still from a film") && !asked.contains("still from a film"));
-    let shown = both.replace(brief, "<the catalogue>\n");
     let file =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/story_prompt.txt");
     if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
-        durable::write_atomic(&file, shown.as_bytes()).unwrap();
+        durable::write_atomic(&file, both.as_bytes()).unwrap();
     }
     let kept = std::fs::read_to_string(&file).unwrap_or_default();
     assert!(
-        kept == shown,
-        "the story's prompt changed (UPDATE_SNAPSHOTS=1 to keep it):\n{shown}"
+        kept == both,
+        "the story's prompt changed (UPDATE_SNAPSHOTS=1 to keep it):\n{both}"
     );
 }
 
@@ -1105,56 +1129,6 @@ fn the_prose_reads_escapes_and_only_its_fields() {
     }
 }
 
-/// The shaders make a look of their preset: the pass added after its
-/// passes, the knobs moved, the music moving what was asked on top of the
-/// pass's own drives (a mix too), its mood among the tags; checked,
-/// nothing of it is held or dropped.
-#[test]
-fn the_shaders_make_a_valid_look() {
-    // "canvas" is the preset's already: it stays where it is.
-    let answer = bad("\"add\": [\"grain\"]", "\"add\": [\"canvas\", \"grain\"]").replacen(
-        "\"by\": \"chorus\", \"amount\": 0.6}]",
-        "\"by\": \"chorus\", \"amount\": 0.6}, {\"pass\": \"grain\", \"knob\": \"mix\", \"by\": \"quiet\", \"amount\": -0.5}]",
-        1,
-    );
-    let (plan, notes) = mended(&answer);
-    assert_eq!(
-        notes,
-        ["read: scene 5 shows scene 2 again (same_as 4 read as a line of it)"]
-    );
-    let look = plan.look;
-    assert_eq!(look.id, "folk+song");
-    assert!(look
-        .tags
-        .ends_with(&["longing".to_owned(), "rain".to_owned()]));
-    let passes: Vec<&str> = look.layers.iter().map(|l| l.pass.as_str()).collect();
-    assert_eq!(passes, ["watercolor", "canvas", "liquid", "grain"]);
-    let layer = |pass: &str| look.layers.iter().find(|l| l.pass == pass).unwrap();
-    assert_eq!(layer("canvas").knobs.get("amount"), Some(&0.5));
-    assert_eq!(layer("grain").knobs.get("size"), Some(&2.0));
-    let liquid = layer("liquid").drive.as_ref().expect("asked");
-    let amount: Vec<_> = liquid.iter().filter(|d| d.knob == "amount").collect();
-    assert_eq!(
-        amount.len(),
-        1,
-        "its own amount driver replaced: {liquid:?}"
-    );
-    assert_eq!(
-        (amount[0].by, amount[0].amount),
-        (jodel_looks::Driver::Chorus, 0.6)
-    );
-    let grain = layer("grain").drive.as_ref().expect("asked");
-    assert!(grain
-        .iter()
-        .any(|d| d.knob == "mix" && d.by == jodel_looks::Driver::Quiet));
-    let folk = jodel_looks::presets::named("folk").unwrap();
-    assert_eq!(layer("canvas").drive, folk.layers[1].drive, "not asked");
-    assert!(look.faults().is_empty());
-    let checked = look.check();
-    assert!(checked.notes.is_empty(), "{:?}", checked.notes);
-    assert_eq!(checked.layers.len(), look.layers.len());
-}
-
 /// A shot is told to the image model by the name the model writes it
 /// with.
 #[test]
@@ -1163,41 +1137,6 @@ fn a_shot_is_named_as_the_model_writes_it() {
         let written = serde_json::to_string(&shot).unwrap();
         assert_eq!(written, format!("\"{}\"", shot.name()));
     }
-}
-
-/// Shaders over the budget are taken without their dearest passes (as the
-/// catalogue tells the model), none of them kept: what went cost more
-/// than anything that stayed; the look within the budget, nothing more
-/// dropped.
-#[test]
-fn shaders_over_the_budget_lose_their_dearest_passes() {
-    let asked = [
-        "watercolor",
-        "canvas",
-        "liquid",
-        "grain",
-        "glow",
-        "halation",
-    ];
-    let answer = bad(
-        "\"add\": [\"grain\"]",
-        "\"add\": [\"grain\", \"glow\", \"halation\"]",
-    );
-    let (plan, notes) = mended(&answer);
-    assert!(
-        says(&notes, "over the budget: 4 of 6 passes kept"),
-        "{notes:?}"
-    );
-    let look = plan.look;
-    let kept: Vec<&str> = look.layers.iter().map(|l| l.pass.as_str()).collect();
-    assert_eq!(kept, ["watercolor", "canvas", "liquid", "grain"]);
-    let cost = |p: &str| jodel_looks::passes::named(p).unwrap().cost;
-    let gone = asked.iter().filter(|p| !kept.contains(p));
-    for g in gone {
-        assert!(kept.iter().all(|&k| cost(g) >= cost(k)), "{g}");
-    }
-    assert!(look.faults().is_empty(), "{:?}", look.faults());
-    assert!(look.check().dropped.is_empty());
 }
 
 /// A song from a file's tags and its lyrics: the title, artist and album;

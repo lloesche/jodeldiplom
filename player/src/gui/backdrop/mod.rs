@@ -8,10 +8,12 @@
 //! cut landing with a punch, the layers' edges lit on a bar's first beat
 //! harder as the singer climbs the tiers, a phrase landing flaring it, a
 //! section begun and the singer's glow lifting its light ([`music`],
-//! [`pulse`]). The song's look draws over the story, never over the
-//! blurred cover ([`looks`], [`Shows::looked_over`]); the theme's own
-//! shader before it, over either ([`theme_shader`]: Classic's spotlights,
-//! [`spotlights`]), in the mode and not on the Shader tab. The text needs
+//! [`pulse`]). The theme's own shader draws over either, in the mode and
+//! not on the Shader tab ([`theme_shader`]: Classic's spotlights,
+//! [`spotlights`]), and a look after it over the story, never over the
+//! blurred cover ([`song_look`], [`Shows::looked_over`]): the theme's,
+//! where it has one (neither has), else none; the Shader tab's on the tab.
+//! A song has no look of its own. The text needs
 //! nothing of it: the lane has its glass, the bubbles their dark bodies
 //! and the lyrics their dark outline. The game switched mid-song cuts from
 //! one to the other. While the mode waits to start a song, the game on or
@@ -109,7 +111,7 @@ impl Shows {
         }
     }
 
-    /// Whether the song's look draws over it: over the story's scenes and
+    /// Whether a look draws over it: over the story's scenes and
     /// the Shader tab's picture, never over a cover in the mode (plain
     /// karaoke's backdrop is the cover as it is, blurred, dark and still;
     /// the song waited for shows its cover as it is).
@@ -191,7 +193,7 @@ pub struct Cue {
     pub grade: [f32; 4],
     /// The theme's shader over the backdrop (none: none).
     pub shader: Option<&'static theme_shader::Shader>,
-    /// The song's look and its music this frame (none: no look).
+    /// The look and its music this frame (none: no look).
     pub look: Option<song_look::LookCue>,
     /// Where the song is heard, in seconds: which scene shows.
     pub at: f64,
@@ -205,8 +207,8 @@ pub struct Cue {
 pub const FADE: f32 = 0.5;
 
 /// A frame of the backdrop: the ground, the story's scene showing instead
-/// (none: the ground), the theme's shader over it and the song's look over
-/// that (each none: none), as bright as the fade has it.
+/// (none: the ground), the theme's shader over it and the look over that
+/// (each none: none), as bright as the fade has it.
 #[derive(Clone, Debug)]
 pub struct BackdropFrame {
     /// The ground.
@@ -247,8 +249,8 @@ impl BackdropFrame {
     }
 }
 
-/// The backdrop frame by frame: the ground, the music felt, the song's
-/// look, the story as shown.
+/// The backdrop frame by frame: the ground, the music felt, the look, the
+/// story as shown.
 #[derive(Default)]
 pub struct Visualiser {
     ground: Option<Ground>,

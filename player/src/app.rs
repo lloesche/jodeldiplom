@@ -707,7 +707,7 @@ impl App {
             self.awaited_art.want_song(Some(path));
         }
         any |= self.awaited_art.pump();
-        any |= self.follow_story();
+        self.follow_story();
         let now = self.now_ms();
         // A tick every 250 ms, and one as soon as something is due (which
         // then shows).
@@ -763,23 +763,13 @@ impl App {
         (self.playing_story.as_ref()).and_then(crate::work::scenes::PlayingStory::story)
     }
 
-    /// The song's own look follows its story: the look of the story held
-    /// for the track heard, or none (the theme's); its scenes are wanted
-    /// while the game's backdrop or the Shader tab shows
-    /// ([`core::karaoke::scenes_shown`]). Whether the look changed.
-    fn follow_story(&mut self) -> bool {
-        let Some(playing) = &self.playing_story else {
-            return false;
-        };
-        let state = &self.state;
-        playing.show_scenes(core::karaoke::scenes_shown(state));
-        let look = playing.look();
-        let held = &mut self.state.karaoke.look;
-        let changed = look.as_ref().map(Arc::as_ptr) != held.as_ref().map(Arc::as_ptr);
-        if changed {
-            *held = look;
+    /// The track heard's story's scenes are wanted while the game's
+    /// backdrop or the Shader tab shows ([`core::karaoke::scenes_shown`]);
+    /// the window is told once they are held.
+    fn follow_story(&self) {
+        if let Some(playing) = &self.playing_story {
+            playing.show_scenes(core::karaoke::scenes_shown(&self.state));
         }
-        changed
     }
 
     /// Sets the cover directly, or none (tests and screenshots).

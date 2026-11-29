@@ -3,8 +3,8 @@
 //! model is asked them ([`pictures::pictures`]: a portrait of each
 //! character, and each scene drawn with the portraits of those in it as
 //! its reference pictures; a scene shown again takes the picture of the
-//! one it shows). Out: the pictures, and last their description with
-//! the song's look ([`Scenes`]), in the song's folder in the data folder's
+//! one it shows). Out: the pictures, and last their description
+//! ([`Scenes`]), in the song's folder in the data folder's
 //! `scenes/` ([`SceneStore::folder`]), where the story's last step takes
 //! them apart. The models they need, opened by whoever runs them (the
 //! image model's needs said before: [`memory`]):
@@ -262,7 +262,7 @@ impl Drawing {
     }
 
     /// Its scenes as they are kept once drawn: each scene's span and
-    /// picture, the plan's look, and what made them ([`Drawing::made`]).
+    /// picture, and what made them ([`Drawing::made`]).
     fn described(&self) -> Scenes {
         Scenes {
             made: self.made(),
@@ -273,15 +273,13 @@ impl Drawing {
                     picture: p.file.clone(),
                 })
                 .collect(),
-            look: self.plan.look.clone(),
         }
     }
 
     /// What its description is named by: a hash of what it holds (each
-    /// scene's span and picture, the look), as the plan has them.
+    /// scene's span and picture), as the plan has them.
     fn made(&self) -> String {
-        let look = serde_json::to_string(&self.plan.look).expect("a look writes as JSON");
-        let mut holds = format!("{VERSION}\n{look}\n");
+        let mut holds = format!("{VERSION}\n");
         for (s, p) in self.shown() {
             holds += &format!("{} {} {}\n", s.from, s.to, file_name(&p.file));
         }
@@ -468,6 +466,41 @@ fn head_of(portrait: &RgbImage) -> Reference {
 
 #[cfg(test)]
 mod tests {
+    /// The plan kept while Gemma chose the shaders draws the very pictures
+    /// it drew then: for a song at the same place, the same folder and the
+    /// same files, as main (430a501) named them, so none is drawn again.
+    #[test]
+    fn a_plan_kept_with_its_shaders_draws_the_pictures_it_drew() {
+        use super::super::tests::{ASKED_WITH_SHADERS, PLANNED_WITH_SHADERS};
+        use super::super::{from_text, Kept};
+        let Some(Kept::Plan { plan, .. }) = from_text(PLANNED_WITH_SHADERS, ASKED_WITH_SHADERS)
+        else {
+            panic!("the plan stands");
+        };
+        let dir = jodel_testkit::TempDir::new("drawn-with-shaders");
+        let store = super::SceneStore::new(dir.join("scenes"), dir.join("scene-parts"));
+        let song = std::path::PathBuf::from("fixture/a song.flac");
+        let drawing = super::Drawing::new(song, *plan, &store);
+        assert!(drawing.folder.ends_with("be9c5bcb55e6e359"));
+        let mut names: Vec<String> = (drawing.all())
+            .map(|(_, p)| super::file_name(&p.file).into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "portrait-00-f0f635d3923b1974.png",
+                "portrait-01-171f299c1f0f035d.png",
+                "portrait-02-d655c65e578cd09a.png",
+                "scene-00-808ac92ae3373bf0.png",
+                "scene-01-08f68bf8725b54f9.png",
+                "scene-02-2d5a66b219fac8c8.png",
+                "scene-03-18bcaebfc8eb9d6c.png",
+                "scene-04-05813a0d931944a9.png",
+            ]
+        );
+    }
+
     /// A portrait's head is the bake-off's crop of it.
     #[test]
     fn a_portrait_s_head_is_its_upper_middle() {

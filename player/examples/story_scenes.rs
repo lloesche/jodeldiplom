@@ -59,7 +59,6 @@ fn main() {
                 }
             })
             .collect(),
-        look: made.look.clone(),
     };
     scenes.write(&dir).expect("the scenes described");
     println!("{} scenes in {}", scenes.scenes.len(), dir.display());

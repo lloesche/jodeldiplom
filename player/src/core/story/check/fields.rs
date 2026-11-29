@@ -52,7 +52,7 @@ const TEXT_WORDS: &[&str] = &[
 ];
 
 /// The answer's fields.
-pub(super) const FIELDS: [&str; 4] = ["characters", "scenes", "art", "shader"];
+pub(super) const FIELDS: [&str; 3] = ["characters", "scenes", "art"];
 
 /// A scene's fields (with those its first line is looked for in, and
 /// `last_line`, which a model writes and the scenes' first lines make

@@ -11,9 +11,9 @@
 //! the song's world, the genre last); then the art from the file's tags,
 //! what the model knows of the artist and the song, and the scenes it has
 //! just written (no art style where the song has a cover: its pictures
-//! take the cover's look, [`super::cover`]), then the shaders from the
-//! looks' catalogue in brief ([`jodel_looks::catalogue::brief`]), and the
-//! answer's JSON laid out field by field. Then each scene's picture is
+//! take the cover's look, [`super::cover`]), and the answer's JSON laid
+//! out field by field; never shaders over the pictures (the looks are the
+//! themes' and the Shader tab's). Then each scene's picture is
 //! asked apart ([`scene`]): one focal element from its own lines, named
 //! precisely as the song's era and setting has it, its size in the frame,
 //! two or three motifs, a whole living world behind it; only visible
@@ -25,11 +25,9 @@
 //! reading, so the same song always gives the same plan.
 use std::fmt::Write as _;
 
-use jodel_looks::catalogue;
-
 use super::cover::CoverLook;
 use super::reading::{Cast, Reading, World};
-use super::rules::{self, CHARACTERS, KEYWORDS, MOOD, MOTIFS, PALETTE, PROMPT_WORDS};
+use super::rules::{self, CHARACTERS, KEYWORDS, MOTIFS, PALETTE, PROMPT_WORDS};
 use super::{Character, Song, Style};
 
 /// How the model is told of the cover's look its pictures take: its
@@ -145,10 +143,10 @@ fn looks_rule(people: &[String]) -> String {
     )
 }
 
-/// The art and the shaders, asked once the scenes are written: from
-/// `song`'s tags, what the model knows, and the scenes; an art style
-/// asked only where there is no `cover`'s look.
-fn art_and_shaders(song: &Song, cover: Option<&CoverLook>) -> (String, &'static str) {
+/// The art, asked once the scenes are written: from `song`'s tags, what
+/// the model knows, and the scenes; an art style asked only where there is
+/// no `cover`'s look. Its words, and the style's fields of the answer.
+fn art(song: &Song, cover: Option<&CoverLook>) -> (String, &'static str) {
     let mut about = vec![format!("title: {}", song.title)];
     if !song.artist.is_empty() {
         about.push(format!("artist: {}", song.artist));
@@ -183,30 +181,18 @@ The file's tags:
 {about}
 First say what you know of them and how sure you are. If you are sure, lean on it; if not, say so and go by the tags and the words. Do not invent facts.
 {style_rules}- "palette": {palette} as "#rrggbb". "motifs": {motifs}.
-
-THE SHADER, the very last: the shaders drawn over the pictures, from the catalogue below.
-- "preset": the one id of the preset that fits the genre, the era and the mood best, exactly as the catalogue quotes it.
-- "add": passes the preset has not, to add after its passes, in order; may be empty.
-- "knobs": a few knobs moved, of the preset's passes or those added, pass by pass, each to a number within its range, such as {{"grain": {{"amount": 0.5}}}}; may be empty.
-- "drive": what in the music moves a knob (or a pass's "mix") of those passes: each a pass, one of its knobs, a driver and an amount from -1 to 1, such as [{{"pass": "grain", "knob": "amount", "by": "bass", "amount": 0.6}}]; may be empty.
-- "mood": {mood}.
-
-{brief}"##,
+"##,
         about = about.join("\n"),
         palette = PALETTE.said(),
         motifs = MOTIFS.said(),
-        mood = MOOD.said(),
-        brief = catalogue::brief(),
     );
     (words, style_fields)
 }
 
-/// The art's and the shaders' fields of the answer's JSON, after its
-/// scenes.
+/// The art's fields of the answer's JSON, after its scenes: the last.
 fn art_fields(style_fields: &str) -> String {
     format!(
-        r##" "art": {{"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...",{style_fields} "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"}},
- "shader": {{"preset": "an id", "add": [], "knobs": {{}}, "drive": [], "mood": ["..."]}}}}"##
+        r##" "art": {{"knowledge": "what you know, 1 to 3 sentences", "confidence": "high, medium or low", "genre": "...", "era": "...",{style_fields} "palette": ["#rrggbb"], "motifs": ["..."], "why": "one sentence on why this art"}}}}"##
     )
 }
 
@@ -241,9 +227,9 @@ pub fn prompt(
         ),
         false => (String::new(), "", ""),
     };
-    let (art, style_fields) = art_and_shaders(song, cover);
+    let (art, style_fields) = art(song, cover);
     format!(
-        r##"You plan the pictures of an illustrated karaoke video of "{title}"{by}: still pictures, one after another, shown while the lines are sung, with a look of their own over them. Write one JSON answer: first the scenes, then the art, then its shaders.
+        r##"You plan the pictures of an illustrated karaoke video of "{title}"{by}: still pictures, one after another, shown while the lines are sung. Write one JSON answer: first the scenes, then the art.
 
 THE SCENES come from the lyrics and your reading of them.
 What the song is about: {about}

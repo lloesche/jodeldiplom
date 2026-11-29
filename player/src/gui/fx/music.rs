@@ -1,7 +1,7 @@
 //! The music as the effects move with it (audio-reactive), read once a
 //! frame by [`read`] ([`Music`]) from the frame's drivers (the song's
 //! curves read then, the singing's set live over them: [`Signals`], the
-//! same numbers the song's look moves by) and, for what the shaders need
+//! same numbers a look moves by) and, for what the shaders need
 //! that no driver gives, through the one reader of the music,
 //! [`jodel_looks::drive`]: the beat as the grid has it (its phases and
 //! pulses unfaded, the tempo in beats a minute, how sure the grid is, the

@@ -221,7 +221,6 @@ pub(crate) mod tests {
                 scenes((0.0, 8.0), &paths[0]),
                 scenes((8.0, 20.0), &paths[1]),
             ],
-            look: crate::work::scenes::look(),
         }
         .write(&folder)
         .unwrap();

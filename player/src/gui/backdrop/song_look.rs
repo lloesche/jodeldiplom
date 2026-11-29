@@ -1,4 +1,6 @@
-//! The song's look over the backdrop on the GPU ([`LookPass`]): after the
+//! The look over the song's pictures on the GPU ([`LookPass`]: the
+//! theme's, where it has one, or the Shader tab's; a song has none of its
+//! own): after the
 //! backdrop is drawn (at its share of the window), each pass of the look
 //! in force ([`jodel_looks`], resolved for the frame: [`LookFrame`]) draws
 //! the whole window once, a pipeline a pass (its own shader, made the

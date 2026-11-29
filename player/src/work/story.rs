@@ -78,6 +78,7 @@
 //! scenes taken apart on a thread of its own as a step of its preparation,
 //! the models taking turns ([`worker`]).
 
+mod asked;
 pub mod draw;
 mod talk;
 pub mod worker;
@@ -96,10 +97,10 @@ use crate::core::story::cover::{self, CoverLook};
 use crate::core::story::follow;
 use crate::core::story::follow::Question;
 use crate::core::story::prose::Prose;
-use crate::core::story::reading::{self, Category, Reading};
+use crate::core::story::reading::{self, Reading};
 use crate::core::story::rules::{
-    BOARD, FOLLOW_UP_THOUGHT, MOST_ANSWER, MOST_ASK, MOST_PATCH, MOST_PROMPT, MOST_SCENES,
-    MOST_THOUGHT, READING_ANSWER, READING_THOUGHT, SCENE_ANSWER, SCENE_CONTEXT,
+    FOLLOW_UP_THOUGHT, MOST_ANSWER, MOST_ASK, MOST_PATCH, MOST_PROMPT, MOST_THOUGHT,
+    READING_ANSWER, READING_THOUGHT, SCENE_ANSWER, SCENE_CONTEXT,
 };
 use crate::core::story::{check, prompt, Plan, Song};
 use crate::store::cache::{self, STORY_PLAN};
@@ -112,11 +113,18 @@ use crate::work::stages::plan::{room, MARGIN};
 /// Version 1 refused shaders over the budget; version 2 wrote without
 /// thinking; version 3 asked for scenes by the clock and refused an answer
 /// for any rule broken; version 4 had no camera angle and let a portrait
-/// session stand. The follow-up's words, its choices, the storyboard's
-/// question and the most scenes are in the plan's hash ([`StoryJob`]); how
-/// they are read is this version's. Version 5 kept no cover's look;
-/// version 6 asked for a protagonist and a plot in one turn, no reading.
+/// session stand. The follow-up's words, the storyboard's question and
+/// the most scenes are in the plan's hash ([`asked`]); how they are read
+/// is this version's. Version 5 kept no cover's look; version 6 asked for
+/// a protagonist and a plot in one turn, no reading. This version's plans
+/// were asked for the shaders over their pictures too until 2026-11-29:
+/// they stand as they are, those words kept in the hash ([`asked`]); the
+/// next version leaves them out.
 pub const VERSION: u32 = 7;
+
+/// The oldest version of a plan's file ([`STORY_PLAN`]) still read:
+/// version 6 kept the look over its pictures (`"look"`), read and left out.
+const READ_SINCE: u32 = 6;
 
 /// What the process holds on the card beside the stages' models at the
 /// least (the window, the track playing's stems), where nothing better is
@@ -702,7 +710,7 @@ impl StoryJob {
         cover: Option<jodel_playback::Cover>,
         dir: PathBuf,
     ) -> StoryJob {
-        let hash = hash(&song, cover.as_ref());
+        let hash = asked::hash(&song, cover.as_ref());
         StoryJob {
             path,
             song,
@@ -833,91 +841,10 @@ impl StoryJob {
         cache::file_for(dir, &self.path, "story")
     }
 
-    /// What it is asked, as the file names it ([`hash`]).
+    /// What it is asked, as the file names it ([`asked::hash`]).
     fn hash(&self) -> String {
         self.hash.clone()
     }
-}
-
-/// What `song` with its `cover` is asked, as its plan's file names it: the
-/// hash of its reading's question and of its plan's prompt for a reading
-/// of every kind (a placeholder reading, each kind's switches: whatever
-/// the model reads, its prompt's words are among them; an art style's: a
-/// cover's look is said in its place, [`prompt::cover_rule`]) and of a
-/// scene's picture ([`scene_words`]); the rooms of the reading, a scene's
-/// picture, the answer, the thought and the follow-up, the follow-up's
-/// words and choices, the storyboard's policy and all of its question's
-/// words, the most scenes, and where it has a cover its questions, their
-/// answers' rooms, how its answers are read ([`cover::READING`]) and which
-/// cover it is (FNV-1a of its bytes, the same in every build; the context
-/// is kept apart, for a song short of room only: [`Kept::Short`], and a
-/// plan settled short of room).
-fn hash(song: &Song, cover: Option<&jodel_playback::Cover>) -> String {
-    let cover = cover.map_or(String::new(), |c| {
-        format!(
-            "\n{:016x} {} {} {} {}\n{}\n{}\n{}\n{}\n{}",
-            jodel_dsp::fnv1a(&c.data),
-            cover::KIND_ANSWER,
-            cover::STYLE_ANSWER,
-            cover::PEOPLE_ANSWER,
-            cover::READING,
-            cover::kind_ask(&song.title, &song.artist),
-            cover::PHOTO_ASK,
-            cover::ART_ASK,
-            cover::PEOPLE_ASK,
-            prompt::cover_rule("")
-        )
-    });
-    let mut asked = reading::ask(song);
-    for &category in Category::ALL {
-        let (cast, world) = category.defaults();
-        let placeholder = Reading {
-            about: "what it is about".into(),
-            category,
-            second: None,
-            why: String::new(),
-            who: vec!["someone".into()],
-            places: vec!["a place".into()],
-            images: vec!["an image".into()],
-            arc: "an arc".into(),
-            cast,
-            world,
-            overridden: String::new(),
-            people: vec!["someone".into()],
-        };
-        let people = ["someone on the cover".to_owned()];
-        asked.push_str(&prompt::prompt(song, &placeholder, (None, &people)));
-        asked.push_str(&scene_words(song, &placeholder));
-    }
-    cache::name(&format!(
-        "{MOST_ANSWER} {MOST_THOUGHT} {READING_THOUGHT} {READING_ANSWER} {SCENE_ANSWER} {FOLLOW_UP_THOUGHT} {MOST_PATCH} {MOST_SCENES} {} {BOARD:?}\n{}\n{}\n{asked}{cover}",
-        follow::CHOICES,
-        follow::PREAMBLE,
-        follow::board_words(),
-    ))
-}
-
-/// Every word a scene's picture of `song` can be asked with after
-/// `reading` ([`prompt::scene`]: with a character in it, and none), as one
-/// text, for the plan's hash.
-fn scene_words(song: &Song, reading: &Reading) -> String {
-    let someone = crate::core::story::Character {
-        name: "someone".into(),
-        looks: "looks".into(),
-    };
-    [vec![&someone], Vec::new()]
-        .into_iter()
-        .map(|cast| {
-            let picture = prompt::Picture {
-                lines: vec!["a line"],
-                section: "a section",
-                idea: "an idea",
-                cast,
-                others: vec!["another idea"],
-            };
-            prompt::scene(song, reading, &picture)
-        })
-        .collect()
 }
 
 /// What starts the line of what made a kept plan's file.
@@ -954,10 +881,14 @@ pub fn to_text(asked: &str, kept: &Kept) -> String {
 }
 
 /// What is kept in a file's `text`, where it was made by this [`VERSION`]
-/// for what is `asked`; else (another version of the schema, another
-/// maker, another ask, a file not read) none.
+/// for what is `asked`, in a version of the schema since [`READ_SINCE`];
+/// else (an older or a newer schema, another maker, another ask, a file
+/// not read) none.
 pub fn from_text(text: &str, asked: &str) -> Option<Kept> {
-    let body = STORY_PLAN.body(text)?;
+    let (schema, body) = STORY_PLAN.open(text)?;
+    if !(READ_SINCE..=STORY_PLAN.version).contains(&schema) {
+        return None;
+    }
     let (made, rest) = body.split_once('\n')?;
     let (was, rest) = rest.split_once('\n')?;
     if made != format!("{MADE} {VERSION}") || was != format!("{ASKED} {asked}") {

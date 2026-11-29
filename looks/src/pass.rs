@@ -70,7 +70,7 @@ impl serde::Serialize for Family {
 }
 
 /// A knob of a pass: its name (as a look names it), what it does in a
-/// line (for the model), its range and default, its unit, how far the
+/// line (for the catalogue), its range and default, its unit, how far the
 /// music may move it from where it is set (in its own units: a mod's
 /// amount of 1 moves it that far), and how much it can change the
 /// screen's mean light across its whole range (0 to 1, weighted by the
@@ -343,7 +343,7 @@ pub trait Src {
 }
 
 /// A pass: its name (as a look names it, and its WGSL's `look_<name>`),
-/// its family, what it does (a line for the model), its knobs ([`KNOBS`]
+/// its family, what it does (a line for the catalogue), its knobs ([`KNOBS`]
 /// at most, `k[i]` in its maths and `lk_k(i)` in its WGSL), what it costs
 /// (a whole-screen pass reading the picture once is 1), how much of it the
 /// lyric band takes out (0 to 1), whether it reads the frame before, how

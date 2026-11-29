@@ -48,8 +48,8 @@
 //!   nothing written ([`visible`]: each clause of a feeling or an idea, or
 //!   of a thing that carries writing, left out, the clauses around it kept;
 //!   colour words taken out); one with nothing left is its focal element,
-//!   its size and its motifs, else its lines' words. A style, a preset or a
-//!   pass no one knows is asked again, then taken as the nearest there is
+//!   its size and its motifs, else its lines' words. A style no one knows
+//!   is asked again, then taken as the nearest there is
 //!   ([`super::follow`]); a scene of the very words of an earlier one drawn
 //!   anew is asked whether it shows that one again.
 //! - A cast's storyboard that reads as a portrait session (more than half
@@ -80,7 +80,6 @@ use super::prompt::Picture;
 use super::reading::{Cast, Reading};
 use super::repair::{self, list, text};
 use super::rules::{MOST_SCENES, PROMPT_WORDS};
-use super::shader::Shader;
 use super::{Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot, Song, Style};
 
 /// Why an answer with nothing to draw is refused.
@@ -191,7 +190,6 @@ pub struct Read {
     scenes: Vec<Drafted>,
     art: ArtRead,
     rendering: RenderingRead,
-    shader: Shader,
     /// The song's lines' words.
     lines: Vec<String>,
     /// The song's length, seconds, and its lines' starts.
@@ -252,14 +250,12 @@ pub fn read(
         Some(look) => RenderingRead::Cover(look.clone()),
         None => RenderingRead::Style(fields::style(field("art"), &mut notes)),
     };
-    let shader = Shader::of(field("shader"), &mut notes);
     Ok(Read {
         reading: reading.clone(),
         characters,
         scenes,
         art,
         rendering,
-        shader,
         lines: song.lines.iter().map(|l| l.text.clone()).collect(),
         end,
         starts,
@@ -592,9 +588,8 @@ impl Read {
     /// [`visible`]; where nothing is left, its idea, size and motifs, else
     /// its lines' words), of [`PROMPT_WORDS`] at most, its cast those it
     /// lists (asked to be in its picture) and those its prompt names; the
-    /// characters seen in no scene drawn left out; the style, the preset
-    /// and the passes still unknown taken as the nearest; each mending said
-    /// in the notes.
+    /// characters seen in no scene drawn left out; the style still unknown
+    /// taken as the nearest; each mending said in the notes.
     pub fn plan(self) -> (Plan, Vec<String>) {
         self.placed().plan()
     }
@@ -681,7 +676,6 @@ impl Read {
                 keywords: read.keywords,
             },
         };
-        let look = (self.shader).to_look(&self.art.why, &self.art.genre, &mut self.notes);
         let end = self.end;
         let starts: Vec<f64> = (self.scenes.iter().enumerate())
             .map(|(k, s)| if k == 0 { 0.0 } else { self.starts[s.first] })
@@ -717,7 +711,6 @@ impl Read {
                 why: a.why,
             },
             rendering,
-            look,
         };
         (plan, self.notes)
     }

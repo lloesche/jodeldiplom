@@ -188,15 +188,8 @@ pub const MOTIFS: Count = Count {
     asked: (3, 5),
     most: 6,
 };
-/// The mood words.
-pub const MOOD: Count = Count {
-    what: "mood words",
-    asked: (2, 4),
-    most: 5,
-};
-
 /// Every count the prompt says.
-pub const COUNTS: [Count; 6] = [CHARACTERS, PROMPT_WORDS, KEYWORDS, PALETTE, MOTIFS, MOOD];
+pub const COUNTS: [Count; 5] = [CHARACTERS, PROMPT_WORDS, KEYWORDS, PALETTE, MOTIFS];
 
 /// When the storyboard's look at the scenes drawn asks for some of them to
 /// be rewritten (`super::check::Read::board`), and how many: where more
@@ -253,9 +246,9 @@ pub const MOST_SCENES: usize = 20;
 pub const MOST_ANSWER: usize = 5_500;
 /// The most tokens a song's two prompts are given room for, its reading's
 /// and its plan's (the plan's measured before the reading took 9 268 to
-/// 9 480: the looks' catalogue in brief and the lyrics; the reading's is
-/// the lyrics and some 700 more); longer ones may be short of room for
-/// their thought on any card.
+/// 9 480, the lyrics and the looks' catalogue in brief, which it no longer
+/// holds; the reading's is the lyrics and some 700 more); longer ones may
+/// be short of room for their thought on any card.
 pub const MOST_PROMPT: usize = 16_384;
 /// The most tokens the model's thought over the reading may take, where
 /// the context leaves it more (a guard against one that never ends).

@@ -470,11 +470,12 @@ runs had single frames over the budgets, in steps that draw no fog
 (the lyrics scene's bursts and composite, a tier's bloom), as often in
 classic as in Halloween: the machine's.
 
-**Looks.** A song's look (`gui::backdrop::song_look`, `docs/looks.md`) is
-not a screen pass: after the backdrop, each of its passes draws the
-whole window once (a pipeline a pass, made the first time it draws),
-each reading what the one before drew, in half floats; the stage is
-drawn over the last. With no look (Classic and Halloween) nothing more is
+**Looks.** A look (`gui::backdrop::song_look`, `docs/looks.md`: a theme's,
+or the Shader tab's; a song has none of its own) is not a screen pass:
+after the backdrop, each of its passes draws the whole window once (a
+pipeline a pass, made the first time it draws), each reading what the
+one before drew, in half floats; the stage is drawn over the last. With
+no look (Classic and Halloween, so Karaoke mode as it is) nothing more is
 drawn. A stack may cost 8 (a whole-window pass reading the picture once
 costs 1) in at most six passes; over it, its dearest pass not kept goes.
 `frame_cost --look heaviest` times the four presets that cost the most
@@ -491,8 +492,8 @@ the budget there is to be measured (`frame_cost --look heaviest
 **Story scenes.** With the game on, the backdrop is the song's story: a
 scene (`gui::backdrop::scenes`) is one full-screen pass of its own
 pipeline into the backdrop's texture, drawn at its share of the window
-(a 1344 × 768 picture: half the window's sides at 3024 × 1964), the look
-over it; until the story is there, the plain gradient's small ground
+(a 1344 × 768 picture: half the window's sides at 3024 × 1964), a look
+over it where there is one (a theme's); until the story is there, the plain gradient's small ground
 stretched over it (one pass). A scene shows all through the song (the
 first from its start, each on till the next), so the cover's card is
 gone (November 2026); without the game the backdrop is the blurred

@@ -70,7 +70,7 @@ pub(super) struct Painter {
     ///
     /// [`BackdropPass::generation`]: super::backdrop::gpu::BackdropPass::generation
     backdrop: super::backdrop::gpu::BackdropPass,
-    /// The song's look over the backdrop, where one draws: the ground
+    /// The look over the backdrop, where one draws: the ground
     /// reads its output instead.
     looks: super::backdrop::song_look::LookPass,
     soft: wgpu::Sampler,

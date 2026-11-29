@@ -14,14 +14,12 @@
 //!   span is theirs), with its idea in a few words, a cast's scene with
 //!   who is in it and its shot, and the cast's looks (their ethnicity and
 //!   skin tone said outright); a section that comes back shows its earlier
-//!   scene again; then, so that the scenes are written when it is chosen,
-//!   the song's art (what the model knows of the artist, the album and the
-//!   song, and how sure it is, the genre, the era, an art style from a
-//!   wide list, [`Style`], for a song without a cover, a palette, motifs:
-//!   [`Art`]); and the very last, the shaders over the pictures, picked
-//!   from the looks' catalogue (a preset, passes added after it, knobs
-//!   moved within their ranges, what in the music moves them, mood tags),
-//!   kept as the [`jodel_looks::Look`] they make ([`shader`]);
+//!   scene again; then, last, so that the scenes are written when it is
+//!   chosen, the song's art (what the model knows of the artist, the album
+//!   and the song, and how sure it is, the genre, the era, an art style
+//!   from a wide list, [`Style`], for a song without a cover, a palette,
+//!   motifs: [`Art`]); no shaders over the pictures (the looks are the
+//!   themes' and the Shader tab's, never the model's);
 //! - last, each scene's picture asked in a conversation of its own
 //!   ([`prompt::scene`]): one focal element taken from its own lines and
 //!   named precisely, its size in the frame, two or three motifs from the
@@ -35,7 +33,7 @@
 //! read forgivingly ([`check::read`], its JSON
 //! mended by [`repair`]): every slip is mended and said, nothing usable
 //! thrown away, and what needs the model's judgement (a scene's first line
-//! that fits nowhere, a preset no one knows, ...) is asked once more in
+//! that fits nowhere, a style no one knows, ...) is asked once more in
 //! the same conversation, a small patch for answer ([`follow`]); the
 //! answer is refused only when nothing is left to draw. While it writes,
 //! the prose of it (what the song is about, the characters, each scene's
@@ -65,7 +63,6 @@ pub mod prose;
 pub mod reading;
 pub mod repair;
 pub mod rules;
-pub mod shader;
 
 use std::fmt;
 
@@ -301,10 +298,11 @@ pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
 /// song is about, its kind and the two switches made of it), its
 /// characters (only where the switches give a cast), its scenes in order
 /// (together taking every line once, each with its time span, at most
-/// [`rules::MOST_SCENES`]), the song's art, the look of its cover (where
-/// it has one) and the look the shaders make (the preset, the passes
-/// added, the knobs moved, what the music moves, the mood among its
-/// tags). It is kept as it reads and writes ([`Plan::to_json`]).
+/// [`rules::MOST_SCENES`]), the song's art and how its pictures are
+/// rendered (the look of its cover, where it has one). It is kept as it
+/// reads and writes ([`Plan::to_json`]); one kept while the model still
+/// chose the shaders over its pictures has their look besides (`"look"`),
+/// read and left out.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     /// The reading of its lyrics.
@@ -317,8 +315,6 @@ pub struct Plan {
     pub art: Art,
     /// How its pictures are rendered.
     pub rendering: Rendering,
-    /// The look over its pictures.
-    pub look: jodel_looks::Look,
 }
 
 /// A character: its name (how the scenes and the prompts name it) and how

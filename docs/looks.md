@@ -1,13 +1,13 @@
 # The looks
 
-Every song in Karaoke mode can have a look of its own: a stack of shader
-passes over the song's story scenes the game shows (and the Shader tab's
-picture), under the stage and the lyrics; never over the blurred cover
-of plain karaoke, which shows as it is. The passes are a library
-(`looks/`, the `jodel-looks` crate); a look is data (JSON), written by a
-person, a preset, or a language model that picks from the catalogue and
-never writes shader code. The catalogue the model is given is generated
-from the passes themselves: [`looks-catalogue.md`](looks-catalogue.md)
+A theme in Karaoke mode can have a look: a stack of shader passes over
+the song's story scenes the game shows (and the Shader tab's picture,
+where any look is tried out), under the stage and the lyrics; never over
+the blurred cover of plain karaoke, which shows as it is. A song has no
+look of its own (the story's language model once chose one from the
+catalogue; it never worked out). The passes are a library (`looks/`, the
+`jodel-looks` crate); a look is data (JSON), written by a person or a
+preset. The catalogue is generated from the passes themselves: [`looks-catalogue.md`](looks-catalogue.md)
 (`cargo run -p jodel-looks --example catalogue`, and a test holds it to
 the code).
 
@@ -55,8 +55,8 @@ guard.
 - `mix` how much of the layer shows over what is under it (0 to 1).
 - `keep`: the budget never drops it.
 
-A song's look is a preset as it is, a preset with its knobs moved, or a
-stack of its own; all are checked the same way before they draw.
+A look is a preset as it is, a preset with its knobs moved, or a stack of
+its own; all are checked the same way before they draw.
 
 ## Where it draws
 
@@ -68,9 +68,8 @@ lyrics and the effects are drawn over the look, never under it, so the
 game stays readable whatever the look does. With no look nothing more is
 drawn: Classic and Halloween have none, and their frames are byte for byte
 as before. The theme in force carries its look as a preset's id
-(`Theme::look`); a song's own look (owned data with its own id:
-`KaraokeState::look`) is drawn instead where it has one; the Shader tab's
-while the tab shows (`State::look`).
+(`Theme::look`); the Shader tab's is drawn instead while the tab shows
+(`State::look`).
 
 ## The knobs
 
@@ -87,8 +86,8 @@ while the tab shows (`State::look`).
   (pixels at 1080 lines: a look looks the same on every screen), `turns`
   (of the colour wheel or a circle, 0 to 1: they go round), `steps` (a
   count, a whole number), `ratio` (one size over another).
-- **One line each for the model:** what it does, its range, default,
-  unit and how far the music may move it, in the catalogue.
+- **One line each in the catalogue:** what it does, its range, default,
+  unit and how far the music may move it.
 
 ## The guards
 
@@ -222,7 +221,7 @@ kind (`genre`, `era`, `theme`, `mood`, `media`, `visualizer`): the
 matrix is made from the kinds, an era's or a theme's key being its
 one-tag look's tag. The matrix itself,
 genre by genre with each cell's preset, is in the catalogue (its last
-section), as worked examples for the model. A test draws every preset
+section), as worked examples. A test draws every preset
 and every pass through a whole song, frame by frame, over a dark and a
 light picture, and holds it to every guard; another does the same over
 real songs' curves where the machine keeps analyses.

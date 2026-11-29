@@ -15,7 +15,8 @@
 //! the far is hazed into the scene's own palette's largest colour,
 //! darkened, its edges lit in its most vivid ([`lights`]); a section
 //! begun and the singer's glow lift it ([`Felt::lift`]), and the theme
-//! grades it. The song's look draws over it.
+//! grades it. A look draws over it where there is one (the theme's, the
+//! Shader tab's).
 //!
 //! [`Showing`] is the processor's side: when each scene shows, and each
 //! frame's numbers ([`SceneLook`], the camera's maths here, the shader's in

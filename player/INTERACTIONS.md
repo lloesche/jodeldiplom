@@ -1247,8 +1247,8 @@ really found, as its workers tell it: never a progress they did not tell.
   coins, what comes down at the top: the shaders' theme uniform, apart
   from the effects' looks, which no theme changes), what the theme holds
   throughout (Halloween's fog), its own shader drawn into the backdrop
-  before the song's look reads it (Classic's spotlights; in the mode,
-  never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
+  before its look reads it, where it has one (Classic's spotlights; in
+  the mode, never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
   holds every theme's): no new synth, nothing told it, nothing allocated
   on the mixer thread; the conductor plays the new theme's from then on,
   so what rings rings on in the voice it started in without a click, a
@@ -1309,14 +1309,17 @@ really found, as its workers tell it: never a progress they did not tell.
   settled again, as every track change has them, change nothing) is
   given up before its turns and between its pictures, what is drawn
   kept; nothing runs while Karaoke mode holds the card (a drawing stopped
-  there keeps its pictures, P6). As a song plays, its
-  look (its plan's) is the song's at once, and its story is made ready
+  there keeps its pictures, P6). As a song plays, its story is made ready
   for the game's backdrop from what was kept only while that backdrop
   shows (on the processor alone; at once if it is finished while the
   song plays). A plan kept is not asked again, a song made is not made
   again (told ready, and not looked at again while its lyrics stay), a
   picture kept is not drawn again (a new plan draws only what it
-  changed). A plan is made in one conversation: the lyrics read first
+  changed). A story planned and drawn while Gemma chose the shaders over
+  its pictures stands as it is (its plan's file read, its shaders left
+  out, nothing planned or drawn again: its scenes only described
+  again); Gemma is asked for no shaders now, and a story has no look of
+  its own. A plan is made in one conversation: the lyrics read first
   (what the song is about, its images, its mood from start to end, its
   people and places, and its kind of song, of eight, which code turns
   into two switches: who recurs, a Story's people or a Portrait's one
@@ -1339,7 +1342,7 @@ really found, as its workers tell it: never a progress they did not tell.
   to the model: those past it merged into the last), a section that comes
   back showing its earlier scene again (nothing new drawn); what needs
   the model's judgement (a scene that fits nowhere, a prompt asking for
-  writing, a style, preset or pass no one knows, a section of the same
+  writing, a style no one knows, a section of the same
   words drawn twice, a cast's storyboard that reads as a portrait
   session: more than half its scenes drawn, three at least, showing one
   character near enough for a portrait, or close-ups, or of one shot) is
@@ -1404,10 +1407,14 @@ really found, as its workers tell it: never a progress they did not tell.
     (`core::story::repair`)
   - `a_song_s_scenes_are_taken_apart_once_and_made_ready_from_what_is_kept`
     (`work::scenes`)
-  - `shaders_over_the_budget_lose_their_dearest_passes` (`core::story`)
+  - `an_answer_s_shaders_are_left_out` (`core::story`)
+  - `a_story_planned_with_its_shaders_stands`,
+    `a_song_is_asked_what_it_was_asked_with_its_shaders`,
+    `a_plan_kept_with_its_shaders_draws_the_pictures_it_drew`
+    (`work::story`)
   - `the_song_playing_s_story_is_held_once_it_is_finished_and_wanted`
     (`work::scenes`)
-  - `the_song_s_look_follows_its_story` (`app`)
+  - `the_story_held_follows_the_track_heard` (`app`)
   - `queued_songs_get_their_stories_made_in_the_background` (on the real
     models, `--ignored`)
 ## Mixer
@@ -1589,8 +1596,8 @@ really found, as its workers tell it: never a progress they did not tell.
   its story's scenes as Karaoke mode draws them wherever it has them (the
   game on or off), else its cover sharp and still, else a built-in
   picture (never the dark ground), with the tab's look in force
-  while it shows; elsewhere the look in force is the song's own, else
-  the theme's (none in Classic and Halloween). Its
+  while it shows; elsewhere the look in force is the theme's (none in
+  Classic and Halloween: a song has no look of its own). Its
   keys: `↑` `↓` the looks (drawn at once: every preset by family, then
   every pass as a look of its own under its pass family), `pgup` `pgdn` the families,
   `/` searches them as it is typed (`enter` keeps the search, `esc`

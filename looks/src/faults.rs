@@ -1,6 +1,6 @@
-//! A look held to the catalogue strictly ([`Look::faults`]), for a look a
-//! model wrote and may be asked to write again: every way it is not
-//! exactly as the catalogue has it, said. That is more than
+//! A look held to the catalogue strictly ([`Look::faults`]), as it is
+//! written (the presets have no fault: a test holds them to it): every way
+//! it is not exactly as the catalogue has it, said. That is more than
 //! [`Look::check`] notes (it also mends some things silently: a drive's
 //! amount held, a knob moved twice, a turn folded round), so a look
 //! without faults is checked without a note.

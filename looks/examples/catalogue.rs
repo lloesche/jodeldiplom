@@ -1,5 +1,5 @@
-//! Writes the looks' catalogue, the menu a model is given to choose a
-//! song's look from, made from the passes' own definitions: Markdown into
+//! Writes the looks' catalogue, the menu of the looks, made from the
+//! passes' own definitions: Markdown into
 //! `docs/looks-catalogue.md` (a test holds it to the passes), and with
 //! `--json FILE` the same as JSON into `FILE`. Each written whole.
 //!

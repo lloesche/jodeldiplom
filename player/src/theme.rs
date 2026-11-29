@@ -11,8 +11,9 @@
 //! comes down at the top ([`Flight`]); the shaders read those from one
 //! uniform ([`Theme::uniform`], [`wgsl`]). It holds effects throughout (the
 //! fog at the edges: [`Theme::always`]), may draw a shader of its own over
-//! the backdrop before the song's look ([`Theme::shader`]: Classic's
-//! spotlights) and grades the backdrop ([`Grade`]).
+//! the backdrop ([`Theme::shader`]: Classic's spotlights) and a look over
+//! that ([`Theme::look`]: neither has one), and grades the backdrop
+//! ([`Grade`]).
 //!
 //! [`CLASSIC`] is the game as it is made, a karaoke night: disco balls
 //! coming down at the top and spotlights sweeping over the backdrop.
@@ -240,15 +241,15 @@ pub struct Theme {
     /// The effects held throughout, at their strengths, whatever the
     /// singing (moved by their mods).
     pub always: &'static [Use],
-    /// Its own shader over the backdrop, drawn into it before the song's
-    /// look (in Karaoke mode, not on the Shader tab), if it has one.
+    /// Its own shader over the backdrop, drawn into it before its look
+    /// (in Karaoke mode, not on the Shader tab), if it has one.
     pub shader: Option<&'static Shader>,
     /// The backdrop's grade.
     pub grade: Grade,
     /// The look over the backdrop, a preset by its id
-    /// ([`jodel_looks::presets`]; none: none, the backdrop as it is). A
-    /// song's own look, where it has one, is drawn instead
-    /// ([`crate::core::State::look`]).
+    /// ([`jodel_looks::presets`]; none: none, the backdrop as it is): the
+    /// one look Karaoke mode draws (no song has one of its own;
+    /// [`crate::core::State::look`]).
     pub look: Option<&'static str>,
 }
 
