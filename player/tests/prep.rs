@@ -12,8 +12,8 @@ use std::time::Duration;
 use jodel_rhythm::key::Key;
 use jodel_rhythm::waveform::Lane;
 use jodeldiplom::core::prep::{
-    BeatsFound, Picture, Preview, Separating, Story, Words, CAPTION_MS, HOLD_MS, REVEAL_MS,
-    SHOWN_MS,
+    BeatsFound, Picture, Preview, Separating, Story, StoryStand, Words, CAPTION_MS, HOLD_MS,
+    REVEAL_MS,
 };
 use jodeldiplom::core::{update, Action, Facts, Heard, Job, Side, State, StoryFact};
 use jodeldiplom::view::list::{Body, Pane};
@@ -228,7 +228,6 @@ fn partial_results_fill_the_songs_preparation_and_its_view() {
         stage(&view, Kind::Story),
         (Stand::Waiting, "The story".into())
     );
-    assert!(!view.done);
 }
 
 /// A queue row's caption says the step under way: the key listened for,
@@ -404,9 +403,9 @@ fn the_cover_s_tiles_are_the_characters_and_the_scenes() {
 /// While its story is made, the preparation view's card is the story built
 /// on the song's cover: its words typed out as they are written, then its scenes over their tiles as each is
 /// drawn, fading in, the step its headline ("Drawing scene 2 of 3…") and
-/// the story's line; once the story is made, the card is the song's cover
-/// again, as it is for a song whose story was made before (nothing of it
-/// told now).
+/// the story's line; not made now, the card is the song's cover again, as
+/// it is for a song whose story was made before (nothing of it told now);
+/// once the story is made and nothing else is left, the preparation goes.
 #[test]
 fn the_story_is_built_on_the_cover_and_the_cover_comes_back() {
     let (mut state, path) = on_the_queue(1_000);
@@ -499,7 +498,8 @@ fn the_story_is_built_on_the_cover_and_the_cover_comes_back() {
         (Stand::Waiting, "Not made now (no GPU)".into())
     );
     working(&mut state, &path, Job::Story, true);
-    // Made: the song's cover again, the story's step found.
+    // Made: the story's step found, and the song ready, its preparation
+    // gone at once (the song playing: the track playing's cover and text).
     heard(&mut state, &path, Heard::Story(scene(2)));
     working(&mut state, &path, Job::Story, false);
     update(
@@ -513,9 +513,8 @@ fn the_story_is_built_on_the_cover_and_the_cover_comes_back() {
             }),
         },
     );
-    let view = PrepView::of(&state).unwrap();
-    assert_eq!(view.hero, Hero::Cover);
-    assert_eq!(stage(&view, Kind::Story), (Stand::Found, "Made".into()));
+    assert_eq!(StoryStand::of(&state, &path).line(), "Made");
+    assert!(PrepView::of(&state).is_none());
     // Another song, its story made before: its cover while it is got
     // ready.
     let other = state.queue.paths[2].clone();
@@ -528,12 +527,11 @@ fn the_story_is_built_on_the_cover_and_the_cover_comes_back() {
 }
 
 /// The preparation view moves only while it shows and something changes:
-/// a worker at its song, a result coming in and held, its song just
-/// ready. Its song waiting for the rest of its work with nothing new, it
-/// rests (the window draws no frames for it, and nothing is due), as it
-/// does once its song has been ready a while (the view goes). Its story
-/// shows what is told of it, the scene drawn last its headline, until the
-/// story is made.
+/// a worker at its song, a result coming in and held. Its song waiting
+/// for the rest of its work with nothing new, it rests (the window draws
+/// no frames for it, and nothing is due), as it does once its song is
+/// ready (the view goes at once). Its story shows what is told of it, the
+/// scene drawn last its headline, until the story is made.
 #[test]
 fn an_idle_preparation_view_rests() {
     let (mut state, path) = on_the_queue(1_000);
@@ -569,7 +567,7 @@ fn an_idle_preparation_view_rests() {
     assert_eq!(story.text, "Once upon a time");
     assert_eq!(story.scenes.len(), 1);
     assert_eq!(view.headline, "Scene 1 of 3 drawn");
-    // Every step done: it shows for a while (and moves), then goes.
+    // Every step done: it goes at once, nothing of it due.
     let now = 1_000 + 2 * HOLD_MS;
     at(&mut state, now);
     use jodeldiplom::core::{LyricsFacts, RhythmFacts, SettledLyrics};
@@ -604,14 +602,51 @@ fn an_idle_preparation_view_rests() {
             },
         );
     }
-    let view = PrepView::of(&state).unwrap();
-    assert!(view.done && prep::moving(&state));
-    assert_eq!(view.headline, "Ready");
-    assert_eq!(view.hero, Hero::Cover, "the song's cover again");
-    assert_eq!(jodeldiplom::core::prep::due(&state), Some(now + SHOWN_MS));
-    at(&mut state, now + SHOWN_MS);
     assert!(PrepView::of(&state).is_none() && !prep::moving(&state));
     assert_eq!(jodeldiplom::core::prep::due(&state), None);
+}
+
+/// The right column follows the queue's selected song: still to be got
+/// ready, its preparation; ready, its cover alone (read from that song,
+/// none of the preparation, none of its story's pictures, at rest), also
+/// for a song ready from the caches with nothing of its work kept; ready
+/// and the one playing, the track playing's cover and text. Off the queue,
+/// the track playing's.
+#[test]
+fn a_ready_song_selected_shows_its_cover_alone() {
+    let (mut state, playing) = on_the_queue(1_000);
+    let other = state.queue.paths[2].clone();
+    state.queue.cursor = 2;
+    working(&mut state, &other, Job::Rhythm, true);
+    assert!(PrepView::of(&state).is_some(), "being got ready");
+    assert_eq!(prep::cover_alone(&state), None);
+    assert_eq!(prep::shown_path(&state), Some(other.as_path()));
+    working(&mut state, &other, Job::Rhythm, false);
+    let every = vec![Job::Rhythm, Job::Lyrics, Job::Story];
+    state.ready.insert(other.clone(), every.clone());
+    assert!(PrepView::of(&state).is_none(), "ready: no preparation");
+    assert_eq!(prep::cover_alone(&state), Some(other.as_path()));
+    assert_eq!(prep::shown_path(&state), Some(other.as_path()), "its cover");
+    assert!(prep::shown_pictures(&state).is_empty() && !prep::moving(&state));
+    // Ready from the caches: its cover alone too.
+    let cached = state.queue.paths[3].clone();
+    state.ready.insert(cached.clone(), every.clone());
+    state.queue.cursor = 3;
+    assert_eq!(prep::cover_alone(&state), Some(cached.as_path()));
+    state.side = Side::Browser;
+    assert_eq!(
+        (prep::cover_alone(&state), prep::shown_path(&state)),
+        (None, None)
+    );
+    // The one playing, ready: the track playing's.
+    state.side = Side::Queue;
+    state.ready.insert(playing, every);
+    state.queue.cursor = 1;
+    assert!(PrepView::of(&state).is_none());
+    assert_eq!(
+        (prep::cover_alone(&state), prep::shown_path(&state)),
+        (None, None)
+    );
 }
 
 /// Through the app: the queue shown, its selected song's preparation at

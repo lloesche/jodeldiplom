@@ -203,7 +203,7 @@ pub struct App {
     spectrum: SpectrumGate,
     /// The cover of the track heard.
     art: ArtWorker,
-    /// The cover of the song whose preparation shows
+    /// The cover of the song whose preparation or cover alone shows
     /// ([`crate::view::prep::shown_path`]).
     prep_art: ArtWorker,
     /// The cover of the song Karaoke mode waits to start
@@ -742,7 +742,8 @@ impl App {
         self.art.art()
     }
 
-    /// The cover of the song whose preparation shows, once decoded.
+    /// The cover of the song whose preparation or cover alone shows, once
+    /// decoded.
     pub fn prep_art(&self) -> Option<&Art> {
         self.prep_art.art()
     }

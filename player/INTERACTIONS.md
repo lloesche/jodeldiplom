@@ -225,7 +225,10 @@ really found, as its workers tell it: never a progress they did not tell.
   the workers have is sent as it is (a scene as a small square of it).
   Where a story stands (at work, to come, not made now and why, made, or
   none) is one fact the core works out (`prep::StoryStand`), in one set
-  of words for every screen.
+  of words for every screen; to come, it says the scenes drawn so far
+  ("4 of 23 scenes drawn, waiting its turn"), or, every scene drawn, that
+  only their taking apart is left ("15 scenes drawn; the parallax waits
+  its turn").
   - `partial_results_fill_the_songs_preparation_and_its_view`
   - `a_story_planned_again_starts_afresh`,
     `a_story_s_stand_says_itself_once` (`core::prep`)
@@ -241,9 +244,9 @@ really found, as its workers tell it: never a progress they did not tell.
   title ("its story: drawing scene 4 of 23…", K1b).
   - `a_rows_caption_follows_the_step_running`
   - `the_game_waits_for_the_story_and_says_where_it_is`
-- **P3.** While the queue's selected song is being got ready, and for 12 s
-  after nothing is left to do for it, the right column shows its
-  preparation in place of the cover and the track's text: its steps, each
+- **P3.** The right column follows the queue's selected song. While it is
+  being got ready, the right column shows its preparation in place of the
+  cover and the track's text: its steps, each
   what it does or found (a song analysed before its tempo and key too,
   from the caches), and in the cover's place the latest result big
   (held 3 s, then the stems as they are separated): the beat's stretch of
@@ -255,18 +258,23 @@ really found, as its workers tell it: never a progress they did not tell.
   its characters' portraits and scenes taking the cover's place tile by
   tile as they are drawn (the grid holds both), fading in, "Scene N of M drawn" its
   headline as each lands. Otherwise (its story made, none for good, or
-  not made now), the card is the song's own cover.
+  not made now), the card is the song's own cover. Once nothing is left
+  to do for it (at once, also for a song ready from the caches), the
+  column is its cover alone, at the cover's place and size, with no
+  steps, headline or text (a placeholder where the file has no cover);
+  the song playing selected, ready, shows the track playing's cover and
+  text as off the queue.
   - `partial_results_fill_the_songs_preparation_and_its_view`
   - `an_idle_preparation_view_rests`
+  - `a_ready_song_selected_shows_its_cover_alone`
   - `the_story_is_built_on_the_cover_and_the_cover_comes_back`
   - `the_cover_s_tiles_are_the_characters_and_the_scenes`
   - `a_song_analysed_before_says_its_tempo_and_key`
 - **P4.** The preparation view moves only while it shows and something
-  changes: a worker at its song, a result coming in or held, its song
-  just ready. Waiting for the rest of its work with nothing new, it rests
-  (the window draws nothing for it), as it does once it goes; each change
-  that comes by itself (a hold over, the view going) is due once, so it is
-  drawn.
+  changes: a worker at its song, a result coming in or held. Waiting for
+  the rest of its work with nothing new, it rests (the window draws
+  nothing for it), as it does once it goes; each change that comes by
+  itself (a reveal or a hold over) is due once, so it is drawn.
   - `an_idle_preparation_view_rests`
   - `an_idle_preparation_view_asks_the_app_for_no_frames`
 - **P5.** A result found sounds a soft pluck from the game's synth (a glint

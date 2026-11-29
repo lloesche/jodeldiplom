@@ -153,10 +153,13 @@ fn main_outline(state: &State, size: Size) -> String {
         Side::Shader => out.push_str(&jodeldiplom::gui::shader::outline(state)),
         Side::Browser | Side::Queue | Side::Mixer => {}
     }
-    // The right column: a song's preparation while it shows, else the
-    // track's text.
+    // The right column: a song's preparation while it shows, its cover
+    // alone once it is ready, else the track's text.
     match (&m.right, jodeldiplom::view::prep::PrepView::of(state)) {
         (Some(_), Some(prep)) => out.push_str(&prep.to_string()),
+        (Some(_), None) if jodeldiplom::view::prep::cover_alone(state).is_some() => {
+            out.push_str("[cover alone]\n");
+        }
         (Some(_), None) => out.push_str(&info::Info::of(state).to_string()),
         (None, _) => {}
     }

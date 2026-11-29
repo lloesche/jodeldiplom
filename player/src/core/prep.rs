@@ -32,7 +32,7 @@ use std::sync::Arc;
 use jodel_rhythm::key::Key;
 use jodel_rhythm::waveform::Lane;
 
-use super::{readiness, Heard, Job, Readiness, State};
+use super::{Heard, Job, State};
 
 /// The songs whose preparation is kept: the most recent.
 pub const KEPT: usize = 6;
@@ -49,9 +49,6 @@ pub const REVEAL_MS: u64 = 1_200;
 /// How long the view stays on a result found before it goes on to the
 /// next step under way.
 pub const HOLD_MS: u64 = 3_000;
-/// How long a song's preparation shows after nothing was left to do for
-/// it.
-pub const SHOWN_MS: u64 = 12_000;
 /// The lines of the timed words kept for the preview.
 pub const PREVIEW_LINES: usize = 2;
 /// The most of a story kept, in bytes (its oldest words go first).
@@ -514,6 +511,12 @@ impl StoryStand {
         match self {
             StoryStand::Off | StoryStand::Waiting { of: 0, .. } => None,
             StoryStand::Making(step) => Some(step.caption()),
+            // Every scene drawn: only their taking apart (depth and
+            // cut-outs, for the parallax) is left, in the scenes' models'
+            // turn.
+            StoryStand::Waiting { drawn, of } if drawn == of => {
+                Some(format!("{of} scenes drawn; the parallax waits its turn"))
+            }
             StoryStand::Waiting { drawn, of } => {
                 Some(format!("{drawn} of {of} scenes drawn, waiting its turn"))
             }
@@ -619,8 +622,6 @@ pub struct SongPrep {
     pub words_at: Option<u64>,
     /// When it was last told of.
     pub last: u64,
-    /// When nothing was left to do for it, once nothing is.
-    pub done_at: Option<u64>,
 }
 
 /// The preparation of the last songs worked on.
@@ -670,12 +671,11 @@ fn found(prep: &mut Prep, path: &Path, now: u64, found: Found) {
 }
 
 /// [`crate::core::Action::Working`]: a worker started (`on`) on `path`:
-/// its preparation is kept from now. Its end is followed by [`follow`].
+/// its preparation is kept from now.
 pub(crate) fn working(state: &mut State, path: &Path, on: bool) {
     if on {
         let now = state.now_ms;
-        let song = state.prep.entry(path, now);
-        song.done_at = None;
+        state.prep.entry(path, now);
     }
 }
 
@@ -732,20 +732,6 @@ pub(crate) fn heard(state: &mut State, path: &Path, part: &Heard) {
             if let Some(scene) = prep.entry(path, now).story.tell(story, now) {
                 found(prep, path, now, scene);
             }
-        }
-    }
-}
-
-/// After a worker's news of `path` (started, ended, a part found, a job
-/// done): when nothing is left to do for a song kept, when that was.
-pub(crate) fn follow(state: &mut State, path: &Path) {
-    let done = readiness(state, path) == Readiness::Done;
-    let now = state.now_ms;
-    if let Some((_, song)) = state.prep.songs.iter_mut().find(|(p, _)| p == path) {
-        match (done, song.done_at) {
-            (true, None) => song.done_at = Some(now),
-            (false, Some(_)) => song.done_at = None,
-            _ => {}
         }
     }
 }
@@ -824,17 +810,14 @@ impl Step {
 }
 
 /// When the preparation shown next changes by itself: a result's reveal
-/// ending, its hold over, a finished song's view going; after the clock
+/// ending, its hold over, its caption going; after the clock
 /// ([`State::now_ms`]), so each is ticked once.
 pub fn due(state: &State) -> Option<u64> {
     let now = state.now_ms;
-    let found = state
-        .prep
-        .found_at
-        .into_iter()
-        .flat_map(|at| [at + REVEAL_MS, at + HOLD_MS, at + CAPTION_MS]);
-    let done = (state.prep.songs.iter()).filter_map(|(_, s)| s.done_at.map(|at| at + SHOWN_MS));
-    found.chain(done).filter(|&t| t > now).min()
+    (state.prep.found_at.into_iter())
+        .flat_map(|at| [at + REVEAL_MS, at + HOLD_MS, at + CAPTION_MS])
+        .filter(|&t| t > now)
+        .min()
 }
 
 #[cfg(test)]
@@ -878,7 +861,9 @@ mod tests {
 
     /// Where a story stands, in its words: the step at work as it is said,
     /// a sentence on the preparation view; a story to come with nothing
-    /// to say is the story; a failure says why; off, nothing.
+    /// to say is the story; partly drawn, its scenes so far; every scene
+    /// drawn, the parallax still to come; a failure says why; off,
+    /// nothing.
     #[test]
     fn a_story_s_stand_says_itself_once() {
         let drawing = StoryStand::Making(Step::Drawing(Picture::Scene(4, 23)));
@@ -888,6 +873,8 @@ mod tests {
         assert_eq!((none.status(), none.line()), (None, "The story".into()));
         let half = StoryStand::Waiting { drawn: 4, of: 23 };
         assert_eq!(half.line(), "4 of 23 scenes drawn, waiting its turn");
+        let drawn = StoryStand::Waiting { drawn: 15, of: 15 };
+        assert_eq!(drawn.line(), "15 scenes drawn; the parallax waits its turn");
         let failed = StoryStand::NotNow("no GPU".into());
         assert_eq!(failed.line(), "Not made now (no GPU)");
         assert!(!failed.making() && half.making() && drawing.making());

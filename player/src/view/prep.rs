@@ -1,9 +1,9 @@
 //! A song's preparation as the screens show it ([`crate::core::prep`]):
 //! a queue row's caption ([`caption`]: the step running, then for a moment
 //! what it found), and the right column's preparation view while the
-//! queue's selected song is being got ready or was just
-//! ([`PrepView`]): its steps one under the other, each what it is doing or
-//! what it found, and the latest result shown big ([`Hero`]): the beat on
+//! queue's selected song is being got ready ([`PrepView`]; once it is
+//! ready, its cover alone, [`cover_alone`]): its steps one under the
+//! other, each what it is doing or what it found, and the latest result shown big ([`Hero`]): the beat on
 //! a stretch of the song's waveform, its ticks coming in and a pulse on
 //! each; the key on a keyboard; the stems' lanes filling as they are
 //! separated; the words lit in time as they will be sung. Only what the
@@ -22,7 +22,6 @@ use std::sync::Arc;
 
 use crate::core::prep::{
     self, BeatsFound, Found, Origin, SongPrep, Step, StoryStand, CAPTION_MS, HOLD_MS, REVEAL_MS,
-    SHOWN_MS,
 };
 use crate::core::{job_done, list_cursor, readiness, Job, LyricsFacts, Readiness, Side, State};
 
@@ -199,8 +198,6 @@ pub struct PrepView {
     pub path: PathBuf,
     /// Its title.
     pub title: String,
-    /// Whether nothing is left to do for it.
-    pub done: bool,
     /// What it says big: the step under way, or the result found.
     pub headline: String,
     /// What is shown big.
@@ -209,27 +206,55 @@ pub struct PrepView {
     pub stages: Vec<Stage>,
 }
 
-/// The queue's selected song while its preparation shows: on the main
-/// screen's queue, kept, and still to be got ready, or ready since less
-/// than [`SHOWN_MS`].
-fn shown_song(state: &State) -> Option<(&PathBuf, &SongPrep)> {
+/// What the right column shows of the queue's selected song.
+enum Shown<'a> {
+    /// Still to be got ready, its preparation kept: the preparation.
+    Prep(&'a PathBuf, &'a SongPrep),
+    /// Ready, and not the one playing: its cover alone.
+    Cover(&'a PathBuf),
+}
+
+/// What the right column shows of the queue's selected song, on the main
+/// screen's queue: its preparation while it is still to be got ready (and
+/// its preparation is kept), its cover alone once it is ready; none (the
+/// track playing's cover and text) for a song ready and playing, or still
+/// to be got ready with nothing of its work kept yet.
+fn shown(state: &State) -> Option<Shown<'_>> {
     if !state.showing(Side::Queue) {
         return None;
     }
     let (cursor, _) = list_cursor(state, Side::Queue);
     let path = state.queue.paths.get(cursor)?;
-    let song = state.prep.song(path)?;
-    let now = state.now_ms;
-    let shows = match song.done_at {
-        Some(at) => now.saturating_sub(at) < SHOWN_MS,
-        None => readiness(state, path) != Readiness::Done,
-    };
-    shows.then_some((path, song))
+    if readiness(state, path) != Readiness::Done {
+        return state.prep.song(path).map(|song| Shown::Prep(path, song));
+    }
+    let playing = (state.playing.track.as_ref()).is_some_and(|t| t.index == cursor);
+    (!playing).then_some(Shown::Cover(path))
 }
 
-/// The song whose preparation shows: the app reads its cover for the card.
+/// The queue's selected song while its preparation shows.
+fn shown_song(state: &State) -> Option<(&PathBuf, &SongPrep)> {
+    match shown(state)? {
+        Shown::Prep(path, song) => Some((path, song)),
+        Shown::Cover(_) => None,
+    }
+}
+
+/// The queue's selected song while its cover shows alone in the right
+/// column: ready, and not the one playing.
+pub fn cover_alone(state: &State) -> Option<&Path> {
+    match shown(state)? {
+        Shown::Cover(path) => Some(path),
+        Shown::Prep(..) => None,
+    }
+}
+
+/// The song whose preparation or cover alone shows: the app reads its
+/// cover for the card.
 pub fn shown_path(state: &State) -> Option<&Path> {
-    shown_song(state).map(|(path, _)| path.as_path())
+    shown(state).map(|shown| match shown {
+        Shown::Prep(path, _) | Shown::Cover(path) => path.as_path(),
+    })
 }
 
 /// The story's pictures of the song whose preparation shows, every tile
@@ -245,8 +270,8 @@ pub fn shown_pictures(state: &State) -> Vec<Arc<image::RgbaImage>> {
 }
 
 /// Whether the preparation view shows and moves by itself: a worker at its
-/// song, a result coming in or held, or its song ready since less than
-/// [`SHOWN_MS`]. A song waiting for its work, with nothing new, rests.
+/// song, or a result coming in or held. A song waiting for its work, with
+/// nothing new, rests.
 pub fn moving(state: &State) -> bool {
     let Some((path, song)) = shown_song(state) else {
         return false;
@@ -257,7 +282,6 @@ pub fn moving(state: &State) -> bool {
             .found
             .as_ref()
             .is_some_and(|(_, at)| now.saturating_sub(*at) < HOLD_MS)
-        || song.done_at.is_some()
 }
 
 /// `at`'s share of the way to `at` + `span` by `now`, eased out.
@@ -276,7 +300,7 @@ fn height(byte: u8) -> f32 {
 
 impl PrepView {
     /// The view for `state`, while it shows (on the queue's side, its
-    /// selected song being got ready or just).
+    /// selected song being got ready).
     pub fn of(state: &State) -> Option<PrepView> {
         let (path, song) = shown_song(state)?;
         // What moves, by the clock the frame is drawn at; at rest it
@@ -294,19 +318,13 @@ impl PrepView {
                     .unwrap_or_default()
             });
         let (hero, headline) = hero(state, path, song, now, moves);
-        let done = song.done_at.is_some();
         let headline = headline.unwrap_or_else(|| {
             let running = stages.iter().find(|s| s.stand == Stand::Running);
-            match running {
-                Some(s) => s.line.clone(),
-                None if done => "Ready".to_owned(),
-                None => "Waiting its turn".to_owned(),
-            }
+            running.map_or_else(|| "Waiting its turn".to_owned(), |s| s.line.clone())
         });
         Some(PrepView {
             path: path.clone(),
             title,
-            done,
             headline,
             hero,
             stages,
@@ -617,8 +635,7 @@ fn words_view(preview: &prep::Preview, now: u64, at: Option<u64>, moves: bool) -
 /// for the tests.
 impl fmt::Display for PrepView {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let done = if self.done { " done" } else { "" };
-        writeln!(f, "[prep{done}] {}", self.title)?;
+        writeln!(f, "[prep] {}", self.title)?;
         writeln!(f, "[headline] {}", self.headline)?;
         let hero = match &self.hero {
             Hero::Cover => "cover".to_owned(),

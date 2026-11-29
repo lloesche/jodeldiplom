@@ -257,7 +257,8 @@ fn desk<'a>(state: &'a State, caps: &'a mixer::Caps, size: Size) -> Element<'a, 
 /// The right column: the cover at its top (its click opens Now playing;
 /// a card in its place without art), the track's text under it; while the
 /// queue's selected song is being got ready, its preparation
-/// ([`prep`]). The wheel over it scrolls the list.
+/// ([`prep`]); once it is ready (and not the one playing), its cover
+/// alone. The wheel over it scrolls the list.
 fn right_column<'a>(state: &State, m: &Main, covers: &'a Covers) -> Element<'a, Message> {
     let width = m.right.map_or(0.0, |r| r.width);
     // The queue's selected song being got ready: its preparation instead.
@@ -267,15 +268,20 @@ fn right_column<'a>(state: &State, m: &Main, covers: &'a Covers) -> Element<'a, 
             .on_scroll(Message::Wheel)
             .boxed();
     }
+    let alone = crate::view::prep::cover_alone(state).is_some();
     let mut parts = iced::widget::Column::<Element<'a, Message>>::new();
     if let Some(place) = m.cover {
         let side = place.width.min(place.height);
-        let shown = covers
-            .art(0)
-            .unwrap_or_else(|| karaoke::tab::placeholder(side, side));
-        let cover = mouse_area(shown)
-            .on_press(Message::Act(Action::Op(Op::NowPlaying)))
-            .interaction(mouse::Interaction::Pointer);
+        let art = if alone { covers.card() } else { covers.art(0) };
+        let shown = art.unwrap_or_else(|| karaoke::tab::placeholder(side, side));
+        let cover = if alone {
+            shown
+        } else {
+            mouse_area(shown)
+                .on_press(Message::Act(Action::Op(Op::NowPlaying)))
+                .interaction(mouse::Interaction::Pointer)
+                .boxed()
+        };
         parts = parts
             .push(
                 container(cover)
@@ -285,7 +291,9 @@ fn right_column<'a>(state: &State, m: &Main, covers: &'a Covers) -> Element<'a, 
             )
             .push(Space::new().height(metrics::UNDER_COVER).boxed());
     }
-    parts = parts.push(right::view(state, width));
+    if !alone {
+        parts = parts.push(right::view(state, width));
+    }
     mouse_area(container(parts).width(Fill).height(Fill).clip(true))
         .on_scroll(Message::Wheel)
         .boxed()
@@ -328,13 +336,19 @@ pub(super) fn covers(state: &State, size: Size, scale: f32) -> Vec<(u32, u32)> {
 }
 
 /// The place of the preparation view's card in a window of `size`, in
-/// pixels at `scale` pixels a point, while the view shows: the cover of its
-/// song is fitted to it.
+/// pixels at `scale` pixels a point: the cover's own place while the queue's
+/// selected song shows its cover alone; the cover of its song is fitted to
+/// it.
 pub(super) fn prep_card(state: &State, size: Size, scale: f32) -> Option<(u32, u32)> {
     if state.screen != Screen::Main {
         return None;
     }
-    let card = prep::card_place(&metrics::main(size, state.side))?;
+    let m = metrics::main(size, state.side);
+    let card = if crate::view::prep::cover_alone(state).is_some() {
+        m.cover?
+    } else {
+        prep::card_place(&m)?
+    };
     Some(cover::pixels(card.size(), scale))
 }
 

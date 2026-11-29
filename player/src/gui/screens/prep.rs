@@ -78,16 +78,12 @@ pub fn view<'a>(
         .size(size::TITLE)
         .font(look::font::title())
         .color(if found { look::ACCENT } else { look::TEXT });
-    let about = text(if view.done {
-        format!("Ready: {}", view.title)
-    } else {
-        format!("Getting ready: {}", view.title)
-    })
-    .size(size::CAPTION)
-    .font(look::font::body())
-    .color(look::TEXT_DIM)
-    .wrapping(Wrapping::None)
-    .ellipsis(iced::widget::text::Ellipsis::End);
+    let about = text(format!("Getting ready: {}", view.title))
+        .size(size::CAPTION)
+        .font(look::font::body())
+        .color(look::TEXT_DIM)
+        .wrapping(Wrapping::None)
+        .ellipsis(iced::widget::text::Ellipsis::End);
     parts = parts.push(column![headline, about].spacing(space::XS / 2.0).boxed());
     let steps = view
         .stages

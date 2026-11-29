@@ -79,10 +79,13 @@ fn draw_heard(state: &State, cells: (u16, u16), heard: f64) -> String {
     let main = (state.screen == Screen::Main).then(|| metrics::main(size, state.side));
     if let Some(m) = &main {
         text.push_str(&Pane::of(state, m.pane.width).to_string());
-        // The right column: a song's preparation while it shows, else the
-        // track's text.
+        // The right column: a song's preparation while it shows, its cover
+        // alone once it is ready, else the track's text.
         match (&m.right, view::prep::PrepView::of(state)) {
             (Some(_), Some(prep)) => text.push_str(&prep.to_string()),
+            (Some(_), None) if view::prep::cover_alone(state).is_some() => {
+                text.push_str("[cover alone]\n");
+            }
             (Some(_), None) => text.push_str(&Info::of(state).to_string()),
             (None, _) => {}
         }

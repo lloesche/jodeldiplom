@@ -371,7 +371,8 @@ cover's place tile by tile as they are drawn; once it is made, the cover
 itself again. With
 no music playing, each result found sounds a soft pluck from the game's
 synth; while a track or a preview plays, nothing. The view rests when
-nothing changes, and goes 12 s after the song is ready.
+nothing changes, and goes once the song is ready: a ready song selected
+shows its cover alone (the song playing, its cover and text as ever).
 
 The settings (`,`) choose how beats are found, below the engine's rows:
 
