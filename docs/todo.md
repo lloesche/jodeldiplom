@@ -43,7 +43,11 @@ Work agreed on but not started, roughly in the order it was raised.
   split git-style (`ab/cd/abcd…`): its lyrics, beat analysis, loudness,
   shine, stems, story plan with its model log, scenes and their parts,
   cover. A small index from path, size and time to the hash, so a song is
-  not read again only to find its folder (a miss reads and hashes it once).
+  not read again only to find its folder. The file is read once: on a miss
+  its bytes are read into memory and hashed as they come in, then its
+  folder is looked up, and only if it has none are the same bytes decoded
+  for the work (stems, beats, words); nothing reads the file a second time
+  for the hash.
   The existing data moves once through the data mover. At 160k queued
   songs the heavy work (stems, stories) must stay on demand, with a size
   limit and eviction.
