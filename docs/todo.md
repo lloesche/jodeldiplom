@@ -32,6 +32,21 @@ Work agreed on but not started, roughly in the order it was raised.
   but the built-in themes are Rust constants and the conductor's
   patterns (when a sound lands, the arpeggios) are code.
 
+## Data folder
+
+- **One folder per song, keyed by the file's hash** (the owner,
+  2026-11-29): a song's identity is the SHA-256 of the whole file (not its
+  path, size and time: a NAS mapped to another drive letter, a moved or
+  renamed file must keep its data; a retagged file is processed again,
+  accepted). Everything about a song in one folder named by that hash,
+  split git-style (`ab/cd/abcd…`): its lyrics, beat analysis, loudness,
+  shine, stems, story plan with its model log, scenes and their parts,
+  cover. A small index from path, size and time to the hash, so a song is
+  not read again only to find its folder (a miss reads and hashes it once).
+  The existing data moves once through the data mover. At 160k queued
+  songs the heavy work (stems, stories) must stay on demand, with a size
+  limit and eviction.
+
 ## Themes
 
 - **Fall's diploma on the Mac** (2026-11-29, M4 Max, 4a91bf5): 12 of 1024
