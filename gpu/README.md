@@ -422,8 +422,8 @@ recogniser's into its own tensors); the file is mapped only while the
 model loads. Only what is laid out anew on the processor takes fresh
 memory: Gemma's gates and ups in pairs and its tables cut in slices (a
 tensor at a time), klein's convolutions padded, the matrices its house
-style changes (merged, all of its 80 together until they are up: 3.7 GB),
-the vision networks' weights packed as f32s. The price: a disk read error under a load's
+style changes (each merged as it goes up, its bytes let go once written:
+one at a time), the vision networks' weights packed as f32s. The price: a disk read error under a load's
 mapping ends the process (`jodel_tensors::Bytes`' docs).
 Every model's weights go so: Gemma's, klein's transformer, text encoder
 and autoencoder, the recogniser's, the depth and cut-out networks', the
@@ -965,23 +965,29 @@ The drawer loads with a house style where it is given its file
 ostris' ai-toolkit saves one for this checkpoint
 (`diffusion_model.<matrix>.lora_A.weight` `[rank][k]` and
 `.lora_B.weight` `[n][rank]`, its alpha its rank), merged into the FP8
-matrices it names as they are packed, at strength 1
+matrices it names as they go up, at strength 1
 (`src/image/style.rs`). Each is turned to numbers (FP8 times the
 checkpoint's scale), B · A added in f32, and rounded to FP8 again (E4M3,
 to nearest, a tie to even, held at ±448) with a scale of its own per 64
 rows × 128 values, the blocks the multiply reads its scales in: one scale
 per matrix would keep only about 42 % of the change, one per block about
-98 %. The whole matrix is merged before `linear1` is split into its
-queries, keys and values and its gates and ups; the matrices it does not
-name go up from the checkpoint as they are. It runs on the processor, a
+98 %. Each matrix is checked as the transformer is packed (its shape,
+its pair's, no NaN or infinity) and merged whole when its first piece
+goes up (`linear1` before its queries, keys and values and its gates and
+ups are cut from it), its bytes let go once its last piece is written,
+so the processor holds one merged matrix at a time, never all 80 (3.7 GB);
+their scales, a few thousand each, are set into the f32 tensors, which
+go up after the matrices. The matrices it does not name go up from the
+checkpoint as they are. It runs on the processor, a
 group of 64 rows at a time on each of half its threads: the player's
 felt-and-clay style (80 matrices, rank 16) merges in about 1.5 s on an
 i9-12900K (the checkpoint in the file cache: the drawer loads in 3.9 s
 with it, 2.6 s without), its bytes and scales the same, bit for bit, as
 the Python reference merge's (`torch`'s rounding to `float8_e4m3fn`), and
 its pictures the same, pixel for pixel, as those drawn from that merged
-checkpoint. A style that names a matrix the transformer does not
-have, or one of another shape, is an error naming it. It changes no
+checkpoint. A style that names a matrix the transformer does not ask
+for, or one of another shape, or a pair holding NaN or infinity, is an
+error naming it. It changes no
 shape, so `planned()` is the same with it or without.
 
 `planned()` says what each takes before it is loaded (its weights packed as

@@ -1306,6 +1306,33 @@ fn a_scene_shown_again_is_only_one_sung_again() {
     );
     let (plan, notes) = mended(&split);
     assert_eq!(plan.scenes[6].same_as, Some(2), "{notes:?}");
+    // A second chorus told in two scenes too, each naming the first
+    // chorus's first scene: each shows the scene whose lines it sings.
+    let halves = split.replacen(
+        "{\"first_line\": 10, \"section\": \"chorus\", \"same_as\": 4}",
+        "{\"first_line\": 10, \"section\": \"chorus\", \"same_as\": 4},\n  {\"first_line\": 11, \
+         \"section\": \"chorus\", \"same_as\": 4}",
+        1,
+    );
+    let (plan, notes) = mended(&halves);
+    let again: Vec<Option<usize>> = plan.scenes[6..].iter().map(|s| s.same_as).collect();
+    assert_eq!(again, [Some(2), Some(3)], "{notes:?}");
+    assert!(says(
+        &notes,
+        "scene 7's lines are sung in scene 3's: it shows scene 3 again"
+    ));
+    // Scenes of no section are no run: a scene that names the first, its
+    // lines the second's, is not sung again in the first.
+    let mut echo = self::song();
+    echo.lines[10].text = echo.lines[2].text.clone();
+    echo.lines[11].text = echo.lines[3].text.clone();
+    let mut unlabelled = GOOD.to_owned();
+    for section in ["verse 1", "chorus", "verse 2"] {
+        unlabelled = unlabelled.replace(&format!("\"section\": \"{section}\", "), "");
+    }
+    let unlabelled = unlabelled.replacen("\"same_as\": 4", "\"same_as\": 0", 1);
+    let (plan, notes) = settled(read(&unlabelled, &echo, &story(), None).unwrap(), &[]);
+    assert_eq!(plan.scenes[5].same_as, None, "{notes:?}");
 }
 
 /// A picture's focal element is never lost to the writing filter: its

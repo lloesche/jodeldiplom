@@ -167,7 +167,7 @@ fn single(a: &Args) {
     let prompt = a.prompt.as_deref().expect("--prompt");
     let t = Instant::now();
     let mut encoder = TextEncoder::load(&a.models.join(QWEN), Precision::Full).unwrap();
-    let embeds = encoder.encode(prompt).unwrap();
+    let (embeds, _) = encoder.encode(prompt).unwrap();
     drop(encoder);
     println!("prompt encoded in {:.1} s", t.elapsed().as_secs_f64());
     let t = Instant::now();
@@ -269,7 +269,7 @@ fn bakeoff(a: &Args, dir: &Path) {
     let t = Instant::now();
     let embeds: Vec<Embeds> = scenes
         .iter()
-        .map(|s| encoder.encode(&s.1).unwrap())
+        .map(|s| encoder.encode(&s.1).unwrap().0)
         .collect();
     let encoding = t.elapsed().as_secs_f64() / scenes.len() as f64;
     let encoder_bytes = encoder.held();
@@ -463,7 +463,7 @@ fn check(a: &Args, dir: &Path) {
     let mut reference_embeds = Vec::new();
     for (tag, prompt, _, _) in &scenes {
         let t = Instant::now();
-        let got = encoder.encode(prompt).unwrap();
+        let (got, _) = encoder.encode(prompt).unwrap();
         println!("encoded {tag} in {:.3} s", t.elapsed().as_secs_f64());
         for kind in ["f32", "bf16"] {
             let e = open(&format!("enc_{tag}_{kind}.safetensors"));

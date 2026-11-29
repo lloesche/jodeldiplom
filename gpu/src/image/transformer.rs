@@ -66,7 +66,9 @@ pub(crate) struct Transformer {
 
 impl Transformer {
     /// The weights from BFL's checkpoint into `pack`, the FP8 matrices
-    /// `style` merged as it has them (whole: before `linear1` is split).
+    /// `style` changes merged as they go up (whole: before `linear1` is
+    /// split); an error where the style changes a matrix it does not ask
+    /// for ([`Style::all_used`]).
     pub(crate) fn pack<'a>(
         src: Source<'a>,
         style: &'a Style,
@@ -79,10 +81,10 @@ impl Transformer {
             let fp8 = |n: &str, shape| style.fp8(src, &format!("{b}_{n}"), shape);
             let mlp = fp8("mlp.0", (2 * FF, DIM))?;
             Ok(Stream {
-                qkv: pack.fp8(&fp8("attn.qkv", (3 * DIM, DIM))?),
-                proj: pack.fp8(&fp8("attn.proj", (DIM, DIM))?),
+                qkv: pack.fp8(fp8("attn.qkv", (3 * DIM, DIM))?),
+                proj: pack.fp8(fp8("attn.proj", (DIM, DIM))?),
                 mlp_in: pack.fp8_pairs(&mlp.rows(0, FF), &mlp.rows(FF, FF)),
-                mlp_out: pack.fp8(&fp8("mlp.2", (DIM, FF))?),
+                mlp_out: pack.fp8(fp8("mlp.2", (DIM, FF))?),
                 q_norm: pack.bf16_vector(src, &format!("{b}_attn.norm.query_norm.scale"), HEAD)?,
                 k_norm: pack.bf16_vector(src, &format!("{b}_attn.norm.key_norm.scale"), HEAD)?,
             })
@@ -100,14 +102,15 @@ impl Transformer {
                 let b = format!("single_blocks.{i}");
                 let l1 = style.fp8(src, &format!("{b}.linear1"), (3 * DIM + 2 * FF, DIM))?;
                 Ok(Single {
-                    qkv: pack.fp8(&l1.rows(0, 3 * DIM)),
+                    qkv: pack.fp8(l1.rows(0, 3 * DIM)),
                     mlp_in: pack.fp8_pairs(&l1.rows(3 * DIM, FF), &l1.rows(3 * DIM + FF, FF)),
-                    out: pack.fp8(&style.fp8(src, &format!("{b}.linear2"), (DIM, DIM + FF))?),
+                    out: pack.fp8(style.fp8(src, &format!("{b}.linear2"), (DIM, DIM + FF))?),
                     q_norm: pack.bf16_vector(src, &format!("{b}.norm.query_norm.scale"), HEAD)?,
                     k_norm: pack.bf16_vector(src, &format!("{b}.norm.key_norm.scale"), HEAD)?,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        style.all_used()?;
         Ok(Transformer {
             img_in: bf(pack, "img_in", (DIM, CHANNELS))?,
             txt_in: bf(pack, "txt_in", (DIM, TEXT))?,

@@ -663,8 +663,8 @@ fn the_canvases_repaint_when_the_theme_changes() {
                 .count()
         };
         // Frames drawn until the part shows what it draws (the spectrum's
-        // grid comes once the player has heard its rate: at most 5 s),
-        // then settled.
+        // grid comes once the player has heard its rate), then settled: a
+        // part that has not drawn in 5 s fails the test.
         let shot = |gui: &mut Gui, headless: &mut Headless, ground: [u8; 3]| {
             let until = Instant::now() + std::time::Duration::from_secs(5);
             loop {
@@ -675,10 +675,14 @@ fn the_canvases_repaint_when_the_theme_changes() {
                 let drawn = pixels()
                     .filter(|&(xx, yy)| image.get_pixel(xx, yy).0[..3] != ground)
                     .count();
-                if drawn > 2_000 || Instant::now() > until {
+                if drawn > 2_000 {
                     return image;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                assert!(
+                    Instant::now() < until,
+                    "{side:?}: the canvases drew {drawn} pixels in 5 s"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
             }
         };
         let ground = |t: &jodeldiplom::theme::Theme| look::bytes(t.ui.ground);

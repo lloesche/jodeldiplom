@@ -390,7 +390,7 @@ fn main() {
             TextEncoder::load(&models.join("qwen3-4b-fp8"), Precision::Fast).unwrap()
         });
         part.store(0, Ordering::Release);
-        let embeds = encoder
+        let (embeds, _) = encoder
             .encode("A lighthouse on a cliff at dusk, its lamp lit, waves below")
             .unwrap();
         drop(encoder);

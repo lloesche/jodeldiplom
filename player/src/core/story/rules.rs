@@ -97,16 +97,71 @@ pub fn is_group(name: &str) -> bool {
         .any(|w| GROUPS.iter().any(|g| g.eq_ignore_ascii_case(w)))
 }
 
-/// `text`'s words, lower case: its runs of letters and figures.
-fn words(text: &str) -> impl Iterator<Item = String> + '_ {
-    (text.split(|c: char| !c.is_alphanumeric()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
+/// `text`'s words as written: its runs of letters and figures (a hyphen,
+/// an apostrophe or a quote mark splits words: "Mexican-American").
+pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
+    (text.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty())
+}
+
+/// `text`'s words ([`words`]) in lower case.
+pub(crate) fn lower(text: &str) -> Vec<String> {
+    words(text).map(str::to_lowercase).collect()
 }
 
 /// Whether `text` holds a word of `list` (whole words, case ignored).
 pub fn holds(text: &str, list: &[&str]) -> bool {
-    words(text).any(|w| list.contains(&w.as_str()))
+    words(text).any(|w| list.contains(&w.to_lowercase().as_str()))
+}
+
+/// Words that are colours and also say who people are (lower case): a
+/// heritage only where capitalised as a name is ([`names_people`]: "two
+/// Black teenagers"), else a colour ("a black leather jacket").
+pub(crate) const COLOURED: &[&str] = &["black", "white"];
+
+/// Words of a person or of people (whole words, lower case), besides
+/// those of a picture's crowds ([`CROWD_WORDS`]): "Black woman" says who
+/// she is, "Black leather jacket" a colour.
+const PERSONS: &[&str] = &[
+    "woman",
+    "man",
+    "girl",
+    "girls",
+    "boy",
+    "boys",
+    "teen",
+    "teens",
+    "teenager",
+    "teenagers",
+    "person",
+    "human",
+    "humans",
+    "child",
+    "kid",
+    "lady",
+    "ladies",
+    "guy",
+    "guys",
+];
+
+/// Whether `word` (in any case) is a word of a person or of people
+/// ([`PERSONS`], [`CROWD_WORDS`]).
+pub(crate) fn is_person(word: &str) -> bool {
+    let w = word.to_lowercase();
+    PERSONS.contains(&w.as_str()) || CROWD_WORDS.contains(&w.as_str())
+}
+
+/// Whether `word` (as written) is a colour that says who people are
+/// ([`COLOURED`]): capitalised, and either past the first word of its part
+/// (a sentence's, or a part's between commas: "two Black teenagers"), or
+/// opening it (`first`) alone ("Woman, Black, 30s") or before a word of a
+/// person or of people (`next`: "Black woman, braids", "Black teenagers
+/// on a stoop"); never a part's first word before anything else ("Black
+/// leather jacket", "White-haired man"). Kept where a scene's colours go,
+/// and taken as a heritage in looks.
+pub(crate) fn names_people(word: &str, first: bool, next: Option<&str>) -> bool {
+    let coloured = COLOURED.contains(&word.to_lowercase().as_str());
+    let opens = next.is_none_or(is_person);
+    coloured && word.starts_with(char::is_uppercase) && (!first || opens)
 }
 
 /// Whether people's looks (a character's, or who a song's people are)

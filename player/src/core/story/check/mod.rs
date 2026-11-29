@@ -673,11 +673,17 @@ impl Read {
     /// ([`Read::named_again`]; that one's own, where it shows another
     /// again).
     fn shown_again(&self, k: usize) -> Option<usize> {
-        let (mut j, _) = self.named_again(k)?;
+        let (j, _) = self.named_again(k)?;
+        Some(self.shown(j))
+    }
+
+    /// The scene whose picture the scene `j` shows: its own, or the one
+    /// it shows again ([`Read::named_again`], to the end).
+    fn shown(&self, mut j: usize) -> usize {
         while let Some((i, _)) = self.named_again(j) {
             j = i;
         }
-        Some(j)
+        j
     }
 
     /// The plan: the scenes placed for good ([`Read::placed`]) and timed
@@ -712,10 +718,11 @@ impl Read {
             let drawn = s.drawn(k, &crowd, &self.lines[a..=b]);
             self.notes.extend(drawn.notes);
             s.prompt = drawn.prompt;
-            let seen = drawn.seen; // Those listed were asked to be in its picture: they stay, named
-                                   // or not; one its prompt names besides is seen too (said), but
-                                   // in a scene chosen to show no one (and never by who its other
-                                   // people are).
+            // Those listed were asked to be in its picture: they stay, named
+            // or not; one its prompt names besides is seen too (said), except
+            // in a scene chosen to show no one (and never by who its other
+            // people are).
+            let seen = drawn.seen;
             let named = match s.alone {
                 true => Vec::new(),
                 false => cast::cast(&seen, &s.characters, &self.characters).0,
@@ -779,20 +786,19 @@ impl Read {
     /// none before it with a prompt of its own drawn anew, else the nearest
     /// earlier scene of its section, else the one before. Either only where
     /// its lines are sung again there ([`Read::sung_again`]: a chorus
-    /// again); else it is drawn anew (the model wrote `"same_as": 0` for
-    /// scenes of their own, the first scene's picture shown five times).
+    /// again), as the scene of that section that holds most of them; else
+    /// it is drawn anew (the model wrote `"same_as": 0` for scenes of their
+    /// own, the first scene's picture shown five times).
     fn resolve(&mut self, k: usize) -> Option<usize> {
         let again = self.scenes[k].same_as?;
-        let named = match (self.shown_again(k), self.named_again(k)) {
-            (Some(j), Some((_, how))) => Some((
-                j,
-                format!(
-                    "{READ} scene {k} shows scene {j} again (same_as {} read as {how})",
-                    again.written()
-                ),
-            )),
-            _ => None,
-        };
+        let named = self.named_again(k).map(|(j, how)| {
+            let j = self.shown(j);
+            let said = format!(
+                "{READ} scene {k} shows scene {j} again (same_as {} read as {how})",
+                again.written()
+            );
+            (j, said)
+        });
         let s = &self.scenes[k];
         let own = k == 0 || !s.prompt.is_empty() || !s.focal.is_empty();
         let shown = named.or_else(|| {
@@ -817,7 +823,7 @@ impl Read {
             ));
             return None;
         };
-        if !self.sung_again(k, j) {
+        let Some(sung) = self.sung_again(k, j) else {
             self.scenes[k].same_as = None;
             self.notes.push(format!(
                 "scene {k} would show scene {j} again (same_as {}), but its lines are not sung \
@@ -825,24 +831,32 @@ impl Read {
                 again.written()
             ));
             return None;
-        }
+        };
         self.notes.push(said);
-        self.scenes[k].same_as = Some(Again::Scene(j));
-        Some(j)
+        let shown = self.shown(sung);
+        if shown != j {
+            self.notes.push(format!(
+                "scene {k}'s lines are sung in scene {sung}'s: it shows scene {shown} again"
+            ));
+        }
+        self.scenes[k].same_as = Some(Again::Scene(shown));
+        Some(shown)
     }
 
-    /// Whether the scene `k`'s lines are sung again in the scene `j`'s (and
-    /// those of the scenes right after it of its section): more than half of
-    /// them, each as its words ([`fields::plain`]), among `j`'s
-    /// (a chorus again, a line of it maybe changed; a verse that opens on
-    /// the same line as another, Fast Car's "You got a fast car", is not).
-    fn sung_again(&self, k: usize, j: usize) -> bool {
+    /// Where the scene `k`'s lines are sung again in the scene `j`'s (and
+    /// those of the scenes right after it of its section, where it is
+    /// labelled: a chorus told in two scenes is sung again in one): where
+    /// more than half of them, each as its words ([`fields::plain`]), are
+    /// among those (a chorus again, a line of it maybe changed; a verse
+    /// that opens on the same line as another, Fast Car's "You got a fast
+    /// car", is not), the one of those scenes that holds most of them (the
+    /// first of equals: a second chorus that sings the second half of the
+    /// first shows that half's picture).
+    fn sung_again(&self, k: usize, j: usize) -> Option<usize> {
         let spans = self.spans();
-        // The earlier section whole: the scenes after `j` of its section,
-        // before `k` (a chorus told in two scenes is sung again in one).
         let section = &self.scenes[j].section;
         let last = (j..k)
-            .take_while(|&i| self.scenes[i].section == *section)
+            .take_while(|&i| !section.is_empty() && self.scenes[i].section == *section)
             .last()
             .unwrap_or(j);
         let lines = |(a, b): (usize, usize)| -> Vec<String> {
@@ -853,6 +867,13 @@ impl Read {
         };
         let (mine, theirs) = (lines(spans[k]), lines((spans[j].0, spans[last].1)));
         let sung = mine.iter().filter(|l| theirs.contains(l)).count();
-        !mine.is_empty() && sung * 2 > mine.len()
+        if mine.is_empty() || sung * 2 <= mine.len() {
+            return None;
+        }
+        let held = |i: usize| {
+            let theirs = lines(spans[i]);
+            mine.iter().filter(|l| theirs.contains(l)).count()
+        };
+        (j..=last).max_by_key(|&i| (held(i), std::cmp::Reverse(i)))
     }
 }

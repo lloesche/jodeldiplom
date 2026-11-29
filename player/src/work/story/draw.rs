@@ -88,13 +88,13 @@ impl Encoder for TextEncoder {
     /// (its end cut off there, [`jodel_gpu::image::TOKENS`]) said in the
     /// trace: [`pictures`] counts them at the most, so it should not.
     fn encode(&mut self, prompt: &str) -> Result<Embeds, String> {
-        let (_, real) = self.tokens(prompt);
+        let (embeds, real) = TextEncoder::encode(self, prompt)?;
         if real >= jodel_gpu::image::TOKENS {
             crate::trace::note(format_args!(
                 "story: a prompt of {real} tokens or more, its end cut off: {prompt}"
             ));
         }
-        TextEncoder::encode(self, prompt)
+        Ok(embeds)
     }
 }
 

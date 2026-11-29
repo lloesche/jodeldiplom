@@ -11,7 +11,7 @@ use jodel_tensors::SafeTensors;
 use super::gpu::{Gpu, Loaded, Made, Tiles};
 use super::plan::{At, Buf, Conv, Mat, Norm, Plan, Rope, Tail, FA_X0, MM_Y0};
 use super::style::e4m3;
-use super::weights::{Fp8, Packing, Source};
+use super::weights::{Bytes, Fp8, Packing, Source};
 use super::Kernel;
 use crate::engine::{Input, Output, Program};
 use crate::Turned;
@@ -154,8 +154,8 @@ fn packed<'a>(src: Source<'a>, fp8: Option<&'a [u8]>) -> Packing<'a> {
     let mut pack = Packing::new();
     pack.linear(src, "w", (64, 96)).unwrap();
     pack.conv(src, "c", (4, 8, 3), 4).unwrap();
-    pack.fp8(&Fp8 {
-        bytes: fp8,
+    pack.fp8(Fp8 {
+        bytes: fp8.map(Bytes::Borrowed),
         n: 64,
         k: 64,
         scales: vec![0.5],
@@ -460,8 +460,8 @@ fn the_matrix_multiply_matches_the_processor() {
         let gates = values(4, n8);
         for tail in [Tail::Store, Tail::Add, Tail::Gated(At::new(2, 0))] {
             let mut pack = Packing::new();
-            let w = pack.fp8(&Fp8 {
-                bytes: Some(&w8),
+            let w = pack.fp8(Fp8 {
+                bytes: Some(Bytes::Borrowed(&w8)),
                 n: n8,
                 k,
                 scales: scales.clone(),
@@ -503,13 +503,13 @@ fn the_matrix_multiply_matches_the_processor() {
         let mut pack = Packing::new();
         let w = pack.fp8_pairs(
             &Fp8 {
-                bytes: Some(&gate),
+                bytes: Some(Bytes::Borrowed(&gate)),
                 n: 128,
                 k,
                 scales: s1.clone(),
             },
             &Fp8 {
-                bytes: Some(&up),
+                bytes: Some(Bytes::Borrowed(&up)),
                 n: 128,
                 k,
                 scales: s1.clone(),

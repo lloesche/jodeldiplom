@@ -103,10 +103,10 @@ fn pack<'a>(src: Source<'a>, pack: &mut Packing<'a>) -> Result<(Vec<Layer>, usiz
             post_norm: vector(pack, "post_attention_layernorm.weight", DIM)?,
             q_norm: vector(pack, "self_attn.q_norm.weight", HEAD)?,
             k_norm: vector(pack, "self_attn.k_norm.weight", HEAD)?,
-            qkv: pack.fp8_stack(&[q, k, v]),
-            o: pack.fp8(&o),
+            qkv: pack.fp8_stack(vec![q, k, v]),
+            o: pack.fp8(o),
             gate_up: pack.fp8_pairs(&gate, &up),
-            down: pack.fp8(&down),
+            down: pack.fp8(down),
         });
     }
     let rope = pack.vector(&rope_table());
@@ -192,8 +192,9 @@ impl TextEncoder {
         self.tokenizer.prompt(prompt)
     }
 
-    /// `prompt`'s embeddings.
-    pub fn encode(&mut self, prompt: &str) -> Result<Embeds, String> {
+    /// `prompt`'s embeddings, and how many of its tokens are the prompt's
+    /// ([`TextEncoder::tokens`]: at most [`TOKENS`], its end cut off there).
+    pub fn encode(&mut self, prompt: &str) -> Result<(Embeds, usize), String> {
         let (ids, real) = self.tokens(prompt);
         let x: Vec<f32> = ids
             .iter()
@@ -223,7 +224,7 @@ impl TextEncoder {
             count: TOKENS * WIDTH,
         };
         let values = made.run(&self.loaded, &[input], output)?;
-        Ok(Embeds { values })
+        Ok((Embeds { values }, real))
     }
 }
 

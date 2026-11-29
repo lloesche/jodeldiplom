@@ -5,7 +5,9 @@
 //! ([`Source::Shapes`]) places everything without reading anything: what a
 //! part takes before it is loaded is what it takes once loaded.
 
-use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::ops::Range;
+use std::rc::Rc;
 
 use jodel_tensors::{DType, Tensors};
 
@@ -51,7 +53,7 @@ impl<'a> Source<'a> {
     }
 
     /// A one-value tensor `name` (zero from shapes alone).
-    fn scalar(self, name: &str) -> Result<f32, String> {
+    pub(crate) fn scalar(self, name: &str) -> Result<f32, String> {
         match self {
             Source::Checkpoint(t) => Ok(t.get(name, &[])?[0]),
             Source::Shapes => Ok(0.0),
@@ -59,12 +61,110 @@ impl<'a> Source<'a> {
     }
 }
 
-/// An FP8 matrix as the checkpoint holds it (or as a house style merged
-/// it: [`super::style::Style`]): `n` rows of `k` bytes (none from shapes
-/// alone), and a scale for each 64 rows and 128 values of a row (`n / 64 ×
-/// ⌈k / 128⌉`).
+/// Weights' bytes as they go up: borrowed from the checkpoint as read,
+/// laid out anew on the processor, or rows of a matrix made only as it
+/// goes up ([`Later`]).
+pub(crate) enum Bytes<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Vec<u8>),
+    Later(Rc<Later<'a>>, Range<usize>),
+}
+
+impl<'a> Bytes<'a> {
+    /// How many bytes.
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Bytes::Borrowed(b) => b.len(),
+            Bytes::Owned(b) => b.len(),
+            Bytes::Later(_, r) => r.len(),
+        }
+    }
+
+    /// The bytes `range` of these: borrowed where they are, the same
+    /// matrix's where it is made later, copied where they are their own.
+    pub(crate) fn range(&self, range: Range<usize>) -> Bytes<'a> {
+        match self {
+            Bytes::Borrowed(b) => Bytes::Borrowed(&b[range]),
+            Bytes::Owned(b) => Bytes::Owned(b[range].to_vec()),
+            Bytes::Later(m, at) => {
+                Bytes::Later(m.clone(), at.start + range.start..at.start + range.end)
+            }
+        }
+    }
+
+    /// `f` of the bytes (a matrix made later made now, where it is not yet).
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&[u8]) -> T) -> T {
+        match self {
+            Bytes::Borrowed(b) => f(b),
+            Bytes::Owned(b) => f(b),
+            Bytes::Later(m, r) => f(&m.bytes()[r.clone()]),
+        }
+    }
+}
+
+/// An FP8 matrix made only as it goes up (a house style's merge:
+/// [`super::style::Style`]): made when the first of its pieces is written
+/// ([`Packing::upload`]), its bytes let go once the last is, so the
+/// processor holds one such matrix at a time, never all of them; its
+/// scales (a few thousand) kept until the f32 tensors go up after the
+/// matrices.
+pub(crate) struct Later<'a> {
+    /// Its bytes and its scale for each 64 rows and 128 values.
+    make: Box<dyn Fn() -> (Vec<u8>, Vec<f32>) + 'a>,
+    k: usize,
+    bytes: OnceCell<Vec<u8>>,
+    scales: Rc<OnceCell<Vec<f32>>>,
+}
+
+impl<'a> Later<'a> {
+    /// The FP8 matrix `n × k` that `make` makes (its bytes and its scales)
+    /// as it goes up: its scales none until then.
+    pub(crate) fn fp8(
+        (n, k): (usize, usize),
+        make: impl Fn() -> (Vec<u8>, Vec<f32>) + 'a,
+    ) -> Fp8<'a> {
+        let later = Later {
+            make: Box::new(make),
+            k,
+            bytes: OnceCell::new(),
+            scales: Rc::new(OnceCell::new()),
+        };
+        Fp8 {
+            bytes: Some(Bytes::Later(Rc::new(later), 0..n * k)),
+            n,
+            k,
+            scales: vec![0.0; n / 64 * k.div_ceil(128)],
+        }
+    }
+
+    /// Its bytes, made now where they are not yet (its scales with them).
+    fn bytes(&self) -> &[u8] {
+        self.bytes.get_or_init(|| {
+            let (bytes, scales) = (self.make)();
+            self.scales.get_or_init(|| scales);
+            bytes
+        })
+    }
+
+    /// Its bytes and scales, made now where they are not yet.
+    #[cfg(test)]
+    pub(crate) fn made(&self) -> (&[u8], &[f32]) {
+        let bytes = self.bytes();
+        (bytes, self.scales.get().expect("made with the bytes"))
+    }
+}
+
+/// The scales of a placed matrix made later ([`Later`]): for each of its
+/// pieces, its matrix's scales, its `k` and the piece's bytes in it; set
+/// into the f32 tensors at their offset once the matrices are up.
+type LaterScales = Vec<(Rc<OnceCell<Vec<f32>>>, usize, Range<usize>)>;
+
+/// An FP8 matrix as the checkpoint holds it (its bytes borrowed), or as a
+/// house style merges it (made as it goes up: [`super::style::Style`]): `n`
+/// rows of `k` bytes (none from shapes alone), and a scale for each 64
+/// rows and 128 values of a row (`n / 64 × ⌈k / 128⌉`).
 pub(crate) struct Fp8<'a> {
-    pub(crate) bytes: Option<&'a [u8]>,
+    pub(crate) bytes: Option<Bytes<'a>>,
     pub(crate) n: usize,
     pub(crate) k: usize,
     pub(crate) scales: Vec<f32>,
@@ -114,11 +214,11 @@ impl<'a> Fp8<'a> {
         })
     }
 
-    /// Rows `from..from + n` (multiples of 64).
+    /// Rows `from..from + n` (multiples of 64), none copied.
     pub(crate) fn rows(&self, from: usize, n: usize) -> Fp8<'a> {
         let kb = self.k.div_ceil(128);
         Fp8 {
-            bytes: self.bytes.map(|b| &b[from * self.k..(from + n) * self.k]),
+            bytes: (self.bytes.as_ref()).map(|b| b.range(from * self.k..(from + n) * self.k)),
             n,
             k: self.k,
             scales: self.scales[from / 64 * kb..(from + n) / 64 * kb].to_vec(),
@@ -130,26 +230,31 @@ fn fp8_bytes<'a>(
     src: Source<'a>,
     name: &str,
     (n, k): (usize, usize),
-) -> Result<Option<&'a [u8]>, String> {
+) -> Result<Option<Bytes<'a>>, String> {
     if !n.is_multiple_of(64) || !k.is_multiple_of(32) {
         return Err(format!(
             "{name}: {n} × {k} is not in rows of 64 and values of 32"
         ));
     }
-    src.bytes(name, DType::F8E4M3, &[n, k])
+    Ok(src
+        .bytes(name, DType::F8E4M3, &[n, k])?
+        .map(Bytes::Borrowed))
 }
 
 /// A buffer's pieces: each one's offset and bytes (none from
 /// shapes alone). A matrix made of several tensors' rows (stacked, or
 /// in pairs) is a piece for each run of rows, borrowed from its tensor
-/// as read (or as a house style merged it), not copied into one.
-type Pieces<'a> = Vec<(u64, Option<Cow<'a, [u8]>>)>;
+/// as read (or made as it goes up, as a house style merges it), not copied
+/// into one.
+type Pieces<'a> = Vec<(u64, Option<Bytes<'a>>)>;
 
 /// A part's weights before they go up: the matrices' buffers (each its
-/// length and its pieces at their offsets) and the f32 tensors.
+/// length and its pieces at their offsets), the f32 tensors, and where in
+/// them the scales of matrices made later go ([`LaterScales`]).
 pub(crate) struct Packing<'a> {
     buffers: Vec<(u64, Pieces<'a>)>,
     pub(crate) small: Vec<f32>,
+    later: Vec<(usize, LaterScales)>,
 }
 
 impl<'a> Packing<'a> {
@@ -157,13 +262,14 @@ impl<'a> Packing<'a> {
         Packing {
             buffers: Vec::new(),
             small: Vec::new(),
+            later: Vec::new(),
         }
     }
 
     /// `len` bytes (`parts`, where read: whole words each, one after
     /// another) placed in a buffer (16-byte aligned): its buffer and its
     /// first vector of four words.
-    fn place(&mut self, len: usize, parts: Option<Vec<Cow<'a, [u8]>>>) -> (Buf, usize) {
+    fn place(&mut self, len: usize, parts: Option<Vec<Bytes<'a>>>) -> (Buf, usize) {
         debug_assert!(parts
             .as_ref()
             .is_none_or(|p| p.iter().map(|d| d.len()).sum::<usize>() == len));
@@ -212,14 +318,29 @@ impl<'a> Packing<'a> {
     }
 
     /// FP8 bytes (`n` rows of `k`, in parts one after another) with their
-    /// scales, placed.
+    /// scales, placed; those of parts made later ([`Later`]: all or none)
+    /// their own matrices' rows', set as they go up.
     fn fp8_placed(
         &mut self,
-        bytes: Option<Vec<Cow<'a, [u8]>>>,
+        bytes: Option<Vec<Bytes<'a>>>,
         (n, k): (usize, usize),
         scales: &[f32],
     ) -> Mat {
         let scales = self.vector(scales);
+        let later: LaterScales = (bytes.iter().flatten())
+            .filter_map(|b| match b {
+                Bytes::Later(m, rows) => Some((m.scales.clone(), m.k, rows.clone())),
+                _ => None,
+            })
+            .collect();
+        if !later.is_empty() {
+            assert_eq!(
+                later.len(),
+                bytes.as_ref().map_or(0, Vec::len),
+                "made later whole"
+            );
+            self.later.push((scales, later));
+        }
         let (buf, at) = self.place(n * k, bytes);
         Mat {
             buf,
@@ -236,28 +357,29 @@ impl<'a> Packing<'a> {
     }
 
     /// An FP8 matrix as it is.
-    pub(crate) fn fp8(&mut self, w: &Fp8<'a>) -> Mat {
-        let bytes = w.bytes.map(|b| vec![Cow::Borrowed(b)]);
+    pub(crate) fn fp8(&mut self, w: Fp8<'a>) -> Mat {
+        let bytes = w.bytes.map(|b| vec![b]);
         self.fp8_placed(bytes, (w.n, w.k), &w.scales)
     }
 
     /// FP8 matrices of the same width, one under another.
-    pub(crate) fn fp8_stack(&mut self, parts: &[Fp8<'a>]) -> Mat {
+    pub(crate) fn fp8_stack(&mut self, parts: Vec<Fp8<'a>>) -> Mat {
         let k = parts[0].k;
         assert!(parts.iter().all(|p| p.k == k));
-        let bytes = (parts.iter())
-            .map(|p| p.bytes.map(Cow::Borrowed))
-            .collect::<Option<Vec<_>>>();
+        let n = parts.iter().map(|p| p.n).sum();
         let scales: Vec<f32> = parts
             .iter()
             .flat_map(|p| p.scales.iter().copied())
             .collect();
-        let n = parts.iter().map(|p| p.n).sum();
+        let bytes = (parts.into_iter())
+            .map(|p| p.bytes)
+            .collect::<Option<Vec<_>>>();
         self.fp8_placed(bytes, (n, k), &scales)
     }
 
     /// Gates and their ups (two FP8 matrices of the same shape) as one, 64
-    /// rows of gates then their 64 ups (SwiGLU's pairs: `Tail::SwiGlu`).
+    /// rows of gates then their 64 ups (SwiGLU's pairs: `Tail::SwiGlu`), a
+    /// piece of each for each 64 rows.
     pub(crate) fn fp8_pairs(&mut self, gate: &Fp8<'a>, up: &Fp8<'a>) -> Mat {
         assert!(gate.n == up.n && gate.k == up.k);
         let (n, k) = (gate.n, gate.k);
@@ -268,13 +390,13 @@ impl<'a> Packing<'a> {
                 scales.extend_from_slice(&part.scales[g * kb..(g + 1) * kb]);
             }
         }
-        let bytes = gate.bytes.zip(up.bytes).map(|(gate, up)| {
-            (0..n / 64)
-                .flat_map(|g| {
-                    [gate, up].map(|part| Cow::Borrowed(&part[g * 64 * k..(g + 1) * 64 * k]))
-                })
-                .collect()
-        });
+        let bytes = (gate.bytes.as_ref())
+            .zip(up.bytes.as_ref())
+            .map(|(gate, up)| {
+                (0..n / 64)
+                    .flat_map(|g| [gate, up].map(|b| b.range(g * 64 * k..(g + 1) * 64 * k)))
+                    .collect()
+            });
         self.fp8_placed(bytes, (2 * n, k), &scales)
     }
 
@@ -287,7 +409,7 @@ impl<'a> Packing<'a> {
     ) -> Result<Mat, String> {
         assert_eq!(k % 32, 0);
         let bytes = src.bytes(name, DType::Bf16, &[n, k])?;
-        let (buf, at) = self.place(n * k * 2, bytes.map(|b| vec![Cow::Borrowed(b)]));
+        let (buf, at) = self.place(n * k * 2, bytes.map(|b| vec![Bytes::Borrowed(b)]));
         Ok(Mat {
             buf,
             at,
@@ -327,7 +449,7 @@ impl<'a> Packing<'a> {
                     }
                 }
             }
-            vec![Cow::Owned(out)]
+            vec![Bytes::Owned(out)]
         });
         let bias = self.bf16_vector(src, &format!("{name}.bias"), cout)?;
         let (buf, at) = self.place(cout * ldw * 2, out);
@@ -365,26 +487,34 @@ impl<'a> Packing<'a> {
             + whole(self.small.len())
     }
 
-    /// Everything on the GPU (writes sent a few hundred MB at a time); an
-    /// error for a packing of shapes alone.
+    /// Everything on the GPU (writes sent a few hundred MB at a time), each
+    /// piece let go once written (a matrix made as it goes up, [`Later`],
+    /// with its last piece); an error for a packing of shapes alone.
     pub(crate) fn upload(self, label: &str) -> Result<Loaded, String> {
         let gpu = Gpu::shared()?;
         let program = &gpu.program;
+        let total = self.bytes();
+        let Packing {
+            buffers,
+            small: mut values,
+            later,
+        } = self;
         let (matrices, small) = crate::engine::guarded(&program.device, || {
-            let mut upload = program.upload(self.bytes());
+            let mut upload = program.upload(total);
             let mut matrices = Vec::new();
-            for (i, (len, pieces)) in self.buffers.iter().enumerate() {
+            for (i, (len, pieces)) in buffers.into_iter().enumerate() {
                 let words = whole_vectors((len / 4) as usize);
                 let b = upload.storage(&format!("{label} matrices {i}"), words, true)?;
                 for (at, data) in pieces {
-                    let data = data.as_ref().ok_or("weights of shapes alone")?;
-                    upload.write(&b, *at, data)?;
+                    let data = data.ok_or("weights of shapes alone")?;
+                    data.with(|d| upload.write(&b, at, d))?;
                 }
                 matrices.push(b);
             }
-            let words = whole_vectors(self.small.len().max(1));
+            set_later_scales(&mut values, &later);
+            let words = whole_vectors(values.len().max(1));
             let small = upload.storage(&format!("{label} tensors"), words, true)?;
-            upload.write(&small, 0, &crate::engine::bytes(&self.small))?;
+            upload.write(&small, 0, &crate::engine::bytes(&values))?;
             upload.finish()?;
             Ok((matrices, small))
         })?;
@@ -396,8 +526,25 @@ impl<'a> Packing<'a> {
     }
 }
 
+/// The scales of the matrices made later ([`Later`], all made by now) set
+/// into the f32 tensors `values`, each piece's its own rows'.
+fn set_later_scales(values: &mut [f32], later: &[(usize, LaterScales)]) {
+    for (at, pieces) in later {
+        let mut to = *at;
+        for (scales, k, bytes) in pieces {
+            let scales = scales.get().expect("made as its bytes went up");
+            let kb = k.div_ceil(128);
+            let rows = bytes.start / k / 64 * kb..bytes.end / k / 64 * kb;
+            values[to..to + rows.len()].copy_from_slice(&scales[rows.clone()]);
+            to += rows.len();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use jodel_tensors::SafeTensors;
 
     use super::super::tests::safetensors;
@@ -426,8 +573,8 @@ mod tests {
             Fp8::per_tensor(src, "g", (128, 32)).unwrap(),
             Fp8::per_tensor(src, "u", (128, 32)).unwrap(),
         );
-        p.fp8(&gw);
-        p.fp8_stack(&[gw.rows(64, 64), uw.rows(0, 64)]);
+        p.fp8(gw.rows(0, 128));
+        p.fp8_stack(vec![gw.rows(64, 64), uw.rows(0, 64)]);
         p.fp8_pairs(&gw, &uw);
         p.linear(src, "l", (32, 2)).unwrap();
         let rows = |m: &[u8], from: usize| m[from * 32..(from + 64) * 32].to_vec();
@@ -445,14 +592,44 @@ mod tests {
             panic!("one buffer");
         };
         let got: Vec<(u64, Vec<u8>)> = (pieces.iter())
-            .map(|(at, b)| (*at, b.as_deref().unwrap().to_vec()))
+            .map(|(at, b)| (*at, b.as_ref().unwrap().with(<[u8]>::to_vec)))
             .collect();
         assert_eq!((*len, got), (16384 + 128, want));
         assert!(pieces
             .iter()
-            .all(|(_, b)| matches!(b, Some(Cow::Borrowed(_)))));
+            .all(|(_, b)| matches!(b, Some(Bytes::Borrowed(_)))));
         let scales = [0.5, 0.5, 0.0, 0.0, 0.5, 0.25, 0.0, 0.0];
         let pairs = [0.5, 0.25, 0.5, 0.25];
         assert_eq!(p.small, [&scales[..], &pairs, &[1.0, -2.0]].concat());
+    }
+
+    /// A matrix made as it goes up ([`Later`]) is made once, when its first
+    /// piece is written, however its rows are cut into pieces, each piece
+    /// its own rows of it, and each placed matrix's scales its own rows'
+    /// (gates and ups in pairs as their bytes); none is made while packed.
+    #[test]
+    fn a_matrix_made_later_is_made_once_and_cut_as_it_is() {
+        let made = Cell::new(0);
+        let whole: Vec<u8> = (0..256 * 128).map(|i| (i % 251) as u8).collect();
+        let w = Later::fp8((256, 128), || {
+            made.set(made.get() + 1);
+            (whole.clone(), vec![1.0, 2.0, 3.0, 4.0])
+        });
+        let mut p = Packing::new();
+        p.fp8(w.rows(0, 128));
+        p.fp8_pairs(&w.rows(128, 64), &w.rows(192, 64));
+        drop(w);
+        assert_eq!(made.get(), 0, "made while packed");
+        let [(_, pieces)] = &p.buffers[..] else {
+            panic!("one buffer");
+        };
+        let got: Vec<u8> = (pieces.iter())
+            .flat_map(|(_, b)| b.as_ref().unwrap().with(<[u8]>::to_vec))
+            .collect();
+        assert_eq!(got, whole);
+        assert_eq!(made.get(), 1);
+        let mut values = p.small.clone();
+        set_later_scales(&mut values, &p.later);
+        assert_eq!(values, [1.0, 2.0, 0.0, 0.0, 3.0, 4.0]);
     }
 }

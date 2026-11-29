@@ -19,7 +19,7 @@
 
 use super::prompt::by;
 use super::repair::{self, text};
-use super::rules::says_skin;
+use super::rules::{self, says_skin};
 use super::Song;
 
 /// The question of who `song`'s artist is; none where the song names no
@@ -64,10 +64,6 @@ const SAME: &[&[&str]] = &[
     &["latino", "latina", "hispanic", "latinx"],
 ];
 
-/// The words of [`SAME`] that are colours too: a heritage only where
-/// capitalised ("a Black woman", never "a black leather jacket").
-const COLOURED: &[&str] = &["black", "white"];
-
 /// Words that come before a skin tone in looks but are not of it ("with
 /// dark skin", "of light skin", "her brown skin").
 const BEFORE_TONE: &[&str] = &[
@@ -87,29 +83,50 @@ const BEFORE_TONE: &[&str] = &[
     "its",
 ];
 
-/// Words that come before a heritage in looks and join no compound ("a
-/// Black woman", "the American man"): any other capitalised word before
-/// one does ("African American", "Native American", "Mexican-American").
-const BEFORE_HERITAGE: &[&str] = &["a", "an", "the", "her", "his", "their", "its"];
+/// Words that open a compound heritage in lower case too ("african
+/// american", "Native American", "Afro-Cuban"); other words do where they
+/// are written capitalised and end as heritages do ([`HERITAGE_ENDINGS`]:
+/// "Mexican-American", "Irish American").
+const COMPOUND_FIRST: &[&str] = &[
+    "african", "asian", "native", "afro", "anglo", "latin", "euro", "indo", "arab",
+];
 
-/// `text`'s words as they are compared: each in lower case with whether
-/// it was capitalised (hyphens split words: "Mexican-American").
-fn words(text: &str) -> Vec<(String, bool)> {
-    (text.split(|c: char| !c.is_alphanumeric()))
-        .filter(|w| !w.is_empty())
-        .map(|w| (w.to_lowercase(), w.starts_with(char::is_uppercase)))
-        .collect()
+/// How a heritage's word ends ("Mexican", "Chinese", "Irish").
+const HERITAGE_ENDINGS: &[&str] = &["an", "ese", "ish"];
+
+/// Whether the word `before` (as written) right before a heritage in
+/// looks makes it part of another ("African American" names no
+/// "American"): a word of [`COMPOUND_FIRST`], or one written capitalised
+/// (a part's first word too) that is a colour of people
+/// ([`rules::COLOURED`]: "Black American") or of five letters at least
+/// ending as a heritage does ([`HERITAGE_ENDINGS`]), never a word of a
+/// person ([`rules::is_person`]: "Woman African American"). Any other
+/// ("Young Black woman", "Tall African American man") joins none.
+fn compound(before: &str) -> bool {
+    if rules::is_person(before) {
+        return false;
+    }
+    let w = before.to_lowercase();
+    let upper = before.starts_with(char::is_uppercase);
+    let ends = w.chars().count() >= 5 && HERITAGE_ENDINGS.iter().any(|e| w.ends_with(e));
+    COMPOUND_FIRST.contains(&w.as_str())
+        || (upper && (rules::COLOURED.contains(&w.as_str()) || ends))
+}
+
+/// `text`'s words as they are compared: each as written and in lower case
+/// ([`rules::words`]).
+fn words(text: &str) -> Vec<(&str, String)> {
+    rules::words(text).map(|w| (w, w.to_lowercase())).collect()
 }
 
 /// `phrase` and the phrases [`SAME`] gives it, each as its lower-case
 /// words.
 fn alike(phrase: &str) -> Vec<Vec<String>> {
-    let own: Vec<String> = words(phrase).into_iter().map(|(w, _)| w).collect();
+    let own = rules::lower(phrase);
     let mut all = vec![own.clone()];
     for group in SAME {
-        let words_of = |p: &str| -> Vec<String> { words(p).into_iter().map(|(w, _)| w).collect() };
-        if group.iter().any(|p| words_of(p) == own) {
-            all.extend(group.iter().map(|p| words_of(p)));
+        if group.iter().any(|p| rules::lower(p) == own) {
+            all.extend(group.iter().map(|p| rules::lower(p)));
         }
     }
     all.retain(|p| !p.is_empty());
@@ -122,7 +139,7 @@ fn alike(phrase: &str) -> Vec<Vec<String>> {
 fn tones(looks: &str) -> Vec<Vec<String>> {
     let mut all = Vec::new();
     for part in looks.split([',', ';', '.']) {
-        let w: Vec<String> = words(part).into_iter().map(|(w, _)| w).collect();
+        let w = rules::lower(part);
         for (i, word) in w.iter().enumerate() {
             if word == "skin" || word == "skinned" {
                 let from = (0..i)
@@ -137,19 +154,19 @@ fn tones(looks: &str) -> Vec<Vec<String>> {
 }
 
 /// Whether `looks` (one part of them, between commas) name `heritage` as a
-/// whole phrase of its own: its words in a row, not joined to a capitalised
-/// word before them (other than a determiner: [`BEFORE_HERITAGE`]), which
-/// would make it part of another heritage ("African American" names no
-/// "American"); one that is a colour too ([`COLOURED`]) only capitalised.
-fn names(looks: &[(String, bool)], heritage: &[String]) -> bool {
+/// whole phrase of its own: its words in a row, not joined to a word
+/// before them that makes it part of another heritage ([`compound`]); one
+/// that is a colour too only capitalised as a name is
+/// ([`rules::names_people`]: "Black woman, braids", never "Black leather
+/// jacket").
+fn names(looks: &[(&str, String)], heritage: &[String]) -> bool {
     let n = heritage.len();
-    let coloured = n == 1 && COLOURED.contains(&heritage[0].as_str());
+    let coloured = n == 1 && rules::COLOURED.contains(&heritage[0].as_str());
+    let next = |at: usize| looks.get(at + 1).map(|w| w.0);
     (0..(looks.len() + 1).saturating_sub(n)).any(|at| {
-        let here = (0..n).all(|k| looks[at + k].0 == heritage[k]) && (!coloured || looks[at].1);
-        let joined = at > 0 && {
-            let (before, capital) = &looks[at - 1];
-            *capital && !BEFORE_HERITAGE.contains(&before.as_str())
-        };
+        let here = (0..n).all(|k| looks[at + k].1 == heritage[k])
+            && (!coloured || rules::names_people(looks[at].0, at == 0, next(at)));
+        let joined = at > 0 && compound(looks[at - 1].0);
         here && !joined
     })
 }
@@ -190,7 +207,7 @@ impl Artist {
     /// say otherwise.
     pub fn shares(&self, looks: &str) -> bool {
         // Each part between commas apart: "Woman, African American" names it.
-        let parts: Vec<Vec<(String, bool)>> = looks.split([',', ';', '.']).map(words).collect();
+        let parts: Vec<Vec<(&str, String)>> = looks.split([',', ';', '.']).map(words).collect();
         let heritage =
             (alike(&self.heritage).iter()).any(|h| parts.iter().any(|part| names(part, h)));
         let tones = tones(looks);
@@ -321,11 +338,25 @@ mod tests {
             american.shares("a woman, white skin, red hair"),
             "white is Caucasian"
         );
-        // A colour is a heritage only capitalised; a part's first word is no
-        // compound's (the looks' own format, "Woman, African American, …").
+        // A colour is a heritage only capitalised, and as a part's first
+        // word only alone or before a person ("Black woman", "Woman,
+        // Black", never "Black leather jacket", "White-haired man"); a word
+        // before a heritage joins it only where it is one itself ("Young
+        // Black woman", "Tall African American man", "Woman African
+        // American" name it; the looks' own format, "Woman, African
+        // American, …", too).
         let chapman = of("African American", "dark brown");
         assert!(!chapman.shares("Latina woman, light skin, a black leather jacket"));
         assert!(chapman.shares("A Black woman, braids"));
         assert!(outkast.shares("Woman, African American, in her 20s"));
+        assert!(!chapman.shares("Black leather jacket, light skin"));
+        assert!(chapman.shares("Black woman, braids"));
+        assert!(chapman.shares("Woman, Black, 30s"));
+        assert!(chapman.shares("Woman African American, 40s"));
+        assert!(!of("Caucasian", "pale").shares("White-haired man, olive skin"));
+        assert!(chapman.shares("Young Black woman, short braids"));
+        assert!(chapman.shares("Tall African American man, 40s"));
+        assert!(!american.shares("a Black American man, 30s, dark skin"));
+        assert!(!american.shares("an Irish American woman, freckles"));
     }
 }

@@ -60,12 +60,15 @@ fn put(out: &Path, name: &str, text: &str) {
     durable::write_atomic(&out.join(name), text.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// The value after `flag` in `args`.
+/// The value after `flag` in `args`; none where `flag` is not given. A
+/// flag given without a value (last, or before another flag) is an error,
+/// never taken as not given.
 fn after(args: &[String], flag: &str) -> Option<PathBuf> {
-    (args.iter())
-        .skip_while(|a| *a != flag)
-        .nth(1)
-        .map(PathBuf::from)
+    let at = args.iter().position(|a| a == flag)?;
+    match args.get(at + 1) {
+        Some(value) if !value.starts_with("--") => Some(PathBuf::from(value)),
+        _ => panic!("{flag} wants a value"),
+    }
 }
 
 /// The language model and its eyes from `models` and `vision`, and the

@@ -11,46 +11,6 @@ use super::super::rules::{self, CHARACTERS};
 use super::super::{Character, Shot};
 use super::Drafted;
 
-/// Words that ask for text in a picture (whole words, case ignored), or
-/// for a thing klein draws with writing on it (a shop's or a street's sign,
-/// a billboard, a storefront, a banner, an inscription): the image model
-/// would write it.
-const TEXT_WORDS: &[&str] = &[
-    "text",
-    "texts",
-    "letter",
-    "letters",
-    "lettering",
-    "writing",
-    "handwriting",
-    "written",
-    "poster",
-    "posters",
-    "logo",
-    "logos",
-    "caption",
-    "captions",
-    "headline",
-    "typography",
-    "font",
-    "graffiti",
-    "sign",
-    "signs",
-    "signage",
-    "signboard",
-    "billboard",
-    "billboards",
-    "storefront",
-    "storefronts",
-    "placard",
-    "placards",
-    "banner",
-    "banners",
-    "inscription",
-    "inscriptions",
-    "plaque",
-];
-
 /// The answer's fields.
 pub(super) const FIELDS: [&str; 3] = ["people", "characters", "scenes"];
 
@@ -362,11 +322,13 @@ fn quotes(clause: &str) -> bool {
     let chars: Vec<char> = clause.chars().collect();
     let opens = (0..chars.len()).any(|k| {
         let starts = k == 0 || !chars[k - 1].is_alphanumeric();
+        if chars[k] != '\'' || !starts {
+            return false;
+        }
         let word: String = (chars[k + 1..].iter())
             .take_while(|c| c.is_alphabetic())
             .collect();
-        let elision = ELISIONS.iter().any(|e| e.eq_ignore_ascii_case(&word));
-        chars[k] == '\'' && starts && !word.is_empty() && !elision
+        !word.is_empty() && !ELISIONS.iter().any(|e| e.eq_ignore_ascii_case(&word))
     });
     opens || clause.contains(QUOTES)
 }
@@ -381,9 +343,7 @@ fn unseen(clause: &str) -> bool {
 /// capitalised word past the first, or before another, is a name: "Hope
 /// Street").
 fn felt(clause: &str) -> bool {
-    let raw: Vec<&str> = (clause.split(|c: char| !c.is_alphanumeric()))
-        .filter(|w| !w.is_empty())
-        .collect();
+    let raw: Vec<&str> = rules::words(clause).collect();
     let capital = |k: usize| {
         raw.get(k)
             .is_some_and(|w| w.starts_with(char::is_uppercase))
@@ -401,10 +361,9 @@ fn felt(clause: &str) -> bool {
     feeling
 }
 
-/// Words that are writing itself (whole words, case ignored), of those that
-/// ask for it ([`TEXT_WORDS`]; the others are things that carry it, a sign,
-/// a storefront): taken out of the clause of a picture's focal element,
-/// which stays ([`unwritten`]).
+/// Words that are writing itself (whole words, case ignored): they ask for
+/// text in a picture ([`text_word`]), and leave the clause of a picture's
+/// focal element its focal element alone ([`focal_kept`]).
 const WRITING: &[&str] = &[
     "text",
     "texts",
@@ -426,21 +385,40 @@ const WRITING: &[&str] = &[
     "inscriptions",
 ];
 
+/// Words of things klein draws with writing on them (whole words, case
+/// ignored: a shop's or a street's sign, a billboard, a storefront, a
+/// banner): they ask for text in a picture too ([`text_word`]), but a
+/// picture's focal element keeps them (its subject).
+const CARRIERS: &[&str] = &[
+    "poster",
+    "posters",
+    "sign",
+    "signs",
+    "signage",
+    "signboard",
+    "billboard",
+    "billboards",
+    "storefront",
+    "storefronts",
+    "placard",
+    "placards",
+    "banner",
+    "banners",
+    "plaque",
+];
+
 /// The clause of a picture's `focal` element (as written) as its prompt
-/// keeps it: as written where it holds no word that is writing
-/// ([`WRITING`], but for the focal element's own); else the focal element
-/// alone, so the picture keeps its subject (a storefront, a sign) and asks
-/// for no writing on it.
-fn unwritten(clause: &str, focal: &str) -> String {
-    let words = |text: &str| -> Vec<String> {
-        (text.split(|c: char| !c.is_alphanumeric()))
-            .filter(|w| !w.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let own = words(focal);
-    let written = (words(clause).iter()).any(|w| WRITING.contains(&w.as_str()) && !own.contains(w));
-    match written {
+/// keeps it: as written where all of it can be drawn; else the focal
+/// element alone, so the picture keeps its subject (a storefront, a sign, a
+/// dove) and asks for no writing on it: where the clause holds a word that
+/// is writing ([`WRITING`], but for the focal element's own), quotes words
+/// ([`quotes`]: `a neon sign reading "MOTEL"`, drawn as writing) or says a
+/// feeling or an idea ([`felt`]: "a nostalgic photograph").
+fn focal_kept(clause: &str, focal: &str) -> String {
+    let own = rules::lower(focal);
+    let written =
+        (rules::lower(clause).iter()).any(|w| WRITING.contains(&w.as_str()) && !own.contains(w));
+    match written || quotes(clause) || felt(clause) {
         true => focal.trim().to_owned(),
         false => clause.to_owned(),
     }
@@ -453,9 +431,9 @@ pub fn visible(prompt: &str) -> (String, Vec<String>) {
 }
 
 /// A picture's `prompt` as [`visible`] has it, but that the clause of its
-/// `focal` element (one that names it) is never left out for writing: it
-/// keeps the thing and loses only the words that are writing
-/// ([`unwritten`]), so the picture always has its subject.
+/// `focal` element (one that names it) is never left out: it keeps the
+/// thing, alone where the rest of the clause cannot be drawn
+/// ([`focal_kept`]), so the picture always has its subject.
 pub(super) fn focused(prompt: &str, focal: &str) -> (String, Vec<String>) {
     let (kept, out) = kept(prompt, true, |_| false, focal);
     (colourless(&kept), out)
@@ -504,27 +482,21 @@ const NO_ONE: [&str; 9] = [
 /// of a smiling woman", "a sign above the bar", "motifs of 'shut 'em
 /// down'"), or one `also` leaves out, left out, the clauses before and
 /// after it kept (a sentence whose every clause goes, gone), but for the
-/// clause of the `focal` element (where one is given): never left out for
-/// writing, only its words of writing ([`unwritten`]); each sentence
-/// `capitalised` (else its first letter as written); and the clauses left
-/// out.
+/// clause of the `focal` element (where one is given): never left out, its
+/// focal element alone where the rest of it cannot be drawn
+/// ([`focal_kept`]; gone only where the focal element itself quotes words);
+/// each sentence `capitalised` (else its first letter as written); and the
+/// clauses left out.
 fn kept(
     text: &str,
     capitalised: bool,
     also: fn(&str) -> bool,
     focal: &str,
 ) -> (String, Vec<String>) {
-    let (said, focal) = (focal.trim(), focal.trim().to_lowercase());
     // The focal element's words, in a row, as whole words of the clause.
-    let lower = |t: &str| -> Vec<String> {
-        (t.split(|c: char| !c.is_alphanumeric()))
-            .filter(|w| !w.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let focal = lower(&focal);
+    let (said, focal) = (focal.trim(), rules::lower(focal));
     let of_focal = |c: &str| {
-        let words = lower(c);
+        let words = rules::lower(c);
         !focal.is_empty() && words.windows(focal.len()).any(|w| w == focal.as_slice())
     };
     let (mut kept, mut out) = (Vec::new(), Vec::new());
@@ -534,17 +506,18 @@ fn kept(
             .last()
             .filter(|c| matches!(c, '.' | '!' | '?'));
         let body = sentence.trim_end_matches(['.', '!', '?']);
-        // The focal element's clause goes only for what is not writing.
+        // The focal element's clause (its focal element alone where the
+        // rest cannot be drawn) goes only where it quotes words.
         let keep = |c: &String| {
             let gone = match of_focal(c) {
-                true => felt(c) || quotes(c),
+                true => quotes(c),
                 false => unseen(c),
             };
             !gone && !also(c) && !c.trim().is_empty()
         };
         let (seen, unseen): (Vec<String>, Vec<String>) = (clauses(body).into_iter())
             .map(|c| match of_focal(&c) {
-                true => unwritten(&c, said),
+                true => focal_kept(&c, said),
                 false => c,
             })
             .partition(keep);
@@ -635,8 +608,9 @@ const LIGHTS: &[&str] = &["golden hour", "blue hour", "neon glow"];
 
 /// `text` without its colour words ([`COLOURS`], each with a shade word
 /// right before it, "and" or "or" between two of them; a phrase of light,
-/// [`LIGHTS`], kept), tidied: a scene's prompt, its colours the house
-/// style's.
+/// [`LIGHTS`], kept; a colour that says who people are, capitalised as a
+/// name is, kept: [`rules::names_people`], "two Black teenagers"), tidied:
+/// a scene's prompt, its colours the house style's.
 fn colourless(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
     let cores: Vec<String> = (words.iter())
@@ -654,12 +628,23 @@ fn colourless(text: &str) -> String {
             }
         }
     }
+    // A word that ends a part (with a comma or a sentence's end), one that
+    // opens one (the first, or after one that ends one), and the word
+    // after it in its part.
+    let ends = |i: usize| words[i].ends_with([',', ';', ':', '.', '!', '?']);
+    let first = |i: usize| i == 0 || ends(i - 1);
+    let next = |i: usize| {
+        let after = words.get(i + 1).filter(|_| !ends(i))?;
+        Some(after.trim_matches(|c: char| !c.is_alphanumeric()))
+    };
     let colour = |i: usize| {
         let c = cores[i].as_str();
         let pieces = || c.split('-');
         let shaded = pieces().all(|p| COLOURS.contains(&p) || SHADES.contains(&p))
             && pieces().any(|p| COLOURS.contains(&p));
-        !light[i] && !c.is_empty() && (COLOURS.contains(&c) || shaded)
+        let word = words[i].trim_matches(|c: char| !c.is_alphanumeric());
+        let people = rules::names_people(word, first(i), next(i));
+        !light[i] && !c.is_empty() && !people && (COLOURS.contains(&c) || shaded)
     };
     let mut gone = vec![false; words.len()];
     for i in 0..words.len() {
@@ -792,11 +777,13 @@ pub(super) fn crowd_of(value: Option<&Value>) -> String {
         false => format!("{who}, {}", said.join(", ")),
     }
 }
-/// The first word of `prompt` that asks for text in a picture.
+/// The first word of `prompt` that asks for text in a picture: writing
+/// itself ([`WRITING`]) or a thing that carries it ([`CARRIERS`]).
 pub fn text_word(prompt: &str) -> Option<&str> {
-    prompt
-        .split(|c: char| !c.is_alphanumeric())
-        .find(|w| TEXT_WORDS.iter().any(|t| t.eq_ignore_ascii_case(w)))
+    rules::words(prompt).find(|w| {
+        let w = w.to_lowercase();
+        WRITING.contains(&w.as_str()) || CARRIERS.contains(&w.as_str())
+    })
 }
 
 /// The words of the lines of a scene, one after another: what a scene
@@ -812,11 +799,7 @@ pub(super) fn words_of(lines: &[String]) -> String {
 /// A line's words, as two lines are compared: its letters and figures in
 /// lower case, a space between its words.
 pub(super) fn plain(line: &str) -> String {
-    let words: Vec<String> = (line.split(|c: char| !c.is_alphanumeric()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    words.join(" ")
+    rules::lower(line).join(" ")
 }
 
 #[cfg(test)]
@@ -853,12 +836,62 @@ mod tests {
                 "A quay at dusk, red boats, a pale-blue sky.",
                 "A quay at dusk, boats, a sky.",
             ),
+            // A colour that says who people are stays, capitalised as a
+            // name is; a part's first word only alone or before a person.
+            (
+                "two Black teenagers on a stoop",
+                "two Black teenagers on a stoop",
+            ),
+            (
+                "Black boots by the door, two White Russians in black coats",
+                "boots by the door, two White Russians in coats",
+            ),
+            ("a crowd, White curtains", "a crowd, curtains"),
+            (
+                "Black teenagers on a stoop, Black leather jackets",
+                "Black teenagers on a stoop, leather jackets",
+            ),
         ];
         let wrong: Vec<String> = (table.iter())
             .filter(|(phrase, want)| colourless(phrase) != *want)
             .map(|(phrase, want)| format!("{phrase:?}: {:?}, not {want:?}", colourless(phrase)))
             .collect();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// A picture's focal element keeps its clause where all of it can be
+    /// drawn, and is all that is left of it where the rest quotes words or
+    /// says a feeling or an idea (the picture keeps its subject); another
+    /// clause of those goes, and a focal element that quotes words itself
+    /// goes too.
+    #[test]
+    fn a_focal_clause_keeps_its_subject() {
+        for (prompt, focal, want) in [
+            (
+                "A motel sign reading \"VACANCY\" over the lot, gulls on the wire.",
+                "motel sign",
+                "Motel sign, gulls on the wire.",
+            ),
+            (
+                "A neon sign reading \"MOTEL\" above the door.",
+                "sign",
+                "Sign.",
+            ),
+            (
+                "A nostalgic photograph on the mantel, a clock beside it.",
+                "photograph",
+                "Photograph, a clock beside it.",
+            ),
+            ("A symbolic white dove over the harbour.", "dove", "Dove."),
+            (
+                "A dove over the harbour, a nostalgic glow.",
+                "dove",
+                "A dove over the harbour.",
+            ),
+            ("The word 'home' carved in the sand.", "the word 'home'", ""),
+        ] {
+            assert_eq!(focused(prompt, focal).0, want, "{prompt}");
+        }
     }
 
     /// The world behind a picture is its places, weather and light: a

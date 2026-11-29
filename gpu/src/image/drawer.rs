@@ -173,9 +173,10 @@ impl Drawer {
     /// repository's own layout, on the GPU; with a house style (`style`:
     /// a LoRA's file, as ostris' ai-toolkit saves one for this checkpoint,
     /// its alpha its rank), its changes merged into the transformer's
-    /// matrices on the way, at strength 1 (on the processor: some seconds).
-    /// A style that names a matrix the transformer does not have, or one
-    /// of another shape, is an error naming it.
+    /// matrices as they go up, at strength 1 (on the processor: some
+    /// seconds). A style that names a matrix the transformer does not
+    /// have, or one of another shape, or holds NaN or infinity, is an error
+    /// naming it.
     pub fn load(
         transformer: &Path,
         klein: &Path,
@@ -185,7 +186,7 @@ impl Drawer {
         let t = SafeTensors::open(&transformer.join(TRANSFORMER_FILE))?;
         let v = SafeTensors::open(&klein.join(AUTOENCODER_FILE))?;
         let style = match style {
-            Some(file) => Style::merge(&SafeTensors::open(file)?, &t)?,
+            Some(file) => Style::new(SafeTensors::open(file)?)?,
             None => Style::default(),
         };
         let mut packing = Packing::new();

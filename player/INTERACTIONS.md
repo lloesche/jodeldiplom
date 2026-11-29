@@ -1440,7 +1440,7 @@ really found, as its workers tell it: never a progress they did not tell.
   motifs and a living world behind it, only what can be seen (the clause
   of a feeling, a motif or a theme, or of quoted words left out with the
   rest of its sentence, colour words taken
-  out), people in it only where the lines or the place have them (never in
+  out but a capitalised Black or White that says who people are), people in it only where the lines or the place have them (never in
   the world behind it), who they are (their heritage and skin tone)
   decided once for the song (asked again where it says no skin tone or
   calls them various, diverse or mixed) and a sentence of a picture's own
@@ -1466,8 +1466,9 @@ really found, as its workers tell it: never a progress they did not tell.
   read as the lines sung then), as many scenes as the lyrics need (at most 20, never said
   to the model: those past it merged into the last), a section that comes
   back showing its earlier scene again (nothing new drawn; only where its
-  lines are sung there, else drawn anew), a picture's focal element never
-  lost to the writing filter; what needs
+  lines are sung there, else drawn anew: the earlier scene of its section
+  that holds most of them), a picture's focal element never lost to the
+  filters (alone where the rest of its clause cannot be drawn); what needs
   the model's judgement (a scene that fits nowhere, a prompt asking for
   writing, looks without a skin tone, a section of the same
   words drawn twice, a cast's storyboard that reads as a portrait
@@ -1547,6 +1548,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_picture_keeps_its_focal_element`,
     `a_character_s_heritage_comes_from_the_most_specific_source`
     (`core::story`)
+  - `a_focal_clause_keeps_its_subject`,
+    `a_prompt_s_colours_go_and_its_lights_stay` (`core::story::check::fields`)
   - `a_cover_is_looked_at_first_for_its_people` (`work::story`)
   - `an_artist_is_an_anchor_only_where_known`,
     `looks_share_the_artist_s_heritage_or_whole_tone` (`core::story::artist`)

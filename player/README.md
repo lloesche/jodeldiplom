@@ -1374,7 +1374,13 @@ idea ("evokes", "a sense of", "journey", …) or of a thing that carries
 writing (text, a sign, a billboard, a storefront, a banner, an
 inscription) or of quoted words (a lyric quoted is drawn as writing),
 the clauses around it kept, and takes out the colour words
-(a phrase of light, "golden hour", kept). A cast's storyboard that reads as a
+(a phrase of light, "golden hour", kept, and a "Black" or "White"
+capitalised as a name, past a part's first word, that says who people
+are: "two Black teenagers"). The clause of a picture's focal element is
+never left out: where the rest of it asks for writing, quotes words or
+says a feeling, the focal element stays alone ("a neon sign reading
+'MOTEL'" is "neon sign"). A chorus shown again shows the scene of its
+earlier section that holds most of its lines. A cast's storyboard that reads as a
 portrait session (more than half its scenes drawn listing one character
 in a medium shot or a close-up, or close-ups, or of one shot) is asked
 to be rewritten in part; a Portrait's one person is its focal element by
