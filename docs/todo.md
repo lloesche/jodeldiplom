@@ -4,10 +4,6 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Karaoke
 
-- **Deiche's tempo needs a tap** (the story test on the Mac, 2026-11-28):
-  Kettcar's "Deiche" reads 95 in some sections and 190 in others (7 of
-  8 candidates read 190, the snare on every other beat, the meter's two
-  levels nearly tied). Tap it, add it to the truth list, refit if needed.
 - **The song's objects in the game, not in the story:** a few objects
   per song (motifs the plan would be asked for; its art and motifs
   were dropped on 2026-11-29, nothing read them) replacing the game's generic

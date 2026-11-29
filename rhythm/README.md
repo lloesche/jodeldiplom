@@ -304,7 +304,11 @@ a generated track (`tests/fixtures/net_logits.txt`). Ours is within
    Dark, 67) and Fast Car (believed, 104). On those 30, before the
    floor and after it: with stems 8 of 9 tapped both times, and 19 then
    20 of 21 believed (Fast Car); with the mix's set 8 of 9 and 19 of 21
-   both times (it read Fast Car right already).
+   both times (it read Fast Car right already). Kettcar's "Deiche"
+   (published at 95, 2026-11-29) made 31: it reads 190, the doubled
+   grouping ahead 56 to 44 % (its snare on every other beat), and a refit
+   found no weights that read it right without losing another, so the
+   weights stay (with stems 8 of 9 tapped and 20 of 22 believed).
 3. **Alignment**: each beat moves onto the strongest full-band onset
    within 30 ms of it, where there is a clear one. The network places
    beats only to a frame or so (20 ms); the onsets are sharper.
