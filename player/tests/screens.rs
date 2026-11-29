@@ -259,7 +259,7 @@ fn the_setup_screen_offers_try_again_and_quit_by_click_and_key() {
     };
     let (setup, _made) = start(stalls, &dir.join("stalls"));
     when(&setup, |s| s.current == Some(1) && s.done > 0);
-    let gui = Gui::headless_setup(setup);
+    let gui = Gui::headless_setup(setup, &jodeldiplom::theme::CLASSIC);
     assert!(click(&gui, "Try again").is_err());
     assert_eq!(chosen(&click(&gui, "Quit").unwrap()), Some(Choice::Quit));
 
@@ -267,7 +267,7 @@ fn the_setup_screen_offers_try_again_and_quit_by_click_and_key() {
     // where setup stopped (the download that failed asked for again).
     let (setup, made) = start(Web::Offline, &dir.join("offline"));
     when(&setup, |s| s.failure.is_some());
-    let mut gui = Gui::headless_setup(setup);
+    let mut gui = Gui::headless_setup(setup, &jodeldiplom::theme::CLASSIC);
     assert_eq!(made.downloads.load(Ordering::SeqCst), 2);
     let retry = click(&gui, "Try again").unwrap();
     assert_eq!(chosen(&retry), Some(Choice::Retry));
@@ -293,7 +293,7 @@ fn the_setup_screen_offers_try_again_and_quit_by_click_and_key() {
     for key in [Key::Character("q".into()), Key::Named(Named::Escape)] {
         let (setup, made) = start(Web::Offline, &dir.join("offline-keys"));
         when(&setup, |s| s.failure.is_some());
-        let mut gui = Gui::headless_setup(setup);
+        let mut gui = Gui::headless_setup(setup, &jodeldiplom::theme::CLASSIC);
         press(&mut gui, key.clone());
         press(&mut gui, Key::Named(Named::Enter));
         assert!(!downloads_come_to(&made, 3), "tried again after {key:?}");

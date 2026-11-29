@@ -14,7 +14,9 @@
 //! fog at the edges: [`Theme::always`]), may draw a shader of its own over
 //! the backdrop ([`Theme::shader`]: Classic's spotlights) and a look over
 //! that ([`Theme::look`]: neither has one), and grades the backdrop
-//! ([`Grade`]).
+//! ([`Grade`]). It dresses the menus too ([`Ui`]: the screens in iced's
+//! widgets, read through [`crate::gui::look`]): felt and clay in its own
+//! colours, or the plain dress.
 //!
 //! [`CLASSIC`] is the game as it is made, a karaoke night: disco balls
 //! coming down at the top and spotlights sweeping over the backdrop.
@@ -52,6 +54,7 @@ mod spring;
 mod summer;
 mod winter;
 
+use iced::Color;
 use jodel_synth::Patch;
 
 use crate::gui::backdrop::theme_shader::Shader;
@@ -237,6 +240,62 @@ pub enum Trim {
     Leaves,
 }
 
+/// How a theme dresses the menus (every screen in iced's widgets, through
+/// [`crate::gui::look`]), each field named by its role as the function
+/// of the look that reads it: the felts that hold things (the window's
+/// ground, its panels, what is raised on them, the selected row), the
+/// accent (the clay of what is pressed, the felt of what is active), the
+/// thumb's clay, the threads, the inks and the glow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ui {
+    /// The window's ground: the felt everything lies on.
+    pub ground: Color,
+    /// Panels: the list pane, the bottom bar.
+    pub panel: Color,
+    /// Raised on a panel: cards, menus, the palette overlay, a hovered
+    /// row, a secondary button.
+    pub raised: Color,
+    /// The selected row.
+    pub selection: Color,
+    /// The thread: the edges that remain, a track's groove.
+    pub thread: Color,
+    /// The accent's thread: the ring round the focused control.
+    pub accent_thread: Color,
+    /// The accent: what is active (in felt), what to take (in clay).
+    pub accent: Color,
+    /// The track's thumb: pale clay.
+    pub thumb: Color,
+    /// Text on the accent.
+    pub accent_ink: Color,
+    /// Primary text.
+    pub ink: Color,
+    /// Secondary text and labels.
+    pub dim_ink: Color,
+    /// Hints, and what cannot be used now.
+    pub faint_ink: Color,
+    /// The glow round a button the pointer is over.
+    pub glow: Color,
+}
+
+impl Ui {
+    /// As made: navy felt, cream ink, the accent's yellow as clay.
+    pub const PLAIN: Ui = Ui {
+        ground: Color::from_rgb8(0x14, 0x15, 0x21),
+        panel: Color::from_rgb8(0x1d, 0x1f, 0x30),
+        raised: Color::from_rgb8(0x27, 0x2a, 0x40),
+        selection: Color::from_rgb8(0x34, 0x38, 0x55),
+        thread: Color::from_rgb8(0x35, 0x39, 0x55),
+        accent_thread: Color::from_rgb8(0xff, 0xe7, 0x8a),
+        accent: Color::from_rgb8(0xf6, 0xcf, 0x3f),
+        thumb: Color::from_rgb8(0xf3, 0xea, 0xd2),
+        accent_ink: Color::from_rgb8(0x2b, 0x1f, 0x08),
+        ink: Color::from_rgb8(0xf1, 0xec, 0xe0),
+        dim_ink: Color::from_rgb8(0xa9, 0xa8, 0xc0),
+        faint_ink: Color::from_rgb8(0x76, 0x77, 0x93),
+        glow: Color::from_rgb8(0xff, 0xd8, 0x4a),
+    };
+}
+
 /// What comes down while the singing is at the top: how it is drawn is
 /// its row of [`crate::gui::fx::flight::ROWS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -348,6 +407,8 @@ pub struct Theme {
     pub instead: &'static [(Fx, Fx)],
     /// How it dresses the diploma.
     pub diploma: Diploma,
+    /// How it dresses the menus.
+    pub ui: Ui,
 }
 
 /// The themes, the first the default.
@@ -360,7 +421,7 @@ impl Theme {
     /// bulbs on gold, the coins gold, disco balls coming down at the top,
     /// stage spotlights sweeping slowly over the backdrop; nothing held
     /// throughout, nothing drawn in another's place, no grade, the diploma
-    /// as made. A theme names itself and says what it changes; a field
+    /// and the menus as made. A theme names itself and says what it changes; a field
     /// added to [`Theme`] is said here once, and by the themes that change
     /// it. Classic is it, named.
     pub const PLAIN: Theme = Theme {
@@ -394,6 +455,7 @@ impl Theme {
         look: None,
         instead: &[],
         diploma: Diploma::PLAIN,
+        ui: Ui::PLAIN,
     };
 
     /// The theme named `name` (now, or [`Theme::formerly`]), if there is
@@ -574,6 +636,46 @@ mod tests {
         assert!(c.always.is_empty() && c.grade == Grade::NONE && c.look.is_none());
         assert!(c.instead.is_empty());
         assert_eq!(c.diploma, Diploma::PLAIN);
+        assert_eq!(c.ui, Ui::PLAIN);
+    }
+
+    /// Every theme's menus keep their words legible (WCAG's contrast): the
+    /// ink at least 7 from every felt it lies on, the dim ink 4.5, the
+    /// faint ink 3 on a panel and on raised felt (a disabled button's
+    /// words), the accent's ink 7 on the accent and the
+    /// accent 4.5 on a panel; the felts step up from the ground to the
+    /// selected row.
+    #[test]
+    fn every_themes_menus_are_legible() {
+        fn luminance(c: Color) -> f32 {
+            let lin = |v: f32| {
+                if v <= 0.040_45 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        let contrast = |a: Color, b: Color| {
+            let (a, b) = (luminance(a), luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for t in THEMES {
+            let u = t.ui;
+            for felt in [u.ground, u.panel, u.raised, u.selection] {
+                assert!(contrast(u.ink, felt) >= 7.0, "{}: ink", t.name);
+                assert!(contrast(u.dim_ink, felt) >= 4.5, "{}: dim ink", t.name);
+            }
+            // On a panel, and on the raised felt of a disabled button.
+            for felt in [u.panel, u.raised] {
+                assert!(contrast(u.faint_ink, felt) >= 3.0, "{}: faint", t.name);
+            }
+            assert!(contrast(u.accent_ink, u.accent) >= 7.0, "{}", t.name);
+            assert!(contrast(u.accent, u.panel) >= 4.5, "{}: accent", t.name);
+            let steps = [u.ground, u.panel, u.raised, u.selection].map(luminance);
+            assert!(steps.is_sorted(), "{}: {steps:?}", t.name);
+        }
     }
 
     /// Every atom's patch in every theme is within its parameters' ranges
@@ -602,7 +704,8 @@ mod tests {
     /// Halloween looks and sounds other than classic: every tier its own
     /// colour, its own accent, the fire green, jack-o'-lanterns, candy,
     /// ghosts, a cold grade, the fog held (its shader over the backdrop:
-    /// none), and a saved "spooky" (its name before) read as it.
+    /// none), its menus in felt of its own, and a saved "spooky" (its name
+    /// before) read as it.
     #[test]
     fn halloween_is_its_own() {
         for t in Tier::ALL {
@@ -621,6 +724,7 @@ mod tests {
         let g = HALLOWEEN.grade;
         assert!(g.amount > 0.0 && g.tint[2] > g.tint[0]);
         assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
+        assert_ne!(HALLOWEEN.ui, CLASSIC.ui);
         assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
         assert!(!HALLOWEEN.sounds.is_empty());
     }

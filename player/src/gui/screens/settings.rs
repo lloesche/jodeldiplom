@@ -18,7 +18,7 @@ use crate::core::{Action, SettingsList, State};
 use crate::gui::look::{self, size, space};
 use crate::gui::widgets::choices::{self, opener};
 use crate::gui::widgets::{
-    check, hints, item, panel, progress, segment, segmented, switch, Reveal,
+    check, hints, item, panel, progress, segment, segmented, switch, title, Reveal,
 };
 use crate::gui::window::Message;
 use crate::view::settings::{self, Control, Row, Section, Settings, Tone, TITLE};
@@ -62,7 +62,7 @@ pub fn view<'a>(state: &State) -> Element<'a, Message> {
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             ..container::Style::default()
         })
         .boxed()
@@ -73,10 +73,7 @@ pub fn view<'a>(state: &State) -> Element<'a, Message> {
 fn page<'a>(settings: &Settings, size: Size) -> Element<'a, Message> {
     let width = (size.width - 2.0 * space::XXL).clamp(0.0, WIDEST);
     let header = row![
-        text(TITLE)
-            .size(size::TITLE)
-            .font(look::font::title())
-            .color(look::TEXT),
+        title(TITLE, size::TITLE, look::ink()),
         Space::new().width(Fill),
         hints(&settings::hints()),
     ]
@@ -111,7 +108,7 @@ fn page<'a>(settings: &Settings, size: Size) -> Element<'a, Message> {
             .iter()
             .fold(Column::new().spacing(space::XS), |all, (note, tone)| {
                 let color = match tone {
-                    Tone::Dim => look::TEXT_FAINT,
+                    Tone::Dim => look::faint_ink(),
                     Tone::Warn => look::WARN,
                     Tone::Fail => look::FAIL,
                 };
@@ -155,7 +152,7 @@ fn card<'a>(section: &Section) -> Element<'a, Message> {
         text(section.title)
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_DIM),
+            .color(look::dim_ink()),
         panel(rows).padding(space::XS + 2.0).width(Fill),
     ]
     .spacing(space::S)
@@ -169,14 +166,14 @@ fn setting<'a>(r: &Row) -> Element<'a, Message> {
         text(r.label.clone())
             .size(size::BODY)
             .font(look::font::label())
-            .color(look::TEXT),
+            .color(look::ink()),
     );
     if let Some(about) = &r.about {
         words = words.push(
             text(about.clone())
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End),
         );
@@ -231,7 +228,7 @@ fn control<'a>(r: &Row) -> Element<'a, Message> {
             .align_x(Alignment::End)
             .boxed(),
         Control::Moving { share, failed } => {
-            let tone = if *failed { look::FAIL } else { look::ACCENT };
+            let tone = if *failed { look::FAIL } else { look::accent() };
             row![
                 container(progress(*share, tone)).width(Length::Fixed(160.0)),
                 text(format!("{:.0} %", share * 100.0))

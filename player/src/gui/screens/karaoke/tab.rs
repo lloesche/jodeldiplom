@@ -167,12 +167,12 @@ pub(in crate::gui::screens) fn placeholder<'a>(width: f32, height: f32) -> Eleme
     container(
         widgets::icon(Icon::Note)
             .size((width.min(height) / 5.0).clamp(16.0, 64.0))
-            .color(look::TEXT_FAINT),
+            .color(look::faint_ink()),
     )
     .center_x(width)
     .center_y(height)
     .style(|_| container::Style {
-        background: Some(Background::Color(look::RAISED)),
+        background: Some(Background::Color(look::raised())),
         border: Border {
             radius: radius::PANEL.into(),
             ..Border::default()
@@ -207,25 +207,17 @@ fn head<'a>(tab: &Tab) -> Element<'a, Message> {
         .push(enter.into())
         .push(edit.into());
     if let Some(why) = &tab.enter.why {
-        button = button.push(dim(why.clone(), look::TEXT_DIM));
+        button = button.push(dim(why.clone(), look::dim_ink()));
     }
     let mut lines = Column::<Element<'a, Message>>::new()
         .spacing(space::XS)
-        .push(
-            text(tab.title.clone())
-                .size(size::TITLE)
-                .font(look::font::title())
-                .color(look::TEXT)
-                .wrapping(text::Wrapping::None)
-                .ellipsis(text::Ellipsis::End)
-                .boxed(),
-        );
+        .push(widgets::title(tab.title.clone(), size::TITLE, look::ink()));
     if !tab.artist.is_empty() {
         lines = lines.push(
             text(tab.artist.clone())
                 .size(size::BODY)
                 .font(look::font::body())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End)
                 .boxed(),
@@ -271,9 +263,9 @@ fn sliders<'a>(controls: &[Control]) -> Element<'a, Message> {
 /// its track, its value; the wheel over the row steps it.
 fn slider<'a>(s: &SliderRow) -> Element<'a, Message> {
     let tone = match (s.focused, s.dim) {
-        (true, _) => look::ACCENT,
-        (false, true) => look::TEXT_FAINT,
-        (false, false) => look::TEXT_DIM,
+        (true, _) => look::accent(),
+        (false, true) => look::faint_ink(),
+        (false, false) => look::dim_ink(),
     };
     let slider = s.slider;
     let track = widgets::track(s.share)
@@ -283,7 +275,11 @@ fn slider<'a>(s: &SliderRow) -> Element<'a, Message> {
     let value = text(s.value.clone())
         .size(size::BODY)
         .font(look::font::numbers())
-        .color(if s.dim { look::TEXT_FAINT } else { look::TEXT })
+        .color(if s.dim {
+            look::faint_ink()
+        } else {
+            look::ink()
+        })
         .wrapping(text::Wrapping::None)
         .width(VALUE)
         .align_x(Alignment::End);
@@ -310,7 +306,7 @@ fn slider<'a>(s: &SliderRow) -> Element<'a, Message> {
 /// The sync's row: its button, and where the delay in force comes from.
 fn sync_row<'a>(from: &str) -> Element<'a, Message> {
     row![
-        name("Sync", look::TEXT_DIM),
+        name("Sync", look::dim_ink()),
         Element::from(
             widgets::secondary(MEASURE)
                 .small()
@@ -320,7 +316,7 @@ fn sync_row<'a>(from: &str) -> Element<'a, Message> {
         text(from.to_owned())
             .size(size::LABEL)
             .font(look::font::body())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .wrapping(text::Wrapping::None)
             .ellipsis(text::Ellipsis::End)
             .width(Fill),
@@ -336,7 +332,7 @@ fn sync_row<'a>(from: &str) -> Element<'a, Message> {
 fn switches<'a>(switches: &[Switch]) -> Element<'a, Message> {
     let rows = switches.iter().map(|s| {
         let mut chip = widgets::chip(s.label)
-            .lit(s.on.then_some(look::ACCENT))
+            .lit(s.on.then_some(look::accent()))
             .struck(!s.on)
             .width(SWITCH)
             .on_press(Message::Act(Action::Op(s.op)));
@@ -349,9 +345,9 @@ fn switches<'a>(switches: &[Switch]) -> Element<'a, Message> {
                 .size(size::LABEL)
                 .font(look::font::body())
                 .color(if s.on {
-                    look::TEXT_DIM
+                    look::dim_ink()
                 } else {
-                    look::TEXT_FAINT
+                    look::faint_ink()
                 })
                 .width(Fill),
         ]
@@ -370,7 +366,7 @@ fn switches<'a>(switches: &[Switch]) -> Element<'a, Message> {
 fn busy<'a>(turn: f32) -> Element<'a, Message> {
     widgets::icon(Icon::Busy)
         .size(14.0)
-        .color(look::ACCENT)
+        .color(look::accent())
         .turn(turn)
         .into()
 }
@@ -405,8 +401,8 @@ fn known<'a>(tab: &Tab, turn: f32) -> Element<'a, Message> {
     if let Some(echo) = &tab.echo {
         rows = rows.push(
             row![
-                name("Echo", look::TEXT_DIM),
-                dim(echo.clone(), look::TEXT_DIM)
+                name("Echo", look::dim_ink()),
+                dim(echo.clone(), look::dim_ink())
             ]
             .spacing(space::S)
             .boxed(),
@@ -414,8 +410,8 @@ fn known<'a>(tab: &Tab, turn: f32) -> Element<'a, Message> {
     }
     rows = rows.push(
         row![
-            name("Words", look::TEXT_DIM),
-            dim(tab.words, look::TEXT_DIM)
+            name("Words", look::dim_ink()),
+            dim(tab.words, look::dim_ink())
         ]
         .spacing(space::S)
         .boxed(),
@@ -427,7 +423,7 @@ fn known<'a>(tab: &Tab, turn: f32) -> Element<'a, Message> {
         text(*n)
             .size(size::CAPTION)
             .font(look::font::body())
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
             .width(Fill)
             .boxed()
     }))
@@ -444,17 +440,17 @@ fn lyrics_row<'a>(l: &LyricsRow, turn: f32) -> Element<'a, Message> {
         widgets::icon(Icon::Lyrics)
             .size(14.0)
             .color(if l.what.is_empty() {
-                look::TEXT_FAINT
+                look::faint_ink()
             } else if l.heard {
                 look::WARN
             } else {
-                look::TEXT_DIM
+                look::dim_ink()
             })
             .into()
     };
-    let what_tone = if l.heard { look::WARN } else { look::TEXT_DIM };
+    let what_tone = if l.heard { look::WARN } else { look::dim_ink() };
     let mut spans = vec![span::<()>(l.name.clone())
-        .color(look::TEXT)
+        .color(look::ink())
         .font(if l.playing {
             look::font::label()
         } else {
@@ -464,7 +460,7 @@ fn lyrics_row<'a>(l: &LyricsRow, turn: f32) -> Element<'a, Message> {
         spans.push(span(format!("  {}", l.what)).color(what_tone));
     }
     row![
-        name(if l.playing { "Lyrics" } else { "Next" }, look::TEXT_DIM),
+        name(if l.playing { "Lyrics" } else { "Next" }, look::dim_ink()),
         lead,
         rich_text(spans)
             .size(size::LABEL)
@@ -488,22 +484,22 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
     let mut line = Row::<Element<'a, Message>>::new()
         .spacing(space::S)
         .align_y(Alignment::Center)
-        .push(name("Mic", look::TEXT_DIM));
+        .push(name("Mic", look::dim_ink()));
     let mut under = None;
     match m {
         Mic::Opening => {
-            line = line.push(busy(turn)).push(dim("opening…", look::TEXT_DIM));
+            line = line.push(busy(turn)).push(dim("opening…", look::dim_ink()));
         }
         Mic::Open { level, .. } => {
             line = line
                 .push(
                     widgets::icon(Icon::Mic)
                         .size(14.0)
-                        .color(look::TEXT_DIM)
+                        .color(look::dim_ink())
                         .into(),
                 )
                 .push(
-                    container(widgets::progress(*level, look::ACCENT))
+                    container(widgets::progress(*level, look::accent()))
                         .width(METER)
                         .center_y(14.0)
                         .boxed(),
@@ -566,7 +562,7 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
         out = out.push(
             row![
                 Space::new().width(NAME + space::S),
-                dim(hint, look::TEXT_DIM)
+                dim(hint, look::dim_ink())
             ]
             .boxed(),
         );
@@ -579,11 +575,11 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
 pub fn voice<'a>(note: &'static str) -> Element<'a, Message> {
     container(
         row![
-            widgets::icon(Icon::Mic).size(16.0).color(look::TEXT_FAINT),
+            widgets::icon(Icon::Mic).size(16.0).color(look::faint_ink()),
             text(note)
                 .size(size::BODY)
                 .font(look::font::body())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
         ]
         .spacing(space::S)
         .align_y(Alignment::Center),
@@ -591,7 +587,7 @@ pub fn voice<'a>(note: &'static str) -> Element<'a, Message> {
     .center_x(Fill)
     .center_y(Fill)
     .style(|_| container::Style {
-        background: Some(Background::Color(look::SURFACE)),
+        background: Some(Background::Color(look::panel())),
         border: Border {
             radius: radius::PANEL.into(),
             ..Border::default()
@@ -618,9 +614,9 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
         .align_y(Alignment::Center);
     for dot in &panel.dots {
         let (fill, edge) = match dot {
-            Dot::Coming => (Color::TRANSPARENT, look::TEXT_FAINT),
-            Dot::Played => (look::TEXT_DIM, Color::TRANSPARENT),
-            Dot::Answered => (look::ACCENT, Color::TRANSPARENT),
+            Dot::Coming => (Color::TRANSPARENT, look::faint_ink()),
+            Dot::Played => (look::dim_ink(), Color::TRANSPARENT),
+            Dot::Answered => (look::accent(), Color::TRANSPARENT),
         };
         dots = dots.push(widgets::badge(Space::new(), DOT, fill, edge).boxed());
     }
@@ -628,15 +624,15 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
         text(panel.heard.clone())
             .size(size::LABEL)
             .font(look::font::numbers())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .boxed(),
     );
     let said: Element<'a, Message> = match &panel.said {
         None => Space::new().height(size::TITLE + space::XS).boxed(),
         Some(Said::Measured(ms)) => rich_text![
-            span::<()>("Your delay: ").color(look::TEXT),
+            span::<()>("Your delay: ").color(look::ink()),
             span(format!("{ms} ms"))
-                .color(look::ACCENT)
+                .color(look::accent())
                 .font(look::font::title()),
         ]
         .size(size::TITLE)
@@ -660,19 +656,16 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
     .spacing(space::S);
     let card = container(
         column![
-            text(TITLE)
-                .size(size::TITLE)
-                .font(look::font::title())
-                .color(look::TEXT),
+            widgets::title(TITLE, size::TITLE, look::ink()),
             column![
                 text(SAY)
                     .size(size::BODY)
                     .font(look::font::label())
-                    .color(look::TEXT),
+                    .color(look::ink()),
                 text(HEARS)
                     .size(size::LABEL)
                     .font(look::font::body())
-                    .color(look::TEXT_DIM),
+                    .color(look::dim_ink()),
             ]
             .spacing(space::XS),
             dots,
@@ -684,9 +677,9 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
     .padding(space::XL)
     .width(PANEL)
     .style(|_| container::Style {
-        background: Some(Background::Color(look::RAISED)),
+        background: Some(Background::Color(look::raised())),
         border: Border {
-            color: look::EDGE,
+            color: look::thread(),
             width: look::line::EDGE,
             radius: radius::PANEL.into(),
         },

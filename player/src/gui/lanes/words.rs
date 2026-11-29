@@ -9,7 +9,6 @@ use super::Pen;
 use crate::gui::big_text::{BigText, Face};
 use crate::gui::pixels::{PixelRect, Target};
 use crate::view::lanes::{self, WavePlot};
-use crate::view::palette;
 
 /// A word drawn on a lane: its first column on the grid (absolute,
 /// [`Columns::n0`] on), its characters, whether in the accent colour.
@@ -116,6 +115,7 @@ impl Words {
             return;
         };
         let (text, cw, tch, lines, step) = (self.text, self.cw, self.tch, self.lines, self.step);
+        let (edge, heard, unheard) = (pen.base(), pen.accent(), pen.ink());
         let big = pen.faces.get(Face::Lyrics);
         // A cell high, the letters fill their line, as the cells' glyphs
         // did; larger, at the font's size the cells count in.
@@ -124,7 +124,6 @@ impl Words {
             _ => pen.metrics.font_px * text as f32,
         };
         let y = y0 + row;
-        let edge = palette::BG;
         // The outline as wide as a stroke at the size drawn.
         let outline = step * text.div_ceil(2);
         let s = outline as f64;
@@ -155,11 +154,7 @@ impl Words {
             );
         };
         for l in &self.labels {
-            let fg = if l.heard {
-                palette::ACCENT
-            } else {
-                palette::TEXT
-            };
+            let fg = if l.heard { heard } else { unheard };
             let x = (x0 as i64 + l.col - self.n0) as f64;
             // Its line's top, and its held sound's line.
             let y = y + l.row * tch;

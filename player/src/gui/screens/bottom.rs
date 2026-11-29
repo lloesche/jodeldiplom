@@ -51,12 +51,12 @@ pub fn view<'a>(
         .height(Fill)
         .align_y(Alignment::Center)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::SURFACE)),
+            background: Some(Background::Color(look::panel())),
             ..container::Style::default()
         });
     let edge =
         container(Space::new().width(Fill).height(look::line::EDGE)).style(|_| container::Style {
-            background: Some(Background::Color(look::EDGE)),
+            background: Some(Background::Color(look::thread())),
             ..container::Style::default()
         });
     mouse_area(column![top, edge, band])
@@ -68,9 +68,9 @@ pub fn view<'a>(
 fn seek<'a>(bar: &Bar) -> Element<'a, Message> {
     let seek = &bar.seek;
     let tone = if seek.track {
-        look::TEXT_DIM
+        look::dim_ink()
     } else {
-        look::TEXT_FAINT
+        look::faint_ink()
     };
     let time = |s: &str| {
         text(s.to_owned())
@@ -112,8 +112,8 @@ fn buttons<'a>(bar: &Bar) -> Element<'a, Message> {
         .size(size::LABEL)
         .font(look::font::body())
         .color(match bar.tone {
-            Tone::Text => look::TEXT,
-            Tone::Dim => look::TEXT_FAINT,
+            Tone::Text => look::ink(),
+            Tone::Dim => look::faint_ink(),
             Tone::Fail => look::FAIL,
         })
         .wrapping(text::Wrapping::None)

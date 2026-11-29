@@ -1,8 +1,9 @@
 //! A list's row ([`list_row`]): what it shows laid out in it (an icon,
 //! a title, its details at the right), [`look::height::ROW`] high, on
-//! nothing at rest, `raised` under the pointer and `selected` with the
-//! accent's bar at its left while it is the row selected, both eased in
-//! over [`look::motion::HOVER`].
+//! nothing at rest, on felt under the pointer, and raised off the panel
+//! as a piece of felt of the selection's colour ([`super::plate`]) with a
+//! bead of the accent's clay at its left while it is the row selected,
+//! both eased in over [`look::motion::HOVER`].
 //!
 //! It says what the pointer does over it: a press (and the grab a press
 //! starts, with the row's bounds), a right press, and a move over it.
@@ -12,20 +13,21 @@
 use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::renderer::{self, Quad};
+use iced::advanced::renderer;
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
-use iced::advanced::{mouse, overlay, Renderer as _, Shell};
+use iced::advanced::{mouse, overlay, Shell};
 use iced::animation::Easing;
 use iced::{
-    window, Animation, Background, Border, Color, Element, Event, Length, Padding, Point,
-    Rectangle, Renderer, Size, Theme, Vector,
+    window, Animation, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size,
+    Theme, Vector,
 };
 
+use super::plate::Plate;
 use crate::gui::look::{self, height, radius, space};
 use crate::gui::style::mix;
 
-/// The accent's bar at the selected row's left, in points.
-const BAR: f32 = 3.0;
+/// The accent's bead at the selected row's left: its diameter, in points.
+const BEAD: f32 = 8.0;
 
 /// A row showing `content`.
 pub fn list_row<'a, Message>(content: impl Into<Element<'a, Message>>) -> ListRow<'a, Message> {
@@ -36,7 +38,7 @@ pub fn list_row<'a, Message>(content: impl Into<Element<'a, Message>>) -> ListRo
         on_grab: None,
         on_right_press: None,
         on_move: None,
-        ground: look::SURFACE,
+        ground: look::panel(),
     }
 }
 
@@ -52,7 +54,7 @@ pub struct ListRow<'a, Message> {
 }
 
 impl<'a, Message> ListRow<'a, Message> {
-    /// The row selected: `selected` with the accent's bar.
+    /// The row selected: `selected`, with the accent's bead.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -268,44 +270,26 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ListRow<'a, M
         let hover = state.hover.interpolate(0.0, 1.0, state.now);
         let selected = state.selected.interpolate(0.0, 1.0, state.now);
         // Under the pointer half way from the ground to the selected
-        // row's (`raised` on a panel).
-        let over = mix(self.ground, look::SELECTED, 0.5);
+        // row's (`raised` on a panel), lying flat; selected, raised.
+        let over = mix(self.ground, look::selection(), 0.5);
         let fill = mix(
             mix(look::alpha(over, 0.0), over, hover),
-            look::SELECTED,
+            look::selection(),
             selected,
         );
-        if fill.a > 0.0 {
-            renderer.fill_quad(
-                Quad {
-                    bounds,
-                    border: Border {
-                        radius: radius::CONTROL.into(),
-                        ..Border::default()
-                    },
-                    ..Quad::default()
-                },
-                Background::Color(fill),
-            );
-        }
+        Plate::felt(bounds, radius::CONTROL, fill)
+            .height(0.5 * selected)
+            .draw(renderer);
         if selected > 0.0 {
-            let inset = (bounds.height * 0.25).round();
-            renderer.fill_quad(
-                Quad {
-                    bounds: Rectangle {
-                        x: bounds.x,
-                        y: bounds.y + inset,
-                        width: BAR,
-                        height: bounds.height - 2.0 * inset,
-                    },
-                    border: Border {
-                        radius: radius::PILL.into(),
-                        ..Border::default()
-                    },
-                    ..Quad::default()
-                },
-                Background::Color(look::alpha(look::ACCENT, selected)),
-            );
+            let bead = Rectangle {
+                x: bounds.x + space::XS / 2.0,
+                y: bounds.center_y() - BEAD / 2.0,
+                width: BEAD,
+                height: BEAD,
+            };
+            Plate::clay(bead, radius::PILL, look::alpha(look::accent(), selected))
+                .height(0.4 * selected)
+                .draw(renderer);
         }
         let (content_layout, content_tree) =
             layout.iter(&tree.children).next().expect("the content");

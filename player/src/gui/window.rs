@@ -38,6 +38,7 @@ use crate::core::preview::Ctrl;
 use crate::core::synth_tab::SynthAction;
 use crate::core::{Action, Screen, State};
 use crate::setup::{Setup, Status};
+use crate::theme::Theme;
 use crate::view::setup::Choice;
 
 /// What the window takes.
@@ -89,10 +90,12 @@ pub(super) struct Start {
 /// Where the window stands.
 enum Phase {
     /// Setup gets the player's files and starts the player
-    /// ([`crate::cli::start_setup`]); it comes in `player`.
+    /// ([`crate::cli::start_setup`]); it comes in `player`. Its screen
+    /// wears `theme`, the one the settings name.
     Setup {
         setup: Setup,
         player: Arc<Mutex<Option<App>>>,
+        theme: &'static Theme,
     },
     /// The player runs.
     Running(App),
@@ -109,8 +112,8 @@ enum Phase {
 enum Last {
     /// The app.
     App(App),
-    /// The setup screen, where setup stood.
-    Setup(Status),
+    /// The setup screen, where setup stood, in its theme.
+    Setup(Status, &'static Theme),
     Nothing,
 }
 
@@ -201,9 +204,15 @@ impl Gui {
         wake: Wake,
     ) -> Gui {
         let player = Arc::new(Mutex::new(None));
+        let theme = options.config.karaoke_theme;
         let setup = crate::cli::start_setup(options, manifest, work, player.clone());
         crate::trace::note("window: setup started");
-        Gui::around(Phase::Setup { setup, player }, wake, Instant::now())
+        let phase = Phase::Setup {
+            setup,
+            player,
+            theme,
+        };
+        Gui::around(phase, wake, Instant::now())
     }
 
     /// [`Gui::starting`] with no window: for the tests of the start.
@@ -217,12 +226,17 @@ impl Gui {
     }
 
     /// The window's state on the setup screen with no window, `setup`
-    /// under way (no player to start after it): for the shots and the
-    /// screen's tests.
-    pub fn headless_setup(setup: Setup) -> Gui {
+    /// under way (no player to start after it), its screen in `theme`:
+    /// for the shots and the screen's tests.
+    pub fn headless_setup(setup: Setup, theme: &'static Theme) -> Gui {
         let (wake, _) = Wake::new();
         let player = Arc::default();
-        Gui::around(Phase::Setup { setup, player }, wake, Instant::now())
+        let phase = Phase::Setup {
+            setup,
+            player,
+            theme,
+        };
+        Gui::around(phase, wake, Instant::now())
     }
 
     /// The window's state in `phase`, started at `started`, before it
@@ -566,7 +580,7 @@ impl Gui {
 
     /// Once setup has started the player, it shows.
     fn setup_done(&mut self) {
-        let Phase::Setup { setup, player } = &self.phase else {
+        let Phase::Setup { setup, player, .. } = &self.phase else {
             return;
         };
         if setup.status().finished.is_none() {
@@ -700,7 +714,7 @@ impl Gui {
     fn leave(&mut self) -> Task<Message> {
         let last = match std::mem::replace(&mut self.phase, Phase::Leaving(Last::Nothing)) {
             Phase::Running(app) => Last::App(app),
-            Phase::Setup { setup, .. } => Last::Setup(setup.status()),
+            Phase::Setup { setup, theme, .. } => Last::Setup(setup.status(), theme),
             Phase::Leaving(_) => Last::Nothing,
         };
         self.phase = Phase::Leaving(last);
@@ -784,8 +798,8 @@ impl Gui {
     /// ([`super::pacer`]).
     pub fn view(&self) -> Element<'_, Message> {
         let shown = match &self.phase {
-            Phase::Setup { setup, .. } => Shown::Setup(setup.status()),
-            Phase::Leaving(Last::Setup(status)) => Shown::Setup(status.clone()),
+            Phase::Setup { setup, theme, .. } => Shown::Setup(setup.status(), theme),
+            Phase::Leaving(Last::Setup(status, theme)) => Shown::Setup(status.clone(), theme),
             _ => Shown::Player(self.app().map(|app| &app.state)),
         };
         let parts = super::screens::Parts {

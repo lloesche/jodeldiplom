@@ -23,23 +23,23 @@ pub fn field<'a, Message: Clone + 'a>(
 /// The field's look by its status.
 fn style(_theme: &iced::Theme, status: Status) -> text_input::Style {
     let (edge, width) = match status {
-        Status::Focused { .. } => (look::ACCENT, look::line::FOCUS),
-        Status::Hovered => (look::TEXT_FAINT, look::line::EDGE),
-        Status::Active | Status::Disabled => (look::EDGE, look::line::EDGE),
+        Status::Focused { .. } => (look::accent(), look::line::FOCUS),
+        Status::Hovered => (look::faint_ink(), look::line::EDGE),
+        Status::Active | Status::Disabled => (look::thread(), look::line::EDGE),
     };
     text_input::Style {
-        background: Background::Color(look::SURFACE),
+        background: Background::Color(look::panel()),
         border: Border {
             color: edge,
             width,
             radius: radius::CONTROL.into(),
         },
-        placeholder: look::TEXT_FAINT,
+        placeholder: look::faint_ink(),
         value: if status == Status::Disabled {
-            look::TEXT_DIM
+            look::dim_ink()
         } else {
-            look::TEXT
+            look::ink()
         },
-        selection: look::alpha(look::ACCENT, 0.35),
+        selection: look::alpha(look::accent(), 0.35),
     }
 }

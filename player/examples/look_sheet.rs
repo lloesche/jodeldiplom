@@ -40,7 +40,7 @@ fn section<'a>(label: &'a str, content: Element<'a, Message>) -> Element<'a, Mes
         text(label)
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_DIM),
+            .color(look::dim_ink()),
         content,
     ]
     .spacing(space::M)
@@ -51,22 +51,25 @@ fn caption(s: String) -> Element<'static, Message> {
     text(s)
         .size(size::CAPTION)
         .font(look::font::numbers())
-        .color(look::TEXT_FAINT)
+        .color(look::faint_ink())
         .boxed()
 }
 
 fn colours() -> Element<'static, Message> {
     let all = [
-        ("bg", look::BG),
-        ("surface", look::SURFACE),
-        ("raised", look::RAISED),
-        ("selected", look::SELECTED),
-        ("edge", look::EDGE),
-        ("text", look::TEXT),
-        ("text_dim", look::TEXT_DIM),
-        ("text_faint", look::TEXT_FAINT),
-        ("accent", look::ACCENT),
-        ("accent_ink", look::ACCENT_INK),
+        ("ground", look::ground()),
+        ("panel", look::panel()),
+        ("raised", look::raised()),
+        ("selection", look::selection()),
+        ("thread", look::thread()),
+        ("ink", look::ink()),
+        ("dim_ink", look::dim_ink()),
+        ("faint_ink", look::faint_ink()),
+        ("accent", look::accent()),
+        ("accent_thread", look::accent_thread()),
+        ("thumb", look::thumb()),
+        ("glow", look::glow(1.0)),
+        ("accent_ink", look::accent_ink()),
         ("good", look::GOOD),
         ("warn", look::WARN),
         ("fail", look::FAIL),
@@ -79,7 +82,7 @@ fn colours() -> Element<'static, Message> {
             container(Space::new().width(64).height(40)).style(move |_| container::Style {
                 background: Some(Background::Color(colour)),
                 border: Border {
-                    color: look::EDGE,
+                    color: look::thread(),
                     width: look::line::EDGE,
                     radius: radius::CONTROL.into(),
                 },
@@ -91,7 +94,7 @@ fn colours() -> Element<'static, Message> {
                 text(name)
                     .size(size::CAPTION)
                     .font(look::font::label())
-                    .color(look::TEXT),
+                    .color(look::ink()),
                 caption(hex(colour)),
             ]
             .spacing(space::XS)
@@ -107,37 +110,37 @@ fn type_scale() -> Element<'static, Message> {
             "Display 28 · Getting the player ready",
             size::DISPLAY,
             look::font::title(),
-            look::TEXT,
+            look::ink(),
         ),
         (
             "Title 18 · Downloading the word-timing model",
             size::TITLE,
             look::font::title(),
-            look::TEXT,
+            look::ink(),
         ),
         (
             "Body 14 · It hears where each sung word falls.",
             size::BODY,
             look::font::body(),
-            look::TEXT,
+            look::ink(),
         ),
         (
             "Label 13 · All of it",
             size::LABEL,
             look::font::label(),
-            look::TEXT_DIM,
+            look::dim_ink(),
         ),
         (
             "Caption 12 · Quitting keeps what is downloaded whole.",
             size::CAPTION,
             look::font::body(),
-            look::TEXT_FAINT,
+            look::faint_ink(),
         ),
         (
             "Numbers · 0123456789 · 11:11 · 88:88 · 806 MB of 1.88 GB · 43 %",
             size::BODY,
             look::font::numbers(),
-            look::TEXT,
+            look::ink(),
         ),
     ];
     let mut col = Column::new().spacing(space::S);
@@ -158,7 +161,7 @@ fn spacing_and_corners() -> Element<'static, Message> {
         ("XXL", space::XXL),
     ] {
         let bar = container(Space::new().width(w).height(w)).style(|_| container::Style {
-            background: Some(Background::Color(look::alpha(look::ACCENT, 0.5))),
+            background: Some(Background::Color(look::alpha(look::accent(), 0.5))),
             ..container::Style::default()
         });
         bars = bars.push(
@@ -170,14 +173,14 @@ fn spacing_and_corners() -> Element<'static, Message> {
     }
     let mut corners = Row::new().spacing(space::L);
     for (name, r) in [
-        ("control 6", radius::CONTROL),
-        ("panel 10", radius::PANEL),
+        ("control 10", radius::CONTROL),
+        ("panel 16", radius::PANEL),
         ("pill", radius::PILL),
     ] {
         let shape = container(Space::new().width(88).height(40)).style(move |_| container::Style {
-            background: Some(Background::Color(look::RAISED)),
+            background: Some(Background::Color(look::raised())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: r.into(),
             },
@@ -286,43 +289,43 @@ fn surfaces() -> Element<'static, Message> {
         text(s)
             .size(size::BODY)
             .font(look::font::body())
-            .color(look::TEXT)
+            .color(look::ink())
     };
     let marks = row![
         badge(
             widgets::icon(Icon::Check).size(14.0).color(look::GOOD),
             22.0,
-            look::tint(look::GOOD, look::SURFACE, 0.14),
+            look::tint(look::GOOD, look::panel(), 0.14),
             Color::TRANSPARENT,
         ),
         badge(
             text("2")
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::ACCENT_INK),
+                .color(look::accent_ink()),
             22.0,
-            look::ACCENT,
+            look::accent(),
             Color::TRANSPARENT,
         ),
         badge(
             text("3")
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::TEXT_FAINT),
+                .color(look::faint_ink()),
             22.0,
             Color::TRANSPARENT,
-            look::EDGE,
+            look::thread(),
         ),
         badge(
             widgets::icon(Icon::Cross).size(12.0).color(look::FAIL),
             22.0,
-            look::tint(look::FAIL, look::SURFACE, 0.16),
+            look::tint(look::FAIL, look::panel(), 0.16),
             Color::TRANSPARENT,
         ),
     ]
     .spacing(space::S);
     let on_panel = column![
-        sample("A panel: surface, padding 16, radius 10"),
+        sample("A panel: felt, padding 16, radius 16"),
         card(sample("A card on it: raised")).width(Fill),
         note(
             row![
@@ -338,9 +341,9 @@ fn surfaces() -> Element<'static, Message> {
     .spacing(space::M);
     let bars = column![
         caption("0 %".to_owned()),
-        progress(0.0, look::ACCENT),
+        progress(0.0, look::accent()),
         caption("43 %, accent".to_owned()),
-        progress(0.43, look::ACCENT),
+        progress(0.43, look::accent()),
         caption("100 %, good".to_owned()),
         progress(1.0, look::GOOD),
     ]
@@ -353,9 +356,9 @@ fn surfaces() -> Element<'static, Message> {
             shown = shown.push(
                 column![
                     row![
-                        widgets::icon(icon).color(look::TEXT),
-                        widgets::icon(icon).size(24.0).color(look::TEXT),
-                        widgets::icon(icon).size(32.0).color(look::ACCENT),
+                        widgets::icon(icon).color(look::ink()),
+                        widgets::icon(icon).size(24.0).color(look::ink()),
+                        widgets::icon(icon).size(32.0).color(look::accent()),
                     ]
                     .spacing(space::M)
                     .align_y(Alignment::End),
@@ -414,7 +417,7 @@ fn sheet() -> Element<'static, Message> {
             text("The look")
                 .size(size::DISPLAY)
                 .font(look::font::title())
-                .color(look::TEXT),
+                .color(look::ink()),
             colours(),
             type_scale(),
             spacing_and_corners(),
@@ -427,7 +430,7 @@ fn sheet() -> Element<'static, Message> {
     .width(Fill)
     .height(Fill)
     .style(|_| container::Style {
-        background: Some(Background::Color(look::BG)),
+        background: Some(Background::Color(look::ground())),
         ..container::Style::default()
     })
     .boxed()

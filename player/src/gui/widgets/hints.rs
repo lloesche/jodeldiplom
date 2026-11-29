@@ -16,7 +16,7 @@ pub fn hints<'a, Message: 'a>(hints: &[(String, &str)]) -> Row<Element<'a, Messa
             let words = text((*what).to_owned())
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .wrapping(text::Wrapping::None);
             all.push(if name.is_empty() {
                 words.boxed()

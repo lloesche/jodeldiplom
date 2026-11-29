@@ -9,9 +9,14 @@
 //! ([`Button::small`]). A button over a picture fades in and out with
 //! what it is on ([`Button::opacity`]).
 //!
-//! Each has its states: under the pointer (eased in over
-//! [`look::motion::HOVER`]), pressed, focused (a ring in the accent round
-//! it) and disabled (no message to send).
+//! Each is a raised piece of felt or clay ([`super::plate`]): the accent's
+//! and a lit one's clay (what is pressed), the others felt. Each has its
+//! states: under the pointer (lifted, grown a little and glowing: clay
+//! brightly, a felt button faintly, a ghost not; eased in over
+//! [`look::motion::HOVER`]), pressed (clay squashed
+//! onto its foot, felt compressed in place, eased over
+//! [`look::motion::PRESS`]), focused (a ring in the accent's thread round
+//! it) and disabled (flat felt, with no message to send).
 
 use std::borrow::Cow;
 use std::time::Instant;
@@ -25,10 +30,11 @@ use iced::widget::text::Ellipsis;
 use iced::widget::{container, rich_text, span, text, Id, Row};
 use iced::{
     window, Alignment, Animation, Background, Border, Color, Element, Event, Length, Padding,
-    Rectangle, Renderer, Shadow, Size, Theme, Vector, Widget as _,
+    Rectangle, Renderer, Size, Theme, Vector, Widget as _,
 };
 
 use super::icons::{self, Icon};
+use super::plate::{Material, Plate};
 use crate::gui::look::{self, height, radius, size, space};
 use crate::gui::style::mix;
 
@@ -206,11 +212,11 @@ impl<'a, Message> Button<'a, Message> {
 fn keycap<'a, Message: 'a>(key: Cow<'a, str>, kind: Kind, lit: bool) -> Element<'a, Message> {
     let (fill, ink) = if lit || kind == Kind::Primary {
         (
-            look::alpha(look::ACCENT_INK, 0.12),
-            look::alpha(look::ACCENT_INK, 0.75),
+            look::alpha(look::accent_ink(), 0.12),
+            look::alpha(look::accent_ink(), 0.75),
         )
     } else {
-        (look::alpha(look::BG, 0.7), look::TEXT_DIM)
+        (look::alpha(look::ground(), 0.7), look::dim_ink())
     };
     super::panel::keycap(key, fill, ink)
 }
@@ -245,13 +251,13 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             parts = parts.push(if struck {
                 rich_text![span::<()>(label).strikethrough(true)]
                     .size(size)
-                    .font(look::font::label())
+                    .font(look::font::control())
                     .wrapping(text::Wrapping::None)
                     .boxed()
             } else {
                 text(label)
                     .size(size)
-                    .font(look::font::label())
+                    .font(look::font::control())
                     .wrapping(text::Wrapping::None)
                     .ellipsis(Ellipsis::End)
                     .boxed()
@@ -292,12 +298,16 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
     }
 }
 
-/// The colours a button is drawn in.
+/// How a button is drawn: its colours, what it is made of and how high
+/// it stands.
 struct Paint {
     fill: Color,
     ink: Color,
     edge: Color,
     glow: Color,
+    material: Material,
+    /// How high off the felt ([`Plate::height`]).
+    height: f32,
 }
 
 impl Paint {
@@ -312,128 +322,100 @@ impl Paint {
             ink: fade(self.ink),
             edge: fade(self.edge),
             glow: fade(self.glow),
+            ..self
         }
     }
 }
 
 /// What `kind` looks like in `look` (`muted`: what it switches is off),
-/// lit in a tone or not.
+/// lit in a tone or not: the accent's and a lit tone's buttons are clay
+/// (what is pressed: standing high, glowing under the pointer), the others
+/// felt (lower, a secondary button and a chip glowing faintly; a ghost lies
+/// flat until the pointer raises it). How it
+/// lifts and gives is its material's ([`super::plate`]).
 fn paint(kind: Kind, look: Look, muted: bool, lit: Option<Color>) -> Paint {
     let clear = Color::TRANSPARENT;
+    if look.disabled {
+        return Paint {
+            fill: match kind {
+                Kind::Primary | Kind::Secondary | Kind::Round | Kind::Chip => look::raised(),
+                Kind::Ghost | Kind::Icon => clear,
+            },
+            ink: look::faint_ink(),
+            edge: clear,
+            glow: clear,
+            material: Material::Felt,
+            height: 0.0,
+        };
+    }
+    let felt = |fill, ink, edge| Paint {
+        fill,
+        ink,
+        edge,
+        glow: clear,
+        material: Material::Felt,
+        height: 0.6,
+    };
+    let clay = |fill, glow| Paint {
+        fill,
+        ink: look::accent_ink(),
+        edge: clear,
+        glow,
+        material: Material::Clay,
+        height: 1.0,
+    };
     // At rest, and with the pointer over it.
     let (rest, over) = match (kind, lit) {
         (_, Some(tone)) => (
-            Paint {
-                fill: tone,
-                ink: look::ACCENT_INK,
-                edge: clear,
-                glow: look::alpha(tone, 0.18),
-            },
-            Paint {
-                fill: mix(tone, Color::WHITE, 0.14),
-                ink: look::ACCENT_INK,
-                edge: clear,
-                glow: look::alpha(tone, 0.32),
-            },
+            clay(tone, clear),
+            clay(look::lit(tone, 0.12), look::alpha(tone, 0.4)),
+        ),
+        (Kind::Primary | Kind::Round, None) => (
+            clay(look::accent(), clear),
+            clay(look::lit(look::accent(), 0.12), look::glow(0.45)),
         ),
         (Kind::Chip, None) if muted => (
             Paint {
-                fill: look::alpha(look::RAISED, 0.0),
-                ink: look::TEXT_FAINT,
-                edge: look::EDGE,
-                glow: clear,
+                height: 0.0,
+                ..felt(
+                    look::alpha(look::raised(), 0.0),
+                    look::faint_ink(),
+                    look::thread(),
+                )
             },
-            Paint {
-                fill: look::RAISED,
-                ink: look::TEXT_DIM,
-                edge: look::EDGE,
-                glow: clear,
-            },
+            felt(look::raised(), look::dim_ink(), look::thread()),
         ),
-        (Kind::Chip, None) => (
+        (Kind::Chip | Kind::Secondary, None) => (
+            felt(look::raised(), look::ink(), look::thread()),
             Paint {
-                fill: look::RAISED,
-                ink: look::TEXT,
-                edge: look::EDGE,
-                glow: clear,
-            },
-            Paint {
-                fill: look::SELECTED,
-                ink: look::TEXT,
-                edge: mix(look::EDGE, look::TEXT_FAINT, 0.4),
-                glow: clear,
-            },
-        ),
-        (Kind::Primary | Kind::Round, None) => (
-            Paint {
-                fill: look::ACCENT,
-                ink: look::ACCENT_INK,
-                edge: clear,
-                glow: clear,
-            },
-            Paint {
-                fill: mix(look::ACCENT, Color::WHITE, 0.14),
-                ink: look::ACCENT_INK,
-                edge: clear,
-                glow: look::alpha(look::ACCENT, 0.28),
-            },
-        ),
-        (Kind::Secondary, None) => (
-            Paint {
-                fill: look::RAISED,
-                ink: look::TEXT,
-                edge: look::EDGE,
-                glow: clear,
-            },
-            Paint {
-                fill: look::SELECTED,
-                ink: look::TEXT,
-                edge: mix(look::EDGE, look::TEXT_FAINT, 0.4),
-                glow: clear,
+                glow: look::glow(0.12),
+                ..felt(
+                    look::selection(),
+                    look::ink(),
+                    look::lit(look::thread(), 0.08),
+                )
             },
         ),
         (Kind::Ghost | Kind::Icon, None) => (
             Paint {
-                fill: look::alpha(look::RAISED, 0.0),
-                ink: look::TEXT_DIM,
-                edge: clear,
-                glow: clear,
+                height: 0.0,
+                ..felt(look::alpha(look::raised(), 0.0), look::dim_ink(), clear)
             },
             Paint {
-                fill: look::RAISED,
-                ink: look::TEXT,
-                edge: clear,
-                glow: clear,
+                height: 0.4,
+                ..felt(look::raised(), look::ink(), clear)
             },
         ),
     };
-    if look.disabled {
-        return Paint {
-            fill: match kind {
-                Kind::Primary | Kind::Secondary | Kind::Round | Kind::Chip => look::RAISED,
-                Kind::Ghost | Kind::Icon => clear,
-            },
-            ink: look::TEXT_FAINT,
-            edge: clear,
-            glow: clear,
-        };
-    }
     let t = look.hover.clamp(0.0, 1.0);
-    let mut paint = Paint {
+    Paint {
         fill: mix(rest.fill, over.fill, t),
         ink: mix(rest.ink, over.ink, t),
         edge: mix(rest.edge, over.edge, t),
         glow: mix(rest.glow, over.glow, t),
-    };
-    if look.pressed {
-        paint.fill = match (kind, lit) {
-            (_, Some(tone)) => mix(tone, Color::BLACK, 0.12),
-            (Kind::Primary | Kind::Round, None) => mix(look::ACCENT, Color::BLACK, 0.12),
-            _ => mix(look::RAISED, look::BG, 0.5),
-        };
-        paint.glow = clear;
+        material: rest.material,
+        height: rest.height + (over.height - rest.height) * t,
     }
-    paint
 }
 
 /// The widget: its content laid out in its padding, its look eased.
@@ -463,19 +445,21 @@ impl<Message> Pressable<'_, Message> {
         }
     }
 
-    /// Its corners' radius.
+    /// Its corners' radius: a pill where it has words of its own or is
+    /// round, a soft square round an icon and a ghost's words.
     fn radius(&self) -> f32 {
         match self.kind {
-            Kind::Round | Kind::Chip => radius::PILL,
-            _ => radius::CONTROL,
+            Kind::Primary | Kind::Secondary | Kind::Round | Kind::Chip => radius::PILL,
+            Kind::Ghost | Kind::Icon => radius::CONTROL,
         }
     }
 }
 
-/// What a button keeps between frames.
+/// What a button keeps between frames: the pointer's hover, and the
+/// press (held down: its squash eases in, and back out on release).
 struct State {
     hover: Animation<bool>,
-    pressed: bool,
+    press: Animation<bool>,
     /// The redraw being drawn.
     now: Instant,
 }
@@ -486,7 +470,9 @@ impl Default for State {
             hover: Animation::new(false)
                 .duration(look::motion::HOVER)
                 .easing(Easing::EaseOut),
-            pressed: false,
+            press: Animation::new(false)
+                .duration(look::motion::PRESS)
+                .easing(Easing::EaseOut),
             now: Instant::now(),
         }
     }
@@ -496,10 +482,20 @@ impl<Message> Pressable<'_, Message> {
     fn look(&self, state: &State) -> Look {
         self.shown.unwrap_or(Look {
             hover: state.hover.interpolate(0.0, 1.0, state.now),
-            pressed: state.pressed,
+            pressed: state.press.value(),
             focused: self.focused,
             disabled: self.on_press.is_none(),
         })
+    }
+
+    /// How far it is pressed, eased (0 to 1): all the way for a look shown
+    /// pressed.
+    fn press(&self, state: &State) -> f32 {
+        match self.shown {
+            Some(look) if look.pressed => 1.0,
+            Some(_) => 0.0,
+            None => state.press.interpolate(0.0, 1.0, state.now),
+        }
     }
 }
 
@@ -591,12 +587,14 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if self.on_press.is_some() && cursor.is_over(bounds) =>
             {
-                state.pressed = true;
+                state.press.go_mut(true, Instant::now());
                 shell.capture_event();
                 shell.request_redraw();
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.pressed => {
-                state.pressed = false;
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.press.value() =>
+            {
+                state.press.go_mut(false, Instant::now());
                 shell.request_redraw();
                 if let Some(message) = self.on_press.clone().filter(|_| cursor.is_over(bounds)) {
                     shell.publish(message);
@@ -604,7 +602,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
             }
             Event::Window(window::Event::RedrawRequested(at)) => {
                 state.now = *at;
-                if state.hover.is_animating(*at) {
+                if state.hover.is_animating(*at) || state.press.is_animating(*at) {
                     shell.request_redraw();
                 }
             }
@@ -617,6 +615,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         }
     }
 
+    /// The button as a plate ([`super::plate`]), lifted under the pointer
+    /// and giving to a press as its material does, its content riding on
+    /// it; the focused one ringed in the accent's thread.
     fn draw(
         &self,
         tree: &Tree,
@@ -627,11 +628,19 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let bounds = layout.bounds();
         let state = tree.state.downcast_ref::<State>();
         let look = self.look(state);
+        let press = self.press(state);
         let paint = paint(self.kind, look, self.muted, self.lit).faded(self.opacity);
         let corner = self.radius();
+        let rest = layout.bounds();
+        let plate = Plate::of(paint.material, rest, corner, paint.fill)
+            .height(paint.height)
+            .hover(look.hover)
+            .press(press)
+            .glow(paint.glow)
+            .edge(paint.edge);
+        let bounds = plate.body();
         if look.focused {
             let gap = look::line::FOCUS;
             let ring = bounds.expand(gap + look::line::FOCUS);
@@ -639,7 +648,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                 Quad {
                     bounds: ring,
                     border: Border {
-                        color: look::alpha(look::ACCENT, self.opacity),
+                        color: look::alpha(look::accent_thread(), self.opacity),
                         width: look::line::FOCUS,
                         radius: (corner + gap + look::line::FOCUS).into(),
                     },
@@ -648,40 +657,23 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
                 Background::Color(Color::TRANSPARENT),
             );
         }
-        renderer.fill_quad(
-            Quad {
-                bounds,
-                border: Border {
-                    color: paint.edge,
-                    width: if paint.edge.a > 0.0 {
-                        look::line::EDGE
-                    } else {
-                        0.0
-                    },
-                    radius: corner.into(),
-                },
-                shadow: Shadow {
-                    color: paint.glow,
-                    offset: Vector::new(0.0, 2.0),
-                    blur_radius: if paint.glow.a > 0.0 { 14.0 } else { 0.0 },
-                },
-                ..Quad::default()
-            },
-            Background::Color(paint.fill),
-        );
+        plate.draw(renderer);
         let (content_layout, content_tree) =
             layout.iter(&tree.children).next().expect("the content");
-        self.content.draw(
-            content_tree,
-            renderer,
-            theme,
-            &renderer::Style {
-                text_color: paint.ink,
-            },
-            content_layout,
-            cursor,
-            viewport,
-        );
+        let ride = Vector::new(0.0, bounds.center_y() - rest.center_y());
+        renderer.with_translation(ride, |renderer| {
+            self.content.draw(
+                content_tree,
+                renderer,
+                theme,
+                &renderer::Style {
+                    text_color: paint.ink,
+                },
+                content_layout,
+                cursor,
+                viewport,
+            );
+        });
     }
 
     fn mouse_interaction(

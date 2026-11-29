@@ -521,7 +521,7 @@ impl Paint {
         let spots =
             super::screens::lane_spots(&app.state, place.points, place.scale, metrics, heard);
         let lanes_gpu = lanes.gpu();
-        lanes.show(spots, place.scale, lanes_gpu);
+        lanes.show(spots, place.scale, lanes_gpu, &app.state.theme().ui);
         lanes.frame(heard);
         if crate::core::karaoke::stage_shown(&app.state) {
             let bar = if tab {

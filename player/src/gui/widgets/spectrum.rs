@@ -1,9 +1,9 @@
 //! The spectrum ([`spectrum`]): the model's plot ([`Plot`], laid out by
 //! [`plot`] inside the widget's margins) drawn on a canvas, which both of
 //! iced's renderers draw. The grid as faint hairlines, the axis labels in
-//! tabular figures (kept between frames while the size and the rate
-//! stay), and the curve as a line in the source's colour over a soft fill
-//! fading down to nothing.
+//! tabular figures (kept between frames while the size, the rate and the
+//! dress worn stay: [`look::worn`]), and the curve as a line in the
+//! source's colour over a soft fill fading down to nothing.
 
 use std::cell::Cell;
 
@@ -18,6 +18,7 @@ use iced::{
 
 use crate::gui::look::{self, size, space};
 use crate::spectrum::SpectrumFrame;
+use crate::theme::Ui;
 use crate::view::plot::{LabelTone, Plot, Type};
 
 /// The labels' type: the caption's size, its figures' width and its line.
@@ -67,11 +68,11 @@ struct Spectrum {
 }
 
 /// What the program keeps between frames: the grid and the labels, and
-/// what they were drawn for (the size and the rate).
+/// what they were drawn for (the size, the rate and the dress).
 #[derive(Default)]
 struct Kept {
     grid: Cache,
-    for_: Cell<Option<(Size, u32)>>,
+    for_: Cell<Option<(Size, u32, Ui)>>,
 }
 
 impl<Message> canvas::Program<Message> for Spectrum {
@@ -87,7 +88,7 @@ impl<Message> canvas::Program<Message> for Spectrum {
     ) -> Vec<Geometry> {
         let size = bounds.size();
         let plot = plot(size, &self.frame);
-        let key = Some((size, self.frame.rate));
+        let key = Some((size, self.frame.rate, *look::worn()));
         if kept.for_.get() != key {
             kept.grid.clear();
             kept.for_.set(key);
@@ -106,9 +107,10 @@ impl<Message> canvas::Program<Message> for Spectrum {
 /// The grid's lines and the axis labels.
 fn grid(frame: &mut Frame, plot: &Plot) {
     let area = plot.area;
-    let hair = Stroke::default()
-        .with_width(1.0)
-        .with_color(look::tint(look::TEXT, look::BG, 0.07));
+    let hair =
+        Stroke::default()
+            .with_width(1.0)
+            .with_color(look::tint(look::ink(), look::ground(), 0.07));
     for &db in &plot.db_lines {
         // On a whole point, so the hairline is sharp.
         let y = plot.y_of(db).round() + 0.5;
@@ -129,7 +131,7 @@ fn grid(frame: &mut Frame, plot: &Plot) {
             content: label.text.clone(),
             position: Point::new(label.x, label.y),
             color: match label.tone {
-                LabelTone::Dim => look::TEXT_FAINT,
+                LabelTone::Dim => look::faint_ink(),
                 LabelTone::Source => look::SOURCE,
             },
             size: Pixels(size::CAPTION),

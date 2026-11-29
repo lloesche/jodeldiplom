@@ -56,7 +56,7 @@ impl Face {
             Face::Main => return FontRef::try_from_slice(fonts::main_font()).ok(),
             Face::Lyrics => (fonts::lyrics_font()?, None),
             Face::Words(w) => (fonts::words_font()?, Some(w)),
-            Face::Shout(w) => (fonts::shout_font()?, Some(w)),
+            Face::Shout(w) => (fonts::display_font()?, Some(w)),
         };
         let mut font = FontRef::try_from_slice(data).ok()?;
         if let Some(w) = weight {

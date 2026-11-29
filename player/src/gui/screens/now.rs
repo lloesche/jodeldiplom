@@ -66,7 +66,7 @@ pub fn view<'a>(state: &'a State, covers: &'a Covers) -> Element<'a, Message> {
             .width(Fill)
             .height(Fill)
             .style(|_| container::Style {
-                background: Some(Background::Color(look::BG)),
+                background: Some(Background::Color(look::ground())),
                 ..container::Style::default()
             }),
     )
@@ -83,14 +83,14 @@ fn placeholder<'a>(caption: &NowPlaying, window: Size) -> Element<'a, Message> {
     let note = text("♪")
         .size(side / 4.0)
         .font(look::font::title())
-        .color(look::EDGE);
+        .color(look::thread());
     let square = container(note)
         .center_x(side)
         .center_y(side)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::SURFACE)),
+            background: Some(Background::Color(look::panel())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: radius::PANEL.into(),
             },
@@ -140,9 +140,9 @@ fn linked<'a>(segs: &[Seg], size: f32, font: iced::Font) -> Element<'a, Message>
         .iter()
         .map(|s| {
             let color = match s.tone {
-                Tone::Title | Tone::TitleLink | Tone::ArtistLink => look::TEXT,
-                Tone::AlbumLink => look::TEXT_DIM,
-                _ => look::TEXT_FAINT,
+                Tone::Title | Tone::TitleLink | Tone::ArtistLink => look::ink(),
+                Tone::AlbumLink => look::dim_ink(),
+                _ => look::faint_ink(),
             };
             span(s.text.clone())
                 .color(color)
@@ -162,7 +162,7 @@ fn chip_of<'a>(chip: &Seg) -> Element<'a, Message> {
     let tone = match chip.tone {
         Tone::Source => look::SOURCE,
         Tone::Warn => look::WARN,
-        _ => look::TEXT_DIM,
+        _ => look::dim_ink(),
     };
     container(
         text(chip.text.clone())
@@ -173,7 +173,7 @@ fn chip_of<'a>(chip: &Seg) -> Element<'a, Message> {
     .center_y(look::height::CHIP)
     .padding(Padding::from([0.0, space::M]))
     .style(move |_| container::Style {
-        background: Some(Background::Color(look::alpha(look::BG, 0.55))),
+        background: Some(Background::Color(look::alpha(look::ground(), 0.55))),
         border: Border {
             color: look::alpha(tone, 0.35),
             width: look::line::EDGE,
@@ -191,10 +191,10 @@ fn beat<'a>(tempo: &[Seg], pulse: Pulse) -> Element<'a, Message> {
         .iter()
         .map(|s| {
             let (color, font) = match (s.tone, pulse) {
-                (Tone::Pulse, Pulse::Bar) => (look::ACCENT, look::font::title()),
-                (Tone::Pulse, Pulse::Beat) => (look::TEXT, look::font::title()),
-                (Tone::Pulse, Pulse::Rest) => (look::TEXT_FAINT, look::font::body()),
-                _ => (look::TEXT_DIM, look::font::numbers()),
+                (Tone::Pulse, Pulse::Bar) => (look::accent(), look::font::title()),
+                (Tone::Pulse, Pulse::Beat) => (look::ink(), look::font::title()),
+                (Tone::Pulse, Pulse::Rest) => (look::faint_ink(), look::font::body()),
+                _ => (look::dim_ink(), look::font::numbers()),
             };
             span::<Op>(s.text.clone()).color(color).font(font)
         })

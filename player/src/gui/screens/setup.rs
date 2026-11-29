@@ -48,7 +48,7 @@ fn page(screen: &Screen, window: Size) -> Element<'static, Message> {
         .center_y(Fill)
         .width(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             ..container::Style::default()
         })
         .boxed()
@@ -61,13 +61,13 @@ fn header(screen: &Screen) -> Element<'static, Message> {
     } else {
         Icon::Note
     };
-    let mark = container(widgets::icon(icon).size(22.0).color(look::ACCENT))
+    let mark = container(widgets::icon(icon).size(22.0).color(look::accent()))
         .center_x(44.0)
         .center_y(44.0)
         .style(|_| container::Style {
             background: Some(Background::Color(look::tint(
-                look::ACCENT,
-                look::SURFACE,
+                look::accent(),
+                look::panel(),
                 0.1,
             ))),
             border: Border {
@@ -80,11 +80,8 @@ fn header(screen: &Screen) -> Element<'static, Message> {
         text("Jodeldiplom")
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_DIM),
-        text(TITLE)
-            .size(size::DISPLAY)
-            .font(look::font::title())
-            .color(look::TEXT),
+            .color(look::dim_ink()),
+        widgets::title(TITLE, size::DISPLAY, look::ink()),
     ]
     .spacing(space::XS);
     column![
@@ -94,7 +91,7 @@ fn header(screen: &Screen) -> Element<'static, Message> {
         text(screen.intro())
             .size(size::BODY)
             .font(look::font::body())
-            .color(look::TEXT_DIM),
+            .color(look::dim_ink()),
     ]
     .spacing(space::L)
     .boxed()
@@ -112,7 +109,7 @@ fn steps(screen: &Screen) -> Element<'static, Message> {
                 text(what)
                     .size(size::BODY)
                     .font(look::font::body())
-                    .color(look::TEXT_DIM)
+                    .color(look::dim_ink())
             ]
             .spacing(space::M)
             .align_y(Alignment::Center),
@@ -126,7 +123,7 @@ fn steps(screen: &Screen) -> Element<'static, Message> {
                 text(LOOKING)
                     .size(size::BODY)
                     .font(look::font::body())
-                    .color(look::TEXT_DIM),
+                    .color(look::dim_ink()),
             )
             .padding([space::XS, space::M])
             .boxed(),
@@ -165,12 +162,12 @@ fn mark(number: usize, mark: Mark) -> Element<'static, Message> {
         Mark::Failed => badge(
             widgets::icon(Icon::Cross).size(12.0).color(look::FAIL),
             MARK,
-            look::tint(look::FAIL, look::SURFACE, 0.16),
+            look::tint(look::FAIL, look::panel(), 0.16),
             clear,
         )
         .boxed(),
-        Mark::Working => badge(number(look::ACCENT_INK), MARK, look::ACCENT, clear).boxed(),
-        Mark::ToDo => badge(number(look::TEXT_FAINT), MARK, clear, look::EDGE).boxed(),
+        Mark::Working => badge(number(look::accent_ink()), MARK, look::accent(), clear).boxed(),
+        Mark::ToDo => badge(number(look::faint_ink()), MARK, clear, look::thread()).boxed(),
     }
 }
 
@@ -179,7 +176,7 @@ fn done_mark() -> Element<'static, Message> {
     badge(
         widgets::icon(Icon::Check).size(14.0).color(look::GOOD),
         MARK,
-        look::tint(look::GOOD, look::SURFACE, 0.14),
+        look::tint(look::GOOD, look::panel(), 0.14),
         Color::TRANSPARENT,
     )
     .boxed()
@@ -188,10 +185,10 @@ fn done_mark() -> Element<'static, Message> {
 /// A step's title beside its mark.
 fn title(step: &StepLine) -> Element<'static, Message> {
     let (color, font) = match step.mark {
-        Mark::Done => (look::TEXT, look::font::body()),
-        Mark::Working => (look::TEXT, look::font::label()),
+        Mark::Done => (look::ink(), look::font::body()),
+        Mark::Working => (look::ink(), look::font::label()),
         Mark::Failed => (look::FAIL, look::font::label()),
-        Mark::ToDo => (look::TEXT_DIM, look::font::body()),
+        Mark::ToDo => (look::dim_ink(), look::font::body()),
     };
     text(step.title.clone())
         .size(size::BODY)
@@ -222,7 +219,7 @@ fn working(step: &StepLine, current: &Current) -> Element<'static, Message> {
             text(current.why.clone())
                 .size(size::LABEL)
                 .font(look::font::body())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .boxed(),
         );
     if let Some(share) = current.share {
@@ -230,17 +227,17 @@ fn working(step: &StepLine, current: &Current) -> Element<'static, Message> {
             text(current.detail.clone())
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .width(Fill),
             text(percent(share))
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::ACCENT),
+                .color(look::accent()),
         ]
         .align_y(Alignment::Center);
         body = body
             .push(Space::new().height(space::XS).boxed())
-            .push(progress(share, look::ACCENT).boxed())
+            .push(progress(share, look::accent()).boxed())
             .push(figures.boxed());
     }
     card(
@@ -260,12 +257,12 @@ fn whole(share: f64) -> Element<'static, Message> {
             text(WHOLE)
                 .size(size::LABEL)
                 .font(look::font::label())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .width(Fill),
             text(percent(share))
                 .size(size::LABEL)
                 .font(look::font::numbers())
-                .color(look::TEXT),
+                .color(look::ink()),
         ]
         .align_y(Alignment::Center),
         progress(share, look::GOOD),
@@ -287,7 +284,7 @@ fn failure(stopped: &Stopped) -> Element<'static, Message> {
                 text(stopped.advice.clone())
                     .size(size::BODY)
                     .font(look::font::body())
-                    .color(look::TEXT),
+                    .color(look::ink()),
             ]
             .spacing(space::XS),
         ]
@@ -306,7 +303,7 @@ fn actions(screen: &Screen) -> Element<'static, Message> {
         text(KEPT)
             .size(size::CAPTION)
             .font(look::font::body())
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
             .width(Fill)
             .boxed()
     } else {

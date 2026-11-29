@@ -16,8 +16,11 @@
 //! is what the widget last saw ([`Lanes::gpu`]).
 //!
 //! The waveforms' lanes are cards (raised), their corners rounded; the
-//! bar numbers stand on the Transition tab's panel. Neither takes the
-//! pointer: what is under them does (the Transition tab's places for it).
+//! bar numbers stand on the Transition tab's panel. They are painted in the
+//! dress of the theme in force ([`Pen`]: its grounds, inks and accent, the
+//! playhead's too), painted afresh when it changes ([`Lanes::show`]).
+//! Neither takes the pointer: what is under them does (the Transition
+//! tab's places for it).
 
 mod gpu;
 mod keys;
@@ -44,17 +47,10 @@ use iced::{Element, Length, Rectangle, Size, Theme, Widget as _};
 use super::big_text::{Face, Faces};
 use super::look;
 use super::pixels::PixelRect;
-use crate::view::palette;
+use crate::theme::Ui;
 use paint::Melodies;
 use tiles::Strip;
 
-/// A waveform lane's ground: a card's ([`look::RAISED`]), on the panel
-/// the Transition tab is on.
-const GROUND: [u8; 3] = [0x1f, 0x1f, 0x27];
-/// The bar numbers' ground: that panel's ([`look::SURFACE`]).
-const RULER: [u8; 3] = [0x17, 0x17, 0x1d];
-/// The window's ground.
-const BASE: [u8; 3] = palette::BG;
 /// The bar numbers' face: Nunito, semi-bold, as the interface's figures.
 const NUMBERS: Face = Face::Words(600);
 /// The cells' font size at a scale factor of 1, in pixels.
@@ -120,11 +116,52 @@ pub struct LaneSpots {
 }
 
 /// What the lanes are painted with: the faces of the words and the bar
-/// numbers, the melodies the lanes last drew, the sizes.
+/// numbers, the melodies the lanes last drew, the sizes, and the dress
+/// (every colour of the look the lanes take is read from it).
 pub(super) struct Pen {
     faces: Faces,
     melodies: Melodies,
     metrics: Metrics,
+    ui: &'static Ui,
+}
+
+impl Pen {
+    /// A waveform lane's ground: a card's, raised on the panel the
+    /// Transition tab is on.
+    fn ground(&self) -> [u8; 3] {
+        look::bytes(self.ui.raised)
+    }
+
+    /// The bar numbers' ground: that panel's.
+    fn ruler(&self) -> [u8; 3] {
+        look::bytes(self.ui.panel)
+    }
+
+    /// The window's ground (round the cards, and the dark edge of what is
+    /// drawn over a lane).
+    fn base(&self) -> [u8; 3] {
+        look::bytes(self.ui.ground)
+    }
+
+    /// The accent: the playhead, the cursor, a word heard.
+    fn accent(&self) -> [u8; 3] {
+        look::bytes(self.ui.accent)
+    }
+
+    /// The ink: a word to sing, the bars' lines.
+    fn ink(&self) -> [u8; 3] {
+        look::bytes(self.ui.ink)
+    }
+
+    /// The dim ink: a bar's number.
+    fn dim(&self) -> [u8; 3] {
+        look::bytes(self.ui.dim_ink)
+    }
+
+    /// The faint ink: the bar numbers' hairlines.
+    fn faint(&self) -> [u8; 3] {
+        look::bytes(self.ui.faint_ink)
+    }
 }
 
 /// What a lane's primitive takes on the GPU: its last frame, the tiles
@@ -178,6 +215,7 @@ impl Default for Lanes {
                     cell: (1, 1),
                     font_px: BASE_FONT_PX as f32,
                 },
+                ui: &Ui::PLAIN,
             },
             strips: Vec::new(),
             shared: Arc::new(Mutex::new(Shared {
@@ -207,12 +245,16 @@ impl Lanes {
     }
 
     /// The lanes a frame shows (`spots`), in a window of `scale` pixels a
-    /// point, shown on the GPU (`gpu`) or by the processor: each kept
-    /// where only its marks changed, made afresh where it did.
-    pub fn show(&mut self, spots: LaneSpots, scale: f32, gpu: bool) {
-        if spots.metrics != self.pen.metrics || gpu != self.gpu {
+    /// point, shown on the GPU (`gpu`) or by the processor, in the dress
+    /// `ui` (the theme's in force): each kept where only its marks changed,
+    /// made afresh where it did, all of them where the dress did (compared
+    /// by value).
+    pub fn show(&mut self, spots: LaneSpots, scale: f32, gpu: bool, ui: &'static Ui) {
+        let dressed = *self.pen.ui == *ui;
+        if spots.metrics != self.pen.metrics || gpu != self.gpu || !dressed {
             self.strips.clear();
             self.pen.metrics = spots.metrics;
+            self.pen.ui = ui;
             self.gpu = gpu;
         }
         self.scale = scale;
@@ -257,7 +299,8 @@ impl Lanes {
                 let image = kept.unwrap_or_else(|| {
                     let r = if s.is_wave() { radius } else { 0.0 };
                     let (w, h) = (f.rect.2 as u32, f.rect.3 as u32);
-                    (stand, image::Handle::from_rgba(w, h, composite(s, f, r)))
+                    let pixels = composite(s, f, r, self.pen.base());
+                    (stand, image::Handle::from_rgba(w, h, pixels))
                 });
                 self.images.push(image);
             }
@@ -302,6 +345,11 @@ impl Lanes {
         &self.stands
     }
 
+    /// The playhead's colour: the accent of the dress they are painted in.
+    pub fn head(&self) -> [u8; 3] {
+        self.pen.accent()
+    }
+
     /// A card's corners' radius, in pixels.
     fn radius(&self) -> f32 {
         look::radius::PANEL * self.scale
@@ -312,8 +360,8 @@ impl Lanes {
     /// pixels: `0x00RRGGBB` words row by row, for the tests and the
     /// examples (the GPU's frame, [`Offscreen::show`], is the same).
     pub fn picture(&self, width: usize, height: usize) -> Vec<u32> {
-        let mut out = vec![crate::gui::pixels::pack(BASE); width * height];
-        let accent = crate::gui::pixels::pack(palette::ACCENT);
+        let mut out = vec![crate::gui::pixels::pack(self.pen.base()); width * height];
+        let accent = crate::gui::pixels::pack(self.head());
         for ((&(x0, y0, w, h), (_, handle)), head) in
             self.places.iter().zip(&self.images).zip(&self.heads)
         {
@@ -392,13 +440,13 @@ impl Lanes {
 type Stand = (PixelRect, i64);
 
 /// A lane's frame as the processor shows it: its tiles from its column
-/// (whole columns: the share of the next is the GPU's), its corners
-/// rounded to `radius` pixels (clear beyond); the playhead is drawn over it
-/// apart. Its RGBA bytes, straight.
-fn composite(strip: &Strip, frame: &LaneFrame, radius: f32) -> Vec<u8> {
+/// (whole columns: the share of the next is the GPU's; `base` where it has
+/// none), its corners rounded to `radius` pixels (clear beyond); the
+/// playhead is drawn over it apart. Its RGBA bytes, straight.
+fn composite(strip: &Strip, frame: &LaneFrame, radius: f32, base: [u8; 3]) -> Vec<u8> {
     let (_, _, w, h) = frame.rect;
     let mut out = vec![0u8; w * h * 4];
-    let ground = crate::gui::pixels::pack(BASE);
+    let ground = crate::gui::pixels::pack(base);
     // The runs of columns from one tile: where in the lane, the tile, and
     // its first column in it.
     let mut runs = Vec::new();
@@ -514,7 +562,9 @@ impl<M> Widget<M, Theme, iced::Renderer> for LaneView<'_, M> {
             );
         }
         // The playheads over the images (a layer of their own: iced draws
-        // its quads under its images).
+        // its quads under its images), in the lanes' accent.
+        let [r, g, b] = lanes.head();
+        let accent = iced::Color::from_rgb8(r, g, b);
         renderer.with_layer(*viewport, |renderer| {
             for (place, head) in self.places.iter().zip(&lanes.heads) {
                 let Some((x, width)) = *head else {
@@ -530,7 +580,7 @@ impl<M> Widget<M, Theme, iced::Renderer> for LaneView<'_, M> {
                         bounds,
                         ..renderer::Quad::default()
                     },
-                    look::ACCENT,
+                    accent,
                 );
             }
         });
@@ -540,15 +590,6 @@ impl<M> Widget<M, Theme, iced::Renderer> for LaneView<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The lanes' grounds are the look's: the cards raised, the bar
-    /// numbers on the panel's, over the window's.
-    #[test]
-    fn the_lanes_stand_on_the_looks_grounds() {
-        assert_eq!(GROUND, look::bytes(look::RAISED));
-        assert_eq!(RULER, look::bytes(look::SURFACE));
-        assert_eq!(BASE, look::bytes(look::BG));
-    }
 
     /// A card's corners are clear beyond their radius and covered inside;
     /// its edges between them covered whole.

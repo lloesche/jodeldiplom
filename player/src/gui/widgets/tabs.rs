@@ -1,9 +1,10 @@
 //! Tabs as a segmented control ([`tabs`]): the tabs' names side by side
-//! on a pill-shaped track, the one shown on a pill in the accent that
-//! slides to the next one shown (over [`look::motion::PANEL`]); a tab can
-//! carry a count beside its name (on a small pill of its own). The names
-//! take the colour of what is under them as the pill slides; the one
-//! under the pointer lights up.
+//! on a pill-shaped track of felt, the one shown on a raised pill of the
+//! accent's felt ([`super::plate`]) that slides to the next one shown
+//! (over [`look::motion::PANEL`]); a tab can carry a count beside its name
+//! (on a small pill of its own). The names take the colour of what is
+//! under them as the pill slides; the one under the pointer lights up on
+//! a pill of raised felt.
 
 use std::time::Instant;
 
@@ -14,10 +15,11 @@ use iced::advanced::{mouse, Renderer as _, Shell};
 use iced::animation::Easing;
 use iced::widget::text;
 use iced::{
-    window, Animation, Background, Border, Color, Element, Event, Length, Rectangle, Renderer,
-    Size, Theme, Vector, Widget as _,
+    window, Animation, Background, Border, Element, Event, Length, Rectangle, Renderer, Size,
+    Theme, Vector, Widget as _,
 };
 
+use super::plate::Plate;
 use crate::gui::look::{self, radius, size};
 use crate::gui::style::mix;
 
@@ -28,7 +30,7 @@ const GAP: f32 = 6.0;
 /// Each side of a count, on its pill.
 const COUNT_PAD: f32 = 5.0;
 /// The accent's pill inside the track's edge.
-const INSET: f32 = 2.0;
+const INSET: f32 = 3.0;
 
 /// One tab: its name, a count beside it, and what pressing it sends.
 pub struct Tab<Message> {
@@ -59,7 +61,7 @@ pub fn tabs<'a, Message: Clone + 'a>(
         parts.push(
             text(tab.label)
                 .size(name_size)
-                .font(look::font::label())
+                .font(look::font::control())
                 .wrapping(text::Wrapping::None)
                 .boxed(),
         );
@@ -277,33 +279,27 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Tabs<'a, Mess
     ) {
         let bounds = layout.bounds();
         let state = tree.state.downcast_ref::<State>();
-        let pill = |from: f32, to: f32, inset: f32, edge: Color| Quad {
-            bounds: Rectangle {
-                x: bounds.x + from + inset,
-                y: bounds.y + inset,
-                width: (to - from - 2.0 * inset).max(0.0),
-                height: (bounds.height - 2.0 * inset).max(0.0),
-            },
-            border: Border {
-                color: edge,
-                width: if edge.a > 0.0 { look::line::EDGE } else { 0.0 },
-                radius: radius::PILL.into(),
-            },
-            ..Quad::default()
+        let span = |from: f32, to: f32, inset: f32| Rectangle {
+            x: bounds.x + from + inset,
+            y: bounds.y + inset,
+            width: (to - from - 2.0 * inset).max(0.0),
+            height: (bounds.height - 2.0 * inset).max(0.0),
         };
-        // The track, then the accent's pill where it is.
-        renderer.fill_quad(
-            pill(0.0, bounds.width, 0.0, look::EDGE),
-            Background::Color(look::BG),
-        );
+        // The track (felt, edged in thread), the tab under the pointer on
+        // raised felt, then the accent's felt pill where it is.
+        Plate::felt(span(0.0, bounds.width, 0.0), radius::PILL, look::panel())
+            .edge(look::thread())
+            .draw(renderer);
         let (from, to) = Self::pill(&state.spans, state.pill.interpolate(state.now));
-        renderer.fill_quad(
-            pill(from, to, INSET, Color::TRANSPARENT),
-            Background::Color(look::ACCENT),
-        );
         let over = cursor
             .position_over(bounds)
             .and_then(|at| Self::at(&state.spans, at.x - bounds.x));
+        if let Some(s) = over.and_then(|i| state.spans.get(i)) {
+            Plate::felt(span(s.from, s.to, INSET), radius::PILL, look::raised()).draw(renderer);
+        }
+        Plate::felt(span(from, to, INSET), radius::PILL, look::accent())
+            .height(0.5)
+            .draw(renderer);
         let mut parts = self.parts.iter().zip(layout.iter(&tree.children));
         for (i, span) in state.spans.iter().enumerate() {
             // How much of the tab the pill covers: its names take the
@@ -312,11 +308,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Tabs<'a, Mess
                 / (span.to - span.from).max(1.0))
             .clamp(0.0, 1.0);
             let rest = if over == Some(i) {
-                look::TEXT
+                look::ink()
             } else {
-                look::TEXT_DIM
+                look::dim_ink()
             };
-            let ink = mix(rest, look::ACCENT_INK, covered);
+            let ink = mix(rest, look::accent_ink(), covered);
             let style = renderer::Style { text_color: ink };
             if let Some((name, (at, part))) = parts.next() {
                 name.draw(part, renderer, theme, &style, at, cursor, viewport);

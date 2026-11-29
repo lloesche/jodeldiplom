@@ -1,5 +1,6 @@
 //! The shared widgets every native screen is built from, in the look of
-//! [`super::look`]: buttons, surfaces, the progress bar, the track (a
+//! [`super::look`]: buttons, surfaces (a raised piece of felt or clay
+//! drawn as a [`plate`]), the progress bar, the track (a
 //! seek bar's or a slider's), the spectrum, the icons, the covers, a
 //! list's rows and the tabs; a card's items that take a click and
 //! segmented controls, switches and checks, a value that opens a list
@@ -23,6 +24,7 @@ pub mod item;
 pub mod link;
 pub mod panel;
 pub mod piano;
+pub mod plate;
 pub mod progress;
 pub mod reveal;
 pub mod rows;
@@ -41,7 +43,7 @@ pub use hints::hints;
 pub use icons::{icon, Icon};
 pub use item::{item, segment, segmented};
 pub use link::link;
-pub use panel::{badge, card, key, lit_tag, named_tag, note, panel, tag};
+pub use panel::{badge, card, key, lit_tag, named_tag, note, panel, tag, title};
 pub use piano::piano;
 pub use progress::progress;
 pub use reveal::Reveal;

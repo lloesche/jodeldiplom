@@ -30,6 +30,8 @@
 //! `--real-devices` lists this machine's output devices in the settings
 //! shot (nothing is opened or played); otherwise a made-up list is shown.
 //! `--only NAME`: only the shots whose names start with `NAME`.
+//! `--theme NAME`: every screen in that karaoke theme (its menus' dress:
+//! [`jodeldiplom::theme::Theme::ui`]), Classic otherwise.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -187,8 +189,13 @@ fn write_png(path: &Path, image: &image::RgbaImage) {
 /// The setup screen under way (a download stalled part-way, its speed
 /// known), stopped (offline), and as every start shows it first (the
 /// files looked for, the player's own start to come), as `gui-setup*.png`
-/// with the screen's outline as `gui-setup*.txt`.
-fn setup_shots(headless: &mut Headless, out: &Path, scratch: &Path) {
+/// with the screen's outline as `gui-setup*.txt`, in `theme`.
+fn setup_shots(
+    headless: &mut Headless,
+    out: &Path,
+    scratch: &Path,
+    theme: &'static jodeldiplom::theme::Theme,
+) {
     use jodeldiplom::view::setup::Screen;
     use setup_web::{start, when, Web};
     let id = window::Id::unique();
@@ -200,13 +207,14 @@ fn setup_shots(headless: &mut Headless, out: &Path, scratch: &Path) {
     for (name, web) in [("setup", stalls), ("setup-failed", Web::Offline)] {
         let (setup, _made) = start(web, &scratch.join(name));
         when(&setup, |s| s.rate.is_some() || s.failure.is_some());
-        screens.push((name, Gui::headless_setup(setup)));
+        screens.push((name, Gui::headless_setup(setup, theme)));
     }
     // The start: the files still looked for while it is taken (the
     // manifest waits until these shots are done).
     let (_found, finding) = std::sync::mpsc::channel::<()>();
     let mut options = AppOptions::new(scratch.to_path_buf());
     options.output = Output::Null(SimClock::Realtime);
+    options.config.karaoke_theme = theme;
     let manifest = move || {
         let _ = finding.recv();
         Vec::new()
@@ -537,13 +545,18 @@ fn main() {
         .position(|a| a == "--only")
         .map(|i| rest.get(i + 1).cloned().expect("--only NAME"));
     let wanted = |name: &str| only.as_ref().is_none_or(|o| name.starts_with(o.as_str()));
+    let theme = rest.iter().position(|a| a == "--theme").map(|i| {
+        let name = rest.get(i + 1).expect("--theme NAME");
+        jodeldiplom::theme::Theme::named(name).expect("a theme's name")
+    });
+    let theme = theme.unwrap_or_default();
     std::fs::create_dir_all(&out).unwrap();
     jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
     let mut headless = Headless::new();
     println!("drawn by {}", headless.name());
     let scratch = jodel_testkit::TempDir::new("shots-setup");
     if wanted("setup") {
-        setup_shots(&mut headless, &out, &scratch);
+        setup_shots(&mut headless, &out, &scratch, theme);
     }
 
     let tree = common::music_tree("shots");
@@ -581,6 +594,7 @@ fn main() {
     assert!(playing, "the track did not start");
     let mut state = app.state.clone();
     state.message = None;
+    state.config.karaoke_theme = theme;
     let screens: Vec<(&str, State)> = {
         let mut queue = state.clone();
         queue.side = Side::Queue;

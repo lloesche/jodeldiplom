@@ -78,14 +78,15 @@ fn window_icon(size: u32) -> Option<iced::window::Icon> {
 }
 
 /// What iced runs with: the fonts its widgets draw with (the player's
-/// own: Nunito for the native look's text, [`look::font`]), and the one
-/// they draw in unless they say.
+/// own: Nunito and Fredoka for the native look's text, [`look::font`]),
+/// and the one they draw in unless they say.
 pub fn iced_settings() -> iced::Settings {
     let fonts = [
         Some(fonts::main_font()),
         fonts::emoji_font(),
         fonts::lyrics_font(),
         fonts::words_font(),
+        fonts::display_font(),
     ];
     iced::Settings {
         fonts: fonts.into_iter().flatten().map(Into::into).collect(),

@@ -20,9 +20,9 @@ const CHECK: f32 = 18.0;
 /// (`usable` false).
 pub fn switch<'a, Message: 'a>(on: bool, usable: bool) -> Element<'a, Message> {
     let (track, knob) = match (on, usable) {
-        (true, _) => (look::ACCENT, look::ACCENT_INK),
-        (false, true) => (look::EDGE, look::TEXT_DIM),
-        (false, false) => (look::RAISED, look::TEXT_FAINT),
+        (true, _) => (look::accent(), look::accent_ink()),
+        (false, true) => (look::thread(), look::dim_ink()),
+        (false, false) => (look::raised(), look::faint_ink()),
     };
     let knob = container(space())
         .width(KNOB)
@@ -47,14 +47,17 @@ pub fn check<'a, Message: 'a>(on: bool, round_: bool) -> Element<'a, Message> {
         (true, true) => container(space())
             .width(8.0)
             .height(8.0)
-            .style(|_| round(look::ACCENT_INK, Color::TRANSPARENT, radius::PILL))
+            .style(|_| round(look::accent_ink(), Color::TRANSPARENT, radius::PILL))
             .boxed(),
-        (true, false) => icon(Icon::Check).size(14.0).color(look::ACCENT_INK).boxed(),
+        (true, false) => icon(Icon::Check)
+            .size(14.0)
+            .color(look::accent_ink())
+            .boxed(),
     };
     let (fill, edge) = if on {
-        (look::ACCENT, Color::TRANSPARENT)
+        (look::accent(), Color::TRANSPARENT)
     } else {
-        (Color::TRANSPARENT, look::TEXT_FAINT)
+        (Color::TRANSPARENT, look::faint_ink())
     };
     container(mark)
         .center_x(Length::Fixed(CHECK))

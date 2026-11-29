@@ -26,9 +26,9 @@ pub(super) fn paint(
     // read at a glance.
     let size = (look::size::TITLE * scale).round();
     let gap = (look::space::XS * scale).round() as f64;
-    let dim = look::bytes(look::TEXT_DIM);
-    let faint = look::bytes(look::TEXT_FAINT);
-    target.sub((x0, y0, w, h)).fill(super::RULER);
+    let (dim, faint) = (pen.dim(), pen.faint());
+    let accent = pen.accent();
+    target.sub((x0, y0, w, h)).fill(pen.ruler());
     let column = |t: f64| cols.of(t) as f64;
     let big = pen.faces.get(super::NUMBERS);
     let marks: Vec<f64> = [plot.cue, plot.cursor]
@@ -99,8 +99,7 @@ pub(super) fn paint(
         );
     }
     if let Some(x) = plot.cursor.map(column) {
-        let c = look::bytes(look::ACCENT);
-        shape(&mut px, x + line as f64 / 2.0, mark, Shape::Down, c);
+        shape(&mut px, x + line as f64 / 2.0, mark, Shape::Down, accent);
     }
 }
 

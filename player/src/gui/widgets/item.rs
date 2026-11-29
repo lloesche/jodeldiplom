@@ -79,9 +79,9 @@ pub fn segmented<'a, Message: Clone + 'a>(
     container(row.align_y(Alignment::Center))
         .padding(2.0)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: radius::PILL.into(),
             },
@@ -147,29 +147,35 @@ fn paint(kind: Kind, hover: f32, selected: bool, pressed: bool) -> Paint {
     let clear = Color::TRANSPARENT;
     let (rest, over) = match (kind, selected) {
         (Kind::Row, false) => (
-            (look::alpha(look::RAISED, 0.0), look::TEXT),
-            (look::RAISED, look::TEXT),
+            (look::alpha(look::raised(), 0.0), look::ink()),
+            (look::raised(), look::ink()),
         ),
         (Kind::Row, true) => (
-            (look::SELECTED, look::TEXT),
-            (mix(look::SELECTED, look::TEXT, 0.04), look::TEXT),
+            (look::selection(), look::ink()),
+            (mix(look::selection(), look::ink(), 0.04), look::ink()),
         ),
         (Kind::Segment, false) => (
-            (look::alpha(look::RAISED, 0.0), look::TEXT_DIM),
-            (look::RAISED, look::TEXT),
+            (look::alpha(look::raised(), 0.0), look::dim_ink()),
+            (look::raised(), look::ink()),
         ),
         (Kind::Segment, true) => (
-            (look::tint(look::ACCENT, look::BG, 0.16), look::ACCENT),
-            (look::tint(look::ACCENT, look::BG, 0.16), look::ACCENT),
+            (
+                look::tint(look::accent(), look::ground(), 0.16),
+                look::accent(),
+            ),
+            (
+                look::tint(look::accent(), look::ground(), 0.16),
+                look::accent(),
+            ),
         ),
     };
     let t = hover.clamp(0.0, 1.0);
     let mut fill = mix(rest.0, over.0, t);
     if pressed {
-        fill = mix(look::RAISED, look::BG, 0.5);
+        fill = mix(look::raised(), look::ground(), 0.5);
     }
     let edge = match (kind, selected) {
-        (Kind::Segment, true) => look::tint(look::ACCENT, look::BG, 0.4),
+        (Kind::Segment, true) => look::tint(look::accent(), look::ground(), 0.4),
         _ => clear,
     };
     Paint {
@@ -377,7 +383,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Item<'a, Mess
                     },
                     ..Quad::default()
                 },
-                Background::Color(look::ACCENT),
+                Background::Color(look::accent()),
             );
         }
         let (content_layout, content_tree) =

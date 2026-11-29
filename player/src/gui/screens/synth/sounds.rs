@@ -29,7 +29,7 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
                 text(moment.name().to_uppercase())
                     .size(size::CAPTION)
                     .font(look::font::label())
-                    .color(look::TEXT_FAINT),
+                    .color(look::faint_ink()),
             )
             .padding(Padding {
                 top: if i == 0 { space::XS } else { space::M },
@@ -44,8 +44,8 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
                 widgets::badge(
                     Space::new(),
                     6.0,
-                    look::ACCENT,
-                    look::alpha(look::ACCENT, 0.0),
+                    look::accent(),
+                    look::alpha(look::accent(), 0.0),
                 )
                 .boxed()
             } else {
@@ -54,9 +54,9 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
             let name = text(s.name)
                 .size(size::BODY)
                 .color(if s.selected {
-                    look::TEXT
+                    look::ink()
                 } else {
-                    look::TEXT_DIM
+                    look::dim_ink()
                 })
                 .wrapping(text::Wrapping::None)
                 .width(Fill);

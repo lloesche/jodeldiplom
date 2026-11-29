@@ -45,14 +45,11 @@ fn text_of<'a>(state: &State) -> Element<'a, Message> {
     let info = Info::of(state);
     let Some(track) = info.track else {
         return column![
-            text(NOTHING)
-                .size(size::TITLE)
-                .font(look::font::title())
-                .color(look::TEXT_DIM),
+            widgets::title(NOTHING, size::TITLE, look::dim_ink()),
             text(info::nothing_hint())
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(look::TEXT_FAINT),
+                .color(look::faint_ink()),
         ]
         .spacing(space::XS)
         .boxed();
@@ -63,16 +60,16 @@ fn text_of<'a>(state: &State) -> Element<'a, Message> {
         Op::GoTrack,
         size::TITLE,
         title,
-        look::TEXT
+        look::ink()
     )]
     .spacing(space::XS / 2.0);
     if let Some(artist) = track.artist {
         let font = look::font::label();
-        parts = parts.push(link(artist, Op::GoArtist, size::BODY, font, look::TEXT));
+        parts = parts.push(link(artist, Op::GoArtist, size::BODY, font, look::ink()));
     }
     if let Some(album) = track.album {
         let font = look::font::body();
-        parts = parts.push(link(album, Op::GoAlbum, size::BODY, font, look::TEXT_DIM));
+        parts = parts.push(link(album, Op::GoAlbum, size::BODY, font, look::dim_ink()));
     }
     let (status, way): (Vec<&Tag>, Vec<&Tag>) =
         track.tags.iter().partition(|t| t.kind == TagKind::Status);
@@ -92,7 +89,7 @@ fn text_of<'a>(state: &State) -> Element<'a, Message> {
                 text(tempo)
                     .size(size::LABEL)
                     .font(look::font::numbers())
-                    .color(look::TEXT_DIM)
+                    .color(look::dim_ink())
                     .wrapping(Wrapping::None)
                     .ellipsis(Ellipsis::End),
             ]
@@ -125,7 +122,7 @@ fn tone(kind: TagKind) -> Color {
     match kind {
         TagKind::Source => look::SOURCE,
         TagKind::Warn => look::WARN,
-        TagKind::Status | TagKind::Detail | TagKind::Device => look::TEXT_DIM,
+        TagKind::Status | TagKind::Detail | TagKind::Device => look::dim_ink(),
     }
 }
 
@@ -135,8 +132,8 @@ fn step<'a>(tag: &Tag) -> Element<'a, Message> {
     let shown: Element<'a, Message> = if tag.kind == TagKind::Device {
         // Brighter than the others, and lit under the pointer: its click
         // opens the device's setting.
-        let lit = widgets::tag(tag.text.clone(), look::TEXT);
-        mouse_area(hover(widgets::tag(tag.text.clone(), look::TEXT), lit))
+        let lit = widgets::tag(tag.text.clone(), look::ink());
+        mouse_area(hover(widgets::tag(tag.text.clone(), look::ink()), lit))
             .on_press(Message::Act(Action::OpenSettings(SettingsRow::Device)))
             .interaction(mouse::Interaction::Pointer)
             .boxed()
@@ -157,14 +154,14 @@ fn arrow<'a>() -> Element<'a, Message> {
     text("→")
         .size(size::CAPTION)
         .font(look::font::body())
-        .color(look::TEXT_FAINT)
+        .color(look::faint_ink())
         .boxed()
 }
 
 /// The metronome's colour now: lit on each beat (in the accent on a
 /// bar's first), fading back to dim.
 fn pulse(state: &State, play: PlayState) -> Color {
-    let dim = look::TEXT_FAINT;
+    let dim = look::faint_ink();
     if play != PlayState::Playing {
         return dim;
     }
@@ -172,9 +169,9 @@ fn pulse(state: &State, play: PlayState) -> Color {
     match info::pulse(state, heard) {
         Some(beat) => {
             let lit = if beat.downbeat {
-                look::ACCENT
+                look::accent()
             } else {
-                look::TEXT
+                look::ink()
             };
             mix(dim, lit, beat.lit)
         }
@@ -190,7 +187,7 @@ pub fn summary<'a>(state: &State) -> Element<'a, Message> {
         None => text(NOTHING)
             .size(size::BODY)
             .font(look::font::body())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .boxed(),
         Some(track) => {
             let icon = match track.play {
@@ -206,7 +203,7 @@ pub fn summary<'a>(state: &State) -> Element<'a, Message> {
             let first = text(first)
                 .size(size::BODY)
                 .font(look::font::label())
-                .color(look::TEXT)
+                .color(look::ink())
                 .wrapping(Wrapping::None)
                 .ellipsis(Ellipsis::End);
             // The status light apart, the way as the signal path says it;
@@ -220,9 +217,9 @@ pub fn summary<'a>(state: &State) -> Element<'a, Message> {
                     Some(TagKind::Status) => "  ",
                     Some(_) => ", ",
                 };
-                second.push(span::<()>(gap).color(look::TEXT_FAINT));
+                second.push(span::<()>(gap).color(look::faint_ink()));
                 let color = match tag.kind {
-                    TagKind::Device => look::TEXT,
+                    TagKind::Device => look::ink(),
                     kind => tone(kind),
                 };
                 second.push(span(tag.text.clone()).color(color));
@@ -234,7 +231,7 @@ pub fn summary<'a>(state: &State) -> Element<'a, Message> {
             // The second line under the title, past the play state's icon.
             column![
                 row![
-                    widgets::icon(icon).size(SUMMARY_ICON).color(look::ACCENT),
+                    widgets::icon(icon).size(SUMMARY_ICON).color(look::accent()),
                     first
                 ]
                 .spacing(space::S)

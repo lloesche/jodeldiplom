@@ -81,14 +81,14 @@ fn fitting<T>(
 /// A fact as a chip (a hint as words alone).
 fn fact<'a>(fact: &Fact) -> Element<'a, Message> {
     let tone = match fact.tone {
-        Tone::Chip => look::TEXT_DIM,
-        Tone::Lit => return widgets::lit_tag(fact.text.clone(), look::ACCENT),
+        Tone::Chip => look::dim_ink(),
+        Tone::Lit => return widgets::lit_tag(fact.text.clone(), look::accent()),
         Tone::Warn => look::WARN,
         Tone::Hint => {
             return text(fact.text.clone())
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .wrapping(text::Wrapping::None)
                 .boxed()
         }
@@ -105,7 +105,7 @@ pub(super) fn header<'a>(h: &Header, width: f32) -> Element<'a, Message> {
     let mark: Element<'a, Message> = if h.focused {
         container(Space::new().width(MARK).height(14.0))
             .style(|_| container::Style {
-                background: Some(Background::Color(look::ACCENT)),
+                background: Some(Background::Color(look::accent())),
                 border: Border {
                     radius: radius::PILL.into(),
                     ..Border::default()
@@ -120,9 +120,9 @@ pub(super) fn header<'a>(h: &Header, width: f32) -> Element<'a, Message> {
         .size(size::LABEL)
         .font(look::font::label())
         .color(if h.focused {
-            look::ACCENT
+            look::accent()
         } else {
-            look::TEXT_DIM
+            look::dim_ink()
         })
         .wrapping(text::Wrapping::None)
         .width(NAME);
@@ -130,11 +130,11 @@ pub(super) fn header<'a>(h: &Header, width: f32) -> Element<'a, Message> {
         Ok(title) => text(title.clone())
             .size(size::BODY)
             .font(look::font::label())
-            .color(look::TEXT),
+            .color(look::ink()),
         Err(what) => text(*what)
             .size(size::BODY)
             .font(look::font::body())
-            .color(look::TEXT_FAINT),
+            .color(look::faint_ink()),
     }
     .wrapping(text::Wrapping::None)
     .ellipsis(text::Ellipsis::End)
@@ -164,18 +164,18 @@ pub(super) fn footer<'a>(state: &State, width: f32) -> Element<'a, Message> {
     let f = Footer::of(state);
     let lead: Element<'a, Message> = if f.editing {
         row![
-            widgets::lit_tag("editing", look::ACCENT),
+            widgets::lit_tag("editing", look::accent()),
             text(f.zoom.clone())
                 .size(size::LABEL)
                 .font(look::font::label())
-                .color(look::TEXT)
+                .color(look::ink())
                 .wrapping(text::Wrapping::None)
         ]
         .spacing(space::S)
         .align_y(Alignment::Center)
         .boxed()
     } else {
-        widgets::tag(f.zoom.clone(), look::TEXT_DIM)
+        widgets::tag(f.zoom.clone(), look::dim_ink())
     };
     let (key, what) = fit_lyrics();
     let fit = widgets::secondary(what)

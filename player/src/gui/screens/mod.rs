@@ -56,8 +56,8 @@ pub mod transition;
 
 /// What the window has to show.
 pub(super) enum Shown<'a> {
-    /// The setup screen, where setup stands.
-    Setup(crate::setup::Status),
+    /// The setup screen, where setup stands, in a theme.
+    Setup(crate::setup::Status, &'static crate::theme::Theme),
     /// The player's state (`None`: no player yet, or no longer).
     Player(Option<&'a State>),
 }
@@ -79,13 +79,19 @@ pub(super) struct Parts<'a> {
     pub scale: f32,
 }
 
-/// The window's content for what is `shown`.
+/// The window's content for what is `shown`, in the dress of its theme
+/// ([`look::wear`]: the player's theme in force, the setup screen's; with
+/// no player, the dress worn last).
 pub(super) fn view<'a>(shown: Shown<'a>, parts: &Parts<'a>) -> Element<'a, Message> {
     let state = match shown {
-        Shown::Setup(status) => return setup::view(&status),
+        Shown::Setup(status, theme) => {
+            look::wear(theme);
+            return setup::view(&status);
+        }
         Shown::Player(Some(state)) => state,
         Shown::Player(None) => return ground(space().boxed()),
     };
+    look::wear(state.theme());
     let screen = match state.screen {
         Screen::NowPlaying => now::view(state, parts.covers),
         Screen::Settings => page(state, settings::view(state), parts),
@@ -104,7 +110,7 @@ fn ground(content: Element<'_, Message>) -> Element<'_, Message> {
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             ..container::Style::default()
         })
         .boxed()

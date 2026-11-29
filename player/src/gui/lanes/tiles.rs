@@ -139,6 +139,9 @@ pub struct LaneFrame {
     /// The playhead's left edge across it, in pixels (fractional), and its
     /// width, where it shows.
     pub playhead: Option<(f32, usize)>,
+    /// The playhead's colour (the accent of the dress the lane is painted
+    /// in).
+    pub head: [u8; 3],
     /// Tiles painted since the last frame, to send over (or, where the
     /// processor shows them, kept already): slot and pixels (`TILE` ×
     /// `rect.3`, rows of `0x00RRGGBB`).
@@ -327,6 +330,7 @@ impl Strip {
             offset,
             frac,
             playhead,
+            head: pen.accent(),
             uploads,
             fresh,
         }
@@ -395,9 +399,9 @@ pub(super) fn paint_tile(pen: &mut Pen, part: &Part, px: f64, tile: i64, h: usiz
         n0: tile * TILE as i64,
     };
     let ground = if part.is_wave() {
-        super::GROUND
+        pen.ground()
     } else {
-        super::RULER
+        pen.ruler()
     };
     let mut pixels = vec![pack(ground); TILE * h];
     let mut target = Target {

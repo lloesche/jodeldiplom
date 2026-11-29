@@ -43,8 +43,9 @@ pub struct BuiltIn {
     pub lyrics: Option<&'static [u8]>,
     /// Nunito (of variable weight), Karaoke mode's words.
     pub words: Option<&'static [u8]>,
-    /// Fredoka (of variable weight), Karaoke mode's shouts and numbers.
-    pub shout: Option<&'static [u8]>,
+    /// Fredoka (of variable weight), the display face: Karaoke mode's
+    /// shouts and numbers, the native look's titles, buttons and tabs.
+    pub display: Option<&'static [u8]>,
     /// M PLUS Rounded 1c ExtraBold, Karaoke mode's Japanese.
     pub rounded: Option<&'static [u8]>,
 }
@@ -60,7 +61,7 @@ pub fn use_fonts(fonts: BuiltIn) {
         emoji: fonts.emoji.filter(parses),
         lyrics: fonts.lyrics.filter(parses),
         words: fonts.words.filter(parses),
-        shout: fonts.shout.filter(parses),
+        display: fonts.display.filter(parses),
         rounded: fonts.rounded.filter(parses),
     });
 }
@@ -78,10 +79,10 @@ pub fn words_font() -> Option<&'static [u8]> {
     built_in().words
 }
 
-/// Karaoke mode's shouts' and numbers' font, the built-in Fredoka; `None`
-/// without it.
-pub fn shout_font() -> Option<&'static [u8]> {
-    built_in().shout
+/// The display face, the built-in Fredoka: Karaoke mode's shouts and
+/// numbers, the native look's titles, buttons and tabs; `None` without it.
+pub fn display_font() -> Option<&'static [u8]> {
+    built_in().display
 }
 
 /// The font Karaoke mode's faces fall back on for Japanese, the built-in

@@ -1303,8 +1303,16 @@ really found, as its workers tell it: never a progress they did not tell.
   (chosen from the same list, opened from its value in the tab's header,
   floating over the tab, the keys its while it is open, as the settings';
   it closes as one is chosen, on `esc` or as the tab is left), never
-  changing the game's.
+  changing the game's. The menus wear the theme in force too (every
+  screen in iced's widgets, the setup screen in the theme the settings
+  name): its felt and clay, its inks and threads (Halloween's purple-black
+  felt and pumpkin clay), the Transition and Karaoke tabs' lanes painted
+  afresh in it (their grounds, words, cursor and playhead); every theme's
+  inks stay legible on its felts.
   - `the_karaoke_theme_is_chosen_from_a_list_and_saved`
+  - `the_menus_wear_the_theme_in_force` (gui), `the_lanes_wear_the_theme_in_force`
+    (gui), `the_canvases_repaint_when_the_theme_changes` (gui),
+    `every_themes_menus_are_legible` (`theme`)
   - `a_theme_saved_under_its_old_name_reads_as_it` (`config`)
   - `a_patch_kept_under_its_theme_s_old_name_is_found_as_its`
     (`store::patches`)

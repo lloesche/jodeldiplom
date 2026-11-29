@@ -77,11 +77,11 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
             text(NO_STAGE)
                 .size(size::BODY)
                 .font(look::font::body())
-                .color(look::TEXT_DIM),
+                .color(look::dim_ink()),
         )
         .center(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             ..container::Style::default()
         })
         .boxed()
@@ -112,7 +112,7 @@ fn bar<'a>(state: &State, shown: f32) -> Element<'a, Message> {
     // eight stops: seven over the rise, the last at the bottom).
     let band = |t: f32| {
         let eased = t * t * (3.0 - 2.0 * t);
-        look::alpha(look::RAISED, BAND * eased * shown)
+        look::alpha(look::raised(), BAND * eased * shown)
     };
     let gradient = (0..7u8).fold(Linear::new(PI), |g, i| {
         let t = f32::from(i) / 6.0;
@@ -145,9 +145,9 @@ fn controls_row<'a>(state: &State, shown: f32) -> Element<'a, Message> {
             .color(tone(color))
     };
     let times = if seek.track {
-        look::TEXT_DIM
+        look::dim_ink()
     } else {
-        look::TEXT_FAINT
+        look::faint_ink()
     };
     let mut track = widgets::track(seek.share)
         .held(seek.held)
@@ -214,7 +214,7 @@ fn transport<'a>(state: &State, shown: f32) -> Element<'a, Message> {
 fn voice<'a>(state: &State, shown: f32) -> Element<'a, Message> {
     let slider = Slider::Voice;
     let tone = |c: Color| look::alpha(c, c.a * shown);
-    let (label, value) = (look::TEXT_DIM, look::TEXT);
+    let (label, value) = (look::dim_ink(), look::ink());
     let track = widgets::track(slider.share(state))
         .held(state.karaoke.dragging == Some(slider))
         .opacity(shown)
@@ -252,7 +252,7 @@ fn hint<'a>(shown: f32) -> Element<'a, Message> {
     text(crate::view::karaoke::hint())
         .size(size::CAPTION)
         .font(look::font::body())
-        .color(look::alpha(look::TEXT_FAINT, shown))
+        .color(look::alpha(look::faint_ink(), shown))
         .wrapping(text::Wrapping::None)
         .ellipsis(text::Ellipsis::End)
         .width(Fill)

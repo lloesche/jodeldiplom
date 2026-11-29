@@ -14,7 +14,6 @@ use super::words::Words;
 use super::Pen;
 use crate::gui::pixels::{mix, pack, PixelRect, Pixels, Target};
 use crate::view::lanes::{self, WavePlot};
-use crate::view::palette;
 use jodel_looks::math::{linear_to_srgb, srgb_to_linear};
 
 /// How a picture's pixel columns map to time: column `x` is `n0 + x` on a
@@ -155,12 +154,39 @@ pub(super) fn paint(
     };
     let words = Words::lay_out(plot, cols, (w, h), rows, pen);
     let mut px = target.sub((x0, y0, w, h));
-    paint_columns(&mut px, &keys, plot, cols, notes.as_ref(), (line, h, rows));
+    let inks = Inks {
+        ground: pen.ground(),
+        base: pen.base(),
+        ink: pen.ink(),
+        accent: pen.accent(),
+    };
+    paint_columns(
+        &mut px,
+        &keys,
+        plot,
+        cols,
+        notes.as_ref(),
+        (line, h, rows),
+        inks,
+    );
     words.paint(target, pen, (x0, y0, w, h));
 }
 
+/// The colours of the dress a lane's columns take ([`super::Pen`]).
+#[derive(Clone, Copy)]
+struct Inks {
+    /// The lane's ground.
+    ground: [u8; 3],
+    /// The window's: the dark edge round a note.
+    base: [u8; 3],
+    /// The scale's rows and the bars' lines.
+    ink: [u8; 3],
+    /// The cursor.
+    accent: [u8; 3],
+}
+
 /// The columns of a lane: the background its key gives, the RMS filled
-/// and the peak outlined, the notes, the lines over them.
+/// and the peak outlined, the notes, the lines over them, in `inks`.
 fn paint_columns(
     px: &mut Pixels,
     keys: &[ColumnKey],
@@ -168,12 +194,13 @@ fn paint_columns(
     cols: Columns,
     notes: Option<&NoteRows>,
     (line, h, rows): (usize, usize, Rows),
+    inks: Inks,
 ) {
     let Some(levels) = plot.levels() else {
         return;
     };
     let (above, full) = (rows.above, rows.full);
-    let ground = super::GROUND;
+    let ground = inks.ground;
     let mid = full as f64 / 2.0;
     let curve = lanes::CURVE;
     for (x, &key) in keys.iter().enumerate() {
@@ -220,7 +247,7 @@ fn paint_columns(
             };
             match notes.map_or(0.0, |n| n.line_at(y + above)) {
                 0.0 => packed,
-                share => pack(mix(c, palette::TEXT, share)),
+                share => pack(mix(c, inks.ink, share)),
             }
         });
         // The note sung in the column's middle, a bar on its row with a
@@ -234,7 +261,7 @@ fn paint_columns(
                         continue;
                     };
                     if yy < top || yy >= bottom {
-                        px.blend(x, y, palette::BG, 0.7);
+                        px.blend(x, y, inks.base, 0.7);
                     } else {
                         px.blend(x, y, bar, 0.92);
                     }
@@ -249,11 +276,11 @@ fn paint_columns(
             }
         };
         for _ in 0..key.downbeats {
-            over(palette::TEXT, 0.22);
+            over(inks.ink, 0.22);
         }
         for (bit, c, share) in [
             (MARK_CUE, lanes::CUE, 0.9),
-            (MARK_CURSOR, palette::ACCENT, 0.55),
+            (MARK_CURSOR, inks.accent, 0.55),
             (MARK_EDIT, lanes::CURVE, 0.8),
         ] {
             if key.marks & bit != 0 {

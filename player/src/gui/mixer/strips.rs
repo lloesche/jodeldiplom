@@ -1,5 +1,5 @@
 //! Each strip of the Mixer tab as widgets, in the look of
-//! [`crate::gui::look`]: a card ([`look::SURFACE`], raised and edged in the
+//! [`crate::gui::look`]: a card ([`look::panel()`], raised and edged in the
 //! accent while selected) with its name on a pill (lit in the accent while
 //! selected), the lines under it (what it carries, [`super::said`]), its
 //! tall section ([`super::fader`]), its level and its buttons (the shared
@@ -41,10 +41,10 @@ const LAMP: f32 = 6.0;
 /// The look's colour for a tone.
 fn color(tone: Tone) -> Color {
     match tone {
-        Tone::Text => look::TEXT,
-        Tone::Dim => look::TEXT_DIM,
-        Tone::Faint => look::TEXT_FAINT,
-        Tone::Accent => look::ACCENT,
+        Tone::Text => look::ink(),
+        Tone::Dim => look::dim_ink(),
+        Tone::Faint => look::faint_ink(),
+        Tone::Accent => look::accent(),
         Tone::Good => look::GOOD,
         Tone::Warn => look::WARN,
         Tone::Fail => look::FAIL,
@@ -70,7 +70,7 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
     let rule = || {
         container(space().height(1))
             .width(Fill)
-            .style(|_| fill(look::EDGE, 0.0))
+            .style(|_| fill(look::thread(), 0.0))
     };
     container(
         row![
@@ -79,11 +79,11 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
             text("STEMS")
                 .size(size::CAPTION)
                 .font(look::font::label())
-                .color(look::TEXT_DIM),
+                .color(look::dim_ink()),
             text(said)
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(if lit { look::GOOD } else { look::TEXT_FAINT }),
+                .color(if lit { look::GOOD } else { look::faint_ink() }),
             rule(),
         ]
         .spacing(look::space::XS + 2.0)
@@ -96,7 +96,7 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
 }
 
 fn lamp(lit: bool, tone: Tone) -> Element<'static, Message> {
-    let c = if lit { color(tone) } else { look::EDGE };
+    let c = if lit { color(tone) } else { look::thread() };
     container(space().width(LAMP).height(LAMP))
         .style(move |_| fill(c, radius::PILL))
         .boxed()
@@ -133,7 +133,7 @@ fn line_view(line: Line) -> Element<'static, Message> {
                     ]
                     .height(height::TRACK),
                 )
-                .style(|_| fill(look::EDGE, radius::PILL))
+                .style(|_| fill(look::thread(), radius::PILL))
                 .boxed()
             }
         };
@@ -178,7 +178,7 @@ fn name(said: &Said) -> Element<'static, Message> {
                 size::LABEL
             })
             .font(look::font::label())
-            .color(if lit { look::ACCENT_INK } else { look::TEXT })
+            .color(if lit { look::accent_ink() } else { look::ink() })
             .wrapping(text::Wrapping::None)
             .ellipsis(Ellipsis::End),
     )
@@ -186,7 +186,7 @@ fn name(said: &Said) -> Element<'static, Message> {
     .center_y(PILL)
     .style(move |_| {
         fill(
-            if lit { look::ACCENT } else { look::RAISED },
+            if lit { look::accent() } else { look::raised() },
             radius::CONTROL,
         )
     })
@@ -225,7 +225,7 @@ fn readout((said, tone): (String, Tone), w: f32) -> Element<'static, Message> {
     )
     .center_x(Fill)
     .center_y(PILL)
-    .style(|_| fill(look::BG, radius::CONTROL))
+    .style(|_| fill(look::ground(), radius::CONTROL))
     .boxed()
 }
 
@@ -241,13 +241,13 @@ fn looks(pair: &Pair, now_ms: u64) -> [MeterLook; 2] {
 fn card(selected: bool) -> container::Style {
     container::Style {
         background: Some(Background::Color(if selected {
-            look::RAISED
+            look::raised()
         } else {
-            look::SURFACE
+            look::panel()
         })),
         border: Border {
             color: if selected {
-                look::tint(look::ACCENT, look::RAISED, 0.55)
+                look::tint(look::accent(), look::raised(), 0.55)
             } else {
                 Color::TRANSPARENT
             },
@@ -341,7 +341,7 @@ fn mic_strip(state: &State, said: Said, (w, lines): (f32, f32)) -> Column<Elemen
         text(s)
             .size(size::CAPTION)
             .font(look::font::label())
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
     };
     let mut c = column![
         top,

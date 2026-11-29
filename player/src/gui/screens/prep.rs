@@ -74,14 +74,15 @@ pub fn view<'a>(
         .stages
         .iter()
         .any(|s| s.stand == Stand::Found && s.reveal < 1.0);
-    let headline = text(view.headline.clone())
-        .size(size::TITLE)
-        .font(look::font::title())
-        .color(if found { look::ACCENT } else { look::TEXT });
+    let headline = widgets::title(
+        view.headline.clone(),
+        size::TITLE,
+        if found { look::accent() } else { look::ink() },
+    );
     let about = text(format!("Getting ready: {}", view.title))
         .size(size::CAPTION)
         .font(look::font::body())
-        .color(look::TEXT_DIM)
+        .color(look::dim_ink())
         .wrapping(Wrapping::None)
         .ellipsis(iced::widget::text::Ellipsis::End);
     parts = parts.push(column![headline, about].spacing(space::XS / 2.0).boxed());
@@ -105,7 +106,7 @@ fn card<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     container(content)
         .center(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::RAISED)),
+            background: Some(Background::Color(look::raised())),
             border: Border {
                 radius: radius::PANEL.into(),
                 ..Border::default()
@@ -129,8 +130,8 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
         Hero::Beat(b) => {
             let (lit, bar) = b.pulse;
             let pulse = mix(
-                look::TEXT_FAINT,
-                if bar { look::ACCENT } else { look::TEXT },
+                look::faint_ink(),
+                if bar { look::accent() } else { look::ink() },
                 lit,
             );
             let bpm = view
@@ -147,12 +148,12 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
                         text(bpm)
                             .size(size::DISPLAY)
                             .font(look::font::numbers())
-                            .color(look::TEXT),
+                            .color(look::ink()),
                     ]
                     .spacing(space::S)
                     .align_y(Alignment::Center)
                     .boxed(),
-                    widgets::wave(b.peaks.clone(), look::alpha(look::TEXT_DIM, 0.8))
+                    widgets::wave(b.peaks.clone(), look::alpha(look::dim_ink(), 0.8))
                         .ticks(b.ticks.clone())
                         .head(b.head, b.pulse)
                         .view(inner * 0.4),
@@ -171,10 +172,7 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
                 .collect();
             padded(
                 column![
-                    text(k.name.clone())
-                        .size(size::DISPLAY)
-                        .font(look::font::title())
-                        .color(look::TEXT),
+                    widgets::title(k.name.clone(), size::DISPLAY, look::ink()),
                     container(widgets::piano(2, k.lit.clone(), labels))
                         .width(Fill)
                         .height(inner * 0.4),
@@ -194,9 +192,9 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
                             text(*name)
                                 .size(size::CAPTION)
                                 .font(look::font::label())
-                                .color(look::TEXT_DIM)
+                                .color(look::dim_ink())
                                 .width(LANE_NAME),
-                            widgets::wave(peaks.clone(), look::ACCENT)
+                            widgets::wave(peaks.clone(), look::accent())
                                 .filled(s.share)
                                 .view(LANE),
                         ]
@@ -205,7 +203,7 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
                     )
                 });
             padded(
-                column![lanes, widgets::progress(f64::from(s.share), look::ACCENT),]
+                column![lanes, widgets::progress(f64::from(s.share), look::accent()),]
                     .spacing(space::M)
                     .boxed(),
             )
@@ -218,8 +216,8 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
                         .map(|(k, (word, lit))| {
                             let gap = if k == 0 { "" } else { " " };
                             span::<()>(format!("{gap}{word}")).color(mix(
-                                look::TEXT_FAINT,
-                                look::ACCENT,
+                                look::faint_ink(),
+                                look::accent(),
                                 *lit,
                             ))
                         })
@@ -250,14 +248,17 @@ fn stage<'a>(state: &State, s: &Stage) -> Element<'a, Message> {
         Kind::Story => Icon::Story,
     };
     let (tone, words) = match s.stand {
-        Stand::Found => (mix(look::TEXT_FAINT, look::ACCENT, s.reveal), look::TEXT),
-        Stand::Running => (look::ACCENT, look::TEXT),
-        Stand::Waiting | Stand::Missing => (look::TEXT_FAINT, look::TEXT_FAINT),
+        Stand::Found => (
+            mix(look::faint_ink(), look::accent(), s.reveal),
+            look::ink(),
+        ),
+        Stand::Running => (look::accent(), look::ink()),
+        Stand::Waiting | Stand::Missing => (look::faint_ink(), look::faint_ink()),
     };
     let mark: Element<'a, Message> = match s.stand {
         Stand::Running => widgets::icon(Icon::Busy)
             .size(ICON)
-            .color(look::ACCENT)
+            .color(look::accent())
             .turn(super::list::turn(state))
             .into(),
         Stand::Found => widgets::icon(Icon::Check)
@@ -297,7 +298,7 @@ fn story_slot<'a>(story: &StoryView, covers: &'a Covers, side: f32) -> Element<'
     let words = text(tail(&story.text, STORY_TAIL).to_owned())
         .size(size::BODY)
         .font(look::font::body())
-        .color(look::TEXT)
+        .color(look::ink())
         .width(Fill);
     let over = container(
         shade(words.boxed())

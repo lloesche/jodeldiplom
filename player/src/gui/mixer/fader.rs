@@ -4,8 +4,9 @@
 //! (the accent their middle zone), the selected fader's slot lit in the
 //! accent up to its cap. Edges fall on whole points, so it stays crisp.
 //! What stands still (the scale, the slot, the meters' unlit faces) is
-//! drawn once into a cache, again only when the size changes; the cap and
-//! the lit bars every frame, a few rectangles.
+//! drawn once into a cache, again only when the size or the dress worn
+//! changes ([`look::worn`]); the cap and the lit bars every frame, a few
+//! rectangles.
 //!
 //! The mouse: a press on the cap takes it where it is, elsewhere on the
 //! slot brings it to the pointer; held, it follows the pointer anywhere
@@ -13,6 +14,8 @@
 //! click to 0 dB and the taper are the core's; the window lets go of a cap
 //! held on any release (whatever became of this widget meanwhile), and
 //! turns the wheel over the strip into steps.
+
+use std::cell::Cell;
 
 use iced::alignment::Vertical;
 use iced::mouse::{self, Cursor, Interaction};
@@ -26,6 +29,7 @@ use crate::core::Action;
 use crate::gui::look::{self, size};
 use crate::gui::style::mix;
 use crate::gui::window::Message;
+use crate::theme::Ui;
 
 /// A meter as shown: its level and its peak held (dBFS), its clip lamp.
 #[derive(Clone, Copy, Debug)]
@@ -64,10 +68,12 @@ pub fn view(f: Fader) -> Element<'static, Message> {
     canvas::Canvas::new(f).width(Fill).height(Fill).boxed()
 }
 
-/// The widget's own state: the static layer, a held cap.
+/// The widget's own state: the static layer and the dress it was drawn in,
+/// a held cap.
 #[derive(Default)]
 pub struct Held {
     cache: Cache,
+    worn: Cell<Option<Ui>>,
     /// How far the cap's middle is below the pointer, in points, while held.
     drag: Option<f32>,
 }
@@ -88,9 +94,6 @@ const LAMP_ROOM: f32 = 16.0;
 
 /// The meters' and the slot's ground: darker than the strip.
 const WELL: Color = Color::from_rgb8(0x0b, 0x0b, 0x0e);
-/// A lamp not lit.
-const UNLIT: Color = look::EDGE;
-
 /// Where things are across and down.
 struct Geo {
     top: f32,
@@ -192,7 +195,7 @@ impl Fader {
         if db < ZONES.0 {
             look::GOOD
         } else if db < ZONES.1 {
-            look::ACCENT
+            look::accent()
         } else {
             look::FAIL
         }
@@ -203,7 +206,7 @@ impl Fader {
         let (a, b) = (self.share(ZONES.0), self.share(ZONES.1));
         [
             (0.0, a, look::GOOD),
-            (a, b, look::ACCENT),
+            (a, b, look::accent()),
             (b, 1.0, look::FAIL),
         ]
     }
@@ -233,7 +236,11 @@ impl Fader {
             frame.fill_rectangle(
                 Point::new(from.round(), y - 0.5),
                 Size::new((to - from).round(), 1.0),
-                if unity { look::TEXT_FAINT } else { look::EDGE },
+                if unity {
+                    look::faint_ink()
+                } else {
+                    look::thread()
+                },
             );
             if self.labels && numbered.iter().all(|&at| (at - y).abs() > size::CAPTION) {
                 numbered.push(y);
@@ -241,9 +248,9 @@ impl Fader {
                     content: label,
                     position: Point::new(g.scale_x - 2.0, y),
                     color: if unity {
-                        look::TEXT_DIM
+                        look::dim_ink()
                     } else {
-                        look::TEXT_FAINT
+                        look::faint_ink()
                     },
                     size: size::CAPTION.into(),
                     font: look::font::numbers(),
@@ -279,7 +286,7 @@ impl Fader {
                 frame.fill_text(Text {
                     content: name.into(),
                     position: Point::new(x + g.meter_w / 2.0, g.bottom + LAMP_ROOM / 2.0 + 2.0),
-                    color: look::TEXT_FAINT,
+                    color: look::faint_ink(),
                     size: size::CAPTION.into(),
                     font: look::font::label(),
                     align_x: Alignment::Center,
@@ -316,7 +323,11 @@ impl Fader {
                 }
                 frame.fill(
                     &Path::circle(c, 4.0),
-                    if m.clipped { look::FAIL } else { UNLIT },
+                    if m.clipped {
+                        look::FAIL
+                    } else {
+                        look::thread()
+                    },
                 );
             }
         }
@@ -331,7 +342,7 @@ impl Fader {
                         Size::new(SLOT, g.bottom - y),
                         (SLOT / 2.0).into(),
                     ),
-                    look::ACCENT,
+                    look::accent(),
                 );
             }
             let x = (g.slot_x - CAP_W / 2.0).round();
@@ -344,7 +355,11 @@ impl Fader {
                 ),
                 Color::from_rgba(0.0, 0.0, 0.0, 0.4),
             );
-            let body = mix(look::SELECTED, look::TEXT, if hover { 0.4 } else { 0.28 });
+            let body = mix(
+                look::selection(),
+                look::ink(),
+                if hover { 0.4 } else { 0.28 },
+            );
             frame.fill(
                 &Path::rounded_rectangle(
                     Point::new(x, top),
@@ -357,15 +372,15 @@ impl Fader {
             frame.fill_rectangle(
                 Point::new(x + 4.0, top),
                 Size::new(CAP_W - 8.0, 1.0),
-                mix(body, look::TEXT, 0.35),
+                mix(body, look::ink(), 0.35),
             );
             frame.fill_rectangle(
                 Point::new(x + 4.0, y - 1.0),
                 Size::new(CAP_W - 8.0, 2.0),
                 if self.selected {
-                    look::ACCENT
+                    look::accent()
                 } else {
-                    look::TEXT
+                    look::ink()
                 },
             );
         }
@@ -451,6 +466,10 @@ impl Program<Message> for Fader {
         cursor: Cursor,
     ) -> Vec<Geometry> {
         let g = self.geo(bounds.size());
+        let worn = *look::worn();
+        if held.worn.replace(Some(worn)) != Some(worn) {
+            held.cache.clear();
+        }
         let still = held
             .cache
             .draw(renderer, bounds.size(), |frame| self.draw_static(frame, &g));

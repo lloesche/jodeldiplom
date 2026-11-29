@@ -14,7 +14,6 @@ use iced::Rectangle;
 
 use super::tiles::{LaneFrame, TILE};
 use super::Shared;
-use crate::view::palette;
 use jodel_looks::math::srgb_to_linear;
 
 const SHADER: &str = r"
@@ -238,7 +237,7 @@ impl Pipeline {
         // The playhead's colour as the frame's texels come out: linear
         // where they are read through an sRGB view.
         let srgb = self.view_format.is_srgb();
-        let head = palette::ACCENT.map(|v| {
+        let head = frame.head.map(|v| {
             let c = f32::from(v) / 255.0;
             if srgb {
                 srgb_to_linear(c)
@@ -448,7 +447,7 @@ impl Offscreen {
             );
         }
         let pipeline = &self.pipeline;
-        let [r, g, b] = palette::BG.map(|v| {
+        let [r, g, b] = lanes.pen.base().map(|v| {
             let c = f64::from(v) / 255.0;
             if self.format.is_srgb() {
                 f64::from(srgb_to_linear(c as f32))

@@ -69,7 +69,7 @@ pub(super) fn view<'a>(
         let label = tag.lane.label();
         let tag = match (tag.edited, tag.off) {
             (true, _) => widgets::lit_tag(label, color),
-            (false, true) => widgets::tag(label, look::TEXT_FAINT),
+            (false, true) => widgets::tag(label, look::faint_ink()),
             (false, false) => widgets::tag(label, color),
         };
         put(container(tag).center_y(r.height).boxed(), r);

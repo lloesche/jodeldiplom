@@ -110,9 +110,9 @@ pub(super) fn ground<'a>() -> Element<'a, Message> {
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::SURFACE)),
+            background: Some(Background::Color(look::panel())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: radius::PANEL.into(),
             },
@@ -196,22 +196,22 @@ fn place_line<'a>(state: &State, place: &Place, width: f32) -> Element<'a, Messa
     };
     let from = dropped(&place.crumbs, width - 60.0 - busy_room);
     if from > 0 {
-        spans.push(span("…").color(look::TEXT_DIM));
+        spans.push(span("…").color(look::dim_ink()));
     }
     let last = place.crumbs.len().saturating_sub(1);
     for (i, crumb) in place.crumbs.iter().enumerate().skip(from) {
         if i > 0 {
-            spans.push(span("  ›  ").color(look::TEXT_FAINT));
+            spans.push(span("  ›  ").color(look::faint_ink()));
         }
         let crumb = span(crumb.clone());
         spans.push(if i == last {
-            crumb.color(look::TEXT).font(look::font::label())
+            crumb.color(look::ink()).font(look::font::label())
         } else {
             let link = place
                 .dirs
                 .get(i)
                 .map(|dir| (dir.clone(), place.dirs.get(i + 1).cloned()));
-            crumb.color(look::TEXT_DIM).link_maybe(link)
+            crumb.color(look::dim_ink()).link_maybe(link)
         });
     }
     let crumbs = rich_text(spans)
@@ -224,13 +224,13 @@ fn place_line<'a>(state: &State, place: &Place, width: f32) -> Element<'a, Messa
         text(s)
             .size(size::CAPTION)
             .font(look::font::body())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .wrapping(text::Wrapping::None)
     };
     let status: Option<Element<'a, Message>> = match place.found {
         Some((n, true)) => Some(
             row![
-                busy(state, look::ACCENT, 12.0),
+                busy(state, look::accent(), 12.0),
                 caption(format!("{n} found, searching…"))
             ]
             .spacing(space::XS)
@@ -239,7 +239,7 @@ fn place_line<'a>(state: &State, place: &Place, width: f32) -> Element<'a, Messa
         ),
         Some((n, false)) => Some(caption(format!("{n} found below")).boxed()),
         None if place.listing => Some(
-            row![busy(state, look::ACCENT, 12.0), caption("listing".into())]
+            row![busy(state, look::accent(), 12.0), caption("listing".into())]
                 .spacing(space::XS)
                 .align_y(Alignment::Center)
                 .boxed(),
@@ -254,14 +254,15 @@ fn place_line<'a>(state: &State, place: &Place, width: f32) -> Element<'a, Messa
     line(icon, look::FOLDER, crumbs.boxed(), status)
 }
 
-/// A row's title in `tone`, shortened at its end.
+/// A row's title in `tone`, shortened at its end (`bold`: the one that
+/// stands out).
 fn title<'a>(title: String, tone: Color, bold: bool) -> Element<'a, Message> {
     text(title)
         .size(size::BODY)
         .font(if bold {
-            look::font::label()
+            look::font::row_strong()
         } else {
-            look::font::body()
+            look::font::row()
         })
         .color(tone)
         .wrapping(text::Wrapping::None)
@@ -277,7 +278,7 @@ fn known<'a>(known: &Known) -> Element<'a, Message> {
         Known::Pending => (
             text("…")
                 .size(size::CAPTION)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .boxed(),
             String::new(),
         ),
@@ -298,7 +299,7 @@ fn known<'a>(known: &Known) -> Element<'a, Message> {
         text(length)
             .size(size::LABEL)
             .font(look::font::numbers())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .wrapping(text::Wrapping::None)
             .width(LENGTH)
             .align_x(Alignment::End),
@@ -331,35 +332,39 @@ fn browser<'a>(state: &State, b: &Browser, width: f32) -> Element<'a, Message> {
 /// A browser row.
 fn browser_row<'a>(r: &BrowserRow, preview: bool) -> Element<'a, Message> {
     let (icon, tone) = match r.kind {
-        Kind::Parent => (Icon::Up, look::TEXT_FAINT),
+        Kind::Parent => (Icon::Up, look::faint_ink()),
         Kind::Folder => (Icon::Folder, look::FOLDER),
         Kind::Playlist => (Icon::Playlist, look::FOLDER),
-        Kind::File if r.playing => (Icon::Play, look::ACCENT),
-        Kind::File => (Icon::Note, look::TEXT_FAINT),
-        Kind::SearchBelow => (Icon::Search, look::ACCENT),
+        Kind::File if r.playing => (Icon::Play, look::accent()),
+        Kind::File => (Icon::Note, look::faint_ink()),
+        Kind::SearchBelow => (Icon::Search, look::accent()),
     };
     let lead = widgets::icon(icon).size(ICON).color(tone);
-    let name_tone = if r.playing { look::ACCENT } else { look::TEXT };
+    let name_tone = if r.playing {
+        look::accent()
+    } else {
+        look::ink()
+    };
     let (name, trailing): (Element<'a, Message>, Element<'a, Message>) = match r.kind {
         Kind::Parent => (
-            title("..".into(), look::TEXT_DIM, false),
+            title("..".into(), look::dim_ink(), false),
             text("up")
                 .size(size::CAPTION)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .boxed(),
         ),
         Kind::Folder => (
-            title(r.title.clone(), look::TEXT, false),
+            title(r.title.clone(), look::ink(), false),
             widgets::icon(Icon::Chevron)
                 .size(14.0)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .into(),
         ),
         Kind::Playlist => (
-            title(r.title.clone(), look::TEXT, false),
+            title(r.title.clone(), look::ink(), false),
             text("playlist")
                 .size(size::CAPTION)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .boxed(),
         ),
         Kind::File => (
@@ -369,7 +374,7 @@ fn browser_row<'a>(r: &BrowserRow, preview: bool) -> Element<'a, Message> {
         Kind::SearchBelow => (
             title(
                 format!("Search all subfolders for “{}”", r.title),
-                look::ACCENT,
+                look::accent(),
                 true,
             ),
             widgets::key("enter"),
@@ -398,20 +403,20 @@ fn note_line<'a>(state: &State, note: &Note) -> Element<'a, Message> {
                 .into(),
             look::FAIL,
         ),
-        Note::Listing => (busy(state, look::ACCENT, ICON), look::TEXT_DIM),
+        Note::Listing => (busy(state, look::accent(), ICON), look::dim_ink()),
         Note::NothingFound => (
             widgets::icon(Icon::Search)
                 .size(ICON)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .into(),
-            look::TEXT_DIM,
+            look::dim_ink(),
         ),
         Note::Empty => (
             widgets::icon(Icon::Folder)
                 .size(ICON)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .into(),
-            look::TEXT_DIM,
+            look::dim_ink(),
         ),
     };
     container(
@@ -436,13 +441,13 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
         text("type to filter")
             .size(size::BODY)
             .font(look::font::body())
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
             .boxed()
     } else {
         text(filter.typed.clone())
             .size(size::BODY)
             .font(look::font::label())
-            .color(look::TEXT)
+            .color(look::ink())
             .wrapping(text::Wrapping::None)
             .ellipsis(text::Ellipsis::Start)
             .boxed()
@@ -450,7 +455,7 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
     let caret: Element<'a, Message> = if filter.editing {
         container(Space::new().width(2).height(16))
             .style(|_| container::Style {
-                background: Some(Background::Color(look::ACCENT)),
+                background: Some(Background::Color(look::accent())),
                 ..container::Style::default()
             })
             .boxed()
@@ -460,13 +465,13 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
     let editing = filter.editing;
     let field = container(
         row![
-            widgets::icon(Icon::Search).size(14.0).color(look::ACCENT),
+            widgets::icon(Icon::Search).size(14.0).color(look::accent()),
             row![typed, caret].spacing(1).align_y(Alignment::Center),
             Space::new().width(Fill),
             text(format!("{} shown", filter.shown))
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .wrapping(text::Wrapping::None),
         ]
         .spacing(space::S)
@@ -476,12 +481,12 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
     .center_y(height::ROW - space::XS)
     .width(Fill)
     .style(move |_| container::Style {
-        background: Some(Background::Color(look::BG)),
+        background: Some(Background::Color(look::ground())),
         border: Border {
             color: if editing {
-                look::alpha(look::ACCENT, 0.55)
+                look::alpha(look::accent(), 0.55)
             } else {
-                look::EDGE
+                look::thread()
             },
             width: look::line::EDGE,
             radius: radius::CONTROL.into(),
@@ -499,11 +504,11 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
 fn queue<'a>(state: &State, q: &Queue) -> Element<'a, Message> {
     let summary = line(
         Icon::Queue,
-        look::TEXT_DIM,
+        look::dim_ink(),
         text(q.summary.clone())
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .boxed(),
         None,
     );
@@ -511,15 +516,12 @@ fn queue<'a>(state: &State, q: &Queue) -> Element<'a, Message> {
         let empty = column![
             widgets::icon(Icon::Queue)
                 .size(32.0)
-                .color(look::TEXT_FAINT),
-            text(QUEUE_EMPTY)
-                .size(size::TITLE)
-                .font(look::font::title())
-                .color(look::TEXT_DIM),
+                .color(look::faint_ink()),
+            widgets::title(QUEUE_EMPTY, size::TITLE, look::dim_ink()),
             text(queue_hint())
                 .size(size::LABEL)
                 .font(look::font::body())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .align_x(Alignment::Center)
                 .width(Length::Fixed(380.0)),
         ]
@@ -545,25 +547,25 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             PlayState::Stopped => Icon::Stop,
         })
         .size(ICON)
-        .color(look::ACCENT)
+        .color(look::accent())
         .into(),
         None => text((r.index + 1).to_string())
             .size(size::LABEL)
             .font(look::font::numbers())
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
             .wrapping(text::Wrapping::None)
             .boxed(),
     };
     let lead = container(lead).width(28.0).align_x(Alignment::End);
     let tone = if r.current.is_some() {
-        look::ACCENT
+        look::accent()
     } else {
-        look::TEXT
+        look::ink()
     };
     let ready: Element<'a, Message> = match r.readiness {
-        Readiness::Working => busy(state, look::ACCENT, FACT),
+        Readiness::Working => busy(state, look::accent(), FACT),
         Readiness::Waiting => {
-            widgets::badge(Space::new(), 5.0, look::TEXT_FAINT, Color::TRANSPARENT).boxed()
+            widgets::badge(Space::new(), 5.0, look::faint_ink(), Color::TRANSPARENT).boxed()
         }
         Readiness::Done => Space::new().width(0).boxed(),
     };
@@ -580,8 +582,8 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
         };
         let color = match (s.lit, s.heard) {
             (true, true) => look::WARN,
-            (true, false) => look::ACCENT,
-            (false, _) => look::alpha(look::TEXT_FAINT, 0.6),
+            (true, false) => look::accent(),
+            (false, _) => look::alpha(look::faint_ink(), 0.6),
         };
         facts = facts.push(widgets::icon(icon).size(FACT).color(color).into());
     }
@@ -591,9 +593,9 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             .size(size::CAPTION)
             .font(look::font::body())
             .color(if c.found {
-                look::ACCENT
+                look::accent()
             } else {
-                look::TEXT_FAINT
+                look::faint_ink()
             })
             .wrapping(text::Wrapping::None)
             .boxed(),

@@ -19,14 +19,14 @@ use jodeldiplom::core::{Screen, Side, State};
 use jodeldiplom::gui::lanes::{Lanes, Metrics, Offscreen as LaneOffscreen};
 use jodeldiplom::gui::widgets::cover::Covers;
 use jodeldiplom::gui::window::{Gui, Message};
-use jodeldiplom::gui::{lane_spots, metrics, transition};
+use jodeldiplom::gui::{lane_spots, look, metrics, transition};
 use jodeldiplom::icon::Style;
+use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
 use jodeldiplom::work::art::{sample_cover, Art};
 
-use jodeldiplom::view::palette;
-
-fn bg() -> Rgb<u8> {
-    Rgb(palette::BG)
+/// The window's ground in `state`'s theme, where the lanes stand.
+fn bg(state: &State) -> Rgb<u8> {
+    Rgb(look::bytes(state.theme().ui.ground))
 }
 
 /// `words` (`0x00RRGGBB`, `width` × `height`) as an image.
@@ -98,7 +98,7 @@ fn the_covers_go_where_the_screens_make_room_for_them() {
     // Without art: the card, a note in its middle.
     let gui = window(state.clone(), None, size);
     let image = shot(&gui, &mut headless);
-    let card = jodeldiplom::gui::look::bytes(jodeldiplom::gui::look::RAISED);
+    let card = look::bytes(state.theme().ui.raised);
     assert!(near(&at(&image, place.x + 8.0, place.y + 8.0), &card, 2));
     // Now playing: in the middle of the window.
     let mut now = state.clone();
@@ -233,6 +233,7 @@ fn frame_lanes(
         lane_spots(state, size, scale, Metrics::at(scale), heard),
         scale,
         gpu,
+        &state.theme().ui,
     );
     lanes.frame(heard);
 }
@@ -598,6 +599,149 @@ fn transition_window() -> (Size, State) {
     (size, common::transition_state(200, 52))
 }
 
+/// The menus wear the theme in force: the window's ground, drawn headless,
+/// is Halloween's felt in Halloween and Classic's in Classic.
+#[test]
+fn the_menus_wear_the_theme_in_force() {
+    let size = Size::new(1280.0, 800.0);
+    let mut headless = Headless::new();
+    let mut state = common::playing_state(160, 42);
+    // Beside the cover's column, where only the ground shows.
+    let (x, y) = (size.width - 4.0, size.height / 2.0);
+    for theme in [&CLASSIC, &HALLOWEEN] {
+        state.config.karaoke_theme = theme;
+        let gui = window(state.clone(), None, size);
+        headless.frame(&gui, size);
+        let shot = headless.screenshot(1.0);
+        let p = shot.get_pixel(x as u32, y as u32).0;
+        let ground = look::bytes(theme.ui.ground);
+        assert!(
+            near(&p[..3], &ground, 2),
+            "{}: {p:?} against {ground:?}",
+            theme.name
+        );
+    }
+    assert_ne!(CLASSIC.ui.ground, HALLOWEEN.ui.ground);
+}
+
+/// What a canvas keeps between frames is drawn again in a theme changed
+/// within one widget tree: the Mixer tab's faders (their scales) and the
+/// main screen's spectrum (its grid), shown in Classic and then in
+/// Halloween on the same window, are drawn there as a window that showed
+/// Halloween from the start draws them, and not as they were.
+#[test]
+fn the_canvases_repaint_when_the_theme_changes() {
+    let size = Size::new(1280.0, 800.0);
+    for side in [Side::Mixer, Side::Browser] {
+        let m = metrics::main(size, side);
+        // The canvases' part of the window: the Mixer tab's faders (the
+        // strips below their heads and above their buttons, whose words
+        // say what the app is doing), or the spectrum over the bottom bar.
+        let part = match side {
+            Side::Mixer => iced::Rectangle {
+                y: m.pane.y + 150.0,
+                height: m.pane.height - 260.0,
+                ..m.pane
+            },
+            _ => iced::Rectangle::new(
+                iced::Point::new(
+                    0.0,
+                    size.height - metrics::EDGE - metrics::BAND - m.spectrum,
+                ),
+                Size::new(size.width, m.spectrum),
+            ),
+        };
+        let (x, y, w, h) = pixels_of(part);
+        assert!(w > 100 && h > 100, "{side:?}: {part:?}");
+        let pixels = move || (y..y + h).flat_map(move |yy| (x..x + w).map(move |xx| (xx, yy)));
+        let differ = |a: &RgbaImage, b: &RgbaImage| {
+            pixels()
+                .filter(|&(xx, yy)| {
+                    let (p, q) = (a.get_pixel(xx, yy).0, b.get_pixel(xx, yy).0);
+                    p.iter().zip(q).any(|(&u, v)| u.abs_diff(v) > 1)
+                })
+                .count()
+        };
+        // Frames drawn until the part shows what it draws (the spectrum's
+        // grid comes once the player has heard its rate: at most 5 s),
+        // then settled.
+        let shot = |gui: &mut Gui, headless: &mut Headless, ground: [u8; 3]| {
+            let until = Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let _ = gui.update(Message::Frame(Instant::now()));
+                headless.frame(gui, size);
+                headless.settled(gui, size);
+                let image = headless.screenshot(1.0);
+                let drawn = pixels()
+                    .filter(|&(xx, yy)| image.get_pixel(xx, yy).0[..3] != ground)
+                    .count();
+                if drawn > 2_000 || Instant::now() > until {
+                    return image;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        };
+        let ground = |t: &jodeldiplom::theme::Theme| look::bytes(t.ui.ground);
+        let mut state = common::playing_state(160, 42);
+        state.side = side;
+        let mut headless = Headless::new();
+        let mut gui = window(state.clone(), None, size);
+        let classic = shot(&mut gui, &mut headless, ground(&CLASSIC));
+        state.config.karaoke_theme = &HALLOWEEN;
+        gui.show(state.clone());
+        let _ = gui.update(Message::Frame(Instant::now()));
+        headless.frame(&gui, size);
+        headless.settled(&gui, size);
+        let switched = headless.screenshot(1.0);
+        let fresh = shot(
+            &mut window(state, None, size),
+            &mut Headless::new(),
+            ground(&HALLOWEEN),
+        );
+        assert_eq!(differ(&switched, &fresh), 0, "{side:?}: as drawn afresh");
+        assert!(
+            differ(&switched, &classic) > 10_000,
+            "{side:?}: still Classic"
+        );
+    }
+}
+
+/// The lanes wear the theme in force: in Halloween the playhead the
+/// processor draws over them ([`Lanes::head`], the window's quad) is
+/// Halloween's accent, as [`Lanes::picture`] has it, the cards its raised
+/// felt; a theme changed paints them afresh.
+#[test]
+fn the_lanes_wear_the_theme_in_force() {
+    let (size, mut state) = transition_window();
+    state.drawn_heard = Some(30.0);
+    let tab = transition_plan(&state, size);
+    let (x, y, w, h) = pixels_of(tab.blocks[0].lanes[1].rect);
+    let mut lanes = Lanes::default();
+    for theme in [&CLASSIC, &HALLOWEEN, &CLASSIC] {
+        state.config.karaoke_theme = theme;
+        let picture = lanes_picture(&mut lanes, &state, (1600, 1000, 1.0));
+        let image = rgb_image(&picture, 1600, 1000);
+        let accent = look::bytes(theme.ui.accent);
+        assert_eq!(lanes.head(), accent, "{}", theme.name);
+        // The playhead: a column of the lane all in the accent.
+        let head = (x..x + w).find(|&xx| (y..y + h).all(|yy| image.get_pixel(xx, yy).0 == accent));
+        assert!(head.is_some(), "{}: no playhead in its accent", theme.name);
+        let card = Rgb(look::bytes(theme.ui.raised));
+        let on_card = (y..y + h)
+            .flat_map(|yy| (x..x + w).map(move |xx| (xx, yy)))
+            .filter(|&(xx, yy)| *image.get_pixel(xx, yy) == card)
+            .count();
+        assert!(
+            on_card > 1000,
+            "{}: {on_card} pixels of its card",
+            theme.name
+        );
+        // The same as lanes painted afresh in it.
+        let fresh = lanes_picture(&mut Lanes::default(), &state, (1600, 1000, 1.0));
+        assert!(picture == fresh, "{}: not painted afresh", theme.name);
+    }
+}
+
 /// The Transition tab's lanes are the window's, where the tab leaves room
 /// for them: each painted there.
 #[test]
@@ -611,9 +755,7 @@ fn the_transition_lanes_are_painted_in_pixels() {
     assert_eq!(metrics::main(size, Side::Transition).spectrum, 0.0);
     // The vocals of the playing track come in at 60 s: before, nothing is
     // painted in their lane but its card; the drums lane is busy.
-    let card = Rgb(jodeldiplom::gui::look::bytes(
-        jodeldiplom::gui::look::RAISED,
-    ));
+    let card = Rgb(look::bytes(state.theme().ui.raised));
     let lane_pixels = |i: usize| {
         let (x, y, w, h) = pixels_of(tab.blocks[0].lanes[i].rect);
         let mut lit = 0;
@@ -655,9 +797,7 @@ fn the_bar_numbers_start_at_their_bars_to_the_pixel() {
         .clone();
     let cw = Metrics::at(1.0).cell.0 as u32;
     // On the panel's ground.
-    let ground = Rgb(jodeldiplom::gui::look::bytes(
-        jodeldiplom::gui::look::SURFACE,
-    ));
+    let ground = Rgb(look::bytes(state.theme().ui.panel));
     let ink = |x: u32| (y0..y0 + h).any(|y| *image.get_pixel(x, y) != ground);
     let mut checked = 0;
     for &d in &a.downbeats {
@@ -707,7 +847,7 @@ fn after_a_track_change_the_next_block_is_blank_until_its_analysis_is_in() {
         let (x, y, w, h) = pixels_of(lane.rect);
         let lit = (y..y + h)
             .flat_map(|yy| (x..x + w).map(move |xx| (xx, yy)))
-            .filter(|&(xx, yy)| *image.get_pixel(xx, yy) != bg())
+            .filter(|&(xx, yy)| *image.get_pixel(xx, yy) != bg(&state))
             .count();
         assert_eq!(lit, 0, "the next block's lanes show nothing yet");
     }

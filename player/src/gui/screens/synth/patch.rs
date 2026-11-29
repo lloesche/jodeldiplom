@@ -60,15 +60,11 @@ fn title<'a>(m: &Synth) -> Element<'a, Message> {
         text(sound.moment.name())
             .size(size::CAPTION)
             .font(look::font::label())
-            .color(look::TEXT_FAINT),
-        text(sound.name.clone())
-            .size(size::TITLE)
-            .font(look::font::title())
-            .color(look::TEXT)
-            .wrapping(text::Wrapping::None),
+            .color(look::faint_ink()),
+        widgets::title(sound.name.clone(), size::TITLE, look::ink()),
     ]
     .spacing(2.0);
-    let tone = sound.tier.map_or(look::TEXT_DIM, |t| {
+    let tone = sound.tier.map_or(look::dim_ink(), |t| {
         let [r, g, b] = m.theme.color(t);
         Color::from_rgb(r, g, b)
     });
@@ -103,7 +99,7 @@ fn atoms<'a>(m: &Synth) -> Element<'a, Message> {
             let mark = if a.edited { " •" } else { "" };
             r.push(Element::from(
                 widgets::chip(format!("{}{mark}", a.atom.name()))
-                    .lit(a.shown.then_some(look::ACCENT))
+                    .lit(a.shown.then_some(look::accent()))
                     .on_press(Message::Act(Action::Synth(SynthAction::Atom(a.place)))),
             ))
         },
@@ -132,7 +128,7 @@ fn label<'a>(said: &'static str) -> Element<'a, Message> {
     text(said)
         .size(size::LABEL)
         .font(look::font::label())
-        .color(look::TEXT_DIM)
+        .color(look::dim_ink())
         .width(NAME - space::M)
         .boxed()
 }
@@ -174,7 +170,7 @@ fn params<'a>(p: &PatchView) -> Element<'a, Message> {
             text(group.to_uppercase())
                 .size(size::CAPTION)
                 .font(look::font::label())
-                .color(look::TEXT_FAINT),
+                .color(look::faint_ink()),
             widgets::card(card)
                 .padding(Padding::from([space::XS, space::M]))
                 .width(Fill),
@@ -198,11 +194,11 @@ fn params<'a>(p: &PatchView) -> Element<'a, Message> {
 /// switch; in the accent where it is off the built-in patch's.
 fn knob<'a>(r: &KnobRow, held: Option<usize>) -> Element<'a, Message> {
     let (k, spec, v) = (r.knob.k, r.knob.spec, r.knob.value);
-    let tone = if r.off { look::ACCENT } else { look::TEXT };
+    let tone = if r.off { look::accent() } else { look::ink() };
     let set = |value: f32| Message::Act(Action::Synth(SynthAction::Set { knob: k, value }));
     let name = text(spec.name)
         .size(size::LABEL)
-        .color(look::TEXT_DIM)
+        .color(look::dim_ink())
         .wrapping(text::Wrapping::None)
         .width(NAME);
     let control: Element<'a, Message> = match spec.kind {
@@ -278,9 +274,9 @@ fn footer<'a>(status: PatchStatus) -> Element<'a, Message> {
         revert = revert.on_press(act(SynthAction::Revert));
     }
     let tone = match status {
-        PatchStatus::AsBuilt => look::TEXT_FAINT,
+        PatchStatus::AsBuilt => look::faint_ink(),
         PatchStatus::Kept => look::GOOD,
-        PatchStatus::Edited | PatchStatus::KeptEdited => look::ACCENT,
+        PatchStatus::Edited | PatchStatus::KeptEdited => look::accent(),
     };
     row![
         text(format!("The patch: {}", status.name()))

@@ -1,6 +1,7 @@
-//! A track: the seek bar's or a slider's line ([`track`]), thin and
-//! pill-shaped, filled from the left in the accent up to its share, with a
-//! thumb there under the pointer or while it is held (easing in over
+//! A track: the seek bar's or a slider's line ([`track`]), a groove of
+//! thread, filled from the left with the accent's felt up to its share
+//! ([`super::plate`]), with a ball of pale clay there for its thumb under
+//! the pointer or while it is held (easing in over
 //! [`look::motion::HOVER`]). A press on it hands the window a grab with
 //! the track's bounds ([`crate::gui::pointer::Grab`]): the pointer then
 //! moves it from anywhere in the window, and the release lands it. Over a
@@ -9,15 +10,16 @@
 use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::renderer::{self, Quad};
+use iced::advanced::renderer;
 use iced::advanced::widget::{tree, Id, Operation, Tree, Widget};
-use iced::advanced::{mouse, Renderer as _, Shell};
+use iced::advanced::{mouse, Shell};
 use iced::animation::Easing;
 use iced::{
-    window, Animation, Background, Border, Color, Element, Event, Length, Point, Rectangle,
-    Renderer, Size, Theme, Widget as _,
+    window, Animation, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme,
+    Widget as _,
 };
 
+use super::plate::Plate;
 use crate::gui::look::{self, height, radius};
 
 /// The height that takes the pointer, in points: more than the line, so
@@ -25,7 +27,7 @@ use crate::gui::look::{self, height, radius};
 pub const REACH: f32 = 16.0;
 
 /// The thumb's diameter, in points.
-const THUMB: f32 = 12.0;
+const THUMB: f32 = 14.0;
 
 /// A track at `share` (0 to 1) of its width.
 pub fn track<'a, Message>(share: f64) -> Track<'a, Message> {
@@ -184,42 +186,36 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         let thumb = state.thumb.interpolate(0.0, 1.0, state.now);
         let line = height::TRACK;
         let y = bounds.center_y() - line / 2.0;
-        let pill = |x: f32, width: f32, color: Color, renderer: &mut Renderer| {
-            renderer.fill_quad(
-                Quad {
-                    bounds: Rectangle::new(Point::new(x, y), Size::new(width, line)),
-                    border: Border {
-                        radius: radius::PILL.into(),
-                        ..Border::default()
-                    },
-                    ..Quad::default()
-                },
-                Background::Color(color),
-            );
-        };
         let shown = |c: Color| look::alpha(c, c.a * self.opacity);
-        pill(bounds.x, bounds.width, shown(look::EDGE), renderer);
+        let span = |x: f32, width: f32| Rectangle::new(Point::new(x, y), Size::new(width, line));
+        Plate::felt(
+            span(bounds.x, bounds.width),
+            radius::PILL,
+            shown(look::thread()),
+        )
+        .draw(renderer);
         let head = bounds.x + bounds.width * self.share;
         if self.share > 0.0 {
-            pill(bounds.x, head - bounds.x, shown(look::ACCENT), renderer);
+            Plate::felt(
+                span(bounds.x, head - bounds.x),
+                radius::PILL,
+                shown(look::accent()),
+            )
+            .draw(renderer);
         }
         if thumb > 0.0 {
             let d = THUMB * (0.5 + 0.5 * thumb);
-            renderer.fill_quad(
-                Quad {
-                    bounds: Rectangle::new(
-                        Point::new(head - d / 2.0, bounds.center_y() - d / 2.0),
-                        Size::new(d, d),
-                    ),
-                    border: Border {
-                        radius: radius::PILL.into(),
-                        width: 2.0,
-                        color: look::alpha(look::BG, 0.6 * thumb * self.opacity),
-                    },
-                    ..Quad::default()
-                },
-                Background::Color(look::alpha(look::ACCENT, thumb * self.opacity)),
+            let ball = Rectangle::new(
+                Point::new(head - d / 2.0, bounds.center_y() - d / 2.0),
+                Size::new(d, d),
             );
+            Plate::clay(
+                ball,
+                radius::PILL,
+                look::alpha(look::thumb(), thumb * self.opacity),
+            )
+            .height(0.8 * thumb)
+            .draw(renderer);
         }
     }
 

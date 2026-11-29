@@ -337,9 +337,9 @@ fn ground<'a>() -> Element<'a, Message> {
         .width(iced::Fill)
         .height(iced::Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::SURFACE)),
+            background: Some(Background::Color(look::panel())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: radius::PANEL.into(),
             },

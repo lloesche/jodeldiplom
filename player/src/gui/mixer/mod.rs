@@ -61,7 +61,7 @@ pub fn view<'a>(state: &'a State, caps: &'a Caps, size: Size) -> Element<'a, Mes
         .width(size.width)
         .height(size.height)
         .style(|_| container::Style {
-            background: Some(look::BG.into()),
+            background: Some(look::ground().into()),
             ..container::Style::default()
         });
     let bracket = match desk.stems {

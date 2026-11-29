@@ -11,7 +11,7 @@ use iced::{Alignment, Background, Border, Element, Fill, Length, Padding, Widget
 
 use crate::core::State;
 use crate::gui::look::{self, radius, size, space};
-use crate::gui::widgets::{hints, key};
+use crate::gui::widgets::{self, hints, key};
 use crate::gui::window::Message;
 use crate::view::help::{self, measure, Line, Page, Search, TITLE};
 
@@ -35,7 +35,7 @@ pub fn view<'a>(state: &State) -> Element<'a, Message> {
                 ..Padding::ZERO
             })
             .style(|_| container::Style {
-                background: Some(Background::Color(look::BG)),
+                background: Some(Background::Color(look::ground())),
                 ..container::Style::default()
             }),
     )
@@ -49,13 +49,7 @@ fn lines<'a>(page: &Page) -> Column<Element<'a, Message>> {
         .spacing(space::L)
         .align_y(Alignment::Center)
         .height(measure::HEADER)
-        .push(
-            text(TITLE)
-                .size(size::TITLE)
-                .font(look::font::title())
-                .color(look::TEXT)
-                .boxed(),
-        );
+        .push(widgets::title(TITLE, size::TITLE, look::ink()));
     if let Some(search) = &page.search {
         header = header.push(searched(search));
     }
@@ -70,7 +64,7 @@ fn lines<'a>(page: &Page) -> Column<Element<'a, Message>> {
             text(empty.clone())
                 .size(size::BODY)
                 .font(look::font::body())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .boxed(),
         ));
     }
@@ -90,7 +84,7 @@ fn searched<'a>(search: &Search) -> Element<'a, Message> {
             text(search.typed.clone())
                 .size(size::BODY)
                 .font(look::font::body())
-                .color(look::TEXT)
+                .color(look::ink())
                 .boxed(),
         );
     if search.editing {
@@ -99,7 +93,7 @@ fn searched<'a>(search: &Search) -> Element<'a, Message> {
                 .width(2.0)
                 .height(size::BODY + 4.0)
                 .style(|_| container::Style {
-                    background: Some(Background::Color(look::ACCENT)),
+                    background: Some(Background::Color(look::accent())),
                     ..container::Style::default()
                 })
                 .boxed(),
@@ -111,21 +105,21 @@ fn searched<'a>(search: &Search) -> Element<'a, Message> {
         text(format!("{} shown", search.shown))
             .size(size::CAPTION)
             .font(look::font::numbers())
-            .color(look::TEXT_FAINT),
+            .color(look::faint_ink()),
     ]
     .spacing(space::M)
     .align_y(Alignment::Center);
     let edge = if search.editing {
-        look::alpha(look::ACCENT, 0.6)
+        look::alpha(look::accent(), 0.6)
     } else {
-        look::EDGE
+        look::thread()
     };
     container(field)
         .width(Length::Fixed(320.0))
         .center_y(measure::HEADER)
         .padding(Padding::from([0.0, space::S]))
         .style(move |_| container::Style {
-            background: Some(Background::Color(look::SURFACE)),
+            background: Some(Background::Color(look::panel())),
             border: Border {
                 color: edge,
                 width: look::line::EDGE,
@@ -149,7 +143,7 @@ fn blocks<'a>(lines: &[Line]) -> Vec<Element<'a, Message>> {
                     .padding(Padding::from([0.0, space::L]))
                     .width(Fill)
                     .style(|_| container::Style {
-                        background: Some(Background::Color(look::SURFACE)),
+                        background: Some(Background::Color(look::panel())),
                         border: Border {
                             radius: radius::PANEL.into(),
                             ..Border::default()
@@ -162,13 +156,9 @@ fn blocks<'a>(lines: &[Line]) -> Vec<Element<'a, Message>> {
     };
     for line in lines {
         match line {
-            Line::Title(title) => card.push(line_box(
-                text(*title)
-                    .size(size::BODY)
-                    .font(look::font::title())
-                    .color(look::TEXT)
-                    .boxed(),
-            )),
+            Line::Title(title) => {
+                card.push(line_box(widgets::title(*title, size::BODY, look::ink())))
+            }
             Line::Keys { keys, what } => card.push(keyed(keys, what)),
             Line::Gap => {
                 close(&mut card, &mut out);
@@ -197,7 +187,7 @@ fn keyed<'a>(keys: &[String], what: &'static str) -> Element<'a, Message> {
         text(what)
             .size(size::BODY)
             .font(look::font::body())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .wrapping(text::Wrapping::None)
             .ellipsis(text::Ellipsis::End)
             .width(Fill),

@@ -111,7 +111,7 @@ fn main() {
             let fit_took = started.elapsed();
             let started = Instant::now();
             let spots = lane_spots(&state, size, scale, lane_metrics, state.heard());
-            lanes.show(spots, scale, gpu);
+            lanes.show(spots, scale, gpu, &state.theme().ui);
             lanes.frame(state.heard());
             let lanes_took = started.elapsed();
             // The first frames paint everything; the rest only what changes.

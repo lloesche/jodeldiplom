@@ -77,12 +77,12 @@ pub(super) fn ruler<'a>(editor: &Editor, rect: Rectangle) -> Element<'a, Message
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
     for (t, said) in &editor.ticks {
         let x = x_of(editor, *t, w).round();
-        layers.push(at(bar(look::TEXT_FAINT), x, h - 6.0, 1.0, 6.0));
+        layers.push(at(bar(look::faint_ink()), x, h - 6.0, 1.0, 6.0));
         layers.push(
             pin(text(said.clone())
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .wrapping(text::Wrapping::None))
             .x(x + space::XS)
             .y(1.0)
@@ -92,7 +92,7 @@ pub(super) fn ruler<'a>(editor: &Editor, rect: Rectangle) -> Element<'a, Message
     if let Some(p) = editor.playhead.filter(|p| *p >= editor.window.0) {
         let x = x_of(editor, p, w);
         if x < w {
-            layers.push(at(bar(look::ACCENT), x.floor(), 0.0, 2.0, h));
+            layers.push(at(bar(look::accent()), x.floor(), 0.0, 2.0, h));
         }
     }
     Stack::with_children(layers)
@@ -108,7 +108,7 @@ pub(super) fn ruler<'a>(editor: &Editor, rect: Rectangle) -> Element<'a, Message
 /// selected; a hairline at the bottom.
 pub(super) fn levels<'a>(editor: &Editor, rect: Rectangle) -> Element<'a, Message> {
     let (w, h) = (rect.width, rect.height);
-    let mut layers: Vec<Element<'a, Message>> = vec![at(bar(look::EDGE), 0.0, h - 1.0, w, 1.0)];
+    let mut layers: Vec<Element<'a, Message>> = vec![at(bar(look::thread()), 0.0, h - 1.0, w, 1.0)];
     let span = f64::from(LEVEL_MOST - LEVEL_LEAST);
     for word in &editor.words {
         let x0 = x_of(editor, word.start, w).max(0.0);
@@ -119,10 +119,10 @@ pub(super) fn levels<'a>(editor: &Editor, rect: Rectangle) -> Element<'a, Messag
         let share = ((word.level - f64::from(LEVEL_LEAST)) / span).clamp(0.0, 1.0) as f32;
         let tall = (share * (h - 3.0)).max(2.0);
         let tone = match (word.selected, word.own) {
-            (true, true) => look::ACCENT,
-            (true, false) => look::TEXT_DIM,
-            (false, true) => look::alpha(look::ACCENT, 0.5),
-            (false, false) => look::alpha(look::TEXT_FAINT, 0.45),
+            (true, true) => look::accent(),
+            (true, false) => look::dim_ink(),
+            (false, true) => look::alpha(look::accent(), 0.5),
+            (false, false) => look::alpha(look::faint_ink(), 0.45),
         };
         layers.push(at(
             container(Space::new())
@@ -222,44 +222,44 @@ fn word_box<'a>(
 ) -> Element<'a, Message> {
     let (fill, edge, ink, ring) = match (w.selected, w.held.is_some(), w.not_sung) {
         (_, true, _) => (
-            look::alpha(look::ACCENT, 0.16),
-            look::ACCENT,
-            look::ACCENT,
+            look::alpha(look::accent(), 0.16),
+            look::accent(),
+            look::accent(),
             2.0,
         ),
         (true, false, true) => (
-            look::alpha(look::ACCENT, 0.08),
-            look::ACCENT,
-            look::TEXT_DIM,
+            look::alpha(look::accent(), 0.08),
+            look::accent(),
+            look::dim_ink(),
             2.0,
         ),
         (true, false, false) => (
-            look::alpha(look::ACCENT, 0.08),
-            look::ACCENT,
-            look::TEXT,
+            look::alpha(look::accent(), 0.08),
+            look::accent(),
+            look::ink(),
             2.0,
         ),
         (false, _, true) => (
-            look::alpha(look::TEXT_FAINT, 0.05),
-            look::alpha(look::TEXT_FAINT, 0.45),
-            look::TEXT_FAINT,
+            look::alpha(look::faint_ink(), 0.05),
+            look::alpha(look::faint_ink(), 0.45),
+            look::faint_ink(),
             1.0,
         ),
         (false, _, false) if w.pinned => (
             look::alpha(look::SOURCE, 0.12),
             look::alpha(look::SOURCE, 0.8),
-            look::TEXT,
+            look::ink(),
             1.0,
         ),
         (false, _, false) => (
-            look::alpha(look::TEXT, 0.06),
-            look::alpha(look::TEXT, 0.26),
-            look::TEXT,
+            look::alpha(look::ink(), 0.06),
+            look::alpha(look::ink(), 0.26),
+            look::ink(),
             1.0,
         ),
     };
     let ink = if w.heard && !w.not_sung {
-        look::ACCENT
+        look::accent()
     } else {
         ink
     };
@@ -273,7 +273,7 @@ fn word_box<'a>(
     if w.pinned {
         label = label.push(Element::from(widgets::icon(Icon::Pin).size(12.0).color(
             if w.selected {
-                look::ACCENT
+                look::accent()
             } else {
                 look::SOURCE
             },
@@ -285,7 +285,7 @@ fn word_box<'a>(
             text("not sung")
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .wrapping(text::Wrapping::None)
                 .boxed(),
         );
@@ -348,7 +348,7 @@ fn word_box<'a>(
     if w.selected {
         let mark = |show: bool| -> Element<'a, Message> {
             if show {
-                container(bar(look::ACCENT))
+                container(bar(look::accent()))
                     .width(GRIP_MARK)
                     .height(Fill)
                     .padding([space::M, 0.0])

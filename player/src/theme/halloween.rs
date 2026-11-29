@@ -7,13 +7,16 @@
 //! bubble like a cauldron over a skeleton's xylophone, the coins clink
 //! as candy in a jar, the chimes toll as bells, the choir sings a ghost's
 //! "ooh", the streak lost wails down like a theremin, and the
-//! announcer is a ghost, moaning its calls out of the fog.
+//! announcer is a ghost, moaning its calls out of the fog. The menus are
+//! purple-black felt, pumpkin clay and bone-white ink, the focus ring
+//! stitched in slime green.
 
+use iced::Color;
 use jodel_synth::engines::{analog, fm, formant, modal, AnyParams};
 use jodel_synth::patch::{Adsr, Glide, Lfo, LfoRate, Spread};
 use jodel_synth::Patch;
 
-use super::{BulbShape, Coins, Flight, Grade, Palette, Ramp, Theme};
+use super::{BulbShape, Coins, Flight, Grade, Palette, Ramp, Theme, Ui};
 use crate::gui::fx::{Fx, Use};
 use crate::gui::stage::palette::Rgb;
 use crate::sfx::conductor::Atom;
@@ -72,6 +75,21 @@ pub static HALLOWEEN: Theme = Theme {
     grade: Grade {
         tint: [0.5, 0.66, 0.95],
         amount: 0.8,
+    },
+    ui: Ui {
+        ground: Color::from_rgb8(0x15, 0x10, 0x1b),
+        panel: Color::from_rgb8(0x20, 0x17, 0x29),
+        raised: Color::from_rgb8(0x2c, 0x20, 0x38),
+        selection: Color::from_rgb8(0x3a, 0x2a, 0x4a),
+        thread: Color::from_rgb8(0x3f, 0x2f, 0x51),
+        accent_thread: Color::from_rgb8(0x8c, 0xe0, 0x5a),
+        accent: Color::from_rgb8(0xff, 0x8c, 0x1a),
+        thumb: Color::from_rgb8(0xe9, 0xdd, 0xc4),
+        accent_ink: Color::from_rgb8(0x24, 0x10, 0x03),
+        ink: Color::from_rgb8(0xf3, 0xea, 0xd8),
+        dim_ink: Color::from_rgb8(0xb4, 0xa5, 0xc2),
+        faint_ink: Color::from_rgb8(0x80, 0x6f, 0x8f),
+        glow: Color::from_rgb8(0xff, 0x9a, 0x2e),
     },
     ..Theme::PLAIN
 };

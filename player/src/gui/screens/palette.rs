@@ -89,7 +89,7 @@ fn scene<'a>(palette: &Palette, width: f32, top: f32, shown: f32) -> Element<'a,
 /// of the way in.
 fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
     let caret = container(Space::new().width(2).height(20)).style(move |_| container::Style {
-        background: Some(Background::Color(look::ACCENT)),
+        background: Some(Background::Color(look::accent())),
         ..container::Style::default()
     });
     let typed: Element<'a, Message> = if palette.typed.is_empty() {
@@ -98,7 +98,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
             text("Type a command")
                 .size(size::BODY + 2.0)
                 .font(look::font::body())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
         ]
         .spacing(space::XS)
         .align_y(Alignment::Center)
@@ -108,7 +108,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
             text(palette.typed.clone())
                 .size(size::BODY + 2.0)
                 .font(look::font::label())
-                .color(look::TEXT)
+                .color(look::ink())
                 .wrapping(text::Wrapping::None),
             caret
         ]
@@ -118,7 +118,9 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
     };
     let input = container(
         row![
-            widgets::icon(Icon::Command).size(18.0).color(look::ACCENT),
+            widgets::icon(Icon::Command)
+                .size(18.0)
+                .color(look::accent()),
             typed
         ]
         .spacing(space::M)
@@ -144,7 +146,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
                 } else {
                     look::font::body()
                 })
-                .color(look::TEXT)
+                .color(look::ink())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End)
                 .width(Fill),
@@ -154,7 +156,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
         .align_y(Alignment::Center);
         list = list.push(Element::from(
             list_row(content.boxed())
-                .ground(look::RAISED)
+                .ground(look::raised())
                 .selected(m.selected)
                 .on_press(Message::Act(Action::PaletteRun(m.index))),
         ));
@@ -165,7 +167,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
                 text("No command matches")
                     .size(size::BODY)
                     .font(look::font::body())
-                    .color(look::TEXT_FAINT),
+                    .color(look::faint_ink()),
             )
             .padding(Padding::from([space::M, space::M]))
             .boxed(),
@@ -175,7 +177,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
         text(s)
             .size(size::CAPTION)
             .font(look::font::body())
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
     };
     let [(moves, move_what), (run, run_what), (close, close_what)] = command_palette::hints();
     let keys = container(
@@ -203,7 +205,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
     let rule = || {
         container(Space::new().width(Fill).height(look::line::EDGE)).style(move |_| {
             container::Style {
-                background: Some(Background::Color(look::EDGE)),
+                background: Some(Background::Color(look::thread())),
                 ..container::Style::default()
             }
         })
@@ -211,9 +213,9 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
     container(column![input, rule(), list, rule(), keys])
         .width(width)
         .style(move |_| container::Style {
-            background: Some(Background::Color(look::RAISED)),
+            background: Some(Background::Color(look::raised())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: radius::PANEL.into(),
             },

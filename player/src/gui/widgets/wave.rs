@@ -83,7 +83,7 @@ impl<Message> Program<Message> for Wave {
         let (w, h) = (bounds.width, bounds.height);
         let n = self.peaks.len().max(1) as f32;
         let slot = w / n;
-        let faint = look::alpha(look::TEXT_FAINT, 0.35);
+        let faint = look::alpha(look::faint_ink(), 0.35);
         for (k, &p) in self.peaks.iter().enumerate() {
             let x = k as f32 * slot;
             let tall = (p.clamp(0.0, 1.0) * h).max(LEAST);
@@ -107,12 +107,12 @@ impl<Message> Program<Message> for Wave {
         });
         for (k, &(x, bar)) in self.ticks.iter().enumerate() {
             let (reach, tone) = if bar {
-                (1.0, look::ACCENT)
+                (1.0, look::accent())
             } else {
-                (0.55, look::alpha(look::TEXT, 0.55))
+                (0.55, look::alpha(look::ink(), 0.55))
             };
             let glow = if lit == Some(k) { self.pulse.0 } else { 0.0 };
-            let tone = crate::gui::style::mix(tone, look::TEXT, glow);
+            let tone = crate::gui::style::mix(tone, look::ink(), glow);
             let top = h * (1.0 - reach) / 2.0;
             let line = Path::line(Point::new(x * w, top), Point::new(x * w, h - top));
             frame.stroke(
@@ -127,7 +127,7 @@ impl<Message> Program<Message> for Wave {
             frame.stroke(
                 &line,
                 Stroke::default()
-                    .with_color(look::alpha(look::TEXT, 0.8))
+                    .with_color(look::alpha(look::ink(), 0.8))
                     .with_width(1.0),
             );
         }

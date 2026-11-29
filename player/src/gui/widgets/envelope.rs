@@ -97,10 +97,10 @@ impl<Message> Program<Message> for Envelope {
             b.line_to(at((points.last().map_or(1.0, |p| p.0), 0.0)));
             b.close();
         });
-        frame.fill(&fill, look::alpha(look::ACCENT, 0.12));
+        frame.fill(&fill, look::alpha(look::accent(), 0.12));
         frame.stroke(
             &line,
-            Stroke::default().with_color(look::ACCENT).with_width(2.0),
+            Stroke::default().with_color(look::accent()).with_width(2.0),
         );
         vec![frame.into_geometry()]
     }

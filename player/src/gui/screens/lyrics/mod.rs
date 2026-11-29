@@ -207,7 +207,7 @@ fn ground<'a>() -> Element<'a, Message> {
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             ..container::Style::default()
         })
         .boxed()
@@ -220,7 +220,7 @@ fn lane_card<'a>() -> Element<'a, Message> {
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::RAISED)),
+            background: Some(Background::Color(look::raised())),
             border: Border {
                 radius: radius::PANEL.into(),
                 ..Border::default()

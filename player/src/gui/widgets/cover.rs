@@ -391,7 +391,7 @@ fn picture<'a, M: 'a>(fitted: &'a Fitted, size: Size) -> Element<'a, M> {
     };
     container(art.boxed())
         .style(|_| container::Style {
-            background: Some(Background::Color(look::BG)),
+            background: Some(Background::Color(look::ground())),
             border: Border {
                 radius: radius::PANEL.into(),
                 ..Border::default()

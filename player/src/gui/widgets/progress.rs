@@ -12,7 +12,7 @@ pub fn progress<'a>(share: f64, tone: Color) -> ProgressBar<'a> {
     progress_bar(0.0..=1.0, share.clamp(0.0, 1.0) as f32)
         .girth(height::BAR)
         .style(move |_| progress_bar::Style {
-            background: Background::Color(look::EDGE),
+            background: Background::Color(look::thread()),
             bar: Background::Color(tone),
             border: Border {
                 radius: radius::PILL.into(),

@@ -24,10 +24,10 @@ pub fn opener<'a, Message: 'a>(
             text(value.into())
                 .size(size::BODY)
                 .font(look::font::body())
-                .color(look::TEXT)
+                .color(look::ink())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(ellipsis),
-            text("▾").size(size::CAPTION).color(look::TEXT_DIM),
+            text("▾").size(size::CAPTION).color(look::dim_ink()),
         ]
         .spacing(space::S)
         .align_y(Alignment::Center),
@@ -35,9 +35,9 @@ pub fn opener<'a, Message: 'a>(
     .center_y(look::height::CHIP + 4.0)
     .padding(Padding::from([0.0, space::M]))
     .style(|_| container::Style {
-        background: Some(Background::Color(look::RAISED)),
+        background: Some(Background::Color(look::raised())),
         border: Border {
-            color: look::EDGE,
+            color: look::thread(),
             width: look::line::EDGE,
             radius: radius::CONTROL.into(),
         },
@@ -54,9 +54,9 @@ pub fn floating<'a, Message: 'a>(
     container(content)
         .padding(space::S)
         .style(|_| container::Style {
-            background: Some(Background::Color(look::RAISED)),
+            background: Some(Background::Color(look::raised())),
             border: Border {
-                color: look::EDGE,
+                color: look::thread(),
                 width: look::line::EDGE,
                 radius: radius::PANEL.into(),
             },
@@ -92,7 +92,7 @@ pub fn list<'a, Message: Clone + 'a>(
                 text(note.clone())
                     .size(size::LABEL)
                     .font(look::font::body())
-                    .color(look::TEXT_DIM),
+                    .color(look::dim_ink()),
             )
             .padding(Padding::from([space::S, space::M]))
             .boxed(),
@@ -105,15 +105,15 @@ pub fn list<'a, Message: Clone + 'a>(
 fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Element<'a, Message> {
     let mark: Element<'a, Message> = match e.mark {
         Mark::Chosen => badge(Space::new(), 8.0, look::GOOD, look::GOOD).boxed(),
-        Mark::Other => badge(Space::new(), 8.0, Color::TRANSPARENT, look::TEXT_FAINT).boxed(),
+        Mark::Other => badge(Space::new(), 8.0, Color::TRANSPARENT, look::faint_ink()).boxed(),
         Mark::Here => icon(Icon::Check).size(14.0).color(look::GOOD).boxed(),
-        Mark::Up => text("↑").size(size::BODY).color(look::TEXT_DIM).boxed(),
+        Mark::Up => text("↑").size(size::BODY).color(look::dim_ink()).boxed(),
         Mark::Folder => text("▸").size(size::BODY).color(look::FOLDER).boxed(),
     };
     let name_color = match e.mark {
         Mark::Folder => look::FOLDER,
-        Mark::Up => look::TEXT_DIM,
-        _ => look::TEXT,
+        Mark::Up => look::dim_ink(),
+        _ => look::ink(),
     };
     let mut line = row![
         container(mark).center_x(16.0),
@@ -135,7 +135,7 @@ fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Elem
             text(e.detail.clone())
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End)
                 .boxed(),

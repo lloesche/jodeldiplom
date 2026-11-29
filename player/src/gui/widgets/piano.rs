@@ -115,14 +115,18 @@ impl<Message> Program<Message> for Piano {
         };
         for k in (0..keys).filter(|&k| !black(k)) {
             let fill = if lit(k) {
-                look::ACCENT
+                look::accent()
             } else {
-                look::tint(look::TEXT, look::RAISED, 0.85)
+                look::tint(look::ink(), look::raised(), 0.85)
             };
             key(&mut frame, k, fill);
         }
         for k in (0..keys).filter(|&k| black(k)) {
-            let fill = if lit(k) { look::ACCENT } else { look::BG };
+            let fill = if lit(k) {
+                look::accent()
+            } else {
+                look::ground()
+            };
             key(&mut frame, k, fill);
         }
         for (k, word) in &self.labels {
@@ -131,9 +135,9 @@ impl<Message> Program<Message> for Piano {
             }
             let r = rect_of(*k, self.octaves, size);
             let ink = match (black(*k), lit(*k)) {
-                (_, true) => look::ACCENT_INK,
-                (true, false) => look::TEXT_DIM,
-                (false, false) => look::alpha(look::BG, 0.7),
+                (_, true) => look::accent_ink(),
+                (true, false) => look::dim_ink(),
+                (false, false) => look::alpha(look::ground(), 0.7),
             };
             frame.fill_text(Text {
                 content: word.clone(),

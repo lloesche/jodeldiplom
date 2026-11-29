@@ -24,7 +24,7 @@ const FONTS: [(&str, &str); 6] = [
     ("emoji", "NotoEmoji.ttf"),
     ("lyrics", "AtkinsonHyperlegibleNext-SemiBold.ttf"),
     ("words", "Nunito.ttf"),
-    ("shout", "Fredoka.ttf"),
+    ("display", "Fredoka.ttf"),
     ("rounded", "MPLUSRounded1c-ExtraBold.ttf"),
 ];
 

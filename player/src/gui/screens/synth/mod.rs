@@ -106,12 +106,12 @@ fn stepper<'a>(
         text(name)
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_FAINT),
+            .color(look::faint_ink()),
         Element::from(button("‹", -1)),
         Element::from(
             widgets::ghost(value)
                 .small()
-                .lit((!song).then_some(look::ACCENT))
+                .lit((!song).then_some(look::accent()))
                 .on_press(Message::Act(Action::Synth(step(0)))),
         ),
         Element::from(button("›", 1)),
@@ -147,7 +147,7 @@ fn header<'a>(m: &Synth) -> Element<'a, Message> {
         text("Theme")
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_FAINT),
+            .color(look::faint_ink()),
         themes,
     ]
     .spacing(space::L)
@@ -172,13 +172,13 @@ fn keyboard<'a>(k: &Keyboard) -> Element<'a, Message> {
         text("Keyboard")
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT_DIM),
+            .color(look::dim_ink()),
         text(format!("plays {}", k.atom.name()))
             .size(size::BODY)
-            .color(look::TEXT),
+            .color(look::ink()),
         text(format!("keys from C{} · z x: octave", 4 + k.octave))
             .size(size::CAPTION)
-            .color(look::TEXT_FAINT),
+            .color(look::faint_ink()),
     ]
     .spacing(space::XS)
     .width(SOUNDS_WIDTH - space::L);

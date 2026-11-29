@@ -66,7 +66,7 @@ fn caption<'a>(s: String) -> Element<'a, Message> {
     text(s)
         .size(size::CAPTION)
         .font(look::font::label())
-        .color(look::TEXT_FAINT)
+        .color(look::faint_ink())
         .boxed()
 }
 
@@ -118,7 +118,11 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
         let selected = k == state.shader.preset;
         let line = text(l.title().to_owned())
             .size(size::BODY)
-            .color(if selected { look::TEXT } else { look::TEXT_DIM })
+            .color(if selected {
+                look::ink()
+            } else {
+                look::dim_ink()
+            })
             .wrapping(text::Wrapping::None)
             .width(Fill);
         let r = widgets::list_row(
@@ -134,8 +138,8 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
         text(title)
             .size(size::LABEL)
             .font(look::font::label())
-            .color(look::TEXT),
-        text(search).size(size::LABEL).color(look::TEXT_DIM),
+            .color(look::ink()),
+        text(search).size(size::LABEL).color(look::dim_ink()),
         widgets::card(
             scrollable(list.padding(Padding::from([space::XS, 0.0])))
                 .id(PRESETS)
@@ -158,7 +162,7 @@ fn stack_view<'a>(state: &State) -> Element<'a, Message> {
         let known = jodel_looks::passes::named(&l.pass).is_some();
         let name = text(l.pass.clone())
             .size(size::BODY)
-            .color(if known { look::TEXT } else { look::FAIL })
+            .color(if known { look::ink() } else { look::FAIL })
             .width(Fill);
         let button = |label: &'static str, a: ShaderAction| {
             Element::from(widgets::ghost(label).small().on_press(act(a)))
@@ -178,11 +182,7 @@ fn stack_view<'a>(state: &State) -> Element<'a, Message> {
         passes = passes.push(container(r).boxed());
     }
     column![
-        text(look.title().to_owned())
-            .size(size::TITLE)
-            .font(look::font::title())
-            .color(look::TEXT)
-            .wrapping(text::Wrapping::None),
+        widgets::title(look.title().to_owned(), size::TITLE, look::ink()),
         widgets::card(passes).padding(space::XS).width(Fill),
         scrollable(knobs(state)).id("shader-knobs").height(Fill),
         caption("ADD A PASS".to_owned()),
@@ -218,7 +218,7 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
     let Some((_, layer, pass)) = shader_tab::layer(state) else {
         return text("No pass: add one below")
             .size(size::BODY)
-            .color(look::TEXT_FAINT)
+            .color(look::faint_ink())
             .boxed();
     };
     let held = state.shader.dragging;
@@ -226,7 +226,7 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
     rows = rows.push(
         text(pass.about.to_owned())
             .size(size::CAPTION)
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .boxed(),
     );
     for (slot, k) in pass.slots() {
@@ -247,14 +247,14 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
             row![
                 text(name)
                     .size(size::LABEL)
-                    .color(look::TEXT_DIM)
+                    .color(look::dim_ink())
                     .wrapping(text::Wrapping::None)
                     .width(NAME),
                 container(track).width(Fill),
                 text(format!("{v:.2}"))
                     .size(size::LABEL)
                     .font(look::font::numbers())
-                    .color(if off { look::ACCENT } else { look::TEXT })
+                    .color(if off { look::accent() } else { look::ink() })
                     .width(VALUE)
                     .align_x(Alignment::End),
             ]
@@ -288,7 +288,7 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
                     text(format!("{a:+.2}"))
                         .size(size::CAPTION)
                         .font(look::font::numbers())
-                        .color(look::TEXT_DIM)
+                        .color(look::dim_ink())
                         .width(VALUE)
                         .align_x(Alignment::End),
                 ]
@@ -302,16 +302,16 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
             row![
                 text(format!("{lo}–{hi} {}", k.unit.name()))
                     .size(size::CAPTION)
-                    .color(look::TEXT_FAINT)
+                    .color(look::faint_ink())
                     .wrapping(text::Wrapping::None)
                     .width(NAME),
                 step("‹", -1),
                 text(driver)
                     .size(size::CAPTION)
                     .color(if drive.is_some() {
-                        look::ACCENT
+                        look::accent()
                     } else {
-                        look::TEXT_FAINT
+                        look::faint_ink()
                     })
                     .wrapping(text::Wrapping::None)
                     .width(84.0)
@@ -326,7 +326,7 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
         rows = rows.push(
             text(k.about.to_owned())
                 .size(size::CAPTION)
-                .color(look::TEXT_FAINT)
+                .color(look::faint_ink())
                 .boxed(),
         );
     }
@@ -395,7 +395,7 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
     let shown: Element<'a, Message> = if stage.gpu() {
         stage.view()
     } else {
-        container(text(super::karaoke::mode::NO_STAGE).color(look::TEXT_DIM))
+        container(text(super::karaoke::mode::NO_STAGE).color(look::dim_ink()))
             .center(Fill)
             .boxed()
     };

@@ -52,7 +52,7 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
         text(editor.title.clone())
             .size(size::TITLE)
             .font(look::font::title())
-            .color(look::TEXT)
+            .color(look::ink())
             .wrapping(text::Wrapping::None)
             .ellipsis(text::Ellipsis::End),
         line(
@@ -62,15 +62,15 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
                 format!("Lyrics · {}", editor.artist)
             },
             size::LABEL,
-            look::TEXT_DIM
+            look::dim_ink()
         ),
     ]
     .spacing(2.0)
     .width(Fill);
     let was = if editor.edited {
-        widgets::tag("edited by hand", look::ACCENT)
+        widgets::tag("edited by hand", look::accent())
     } else {
-        widgets::tag("as found", look::TEXT_DIM)
+        widgets::tag("as found", look::dim_ink())
     };
     let undo = button::icon(Icon::Undo).id("lyrics-undo");
     let redo = button::icon(Icon::Redo).id("lyrics-redo");
@@ -90,7 +90,7 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
         .push(
             widgets::icon(Icon::Lyrics)
                 .size(22.0)
-                .color(look::TEXT_DIM)
+                .color(look::dim_ink())
                 .into(),
         )
         .push(Space::new().width(space::XS).boxed())
@@ -137,7 +137,7 @@ fn name<'a>(said: &'static str) -> Element<'a, Message> {
     text(said)
         .size(size::LABEL)
         .font(look::font::label())
-        .color(look::TEXT_DIM)
+        .color(look::dim_ink())
         .wrapping(text::Wrapping::None)
         .width(48.0)
         .boxed()
@@ -152,7 +152,7 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
         return widgets::card(line(
             "No words: the song's text has none to time.",
             size::BODY,
-            look::TEXT_DIM,
+            look::dim_ink(),
         ))
         .padding(space::L)
         .width(Fill)
@@ -167,9 +167,9 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
                 .size(size::TITLE)
                 .font(look::font::title())
                 .color(if s.not_sung {
-                    look::TEXT_DIM
+                    look::dim_ink()
                 } else {
-                    look::TEXT
+                    look::ink()
                 })
                 .wrapping(text::Wrapping::None)
                 .boxed(),
@@ -192,7 +192,7 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
         text(s.times.clone())
             .size(size::BODY)
             .font(look::font::numbers())
-            .color(look::TEXT_DIM)
+            .color(look::dim_ink())
             .wrapping(text::Wrapping::None)
             .boxed(),
     );
@@ -220,9 +220,9 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
             .size(size::BODY)
             .font(look::font::numbers())
             .color(if s.own_level {
-                look::ACCENT
+                look::accent()
             } else {
-                look::TEXT
+                look::ink()
             })
             .wrapping(text::Wrapping::None),
         Element::from(small("Louder", Op::LyricsLevel(1))),
@@ -268,7 +268,7 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
                     let at = w.at;
                     all.push(
                         widgets::chip(w.text.clone())
-                            .lit(w.selected.then_some(look::ACCENT))
+                            .lit(w.selected.then_some(look::accent()))
                             .struck(w.not_sung)
                             .on_press(edit(LyricsEdit::Edit(Edit::Select(Selection::Word(at)))))
                             .into(),
@@ -316,7 +316,7 @@ pub(super) fn footer<'a>(editor: &Editor) -> Element<'a, Message> {
         .push(widgets::hints(&pairs).boxed())
         .push(Space::new().width(Fill).boxed());
     if let Some(note) = editor.note {
-        out = out.push(line(note, size::CAPTION, look::TEXT_FAINT));
+        out = out.push(line(note, size::CAPTION, look::faint_ink()));
     }
     out.height(Fill).boxed()
 }
