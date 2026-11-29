@@ -1,5 +1,5 @@
 //! The karaoke game's themes: a [`Theme`] is one data file
-//! ([`classic`], [`spooky`]) saying how the tiers ([`crate::tiers`]),
+//! ([`classic`], [`halloween`]) saying how the tiers ([`crate::tiers`]),
 //! their effects ([`crate::gui::fx`]) and their sounds
 //! ([`crate::sfx::conductor`]) look and sound, and how the picture is
 //! graded. What it may override it names by its own key: a tier's colour
@@ -7,32 +7,38 @@
 //! ([`Theme::accent`]), an atom's patch ([`Theme::patch`]); whatever it
 //! leaves out is as the tier's row or the palette has it. How it dresses
 //! the effects it always says: the fire's colours ([`Ramp`]), the marquee's
-//! bulbs ([`Palette`], [`BulbShape`]), the coins ([`Theme::coins`]), the
-//! angels ([`Flight`]); the shaders read those from one uniform
-//! ([`Theme::uniform`], [`wgsl`]). It holds effects throughout (the fog at
-//! the edges: [`Theme::always`]) and grades the backdrop ([`Grade`]).
+//! bulbs ([`Palette`], [`BulbShape`]), the coins ([`Theme::coins`]), what
+//! comes down at the top ([`Flight`]); the shaders read those from one
+//! uniform ([`Theme::uniform`], [`wgsl`]). It holds effects throughout (the
+//! fog at the edges: [`Theme::always`]), may draw a shader of its own over
+//! the backdrop before the song's look ([`Theme::shader`]: Classic's
+//! spotlights) and grades the backdrop ([`Grade`]).
 //!
-//! [`CLASSIC`] is the game as it is made. [`SPOOKY`] is its Halloween:
-//! green fire, pumpkins for bulbs, candy for coins, ghosts for angels, a
-//! cold backdrop and fog at the edges with eyes in it, and a ghostly
-//! choir, tolling bells and a skeleton's xylophone. The theme is a setting
-//! ([`crate::config::Config::karaoke_theme`]); everything reads it as the
+//! [`CLASSIC`] is the game as it is made, a karaoke night: disco balls
+//! coming down at the top and spotlights sweeping over the backdrop.
+//! [`HALLOWEEN`] is its Halloween: green fire, pumpkins for bulbs, candy
+//! for coins, ghosts coming down, a cold backdrop and fog at the edges
+//! with eyes in it, and a ghostly choir, tolling bells and a skeleton's
+//! xylophone. The theme is a setting
+//! ([`crate::config::Config::karaoke_theme`]: a name it was saved under
+//! before, [`Theme::formerly`], reads as it); everything reads it as the
 //! theme in force now ([`crate::core::State::theme`]), so a change is the
 //! next frame's, its sounds' patches told the conductor's synth as it
 //! plays.
-
 mod classic;
-mod spooky;
+mod halloween;
 
 use jodel_synth::Patch;
 
+use crate::gui::backdrop::theme_shader::Shader;
 use crate::gui::fx::{Fx, Use};
+use crate::gui::particles::Kind;
 use crate::gui::stage::palette::Rgb;
 use crate::sfx::conductor::{self, Atom};
 use crate::tiers::Tier;
 
 pub use classic::CLASSIC;
-pub use spooky::SPOOKY;
+pub use halloween::HALLOWEEN;
 
 /// How many colours fire runs through ([`Ramp`]).
 pub const FIRE_STOPS: usize = 5;
@@ -140,13 +146,37 @@ impl BulbShape {
 }
 
 /// What comes down while the singing is at the top
-/// ([`crate::gui::fx::angels`]).
+/// ([`crate::gui::fx::flight`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flight {
     /// A flight of angels.
     Angels,
     /// A flight of little sheet ghosts.
     Ghosts,
+    /// Disco balls let down on their strings, spinning, throwing beams
+    /// and sparkles of light across the screen
+    /// ([`crate::gui::fx::disco`]).
+    DiscoBalls,
+}
+
+impl Flight {
+    /// The burst it comes down as.
+    pub fn kind(self) -> Kind {
+        match self {
+            Flight::Angels => Kind::Angels,
+            Flight::Ghosts => Kind::Ghosts,
+            Flight::DiscoBalls => Kind::DiscoBalls,
+        }
+    }
+
+    /// Its glow (sRGB): the colour its burst is drawn in.
+    pub fn glow(self) -> Rgb {
+        match self {
+            Flight::Angels => crate::gui::fx::angels::GLOW,
+            Flight::Ghosts => crate::gui::fx::angels::GHOST,
+            Flight::DiscoBalls => crate::gui::fx::disco::SILVER,
+        }
+    }
 }
 
 /// The backdrop's grade: what its colours are tinted to once desaturated
@@ -173,15 +203,19 @@ impl Grade {
     }
 }
 
-/// A theme: its name (as the settings file has it), its title and what it
-/// is in a few words (as the settings screen and the Synth tab show it),
-/// what it overrides (the tiers' colours, the count-in's accent, atoms'
-/// patches), how it dresses the effects, the effects it holds throughout,
-/// the backdrop's grade and its look.
+/// A theme: its name (as the settings file has it) and the names it was
+/// saved under before, its title and what it is in a few words (as the
+/// settings screen and the Synth tab show it), what it overrides (the
+/// tiers' colours, the count-in's accent, atoms' patches), how it dresses
+/// the effects, the effects it holds throughout, its shader over the
+/// backdrop, the backdrop's grade and its look.
 #[derive(Debug)]
 pub struct Theme {
     /// Its name.
     pub name: &'static str,
+    /// The names it had before, which a settings file or a kept patch may
+    /// still say: each read as this theme ([`Theme::named`]).
+    pub formerly: &'static [&'static str],
     /// Its title.
     pub title: &'static str,
     /// What it is, in a few words.
@@ -200,12 +234,15 @@ pub struct Theme {
     /// (none: gold).
     pub coins: Option<&'static [Rgb]>,
     /// What comes down at the top.
-    pub angels: Flight,
+    pub flight: Flight,
     /// The atoms' patches.
     pub sounds: &'static [(Atom, Patch)],
     /// The effects held throughout, at their strengths, whatever the
     /// singing (moved by their mods).
     pub always: &'static [Use],
+    /// Its own shader over the backdrop, drawn into it before the song's
+    /// look (in Karaoke mode, not on the Shader tab), if it has one.
+    pub shader: Option<&'static Shader>,
     /// The backdrop's grade.
     pub grade: Grade,
     /// The look over the backdrop, a preset by its id
@@ -216,12 +253,20 @@ pub struct Theme {
 }
 
 /// The themes, the first the default.
-pub static THEMES: [&Theme; 2] = [&CLASSIC, &SPOOKY];
+pub static THEMES: [&Theme; 2] = [&CLASSIC, &HALLOWEEN];
 
 impl Theme {
-    /// The theme named `name`, if there is one.
+    /// The theme named `name` (now, or [`Theme::formerly`]), if there is
+    /// one.
     pub fn named(name: &str) -> Option<&'static Theme> {
-        THEMES.into_iter().find(|t| t.name == name)
+        THEMES
+            .into_iter()
+            .find(|t| t.name == name || t.formerly.contains(&name))
+    }
+
+    /// Its place among the themes ([`THEMES`]; one not there: the first's).
+    pub fn place(&self) -> usize {
+        THEMES.iter().position(|t| *t == self).unwrap_or(0)
     }
 
     /// `tier`'s colour (sRGB).
@@ -309,17 +354,25 @@ impl Default for &'static Theme {
 mod tests {
     use super::*;
 
-    /// Every theme named apart, every patch it overrides an atom's once,
-    /// every effect it holds throughout once and a screen pass; its grade's
-    /// amount 0 to 1, its coins' colours some, its look a preset.
+    /// Every theme named apart (its names before too, and each read as
+    /// it), every patch it overrides an atom's once, every effect it holds
+    /// throughout once and a screen pass; its grade's amount 0 to 1, its
+    /// coins' colours some, its look a preset.
     #[test]
     fn every_theme_overrides_what_there_is_once() {
-        let mut names: Vec<&str> = THEMES.iter().map(|t| t.name).collect();
+        let all = THEMES
+            .iter()
+            .flat_map(|t| t.formerly.iter().copied().chain([t.name]));
+        let mut names: Vec<&str> = all.collect();
+        let every = names.len();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), THEMES.len());
+        assert_eq!(names.len(), every);
         for t in THEMES {
             assert_eq!(Theme::named(t.name), Some(t));
+            for old in t.formerly {
+                assert_eq!(Theme::named(old), Some(t), "{old}");
+            }
             for (i, (atom, _)) in t.sounds.iter().enumerate() {
                 assert!(t.sounds[i + 1..].iter().all(|(a, _)| a != atom), "{atom:?}");
             }
@@ -345,8 +398,9 @@ mod tests {
     }
 
     /// Classic is the game as made: every tier's colour its row's, every
-    /// patch the palette's, the bulbs bulbs, the coins gold, the angels
-    /// angels; nothing held and no grade.
+    /// patch the palette's, the bulbs bulbs, the coins gold, disco balls
+    /// coming down, its spotlights over the backdrop; nothing held and no
+    /// grade.
     #[test]
     fn classic_overrides_nothing() {
         let c: &Theme = Default::default();
@@ -360,9 +414,12 @@ mod tests {
         let accent = crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0);
         assert_eq!(c.accent(), accent);
         assert_eq!(
-            (c.bulb, c.coins, c.angels),
-            (BulbShape::Bulb, None, Flight::Angels)
+            (c.bulb, c.coins, c.flight),
+            (BulbShape::Bulb, None, Flight::DiscoBalls)
         );
+        assert!(c
+            .shader
+            .is_some_and(|s| *s == crate::gui::backdrop::spotlights::SHADER));
         assert!(c.always.is_empty() && c.grade == Grade::NONE && c.look.is_none());
     }
 
@@ -389,24 +446,26 @@ mod tests {
         }
     }
 
-    /// Spooky looks and sounds other than classic: every tier its own
+    /// Halloween looks and sounds other than classic: every tier its own
     /// colour, its own accent, the fire green, jack-o'-lanterns, candy,
-    /// ghosts, a cold grade, the fog held.
+    /// ghosts, a cold grade, the fog held (its shader over the backdrop:
+    /// none), and a saved "spooky" (its name before) read as it.
     #[test]
-    fn spooky_is_its_own() {
+    fn halloween_is_its_own() {
         for t in Tier::ALL {
-            assert_ne!(SPOOKY.color(t), t.spec().color, "{}", t.name());
+            assert_ne!(HALLOWEEN.color(t), t.spec().color, "{}", t.name());
         }
-        assert_ne!(SPOOKY.accent(), CLASSIC.accent());
+        assert_ne!(HALLOWEEN.accent(), CLASSIC.accent());
         let green = |r: &Ramp| r.0.iter().all(|c| c[1] >= c[0] && c[1] >= c[2]);
-        assert!(green(&SPOOKY.fire) && !green(&CLASSIC.fire));
-        assert_ne!(SPOOKY.bulbs, CLASSIC.bulbs);
-        let dressed = (SPOOKY.bulb, SPOOKY.coins.is_some(), SPOOKY.angels);
+        assert!(green(&HALLOWEEN.fire) && !green(&CLASSIC.fire));
+        assert_ne!(HALLOWEEN.bulbs, CLASSIC.bulbs);
+        let dressed = (HALLOWEEN.bulb, HALLOWEEN.coins.is_some(), HALLOWEEN.flight);
         assert_eq!(dressed, (BulbShape::Jack, true, Flight::Ghosts));
-        let g = SPOOKY.grade;
+        let g = HALLOWEEN.grade;
         assert!(g.amount > 0.0 && g.tint[2] > g.tint[0]);
-        assert!(SPOOKY.holds(Fx::Fog));
-        assert!(!SPOOKY.sounds.is_empty());
+        assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
+        assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
+        assert!(!HALLOWEEN.sounds.is_empty());
     }
 
     /// The uniform lies where the shaders read it: every field a whole
@@ -439,9 +498,9 @@ mod tests {
             at += 16 * vec4s;
         }
         assert_eq!(UNIFORM_BYTES, at as u64);
-        let u = SPOOKY.uniform();
-        assert_eq!(u.fire[0][..3], SPOOKY.fire.0[0]);
-        assert_eq!(u.bulbs[4][..3], SPOOKY.bulbs.rim);
+        let u = HALLOWEEN.uniform();
+        assert_eq!(u.fire[0][..3], HALLOWEEN.fire.0[0]);
+        assert_eq!(u.bulbs[4][..3], HALLOWEEN.bulbs.rim);
         assert_eq!(u.bulb[0], 1.0);
         assert_eq!(CLASSIC.uniform().bulb[0], 0.0);
     }

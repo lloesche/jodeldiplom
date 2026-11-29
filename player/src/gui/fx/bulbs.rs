@@ -864,16 +864,16 @@ mod tests {
         assert_ne!(a, b);
     }
 
-    /// Dressed as the theme has them: Spooky's jack-o'-lanterns other than
+    /// Dressed as the theme has them: Halloween's jack-o'-lanterns other than
     /// Classic's bulbs on the same bulb, as much of it covered.
     #[test]
     fn they_are_dressed_as_the_theme_has_them() {
         let Row { ring, .. } = marquee::row(LANE, SIZE).expect("a row");
         let px = (ring[0], ring[1]);
-        let s = &crate::theme::SPOOKY;
-        let spooky = (SPEC.params, &s.bulbs, s.bulb);
+        let s = &crate::theme::HALLOWEEN;
+        let halloween = (SPEC.params, &s.bulbs, s.bulb);
         let a = bulbs(px, SIZE, 1.03, 1.0, LANE, CLASSIC_P, STILL);
-        let b = bulbs(px, SIZE, 1.03, 1.0, LANE, spooky, STILL);
+        let b = bulbs(px, SIZE, 1.03, 1.0, LANE, halloween, STILL);
         assert_ne!(a, b);
         assert!(a[3] > 0.9 && b[3] > 0.9, "{a:?} {b:?}");
     }

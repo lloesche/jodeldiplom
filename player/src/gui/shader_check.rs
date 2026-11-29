@@ -10,8 +10,10 @@
 //! (a star sticker, a wax seal, the rays, [`crate::gui::stage::shapes::seal`];
 //! its paper, a rubber stamp, a signature,
 //! [`crate::gui::stage::shapes::paper`]), the story scenes' maths
-//! ([`super::backdrop::scenes::look`]) and the backdrop's smooth read of a
-//! texture (a cubic B-spline of its texels, [`super::backdrop::look`]),
+//! ([`super::backdrop::scenes::look`]), every theme's shader over the
+//! backdrop ([`super::backdrop::theme_shader`]) and the backdrop's smooth
+//! read of a texture (a cubic B-spline of its texels,
+//! [`super::backdrop::look`]),
 //! each worked out by the shader's own functions in a
 //! compute pass over the shader as the window composes it, at sample points,
 //! against the processor's; and every pipeline the stage, its light and the
@@ -744,6 +746,54 @@ fn the_scene_shader_s_maths_is_its_reference() {
         let h = look::haze([s[0], s[1], s[2]], [0.1, 0.2, 0.3], 0.4, s[2]);
         close(&g[2][..3], &h, &format!("{what}: haze"));
     }
+}
+
+/// Every theme's shader over the backdrop as its processor's
+/// ([`super::backdrop::theme_shader::Shader::shade`]) at its samples, in
+/// its functions as its pass composes them; and its pass's whole module
+/// made without a fault.
+#[test]
+fn every_theme_s_shader_is_its_reference() {
+    use super::backdrop::theme_shader::{functions, module, sample_body, Sample, SAMPLE_IN};
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut held = 0;
+    for shader in crate::theme::THEMES.iter().filter_map(|t| t.shader) {
+        held += 1;
+        let (device, _) = &gpu;
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(shader.name),
+            source: wgpu::ShaderSource::Wgsl(module(shader).into()),
+        });
+        let fault = pollster::block_on(scope.pop());
+        assert!(fault.is_none(), "{}: {fault:?}", shader.name);
+        let samples = (shader.samples)();
+        let ins: Vec<[f32; 4]> = samples.iter().flat_map(Sample::ins).collect();
+        assert_eq!(ins.len(), samples.len() * SAMPLE_IN);
+        let outs = run(
+            &gpu,
+            &functions(shader),
+            &sample_body(),
+            &ins,
+            (samples.len(), 1),
+        );
+        let mut shown = 0;
+        for (k, (s, got)) in samples.iter().zip(&outs).enumerate() {
+            let want = (shader.shade)(s.px, s.size, s.time, &s.music);
+            for c in 0..4 {
+                assert!(
+                    near(got[c], want[c], shader.near.0, shader.near.1),
+                    "{} sample {k} ({s:?}): GPU {got:?}, processor {want:?}",
+                    shader.name
+                );
+            }
+            shown += usize::from(want.iter().any(|v| *v > 0.01));
+        }
+        assert!(shown * 10 > samples.len(), "{}: {shown} show", shader.name);
+    }
+    assert!(held >= 1, "{held}");
 }
 
 /// The backdrop's smooth read ([`super::backdrop::gpu::SMOOTH`], the

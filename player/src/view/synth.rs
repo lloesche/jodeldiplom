@@ -1,6 +1,7 @@
 //! The Synth tab as the window shows it ([`crate::gui::synth`]): the
 //! header (the key and the tempo the sounds play in, each chosen or the
-//! song's, and the theme compared), the sounds by moment (the selected
+//! song's, and the theme compared, a value opening the themes' list), the
+//! sounds by moment (the selected
 //! one marked, one with an edited patch marked too), the selected sound's
 //! atoms (the one shown lit), the shown atom's patch (where it stands, its
 //! engine, its envelope, its parameters that apply, each off the built-in
@@ -20,6 +21,7 @@ use crate::core::State;
 use crate::sfx::bench::{self, Moment, Sound, SOUNDS};
 use crate::sfx::conductor::Atom;
 use crate::theme::Theme;
+use crate::view::choices::{self, List};
 
 /// The tab.
 pub struct Synth {
@@ -33,6 +35,9 @@ pub struct Synth {
     pub tempo_chosen: bool,
     /// The theme compared.
     pub theme: &'static Theme,
+    /// The themes' list, while open: each theme, the one compared marked,
+    /// the one the keys are on selected.
+    pub themes: Option<List>,
     /// The sounds, by moment.
     pub moments: Vec<(Moment, Vec<SoundRow>)>,
     /// The sound selected.
@@ -178,6 +183,7 @@ impl Synth {
             tempo: synth_tab::tempo(state),
             tempo_chosen: tab.tempo.is_some(),
             theme,
+            themes: tab.themes.map(|cursor| choices::themes(theme, cursor)),
             moments,
             sound,
             selected: tab.sound,
@@ -269,6 +275,9 @@ impl fmt::Display for Synth {
             "synth: {}, {:.0} bpm, {}",
             self.key, self.tempo, self.theme.name
         )?;
+        if let Some(list) = &self.themes {
+            list.outline(f, "")?;
+        }
         for (moment, rows) in &self.moments {
             writeln!(f, "[{}]", moment.name())?;
             for r in rows {

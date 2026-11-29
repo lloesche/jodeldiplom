@@ -178,8 +178,9 @@ pub enum Context {
     NowPlaying,
     /// The settings screen.
     Settings,
-    /// The device list in the settings.
-    DeviceList,
+    /// A list to choose one from: the settings' device list and theme list,
+    /// the Synth tab's theme list.
+    ChoiceList,
     /// The folder list the data folder is chosen in.
     FolderList,
     /// The help screen.
@@ -223,7 +224,7 @@ impl Context {
             Context::Palette => "Command palette (after :)",
             Context::NowPlaying => "Now playing",
             Context::Settings => "Settings",
-            Context::DeviceList => "Device list",
+            Context::ChoiceList => "A list to choose from (a device, a theme)",
             Context::FolderList => "Data folder list",
             Context::Help => "Help",
             Context::HelpSearch => "Searching the help (after /)",
@@ -328,6 +329,7 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Karaoke if state.karaoke.sync.is_some() => anywhere(&[Context::Sync]),
             Side::Karaoke => anywhere(&[Context::Karaoke]),
             Side::Mixer => anywhere(&[Context::Desk]),
+            Side::Synth if state.synth.themes.is_some() => anywhere(&[Context::ChoiceList]),
             Side::Synth => anywhere(&[Context::Synth]),
             Side::Shader if crate::core::shader_tab::searching(state) => {
                 vec![Context::ShaderSearch]
@@ -337,9 +339,11 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Browser => anywhere(&[Context::List]),
         },
         Screen::NowPlaying => anywhere(&[Context::NowPlaying]),
-        Screen::Settings if state.settings.folders.is_some() => anywhere(&[Context::FolderList]),
-        Screen::Settings if state.settings.picking => anywhere(&[Context::DeviceList]),
-        Screen::Settings => anywhere(&[Context::Settings]),
+        Screen::Settings => match &state.settings.open {
+            Some(crate::core::SettingsList::Folders(_)) => anywhere(&[Context::FolderList]),
+            Some(_) => anywhere(&[Context::ChoiceList]),
+            None => anywhere(&[Context::Settings]),
+        },
         Screen::Help if state.help_search.as_ref().is_some_and(|s| s.editing) => {
             vec![Context::HelpSearch]
         }

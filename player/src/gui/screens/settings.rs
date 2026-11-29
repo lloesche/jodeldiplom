@@ -1,27 +1,26 @@
 //! The settings ([`crate::view::settings`]) in iced's widgets: a card for
 //! each section, in two columns where the window is wide; each row its
 //! label, what it is set to in words and its control (a switch, a check,
-//! a segmented choice, a value that opens a list); the device list or the
-//! data folder's list under its row while open; the notes under the
-//! cards, and the keys at the top.
+//! a segmented choice, a value that opens a list); the device list, the
+//! theme list or the data folder's list under its row while open; the
+//! notes under the cards, and the keys at the top.
 //!
 //! A click on a row is the click the old screen's value took (what enter
 //! does on it); a click on one of a choice's segments steps the row to it;
-//! a click on a device or a folder chooses or opens it. The keys work as
+//! a click on a device, a theme or a folder chooses or opens it. The keys work as
 //! well, through the window, and the row or entry they are on is kept in
 //! view ([`reveal`]).
 
 use iced::widget::{column, container, responsive, row, scrollable, text, Column, Space};
 use iced::{Alignment, Background, Element, Fill, Length, Padding, Size, Widget as _};
 
-use crate::core::{Action, State};
+use crate::core::{Action, SettingsList, State};
 use crate::gui::look::{self, size, space};
 use crate::gui::widgets::choices::{self, opener};
 use crate::gui::widgets::{
     check, hints, item, panel, progress, segment, segmented, switch, Reveal,
 };
 use crate::gui::window::Message;
-use crate::view::choices::Mark;
 use crate::view::settings::{self, Control, Row, Section, Settings, Tone, TITLE};
 
 /// The narrowest window whose cards go in two columns, in points.
@@ -45,10 +44,12 @@ const SCROLLED: &str = "settings";
 /// What keeps the row or the entry the keys are on in view, scrolled to
 /// where it must be ([`Reveal`]).
 pub fn reveal(state: &State) -> Reveal {
-    let target = match (&state.settings.folders, state.settings.picking) {
-        (Some(pick), _) => format!("entry-{}", pick.cursor),
-        (None, true) => format!("entry-{}", state.settings.device_cursor),
-        (None, false) => format!("setting-{}", state.settings.row),
+    let target = match &state.settings.open {
+        Some(SettingsList::Devices { cursor } | SettingsList::Themes { cursor }) => {
+            format!("entry-{cursor}")
+        }
+        Some(SettingsList::Folders(pick)) => format!("entry-{}", pick.cursor),
+        None => format!("setting-{}", state.settings.row),
     };
     Reveal::new(SCROLLED, target)
 }
@@ -205,10 +206,7 @@ fn setting<'a>(r: &Row) -> Element<'a, Message> {
     let mut all = Column::new().push(made.into());
     if let Some(list) = &r.list {
         all = all.push(choices::list(list, indent, "entry", |e| {
-            Message::Act(match e.mark {
-                Mark::Chosen | Mark::Device => Action::ChooseDevice(e.index),
-                Mark::Here | Mark::Up | Mark::Folder => Action::FolderRow(e.index),
-            })
+            Message::Act(Action::SettingsChoose(e.index))
         }));
     }
     all.boxed()

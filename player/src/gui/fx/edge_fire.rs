@@ -654,14 +654,14 @@ mod tests {
         assert!(changed > 200, "{changed}");
     }
 
-    /// In the theme's colours: Spooky's fire green, as much of it as
+    /// In the theme's colours: Halloween's fire green, as much of it as
     /// Classic's.
     #[test]
     fn it_burns_in_the_theme_s_colours() {
-        use crate::theme::{CLASSIC, SPOOKY};
+        use crate::theme::{CLASSIC, HALLOWEEN};
         let (px, p) = ((1500.0, 1960.0), [0.0, 1.0, 0.0, 0.0]);
         let classic = themed(px, (1.0, 1.0), p, &CLASSIC.fire);
-        let ghost = themed(px, (1.0, 1.0), p, &SPOOKY.fire);
+        let ghost = themed(px, (1.0, 1.0), p, &HALLOWEEN.fire);
         assert!(
             classic[0] > classic[1] && ghost[1] > ghost[0],
             "{classic:?} {ghost:?}"

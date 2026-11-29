@@ -11,7 +11,7 @@
 //! beat_methods = "flux, network"
 //! skip_mix = "mix"
 //! karaoke_effects = "off"
-//! karaoke_theme = "spooky"
+//! karaoke_theme = "halloween"
 //! data_folder = "D:\\Music data"
 //! ```
 //!
@@ -578,7 +578,7 @@ mod tests {
                 mute: true,
                 solo: false,
             },
-            karaoke_theme: &crate::theme::SPOOKY,
+            karaoke_theme: &crate::theme::HALLOWEEN,
             transition_lyrics: false,
             data_folder: Some(if cfg!(windows) {
                 r"D:\Music data".into()
@@ -609,6 +609,17 @@ mod tests {
         assert!(Config::parse("skip_mix = \"fade\"\n").is_err());
         assert!(Config::parse("skip_mix = \"sometimes\"\n").is_err());
         assert!(Config::parse("skip_preset = \"nope\"\n").is_err());
+    }
+
+    /// A theme saved under the name it had before reads as it is now, and
+    /// is written back under its name now.
+    #[test]
+    fn a_theme_saved_under_its_old_name_reads_as_it() {
+        let (config, warnings) = Config::parse("karaoke_theme = \"spooky\"\n").unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.karaoke_theme, &crate::theme::HALLOWEEN);
+        assert!(config.to_text().contains("karaoke_theme = \"halloween\"\n"));
+        assert!(Config::parse("karaoke_theme = \"fabulous\"\n").is_err());
     }
 
     /// Each key is one row's.

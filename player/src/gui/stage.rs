@@ -726,7 +726,15 @@ impl Stage {
         let at = self.screen_at(area, &lane);
         self.effects_at(&at, &effects, (&mut frame.screen, &mut Vec::new()));
         frame.lights.append(&mut shots.lights);
-        // The bursts that are light, kept until they are over.
+        // The bursts that are light, kept until they are over; what of them
+        // is drawn over the stage (the disco balls' bodies) with the other
+        // bursts, in step with them.
+        self.sprays.extend(
+            frame
+                .light_sprays
+                .iter()
+                .filter_map(super::particles::Spray::body),
+        );
         self.lights.retain(|s| s.alive(clock));
         self.lights.append(&mut frame.light_sprays);
 

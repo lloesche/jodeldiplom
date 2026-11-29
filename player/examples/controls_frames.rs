@@ -17,7 +17,7 @@
 //! ```
 //!
 //! `--theme NAME`: the game in that theme (`classic`, the default, or
-//! `spooky`).
+//! `halloween`).
 
 mod headless;
 

@@ -882,7 +882,7 @@ really found, as its workers tell it: never a progress they did not tell.
   beat the word lands on (the jackpot's downbeat, the stinger's hit), its
   syllables on the eighths after, the last falling a step as it ends;
   under the stinger, softer still over a line being sung, not at all
-  with no key known; in a theme's voice where it has one (Spooky's a
+  with no key known; in a theme's voice where it has one (Halloween's a
   ghost), on the same notes. Each of these is an effect its
   tier's row lists (held while the singing is at it, eased between the
   rows as its glow eases; fired by a phrase reaching it; fired by
@@ -931,7 +931,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `the_shine_an_instance_was_made_with_is_read_back` (`gui::fx::rainbow`),
     `a_step_up_bursts_and_its_pieces_arc_and_fade` (`gui::fx::step_up`),
     `a_flight_comes_every_while_at_the_top_and_at_once_after_a_seek`
-    (`gui::fx::angels`)
+    (`gui::fx::flight`)
   - `a_held_strength_is_its_row_s_at_the_row_and_eases_between`,
     `the_lane_glow_ramps_between_the_rows_that_list_it`,
     `the_fire_comes_with_the_rung_and_is_held_while_at_it`,
@@ -1230,25 +1230,51 @@ really found, as its workers tell it: never a progress they did not tell.
     `z_zooms_the_editor_to_fit_its_lyrics`
     (`core::lyric_edit::screen`)
   - `the_rows_go_down_the_page_and_stay_on_its_pixels` (`gui::lyrics`)
-- **K28.** The game's theme is a row of the settings (Karaoke theme:
-  Classic or Spooky, stepped either way round like the other choices,
-  saved at once as `karaoke_theme`). Everything that has a colour, a
-  look or a sound reads the theme in force now, so a change is the next
-  frame's, mid-song too: the tiers' colours and the count-in's accent,
-  how the effects are dressed (the fire's colours, the bulbs, the coins,
-  the angels: the shaders' theme uniform, apart from the effects' looks,
-  which no theme changes) and what the theme holds throughout (Spooky's
-  fog), the backdrop's grade. Its sounds' patches are the synth's already (it
+- **K28.** The game's theme is a row of the settings (Karaoke theme: its
+  value the theme set, a click or `enter` opening the list of every
+  theme under it as the device list opens, the one set marked; while it
+  is open the keys are the list's: a click on one, or `↑` `↓` and
+  `enter`, chooses it and closes the list, `esc` closes it choosing
+  nothing; closed, `←` `→` step it either way round;
+  saved at once as `karaoke_theme`, a name a theme had before read as
+  it: a saved `"spooky"` is Halloween). Classic, the default, is a
+  karaoke night: its spotlights sweeping over the backdrop, disco balls
+  coming down at the top, a gospel choir, a sad trombone, a cash register
+  and a game show's MC; Halloween its Halloween. Everything that has a
+  colour, a look or a sound reads the theme in force now, so a change is
+  the next frame's, mid-song too: the tiers' colours and the count-in's
+  accent, how the effects are dressed (the fire's colours, the bulbs, the
+  coins, what comes down at the top: the shaders' theme uniform, apart
+  from the effects' looks, which no theme changes), what the theme holds
+  throughout (Halloween's fog), its own shader drawn into the backdrop
+  before the song's look reads it (Classic's spotlights; in the mode,
+  never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
   holds every theme's): no new synth, nothing told it, nothing allocated
   on the mixer thread; the conductor plays the new theme's from then on,
   so what rings rings on in the voice it started in without a click, a
   note held is let go of with its key, and what is planned plays in the
-  new theme. The Synth tab plays its own sounds in the theme it compares,
-  never changing the game's.
-  - `the_karaoke_theme_is_a_setting_row_and_saved`
+  new theme. The Synth tab plays its own sounds in the theme it compares
+  (chosen from the same list, opened from its value in the tab's header,
+  floating over the tab, the keys its while it is open, as the settings';
+  it closes as one is chosen, on `esc` or as the tab is left), never
+  changing the game's.
+  - `the_karaoke_theme_is_chosen_from_a_list_and_saved`
+  - `a_theme_saved_under_its_old_name_reads_as_it` (`config`)
+  - `a_patch_kept_under_its_theme_s_old_name_is_found_as_its`
+    (`store::patches`)
   - `a_theme_changed_mid_song_is_the_next_frame_s`
   - `a_theme_s_dress_reaches_the_lyric_treatment` (fx_looks)
   - `a_scene_is_graded_by_the_theme_of_its_frame` (`gui::backdrop`)
+  - `the_theme_s_shader_is_drawn_in_the_mode_not_on_the_shader_tab`
+    (`gui::backdrop`)
+  - `the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without`
+    (`gui::backdrop`)
+  - `every_theme_s_shader_is_its_reference` (`gui::shader_check`)
+  - `a_flight_comes_every_while_at_the_top_and_at_once_after_a_seek`,
+    `each_flight_comes_down_as_its_own_burst` (`gui::fx::flight`)
+  - `the_balls_come_down_spin_and_go_up_again`,
+    `the_beams_turn_and_the_sparkles_spread` (`gui::fx::disco`)
+  - `the_theme_compared_is_chosen_from_the_header_s_list` (synth_tab)
   - `a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing`
     (conductor)
   - `the_synth_tab_plays_the_theme_it_compares` (sfx)
@@ -1564,7 +1590,7 @@ really found, as its workers tell it: never a progress they did not tell.
   game on or off), else its cover sharp and still, else a built-in
   picture (never the dark ground), with the tab's look in force
   while it shows; elsewhere the look in force is the song's own, else
-  the theme's (none in classic and spooky: their frames as before). Its
+  the theme's (none in Classic and Halloween). Its
   keys: `↑` `↓` the looks (drawn at once: every preset by family, then
   every pass as a look of its own under its pass family), `pgup` `pgdn` the families,
   `/` searches them as it is typed (`enter` keeps the search, `esc`

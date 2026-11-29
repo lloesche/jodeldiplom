@@ -24,7 +24,7 @@
 //!   fire and frosted.
 //! - **Bursts,** records the particles' pass works out
 //!   ([`super::particles::MOTIONS`]): a step up's, the jackpot, the
-//!   angels, the coins.
+//!   flight at the top (angels, ghosts, disco balls), the coins.
 //! - **Big words** over everything ([`Layer::Over`]), lettered by the
 //!   stage from its atlas ([`Letters`]) and drawn by the effect's own
 //!   pipeline, shaking the screen as they will: the word slam.
@@ -43,8 +43,10 @@ pub mod angels;
 pub mod board;
 pub mod bulbs;
 pub mod coins;
+pub mod disco;
 pub mod edge_fire;
 pub mod flames;
+pub mod flight;
 pub mod fog;
 pub mod glow;
 mod helpers;
@@ -98,7 +100,7 @@ registry! {
     Jackpot => jackpot::SPEC,
     Glow => glow::SPEC,
     Flames => flames::SPEC,
-    Angels => angels::SPEC,
+    Flight => flight::SPEC,
     Fog => fog::SPEC,
     EdgeFire => edge_fire::SPEC,
     Bulbs => bulbs::SPEC,

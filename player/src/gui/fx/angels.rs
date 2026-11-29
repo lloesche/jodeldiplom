@@ -1,84 +1,26 @@
-//! Angels descending while the singing is at the top: every while a
-//! flight of them drifts down the screen, swaying, wings beating, star
-//! dust trailing ([`Kind::Angels`], one record a flight, worked out in the
+//! The angels and the ghosts a flight brings down ([`super::flight`]):
+//! each angel drifting down the screen, swaying, its wings beating, star
+//! dust trailing ([`crate::gui::particles::Kind::Angels`], one record a flight, worked out in the
 //! particles' vertex shader, drawn into the light that blooms:
-//! [`crate::gui::bloom`]). A flight comes as soon as the singing is to be
-//! at the top (its glow's aim, not yet its eased strength), then one every
-//! [`ANGELS_EVERY`]; sought back before the last, the next comes at once.
-//!
-//! In a theme of ghosts ([`crate::theme::Flight::Ghosts`]: Spooky's),
-//! ghosts instead ([`Kind::Ghosts`]: the same flight, each a little sheet
-//! ghost wailing "ooh", its hem waving: [`DRAW_GHOST`]).
+//! [`crate::gui::bloom`]); each ghost the same, a little sheet ghost
+//! wailing "ooh", its hem waving (`Kind::Ghosts`, [`DRAW_GHOST`]).
 //!
 //! [`angel`] is the shader's maths on the processor ([`wgsl`]), held to it
 //! on the GPU (`crate::gui::shader_check`).
 
-use super::{At, Layer, Live, Out, Slot, Spec};
-use crate::gui::particles::{Kind, Look, Spray, Sprite};
+use crate::gui::particles::{Look, Spray, Sprite};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
-use crate::theme::Flight;
 use jodel_looks::math::mix3;
 
-/// How long a flight of angels takes to come down, in seconds.
+/// How long a flight of angels (or ghosts) takes to come down, in seconds.
 pub const ANGELS_LIFE: f32 = 6.0;
 /// The angels in a flight (its first quads; the rest are their dust).
 pub const ANGELS: u32 = 5;
-/// How often a new flight comes while the singing is at the top.
-const ANGELS_EVERY: f32 = 2.2;
-
-/// A flight of angels every while at the top.
-pub const SPEC: Spec = Spec {
-    name: "angels",
-    ident: "angels",
-    at: &[Layer::Sky],
-    draw,
-    ..Spec::NONE
-};
-
-fn draw(at: &At, live: &Live, slot: &mut Slot, out: &mut Out) {
-    let &At::Sky { area: (_, _, w, h) } = at else {
-        return;
-    };
-    let clock = live.clock as f32;
-    if live.aim > 0.0 && clock - slot.last >= ANGELS_EVERY {
-        slot.last = clock;
-        let seed = (live.clock * 1000.0) as u32 ^ 0x5EED;
-        let s = flight(w, h * 0.75, h * 0.12 * live.listed, live.clock, seed);
-        out.sprays.push(match live.theme.angels {
-            Flight::Angels => s,
-            Flight::Ghosts => haunted(s),
-        });
-    }
-}
-
-/// A flight of angels over a screen `width` × `height` from `clock` (the
-/// singing's time), scattered by `seed`, each `size` tall.
-pub fn flight(width: f32, height: f32, size: f32, clock: f64, seed: u32) -> Spray {
-    Spray {
-        at: (width / 2.0, -size),
-        half: (width * 0.45, height),
-        start: clock as f32,
-        drift: 0.0,
-        size,
-        seed,
-        rgb: [1.0, 0.95, 0.8],
-        kind: Kind::Angels,
-    }
-}
-
+/// The angels' warm white glow (sRGB).
+pub const GLOW: [f32; 3] = [1.0, 0.95, 0.8];
 /// The ghosts' pale mint glow (sRGB).
 pub const GHOST: [f32; 3] = [0.78, 1.0, 0.88];
-
-/// A flight `s` of ghosts instead, in their glow.
-pub fn haunted(s: Spray) -> Spray {
-    Spray {
-        kind: Kind::Ghosts,
-        rgb: GHOST,
-        ..s
-    }
-}
-
 /// Quad `q` of a flight of ghosts `s`, `age` seconds on: as an angel's
 /// ([`angel`]), each a ghost.
 pub fn ghost(s: &Spray, q: u32, age: f32) -> Option<Sprite> {
@@ -273,60 +215,3 @@ fn draw_ghost(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4
     return vec4<f32>(out_rgb(look.rgb * (fill * 0.85 + glow)) * look.a, 0.0);
 }
 ";
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::gui::fx::{Board, Fx, Music};
-    use crate::gui::shine::Glow;
-    use crate::gui::streak::Step;
-    use crate::tiers::Tier;
-
-    /// At the top a flight comes at once, then one every while (none in
-    /// between); below it none; sought back, the next at once.
-    #[test]
-    fn a_flight_comes_every_while_at_the_top_and_at_once_after_a_seek() {
-        let mut board = Board::default();
-        let top = Step {
-            tier: Some(Tier::TOP),
-            glow: Glow {
-                level: 1.0,
-                from: 1.0,
-                since: 0.0,
-            },
-            ..Step::default()
-        };
-        let below = Step {
-            tier: Some(Tier::ALL[0]),
-            glow: Glow {
-                level: Tier::ALL[0].spec().glow,
-                from: 0.0,
-                since: 0.0,
-            },
-            ..Step::default()
-        };
-        let mut flights = |step: &Step, clock: f64| {
-            let frame = board.frame(&crate::theme::CLASSIC, step, &Music::NEUTRAL, clock);
-            let mut sprays = Vec::new();
-            let sky = At::Sky {
-                area: (0.0, 0.0, 1600.0, 900.0),
-            };
-            let mut out = crate::gui::fx::Out {
-                shapes: &mut Vec::new(),
-                sprays: &mut sprays,
-                letters: &mut Vec::new(),
-                shake: &mut [0.0; 2],
-            };
-            board.draw(&sky, &frame, &mut out);
-            assert!(sprays.iter().all(|s| s.kind == Kind::Angels));
-            sprays.len()
-        };
-        assert_eq!(flights(&below, 3.0), 0, "below the top");
-        assert_eq!(flights(&top, 3.0), 1, "at once");
-        assert_eq!(flights(&top, 4.0), 0);
-        assert_eq!(flights(&top, 3.0 + f64::from(ANGELS_EVERY) + 0.05), 1);
-        assert_eq!(flights(&top, 6.0), 0);
-        assert_eq!(flights(&top, 2.0), 1, "sought back: at once");
-        assert!(Fx::Angels.spec().at.contains(&Layer::Sky));
-    }
-}

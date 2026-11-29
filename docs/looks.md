@@ -66,7 +66,7 @@ drew, into textures the window's size (half floats, so the feedback's
 echoes fade smoothly); the window's ground reads the last. The stage, the
 lyrics and the effects are drawn over the look, never under it, so the
 game stays readable whatever the look does. With no look nothing more is
-drawn: Classic and Spooky have none, and their frames are byte for byte
+drawn: Classic and Halloween have none, and their frames are byte for byte
 as before. The theme in force carries its look as a preset's id
 (`Theme::look`); a song's own look (owned data with its own id:
 `KaraokeState::look`) is drawn instead where it has one; the Shader tab's

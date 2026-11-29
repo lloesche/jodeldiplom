@@ -415,7 +415,7 @@ fn the_game_is_heard_where_it_lands() {
 /// The Synth tab's sounds in the theme it compares, through the effects
 /// as the window plays them on the desk (a frame drawn, then the click):
 /// a word and a phrase's chime (atoms a theme overrides) heard first in
-/// Classic, then, the tab switched to Spooky, again: each time as a synth
+/// Classic, then, the tab switched to Halloween, again: each time as a synth
 /// of the theme's own makes it, not as the other's, on a memory device on
 /// the test's time ([`Ticks`]).
 #[test]
@@ -423,7 +423,7 @@ fn the_synth_tab_plays_the_theme_it_compares() {
     use jodeldiplom::core::synth_tab::Bench;
     use jodeldiplom::sfx::bench::{self, What, SOUNDS};
     use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::theme::{Theme, CLASSIC, SPOOKY};
+    use jodeldiplom::theme::{Theme, CLASSIC, HALLOWEEN};
     let (_, idle) = Conductor::new(RATE, &CLASSIC);
     let (mixer, fader, _lead, effects, captures) = live_desk(idle, SimClock::Manual);
     let ticks = Ticks {
@@ -441,12 +441,12 @@ fn the_synth_tab_plays_the_theme_it_compares() {
         timebase: mixer.timebase(),
     };
     // A word (its pop and its body) and a phrase's chime: each of atoms
-    // Spooky overrides alone. (A sound that mixes them with others, the
+    // Halloween overrides alone. (A sound that mixes them with others, the
     // payout's coins under its brass, tells the two apart less by its
     // samples: the synth's shared hall and chorus go on from the sounds
     // before, so no synth made anew sounds quite the same; the
     // conductor's test holds that every atom plays its theme's patch.)
-    let overridden = |a: &Atom| SPOOKY.sounds.iter().any(|(b, _)| b == a);
+    let overridden = |a: &Atom| HALLOWEEN.sounds.iter().any(|(b, _)| b == a);
     let sounds: Vec<What> = ["A word", "Good"]
         .map(|name| {
             let s = (SOUNDS.iter()).find(|s| s.name == name && s.atoms.iter().all(overridden));
@@ -456,7 +456,7 @@ fn the_synth_tab_plays_the_theme_it_compares() {
     // Each once the last has rung out and the synth rests.
     const GAP: usize = 3 * RATE as usize;
     let mut played: Vec<(&'static Theme, What, usize)> = Vec::new();
-    for theme in [&CLASSIC, &SPOOKY] {
+    for theme in [&CLASSIC, &HALLOWEEN] {
         state.synth.theme = Some(theme);
         for &what in &sounds {
             sfx.frame(&state, desk());
@@ -481,7 +481,7 @@ fn the_synth_tab_plays_the_theme_it_compares() {
     }
     let other = |theme: &Theme| -> &'static Theme {
         if *theme == CLASSIC {
-            &SPOOKY
+            &HALLOWEEN
         } else {
             &CLASSIC
         }
@@ -548,7 +548,7 @@ const SPAN: usize = RATE as usize / 2;
 #[test]
 fn the_synth_is_told_a_patch_once_when_it_changes() {
     use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::theme::{CLASSIC, SPOOKY};
+    use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
     let (_, idle) = Conductor::new(RATE, &CLASSIC);
     let (mixer, fader, _lead, effects, captures) = live_desk(idle, SimClock::Manual);
     let ticks = Ticks {
@@ -573,7 +573,7 @@ fn the_synth_is_told_a_patch_once_when_it_changes() {
     frame(&state);
     let made = frame(&state);
     assert_eq!(frame(&state), made, "nothing edited: nothing told");
-    state.config.karaoke_theme = &SPOOKY;
+    state.config.karaoke_theme = &HALLOWEEN;
     assert_eq!(frame(&state), made, "another theme: nothing told");
     state.patches.edit(&CLASSIC, Atom::Pop, |p| p.level += 6.0);
     assert_eq!(frame(&state), made + 1, "an edit: once");

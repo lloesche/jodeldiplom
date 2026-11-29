@@ -162,7 +162,7 @@ fn main() {
         ("settings", {
             let mut s = app.state.clone();
             s.screen = Screen::Settings;
-            s.settings.picking = true;
+            s.settings.open = Some(jodeldiplom::core::SettingsList::Devices { cursor: 0 });
             s
         }),
         ("help", {

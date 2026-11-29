@@ -1,8 +1,8 @@
-//! Spooky: the game's Halloween. The tiers in slime green, pumpkin,
+//! Halloween. The tiers in slime green, pumpkin,
 //! witch's purple, a ghostly mint and moonlight; the count-in in pumpkin.
 //! The fire burns green (the screen's edges, the lane's flames, the line
 //! sung), the marquee's bulbs are jack-o'-lanterns grinning, the coins
-//! candy, the angels ghosts. A cold grade over the backdrop, fog creeping
+//! candy, the flight ghosts. A cold grade over the backdrop, fog creeping
 //! in at the edges with eyes blinking in it ([`Fx::Fog`]). The pops
 //! bubble like a cauldron over a skeleton's xylophone, the coins clink
 //! as candy in a jar, the chimes toll as bells, the choir sings a ghost's
@@ -19,10 +19,11 @@ use crate::gui::stage::palette::Rgb;
 use crate::sfx::conductor::Atom;
 
 /// The Halloween theme.
-pub static SPOOKY: Theme = Theme {
-    name: "spooky",
-    title: "Spooky",
-    about: "Halloween: green fire, pumpkins, candy, ghosts and fog",
+pub static HALLOWEEN: Theme = Theme {
+    name: "halloween",
+    title: "Halloween",
+    about: "green fire, pumpkins, candy, ghosts and fog",
+    formerly: &["spooky"],
     colors: Some([
         [0.55, 1.0, 0.3],
         [1.0, 0.55, 0.1],
@@ -49,7 +50,7 @@ pub static SPOOKY: Theme = Theme {
     },
     bulb: BulbShape::Jack,
     coins: Some(&CANDY),
-    angels: Flight::Ghosts,
+    flight: Flight::Ghosts,
     sounds: &[
         (Atom::Pop, BLOOP),
         (Atom::PopBody, BONES),
@@ -64,6 +65,7 @@ pub static SPOOKY: Theme = Theme {
         (Atom::Singer, GHOST),
     ],
     always: &[Use::of(Fx::Fog, 0.8)],
+    shader: None,
     grade: Grade {
         tint: [0.5, 0.66, 0.95],
         amount: 0.8,

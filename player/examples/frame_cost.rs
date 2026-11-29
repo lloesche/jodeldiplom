@@ -50,8 +50,9 @@
 //! passes are the `look` step.
 //!
 //! `--theme NAME`: the game in that theme ([`jodeldiplom::theme`]: its
-//! colours, its effects' looks, what it holds throughout and its grade
-//! over the backdrop; classic by default). The `all` scene's effects
+//! colours, its effects' looks, what it holds throughout, its shader over
+//! the backdrop (the `backdrop` step) and its grade over the backdrop;
+//! classic by default: its spotlights). The `all` scene's effects
 //! beyond Diva's row are in their own looks either way.
 //!
 //! `--budget MS`: exits with 1 (after printing it all) where any scene's
@@ -428,6 +429,7 @@ impl Rig<'_> {
                 music: steady(now),
             },
             grade: self.theme.grade.uniform(),
+            shader: self.theme.shader,
             look: self.look.as_ref().map(|(look, curves)| LookCue {
                 look: Arc::clone(look),
                 strength: 1.0,

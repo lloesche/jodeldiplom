@@ -13,7 +13,7 @@ use jodeldiplom::core::keymap::{self, Context, Key, KeyCode, Meaning, Op, KEYMAP
 use jodeldiplom::core::text;
 use jodeldiplom::core::{
     browser_rows, update, Action, DeviceChoice, Effect, Gpu, Placing, Rhythm, RhythmRecipe, Row,
-    Screen, SettingsRow, Side, State, WalkPurpose,
+    Screen, SettingsList, SettingsRow, Side, State, WalkPurpose,
 };
 
 fn entry(path: &str, kind: EntryKind) -> Entry {
@@ -744,7 +744,10 @@ fn settings_change_the_engine_and_the_file() {
         }])),
     );
     update(&mut state, Action::SettingsClick(0, 0));
-    assert!(state.settings.picking);
+    assert!(matches!(
+        state.settings.open,
+        Some(SettingsList::Devices { .. })
+    ));
     op(&mut state, Op::Down);
     let fx = op(&mut state, Op::Open);
     assert_eq!(state.config.device.as_deref(), Some("dac"));
@@ -1532,13 +1535,16 @@ fn the_next_track_mix_is_a_setting() {
     assert_eq!(state.config.skip_preset, Some(*Preset::ALL.last().unwrap()));
 }
 
-/// The karaoke game's theme is a row of the settings: Classic and Spooky
-/// by their titles, the one set chosen and said in a few words, stepped
-/// either way round and saved each time; the theme in force is the one
-/// set from then on.
+/// The karaoke game's theme is a row of the settings, its value the theme
+/// set (said in a few words) opening a list of every theme by its title
+/// (the one set marked, the keys on it): `↓` and `enter`, or a click on
+/// one, choose it, saved, the list closed; `esc` closes it choosing
+/// nothing; `←` `→` still step it either way round. The theme in force is
+/// the one set from then on.
 #[test]
-fn the_karaoke_theme_is_a_setting_row_and_saved() {
-    use jodeldiplom::theme::{CLASSIC, SPOOKY, THEMES};
+fn the_karaoke_theme_is_chosen_from_a_list_and_saved() {
+    use jodeldiplom::theme::{CLASSIC, HALLOWEEN, THEMES};
+    use jodeldiplom::view::choices::Mark;
     use jodeldiplom::view::settings::{Control, Settings};
     let mut state = common::playing_state(120, 36);
     assert_eq!(state.theme(), &CLASSIC, "classic by default");
@@ -1546,54 +1552,75 @@ fn the_karaoke_theme_is_a_setting_row_and_saved() {
         .iter()
         .position(|r| *r == SettingsRow::Theme)
         .unwrap();
+    update(&mut state, Action::OpenSettings(SettingsRow::Theme));
     let shown = |state: &State| {
         let settings = Settings::of(state);
-        let r = (settings.sections.iter().flat_map(|s| &s.rows))
+        (settings.sections.iter().flat_map(|s| &s.rows))
             .find(|r| r.index == row)
             .unwrap()
-            .clone();
-        (r.label, r.about, r.control)
+            .clone()
     };
     let titles: Vec<String> = THEMES.iter().map(|t| t.title.to_owned()).collect();
-    assert_eq!(titles, ["Classic", "Spooky"]);
-    let (label, about, control) = shown(&state);
-    assert_eq!(label, "Karaoke theme");
-    assert_eq!(about.as_deref(), Some(CLASSIC.about));
+    assert_eq!(titles, ["Classic", "Halloween"]);
+    let r = shown(&state);
+    assert_eq!(r.label, "Karaoke theme");
+    assert_eq!(r.about.as_deref(), Some(CLASSIC.about));
+    assert_eq!(r.control, Control::Open("Classic".to_owned()));
+    assert!(r.list.is_none());
+    // A click opens the list, the one set marked and selected.
+    assert!(update(&mut state, Action::SettingsClick(row, 0)).is_empty());
+    let list = shown(&state).list.expect("the list open");
+    let names: Vec<&str> = list.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Classic", "Halloween"]);
+    let marks: Vec<(Mark, bool)> = list.entries.iter().map(|e| (e.mark, e.selected)).collect();
+    assert_eq!(marks, [(Mark::Chosen, true), (Mark::Other, false)]);
+    // Down and enter: Halloween, saved, the list closed.
+    update(&mut state, Action::Op(Op::Down));
+    assert!(shown(&state).list.unwrap().entries[1].selected);
+    let fx = update(&mut state, Action::Op(Op::Open));
     assert_eq!(
-        control,
-        Control::Choice {
-            options: titles.clone(),
-            chosen: Some(0)
-        }
+        (state.theme(), &fx[..]),
+        (&HALLOWEEN, &[Effect::SaveConfig][..])
     );
-    let fx = update(&mut state, Action::SettingsClick(row, 1));
-    assert_eq!(state.theme(), &SPOOKY);
-    assert_eq!(fx, vec![Effect::SaveConfig]);
+    assert!(shown(&state).list.is_none());
     assert!(state
         .config
         .to_text()
-        .contains("karaoke_theme = \"spooky\"\n"));
-    let (_, about, control) = shown(&state);
-    assert_eq!(about.as_deref(), Some(SPOOKY.about));
-    assert_eq!(
-        control,
-        Control::Choice {
-            options: titles,
-            chosen: Some(1)
-        }
-    );
-    // Round, either way; enter steps it on.
-    let fx = update(&mut state, Action::SettingsClick(row, 1));
+        .contains("karaoke_theme = \"halloween\"\n"));
+    let r = shown(&state);
+    assert_eq!(r.about.as_deref(), Some(HALLOWEEN.about));
+    assert_eq!(r.control, Control::Open("Halloween".to_owned()));
+    // A click on an entry chooses it; the one set chosen again saves
+    // nothing.
+    update(&mut state, Action::SettingsClick(row, 0));
+    let fx = update(&mut state, Action::SettingsChoose(0));
     assert_eq!(
         (state.theme(), &fx[..]),
         (&CLASSIC, &[Effect::SaveConfig][..])
     );
-    update(&mut state, Action::SettingsClick(row, -1));
-    assert_eq!(state.theme(), &SPOOKY);
     update(&mut state, Action::SettingsClick(row, 0));
+    assert!(update(&mut state, Action::SettingsChoose(0)).is_empty());
+    // Esc closes it, choosing nothing.
+    update(&mut state, Action::SettingsClick(row, 0));
+    update(&mut state, Action::Op(Op::Down));
+    update(&mut state, Action::Op(Op::Back));
+    assert!(shown(&state).list.is_none());
+    assert_eq!(state.theme(), &CLASSIC);
+    // Stepped either way round.
+    update(&mut state, Action::SettingsClick(row, -1));
+    assert_eq!(state.theme(), &HALLOWEEN);
+    update(&mut state, Action::SettingsClick(row, 1));
     assert_eq!(state.theme(), &CLASSIC);
     let (back, _) = Config::parse(&state.config.to_text()).unwrap();
     assert_eq!(back.karaoke_theme, &CLASSIC);
+}
+
+/// The data folder's list open on the settings, if it is.
+fn folders(state: &mut State) -> Option<&mut jodeldiplom::core::FolderPick> {
+    match &mut state.settings.open {
+        Some(SettingsList::Folders(pick)) => Some(pick),
+        _ => None,
+    }
 }
 
 /// The data folder is chosen in a folder list: it opens on the folder the
@@ -1623,7 +1650,7 @@ fn the_data_folder_is_chosen_in_a_folder_list() {
             vec![at("old/music"), at("old/Jodeldiplom Data")],
         ),
     );
-    let pick = state.settings.folders.clone().unwrap();
+    let pick = folders(&mut state).cloned().unwrap();
     assert_eq!(
         pick.rows(),
         vec![
@@ -1644,19 +1671,19 @@ fn the_data_folder_is_chosen_in_a_folder_list() {
     update(&mut state, Action::FoldersListed(Some(at("old")), vec![]));
     let fx = op(&mut state, Op::Open);
     assert!(fx.is_empty(), "{fx:?}");
-    assert!(state.settings.folders.is_none(), "the list closes");
+    assert!(folders(&mut state).is_none(), "the list closes");
     // Inside the data folder: refused.
     update(&mut state, Action::SettingsClick(row, 0));
-    update(&mut state, Action::FolderRow(0));
+    update(&mut state, Action::SettingsChoose(0));
     update(&mut state, Action::SettingsClick(row, 0));
     let inside = at("old/Jodeldiplom Data/stems");
-    state.settings.folders.as_mut().unwrap().dir = Some(inside.clone());
-    let fx = update(&mut state, Action::FolderRow(0));
+    folders(&mut state).unwrap().dir = Some(inside.clone());
+    let fx = update(&mut state, Action::SettingsChoose(0));
     assert!(fx.is_empty(), "{fx:?}");
     // Elsewhere: moved there.
     update(&mut state, Action::SettingsClick(row, 0));
-    state.settings.folders.as_mut().unwrap().dir = Some(at("new"));
-    let fx = update(&mut state, Action::FolderRow(0));
+    folders(&mut state).unwrap().dir = Some(at("new"));
+    let fx = update(&mut state, Action::SettingsChoose(0));
     assert_eq!(fx, vec![Effect::MoveData(at("new"))]);
     // A move that stopped: the row tries it again, no list.
     state.data_move = Some(DataMove {
@@ -1666,12 +1693,12 @@ fn the_data_folder_is_chosen_in_a_folder_list() {
     });
     let fx = update(&mut state, Action::SettingsClick(row, 0));
     assert_eq!(fx, vec![Effect::RetryMove]);
-    assert!(state.settings.folders.is_none());
+    assert!(folders(&mut state).is_none());
     // Esc closes the list.
     state.data_move = None;
     update(&mut state, Action::SettingsClick(row, 0));
     op(&mut state, Op::Back);
-    assert!(state.settings.folders.is_none());
+    assert!(folders(&mut state).is_none());
 }
 
 /// The Transition tab's preset and tempo mode are remembered: a new run starts

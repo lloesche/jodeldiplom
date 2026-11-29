@@ -21,7 +21,7 @@
 //! draws from the playhead's slot, over the stage ([`super::Layer::Playhead`]).
 //!
 //! In a theme with coins of its own colours ([`crate::theme::Theme::coins`]:
-//! Spooky's candy) each spray of coins is one of them ([`candied`]).
+//! Halloween's candy) each spray of coins is one of them ([`candied`]).
 //!
 //! [`fountain`], [`rain`] and [`flick`] are the shader's maths on the
 //! processor, held to it on the GPU (`crate::gui::shader_check`, from their

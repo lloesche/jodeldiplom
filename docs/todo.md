@@ -32,7 +32,7 @@ Work agreed on but not started, roughly in the order it was raised.
   the Synth tab's patch text), its colours, fire, bulbs, coins, grade
   and effects. Also instructions for the story's language model, so a
   theme can have stories of its own, and shader preferences that change
-  the look shaders' inputs for every story (Spooky's foggier, say).
+  the look shaders' inputs for every story (Halloween's foggier, say).
   Today the theme's sounds are already swapped by atom
   (`Theme::sounds`) and the Synth tab's patch files are read over them,
   but the built-in themes are Rust constants and the conductor's

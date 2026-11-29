@@ -4,10 +4,11 @@
 //! ([`jodel_synth`], [`patch`]), and the bank they are made into, every
 //! theme's atoms in it ([`bank`], each by [`id`]: a theme is other patches
 //! of the same bank): the bubble's pop, its body and glint, three coins for
-//! the clinks, the zap, ticks and pips, a whirr and a muted horn for the
-//! wind-down, a pluck, a bar chime, brass, a choir's "aah", a shimmer pad,
-//! glitter, a riser and a whoosh, the register's clack, thud, bell and
-//! drawer, a low tonic, the slam's drums, the announcer's voice and its
+//! the clinks, the zap, ticks and pips, a whirr and a sad trombone for the
+//! wind-down, a pluck, a bar chime, brass, a gospel choir's "ahh", a
+//! shimmer pad, glitter, a riser and a whoosh, the cash register's clack,
+//! thud, bell and drawer, a low tonic, the slam's drums, the announcer's
+//! voice (a game show's MC) and its
 //! consonants (a stop's burst, a hiss: [`super::call`]), and the
 //! diploma's sheet's own ([`super::sheet`]): its bells, glass, plucks and
 //! hum, its thumps and knocks, the paper's rustle and the air under it,
@@ -294,29 +295,32 @@ pub const fn patch(a: Atom) -> Patch {
                 -18.0,
             )
         },
-        // A muted horn's "wah", sliding down a semitone as it opens and
-        // closes; kind.
+        // A sad trombone's "waaah": sliding down two semitones into its
+        // note, its mute opening and closing ("wah-wah") and a wide,
+        // drooping vibrato coming in as it is held; kind.
         Atom::Wah => Patch {
-            filter_env: 2.2,
+            filter_env: 2.4,
             pitch: Glide {
-                from: 1.0,
-                time: 0.15,
-                curve: 1.0,
+                from: 2.0,
+                time: 0.4,
+                curve: 0.8,
             },
             lfo: Lfo {
-                rate: LfoRate::Hz(5.0),
-                pitch: 0.1,
-                fade: 0.1,
+                rate: LfoRate::Hz(5.5),
+                pitch: 0.3,
+                bright: 0.8,
+                delay: 0.08,
+                fade: 0.2,
                 ..Lfo::NONE
             },
             reverb: 0.2,
             ..voice(
                 AnyParams::Analog(analog::BRASS),
                 Adsr {
-                    attack: 0.03,
-                    decay: 0.18,
-                    sustain: 0.4,
-                    release: 0.25,
+                    attack: 0.04,
+                    decay: 0.2,
+                    sustain: 0.55,
+                    release: 0.3,
                 },
                 -13.0,
             )
@@ -339,35 +343,44 @@ pub const fn patch(a: Atom) -> Patch {
         },
         Atom::BrassSaw => brass(AnyParams::Analog(analog::BRASS), 3.0, -17.0),
         Atom::BrassPd => brass(AnyParams::Phase(phase::BRASS), 2.6, -18.0),
-        // A choir's soft "aah", its vibrato coming in.
+        // A gospel choir's "ahh": full voices scooping up into the chord,
+        // a warm, wide vibrato coming in, ringing round a church.
         Atom::Choir => Patch {
+            pitch: Glide {
+                from: -2.0,
+                time: 0.18,
+                curve: 1.3,
+            },
             lfo: Lfo {
-                rate: LfoRate::Hz(5.2),
-                pitch: 0.12,
-                delay: 0.15,
-                fade: 0.3,
+                rate: LfoRate::Hz(5.5),
+                pitch: 0.22,
+                delay: 0.25,
+                fade: 0.35,
                 ..Lfo::NONE
             },
-            reverb: 0.45,
-            chorus: 0.4,
+            reverb: 0.55,
+            chorus: 0.55,
             spread: Spread {
-                detune: 8.0,
-                level: 1.0,
-                start: 0.02,
+                detune: 14.0,
+                level: 1.5,
+                start: 0.03,
                 lfo_phase: 1.0,
             },
             ..voice(
                 AnyParams::Formant(formant::Params {
                     vowel: formant::A,
+                    breath: 0.2,
+                    size: 0.75,
+                    soft: 0.45,
                     ..formant::AWW
                 }),
                 Adsr {
-                    attack: 0.08,
+                    attack: 0.06,
                     decay: 0.3,
-                    sustain: 0.8,
-                    release: 0.6,
+                    sustain: 0.85,
+                    release: 0.8,
                 },
-                -13.0,
+                -12.0,
             )
         },
         Atom::Pad => PAD,
@@ -431,18 +444,20 @@ pub const fn patch(a: Atom) -> Patch {
             },
             ..voice(AnyParams::Analog(analog::SINE), Adsr::hit(0.12), -12.0)
         },
-        // The register's "ching": phase distortion's bell, a little less
-        // bent.
+        // The cash register's "ching": its little bell struck hard by its
+        // hammer, bright, its pairs of modes beating as it rings.
         Atom::Ching => Patch {
-            filter_env: 0.4,
-            reverb: 0.35,
+            reverb: 0.3,
             ..voice(
-                AnyParams::Phase(phase::Params {
-                    dcw: 0.1,
-                    ..phase::BELL
+                AnyParams::Modal(modal::Params {
+                    decay: 0.5,
+                    position: 0.12,
+                    noise: 0.15,
+                    split: 2.0,
+                    ..modal::SLOT_BELL
                 }),
                 Adsr::hit(1.1),
-                -12.0,
+                -13.0,
             )
         },
         // The drawer sliding out.
@@ -475,30 +490,36 @@ pub const fn patch(a: Atom) -> Patch {
         Atom::SlamKick => slam(drum::SLAM[0].1),
         Atom::SlamClap => slam(drum::SLAM[1].1),
         Atom::SlamCrash => slam(drum::SLAM[2].1),
-        // The announcer: a bright, clear voice between a woman's and a
-        // child's, one at a time, gliding from syllable to syllable (each
-        // note's shape its vowel, "i" to "u" round "a"), a vibrato
-        // coming in on a long one, a little echo and room round it.
+        // The announcer: a game show's MC, a pressed, bright, punchy voice
+        // with a man's deeper formants, one at a time, scooping up into
+        // each syllable and gliding quickly to the next (each note's shape
+        // its vowel, "i" to "u" round "a"), a showman's vibrato on a long
+        // one, the studio's slapback echo and its hall round it.
         Atom::Singer => Patch {
+            pitch: Glide {
+                from: -1.5,
+                time: 0.04,
+                curve: 1.5,
+            },
             lfo: Lfo {
-                rate: LfoRate::Hz(5.6),
-                pitch: 0.3,
-                delay: 0.18,
-                fade: 0.15,
+                rate: LfoRate::Hz(6.0),
+                pitch: 0.2,
+                delay: 0.2,
+                fade: 0.12,
                 ..Lfo::NONE
             },
-            reverb: 0.22,
-            delay: 0.1,
-            chorus: 0.2,
+            reverb: 0.3,
+            delay: 0.18,
+            chorus: 0.1,
             mono: true,
-            slide: 0.045,
+            slide: 0.035,
             ..voice(
                 AnyParams::Formant(formant::Params {
                     vowel: formant::A,
-                    breath: 0.1,
-                    size: 0.7,
-                    soft: 0.35,
-                    width: 3.0,
+                    breath: 0.05,
+                    size: 0.4,
+                    soft: 0.2,
+                    width: 2.5,
                 }),
                 Adsr {
                     attack: 0.015,
@@ -506,7 +527,7 @@ pub const fn patch(a: Atom) -> Patch {
                     sustain: 1.0,
                     release: 0.06,
                 },
-                -3.0,
+                -5.0,
             )
         },
         // A stop's burst ("t", "k", "d", "g"): a click of noise in a band
@@ -684,13 +705,7 @@ pub const fn patch(a: Atom) -> Patch {
     }
 }
 
-/// `theme`'s place among the themes ([`THEMES`]; one not there: the
-/// first's).
-pub fn place(theme: &Theme) -> usize {
-    THEMES.iter().position(|t| *t == theme).unwrap_or(0)
-}
-
-/// `atom`'s patch in the theme at `theme` ([`place`]) in the synth's bank
+/// `atom`'s patch in the theme at `theme` ([`Theme::place`]) in the synth's bank
 /// ([`bank`]): every theme's atoms in turn, each in [`Atom::ALL`]'s
 /// order.
 pub fn id(theme: usize, atom: Atom) -> PatchId {

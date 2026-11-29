@@ -2,9 +2,10 @@
 //! with it the story's scenes (the plain ground before the song's story is
 //! there, a scene all through the song once it is), graded by the theme
 //! of its frame, the look over it taking the scene's palette; the Shader
-//! tab's: the story, else the cover sharp, else the built-in picture; and
-//! on the GPU the blurred cover, the plain ground, the sharp cover and the
-//! scene drawn, nothing held once it is gone.
+//! tab's: the story, else the cover sharp, else the built-in picture; the
+//! theme's shader over it in the mode, not on the tab; and on the GPU the
+//! blurred cover, the plain ground, the sharp cover and the scene drawn,
+//! the theme's shader over them, nothing held once it is gone.
 
 use std::sync::Arc;
 
@@ -471,7 +472,7 @@ fn the_shader_tab_shows_the_story_else_the_cover_else_a_picture() {
 /// another grade is the next frame's, whole.
 #[test]
 fn a_scene_is_graded_by_the_theme_of_its_frame() {
-    use crate::theme::{CLASSIC, SPOOKY};
+    use crate::theme::{CLASSIC, HALLOWEEN};
     let s = story([[200, 40, 40], [40, 40, 200]]);
     let graded = |grade| Cue {
         grade,
@@ -484,13 +485,45 @@ fn a_scene_is_graded_by_the_theme_of_its_frame() {
         CLASSIC.grade.uniform()
     );
     assert_eq!(
-        grade(v.step(&graded(SPOOKY.grade.uniform()), WINDOW, DT)),
-        SPOOKY.grade.uniform()
+        grade(v.step(&graded(HALLOWEEN.grade.uniform()), WINDOW, DT)),
+        HALLOWEEN.grade.uniform()
     );
     assert_eq!(
         grade(v.step(&graded(CLASSIC.grade.uniform()), WINDOW, DT)),
         CLASSIC.grade.uniform()
     );
+}
+
+/// The theme's shader is the theme in force's in the mode (Classic's
+/// spotlights, Halloween none), the game on or off; never on the Shader
+/// tab. A frame carries it with the song's time and its music.
+#[test]
+fn the_theme_s_shader_is_drawn_in_the_mode_not_on_the_shader_tab() {
+    use crate::core::{Screen, Side};
+    use crate::theme::HALLOWEEN;
+    let spotlights = Some(&super::spotlights::SHADER);
+    for game in [false, true] {
+        let mut mode = shown_on(Screen::Karaoke, Side::Browser, game);
+        assert_eq!(shader_for(&mode), spotlights);
+        mode.config.karaoke_theme = &HALLOWEEN;
+        assert_eq!(shader_for(&mode), None);
+        assert_eq!(
+            shader_for(&shown_on(Screen::Main, Side::Shader, game)),
+            None
+        );
+    }
+    let s = story([[40, 40, 200], [40, 40, 200]]);
+    let lit = Cue {
+        shader: spotlights,
+        ..cue(Some(&s), 15.0)
+    };
+    let mut v = Visualiser::default();
+    let frame = v.step(&lit, WINDOW, DT).theme.expect("its shader");
+    assert_eq!(
+        (frame.shader, frame.time),
+        (&super::spotlights::SHADER, 15.0)
+    );
+    assert!(v.step(&cue(Some(&s), 15.0), WINDOW, DT).theme.is_none());
 }
 
 /// The look over the backdrop takes the palette of the scene showing.
@@ -582,6 +615,23 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     assert_eq!(end.bright, 1.0);
     let [r, g, b] = rgb(shown(Some(&end))[middle]);
     assert!(b > 2 * g && b > 2 * r && b > 60, "{:?}", [r, g, b]);
+    // The spotlights over the plain ground: their beams lighten it, here
+    // and not there, and move as the song goes on.
+    let ground = shown(Some(&v.step(&cue(None, 12.0), (w, h), DT)));
+    let lit = |at: f64| Cue {
+        shader: Some(&super::spotlights::SHADER),
+        ..cue(None, at)
+    };
+    let first = shown(Some(&v.step(&lit(12.0), (w, h), DT)));
+    let luma = |p: u32| rgb(p).iter().sum::<u32>();
+    let lighter = (0..first.len()).filter(|&i| luma(first[i]) > luma(ground[i]) + 6);
+    let lighter = lighter.count();
+    assert!(
+        lighter > first.len() / 20 && lighter < first.len() * 9 / 10,
+        "{lighter}"
+    );
+    let later = shown(Some(&v.step(&lit(20.0), (w, h), DT)));
+    assert_ne!(first, later, "sweeping");
     let gone = shown(None);
     assert_eq!(gone[middle] & 0x00ff_ffff, 0);
 }

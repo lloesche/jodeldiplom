@@ -1,6 +1,6 @@
 //! The announcer's calls, to listen to and to measure: every word it
 //! sings (the tiers' names, the rungs' multipliers) alone in four keys and
-//! tempos (and once in Spooky's ghostly voice), the top tier's phrase (its
+//! tempos (and once in Halloween's ghostly voice), the top tier's phrase (its
 //! chime, jackpot and call) and the top rung (its stinger, payout and
 //! call) as the game plays them, the same rung with a line being sung (the
 //! call ducked), the top rung's stinger as the diploma plays it (no call,
@@ -30,7 +30,7 @@ use jodel_rhythm::{Analysis, Method, Region};
 use jodel_synth::Synth;
 use jodeldiplom::core::RhythmRecipe;
 use jodeldiplom::sfx::conductor::{Called, Clock, Conductor, Diploma, Event, Tempo};
-use jodeldiplom::theme::{Theme, CLASSIC, SPOOKY};
+use jodeldiplom::theme::{Theme, CLASSIC, HALLOWEEN};
 use jodeldiplom::tiers::Tier;
 use jodeldiplom::work::rhythm::analyze_file;
 
@@ -282,7 +282,7 @@ fn save(dir: &Path, name: &str, out: &[f32], rate: u32) {
 /// A moment of the game to render: its name, its cues, the lines sung.
 type Moment<'a> = (&'a str, Vec<(u64, Cue)>, &'a [(u64, u64)]);
 
-/// Each word alone in four keys and tempos (and in Spooky's voice), and
+/// Each word alone in four keys and tempos (and in Halloween's voice), and
 /// the top's moments.
 fn alone(dir: &Path) {
     const RATE: u32 = 48_000;
@@ -291,7 +291,7 @@ fn alone(dir: &Path) {
         (Key::on(0, false), 90.0, &CLASSIC),
         (Key::on(9, true), 128.0, &CLASSIC),
         (Key::on(6, false), 150.0, &CLASSIC),
-        (Key::on(4, true), 112.0, &SPOOKY),
+        (Key::on(4, true), 112.0, &HALLOWEEN),
     ];
     for (key, bpm, theme) in keys {
         let a = steady(bpm, 30.0);
@@ -305,9 +305,9 @@ fn alone(dir: &Path) {
         };
         let beat = 60.0 / bpm * f64::from(RATE);
         let at = (4.0 * beat) as u64;
-        let spooky = if *theme == CLASSIC { "" } else { "spooky_" };
+        let halloween = if *theme == CLASSIC { "" } else { "halloween_" };
         let name = key.name().replace(' ', "_").replace('♯', "s");
-        let tag = format!("{spooky}{name}_{bpm}");
+        let tag = format!("{halloween}{name}_{bpm}");
         let calls = Tier::ALL
             .into_iter()
             .flat_map(|t| [Called::Name(t), Called::Times(t)]);

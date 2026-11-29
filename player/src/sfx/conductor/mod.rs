@@ -86,7 +86,7 @@ use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 
 pub use clock::Clock;
 pub use layers::{at_rung, Chime, Layers, Streak, StreakSet};
-pub use palette::{bank, every, id, of, patch, place, Atom};
+pub use palette::{bank, every, id, of, patch, Atom};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::{Note, Score};
 
@@ -287,7 +287,7 @@ impl Conductor {
     pub fn planner(rate: u32, theme: &Theme) -> Conductor {
         let clock = Clock::free(rate);
         Conductor {
-            theme: place(theme),
+            theme: theme.place(),
             clock,
             rate,
             key: None,
@@ -305,7 +305,7 @@ impl Conductor {
     /// The theme whose patches it plays from now on (the synth has every
     /// theme's: what sounds of another rings on).
     pub fn set_theme(&mut self, theme: &Theme) {
-        self.theme = place(theme);
+        self.theme = theme.place();
     }
 
     /// The rate it plans at, Hz.

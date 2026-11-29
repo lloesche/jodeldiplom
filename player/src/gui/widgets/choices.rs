@@ -2,8 +2,9 @@
 //! ([`crate::view::choices`]): the value on a raised chip with `▾`
 //! ([`opener`]), the entries as a card's rows, each its mark, name and
 //! detail, taking a click ([`list`]), set in under the value or floating
-//! over what is under it ([`floating`]). The settings' device and data
-//! folder, the microphone on the Karaoke tab and the Mixer tab.
+//! over what is under it ([`floating`]). The settings' device, karaoke
+//! theme and data folder, the microphone on the Karaoke tab and the Mixer
+//! tab, the theme compared on the Synth tab.
 
 use iced::widget::{container, row, text, Column, Container, Space};
 use iced::{Alignment, Background, Border, Color, Element, Padding, Shadow, Vector, Widget as _};
@@ -104,7 +105,7 @@ pub fn list<'a, Message: Clone + 'a>(
 fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Element<'a, Message> {
     let mark: Element<'a, Message> = match e.mark {
         Mark::Chosen => badge(Space::new(), 8.0, look::GOOD, look::GOOD).boxed(),
-        Mark::Device => badge(Space::new(), 8.0, Color::TRANSPARENT, look::TEXT_FAINT).boxed(),
+        Mark::Other => badge(Space::new(), 8.0, Color::TRANSPARENT, look::TEXT_FAINT).boxed(),
         Mark::Here => icon(Icon::Check).size(14.0).color(look::GOOD).boxed(),
         Mark::Up => text("↑").size(size::BODY).color(look::TEXT_DIM).boxed(),
         Mark::Folder => text("▸").size(size::BODY).color(look::FOLDER).boxed(),

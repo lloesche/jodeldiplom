@@ -1,6 +1,6 @@
-//! The settings screen: its rows stepped and opened, the device list and
-//! the data folder's list; the settings saved, and sent to the engine a
-//! moment after the last change.
+//! The settings screen: its rows stepped and opened, the device list, the
+//! theme list and the data folder's list; the settings saved, and sent to
+//! the engine a moment after the last change.
 
 use std::path::{Path, PathBuf};
 
@@ -8,26 +8,90 @@ use jodel_playback::{Command, Headroom};
 
 use crate::core::transition::Preset;
 use crate::core::update::offset;
-use crate::core::{
-    DeviceChoice, Effect, FolderPick, FolderRow, Gpu, Screen, SettingsRow, State, SETTINGS_DELAY_MS,
-};
+use crate::core::{DeviceChoice, Effect, Gpu, Screen, SettingsRow, State, SETTINGS_DELAY_MS};
+use crate::theme::THEMES;
 
-/// The first device shown in a device list of `height` rows.
-pub fn device_window(state: &State, height: usize) -> usize {
-    state
-        .settings
-        .device_cursor
-        .saturating_sub(height.max(1) - 1)
+/// The settings screen's state.
+#[derive(Clone, Debug, Default)]
+pub struct SettingsState {
+    /// The selected row ([`SettingsRow::ALL`] index).
+    pub row: usize,
+    /// The list open under its row, if one is.
+    pub open: Option<SettingsList>,
+    /// The devices, once listed.
+    pub devices: Option<Vec<DeviceChoice>>,
 }
 
-/// The first row of the data folder's list shown in `height` rows (the
-/// selected one in view).
-pub fn folder_window(state: &State, height: usize) -> usize {
-    state
-        .settings
-        .folders
-        .as_ref()
-        .map_or(0, |p| p.cursor.saturating_sub(height.max(1) - 1))
+/// A list open on the settings screen, with the entry the keys are on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsList {
+    /// The output devices: the one selected ([`SettingsState::devices`]).
+    Devices {
+        /// The device selected.
+        cursor: usize,
+    },
+    /// The karaoke game's themes: the one selected (its place in
+    /// [`crate::theme::THEMES`]).
+    Themes {
+        /// The theme selected.
+        cursor: usize,
+    },
+    /// The folders the data folder is chosen in.
+    Folders(FolderPick),
+}
+
+/// The folder list the data folder is chosen in: a folder's subfolders,
+/// or (above a Windows drive) the drives. The data folder is made inside
+/// the folder chosen ([`crate::store::dirs::DATA`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FolderPick {
+    /// The folder shown; `None`: the drives.
+    pub dir: Option<PathBuf>,
+    /// Its subfolders (or the drives), once listed.
+    pub folders: Option<Vec<PathBuf>>,
+    /// The row selected ([`FolderPick::rows`]).
+    pub cursor: usize,
+}
+
+/// A row of the folder list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FolderRow {
+    /// Make the data folder in this folder.
+    Choose(PathBuf),
+    /// Up a folder (or to the drives).
+    Up,
+    /// A subfolder (or a drive): opened.
+    Folder(PathBuf),
+}
+
+impl FolderPick {
+    /// Its rows: the choice of the folder shown, up, then its folders.
+    pub fn rows(&self) -> Vec<FolderRow> {
+        let mut rows = Vec::new();
+        if let Some(dir) = &self.dir {
+            rows.push(FolderRow::Choose(dir.clone()));
+            rows.push(FolderRow::Up);
+        }
+        rows.extend(
+            self.folders
+                .iter()
+                .flatten()
+                .cloned()
+                .map(FolderRow::Folder),
+        );
+        rows
+    }
+}
+
+/// The first entry shown of the list open, in `height` rows (the
+/// selected one in view); none open, the first.
+pub fn list_window(state: &State, height: usize) -> usize {
+    let cursor = match &state.settings.open {
+        Some(SettingsList::Devices { cursor } | SettingsList::Themes { cursor }) => *cursor,
+        Some(SettingsList::Folders(pick)) => pick.cursor,
+        None => 0,
+    };
+    cursor.saturating_sub(height.max(1) - 1)
 }
 
 /// The settings screen, its devices listed the first time.
@@ -40,21 +104,21 @@ pub(crate) fn open(state: &mut State, fx: &mut Vec<Effect>) {
 }
 
 /// [`crate::core::Action::OpenSettings`]: the settings screen on `row`
-/// (the device list open, for the device's).
+/// (the device list open, for the device's; any other list closed).
 pub(crate) fn open_at(state: &mut State, row: SettingsRow, fx: &mut Vec<Effect>) {
     open(state, fx);
     state.settings.row = SettingsRow::ALL.iter().position(|r| *r == row).unwrap_or(0);
+    state.settings.open = None;
     if row == SettingsRow::Device {
-        state.settings.picking = true;
+        pick_device(state, fx);
     }
 }
 
 /// [`crate::core::Action::SettingsClick`]: row `row` clicked, opened
-/// (`step` 0) or stepped `step` values on.
+/// (`step` 0) or stepped `step` values on; the list open closes.
 pub(crate) fn click(state: &mut State, row: usize, step: i32, fx: &mut Vec<Effect>) {
     state.settings.row = row.min(SettingsRow::ALL.len() - 1);
-    state.settings.picking = false;
-    state.settings.folders = None;
+    state.settings.open = None;
     if step == 0 {
         open_row(state, fx);
     } else {
@@ -62,25 +126,33 @@ pub(crate) fn click(state: &mut State, row: usize, step: i32, fx: &mut Vec<Effec
     }
 }
 
-/// `enter` on the settings screen: the folder or the device selected in
-/// the list open, else the row opened.
+/// `enter` on the settings screen: the entry selected in the list open,
+/// else the row opened.
 pub(crate) fn enter(state: &mut State, fx: &mut Vec<Effect>) {
-    if state.settings.folders.is_some() {
-        folder_open(state, fx);
-    } else if state.settings.picking {
-        choose_device(state, fx);
-    } else {
-        open_row(state, fx);
+    match &state.settings.open {
+        Some(SettingsList::Devices { cursor }) => choose_device(state, *cursor, fx),
+        Some(SettingsList::Themes { cursor }) => choose_theme(state, *cursor, fx),
+        Some(SettingsList::Folders(_)) => folder_open(state, fx),
+        None => open_row(state, fx),
     }
+}
+
+/// [`crate::core::Action::SettingsChoose`]: entry `index` of the list open
+/// clicked, as `enter` on it.
+pub(crate) fn choose(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
+    match &mut state.settings.open {
+        Some(SettingsList::Devices { cursor } | SettingsList::Themes { cursor }) => {
+            *cursor = index;
+        }
+        Some(SettingsList::Folders(pick)) => pick.cursor = index,
+        None => return,
+    }
+    enter(state, fx);
 }
 
 /// `esc` on the settings screen: the list open closes, else the screen.
 pub(crate) fn back(state: &mut State) {
-    if state.settings.folders.is_some() {
-        state.settings.folders = None;
-    } else if state.settings.picking {
-        state.settings.picking = false;
-    } else {
+    if state.settings.open.take().is_none() {
         state.screen = Screen::Main;
     }
 }
@@ -89,35 +161,61 @@ pub(crate) fn back(state: &mut State) {
 /// through the rows.
 pub(crate) fn move_by(state: &mut State, delta: i32) {
     let s = &mut state.settings;
-    if let Some(pick) = &mut s.folders {
-        let n = pick.rows().len();
-        pick.cursor = offset(pick.cursor, delta).min(n.saturating_sub(1));
-    } else if s.picking {
-        let n = s.devices.as_ref().map_or(0, Vec::len);
-        s.device_cursor = offset(s.device_cursor, delta).min(n.saturating_sub(1));
-    } else {
-        s.row = offset(s.row, delta).min(SettingsRow::ALL.len() - 1);
-    }
+    let (cursor, n) = match &mut s.open {
+        Some(SettingsList::Devices { cursor }) => (cursor, s.devices.as_ref().map_or(0, Vec::len)),
+        Some(SettingsList::Themes { cursor }) => (cursor, THEMES.len()),
+        Some(SettingsList::Folders(pick)) => {
+            let n = pick.rows().len();
+            (&mut pick.cursor, n)
+        }
+        None => (&mut s.row, SettingsRow::ALL.len()),
+    };
+    *cursor = offset(*cursor, delta).min(n.saturating_sub(1));
 }
 
-/// `enter` (or a click) on the selected row: the data folder's list or
-/// the device list opens; any other row steps on.
+/// `enter` (or a click) on the selected row: the data folder's list, the
+/// device list or the theme list opens; any other row steps on.
 fn open_row(state: &mut State, fx: &mut Vec<Effect>) {
     match state.settings_row() {
         SettingsRow::DataFolder => open_folders(state, fx),
         SettingsRow::Device => pick_device(state, fx),
+        SettingsRow::Theme => {
+            let cursor = state.config.karaoke_theme.place();
+            state.settings.open = Some(SettingsList::Themes { cursor });
+        }
         _ => step_row(state, 1, fx),
     }
 }
 
-/// The device list opens (the devices listed the first time).
+/// Theme `index` chosen from the theme list: saved, in force from the
+/// next frame drawn; the list closes.
+fn choose_theme(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
+    state.settings.open = None;
+    if let Some(theme) = THEMES.get(index) {
+        if state.config.karaoke_theme != *theme {
+            state.config.karaoke_theme = theme;
+            fx.push(Effect::SaveConfig);
+        }
+    }
+}
+
+/// The device list opens on the device set (the devices listed the first
+/// time).
 fn pick_device(state: &mut State, fx: &mut Vec<Effect>) {
-    state.settings.picking = true;
+    let cursor = device_set(state);
+    state.settings.open = Some(SettingsList::Devices { cursor });
     if state.settings.devices.is_none() {
         fx.push(Effect::ListDevices);
     }
 }
 
+/// The device set's place among those listed (none listed, or not among
+/// them: the first).
+fn device_set(state: &State) -> usize {
+    (state.settings.devices.iter().flatten())
+        .position(|c| c.id == state.config.device)
+        .unwrap_or(0)
+}
 /// The one of `all` `step` away from `current` (from the first, where it
 /// is not among them), going round; `current` itself where `all` is empty.
 fn cycle<T: PartialEq + Copy>(all: &[T], current: T, step: i32) -> T {
@@ -187,7 +285,7 @@ pub(crate) fn step_row(state: &mut State, step: i32, fx: &mut Vec<Effect>) {
         }
         // The game's: in force from the next frame drawn.
         SettingsRow::Theme => {
-            config.karaoke_theme = cycle(&crate::theme::THEMES, config.karaoke_theme, step);
+            config.karaoke_theme = cycle(&THEMES, config.karaoke_theme, step);
             fx.push(Effect::SaveConfig);
             return;
         }
@@ -269,11 +367,11 @@ pub(crate) fn devices(state: &mut State, result: Result<Vec<DeviceChoice>, Strin
                 summary: "whatever the system's default output is".into(),
             }];
             choices.extend(list);
-            state.settings.device_cursor = choices
-                .iter()
-                .position(|c| c.id == state.config.device)
-                .unwrap_or(0);
             state.settings.devices = Some(choices);
+            let set = device_set(state);
+            if let Some(SettingsList::Devices { cursor }) = &mut state.settings.open {
+                *cursor = set;
+            }
         }
         Err(error) => {
             state.settings.devices = Some(Vec::new());
@@ -282,25 +380,16 @@ pub(crate) fn devices(state: &mut State, result: Result<Vec<DeviceChoice>, Strin
     }
 }
 
-/// [`crate::core::Action::ChooseDevice`]: device `index` of the list.
-pub(crate) fn choose_device_at(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
-    state.settings.device_cursor = index;
-    choose_device(state, fx);
-}
-
-/// The device selected in the list is chosen: saved, and played on from
-/// now (unless this run plays into the null output).
-fn choose_device(state: &mut State, fx: &mut Vec<Effect>) {
-    let Some(choice) = state
-        .settings
-        .devices
-        .as_ref()
-        .and_then(|list| list.get(state.settings.device_cursor))
+/// Device `index` of the list is chosen: saved, and played on from now
+/// (unless this run plays into the null output); the list closes.
+fn choose_device(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
+    let Some(choice) = (state.settings.devices.as_ref())
+        .and_then(|list| list.get(index))
         .cloned()
     else {
         return;
     };
-    state.settings.picking = false;
+    state.settings.open = None;
     state.config.device = choice.id.clone();
     fx.push(Effect::SaveConfig);
     if state.null_output {
@@ -336,17 +425,17 @@ fn open_folders(state: &mut State, fx: &mut Vec<Effect>) {
 
 /// The data folder's list shows `dir` (`None`: the drives).
 fn folder_go(state: &mut State, dir: Option<PathBuf>, fx: &mut Vec<Effect>) {
-    state.settings.folders = Some(FolderPick {
+    state.settings.open = Some(SettingsList::Folders(FolderPick {
         dir: dir.clone(),
         folders: None,
         cursor: 0,
-    });
+    }));
     fx.push(Effect::ListFolders(dir));
 }
 
 /// Up a folder in the data folder's list (from a drive's top, to the drives).
 pub(crate) fn folder_parent(state: &mut State, fx: &mut Vec<Effect>) {
-    let Some(pick) = &state.settings.folders else {
+    let Some(SettingsList::Folders(pick)) = &state.settings.open else {
         return;
     };
     let Some(dir) = &pick.dir else {
@@ -356,23 +445,14 @@ pub(crate) fn folder_parent(state: &mut State, fx: &mut Vec<Effect>) {
     folder_go(state, up, fx);
 }
 
-/// [`crate::core::Action::FolderRow`]: row `index` of the data folder's
-/// list, as `enter` on it.
-pub(crate) fn folder_row(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
-    if let Some(pick) = &mut state.settings.folders {
-        pick.cursor = index;
-    }
-    folder_open(state, fx);
-}
-
 /// `enter` on the data folder's list: the row selected.
 fn folder_open(state: &mut State, fx: &mut Vec<Effect>) {
-    let Some(pick) = &state.settings.folders else {
+    let Some(SettingsList::Folders(pick)) = &state.settings.open else {
         return;
     };
     match pick.rows().get(pick.cursor).cloned() {
         Some(FolderRow::Choose(dir)) => {
-            state.settings.folders = None;
+            state.settings.open = None;
             choose_data_folder(state, dir, fx);
         }
         Some(FolderRow::Up) => folder_parent(state, fx),
@@ -384,7 +464,7 @@ fn folder_open(state: &mut State, fx: &mut Vec<Effect>) {
 /// [`crate::core::Action::FoldersListed`]: the subfolders of `dir` (or the
 /// drives), while the list still shows it.
 pub(crate) fn folders_listed(state: &mut State, dir: Option<PathBuf>, folders: Vec<PathBuf>) {
-    if let Some(pick) = &mut state.settings.folders {
+    if let Some(SettingsList::Folders(pick)) = &mut state.settings.open {
         if pick.dir == dir {
             pick.folders = Some(folders);
             pick.cursor = pick.cursor.min(pick.rows().len().saturating_sub(1));

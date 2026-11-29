@@ -429,31 +429,52 @@ the effects add tenths (the `fx` step 0.18 normal, 0.43 at Diva, 0.55
 with every effect).
 
 **Themes.** A theme (`theme.rs`) costs the GPU nothing of its own but
-what it holds and grades. How it dresses the effects is one small
-uniform the shaders read anyway (`theme`: the fire's colours, the
-bulbs' and what a bulb is; the pumpkins and the green fire are the same
-pipelines, the ghosts and the candy the same bursts); the backdrop's
-grade is a few operations a pixel in the backdrop's own shader, nothing
-at all in the classic theme (its amount 0: classic's `frame_cost`
-pictures are byte for byte as before, and so are its sounds). The fog
-Spooky holds is a
+what it holds, its shader over the backdrop and its grade. How it
+dresses the effects is one small uniform the shaders read anyway
+(`theme`: the fire's colours, the bulbs' and what a bulb is; the
+pumpkins and the green fire are the same pipelines, the ghosts, the
+disco balls and the candy the same bursts); the backdrop's grade is a
+few operations a pixel in the backdrop's own shader, nothing at all in
+the classic theme (its amount 0). A theme's shader over the backdrop
+(`gui::backdrop::theme_shader`, Classic's spotlights) is drawn in the
+backdrop's own pass, after the ground or the scene: no pass of its own,
+its pixels the backdrop's (half the window's each way over the plain
+ground, as many as a scene's picture needs over a story); with it the
+backdrop is drawn every frame the song moves, the plain ground's
+stretch too. Classic's disco balls are a flight of two bursts of the
+particles' pass: their light (each ball's glints, six beams a long thin
+quad each, turned, and sparkles: 32 quads) into the light that blooms,
+and their bodies (two balls, their mirrors and seams, and two wires: 4
+quads) over the stage in the `bursts` step. On the RTX 5080
+(`frame_cost`, 3024 × 1964, the machine shared with other agents'
+builds) the `backdrop` step's median was 0.13–0.21 ms in Classic against
+0.14–0.23 in Halloween with the same build, the `bursts` step's
+0.07–0.13 against 0.09–0.18: within the machine's noise. With the balls'
+bodies over the stage, over a bright scene and a dark one, the Diva
+scene's worst frame was 2.99 and 3.11 ms (no step over 0.99 ms in it);
+two single frames went over 4 ms elsewhere, each in a step the disco
+balls do not draw in (the `all` scene's screen passes, 1.75 ms; the
+Great scene's bloom, 2.55 ms, where there are no disco balls), each
+once, the other run's same scene within the budgets: the machine's. The
+Mac's numbers are to be measured. The fog
+Halloween holds is a
 screen pass in four strips along the edges (0.36 of the screen at
 3024 × 1964 with no music, deeper as it breathes), two octaves of noise
 and a lattice cell for its eyes a pixel, nothing past its reach. On the
-RTX 5080 (`frame_cost`, 3024 × 1964, classic then Spooky one after the
+RTX 5080 (`frame_cost`, 3024 × 1964, classic then Halloween one after the
 other, the machine shared with other agents' builds) the `fx` step's
 median went from 0.085 to 0.115 ms in the normal scene (the fog alone)
 and stayed within the machine's noise at the tiers (Diva 0.294 classic,
-0.280 Spooky); the GPU total's medians were 1.0–3.5 ms in both. Both
+0.280 Halloween); the GPU total's medians were 1.0–3.5 ms in both. Both
 runs had single frames over the budgets, in steps that draw no fog
 (the lyrics scene's bursts and composite, a tier's bloom), as often in
-classic as in Spooky: the machine's.
+classic as in Halloween: the machine's.
 
 **Looks.** A song's look (`gui::backdrop::song_look`, `docs/looks.md`) is
 not a screen pass: after the backdrop, each of its passes draws the
 whole window once (a pipeline a pass, made the first time it draws),
 each reading what the one before drew, in half floats; the stage is
-drawn over the last. With no look (Classic and Spooky) nothing more is
+drawn over the last. With no look (Classic and Halloween) nothing more is
 drawn. A stack may cost 8 (a whole-window pass reading the picture once
 costs 1) in at most six passes; over it, its dearest pass not kept goes.
 `frame_cost --look heaviest` times the four presets that cost the most

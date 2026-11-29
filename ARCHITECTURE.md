@@ -340,9 +340,10 @@ levels, the grid and the key.
 
 **A theme.** A `static` `Theme` in a module under `player/src/theme/`
 holding only what it changes (tiers' colours by name, the count-in's
-accent, effects' looks, atoms' patches, effects held throughout, the
-backdrop's grade), and its place in `theme::THEMES`; the setting
-`karaoke_theme` finds it by name. `every_theme_overrides_what_there_is_once`
+accent, effects' looks, atoms' patches, effects held throughout, its
+shader over the backdrop (`gui::backdrop::theme_shader`), the backdrop's
+grade), and its place in `theme::THEMES`; the setting `karaoke_theme`
+finds it by name (or a name it had before). `every_theme_overrides_what_there_is_once`
 checks its keys. See `docs/tiers-and-effects.md`.
 
 **A screen.** Not one row: a `core::Screen` (or a `core::Side` for the list
@@ -426,7 +427,7 @@ name means in the standard words, and where it is.
 | sync | latency calibration: clicks played, the singer's answers timed | `player/src/core/sync`, `player/src/sync.rs` |
 | take | a recording of a song sung, kept for tuning the game | `player/src/store/keep.rs` |
 | tap | a read-only hook on each buffer the device takes | `output/src/tap.rs` |
-| theme | a skin: tier colours, effect looks and sound patches overridden by key (Classic, Spooky) | `player/src/theme.rs` |
+| theme | a skin: tier colours, effect looks and sound patches overridden by key (Classic, Halloween) | `player/src/theme.rs` |
 | tier | a phrase's rating grade (Good, Great, Awesome, Amazing, Diva) | `player/src/tiers.rs` |
 | verdict | the song's medal or the words in its place | `player/src/core/karaoke/result/verdict.rs` |
 | vote | beat-tracker ensemble: the grid the candidates agree on, and the agreement as confidence | `rhythm/src/vote.rs` |

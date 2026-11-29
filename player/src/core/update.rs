@@ -132,10 +132,9 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         }
         Action::OpenSettings(row) => settings::open_at(state, row, &mut fx),
         Action::SettingsClick(row, step) => settings::click(state, row, step, &mut fx),
-        Action::ChooseDevice(index) => settings::choose_device_at(state, index, &mut fx),
+        Action::SettingsChoose(index) => settings::choose(state, index, &mut fx),
         Action::MicList => super::mics::toggle(state, &mut fx),
         Action::ChooseMic(index) => super::mics::choose(state, index, &mut fx),
-        Action::FolderRow(index) => settings::folder_row(state, index, &mut fx),
         Action::FoldersListed(dir, folders) => settings::folders_listed(state, dir, folders),
         Action::PaletteRun(index) => help::run_palette_at(state, index, &mut fx),
         Action::HelpScroll(delta) => help::scroll(state, delta),
@@ -258,10 +257,9 @@ fn is_input(action: &Action) -> bool {
         | Action::SeekDrag(_)
         | Action::OpenSettings(_)
         | Action::SettingsClick(..)
-        | Action::ChooseDevice(_)
+        | Action::SettingsChoose(_)
         | Action::MicList
         | Action::ChooseMic(_)
-        | Action::FolderRow(_)
         | Action::PaletteRun(_)
         | Action::HelpScroll(_) => true,
         // Ctrl alone is the preview's own; a key let go of, the pointer
@@ -466,7 +464,10 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
         Op::Bottom => select(state, usize::MAX),
         Op::Open if state.screen == Screen::Settings => settings::enter(state, fx),
         Op::Open => queue::activate(state, Placing::Append, fx),
-        Op::Parent if state.screen == Screen::Settings && state.settings.folders.is_some() => {
+        Op::Parent
+            if state.screen == Screen::Settings
+                && matches!(state.settings.open, Some(super::SettingsList::Folders(_))) =>
+        {
             settings::folder_parent(state, fx)
         }
         Op::Parent => {

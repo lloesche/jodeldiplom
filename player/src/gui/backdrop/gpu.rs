@@ -5,7 +5,8 @@
 //! window's size (drawn texel for texel where it is that size already);
 //! or the story's scene showing drawn into it instead
 //! ([`super::scenes::gpu`]: its pictures' textures sent over ahead of their
-//! cuts, their smaller levels made here). Drawn in a submission of its own
+//! cuts, their smaller levels made here); the theme's shader over it in the
+//! same pass ([`super::theme_shader`]). Drawn in a submission of its own
 //! before the window's, and kept for the window's pass to read
 //! ([`BackdropPass::under`]) pixel for pixel. A frame like the last one is
 //! not drawn again.
@@ -356,6 +357,8 @@ pub struct BackdropPass {
     ground: Option<GroundTexture>,
     /// The story's scenes.
     scenes: super::scenes::gpu::ScenePass,
+    /// The themes' shaders over them.
+    themes: super::theme_shader::ThemePass,
     target: Option<Target>,
     /// What the window reads while there is none: one black texel.
     _empty: wgpu::Texture,
@@ -364,8 +367,9 @@ pub struct BackdropPass {
     format: wgpu::TextureFormat,
     /// Changes whenever what [`BackdropPass::under`] gives does.
     generation: u64,
-    /// What was drawn last, and the target's size then.
-    drawn: Option<(Drawn, (u32, u32))>,
+    /// What was drawn last, the theme's shader over it, and the target's
+    /// size then.
+    drawn: Option<(Drawn, Option<super::theme_shader::ThemeFrame>, (u32, u32))>,
 }
 
 impl BackdropPass {
@@ -396,6 +400,7 @@ impl BackdropPass {
             smooth,
             ground: None,
             scenes: super::scenes::gpu::ScenePass::new(device, format, linear),
+            themes: super::theme_shader::ThemePass::new(device, format, linear),
             target: None,
             _empty: empty,
             empty_view,
@@ -462,11 +467,13 @@ impl BackdropPass {
                 self.target(device, size)
             }
         };
-        let now = (scene.map_or(Drawn::Ground(ground.of), Drawn::Scene), size);
+        let drawn = scene.map_or(Drawn::Ground(ground.of), Drawn::Scene);
+        let now = (drawn, frame.theme, size);
         if self.drawn.as_ref() != Some(&now) {
             // A ground made at the target's size (the framed cover) is
             // drawn texel for texel, sharp; a small one stretched smoothly.
             let sharp = (ground.size == size).then(|| self.stretch.pipeline(device, self.format));
+            let theme = (now.1.as_ref()).map(|t| self.themes.set((device, queue), t, size));
             let mut pass = begin(&mut encoder, &target.view);
             match &now.0 {
                 Drawn::Scene(scene) => self.scenes.draw(&mut pass, scene),
@@ -475,6 +482,9 @@ impl BackdropPass {
                     pass.set_bind_group(0, &ground.bind, &[]);
                     pass.draw(0..3, 0..1);
                 }
+            }
+            if let Some(k) = theme {
+                self.themes.draw(&mut pass, k);
             }
             drop(pass);
             self.drawn = Some(now);

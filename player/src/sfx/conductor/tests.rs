@@ -949,7 +949,7 @@ fn the_call_stays_under_the_stinger_and_ducks_under_singing() {
     }
 }
 
-/// A theme gives the announcer its own voice (Spooky's ghost) and nothing
+/// A theme gives the announcer its own voice (Halloween's ghost) and nothing
 /// else: the same notes on the same frames, on a patch of its own.
 #[test]
 fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
@@ -964,12 +964,12 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
         let others = (crate::theme::THEMES.iter()).filter(|t| **t != theme);
         assert!(others
             .into_iter()
-            .all(|t| sung_in(&out, place(t)).is_empty()));
-        sung_in(&out, place(theme))
+            .all(|t| sung_in(&out, t.place()).is_empty()));
+        sung_in(&out, theme.place())
     };
-    let spooky = &crate::theme::SPOOKY;
-    assert_eq!(calls(spooky), calls(&crate::theme::CLASSIC));
-    assert_ne!(spooky.patch(Atom::Singer), palette::patch(Atom::Singer));
+    let halloween = &crate::theme::HALLOWEEN;
+    assert_eq!(calls(halloween), calls(&crate::theme::CLASSIC));
+    assert_ne!(halloween.patch(Atom::Singer), palette::patch(Atom::Singer));
 }
 
 /// The synth's bank holds every theme's atoms in their order, each where
@@ -983,13 +983,13 @@ fn every_theme_s_patches_are_in_the_synth_s_bank() {
     assert_eq!(bank.len(), crate::theme::THEMES.len() * Atom::ALL.len());
     let (_, synth) = Conductor::new(RATE, &crate::theme::CLASSIC);
     for (k, (theme, atom)) in every().enumerate() {
-        let id = id(place(theme), atom);
+        let id = id(theme.place(), atom);
         assert_eq!(id, PatchId::nth(k));
-        assert_eq!(of(id), Some((place(theme), atom)));
+        assert_eq!(of(id), Some((theme.place(), atom)));
         assert_eq!(synth.patch(id), Some(&theme.patch(atom)));
     }
-    let spooky = &crate::theme::SPOOKY;
-    let mut c = Conductor::planner(RATE, spooky);
+    let halloween = &crate::theme::HALLOWEEN;
+    let mut c = Conductor::planner(RATE, halloween);
     let mut out = Sent::default();
     c.time_by(grid(NONE));
     c.event(&mut out, 0, word(1));
@@ -997,7 +997,7 @@ fn every_theme_s_patches_are_in_the_synth_s_bank() {
     assert!(!ids.is_empty());
     assert!(ids
         .iter()
-        .all(|&p| of(p).is_some_and(|(t, _)| t == place(spooky))));
+        .all(|&p| of(p).is_some_and(|(t, _)| t == halloween.place())));
 }
 
 /// Every layer of the streak is in `Streak::ALL` once, in its place (a

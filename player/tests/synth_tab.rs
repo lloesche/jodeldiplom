@@ -298,9 +298,57 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     update(&mut state, Action::Op(Op::SynthTempo(0)));
     assert_eq!(state.synth.tempo, None);
     update(&mut state, Action::Op(Op::SynthTheme));
-    assert_eq!(state.bench_theme().name, "spooky");
+    assert_eq!(state.bench_theme().name, "halloween");
 }
 
+/// The theme compared is chosen from the header's list: its value opens
+/// the list (every theme by its title, the one compared marked and the
+/// keys on it), and the keys are the list's while it is open: `↓` and
+/// `enter` compare the theme selected and close it, no sound played;
+/// `esc` closes it and nothing else (the browser's filter behind stays).
+/// A theme clicked is compared and the list closes; opened again and the
+/// tab left, it closes. The game's own theme never changes.
+#[test]
+fn the_theme_compared_is_chosen_from_the_header_s_list() {
+    use jodeldiplom::core::keymap::{contexts, Context};
+    use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
+    use jodeldiplom::view::choices::Mark;
+    use jodeldiplom::view::synth::Synth;
+    let mut state = common::playing_state(120, 36);
+    state.side = Side::Synth;
+    assert!(Synth::of(&state).themes.is_none());
+    update(&mut state, Action::Synth(SynthAction::Themes));
+    assert_eq!(contexts(&state)[0], Context::ChoiceList);
+    let list = Synth::of(&state).themes.expect("the list open");
+    let shown: Vec<(&str, Mark, bool)> = (list.entries.iter())
+        .map(|e| (e.name.as_str(), e.mark, e.selected))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Classic", Mark::Chosen, true),
+            ("Halloween", Mark::Other, false)
+        ]
+    );
+    update(&mut state, Action::Op(Op::Down));
+    let fx = update(&mut state, Action::Op(Op::Open));
+    assert!(fx.iter().all(|e| !matches!(e, Effect::Bench(_))), "{fx:?}");
+    assert_eq!(state.bench_theme(), &HALLOWEEN);
+    assert_eq!(state.theme(), &CLASSIC, "the game's own as it was");
+    assert!(Synth::of(&state).themes.is_none());
+    let filter = state.browser.filter.clone();
+    update(&mut state, Action::Synth(SynthAction::Themes));
+    update(&mut state, Action::Op(Op::Back));
+    assert_eq!(state.synth.themes, None);
+    assert_eq!(state.browser.filter, filter, "esc closed the list alone");
+    update(&mut state, Action::Synth(SynthAction::Themes));
+    update(&mut state, Action::Synth(SynthAction::Theme(&CLASSIC)));
+    let m = Synth::of(&state);
+    assert!(m.themes.is_none() && m.theme == &CLASSIC);
+    update(&mut state, Action::Synth(SynthAction::Themes));
+    update(&mut state, Action::ShowSide(Side::Karaoke));
+    assert_eq!(state.synth.themes, None, "closed with the tab left");
+}
 /// A key held while the theme compared changes is let go of all the
 /// same, its note alone: what lets it go names its key, not the theme nor
 /// the patch it was pressed on.

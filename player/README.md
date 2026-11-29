@@ -1073,7 +1073,8 @@ tier keeping what the one below has:
   edges' fire higher and the line being sung warmed by low flames at its
   letters' feet; at its rung (×16) marquee bulbs light up round the
   lane, chasing a bulb a beat.
-- **Diva** has angels descending, the edges ablaze and the sung line
+- **Diva** has the theme's flight coming down (Classic's disco balls),
+  the edges ablaze and the sung line
   burning hotter. A phrase reaching it fires a jackpot of coins and
   stars from the meter and slams "DIVA!" down onto the top of the lane
   (on a bar's first beat, with a squash, a shake of the screen and a
@@ -1099,18 +1100,31 @@ bars, the stems' levels, the pitches). The line sung frosted is made too
 and no row lists it: the jackpot only heats up.
 Where the song's beat grid is unsure they run freely, off the beat.
 
-The game comes in a **theme**: the settings' row Karaoke theme, Classic
-(the default) or Spooky (`karaoke_theme` in the settings file,
-`"classic"` or `"spooky"`; `theme.rs`). A change is in force from the
+The game comes in a **theme**: the settings' row Karaoke theme, its
+value opening a list of the themes to choose from, Classic (the default)
+or Halloween (`karaoke_theme` in the settings file, `"classic"` or
+`"halloween"`, a theme's name before read as it: `"spooky"` is
+Halloween; `theme.rs`). A change is in force from the
 next frame, mid-song too: the colours, the looks, the fog and the grade
 at once, and the sounds' patches the new theme's (the synth holds every
 theme's: what rings rings on in its own sound, a note held is let go of
 with its key, and nothing planned is lost). A theme overrides
 by key what the tiers and their effects look like and what the sounds
-are made of, and may hold effects throughout and grade the backdrop:
+are made of, and may hold effects throughout, draw a shader of its own
+over the backdrop (before the song's look, which restyles it too; in the
+mode, not on the Shader tab) and grade the backdrop:
 the tiers' colours (their badge, verdict, marks and stickers), the
 count-in's colour, an effect's look, the synth's patch for one of the
-sounds' atoms. Classic is the game as made. **Spooky** is its
+sounds' atoms. **Classic** is the game as made, a karaoke night: stage
+spotlights hung above the screen sweep their beams slowly to and fro
+over the backdrop, a faint haze drifting in them, brighter on a bar's
+first beat; at the top mirror balls are let down on their wires, their
+square mirrors glinting as they spin, throwing beams of coloured light
+that turn with them and sparkles across the screen, then pulled up
+again; a bright pop, gold
+coins, a bell, the cash register's ka-ching, a gospel choir's "ahh", a
+sad trombone's "waaah" for a streak lost, and a game show's MC calling
+the tiers. **Halloween** is its
 Halloween: the tiers in slime green, pumpkin, witch's purple, a ghostly
 mint and moonlight; the fire green (the screen's edges, the lane's
 flames, the line sung); the marquee's bulbs jack-o'-lanterns grinning,
@@ -1583,7 +1597,8 @@ own (the paper, the pen, the stamps, the medals). A click plays one at
 once on the Effects strip, as the game plays it, in the key and at the
 tempo the header shows: chosen there (a step either way, or a click on
 the value for the song's again), else the song's, else no key and 120.
-The theme compared (Classic or Spooky) is the header's too.
+The theme compared is the header's too: its value opens the list of the
+themes, floating over the tab, and one chosen there is compared.
 
 In the middle, the sound's patches (the atoms it is made of, one shown,
 an edited one marked) and the one shown: its engine (a segmented
@@ -1611,7 +1626,7 @@ letters written on the keys they play.
 | `a` `s` `d` `f` `g` `h` `j` `k` `l` `;` `'` | the keyboard's white keys (held as long as the key) |
 | `w` `e` `t` `y` `u` `o` `p` | its black keys |
 | `z` `x` | the computer's keys an octave down, up |
-| `c` | the theme compared: Classic or Spooky |
+| `c` | the theme compared: the next one |
 | `[` `]` `\` | the sounds' key a step down, up, the song's |
 | `-` `+` (or `=`) `0` | the sounds' tempo 5 down, up, the song's |
 | `K` | keep the patch shown |

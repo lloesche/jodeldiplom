@@ -1,7 +1,7 @@
 //! What the effects' shaders read besides their shapes reaches the GPU: a
 //! look the music moves (a row holding the line sung on fire, its look's
 //! flicker speed moved by the tempo, [`Mod`]) and the theme's dress (the
-//! same line in Spooky's green fire) each draw the line otherwise than as
+//! same line in Halloween's green fire) each draw the line otherwise than as
 //! made, through their uniform alone (the shapes the same), and only
 //! where the line is.
 
@@ -13,7 +13,7 @@ use jodeldiplom::gui::fx::{Effects, Fx, Mod, Param, Use};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::gpu::{Shape, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage};
-use jodeldiplom::theme::{CLASSIC, SPOOKY};
+use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
 
 #[path = "common/sung.rs"]
 mod sung;
@@ -116,7 +116,7 @@ fn a_look_moved_by_the_music_reaches_the_lyric_treatment() {
 }
 
 /// The theme's dress reaches the shaders through its uniform: the same
-/// shapes in Spooky draw the line on fire green, nothing else otherwise.
+/// shapes in Halloween draw the line on fire green, nothing else otherwise.
 #[test]
 fn a_theme_s_dress_reaches_the_lyric_treatment() {
     let Some(mut gpu) = gpu() else {
@@ -124,9 +124,9 @@ fn a_theme_s_dress_reaches_the_lyric_treatment() {
     };
     let (classic, lines) = on_fire(&STILL);
     assert_eq!(classic.theme, &CLASSIC);
-    let spooky = StageFrame {
-        theme: &SPOOKY,
+    let halloween = StageFrame {
+        theme: &HALLOWEEN,
         ..classic.clone()
     };
-    only_the_line_differs(&mut gpu, (&classic, &spooky), &lines);
+    only_the_line_differs(&mut gpu, (&classic, &halloween), &lines);
 }

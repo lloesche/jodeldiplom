@@ -493,7 +493,7 @@ fn tell_patches(
 mod tests {
     use super::*;
     use crate::core::patch_book::PatchBook;
-    use crate::theme::{CLASSIC, SPOOKY};
+    use crate::theme::{CLASSIC, HALLOWEEN};
     use conductor::Atom;
 
     /// An edit told the synth is what it then plays, in its theme alone:
@@ -515,7 +515,7 @@ mod tests {
             })
         };
         assert!(tell(&mut told, &book), "nothing to tell");
-        book.edit(&SPOOKY, Atom::Pop, |p| p.level += 6.0);
+        book.edit(&HALLOWEEN, Atom::Pop, |p| p.level += 6.0);
         assert!(
             !tell_patches(&mut told.clone(), &book, |_, _| false),
             "not taken"
@@ -523,10 +523,10 @@ mod tests {
         assert!(tell(&mut told, &book));
         assert!(tell(&mut told, &book));
         assert_eq!(sent, 1, "told once");
-        let pop = conductor::id(conductor::place(&SPOOKY), Atom::Pop);
-        assert_eq!(synth.patch(pop), Some(&book.patch(&SPOOKY, Atom::Pop)));
-        assert_ne!(synth.patch(pop), Some(&SPOOKY.patch(Atom::Pop)));
-        let classic = conductor::id(conductor::place(&CLASSIC), Atom::Pop);
+        let pop = conductor::id(HALLOWEEN.place(), Atom::Pop);
+        assert_eq!(synth.patch(pop), Some(&book.patch(&HALLOWEEN, Atom::Pop)));
+        assert_ne!(synth.patch(pop), Some(&HALLOWEEN.patch(Atom::Pop)));
+        let classic = conductor::id(CLASSIC.place(), Atom::Pop);
         assert_eq!(synth.patch(classic), Some(&CLASSIC.patch(Atom::Pop)));
     }
 }

@@ -511,13 +511,28 @@ mod tests {
     /// go of after the tab compares another is let go of all the same.
     #[test]
     fn a_key_holds_its_note_until_it_is_let_go_of() {
-        use crate::theme::{CLASSIC, SPOOKY};
+        use crate::theme::{CLASSIC, HALLOWEEN};
         const RATE: u32 = 48_000;
         let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
         let mut bench = Bench::new(RATE);
-        bench.down(&mut synth, (0, &SPOOKY), (Atom::Choir, 60.0), Held::Pointer);
-        bench.down(&mut synth, (0, &SPOOKY), (Atom::Choir, 60.0), Held::Key(4));
-        bench.down(&mut synth, (0, &SPOOKY), (Atom::Choir, 64.0), Held::Key(7));
+        bench.down(
+            &mut synth,
+            (0, &HALLOWEEN),
+            (Atom::Choir, 60.0),
+            Held::Pointer,
+        );
+        bench.down(
+            &mut synth,
+            (0, &HALLOWEEN),
+            (Atom::Choir, 60.0),
+            Held::Key(4),
+        );
+        bench.down(
+            &mut synth,
+            (0, &HALLOWEEN),
+            (Atom::Choir, 64.0),
+            Held::Key(7),
+        );
         let mut out = vec![0.0f32; 2 * 24_000];
         synth.render_to(&mut out);
         let held = |synth: &jodel_synth::Synth| {
@@ -526,7 +541,7 @@ mod tests {
             notes
         };
         assert_eq!(held(&synth), [60.0, 60.0, 64.0]);
-        let choir = conductor::id(conductor::place(&SPOOKY), Atom::Choir);
+        let choir = conductor::id(HALLOWEEN.place(), Atom::Choir);
         assert!(synth.voices().all(|v| v.patch == choir));
         let at = synth.frame();
         bench.up(&mut synth, at, Held::Pointer);

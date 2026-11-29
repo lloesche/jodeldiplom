@@ -66,7 +66,7 @@ pub use action::{
 pub use browse::{browser_rows, list_cursor, list_height, list_len, row_entry, shown_title, Row};
 pub use fit::Fit;
 pub use help::{help_line_count, help_shown, palette_window};
-pub use settings::{device_window, folder_window};
+pub use settings::{list_window, FolderPick, FolderRow, SettingsList, SettingsState};
 pub use update::update;
 pub use work::{
     job_done, job_words, readiness, still_to_do, visible_missing, Readiness, StorySong,
@@ -588,64 +588,6 @@ pub enum Gpu {
     Absent(String),
     /// This one.
     Present(String),
-}
-
-/// The settings screen's state.
-#[derive(Clone, Debug, Default)]
-pub struct SettingsState {
-    /// The selected row ([`SettingsRow::ALL`] index).
-    pub row: usize,
-    /// The device list is open.
-    pub picking: bool,
-    /// The selected device in the list.
-    pub device_cursor: usize,
-    /// The devices, once listed.
-    pub devices: Option<Vec<DeviceChoice>>,
-    /// The folder list for the data folder, while it is open.
-    pub folders: Option<FolderPick>,
-}
-
-/// The folder list the data folder is chosen in: a folder's subfolders,
-/// or (above a Windows drive) the drives. The data folder is made inside
-/// the folder chosen ([`crate::store::dirs::DATA`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FolderPick {
-    /// The folder shown; `None`: the drives.
-    pub dir: Option<PathBuf>,
-    /// Its subfolders (or the drives), once listed.
-    pub folders: Option<Vec<PathBuf>>,
-    /// The row selected ([`FolderPick::rows`]).
-    pub cursor: usize,
-}
-
-/// A row of the folder list.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FolderRow {
-    /// Make the data folder in this folder.
-    Choose(PathBuf),
-    /// Up a folder (or to the drives).
-    Up,
-    /// A subfolder (or a drive): opened.
-    Folder(PathBuf),
-}
-
-impl FolderPick {
-    /// Its rows: the choice of the folder shown, up, then its folders.
-    pub fn rows(&self) -> Vec<FolderRow> {
-        let mut rows = Vec::new();
-        if let Some(dir) = &self.dir {
-            rows.push(FolderRow::Choose(dir.clone()));
-            rows.push(FolderRow::Up);
-        }
-        rows.extend(
-            self.folders
-                .iter()
-                .flatten()
-                .cloned()
-                .map(FolderRow::Folder),
-        );
-        rows
-    }
 }
 
 /// A move of the data folder, as the settings show it.

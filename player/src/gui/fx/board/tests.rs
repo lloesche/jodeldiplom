@@ -1,7 +1,7 @@
 use super::*;
 use crate::core::shine::Shone;
 use crate::gui::fx::Mod;
-use crate::theme::{CLASSIC, SPOOKY};
+use crate::theme::{CLASSIC, HALLOWEEN};
 use crate::tiers::Tier;
 use jodel_looks::Driver;
 
@@ -161,7 +161,7 @@ fn a_phrase_fires_its_row_s_effects_once() {
         assert!(live.fired && live.strength == 1.0, "{fx:?} {live:?}");
     }
     assert_eq!(f.live(Fx::StepUp).rose, 4);
-    assert!(!f.live(Fx::Angels).fired);
+    assert!(!f.live(Fx::Flight).fired);
     let next = board.frame(
         &CLASSIC,
         &step(Some(Tier::TOP), held_at(1.0)),
@@ -287,11 +287,11 @@ fn the_music_moves_what_a_row_lists() {
 fn a_theme_holds_its_own_throughout() {
     let mut board = Board::default();
     let none = step(None, held_at(0.0));
-    let f = board.frame(&SPOOKY, &none, &Music::NEUTRAL, 1.0);
+    let f = board.frame(&HALLOWEEN, &none, &Music::NEUTRAL, 1.0);
     assert_eq!(f.looks(), Looks::SPECS);
     assert_eq!(f.live(Fx::Bulbs).of(Fx::Fog), f.live(Fx::Fog).strength);
-    assert!(!SPOOKY.always.is_empty());
-    for u in SPOOKY.always {
+    assert!(!HALLOWEEN.always.is_empty());
+    for u in HALLOWEEN.always {
         let live = f.live(u.fx);
         assert_eq!((live.strength, live.aim), (u.strength, u.strength));
     }

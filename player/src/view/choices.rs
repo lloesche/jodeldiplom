@@ -1,19 +1,21 @@
 //! A list opened under the value it chooses, its entries each taking a
-//! click: the output devices and the data folder's folders on the
-//! settings, the microphones on the Karaoke tab and the Mixer tab. The
-//! window draws it (`gui::widgets::choices`).
+//! click: the output devices, the karaoke game's themes and the data
+//! folder's folders on the settings, the microphones on the Karaoke tab
+//! and the Mixer tab, the theme compared on the Synth tab. The window
+//! draws it (`gui::widgets::choices`).
 
 use std::fmt;
 
 use crate::core::State;
+use crate::theme::{Theme, THEMES};
 
 /// How an entry of a list is marked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// The device chosen.
+    /// The one chosen (a device, a microphone, a theme).
     Chosen,
-    /// Another device.
-    Device,
+    /// Another to choose.
+    Other,
     /// Make the data folder in the folder shown.
     Here,
     /// Up a folder.
@@ -27,7 +29,7 @@ impl Mark {
     pub fn symbol(self) -> &'static str {
         match self {
             Mark::Chosen => "●",
-            Mark::Device => "○",
+            Mark::Other => "○",
             Mark::Here => "✓",
             Mark::Up => "↑",
             Mark::Folder => "▸",
@@ -88,7 +90,7 @@ pub fn mics(state: &State) -> Option<List> {
             let chosen = current == Some(mic.id.as_str());
             Entry {
                 index,
-                mark: if chosen { Mark::Chosen } else { Mark::Device },
+                mark: if chosen { Mark::Chosen } else { Mark::Other },
                 name: mic.name.clone(),
                 detail: String::new(),
                 selected: chosen,
@@ -99,6 +101,28 @@ pub fn mics(state: &State) -> Option<List> {
         entries,
         note: None,
     })
+}
+
+/// The karaoke game's themes, each by its title and what it is, `chosen`
+/// marked and the one at `cursor` selected.
+pub fn themes(chosen: &Theme, cursor: usize) -> List {
+    let entries = (THEMES.iter().enumerate())
+        .map(|(index, t)| Entry {
+            index,
+            mark: if *t == chosen {
+                Mark::Chosen
+            } else {
+                Mark::Other
+            },
+            name: t.title.to_owned(),
+            detail: t.about.to_owned(),
+            selected: index == cursor,
+        })
+        .collect();
+    List {
+        entries,
+        note: None,
+    }
 }
 
 impl List {

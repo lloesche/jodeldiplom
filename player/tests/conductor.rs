@@ -144,7 +144,7 @@ fn conducting_allocates_nothing() {
 fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     use jodeldiplom::sfx::bench::{Bench, Held};
     use jodeldiplom::sfx::conductor::{of, Atom};
-    use jodeldiplom::theme::{CLASSIC, SPOOKY, THEMES};
+    use jodeldiplom::theme::{CLASSIC, HALLOWEEN, THEMES};
     const RATE: u32 = 48_000;
     const BLOCK: usize = 480;
     let (mut c, mut synth) = Conductor::new(RATE, &CLASSIC);
@@ -179,7 +179,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     // The chord settled, the pop gone.
     steps(&mut synth, 40);
     let before = steps(&mut synth, 20);
-    c.set_theme(&SPOOKY);
+    c.set_theme(&HALLOWEEN);
     let across = steps(&mut synth, 20);
     let held = synth.voices().filter(|v| v.held).count();
     let rings_on = (synth.voices().filter(|v| v.held))
@@ -189,7 +189,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     steps(&mut synth, 2);
     let pops = (synth.voices())
         .filter(|v| whose(v).is_some_and(|(_, a)| a == Atom::Pop))
-        .map(|v| whose(&v).is_some_and(|(t, _)| *t == SPOOKY))
+        .map(|v| whose(&v).is_some_and(|(t, _)| *t == HALLOWEEN))
         .fold((0, true), |(n, all), new| (n + 1, all && new));
     let at = synth.frame();
     for k in [0, 2] {
@@ -201,7 +201,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     let mut block = [0.0f32; 2 * jodel_synth::BLOCK];
     for atom in Atom::ALL {
         let at = synth.frame();
-        keys.down(&mut synth, (at, &SPOOKY), (atom, 67.0), Held::Pointer);
+        keys.down(&mut synth, (at, &HALLOWEEN), (atom, 67.0), Held::Pointer);
         // Block by block until it sounds (past a spread's start: a choir's
         // voices come in one by one).
         let mut theirs = false;
@@ -209,8 +209,8 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
             synth.render_to(&mut block);
             let mut on = (synth.voices()).filter(|v| whose(v).is_some_and(|(_, a)| a == atom));
             if let Some(v) = on.next() {
-                theirs = whose(&v).is_some_and(|(t, _)| *t == SPOOKY)
-                    && synth.patch(v.patch) == Some(&SPOOKY.patch(atom));
+                theirs = whose(&v).is_some_and(|(t, _)| *t == HALLOWEEN)
+                    && synth.patch(v.patch) == Some(&HALLOWEEN.patch(atom));
                 break;
             }
         }
@@ -231,7 +231,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         "no click: {across} across the switch, {before} before"
     );
     assert!(pops.0 > 0 && pops.1, "the pop is the new theme's: {pops:?}");
-    assert_ne!(SPOOKY.patch(Atom::Pop), CLASSIC.patch(Atom::Pop));
+    assert_ne!(HALLOWEEN.patch(Atom::Pop), CLASSIC.patch(Atom::Pop));
     assert_eq!(
         synth.voices().filter(|v| v.held).count(),
         0,

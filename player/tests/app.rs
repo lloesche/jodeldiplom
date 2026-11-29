@@ -450,7 +450,7 @@ fn a_file_argument_plays_at_once_and_settings_are_saved() {
     // Choosing a device under --null keeps the null output.
     app.dispatch(Action::Devices(Ok(Vec::new())));
     app.dispatch(Action::SettingsClick(0, 0));
-    app.dispatch(Action::ChooseDevice(0));
+    app.dispatch(Action::SettingsChoose(0));
     assert!(app.state.null_output);
     app.run(Effect::SwitchDevice(Some("anything".into())));
     assert!(app.tap().is_some(), "the null engine still runs");

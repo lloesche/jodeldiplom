@@ -26,6 +26,11 @@
 //! engine's defaults, for another engine): a parameter left out, or one
 //! this player does not know, is the built-in one's.
 //!
+//! A theme's patches kept under a name it had before (`spooky-Pop.txt`,
+//! Halloween's: [`Theme::formerly`]) are read as its where there is no
+//! file under its name now, and moved over once, first thing on the
+//! store's thread ([`migrate`]).
+//!
 //! The files are written whole or not at all ([`durable`]), where the
 //! data folder is now (it may be moving: [`crate::store::mover`]), on a thread
 //! of their own, one at a time and in order ([`PatchStore`]).
@@ -71,19 +76,15 @@ pub fn from_text(text: &str) -> Option<(&'static Theme, Atom, Patch)> {
 }
 
 /// Every patch kept in `dir` (where each is now: while the data folder
-/// moves, one not moved yet is where it was), a book of them as kept.
+/// moves, one not moved yet is where it was), a book of them as kept: a
+/// theme's atom's under its name now, or, where there is no file under
+/// that, under a name it had before ([`Theme::formerly`]: not migrated
+/// yet, [`migrate`]).
 pub fn load_all(dir: &Path) -> PatchBook {
     let mut kept = Vec::new();
     for theme in THEMES {
         for atom in Atom::ALL {
-            let Ok(bytes) = crate::store::mover::read(&file(dir, theme.name, atom)) else {
-                continue;
-            };
-            let read = String::from_utf8(bytes).ok();
-            let Some((t, a, patch)) = read.as_deref().and_then(from_text) else {
-                continue;
-            };
-            if t == theme && a == atom {
+            if let Some(patch) = read(dir, theme, atom) {
                 kept.push((theme, atom, patch));
             }
         }
@@ -91,8 +92,19 @@ pub fn load_all(dir: &Path) -> PatchBook {
     PatchBook::of_kept(kept)
 }
 
-/// Keeps `patch` as `theme`'s `atom`'s in `dir`, whole or not at all;
-/// `None` forgets it (the built-in one again).
+/// `theme`'s `atom`'s patch kept in `dir`, if there is one: the file under
+/// its name now where there is one (read or not), else the first under a
+/// name it had before.
+fn read(dir: &Path, theme: &'static Theme, atom: Atom) -> Option<Patch> {
+    let at = |name: &str| crate::store::mover::read(&file(dir, name, atom)).ok();
+    let names = std::iter::once(theme.name).chain(theme.formerly.iter().copied());
+    let bytes = names.into_iter().find_map(at)?;
+    let (t, a, patch) = from_text(&String::from_utf8(bytes).ok()?)?;
+    (t == theme && a == atom).then_some(patch)
+}
+
+/// Keeps `patch` as `theme`'s `atom`'s in `dir` under its name now, whole
+/// or not at all; `None` forgets it (the built-in one again).
 pub fn save(dir: &Path, theme: &str, atom: Atom, patch: Option<&Patch>) -> io::Result<()> {
     let file = file(dir, theme, atom);
     match patch {
@@ -104,12 +116,45 @@ pub fn save(dir: &Path, theme: &str, atom: Atom, patch: Option<&Patch>) -> io::R
     }
 }
 
-/// What the store's thread does next: a patch kept, or forgotten.
-type Job = (&'static Theme, Atom, Option<Patch>);
+/// The patches kept in `dir` under a name a theme had before
+/// ([`Theme::formerly`]) moved to its name now, once: each written whole
+/// under the name now (unless one is kept there already, which stands),
+/// then the old file let go. One that does not read as a patch is left
+/// where it is.
+pub fn migrate(dir: &Path) -> io::Result<()> {
+    for theme in THEMES {
+        for (old, atom) in (theme.formerly.iter()).flat_map(|o| Atom::ALL.map(|a| (*o, a))) {
+            let from = file(dir, old, atom);
+            let Ok(bytes) = crate::store::mover::read(&from) else {
+                continue;
+            };
+            let now = file(dir, theme.name, atom);
+            if crate::store::mover::read(&now).is_err() {
+                let read = String::from_utf8(bytes).ok();
+                let Some((_, _, patch)) = read.as_deref().and_then(from_text) else {
+                    continue;
+                };
+                save(dir, theme.name, atom, Some(&patch))?;
+            }
+            crate::store::mover::remove(&from)?;
+        }
+    }
+    Ok(())
+}
+
+/// What the store's thread does next: the patches kept under the themes'
+/// old names moved over (first, once), a patch kept, or forgotten.
+enum Job {
+    /// [`migrate`].
+    Migrate,
+    /// A patch kept (or forgotten: none).
+    Keep(&'static Theme, Atom, Option<Box<Patch>>),
+}
 
 /// Keeps and forgets patches in a folder, on a thread of its own: in the
-/// order asked, one at a time ([`Writer`]). A failure is said with
-/// [`crate::core::Action::Failed`].
+/// order asked, one at a time ([`Writer`]), the patches kept under the
+/// themes' old names moved over first ([`migrate`]). A failure is said
+/// with [`crate::core::Action::Failed`].
 pub struct PatchStore {
     writer: Writer<Job>,
 }
@@ -117,25 +162,29 @@ pub struct PatchStore {
 impl PatchStore {
     /// A store in `dir`, saying failures to `outbox`.
     pub fn new(dir: PathBuf, outbox: Outbox) -> PatchStore {
-        let writer = Writer::new(outbox, move |(theme, atom, patch): Job| {
-            save(&dir, theme.name, atom, patch.as_ref()).map_err(|e| {
-                let what = if patch.is_some() { "kept" } else { "forgotten" };
-                format!("The patch of {} was not {what}: {e}", atom.name())
-            })
+        let writer = Writer::new(outbox, move |job: Job| match job {
+            Job::Migrate => migrate(&dir)
+                .map_err(|e| format!("The patches kept under a theme's old name stay there: {e}")),
+            Job::Keep(theme, atom, patch) => save(&dir, theme.name, atom, patch.as_deref())
+                .map_err(|e| {
+                    let what = if patch.is_some() { "kept" } else { "forgotten" };
+                    format!("The patch of {} was not {what}: {e}", atom.name())
+                }),
         });
+        writer.send(Job::Migrate);
         PatchStore { writer }
     }
-
     /// Keeps `patch` as `theme`'s `atom`'s (`None`: forgets it).
     pub fn keep(&self, theme: &'static Theme, atom: Atom, patch: Option<Patch>) {
-        self.writer.send((theme, atom, patch));
+        self.writer
+            .send(Job::Keep(theme, atom, patch.map(Box::new)));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{CLASSIC, SPOOKY};
+    use crate::theme::{CLASSIC, HALLOWEEN};
 
     /// A patch edited: its envelope, a parameter of its engine, a choice,
     /// a switch; and one moved to another engine.
@@ -145,11 +194,11 @@ mod tests {
         pop.reverb = 0.31;
         pop.mono = true;
         pop.slide = 0.05;
-        let mut chime = SPOOKY.patch(Atom::Chime);
+        let mut chime = HALLOWEEN.patch(Atom::Chime);
         chime.engine = jodel_synth::engines::AnyParams::of_engine("lofi").unwrap();
         let wave = chime.find("chip wave").unwrap();
         chime.set(wave.k, 5.0);
-        [(&CLASSIC, Atom::Pop, pop), (&SPOOKY, Atom::Chime, chime)]
+        [(&CLASSIC, Atom::Pop, pop), (&HALLOWEEN, Atom::Chime, chime)]
     }
 
     #[test]
@@ -200,7 +249,7 @@ mod tests {
             }
             kept
         };
-        let both = vec![("classic", a, pop), ("spooky", b, chime)];
+        let both = vec![("classic", a, pop), ("halloween", b, chime)];
         assert_eq!(found(&old), both);
         let settings = dir.join("settings");
         let (from, to) = (dir.join("old"), dir.join("new"));
@@ -210,7 +259,40 @@ mod tests {
         assert_eq!(found(&new), both);
         // Forgotten where it is now: gone from both places.
         save(&old, t.name, a, None).unwrap();
-        assert_eq!(found(&new), vec![("spooky", b, chime)]);
-        assert_eq!(found(&old), vec![("spooky", b, chime)]);
+        assert_eq!(found(&new), vec![("halloween", b, chime)]);
+        assert_eq!(found(&old), vec![("halloween", b, chime)]);
+    }
+
+    /// A patch kept under its theme's name before (Halloween's "spooky")
+    /// is found as that theme's while there is no file under its name now
+    /// (one there wins, even one that does not read); moved over, it is
+    /// written under the name now and the old file goes, and one kept
+    /// under the name now already stands.
+    #[test]
+    fn a_patch_kept_under_its_theme_s_old_name_is_found_as_its() {
+        let dir = jodel_testkit::TempDir::new("patches-renamed");
+        let at = dir.join("patches");
+        let [_, (u, b, chime)] = edited();
+        let (old, now) = (file(&at, "spooky", b), file(&at, u.name, b));
+        let text = to_text("spooky", b, &chime);
+        durable::write_atomic(&old, text.as_bytes()).unwrap();
+        assert_eq!(load_all(&at).kept(u, b), Some(chime));
+        durable::write_atomic(&now, b"not a patch").unwrap();
+        assert_eq!(load_all(&at).kept(u, b), None, "the name now's file wins");
+        crate::store::mover::remove(&now).unwrap();
+        migrate(&at).unwrap();
+        assert!(!old.exists() && now.exists());
+        assert_eq!(load_all(&at).kept(u, b), Some(chime));
+        let mut louder = chime;
+        louder.level += 3.0;
+        save(&at, u.name, b, Some(&louder)).unwrap();
+        durable::write_atomic(&old, text.as_bytes()).unwrap();
+        migrate(&at).unwrap();
+        assert!(!old.exists());
+        assert_eq!(
+            load_all(&at).kept(u, b),
+            Some(louder),
+            "the name now's stands"
+        );
     }
 }

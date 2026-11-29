@@ -3,8 +3,9 @@
 //! a click plays it on the effects input, as the game plays it but by a
 //! player of the bench's own (the game's is never touched), in the song's
 //! key and tempo, or one chosen in the tab's header, in the theme the tab
-//! compares (Classic or Spooky: [`State::bench_theme`]; the game's own
-//! sounds stay in the theme in force). The atoms a sound plays are its patches: the one
+//! compares (chosen from a list in the header: [`State::bench_theme`]; the
+//! game's own sounds stay in the theme in force). The atoms a sound plays
+//! are its patches: the one
 //! selected is shown and edited (its engine, its envelope, its parameters,
 //! by their tables: [`jodel_synth::params`]) in the theme compared, and an
 //! edit is heard on the next play, the game's in that theme too: the
@@ -50,6 +51,9 @@ pub struct SynthTab {
     pub atom: usize,
     /// The theme compared (none: the settings').
     pub theme: Option<&'static Theme>,
+    /// The themes' list open in the header: the theme selected in it (its
+    /// place in [`THEMES`]).
+    pub themes: Option<usize>,
     /// The key chosen (none: the song's).
     pub key: Option<Key>,
     /// The tempo chosen, beats a minute (none: the song's).
@@ -128,7 +132,10 @@ pub enum SynthAction {
         /// Its value.
         value: f32,
     },
-    /// The theme compared.
+    /// The themes' list opened in the header on the theme compared, or
+    /// closed.
+    Themes,
+    /// The theme compared (the list closes).
     Theme(&'static Theme),
     /// The key a step round (0: the song's again).
     KeyStep(i32),
@@ -327,7 +334,14 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Set { knob, value } => edit(state, |p| {
             p.set(knob, value);
         }),
-        SynthAction::Theme(t) => state.synth.theme = Some(t),
+        SynthAction::Themes => {
+            let open = state.synth.themes.is_none();
+            state.synth.themes = open.then(|| state.bench_theme().place());
+        }
+        SynthAction::Theme(t) => {
+            state.synth.theme = Some(t);
+            state.synth.themes = None;
+        }
         SynthAction::KeyStep(by) => {
             state.synth.key = if by == 0 {
                 None
@@ -393,8 +407,23 @@ fn revert(state: &mut State, fx: &mut Vec<Effect>) {
     state.info(format!("{} as built", atom.name()));
 }
 
-/// What a key does on the tab; whether it was the tab's.
+/// What a key does on the tab; whether it was the tab's. With the themes'
+/// list open the keys are its: `↑` `↓` through it, `enter` compares the
+/// one selected, `esc` closes it.
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
+    if let Some(cursor) = state.synth.themes {
+        match op {
+            Op::Up | Op::Down => {
+                let by = if op == Op::Up { -1 } else { 1 };
+                let k = super::update::offset(cursor, by).min(THEMES.len() - 1);
+                state.synth.themes = Some(k);
+            }
+            Op::Open => act(state, SynthAction::Theme(THEMES[cursor]), fx),
+            Op::Back => state.synth.themes = None,
+            _ => return false,
+        }
+        return true;
+    }
     let n = SOUNDS.len();
     let at = state.synth.sound;
     match op {
@@ -423,7 +452,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             state.synth.octave = (state.synth.octave + i32::from(by)).clamp(-OCTAVES, OCTAVES);
         }
         Op::SynthTheme => {
-            let at = crate::sfx::conductor::place(state.bench_theme());
+            let at = state.bench_theme().place();
             act(
                 state,
                 SynthAction::Theme(THEMES[(at + 1) % THEMES.len()]),
@@ -440,8 +469,12 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 }
 
 /// After any action: the notes held are let go of, and a slider, once the
-/// tab is left; the notes, once another atom shows.
+/// tab is left, and the themes' list closes; the notes, once another atom
+/// shows.
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
+    if !state.showing(Side::Synth) {
+        state.synth.themes = None;
+    }
     let t = &state.synth;
     let left = !state.showing(Side::Synth)
         && (!t.held.is_empty() || t.mouse.is_some() || t.dragging.is_some());

@@ -848,7 +848,7 @@ fn settings_rows_step_values() {
     }
     assert_eq!(gui.state().unwrap().config.bpm, !bpm);
     // The device's row opens the list; a device in it is chosen.
-    state.settings.picking = true;
+    state.settings.open = Some(jodeldiplom::core::SettingsList::Devices { cursor: 0 });
     state.settings.devices = Some(vec![
         jodeldiplom::core::DeviceChoice {
             id: None,
@@ -864,7 +864,7 @@ fn settings_rows_step_values() {
     let gui = window(state);
     let messages = click(&gui, "Speakers (USB Audio DAC)").unwrap();
     assert!(
-        matches!(acts(&messages)[..], [Action::ChooseDevice(1)]),
+        matches!(acts(&messages)[..], [Action::SettingsChoose(1)]),
         "{messages:?}"
     );
 }

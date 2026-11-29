@@ -1,7 +1,8 @@
 //! The settings screen's model ([`Settings`]): the rows in their sections
 //! (each row's label, what it is set to in words, and its control: a
 //! switch, a check, a choice of a few, or a value that opens a list), the
-//! device list or the data folder's list under its row while it is open,
+//! device list, the theme list or the data folder's list under its row
+//! while it is open,
 //! the notes (where the settings are saved, what went wrong) and the keys
 //! that move about. The window draws it (`gui::screens::settings`); a
 //! click on a row is [`crate::core::Action::SettingsClick`] with the step
@@ -13,11 +14,10 @@ use jodel_playback::Headroom;
 
 use crate::core::keymap::{self, Context, Op};
 use crate::core::transition::Preset;
-use crate::core::{device_window, folder_window, FolderRow, Gpu, SettingsRow, State};
-use crate::theme::THEMES;
-use crate::view::choices::{Entry, List, Mark};
+use crate::core::{list_window, FolderPick, FolderRow, Gpu, SettingsList, SettingsRow, State};
+use crate::view::choices::{self, Entry, List, Mark};
 
-/// The rows a device list or the data folder's list shows at most.
+/// The rows a list open on the settings shows at most.
 pub const LIST_ROWS: usize = 8;
 
 /// The screen's title.
@@ -105,8 +105,9 @@ pub struct Row {
     pub about: Option<String>,
     /// How it is set.
     pub control: Control,
-    /// Its list, while open (the device list or the data folder's: the
-    /// entries shown, [`LIST_ROWS`] at most, the selected one in view).
+    /// Its list, while open (the device list, the theme list or the data
+    /// folder's: the entries shown, [`LIST_ROWS`] at most, the selected one
+    /// in view).
     pub list: Option<List>,
 }
 
@@ -157,12 +158,18 @@ impl Settings {
         let mut sections: Vec<Section> = Vec::new();
         for (index, &row) in SettingsRow::ALL.iter().enumerate() {
             let (about, control) = set(state, row);
-            let selected = index == state.settings.row
-                && !state.settings.picking
-                && state.settings.folders.is_none();
-            let list = match row {
-                SettingsRow::Device if state.settings.picking => Some(devices(state)),
-                SettingsRow::DataFolder => folders(state),
+            let open = &state.settings.open;
+            let selected = index == state.settings.row && open.is_none();
+            let list = match (row, open) {
+                (SettingsRow::Device, Some(SettingsList::Devices { cursor })) => {
+                    Some(devices(state, *cursor))
+                }
+                (SettingsRow::Theme, Some(SettingsList::Themes { cursor })) => {
+                    Some(choices::themes(state.theme(), *cursor))
+                }
+                (SettingsRow::DataFolder, Some(SettingsList::Folders(pick))) => {
+                    Some(folders(state, pick))
+                }
                 _ => None,
             };
             let made = Row {
@@ -319,9 +326,10 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
         }
         SettingsRow::Theme => {
             let theme = state.theme();
-            let options = THEMES.iter().map(|t| t.title.to_owned()).collect();
-            let chosen = THEMES.iter().position(|t| *t == theme);
-            choice(options, chosen, theme.about.to_owned())
+            (
+                Some(theme.about.to_owned()),
+                Control::Open(theme.title.to_owned()),
+            )
         }
         SettingsRow::DataFolder => match (&state.data_move, &state.data_dir) {
             (Some(m), _) if m.failure.is_some() => (
@@ -348,8 +356,9 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
     }
 }
 
-/// The output devices to choose from, the chosen one marked.
-fn devices(state: &State) -> List {
+/// The output devices to choose from, the chosen one marked, the one at
+/// `cursor` selected.
+fn devices(state: &State, cursor: usize) -> List {
     let Some(list) = &state.settings.devices else {
         return List {
             entries: Vec::new(),
@@ -362,7 +371,7 @@ fn devices(state: &State) -> List {
             note: Some("no output devices found".to_owned()),
         };
     }
-    let start = device_window(state, LIST_ROWS);
+    let start = list_window(state, LIST_ROWS);
     let entries = list
         .iter()
         .enumerate()
@@ -373,11 +382,11 @@ fn devices(state: &State) -> List {
             mark: if choice.id == state.config.device {
                 Mark::Chosen
             } else {
-                Mark::Device
+                Mark::Other
             },
             name: choice.name.clone(),
             detail: choice.summary.clone(),
-            selected: index == state.settings.device_cursor,
+            selected: index == cursor,
         })
         .collect();
     List {
@@ -386,11 +395,10 @@ fn devices(state: &State) -> List {
     }
 }
 
-/// The data folder's list, while open: the choice of the folder shown,
-/// up, its subfolders.
-fn folders(state: &State) -> Option<List> {
-    let pick = state.settings.folders.as_ref()?;
-    let start = folder_window(state, LIST_ROWS);
+/// The data folder's list `pick`: the choice of the folder shown, up, its
+/// subfolders.
+fn folders(state: &State, pick: &FolderPick) -> List {
+    let start = list_window(state, LIST_ROWS);
     let entries = pick
         .rows()
         .into_iter()
@@ -423,10 +431,10 @@ fn folders(state: &State) -> Option<List> {
             }
         })
         .collect();
-    Some(List {
+    List {
         entries,
         note: pick.folders.is_none().then(|| "listing…".to_owned()),
-    })
+    }
 }
 
 /// An outline of the screen, one line a piece with its kind in brackets:

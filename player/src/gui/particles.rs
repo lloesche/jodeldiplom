@@ -77,9 +77,16 @@ pub enum Kind {
     /// The dust and sparkles a word slammed down throws up
     /// ([`super::fx::slam::dust`]).
     SlamDust,
-    /// A flight of ghosts descending, the angels in a spooky theme
+    /// A flight of ghosts descending, the angels in Halloween
     /// ([`super::fx::angels::ghost`]).
     Ghosts,
+    /// A flight of disco balls' light: their glints, the beams they throw
+    /// and the sparkles they cast, the angels in Classic
+    /// ([`super::fx::disco::disco`]).
+    DiscoBalls,
+    /// The same flight's bodies: the balls' mirrors and their wires, over
+    /// the stage ([`super::fx::disco::bodies`]).
+    DiscoBodies,
 }
 
 impl Kind {
@@ -141,6 +148,13 @@ impl Spray {
         }
     }
 
+    /// What of it is drawn over the stage rather than into the light, as a
+    /// burst of its own in step with it: a flight of disco balls' bodies
+    /// ([`super::fx::disco::bodies_of`]); none for any other.
+    pub fn body(&self) -> Option<Spray> {
+        (self.kind == Kind::DiscoBalls).then(|| super::fx::disco::bodies_of(self))
+    }
+
     /// Its seed as the GPU has it (a float holds 24 bits exactly).
     fn seed24(&self) -> u32 {
         self.seed & 0xFF_FFFF
@@ -197,6 +211,14 @@ pub enum Look {
     Puff,
     /// A little sheet ghost, its hem waving: light.
     Ghost,
+    /// A mirror ball spinning, its mirrors and seams: over.
+    DiscoBall,
+    /// A beam of light along its turn, widening from its start: light.
+    Beam,
+    /// A mirror ball's glints as it spins: light.
+    DiscoGlint,
+    /// A straight wire along its turn: over.
+    Wire,
 }
 
 impl Look {
@@ -362,8 +384,8 @@ fn motion_of(k: u32, at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32
 }}
 
 // How far a quad of `look` reaches each way from its middle, `half` half
-// its size.
-fn reach_of(look: u32, half: vec2<f32>) -> vec2<f32> {{
+// its size, turned by `turn`.
+fn reach_of(look: u32, half: vec2<f32>, turn: f32) -> vec2<f32> {{
 {reaches}    return half;
 }}
 
@@ -525,7 +547,7 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     }
     // The quad: the sprite and its glow.
     let half = sp.half;
-    let p = sp.at + corner * reach_of(sp.look, half);
+    let p = sp.at + corner * reach_of(sp.look, half, sp.turn);
     let at = p + screen.shake;
     o.pos = vec4<f32>(at.x / screen.size.x * 2.0 - 1.0, 1.0 - at.y / screen.size.y * 2.0, 0.0, 1.0);
     o.p = p;

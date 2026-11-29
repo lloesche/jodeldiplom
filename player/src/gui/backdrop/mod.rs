@@ -9,7 +9,9 @@
 //! harder as the singer climbs the tiers, a phrase landing flaring it, a
 //! section begun and the singer's glow lifting its light ([`music`],
 //! [`pulse`]). The song's look draws over the story, never over the
-//! blurred cover ([`looks`], [`Shows::looked_over`]). The text needs
+//! blurred cover ([`looks`], [`Shows::looked_over`]); the theme's own
+//! shader before it, over either ([`theme_shader`]: Classic's spotlights,
+//! [`spotlights`]), in the mode and not on the Shader tab. The text needs
 //! nothing of it: the lane has its glass, the bubbles their dark bodies
 //! and the lyrics their dark outline. The game switched mid-song cuts from
 //! one to the other. While the mode waits to start a song, the game on or
@@ -38,6 +40,8 @@ pub mod music;
 pub mod pulse;
 pub mod scenes;
 pub mod song_look;
+pub mod spotlights;
+pub mod theme_shader;
 
 use std::sync::Arc;
 
@@ -135,6 +139,17 @@ impl Shows {
     }
 }
 
+/// The theme's shader over the backdrop for `state`: the theme in force's
+/// in Karaoke mode (none where it has none); none on the Shader tab, whose
+/// look is seen on its own.
+pub fn shader_for(state: &crate::core::State) -> Option<&'static theme_shader::Shader> {
+    if crate::core::shader_tab::shows(state) {
+        None
+    } else {
+        state.theme().shader
+    }
+}
+
 /// What a ground is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
@@ -174,6 +189,8 @@ pub struct Cue {
     /// The theme's grade ([`crate::theme::Theme::grade`]; all 0, the
     /// default: none), the scenes graded by it this frame.
     pub grade: [f32; 4],
+    /// The theme's shader over the backdrop (none: none).
+    pub shader: Option<&'static theme_shader::Shader>,
     /// The song's look and its music this frame (none: no look).
     pub look: Option<song_look::LookCue>,
     /// Where the song is heard, in seconds: which scene shows.
@@ -188,14 +205,16 @@ pub struct Cue {
 pub const FADE: f32 = 0.5;
 
 /// A frame of the backdrop: the ground, the story's scene showing instead
-/// (none: the ground), and the song's look over it (none: none), as
-/// bright as the fade has it.
+/// (none: the ground), the theme's shader over it and the song's look over
+/// that (each none: none), as bright as the fade has it.
 #[derive(Clone, Debug)]
 pub struct BackdropFrame {
     /// The ground.
     pub(crate) ground: Ground,
     /// The story's scene showing.
     pub scene: Option<scenes::SceneFrame>,
+    /// The theme's shader.
+    pub theme: Option<theme_shader::ThemeFrame>,
     /// The look.
     pub look: Option<song_look::LookFrame>,
     /// Every driver this frame (the song's curves read then, the singing's
@@ -350,6 +369,7 @@ impl Visualiser {
                 music,
             },
             grade: state.theme().grade.uniform(),
+            shader: shader_for(state),
             look,
             at: heard,
             signals,
@@ -391,9 +411,15 @@ impl Visualiser {
         let palette =
             (scene.as_ref()).map_or(jodel_looks::PALETTE, |s| song_look::palette_of(s.palette()));
         let look = (cue.look.as_ref()).map(|l| self.looks.frame(l, window, (dt, palette)));
+        let theme = cue.shader.map(|shader| theme_shader::ThemeFrame {
+            shader,
+            time: cue.at as f32,
+            music: cue.heard.music.uniform(),
+        });
         let frame = BackdropFrame {
             ground,
             scene,
+            theme,
             look,
             signals: cue.signals,
             bright: 1.0,
@@ -417,6 +443,7 @@ impl Visualiser {
             BackdropFrame {
                 ground: cover.clone(),
                 scene: None,
+                theme: None,
                 look: None,
                 bright: scenes::ease(1.0 - *t / half),
                 ..frame

@@ -6,6 +6,8 @@
 //! models (none for Karaoke mode); the lyrics editor on a made-up song
 //! whose voice is made from its words. Each screen at 1280 × 800 at scale
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.
+//! The settings with the theme list open (`gui-settings-themes`), the
+//! Synth tab with its themes' list (`gui-synth-themes`).
 //! The main screen also with tags and a device name too long for any
 //! column (`gui-main-long`), with tags in Japanese (`gui-main-cjk`),
 //! narrow (`gui-main-narrow`, `gui-main-narrow-long`), and last without
@@ -586,7 +588,7 @@ fn main() {
         now.screen = Screen::NowPlaying;
         let mut settings = state.clone();
         settings.screen = Screen::Settings;
-        settings.settings.picking = true;
+        settings.settings.open = Some(jodeldiplom::core::SettingsList::Devices { cursor: 0 });
         // The rows alone, the stems' row selected, stems on a GPU.
         let mut settings_rows = state.clone();
         settings_rows.screen = Screen::Settings;
@@ -602,16 +604,26 @@ fn main() {
         } else {
             "/home/me"
         });
-        settings_folders.settings.folders = Some(jodeldiplom::core::FolderPick {
-            dir: Some(home.clone()),
-            folders: Some(
-                ["Albums", "Downloads", "Karaoke", "Players"]
-                    .iter()
-                    .map(|n| home.join(n))
-                    .collect(),
-            ),
-            cursor: 3,
-        });
+        settings_folders.settings.open = Some(jodeldiplom::core::SettingsList::Folders(
+            jodeldiplom::core::FolderPick {
+                dir: Some(home.clone()),
+                folders: Some(
+                    ["Albums", "Downloads", "Karaoke", "Players"]
+                        .iter()
+                        .map(|n| home.join(n))
+                        .collect(),
+                ),
+                cursor: 3,
+            },
+        ));
+        // The theme list open on the karaoke theme's row, Halloween
+        // selected in it.
+        let mut settings_themes = state.clone();
+        settings_themes.screen = Screen::Settings;
+        settings_themes.settings.row = (jodeldiplom::core::SettingsRow::ALL.iter())
+            .position(|r| *r == jodeldiplom::core::SettingsRow::Theme)
+            .unwrap_or(0);
+        settings_themes.settings.open = Some(jodeldiplom::core::SettingsList::Themes { cursor: 1 });
         let mut help = state.clone();
         help.screen = Screen::Help;
         let mut help_search = help.clone();
@@ -644,6 +656,7 @@ fn main() {
             ("settings", settings),
             ("settings-rows", settings_rows),
             ("settings-folders", settings_folders),
+            ("settings-themes", settings_themes),
             ("help", help),
             ("help-search", help_search),
             ("filter", filter),
@@ -723,6 +736,13 @@ fn main() {
                     .iter()
                     .position(|x| x.what == What::Rung(top))
                     .unwrap_or(0);
+                s
+            }),
+            ("synth-themes", {
+                // The Synth tab, the themes' list open over it.
+                let mut s = state.clone();
+                s.side = Side::Synth;
+                s.synth.themes = Some(0);
                 s
             }),
             ("shader", {

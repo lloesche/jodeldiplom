@@ -6,7 +6,7 @@
 use super::confetti;
 use super::shards;
 use super::{burst, scored, Kind, Look, Spray, Sprite, DRAW_SPARKLE, SCORED_LIFE};
-use crate::gui::fx::{angels, coins, jackpot, slam, step_up};
+use crate::gui::fx::{angels, coins, disco, jackpot, slam, step_up};
 use crate::view::bubbles::BURST;
 
 /// How a kind of burst moves: how long it lasts, quad `q` of a burst
@@ -31,7 +31,8 @@ pub struct Motion {
 }
 
 /// How a quad of a look is drawn: how far its quad reaches each way from
-/// its middle (WGSL, from `half`, half its size: room for its glow), the
+/// its middle (WGSL, from `half`, half its size, and `turn`: room for its
+/// glow, and for a long one turned), the
 /// function that draws it (called with the pixel, its middle, `half`, its
 /// turn and its colour and how much it shows) and that function's WGSL.
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +117,32 @@ pub const LOOKS: &[Drawing] = &[
         reach: "half * 1.4 + vec2<f32>(3.0)",
         draw: "draw_ghost",
         wgsl: angels::DRAW_GHOST,
+    },
+    Drawing {
+        look: Look::DiscoBall,
+        reach: "half + vec2<f32>(2.0)",
+        draw: "draw_discoball",
+        wgsl: disco::DRAW_BALL,
+    },
+    Drawing {
+        look: Look::Beam,
+        // Its length and its width, turned.
+        reach: "abs(vec2<f32>(cos(turn), sin(turn))) * half.x + abs(vec2<f32>(sin(turn), cos(turn))) * half.y + vec2<f32>(2.0)",
+        draw: "draw_beam",
+        wgsl: disco::DRAW_BEAM,
+    },
+    Drawing {
+        look: Look::DiscoGlint,
+        reach: "half + vec2<f32>(2.0)",
+        draw: "draw_discoglint",
+        wgsl: disco::DRAW_GLINT,
+    },
+    Drawing {
+        look: Look::Wire,
+        // Its length and its width, turned.
+        reach: "abs(vec2<f32>(cos(turn), sin(turn))) * half.x + abs(vec2<f32>(sin(turn), cos(turn))) * half.y + vec2<f32>(2.0)",
+        draw: "draw_wire",
+        wgsl: disco::DRAW_WIRE,
     },
 ];
 
@@ -297,5 +324,46 @@ pub const MOTIONS: &[Motion] = &[
             90.0,
             4243,
         )],
+    },
+    Motion {
+        kind: Kind::DiscoBalls,
+        life: disco::DISCO_LIFE,
+        quad: disco::disco,
+        call: "disco(at, rgb, size, seed, q, age)",
+        wgsl: Some(disco::wgsl),
+        probes: &[
+            probe(Kind::DiscoBalls, (800.0, -90.0), (720.0, 675.0), 90.0, 4244),
+            probe(
+                Kind::DiscoBalls,
+                (1512.0, -120.0),
+                (1360.0, 1473.0),
+                120.0,
+                77,
+            ),
+        ],
+    },
+    Motion {
+        kind: Kind::DiscoBodies,
+        life: disco::DISCO_LIFE,
+        quad: disco::bodies,
+        call: "disco_bodies(at, rgb, size, seed, q, age)",
+        // In the light's: the balls are the same.
+        wgsl: None,
+        probes: &[
+            probe(
+                Kind::DiscoBodies,
+                (800.0, -90.0),
+                (720.0, 675.0),
+                90.0,
+                4244,
+            ),
+            probe(
+                Kind::DiscoBodies,
+                (1512.0, -120.0),
+                (1360.0, 1473.0),
+                120.0,
+                77,
+            ),
+        ],
     },
 ];

@@ -216,7 +216,7 @@ fn the_stage_draws_the_same_frames() {
         "meter",
         "badge",
         "StepUp",
-        "Angels",
+        "DiscoBalls",
         "Jackpot",
         "edge fire",
         "bulbs",
@@ -229,7 +229,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 17_134_679_701_158_884_256, "{counts:?}");
+    assert_eq!(digest, 3_795_959_871_386_322_348, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in

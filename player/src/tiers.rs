@@ -272,7 +272,7 @@ pub static TIERS: [TierSpec; 5] = [
             held: &[
                 Use::of(Fx::Rainbow, 1.0),
                 Use::of(Fx::Glow, 1.0),
-                Use::of(Fx::Angels, 1.0),
+                Use::of(Fx::Flight, 1.0),
                 Use::of(Fx::LyricFire, 0.6),
             ],
             on_phrase: &[

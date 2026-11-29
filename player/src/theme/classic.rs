@@ -1,7 +1,11 @@
-//! Classic: the game as it is made. The tiers in their rows' colours, the
-//! count-in in the accent, every sound the palette's; the fire deep red to
-//! white hot, the marquee warm white bulbs on gold, the coins gold, the
-//! angels angels; nothing held throughout and no grade.
+//! Classic: the game as it is made, a karaoke night's stage. The tiers in
+//! their rows' colours, the count-in in the accent, every sound the
+//! palette's (a bright pop, coins, a bell, the cash register, a gospel
+//! choir, a sad trombone and a game show's MC); the fire deep red to white
+//! hot, the marquee warm white bulbs on gold, the coins gold, disco balls
+//! coming down at the top, stage spotlights sweeping slowly over the
+//! backdrop ([`crate::gui::backdrop::spotlights`]); nothing held
+//! throughout and no grade.
 
 use super::{BulbShape, Flight, Grade, Palette, Ramp, Theme};
 
@@ -9,7 +13,8 @@ use super::{BulbShape, Flight, Grade, Palette, Ramp, Theme};
 pub static CLASSIC: Theme = Theme {
     name: "classic",
     title: "Classic",
-    about: "the game as it is made",
+    about: "a karaoke night: spotlights, gold and disco balls",
+    formerly: &[],
     colors: None,
     accent: None,
     fire: Ramp([
@@ -28,9 +33,10 @@ pub static CLASSIC: Theme = Theme {
     },
     bulb: BulbShape::Bulb,
     coins: None,
-    angels: Flight::Angels,
+    flight: Flight::DiscoBalls,
     sounds: &[],
     always: &[],
+    shader: Some(&crate::gui::backdrop::spotlights::SHADER),
     grade: Grade::NONE,
     look: None,
 };

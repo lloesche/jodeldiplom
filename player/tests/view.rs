@@ -235,7 +235,7 @@ fn settings() {
             summary: "44.1 48 88.2 96 176.4 192 352.8 384 kHz · S32/S24in32 · 2 ch".into(),
         }])),
     );
-    state.settings.picking = true;
+    state.settings.open = Some(jodeldiplom::core::SettingsList::Devices { cursor: 0 });
     state.config_file = Some("/home/me/.config/jodeldiplom/config.toml".into());
     let text = format!("{}{}", Settings::of(&state), bar_of(&state));
     has(
@@ -294,11 +294,13 @@ fn settings_rows_show_their_controls() {
         ],
     );
     let dir = std::path::PathBuf::from("/home/me");
-    state.settings.folders = Some(jodeldiplom::core::FolderPick {
-        dir: Some(dir.clone()),
-        folders: Some(vec![dir.join("Music")]),
-        cursor: 2,
-    });
+    state.settings.open = Some(jodeldiplom::core::SettingsList::Folders(
+        jodeldiplom::core::FolderPick {
+            dir: Some(dir.clone()),
+            folders: Some(vec![dir.join("Music")]),
+            cursor: 2,
+        },
+    ));
     let text = Settings::of(&state).to_string();
     has(
         &text,

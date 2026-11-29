@@ -807,7 +807,7 @@ fn a_microphone_chosen_from_the_list_is_kept_as_i_keeps_one() {
     let names: Vec<&str> = list.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["Mic A", "Mic B", "Mic C"]);
     // The system's default is open, none of them named in the settings.
-    assert!(list.entries.iter().all(|e| e.mark == Mark::Device));
+    assert!(list.entries.iter().all(|e| e.mark == Mark::Other));
     // Mic C chosen: the list closes, the settings keep it, it opens.
     app.dispatch(Action::ChooseMic(2));
     assert!(app.state.karaoke.mic_list.is_none());
@@ -835,8 +835,8 @@ fn a_microphone_chosen_from_the_list_is_kept_as_i_keeps_one() {
     assert_eq!(
         marks,
         [
-            (Mark::Device, false),
-            (Mark::Device, false),
+            (Mark::Other, false),
+            (Mark::Other, false),
             (Mark::Chosen, true)
         ]
     );
@@ -905,7 +905,7 @@ fn a_microphone_chosen_from_the_list_that_does_not_open_says_why() {
         .iter()
         .map(|e| e.mark)
         .collect();
-    assert_eq!(marks, [Mark::Device, Mark::Chosen]);
+    assert_eq!(marks, [Mark::Other, Mark::Chosen]);
     // Another chosen opens.
     app.dispatch(Action::ChooseMic(0));
     assert!(common::wait_for(&mut app, wait, |a| a
@@ -1253,7 +1253,7 @@ fn g_and_p_set_the_game_and_are_saved() {
 
 /// The theme changed mid-song (its settings' row) is the next frame's,
 /// everywhere it is read: the tiers' colours the stage reads, the
-/// effects' looks it draws by (the fire green), the fog Spooky holds
+/// effects' looks it draws by (the fire green), the fog Halloween holds
 /// throughout drawn as a screen pass, the backdrop's grade.
 #[test]
 fn a_theme_changed_mid_song_is_the_next_frame_s() {
@@ -1261,7 +1261,7 @@ fn a_theme_changed_mid_song_is_the_next_frame_s() {
     use jodeldiplom::gui::fx::Fx;
     use jodeldiplom::gui::stage::gpu::StageFrame;
     use jodeldiplom::gui::stage::{wanted, Song, Stage, Tint};
-    use jodeldiplom::theme::{Theme, CLASSIC, SPOOKY};
+    use jodeldiplom::theme::{Theme, CLASSIC, HALLOWEEN};
     use jodeldiplom::tiers::Tier;
     use std::sync::Arc;
     let mut state = tab();
@@ -1315,17 +1315,17 @@ fn a_theme_changed_mid_song_is_the_next_frame_s() {
         .position(|r| *r == SettingsRow::Theme)
         .unwrap();
     update(&mut state, Action::SettingsClick(row, 1));
-    let (theme, spooky) = frame(&state, 1.5 + 1.0 / 60.0);
-    assert_eq!(theme, &SPOOKY);
+    let (theme, halloween) = frame(&state, 1.5 + 1.0 / 60.0);
+    assert_eq!(theme, &HALLOWEEN);
     assert_ne!(theme.color(Tier::TOP), CLASSIC.color(Tier::TOP));
-    assert!(fog(&spooky), "the fog held from the next frame");
+    assert!(fog(&halloween), "the fog held from the next frame");
     assert_eq!(
-        dressed(&spooky),
-        SPOOKY.uniform(),
+        dressed(&halloween),
+        HALLOWEEN.uniform(),
         "dressed from the next frame"
     );
-    assert_eq!(spooky.looks, classic.looks, "the looks the effects' own");
-    assert_eq!(state.theme().grade, SPOOKY.grade, "the backdrop's grade");
+    assert_eq!(halloween.looks, classic.looks, "the looks the effects' own");
+    assert_eq!(state.theme().grade, HALLOWEEN.grade, "the backdrop's grade");
     // And back.
     update(&mut state, Action::SettingsClick(row, -1));
     let (theme, back) = frame(&state, 1.5 + 2.0 / 60.0);

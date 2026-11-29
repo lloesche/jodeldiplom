@@ -326,15 +326,16 @@ pub enum Action {
     /// Select a settings row and step its value (`-1`, `0`: select only, or
     /// for the device row open the list, `1`).
     SettingsClick(usize, i32),
-    /// Choose a device from the open list.
-    ChooseDevice(usize),
+    /// An entry of the settings' list open clicked: a device, a theme or a
+    /// row of the data folder's list ([`crate::core::FolderPick::rows`]),
+    /// as `enter` on it.
+    SettingsChoose(usize),
     /// The microphones' list opened on the tab showing (listed afresh),
     /// or closed there ([`crate::core::mics`]).
     MicList,
     /// Microphone `index` of the microphones' list chosen.
     ChooseMic(usize),
-    /// A row of the data folder's list clicked ([`crate::core::FolderPick::rows`]).
-    FolderRow(usize),
+
     /// A folder's subfolders listed for the data folder's list (`None`:
     /// the drives).
     FoldersListed(Option<PathBuf>, Vec<PathBuf>),

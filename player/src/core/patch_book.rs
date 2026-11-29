@@ -175,7 +175,7 @@ impl PatchBook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{CLASSIC, SPOOKY};
+    use crate::theme::{CLASSIC, HALLOWEEN};
 
     /// An edit is its theme's alone; kept, it stands kept until edited
     /// again; reverted, the theme's own is back; each change moves the
@@ -187,14 +187,17 @@ mod tests {
         book.edit(&CLASSIC, Atom::Pop, louder);
         let edited = book.patch(&CLASSIC, Atom::Pop);
         assert_eq!(edited.level, CLASSIC.patch(Atom::Pop).level + 3.0);
-        assert_eq!(book.patch(&SPOOKY, Atom::Pop), SPOOKY.patch(Atom::Pop));
+        assert_eq!(
+            book.patch(&HALLOWEEN, Atom::Pop),
+            HALLOWEEN.patch(Atom::Pop)
+        );
         assert_eq!(book.status(&CLASSIC, Atom::Pop), PatchStatus::Edited);
         let at = book.revision();
         book.edit(&CLASSIC, Atom::Pop, |_| {});
         assert_eq!(book.revision(), at);
         assert_eq!(book.keep(&CLASSIC, Atom::Pop), Ok(edited));
         assert_eq!(book.keep(&CLASSIC, Atom::Pop), Err(PatchStatus::Kept));
-        assert_eq!(book.keep(&SPOOKY, Atom::Pop), Err(PatchStatus::AsBuilt));
+        assert_eq!(book.keep(&HALLOWEEN, Atom::Pop), Err(PatchStatus::AsBuilt));
         book.edit(&CLASSIC, Atom::Pop, louder);
         assert_eq!(book.status(&CLASSIC, Atom::Pop), PatchStatus::KeptEdited);
         assert_eq!(book.kept(&CLASSIC, Atom::Pop), Some(edited));

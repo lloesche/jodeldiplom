@@ -299,7 +299,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Synth, &[ch('\'')], Op::SynthNote(17), "").held(),
     b(Synth, &[ch('z')], Op::SynthOctave(-1), "the keys an octave down"),
     b(Synth, &[ch('x')], Op::SynthOctave(1), "the keys an octave up"),
-    b(Synth, &[ch('c')], Op::SynthTheme, "the theme compared: classic or spooky"),
+    b(Synth, &[ch('c')], Op::SynthTheme, "the theme compared: the next one"),
     b(Synth, &[ch('[')], Op::SynthKey(-1), "the sounds' key a step down (round: the song's, C major … B major, C minor … B minor)"),
     b(Synth, &[ch(']')], Op::SynthKey(1), "the key a step up"),
     b(Synth, &[ch('\\')], Op::SynthKey(0), "the song's key again"),
@@ -330,17 +330,18 @@ pub const KEYMAP: &[Binding] = &[
     b(ShaderSearch, &[ESC], Op::Back, "clear the search"),
     // Now playing.
     b(NowPlaying, &[ESC], Op::Back, "back"),
-    // The settings, their device list and their data folder list.
+    // The settings, a list to choose one from (the settings' devices and
+    // themes, the Synth tab's themes) and the data folder list.
     b(Settings, &[UP], Op::Up, "up"),
     b(Settings, &[DOWN], Op::Down, "down"),
     b(Settings, &[LEFT], Op::ValueDown, "previous value"),
     b(Settings, &[RIGHT], Op::ValueUp, "next value"),
-    b(Settings, &[ENTER], Op::Open, "change / open the device list"),
+    b(Settings, &[ENTER], Op::Open, "change, or open the row's list"),
     b(Settings, &[ESC, ch(',')], Op::Back, "back"),
-    b(DeviceList, &[UP], Op::Up, "up"),
-    b(DeviceList, &[DOWN], Op::Down, "down"),
-    b(DeviceList, &[ENTER], Op::Open, "play on this device"),
-    b(DeviceList, &[ESC], Op::Back, "close the list"),
+    b(ChoiceList, &[UP], Op::Up, "up"),
+    b(ChoiceList, &[DOWN], Op::Down, "down"),
+    b(ChoiceList, &[ENTER], Op::Open, "choose this one"),
+    b(ChoiceList, &[ESC], Op::Back, "close the list"),
     b(FolderList, &[UP], Op::Up, "up"),
     b(FolderList, &[DOWN], Op::Down, "down"),
     b(FolderList, &[ENTER, RIGHT], Op::Open, "open the folder, or move the data folder into the one shown"),
