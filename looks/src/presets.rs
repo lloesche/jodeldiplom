@@ -85,9 +85,9 @@ pub fn all() -> &'static [Look] {
 }
 
 /// Every pass as a look of its own (its id the pass's name), at its
-/// knobs' defaults, moved as it moves itself, a family for each pass
-/// family (`grade passes`, ...: [`Kind::Pass`]): what a browser of the
-/// looks lists after the presets.
+/// knobs' defaults or as it is shown alone ([`crate::Pass::shown`]), moved
+/// as it moves itself, a family for each pass family (`grade passes`, ...:
+/// [`Kind::Pass`]): what a browser of the looks lists after the presets.
 pub fn pass_families() -> &'static [Family] {
     static ALL: OnceLock<Vec<Family>> = OnceLock::new();
     ALL.get_or_init(|| {
@@ -103,7 +103,10 @@ pub fn pass_families() -> &'static [Family] {
                         name: p.name.replace('_', " "),
                         about: p.about.to_owned(),
                         tags: vec![family.name().to_owned()],
-                        layers: vec![crate::Layer::of(p.name)],
+                        layers: vec![crate::Layer {
+                            knobs: (p.shown.iter()).map(|&(k, v)| (k.to_owned(), v)).collect(),
+                            ..crate::Layer::of(p.name)
+                        }],
                     })
                     .collect(),
             })
@@ -123,6 +126,29 @@ pub(crate) fn family_of(id: &str) -> Option<&'static Family> {
     (families().iter())
         .chain(pass_families())
         .find(|f| f.looks.iter().any(|l| l.id == id))
+}
+
+/// `check` over each of `looks`, six threads at a time: what it says is
+/// wrong with each (nothing: all well), all of it. The tests' (here and
+/// the player's), not the looks'.
+#[doc(hidden)]
+pub fn each_look<'a>(
+    looks: &[&'a Look],
+    check: impl Fn(&'a Look) -> Vec<String> + Sync,
+) -> Vec<String> {
+    let said = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for chunk in looks.chunks(looks.len().div_ceil(6).max(1)) {
+            let (said, check) = (&said, &check);
+            s.spawn(move || {
+                for &look in chunk {
+                    let wrong = check(look);
+                    said.lock().unwrap_or_else(|e| e.into_inner()).extend(wrong);
+                }
+            });
+        }
+    });
+    said.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]
@@ -148,6 +174,7 @@ mod tests {
             assert!(p.check().notes.is_empty(), "{}", p.id);
             assert_eq!(named(&p.id), Some(p));
         }
+
         let passes: usize = pass_families().iter().map(|f| f.looks.len()).sum();
         assert_eq!(passes, crate::passes::PASSES.len());
     }

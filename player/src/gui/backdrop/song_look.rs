@@ -366,19 +366,24 @@ pub struct LookCue {
 /// force is made into for them and the song's picture ([`Made`], for its
 /// [`Key`]), how many have been made (each one's stamp), the strength
 /// drawn (eased toward the made look's: [`RISE`], [`FALL`]), the finding
-/// under way, the song's picture made small (and its id), and the look
+/// under way, the song's picture made small (and what it is of), the look
 /// and time of the last frame (a frame far from it, or another look,
-/// forgets the frame before).
+/// forgets the frame before), and where the made-up song is.
 #[derive(Default)]
 pub struct Looks {
     curves: Option<Arc<SongCurves>>,
+    made_up_at: f64,
     made: Option<Made>,
     makes: u64,
     drawn: f32,
     finding: Finding,
-    picture: Option<(u64, Arc<jodel_looks::render::Image>)>,
+    picture: Option<(Under, Arc<jodel_looks::render::Image>)>,
     last: Option<(String, f64)>,
 }
+
+/// The longest a frame's step is taken to be, seconds (a frame late after
+/// a stall moves on as one in time would, never by the whole stall).
+pub(super) const LONGEST_STEP: f32 = 0.1;
 
 /// How long the strength drawn takes to rise from none to full, seconds
 /// (a look found comes in softly).
@@ -391,7 +396,7 @@ const FALL: f32 = 0.1;
 /// The strength drawn `drawn`, `dt` seconds on toward `target`: up in
 /// [`RISE`] from none to full, down in [`FALL`], never past it.
 fn eased(drawn: f32, target: f32, dt: f32) -> f32 {
-    let dt = dt.clamp(0.0, 0.1);
+    let dt = dt.clamp(0.0, LONGEST_STEP);
     if target > drawn {
         (drawn + dt / RISE).min(target)
     } else {
@@ -399,13 +404,50 @@ fn eased(drawn: f32, target: f32, dt: f32) -> f32 {
     }
 }
 
-/// What a song's curves are made from: the song heard
-/// ([`super::music::Song::id`]) and its sung lines. A value: the same, the
-/// same curves.
+/// What a song's curves are made from: the song heard, or the made-up song
+/// ([`Of`]), and its sung lines. A value: the same, the same curves.
 #[derive(Clone, Debug, PartialEq)]
 struct CurvesOf {
-    song: u64,
+    song: Of,
     lines: Vec<(f64, f64)>,
+}
+
+/// Which song curves are of: the song heard ([`super::music::Song::id`]),
+/// or the made-up one the Shader tab moves its look with where nothing is
+/// queued ([`jodel_looks::demo::curves`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Of {
+    /// The song heard.
+    Song(u64),
+    /// The made-up song.
+    MadeUp,
+}
+
+/// What a look's strength is found over: the song's cover (its id), the
+/// built-in picture the Shader tab shows where there is none, else a mid
+/// grey (before any frame: grey).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Under {
+    /// The cover.
+    Cover(u64),
+    /// The built-in picture.
+    BuiltIn,
+    /// A mid grey.
+    #[default]
+    Grey,
+}
+
+impl Under {
+    /// What is under a look over a ground made of `source`, the song's
+    /// cover `art` (none: none): the built-in picture where that is the
+    /// ground, else the cover (under the story's scenes too), else grey.
+    pub(crate) fn of(source: super::Source, art: Option<&crate::work::art::Art>) -> Under {
+        match (source, art) {
+            (super::Source::BuiltIn, _) => Under::BuiltIn,
+            (_, Some(a)) => Under::Cover(a.id),
+            (_, None) => Under::Grey,
+        }
+    }
 }
 
 /// A song's curves ([`jodel_looks::Curves`]) and what they are made from.
@@ -415,31 +457,33 @@ struct SongCurves {
     curves: Arc<Curves>,
 }
 
-/// The song as heard at a frame ([`Looks::hear`]): every driver then, and
-/// the song's curves they were read from (none: none analysed), what the
-/// look is cued for ([`Looks::cue`]).
+/// The song as heard at a frame ([`Looks::hear`]): every driver then, the
+/// song's curves they were read from (none: none analysed) and the time
+/// they were read at (the song's as heard, or the made-up song's), what
+/// the look is cued for ([`Looks::cue`]).
 #[derive(Clone, Debug)]
 pub struct SongHeard {
     /// Every driver.
     pub signals: Signals,
     curves: Option<Arc<SongCurves>>,
+    at: f64,
 }
 
 /// What a look made for a song is made from: the look, the song's curves
-/// (none: no song analysed), and its picture's id (0: none). Values all:
-/// the same key, the same look, curves and strength.
+/// (none: no song analysed), and what is under it. Values all: the same
+/// key, the same look, curves and strength.
 #[derive(Debug, PartialEq)]
 struct Key {
     look: jodel_looks::Look,
     curves: Option<CurvesOf>,
-    art: u64,
+    under: Under,
 }
 
 impl Key {
-    /// Whether it is the key of `look` over the curves of `curves` and the
-    /// picture `art` (its id), without making one.
-    fn is(&self, look: &jodel_looks::Look, curves: Option<&CurvesOf>, art: u64) -> bool {
-        self.look == *look && self.curves.as_ref() == curves && self.art == art
+    /// Whether it is the key of `look` over the curves of `curves` and
+    /// `under`, without making one.
+    fn is(&self, look: &jodel_looks::Look, curves: Option<&CurvesOf>, under: Under) -> bool {
+        self.look == *look && self.curves.as_ref() == curves && self.under == under
     }
 }
 
@@ -513,18 +557,19 @@ impl Finding {
     }
 }
 
-/// The song's picture made small ([`MEASURED`]), encoded colours (none: a
-/// mid grey).
-fn small_picture(art: Option<&crate::work::art::Art>) -> jodel_looks::render::Image {
+/// What is under a look (`under`: the cover `art`, the built-in picture,
+/// [`super::ground::still`], or a mid grey) made small ([`MEASURED`]),
+/// encoded colours.
+fn small_picture(art: Option<&crate::work::art::Art>, under: Under) -> jodel_looks::render::Image {
     use jodel_looks::render::Image;
     let (w, h) = MEASURED;
-    art.map_or_else(
-        || Image::flat(w, h, jodel_looks::math::s3(0.3)),
-        |a| {
-            let (aw, ah) = a.image.dimensions();
-            Image::from_rgb(aw as usize, ah as usize, a.image.as_raw()).resized(w, h)
-        },
-    )
+    let still = match under {
+        Under::Grey => return Image::flat(w, h, jodel_looks::math::s3(0.3)),
+        Under::BuiltIn => super::ground::still(None, (w as u32, h as u32)),
+        Under::Cover(_) => super::ground::still(art, (w as u32, h as u32)),
+    };
+    let (sw, sh) = still.dimensions();
+    Image::from_rgb(sw as usize, sh as usize, still.as_raw()).resized(w, h)
 }
 
 /// How far a frame's time may be from the last one's and its step and
@@ -533,23 +578,66 @@ const NEXT: f64 = 0.25;
 
 impl Looks {
     /// The song `song` heard (none: none analysed) at `heard` seconds in,
-    /// for `state`: every driver then, the song's curves read there (made
-    /// once for the song and its sung lines, kept), the singing's set live
-    /// over them ([`crate::core::karaoke::live`]); what the look and the
-    /// effects alike move by.
+    /// `dt` seconds after the last frame, for `state`: every driver then,
+    /// the song's curves read there (made once for the song and its sung
+    /// lines, kept), the singing's set live over them
+    /// ([`crate::core::karaoke::live`]); what the look and the effects
+    /// alike move by. Where the made-up song is wanted instead (`made_up`:
+    /// the Shader tab with nothing queued), its drivers
+    /// ([`jodel_looks::demo::curves`]), on a clock of its own running with
+    /// the frames: a look is seen moving with a beat without a song (one
+    /// queued, analysed or not, paused or not, is heard as in the game).
     pub fn hear(
         &mut self,
         state: &crate::core::State,
-        song: Option<&super::music::Song>,
-        heard: f64,
+        (song, made_up): (Option<&super::music::Song>, bool),
+        (heard, dt): (f64, f32),
     ) -> SongHeard {
-        self.follow(state, song);
-        let mut signals = (self.curves.as_ref()).map_or(Signals::QUIET, |c| c.curves.at(heard));
+        let at = if made_up {
+            self.make_up(dt)
+        } else {
+            self.follow(state, song);
+            heard
+        };
+        let mut signals = (self.curves.as_ref()).map_or(Signals::QUIET, |c| c.curves.at(at));
         crate::core::karaoke::live(state, heard, &mut signals);
         SongHeard {
             signals,
             curves: self.curves.clone(),
+            at,
         }
+    }
+
+    /// The made-up song's curves in force, its clock `dt` seconds on (round
+    /// again at its end): where it is now.
+    fn make_up(&mut self, dt: f32) -> f64 {
+        if !self.made_up() {
+            self.curves = Some(Arc::new(SongCurves {
+                of: CurvesOf {
+                    song: Of::MadeUp,
+                    lines: Vec::new(),
+                },
+                curves: Arc::clone(jodel_looks::demo::curves()),
+            }));
+        }
+        let step = f64::from(dt.clamp(0.0, LONGEST_STEP));
+        self.made_up_at = (self.made_up_at + step).rem_euclid(jodel_looks::demo::LENGTH);
+        self.made_up_at
+    }
+
+    /// Whether the look moves with the made-up song (the frames must keep
+    /// coming for it to be seen moving).
+    pub fn made_up(&self) -> bool {
+        matches!(
+            self.curves.as_deref(),
+            Some(SongCurves {
+                of: CurvesOf {
+                    song: Of::MadeUp,
+                    ..
+                },
+                ..
+            })
+        )
     }
 
     /// The song's curves kept as those of `song` (none: none) with
@@ -560,11 +648,11 @@ impl Looks {
             return;
         };
         let same = |c: &Arc<SongCurves>| {
-            c.of.song == song.id() && c.of.lines.iter().copied().eq(sung_lines(state))
+            c.of.song == Of::Song(song.id()) && c.of.lines.iter().copied().eq(sung_lines(state))
         };
         if !self.curves.as_ref().is_some_and(same) {
             let of = CurvesOf {
-                song: song.id(),
+                song: Of::Song(song.id()),
                 lines: sung_lines(state).collect(),
             };
             let curves = Curves::new(song.analysis(), song.waveform(), &song.sections, &of.lines);
@@ -576,9 +664,10 @@ impl Looks {
     }
 
     /// The look in force for `state` ([`crate::core::State::look`]) at
-    /// `heard` seconds into the song as `song` hears it ([`Looks::hear`]:
-    /// every driver then, and the curves they are of), over its picture
-    /// `art`, for a window of `size`, `dt` seconds after the last
+    /// the song as `song` hears it ([`Looks::hear`]: every driver then, the
+    /// curves they are of and the time they were read at), over what is
+    /// under it (`under`: its cover `art`, the built-in picture, or grey),
+    /// for a window of `size`, `dt` seconds after the last
     /// frame: its cue (none: no look). Its strength is found away from
     /// here, once for the look, the song and the picture; until it is, the
     /// look aims at none (the picture as it is) or, where the same look (or
@@ -587,8 +676,8 @@ impl Looks {
     pub fn cue(
         &mut self,
         state: &crate::core::State,
-        (art, song): (Option<&crate::work::art::Art>, &SongHeard),
-        (heard, dt): (f64, f32),
+        (art, under, song): (Option<&crate::work::art::Art>, Under, &SongHeard),
+        dt: f32,
         size: (u32, u32),
     ) -> Option<LookCue> {
         self.found();
@@ -599,14 +688,13 @@ impl Looks {
             return None;
         };
         let of = song.curves.as_ref().map(|c| &c.of);
-        let art_id = art.map_or(0, |a| a.id);
         let made = match self.made.take() {
-            Some(m) if m.key.is(look, of, art_id) => m,
+            Some(m) if m.key.is(look, of, under) => m,
             was => {
                 let key = Key {
                     look: look.clone(),
                     curves: of.cloned(),
-                    art: art_id,
+                    under,
                 };
                 self.make(was, key, (song.curves.as_deref(), art))
             }
@@ -621,7 +709,7 @@ impl Looks {
             seed: jodel_looks::seed(&made.look.id, &song_id),
             look: Arc::clone(&made.look),
             strength: self.drawn,
-            t: heard,
+            t: song.at,
             signals: song.signals,
             curves: made.curves.clone(),
             band: Some((band.0 / h, band.1 / h)),
@@ -630,9 +718,10 @@ impl Looks {
 
     /// The mode and the tab left: a look whose strength is found is kept at
     /// it (coming back finds nothing again), one not measured yet let go,
-    /// so nothing changes by itself while away; the frame before
-    /// forgotten.
+    /// so nothing changes by itself while away (the song's curves let go,
+    /// made again on coming back); the frame before forgotten.
     pub fn left(&mut self) {
+        self.curves = None;
         match self.made.as_ref().and_then(|m| m.strength) {
             Some(s) => self.drawn = s,
             None => {
@@ -680,10 +769,15 @@ impl Looks {
         };
         let curves = curves.map(|c| Arc::clone(&c.curves));
         let interim = (was.as_ref())
-            .filter(|m| (&m.key.look.id, m.key.art) == (&key.look.id, key.art))
+            .filter(|m| (&m.key.look.id, m.key.under) == (&key.look.id, key.under))
             .and_then(|m| m.strength.or(m.interim));
         self.makes += 1;
-        let job = (Arc::clone(&look), self.picture(art), curves.clone());
+
+        let job = (
+            Arc::clone(&look),
+            self.picture(art, key.under),
+            curves.clone(),
+        );
         self.finding.ask(self.makes, job);
         Made {
             key,
@@ -695,18 +789,18 @@ impl Looks {
         }
     }
 
-    /// The song's picture `art` made small ([`MEASURED`]), made once for
-    /// it.
+    /// What is under a look (`under`: the cover `art`, the built-in
+    /// picture, or grey) made small ([`small_picture`]); made once for it.
     pub fn picture(
         &mut self,
         art: Option<&crate::work::art::Art>,
+        under: Under,
     ) -> Arc<jodel_looks::render::Image> {
-        let id = art.map_or(0, |a| a.id);
         match &self.picture {
-            Some((was, p)) if *was == id => Arc::clone(p),
+            Some((was, p)) if *was == under => Arc::clone(p),
             _ => {
-                let p = Arc::new(small_picture(art));
-                self.picture = Some((id, Arc::clone(&p)));
+                let p = Arc::new(small_picture(art, under));
+                self.picture = Some((under, Arc::clone(&p)));
                 p
             }
         }
@@ -754,7 +848,7 @@ mod tests {
             key: Key {
                 look,
                 curves: None,
-                art: 0,
+                under: Under::Grey,
             },
             stamp,
             curves: None,
@@ -783,15 +877,15 @@ mod tests {
             strength: Some(0.6),
             ..made(1)
         };
-        let key = |song: Option<u64>, art: u64| Key {
+        let key = |song: Option<u64>, under: Under| Key {
             curves: song.map(|song| CurvesOf {
-                song,
+                song: Of::Song(song),
                 lines: Vec::new(),
             }),
-            art,
+            under,
             ..made(0).key
         };
-        let remade = looks.make(Some(found), key(Some(7), 0), (None, None));
+        let remade = looks.make(Some(found), key(Some(7), Under::Grey), (None, None));
         assert_eq!((remade.strength, remade.interim), (None, Some(0.6)));
         looks.made = Some(remade);
         for _ in 0..10 {
@@ -800,12 +894,12 @@ mod tests {
         assert_eq!(looks.drawn, 0.6, "no dip while it is found again");
         assert!(looks.settling(), "its own still to come");
         // A layer's mix edited, the id kept (the Shader tab's knobs).
-        let mut edited = key(Some(7), 0);
+        let mut edited = key(Some(7), Under::Grey);
         edited.look.layers[0].mix = 0.5;
         let was = looks.made.take();
         let edit = looks.make(was, edited, (None, None));
         assert_eq!(edit.interim, Some(0.6), "an edit of the same look");
-        let mut other_look = key(Some(7), 0);
+        let mut other_look = key(Some(7), Under::Grey);
         other_look.look.id = "another".into();
         assert_eq!(
             looks.make(Some(edit), other_look, (None, None)).interim,
@@ -815,7 +909,7 @@ mod tests {
             strength: Some(0.6),
             ..made(2)
         };
-        let other = looks.make(Some(found), key(Some(7), 3), (None, None));
+        let other = looks.make(Some(found), key(Some(7), Under::Cover(3)), (None, None));
         assert_eq!(other.interim, None, "another picture");
         looks.made = Some(other);
         ease(&mut looks, FALL);
@@ -836,7 +930,13 @@ mod tests {
     #[test]
     fn a_strength_is_kept_only_for_the_look_it_was_found_for() {
         let mut looks = Looks::default();
-        let job = |m: &Made| (Arc::clone(&m.look), Arc::new(small_picture(None)), None);
+        let job = |m: &Made| {
+            (
+                Arc::clone(&m.look),
+                Arc::new(small_picture(None, Under::Grey)),
+                None,
+            )
+        };
         let gone = made(1);
         looks.finding.ask(1, job(&gone));
         looks.found();

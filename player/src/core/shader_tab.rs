@@ -4,11 +4,12 @@
 //! game on or off), else its cover sharp and still, else a built-in
 //! picture, never the dark ground ([`crate::gui::backdrop::Shows::of`]);
 //! the tab's look in force while it shows ([`State::look`]), moved by the
-//! song playing exactly as in the game (no song: a made-up beat). The presets
-//! are listed by family (the ones kept here first), searched by `/`; one
-//! picked is the stack edited: its passes added, taken out and moved, each
-//! pass's knobs on sliders (their ranges and meanings from the pass), each
-//! knob's driver chosen and how far it moves it. What the guards measure
+//! song exactly as in the game (nothing queued: a made-up one at 120 a
+//! minute, [`made_up_beat`]). The presets are listed by family (the ones
+//! kept here first), searched by `/`; one picked is the stack edited: its
+//! passes added, taken out and moved, each pass's knobs on sliders (their
+//! ranges and meanings from the pass), each knob's driver chosen and how
+//! far it moves it. What the guards measure
 //! on what is drawn shows beside it ([`Readout`]): the most flashes in a
 //! second, the lyrics' contrast, the frame's exposure and the strength the
 //! look draws at; the stack's cost against the budget beside them. The
@@ -147,6 +148,13 @@ pub enum ShaderAction {
 /// Whether the tab shows.
 pub fn shows(state: &State) -> bool {
     state.showing(Side::Shader)
+}
+
+/// Whether the tab moves its look with a made-up song: it shows and
+/// nothing is queued to hear (a song queued is heard as in the game,
+/// analysed or not, playing or not).
+pub fn made_up_beat(state: &State) -> bool {
+    shows(state) && super::karaoke::song_index(state).is_none()
 }
 
 /// The looks the list shows: the user's own, then every preset family's,

@@ -367,6 +367,12 @@ pub struct Pass {
     pub cost: f32,
     /// Its knobs.
     pub knobs: &'static [Knob],
+    /// How it is shown as a look of its own where its defaults (what a
+    /// stack builds on: a grade's as the picture is, a subtle pass's a
+    /// touch) would show next to nothing alone: knobs set by name, the rest
+    /// at their defaults ([`crate::presets::pass_families`]).
+    #[serde(skip)]
+    pub shown: &'static [(&'static str, f32)],
     /// How much the lyric band takes out.
     #[serde(skip)]
     pub relief: f32,
@@ -406,7 +412,8 @@ fn as_it_is(_: &Ctx, s: &dyn Src, uv: V2) -> V3 {
 }
 
 impl Pass {
-    /// What a pass's definition starts from: no knobs, a cost of 1, none
+    /// What a pass's definition starts from: no knobs (shown alone at their
+    /// defaults), a cost of 1, none
     /// taken out in the lyric band, no history, still to the music, the
     /// picture as it is.
     pub const BASE: Pass = Pass {
@@ -414,6 +421,7 @@ impl Pass {
         family: Family::Grade,
         about: "",
         knobs: &[],
+        shown: &[],
         cost: 1.0,
         relief: 0.0,
         history: false,

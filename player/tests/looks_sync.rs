@@ -20,7 +20,7 @@ use jodeldiplom::app::{App, AppClock, AppOptions, MemoryOutput, Output};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::{Action, Rhythmed, Side};
 use jodeldiplom::gui::backdrop::music::Song;
-use jodeldiplom::gui::backdrop::song_look::Looks;
+use jodeldiplom::gui::backdrop::song_look::{Looks, Under};
 
 const RATE: u32 = 48_000;
 const GUARD: Duration = Duration::from_secs(60);
@@ -240,12 +240,12 @@ fn the_looks_land_on_the_heard_beats_across_a_seek_and_a_pause() {
     let mut looks = Looks::default();
     let mut seen = Vec::new();
     let mut look_at = |app: &App, heard: f64, seen: &mut Vec<Seen>| {
-        let song_heard = looks.hear(&app.state, Some(&song), heard);
+        let song_heard = looks.hear(&app.state, (Some(&song), false), (heard, 1.0 / 60.0));
         let cue = looks
             .cue(
                 &app.state,
-                (None, &song_heard),
-                (heard, 1.0 / 60.0),
+                (None, Under::Grey, &song_heard),
+                1.0 / 60.0,
                 (320, 180),
             )
             .expect("the tab's look");

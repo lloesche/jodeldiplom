@@ -112,34 +112,18 @@ fn every_preset_keeps_the_guards_over_real_songs() {
     let band = (0.68, 0.86);
     let readable = guard::band_contrast(&pic.px, pic.w, band);
     let looks: Vec<&jodel_looks::Look> = presets::all().iter().collect();
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for chunk in looks.chunks(looks.len().div_ceil(6)) {
-            let (failed, songs, pic) = (&failed, &songs, &pic);
-            s.spawn(move || {
-                for look in chunk {
-                    let c = look.check();
-                    for (name, curves) in songs {
-                        let r = guard::over_song(&c, pic, curves, (8.0, band));
-                        let within = r.clipped
-                            <= guard::CLIPPED.max(was.clipped + guard::CLIPPED_SLACK) + 0.05
-                            && r.mean.0 >= guard::MEAN.0.min(was.mean - guard::MEAN_SLACK) - 0.03
-                            && r.mean.1 <= guard::MEAN.1.max(was.mean + guard::MEAN_SLACK) + 0.03;
-                        if !(r.finite
-                            && r.flashes <= 3
-                            && within
-                            && r.contrast >= 3.0_f32.min(readable) * 0.9)
-                        {
-                            failed
-                                .lock()
-                                .unwrap()
-                                .push(format!("{} over {name}: {r:?}", look.id));
-                        }
-                    }
-                }
-            });
+    let failed = presets::each_look(&looks, |look| {
+        let c = look.check();
+        let mut failed = Vec::new();
+        for (name, curves) in &songs {
+            let r = guard::over_song(&c, &pic, curves, (8.0, band));
+            let within = guard::exposed_within(&was, r.clipped, r.mean, (0.05, 0.03));
+            if !(r.finite && r.flashes <= 3 && within && r.contrast >= 3.0_f32.min(readable) * 0.9)
+            {
+                failed.push(format!("{} over {name}: {r:?}", look.id));
+            }
         }
+        failed
     });
-    let failed = failed.into_inner().unwrap();
     assert!(failed.is_empty(), "{} failed: {failed:#?}", failed.len());
 }

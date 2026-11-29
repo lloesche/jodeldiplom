@@ -238,6 +238,7 @@ pub const SCOPE: Pass = Pass {
         knob("y", "where it is, down the screen", (0.0, 1.0, 0.35), Unit::Share, (0.0, 0.03)),
         knob("cover", "the hue (0) or the cover's colour (1)", (0.0, 1.0, 0.0), Unit::Share, (0.0, 0.0)),
     ],
+    shown: &[("thick", 5.0), ("glow", 0.9)],
     relief: 0.7,
     natural: &[natural("glow", Driver::Level, 0.5)],
     pairs: &["feedback", "crt", "glow"],
@@ -298,6 +299,7 @@ pub const SPECTRUM_RING: Pass = Pass {
         knob("spread", "one colour (0) to a rainbow round the ring (1)", (0.0, 1.0, 0.5), Unit::Share, (0.2, 0.0)),
         knob("glow", "how much the circle glows", (0.0, 1.0, 0.4), Unit::Share, (0.4, 0.03)),
     ],
+    shown: &[("length", 0.8), ("glow", 0.7)],
     relief: 0.7,
     natural: &[natural("radius", Driver::Kick, 0.4), natural("hue", Driver::Part, 0.5)],
     pairs: &["feedback", "beat_rings", "kaleidoscope"],
@@ -356,6 +358,7 @@ pub const BARS: Pass = Pass {
         knob("hue", "their colour", (0.0, 1.0, 0.55), Unit::Turns, (0.2, 0.02)),
         knob("spread", "one colour (0) to a rainbow across (1)", (0.0, 1.0, 0.5), Unit::Share, (0.2, 0.0)),
     ],
+    shown: &[("height", 0.6)],
     relief: 0.7,
     natural: &[natural("hue", Driver::Part, 0.5)],
     pairs: &["pixelate", "crt", "feedback"],
@@ -394,9 +397,9 @@ fn beat_rings(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
         let ring = (-((r - rad) / w).powi(2)).exp();
         let idx = u.d(1) - fi;
         let down = step((idx - (idx / u.d(2)).floor() * u.d(2)).abs(), 0.01);
-        acc += ring * (-age * 0.8).exp() * (1.0 + down);
+        acc += ring * (-age * 0.5).exp() * (1.0 - smoothstep(3.0, 4.0, age)) * (1.0 + down);
     }
-    add_light(c, hsv(k[2], 0.6, 1.0) * (acc * k[0] * 0.5))
+    add_light(c, hsv(k[2], 0.6, 1.0) * (acc * k[0] * 0.8))
 }
 
 /// Rings on the beat.
@@ -410,6 +413,7 @@ pub const BEAT_RINGS: Pass = Pass {
         knob("hue", "their colour", (0.0, 1.0, 0.1), Unit::Turns, (0.2, 0.0)),
         knob("width", "how wide a ring", (1.0, 10.0, 3.0), Unit::Px, (3.0, 0.02)),
     ],
+    shown: &[("amount", 1.0), ("width", 10.0)],
     relief: 0.7,
     natural: &[natural("amount", Driver::Energy, 0.5)],
     pairs: &["spectrum_ring", "feedback", "glow"],
@@ -426,9 +430,9 @@ fn look_beat_rings(uv: vec2<f32>) -> vec3<f32> {
         let ring = exp(-pow((r - rad) / w, 2.0));
         let idx = lk_d(1u) - fi;
         let down = step(abs(idx - floor(idx / lk_d(2u)) * lk_d(2u)), 0.01);
-        acc = acc + ring * exp(-age * 0.8) * (1.0 + down);
+        acc = acc + ring * exp(-age * 0.5) * (1.0 - smoothstep(3.0, 4.0, age)) * (1.0 + down);
     }
-    return lk_add_light(c, lk_hsv(lk_k(2u), 0.6, 1.0) * (acc * lk_k(0u) * 0.5));
+    return lk_add_light(c, lk_hsv(lk_k(2u), 0.6, 1.0) * (acc * lk_k(0u) * 0.8));
 }
 ",
     cpu: beat_rings,
@@ -445,7 +449,7 @@ fn sparks(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     for e in 0..8usize {
         let age = u.d(2 * e);
         let seed = u.d(2 * e + 1) as u32;
-        let fade = (-age * 2.5).exp() * step(age, 1.5);
+        let fade = (-age).exp() * (1.0 - smoothstep(1.0, 1.5, age));
         let origin = v2(
             (0.15 + 0.7 * hash2(seed as i32, 1, 291) - 0.5) * ar,
             0.12 + 0.4 * hash2(seed as i32, 2, 291) - 0.5,
@@ -459,12 +463,12 @@ fn sparks(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
                 + v2(a.cos(), a.sin()) * (speed * age * (1.0 - 0.35 * age))
                 + v2(0.0, 0.15 * age * age);
             let d = (p - at).length() * u.size[1];
-            let r = (2.0 + 2.0 * hash2(seed as i32, 50 + n, 292)) * k[1] * u.scale();
+            let r = (6.0 + 6.0 * hash2(seed as i32, 50 + n, 292)) * k[1] * u.scale();
             burst += 1.0 - smoothstep(r * 0.3, r, d);
         }
         acc = acc + col * (burst * fade);
     }
-    add_light(c, acc * (k[0] * 0.7))
+    add_light(c, acc * (k[0] * 1.2))
 }
 
 /// Sparks flying from the hits.
@@ -478,6 +482,7 @@ pub const SPARKS: Pass = Pass {
         knob("hue", "their colour", (0.0, 1.0, 0.08), Unit::Turns, (0.2, 0.0)),
         knob("spread", "how far they fly", (0.0, 1.0, 0.5), Unit::Share, (0.4, 0.0)),
     ],
+    shown: &[("amount", 1.0), ("size", 3.0), ("spread", 0.9)],
     cost: 2.0,
     relief: 0.7,
     natural: &[natural("amount", Driver::Energy, 0.4)],
@@ -491,7 +496,7 @@ fn look_sparks(uv: vec2<f32>) -> vec3<f32> {
     for (var e = 0u; e < 8u; e = e + 1u) {
         let age = lk_d(2u * e);
         let seed = i32(u32(lk_d(2u * e + 1u)));
-        let fade = exp(-age * 2.5) * step(age, 1.5);
+        let fade = exp(-age) * (1.0 - smoothstep(1.0, 1.5, age));
         let origin = vec2<f32>((0.15 + 0.7 * lk_hash2(seed, 1, 291u) - 0.5) * ar, 0.12 + 0.4 * lk_hash2(seed, 2, 291u) - 0.5);
         let col = lk_hsv(lk_k(2u) + 0.08 * lk_hash2(seed, 3, 291u), 0.6, 1.0);
         var burst = 0.0;
@@ -500,12 +505,12 @@ fn look_sparks(uv: vec2<f32>) -> vec3<f32> {
             let speed = (0.2 + 0.5 * lk_hash2(seed, 30 + n, 292u)) * lk_k(3u) * 0.6;
             let at = origin + vec2<f32>(cos(a), sin(a)) * (speed * age * (1.0 - 0.35 * age)) + vec2<f32>(0.0, 0.15 * age * age);
             let d = length(p - at) * u.size.y;
-            let r = (2.0 + 2.0 * lk_hash2(seed, 50 + n, 292u)) * lk_k(1u) * lk_scale();
+            let r = (6.0 + 6.0 * lk_hash2(seed, 50 + n, 292u)) * lk_k(1u) * lk_scale();
             burst = burst + 1.0 - smoothstep(r * 0.3, r, d);
         }
         acc = acc + col * (burst * fade);
     }
-    return lk_add_light(c, acc * (lk_k(0u) * 0.7));
+    return lk_add_light(c, acc * (lk_k(0u) * 1.2));
 }
 ",
     cpu: sparks,
@@ -550,6 +555,7 @@ pub const LISSAJOUS: Pass = Pass {
         knob("hue", "its colour", (0.0, 1.0, 0.45), Unit::Turns, (0.2, 0.0)),
         knob("glow", "how much it glows", (0.0, 1.0, 0.5), Unit::Share, (0.4, 0.03)),
     ],
+    shown: &[("size", 0.4), ("thick", 5.0), ("glow", 1.0)],
     cost: 2.5,
     relief: 0.7,
     natural: &[natural("glow", Driver::Vocals, 0.5)],

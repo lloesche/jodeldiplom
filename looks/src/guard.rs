@@ -56,12 +56,10 @@ pub const MIX_SWING: f32 = 1.0;
 /// at most this).
 pub const MIX_LIGHT: f32 = 0.6;
 
-/// The most of a frame's pixels clipped (beyond the picture's own).
+/// The most of a frame's pixels clipped beyond the share the picture
+/// clips itself (a bright picture's highlights already white are not the
+/// look's).
 pub const CLIPPED: f32 = 0.15;
-/// How many more of its pixels than the picture's own a frame may clip,
-/// where that is more than [`CLIPPED`] (a picture that clips much by
-/// itself).
-pub const CLIPPED_SLACK: f32 = 0.05;
 /// The frame's mean light (encoded luma) is kept between these.
 pub const MEAN: (f32, f32) = (0.08, 0.75);
 /// How far from the picture's own mean light a frame's may be, where
@@ -111,19 +109,21 @@ pub fn exposure(pixels: &[V3]) -> Exposure {
     }
 }
 
-impl Exposure {
-    /// Whether a frame of this exposure is within the limits over a
-    /// picture of exposure `picture`.
-    pub fn within(&self, picture: &Exposure) -> bool {
-        self.within_by(picture, 0.0)
-    }
-
-    /// As [`Exposure::within`], `margin` inside the limits.
-    fn within_by(&self, picture: &Exposure, margin: f32) -> bool {
-        self.clipped <= CLIPPED.max(picture.clipped + CLIPPED_SLACK) - margin
-            && self.mean >= MEAN.0.min(picture.mean - MEAN_SLACK) + margin
-            && self.mean <= MEAN.1.max(picture.mean + MEAN_SLACK) - margin
-    }
+/// Whether frames over a picture of exposure `picture` are within the
+/// limits: the most of them clipped `clipped` (at most [`CLIPPED`] beyond
+/// the picture's own), their mean light from `mean.0` to `mean.1` (within
+/// [`MEAN`], or [`MEAN_SLACK`] of the picture's own); `slack` past the
+/// limits (negative: inside them by as much), the share clipped's and the
+/// mean light's.
+pub fn exposed_within(
+    picture: &Exposure,
+    clipped: f32,
+    mean: (f32, f32),
+    slack: (f32, f32),
+) -> bool {
+    clipped <= picture.clipped + CLIPPED + slack.0
+        && mean.0 >= MEAN.0.min(picture.mean - MEAN_SLACK) - slack.1
+        && mean.1 <= MEAN.1.max(picture.mean + MEAN_SLACK) + slack.1
 }
 
 /// The strength `look` is drawn at over `picture` (encoded colours, small
@@ -169,7 +169,8 @@ pub fn strength(
                 prev.as_ref(),
             ));
         }
-        prev.is_some_and(|out| exposure(&out.px).within_by(&base, MARGIN))
+        prev.map(|out| exposure(&out.px))
+            .is_some_and(|e| exposed_within(&base, e.clipped, (e.mean, e.mean), (-MARGIN, -MARGIN)))
     };
     STRENGTHS
         .into_iter()

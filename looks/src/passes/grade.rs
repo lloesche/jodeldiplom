@@ -27,6 +27,7 @@ pub const LIFT_GAMMA_GAIN: Pass = Pass {
         knob("gamma", "the midtones brighter (+) or darker (-), the ends kept", (-1.0, 1.0, 0.0), Unit::Share, (0.4, 0.45)),
         knob("gain", "the whites brighter (+) or dimmer (-)", (-1.0, 1.0, 0.0), Unit::Share, (0.4, 0.45)),
     ],
+    shown: &[("gamma", 0.3)],
     natural: &[natural("gain", Driver::Kick, 0.8), natural("gamma", Driver::Energy, 0.5)],
     pairs: &["curve", "grain", "vignette"],
     wgsl: r"
@@ -71,6 +72,7 @@ pub const WHITE_BALANCE: Pass = Pass {
             (0.4, 0.02),
         ),
     ],
+    shown: &[("warmth", 0.5)],
     natural: &[
         natural("warmth", Driver::Part, 0.7),
         natural("tint", Driver::Bass, 0.5),
@@ -105,6 +107,7 @@ pub const SATURATION: Pass = Pass {
         knob("saturation", "0 grey, 1 as it is, 2 twice as vivid", (0.0, 2.0, 1.0), Unit::Share, (0.6, 0.05)),
         knob("vibrance", "the dull colours more vivid (+) or duller (-), the vivid ones kept", (-1.0, 1.0, 0.0), Unit::Share, (0.6, 0.05)),
     ],
+    shown: &[("saturation", 1.4)],
     natural: &[natural("saturation", Driver::Chorus, 0.6), natural("vibrance", Driver::Vocals, 0.7)],
     pairs: &["curve", "duotone"],
     wgsl: r"
@@ -308,6 +311,7 @@ pub const CURVE: Pass = Pass {
             (0.4, 0.08),
         ),
     ],
+    shown: &[("contrast", 0.4)],
     natural: &[
         natural("contrast", Driver::Kick, 0.7),
         natural("fade", Driver::Quiet, 0.6),

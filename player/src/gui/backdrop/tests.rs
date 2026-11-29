@@ -468,6 +468,58 @@ fn the_shader_tab_shows_the_story_else_the_cover_else_a_picture() {
     assert!(!wanted(Screen::Main, Side::Karaoke, true));
 }
 
+/// The Shader tab with nothing queued: its look moves with the made-up
+/// song, on a clock of its own running a frame's time each frame (whatever
+/// the position says), its beat pulsing and its choruses coming, the
+/// frames kept coming for it; left, it is let go and nothing moves by
+/// itself. A song queued (analysed or not) is heard instead, and nowhere
+/// but on the tab is the made-up song.
+#[test]
+fn the_shader_tab_without_a_song_moves_its_look_with_a_made_up_beat() {
+    use crate::core::shader_tab::made_up_beat;
+    use crate::core::{Screen, Side};
+    use jodel_looks::Driver;
+    let tab = shown_on(Screen::Main, Side::Shader, false);
+    assert!(made_up_beat(&tab));
+    let mut queued = shown_on(Screen::Main, Side::Shader, false);
+    queued.queue.paths.push("/music/a song.flac".into());
+    assert!(!made_up_beat(&queued), "a song queued, not analysed yet");
+    assert!(!made_up_beat(&shown_on(
+        Screen::Karaoke,
+        Side::Browser,
+        true
+    )));
+    let mut looks = song_look::Looks::default();
+    let (mut times, mut beats, mut chorus) = (Vec::new(), Vec::new(), 0.0f32);
+    for _ in 0..(40.0 / DT) as usize {
+        let heard = looks.hear(&tab, (None, true), (3.0, DT));
+        let cue = looks
+            .cue(&tab, (None, song_look::Under::BuiltIn, &heard), DT, WINDOW)
+            .expect("the tab's look");
+        assert!(
+            cue.curves.is_some(),
+            "the made-up song's curves, for the strength too"
+        );
+        times.push(cue.t);
+        beats.push(cue.signals.get(Driver::Beat));
+        chorus = chorus.max(cue.signals.get(Driver::Chorus));
+        assert!(looks.made_up());
+    }
+    assert!(
+        times
+            .windows(2)
+            .all(|w| (w[1] - w[0] - f64::from(DT)).abs() < 1e-6),
+        "a frame's time each frame"
+    );
+    let (least, most) = beats
+        .iter()
+        .fold((1.0f32, 0.0f32), |(l, m), &b| (l.min(b), m.max(b)));
+    assert!(least < 0.05 && most > 0.8, "{least} {most}");
+    assert!(chorus > 0.9, "{chorus}");
+    looks.left();
+    assert!(!looks.made_up(), "let go");
+}
+
 /// The scene is graded as the frame's cue says (the theme in force then):
 /// another grade is the next frame's, whole.
 #[test]

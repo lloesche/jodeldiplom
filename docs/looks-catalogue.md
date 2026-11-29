@@ -252,7 +252,7 @@ gate weave: the whole frame drifting a little, as film does in an old projector.
 
 | knob | range | default | unit | music's swing | what it does |
 |---|---|---|---|---|---|
-| `amount` | 0 to 1 | 0.4 | share | 0.6 | how far it drifts (up to 2.5 pixels) |
+| `amount` | 0 to 1 | 0.4 | share | 0.6 | how far it drifts (up to 6 pixels) |
 | `speed` | 0.2 to 3 | 1 | share | 0.5 | how fast it drifts |
 
 Moved by itself: `amount` by `bass_note` (0.9).

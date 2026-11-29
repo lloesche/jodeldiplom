@@ -6,6 +6,8 @@
 //! The preview tool plays it without a song; the tests hold the guards
 //! over its curves. The same tempo and length, the same song.
 
+use std::sync::{Arc, OnceLock};
+
 use jodel_rhythm::stems::Stem;
 use jodel_rhythm::waveform::{Lane, Waveform, FPS};
 use jodel_rhythm::{Analysis, Region};
@@ -146,11 +148,21 @@ impl Song {
     }
 }
 
-/// The drivers of a made-up song at 120 a minute, `t` seconds in (the
-/// song two minutes long, round again after).
+/// How long the made-up song is ([`curves`]), seconds: two minutes.
+pub const LENGTH: f64 = 120.0;
+/// Its tempo, beats a minute.
+pub const BPM: f64 = 120.0;
+
+/// The made-up song's curves, made once: [`LENGTH`] long at [`BPM`]. What
+/// the Shader tab moves a look with where there is no song, and what the
+/// tests hold the looks to.
+pub fn curves() -> &'static Arc<Curves> {
+    static CURVES: OnceLock<Arc<Curves>> = OnceLock::new();
+    CURVES.get_or_init(|| Arc::new(Song::new(LENGTH, BPM).curves()))
+}
+
+/// The made-up song's drivers ([`curves`]) `t` seconds in (round again
+/// after its end).
 pub fn signals_at(t: f64) -> Signals {
-    use std::sync::OnceLock;
-    static CURVES: OnceLock<Curves> = OnceLock::new();
-    let c = CURVES.get_or_init(|| Song::new(120.0, 120.0).curves());
-    c.at(t.rem_euclid(120.0))
+    curves().at(t.rem_euclid(LENGTH))
 }

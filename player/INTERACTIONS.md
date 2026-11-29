@@ -1678,10 +1678,17 @@ really found, as its workers tell it: never a progress they did not tell.
   echoes pass a
   soft knee, never piling up to white. Every preset and every pass keeps
   every guard through a whole song, frame by frame; every preset over
-  real songs' curves too, where the machine keeps them. The stage's text
+  real songs' curves too, where the machine keeps them. Every preset and
+  every pass is seen doing its thing as the tab draws it with nothing
+  queued (a pass alone at its defaults, or at the knobs it is shown at
+  where those would show next to nothing), at the strength the guards
+  give it, over a synthetic textured picture: its frames change the picture by 0.02
+  on average, or a fiftieth of its pixels by a tenth, or move by 0.01 from
+  frame to frame. The stage's text
   (the lines set in the middle, the count-in, the score's) is outlined
   dark as the lyrics are, so it reads over any look.
   - `every_look_keeps_the_guards_over_a_whole_song` (looks)
+  - `every_look_visibly_changes_the_picture_under_the_made_up_song` (looks)
   - `every_preset_keeps_the_guards_over_real_songs`
   - `a_strength_is_kept_only_for_the_look_it_was_found_for` (`gui::backdrop::song_look`)
   - `the_strength_drawn_eases_to_the_one_found` (`gui::backdrop::song_look`)
@@ -1711,9 +1718,13 @@ really found, as its workers tell it: never a progress they did not tell.
   frame draws it, moves on by a frame's time each frame (no step where
   the position is told, every 100 ms of frames played) and stays within
   two frames of the song the device plays, at 60 and at 120 frames a
-  second.
+  second. With nothing queued, the Shader tab's look moves with a made-up song
+  at 120 a minute (its beat, its stems, its choruses) on a clock of its
+  own, running a frame's time each frame; its strength is found over that
+  song, and the frames keep coming while it moves.
   - `the_looks_land_on_the_heard_beats_across_a_seek_and_a_pause`,
     `the_song_s_time_as_drawn_moves_by_the_frame_with_the_device`
+  - `the_shader_tab_without_a_song_moves_its_look_with_a_made_up_beat` (`backdrop`)
   - `a_pulse_peaks_on_its_moment` (looks)
   - `the_same_time_reads_the_same` (looks)
   - `the_curves_find_what_the_song_has` (looks)

@@ -262,6 +262,9 @@ pub struct Visualiser {
     phrase: Option<f64>,
     /// The look as it is drawn: what it was made safe from, its curves.
     looks: song_look::Looks,
+    /// What was under the look in the last frame (its strength found over
+    /// it made small: [`song_look::Under::of`]).
+    under: song_look::Under,
     /// The song's story as shown (while it shows), cut on its analysis.
     showing: Option<Arc<scenes::Showing>>,
     /// The ground of the song waited for's cover, while it shows
@@ -275,18 +278,21 @@ pub struct Visualiser {
 impl Visualiser {
     /// Whether its frames change by themselves (music or not): what the
     /// music lit still settling under a story's scenes, the look's
-    /// strength being found or eased to, or the fade from a cover under
-    /// way. While paused, the frames go on until it is still.
+    /// strength being found or eased to, the look moving with the made-up
+    /// song (the Shader tab with nothing queued), or the fade from a cover
+    /// under way. While paused, the frames go on until it is still.
     pub fn moving(&self) -> bool {
         self.looks.settling()
+            || self.looks.made_up()
             || self.fade.is_some()
             || self.showing.is_some() && !self.feel.settled()
     }
 
-    /// The song's picture `art` made small, as the look's strength is
-    /// found over it ([`song_look::Looks::picture`]).
+    /// What is under the look made small, as its strength is found over it
+    /// ([`song_look::Looks::picture`]): what was under it in the last
+    /// frame, the cover `art`, the built-in picture or grey.
     pub fn picture(&mut self, art: Option<&Art>) -> Arc<jodel_looks::render::Image> {
-        self.looks.picture(art)
+        self.looks.picture(art, self.under)
     }
 
     /// The frame for `app` at `heard` seconds into the `song` heard (none:
@@ -317,7 +323,8 @@ impl Visualiser {
         let playing = state.playing.state == PlayState::Playing;
         // The look reads the song where it is, playing or not; the effects
         // move by the same drivers.
-        let song_heard = self.looks.hear(state, song, heard);
+        let made_up = crate::core::shader_tab::made_up_beat(state);
+        let song_heard = self.looks.hear(state, (song, made_up), (heard, dt));
         let signals = song_heard.signals;
         // The story where it shows, cut on its bars again where it or the
         // analysis is new; else the cover (on the Shader tab sharp, else
@@ -333,8 +340,9 @@ impl Visualiser {
         };
         let covers = (app.art(), app.awaited_art());
         let shows = Shows::of(state, scenes, self.showing.clone(), covers);
+        self.under = song_look::Under::of(shows.source(), app.art());
         let look = if shows.looked_over() {
-            (self.looks).cue(state, (app.art(), &song_heard), (heard, dt), window)
+            (self.looks).cue(state, (app.art(), self.under, &song_heard), dt, window)
         } else {
             None
         };
@@ -389,7 +397,7 @@ impl Visualiser {
     /// going dark over the first half, then what shows now coming up from
     /// black.
     pub fn step(&mut self, cue: &Cue, window: (u32, u32), dt: f32) -> BackdropFrame {
-        let dt = dt.clamp(0.0, 0.1);
+        let dt = dt.clamp(0.0, song_look::LONGEST_STEP);
         let story = match &cue.shows {
             Shows::Story(story) => story.as_ref(),
             Shows::Blur(_) | Shows::Still(_) | Shows::Waiting(_) => None,

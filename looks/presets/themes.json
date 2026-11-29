@@ -14,15 +14,16 @@
     {
      "pass": "glow",
      "knobs": {
-      "amount": 0.35,
+      "amount": 0.6,
       "hue": 0.95,
+      "threshold": 0.55,
       "tint": 0.4
      }
     },
     {
      "pass": "bokeh",
      "knobs": {
-      "amount": 0.35,
+      "amount": 0.8,
       "hue": 0.95
      }
     }

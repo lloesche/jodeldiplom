@@ -47,6 +47,7 @@ pub const KUWAHARA: Pass = Pass {
         knob("radius", "the brush's size", (2.0, 10.0, 4.0), Unit::Px, (3.0, 0.02)),
         knob("amount", "how much of the painting over the picture", (0.0, 1.0, 1.0), Unit::Share, (0.3, 0.02)),
     ],
+    shown: &[("radius", 10.0)],
     cost: 4.0,
     natural: &[natural("radius", Driver::Bass, 0.8)],
     pairs: &["canvas", "oil_paint", "saturation"],

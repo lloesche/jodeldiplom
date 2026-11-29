@@ -57,7 +57,7 @@ fn god_rays(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
         acc = acc + (tap - 0.62).max(0.0) * w;
         w *= 0.93;
     }
-    c + acc * (k[0] * 0.35) * v3(1.0, 0.92, 0.75)
+    add_light(c, acc * (k[0] * 0.35) * v3(1.0, 0.92, 0.75))
 }
 
 /// Rays of light from a bright point.
@@ -87,7 +87,7 @@ fn look_god_rays(uv: vec2<f32>) -> vec3<f32> {
         acc = acc + max(tap - vec3<f32>(0.62), vec3<f32>(0.0)) * w;
         w = w * 0.93;
     }
-    return c + acc * (lk_k(0u) * 0.35) * vec3<f32>(1.0, 0.92, 0.75);
+    return lk_add_light(c, acc * (lk_k(0u) * 0.35) * vec3<f32>(1.0, 0.92, 0.75));
 }
 ",
     cpu: god_rays,
@@ -213,7 +213,7 @@ fn snow(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let mut acc = 0.0;
     for l in 0..3u32 {
         let (local, h, on, near) = fall(u, uv, (60.0, -0.25 * k[3], k[2]), l, k[0] * 0.6);
-        let r = (1.0 + 1.5 * h) * k[1] * near.sqrt() * 2.0;
+        let r = (1.0 + 1.5 * h) * k[1] * near.sqrt() * 3.0;
         let flake = 1.0 - smoothstep(r * 0.3, r, local.length());
         acc += flake * on * (0.5 + 0.5 * near);
     }
@@ -227,7 +227,7 @@ pub const SNOW: Pass = Pass {
     about: "snow falling softly in layers, near flakes bigger, drifting with the wind (Christmas, winter, cosy songs, Schlager)",
     knobs: &[
         knob("amount", "how heavy the snow", (0.0, 1.0, 0.5), Unit::Share, (0.5, 0.08)),
-        knob("size", "the flakes' size", (0.5, 3.0, 1.0), Unit::Share, (0.5, 0.05)),
+        knob("size", "the flakes' size", (0.5, 3.0, 1.0), Unit::Share, (0.5, 0.1)),
         knob("wind", "blowing left (-) or right (+)", (-1.0, 1.0, 0.2), Unit::Share, (0.5, 0.0)),
         knob("speed", "how fast it falls", (0.3, 2.0, 1.0), Unit::Share, (0.3, 0.0)),
     ],
@@ -242,7 +242,7 @@ fn look_snow(uv: vec2<f32>) -> vec3<f32> {
     for (var l = 0u; l < 3u; l = l + 1u) {
         let f = lk_fall(uv, 60.0, -0.25 * lk_k(3u), lk_k(2u), l, lk_k(0u) * 0.6);
         let near = 1.0 / (1.0 + 0.6 * f32(l));
-        let r = (1.0 + 1.5 * f.z) * lk_k(1u) * sqrt(near) * 2.0;
+        let r = (1.0 + 1.5 * f.z) * lk_k(1u) * sqrt(near) * 3.0;
         let flake = 1.0 - smoothstep(r * 0.3, r, length(f.xy));
         acc = acc + flake * f.w * (0.5 + 0.5 * near);
     }
@@ -260,8 +260,8 @@ fn petals(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
         let (local, h, on, near) = fall(u, uv, (110.0, -0.18, k[3]), l, k[0] * 0.5);
         let spin = u.time[0] * (0.8 + h) + h * 9.0;
         let q = turn(local, spin);
-        let a = 7.0 * k[2] * near.sqrt() * (0.6 + 0.4 * spin.cos().abs());
-        let b = 4.0 * k[2] * near.sqrt();
+        let a = 11.0 * k[2] * near.sqrt() * (0.6 + 0.4 * spin.cos().abs());
+        let b = 6.0 * k[2] * near.sqrt();
         let d = (q / v2(a, b)).length();
         let leaf = (1.0 - smoothstep(0.8, 1.0, d)) * on;
         let pink = v3(1.0, 0.72, 0.82) * (0.9 + 0.1 * h);
@@ -283,6 +283,7 @@ pub const PETALS: Pass = Pass {
         knob("size", "their size", (0.5, 3.0, 1.0), Unit::Share, (0.4, 0.05)),
         knob("wind", "blowing left (-) or right (+)", (-1.0, 1.0, 0.3), Unit::Share, (0.5, 0.0)),
     ],
+    shown: &[("amount", 0.8), ("size", 1.6)],
     cost: 1.2,
     relief: 0.5,
     natural: &[natural("amount", Driver::Chorus, 0.7), natural("wind", Driver::Other, 0.6)],
@@ -296,8 +297,8 @@ fn look_petals(uv: vec2<f32>) -> vec3<f32> {
         let h = f.z;
         let spin = u.time.x * (0.8 + h) + h * 9.0;
         let q = lk_turn(f.xy, spin);
-        let a = 7.0 * lk_k(2u) * sqrt(near) * (0.6 + 0.4 * abs(cos(spin)));
-        let b = 4.0 * lk_k(2u) * sqrt(near);
+        let a = 11.0 * lk_k(2u) * sqrt(near) * (0.6 + 0.4 * abs(cos(spin)));
+        let b = 6.0 * lk_k(2u) * sqrt(near);
         let d = length(q / vec2<f32>(a, b));
         let leaf = (1.0 - smoothstep(0.8, 1.0, d)) * f.w;
         let pink = vec3<f32>(1.0, 0.72, 0.82) * (0.9 + 0.1 * h);
@@ -318,11 +319,11 @@ fn dust(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let mut acc = 0.0;
     for l in 0..2u32 {
         let (local, h, on, near) = fall(u, uv, (50.0, 0.02, 0.1), l, k[0] * 0.5);
-        let r = (0.8 + 1.4 * h) * k[1] * near.sqrt();
+        let r = (1.5 + 2.5 * h) * k[1] * near.sqrt();
         acc += (1.0 - smoothstep(0.0, r, local.length())) * on;
     }
     let lit = 0.3 + 1.2 * luma(c) * k[2] + (1.0 - k[2]) * 0.4;
-    c + v3(1.0, 0.92, 0.78) * (acc * 0.7 * lit)
+    add_light(c, v3(1.0, 0.92, 0.78) * (acc * 0.7 * lit))
 }
 
 /// Dust motes floating in the light.
@@ -335,6 +336,7 @@ pub const DUST: Pass = Pass {
         knob("size", "their size", (0.5, 3.0, 1.0), Unit::Share, (0.6, 0.02)),
         knob("lit", "everywhere alike (0) to glinting only in the light (1)", (0.0, 1.0, 0.6), Unit::Share, (0.0, 0.02)),
     ],
+    shown: &[("amount", 0.9), ("size", 2.5)],
     cost: 1.0,
     relief: 0.5,
     natural: &[natural("amount", Driver::Other, 0.7), natural("size", Driver::Bass, 0.5)],
@@ -346,11 +348,11 @@ fn look_dust(uv: vec2<f32>) -> vec3<f32> {
     for (var l = 0u; l < 2u; l = l + 1u) {
         let f = lk_fall(uv, 50.0, 0.02, 0.1, l, lk_k(0u) * 0.5);
         let near = 1.0 / (1.0 + 0.6 * f32(l));
-        let r = (0.8 + 1.4 * f.z) * lk_k(1u) * sqrt(near);
+        let r = (1.5 + 2.5 * f.z) * lk_k(1u) * sqrt(near);
         acc = acc + (1.0 - smoothstep(0.0, r, length(f.xy))) * f.w;
     }
     let lit = 0.3 + 1.2 * lk_luma(c) * lk_k(2u) + (1.0 - lk_k(2u)) * 0.4;
-    return c + vec3<f32>(1.0, 0.92, 0.78) * (acc * 0.7 * lit);
+    return lk_add_light(c, vec3<f32>(1.0, 0.92, 0.78) * (acc * 0.7 * lit));
 }
 ",
     cpu: dust,
@@ -362,7 +364,7 @@ fn heat_haze(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let p = u.px1080(uv) / k[1];
     let n = vnoise(v2(p.x / 40.0, p.y / 25.0 + u.time[0] * 1.5), 221) - 0.5;
     let w = mix(1.0, uv.y, k[2]);
-    s.src(uv + v2(n * 0.4, n) * (k[0] * 4.0 * u.scale() * w) * u.px())
+    s.src(uv + v2(n * 0.4, n) * (k[0] * 16.0 * u.scale() * w) * u.px())
 }
 
 /// Heat shimmering.
@@ -375,6 +377,7 @@ pub const HEAT_HAZE: Pass = Pass {
         knob("scale", "the ripples' size", (0.5, 3.0, 1.0), Unit::Share, (0.3, 0.0)),
         knob("ground", "everywhere (0) to near the ground (1)", (0.0, 1.0, 0.6), Unit::Share, (0.0, 0.0)),
     ],
+    shown: &[("amount", 1.0), ("ground", 0.0)],
     natural: &[natural("amount", Driver::Energy, 0.7)],
     pairs: &["haze", "white_balance", "grain"],
     wgsl: r"
@@ -382,7 +385,7 @@ fn look_heat_haze(uv: vec2<f32>) -> vec3<f32> {
     let p = lk_px1080(uv) / lk_k(1u);
     let n = lk_vnoise(vec2<f32>(p.x / 40.0, p.y / 25.0 + u.time.x * 1.5), 221u) - 0.5;
     let w = mix(1.0, uv.y, lk_k(2u));
-    return lk_src(uv + vec2<f32>(n * 0.4, n) * (lk_k(0u) * 4.0 * lk_scale() * w) * u.size.zw);
+    return lk_src(uv + vec2<f32>(n * 0.4, n) * (lk_k(0u) * 16.0 * lk_scale() * w) * u.size.zw);
 }
 ",
     cpu: heat_haze,
@@ -546,14 +549,14 @@ fn starfield(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let on = step(hash2(x, y, 251), k[0] * 0.5);
     let at = cv + v2(0.2 + 0.6 * hash2(x, y, 252), 0.2 + 0.6 * hash2(x, y, 253));
     let h = hash2(x, y, 254);
-    let r = (0.6 + 1.2 * hash2(x, y, 255)) * k[2];
+    let r = (1.2 + 2.4 * hash2(x, y, 255)) * k[2];
     let tw = mix(
         1.0,
         0.6 + 0.4 * (u.time[0] * (1.5 + 2.0 * h) + h * TAU).sin(),
         k[1],
     );
     let d = (p - at).length() * 28.0;
-    let star = (1.0 - smoothstep(0.0, r, d)) * on * tw * (0.5 + 0.5 * h);
+    let star = (1.0 - smoothstep(0.0, r, d)) * on * tw * (0.7 + 0.3 * h);
     let dark = 1.0 - smoothstep(0.15, 0.45, luma(c));
     c + v3(0.9, 0.93, 1.0) * (star * dark)
 }
@@ -568,6 +571,7 @@ pub const STARFIELD: Pass = Pass {
         knob("twinkle", "how much they twinkle (slowly)", (0.0, 1.0, 0.5), Unit::Share, (0.4, 0.01)),
         knob("size", "their size", (0.5, 3.0, 1.0), Unit::Share, (0.6, 0.02)),
     ],
+    shown: &[("amount", 1.0), ("size", 3.0)],
     relief: 0.5,
     natural: &[natural("twinkle", Driver::High, 0.8), natural("size", Driver::Bass, 0.5)],
     pairs: &["aurora", "glow", "night_vision"],
@@ -581,10 +585,10 @@ fn look_starfield(uv: vec2<f32>) -> vec3<f32> {
     let on = step(lk_hash2(x, y, 251u), lk_k(0u) * 0.5);
     let at = cv + vec2<f32>(0.2 + 0.6 * lk_hash2(x, y, 252u), 0.2 + 0.6 * lk_hash2(x, y, 253u));
     let h = lk_hash2(x, y, 254u);
-    let r = (0.6 + 1.2 * lk_hash2(x, y, 255u)) * lk_k(2u);
+    let r = (1.2 + 2.4 * lk_hash2(x, y, 255u)) * lk_k(2u);
     let tw = mix(1.0, 0.6 + 0.4 * sin(u.time.x * (1.5 + 2.0 * h) + h * LK_TAU), lk_k(1u));
     let d = length(p - at) * 28.0;
-    let star = (1.0 - smoothstep(0.0, r, d)) * on * tw * (0.5 + 0.5 * h);
+    let star = (1.0 - smoothstep(0.0, r, d)) * on * tw * (0.7 + 0.3 * h);
     let dark = 1.0 - smoothstep(0.15, 0.45, lk_luma(c));
     return c + vec3<f32>(0.9, 0.93, 1.0) * (star * dark);
 }
@@ -624,6 +628,7 @@ pub const LENS_FLARE: Pass = Pass {
         knob("y", "the light's place down", (0.0, 1.0, 0.25), Unit::Share, (0.1, 0.0)),
         knob("hue", "its colour", (0.0, 1.0, 0.08), Unit::Turns, (0.1, 0.0)),
     ],
+    shown: &[("amount", 0.8)],
     natural: &[natural("amount", Driver::Downbeat, 0.7)],
     pairs: &["light_leak", "god_rays", "glow"],
     wgsl: r"
@@ -674,6 +679,7 @@ pub const TILT_SHIFT: Pass = Pass {
         knob("band", "how tall the sharp band", (0.05, 0.6, 0.2), Unit::Share, (0.1, 0.0)),
         knob("blur", "how blurred the rest", (0.0, 1.0, 0.6), Unit::Share, (0.4, 0.02)),
     ],
+    shown: &[("blur", 1.0), ("band", 0.1)],
     cost: 2.5,
     natural: &[natural("blur", Driver::Bass, 0.6), natural("focus", Driver::Vocals, 0.4)],
     pairs: &["saturation", "curve"],
@@ -702,8 +708,8 @@ fn confetti(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
         let spin = u.time[0] * (2.0 + 3.0 * h) + h * 11.0;
         let q = turn(local, spin);
         let size = k[1] * near.sqrt();
-        let w = 4.0 * size;
-        let hgt = 2.0 * size * (spin * 1.3).cos().abs() + 0.5;
+        let w = 8.0 * size;
+        let hgt = 4.0 * size * (spin * 1.3).cos().abs() + 1.0;
         let inside = (1.0 - smoothstep(w - 0.7, w + 0.7, q.x.abs()))
             * (1.0 - smoothstep(hgt - 0.7, hgt + 0.7, q.y.abs()));
         let col = hsv(fract(h * 7.0), 0.8, 1.0);
@@ -719,9 +725,10 @@ pub const CONFETTI: Pass = Pass {
     about: "confetti fluttering down in every colour, thicker in the choruses (party, celebrations, disco, Schlager, weddings)",
     knobs: &[
         knob("amount", "how much confetti", (0.0, 1.0, 0.4), Unit::Share, (0.5, 0.04)),
-        knob("size", "the pieces' size", (0.5, 3.0, 1.0), Unit::Share, (0.4, 0.03)),
+        knob("size", "the pieces' size", (0.5, 3.0, 1.0), Unit::Share, (0.4, 0.06)),
         knob("wind", "blowing left (-) or right (+)", (-1.0, 1.0, 0.2), Unit::Share, (0.4, 0.0)),
     ],
+    shown: &[("amount", 0.6)],
     cost: 1.3,
     relief: 0.5,
     natural: &[natural("amount", Driver::Chorus, 0.7), natural("wind", Driver::Bass, 0.5)],
@@ -736,8 +743,8 @@ fn look_confetti(uv: vec2<f32>) -> vec3<f32> {
         let spin = u.time.x * (2.0 + 3.0 * h) + h * 11.0;
         let q = lk_turn(f.xy, spin);
         let size = lk_k(1u) * sqrt(near);
-        let w = 4.0 * size;
-        let hgt = 2.0 * size * abs(cos(spin * 1.3)) + 0.5;
+        let w = 8.0 * size;
+        let hgt = 4.0 * size * abs(cos(spin * 1.3)) + 1.0;
         let inside = (1.0 - smoothstep(w - 0.7, w + 0.7, abs(q.x))) * (1.0 - smoothstep(hgt - 0.7, hgt + 0.7, abs(q.y)));
         let col = lk_hsv(fract(h * 7.0), 0.8, 1.0);
         o = mix(o, col, inside * f.w);

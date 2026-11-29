@@ -439,6 +439,7 @@ pub const CHROMATIC: Pass = Pass {
         knob("radial", "the same way everywhere (0) to out from the middle (1)", (0.0, 1.0, 1.0), Unit::Share, (0.0, 0.0)),
         knob("angle", "the way they split, when not out from the middle", (0.0, 1.0, 0.0), Unit::Turns, (0.2, 0.0)),
     ],
+    shown: &[("amount", 0.8)],
     natural: &[natural("amount", Driver::Kick, 0.9)],
     pairs: &["glitch", "hue", "liquid"],
     wgsl: r"

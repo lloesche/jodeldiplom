@@ -133,7 +133,10 @@ Held whatever a look asks (`Look::check`, `jodel_looks::guard`):
   picture. The feedback cannot run away: what it carries
   over loses light every second and passes a soft knee (rising ever more
   slowly toward 0.7, never to white), and the drawn shapes (scope, rings,
-  bars, sparks) add their light as a screen does, never past white.
+  bars, sparks) and the light passes (glow, halation, god rays, dust) add their
+  light as a screen does, never past white: a glow over a bright picture
+  lightens it without washing it out (added plainly, it clipped the
+  highlights and the guard drew the whole look at nothing).
 - **All the stage's text.** The stage's text (the count-in, the song's
   title and artist, the lines set in the middle, the score's) has the
   lyrics' dark outline too, look or none.
@@ -235,10 +238,14 @@ for the music, not for a people's flags or faiths).
 The seventh tab: the playing song drawn as Karaoke mode draws it (its
 story's scenes wherever it has them, the game on or off; else its cover
 sharp and still; else a built-in picture, never the dark ground), through the tab's
-look, moved by the song as in the game (nothing playing: still). On the
+look, moved by the song as in the game (a song paused: still; nothing
+queued: a made-up one at 120 a minute, its beat, stems and choruses, on
+a clock of its own, so every look is seen moving). On the
 left a browser of every look: the presets by
-family, then every pass as a look of its own under its pass family
-(`/` searches them all, `↑` `↓` steps through them);
+family, then every pass as a look of its own under its pass family (at
+its defaults, or where those would show next to nothing alone, at knobs
+that show what it does: `presets::pass_families`;
+`/` searches them all, `↑` `↓` steps through them);
 the stack in the middle: its passes (selected by a click or `[` `]`, moved
 by `,` `.`, taken out by `del`, added from the list under them), the
 selected pass's knobs on sliders with their ranges and meanings, and

@@ -69,7 +69,7 @@ fn halation(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let c = s.src(uv);
     let acc = ring_light(u, s, uv, k[1] * u.scale(), 0.55);
     let tint = mix3(v3(1.0, 0.5, 0.35), v3(1.0, 0.28, 0.12), k[2]);
-    c + acc * tint * (k[0] * 2.2)
+    add_light(c, acc * tint * (k[0] * 3.5))
 }
 
 /// Halation: red light bleeding round the bright parts.
@@ -100,6 +100,7 @@ pub const HALATION: Pass = Pass {
             (0.2, 0.0),
         ),
     ],
+    shown: &[("amount", 0.9), ("radius", 20.0)],
     cost: 3.0,
     natural: &[
         natural("amount", Driver::Bass, 0.8),
@@ -111,7 +112,7 @@ fn look_halation(uv: vec2<f32>) -> vec3<f32> {
     let c = lk_src(uv);
     let acc = lk_ring_light(uv, lk_k(1u) * lk_scale(), 0.55);
     let tint = mix(vec3<f32>(1.0, 0.5, 0.35), vec3<f32>(1.0, 0.28, 0.12), lk_k(2u));
-    return c + acc * tint * (lk_k(0u) * 2.2);
+    return lk_add_light(c, acc * tint * (lk_k(0u) * 3.5));
 }
 ",
     cpu: halation,
@@ -123,7 +124,7 @@ fn glow(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let c = s.src(uv);
     let acc = ring_light(u, s, uv, k[2] * u.scale(), k[1]);
     let tint = mix3(s3(1.0), hsv(k[3], 0.6, 1.0), k[4]);
-    c + acc * tint * (k[0] * 2.5)
+    add_light(c, acc * tint * (k[0] * 3.5))
 }
 
 /// Bloom: the bright parts glowing, tinted.
@@ -168,6 +169,7 @@ pub const GLOW: Pass = Pass {
             (0.2, 0.0),
         ),
     ],
+    shown: &[("amount", 0.9), ("threshold", 0.5)],
     cost: 3.0,
     natural: &[
         natural("amount", Driver::Vocals, 0.8),
@@ -179,7 +181,7 @@ fn look_glow(uv: vec2<f32>) -> vec3<f32> {
     let c = lk_src(uv);
     let acc = lk_ring_light(uv, lk_k(2u) * lk_scale(), lk_k(1u));
     let tint = mix(vec3<f32>(1.0), lk_hsv(lk_k(3u), 0.6, 1.0), lk_k(4u));
-    return c + acc * tint * (lk_k(0u) * 2.5);
+    return lk_add_light(c, acc * tint * (lk_k(0u) * 3.5));
 }
 ",
     cpu: glow,
@@ -209,6 +211,7 @@ pub const DIFFUSION: Pass = Pass {
         knob("amount", "how soft", (0.0, 1.0, 0.4), Unit::Share, (0.4, 0.08)),
         knob("radius", "how far the softness reaches", (2.0, 30.0, 8.0), Unit::Px, (8.0, 0.02)),
     ],
+    shown: &[("amount", 0.7)],
     cost: 2.5,
     natural: &[natural("amount", Driver::Vocals, 0.7), natural("radius", Driver::Bass, 0.5)],
     pairs: &["glow", "curve", "grain"],
@@ -233,7 +236,7 @@ fn look_diffusion(uv: vec2<f32>) -> vec3<f32> {
 fn gate_weave(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let k = &u.k;
     let t = u.time[0] * k[1];
-    let w = k[0] * 2.5 * u.scale();
+    let w = k[0] * 6.0 * u.scale();
     let off = v2(
         (vnoise(v2(t, 1.7), 11) - 0.5) * 2.0 * w,
         (vnoise(v2(t, 5.3), 13) - 0.5) * 1.2 * w,
@@ -249,7 +252,7 @@ pub const GATE_WEAVE: Pass = Pass {
     knobs: &[
         knob(
             "amount",
-            "how far it drifts (up to 2.5 pixels)",
+            "how far it drifts (up to 6 pixels)",
             (0.0, 1.0, 0.4),
             Unit::Share,
             (0.6, 0.0),
@@ -262,12 +265,13 @@ pub const GATE_WEAVE: Pass = Pass {
             (0.5, 0.0),
         ),
     ],
+    shown: &[("amount", 1.0), ("speed", 3.0)],
     natural: &[natural("amount", Driver::BassNote, 0.9)],
     pairs: &["grain", "film_damage", "sepia"],
     wgsl: r"
 fn look_gate_weave(uv: vec2<f32>) -> vec3<f32> {
     let t = u.time.x * lk_k(1u);
-    let w = lk_k(0u) * 2.5 * lk_scale();
+    let w = lk_k(0u) * 6.0 * lk_scale();
     let off = vec2<f32>((lk_vnoise(vec2<f32>(t, 1.7), 11u) - 0.5) * 2.0 * w, (lk_vnoise(vec2<f32>(t, 5.3), 13u) - 0.5) * 1.2 * w);
     return lk_src(uv + off * u.size.zw);
 }
@@ -457,13 +461,13 @@ fn film_damage(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
             hash2(cell(cellv.x), cell(cellv.y), f + 2),
         ))
         * 36.0;
-    let r = 0.6 + 2.2 * hash2(cell(cellv.x), cell(cellv.y), f + 3);
-    let speck = (1.0 - smoothstep(r - 0.7, r + 0.7, (px - at).length())) * step(h, k[0] * 0.06);
+    let r = 1.5 + 4.0 * hash2(cell(cellv.x), cell(cellv.y), f + 3);
+    let speck = (1.0 - smoothstep(r - 0.7, r + 0.7, (px - at).length())) * step(h, k[0] * 0.4);
     let dark = step(0.35, hash2(cell(cellv.x), cell(cellv.y), f + 4));
     let col = (px.x / 140.0).floor();
     let sx = (col + hash2(cell(col), 0, f / 3 + 7)) * 140.0;
-    let line = (1.0 - smoothstep(0.4, 1.2, (px.x - sx).abs()))
-        * step(hash2(cell(col), 1, f / 3 + 7), k[0] * k[1] * 0.08);
+    let line = (1.0 - smoothstep(0.8, 2.0, (px.x - sx).abs()))
+        * step(hash2(cell(col), 1, f / 3 + 7), k[0] * k[1] * 0.3);
     let damage = speck * mix(0.9, -0.9, dark) + line * 0.35;
     (c - s3(damage * (0.5 + 0.5 * k[1]))).clamp(0.0, 1.5)
 }
@@ -489,6 +493,7 @@ pub const FILM_DAMAGE: Pass = Pass {
             (0.3, 0.01),
         ),
     ],
+    shown: &[("amount", 0.8)],
     natural: &[
         natural("amount", Driver::Snare, 0.9),
         natural("age", Driver::Bass, 0.5),
@@ -504,12 +509,12 @@ fn look_film_damage(uv: vec2<f32>) -> vec3<f32> {
     let cy = i32(cv.y);
     let h = lk_hash2(cx, cy, f);
     let at = (cv + vec2<f32>(lk_hash2(cx, cy, f + 1u), lk_hash2(cx, cy, f + 2u))) * 36.0;
-    let r = 0.6 + 2.2 * lk_hash2(cx, cy, f + 3u);
-    let speck = (1.0 - smoothstep(r - 0.7, r + 0.7, length(px - at))) * step(h, lk_k(0u) * 0.06);
+    let r = 1.5 + 4.0 * lk_hash2(cx, cy, f + 3u);
+    let speck = (1.0 - smoothstep(r - 0.7, r + 0.7, length(px - at))) * step(h, lk_k(0u) * 0.4);
     let dark = step(0.35, lk_hash2(cx, cy, f + 4u));
     let col = floor(px.x / 140.0);
     let sx = (col + lk_hash2(i32(col), 0, f / 3u + 7u)) * 140.0;
-    let line = (1.0 - smoothstep(0.4, 1.2, abs(px.x - sx))) * step(lk_hash2(i32(col), 1, f / 3u + 7u), lk_k(0u) * lk_k(1u) * 0.08);
+    let line = (1.0 - smoothstep(0.8, 2.0, abs(px.x - sx))) * step(lk_hash2(i32(col), 1, f / 3u + 7u), lk_k(0u) * lk_k(1u) * 0.3);
     let damage = speck * mix(0.9, -0.9, dark) + line * 0.35;
     return clamp(c - vec3<f32>(damage * (0.5 + 0.5 * lk_k(1u))), vec3<f32>(0.0), vec3<f32>(1.5));
 }
@@ -582,6 +587,7 @@ pub const BOKEH: Pass = Pass {
         knob("hue", "their colour", (0.0, 1.0, 0.1), Unit::Turns, (0.2, 0.0)),
         knob("cover", "the hue (0) or the cover's colour (1)", (0.0, 1.0, 0.0), Unit::Share, (0.0, 0.01)),
     ],
+    shown: &[("amount", 0.8), ("size", 1.4)],
     cost: 1.3,
     relief: 0.5,
     natural: &[natural("size", Driver::Vocals, 0.7), natural("amount", Driver::Chorus, 0.6)],

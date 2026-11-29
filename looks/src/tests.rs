@@ -377,6 +377,116 @@ fn the_lyric_band_stays_readable_under_every_pass() {
     }
 }
 
+/// What a look must do to the picture under it, at the least, to be seen
+/// doing its thing (any one): change it by this much on average (encoded
+/// colour, 0 to 1, each channel's) ...
+const SEEN_MEAN: f32 = 0.02;
+/// ... or change this share of its pixels by more than [`SEEN_STRONG`] (a
+/// drawn shape, a line, particles) ...
+const SEEN_SHARE: f32 = 0.02;
+/// How far a pixel's channel moves to count as changed strongly.
+const SEEN_STRONG: f32 = 0.1;
+/// ... or move this much from one frame to the next, on average, at twelve
+/// frames a second (grain, weave, shimmer).
+const SEEN_MOTION: f32 = 0.01;
+
+/// The mean change of `a` over `b` (encoded, held to 0 to 1), and the
+/// share of pixels changed strongly ([`SEEN_STRONG`]).
+fn change(a: &Image, b: &Image) -> (f32, f32) {
+    let (mut sum, mut strong) = (0.0, 0usize);
+    for (p, q) in a.px.iter().zip(&b.px) {
+        let d = (p.clamp(0.0, 1.0) - q.clamp(0.0, 1.0)).abs();
+        sum += (d.x + d.y + d.z) / 3.0;
+        strong += usize::from(d.x.max(d.y).max(d.z) > SEEN_STRONG);
+    }
+    let n = a.px.len().max(1) as f32;
+    (sum / n, strong as f32 / n)
+}
+
+/// A synthetic picture with texture: the fixture with detail over it,
+/// down to a pixel (a real picture has detail at every size), `w` by `h`:
+/// what moves the picture a pixel or two shows.
+fn textured(w: usize, h: usize) -> Image {
+    let mut img = fixture(w, h);
+    for (i, c) in img.px.iter_mut().enumerate() {
+        let (x, y) = ((i % w) as f32, (i / w) as f32);
+        let pixel = math::hash2(x as i32, y as i32, 9) - 0.5;
+        let fine = math::vnoise(math::v2(x * 0.5, y * 0.5), 7) - 0.5;
+        let coarse = math::vnoise(math::v2(x * 0.125, y * 0.125), 8) - 0.5;
+        let detail = 0.8 * pixel + 0.4 * fine + coarse;
+        *c = (*c * (1.0 + 0.5 * detail)).clamp(0.0, 1.0);
+    }
+    img
+}
+
+/// Every preset, then every pass as a look of its own.
+fn every_look() -> Vec<&'static Look> {
+    (presets::all().iter())
+        .chain(presets::pass_families().iter().flat_map(|f| &f.looks))
+        .collect()
+}
+
+/// The moments of the made-up song ([`demo::curves`]) a look is seen at,
+/// seconds: one in each of its first four sections.
+const MOMENTS: [f64; 4] = [5.1, 21.3, 37.7, 52.4];
+
+/// Every preset and every pass as a look of its own changes a picture
+/// visibly as the Shader tab draws it without a song: over a synthetic
+/// textured picture ([`textured`]), at the strength the guards find for
+/// it over that picture made small (as the tab finds it), moved by the
+/// made-up song (half a second of frames fed back up to each of
+/// [`MOMENTS`]), its frames are seen doing something ([`SEEN_MEAN`],
+/// [`SEEN_SHARE`] or [`SEEN_MOTION`], on average over the moments).
+#[test]
+fn every_look_visibly_changes_the_picture_under_the_made_up_song() {
+    let curves: &Curves = demo::curves();
+    let img = textured(256, 144);
+    let small = img.resized(48, 27);
+    let n = MOMENTS.len() as f32;
+    let faint = presets::each_look(&every_look(), |look| {
+        let c = look.check();
+        let strength = guard::strength(&c, &small, Some(curves));
+        let (mut mean, mut share, mut motion) = (0.0, 0.0, 0.0);
+        for t0 in MOMENTS {
+            let mut prev: Option<Image> = None;
+            for f in 0..6 {
+                let t = t0 + f64::from(f) / 12.0;
+                let m = Moment {
+                    size: (img.w as u32, img.h as u32),
+                    t,
+                    seed: seed(&c.id, ""),
+                    dt: 1.0 / 12.0,
+                    forget: f == 0,
+                    band: Some(BAND),
+                    strength,
+                    ..Moment::MEASURING
+                };
+                let now = render::draw(
+                    &c.frame(&m, &curves.at(t), Some(curves)),
+                    &img,
+                    prev.as_ref(),
+                );
+                if let Some(p) = &prev {
+                    motion += change(&now, p).0 / 5.0 / n;
+                }
+                prev = Some(now);
+            }
+            let (m, s) = prev.map_or((0.0, 0.0), |p| change(&p, &img));
+            (mean, share) = (mean + m / n, share + s / n);
+        }
+        (mean < SEEN_MEAN && share < SEEN_SHARE && motion < SEEN_MOTION)
+            .then(|| {
+                format!(
+                    "{}: mean {mean:.4}, share {share:.4}, motion {motion:.4} at strength {strength}",
+                    look.id
+                )
+            })
+            .into_iter()
+            .collect()
+    });
+    assert!(faint.is_empty(), "{} faint: {faint:#?}", faint.len());
+}
+
 /// Every preset and every pass as a look of its own, drawn through a
 /// whole made-up song frame by frame (twelve a second, small, the frame
 /// before fed back), over a dark picture and a light one: at most three
@@ -394,48 +504,33 @@ fn every_look_keeps_the_guards_over_a_whole_song() {
         ..dark.clone()
     };
     let band = (0.68, 0.86);
-    let mut looks: Vec<&Look> = presets::all().iter().collect();
-    looks.extend(presets::pass_families().iter().flat_map(|f| &f.looks));
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for chunk in looks.chunks(looks.len().div_ceil(6)) {
-            let (failed, curves, dark, light) = (&failed, &curves, &dark, &light);
-            s.spawn(move || {
-                for look in chunk {
-                    let c = look.check();
-                    for (picture, bright) in [(dark, false), (light, true)] {
-                        let was = guard::exposure(&picture.px);
-                        let readable = guard::band_contrast(&picture.px, picture.w, band);
-                        let r = guard::over_song(&c, picture, curves, (12.0, band));
-                        let within = r.clipped
-                            <= guard::CLIPPED.max(was.clipped + guard::CLIPPED_SLACK) + 0.05
-                            && r.mean.0 >= guard::MEAN.0.min(was.mean - guard::MEAN_SLACK) - 0.03
-                            && r.mean.1 <= guard::MEAN.1.max(was.mean + guard::MEAN_SLACK) + 0.03;
-                        // A preset keeps most of its strength over a dark picture;
-                        // over a light one, a bright look is softened.
-                        let preset = presets::family_of(&look.id)
-                            .is_some_and(|f| f.kind != presets::Kind::Pass);
-                        let least = match (preset, bright) {
-                            (true, false) => 0.6,
-                            (true, true) => 0.3,
-                            (false, _) => 0.15,
-                        };
-                        if !(r.finite
-                            && r.flashes <= 3
-                            && within
-                            && r.contrast >= 3.0_f32.min(readable) * 0.9
-                            && r.strength >= least)
-                        {
-                            failed
-                                .lock()
-                                .unwrap()
-                                .push(format!("{} (mean {:.2}): {r:?}", look.id, was.mean));
-                        }
-                    }
-                }
-            });
+    let failed = presets::each_look(&every_look(), |look| {
+        let c = look.check();
+        let mut failed = Vec::new();
+        for (picture, bright) in [(&dark, false), (&light, true)] {
+            let was = guard::exposure(&picture.px);
+            let readable = guard::band_contrast(&picture.px, picture.w, band);
+            let r = guard::over_song(&c, picture, &curves, (12.0, band));
+            let within = guard::exposed_within(&was, r.clipped, r.mean, (0.05, 0.03));
+            // A preset keeps most of its strength over a dark picture;
+            // over a light one, a bright look is softened.
+            let preset =
+                presets::family_of(&look.id).is_some_and(|f| f.kind != presets::Kind::Pass);
+            let least = match (preset, bright) {
+                (true, false) => 0.6,
+                (true, true) => 0.3,
+                (false, _) => 0.15,
+            };
+            if !(r.finite
+                && r.flashes <= 3
+                && within
+                && r.contrast >= 3.0_f32.min(readable) * 0.9
+                && r.strength >= least)
+            {
+                failed.push(format!("{} (mean {:.2}): {r:?}", look.id, was.mean));
+            }
         }
+        failed
     });
-    let failed = failed.into_inner().unwrap();
     assert!(failed.is_empty(), "{} failed: {failed:#?}", failed.len());
 }
