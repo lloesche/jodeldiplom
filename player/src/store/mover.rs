@@ -9,7 +9,19 @@
 //!    there once a move has begun): the old copy is dropped.
 //! 2. Else it is renamed, where both places are on one disk (at once).
 //! 3. Else it is copied to a `.moving` file beside where it goes, made
-//!    durable, renamed to its name, and only then removed where it was.
+//!    durable, checked whole (its length the one it had when opened),
+//!    renamed to its name, and only then removed where it was.
+//!
+//! A model setup has checked (stamped in its store, the data folder's
+//! `models`: [`crate::setup::Carry`]) keeps its stamp: just before it lands
+//! where it goes (renamed, or its whole copy renamed to its name) its stamp
+//! there is noted in the journal (a line `stamp<TAB>store<TAB>stamp`: its
+//! SHA-256, its length and when it was written there, its new path), and
+//! once it has landed the stamp is kept in the store. A noted stamp is
+//! kept only if its file is there as noted, so none is ever kept for a
+//! file not whole where it goes; the journal's noted stamps are kept (where
+//! they landed) and struck when a start goes on with the move, and when a
+//! round of it ends.
 //!
 //! Interrupted at any point (the player quit, the system rebooted), the
 //! next start finds the journal and goes on: nothing is lost (a file is
@@ -37,15 +49,24 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use crate::core::DataMove;
+use crate::setup::Carry;
+use crate::store::dirs::Data;
 use crate::work::outbox::Notify;
 use crate::work::Job;
 
 /// The journal's file, in the settings folder.
 pub const JOURNAL: &str = "moving.txt";
+
+/// The first field of a journal's line noting a stamp.
+const STAMPED: &str = "stamp";
+
+/// Held while the journal is read to be written again: the mover's thread
+/// and the settings page each change it.
+static CHANGING: Mutex<()> = Mutex::new(());
 
 /// The moves known this run (under way, or done): what [`current`] and
 /// [`locate`] go by.
@@ -132,30 +153,79 @@ pub fn remove(path: &Path) -> io::Result<()> {
     result
 }
 
-/// The moves the journal in `settings` holds.
-pub fn journal(settings: &Path) -> Vec<(PathBuf, PathBuf)> {
+/// A line of the journal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Entry {
+    /// A folder to move, and where.
+    Move(PathBuf, PathBuf),
+    /// The stamp of a model about to land where it goes.
+    Stamp(Carry),
+}
+
+impl Entry {
+    fn parse(line: &str) -> Option<Entry> {
+        let (first, rest) = line.split_once('\t')?;
+        if first == STAMPED {
+            let (store, stamp) = rest.split_once('\t')?;
+            return Carry::parse(Path::new(store), stamp).map(Entry::Stamp);
+        }
+        Some(Entry::Move(PathBuf::from(first), PathBuf::from(rest)))
+    }
+
+    fn line(&self) -> String {
+        match self {
+            Entry::Move(from, to) => format!("{}\t{}\n", from.display(), to.display()),
+            Entry::Stamp(carry) => {
+                format!("{STAMPED}\t{}\t{}\n", carry.store().display(), carry.line())
+            }
+        }
+    }
+}
+
+fn entries(settings: &Path) -> Vec<Entry> {
     fs::read_to_string(settings.join(JOURNAL))
         .unwrap_or_default()
         .lines()
-        .filter_map(|l| {
-            let (from, to) = l.split_once('\t')?;
-            Some((PathBuf::from(from), PathBuf::from(to)))
+        .filter_map(Entry::parse)
+        .collect()
+}
+
+fn moves_in(entries: &[Entry]) -> Vec<(PathBuf, PathBuf)> {
+    (entries.iter())
+        .filter_map(|e| match e {
+            Entry::Move(from, to) => Some((from.clone(), to.clone())),
+            Entry::Stamp(_) => None,
         })
         .collect()
 }
 
-fn write_journal(settings: &Path, moves: &[(PathBuf, PathBuf)]) -> io::Result<()> {
+/// The moves the journal in `settings` holds.
+pub fn journal(settings: &Path) -> Vec<(PathBuf, PathBuf)> {
+    moves_in(&entries(settings))
+}
+
+/// Changes the journal in `settings` as `change` does, one change at a
+/// time (written only if it changed): what it holds then.
+fn change_journal(settings: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> io::Result<Vec<Entry>> {
+    let _changing = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+    let was = entries(settings);
+    let mut now = was.clone();
+    change(&mut now);
+    if now != was {
+        write_journal(settings, &now)?;
+    }
+    Ok(now)
+}
+
+fn write_journal(settings: &Path, entries: &[Entry]) -> io::Result<()> {
     let file = settings.join(JOURNAL);
-    if moves.is_empty() {
+    if entries.is_empty() {
         return match fs::remove_file(&file) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
-    let text: String = moves
-        .iter()
-        .map(|(f, t)| format!("{}\t{}\n", f.display(), t.display()))
-        .collect();
+    let text: String = entries.iter().map(Entry::line).collect();
     // Whole or not at all, and on the disk before anything moves: a reboot
     // mid-write leaves the journal as it was before.
     durable::write_atomic(&file, text.as_bytes())
@@ -165,13 +235,15 @@ fn write_journal(settings: &Path, moves: &[(PathBuf, PathBuf)]) -> io::Result<()
 /// already in it), and registers them for [`current`] and [`locate`]:
 /// from now on, what is written goes where it goes.
 pub fn begin(settings: &Path, moves: &[(PathBuf, PathBuf)]) -> io::Result<()> {
-    let mut all = journal(settings);
-    for (from, to) in moves {
-        if from != to && !gone(from) && !all.iter().any(|(f, _)| f == from) {
-            all.push((from.clone(), to.clone()));
+    let entries = change_journal(settings, |entries| {
+        for (from, to) in moves {
+            let known = (entries.iter()).any(|e| matches!(e, Entry::Move(f, _) if f == from));
+            if from != to && !gone(from) && !known {
+                entries.push(Entry::Move(from.clone(), to.clone()));
+            }
         }
-    }
-    write_journal(settings, &all)?;
+    })?;
+    let all = moves_in(&entries);
     // Every move redirects what is written from now on, a folder not there
     // yet (nothing kept in it so far) too.
     for (from, to) in all.iter().chain(moves) {
@@ -340,15 +412,19 @@ impl MoveView {
     }
 }
 
-/// A file to move: where it is, where it goes, its length.
+/// A file to move: where it is, where it goes, its length, and the store
+/// that may hold its stamp (setup's, when it is in it).
 struct Item {
     from: PathBuf,
     to: PathBuf,
     bytes: u64,
+    store: Option<PathBuf>,
 }
 
 /// Every file under `from`, with where it goes under `to`.
 fn items(from: &Path, to: &Path) -> Vec<Item> {
+    // Setup's store in the data folder ([`crate::setup::Places::player`]).
+    let store = Data(from.to_path_buf()).models();
     let mut out = Vec::new();
     let mut stack = vec![from.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -365,6 +441,7 @@ fn items(from: &Path, to: &Path) -> Vec<Item> {
             } else if let Ok(rest) = path.strip_prefix(from) {
                 out.push(Item {
                     to: to.join(rest),
+                    store: path.starts_with(&store).then(|| store.clone()),
                     from: path,
                     bytes: meta.len(),
                 });
@@ -407,15 +484,80 @@ pub(crate) fn finish(settings: &Path) {
     assert!(s.finished && s.failure.is_none(), "{s:?}");
 }
 
-/// Tests copy, as between two disks, where renaming would do.
+/// Tests: folders taken for another disk's (a file moving into one is
+/// copied, where renaming would do), and whether a copy into one comes up
+/// a byte short (as a read the disk let down).
 #[cfg(test)]
-static COPY_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static OTHER_DISKS: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
 
-fn copy_only() -> bool {
+/// Tests: `dir` taken for another disk's, a copy into it `short` or whole.
+#[cfg(test)]
+pub(crate) fn another_disk(dir: &Path, short: bool) {
+    let mut disks = OTHER_DISKS.lock().unwrap_or_else(|e| e.into_inner());
+    disks.retain(|(d, _)| d != dir);
+    disks.push((dir.to_path_buf(), short));
+}
+
+/// How a file moving to `to` goes over: `None` renamed where it can be,
+/// else copied, a byte short if `true` (tests only).
+fn copied_as(to: &Path) -> Option<bool> {
     #[cfg(test)]
-    return COPY_ONLY.load(std::sync::atomic::Ordering::SeqCst);
+    return (OTHER_DISKS.lock().unwrap_or_else(|e| e.into_inner()).iter())
+        .find(|(dir, _)| to.starts_with(dir))
+        .map(|(_, short)| *short);
     #[cfg(not(test))]
-    false
+    {
+        let _ = to;
+        None
+    }
+}
+
+/// Tests: the stamp of the model at `from` noted in the journal in
+/// `settings`, as the mover notes it just before renaming it where it
+/// goes ([`note`]): whether it had one to note.
+#[cfg(test)]
+pub(crate) fn noted(settings: &Path, from: &Path) -> bool {
+    let Some(item) = (journal(settings).iter())
+        .flat_map(|(f, t)| items(f, t))
+        .find(|i| i.from == from)
+    else {
+        return false;
+    };
+    let was = fs::metadata(from).unwrap();
+    note(settings, &item, &was, &was).is_some()
+}
+
+/// Notes in the journal in `settings` the stamp of `item` (where it is,
+/// as `was` says), to carry over once it has landed where it goes as
+/// `will` says: what to carry, when its store holds a stamp of it as it is
+/// and the journal could be written.
+fn note(settings: &Path, item: &Item, was: &fs::Metadata, will: &fs::Metadata) -> Option<Carry> {
+    let carry = Carry::of(item.store.as_deref()?, &item.from, was, &item.to, will)?;
+    change_journal(settings, |entries| {
+        entries.retain(|e| !matches!(e, Entry::Stamp(c) if c.to() == carry.to()));
+        entries.push(Entry::Stamp(carry.clone()));
+    })
+    .ok()?;
+    Some(carry)
+}
+
+/// The stamps noted in the journal in `settings` kept where their files
+/// landed (one whose file has not landed is not: it is moved, and its
+/// stamp noted, again), and struck, with the moves whose folder is gone:
+/// the moves left.
+fn settle(settings: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let settled = change_journal(settings, |entries| {
+        entries.retain(|e| match e {
+            Entry::Move(from, _) => !gone(from),
+            Entry::Stamp(carry) => {
+                carry.land();
+                false
+            }
+        });
+    });
+    // Not written: the moves as they are (a stamp noted is landed again
+    // next time, and changes nothing a second time).
+    settled.map_or_else(|_| journal(settings), |entries| moves_in(&entries))
 }
 
 /// What moving one file came to.
@@ -434,13 +576,14 @@ fn full(e: &io::Error) -> bool {
     ) || e.raw_os_error() == Some(if cfg!(windows) { 112 } else { 28 })
 }
 
-/// Moves one file (see the module's steps), telling `progress` the bytes
-/// copied so far.
+/// Moves one file (see the module's steps), its stamp noted in the
+/// journal in `settings` and carried over with it, telling `progress` the
+/// bytes copied so far.
 #[expect(
     clippy::disallowed_methods,
     reason = "debt (W-B): the data move's rename on one disk, and across two its copy (fsync, then rename); to move onto durable"
 )]
-fn move_one(item: &Item, progress: &mut dyn FnMut(u64)) -> Moved {
+fn move_one(item: &Item, settings: &Path, progress: &mut dyn FnMut(u64)) -> Moved {
     if gone(&item.from) {
         return Moved::Done;
     }
@@ -465,19 +608,27 @@ fn move_one(item: &Item, progress: &mut dyn FnMut(u64)) -> Moved {
     if let Err(e) = durable::create_dir_all(to_dir) {
         return Moved::Stop(format!("{}: {e}", to_dir.display()));
     }
-    // One disk: renamed (atomic), the new name then the old one's going
-    // made durable.
-    if !copy_only() && fs::rename(&item.from, &item.to).is_ok() {
-        let _ = sync_dir(to_dir);
-        let _ = sync_dir(from_dir);
-        progress(item.bytes);
-        return Moved::Done;
+    // One disk: renamed (atomic, the file as it was), the new name then
+    // the old one's going made durable.
+    if copied_as(&item.to).is_none() {
+        let was = fs::metadata(&item.from).ok();
+        let carry = was.and_then(|was| note(settings, item, &was, &was));
+        if fs::rename(&item.from, &item.to).is_ok() {
+            let _ = sync_dir(to_dir);
+            if let Some(carry) = carry {
+                carry.land();
+            }
+            let _ = sync_dir(from_dir);
+            progress(item.bytes);
+            return Moved::Done;
+        }
     }
     let mut name = item.to.file_name().unwrap_or_default().to_os_string();
     name.push(".moving");
     let part = item.to.with_file_name(name);
-    let copied = (|| -> io::Result<()> {
+    let copied = (|| -> io::Result<Option<Carry>> {
         let mut src = fs::File::open(&item.from)?;
+        let was = src.metadata()?;
         let mut dst = fs::File::create(&part)?;
         let mut buf = vec![0u8; 1 << 20];
         let mut done = 0u64;
@@ -490,22 +641,39 @@ fn move_one(item: &Item, progress: &mut dyn FnMut(u64)) -> Moved {
             done += n as u64;
             progress(done);
         }
+        if copied_as(&item.to) == Some(true) {
+            dst.set_len(done.saturating_sub(1))?;
+        }
         // The copy's bytes on the disk, then its name: only once both are
         // there may the old one go.
         dst.sync_all()?;
         drop(dst);
+        // Whole, or not taken: the length it had when opened.
+        let will = fs::metadata(&part)?;
+        if done != was.len() || will.len() != was.len() {
+            return Err(io::Error::other("the copy came up short"));
+        }
+        let carry = note(settings, item, &was, &will);
         fs::rename(&part, &item.to)?;
-        sync_dir(to_dir)
+        sync_dir(to_dir)?;
+        Ok(carry)
     })();
     match copied {
-        Ok(()) => match fs::remove_file(&item.from) {
-            // The copy is whole; the old one goes when it is no longer held.
-            Ok(()) => {
-                let _ = sync_dir(from_dir);
-                Moved::Done
+        Ok(carry) => {
+            // The copy is whole; the old one goes when it is no longer held
+            // (its stamp with it, the new one kept).
+            let removed = fs::remove_file(&item.from);
+            if let Some(carry) = carry {
+                carry.land();
             }
-            Err(_) => Moved::Later,
-        },
+            match removed {
+                Ok(()) => {
+                    let _ = sync_dir(from_dir);
+                    Moved::Done
+                }
+                Err(_) => Moved::Later,
+            }
+        }
         Err(e) => {
             let _ = fs::remove_file(&part);
             if full(&e) {
@@ -527,7 +695,8 @@ fn run(settings: &Path, job: &Job<Status>) {
     // Tells the settings page, at most every 100 ms between files' ends.
     let mut teller = job.teller(Duration::from_millis(100));
     loop {
-        let moves = journal(settings);
+        // What a run stopped mid-way noted first: stamps landed kept.
+        let moves = settle(settings);
         if moves.is_empty() {
             teller.set(true, |s| s.finished = true);
             return;
@@ -549,7 +718,7 @@ fn run(settings: &Path, job: &Job<Status>) {
             let mut later = Vec::new();
             for item in all {
                 let before = done_bytes;
-                let moved = move_one(&item, &mut |bytes| {
+                let moved = move_one(&item, settings, &mut |bytes| {
                     teller.set(false, |s| s.done = before + bytes);
                 });
                 match moved {
@@ -590,16 +759,12 @@ fn run(settings: &Path, job: &Job<Status>) {
             job.wait_for_retry();
             continue;
         }
-        // Every file over: the folders go, the journal is done with.
+        // Every file over: the folders go, the journal is done with (its
+        // stamps kept where they landed).
         for (from, _) in &moves {
             prune(from);
         }
-        let left: Vec<_> = journal(settings)
-            .into_iter()
-            .filter(|(f, _)| !gone(f))
-            .collect();
-        let _ = write_journal(settings, &left);
-        if !left.is_empty() && done_bytes == 0 {
+        if !settle(settings).is_empty() && done_bytes == 0 {
             // A round that moved nothing, with folders still to go (what is
             // in them cannot be listed now): a while before the next.
             std::thread::sleep(Duration::from_secs(5));
@@ -724,13 +889,13 @@ mod tests {
         let big: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
         fs::write(from.join("deep/er/big.stems"), &big).unwrap();
         fs::write(from.join("small.txt"), b"s").unwrap();
-        COPY_ONLY.store(true, std::sync::atomic::Ordering::SeqCst);
+        another_disk(&to, false);
         let mut seen = Vec::new();
         let items = items(&from, &to);
         for item in &items {
-            assert!(matches!(move_one(item, &mut |b| seen.push(b)), Moved::Done));
+            let moved = move_one(item, &dir.join("settings"), &mut |b| seen.push(b));
+            assert!(matches!(moved, Moved::Done));
         }
-        COPY_ONLY.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(fs::read(to.join("deep/er/big.stems")).unwrap(), big);
         assert_eq!(fs::read(to.join("small.txt")).unwrap(), b"s");
         assert!(!from.join("deep/er/big.stems").exists());

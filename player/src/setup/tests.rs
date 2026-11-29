@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
+use crate::store::mover;
 use crate::work::download::Sha256;
 use crate::work::story_models as story;
 use crate::work::told::Told;
@@ -905,6 +906,130 @@ fn a_model_is_got_again_where_the_data_folder_is_moving_to() {
     };
     let at = moved.join("speech.bin");
     assert_eq!(look(&manifest[0], &now), Lookup::Checked(at));
+}
+
+/// Setup run once over `manifest` into the store of a fresh data folder
+/// (`old` in the folder for `name`), everything got: the folder, and the
+/// places.
+fn set_up_in_data(name: &str, manifest: &[Need], work: Fake) -> (jodel_testkit::TempDir, Places) {
+    let dir = temp(name);
+    let store = crate::store::dirs::Data(dir.join("old")).models();
+    let places = Places {
+        look: vec![dir.join("beside"), store.clone()],
+        store,
+    };
+    let (setup, told) = start(manifest.to_vec(), places.clone(), Arc::new(work));
+    settle(&setup, &told).finished.expect("finished");
+    (dir, places)
+}
+
+/// Whether every file of `manifest` in `store` is known there.
+fn all_known(manifest: &[Need], store: &Path) -> bool {
+    (manifest.iter())
+        .flat_map(|need| need.expected(&need.at(store)))
+        .all(|(path, sum)| known(store, &path, sum))
+}
+
+/// A move of the data folder carries the stamps of the models in it over
+/// with them, renamed on one disk or copied to another (another time
+/// written): each is checked where it went without being hashed, the old
+/// stamps gone with the old folder. The stamp of a file the move did not
+/// take (beside the executable) stays.
+#[test]
+fn the_models_moved_with_the_data_folder_stay_checked_without_hashing() {
+    for copied in [false, true] {
+        let (manifest, work) = fake();
+        let (dir, places) = set_up_in_data(&format!("move-stamps-{copied}"), &manifest, work);
+        let beside = dir.join("beside/speech.bin");
+        fs::create_dir_all(dir.join("beside")).unwrap();
+        fs::write(&beside, b"the speech model").unwrap();
+        stamp(&places.store, &sha(b"the speech model"), &beside).unwrap();
+        let settings = dir.join("settings");
+        let (from, to) = (dir.join("old"), dir.join("new"));
+        if copied {
+            mover::another_disk(&to, false);
+        }
+        mover::begin(&settings, &[(from.clone(), to.clone())]).unwrap();
+        mover::finish(&settings);
+        assert!(!from.exists(), "the old folder is gone");
+        let now = Places {
+            look: vec![dir.join("beside"), to.join("models")],
+            store: to.join("models"),
+        };
+        assert!(all_known(&manifest, &now.store), "copied {copied}");
+        assert!(known(&now.store, &beside, &sum(b"the speech model")));
+        assert!(ready(&manifest, &now).is_some());
+        let stamps = fs::read_to_string(now.store.join(stamp::STAMP)).unwrap();
+        assert_eq!(stamps.lines().count(), 3, "{stamps}");
+        assert!(!stamps.contains(&from.display().to_string()), "{stamps}");
+    }
+}
+
+/// A move stopped mid-way (the journal and the files as a crash left
+/// them) and gone on with: a model that landed where it goes before its
+/// stamp was kept is stamped there; one whose stamp was noted but that had
+/// not landed is stamped there only once it has. Nothing is stamped where
+/// it goes before its file is there.
+#[test]
+fn a_move_stopped_mid_way_stamps_each_model_once_it_is_where_it_went() {
+    let (manifest, work) = fake();
+    let (dir, places) = set_up_in_data("move-stopped", &manifest, work);
+    let settings = dir.join("settings");
+    let (from, to) = (dir.join("old"), dir.join("new"));
+    mover::begin(&settings, &[(from.clone(), to.clone())]).unwrap();
+    let now = to.join("models");
+    let (speech, asr) = (
+        places.store.join("speech.bin"),
+        places.store.join("asr.bin"),
+    );
+    assert!(mover::noted(&settings, &speech));
+    assert!(mover::noted(&settings, &asr));
+    fs::create_dir_all(&now).unwrap();
+    fs::rename(&speech, now.join("speech.bin")).unwrap();
+    let stamps = fs::read_to_string(places.store.join(stamp::STAMP)).unwrap();
+    let new = now.display().to_string();
+    assert!(!stamps.contains(&new), "{stamps}");
+    mover::finish(&settings);
+    assert!(all_known(&manifest, &now));
+    let stamps = fs::read_to_string(now.join(stamp::STAMP)).unwrap();
+    assert_eq!(stamps.lines().count(), 2, "{stamps}");
+    assert!(stamps.lines().all(|l| l.contains(&new)), "{stamps}");
+    assert!(!settings.join(mover::JOURNAL).exists());
+}
+
+/// A copy that comes up short (a read the disk let down) is neither taken
+/// where it goes nor stamped there: the models stay checked where they
+/// were, until whole copies land, stamped.
+#[test]
+fn a_model_copied_short_is_not_stamped_where_it_goes() {
+    let (manifest, work) = fake();
+    let (dir, places) = set_up_in_data("move-short", &manifest, work);
+    let settings = dir.join("settings");
+    let (from, to) = (dir.join("old"), dir.join("new"));
+    mover::another_disk(&to, true);
+    mover::begin(&settings, &[(from, to.clone())]).unwrap();
+    let told = Told::new();
+    let moving = mover::Mover::start(settings.clone(), told.notify()).unwrap();
+    let s = told.until("a pass over", || {
+        let s = moving.status();
+        (s.waiting > 0 || s.finished || s.failure.is_some()).then_some(s)
+    });
+    assert!(!s.finished && s.failure.is_none(), "{s:?}");
+    let now = to.join("models");
+    assert!(!now.join("speech.bin").exists() && !now.join("asr.bin").exists());
+    let stamps = String::from_utf8(mover::read(&now.join(stamp::STAMP)).unwrap()).unwrap();
+    assert!(!stamps.contains(&now.display().to_string()), "{stamps}");
+    assert!(
+        all_known(&manifest, &places.store),
+        "checked where they are"
+    );
+    mover::another_disk(&to, false);
+    let s = told.until("the move settles", || {
+        let s = moving.status();
+        (s.finished || s.failure.is_some()).then_some(s)
+    });
+    assert!(s.finished, "{s:?}");
+    assert!(all_known(&manifest, &now));
 }
 
 /// A damaged model made read-only, and a read-only stamp file, are

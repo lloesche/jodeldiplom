@@ -280,8 +280,9 @@ everything that reads or writes there:
   settings, never moved.
 - **Data**: large, could be made again, its parent chosen in the
   settings. Moving it is a journal of folders to move and a file at a
-  time (`store::mover`); while it moves, every store writes where things go and
-  reads from wherever a file still is.
+  time (`store::mover`), a model's stamp of setup's noted in the journal
+  before it lands and carried over once it has; while it moves, every
+  store writes where things go and reads from wherever a file still is.
 
 Every file is written through `durable` (a temporary beside it, fsync,
 rename, the folder fsynced); clippy refuses any other write

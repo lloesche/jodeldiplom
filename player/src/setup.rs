@@ -57,6 +57,7 @@ mod tests;
 pub use crate::work::download::Fault;
 pub use manifest::{manifest, manifest_for, under, Found, Need, Part, Source, Sum};
 pub use repair::{Repair, Unreadable};
+pub(crate) use stamp::Carry;
 use stamp::{forget, hashes_to, known, present, stamp, verified, STORE};
 use status::{failure, lasting};
 pub use status::{size, Failure, Paths, Status, Step, StepState, Unit};

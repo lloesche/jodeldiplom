@@ -3,11 +3,15 @@
 //! matches. Every path here is read through [`crate::store::mover::locate`]
 //! (while the data folder moves, a file not yet moved is where it was):
 //! the callers pass paths as setup puts them, and never locate before
-//! calling these.
+//! calling these. The stamps themselves are read wherever they are and
+//! written where the data folder goes ([`crate::store::mover::read`],
+//! [`crate::store::mover::current`]), one change at a time: a model the
+//! move takes elsewhere has its stamp carried over with it ([`Carry`]).
 
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
 use super::status::{failure, Failure, Status};
@@ -25,6 +29,14 @@ const DISK: &str = "Check that the disk can be read, then try again.";
 /// What to do when the store could not be written to.
 pub(super) const STORE: &str = "Check that the data folder can be written to, then try again.";
 
+/// Held while the stamps are read to be written again: setup, its repairs
+/// and the mover each change them from what is there.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+fn changing() -> MutexGuard<'static, ()> {
+    CHANGING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Where `path` is now.
 fn located(path: &Path) -> PathBuf {
     crate::store::mover::locate(path)
@@ -39,7 +51,9 @@ fn written(meta: &fs::Metadata) -> u128 {
 }
 
 fn stamp_lines(store: &Path) -> Vec<String> {
-    fs::read_to_string(store.join(STAMP))
+    crate::store::mover::read(&store.join(STAMP))
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
         .map(|t| t.lines().map(str::to_owned).collect())
         .unwrap_or_default()
 }
@@ -58,9 +72,16 @@ fn stamp_line(sha256: &str, path: &Path) -> Option<String> {
 /// lines gone, and those of files no longer there.
 pub(super) fn stamp(store: &Path, sha256: &str, path: &Path) -> Result<(), Failure> {
     let path = located(path);
+    let _changing = changing();
     let Some(line) = stamp_line(sha256, &path) else {
         return Err(failure(format!("{}: gone", path.display()), DISK));
     };
+    put(store, &path, line)
+}
+
+/// Keeps `line` as the stamp of the file at `path`: its earlier lines
+/// gone, and those of files no longer there. Called while [`changing`].
+fn put(store: &Path, path: &Path, line: String) -> Result<(), Failure> {
     let tail = format!(" {}", path.display());
     let mut lines: Vec<String> = stamp_lines(store)
         .into_iter()
@@ -75,10 +96,10 @@ pub(super) fn stamp(store: &Path, sha256: &str, path: &Path) -> Result<(), Failu
     write_stamps(store, &lines)
 }
 
-/// Keeps `lines` as the store's stamps (a stamp file made read-only made
-/// writable again: it is the player's own).
+/// Keeps `lines` as the store's stamps, where the data folder goes (a
+/// stamp file made read-only made writable again: it is the player's own).
 fn write_stamps(store: &Path, lines: &[String]) -> Result<(), Failure> {
-    let file = store.join(STAMP);
+    let file = crate::store::mover::current(&store.join(STAMP));
     durable::make_replaceable(&file);
     let text = lines.iter().map(|l| format!("{l}\n")).collect::<String>();
     durable::write_atomic(&file, text.as_bytes())
@@ -91,6 +112,7 @@ pub(super) fn forget(store: &Path, paths: &[PathBuf]) -> Result<(), Failure> {
     let tails: Vec<String> = (paths.iter())
         .map(|p| format!(" {}", located(p).display()))
         .collect();
+    let _changing = changing();
     let lines = stamp_lines(store);
     let kept: Vec<String> = (lines.iter())
         .filter(|l| !tails.iter().any(|t| l.ends_with(t.as_str())))
@@ -113,6 +135,95 @@ pub(super) fn known(store: &Path, path: &Path, sum: &Sum) -> bool {
     present(path, sum)
         && stamp_line(&sum.sha256, &located(path))
             .is_some_and(|line| stamp_lines(store).contains(&line))
+}
+
+/// The stamp of a model the data folder's move takes elsewhere
+/// ([`crate::store::mover`]), carried over with it: the SHA-256 stamped
+/// where it was, with its length and when it was written where it lands.
+/// Noted before the file lands and kept once it has, it spares the next
+/// start hashing what only moved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Carry {
+    store: PathBuf,
+    sha256: String,
+    bytes: u64,
+    written: u128,
+    to: PathBuf,
+}
+
+impl Carry {
+    /// The stamp in `store` of the file at `from` as `was` says it is, to
+    /// carry over to `to`, where it lands as `will` says: `None` when no
+    /// stamp holds it as it is, or it lands at another length (a copy cut
+    /// short).
+    pub(crate) fn of(
+        store: &Path,
+        from: &Path,
+        was: &fs::Metadata,
+        to: &Path,
+        will: &fs::Metadata,
+    ) -> Option<Carry> {
+        if will.len() != was.len() {
+            return None;
+        }
+        let tail = format!(" {} {} {}", was.len(), written(was), from.display());
+        let sha256 = stamp_lines(store).into_iter().find_map(|l| {
+            let sha256 = l.strip_suffix(&tail)?;
+            (!sha256.contains(' ')).then(|| sha256.to_owned())
+        })?;
+        Some(Carry {
+            store: store.to_owned(),
+            sha256,
+            bytes: will.len(),
+            written: written(will),
+            to: to.to_owned(),
+        })
+    }
+
+    /// The store whose stamps it goes into.
+    pub(crate) fn store(&self) -> &Path {
+        &self.store
+    }
+
+    /// Where its file lands.
+    pub(crate) fn to(&self) -> &Path {
+        &self.to
+    }
+
+    /// Its stamp's line.
+    pub(crate) fn line(&self) -> String {
+        format!(
+            "{} {} {} {}",
+            self.sha256,
+            self.bytes,
+            self.written,
+            self.to.display()
+        )
+    }
+
+    /// One read back from its stamp's [`Carry::line`], for `store`.
+    pub(crate) fn parse(store: &Path, line: &str) -> Option<Carry> {
+        let mut fields = line.splitn(4, ' ');
+        Some(Carry {
+            store: store.to_owned(),
+            sha256: fields.next()?.to_owned(),
+            bytes: fields.next()?.parse().ok()?,
+            written: fields.next()?.parse().ok()?,
+            to: PathBuf::from(fields.next()?),
+        })
+    }
+
+    /// Keeps the stamp where the file landed, if it is there as it landed
+    /// (its length, when it was written): whether the stamps hold it now.
+    /// A file not there whole is never stamped.
+    pub(crate) fn land(&self) -> bool {
+        let line = self.line();
+        let _changing = changing();
+        if stamp_line(&self.sha256, &self.to).as_ref() != Some(&line) {
+            return false;
+        }
+        stamp_lines(&self.store).contains(&line) || put(&self.store, &self.to, line).is_ok()
+    }
 }
 
 /// Whether the file at `path` is `sum`'s: [`known`], else hashed (its

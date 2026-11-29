@@ -88,11 +88,19 @@ everything in the old one moves there (`store/mover.rs`), with a bar on the row:
 
 - The move is written down first (`moving.txt` in the settings folder),
   then each file goes over alone: renamed where both are on one disk, else
-  copied beside where it goes, made durable, renamed to its name, and only
-  then removed where it was. Interrupted (the player quit, the system
-  rebooted), the next start finds the record and goes on; nothing is lost
-  and nothing done twice. A file already where it goes is the newer, and
-  the old copy goes.
+  copied beside where it goes, made durable, checked whole, renamed to its
+  name, and only then removed where it was. Interrupted (the player quit,
+  the system rebooted), the next start finds the record and goes on;
+  nothing is lost and nothing done twice. A file already where it goes is
+  the newer, and the old copy goes.
+- A model setup has checked keeps its stamp in `checked.txt` (see Setup):
+  just before it lands where it goes, its stamp there (its checksum and
+  length, when it was written there, its new path) is noted in the record,
+  and once it has landed the stamp is kept, so the next start hashes
+  nothing that only moved. A stamp is kept only for a file there whole as
+  noted (never for a copy cut short or not yet renamed to its name), and
+  one noted before an interruption is kept, where its file landed, when
+  the next start goes on.
 - A full disk stops the move with what is left, said on the settings page;
   `enter` on the row goes on. A file held open (Windows) is left for a
   later pass.
@@ -140,7 +148,8 @@ At every start the player looks for them in `models` beside its executable
 `models` (a model's folder whole in one of them); a file is taken once it
 matched its checksum (hashed the first time, a stamp of its length and
 date in `checked.txt` sparing later starts the hashing: a start only stats
-each file, a few milliseconds for all of them). A file missing, or of
+each file, a few milliseconds for all of them; a move of the data folder
+carries the stamps over with the models). A file missing, or of
 another length (a download cut off, a file cut short), is got again alone;
 one changed since it was stamped is hashed again, and got again where it
 is wrong. A download cut off goes on where it stopped, however long ago

@@ -591,6 +591,14 @@ really found, as its workers tell it: never a progress they did not tell.
   - `offline_it_waits_for_try_again_and_goes_on_from_there`
   - `the_setup_screen_offers_try_again_and_quit_by_click_and_key`
   - `the_first_view_comes_before_the_slow_start`
+  A move of the data folder carries the models' stamps over with them,
+  as part of the move: each moved model is checked where it went without
+  being hashed, a stamp kept only for a file there whole (never for a copy
+  cut short), and a move stopped mid-way and gone on with loses none and
+  stamps nothing before its file is there.
+  - `the_models_moved_with_the_data_folder_stay_checked_without_hashing`
+  - `a_move_stopped_mid_way_stamps_each_model_once_it_is_where_it_went`
+  - `a_model_copied_short_is_not_stamped_where_it_goes`
   A text from LRCLIB that does not fit what
   the recogniser hears is swapped for one of LRCLIB's others that does
   (`a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does`). The words of lyrics
