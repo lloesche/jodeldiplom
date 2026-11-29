@@ -221,7 +221,12 @@ mod tests {
             let y = shifted(&sine(440.0, RATE as usize), semitones);
             let rms = 1.0 / 2f64.sqrt();
             let first = RATE as usize / 100;
-            for (k, piece) in y[first..RATE as usize / 2].chunks_exact(220).enumerate() {
+            for (k, piece) in y[first..RATE as usize / 2]
+                .as_chunks::<220>()
+                .0
+                .iter()
+                .enumerate()
+            {
                 let got = (piece.iter().map(|v| v * v).sum::<f64>() / 220.0).sqrt() / rms;
                 assert!(
                     (got - 1.0).abs() < 0.05,

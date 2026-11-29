@@ -11,11 +11,14 @@
 # only); half floats and the CPU kernels' common parts are in tensors/.
 # Every file written goes through
 # durable/ (whole or not at all, made durable).
-# Resolver 3 picks dependency versions that build on each member's
-# rust-version.
 [workspace]
 members = ["dsp", "durable", "gpu", "looks", "lyrics", "output", "playback", "player", "rhythm", "rhythm/tools", "synth", "tensors", "testkit"]
 resolver = "3"
+
+# One Rust for every crate: the toolchain the project builds with (CI pins
+# 1.100.0), every stable feature of it free to use. It moves with the pin.
+[workspace.package]
+rust-version = "1.100"
 
 # The signal tools run in the loops of every crate below (the FFTs, the
 # windows and the resampler's kernel): as quick as their callers.

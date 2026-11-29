@@ -20,7 +20,9 @@ use jodel_lyrics::asr::Qwen3Asr;
 fn clip(path: &Path, start: f64, seconds: f64) -> Vec<f32> {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let all: Vec<f32> = bytes[44..]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
     let a = ((start * 16_000.0) as usize).min(all.len());

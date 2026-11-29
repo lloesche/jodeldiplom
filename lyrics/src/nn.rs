@@ -246,7 +246,7 @@ pub(crate) fn attend(
     keys_of: impl Fn(usize) -> Range<usize> + Sync,
     threads: usize,
 ) -> Vec<f32> {
-    debug_assert!(heads.query % heads.kv == 0, "{heads:?}");
+    debug_assert!(heads.query.is_multiple_of(heads.kv), "{heads:?}");
     let head = heads.width;
     let (width, kv) = (heads.query * head, heads.kv * head);
     let group = heads.query / heads.kv;
@@ -286,9 +286,8 @@ pub(crate) fn attend(
 #[inline(always)]
 pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut lanes = [0.0f32; 8];
-    let (a8, b8) = (a.chunks_exact(8), b.chunks_exact(8));
-    let (ar, br) = (a8.remainder(), b8.remainder());
-    for (x, y) in a8.zip(b8) {
+    let ((a8, ar), (b8, br)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (x, y) in a8.iter().zip(b8) {
         for k in 0..8 {
             lanes[k] += x[k] * y[k];
         }

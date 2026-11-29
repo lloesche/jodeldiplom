@@ -249,14 +249,18 @@ impl PackedModel {
             let cols = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
             let count = u64::from_le_bytes(take(8)?.try_into().unwrap()) as usize;
             let words = |b: &[u8]| -> Vec<u32> {
-                b.chunks_exact(4)
+                b.as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
                     .collect()
             };
             let t = match kind {
                 0 => Tensor::Values(
                     take(4 * count)?
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|w| f32::from_le_bytes([w[0], w[1], w[2], w[3]]))
                         .collect(),
                 ),

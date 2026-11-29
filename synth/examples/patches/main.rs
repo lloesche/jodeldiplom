@@ -108,7 +108,12 @@ fn write(demos: &[Demo], dir: &Path, chorus: Option<ChorusSettings>) {
 /// summary.
 fn save(dir: &Path, name: &str, what: &str, out: &[f32]) {
     std::fs::create_dir_all(dir).expect("the output folder");
-    let mono: Vec<f32> = out.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let mono: Vec<f32> = out
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|f| 0.5 * (f[0] + f[1]))
+        .collect();
     let path = dir.join(format!("{name}.wav"));
     durable::write_atomic(&path, &wav(out)).expect("the WAV written");
     let centroids: Vec<String> = measure::centroids(&mono, RATE as f32, 0.1)

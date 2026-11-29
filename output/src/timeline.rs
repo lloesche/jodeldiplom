@@ -250,7 +250,8 @@ impl Packed for Snapshot {
         words[0] = self.played;
         words[1] = self.at as u64;
         words[2] = u64::from(self.extrapolate);
-        for (pair, &(silence, run)) in words[3..].chunks_exact_mut(2).zip(&self.runs) {
+        for (pair, &(silence, run)) in words[3..].as_chunks_mut::<2>().0.iter_mut().zip(&self.runs)
+        {
             pair[0] = silence;
             pair[1] = run;
         }
@@ -258,8 +259,8 @@ impl Packed for Snapshot {
 
     fn unpack(words: &[u64]) -> Snapshot {
         let mut runs = [(0, 0); RUNS];
-        for (r, pair) in runs.iter_mut().zip(words[3..].chunks_exact(2)) {
-            *r = (pair[0], pair[1]);
+        for (r, &[silence, run]) in runs.iter_mut().zip(words[3..].as_chunks::<2>().0) {
+            *r = (silence, run);
         }
         Snapshot {
             played: words[0],

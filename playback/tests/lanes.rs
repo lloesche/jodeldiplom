@@ -370,7 +370,9 @@ fn mono_and_six_channel_files_have_parts_in_their_channels() {
     for channels in [1u16, 6] {
         let ch = usize::from(channels);
         let samples: Vec<i32> = stereo
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|f| (0..ch).map(move |c| if c < 2 { f[c] } else { f[0] / 3 }))
             .collect();
         let path = dir.join(format!("{channels}.wav"));

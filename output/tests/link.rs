@@ -50,7 +50,12 @@ fn code(v: i32) -> Option<i64> {
 fn heard(device: &Device, i: usize) -> Vec<(i32, i32)> {
     let (sink, _) = device.streams.lock().unwrap()[i].clone();
     let samples = unpack(&sink.bytes(), device.format());
-    samples.chunks_exact(2).map(|f| (f[0], f[1])).collect()
+    samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|f| (f[0], f[1]))
+        .collect()
 }
 
 /// A frame of the follower heard: the device frame, its frame, and the

@@ -194,35 +194,35 @@ pub fn pack(
     match format {
         SampleFormat::S16 => {
             let mut truncated = 0;
-            for (s, o) in samples.iter().zip(out.chunks_exact_mut(2)) {
+            for (s, o) in samples.iter().zip(out.as_chunks_mut::<2>().0) {
                 let in_range_value = in_range(*s);
                 let v = clamp(*s);
                 if in_range_value && v & 0xFF != 0 {
                     truncated += 1;
                 }
-                o.copy_from_slice(&((v >> 8) as i16).to_le_bytes());
+                *o = ((v >> 8) as i16).to_le_bytes();
             }
             report.truncated = truncated;
         }
         SampleFormat::S24Packed => {
-            for (s, o) in samples.iter().zip(out.chunks_exact_mut(3)) {
+            for (s, o) in samples.iter().zip(out.as_chunks_mut::<3>().0) {
                 let b = clamp(*s).to_le_bytes();
                 o.copy_from_slice(&b[..3]);
             }
         }
         SampleFormat::S24In32 | SampleFormat::S32 => {
-            for (s, o) in samples.iter().zip(out.chunks_exact_mut(4)) {
-                o.copy_from_slice(&(clamp(*s) << 8).to_le_bytes());
+            for (s, o) in samples.iter().zip(out.as_chunks_mut::<4>().0) {
+                *o = (clamp(*s) << 8).to_le_bytes();
             }
         }
         SampleFormat::S24In32Low => {
-            for (s, o) in samples.iter().zip(out.chunks_exact_mut(4)) {
-                o.copy_from_slice(&clamp(*s).to_le_bytes());
+            for (s, o) in samples.iter().zip(out.as_chunks_mut::<4>().0) {
+                *o = clamp(*s).to_le_bytes();
             }
         }
         SampleFormat::F32 => {
-            for (s, o) in samples.iter().zip(out.chunks_exact_mut(4)) {
-                o.copy_from_slice(&(clamp(*s) as f32 / FULL_SCALE as f32).to_le_bytes());
+            for (s, o) in samples.iter().zip(out.as_chunks_mut::<4>().0) {
+                *o = (clamp(*s) as f32 / FULL_SCALE as f32).to_le_bytes();
             }
         }
     }

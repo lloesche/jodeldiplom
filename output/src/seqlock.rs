@@ -56,7 +56,7 @@ impl<T: Packed> SeqLock<T> {
         let mut words = [0; MAX_WORDS];
         value.pack(&mut words[..T::WORDS]);
         let seq = self.seq.fetch_add(1, Ordering::Relaxed);
-        debug_assert!(seq % 2 == 0, "two writers at once");
+        debug_assert!(seq.is_multiple_of(2), "two writers at once");
         fence(Ordering::Release);
         for (w, &v) in self.words.iter().zip(&words[..T::WORDS]) {
             w.store(v, Ordering::Relaxed);
@@ -70,7 +70,7 @@ impl<T: Packed> SeqLock<T> {
         let mut tries = 0u32;
         loop {
             let seq = self.seq.load(Ordering::Acquire);
-            if seq % 2 == 0 {
+            if seq.is_multiple_of(2) {
                 for (v, w) in words.iter_mut().zip(&self.words[..T::WORDS]) {
                     *v = w.load(Ordering::Relaxed);
                 }

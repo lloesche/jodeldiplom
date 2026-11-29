@@ -280,7 +280,12 @@ fn a_curve_holds_through_a_pause_while_the_device_plays_on() {
     drop(mixer);
     let (sink, _) = device.streams.lock().unwrap()[0].clone();
     let heard = unpack(&sink.bytes(), device.format());
-    let (left, right): (Vec<i32>, Vec<i32>) = heard.chunks_exact(2).map(|f| (f[0], f[1])).unzip();
+    let (left, right): (Vec<i32>, Vec<i32>) = heard
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|f| (f[0], f[1]))
+        .unzip();
     assert_eq!(left.len(), 19_200);
     // A's frame k is at device frame k before the pause, k + 4 800 after:
     // its curve on its own frames, held through the pause.
@@ -350,7 +355,7 @@ fn a_followers_curve_holds_through_its_leaders_underrun_and_pause() {
     let heard = unpack(&sink.bytes(), device.format());
     // Every follower frame heard is at the curve's gain at its own frame.
     let mut followed = Vec::new();
-    for (d, f) in heard.chunks_exact(2).enumerate() {
+    for (d, f) in heard.as_chunks::<2>().0.iter().enumerate() {
         let Some(k) = code(f[0]).filter(|&k| k >= origin && k - origin < n) else {
             continue;
         };

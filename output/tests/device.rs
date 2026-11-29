@@ -242,6 +242,6 @@ fn notes_on_the_desks_frames_from_before_a_reopening_never_play() {
     let (sink, _) = flaky.device.streams.lock().unwrap()[1].clone();
     let played = jodel_output::pack::unpack(&sink.bytes(), flaky.device.format());
     assert_eq!(played.len(), 2 * n as usize);
-    assert!(played.chunks_exact(2).all(|f| f == [level, 0]));
+    assert!(played.as_chunks::<2>().0.iter().all(|&f| f == [level, 0]));
     assert!(effects.view().missed >= 1, "{:?}", effects.view());
 }

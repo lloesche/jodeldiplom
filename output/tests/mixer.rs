@@ -789,7 +789,13 @@ fn the_meters_read_each_strip_and_the_sum() {
     let (sa, sb) = (mixer.strip("A"), mixer.strip("B"));
     let (mut a, _fa) = mixer.input(&sa, Role::Lead, 1.0);
     let (mut b, _fb) = mixer.input(&sb, Role::Guest, 1.0);
-    let alternating = |k: u64| if k % 2 == 0 { 1_000_000 } else { -500_000 };
+    let alternating = |k: u64| {
+        if k.is_multiple_of(2) {
+            1_000_000
+        } else {
+            -500_000
+        }
+    };
     let (oa, ob) = (
         open_started(&mut a, RATE, alternating(0)),
         open_started(&mut b, RATE, 2_000_000),

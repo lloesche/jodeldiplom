@@ -127,7 +127,7 @@ fn dequantize_block(block: &[u8], bits: Bits, out: &mut [f32]) {
             ((h[at] >> bit) & 1) << 4
         })
     };
-    for (c, chunk) in qs.chunks_exact(32).enumerate() {
+    for (c, chunk) in qs.as_chunks::<32>().0.iter().enumerate() {
         let (s1, m1) = scale_min(2 * c, packed);
         let (s2, m2) = scale_min(2 * c + 1, packed);
         let (d1, b1) = (d * f32::from(s1), dmin * f32::from(m1));
@@ -144,7 +144,10 @@ fn dequantize_block(block: &[u8], bits: Bits, out: &mut [f32]) {
 pub fn dequantize(packed: &[u8], bits: Bits) -> Vec<f32> {
     let bytes = bits.block_bytes();
     let mut out = vec![0.0f32; packed.len() / bytes * BLOCK];
-    for (block, o) in packed.chunks_exact(bytes).zip(out.chunks_exact_mut(BLOCK)) {
+    for (block, o) in packed
+        .chunks_exact(bytes)
+        .zip(out.as_chunks_mut::<BLOCK>().0)
+    {
         dequantize_block(block, bits, o);
     }
     out
@@ -153,7 +156,7 @@ pub fn dequantize(packed: &[u8], bits: Bits) -> Vec<f32> {
 /// The values of packed Q8_0 blocks.
 pub fn dequantize_q8(packed: &[u8]) -> Vec<f32> {
     let mut out = Vec::with_capacity(packed.len() / Q8_BLOCK_BYTES * Q8_BLOCK);
-    for block in packed.chunks_exact(Q8_BLOCK_BYTES) {
+    for block in packed.as_chunks::<Q8_BLOCK_BYTES>().0 {
         let d = half_at(block, Q8_D);
         out.extend(block[Q8_D.end..].iter().map(|&q| d * f32::from(q as i8)));
     }

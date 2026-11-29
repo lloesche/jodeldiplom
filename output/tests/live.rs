@@ -19,7 +19,7 @@ use jodel_synth::{Commands, PatchId};
 fn both(device: &Device, i: usize) -> Vec<(i32, i32)> {
     let (sink, _) = device.streams.lock().unwrap()[i].clone();
     let v = unpack(&sink.bytes(), device.format());
-    v.chunks_exact(2).map(|f| (f[0], f[1])).collect()
+    v.as_chunks::<2>().0.iter().map(|f| (f[0], f[1])).collect()
 }
 
 /// Where the right side starts sounding after silence (what is mixed is

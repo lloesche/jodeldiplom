@@ -141,7 +141,7 @@ pub fn spectrogram(samples: &[f32]) -> (Vec<f32>, usize) {
         let mut frame = vec![0.0f32; FRAME];
         let mut spec = vec![Complex::default(); FRAME / 2 + 1];
         let mut mag = vec![0.0f32; FRAME / 2 + 1];
-        for (r, row) in rows.chunks_exact_mut(BANDS).enumerate() {
+        for (r, row) in rows.as_chunks_mut::<BANDS>().0.iter_mut().enumerate() {
             let f = (c * 64 + r).min(made - 1);
             let start = (f * HOP) as isize - PAD as isize;
             for (j, v) in frame.iter_mut().enumerate() {
@@ -282,7 +282,7 @@ impl Block {
             let wide = self.up.apply(&normed, 1);
             let span = n + 2 * half;
             let mut gated = vec![0.0f32; span * INNER];
-            for (r, row) in wide.chunks_exact(2 * INNER).enumerate() {
+            for (r, row) in wide.as_chunks::<{ 2 * INNER }>().0.iter().enumerate() {
                 let at = (lo + r + half - first) * INNER;
                 let g = &mut gated[at..at + INNER];
                 for (k, v) in g.iter_mut().enumerate() {
@@ -382,7 +382,7 @@ impl PitchNet {
             let x = self
                 .first
                 .apply(&mel[lo * BANDS..hi * BANDS], hi - lo, None);
-            for row in x.chunks_exact(DIM).skip(start - lo).take(n) {
+            for row in x.as_chunks::<DIM>().0.iter().skip(start - lo).take(n) {
                 for (g, sum) in sums.iter_mut().enumerate() {
                     for &v in &row[g * per..(g + 1) * per] {
                         sum.0 += f64::from(v);
@@ -413,7 +413,7 @@ impl PitchNet {
     ) -> Vec<f32> {
         let mut x = self.first.apply(mel, frames, see);
         let per = DIM / 4;
-        for row in x.chunks_exact_mut(DIM) {
+        for row in x.as_chunks_mut::<DIM>().0 {
             for (c, v) in row.iter_mut().enumerate() {
                 let (mean, inv) = stats[c / per];
                 let n = ((f64::from(*v) - mean) * inv) as f32;
@@ -481,7 +481,7 @@ impl PitchNet {
     /// The pitch of each frame from its sigmoids.
     pub fn decode(&self, latent: &[f32]) -> Pitch {
         let mut p = Pitch::default();
-        for row in latent.chunks_exact(CLASSES) {
+        for row in latent.as_chunks::<CLASSES>().0 {
             let (best, &top) = row
                 .iter()
                 .enumerate()

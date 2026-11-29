@@ -388,8 +388,8 @@ impl Stream {
             Pull::Frames => {
                 let from = self.pass(run).from;
                 self.feed.clear();
-                for frame in self.taken.chunks_exact(2 * STEMS) {
-                    for stem in frame[2 * from..].chunks_exact(2) {
+                for frame in self.taken.as_chunks::<{ 2 * STEMS }>().0 {
+                    for stem in frame[2 * from..].as_chunks::<2>().0 {
                         if self.pairs == 1 {
                             self.feed.push(0.5 * (stem[0] + stem[1]));
                         } else {

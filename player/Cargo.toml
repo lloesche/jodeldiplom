@@ -2,7 +2,7 @@
 name = "jodeldiplom"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.93"
+rust-version.workspace = true
 license = "MIT"
 description = "A file-browser music player for PCM and lossy files, in a window"
 

@@ -261,7 +261,7 @@ impl Wav2Vec2 {
         // GroupNorm with a group a channel: over time, never lifting the
         // piece too far ([`Levels`]).
         let channels = levels.channels(x);
-        for row in h.chunks_exact_mut(CHANNELS) {
+        for row in h.as_chunks_mut::<CHANNELS>().0 {
             for (c, v) in row.iter_mut().enumerate() {
                 let (mean, k) = (channels[2 * c], channels[2 * c + 1]);
                 let (g, b) = (self.group_weight[c], self.group_bias[c]);
@@ -326,7 +326,7 @@ impl Wav2Vec2 {
                     .copy_from_slice(&out[t * per..(t + 1) * per]);
             }
         }
-        for row in pos.chunks_exact_mut(DIM) {
+        for row in pos.as_chunks_mut::<DIM>().0 {
             for (v, b) in row.iter_mut().zip(&self.pos_bias) {
                 *v += b;
             }
@@ -521,7 +521,9 @@ impl Levels {
         }
         let lift = 10f64.powf(-LIFT_DB / 10.0);
         levels.floor = conv0
-            .chunks_exact(K0)
+            .as_chunks::<K0>()
+            .0
+            .iter()
             .map(|w| sung.channel(w).1 * lift)
             .collect();
         levels
@@ -543,7 +545,7 @@ impl Levels {
     pub fn channels(&self, x: &[f32]) -> Vec<f32> {
         let m = Moments::of(x, 0, x.len());
         let mut out = Vec::with_capacity(2 * CHANNELS);
-        for (w, &floor) in self.conv0.chunks_exact(K0).zip(&self.floor) {
+        for (w, &floor) in self.conv0.as_chunks::<K0>().0.iter().zip(&self.floor) {
             let (mean, var) = m.channel(w);
             out.push(mean as f32);
             out.push((1.0 / (var.max(floor) + f64::from(EPS)).sqrt()) as f32);

@@ -228,8 +228,10 @@ impl StemFile {
         let mut index = vec![0u8; count as usize * 8];
         file.read_exact(&mut index)?;
         let offsets: Vec<u64> = index
-            .chunks_exact(8)
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|&b| u64::from_le_bytes(b))
             .collect();
         if frames.div_ceil(BLOCK as u64) != count {
             return Err(bad("its length"));

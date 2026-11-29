@@ -56,7 +56,7 @@ pub fn pack(tensors: &[PackedTensor]) -> Result<Vec<u8>, String> {
         }
         let cols = n / t.shape.first().copied().unwrap_or(1).max(1);
         let whole = |block: usize| {
-            if cols % block == 0 {
+            if cols.is_multiple_of(block) {
                 Ok(())
             } else {
                 Err(format!("{}: rows of {cols} are not whole blocks", t.name))
@@ -104,8 +104,10 @@ fn quantize_q8(values: &[f32]) -> Vec<u8> {
     assert_eq!(values.len() % Q8_BLOCK, 0, "not whole Q8_0 blocks");
     let mut out = vec![0u8; values.len() / Q8_BLOCK * Q8_BLOCK_BYTES];
     for (x, block) in values
-        .chunks_exact(Q8_BLOCK)
-        .zip(out.chunks_exact_mut(Q8_BLOCK_BYTES))
+        .as_chunks::<Q8_BLOCK>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<Q8_BLOCK_BYTES>().0)
     {
         let top = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         let d = f32_to_f16(top / 127.0);

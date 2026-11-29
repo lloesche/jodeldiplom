@@ -138,7 +138,7 @@ struct Decimated {
 
 impl Decimated {
     fn new(rate: u32, every: usize, len: usize) -> Decimated {
-        debug_assert!(BLOCK % every == 0);
+        debug_assert!(BLOCK.is_multiple_of(every));
         Decimated {
             filter: LowPass::new(rate, LOW_PASS),
             every,

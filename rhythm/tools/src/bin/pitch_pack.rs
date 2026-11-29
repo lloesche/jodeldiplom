@@ -63,7 +63,7 @@ fn kind_of(word: &str) -> Kind {
 fn default_kind(shape: &[usize], len: usize, cols: usize) -> Kind {
     if shape.len() < 2 || len < 4096 {
         Kind::F32
-    } else if cols % BLOCK == 0 {
+    } else if cols.is_multiple_of(BLOCK) {
         Kind::Q4k
     } else {
         Kind::F16
@@ -152,11 +152,11 @@ fn main() {
             .and_then(|s| s.get(name))
             .map(|m| m.iter().map(|v| v.max(0.0).powf(o.power)).collect());
         assert!(
-            !blocks || cols % BLOCK == 0,
+            !blocks || cols.is_multiple_of(BLOCK),
             "{name}: rows of {cols} are not whole K blocks"
         );
         assert!(
-            kind != Kind::Q8 || cols % Q8_BLOCK == 0,
+            kind != Kind::Q8 || cols.is_multiple_of(Q8_BLOCK),
             "{name}: rows of {cols} are not whole Q8_0 blocks"
         );
         let gram = o

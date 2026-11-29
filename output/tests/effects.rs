@@ -20,7 +20,7 @@ use jodel_testkit::real_time;
 fn both(device: &Device, i: usize) -> Vec<(i32, i32)> {
     let (sink, _) = device.streams.lock().unwrap()[i].clone();
     let v = unpack(&sink.bytes(), device.format());
-    v.chunks_exact(2).map(|f| (f[0], f[1])).collect()
+    v.as_chunks::<2>().0.iter().map(|f| (f[0], f[1])).collect()
 }
 
 /// The notes heard on the right side, (first frame, length): where it is
@@ -177,11 +177,13 @@ fn the_microphone_hears_the_effects_as_what_plays() {
     };
     let bytes = std::fs::read(&file).unwrap();
     let floats: Vec<f32> = bytes[80..]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
     // Channel 1 of 3: what plays.
-    let reference: Vec<f32> = floats.chunks_exact(3).map(|f| f[1]).collect();
+    let reference: Vec<f32> = floats.as_chunks::<3>().0.iter().map(|f| f[1]).collect();
     let loud = reference.iter().filter(|v| v.abs() > 0.1).count();
     let quiet = reference.iter().filter(|v| v.abs() < 1e-4).count();
     assert!(loud > 2_000, "the effect is in what plays: {loud}");

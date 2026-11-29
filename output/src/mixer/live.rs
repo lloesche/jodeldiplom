@@ -376,7 +376,9 @@ impl LiveRun {
         let mut heard = false;
         for (s, out) in self
             .scratch
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .zip(samples.chunks_exact_mut(ch))
         {
             let (l, r) = (s[0], s[1]);

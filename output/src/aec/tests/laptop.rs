@@ -187,7 +187,7 @@ pub(super) fn singer(n: usize, from: usize) -> (Vec<f32>, Vec<(usize, usize, boo
             let attack = (t / 0.02).min(1.0);
             let release = (((end - i) as f32 / rate) / 0.03).min(1.0);
             let mut s = level * 0.5 * v * attack * release;
-            if k % 3 == 0 && t < 0.05 {
+            if k.is_multiple_of(3) && t < 0.05 {
                 let x = noise.next();
                 s += level * 1.2 * (x - last);
                 last = x;

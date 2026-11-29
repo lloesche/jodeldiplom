@@ -35,7 +35,7 @@ fn any(p: &AnyParams, note: f32, seconds: f32, seed: u32) -> Vec<f32> {
     let mut v = e.voice(p);
     e.note_on(p, &mut v, &on(note, seed));
     let mut out = vec![0.0; (seconds * 48_000.0) as usize / BLOCK * BLOCK];
-    for block in out.chunks_exact_mut(BLOCK) {
+    for block in out.as_chunks_mut::<BLOCK>().0 {
         let amp = e.amp(p, &mut v, 1.0);
         let mut b = [0.0; BLOCK];
         e.render(p, &mut v, &held(note, 0.0), &mut b);
@@ -279,7 +279,7 @@ fn the_shape_moves_what_each_engine_says() {
             ..held(60.0, 0.0)
         };
         let mut out = vec![0.0; 4 * BLOCK];
-        for b in out.chunks_exact_mut(BLOCK) {
+        for b in out.as_chunks_mut::<BLOCK>().0 {
             l.render(&lofi::COIN, &mut v, &m, b);
         }
         out

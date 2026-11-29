@@ -159,7 +159,7 @@ fn fm_modulators_fade_with_the_notes_envelope() {
             ..VoiceMod::default()
         };
         let mut out = vec![0.0; 100 * BLOCK];
-        for block in out.chunks_exact_mut(BLOCK) {
+        for block in out.as_chunks_mut::<BLOCK>().0 {
             assert_eq!(e.amp(&p, &mut v, adsr), adsr);
             e.render(&p, &mut v, &m, block);
         }
@@ -277,11 +277,11 @@ fn fm_retriggers_without_a_click() {
             ..VoiceMod::default()
         };
         let mut out = vec![0.0; 40 * BLOCK];
-        for block in out[..20 * BLOCK].chunks_exact_mut(BLOCK) {
+        for block in out[..20 * BLOCK].as_chunks_mut::<BLOCK>().0 {
             e.render(&p, &mut v, &m, block);
         }
         e.note_on(&p, &mut v, &n);
-        for block in out[20 * BLOCK..].chunks_exact_mut(BLOCK) {
+        for block in out[20 * BLOCK..].as_chunks_mut::<BLOCK>().0 {
             e.render(&p, &mut v, &m, block);
         }
         let before = biggest_jump(&out[10 * BLOCK..20 * BLOCK]);
@@ -324,7 +324,7 @@ fn supersaws_centre_is_in_tune_at_every_rate() {
                 ..VoiceMod::default()
             };
             let mut closed = vec![0.0; (0.3 * rate as f32) as usize / BLOCK * BLOCK];
-            for block in closed.chunks_exact_mut(BLOCK) {
+            for block in closed.as_chunks_mut::<BLOCK>().0 {
                 e.render(&wide, &mut v, &m, block);
             }
             assert_in_tune(&closed, rate, note, "the closed spread");

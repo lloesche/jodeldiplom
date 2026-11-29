@@ -2,7 +2,7 @@
 name = "jodel-rhythm"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version.workspace = true
 license = "MIT"
 description = "The player's music analysis: a beat grid voted on by several trackers, stems, the key, a voice's pitch (networks of our own inference, their weights built in)"
 

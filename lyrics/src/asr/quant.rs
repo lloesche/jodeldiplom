@@ -73,7 +73,7 @@ fn quantize_groups(
 ) -> Vec<u32> {
     let mut out = Vec::with_capacity(values.len() / GROUP * GROUP_WORDS);
     let ones = [1.0f32; GROUP];
-    for g in values.chunks_exact(GROUP) {
+    for g in values.as_chunks::<GROUP>().0 {
         let w = importance.map_or(&ones[..], |imp| &imp[col..col + GROUP]);
         col = (col + GROUP) % cols;
         let (scale, offset) = if symmetric {
@@ -171,7 +171,7 @@ pub fn quantize8(values: &[f32], rows: usize, cols: usize) -> Vec<u32> {
     assert_eq!(cols % GROUP, 0, "{cols} inputs are not whole groups");
     let half = |x: f32| f16_to_f32(f32_to_f16(x));
     let mut out = Vec::with_capacity(rows * cols / GROUP * GROUP_WORDS_8);
-    for g in values.chunks_exact(GROUP) {
+    for g in values.as_chunks::<GROUP>().0 {
         let lo = g.iter().copied().fold(f32::MAX, f32::min);
         let hi = g.iter().copied().fold(f32::MIN, f32::max);
         let offset = half(lo);
@@ -201,7 +201,9 @@ pub fn to_halves(values: &[f32], rows: usize, cols: usize) -> Vec<u32> {
     assert_eq!(values.len(), rows * cols);
     assert_eq!(cols % GROUP, 0, "{cols} inputs are not whole groups");
     values
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| u32::from(f32_to_f16(p[0])) | (u32::from(f32_to_f16(p[1])) << 16))
         .collect()
 }
@@ -318,7 +320,9 @@ impl Statistics {
             let rows = u64::from_le_bytes(take(8)?.try_into().unwrap());
             let cols = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
             let sums = take(4 * cols)?
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect();
             matrices.push((name, rows, sums));
@@ -348,7 +352,7 @@ pub fn bits_by(spec: &str) -> impl Fn(&str) -> u32 + '_ {
 /// (from the largest magnitude when `symmetric`, else from the range, with
 /// its minimum).
 pub fn round_groups(values: &mut [f32], bits: u32, group: usize, symmetric: bool) {
-    if bits == 4 && group == GROUP && values.len() % group == 0 {
+    if bits == 4 && group == GROUP && values.len().is_multiple_of(group) {
         // Exactly as the 4-bit format holds them (scales as halves).
         let rows = values.len() / group;
         let q = quantize(values, rows, group, symmetric);

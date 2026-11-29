@@ -135,7 +135,7 @@ impl Kind {
     /// too where the bytes would overflow).
     pub fn bytes(self, values: usize) -> Option<usize> {
         let (n, bytes) = self.block();
-        if values % n != 0 {
+        if !values.is_multiple_of(n) {
             return None;
         }
         (values / n).checked_mul(bytes)

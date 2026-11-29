@@ -157,7 +157,7 @@ pub(crate) fn token_at(s: usize) -> Option<usize> {
 
 /// The token blank state `s` is before; `None` for a token's state.
 pub(crate) fn blank_before(s: usize) -> Option<usize> {
-    (s % 2 == 0).then_some(s / 2)
+    s.is_multiple_of(2).then_some(s / 2)
 }
 
 /// The states of `tokens` and of the blanks between them: from the first's

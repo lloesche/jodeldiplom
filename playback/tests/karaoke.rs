@@ -145,7 +145,9 @@ fn in_real_time_a_count_in_has_the_band_ready_at_its_end() {
     // tones alone are, every 10 ms, where they could not be told from the
     // device's padding).
     let file: Vec<i32> = tones(RATE, 3 * RATE as usize)
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .flat_map(|f| [f[0] + 100_000, f[1]])
         .collect();
     write_wav(&path, RATE, 2, &file);

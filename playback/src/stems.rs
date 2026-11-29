@@ -110,9 +110,9 @@ impl StereoFeed {
             }
             None => &self.stereo,
         };
-        for frame in ready.chunks_exact(2) {
-            self.left.push(frame[0] as f32);
-            self.right.push(frame[1] as f32);
+        for &[l, r] in ready.as_chunks::<2>().0 {
+            self.left.push(l as f32);
+            self.right.push(r as f32);
         }
         while self.left.len() >= PIECE {
             let (left, right) = (self.left.split_off(PIECE), self.right.split_off(PIECE));
@@ -128,9 +128,9 @@ impl StereoFeed {
         if let Some(r) = self.resampler.as_mut() {
             self.out.clear();
             r.finish_f64(&mut self.out);
-            for frame in self.out.chunks_exact(2) {
-                self.left.push(frame[0] as f32);
-                self.right.push(frame[1] as f32);
+            for &[l, r] in self.out.as_chunks::<2>().0 {
+                self.left.push(l as f32);
+                self.right.push(r as f32);
             }
         }
         if !self.left.is_empty() {

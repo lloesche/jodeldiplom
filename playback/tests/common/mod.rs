@@ -54,7 +54,9 @@ pub fn read_all(path: &Path) -> Vec<i32> {
 /// The 24-bit samples of a stream the device took as `S24In32Low`.
 pub fn samples(bytes: &[u8]) -> Vec<i32> {
     bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) << 8) >> 8)
         .collect()
 }
@@ -377,7 +379,9 @@ pub struct MixerLanes {
 pub fn lanes_of(bytes: &[u8], channels: usize, lanes: usize) -> (Vec<Vec<i32>>, Vec<i32>) {
     let width = channels * lanes + 1;
     let words: Vec<i32> = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]) >> 8)
         .collect();
     let mut out = vec![Vec::new(); lanes];

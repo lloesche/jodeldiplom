@@ -232,7 +232,12 @@ fn error_weights(x: &[f32], importance: Option<&[f32]>) -> [f32; BLOCK] {
     let mut w = [0.0f32; BLOCK];
     match importance {
         None => {
-            for (wr, xr) in w.chunks_exact_mut(RUN).zip(x.chunks_exact(RUN)) {
+            for (wr, xr) in w
+                .as_chunks_mut::<RUN>()
+                .0
+                .iter_mut()
+                .zip(x.as_chunks::<RUN>().0)
+            {
                 let rms = (xr.iter().map(|v| v * v).sum::<f32>() / RUN as f32).sqrt();
                 for (wi, v) in wr.iter_mut().zip(xr) {
                     *wi = rms + v.abs();
@@ -368,7 +373,7 @@ fn write_head(kb: &KBlock, out: &mut [u8]) {
 
 /// The low nibbles of `levels` in Q4_K's order.
 fn write_nibbles(levels: &[u8; BLOCK], qs: &mut [u8]) {
-    for (c, chunk) in qs.chunks_exact_mut(32).enumerate() {
+    for (c, chunk) in qs.as_chunks_mut::<32>().0.iter_mut().enumerate() {
         for (l, b) in chunk.iter_mut().enumerate() {
             *b = (levels[c * 64 + l] & 0xf) | ((levels[c * 64 + 32 + l] & 0xf) << 4);
         }

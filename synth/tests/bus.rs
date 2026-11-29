@@ -179,7 +179,7 @@ fn stress() -> Vec<f32> {
             ..VoiceMod::default()
         };
         let at = 4_800 + (k % 6) * 960;
-        for block in x[at..].chunks_exact_mut(BLOCK).take(400) {
+        for block in x[at..].as_chunks_mut::<BLOCK>().0.iter_mut().take(400) {
             let mut y = [0.0; BLOCK];
             d.render(&p, &mut v, &m, &mut y);
             for (s, y) in block.iter_mut().zip(y) {
@@ -200,9 +200,13 @@ fn stress() -> Vec<f32> {
 /// `left` and `right` through `l`, block by block.
 fn limit(l: &mut Limiter, left: &[f32], right: &[f32]) -> (Vec<f32>, Vec<f32>) {
     let (mut ol, mut or) = (Vec::new(), Vec::new());
-    for (a, b) in left.chunks_exact(BLOCK).zip(right.chunks_exact(BLOCK)) {
-        let mut bl: [f32; BLOCK] = a.try_into().unwrap();
-        let mut br: [f32; BLOCK] = b.try_into().unwrap();
+    for (&a, &b) in left
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(right.as_chunks::<BLOCK>().0)
+    {
+        let (mut bl, mut br) = (a, b);
         l.process(&mut bl, &mut br);
         ol.extend(bl);
         or.extend(br);

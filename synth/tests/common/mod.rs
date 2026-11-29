@@ -55,7 +55,7 @@ pub fn solo<E: Engine>(
     };
     let blocks = (seconds * rate as f32) as usize / BLOCK;
     let mut out = vec![0.0; blocks * BLOCK];
-    for block in out.chunks_exact_mut(BLOCK) {
+    for block in out.as_chunks_mut::<BLOCK>().0 {
         e.render(p, &mut v, &m, block);
     }
     out

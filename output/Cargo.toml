@@ -2,7 +2,7 @@
 name = "jodel-output"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version.workspace = true
 license = "MIT"
 description = "PCM output to audio devices through the system mixer, shared (WASAPI, Core Audio HAL, ALSA default)"
 

@@ -2,7 +2,7 @@
 name = "jodel-lyrics"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version.workspace = true
 license = "MIT"
 description = "Lyrics for karaoke: LRC text in and out, tokens for a speech model, forced alignment of words, and the timing without a model"
 

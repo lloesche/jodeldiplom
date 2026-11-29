@@ -2,7 +2,7 @@
 name = "jodel-looks"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version.workspace = true
 license = "MIT"
 description = "Karaoke mode's looks: shader passes as data, each with its maths on the processor, stacked by presets or a model, moved by the music, kept safe by guards"
 

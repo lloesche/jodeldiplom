@@ -129,7 +129,7 @@ fn write_pitch(path: &Path, p: &Pitch) {
 fn read_pitch(path: &Path) -> Pitch {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut p = Pitch::default();
-    for b in bytes.chunks_exact(8) {
+    for b in bytes.as_chunks::<8>().0 {
         p.hz.push(f32::from_le_bytes(b[..4].try_into().unwrap()));
         p.confidence
             .push(f32::from_le_bytes(b[4..].try_into().unwrap()));

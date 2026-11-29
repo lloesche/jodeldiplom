@@ -315,7 +315,7 @@ pub fn parse_time(text: &str) -> Option<f64> {
         _ => fraction.parse().ok()?,
     };
     let total = (minutes * 60 + seconds) * 1000 + thousandths;
-    if total % 10 == 0 {
+    if total.is_multiple_of(10) {
         Some((total / 10) as f64 / 100.0)
     } else {
         Some(total as f64 / 1000.0)

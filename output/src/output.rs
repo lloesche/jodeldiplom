@@ -493,7 +493,7 @@ impl Output for Stream {
     fn write(&mut self, samples: &[i32], timeout: Option<Duration>) -> Result<usize, Error> {
         self.usable()?;
         let ch = usize::from(self.shared.format.channels);
-        if samples.len() % ch != 0 {
+        if !samples.len().is_multiple_of(ch) {
             return Err(Error::InvalidArgument(format!(
                 "{} samples is not a whole number of {ch}-channel frames",
                 samples.len()

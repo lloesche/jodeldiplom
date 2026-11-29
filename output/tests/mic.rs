@@ -551,7 +551,7 @@ fn the_cleaner_takes_the_echo_of_what_plays_out_of_the_voice() {
         let from = heard.len() * frame_bytes;
         let to = so_far.len() / frame_bytes * frame_bytes;
         let new = unpack(&so_far[from..to], format.sample);
-        heard.extend(new.chunks_exact(2).map(|f| f[0] as f32 / full));
+        heard.extend(new.as_chunks::<2>().0.iter().map(|f| f[0] as f32 / full));
         let heard = &heard;
         feed_period(&mut feed, k, &mut sent, |i| {
             let echo = if i >= delay && i - delay < heard.len() {
@@ -615,7 +615,9 @@ fn the_cleaner_takes_the_echo_of_what_plays_out_of_the_voice() {
     assert_eq!(read16(44), 3);
     assert_eq!((&wav[60..64], &wav[72..76]), (&b"fact"[..], &b"data"[..]));
     let samples: Vec<f32> = wav[80..]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
     let frames_recorded = samples.len() / 5;
@@ -687,7 +689,7 @@ fn what_the_echo_canceller_learnt_carries_over_to_the_next_output() {
             let from = heard.len() * frame_bytes;
             let to = so_far.len() / frame_bytes * frame_bytes;
             let new = unpack(&so_far[from..to], format.sample);
-            heard.extend(new.chunks_exact(2).map(|f| f[0] as f32 / full));
+            heard.extend(new.as_chunks::<2>().0.iter().map(|f| f[0] as f32 / full));
             let heard = &heard;
             feed_period(&mut feed, periods, &mut sent, |i| {
                 let i = i - first_sent;

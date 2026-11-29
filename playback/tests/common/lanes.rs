@@ -145,7 +145,9 @@ pub const CLOSE: i64 = 64;
 /// A device's 24-bit samples (`S24In32Low`).
 pub fn device_samples(bytes: &[u8]) -> Vec<i32> {
     bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) << 8) >> 8)
         .collect()
 }

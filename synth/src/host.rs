@@ -560,7 +560,7 @@ impl Synth {
     /// Renders `out.len() / 2` frames into `out`, interleaved stereo (an
     /// odd last sample is left as it is).
     pub fn render_to(&mut self, out: &mut [f32]) {
-        for frame in out.chunks_exact_mut(2) {
+        for frame in out.as_chunks_mut::<2>().0 {
             if self.pending == 0 {
                 self.render_block();
                 self.pending = BLOCK;

@@ -167,7 +167,9 @@ fn headroom_keeps_a_floating_point_file_from_clipping() {
     assert_eq!(start.route.describe(), "44.1 kHz (-2 dB)");
     // About 1.12 × −2 dB of full scale at the peak.
     let peak = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) << 8 >> 8).unsigned_abs())
         .max()
         .unwrap();

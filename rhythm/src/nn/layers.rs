@@ -9,9 +9,8 @@ use super::weights::Weights;
 #[inline(always)]
 pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut lanes = [0.0f32; 8];
-    let (a8, b8) = (a.chunks_exact(8), b.chunks_exact(8));
-    let (ar, br) = (a8.remainder(), b8.remainder());
-    for (x, y) in a8.zip(b8) {
+    let ((a8, ar), (b8, br)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (x, y) in a8.iter().zip(b8) {
         for k in 0..8 {
             lanes[k] += x[k] * y[k];
         }
@@ -32,15 +31,15 @@ pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
 #[inline(always)]
 pub(crate) fn exp_shifted(values: &mut [f32], max: f32) -> f32 {
     let mut lanes = [0.0f32; 8];
-    let mut chunks = values.chunks_exact_mut(8);
-    for c in &mut chunks {
+    let (chunks, rest) = values.as_chunks_mut::<8>();
+    for c in chunks {
         for k in 0..8 {
             c[k] = exp_neg(c[k] - max);
             lanes[k] += c[k];
         }
     }
     let mut sum: f32 = lanes.iter().sum();
-    for v in chunks.into_remainder() {
+    for v in rest {
         *v = exp_neg(*v - max);
         sum += *v;
     }

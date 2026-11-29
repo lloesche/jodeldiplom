@@ -483,8 +483,10 @@ impl Waveform {
         let (cents, sure) = tail.split_at(2 * len);
         let melody = (len > 0).then(|| Melody {
             cents: cents
-                .chunks_exact(2)
-                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&b| u16::from_le_bytes(b))
                 .collect(),
             sure: sure.to_vec(),
         });

@@ -35,8 +35,7 @@ clean-diag` forgets the record of the last analyses that `--diag` shows
 fixed by hand, the lyrics edited by hand or the speech model. `make clean` does both and removes the
 build output; `make CARGO="cargo +1.100.0"` picks another cargo.
 
-The player needs Rust 1.93 or newer; `jodel-playback`, `jodel-output` and
-`jodel-rhythm` build with Rust 1.85.
+It needs Rust 1.100 or newer, as every crate of the workspace does.
 
 `path` is a folder to start the browser in, or a file to play at once
 (the browser opens on its folder); without it, the current folder (the

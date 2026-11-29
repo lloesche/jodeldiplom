@@ -124,7 +124,9 @@ fn write_aiff(path: &Path, rate: u32, channels: u16, bits: u16, samples: &[i32])
 fn best_lag(decoded: &[i32], want: impl Fn(usize) -> f64, range: i64) -> (i64, f64) {
     let frames = decoded.len() / 2;
     let got: Vec<f64> = decoded
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|f| f64::from(f[0]) / 8_388_608.0)
         .collect();
     let reference: Vec<f64> = (0..frames).map(&want).collect();

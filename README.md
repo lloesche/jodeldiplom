@@ -65,12 +65,8 @@ does the same and, on macOS, puts the player into the app
 `make diag` runs the player's `--diag`, `make clean-cache` forgets its
 analyses, stems and lyrics.
 
-- **Rust**: the player needs Rust 1.93 or newer (`jodel-gpu`,
-  `jodel-looks` and `jodel-testkit`'s `gpu` feature 1.88; `durable`,
-  `jodel-dsp`, `jodel-output`, `jodel-playback`, `jodel-rhythm`,
-  `jodel-lyrics`, `jodel-tensors`, `jodel-synth` and `jodel-testkit`
-  build with 1.85). The CI builds with Rust 1.100.0, and tests each crate
-  with its own.
+- **Rust**: 1.100 or newer, one version for every crate (the workspace's
+  `rust-version`); the CI builds with Rust 1.100.0.
 - **Windows**: the GNU toolchain (`x86_64-pc-windows-gnu`) with MSYS2's
   UCRT64 environment on `PATH` (`C:\msys64\ucrt64\bin`: the linker, and
   `windres`, which builds the player's icon into its executable;
@@ -93,8 +89,7 @@ licence. From Linux it
 cross-builds for Windows: `windows-x64` with MinGW-w64 GCC and the Rust
 target `x86_64-pc-windows-gnu`. The CI workflow
 (`.github/workflows/build.yml`) checks the project's rules, formatting
-and lints, runs the tests (on Linux, macOS and Windows, and each crate
-with its own minimum Rust) and builds the bundles for Linux on x64 and
+and lints, runs the tests (on Linux, macOS and Windows) and builds the bundles for Linux on x64 and
 ARM64, macOS on Apple silicon and Windows on x64; a tag starting with `v`
 publishes them as a release.
 

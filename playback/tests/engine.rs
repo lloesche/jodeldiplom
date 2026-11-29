@@ -577,7 +577,9 @@ fn the_tap_holds_the_most_recent_output() {
     let want = read_all(&fixture(F44));
     let frames = |from: usize, to: usize| -> Vec<[i32; 2]> {
         want[2 * from..2 * to]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1]])
             .collect()
     };

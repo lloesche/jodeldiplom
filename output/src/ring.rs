@@ -541,8 +541,13 @@ mod tests {
                         continue;
                     }
                     ring.push_with(n, |a, b| {
-                        for chunk in a.chunks_exact_mut(4).chain(b.chunks_exact_mut(4)) {
-                            chunk.copy_from_slice(&next.to_le_bytes());
+                        for chunk in a
+                            .as_chunks_mut::<4>()
+                            .0
+                            .iter_mut()
+                            .chain(b.as_chunks_mut::<4>().0)
+                        {
+                            *chunk = next.to_le_bytes();
                             next += 1;
                         }
                     });
@@ -563,8 +568,8 @@ mod tests {
             let finished = done.load(Ordering::SeqCst);
             let n = ring.pop_into(&mut out) as usize;
             copied += n as u64;
-            for chunk in out[..n * 4].chunks_exact(4) {
-                let v = u32::from_le_bytes(chunk.try_into().unwrap());
+            for &chunk in out[..n * 4].as_chunks::<4>().0 {
+                let v = u32::from_le_bytes(chunk);
                 assert!(last.is_none_or(|l| v > l), "{v} after {last:?}");
                 last = Some(v);
             }
@@ -623,8 +628,13 @@ mod tests {
                         continue;
                     }
                     ring.push_with(n, |a, b| {
-                        for chunk in a.chunks_exact_mut(4).chain(b.chunks_exact_mut(4)) {
-                            chunk.copy_from_slice(&next.to_le_bytes());
+                        for chunk in a
+                            .as_chunks_mut::<4>()
+                            .0
+                            .iter_mut()
+                            .chain(b.as_chunks_mut::<4>().0)
+                        {
+                            *chunk = next.to_le_bytes();
                             next += 1;
                         }
                     });
@@ -635,8 +645,8 @@ mod tests {
         let mut out = [0u8; 4 * 13];
         while expected < total {
             let n = ring.pop_into(&mut out) as usize;
-            for chunk in out[..n * 4].chunks_exact(4) {
-                assert_eq!(u32::from_le_bytes(chunk.try_into().unwrap()), expected);
+            for &chunk in out[..n * 4].as_chunks::<4>().0 {
+                assert_eq!(u32::from_le_bytes(chunk), expected);
                 expected += 1;
             }
             if n == 0 {

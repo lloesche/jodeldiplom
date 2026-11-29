@@ -73,7 +73,7 @@ impl Headroom {
 
     /// The dB as written in a config file: `0`, `0.5`, `1`, `2`, `3`.
     pub fn value(self) -> String {
-        if self.0 % 10 == 0 {
+        if self.0.is_multiple_of(10) {
             format!("{}", self.0 / 10)
         } else {
             format!("{}.{}", self.0 / 10, self.0 % 10)
@@ -303,7 +303,7 @@ impl fmt::Display for NoRoute {
 impl std::error::Error for NoRoute {}
 
 fn khz(rate: u32) -> String {
-    if rate % 1000 == 0 {
+    if rate.is_multiple_of(1000) {
         format!("{} kHz", rate / 1000)
     } else {
         format!("{} kHz", f64::from(rate) / 1000.0)
