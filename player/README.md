@@ -1103,8 +1103,8 @@ Where the song's beat grid is unsure they run freely, off the beat.
 
 The game comes in a **theme**: the settings' row Karaoke theme, its
 value opening a list of the themes to choose from, Classic (the default),
-Halloween or Winter (`karaoke_theme` in the settings file, `"classic"`,
-`"halloween"` or `"winter"`, a theme's name before read as it: `"spooky"` is
+Halloween, Winter or Spring (`karaoke_theme` in the settings file,
+`"classic"`, `"halloween"`, `"winter"` or `"spring"`, a theme's name before read as it: `"spooky"` is
 Halloween; `theme.rs`). A change is in force from the
 next frame, mid-song too: the colours, the looks, the fog and the grade
 at once, and the sounds' patches the new theme's (the synth holds every
@@ -1154,7 +1154,19 @@ seal red wax, its border holly green and red, snow along its top and
 holly at its corners and on the seal. The pops tick and jingle like
 sleigh bells, the clinks are glass ornaments, the chimes a celesta, the
 register rings sleigh bells, carolers sing "ahh", a streak lost howls
-like the wind, and a jolly deep voice calls the tiers.
+like the wind, and a jolly deep voice calls the tiers. **Spring** is its
+spring: the tiers in mint, lilac, peach, sky and buttercup; blossom
+petals drifting over the backdrop on a breeze, turning and tumbling,
+pollen motes floating and twinkling, the highlights blooming softly, the
+whole picture lifted a little towards a pale pastel; the fire from fresh
+green to gold; the marquee's bulbs flower buds, closed in their sepals
+until the chase lights them and they open into flowers; the coins pastel
+eggs and blossoms; butterflies fluttering across at the top, wandering,
+their wings beating; the diploma's border leaf green and pink, a wreath
+of flowers round the seal and sprays of them in its corners. A word's pop
+is a little bird's chirp, the clinks wind chimes, the chimes a harp, the
+register a bicycle bell, the choir children singing "la", a streak lost
+a balloon deflating, and the announcer bright and chirpy.
 The light blooms (the GPU draws it
 apart, at high range, blurs it and tone maps it over the frame). Along the bottom the song's progress shows
 each phrase sung in its tier's colour, a mark a phrase popping as its

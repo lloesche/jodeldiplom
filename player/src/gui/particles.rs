@@ -92,6 +92,9 @@ pub enum Kind {
     /// A flight's glitter: the few small sparkles falling over the stage,
     /// held to one cap for every flight ([`super::fx::flight::glitter`]).
     Glitter,
+    /// A flight of butterflies fluttering across, Spring's
+    /// ([`super::fx::butterflies::butterfly`]).
+    Butterflies,
 }
 
 impl Kind {
@@ -246,6 +249,9 @@ pub enum Look {
     DiscoGlint,
     /// A straight wire along its turn: over.
     Wire,
+    /// A butterfly, its wings as open as its quad is wide: over, a soft
+    /// halo light.
+    Butterfly,
     /// A look of a dress ([`DRESSES`]): the dress's line, the look's place
     /// among its looks; drawn as the dress says ([`Worn`]).
     Dressed(u8, u8),

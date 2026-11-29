@@ -6,7 +6,7 @@
 use super::confetti;
 use super::shards;
 use super::{burst, scored, Kind, Look, Spray, Sprite, ALL, DRAW_SPARKLE, SCORED_LIFE};
-use crate::gui::fx::{angels, coins, disco, flight, jackpot, slam, step_up};
+use crate::gui::fx::{angels, butterflies, coins, disco, flight, jackpot, slam, step_up};
 use crate::view::bubbles::BURST;
 
 /// How a kind of burst moves: how long it lasts, quad `q` of a burst
@@ -151,6 +151,13 @@ pub const LOOKS: &[Drawing] = &[
         reach: "abs(vec2<f32>(cos(turn), sin(turn))) * half.x + abs(vec2<f32>(sin(turn), cos(turn))) * half.y + vec2<f32>(2.0)",
         draw: "draw_wire",
         wgsl: disco::DRAW_WIRE,
+    },
+    Drawing {
+        look: Look::Butterfly,
+        // Its wings at their widest, turned, and their halo.
+        reach: "vec2<f32>(half.y * 1.25 + 3.0)",
+        draw: "draw_butterfly",
+        wgsl: butterflies::DRAW_BUTTERFLY,
     },
 ];
 
@@ -400,6 +407,30 @@ pub const MOTIONS: &[Motion] = &[
         probes: &[
             probe(Kind::Glitter, (800.0, -90.0), (720.0, 675.0), 90.0, 4244),
             probe(Kind::Glitter, (1512.0, -235.0), (1360.0, 1473.0), 235.0, 77),
+        ],
+    },
+    Motion {
+        kind: Kind::Butterflies,
+        figure_of: Some(butterflies::FIGURE_OF),
+        life: butterflies::BUTTERFLIES_LIFE,
+        quad: butterflies::butterfly,
+        call: "butterfly(at, rgb, size, seed, q, age)",
+        wgsl: Some(butterflies::wgsl),
+        probes: &[
+            probe(
+                Kind::Butterflies,
+                (800.0, -90.0),
+                (720.0, 675.0),
+                90.0,
+                4245,
+            ),
+            probe(
+                Kind::Butterflies,
+                (1512.0, -120.0),
+                (1360.0, 1473.0),
+                120.0,
+                78,
+            ),
         ],
     },
 ];

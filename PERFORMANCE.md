@@ -499,6 +499,24 @@ single frames went over the budgets in both runs in scenes and steps
 that change nothing between them (the bright run's normal scene once,
 38.7 ms in its `backdrop` step, the dark run's 1.4 ms at worst), the
 machine's. The Mac's numbers are to be measured.
+Spring's petals (`gui::backdrop::petals`) are its shader over the
+backdrop: five layers of cells moving with the breeze (three of petals,
+two of pollen), each pixel one cell a layer (a hash says whether a petal
+or a mote is in it, a few more and an ellipse where one is), their glows
+held inside their cells. Its butterflies are one burst of the flights'
+(four quads of wings, solid, the rest pollen), its eggs and blossoms the
+coins' bursts in a dress, its buds a shape of the bulbs' own pass, its
+flowers on the diploma a few hundred discs and segments. On the RTX 5080
+(`frame_cost --theme spring`, 3024 × 1964, over a bright scene and a
+dark one, the GPU lock held; Classic timed right after in the same
+state) the `backdrop` step's median was 0.14–0.27 ms (Classic's
+0.16–0.21), the `flights` step's 0.08–0.14, the GPU total's 1.0–2.5 ms
+over the singing scenes and 1.5–1.7 ms over the diploma (Classic's
+1.3–1.8 and 1.6), no step's median over 0.28 ms; a single frame over the
+budget in each run (the bright run's Diva scene once, 6.8 ms in its
+`composite` step, a step Spring draws nothing new in; the dark run's
+`all` scene once, 4.7 ms in all), the machine's. The Mac's numbers are
+to be measured.
 
 **Looks.** A look (`gui::backdrop::song_look`, `docs/looks.md`: a theme's,
 or the Shader tab's; a song has none of its own) is not a screen pass:

@@ -1,13 +1,16 @@
 //! How a theme trims the diploma ([`crate::theme::Trim`]), one module a
-//! trim (Winter's [`holly`]), each with two hooks: [`sheet`], over the
-//! sheet and everything written and stuck on it (drawn after them all),
-//! and [`on_seal`], over the seal's wax as it comes down. A trim only
-//! draws over what it trims: there is no hook under the sheet, none being
-//! needed yet. A new trim is a variant of `Trim`, a module here and its
-//! arms in the two hooks.
+//! trim (Winter's [`holly`], Spring's [`flowers`]), each with two hooks:
+//! [`sheet`], over the sheet and everything written and stuck on it
+//! (drawn after them all), and [`on_seal`], over the seal's wax as it
+//! comes down. A trim only draws over what it trims: there is no hook
+//! under the sheet, none being needed yet. A new trim is a variant of
+//! `Trim`, a module here and its arms in the two hooks; what trims share
+//! is here ([`leaf`]).
 
+mod flowers;
 mod holly;
 
+use super::super::{rgba, segment, Rgb};
 use super::{ResultShown, Room};
 use crate::gui::stage::gpu::StageFrame;
 use crate::theme::Trim;
@@ -17,6 +20,7 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
     match room.trim {
         Trim::Plain => {}
         Trim::Holly => holly::sheet(d, room, shown),
+        Trim::Flowers => flowers::sheet(d, room, shown),
     }
 }
 
@@ -26,5 +30,46 @@ pub(super) fn on_seal(d: &mut StageFrame, room: &Room, seal: ((f32, f32), f32), 
     match room.trim {
         Trim::Plain => {}
         Trim::Holly => holly::seal(d, seal, shows),
+        Trim::Flowers => flowers::seal(d, seal, shows),
+    }
+}
+
+/// A leaf from `from` to `to`, `wide` each way, in `color` with its `vein`
+/// down it, `shows` of it: a darker edge round it, the leaf, the vein.
+fn leaf(
+    d: &mut StageFrame,
+    (from, to): ((f32, f32), (f32, f32)),
+    wide: f32,
+    (color, vein): (Rgb, Rgb),
+    shows: f32,
+) {
+    let edge = rgba(color.map(|c| c * 0.6), shows);
+    d.instances
+        .push(segment(from, to, wide * 1.24, edge, [0.0; 4], 0.0));
+    d.instances
+        .push(segment(from, to, wide, rgba(color, shows), [0.0; 4], 0.0));
+    let vein = rgba(vein, 0.8 * shows);
+    d.instances
+        .push(segment(from, to, wide * 0.14, vein, [0.0; 4], 0.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{picture, result, stage};
+    use super::super::{Place, Tint};
+    use crate::core::karaoke::result::Medal;
+    use crate::gui::stage::gpu::StageFrame;
+    use crate::theme::Theme;
+
+    /// The diploma of a gold medal, settled, in `theme`.
+    pub(super) fn diploma(theme: &'static Theme) -> StageFrame {
+        let mut stage = stage();
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let button = Place::of(&mut stage, area, 0.15, "Next");
+        let pic = picture(&result(Some(Medal::Gold), true, None), 1, 30.0);
+        let (frame, _) = stage
+            .result(&pic, (&Tint::STAGE, theme), area, &button)
+            .expect("a diploma");
+        frame
     }
 }

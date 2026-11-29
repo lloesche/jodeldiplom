@@ -5,7 +5,7 @@
 //! seal's rim, coming down with it ([`seal`]). Each drawn over what it
 //! trims: the sheet and its entries, the seal's wax.
 
-use super::super::super::{disc, pill, rgba, segment, Rgb};
+use super::super::super::{disc, pill, rgba, Rgb};
 use super::super::{fade, ResultShown, Room};
 use crate::core::karaoke::result::Beat;
 use crate::gui::stage::gpu::StageFrame;
@@ -72,14 +72,7 @@ fn sprig(d: &mut StageFrame, at: (f32, f32), (side, s): (f32, f32), shows: f32) 
             at.0 + side * angle.cos() * long * s,
             at.1 + angle.sin() * long * s,
         );
-        let edge = rgba(LEAF.map(|c| c * 0.6), shows);
-        d.instances
-            .push(segment(at, to, 1.05 * s, edge, [0.0; 4], 0.0));
-        d.instances
-            .push(segment(at, to, 0.85 * s, rgba(LEAF, shows), [0.0; 4], 0.0));
-        let vein = rgba(VEIN, 0.8 * shows);
-        d.instances
-            .push(segment(at, to, 0.12 * s, vein, [0.0; 4], 0.0));
+        super::leaf(d, (at, to), 0.85 * s, (LEAF, VEIN), shows);
     }
     for (dx, dy) in [(-0.55f32, -0.2f32), (0.5, -0.45), (0.1, 0.45)] {
         let c = (at.0 + dx * s, at.1 + dy * s);
@@ -100,23 +93,9 @@ fn sprig(d: &mut StageFrame, at: (f32, f32), (side, s): (f32, f32), shows: f32) 
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::tests::{picture, result, stage};
-    use super::super::super::{Place, Tint};
-    use crate::core::karaoke::result::Medal;
+    use super::super::tests::diploma;
     use crate::gui::stage::gpu::{Shape, StageFrame};
-    use crate::theme::{Theme, CLASSIC, WINTER};
-
-    /// The diploma of a gold medal, settled, in `theme`.
-    fn diploma(theme: &'static Theme) -> StageFrame {
-        let mut stage = stage();
-        let area = (0.0, 0.0, 1600.0, 900.0);
-        let button = Place::of(&mut stage, area, 0.15, "Next");
-        let pic = picture(&result(Some(Medal::Gold), true, None), 1, 30.0);
-        let (frame, _) = stage
-            .result(&pic, (&Tint::STAGE, theme), area, &button)
-            .expect("a diploma");
-        frame
-    }
+    use crate::theme::{CLASSIC, WINTER};
 
     /// Winter's diploma: its seal red wax where Classic's is gold, its
     /// border holly green, and snow and holly on it (more discs: the

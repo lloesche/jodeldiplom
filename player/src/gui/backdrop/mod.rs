@@ -39,6 +39,7 @@ pub mod gpu;
 pub mod ground;
 pub mod look;
 pub mod music;
+pub mod petals;
 pub mod pulse;
 pub mod scenes;
 pub mod snow;

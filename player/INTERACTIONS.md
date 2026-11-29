@@ -1261,7 +1261,12 @@ really found, as its workers tell it: never a progress they did not tell.
   line sung frosted in its place, Christmas lights, glass ornaments and
   snowflakes for coins, angels coming down, a diploma in red wax trimmed
   with holly and snow, sleigh bells, a celesta, carolers and a jolly deep
-  voice. Everything that has a
+  voice; Spring its spring: petals and pollen drifting over a lifted
+  pastel backdrop, its highlights blooming, butterflies fluttering across
+  (solid wings beating, behind the lane; only the first may be in front,
+  flying a high band over the lane's top words), buds opening as the
+  bulbs are lit, eggs and blossoms for coins, a diploma wreathed in
+  flowers, birdsong, wind chimes and a harp. Everything that has a
   colour, a look or a sound reads the theme in force now, so a change is
   the next frame's, mid-song too: the tiers' colours and the count-in's
   accent, how the effects are dressed (the fire's colours, the bulbs, the
@@ -1318,6 +1323,17 @@ really found, as its workers tell it: never a progress they did not tell.
     `every_shape_is_the_line_of_its_code` (`gui::fx::bulbs`)
   - `winter_s_diploma_is_red_wax_in_holly_and_snow`
     (`gui::stage::result::trim`)
+  - `spring_is_its_own` (`theme`)
+  - `a_pastel_lift_under_the_petals`, `the_petals_drift_slowly`,
+    `the_highlights_bloom_and_the_motes_kick` (`gui::backdrop::petals`)
+  - `the_butterflies_flutter_across_wandering`,
+    `the_butterfly_that_may_be_in_front_flies_high_inside_the_others_time`,
+    `each_butterfly_is_a_figure_with_its_pollen`, `pollen_falls_off_them`
+    (`gui::fx::butterflies`)
+  - `the_coins_are_eggs_and_blossoms` (`gui::fx::eggs`)
+  - `a_bud_opens_when_lit` (`gui::fx::buds`),
+    `every_theme_s_shape_shows_in_the_samples` (`gui::fx::bulbs`)
+  - `spring_s_diploma_is_wreathed_in_flowers` (`gui::stage::result::trim`)
   - `the_theme_compared_is_chosen_from_the_header_s_list` (synth_tab)
   - `a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing`
     (conductor)

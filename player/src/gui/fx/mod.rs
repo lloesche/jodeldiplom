@@ -42,10 +42,13 @@
 
 pub mod angels;
 pub mod board;
+pub mod buds;
 pub mod bulbs;
+pub mod butterflies;
 pub mod coins;
 pub mod disco;
 pub mod edge_fire;
+pub mod eggs;
 pub mod flames;
 pub mod flight;
 pub mod fog;

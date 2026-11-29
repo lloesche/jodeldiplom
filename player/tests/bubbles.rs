@@ -342,9 +342,12 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
                     | Look::DiscoGlint => &mut sparkles,
                     Look::Shard => &mut bits,
                     Look::Drop => &mut drops,
-                    Look::Sheen | Look::Puff | Look::Beam | Look::Wire | Look::Dressed(..) => {
-                        continue
-                    }
+                    Look::Sheen
+                    | Look::Puff
+                    | Look::Beam
+                    | Look::Wire
+                    | Look::Butterfly
+                    | Look::Dressed(..) => continue,
                 };
                 if sp.alpha > 0.3 {
                     *count += 1;

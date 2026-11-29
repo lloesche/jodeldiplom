@@ -1,6 +1,7 @@
 //! What comes down while the singing is at the top, as the theme has it
-//! ([`crate::theme::Theme::flight`]): angels, ghosts ([`super::angels`]) or
-//! disco balls ([`super::disco`]), a flight each while ([`flight`]), drawn
+//! ([`crate::theme::Theme::flight`]): angels, ghosts ([`super::angels`]),
+//! disco balls ([`super::disco`]) or butterflies
+//! ([`super::butterflies`]), a flight each while ([`flight`]), drawn
 //! as its row of [`ROWS`] says. A flight comes as soon as the singing is to
 //! be at the top (its glow's aim, not yet its eased strength), then one
 //! every [`EVERY`]; sought back before the last, the next comes at once.
@@ -19,7 +20,7 @@
 //! A new flight is a row of [`ROWS`] and its motions (with which figure
 //! each of their quads is of: [`crate::gui::particles::Motion::figure_of`]).
 
-use super::{angels, disco, At, Layer, Live, Out, Slot, Spec};
+use super::{angels, butterflies, disco, At, Layer, Live, Out, Slot, Spec};
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL, MOTIONS, REST};
 use crate::gui::sparks::{rand, TAU};
 use crate::theme::Flight;
@@ -71,7 +72,7 @@ pub struct Row {
 }
 
 /// Every flight's row, in [`Flight::ALL`]'s order.
-pub const ROWS: [Row; 3] = [
+pub const ROWS: [Row; 4] = [
     Row {
         flight: Flight::Angels,
         kind: Kind::Angels,
@@ -92,6 +93,13 @@ pub const ROWS: [Row; 3] = [
         body: Some(Kind::DiscoBodies),
         glow: disco::SILVER,
         figures: disco::figures,
+    },
+    Row {
+        flight: Flight::Butterflies,
+        kind: Kind::Butterflies,
+        body: None,
+        glow: butterflies::POLLEN,
+        figures: butterflies::figures,
     },
 ];
 
@@ -504,7 +512,8 @@ mod tests {
     /// Flights coming every while and on top of each other, of every kind:
     /// at no moment are more than a third of the figures on the screen
     /// (round down) in front of the stage; each figure keeps its layer all
-    /// its life; some are in front, a disco flight's only its high ball.
+    /// its life; some are in front, a disco flight's only its high ball, a
+    /// flight of butterflies' only its high one.
     #[test]
     fn at_most_a_third_of_the_figures_are_in_front_and_each_keeps_its_layer() {
         let mut flights = Flights::default();
@@ -513,7 +522,7 @@ mod tests {
         for frame in 0..60 * 40 {
             let clock = frame as f64 / 60.0;
             if frame % 132 == 0 || frame % 290 == 7 {
-                let what = Flight::ALL[(frame / 7) % 3];
+                let what = Flight::ALL[(frame / 7) % Flight::ALL.len()];
                 let seed = 1000 + frame as u32 * 7;
                 flights.add(flight(what, (3024.0, 1473.0), 235.0, clock, seed));
             }
@@ -529,6 +538,9 @@ mod tests {
                     assert_eq!(was, fore, "figure {i} changed its layer");
                     if fore && f.spray.kind == Kind::DiscoBalls {
                         assert_eq!(i, 0, "the high ball");
+                    }
+                    if fore && f.spray.kind == Kind::Butterflies {
+                        assert_eq!(i, 0, "the high butterfly");
                     }
                 }
             }

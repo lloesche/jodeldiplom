@@ -24,8 +24,11 @@
 //! and frost creeping in at its corners, ice fire and the line sung
 //! frosted, a string of Christmas lights, glass ornaments and snowflakes
 //! for coins, angels coming down, a diploma in holly and snow under red
-//! wax, and sleigh bells, a celesta, carolers and a jolly deep voice. The
-//! theme is a setting
+//! wax, and sleigh bells, a celesta, carolers and a jolly deep voice.
+//! [`SPRING`] is its spring: petals and pollen drifting over a pastel
+//! backdrop, butterflies, buds opening for bulbs, eggs and blossoms for
+//! coins, fire from fresh green to gold, flowers round the diploma's seal,
+//! and birdsong, wind chimes and a harp. The theme is a setting
 //! ([`crate::config::Config::karaoke_theme`]: a name it was saved under
 //! before, [`Theme::formerly`], reads as it); everything reads it as the
 //! theme in force now ([`crate::core::State::theme`]), so a change is the
@@ -33,6 +36,7 @@
 //! plays.
 mod classic;
 mod halloween;
+mod spring;
 mod winter;
 
 use jodel_synth::Patch;
@@ -46,6 +50,7 @@ use crate::tiers::Tier;
 
 pub use classic::CLASSIC;
 pub use halloween::HALLOWEEN;
+pub use spring::SPRING;
 pub use winter::WINTER;
 
 /// How many colours fire runs through ([`Ramp`]).
@@ -127,6 +132,9 @@ pub enum BulbShape {
     /// A string of coloured Christmas lights on a wire, each light its own
     /// colour in turn ([`crate::gui::fx::lights`]).
     Lights,
+    /// A flower bud, opening into a flower as it is lit
+    /// ([`crate::gui::fx::buds`]).
+    Bud,
 }
 
 impl BulbShape {
@@ -196,6 +204,9 @@ pub enum Trim {
     /// Snow lying along its top, sprigs of holly at its top corners and
     /// on the seal (the diploma's trims' `holly`: `gui::stage::result::trim`).
     Holly,
+    /// A wreath of flowers round the seal and sprays of them in the
+    /// sheet's corners (the diploma's trims' `flowers`).
+    Flowers,
 }
 
 /// What comes down while the singing is at the top: how it is drawn is
@@ -210,11 +221,19 @@ pub enum Flight {
     /// and spots of light across the screen
     /// ([`crate::gui::fx::disco`]).
     DiscoBalls,
+    /// Butterflies fluttering across, wandering, their wings beating
+    /// ([`crate::gui::fx::butterflies`]).
+    Butterflies,
 }
 
 impl Flight {
     /// Every flight, in its order (its row's).
-    pub const ALL: [Flight; 3] = [Flight::Angels, Flight::Ghosts, Flight::DiscoBalls];
+    pub const ALL: [Flight; 4] = [
+        Flight::Angels,
+        Flight::Ghosts,
+        Flight::DiscoBalls,
+        Flight::Butterflies,
+    ];
 }
 
 /// The backdrop's grade: what its colours are tinted to once desaturated
@@ -296,7 +315,7 @@ pub struct Theme {
 }
 
 /// The themes, the first the default.
-pub static THEMES: [&Theme; 3] = [&CLASSIC, &HALLOWEEN, &WINTER];
+pub static THEMES: [&Theme; 4] = [&CLASSIC, &HALLOWEEN, &WINTER, &SPRING];
 
 impl Theme {
     /// The game as made, every theme's base (`..Theme::PLAIN`): the tiers
@@ -613,6 +632,43 @@ mod tests {
         for a in [Atom::Wah, Atom::Singer] {
             assert_ne!(WINTER.patch(a), CLASSIC.patch(a), "{a:?}");
             assert_ne!(WINTER.patch(a), HALLOWEEN.patch(a), "{a:?}");
+        }
+    }
+
+    /// Spring looks and sounds its own: every tier its own colour, the
+    /// fire from green to gold, buds for bulbs, eggs and blossoms for
+    /// coins, butterflies, its petals over the backdrop with a light grade,
+    /// a flower wreath on the diploma, and its own sounds for every moment
+    /// the table names, none another theme's.
+    #[test]
+    fn spring_is_its_own() {
+        for t in Tier::ALL {
+            assert_ne!(SPRING.color(t), t.spec().color, "{}", t.name());
+        }
+        let r = SPRING.fire.0;
+        assert!(
+            r[1][1] > r[1][0] && r[3][0] > r[3][2],
+            "green to gold: {r:?}"
+        );
+        let dressed = (SPRING.bulb, SPRING.coins.dress.name, SPRING.flight);
+        assert_eq!(dressed, (BulbShape::Bud, "eggs", Flight::Butterflies));
+        assert_eq!(SPRING.diploma.trim, Trim::Flowers);
+        assert!(SPRING
+            .shader
+            .is_some_and(|s| *s == crate::gui::backdrop::petals::SHADER));
+        assert!(SPRING.grade.amount > 0.0 && SPRING.always.is_empty());
+        for a in [
+            Atom::Pop,
+            Atom::CoinA,
+            Atom::Chime,
+            Atom::Ching,
+            Atom::Choir,
+            Atom::Wah,
+            Atom::Singer,
+        ] {
+            for other in THEMES.iter().filter(|t| t.name != SPRING.name) {
+                assert_ne!(SPRING.patch(a), other.patch(a), "{} {a:?}", other.name);
+            }
         }
     }
 

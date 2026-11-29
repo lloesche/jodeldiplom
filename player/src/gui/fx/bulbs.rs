@@ -240,7 +240,8 @@ pub struct Shaped {
 
 /// Every shape of bulb, by its code (`shape as usize`: held by
 /// `every_shape_is_the_line_of_its_code`): a new shape is a line here and
-/// a module of its own ([`super::jack`], [`super::lights`]); the shader
+/// a module of its own ([`super::jack`], [`super::lights`],
+/// [`super::buds`]); the shader
 /// draws the theme's alone (one branch on the theme's uniform:
 /// `bulbs_one`, `bulbs_row`).
 pub const SHAPES: &[Shaped] = &[
@@ -267,6 +268,13 @@ pub const SHAPES: &[Shaped] = &[
             call: "lights_row(w, pal)",
             cpu: super::lights::row,
         }),
+    },
+    Shaped {
+        shape: BulbShape::Bud,
+        wgsl: super::buds::wgsl,
+        call: "buds_one(b, pal)",
+        one: super::buds::one,
+        row: None,
     },
 ];
 
@@ -689,7 +697,7 @@ fn samples() -> Vec<[f32; 4]> {
         [5.0, 5.0, 795.0, 300.0],
     ];
     let sizes = [(1600.0, 1000.0), (3024.0, 1964.0), (800.0, 600.0)];
-    (0..3000)
+    (0..1000 * THEMES.len())
         .flat_map(|k| {
             let f = k as f32;
             let fr = |m: f32| (f * m).fract();
@@ -1003,6 +1011,26 @@ mod tests {
         let winter = (SPEC.params, &w.bulbs, w.bulb);
         let c = bulbs(px, SIZE, 1.03, 1.0, LANE, winter, STILL);
         assert!(c != a && c != b && c[3] > 0.9, "{c:?}");
+    }
+
+    /// Every theme's shape of bulb shows in the reference's samples (as many
+    /// of each theme's as of the others'): each shape lit or covering in a
+    /// fair share of its own, so none is held to its WGSL only where it
+    /// draws nothing.
+    #[test]
+    fn every_theme_s_shape_shows_in_the_samples() {
+        let ins = samples();
+        let n = ins.len() / REFERENCE.ins;
+        let mut shown = std::collections::HashMap::new();
+        for k in 0..n {
+            let s = &ins[k * REFERENCE.ins..(k + 1) * REFERENCE.ins];
+            let o = (REFERENCE.cpu)(s);
+            *shown.entry(s[14][0] as u32).or_insert(0) += usize::from((REFERENCE.shows)(&o));
+        }
+        for t in THEMES {
+            let got = shown.get(&(t.bulb as u32)).copied().unwrap_or(0);
+            assert!(got > 50, "{}: {got} of {n}", t.name);
+        }
     }
 
     /// Each shape of bulb is the line of [`SHAPES`] its code says, and
