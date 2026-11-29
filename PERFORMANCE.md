@@ -516,7 +516,23 @@ over the singing scenes and 1.5–1.7 ms over the diploma (Classic's
 budget in each run (the bright run's Diva scene once, 6.8 ms in its
 `composite` step, a step Spring draws nothing new in; the dark run's
 `all` scene once, 4.7 ms in all), the machine's. The Mac's numbers are
-to be measured.
+to be measured. Summer's shader over
+the backdrop (`gui::backdrop::summer`) is a wash, one value noise a
+pixel for the heat, the sun's halo and rays and three lens ghosts; its
+neon rings and the tube along the row a shape of the bulbs' pass (its
+row hook), its seashells and starfish a dress of the coins, its beach
+balls a flight of two bursts (their bodies, three balls; their light,
+three glows from the balls' surface and fifteen sparkles), its sun and
+palm leaves some two hundred plain discs, pills and segments on the
+diploma. On the RTX 5080
+(`frame_cost --theme summer`, 3024 × 1964, over a bright scene and a
+dark one, the machine shared with other agents' builds) the `backdrop`
+step's median was 0.15–0.23 ms, the `flights` step's 0.08–0.18 ms, the
+GPU total's 1.0–3.1 ms over the singing scenes (Diva 1.8 dark, 3.1
+bright) and 1.5 ms over the diploma, no step's median over 0.41 ms; four
+single frames of the bright run went over 4 ms in all (at most 4.7 ms,
+no step over 2.5 ms), none of the dark run's: the machine's. The Mac's
+numbers are to be measured.
 
 **Looks.** A look (`gui::backdrop::song_look`, `docs/looks.md`: a theme's,
 or the Shader tab's; a song has none of its own) is not a screen pass:

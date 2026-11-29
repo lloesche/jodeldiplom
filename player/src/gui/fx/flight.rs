@@ -1,7 +1,7 @@
 //! What comes down while the singing is at the top, as the theme has it
 //! ([`crate::theme::Theme::flight`]): angels, ghosts ([`super::angels`]),
-//! disco balls ([`super::disco`]) or butterflies
-//! ([`super::butterflies`]), a flight each while ([`flight`]), drawn
+//! disco balls ([`super::disco`]), butterflies ([`super::butterflies`]) or
+//! beach balls ([`super::beach`]), a flight each while ([`flight`]), drawn
 //! as its row of [`ROWS`] says. A flight comes as soon as the singing is to
 //! be at the top (its glow's aim, not yet its eased strength), then one
 //! every [`EVERY`]; sought back before the last, the next comes at once.
@@ -20,7 +20,7 @@
 //! A new flight is a row of [`ROWS`] and its motions (with which figure
 //! each of their quads is of: [`crate::gui::particles::Motion::figure_of`]).
 
-use super::{angels, butterflies, disco, At, Layer, Live, Out, Slot, Spec};
+use super::{angels, beach, butterflies, disco, At, Layer, Live, Out, Slot, Spec};
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL, MOTIONS, REST};
 use crate::gui::sparks::{rand, TAU};
 use crate::theme::Flight;
@@ -72,7 +72,7 @@ pub struct Row {
 }
 
 /// Every flight's row, in [`Flight::ALL`]'s order.
-pub const ROWS: [Row; 4] = [
+pub const ROWS: [Row; 5] = [
     Row {
         flight: Flight::Angels,
         kind: Kind::Angels,
@@ -100,6 +100,13 @@ pub const ROWS: [Row; 4] = [
         body: None,
         glow: butterflies::POLLEN,
         figures: butterflies::figures,
+    },
+    Row {
+        flight: Flight::BeachBalls,
+        kind: Kind::BeachBalls,
+        body: Some(Kind::BeachBodies),
+        glow: beach::SUN,
+        figures: beach::figures,
     },
 ];
 
@@ -504,7 +511,10 @@ mod tests {
             }
             let glitter: Vec<Kind> = over.iter().map(|s| s.kind).collect();
             assert_eq!(glitter, [Kind::Glitter], "{what:?}");
-            flights.lay(10.0 + 6.1, (&mut under, &mut front, &mut over));
+            flights.lay(
+                10.0 + f64::from(s.life()) + 0.1,
+                (&mut under, &mut front, &mut over),
+            );
             assert!(flights.flying.is_empty(), "over: forgotten");
         }
     }

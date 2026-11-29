@@ -45,6 +45,7 @@ pub mod scenes;
 pub mod snow;
 pub mod song_look;
 pub mod spotlights;
+pub mod summer;
 pub mod theme_shader;
 
 use std::sync::Arc;

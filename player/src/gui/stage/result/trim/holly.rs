@@ -94,6 +94,7 @@ fn sprig(d: &mut StageFrame, at: (f32, f32), (side, s): (f32, f32), shows: f32) 
 #[cfg(test)]
 mod tests {
     use super::super::tests::diploma;
+    use crate::core::karaoke::result::Medal;
     use crate::gui::stage::gpu::{Shape, StageFrame};
     use crate::theme::{CLASSIC, WINTER};
 
@@ -102,7 +103,10 @@ mod tests {
     /// drift's lumps and the berries) that Classic's has none of.
     #[test]
     fn winter_s_diploma_is_red_wax_in_holly_and_snow() {
-        let (classic, winter) = (diploma(&CLASSIC), diploma(&WINTER));
+        let (classic, winter) = (
+            diploma(&CLASSIC, Some(Medal::Gold), 30.0),
+            diploma(&WINTER, Some(Medal::Gold), 30.0),
+        );
         let seal = |f: &StageFrame| {
             let i = f.instances.iter().find(|i| i.is(Shape::Seal));
             i.expect("a seal").color

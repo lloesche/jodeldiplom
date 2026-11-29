@@ -136,6 +136,7 @@ fn flower(d: &mut StageFrame, c: (f32, f32), (f, turn): (f32, f32), col: Rgb, sh
 #[cfg(test)]
 mod tests {
     use super::super::tests::diploma;
+    use crate::core::karaoke::result::Medal;
     use crate::gui::stage::gpu::{Shape, StageFrame};
     use crate::theme::{CLASSIC, SPRING};
 
@@ -144,7 +145,10 @@ mod tests {
     /// round the seal and in the corners.
     #[test]
     fn spring_s_diploma_is_wreathed_in_flowers() {
-        let (classic, spring) = (diploma(&CLASSIC), diploma(&SPRING));
+        let (classic, spring) = (
+            diploma(&CLASSIC, Some(Medal::Gold), 30.0),
+            diploma(&SPRING, Some(Medal::Gold), 30.0),
+        );
         let paper = |f: &StageFrame| {
             let i = f.instances.iter().find(|i| i.is(Shape::Paper));
             i.expect("the sheet").color2

@@ -95,6 +95,12 @@ pub enum Kind {
     /// A flight of butterflies fluttering across, Spring's
     /// ([`super::fx::butterflies::butterfly`]).
     Butterflies,
+    /// A flight of beach balls' light, Summer's flight: the sun off them
+    /// and the sparkles they kick up landing ([`super::fx::beach::beach`]).
+    BeachBalls,
+    /// The same flight's bodies, drawn before its light: the balls
+    /// themselves, bouncing and spinning ([`super::fx::beach::bodies`]).
+    BeachBodies,
 }
 
 impl Kind {
@@ -252,6 +258,10 @@ pub enum Look {
     /// A butterfly, its wings as open as its quad is wide: over, a soft
     /// halo light.
     Butterfly,
+    /// A striped beach ball rolling, squashed as it lands: over.
+    BeachBall,
+    /// The sun's light off a beach ball, from its surface out: light.
+    BeachGlow,
     /// A look of a dress ([`DRESSES`]): the dress's line, the look's place
     /// among its looks; drawn as the dress says ([`Worn`]).
     Dressed(u8, u8),

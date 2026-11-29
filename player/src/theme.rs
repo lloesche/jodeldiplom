@@ -1,7 +1,8 @@
 //! The karaoke game's themes: a [`Theme`] is one data file
-//! ([`classic`], [`halloween`]) saying how the tiers ([`crate::tiers`]),
-//! their effects ([`crate::gui::fx`]) and their sounds
-//! ([`crate::sfx::conductor`]) look and sound, and how the picture is
+//! ([`classic`], [`halloween`], [`winter`], [`spring`], [`summer`])
+//! saying how the tiers ([`crate::tiers`]), their effects
+//! ([`crate::gui::fx`]) and their sounds ([`crate::sfx::conductor`]) look
+//! and sound, and how the picture is
 //! graded. What it may override it names by its own key: a tier's colour
 //! ([`Theme::color`], by the tier), the count-in's accent
 //! ([`Theme::accent`]), an atom's patch ([`Theme::patch`]); whatever it
@@ -28,7 +29,12 @@
 //! [`SPRING`] is its spring: petals and pollen drifting over a pastel
 //! backdrop, butterflies, buds opening for bulbs, eggs and blossoms for
 //! coins, fire from fresh green to gold, flowers round the diploma's seal,
-//! and birdsong, wind chimes and a harp. The theme is a setting
+//! and birdsong, wind chimes and a harp.
+//! [`SUMMER`] is a beach party: an orange-teal grade, the sun flaring in a
+//! corner and heat shimmering low over the backdrop, beach balls bouncing
+//! in, seashells and starfish for coins, neon tubes for bulbs, a sunset's
+//! fire, a sun stamped on the diploma and palm leaves on its corners, and a
+//! ukulele, steel pans and a doo-wop "ooh". The theme is a setting
 //! ([`crate::config::Config::karaoke_theme`]: a name it was saved under
 //! before, [`Theme::formerly`], reads as it); everything reads it as the
 //! theme in force now ([`crate::core::State::theme`]), so a change is the
@@ -37,6 +43,7 @@
 mod classic;
 mod halloween;
 mod spring;
+mod summer;
 mod winter;
 
 use jodel_synth::Patch;
@@ -51,6 +58,7 @@ use crate::tiers::Tier;
 pub use classic::CLASSIC;
 pub use halloween::HALLOWEEN;
 pub use spring::SPRING;
+pub use summer::SUMMER;
 pub use winter::WINTER;
 
 /// How many colours fire runs through ([`Ramp`]).
@@ -96,7 +104,8 @@ pub struct Palette {
     pub off: Rgb,
     /// Its socket.
     pub socket: Rgb,
-    /// The socket's rim.
+    /// The socket's rim, or the shape's second colour (Summer's neon:
+    /// [`crate::gui::fx::neon`]).
     pub rim: Rgb,
 }
 
@@ -135,6 +144,9 @@ pub enum BulbShape {
     /// A flower bud, opening into a flower as it is lit
     /// ([`crate::gui::fx::buds`]).
     Bud,
+    /// Rings of neon tube, pink and teal in turn, a tube along the row
+    /// between them lit as the chase runs ([`crate::gui::fx::neon`]).
+    Neon,
 }
 
 impl BulbShape {
@@ -207,6 +219,9 @@ pub enum Trim {
     /// A wreath of flowers round the seal and sprays of them in the
     /// sheet's corners (the diploma's trims' `flowers`).
     Flowers,
+    /// Palm leaves on its corners and a sun stamped on the seal, wearing
+    /// sunglasses (the diploma's trims' `sun`).
+    Sun,
 }
 
 /// What comes down while the singing is at the top: how it is drawn is
@@ -224,15 +239,19 @@ pub enum Flight {
     /// Butterflies fluttering across, wandering, their wings beating
     /// ([`crate::gui::fx::butterflies`]).
     Butterflies,
+    /// Beach balls bouncing in across the screen, spinning as they roll,
+    /// squashing as they land ([`crate::gui::fx::beach`]).
+    BeachBalls,
 }
 
 impl Flight {
     /// Every flight, in its order (its row's).
-    pub const ALL: [Flight; 4] = [
+    pub const ALL: [Flight; 5] = [
         Flight::Angels,
         Flight::Ghosts,
         Flight::DiscoBalls,
         Flight::Butterflies,
+        Flight::BeachBalls,
     ];
 }
 
@@ -315,7 +334,7 @@ pub struct Theme {
 }
 
 /// The themes, the first the default.
-pub static THEMES: [&Theme; 4] = [&CLASSIC, &HALLOWEEN, &WINTER, &SPRING];
+pub static THEMES: [&Theme; 5] = [&CLASSIC, &HALLOWEEN, &WINTER, &SPRING, &SUMMER];
 
 impl Theme {
     /// The game as made, every theme's base (`..Theme::PLAIN`): the tiers
@@ -668,6 +687,52 @@ mod tests {
         ] {
             for other in THEMES.iter().filter(|t| t.name != SPRING.name) {
                 assert_ne!(SPRING.patch(a), other.patch(a), "{} {a:?}", other.name);
+            }
+        }
+    }
+
+    /// Summer looks and sounds other than classic: every tier its own
+    /// colour, its own accent, the fire from sunset orange to hot pink
+    /// (pinker than red at its middle heats, never green), neon tubes,
+    /// seashells and starfish, beach balls, a warm grade, its own shader
+    /// over the backdrop, a sun and palms on the diploma, and every moment
+    /// of the table its own patch.
+    #[test]
+    fn summer_is_its_own() {
+        for t in Tier::ALL {
+            assert_ne!(SUMMER.color(t), t.spec().color, "{}", t.name());
+        }
+        assert_ne!(SUMMER.accent(), CLASSIC.accent());
+        let f = SUMMER.fire.0;
+        assert!(f.iter().all(|c| c[1] <= c[0]), "{f:?}");
+        assert!(f[1][2] > f[1][1] && f[3][1] > f[3][2], "pink, then orange");
+        let dressed = (
+            SUMMER.bulb,
+            SUMMER.coins.dress.name,
+            SUMMER.flight,
+            SUMMER.diploma.trim,
+        );
+        let summer = (BulbShape::Neon, "shells", Flight::BeachBalls, Trim::Sun);
+        assert_eq!(dressed, summer);
+        assert!(SUMMER.coins.colors.is_some() && SUMMER.always.is_empty());
+        let g = SUMMER.grade;
+        assert!(g.amount > 0.0 && g.tint[0] > g.tint[2]);
+        assert!(SUMMER
+            .shader
+            .is_some_and(|s| *s == crate::gui::backdrop::summer::SHADER));
+        for a in [
+            Atom::Pop,
+            Atom::PopBody,
+            Atom::Glint,
+            Atom::CoinA,
+            Atom::Chime,
+            Atom::Ching,
+            Atom::Choir,
+            Atom::Wah,
+            Atom::Singer,
+        ] {
+            for other in THEMES.iter().filter(|t| t.name != SUMMER.name) {
+                assert_ne!(SUMMER.patch(a), other.patch(a), "{} {a:?}", other.name);
             }
         }
     }

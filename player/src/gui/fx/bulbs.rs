@@ -241,7 +241,7 @@ pub struct Shaped {
 /// Every shape of bulb, by its code (`shape as usize`: held by
 /// `every_shape_is_the_line_of_its_code`): a new shape is a line here and
 /// a module of its own ([`super::jack`], [`super::lights`],
-/// [`super::buds`]); the shader
+/// [`super::buds`], [`super::neon`]); the shader
 /// draws the theme's alone (one branch on the theme's uniform:
 /// `bulbs_one`, `bulbs_row`).
 pub const SHAPES: &[Shaped] = &[
@@ -275,6 +275,16 @@ pub const SHAPES: &[Shaped] = &[
         call: "buds_one(b, pal)",
         one: super::buds::one,
         row: None,
+    },
+    Shaped {
+        shape: BulbShape::Neon,
+        wgsl: super::neon::wgsl,
+        call: "neon_one(b, pal)",
+        one: super::neon::one,
+        row: Some(RowHook {
+            call: "neon_row(w, pal)",
+            cpu: super::neon::row,
+        }),
     },
 ];
 

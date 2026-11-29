@@ -22,9 +22,10 @@ const POINT: f32 = TAU / 5.0;
 /// clockwise).
 const LIGHT: f32 = -PI / 4.0;
 
-/// A line's ink or light `d` off it, `w` wide.
+/// A line's ink or light `d` off it, `w` wide (its exponent held, as
+/// Metal's fast maths needs).
 pub(super) fn line(d: f32, w: f32) -> f32 {
-    (-(d / w) * (d / w)).exp()
+    (-((d / w) * (d / w)).min(40.0)).exp()
 }
 
 fn sign(x: f32) -> f32 {
@@ -137,7 +138,7 @@ pub fn wgsl() -> String {
 
 const SHADER: &str = r"
 fn line(d: f32, w: f32) -> f32 {
-    return exp(-(d / w) * (d / w));
+    return exp(-min((d / w) * (d / w), 40.0));
 }
 
 fn star(x: f32, y: f32, r: f32, rf: f32) -> f32 {

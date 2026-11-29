@@ -1103,9 +1103,10 @@ Where the song's beat grid is unsure they run freely, off the beat.
 
 The game comes in a **theme**: the settings' row Karaoke theme, its
 value opening a list of the themes to choose from, Classic (the default),
-Halloween, Winter or Spring (`karaoke_theme` in the settings file,
-`"classic"`, `"halloween"`, `"winter"` or `"spring"`, a theme's name before read as it: `"spooky"` is
-Halloween; `theme.rs`). A change is in force from the
+Halloween, Winter, Spring or Summer (`karaoke_theme` in the settings
+file, `"classic"`, `"halloween"`, `"winter"`, `"spring"` or `"summer"`, a
+theme's name before read as it: `"spooky"` is Halloween; `theme.rs`). A
+change is in force from the
 next frame, mid-song too: the colours, the looks, the fog and the grade
 at once, and the sounds' patches the new theme's (the synth holds every
 theme's: what rings rings on in its own sound, a note held is let go of
@@ -1166,7 +1167,24 @@ their wings beating; the diploma's border leaf green and pink, a wreath
 of flowers round the seal and sprays of them in its corners. A word's pop
 is a little bird's chirp, the clinks wind chimes, the chimes a harp, the
 register a bicycle bell, the choir children singing "la", a streak lost
-a balloon deflating, and the announcer bright and chirpy.
+a balloon deflating, and the announcer bright and chirpy. **Summer** is a
+beach party: the backdrop graded orange-teal (teal above and in the
+corners, warm near the sun and low down), the sun flaring in its top
+right corner (its halo, slow rays and the lens's ghosts across the
+picture, brighter on a bar's first beat) and the heat shimmering along
+its bottom; the tiers in coral, turquoise, sun-yellow, lime and hot
+pink; the fire from a sunset's orange into hot pink; the marquee rings
+of neon tube, pink and teal in turn, joined by a thin tube along the row
+that lights up as the chase runs; the coins seashells and starfish
+tumbling; beach balls bouncing in at the top, spinning as they roll
+along, squashing as they land and kicking up sparkles, the sun's light
+coming off them, one at most in front, bouncing high over the top
+words; on the diploma a sun in sunglasses stamped on the seal and palm
+leaves growing in at the sheet's corners. The pops are a
+ukulele plucked, the clinks shells and a marimba, the chimes a steel
+pan, the register ice cubes into a glass and a steel pan rolled, the
+choir a doo-wop "ooh", a streak lost a steel pan sliding down, and the
+announcer a laid-back beach radio's host.
 The light blooms (the GPU draws it
 apart, at high range, blurs it and tone maps it over the frame). Along the bottom the song's progress shows
 each phrase sung in its tier's colour, a mark a phrase popping as its

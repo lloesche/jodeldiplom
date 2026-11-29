@@ -41,6 +41,7 @@
 //! `super::shader_check`).
 
 pub mod angels;
+pub mod beach;
 pub mod board;
 pub mod buds;
 pub mod bulbs;
@@ -61,9 +62,11 @@ pub mod lyric_fire;
 pub mod lyric_frost;
 pub mod marquee;
 pub mod music;
+pub mod neon;
 pub mod ornaments;
 pub mod rainbow;
 mod screen_pass;
+pub mod shells;
 pub mod slam;
 pub mod step_up;
 pub mod wgsl;

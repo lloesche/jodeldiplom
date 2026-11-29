@@ -899,7 +899,7 @@ really found, as its workers tell it: never a progress they did not tell.
   fire keeps its letters' shapes and brightness. The line sung frosted
   is made too and no row lists it. What comes down at the top is
   drawn by one rule whatever the theme: each of its figures (an angel,
-  a ghost, a disco ball, each with what it throws) behind the stage
+  a ghost, a disco ball, a beach ball, each with what it throws) behind the stage
   (under the lane, the bubbles and the lyrics, over the backdrop) or in
   front of it, decided as its flight comes and kept for its life, never
   more than a third of the figures on the screen (every flight's, round
@@ -907,7 +907,9 @@ really found, as its workers tell it: never a progress they did not tell.
   song's) counting no more; their light is added onto the frame tone
   mapped as the bloom's is, the angels and ghosts with a glow of their
   own in place of it; a disco flight's three balls one in front at
-  most, the one hanging high over the top words. Over the stage besides
+  most, the one hanging high over the top words; a beach flight's three
+  balls likewise, the one in front bouncing high, its floor over the top
+  words, the others from the middle down behind. Over the stage besides
   goes only each flight's glitter, a few small, faint, short-lived
   sparkles falling, held to one cap for every flight. The
   glow, the flames, the jackpot, that glitter and the slammed word's
@@ -1266,7 +1268,18 @@ really found, as its workers tell it: never a progress they did not tell.
   (solid wings beating, behind the lane; only the first may be in front,
   flying a high band over the lane's top words), buds opening as the
   bulbs are lit, eggs and blossoms for coins, a diploma wreathed in
-  flowers, birdsong, wind chimes and a harp. Everything that has a
+  flowers, birdsong, wind chimes and a harp;
+  Summer a beach party: its shader grading the backdrop orange-teal,
+  the sun flaring in its top right corner (brighter on a bar's first beat)
+  and the heat shimmering along its bottom, beach balls bouncing in at the
+  top (each bounce lower, squashing as they land, spinning as they roll,
+  the sun's light coming off their surface; the one that may be in front
+  bouncing high over the top words), seashells and starfish for
+  coins, rings of neon tube pink and teal in turn with a tube along the row
+  lit as the chase runs, a sunset's fire, a sun stamped on the seal and
+  palm leaves on the diploma's corners, a ukulele, shells and a marimba,
+  steel pans, ice in a glass, a doo-wop "ooh" and a beach radio's host.
+  Everything that has a
   colour, a look or a sound reads the theme in force now, so a change is
   the next frame's, mid-song too: the tiers' colours and the count-in's
   accent, how the effects are dressed (the fire's colours, the bulbs, the
@@ -1276,8 +1289,8 @@ really found, as its workers tell it: never a progress they did not tell.
   throughout (Halloween's fog), an effect it draws in another's place, as
   strong as that one would be (Winter's frost for the fire on the line
   sung), its own shader drawn into the backdrop before its look reads it,
-  where it has one (Classic's spotlights, Winter's snow; in the mode,
-  never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
+  where it has one (Classic's spotlights, Winter's snow, Summer's sun;
+  in the mode, never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
   holds every theme's): no new synth, nothing told it, nothing allocated
   on the mixer thread; the conductor plays the new theme's from then on,
   so what rings rings on in the voice it started in without a click, a
@@ -1334,6 +1347,20 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_bud_opens_when_lit` (`gui::fx::buds`),
     `every_theme_s_shape_shows_in_the_samples` (`gui::fx::bulbs`)
   - `spring_s_diploma_is_wreathed_in_flowers` (`gui::stage::result::trim`)
+  - `summer_is_its_own` (`theme`)
+  - `the_sun_flares_in_the_top_right_corner`,
+    `the_wash_is_teal_above_and_warm_low_down`,
+    `the_heat_shimmers_along_the_bottom`,
+    `a_bar_s_first_beat_brightens_the_sun` (`gui::backdrop::summer`)
+  - `the_balls_bounce_lower_each_time_and_roll_across`,
+    `the_ball_that_may_be_in_front_bounces_high_over_the_top_words`,
+    `a_ball_squashes_as_it_lands`, `landing_kicks_up_sparkles`
+    (`gui::fx::beach`)
+  - `the_coins_are_shells_and_starfish_where_the_coins_would_be`
+    (`gui::fx::shells`)
+  - `a_neon_ring_is_lit_pink_and_teal_in_turn` (`gui::fx::neon`)
+  - `a_summer_diploma_has_a_sun_and_palms_on_its_corners`
+    (`gui::stage::result::trim`)
   - `the_theme_compared_is_chosen_from_the_header_s_list` (synth_tab)
   - `a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing`
     (conductor)

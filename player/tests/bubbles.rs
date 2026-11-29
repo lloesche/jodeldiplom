@@ -347,7 +347,9 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
                     | Look::Beam
                     | Look::Wire
                     | Look::Butterfly
-                    | Look::Dressed(..) => continue,
+                    | Look::Dressed(..)
+                    | Look::BeachBall
+                    | Look::BeachGlow => continue,
                 };
                 if sp.alpha > 0.3 {
                     *count += 1;
