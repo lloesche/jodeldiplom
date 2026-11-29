@@ -51,6 +51,7 @@ use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::timeview::TimeView;
 use jodeldiplom::core::{Action, DeviceChoice, Effect, Screen, Side, State};
 use jodeldiplom::gui::window::{Gui, Message};
+use jodeldiplom::theme::Theme;
 
 use headless::Headless;
 
@@ -343,17 +344,25 @@ const CJK: [&str; 3] = [
     "夏の終わりのメロディー 第二集",
 ];
 
+/// The Transition tab's generated tracks (`common::transition_state`) in
+/// `theme`, as every other shot is.
+fn generated(theme: &'static Theme) -> State {
+    let mut state = common::transition_state(120, 36);
+    state.config.karaoke_theme = theme;
+    state
+}
+
 /// A made-up song for the lyrics editor on the Transition tab's tracks:
 /// two lines sung from 62 s on the playing track, its voice's stem made
 /// from them (each word's attack, its held note with a little vibrato,
 /// its release), and the words as the aligner timed them a little off
 /// the voice in places, the second line's first two a backing vocal; the
 /// editor open on them, the song paused in the first line.
-fn lyrics_song() -> State {
+fn lyrics_song(theme: &'static Theme) -> State {
     use jodel_lyrics::{Lyrics, Source};
     use jodel_rhythm::waveform::FPS;
     use jodeldiplom::core::{Rhythm, Rhythmed};
-    let mut state = common::transition_state(120, 36);
+    let mut state = generated(theme);
     state.side = Side::Karaoke;
     let index = state.playing.track.as_ref().map_or(1, |t| t.index);
     let path = state.queue.paths[index].clone();
@@ -470,13 +479,13 @@ fn lyrics_song() -> State {
 /// be sung with the voice raised over it, "roll," selected (`lyrics-editor`)
 /// and its end being dragged later onto its voice (`lyrics-editor-drag`);
 /// the second line being written (`lyrics-editor-write`).
-fn lyrics_shots() -> Vec<(&'static str, State)> {
+fn lyrics_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
     use jodel_lyrics::WordAt;
     use jodeldiplom::core::lyric_edit::{Change, Edit, LyricsEdit, Part, Selection};
     let act = |s: &mut State, what: LyricsEdit| {
         jodeldiplom::core::update(s, Action::LyricsEdit(what));
     };
-    let mut base = lyrics_song();
+    let mut base = lyrics_song(theme);
     for (line, word) in [(1, 0), (1, 1)] {
         act(
             &mut base,
@@ -678,13 +687,13 @@ fn main() {
             // The Transition tab, on generated tracks with stems and waveforms,
             // the playing one's words timed.
             ("transition", {
-                let mut m = common::transition_state(120, 36);
+                let mut m = generated(theme);
                 sung_words(&mut m);
                 m
             }),
             ("transition-palette", {
                 // The command palette over the Transition tab's lanes.
-                let mut m = common::transition_state(120, 36);
+                let mut m = generated(theme);
                 sung_words(&mut m);
                 jodeldiplom::core::update(&mut m, Action::Op(Op::Palette));
                 for c in "tra".chars() {
@@ -694,7 +703,7 @@ fn main() {
             }),
             ("transition-set-up", {
                 // A transition set up from the bar heard, drums first.
-                let mut m = common::transition_state(120, 36);
+                let mut m = generated(theme);
                 m.drawn_heard = Some(m.playing.position);
                 jodeldiplom::core::update(&mut m, Action::Op(Op::TransitionPreset));
                 jodeldiplom::core::update(&mut m, Action::Op(Op::TransitionZoomOut));
@@ -703,7 +712,7 @@ fn main() {
             ("transition-held", {
                 // The playing track's view held (its cursor moved on, bars
                 // selected), the playhead going across it.
-                let mut m = common::transition_state(120, 36);
+                let mut m = generated(theme);
                 sung_words(&mut m);
                 for o in [Op::TransitionBarForward, Op::TransitionBarForward] {
                     jodeldiplom::core::update(&mut m, Action::Op(o));
@@ -716,7 +725,7 @@ fn main() {
             ("transition-edit", {
                 // Both cues set, drums first, the next track's bass fade
                 // being edited.
-                let mut m = common::transition_state(120, 36);
+                let mut m = generated(theme);
                 for o in [
                     Op::Accept,
                     Op::Down,
@@ -833,7 +842,7 @@ fn main() {
             ("karaoke-lane", {
                 // The tab on a generated song with its stems in: the
                 // voice's lane, its words timed, going by.
-                let mut k = common::transition_state(120, 36);
+                let mut k = generated(theme);
                 k.side = Side::Karaoke;
                 sung_words(&mut k);
                 k
@@ -841,7 +850,7 @@ fn main() {
             ("karaoke-game-off", {
                 // The same with the game and the notes off, the singing
                 // kept, the Delay row at hand.
-                let mut k = common::transition_state(120, 36);
+                let mut k = generated(theme);
                 k.side = Side::Karaoke;
                 sung_words(&mut k);
                 k.config.karaoke_game = false;
@@ -925,7 +934,7 @@ fn main() {
             }),
         ]
         .into_iter()
-        .chain(lyrics_shots())
+        .chain(lyrics_shots(theme))
         .collect()
     };
     let mut shots = Shots {
