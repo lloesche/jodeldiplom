@@ -171,6 +171,7 @@ impl Found {
                 language: named(story::LANGUAGE_FILE)?,
                 vision: named(story::VISION_FILE)?,
                 transformer: named(story::TRANSFORMER_DIR)?,
+                style: named(story::STYLE_FILE)?,
                 pipeline: named(story::PIPELINE_DIR)?,
                 encoder: named(story::ENCODER_DIR)?,
             })
@@ -294,7 +295,7 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
             story::VISION_FILE,
             "the language model's eyes",
             "Gemma 4 E4B's vision tower by Google DeepMind, as llama.cpp's file by Unsloth",
-            "It looks at a song's cover, so the story's pictures are drawn in the cover's look.",
+            "It looks at a song's cover to see who is on it, so the story's people look like the song's own.",
             download(story::VISION_URL, story::VISION_BYTES, story::VISION_SHA256),
         ),
         need(
@@ -303,6 +304,13 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
             "FLUX.2 [klein] 4B by Black Forest Labs, at 8 bits",
             "It draws the story's scenes, karaoke's background in story mode.",
             folder(story::TRANSFORMER_BASE, &story::TRANSFORMER_FILES),
+        ),
+        need(
+            story::STYLE_FILE,
+            "the image model's house style",
+            "Jodeldiplom, a felt-and-clay style trained on FLUX.2 [klein] 4B",
+            "It draws every story's pictures as handmade felt and clay.",
+            download(story::STYLE_URL, story::STYLE_BYTES, story::STYLE_SHA256),
         ),
         need(
             story::PIPELINE_DIR,

@@ -191,11 +191,12 @@ pub const PATCH: Schema = Schema {
 /// art's `style` always one); version 5 a story in sentences, no reading
 /// (the plan's `reading`), and scenes of what they show and their camera's
 /// angle, not a focal element, its size and its motifs; version 6 the look
-/// the model chose over its pictures (the plan's `look`: still read, the
-/// look left out).
+/// the model chose over its pictures (the plan's `look`); version 7 the
+/// song's art (the plan's `art`) and how its pictures were rendered (its
+/// `rendering`: the cover's look, else an art style and its keywords).
 pub const STORY_PLAN: Schema = Schema {
     name: "story-plan",
-    version: 7,
+    version: 8,
     user_data: false,
 };
 

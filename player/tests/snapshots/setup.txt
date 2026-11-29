@@ -9,7 +9,7 @@
 [to do] Removing the download (1.88 GB)
 [to do] Downloading the depth model (Depth Anything 3 Small by ByteDance Seed, 137 MB)
 [to do] Downloading the scenes' cut-out model (BEN2 by Prama, 381 MB)
-[folded to do] 5 more to come
+[folded to do] 6 more to come
 [label] All of it: 6 %
 [bar good] 6 %
 [faint] Quitting keeps what is downloaded whole for the next start.

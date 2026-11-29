@@ -7,9 +7,9 @@ use serde_json::{Map, Value};
 use super::super::cast;
 use super::super::follow::figures;
 use super::super::repair::{list, number, text};
-use super::super::rules::{self, CHARACTERS, KEYWORDS, MOTIFS, PALETTE};
-use super::super::{Character, Confidence, Rgb, Shot, Style};
-use super::{ArtRead, Drafted, StyleRead};
+use super::super::rules::{self, CHARACTERS};
+use super::super::{Character, Shot};
+use super::Drafted;
 
 /// Words that ask for text in a picture (whole words, case ignored), or
 /// for a thing klein draws with writing on it (a shop's or a street's sign,
@@ -52,7 +52,7 @@ const TEXT_WORDS: &[&str] = &[
 ];
 
 /// The answer's fields.
-pub(super) const FIELDS: [&str; 3] = ["characters", "scenes", "art"];
+pub(super) const FIELDS: [&str; 2] = ["characters", "scenes"];
 
 /// A scene's fields (with those its first line is looked for in, and
 /// `last_line`, which a model writes and the scenes' first lines make
@@ -126,19 +126,6 @@ const UNSEEN: &[&str] = &[
 /// The fields a scene's first line is looked for in, in order: its own,
 /// then what a model writes instead.
 const FIRST_LINE: [&str; 4] = ["first_line", "start_line", "line", "lines"];
-
-/// The art's fields.
-const ART_FIELDS: [&str; 9] = [
-    "knowledge",
-    "confidence",
-    "genre",
-    "era",
-    "style",
-    "style_keywords",
-    "palette",
-    "motifs",
-    "why",
-];
 
 /// The fields of `fields` (of `what`) none of `known`, said left out in
 /// `notes` (each once).
@@ -364,8 +351,8 @@ fn unseen(clause: &str) -> bool {
 /// an idea, or asking for writing ([`unseen`]: "a billboard of a smiling
 /// woman", "a sign above the bar"), left out, the clauses before and after
 /// it kept (a sentence whose every clause goes, gone); then its colour
-/// words taken out (its palette is the cover's or the plan's:
-/// [`crate::core::story::cover::colourless`]); and the clauses left out.
+/// words taken out (the house style sets the colours: [`colourless`]);
+/// and the clauses left out.
 pub fn visible(prompt: &str) -> (String, Vec<String>) {
     let (mut kept, mut out) = (Vec::new(), Vec::new());
     for sentence in sentences(prompt) {
@@ -383,9 +370,182 @@ pub fn visible(prompt: &str) -> (String, Vec<String>) {
             kept.push(super::capitalised(&kept_sentence));
         }
     }
-    let seen = crate::core::story::cover::colourless(&kept.join(" "));
+    let seen = colourless(&kept.join(" "));
     (seen, out)
 }
+
+/// Colour words, taken out of a scene's prompt ([`colourless`]).
+const COLOURS: &[&str] = &[
+    "red",
+    "reds",
+    "reddish",
+    "orange",
+    "oranges",
+    "yellow",
+    "yellows",
+    "yellowish",
+    "green",
+    "greens",
+    "greenish",
+    "blue",
+    "blues",
+    "bluish",
+    "purple",
+    "purples",
+    "purplish",
+    "violet",
+    "violets",
+    "indigo",
+    "pink",
+    "pinks",
+    "pinkish",
+    "magenta",
+    "cyan",
+    "teal",
+    "turquoise",
+    "aqua",
+    "gold",
+    "golden",
+    "silver",
+    "silvery",
+    "bronze",
+    "copper",
+    "black",
+    "white",
+    "grey",
+    "gray",
+    "greys",
+    "grays",
+    "brown",
+    "browns",
+    "beige",
+    "tan",
+    "crimson",
+    "scarlet",
+    "vermilion",
+    "azure",
+    "cerulean",
+    "cobalt",
+    "navy",
+    "amber",
+    "ochre",
+    "lavender",
+    "lilac",
+    "mauve",
+    "maroon",
+    "burgundy",
+    "emerald",
+    "jade",
+    "olive",
+    "lime",
+    "coral",
+    "peach",
+    "rose",
+    "ruby",
+    "sapphire",
+    "ivory",
+    "cream",
+    "charcoal",
+    "sepia",
+    "rainbow-coloured",
+    "rainbow-colored",
+    "pastel",
+    "pastels",
+    "neon",
+];
+
+/// Words that only say how a colour looks, taken out with one right after
+/// them ([`COLOURS`]).
+const SHADES: &[&str] = &[
+    "bright", "deep", "dark", "light", "pale", "soft", "vivid", "electric", "bruised", "searing",
+    "hot", "dusty", "muted", "rich", "warm", "cool", "icy",
+];
+
+/// Phrases of light that hold a colour word ([`COLOURS`]), kept whole
+/// where a prompt's colours are taken out ([`colourless`]): a light, not a
+/// colour. A medium's ("charcoal drawing", "black and white") is not kept:
+/// the pictures are the house style's.
+const LIGHTS: &[&str] = &["golden hour", "blue hour", "neon glow"];
+
+/// `text` without its colour words ([`COLOURS`], each with a shade word
+/// right before it, "and" or "or" between two of them; a phrase of light,
+/// [`LIGHTS`], kept), tidied: a scene's prompt, its colours the house
+/// style's.
+fn colourless(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let cores: Vec<String> = (words.iter())
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
+                .to_lowercase()
+        })
+        .collect();
+    let mut light = vec![false; words.len()];
+    for phrase in LIGHTS {
+        let parts: Vec<&str> = phrase.split(' ').collect();
+        for at in 0..(words.len() + 1).saturating_sub(parts.len()) {
+            if (parts.iter().enumerate()).all(|(k, p)| cores[at + k] == *p) {
+                light[at..at + parts.len()].fill(true);
+            }
+        }
+    }
+    let colour = |i: usize| {
+        let c = cores[i].as_str();
+        let pieces = || c.split('-');
+        let shaded = pieces().all(|p| COLOURS.contains(&p) || SHADES.contains(&p))
+            && pieces().any(|p| COLOURS.contains(&p));
+        !light[i] && !c.is_empty() && (COLOURS.contains(&c) || shaded)
+    };
+    let mut gone = vec![false; words.len()];
+    for i in 0..words.len() {
+        if !colour(i) {
+            continue;
+        }
+        gone[i] = true;
+        if i > 0 && !light[i - 1] && SHADES.contains(&cores[i - 1].as_str()) {
+            gone[i - 1] = true;
+        }
+        if i >= 2 && matches!(cores[i - 1].as_str(), "and" | "or") && gone[i - 2] {
+            gone[i - 1] = true;
+        }
+    }
+    tidied(&words, &gone)
+}
+
+/// `words` without those `gone`: the punctuation a word gone ended with
+/// kept with the one before, the joining words left dangling and doubled
+/// commas tidied.
+fn tidied(words: &[&str], gone: &[bool]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for (w, &gone) in words.iter().zip(gone) {
+        if !gone {
+            out.push((*w).to_owned());
+            continue;
+        }
+        let tail: String = w
+            .chars()
+            .rev()
+            .take_while(|c| ",.;:".contains(*c))
+            .collect();
+        if let (Some(last), false) = (out.last_mut(), tail.is_empty()) {
+            last.push_str(&tail);
+        }
+    }
+    let mut text = out.join(" ");
+    for dangling in [" of,", " in,", " with,", " and,", " or,"] {
+        text = text.replace(dangling, ",");
+    }
+    for end in [" of", " in", " with", " and", " or"] {
+        if let Some(t) = text.strip_suffix(end) {
+            text = t.to_owned();
+        }
+    }
+    while text.contains(",,") {
+        text = text.replace(",,", ",");
+    }
+    text.trim_matches(|c: char| c == ',' || c.is_whitespace())
+        .to_owned()
+}
+
 /// The characters a scene's `value` lists, among `characters`: a name no
 /// one described dropped, a name twice once (each said in `notes`).
 pub(super) fn seen(
@@ -438,93 +598,6 @@ pub(super) fn shot(written: Option<&str>, notes: &mut Vec<String>) -> Shot {
     shot
 }
 
-/// The art's style in `value` (the art's object), as written where it is
-/// none of them, and its keywords, those asking for writing left out, the
-/// count past its most (each said in `notes`).
-pub(super) fn style(value: Option<&Value>, notes: &mut Vec<String>) -> StyleRead {
-    let field = |key: &str| value.and_then(|v| v.get(key));
-    let written = text(field("style")).unwrap_or_default();
-    // A list of keywords is taken as written one after another.
-    let keywords: Vec<String> = match field("style_keywords") {
-        Some(Value::Array(items)) => items.iter().filter_map(|v| text(Some(v))).collect(),
-        other => (text(other).unwrap_or_default().split(','))
-            .map(|k| k.trim().to_owned())
-            .collect(),
-    };
-    let mut keywords: Vec<String> = (keywords.into_iter())
-        .filter(|k| !k.is_empty())
-        .filter(|k| match text_word(k) {
-            Some(word) => {
-                notes.push(format!(
-                    "the keyword {k:?} asks for writing ({word:?}): left out"
-                ));
-                false
-            }
-            None => true,
-        })
-        .collect();
-    notes.extend(KEYWORDS.hold(&mut keywords));
-    StyleRead {
-        style: Style::named(&written).ok_or(written),
-        keywords: keywords.join(", "),
-    }
-}
-
-/// The art in `value`, a field missing its default, colours that are none
-/// left out, the counts past their most (each said in `notes`); its style
-/// is read apart ([`style`]).
-pub(super) fn art(value: Option<&Value>, notes: &mut Vec<String>) -> ArtRead {
-    let field = |key: &str| value.and_then(|v| v.get(key));
-    let words = |key: &str| text(field(key)).unwrap_or_default();
-    if let Some(Value::Object(fields)) = value {
-        unknown(fields, &ART_FIELDS, "the art", notes);
-    }
-    let confidence = match words("confidence").to_lowercase().as_str() {
-        "high" => Confidence::High,
-        "medium" => Confidence::Medium,
-        "low" => Confidence::Low,
-        other => {
-            notes.push(format!("the confidence {other:?} taken as \"low\""));
-            Confidence::Low
-        }
-    };
-    let mut palette = Vec::new();
-    for v in list(field("palette")) {
-        let written = text(Some(&v)).unwrap_or_default();
-        match colour(&written) {
-            Some(rgb) => palette.push(rgb),
-            None => notes.push(format!(
-                "the colour {written:?} is no \"#rrggbb\": left out"
-            )),
-        }
-    }
-    notes.extend(PALETTE.hold(&mut palette));
-    let mut motifs: Vec<String> = (list(field("motifs")).iter())
-        .filter_map(|v| text(Some(v)))
-        .filter(|m| !m.is_empty())
-        .collect();
-    notes.extend(MOTIFS.hold(&mut motifs));
-    ArtRead {
-        knowledge: words("knowledge"),
-        confidence,
-        genre: words("genre"),
-        era: words("era"),
-        palette,
-        motifs,
-        why: words("why"),
-    }
-}
-
-/// The colour `written`: `#rrggbb`, its `#` missing, or `#rgb`.
-fn colour(written: &str) -> Option<Rgb> {
-    let hex = written.trim().trim_start_matches('#');
-    let long: String = match hex.len() {
-        3 => hex.chars().flat_map(|c| [c, c]).collect(),
-        _ => hex.to_owned(),
-    };
-    format!("#{long}").parse().ok()
-}
-
 /// The first word of `prompt` that asks for text in a picture.
 pub fn text_word(prompt: &str) -> Option<&str> {
     prompt
@@ -550,4 +623,41 @@ pub(super) fn plain(line: &str) -> String {
         .map(str::to_lowercase)
         .collect();
     words.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A prompt without its colours, phrase by phrase: a colour with its
+    /// shade word and the "and" between two of them out, a medium's colour
+    /// too, a phrase of light kept, the rest as written.
+    #[test]
+    fn a_prompt_s_colours_go_and_its_lights_stay() {
+        let table: &[(&str, &str)] = &[
+            ("warm golden hour light", "warm golden hour light"),
+            (
+                "cool blue hour dusk, a neon glow",
+                "cool blue hour dusk, a neon glow",
+            ),
+            ("golden-hour light", "golden-hour light"),
+            ("a charcoal drawing texture", "a drawing texture"),
+            ("black and white film grain", "film grain"),
+            ("deep blue and red gradients", "gradients"),
+            ("charcoal grey fills", "fills"),
+            ("bright yellow highlights", "highlights"),
+            ("flat fills of pastel", "flat fills"),
+            ("rainbow-coloured kites", "kites"),
+            ("soft glow, warm grain", "soft glow, warm grain"),
+            (
+                "A quay at dusk, red boats, a pale-blue sky.",
+                "A quay at dusk, boats, a sky.",
+            ),
+        ];
+        let wrong: Vec<String> = (table.iter())
+            .filter(|(phrase, want)| colourless(phrase) != *want)
+            .map(|(phrase, want)| format!("{phrase:?}: {:?}, not {want:?}", colourless(phrase)))
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }

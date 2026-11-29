@@ -222,6 +222,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             story::LANGUAGE_FILE,
             story::VISION_FILE,
             story::TRANSFORMER_DIR,
+            story::STYLE_FILE,
             story::PIPELINE_DIR,
             story::ENCODER_DIR,
         ]
@@ -231,6 +232,12 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
         assert!(hex(&part.sum.sha256, 64), "{}: {part:?}", path.display());
         assert!(part.sum.bytes > 0, "{}", path.display());
         let url = &part.url;
+        // The house style from a release of Jodeldiplom's own.
+        if path.ends_with(story::STYLE_FILE) {
+            let release = "https://github.com/lloesche/jodeldiplom/releases/download/";
+            assert!(url.starts_with(release), "{url}");
+            continue;
+        }
         assert!(url.starts_with("https://huggingface.co/"), "{url}");
         // Every file but the word-timing model's (as it always was) at a
         // revision of 40 digits.
@@ -269,7 +276,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     for need in &m[4..] {
         assert!(need.file.starts_with("story/"), "{}", need.file);
     }
-    let Source::Folder(files) = &m[7].source else {
+    let Source::Folder(files) = &m[8].source else {
         panic!("the pipeline's folder")
     };
     assert!(files.iter().any(
@@ -295,6 +302,7 @@ fn the_models_found_are_known_by_their_paths() {
                 language: store.join("story").join("gemma-4-E4B-it-Q4_K_M.gguf"),
                 vision: store.join("story").join("mmproj-BF16.gguf"),
                 transformer: store.join("story").join("flux2-klein-4b-fp8"),
+                style: store.join("story").join("felt-flux2-klein-4b.safetensors"),
                 pipeline: store.join("story").join("flux2-klein-4b"),
                 encoder: store.join("story").join("qwen3-4b-fp8"),
             })

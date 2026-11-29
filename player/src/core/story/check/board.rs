@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(reading(&short).board(), None, "two close-ups of three");
 
         for category in [Category::Portrait, Category::Address] {
-            let other = super::super::read(&posed(), &song(), (&read_as(category), None));
+            let other = super::super::read(&posed(), &song(), &read_as(category));
             assert_eq!(other.unwrap().board(), None, "{category:?}");
         }
     }

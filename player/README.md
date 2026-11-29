@@ -124,10 +124,12 @@ models (15.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
 Q4_K_M GGUF, 4.98 GB) with its vision tower (llama.cpp's projector file from
 the same repository, 992 MB, which holds the audio tower too), and its image
 model, FLUX.2 [klein] 4B at 8 bits
-(4.07 GB) with its VAE and settings (168 MB) and its text encoder Qwen3-4B
+(4.07 GB) with its house style (Jodeldiplom's felt-and-clay LoRA, 46 MB),
+its VAE and settings (168 MB) and its text encoder Qwen3-4B
 at 8 bits with the tokenizer (5.2 GB). Every file's name, length and
 SHA-256 is built in, each downloaded from its repository at a fixed
-revision (`setup/manifest.rs`, `work/story_models.rs`). The story's models are
+revision, the house style from a release of Jodeldiplom's
+(`setup/manifest.rs`, `work/story_models.rs`). The story's models are
 kept as published, under `story` in `models`, each image model in a folder
 of its own with its files at the paths its repository has them:
 
@@ -135,6 +137,7 @@ of its own with its files at the paths its repository has them:
 story/gemma-4-E4B-it-Q4_K_M.gguf     unsloth/gemma-4-E4B-it-GGUF
 story/mmproj-BF16.gguf               unsloth/gemma-4-E4B-it-GGUF
 story/flux2-klein-4b-fp8/            black-forest-labs/FLUX.2-klein-4b-fp8: flux-2-klein-4b-fp8.safetensors
+story/felt-flux2-klein-4b.safetensors lloesche/jodeldiplom, release felt-flux2-klein-4b-1
 story/flux2-klein-4b/                black-forest-labs/FLUX.2-klein-4B: model_index.json,
                                      scheduler/scheduler_config.json, transformer/config.json,
                                      vae/config.json, vae/diffusion_pytorch_model.safetensors
@@ -176,7 +179,7 @@ checkpoint with its vocabulary and tokenizer; packing it at 4 bits with the
 calibration built in, then checking the packed file against its checksum:
 packing gives the same bytes on every machine; removing the download; with
 a GPU, downloading the depth and cut-out models, the story's language
-model and its vision tower, and each of the image model's folders in a step of its own; of a
+model and its vision tower, each of the image model's folders and its house style in a step of its own; of a
 folder only the files not there and right yet), with a bar for the step
 (its MB and speed, the time left) and one for the whole. A list of more
 than eight steps shows the last one done, the one under way and the next
@@ -1307,7 +1310,8 @@ the GPU's stages (`work::stages`, where the story's models take turns
 with the others): Gemma plans every song wanted (`stories/`, a plan kept
 is not asked again), first looking at the song's cover where it has one
 (below), then Qwen3-4B encodes their pictures' prompts,
-then FLUX.2 [klein] draws them (`work::story::draw`), then Depth
+then FLUX.2 [klein] draws them (`work::story::draw`) in the house style
+(the felt-and-clay LoRA, merged into its transformer as it loads), then Depth
 Anything 3 Small and BEN2 take the scenes apart; a song no longer wanted
 (out of the queue) is given up before its turns and between its
 pictures.
@@ -1331,8 +1335,8 @@ is asked in English, whatever the lyrics' language. Then, in the same
 conversation, the scenes as scenarios: a new one where the song moves, a
 chorus sung again showing its earlier scene, each with its idea in a few
 words, a cast's scene with who is in it and its shot, the cast's looks.
-Once the scenes are placed for good and a Story's chorus without its
-cast given its lead, each scene's picture is asked in a conversation of
+Once the scenes are placed for good (a chorus the model drew without
+its cast stays so), each scene's picture is asked in a conversation of
 its own and its own small context, as the prototype the owner chose
 wrote them (`prompt::scene`: the reading, the cast in it with their
 looks, the other scenes' focal elements, its own lines; written without
@@ -1341,16 +1345,18 @@ on the 5080): one focal element taken from its own lines and named
 precisely, as the song's era and setting has it, its size in the frame,
 two or three motifs from the lines (a stock symbolic prop only where the
 lines name it), and a whole, living, intricate world behind it (places,
-tiny people or creatures doing things, weather, light: a sentence of its
+weather, light, people or creatures where the place has them: a sentence of its
 own, added after the prompt). A picture not answered is drawn from its
 idea; the plan stands. With a cast, the storyboard: its people acting in
-places with varied shots, their looks fixed, each character's ethnicity
+places with varied shots, a few scenes of no one among theirs (where the
+lines are about a place or a thing), their looks fixed, each character's ethnicity
 and skin tone said outright (klein draws a white person otherwise; looks
 that say none are asked again), the most specific source deciding: what
 the lyrics say of the person, then a known person or story the song is
 about, then the artist and who is on the cover (asked of the cover
 apart, for this only; the narrator looks like the artist by default),
-then the song's world, the genre only as a weak tiebreak. The cast is
+then the song's world, the genre only as a weak tiebreak, a later one
+never overruling an earlier. The cast is
 who the reading names, matched by name (a Portrait keeps its person, a
 Story its people and the narrator): the answer never adds anyone. A
 cast's scene shows its cast (put first in its prompt where the answer
@@ -1359,61 +1365,46 @@ seen and nothing written: code leaves out each clause of a feeling or an
 idea ("evokes", "a sense of", "journey", …) or of a thing that carries
 writing (text, a sign, a billboard, a storefront, a banner, an
 inscription), the clauses around it kept, and takes out the colour words
-(the palette is the cover's). A cast's storyboard that reads as a
+(a phrase of light, "golden hour", kept). A cast's storyboard that reads as a
 portrait session (more than half its scenes drawn listing one character
 in a medium shot or a close-up, or close-ups, or of one shot) is asked
 to be rewritten in part; a Portrait's one person is its focal element by
 design. A song with no timed sung line has no story (it cannot be sung).
 
-A song with a cover has its pictures drawn in the cover's look
-(`core::story::cover`, `work::story::look_at`). Before the plan, in the
-same turn of the GPU, Gemma's vision tower (`jodel_gpu::vision::GemmaVision`,
-about 0.12 s on the 5080, 0.3 s on the M4 Max) turns the cover (at 768²,
-its 256 soft tokens) into the model's input, and Gemma is asked in three
-turns (the last, who is on the cover, for the cast's looks only): whether the cover is a photograph or an artwork (what it knows of
-the album and its era a hint), then for a photograph the kind and era of
-photography with its lens, light, grade and grain, for an artwork its
-medium with an era or movement, how densely its space is filled, the
-patterns and ornament its movement is known for (in abstract terms, never
-objects) and its lines, fills, texture and light: a medium line and four
-to six traits, never what it shows (`CoverLook::Photograph` or
-`CoverLook::Artwork`, only an artwork with a density and patterns). The
-answers are cleaned in one pipeline: a phrase is taken apart into tokens
-(a hyphen's parts each one, so "flower-filled" names a flower), the
-rendering phrases ("charcoal drawing", "black and white", "comic book",
-"eye-level", "wave patterns", …; each holding a word a list would take,
-a test holds that) are masked, and only what the mask leaves is looked
-up, the colours too. A trait that names a subject (a person, an animal,
-an object, a place, the sky, writing), speaks design theory
-("composition", "balance", "negative space", …), names a frame or a
-border around the picture (how it is framed or filled stays) or, on an
-artwork, a photograph's words is left out; "poster", "cover", "sleeve"
-and "album" and the colour words (but a line's: "thick black outlines")
-are taken out of it. The medium line loses only such words, never
-itself, each said in the trace; an empty one is not named to the plan.
-The palette is measured, not asked: k-means of ten colours in
-CIELAB over the cover at 384², the near ones merged, of those taking 4 %
-of it or more the five most distinct (the largest first, then each the
-farthest from those taken: a dark cover keeps its accents), each said by
-the nearest of a table of plain names and its hex. The plan keeps this
-look (`Rendering::Cover`) and is asked no art style of its own; a song
-without a cover, or whose look does not fit the context or has nothing
-usable (said in the trace), takes one of the 26 styles
-(`Rendering::Style`). FLUX.2
-[klein] draws a 1024² neutral reference portrait of each character from
-its looks in the plan's rendering (a neutral expression, a plain
-background, no props: klein copies a reference's pose and framing),
-then a 1344 × 768 picture of each scene (the cover's look as a sentence
-of its own, an artwork's density and patterns first, then the medium
-line, the traits and the palette, fewer traits
-where a prompt would not fit the text encoder; or the style; then its
-prompt, a cast's scene its shot first and its characters named by their looks,
-and sentences asking for one single picture, not a collage of panels,
-no text at all and no frame or border),
-the heads of the portraits of those in it (512², at most three)
-as its reference pictures, for who they are ("the person from image 1:
-the same face, hair and clothes, in the pose and action described
-here"). Each picture's seed is the song's and the picture's, and its
+Every picture is drawn in the house style, felt and clay miniature,
+whatever the song (`core::story::pictures`), which the style's LoRA
+carries: its word first (`jdfelt.`), then the picture's own description,
+then the sentences asking for one single picture, not a collage of
+panels, no text at all and no frame or border. No words of the style:
+with the LoRA merged, the word alone drew pictures every bit as felt and
+clay as a whole recipe of style sentences, and truer to their scenes
+(the recipe's lamps and people drew in cottages, living rooms and
+crowds no scene asked for). Nothing of the cover's look or colours is
+taken: who the people are is what matters. Before the plan, in the same
+turn of the GPU, Gemma's vision tower
+(`jodel_gpu::vision::GemmaVision`, about 0.12 s on the 5080, 0.3 s on the
+M4 Max) turns the cover (at 768², its 256 soft tokens) into the model's
+input, and Gemma is asked who is on it (`core::story::cover`,
+`work::story::look_at`), for the cast's looks only (never to add
+anyone). The plan asks Gemma for no weapon as a scene's focus, no faces
+on things (houses, cars, the moon: unless the lyrics give them one),
+every character's age said plainly (an adult a grown woman or man),
+people in a picture's world only where the lines or the place have them,
+and those of the song's own world, their ethnicity and skin tone said,
+the same sources deciding as for the cast (a Swedish band's song of a
+Mexican market: a Mexican crowd). FLUX.2 [klein] draws a 1024² neutral
+reference portrait of each character from its looks (a neutral
+expression, a plain background, no props: klein copies a reference's
+pose and framing), then a 1344 × 768 picture of each scene (its prompt,
+a cast's scene its shot first, its characters named by their looks,
+then their looks), the heads of the portraits of those in it (512², at
+most three) as its reference pictures, for who they are ("the person
+from image 1: the same face, hair and clothes, in the pose and action
+described here"). The text encoder reads 512 tokens at most (the good
+plan's longest scene takes 235); a prompt that would not fit (counted at
+the most, a test on the real tokenizer holding it) has its looks cut,
+and the drawer says in the trace when one reaches 512.
+Each picture's seed is the song's and the picture's, and its
 file is named by what made it (the drawing's version, the seed, the
 size, its references and its prompt), and its `scenes.txt` by what it
 holds (`made HASH`): an unchanged plan draws nothing again, a new one
@@ -1428,9 +1419,7 @@ model that fails, or a file not read now, leaves the song's story "not
 made now", said why, and tried again a minute later. Gemma is asked for
 no shaders over the pictures (it once chose them from the looks'
 catalogue, which never worked out: the looks are the themes' and the
-Shader tab's); a plan made then stands as it is, its shaders read and
-left out, its pictures kept, its scenes only described again
-(`work::story::asked`). As a song plays, its
+Shader tab's) and no art style. As a song plays, its
 scenes are made ready for the game's backdrop from what was kept, on the
 processor alone, only while that backdrop shows (at once if the story is
 finished while the song plays). `--example story_scenes SONG FOLDER`
@@ -1438,9 +1427,8 @@ puts a folder of scenes made elsewhere in its song's place, takes them
 apart and makes them ready, prints each scene's split and timings, and
 shows the song playing's story held as when it plays. `--example
 story_look SONG.json COVER.png SONG_FILE OUT --models DIR --vision
-MMPROJ` plans a song with its cover's look and draws all its pictures as
-the player does, writing the plan, the cover's look, every prompt and the
-times; `story_look sheet OUT --models DIR --vision MMPROJ [--whole FILE]
+MMPROJ` plans a song with its cover's people and draws all its pictures
+as the player does, writing the plan, every prompt and the times; `story_look sheet OUT --models DIR --vision MMPROJ [--whole FILE]
 FILE...` plans songs from their files as the player does (the language
 model loaded once) and draws one picture of each (its first chorus's
 scene, else its middle one) and every picture of the `--whole` one, into
@@ -1754,7 +1742,7 @@ first.
 | `work::rhythm` | the beat analysis in the background (decode, mono, resample to 22.05 kHz, [`jodel-rhythm`](../rhythm)), the waveforms, and their cache |
 | `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics/`; the edits by hand in `lyric-edits/`) |
 | `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/<song>/`), each picture's depth and cut-out on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small and BEN2 Base, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), layers and plate derived once and kept (`scene-parts/<picture>.parts`); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
-| `work::picture` | the picture tools the story scenes are taken apart with: float planes, the fill and the plate, masks, depth as nearness, the palette (and a cover's, for its look), and their codecs |
+| `work::picture` | the picture tools the story scenes are taken apart with: float planes, the fill and the plate, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness/`), for the game's sounds to follow (`sfx::conductor::calibration`) |
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine/`) |

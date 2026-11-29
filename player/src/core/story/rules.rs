@@ -125,13 +125,6 @@ pub fn nearest<'a>(written: &str, among: impl IntoIterator<Item = &'a str>) -> O
     (among.into_iter()).min_by_key(|c| nearness(written, c))
 }
 
-/// The thing of `all` named `written` (by `name`, case and marks
-/// ignored), else the nearest by name ([`nearest`]); none where `all` is
-/// empty.
-pub fn nearest_by<'a, T>(written: &str, all: &'a [T], name: impl Fn(&T) -> &str) -> Option<&'a T> {
-    all.iter().min_by_key(|t| nearness(written, name(t)))
-}
-
 /// Whether `candidate` is near enough to `written` to be taken for it: the
 /// same but for case and marks, one holding the other, or a third of its
 /// characters changed at most. Where none is, a name no one knows is left
@@ -170,26 +163,8 @@ pub const PROMPT_WORDS: Count = Count {
     asked: (30, 45),
     most: 72,
 };
-/// The style's keywords for the image model.
-pub const KEYWORDS: Count = Count {
-    what: "comma-separated keywords",
-    asked: (6, 10),
-    most: 14,
-};
-/// The palette's colours.
-pub const PALETTE: Count = Count {
-    what: "colours",
-    asked: (5, 5),
-    most: 6,
-};
-/// The motifs.
-pub const MOTIFS: Count = Count {
-    what: "recurring objects or symbols from the lyrics",
-    asked: (3, 5),
-    most: 6,
-};
 /// Every count the prompt says.
-pub const COUNTS: [Count; 5] = [CHARACTERS, PROMPT_WORDS, KEYWORDS, PALETTE, MOTIFS];
+pub const COUNTS: [Count; 2] = [CHARACTERS, PROMPT_WORDS];
 
 /// When the storyboard's look at the scenes drawn asks for some of them to
 /// be rewritten (`super::check::Read::board`), and how many: where more
@@ -242,7 +217,7 @@ impl Board {
 pub const MOST_SCENES: usize = 20;
 
 /// The most tokens an answer may take (20 scenes take about 3 000, the
-/// rest about 800).
+/// characters a few hundred more).
 pub const MOST_ANSWER: usize = 5_500;
 /// The most tokens a song's two prompts are given room for, its reading's
 /// and its plan's (the plan's measured before the reading took 9 268 to
@@ -271,7 +246,7 @@ pub const READING_ANSWER: usize = 1_024;
 /// 3 minutes on an RTX 5080).
 pub const MOST_THOUGHT: usize = 16_384;
 /// The most tokens the follow-up's questions take (each a sentence or
-/// two, the nearest few choices listed; the styles all).
+/// two, the nearest few choices listed).
 pub const MOST_ASK: usize = 2_048;
 /// The most tokens the model's thought over the follow-up may take, where
 /// the context leaves it more.

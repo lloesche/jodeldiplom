@@ -10,6 +10,7 @@ use jodel_tensors::SafeTensors;
 
 use super::gpu::{Gpu, Loaded, Made, Tiles};
 use super::plan::{At, Buf, Conv, Mat, Norm, Plan, Rope, Tail, FA_X0, MM_Y0};
+use super::style::e4m3;
 use super::weights::{Fp8, Packing, Source};
 use super::Kernel;
 use crate::engine::{Input, Output, Program};
@@ -196,22 +197,6 @@ fn values(seed: u64, n: usize) -> Vec<f32> {
             ((s >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
         })
         .collect()
-}
-
-/// One FP8 (e4m3) byte's value.
-fn e4m3(b: u8) -> f32 {
-    let e = i32::from((b >> 3) & 15);
-    let m = f32::from(b & 7);
-    let v = if e == 0 {
-        m * 2f32.powi(-9)
-    } else {
-        (1.0 + m / 8.0) * 2f32.powi(e - 7)
-    };
-    if b & 0x80 != 0 {
-        -v
-    } else {
-        v
-    }
 }
 
 /// FP8 bytes (no NaNs) from `seed`.

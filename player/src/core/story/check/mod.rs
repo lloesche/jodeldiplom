@@ -39,8 +39,7 @@
 //!   scene naming a character no one described keeps its picture without
 //!   the name.
 //! - Each scene's picture is asked apart, once its scenes are placed for
-//!   good and a Story's chorus given its lead ([`Read::placed`],
-//!   [`Placed::with_choruses_cast`], [`Placed::pictured`]): one not answered
+//!   good ([`Read::placed`], [`Placed::pictured`]): one not answered
 //!   is drawn from its idea (said with its number); a cast's scene whose
 //!   answer neither names nor describes its cast has it put first.
 //! - A picture's prompt is followed by the world behind its focal
@@ -48,10 +47,9 @@
 //!   nothing written ([`visible`]: each clause of a feeling or an idea, or
 //!   of a thing that carries writing, left out, the clauses around it kept;
 //!   colour words taken out); one with nothing left is its focal element,
-//!   its size and its motifs, else its lines' words. A style no one knows
-//!   is asked again, then taken as the nearest there is
-//!   ([`super::follow`]); a scene of the very words of an earlier one drawn
-//!   anew is asked whether it shows that one again.
+//!   its size and its motifs, else its lines' words. A scene of the very
+//!   words of an earlier one drawn anew is asked whether it shows that one
+//!   again ([`super::follow`]).
 //! - A cast's storyboard that reads as a portrait session (more than half
 //!   of its scenes drawn listing one character in a medium shot or a
 //!   close-up, or close-ups, or of one shot: [`super::rules::BOARD`]; the
@@ -75,12 +73,11 @@ pub use self::fields::text_word;
 pub use self::fields::visible;
 use self::fields::words_of;
 use super::cast;
-use super::cover::CoverLook;
 use super::prompt::Picture;
 use super::reading::{Cast, Reading};
 use super::repair::{self, list, text};
 use super::rules::{MOST_SCENES, PROMPT_WORDS};
-use super::{Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot, Song, Style};
+use super::{Character, Plan, Scene, Shot, Song};
 
 /// Why an answer with nothing to draw is refused.
 pub const NOTHING: &str = "nothing to draw";
@@ -153,34 +150,6 @@ struct Drafted {
     prompt: String,
 }
 
-/// The art as read.
-#[derive(Clone, Debug)]
-struct ArtRead {
-    knowledge: String,
-    confidence: Confidence,
-    genre: String,
-    era: String,
-    palette: Vec<Rgb>,
-    motifs: Vec<String>,
-    why: String,
-}
-
-/// The art's style as read: as written where it is none of them, and its
-/// keywords.
-#[derive(Clone, Debug)]
-struct StyleRead {
-    style: Result<Style, String>,
-    keywords: String,
-}
-
-/// How the plan's pictures are rendered, as read: the cover's look it was
-/// asked with, or the style it chose.
-#[derive(Clone, Debug)]
-enum RenderingRead {
-    Cover(CoverLook),
-    Style(StyleRead),
-}
-
 /// An answer read: everything usable of it, what was mended, and the
 /// song's lines it is read for.
 #[derive(Clone, Debug)]
@@ -188,8 +157,6 @@ pub struct Read {
     reading: Reading,
     characters: Vec<Character>,
     scenes: Vec<Drafted>,
-    art: ArtRead,
-    rendering: RenderingRead,
     /// The song's lines' words.
     lines: Vec<String>,
     /// The song's length, seconds, and its lines' starts.
@@ -203,14 +170,8 @@ pub struct Read {
 /// forgivingly (see the module's doc): what it holds, its questions still
 /// to settle; refused ([`NOTHING`], why, and what was mended) only where
 /// it holds no JSON object or no scene. Its characters are the reading's
-/// people alone ([`cast_of`]): the answer never adds one. The pictures are
-/// rendered in the `cover`'s look where it was asked with one
-/// ([`super::prompt::prompt`]), else in the art's style the answer chose.
-pub fn read(
-    answer: &str,
-    song: &Song,
-    (reading, cover): (&Reading, Option<&CoverLook>),
-) -> Result<Read, Refused> {
+/// people alone ([`cast_of`]): the answer never adds one.
+pub fn read(answer: &str, song: &Song, reading: &Reading) -> Result<Read, Refused> {
     let mut notes = Vec::new();
     let Some(value) = repair::json(answer, &mut notes) else {
         let why = format!("{NOTHING}: the answer holds no JSON object");
@@ -245,17 +206,10 @@ pub fn read(
         ));
         scenes.truncate(MOST_SCENES);
     }
-    let art = fields::art(field("art"), &mut notes);
-    let rendering = match cover {
-        Some(look) => RenderingRead::Cover(look.clone()),
-        None => RenderingRead::Style(fields::style(field("art"), &mut notes)),
-    };
     Ok(Read {
         reading: reading.clone(),
         characters,
         scenes,
-        art,
-        rendering,
         lines: song.lines.iter().map(|l| l.text.clone()).collect(),
         end,
         starts,
@@ -384,28 +338,6 @@ fn focal_words(s: &Drafted) -> String {
 pub struct Placed(Read);
 
 impl Placed {
-    /// The plan with each chorus of a Story drawn without its cast given its
-    /// lead (the first character): a Story's people act in most scenes, a
-    /// chorus's too (each said).
-    pub fn with_choruses_cast(mut self) -> Placed {
-        let read = &mut self.0;
-        let lead = (read.reading.cast == Cast::People)
-            .then(|| read.characters.first().map(|c| c.name.clone()))
-            .flatten();
-        let Some(lead) = lead else {
-            return self;
-        };
-        for (k, s) in read.scenes.iter_mut().enumerate() {
-            let chorus = s.section.to_lowercase().contains("chorus");
-            if chorus && s.same_as.is_none() && s.characters.is_empty() {
-                s.characters = vec![lead.clone()];
-                read.notes
-                    .push(format!("scene {k}, a chorus, shows the lead {lead:?}"));
-            }
-        }
-        self
-    }
-
     /// The scenes drawn, whose pictures are asked apart, in order.
     pub fn drawn(&self) -> Vec<usize> {
         self.0.drawn()
@@ -588,8 +520,8 @@ impl Read {
     /// [`visible`]; where nothing is left, its idea, size and motifs, else
     /// its lines' words), of [`PROMPT_WORDS`] at most, its cast those it
     /// lists (asked to be in its picture) and those its prompt names; the
-    /// characters seen in no scene drawn left out; the style still unknown
-    /// taken as the nearest; each mending said in the notes.
+    /// characters seen in no scene drawn left out; each mending said in the
+    /// notes.
     pub fn plan(self) -> (Plan, Vec<String>) {
         self.placed().plan()
     }
@@ -664,18 +596,6 @@ impl Read {
             ));
         }
         self.characters = seen;
-        let rendering = match self.rendering.clone() {
-            RenderingRead::Cover(look) => Rendering::Cover(look),
-            RenderingRead::Style(read) => Rendering::Style {
-                style: read.style.unwrap_or_else(|written| {
-                    let style = self.nearest_style("");
-                    self.notes
-                        .push(format!("the style {written:?} taken as {:?}", style.name()));
-                    style
-                }),
-                keywords: read.keywords,
-            },
-        };
         let end = self.end;
         let starts: Vec<f64> = (self.scenes.iter().enumerate())
             .map(|(k, s)| if k == 0 { 0.0 } else { self.starts[s.first] })
@@ -696,21 +616,10 @@ impl Read {
                 prompt: s.prompt,
             })
             .collect();
-        let a = self.art;
         let plan = Plan {
             reading: self.reading,
             characters: self.characters,
             scenes,
-            art: Art {
-                knowledge: a.knowledge,
-                confidence: a.confidence,
-                genre: a.genre,
-                era: a.era,
-                palette: a.palette,
-                motifs: a.motifs,
-                why: a.why,
-            },
-            rendering,
         };
         (plan, self.notes)
     }

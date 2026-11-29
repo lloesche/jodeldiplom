@@ -214,7 +214,7 @@ impl GpuModels {
     /// again at once).
     pub fn new(files: &StoryModels, scenes: SceneModels, unreadable: Unreadable) -> GpuModels {
         use crate::work::story_models::{
-            ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, TRANSFORMER_DIR, VISION_FILE,
+            ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, STYLE_FILE, TRANSFORMER_DIR, VISION_FILE,
         };
         let language = Arc::new(Language {
             file: files.language.clone(),
@@ -248,20 +248,23 @@ impl GpuModels {
             }),
         ));
         unreadable.retries(ENCODER_DIR, &encoder);
-        let (transformer, pipeline) = (files.transformer.clone(), files.pipeline.clone());
+        let (transformer, style) = (files.transformer.clone(), files.style.clone());
+        let pipeline = files.pipeline.clone();
         let told = unreadable.clone();
         let drawer = Arc::new(jodel_gpu::Kept::new(
             || Some(super::draw::memory()),
             Box::new(move || {
-                let (t, p) = (locate(&transformer), locate(&pipeline));
-                // Either folder may be the one at fault: both checked.
-                let loaded = Drawer::load(&t, &p, Precision::Fast);
-                let model = told.report(PIPELINE_DIR, told.report(TRANSFORMER_DIR, loaded))?;
+                let (t, s, p) = (locate(&transformer), locate(&style), locate(&pipeline));
+                // Any of the three may be the one at fault: each checked.
+                let loaded = Drawer::load(&t, &p, Some(&s), Precision::Fast);
+                let loaded = told.report(STYLE_FILE, told.report(TRANSFORMER_DIR, loaded));
+                let model = told.report(PIPELINE_DIR, loaded)?;
                 let name = model.gpu_name().to_owned();
                 Ok((model, name))
             }),
         ));
         unreadable.retries(TRANSFORMER_DIR, &drawer);
+        unreadable.retries(STYLE_FILE, &drawer);
         unreadable.retries(PIPELINE_DIR, &drawer);
         let stages = Stages::global();
         stages.register(Stage::StoryPlan, Arc::clone(&writer) as Arc<dyn Resident>);

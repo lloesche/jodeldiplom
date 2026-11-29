@@ -8,17 +8,15 @@ use serde_json::Value;
 use super::super::cast::appearance;
 use super::super::follow::{self, Question, What};
 use super::super::repair::{number, text};
-use super::super::rules::nearest_by;
-use super::super::Style;
 use super::fields::plain;
-use super::{Again, Read, RenderingRead, StyleRead};
+use super::{Again, Read};
 
 impl Read {
     /// What needs the model's judgement, as the follow-up asks it
     /// ([`follow`]): a character's looks that say no skin tone, a scene's
     /// first line that fits nowhere, a scene shown again that names no
-    /// scene before it, the style no one knows, each scene of the same
-    /// words as an earlier one drawn anew, and a storyboard that reads as
+    /// scene before it, each scene of the same words as an earlier one
+    /// drawn anew, and a storyboard that reads as
     /// a portrait session ([`Read::board`]). Its pictures' prompts are
     /// asked apart, after ([`super::super::prompt::scene`]).
     pub fn questions(&self) -> Vec<Question> {
@@ -45,13 +43,6 @@ impl Read {
                 }
                 continue;
             }
-        }
-        if let RenderingRead::Style(StyleRead {
-            style: Err(written),
-            ..
-        }) = &self.rendering
-        {
-            asked.push(follow::style(written));
         }
         asked.extend(self.repeats(&spans));
         asked.extend(self.board());
@@ -143,18 +134,6 @@ impl Read {
                     }
                 }
             }
-            What::Style => {
-                let written = text(answered).unwrap_or_default();
-                let style = Style::named(&written).unwrap_or_else(|| self.nearest_style(&written));
-                if let RenderingRead::Style(read) = &mut self.rendering {
-                    read.style = Ok(style);
-                }
-                let how = match Style::named(&written) {
-                    Some(_) => "as answered",
-                    None => "the nearest",
-                };
-                format!("the style {:?}, {how} (answered {said})", style.name())
-            }
             What::Reuse { scene, earlier } => {
                 let line = self.scenes[earlier].first as f64;
                 let yes = match answered {
@@ -173,27 +152,6 @@ impl Read {
             }
             What::Redraw { ref scenes } => self.redraw(scenes, answered),
         }
-    }
-
-    /// The style nearest to `written` (where nothing was, to what the
-    /// answer wrote for it, else its genre, else its keywords).
-    pub(super) fn nearest_style(&self, written: &str) -> Style {
-        let read = match &self.rendering {
-            RenderingRead::Style(read) => Some(read),
-            RenderingRead::Cover(_) => None,
-        };
-        let first = read.and_then(|r| r.style.as_ref().err().map(String::as_str));
-        let to = [
-            Some(written),
-            first,
-            Some(&self.art.genre),
-            read.map(|r| r.keywords.as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|w| !w.is_empty())
-        .unwrap_or_default();
-        *nearest_by(to, Style::ALL, |s| s.name()).expect("there are styles")
     }
 }
 

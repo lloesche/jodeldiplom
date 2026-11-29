@@ -15,7 +15,8 @@
 //! ```
 //!
 //! `MODELS` is the player's models folder (its `story/`: klein's
-//! transformer, autoencoder and text encoder, and Gemma's GGUF; the depth
+//! transformer, its house style (merged as it loads, as the player loads
+//! it), autoencoder and text encoder, and Gemma's GGUF; the depth
 //! and cut-out checkpoints beside it).
 //! The window draws as the player's would, and tells the pace of each
 //! frame as the player's window tells it of its ticks
@@ -398,6 +399,7 @@ fn main() {
             Drawer::load(
                 &models.join("flux2-klein-4b-fp8"),
                 &models.join("flux2-klein-4b"),
+                Some(&models.join("felt-flux2-klein-4b.safetensors")),
                 Precision::Fast,
             )
             .unwrap()

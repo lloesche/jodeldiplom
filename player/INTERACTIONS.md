@@ -1415,11 +1415,12 @@ really found, as its workers tell it: never a progress they did not tell.
   song plays). A plan kept is not asked again, a song made is not made
   again (told ready, and not looked at again while its lyrics stay), a
   picture kept is not drawn again (a new plan draws only what it
-  changed). A story planned and drawn while Gemma chose the shaders over
-  its pictures stands as it is (its plan's file read, its shaders left
-  out, nothing planned or drawn again: its scenes only described
-  again); Gemma is asked for no shaders now, and a story has no look of
-  its own. A plan is made in one conversation: the lyrics read first
+  changed). Gemma is asked for no shaders, no art and no colours, and a
+  story has no look of its own: every picture is drawn in the house
+  style, felt and clay miniature, by its LoRA's word and the picture's
+  own description alone, nothing of the cover's look or colours, every
+  prompt within the text encoder's tokens, the good plan's whole. A plan
+  is made in one conversation: the lyrics read first
   (what the song is about, its images, its mood from start to end, its
   people and places, and its kind of song, of eight, which code turns
   into two switches: who recurs, a Story's people or a Portrait's one
@@ -1429,9 +1430,14 @@ really found, as its workers tell it: never a progress they did not tell.
   reading as scenarios, then each scene's picture in a conversation of its
   own: one focal element each, from its own lines, its size, its
   motifs and a living world behind it, only what can be seen (the clause
-  of a feeling left out with the rest of its sentence, colour words taken out: the palette is the
-  cover's), a cast's looks with their skin tone said (asked again where
-  they say none). A plan is read
+  of a feeling left out with the rest of its sentence, colour words taken
+  out), people in it only where the lines or the place have them; a
+  cast's song with a few scenes of no one among the cast's; a cast's
+  looks with their ethnicity, skin tone and age said, the most specific
+  source deciding (the lyrics, a known story, the artist and who is on
+  the cover, the song's world, the genre never alone; the same for a
+  picture's crowds), asked again where they say no skin tone; the cover
+  adds no one. A plan is read
   forgivingly: every slip of the model mended
   and said in the trace (its JSON, a field missing or unknown, a count or
   a number held to its range, a character no one described dropped from
@@ -1442,7 +1448,7 @@ really found, as its workers tell it: never a progress they did not tell.
   to the model: those past it merged into the last), a section that comes
   back showing its earlier scene again (nothing new drawn); what needs
   the model's judgement (a scene that fits nowhere, a prompt asking for
-  writing, a style no one knows, a section of the same
+  writing, looks without a skin tone, a section of the same
   words drawn twice, a cast's storyboard that reads as a portrait
   session: more than half its scenes drawn, three at least, showing one
   character near enough for a portrait, or close-ups, or of one shot) is
@@ -1508,10 +1514,14 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_song_s_scenes_are_taken_apart_once_and_made_ready_from_what_is_kept`
     (`work::scenes`)
   - `an_answer_s_shaders_are_left_out` (`core::story`)
-  - `a_story_planned_with_its_shaders_stands`,
-    `a_song_is_asked_what_it_was_asked_with_its_shaders`,
-    `a_plan_kept_with_its_shaders_draws_the_pictures_it_drew`
-    (`work::story`)
+  - `a_plan_s_pictures_are_its_portraits_and_its_scenes`,
+    `the_good_plan_s_pictures_keep_their_whole_description`,
+    `the_longest_picture_fits_the_text_encoder`,
+    `the_prompts_fit_the_real_tokenizer` (`core::story::pictures`)
+  - `a_cast_s_song_may_have_scenes_of_no_one`,
+    `a_character_s_heritage_comes_from_the_most_specific_source`
+    (`core::story`)
+  - `a_cover_is_looked_at_first_for_its_people` (`work::story`)
   - `the_song_playing_s_story_is_held_once_it_is_finished_and_wanted`
     (`work::scenes`)
   - `the_story_held_follows_the_track_heard` (`app`)

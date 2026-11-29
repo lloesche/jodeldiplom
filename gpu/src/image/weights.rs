@@ -59,9 +59,10 @@ impl<'a> Source<'a> {
     }
 }
 
-/// An FP8 matrix as the checkpoint holds it: `n` rows of `k` bytes (none
-/// from shapes alone), and a scale for each 64 rows and 128 values of a
-/// row (`n / 64 × ⌈k / 128⌉`).
+/// An FP8 matrix as the checkpoint holds it (or as a house style merged
+/// it: [`super::style::Style`]): `n` rows of `k` bytes (none from shapes
+/// alone), and a scale for each 64 rows and 128 values of a row (`n / 64 ×
+/// ⌈k / 128⌉`).
 pub(crate) struct Fp8<'a> {
     pub(crate) bytes: Option<&'a [u8]>,
     pub(crate) n: usize,
@@ -141,7 +142,7 @@ fn fp8_bytes<'a>(
 /// A buffer's pieces: each one's offset and bytes (none from
 /// shapes alone). A matrix made of several tensors' rows (stacked, or
 /// in pairs) is a piece for each run of rows, borrowed from its tensor
-/// as read, not copied into one.
+/// as read (or as a house style merged it), not copied into one.
 type Pieces<'a> = Vec<(u64, Option<Cow<'a, [u8]>>)>;
 
 /// A part's weights before they go up: the matrices' buffers (each its

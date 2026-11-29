@@ -4,17 +4,13 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Karaoke
 
-- **Drop the old shader words from the plan's hash** (2026-11-29):
-  `work/story/asked.rs` still hashes what the prompt once asked about
-  shaders (`asked_shaders.txt`) so no story is planned again. Delete both
-  with the next `work::story::VERSION` bump (the felt-and-clay house
-  style and the reading's fixes plan every song again anyway).
 - **Deiche's tempo needs a tap** (the story test on the Mac, 2026-11-28):
   Kettcar's "Deiche" reads 95 in some sections and 190 in others (7 of
   8 candidates read 190, the snare on every other beat, the meter's two
   levels nearly tied). Tap it, add it to the truth list, refit if needed.
 - **The song's objects in the game, not in the story:** a few objects
-  per song (from the art's motifs) replacing the game's generic
+  per song (motifs the plan would be asked for; its art and motifs
+  were dropped on 2026-11-29, nothing read them) replacing the game's generic
   graphics where it already puts things: the coin out of a word hit,
   the rungs' fountain and Diva's rain, the marquee's bulbs, the
   diploma's border and seal, a burst at a scene's cut. Never drifting

@@ -1,5 +1,5 @@
 //! A song's story planned and drawn as the player makes it, with its
-//! cover's look: the language model looks at the cover
+//! cover's people: the language model looks at the cover
 //! (`jodeldiplom::work::story::look_at`), reads the lyrics and writes the
 //! plan (`jodeldiplom::work::story::plan`), then the text encoder and the
 //! image model draw every picture of it
@@ -17,17 +17,17 @@
 //! its file (only its name, size and time are read, for the pictures'
 //! seeds). `DIR` holds the story's models as setup puts them under
 //! `story/` (`gemma-4-E4B-it-Q4_K_M.gguf`, `flux2-klein-4b-fp8/`,
-//! `flux2-klein-4b/`, `qwen3-4b-fp8/`), `MMPROJ` the vision tower's file.
-//! Into `OUT` go the plan (`plan.json`), the model's answers of the cover
-//! (`cover-answer-0.txt`, `-1`, `-2`), the cover's look as the prompts say
-//! it (`cover-look.txt`), the answers of the reading and the plan
+//! `flux2-klein-4b/`, `felt-flux2-klein-4b.safetensors`, `qwen3-4b-fp8/`),
+//! `MMPROJ` the vision tower's file.
+//! Into `OUT` go the plan (`plan.json`), the model's answer of the cover
+//! (`cover-answer-0.txt`), the answers of the reading and the plan
 //! (`answer-0.txt`, ...), what was left out and mended (`mended.txt`), the
 //! times (`times.txt`), every picture's prompt (`prompts.txt`), and the
 //! pictures (in `scenes/`, as the player keeps them).
 //!
 //! `looks` only looks at each cover (a song's JSON before each cover's
-//! PNG, the models loaded once): the answers, the look and what was left
-//! out.
+//! PNG, the models loaded once): the answer, who is on it and what was
+//! left out.
 //!
 //! `sheet` plans each song's file as the player does (its tags and cover
 //! from the file, its lyrics as the data folder keeps them), the language
@@ -113,9 +113,6 @@ fn record(out: &Path, looked: &Looked, planned: &Planned) -> String {
     }
     let notes = [&looked.notes[..], &planned.notes[..]].concat();
     put(out, "mended.txt", &notes.join("\n"));
-    if let Some(look) = &looked.look {
-        put(out, "cover-look.txt", &look.words());
-    }
     times
 }
 
@@ -148,7 +145,8 @@ fn draw_all(models: &Path, drawings: &[Drawing]) -> String {
         models.join("flux2-klein-4b-fp8"),
         models.join("flux2-klein-4b"),
     );
-    let mut drawer = Drawer::load(&t, &p, Precision::Fast).unwrap();
+    let style = models.join("felt-flux2-klein-4b.safetensors");
+    let mut drawer = Drawer::load(&t, &p, Some(&style), Precision::Fast).unwrap();
     for (drawing, encoded) in drawings.iter().zip(&mut encoded) {
         drawing
             .draw(encoded, &mut drawer, &|| true, &mut |_| {})
@@ -202,7 +200,7 @@ fn main() {
     print!("{times}");
 }
 
-/// `looks`: each cover's look, the models loaded once.
+/// `looks`: each cover's people, the models loaded once.
 fn looks(args: &[String]) {
     let (model, room, _) = open(args);
     let files: Vec<&String> = (args.iter())
@@ -217,8 +215,7 @@ fn looks(args: &[String]) {
         for w in &looked.turns {
             println!("{}", w.text.trim());
         }
-        let words = looked.look.as_ref().map_or("none".into(), |l| l.words());
-        println!("-- look: {words}");
+        println!("-- people: {}", looked.people.join(" | "));
         println!("-- notes: {}", looked.notes.join(" | "));
     }
 }

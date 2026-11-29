@@ -48,10 +48,11 @@ use crate::work::scenes::{Scene, SceneStore, Scenes};
 use crate::work::song_name;
 
 /// What draws the pictures, as their files' names say it: the models
-/// (FLUX.2 [klein] 4B in BFL's FP8 release, four steps; Qwen3-4B in
-/// Qwen's) and how they are asked ([`pictures`]). Another raises it, and
-/// every picture is drawn again.
-pub const VERSION: u32 = 1;
+/// (FLUX.2 [klein] 4B in BFL's FP8 release, four steps, in the house
+/// style of `felt-flux2-klein-4b.safetensors`; Qwen3-4B in Qwen's) and how they
+/// are asked ([`pictures`]). Another raises it, and every picture is drawn
+/// again: 2 since the house style.
+pub const VERSION: u32 = 2;
 
 /// The bytes a picture's prompt takes encoded (the text encoder's: 512
 /// tokens of 7680 floats).
@@ -83,7 +84,16 @@ pub trait Encoder {
 }
 
 impl Encoder for TextEncoder {
+    /// `prompt`'s embeddings; one that reaches the text encoder's tokens
+    /// (its end cut off there, [`jodel_gpu::image::TOKENS`]) said in the
+    /// trace: [`pictures`] counts them at the most, so it should not.
     fn encode(&mut self, prompt: &str) -> Result<Embeds, String> {
+        let (_, real) = self.tokens(prompt);
+        if real >= jodel_gpu::image::TOKENS {
+            crate::trace::note(format_args!(
+                "story: a prompt of {real} tokens or more, its end cut off: {prompt}"
+            ));
+        }
         TextEncoder::encode(self, prompt)
     }
 }
@@ -466,118 +476,10 @@ fn head_of(portrait: &RgbImage) -> Reference {
 
 #[cfg(test)]
 mod tests {
-    /// The plan kept while Gemma chose the shaders draws the very pictures
-    /// it drew then: for a song at the same place, the same folder and the
-    /// same files, as main (430a501) named them, so none is drawn again.
-    #[test]
-    fn a_plan_kept_with_its_shaders_draws_the_pictures_it_drew() {
-        use super::super::tests::{ASKED_WITH_SHADERS, PLANNED_WITH_SHADERS};
-        use super::super::{from_text, Kept};
-        let Some(Kept::Plan { plan, .. }) = from_text(PLANNED_WITH_SHADERS, ASKED_WITH_SHADERS)
-        else {
-            panic!("the plan stands");
-        };
-        let dir = jodel_testkit::TempDir::new("drawn-with-shaders");
-        let store = super::SceneStore::new(dir.join("scenes"), dir.join("scene-parts"));
-        let song = std::path::PathBuf::from("fixture/a song.flac");
-        let drawing = super::Drawing::new(song, *plan, &store);
-        assert!(drawing.folder.ends_with("be9c5bcb55e6e359"));
-        let mut names: Vec<String> = (drawing.all())
-            .map(|(_, p)| super::file_name(&p.file).into_owned())
-            .collect();
-        names.sort();
-        assert_eq!(
-            names,
-            [
-                "portrait-00-f0f635d3923b1974.png",
-                "portrait-01-171f299c1f0f035d.png",
-                "portrait-02-d655c65e578cd09a.png",
-                "scene-00-808ac92ae3373bf0.png",
-                "scene-01-08f68bf8725b54f9.png",
-                "scene-02-2d5a66b219fac8c8.png",
-                "scene-03-18bcaebfc8eb9d6c.png",
-                "scene-04-05813a0d931944a9.png",
-            ]
-        );
-    }
-
     /// A portrait's head is the bake-off's crop of it.
     #[test]
     fn a_portrait_s_head_is_its_upper_middle() {
         let side = crate::core::story::pictures::PORTRAIT.0 as u32;
         assert_eq!(super::head(side), (192, 64, 640));
-    }
-
-    /// The longest scene prompt there can be (the wordiest style and
-    /// keywords, or the wordiest cover's look; three characters seen with
-    /// long looks, a prompt of the most words) fits the text encoder's
-    /// tokens, its wishes at the end
-    /// (one picture, no text) not cut off: counted as English takes them
-    /// at the most (four tokens for three words, a token for every mark,
-    /// some 20 for the chat template around it).
-    #[test]
-    fn the_longest_scene_prompt_fits_the_text_encoder() {
-        use crate::core::story::rules::{KEYWORDS, PROMPT_WORDS};
-        use crate::core::story::{cover, pictures, Character, Rendering, Scene, Shot, Style};
-        let mut plan = crate::core::story::tests::planned(crate::core::story::tests::GOOD);
-        plan.rendering = Rendering::Style {
-            style: *(Style::ALL.iter())
-                .max_by_key(|s| s.words().len())
-                .expect("styles"),
-            keywords: vec!["muted earthy film grain texture"; KEYWORDS.most].join(", "),
-        };
-        let looks = "woman in her late twenties, slender build, long dark wavy hair, pale skin, \
-                     grey eyes, worn dark leather jacket over a striped shirt, faded blue jeans, \
-                     scuffed brown boots, a silver ring, a red scarf";
-        plan.characters = ["ada", "bo", "cy"]
-            .iter()
-            .map(|n| Character {
-                name: (*n).to_owned(),
-                looks: looks.to_owned(),
-            })
-            .collect();
-        let words = "carrying a heavy suitcase across the wet square at dusk, passers-by \
-                     hurrying past under umbrellas, a tram turning in the background";
-        let words: Vec<&str> = words
-            .split(' ')
-            .cycle()
-            .take(PROMPT_WORDS.most - 3)
-            .collect();
-        let prompt = words.join(" ");
-        plan.scenes.push(Scene {
-            same_as: None,
-            shot: Shot::Wide,
-            characters: vec!["ada".into(), "bo".into(), "cy".into()],
-            prompt: format!("ada bo cy {prompt}"),
-            ..plan.scenes[0].clone()
-        });
-        let fits = |plan: &crate::core::story::Plan| {
-            let asks = pictures::pictures(plan);
-            let longest = asks.scenes.last().expect("the scene").clone();
-            assert_eq!(longest.refs.len(), 3);
-            assert!(longest.prompt.ends_with(pictures::NO_FRAME));
-            let tokens = pictures::tokens(&longest.prompt);
-            assert!(
-                tokens <= jodel_gpu::image::TOKENS,
-                "{tokens} tokens: {}",
-                longest.prompt
-            );
-        };
-        fits(&plan);
-        // The wordiest cover's look: its medium line and traits at their
-        // most words, its palette's colours of two words each.
-        let words = |n: usize| vec!["dense"; n].join(" ");
-        let paint = || cover::Paint {
-            name: "lemon yellow".into(),
-            rgb: crate::core::story::Rgb([1, 2, 3]),
-        };
-        plan.rendering = Rendering::Cover(cover::CoverLook::Artwork {
-            density: words(cover::LEAD_WORDS),
-            patterns: words(cover::LEAD_WORDS),
-            medium: words(cover::MEDIUM_WORDS),
-            traits: vec![words(cover::TRAIT_WORDS); cover::MOST_TRAITS],
-            palette: vec![paint(); cover::MOST_PAINTS],
-        });
-        fits(&plan);
     }
 }

@@ -15,7 +15,7 @@
 use serde_json::Value;
 
 use super::repair;
-use super::{Shot, Style};
+use super::Shot;
 
 /// A question of the follow-up: what it settles, and its words.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,8 +50,6 @@ pub enum What {
         /// The scene.
         scene: usize,
     },
-    /// The art style.
-    Style,
     /// Whether the scene `scene` shows the picture of the earlier scene
     /// `earlier` again (they have the same words).
     Reuse {
@@ -203,12 +201,6 @@ pub fn looks(character: usize, name: &str, looks: &str) -> Question {
     }
 }
 
-/// `names` quoted and joined with commas.
-pub fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
-    let all: Vec<String> = names.into_iter().map(|n| format!("\"{n}\"")).collect();
-    all.join(", ")
-}
-
 /// The question of the scene `scene` (its focal element `focal`) whose first line
 /// `written` (none: none written) fits nowhere: one of `lo` to `hi`.
 pub fn start(
@@ -245,23 +237,6 @@ pub fn again(scene: usize, focal: &str, line: i64, earlier: &[usize]) -> Questio
              lines {}, or null for a picture of its own.",
             scene_named(scene, focal),
             lines.join(", ")
-        ),
-    }
-}
-
-/// The question of the art style written `written` (empty: none), which
-/// is none of them.
-pub fn style(written: &str) -> Question {
-    let has = if written.is_empty() {
-        "Your plan has no art style".to_owned()
-    } else {
-        format!("The art style {written:?} is not one of the styles")
-    };
-    Question {
-        what: What::Style,
-        asks: format!(
-            "{has}: which is it? Exactly one of {}.",
-            quoted(Style::ALL.iter().map(|s| s.name()))
         ),
     }
 }
@@ -421,35 +396,38 @@ mod tests {
     /// object of one field unwrapped), none where it gave none.
     #[test]
     fn a_follow_up_is_asked_by_number_and_its_patch_read() {
-        let questions = [style("fresco"), again(5, "the sea", 11, &[0, 4])];
+        let questions = [looks(0, "you", "a man"), again(5, "the sea", 11, &[0, 4])];
         let words = ask(&questions);
-        assert!(words.contains("\n1. The art style \"fresco\" is not one of the styles"));
+        assert!(words.contains("\n1. The looks of the character \"you\" (\"a man\") do not say"));
         assert!(words.contains(
             "\n2. Scene 6 of your plan (\"the sea\") shows again the scene at line 11, but no \
              scene before it starts there"
         ));
         let mut notes = Vec::new();
         let three = [
-            style("fresco"),
+            looks(0, "you", "a man"),
             again(5, "", 11, &[4]),
             reuse(5, "", (10, 11), (2, 4)),
         ];
         let got = answers(
-            "```json\n{\"1\": \"watercolor\", \"2\": {\"line\": 4},}\n```",
+            "```json\n{\"1\": \"a man, dark skin\", \"2\": {\"line\": 4},}\n```",
             &three,
             &mut notes,
         );
-        assert_eq!(got, [Some("watercolor".into()), Some(4.into()), None]);
+        assert_eq!(got, [Some("a man, dark skin".into()), Some(4.into()), None]);
         assert!(notes.iter().any(|n| n.contains("a comma too many")));
         assert_eq!(
             answers("I cannot say.", &questions, &mut notes),
             [None, None]
         );
         // Keys with their numbers in them, a wrapping object, a list.
-        let keyed = "{\"answers\": {\"1.\": 7, \"Q2\": \"ink wash\", \"question 3\": true}}";
-        let want = [Some(7.into()), Some("ink wash".into()), Some(true.into())];
+        let keyed = "{\"answers\": {\"1.\": 7, \"Q2\": \"a tall man\", \"question 3\": true}}";
+        let want = [Some(7.into()), Some("a tall man".into()), Some(true.into())];
         assert_eq!(answers(keyed, &three, &mut notes), want);
-        assert_eq!(answers("[7, \"ink wash\", true]", &three, &mut notes), want);
+        assert_eq!(
+            answers("[7, \"a tall man\", true]", &three, &mut notes),
+            want
+        );
         assert_eq!(figures("scene 12"), Some(12));
     }
 
@@ -460,7 +438,7 @@ mod tests {
     #[test]
     fn every_rewritten_scene_answers_the_storyboard_s_question() {
         let questions = [
-            style("fresco"),
+            looks(0, "you", "a man"),
             redraw(&[close(&[(0, 0), (1, 1), (2, 2)], 2)], 3),
         ];
         let scene = |n: usize| serde_json::json!({"scene": n, "focal": format!("p{n}")});
@@ -469,13 +447,13 @@ mod tests {
         for patch in [
             r#"{"1": {"scene": 1, "focal": "p1"}, "2": {"scene": 2, "focal": "p2"}, "3": {"scene": 5, "focal": "p5"}}"#,
             r#"[{"scene": 1, "focal": "p1"}, {"scene": 2, "focal": "p2"}, {"scene": 5, "focal": "p5"}]"#,
-            r#"{"1": "ink wash", "2": [{"scene": 1, "focal": "p1"}, {"scene": 2, "focal": "p2"}, {"scene": 5, "focal": "p5"}]}"#,
+            r#"{"1": "a tall man", "2": [{"scene": 1, "focal": "p1"}, {"scene": 2, "focal": "p2"}, {"scene": 5, "focal": "p5"}]}"#,
         ] {
             let got = answers(patch, &questions, &mut notes);
             assert_eq!(got[1], all, "{patch}");
-            let style = got[0].clone();
+            let looks = got[0].clone();
             assert!(
-                style.is_none() || style == Some("ink wash".into()),
+                looks.is_none() || looks == Some("a tall man".into()),
                 "{patch}"
             );
         }

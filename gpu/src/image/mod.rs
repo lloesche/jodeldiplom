@@ -14,12 +14,14 @@
 //!   sampler (`sampling.rs`: the schedule's shift, the noise drawn as
 //!   PyTorch draws it on the processor), the reference pictures encoded
 //!   by the autoencoder and taken in as more tokens, and the latents
-//!   decoded by it.
+//!   decoded by it; with a house style (a LoRA, `style.rs`), its changes
+//!   merged into the transformer's FP8 matrices as they load.
 //!
 //! The FP8 matrices stay FP8 on the GPU (four values a word), turned to
 //! numbers inside the matrix multiply as it reads them, times the
-//! checkpoint's scales (one per matrix, or one per 128 × 128 block); the
-//! bf16 ones stay bf16. Activations are f32. Where the GPU has cooperative
+//! checkpoint's scales (one per matrix, or one per 128 × 128 block; a
+//! style's merged matrices one per 64 rows × 128 values); the bf16 ones
+//! stay bf16. Activations are f32. Where the GPU has cooperative
 //! matrices in f16 with f32 sums, of 16 × 16 × 16 (tensor cores: Vulkan on
 //! NVIDIA, for one) or of 8 × 8 × 8 (Metal on Apple's GPUs), the large
 //! matrix multiplies and the transformer's attention run on them
@@ -50,6 +52,7 @@ mod encoder;
 mod gpu;
 mod plan;
 mod sampling;
+mod style;
 #[cfg(test)]
 mod tests;
 mod text;

@@ -13,40 +13,38 @@
 //!   song needs), each from its first line to the next one's (its time
 //!   span is theirs), with its idea in a few words, a cast's scene with
 //!   who is in it and its shot, and the cast's looks (their ethnicity and
-//!   skin tone said outright); a section that comes back shows its earlier
-//!   scene again; then, last, so that the scenes are written when it is
-//!   chosen, the song's art (what the model knows of the artist, the album
-//!   and the song, and how sure it is, the genre, the era, an art style
-//!   from a wide list, [`Style`], for a song without a cover, a palette,
-//!   motifs: [`Art`]); no shaders over the pictures (the looks are the
-//!   themes' and the Shader tab's, never the model's);
+//!   skin tone said outright, the most specific source deciding: the
+//!   lyrics, a known story, the artist and the cover's people, the song's
+//!   world, the genre last); a section that comes back shows its earlier
+//!   scene again; no art and no colours (every picture is drawn in the
+//!   house style, [`pictures`]) and no shaders over the pictures (the
+//!   looks are the themes' and the Shader tab's, never the model's);
 //! - last, each scene's picture asked in a conversation of its own
 //!   ([`prompt::scene`]): one focal element taken from its own lines and
 //!   named precisely, its size in the frame, two or three motifs from the
 //!   lines, a whole living world behind it, real or imagined as the switch
 //!   says, in a picture prompt of visible things only (no feelings, no
-//!   colours: the palette is the cover's, no writing, ever); a cast's
-//!   scene shows its cast acting.
+//!   colours: the house style sets them, no writing, ever); a cast's
+//!   scene shows its cast acting, and its people, crowds too, are of the
+//!   song's own world.
 //!
 //! What the model is asked is [`reading::ask`], [`prompt::prompt`] and
 //! [`prompt::scene`], every count in it from [`rules`]; its answers are
 //! read forgivingly ([`check::read`], its JSON
 //! mended by [`repair`]): every slip is mended and said, nothing usable
 //! thrown away, and what needs the model's judgement (a scene's first line
-//! that fits nowhere, a style no one knows, ...) is asked once more in
+//! that fits nowhere, looks without a skin tone, ...) is asked once more in
 //! the same conversation, a small patch for answer ([`follow`]); the
 //! answer is refused only when nothing is left to draw. While it writes,
 //! the prose of it (what the song is about, the characters, each scene's
 //! idea) is told as it comes ([`prose::Prose`]). The job that asks it,
 //! keeps its plan and tells the preparation view is `crate::work::story`.
 //!
-//! A song with a cover has its pictures drawn in the cover's look
-//! ([`cover::CoverLook`]: how it is rendered, as the model sees it, never
-//! what it shows, and its palette as code measures it), asked before the
-//! plan; its plan is then asked no art style, so the two never fight
-//! ([`Rendering`]). Who is on the cover is asked apart, for the cast's
-//! looks only (the narrator looks like the artist by default), never for
-//! the look.
+//! Every picture is drawn in the house style, felt and clay miniature
+//! ([`pictures`]), whatever the song: nothing of its cover's look or
+//! colours. Who is on the cover is asked of the model before the plan
+//! ([`cover`]), for the cast's looks only (the narrator looks like the
+//! artist where the lyrics do not say otherwise).
 //!
 //! What the image model is asked for the plan's pictures (a portrait of
 //! each character, then each scene with those portraits as its reference
@@ -63,111 +61,6 @@ pub mod prose;
 pub mod reading;
 pub mod repair;
 pub mod rules;
-
-use std::fmt;
-
-/// Art styles, each its name as the model writes it and the words that
-/// carry it into the image model's prompts: the fallback of a song without
-/// a cover (one with a cover takes its look). Only the photographs' words
-/// say a photograph's look (no "still", no "glazes" elsewhere: such words
-/// made a painted style's pictures realistic).
-macro_rules! styles {
-    ($($s:ident $name:literal $words:literal,)*) => {
-        /// The art styles a song's pictures can be drawn in. None of them
-        /// asks for lettering: no poster, no typography.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-        pub enum Style {
-            $(#[doc = $words] #[serde(rename = $name)] $s,)*
-        }
-
-        impl Style {
-            /// Every style.
-            pub const ALL: &[Style] = &[$(Style::$s,)*];
-
-            /// Its name, as the model writes it.
-            pub fn name(self) -> &'static str {
-                match self { $(Style::$s => $name,)* }
-            }
-
-            /// The style named `name` (case ignored).
-            pub fn named(name: &str) -> Option<Style> {
-                Style::ALL.iter().copied().find(|s| s.name().eq_ignore_ascii_case(name))
-            }
-
-            /// The words that carry it into the image model's prompts.
-            pub fn words(self) -> &'static str {
-                match self { $(Style::$s => $words,)* }
-            }
-        }
-    };
-}
-
-styles! {
-    Watercolor "watercolor" "watercolor painting, soft washes, paper texture, loose brush strokes",
-    Gouache "gouache painting" "gouache painting, matte opaque colours, visible brush strokes",
-    Oil "oil painting" "oil painting, thick impasto brush strokes, canvas texture",
-    Impressionist "impressionist painting" "impressionist painting, broken colour, dabs of light, plein air",
-    Surrealist "surrealist painting" "surrealist painting, dreamlike, visible brush strokes, uncanny light",
-    InkWash "ink wash" "ink wash painting, sumi brush, grey washes, rice paper",
-    Charcoal "charcoal drawing" "charcoal drawing, smudged tones, rough paper, strong contrast",
-    ColouredPencil "coloured pencil" "coloured pencil drawing, hatched strokes, soft paper grain",
-    ComicInk "comic ink" "comic book ink drawing, heavy black ink lines, cross-hatching, halftone shading",
-    PopArt "pop-art halftone" "pop art, Ben-Day dots halftone, bold outlines, primary colours",
-    Psychedelic "psychedelic 60s cartoon" "psychedelic 1960s art, cartoon illustration, bold black outlines, flat saturated colours, swirling shapes",
-    ArtNouveau "art nouveau" "art nouveau illustration, flowing organic lines, ornamental curves, muted gold",
-    UkiyoE "ukiyo-e woodblock" "ukiyo-e woodblock print, flat colours, bold outlines, washi paper texture",
-    Linocut "linocut print" "linocut print, carved lines, two-colour ink",
-    Risograph "risograph print" "risograph print, grainy spot colours, slight misregistration",
-    StainedGlass "stained glass" "stained glass window, black lead lines, glowing coloured glass",
-    PaperCutOut "paper cut-out" "layered paper cut-out collage, craft paper textures, soft cast shadows, handmade",
-    Claymation "claymation" "claymation stop-motion scene, plasticine figures, clay texture, miniature set",
-    LowPoly "low-poly 3D" "low-poly 3D render, faceted geometry, flat shaded polygons",
-    AnimeCel "anime cel" "anime cel animation, clean line art, flat cel shading, painted background",
-    Storybook "storybook illustration" "children's storybook illustration, soft gouache and pencil, warm and gentle",
-    Synthwave "neon synthwave" "neon synthwave illustration, glowing magenta and cyan neon, retro 80s, night",
-    PixelArt "pixel art" "16-bit pixel art, limited palette, crisp pixels",
-    FilmPhoto "35mm film photo" "35mm film photograph, film grain, natural light, candid",
-    FilmNoir "black-and-white film noir" "black and white film noir still, hard shadows, venetian blind light, high contrast",
-    Polaroid "polaroid snapshot" "instant film snapshot, faded colours, soft focus, flash light",
-}
-
-/// A colour of a palette, written `#rrggbb`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rgb(pub [u8; 3]);
-
-impl fmt::Display for Rgb {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let [r, g, b] = self.0;
-        write!(f, "#{r:02x}{g:02x}{b:02x}")
-    }
-}
-
-impl std::str::FromStr for Rgb {
-    type Err = String;
-
-    /// `#rrggbb` (either case).
-    fn from_str(s: &str) -> Result<Rgb, String> {
-        let hex = s
-            .strip_prefix('#')
-            .filter(|h| h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()))
-            .ok_or_else(|| format!("the colour {s:?} is not \"#rrggbb\""))?;
-        let byte = |k: usize| u8::from_str_radix(&hex[k..k + 2], 16).expect("hex, checked");
-        Ok(Rgb([byte(0), byte(2), byte(4)]))
-    }
-}
-
-impl serde::Serialize for Rgb {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(self)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for Rgb {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Rgb, D::Error> {
-        let s = String::deserialize(d)?;
-        s.parse().map_err(serde::de::Error::custom)
-    }
-}
 
 /// A song as the plan is made from it: its title, artist and album, the
 /// tags of its file that say something of it (no technical ones), how
@@ -296,14 +189,12 @@ pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
 
 /// A song's plan, read from the model's answers: its reading (what the
 /// song is about, its kind and the two switches made of it), its
-/// characters (only where the switches give a cast), its scenes in order
+/// characters (only where the switches give a cast) and its scenes in order
 /// (together taking every line once, each with its time span, at most
-/// [`rules::MOST_SCENES`]), the song's art and how its pictures are
-/// rendered (the look of its cover, where it has one). It is kept as it
-/// reads and writes ([`Plan::to_json`]); one kept while the model still
-/// chose the shaders over its pictures has their look besides (`"look"`),
-/// read and left out.
+/// [`rules::MOST_SCENES`]). It is kept as it reads and writes
+/// ([`Plan::to_json`]).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Plan {
     /// The reading of its lyrics.
     pub reading: reading::Reading,
@@ -311,10 +202,6 @@ pub struct Plan {
     pub characters: Vec<Character>,
     /// Its scenes.
     pub scenes: Vec<Scene>,
-    /// The song's art.
-    pub art: Art,
-    /// How its pictures are rendered.
-    pub rendering: Rendering,
 }
 
 /// A character: its name (how the scenes and the prompts name it) and how
@@ -395,57 +282,6 @@ impl Shot {
             Shot::CloseUp => "close-up",
         }
     }
-}
-
-/// How sure the model is of what it knows of the song.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Confidence {
-    /// Sure.
-    High,
-    /// Fairly.
-    Medium,
-    /// Hardly.
-    Low,
-}
-
-/// How a plan's pictures are rendered: in the look of the song's cover,
-/// else (a song without one, or a look that could not be read) in an art
-/// style the model chose, with its keywords.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Rendering {
-    /// The cover's look.
-    Cover(cover::CoverLook),
-    /// An art style.
-    Style {
-        /// The style.
-        style: Style,
-        /// The model's keywords for the image model, comma-separated.
-        keywords: String,
-    },
-}
-
-/// The song's art, as the model writes it: what it knows of the artist,
-/// the album and the song, and how sure it is; its genre and era; a
-/// palette, the motifs, and why.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Art {
-    /// What it knows.
-    pub knowledge: String,
-    /// How sure it is.
-    pub confidence: Confidence,
-    /// The genre.
-    pub genre: String,
-    /// The era.
-    pub era: String,
-    /// The palette.
-    pub palette: Vec<Rgb>,
-    /// Recurring objects or symbols from the lyrics.
-    pub motifs: Vec<String>,
-    /// Why.
-    pub why: String,
 }
 
 impl Plan {

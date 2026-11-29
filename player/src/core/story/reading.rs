@@ -33,7 +33,7 @@ pub enum Cast {
     /// One person, the focal element of every picture (a Portrait's).
     #[serde(rename = "one person")]
     OnePerson,
-    /// No one: faces or figures only as motifs or tiny far figures.
+    /// No one: people only as figures of the place, never recurring.
     #[serde(rename = "none")]
     Nobody,
 }
@@ -116,13 +116,13 @@ macro_rules! categories {
 categories! {
     Story "Story" People Real
         "Story: people, events, time passing (e.g. Fast Car, Family Portrait, Stan). Default: cast = its people; world = real."
-        "a storyboard: the cast acting out what the lines tell, in real places, with varied shots; time passes",
+        "a storyboard: the cast acting out what the lines tell, in real places, with varied shots, a few scenes of the places and things alone; time passes",
     Portrait "Portrait" OnePerson Real
         "Portrait: one person described, admired or mocked, no plot (e.g. Jolene, Eleanor Rigby, Suddenly I See). Default: cast = that one person only; world = real."
-        "the one person is the focal element of every scene, recurring with the same looks in changing settings and poses the lines suggest; nobody else recurs",
+        "the one person is the focal element of most scenes, recurring with the same looks in changing settings and poses the lines suggest, a few scenes of the places and things alone; nobody else recurs",
     Place "Place" Nobody Real
-        "Place: a city, a party or a landscape celebrated (e.g. Miami, Africa, California Love). Default: no cast; world = real (the real place, generic tiny crowds)."
-        "the real place celebrated: its landmarks, streets, shores and nights, with generic tiny crowds; no recurring people",
+        "Place: a city, a party or a landscape celebrated (e.g. Miami, Africa, California Love). Default: no cast; world = real (the real place, its own people where it has crowds)."
+        "the real place celebrated: its landmarks, streets, shores and nights, crowds of its own people only where the lines have them (a party, a street); no recurring people",
     Address "Address" Nobody Imagined
         "Address: I talking to you: love, longing, breakup, spite (e.g. Somewhere Only We Know, My Immortal). Default: no cast (never the couple); world = imagined."
         "never the couple: the focal elements are the places, things and images this song's lines name, the relationship's own world as they tell it",
@@ -134,7 +134,7 @@ categories! {
         "big and loud: crowds, light, motion, swagger things of this song's own world as its lines name them; no recurring people",
     Message "Message" Nobody Real
         "Message: protest, satire, social comment (e.g. Zombie). Default: no cast; world = real (the issue's places and objects)."
-        "symbolic tableaux of the issue's places and objects, types drawn as caricature, never real people",
+        "the issue's places and objects, and its people as ordinary people of its world shown by what they do (a soldier at a checkpoint, a banker at his desk), never real people and never caricature",
     Myth "Myth" Nobody Imagined
         "Myth: fate, cosmos, the sacred, the epic (e.g. The Killing Moon, Conquest of Paradise). Default: no cast; world = imagined (monumental)."
         "a monumental imagined world of enormous scale: the cosmos, fate, sacred places",

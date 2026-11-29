@@ -3,8 +3,7 @@
 //! apart, the models asked only for work; each song told working in its
 //! turns and ready once finished; what is kept and drawn again (a song of
 //! a real length drawn once); the scenes described with their times; a
-//! story planned and drawn while Gemma chose the shaders standing as it
-//! is; a song no longer wanted given up between its pictures; no
+//! song no longer wanted given up between its pictures; no
 //! models, or no timed lines, no story; the thread taking up the songs
 //! wanted, in their order, their lyrics settled again too, each round once
 //! the queue has settled. The models'
@@ -421,10 +420,10 @@ fn good() -> Plan {
         duration: frames() as f64 / f64::from(RATE),
         ..song()
     };
-    let read = crate::core::story::check::read(GOOD, &song, (&story(), None)).expect("a plan");
-    // As the job makes it: its chorus given its lead, its pictures not
-    // asked (the stand-in has no room for them).
-    read.placed().with_choruses_cast().plan().0
+    let read = crate::core::story::check::read(GOOD, &song, &story()).expect("a plan");
+    // As the job makes it: its pictures not asked (the stand-in has no
+    // room for them).
+    read.placed().plan().0
 }
 
 /// The pictures `plan` draws: a portrait of each character, a picture of
@@ -596,77 +595,6 @@ fn a_song_made_is_not_made_again() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), before);
     let kept = Scenes::read(&folder).unwrap();
     assert!(kept.scenes.iter().all(|s| s.picture.is_file()));
-}
-
-/// A story planned and drawn while Gemma chose the shaders over its
-/// pictures stands: its plan's file as the player kept it then (its look
-/// in it, schema 6, the hash of what it was asked then) is read as the
-/// plan of the song as it is asked now, never asked again nor written
-/// again; none of its pictures is drawn again (their files as they were);
-/// its scenes are described again (their description's version is new)
-/// and the song is told ready, its scenes taken apart from the same
-/// pictures; the next round asks nothing.
-#[test]
-fn a_story_planned_with_its_shaders_stands() {
-    use crate::work::story::tests::{ASKED_WITH_SHADERS, PLANNED_WITH_SHADERS};
-    let (_dir, places, paths, _) = setting("with-shaders", 1);
-    let fakes = Fakes::new();
-    let (out, rx) = outbox();
-    let job = job_of(&paths[0], &lyrics(true, "I"), &places).expect("a job");
-    assert_eq!(job.hash(), ASKED_WITH_SHADERS, "asked the same");
-    let file = job.file(&places.stories).expect("its plan's file");
-    durable::write_atomic(&file, PLANNED_WITH_SHADERS.as_bytes()).unwrap();
-    let Some(Kept::Plan {
-        plan,
-        settled_short_at: None,
-    }) = job.kept()
-    else {
-        panic!("the plan stands: {:?}", job.kept());
-    };
-    // As planned (the song's length as its file is read: to the
-    // nanosecond), its look left out.
-    let mut want = good();
-    want.scenes.last_mut().expect("scenes").to = job.song.duration;
-    assert_eq!(*plan, want, "its look left out, the rest as planned");
-    // Its pictures as they were drawn, and their description as its
-    // version had it (with the look).
-    let drawing = Drawing::new(paths[0].clone(), (*plan).clone(), &places.scenes);
-    let mut encoded = drawing.encode(&mut Encodes(&fakes)).unwrap();
-    let drew = drawing.draw(&mut encoded, &mut Paints(&fakes), &|| true, &mut |_| {});
-    assert_eq!(drew, Ok(Drawn::All));
-    let folder = folder(&places, &paths[0]);
-    let old = crate::store::cache::Schema {
-        version: 2,
-        ..crate::store::cache::STORY_SCENES
-    };
-    let described = old.wrap("made 0123456789abcdef\nlook {\"id\":\"folk+song\"}\n");
-    durable::write_atomic(&folder.join(scenes::FILE), described.as_bytes()).unwrap();
-    let pictures = |folder: &Path| -> Vec<(PathBuf, Vec<u8>)> {
-        let mut all: Vec<_> = (std::fs::read_dir(folder).unwrap().flatten())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "png"))
-            .map(|p| (p.clone(), std::fs::read(&p).unwrap()))
-            .collect();
-        all.sort();
-        all
-    };
-    let drawn = pictures(&folder);
-    assert_eq!(drawn.len(), pictures_of(&plan));
-    fakes.took();
-    let song = [wanted(&paths[0])];
-    assert_eq!(round_of(&song, &fakes, &places, &out), paths);
-    assert_eq!(fakes.took(), ["cut"], "nothing planned, encoded or drawn");
-    assert_eq!(
-        std::fs::read_to_string(&file).unwrap(),
-        PLANNED_WITH_SHADERS,
-        "its file as it was"
-    );
-    assert_eq!(pictures(&folder), drawn, "its pictures as they were");
-    let kept = Scenes::read(&folder).expect("described again");
-    assert_eq!(kept.scenes.len(), plan.scenes.len());
-    assert!(of(&told(&rx), &paths[0]).iter().any(|n| n == "story"));
-    assert!(round_of(&song, &fakes, &places, &out).is_empty());
-    assert_eq!(fakes.took(), Vec::<String>::new());
 }
 
 /// A picture damaged (cut off: not a picture any more) is let go when it
@@ -1046,7 +974,7 @@ fn a_round_is_due_once_the_queue_has_settled() {
 fn a_plan_settled_short_of_room_is_planned_again_in_a_larger_context() {
     let (dir, places, paths, _) = setting("cramped", 1);
     let fakes = Fakes {
-        answer: Mutex::new(GOOD.replacen("\"style\": \"watercolor\"", "\"style\": \"fresco\"", 1)),
+        answer: Mutex::new(GOOD.replacen("pale freckled skin, ", "freckles, ", 1)),
         cramped: true,
         ..Fakes::new()
     };

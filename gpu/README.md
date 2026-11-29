@@ -421,8 +421,9 @@ pressure), copied from there straight into the staging buffer (the
 recogniser's into its own tensors); the file is mapped only while the
 model loads. Only what is laid out anew on the processor takes fresh
 memory: Gemma's gates and ups in pairs and its tables cut in slices (a
-tensor at a time), klein's convolutions padded, the vision networks'
-weights packed as f32s. The price: a disk read error under a load's
+tensor at a time), klein's convolutions padded, the matrices its house
+style changes (merged, all of its 80 together until they are up: 3.7 GB),
+the vision networks' weights packed as f32s. The price: a disk read error under a load's
 mapping ends the process (`jodel_tensors::Bytes`' docs).
 Every model's weights go so: Gemma's, klein's transformer, text encoder
 and autoencoder, the recogniser's, the depth and cut-out networks', the
@@ -958,6 +959,30 @@ both:
   `image::noise`, bit for bit), then the decoder. One plan of dispatches a
   picture size, kept until `release()`; the autoencoder's buffers are the
   transformer's, taken in turns.
+
+The drawer loads with a house style where it is given its file
+(`Drawer::load(transformer, klein, Some(style), precision)`): a LoRA as
+ostris' ai-toolkit saves one for this checkpoint
+(`diffusion_model.<matrix>.lora_A.weight` `[rank][k]` and
+`.lora_B.weight` `[n][rank]`, its alpha its rank), merged into the FP8
+matrices it names as they are packed, at strength 1
+(`src/image/style.rs`). Each is turned to numbers (FP8 times the
+checkpoint's scale), B · A added in f32, and rounded to FP8 again (E4M3,
+to nearest, a tie to even, held at ±448) with a scale of its own per 64
+rows × 128 values, the blocks the multiply reads its scales in: one scale
+per matrix would keep only about 42 % of the change, one per block about
+98 %. The whole matrix is merged before `linear1` is split into its
+queries, keys and values and its gates and ups; the matrices it does not
+name go up from the checkpoint as they are. It runs on the processor, a
+group of 64 rows at a time on each of half its threads: the player's
+felt-and-clay style (80 matrices, rank 16) merges in about 1.5 s on an
+i9-12900K (the checkpoint in the file cache: the drawer loads in 3.9 s
+with it, 2.6 s without), its bytes and scales the same, bit for bit, as
+the Python reference merge's (`torch`'s rounding to `float8_e4m3fn`), and
+its pictures the same, pixel for pixel, as those drawn from that merged
+checkpoint. A style that names a matrix the transformer does not
+have, or one of another shape, is an error naming it. It changes no
+shape, so `planned()` is the same with it or without.
 
 `planned()` says what each takes before it is loaded (its weights packed as
 they would be, nothing read, and its buffers for a picture size); `held()`

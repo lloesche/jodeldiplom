@@ -11,7 +11,8 @@
 //! references'), and the sampler's step on them.
 
 use super::plan::{At, Buf, Mat, Plan, Rope, Tail};
-use super::weights::{Fp8, Packing, Source};
+use super::style::Style;
+use super::weights::{Packing, Source};
 
 pub(crate) const DIM: usize = 3072;
 const HEADS: usize = 24;
@@ -64,13 +65,18 @@ pub(crate) struct Transformer {
 }
 
 impl Transformer {
-    /// The weights from BFL's checkpoint into `pack`.
-    pub(crate) fn pack<'a>(src: Source<'a>, pack: &mut Packing<'a>) -> Result<Transformer, String> {
+    /// The weights from BFL's checkpoint into `pack`, the FP8 matrices
+    /// `style` merged as it has them (whole: before `linear1` is split).
+    pub(crate) fn pack<'a>(
+        src: Source<'a>,
+        style: &'a Style,
+        pack: &mut Packing<'a>,
+    ) -> Result<Transformer, String> {
         let bf = |pack: &mut Packing<'a>, name: &str, shape| {
             pack.bf16(src, &format!("{name}.weight"), shape)
         };
         let stream = |pack: &mut Packing<'a>, b: &str| -> Result<Stream, String> {
-            let fp8 = |n: &str, shape| Fp8::per_tensor(src, &format!("{b}_{n}"), shape);
+            let fp8 = |n: &str, shape| style.fp8(src, &format!("{b}_{n}"), shape);
             let mlp = fp8("mlp.0", (2 * FF, DIM))?;
             Ok(Stream {
                 qkv: pack.fp8(&fp8("attn.qkv", (3 * DIM, DIM))?),
@@ -92,15 +98,11 @@ impl Transformer {
         let single = (0..SINGLE)
             .map(|i| {
                 let b = format!("single_blocks.{i}");
-                let l1 = Fp8::per_tensor(src, &format!("{b}.linear1"), (3 * DIM + 2 * FF, DIM))?;
+                let l1 = style.fp8(src, &format!("{b}.linear1"), (3 * DIM + 2 * FF, DIM))?;
                 Ok(Single {
                     qkv: pack.fp8(&l1.rows(0, 3 * DIM)),
                     mlp_in: pack.fp8_pairs(&l1.rows(3 * DIM, FF), &l1.rows(3 * DIM + FF, FF)),
-                    out: pack.fp8(&Fp8::per_tensor(
-                        src,
-                        &format!("{b}.linear2"),
-                        (DIM, DIM + FF),
-                    )?),
+                    out: pack.fp8(&style.fp8(src, &format!("{b}.linear2"), (DIM, DIM + FF))?),
                     q_norm: pack.bf16_vector(src, &format!("{b}.norm.query_norm.scale"), HEAD)?,
                     k_norm: pack.bf16_vector(src, &format!("{b}.norm.key_norm.scale"), HEAD)?,
                 })

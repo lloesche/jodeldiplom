@@ -190,6 +190,11 @@ impl SafeTensors {
         self.entries.contains_key(name)
     }
 
+    /// Its tensors' names, in no order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.entries.keys().map(String::as_str)
+    }
+
     /// Tensor `name` as stored: its type, its shape and its bytes.
     pub fn raw(&self, name: &str) -> Result<(&DType, &[usize], &[u8]), String> {
         let t = self.entries.get(name).ok_or(format!("no tensor {name}"))?;
@@ -322,6 +327,9 @@ mod tests {
         ]))
         .unwrap();
         assert!(t.has("a.weight") && !t.has("d"));
+        let mut names: Vec<&str> = t.names().collect();
+        names.sort_unstable();
+        assert_eq!(names, ["a.weight", "b", "c"]);
         assert_eq!(t.get("a.weight", &[1, 2]).unwrap(), vec![1.5, -2.0]);
         assert_eq!(t.get("b", &[2]).unwrap(), vec![1.5, -2.0]);
         assert_eq!(t.get("c", &[2]).unwrap(), vec![1.5, -2.0]);

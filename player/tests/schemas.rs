@@ -462,13 +462,11 @@ fn loudness_files_are_pinned() {
 }
 
 /// A song's story planned, and a song with none: pinned, read back the
-/// same. A plan of version 6, which kept the look the model chose over its
-/// pictures, reads as the same plan, that look left out.
+/// same.
 #[test]
 fn story_plan_files_are_pinned() {
-    use jodeldiplom::core::story::cover::{CoverLook, Paint};
     use jodeldiplom::core::story::reading::{Cast, Category, Reading, World};
-    use jodeldiplom::core::story::{Art, Character, Confidence, Plan, Rendering, Rgb, Scene, Shot};
+    use jodeldiplom::core::story::{Character, Plan, Scene, Shot};
     use jodeldiplom::work::story::{from_text, to_text, Kept, VERSION};
     let plan = Plan {
         reading: Reading {
@@ -503,26 +501,6 @@ fn story_plan_files_are_pinned() {
             characters: vec!["narrator".into()],
             prompt: "Narrator on a rainy quay at dusk, boats in front, hills behind".into(),
         }],
-        art: Art {
-            knowledge: "Not known.".into(),
-            confidence: Confidence::Low,
-            genre: "folk".into(),
-            era: "90s".into(),
-
-            palette: vec![Rgb([0x3a, 0x4a, 0x5a]), Rgb([0xf0, 0xec, 0xe0])],
-            motifs: vec!["boats".into()],
-            why: "Soft washes for a rainy town.".into(),
-        },
-        rendering: Rendering::Cover(CoverLook::Artwork {
-            density: "every area filled".into(),
-            patterns: "swirling bands".into(),
-            medium: "1960s psychedelic illustration".into(),
-            traits: vec!["thick black outlines".into(), "flat unshaded fills".into()],
-            palette: vec![Paint {
-                name: "sky blue".into(),
-                rgb: Rgb([0x53, 0xb8, 0xf7]),
-            }],
-        }),
     };
     let asked = "0123456789abcdef";
     // What made it is versioned apart: the sample says "x".
@@ -544,12 +522,6 @@ fn story_plan_files_are_pinned() {
         settled_short_at: None,
     });
     assert_eq!(from_text(&kept, asked), planned);
-    let six = std::fs::read_to_string(sample(&cache::STORY_PLAN, 6, "txt")).unwrap();
-    assert!(six.contains("\n  \"look\": {"), "the sample keeps its look");
-    assert_eq!(
-        from_text(&six.replace("\nmade story x\n", &made), asked),
-        planned
-    );
     let none = to_text(
         asked,
         &Kept::NoStory("2 scenes: 15 to 30 were asked for".into()),

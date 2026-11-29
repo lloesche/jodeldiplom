@@ -4,7 +4,7 @@
 //! the PyTorch reference's dumps.
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example klein -- MODELS --prompt TEXT [--seed N] [--ref PNG]... [--size 1344x768] --out PNG
+//! cargo run --release -p jodel-gpu --example klein -- MODELS --prompt TEXT [--seed N] [--ref PNG]... [--size 1344x768] [--style LORA] --out PNG
 //! cargo run --release -p jodel-gpu --example klein -- MODELS --bakeoff DIR --out DIR [--turns]
 //! cargo run --release -p jodel-gpu --example klein -- MODELS --check DIR
 //! ```
@@ -23,7 +23,10 @@
 //! holds the tokens, the noise, the encoder's hidden states, the
 //! references' latents, the transformer's first step, the decoder and the
 //! whole picture against the reference's f32 dumps in `DIR/rust/ref/`.
-//! `--full` runs the drawer in f32 throughout (no tensor cores; the text
+//! `--style FILE` loads the drawer in a house style (a LoRA's file, as the
+//! player's `story/felt-flux2-klein-4b.safetensors`), merged as it loads: the
+//! load's time says what the merge costs. `--full` runs the drawer in f32
+//! throughout (no tensor cores; the text
 //! encoder always is: its f16 inputs cost the picture ten times its own
 //! rounding, for 0.1 s a prompt); `--profile` prints each kernel's GPU
 //! time for one picture.
@@ -53,6 +56,7 @@ struct Args {
     precision: Precision,
     turns: bool,
     profile: bool,
+    style: Option<PathBuf>,
 }
 
 fn args() -> Args {
@@ -69,6 +73,7 @@ fn args() -> Args {
         precision: Precision::Fast,
         turns: false,
         profile: false,
+        style: None,
     };
     while let Some(flag) = it.next() {
         let mut value = || it.next().unwrap_or_else(|| panic!("{flag} wants a value"));
@@ -87,10 +92,17 @@ fn args() -> Args {
             "--full" => a.precision = Precision::Full,
             "--turns" => a.turns = true,
             "--profile" => a.profile = true,
+            "--style" => a.style = Some(value().into()),
             other => panic!("unknown {other}"),
         }
     }
     a
+}
+
+/// The drawer, in the house style where `--style` names its file.
+fn load_drawer(a: &Args) -> Drawer {
+    let (klein, vae) = (a.models.join(KLEIN), a.models.join(VAE));
+    Drawer::load(&klein, &vae, a.style.as_deref(), a.precision).unwrap()
 }
 
 fn gb(bytes: u64) -> String {
@@ -159,7 +171,7 @@ fn single(a: &Args) {
     drop(encoder);
     println!("prompt encoded in {:.1} s", t.elapsed().as_secs_f64());
     let t = Instant::now();
-    let mut drawer = Drawer::load(&a.models.join(KLEIN), &a.models.join(VAE), a.precision).unwrap();
+    let mut drawer = load_drawer(a);
     println!("drawer loaded in {:.1} s", t.elapsed().as_secs_f64());
     let refs: Vec<Picture> = a.refs.iter().map(|p| read_png(p)).collect();
     let t = Instant::now();
@@ -269,7 +281,7 @@ fn bakeoff(a: &Args, dir: &Path) {
         kept = Some(encoder);
     }
     let t = Instant::now();
-    let mut drawer = Drawer::load(&a.models.join(KLEIN), &a.models.join(VAE), a.precision).unwrap();
+    let mut drawer = load_drawer(a);
     let painter_load = t.elapsed();
     println!(
         "{} ({}), {}",
@@ -485,7 +497,7 @@ fn check(a: &Args, dir: &Path) {
     }
     drop(encoder);
     // The drawer's parts, from the reference's inputs.
-    let mut drawer = Drawer::load(&a.models.join(KLEIN), &a.models.join(VAE), a.precision).unwrap();
+    let mut drawer = load_drawer(a);
     let size = (1344, 768);
     for (i, (tag, _, seed, refs)) in scenes.iter().enumerate() {
         let pictures: Vec<Picture> = refs.iter().map(|p| read_png(p)).collect();

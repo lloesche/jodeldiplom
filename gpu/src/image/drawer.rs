@@ -16,6 +16,7 @@ use super::encoder::{Embeds, WIDTH};
 use super::gpu::{Loaded, Made, Tiles};
 use super::plan::{At, Plan};
 use super::sampling::{embedded_time, noise, schedule};
+use super::style::Style;
 use super::transformer::{self as tr, time_sinusoids, Tokens, Transformer, CHANNELS};
 use super::vae::{self, Vae};
 use super::weights::{Packing, Source};
@@ -121,13 +122,14 @@ fn check_size(width: usize, height: usize, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The weights of the transformer (from `t`) and the autoencoder (from
-/// `v`) into `pack`.
+/// The weights of the transformer (from `t`, in `style`) and the
+/// autoencoder (from `v`) into `pack`.
 fn pack<'a>(
     (t, v): (Source<'a>, Source<'a>),
+    style: &'a Style,
     pack: &mut Packing<'a>,
 ) -> Result<(Transformer, Vae), String> {
-    Ok((Transformer::pack(t, pack)?, Vae::pack(v, pack)?))
+    Ok((Transformer::pack(t, style, pack)?, Vae::pack(v, pack)?))
 }
 
 /// FLUX.2 klein 4B's transformer and its autoencoder on the GPU.
@@ -146,10 +148,12 @@ impl Drawer {
     /// What it takes on the GPU while loaded, and while it makes a picture
     /// of `width × height` with references of these sizes, before it is
     /// loaded: its weights packed as they would be, nothing read.
+    /// A house style changes no shape: the same with or without.
     pub fn planned(width: usize, height: usize, refs: &[(usize, usize)]) -> Footprint {
-        let mut packing = Packing::new();
+        let (none, mut packing) = (Style::default(), Packing::new());
+        let shapes = (Source::Shapes, Source::Shapes);
         let (transformer, vae) =
-            pack((Source::Shapes, Source::Shapes), &mut packing).expect("shapes alone do not fail");
+            pack(shapes, &none, &mut packing).expect("shapes alone do not fail");
         let key = Key {
             width,
             height,
@@ -166,13 +170,28 @@ impl Drawer {
     /// of `black-forest-labs/FLUX.2-klein-4b-fp8`) and the autoencoder from
     /// the diffusers release (`klein`: the folder of
     /// `black-forest-labs/FLUX.2-klein-4B`, its `vae/`), each in its
-    /// repository's own layout, on the GPU.
-    pub fn load(transformer: &Path, klein: &Path, precision: Precision) -> Result<Drawer, String> {
+    /// repository's own layout, on the GPU; with a house style (`style`:
+    /// a LoRA's file, as ostris' ai-toolkit saves one for this checkpoint,
+    /// its alpha its rank), its changes merged into the transformer's
+    /// matrices on the way, at strength 1 (on the processor: some seconds).
+    /// A style that names a matrix the transformer does not have, or one
+    /// of another shape, is an error naming it.
+    pub fn load(
+        transformer: &Path,
+        klein: &Path,
+        style: Option<&Path>,
+        precision: Precision,
+    ) -> Result<Drawer, String> {
         let t = SafeTensors::open(&transformer.join(TRANSFORMER_FILE))?;
         let v = SafeTensors::open(&klein.join(AUTOENCODER_FILE))?;
+        let style = match style {
+            Some(file) => Style::merge(&SafeTensors::open(file)?, &t)?,
+            None => Style::default(),
+        };
         let mut packing = Packing::new();
         let (transformer, vae) = pack(
             (Source::Checkpoint(&t), Source::Checkpoint(&v)),
+            &style,
             &mut packing,
         )?;
         let loaded = packing.upload("jodel-gpu drawer")?;
@@ -425,7 +444,7 @@ fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{pack, plan, Key, Packing, Part, Source, Tiles};
+    use super::{pack, plan, Key, Packing, Part, Source, Style, Tiles};
 
     use crate::image::plan::{cut, flops, Op};
     use crate::image::Kernel;
@@ -439,9 +458,9 @@ mod tests {
     /// time it takes at its rate, are printed (`--nocapture`).
     #[test]
     fn no_dispatch_takes_more_than_its_budget() {
-        let mut packing = Packing::new();
+        let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
-            pack((Source::Shapes, Source::Shapes), &mut packing).expect("shapes alone");
+            pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
         let key = Key {
             width: 1344,
             height: 768,
@@ -520,9 +539,9 @@ mod tests {
     /// dispatches are printed (`--nocapture`).
     #[test]
     fn a_pictures_submissions_are_short_from_the_first() {
-        let mut packing = Packing::new();
+        let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
-            pack((Source::Shapes, Source::Shapes), &mut packing).expect("shapes alone");
+            pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
         let key = Key {
             width: 1344,
             height: 768,
@@ -553,9 +572,9 @@ mod tests {
     /// weights' shapes alone).
     #[test]
     fn a_slot_taken_over_is_written_first() {
-        let mut packing = Packing::new();
+        let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
-            pack((Source::Shapes, Source::Shapes), &mut packing).expect("shapes alone");
+            pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
         for part in [
             Part::Picture,
             Part::References,

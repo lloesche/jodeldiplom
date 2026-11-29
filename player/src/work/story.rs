@@ -12,13 +12,9 @@
 //! over (the stages count it only while a job runs).
 //!
 //! A song with a cover has the model look at it first ([`look_at`], a
-//! conversation of its own, no thought): whether it is a photograph or an
-//! artwork, then how it is rendered, read forgivingly into the cover's look
-//! with the palette code measures ([`crate::core::story::cover`]), which
-//! the plan keeps and its pictures are drawn in; its plan is then asked no
-//! art style. A look that does not fit the context or has nothing usable
-//! leaves the song to an art style (noted in the trace). Last it is asked
-//! who is on the cover, for the cast's looks alone.
+//! conversation of its own, no thought), asked who is on it, for the
+//! cast's looks alone ([`crate::core::story::cover`]). Nothing else of the
+//! cover is taken: every picture is drawn in the house style.
 //!
 //! The plan's conversation reads the lyrics first
 //! ([`crate::core::story::reading`]: what the song is about, its kind and
@@ -93,7 +89,7 @@ use serde_json::Value;
 pub use talk::StoryModel;
 
 use crate::core::prep::Story;
-use crate::core::story::cover::{self, CoverLook};
+use crate::core::story::cover;
 use crate::core::story::follow;
 use crate::core::story::follow::Question;
 use crate::core::story::prose::Prose;
@@ -116,15 +112,14 @@ use crate::work::stages::plan::{room, MARGIN};
 /// session stand. The follow-up's words, the storyboard's question and
 /// the most scenes are in the plan's hash ([`asked`]); how they are read
 /// is this version's. Version 5 kept no cover's look; version 6 asked for
-/// a protagonist and a plot in one turn, no reading. This version's plans
-/// were asked for the shaders over their pictures too until 2026-11-29:
-/// they stand as they are, those words kept in the hash ([`asked`]); the
-/// next version leaves them out.
-pub const VERSION: u32 = 7;
-
-/// The oldest version of a plan's file ([`STORY_PLAN`]) still read:
-/// version 6 kept the look over its pictures (`"look"`), read and left out.
-const READ_SINCE: u32 = 6;
+/// a protagonist and a plot in one turn, no reading; version 7 drew the
+/// pictures in the cover's look, else an art style it chose (with the
+/// shaders over them asked too until 2026-11-29, their words kept in its
+/// hash). This version draws every picture in the house style (nothing of
+/// the cover but who is on it, no art asked), and asks for no weapon as a
+/// scene's focus, no faces on things, adults as their age, a few scenes
+/// of no one in a cast's song, and the song's own people in its crowds.
+pub const VERSION: u32 = 8;
 
 /// What the process holds on the card beside the stages' models at the
 /// least (the window, the track playing's stems), where nothing better is
@@ -310,31 +305,25 @@ pub struct Planned {
     pub cramped: bool,
 }
 
-/// What the model made of a song's cover ([`look_at`]): its look (none:
-/// the song takes an art style), who is on it (for the cast's looks only,
-/// [`cover::PEOPLE_ASK`]), its turns, and what was left out of its answers
-/// or why there is no look, in words.
+/// What a song's cover gives its plan ([`look_at`]): who is on it as the
+/// model sees them (for the cast's looks only, [`cover::people_ask`]), the
+/// model's turn, and what was left out of its answer or why it was not
+/// asked, in words.
 #[derive(Clone, Debug, Default)]
 pub struct Looked {
-    /// The cover's look.
-    pub look: Option<CoverLook>,
     /// The people on it, each in a few words.
     pub people: Vec<String>,
-    /// The turns: is it a photograph, how it is rendered, who is on it.
+    /// The turn: who is on it.
     pub turns: Vec<Written>,
-    /// What was left out, and why there is no look.
+    /// What was left out, and why who is on it was not asked.
     pub notes: Vec<String>,
 }
 
-/// `song`'s `picture` (its cover) as `writer` sees it in a conversation of
-/// its own in a context of `context` positions: whether it is a photograph
-/// or an artwork ([`cover::kind_ask`]), then how it is rendered
-/// ([`cover::PHOTO_ASK`], [`cover::ART_ASK`]), read into its look with the
-/// palette measured on it ([`cover::read`]), then who is on it
-/// ([`cover::PEOPLE_ASK`], read by [`cover::people`]). No look where the
-/// context has no room for it or its answer nothing usable (said in the
-/// notes: the song then takes an art style); an error where the model
-/// fails.
+/// `song`'s `picture` (its cover): who is on it as `writer` sees it in a
+/// conversation of its own in a context of `context` positions
+/// ([`cover::people_ask`], read by [`cover::people`]); no one where the
+/// context has no room for it (said in the notes), an error where the
+/// model fails.
 pub fn look_at(
     writer: &dyn Writer,
     song: &Song,
@@ -343,61 +332,8 @@ pub fn look_at(
 ) -> Result<Looked, Failure> {
     let mut looked = Looked::default();
     let mut talk = writer.converse(context, false);
-    let ask = cover::kind_ask(&song.title, &song.artist);
-    let kind = match talk.look(picture, &ask, cover::KIND_ANSWER) {
-        Ok(written) => written,
-        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
-        Err(failure) => {
-            looked
-                .notes
-                .push(format!("no look at the cover: {}", failure.why()));
-            return Ok(looked);
-        }
-    };
-    let (photo, sure) = cover::kind(&kind.text, &mut looked.notes);
-    looked.notes.push(format!(
-        "{} the cover is {}{}",
-        check::READ,
-        if photo { "a photograph" } else { "an artwork" },
-        if sure == Some(false) {
-            " (not sure)"
-        } else {
-            ""
-        }
-    ));
-    looked.turns.push(kind);
-    let ask = if photo {
-        cover::PHOTO_ASK
-    } else {
-        cover::ART_ASK
-    };
-    let style = match talk.say(ask, (0, cover::STYLE_ANSWER), &mut |_| {}) {
-        Ok(written) => written,
-        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
-        Err(failure) => {
-            looked
-                .notes
-                .push(format!("no look at the cover: {}", failure.why()));
-            return Ok(looked);
-        }
-    };
-    let colours = crate::work::picture::cover_colours(picture);
-    let mut slipped = Vec::new();
-    let notes = (&mut looked.notes, &mut slipped);
-    looked.look = cover::read(&style.text, photo, &colours, notes);
-    if !slipped.is_empty() {
-        let said = slipped.join(", ");
-        looked
-            .notes
-            .push(format!("the cover's look named what it shows: {said}"));
-    }
-    if looked.look.is_none() {
-        looked
-            .notes
-            .push("no look from the cover: an art style instead".into());
-    }
-    looked.turns.push(style);
-    match talk.say(cover::PEOPLE_ASK, (0, cover::PEOPLE_ANSWER), &mut |_| {}) {
+    let ask = cover::people_ask(song);
+    match talk.look(picture, &ask, cover::PEOPLE_ANSWER) {
         Ok(people) => {
             looked.people = cover::people(&people.text, &mut looked.notes);
             looked.turns.push(people);
@@ -413,12 +349,10 @@ pub fn look_at(
 /// `song`'s plan as `writer` writes it in one conversation in a context of
 /// `context` positions: first its reading ([`reading::ask`], read
 /// forgivingly by [`reading::read`]), then the plan from it
-/// ([`prompt::prompt`]: the pictures in the cover's look where `looked`
-/// has one, the people on the cover for the cast's looks), read
-/// forgivingly; what needs the model's judgement asked once more in the
+/// ([`prompt::prompt`]: the people on the cover for the cast's looks),
+/// read forgivingly; what needs the model's judgement asked once more in the
 /// same conversation ([`follow_up`]), the patch it answers merged; then,
-/// the scenes placed for good and each Story's chorus given its cast,
-/// each scene's picture in a conversation of its own and its own small
+/// the scenes placed for good, each scene's picture in a conversation of its own and its own small
 /// context ([`prompt::scene`], [`SCENE_CONTEXT`], merged by
 /// [`check::Placed::pictured`]; one the context has no room for, or whose
 /// answer holds no JSON, is drawn from its idea, said with its number; a
@@ -437,7 +371,6 @@ pub fn plan(
     if song.lines.is_empty() {
         return failed(planned.with(Err(Failure::Refused(NO_LINES.into()))), tell);
     }
-    let cover = looked.look.as_ref();
     let mut talk = writer.converse(context, true);
     let rooms = (READING_THOUGHT, READING_ANSWER);
     let asked = reading::ask(song);
@@ -453,13 +386,13 @@ pub fn plan(
     };
     let reading = reading::read(&text, &mut planned.notes);
     planned.notes.push(read_said(&reading));
-    let asked = prompt::prompt(song, &reading, (cover, &looked.people));
+    let asked = prompt::prompt(song, &reading, &looked.people);
     let rooms = (MOST_THOUGHT, MOST_ANSWER);
     let answer = match turn(&mut *talk, &asked, rooms, ("the plan", &mut planned), tell) {
         Ok(answer) => answer,
         Err(failure) => return failed(planned.with(Err(failure)), tell),
     };
-    let mut read = match check::read(&answer, song, (&reading, cover)) {
+    let mut read = match check::read(&answer, song, &reading) {
         Ok(read) => read,
         Err(refused) => {
             planned.notes.extend(refused.notes);
@@ -477,7 +410,7 @@ pub fn plan(
     // Each scene's picture asked apart, in a conversation of its own, its
     // lines final: one short answer a picture, as the prototype the owner
     // chose wrote them, the earlier pictures' focal elements told.
-    let mut read = read.placed().with_choruses_cast();
+    let mut read = read.placed();
     for k in read.drawn() {
         let words = prompt::scene(song, &reading, &read.picture(k));
         let mut talk = writer.converse(SCENE_CONTEXT.min(context), false);
@@ -881,12 +814,11 @@ pub fn to_text(asked: &str, kept: &Kept) -> String {
 }
 
 /// What is kept in a file's `text`, where it was made by this [`VERSION`]
-/// for what is `asked`, in a version of the schema since [`READ_SINCE`];
-/// else (an older or a newer schema, another maker, another ask, a file
-/// not read) none.
+/// for what is `asked`, in this version of the schema; else (another
+/// schema, another maker, another ask, a file not read) none.
 pub fn from_text(text: &str, asked: &str) -> Option<Kept> {
     let (schema, body) = STORY_PLAN.open(text)?;
-    if !(READ_SINCE..=STORY_PLAN.version).contains(&schema) {
+    if schema != STORY_PLAN.version {
         return None;
     }
     let (made, rest) = body.split_once('\n')?;

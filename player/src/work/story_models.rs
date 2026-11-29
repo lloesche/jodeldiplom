@@ -1,7 +1,8 @@
 //! Karaoke story mode's models: where setup ([`crate::setup`]) puts them
 //! in the store, where they come from (each repository at a fixed
-//! revision) and their files' lengths and SHA-256s. All five are
-//! Apache-2.0.
+//! revision, the house style from a release of Jodeldiplom's) and their
+//! files' lengths and SHA-256s. All five models are Apache-2.0; the house
+//! style is Jodeldiplom's own.
 //!
 //! In the store (`models` in the data folder), under `story/`, each model
 //! is kept as its repository publishes it, the files at the same paths
@@ -12,6 +13,7 @@
 //! story/mmproj-BF16.gguf                       its vision tower (the cover)
 //! story/flux2-klein-4b-fp8/                    the image model (its transformer)
 //!     flux-2-klein-4b-fp8.safetensors
+//! story/felt-flux2-klein-4b.safetensors        its house style (a LoRA)
 //! story/flux2-klein-4b/                        its decoder and settings
 //!     model_index.json
 //!     scheduler/scheduler_config.json
@@ -72,6 +74,17 @@ pub(crate) const TRANSFORMER_FILES: [(&str, u64, &str); 1] = [(
     4_070_624_520,
     "97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6",
 )];
+
+/// The image model's house style: Jodeldiplom's felt-and-clay miniature
+/// look, a LoRA (rank 16) trained on FLUX.2 [klein] base 4B, merged into
+/// the transformer as it loads (`jodel_gpu::image::Drawer::load`).
+pub const STYLE_FILE: &str = "story/felt-flux2-klein-4b.safetensors";
+/// Where it is downloaded from: a release of Jodeldiplom's repository.
+pub const STYLE_URL: &str = "https://github.com/lloesche/jodeldiplom/releases/download/felt-flux2-klein-4b-1/felt-flux2-klein-4b.safetensors";
+/// Its length in bytes.
+pub const STYLE_BYTES: u64 = 46_223_808;
+/// Its SHA-256.
+pub const STYLE_SHA256: &str = "e1d6bd8c7409f5a3ec6f7e9e4859199d8d38a42501d1fe66907dbc56983a6dfd";
 
 /// The image model's decoder (its VAE) and settings: from FLUX.2 [klein]
 /// 4B's own repository (`black-forest-labs/FLUX.2-klein-4B`, Apache-2.0),
@@ -156,8 +169,8 @@ pub(crate) const ENCODER_FILES: [(&str, u64, &str); 7] = [
 
 /// Karaoke story mode's models where setup found them
 /// ([`crate::setup::Found`]): the language model's file, its vision
-/// tower's, and each image
-/// model's folder (its files at the paths in this module's layout). Read
+/// tower's, each image model's folder (its files at the paths in this
+/// module's layout) and the house style's file. Read
 /// a file through [`crate::store::mover::locate`]: while the data folder
 /// moves, one not yet moved is read where it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,6 +181,8 @@ pub struct StoryModels {
     pub vision: PathBuf,
     /// The image model's folder ([`TRANSFORMER_DIR`]).
     pub transformer: PathBuf,
+    /// Its house style's file ([`STYLE_FILE`]).
+    pub style: PathBuf,
     /// Its decoder's and settings' folder ([`PIPELINE_DIR`]).
     pub pipeline: PathBuf,
     /// Its text encoder's folder ([`ENCODER_DIR`]).
