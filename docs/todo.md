@@ -40,6 +40,13 @@ Work agreed on but not started, roughly in the order it was raised.
   but the built-in themes are Rust constants and the conductor's
   patterns (when a sound lands, the arpeggios) are code.
 
+## Looks
+
+- **Reversed smoothstep edges in older passes** (2026-11-29, found by the
+  shader audit): `smoothstep(r, r * 0.85, d)` in bokeh, `smoothstep(r,
+  r * 0.6, d)` in lens flare and any others: undefined on Metal when
+  edge0 ≥ edge1. Rewrite as `1.0 - smoothstep(lo, hi, x)` on both sides.
+
 ## Faster inference on Apple's GPUs (jodel-gpu)
 
 Measured on the owner's M4 Max (Metal, the f32 path), 2026-11-28:
