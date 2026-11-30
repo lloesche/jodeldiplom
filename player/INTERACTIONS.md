@@ -488,6 +488,31 @@ really found, as its workers tell it: never a progress they did not tell.
   - `next_is_next_by_click_during_and_after_the_reveal`
   - `next_shows_alone_at_the_right_out_of_the_controls_reach` (unit)
   - `next_stands_beside_the_diploma` (unit)
+- **K3d.** "When starting the next song always should reset, in terms of
+  game state." However a song comes to be sung from its start (entering
+  the mode, Next or Start, Next after a result, a song's end holding the
+  next, previous or next in the mode mid-song), it starts a new run, the
+  one place one starts: nothing of the run before is left. In the core:
+  the score, the streak and its rung (the multiplier), the phrases' tiers,
+  the moments (the bubbles burst, the words rescued), the frames heard,
+  the demo (no AUTO). On the stage: the glow and the rung, the tiers' and
+  rungs' effects held and playing out (the marquee's bulbs, the edges on
+  fire, the rainbow, the lane's glow and flames), the bursts and sparks,
+  the meter, the badge, the score's counter. Until the new song scores a
+  phrase of its own its stage is bare, its score 0; the result of the song
+  before stays until Next. The song held is shown as it is (another song's
+  score never shows over it), and Start plays it at once (the song before
+  is kept ready, K7); Next and previous in the controls go on from it.
+  - `a_song_changed_mid_run_leaves_nothing_of_the_run`
+  - `after_the_result_the_next_song_starts_with_a_bare_stage`
+  - `entering_the_mode_and_a_song_held_start_a_new_run`
+- **K3e.** A key pressed with the logo key held (Cmd on a Mac, the Windows
+  key) is the system's, never the player's: the Mac's screenshots
+  (Cmd+Shift+3 or 4, with Control for the clipboard) and Windows' (Win+Shift+S)
+  do nothing in the player, whatever the layout makes of the digit. Cmd+V
+  on a Mac pastes, as ctrl+v does elsewhere; no other key binds the logo
+  key.
+  - `keys_with_the_logo_key_held_are_the_system_s` (unit)
 - **K4.** A change of the voice's level never moves playback and never
   touches a transition (as S1). In the mode it is heard at once. The
   Voice slider is a position along its travel (`karaoke_voice`, 0 to
@@ -568,7 +593,8 @@ really found, as its workers tell it: never a progress they did not tell.
   and their scrolling all run that much ahead of what is heard.
   - `lyrics_are_asked_for_on_the_tab_and_follow_the_song`
 - **K7.** Lyrics are looked up while Karaoke shows: the song and the next
-  two. Only their words are taken; any times they come with are dropped
+  two (in the mode, the song before too, so previous holds a song Start
+  plays at once). Only their words are taken; any times they come with are dropped
   (never shown, never kept, never an anchor). Once our word timing has
   them, a line comes up two seconds before its first word, is sung from
   its first word to its last (filling word by word), and a pause of more

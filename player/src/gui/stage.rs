@@ -117,6 +117,8 @@ pub struct Stage {
     flights: fx::flight::Flights,
     /// What the result screen keeps between frames ([`result::Kept`]).
     kept: result::Kept,
+    /// The game's run it shows ([`Song::run`]).
+    run: u64,
     /// What takes clicks as drawn last ([`Stage::targets`]).
     targets: Vec<([f32; 4], crate::core::keymap::Op)>,
     /// The score's counter ([`score`]).
@@ -149,6 +151,9 @@ pub struct Song<'a> {
     pub signals: jodel_looks::Signals,
     /// The game's theme ([`crate::theme`]).
     pub theme: &'static crate::theme::Theme,
+    /// The game's run (`KaraokeState::run`, moved on by the core's one place a
+    /// run starts): another, and the stage starts afresh ([`Stage::new_run`]).
+    pub run: u64,
 }
 
 impl<'a> Song<'a> {
@@ -185,6 +190,7 @@ impl<'a> Song<'a> {
             heard,
             signals,
             theme: state.theme(),
+            run: state.karaoke.run,
         }
     }
 
@@ -207,6 +213,7 @@ impl<'a> Song<'a> {
             heard: None,
             signals: jodel_looks::Signals::QUIET,
             theme: &crate::theme::CLASSIC,
+            run: 0,
         }
     }
 }

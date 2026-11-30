@@ -97,7 +97,8 @@ impl SongLyrics {
 }
 
 /// The songs whose lyrics are wanted: while the tab or the mode shows, the one
-/// playing (or held), then the next [`SONGS_AHEAD`] in the queue (the lyrics
+/// playing (or held), then the next [`SONGS_AHEAD`] in the queue (in the
+/// mode, the one before it after them: previous holds it, ready; the lyrics
 /// editor's song before them while it shows); while the Transition tab
 /// shows, its tracks' ([`crate::core::transition::tab::lyrics_wanted`]).
 pub fn lyrics_wanted(state: &State) -> Vec<PathBuf> {
@@ -111,7 +112,14 @@ pub fn lyrics_wanted(state: &State) -> Vec<PathBuf> {
     }
     let mut out: Vec<PathBuf> = editing.into_iter().collect();
     if let Some(first) = song_index(state) {
-        for path in state.queue.paths.iter().skip(first).take(1 + SONGS_AHEAD) {
+        let ahead = state.queue.paths.iter().skip(first).take(1 + SONGS_AHEAD);
+        // In the mode the song before too, kept read in: previous (the
+        // controls' button, `P`) holds a song Start plays at once, never
+        // one whose lyrics are to be read in and timed again first.
+        let before = (in_mode(state) && first > 0)
+            .then(|| &state.queue.paths[first - 1])
+            .into_iter();
+        for path in ahead.chain(before) {
             if !out.contains(path) {
                 out.push(path.clone());
             }

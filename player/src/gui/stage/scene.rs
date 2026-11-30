@@ -29,6 +29,9 @@ impl Stage {
         (heard, dt): (f64, f32),
         tint: &Tint,
     ) -> Option<StageFrame> {
+        if song.run != self.run {
+            self.new_run(song.run);
+        }
         self.targets.clear();
         // What lies under the lane (as the pixmap did): the lines set in
         // the middle, the count-in, the score; over it, the bubbles of
@@ -70,6 +73,24 @@ impl Stage {
         frame.uploads.append(&mut self.atlas.uploads);
         let empty = frame.instances.is_empty() && frame.top.is_empty() && frame.sprays.is_empty();
         (always || !empty).then_some(frame)
+    }
+
+    /// The game's run `run` begun (the core's `karaoke::new_run`): the
+    /// stage keeps nothing of the run before (the glow and the rung, the
+    /// effects held and playing out, the bursts and sparks, the meter, the
+    /// badge, the arrow, the score's counter at rest on nothing), only its
+    /// text and what is on the GPU (its faces, the atlas) and the result
+    /// screen's own (the result of the song before shows on until Next).
+    pub fn new_run(&mut self, run: u64) {
+        let fresh = Stage {
+            faces: std::mem::take(&mut self.faces),
+            atlas: std::mem::take(&mut self.atlas),
+            caps: std::mem::take(&mut self.caps),
+            kept: std::mem::take(&mut self.kept),
+            run,
+            ..Stage::default()
+        };
+        *self = fresh;
     }
 
     /// What takes clicks on the stage as drawn last, where (left, top,

@@ -178,6 +178,9 @@ pub struct KaraokeState {
     pub bests: crate::store::scores::Bests,
     /// Whether the best scores changed since they were last saved.
     pub bests_changed: bool,
+    /// The game's run: one more each time a song is set up to be sung from
+    /// its start ([`new_run`]). The stage starts afresh when it changes.
+    pub run: u64,
 }
 
 impl KaraokeState {
@@ -202,6 +205,25 @@ impl KaraokeState {
     pub fn sung_clock(&self, heard: f64) -> f64 {
         super::lag::sung_clock(heard, self.sung_late())
     }
+}
+
+/// A new run of the game: a song is set up to be sung from its start
+/// (entering the mode, Next or Start playing a song from its start, a song
+/// held for Next after another's end, previous or next in the mode).
+/// Nothing of the run before is left: the singing's scoring (score,
+/// streak and rung, the phrases' tiers, the moments, the bubbles burst and
+/// the words rescued, the frames heard) starts over, its notes kept; the
+/// demo is let go of (no AUTO), nothing it sang waits; and the run's
+/// number moves on, so the stage drops what it keeps of the run before
+/// (the glow, the tiers' and rungs' effects held, the bursts, the meter,
+/// the badge, the score's counter: [`crate::gui::stage::Stage`]). The one
+/// place a run starts; the result of the song before stays until Next.
+pub(crate) fn new_run(state: &mut State) {
+    let k = &mut state.karaoke;
+    k.singing.restart();
+    k.demo.let_go();
+    k.demo.forget_sang();
+    k.run += 1;
 }
 
 /// Whether the Karaoke tab is what keys act on.
@@ -426,6 +448,7 @@ pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> boo
                 state.karaoke.start_when_ready = None;
                 state.karaoke.held = Some(index);
                 state.queue.cursor = index;
+                new_run(state);
                 fx.push(Effect::Engine(Command::Stop));
             }
         }
@@ -520,6 +543,7 @@ pub(crate) fn enter(state: &mut State, fx: &mut Vec<Effect>, here: bool) {
     }
     // Where the song goes on, nothing is held (unless nothing plays).
     state.karaoke.held = if here && !stopped { None } else { song };
+    new_run(state);
     fx.push(Effect::Engine(Command::HoldAtEnd(true)));
 }
 
@@ -587,6 +611,7 @@ fn start(state: &mut State, fx: &mut Vec<Effect>) {
             if refused(state, Some(index)) {
                 return;
             }
+            new_run(state);
             let countdown = countdown_for(state, index);
             state.karaoke.countdown = Some(countdown);
             state.karaoke.held = None;
@@ -602,6 +627,7 @@ fn start(state: &mut State, fx: &mut Vec<Effect>) {
 pub(crate) fn held(state: &mut State, index: usize) {
     state.karaoke.held = Some(index);
     state.karaoke.countdown = None;
+    new_run(state);
 }
 
 /// A track starts to be heard (Next's, one a mix ran into, one played on

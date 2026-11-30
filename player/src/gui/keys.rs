@@ -6,7 +6,11 @@ use iced::keyboard::{key::Named, Key as IcedKey, Modifiers};
 
 use crate::core::keymap::{self, Key, KeyCode, Op};
 
-/// An iced key as the core's [`Key`], with `modifiers` held.
+/// An iced key as the core's [`Key`], with `modifiers` held. A key with
+/// the logo key held (Cmd on a Mac, the Windows key) is the system's (its
+/// screenshots: Cmd+Shift+3 or 4, Win+Shift+S): none, but Cmd+V on a Mac,
+/// which pastes as ctrl+v does elsewhere. The player binds no other key
+/// with it.
 pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
     let code = match key {
         IcedKey::Named(named) => match named {
@@ -31,6 +35,9 @@ pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
     };
     // Cmd+V on a Mac pastes, as ctrl+v does elsewhere.
     let paste = cfg!(target_os = "macos") && modifiers.logo() && code == KeyCode::Char('v');
+    if modifiers.logo() && !paste {
+        return None;
+    }
     Some(Key {
         code,
         ctrl: modifiers.control() || paste,
@@ -105,5 +112,32 @@ mod tests {
         let k = key(&IcedKey::Named(Named::ArrowUp), shift).unwrap();
         assert_eq!((k.code, k.shift), (KeyCode::Up, true));
         assert!(key(&IcedKey::Named(Named::F1), Modifiers::empty()).is_none());
+    }
+
+    /// The system's shortcuts with the logo key held reach nothing: the
+    /// Mac's screenshots (Cmd+Shift+3 or 4, Control too for the
+    /// clipboard), whatever the layout makes of the digit, are no shifted
+    /// digit, and no key of Karaoke mode; Cmd+V on a Mac still pastes.
+    #[test]
+    fn keys_with_the_logo_key_held_are_the_system_s() {
+        let cmd_shift = Modifiers::LOGO | Modifiers::SHIFT;
+        let all = cmd_shift | Modifiers::CTRL;
+        for digit in ["3", "4"] {
+            for logical in [digit, "#", "§", "$"] {
+                for held in [cmd_shift, all] {
+                    assert_eq!(pressed(&ch(digit), &ch(logical), held), None);
+                }
+            }
+        }
+        assert_eq!(key(&IcedKey::Named(Named::Escape), Modifiers::LOGO), None);
+        assert_eq!(pressed(&ch("p"), &ch("p"), Modifiers::LOGO), None);
+        let paste = key(&ch("v"), Modifiers::LOGO);
+        if cfg!(target_os = "macos") {
+            assert_eq!(paste, Some(Key::ctrl('v')));
+        } else {
+            assert_eq!(paste, None);
+        }
+        // Let go of, a key still ends what it held (the demo's `p`).
+        assert!(released(&ch("p")).contains(&Op::KaraokeDemo));
     }
 }
