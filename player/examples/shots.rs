@@ -30,6 +30,8 @@
 //! `--real-devices` lists this machine's output devices in the settings
 //! shot (nothing is opened or played); otherwise a made-up list is shown.
 //! `--only NAME`: only the shots whose names start with `NAME`.
+//! `--smallest`: every screen also in the window's smallest size, 480 ×
+//! 300, at scale 1 and 2 (`gui-*-smallest`, `gui-*-smallest-hidpi`).
 //! `--theme NAME`: every screen in that karaoke theme (its menus' dress:
 //! [`jodeldiplom::theme::Theme::ui`]), Classic otherwise.
 
@@ -57,6 +59,9 @@ use headless::Headless;
 
 // The fonts build.rs found: `EMBEDDED_FONTS`.
 include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
+
+/// The window's smallest size, in logical pixels (`--smallest`).
+const SMALLEST: Size = Size::new(480.0, 300.0);
 
 /// The sizes every screen is shot at: a name's suffix, the window's size
 /// in logical pixels, its scale.
@@ -174,7 +179,14 @@ fn main_outline(state: &State, size: Size) -> String {
     if let Some(palette) = command_palette::Palette::of(state, 8) {
         out.push_str(&palette.to_string());
     }
-    out.push_str(&bottom::Bar::of(state, size.width).to_string());
+    out.push_str(
+        &bottom::Bar::of(
+            state,
+            size.width,
+            jodeldiplom::gui::metrics::compact(size.height),
+        )
+        .to_string(),
+    );
     out
 }
 
@@ -554,6 +566,7 @@ fn main() {
         .position(|a| a == "--only")
         .map(|i| rest.get(i + 1).cloned().expect("--only NAME"));
     let wanted = |name: &str| only.as_ref().is_none_or(|o| name.starts_with(o.as_str()));
+    let smallest = rest.iter().any(|a| a == "--smallest");
     let theme = rest.iter().position(|a| a == "--theme").map(|i| {
         let name = rest.get(i + 1).expect("--theme NAME");
         jodeldiplom::theme::Theme::named(name).expect("a theme's name")
@@ -561,7 +574,7 @@ fn main() {
     let theme = theme.unwrap_or_default();
     std::fs::create_dir_all(&out).unwrap();
     jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
-    let mut headless = Headless::new();
+    let mut headless = Headless::new().expect("a GPU");
     println!("drawn by {}", headless.name());
     let scratch = jodel_testkit::TempDir::new("shots-setup");
     if wanted("setup") {
@@ -953,6 +966,11 @@ fn main() {
     for (name, s) in screens.iter().filter(|(name, _)| wanted(name)) {
         for (suffix, size, scale) in SIZES {
             shots.shot(&format!("{name}{suffix}"), s, size, scale);
+        }
+        if smallest {
+            for (suffix, scale) in [("-smallest", 1.0), ("-smallest-hidpi", 2.0)] {
+                shots.shot(&format!("{name}{suffix}"), s, SMALLEST, scale);
+            }
         }
     }
     if wanted("main-narrow") {

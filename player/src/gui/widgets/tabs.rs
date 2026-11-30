@@ -1,33 +1,33 @@
 //! Tabs as a segmented control ([`tabs`]): the tabs' names side by side
-//! on a pill-shaped track of felt, the one shown on a raised pill of the
-//! accent's felt ([`super::plate`]) that slides to the next one shown
-//! (over [`look::motion::PANEL`]); a tab can carry a count beside its name
-//! (on a small pill of its own). The names take the colour of what is
-//! under them as the pill slides; the one under the pointer lights up on
-//! a pill of raised felt.
+//! on a track of felt, the one shown on a raised patch of felt stitched in
+//! the accent ([`super::plate`]) that slides to the next one shown (over
+//! [`look::motion::PANEL`]); a tab can carry a count beside its name (in
+//! its words' ink on the felt: not clay, it is not pressed). The names brighten as the patch comes; the one under the
+//! pointer lights up on raised felt.
 
 use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::renderer::{self, Quad};
+use iced::advanced::renderer;
 use iced::advanced::widget::{tree, Id, Operation, Tree, Widget};
-use iced::advanced::{mouse, Renderer as _, Shell};
+use iced::advanced::{mouse, Shell};
 use iced::animation::Easing;
 use iced::widget::text;
 use iced::{
-    window, Animation, Background, Border, Element, Event, Length, Rectangle, Renderer, Size,
-    Theme, Vector, Widget as _,
+    window, Animation, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector,
+    Widget as _,
 };
 
-use super::plate::Plate;
+use super::plate::{self, Felt};
 use crate::gui::look::{self, radius, size};
 use crate::gui::style::mix;
 
-/// The room each side of a tab's name, in points.
+/// The room each side of a tab's name, in points (half of it on compact
+/// tabs, lower than [`look::height::TABS`]).
 const PAD: f32 = 12.0;
 /// Between a name and its count.
 const GAP: f32 = 6.0;
-/// Each side of a count, on its pill.
+/// Each side of a count.
 const COUNT_PAD: f32 = 5.0;
 /// The accent's pill inside the track's edge.
 const INSET: f32 = 3.0;
@@ -52,8 +52,8 @@ pub fn tabs<'a, Message: Clone + 'a>(
     let mut parts = Vec::new();
     let mut presses = Vec::new();
     let mut counted = Vec::new();
-    let name_size = if height >= 26.0 {
-        size::BODY
+    let name_size = if height >= look::height::TABS {
+        size::SMALL_BUTTON
     } else {
         size::LABEL
     };
@@ -173,13 +173,18 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Tabs<'a, Mess
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
         let h = self.height;
+        let pad = if h >= look::height::TABS {
+            PAD
+        } else {
+            PAD / 2.0
+        };
         let loose = layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, h));
         let mut spans = Vec::with_capacity(self.counted.len());
         let mut parts = self.parts.iter_mut().zip(tree.children.iter_mut());
         let mut x = 0.0;
         for &counted in &self.counted {
             let from = x;
-            x += PAD;
+            x += pad;
             let Some((name, at)) = parts.next() else {
                 break;
             };
@@ -198,7 +203,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Tabs<'a, Mess
                     x += width;
                 }
             }
-            x += PAD;
+            x += pad;
             spans.push(Span { from, to: x, count });
         }
         tree.size = limits.resolve(Length::Shrink, Length::Fixed(h), Size::new(x, h));
@@ -285,55 +290,60 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Tabs<'a, Mess
             width: (to - from - 2.0 * inset).max(0.0),
             height: (bounds.height - 2.0 * inset).max(0.0),
         };
-        // The track (felt, edged in thread), the tab under the pointer on
-        // raised felt, then the accent's felt pill where it is.
-        Plate::felt(span(0.0, bounds.width, 0.0), radius::PILL, look::panel())
-            .edge(look::thread())
-            .draw(renderer);
+        // The track (felt), the tab under the pointer on raised felt, then
+        // the shown tab's patch of raised felt stitched in the accent where
+        // it is (a count is plain words beside its name: not clay, it is
+        // not pressed).
+        let mut pieces =
+            vec![
+                Felt::new(span(0.0, bounds.width, 0.0), radius::PANEL, look::panel())
+                    .height(0.5)
+                    .piece(),
+            ];
         let (from, to) = Self::pill(&state.spans, state.pill.interpolate(state.now));
         let over = cursor
             .position_over(bounds)
             .and_then(|at| Self::at(&state.spans, at.x - bounds.x));
         if let Some(s) = over.and_then(|i| state.spans.get(i)) {
-            Plate::felt(span(s.from, s.to, INSET), radius::PILL, look::raised()).draw(renderer);
+            pieces.push(
+                Felt::new(
+                    span(s.from, s.to, INSET),
+                    radius::PANEL,
+                    look::alpha(look::raised(), 0.6),
+                )
+                .piece(),
+            );
         }
-        Plate::felt(span(from, to, INSET), radius::PILL, look::accent())
-            .height(0.5)
-            .draw(renderer);
-        let mut parts = self.parts.iter().zip(layout.iter(&tree.children));
-        for (i, span) in state.spans.iter().enumerate() {
-            // How much of the tab the pill covers: its names take the
-            // accent's ink as it comes.
-            let covered = ((to.min(span.to) - from.max(span.from))
-                / (span.to - span.from).max(1.0))
-            .clamp(0.0, 1.0);
+        pieces.push(
+            Felt::new(span(from, to, INSET), radius::PANEL, look::raised())
+                .height(0.75)
+                .stitch(look::accent())
+                .piece(),
+        );
+        let covered = |span: &Span| {
+            ((to.min(span.to) - from.max(span.from)) / (span.to - span.from).max(1.0))
+                .clamp(0.0, 1.0)
+        };
+        let ink = |i: usize, span: &Span| {
             let rest = if over == Some(i) {
                 look::ink()
             } else {
                 look::dim_ink()
             };
-            let ink = mix(rest, look::accent_ink(), covered);
-            let style = renderer::Style { text_color: ink };
+            mix(rest, look::ink(), covered(span))
+        };
+        plate::draw(renderer, viewport, &pieces);
+        let mut parts = self.parts.iter().zip(layout.iter(&tree.children));
+        for (i, span) in state.spans.iter().enumerate() {
+            // How much of the tab the patch covers: its name and its
+            // count take the ink as it comes.
+            let style = renderer::Style {
+                text_color: ink(i, span),
+            };
             if let Some((name, (at, part))) = parts.next() {
                 name.draw(part, renderer, theme, &style, at, cursor, viewport);
             }
-            if let Some((a, b)) = span.count {
-                renderer.fill_quad(
-                    Quad {
-                        bounds: Rectangle {
-                            x: bounds.x + a,
-                            y: bounds.y + (bounds.height * 0.2).round(),
-                            width: b - a,
-                            height: bounds.height - 2.0 * (bounds.height * 0.2).round(),
-                        },
-                        border: Border {
-                            radius: radius::PILL.into(),
-                            ..Border::default()
-                        },
-                        ..Quad::default()
-                    },
-                    Background::Color(look::alpha(ink, 0.16)),
-                );
+            if span.count.is_some() {
                 if let Some((number, (at, part))) = parts.next() {
                     number.draw(part, renderer, theme, &style, at, cursor, viewport);
                 }

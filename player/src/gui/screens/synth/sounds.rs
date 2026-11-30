@@ -7,7 +7,7 @@ use iced::{Alignment, Element, Fill, Padding, Widget as _};
 
 use crate::core::synth_tab::SynthAction;
 use crate::core::Action;
-use crate::gui::look::{self, size, space};
+use crate::gui::look::{self, size, space, Tone};
 use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::view::synth::Synth;
@@ -53,11 +53,7 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
             };
             let name = text(s.name)
                 .size(size::BODY)
-                .color(if s.selected {
-                    look::ink()
-                } else {
-                    look::dim_ink()
-                })
+                .style(if s.selected { Tone::Ink } else { Tone::Dim }.text())
                 .wrapping(text::Wrapping::None)
                 .width(Fill);
             let line = row![name, dot]
@@ -70,12 +66,12 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
             list = list.push(container(r).id(id(s.k)).boxed());
         }
     }
-    widgets::card(
+    widgets::panel(
         scrollable(list.padding(Padding::from([space::XS, 0.0])))
             .id(SCROLLED)
             .height(Fill),
     )
-    .padding(space::XS)
+    .padding(widgets::panel::ROWS_INSET)
     .width(Fill)
     .height(Fill)
     .boxed()

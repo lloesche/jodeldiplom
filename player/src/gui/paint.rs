@@ -195,8 +195,6 @@ pub struct Seen {
     pub following: bool,
     /// A fader's cap on the Mixer tab is gliding.
     pub gliding: bool,
-    /// Karaoke mode's stage is drawn (iced draws on the GPU).
-    pub stage: bool,
     /// What the stage draws moves by itself
     /// ([`super::stage_view::StageView::moving`]), whatever else does.
     pub pictures_moving: bool,
@@ -326,7 +324,7 @@ impl Paint {
     pub fn plan(&self, app: &App, seen: Seen, at: Instant) -> Plan {
         let state = &app.state;
         // A song's result moves only where the stage draws it.
-        let result = crate::core::karaoke::result_motion(state).filter(|_| seen.stage);
+        let result = crate::core::karaoke::result_motion(state);
         // The backdrop settles only in frames drawn: not while minimised.
         let settling = seen.visible && self.backdrop.moving();
         let moves = Moves {
@@ -497,7 +495,6 @@ impl Paint {
             app.dispatch(Action::Fit(fit));
         }
         self.spectrum = app.spectrum();
-        let gpu = stage.gpu();
         // The Shader tab's picture: the mode's stage at the widget's size
         // (half the window's before it is first drawn).
         let tab = crate::core::shader_tab::shows(&app.state);
@@ -506,9 +503,7 @@ impl Paint {
         } else {
             place.size
         };
-        let backdrop = self
-            .backdrop
-            .frame((app, song), gpu, heard, size, backdrop_dt);
+        let backdrop = self.backdrop.frame((app, song), heard, size, backdrop_dt);
         if tab {
             let small = self.backdrop.picture(app.art());
             if let Some(r) = self.readout.step((backdrop.as_ref(), &small), drawing) {
@@ -520,8 +515,7 @@ impl Paint {
         self.last_backdrop = backdrop.is_some().then_some(drawing);
         let spots =
             super::screens::lane_spots(&app.state, place.points, place.scale, metrics, heard);
-        let lanes_gpu = lanes.gpu();
-        lanes.show(spots, place.scale, lanes_gpu, &app.state.theme().ui);
+        lanes.show(spots, place.scale, false, &app.state.theme().ui);
         lanes.frame(heard);
         if crate::core::karaoke::stage_shown(&app.state) {
             let bar = if tab {
@@ -541,7 +535,7 @@ impl Paint {
                 &tint,
                 backdrop,
             );
-            self.last_stage = gpu.then_some(drawing);
+            self.last_stage = Some(drawing);
         } else {
             stage.left();
             self.last_stage = None;
@@ -657,7 +651,6 @@ mod tests {
             visible: true,
             following: false,
             gliding: false,
-            stage: true,
             pictures_moving: false,
             grabbed: false,
             busy: false,

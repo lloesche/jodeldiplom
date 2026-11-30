@@ -30,6 +30,7 @@ use crate::gui::lanes::{LaneSpot, Part, Rows};
 use crate::gui::look::{self, radius, space};
 use crate::gui::metrics;
 use crate::gui::pixels::Snap;
+use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::view::lanes::{letters_across, WavePlot};
 use crate::view::lyrics::{wave, Editor};
@@ -65,7 +66,7 @@ impl Room {
     /// `scale` pixels a point: the window over the bottom bar.
     pub fn of(state: &State, size: Size, scale: f32) -> Option<Room> {
         editor(state)?;
-        let bar = metrics::EDGE + metrics::BAND;
+        let bar = metrics::EDGE + metrics::band(size.height);
         Some(Room {
             page: Rectangle::new(
                 Point::ORIGIN,
@@ -201,16 +202,9 @@ pub(super) fn view<'a>(state: &'a State, parts: &Parts<'a>) -> Element<'a, Messa
     ]
     .boxed()
 }
-/// The screen's ground.
+/// The screen's felt ground.
 fn ground<'a>() -> Element<'a, Message> {
-    container(Space::new())
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::ground())),
-            ..container::Style::default()
-        })
-        .boxed()
+    widgets::ground(Space::new()).into()
 }
 
 /// Where the lane goes: a card, as the lane's own (the lane drawn over it;

@@ -1743,7 +1743,7 @@ really found, as its workers tell it: never a progress they did not tell.
   every pass as a look of its own under its pass family), `pgup` `pgdn` the families,
   `/` searches them as it is typed (`enter` keeps the search, `esc`
   clears it), `[` `]` the stack's passes, `,` `.` move the selected one,
-  `backspace` takes it out, `C` copies the stack as JSON, `K` keeps it,
+  `backspace` takes it out, `K` keeps it,
   `del` puts it back as built (L6).
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
   - `the_shader_tab_shows_the_story_else_the_cover_else_a_picture` (`backdrop`)
@@ -1825,7 +1825,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_pulse_peaks_on_its_moment` (looks)
   - `the_same_time_reads_the_same` (looks)
   - `the_curves_find_what_the_song_has` (looks)
-- **L6.** `C` puts the stack on the clipboard as JSON; `K` keeps it in the
+- **L6.** `K` keeps the stack in the
   data folder as a preset of the user's own (a preset's gets an id of
   its own), whole or not at all, where the folder is while it moves, a
   file an id (no two ids share one, whatever their case); the ones kept
@@ -1842,3 +1842,38 @@ really found, as its workers tell it: never a progress they did not tell.
   - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
   - `a_look_forgotten_is_gone_and_the_others_stay` (`store::looks`)
   - `distinct_looks_are_kept_in_distinct_files` (`store::looks`)
+
+## Menus
+
+- **U1.** What the menus are made of answers the pointer: clay is only
+  what is pressed (every real button and chip, the one to take in the
+  accent's clay, the others in the muted clay; a track's thumb), felt what
+  holds things and what is only words (the ground, the panels, the rows
+  and the selected row's bead, the tabs and the shown tab's stitched
+  patch, the tabs' counts, the tags), never both in one piece. A ghost
+  button (Settings and Help on the bottom bar, an icon alone) is its words
+  on the felt; under the pointer, and while its screen is shown, a raised
+  felt patch stitched in the accent comes up under it, as the shown
+  tab's. A row under the pointer eases to the raised felt as a Queue
+  row does (the Shader and Synth tabs' lists are on panels as the Queue
+  is; on a card or the palette, already raised, a step into its shade),
+  and a list keeps clear of its panel's stitches. Under the
+  pointer clay rises 3 points, grows 4 % and casts a longer shade;
+  pressed, it squashes (5 % wider, 10 % lower, its foot where it rested),
+  keeping its hand-made shape as it lifts and gives. Felt does not move: a
+  row or a tab under the pointer eases to the raised felt.
+  What lies on a piece (its words, icons, a key's cap, the focus ring)
+  shows over it, and a piece in a scrolled list is cut where the list is.
+  The selected row is light felt (Classic's cream), its words (and their
+  status colours) in its dark inks, legible on it, easing in with it.
+  Buttons and tabs are as large as the felt-and-clay pictures'; a window
+  under 560 points high takes the chips' height for its tabs and its
+  bottom bar's buttons, so its panes keep their room.
+  - `clay_lifts_and_squashes_onto_its_foot`,
+    `a_piece_is_made_as_its_material_and_state_say`,
+    `a_piece_reaches_past_its_body_by_its_shade` (`gui::widgets::plate`)
+  - `the_plates_shapes_are_their_reference` (`gui::shader_check`)
+  - `the_menus_wear_the_theme_in_force` (gui)
+  - `every_themes_menus_are_legible` (`theme`)
+  - `a_short_window_takes_compact_tabs_and_bar` (`gui::metrics`)
+  - `a_rows_hover_shows_and_keeps_its_panels_edge` (screens)

@@ -1686,6 +1686,7 @@ dependencies = [
  "durable",
  "iced",
  "iced_test",
+ "iced_wgpu",
  "image",
  "jodel-dsp",
  "jodel-gpu",

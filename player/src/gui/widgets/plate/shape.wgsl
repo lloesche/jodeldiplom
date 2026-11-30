@@ -1,0 +1,158 @@
+// The plates' shapes as maths, with nothing bound: a rounded box's
+// distance, its outline's arc length, a hand-shaped wobble round it, the
+// body's profile (a bevel, or clay's thick rolled edge), a thumb's dent, a
+// running stitch along its edge, and the light on a slope. Held to their
+// processor's twins (`plate::shape`) by the shader checks.
+
+// How far `p` (from the middle) is outside a box of half size `half`
+// with corners `r` (negative inside).
+fn round_box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - half + vec2<f32>(r);
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fn hash_u(x: u32) -> u32 {
+    let v = x * 747796405u + 2891336453u;
+    let w = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+// Four numbers in 0..1 for cell `c` and key `k`.
+fn h4(c: vec2<i32>, k: u32) -> vec4<f32> {
+    let a = hash_u((bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (k * 83492791u));
+    let b = hash_u(a);
+    let d = hash_u(b);
+    let e = hash_u(d);
+    return vec4<f32>(f32(a >> 8u), f32(b >> 8u), f32(d >> 8u), f32(e >> 8u)) / 16777216.0;
+}
+
+// Smooth value noise at `p` for key `k`, 0..1.
+fn vnoise(p: vec2<f32>, k: u32) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = h4(i, k).x;
+    let b = h4(i + vec2<i32>(1, 0), k).x;
+    let c = h4(i + vec2<i32>(0, 1), k).x;
+    let d = h4(i + vec2<i32>(1, 1), k).x;
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// The angle of `(x, y)` from the x axis, as atan2 has it, and 0 for the
+// zero vector (where atan2 is undefined: NaN on some GPUs).
+fn angle(y: f32, x: f32) -> f32 {
+    let zero = abs(y) + abs(x) < 1e-12;
+    return atan2(y, select(x, 1.0, zero));
+}
+
+// Where along the outline of a rounded box (half size `hh`, corners `r`)
+// the point `q` (from its middle) lies, as arc length from the top-left
+// of its top edge, clockwise; and the outline's whole length.
+fn perimeter(q: vec2<f32>, hh: vec2<f32>, r: f32) -> vec2<f32> {
+    let a = max(hh - vec2<f32>(r), vec2<f32>(0.0));
+    let lt = 2.0 * a.x;
+    let ls = 2.0 * a.y;
+    let arc = 1.5707963 * r;
+    let total = 2.0 * lt + 2.0 * ls + 4.0 * arc;
+    var s = 0.0;
+    if q.x > a.x && q.y < -a.y {
+        let v = q - vec2<f32>(a.x, -a.y);
+        s = lt + angle(v.x, -v.y) * r;
+    } else if q.x > a.x && q.y > a.y {
+        let v = q - a;
+        s = lt + arc + ls + angle(v.y, v.x) * r;
+    } else if q.x < -a.x && q.y > a.y {
+        let v = q - vec2<f32>(-a.x, a.y);
+        s = 2.0 * lt + 2.0 * arc + ls + angle(-v.x, v.y) * r;
+    } else if q.x < -a.x && q.y < -a.y {
+        let v = q + a;
+        s = 2.0 * lt + 3.0 * arc + 2.0 * ls + angle(-v.y, -v.x) * r;
+    } else {
+        // An edge: the nearest of the four.
+        let dx = hh.x - abs(q.x);
+        let dy = hh.y - abs(q.y);
+        if dy <= dx {
+            if q.y < 0.0 {
+                s = q.x + a.x;
+            } else {
+                s = 2.0 * arc + lt + ls + (a.x - q.x);
+            }
+        } else {
+            if q.x > 0.0 {
+                s = lt + arc + (q.y + a.y);
+            } else {
+                s = 2.0 * lt + 3.0 * arc + ls + (a.y - q.y);
+            }
+        }
+    }
+    return vec2<f32>(s, total);
+}
+
+// How far a hand-shaped outline lies out of the box at `rel` (the point
+// from the middle over the half size): a low wobble of the 2nd, 3rd and
+// 5th harmonics, fixed by `seed`, `amount` at most (about).
+fn wobble(rel: vec2<f32>, seed: u32, amount: f32) -> f32 {
+    let th = angle(rel.y, rel.x);
+    let ph = h4(vec2<i32>(i32(seed), 3), 1u) * 6.2831853;
+    return (sin(2.0 * th + ph.x) * 0.5 + sin(3.0 * th + ph.y) * 0.35 + sin(5.0 * th + ph.z) * 0.2) * amount;
+}
+
+// The body's height (0 to 1) `inside` its edge: a rounded bevel `bevel`
+// wide, or (`roll` over 0) a thick rolled edge `roll` wide whose middle
+// lies a little lower.
+fn profile(inside: f32, bevel: f32, roll: f32) -> f32 {
+    if roll > 0.0 {
+        let tr = inside / roll;
+        let tc = clamp(tr, 0.0, 1.0);
+        return sqrt(1.0 - (1.0 - tc) * (1.0 - tc)) * (1.0 - 0.3 * smoothstep(1.0, 2.6, tr));
+    }
+    let t = clamp(inside / max(bevel, 1e-3), 0.0, 1.0);
+    return sqrt(1.0 - (1.0 - t) * (1.0 - t));
+}
+
+// A thumb's dent, as a share of its depth, at `rel` (from the body's
+// middle) on a body of half size `half`, `scale` pixels a point: a
+// shallow bowl towards one end (`r4`, fixed per body, picks which),
+// clear of the label in the middle.
+fn dent(rel: vec2<f32>, half: vec2<f32>, r4: vec4<f32>, scale: f32) -> f32 {
+    let side = select(-1.0, 1.0, r4.x > 0.5);
+    let at = vec2<f32>(side * max(half.x - half.y * 0.9, half.x * 0.45), (r4.y - 0.5) * half.y * 0.4);
+    let ang = r4.z * 3.14159;
+    let v = rel - at;
+    let rot = vec2<f32>(v.x * cos(ang) + v.y * sin(ang), -v.x * sin(ang) + v.y * cos(ang));
+    let e = length(rot / (vec2<f32>(7.0, 5.0) * scale));
+    let bowl = max(1.0 - e * e, 0.0);
+    return bowl * bowl;
+}
+
+// A running stitch along a rounded box's edge (half size `hh`, corners
+// `rr`, its outline out by `wob`) at `rel` (from its middle), `scale`
+// pixels a point: (how much thread covers it, how high the thread is
+// there 0 to 1, how much of a hole is there, the thread's twist).
+fn stitch(rel: vec2<f32>, hh: vec2<f32>, rr: f32, wob: f32, scale: f32) -> vec4<f32> {
+    let din = round_box(rel, hh, rr) + wob;
+    let per = perimeter(rel, hh, rr);
+    let want = 7.0 * scale;
+    let n = max(round(per.y / want), 1.0);
+    let period = per.y / n;
+    let dash = period * 0.58;
+    let w = 0.85 * scale;
+    let along = (fract(per.x / period) - 0.5) * period;
+    let cap = length(vec2<f32>(max(abs(along) - (dash * 0.5 - w), 0.0), din)) - w;
+    let raised = clamp(-cap / w, 0.0, 1.0);
+    let thread = clamp(0.5 - cap, 0.0, 1.0);
+    let hole = (1.0 - smoothstep(0.0, 1.2 * scale, length(vec2<f32>(abs(along) - dash * 0.5, din)))) * (1.0 - thread);
+    let twist = 0.85 + 0.15 * sin((along + din) * 2.2 / scale);
+    return vec4<f32>(thread, raised, hole, twist);
+}
+
+// The light from the upper left on a surface of normal `n`: (how bright,
+// 1 on a flat face, and the matte sheen's highlight).
+fn light(n: vec3<f32>, spec: f32, shin: f32) -> vec2<f32> {
+    let l = normalize(vec3<f32>(-0.42, -0.62, 0.66));
+    let k = 0.42 + 0.58 * clamp(dot(n, l) / l.z, 0.0, 1.6);
+    let hv = normalize(l + vec3<f32>(0.0, 0.0, 1.0));
+    // Held off 0: Metal's fast pow(0, y) goes through log2(0).
+    let sp = pow(max(dot(n, hv), 1e-4), shin) * spec;
+    return vec2<f32>(k, sp);
+}

@@ -617,7 +617,6 @@ impl Gui {
             visible: self.visible(),
             following: self.lanes.following(),
             gliding: self.caps.moving(),
-            stage: self.stage.gpu(),
             pictures_moving: self.stage.moving(),
             grabbed: self.pointer.grabbed(),
             busy: jodel_gpu::pace::working(),

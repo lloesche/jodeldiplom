@@ -95,9 +95,17 @@ pub fn iced_settings() -> iced::Settings {
     }
 }
 
-/// Runs the player in a window until it is closed. `JODELDIPLOM_SOFTWARE`
-/// set: iced's CPU renderer, as where there is no GPU.
+/// The player's answer on a machine without a usable GPU: it does not
+/// start.
+pub const NO_GPU: &str =
+    "Jodeldiplom needs a graphics card (Vulkan, or Metal on a Mac) and found none it can use";
+
+/// Runs the player in a window until it is closed; without a usable GPU
+/// it does not start ([`NO_GPU`]).
 pub fn run(args: &Args) -> Result<(), String> {
+    if let Err(e) = &jodel_gpu::chosen().adapter {
+        return Err(format!("{NO_GPU}: {e}"));
+    }
     let mut options = crate::cli::app_options(args)?;
     let (wake, wakes) = wake::Wake::new();
     let notify = wake.clone();
@@ -122,19 +130,16 @@ pub fn run(args: &Args) -> Result<(), String> {
         exit_on_close_request: false,
         ..Default::default()
     };
-    let mut application = iced::application(boot, window::Gui::update, window::Gui::view)
+    let application = iced::application(boot, window::Gui::update, window::Gui::view)
         .title(window::Gui::title)
         .subscription(window::Gui::subscription)
         .theme(|_: &window::Gui| iced::Theme::Dark)
         .settings(iced_settings())
         .window(settings);
-    if std::env::var_os("JODELDIPLOM_SOFTWARE").is_some() {
-        application = application.backend(iced::Backend::Software);
-    }
     crate::trace::note("window: starting");
     application
         .run()
-        .map_err(|e| format!("the window failed: {e}"))?;
+        .map_err(|e| format!("the window failed ({NO_GPU}?): {e}"))?;
     let error = error.lock().ok().and_then(|mut e| e.take());
     error.map_or(Ok(()), Err)
 }

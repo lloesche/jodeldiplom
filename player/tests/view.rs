@@ -66,7 +66,7 @@ fn bar_outline(state: &State, width: f32, heard: f32) -> String {
         let plot = jodeldiplom::gui::widgets::spectrum::plot(size, &spectrum());
         out.push_str(&format!("{plot}\n"));
     }
-    out.push_str(&Bar::of(state, width).to_string());
+    out.push_str(&Bar::of(state, width, false).to_string());
     out
 }
 
@@ -188,7 +188,7 @@ fn queue_side() {
 /// The bottom bar's outline under a screen the window lays out, as wide
 /// as the window of 120 cells.
 fn bar_of(state: &State) -> String {
-    Bar::of(state, 120.0 * cell().0).to_string()
+    Bar::of(state, 120.0 * cell().0, false).to_string()
 }
 
 #[test]

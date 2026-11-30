@@ -705,6 +705,76 @@ fn bounds_of(gui: &Gui, text: &str) -> iced::Rectangle {
         .bounds()
 }
 
+/// A row of the Shader tab's looks and of the Synth tab's sounds shows
+/// the pointer as a Queue row does (its felt eased to the raised felt,
+/// lighter than its panel's) and leaves its panel's stitched edge beside
+/// it as it was.
+#[test]
+fn a_rows_hover_shows_and_keeps_its_panels_edge() {
+    let _gpu = gpu();
+    let Some(mut headless) = Headless::new() else {
+        return;
+    };
+    let mut shader = common::playing_state(160, 42);
+    shader.side = Side::Shader;
+    let listed = jodeldiplom::core::shader_tab::listed(&shader);
+    let other = (0..listed.len())
+        .find(|&k| k != shader.shader.preset)
+        .expect("two looks");
+    let look = listed[other].1.title().to_owned();
+    let mut synth = common::playing_state(160, 42);
+    synth.side = Side::Synth;
+    let sound = jodeldiplom::view::synth::Synth::of(&synth).moments[0]
+        .1
+        .iter()
+        .find(|s| !s.selected)
+        .expect("a sound not selected")
+        .name;
+    for (state, name) in [(shader, look.as_str()), (synth, sound)] {
+        let gui = window(state);
+        let words = bounds_of(&gui, name);
+        let y = words.center_y();
+        headless.settled(&gui, SIZE);
+        let rest = headless.screenshot(1.0);
+        headless.hovered(&gui, SIZE, Point::new(words.x + 2.0, y));
+        let over = headless.screenshot(1.0);
+        let pixels = |from: f32, to: f32| {
+            (from as u32..to as u32)
+                .flat_map(move |x| ((y - 6.0) as u32..(y + 6.0) as u32).map(move |y| (x, y)))
+        };
+        let light = |img: &image::RgbaImage, (x, y): (u32, u32)| {
+            img.get_pixel(x, y).0[..3]
+                .iter()
+                .map(|&c| f32::from(c))
+                .sum::<f32>()
+                / 3.0
+        };
+        // Its felt, just before its name: lighter under the pointer.
+        let under: Vec<_> = pixels(words.x - 10.0, words.x - 3.0).collect();
+        let lifted = under
+            .iter()
+            .map(|&p| light(&over, p) - light(&rest, p))
+            .sum::<f32>()
+            / under.len() as f32;
+        assert!(lifted >= 4.0, "{name}: {lifted}");
+        // The panel's stitches beside it (its thread's colour, give or
+        // take the felt's light): there, and as they were.
+        let thread = jodeldiplom::gui::look::stitch().into_rgba8();
+        let stitches: Vec<_> = pixels(words.x - 60.0, words.x)
+            .filter(|&(x, y)| {
+                let p = rest.get_pixel(x, y).0;
+                p[..3].iter().zip(thread).all(|(a, b)| a.abs_diff(b) <= 40)
+            })
+            .collect();
+        assert!(stitches.len() >= 4, "{name}: the panel's stitches");
+        for (x, y) in stitches {
+            let (a, b) = (rest.get_pixel(x, y).0, over.get_pixel(x, y).0);
+            let moved = a.iter().zip(b).map(|(p, q)| p.abs_diff(q)).max().unwrap();
+            assert!(moved <= 3, "{name}: a stitch at {x}, {y} moved {moved}");
+        }
+    }
+}
+
 /// Whether `text` shows in `gui`'s view.
 fn shows(gui: &Gui, text: &str) -> bool {
     let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
@@ -753,7 +823,10 @@ fn a_click_on_now_playing_returns_and_its_links_jump() {
 fn now_playing_is_the_cover_with_the_caption_over_it() {
     let _gpu = gpu();
     let light = image::RgbImage::from_pixel(64, 64, image::Rgb([235, 225, 210]));
-    let shot = |title: &str| {
+    let Some(mut headless) = Headless::new() else {
+        return;
+    };
+    let mut shot = |title: &str| {
         let mut state = common::playing_state(160, 42);
         state.screen = Screen::NowPlaying;
         let track = state.playing.track.as_mut().unwrap();
@@ -763,7 +836,6 @@ fn now_playing_is_the_cover_with_the_caption_over_it() {
         let mut app = player();
         app.set_art(Some(light.clone()));
         let gui = window_of(app, state);
-        let mut headless = Headless::new();
         headless.frame(&gui, SIZE);
         headless.screenshot(1.0)
     };
@@ -779,7 +851,13 @@ fn now_playing_is_the_cover_with_the_caption_over_it() {
         [235, 225, 210],
         2
     ));
-    assert_eq!(at(left / 2.0, SIZE.height / 2.0), at(1.0, 1.0));
+    // Beside it the felt ground, as in the corner (its fibres apart).
+    let corner = at(1.0, 1.0);
+    assert!(near(
+        at(left / 2.0, SIZE.height / 2.0),
+        [corner[0], corner[1], corner[2]],
+        16
+    ));
     // At its bottom, under the caption, it is darkened.
     let bottom = 24.0 + side - 3.0;
     let darkest = (0..side as u32 / 2)

@@ -801,3 +801,31 @@ What going back costs after the mode, the models loaded again from the
 file cache on the 5080: the text encoder 2.2 to 2.4 s, klein's drawer
 2.4 to 2.6 s, Gemma 3.1 to 4.3 s, the depth model 0.3 to 0.9 s, the
 cut-out 1.0 to 2.2 s.
+
+## The menus' felt and clay (stage 2, November 2026)
+
+The menus draw their felt and clay on the GPU (`gui::widgets::plate`): a
+primitive a widget, every primitive of a frame gathered into one buffer
+of instances as iced prepares them, one instanced draw of one pipeline
+each, a texture read a pixel (two 1024² RG8 swatches, read at level 0 as
+the research's prototype read them); the shapes and the light are maths.
+The menus redraw only while something moves. `examples/plates_cost.rs`
+on the RTX 5080 (Vulkan, the GPU's turn held) draws a dense main screen
+at the look's sizes, each widget's plates made by the widgets' own
+builders and handed over as the window hands them (`plate::primitive`):
+the felt ground, two panels and two cards, the tabs' felt track with the
+shown tab's stitched patch and a hovered tab, a selected row with its
+felt bead and a hovered one, 12 chips and 6 buttons of clay (one
+hovered, one pressed), 3 tracks with a thumb, the bottom bar (30 draws,
+37 pieces). Median / worst GPU ms a frame: 0.178 / 0.183 at 3024 × 1964
+at scale 2 (the full-window felt ground alone 0.036, the rest 0.144),
+0.041 / 0.044 at 1280 × 800 at scale 1. Not measured on the Mac yet: the
+prototype's estimate was 3 to 5 times the 5080's.
+`examples/view_cost.rs` (1512 × 982 at scale 2, median / worst ms in all,
+the machine shared with other agents' builds; the worst frames single
+ones): Main 0.351 / 0.581, the queue 0.382 / 1.120, the settings 0.099 /
+0.280, the Karaoke tab 0.119 / 0.314, the help 0.127 / 0.318, as before
+stage 2 (Main 0.353, the queue 0.363, the settings 0.105, the Karaoke tab
+0.121, the help 0.135): a plate is one primitive where stage 1's was up to
+four quads, and the words pressed into it one widget drawing its text
+three times.

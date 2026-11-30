@@ -461,7 +461,8 @@ fn only_files_on_screen_are_read() {
         panic!("{fx:?}")
     };
     let height = first.len();
-    assert!((5..20).contains(&height), "{height}");
+    // A page of a short window's list: a few rows, far from all 100.
+    assert!((3..20).contains(&height), "{height}");
     assert_eq!(first[0], PathBuf::from("/big/000.flac"));
     // Arrived details are not asked for again; moving within the screen
     // asks for nothing new.
@@ -1888,7 +1889,7 @@ fn stems_switch_from_keys_and_buttons_with_a_gpu() {
     op(&mut state, Op::ToggleDrums);
     // The bottom bar's switches, at a width in points.
     let stem_buttons =
-        |state: &State, width: f32| jodeldiplom::view::bottom::Bar::of(state, width).stems;
+        |state: &State, width: f32| jodeldiplom::view::bottom::Bar::of(state, width, false).stems;
     assert!(stem_buttons(&state, 1120.0).is_empty());
 
     state.gpu = Gpu::Present("a GPU".into());

@@ -1,7 +1,7 @@
 # Jodeldiplom
 
 A music player with a plain file browser instead of a library database, in
-a window: `jodeldiplom` (iced on wgpu, its CPU renderer without a GPU);
+a window: `jodeldiplom` (iced on wgpu: it needs a GPU);
 on macOS the app `Jodeldiplom.app`. Its command-line jobs (`--help`, `--diag`,
 `--list-devices`, `--clean-cache`, `--clean-diag`) print to the terminal
 it is started from.

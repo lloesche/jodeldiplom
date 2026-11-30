@@ -13,28 +13,38 @@ the contract.
 ## Principles
 
 - **Felt and clay, as the story's pictures are.** The music and the
-  covers are the colour. Two materials, never mixed in one piece: felt
-  for everything that holds things (the ground, the panels, the rows, the
-  tabs, felt buttons), clay for everything you press (the button to take,
-  the track's thumb, the selected row's bead). One accent marks what is
-  active and what to take, in clay or in felt. What is raised is lit from
+  covers are the colour. Everything the menus are made of is felt or
+  clay drawn on the GPU (wool fibres, stitches, clay prints), never a flat
+  fill: the player needs a GPU. Two materials, never mixed in one piece: felt
+  for everything that holds things and everything that is only words
+  (the ground, the panels, the rows and the selected row with its bead,
+  the tabs, the shown one a patch stitched in the accent, a ghost button,
+  counts and tags), clay only for what you press (every real button and
+  chip, the track's thumb): the button to take in the accent's clay, the
+  others in the dress's muted clay. One accent marks what is
+  active and what to take. What is raised is lit from
   above (matte: no gloss) and casts a soft shade; clay is domed and stands
   higher than felt. Each karaoke
-  theme dresses it in its own colours (Classic: navy felt and yellow clay;
-  Halloween: purple-black felt and pumpkin clay).
+  theme dresses it in its own colours (Classic: navy felt, a cream selected row and yellow clay;
+  Halloween: purple-black felt, a green selected row and pumpkin clay).
 - **Proportional type**, with figures all one width where numbers change
   (times, rates, counts). Monospace only where alignment is the point.
 - **Space over lines.** Grouping comes from spacing and surfaces, not
   box-drawing borders. An edge only where a surface needs one: 1 point,
   low contrast.
-- **Soft, chunky geometry.** Rounded corners: 10 points for controls and
-  rows, 16 for panels, pills for buttons with words, chips, toggles,
-  tracks and tabs.
+- **Soft, chunky geometry, at the pictures' size.** Buttons 52 points
+  high with 21-point words, chips and small buttons 40 with 17, the tabs
+  56 with 17, as the felt-and-clay pictures have them (their clay's
+  prints and rolled edge at that scale). A window under 560 points high
+  takes the chips' height for its tabs and its bottom bar's buttons
+  (`metrics::compact`), so its panes keep their room. Rounded corners: 10
+  points for controls and rows, 16 for panels and the tabs, pills for
+  buttons with words, chips, toggles and tracks.
 - **Motion that explains.** Hover and selection ease in over 120 ms (a
-  raised piece rises 3 points, grows 4 % and casts a longer shade; clay
-  glows, a felt button faintly), a press over 70 ms (clay squashes 5 % wider and 10 % lower,
-  sitting down on its foot; felt compresses in place: flatter, darker,
-  its shade gone), panels and overlays ease over 160 ms. Nothing animates
+  clay piece rises 3 points, grows 4 % and casts a longer shade; the accent's
+  clay glows, the muted clay faintly; a felt row or tab eases its colour),
+  a press over 70 ms (clay squashes 5 % wider and 10 % lower, sitting down
+  on its foot), panels and overlays ease over 160 ms. Nothing animates
   for its own sake, and a calm screen still rests (30 frames a second while only the spectrum
   moves, otherwise none).
 - **Readable across the room** for Karaoke, comfortable at a desk for
@@ -55,25 +65,29 @@ dress of the state's theme as `Lanes::show` is handed it:
 
 | Colour | Classic | Use |
 |---|---|---|
-| `ground()` | #141521 | the window's ground |
-| `panel()` | #1d1f30 | panels, the list pane, the bottom bar |
-| `raised()` | #272a40 | cards, menus, the palette overlay, hovered rows, felt buttons |
-| `selection()` | #343855 | the selected row (with the accent's bead at its left) |
-| `thread()` | #353955 | the 1-point edges that remain, the empty part of a track |
+| `ground()` | #24273d | the window's felt ground |
+| `panel()` | #383c58 | panels, the list pane, the bottom bar |
+| `raised()` | #464b6c | cards, menus, the palette overlay, hovered rows, the shown tab's patch |
+| `selection()` | #f1e2c2 | the selected row: cream felt (with the accent's bead at its left) |
+| `selection_ink()` | #2a253a | text on the selected row (a row draws what it shows in `look::on_selection`, the selection's share eased in: the inks and every `look::Tone` read meanwhile are the cream's, its dim and faint inks towards it and the status colours darkened) |
+| `thread()` | #1c1e30 | the 1-point edges that remain, the groove of a track |
+| `stitch()` | #d9cfb6 | the running stitches round the panels and cards |
 | `accent_thread()` | #ffe78a | the focus ring |
-| `ink()` | #f1ece0 | primary text |
-| `dim_ink()` | #a9a8c0 | secondary text, labels |
-| `faint_ink()` | #767793 | hints, what cannot be used now |
-| `accent()` | #f6cf3f | the accent's clay and felt: the play head, the active tab, the button to take, the selected row's bead |
-| `thumb()` | #f3ead2 | the track's thumb |
-| `accent_ink()` | #2b1f08 | text on the accent |
-| `glow(a)` | #ffd84a | the glow round a button under the pointer (clay's bright, felt's faint) |
+| `ink()` | #f4ecdc | primary text |
+| `dim_ink()` | #bdbcd3 | secondary text, labels |
+| `faint_ink()` | #9a9bb5 | hints, what cannot be used now |
+| `accent()` | #f2c43c | the play head, the shown tab's stitches, the clay of the button to take, the selected row's felt bead |
+| `clay()` | #cfc6b4 | the muted clay of the other buttons (secondary ones, chips) |
+| `clay_ink()` | #2a253a | text pressed into the muted clay |
+| `thumb()` | #f6f0e4 | the track's thumb |
+| `accent_ink()` | #3d2a0c | text on the accent (pressed into clay: the clay's shade above the letters, its light below) |
+| `glow(a)` | #ffd870 | the glow round a button under the pointer (clay's bright, felt's faint) |
 | `shade(a)` | the ground, darker | the shade what is raised casts |
 
 A test holds every theme's dress legible (`every_themes_menus_are_legible`:
-the ink at a contrast of at least 7 on every felt, the dim ink 4.5, the
+the ink at a contrast of at least 7 on the ground, the panels and raised felt, the dim ink 4.5, the
 faint ink 3 on a panel and on raised felt, the accent's ink 7 on the
-accent). The status
+accent, the selected row's ink 7 and its dim ink 4.5 on its light felt). The status
 colours stay the palette's (`view::palette`) in every theme:
 
 | Token | Value | Use |
@@ -95,10 +109,10 @@ or darkens it towards black (its foot).
 |---|---|
 | Spacing (`space`) | 4 within a group, 8 between controls, 12 inside a row or card, 16 a panel's padding, 24 between a panel's groups, 32 round a whole screen |
 | Radii (`radius`) | 10 controls and rows, 16 panels and cards, 999 pills |
-| Type (`size`) | 12 caption, 13 label (semi-bold, dim), 14 body, 18 title (Fredoka semi-bold), 28 display (Fredoka semi-bold: Now Playing's title) |
-| Heights (`height`) | 34 a list row, 28 a dense row, 34 a button, 26 a chip, 24 a small button, 6 a progress bar, 6 a track, 16 an icon |
+| Type (`size`) | 12 caption, 13 label (semi-bold, dim), 14 body, 17 a chip's, a small button's and a tab's words, 18 title (Fredoka semi-bold), 21 a button's words, 28 display (Fredoka semi-bold: Now Playing's title) |
+| Heights (`height`) | 34 a list row, 28 a dense row, 52 a button, 40 a chip and a small button, 56 the tabs, 6 a progress bar, 6 a track, 16 an icon, 22 an icon in a button |
 | Lines (`line`) | 1 an edge, 2 the focus ring |
-| Depth (`depth`) | 3 the lift under the pointer, 4 % the growth, 5 % wider and 10 % lower clay's squash, 2 the tight shade's drop, 4 and 12 the soft shade's drop and blur, 16 the glow's blur |
+| Depth (`depth`) | 4 raised felt's height, 7 clay's, 3 the lift under the pointer, 4 % the growth, 5 % wider and 10 % lower clay's squash, 3.5 and 5 the soft shade's drop and blur at rest (twice as long under the pointer) |
 | Motion (`motion`) | 120 ms hover and selection, 70 ms a press, 160 ms panels and overlays |
 
 The faces are built in (`look::font`): Fredoka, round and chunky, for
@@ -115,37 +129,71 @@ sans-serif.
 
 ## Shared widgets: `gui::widgets`
 
-- **Plates** (`plate`): a raised piece of felt or clay (`Material`) in
-  iced's own quads, so the GPU and the CPU renderer draw it alike: a glow
-  round it, the soft shade it casts, its body lit from above (matte) with
-  a tight shade at its foot; felt lying flat is one quad. It lifts under
-  the pointer and gives to a press as its material does. The buttons, the
-  tabs, the rows and the track are plates.
-- **Buttons** (`button`): `primary` (a pill of the accent's clay: the one
-  to take), `secondary` (a pill of raised felt), `ghost` (text alone,
-  raised under the pointer), `icon` (a square ghost round an icon),
-  `round` (a disc of the accent's clay round an icon), `chip` (a small
-  felt pill: a switch, struck through while off). Each has hover (it
-  rises; clay glows, a felt button faintly), pressed (clay squashed, felt compressed), focused
-  (a 2-point ring in the accent's thread) and disabled (flat felt)
-  states; a label can lead with an icon and name its key.
+- **Plates** (`plate`): a piece of felt or clay (`plate::Felt`,
+  `plate::Clay`, each its own builder; `plate::ground` the window's), drawn
+  on the GPU as the story's pictures have them. Its shape is maths
+  (`plate/shape.wgsl`, held to its processor's twin in `plate/shape.rs` by
+  `shader_check`): a rounded body with a bevel lit from the upper left
+  (a warm light, as the prototype's), a running
+  stitch with its holes along its edge, the soft shade it casts and a
+  tight one at its foot, the glow round it. Felt has a fuzzy edge with a
+  few stray fibres; clay is matte, hand-shaped (a low wobble of its
+  outline, fixed per piece), with a thick rolled edge and, on a wide
+  button, a thumb's dent at one end clear of its label. The wool fibres
+  and the clay's prints and tool marks come from two small swatches
+  (`player/assets/felt.rg8`, `clay.rg8`, 1024² of height and tone, drawn
+  by FLUX.2 klein with the felt LoRA and made tileable:
+  `assets/swatches.txt`), read at six texels a point, as the research's
+  prototype read them (`examples/look_mock.rs` draws its mock-up in the
+  player's widgets, to compare). Colours come per piece from the theme's dress: no theme in the
+  shader. A widget's plates are one primitive (`plate::draw`), every
+  primitive of a frame one buffer of instances, each drawn by one
+  instanced draw of one pipeline (`plate/gpu.rs`, `plates.wgsl`). iced
+  draws a layer's primitives after its quads and under its text, and
+  clips them only to their own bounds: a widget hands its plates over cut
+  to its viewport (so a scrolled list's stay in the list), and draws what
+  lies on them (text, icons, a key's cap, the focus ring) in a layer of
+  its own over them (`plate::over`). The player needs a GPU and does not
+  start without one. Clay lifts under the pointer and gives to a press;
+  felt does not move (a row, a tab eases its colour). The buttons, the tabs, the
+  rows and the track are plates.
+- **Felt** (`felt`): content on a sheet of felt, itself a plate with what
+  it holds in a layer over it: the window's ground (`ground`, every
+  screen's), a panel or a card (`panel`, `card`), the bottom bar (`bar`).
+- **Buttons** (`button`), clay with its words pressed into it (the
+  clay's shade above the letters, its light below): `primary` (a pill of
+  the accent's clay: the one to take), `secondary` (a pill of the muted
+  clay), `ghost` (words alone on the felt, as a tab: under the pointer,
+  and while what it opens is shown, `Button::active`, a raised felt patch
+  stitched in the accent comes up under them, never clay), `icon` (a
+  square ghost round an icon), `round` (a disc of the
+  accent's clay round an icon), `chip` (a small pill of the muted clay: a
+  switch, faded and struck through while off). Each has hover (it rises;
+  the accent's clay glows, the muted clay faintly), pressed (squashed),
+  focused (a 2-point ring in the accent's thread) and disabled (low,
+  faded clay) states; a label can lead with an icon and name its key.
 - **Surfaces** (`panel`): a panel (the list pane, a screen's body) and a
-  card on it, felt lit from above, edged in thread, casting a soft shade;
+  card on it, felt sheets stitched round in the stitches' thread, lying a
+  little off what is under them;
   a tinted note for what needs attention, a status disc, tags on pills, a
   key's cap, a heading pressed into the felt.
 - **Rows** (`rows`): a list's row, an icon, a title and its details at the
-  right, on felt under the pointer, selected raised off the panel with a
-  bead of the accent's clay at its left.
+  right, under the pointer on the felt its ground takes
+  (`look::hovered`: the raised felt on a panel, a step into the shade on
+  a card or the palette; a panel holding rows is padded clear of its
+  stitches, `panel::ROWS_INSET`), selected raised off the panel with a
+  bead of the accent's felt at its left.
 - **Items** (`item`): a card's rows that take a click (a setting, a device,
   a folder) and segmented controls.
 - **Switches and checks** (`switch`): a pill with its knob, a box or a
   disc, lit in the accent while on; the row they are on takes the click.
 - **Tabs** (`tabs`): a segmented control on a felt track whose raised
-  pill of the accent's felt slides to the tab shown; the tab under the
-  pointer on raised felt; a tab can carry a count.
-- **Track** (`track`): the seek bar's or a slider's groove of thread,
-  filled with the accent's felt, a ball of pale clay for its thumb under
-  the pointer or while held; a press is a grab.
+  felt patch, stitched in the accent, slides to the tab shown; the tab
+  under the pointer on raised felt; a tab can carry a count (plain words
+  beside its name, on the felt: not clay, it is not pressed).
+- **Track** (`track`): the seek bar's or a slider's groove of thread sunk
+  into the felt, filled with the accent's felt, a ball of pale clay for
+  its thumb under the pointer or while held; a press is a grab.
 - **Progress** (`progress`), **spectrum** (`spectrum`, a canvas both
   renderers draw), **cover** (`cover`, rounded, a soft shadow, a shade
   under text over it), **link** (`link`, underlined under the pointer).
@@ -167,8 +215,12 @@ sans-serif.
 - `cargo run -p jodeldiplom --example look_sheet` draws every token and
   widget, in every state, on one sheet, as the window draws.
 - `cargo run -p jodeldiplom --example shots` draws the screens as the
-  window does, headless (`--theme NAME`: in that theme's dress), at 1280 × 800 at scale 1 and 1512 × 982 at scale
+  window does, headless (`--theme NAME`: in that theme's dress;
+  `--smallest`: also in the window's smallest size, 480 × 300), at 1280 × 800 at scale 1 and 1512 × 982 at scale
   2 (a laptop's), each with its model's text: nothing lost, and the new
   one at least as clean.
+- `cargo run -p jodeldiplom --example look_mock -- OUT_DIR --theme NAME`
+  draws the felt-and-clay pictures' mock-up in the player's widgets, to
+  hold the look to them.
 - `examples/view_cost.rs` keeps the view's cost a frame in view: it is
   built again on every tick at the display's refresh.

@@ -18,10 +18,11 @@ tests and examples.
 
 Its features: the `wgpu` renderer without `wgpu`'s own backends (ours pick
 them: Vulkan on Windows and Linux, Metal on the Mac, the backends the
-models run on too), the CPU renderer (`vello-cpu`) where there is no
-GPU, `canvas`, images without codecs (ours decode), `advanced` for our
-own widgets. `JODELDIPLOM_SOFTWARE=1` runs on the CPU renderer as a
-machine without a GPU would.
+models run on too), `canvas`, images without codecs (ours decode),
+`advanced` for our own widgets; no CPU renderer: the player needs a GPU
+(the menus' felt and clay, the lanes and Karaoke mode are drawn there)
+and says so and does not start without one. `iced_wgpu` is taken at the
+same commit too, to hand iced's GPU renderer the menus' plates.
 
 ## The pieces
 
@@ -152,12 +153,11 @@ Nunito, Fredoka, M PLUS Rounded 1c).
 - **Covers:** iced images, each art scaled once to the pixels it shows at
   and cached by its id (`gui::widgets::cover`), corners rounded, a shade
   under text over them.
-- **The spectrum:** a canvas from the model's plot (`gui::widgets::spectrum`),
-  which both renderers draw.
+- **The spectrum:** a canvas from the model's plot (`gui::widgets::spectrum`).
 - **Lanes:** each lane is painted in tiles once (`gui::lanes::tiles`), and
   a shader widget scrolls the tiles on the GPU (`gui::lanes::gpu`: one
   pipeline for every lane, a texture array a lane, only the new tiles
-  sent each frame); on the CPU renderer an image of the part showing.
+  sent each frame).
 
 ## Karaoke mode on the GPU
 
@@ -193,9 +193,7 @@ the window fullscreen; on macOS the window covers the screen itself
 ([macos-window.md](macos-window.md)).
 
 Karaoke needs a GPU: without one the core refuses it
-(`core::karaoke::not_singable`), and a window drawn on the CPU renderer
-shows only a line saying so in its place
-(`gui::screens::karaoke::mode::NO_STAGE`).
+(`core::karaoke::not_singable`).
 
 ## Checking a change to the window
 

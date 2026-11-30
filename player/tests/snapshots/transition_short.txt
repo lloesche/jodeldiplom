@@ -13,10 +13,10 @@
 [icon] pause
 [icon] next
 [icon] stop
-[chip] drums
-[chip] bass
-[chip] vocals
-[chip] other
+[chip] D
+[chip] B
+[chip] V
+[chip] O
 [dim] playing  ·  : commands  / filter  ? keys
 [button] Settings
 [button] Help

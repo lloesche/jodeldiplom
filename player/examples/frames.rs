@@ -3,8 +3,8 @@
 //! playhead going on): per frame what the window's frame does beside
 //! iced's view (whose cost is `view_cost`'s): what its size does to the
 //! keys ([`metrics::fit`]) and the lanes ([`Lanes`]: their tiles painted
-//! and their frame, for the GPU or, without one ("cpu"), as the
-//! processor's images), and what that would cost at 30 frames a second.
+//! and their frame, for the GPU), and what that would cost at 30 frames a
+//! second.
 //! Karaoke mode is `frame_cost`'s.
 //! "transition held" is the Transition tab with its view held (the cursor
 //! moved), the playhead going across it; "karaoke tab" has the voice's
@@ -67,16 +67,13 @@ fn main() {
         "{width} × {height} pixels at scale {scale}, {frames} frames per screen (ms per frame; a core's share at 30 fps, the rate while a track plays)"
     );
     let screens = [
-        ("main", true),
-        ("nowplaying", true),
-        ("transition", true),
-        ("transition held", true),
-        ("karaoke tab", true),
-        ("transition", false),
-        ("transition held", false),
-        ("karaoke tab", false),
+        "main",
+        "nowplaying",
+        "transition",
+        "transition held",
+        "karaoke tab",
     ];
-    for (screen, gpu) in screens {
+    for screen in screens {
         let mut lanes = Lanes::default();
         let mut tab = common::transition_state(cells.0, cells.1);
         if screen == "transition held" {
@@ -111,7 +108,7 @@ fn main() {
             let fit_took = started.elapsed();
             let started = Instant::now();
             let spots = lane_spots(&state, size, scale, lane_metrics, state.heard());
-            lanes.show(spots, scale, gpu, &state.theme().ui);
+            lanes.show(spots, scale, false, &state.theme().ui);
             lanes.frame(state.heard());
             let lanes_took = started.elapsed();
             // The first frames paint everything; the rest only what changes.
@@ -124,9 +121,8 @@ fn main() {
         let n = (frames.saturating_sub(10)).max(1) as f64;
         let ms = |d: Duration| d.as_secs_f64() * 1e3 / n;
         let total = ms(fitted) + ms(framed);
-        let on = if gpu { "gpu" } else { "cpu" };
         println!(
-            "  {screen:15} {on}  fit {:6.3}  lanes {:6.2}  = {total:6.2} ms  ({:.0} % of a core)",
+            "  {screen:15}  fit {:6.3}  lanes {:6.2}  = {total:6.2} ms  ({:.0} % of a core)",
             ms(fitted),
             ms(framed),
             total * 30.0 / 10.0,

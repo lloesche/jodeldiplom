@@ -12,13 +12,13 @@
 //! view ([`reveal`]).
 
 use iced::widget::{column, container, responsive, row, scrollable, text, Column, Space};
-use iced::{Alignment, Background, Element, Fill, Length, Padding, Size, Widget as _};
+use iced::{Alignment, Element, Fill, Length, Padding, Size, Widget as _};
 
 use crate::core::{Action, SettingsList, State};
 use crate::gui::look::{self, size, space};
 use crate::gui::widgets::choices::{self, opener};
 use crate::gui::widgets::{
-    check, hints, item, panel, progress, segment, segmented, switch, title, Reveal,
+    self, check, hints, item, panel, progress, segment, segmented, switch, title, Reveal,
 };
 use crate::gui::window::Message;
 use crate::view::settings::{self, Control, Row, Section, Settings, Tone, TITLE};
@@ -58,14 +58,7 @@ pub fn reveal(state: &State) -> Reveal {
 pub fn view<'a>(state: &State) -> Element<'a, Message> {
     let settings = Settings::of(state);
     let page = responsive(move |size| page(&settings, size));
-    container(page)
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::ground())),
-            ..container::Style::default()
-        })
-        .boxed()
+    widgets::ground(page).into()
 }
 
 /// The page in `size`: the header, the cards (scrolled where the window
@@ -166,14 +159,14 @@ fn setting<'a>(r: &Row) -> Element<'a, Message> {
         text(r.label.clone())
             .size(size::BODY)
             .font(look::font::label())
-            .color(look::ink()),
+            .style(look::Tone::Ink.text()),
     );
     if let Some(about) = &r.about {
         words = words.push(
             text(about.clone())
                 .size(size::CAPTION)
                 .font(look::font::body())
-                .color(look::dim_ink())
+                .style(look::Tone::Dim.text())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End),
         );

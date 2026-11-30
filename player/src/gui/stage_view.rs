@@ -8,21 +8,14 @@
 //! stepped. The buttons the stage draws in pixels (Next's button) take the
 //! main button's press here and show the hand
 //! ([`super::stage::Stage::targets`]).
-//!
-//! With iced's CPU renderer (no GPU) it draws nothing and says so
-//! ([`StageView::gpu`]): karaoke needs a GPU, and the window says that
-//! instead.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use iced::advanced::layout::{self, Layout};
-use iced::advanced::renderer;
-use iced::advanced::widget::{self, tree, Tree, Widget};
-use iced::advanced::{mouse, Shell};
-use iced::widget::shader::{self, Shader, Viewport};
-use iced::{wgpu, Element, Event, Fill, Point, Rectangle, Size, Theme, Widget as _};
+use iced::advanced::mouse;
+use iced::widget::shader::{self, Viewport};
+use iced::{wgpu, Element, Event, Fill, Point, Rectangle, Size, Widget as _};
 
 use super::backdrop::music::Song;
 use super::backdrop::BackdropFrame;
@@ -45,9 +38,6 @@ struct Shared {
     backdrop: Option<BackdropFrame>,
     /// The mode was drawn in the last frame.
     shown: bool,
-    /// Whether iced draws on the GPU (its shader widget works); `None`
-    /// until it has drawn.
-    gpu: Option<bool>,
     /// The window's scale factor (the stage is in its pixels), and its
     /// size in points.
     scale: f32,
@@ -69,7 +59,7 @@ pub struct StageView(Arc<Mutex<Shared>>);
 impl std::fmt::Debug for StageView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StageView")
-            .field("gpu", &self.lock().gpu)
+            .field("shown", &self.lock().shown)
             .finish_non_exhaustive()
     }
 }
@@ -81,7 +71,6 @@ impl Default for StageView {
             frame: None,
             backdrop: None,
             shown: false,
-            gpu: None,
             scale: 1.0,
             size: Size::ZERO,
             behind: false,
@@ -96,17 +85,12 @@ impl StageView {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether iced draws on the GPU (until it has drawn: as if it did).
-    pub fn gpu(&self) -> bool {
-        self.lock().gpu.unwrap_or(true)
-    }
-
     /// A frame of the mode: `picture` in a window of `size` pixels at
     /// `scale` (its points), `heard` seconds into the song (as `song` has
     /// it heard, once analysed), `dt` seconds after the last; the result
-    /// screen in `tint` while one shows. With a GPU the stage is stepped
-    /// and waits for the next frame on screen, over `backdrop`; without
-    /// one nothing is. The mode just come, its score shows at once.
+    /// screen in `tint` while one shows: the stage is stepped and waits for
+    /// the next frame on screen, over `backdrop`. The mode just come, its
+    /// score shows at once.
     pub fn frame(
         &self,
         (state, song): (&State, Option<&Song>),
@@ -126,15 +110,13 @@ impl StageView {
         }
         let signals = (backdrop.as_ref()).map_or(jodel_looks::Signals::QUIET, |b| b.signals);
         shared.backdrop = backdrop;
-        if shared.gpu.unwrap_or(true) {
-            let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
-            let song = (
-                &super::stage::Song::of(state, song, signals),
-                super::stage::wanted(state),
-            );
-            let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);
-            shared.frame = merge(shared.frame.take(), frame);
-        }
+        let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
+        let song = (
+            &super::stage::Song::of(state, song, signals),
+            super::stage::wanted(state),
+        );
+        let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);
+        shared.frame = merge(shared.frame.take(), frame);
     }
 
     /// A frame without the mode: what the stage put into the atlas is
@@ -158,10 +140,10 @@ impl StageView {
     }
 
     /// Whether what the stage draws moves by itself (its score rolling
-    /// up), the mode showing on the GPU: frames must keep coming then.
+    /// up), the mode showing: frames must keep coming then.
     pub fn moving(&self) -> bool {
         let shared = self.lock();
-        shared.shown && shared.gpu.unwrap_or(true) && shared.stage.moving()
+        shared.shown && shared.stage.moving()
     }
 
     /// Whether the frame before the last was late on the GPU, and how
@@ -176,7 +158,7 @@ impl StageView {
     /// one (Next's button).
     pub fn pressed(&self, at: Point) -> Option<Action> {
         let shared = self.lock();
-        if !shared.shown || !shared.gpu.unwrap_or(true) {
+        if !shared.shown {
             return None;
         }
         let (x, y) = (at.x * shared.scale, at.y * shared.scale);
@@ -189,13 +171,10 @@ impl StageView {
 
     /// The widget showing it, filling the window.
     pub fn view(&self) -> Element<'static, Message> {
-        Staged {
-            shader: iced::widget::shader(Input(self.clone()))
-                .width(Fill)
-                .height(Fill),
-            view: self.clone(),
-        }
-        .boxed()
+        iced::widget::shader(Input(self.clone()))
+            .width(Fill)
+            .height(Fill)
+            .boxed()
     }
 }
 
@@ -212,87 +191,6 @@ fn merge(old: Option<StageFrame>, new: Option<StageFrame>) -> Option<StageFrame>
     uploads.append(&mut new.uploads);
     new.uploads = uploads;
     Some(new)
-}
-
-/// The widget: iced's shader widget, which tells whether iced draws on
-/// the GPU as it draws.
-struct Staged {
-    shader: Shader<Message, Input>,
-    view: StageView,
-}
-
-impl widget::Meta for Staged {}
-
-impl Staged {
-    fn inner(&self) -> &dyn Widget<Message, Theme, iced::Renderer> {
-        &self.shader
-    }
-
-    fn inner_mut(&mut self) -> &mut dyn Widget<Message, Theme, iced::Renderer> {
-        &mut self.shader
-    }
-}
-
-impl Widget<Message, Theme, iced::Renderer> for Staged {
-    fn size(&self) -> Size<iced::Length> {
-        self.inner().size()
-    }
-
-    fn tag(&self) -> tree::Tag {
-        self.inner().tag()
-    }
-
-    fn state(&self) -> tree::State {
-        self.inner().state()
-    }
-
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) {
-        self.inner_mut().layout(tree, renderer, limits);
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut Tree,
-        event: &Event,
-        layout: Layout,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        self.inner_mut()
-            .update(tree, event, layout, cursor, renderer, shell, viewport);
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut iced::Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        let gpu = matches!(renderer, iced::Renderer::Primary(_));
-        self.view.lock().gpu = Some(gpu);
-        if gpu {
-            self.inner()
-                .draw(tree, renderer, theme, style, layout, cursor, viewport);
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        self.inner()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
-    }
 }
 
 /// The shader widget's program: the stage's buttons under the pointer,
@@ -492,15 +390,5 @@ mod tests {
         assert!(!view.moving());
         frame(&view, 30_000);
         assert!(!view.moving());
-    }
-
-    /// Without a GPU nothing is stepped and nothing is pressed.
-    #[test]
-    fn without_a_gpu_nothing_is_stepped_or_pressed() {
-        let view = StageView::default();
-        view.lock().gpu = Some(false);
-        frame(&view, 12_400);
-        assert!(view.lock().frame.is_none() && !view.moving());
-        assert!(view.pressed(Point::new(320.0, 300.0)).is_none());
     }
 }

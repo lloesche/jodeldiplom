@@ -301,18 +301,16 @@ impl Visualiser {
     /// The frame for `app` at `heard` seconds into the `song` heard (none:
     /// not analysed yet), `dt` seconds after the last, in a `window` of
     /// pixels. None (and nothing held but the look as it was made:
-    /// [`song_look::Looks::left`]) outside Karaoke mode and the Shader tab, or
-    /// without the GPU (`gpu`).
+    /// [`song_look::Looks::left`]) outside Karaoke mode and the Shader tab.
     pub fn frame(
         &mut self,
         (app, song): (&App, Option<&Song>),
-        gpu: bool,
         heard: f64,
         window: (u32, u32),
         dt: f32,
     ) -> Option<BackdropFrame> {
         let state = &app.state;
-        if !gpu || !crate::core::karaoke::stage_shown(state) {
+        if !crate::core::karaoke::stage_shown(state) {
             // All let go but the look as it was made (coming back finds
             // its strength again only where it was not found yet).
             let mut looks = std::mem::take(&mut self.looks);

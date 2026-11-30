@@ -652,8 +652,6 @@ pub enum Effect {
     /// Forget the look of this id kept as a preset of the user's own, its
     /// file gone from the data folder (the Shader tab's).
     ForgetLook(String),
-    /// Put this text on the clipboard.
-    CopyText(String),
     /// List the output devices (answered with [`Action::Devices`]).
     ListDevices,
     /// Play on this device from now on (`None`: the system default),

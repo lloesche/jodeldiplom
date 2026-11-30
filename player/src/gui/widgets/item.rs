@@ -1,7 +1,8 @@
 //! Items that take a click inside a card: a row ([`item`]: a setting, a
 //! device, a folder) and a segment of a segmented control ([`segment`],
-//! put together by [`segmented`]). Under the pointer an item is raised
-//! (eased in over [`look::motion::HOVER`]); a selected row is the selected
+//! put together by [`segmented`]). Under the pointer an item is a step
+//! into the card's shade ([`look::hovered`], eased in over
+//! [`look::motion::HOVER`]); a selected row is the selected
 //! surface with the accent's bar at its left, a chosen segment is lit in
 //! the accent. What is in it draws in its ink unless it has colours of
 //! its own.
@@ -147,16 +148,25 @@ fn paint(kind: Kind, hover: f32, selected: bool, pressed: bool) -> Paint {
     let clear = Color::TRANSPARENT;
     let (rest, over) = match (kind, selected) {
         (Kind::Row, false) => (
-            (look::alpha(look::raised(), 0.0), look::ink()),
-            (look::raised(), look::ink()),
+            (
+                look::alpha(look::hovered(look::Surface::Raised), 0.0),
+                look::ink(),
+            ),
+            (look::hovered(look::Surface::Raised), look::ink()),
         ),
         (Kind::Row, true) => (
-            (look::selection(), look::ink()),
-            (mix(look::selection(), look::ink(), 0.04), look::ink()),
+            (look::selection(), look::selection_ink()),
+            (
+                mix(look::selection(), look::selection_ink(), 0.04),
+                look::selection_ink(),
+            ),
         ),
         (Kind::Segment, false) => (
-            (look::alpha(look::raised(), 0.0), look::dim_ink()),
-            (look::raised(), look::ink()),
+            (
+                look::alpha(look::hovered(look::Surface::Raised), 0.0),
+                look::dim_ink(),
+            ),
+            (look::hovered(look::Surface::Raised), look::ink()),
         ),
         (Kind::Segment, true) => (
             (
@@ -170,10 +180,13 @@ fn paint(kind: Kind, hover: f32, selected: bool, pressed: bool) -> Paint {
         ),
     };
     let t = hover.clamp(0.0, 1.0);
-    let mut fill = mix(rest.0, over.0, t);
-    if pressed {
-        fill = mix(look::raised(), look::ground(), 0.5);
-    }
+    // Pressed, its hovered fill a shade darker, under its own inks (the
+    // selected row's cream stays cream, with its dark inks).
+    let fill = if pressed {
+        look::lit(over.0, -0.12)
+    } else {
+        mix(rest.0, over.0, t)
+    };
     let edge = match (kind, selected) {
         (Kind::Segment, true) => look::tint(look::accent(), look::ground(), 0.4),
         _ => clear,
@@ -388,17 +401,25 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Item<'a, Mess
         }
         let (content_layout, content_tree) =
             layout.iter(&tree.children).next().expect("the content");
-        self.content.draw(
-            content_tree,
-            renderer,
-            theme,
-            &renderer::Style {
-                text_color: paint.ink,
-            },
-            content_layout,
-            cursor,
-            viewport,
-        );
+        // The selected row's content in the inks of its light felt.
+        let on = if self.kind == Kind::Row && self.selected {
+            1.0
+        } else {
+            0.0
+        };
+        look::on_selection(on, || {
+            self.content.draw(
+                content_tree,
+                renderer,
+                theme,
+                &renderer::Style {
+                    text_color: paint.ink,
+                },
+                content_layout,
+                cursor,
+                viewport,
+            );
+        });
     }
 
     fn mouse_interaction(

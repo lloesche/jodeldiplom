@@ -9,14 +9,20 @@
 //! ([`Button::small`]). A button over a picture fades in and out with
 //! what it is on ([`Button::opacity`]).
 //!
-//! Each is a raised piece of felt or clay ([`super::plate`]): the accent's
-//! and a lit one's clay (what is pressed), the others felt. Each has its
-//! states: under the pointer (lifted, grown a little and glowing: clay
-//! brightly, a felt button faintly, a ghost not; eased in over
-//! [`look::motion::HOVER`]), pressed (clay squashed
-//! onto its foot, felt compressed in place, eased over
+//! A button is a piece of clay ([`super::plate`]: clay is what is
+//! pressed), its words pressed into it: the one to take and a lit one in
+//! the accent's clay (or the tone's), the others in the dress's muted clay
+//! ([`look::clay`]). A ghost and an icon button are words (an icon) alone
+//! on the felt they lie on, as a tab is: under the pointer, and while what
+//! they open is shown ([`Button::active`]), a patch of raised felt
+//! stitched in the accent comes up under them, as the shown tab's; never
+//! clay. Each has its states: under the pointer (clay lifted, grown a
+//! little and glowing: the accent's brightly, the muted clay faintly; the
+//! ghost's felt patch; eased in over [`look::motion::HOVER`]), pressed
+//! (clay squashed onto its foot, a felt patch a shade darker, eased over
 //! [`look::motion::PRESS`]), focused (a ring in the accent's thread round
-//! it) and disabled (flat felt, with no message to send).
+//! it) and disabled (low, faded clay; a ghost's faint words, with no
+//! message to send).
 
 use std::borrow::Cow;
 use std::time::Instant;
@@ -34,7 +40,7 @@ use iced::{
 };
 
 use super::icons::{self, Icon};
-use super::plate::{Material, Plate};
+use super::plate::{self, Clay, Felt};
 use crate::gui::look::{self, height, radius, size, space};
 use crate::gui::style::mix;
 
@@ -45,7 +51,7 @@ pub enum Kind {
     Primary,
     /// Raised.
     Secondary,
-    /// Text alone, raised under the pointer.
+    /// Text alone on the felt, a stitched felt patch under the pointer.
     Ghost,
     /// A square ghost round an icon.
     Icon,
@@ -115,6 +121,7 @@ pub struct Button<'a, Message> {
     lit: Option<Color>,
     small: bool,
     opacity: f32,
+    active: bool,
 }
 
 impl<'a, Message> Button<'a, Message> {
@@ -133,7 +140,15 @@ impl<'a, Message> Button<'a, Message> {
             lit: None,
             small: false,
             opacity: 1.0,
+            active: false,
         }
+    }
+
+    /// A ghost's or an icon button's felt patch up while `active` (what it
+    /// opens is shown), as the shown tab's.
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
     }
 
     /// Its label struck through and faint: what it switches is off.
@@ -207,18 +222,46 @@ impl<'a, Message> Button<'a, Message> {
     }
 }
 
-/// The key's cap after a label: small, in the button's own tone (on the
-/// accent's fill, or lit in a tone, in its ink).
-fn keycap<'a, Message: 'a>(key: Cow<'a, str>, kind: Kind, lit: bool) -> Element<'a, Message> {
-    let (fill, ink) = if lit || kind == Kind::Primary {
+/// `label` pressed into clay, `size` points, at `opacity`
+/// ([`super::pressed`]: the clay's shade on the letters' upper walls, its
+/// light on their lower walls, the words in the button's ink).
+fn pressed_in<'a, Message: 'a>(label: String, size: f32, opacity: f32) -> Element<'a, Message> {
+    let words: Element<'a, Message> = iced::Widget::boxed(
+        text(label)
+            .size(size)
+            .font(look::font::title())
+            .wrapping(text::Wrapping::None)
+            .ellipsis(Ellipsis::End),
+    );
+    super::pressed::pressed(
+        words,
         (
-            look::alpha(look::accent_ink(), 0.12),
-            look::alpha(look::accent_ink(), 0.75),
+            look::alpha(Color::BLACK, 0.3 * opacity),
+            look::alpha(Color::WHITE, 0.35 * opacity),
+        ),
+        None,
+    )
+}
+
+/// The key's cap after a label: small, in the button's own tone (on clay,
+/// in its ink: the accent's, a lit tone's, the muted clay's).
+fn keycap<'a, Message: 'a>(key: Cow<'a, str>, kind: Kind, lit: bool) -> Element<'a, Message> {
+    let ink = if lit || kind == Kind::Primary {
+        look::accent_ink()
+    } else {
+        look::clay_ink()
+    };
+    if matches!(kind, Kind::Ghost | Kind::Icon) && !lit {
+        // On what the ghost lies on (a selected row's cream too): its
+        // inks, read as it is drawn.
+        super::panel::keycap(
+            key,
+            || look::alpha(look::Tone::Ink.color(), 0.12),
+            look::Tone::Dim,
         )
     } else {
-        (look::alpha(look::ground(), 0.7), look::dim_ink())
-    };
-    super::panel::keycap(key, fill, ink)
+        super::panel::keycap(key, move || look::alpha(ink, 0.12), look::alpha(ink, 0.75))
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
@@ -237,16 +280,22 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             lit,
             small,
             opacity,
+            active,
         } = button;
         let mut parts = Row::new().spacing(space::S).align_y(Alignment::Center);
         if let Some(icon) = icon {
-            parts = parts.push(icons::icon(icon).boxed());
+            let side = match kind {
+                Kind::Chip => height::ICON,
+                _ if small => height::ICON,
+                _ => height::BUTTON_ICON,
+            };
+            parts = parts.push(icons::icon(icon).size(side).boxed());
         }
         if let Some(label) = label {
             let size = match kind {
-                Kind::Chip => size::LABEL,
-                _ if small => size::LABEL,
-                _ => size::BODY,
+                Kind::Chip => size::SMALL_BUTTON,
+                _ if small => size::SMALL_BUTTON,
+                _ => size::BUTTON,
             };
             parts = parts.push(if struck {
                 rich_text![span::<()>(label).strikethrough(true)]
@@ -254,6 +303,8 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
                     .font(look::font::control())
                     .wrapping(text::Wrapping::None)
                     .boxed()
+            } else if !matches!(kind, Kind::Ghost | Kind::Icon) {
+                pressed_in(label, size, opacity)
             } else {
                 text(label)
                     .size(size)
@@ -267,6 +318,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             parts = parts.push(keycap(key, kind, lit.is_some()));
         }
         let (width, padding) = match kind {
+            Kind::Icon | Kind::Round if small => (Length::Fixed(height::SMALL_CONTROL), 0.0),
             Kind::Icon | Kind::Round => (Length::Fixed(height::CONTROL), 0.0),
             Kind::Chip => (width, space::M),
             _ if small => (width, space::XS),
@@ -293,20 +345,18 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             id,
             lit,
             opacity,
+            active,
         }
         .boxed()
     }
 }
 
-/// How a button is drawn: its colours, what it is made of and how high
-/// it stands.
+/// How a button is drawn: its colours and how high it stands.
 struct Paint {
     fill: Color,
     ink: Color,
-    edge: Color,
     glow: Color,
-    material: Material,
-    /// How high off the felt ([`Plate::height`]).
+    /// How high it stands ([`Clay::height`]).
     height: f32,
 }
 
@@ -320,7 +370,6 @@ impl Paint {
         Paint {
             fill: fade(self.fill),
             ink: fade(self.ink),
-            edge: fade(self.edge),
             glow: fade(self.glow),
             ..self
         }
@@ -328,82 +377,74 @@ impl Paint {
 }
 
 /// What `kind` looks like in `look` (`muted`: what it switches is off),
-/// lit in a tone or not: the accent's and a lit tone's buttons are clay
-/// (what is pressed: standing high, glowing under the pointer), the others
-/// felt (lower, a secondary button and a chip glowing faintly; a ghost lies
-/// flat until the pointer raises it). How it
-/// lifts and gives is its material's ([`super::plate`]).
+/// lit in a tone or not: clay (what is pressed), the accent's and a lit
+/// tone's standing high and glowing under the pointer, the others in the
+/// muted clay, glowing faintly; a ghost (and an icon button) its words
+/// alone on the felt until the pointer brings up the raised felt under
+/// them ([`Pressable::felt`]: drawn as felt, not clay).
 fn paint(kind: Kind, look: Look, muted: bool, lit: Option<Color>) -> Paint {
     let clear = Color::TRANSPARENT;
+    let clay = |fill, ink, glow| Paint {
+        fill,
+        ink,
+        glow,
+        height: 1.0,
+    };
     if look.disabled {
         return Paint {
             fill: match kind {
-                Kind::Primary | Kind::Secondary | Kind::Round | Kind::Chip => look::raised(),
                 Kind::Ghost | Kind::Icon => clear,
+                _ => look::alpha(look::clay(), 0.35),
             },
-            ink: look::faint_ink(),
-            edge: clear,
-            glow: clear,
-            material: Material::Felt,
-            height: 0.0,
+            height: 0.3,
+            ..clay(clear, look::faint_ink(), clear)
         };
     }
-    let felt = |fill, ink, edge| Paint {
-        fill,
-        ink,
-        edge,
-        glow: clear,
-        material: Material::Felt,
-        height: 0.6,
-    };
-    let clay = |fill, glow| Paint {
-        fill,
-        ink: look::accent_ink(),
-        edge: clear,
-        glow,
-        material: Material::Clay,
-        height: 1.0,
-    };
     // At rest, and with the pointer over it.
     let (rest, over) = match (kind, lit) {
         (_, Some(tone)) => (
-            clay(tone, clear),
-            clay(look::lit(tone, 0.12), look::alpha(tone, 0.4)),
+            clay(tone, look::accent_ink(), clear),
+            clay(
+                look::lit(tone, 0.12),
+                look::accent_ink(),
+                look::alpha(tone, 0.4),
+            ),
         ),
         (Kind::Primary | Kind::Round, None) => (
-            clay(look::accent(), clear),
-            clay(look::lit(look::accent(), 0.12), look::glow(0.45)),
+            clay(look::accent(), look::accent_ink(), clear),
+            clay(
+                look::lit(look::accent(), 0.12),
+                look::accent_ink(),
+                look::glow(0.45),
+            ),
         ),
         (Kind::Chip, None) if muted => (
             Paint {
-                height: 0.0,
-                ..felt(
-                    look::alpha(look::raised(), 0.0),
-                    look::faint_ink(),
-                    look::thread(),
+                height: 0.4,
+                ..clay(
+                    look::alpha(look::clay(), 0.45),
+                    look::alpha(look::clay_ink(), 0.7),
+                    clear,
                 )
             },
-            felt(look::raised(), look::dim_ink(), look::thread()),
+            clay(look::clay(), look::clay_ink(), look::glow(0.12)),
         ),
         (Kind::Chip | Kind::Secondary, None) => (
-            felt(look::raised(), look::ink(), look::thread()),
-            Paint {
-                glow: look::glow(0.12),
-                ..felt(
-                    look::selection(),
-                    look::ink(),
-                    look::lit(look::thread(), 0.08),
-                )
-            },
+            clay(look::clay(), look::clay_ink(), clear),
+            clay(
+                look::lit(look::clay(), 0.1),
+                look::clay_ink(),
+                look::glow(0.12),
+            ),
         ),
         (Kind::Ghost | Kind::Icon, None) => (
             Paint {
                 height: 0.0,
-                ..felt(look::alpha(look::raised(), 0.0), look::dim_ink(), clear)
+                ..clay(look::alpha(look::raised(), 0.0), look::dim_ink(), clear)
             },
             Paint {
-                height: 0.4,
-                ..felt(look::raised(), look::ink(), clear)
+                height: 0.75,
+                ..clay(look::raised(), look::ink(), clear)
             },
         ),
     };
@@ -411,11 +452,21 @@ fn paint(kind: Kind, look: Look, muted: bool, lit: Option<Color>) -> Paint {
     Paint {
         fill: mix(rest.fill, over.fill, t),
         ink: mix(rest.ink, over.ink, t),
-        edge: mix(rest.edge, over.edge, t),
         glow: mix(rest.glow, over.glow, t),
-        material: rest.material,
         height: rest.height + (over.height - rest.height) * t,
     }
+}
+
+/// [`paint`] as it is drawn where it is, and the share of a selected
+/// row's inks its content takes: its own surface in its own inks (not
+/// those of a selected row it lies in, [`look::on_selection`]), what it
+/// draws on it in the row's inks only as far as the row shows through its
+/// fill (a ghost at rest: wholly; on its felt patch or on clay: not).
+fn drawn(kind: Kind, look: Look, muted: bool, lit: Option<Color>) -> (Paint, f32) {
+    let own = look::on_selection(0.0, || paint(kind, look, muted, lit));
+    let share = look::on_light() * (1.0 - own.fill.a);
+    let ink = look::on_selection(share, || paint(kind, look, muted, lit).ink);
+    (Paint { ink, ..own }, share)
 }
 
 /// The widget: its content laid out in its padding, its look eased.
@@ -433,6 +484,8 @@ struct Pressable<'a, Message> {
     lit: Option<Color>,
     /// How much of it shows (0 to 1).
     opacity: f32,
+    /// A ghost's felt patch held up ([`Button::active`]).
+    active: bool,
 }
 
 impl<Message> Pressable<'_, Message> {
@@ -443,6 +496,11 @@ impl<Message> Pressable<'_, Message> {
             _ if self.small => height::SMALL_CONTROL,
             _ => height::CONTROL,
         }
+    }
+
+    /// Whether it is felt (a ghost or an icon button, not lit), not clay.
+    fn felt(&self) -> bool {
+        matches!(self.kind, Kind::Ghost | Kind::Icon) && self.lit.is_none()
     }
 
     /// Its corners' radius: a pill where it has words of its own or is
@@ -615,9 +673,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         }
     }
 
-    /// The button as a plate ([`super::plate`]), lifted under the pointer
-    /// and giving to a press as its material does, its content riding on
-    /// it; the focused one ringed in the accent's thread.
+    /// The button as a plate ([`super::plate`]): clay lifted under the
+    /// pointer and giving to a press, its content riding on it; a ghost's
+    /// felt patch up under the pointer (or while active), a shade darker
+    /// pressed; the focused one ringed in the accent's thread.
     fn draw(
         &self,
         tree: &Tree,
@@ -629,50 +688,67 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
-        let look = self.look(state);
+        let mut look = self.look(state);
         let press = self.press(state);
-        let paint = paint(self.kind, look, self.muted, self.lit).faded(self.opacity);
+        let felt = self.felt();
+        if felt && self.active && !look.disabled {
+            look.hover = 1.0;
+        }
+        let (paint, share) = drawn(self.kind, look, self.muted, self.lit);
+        let paint = paint.faded(self.opacity);
         let corner = self.radius();
         let rest = layout.bounds();
-        let plate = Plate::of(paint.material, rest, corner, paint.fill)
-            .height(paint.height)
-            .hover(look.hover)
-            .press(press)
-            .glow(paint.glow)
-            .edge(paint.edge);
-        let bounds = plate.body();
-        if look.focused {
-            let gap = look::line::FOCUS;
-            let ring = bounds.expand(gap + look::line::FOCUS);
-            renderer.fill_quad(
-                Quad {
-                    bounds: ring,
-                    border: Border {
-                        color: look::alpha(look::accent_thread(), self.opacity),
-                        width: look::line::FOCUS,
-                        radius: (corner + gap + look::line::FOCUS).into(),
+        let bounds = if felt {
+            let patch = Felt::new(rest, corner, look::lit(paint.fill, -0.08 * press))
+                .height(paint.height)
+                .stitch(look::alpha(look::accent(), paint.fill.a));
+            plate::draw(renderer, viewport, &[patch.piece()]);
+            rest
+        } else {
+            let plate = Clay::new(rest, corner, paint.fill)
+                .height(paint.height)
+                .hover(look.hover)
+                .press(press)
+                .glow(paint.glow);
+            plate::draw(renderer, viewport, &[plate.piece()]);
+            plate.body()
+        };
+        let gap = look::line::FOCUS;
+        let ring = bounds.expand(gap + look::line::FOCUS);
+        // The ring and the content over the plate, in a layer of their own.
+        plate::over(renderer, viewport, |renderer| {
+            if look.focused {
+                renderer.fill_quad(
+                    Quad {
+                        bounds: ring,
+                        border: Border {
+                            color: look::alpha(look::accent_thread(), self.opacity),
+                            width: look::line::FOCUS,
+                            radius: (corner + gap + look::line::FOCUS).into(),
+                        },
+                        ..Quad::default()
                     },
-                    ..Quad::default()
-                },
-                Background::Color(Color::TRANSPARENT),
-            );
-        }
-        plate.draw(renderer);
-        let (content_layout, content_tree) =
-            layout.iter(&tree.children).next().expect("the content");
-        let ride = Vector::new(0.0, bounds.center_y() - rest.center_y());
-        renderer.with_translation(ride, |renderer| {
-            self.content.draw(
-                content_tree,
-                renderer,
-                theme,
-                &renderer::Style {
-                    text_color: paint.ink,
-                },
-                content_layout,
-                cursor,
-                viewport,
-            );
+                    Background::Color(Color::TRANSPARENT),
+                );
+            }
+            let (content_layout, content_tree) =
+                layout.iter(&tree.children).next().expect("the content");
+            let ride = Vector::new(0.0, bounds.center_y() - rest.center_y());
+            renderer.with_translation(ride, |renderer| {
+                look::on_selection(share, || {
+                    self.content.draw(
+                        content_tree,
+                        renderer,
+                        theme,
+                        &renderer::Style {
+                            text_color: paint.ink,
+                        },
+                        content_layout,
+                        cursor,
+                        viewport,
+                    );
+                });
+            });
         });
     }
 
@@ -706,5 +782,50 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
             .expect("the content");
         self.content
             .overlay(tree, layout, renderer, viewport, translation, window)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG's contrast of `a` against `b`.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let l = |c: Color| {
+            let lin = |v: f32| {
+                if v <= 0.040_45 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        };
+        let (a, b) = (l(a), l(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// A ghost in a selected row: under the pointer its felt patch takes
+    /// its own ink (legible on the patch, not the row's dark ink on dark
+    /// felt); at rest its words take the row's.
+    #[test]
+    fn a_ghost_in_a_selected_row_keeps_its_own_inks_on_its_patch() {
+        for theme in crate::theme::THEMES {
+            look::wear(theme);
+            look::on_selection(1.0, || {
+                let over = Look {
+                    hover: 1.0,
+                    ..Look::default()
+                };
+                let (patch, _) = drawn(Kind::Ghost, over, false, None);
+                let c = contrast(patch.ink, patch.fill);
+                assert!(c >= 7.0, "{}: {c:.2} on its patch", theme.name);
+                let (rest, share) = drawn(Kind::Ghost, Look::default(), false, None);
+                assert_eq!(share, 1.0);
+                let c = contrast(rest.ink, look::selection());
+                assert!(c >= 4.5, "{}: {c:.2} on the row", theme.name);
+            });
+        }
+        look::wear(&crate::theme::CLASSIC);
     }
 }

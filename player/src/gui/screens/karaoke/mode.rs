@@ -1,7 +1,6 @@
 //! Karaoke mode in the window's own widgets: the stage over the whole
 //! window ([`StageView`]: the lyrics, the lane, the count-in, the score,
-//! Next, the result; karaoke needs a GPU, so a window drawn without one
-//! only says so: [`NO_STAGE`]); and its controls' bar over the bottom while
+//! Next, the result); and its controls' bar over the bottom while
 //! the pointer is near it ([`crate::core::karaoke::controls`]): the
 //! transport, the time heard, the seek bar and the length, the voice
 //! slider, the way out, and the keys under them. The bar is a translucent
@@ -60,32 +59,11 @@ pub fn reach(height: f32) -> f32 {
     ((BAR + TWO_LINES) / height.max(1.0)).min(1.0)
 }
 
-/// What the mode says in a window drawn without a GPU (iced's CPU
-/// renderer), where the stage cannot draw: karaoke needs one.
-pub const NO_STAGE: &str =
-    "Karaoke needs a graphics card, and this window is drawn without one. esc leaves.";
-
-/// Karaoke mode for `state`: the stage (in a window drawn without a GPU,
-/// [`NO_STAGE`] alone), the controls' bar over its bottom while they show,
-/// the pointer heard everywhere over it.
+/// Karaoke mode for `state`: the stage, the controls' bar over its bottom
+/// while they show, the pointer heard everywhere over it.
 pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
     let size = stage.size();
-    let picture: Element<'a, Message> = if stage.gpu() {
-        stage.view()
-    } else {
-        container(
-            text(NO_STAGE)
-                .size(size::BODY)
-                .font(look::font::body())
-                .color(look::dim_ink()),
-        )
-        .center(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::ground())),
-            ..container::Style::default()
-        })
-        .boxed()
-    };
+    let picture = stage.view();
     let bar: Element<'a, Message> = if controls::shown(state) {
         let shown = controls::handover(controls::fade(state)).1 as f32;
         column![Space::new().height(Fill), self::bar(state, shown)].boxed()

@@ -322,7 +322,6 @@ pub const KEYMAP: &[Binding] = &[
     b(Shader, &[ch(',')], Op::ShaderMove(-1), "move the pass earlier in the stack"),
     b(Shader, &[ch('.')], Op::ShaderMove(1), "move it later"),
     b(Shader, &[BACKSPACE], Op::ShaderRemove, "take the pass out of the stack"),
-    b(Shader, &[ch('C')], Op::ShaderCopy, "copy the stack as JSON"),
     b(Shader, &[ch('K')], Op::ShaderKeep, "keep the stack as a preset of your own (in the data folder)"),
     b(Shader, &[DELETE], Op::ShaderAsBuilt, "the preset as built (one of your own deleted: the built-in one again)"),
     b(Shader, &[ESC], Op::Back, "clear the search"),

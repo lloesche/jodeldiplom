@@ -172,7 +172,7 @@ fn main() {
         }),
     ];
     let mut gui = Gui::headless(app);
-    let mut headless = Headless::new();
+    let mut headless = Headless::new().expect("a GPU");
     let id = window::Id::unique();
     let event = |e| Message::Event(iced::Event::Window(e), id);
     let _ = gui.update(event(window::Event::Resized(SIZE)));

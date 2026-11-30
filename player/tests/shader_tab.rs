@@ -1,7 +1,7 @@
 //! The Shader tab through the core and the window, in iced's simulator:
 //! it is in the tab cycle after the Synth tab; its keys pick the presets
-//! (searched by `/`), select, move and take out the stack's passes, copy
-//! the stack as JSON, keep it as the user's own and put it back as built
+//! (searched by `/`), select, move and take out the stack's passes, keep
+//! the stack as the user's own and put it back as built
 //! (one kept deleted, its built-in one again); a knob's slider moves
 //! its knob and its driver's amount; the look in force is the tab's while
 //! it shows; and on the GPU: the look draws over the backdrop, the same
@@ -46,8 +46,7 @@ fn shader_tab() -> State {
 /// keys pick the presets one by one and by family, select, move and take
 /// out the stack's passes; `/` searches the presets as it is typed, enter
 /// keeps the search and picks the first found, esc clears it; the stack
-/// is copied as JSON (reading back as it is) and kept as the user's own,
-/// under an id of its own.
+/// is kept as the user's own, under an id of its own.
 #[test]
 fn the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack() {
     let mut state = common::playing_state(120, 36);
@@ -91,16 +90,7 @@ fn the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack() {
     assert_eq!(shader_tab::look(&state).id, "noir");
     update(&mut state, Action::Op(Op::Back));
     assert_eq!(state.shader.search, None);
-    // Copied, and kept.
-    let fx = update(&mut state, Action::Op(Op::ShaderCopy));
-    let copied = fx.iter().find_map(|e| match e {
-        Effect::CopyText(t) => Some(t.clone()),
-        _ => None,
-    });
-    assert_eq!(
-        Look::from_json(&copied.expect("copied")).ok().as_ref(),
-        Some(shader_tab::look(&state))
-    );
+    // Kept.
     let fx = update(&mut state, Action::Op(Op::ShaderKeep));
     let kept = fx.iter().find_map(|e| match e {
         Effect::KeepLook(l) => Some(l.clone()),

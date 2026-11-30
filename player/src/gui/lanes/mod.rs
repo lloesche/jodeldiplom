@@ -11,9 +11,9 @@
 //! pipeline and a primitive a lane, each lane's tiles in a texture array
 //! of its own kept by its place in the list and let go of when the lanes
 //! go ([`gpu`]), the lane scrolled by the share of a column and the
-//! playhead drawn over it each frame; with iced's CPU renderer (no GPU), an
-//! image of each lane made from its tiles each frame. Which renderer draws
-//! is what the widget last saw ([`Lanes::gpu`]).
+//! playhead drawn over it each frame. The tests hold the GPU's frame to a
+//! picture of each lane made from its tiles by the processor
+//! ([`Lanes::show`]'s `keep`, [`Lanes::picture`]).
 //!
 //! The waveforms' lanes are cards (raised), their corners rounded; the
 //! bar numbers stand on the Transition tab's panel. They are painted in the
@@ -36,10 +36,9 @@ pub use tiles::{LaneFrame, Part, TILE};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
-use iced::advanced::image::{self as image, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse;
-use iced::advanced::renderer::{self, Renderer as _};
+use iced::advanced::renderer;
 use iced::advanced::widget::{self, Tree, Widget};
 use iced::widget::shader::Shader;
 use iced::{Element, Length, Rectangle, Size, Theme, Widget as _};
@@ -170,9 +169,6 @@ pub(super) struct Shared {
     lanes: Vec<LaneFrame>,
     /// The GPU holds lanes' tiles (to let go of once none shows).
     held: bool,
-    /// Whether iced draws on the GPU, as the widget last saw (`None`
-    /// before it was drawn).
-    gpu: Option<bool>,
 }
 
 /// The lanes that show, their tiles, and how they reach the screen.
@@ -181,18 +177,19 @@ pub struct Lanes {
     strips: Vec<Strip>,
     /// The frames for the GPU, where it shows them.
     shared: Arc<Mutex<Shared>>,
-    /// Each lane's image where the processor shows them, and where it
-    /// stood when it was made (made again only when it moved or a tile in
-    /// it was painted).
-    images: Vec<(Stand, image::Handle)>,
+    /// Each lane's picture as the processor makes it from its tiles, where
+    /// they are kept (the tests'), and where it stood when it was made
+    /// (made again only when it moved or a tile in it was painted).
+    images: Vec<(Stand, Vec<u8>)>,
     /// Each lane's place in the window, in pixels, where it stands on its
     /// grid (the column at its left edge, the share of the next, the
     /// seconds a column), and its playhead, as last framed.
     places: Vec<PixelRect>,
     stands: Vec<(i64, f32, f64)>,
     heads: Vec<Option<(f32, usize)>>,
-    /// Whether the GPU shows them; the window's pixels to a point.
-    gpu: bool,
+    /// Whether the lanes' pictures are kept ([`Lanes::picture`]), the
+    /// tiles not handed to the GPU; the window's pixels to a point.
+    keep: bool,
     scale: f32,
 }
 
@@ -200,7 +197,7 @@ impl std::fmt::Debug for Lanes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Lanes")
             .field("places", &self.places)
-            .field("gpu", &self.gpu)
+            .field("keep", &self.keep)
             .finish_non_exhaustive()
     }
 }
@@ -221,13 +218,12 @@ impl Default for Lanes {
             shared: Arc::new(Mutex::new(Shared {
                 lanes: Vec::new(),
                 held: false,
-                gpu: None,
             })),
             images: Vec::new(),
             places: Vec::new(),
             stands: Vec::new(),
             heads: Vec::new(),
-            gpu: true,
+            keep: false,
             scale: 1.0,
         }
     }
@@ -238,24 +234,18 @@ impl Lanes {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether iced draws the lanes on the GPU, as their widget last saw
-    /// (until it was drawn: as if it did).
-    pub fn gpu(&self) -> bool {
-        self.shared().gpu.unwrap_or(true)
-    }
-
     /// The lanes a frame shows (`spots`), in a window of `scale` pixels a
-    /// point, shown on the GPU (`gpu`) or by the processor, in the dress
-    /// `ui` (the theme's in force): each kept where only its marks changed,
-    /// made afresh where it did, all of them where the dress did (compared
-    /// by value).
-    pub fn show(&mut self, spots: LaneSpots, scale: f32, gpu: bool, ui: &'static Ui) {
+    /// point, in the dress `ui` (the theme's in force), handed to the GPU
+    /// or (`keep`: the tests') kept as pictures the processor makes: each
+    /// kept where only its marks changed, made afresh where it did, all of
+    /// them where the dress did (compared by value).
+    pub fn show(&mut self, spots: LaneSpots, scale: f32, keep: bool, ui: &'static Ui) {
         let dressed = *self.pen.ui == *ui;
-        if spots.metrics != self.pen.metrics || gpu != self.gpu || !dressed {
+        if spots.metrics != self.pen.metrics || keep != self.keep || !dressed {
             self.strips.clear();
             self.pen.metrics = spots.metrics;
             self.pen.ui = ui;
-            self.gpu = gpu;
+            self.keep = keep;
         }
         self.scale = scale;
         let mut kept = std::mem::take(&mut self.strips).into_iter();
@@ -273,9 +263,9 @@ impl Lanes {
 
     /// A frame of the lanes with `heard` seconds into the track: the tiles
     /// each needs painted, and where it stands, for the GPU or as the
-    /// processor's image of it.
+    /// processor's picture of it.
     pub fn frame(&mut self, heard: f64) {
-        let keep = !self.gpu;
+        let keep = self.keep;
         let frames: Vec<LaneFrame> = self
             .strips
             .iter_mut()
@@ -298,9 +288,7 @@ impl Lanes {
                     .filter(|(was, _)| *was == stand && f.uploads.is_empty() && !f.fresh);
                 let image = kept.unwrap_or_else(|| {
                     let r = if s.is_wave() { radius } else { 0.0 };
-                    let (w, h) = (f.rect.2 as u32, f.rect.3 as u32);
-                    let pixels = composite(s, f, r, self.pen.base());
-                    (stand, image::Handle::from_rgba(w, h, pixels))
+                    (stand, composite(s, f, r, self.pen.base()))
                 });
                 self.images.push(image);
             }
@@ -355,19 +343,17 @@ impl Lanes {
         look::radius::PANEL * self.scale
     }
 
-    /// The lanes' last frame as the processor shows them (without a GPU),
-    /// each over the window's ground in a window of `width` × `height`
-    /// pixels: `0x00RRGGBB` words row by row, for the tests and the
-    /// examples (the GPU's frame, [`Offscreen::show`], is the same).
+    /// The lanes' last frame as the processor makes it from their tiles
+    /// (where they are kept, [`Lanes::show`]), each over the window's ground
+    /// in a window of `width` × `height` pixels: `0x00RRGGBB` words row by
+    /// row, for the tests (the GPU's frame, [`Offscreen::show`], must be the
+    /// same).
     pub fn picture(&self, width: usize, height: usize) -> Vec<u32> {
         let mut out = vec![crate::gui::pixels::pack(self.pen.base()); width * height];
         let accent = crate::gui::pixels::pack(self.head());
-        for ((&(x0, y0, w, h), (_, handle)), head) in
+        for ((&(x0, y0, w, h), (_, pixels)), head) in
             self.places.iter().zip(&self.images).zip(&self.heads)
         {
-            let image::Handle::Rgba { pixels, .. } = handle else {
-                continue;
-            };
             for (i, px) in pixels.as_chunks::<4>().0.iter().enumerate() {
                 let (x, y) = (x0 + i % w, y0 + i / w);
                 if x >= width || y >= height {
@@ -418,7 +404,7 @@ impl Lanes {
             .collect();
         // No lane, but the GPU still holds some: a lane of none lets go of
         // them.
-        if count == 0 && self.gpu && self.shared().held {
+        if count == 0 && !self.keep && self.shared().held {
             lanes.push(lane(0, 0.0));
             places.push(Rectangle::default());
         }
@@ -427,12 +413,7 @@ impl Lanes {
             .zip(&places)
             .map(|(lane, place)| Shader::new(lane).width(place.width).height(place.height))
             .collect();
-        LaneView {
-            lanes: self,
-            shaders,
-            places,
-        }
-        .boxed()
+        LaneView { shaders, places }.boxed()
     }
 }
 
@@ -498,19 +479,17 @@ fn corner_cover(x: usize, y: usize, (w, h): (usize, usize), radius: f32) -> f32 
     (0.5 - d).clamp(0.0, 1.0)
 }
 
-/// The lanes in their part of the screen: on the GPU a shader a lane (one
-/// pipeline, a primitive each), else each lane's image. It takes no
-/// events.
-struct LaneView<'a, M> {
-    lanes: &'a Lanes,
+/// The lanes in their part of the screen: a shader a lane on the GPU (one
+/// pipeline, a primitive each). It takes no events.
+struct LaneView<M> {
     /// Each lane's shader and where it goes in the widget, in points.
     shaders: Vec<Shader<M, gpu::Lane>>,
     places: Vec<Rectangle>,
 }
 
-impl<M> widget::Meta for LaneView<'_, M> {}
+impl<M> widget::Meta for LaneView<M> {}
 
-impl<M> Widget<M, Theme, iced::Renderer> for LaneView<'_, M> {
+impl<M> Widget<M, Theme, iced::Renderer> for LaneView<M> {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
@@ -543,47 +522,9 @@ impl<M> Widget<M, Theme, iced::Renderer> for LaneView<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let gpu = matches!(renderer, iced::Renderer::Primary(_));
-        self.lanes.shared().gpu = Some(gpu);
-        if gpu {
-            for (shader, (layout, tree)) in self.shaders.iter().zip(layout.iter(&tree.children)) {
-                shader.draw(tree, renderer, theme, style, layout, cursor, viewport);
-            }
-            return;
+        for (shader, (layout, tree)) in self.shaders.iter().zip(layout.iter(&tree.children)) {
+            shader.draw(tree, renderer, theme, style, layout, cursor, viewport);
         }
-        let origin = iced::Vector::new(layout.bounds().x, layout.bounds().y);
-        let lanes = self.lanes;
-        for (place, (_, handle)) in self.places.iter().zip(&lanes.images) {
-            let bounds = *place + origin;
-            renderer.draw_image(
-                image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest),
-                bounds,
-                bounds,
-            );
-        }
-        // The playheads over the images (a layer of their own: iced draws
-        // its quads under its images), in the lanes' accent.
-        let [r, g, b] = lanes.head();
-        let accent = iced::Color::from_rgb8(r, g, b);
-        renderer.with_layer(*viewport, |renderer| {
-            for (place, head) in self.places.iter().zip(&lanes.heads) {
-                let Some((x, width)) = *head else {
-                    continue;
-                };
-                let s = lanes.scale;
-                let bounds = Rectangle::new(
-                    iced::Point::new(place.x + x.floor() / s, place.y) + origin,
-                    Size::new(width as f32 / s, place.height),
-                );
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds,
-                        ..renderer::Quad::default()
-                    },
-                    accent,
-                );
-            }
-        });
     }
 }
 

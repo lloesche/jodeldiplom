@@ -62,12 +62,12 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Looks
 
-- **The menus' felt and clay, stages 2 and 3** (2026-11-29; stage 1, plain
-  iced styles, landed in 157c518): one batched plates primitive drawing
-  felt and matte clay from their shapes, lit, with two small felt and clay
-  detail swatches (drawn by the image model with the felt style) for the
-  fibres and the prints; then the karaoke stage's own pieces (the badge,
-  the score, the count-in, Next, the controls' bar). Felt for what holds
+- **The karaoke stage's felt and clay, stage 3** (2026-11-29; the menus'
+  plates, stage 2, are in `gui::widgets::plate`): the karaoke stage's own
+  pieces in the same felt and matte clay (the badge, the score, the
+  count-in, Next, the controls' bar), a felt or clay branch in
+  `stage.wgsl`'s pill with its processor's twin and a new `fx_digest`
+  value; the same swatches. Felt for what holds
   things, clay for what you press, never both in one piece; embroidered
   titles only as whole words baked once (32 px and up), lyrics plain on a
   felt pill over busy pictures. The research, mock-ups and measurements are

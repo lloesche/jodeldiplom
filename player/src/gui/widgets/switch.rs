@@ -54,15 +54,20 @@ pub fn check<'a, Message: 'a>(on: bool, round_: bool) -> Element<'a, Message> {
             .color(look::accent_ink())
             .boxed(),
     };
-    let (fill, edge) = if on {
-        (look::accent(), Color::TRANSPARENT)
-    } else {
-        (Color::TRANSPARENT, look::faint_ink())
-    };
+    // Off, its edge lies on what is under it (a selected row's cream too):
+    // that one's faint ink, read as it is drawn. The switch's track and
+    // knob, and the check's fill, are surfaces of their own, in their own
+    // inks, made with the view (not under a row's).
     container(mark)
         .center_x(Length::Fixed(CHECK))
         .center_y(Length::Fixed(CHECK))
-        .style(move |_| round(fill, edge, corner))
+        .style(move |_| {
+            if on {
+                round(look::accent(), Color::TRANSPARENT, corner)
+            } else {
+                round(Color::TRANSPARENT, look::Tone::Faint.color(), corner)
+            }
+        })
         .boxed()
 }
 

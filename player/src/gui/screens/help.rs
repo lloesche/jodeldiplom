@@ -25,20 +25,11 @@ pub fn view<'a>(state: &State) -> Element<'a, Message> {
         let width = (size.width - 2.0 * space::XXL).clamp(0.0, WIDEST);
         container(lines(&page).width(width)).center_x(Fill).boxed()
     });
-    mouse_area(
-        container(content)
-            .width(Fill)
-            .height(Fill)
-            .padding(Padding {
-                top: measure::TOP,
-                bottom: measure::BOTTOM,
-                ..Padding::ZERO
-            })
-            .style(|_| container::Style {
-                background: Some(Background::Color(look::ground())),
-                ..container::Style::default()
-            }),
-    )
+    mouse_area(widgets::ground(content).padding(Padding {
+        top: measure::TOP,
+        bottom: measure::BOTTOM,
+        ..Padding::ZERO
+    }))
     .on_scroll(Message::Wheel)
     .boxed()
 }

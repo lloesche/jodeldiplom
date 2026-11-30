@@ -13,7 +13,8 @@
 //! ([`super::backdrop::scenes::look`]), every theme's shader over the
 //! backdrop ([`super::backdrop::theme_shader`]) and the backdrop's smooth
 //! read of a texture (a cubic B-spline of its texels,
-//! [`super::backdrop::look`]),
+//! [`super::backdrop::look`]), the menus' plates (their outline, stitches,
+//! profile and light, [`super::widgets::plate::shape`]),
 //! each worked out by the shader's own functions in a
 //! compute pass over the shader as the window composes it, at sample points,
 //! against the processor's; and every pipeline the stage, its light and the
@@ -923,4 +924,129 @@ fn the_backdrop_s_smooth_read_is_a_b_spline_of_its_texels() {
         }
         assert!(near(g[0], want, 1e-2, 0.0), "{s:?}: {} {want}", g[0]);
     }
+}
+
+/// The plates' shapes at points round and across a pill and a soft
+/// square, at scale 1 and 2: the shader's `round_box`, `perimeter`,
+/// `wobble`, `profile`, `dent`, `stitch` and `light` as the processor's
+/// ([`super::widgets::plate::shape`]); and the plates' pipeline made
+/// without a fault.
+#[test]
+fn the_plates_shapes_are_their_reference() {
+    use super::widgets::plate::{gpu as plates, shape};
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let scope = gpu.0.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _made = plates::Pipeline::made(&gpu.0, &gpu.1, wgpu::TextureFormat::Bgra8UnormSrgb);
+    let fault = pollster::block_on(scope.pop());
+    assert!(fault.is_none(), "{fault:?}");
+    let mut samples = Vec::new();
+    for k in 0..300 {
+        let f = k as f32;
+        let scale = if k % 2 == 0 { 1.0 } else { 2.0 };
+        let (half, r) = if k % 3 == 0 {
+            ([60.0 * scale, 17.0 * scale], 17.0 * scale)
+        } else {
+            ([80.0 * scale, 40.0 * scale], 10.0 * scale)
+        };
+        let p = [
+            ((f * 0.377).fract() * 2.4 - 1.2) * half[0],
+            ((f * 0.613).fract() * 2.4 - 1.2) * half[1],
+        ];
+        samples.push([
+            [p[0], p[1], half[0], half[1]],
+            [r, (f * 0.29).fract() * 2.0 * scale, (k % 97) as f32, scale],
+        ]);
+    }
+    // Where atan2 is undefined: a piece's very middle (its wobble) and the
+    // middles of its stitches' corners (their arc length).
+    for scale in [1.0f32, 2.0] {
+        let (half, r) = ([60.0 * scale, 40.0 * scale], 17.0 * scale);
+        let (hh, rr) = (
+            [half[0] - 4.0 * scale, half[1] - 4.0 * scale],
+            r - 4.0 * scale,
+        );
+        let a = [hh[0] - rr, hh[1] - rr];
+        for p in [
+            [0.0, 0.0],
+            [a[0], -a[1]],
+            [a[0], a[1]],
+            [-a[0], a[1]],
+            [-a[0], -a[1]],
+        ] {
+            samples.push([[p[0], p[1], half[0], half[1]], [r, 1.5 * scale, 7.0, scale]]);
+        }
+    }
+    let ins: Vec<[f32; 4]> = samples.iter().flatten().copied().collect();
+    let body = "
+    let a = ins[i * 2u];
+    let b = ins[i * 2u + 1u];
+    let seed = u32(b.z);
+    let d = round_box(a.xy, a.zw, b.x);
+    let per = perimeter(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0));
+    let wob = wobble(a.xy / a.zw, seed, b.y);
+    outs[i * 4u] = vec4<f32>(d, per.x, per.y, wob);
+    outs[i * 4u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), 0.0);
+    outs[i * 4u + 2u] = stitch(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0), wob, b.w);
+    outs[i * 4u + 3u] = vec4<f32>(light(normalize(vec3<f32>(a.x * 0.01, a.y * 0.01, 1.0)), 0.035, 5.0), 0.0, 0.0);";
+    let outs = run(&gpu, plates::shape(), body, &ins, (samples.len(), 4));
+    let mut stitched = 0;
+    for (k, [a, b]) in samples.iter().enumerate() {
+        let what = format!("sample {k}: {a:?} {b:?}");
+        let (p, half, r, scale) = ([a[0], a[1]], [a[2], a[3]], b[0], b[3]);
+        let seed = b[2] as u32;
+        let g = &outs[k * 4..k * 4 + 4];
+        assert!(g.iter().flatten().all(|v| v.is_finite()), "{what}: {g:?}");
+        let d = shape::round_box(p, half, r);
+        let inner = (
+            [half[0] - 4.0 * scale, half[1] - 4.0 * scale],
+            (r - 4.0 * scale).max(1.0),
+        );
+        let per = shape::perimeter(p, inner.0, inner.1);
+        let wob = shape::wobble([p[0] / half[0], p[1] / half[1]], seed, b[1]);
+        let want = [d, per[0], per[1], wob];
+        for c in 0..4 {
+            assert!(
+                near(g[0][c], want[c], 2e-3, 2e-4),
+                "{what}: {:?} {want:?}",
+                g[0]
+            );
+        }
+        let want = [
+            shape::profile(-d, 5.0 * scale, 0.0),
+            shape::profile(-d, 0.0, 6.0 * scale),
+            shape::dent(p, half, shape::h4([seed as i32, 11], 2), scale),
+        ];
+        for c in 0..3 {
+            assert!(
+                near(g[1][c], want[c], 2e-3, 1e-3),
+                "{what}: {:?} {want:?}",
+                g[1]
+            );
+        }
+        let want = shape::stitch(p, inner.0, inner.1, wob, scale);
+        for c in 0..4 {
+            assert!(
+                near(g[2][c], want[c], 5e-3, 2e-3),
+                "{what}: {:?} {want:?}",
+                g[2]
+            );
+        }
+        stitched += usize::from(want[0] > 0.5);
+        let n = {
+            let v = [p[0] * 0.01, p[1] * 0.01, 1.0];
+            let l = (v[0] * v[0] + v[1] * v[1] + 1.0f32).sqrt();
+            v.map(|c| c / l)
+        };
+        let want = shape::light(n, 0.035, 5.0);
+        for c in 0..2 {
+            assert!(
+                near(g[3][c], want[c], 1e-4, 1e-4),
+                "{what}: {:?} {want:?}",
+                g[3]
+            );
+        }
+    }
+    assert!(stitched > 3, "{stitched} samples on a stitch");
 }

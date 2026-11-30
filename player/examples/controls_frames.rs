@@ -1,7 +1,6 @@
 //! Frames of Karaoke mode as the window draws it ([`Gui::view`] with
 //! iced's headless renderer: the stage over the cover's ground on the GPU,
-//! the controls' bar in the window's own widgets over it; without a GPU,
-//! `ICED_TEST_BACKEND=vello-cpu`, the lines as text), to look at Next's
+//! the controls' bar in the window's own widgets over it), to look at Next's
 //! button and the controls' bar: the mode just entered
 //! (Next alone), a song being sung (its lane, its progress along the
 //! bottom) and a song's result (the diploma, Next beside it), each with
@@ -252,7 +251,7 @@ fn main() {
         .map(|name| jodeldiplom::theme::Theme::named(name).expect("a theme"));
     let size = Size::new(w / scale, h / scale);
     let dir = jodel_testkit::TempDir::new("controls");
-    let mut headless = Headless::new();
+    let mut headless = Headless::new().expect("a GPU");
     println!("drawn by {}", headless.name());
     let id = window::Id::unique();
     let event = |e| Message::Event(iced::Event::Window(e), id);

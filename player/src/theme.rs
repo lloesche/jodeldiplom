@@ -253,16 +253,25 @@ pub struct Ui {
     /// Panels: the list pane, the bottom bar.
     pub panel: Color,
     /// Raised on a panel: cards, menus, the palette overlay, a hovered
-    /// row, a secondary button.
+    /// row, the shown tab's patch.
     pub raised: Color,
-    /// The selected row.
+    /// The selected row: light felt.
     pub selection: Color,
+    /// Text on the selected row.
+    pub selection_ink: Color,
     /// The thread: the edges that remain, a track's groove.
     pub thread: Color,
     /// The accent's thread: the ring round the focused control.
     pub accent_thread: Color,
-    /// The accent: what is active (in felt), what to take (in clay).
+    /// The thread the felt is sewn with: the running stitches round the
+    /// panels and the felt buttons.
+    pub stitch: Color,
+    /// The accent: what is active, the clay of the button to take.
     pub accent: Color,
+    /// The muted clay of the other buttons (secondary ones, chips).
+    pub clay: Color,
+    /// Text on the muted clay.
+    pub clay_ink: Color,
     /// The track's thumb: pale clay.
     pub thumb: Color,
     /// Text on the accent.
@@ -280,19 +289,23 @@ pub struct Ui {
 impl Ui {
     /// As made: navy felt, cream ink, the accent's yellow as clay.
     pub const PLAIN: Ui = Ui {
-        ground: Color::from_rgb8(0x14, 0x15, 0x21),
-        panel: Color::from_rgb8(0x1d, 0x1f, 0x30),
-        raised: Color::from_rgb8(0x27, 0x2a, 0x40),
-        selection: Color::from_rgb8(0x34, 0x38, 0x55),
-        thread: Color::from_rgb8(0x35, 0x39, 0x55),
+        ground: Color::from_rgb8(0x24, 0x27, 0x3d),
+        panel: Color::from_rgb8(0x38, 0x3c, 0x58),
+        raised: Color::from_rgb8(0x46, 0x4b, 0x6c),
+        selection: Color::from_rgb8(0xf1, 0xe2, 0xc2),
+        selection_ink: Color::from_rgb8(0x2a, 0x25, 0x3a),
+        thread: Color::from_rgb8(0x1c, 0x1e, 0x30),
         accent_thread: Color::from_rgb8(0xff, 0xe7, 0x8a),
-        accent: Color::from_rgb8(0xf6, 0xcf, 0x3f),
-        thumb: Color::from_rgb8(0xf3, 0xea, 0xd2),
-        accent_ink: Color::from_rgb8(0x2b, 0x1f, 0x08),
-        ink: Color::from_rgb8(0xf1, 0xec, 0xe0),
-        dim_ink: Color::from_rgb8(0xa9, 0xa8, 0xc0),
-        faint_ink: Color::from_rgb8(0x76, 0x77, 0x93),
-        glow: Color::from_rgb8(0xff, 0xd8, 0x4a),
+        stitch: Color::from_rgb8(0xd9, 0xcf, 0xb6),
+        accent: Color::from_rgb8(0xf2, 0xc4, 0x3c),
+        clay: Color::from_rgb8(0xcf, 0xc6, 0xb4),
+        clay_ink: Color::from_rgb8(0x2a, 0x25, 0x3a),
+        thumb: Color::from_rgb8(0xf6, 0xf0, 0xe4),
+        accent_ink: Color::from_rgb8(0x3d, 0x2a, 0x0c),
+        ink: Color::from_rgb8(0xf4, 0xec, 0xdc),
+        dim_ink: Color::from_rgb8(0xbd, 0xbc, 0xd3),
+        faint_ink: Color::from_rgb8(0x9a, 0x9b, 0xb5),
+        glow: Color::from_rgb8(0xff, 0xd8, 0x70),
     };
 }
 
@@ -643,8 +656,12 @@ mod tests {
     /// ink at least 7 from every felt it lies on, the dim ink 4.5, the
     /// faint ink 3 on a panel and on raised felt (a disabled button's
     /// words), the accent's ink 7 on the accent and the
-    /// accent 4.5 on a panel; the felts step up from the ground to the
-    /// selected row.
+    /// accent 4.5 on a panel; on the selected row's light felt, as a row
+    /// draws on it, the tones it reads its ink 7, its dim ink 4.5, its
+    /// faint ink and every status colour 3; the felts step up from the
+    /// ground to the selected row. (Under the pointer a row lies on the
+    /// raised felt, or on a card a step into its shade: the inks are
+    /// checked on both with the others.)
     #[test]
     fn every_themes_menus_are_legible() {
         fn luminance(c: Color) -> f32 {
@@ -663,7 +680,9 @@ mod tests {
         };
         for t in THEMES {
             let u = t.ui;
-            for felt in [u.ground, u.panel, u.raised, u.selection] {
+            // The felts, and a row under the pointer on a card.
+            let hovered = crate::gui::look::lit(u.raised, -crate::gui::look::HOVER_SHADE);
+            for felt in [u.ground, u.panel, u.raised, hovered] {
                 assert!(contrast(u.ink, felt) >= 7.0, "{}: ink", t.name);
                 assert!(contrast(u.dim_ink, felt) >= 4.5, "{}: dim ink", t.name);
             }
@@ -671,11 +690,37 @@ mod tests {
             for felt in [u.panel, u.raised] {
                 assert!(contrast(u.faint_ink, felt) >= 3.0, "{}: faint", t.name);
             }
+            // The selected row's light felt takes its own ink, its dim ink a
+            // third of the way to the felt.
+            assert!(contrast(u.selection_ink, u.selection) >= 7.0, "{}", t.name);
+            let dim = crate::gui::style::mix(u.selection_ink, u.selection, 0.3);
+            assert!(contrast(dim, u.selection) >= 4.5, "{}: selection", t.name);
             assert!(contrast(u.accent_ink, u.accent) >= 7.0, "{}", t.name);
+            assert!(contrast(u.clay_ink, u.clay) >= 7.0, "{}: clay", t.name);
             assert!(contrast(u.accent, u.panel) >= 4.5, "{}: accent", t.name);
             let steps = [u.ground, u.panel, u.raised, u.selection].map(luminance);
             assert!(steps.is_sorted(), "{}: {steps:?}", t.name);
+            crate::gui::look::wear(t);
+            crate::gui::look::on_selection(1.0, || {
+                use crate::gui::look::Tone;
+                let tones = [
+                    (Tone::Ink, 7.0),
+                    (Tone::Dim, 4.5),
+                    (Tone::Faint, 3.0),
+                    (Tone::Accent, 3.0),
+                    (Tone::Good, 3.0),
+                    (Tone::Warn, 3.0),
+                    (Tone::Fail, 3.0),
+                    (Tone::Folder, 3.0),
+                    (Tone::Source, 3.0),
+                ];
+                for (tone, least) in tones {
+                    let c = contrast(tone.color(), u.selection);
+                    assert!(c >= least, "{}: {tone:?} {c:.2} on the selection", t.name);
+                }
+            });
         }
+        crate::gui::look::wear(&CLASSIC);
     }
 
     /// Every atom's patch in every theme is within its parameters' ranges

@@ -5,7 +5,7 @@ M4A/MP4), and for AAC-LC (in M4A/MP4), MP3 (MP2, MP1) and Ogg Vorbis, on top of
 [`jodel-playback`](../playback) and [`jodel-output`](../output): output
 through the system's mixer, beside every other application (a call's
 screen share hears it), a plain file browser instead of a library database, in
-a window: `jodeldiplom` (iced on wgpu, its CPU renderer without a GPU:
+a window: `jodeldiplom` (iced on wgpu; it needs a GPU:
 see [The window](#the-window); on macOS the app
 `Jodeldiplom.app`). A Windows release build opens no console window;
 started from a terminal, it attaches to that one, so `--help`, `--diag`,
@@ -1729,8 +1729,8 @@ ranges, units and meanings from the pass) and under each its driver
 passes to add, by family. Under the picture what the guards measure:
 the most flashes in a second lately, the lyrics' contrast, the stack's
 cost against the budget (and what it dropped), the frame's exposure and
-the strength the look draws at to keep it. Copy puts the stack on
-the clipboard as JSON; Keep writes it to `looks` in the data folder as a
+the strength the look draws at to keep it. Keep writes the stack to
+`looks` in the data folder as a
 preset of your own. As built (`del`, beside Keep, lit only when it would
 change something) puts the stack back: a built-in preset edited loses
 its edits; one of your own is deleted (from the list and the data
@@ -1747,7 +1747,6 @@ first.
 | `[` `]` | the stack's pass before, after |
 | `,` `.` | move the pass earlier, later |
 | `backspace` | take the pass out |
-| `C` | copy the stack as JSON |
 | `K` | keep the stack as a preset of your own |
 | `del` | the preset as built (one of your own deleted: its built-in one again) |
 
@@ -1811,8 +1810,11 @@ input and while something moves smoothly, 60 a second on the Shader tab,
 rest; while background GPU work runs, what moves by itself outside the
 game (Karaoke mode, the Transition tab while music plays, a lane following
 the playhead) at 30 a second (`gui::paint::cap`); the player's threads
-wake it. Without a GPU (or with `JODELDIPLOM_SOFTWARE=1` set) iced draws
-on the processor. Karaoke mode makes it fullscreen.
+wake it. The menus' felt and clay are drawn on the GPU
+(`gui::widgets::plate`: one primitive a widget, one instanced draw of one
+pipeline over two small swatches of wool and clay, `docs/look.md`): the
+player needs a GPU, and without one it says so and does not start.
+Karaoke mode makes it fullscreen.
 
 Every screen but Karaoke mode is drawn in iced's own widgets
 (`gui::screens`, what shows chosen there; `gui::pacer` around it all ticks

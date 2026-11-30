@@ -72,8 +72,9 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
     } else {
         widgets::tag("as found", look::dim_ink())
     };
-    let undo = button::icon(Icon::Undo).id("lyrics-undo");
-    let redo = button::icon(Icon::Redo).id("lyrics-redo");
+    // The header's buttons are small: its row is the screen's header.
+    let undo = button::icon(Icon::Undo).small().id("lyrics-undo");
+    let redo = button::icon(Icon::Redo).small().id("lyrics-redo");
     let undo = if editor.undo {
         undo.on_press(op(Op::LyricsUndo))
     } else {
@@ -105,11 +106,13 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
             .push(line(ASK, size::LABEL, look::WARN))
             .push(
                 widgets::primary(REVERT)
+                    .small()
                     .on_press(edit(LyricsEdit::Revert))
                     .into(),
             )
             .push(
                 widgets::ghost("Keep them")
+                    .small()
                     .key(key(Op::Back))
                     .on_press(edit(LyricsEdit::AskRevert(false)))
                     .into(),
@@ -117,6 +120,7 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
     } else {
         bar = bar.push(
             widgets::secondary(REVERT)
+                .small()
                 .leading(Icon::Retry)
                 .on_press(edit(LyricsEdit::AskRevert(true)))
                 .into(),
@@ -124,6 +128,7 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
     }
     bar.push(
         widgets::primary(DONE)
+            .small()
             .key(key(Op::Back))
             .on_press(edit(LyricsEdit::Close))
             .into(),

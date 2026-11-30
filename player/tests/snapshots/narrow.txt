@@ -4,7 +4,6 @@
 [row] ..  up
 [row] ▸ Bonus/
 [row] ♪ Opening  [chip] FLAC 44.1  3:00
-[row selected playing] ▶ Morning Light  [chip] FLAC 44.1  3:37
 [summary] ▶ Morning Light — The Ramps
 [status] ○ PCM
 [route] file 44.1 → USB Audio DAC

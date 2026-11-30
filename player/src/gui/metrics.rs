@@ -14,16 +14,44 @@
 
 use iced::{Point, Rectangle, Size};
 
-use super::look::space;
+use super::look::{self, space};
+use super::widgets::track;
 use crate::core::{Fit, Screen, Side, State};
 
-/// The tabs' header along the window's top.
-pub const HEADER: f32 = 36.0;
-/// The tabs' segmented control in it.
-pub const TABS: f32 = 28.0;
+/// The window's height under which the tabs' header and the bottom bar
+/// take compact controls (chips' height), so a short window keeps room
+/// for its panes.
+pub const COMPACT: f32 = 560.0;
+
+/// Whether a window `height` points high has the compact header and bar.
+pub fn compact(height: f32) -> bool {
+    height < COMPACT
+}
+
+/// The tabs' height in a window `height` points high.
+pub fn tabs(height: f32) -> f32 {
+    if compact(height) {
+        look::height::CHIP
+    } else {
+        look::height::TABS
+    }
+}
+
+/// The tabs' header along the window's top: the tabs and room round them.
+pub fn header(height: f32) -> f32 {
+    tabs(height) + 2.0 * space::S
+}
+
 /// The bottom bar's band under its spectrum: the seek bar's line and the
-/// buttons.
-pub const BAND: f32 = 60.0;
+/// buttons, and room round them.
+pub fn band(height: f32) -> f32 {
+    let controls = if compact(height) {
+        look::height::SMALL_CONTROL
+    } else {
+        look::height::CONTROL
+    };
+    track::REACH + controls + space::M
+}
 /// The 1 px edge over the bottom bar.
 pub const EDGE: f32 = 1.0;
 /// Round the panes, at the window's sides and over the bottom bar.
@@ -96,7 +124,8 @@ pub fn main(size: Size, side: Side) -> Main {
     let strip = spectrum(h);
     let spectrum = if wide { 0.0 } else { strip };
     let voice_h = if side == Side::Karaoke { strip } else { 0.0 };
-    let bar_h = spectrum + EDGE + BAND;
+    let (header, band) = (header(h), band(h));
+    let bar_h = spectrum + EDGE + band;
     let bar = Rectangle::new(Point::new(0.0, h - bar_h), Size::new(w, bar_h));
     let rw = if wide { 0.0 } else { right_width(w) };
     let inner = (w - 2.0 * MARGIN).max(0.0);
@@ -106,15 +135,15 @@ pub fn main(size: Size, side: Side) -> Main {
         inner
     };
     let voice_room = if voice_h > 0.0 { voice_h + MARGIN } else { 0.0 };
-    let top = (h - HEADER - MARGIN - bar_h - voice_room).max(0.0);
+    let top = (h - header - MARGIN - bar_h - voice_room).max(0.0);
     let summary_room = SUMMARY + MARGIN;
     let summary = !wide && rw == 0.0 && top >= SUMMARY_ROOM;
     let pane_h = if summary { top - summary_room } else { top };
-    let pane = Rectangle::new(Point::new(MARGIN, HEADER), Size::new(pane_w, pane_h));
-    let below = HEADER + pane_h + MARGIN;
+    let pane = Rectangle::new(Point::new(MARGIN, header), Size::new(pane_w, pane_h));
+    let below = header + pane_h + MARGIN;
     let right = (rw > 0.0).then(|| {
         Rectangle::new(
-            Point::new(MARGIN + pane_w + GAP, HEADER),
+            Point::new(MARGIN + pane_w + GAP, header),
             Size::new(rw, pane_h),
         )
     });
@@ -123,7 +152,7 @@ pub fn main(size: Size, side: Side) -> Main {
         (side >= LEAST_COVER).then(|| Rectangle::new(r.position(), Size::new(r.width, side)))
     });
     Main {
-        header: Rectangle::new(Point::ORIGIN, Size::new(w, HEADER)),
+        header: Rectangle::new(Point::ORIGIN, Size::new(w, header)),
         pane,
         right,
         cover,
@@ -140,7 +169,7 @@ pub fn main(size: Size, side: Side) -> Main {
 /// out whole (the settings, the keys) in a window `height` points high:
 /// the bar there has no spectrum.
 pub fn page(height: f32) -> f32 {
-    (height - EDGE - BAND).max(0.0)
+    (height - EDGE - band(height)).max(0.0)
 }
 
 /// What a window of `size` does to the keys and the pointer, for the
@@ -187,7 +216,7 @@ mod tests {
         assert!(phone.right.is_none() && phone.summary.is_some());
         for m in [wide, narrow, phone] {
             let pane = m.pane;
-            assert_eq!(pane.y, HEADER);
+            assert_eq!(pane.y, m.header.height);
             let foot = m.summary.map_or(pane.y + pane.height, |s| s.y + s.height);
             assert_eq!(foot + MARGIN, m.bar.y, "{m:?}");
             if let Some(r) = m.right {
@@ -195,6 +224,19 @@ mod tests {
                 assert_eq!(r.x + r.width + MARGIN, m.bar.width);
             }
         }
+    }
+
+    /// A window under [`COMPACT`] points high takes the chips' height for
+    /// its tabs and its bottom bar's buttons, so its panes keep their room;
+    /// a taller one has them at the pictures' size.
+    #[test]
+    fn a_short_window_takes_compact_tabs_and_bar() {
+        let short = main(Size::new(480.0, 300.0), Side::Browser);
+        let tall = main(Size::new(1280.0, 800.0), Side::Browser);
+        assert_eq!(short.header.height, look::height::CHIP + 2.0 * space::S);
+        assert_eq!(tall.header.height, look::height::TABS + 2.0 * space::S);
+        assert!(band(300.0) < band(800.0));
+        assert!(short.pane.height > 0.0);
     }
 
     /// A tab of its own has the whole width and no spectrum; the Karaoke

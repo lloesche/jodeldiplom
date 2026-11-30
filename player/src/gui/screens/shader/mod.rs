@@ -21,7 +21,7 @@ use jodel_looks::{guard, Family};
 use super::list;
 use crate::core::shader_tab::{self, KnobRef, Part, Search, ShaderAction};
 use crate::core::{Action, State};
-use crate::gui::look::{self, size, space};
+use crate::gui::look::{self, size, space, Tone};
 use crate::gui::pointer::Grab;
 use crate::gui::stage_view::StageView;
 use crate::gui::widgets;
@@ -118,11 +118,7 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
         let selected = k == state.shader.preset;
         let line = text(l.title().to_owned())
             .size(size::BODY)
-            .color(if selected {
-                look::ink()
-            } else {
-                look::dim_ink()
-            })
+            .style(if selected { Tone::Ink } else { Tone::Dim }.text())
             .wrapping(text::Wrapping::None)
             .width(Fill);
         let r = widgets::list_row(
@@ -140,12 +136,12 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
             .font(look::font::label())
             .color(look::ink()),
         text(search).size(size::LABEL).color(look::dim_ink()),
-        widgets::card(
+        widgets::panel(
             scrollable(list.padding(Padding::from([space::XS, 0.0])))
                 .id(PRESETS)
                 .height(Fill),
         )
-        .padding(space::XS)
+        .padding(widgets::panel::ROWS_INSET)
         .width(Fill)
         .height(Fill),
     ]
@@ -162,7 +158,7 @@ fn stack_view<'a>(state: &State) -> Element<'a, Message> {
         let known = jodel_looks::passes::named(&l.pass).is_some();
         let name = text(l.pass.clone())
             .size(size::BODY)
-            .color(if known { look::ink() } else { look::FAIL })
+            .style(if known { Tone::Ink } else { Tone::Fail }.text())
             .width(Fill);
         let button = |label: &'static str, a: ShaderAction| {
             Element::from(widgets::ghost(label).small().on_press(act(a)))
@@ -183,7 +179,9 @@ fn stack_view<'a>(state: &State) -> Element<'a, Message> {
     }
     column![
         widgets::title(look.title().to_owned(), size::TITLE, look::ink()),
-        widgets::card(passes).padding(space::XS).width(Fill),
+        widgets::panel(passes)
+            .padding(widgets::panel::ROWS_INSET)
+            .width(Fill),
         scrollable(knobs(state)).id("shader-knobs").height(Fill),
         caption("ADD A PASS".to_owned()),
         widgets::card(scrollable(adds()).id("shader-add").height(160.0))
@@ -367,11 +365,6 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
         .size(size::LABEL)
         .color(ok(r.strength >= 1.0)),
         Space::new().width(Fill),
-        Element::from(
-            widgets::secondary("Copy JSON")
-                .key("C")
-                .on_press(act(ShaderAction::Copy))
-        ),
         Element::from(revert),
         Element::from(
             widgets::primary("Keep")
@@ -392,13 +385,7 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
         .color(look::WARN)
         .boxed()
     };
-    let shown: Element<'a, Message> = if stage.gpu() {
-        stage.view()
-    } else {
-        container(text(super::karaoke::mode::NO_STAGE).color(look::dim_ink()))
-            .center(Fill)
-            .boxed()
-    };
+    let shown = stage.view();
     column![
         container(shown).width(Fill).height(Fill).clip(true),
         readout,

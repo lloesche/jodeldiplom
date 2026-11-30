@@ -5,9 +5,10 @@
 //! spectrum ([`super::plot`]).
 //!
 //! What fits is decided here, on the bar's width in points and the
-//! measures the window draws it with ([`measure`]): the stems by name,
-//! by initial or not at all, so the message keeps its room; the settings
-//! and the help with their names or as icons alone.
+//! measures the window draws it with ([`measure`], full size or, in a
+//! short window, small: [`crate::gui::metrics::compact`]): the stems by
+//! name, by initial or not at all, so the message keeps its room; the
+//! settings and the help with their names or as icons alone.
 
 use std::fmt;
 
@@ -17,21 +18,38 @@ use crate::core::{Gpu, Level, Screen, State};
 use jodel_playback::stems::LANES;
 use jodel_playback::PlayState;
 
-/// The bar's measures, in points, as the window draws it: what fits is
-/// decided on them.
+/// The bar's measures, in points, as the window draws it (the look's
+/// sizes, [`crate::gui::look`]): what fits is decided on them.
 pub mod measure {
-    /// A button with an icon alone, and the gap after it.
-    pub const ICON: f32 = 38.0;
-    /// A letter of a label, on average.
-    pub const LETTER: f32 = 7.5;
+    use crate::gui::look::{height, size, space};
+
+    /// A button with an icon alone, and the gap after it (`small`: a small
+    /// one's).
+    pub fn icon(small: bool) -> f32 {
+        if small {
+            height::SMALL_CONTROL + space::XS
+        } else {
+            height::CONTROL + space::XS
+        }
+    }
+    /// A letter of a button's label, on average (`small`: a small one's).
+    pub fn letter(small: bool) -> f32 {
+        if small {
+            size::SMALL_BUTTON * 0.5
+        } else {
+            size::BUTTON * 0.5
+        }
+    }
+    /// A letter of a chip's label, on average.
+    pub const CHIP_LETTER: f32 = size::SMALL_BUTTON * 0.5;
     /// A labelled button's icon, padding and gap, beside its letters.
-    pub const LABELLED: f32 = 52.0;
+    pub const LABELLED: f32 = height::BUTTON_ICON + 2.0 * space::L + space::S + space::XS;
     /// A stem's chip's padding and the gap after it, beside its letters.
-    pub const CHIP: f32 = 24.0;
+    pub const CHIP: f32 = 2.0 * space::M + space::XS;
     /// The least room the message keeps.
     pub const MESSAGE: f32 = 128.0;
     /// The narrowest bar whose settings and help show their names.
-    pub const NAMED: f32 = 560.0;
+    pub const NAMED: f32 = 760.0;
 }
 
 /// A button on the bar.
@@ -43,6 +61,8 @@ pub struct Press {
     pub label: String,
     /// Its stem is switched off (a stem's switch).
     pub off: bool,
+    /// What it opens is the screen shown (the settings, the help).
+    pub shown: bool,
 }
 
 impl Press {
@@ -51,6 +71,7 @@ impl Press {
             op,
             label: label.into(),
             off: false,
+            shown: false,
         }
     }
 }
@@ -118,6 +139,9 @@ pub struct Bar {
     pub ends: Vec<Press>,
     /// Whether the settings and the help show their names.
     pub named_ends: bool,
+    /// Its buttons are small (a short window's:
+    /// [`crate::gui::metrics::compact`]).
+    pub small: bool,
     /// The message, the preview's line or the play state with the hints.
     pub message: String,
     /// Its colour.
@@ -125,8 +149,9 @@ pub struct Bar {
 }
 
 impl Bar {
-    /// The bar for `state`, `width` points wide.
-    pub fn of(state: &State, width: f32) -> Bar {
+    /// The bar for `state`, `width` points wide, its buttons `small` (a
+    /// short window's: the window says, [`crate::gui::metrics::compact`]).
+    pub fn of(state: &State, width: f32, small: bool) -> Bar {
         let play = match state.playing.state {
             PlayState::Playing => "pause",
             _ => "play",
@@ -139,17 +164,23 @@ impl Bar {
         ];
         let named_ends = width >= measure::NAMED;
         let ends = vec![
-            Press::new(Op::Settings, "Settings"),
-            Press::new(Op::Help, "Help"),
+            Press {
+                shown: state.screen == Screen::Settings,
+                ..Press::new(Op::Settings, "Settings")
+            },
+            Press {
+                shown: state.screen == Screen::Help,
+                ..Press::new(Op::Help, "Help")
+            },
         ];
         let ends_w: f32 = if named_ends {
             ends.iter()
-                .map(|p| letters(&p.label) + measure::LABELLED)
+                .map(|p| letters(&p.label, small) + measure::LABELLED)
                 .sum()
         } else {
-            ends.len() as f32 * measure::ICON
+            ends.len() as f32 * measure::icon(small)
         };
-        let room = width - transport.len() as f32 * measure::ICON - ends_w;
+        let room = width - transport.len() as f32 * measure::icon(small) - ends_w;
         let stems = stems(state, room);
         let (message, tone) = message(state);
         Bar {
@@ -158,15 +189,16 @@ impl Bar {
             stems,
             ends,
             named_ends,
+            small,
             message,
             tone,
         }
     }
 }
 
-/// `text`'s width in letters of [`measure::LETTER`].
-fn letters(text: &str) -> f32 {
-    text.chars().count() as f32 * measure::LETTER
+/// `text`'s width in letters of a button's ([`measure::letter`]).
+fn letters(text: &str, small: bool) -> f32 {
+    text.chars().count() as f32 * measure::letter(small)
 }
 
 /// The stems' switches, with a GPU, where they leave the message its room
@@ -191,6 +223,7 @@ fn stems(state: &State, room: f32) -> Vec<Press> {
                         op: Op::for_stem(stem),
                         label,
                         off: crate::core::stems::is_off(state, stem),
+                        shown: false,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -198,7 +231,7 @@ fn stems(state: &State, room: f32) -> Vec<Press> {
         .find(|stems| {
             let w: f32 = stems
                 .iter()
-                .map(|p| letters(&p.label) + measure::CHIP)
+                .map(|p| p.label.chars().count() as f32 * measure::CHIP_LETTER + measure::CHIP)
                 .sum();
             w + measure::MESSAGE <= room
         })

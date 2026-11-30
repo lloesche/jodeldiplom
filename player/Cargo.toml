@@ -22,10 +22,12 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 ab_glyph = "0.2.32"
 # The window: iced's development version, pinned to a commit on the same
 # wgpu as ours (30), so the app has one GPU stack. Its wgpu renderer
-# without wgpu's own backends (ours, below, pick them), its CPU renderer
-# where there is no GPU, its canvas (the faders and meters), smol for its
-# timers.
-iced = { git = "https://github.com/iced-rs/iced.git", rev = "98bd48fe011efc0ec5819fee0fa7673a7169ff11", default-features = false, features = ["wgpu-bare", "vello-cpu", "advanced", "canvas", "smol", "image-without-codecs", "x11", "wayland", "wayland-dlopen", "wayland-decorations", "linux-theme-detection"] }
+# without wgpu's own backends (ours, below, pick them): the player needs a
+# GPU; its canvas (the faders and meters), smol for its timers.
+iced = { git = "https://github.com/iced-rs/iced.git", rev = "98bd48fe011efc0ec5819fee0fa7673a7169ff11", default-features = false, features = ["wgpu-bare", "advanced", "canvas", "smol", "image-without-codecs", "x11", "wayland", "wayland-dlopen", "wayland-decorations", "linux-theme-detection"] }
+# The menus' felt and clay: iced's GPU renderer drawn into directly (its
+# primitives), at the same revision as iced, none of its own features.
+iced_wgpu = { git = "https://github.com/iced-rs/iced.git", rev = "98bd48fe011efc0ec5819fee0fa7673a7169ff11", default-features = false }
 # The lanes and Karaoke mode on the GPU, in iced's shader widget; the
 # same wgpu as jodel-gpu.
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "wgsl"] }

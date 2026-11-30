@@ -33,7 +33,7 @@ use iced::{
 use crate::core::karaoke::HEARD_WARNING;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::Action;
-use crate::gui::look::{self, radius, size, space};
+use crate::gui::look::{self, height, radius, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::widgets::{self, choices, Icon};
 use crate::gui::window::Message;
@@ -119,26 +119,31 @@ pub fn view<'a>(
         column![controls, known].spacing(space::M).boxed()
     };
     let head: Element<'a, Message> = if beside || cover.width <= 0.0 {
-        head(tab)
+        head(tab, wide)
     } else {
         row![
             Space::new()
                 .width(cover.x + cover.width + space::XL - pad)
                 .height(cover.height),
-            head(tab)
+            head(tab, wide)
         ]
         .boxed()
     };
-    let content = container(column![head, body].spacing(space::L))
-        .padding(Padding {
-            top,
-            right: pad,
-            bottom: PAD + KEYS,
-            left,
-        })
-        .width(Fill)
-        .height(Fill)
-        .clip(true);
+    // Cut where the keys' line begins: a short pane shows what fits.
+    let content = container(
+        container(column![head, body].spacing(space::L))
+            .width(Fill)
+            .height(Fill)
+            .clip(true),
+    )
+    .padding(Padding {
+        top,
+        right: pad,
+        bottom: PAD + KEYS,
+        left,
+    })
+    .width(Fill)
+    .height(Fill);
     let foot = container(hints(&tab.keys))
         .padding(Padding {
             left: PAD,
@@ -184,31 +189,39 @@ pub(in crate::gui::screens) fn placeholder<'a>(width: f32, height: f32) -> Eleme
 
 /// The song: its title, its artist (and key), and the button into the
 /// mode, disabled with why beside it as its hint while the song cannot be
-/// sung (its key still says why on the status line).
-fn head<'a>(tab: &Tab) -> Element<'a, Message> {
-    let enter = match tab.enter.why {
+/// sung (its key still says why on the status line); `level`: the buttons
+/// level with the title, at its right (a wide pane, so the controls under
+/// them keep their room).
+fn head<'a>(tab: &Tab, level: bool) -> Element<'a, Message> {
+    let mut enter = match tab.enter.why {
         None => {
             widgets::primary(ENTER).on_press(Message::OpShifted(tab.enter.op, tab.enter.shifted))
         }
         Some(_) => widgets::secondary(ENTER),
     }
-    .leading(Icon::Play)
-    .key(keymap::hint(Context::Karaoke, tab.enter.op));
-    let edit = match tab.edit {
+    .leading(Icon::Play);
+    let mut edit = match tab.edit {
         true => widgets::secondary(EDIT),
         false => widgets::ghost(EDIT),
     }
     .leading(Icon::Lyrics)
-    .key(keymap::hint(Context::Karaoke, Op::LyricsEditor))
     .on_press(Message::Act(Action::Op(Op::LyricsEditor)));
+    // Their keys on them where there is room (the line of keys at the
+    // pane's foot names them too).
+    if level {
+        enter = enter.key(keymap::hint(Context::Karaoke, tab.enter.op));
+        edit = edit.key(keymap::hint(Context::Karaoke, Op::LyricsEditor));
+    }
     let mut button = Row::<Element<'a, Message>>::new()
         .spacing(space::M)
         .align_y(Alignment::Center)
         .push(enter.into())
         .push(edit.into());
-    if let Some(why) = &tab.enter.why {
-        button = button.push(dim(why.clone(), look::dim_ink()));
-    }
+    let why = tab
+        .enter
+        .why
+        .as_ref()
+        .map(|why| dim(why.clone(), look::dim_ink()));
     let mut lines = Column::<Element<'a, Message>>::new()
         .spacing(space::XS)
         .push(widgets::title(tab.title.clone(), size::TITLE, look::ink()));
@@ -223,7 +236,22 @@ fn head<'a>(tab: &Tab) -> Element<'a, Message> {
                 .boxed(),
         );
     }
-    column![lines, button].spacing(space::M).boxed()
+    // Why the mode cannot be entered: under the title where the buttons
+    // are level with it, else beside them.
+    if level {
+        if let Some(why) = why {
+            lines = lines.push(why);
+        }
+        row![lines.width(Fill), button]
+            .spacing(space::L)
+            .align_y(Alignment::Center)
+            .boxed()
+    } else {
+        if let Some(why) = why {
+            button = button.push(why);
+        }
+        column![lines, button.wrap()].spacing(space::M).boxed()
+    }
 }
 
 /// A name in the names' column, `tone`d.
@@ -322,7 +350,7 @@ fn sync_row<'a>(from: &str) -> Element<'a, Message> {
             .width(Fill),
     ]
     .spacing(space::M)
-    .height(ROW)
+    .height(height::SMALL_CONTROL + space::XS)
     .align_y(Alignment::Center)
     .boxed()
 }
@@ -352,7 +380,7 @@ fn switches<'a>(switches: &[Switch]) -> Element<'a, Message> {
                 .width(Fill),
         ]
         .spacing(space::M)
-        .padding(Padding::from([space::XS, 0.0]))
+        .padding(Padding::from([1.0, 0.0]))
         .align_y(Alignment::Center)
         .boxed()
     });

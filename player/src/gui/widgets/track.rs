@@ -19,7 +19,7 @@ use iced::{
     Widget as _,
 };
 
-use super::plate::Plate;
+use super::plate::{self, Clay, Felt};
 use crate::gui::look::{self, height, radius};
 
 /// The height that takes the pointer, in points: more than the line, so
@@ -27,7 +27,7 @@ use crate::gui::look::{self, height, radius};
 pub const REACH: f32 = 16.0;
 
 /// The thumb's diameter, in points.
-const THUMB: f32 = 14.0;
+const THUMB: f32 = 18.0;
 
 /// A track at `share` (0 to 1) of its width.
 pub fn track<'a, Message>(share: f64) -> Track<'a, Message> {
@@ -188,20 +188,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         let y = bounds.center_y() - line / 2.0;
         let shown = |c: Color| look::alpha(c, c.a * self.opacity);
         let span = |x: f32, width: f32| Rectangle::new(Point::new(x, y), Size::new(width, line));
-        Plate::felt(
+        let mut pieces = vec![Felt::new(
             span(bounds.x, bounds.width),
             radius::PILL,
             shown(look::thread()),
         )
-        .draw(renderer);
+        .height(-0.5)
+        .piece()];
         let head = bounds.x + bounds.width * self.share;
         if self.share > 0.0 {
-            Plate::felt(
-                span(bounds.x, head - bounds.x),
-                radius::PILL,
-                shown(look::accent()),
-            )
-            .draw(renderer);
+            pieces.push(
+                Felt::new(
+                    span(bounds.x, head - bounds.x),
+                    radius::PILL,
+                    shown(look::accent()),
+                )
+                .height(0.2)
+                .piece(),
+            );
         }
         if thumb > 0.0 {
             let d = THUMB * (0.5 + 0.5 * thumb);
@@ -209,14 +213,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
                 Point::new(head - d / 2.0, bounds.center_y() - d / 2.0),
                 Size::new(d, d),
             );
-            Plate::clay(
-                ball,
-                radius::PILL,
-                look::alpha(look::thumb(), thumb * self.opacity),
-            )
-            .height(0.8 * thumb)
-            .draw(renderer);
+            pieces.push(
+                Clay::new(
+                    ball,
+                    radius::PILL,
+                    look::alpha(look::thumb(), thumb * self.opacity),
+                )
+                .height(0.8 * thumb)
+                .piece(),
+            );
         }
+        plate::draw(renderer, viewport, &pieces);
     }
 
     fn mouse_interaction(

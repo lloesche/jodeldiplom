@@ -276,8 +276,6 @@ pub enum Op {
     ShaderMove(i8),
     /// Shader: the selected pass taken out.
     ShaderRemove,
-    /// Shader: the stack copied as JSON.
-    ShaderCopy,
     /// Shader: the stack kept as a preset of the user's own.
     ShaderKeep,
     /// Shader: the stack back to its built-in preset as built (a kept
@@ -426,7 +424,6 @@ impl Op {
             Op::ShaderLayer(_) => "Shader: the stack's next pass",
             Op::ShaderMove(_) => "Shader: move the pass",
             Op::ShaderRemove => "Shader: take the pass out",
-            Op::ShaderCopy => "Shader: copy the stack as JSON",
             Op::ShaderKeep => "Shader: keep the stack as a preset",
             Op::ShaderAsBuilt => "Shader: the preset as built (a kept one deleted)",
         }
@@ -559,9 +556,7 @@ impl Op {
             Op::SynthNote(_) => (Synth, Key),
             Op::SynthTheme | Op::SynthKeep | Op::SynthRevert => (Synth, Command),
             Op::ShaderLayer(_) | Op::ShaderMove(_) => (Shader, Move),
-            Op::ShaderRemove | Op::ShaderCopy | Op::ShaderKeep | Op::ShaderAsBuilt => {
-                (Shader, Command)
-            }
+            Op::ShaderRemove | Op::ShaderKeep | Op::ShaderAsBuilt => (Shader, Command),
         }
     }
 

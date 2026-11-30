@@ -1,58 +1,224 @@
-//! A raised piece of felt or clay ([`Plate`]) drawn in iced's own quads, so
-//! it draws the same on the GPU and on the CPU renderer: the glow round it
-//! where the pointer is over it, the wide soft shade it casts, and its body
-//! lit from above (lighter at its top than at its foot: matte, no gloss)
-//! with the tight shade at its foot under it. Felt lying flat is its body
-//! alone, one quad.
+//! The menus' felt and clay, as the story's pictures have them: a piece's
+//! shape worked out on the GPU (a rounded body, its bevel lit from above,
+//! a running stitch along its edge, the shade it casts, the glow round it)
+//! and its wool fibres or clay prints from a small swatch ([`gpu`]: one
+//! primitive a widget, one instanced draw of one pipeline).
 //!
-//! Two materials, never mixed in one piece ([`Material`]): clay for what
-//! is pressed (a button to take, the track's thumb, the selected row's
-//! bead), felt for what holds things (the panels, the rows, the tabs, a
-//! felt button). Under the pointer either lifts, grows a little and casts
-//! a longer shade; pressed, clay squashes (wider, lower, sitting down on
-//! its foot) and felt compresses in place (flatter, darker, its shade
-//! gone).
+//! Two materials, never mixed in one piece: felt for what holds things
+//! and what is only words ([`Felt`]: the ground, [`ground`], the panels,
+//! the rows and the selected row's bead, the tabs and their counts, a
+//! ghost button's patch; fuzzy-edged, stitched where it is asked, lying on
+//! what is under it or raised off it), clay only for what is pressed
+//! ([`Clay`]: every real button and chip, the track's thumb; matte,
+//! hand-shaped, a thick
+//! rolled edge, a thumb's dent clear of its label). Clay answers the
+//! pointer: under it it lifts, grows a little and casts a longer shade;
+//! pressed, it squashes (wider, lower, sitting down on its foot). Felt
+//! does not: a row, a tab or a ghost button eases its own colour.
+//!
+//! iced draws a layer's primitives after its quads and under its text, and
+//! sets a primitive's scissor to its own bounds (within the window), not to
+//! what a scrollable or a clipping container hands its children: a widget
+//! hands its plates over cut to its viewport ([`draw`]), and draws what
+//! lies on them (words, icons, a key's cap, the focus ring) in a layer of
+//! its own over them ([`over`]), which draws after the plates.
 
-use std::f32::consts::PI;
-
-use iced::advanced::renderer::Quad;
-use iced::gradient::Linear;
-use iced::{Background, Border, Color, Gradient, Rectangle, Renderer, Shadow, Vector};
+use iced::advanced::Renderer as _;
+use iced::{Color, Rectangle, Renderer};
+use iced_wgpu::primitive::Renderer as _;
 
 use crate::gui::look::{self, depth};
 
-/// What a plate is made of.
+pub mod gpu;
+#[cfg(test)]
+pub mod shape;
+
+/// What the shader draws a piece as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Material {
-    /// Felt: what holds things. Softly lit; compresses in place when
-    /// pressed.
-    Felt,
-    /// Clay: what is pressed. Domed and matte; squashes when pressed.
-    Clay,
+#[repr(u8)]
+pub enum Kind {
+    /// A piece of felt.
+    Felt = 0,
+    /// A piece of clay.
+    Clay = 1,
+    /// The window's felt ground: no edge, no shade.
+    Ground = 2,
 }
 
-impl Material {
-    /// How rounded it is: how much lighter its top than its foot.
-    fn dome(self) -> f32 {
-        match self {
-            Material::Felt => 0.3,
-            Material::Clay => 1.0,
+/// One piece as the shader takes it, in points: where its body lies and
+/// how it is made and lit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    /// Where its body lies.
+    pub body: Rectangle,
+    /// Its corners' radius.
+    pub radius: f32,
+    /// What it is drawn as.
+    pub kind: Kind,
+    /// What fixes its outline's wobble and where its swatch is read.
+    pub seed: u32,
+    /// How high it stands (under 0: sunk into what it lies on).
+    pub height: f32,
+    /// Its colour, and how much of it shows.
+    pub fill: Color,
+    /// The stitches' thread (transparent: none), and how far in from its
+    /// edge they run.
+    pub thread: Color,
+    /// How far in from its edge the stitches run.
+    pub inset: f32,
+    /// The glow round it (its alpha: how strong).
+    pub glow: Color,
+    /// The shade it casts (its alpha: how dark), its blur and its drop.
+    pub shade: Color,
+    /// The shade's blur.
+    pub blur: f32,
+    /// How far the shade drops below it.
+    pub drop: f32,
+    /// Hand-made: how far its outline wobbles, its rolled edge's width,
+    /// its thumb's dent's depth.
+    pub wobble: f32,
+    /// Its rolled edge's width (none at 0: a bevel).
+    pub roll: f32,
+    /// Its thumb's dent's depth.
+    pub dent: f32,
+    /// How far felt's fibres push its edge in and out (0 to 1: less on a
+    /// thin piece, so a track's line stays a line).
+    pub fuzz: f32,
+}
+
+impl Piece {
+    /// The room round its body for its wobble, its shade and its glow:
+    /// the shader draws that far past it.
+    pub fn margin(&self) -> f32 {
+        if self.kind == Kind::Ground {
+            return 0.0;
+        }
+        self.blur * 2.0 + self.drop.abs() + self.wobble * 2.0 + 12.0
+    }
+
+    /// What it draws on: its body and its margin.
+    pub fn extent(&self) -> Rectangle {
+        self.body.expand(self.margin())
+    }
+
+    /// Whether it draws anything.
+    fn shows(&self) -> bool {
+        self.fill.a > 0.0 && self.body.width > 0.0 && self.body.height > 0.0
+    }
+}
+
+/// The window's felt ground over `bounds`, in the dress's ground.
+pub fn ground(bounds: Rectangle) -> Piece {
+    Piece {
+        body: bounds,
+        radius: 0.0,
+        kind: Kind::Ground,
+        seed: 5,
+        height: 0.0,
+        fill: look::ground(),
+        thread: Color::TRANSPARENT,
+        inset: 0.0,
+        glow: Color::TRANSPARENT,
+        shade: Color::TRANSPARENT,
+        blur: 0.0,
+        drop: 0.0,
+        wobble: 0.0,
+        roll: 0.0,
+        dent: 0.0,
+        fuzz: 0.0,
+    }
+}
+
+/// What fixes a piece's wobble and where its swatch is read, from where it
+/// rests: its size and how far across (not how far down: a piece in a
+/// scrolled list keeps its shape as it scrolls).
+fn seed(bounds: Rectangle) -> u32 {
+    let w = |v: f32| v.round() as i32 as u32;
+    w(bounds.width)
+        .wrapping_mul(73_856_093)
+        .wrapping_add(w(bounds.height).wrapping_mul(19_349_663))
+        .wrapping_add(w(bounds.x).wrapping_mul(83_492_791))
+        % 65_521
+}
+
+/// How far in from its edge a piece's stitches run.
+fn inset(side: f32) -> f32 {
+    (side * 0.15).clamp(2.5, 6.0)
+}
+
+/// A piece of felt, as it is put together: what holds things.
+#[derive(Clone, Copy, Debug)]
+pub struct Felt {
+    bounds: Rectangle,
+    radius: f32,
+    fill: Color,
+    /// How high it stands off what it lies on (0: lying on it, 1: a raised
+    /// patch; under 0: a groove sunk into it).
+    height: f32,
+    /// The thread it is stitched round with (transparent: none).
+    stitch: Color,
+}
+
+impl Felt {
+    /// Felt of `fill` over `bounds`, its corners `radius`, lying on what is
+    /// under it.
+    pub fn new(bounds: Rectangle, radius: f32, fill: Color) -> Felt {
+        Felt {
+            bounds,
+            radius,
+            fill,
+            height: 0.0,
+            stitch: Color::TRANSPARENT,
+        }
+    }
+
+    /// As high off what it lies on as `height` (under 0: sunk into it).
+    pub fn height(self, height: f32) -> Felt {
+        Felt { height, ..self }
+    }
+
+    /// Stitched round its edge in `thread`.
+    pub fn stitch(self, thread: Color) -> Felt {
+        Felt {
+            stitch: thread,
+            ..self
+        }
+    }
+
+    /// The piece the shader draws.
+    pub fn piece(&self) -> Piece {
+        let body = self.bounds;
+        let side = body.width.min(body.height);
+        let standing = self.height.clamp(0.0, 1.0);
+        let (drop, blur) = depth::AMBIENT;
+        Piece {
+            body,
+            radius: self.radius.min(body.width / 2.0).min(body.height / 2.0),
+            kind: Kind::Felt,
+            seed: seed(self.bounds),
+            height: depth::FELT * self.height.min(1.0),
+            fill: self.fill,
+            thread: self.stitch,
+            inset: inset(side),
+            glow: Color::TRANSPARENT,
+            shade: look::shade(0.5 * standing),
+            blur: blur * standing.max(0.3),
+            drop: drop * standing,
+            wobble: if standing > 0.0 { 0.4 } else { 0.0 },
+            roll: 0.0,
+            dent: 0.0,
+            fuzz: (side / 20.0).clamp(0.2, 1.0),
         }
     }
 }
 
-/// One raised piece, as it is drawn.
+/// A piece of clay, as it is put together: what is pressed.
 #[derive(Clone, Copy, Debug)]
-pub struct Plate {
-    /// Where its body rests.
+pub struct Clay {
     bounds: Rectangle,
-    /// Its corners' radius (more than half its height: a pill).
     radius: f32,
-    /// Its body's colour (at its middle).
     fill: Color,
-    material: Material,
-    /// How high it stands off what it lies on (0: lying on it, 1: a
-    /// button): how strong and how far its shades, how far it lifts.
+    /// How high it stands (0 to 1: a button's 1).
     height: f32,
     /// How far the pointer's hover has eased in (0 to 1).
     hover: f32,
@@ -60,102 +226,67 @@ pub struct Plate {
     press: f32,
     /// The glow round it (transparent: none).
     glow: Color,
-    /// The thread round its edge (transparent: none).
-    edge: Color,
 }
 
-impl Plate {
-    /// A piece of felt of `fill` over `bounds`, its corners `radius`, lying
-    /// on what is under it.
-    pub fn felt(bounds: Rectangle, radius: f32, fill: Color) -> Plate {
-        Plate {
+impl Clay {
+    /// Clay of `fill` over `bounds`, its corners `radius`, standing as a
+    /// button does.
+    pub fn new(bounds: Rectangle, radius: f32, fill: Color) -> Clay {
+        Clay {
             bounds,
             radius,
             fill,
-            material: Material::Felt,
-            height: 0.0,
+            height: 1.0,
             hover: 0.0,
             press: 0.0,
             glow: Color::TRANSPARENT,
-            edge: Color::TRANSPARENT,
         }
     }
 
-    /// A piece of clay of `fill` over `bounds`, its corners `radius`,
-    /// standing as a button does.
-    pub fn clay(bounds: Rectangle, radius: f32, fill: Color) -> Plate {
-        Plate {
-            material: Material::Clay,
-            height: 1.0,
-            ..Plate::felt(bounds, radius, fill)
-        }
-    }
-
-    /// A piece of `material`.
-    pub fn of(material: Material, bounds: Rectangle, radius: f32, fill: Color) -> Plate {
-        match material {
-            Material::Felt => Plate::felt(bounds, radius, fill),
-            Material::Clay => Plate::clay(bounds, radius, fill),
-        }
-    }
-
-    /// As high off what it lies on as `height`.
-    pub fn height(self, height: f32) -> Plate {
-        Plate {
-            height: height.max(0.0),
+    /// As high as `height` (0 to 1).
+    pub fn height(self, height: f32) -> Clay {
+        Clay {
+            height: height.clamp(0.0, 1.0),
             ..self
         }
     }
 
     /// The pointer's hover eased in by `hover` (0 to 1).
-    pub fn hover(self, hover: f32) -> Plate {
-        Plate {
+    pub fn hover(self, hover: f32) -> Clay {
+        Clay {
             hover: hover.clamp(0.0, 1.0),
             ..self
         }
     }
 
     /// Pressed by `press` (0 to 1).
-    pub fn press(self, press: f32) -> Plate {
-        Plate {
+    pub fn press(self, press: f32) -> Clay {
+        Clay {
             press: press.clamp(0.0, 1.0),
             ..self
         }
     }
 
     /// Glowing in `glow`.
-    pub fn glow(self, glow: Color) -> Plate {
-        Plate { glow, ..self }
+    pub fn glow(self, glow: Color) -> Clay {
+        Clay { glow, ..self }
     }
 
-    /// Its edge in `edge`.
-    pub fn edge(self, edge: Color) -> Plate {
-        Plate { edge, ..self }
+    /// How far it has risen under the pointer (0 to 1).
+    fn rise(&self) -> f32 {
+        self.hover * (1.0 - self.press) * self.height
     }
 
-    /// How far it stands up now: its height, lowered by a press (felt's
-    /// shade gone when pressed all the way, clay's sitting low).
-    fn standing(&self) -> f32 {
-        let pressed = match self.material {
-            Material::Felt => 1.0,
-            Material::Clay => 0.7,
-        };
-        self.height.min(1.0) * (1.0 - pressed * self.press)
-    }
-
-    /// Where its body is drawn: lifted and grown under the pointer, and
-    /// pressed (clay squashed onto its foot, felt where it rests).
+    /// Where its body is drawn: lifted and grown under the pointer,
+    /// squashed onto its foot when pressed.
     pub fn body(&self) -> Rectangle {
         let b = self.bounds;
-        let rise = self.hover * (1.0 - self.press) * self.height.min(1.0);
+        let rise = self.rise();
         let grow = 1.0 + depth::GROW * rise;
-        let (wider, lower) = match self.material {
-            Material::Clay => (
-                1.0 + depth::SQUASH.0 * self.press,
-                1.0 - depth::SQUASH.1 * self.press,
-            ),
-            Material::Felt => (1.0, 1.0),
-        };
+        let (wider, lower) = (
+            1.0 + depth::SQUASH.0 * self.press,
+            1.0 - depth::SQUASH.1 * self.press,
+        );
         let (width, height) = (b.width * grow * wider, b.height * grow * lower);
         // Squashed, its middle comes down by half the height it lost, so
         // its foot stays where it rests; grown, it grows round its middle.
@@ -168,81 +299,82 @@ impl Plate {
         }
     }
 
-    /// Draws it: the glow, the soft shade, the body (with the tight shade
-    /// at its foot).
-    pub fn draw(&self, renderer: &mut Renderer) {
-        use iced::advanced::Renderer as _;
-        let b = self.body();
-        if b.width <= 0.0 || b.height <= 0.0 || self.fill.a <= 0.0 {
-            return;
-        }
-        let radius = self.radius.min(b.width / 2.0).min(b.height / 2.0);
-        let cast = |color: Color, offset: f32, blur: f32| Quad {
-            bounds: b,
-            border: Border {
-                radius: radius.into(),
-                ..Border::default()
-            },
-            shadow: Shadow {
-                color,
-                offset: Vector::new(0.0, offset),
-                blur_radius: blur,
-            },
-            ..Quad::default()
-        };
-        let clear = Background::Color(Color::TRANSPARENT);
-        let glow = look::alpha(self.glow, self.glow.a * (1.0 - self.press));
-        if glow.a > 0.0 {
-            renderer.fill_quad(cast(glow, 0.0, depth::GLOW), clear);
-        }
-        let standing = self.standing();
-        let longer = 1.0 + 0.6 * self.hover * (1.0 - self.press);
-        if standing > 0.0 {
-            let (drop, blur) = depth::AMBIENT;
-            let shade = look::shade(0.4 * self.fill.a * standing);
-            renderer.fill_quad(cast(shade, drop * standing * longer, blur * longer), clear);
-        }
-        let mut body = cast(
-            look::shade(0.55 * self.fill.a * standing),
-            depth::CONTACT * standing,
-            2.0,
-        );
-        if standing <= 0.0 {
-            body.shadow = Shadow::default();
-        }
-        body.border = Border {
-            color: self.edge,
-            width: if self.edge.a > 0.0 {
-                look::line::EDGE
+    /// The piece the shader draws.
+    pub fn piece(&self) -> Piece {
+        let body = self.body();
+        let side = body.width.min(body.height);
+        let rise = self.rise();
+        // Pressed, it sits lower and a little darker.
+        let standing = self.height * (1.0 - 0.7 * self.press);
+        let longer = 1.0 + rise;
+        let (drop, blur) = depth::AMBIENT;
+        Piece {
+            body,
+            radius: self.radius.min(body.width / 2.0).min(body.height / 2.0),
+            kind: Kind::Clay,
+            seed: seed(self.bounds),
+            height: depth::CLAY * self.height * (1.0 + 0.15 * rise) * (1.0 - 0.4 * self.press),
+            fill: look::lit(self.fill, -0.06 * self.press),
+            thread: Color::TRANSPARENT,
+            inset: inset(side),
+            glow: look::alpha(self.glow, self.glow.a * (1.0 - self.press)),
+            shade: look::shade(0.5 * standing),
+            blur: blur * longer * standing.max(0.3),
+            drop: drop * longer * standing,
+            wobble: (side * 0.03).clamp(0.4, 1.6),
+            roll: if side >= 12.0 {
+                (side * 0.16).min(6.5)
             } else {
                 0.0
             },
-            radius: radius.into(),
-        };
-        // Pressed felt is flatter and darker; pressed clay a little darker.
-        let (flatten, darken) = match self.material {
-            Material::Felt => (self.press, 0.12),
-            Material::Clay => (0.0, 0.06),
-        };
-        let dome = self.material.dome() * (1.0 - flatten);
-        let fill = look::lit(self.fill, -darken * self.press);
-        let lift = 0.12 * dome;
-        renderer.fill_quad(
-            body,
-            if lift > 0.0 {
-                vertical(look::lit(fill, lift), look::lit(fill, -lift))
+            dent: if body.width >= 2.2 * body.height && body.height >= 20.0 {
+                side * 0.044
             } else {
-                Background::Color(fill)
+                0.0
             },
-        );
+            fuzz: 0.0,
+        }
     }
 }
 
-/// A gradient from `top` at the top to `foot` at the foot.
-fn vertical(top: Color, foot: Color) -> Background {
-    Background::Gradient(Gradient::Linear(
-        Linear::new(PI).add_stop(0.0, top).add_stop(1.0, foot),
-    ))
+/// `pieces` as one primitive, cut to `viewport`: its bounds (the pieces'
+/// reach within the viewport) and the pieces from their corner; none
+/// where nothing of them shows.
+pub fn primitive(viewport: &Rectangle, pieces: &[Piece]) -> Option<(Rectangle, gpu::Plates)> {
+    let shown: Vec<&Piece> = pieces.iter().filter(|p| p.shows()).collect();
+    let bounds = shown
+        .iter()
+        .map(|p| p.extent())
+        .reduce(|a, b| a.union(&b))?
+        .intersection(viewport)?;
+    let origin = bounds.position();
+    let moved = shown
+        .into_iter()
+        .map(|p| Piece {
+            body: Rectangle::new(
+                iced::Point::new(p.body.x - origin.x, p.body.y - origin.y),
+                p.body.size(),
+            ),
+            ..*p
+        })
+        .collect();
+    Some((bounds, gpu::Plates::new(moved)))
+}
+
+/// Draws `pieces` in one primitive, cut to `viewport` ([`primitive`]), on
+/// iced's GPU renderer (the player needs a GPU and does not start without
+/// one).
+pub fn draw(renderer: &mut Renderer, viewport: &Rectangle, pieces: &[Piece]) {
+    if let Some((bounds, plates)) = primitive(viewport, pieces) {
+        renderer.draw_primitive(bounds, plates);
+    }
+}
+
+/// Draws `content` in a layer of its own over what was drawn before it
+/// (the plates under it), cut to `viewport`: the content's own shades and
+/// glows reach as far as it.
+pub fn over(renderer: &mut Renderer, viewport: &Rectangle, content: impl FnOnce(&mut Renderer)) {
+    renderer.with_layer(*viewport, content);
 }
 
 #[cfg(test)]
@@ -253,20 +385,51 @@ mod tests {
         Rectangle::new(iced::Point::new(10.0, 20.0), iced::Size::new(100.0, 34.0))
     }
 
-    /// Under the pointer a plate lifts and grows; pressed, clay squashes
-    /// wider and lower onto its foot and felt stays where it rests.
+    /// Under the pointer clay lifts and grows; pressed, it squashes wider
+    /// and lower onto its foot.
     #[test]
-    fn clay_squashes_and_felt_compresses_in_place() {
+    fn clay_lifts_and_squashes_onto_its_foot() {
         let b = button();
-        let over = Plate::clay(b, 17.0, Color::WHITE).hover(1.0).body();
+        let over = Clay::new(b, 17.0, Color::WHITE).hover(1.0).body();
         assert!(over.y < b.y - depth::LIFT + 1.0 && over.width > b.width);
-        let pressed = Plate::clay(b, 17.0, Color::WHITE).press(1.0).body();
+        let pressed = Clay::new(b, 17.0, Color::WHITE).press(1.0).body();
         assert!(pressed.width > b.width && pressed.height < b.height);
         assert!((pressed.y + pressed.height - (b.y + b.height)).abs() < 1e-3);
-        let felt = Plate::felt(b, 17.0, Color::WHITE).height(0.6).press(1.0);
-        assert_eq!(felt.body(), b);
-        assert_eq!(felt.standing(), 0.0);
-        // Lying flat, felt does not lift.
-        assert_eq!(Plate::felt(b, 17.0, Color::WHITE).hover(1.0).body(), b);
+    }
+
+    /// Under the pointer clay stands higher and casts a longer shade;
+    /// it is hand-made (a wobble, a rolled edge, a dent clear of the
+    /// label) and keeps its shape as it lifts and gives; felt raised casts
+    /// a shade, felt sunk none.
+    #[test]
+    fn a_piece_is_made_as_its_material_and_state_say() {
+        let b = button();
+        let clay = Clay::new(b, 17.0, look::accent());
+        let (rest, over) = (clay.piece(), clay.hover(1.0).piece());
+        assert!(over.height > rest.height && over.drop > rest.drop && over.blur > rest.blur);
+        assert_eq!(rest.kind, Kind::Clay);
+        assert!(rest.wobble > 0.0 && rest.roll > 0.0 && rest.dent > 0.0);
+        let bead = Rectangle::new(b.position(), iced::Size::new(8.0, 8.0));
+        assert_eq!(Clay::new(bead, 4.0, look::accent()).piece().dent, 0.0);
+        assert_eq!(clay.piece().seed, clay.hover(1.0).press(0.5).piece().seed);
+        let patch = Felt::new(b, 17.0, look::raised()).height(0.75).piece();
+        assert!(patch.kind == Kind::Felt && patch.height > 0.0 && patch.shade.a > 0.0);
+        let groove = Felt::new(b, 3.0, look::thread()).height(-1.0).piece();
+        assert!(groove.height < 0.0 && groove.shade.a == 0.0);
+    }
+
+    /// A piece reaches past its body by its shade, its glow and its wobble;
+    /// the ground by nothing; nothing of a piece cut away by the viewport
+    /// is handed over.
+    #[test]
+    fn a_piece_reaches_past_its_body_by_its_shade() {
+        let p = Clay::new(button(), 17.0, look::accent()).hover(1.0).piece();
+        let e = p.extent();
+        assert!(e.y + e.height >= p.body.y + p.body.height + p.drop + p.blur);
+        assert_eq!(ground(button()).extent(), button());
+        let away = Rectangle::new(iced::Point::new(500.0, 500.0), iced::Size::new(10.0, 10.0));
+        assert!(primitive(&away, &[p]).is_none());
+        let (bounds, _) = primitive(&e, &[p]).expect("the piece");
+        assert_eq!(bounds, e);
     }
 }

@@ -10,7 +10,7 @@ use iced::widget::{container, row, text, Column, Container, Space};
 use iced::{Alignment, Background, Border, Color, Element, Padding, Shadow, Vector, Widget as _};
 
 use super::{badge, icon, item, Icon};
-use crate::gui::look::{self, radius, size, space};
+use crate::gui::look::{self, radius, size, space, Tone};
 use crate::view::choices::{Entry, List, Mark};
 
 /// `value` on a raised chip with `▾`, shortened at `ellipsis` where it
@@ -106,14 +106,17 @@ fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Elem
     let mark: Element<'a, Message> = match e.mark {
         Mark::Chosen => badge(Space::new(), 8.0, look::GOOD, look::GOOD).boxed(),
         Mark::Other => badge(Space::new(), 8.0, Color::TRANSPARENT, look::faint_ink()).boxed(),
-        Mark::Here => icon(Icon::Check).size(14.0).color(look::GOOD).boxed(),
-        Mark::Up => text("↑").size(size::BODY).color(look::dim_ink()).boxed(),
-        Mark::Folder => text("▸").size(size::BODY).color(look::FOLDER).boxed(),
+        Mark::Here => icon(Icon::Check).size(14.0).color(Tone::Good).boxed(),
+        Mark::Up => text("↑").size(size::BODY).style(Tone::Dim.text()).boxed(),
+        Mark::Folder => text("▸")
+            .size(size::BODY)
+            .style(Tone::Folder.text())
+            .boxed(),
     };
     let name_color = match e.mark {
-        Mark::Folder => look::FOLDER,
-        Mark::Up => look::dim_ink(),
-        _ => look::ink(),
+        Mark::Folder => Tone::Folder,
+        Mark::Up => Tone::Dim,
+        _ => Tone::Ink,
     };
     let mut line = row![
         container(mark).center_x(16.0),
@@ -124,7 +127,7 @@ fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Elem
             } else {
                 look::font::body()
             })
-            .color(name_color)
+            .style(name_color.text())
             .wrapping(text::Wrapping::None)
             .ellipsis(text::Ellipsis::End),
     ]
@@ -135,7 +138,7 @@ fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Elem
             text(e.detail.clone())
                 .size(size::CAPTION)
                 .font(look::font::numbers())
-                .color(look::faint_ink())
+                .style(Tone::Faint.text())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End)
                 .boxed(),

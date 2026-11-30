@@ -2,7 +2,7 @@
 //! a title, its details at the right), [`look::height::ROW`] high, on
 //! nothing at rest, on felt under the pointer, and raised off the panel
 //! as a piece of felt of the selection's colour ([`super::plate`]) with a
-//! bead of the accent's clay at its left while it is the row selected,
+//! bead of the accent's felt at its left while it is the row selected,
 //! both eased in over [`look::motion::HOVER`].
 //!
 //! It says what the pointer does over it: a press (and the grab a press
@@ -18,16 +18,16 @@ use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, Shell};
 use iced::animation::Easing;
 use iced::{
-    window, Animation, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size,
-    Theme, Vector,
+    window, Animation, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size, Theme,
+    Vector,
 };
 
-use super::plate::Plate;
-use crate::gui::look::{self, height, radius, space};
+use super::plate::{self, Felt};
+use crate::gui::look::{self, height, radius, space, Surface};
 use crate::gui::style::mix;
 
 /// The accent's bead at the selected row's left: its diameter, in points.
-const BEAD: f32 = 8.0;
+const BEAD: f32 = 10.0;
 
 /// A row showing `content`.
 pub fn list_row<'a, Message>(content: impl Into<Element<'a, Message>>) -> ListRow<'a, Message> {
@@ -38,7 +38,7 @@ pub fn list_row<'a, Message>(content: impl Into<Element<'a, Message>>) -> ListRo
         on_grab: None,
         on_right_press: None,
         on_move: None,
-        ground: look::panel(),
+        ground: Surface::Panel,
     }
 }
 
@@ -50,7 +50,7 @@ pub struct ListRow<'a, Message> {
     on_grab: Option<Box<dyn Fn(Rectangle, Point) -> Message + 'a>>,
     on_right_press: Option<Message>,
     on_move: Option<Message>,
-    ground: Color,
+    ground: Surface,
 }
 
 impl<'a, Message> ListRow<'a, Message> {
@@ -87,9 +87,10 @@ impl<'a, Message> ListRow<'a, Message> {
         self
     }
 
-    /// On `ground` (a panel's `surface` otherwise): under the pointer it
-    /// lightens from there.
-    pub fn ground(mut self, ground: Color) -> Self {
+    /// On `ground` (a panel otherwise; the raised felt for a list on a
+    /// card or the palette): under the pointer it takes the felt
+    /// [`look::hovered`] gives that surface, so it shows there too.
+    pub fn ground(mut self, ground: Surface) -> Self {
         self.ground = ground;
         self
     }
@@ -269,39 +270,63 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ListRow<'a, M
         let state = tree.state.downcast_ref::<State>();
         let hover = state.hover.interpolate(0.0, 1.0, state.now);
         let selected = state.selected.interpolate(0.0, 1.0, state.now);
-        // Under the pointer half way from the ground to the selected
-        // row's (`raised` on a panel), lying flat; selected, raised.
-        let over = mix(self.ground, look::selection(), 0.5);
+        // Under the pointer on the felt its ground takes (`look::hovered`),
+        // lying flat;
+        // selected, raised on the selection's light felt.
+        let over = look::hovered(self.ground);
         let fill = mix(
             mix(look::alpha(over, 0.0), over, hover),
             look::selection(),
             selected,
         );
-        Plate::felt(bounds, radius::CONTROL, fill)
-            .height(0.5 * selected)
-            .draw(renderer);
+        let mut pieces = vec![Felt::new(bounds, radius::CONTROL, fill)
+            .height(0.75 * selected)
+            .piece()];
         if selected > 0.0 {
             let bead = Rectangle {
-                x: bounds.x + space::XS / 2.0,
+                x: bounds.x + space::XS,
                 y: bounds.center_y() - BEAD / 2.0,
                 width: BEAD,
                 height: BEAD,
             };
-            Plate::clay(bead, radius::PILL, look::alpha(look::accent(), selected))
-                .height(0.4 * selected)
-                .draw(renderer);
+            pieces.push(
+                Felt::new(bead, radius::PILL, look::alpha(look::accent(), selected))
+                    .height(0.6 * selected)
+                    .piece(),
+            );
         }
         let (content_layout, content_tree) =
             layout.iter(&tree.children).next().expect("the content");
-        self.content.draw(
-            content_tree,
-            renderer,
-            theme,
-            style,
-            content_layout,
-            cursor,
-            viewport,
-        );
+        // What the row shows, in the inks of the felt under it as far as
+        // the selection has eased in (words with no colour of their own in
+        // its ink).
+        let content = |renderer: &mut Renderer| {
+            look::on_selection(selected, || {
+                let style = renderer::Style {
+                    text_color: if selected > 0.0 {
+                        look::ink()
+                    } else {
+                        style.text_color
+                    },
+                };
+                self.content.draw(
+                    content_tree,
+                    renderer,
+                    theme,
+                    &style,
+                    content_layout,
+                    cursor,
+                    viewport,
+                );
+            });
+        };
+        // On felt, what the row shows goes in a layer over it.
+        if fill.a > 0.0 {
+            plate::draw(renderer, viewport, &pieces);
+            plate::over(renderer, viewport, content);
+        } else {
+            content(renderer);
+        }
     }
 
     fn mouse_interaction(

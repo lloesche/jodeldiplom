@@ -32,11 +32,16 @@ thread_local! {
     /// on one thread, which wears the theme in force; any other (a test's)
     /// wears the plain dress until it wears another.
     static WORN: Cell<&'static Ui> = const { Cell::new(&Ui::PLAIN) };
+    /// How far what is being drawn lies on the selected row's light felt
+    /// (0: not at all, 1: wholly; between while the selection eases): the
+    /// inks read as it is drawn are the light felt's that far
+    /// ([`on_selection`]).
+    static ON_LIGHT: Cell<f32> = const { Cell::new(0.0) };
 }
 
 /// Wears `theme`'s dress ([`Theme::ui`]): the colours read on this thread
 /// are its from now on.
-pub(in crate::gui) fn wear(theme: &'static Theme) {
+pub fn wear(theme: &'static Theme) {
     WORN.set(&theme.ui);
 }
 
@@ -44,6 +49,100 @@ pub(in crate::gui) fn wear(theme: &'static Theme) {
 /// its colours is kept for.
 pub fn worn() -> &'static Ui {
     WORN.get()
+}
+
+/// Draws (`draw`) on the selected row's light felt, `share` of the way
+/// there (its selection eased): the inks read meanwhile ([`ink`],
+/// [`dim_ink`], [`faint_ink`], a [`Tone`]) are its, that far. A row
+/// draws what it shows so, the ease and all.
+pub fn on_selection<R>(share: f32, draw: impl FnOnce() -> R) -> R {
+    /// Puts back the share it was before as it goes, a panic too.
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ON_LIGHT.set(self.0);
+        }
+    }
+    let _restore = Restore(ON_LIGHT.replace(share.clamp(0.0, 1.0)));
+    draw()
+}
+
+/// How far what is being drawn now lies on the selected row's light felt
+/// ([`on_selection`]): a widget with a surface of its own draws its
+/// content at this share times how much of the row shows through it.
+pub fn on_light() -> f32 {
+    ON_LIGHT.get()
+}
+
+/// A colour named by its role, read as it is drawn: on the selected row's
+/// light felt ([`on_selection`]) the one legible there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tone {
+    /// Primary text.
+    Ink,
+    /// Secondary text and labels.
+    Dim,
+    /// Hints.
+    Faint,
+    /// The accent's words: what plays, what was found.
+    Accent,
+    /// Done, chosen.
+    Good,
+    /// Warnings.
+    Warn,
+    /// Errors.
+    Fail,
+    /// Folders.
+    Folder,
+    /// The file's rate.
+    Source,
+    /// A colour of its own, the same on any felt.
+    Fixed(Color),
+}
+
+impl From<Color> for Tone {
+    fn from(color: Color) -> Tone {
+        Tone::Fixed(color)
+    }
+}
+
+impl Tone {
+    /// Its colour now, on the felt being drawn on.
+    pub fn color(self) -> Color {
+        let ui = worn();
+        let darkened = |c: Color| crate::gui::style::mix(c, ui.selection_ink, 0.55);
+        let (off, on) = match self {
+            Tone::Ink => (ui.ink, ui.selection_ink),
+            Tone::Dim => (ui.dim_ink, selection_dim(ui)),
+            Tone::Faint => (ui.faint_ink, selection_faint(ui)),
+            Tone::Accent => (ui.accent, darkened(ui.accent)),
+            Tone::Good => (GOOD, darkened(GOOD)),
+            Tone::Warn => (WARN, darkened(WARN)),
+            Tone::Fail => (FAIL, darkened(FAIL)),
+            Tone::Folder => (FOLDER, darkened(FOLDER)),
+            Tone::Source => (SOURCE, darkened(SOURCE)),
+            Tone::Fixed(c) => return c,
+        };
+        crate::gui::style::mix(off, on, ON_LIGHT.get())
+    }
+
+    /// As a text's style: its colour read as the text is drawn.
+    pub fn text(self) -> impl Fn(&iced::Theme) -> iced::widget::text::Style {
+        move |_| iced::widget::text::Style {
+            color: Some(self.color()),
+            selection: None,
+        }
+    }
+}
+
+/// The selected row's dim ink: a third of the way to its felt.
+pub fn selection_dim(ui: &Ui) -> Color {
+    crate::gui::style::mix(ui.selection_ink, ui.selection, 0.3)
+}
+
+/// The selected row's faint ink: four tenths of the way to its felt.
+pub fn selection_faint(ui: &Ui) -> Color {
+    crate::gui::style::mix(ui.selection_ink, ui.selection, 0.4)
 }
 
 /// The window's ground.
@@ -61,9 +160,39 @@ pub fn raised() -> Color {
     worn().raised
 }
 
-/// The selected row (with the accent's bead at its left).
+/// What a row lies on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    /// A panel's felt (a list's).
+    Panel,
+    /// The raised felt (a card's, the palette's).
+    Raised,
+}
+
+/// The felt a row under the pointer eases to, lying on `surface`: the
+/// raised felt on a panel; on the raised felt already (a card, the
+/// palette) a step into its shade, so the pointer still shows and the
+/// inks keep their contrast.
+pub fn hovered(surface: Surface) -> Color {
+    match surface {
+        Surface::Panel => raised(),
+        Surface::Raised => lit(raised(), -HOVER_SHADE),
+    }
+}
+
+/// How far into its shade a row under the pointer is off a panel
+/// ([`hovered`]).
+pub const HOVER_SHADE: f32 = 0.12;
+
+/// The selected row: light felt (with the accent's bead at its left).
 pub fn selection() -> Color {
     worn().selection
+}
+
+/// Text on the selected row's light felt ([`on_selection`] reads it, with
+/// its dim and faint inks).
+pub fn selection_ink() -> Color {
+    worn().selection_ink
 }
 
 /// The thread: the edges that remain, and the empty part of a track.
@@ -76,25 +205,41 @@ pub fn accent_thread() -> Color {
     worn().accent_thread
 }
 
-/// Primary text.
+/// The thread the felt is sewn with: the running stitches round the
+/// panels and cards.
+pub fn stitch() -> Color {
+    worn().stitch
+}
+
+/// Primary text (on the selected row, its ink: [`on_selection`]).
 pub fn ink() -> Color {
-    worn().ink
+    Tone::Ink.color()
 }
 
-/// Secondary text and labels.
+/// Secondary text and labels (likewise).
 pub fn dim_ink() -> Color {
-    worn().dim_ink
+    Tone::Dim.color()
 }
 
-/// Hints, and what cannot be used now.
+/// Hints, and what cannot be used now (likewise).
 pub fn faint_ink() -> Color {
-    worn().faint_ink
+    Tone::Faint.color()
 }
 
-/// The play head, the active tab, the button to take, the selected row's
-/// bead.
+/// The play head, the active tab's stitches, the button to take, the
+/// selected row's bead.
 pub fn accent() -> Color {
     worn().accent
+}
+
+/// The muted clay of the buttons other than the one to take.
+pub fn clay() -> Color {
+    worn().clay
+}
+
+/// Text on the muted clay.
+pub fn clay_ink() -> Color {
+    worn().clay_ink
 }
 
 /// Text on the accent.
@@ -208,6 +353,11 @@ pub mod size {
     /// The one big line of a screen (Fredoka, semi-bold): Now Playing's
     /// title.
     pub const DISPLAY: f32 = 28.0;
+    /// The words on a button (Fredoka): as large as the clay's letters in
+    /// the felt-and-clay pictures.
+    pub const BUTTON: f32 = 21.0;
+    /// The words on a chip, a small button and a tab (Fredoka).
+    pub const SMALL_BUTTON: f32 = 17.0;
 }
 
 /// Heights of the repeated pieces, in points.
@@ -216,18 +366,23 @@ pub mod height {
     pub const ROW: f32 = 34.0;
     /// A dense table's row.
     pub const DENSE_ROW: f32 = 28.0;
-    /// A button.
-    pub const CONTROL: f32 = 34.0;
+    /// A button: as large as the felt-and-clay pictures' (its clay's
+    /// prints and rolled edge at their scale).
+    pub const CONTROL: f32 = 52.0;
     /// A chip.
-    pub const CHIP: f32 = 26.0;
+    pub const CHIP: f32 = 40.0;
     /// A small button, in a dense panel (a mixer strip's).
-    pub const SMALL_CONTROL: f32 = 24.0;
+    pub const SMALL_CONTROL: f32 = 40.0;
+    /// The tabs' track.
+    pub const TABS: f32 = 56.0;
     /// A progress bar.
     pub const BAR: f32 = 6.0;
     /// A slider's or the seek bar's track.
     pub const TRACK: f32 = 6.0;
-    /// An icon beside body text, and in a button.
+    /// An icon beside body text.
     pub const ICON: f32 = 16.0;
+    /// An icon in a button.
+    pub const BUTTON_ICON: f32 = 22.0;
 }
 
 /// Lines' widths, in points.
@@ -239,8 +394,8 @@ pub mod line {
 }
 
 /// How what is raised stands off the felt ([`super::super::widgets::plate`]):
-/// how it lifts under the pointer and gives when pressed, and the shades
-/// it casts, in points.
+/// how high, how it lifts under the pointer and gives when pressed, and
+/// the shade it casts, in points.
 pub mod depth {
     /// How far a raised piece rises under the pointer.
     pub const LIFT: f32 = 3.0;
@@ -249,12 +404,15 @@ pub mod depth {
     /// How pressed clay squashes: how much wider and how much lower (shares
     /// of its size), sitting down on its foot.
     pub const SQUASH: (f32, f32) = (0.05, 0.10);
-    /// The tight shade at a raised thing's foot: its drop.
-    pub const CONTACT: f32 = 2.0;
-    /// The wide soft shade round a raised thing: its drop, and its blur.
-    pub const AMBIENT: (f32, f32) = (4.0, 12.0);
-    /// The glow round what the pointer is over: its blur.
-    pub const GLOW: f32 = 16.0;
+    /// The soft shade round a raised thing at rest: its drop, and its blur
+    /// (under the pointer both twice as long).
+    pub const AMBIENT: (f32, f32) = (3.5, 5.0);
+    /// How high raised felt stands off what it lies on at its full height
+    /// (the selected row's and the shown tab's patch three quarters of it,
+    /// a panel nine tenths, a card six).
+    pub const FELT: f32 = 4.0;
+    /// How high clay stands: domed, higher than felt.
+    pub const CLAY: f32 = 7.0;
 }
 
 /// The motion: what eases, and how long it takes.

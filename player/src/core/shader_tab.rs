@@ -13,8 +13,7 @@
 //! on what is drawn shows beside it ([`Readout`]): the most flashes in a
 //! second, the lyrics' contrast, the frame's exposure and the strength the
 //! look draws at; the stack's cost against the budget beside them. The
-//! stack can be copied as JSON, and kept in the data folder as a preset of
-//! the user's own ([`crate::store::looks`]); put back as built, a kept
+//! stack can be kept in the data folder as a preset of the user's own ([`crate::store::looks`]); put back as built, a kept
 //! one deleted ([`revertible`]).
 
 use jodel_looks::presets;
@@ -135,8 +134,6 @@ pub enum ShaderAction {
     },
     /// The search's text.
     Search(String),
-    /// The stack copied, as JSON.
-    Copy,
     /// The stack kept as a preset of the user's own.
     Keep,
     /// The stack back to its built-in preset as built, a kept one deleted.
@@ -415,10 +412,6 @@ pub fn act(state: &mut State, what: ShaderAction, fx: &mut Vec<Effect>) {
             state.shader.search = Some(Search::Typing(text));
             state.shader.preset = 0;
         }
-        ShaderAction::Copy => {
-            fx.push(Effect::CopyText(look(state).to_json()));
-            state.info("The stack copied, as JSON");
-        }
         ShaderAction::Keep => keep(state, fx),
         ShaderAction::AsBuilt => as_built(state, fx),
         ShaderAction::Readout(r) => state.shader.readout = r,
@@ -487,7 +480,6 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             fx,
         ),
         Op::ShaderRemove => act(state, ShaderAction::Remove(state.shader.layer), fx),
-        Op::ShaderCopy => act(state, ShaderAction::Copy, fx),
         Op::ShaderKeep => act(state, ShaderAction::Keep, fx),
         Op::ShaderAsBuilt => act(state, ShaderAction::AsBuilt, fx),
         _ => return false,

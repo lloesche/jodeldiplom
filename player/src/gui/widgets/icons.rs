@@ -167,7 +167,7 @@ pub fn icon(icon: Icon) -> Glyph {
 pub struct Glyph {
     icon: Icon,
     size: f32,
-    color: Option<Color>,
+    color: Option<look::Tone>,
     turn: f32,
 }
 
@@ -178,9 +178,10 @@ impl Glyph {
         self
     }
 
-    /// In `color`, not the text's.
-    pub fn color(mut self, color: Color) -> Glyph {
-        self.color = Some(color);
+    /// In `tone` (a colour, or a [`look::Tone`] read as it is drawn), not
+    /// the text's.
+    pub fn color(mut self, tone: impl Into<look::Tone>) -> Glyph {
+        self.color = Some(tone.into());
         self
     }
 
@@ -229,7 +230,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Glyph {
             &mut frame,
             self.icon,
             bounds.width,
-            self.color.unwrap_or(style.text_color),
+            self.color.map_or(style.text_color, look::Tone::color),
             self.turn,
         );
         renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {

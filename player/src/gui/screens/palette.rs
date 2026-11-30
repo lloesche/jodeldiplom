@@ -21,7 +21,7 @@ use iced::{
 
 use crate::core::keymap::Op;
 use crate::core::{Action, State};
-use crate::gui::look::{self, height, radius, size, space};
+use crate::gui::look::{self, height, radius, size, space, Tone};
 use crate::gui::widgets::{self, list_row, Icon};
 use crate::gui::window::Message;
 use crate::view::command_palette::{self, Palette};
@@ -146,7 +146,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
                 } else {
                     look::font::body()
                 })
-                .color(look::ink())
+                .style(Tone::Ink.text())
                 .wrapping(text::Wrapping::None)
                 .ellipsis(text::Ellipsis::End)
                 .width(Fill),
@@ -156,7 +156,7 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
         .align_y(Alignment::Center);
         list = list.push(Element::from(
             list_row(content.boxed())
-                .ground(look::raised())
+                .ground(look::Surface::Raised)
                 .selected(m.selected)
                 .on_press(Message::Act(Action::PaletteRun(m.index))),
         ));

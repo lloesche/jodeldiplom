@@ -11,7 +11,7 @@
 //! scrolls what the screen scrolls ([`Message::Wheel`]).
 
 use iced::widget::{column, container, mouse_area, row, text, Row, Space};
-use iced::{Alignment, Background, Element, Fill, Padding, Widget as _};
+use iced::{Alignment, Background, Element, Fill, Padding, Size, Widget as _};
 
 use crate::core::keymap::Op;
 use crate::core::{Action, State};
@@ -26,15 +26,20 @@ use crate::view::bottom::{Bar, Press, Tone};
 /// `1:23:45` in tabular figures.
 const TIME: f32 = 52.0;
 
-/// The bottom bar for `state`, `width` points wide, its top `spectrum`
-/// points the spectrum `heard` (none at 0).
+/// The bottom bar for `state` in a window of `window` (its width the
+/// bar's; a short one takes small buttons, [`crate::gui::metrics::compact`]), its top
+/// `spectrum` points the spectrum `heard` (none at 0).
 pub fn view<'a>(
     state: &State,
     heard: &SpectrumFrame,
-    width: f32,
+    window: Size,
     spectrum: f32,
 ) -> Element<'a, Message> {
-    let bar = Bar::of(state, width);
+    let bar = Bar::of(
+        state,
+        window.width,
+        crate::gui::metrics::compact(window.height),
+    );
     let top: Element<'a, Message> = if spectrum > 0.0 {
         container(widgets::spectrum(heard))
             .height(spectrum)
@@ -45,15 +50,11 @@ pub fn view<'a>(
     };
     // The seek bar's line and the buttons fill the band's three rows;
     // what is left of the window under them is shared above and below.
-    let band = container(column![seek(&bar), buttons(&bar)])
+    let band = widgets::bar(column![seek(&bar), buttons(&bar)])
         .padding(Padding::from([0.0, space::L]))
         .width(Fill)
         .height(Fill)
-        .align_y(Alignment::Center)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::panel())),
-            ..container::Style::default()
-        });
+        .align_y(Alignment::Center);
     let edge =
         container(Space::new().width(Fill).height(look::line::EDGE)).style(|_| container::Style {
             background: Some(Background::Color(look::thread())),
@@ -92,11 +93,13 @@ fn seek<'a>(bar: &Bar) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The transport, the stems' switches, the message and the ends.
+/// The transport, the stems' switches, the message and the ends (small
+/// buttons where the bar has them).
 fn buttons<'a>(bar: &Bar) -> Element<'a, Message> {
+    let small = bar.small;
     let mut left = Row::new().spacing(space::XS).align_y(Alignment::Center);
     for press in &bar.transport {
-        left = left.push(transport(press));
+        left = left.push(transport(press, small));
     }
     if !bar.stems.is_empty() {
         left = left.push(Space::new().width(space::S).boxed());
@@ -126,13 +129,17 @@ fn buttons<'a>(bar: &Bar) -> Element<'a, Message> {
             Op::Settings => Icon::Settings,
             _ => Icon::Help,
         };
-        let button = if bar.named_ends {
+        let mut button = if bar.named_ends {
             widgets::ghost(press.label.clone()).leading(icon)
         } else {
             widgets::button::icon(icon)
         };
+        if small {
+            button = button.small();
+        }
         right = right.push(Element::from(
             button
+                .active(press.shown)
                 .id(press.label.to_lowercase())
                 .on_press(act(press.op)),
         ));
@@ -143,8 +150,9 @@ fn buttons<'a>(bar: &Bar) -> Element<'a, Message> {
         .boxed()
 }
 
-/// A transport button: play or pause in the accent, the rest quiet.
-fn transport<'a>(press: &Press) -> Element<'a, Message> {
+/// A transport button: play or pause in the accent, the rest quiet
+/// (`small`: a small one).
+fn transport<'a>(press: &Press, small: bool) -> Element<'a, Message> {
     let (icon, round) = match (press.op, press.label.as_str()) {
         (Op::PlayPause, "pause") => (Icon::Pause, true),
         (Op::PlayPause, _) => (Icon::Play, true),
@@ -152,11 +160,14 @@ fn transport<'a>(press: &Press) -> Element<'a, Message> {
         (Op::Skip, _) => (Icon::Next, false),
         _ => (Icon::Stop, false),
     };
-    let button = if round {
+    let mut button = if round {
         widgets::round(icon)
     } else {
         widgets::button::icon(icon)
     };
+    if small {
+        button = button.small();
+    }
     button
         .id(press.label.clone())
         .on_press(act(press.op))

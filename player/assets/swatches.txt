@@ -1,0 +1,19 @@
+felt.rg8, clay.rg8: the menus' felt and clay swatches (player/src/gui/widgets/plate).
+
+Format: 1024 x 1024 texels, rows from the top, two bytes a texel: the
+surface's height (0 to 255, its mean about 128), then its tone (its
+albedo's variation, mean about 128). Tileable: the right edge runs on into
+the left, the bottom into the top. The shader reads them as Rg8Unorm, one
+level (no mipmaps: at 6 texels a point it reads level 0, linearly
+filtered; the fibres are soft enough not to shimmer at that minification).
+
+Made: two 1024 x 1024 pictures drawn by FLUX.2 klein 4B with the project's
+felt LoRA (prompts: "Flat lay texture photograph, top-down, of a single
+piece of light grey wool felt fabric covering the entire picture edge to
+edge, needle-felted, visible wool fibres, ..." and "Extreme close-up macro
+photograph looking straight down at a flat smooth slab of plain white
+modelling clay ... faint fingerprint marks, small smoothed thumb dents and
+fine tool marks ..."), each cropped, its photo's light taken out by a
+high-pass of its luminance, made tileable by a histogram-preserving blend
+of three rolled copies (in priority order for the clay, so each print
+stays single), its height and tone scaled round the middle.

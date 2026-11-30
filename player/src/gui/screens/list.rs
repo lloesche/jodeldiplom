@@ -28,7 +28,7 @@ use iced::{
 use jodel_playback::PlayState;
 
 use crate::core::{Action, Readiness, State};
-use crate::gui::look::{self, height, radius, size, space};
+use crate::gui::look::{self, height, radius, size, space, Tone};
 use crate::gui::metrics;
 use crate::gui::pointer::Grab;
 use crate::gui::widgets::{self, list_row, Icon, Tab};
@@ -63,9 +63,10 @@ pub fn rows_in(height: f32) -> u16 {
     (room / height::ROW).floor().clamp(0.0, f32::from(u16::MAX)) as u16
 }
 
-/// The tabs for the main screen's header, `width` points wide: one a
-/// side, the pill on the side shown, the queue's carrying its length.
-pub fn tabs<'a>(state: &State, width: f32) -> Element<'a, Message> {
+/// The tabs for the main screen's header, `width` points wide, in a
+/// window `window` points high ([`metrics::tabs`]): one a side, the pill on the side shown, the
+/// queue's carrying its length.
+pub fn tabs<'a>(state: &State, width: f32, window: f32) -> Element<'a, Message> {
     let pane = Pane::of(state, width);
     let shown = pane.tabs.iter().position(|t| t.shown).unwrap_or(0);
     let tabs: Vec<Tab<Message>> = pane
@@ -77,7 +78,7 @@ pub fn tabs<'a>(state: &State, width: f32) -> Element<'a, Message> {
             on_press: Message::Act(Action::ShowSide(t.side)),
         })
         .collect();
-    widgets::tabs(tabs, shown, metrics::TABS)
+    widgets::tabs(tabs, shown, metrics::tabs(window))
 }
 
 /// The browser's or the queue's pane for `state`, `width` points wide, on
@@ -104,21 +105,13 @@ pub fn view<'a>(state: &State, width: f32) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The panel under a pane (the Karaoke tab's too).
+/// The panel's felt under a pane (the Karaoke tab's too).
 pub(super) fn ground<'a>() -> Element<'a, Message> {
-    container(Space::new().width(Fill).height(Fill))
+    widgets::panel(Space::new())
+        .padding(0.0)
         .width(Fill)
         .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::panel())),
-            border: Border {
-                color: look::thread(),
-                width: look::line::EDGE,
-                radius: radius::PANEL.into(),
-            },
-            ..container::Style::default()
-        })
-        .boxed()
+        .into()
 }
 
 /// A line of the pane's own: an icon, then `content`, `trailing` at the
@@ -152,7 +145,7 @@ pub(super) fn turn(state: &State) -> f32 {
 }
 
 /// A busy arc, turning.
-fn busy<'a>(state: &State, tone: Color, size: f32) -> Element<'a, Message> {
+fn busy<'a>(state: &State, tone: impl Into<Tone>, size: f32) -> Element<'a, Message> {
     widgets::icon(Icon::Busy)
         .size(size)
         .color(tone)
@@ -256,7 +249,7 @@ fn place_line<'a>(state: &State, place: &Place, width: f32) -> Element<'a, Messa
 
 /// A row's title in `tone`, shortened at its end (`bold`: the one that
 /// stands out).
-fn title<'a>(title: String, tone: Color, bold: bool) -> Element<'a, Message> {
+fn title<'a>(title: String, tone: Tone, bold: bool) -> Element<'a, Message> {
     text(title)
         .size(size::BODY)
         .font(if bold {
@@ -264,7 +257,7 @@ fn title<'a>(title: String, tone: Color, bold: bool) -> Element<'a, Message> {
         } else {
             look::font::row()
         })
-        .color(tone)
+        .style(tone.text())
         .wrapping(text::Wrapping::None)
         .ellipsis(text::Ellipsis::End)
         .width(Fill)
@@ -278,7 +271,7 @@ fn known<'a>(known: &Known) -> Element<'a, Message> {
         Known::Pending => (
             text("…")
                 .size(size::CAPTION)
-                .color(look::faint_ink())
+                .style(Tone::Faint.text())
                 .boxed(),
             String::new(),
         ),
@@ -286,9 +279,9 @@ fn known<'a>(known: &Known) -> Element<'a, Message> {
             widgets::tag(
                 chip.text.clone(),
                 if chip.failed {
-                    look::FAIL
+                    Tone::Fail
                 } else {
-                    look::SOURCE
+                    Tone::Source
                 },
             ),
             length.clone().unwrap_or_default(),
@@ -299,7 +292,7 @@ fn known<'a>(known: &Known) -> Element<'a, Message> {
         text(length)
             .size(size::LABEL)
             .font(look::font::numbers())
-            .color(look::dim_ink())
+            .style(Tone::Dim.text())
             .wrapping(text::Wrapping::None)
             .width(LENGTH)
             .align_x(Alignment::End),
@@ -332,39 +325,35 @@ fn browser<'a>(state: &State, b: &Browser, width: f32) -> Element<'a, Message> {
 /// A browser row.
 fn browser_row<'a>(r: &BrowserRow, preview: bool) -> Element<'a, Message> {
     let (icon, tone) = match r.kind {
-        Kind::Parent => (Icon::Up, look::faint_ink()),
-        Kind::Folder => (Icon::Folder, look::FOLDER),
-        Kind::Playlist => (Icon::Playlist, look::FOLDER),
-        Kind::File if r.playing => (Icon::Play, look::accent()),
-        Kind::File => (Icon::Note, look::faint_ink()),
-        Kind::SearchBelow => (Icon::Search, look::accent()),
+        Kind::Parent => (Icon::Up, Tone::Faint),
+        Kind::Folder => (Icon::Folder, Tone::Folder),
+        Kind::Playlist => (Icon::Playlist, Tone::Folder),
+        Kind::File if r.playing => (Icon::Play, Tone::Accent),
+        Kind::File => (Icon::Note, Tone::Faint),
+        Kind::SearchBelow => (Icon::Search, Tone::Accent),
     };
     let lead = widgets::icon(icon).size(ICON).color(tone);
-    let name_tone = if r.playing {
-        look::accent()
-    } else {
-        look::ink()
-    };
+    let name_tone = if r.playing { Tone::Accent } else { Tone::Ink };
     let (name, trailing): (Element<'a, Message>, Element<'a, Message>) = match r.kind {
         Kind::Parent => (
-            title("..".into(), look::dim_ink(), false),
+            title("..".into(), Tone::Dim, false),
             text("up")
                 .size(size::CAPTION)
-                .color(look::faint_ink())
+                .style(Tone::Faint.text())
                 .boxed(),
         ),
         Kind::Folder => (
-            title(r.title.clone(), look::ink(), false),
+            title(r.title.clone(), Tone::Ink, false),
             widgets::icon(Icon::Chevron)
                 .size(14.0)
-                .color(look::faint_ink())
+                .color(Tone::Faint)
                 .into(),
         ),
         Kind::Playlist => (
-            title(r.title.clone(), look::ink(), false),
+            title(r.title.clone(), Tone::Ink, false),
             text("playlist")
                 .size(size::CAPTION)
-                .color(look::faint_ink())
+                .style(Tone::Faint.text())
                 .boxed(),
         ),
         Kind::File => (
@@ -374,7 +363,7 @@ fn browser_row<'a>(r: &BrowserRow, preview: bool) -> Element<'a, Message> {
         Kind::SearchBelow => (
             title(
                 format!("Search all subfolders for “{}”", r.title),
-                look::accent(),
+                Tone::Accent,
                 true,
             ),
             widgets::key("enter"),
@@ -547,23 +536,23 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             PlayState::Stopped => Icon::Stop,
         })
         .size(ICON)
-        .color(look::accent())
+        .color(Tone::Accent)
         .into(),
         None => text((r.index + 1).to_string())
             .size(size::LABEL)
             .font(look::font::numbers())
-            .color(look::faint_ink())
+            .style(Tone::Faint.text())
             .wrapping(text::Wrapping::None)
             .boxed(),
     };
     let lead = container(lead).width(28.0).align_x(Alignment::End);
     let tone = if r.current.is_some() {
-        look::accent()
+        Tone::Accent
     } else {
-        look::ink()
+        Tone::Ink
     };
     let ready: Element<'a, Message> = match r.readiness {
-        Readiness::Working => busy(state, look::accent(), FACT),
+        Readiness::Working => busy(state, Tone::Accent, FACT),
         Readiness::Waiting => {
             widgets::badge(Space::new(), 5.0, look::faint_ink(), Color::TRANSPARENT).boxed()
         }
@@ -581,9 +570,9 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             Fact::Story => Icon::Story,
         };
         let color = match (s.lit, s.heard) {
-            (true, true) => look::WARN,
-            (true, false) => look::accent(),
-            (false, _) => look::alpha(look::faint_ink(), 0.6),
+            (true, true) => Tone::Warn,
+            (true, false) => Tone::Accent,
+            (false, _) => Tone::Faint,
         };
         facts = facts.push(widgets::icon(icon).size(FACT).color(color).into());
     }
@@ -592,11 +581,7 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
         Some(c) => text(c.text.clone())
             .size(size::CAPTION)
             .font(look::font::body())
-            .color(if c.found {
-                look::accent()
-            } else {
-                look::faint_ink()
-            })
+            .style(if c.found { Tone::Accent } else { Tone::Faint }.text())
             .wrapping(text::Wrapping::None)
             .boxed(),
         None => Space::new().width(0).boxed(),

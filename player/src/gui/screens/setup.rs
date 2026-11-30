@@ -44,14 +44,9 @@ fn page(screen: &Screen, window: Size) -> Element<'static, Message> {
     body = body.push(actions(screen));
     let panel = panel(body).padding(space::XXL).width(width);
     let page = container(panel).center_x(Fill).padding(space::XL);
-    container(scrollable(page).height(Shrink))
+    widgets::ground(scrollable(page).height(Shrink))
         .center_y(Fill)
-        .width(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::ground())),
-            ..container::Style::default()
-        })
-        .boxed()
+        .into()
 }
 
 /// The player's name, the title and what setup is.

@@ -1,7 +1,9 @@
 //! The window's view with no window, as the window has it each frame:
 //! built ([`Gui::view`]), laid out, its redraw handed over and drawn, by
-//! iced's headless renderer: wgpu where there is a GPU, else its CPU
-//! renderer (`ICED_TEST_BACKEND=vello-cpu` asks for that one).
+//! iced's headless renderer on the GPU (wgpu), as the window draws: the
+//! player needs a GPU, and the menus' felt and clay are drawn there.
+//! Without a wgpu adapter (CI's runners) a test that draws skips with a
+//! note.
 
 // Each example takes what it needs of it.
 #![allow(dead_code)]
@@ -10,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use iced::theme::Base as _;
 use iced::Element;
-use iced_test::core::renderer::{self, Headless as _};
+use iced_test::core::renderer::{self, Headless as Headless_};
 use iced_test::core::{mouse, shell, window, Event, Size};
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use jodeldiplom::gui::window::{Gui, Message};
@@ -39,8 +41,9 @@ pub struct Took {
 }
 
 impl Headless {
-    /// A renderer with the fonts the player's window has.
-    pub fn new() -> Headless {
+    /// A renderer on the GPU with the fonts the player's window has; none
+    /// without a GPU (a test that draws skips then, and says so).
+    pub fn new() -> Option<Headless> {
         let settings = jodeldiplom::gui::iced_settings();
         for font in settings.fonts {
             iced::advanced::graphics::text::font_system()
@@ -48,27 +51,28 @@ impl Headless {
                 .expect("the font system")
                 .load_font(font);
         }
-        let backend = std::env::var("ICED_TEST_BACKEND").ok();
-        let renderer = pollster::block_on(iced::Renderer::new(
+        let Some(renderer) = pollster::block_on(<iced::Renderer as Headless_>::new(
             renderer::Settings {
                 font: settings.font,
                 text_size: settings.text_size,
                 line_height: settings.line_height,
                 metrics_hinting: settings.metrics_hinting,
             },
-            backend.as_deref(),
-        ))
-        .expect("a headless renderer");
-        Headless {
+            Some("wgpu"),
+        )) else {
+            eprintln!("no GPU for iced's renderer: skipped");
+            return None;
+        };
+        Some(Headless {
             renderer,
             cache: Cache::default(),
             size: Size::ZERO,
-        }
+        })
     }
 
-    /// Which renderer draws: "wgpu" or "vello-cpu".
+    /// Which renderer draws (wgpu's).
     pub fn name(&self) -> String {
-        self.renderer.name()
+        Headless_::name(&self.renderer)
     }
 
     /// One frame of `gui`'s view in a window of `size` (logical pixels),
@@ -85,21 +89,38 @@ impl Headless {
     pub fn settled(&mut self, gui: &Gui, size: Size) -> Took {
         let started = Instant::now();
         let view = gui.view();
-        self.draw_at(view, size, started, started + Duration::from_secs(1))
+        let at = started + Duration::from_secs(1);
+        self.draw_at(view, size, started, at, mouse::Cursor::Unavailable)
+    }
+
+    /// [`Headless::settled`] with the pointer at `pointer`: what eases in
+    /// under it (a row's felt, a button's lift) come to rest.
+    pub fn hovered(&mut self, gui: &Gui, size: Size, pointer: iced::Point) -> Took {
+        let started = Instant::now();
+        let view = gui.view();
+        let at = started + Duration::from_secs(1);
+        self.draw_at(view, size, started, at, mouse::Cursor::Available(pointer))
     }
 
     /// One frame of `view` (built from `started`) in a window of `size`.
     pub fn draw(&mut self, view: Element<'_, Message>, size: Size, started: Instant) -> Took {
-        self.draw_at(view, size, started, Instant::now())
+        self.draw_at(
+            view,
+            size,
+            started,
+            Instant::now(),
+            mouse::Cursor::Unavailable,
+        )
     }
 
-    /// [`Headless::draw`] with its redraw at `at`.
+    /// [`Headless::draw`] with its redraw at `at`, the pointer at `cursor`.
     fn draw_at(
         &mut self,
         view: Element<'_, Message>,
         size: Size,
         started: Instant,
         at: Instant,
+        cursor: mouse::Cursor,
     ) -> Took {
         self.size = size;
         let viewed = Instant::now();
@@ -108,7 +129,6 @@ impl Headless {
         let laid = Instant::now();
         let mut messages = shell::Bus::<Message>::new();
         let redraw = Event::Window(window::Event::RedrawRequested(at));
-        let cursor = mouse::Cursor::Unavailable;
         let _ = ui.update(
             &window::Headless,
             &shell::Waker::noop(),
@@ -137,7 +157,7 @@ impl Headless {
             (self.size.height * scale).round() as u32,
         );
         let background = THEME.base().background_color;
-        let rgba = self.renderer.screenshot(Size::new(w, h), scale, background);
+        let rgba = Headless_::screenshot(&mut self.renderer, Size::new(w, h), scale, background);
         image::RgbaImage::from_raw(w, h, rgba).expect("the screenshot's size")
     }
 }

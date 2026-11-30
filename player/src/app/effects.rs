@@ -93,12 +93,6 @@ impl App {
                     store.forget(id);
                 }
             }
-            Effect::CopyText(text) => {
-                let copied = arboard::Clipboard::new().and_then(|mut c| c.set_text(text));
-                if let Err(e) = copied {
-                    self.dispatch(Action::Failed(format!("Not copied: {e}")));
-                }
-            }
             Effect::Search { id, root, query } => {
                 self.cancel_search();
                 let cancel = Arc::new(AtomicBool::new(false));

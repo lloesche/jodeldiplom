@@ -24,7 +24,7 @@
 //! side to the next).
 
 use iced::widget::{column, container, mouse_area, opaque, row, space, stack, Space};
-use iced::{mouse, Alignment, Background, Element, Fill, Point, Size, Widget as _};
+use iced::{mouse, Alignment, Element, Fill, Point, Size, Widget as _};
 
 use super::lanes::{LaneSpot, LaneSpots, Metrics, Part, Rows};
 use super::look;
@@ -104,16 +104,9 @@ pub(super) fn view<'a>(shown: Shown<'a>, parts: &Parts<'a>) -> Element<'a, Messa
     stack![screen, palette].boxed()
 }
 
-/// `content` on the window's ground.
+/// `content` on the window's felt ground.
 fn ground(content: Element<'_, Message>) -> Element<'_, Message> {
-    container(content)
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::ground())),
-            ..container::Style::default()
-        })
-        .boxed()
+    widgets::ground(content).into()
 }
 
 /// A screen the window lays out whole (the settings, the keys), over the
@@ -123,12 +116,12 @@ pub(super) fn page<'a>(
     page: Element<'a, Message>,
     parts: &Parts<'a>,
 ) -> Element<'a, Message> {
-    let bar = bottom::view(state, parts.heard, parts.size.width, 0.0);
+    let bar = bottom::view(state, parts.heard, parts.size, 0.0);
     column![
         container(page).width(Fill).height(Fill),
         container(opaque(bar))
             .width(Fill)
-            .height(metrics::EDGE + metrics::BAND)
+            .height(metrics::EDGE + metrics::band(parts.size.height))
     ]
     .boxed()
 }
@@ -138,10 +131,10 @@ pub(super) fn page<'a>(
 /// bottom bar; the sync's panel over it while one shows.
 fn main<'a>(state: &'a State, parts: &Parts<'a>) -> Element<'a, Message> {
     let m = metrics::main(parts.size, state.side);
-    let header = container(list::tabs(state, m.pane.width))
+    let header = container(list::tabs(state, m.pane.width, parts.size.height))
         .padding(iced::Padding::from([0.0, metrics::MARGIN]))
         .width(Fill)
-        .height(metrics::HEADER)
+        .height(m.header.height)
         .align_y(Alignment::Center);
     let tab = (state.side == Side::Karaoke).then(|| Tab::of(state));
     let pane = container(pane(state, &m, tab.as_ref(), parts))
@@ -188,7 +181,7 @@ fn main<'a>(state: &'a State, parts: &Parts<'a>) -> Element<'a, Message> {
         );
         screen = screen.push(gap());
     }
-    let bar = bottom::view(state, parts.heard, m.bar.width, m.spectrum);
+    let bar = bottom::view(state, parts.heard, parts.size, m.spectrum);
     screen = screen.push(
         container(opaque(bar))
             .width(Fill)

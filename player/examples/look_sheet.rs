@@ -412,35 +412,31 @@ fn seek() -> Element<'static, Message> {
 }
 
 fn sheet() -> Element<'static, Message> {
-    container(
-        column![
-            text("The look")
-                .size(size::DISPLAY)
-                .font(look::font::title())
-                .color(look::ink()),
-            colours(),
-            type_scale(),
-            spacing_and_corners(),
-            buttons(),
-            surfaces(),
-        ]
-        .spacing(space::XL),
+    widgets::ground(
+        container(
+            column![
+                text("The look")
+                    .size(size::DISPLAY)
+                    .font(look::font::title())
+                    .color(look::ink()),
+                colours(),
+                type_scale(),
+                spacing_and_corners(),
+                buttons(),
+                surfaces(),
+            ]
+            .spacing(space::XL),
+        )
+        .padding(space::XXL),
     )
-    .padding(space::XXL)
-    .width(Fill)
-    .height(Fill)
-    .style(|_| container::Style {
-        background: Some(Background::Color(look::ground())),
-        ..container::Style::default()
-    })
-    .boxed()
+    .into()
 }
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).expect("give an output folder"));
     std::fs::create_dir_all(&out).unwrap();
     jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
-    let mut headless = Headless::new();
+    let mut headless = Headless::new().expect("a GPU");
     for (name, scale) in [("look-sheet", 1.0), ("look-sheet-hidpi", 2.0)] {
         headless.draw(sheet(), SHEET, Instant::now());
         let path = out.join(format!("{name}.png"));

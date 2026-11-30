@@ -30,7 +30,6 @@
 [keys] ctrl+l  the saved queues, in the browser (enter queues one, alt+enter plays it instead)
 [gap]
 [section] Browser and queue
-[keys] ↑  up
 [time] 1:23
 [seek] 34 %
 [time] 4:05

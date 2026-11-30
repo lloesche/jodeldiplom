@@ -61,7 +61,9 @@ fn window(state: State, art: Option<image::RgbImage>, size: Size) -> Gui {
 #[test]
 fn the_covers_go_where_the_screens_make_room_for_them() {
     let size = Size::new(1280.0, 800.0);
-    let mut headless = Headless::new();
+    let Some(mut headless) = Headless::new() else {
+        return;
+    };
     let state = common::playing_state(160, 42);
     let place = metrics::main(size, Side::Browser).cover.expect("a cover");
     let side = place.width.min(place.height);
@@ -116,7 +118,9 @@ fn the_covers_go_where_the_screens_make_room_for_them() {
 /// at, its corners rounded.
 #[test]
 fn a_cover_is_drawn_fitted_with_its_corners_rounded() {
-    let mut headless = Headless::new();
+    let Some(mut headless) = Headless::new() else {
+        return;
+    };
     for scale in [1.0, 2.0] {
         let size = ((1280.0 * scale) as u32, (800.0 * scale) as u32);
         let art = Art {
@@ -206,31 +210,31 @@ fn transition_frames_in_a_row_are_as_drawn_afresh() {
     assert!(differ > 500, "the words: {differ} pixels");
 }
 
-/// The lanes `state` shows at what it says is heard, framed by `lanes` on
-/// the GPU (`gpu`) or the processor, in a window of
+/// The lanes `state` shows at what it says is heard, framed by `lanes` for
+/// the GPU or (`keep`) as the processor's pictures, in a window of
 /// `(width, height, scale)` pixels.
 fn frame_lanes(
     lanes: &mut Lanes,
     state: &State,
     (width, height, scale): (u32, u32, f32),
-    gpu: bool,
+    keep: bool,
 ) {
     let size = Size::new(width as f32 / scale, height as f32 / scale);
     let heard = state.heard();
     lanes.show(
         lane_spots(state, size, scale, Metrics::at(scale), heard),
         scale,
-        gpu,
+        keep,
         &state.theme().ui,
     );
     lanes.frame(heard);
 }
 
 /// The lanes of `state` at what it says is heard framed by `lanes` as the
-/// processor shows them (no GPU) in a window of `(width, height, scale)`:
+/// processor makes them from their tiles in a window of `(width, height, scale)`:
 /// their picture over the window's ground.
 fn lanes_picture(lanes: &mut Lanes, state: &State, window: (u32, u32, f32)) -> Vec<u32> {
-    frame_lanes(lanes, state, window, false);
+    frame_lanes(lanes, state, window, true);
     lanes.picture(window.0 as usize, window.1 as usize)
 }
 
@@ -306,7 +310,7 @@ fn the_transition_lanes_scrolled_by_the_gpu_are_the_lanes_painted() {
         // The browser: no lanes, and none held once a frame went by.
         state.side = jodeldiplom::core::Side::Browser;
         let (width, height) = LANES_SIZE;
-        frame_lanes(&mut lanes, &state, (width, height, 2.0), true);
+        frame_lanes(&mut lanes, &state, (width, height, 2.0), false);
         gpu.show(&lanes, width, height).unwrap();
         assert_eq!(gpu.held(), 0, "the lanes' tiles let go of");
     }
@@ -349,7 +353,7 @@ fn same_through_gpu(
     let mut heard = time;
     at(state, heard);
     let window = (width, height, 2.0);
-    frame_lanes(lanes, state, window, true);
+    frame_lanes(lanes, state, window, false);
     for _ in 0..3 {
         lanes.frame(heard);
         gpu.show(lanes, width, height).unwrap();
@@ -358,7 +362,7 @@ fn same_through_gpu(
         heard -= following.map_or(0.0, |&(_, frac, px)| f64::from(frac) * px);
     }
     at(state, heard);
-    frame_lanes(lanes, state, window, true);
+    frame_lanes(lanes, state, window, false);
     assert!(
         lanes.stands().iter().all(|s| s.1 == 0.0),
         "{name}: not on a whole column: {:?}",
@@ -587,12 +591,14 @@ fn transition_window() -> (Size, State) {
     (size, common::transition_state(200, 52))
 }
 
-/// The menus wear the theme in force: the window's ground, drawn headless,
-/// is Halloween's felt in Halloween and Classic's in Classic.
+/// The menus wear the theme in force: the window's felt ground, drawn
+/// headless, is Halloween's in Halloween and Classic's in Classic.
 #[test]
 fn the_menus_wear_the_theme_in_force() {
     let size = Size::new(1280.0, 800.0);
-    let mut headless = Headless::new();
+    let Some(mut headless) = Headless::new() else {
+        return;
+    };
     let mut state = common::playing_state(160, 42);
     // Beside the cover's column, where only the ground shows.
     let (x, y) = (size.width - 4.0, size.height / 2.0);
@@ -601,10 +607,26 @@ fn the_menus_wear_the_theme_in_force() {
         let gui = window(state.clone(), None, size);
         headless.frame(&gui, size);
         let shot = headless.screenshot(1.0);
-        let p = shot.get_pixel(x as u32, y as u32).0;
+        // The felt's fibres apart, on the whole the dress's ground.
+        let mut sum = [0u32; 3];
+        for (dx, dy) in (0..4).flat_map(|dx| (0..32).map(move |dy| (dx, dy))) {
+            let p = shot.get_pixel(x as u32 - dx, y as u32 + dy).0;
+            for c in 0..3 {
+                sum[c] += u32::from(p[c]);
+            }
+        }
+        let p = sum.map(|s| (s / 128) as u8);
+        // Its felt in a warm light: about its dress's ground, and nearer it
+        // than the other theme's.
         let ground = look::bytes(theme.ui.ground);
+        let other = look::bytes(if theme.name == CLASSIC.name {
+            HALLOWEEN.ui.ground
+        } else {
+            CLASSIC.ui.ground
+        });
+        let far = |g: [u8; 3]| (0..3).map(|c| p[c].abs_diff(g[c]) as u32).sum::<u32>();
         assert!(
-            near(&p[..3], &ground, 2),
+            near(&p, &ground, 12) && far(ground) < far(other),
             "{}: {p:?} against {ground:?}",
             theme.name
         );
@@ -634,7 +656,7 @@ fn the_canvases_repaint_when_the_theme_changes() {
             _ => iced::Rectangle::new(
                 iced::Point::new(
                     0.0,
-                    size.height - metrics::EDGE - metrics::BAND - m.spectrum,
+                    size.height - metrics::EDGE - metrics::band(size.height) - m.spectrum,
                 ),
                 Size::new(size.width, m.spectrum),
             ),
@@ -651,8 +673,9 @@ fn the_canvases_repaint_when_the_theme_changes() {
                 .count()
         };
         // Frames drawn until the part shows what it draws (the spectrum's
-        // grid comes once the player has heard its rate), then settled: a
-        // part that has not drawn in 5 s fails the test.
+        // grid comes once the player has heard its rate; the felt's fibres
+        // are not drawing), then settled: a part that has not drawn in 5 s
+        // fails the test.
         let shot = |gui: &mut Gui, headless: &mut Headless, ground: [u8; 3]| {
             let until = Instant::now() + std::time::Duration::from_secs(5);
             loop {
@@ -661,7 +684,7 @@ fn the_canvases_repaint_when_the_theme_changes() {
                 headless.settled(gui, size);
                 let image = headless.screenshot(1.0);
                 let drawn = pixels()
-                    .filter(|&(xx, yy)| image.get_pixel(xx, yy).0[..3] != ground)
+                    .filter(|&(xx, yy)| !near(&image.get_pixel(xx, yy).0[..3], &ground, 8))
                     .count();
                 if drawn > 2_000 {
                     return image;
@@ -676,7 +699,9 @@ fn the_canvases_repaint_when_the_theme_changes() {
         let ground = |t: &jodeldiplom::theme::Theme| look::bytes(t.ui.ground);
         let mut state = common::playing_state(160, 42);
         state.side = side;
-        let mut headless = Headless::new();
+        let Some(mut headless) = Headless::new() else {
+            return;
+        };
         let mut gui = window(state.clone(), None, size);
         let classic = shot(&mut gui, &mut headless, ground(&CLASSIC));
         state.config.karaoke_theme = &HALLOWEEN;
@@ -687,7 +712,7 @@ fn the_canvases_repaint_when_the_theme_changes() {
         let switched = headless.screenshot(1.0);
         let fresh = shot(
             &mut window(state, None, size),
-            &mut Headless::new(),
+            &mut Headless::new().expect("a GPU, as before"),
             ground(&HALLOWEEN),
         );
         assert_eq!(differ(&switched, &fresh), 0, "{side:?}: as drawn afresh");

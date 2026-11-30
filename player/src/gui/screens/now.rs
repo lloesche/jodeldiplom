@@ -17,7 +17,10 @@ use crate::core::keymap::Op;
 use crate::core::text::{Seg, Tone};
 use crate::core::{Action, State};
 use crate::gui::look::{self, radius, size, space};
-use crate::gui::widgets::cover::{shade, Covers};
+use crate::gui::widgets::{
+    self,
+    cover::{shade, Covers},
+};
 use crate::gui::window::Message;
 use crate::view::now::{NowPlaying, Pulse};
 
@@ -61,17 +64,9 @@ pub fn view<'a>(state: &'a State, covers: &'a Covers) -> Element<'a, Message> {
         }
         None => responsive(move |window| placeholder(&caption, window)).boxed(),
     };
-    mouse_area(
-        container(body)
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(look::ground())),
-                ..container::Style::default()
-            }),
-    )
-    .on_press(Message::Act(Action::Op(Op::NowPlaying)))
-    .boxed()
+    mouse_area(widgets::ground(body))
+        .on_press(Message::Act(Action::Op(Op::NowPlaying)))
+        .boxed()
 }
 
 /// With no cover: a placeholder as large as the cover would be, the

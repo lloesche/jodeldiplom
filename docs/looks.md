@@ -252,5 +252,5 @@ selected pass's knobs on sliders with their ranges and meanings, and
 each knob's driver (`‹ ›`) with its amount; under the picture what the
 guards measure: flashes a second, the lyrics' contrast, the stack's cost
 against the budget, the frame's exposure (clipped, mean light) and the
-strength the look draws at. `C` copies the stack as JSON, `K` keeps it in the data
+strength the look draws at. `K` keeps the stack in the data
 folder (`looks/`) as a preset of your own, listed first from then on.
