@@ -413,14 +413,13 @@ impl Vae {
     pub(crate) fn plan_decode(
         &self,
         p: &mut Plan,
-        s: Slots,
+        mut s: Slots,
         tokens: At,
         (h, w): (usize, usize),
         image: At,
         fit: Fit,
     ) {
         let d = &self.decoder;
-        let mut s = s;
         if let Fit::Bands { .. } = fit {
             // In its least memory the slots are taken as the transformer
             // sized them, the largest first: `a` and `b` hold the first two

@@ -413,11 +413,12 @@ fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) ->
 
 /// The slots of `key`'s plan, handed out by `p`.
 fn slots(p: &mut Plan, key: &Key) -> Io {
+    let tokens = key.tokens();
     let qkv_rows = match key.fit {
-        Fit::Whole => usize::MAX,
+        Fit::Whole => tokens.all(),
         Fit::Bands { .. } => tr::QKV_ROWS,
     };
-    let tr = tr::Slots::new(p, &key.tokens(), STEPS, qkv_rows);
+    let tr = tr::Slots::new(p, &tokens, STEPS, qkv_rows);
     let vae = vae::Slots {
         large: tr.large(),
         part: p.slot(0),
