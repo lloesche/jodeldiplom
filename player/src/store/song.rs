@@ -54,10 +54,14 @@ pub const STORY: &str = "story.txt";
 /// Its story's scenes, a folder: the pictures, their description and each
 /// picture's parts (`<picture>.parts`) ([`crate::work::scenes`]).
 pub const SCENES: &str = "scenes";
+/// Its title, artist, album and year from the file's tags, for a person
+/// browsing the folders ([`write_info`]): written once, read by nothing.
+pub const INFO: &str = "info.txt";
 
 /// What every per-song file and folder is named, in its song's folder (the
 /// layout [`cache::LAYOUT`] pins).
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 16] = [
+    INFO,
     BEATS,
     WAVE,
     STEMS,
@@ -322,7 +326,9 @@ impl Songs {
     /// them); else the disk.
     pub fn find_for_work(&self, path: &Path) -> Option<(PathBuf, Input)> {
         let (key, input) = self.find_in(path, true)?;
-        Some((self.folder_of(key), input))
+        let folder = self.folder_of(key);
+        write_info(&folder, path);
+        Some((folder, input))
     }
 
     /// [`Songs::find`], the bytes kept for the work where `work` and it is
@@ -552,6 +558,52 @@ pub fn is_cache(name: &str, in_scenes: bool) -> bool {
     }
 }
 
+/// Writes [`INFO`] in the song's folder `folder` once, from the tags of its
+/// file at `path` (its headers alone): a line each of its title, artist,
+/// album and year that it has. Where it is there already, or the file has
+/// none of them, nothing is written; nothing reads it back, so a failure is
+/// only noted.
+pub fn write_info(folder: &Path, path: &Path) {
+    let file = folder.join(INFO);
+    if file.exists() {
+        return;
+    }
+    let Ok(probed) = jodel_playback::probe_header(path) else {
+        return;
+    };
+    let text = info_text(&probed.tags);
+    if text.is_empty() {
+        return;
+    }
+    if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
+        crate::trace::note(format_args!("{}: {e}", file.display()));
+    }
+}
+
+/// [`INFO`]'s text for `tags`: `Title: …`, `Artist: …`, `Album: …`,
+/// `Year: …`, each it has (the year from a `DATE`, `YEAR`, `TDRC` or `TYER`
+/// tag, its first four figures).
+fn info_text(tags: &jodel_playback::Tags) -> String {
+    let year = ["date", "year", "tdrc", "tyer"]
+        .iter()
+        .find_map(|k| tags.get(k))
+        .map(|d| d.trim().chars().take(4).collect::<String>())
+        .filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()));
+    let lines = [
+        ("Title", tags.title.as_deref()),
+        ("Artist", tags.artist.as_deref()),
+        ("Album", tags.album.as_deref()),
+        ("Year", year.as_deref()),
+    ];
+    let mut text = String::new();
+    for (name, value) in lines {
+        if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
+            let _ = writeln!(text, "{name}: {v}");
+        }
+    }
+    text
+}
+
 /// Forgets what the player can make again in each song's folder under
 /// `songs` ([`is_cache`]): how many files went.
 pub fn forget_caches(songs: &Path) -> usize {
@@ -581,6 +633,29 @@ pub fn forget_caches(songs: &Path) -> usize {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn info_holds_the_tags_a_person_knows_a_song_by() {
+        let mut tags = jodel_playback::Tags {
+            title: Some("Mr Rock & Roll".into()),
+            artist: Some("Amy MacDonald".into()),
+            album: Some(" This Is the Life ".into()),
+            ..Default::default()
+        };
+        tags.all.push(("DATE".into(), "2007-07-30".into()));
+        assert_eq!(
+            info_text(&tags),
+            "Title: Mr Rock & Roll\nArtist: Amy MacDonald\nAlbum: This Is the Life\nYear: 2007\n"
+        );
+        // Only what it has; a year that is not one left out.
+        let tags = jodel_playback::Tags {
+            title: Some("Untitled".into()),
+            all: vec![("TYER".into(), "unknown".into())],
+            ..Default::default()
+        };
+        assert_eq!(info_text(&tags), "Title: Untitled\n");
+        assert_eq!(info_text(&jodel_playback::Tags::default()), "");
+    }
 
     #[test]
     fn a_key_is_the_files_bytes_and_its_folder_is_split() {

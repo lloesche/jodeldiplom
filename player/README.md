@@ -87,8 +87,11 @@ timings of them and of the edits), `lyric-edits.txt` (the lyrics edited by
 hand: text, words moved, words not to be sung, the voice's level over
 them; the user's own), `loudness.txt`, `shine.txt` (the original singer's
 phrases), `story.txt` with its model log `story.model.txt` (and the one
-before), and `scenes/` (the scenes drawn, each picture's depth and layers
-beside it as `<picture>.parts`). A song is checked against its key by its
+before), `scenes/` (the scenes drawn, each picture's depth and layers
+beside it as `<picture>.parts`), and `info.txt`: the song's title,
+artist, album and year from its tags, written once when the song is first
+prepared, so a person browsing the folders knows whose folder it is (the
+player never reads it). A song is checked against its key by its
 file's quick fingerprint: its size and three 64 KB samples (its start,
 middle and end; a file under 192 KB whole), three small reads. A song in
 the queue carries its key and fingerprint: the session and the saved

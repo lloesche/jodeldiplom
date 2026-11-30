@@ -1,0 +1,20 @@
+jodeldiplom-cache layout 3 by jodeldiplom x
+songs/index.txt
+songs/ab/cd/<key>/info.txt
+songs/ab/cd/<key>/beats.txt
+songs/ab/cd/<key>/beats.wave
+songs/ab/cd/<key>/stems.bin
+songs/ab/cd/<key>/lyrics.lrc
+songs/ab/cd/<key>/lyrics.none
+songs/ab/cd/<key>/lyrics.timed.lrc
+songs/ab/cd/<key>/lyrics.edited.lrc
+songs/ab/cd/<key>/lyric-edits.txt
+songs/ab/cd/<key>/loudness.txt
+songs/ab/cd/<key>/shine.txt
+songs/ab/cd/<key>/story.txt
+songs/ab/cd/<key>/story.model.txt
+songs/ab/cd/<key>/story.model-previous.txt
+songs/ab/cd/<key>/story.model-unfinished.txt
+songs/ab/cd/<key>/scenes
+songs/ab/cd/<key>/scenes/<picture>.parts
+songs/ab/cd/<key>/scenes/seeds.txt

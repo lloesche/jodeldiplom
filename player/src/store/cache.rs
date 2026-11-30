@@ -82,10 +82,11 @@ pub struct Schema {
 /// named by a hash of the song's path, size and time; version 2 keeps a
 /// folder a song, named by the hash of its bytes
 /// ([`crate::store::song`]). A version 1 folder is taken to version 2 once,
-/// at the start ([`crate::store::rekey`]).
+/// at the start ([`crate::store::rekey`]). Version 3 adds each song's
+/// `info.txt` (its tags, for a person browsing: nothing to take over).
 pub const LAYOUT: Schema = Schema {
     name: "layout",
-    version: 2,
+    version: 3,
     user_data: false,
 };
 
