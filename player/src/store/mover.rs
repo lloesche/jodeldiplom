@@ -316,7 +316,7 @@ impl Mover {
         let worker = Arc::clone(&job);
         std::thread::Builder::new()
             .name("mover".into())
-            .spawn(move || run(&settings, &worker))
+            .spawn(move || run(&settings, &worker, true))
             .expect("a thread for the mover");
         Some(Mover { job })
     }
@@ -330,6 +330,22 @@ impl Mover {
     pub fn retry(&self) {
         self.job.retry();
     }
+}
+
+/// The moves in `settings`'s journal carried out on this thread, as far as
+/// they go without waiting long (a full disk, or a file held open past a
+/// few passes, leaves the rest to the mover started later: [`Mover`]):
+/// whether none is left.
+pub fn finish_here(settings: &Path) -> bool {
+    let moves = journal(settings);
+    for (from, to) in &moves {
+        register(from, to);
+    }
+    if !moves.is_empty() {
+        let job = Job::new(Status::default(), Arc::new(|| {}));
+        run(settings, &job, false);
+    }
+    journal(settings).is_empty()
 }
 
 /// A move of the data folder as the settings page shows it
@@ -691,7 +707,10 @@ fn move_one(item: &Item, settings: &Path, progress: &mut dyn FnMut(u64)) -> Move
     }
 }
 
-fn run(settings: &Path, job: &Job<Status>) {
+/// The moves of the journal in `settings` carried out, told through `job`;
+/// `patient`, it waits out a full disk (for [`Mover::retry`]) and files
+/// held open, else it returns.
+fn run(settings: &Path, job: &Job<Status>, patient: bool) {
     // Tells the settings page, at most every 100 ms between files' ends.
     let mut teller = job.teller(Duration::from_millis(100));
     loop {
@@ -739,6 +758,9 @@ fn run(settings: &Path, job: &Job<Status>) {
             all = later;
             if !all.is_empty() && stopped.is_none() {
                 passes += 1;
+                if !patient && passes > 5 {
+                    return;
+                }
                 let waiting = all.len() as u64;
                 teller.set(true, |s| s.waiting = waiting);
                 // Files held open: a while, then again.
@@ -756,6 +778,9 @@ fn run(settings: &Path, job: &Job<Status>) {
                 left.div_ceil(1_000_000)
             );
             teller.set(true, |s| s.failure = Some(failure));
+            if !patient {
+                return;
+            }
             job.wait_for_retry();
             continue;
         }
@@ -767,6 +792,9 @@ fn run(settings: &Path, job: &Job<Status>) {
         if !settle(settings).is_empty() && done_bytes == 0 {
             // A round that moved nothing, with folders still to go (what is
             // in them cannot be listed now): a while before the next.
+            if !patient {
+                return;
+            }
             std::thread::sleep(Duration::from_secs(5));
         }
     }

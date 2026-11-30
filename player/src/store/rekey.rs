@@ -26,13 +26,16 @@
 //! - **Only what was made of a file since changed is dropped**: a song
 //!   whose file is there, but not as an old analysis says it was (its
 //!   size or time another), has the caches made of it then dropped.
-//! - **A song that cannot be reached now is waited for**: one whose folder
-//!   is not there (its disk not mounted, say) keeps its files where they
-//!   are, and so does everything no song was found for, until a later
-//!   start finds it.
-//! - **Once every song named is reached, what is left is kept**: every
-//!   file no song was found for moves, as it is, to `unmatched/` in the
-//!   data folder (nothing reads it there; nothing is deleted).
+//! - **A song whose disk is not there is waited for**: one whose path's
+//!   root (its drive, or where its disk is mounted: [`root`]) is missing
+//!   keeps its files where they are, and so does everything no song was
+//!   found for, until a later start finds it; for [`WAIT_STARTS`] starts
+//!   or [`WAIT_FOR`] at most ([`WAITED`]), then it is taken for gone. A
+//!   song gone from a disk that is there (deleted, its folder renamed) is
+//!   not waited for.
+//! - **Once no song is waited for, what is left is kept**: every file no
+//!   song was found for moves, as it is, to `unmatched/` in the data
+//!   folder (nothing reads it there; nothing is deleted).
 //!
 //! It is journaled: the plan (every file's move or write, or that it goes)
 //! is written whole ([`PLAN`]) before the first step, then carried out a
@@ -46,6 +49,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::store::cache;
 use crate::store::song::{self, Songs};
@@ -68,6 +72,16 @@ pub const PLAN: &str = "rekey-plan.txt";
 
 /// Where what no song was found for goes, in the data folder.
 pub const UNMATCHED: &str = "unmatched";
+
+/// The record of the starts that waited for a song's disk, in the data
+/// folder: when the first did (seconds since 1970) and how many did.
+pub const WAITED: &str = "rekey-waited.txt";
+
+/// How many starts wait for a song's disk at most.
+pub const WAIT_STARTS: u64 = 5;
+
+/// How long the starts wait for a song's disk at most.
+pub const WAIT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// Whether the data folder `data` is (or still has some) in the old
 /// layout, or a plan of taking it over is under way.
@@ -108,10 +122,10 @@ impl Step {
 
 /// Takes the data folder `data` (its settings folder `settings`: the
 /// session and the queues) to the new layout as far as it goes now, the
-/// songs found through `songs` (whose index is written once it is done).
-/// What goes amiss is noted in the trace and tried again at the next
-/// start.
-pub fn run(data: &Path, settings: &Path, songs: &Songs) {
+/// songs found through `songs` (whose index is written once it is done),
+/// telling `progress` the steps done and in all. What goes amiss is noted
+/// in the trace and tried again at the next start.
+pub fn run(data: &Path, settings: &Path, songs: &Songs, progress: &mut dyn FnMut(usize, usize)) {
     if !needed(data) {
         return;
     }
@@ -119,8 +133,9 @@ pub fn run(data: &Path, settings: &Path, songs: &Songs) {
     let steps = match read_plan(&plan_file) {
         Some(steps) => steps,
         None => {
-            let steps = plan(data, settings, songs);
+            let (steps, waited) = plan(data, settings, songs, may_wait(data));
             songs.flush();
+            note_waited(data, waited);
             let text: String = steps.iter().map(Step::line).collect();
             if let Err(e) = durable::write_atomic(&plan_file, cache::LAYOUT.wrap(&text).as_bytes())
             {
@@ -130,7 +145,7 @@ pub fn run(data: &Path, settings: &Path, songs: &Songs) {
             steps
         }
     };
-    if let Err(why) = carry_out(&steps) {
+    if let Err(why) = carry_out(&steps, progress) {
         crate::trace::note(format_args!("rekey: {why}: later"));
         return;
     }
@@ -149,12 +164,14 @@ fn read_plan(file: &Path) -> Option<Vec<Step>> {
     Some(body.lines().filter_map(Step::parse).collect())
 }
 
-/// Carries `steps` out, each as many times as it takes (see the module).
-fn carry_out(steps: &[Step]) -> Result<(), String> {
+/// Carries `steps` out, each as many times as it takes (see the module),
+/// telling `progress` the steps done and in all.
+fn carry_out(steps: &[Step], progress: &mut dyn FnMut(usize, usize)) -> Result<(), String> {
     let gone =
         |p: &Path| matches!(fs::symlink_metadata(p), Err(e) if e.kind() == io::ErrorKind::NotFound);
     let failed = |e: io::Error, p: &Path| format!("{}: {e}", p.display());
-    for step in steps {
+    for (done, step) in steps.iter().enumerate() {
+        progress(done, steps.len());
         match step {
             Step::Move(from, to) => {
                 if gone(from) {
@@ -180,7 +197,66 @@ fn carry_out(steps: &[Step]) -> Result<(), String> {
             Step::Write(..) => {}
         }
     }
+    progress(steps.len(), steps.len());
     Ok(())
+}
+
+/// Seconds since 1970.
+fn now() -> u64 {
+    (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)).map_or(0, |d| d.as_secs())
+}
+
+/// The starts that waited for a song's disk so far: when the first did,
+/// and how many did ([`WAITED`]).
+fn waited(data: &Path) -> Option<(u64, u64)> {
+    let text = fs::read_to_string(data.join(WAITED)).ok()?;
+    let (first, starts) = text.trim().split_once(' ')?;
+    Some((first.parse().ok()?, starts.parse().ok()?))
+}
+
+/// Whether this start may still wait for a song's disk ([`WAIT_STARTS`],
+/// [`WAIT_FOR`]).
+fn may_wait(data: &Path) -> bool {
+    waited(data).is_none_or(|(first, starts)| {
+        starts < WAIT_STARTS && now().saturating_sub(first) < WAIT_FOR.as_secs()
+    })
+}
+
+/// Notes that this start waited for a song's disk, or that none is
+/// waited for any more.
+fn note_waited(data: &Path, waits: bool) {
+    let file = data.join(WAITED);
+    if !waits {
+        let _ = fs::remove_file(&file);
+        return;
+    }
+    let (first, starts) = waited(data).unwrap_or((now(), 0));
+    if let Err(e) = durable::write_atomic(&file, format!("{first} {}\n", starts + 1).as_bytes()) {
+        crate::trace::note(format_args!("rekey: {}: {e}", file.display()));
+    }
+}
+
+/// Where `path`'s disk is: its drive (`Z:\`, `\\server\share\`), or the
+/// folder a disk is mounted on (`/Volumes/NAS`, `/mnt/NAS`,
+/// `/media/USER/NAS`, `/run/media/USER/NAS`), else the root (`/`).
+pub fn root(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let parts: Vec<Component> = path.components().collect();
+    let named = |k: usize| match parts.get(k) {
+        Some(Component::Normal(name)) => name.to_str(),
+        _ => None,
+    };
+    let depth = match parts.first() {
+        Some(Component::Prefix(_)) => 2,
+        Some(Component::RootDir) => match (named(1), named(2)) {
+            (Some("Volumes" | "mnt"), _) => 3,
+            (Some("media"), _) => 4,
+            (Some("run"), Some("media")) => 5,
+            _ => 1,
+        },
+        _ => 0,
+    };
+    parts.iter().take(depth).collect()
 }
 
 /// Removes the empty folders under `dir`, and `dir` if it is left empty.
@@ -191,6 +267,16 @@ fn prune(dir: &Path) {
         }
     }
     let _ = fs::remove_dir(dir);
+}
+
+/// `path`'s size and modification time (nanoseconds since 1970), as the
+/// old layout named its files by, if it can be read.
+pub fn stamp(path: &Path) -> Option<(u64, u128)> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = (meta.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    meta.is_file().then_some((meta.len(), modified))
 }
 
 /// What the old layout named a song's file, `what` (none: its lyrics and
@@ -308,18 +394,19 @@ fn old_caches(data: &Path, identity: &str) -> Vec<(PathBuf, String)> {
     out
 }
 
-/// The plan of taking `data` over as far as it goes now (see the module).
-fn plan(data: &Path, settings: &Path, songs: &Songs) -> Vec<Step> {
+/// The plan of taking `data` over as far as it goes now (see the module),
+/// waiting for a song's disk where `may_wait`; and whether it waits.
+fn plan(data: &Path, settings: &Path, songs: &Songs, may_wait: bool) -> (Vec<Step>, bool) {
     let analyses = old_analyses(data);
     let parts = old_parts(data);
     let mut steps = Vec::new();
     let mut planned: HashSet<PathBuf> = HashSet::new();
     let mut waiting = false;
     for path in songs_named(data, settings, &analyses) {
-        let Some((size, nanos)) = song::stamp(&path) else {
-            // Its folder not there (its disk not mounted): waited for. A
-            // song gone from a folder that is there is not.
-            waiting |= path.parent().is_some_and(|p| !p.exists());
+        let Some((size, nanos)) = stamp(&path) else {
+            // Its disk not there: waited for. A song gone from a disk that
+            // is there is not.
+            waiting |= may_wait && !root(&path).exists();
             continue;
         };
         let Some(key) = songs.find(&path) else {
@@ -369,7 +456,7 @@ fn plan(data: &Path, settings: &Path, songs: &Songs) -> Vec<Step> {
     }
     if waiting {
         // The rest may be a song's not reached now: left where it is.
-        return steps;
+        return (steps, true);
     }
     // The record of the last analyses, beside the songs.
     let recent = data.join("analyses").join("recent-analyses.txt");
@@ -384,7 +471,7 @@ fn plan(data: &Path, settings: &Path, songs: &Songs) -> Vec<Step> {
             }
         }
     }
-    steps
+    (steps, false)
 }
 
 /// The old scenes' parts in `data` (`scene-parts/`), by the hash of the
@@ -456,7 +543,7 @@ mod tests {
 
     /// A song's identity as the old layout named its files by.
     fn identity(path: &Path) -> String {
-        let (size, nanos) = song::stamp(path).unwrap();
+        let (size, nanos) = stamp(path).unwrap();
         format!("{} {size} {nanos}", path.display())
     }
 
@@ -513,7 +600,7 @@ mod tests {
         put(&data.join(format!("scene-parts/{hash}.parts")), b"parts 0");
         put(&data.join("shine/0002.txt"), b"shine of a");
         // B: its edits name it; made of it as it was before: dropped.
-        let size = song::stamp(b).unwrap().0;
+        let size = stamp(b).unwrap().0;
         let edits = format!("key {} {size}\nsource lrclib\n", b.display());
         let name = cache::name(&format!("{} {size}", b.display()));
         put(
@@ -561,7 +648,7 @@ mod tests {
         let (data, settings, [a, b, c]) = old_folder(&dir);
         assert!(needed(&data));
         let songs = Songs::open(data.join(song::SONGS));
-        run(&data, &settings, &songs);
+        run(&data, &settings, &songs, &mut |_, _| {});
         // The index written, as another run reads it.
         let again = Songs::open(data.join(song::SONGS));
         let folder = |path: &Path, bytes: &[u8]| {
@@ -618,7 +705,7 @@ mod tests {
         assert_eq!(listing(&data).len(), 19, "{:#?}", listing(&data));
         // Again: nothing to do.
         let before = listing(&data);
-        run(&data, &settings, &again);
+        run(&data, &settings, &again, &mut |_, _| {});
         assert_eq!(listing(&data), before);
     }
 
@@ -628,14 +715,19 @@ mod tests {
     fn an_interrupted_move_goes_on_from_its_plan() {
         let whole = jodel_testkit::TempDir::new("rekey-whole");
         let (data, settings, _) = old_folder(&whole);
-        run(&data, &settings, &Songs::open(data.join(song::SONGS)));
+        run(
+            &data,
+            &settings,
+            &Songs::open(data.join(song::SONGS)),
+            &mut |_, _| {},
+        );
         let dir = jodel_testkit::TempDir::new("rekey-cut");
         let (cut, cut_settings, _) = old_folder(&dir);
         let songs = Songs::open(cut.join(song::SONGS));
-        let steps = plan(&cut, &cut_settings, &songs);
+        let (steps, _) = plan(&cut, &cut_settings, &songs, true);
         let text: String = steps.iter().map(Step::line).collect();
         put(&cut.join(PLAN), cache::LAYOUT.wrap(&text).as_bytes());
-        carry_out(&steps[..steps.len() / 2]).unwrap();
+        carry_out(&steps[..steps.len() / 2], &mut |_, _| {}).unwrap();
         // A file the player wrote since where one goes: it stays.
         let newer = steps[steps.len() / 2..].iter().find_map(|s| match s {
             Step::Move(_, to) if to.ends_with(STEMS) => Some(to.clone()),
@@ -644,7 +736,7 @@ mod tests {
         let newer = newer.expect("C's stems are moved in the second half");
         put(&newer, b"newer stems");
         assert!(needed(&cut));
-        run(&cut, &cut_settings, &songs);
+        run(&cut, &cut_settings, &songs, &mut |_, _| {});
         assert_eq!(fs::read(&newer).unwrap(), b"newer stems");
         // The rest as a run not stopped leaves it (the songs under
         // another folder: compared by their names there).
@@ -652,37 +744,86 @@ mod tests {
         assert_eq!(names(&cut), names(&data));
     }
 
-    /// A library only partly reachable (C's disk not there): the songs
-    /// reached move, C's files and everything no song was found for stay
-    /// where they are; once C is back, a later start moves the rest.
+    /// A song gone from a disk that is there (its folder deleted) is not
+    /// waited for: the rest is taken over, its files kept apart.
     #[test]
-    fn a_song_not_reached_now_is_waited_for() {
-        let dir = jodel_testkit::TempDir::new("rekey-partly");
-        let (data, settings, [a, _, c]) = old_folder(&dir);
-        let (nas, away) = (dir.join("nas"), dir.join("nas away"));
-        durable::rename_durable(&nas, &away).unwrap();
-        let songs = Songs::open(data.join(song::SONGS));
-        run(&data, &settings, &songs);
-        assert!(songs.folder(&a).unwrap().join(STEMS).is_file(), "A moved");
-        let c_key = SongKey::of(b"song c");
-        assert!(!songs.folder_of(c_key).exists(), "C waits");
-        assert!(
-            data.join("lyrics/ffffffffffffffff.lrc").is_file(),
-            "the rest waits"
+    fn a_song_gone_from_a_disk_that_is_there_is_not_waited_for() {
+        let dir = jodel_testkit::TempDir::new("rekey-gone");
+        let (data, settings, _) = old_folder(&dir);
+        let c_stems = files_under(&data.join("stems"))
+            .into_iter()
+            .find(|f| fs::read(f).is_ok_and(|b| b == b"stems of c"));
+        let c_stems = c_stems.unwrap();
+        fs::remove_dir_all(dir.join("nas")).unwrap();
+        run(
+            &data,
+            &settings,
+            &Songs::open(data.join(song::SONGS)),
+            &mut |_, _| {},
         );
-        assert!(!data.join(UNMATCHED).exists() && needed(&data));
-        // The disk back, as it was: the next start takes the rest.
-        durable::rename_durable(&away, &nas).unwrap();
-        run(&data, &settings, &songs);
+        assert!(!needed(&data));
+        let kept = data
+            .join(UNMATCHED)
+            .join(c_stems.strip_prefix(&data).unwrap());
+        assert_eq!(fs::read(kept).unwrap(), b"stems of c");
+    }
+
+    /// A path on a drive or mount that is not there.
+    fn on_a_missing_disk() -> PathBuf {
+        if cfg!(windows) {
+            // Any free letter (never Z:, the music's).
+            let free = (b'B'..b'Z').map(|l| format!("{}:\\", l as char));
+            let free = free.map(PathBuf::from).find(|root| !root.exists()).unwrap();
+            free.join("music").join("d.flac")
+        } else {
+            PathBuf::from("/Volumes/jodel-not-there/music/d.flac")
+        }
+    }
+
+    /// A song whose disk is not there is waited for: the songs reached
+    /// move, its files and what no song was found for stay where they are;
+    /// for five starts at most (or thirty days), then the rest is taken
+    /// over all the same, kept apart.
+    #[test]
+    fn a_song_whose_disk_is_missing_is_waited_for_a_while() {
+        let d = on_a_missing_disk();
         assert_eq!(
-            fs::read(songs.folder_of(c_key).join(STEMS)).unwrap(),
-            b"stems of c"
+            root(&d).components().count(),
+            if cfg!(windows) { 2 } else { 3 }
         );
-        assert_eq!(songs.lookup(&c), Some(c_key));
+        let start = |name: &str| {
+            let dir = jodel_testkit::TempDir::new(name);
+            let (data, settings, [a, b, c]) = old_folder(&dir);
+            let list = crate::store::session::playlist_text(&[(c, None), (d.clone(), None)], &[]);
+            put(&settings.join("session.m3u8"), list.as_bytes());
+            let songs = Songs::open(data.join(song::SONGS));
+            (dir, data, settings, songs, [a, b])
+        };
+        let (_dir, data, settings, songs, [a, _]) = start("rekey-waits");
+        for k in 1..=WAIT_STARTS {
+            run(&data, &settings, &songs, &mut |_, _| {});
+            assert!(songs.folder(&a).unwrap().join(STEMS).is_file(), "A moved");
+            assert!(
+                data.join("lyrics/ffffffffffffffff.lrc").is_file(),
+                "the rest waits"
+            );
+            assert!(!data.join(UNMATCHED).exists() && needed(&data));
+            assert_eq!(waited(&data).map(|(_, starts)| starts), Some(k));
+        }
+        run(&data, &settings, &songs, &mut |_, _| {});
+        assert!(
+            !needed(&data) && !data.join(WAITED).exists(),
+            "waited long enough"
+        );
         assert!(data
             .join(UNMATCHED)
             .join("lyrics/ffffffffffffffff.lrc")
             .is_file());
+        // Thirty days since the first start that waited: not waited for.
+        let (_dir, data, settings, songs, _) = start("rekey-waits-days");
+        let first = now() - WAIT_FOR.as_secs() - 1;
+        put(&data.join(WAITED), format!("{first} 1\n").as_bytes());
+        run(&data, &settings, &songs, &mut |_, _| {});
         assert!(!needed(&data));
     }
 }

@@ -337,7 +337,9 @@ mod tests {
         assert!(load(&song, &with_stems).is_none());
         // Other bytes: another song, another folder.
         fs::write(&file, b"longer").unwrap();
-        assert_ne!(songs.folder(&file), Some(song));
+        // (seen by a run that has not checked it yet)
+        let again = crate::store::song::Songs::open(dir.join("songs"));
+        assert_ne!(again.folder(&file), Some(song));
     }
 
     /// A track analysed (with its stems kept) before the data folder moves

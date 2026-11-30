@@ -245,6 +245,7 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     options.songs = Some(songs.clone());
     options.grids = Some(folders.grids());
     options.session = Some(folders.session());
+    options.settings = Some(folders.settings.clone());
     options.restore_browser = args.path.is_none();
     options.queues = Some(folders.queues());
     // Lyrics: cached in the data folder, edited by hand beside the cache,
@@ -272,12 +273,31 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
 /// `options.notify` as they go: before setup, which reads what has not
 /// moved yet where it is.
 pub fn start_mover(options: &mut AppOptions) {
-    // The journal beside the settings file in use.
-    if let Some(dir) = options.config_file.as_deref().and_then(Path::parent) {
-        options.mover =
-            crate::store::mover::Mover::start(dir.to_path_buf(), options.notify.clone())
-                .map(Arc::new);
+    // A data folder to take over first moves at the player's start, before
+    // that ([`start_player`]).
+    if !takes_over(options) {
+        start_moves(options);
     }
+}
+
+/// Starts the moves the journal beside the settings file in use holds.
+fn start_moves(options: &mut AppOptions) {
+    if let Some(dir) = options.settings.clone() {
+        options.mover =
+            crate::store::mover::Mover::start(dir, options.notify.clone()).map(Arc::new);
+    }
+}
+
+/// Whether the player's start takes a data folder of the old layout to a
+/// folder a song ([`crate::store::rekey`]): the one in use, or one a move
+/// written down is still bringing over.
+fn takes_over(options: &AppOptions) -> bool {
+    let (Some(data), Some(settings)) = (&options.data, &options.settings) else {
+        return false;
+    };
+    let moving_in = (crate::store::mover::journal(settings).into_iter())
+        .any(|(from, to)| to == data.0 && crate::store::rekey::needed(&from));
+    crate::store::rekey::needed(&data.0) || moving_in
 }
 
 /// Starts setup for the player with `options`, on a thread of its own (it
@@ -298,9 +318,10 @@ pub fn start_setup(
         .unwrap_or_else(|| crate::store::dirs::Data::in_parent(Path::new(".")));
     let places = Places::player(&data);
     let notify = options.notify.clone();
+    let taking_over = takes_over(&options);
     let then = Then {
-        steps: Starting::ALL
-            .iter()
+        steps: (Starting::ALL.iter())
+            .filter(|s| taking_over || **s != Starting::Songs)
             .map(|s| (s.title().to_owned(), s.why().to_owned()))
             .collect(),
         run: Box::new(move |paths, repair, next| {
@@ -314,19 +335,43 @@ pub fn start_setup(
 }
 
 /// The player started with `options` ([`App::start`]), its steps told to
-/// `next` ([`Starting`]): first a data folder of the old layout taken to a
-/// folder a song ([`crate::store::rekey`]), before any part of the player
+/// `next` ([`Starting`], how far the step under way is: `Some`): first,
+/// where there is one ([`takes_over`]), a data folder of the old layout
+/// taken to a folder a song ([`take_over`]), before any part of the player
 /// (its workers, the session) reads or writes there.
-pub fn start_player(options: AppOptions, next: &mut dyn FnMut()) -> App {
-    if let (Some(data), Some(songs), Some(settings)) = (
-        &options.data,
-        &options.songs,
-        options.config_file.as_deref().and_then(Path::parent),
-    ) {
-        crate::store::rekey::run(&data.0, settings, songs);
+pub fn start_player(mut options: AppOptions, next: &mut dyn FnMut(Option<(usize, usize)>)) -> App {
+    if takes_over(&options) {
+        if let (Some(data), Some(songs), Some(settings)) =
+            (&options.data, &options.songs, &options.settings)
+        {
+            take_over(&data.0, settings, songs, &mut |done, all| {
+                next(Some((done, all)))
+            });
+        }
+        next(None);
+        // What a move could not finish here goes on in the background.
+        start_moves(&mut options);
     }
-    next();
-    App::start(options, &mut |_| next())
+    App::start(options, &mut |_| next(None))
+}
+
+/// The data folder `data` taken to a folder a song ([`crate::store::rekey`],
+/// the songs found through `songs`, how far told to `progress`), after the
+/// moves written down in `settings`'s journal (a data folder chosen anew,
+/// maybe bringing the old layout over) are done here: never both at once.
+pub fn take_over(
+    data: &Path,
+    settings: &Path,
+    songs: &crate::store::song::Songs,
+    progress: &mut dyn FnMut(usize, usize),
+) {
+    if !crate::store::mover::finish_here(settings) {
+        crate::trace::note(format_args!(
+            "rekey: a move of the data folder is not done: later"
+        ));
+        return;
+    }
+    crate::store::rekey::run(data, settings, songs, progress);
 }
 
 /// Gives the app the models setup found (each known by its path in the
@@ -583,7 +628,7 @@ mod tests {
         let data = crate::store::dirs::Data(dir.join("data"));
         let song = dir.join("music/a.wav");
         durable::write_atomic(&song, &jodel_dsp::wav::pcm16(8_000, 1, &[0i16; 8_000])).unwrap();
-        let (size, nanos) = crate::store::song::stamp(&song).unwrap();
+        let (size, nanos) = crate::store::rekey::stamp(&song).unwrap();
         let key = format!(
             "{} {size} {nanos} v{} flux",
             song.display(),
@@ -593,23 +638,62 @@ mod tests {
         durable::write_atomic(&data.0.join("analyses/1.txt"), analysis.as_bytes()).unwrap();
         durable::write_atomic(&data.0.join("analyses/1.wave"), b"wave").unwrap();
         let mut options = AppOptions::new(dir.join("music"));
+        // No GPU looked for.
+        options.gpu = None;
         options.output = Output::Null(SimClock::Realtime);
         options.devices = Arc::new(|| Ok(Vec::new()));
         options.mic = Arc::new(|_| Err("no microphone".into()));
         options.mics = Arc::new(|| Ok(Vec::new()));
         options.separator = || None;
-        options.config_file = Some(dir.join("settings/config.toml"));
+        options.settings = Some(dir.join("settings"));
         options.data = Some(data.clone());
         options.songs = Some(crate::store::song::Songs::open(data.songs()));
-        let mut taken_over = Vec::new();
-        let mut app = start_player(options, &mut || {
-            taken_over.push(!crate::store::rekey::needed(&data.0));
+        let (mut taken_over, mut told) = (Vec::new(), Vec::new());
+        let mut app = start_player(options, &mut |progress| match progress {
+            Some(far) => told.push(far),
+            None => taken_over.push(!crate::store::rekey::needed(&data.0)),
         });
         assert_eq!(taken_over.first(), Some(&true), "done before the next step");
+        assert!(
+            told.last().is_some_and(|(done, all)| done == all),
+            "{told:?}"
+        );
         let folder = crate::store::song::Songs::open(data.songs())
             .folder(&song)
             .unwrap();
         assert!(folder.join(crate::store::song::WAVE).is_file());
         app.shutdown();
+    }
+
+    /// A data folder chosen anew while the old one is of the old layout:
+    /// the move is finished first, then the folder taken over, never both
+    /// at once.
+    #[test]
+    fn a_pending_move_is_finished_before_the_data_folder_is_taken_over() {
+        let dir = jodel_testkit::TempDir::new("cli-rekey-moving");
+        let (old, new, settings) = (dir.join("old"), dir.join("new"), dir.join("settings"));
+        let song = dir.join("music/a.flac");
+        durable::write_atomic(&song, b"song a").unwrap();
+        let (size, nanos) = crate::store::rekey::stamp(&song).unwrap();
+        let identity = format!("{} {size} {nanos}", song.display());
+        let stems = format!("{identity} stems v{}", jodel_playback::stem_file::FORMAT);
+        let file = old.join(format!("stems/{}.stems", crate::store::cache::name(&stems)));
+        durable::write_atomic(&file, b"stems of a").unwrap();
+        let list = crate::store::session::playlist_text(&[(song.clone(), None)], &[]);
+        durable::write_atomic(&settings.join("session.m3u8"), list.as_bytes()).unwrap();
+        crate::store::mover::begin(&settings, &[(old.clone(), new.clone())]).unwrap();
+        let mut options = AppOptions::new(dir.join("music"));
+        // No GPU looked for.
+        options.gpu = None;
+        options.settings = Some(settings.clone());
+        options.data = Some(crate::store::dirs::Data(new.clone()));
+        assert!(takes_over(&options), "the old layout on its way in");
+        let songs = crate::store::song::Songs::open(new.join("songs"));
+        take_over(&new, &settings, &songs, &mut |_, _| {});
+        assert!(!old.exists() && crate::store::mover::journal(&settings).is_empty());
+        let key = crate::store::song::SongKey::of(b"song a");
+        let kept = songs.folder_of(key).join(crate::store::song::STEMS);
+        assert_eq!(std::fs::read(kept).unwrap(), b"stems of a");
+        assert!(!crate::store::rekey::needed(&new) && !takes_over(&options));
     }
 }

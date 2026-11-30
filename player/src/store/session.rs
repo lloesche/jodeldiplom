@@ -4,11 +4,15 @@
 //!
 //! Both are M3U8 files (UTF-8, one path a line), so other players read
 //! them too: the session adds its state in comment lines of its own, and
-//! a song hashed has its key ([`crate::store::song::SongKey`]) on a line
-//! of its own before its path, `#JODEL:xxh3=<32 hex figures>` (as
-//! `#EXTINF` goes before a path): read back, the entry is trusted as it is,
-//! the file not looked at ([`Songs::carry`]). A line that does
-//! not read as one is passed over, as other players pass over all of them.
+//! a song hashed has its key ([`crate::store::song::SongKey`]) and its
+//! file's quick fingerprint ([`crate::store::song::fingerprint`]) on a line
+//! of its own before its path, `#JODEL:xxh3=<32 hex figures>,quick=<16 hex
+//! figures>` (as `#EXTINF` goes before a path): read back, nothing is
+//! looked at; the key holds while the file's fingerprint does, checked
+//! when the song is first used ([`Songs::carry`]). A line without `quick`
+//! (an older player's) is read; its song is read for its key when first
+//! used. A line that does not read as one is passed over, as other players
+//! pass over all of them.
 //! They live beside `config.toml`: `session.m3u8`, and the saved queues
 //! in `queues/`.
 
@@ -79,36 +83,46 @@ impl Session {
     }
 }
 
-/// What starts the line of a song's key, before its path.
+/// What starts the line of a song's key, before its path, and what is
+/// between its key and its fingerprint.
 const KEY: &str = "#JODEL:xxh3=";
+const QUICK: &str = ",quick=";
+
+/// What a playlist's entry carries: a song's key, and its file's
+/// fingerprint where the line has one.
+pub type Carried = (SongKey, Option<u64>);
 
 /// Writes `tracks` to `path` as an M3U8 playlist, with `extra` comment
 /// lines after its header; through a file beside it, so a crash leaves
-/// the old one; each song's key `songs` knows (without reading it) before
-/// its path.
+/// the old one; each song's key and fingerprint `songs` knows (nothing
+/// looked at) before its path.
 pub fn write_playlist(
     path: &Path,
     tracks: &[PathBuf],
     extra: &[String],
     songs: Option<&Songs>,
 ) -> io::Result<()> {
-    let entries: Vec<(PathBuf, Option<SongKey>)> = (tracks.iter())
-        .map(|t| (t.clone(), songs.and_then(|s| s.lookup(t))))
+    let entries: Vec<(PathBuf, Option<Carried>)> = (tracks.iter())
+        .map(|t| {
+            let entry = songs.and_then(|s| s.entry(t));
+            (t.clone(), entry.map(|(key, quick)| (key, Some(quick))))
+        })
         .collect();
     durable::write_atomic(path, playlist_text(&entries, extra).as_bytes())
 }
 
 /// A playlist's text: its header, `extra` comment lines, then each entry,
 /// its key's line (where it has one) before its path.
-pub fn playlist_text(entries: &[(PathBuf, Option<SongKey>)], extra: &[String]) -> String {
+pub fn playlist_text(entries: &[(PathBuf, Option<Carried>)], extra: &[String]) -> String {
     let mut text = String::from("#EXTM3U\n");
     for line in extra {
         text.push_str(line);
         text.push('\n');
     }
     for (track, key) in entries {
-        if let Some(key) = key {
-            text.push_str(&format!("{KEY}{}\n", key.hex()));
+        if let Some((key, quick)) = key {
+            let quick = quick.map_or_else(String::new, |q| format!("{QUICK}{q:016x}"));
+            text.push_str(&format!("{KEY}{}{quick}\n", key.hex()));
         }
         text.push_str(&track.display().to_string());
         text.push('\n');
@@ -132,8 +146,8 @@ pub fn read_playlist(path: &Path, songs: Option<&Songs>) -> io::Result<Vec<PathB
 fn tracks(text: &str, base: Option<&Path>, songs: Option<&Songs>) -> Vec<PathBuf> {
     (entries(text, base).into_iter())
         .map(|(path, key)| {
-            if let (Some(songs), Some(key)) = (songs, key) {
-                songs.carry(&path, key);
+            if let (Some(songs), Some((key, quick))) = (songs, key) {
+                songs.carry(&path, key, quick);
             }
             path
         })
@@ -142,9 +156,9 @@ fn tracks(text: &str, base: Option<&Path>, songs: Option<&Songs>) -> Vec<PathBuf
 
 /// A playlist's entries: every line that is not a comment, a relative one
 /// from the playlist's folder, a `file://` one as its path; each with the
-/// key a `#JODEL:xxh3=` line just before it gives (one that does not read
-/// as a key: none).
-pub fn entries(text: &str, base: Option<&Path>) -> Vec<(PathBuf, Option<SongKey>)> {
+/// key and fingerprint a `#JODEL:xxh3=` line just before it gives (one
+/// that does not read as one: none).
+pub fn entries(text: &str, base: Option<&Path>) -> Vec<(PathBuf, Option<Carried>)> {
     let mut out = Vec::new();
     let mut key = None;
     for line in text
@@ -154,11 +168,8 @@ pub fn entries(text: &str, base: Option<&Path>) -> Vec<(PathBuf, Option<SongKey>
         if line.is_empty() {
             continue;
         }
-        if let Some(hex) = line.strip_prefix(KEY) {
-            key = (hex.len() == 32)
-                .then(|| u128::from_str_radix(hex, 16).ok())
-                .flatten()
-                .map(SongKey);
+        if let Some(rest) = line.strip_prefix(KEY) {
+            key = carried(rest);
             continue;
         }
         if line.starts_with('#') {
@@ -179,6 +190,20 @@ pub fn entries(text: &str, base: Option<&Path>) -> Vec<(PathBuf, Option<SongKey>
     }
     out
 }
+/// What a `#JODEL:xxh3=` line carries after its start: `KEY` or
+/// `KEY,quick=QUICK`; none where it does not read so.
+fn carried(rest: &str) -> Option<Carried> {
+    let (hex, quick) = match rest.split_once(QUICK) {
+        Some((hex, quick)) if quick.len() == 16 => {
+            (hex, Some(u64::from_str_radix(quick, 16).ok()?))
+        }
+        Some(_) => return None,
+        None => (rest, None),
+    };
+    (hex.len() == 32).then_some(())?;
+    Some((SongKey(u128::from_str_radix(hex, 16).ok()?), quick))
+}
+
 /// The path of a `file://` URL's rest (`/C:/x` on Windows is `C:/x`),
 /// its `%XX` escapes decoded.
 fn from_url(url: &str) -> PathBuf {
@@ -383,31 +408,40 @@ mod tests {
         assert_eq!(Session::load(&dir.join("none.m3u8"), None), None);
     }
 
-    /// A song's key goes before its path and reads back with it; a
-    /// playlist of another player (none) reads as before, and a key's
-    /// line that does not read as one is passed over.
+    /// A song's key and fingerprint go before its path and read back with
+    /// it; a line without the fingerprint (an older player's) reads too; a
+    /// playlist of another player (none) reads as before, and a key's line
+    /// that does not read as one is passed over.
     #[test]
     fn keys_go_before_their_paths_and_read_back() {
         let key = SongKey(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
         let entries = vec![
-            (PathBuf::from("Z:\\music\\a.flac"), Some(key)),
+            (
+                PathBuf::from("Z:\\music\\a.flac"),
+                Some((key, Some(0xfeed))),
+            ),
             (PathBuf::from("Z:\\music\\b.flac"), None),
+            (PathBuf::from("Z:\\music\\c.flac"), Some((key, None))),
         ];
         let text = playlist_text(&entries, &["#JODELDIPLOM-CURRENT:1".into()]);
         assert_eq!(
             text,
-            "#EXTM3U\n#JODELDIPLOM-CURRENT:1\n#JODEL:xxh3=0123456789abcdef0123456789abcdef\n\
-             Z:\\music\\a.flac\nZ:\\music\\b.flac\n"
+            "#EXTM3U\n#JODELDIPLOM-CURRENT:1\n\
+             #JODEL:xxh3=0123456789abcdef0123456789abcdef,quick=000000000000feed\n\
+             Z:\\music\\a.flac\nZ:\\music\\b.flac\n\
+             #JODEL:xxh3=0123456789abcdef0123456789abcdef\nZ:\\music\\c.flac\n"
         );
         assert_eq!(super::entries(&text, None), entries);
         // Another player's, with its own lines.
         let other = "#EXTM3U\n#EXTINF:200,Band - Song\n/m/a.mp3\n#EXTINF:-1,Other\n/m/b.mp3\n";
         let read = super::entries(other, None);
         assert_eq!(read, [("/m/a.mp3".into(), None), ("/m/b.mp3".into(), None)]);
-        // Amiss (too short, not hex): passed over, the path read keyless.
+        // Amiss (too short, not hex, a short fingerprint): passed over, the
+        // path read keyless.
         for bad in [
             "#JODEL:xxh3=0123",
             "#JODEL:xxh3=zz23456789abcdef0123456789abcdef",
+            "#JODEL:xxh3=0123456789abcdef0123456789abcdef,quick=12",
         ] {
             let read = super::entries(&format!("{bad}\n/m/a.flac\n"), None);
             assert_eq!(read, [("/m/a.flac".into(), None)]);
@@ -417,35 +451,47 @@ mod tests {
             "#JODEL:xxh3=0123456789abcdef0123456789abcdef\n#EXTINF:1,x\n/m/a.flac\n/m/b.flac\n",
             None,
         );
-        assert_eq!(
-            read,
-            [("/m/a.flac".into(), Some(key)), ("/m/b.flac".into(), None)]
-        );
+        let a = ("/m/a.flac".into(), Some((key, None)));
+        assert_eq!(read, [a, ("/m/b.flac".into(), None)]);
     }
 
-    /// A queue read back trusts the keys its entries carry: the songs are
-    /// not looked at (here: not there at all).
+    /// A queue read back carries its songs' keys, nothing looked at: a song
+    /// whose file is as its fingerprint says is not read again; one
+    /// replaced since gets a new key when first used, which the queue
+    /// saved again carries.
     #[test]
     fn a_queue_read_back_finds_its_songs_by_the_keys_it_carries() {
         let dir = temp("carried");
         let path = dir.join("queue.m3u8");
-        let song = dir.join("gone/song.flac");
-        let key = SongKey(42);
-        durable::write_atomic(
-            &path,
-            playlist_text(&[(song.clone(), Some(key))], &[]).as_bytes(),
-        )
-        .unwrap();
+        let song = dir.join("song.flac");
+        durable::write_atomic(&song, b"as it was").unwrap();
+        let (key, quick) = (SongKey(42), crate::store::song::fingerprint(&song).unwrap());
+        let text = playlist_text(&[(song.clone(), Some((key, Some(quick))))], &[]);
+        durable::write_atomic(&path, text.as_bytes()).unwrap();
         let songs = Songs::open(dir.join("songs"));
         let read = read_playlist(&path, Some(&songs)).unwrap();
         assert_eq!(read, std::slice::from_ref(&song));
-        assert_eq!(songs.lookup(&song), Some(key));
-        // Written again: the key it carries goes with it.
+        assert_eq!(songs.lookup(&song), Some(key), "as it was: trusted");
+        // Replaced at the same path: another key on first use, saved.
+        durable::write_atomic(&song, b"another song").unwrap();
+        let songs = Songs::open(dir.join("songs-again"));
+        read_playlist(&path, Some(&songs)).unwrap();
+        let now = crate::store::song::SongKey::of(b"another song");
+        assert_eq!(songs.find(&song), Some(now));
         write_playlist(&path, &read, &[], Some(&songs)).unwrap();
-        let text = fs::read_to_string(&path).unwrap();
-        assert!(text.contains("#JODEL:xxh3=0000000000000000000000000000002a\n"));
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains(&format!("#JODEL:xxh3={},quick=", now.hex())),
+            "{saved}"
+        );
+        // A line of an older player (no fingerprint): read for its key.
+        let old = playlist_text(&[(song.clone(), Some((key, None)))], &[]);
+        durable::write_atomic(&path, old.as_bytes()).unwrap();
+        let songs = Songs::open(dir.join("songs-old"));
+        read_playlist(&path, Some(&songs)).unwrap();
+        assert_eq!(songs.lookup(&song), None);
+        assert_eq!(songs.find(&song), Some(now));
     }
-
     #[test]
     fn playlists_read_relative_and_url_lines() {
         let dir = temp("read");

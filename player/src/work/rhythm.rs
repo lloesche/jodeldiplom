@@ -314,6 +314,9 @@ pub fn listen_reporting(
         return listen_now(path, recipe, keep, report, input);
     }
     let name = crate::work::song_name(path);
+    // A song the index did not know has its bytes in `input` while this
+    // waits for its turn on the GPU: one song's at most, the one this
+    // worker is at.
     stages::run(&needs, &name, || {
         listen_now(path, recipe, keep.clone(), report.clone(), input.clone())
     })

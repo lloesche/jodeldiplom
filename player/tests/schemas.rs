@@ -108,9 +108,9 @@ fn song_index_files_are_pinned() {
     let key = SongKey(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
     known.insert(
         PathBuf::from("/music/a song.flac"),
-        ((31_415_926, 1_700_000_000_123_456_789), key),
+        (0x0123_4567_89ab_cdef, key),
     );
-    known.insert(PathBuf::from("Z:\\music\\b.flac"), ((2, 3), SongKey(7)));
+    known.insert(PathBuf::from("Z:\\music\\b.flac"), (3, SongKey(7)));
     let kept = pinned(&cache::SONG_INDEX, "txt", index_text(&known).as_bytes());
     let kept = String::from_utf8(kept).unwrap();
     assert_eq!(

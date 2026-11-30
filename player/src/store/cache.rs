@@ -4,7 +4,7 @@
 //! | Schema | Files |
 //! |---|---|
 //! | [`LAYOUT`] | where in the data folder each kind of file is kept (no file of its own: its samples list the layout) |
-//! | [`SONG_INDEX`] | the songs known, each by its path, size and time, and its key (`songs/index.txt`) |
+//! | [`SONG_INDEX`] | the songs known, each by its path and its file's quick fingerprint, and its key (`songs/index.txt`) |
 //! | [`ANALYSIS`] | a track's beats, bars and tempo (`<song>/beats.txt`) |
 //! | [`WAVEFORM`] | its waveforms (`<song>/beats.wave`, binary: `JDLW` and the version byte) |
 //! | [`LYRICS_TEXT`] | its lyrics as found (`<song>/lyrics.lrc`) |
@@ -90,10 +90,12 @@ pub const LAYOUT: Schema = Schema {
 };
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
-/// file's size and modification time, and its path.
+/// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its
+/// path. Version 1 had the file's size and modification time in place of
+/// the fingerprint (a library copied, every time new, was read again).
 pub const SONG_INDEX: Schema = Schema {
     name: "song-index",
-    version: 1,
+    version: 2,
     user_data: false,
 };
 

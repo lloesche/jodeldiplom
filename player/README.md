@@ -88,20 +88,27 @@ hand: text, words moved, words not to be sung, the voice's level over
 them; the user's own), `loudness.txt`, `shine.txt` (the original singer's
 phrases), `story.txt` with its model log `story.model.txt` (and the one
 before), and `scenes/` (the scenes drawn, each picture's depth and layers
-beside it as `<picture>.parts`). A song in the queue carries its key: the
-session and the saved queues (M3U8, which other players read too) have a
-line `#JODEL:xxh3=<32 hex figures>` before each hashed song's path, as
-`#EXTINF` goes before one, and a queue read back trusts it without looking
-at the file; a song without one (added anew, or a playlist from another
-player) is looked up in `songs/index.txt`, which knows a song by its
-path, size and modification time. That index is only a cache that saves
+beside it as `<picture>.parts`). A song is checked against its key by its
+file's quick fingerprint: its size and three 64 KB samples (its start,
+middle and end; a file under 192 KB whole), three small reads. A song in
+the queue carries its key and fingerprint: the session and the saved
+queues (M3U8, which other players read too) have a line
+`#JODEL:xxh3=<32 hex figures>,quick=<16 hex figures>` before each hashed
+song's path, as `#EXTINF` goes before one. Reading a queue or saving one
+looks at no file; when the song is first used its fingerprint is checked
+(then trusted for the run): the same, its key holds; another (the file
+replaced), the song is read for its key anew, and the queue saved next
+carries the new one. A line without `quick` (an older player's) is read
+for its key on first use. A song without a line (added anew, or a
+playlist from another player) is looked up in `songs/index.txt`, which
+knows a song by its path and fingerprint (not its time: a library copied
+to another disk is still known). That index is only a cache that saves
 time: written whole through `durable` (the first song read at once, then
 at most every 10 s, and on quitting), used for a song only where its
-size and time are exactly what it says, and read as empty when it cannot
-be read (or is of another version, or has a line amiss or cut off: said
-in the trace); deleting it costs only reading songs again
-(`--clean-cache` forgets it too; `--diag` shows how many songs it knows).
-A song not known is read once and hashed as its bytes come in; only where
+fingerprint is what it says, and read as empty when it cannot be read
+(or is of another version, or has a line amiss or cut off: said in the
+trace); deleting it costs only reading songs again (`--clean-cache`
+forgets it too; `--diag` shows how many songs it knows).A song not known is read once and hashed as its bytes come in; only where
 its preparation's work (its analysis, its loudness) runs on it are the
 bytes kept, up to 512 MB, and decoded from (a larger song is hashed as it
 streams by, and decoded from the disk), going with the work and dropped
@@ -112,14 +119,16 @@ A data folder of an older player (a folder a kind: `analyses`, `stems`,
 `lyrics`, `lyric-edits`, `loudness`, `shine`, `stories`, `scenes`,
 `scene-parts`) is taken over once, as the player starts and before any
 part of it reads or writes the data folder (a step of its own on the
-setup screen): the songs its files name (the analyses, the lyric edits,
-the session and the queues) are read once for their keys and their files
-moved into their folders. Only caches made of a file that has changed
-since (its size or time another) are dropped. A song whose folder is not
-there now (its disk not mounted) is waited for: its files, and everything
-no song was found for, stay where they are until a start finds it; once
-every song is reached, what no song was found for is kept, as it was, in
-`unmatched`. Interrupted, it goes on from its plan (`rekey-plan.txt`) at
+setup screen, with how far it is; any move of the data folder written
+down is finished first): the songs its files name (the analyses, the
+lyric edits, the session and the queues) are read once for their keys and
+their files moved into their folders. Only caches made of a file that has
+changed since (its size or time another) are dropped. A song whose disk
+is not there now (its drive, or where its disk is mounted, missing) is
+waited for, five starts or thirty days at most: its files, and everything
+no song was found for, stay where they are meanwhile. A song gone from a
+disk that is there is not waited for. Then what no song was found for is
+kept, as it was, in`unmatched`. Interrupted, it goes on from its plan (`rekey-plan.txt`) at
 the next start.
 
 Both are decided once, when the player starts, and every part of it is
@@ -514,10 +523,10 @@ browser's folder and row (unless a folder or file is given). It is saved a
 couple of seconds after it changes and on quitting, as `session.m3u8`
 in the settings folder; the saved queues are in `queues` there. Both are
 plain M3U8 playlists; a song hashed has the line
-`#JODEL:xxh3=<32 hex figures>` (its key, see Folders and setup) before
-its path, which other players pass over, and is trusted as it is when the
-queue is read back (the file not looked at; one replaced at the same path
-keeps the old one's data).
+`#JODEL:xxh3=<32 hex figures>,quick=<16 hex figures>` (its key and its
+file's fingerprint, see Folders and setup) before its path, which other
+players pass over; reading the queue back looks at no file, and the key
+is checked against the file's fingerprint when the song is first used.
 
 ### The Transition tab
 

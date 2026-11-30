@@ -218,8 +218,11 @@ pub struct Then {
     pub run: Starts,
 }
 
-/// What does the player's own start's steps ([`Then::run`]).
-pub type Starts = Box<dyn FnOnce(Paths, Arc<Repair>, &mut dyn FnMut()) + Send>;
+/// What does the player's own start's steps ([`Then::run`]), telling each
+/// step's beginning (`None`) and how far the one under way is (`Some`:
+/// done and in all).
+pub type Starts =
+    Box<dyn FnOnce(Paths, Arc<Repair>, &mut dyn FnMut(Option<(usize, usize)>)) + Send>;
 
 /// How long hashing a byte takes against downloading one, for the weights.
 const HASH_WEIGHT: f64 = 0.05;
@@ -498,8 +501,17 @@ fn forget_retired(places: &Places) {
 /// The player's own start, its steps (after the files') told as they go.
 fn start_player(then: Starts, paths: Paths, repair: Arc<Repair>, teller: &mut Teller<'_, Status>) {
     let mut begun = Instant::now();
-    // The step under way done, the next one begun.
-    let mut next = || {
+    // The step under way done, the next one begun; or how far it is.
+    let mut next = |progress: Option<(usize, usize)>| {
+        if let Some((done, all)) = progress {
+            teller.set(false, |s| {
+                if let Some(step) = s.current.and_then(|k| s.steps.get_mut(k)) {
+                    let base = step.title.split(" (").next().unwrap_or_default().to_owned();
+                    step.title = format!("{base} ({done} of {all})");
+                }
+            });
+            return;
+        }
         teller.set(true, |s| {
             let k = match s.current {
                 Some(k) => {
@@ -520,9 +532,9 @@ fn start_player(then: Starts, paths: Paths, repair: Arc<Repair>, teller: &mut Te
         });
         begun = Instant::now();
     };
-    next();
+    next(None);
     then(paths, repair, &mut next);
-    next();
+    next(None);
 }
 
 /// What to do when the network let a step down.

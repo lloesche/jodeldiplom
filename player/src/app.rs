@@ -82,6 +82,9 @@ pub struct AppOptions {
     /// analysis, stems, loudness and shine: [`crate::store::dirs::Data::songs`]);
     /// `None`: not kept.
     pub songs: Option<Songs>,
+    /// The settings folder ([`crate::store::dirs::Folders::settings`]):
+    /// the journal of a data move, the session and the queues saved.
+    pub settings: Option<PathBuf>,
     /// Where beat grids fixed by hand are kept
     /// ([`crate::store::dirs::Folders::grids`]); `None`: not kept.
     pub grids: Option<PathBuf>,
@@ -148,6 +151,7 @@ impl AppOptions {
             devices: Arc::new(crate::desk_wiring::list_devices),
             notes: Vec::new(),
             songs: None,
+            settings: None,
             grids: None,
             session: None,
             restore_browser: false,
