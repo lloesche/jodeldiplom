@@ -66,7 +66,8 @@ does the same and, on macOS, puts the player into the app
 analyses, stems and lyrics.
 
 - **Rust**: 1.100 or newer, one version for every crate (the workspace's
-  `rust-version`); the CI builds with Rust 1.100.0.
+  `rust-version`); `rust-toolchain.toml` pins 1.100.0, which rustup
+  fetches on the first build, and the CI builds with it too.
 - **Windows**: the GNU toolchain (`x86_64-pc-windows-gnu`) with MSYS2's
   UCRT64 environment on `PATH` (`C:\msys64\ucrt64\bin`: the linker, and
   `windres`, which builds the player's icon into its executable;

@@ -25,8 +25,8 @@
 #                                      models and the settings stay
 #
 # Everything lands in target/release (or $CARGO_TARGET_DIR/release). The
-# player's fonts come from player/fonts. CARGO picks another cargo, e.g.
-# make CARGO="cargo +1.100.0".
+# player's fonts come from player/fonts. rust-toolchain.toml picks Rust;
+# CARGO picks another cargo, e.g. make CARGO="cargo +1.100.0".
 #
 # The jobs print to the terminal make runs in on every system: the
 # release player on Windows has no console of its own and attaches to
