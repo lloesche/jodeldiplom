@@ -17,9 +17,7 @@
 // of the input: rows above and below it read as 0, as the picture's edge).
 // Flags: 1 add the bias, 2 add to dst, 4 ReLU on the input, 8 GELU on the
 // output, 16 ReLU on the output, 32 the input at half its size (each pixel
-// read for two by two: nearest upsampling on the way in), 64 the input
-// held to f18..f19 and the product (before the bias) to f20..f21 (f32
-// bits: a clipped linear layer's bounds).
+// read for two by two: nearest upsampling on the way in).
 // Tiles of 64 × 64 through k in steps of 16; each invocation keeps 4 rows ×
 // 4 columns in four vectors (`common.wgsl`'s tiles).
 
@@ -75,9 +73,6 @@ fn a_at(at: RowAt, ky: u32, kx: u32, ci: u32, valid: bool) -> f32 {
     if ((p.f8 & 4u) != 0u) {
         v = max(v, 0.0);
     }
-    if ((p.f8 & 64u) != 0u) {
-        v = clamp(v, bitcast<f32>(p.f18), bitcast<f32>(p.f19));
-    }
     return v;
 }
 
@@ -99,9 +94,6 @@ fn conv_store(r: u32, col: u32, value: f32) {
         let y = (rem / p.f13) * up + d / up;
         let x = (rem % p.f13) * up + d % up;
         at = p.f6 + ((view * p.f14 * up + y) * p.f13 * up + x) * p.f7 + c;
-    }
-    if ((p.f8 & 64u) != 0u) {
-        v = clamp(v, bitcast<f32>(p.f20), bitcast<f32>(p.f21));
     }
     if ((p.f8 & 1u) != 0u) {
         v += aux[p.f5 + c];

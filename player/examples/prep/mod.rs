@@ -12,7 +12,7 @@ use jodeldiplom::core::{Action, Side, State};
 pub fn preparing(state: &State, step: &str) -> State {
     use jodel_rhythm::key::Key;
     use jodel_rhythm::waveform::Lane;
-    use jodeldiplom::core::prep::{BeatsFound, Picture, Preview, Separating, Story, Words};
+    use jodeldiplom::core::prep::{BeatsFound, Preview, Separating, Story, Words};
     use jodeldiplom::core::{update, Facts, Heard, Job, LyricsFacts, RhythmFacts, SettledLyrics};
     let mut s = state.clone();
     s.preparing = vec![Job::Rhythm, Job::Lyrics, Job::Story];
@@ -186,10 +186,7 @@ pub fn preparing(state: &State, step: &str) -> State {
     tell(&mut s, Heard::Story(Story::Reading));
     let of = 12;
     for index in 0..5 {
-        tell(
-            &mut s,
-            Heard::Story(Story::Drawing(Picture::Scene(index + 1, of))),
-        );
+        tell(&mut s, Heard::Story(Story::Drawing(index + 1, of)));
         let scene = image::RgbaImage::from_fn(96, 96, |x, y| {
             let shade = (40 * index) as u8;
             image::Rgba([60 + x as u8, 40 + y as u8, 160 - shade, 255])
@@ -203,6 +200,6 @@ pub fn preparing(state: &State, step: &str) -> State {
             }),
         );
     }
-    tell(&mut s, Heard::Story(Story::Drawing(Picture::Scene(6, of))));
+    tell(&mut s, Heard::Story(Story::Drawing(6, of)));
     s
 }

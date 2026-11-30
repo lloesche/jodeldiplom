@@ -119,10 +119,8 @@ big for that: the speech model that times karaoke's words
 fetched lyrics belong to the song (Qwen3-ASR-0.6B, packed at 4 bits to
 589 MB); and where the machine has a usable GPU (they run nowhere else)
 karaoke story mode's depth and cut-out models for its scenes (518 MB) and its
-models (15.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
-Q4_K_M GGUF, 4.98 GB) with its vision tower (llama.cpp's projector file from
-the same repository, 992 MB, which holds the audio tower too), and its image
-model, FLUX.2 [klein] 4B at 8 bits
+models (14.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
+Q4_K_M GGUF, 4.98 GB), and its image model, FLUX.2 [klein] 4B at 8 bits
 (4.07 GB) with its house style (Jodeldiplom's felt-and-clay LoRA, 46 MB),
 its VAE and settings (168 MB) and its text encoder Qwen3-4B
 at 8 bits with the tokenizer (5.2 GB). Every file's name, length and
@@ -134,7 +132,6 @@ of its own with its files at the paths its repository has them:
 
 ```text
 story/gemma-4-E4B-it-Q4_K_M.gguf     unsloth/gemma-4-E4B-it-GGUF
-story/mmproj-BF16.gguf               unsloth/gemma-4-E4B-it-GGUF
 story/flux2-klein-4b-fp8/            black-forest-labs/FLUX.2-klein-4b-fp8: flux-2-klein-4b-fp8.safetensors
 story/felt-flux2-klein-4b.safetensors lloesche/jodeldiplom, release felt-flux2-klein-4b-1
 story/flux2-klein-4b/                black-forest-labs/FLUX.2-klein-4B: model_index.json,
@@ -178,12 +175,15 @@ checkpoint with its vocabulary and tokenizer; packing it at 4 bits with the
 calibration built in, then checking the packed file against its checksum:
 packing gives the same bytes on every machine; removing the download; with
 a GPU, downloading the depth and cut-out models, the story's language
-model and its vision tower, each of the image model's folders and its house style in a step of its own; of a
+model, each of the image model's folders and its house style in a step
+of its own; of a
 folder only the files not there and right yet), with a bar for the step
 (its MB and speed, the time left) and one for the whole. A list of more
 than eight steps shows the last one done, the one under way and the next
 four, those before and after folded into a line each, so that the buttons
 stay in sight.
+A file an earlier player got and this one no longer reads (the story's
+vision tower, `story/mmproj-BF16.gguf`) is removed from the store.
 Before downloading it checks the disk has room, before packing that the
 computer has the memory (about 7.5 GB). A failure says what went wrong and
 what to do, with **Try again** (`enter`) and **Quit** (`q`): a part
@@ -1307,158 +1307,57 @@ each once its lyrics are settled, in the queue's order from the song
 playing, on a thread of its own in rounds by model, each turn a job of
 the GPU's stages (`work::stages`, where the story's models take turns
 with the others): Gemma plans every song wanted (`stories/`, a plan kept
-is not asked again), first looking at the song's cover where it has one
-(below), then Qwen3-4B encodes their pictures' prompts,
-then FLUX.2 [klein] draws them (`work::story::draw`) in the house style
-(the felt-and-clay LoRA, merged into its transformer as it loads), then Depth
+is not asked again), then Qwen3-4B encodes their pictures' prompts, then
+FLUX.2 [klein] draws them (`work::story::draw`) in the house style (the
+felt-and-clay LoRA, merged into its transformer as it loads), then Depth
 Anything 3 Small and BEN2 take the scenes apart; a song no longer wanted
 (out of the queue) is given up before its turns and between its
 pictures.
 
-What each picture shows comes from the lyrics, in one conversation
-(`core::story::reading`, `core::story::prompt`). Gemma first reads them:
-it thinks in three sentences, then says what the song is really about
-(its intent, not its lines again), its central images (the thread
-through every picture), its mood from start to end, the specific people
-it shows doing concrete things, the concrete places it names (never the
-sky, a time of day or a mood), and its kind of song, one of eight with a
-second where another clearly applies: Story, Portrait, Place, Address,
-Inner weather, Anthem, Message, Myth, each with its examples and what its
-pictures show, written as kinds of thing, not lists to copy. Code turns
-the kind into two switches and nothing more: the cast (a Story's people,
-a Portrait's one person, else none) and the world behind the pictures
-(real or imagined); Gemma may change a default only with a one-line
-reason (one without is not taken, and said), and a cast with nobody in
-the lyrics to be it is none. Everything Gemma writes that reaches klein
-is asked in English, whatever the lyrics' language. Then, in the same
-conversation, the scenes as scenarios: a new one where the song moves, a
-chorus sung again showing its earlier scene, each with its idea in a few
-words, a cast's scene with who is in it and its shot, the cast's looks.
-Once the scenes are placed for good (a chorus the model drew without
-its cast stays so), each scene's picture is asked in a conversation of
-its own and its own small context, as the prototype the owner chose
-wrote them (`prompt::scene`: the reading, the cast in it with their
-looks, the other scenes' focal elements, its own lines; written without
-a thought, the reading having thought the song over: about 1.4 s a scene
-on the 5080): one focal element taken from its own lines and named
-precisely, as the song's era and setting has it, its size in the frame,
-two or three motifs from the lines (a stock symbolic prop only where the
-lines name it), and a whole, living, intricate world behind it (places,
-weather, light, people or creatures where the place has them: a sentence of its
-own, added after the prompt). A picture not answered is drawn from its
-idea; the plan stands. With a cast, the storyboard: its people acting in
-places with varied shots, a few scenes of no one among theirs (where the
-lines are about a place or a thing; one with fewer than one in five of
-its scenes drawn is asked which of the cast's scenes have such lines,
-and those show no one, with no reference portrait), their looks fixed, each character's ethnicity
-and skin tone said outright (klein draws a white person otherwise; looks
-that say none are asked again), the most specific source deciding: what
-the lyrics say of the person, then a known person or story the song is
-about, then the artist (asked first, apart, who the artist is as far as
-the model knows: their heritage, skin tone and gender, or not known; the
-narrator is of the artist's heritage and gender and the song's people
-the artist's own unless the lyrics or a known story say otherwise, and
-looks or the song's people that share neither are asked again, told it:
-asked inside the long plan, who the people were shifted with every word
-of the prompt) and who is on the cover (asked of the cover apart, for
-this only; the artist's answer outranks it for the narrator),
-then the song's world, the genre only as a weak tiebreak, a later one
-never overruling an earlier. The cast is
-who the reading names, matched by name (a Portrait keeps its person, a
-Story its people and the narrator): the answer never adds anyone. A
-cast's scene shows its cast (put first in its prompt where the answer
-neither names nor describes them). Every scene shows only what can be
-seen and nothing written: code leaves out each clause of a feeling or an
-idea ("evokes", "a sense of", "journey", …) or of a thing that carries
-writing (text, a sign, a billboard, a storefront, a banner, an
-inscription) or of quoted words (a lyric quoted is drawn as writing),
-the clauses around it kept, and takes out the colour words
-(a phrase of light, "golden hour", kept, and a "Black" or "White"
-capitalised as a name, past a part's first word, that says who people
-are: "two Black teenagers"). The clause of a picture's focal element is
-never left out: where the rest of it asks for writing, quotes words or
-says a feeling, the focal element stays alone ("a neon sign reading
-'MOTEL'" is "neon sign"). A chorus shown again shows the scene of its
-earlier section that holds most of its lines. A cast's storyboard that reads as a
-portrait session (more than half its scenes drawn listing one character
-in a medium shot or a close-up, or close-ups, or of one shot) is asked
-to be rewritten in part; a Portrait's one person is its focal element by
-design. A song with no timed sung line has no story (it cannot be sung).
+The plan is two plain steps, each a chat of its own with Gemma 4 E4B,
+thinking first (`core::story::ask`, in the owner's words): the song's
+sung lines, numbered, split into scenes, one a verse (each scene's first
+line), then a prompt for a diffusion model for each scene given its
+lines. Each answer's JSON is read forgivingly (`core::story::repair`:
+fences, words around it, a comma too many or missing, quotes left out),
+then checked: step 1 fails where there are no scenes, a first line is
+out of range or not after the one before, or there are more than 16;
+step 2 where there are not as many prompts as scenes; an answer cut off
+fails too. A failed try is asked again with another seed (Gemma draws
+its tokens at a temperature of 0.6, `jodel_gpu::llm::Sampling`), three
+tries in all; a step whose tries all fail leaves the song with no story,
+said why. Each scene spans from its first line's start (the first from
+the song's start) to the next scene's. Every try's words, seed, thought
+and answer, and every picture's prompt and seed, are kept in the song's
+model log beside its plan (`stories/<plan>.model.txt`, the one before
+kept once as `.model-previous.txt`). A song with no timed sung line has
+no story (it cannot be sung).
 
-Every picture is drawn in the house style, felt and clay miniature,
-whatever the song (`core::story::pictures`), which the style's LoRA
-carries: its word first (`jdfelt.`), then the picture's own description,
-then the sentences asking for one single picture, not a collage of
-panels, no text at all and no frame or border. No words of the style:
-with the LoRA merged, the word alone drew pictures every bit as felt and
-clay as a whole recipe of style sentences, and truer to their scenes
-(the recipe's lamps and people drew in cottages, living rooms and
-crowds no scene asked for). Nothing of the cover's look or colours is
-taken: who the people are is what matters. Before the plan, in the same
-turn of the GPU, Gemma's vision tower
-(`jodel_gpu::vision::GemmaVision`, about 0.12 s on the 5080, 0.3 s on the
-M4 Max) turns the cover (at 768², its 256 soft tokens) into the model's
-input, and Gemma is asked who is on it (`core::story::cover`,
-`work::story::look_at`), for the cast's looks only (never to add
-anyone). The plan asks Gemma for no faces on things (houses, cars, the moon: unless the lyrics give them one),
-every character's age said plainly (an adult a grown woman or man),
-people in a picture's world only where the lines or the place have them,
-and those of the song's own world, their ethnicity and skin tone said,
-the same sources deciding as for the cast (a Swedish band's song of a
-Mexican market: a Mexican crowd): asked in the prompt alone, the rule
-was ignored (a rap anthem's street crowds drawn white), and asked of each
-picture it was answered "various ethnicities" or with the rule's own
-example, so who the people of the song's world are is decided once in
-the plan (asked again where it says no skin tone or calls them various,
-diverse or mixed), in three parts (who they are, their heritage, their
-skin tone) rather than after an example; each
-picture says only whether it shows people besides its cast (and who,
-where its lines make them someone else), and only one that does has them
-as a sentence of its prompt (its skin tones kept): any sentence of people
-draws people into an empty place. A picture's prompt never holds a
-motif or a theme (the lines' words came with them, drawn as writing).
-FLUX.2 [klein] draws a 1024² neutral
-reference portrait of each character from its looks (a neutral
-expression, a plain background, no props: klein copies a reference's
-pose and framing), then a 1344 × 768 picture of each scene (its prompt,
-a cast's scene its shot first, its characters named by their looks,
-then their looks), the heads of the portraits of those in it (512², at
-most three) as its reference pictures, for who they are ("the person
-from image 1: the same face, hair and clothes, in the pose and action
-described here"). The text encoder reads 512 tokens at most (the good
-plan's longest scene takes 235); a prompt that would not fit (counted at
-the most, a test on the real tokenizer holding it) has its looks cut,
-and the drawer says in the trace when one reaches 512.
-Each picture's seed is the song's and the picture's, and its
-file is named by what made it (the drawing's version, the seed, the
-size, its references and its prompt), and its `scenes.txt` by what it
-holds (`made HASH`): an unchanged plan draws nothing again, a new one
-draws only what it changed. Each scene's depth, heads and layers are
-derived once and kept (`scene-parts/<picture>.parts`, by its bytes; a
-cache, forgotten with the others, while the songs' scenes never are).
-The queue's caption, the preparation view (the story built on the cover)
-and the Karaoke tab and mode say each step as it goes; the story icon
-lights once the scenes are taken apart. A round plans no more songs than
-it can draw before the next (the song wanted first is made first); a
-model that fails, or a file not read now, leaves the song's story "not
-made now", said why, and tried again a minute later. Gemma is asked for
-no shaders over the pictures (it once chose them from the looks'
-catalogue, which never worked out: the looks are the themes' and the
-Shader tab's) and no art style. As a song plays, its
-scenes are made ready for the game's backdrop from what was kept, on the
-processor alone, only while that backdrop shows (at once if the story is
-finished while the song plays). `--example story_scenes SONG FOLDER`
-puts a folder of scenes made elsewhere in its song's place, takes them
-apart and makes them ready, prints each scene's split and timings, and
-shows the song playing's story held as when it plays. `--example
-story_look SONG.json COVER.png SONG_FILE OUT --models DIR --vision
-MMPROJ` plans a song with its cover's people and draws all its pictures
-as the player does, writing the plan, every prompt and the times; `story_look sheet OUT --models DIR --vision MMPROJ [--whole FILE]
-FILE...` plans songs from their files as the player does (the language
-model loaded once) and draws one picture of each (its first chorus's
-scene, else its middle one) and every picture of the `--whole` one, into
-`OUT/sheet.json` with each song's kind, switches, lines and focal
-element.
+Every picture is FLUX.2 [klein] 4B's, 1344 × 768, its prompt the house
+style's word (`jdfelt.`) and Gemma's prompt, nothing else. Each
+picture's seed is the song's and the scene's, and its file is named by
+what made it (the drawing's version, the seed, the size and its prompt),
+and its `scenes.txt` by what it holds (`made HASH`): an unchanged plan
+draws nothing again, a new one draws only what it changed. Each scene's
+depth, heads and layers are derived once and kept
+(`scene-parts/<picture>.parts`, by its bytes; a cache, forgotten with
+the others, while the songs' scenes never are). The queue's caption, the
+preparation view (the story built on the cover, each try's end and the
+prompts told as they come) and the Karaoke tab and mode say each step as
+it goes; the story icon lights once the scenes are taken apart. A round
+plans no more songs than it can draw before the next (the song wanted
+first is made first); a model that fails, or a file not read now, leaves
+the song's story "not made now", said why, and tried again a minute
+later. As a song plays, its scenes are made ready for the game's
+backdrop from what was kept, on the processor alone, only while that
+backdrop shows (at once if the story is finished while the song plays).
+`--example story_scenes SONG FOLDER` puts a folder of scenes made
+elsewhere in its song's place, takes them apart and makes them ready,
+prints each scene's split and timings, and shows the song playing's
+story held as when it plays. `--example story_make OUT --models DIR
+--data PARENT SONG_FILE...` makes songs' stories as the player does (the
+plans with their model logs, then every picture), into `OUT`, with
+`OUT/sheet.json` for a contact sheet.
 
 The voice plays at its level (as on the tab). Going in stops the song and
 holds it at its start (with shift, it goes on where it is). Each song
@@ -1771,7 +1670,7 @@ first.
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness/`), for the game's sounds to follow (`sfx::conductor::calibration`) |
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine/`) |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
-| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, greedy, its thinking on: the thought left out of the answer, its tokens and time in the trace; the thought takes what the context sized by the card leaves, at most 16 384 tokens, `core::story::rules::MOST_THOUGHT`, a guard against one that never ends, the longest measured 1 743: one cut off there is kept as no story, one cut off sooner by the context is planned again in a larger one) from a song's timed lyrics and tags, in one conversation: the lyrics read first (`core::story::reading`: what the song is about, its kind of song and the two switches made of it, the cast and the world), then the plan from that reading, then each scene's picture in a conversation of its own (`core::story::prompt::scene`), its answer read forgivingly (every slip mended and said in the trace; what needs judgement asked once more in the same conversation, its prompt and answer still in the model's cache, `Conversation`, a small patch for answer, else the nearest valid choice; refused only with nothing to draw), its prose told as it is written (`Heard::Story`), kept (`stories/`), the model behind a `Writer` (`StoryModel` in `work::story::talk`: Gemma and its vision tower, which first looks at the song's cover for the look its pictures take, `work::story::look_at` and `core::story::cover`; or a fake in the tests); `core::story` the plan's types, its rules (every count the prompt asks for and the most an answer is taken with, the 20 scenes at most never said), the prompt (no shaders asked: those of a plan kept from when they were stay in what it is asked, `work::story::asked`), the forgiving reading of the answer (`check`, its JSON mended by `repair`, the follow-up's questions and patch `follow`), every name no one knows taken as the nearest, what the image model is asked for the plan's pictures (`core::story::pictures`); `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
+| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`stories/`), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
 | `store` | what is kept on disk between runs: the two folders (`store::dirs`), a move of the data folder (`store::mover`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept per track in the settings folder |

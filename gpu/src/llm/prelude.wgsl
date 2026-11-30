@@ -7,8 +7,9 @@
 // matrix multiplies (at 8 bits with their scales, mode Q8, or as f32 bits
 // on the plain path, mode 0).
 //
-// `ints`: the position the next step decodes at word 0, the tokens from
-// word TOKENS on (a token at its position).
+// `ints`: the position the next step decodes at word 0, the sampling's
+// seed at word 1 and its temperature's inverse (f32 bits, 0: greedy) at
+// word 2, the tokens from word TOKENS on (a token at its position).
 
 struct Params {
     f0: u32, f1: u32, f2: u32, f3: u32,

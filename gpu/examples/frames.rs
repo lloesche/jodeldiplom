@@ -406,10 +406,10 @@ fn main() {
         });
         // A first picture sets the plans up.
         part.store(9, Ordering::Release);
-        drawer.paint(&embeds, 1, (1344, 768), &[]).unwrap();
+        drawer.paint(&embeds, 1, (1344, 768)).unwrap();
         part.store(1, Ordering::Release);
         let started = Instant::now();
-        drawer.paint(&embeds, 1, (1344, 768), &[]).unwrap();
+        drawer.paint(&embeds, 1, (1344, 768)).unwrap();
         lines.push(format!(
             "klein: a picture in {:.2} s",
             started.elapsed().as_secs_f64()

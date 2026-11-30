@@ -102,14 +102,12 @@ impl engine::Matrix for Matrix {
     }
 }
 
-/// What a plan needs: where the weights are, the context's sizes, how the
-/// decoder is shaped for its GPU, and the positions of a prompt's rows
-/// that are a picture's soft tokens ([`Buf::Picture`]'s; none: empty).
+/// What a plan needs: where the weights are, the context's sizes and how
+/// the decoder is shaped for its GPU.
 pub(super) struct Plan<'a> {
     pub(super) layout: &'a Layout,
     pub(super) sizes: Sizes,
     pub(super) shape: super::Shape,
-    pub(super) picture: std::ops::Range<usize>,
 }
 
 impl Plan<'_> {
@@ -357,8 +355,7 @@ impl Plan<'_> {
         });
     }
 
-    /// The embeddings of `rows` tokens into `X` (a picture's soft tokens
-    /// in its rows, as they are: [`Plan::picture`]), written for the
+    /// The embeddings of `rows` tokens into `X`, written for the
     /// per-layer projection, through it, then normed for layer 0: from
     /// position `first`, or the decoder's (`None`).
     fn embed(&self, ops: &mut Vec<Op>, rows: usize, first: Option<usize>) {
@@ -367,7 +364,7 @@ impl Plan<'_> {
         ops.push(Op {
             kernel: Kernel::Embed,
             buffers: Bind {
-                src: Buf::Picture,
+                src: Buf::Spare,
                 dst: Buf::X,
                 wq: Buf::Shared,
             },
@@ -381,8 +378,6 @@ impl Plan<'_> {
                     ("scale", EMBED_SCALE.to_bits() as usize),
                     ("width", DIM),
                     ("kind", embed.kind.id() as usize),
-                    ("picture", self.picture.start),
-                    ("pictured", self.picture.len()),
                 ],
             ),
             groups: spread(rows * DIM),

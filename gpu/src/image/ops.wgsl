@@ -204,28 +204,8 @@ fn copy(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) groups: v
     dst_put4((p.n4 + r * p.n5) / 4u + c, src[(p.n2 + r * p.n3) / 4u + c]);
 }
 
-// The autoencoder's latents (2·n0 × 2·n1 pixels of n3 channels, the first
-// 32 taken, from n2) as tokens of 2 × 2 patches (channel c·4 + dy·2 + dx),
-// normalized by the batch norm's means (n5) and spreads (n6) in `small`,
-// to dst (n4). One invocation a token's channel.
-@compute @workgroup_size(256)
-fn patchify(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = linear_id(vec3<u32>(wg.x * 256u + li, wg.y, 0u), groups);
-    if (i >= p.n0 * p.n1 * 128u) {
-        return;
-    }
-    let token = i / 128u;
-    let ch = i % 128u;
-    let y = token / p.n1;
-    let x = token % p.n1;
-    let c = ch / 4u;
-    let dy = (ch / 2u) % 2u;
-    let dx = ch % 2u;
-    let v = src_at(p.n2 + ((2u * y + dy) * 2u * p.n1 + 2u * x + dx) * p.n3 + c);
-    dst_put(p.n4 + i, (v - small[p.n5 + ch]) / small[p.n6 + ch]);
-}
-
-// The reverse: tokens (n0 × n1 of 128 from n2) back to latents of 32
+// The transformer's tokens (n0 × n1 of 128 from n2, each a 2 × 2 patch of
+// 32 channels, c·4 + dy·2 + dx, as the batch norm normalized them) back to latents of 32
 // channels (2·n0 × 2·n1, to n3), times the spreads (n5) plus the means
 // (n4). One invocation a latent value.
 @compute @workgroup_size(256)

@@ -3,13 +3,10 @@
 
 // ---- LayerNorm, a workgroup a row: row r's dim values (at off + (r /
 // per)·outer + (r % per)·inner, so a row may be a head's slice of a token)
-// to zero mean and unit variance, times aux[w_off + d] plus aux[b_off + d];
-// or RMSNorm: to a unit root mean square (its mean kept), times aux[w_off +
-// d] (or 1), no bias.
+// to zero mean and unit variance, times aux[w_off + d] plus aux[b_off + d].
 // f0 rows, f1 dim, f2 src_off, f3 src_outer, f4 src_inner, f5 per, f6
 // dst_off, f7 dst_outer, f8 dst_inner, f9 w_off, f10 b_off, f11 eps (f32
-// bits), f12 flags (1: the rows are read from dst, in place; 2: RMSNorm; 4:
-// added to dst; 8: no weight).
+// bits), f12 flags (1: the rows are read from dst, in place).
 fn ln_read(at: u32) -> f32 {
     if ((p.f12 & 1u) != 0u) {
         return dst[at];
@@ -26,15 +23,11 @@ fn layernorm(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id
     let rr = min(r, p.f0 - 1u);
     let row_in = p.f2 + (rr / p.f5) * p.f3 + (rr % p.f5) * p.f4;
     let row_out = p.f6 + (rr / p.f5) * p.f7 + (rr % p.f5) * p.f8;
-    let rms = (p.f12 & 2u) != 0u;
-    var mean = 0.0;
-    if (!rms) {
-        var sum = 0.0;
-        for (var d = t; d < dim; d += 64u) {
-            sum += ln_read(row_in + d);
-        }
-        mean = sum64(t, sum) / f32(dim);
+    var sum = 0.0;
+    for (var d = t; d < dim; d += 64u) {
+        sum += ln_read(row_in + d);
     }
+    let mean = sum64(t, sum) / f32(dim);
     var squares = 0.0;
     for (var d = t; d < dim; d += 64u) {
         let v = ln_read(row_in + d) - mean;
@@ -45,17 +38,7 @@ fn layernorm(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id
         return;
     }
     for (var d = t; d < dim; d += 64u) {
-        var v = (ln_read(row_in + d) - mean) * inv;
-        if ((p.f12 & 8u) == 0u) {
-            v *= aux[p.f9 + d];
-        }
-        if (!rms) {
-            v += aux[p.f10 + d];
-        }
-        if ((p.f12 & 4u) != 0u) {
-            v += dst[row_out + d];
-        }
-        dst[row_out + d] = v;
+        dst[row_out + d] = (ln_read(row_in + d) - mean) * inv * aux[p.f9 + d] + aux[p.f10 + d];
     }
 }
 
@@ -323,9 +306,7 @@ fn win_back(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgrou
 // from aux's table (a position's 16 pairs of a cosine and a sine, from
 // f6).
 // Token 0 is at (0, 0); token t at its patch's row and column plus one, or
-// with f5 = 1 every patch at (1, 1); with f5 = 2 there is no token before
-// the patches, token t is at its patch's column and row, and the first
-// half is turned by the column. f0 tokens, f1 heads, f2 the row stride, f3
+// with f5 = 1 every patch at (1, 1). f0 tokens, f1 heads, f2 the row stride, f3
 // the grid's columns, f4 C (the keys' offset), f5 mode, f6 the table. The
 // heads are 64 wide.
 @compute @workgroup_size(256)
@@ -341,13 +322,7 @@ fn rope(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
     let head = (i / 64u) % p.f1;
     let t = i / (64u * p.f1);
     var pos = 0u;
-    if (p.f5 == 2u) {
-        if (half == 0u) {
-            pos = t % p.f3;
-        } else {
-            pos = t / p.f3;
-        }
-    } else if (t > 0u) {
+    if (t > 0u) {
         if (p.f5 == 1u) {
             pos = 1u;
         } else if (half == 0u) {
@@ -400,20 +375,4 @@ fn mulmap(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups
     let my = ((v / 2u) * h + y) / 2u;
     let mx = ((v % 2u) * w + x) / 2u;
     dst[p.f4 + i] *= src[p.f3 + my * w + mx];
-}
-
-// ---- A gated unit: dst[d_off + r·ld_d + c] = gelu_tanh(g) · u, g =
-// src[s_off + r·ld_s + c], u the value n after it (the gate's and the up
-// projection's products side by side). f0 rows, f1 n, f2 s_off, f3 ld_s, f4
-// d_off, f5 ld_d.
-@compute @workgroup_size(256)
-fn glu(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-    let i = linear_id(gid, groups);
-    if (i >= p.f0 * p.f1) {
-        return;
-    }
-    let r = i / p.f1;
-    let c = i % p.f1;
-    let at = p.f2 + r * p.f3 + c;
-    dst[p.f4 + r * p.f5 + c] = gelu_tanh(src[at]) * src[at + p.f1];
 }

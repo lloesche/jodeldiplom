@@ -1,8 +1,7 @@
 //! The networks' inputs made from a picture as their authors' code makes
 //! them: OpenCV's area resampling (Depth Anything 3's input processor),
 //! Pillow's Lanczos (BEN2's), each to 8 bits as those libraries round, then
-//! ImageNet's normalisation; Gemma 4's vision tower's by Pillow's bicubic,
-//! scaled to -1..1.
+//! ImageNet's normalisation.
 
 /// ImageNet's means and deviations, red, green, blue.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -84,19 +83,6 @@ fn lanczos3(x: f64) -> f64 {
     }
     if x.abs() < 3.0 {
         sinc(x) * sinc(x / 3.0)
-    } else {
-        0.0
-    }
-}
-
-/// Pillow's bicubic filter (A = −0.5, support 2).
-fn bicubic2(x: f64) -> f64 {
-    const A: f64 = -0.5;
-    let x = x.abs();
-    if x < 1.0 {
-        ((A + 2.0) * x - (A + 3.0)) * x * x + 1.0
-    } else if x < 2.0 {
-        (((x - 5.0) * x + 8.0) * x - 4.0) * A
     } else {
         0.0
     }
@@ -265,54 +251,6 @@ pub fn lanczos(image: &Rgb, width: usize, height: usize) -> Rgb {
     pillow(image, (width, height), (lanczos3, 3.0))
 }
 
-/// The most patches of 16 pixels Gemma 4's vision tower takes (its 280
-/// soft tokens, each three by three patches).
-pub const GEMMA_PATCHES: usize = 280 * 9;
-
-/// The size Gemma 4's image processor takes `width × height` at: the
-/// largest of the same aspect within [`GEMMA_PATCHES`], each side a
-/// multiple of 48 (three patches); a side that comes out 0 is one of 48,
-/// the other its multiple by the aspect (at most 280 × 3 patches).
-pub fn gemma_size(width: usize, height: usize) -> (usize, usize) {
-    const SIDE: usize = 48;
-    let factor = ((GEMMA_PATCHES * 256) as f64 / (width * height).max(1) as f64).sqrt();
-    let down = |v: f64| (v / SIDE as f64).floor() as usize * SIDE;
-    let (w, h) = (down(factor * width as f64), down(factor * height as f64));
-    let longest = GEMMA_PATCHES / 9 * SIDE;
-    match (w, h) {
-        (0, 0) => (SIDE, SIDE),
-        (_, 0) => ((width / height.max(1) * SIDE).clamp(SIDE, longest), SIDE),
-        (0, _) => (SIDE, (height / width.max(1) * SIDE).clamp(SIDE, longest)),
-        _ => (w, h),
-    }
-}
-
-/// The soft tokens Gemma 4's vision tower makes of a picture of
-/// `width × height` (at [`gemma_size`], a token every 48 × 48 pixels):
-/// known before the tower runs.
-pub fn gemma_tokens(width: usize, height: usize) -> usize {
-    let (w, h) = gemma_size(width, height);
-    w * h / (48 * 48)
-}
-
-/// Gemma 4's vision input from `image`: at its size ([`gemma_size`]) by a
-/// Pillow-style bicubic where that changes it (close to its processor's
-/// resize, not held to it), each value scaled to -1..1 (`[y][x][rgb]`).
-pub fn gemma_input(image: &Rgb) -> (Vec<f32>, usize, usize) {
-    let (w, h) = gemma_size(image.width, image.height);
-    let sized;
-    let image = if (w, h) == (image.width, image.height) {
-        image
-    } else {
-        sized = pillow(image, (w, h), (bicubic2, 2.0));
-        &sized
-    };
-    let values = (image.data.iter())
-        .map(|&v| 2.0 * (f32::from(v) / 255.0) - 1.0)
-        .collect();
-    (values, w, h)
-}
-
 /// The size Depth Anything 3 takes `width × height` at: its longest side
 /// 504, then each side to its nearest multiple of 14.
 pub fn depth_size(width: usize, height: usize) -> (usize, usize) {
@@ -389,25 +327,6 @@ mod tests {
         let image = Rgb::new(37, 23, vec![77; 37 * 23 * 3]);
         let out = lanczos(&image, 16, 16);
         assert!(out.data.iter().all(|&v| v == 77));
-    }
-
-    #[test]
-    fn gemma_sizes_are_multiples_of_48_within_its_patches() {
-        // A square cover: 768 × 768, 2304 patches (256 soft tokens).
-        assert_eq!(gemma_size(1000, 1000), (768, 768));
-        assert_eq!(gemma_size(768, 768), (768, 768));
-        assert_eq!(gemma_size(1600, 900), (1056, 576));
-        assert_eq!(gemma_tokens(1000, 1000), 256);
-        assert!(gemma_tokens(1600, 900) <= 280);
-        for (w, h) in [(500, 499), (3000, 200), (123, 4567)] {
-            let (gw, gh) = gemma_size(w, h);
-            assert!(gw % 48 == 0 && gh % 48 == 0 && gw * gh <= GEMMA_PATCHES * 256);
-        }
-        // The input is at that size, its values in -1..1.
-        let (values, w, h) = gemma_input(&Rgb::new(100, 50, vec![255; 100 * 50 * 3]));
-        assert_eq!((w, h), gemma_size(100, 50));
-        assert_eq!(values.len(), w * h * 3);
-        assert!(values.iter().all(|&v| v == 1.0));
     }
 
     #[test]

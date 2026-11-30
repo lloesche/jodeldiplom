@@ -843,26 +843,9 @@ impl Plan {
         );
     }
 
-    /// The autoencoder's latents (`2h × 2w`, `channels` a pixel, the first
-    /// 32 taken) at `x` as `h × w` tokens of 128 at `y`, normalized by the
-    /// batch norm (its means and spreads in `small`).
-    pub(crate) fn patchify(
-        &mut self,
-        (h, w, channels): (usize, usize, usize),
-        x: At,
-        y: At,
-        (mean, spread_at): (usize, usize),
-    ) {
-        self.push(
-            Kernel::Patchify,
-            [x.buf(), Buf::Small, y.buf(), Buf::Small, Buf::Small],
-            &[h, w, x.off, channels, y.off, mean, spread_at],
-            spread(h * w * 128),
-            2 * h * w * 128,
-        );
-    }
-
-    /// The reverse: `h × w` tokens at `x` to latents `2h × 2w × 32` at `y`.
+    /// The transformer's `h × w` tokens of 128 (2 × 2 patches of 32
+    /// channels, normalized by the batch norm, its means and spreads in
+    /// `small`) at `x` to latents `2h × 2w × 32` at `y`.
     pub(crate) fn unpatchify(
         &mut self,
         (h, w): (usize, usize),

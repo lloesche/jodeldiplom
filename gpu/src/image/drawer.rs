@@ -1,11 +1,8 @@
-//! The transformer and the autoencoder together ([`Drawer`]): a picture
-//! from a prompt's embeddings, a seed and its reference pictures, as one
-//! plan: the references through the encoder into tokens, the steps'
+//! The transformer and the autoencoder's decoder together ([`Drawer`]): a
+//! picture from a prompt's embeddings and a seed, as one plan: the steps'
 //! modulations, four steps of the transformer and the sampler, the
-//! latents through the decoder. The autoencoder's large buffers are the
-//! transformer's, taken in turns (their uses never overlap), and the
-//! picture's is the first reference's (its pixels taken in before the
-//! picture is written).
+//! latents through the decoder. The decoder's large buffers are the
+//! transformer's, taken in turns (their uses never overlap).
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -44,30 +41,22 @@ pub struct Picture {
     pub rgb: Vec<u8>,
 }
 
-/// A reference picture (a character's portrait, say): RGB, 8 bits a
-/// channel, its sides multiples of 16, at most 1024 × 1024 pixels (the
-/// pipeline's own limit; it takes larger ones shrunk, this does not).
-pub type Reference = Picture;
-
 /// What a plan makes (the picture; or, for checks, a part of the way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
     /// The whole picture (`h × w × 3` in -1..1).
     Picture,
-    /// The references' tokens (128 each).
-    References,
     /// The transformer's first prediction for the latents' tokens.
     FirstStep,
     /// The decoder alone over latent tokens given.
     Decode,
 }
 
-/// A plan's shape: the picture's size, the references' sizes, the part.
+/// A plan's shape: the picture's size and the part.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
     width: usize,
     height: usize,
-    refs: Vec<(usize, usize)>,
     part: Part,
 }
 
@@ -76,16 +65,14 @@ impl Key {
         Tokens {
             h: self.height / 16,
             w: self.width / 16,
-            refs: self.refs.iter().map(|&(w, h)| (h / 16, w / 16)).collect(),
         }
     }
 }
 
-/// A plan's slots for what goes in and comes out: the transformer's, the
-/// references' pixels, the picture.
+/// A plan's slots for what goes in and comes out: the transformer's and
+/// the picture.
 struct Io {
     tr: tr::Slots,
-    refs: Vec<u8>,
     picture: u8,
 }
 
@@ -95,11 +82,6 @@ impl Io {
         let t = key.tokens();
         let (buf, first, count) = match key.part {
             Part::Picture | Part::Decode => (self.picture, 0, key.width * key.height * 3),
-            Part::References => (
-                self.tr.lat,
-                t.latent() * CHANNELS,
-                (t.picture() - t.latent()) * CHANNELS,
-            ),
             Part::FirstStep => (self.tr.pred, 0, t.latent() * CHANNELS),
         };
         Output { buf, first, count }
@@ -146,10 +128,10 @@ pub struct Drawer {
 
 impl Drawer {
     /// What it takes on the GPU while loaded, and while it makes a picture
-    /// of `width × height` with references of these sizes, before it is
-    /// loaded: its weights packed as they would be, nothing read.
-    /// A house style changes no shape: the same with or without.
-    pub fn planned(width: usize, height: usize, refs: &[(usize, usize)]) -> Footprint {
+    /// of `width × height`, before it is loaded: its weights packed as they
+    /// would be, nothing read. A house style changes no shape: the same
+    /// with or without.
+    pub fn planned(width: usize, height: usize) -> Footprint {
         let (none, mut packing) = (Style::default(), Packing::new());
         let shapes = (Source::Shapes, Source::Shapes);
         let (transformer, vae) =
@@ -157,7 +139,6 @@ impl Drawer {
         let key = Key {
             width,
             height,
-            refs: refs.to_vec(),
             part: Part::Picture,
         };
         Footprint {
@@ -218,17 +199,15 @@ impl Drawer {
     }
 
     /// A picture of `width × height` for `embeds`, its noise drawn from
-    /// `seed` as the reference pipeline draws it, `refs` its reference
-    /// pictures.
+    /// `seed` as the reference pipeline draws it.
     pub fn paint(
         &mut self,
         embeds: &Embeds,
         seed: u64,
         (width, height): (usize, usize),
-        refs: &[Reference],
     ) -> Result<Picture, String> {
         let start = noise(seed, CHANNELS * (width / 16) * (height / 16));
-        let values = self.run(Part::Picture, embeds, &start, (width, height), refs)?;
+        let values = self.run(Part::Picture, embeds, &start, (width, height))?;
         Ok(Picture {
             width,
             height,
@@ -242,33 +221,22 @@ impl Drawer {
     /// The part `part` of the way to a picture of `width × height` for
     /// `embeds` from the noise `start` (the latents as the pipeline draws
     /// them: 128 channels of `height/16 × width/16`; for [`Part::Decode`],
-    /// the latent tokens to decode instead), with `refs`: its values, for
-    /// checks against the reference.
+    /// the latent tokens to decode instead): its values, for checks
+    /// against the reference.
     pub fn run(
         &mut self,
         part: Part,
         embeds: &Embeds,
         start: &[f32],
         (width, height): (usize, usize),
-        refs: &[Reference],
     ) -> Result<Vec<f32>, String> {
         check_size(width, height, "a picture")?;
-        for r in refs {
-            check_size(r.width, r.height, "a reference")?;
-            if r.width * r.height > 1024 * 1024 || r.rgb.len() != r.width * r.height * 3 {
-                return Err(format!(
-                    "a reference of {} × {}: at most 1024 × 1024 RGB",
-                    r.width, r.height
-                ));
-            }
-        }
         if embeds.values.len() != super::text::TOKENS * WIDTH {
             return Err("embeddings of the wrong size".into());
         }
         let key = Key {
             width,
             height,
-            refs: refs.iter().map(|r| (r.width, r.height)).collect(),
             part,
         };
         let tokens = key.tokens();
@@ -294,7 +262,6 @@ impl Drawer {
             .flat_map(|&(s, _)| time_sinusoids(embedded_time(s)))
             .collect();
         let rope = tokens.rope();
-        let pictures: Vec<Vec<f32>> = refs.iter().map(pixels).collect();
         let slot = self.made.get_mut().unwrap_or_else(PoisonError::into_inner);
         if slot.as_ref().is_none_or(|(k, _, _)| *k != key) {
             *slot = None;
@@ -308,15 +275,12 @@ impl Drawer {
         fn whole(buf: u8, values: &[f32]) -> Input<'_, u8> {
             Input { buf, at: 0, values }
         }
-        let mut inputs = vec![
+        let inputs = [
             whole(io.tr.lat, &lat),
             whole(io.tr.txt, &embeds.values),
             whole(io.tr.times, &times),
             whole(io.tr.rope, &rope),
         ];
-        for (&slot, p) in io.refs.iter().zip(&pictures) {
-            inputs.push(whole(slot, p));
-        }
         let read = io.read(&key);
         made.run(&self.loaded, &inputs, read)
     }
@@ -362,20 +326,6 @@ impl Resident for Drawer {
     }
 }
 
-/// A reference's pixels as the encoder takes them: in -1..1, a fourth
-/// channel of zeros.
-fn pixels(r: &Reference) -> Vec<f32> {
-    r.rgb
-        .as_chunks()
-        .0
-        .iter()
-        .flat_map(|&[r, g, b]| {
-            let v = |c: u8| f32::from(c) / 255.0 * 2.0 - 1.0;
-            [v(r), v(g), v(b), 0.0]
-        })
-        .collect()
-}
-
 /// The plan for `key`, and its slots for what goes in and comes out.
 fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) -> (Plan, Io) {
     let mut p = Plan::new(coop);
@@ -387,28 +337,8 @@ fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) ->
         stats: p.slot(0),
     };
     let latent = tokens.latent();
-    let refs: Vec<u8> = key.refs.iter().map(|&(w, h)| p.slot(w * h * 4)).collect();
-    // The picture is written over the first reference where there is one.
-    let over_ref = !refs.is_empty();
-    let picture = refs.first().copied().unwrap_or_else(|| p.slot(0));
-    if key.part != Part::Decode {
-        let mut at = latent;
-        for (&(w, h), &image) in key.refs.iter().zip(&refs) {
-            vae.plan_encode(
-                &mut p,
-                vae_slots,
-                At::new(image, 0),
-                (h, w),
-                At::new(slots.lat, at * CHANNELS),
-            );
-            at += (h / 16) * (w / 16);
-        }
-    }
+    let picture = p.slot(0);
     if matches!(key.part, Part::Picture | Part::FirstStep) {
-        // The transformer takes its large slots back from the autoencoder.
-        for s in slots.large() {
-            p.hand_over(s);
-        }
         transformer.plan_mods(&mut p, &slots, STEPS);
         let sigmas = schedule(latent, STEPS);
         let steps = if key.part == Part::FirstStep {
@@ -422,12 +352,9 @@ fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) ->
     }
     if matches!(key.part, Part::Picture | Part::Decode) {
         p.need(picture, key.width * key.height * 3);
-        // The decoder takes the large slots (and the first reference's).
+        // The decoder takes the large slots.
         for s in slots.large() {
             p.hand_over(s);
-        }
-        if over_ref {
-            p.hand_over(picture);
         }
         vae.plan_decode(
             &mut p,
@@ -437,11 +364,7 @@ fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) ->
             At::new(picture, 0),
         );
     }
-    let io = Io {
-        tr: slots,
-        refs,
-        picture,
-    };
+    let io = Io { tr: slots, picture };
     (p, io)
 }
 
@@ -452,7 +375,7 @@ mod tests {
     use crate::image::plan::{cut, flops, Op};
     use crate::image::Kernel;
 
-    /// A picture of 1344 × 768 with a reference, on f32 and on either
+    /// A picture of 1344 × 768, on f32 and on either
     /// tiles (no GPU: the weights' shapes alone): every cut kernel's
     /// slices ([`cut`]) tile its dispatch's axis from its first workgroup
     /// to its last with none twice, their FLOPs add up to the whole's, and
@@ -467,7 +390,6 @@ mod tests {
         let key = Key {
             width: 1344,
             height: 768,
-            refs: vec![(1024, 1024)],
             part: Part::Picture,
         };
         // Whether `b` is the slice of the same dispatch right after `a`:
@@ -527,7 +449,7 @@ mod tests {
         }
     }
 
-    /// A picture's submissions, with a reference, as a new background pace
+    /// A picture's submissions, as a new background pace
     /// sizes them by their dispatches' costs, on f32 and on either tiles,
     /// each dispatch taking its estimate and again off in unlike ways
     /// ([`crate::pace::within_two_pieces`]): from the first, none takes more
@@ -548,7 +470,6 @@ mod tests {
         let key = Key {
             width: 1344,
             height: 768,
-            refs: vec![(1024, 1024)],
             part: Part::Picture,
         };
         for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
@@ -569,8 +490,7 @@ mod tests {
         }
     }
 
-    /// Every part's plan, with and without references, on f32 and on
-    /// either tiles, writes a slot it takes over before it reads it, and
+    /// Every part's plan, on f32 and on either tiles, writes a slot it takes over before it reads it, and
     /// runs only kernels the program on those tiles has (no GPU: the
     /// weights' shapes alone).
     #[test]
@@ -578,28 +498,20 @@ mod tests {
         let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
-        for part in [
-            Part::Picture,
-            Part::References,
-            Part::FirstStep,
-            Part::Decode,
-        ] {
-            for refs in [vec![], vec![(256, 256)], vec![(128, 256), (256, 128)]] {
-                let key = Key {
-                    width: 256,
-                    height: 128,
-                    refs,
-                    part,
-                };
-                for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-                    let (p, _) = plan(&transformer, &vae, &key, coop);
-                    assert_eq!(p.check(), None, "{key:?}");
-                    let kernels = Kernel::on(coop);
-                    assert!(
-                        p.ops.iter().all(|op| kernels.contains(&op.kernel)),
-                        "{key:?} on {coop:?}"
-                    );
-                }
+        for part in [Part::Picture, Part::FirstStep, Part::Decode] {
+            let key = Key {
+                width: 256,
+                height: 128,
+                part,
+            };
+            for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
+                let (p, _) = plan(&transformer, &vae, &key, coop);
+                assert_eq!(p.check(), None, "{key:?}");
+                let kernels = Kernel::on(coop);
+                assert!(
+                    p.ops.iter().all(|op| kernels.contains(&op.kernel)),
+                    "{key:?} on {coop:?}"
+                );
             }
         }
     }

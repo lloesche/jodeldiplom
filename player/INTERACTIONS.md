@@ -235,7 +235,7 @@ really found, as its workers tell it: never a progress they did not tell.
 - **P2.** A queue row being got ready says the step under way (the key
   listened for, the song taken apart, the beat found, the words looked
   up, heard or timed, "planning the story…", the model "thinking…"
-  before it writes the plan, "drawing scene 4 of 23…",
+  before each answer of the plan, "drawing scene 4 of 23…",
   the scenes given depth; of the work started last), and each result
   found instead for 2.5 s, with a tick ("scene 4 of 23 ✓"); nothing once
   no work is on it. The step a job is at is one source for every screen
@@ -254,9 +254,9 @@ really found, as its workers tell it: never a progress they did not tell.
   head passes, the key's chord on a keyboard, the stems' lanes filling,
   the words lit in time. While its story is made (K29), the story is built
   on the song's cover: its words typed out over the cover darkened as the
-  language model writes them (on a shade, so they read on any cover), then
-  its characters' portraits and scenes taking the cover's place tile by
-  tile as they are drawn (the grid holds both), fading in, "Scene N of M drawn" its
+  plan tells them (how each try ended, then the scenes' prompts; on a
+  shade, so they read on any cover), then its scenes taking the cover's
+  place tile by tile as they are drawn, fading in, "Scene N of M drawn" its
   headline as each lands. Otherwise (its story made, none for good, or
   not made now), the card is the song's own cover. Once nothing is left
   to do for it (at once, also for a song ready from the caches), the
@@ -268,7 +268,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `an_idle_preparation_view_rests`
   - `a_ready_song_selected_shows_its_cover_alone`
   - `the_story_is_built_on_the_cover_and_the_cover_comes_back`
-  - `the_cover_s_tiles_are_the_characters_and_the_scenes`
+  - `the_cover_s_tiles_are_the_scenes`
   - `a_song_analysed_before_says_its_tempo_and_key`
 - **P4.** The preparation view moves only while it shows and something
   changes: a worker at its song, a result coming in or held. Waiting for
@@ -380,7 +380,7 @@ really found, as its workers tell it: never a progress they did not tell.
   game on, its story made, where stories are), and it has lyrics to sing
   (not none found, an instrumental, or the look-up failed); with the game
   on, a song left with no story for good (no timed sung lines, or a plan
-  with nothing to draw) is refused, the why saying it can be sung with the
+  whose tries all failed) is refused, the why saying it can be sung with the
   game off. What cannot be done on the machine counts as done, as for the
   icons, so no song waits for it for ever. Until then the tab's button is
   disabled, with why beside it as its hint (what is still being done for
@@ -1406,8 +1406,7 @@ really found, as its workers tell it: never a progress they did not tell.
   plans the songs still to plan, in order, as many as their prompts would
   hold `ENCODED_AHEAD_MB` once encoded, then the image model's text
   encoder encodes their prompts (while those held are less), then the
-  image model draws them (a portrait of each character, then a picture
-  of each scene with the portraits of those in it), each picture kept in
+  image model draws them (a picture of each scene), each picture kept in
   the song's folder as it lands and the scenes described last, then the
   depth and cut-out models take its scenes apart; the songs left wait for
   the next round, at once, so the song wanted first is made first. Each
@@ -1423,65 +1422,23 @@ really found, as its workers tell it: never a progress they did not tell.
   song plays). A plan kept is not asked again, a song made is not made
   again (told ready, and not looked at again while its lyrics stay), a
   picture kept is not drawn again (a new plan draws only what it
-  changed). Gemma is asked for no shaders, no art and no colours, and a
-  story has no look of its own: every picture is drawn in the house
-  style, felt and clay miniature, by its LoRA's word and the picture's
-  own description alone, nothing of the cover's look or colours, every
-  prompt within the text encoder's tokens, the good plan's whole. A plan
-  is made in one conversation: the lyrics read first
-  (what the song is about, its images, its mood from start to end, its
-  people and places, and its kind of song, of eight, which code turns
-  into two switches: who recurs, a Story's people or a Portrait's one
-  person or no one, and whether the world behind the pictures is real or
-  imagined; the model may change a default with its reason, never adding
-  a cast where nobody in the lyrics is one), then the scenes from that
-  reading as scenarios, then each scene's picture in a conversation of its
-  own: one focal element each, from its own lines, its size, its
-  motifs and a living world behind it, only what can be seen (the clause
-  of a feeling, a motif or a theme, or of quoted words left out with the
-  rest of its sentence, colour words taken
-  out but a capitalised Black or White that says who people are), people in it only where the lines or the place have them (never in
-  the world behind it), who they are (their heritage and skin tone)
-  decided once for the song (asked again where it says no skin tone or
-  calls them various, diverse or mixed) and a sentence of a picture's own
-  only where it shows any; a cast's song with a few scenes of no one among
-  the cast's (fewer than one in five drawn: asked which, by their lines,
-  and those show no one); a cast's
-  looks with their ethnicity, skin tone and age said, the most specific
-  source deciding (the lyrics, a known story, the artist and who is on
-  the cover, the song's world, the genre never alone; the same for a
-  picture's crowds), asked again where they say no skin tone; who the
-  artist is asked first, apart, as far as the model knows (a source only
-  where known): the narrator of the artist's heritage and gender and the
-  song's people the artist's own unless the lyrics or a known story say
-  otherwise, outranking the cover's guess for the narrator, looks or the
-  song's people that share neither its heritage nor its skin tone asked
-  again, told it; the cover adds no one. A plan is read
-  forgivingly: every slip of the model mended
-  and said in the trace (its JSON, a field missing or unknown, a count or
-  a number held to its range, a character no one described dropped from
-  its scene, a group no character, a character's looks its appearance
-  alone, a scene's cast who its prompt names), its scenes' lines from their first
-  lines alone (written by the clock, as minutes:seconds or as seconds,
-  read as the lines sung then), as many scenes as the lyrics need (at most 20, never said
-  to the model: those past it merged into the last), a section that comes
-  back showing its earlier scene again (nothing new drawn; only where its
-  lines are sung there, else drawn anew: the earlier scene of its section
-  that holds most of them), a picture's focal element never lost to the
-  filters (alone where the rest of its clause cannot be drawn); what needs
-  the model's judgement (a scene that fits nowhere, a prompt asking for
-  writing, looks without a skin tone, a section of the same
-  words drawn twice, a cast's storyboard that reads as a portrait
-  session: more than half its scenes drawn, three at least, showing one
-  character near enough for a portrait, or close-ups, or of one shot) is
-  asked once more in the same
-  conversation, a patch for answer (every scene rewritten whole merged,
-  wherever the patch has it, the rest as it was: never a refusal), and
-  what it leaves wrong taken as
-  the nearest valid choice; a plan whose follow-up had no room in the context is planned
-  again in a larger one. A song with no lyrics or no timed
-  sung lines, or whose answer had nothing to draw, has no story for good:
-  the game refuses it (K1b). A model
+  changed). A plan is two plain steps, each a chat of its own with
+  Gemma, thinking first, in the owner's words: the sung lines, numbered,
+  split into scenes, one a verse (each scene's first line), then a
+  diffusion model's prompt for each scene given its lines; each picture
+  is the house style's word and Gemma's prompt, nothing else. Each
+  answer's JSON is read forgivingly (fences, words around it, slips of
+  its syntax), then checked: step 1 fails with no scenes, a first line
+  out of range or not after the one before, or more than 16 scenes; step
+  2 with not as many prompts as scenes; an answer cut off fails. A failed
+  try is asked again with another seed, three tries in all, and a step
+  whose tries all fail leaves the song with no story for good, said why.
+  Every try's words, seed, thought and answer, and every picture's
+  prompt and seed, are kept in the song's model log beside its plan. A
+  scene spans from its first line's start (the first from the song's
+  start) to the next one's. A song with no lyrics or no timed sung lines,
+  or whose plan's tries all failed, has no story for good: the game
+  refuses it (K1b). A model
   that fails, or a file not read now, leaves the song without its story
   now: told so (its step says why, "not made now"), and the round after
   a minute tries it again, twice as long each time again for the same
@@ -1498,61 +1455,26 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_song_is_still_wanted_with_its_very_lyrics`,
     `the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics`,
     `the_worker_gives_up_a_song_no_longer_wanted`,
-    `a_plan_written_again_tells_only_its_words_past_those_told`,
     `a_song_not_made_now_rests_and_holds_no_other_off`,
     `a_song_not_made_now_waits_longer_each_time_again`,
     `the_worker_takes_up_a_new_ask_while_a_song_rests`,
     `a_round_is_due_once_the_queue_has_settled`,
     `a_round_starts_once_the_queue_has_settled`,
-    `what_needs_judgement_is_asked_in_the_same_conversation`,
-    `a_portrait_session_is_asked_to_be_redrawn_in_the_same_conversation`,
-    `a_patch_wrong_too_takes_the_nearest_valid_choice`,
-    `only_an_answer_with_nothing_to_draw_is_refused`,
-    `a_picture_not_answered_is_drawn_from_its_idea`
-    (`work::story`)
-  - `every_slip_is_mended_and_said`,
-    `the_scenes_lines_come_from_their_first_lines_alone`,
-    `first_lines_written_by_the_clock_are_read_as_seconds`,
-    `first_lines_written_as_minutes_and_seconds_are_read_as_times`,
-    `two_stray_first_lines_past_the_end_are_asked_not_read_as_seconds`,
-    `a_plan_has_one_scene_or_more_and_at_most_its_ceiling`,
-    `a_scene_shown_again_draws_nothing_new`,
-    `a_group_or_a_character_never_seen_is_no_portrait`,
-    `what_needs_judgement_is_asked_and_the_patch_merged`,
-    `a_chorus_drawn_twice_is_asked_whether_it_shows_the_first_again`,
-    `a_slip_is_read_as_it_was_meant_or_left_out`,
-    `an_answer_cut_off_keeps_every_whole_scene`,
-    `the_cast_comes_from_the_switches_and_is_never_added`,
-    `a_prompt_keeps_only_what_can_be_seen` (`core::story`)
-  - `a_reading_s_kind_makes_its_two_switches` (`core::story::reading`)
-  - `a_portrait_session_is_asked_to_be_redrawn_and_every_rewrite_merged`,
-    `close_ups_and_one_shot_are_asked_and_never_refused`,
-    `a_storyboard_half_or_short_is_asked_nothing`,
-    `a_cast_s_song_short_of_scenes_of_no_one_is_asked_which_by_their_lines`
-    (`core::story::check::board`)
-  - `every_rewritten_scene_answers_the_storyboard_s_question`
-    (`core::story::follow`)
-  - `looks_are_appearance_and_the_cast_follows_the_prompt` (`core::story::cast`)
+    `a_plan_whose_tries_all_fail_is_refused_once_and_not_tried_again`
+    (`work::story::worker`)
+  - `two_steps_make_a_plan`, `a_failed_try_is_asked_again_with_another_seed`,
+    `three_failed_tries_are_no_story`, `a_model_s_failure_is_not_the_song_s`,
+    `what_is_kept_reads_back_for_its_ask`,
+    `the_model_s_log_is_kept_beside_the_plan_with_its_result` (`work::story`)
+  - `step_one_numbers_the_sung_lines`, `step_two_gives_each_scene_its_lines`,
+    `answers_are_read_through_fences_and_junk`,
+    `a_split_that_fails_a_check_is_refused`,
+    `a_board_with_the_wrong_count_is_refused`, `first_lines_map_to_times`,
+    `a_picture_is_the_trigger_and_the_prompt` (`core::story`)
   - `containers_nested_too_deep_are_left_out`, `slips_are_mended_and_said`
     (`core::story::repair`)
   - `a_song_s_scenes_are_taken_apart_once_and_made_ready_from_what_is_kept`
     (`work::scenes`)
-  - `an_answer_s_shaders_are_left_out` (`core::story`)
-  - `a_plan_s_pictures_are_its_portraits_and_its_scenes`,
-    `the_good_plan_s_pictures_keep_their_whole_description`,
-    `the_longest_picture_fits_the_text_encoder`,
-    `the_prompts_fit_the_real_tokenizer` (`core::story::pictures`)
-  - `a_cast_s_song_may_have_scenes_of_no_one`,
-    `a_picture_s_people_are_said_only_where_it_has_any`,
-    `a_scene_shown_again_is_only_one_sung_again`,
-    `a_picture_keeps_its_focal_element`,
-    `a_character_s_heritage_comes_from_the_most_specific_source`
-    (`core::story`)
-  - `a_focal_clause_keeps_its_subject`,
-    `a_prompt_s_colours_go_and_its_lights_stay` (`core::story::check::fields`)
-  - `a_cover_is_looked_at_first_for_its_people` (`work::story`)
-  - `an_artist_is_an_anchor_only_where_known`,
-    `looks_share_the_artist_s_heritage_or_whole_tone` (`core::story::artist`)
   - `the_song_playing_s_story_is_held_once_it_is_finished_and_wanted`
     (`work::scenes`)
   - `the_story_held_follows_the_track_heard` (`app`)

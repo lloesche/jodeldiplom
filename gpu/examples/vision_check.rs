@@ -4,12 +4,6 @@
 //! (`scene504.ppm`, `scene768.ppm`, `scene1024.ppm`) for the reference to
 //! run on.
 //!
-//! `vision_check gemma MMPROJ PICTURE OUT [REFERENCE]` runs Gemma 4's
-//! vision tower (its projector file `MMPROJ`) on `PICTURE` (a PNG),
-//! writes its soft tokens to `OUT` (f32s, a row of 2560 each), says how
-//! long it took (set up, then three runs), and compares them with the
-//! reference's (`REFERENCE`, the same layout) where given.
-//!
 //! `vision_check ref ROOT [NAME...]` runs Depth Anything 3 Small and BEN2 on
 //! the inputs the reference script dumped (`ROOT/ref/NAME.da3in.f32`,
 //! `NAME.ben2in.f32`, shapes in `NAME.json`), so the networks see exactly
@@ -22,11 +16,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use jodel_gpu::llm::Picture;
 use jodel_gpu::vision::check::{scene, stats};
-use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::{profile, GemmaVision, GpuDepth, GpuMatte};
-use jodel_tensors::gguf::Gguf;
+use jodel_gpu::{profile, GpuDepth, GpuMatte};
 use jodel_tensors::json::Json;
 use jodel_tensors::SafeTensors;
 
@@ -66,48 +57,7 @@ fn main() {
             }
         }
         Some("ref") => reference(Path::new(&args[1]), &args[2..]),
-        Some("gemma") if args.len() >= 4 => gemma(&args[1..]),
-        _ => eprintln!(
-            "usage: vision_check scene DIR | ref ROOT [NAME...] | gemma MMPROJ PICTURE OUT [REFERENCE]"
-        ),
-    }
-}
-
-/// Gemma 4's vision tower on a picture: its soft tokens written, timed,
-/// and compared with a reference's where given.
-fn gemma(args: &[String]) {
-    let started = Instant::now();
-    let file = Gguf::open(Path::new(&args[0])).unwrap_or_else(|e| panic!("{e}"));
-    let tower = GemmaVision::new(&file).unwrap_or_else(|e| panic!("{e}"));
-    println!(
-        "on {}: set up in {:.2} s",
-        tower.name(),
-        started.elapsed().as_secs_f64()
-    );
-    let picture = image::open(&args[1])
-        .unwrap_or_else(|e| panic!("{}: {e}", args[1]))
-        .to_rgb8();
-    let (w, h) = (picture.width() as usize, picture.height() as usize);
-    let picture = Rgb::new(w, h, picture.into_raw());
-    let mut soft = Picture::default();
-    for run in 0..4 {
-        let t = Instant::now();
-        soft = tower.look(&picture).unwrap_or_else(|e| panic!("{e}"));
-        let what = if run == 0 { "planned and ran" } else { "ran" };
-        println!("{what} in {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
-    }
-    let planned = GemmaVision::footprint(&file).unwrap_or_else(|e| panic!("{e}"));
-    println!(
-        "{} soft tokens; on the GPU {} MB now (planned: {} MB of weights, {} MB working at the most)",
-        soft.tokens(),
-        tower.gpu_bytes() >> 20,
-        planned.resident >> 20,
-        planned.working >> 20
-    );
-    write_f32s(Path::new(&args[2]), &soft.rows);
-    if let Some(reference) = args.get(3) {
-        let s = stats(&soft.rows, &f32s(Path::new(reference)));
-        println!("against the reference: {s:?}");
+        _ => eprintln!("usage: vision_check scene DIR | ref ROOT [NAME...]"),
     }
 }
 

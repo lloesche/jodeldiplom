@@ -15,7 +15,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use jodel_gpu::image::{Embeds, Picture, Reference};
+use jodel_gpu::image::{Embeds, Picture};
 use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::{Depth, Matte};
 use jodel_lyrics::{Line as Sung, Source, Word};
@@ -23,12 +23,11 @@ use jodel_testkit::TempDir;
 
 use super::*;
 use crate::clock::AppClock;
-use crate::core::prep::Picture as Begun;
-use crate::core::story::pictures::{PORTRAIT, SCENE};
-use crate::core::story::tests::{song, story, GOOD, READING};
+use crate::core::story::tests::{song, BOARD, SPLIT};
+use crate::core::story::SCENE;
 use crate::work::scenes::ByRed;
-use crate::work::story::draw::{Encoder, Painter, REFERENCE};
-use crate::work::story::{Conversation, Writer, Writing, Written};
+use crate::work::story::draw::{Encoder, Painter};
+use crate::work::story::{Writer, Written};
 
 /// A song's length, seconds: not a round one, as no real song's is.
 const LENGTH: f64 = 213.4567;
@@ -44,28 +43,25 @@ fn frames() -> usize {
 /// What the stand-in models did, in order.
 type Log = Arc<Mutex<Vec<String>>>;
 
-/// Stand-in models: the language model answers `answer`, the encoder
-/// encodes a prompt as its length, the image model paints a picture of
-/// its seed's colour (`painted` counting them; where `gate` says, it
-/// waits after its picture of that count until let go), the scenes are
-/// taken apart by their red; each logs what it does; none runs where
-/// `none` (and the language model has no context), the encoder fails
-/// where `no_encoder`; the language model writes in a context of
-/// `context` positions, its thought never ending (cut off by the context)
-/// where `endless`, and no room for a follow-up where `cramped`. They take
-/// their turns in stages of their own (made on their first turn, with no
-/// card to plan by), so that a test's turns wait for no other test's.
+/// Stand-in models: the language model answers step 1 with `split` and
+/// step 2 with `board` (no thought), the encoder encodes a prompt as its
+/// length, the image model paints a picture of its seed's colour
+/// (`painted` counting them; where `gate` says, it waits after its picture
+/// of that count until let go), the scenes are taken apart by their red;
+/// each logs what it does (a song's plan once); none runs where `none`
+/// (and the language model has no context), the encoder fails where
+/// `no_encoder`. They take their turns in stages of their own (made on
+/// their first turn, with no card to plan by), so that a test's turns wait
+/// for no other test's.
 struct Fakes {
     stages: OnceLock<&'static Stages>,
     log: Log,
-    answer: Mutex<String>,
+    split: Mutex<String>,
+    board: Mutex<String>,
     painted: AtomicUsize,
     gate: Mutex<Option<(usize, Receiver<()>)>>,
     none: bool,
     no_encoder: bool,
-    endless: bool,
-    cramped: bool,
-    context: Mutex<usize>,
 }
 
 impl Fakes {
@@ -73,14 +69,12 @@ impl Fakes {
         Fakes {
             stages: OnceLock::new(),
             log: Log::default(),
-            answer: Mutex::new(GOOD.to_owned()),
+            split: Mutex::new(SPLIT.to_owned()),
+            board: Mutex::new(BOARD.to_owned()),
             painted: AtomicUsize::new(0),
             gate: Mutex::new(None),
             none: false,
             no_encoder: false,
-            endless: false,
-            cramped: false,
-            context: Mutex::new(jodel_gpu::llm::LEAST_CONTEXT),
         }
     }
 
@@ -109,71 +103,27 @@ impl Fakes {
 }
 
 /// The stand-ins as their kinds of model.
-struct Writes<'a>(&'a Fakes, String);
+struct Writes<'a>(&'a Fakes);
 struct Encodes<'a>(&'a Fakes);
 struct Paints<'a>(&'a Fakes);
 
 impl Writer for Writes<'_> {
-    fn converse(&self, _: usize, _: bool) -> Box<dyn Conversation + '_> {
-        Box::new(Writes(self.0, self.1.clone()))
-    }
-}
-
-impl Conversation for Writes<'_> {
-    fn say(
-        &mut self,
+    fn write(
+        &self,
         words: &str,
-        _: (usize, usize),
-        seen: &mut dyn FnMut(Writing),
+        _: u32,
+        _: usize,
+        _: &mut dyn FnMut(),
     ) -> Result<Written, Failure> {
-        // The reading: always the same, not a step of its own here; a
-        // scene's picture: no room for it (drawn as the plan has it).
-        if words.starts_with("You plan one picture of") {
-            return Err(Failure::Short("no room for a picture".into()));
-        }
-        // Who the artist is: not known here, not a step of its own.
-        if words.starts_with("Who is the artist of the song") {
-            return Ok(Written {
-                text: "{\"known\": false}".to_owned(),
-                stopped: true,
-                ..Written::default()
-            });
-        }
-        if words.starts_with("Read the lyrics of") {
-            return Ok(Written {
-                text: READING.to_owned(),
-                stopped: true,
-                ..Written::default()
-            });
-        }
-        if words.starts_with(crate::core::story::follow::PREAMBLE) {
-            self.0.did("follow-up".into());
-            if self.0.cramped {
-                return Err(Failure::Short("no room for the follow-up".into()));
-            }
-            return Ok(Written::default());
-        }
-        self.0.did("plan".into());
-        if self.0.endless {
-            seen(Writing::Thinking);
-            return Ok(Written {
-                thinking: true,
-                thought_tokens: 3_000,
-                thought_room: 3_000,
-                ..Written::default()
-            });
-        }
-        seen(Writing::Answer(&self.1));
+        let answer = match words.starts_with(crate::core::story::ask::SPLIT) {
+            true => self.0.split.lock().unwrap().clone(),
+            false => self.0.board.lock().unwrap().clone(),
+        };
         Ok(Written {
-            text: self.1.clone(),
+            answer,
             stopped: true,
             ..Written::default()
         })
-    }
-
-    fn look(&mut self, _: &image::RgbImage, _: &str, _: usize) -> Result<Written, Failure> {
-        self.0.did("look".into());
-        Ok(Written::default())
     }
 }
 
@@ -192,14 +142,11 @@ impl Painter for Paints<'_> {
         _: &Embeds,
         seed: u64,
         (width, height): (usize, usize),
-        refs: &[Reference],
     ) -> Result<Picture, String> {
         // As the image model's first submission would be: refused where the
         // job was stopped for the song sung.
         jodel_gpu::pace::checkpoint()?;
-        let sizes = refs.iter().map(|r| (r.width, r.height));
-        assert!(sizes.into_iter().all(|s| s == (REFERENCE, REFERENCE)));
-        self.0.did(paint((width, height), refs.len()));
+        self.0.did(paint((width, height)));
         let n = self.0.painted.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some((at, go)) = &*self.0.gate.lock().unwrap() {
             if n == *at {
@@ -207,8 +154,8 @@ impl Painter for Paints<'_> {
             }
         }
         // A sixteenth of the size asked: the drawing keeps the picture it
-        // is given, and a small one keeps its file, its reading back, its
-        // head's resize and its taking apart cheap (a debug build's PNG of
+        // is given, and a small one keeps its file, its reading back and
+        // its taking apart cheap (a debug build's PNG of
         // 1344 × 768 took most of these tests' time).
         let (width, height) = (width.div_ceil(SMALL), height.div_ceil(SMALL));
         Ok(Picture {
@@ -243,8 +190,8 @@ impl scenes::SceneNets for Faceless {
 }
 
 /// How a picture painted is logged.
-fn paint((w, h): (usize, usize), refs: usize) -> String {
-    format!("paint {w}x{h} {refs}")
+fn paint((w, h): (usize, usize)) -> String {
+    format!("paint {w}x{h}")
 }
 
 impl Models for Fakes {
@@ -255,14 +202,14 @@ impl Models for Fakes {
 
     fn context(&self) -> Result<usize, String> {
         self.up()?;
-        Ok(*self.context.lock().unwrap())
+        Ok(jodel_gpu::llm::LEAST_CONTEXT)
     }
 
     fn plan(&self, job: &StoryJob, tell: &mut dyn FnMut(Story)) -> Result<Plan, Failure> {
         self.up().map_err(Failure::Model)?;
-        let answer = self.answer.lock().unwrap().clone();
         let context = self.context().map_err(Failure::Model)?;
-        job.run(&Writes(self, answer), context, tell)
+        self.did("plan".into());
+        job.run(&Writes(self), context, tell)
     }
 
     fn encode(&self, drawing: &Drawing) -> Result<Encoded, String> {
@@ -374,11 +321,9 @@ fn told(rx: &Receiver<Action>) -> Vec<(PathBuf, String)> {
                 part: Heard::Story(story),
             } => {
                 let said = match story {
-                    Story::Words(_)
-                    | Story::Portrait { .. }
-                    | Story::Drawing(Begun::Portrait(..)) => return None,
+                    Story::Words(_) => return None,
                     Story::Scene { index, of, .. } => format!("{index}/{of}"),
-                    Story::Drawing(Begun::Scene(n, of)) => format!("drawing scene {n} of {of}"),
+                    Story::Drawing(n, of) => format!("drawing scene {n} of {of}"),
                     Story::Planning => "planning".into(),
                     Story::Reading => "reading".into(),
                     Story::Thinking => "thinking".into(),
@@ -422,22 +367,24 @@ fn of(news: &[(PathBuf, String)], path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The plan [`GOOD`] makes of [`song`] as long as the songs written.
+/// The plan [`SPLIT`] and [`BOARD`] make of [`timed`].
 fn good() -> Plan {
-    let song = Song {
-        duration: frames() as f64 / f64::from(RATE),
-        ..song()
-    };
-    let read = crate::core::story::check::read(GOOD, &song, &story(), None).expect("a plan");
-    // As the job makes it: its pictures not asked (the stand-in has no
-    // room for them).
-    read.placed().plan().0
+    let firsts = crate::core::story::read_split(SPLIT, timed().lines.len()).expect("scenes");
+    let prompts = crate::core::story::read_board(BOARD, firsts.len()).expect("prompts");
+    crate::core::story::plan(&firsts, prompts)
 }
 
-/// The pictures `plan` draws: a portrait of each character, a picture of
-/// each scene not shown again.
+/// [song] as long as the songs written.
+fn timed() -> Song {
+    Song {
+        duration: frames() as f64 / f64::from(RATE),
+        ..song()
+    }
+}
+
+/// The pictures `plan` draws: one a scene.
 fn pictures_of(plan: &Plan) -> usize {
-    plan.characters.len() + plan.scenes.iter().filter(|s| s.same_as.is_none()).count()
+    plan.scenes.len()
 }
 
 /// The folder of the song at `path`'s scenes in `places`.
@@ -488,8 +435,8 @@ fn round_of(songs: &[StorySong], models: &Fakes, places: &Places, out: &Outbox) 
 }
 
 /// A round plans every song wanted, then encodes their prompts, then
-/// draws their pictures (a song's portraits first, then its scenes, each
-/// with the portraits of those in it), then takes their scenes apart: each
+/// draws their pictures (a song's scenes in order), then takes their scenes
+/// apart: each
 /// song told working in each of its turns with the step begun, each scene
 /// begun and told as it lands, and told ready once its scenes are taken
 /// apart. Its folder then holds a picture a scene (as painted), with the
@@ -506,14 +453,12 @@ fn a_round_plans_every_song_then_encodes_then_draws_then_takes_apart() {
     let mut want = vec!["plan".to_owned(); paths.len()];
     want.extend(vec!["encode".to_owned(); paths.len() * pictures]);
     for _ in &paths {
-        want.extend(vec![paint(PORTRAIT, 0); plan.characters.len()]);
-        let drawn = plan.scenes.iter().filter(|s| s.same_as.is_none());
-        want.extend(drawn.map(|s| paint(SCENE, s.characters.len())));
+        want.extend(vec![paint(SCENE); pictures]);
     }
     want.extend(vec!["cut".to_owned(); paths.len()]);
     assert_eq!(fakes.took(), want);
     let news = told(&rx);
-    let n = pictures - plan.characters.len();
+    let n = pictures;
     let mut drawing = Vec::new();
     for k in 0..n {
         drawing.push(format!("drawing scene {} of {n}", k + 1));
@@ -529,8 +474,8 @@ fn a_round_plans_every_song_then_encodes_then_draws_then_takes_apart() {
         // Its scenes as the plan times them.
         let kept = Scenes::read(&folder(&places, path)).expect("described");
         let spans: Vec<(f64, f64)> = kept.scenes.iter().map(|s| (s.start, s.end)).collect();
-        let planned: Vec<(f64, f64)> = (plan.scenes.iter())
-            .map(|s| (millis(s.from), millis(s.to)))
+        let planned: Vec<(f64, f64)> = (crate::core::story::spans(&timed(), &plan).iter())
+            .map(|&(from, to)| (millis(from), millis(to)))
             .collect();
         assert_eq!(spans, planned);
         let first = image::open(&kept.scenes[0].picture).unwrap();
@@ -549,8 +494,7 @@ fn millis(t: f64) -> f64 {
 /// its pictures there, its description made as its plan makes it, its
 /// scenes taken apart; it is told ready at once, no model asked, and a
 /// thread's next round does not look at it again. A picture gone is drawn
-/// again alone (its scene's portraits read back from the folder) and
-/// taken apart; a plan made again draws again only the pictures it
+/// again alone and taken apart; a plan made again draws again only the pictures it
 /// changed, and lets the old ones go.
 #[test]
 fn a_song_made_is_not_made_again() {
@@ -576,7 +520,7 @@ fn a_song_made_is_not_made_again() {
     assert_eq!(of(&told(&rx), &paths[0]), ["story"], "made, with no GPU");
     assert!(round_with(&song, ask, &always, &mut tried).is_empty());
     assert!(rx.try_iter().next().is_none(), "not looked at again");
-    // The second scene's picture gone: it alone, with its two portraits.
+    // The second scene's picture gone: it alone.
     let folder = folder(&places, &paths[0]);
     let second = Scenes::read(&folder).unwrap().scenes[1].picture.clone();
     std::fs::remove_file(&second).unwrap();
@@ -584,21 +528,21 @@ fn a_song_made_is_not_made_again() {
     let cut = "cut".to_owned();
     assert_eq!(
         fakes.took(),
-        ["encode".to_owned(), paint(SCENE, 2), cut.clone()]
+        ["encode".to_owned(), paint(SCENE), cut.clone()]
     );
     assert_eq!(told(&rx).iter().filter(|(_, n)| n.contains('/')).count(), 1);
     assert!(second.is_file());
     // New lyrics, a new plan: one scene's prompt is another, so that
     // picture alone is drawn again, the old one let go.
     let before = std::fs::read_dir(&folder).unwrap().count();
-    *fakes.answer.lock().unwrap() = GOOD.replace("Lonely lighthouse", "Tall lighthouse");
+    *fakes.board.lock().unwrap() = BOARD.replace("A lighthouse", "A tall lighthouse");
     *settled.lock().unwrap() = Ok(Some(lyrics(true, "We")));
     let again = StorySong {
         lyrics: 2,
         ..song[0].clone()
     };
     round_with(&[again], ask, &always, &mut tried);
-    let want = ["plan".to_owned(), "encode".into(), paint(SCENE, 0), cut];
+    let want = ["plan".to_owned(), "encode".into(), paint(SCENE), cut];
     assert_eq!(fakes.took(), want);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), before);
     let kept = Scenes::read(&folder).unwrap();
@@ -631,7 +575,7 @@ fn a_damaged_picture_is_drawn_again_alone() {
     let cut = "cut".to_owned();
     assert_eq!(
         fakes.took(),
-        [cut.clone(), "encode".into(), paint(SCENE, 2), cut]
+        [cut.clone(), "encode".into(), paint(SCENE), cut]
     );
     assert!(image::open(&second).is_ok());
 }
@@ -835,15 +779,14 @@ fn a_song_not_made_now_waits_longer_each_time_again() {
     assert_eq!(tried.due([&song].into_iter()), None);
 }
 
-/// An answer with nothing to draw is the song's for good (written
-/// greedily, it would come again): told ready with no story once, kept
-/// so, and never planned again for the same ask, the round asking for no
-/// retry; a round after (a run after) finds it kept.
+/// A step whose every try fails is the song's for good: told ready with no
+/// story once, kept so, and never planned again for the same ask, the
+/// round asking for no retry; a round after (a run after) finds it kept.
 #[test]
-fn an_answer_with_nothing_to_draw_is_refused_once_and_not_tried_again() {
+fn a_plan_whose_tries_all_fail_is_refused_once_and_not_tried_again() {
     let (_dir, places, paths, _) = setting("nothing", 1);
     let fakes = Fakes {
-        answer: Mutex::new("I cannot plan this song.".to_owned()),
+        split: Mutex::new("I cannot plan this song.".to_owned()),
         ..Fakes::new()
     };
     let (out, rx) = outbox();
@@ -863,49 +806,6 @@ fn an_answer_with_nothing_to_draw_is_refused_once_and_not_tried_again() {
         "kept: not planned again"
     );
     assert_eq!(of(&told(&rx), &paths[0]), ["none"]);
-}
-
-/// A thought cut off by the context: no story, kept with that context and
-/// not planned again in one as large (nor where there is no context to
-/// be had now: not now), but planned again in a larger one.
-#[test]
-fn a_song_short_of_room_is_planned_again_in_a_larger_context() {
-    let (_dir, places, paths, _) = setting("short", 1);
-    let fakes = Fakes {
-        endless: true,
-        ..Fakes::new()
-    };
-    let (out, rx) = outbox();
-    let song = [wanted(&paths[0])];
-    let with = (&fakes, &places, &out);
-    let always = |_: &StorySong| true;
-    let (drawn, next) = next_round(&song, with, &always, &mut Tried::default());
-    assert!(drawn.is_empty());
-    assert_eq!(next, Next::Wait, "not tried again");
-    assert_eq!(fakes.took(), ["plan"]);
-    assert_eq!(
-        of(&told(&rx), &paths[0]),
-        ["on", "planning", "thinking", "off", "none"]
-    );
-    let (_, next) = next_round(&song, with, &always, &mut Tried::default());
-    assert_eq!(next, Next::Wait);
-    assert_eq!(fakes.took(), Vec::<String>::new(), "as large: not again");
-    assert_eq!(of(&told(&rx), &paths[0]), ["none"]);
-    let gone = Fakes {
-        none: true,
-        ..Fakes::new()
-    };
-    let (_, next) = next_round(
-        &song,
-        (&gone, &places, &out),
-        &always,
-        &mut Tried::default(),
-    );
-    assert!(matches!(next, Next::At(_)));
-    assert_eq!(of(&told(&rx), &paths[0]), ["not now: no GPU"]);
-    *fakes.context.lock().unwrap() += 2048;
-    next_round(&song, with, &always, &mut Tried::default());
-    assert_eq!(fakes.took(), ["plan"], "larger: planned again");
 }
 
 /// A round is due where the songs were asked anew, a round left songs for
@@ -973,61 +873,6 @@ fn a_round_is_due_once_the_queue_has_settled() {
     );
 }
 
-/// A plan whose follow-up had no room in the context is drawn, kept with
-/// that context, not planned again in one as large (nor where there is no
-/// context to be had now: drawn as kept); in a larger one it is planned
-/// again only while none of it is drawn: a story drawn stands (the song may
-/// have been sung with it).
-#[test]
-fn a_plan_settled_short_of_room_is_planned_again_in_a_larger_context() {
-    let (dir, places, paths, _) = setting("cramped", 1);
-    let fakes = Fakes {
-        answer: Mutex::new(GOOD.replacen("pale freckled skin, ", "freckles, ", 1)),
-        cramped: true,
-        ..Fakes::new()
-    };
-    let (out, rx) = outbox();
-    let song = [wanted(&paths[0])];
-    let with = (&fakes, &places, &out);
-    let always = |_: &StorySong| true;
-    let (drawn, _) = next_round(&song, with, &always, &mut Tried::default());
-    assert_eq!(drawn, paths, "drawn all the same");
-    assert_eq!(fakes.took()[..2], ["plan", "follow-up"]);
-    assert!(of(&told(&rx), &paths[0]).ends_with(&["story".to_owned()]));
-    next_round(&song, with, &always, &mut Tried::default());
-    assert_eq!(fakes.took(), Vec::<String>::new(), "as large: not again");
-    let gone = Fakes {
-        none: true,
-        ..Fakes::new()
-    };
-    let (drawn, _) = next_round(
-        &song,
-        (&gone, &places, &out),
-        &always,
-        &mut Tried::default(),
-    );
-    assert!(
-        drawn.is_empty() && gone.took().is_empty(),
-        "no context: as kept"
-    );
-    *fakes.context.lock().unwrap() += 2048;
-    next_round(&song, with, &always, &mut Tried::default());
-    assert_eq!(
-        fakes.took(),
-        Vec::<String>::new(),
-        "larger, but drawn: the story stands"
-    );
-    // Its pictures gone (none of it drawn): planned again in the larger.
-    std::fs::remove_dir_all(dir.join("scenes")).unwrap();
-    std::fs::remove_dir_all(dir.join("scene-parts")).ok();
-    next_round(&song, with, &always, &mut Tried::default());
-    assert_eq!(
-        fakes.took()[..2],
-        ["plan", "follow-up"],
-        "larger, none drawn: planned again"
-    );
-}
-
 /// A song is still wanted while it is in the list of the very same
 /// lyrics: not of others (settled again), nor out of it.
 #[test]
@@ -1062,7 +907,7 @@ fn the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics() {
         .collect();
     assert_eq!(planning, [paths[1].clone(), paths[0].clone()], "in order");
     *settled.lock().unwrap() = Ok(Some(lyrics(true, "We")));
-    *fakes.answer.lock().unwrap() = GOOD.replace("Lonely lighthouse", "Tall lighthouse");
+    *fakes.board.lock().unwrap() = BOARD.replace("A lighthouse", "A tall lighthouse");
     let again = StorySong {
         lyrics: 2,
         ..songs[1].clone()
@@ -1165,9 +1010,8 @@ fn the_worker_gives_up_a_song_no_longer_wanted() {
     let fakes = Arc::new(Fakes::new());
     // Its first song's painter waits as it paints its second scene (the
     // first told).
-    let portraits = good().characters.len();
     let (go, gate) = std::sync::mpsc::channel();
-    *fakes.gate.lock().unwrap() = Some((portraits + 2, gate));
+    *fakes.gate.lock().unwrap() = Some((2, gate));
     let (worker, told, drawn) = started(&fakes, places);
     let (a, b) = (wanted(&paths[0]), wanted(&paths[1]));
     worker.want(vec![a, b.clone()]);
@@ -1206,7 +1050,7 @@ fn a_round_on_other_stand_ins_waits_for_no_turn_of_these() {
         loop {
             let news = rx.recv_timeout(WAIT).expect("the held round draws");
             if let Action::Heard {
-                part: Heard::Story(Story::Drawing(_)),
+                part: Heard::Story(Story::Drawing(..)),
                 ..
             } = news
             {
@@ -1272,28 +1116,4 @@ fn the_worker_takes_up_a_new_ask_while_a_song_rests() {
         "taken up at once, the resting song left alone"
     );
     drop(worker);
-}
-
-/// A plan written again (its model set up anew, after its device was
-/// lost) tells only the words past those told before, however its pieces
-/// fall, and not its thought again.
-#[test]
-fn a_plan_written_again_tells_only_its_words_past_those_told() {
-    let (mut words, mut thoughts) = (Vec::new(), 0);
-    let tell = &mut |story: Story| match story {
-        Story::Words(w) => words.push(w),
-        Story::Thinking => thoughts += 1,
-        _ => {}
-    };
-    let told = &mut 0;
-    let runs: [&[&str]; 2] = [&["Once ", "upon é"], &["Once up", "on é the", " end"]];
-    for run in runs {
-        let mut tell = past(told, tell);
-        tell(Story::Thinking);
-        for piece in run {
-            tell(Story::Words((*piece).into()));
-        }
-    }
-    assert_eq!(words.concat(), "Once upon é the end");
-    assert_eq!(thoughts, 1, "a run again tells no second thought");
 }

@@ -165,12 +165,10 @@ pub enum Hero {
 pub struct StoryView {
     /// The words so far.
     pub text: String,
-    /// Each picture drawn, a tile of the cover: which (from 0: the
-    /// characters' portraits first, then the scenes), its picture and how
-    /// far it has faded in, 0 to 1.
+    /// Each scene drawn, a tile of the cover: which (from 0), its picture
+    /// and how far it has faded in, 0 to 1.
     pub scenes: Vec<(usize, Arc<image::RgbaImage>, f32)>,
-    /// How many tiles the story has, its characters and its scenes (0:
-    /// none told yet).
+    /// How many tiles the story has, its scenes (0: none told yet).
     pub of: usize,
 }
 
@@ -258,12 +256,11 @@ pub fn shown_path(state: &State) -> Option<&Path> {
 }
 
 /// The story's pictures of the song whose preparation shows, every tile
-/// [`StoryView`] can hold: its characters' portraits, then its scenes. The
+/// [`StoryView`] can hold: its scenes. The
 /// window makes them ready; a tile whose picture it has not is not drawn.
 pub fn shown_pictures(state: &State) -> Vec<Arc<image::RgbaImage>> {
     shown_song(state).map_or_else(Vec::new, |(_, s)| {
-        (s.story.portraits.iter())
-            .chain(&s.story.scenes)
+        (s.story.scenes.iter())
             .map(|s| Arc::clone(&s.picture))
             .collect()
     })
@@ -547,20 +544,18 @@ fn hero(
 }
 
 /// The story of `song` as written and drawn so far, by `now` (each picture
-/// fading in as it came: the portraits first, then the scenes).
+/// fading in as it came).
 fn story_view(song: &SongPrep, now: u64) -> StoryView {
     let story = &song.story;
     StoryView {
         text: story.text.clone(),
-        scenes: (story.portraits.iter())
-            .map(|s| (s.index, s))
-            .chain(story.scenes.iter().map(|s| (story.characters + s.index, s)))
-            .map(|(tile, s)| {
+        scenes: (story.scenes.iter())
+            .map(|s| {
                 let shown = reveal(now, Some(s.at), REVEAL_MS);
-                (tile, Arc::clone(&s.picture), shown)
+                (s.index, Arc::clone(&s.picture), shown)
             })
             .collect(),
-        of: story.characters + story.of,
+        of: story.of,
     }
 }
 

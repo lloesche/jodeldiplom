@@ -13,7 +13,7 @@
 //! The preparation view's card is the cover of the song it shows
 //! ([`Covers::show_card`], [`Covers::card`]), and while that song's story
 //! is made, the story built on it ([`Covers::building`]): the cover
-//! darkened, each portrait and scene drawn so far over its tile.
+//! darkened, each scene drawn so far over its tile.
 
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
@@ -122,7 +122,7 @@ pub struct Covers {
     shown: Vec<Fitted>,
     /// The card's place (pixels), and the cover fitted to it.
     card: Option<((u32, u32), Option<Fitted>)>,
-    /// A story's pictures as drawn so far (its portraits and its scenes),
+    /// A story's pictures as drawn so far (its scenes),
     /// each by its picture (held, so its address is its own while it is a
     /// key).
     pictures: Vec<(Arc<image::RgbaImage>, Handle)>,
@@ -237,8 +237,8 @@ impl Covers {
         )
     }
 
-    /// A story's `pictures` as drawn so far (its portraits, then its
-    /// scenes): those seen before kept as they were.
+    /// A story's `pictures` as drawn so far (its scenes): those seen
+    /// before kept as they were.
     pub fn show_pictures(&mut self, pictures: &[Arc<image::RgbaImage>]) {
         let before = std::mem::take(&mut self.pictures);
         for picture in pictures {
@@ -280,8 +280,7 @@ const UNDER_STORY: f32 = 0.6;
 const TILE_GAP: f32 = 1.0;
 
 /// The shape of a story's scene pictures, its width over its height.
-const SCENE_SHAPE: f32 =
-    crate::core::story::pictures::SCENE.0 as f32 / crate::core::story::pictures::SCENE.1 as f32;
+const SCENE_SHAPE: f32 = crate::core::story::SCENE.0 as f32 / crate::core::story::SCENE.1 as f32;
 
 /// The rows and columns of a grid of `of` tiles over a picture of
 /// `size`: as many columns as keep the tiles nearest to the `shape` (width

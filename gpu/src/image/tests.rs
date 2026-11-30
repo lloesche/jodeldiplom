@@ -1247,8 +1247,8 @@ fn the_small_kernels_match_the_processor() {
     .unwrap();
     let want: Vec<f32> = (0..80).map(|i| a[4 + (i / 8) * 12 + i % 8]).collect();
     assert_eq!(got, want, "copy");
-    // The latents' patches: 4 × 6 latent pixels of 64 channels → 2 × 3
-    // tokens, and the tokens back.
+    // The latents' patches: 2 × 3 tokens (made here from 4 × 6 latent
+    // pixels of 64 channels, as the transformer's are) back to latents.
     let lat = values(48, 4 * 6 * 64);
     let mean = values(49, 128);
     let spread: Vec<f32> = values(50, 128).iter().map(|v| v.abs() + 0.5).collect();
@@ -1264,22 +1264,11 @@ fn the_small_kernels_match_the_processor() {
             }
         }
     }
-    let got = run(
-        pack,
-        false,
-        |p| p.patchify((2, 3, 64), At::new(0, 0), At::new(1, 0), (ma, sa)),
-        &[(0, 0, lat.clone())],
-        (1, 0, 6 * 128),
-    )
-    .unwrap();
-    assert!(worst(&got, &want) < 1e-6, "patchify");
-    let mut pack = Packing::new();
-    let (ma, sa) = (pack.vector(&mean), pack.vector(&spread));
     let back = run(
         pack,
         false,
         |p| p.unpatchify((2, 3), At::new(0, 0), At::new(1, 0), (ma, sa)),
-        &[(0, 0, got)],
+        &[(0, 0, want)],
         (1, 0, 4 * 6 * 32),
     )
     .unwrap();

@@ -220,7 +220,6 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             crate::work::scenes::DEPTH_FILE,
             crate::work::scenes::MATTE_FILE,
             story::LANGUAGE_FILE,
-            story::VISION_FILE,
             story::TRANSFORMER_DIR,
             story::STYLE_FILE,
             story::PIPELINE_DIR,
@@ -262,10 +261,6 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     }
     assert!(story::LANGUAGE_URL.ends_with("/gemma-4-E4B-it-Q4_K_M.gguf"));
     assert!(story::LANGUAGE_FILE.ends_with("/gemma-4-E4B-it-Q4_K_M.gguf"));
-    // The vision tower from the language model's repository, at its revision.
-    let repository = story::LANGUAGE_URL.rsplit_once('/').unwrap().0;
-    assert_eq!(story::VISION_URL, format!("{repository}/mmproj-BF16.gguf"));
-    assert!(story::VISION_FILE.ends_with("/mmproj-BF16.gguf"));
     // No two files at one place.
     let mut paths: Vec<&PathBuf> = all.iter().map(|(path, _)| path).collect();
     paths.sort();
@@ -276,7 +271,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     for need in &m[4..] {
         assert!(need.file.starts_with("story/"), "{}", need.file);
     }
-    let Source::Folder(files) = &m[8].source else {
+    let Source::Folder(files) = &m[7].source else {
         panic!("the pipeline's folder")
     };
     assert!(files.iter().any(
@@ -300,7 +295,6 @@ fn the_models_found_are_known_by_their_paths() {
             found.story,
             gpu.then(|| story::StoryModels {
                 language: store.join("story").join("gemma-4-E4B-it-Q4_K_M.gguf"),
-                vision: store.join("story").join("mmproj-BF16.gguf"),
                 transformer: store.join("story").join("flux2-klein-4b-fp8"),
                 style: store.join("story").join("felt-flux2-klein-4b.safetensors"),
                 pipeline: store.join("story").join("flux2-klein-4b"),
@@ -1098,6 +1092,29 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
     }
     assert!(wanted.exists(), "a model's own is gone on from later");
     assert!(dir.join("store/speech.bin").is_file());
+}
+
+/// A file an earlier player got and this one no longer reads (the story's
+/// vision tower) is removed from the store after setup, read-only or not.
+#[test]
+fn a_retired_model_s_file_is_removed() {
+    let (manifest, work) = fake();
+    let (_dir, places, work) = set_up("retired", &manifest, work);
+    let retired: Vec<PathBuf> = (crate::work::story_models::RETIRED.iter())
+        .map(|f| places.store.join(f))
+        .collect();
+    for file in &retired {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, b"a vision tower").unwrap();
+        let mut read_only = fs::metadata(file).unwrap().permissions();
+        read_only.set_readonly(true);
+        fs::set_permissions(file, read_only).unwrap();
+    }
+    let (setup, told) = start(manifest, places.clone(), work);
+    settle(&setup, &told).finished.expect("finished");
+    for file in &retired {
+        assert!(!file.exists(), "{}", file.display());
+    }
 }
 /// A repair that panics fails that model alone: the worker goes on, and
 /// the next model told is got again.

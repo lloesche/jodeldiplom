@@ -12,8 +12,7 @@ use std::time::Duration;
 use jodel_rhythm::key::Key;
 use jodel_rhythm::waveform::Lane;
 use jodeldiplom::core::prep::{
-    BeatsFound, Picture, Preview, Separating, Story, StoryStand, Words, CAPTION_MS, HOLD_MS,
-    REVEAL_MS,
+    BeatsFound, Preview, Separating, Story, StoryStand, Words, CAPTION_MS, HOLD_MS, REVEAL_MS,
 };
 use jodeldiplom::core::{update, Action, Facts, Heard, Job, Side, State, StoryFact};
 use jodeldiplom::view::list::{Body, Pane};
@@ -294,14 +293,7 @@ fn a_rows_caption_follows_the_step_running() {
     assert_eq!(caption(&state), running("planning the story…"));
     heard(&mut state, &path, Heard::Story(Story::Reading));
     assert_eq!(caption(&state), running("reading the scenes' prompts…"));
-    let portrait = Story::Drawing(Picture::Portrait(2, 3));
-    heard(&mut state, &path, Heard::Story(portrait));
-    assert_eq!(caption(&state), running("drawing character 2 of 3…"));
-    heard(
-        &mut state,
-        &path,
-        Heard::Story(Story::Drawing(Picture::Scene(4, 23))),
-    );
+    heard(&mut state, &path, Heard::Story(Story::Drawing(4, 23)));
     assert_eq!(caption(&state), running("drawing scene 4 of 23…"));
     let drawn = Story::Scene {
         index: 3,
@@ -349,48 +341,36 @@ fn a_song_analysed_before_says_its_tempo_and_key() {
     );
 }
 
-/// The story's tiles on the cover are its characters' portraits (first) and
-/// its scenes: the grid holds the characters plus the scenes, each scene
-/// after the portraits; the window is given every tile's picture to make
-/// ready, the portraits' too.
+/// The story's tiles on the cover are its scenes, each at its own place;
+/// the window is given every tile's picture to make ready.
 #[test]
-fn the_cover_s_tiles_are_the_characters_and_the_scenes() {
+fn the_cover_s_tiles_are_the_scenes() {
     let (mut state, path) = on_the_queue(1_000);
     working(&mut state, &path, Job::Story, true);
     let picture = || Arc::new(image::RgbaImage::new(2, 2));
-    let (portraits, scene) = ([picture(), picture()], picture());
-    for (index, picture) in portraits.iter().enumerate() {
+    let scenes = [picture(), picture()];
+    for (index, picture) in scenes.iter().enumerate() {
         let picture = Arc::clone(picture);
         heard(
             &mut state,
             &path,
-            Heard::Story(Story::Portrait {
-                index,
-                of: 2,
+            Heard::Story(Story::Scene {
+                index: index * 2,
+                of: 3,
                 picture,
             }),
         );
     }
-    heard(
-        &mut state,
-        &path,
-        Heard::Story(Story::Scene {
-            index: 0,
-            of: 3,
-            picture: Arc::clone(&scene),
-        }),
-    );
     let Hero::Story(story) = PrepView::of(&state).unwrap().hero else {
         panic!("the story");
     };
-    assert_eq!(story.of, 5, "two characters and three scenes");
+    assert_eq!(story.of, 3);
     let tiles: Vec<usize> = story.scenes.iter().map(|t| t.0).collect();
-    assert_eq!(tiles, [0, 1, 2], "the portraits, then the scene after them");
+    assert_eq!(tiles, [0, 2], "each scene at its place");
     let ready = prep::shown_pictures(&state);
-    let expected = [&portraits[0], &portraits[1], &scene];
-    assert_eq!(ready.len(), expected.len());
-    for (made, want) in ready.iter().zip(expected) {
-        assert!(Arc::ptr_eq(made, want), "the portraits, then the scene");
+    assert_eq!(ready.len(), scenes.len());
+    for (made, want) in ready.iter().zip(&scenes) {
+        assert!(Arc::ptr_eq(made, want), "the scenes, in order");
     }
     for (index, tile, _) in &story.scenes {
         assert!(
@@ -441,11 +421,7 @@ fn the_story_is_built_on_the_cover_and_the_cover_comes_back() {
     assert_eq!(story.text, "A harbour at dusk");
     // Its scenes, as they are drawn: on their tiles, fading in.
     heard(&mut state, &path, Heard::Story(Story::Reading));
-    heard(
-        &mut state,
-        &path,
-        Heard::Story(Story::Drawing(Picture::Scene(1, 3))),
-    );
+    heard(&mut state, &path, Heard::Story(Story::Drawing(1, 3)));
     let picture = Arc::new(image::RgbaImage::new(2, 2));
     let scene = |index| Story::Scene {
         index,
@@ -453,11 +429,7 @@ fn the_story_is_built_on_the_cover_and_the_cover_comes_back() {
         picture: Arc::clone(&picture),
     };
     heard(&mut state, &path, Heard::Story(scene(0)));
-    heard(
-        &mut state,
-        &path,
-        Heard::Story(Story::Drawing(Picture::Scene(2, 3))),
-    );
+    heard(&mut state, &path, Heard::Story(Story::Drawing(2, 3)));
     at(&mut state, 1_000 + HOLD_MS);
     let view = PrepView::of(&state).unwrap();
     let Hero::Story(story) = &view.hero else {

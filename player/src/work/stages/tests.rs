@@ -654,7 +654,6 @@ fn the_models_register_themselves_where_they_are_made() {
     );
     let story = StoryModels {
         language: "gemma.gguf".into(),
-        vision: "mmproj.gguf".into(),
         transformer: "transformer".into(),
         style: "style.safetensors".into(),
         pipeline: "pipeline".into(),

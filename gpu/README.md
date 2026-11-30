@@ -9,7 +9,9 @@ model and the speech recogniser of [`jodel-lyrics`](../lyrics)
 (`GpuSpeech`, `GpuAsr`), the story scenes' depth and cut-out
 (`GpuDepth`, `GpuMatte`), karaoke story mode's language model (`Gemma`,
 Gemma 4 E4B's text decoder) and the story's pictures (FLUX.2 [klein] 4B:
-`image::TextEncoder`, `image::Drawer`). Each is a program of kernels on
+`image::TextEncoder`, `image::Drawer`). Gemma 4 E4B's vision tower, which
+once looked at the songs' covers, is retired: setup removes its file
+(`story/mmproj-BF16.gguf`). Each is a program of kernels on
 one bind group layout, its dispatches planned on the processor and run
 in short submissions
 (`src/engine/`: the program, its buffers, parameters and bind groups;
@@ -635,64 +637,26 @@ full-precision one). `cargo test -p jodel-gpu --test vision` holds both to
 the reference on a generated scene (`tests/fixtures`);
 `examples/vision_check.rs` runs the comparison on reference dumps.
 
-## The language model's vision tower
-
-`GemmaVision` runs Gemma 4 E4B's vision tower (`src/vision/gemma.rs`) on the
-same device and kernels as the depth and cut-out, and with the same shell
-(`vision::net::SizedNet`: the network behind a lock, planned again for
-another input size; `footprint` and `new` from the file), for the story to
-see a song's cover: a picture as the language model's soft tokens, which
-take the place of their placeholders in a prompt (`Gemma::look`;
-`Tokenizer::chat_seeing`, an error where the placeholder is not one
-token).
-
-- **Weights:** llama.cpp's projector file of the model, Unsloth's
-  `mmproj-BF16.gguf` (`unsloth/gemma-4-E4B-it-GGUF`, the language model's
-  repository and revision; 992 MB, the audio tower in it not read): the
-  tower's BF16 matrices and F32 patch layer, norms, position tables and
-  clipping bounds, read through `jodel_tensors::gguf` and kept as f32s
-  (586 MiB, and 8 MB for a size's constants).
-- **The network,** as Hugging Face's `Gemma4VisionModel` and
-  `embed_vision`: the picture at its processor's size (at most 2520
-  patches of 16 pixels, each side a multiple of 48: a square cover at
-  768², resized by a Pillow-style bicubic, close to but not checked
-  against the processor's own resize; scaled to -1..1), the patches
-  through a linear
-  layer (a 16 × 16 convolution of stride 16), each one's column and row
-  embeddings added; 16 layers of 768 (12 heads of 64), RMS-normed before
-  and after attention and the feed-forward, the queries and keys
-  RMS-normed per head (the values without weights), 2-D rotary positions
-  (a head's first half turned by the column, the second by the row, base
-  100), scores unscaled; every linear layer clipped (its input and its
-  product held to bounds of its own, `conv.wgsl`'s flag 64); a gated
-  feed-forward of 3072 with tanh's GELU (`glu`, its tanh held). Then three
-  by three patches averaged, scaled by √768 (taken into the next norm's
-  epsilon), RMS-normed and projected to the decoder's 2560: 256 soft
-  tokens for a square cover.
-- **In the decoder,** a soft token's row takes the place of its
-  placeholder's embedding as it is (`embed`: the prompt's rows of the
-  picture read from `Buf::Picture`, at most 280), and its per-layer
-  inputs are the padding token's (the placeholders written as `<pad>`),
-  as the reference does; attention stays causal (E4B's).
-- **Speed:** a 768² cover takes about 0.12 s on the RTX 5080, 0.30 to
-  0.34 s on the M4 Max (set up in 0.7 s; 791 MB on the GPU there: 593 MB
-  of weights, 212 MB working). A look at a cover in one turn (779 prompt
-  tokens with the tower, 160 written) took about 3.9 s on the Mac.
-
-`cargo test -p jodel-gpu --test vision` holds its soft tokens of the
-generated scene at 768² to Hugging Face's, run in f32 on the same pixels
-(`tests/fixtures/scene.gemma.f32`, each token's averaged over blocks of 64:
-correlation 0.99999999999, at most 6e-6 off, on the 5080 and the Mac
-alike); `examples/vision_check.rs
-gemma` runs it on any picture and compares with a reference's dump, and
-`examples/gemma.rs look` writes after a picture.
-
 ## The language model
 
 `Gemma` runs the text decoder of Gemma 4 E4B-it (Apache-2.0,
-`google/gemma-4-E4B-it`) for karaoke's story mode: a song's storyboard and
-look written from its lyrics, greedily, so the same song always gets the
-same plan (`src/llm/`).
+`google/gemma-4-E4B-it`) for karaoke's story mode: a song's storyboard
+written from its lyrics (`src/llm/`). It writes greedily (`Gemma::generate`)
+or draws each token with a seed (`Gemma::sample`, a `Sampling`'s seed and
+temperature): the head's kernel adds Gumbel noise of the seed, the position
+and the token to each capped logit over the temperature before the largest
+is taken (the decoder's state in `ints`' words 1 and 2: 0, greedy), a draw
+from the softmax at that temperature with no logits read back. There is no
+top-k or top-p, so the story draws below a temperature of 1. The noise,
+-log(-log u), takes its uniform u from 23 bits and a half of the hash and
+-log u from 1 - u exactly where u is near 1 (w(1 + w/2) below 1e-3), so
+it is always finite (at most 16.6; with u rounded to 1 it was infinite:
+a stray token in some 60). The head's kernel test
+(`a_sampled_head_draws_as_the_softmax_says_and_stays_finite`) holds a
+small head's draws to the softmax and the hash's extremes finite;
+`tests/sampling.rs` (`--ignored`, `JODEL_GEMMA`) holds the coldest
+temperature to the greedy answer, a seed to its own answer, and the
+answers of six seeds at 0.3 free of stray tokens.
 
 - **Weights:** Unsloth's GGUF of it, `gemma-4-E4B-it-Q4_K_M.gguf`
   (`unsloth/gemma-4-E4B-it-GGUF`, Apache-2.0, revision `bfc15c38`), read as
@@ -738,19 +702,17 @@ same plan (`src/llm/`).
   every backend (`wgpu-hal` keeps it within `i32`: the RTX 5080's Vulkan
   driver binds 4 GiB), so no buffer here comes near it.
 
-  The story sizes its context by what a plan can use
-  (`work::story::context`): its longest prompt (16 384 tokens, where the
-  measured ones take about 9 300), its thought at its most (16 384: a
-  thought that never ends is cut off after about 3 minutes, not the 25 a
-  whole 131 056 positions would take) and its answer (5 500), 38 896
-  positions in all; less where the card's budget holds less (the budget
-  less the stages' 1 GiB margin and 512 MiB for what else the process
+  The story sizes its context by what a step of its plan can use
+  (`work::story::context`): its longest words (8 192 tokens, where a long
+  song's lines take about 3 000), its thought at its most (12 288: a
+  thought that never ends is cut off, not run on to a whole 131 056
+  positions) and its answer (4 096), 24 579 positions in all; less where
+  the card's budget holds less (the budget less the stages' 1 GiB margin and 512 MiB for what else the process
   holds: `work::stages::plan::room`). A card's memory is used where it
-  helps a plan, never held for positions no plan reaches: on the RTX
-  5080 (a budget of 15.2 GB) 38 896, about 1.5 GB of room, 6.2 GB with
-  the weights; on an 8 GB card (a budget of 7 to 7.5 GB) 22 512 to 36 848,
-  taking turns with the picture model; under that, the least (18 416, its
-  room 0.8 GB). On the RTX 5080 (Vulkan), what a context takes, as
+  helps a plan, never held for positions no plan reaches: the whole need
+  on the RTX 5080 (a budget of 15.2 GB) and on most 8 GB cards, taking
+  turns with the picture model; under that, the least (18 416, its room
+  0.8 GB). On the RTX 5080 (Vulkan), what a context takes, as
   planned and as the budget counts it once a prompt ran in it (before,
   one cache of every layer: 16 368 positions took 1922 MB of room, 32 752
   would have taken 8463 MB in all and 65 520 12 149 MB, over the
@@ -917,21 +879,6 @@ attention in a ring (wrapped many times) and with its splits growing too.
 finds a word given 33K tokens before the question, past every sliding
 layer's ring.
 
-A conversation goes on from what the cache holds (`Gemma::go_on`, for the
-story planner's follow-up): the next turn (`Tokenizer::next_turn`) runs
-through the decoder from where the last answer ended, the last token
-written run again, the prompt and the answer before not run at all, so a
-follow-up of 229 tokens took 0.6 s after a 9.7K prompt. It takes the
-length of the conversation it goes on from and refuses any other (another
-generation since, or the room made again). `tests/conversation.rs`
-(`--ignored`, `JODEL_GEMMA`) holds the second turn's answer to the whole
-conversation's run from the start, token for token for a short answer:
-the first answer's keys and values come by two paths (the steps', the
-prompt's chunks), and at 8 bits their roundings part after some 70
-tokens. Not yet run on the Mac (the f32 path): `cargo test --release -p
-jodel-gpu --test conversation -- --ignored --nocapture` with `JODEL_GEMMA`
-set.
-
 `examples/gemma.rs` writes after a prompt file (one user turn) from the
 GGUF, with the timings and the memory held, or writes the logits after it.
 
@@ -950,15 +897,14 @@ both:
   of Qwen3-4B's 36 layers (the embeddings are the hidden states after
   layers 9, 18 and 27, side by side), the token table kept on the
   processor. 0.2 s a prompt.
-- `Drawer` (3.95 GB, and 2.19 GB while it draws at 1344 × 768 with a
-  reference of 512 × 512): the reference pictures through the autoencoder's
-  encoder, then four steps of the transformer (5 double-stream and 20
-  single-stream blocks; the references' tokens after the picture's, as the
-  pipeline takes them) and the flow sampler (its shifted schedule, and the
+- `Drawer` (its weights, and its plan's buffers while it draws): four
+  steps of the transformer (5 double-stream and 20 single-stream blocks)
+  and the flow sampler (its shifted schedule, and the
   starting noise drawn as PyTorch draws it on the processor:
-  `image::noise`, bit for bit), then the decoder. One plan of dispatches a
-  picture size, kept until `release()`; the autoencoder's buffers are the
-  transformer's, taken in turns.
+  `image::noise`, bit for bit), then the autoencoder's decoder (its
+  encoder, which took reference pictures in, is not loaded). One plan of
+  dispatches a picture size, kept until `release()`; the decoder's buffers
+  are the transformer's, taken in turns.
 
 The drawer loads with a house style where it is given its file
 (`Drawer::load(transformer, klein, Some(style), precision)`): a LoRA as

@@ -1,34 +1,33 @@
 //! A song's story drawn for the karaoke, from its plan ([`Drawing`]): the
-//! image model's two units of work. In: the plan's pictures as the image
-//! model is asked them ([`pictures::pictures`]: a portrait of each
-//! character, and each scene drawn with the portraits of those in it as
-//! its reference pictures; a scene shown again takes the picture of the
-//! one it shows). Out: the pictures, and last their description
-//! ([`Scenes`]), in the song's folder in the data folder's
-//! `scenes/` ([`SceneStore::folder`]), where the story's last step takes
-//! them apart. The models they need, opened by whoever runs them (the
-//! image model's needs said before: [`memory`]):
+//! image model's two units of work. In: the plan's scenes, each picture's
+//! prompt its own in the house style ([`crate::core::story::picture`]),
+//! each scene's span the song's as it is now ([`crate::core::story::spans`]).
+//! Out: the pictures, and last their description ([`Scenes`]), in the
+//! song's folder in the data folder's `scenes/` ([`SceneStore::folder`]),
+//! where the story's last step takes them apart. The models they need,
+//! opened by whoever runs them (the image model's needs said before:
+//! [`memory`]):
 //!
 //! - [`Drawing::encode`]: the text encoder (Qwen3-4B, as an [`Encoder`])
 //!   for the prompt of every picture still to draw;
 //! - [`Drawing::draw`]: the transformer and the decoder (FLUX.2 [klein]
-//!   4B, as a [`Painter`]) for every picture still to draw, the portraits
-//!   first, each kept as it lands and its prompt let go, each picture begun
-//!   ([`Story::Drawing`]) and each scene told to the preparation view
-//!   ([`Story::Scene`], and each portrait: [`Story::Portrait`]; [`SCENE_WIDTH`] across), given up as soon as the
-//!   song is no longer wanted; then [`Drawing::keep`] describes them.
+//!   4B with the house style's LoRA, as a [`Painter`]) for every picture
+//!   still to draw, each kept as it lands and its prompt let go, each
+//!   picture begun ([`Story::Drawing`]) and each scene told to the
+//!   preparation view ([`Story::Scene`], [`SCENE_WIDTH`] across), given up
+//!   as soon as the song is no longer wanted; then [`Drawing::keep`]
+//!   describes them.
 //!
 //! The same plan always draws the same pictures: each picture's seed is
-//! the song's and the picture's ([`seed`]). A picture is kept in a file
-//! named by what made it ([`VERSION`], its seed, its size, the files of
-//! its reference pictures and its prompt), so an unchanged plan draws
-//! nothing again, and a plan made again draws again what it changed; the
-//! description is named by what it holds ([`Drawing::drawn`]).
+//! the song's and the scene's ([`seed`]). A picture is kept in a file
+//! named by what made it ([`VERSION`], its seed, its size and its prompt),
+//! so an unchanged plan draws nothing again, and a plan made again draws
+//! again what it changed; the description is named by what it holds
+//! ([`Drawing::drawn`]).
 //!
 //! A prompt's embeddings take about 16 MB (512 tokens of 7680 floats,
 //! [`PROMPT_BYTES`]): between its two turns a song holds that much for each
-//! picture still to draw (some 400 MB for a song of 25 pictures), each let
-//! go once its picture is drawn.
+//! picture still to draw, each let go once its picture is drawn.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -36,12 +35,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use image::{imageops, DynamicImage, ImageFormat, RgbImage};
-use jodel_gpu::image::{Drawer, Embeds, Picture, Reference, TextEncoder};
+use jodel_gpu::image::{Drawer, Embeds, Picture, TextEncoder};
 use jodel_gpu::Footprint;
 
-use crate::core::prep::{Picture as Begun, Story, SCENE_WIDTH};
-use crate::core::story::pictures::{self, Ask, Pictures, MOST_REFERENCES};
-use crate::core::story::Plan;
+use crate::core::prep::{Story, SCENE_WIDTH};
+use crate::core::story::{self, Plan, Song, SCENE};
 use crate::store::{cache, mover};
 use crate::work::picture::codec::png;
 use crate::work::scenes::{Scene, SceneStore, Scenes};
@@ -49,24 +47,14 @@ use crate::work::song_name;
 
 /// What draws the pictures, as their files' names say it: the models
 /// (FLUX.2 [klein] 4B in BFL's FP8 release, four steps, in the house
-/// style of `felt-flux2-klein-4b.safetensors`; Qwen3-4B in Qwen's) and how they
-/// are asked ([`pictures`]). Another raises it, and every picture is drawn
-/// again: 2 since the house style.
-pub const VERSION: u32 = 2;
+/// style of `felt-flux2-klein-4b.safetensors`; Qwen3-4B in Qwen's) and how
+/// they are asked. Another raises it, and every picture is drawn again: 2
+/// since the house style, 3 since a picture's prompt is Gemma's alone.
+pub const VERSION: u32 = 3;
 
 /// The bytes a picture's prompt takes encoded (the text encoder's: 512
 /// tokens of 7680 floats).
 pub const PROMPT_BYTES: usize = jodel_gpu::image::Embeds::BYTES;
-
-/// A reference picture's side: a portrait's head ([`head`]) made this
-/// size, as the scenes take a character in (the bake-off's).
-pub const REFERENCE: usize = 512;
-
-/// A portrait's head, as the bake-off cropped it: a square in the middle
-/// across, its side this share of the portrait's, ...
-const HEAD_SIDE: f64 = 0.625;
-/// ... this share of the portrait's side from its top.
-const HEAD_TOP: f64 = 0.0625;
 
 /// How a drawing's turn ended ([`Drawing::draw`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +74,7 @@ pub trait Encoder {
 impl Encoder for TextEncoder {
     /// `prompt`'s embeddings; one that reaches the text encoder's tokens
     /// (its end cut off there, [`jodel_gpu::image::TOKENS`]) said in the
-    /// trace: [`pictures`] counts them at the most, so it should not.
+    /// trace.
     fn encode(&mut self, prompt: &str) -> Result<Embeds, String> {
         let (embeds, real) = TextEncoder::encode(self, prompt)?;
         if real >= jodel_gpu::image::TOKENS {
@@ -98,8 +86,8 @@ impl Encoder for TextEncoder {
     }
 }
 
-/// An image model: a picture of a size from a prompt's embeddings, a seed
-/// and its reference pictures.
+/// An image model: a picture of a size from a prompt's embeddings and a
+/// seed.
 pub trait Painter {
     /// The picture.
     fn paint(
@@ -107,7 +95,6 @@ pub trait Painter {
         embeds: &Embeds,
         seed: u64,
         size: (usize, usize),
-        refs: &[Reference],
     ) -> Result<Picture, String>;
 }
 
@@ -117,66 +104,35 @@ impl Painter for Drawer {
         embeds: &Embeds,
         seed: u64,
         size: (usize, usize),
-        refs: &[Reference],
     ) -> Result<Picture, String> {
-        Drawer::paint(self, embeds, seed, size, refs)
+        Drawer::paint(self, embeds, seed, size)
     }
 }
 
 /// What the image model needs on the GPU (nothing read): its weights,
-/// and the working buffers of its largest picture, a portrait or a scene
-/// with the most reference pictures.
+/// and the working buffers of a scene's picture.
 pub fn memory() -> Footprint {
-    let refs = [(REFERENCE, REFERENCE); MOST_REFERENCES];
-    let (portrait, scene) = (pictures::PORTRAIT, pictures::SCENE);
-    let portrait = Drawer::planned(portrait.0, portrait.1, &[]);
-    let scene = Drawer::planned(scene.0, scene.1, &refs);
-    Footprint {
-        resident: portrait.resident.max(scene.resident),
-        working: portrait.working.max(scene.working),
-    }
+    Drawer::planned(SCENE.0, SCENE.1)
 }
 
-/// What a picture is of: a character's portrait or a scene.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// A portrait.
-    Portrait,
-    /// A scene.
-    Scene,
-}
-
-impl Kind {
-    /// Its name, as its pictures' files are named.
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Portrait => "portrait",
-            Kind::Scene => "scene",
-        }
-    }
-}
-
-/// A picture of a drawing: of what, and which among its kind.
-type Which = (Kind, usize);
-
-/// The seed of the `index`th picture of `kind` of the song of `song_key`
+/// The seed of the `index`th scene's picture of the song of `song_key`
 /// ([`crate::work::scenes::song_key`]).
-pub fn seed(song_key: &str, kind: Kind, index: usize) -> u64 {
-    jodel_dsp::fnv1a(format!("{song_key} {} {index}", kind.name()).as_bytes())
+pub fn seed(song_key: &str, index: usize) -> u64 {
+    jodel_dsp::fnv1a(format!("{song_key} scene {index}").as_bytes())
 }
 
-/// A picture of a drawing: what the image model is asked, its seed, and
-/// its file in the song's folder.
+/// A scene's picture: what the image model is asked, its seed, and its
+/// file in the song's folder.
 struct Planned {
-    ask: Ask,
+    prompt: String,
     seed: u64,
     file: PathBuf,
 }
 
 /// The prompts' embeddings of a drawing's pictures still to draw
-/// ([`Drawing::encode`]), in the order they are drawn, each let go once
-/// its picture is.
-pub struct Encoded(VecDeque<(Which, Embeds)>);
+/// ([`Drawing::encode`]), each with its scene, in the order they are
+/// drawn, each let go once its picture is.
+pub struct Encoded(VecDeque<(usize, Embeds)>);
 
 impl Encoded {
     /// The bytes they hold.
@@ -187,61 +143,41 @@ impl Encoded {
     }
 }
 
-/// A song's story to draw: the song's file, its plan, its folder, its
-/// pictures, each named by what makes it, and the picture each scene
-/// shows.
+/// A song's story to draw: the song's file, its scenes' spans in it, its
+/// folder, and its scenes' pictures, each named by what makes it.
 pub struct Drawing {
     path: PathBuf,
-    plan: Plan,
+    spans: Vec<(f64, f64)>,
     folder: PathBuf,
-    portraits: Vec<Planned>,
-    scenes: Vec<Planned>,
-    shown: Vec<usize>,
+    pictures: Vec<Planned>,
 }
 
 impl Drawing {
-    /// The drawing of `plan`, of the song at `path`, kept in `store`
-    /// (looks at the song's file for its key: not for the window's
-    /// thread).
-    pub fn new(path: PathBuf, plan: Plan, store: &SceneStore) -> Drawing {
+    /// The drawing of `plan`, of `song` (the file at `path`, its scenes'
+    /// spans from its lines as they are now), kept in `store` (looks at the
+    /// song's file for its key: not for the window's thread).
+    pub fn new(path: PathBuf, song: &Song, plan: &Plan, store: &SceneStore) -> Drawing {
         let key = crate::work::scenes::song_key(&path);
         let folder = store.folder(&key);
-        let Pictures {
-            portraits,
-            scenes,
-            shown,
-        } = pictures::pictures(&plan);
-        let planned = |kind: Kind, asks: Vec<Ask>, portraits: &[Planned]| -> Vec<Planned> {
-            (asks.into_iter().enumerate())
-                .map(|(index, ask)| {
-                    let seed = seed(&key, kind, index);
-                    let refs: Vec<String> = (ask.refs.iter())
-                        .map(|&k| file_name(&portraits[k].file).into_owned())
-                        .collect();
-                    let (w, h) = ask.size;
-                    let made = format!(
-                        "{VERSION}\n{seed}\n{w}x{h}\n{}\n{}",
-                        refs.join(" "),
-                        ask.prompt
-                    );
-                    let name = format!("{}-{index:02}-{}.png", kind.name(), cache::name(&made));
-                    Planned {
-                        file: folder.join(name),
-                        ask,
-                        seed,
-                    }
-                })
-                .collect()
-        };
-        let portraits = planned(Kind::Portrait, portraits, &[]);
-        let scenes = planned(Kind::Scene, scenes, &portraits);
+        let pictures = (plan.scenes.iter().enumerate())
+            .map(|(index, scene)| {
+                let seed = seed(&key, index);
+                let prompt = story::picture(&scene.prompt);
+                let (w, h) = SCENE;
+                let made = format!("{VERSION}\n{seed}\n{w}x{h}\n{prompt}");
+                let name = format!("scene-{index:02}-{}.png", cache::name(&made));
+                Planned {
+                    file: folder.join(name),
+                    prompt,
+                    seed,
+                }
+            })
+            .collect();
         Drawing {
             path,
-            plan,
+            spans: story::spans(song, plan),
             folder,
-            portraits,
-            scenes,
-            shown,
+            pictures,
         }
     }
 
@@ -250,36 +186,15 @@ impl Drawing {
         &self.path
     }
 
-    /// The picture `which`.
-    fn planned(&self, (kind, index): Which) -> &Planned {
-        match kind {
-            Kind::Portrait => &self.portraits[index],
-            Kind::Scene => &self.scenes[index],
-        }
-    }
-
-    /// Its pictures, in the order they are drawn: the portraits, then the
-    /// scenes.
-    fn all(&self) -> impl Iterator<Item = (Which, &Planned)> {
-        let portraits = (self.portraits.iter().enumerate()).map(|(k, p)| ((Kind::Portrait, k), p));
-        let scenes = (self.scenes.iter().enumerate()).map(|(k, p)| ((Kind::Scene, k), p));
-        portraits.chain(scenes)
-    }
-
-    /// Each scene of the plan with the picture it shows.
-    fn shown(&self) -> impl Iterator<Item = (&crate::core::story::Scene, &Planned)> {
-        (self.plan.scenes.iter().zip(&self.shown)).map(|(s, &k)| (s, &self.scenes[k]))
-    }
-
     /// Its scenes as they are kept once drawn: each scene's span and
     /// picture, and what made them ([`Drawing::made`]).
     fn described(&self) -> Scenes {
         Scenes {
             made: self.made(),
-            scenes: (self.shown())
-                .map(|(s, p)| Scene {
-                    start: s.from,
-                    end: s.to,
+            scenes: (self.spans.iter().zip(&self.pictures))
+                .map(|(&(start, end), p)| Scene {
+                    start,
+                    end,
                     picture: p.file.clone(),
                 })
                 .collect(),
@@ -290,23 +205,18 @@ impl Drawing {
     /// scene's span and picture), as the plan has them.
     fn made(&self) -> String {
         let mut holds = format!("{VERSION}\n");
-        for (s, p) in self.shown() {
-            holds += &format!("{} {} {}\n", s.from, s.to, file_name(&p.file));
+        for ((from, to), p) in self.spans.iter().zip(&self.pictures) {
+            holds += &format!("{from} {to} {}\n", file_name(&p.file));
         }
         cache::name(&holds)
     }
 
-    /// Its pictures not in its folder, in the order they are drawn.
-    fn missing(&self) -> Vec<Which> {
-        (self.all())
+    /// Its scenes whose pictures are not in its folder, in order.
+    fn missing(&self) -> Vec<usize> {
+        (self.pictures.iter().enumerate())
             .filter(|(_, p)| !mover::locate(&p.file).is_file())
-            .map(|(which, _)| which)
+            .map(|(k, _)| k)
             .collect()
-    }
-
-    /// Whether any of its pictures is drawn (in its folder) already.
-    pub fn begun(&self) -> bool {
-        self.missing().len() < self.all().count()
     }
 
     /// How many of its pictures are still to draw (not in its folder): the
@@ -325,18 +235,17 @@ impl Drawing {
     /// to draw, encoded by `encoder`, in order.
     pub fn encode(&self, encoder: &mut dyn Encoder) -> Result<Encoded, String> {
         let mut encoded = VecDeque::new();
-        for which in self.missing() {
-            encoded.push_back((which, encoder.encode(&self.planned(which).ask.prompt)?));
+        for k in self.missing() {
+            encoded.push_back((k, encoder.encode(&self.pictures[k].prompt)?));
         }
         Ok(Encoded(encoded))
     }
 
     /// The image model's unit of work: each picture of `encoded` painted
-    /// by `painter` with its seed and its reference pictures (the
-    /// portraits' heads, painted now or read from the folder), kept in the
-    /// folder as it lands and its prompt let go, each picture begun and
-    /// each scene told to `tell`; given up ([`Drawn::GivenUp`]) before a
-    /// picture once `still` says the song is no longer wanted.
+    /// by `painter` with its seed, kept in the folder as it lands and its
+    /// prompt let go, each picture begun and each scene told to `tell`;
+    /// given up ([`Drawn::GivenUp`]) before a picture once `still` says the
+    /// song is no longer wanted.
     pub fn draw(
         &self,
         encoded: &mut Encoded,
@@ -344,30 +253,16 @@ impl Drawing {
         still: &dyn Fn() -> bool,
         tell: &mut dyn FnMut(Story),
     ) -> Result<Drawn, String> {
-        let mut heads: Vec<Option<Reference>> = vec![None; self.portraits.len()];
-        while let Some(&(which, ref embeds)) = encoded.0.front() {
+        let of = self.pictures.len();
+        while let Some(&(index, ref embeds)) = encoded.0.front() {
             if !still() {
                 return Ok(Drawn::GivenUp);
             }
             let started = Instant::now();
-            let p = self.planned(which);
-            let (kind, index) = which;
-            tell(Story::Drawing(match kind {
-                Kind::Portrait => Begun::Portrait(index + 1, self.portraits.len()),
-                Kind::Scene => Begun::Scene(index + 1, self.scenes.len()),
-            }));
-            let mut refs = Vec::new();
-            for &k in &p.ask.refs {
-                let head = match &heads[k] {
-                    Some(head) => head.clone(),
-                    None => head_of(&read(&self.portraits[k].file)?),
-                };
-                heads[k] = Some(head.clone());
-                refs.push(head);
-            }
-            let painting = Instant::now();
-            let painted = painter.paint(embeds, p.seed, p.ask.size, &refs)?;
-            let painting = painting.elapsed();
+            let p = &self.pictures[index];
+            tell(Story::Drawing(index + 1, of));
+            let painted = painter.paint(embeds, p.seed, SCENE)?;
+            let painting = started.elapsed();
             encoded.0.pop_front();
             let (w, h) = (painted.width as u32, painted.height as u32);
             let image = RgbImage::from_raw(w, h, painted.rgb)
@@ -376,27 +271,16 @@ impl Drawing {
             durable::write_atomic(&file, &png(|c| image.write_to(c, ImageFormat::Png)))
                 .map_err(|e| format!("{}: {e}", file.display()))?;
             crate::trace::note(format_args!(
-                "story: {}: {} {index} drawn in {:.1} s ({:.1} s painted)",
+                "story: {}: scene {index} drawn in {:.1} s ({:.1} s painted)",
                 song_name(&self.path),
-                kind.name(),
                 started.elapsed().as_secs_f64(),
                 painting.as_secs_f64()
             ));
-            match kind {
-                Kind::Portrait => {
-                    heads[index] = Some(head_of(&image));
-                    tell(Story::Portrait {
-                        index,
-                        of: self.portraits.len(),
-                        picture: Arc::new(told(&image)),
-                    });
-                }
-                Kind::Scene => tell(Story::Scene {
-                    index,
-                    of: self.scenes.len(),
-                    picture: Arc::new(told(&image)),
-                }),
-            }
+            tell(Story::Scene {
+                index,
+                of,
+                picture: Arc::new(told(&image)),
+            });
         }
         Ok(Drawn::All)
     }
@@ -407,7 +291,7 @@ impl Drawing {
     pub fn keep(&self) -> Result<(), String> {
         self.described().write(&self.folder)?;
         let folder = mover::current(&self.folder);
-        let own: Vec<_> = self.all().map(|(_, p)| file_name(&p.file)).collect();
+        let own: Vec<_> = self.pictures.iter().map(|p| file_name(&p.file)).collect();
         let stale = (std::fs::read_dir(&folder).into_iter().flatten().flatten())
             .map(|e| e.path())
             .filter(|f| f.extension().is_some_and(|x| x == "png") && !own.contains(&file_name(f)));
@@ -419,7 +303,7 @@ impl Drawing {
     }
 }
 
-/// A scene's or portrait's `picture` as it is told: the whole of it, made
+/// A scene's `picture` as it is told: the whole of it, made
 /// [`SCENE_WIDTH`] across, its shape kept (the preparation view fits each
 /// tile to it).
 fn told(picture: &RgbImage) -> image::RgbaImage {
@@ -434,12 +318,6 @@ fn file_name(file: &Path) -> std::borrow::Cow<'_, str> {
     file.file_name().unwrap_or_default().to_string_lossy()
 }
 
-/// The picture in `file`.
-fn read(file: &Path) -> Result<RgbImage, String> {
-    let bytes = mover::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    decoded_or_dropped(file, &bytes)
-}
-
 /// The pixels of the picture `file` holds as `bytes`; a picture that is
 /// not one (cut off, or damaged: the drawing step writes each whole) is
 /// removed, so that the next round draws it again, alone.
@@ -450,36 +328,4 @@ pub fn decoded_or_dropped(file: &Path, bytes: &[u8]) -> Result<RgbImage, String>
             let _ = mover::remove(file);
             format!("{}: {e} (removed, to be drawn again)", file.display())
         })
-}
-
-/// Where the head is in a portrait of side `side`: its left, its top and
-/// its side, in pixels.
-fn head(side: u32) -> (u32, u32, u32) {
-    let head = (f64::from(side) * HEAD_SIDE).round() as u32;
-    let top = (f64::from(side) * HEAD_TOP).round() as u32;
-    ((side - head) / 2, top, head)
-}
-
-/// A portrait's head as a reference picture ([`head`], made [`REFERENCE`]
-/// square).
-fn head_of(portrait: &RgbImage) -> Reference {
-    let (x, y, side) = head(portrait.width().min(portrait.height()));
-    let crop = imageops::crop_imm(portrait, x, y, side, side).to_image();
-    let side = REFERENCE as u32;
-    let made = imageops::resize(&crop, side, side, imageops::FilterType::Lanczos3);
-    Reference {
-        width: REFERENCE,
-        height: REFERENCE,
-        rgb: made.into_raw(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    /// A portrait's head is the bake-off's crop of it.
-    #[test]
-    fn a_portrait_s_head_is_its_upper_middle() {
-        let side = crate::core::story::pictures::PORTRAIT.0 as u32;
-        assert_eq!(super::head(side), (192, 64, 640));
-    }
 }

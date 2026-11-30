@@ -1,173 +1,105 @@
 //! A song's story planned for the karaoke: the language model's unit of
 //! work ([`StoryJob`]). In: the song (its timed lyrics and tags:
-//! [`Song`], and its cover: [`Cover`]); out: its plan ([`Plan`]), or why it
-//! has none ([`Failure`]); the model it needs: Gemma 4 E4B with its vision
-//! tower ([`StoryModel`], as a [`Writer`]), opened,
-//! with room for what a plan can use where the card holds it ([`context`],
-//! decided once by whoever runs the model's work; [`Gemma::planned`] says
-//! what that takes before anything is loaded). Whoever runs the model's work
-//! (and decides when it is loaded and let go) runs it; the job opens,
-//! keeps and lets go of nothing on the GPU but the room for its context,
-//! which its conversation makes as it is first spoken to and lets go once
-//! over (the stages count it only while a job runs).
+//! [`Song`]); out: its plan ([`Plan`]), or why it has none ([`Failure`]);
+//! the model it needs: Gemma 4 E4B ([`StoryModel`], as a [`Writer`]),
+//! opened, with room for what a plan can use where the card holds it
+//! ([`context`], decided once by whoever runs the model's work). The job
+//! opens, keeps and lets go of nothing on the GPU but the room for its
+//! context, made for each answer and let go after it.
 //!
-//! The model is first asked who the song's artist is, as far as it knows
-//! ([`ask_artist`], a conversation of its own, no thought): the plan's
-//! anchor for who the narrator and the song's people are
-//! ([`crate::core::story::artist`]). A song with a cover then has the
-//! model look at it ([`look_at`], another such conversation), asked who is on it, for
-//! the cast's looks alone ([`crate::core::story::cover`]). Nothing else of
-//! the cover is taken: every picture is drawn in the house style.
-//!
-//! The plan's conversation reads the lyrics first
-//! ([`crate::core::story::reading`]: what the song is about, its kind and
-//! the two switches made of it), then asks the plan from that reading in
-//! the same conversation ([`plan`]), then each scene's picture in a
-//! conversation of its own and its own small context ([`prompt::scene`]:
-//! one short answer a picture, written without a thought, as the prototype
-//! the owner chose wrote them; one the context has no room for, or whose
-//! answer holds no JSON, is drawn from its idea; a model's failure fails
-//! the plan). In the reading's and the plan's turns the model thinks first
-//! (its thinking switched on as its chat template does it); every turn is
-//! written greedily, so the same song always gives the same plan; the
-//! thought is left out of the answer read
-//! (its tokens and time are noted in the trace), and the plan's prose is
-//! told as it comes for the preparation view
-//! ([`crate::core::Heard::Story`]), "thinking…" while the thought goes on.
-//! The thought takes what the context leaves after the prompt and the
-//! answer's room ([`MOST_ANSWER`]), at most [`MOST_THOUGHT`] tokens (a
-//! guard against one that never ends): one cut off at that most is cut
-//! off ([`Failure::CutOff`]), one cut off sooner by the context was short
-//! of room ([`Failure::Short`]). The answer is read forgivingly
-//! ([`crate::core::story::check::read`]: a small model slips, and its work
-//! is never thrown away for a slip; one cut off at its room keeps every
-//! whole scene). What needs the model's judgement goes back to it once, in
-//! the same conversation ([`Conversation`]: its prompt and answer still in
-//! its cache, so the follow-up costs only its own words): only what is
-//! wrong, its choices listed, a small patch for answer, merged into the
-//! plan; what the patch leaves wrong is taken as the nearest valid choice.
-//! Every mending and the follow-up go into the trace. Only an answer with
-//! nothing to draw leaves the song with no story (told, and noted in the
-//! trace): it can be sung with the game off, on the blurred cover, not in
-//! the game ([`crate::core::karaoke::NO_STORY`]).
+//! The plan is asked in two steps, each a one-turn chat of its own, the
+//! model thinking first and drawing its tokens with a seed of its own
+//! ([`TEMPERATURE`]): the lyrics split into scenes ([`ask::split`], read by
+//! [`crate::core::story::read_split`]), then a prompt for each scene
+//! ([`ask::board`], read by [`crate::core::story::read_board`]). A try
+//! whose thought or answer is cut off, or whose answer fails its step's
+//! checks, is tried again with another seed, [`TRIES`] tries in all; a
+//! step that fails them all leaves the song with no story (said why, in
+//! the trace and the model's log). Every try's words, seed, thought and
+//! answer, and the pictures' prompts, are kept in the song's model log
+//! beside its plan ([`log`]). A song with no story can be sung with the
+//! game off, on the blurred cover, not in the game
+//! ([`crate::core::karaoke::NO_STORY`]).
 //!
 //! A plan is kept in `stories` in the data folder
 //! ([`crate::store::cache::STORY_PLAN`]), a small file a song, named by a
 //! hash of its path, size and modification time, with what made it
-//! ([`VERSION`]) and a hash of what it was asked and the rooms of the
-//! answer, the thought and the follow-up ([`MOST_ANSWER`],
-//! [`MOST_THOUGHT`], [`FOLLOW_UP_THOUGHT`], [`MOST_PATCH`]), and of the
-//! cover's question and which cover it is, both compared when it is read:
-//! new lyrics, new tags, another cover, another prompt or another room,
-//! and it is planned again. A song whose answer had nothing to draw, or
-//! whose thought was cut off at its most, is kept as having no story: the
-//! model writes greedily, so it would get the same again until the
-//! version, the prompt, the rooms or the lyrics change. A plan holds for
-//! any context: written greedily, the same thought and answer come in any
-//! room they fit. Only a song short of room (its prompt too long, or its
-//! thought cut off sooner than its most) is kept with the context it had,
-//! and planned again where the card gives a larger one (the caller
-//! compares: [`Kept::Short`]); so is a plan whose follow-up was short of
-//! room (its questions taken as the nearest valid choices: kept and drawn,
-//! and planned again in a larger context). A model that failed is not kept (the song
-//! is not to blame: it is tried again).
+//! ([`VERSION`]) and a hash of what it was asked ([`StoryJob::new`]), both
+//! compared when it is read: new lyrics, another prompt or another room,
+//! and it is planned again. A song whose steps all failed is kept as
+//! having none until then. A model that failed is not kept (the song is
+//! not to blame: it is tried again).
 //!
 //! The plan's pictures are drawn by the image model's two jobs
 //! ([`draw`]), and every song of the queue is planned, drawn and its
 //! scenes taken apart on a thread of its own as a step of its preparation,
 //! the models taking turns ([`worker`]).
 
-mod asked;
 pub mod draw;
+pub mod log;
 mod talk;
 pub mod worker;
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use image::RgbImage;
 use jodel_gpu::Gemma;
-use serde_json::Value;
 
 pub use talk::StoryModel;
 
 use crate::core::prep::Story;
-use crate::core::story::artist::{self, Artist};
-use crate::core::story::cover;
-use crate::core::story::follow;
-use crate::core::story::follow::Question;
-use crate::core::story::prose::Prose;
-use crate::core::story::reading::{self, Reading};
-use crate::core::story::rules::{
-    FOLLOW_UP_THOUGHT, MOST_ANSWER, MOST_ASK, MOST_PATCH, MOST_PROMPT, MOST_THOUGHT,
-    READING_ANSWER, READING_THOUGHT, SCENE_ANSWER, SCENE_CONTEXT,
-};
-use crate::core::story::{check, prompt, Plan, Song};
+use crate::core::story::{self, ask, Plan, Song};
 use crate::store::cache::{self, STORY_PLAN};
 use crate::work::stages::plan::{room, MARGIN};
+use log::ModelLog;
 
 /// What makes a plan, as the files say it: the model (Gemma 4 E4B-it,
-/// its weights) written greedily, and how its answer is read. A new
-/// model, other weights or another reading raise it, and every song is
-/// planned again; a new prompt does so by itself (its hash is kept).
-/// Version 1 refused shaders over the budget; version 2 wrote without
-/// thinking; version 3 asked for scenes by the clock and refused an answer
-/// for any rule broken; version 4 had no camera angle and let a portrait
-/// session stand. The follow-up's words, the storyboard's question and
-/// the most scenes are in the plan's hash ([`asked`]); how they are read
-/// is this version's. Version 5 kept no cover's look; version 6 asked for
-/// a protagonist and a plot in one turn, no reading; version 7 drew the
-/// pictures in the cover's look, else an art style it chose (with the
-/// shaders over them asked too until 2026-11-29, their words kept in its
-/// hash). This version draws every picture in the house style (nothing of
-/// the cover but who is on it, no art asked), and asks for no faces on
-/// things, adults as their age, a few scenes
-/// of no one in a cast's song (asked again which, by their lines, where
-/// too few), and who the people of the song's world are, once (each
-/// picture's own sentence of them only where it shows any), anchored on
-/// who the artist is, asked first; it leaves
-/// quoted words, motifs and themes out of the prompts.
-pub const VERSION: u32 = 8;
+/// its weights) and how its answers are read. A new model, other weights
+/// or another reading raise it, and every song is planned again; a new
+/// prompt does so by itself (its hash is kept). Versions 1 to 8 asked one
+/// long conversation with many rules (a reading of the song, its cast and
+/// their looks, follow-up patches); this one asks two plain steps.
+pub const VERSION: u32 = 9;
+
+/// The tries a step is asked in at most, each with another seed.
+pub const TRIES: usize = 3;
+
+/// The temperature the model draws its tokens at: below 1, as the
+/// sampling has no top-k or top-p to cut the unlikeliest tokens off (past
+/// a step's 64 likeliest lie some 1e-12 of its chances at 0.6, 1e-6 at 1:
+/// measured on a description's step), nearer the greedy answers the
+/// two-step prompts were proven with, yet varied from seed to seed.
+pub const TEMPERATURE: f32 = 0.6;
+
+/// The longest words a step is given room for (a long song's lines as
+/// JSON take some 3 000 tokens).
+pub const MOST_PROMPT: usize = 8_192;
+
+/// The most tokens a thought may take, where the context leaves it more
+/// (a guard against one that never ends).
+pub const MOST_THOUGHT: usize = 12_288;
+
+/// The most tokens an answer may take (16 prompts of a long line each
+/// take some 1 500).
+pub const MOST_ANSWER: usize = 4_096;
 
 /// What the process holds on the card beside the stages' models at the
 /// least (the window, the track playing's stems), where nothing better is
 /// known when the context is worked out ([`context`]).
 const BESIDE: u64 = 512 << 20;
 
-/// The positions a plan can use at most: the longest prompts it is given
-/// room for (its reading's and its plan's), the reading's thought and
-/// answer and the plan's at their most (each with the thought's two
-/// specials and one token past), then the follow-up's turn at its most
-/// (its words, its thought and its patch, the same three, and the last
-/// token written run again).
-pub const NEED: usize = MOST_PROMPT
-    + READING_THOUGHT
-    + READING_ANSWER
-    + 3
-    + MOST_THOUGHT
-    + MOST_ANSWER
-    + 3
-    + MOST_ASK
-    + FOLLOW_UP_THOUGHT
-    + MOST_PATCH
-    + 4;
+/// The positions a step can use at most: its words, its thought and its
+/// answer at their most, the thought's two specials and one token past.
+pub const NEED: usize = MOST_PROMPT + MOST_THOUGHT + MOST_ANSWER + 3;
 
-/// The positions a plan takes at most, its prompt, the model's thought
-/// and its answer, for the model in the file at `model`: what it can use
-/// ([`NEED`]) where the card holds that, else the largest the card's
-/// budget holds for the model alone beside what the stages keep free, its
-/// vision tower (`eyes` bytes at its most) and what else the process
-/// holds ([`room`] with [`BESIDE`]), in steps
-/// ([`Gemma::fitting`]: from [`jodel_gpu::llm::LEAST_CONTEXT`]). A card's
-/// memory is used where it helps the story, never held for positions the
-/// story cannot reach. Worked out from the budget as it is now (only the
-/// file's header read): Vulkan's moves with what other programs hold, so
-/// whoever runs the model decides it once and keeps it, for the stages'
-/// count of its room, each plan's room and the comparison of a song short
-/// of room alike (`worker::GpuModels`; on a card with room for the need it
-/// is always the need).
-pub fn context(model: &Path, eyes: u64) -> Result<usize, String> {
-    let room = jodel_gpu::memory::budget().map(|b| room(b.budget, BESIDE + eyes));
+/// The positions a step takes at most, for the model in the file at
+/// `model`: what it can use ([`NEED`]) where the card holds that, else the
+/// largest the card's budget holds for the model beside what the stages
+/// keep free and what else the process holds ([`room`] with [`BESIDE`]),
+/// in steps ([`Gemma::fitting`]). Worked out from the budget as it is now
+/// (only the file's header read): whoever runs the model decides it once
+/// and keeps it (`worker::GpuModels`).
+pub fn context(model: &Path) -> Result<usize, String> {
+    let room = jodel_gpu::memory::budget().map(|b| room(b.budget, BESIDE));
     let context = Gemma::fitting(model, room, NEED)?;
     crate::trace::note(format_args!(
         "story: a context of {context} positions (the stages keep {} MB free)",
@@ -176,103 +108,66 @@ pub fn context(model: &Path, eyes: u64) -> Result<usize, String> {
     Ok(context)
 }
 
-/// A language model that thinks, then writes, greedily, in conversations
-/// ([`Conversation`]).
+/// A language model that thinks, then answers, drawing its tokens with a
+/// seed.
 pub trait Writer {
-    /// A conversation in a context of `context` positions, the model
-    /// thinking before each answer where `thinking` (its chat template's
-    /// switch: a conversation that is not answers at once): its room made
-    /// as it is first spoken to, let go when it is dropped.
-    fn converse(&self, context: usize, thinking: bool) -> Box<dyn Conversation + '_>;
-}
-
-/// A conversation with a language model: the user's turns, each answered
-/// (the model thinking first), every turn and answer kept in the model's
-/// cache, so a turn after the first costs only its own words.
-pub trait Conversation {
-    /// What the model writes after `words`, the user's next turn (the
-    /// first: the prompt): its thought at most `rooms.0` tokens (what the
-    /// context leaves it, where that is less), its answer at most
-    /// `rooms.1`, shown to `seen` as it comes ([`Writing`]). The context
-    /// with no room for the words and the answer is [`Failure::Short`],
+    /// What the model writes after `words`, a chat of its own in a context
+    /// of `context` positions, thinking first, its tokens drawn with
+    /// `seed`; `thinking` told as its thought begins. Words too long for
+    /// the context are no story for the song ([`Failure::NoStory`]),
     /// anything else the model's own failure ([`Failure::Model`]).
-    fn say(
-        &mut self,
+    fn write(
+        &self,
         words: &str,
-        rooms: (usize, usize),
-        seen: &mut dyn FnMut(Writing),
+        seed: u32,
+        context: usize,
+        thinking: &mut dyn FnMut(),
     ) -> Result<Written, Failure>;
-
-    /// What the model writes after it sees `picture`, then `words`: the
-    /// first turn of the conversation anew (what it held before goes), no
-    /// thought, at most `most` tokens; the turns after go on from it.
-    /// Failures as [`Conversation::say`]'s.
-    fn look(&mut self, picture: &RgbImage, words: &str, most: usize) -> Result<Written, Failure>;
 }
 
-/// What a writer shows as it writes: that it thinks (once, as its thought
-/// begins), then its answer, piece by piece.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Writing<'a> {
-    /// Its thought begun.
-    Thinking,
-    /// The answer's next piece.
-    Answer(&'a str),
-}
-
-/// What a writer wrote: the answer's text (no thought), whether it ended
-/// by itself (not at a limit, its thought ended), whether it ended still
-/// thinking, and the prompt's, the thought's and the answer's tokens and
-/// times.
+/// What a writer wrote: its thought and its answer, whether the answer
+/// ended by itself (not at a limit), whether it ended still thinking, and
+/// its tokens and time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Written {
-    /// The answer's text.
-    pub text: String,
+    /// Its thought.
+    pub thought: String,
+    /// Its answer (no thought).
+    pub answer: String,
     /// It ended by itself.
     pub stopped: bool,
-    /// It ended within its thought (cut off there, or the thought never
-    /// closed).
+    /// It ended within its thought.
     pub thinking: bool,
-    /// The prompt's tokens run (a turn after the first: its own).
+    /// The words' tokens.
     pub prompt_tokens: usize,
-    /// How long the prompt took, to the answer's first token.
-    pub prompt_time: Duration,
-    /// The thought's tokens, between its specials.
+    /// The thought's tokens.
     pub thought_tokens: usize,
-    /// The thought's room: what the context left it, at most what was
-    /// asked.
-    pub thought_room: usize,
-    /// How long the thought took.
-    pub thought_time: Duration,
     /// The answer's tokens.
     pub answer_tokens: usize,
-    /// How long the answer took.
-    pub answer_time: Duration,
+    /// How long it took, seconds.
+    pub seconds: f64,
 }
 
-/// A turn of a plan's conversation: what was written, and the follow-up's
-/// words it answered (none: the prompt).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Try {
-    /// What was written.
-    pub written: Written,
-    /// The follow-up's words, where it answered them.
-    pub follow_up: Option<String>,
+impl Written {
+    /// Why it cannot be read, where it cannot: its thought or its answer
+    /// cut off.
+    fn cut_off(&self) -> Option<String> {
+        if self.thinking {
+            return Some(format!(
+                "its thought did not end ({} tokens)",
+                self.thought_tokens
+            ));
+        }
+        (!self.stopped).then(|| format!("its answer was cut off ({} tokens)", self.answer_tokens))
+    }
 }
 
 /// Why a song has no plan.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failure {
-    /// Its answer had nothing to draw (it would get none again): kept.
-    Refused(String),
-    /// Its thought was cut off at [`MOST_THOUGHT`] (written greedily, it
-    /// would be cut off again): kept.
-    CutOff(String),
-    /// The context had no room enough: its prompt too long for it, or its
-    /// thought cut off there before [`MOST_THOUGHT`] (not asked again:
-    /// written greedily, it would think as long again). Kept for that
-    /// context: a larger one plans it again.
-    Short(String),
+    /// Every try of a step failed, or its words are too long for the
+    /// context: kept as having no story.
+    NoStory(String),
     /// The model failed: not kept.
     Model(String),
 }
@@ -281,434 +176,148 @@ impl Failure {
     /// Why, in words.
     pub fn why(&self) -> &str {
         match self {
-            Failure::Refused(why)
-            | Failure::CutOff(why)
-            | Failure::Short(why)
-            | Failure::Model(why) => why,
+            Failure::NoStory(why) | Failure::Model(why) => why,
         }
     }
 
-    /// Whether it is the song's, for good (the same answer would come
-    /// again for the same ask, in a context as large): kept as having no
-    /// story. A model's failure is not.
+    /// Whether it is the song's, kept as having no story. A model's
+    /// failure is not.
     pub fn for_good(&self) -> bool {
-        !matches!(self, Failure::Model(_))
-    }
-}
-
-/// A plan written ([`plan`]), or why there is none, its turns, every
-/// mending of its answer and every follow-up, in words (for the trace),
-/// and whether its follow-up was short of room in the context (its
-/// questions then taken as the nearest valid choices: planned again in a
-/// larger one).
-#[derive(Clone, Debug)]
-pub struct Planned {
-    /// The plan.
-    pub plan: Result<Plan, Failure>,
-    /// The turns, in order.
-    pub tries: Vec<Try>,
-    /// What was mended and asked.
-    pub notes: Vec<String>,
-    /// The follow-up was short of room in the context.
-    pub cramped: bool,
-}
-
-/// What the plan is given before it is asked ([`ask_artist`], [`look_at`]):
-/// who the song's artist is where the model knows them (the anchor of the
-/// narrator and the song's crowd), who is on its cover as the model sees
-/// them (for the cast's looks only, [`cover::people_ask`]), the model's
-/// turns, and what was left out of its answers or why one was not asked,
-/// in words.
-#[derive(Clone, Debug, Default)]
-pub struct Looked {
-    /// The people on the cover, each in a few words.
-    pub people: Vec<String>,
-    /// Who the artist is, where the model knows them
-    /// ([`crate::core::story::artist`]).
-    pub artist: Option<Artist>,
-    /// The turns, each with what it asked of: "artist", "cover".
-    pub turns: Vec<(&'static str, Written)>,
-    /// What was left out, and why a turn was not asked.
-    pub notes: Vec<String>,
-}
-
-impl Looked {
-    /// This and `more`, what each found.
-    pub fn and(mut self, more: Looked) -> Looked {
-        self.people.extend(more.people);
-        self.artist = self.artist.or(more.artist);
-        self.turns.extend(more.turns);
-        self.notes.extend(more.notes);
-        self
-    }
-}
-
-/// Who `song`'s artist is as `writer` knows them ([`artist::ask`], read
-/// by [`artist::read`]), in a conversation of its own in a context of
-/// `context` positions, no thought; nothing where the song names no artist
-/// or the context has no room for it (said in the notes), an error where
-/// the model fails.
-pub fn ask_artist(writer: &dyn Writer, song: &Song, context: usize) -> Result<Looked, Failure> {
-    let mut looked = Looked::default();
-    let Some(ask) = artist::ask(song) else {
-        return Ok(looked);
-    };
-    let mut talk = writer.converse(context, false);
-    match talk.say(&ask, (0, artist::ANSWER), &mut |_| {}) {
-        Ok(known) => {
-            looked.artist = artist::read(&known.text, &mut looked.notes);
-            looked.turns.push(("artist", known));
-        }
-        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
-        Err(failure) => {
-            (looked.notes).push(format!("who the artist is not asked: {}", failure.why()))
-        }
-    }
-    Ok(looked)
-}
-
-/// Who is on `song`'s `picture` (its cover) as `writer` sees them
-/// ([`cover::people_ask`], read by [`cover::people`]), in a conversation of
-/// its own in a context of `context` positions; no one where the context
-/// has no room for it (said in the notes), an error where the model fails.
-pub fn look_at(
-    writer: &dyn Writer,
-    song: &Song,
-    picture: &RgbImage,
-    context: usize,
-) -> Result<Looked, Failure> {
-    let mut looked = Looked::default();
-    let mut talk = writer.converse(context, false);
-    let ask = cover::people_ask(song);
-    match talk.look(picture, &ask, cover::PEOPLE_ANSWER) {
-        Ok(people) => {
-            looked.people = cover::people(&people.text, &mut looked.notes);
-            looked.turns.push(("cover", people));
-        }
-        Err(Failure::Model(why)) => return Err(Failure::Model(why)),
-        Err(failure) => looked
-            .notes
-            .push(format!("who is on the cover not asked: {}", failure.why())),
-    }
-    Ok(looked)
-}
-
-/// Who `song`'s artist is ([`ask_artist`]), then who is on its `picture`
-/// where it has one ([`look_at`]): what the plan is given.
-pub fn before_plan(
-    writer: &dyn Writer,
-    song: &Song,
-    picture: Option<&RgbImage>,
-    context: usize,
-) -> Result<Looked, Failure> {
-    let known = ask_artist(writer, song, context)?;
-    match picture {
-        Some(p) => Ok(known.and(look_at(writer, song, p, context)?)),
-        None => Ok(known),
-    }
-}
-/// `song`'s plan as `writer` writes it in one conversation in a context of
-/// `context` positions: first its reading ([`reading::ask`], read
-/// forgivingly by [`reading::read`]), then the plan from it
-/// ([`prompt::prompt`]: the people on the cover for the cast's looks),
-/// read forgivingly; what needs the model's judgement asked once more in the
-/// same conversation ([`follow_up`]), the patch it answers merged; then,
-/// the scenes placed for good, each scene's picture in a conversation of its own and its own small
-/// context ([`prompt::scene`], [`SCENE_CONTEXT`], merged by
-/// [`check::Placed::pictured`]; one the context has no room for, or whose
-/// answer holds no JSON, is drawn from its idea, said with its number; a
-/// model's failure fails the plan, tried again as [`look_at`]'s is). A
-/// song with no timed sung line is not asked at all. `tell` is told the
-/// prose as it is written, a note at the follow-up, and why there is no
-/// plan, if there is none.
-pub fn plan(
-    writer: &dyn Writer,
-    song: &Song,
-    (looked, context): (&Looked, usize),
-    tell: &mut dyn FnMut(Story),
-) -> Planned {
-    let mut planned = Turns::default();
-    // Not the model's to break: with no line to tell of there is no plan.
-    if song.lines.is_empty() {
-        return failed(planned.with(Err(Failure::Refused(NO_LINES.into()))), tell);
-    }
-    let mut talk = writer.converse(context, true);
-    let rooms = (READING_THOUGHT, READING_ANSWER);
-    let asked = reading::ask(song);
-    let text = match turn(
-        &mut *talk,
-        &asked,
-        rooms,
-        ("the reading", &mut planned),
-        tell,
-    ) {
-        Ok(text) => text,
-        Err(failure) => return failed(planned.with(Err(failure)), tell),
-    };
-    let reading = reading::read(&text, &mut planned.notes);
-    planned.notes.push(read_said(&reading));
-    let asked = prompt::prompt(song, &reading, &looked.people, looked.artist.as_ref());
-    let rooms = (MOST_THOUGHT, MOST_ANSWER);
-    let answer = match turn(&mut *talk, &asked, rooms, ("the plan", &mut planned), tell) {
-        Ok(answer) => answer,
-        Err(failure) => return failed(planned.with(Err(failure)), tell),
-    };
-    let mut read = match check::read(&answer, song, &reading, looked.artist.as_ref()) {
-        Ok(read) => read,
-        Err(refused) => {
-            planned.notes.extend(refused.notes);
-            return failed(planned.with(Err(Failure::Refused(refused.why))), tell);
-        }
-    };
-    let questions = read.questions();
-    if !questions.is_empty() {
-        let (answers, try_, cramped) = follow_up(&mut *talk, &questions, &mut read.notes, tell);
-        planned.tries.extend(try_);
-        planned.cramped = cramped;
-        read.settle(&questions, &answers);
-    }
-    drop(talk);
-    // Each scene's picture asked apart, in a conversation of its own, its
-    // lines final: one short answer a picture, as the prototype the owner
-    // chose wrote them, the earlier pictures' focal elements told.
-    let mut read = read.placed();
-    for k in read.drawn() {
-        let words = prompt::scene(song, &reading, &read.picture(k));
-        let mut talk = writer.converse(SCENE_CONTEXT.min(context), false);
-        let label = format!("scene {k}'s picture");
-        match turn(
-            &mut *talk,
-            &words,
-            (0, SCENE_ANSWER),
-            (&label, &mut planned),
-            &mut |_| {},
-        ) {
-            Ok(answer) => read.pictured(k, &answer),
-            // A device lost fails every turn after: the job is tried again.
-            Err(Failure::Model(why)) => {
-                return failed(planned.with(Err(Failure::Model(why))), tell)
-            }
-            Err(failure) => read.unpictured(k, &format!("not answered ({})", failure.why())),
-        }
-    }
-    let (plan, notes) = read.plan();
-    planned.notes.extend(notes);
-    planned.with(Ok(plan))
-}
-
-/// How the trace says a `reading` was read: its kind, its cast (and its
-/// people), its world, and why a default was changed.
-fn read_said(reading: &Reading) -> String {
-    let people = match reading.people.is_empty() {
-        true => String::new(),
-        false => format!(" ({})", reading.people.join("; ")),
-    };
-    let overridden = match reading.overridden.is_empty() {
-        true => String::new(),
-        false => format!(" (overridden: {})", reading.overridden),
-    };
-    format!(
-        "{} the song is of the kind {:?}: cast {:?}{people}, world {:?}{overridden}",
-        check::READ,
-        reading.kind(),
-        reading.cast.name(),
-        reading.world.name(),
-    )
-}
-
-/// A turn of a plan's conversation: `words` said in `talk` with its
-/// `rooms` (the thought's, the answer's), its prose told to `tell` as it
-/// comes ("thinking…" as the thought begins), the turn kept in `planned`;
-/// the answer's text, or why there is none (the model failed, the context
-/// had no room, or the thought did not end: [`thought_ended`]). An answer
-/// cut off at its room is kept whole as far as it goes (said, as what the
-/// turn is: `what`).
-fn turn(
-    talk: &mut dyn Conversation,
-    words: &str,
-    (thought, most): (usize, usize),
-    (what, planned): (&str, &mut Turns),
-    tell: &mut dyn FnMut(Story),
-) -> Result<String, Failure> {
-    let mut prose = Prose::new();
-    let written = talk.say(words, (thought, most), &mut |writing| match writing {
-        Writing::Thinking => tell(Story::Thinking),
-        Writing::Answer(piece) => {
-            let words = prose.feed(piece);
-            if !words.is_empty() {
-                tell(Story::Words(words));
-            }
-        }
-    })?;
-    let ended = thought_ended(&written, thought);
-    let text = written.text.clone();
-    if !written.stopped && ended.is_ok() {
-        planned.notes.push(format!(
-            "{what}: the answer was cut off at {most} tokens: all that is whole kept"
-        ));
-    }
-    planned.tries.push(Try {
-        written,
-        follow_up: None,
-    });
-    ended.map(|()| text)
-}
-/// A plan's turns, its mendings and whether its follow-up was short of
-/// room, as they are gathered ([`plan`]).
-#[derive(Default)]
-struct Turns {
-    tries: Vec<Try>,
-    notes: Vec<String>,
-    cramped: bool,
-}
-
-impl Turns {
-    /// The plan written: `plan`, with these turns.
-    fn with(self, plan: Result<Plan, Failure>) -> Planned {
-        Planned {
-            plan,
-            tries: self.tries,
-            notes: self.notes,
-            cramped: self.cramped,
-        }
-    }
-}
-
-/// `questions` asked in `talk` (told to `tell`): their answers in order,
-/// the turn, and whether the context left it short of room. Not answered
-/// (none for each: the nearest valid choices) where the follow-up's thought
-/// does not end, the context has no room for it, or the model fails (its
-/// first answer is kept all the same); each said in `notes`.
-fn follow_up(
-    talk: &mut dyn Conversation,
-    questions: &[Question],
-    notes: &mut Vec<String>,
-    tell: &mut dyn FnMut(Story),
-) -> (Vec<Option<Value>>, Option<Try>, bool) {
-    let ask = follow::ask(questions);
-    tell(Story::Words(format!(
-        "\n(Settling {} with the model.)\n",
-        match questions.len() {
-            1 => "one thing".to_owned(),
-            n => format!("{n} things"),
-        }
-    )));
-    let none = vec![None; questions.len()];
-    match talk.say(&ask, (FOLLOW_UP_THOUGHT, MOST_PATCH), &mut |_| {}) {
-        Ok(written) => {
-            let full = written.thought_tokens == written.thought_room;
-            let cramped = written.thinking && full && written.thought_room < FOLLOW_UP_THOUGHT;
-            let answers = if written.thinking {
-                notes.push(
-                    "the follow-up's thought did not end: the nearest valid choices taken".into(),
-                );
-                none
-            } else {
-                follow::answers(&written.text, questions, notes)
-            };
-            let turn = Try {
-                written,
-                follow_up: Some(ask),
-            };
-            (answers, Some(turn), cramped)
-        }
-        Err(failure) => {
-            notes.push(format!(
-                "no follow-up ({}): the nearest valid choices taken",
-                failure.why()
-            ));
-            (none, None, matches!(failure, Failure::Short(_)))
-        }
+        matches!(self, Failure::NoStory(_))
     }
 }
 
 /// Why a song with no timed sung lines has no plan.
 pub const NO_LINES: &str = "the song has no timed sung lines";
 
-/// Whether the model's thought in `written` (of `most` tokens at most)
-/// ended; else why not: short of room where its room was full and the
-/// context, not its most, made it so; any other end within the thought
-/// (at its most, or on a stop token) cut off for good (written greedily,
-/// it ends there again).
-fn thought_ended(written: &Written, most: usize) -> Result<(), Failure> {
-    if !written.thinking {
-        return Ok(());
-    }
-    let why = format!(
-        "the model's thought did not end (cut off after {} tokens)",
-        written.thought_tokens
-    );
-    let full = written.thought_tokens == written.thought_room;
-    Err(if full && written.thought_room < most {
-        Failure::Short(why)
-    } else {
-        Failure::CutOff(why)
-    })
+/// What a plan is asked with: the writer, its context (positions), the
+/// model's log every try is kept in, and what is told each try's thought
+/// begun, how each try ended and the prompts once written.
+pub struct Asked<'a> {
+    /// The language model.
+    pub writer: &'a dyn Writer,
+    /// Its context.
+    pub context: usize,
+    /// The song's model log.
+    pub log: &'a mut ModelLog,
+    /// What is told.
+    pub tell: &'a mut dyn FnMut(Story),
 }
 
-/// `planned` with no plan: why told (not where the plan was stopped for
-/// the song sung: it is made again later, [`crate::work::stages::run`]).
-fn failed(planned: Planned, tell: &mut dyn FnMut(Story)) -> Planned {
-    let stopped = jodel_gpu::pace::Cut::refused_here();
-    if let (Err(failure), false) = (&planned.plan, stopped) {
-        tell(Story::Words(format!(
-            "\nNo story for this song: {}\n",
-            failure.why()
+impl Asked<'_> {
+    /// `song`'s plan: its scenes' first lines ([`ask::split`]), then their
+    /// prompts ([`ask::board`]), each step tried up to [`TRIES`] times
+    /// ([`Asked::step`]). A song with no timed sung line is asked nothing.
+    pub fn plan(&mut self, song: &Song) -> Result<Plan, Failure> {
+        if song.lines.is_empty() {
+            return Err(Failure::NoStory(NO_LINES.into()));
+        }
+        let lines = song.lines.len();
+        let words = ask::split(song);
+        let firsts = self.step("scenes", &words, |a| story::read_split(a, lines))?;
+        (self.tell)(Story::Words(format!(
+            "The song in {} scenes.\n",
+            firsts.len()
         )));
+        let words = ask::board(song, &firsts);
+        let prompts = self.step("prompts", &words, |a| story::read_board(a, firsts.len()))?;
+        for (k, p) in prompts.iter().enumerate() {
+            (self.tell)(Story::Words(format!("{}. {p}\n", k + 1)));
+        }
+        Ok(story::plan(&firsts, prompts))
     }
-    planned
+
+    /// The step `what` asked with `words`, its answer `read`, up to
+    /// [`TRIES`] times with a new seed each ([`seed`]); each try kept in
+    /// the log with how it ended. No story where every try failed (why the
+    /// last did said); a model's failure fails at once.
+    fn step<T>(
+        &mut self,
+        what: &str,
+        words: &str,
+        read: impl Fn(&str) -> Result<T, String>,
+    ) -> Result<T, Failure> {
+        let mut why = String::new();
+        for k in 1..=TRIES {
+            let seed = seed();
+            let tell = &mut *self.tell;
+            let written = self
+                .writer
+                .write(words, seed, self.context, &mut || tell(Story::Thinking));
+            let written = match written {
+                Ok(written) => written,
+                Err(failure) => {
+                    self.log.failed(what, k, seed, words, failure.why());
+                    return Err(failure);
+                }
+            };
+            let read = match written.cut_off() {
+                Some(cut) => Err(cut),
+                None => read(&written.answer),
+            };
+            self.log
+                .tried(what, k, seed, words, &written, read.as_ref().err());
+            match read {
+                Ok(read) => return Ok(read),
+                Err(failed) => {
+                    (self.tell)(Story::Words(format!(
+                        "The {what}, try {k} of {TRIES}: {failed}.\n"
+                    )));
+                    why = failed;
+                }
+            }
+        }
+        Err(Failure::NoStory(format!(
+            "the {what}: {TRIES} tries failed, the last: {why}"
+        )))
+    }
+}
+
+/// A new seed for a try: random, from the clock and the process's hasher
+/// (kept in the log with the try).
+fn seed() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    hasher.write_u128(now.map_or(0, |d| d.as_nanos()));
+    hasher.finish() as u32
 }
 
 /// What is kept for a song: its plan, or that it has none and why.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kept {
     /// Its plan.
-    Plan {
-        /// The plan.
-        plan: Box<Plan>,
-        /// The context it was settled in, where its follow-up was short of
-        /// room there (planned again in a larger one).
-        settled_short_at: Option<usize>,
-    },
+    Plan(Box<Plan>),
     /// No story, and why.
     NoStory(String),
-    /// No story in a context of `context` positions, and why: it was short
-    /// of room ([`Failure::Short`]).
-    Short {
-        /// The context's positions.
-        context: usize,
-        /// Why.
-        why: String,
-    },
 }
 
 /// The language model's unit of work for a song: its file (the news it
-/// tells is of it), the song as the plan is made from it, its cover as its
-/// file holds it (decoded only to plan), where its plan is kept (the data
-/// folder's `stories`), and what it is asked (its hash, [`StoryJob::hash`]).
+/// tells is of it), the song as the plan is made from it, where its plan
+/// is kept (the data folder's `stories`), and what it is asked (its hash).
 #[derive(Clone, Debug)]
 pub struct StoryJob {
     path: PathBuf,
     song: Song,
-    cover: Option<jodel_playback::Cover>,
     dir: PathBuf,
     hash: String,
 }
 
 impl StoryJob {
-    /// The job of planning `song` with its `cover`, of the file `path`,
-    /// kept in `dir`.
-    pub fn new(
-        path: PathBuf,
-        song: Song,
-        cover: Option<jodel_playback::Cover>,
-        dir: PathBuf,
-    ) -> StoryJob {
-        let hash = asked::hash(&song, cover.as_ref());
+    /// The job of planning `song`, of the file `path`, kept in `dir`; what
+    /// it is asked named by the hash of step 1's words, step 2's (its words
+    /// before the scenes), the tries, the temperature, the most scenes and
+    /// the rooms.
+    pub fn new(path: PathBuf, song: Song, dir: PathBuf) -> StoryJob {
+        let hash = cache::name(&format!(
+            "{TRIES} {TEMPERATURE} {} {MOST_THOUGHT} {MOST_ANSWER}\n{}\n{}",
+            story::MOST_SCENES,
+            ask::split(&song),
+            ask::BOARD,
+        ));
         StoryJob {
             path,
             song,
-            cover,
             dir,
             hash,
         }
@@ -719,21 +328,29 @@ impl StoryJob {
         &self.path
     }
 
-    /// What is kept for the song by this [`VERSION`] for what it is
-    /// asked now (one short of room with the context it had: whether a
-    /// larger one plans it again is the caller's to say); `None`: it is to
-    /// be planned.
+    /// What is kept for the song by this [`VERSION`] for what it is asked
+    /// now; `None`: it is to be planned.
     pub fn kept(&self) -> Option<Kept> {
         let file = crate::store::mover::locate(&self.file(&self.dir)?);
-        from_text(&std::fs::read_to_string(file).ok()?, &self.hash())
+        from_text(&std::fs::read_to_string(file).ok()?, &self.hash)
     }
 
-    /// Plans the song with `writer` ([`plan`]) in a context of `context`
-    /// positions, its news told to `tell`, and keeps the plan, or that it
-    /// has none where that is the song's for good ([`Failure::for_good`];
-    /// short of room, with that context), nothing where it was stopped for
-    /// the song sung; each turn, the follow-up and every mending noted in
-    /// the trace.
+    /// The song as the plan is made from it.
+    pub fn song(&self) -> &Song {
+        &self.song
+    }
+
+    /// The song's model log, beside its plan in the data folder (none
+    /// where the song cannot be read).
+    pub fn log(&self) -> ModelLog {
+        ModelLog::new(self.file(&crate::store::mover::current(&self.dir)))
+    }
+
+    /// Plans the song with `writer` ([`Asked::plan`]) in a context of
+    /// `context` positions, its news told to `tell`, every try kept in its model log ([`StoryJob::log`]), and keeps the
+    /// plan, or that it has none where that is the song's
+    /// ([`Failure::for_good`]), the log kept with it; nothing where it was
+    /// stopped for the song sung.
     pub fn run(
         &self,
         writer: &dyn Writer,
@@ -741,91 +358,49 @@ impl StoryJob {
         tell: &mut dyn FnMut(Story),
     ) -> Result<Plan, Failure> {
         let name = crate::work::song_name(&self.path);
-        let picture = self.cover.as_ref().and_then(|c| {
-            let decoded = crate::work::art::decode(&c.data);
-            if decoded.is_none() {
-                crate::trace::note(format_args!("story: {name}: its cover is no picture"));
-            }
-            decoded
-        });
-        let looked = match before_plan(writer, &self.song, picture.as_ref(), context) {
-            Ok(looked) => looked,
-            Err(failure) => {
-                crate::trace::note(format_args!("story: {name}: not kept: {}", failure.why()));
-                return Err(failure);
-            }
-        };
-        for (what, w) in &looked.turns {
-            crate::trace::note(format_args!(
-                "story: {name}: the {what}: {} prompt tokens in {:.1} s, {} written in {:.1} s{}: {}",
-                w.prompt_tokens,
-                w.prompt_time.as_secs_f64(),
-                w.answer_tokens,
-                w.answer_time.as_secs_f64(),
-                if w.stopped { "" } else { " (cut off)" },
-                w.text.trim().replace('\n', " | ")
-            ));
+        let mut log = self.log();
+        let planned = Asked {
+            writer,
+            context,
+            log: &mut log,
+            tell,
         }
-        for note in &looked.notes {
+        .plan(&self.song);
+        for note in log.notes() {
             crate::trace::note(format_args!("story: {name}: {note}"));
-        }
-        let planned = plan(writer, &self.song, (&looked, context), tell);
-        for t in &planned.tries {
-            let w = &t.written;
-            crate::trace::note(format_args!(
-                "story: {name}: {}{} prompt tokens in {:.1} s, thought {} in {:.1} s, {} written in {:.1} s{}",
-                if t.follow_up.is_some() { "follow-up: " } else { "" },
-                w.prompt_tokens,
-                w.prompt_time.as_secs_f64(),
-                w.thought_tokens,
-                w.thought_time.as_secs_f64(),
-                w.answer_tokens,
-                w.answer_time.as_secs_f64(),
-                if w.stopped { "" } else { " (cut off)" },
-            ));
-            let line = |text: &str| text.trim().replace('\n', " | ");
-            if let Some(asked) = &t.follow_up {
-                crate::trace::note(format_args!("story: {name}: asked again: {}", line(asked)));
-            }
-            crate::trace::note(format_args!("story: {name}: answered: {}", line(&w.text)));
-        }
-        for note in &planned.notes {
-            let (how, note) = (note.strip_prefix(check::READ))
-                .map_or(("mended:", note.as_str()), |n| {
-                    (check::READ, n.trim_start())
-                });
-            crate::trace::note(format_args!("story: {name}: {how} {note}"));
         }
         // Stopped for the song sung: nothing kept of it, planned again later.
         if jodel_gpu::pace::Cut::refused_here() {
             crate::trace::note(format_args!("story: {name}: stopped for the song sung"));
-            return planned.plan;
+            return planned;
         }
-        let kept = match &planned.plan {
-            Ok(plan) => Kept::Plan {
-                plan: Box::new(plan.clone()),
-                settled_short_at: planned.cramped.then_some(context),
-            },
-            Err(Failure::Short(why)) => Kept::Short {
-                context,
-                why: why.clone(),
-            },
-            Err(failure) if failure.for_good() => Kept::NoStory(failure.why().to_owned()),
+        let kept = match &planned {
+            Ok(plan) => {
+                let key = crate::work::scenes::song_key(&self.path);
+                let seeds: Vec<u64> = (0..plan.scenes.len())
+                    .map(|k| draw::seed(&key, k))
+                    .collect();
+                log.pictures(plan, &story::spans(&self.song, plan), &seeds);
+                Kept::Plan(Box::new(plan.clone()))
+            }
+            Err(failure) if failure.for_good() => {
+                crate::trace::note(format_args!("story: {name}: no story: {}", failure.why()));
+                log.none(failure.why());
+                Kept::NoStory(failure.why().to_owned())
+            }
             Err(failure) => {
                 crate::trace::note(format_args!("story: {name}: not kept: {}", failure.why()));
-                return planned.plan;
+                return planned;
             }
         };
-        if let Kept::NoStory(why) | Kept::Short { why, .. } = &kept {
-            crate::trace::note(format_args!("story: {name}: no story: {why}"));
-        }
         if let Some(file) = self.file(&crate::store::mover::current(&self.dir)) {
-            let text = to_text(&self.hash(), &kept);
+            let text = to_text(&self.hash, &kept);
             if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
                 crate::trace::note(format_args!("story: {name}: not kept: {e}"));
             }
         }
-        planned.plan
+        log.keep();
+        planned
     }
 
     /// The file of the song's plan in `dir` (whether or not it is there);
@@ -833,42 +408,24 @@ impl StoryJob {
     fn file(&self, dir: &Path) -> Option<PathBuf> {
         cache::file_for(dir, &self.path, "story")
     }
-
-    /// What it is asked, as the file names it ([`asked::hash`]).
-    fn hash(&self) -> String {
-        self.hash.clone()
-    }
 }
 
 /// What starts the line of what made a kept plan's file.
 const MADE: &str = "made story";
 /// What starts the line of what it was asked.
 const ASKED: &str = "asked";
-/// The line before its plan (followed by the context it was settled in,
-/// where it was short of room there).
+/// The line before its plan.
 const PLAN: &str = "plan";
 /// What starts the line of why there is none.
 const NONE: &str = "none";
-/// What starts the line of the context short of room, and why.
-const SHORT: &str = "short";
 
 /// What is kept for a song as its file holds it: its header, what made
-/// it, the hash of what was `asked`, then `plan` (and the context it was
-/// settled in, where it was short of room there) and the plan as JSON, or
-/// `none` and why, or `short`, the context and why.
+/// it, the hash of what was `asked`, then `plan` and the plan as JSON, or
+/// `none` and why.
 pub fn to_text(asked: &str, kept: &Kept) -> String {
-    let line = |why: &str| why.replace('\n', " ");
     let what = match kept {
-        Kept::Plan {
-            plan,
-            settled_short_at: None,
-        } => format!("{PLAN}\n{}\n", plan.to_json()),
-        Kept::Plan {
-            plan,
-            settled_short_at: Some(context),
-        } => format!("{PLAN} {context}\n{}\n", plan.to_json()),
-        Kept::NoStory(why) => format!("{NONE} {}\n", line(why)),
-        Kept::Short { context, why } => format!("{SHORT} {context} {}\n", line(why)),
+        Kept::Plan(plan) => format!("{PLAN}\n{}\n", plan.to_json()),
+        Kept::NoStory(why) => format!("{NONE} {}\n", why.replace('\n', " ")),
     };
     STORY_PLAN.wrap(&format!("{MADE} {VERSION}\n{ASKED} {asked}\n{what}"))
 }
@@ -877,40 +434,17 @@ pub fn to_text(asked: &str, kept: &Kept) -> String {
 /// for what is `asked`, in this version of the schema; else (another
 /// schema, another maker, another ask, a file not read) none.
 pub fn from_text(text: &str, asked: &str) -> Option<Kept> {
-    let (schema, body) = STORY_PLAN.open(text)?;
-    if schema != STORY_PLAN.version {
-        return None;
-    }
+    let body = STORY_PLAN.body(text)?;
     let (made, rest) = body.split_once('\n')?;
     let (was, rest) = rest.split_once('\n')?;
     if made != format!("{MADE} {VERSION}") || was != format!("{ASKED} {asked}") {
         return None;
     }
     if let Some(json) = rest.strip_prefix(&format!("{PLAN}\n")) {
-        return Plan::from_json(json).ok().map(|p| Kept::Plan {
-            plan: Box::new(p),
-            settled_short_at: None,
-        });
+        return Plan::from_json(json).ok().map(|p| Kept::Plan(Box::new(p)));
     }
-    if let Some(settled) = rest.strip_prefix(&format!("{PLAN} ")) {
-        let (context, json) = settled.split_once('\n')?;
-        let plan = Plan::from_json(json).ok()?;
-        return Some(Kept::Plan {
-            plan: Box::new(plan),
-            settled_short_at: Some(context.parse().ok()?),
-        });
-    }
-    if let Some(short) = rest.strip_prefix(&format!("{SHORT} ")) {
-        let (had, why) = short.trim_end_matches('\n').split_once(' ')?;
-        return Some(Kept::Short {
-            context: had.parse().ok()?,
-            why: why.to_owned(),
-        });
-    }
-    let why = rest
-        .strip_prefix(&format!("{NONE} "))?
-        .trim_end_matches('\n');
-    Some(Kept::NoStory(why.to_owned()))
+    let why = rest.strip_prefix(&format!("{NONE} "))?;
+    Some(Kept::NoStory(why.trim_end_matches('\n').to_owned()))
 }
 
 #[cfg(test)]

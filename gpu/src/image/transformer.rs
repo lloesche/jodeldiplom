@@ -1,14 +1,14 @@
 //! FLUX.2 klein 4B's transformer (BFL's FP8 checkpoint): the prompt's 512
-//! tokens and the picture's (the noisy latents' 2 × 2 patches, then each
-//! reference picture's) in one sequence, the text first. Per step: the
+//! tokens and the picture's (the noisy latents' 2 × 2 patches) in one
+//! sequence, the text first. Per step: the
 //! timestep's embedding and from it every block's modulation (shift,
 //! scale and gate, for all four steps at once before the first); the
 //! inputs embedded; 5 double-stream blocks (text and picture each with
 //! their own matrices, attending together) and 20 single-stream ones (the
 //! queries, keys, values and the feed-forward's gate and up as one matrix,
 //! the attention's output and SwiGLU's as one input to the last); the
-//! final norm and projection of the picture's latent tokens (not the
-//! references'), and the sampler's step on them.
+//! final norm and projection of the picture's latent tokens, and the
+//! sampler's step on them.
 
 use super::plan::{At, Buf, Mat, Plan, Rope, Tail};
 use super::style::Style;
@@ -127,13 +127,11 @@ impl Transformer {
     }
 }
 
-/// A picture's tokens: the prompt's, the latents' (`h × w` patches) and
-/// each reference's (its patches' rows and columns).
+/// A picture's tokens: the prompt's and the latents' (`h × w` patches).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Tokens {
     pub(crate) h: usize,
     pub(crate) w: usize,
-    pub(crate) refs: Vec<(usize, usize)>,
 }
 
 impl Tokens {
@@ -146,25 +144,17 @@ impl Tokens {
         self.h * self.w
     }
 
-    /// The latents' and the references' tokens.
-    pub(crate) fn picture(&self) -> usize {
-        self.latent() + self.refs.iter().map(|&(h, w)| h * w).sum::<usize>()
-    }
-
     pub(crate) fn all(&self) -> usize {
-        self.text() + self.picture()
+        self.text() + self.latent()
     }
 
     /// Each token's place (time, row, column, text position) as the
     /// pipeline gives them: the prompt's (0, 0, 0, l), the latents' (0, y,
-    /// x, 0), the k-th reference's (10·(k + 1), y, x, 0).
+    /// x, 0).
     fn ids(&self) -> Vec<[usize; 4]> {
         let mut out: Vec<[usize; 4]> = (0..self.text()).map(|l| [0, 0, 0, l]).collect();
-        let grid = |t: usize, h: usize, w: usize| (0..h * w).map(move |i| [t, i / w, i % w, 0]);
-        out.extend(grid(0, self.h, self.w));
-        for (k, &(h, w)) in self.refs.iter().enumerate() {
-            out.extend(grid(10 * (k + 1), h, w));
-        }
+        let w = self.w;
+        out.extend((0..self.latent()).map(|i| [0, i / w, i % w, 0]));
         out
     }
 
@@ -199,8 +189,7 @@ pub(crate) fn time_sinusoids(t: f32) -> Vec<f32> {
 
 /// The transformer's slots: the hidden state, its norm, the queries' keys'
 /// and values' rows, the heads, the attention's output beside the
-/// feed-forward's; the latents and the references' latents (tokens of
-/// 128), the prompt's embeddings, the steps' sinusoids (and their SiLUs),
+/// feed-forward's; the latents (tokens of 128), the prompt's embeddings, the steps' sinusoids (and their SiLUs),
 /// the timesteps' embeddings, the modulations, the rotary table, the
 /// prediction.
 #[derive(Clone, Copy, Debug)]
@@ -239,7 +228,7 @@ impl Slots {
             qkv: p.slot(l * 3 * DIM),
             heads: p.slot(3 * l * DIM),
             cat: p.slot(l * (DIM + FF)),
-            lat: p.slot(tokens.picture() * CHANNELS),
+            lat: p.slot(tokens.latent() * CHANNELS),
             txt: p.slot(tokens.text() * TEXT),
             times: p.slot(steps * (TIME + 2 * DIM)),
             temb: p.slot(steps * 2 * DIM),
@@ -293,7 +282,7 @@ impl Transformer {
         (step, steps): (usize, usize),
         dt: f32,
     ) {
-        let (t, n) = (tokens.text(), tokens.picture());
+        let (t, n) = (tokens.text(), tokens.latent());
         let l = t + n;
         let x = At::new(s.x, 0);
         let h = At::new(s.h, 0);

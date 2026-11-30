@@ -164,11 +164,10 @@ its lyrics are settled, in the same order:
               ─► the text that fits the recording (the recogniser's hearing)
               ─► the words aligned to the vocal stem (wav2vec2, CTC), the source's
                  line times as the scaffold ─► lyrics/*.timed.lrc
- story worker ─ the cover ─► Gemma 4 E4B's vision tower ─► its look (how it is rendered,
-                 its palette measured)
-              ─ the lyrics as settled ─► Gemma 4 E4B plans the story ─► stories/*.txt
+ story worker ─ the lyrics as settled ─► Gemma 4 E4B splits them into scenes, then
+                 writes a picture's prompt a scene ─► stories/*.txt (and its model log)
               ─► Qwen3-4B encodes the pictures' prompts ─► FLUX.2 [klein] draws
-                 a portrait a character, a picture a scene ─► scenes/<song>/
+                 a picture a scene ─► scenes/<song>/
               ─► depth and cut-out on the GPU, faces found on the CPU
                  ─► each scene's layers and plate ─► scene-parts/*.parts
 ```

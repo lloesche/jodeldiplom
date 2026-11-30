@@ -169,7 +169,6 @@ impl Found {
         let story = (|| {
             Some(story::StoryModels {
                 language: named(story::LANGUAGE_FILE)?,
-                vision: named(story::VISION_FILE)?,
                 transformer: named(story::TRANSFORMER_DIR)?,
                 style: named(story::STYLE_FILE)?,
                 pipeline: named(story::PIPELINE_DIR)?,
@@ -283,20 +282,13 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
             story::LANGUAGE_FILE,
             "the story's language model",
             "Gemma 4 E4B by Google DeepMind, at 4 bits by Unsloth",
-            "It reads a song's lyrics and writes karaoke's story mode: its characters, and a \
-             scene for each part of the song.",
+            "It reads a song's lyrics and writes karaoke's story mode: a scene for each verse, \
+             and a picture's prompt for each scene.",
             download(
                 story::LANGUAGE_URL,
                 story::LANGUAGE_BYTES,
                 story::LANGUAGE_SHA256,
             ),
-        ),
-        need(
-            story::VISION_FILE,
-            "the language model's eyes",
-            "Gemma 4 E4B's vision tower by Google DeepMind, as llama.cpp's file by Unsloth",
-            "It looks at a song's cover to see who is on it, so the story's people look like the song's own.",
-            download(story::VISION_URL, story::VISION_BYTES, story::VISION_SHA256),
         ),
         need(
             story::TRANSFORMER_DIR,

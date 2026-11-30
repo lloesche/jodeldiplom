@@ -1,6 +1,7 @@
 //! Gemma 4 E4B-it's text decoder on the GPU ([`Gemma`]): the karaoke story
-//! mode's language model, writing a song's storyboard and look from its
-//! lyrics, greedily (the same prompt always gives the same answer).
+//! mode's language model, writing a song's storyboard from its lyrics,
+//! greedily (the same prompt always gives the same answer) or each token
+//! drawn with a seed ([`Gemma::sample`]).
 //!
 //! Its weights are read from Unsloth's GGUF of it (Q4_K_M: most matrices
 //! in Q4_K, some in Q6_K, the per-layer embeddings in Q5_K, the per-layer
@@ -38,22 +39,12 @@
 //! token a step, the step's dispatches recorded once: each kernel reads the
 //! position from the GPU, and the head's largest logit is the next token
 //! there, put after it. Steps go eight at a time between reads, the next
-//! eight made while those run. A conversation goes on from what its cache
-//! holds ([`Gemma::go_on`]): the next turns run from where the last
-//! answer ended, the prompt and the answer before not run again. With
-//! [`Precision::Fast`] the matrix
+//! eight made while those run. With [`Precision::Fast`] the matrix
 //! multiplies of quantised matrices take their rows at 8 bits where the
 //! GPU multiplies bytes four at a time natively (`dot4I8Packed`; not
 //! Metal, where it is emulated), else as f32s; those of BF16 and F32 ones
 //! always as f32s.
 //!
-//! A picture comes in at the prompt's embeddings ([`Gemma::look`]): its
-//! soft tokens ([`Picture`], from the vision tower, a network of its own:
-//! [`crate::vision::GemmaVision`]) in the rows of its placeholders, as they
-//! are (not scaled), the per-layer inputs taking the padding token's there,
-//! as the reference's `Gemma4Model` does; the attention stays causal over
-//! them (E4B's, `use_bidirectional_attention` unset).
-
 mod kernels;
 mod model;
 mod plan;
@@ -62,7 +53,7 @@ mod tests;
 mod tokens;
 
 use std::collections::{HashMap, VecDeque};
-use std::ops::{ControlFlow, Range};
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -77,13 +68,8 @@ use crate::pace::{Paces, Phase};
 use crate::{Footprint, Precision, Resident, Turned};
 use jodel_tensors::gguf::{Gguf, Header};
 
-/// The width of the residual stream (and of a picture's soft tokens).
-pub(crate) const DIM: usize = 2560;
-/// The most soft tokens a picture has in a prompt (Gemma 4's budget of
-/// 280).
-pub const MOST_PICTURE: usize = 280;
-/// The padding token, whose per-layer inputs a picture's rows take.
-const PAD: u32 = 0;
+/// The width of the residual stream.
+const DIM: usize = 2560;
 const LAYERS: usize = 42;
 /// The feed-forward's width.
 const FF: usize = 10_240;
@@ -172,8 +158,6 @@ enum Buf {
     Global(usize),
     /// A step's attention chunks.
     Parts,
-    /// A picture's soft tokens, for its rows of a prompt.
-    Picture,
     Logits,
     Ints,
     /// Bound where a kernel writes nothing to dst.
@@ -194,21 +178,21 @@ pub struct Generated {
     pub stopped: bool,
 }
 
-/// A picture as the decoder takes it in a prompt: its soft tokens (the
-/// vision tower's, [`crate::vision::GemmaVision::look`]), rows of the
-/// decoder's width, in the place of as many placeholders
-/// ([`Tokenizer::chat_seeing`]).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Picture {
-    pub rows: Vec<f32>,
+/// How a generation draws its tokens where it does not take the likeliest
+/// ([`Gemma::sample`]): from the softmax of the logits over `temperature`
+/// (the largest of each logit over it plus Gumbel noise of `seed`, the
+/// position and the token, on the GPU: no logits read back).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sampling {
+    /// The noise's seed.
+    pub seed: u32,
+    /// The temperature: lower draws nearer the likeliest (at least
+    /// [`LEAST_TEMPERATURE`]).
+    pub temperature: f32,
 }
 
-impl Picture {
-    /// Its soft tokens.
-    pub fn tokens(&self) -> usize {
-        self.rows.len() / DIM
-    }
-}
+/// The lowest temperature a sampling takes.
+pub const LEAST_TEMPERATURE: f32 = 0.01;
 
 /// What a generation wrote as text ([`Gemma::generate_text`]), and the
 /// generation.
@@ -330,7 +314,7 @@ impl Gemma {
     }
 
     /// The bytes the GPU's allocator holds for it now (where the backend
-    /// tells), as the picture models say theirs.
+    /// tells), as the image models say theirs.
     pub fn reserved(&self) -> Option<u64> {
         self.peek()
             .program
@@ -351,69 +335,21 @@ impl Gemma {
         most: usize,
         seen: impl FnMut(&[u32]) -> ControlFlow<()>,
     ) -> Result<Generated, String> {
-        self.using(|inner| inner.generate((prompt, 0, None), (most, self.tokens.stop()), seen))
+        self.using(|inner| inner.generate(prompt, (most, self.tokens.stop()), None, seen))
     }
 
-    /// [`Gemma::generate`] after a prompt with a picture in it:
-    /// `picture`'s soft tokens in its rows from `at` (its placeholders:
-    /// [`Tokenizer::chat_seeing`]), whatever tokens are there. A picture of
-    /// more than [`MOST_PICTURE`] rows, or not wholly in the prompt, is an
-    /// error.
-    pub fn look(
+    /// [`Gemma::generate`], each token drawn as `sampling` says instead of
+    /// the likeliest: the same seed draws the same tokens after the same
+    /// prompt (up to the GPU's rounding), another seed others.
+    pub fn sample(
         &self,
-        (prompt, at): (&[u32], usize),
-        picture: &Picture,
+        prompt: &[u32],
         most: usize,
+        sampling: Sampling,
         seen: impl FnMut(&[u32]) -> ControlFlow<()>,
     ) -> Result<Generated, String> {
         let stop = self.tokens.stop();
-        self.using(|inner| inner.generate((prompt, 0, Some((at, picture))), (most, stop), seen))
-    }
-
-    /// [`Gemma::generate`] going on in the conversation of the last
-    /// generation (or of the last going on), which holds `after` tokens,
-    /// its last `last` (a cheap check that it is that conversation):
-    /// its prompt and the tokens it wrote stay in the cache as they are,
-    /// and only `more` (the next turns as the chat template writes them, its
-    /// end of the model's turn first: [`Tokenizer::next_turn`]) goes
-    /// through the decoder, after the last token written (run again, as its
-    /// keys and values may not have been made yet), so a turn after the
-    /// first costs its own tokens alone. [`Generated::prompt_tokens`] are
-    /// those run. An error, the conversation kept, where the context has no
-    /// room for it and `most`; an error where there is no conversation of
-    /// `after` tokens ending in `last` to go on (none written yet, another
-    /// generation since, or its room let go or made again).
-    pub fn go_on(
-        &self,
-        (after, last): (usize, u32),
-        more: &[u32],
-        most: usize,
-        seen: impl FnMut(&[u32]) -> ControlFlow<()>,
-    ) -> Result<Generated, String> {
-        self.using(|inner| {
-            let context = room(&inner.context)?;
-            let said = context.said.as_deref().unwrap_or_default();
-            if said.len() != after || said.last() != Some(&last) {
-                return Err(format!(
-                    "no conversation of {after} tokens to go on (the cache holds {})",
-                    said.len()
-                ));
-            }
-            let room = context.plan.context;
-            if after + more.len() + most > room {
-                return Err(format!(
-                    "{after} tokens, {} more and {most} to write in a context of {room}",
-                    more.len()
-                ));
-            }
-            let said = (inner.context.as_mut())
-                .and_then(|c| c.said.take())
-                .expect("checked");
-            let from = said.len() - 1;
-            let mut all = said;
-            all.extend_from_slice(more);
-            inner.generate((&all, from, None), (most, self.tokens.stop()), seen)
-        })
+        self.using(|inner| inner.generate(prompt, (most, stop), Some(sampling), seen))
     }
 
     /// [`Gemma::generate`]'s answer as text: `seen` is shown each piece as
@@ -448,7 +384,7 @@ impl Gemma {
     pub fn logits(&self, prompt: &[u32]) -> Result<Vec<f32>, String> {
         self.using(|inner| {
             inner.ready()?;
-            let in_flight = inner.prompt((prompt, 0, None), Wanted::Logits)?;
+            let in_flight = inner.prompt(prompt, Wanted::Logits, None)?;
             inner.read(in_flight, Phase::Prompt)
         })
     }
@@ -496,19 +432,13 @@ impl Resident for Gemma {
 }
 
 /// The room for a context: its plan, its buffers, the steps recorded (a
-/// step's dispatches [`STEPS_A_READ`] times), the reads, and the
-/// conversation its cache holds.
+/// step's dispatches [`STEPS_A_READ`] times) and the reads.
 struct Context {
     plan: ContextPlan,
     buffers: HashMap<Buf, wgpu::Buffer>,
     steps: Recorded<Kernel, Bind>,
     staging: [wgpu::Buffer; 2],
     bytes: u64,
-    /// The last generation's prompt and the tokens it wrote (its stop
-    /// token not among them), in the cache from the first position: what
-    /// [`Gemma::go_on`] goes on from. None before a generation, and once
-    /// a prompt overwrote it.
-    said: Option<Vec<u32>>,
 }
 
 struct Inner {
@@ -524,11 +454,6 @@ struct Inner {
     reserved: Option<(usize, u64)>,
     paces: Paces,
 }
-
-/// A prompt as it runs: its tokens, the position it runs from (those
-/// before in the cache already), and a picture's soft tokens in its rows
-/// from a position, where it has one.
-type Prompt<'a> = (&'a [u32], usize, Option<(usize, &'a Picture)>);
 
 /// What a prompt's run reads back: the token chosen, or the logits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -629,14 +554,12 @@ impl Inner {
         })
     }
 
-    /// A plan of dispatches for the context `plan`, a picture's soft tokens
-    /// in the prompt's rows `picture`.
-    fn plan<'a>(&'a self, plan: &ContextPlan, picture: Range<usize>) -> Plan<'a> {
+    /// A plan of dispatches for the context `plan`.
+    fn plan<'a>(&'a self, plan: &ContextPlan) -> Plan<'a> {
         Plan {
             layout: &self.layout,
             sizes: plan.sizes,
             shape: self.shape,
-            picture,
         }
     }
 
@@ -648,7 +571,7 @@ impl Inner {
         // is gigabytes on a large card).
         let rope = bytes(&room.sizes.rope());
         let buffers = (self.program).room(&room.sizes.buffers(), &[(Buf::Rope, &rope)])?;
-        let mut steps = self.record(&buffers, &self.plan(&room, 0..0).step())?;
+        let mut steps = self.record(&buffers, &self.plan(&room).step())?;
         steps.repeat(STEPS_A_READ);
         let staging = [0, 1].map(|_| self.program.staging(plan::STAGING_WORDS));
         let bytes = room.held_bytes();
@@ -666,7 +589,6 @@ impl Inner {
             steps,
             staging,
             bytes,
-            said: None,
         });
         Ok(())
     }
@@ -698,61 +620,40 @@ impl Inner {
         })
     }
 
-    /// `prompt` through the decoder from its position `from` (those before
-    /// it in the cache already, as they are), a picture's soft tokens in its
-    /// rows from `at` where it has one, its first token chosen; it reads
-    /// back what `read` says. The conversation the cache held is gone.
+    /// `prompt` through the decoder (sampled where `sampling` says), its
+    /// first token chosen; it reads back what `wanted` says.
     fn prompt(
         &mut self,
-        (prompt, from, picture): Prompt,
+        prompt: &[u32],
         wanted: Wanted,
+        sampling: Option<Sampling>,
     ) -> Result<InFlight, String> {
-        if let Some(context) = &mut self.context {
-            context.said = None;
-        }
         let context = room(&self.context)?;
         let n = prompt.len();
-        if from >= n || n > context.plan.context {
+        if n == 0 || n > context.plan.context {
             return Err(format!(
-                "a prompt of {n} tokens from its {from}th in a context of {}",
+                "a prompt of {n} tokens in a context of {}",
                 context.plan.context
             ));
         }
         if prompt.iter().any(|&t| t as usize >= VOCAB) {
             return Err("a token past the vocabulary".into());
         }
-        let mut tokens = prompt[from..].to_vec();
-        let pictured = match picture {
-            None => 0..0,
-            Some((at, picture)) => {
-                let rows = at..at + picture.tokens();
-                let whole = picture.rows.len() == rows.len() * DIM;
-                if !whole || rows.len() > MOST_PICTURE || at < from || rows.end > n {
-                    return Err(format!(
-                        "a picture of {} values in a prompt's rows {rows:?} of {from}..{n}",
-                        picture.rows.len()
-                    ));
-                }
-                // Its rows' per-layer inputs are the padding token's.
-                tokens[rows.start - from..rows.end - from].fill(PAD);
-                let into = &context.buffers[&Buf::Picture];
-                self.program
-                    .queue
-                    .write_buffer(into, 0, &bytes(&picture.rows));
-                rows
-            }
-        };
         let ints = &context.buffers[&Buf::Ints];
         let at = kernels::TOKENS;
         let mut state = vec![0u32; at];
         state[0] = (n - 1) as u32;
+        if let Some(s) = sampling {
+            state[1] = s.seed;
+            state[2] = (1.0 / s.temperature.max(LEAST_TEMPERATURE)).to_bits();
+        }
         self.program.queue.write_buffer(ints, 0, &bytes(&state));
         self.program
             .queue
-            .write_buffer(ints, ((at + from) * 4) as u64, &bytes(&tokens));
-        let plan = self.plan(&context.plan, pictured);
+            .write_buffer(ints, (at * 4) as u64, &bytes(prompt));
+        let plan = self.plan(&context.plan);
         let mut ops = Vec::new();
-        for first in (from..n).step_by(CHUNK) {
+        for first in (0..n).step_by(CHUNK) {
             let rows = CHUNK.min(n - first);
             ops.extend(plan.chunk(first, rows, first + rows == n));
         }
@@ -791,13 +692,12 @@ impl Inner {
     }
 
     /// [`Gemma::generate`]'s work: at most `most` tokens, until one of
-    /// `stop`, after `prompt` run from its position `from` (those before it
-    /// in the cache already), a picture in it where it has one; `prompt`
-    /// and the tokens written are the conversation the cache holds then.
+    /// `stop`, after `prompt` (sampled where `sampling` says).
     fn generate(
         &mut self,
-        (prompt, from, picture): Prompt,
+        prompt: &[u32],
         (most, stop): (usize, &[u32]),
+        sampling: Option<Sampling>,
         mut seen: impl FnMut(&[u32]) -> ControlFlow<()>,
     ) -> Result<Generated, String> {
         self.ready()?;
@@ -809,12 +709,12 @@ impl Inner {
             ));
         }
         let started = Instant::now();
-        let first_run = self.prompt((prompt, from, picture), Wanted::Token)?;
+        let first_run = self.prompt(prompt, Wanted::Token, sampling)?;
         let mut flying = VecDeque::from([(first_run, Phase::Prompt)]);
         // The decoder's position after the runs made so far.
         let mut pos = n;
         let mut out = Generated {
-            prompt_tokens: n - from,
+            prompt_tokens: n,
             ..Generated::default()
         };
         let mut first_read = None;
@@ -861,9 +761,6 @@ impl Inner {
         let first = first_read.unwrap_or(started);
         out.prompt_time = first - started;
         out.step_time = first.elapsed();
-        if let Some(context) = &mut self.context {
-            context.said = Some([prompt, &out.tokens].concat());
-        }
         Ok(out)
     }
 }

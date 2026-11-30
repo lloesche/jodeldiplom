@@ -75,6 +75,41 @@ fn gemv_put(i: u32, v: f32) {
     ints[mm_into() + i] = bitcast<u32>(x);
 }
 
+// A token's score as the next token is chosen by: its logit `c` where the
+// decoder writes greedily (`ints`' word 2 zero), else, sampled, the logit
+// over the temperature (word 2: its inverse's f32 bits) plus Gumbel noise
+// of the seed (word 1), the position (word 0) and the token `row`: the
+// largest of these is a draw from the softmax at that temperature.
+fn sampled(c: f32, row: u32) -> f32 {
+    let inverse = ints[2];
+    if (inverse == 0u) {
+        return c;
+    }
+    var h = ints[1] ^ (ints[0] * 0x9E3779B9u) ^ (row * 0x85EBCA6Bu);
+    h ^= h >> 16u;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15u;
+    h *= 0x846CA68Bu;
+    h ^= h >> 16u;
+    return c * bitcast<f32>(inverse) + gumbel(h);
+}
+
+// The Gumbel noise of the hash `h`: -log(e), e = -log(u) for a uniform u
+// in (0, 1) of its top 23 bits and a half. e is taken from w = 1 - u, exact
+// from the bits (never 0), as w(1 + w/2) where w is small (log(u) there
+// loses its digits, and rounded to 0 its noise would be infinite), so the
+// noise is always finite: at most -log(2^-24), about 16.6.
+fn gumbel(h: u32) -> f32 {
+    let k = h >> 9u;
+    let u = (f32(k) + 0.5) * (1.0 / 8388608.0);
+    let w = (f32(8388607u - k) + 0.5) * (1.0 / 8388608.0);
+    var e = -log(u);
+    if (w < 1e-3) {
+        e = w * (1.0 + 0.5 * w);
+    }
+    return -log(e);
+}
+
 // The slots' sums (`sums`, on each slot's first invocation: rows r0 and
 // r0 + 1) written as the flags say, and the head's workgroup's largest.
 fn gemv_finish(lid: u32, group: u32, r0: u32, sums: vec2<f32>) {
@@ -94,9 +129,12 @@ fn gemv_finish(lid: u32, group: u32, r0: u32, sums: vec2<f32>) {
             let c1 = tanh_held(v1 / LOGIT_CAP) * LOGIT_CAP;
             dst[out + r0] = c0;
             dst[out + r0 + 1u] = c1;
+            // Sampled where the decoder's state says so: each its chance.
+            let s0 = sampled(c0, r0);
+            let s1 = sampled(c1, r0 + 1u);
             // The first of equals.
-            let second = c1 > c0;
-            best_value[slot] = select(c0, c1, second);
+            let second = s1 > s0;
+            best_value[slot] = select(s0, s1, second);
             best_row[slot] = select(r0, r0 + 1u, second);
         } else {
             gemv_put(r0, v0);

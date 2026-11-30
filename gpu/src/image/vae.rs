@@ -1,7 +1,6 @@
 //! FLUX.2's autoencoder (diffusers' `AutoencoderKLFlux2`, bf16): its
-//! encoder for the reference pictures (to latents, their 2 × 2 patches
-//! normalized by its batch norm: the transformer's tokens) and its decoder
-//! for the picture. Every convolution is a matrix multiply reading its
+//! decoder for the picture (from the transformer's tokens, the latents'
+//! 2 × 2 patches as its batch norm normalized them). Every convolution is a matrix multiply reading its
 //! patches where they lie, its group norm and SiLU taken on the way (the
 //! norm's statistics first, in two small dispatches); the middle block's
 //! attention (one head of 512 over every latent pixel) as two matrix
@@ -19,7 +18,7 @@ const GROUPS: usize = 32;
 const EPS: f32 = 1e-6;
 const BN_EPS: f32 = 1e-4;
 pub(crate) const LATENT: usize = 32;
-/// The encoder's channels by block (the decoder's reversed).
+/// The channels by block (the decoder's in reverse).
 const BLOCKS: [usize; 4] = [128, 256, 512, 512];
 const MID: usize = 512;
 /// The attention's queries a band.
@@ -53,16 +52,6 @@ struct Middle {
     second: Resnet,
 }
 
-struct Encoder {
-    conv_in: Mat,
-    /// Each block's resnets and its downsampling (3 × 3, stride 2).
-    blocks: Vec<(Vec<Resnet>, Option<Mat>)>,
-    middle: Middle,
-    norm_out: (usize, usize),
-    conv_out: Mat,
-    quant: Mat,
-}
-
 struct Decoder {
     post_quant: Mat,
     conv_in: Mat,
@@ -75,7 +64,6 @@ struct Decoder {
 
 /// The autoencoder's weights in a part's buffers.
 pub(crate) struct Vae {
-    encoder: Encoder,
     decoder: Decoder,
     /// The batch norm's means and spreads (√(var + ε)) over the latents'
     /// 128 patch channels.
@@ -169,36 +157,6 @@ impl Vae {
 
     fn from(s: &mut Weights) -> Result<Vae, String> {
         let mut blocks = Vec::new();
-        let mut cin = BLOCKS[0];
-        for (i, &c) in BLOCKS.iter().enumerate() {
-            let b = format!("encoder.down_blocks.{i}");
-            let resnets = (0..2)
-                .map(|j| {
-                    resnet(
-                        s,
-                        &format!("{b}.resnets.{j}"),
-                        if j == 0 { cin } else { c },
-                        c,
-                    )
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            let down = if i + 1 < BLOCKS.len() {
-                Some(s.conv(&format!("{b}.downsamplers.0.conv"), (c, c, 3))?)
-            } else {
-                None
-            };
-            blocks.push((resnets, down));
-            cin = c;
-        }
-        let encoder = Encoder {
-            conv_in: s.conv("encoder.conv_in", (3, BLOCKS[0], 3))?,
-            blocks,
-            middle: middle(s, "encoder.mid_block")?,
-            norm_out: norm(s, "encoder.conv_norm_out", MID)?,
-            conv_out: s.conv("encoder.conv_out", (MID, 2 * LATENT, 3))?,
-            quant: s.conv("quant_conv", (2 * LATENT, 2 * LATENT, 1))?,
-        };
-        let mut blocks = Vec::new();
         let mut cin = MID;
         for (i, &c) in BLOCKS.iter().rev().enumerate() {
             let b = format!("decoder.up_blocks.{i}");
@@ -235,11 +193,7 @@ impl Vae {
             .map(|v| (v + BN_EPS).sqrt())
             .collect();
         let bn = (s.values(&mean), s.values(&spread));
-        Ok(Vae {
-            encoder,
-            decoder,
-            bn,
-        })
+        Ok(Vae { decoder, bn })
     }
 }
 
@@ -429,74 +383,6 @@ impl Planner<'_> {
 }
 
 impl Vae {
-    /// The encoder over a picture of `h × w` (multiples of 16, its pixels'
-    /// channels 4: RGB in -1..1 and a zero) at `image`: its latent tokens
-    /// to `tokens` (`h/16 × w/16` of 128).
-    pub(crate) fn plan_encode(
-        &self,
-        p: &mut Plan,
-        s: Slots,
-        image: At,
-        (h, w): (usize, usize),
-        tokens: At,
-    ) {
-        let e = &self.encoder;
-        let [a, b, c, d, f] = s.large;
-        let mut pl = Planner { p, s };
-        let input = Map {
-            slot: image.slot,
-            h,
-            w,
-            c: 4,
-        };
-        assert_eq!(image.off, 0);
-        let mut x = pl.conv(
-            input,
-            &e.conv_in,
-            (3, 1, (1, 1), false),
-            a,
-            Tail::Store,
-            None,
-        );
-        // x lives in `a` through the blocks, `b` and `c` free.
-        for (resnets, down) in &e.blocks {
-            for r in resnets {
-                let y = pl.resnet(r, x, b, c);
-                if y.slot != x.slot {
-                    // The shortcut's slot holds it now: copied back keeps
-                    // `a` its home.
-                    x = pl.conv_copy(y, a);
-                } else {
-                    x = y;
-                }
-            }
-            if let Some(dw) = down {
-                let y = pl.conv(x, dw, (3, 2, (0, 1), false), b, Tail::Store, None);
-                x = pl.conv_copy(y, a);
-            }
-        }
-        pl.middle(&e.middle, x, [b, c, d, f]);
-        let stats = pl.stats(x, 0);
-        let n = pl.norm(stats, e.norm_out, x.c, true);
-        let moments = pl.conv(
-            x,
-            &e.conv_out,
-            (3, 1, (1, 1), false),
-            b,
-            Tail::Store,
-            Some(n),
-        );
-        let q = pl.conv(
-            moments,
-            &e.quant,
-            (1, 1, (0, 0), false),
-            c,
-            Tail::Store,
-            None,
-        );
-        pl.p.patchify((h / 16, w / 16, 2 * LATENT), q.at(), tokens, self.bn);
-    }
-
     /// The decoder over `h/16 × w/16` latent tokens at `tokens`: the
     /// picture (`h × w × 3`, in -1..1) to `image`.
     pub(crate) fn plan_decode(
@@ -554,14 +440,5 @@ impl Vae {
             Tail::Store,
             Some(n),
         );
-    }
-}
-
-impl Planner<'_> {
-    /// `x` copied to `slot`.
-    fn conv_copy(&mut self, x: Map, slot: u8) -> Map {
-        let y = self.map(slot, x.h, x.w, x.c);
-        self.p.copy(x.h * x.w, x.c, (x.at(), x.c), (y.at(), y.c));
-        y
     }
 }

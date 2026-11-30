@@ -465,77 +465,35 @@ fn loudness_files_are_pinned() {
 /// same.
 #[test]
 fn story_plan_files_are_pinned() {
-    use jodeldiplom::core::story::reading::{Cast, Category, Reading, World};
-    use jodeldiplom::core::story::{Character, Plan, Scene, Shot};
+    use jodeldiplom::core::story::{Plan, Scene};
     use jodeldiplom::work::story::{from_text, to_text, Kept, VERSION};
     let plan = Plan {
-        reading: Reading {
-            about: "Two friends leave a grey town by the sea.".into(),
-            category: Category::Story,
-            second: Some(Category::InnerWeather),
-            why: "People and a leaving.".into(),
-            who: vec!["the narrator packing her bags".into()],
-            places: vec!["the harbour".into()],
-            images: vec!["boats asleep in the rain".into()],
-            arc: "grey to open".into(),
-            cast: Cast::People,
-            world: World::Real,
-            overridden: String::new(),
-            people: vec!["the narrator packing her bags".into()],
-        },
-        characters: vec![Character {
-            name: "narrator".into(),
-            looks: "Woman, 20s, long dark hair, light olive skin, yellow raincoat".into(),
-        }],
-        scenes: vec![Scene {
-            first_line: 0,
-            last_line: 3,
-            from: 0.0,
-            to: 41.5,
-            same_as: None,
-            section: "verse 1".into(),
-            focal: "a stone quay with moored boats".into(),
-            size: "half the frame".into(),
-            motifs: vec!["coiled ropes".into(), "rain".into()],
-            shot: Shot::CloseUp,
-            characters: vec!["narrator".into()],
-            prompt: "Narrator on a rainy quay at dusk, boats in front, hills behind".into(),
-        }],
+        scenes: vec![
+            Scene {
+                first_line: 0,
+                prompt: "A rainy quay at dusk, boats moored in front, hills behind".into(),
+            },
+            Scene {
+                first_line: 4,
+                prompt: "Two friends on a ferry deck, the town shrinking behind".into(),
+            },
+        ],
     };
     let asked = "0123456789abcdef";
     // What made it is versioned apart: the sample says "x".
     let made = format!("\nmade story {VERSION}\n");
-    let text = to_text(
-        asked,
-        &Kept::Plan {
-            plan: Box::new(plan.clone()),
-            settled_short_at: None,
-        },
-    )
-    .replace(&made, "\nmade story x\n");
+    let text =
+        to_text(asked, &Kept::Plan(Box::new(plan.clone()))).replace(&made, "\nmade story x\n");
     let kept = pinned(&cache::STORY_PLAN, "txt", text.as_bytes());
     let kept = String::from_utf8(kept)
         .unwrap()
         .replace("\nmade story x\n", &made);
-    let planned = Some(Kept::Plan {
-        plan: Box::new(plan),
-        settled_short_at: None,
-    });
-    assert_eq!(from_text(&kept, asked), planned);
-    let none = to_text(
-        asked,
-        &Kept::NoStory("2 scenes: 15 to 30 were asked for".into()),
-    );
-    assert!(none.ends_with("\nnone 2 scenes: 15 to 30 were asked for\n"));
-    let short = Kept::Short {
-        context: 32_752,
-        why: "the thought did not end".into(),
-    };
-    let text = to_text(asked, &short);
-    assert!(text.ends_with("\nshort 32752 the thought did not end\n"));
-    assert_eq!(from_text(&text, asked), Some(short));
+    assert_eq!(from_text(&kept, asked), Some(Kept::Plan(Box::new(plan))));
+    let why = "the scenes: 3 tries failed, the last: no scenes";
+    let none = to_text(asked, &Kept::NoStory(why.into()));
+    assert!(none.ends_with(&format!("\nnone {why}\n")));
+    assert_eq!(from_text(&none, asked), Some(Kept::NoStory(why.into())));
 }
-
 /// A song's story scenes as the drawing step leaves them, and the parts
 /// derived from a picture: pinned, read back the same. Scenes of version 2,
 /// which kept the song's look over them, are not read (described again).

@@ -16,9 +16,10 @@
 //!   where), heard from the voice, their words being timed, timed (the
 //!   first lines, with their words' times, for a preview);
 //! - the song's story ([`Heard::Story`], from [`crate::work::story`]): its
-//!   plan begun and written as a language model writes it, its pictures'
-//!   prompts read, each picture begun and each scene as the image model
-//!   draws it, then its scenes taken apart; or why it was not made now.
+//!   plan begun and each try of its two steps as a language model answers
+//!   it, its pictures' prompts read, each picture begun and each scene as
+//!   the image model draws it, then its scenes taken apart; or why it was
+//!   not made now.
 //!
 //! Each result found is counted ([`Prep::found`]), so a sound can follow
 //! it ([`crate::sfx`]). The step a job is at ([`step_of`]) is what every
@@ -53,10 +54,9 @@ pub const HOLD_MS: u64 = 3_000;
 pub const PREVIEW_LINES: usize = 2;
 /// The most of a story kept, in bytes (its oldest words go first).
 pub const STORY_CHARS: usize = 4_000;
-/// The width of a scene's or portrait's picture as it is told
-/// ([`Story::Scene`], [`Story::Portrait`]: the whole picture made smaller,
-/// its shape kept), in pixels: what the preparation view shows it at, a
-/// tile of the cover.
+/// The width of a scene's picture as it is told ([`Story::Scene`]: the
+/// whole picture made smaller, its shape kept), in pixels: what the
+/// preparation view shows it at, a tile of the cover.
 pub const SCENE_WIDTH: u32 = 256;
 
 /// The stems separated so far ([`Heard::Separating`]).
@@ -250,19 +250,10 @@ pub enum Words {
     Timed(Arc<Preview>),
 }
 
-/// A picture of a story begun by the image model ([`Story::Drawing`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Picture {
-    /// A character's portrait: which (from 1), of how many.
-    Portrait(usize, usize),
-    /// A scene: which (from 1), of how many.
-    Scene(usize, usize),
-}
-
 /// The song's story ([`Heard::Story`]) as its jobs tell it
 /// (`crate::work::story`): its plan begun, the language model's thought
-/// before it, then the plan written and told as it is, its pictures'
-/// prompts read, each picture begun
+/// before each answer, how each try ended and the prompts once written,
+/// its pictures' prompts read, each scene's picture begun
 /// and each scene told as it lands (each a result found:
 /// [`Found::Scene`]), its scenes taken apart (kept as [`StoryPrep`]; how it
 /// ends is a fact, [`crate::core::StoryFact`]). The queue's captions and
@@ -271,30 +262,20 @@ pub enum Picture {
 pub enum Story {
     /// Its plan begun by the language model.
     Planning,
-    /// The model thinking before it writes the plan.
+    /// The model thinking before an answer.
     Thinking,
-    /// The next words of the story, as the model writes them.
+    /// The next words told of the plan: how a try ended, the prompts.
     Words(String),
     /// Its pictures' prompts being read by the image model's text encoder.
     Reading,
-    /// A picture begun.
-    Drawing(Picture),
+    /// A scene's picture begun: which (from 1), of how many.
+    Drawing(usize, usize),
     /// A scene drawn: which, of how many, and its picture ([`SCENE_WIDTH`]
     /// across, its shape kept).
     Scene {
         /// Which scene, from 0.
         index: usize,
         /// How many scenes the story has.
-        of: usize,
-        /// Its picture.
-        picture: Arc<image::RgbaImage>,
-    },
-    /// A character's portrait drawn: which, of how many, and its picture
-    /// ([`SCENE_WIDTH`] across, its shape kept).
-    Portrait {
-        /// Which character, from 0.
-        index: usize,
-        /// How many characters the story has.
         of: usize,
         /// Its picture.
         picture: Arc<image::RgbaImage>,
@@ -310,9 +291,8 @@ impl fmt::Debug for Story {
             Story::Thinking => write!(f, "Thinking"),
             Story::Words(words) => write!(f, "Words({words:?})"),
             Story::Reading => write!(f, "Reading"),
-            Story::Drawing(picture) => write!(f, "Drawing({picture:?})"),
+            Story::Drawing(n, of) => write!(f, "Drawing({n} of {of})"),
             Story::Scene { index, of, .. } => write!(f, "Scene({index} of {of})"),
-            Story::Portrait { index, of, .. } => write!(f, "Portrait({index} of {of})"),
             Story::Cutting => write!(f, "Cutting"),
         }
     }
@@ -332,21 +312,9 @@ impl PartialEq for Story {
                     of: n,
                     picture: q,
                 },
-            )
-            | (
-                Story::Portrait {
-                    index: a,
-                    of: m,
-                    picture: p,
-                },
-                Story::Portrait {
-                    index: b,
-                    of: n,
-                    picture: q,
-                },
             ) => a == b && m == n && Arc::ptr_eq(p, q),
             (Story::Words(a), Story::Words(b)) => a == b,
-            (Story::Drawing(a), Story::Drawing(b)) => a == b,
+            (Story::Drawing(a, m), Story::Drawing(b, n)) => a == b && m == n,
             (Story::Planning, Story::Planning)
             | (Story::Thinking, Story::Thinking)
             | (Story::Reading, Story::Reading)
@@ -356,7 +324,7 @@ impl PartialEq for Story {
     }
 }
 
-/// A scene or a character's portrait of the story as drawn.
+/// A scene of the story as drawn.
 #[derive(Clone, Debug)]
 pub struct Scene {
     /// Which, from 0.
@@ -369,9 +337,9 @@ pub struct Scene {
 
 /// What a song's story told of itself so far, its plan's: the step under
 /// way last told (planning, thinking, reading, drawing, cutting; the plan's
-/// words planning again after the thought), its words as
-/// written, its scenes drawn, in order, and how many it has (once one is
-/// drawn). A plan begun anew starts it afresh.
+/// words planning again after a thought), its words as told, its scenes
+/// drawn, in order, and how many it has (once one is drawn). A plan begun
+/// anew starts it afresh.
 #[derive(Clone, Debug, Default)]
 pub struct StoryPrep {
     /// The step under way last told.
@@ -382,16 +350,12 @@ pub struct StoryPrep {
     pub scenes: Vec<Scene>,
     /// How many scenes it has.
     pub of: usize,
-    /// The characters' portraits drawn so far.
-    pub portraits: Vec<Scene>,
-    /// How many characters it has.
-    pub characters: usize,
 }
 
 impl StoryPrep {
-    /// Whether anything of it is told: words, a portrait or a scene.
+    /// Whether anything of it is told: words or a scene.
     pub fn told(&self) -> bool {
-        !self.text.is_empty() || !self.scenes.is_empty() || !self.portraits.is_empty()
+        !self.text.is_empty() || !self.scenes.is_empty()
     }
 
     /// `story` told of at `now`; a scene drawn found (which, of how many).
@@ -405,10 +369,10 @@ impl StoryPrep {
             }
             Story::Thinking => self.step = Some(Step::Thinking),
             Story::Reading => self.step = Some(Step::Reading),
-            Story::Drawing(picture) => self.step = Some(Step::Drawing(*picture)),
+            Story::Drawing(n, of) => self.step = Some(Step::Drawing(*n, *of)),
             Story::Cutting => self.step = Some(Step::Cutting),
             Story::Words(words) => {
-                // Words come only while it is planned: after the thought,
+                // Words come only while it is planned: after a thought,
                 // planning again.
                 self.step = Some(Step::Planning);
                 self.text.push_str(words);
@@ -419,16 +383,6 @@ impl StoryPrep {
                         .unwrap_or(self.text.len());
                     self.text.drain(..at);
                 }
-            }
-            Story::Portrait { index, of, picture } => {
-                self.portraits.retain(|s| s.index != *index);
-                self.portraits.push(Scene {
-                    index: *index,
-                    picture: Arc::clone(picture),
-                    at: now,
-                });
-                self.portraits.sort_by_key(|s| s.index);
-                self.characters = *of;
             }
             Story::Scene { index, of, picture } => {
                 self.scenes.retain(|s| s.index != *index);
@@ -779,12 +733,12 @@ pub enum Step {
     Timing,
     /// Planning the story (the language model writing it).
     Planning,
-    /// The language model thinking before it writes the story's plan.
+    /// The language model thinking before an answer of the story's plan.
     Thinking,
     /// Reading the story's pictures' prompts.
     Reading,
-    /// Drawing a picture of the story.
-    Drawing(Picture),
+    /// Drawing a scene's picture: which (from 1), of how many.
+    Drawing(usize, usize),
     /// Taking the story's scenes apart.
     Cutting,
 }
@@ -802,8 +756,7 @@ impl Step {
             Step::Planning => "planning the story…".into(),
             Step::Thinking => "thinking…".into(),
             Step::Reading => "reading the scenes' prompts…".into(),
-            Step::Drawing(Picture::Portrait(n, of)) => format!("drawing character {n} of {of}…"),
-            Step::Drawing(Picture::Scene(n, of)) => format!("drawing scene {n} of {of}…"),
+            Step::Drawing(n, of) => format!("drawing scene {n} of {of}…"),
             Step::Cutting => "giving the scenes depth…".into(),
         }
     }
@@ -866,7 +819,7 @@ mod tests {
     /// nothing.
     #[test]
     fn a_story_s_stand_says_itself_once() {
-        let drawing = StoryStand::Making(Step::Drawing(Picture::Scene(4, 23)));
+        let drawing = StoryStand::Making(Step::Drawing(4, 23));
         assert_eq!(drawing.status().as_deref(), Some("drawing scene 4 of 23…"));
         assert_eq!(drawing.line(), "Drawing scene 4 of 23…");
         let none = StoryStand::Waiting { drawn: 0, of: 0 };
@@ -910,12 +863,12 @@ mod tests {
             Some(Step::Planning),
             "writing after the thought"
         );
-        let drawing = Story::Drawing(Picture::Scene(1, 3));
+        let drawing = Story::Drawing(1, 3);
         heard(&mut state, &path, &Heard::Story(drawing));
         heard(&mut state, &path, &scene(0));
         let story = &state.prep.song(&path).unwrap().story;
         assert!(story.told() && story.of == 3);
-        assert_eq!(story.step, Some(Step::Drawing(Picture::Scene(1, 3))));
+        assert_eq!(story.step, Some(Step::Drawing(1, 3)));
         heard(&mut state, &path, &Heard::Story(Story::Planning));
         let story = &state.prep.song(&path).unwrap().story;
         assert!(!story.told() && story.of == 0);

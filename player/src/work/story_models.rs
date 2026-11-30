@@ -1,7 +1,7 @@
 //! Karaoke story mode's models: where setup ([`crate::setup`]) puts them
 //! in the store, where they come from (each repository at a fixed
 //! revision, the house style from a release of Jodeldiplom's) and their
-//! files' lengths and SHA-256s. All five models are Apache-2.0; the house
+//! files' lengths and SHA-256s. All four models are Apache-2.0; the house
 //! style is Jodeldiplom's own.
 //!
 //! In the store (`models` in the data folder), under `story/`, each model
@@ -10,7 +10,6 @@
 //!
 //! ```text
 //! story/gemma-4-E4B-it-Q4_K_M.gguf            the language model
-//! story/mmproj-BF16.gguf                       its vision tower (the cover)
 //! story/flux2-klein-4b-fp8/                    the image model (its transformer)
 //!     flux-2-klein-4b-fp8.safetensors
 //! story/felt-flux2-klein-4b.safetensors        its house style (a LoRA)
@@ -38,6 +37,12 @@
 
 use std::path::PathBuf;
 
+/// The files of the story's models that an earlier player got and this
+/// one no longer reads (Gemma 4 E4B's vision tower, which looked at the
+/// songs' covers): setup removes them from the store
+/// ([`crate::setup`]'s `forget_retired`).
+pub const RETIRED: &[&str] = &["story/mmproj-BF16.gguf"];
+
 /// The language model: Gemma 4 E4B-it by Google DeepMind (Apache-2.0),
 /// quantised by Unsloth to Q4_K_M (`unsloth/gemma-4-E4B-it-GGUF`), as
 /// published.
@@ -49,18 +54,6 @@ pub const LANGUAGE_BYTES: u64 = 4_977_171_584;
 /// Its SHA-256.
 pub const LANGUAGE_SHA256: &str =
     "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87";
-
-/// The language model's vision tower, as llama.cpp's projector file of
-/// it (Unsloth's, beside the language model in the same repository, at
-/// the same revision; it holds the audio tower too, which is not read):
-/// it sees a song's cover for the look of the story's pictures.
-pub const VISION_FILE: &str = "story/mmproj-BF16.gguf";
-/// Where it is downloaded from, at a fixed revision.
-pub const VISION_URL: &str = "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/mmproj-BF16.gguf";
-/// Its length in bytes.
-pub const VISION_BYTES: u64 = 991_552_320;
-/// Its SHA-256.
-pub const VISION_SHA256: &str = "ee01cba03fd9c71ea2ea722225d24a84f72e7197714367e550ef705ef8851bc6";
 
 /// The image model's folder: FLUX.2 [klein] 4B's transformer at 8 bits,
 /// Black Forest Labs' own FP8 release (`black-forest-labs/FLUX.2-klein-4b-fp8`,
@@ -168,8 +161,8 @@ pub(crate) const ENCODER_FILES: [(&str, u64, &str); 7] = [
 ];
 
 /// Karaoke story mode's models where setup found them
-/// ([`crate::setup::Found`]): the language model's file, its vision
-/// tower's, each image model's folder (its files at the paths in this
+/// ([`crate::setup::Found`]): the language model's file, each image
+/// model's folder (its files at the paths in this
 /// module's layout) and the house style's file. Read
 /// a file through [`crate::store::mover::locate`]: while the data folder
 /// moves, one not yet moved is read where it was.
@@ -177,8 +170,6 @@ pub(crate) const ENCODER_FILES: [(&str, u64, &str); 7] = [
 pub struct StoryModels {
     /// The language model's file ([`LANGUAGE_FILE`]).
     pub language: PathBuf,
-    /// Its vision tower's ([`VISION_FILE`]).
-    pub vision: PathBuf,
     /// The image model's folder ([`TRANSFORMER_DIR`]).
     pub transformer: PathBuf,
     /// Its house style's file ([`STYLE_FILE`]).

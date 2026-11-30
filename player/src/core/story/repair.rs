@@ -1,10 +1,10 @@
-//! JSON read forgivingly ([`json`], [`any`]): a small model's answer,
-//! slightly broken, read for everything whole in it, each slip mended and
-//! said.
+//! JSON read forgivingly ([`json`]): a small model's answer with slips of
+//! its syntax, each slip mended and said; an answer cut off is not read at
+//! all ([`Unreadable::CutOff`]).
 //!
 //! - It starts at the answer's first `{` (a model may fence it, or say
-//!   something first; [`any`]: or its first `[`, where that comes first)
-//!   and ends with that value (anything after it is left).
+//!   something first) and ends with that value (anything after it is
+//!   left).
 //! - A trailing comma, or a comma too many, is passed over; a comma
 //!   missing between two values is taken as there.
 //! - A quote inside a string that does not end it (what follows it is no
@@ -14,11 +14,8 @@
 //!   inside a string stays.
 //! - A key or a value written without quotes is taken as a string; a
 //!   bracket that closes the wrong container closes the one open.
-//! - An answer cut off (its end before its brackets close) keeps all that
-//!   is whole: every container open closed, a string or a number cut off
-//!   left out, and an object in a list cut off left out whole (a scene
-//!   half written is no scene); an object a field is cut off keeps its
-//!   fields written whole.
+//! - An answer whose end comes before its value's (a bracket, a string, a
+//!   number or a word left open) is cut off: nothing of it is taken.
 //! - A field written twice keeps its first value.
 //! - A container nested deeper than [`MOST_DEPTH`] is left out whole (as
 //!   null), read past without going into it: a model caught in a loop of
@@ -26,91 +23,35 @@
 
 use serde_json::{Map, Number, Value};
 
-/// The deepest a container is read (a plan's answer is 4 deep).
+/// The deepest a container is read (the story's answers are 3 deep).
 pub const MOST_DEPTH: usize = 32;
 
+/// Why a text has no object to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unreadable {
+    /// It has no `{`.
+    NoObject,
+    /// It ends before its object does.
+    CutOff,
+}
+
 /// The object `text` holds from its first `{`, read forgivingly (see the
-/// module's doc), each mending said in `notes`; none where it has no `{`.
-pub fn json(text: &str, notes: &mut Vec<String>) -> Option<Value> {
-    read_from(text, text.find('{')?, notes)
-}
-
-/// The object or list `text` holds from its first `{` or `[` (whichever
-/// comes first), read as [`json`] reads; none where it has neither.
-pub fn any(text: &str, notes: &mut Vec<String>) -> Option<Value> {
-    let at = [text.find('{'), text.find('[')]
-        .into_iter()
-        .flatten()
-        .min()?;
-    read_from(text, at, notes)
-}
-
-/// The value of `text` from its byte `at`, read forgivingly.
-fn read_from(text: &str, at: usize, notes: &mut Vec<String>) -> Option<Value> {
+/// module's doc), each mending said in `notes`; why there is none.
+pub fn json(text: &str, notes: &mut Vec<String>) -> Result<Value, Unreadable> {
+    let at = text.find('{').ok_or(Unreadable::NoObject)?;
     let mut reader = Reader {
         chars: text[at..].chars().collect(),
         at: 0,
         depth: 0,
         notes: Vec::new(),
     };
-    let value = match reader.value() {
-        Ok(value) => value,
-        Err(Cut(part)) => part.unwrap_or(Value::Null),
-    };
+    let value = reader.value().map_err(|CutOff| Unreadable::CutOff)?;
     notes.append(&mut reader.notes);
-    Some(value)
+    Ok(value)
 }
 
-/// `value` as text: a string trimmed, a number or a truth as written;
-/// none for anything else (or nothing).
-pub fn text(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::String(s) => Some(s.trim().to_owned()),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Bool(b) => Some(b.to_string()),
-        _ => None,
-    }
-}
-
-/// `value` as a number: a number, or a string that reads as one.
-pub fn number(value: Option<&Value>) -> Option<f64> {
-    match value? {
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => s.trim().parse().ok(),
-        _ => None,
-    }
-}
-
-/// `value` as a yes or a no: a truth; a string that says one ("true",
-/// "yes", "y", "1"; "false", "no", "n", "0"); the number 1 or 0; none
-/// where it says neither.
-pub fn yes(value: Option<&Value>) -> Option<bool> {
-    match value? {
-        Value::Bool(b) => Some(*b),
-        Value::String(s) => match s.trim().to_lowercase().as_str() {
-            "true" | "yes" | "y" | "1" => Some(true),
-            "false" | "no" | "n" | "0" => Some(false),
-            _ => None,
-        },
-        other => number(Some(other))
-            .filter(|n| *n == 1.0 || *n == 0.0)
-            .map(|n| n == 1.0),
-    }
-}
-/// `value` as a list: a list's items, one value alone as a list of it,
-/// nothing as none.
-pub fn list(value: Option<&Value>) -> Vec<Value> {
-    match value {
-        Some(Value::Array(items)) => items.clone(),
-        None | Some(Value::Null) => Vec::new(),
-        Some(one) => vec![one.clone()],
-    }
-}
-
-/// The text ended before a value did: what of it is whole, where that is
-/// kept (a container's whole parts), none where nothing is (a string or a
-/// number cut off, or an object in a list).
-struct Cut(Option<Value>);
+/// The text ended before a value did.
+struct CutOff;
 
 /// The answer's characters, where the reader is, how deep in containers,
 /// and what it mended.
@@ -151,10 +92,10 @@ impl Reader {
     }
 
     /// A value from here.
-    fn value(&mut self) -> Result<Value, Cut> {
+    fn value(&mut self) -> Result<Value, CutOff> {
         self.skip_space();
         match self.peek() {
-            None => Err(Cut(None)),
+            None => Err(CutOff),
             Some('{' | '[') if self.depth >= MOST_DEPTH => self.too_deep(),
             Some(c @ ('{' | '[')) => {
                 self.depth += 1;
@@ -175,7 +116,7 @@ impl Reader {
     /// A container from its opening bracket, nested too deep: read past
     /// (to its closing bracket, strings stepped over) without going into
     /// it, and taken as null.
-    fn too_deep(&mut self) -> Result<Value, Cut> {
+    fn too_deep(&mut self) -> Result<Value, CutOff> {
         self.note("containers nested too deep: left out");
         let mut open = 0usize;
         let mut in_string = false;
@@ -194,20 +135,17 @@ impl Reader {
                 _ => {}
             }
         }
-        Err(Cut(None))
+        Err(CutOff)
     }
 
     /// An object from its `{`.
-    fn object(&mut self) -> Result<Value, Cut> {
+    fn object(&mut self) -> Result<Value, CutOff> {
         self.at += 1;
         let mut map = Map::new();
         loop {
             self.skip_space();
             match self.peek() {
-                None => {
-                    self.note("its end cut off");
-                    return Err(Cut(Some(Value::Object(map))));
-                }
+                None => return Err(CutOff),
                 Some('}') => {
                     self.at += 1;
                     return Ok(Value::Object(map));
@@ -224,29 +162,14 @@ impl Reader {
                 }
                 Some(_) => {}
             }
-            let key = match self.key() {
-                Ok(key) => key,
-                Err(_) => {
-                    self.note("its end cut off");
-                    return Err(Cut(Some(Value::Object(map))));
-                }
-            };
+            let key = self.key()?;
             self.skip_space();
             if self.peek() == Some(':') {
                 self.at += 1;
             } else {
                 self.note("a colon missing");
             }
-            let value = match self.value() {
-                Ok(value) => value,
-                Err(Cut(part)) => {
-                    self.note("its end cut off");
-                    if let Some(part) = part {
-                        map.entry(key).or_insert(part);
-                    }
-                    return Err(Cut(Some(Value::Object(map))));
-                }
-            };
+            let value = self.value()?;
             if map.contains_key(&key) {
                 self.note(&format!("the field {key:?} twice (the first kept)"));
             } else {
@@ -257,16 +180,13 @@ impl Reader {
     }
 
     /// A list from its `[`.
-    fn array(&mut self) -> Result<Value, Cut> {
+    fn array(&mut self) -> Result<Value, CutOff> {
         self.at += 1;
         let mut items = Vec::new();
         loop {
             self.skip_space();
             match self.peek() {
-                None => {
-                    self.note("its end cut off");
-                    return Err(Cut(Some(Value::Array(items))));
-                }
+                None => return Err(CutOff),
                 Some(']') => {
                     self.at += 1;
                     return Ok(Value::Array(items));
@@ -283,18 +203,7 @@ impl Reader {
                 }
                 Some(_) => {}
             }
-            let object = self.peek() == Some('{');
-            match self.value() {
-                Ok(value) => items.push(value),
-                Err(Cut(part)) => {
-                    self.note("its end cut off");
-                    // An object in a list cut off is left out whole.
-                    if let Some(part) = part.filter(|_| !object) {
-                        items.push(part);
-                    }
-                    return Err(Cut(Some(Value::Array(items))));
-                }
-            }
+            items.push(self.value()?);
             self.after_item(']');
         }
     }
@@ -319,7 +228,7 @@ impl Reader {
     }
 
     /// A key: a string, or a word up to its colon.
-    fn key(&mut self) -> Result<String, Cut> {
+    fn key(&mut self) -> Result<String, CutOff> {
         if self.peek() == Some('"') {
             return self.string();
         }
@@ -332,7 +241,7 @@ impl Reader {
             self.at += 1;
         }
         if self.peek().is_none() {
-            return Err(Cut(None));
+            return Err(CutOff);
         }
         Ok(self.chars[start..self.at]
             .iter()
@@ -342,12 +251,12 @@ impl Reader {
     }
 
     /// A string from its opening quote.
-    fn string(&mut self) -> Result<String, Cut> {
+    fn string(&mut self) -> Result<String, CutOff> {
         self.at += 1;
         let mut s = String::new();
         loop {
             let Some(c) = self.peek() else {
-                return Err(Cut(None));
+                return Err(CutOff);
             };
             self.at += 1;
             match c {
@@ -358,7 +267,7 @@ impl Reader {
                 }
                 '\\' => {
                     let Some(e) = self.peek() else {
-                        return Err(Cut(None));
+                        return Err(CutOff);
                     };
                     self.at += 1;
                     match e {
@@ -429,10 +338,10 @@ impl Reader {
 
     /// The character of a `\u` escape's four hexadecimal figures (and its
     /// pair's, for half of one); U+FFFD for one that stands for none.
-    fn unicode(&mut self) -> Result<char, Cut> {
-        let hex = |r: &mut Reader| -> Result<Option<u32>, Cut> {
+    fn unicode(&mut self) -> Result<char, CutOff> {
+        let hex = |r: &mut Reader| -> Result<Option<u32>, CutOff> {
             if r.at + 4 > r.chars.len() {
-                return Err(Cut(None));
+                return Err(CutOff);
             }
             let digits: String = r.chars[r.at..r.at + 4].iter().collect();
             let value = u32::from_str_radix(&digits, 16).ok();
@@ -461,7 +370,7 @@ impl Reader {
 
     /// A number: its characters read whole (one that reads as none is
     /// `null`).
-    fn number(&mut self) -> Result<Value, Cut> {
+    fn number(&mut self) -> Result<Value, CutOff> {
         let start = self.at;
         while self
             .peek()
@@ -470,7 +379,7 @@ impl Reader {
             self.at += 1;
         }
         if self.peek().is_none() {
-            return Err(Cut(None));
+            return Err(CutOff);
         }
         let text: String = self.chars[start..self.at].iter().collect();
         let text = text.strip_prefix('+').unwrap_or(&text);
@@ -488,13 +397,13 @@ impl Reader {
 
     /// A word without quotes: `true`, `false`, `null` (in any case,
     /// `None` too), else a string up to the next comma or bracket.
-    fn bare(&mut self) -> Result<Value, Cut> {
+    fn bare(&mut self) -> Result<Value, CutOff> {
         let start = self.at;
         while self.peek().is_some_and(|c| !",}]\n".contains(c)) {
             self.at += 1;
         }
         if self.peek().is_none() {
-            return Err(Cut(None));
+            return Err(CutOff);
         }
         let word: String = self.chars[start..self.at].iter().collect();
         let word = word.trim();
@@ -532,7 +441,10 @@ mod tests {
         let (got, notes) = read(&format!("```json\n{text}\n```\nthat's all {{"));
         assert_eq!(got, want);
         assert!(notes.is_empty(), "{notes:?}");
-        assert!(json("no object", &mut Vec::new()).is_none());
+        assert_eq!(
+            json("no object", &mut Vec::new()),
+            Err(Unreadable::NoObject)
+        );
     }
 
     /// Each slip a small model makes, mended and said.
@@ -616,8 +528,7 @@ line two"}"#,
     }
 
     /// Containers nested past the most are left out whole, read past
-    /// without going into them, closed or cut off; a list read from its
-    /// bracket where that comes first.
+    /// without going into them, closed or cut off.
     #[test]
     fn containers_nested_too_deep_are_left_out() {
         for (open, close) in [("[", "]"), ("{\"a\": ", "}")] {
@@ -634,36 +545,28 @@ line two"}"#,
                 "{notes:?}"
             );
             let cut = format!("{{\"y\": 2, \"x\": {}", open.repeat(100_000));
-            let (got, _) = read(&cut);
-            assert!(got["y"] == json!(2) && depth(&got) <= MOST_DEPTH);
+            assert_eq!(json(&cut, &mut Vec::new()), Err(Unreadable::CutOff));
         }
-        let mut notes = Vec::new();
-        assert_eq!(
-            any("[1, {\"a\": 2}]", &mut notes),
-            Some(json!([1, {"a": 2}]))
-        );
-        assert_eq!(any("so {\"a\": [1]}", &mut notes), Some(json!({"a": [1]})));
     }
 
-    /// An answer cut off keeps everything whole: the scenes written whole
-    /// (the one cut off left out), the fields of an object cut off written
-    /// whole, nothing of a string or a number cut off.
+    /// An answer cut off anywhere (in a list, a field, a string, a number,
+    /// a word, a key) is not read at all: nothing of it is taken.
     #[test]
-    fn an_answer_cut_off_keeps_all_that_is_whole() {
-        let text = r#"{"story": "s", "scenes": [{"first_line": 0, "prompt": "a"}, {"first_line": 4, "prompt": "b"}, {"first_line": 9, "pro"#;
-        let (got, notes) = read(text);
-        assert_eq!(
-            got,
-            json!({"story": "s", "scenes": [{"first_line": 0, "prompt": "a"}, {"first_line": 4, "prompt": "b"}]})
-        );
-        assert!(notes.iter().any(|n| n.contains("its end cut off")));
-        let (got, _) = read(r#"{"art": {"genre": "folk", "era": "9"#);
-        assert_eq!(got, json!({"art": {"genre": "folk"}}));
-        let (got, _) = read(r#"{"a": 12"#);
-        assert_eq!(got, json!({}));
-        let (got, _) = read(r#"{"motifs": ["rain", "boats", "li"#);
-        assert_eq!(got, json!({"motifs": ["rain", "boats"]}));
-        let (got, _) = read("{");
-        assert_eq!(got, json!({}));
+    fn an_answer_cut_off_is_not_read() {
+        for text in [
+            r#"{"scenes": [{"first_line": 0}, {"first_line": 4}, {"first_li"#,
+            r#"{"a": {"b": "c", "d": "9"#,
+            r#"{"a": 12"#,
+            r#"{"motifs": ["rain", "boats", "li"#,
+            r#"{"a": tru"#,
+            r#"{"a": "x\u00"#,
+            "{",
+        ] {
+            assert_eq!(
+                json(text, &mut Vec::new()),
+                Err(Unreadable::CutOff),
+                "{text}"
+            );
+        }
     }
 }

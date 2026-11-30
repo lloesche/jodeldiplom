@@ -470,7 +470,6 @@ fn plan(w: &Named) -> (Plan, usize, usize) {
         stride,
         pad,
         up: 1,
-        clamp: None,
     };
     p.conv(ii, &shallow(4, 0), fin, ADD);
     let f512 = Img::new(m1, 1, 512, 512, D);

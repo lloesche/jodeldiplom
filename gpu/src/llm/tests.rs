@@ -447,8 +447,11 @@ fn a_row_through_a_matrix(rig: &Rig, (n, k): (usize, usize)) {
     let x = noise.values(k, 2.0);
     for (kind, q8) in kinds_and_paths() {
         let (wq, m, held) = matrix(&mut noise, kind, (n, k), at);
-        let qs = k;
-        let (ints, xs) = written(&x, q8, qs);
+        // The rows after the decoder's state (its sampling words zero:
+        // the head takes the likeliest).
+        let (ints, xs) = written(&x, q8, k);
+        let ints = [vec![0; TOKENS], ints].concat();
+        let qs = TOKENS + k;
         let products: Vec<f32> = (0..n)
             .map(|r| (0..k).map(|c| held[r * k + c] * xs[c]).sum())
             .collect();
@@ -475,7 +478,9 @@ fn a_row_through_a_matrix(rig: &Rig, (n, k): (usize, usize)) {
             };
             let got = rig.run(
                 kernel,
-                &[1, n, k, 0, k, m.at, 0, n, 0, flags, qs, best, NONE, NONE],
+                &[
+                    1, n, k, TOKENS, k, m.at, 0, n, 0, flags, qs, best, NONE, NONE,
+                ],
                 [(n / 16) as u32, 1, 1],
                 &data,
             );
@@ -489,6 +494,130 @@ fn a_row_through_a_matrix(rig: &Rig, (n, k): (usize, usize)) {
                 }
             }
         }
+    }
+}
+
+/// The head's hash of a token's noise, as `sampled` in `matmul.wgsl` makes
+/// it: of the seed, the position and the token.
+fn noise_hash(seed: u32, pos: u32, row: u32) -> u32 {
+    let mut h = seed ^ pos.wrapping_mul(0x9E37_79B9) ^ row.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7FEB_352D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846C_A68B);
+    h ^ (h >> 16)
+}
+
+/// The head sampled (the decoder's sampling words set): a seed whose hash
+/// puts a token's uniform at its very top or bottom still gives finite
+/// scores, and over many seeds each token is drawn about as often as the
+/// softmax of its capped logit over the temperature says (a small head of
+/// 32 tokens, on the q8 path and the plain one).
+#[test]
+fn a_sampled_head_draws_as_the_softmax_says_and_stays_finite() {
+    let rig = &rigs()[0];
+    let (n, k) = (32, 768);
+    let kind = Kind::Q6K;
+    let mut noise = Noise(7);
+    let x = noise.values(k, 0.5);
+    let (wq, m, held) = matrix(&mut noise, kind, (n, k), 6);
+    let (temperature, pos) = (0.7f32, 5u32);
+    let draw = |q8: bool, seed: u32| -> (u32, Vec<f32>) {
+        let (ints, _) = written(&x, q8, k);
+        let mut state = vec![0u32; TOKENS];
+        state[0] = pos;
+        state[1] = seed;
+        state[2] = (1.0 / temperature).to_bits();
+        let ints = [state, ints].concat();
+        let best = ints.len();
+        let data = Data {
+            dst: vec![0.0; n],
+            wq: wq.clone(),
+            ints: [ints, vec![0; 2 * n / 16]].concat(),
+            ..Data::default()
+        };
+        let kernel = if q8 {
+            Kernel::GemvQ8(kind)
+        } else {
+            Kernel::GemvF32(kind)
+        };
+        let numbers = [
+            1,
+            n,
+            k,
+            TOKENS,
+            k,
+            m.at,
+            0,
+            n,
+            0,
+            128,
+            TOKENS + k,
+            best,
+            NONE,
+            NONE,
+        ];
+        let got = rig.run(kernel, &numbers, [(n / 16) as u32, 1, 1], &data);
+        let groups = (0..n / 16).map(|g| {
+            let v = f32::from_bits(got.ints[best + 2 * g]);
+            (v, got.ints[best + 2 * g + 1])
+        });
+        let scores: Vec<f32> = groups.clone().map(|(v, _)| v).collect();
+        let (_, token) = groups.fold((f32::MIN, 0), |b, g| if g.0 > b.0 { g } else { b });
+        (token, scores)
+    };
+    // Seeds whose hash puts one of the tokens at either end of the uniform.
+    let end = |top: bool| {
+        (0u32..).find(|&s| {
+            (0..n as u32).any(|r| {
+                let k = noise_hash(s, pos, r) >> 9;
+                if top {
+                    k == (1 << 23) - 1
+                } else {
+                    k == 0
+                }
+            })
+        })
+    };
+    for q8 in [true, false] {
+        for seed in [end(true).unwrap(), end(false).unwrap()] {
+            let (_, scores) = draw(q8, seed);
+            assert!(
+                scores.iter().all(|s| s.is_finite()),
+                "seed {seed}: {scores:?}"
+            );
+        }
+        // The capped logits, as the head writes them.
+        let (_, xs) = written(&x, q8, k);
+        let logits: Vec<f64> = (0..n)
+            .map(|r| (0..k).map(|c| held[r * k + c] * xs[c]).sum::<f32>())
+            .map(|v| f64::from((v / 30.0).tanh() * 30.0))
+            .collect();
+        let most = logits.iter().cloned().fold(f64::MIN, f64::max);
+        let weights: Vec<f64> = (logits.iter())
+            .map(|&l| ((l - most) / f64::from(temperature)).exp())
+            .collect();
+        let total: f64 = weights.iter().sum();
+        let draws = 600;
+        let mut counts = vec![0usize; n];
+        for seed in 0..draws {
+            counts[draw(q8, seed * 7919 + 1).0 as usize] += 1;
+        }
+        // Half the summed differences of the shares: the distance between
+        // the two distributions, small for 600 draws.
+        let apart: f64 = (counts.iter().zip(&weights))
+            .map(|(&c, w)| (c as f64 / f64::from(draws) - w / total).abs())
+            .sum::<f64>()
+            / 2.0;
+        let likeliest = (0..n)
+            .max_by(|&a, &b| weights[a].total_cmp(&weights[b]))
+            .unwrap();
+        eprintln!(
+            "q8 {q8}: distance {apart:.3}, the likeliest {:.3} drawn {:.3}",
+            weights[likeliest] / total,
+            counts[likeliest] as f64 / f64::from(draws)
+        );
+        assert!(apart < 0.12, "q8 {q8}: {apart}");
     }
 }
 
@@ -724,39 +853,6 @@ fn embeddings_and_per_layer_inputs_are_the_references() {
             .collect();
         assert!(off(&got.dst, &want) < 1e-6, "{kind:?}");
     }
-    // A picture's soft token at position 2: that row is it as it is, the
-    // row before it its token's.
-    let (wq, m, table) = matrix(&mut noise, Kind::Q4K, (vocab, width), at);
-    let picture = noise.values(width, 2.0);
-    let data = Data {
-        src: picture.clone(),
-        dst: vec![0.0; 2 * width],
-        wq,
-        ints: ints.clone(),
-        ..Data::default()
-    };
-    let got = rig.run(
-        Kernel::Embed,
-        &[
-            2,
-            0,
-            1,
-            m.at,
-            3.0f32.to_bits() as usize,
-            width,
-            Kind::Q4K.id() as usize,
-            2,
-            1,
-        ],
-        crate::engine::spread(2 * width),
-        &data,
-    );
-    let mut want: Vec<f32> = table[3 * width..4 * width]
-        .iter()
-        .map(|v| v * 3.0)
-        .collect();
-    want.extend(&picture);
-    assert!(off(&got.dst, &want) < 1e-6, "a picture's row");
     // The per-layer inputs of rows 0 and 1 (projection rows 1 and 2), a
     // layer's slice from 256 of 768, its embeddings Q5_K.
     let (wq, m, table) = matrix(&mut noise, Kind::Q5K, (vocab, width), at);

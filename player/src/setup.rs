@@ -439,6 +439,7 @@ fn run(
         }
     };
     forget_partials(&manifest, places);
+    forget_retired(places);
     teller.set(true, |s| s.current = None);
     if let Some(then) = then {
         let repair = Repair::new(manifest, places.clone(), work, &paths);
@@ -475,6 +476,21 @@ fn forget_partials(manifest: &[Need], places: &Places) {
                 ));
                 let _ = fs::remove_file(&path);
             }
+        }
+    }
+}
+
+/// Removes the files of the store an earlier player got and this one no
+/// longer reads ([`crate::work::story_models::RETIRED`]), where they are.
+fn forget_retired(places: &Places) {
+    for file in crate::work::story_models::RETIRED {
+        let path = places.store.join(file);
+        if crate::store::mover::locate(&path).is_file() {
+            crate::trace::note(format_args!(
+                "setup: {} is no model's now: removed",
+                path.display()
+            ));
+            remove(&path);
         }
     }
 }

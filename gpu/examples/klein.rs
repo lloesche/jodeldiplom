@@ -1,10 +1,10 @@
 //! Pictures from FLUX.2 [klein] 4B on the GPU (`jodel_gpu::image`): a
-//! prompt, a seed and reference pictures to a PNG; the bake-off's two
+//! prompt and a seed to a PNG; the bake-off's two
 //! scenes, timed and held against its pictures; or each part held against
 //! the PyTorch reference's dumps.
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example klein -- MODELS --prompt TEXT [--seed N] [--ref PNG]... [--size 1344x768] [--style LORA] --out PNG
+//! cargo run --release -p jodel-gpu --example klein -- MODELS --prompt TEXT [--seed N] [--size 1344x768] [--style LORA] --out PNG
 //! cargo run --release -p jodel-gpu --example klein -- MODELS --bakeoff DIR --out DIR [--turns]
 //! cargo run --release -p jodel-gpu --example klein -- MODELS --check DIR
 //! ```
@@ -13,16 +13,19 @@
 //! tokenizer), `black-forest-labs__FLUX.2-klein-4b-fp8/` (BFL's FP8
 //! transformer) and `black-forest-labs__FLUX.2-klein-4B/` (the
 //! autoencoder in its `vae/`), each in its repository's own layout. `--bakeoff DIR` renders the two scenes of the bake-off
-//! (`DIR/rust/ref/tokens.json`: their prompts, seeds and references, the
-//! references' 512 × 512 crops in `DIR/rust/refs/`) after a first picture
+//! (`DIR/rust/ref/tokens.json`: their prompts and seeds; drawn without the
+//! reference pictures the bake-off gave them, which the drawer no longer
+//! takes, so its pictures and dumps are near, not the same) after a first picture
 //! to warm up, prints the load times, the seconds per picture (and the
 //! GPU's time for it, from its submissions' stamps) and the GPU memory at
 //! its peak, and compares each with the bake-off's
 //! (`DIR/quick/klein-*.png`); `--turns` frees the text encoder before the
 //! transformer loads (a card of 8 GB), else both stay loaded. `--check DIR`
-//! holds the tokens, the noise, the encoder's hidden states, the
-//! references' latents, the transformer's first step, the decoder and the
-//! whole picture against the reference's f32 dumps in `DIR/rust/ref/`.
+//! holds the tokens, the noise, the encoder's hidden states and the
+//! decoder (from the reference's own final latents) against the
+//! reference's f32 dumps in `DIR/rust/ref/`; its transformer's steps and
+//! whole pictures were made with the reference pictures the drawer no
+//! longer takes, so they are not compared.
 //! `--style FILE` loads the drawer in a house style (a LoRA's file, as the
 //! player's `story/felt-flux2-klein-4b.safetensors`), merged as it loads: the
 //! load's time says what the merge costs. `--full` runs the drawer in f32
@@ -48,7 +51,6 @@ struct Args {
     models: PathBuf,
     prompt: Option<String>,
     seed: u64,
-    refs: Vec<PathBuf>,
     size: (usize, usize),
     out: Option<PathBuf>,
     bakeoff: Option<PathBuf>,
@@ -65,7 +67,6 @@ fn args() -> Args {
         models: PathBuf::from(it.next().expect("MODELS")),
         prompt: None,
         seed: 0,
-        refs: Vec::new(),
         size: (1344, 768),
         out: None,
         bakeoff: None,
@@ -80,7 +81,6 @@ fn args() -> Args {
         match flag.as_str() {
             "--prompt" => a.prompt = Some(value()),
             "--seed" => a.seed = value().parse().expect("a seed"),
-            "--ref" => a.refs.push(value().into()),
             "--size" => {
                 let v = value();
                 let (w, h) = v.split_once('x').expect("WxH");
@@ -109,7 +109,7 @@ fn gb(bytes: u64) -> String {
     format!("{:.2} GB", bytes as f64 / (1u64 << 30) as f64)
 }
 
-/// A PNG as a reference picture.
+/// A PNG as a picture.
 fn read_png(path: &Path) -> Picture {
     let img = image::open(path)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -173,12 +173,11 @@ fn single(a: &Args) {
     let t = Instant::now();
     let mut drawer = load_drawer(a);
     println!("drawer loaded in {:.1} s", t.elapsed().as_secs_f64());
-    let refs: Vec<Picture> = a.refs.iter().map(|p| read_png(p)).collect();
     let t = Instant::now();
     if a.profile {
         profile::start(profile::Detail::Kernels);
     }
-    let picture = drawer.paint(&embeds, a.seed, a.size, &refs).unwrap();
+    let picture = drawer.paint(&embeds, a.seed, a.size).unwrap();
     if a.profile {
         print_profile();
     }
@@ -216,34 +215,19 @@ fn print_profile() {
     }
 }
 
-/// The bake-off's scenes: their tag, prompt, seed and references.
-fn scenes(dir: &Path) -> Vec<(String, String, u64, Vec<PathBuf>)> {
+/// The bake-off's scenes: their tag, prompt and seed.
+fn scenes(dir: &Path) -> Vec<(String, String, u64)> {
     let text = std::fs::read_to_string(dir.join("rust/ref/tokens.json")).expect("tokens.json");
     let Json::Object(all) = Json::parse(&text).expect("JSON") else {
         panic!("tokens.json is not an object")
     };
-    let sid = |tag: &str| if tag == "lsd" { "thunder" } else { tag }.to_owned();
     all.iter()
         .filter(|(k, _)| k.as_str() != "tests")
         .map(|(tag, v)| {
-            let refs = v
-                .get("refs")
-                .and_then(Json::as_array)
-                .unwrap_or(&[])
-                .iter()
-                .map(|c| {
-                    dir.join(format!(
-                        "rust/refs/{}_{}.png",
-                        sid(tag),
-                        c.as_str().unwrap()
-                    ))
-                })
-                .collect();
             (
                 tag.clone(),
                 v.get("prompt").and_then(Json::as_str).unwrap().to_owned(),
                 v.get("seed").and_then(Json::as_f64).unwrap() as u64,
-                refs,
             )
         })
         .collect()
@@ -255,11 +239,11 @@ fn bakeoff(a: &Args, dir: &Path) {
     let scenes = scenes(dir);
     let mut peak = Peak(0);
     println!(
-        "planned: encoder {} + {} working; drawer {} + {} working at {}x{} with a 512² reference",
+        "planned: encoder {} + {} working; drawer {} + {} working at {}x{}",
         gb(TextEncoder::planned().resident),
         gb(TextEncoder::planned().working),
-        gb(Drawer::planned(a.size.0, a.size.1, &[(512, 512)]).resident),
-        gb(Drawer::planned(a.size.0, a.size.1, &[(512, 512)]).working),
+        gb(Drawer::planned(a.size.0, a.size.1).resident),
+        gb(Drawer::planned(a.size.0, a.size.1).working),
         a.size.0,
         a.size.1
     );
@@ -304,30 +288,20 @@ fn bakeoff(a: &Args, dir: &Path) {
         painter_load.as_secs_f64()
     );
     println!("encoding: {encoding:.3} s a prompt");
-    let pictures: Vec<Vec<Picture>> = scenes
-        .iter()
-        .map(|s| s.3.iter().map(|p| read_png(p)).collect())
-        .collect();
     // Warm-up: the first scene once.
     let t = Instant::now();
-    drawer
-        .paint(&embeds[0], scenes[0].2, a.size, &pictures[0])
-        .unwrap();
+    drawer.paint(&embeds[0], scenes[0].2, a.size).unwrap();
     println!("warm-up picture: {:.2} s", t.elapsed().as_secs_f64());
     peak.sample(drawer.reserved());
-    for (i, (tag, _, seed, _)) in scenes.iter().enumerate() {
+    for (i, (tag, _, seed)) in scenes.iter().enumerate() {
         let t = Instant::now();
-        let picture = drawer
-            .paint(&embeds[i], *seed, a.size, &pictures[i])
-            .unwrap();
+        let picture = drawer.paint(&embeds[i], *seed, a.size).unwrap();
         let took = t.elapsed().as_secs_f64();
         peak.sample(drawer.reserved());
         // Again with each submission stamped: the GPU's own time (the wall
         // time also counts other work on the machine and the GPU).
         profile::start(profile::Detail::Submissions);
-        drawer
-            .paint(&embeds[i], *seed, a.size, &pictures[i])
-            .unwrap();
+        drawer.paint(&embeds[i], *seed, a.size).unwrap();
         let gpu: f64 = profile::take()
             .kernels
             .iter()
@@ -347,8 +321,7 @@ fn bakeoff(a: &Args, dir: &Path) {
         let f32_ref = read_png(&dir.join(format!("rust/ref/f32_{tag}.png")));
         let (mad32, psnr32) = pixel_error(&picture, &f32_ref);
         println!(
-            "{tag}: {took:.2} s ({gpu:.2} s on the GPU; {} references); against the bake-off's PNG: mean |Δ| {mad:.2}, PSNR {psnr:.1} dB; against the f32 reference: mean |Δ| {mad32:.2}, PSNR {psnr32:.1} dB -> {}",
-            pictures[i].len(),
+            "{tag}: {took:.2} s ({gpu:.2} s on the GPU); against the bake-off's PNG: mean |Δ| {mad:.2}, PSNR {psnr:.1} dB; against the f32 reference: mean |Δ| {mad32:.2}, PSNR {psnr32:.1} dB -> {}",
             path.display()
         );
     }
@@ -367,9 +340,7 @@ fn bakeoff(a: &Args, dir: &Path) {
     if a.profile {
         profile::start(profile::Detail::Kernels);
         let t = Instant::now();
-        drawer
-            .paint(&embeds[0], scenes[0].2, a.size, &pictures[0])
-            .unwrap();
+        drawer.paint(&embeds[0], scenes[0].2, a.size).unwrap();
         println!("profiled picture: {:.2} s", t.elapsed().as_secs_f64());
         print_profile();
     }
@@ -409,7 +380,7 @@ fn check(a: &Args, dir: &Path) {
     let tokens = Json::parse(&text).unwrap();
     // The tokens.
     let tok = Tokenizer::open(&a.models.join(QWEN)).unwrap();
-    for (tag, prompt, _, _) in &scenes {
+    for (tag, prompt, _) in &scenes {
         let (ids, real) = tok.prompt(prompt);
         let want: Vec<u32> = tokens
             .get(tag)
@@ -446,7 +417,7 @@ fn check(a: &Args, dir: &Path) {
     }
     // The noise.
     let n = open("noise.safetensors");
-    for (tag, _, seed, _) in &scenes {
+    for (tag, _, seed) in &scenes {
         let want = n.get(&format!("{tag}_bf16"), &[1, 128, 48, 84]).unwrap();
         let got = noise(*seed, want.len());
         let same = got.iter().zip(&want).filter(|(a, b)| a == b).count();
@@ -461,7 +432,7 @@ fn check(a: &Args, dir: &Path) {
     let mut encoder = TextEncoder::load(&a.models.join(QWEN), Precision::Full).unwrap();
     println!("text encoder loaded in {:.1} s", t.elapsed().as_secs_f64());
     let mut reference_embeds = Vec::new();
-    for (tag, prompt, _, _) in &scenes {
+    for (tag, prompt, _) in &scenes {
         let t = Instant::now();
         let (got, _) = encoder.encode(prompt).unwrap();
         println!("encoded {tag} in {:.3} s", t.elapsed().as_secs_f64());
@@ -496,67 +467,18 @@ fn check(a: &Args, dir: &Path) {
         });
     }
     drop(encoder);
-    // The drawer's parts, from the reference's inputs.
+    // The decoder, from the reference's final latents (its steps and its
+    // picture were made with reference pictures: not compared).
     let mut drawer = load_drawer(a);
     let size = (1344, 768);
-    for (i, (tag, _, seed, refs)) in scenes.iter().enumerate() {
-        let pictures: Vec<Picture> = refs.iter().map(|p| read_png(p)).collect();
-        let start = n.get(&format!("{tag}_bf16"), &[1, 128, 48, 84]).unwrap();
-        let rf = open(&format!("refs_{tag}.safetensors"));
-        let got = drawer
-            .run(
-                Part::References,
-                &reference_embeds[i],
-                &start,
-                size,
-                &pictures,
-            )
-            .unwrap();
-        let names: Vec<String> = tokens
-            .get(tag)
-            .and_then(|v| v.get("refs"))
-            .and_then(Json::as_array)
-            .unwrap()
-            .iter()
-            .map(|c| c.as_str().unwrap().to_owned())
-            .collect();
-        let want: Vec<f32> = names
-            .iter()
-            .flat_map(|c| {
-                transposed(
-                    &rf.get(&format!("{c}_latent"), &[128, 32, 32]).unwrap(),
-                    128,
-                    1024,
-                )
-            })
-            .collect();
-        println!("references' latents {tag}: {}", error(&got, &want));
+    for (i, (tag, _, _)) in scenes.iter().enumerate() {
         let run = open(&format!("run_{tag}.safetensors"));
-        let got = drawer
-            .run(
-                Part::FirstStep,
-                &reference_embeds[i],
-                &start,
-                size,
-                &pictures,
-            )
-            .unwrap();
-        let want = run.get("step0_pred", &[4032, 128]).unwrap();
-        println!("first step {tag}: {}", error(&got, &want));
         let latents = run.get("final_packed", &[4032, 128]).unwrap();
         let got = drawer
-            .run(Part::Decode, &reference_embeds[i], &latents, size, &[])
+            .run(Part::Decode, &reference_embeds[i], &latents, size)
             .unwrap();
         let want = transposed(&run.get("image", &[3, 768, 1344]).unwrap(), 3, 768 * 1344);
         println!("decoder {tag}: {}", error(&got, &want));
-        let picture = drawer
-            .paint(&reference_embeds[i], *seed, size, &pictures)
-            .unwrap();
-        let f32_ref = read_png(&r.join(format!("f32_{tag}.png")));
-        let (mad, psnr) = pixel_error(&picture, &f32_ref);
-        let quick = read_png(&dir.join(format!("quick/klein-{tag}.png")));
-        let (qmad, qpsnr) = pixel_error(&picture, &quick);
-        println!("picture {tag} (the reference's embeddings): against the f32 reference mean |Δ| {mad:.2}, PSNR {psnr:.1} dB; against the bake-off's PNG mean |Δ| {qmad:.2}, PSNR {qpsnr:.1} dB");
     }
 }
 

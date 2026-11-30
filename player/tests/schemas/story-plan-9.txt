@@ -1,0 +1,16 @@
+jodeldiplom-cache story-plan 9 by jodeldiplom x
+made story x
+asked 0123456789abcdef
+plan
+{
+  "scenes": [
+    {
+      "first_line": 0,
+      "prompt": "A rainy quay at dusk, boats moored in front, hills behind"
+    },
+    {
+      "first_line": 4,
+      "prompt": "Two friends on a ferry deck, the town shrinking behind"
+    }
+  ]
+}

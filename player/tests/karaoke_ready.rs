@@ -499,7 +499,7 @@ fn a_prepared_song_whose_lyrics_are_not_read_in_is_as_they_were_settled() {
 /// game.
 #[test]
 fn the_game_waits_for_the_story_and_says_where_it_is() {
-    use jodeldiplom::core::prep::{Picture, Story};
+    use jodeldiplom::core::prep::Story;
     use jodeldiplom::core::{Facts, Heard, StoryFact};
     let mut state = prepared_tab();
     let song = karaoke::song_index(&state).unwrap();
@@ -533,7 +533,7 @@ fn the_game_waits_for_the_story_and_says_where_it_is() {
         why(&state).as_deref(),
         Some("still being prepared: its story: planning the story…")
     );
-    tell(&mut state, Story::Drawing(Picture::Scene(4, 23)));
+    tell(&mut state, Story::Drawing(4, 23));
     assert_eq!(
         why(&state).as_deref(),
         Some("still being prepared: its story: drawing scene 4 of 23…")

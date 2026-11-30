@@ -1,5 +1,5 @@
 //! Pictures on the GPU: FLUX.2 [klein] 4B (Black Forest Labs, Apache-2.0)
-//! from its prompt and optional reference pictures, as the karaoke
+//! from its prompt, as the karaoke
 //! story's scenes. Two parts, each loaded and freed on its own (each a
 //! [`crate::Resident`]):
 //!
@@ -8,13 +8,11 @@
 //!   tokenizer (`text.rs`), padded to 512 tokens; the hidden states after
 //!   layers 9, 18 and 27 side by side are the prompt's embeddings
 //!   ([`Embeds`]), so only those 27 layers are loaded;
-//! - the transformer and the autoencoder ([`Drawer`], `transformer.rs`,
-//!   `vae.rs`): BFL's FP8 transformer (5 double-stream and 20
-//!   single-stream blocks, 24 heads of 128) in four steps of the flow
-//!   sampler (`sampling.rs`: the schedule's shift, the noise drawn as
-//!   PyTorch draws it on the processor), the reference pictures encoded
-//!   by the autoencoder and taken in as more tokens, and the latents
-//!   decoded by it; with a house style (a LoRA, `style.rs`), its changes
+//! - the transformer and the autoencoder's decoder ([`Drawer`],
+//!   `transformer.rs`, `vae.rs`): BFL's FP8 transformer (5 double-stream
+//!   and 20 single-stream blocks, 24 heads of 128) in four steps of the
+//!   flow sampler (`sampling.rs`: the schedule's shift, the noise drawn as
+//!   PyTorch draws it on the processor), and the latents decoded; with a house style (a LoRA, `style.rs`), its changes
 //!   merged into the transformer's FP8 matrices as they load.
 //!
 //! The FP8 matrices stay FP8 on the GPU (four values a word), turned to
@@ -63,7 +61,7 @@ mod weights;
 use crate::engine::{self, Access, After, Kernels};
 use gpu::Tiles;
 
-pub use drawer::{Drawer, Part, Picture, Reference, PIPELINE_FILES, STEPS, TRANSFORMER_FILES};
+pub use drawer::{Drawer, Part, Picture, PIPELINE_FILES, STEPS, TRANSFORMER_FILES};
 pub use encoder::{Embeds, TextEncoder, ENCODER_FILES};
 pub use sampling::{noise, schedule};
 pub use text::{Tokenizer, TOKENS};
@@ -85,7 +83,6 @@ pub(crate) enum Kernel {
     Euler,
     Act,
     Copy,
-    Patchify,
     Unpatchify,
     GnStats,
     GnReduce,
@@ -106,7 +103,6 @@ impl Kernels for Kernel {
         Kernel::Euler,
         Kernel::Act,
         Kernel::Copy,
-        Kernel::Patchify,
         Kernel::Unpatchify,
         Kernel::GnStats,
         Kernel::GnReduce,
@@ -130,7 +126,6 @@ impl Kernels for Kernel {
             Kernel::Euler => "euler",
             Kernel::Act => "act",
             Kernel::Copy => "copy",
-            Kernel::Patchify => "patchify",
             Kernel::Unpatchify => "unpatchify",
             Kernel::GnStats => "gn_stats",
             Kernel::GnReduce => "gn_reduce",

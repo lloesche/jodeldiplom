@@ -161,7 +161,6 @@ mod tests {
                 per: KEPT_CHUNKS_A_SPLIT,
                 sums: Sums::Shared,
             },
-            picture: 0..0,
         });
         let flashes = |plan: &Plan| {
             let ops = plan.chunk(4 * CHUNK, CHUNK, false);
@@ -193,7 +192,6 @@ mod tests {
                     per: SPREAD_CHUNKS_A_SPLIT,
                     sums: Sums::Shared,
                 },
-                picture: 0..0,
             };
             let mut ops = Vec::new();
             for first in (0..n).step_by(CHUNK) {

@@ -1,8 +1,7 @@
 //! The pictures' vision networks on the GPU (a karaoke story's scenes taken
 //! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`) and
 //! BEN2 Base (its subject's matte, [`GpuMatte`], `matte.rs` with the Swin
-//! backbone in `swin.rs`); and Gemma 4 E4B's vision tower (a song's cover
-//! as the language model's soft tokens, [`GemmaVision`], `gemma.rs`).
+//! backbone in `swin.rs`).
 //!
 //! All run on one small set of kernels (`prelude.wgsl` and
 //! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`): a
@@ -14,9 +13,7 @@
 //! it), an instance norm from chunks' means and spreads, resizing as
 //! PyTorch's interpolate does, adaptive pooling, strided copies, Swin's
 //! windows in and out, 2-D rotary positions, tables, GELU (with the error
-//! function, as PyTorch's), ReLU and the sigmoid; RMSNorm, clipped linear
-//! layers (their inputs and products held to bounds) and a gated GELU
-//! (tanh's) for Gemma's tower. Images lie as views ×
+//! function, as PyTorch's), ReLU and the sigmoid. Images lie as views ×
 //! rows × columns × channels; everything is f32, the weights as the
 //! checkpoints hold them.
 //!
@@ -27,7 +24,6 @@
 
 pub mod check;
 mod depth;
-mod gemma;
 mod matte;
 mod net;
 mod ops;
@@ -41,7 +37,6 @@ use jodel_tensors::SafeTensors;
 use crate::engine::{Access, Kernels};
 
 pub use depth::{Depth, GpuDepth};
-pub use gemma::GemmaVision;
 pub use matte::{GpuMatte, Matte};
 pub(crate) use ops::Plan;
 
@@ -66,7 +61,6 @@ pub(crate) enum Kernel {
     MulMap,
     Bmm,
     Softmax,
-    Glu,
 }
 
 impl Kernels for Kernel {
@@ -87,7 +81,6 @@ impl Kernels for Kernel {
         Kernel::MulMap,
         Kernel::Bmm,
         Kernel::Softmax,
-        Kernel::Glu,
     ];
     const PARAM_BYTES: u64 = 96;
     /// After the parameters: the second buffer read.
@@ -111,7 +104,6 @@ impl Kernels for Kernel {
             Kernel::MulMap => "mulmap",
             Kernel::Bmm => "bmm",
             Kernel::Softmax => "softmax",
-            Kernel::Glu => "glu",
         }
     }
 }
@@ -236,7 +228,6 @@ impl Named {
             stride,
             pad,
             up: 1,
-            clamp: None,
         }
     }
 }

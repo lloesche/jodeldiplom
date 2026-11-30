@@ -126,7 +126,7 @@ its `make.py` with FFmpeg) and two PCM FLAC files (`pcm`, made by its
 | `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth, cut-out and picture models), a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
 | `jodel-dsp` | [dsp](dsp) | the signal tools the audio crates share: the FFTs, the windows, the mel scale, xorshift, FNV-1a, WAV files and the 24-bit full scale |
 | `jodel-testkit` | [testkit](testkit) | what the tests share (a dev-dependency only): one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts |
-| `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth and cut-out models, the story's language model with its vision tower (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
+| `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth and cut-out models, the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
 | `jodel-lyrics` | [lyrics](lyrics) | lyrics for karaoke: LRC in and out, tokens for a speech model, forced alignment of words, the speech recogniser and its 4-bit packing |
 | `jodel-synth` | [synth](synth) | a small real-time synthesizer for the karaoke game's sound effects: engines of our own, a voice host, a bus of chorus, delay, hall and dynamics |
 | `jodeldiplom` | [player](player) | the player: the window on its UI core and widgets, the browser, queue, Transition tab, karaoke, setup |
@@ -166,10 +166,7 @@ as `da3-small.safetensors` and `PramaLLC/BEN2` (BEN2 Base, MIT) as
 same way at fixed revisions, as published, into `story/` in the data
 folder's `models`: its language model Gemma 4 E4B-it (Google DeepMind,
 Apache 2.0) as Unsloth's 4-bit `gemma-4-E4B-it-Q4_K_M.gguf`
-(`unsloth/gemma-4-E4B-it-GGUF`), which `jodel_gpu::llm` reads as it is,
-with its vision tower from the same repository, `mmproj-BF16.gguf`
-(`jodel_gpu::vision::GemmaVision`: it sees a song's cover, whose look
-the story's pictures take);
+(`unsloth/gemma-4-E4B-it-GGUF`), which `jodel_gpu::llm` reads as it is;
 the models that draw its pictures (`jodel_gpu::image`), FLUX.2 [klein] 4B
 (Black Forest Labs, Apache 2.0), the transformer at 8 bits from
 `black-forest-labs/FLUX.2-klein-4b-fp8` and the VAE and settings from

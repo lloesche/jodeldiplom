@@ -13,8 +13,8 @@
 //!
 //! 0. every song looked at, no model run: one whose story is made (its
 //!    plan kept, its pictures drawn, its scenes taken apart), or that has
-//!    none for good (no lyrics or no timed sung lines, or a plan that did
-//!    not hold), is told ready at once ([`StoryFact`]);
+//!    none for good (no lyrics or no timed sung lines, or a plan whose
+//!    tries all failed), is told ready at once ([`StoryFact`]);
 //! 1. the plans of the songs still to plan, by the language model
 //!    ([`Stage::StoryPlan`], [`crate::work::story::StoryJob`]; a plan kept
 //!    is not asked again), in order, while the drawings planned would hold
@@ -67,9 +67,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use jodel_gpu::image::{Drawer, TextEncoder};
-use jodel_gpu::{Footprint, Gemma, GemmaVision, Precision, Resident};
+use jodel_gpu::{Gemma, Precision, Resident};
 use jodel_lyrics::Lyrics;
-use jodel_tensors::gguf::Gguf;
 
 use super::draw::{Drawing, Drawn, Encoded, PROMPT_BYTES};
 use super::{Failure, Kept, StoryJob, StoryModel};
@@ -147,14 +146,12 @@ pub trait Models: Send + Sync {
     ) -> Result<TakenApart, String>;
 }
 
-/// The language model's file, its vision tower's, and its context on this
-/// card, decided once (the first time it can be: the files there, a GPU)
-/// and kept: the stages' count of its room, the room each plan makes and
-/// the comparison of a song short of room take the same value
+/// The language model's file and its context on this card, decided once
+/// (the first time it can be: the file there, a GPU) and kept: the stages'
+/// count of its room and the room each answer makes take the same value
 /// ([`super::context`] works it out from a budget that moves).
 struct Language {
     file: PathBuf,
-    vision: PathBuf,
     context: OnceLock<usize>,
 }
 
@@ -164,8 +161,7 @@ impl Language {
         if let Some(&context) = self.context.get() {
             return Ok(context);
         }
-        let eyes = GemmaVision::footprint(&Gguf::open(&self.vision())?)?.total();
-        let context = super::context(&self.file(), eyes)?;
+        let context = super::context(&self.file())?;
         Ok(*self.context.get_or_init(|| context))
     }
 
@@ -174,21 +170,10 @@ impl Language {
         locate(&self.file)
     }
 
-    /// Its vision tower's file, where it is now.
-    fn vision(&self) -> PathBuf {
-        locate(&self.vision)
-    }
-
-    /// What the model and its vision tower take on the GPU with its
-    /// context; none while it cannot be worked out.
-    fn footprint(&self) -> Option<Footprint> {
-        let context = self.context().ok()?;
-        let gemma = Gemma::planned(&self.file(), context).ok()?;
-        let eyes = GemmaVision::footprint(&Gguf::open(&self.vision()).ok()?).ok()?;
-        Some(Footprint {
-            resident: gemma.resident + eyes.resident,
-            working: gemma.working + eyes.working,
-        })
+    /// What the model takes on the GPU with its context; none while it
+    /// cannot be worked out.
+    fn footprint(&self) -> Option<jodel_gpu::Footprint> {
+        Gemma::planned(&self.file(), self.context().ok()?).ok()
     }
 }
 
@@ -197,7 +182,7 @@ impl Language {
 pub struct GpuModels {
     /// The language model's file and the context decided for it.
     language: Arc<Language>,
-    /// The language model and its eyes, held for the story's plans.
+    /// The language model, held for the story's plans.
     writer: Arc<jodel_gpu::Kept<StoryModel>>,
     encoder: Arc<jodel_gpu::Kept<TextEncoder>>,
     drawer: Arc<jodel_gpu::Kept<Drawer>>,
@@ -214,11 +199,10 @@ impl GpuModels {
     /// again at once).
     pub fn new(files: &StoryModels, scenes: SceneModels, unreadable: Unreadable) -> GpuModels {
         use crate::work::story_models::{
-            ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, STYLE_FILE, TRANSFORMER_DIR, VISION_FILE,
+            ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, STYLE_FILE, TRANSFORMER_DIR,
         };
         let language = Arc::new(Language {
             file: files.language.clone(),
-            vision: files.vision.clone(),
             context: OnceLock::new(),
         });
         let (planned, opened) = (Arc::clone(&language), Arc::clone(&language));
@@ -228,14 +212,11 @@ impl GpuModels {
             Box::new(move || {
                 let gemma =
                     told.report(LANGUAGE_FILE, Gemma::open(&opened.file(), Precision::Fast))?;
-                let eyes = Gguf::open(&opened.vision()).and_then(|f| GemmaVision::new(&f));
-                let eyes = told.report(VISION_FILE, eyes)?;
                 let name = gemma.gpu_name().to_owned();
-                Ok((StoryModel { gemma, eyes }, name))
+                Ok((StoryModel { gemma }, name))
             }),
         ));
         unreadable.retries(LANGUAGE_FILE, &writer);
-        unreadable.retries(VISION_FILE, &writer);
         let encoder = files.encoder.clone();
         let told = unreadable.clone();
         let encoder = Arc::new(jodel_gpu::Kept::new(
@@ -285,9 +266,10 @@ impl GpuModels {
 }
 
 /// A model that cannot be set up fails the song's plan as a model's
-/// failure does ([`Failure::Model`]: not kept); one set up again after
-/// its device was lost runs its job again, the plan's words already told
-/// not told twice ([`past`]).
+/// failure does ([`Failure::Model`]: not kept). A plan whose model failed
+/// with its device lost is made again on the model set up anew
+/// ([`jodel_gpu::Kept::run`]), told begun again first ([`Story::Planning`]),
+/// so the preparation view starts the story afresh and tells nothing twice.
 impl Models for GpuModels {
     fn stages(&self) -> &Stages {
         self.stages
@@ -299,10 +281,17 @@ impl Models for GpuModels {
 
     fn plan(&self, job: &StoryJob, tell: &mut dyn FnMut(Story)) -> Result<Plan, Failure> {
         let context = self.context().map_err(Failure::Model)?;
-        let told = &mut 0;
-        (self.writer)
-            .run(|gemma| Ok(job.run(gemma, context, &mut past(told, &mut *tell))))
-            .unwrap_or_else(|why| Err(Failure::Model(why)))
+        let mut again = false;
+        let planned = (self.writer).run(|gemma| {
+            if std::mem::replace(&mut again, true) {
+                tell(Story::Planning);
+            }
+            match job.run(gemma, context, &mut *tell) {
+                Err(Failure::Model(why)) => Err(why),
+                done => Ok(done),
+            }
+        });
+        planned.unwrap_or_else(|why| Err(Failure::Model(why)))
     }
 
     fn encode(&self, drawing: &Drawing) -> Result<Encoded, String> {
@@ -326,29 +315,6 @@ impl Models for GpuModels {
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart, String> {
         scenes::take_apart(scenes, store, &self.nets, still)
-    }
-}
-
-/// `tell`, but for the story's words past the first `told` bytes: those a
-/// run before told (the model writes greedily, so a run again writes the
-/// same), `told` counting them; a thought begun among them (told before)
-/// is not told again.
-fn past<'a>(told: &'a mut usize, tell: &'a mut dyn FnMut(Story)) -> impl FnMut(Story) + 'a {
-    let mut seen = 0;
-    move |story| match story {
-        Story::Thinking if seen < *told => {}
-        Story::Words(words) => {
-            let end = seen + words.len();
-            let skip = (told.saturating_sub(seen)..=words.len())
-                .find(|&k| words.is_char_boundary(k))
-                .unwrap_or(words.len());
-            if skip < words.len() {
-                tell(Story::Words(words[skip..].to_owned()));
-            }
-            *told = (*told).max(end);
-            seen = end;
-        }
-        story => tell(story),
     }
 }
 
@@ -686,7 +652,7 @@ fn plan(
     });
     match made {
         Ok(plan) => {
-            let drawing = Drawing::new(song.path.clone(), plan, &ask.places.scenes);
+            let drawing = Drawing::new(song.path.clone(), job.song(), &plan, &ask.places.scenes);
             *planned += drawing.to_encode() * PROMPT_BYTES;
             Some(Stands::Encode(drawing))
         }
@@ -836,44 +802,20 @@ fn turn<T, E>(
 
 /// Where `song`'s story stands, looking at what is kept in the places
 /// `ask` has alone: to plan, to draw, to take apart; or how it ends
-/// (`Err`): made, none for good (no lyrics, no timed sung lines, an
-/// answer with nothing to draw, or no room for it in a context as large
-/// as the language model's now), or not now (its lyrics, its file, its
-/// scenes, or the model's context where a song short of room asks for it,
-/// not read now). A plan settled short of room is planned again where the
-/// language model's context is larger now.
+/// (`Err`): made, none for good (no lyrics, no timed sung lines, or every
+/// try of a step failed), or not now (its lyrics, its file or its scenes
+/// not read now).
 fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
     let places = ask.places;
     let lyrics = (places.lyrics)(&song.path).map_err(StoryFact::NotNow)?;
     let lyrics = lyrics.ok_or(StoryFact::NoStory)?;
     let job = job_of(&song.path, &lyrics, places)?;
-    let larger = |had: usize| -> Result<bool, StoryFact> {
-        Ok(ask.models.context().map_err(StoryFact::NotNow)? > had)
-    };
     let plan = match job.kept() {
-        // Settled short of room: planned again in a larger context, but
-        // only while none of it is drawn: a story drawn stands (the song
-        // may have been sung with it). Where the context cannot be read
-        // now, what is kept is drawn.
-        Some(Kept::Plan {
-            plan,
-            settled_short_at: Some(had),
-        }) if !Drawing::new(song.path.clone(), (*plan).clone(), &places.scenes).begun()
-            && larger(had).unwrap_or(false) =>
-        {
-            return Ok(Stands::Plan(job))
-        }
-        Some(Kept::Plan { plan, .. }) => *plan,
+        Some(Kept::Plan(plan)) => *plan,
         Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
-        Some(Kept::Short { context: had, .. }) => {
-            return match larger(had)? {
-                true => Ok(Stands::Plan(job)),
-                false => Err(StoryFact::NoStory),
-            };
-        }
         None => return Ok(Stands::Plan(job)),
     };
-    let drawing = Drawing::new(song.path.clone(), plan, &places.scenes);
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, &places.scenes);
     if !drawing.drawn() {
         return Ok(Stands::Encode(drawing));
     }
@@ -943,13 +885,7 @@ fn job_of(path: &Path, lyrics: &Lyrics, places: &Places) -> Result<StoryJob, Sto
     if song.lines.is_empty() {
         return Err(StoryFact::NoStory);
     }
-    let cover = info.cover.clone();
-    Ok(StoryJob::new(
-        path.to_owned(),
-        song,
-        cover,
-        places.stories.clone(),
-    ))
+    Ok(StoryJob::new(path.to_owned(), song, places.stories.clone()))
 }
 
 #[cfg(test)]
