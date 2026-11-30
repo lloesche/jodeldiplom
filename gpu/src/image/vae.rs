@@ -11,11 +11,12 @@
 //! change) its shortcut's; the attention's queries, keys and values, the
 //! values transposed, the scores and the output.
 
+use super::bands::{self, Stage};
 use super::plan::{At, Conv, Mat, Norm, Plan, Tail};
 use super::weights::{Packing, Source};
 
-const GROUPS: usize = 32;
-const EPS: f32 = 1e-6;
+pub(super) const GROUPS: usize = 32;
+pub(super) const EPS: f32 = 1e-6;
 const BN_EPS: f32 = 1e-4;
 pub(crate) const LATENT: usize = 32;
 /// The channels by block (the decoder's in reverse).
@@ -26,14 +27,14 @@ const BAND: usize = 2048;
 
 /// A resnet block: two group norms with SiLU and 3 × 3 convolutions, and a
 /// 1 × 1 shortcut where the channels change.
-struct Resnet {
+pub(super) struct Resnet {
     cin: usize,
-    cout: usize,
-    norm1: (usize, usize),
-    conv1: Mat,
-    norm2: (usize, usize),
-    conv2: Mat,
-    shortcut: Option<Mat>,
+    pub(super) cout: usize,
+    pub(super) norm1: (usize, usize),
+    pub(super) conv1: Mat,
+    pub(super) norm2: (usize, usize),
+    pub(super) conv2: Mat,
+    pub(super) shortcut: Option<Mat>,
 }
 
 /// The middle block's attention: its group norm, queries, keys, values
@@ -80,7 +81,7 @@ struct Weights<'p, 'a> {
 
 /// A convolution's input channels as the kernels read them (a multiple of
 /// 4: the picture's 3 padded).
-fn padded(cin: usize) -> usize {
+pub(super) fn padded(cin: usize) -> usize {
     cin.next_multiple_of(4)
 }
 
@@ -208,11 +209,11 @@ pub(crate) struct Slots {
 
 /// A feature map: its slot, rows, columns and channels.
 #[derive(Clone, Copy, Debug)]
-struct Map {
-    slot: u8,
-    h: usize,
-    w: usize,
-    c: usize,
+pub(super) struct Map {
+    pub(super) slot: u8,
+    pub(super) h: usize,
+    pub(super) w: usize,
+    pub(super) c: usize,
 }
 
 impl Map {
@@ -225,10 +226,22 @@ impl Map {
     }
 }
 
+/// How the decoder is planned: whole, each map held whole (the drawer's
+/// room holds it); or in its least memory, its last two stages in bands of
+/// rows (`bands.rs`) and the middle attention's scores a band of queries
+/// as large as its slot holds, the maps in the slots the transformer
+/// sized. `Bands(Some(rows))` takes bands of `rows` rows (for checks).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Fit {
+    Whole,
+    Bands(Option<usize>),
+}
+
 /// Plans the autoencoder's layers into `p`.
 struct Planner<'p> {
     p: &'p mut Plan,
     s: Slots,
+    fit: Fit,
 }
 
 impl Planner<'_> {
@@ -351,8 +364,14 @@ impl Planner<'_> {
         let keys = Mat::of_slot(At::new(qkv, l * MID), l, MID, MID);
         let values = Mat::of_slot(At::new(vt, 0), MID, l, l);
         self.p.need(out, l * MID);
-        for r0 in (0..l).step_by(BAND) {
-            let rows = BAND.min(l - r0);
+        // In its least memory, as many queries a band as the scores' slot
+        // holds, in whole tiles of 128 rows (each row's values its own).
+        let band = match self.fit {
+            Fit::Whole => BAND,
+            Fit::Bands(_) => (self.p.slots[usize::from(scores)] / l / 128 * 128).clamp(128, BAND),
+        };
+        for r0 in (0..l).step_by(band) {
+            let rows = band.min(l - r0);
             self.p.need(scores, rows * l);
             let s = At::new(scores, 0);
             self.p.gemm(
@@ -384,7 +403,7 @@ impl Planner<'_> {
 
 impl Vae {
     /// The decoder over `h/16 × w/16` latent tokens at `tokens`: the
-    /// picture (`h × w × 3`, in -1..1) to `image`.
+    /// picture (`h × w × 3`, in -1..1) to `image`, planned as `fit` says.
     pub(crate) fn plan_decode(
         &self,
         p: &mut Plan,
@@ -392,10 +411,11 @@ impl Vae {
         tokens: At,
         (h, w): (usize, usize),
         image: At,
+        fit: Fit,
     ) {
         let d = &self.decoder;
         let [a, b, c, e, f] = s.large;
-        let mut pl = Planner { p, s };
+        let mut pl = Planner { p, s, fit };
         let lat = pl.map(e, h / 8, w / 8, LATENT);
         pl.p.unpatchify((h / 16, w / 16), tokens, lat.at(), self.bn);
         let post = pl.conv(
@@ -416,10 +436,18 @@ impl Vae {
         );
         pl.middle(&d.middle, x, [b, c, e, f]);
         // The blocks: x moves between `a`, `b` and `c`.
-        for (resnets, up) in &d.blocks {
+        for (i, (resnets, up)) in d.blocks.iter().enumerate() {
             for r in resnets {
                 let others: Vec<u8> = [a, b, c].into_iter().filter(|&s| s != x.slot).collect();
                 x = pl.resnet(r, x, others[0], others[1]);
+            }
+            if let (Fit::Bands(rows), true) = (fit, i + 3 == d.blocks.len()) {
+                // The last two stages (this block's upsampling and the
+                // next block's resnets, then the last's with the output's
+                // convolution) in bands: the first's output whole in the
+                // largest slot free, the second's the picture.
+                self.plan_bands(pl.p, s, x, image, rows);
+                return;
             }
             if let Some(u) = up {
                 let to = [a, b, c]
@@ -440,5 +468,35 @@ impl Vae {
             Tail::Store,
             Some(n),
         );
+    }
+
+    /// The last two stages of the decoder in bands (`bands.rs`), from `x`
+    /// (the output of the third block from the end's resnets) to the
+    /// picture at `image`; the first stage's output whole in the largest
+    /// of the large slots but `x`'s.
+    fn plan_bands(&self, p: &mut Plan, s: Slots, x: Map, image: At, rows: Option<usize>) {
+        let d = &self.decoder;
+        let n = d.blocks.len();
+        let up = |i: usize| d.blocks[i].1.as_ref().expect("an upsampling");
+        let first = Stage::new(up(n - 3), x.c, &d.blocks[n - 2].0, None);
+        let free = |taken: u8| -> Vec<u8> { s.large.into_iter().filter(|&l| l != taken).collect() };
+        let others = free(x.slot);
+        let out = (others.iter().copied())
+            .max_by_key(|&l| (p.slots[usize::from(l)], std::cmp::Reverse(l)))
+            .expect("large slots");
+        let y = Map {
+            slot: out,
+            h: 2 * x.h,
+            w: 2 * x.w,
+            c: first.out_channels(),
+        };
+        bands::plan_stage(p, s, &first, (x, At::new(out, 0)), &others, rows);
+        let second = Stage::new(
+            up(n - 2),
+            y.c,
+            &d.blocks[n - 1].0,
+            Some((d.norm_out, &d.conv_out)),
+        );
+        bands::plan_stage(p, s, &second, (y, image), &free(y.slot), rows);
     }
 }

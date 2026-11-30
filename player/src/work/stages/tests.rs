@@ -98,6 +98,35 @@ fn on_a_small_card_a_model_drains_its_queue_before_the_next_takes_its_room() {
     assert!(plan.held() + BASE <= EIGHT, "never over the budget");
 }
 
+/// The picture model as it plans itself on an 8 GB card (in the stages'
+/// room there, [`super::plan::room`]) fits that room beside another model
+/// at work, as any model does: no special case. Its whole plan (6.06 GiB)
+/// did not fit even alone, and went on only as the one model on the card.
+#[test]
+fn on_an_8_gb_card_the_picture_model_fits_beside_another() {
+    use crate::core::story::SCENE;
+    use jodel_gpu::image::Drawer;
+    let (mut plan, t) = (plan(), Instant::now());
+    let room = super::plan::room(EIGHT, BASE);
+    let drawer = Drawer::planned(SCENE.0, SCENE.1, Some(room));
+    let whole = Drawer::planned(SCENE.0, SCENE.1, None);
+    assert!(
+        whole.total() > room && drawer.total() <= room - GB,
+        "{drawer:?}"
+    );
+    plan.declare(Stage::StoryDraw, drawer);
+    plan.declare(Stage::Stems, model(1));
+    let stems = plan.queue(&[Stage::Stems], false);
+    assert_eq!(step(&mut plan, EIGHT, t), did(&[stems], &[]));
+    let draw = plan.queue(&[Stage::StoryDraw], false);
+    assert_eq!(
+        step(&mut plan, EIGHT, t),
+        did(&[draw], &[]),
+        "beside the stems"
+    );
+    assert!(plan.held() + BASE + super::plan::MARGIN <= EIGHT);
+}
+
 /// A job queued for a model let go while another drains its queue waits
 /// until that queue is empty.
 #[test]

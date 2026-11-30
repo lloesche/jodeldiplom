@@ -206,7 +206,15 @@ pub(crate) struct Slots {
     mods: u8,
     pub(crate) rope: u8,
     pub(crate) pred: u8,
+    /// The rows whose queries, keys and values are made at a time, where
+    /// `qkv` holds only that many (else every row's, made at once).
+    chunk: Option<usize>,
 }
+
+/// The rows a tight plan makes queries, keys and values for at a time
+/// ([`Slots::new`]): `qkv` 36 MiB, where every row's at 1344 × 768 took
+/// 160 MiB.
+pub(crate) const QKV_ROWS: usize = 1024;
 
 /// Where the four steps' modulations lie in their slot: double-stream
 /// picture's, text's, single-stream, final.
@@ -219,13 +227,17 @@ fn mods(steps: usize) -> [usize; 4] {
 }
 
 impl Slots {
-    /// The slots `tokens` takes over `steps`, handed out by `p`.
-    pub(crate) fn new(p: &mut Plan, tokens: &Tokens, steps: usize) -> Slots {
+    /// The slots `tokens` takes over `steps`, handed out by `p`; `tight`,
+    /// the queries', keys' and values' rows made [`QKV_ROWS`] at a time
+    /// (each chunk's heads laid out before the next is made: the same
+    /// values, the rows' products not depending on the rows beside them).
+    pub(crate) fn new(p: &mut Plan, tokens: &Tokens, steps: usize, tight: bool) -> Slots {
         let l = tokens.all();
+        let chunk = tight.then_some(QKV_ROWS).filter(|&c| c < l);
         Slots {
             x: p.slot(l * DIM),
             h: p.slot(l * DIM),
-            qkv: p.slot(l * 3 * DIM),
+            qkv: p.slot(chunk.unwrap_or(l) * 3 * DIM),
             heads: p.slot(3 * l * DIM),
             cat: p.slot(l * (DIM + FF)),
             lat: p.slot(tokens.latent() * CHANNELS),
@@ -235,12 +247,51 @@ impl Slots {
             mods: p.slot(mods(steps)[3] + steps * MODF),
             rope: p.slot(l * 128),
             pred: p.slot(tokens.latent() * CHANNELS),
+            chunk,
         }
     }
 
     /// The large ones, which the autoencoder takes in turns with it.
     pub(crate) fn large(&self) -> [u8; 5] {
         [self.cat, self.qkv, self.heads, self.h, self.x]
+    }
+
+    /// The queries, keys and values of `rows` rows from row `r` (of `l`)
+    /// of `h`, through `w` (with the heads' norms), into the heads' layout
+    /// `heads`: all at once into `qkv` at their rows' place, or a chunk at
+    /// a time ([`Slots::chunk`]) through its start.
+    fn heads(
+        &self,
+        p: &mut Plan,
+        (r, rows, l): (usize, usize, usize),
+        (w, norms): (&Mat, (usize, usize)),
+        heads: (At, At, At),
+    ) {
+        let rope = Some((Rope::Pairs, Buf::Slot(self.rope), 0));
+        let qkv = At::new(self.qkv, 0);
+        let chunk = self.chunk.unwrap_or(rows);
+        for first in (r..r + rows).step_by(chunk) {
+            let n = chunk.min(r + rows - first);
+            let src = match self.chunk {
+                Some(_) => qkv,
+                None => qkv.plus(first * 3 * DIM),
+            };
+            p.gemm(
+                (At::new(self.h, first * DIM), DIM),
+                n,
+                w,
+                (src, 3 * DIM),
+                Tail::Store,
+            );
+            p.heads(
+                (n, HEADS, HEADS),
+                (src, 3 * DIM),
+                (heads, l, first),
+                norms,
+                rope,
+                EPS,
+            );
+        }
     }
 }
 
@@ -326,22 +377,7 @@ impl Transformer {
                 );
             }
             for &(r, rows, _, w) in &streams {
-                let src = qkv.plus(r * 3 * DIM);
-                p.gemm(
-                    (h.plus(r * DIM), DIM),
-                    rows,
-                    &w.qkv,
-                    (src, 3 * DIM),
-                    Tail::Store,
-                );
-                p.heads(
-                    (rows, HEADS, HEADS),
-                    (src, 3 * DIM),
-                    (qkv_heads, l, r),
-                    (w.q_norm, w.k_norm),
-                    rope,
-                    EPS,
-                );
+                s.heads(p, (r, rows, l), (&w.qkv, (w.q_norm, w.k_norm)), qkv_heads);
             }
             p.attention((l, l, l), (HEADS, HEADS), qkv_heads, (cat, wide), false);
             for &(r, rows, at, w) in &streams {
@@ -389,16 +425,21 @@ impl Transformer {
                 m(single_at, MOD1, 1),
                 EPS,
             );
-            p.gemm((h, DIM), l, &w.qkv, (qkv, 3 * DIM), Tail::Store);
-            p.gemm((h, DIM), l, &w.mlp_in, (cat.plus(DIM), wide), Tail::SwiGlu);
-            p.heads(
-                (l, HEADS, HEADS),
-                (qkv, 3 * DIM),
-                (qkv_heads, l, 0),
-                (w.q_norm, w.k_norm),
-                rope,
-                EPS,
-            );
+            if s.chunk.is_some() {
+                s.heads(p, (0, l, l), (&w.qkv, (w.q_norm, w.k_norm)), qkv_heads);
+                p.gemm((h, DIM), l, &w.mlp_in, (cat.plus(DIM), wide), Tail::SwiGlu);
+            } else {
+                p.gemm((h, DIM), l, &w.qkv, (qkv, 3 * DIM), Tail::Store);
+                p.gemm((h, DIM), l, &w.mlp_in, (cat.plus(DIM), wide), Tail::SwiGlu);
+                p.heads(
+                    (l, HEADS, HEADS),
+                    (qkv, 3 * DIM),
+                    (qkv_heads, l, 0),
+                    (w.q_norm, w.k_norm),
+                    rope,
+                    EPS,
+                );
+            }
             p.attention((l, l, l), (HEADS, HEADS), qkv_heads, (cat, wide), false);
             p.gemm(
                 (cat, wide),

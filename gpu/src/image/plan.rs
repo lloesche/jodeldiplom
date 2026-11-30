@@ -40,6 +40,12 @@ pub(crate) const MM_Y0: usize = 28;
 /// The attention's number of its dispatch's first block of queries.
 pub(crate) const FA_X0: usize = 12;
 
+/// The pixels a chunk of the group norm's statistics takes (`gn_stats`),
+/// and the f32s of its partial sums (a count, mean and squared deviations
+/// for each of 32 groups).
+pub(crate) const GN_CHUNK: usize = 1024;
+const GN_PART: usize = 96;
+
 /// Those places by the names the kernels read them by (each a function of
 /// the source).
 pub(crate) const MM_NUMBERS: [(&str, usize); 19] = [
@@ -873,23 +879,46 @@ impl Plan {
         stats: At,
         eps: f32,
     ) {
+        let chunks = pixels.div_ceil(GN_CHUNK);
+        self.gn_part((pixels, channels), x, part, 0);
+        self.gn_reduce(chunks, part, stats, eps);
+    }
+
+    /// The group norm's partial sums of `pixels × channels` at `x`, the
+    /// chunks of [`GN_CHUNK`] pixels from chunk `first` of a larger map
+    /// (`x` its pixel `first · GN_CHUNK`): each chunk's sums where the
+    /// whole map's [`Plan::gn_stats`] puts that chunk's, the same values
+    /// (a chunk's sums are of its own pixels alone). A map planned in bands
+    /// takes its statistics so, a band's chunks at a time.
+    pub(crate) fn gn_part(
+        &mut self,
+        (pixels, channels): (usize, usize),
+        x: At,
+        part: At,
+        first: usize,
+    ) {
         assert!(channels % 128 == 0 || channels == 64 || channels == 32);
-        let chunk = 1024;
-        let chunks = pixels.div_ceil(chunk);
-        self.need(part.slot, part.off + chunks * 96);
+        let chunks = pixels.div_ceil(GN_CHUNK);
+        let at = part.off + first * GN_PART;
+        self.need(part.slot, at + chunks * GN_PART);
         self.push(
             Kernel::GnStats,
             [x.buf(), Buf::Small, part.buf(), Buf::Small, Buf::Small],
-            &[pixels, channels, x.off, channels / 32, chunk, part.off],
+            &[pixels, channels, x.off, channels / 32, GN_CHUNK, at],
             [chunks as u32, 1, 1],
             pixels * channels,
         );
+    }
+
+    /// The group norm's `chunks` partial sums at `part` merged: each
+    /// group's mean and inverse spread at `stats`.
+    pub(crate) fn gn_reduce(&mut self, chunks: usize, part: At, stats: At, eps: f32) {
         self.push(
             Kernel::GnReduce,
             [part.buf(), Buf::Small, stats.buf(), Buf::Small, Buf::Small],
             &[chunks, part.off, stats.off, eps.to_bits() as usize],
             [1, 1, 1],
-            chunks * 96,
+            chunks * GN_PART,
         );
     }
 

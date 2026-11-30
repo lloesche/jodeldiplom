@@ -15,7 +15,7 @@ use super::plan::{At, Plan};
 use super::sampling::{embedded_time, noise, schedule};
 use super::style::Style;
 use super::transformer::{self as tr, time_sinusoids, Tokens, Transformer, CHANNELS};
-use super::vae::{self, Vae};
+use super::vae::{self, Fit, Vae};
 use super::weights::{Packing, Source};
 use crate::engine::{Input, Output};
 use crate::{Footprint, Precision, Resident};
@@ -52,12 +52,13 @@ pub enum Part {
     Decode,
 }
 
-/// A plan's shape: the picture's size and the part.
+/// A plan's shape: the picture's size, the part, and how it fits.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
     width: usize,
     height: usize,
     part: Part,
+    fit: Fit,
 }
 
 impl Key {
@@ -120,6 +121,9 @@ pub struct Drawer {
     transformer: Transformer,
     vae: Vae,
     precision: Precision,
+    /// What it may hold on the GPU in all, where that is bounded
+    /// ([`Drawer::within`]).
+    room: Option<u64>,
     /// The plan last made (let go by [`Resident::release`]).
     made: Mutex<Option<(Key, Io, Made)>>,
     /// The bytes of the largest plan made.
@@ -128,23 +132,39 @@ pub struct Drawer {
 
 impl Drawer {
     /// What it takes on the GPU while loaded, and while it makes a picture
-    /// of `width × height`, before it is loaded: its weights packed as they
-    /// would be, nothing read. A house style changes no shape: the same
-    /// with or without.
-    pub fn planned(width: usize, height: usize) -> Footprint {
+    /// of `width × height` in `room` (what it may hold in all; `None`: no
+    /// bound), before it is loaded: its weights packed as they would be,
+    /// nothing read, and the buffers of the plan the room takes
+    /// ([`Drawer::within`]). A house style changes no shape: the same with
+    /// or without.
+    pub fn planned(width: usize, height: usize, room: Option<u64>) -> Footprint {
         let (none, mut packing) = (Style::default(), Packing::new());
         let shapes = (Source::Shapes, Source::Shapes);
         let (transformer, vae) =
             pack(shapes, &none, &mut packing).expect("shapes alone do not fail");
-        let key = Key {
-            width,
-            height,
-            part: Part::Picture,
-        };
+        let resident = packing.bytes();
+        let fit = fit(&transformer, &vae, (width, height), resident, room);
         Footprint {
-            resident: packing.bytes(),
-            working: plan(&transformer, &vae, &key, None).0.bytes(),
+            resident,
+            working: working(&transformer, &vae, (width, height), fit),
         }
+    }
+
+    /// The drawer making its pictures in `room` (what it may hold on the
+    /// GPU in all; `None`, as loaded: no bound). A picture whose whole
+    /// plan fits the room is made as it always is; one whose plan does
+    /// not is made in the drawer's least memory, the same picture bit for
+    /// bit: the transformer's queries, keys and values a chunk of rows at
+    /// a time, the decoder's last two stages in bands of rows
+    /// (`bands.rs`), each band as tall as the buffers the transformer
+    /// leaves hold. At 1344 × 768 that is 0.58 GiB of buffers where the
+    /// whole plan's are 2.18 GiB (4.46 GiB at the peak with the weights,
+    /// where it was 6.06), for 39 TFLOP more of the decoder's
+    /// convolutions (its stages made again for each group norm): 4.9 s a
+    /// picture on the RTX 5080, where it takes 3.6 s whole.
+    pub fn within(mut self, room: Option<u64>) -> Drawer {
+        self.room = room;
+        self
     }
 
     /// The transformer from BFL's FP8 release (`transformer`: the folder
@@ -182,6 +202,7 @@ impl Drawer {
             transformer,
             vae,
             precision,
+            room: None,
             made: Mutex::new(None),
             working: 0,
         })
@@ -234,10 +255,19 @@ impl Drawer {
         if embeds.values.len() != super::text::TOKENS * WIDTH {
             return Err("embeddings of the wrong size".into());
         }
+        let resident = self.loaded.bytes();
+        let fit = fit(
+            &self.transformer,
+            &self.vae,
+            (width, height),
+            resident,
+            self.room,
+        );
         let key = Key {
             width,
             height,
             part,
+            fit,
         };
         let tokens = key.tokens();
         let latent = tokens.latent();
@@ -326,19 +356,72 @@ impl Resident for Drawer {
     }
 }
 
-/// The plan for `key`, and its slots for what goes in and comes out.
+/// The bytes of the buffers of a picture of `size` planned as `fit` says
+/// (the same on every path: the tiles change no buffer).
+fn working(transformer: &Transformer, vae: &Vae, (width, height): (usize, usize), fit: Fit) -> u64 {
+    let key = Key {
+        width,
+        height,
+        part: Part::Picture,
+        fit,
+    };
+    plan(transformer, vae, &key, None).0.bytes()
+}
+
+/// How a picture of `size` is planned by a drawer whose weights take
+/// `resident` bytes, in `room`: whole where that fits (or nothing bounds
+/// it), else in its least memory.
+fn fit(
+    transformer: &Transformer,
+    vae: &Vae,
+    size: (usize, usize),
+    resident: u64,
+    room: Option<u64>,
+) -> Fit {
+    let whole = || resident + working(transformer, vae, size, Fit::Whole);
+    match room {
+        Some(room) if whole() > room => Fit::Bands(None),
+        _ => Fit::Whole,
+    }
+}
+
+/// The plan for `key`, and its slots for what goes in and comes out. In
+/// its least memory ([`Fit::Bands`]) the transformer makes its queries,
+/// keys and values a chunk of rows at a time, and the decoder takes the
+/// transformer's buffers in another order: the attention's (its heads)
+/// for the maps of the blocks before its bands and their input, the
+/// queries' chunk for the smallest of its maps.
 fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) -> (Plan, Io) {
+    plan_parts(Some(transformer), vae, key, coop)
+}
+
+/// [`plan`], the transformer needed only where `key`'s part runs it (a
+/// decoder's checks run without one).
+fn plan_parts(
+    transformer: Option<&Transformer>,
+    vae: &Vae,
+    key: &Key,
+    coop: Option<Tiles>,
+) -> (Plan, Io) {
     let mut p = Plan::new(coop);
     let tokens = key.tokens();
-    let slots = tr::Slots::new(&mut p, &tokens, STEPS);
+    let tight = key.fit != Fit::Whole;
+    let slots = tr::Slots::new(&mut p, &tokens, STEPS, tight);
+    let large = if tight {
+        let [cat, qkv, heads, h, x] = slots.large();
+        [cat, heads, x, h, qkv]
+    } else {
+        slots.large()
+    };
     let vae_slots = vae::Slots {
-        large: slots.large(),
+        large,
         part: p.slot(0),
         stats: p.slot(0),
     };
     let latent = tokens.latent();
     let picture = p.slot(0);
     if matches!(key.part, Part::Picture | Part::FirstStep) {
+        let transformer = transformer.expect("the transformer for its steps");
         transformer.plan_mods(&mut p, &slots, STEPS);
         let sigmas = schedule(latent, STEPS);
         let steps = if key.part == Part::FirstStep {
@@ -362,18 +445,105 @@ fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) ->
             At::new(slots.lat, 0),
             (key.height, key.width),
             At::new(picture, 0),
+            key.fit,
         );
     }
     let io = Io { tr: slots, picture };
     (p, io)
 }
 
+/// The decoder alone over the latent tokens of a picture of `size`,
+/// planned as `fit` says, on `coop`'s tiles (for checks of its plans
+/// against each other): the plan, the slot the tokens go in and the
+/// picture's.
+#[cfg(test)]
+pub(super) fn decoder_plan(
+    vae: &Vae,
+    (width, height): (usize, usize),
+    fit: Fit,
+    coop: Option<Tiles>,
+) -> (Plan, u8, u8) {
+    let key = Key {
+        width,
+        height,
+        part: Part::Decode,
+        fit,
+    };
+    let (p, io) = plan_parts(None, vae, &key, coop);
+    (p, io.tr.lat, io.picture)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{pack, plan, Key, Packing, Part, Source, Style, Tiles};
+    use super::{pack, plan, Fit, Key, Packing, Part, Source, Style, Tiles};
 
     use crate::image::plan::{cut, flops, Op};
     use crate::image::Kernel;
+
+    const GIB: f64 = (1u64 << 30) as f64;
+
+    /// The plan's buffers by name (in the order the plan hands them out:
+    /// the transformer's, the decoder's statistics, the picture).
+    const SLOTS: [&str; 15] = [
+        "x", "h", "qkv", "heads", "cat", "lat", "txt", "times", "temb", "mods", "rope", "pred",
+        "gn part", "gn stats", "picture",
+    ];
+
+    /// A picture of 1344 × 768: each buffer of its plan whole and in its
+    /// least memory (`--nocapture`), the weights and the peak.
+    #[test]
+    fn the_buffers_of_a_picture() {
+        let (none, mut packing) = (Style::default(), Packing::new());
+        let (transformer, vae) =
+            pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
+        let mib = |f32s: usize| f32s as f64 * 4.0 / (1 << 20) as f64;
+        eprintln!("weights {:.2} GiB", packing.bytes() as f64 / GIB);
+        for fit in [Fit::Whole, Fit::Bands(None)] {
+            let key = Key {
+                width: 1344,
+                height: 768,
+                part: Part::Picture,
+                fit,
+            };
+            let (p, _) = plan(&transformer, &vae, &key, None);
+            assert_eq!(p.slots.len(), SLOTS.len());
+            let each: Vec<String> = (SLOTS.iter().zip(&p.slots))
+                .map(|(name, &n)| format!("{name} {:.1}", mib(n)))
+                .collect();
+            let tflop: f64 = p.ops.iter().map(flops).sum::<f64>() / 1e12;
+            eprintln!(
+                "{fit:?}: {tflop:.1} TFLOP, {:.3} GiB working, {:.2} GiB at the peak, in MiB: {}",
+                p.bytes() as f64 / GIB,
+                (packing.bytes() + p.bytes()) as f64 / GIB,
+                each.join(", ")
+            );
+        }
+    }
+
+    /// A drawer at 1344 × 768 in an 8 GB card's room (the stages' 5.7 to
+    /// 6.0 GiB) plans its least memory, under 4.5 GiB at its peak; in a
+    /// large card's room (and in none) its whole plan, as it always was.
+    #[test]
+    fn a_tight_room_takes_the_least_memory_and_a_large_one_the_whole() {
+        let gib = |x: f64| (x * GIB) as u64;
+        let whole = super::Drawer::planned(1344, 768, None);
+        assert_eq!(super::Drawer::planned(1344, 768, Some(gib(13.7))), whole);
+        assert_eq!(
+            super::Drawer::planned(1344, 768, Some(whole.total())),
+            whole
+        );
+        for room in [5.7, 6.0] {
+            let tight = super::Drawer::planned(1344, 768, Some(gib(room)));
+            eprintln!(
+                "in {room} GiB: {:.2} GiB + {:.3} GiB, where whole {:.3}",
+                tight.resident as f64 / GIB,
+                tight.working as f64 / GIB,
+                whole.working as f64 / GIB
+            );
+            assert_eq!(tight.resident, whole.resident);
+            assert!(tight.total() <= gib(4.5), "{tight:?}");
+        }
+    }
 
     /// A picture of 1344 × 768, on f32 and on either
     /// tiles (no GPU: the weights' shapes alone): every cut kernel's
@@ -387,64 +557,69 @@ mod tests {
         let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
-        let key = Key {
-            width: 1344,
-            height: 768,
-            part: Part::Picture,
-        };
-        // Whether `b` is the slice of the same dispatch right after `a`:
-        // the same kernel, buffers and numbers but the first workgroup,
-        // which is where `a`'s workgroups end.
-        let continues = |a: &Op, b: &Op| {
-            let Some(c) = cut(a.kernel) else {
-                return false;
+        for fit in [Fit::Whole, Fit::Bands(None)] {
+            let key = Key {
+                width: 1344,
+                height: 768,
+                part: Part::Picture,
+                fit,
             };
-            let (mut x, mut y) = (a.clone(), b.clone());
-            (x.params[c.first], y.params[c.first]) = (0, 0);
-            (x.groups[c.axis], y.groups[c.axis]) = (0, 0);
-            a.kernel == b.kernel
-                && (x.params, x.groups, x.buffers) == (y.params, y.groups, y.buffers)
-                && b.params[c.first] == a.params[c.first] + a.groups[c.axis] as usize
-        };
-        for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-            let (p, _) = plan(&transformer, &vae, &key, coop);
-            let mut largest: Option<(f64, Kernel, [u32; 3])> = None;
-            for slices in p.ops.chunk_by(continues) {
-                let first = &slices[0];
-                let Some(c) = cut(first.kernel) else {
-                    continue;
+            // Whether `b` is the slice of the same dispatch right after `a`:
+            // the same kernel, buffers and numbers but the first workgroup,
+            // which is where `a`'s workgroups end.
+            let continues = |a: &Op, b: &Op| {
+                let Some(c) = cut(a.kernel) else {
+                    return false;
                 };
-                let what = format!("{:?} on {coop:?}", first.kernel);
-                assert_eq!(first.params[c.first], 0, "{what} starts at 0");
-                let budget = p.budget(c);
-                for s in slices {
-                    let work = flops(s);
-                    let one = s.groups[c.axis] == 1;
-                    assert!(
-                        work <= budget || (one && work <= 2.0 * budget),
-                        "{what} {:?}: {} GFLOP, the budget {}",
-                        s.groups,
-                        work / 1e9,
-                        budget / 1e9
-                    );
-                    if largest.is_none_or(|(w, _, _)| work / budget > w) {
-                        largest = Some((work / budget, s.kernel, s.groups));
+                let (mut x, mut y) = (a.clone(), b.clone());
+                (x.params[c.first], y.params[c.first]) = (0, 0);
+                (x.groups[c.axis], y.groups[c.axis]) = (0, 0);
+                a.kernel == b.kernel
+                    && (x.params, x.groups, x.buffers) == (y.params, y.groups, y.buffers)
+                    && b.params[c.first] == a.params[c.first] + a.groups[c.axis] as usize
+            };
+            for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
+                let (p, _) = plan(&transformer, &vae, &key, coop);
+                let mut largest: Option<(f64, Kernel, [u32; 3])> = None;
+                for slices in p.ops.chunk_by(continues) {
+                    let first = &slices[0];
+                    let Some(c) = cut(first.kernel) else {
+                        continue;
+                    };
+                    let what = format!("{:?} on {coop:?}", first.kernel);
+                    assert_eq!(first.params[c.first], 0, "{what} starts at 0");
+                    let budget = p.budget(c);
+                    for s in slices {
+                        let work = flops(s);
+                        let one = s.groups[c.axis] == 1;
+                        assert!(
+                            work <= budget || (one && work <= 2.0 * budget),
+                            "{what} {:?}: {} GFLOP, the budget {}",
+                            s.groups,
+                            work / 1e9,
+                            budget / 1e9
+                        );
+                        if largest.is_none_or(|(w, _, _)| work / budget > w) {
+                            largest = Some((work / budget, s.kernel, s.groups));
+                        }
                     }
+                    // The slices tile the whole axis, their work the whole's.
+                    let groups: usize = slices.iter().map(|s| s.groups[c.axis] as usize).sum();
+                    assert_eq!(groups, first.params[0].div_ceil(c.rows), "{what} tiled");
+                    let mut whole = first.clone();
+                    whole.groups[c.axis] = groups as u32;
+                    let (sum, whole): (f64, f64) = (slices.iter().map(flops).sum(), flops(&whole));
+                    assert!(
+                        (sum - whole).abs() <= 1e-9 * whole,
+                        "{what}: {sum} of {whole}"
+                    );
                 }
-                // The slices tile the whole axis, their work the whole's.
-                let groups: usize = slices.iter().map(|s| s.groups[c.axis] as usize).sum();
-                assert_eq!(groups, first.params[0].div_ceil(c.rows), "{what} tiled");
-                let mut whole = first.clone();
-                whole.groups[c.axis] = groups as u32;
-                let (sum, whole): (f64, f64) = (slices.iter().map(flops).sum(), flops(&whole));
-                assert!(
-                    (sum - whole).abs() <= 1e-9 * whole,
-                    "{what}: {sum} of {whole}"
-                );
-            }
-            if let Some((share, kernel, groups)) = largest {
-                let ms = share * p.piece * 1e3;
-                eprintln!("{coop:?}: the largest dispatch {kernel:?} {groups:?}, about {ms:.1} ms");
+                if let Some((share, kernel, groups)) = largest {
+                    let ms = share * p.piece * 1e3;
+                    eprintln!(
+                        "{coop:?}: the largest dispatch {kernel:?} {groups:?}, about {ms:.1} ms"
+                    );
+                }
             }
         }
     }
@@ -467,26 +642,30 @@ mod tests {
         let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
-        let key = Key {
-            width: 1344,
-            height: 768,
-            part: Part::Picture,
-        };
-        for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-            let (p, _) = plan(&transformer, &vae, &key, coop);
-            let costs: Vec<_> = p.ops.iter().map(|op| op.cost).collect();
-            let mut longest: Vec<(f64, usize)> = costs.iter().map(|c| c.seconds).zip(0..).collect();
-            longest.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let dear: Vec<String> = (longest.iter().take(4))
-                .map(|&(t, i)| format!("{:?} {:.1} ms", p.ops[i].kernel, t * 1e3))
-                .collect();
-            eprintln!("{coop:?}: the longest dispatches {}", dear.join(", "));
-            assert!(
-                longest[0].0 <= 1.5 * p.piece,
-                "{coop:?}: {}",
-                dear.join(", ")
-            );
-            crate::pace::within_two_pieces(&format!("{coop:?}"), &costs);
+        for fit in [Fit::Whole, Fit::Bands(None)] {
+            let key = Key {
+                width: 1344,
+                height: 768,
+                part: Part::Picture,
+                fit,
+            };
+            for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
+                let (p, _) = plan(&transformer, &vae, &key, coop);
+                let costs: Vec<_> = p.ops.iter().map(|op| op.cost).collect();
+                let mut longest: Vec<(f64, usize)> =
+                    costs.iter().map(|c| c.seconds).zip(0..).collect();
+                longest.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let dear: Vec<String> = (longest.iter().take(4))
+                    .map(|&(t, i)| format!("{:?} {:.1} ms", p.ops[i].kernel, t * 1e3))
+                    .collect();
+                eprintln!("{coop:?}: the longest dispatches {}", dear.join(", "));
+                assert!(
+                    longest[0].0 <= 1.5 * p.piece,
+                    "{coop:?}: {}",
+                    dear.join(", ")
+                );
+                crate::pace::within_two_pieces(&format!("{coop:?}"), &costs);
+            }
         }
     }
 
@@ -499,19 +678,22 @@ mod tests {
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
         for part in [Part::Picture, Part::FirstStep, Part::Decode] {
-            let key = Key {
-                width: 256,
-                height: 128,
-                part,
-            };
-            for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-                let (p, _) = plan(&transformer, &vae, &key, coop);
-                assert_eq!(p.check(), None, "{key:?}");
-                let kernels = Kernel::on(coop);
-                assert!(
-                    p.ops.iter().all(|op| kernels.contains(&op.kernel)),
-                    "{key:?} on {coop:?}"
-                );
+            for fit in [Fit::Whole, Fit::Bands(None), Fit::Bands(Some(16))] {
+                let key = Key {
+                    width: 256,
+                    height: 128,
+                    part,
+                    fit,
+                };
+                for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
+                    let (p, _) = plan(&transformer, &vae, &key, coop);
+                    assert_eq!(p.check(), None, "{key:?}");
+                    let kernels = Kernel::on(coop);
+                    assert!(
+                        p.ops.iter().all(|op| kernels.contains(&op.kernel)),
+                        "{key:?} on {coop:?}"
+                    );
+                }
             }
         }
     }

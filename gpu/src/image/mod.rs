@@ -45,6 +45,9 @@
 //! rows of tiles, blocks of queries, the same work and the same values);
 //! its buffers are kept for the next picture of the same size.
 
+#[cfg(test)]
+mod band_tests;
+mod bands;
 mod drawer;
 mod encoder;
 mod gpu;

@@ -98,13 +98,21 @@ pub const NEED: usize = MOST_PROMPT + MOST_THOUGHT + MOST_ANSWER + 3;
 /// (only the file's header read): whoever runs the model decides it once
 /// and keeps it (`worker::GpuModels`).
 pub fn context(model: &Path) -> Result<usize, String> {
-    let room = jodel_gpu::memory::budget().map(|b| room(b.budget, BESIDE));
-    let context = Gemma::fitting(model, room, NEED)?;
+    let context = Gemma::fitting(model, models_room(), NEED)?;
     crate::trace::note(format_args!(
         "story: a context of {context} positions (the stages keep {} MB free)",
         MARGIN >> 20
     ));
     Ok(context)
+}
+
+/// What a story's model may hold on the card in all, from the budget as it
+/// is now: the budget less what the stages keep free and what else the
+/// process holds ([`room`] with [`BESIDE`]); `None` where the card does not
+/// tell its budget. Whoever sizes a model by it decides once and keeps
+/// that (the language model's context, the drawer's room).
+pub fn models_room() -> Option<u64> {
+    jodel_gpu::memory::budget().map(|b| room(b.budget, BESIDE))
 }
 
 /// A language model that thinks, then answers, drawing its tokens with a

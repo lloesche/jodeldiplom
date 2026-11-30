@@ -237,7 +237,8 @@ impl GpuModels {
             Box::new(move || {
                 let (t, s, p) = (locate(&transformer), locate(&style), locate(&pipeline));
                 // Any of the three may be the one at fault: each checked.
-                let loaded = Drawer::load(&t, &p, Some(&s), Precision::Fast);
+                let loaded = Drawer::load(&t, &p, Some(&s), Precision::Fast)
+                    .map(|d| d.within(super::draw::room()));
                 let loaded = told.report(STYLE_FILE, told.report(TRANSFORMER_DIR, loaded));
                 let model = told.report(PIPELINE_DIR, loaded)?;
                 let name = model.gpu_name().to_owned();

@@ -937,9 +937,69 @@ error naming it. It changes no
 shape, so `planned()` is the same with it or without.
 
 `planned()` says what each takes before it is loaded (its weights packed as
-they would be, nothing read, and its buffers for a picture size); `held()`
-what it takes now; as a `Resident` (`footprint()`, `release()`) each tells a
-scheduler what it needs and lets its buffers go.
+they would be, nothing read, and its buffers for a picture size; the
+drawer's in the room it is given); `held()` what it takes now; as a
+`Resident` (`footprint()`, `release()`) each tells a scheduler what it
+needs and lets its buffers go.
+
+### The drawer's memory
+
+At 1344 × 768 the drawer's weights take 3.89 GiB, and a picture's whole
+plan 2.18 GiB of buffers (6.06 GiB at its peak; the allocator held 6.11 GiB
+on the RTX 5080). Of those buffers (MiB, `the_buffers_of_a_picture`
+prints them):
+
+| Buffer | Whole | Least | Holds |
+|---|---|---|---|
+| `cat` | 1008 | 252 | the transformer's attention and SwiGLU output (213); the decoder's upsampling at full size, 256 channels (1008); in bands, the half-size stage's output, 256 channels (252) |
+| `qkv` | 504 | 36 | the transformer's queries, keys and values (160; a chunk of 1024 rows: 36); the decoder's maps at full size, 128 channels (504) |
+| `heads` | 504 | 160 | the transformer's heads (160); the decoder's maps at full size (504) |
+| `h` | 126 | 53 | the transformer's norm (53); the middle attention's scores, 2048 queries over 16 128 keys (126) |
+| `x` | 53 | 53 | the transformer's hidden state |
+| the rest | 31 | 31 | the prompt (15), the picture (12), the latents, the rotary table, the modulations |
+
+So the three largest (1.97 GiB of the 2.18) are sized by the decoder's last
+stage (its maps at full size, three alive at once: the upsampling's of 256
+channels and a resnet's two of 128), the transformer's buffers grown to fit;
+the transformer's own take 0.65 GiB (its scores never stored: flash
+attention).
+
+`Drawer::within(room)` gives the drawer a room (what it may hold on the GPU
+in all), and `Drawer::planned(width, height, room)` plans by it: where a
+picture's whole plan fits the room (the RTX 5080, the M4 Max, any large
+card) it is the plan above, the same dispatches; where it does not, the
+picture is made in the drawer's least memory, the same values bit for bit
+(`src/image/bands.rs`):
+- the transformer makes its queries, keys and values 1024 rows at a time,
+  each chunk laid out in the heads before the next (36 MiB where all took
+  160);
+- the decoder's middle block (its attention over every latent pixel) and
+  its first two blocks run whole, at an eighth and a quarter of the
+  picture's size (maps of at most 126 MiB), the attention's scores in bands
+  of queries as large as their buffer holds (768 there);
+- its last two stages (each an upsampling and three resnets, the last with
+  the output's norm and convolution) run in bands of rows, each stage's
+  input and output whole (the half-size output, 252 MiB) and each band's
+  maps in the transformer's buffers as it sized them, the bands as tall as
+  those hold (about 60 rows at full size). A resnet's group norm takes the whole
+  map's statistics, so each stage runs in passes, one for each norm: every
+  band worked out from the stage's input to the map the norm is of (with
+  the rows above and below that its convolutions reach), the norm's partial
+  sums taken of its own pixels a chunk at a time where the whole map's are;
+  the last pass copies each band's own rows out. A band starts on a whole
+  tile of the matrix multiply, so each pixel's products are added as whole.
+
+In its least memory the drawer takes 0.58 GiB of buffers, 4.46 GiB at its
+peak (the allocator held 4.50 GiB on the RTX 5080), where an 8 GB card's
+stages have some 5.7 to 6.0 GiB: it fits beside another model, as any
+model does. The price is the passes: the decoder's last two stages are
+made about six times over, 39 TFLOP more (a picture's 148 become 187): on
+the RTX 5080 a picture took 4.90 s where it takes 3.62 s whole (and did
+before). The player gives the drawer the stages' room on the card, decided
+once (`work::story::draw::room`). `cargo test -p jodel-gpu image::band_tests`
+holds a small decode in bands of several heights to the decode whole, bit
+for bit, on made-up weights; `tests/klein_bands.rs` (`--ignored`, the
+models' folder in `JODEL_KLEIN`) a whole picture at 1344 × 768.
 
 The FP8 matrices stay FP8 on the GPU, four values a word, turned to
 numbers as the matrix multiply reads them, times the checkpoint's scales

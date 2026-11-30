@@ -32,7 +32,9 @@
 //! throughout (no tensor cores; the text
 //! encoder always is: its f16 inputs cost the picture ten times its own
 //! rounding, for 0.1 s a prompt); `--profile` prints each kernel's GPU
-//! time for one picture.
+//! time for one picture; `--room GIB` gives the drawer that room (what it
+//! may hold on the GPU in all: a picture whose whole plan does not fit it is
+//! made in the drawer's least memory, its decoder in bands).
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -59,6 +61,7 @@ struct Args {
     turns: bool,
     profile: bool,
     style: Option<PathBuf>,
+    room: Option<u64>,
 }
 
 fn args() -> Args {
@@ -75,6 +78,7 @@ fn args() -> Args {
         turns: false,
         profile: false,
         style: None,
+        room: None,
     };
     while let Some(flag) = it.next() {
         let mut value = || it.next().unwrap_or_else(|| panic!("{flag} wants a value"));
@@ -93,6 +97,10 @@ fn args() -> Args {
             "--turns" => a.turns = true,
             "--profile" => a.profile = true,
             "--style" => a.style = Some(value().into()),
+            "--room" => {
+                let gib: f64 = value().parse().expect("a room in GiB");
+                a.room = Some((gib * (1u64 << 30) as f64) as u64);
+            }
             other => panic!("unknown {other}"),
         }
     }
@@ -102,7 +110,9 @@ fn args() -> Args {
 /// The drawer, in the house style where `--style` names its file.
 fn load_drawer(a: &Args) -> Drawer {
     let (klein, vae) = (a.models.join(KLEIN), a.models.join(VAE));
-    Drawer::load(&klein, &vae, a.style.as_deref(), a.precision).unwrap()
+    Drawer::load(&klein, &vae, a.style.as_deref(), a.precision)
+        .unwrap()
+        .within(a.room)
 }
 
 fn gb(bytes: u64) -> String {
@@ -242,8 +252,8 @@ fn bakeoff(a: &Args, dir: &Path) {
         "planned: encoder {} + {} working; drawer {} + {} working at {}x{}",
         gb(TextEncoder::planned().resident),
         gb(TextEncoder::planned().working),
-        gb(Drawer::planned(a.size.0, a.size.1).resident),
-        gb(Drawer::planned(a.size.0, a.size.1).working),
+        gb(Drawer::planned(a.size.0, a.size.1, a.room).resident),
+        gb(Drawer::planned(a.size.0, a.size.1, a.room).working),
         a.size.0,
         a.size.1
     );
