@@ -879,9 +879,12 @@ fn attention_cpu(
 fn attention_matches_the_processor() {
     for fast in [false, true] {
         let what = format!("fast {fast}");
-        attention_cases(&what, 3.0 * tolerance(fast), &|build, inputs, read| {
-            run(Packing::new(), fast, build, inputs, read)
-        });
+        attention_cases(
+            &what,
+            3.0 * tolerance(fast),
+            FULL,
+            &|build, inputs, read| run(Packing::new(), fast, build, inputs, read),
+        );
     }
 }
 
@@ -889,16 +892,29 @@ fn attention_matches_the_processor() {
 /// ([`emulated_eight`]: on a GPU with 16 × 16 tensor cores): the same
 /// cases, to the f16 inputs' tolerance. On a GPU with 8 × 8 matrices the
 /// kernel itself is [`attention_matches_the_processor`]'s fast run.
+///
+/// Written out, its time grows with the keys a workgroup walks (0.46 s a
+/// dispatch at 150 tokens on an RTX 5080, past Windows' GPU timeout on a
+/// slower card), so it takes [`EMULATED`]'s 40 tokens, a partial tile kept.
 #[test]
 fn the_apple_attention_matches_the_processor() {
     let Some(loaded) = emulated_eight() else {
         return;
     };
     let tolerance = 3.0 * F16_TOLERANCE;
-    attention_cases("8 x 8 written out", tolerance, &|build, inputs, read| {
-        Some(run_on(&loaded, Some(Tiles::Eight), build, inputs, read))
-    });
+    attention_cases(
+        "8 x 8 written out",
+        tolerance,
+        EMULATED,
+        &|build, inputs, read| Some(run_on(&loaded, Some(Tiles::Eight), build, inputs, read)),
+    );
 }
+
+/// The tokens of the attention's cases, and the keys valid in its causal
+/// one (a partial tile): the full size, and the emulated 8 × 8 kernel's,
+/// kept short ([`the_apple_attention_matches_the_processor`]).
+const FULL: (usize, usize) = (150, 97);
+const EMULATED: (usize, usize) = (40, 27);
 
 /// A run of a plan: what `build` makes, `inputs` written first, `read`
 /// read back (`None` without a GPU).
@@ -908,12 +924,12 @@ type Runner<'a> = &'a dyn Fn(
     (u8, usize, usize),
 ) -> Option<Vec<f32>>;
 
-/// The attention's cases ([`attention_matches_the_processor`]) run by
-/// `go`, each held to the processor within `tolerance`, its output filled
-/// with the sentinel first ([`written`]).
-fn attention_cases(what: &str, tolerance: f32, go: Runner) {
-    for (heads, kv, causal, valid) in [(2, 2, false, 150), (4, 2, true, 97)] {
-        let n = 150;
+/// The attention's cases ([`attention_matches_the_processor`]) of `n`
+/// tokens (`causal_valid` keys valid in the causal one) run by `go`, each
+/// held to the processor within `tolerance`, its output filled with the
+/// sentinel first ([`written`]).
+fn attention_cases(what: &str, tolerance: f32, (n, causal_valid): (usize, usize), go: Runner) {
+    for (heads, kv, causal, valid) in [(2, 2, false, n), (4, 2, true, causal_valid)] {
         let q: Vec<f32> = values(30, heads * n * 128)
             .iter()
             .map(|v| v * 4.0)
@@ -1053,8 +1069,8 @@ fn cut_dispatches_give_the_same_values() {
         let cut = run(Packing::new(), fast, conv(true), &inputs, read);
         assert!(whole == cut, "the convolution cut, fast {fast}");
     }
-    let (heads, tokens) = (2, 150);
-    let attention = |cut: bool| {
+    let heads = 2;
+    let attention = |tokens: usize, cut: bool| {
         move |p: &mut Plan| {
             if cut {
                 p.piece = 1e-15;
@@ -1069,17 +1085,30 @@ fn cut_dispatches_give_the_same_values() {
             );
         }
     };
-    let read = (1, 0, tokens * heads * 128);
-    let inputs = [(0, 0, values(63, 3 * heads * tokens * 128))];
+    // Its run and read for `tokens` tokens.
+    let case = |tokens: usize| {
+        let inputs = [(0, 0, values(63, 3 * heads * tokens * 128))];
+        (inputs, (1, 0, tokens * heads * 128))
+    };
+    let (inputs, read) = case(FULL.0);
     for fast in [false, true] {
-        let whole = run(Packing::new(), fast, attention(false), &inputs, read);
-        let cut = run(Packing::new(), fast, attention(true), &inputs, read);
+        let whole = run(
+            Packing::new(),
+            fast,
+            attention(FULL.0, false),
+            &inputs,
+            read,
+        );
+        let cut = run(Packing::new(), fast, attention(FULL.0, true), &inputs, read);
         assert!(whole == cut, "the attention cut, fast {fast}");
     }
+    // Written out, at the emulated kernel's short size (its time grows
+    // with the keys: the_apple_attention_matches_the_processor).
     if let Some(loaded) = emulated_eight() {
         let eight = Some(Tiles::Eight);
-        let whole = run_on(&loaded, eight, attention(false), &inputs, read);
-        let cut = run_on(&loaded, eight, attention(true), &inputs, read);
+        let (inputs, read) = case(EMULATED.0);
+        let whole = run_on(&loaded, eight, attention(EMULATED.0, false), &inputs, read);
+        let cut = run_on(&loaded, eight, attention(EMULATED.0, true), &inputs, read);
         assert!(whole == cut, "the 8 x 8 attention cut");
     }
 }
