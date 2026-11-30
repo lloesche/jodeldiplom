@@ -228,18 +228,7 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     // the background ([`start_mover`]): until it has, what is not moved yet
     // is read where it is.
     crate::store::mover::resume(&folders.settings);
-    // A data folder in the old layout (a folder a kind) is taken to a
-    // folder a song once, by the mover ([`crate::store::rekey`]).
-    let data = &folders.data.0;
-    let moving_in = (crate::store::mover::journal(&folders.settings).into_iter())
-        .any(|(from, to)| to == *data && crate::store::rekey::needed(&from));
-    if crate::store::rekey::needed(data) || moving_in {
-        if let Err(e) = crate::store::mover::begin_rekey(&folders.settings, data) {
-            options.notes.push(format!(
-                "The data folder's new layout could not be noted: {e}"
-            ));
-        }
-    }
+
     // What a crash left half written (never under a file's name, so never
     // read) goes, in the background, once a day old.
     let mut swept = folders.data.swept();
@@ -250,7 +239,10 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
         }
     });
     let data = folders.data.clone();
-    options.rhythm_cache = Some(data.songs());
+    // What finds a song's folder, made once: every part that keeps
+    // anything about a song is handed it.
+    let songs = crate::store::song::Songs::open(data.songs());
+    options.songs = Some(songs.clone());
     options.grids = Some(folders.grids());
     options.session = Some(folders.session());
     options.restore_browser = args.path.is_none();
@@ -259,8 +251,7 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     // LRCLIB asked unless turned off. The speech models come once setup
     // has found them ([`set_models`]).
     let mut lyrics = crate::work::lyrics::Options::new(true);
-    lyrics.cache = Some(data.songs());
-    lyrics.edits = Some(data.songs());
+    lyrics.songs = Some(songs);
     options.lyrics = Some(lyrics);
     options.data = Some(data);
     options.autoplay = autoplay;
@@ -315,11 +306,27 @@ pub fn start_setup(
         run: Box::new(move |paths, repair, next| {
             options.repair = Some(repair);
             set_models(&mut options, &paths);
-            let app = App::start(options, &mut |_| next());
+            let app = start_player(options, next);
             *player.lock().unwrap_or_else(PoisonError::into_inner) = Some(app);
         }),
     };
     Setup::start(manifest, places, work, notify, Some(then))
+}
+
+/// The player started with `options` ([`App::start`]), its steps told to
+/// `next` ([`Starting`]): first a data folder of the old layout taken to a
+/// folder a song ([`crate::store::rekey`]), before any part of the player
+/// (its workers, the session) reads or writes there.
+pub fn start_player(options: AppOptions, next: &mut dyn FnMut()) -> App {
+    if let (Some(data), Some(songs), Some(settings)) = (
+        &options.data,
+        &options.songs,
+        options.config_file.as_deref().and_then(Path::parent),
+    ) {
+        crate::store::rekey::run(&data.0, settings, songs);
+    }
+    next();
+    App::start(options, &mut |_| next())
 }
 
 /// Gives the app the models setup found (each known by its path in the
@@ -335,7 +342,7 @@ pub fn set_models(options: &mut AppOptions, paths: &[(String, PathBuf)]) {
     let (speech, asr) = (found.speech, found.asr);
     let models = crate::work::lyrics::models::Models::new(speech.clone(), asr);
     options.model = Some(speech);
-    let stems = options.data.as_ref().map(crate::store::dirs::Data::songs);
+    let stems = options.songs.clone();
     let unreadable = (options.repair.as_ref()).map_or_else(
         crate::setup::Unreadable::none,
         crate::setup::Repair::unreadable,
@@ -417,10 +424,17 @@ mod tests {
         assert_eq!(options.queues, Some(settings.join("queues")));
         assert_eq!(options.grids, Some(settings.join("grids")));
         assert_eq!(options.data, Some(crate::store::dirs::Data(data.clone())));
-        assert_eq!(options.rhythm_cache, Some(data.join("songs")));
         assert_eq!(
-            options.lyrics.as_ref().and_then(|l| l.cache.clone()),
-            Some(data.join("songs"))
+            options.songs.as_ref().map(|s| s.dir()),
+            Some(data.join("songs").as_path())
+        );
+        assert_eq!(
+            options
+                .lyrics
+                .as_ref()
+                .and_then(|l| l.songs.as_ref())
+                .map(|s| s.dir()),
+            Some(data.join("songs").as_path())
         );
         // Everything under its own folder, nothing in the usual settings.
         let usual = crate::store::dirs::settings_dir();
@@ -558,5 +572,44 @@ mod tests {
             home.join("Music")
         );
         assert_eq!(default_folder(cwd.clone(), Some(bundled), None), cwd);
+    }
+
+    /// The player's start takes a data folder of the old layout to a folder
+    /// a song before any part of the player (its workers, the session)
+    /// starts: the step after it begins only once it is done.
+    #[test]
+    fn the_data_folder_is_taken_over_before_the_player_starts() {
+        let dir = jodel_testkit::TempDir::new("cli-rekey");
+        let data = crate::store::dirs::Data(dir.join("data"));
+        let song = dir.join("music/a.wav");
+        durable::write_atomic(&song, &jodel_dsp::wav::pcm16(8_000, 1, &[0i16; 8_000])).unwrap();
+        let (size, nanos) = crate::store::song::stamp(&song).unwrap();
+        let key = format!(
+            "{} {size} {nanos} v{} flux",
+            song.display(),
+            jodel_rhythm::VERSION
+        );
+        let analysis = crate::work::rhythm::to_text(&key, &jodel_rhythm::Analysis::default());
+        durable::write_atomic(&data.0.join("analyses/1.txt"), analysis.as_bytes()).unwrap();
+        durable::write_atomic(&data.0.join("analyses/1.wave"), b"wave").unwrap();
+        let mut options = AppOptions::new(dir.join("music"));
+        options.output = Output::Null(SimClock::Realtime);
+        options.devices = Arc::new(|| Ok(Vec::new()));
+        options.mic = Arc::new(|_| Err("no microphone".into()));
+        options.mics = Arc::new(|| Ok(Vec::new()));
+        options.separator = || None;
+        options.config_file = Some(dir.join("settings/config.toml"));
+        options.data = Some(data.clone());
+        options.songs = Some(crate::store::song::Songs::open(data.songs()));
+        let mut taken_over = Vec::new();
+        let mut app = start_player(options, &mut || {
+            taken_over.push(!crate::store::rekey::needed(&data.0));
+        });
+        assert_eq!(taken_over.first(), Some(&true), "done before the next step");
+        let folder = crate::store::song::Songs::open(data.songs())
+            .folder(&song)
+            .unwrap();
+        assert!(folder.join(crate::store::song::WAVE).is_file());
+        app.shutdown();
     }
 }

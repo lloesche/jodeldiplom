@@ -10,17 +10,19 @@ use jodel_lyrics::lrclib::{self, Record};
 use jodel_lyrics::sources::{SidecarSource, TagSource};
 use jodel_lyrics::{Found, Lyrics, LyricsSource, Source, Track};
 
-use super::edits::EditStore;
-use super::store::{Cache, Kept};
+use super::edits;
+use super::store::{self, Kept};
 use super::timing::Job;
 use super::web::Lrclib;
 use super::{relined, Answer, Options, WordTimer, OUTDATED};
+use crate::store::song::Songs;
 
 /// What a look-up uses.
 #[derive(Clone)]
 pub struct Finder {
-    /// The cache, if any.
-    pub cache: Option<Cache>,
+    /// The songs' folders the cache and the edits by hand are kept in, if
+    /// any.
+    pub songs: Option<Songs>,
     /// Whether LRCLIB is asked.
     pub online: bool,
     /// LRCLIB.
@@ -28,8 +30,6 @@ pub struct Finder {
     /// What times the words, if anything: a kept timing it did not make is
     /// passed over (and the words timed again) while it can run.
     pub timer: Option<Arc<dyn WordTimer>>,
-    /// The lyrics edited by hand, if any.
-    pub edits: Option<EditStore>,
 }
 
 /// Whether `timed`, kept, still stands for `timer`: made by it, or made by
@@ -43,15 +43,15 @@ pub(super) fn still_current(timed: &Lyrics, timer: Option<&dyn WordTimer>) -> bo
 }
 
 /// The text of `track` found here, never fetched: in its tags, in a file
-/// beside it, else as kept in `cache` (the cache and the track's key).
-fn local_text(track: &Track, cache: Option<(&Cache, &str)>) -> Kept {
+/// beside it, else as kept in its folder `song`.
+fn local_text(track: &Track, song: Option<&Path>) -> Kept {
     let local: [&dyn LyricsSource; 2] = [&TagSource, &SidecarSource];
     for source in local {
         if let Ok(Found::Lyrics(lyrics)) = source.find(track) {
             return Kept::Current(lyrics);
         }
     }
-    cache.map_or(Kept::Missing, |(c, k)| c.text(k))
+    song.map_or(Kept::Missing, store::text)
 }
 
 impl Finder {
@@ -60,11 +60,10 @@ impl Finder {
     /// spacing together).
     pub fn of(options: &Options, lrclib: Lrclib) -> Finder {
         Finder {
-            cache: options.cache.clone().map(Cache::new),
+            songs: options.songs.clone(),
             online: options.online,
             lrclib,
             timer: options.timer.clone(),
-            edits: options.edits.clone().map(EditStore::new),
         }
     }
 
@@ -81,24 +80,26 @@ impl Finder {
         wait: &dyn Fn(Duration) -> bool,
         fetching: &dyn Fn(bool),
     ) -> (Answer, fn(Lyrics) -> Job) {
-        match self.edits.as_ref().and_then(|e| e.load(&track.path)) {
-            Some(edits) => (self.edited(track, &edits), Job::Edited),
-            None => (self.found(track, now, wait, fetching), Job::Found),
+        // Its folder, found once (read for its key where the index does
+        // not know it).
+        let song = self.songs.as_ref().and_then(|s| s.folder(&track.path));
+        let song = song.as_deref();
+        match song.and_then(edits::load) {
+            Some(edits) => (self.edited(track, song, &edits), Job::Edited),
+            None => (self.found(track, song, now, wait, fetching), Job::Found),
         }
     }
 
     /// The lyrics of a song edited by hand as `edits`: their text, with the
     /// line times of the text found here ([`local_text`]) as its scaffold,
     /// and our times of it when kept for these edits by the timer in use.
-    fn edited(&self, track: &Track, edits: &Lyrics) -> Answer {
-        let key = self.cache.as_ref().and_then(|c| c.key(&track.path));
-        let cache = self.cache.as_ref().zip(key.as_deref());
+    fn edited(&self, track: &Track, song: Option<&Path>, edits: &Lyrics) -> Answer {
         let mut text = edits.clone();
-        if let Kept::Current(found) = local_text(track, cache) {
+        if let Kept::Current(found) = local_text(track, song) {
             jodel_lyrics::scaffold::attach(&mut text, &found);
         }
-        let timed = cache
-            .and_then(|(c, k)| c.edited(k, edits))
+        let timed = song
+            .and_then(|s| store::edited(s, edits))
             .filter(|t| still_current(t, self.timer.as_deref()));
         Answer::Found {
             lyrics: text,
@@ -112,15 +113,14 @@ impl Finder {
     fn found(
         &self,
         track: &Track,
+        song: Option<&Path>,
         now: u64,
         wait: &dyn Fn(Duration) -> bool,
         fetching: &dyn Fn(bool),
     ) -> Answer {
-        let key = self.cache.as_ref().and_then(|c| c.key(&track.path));
-        let cache = self.cache.as_ref().zip(key.as_deref());
         let found = |lyrics: Lyrics| {
-            let timed = cache
-                .and_then(|(c, k)| c.timed(k))
+            let timed = song
+                .and_then(store::timed)
                 .filter(|t| t.source == lyrics.source)
                 .filter(|t| still_current(t, self.timer.as_deref()));
             // Heard lyrics: lines from their words' timing (also those kept
@@ -134,13 +134,13 @@ impl Finder {
             }
             Answer::Found { lyrics, timed }
         };
-        let outdated = match local_text(track, cache) {
+        let outdated = match local_text(track, song) {
             Kept::Current(lyrics) => return found(lyrics),
             Kept::Outdated => true,
             Kept::Missing => false,
         };
-        if let Some((c, k)) = cache {
-            match c.none(k, now) {
+        if let Some(song) = song {
+            match store::none(song, now) {
                 Some(Found::Instrumental) => return Answer::Instrumental,
                 Some(_) => return Answer::NotFound,
                 None => {}
@@ -162,11 +162,11 @@ impl Finder {
         match fetched {
             Ok(record) => {
                 let answer = record.as_ref().map_or(Found::NotFound, Record::found);
-                if let Some((c, k)) = cache {
+                if let Some(song) = song {
                     // The words, and when LRCLIB synced the lines.
                     let _ = match &answer {
-                        Found::Lyrics(lyrics) => c.store_text(k, lyrics),
-                        _ => c.store_none(k, &answer, now),
+                        Found::Lyrics(lyrics) => store::store_text(song, lyrics),
+                        _ => store::store_none(song, &answer, now),
                     };
                 }
                 match answer {

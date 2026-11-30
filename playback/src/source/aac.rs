@@ -23,7 +23,7 @@ use symphonia::core::formats;
 
 use super::meta::bare_key;
 use super::{Container, Tags};
-use crate::held::Input;
+use crate::input::Input;
 
 /// The largest `moov` atom read (its sample tables grow with the length).
 const MAX_MOOV: u64 = 64 * 1024 * 1024;
@@ -321,8 +321,8 @@ fn timescale(body: &[u8]) -> Option<u32> {
 }
 
 /// Reads `path`'s `moov` atom and what it says about the track `track_id`.
-pub(crate) fn mp4_track(path: &Path, track_id: u32) -> Option<Mp4Track> {
-    let moov = read_moov(path)?;
+pub(crate) fn mp4_track(path: &Path, input: &Input, track_id: u32) -> Option<Mp4Track> {
+    let moov = read_moov(path, input)?;
     let movie_timescale = timescale(child(&moov, b"mvhd")?)?;
     let trak = atoms(&moov)
         .filter(|(k, _)| k == b"trak")
@@ -351,8 +351,8 @@ pub(crate) fn mp4_track(path: &Path, track_id: u32) -> Option<Mp4Track> {
     Some(track)
 }
 
-fn read_moov(path: &Path) -> Option<Vec<u8>> {
-    let mut file = Input::open(path).ok()?;
+fn read_moov(path: &Path, input: &Input) -> Option<Vec<u8>> {
+    let mut file = input.open(path).ok()?;
     let length = file.len().ok()?;
     let mut at = 0u64;
     while at + 8 <= length {
@@ -564,6 +564,7 @@ pub(super) struct Track {
 /// not play.
 pub(super) fn open_track(
     path: &Path,
+    input: &Input,
     container: Container,
     track: &formats::Track,
     params: &AudioCodecParameters,
@@ -580,7 +581,7 @@ pub(super) fn open_track(
         .as_deref()
         .and_then(config)
         .ok_or("the AAC stream's decoder configuration is missing or unreadable")?;
-    let mp4 = mp4_track(path, track.id);
+    let mp4 = mp4_track(path, input, track.id);
     let entry_rate = mp4.as_ref().map_or(params.sample_rate, |t| t.entry_rate);
     let timescale = mp4.as_ref().map(|t| t.media_timescale).or_else(|| {
         track

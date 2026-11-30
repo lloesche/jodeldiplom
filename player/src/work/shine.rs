@@ -22,6 +22,7 @@ use crate::core::shine::reference::Original;
 use crate::core::shine::Reference;
 use crate::core::singing::Notes;
 use crate::store::cache::SHINE;
+use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
 
@@ -96,12 +97,12 @@ pub fn store(song: &Path, key: &str, reference: &Reference) -> std::io::Result<(
 }
 
 /// The voice of `path`, mono ([`crate::work::voice::voice`]):
-/// the vocals of its stems kept in its folder in `songs` at their rate,
-/// else separated now at 16 kHz; and its rate.
-pub fn voice_of(songs: Option<&Path>, path: &Path) -> Result<(Vec<f32>, u32), String> {
+/// the vocals of its stems kept in its folder `song` at their rate, else
+/// separated now at 16 kHz; and its rate.
+pub fn voice_of(song: Option<&Path>, path: &Path) -> Result<(Vec<f32>, u32), String> {
     use crate::work::voice::{voice, Voice};
     use jodel_playback::stems::{Stem, RATE};
-    let mut file = match voice(songs, path)? {
+    let mut file = match voice(song, path)? {
         Voice::Kept(file) => *file,
         Voice::Separated(voice) => return Ok((voice, 16_000)),
     };
@@ -125,19 +126,19 @@ pub fn voice_of(songs: Option<&Path>, path: &Path) -> Result<(Vec<f32>, u32), St
 /// and `waveform`): kept in its folder in the songs' folder `songs` (none:
 /// not kept), else worked out from its voice and kept.
 pub fn reference_of(
-    songs: Option<&Path>,
+    songs: Option<&Songs>,
     path: &Path,
     notes: &Notes,
     (lyrics, waveform): (&Lyrics, &Waveform),
 ) -> Result<Reference, String> {
     let key = key(lyrics, waveform);
-    let song = songs.and_then(|s| crate::store::song::folder(s, path));
+    let song = songs.and_then(|s| s.folder(path));
     if let Some(kept) = song.as_deref().and_then(|s| load(s, &key)) {
         if kept.phrases.len() == notes.lines.len() {
             return Ok(kept);
         }
     }
-    let (voice, rate) = voice_of(songs, path)?;
+    let (voice, rate) = voice_of(song.as_deref(), path)?;
     let reference = Original::new(notes, &voice, rate).reference();
     if let Some(song) = &song {
         if let Err(e) = store(song, &key, &reference) {
@@ -185,12 +186,12 @@ impl ShineWorker {
     /// is done. Its GPU work (separating a song without kept stems) gives
     /// way to the window's frames, and is for the song being sung: it
     /// loads its model while the song is sung.
-    pub fn new(songs: Option<PathBuf>, notify: Notify) -> ShineWorker {
+    pub fn new(songs: Option<Songs>, notify: Notify) -> ShineWorker {
         ShineWorker(Latest::new(
             move || {
                 jodel_gpu::pace::background();
                 crate::work::stages::for_the_song_sung();
-                move |made| work(songs.as_deref(), made)
+                move |made| work(songs.as_ref(), made)
             },
             notify,
         ))
@@ -216,7 +217,7 @@ impl ShineWorker {
 }
 
 /// `made`'s reference, kept in its folder in `songs`.
-fn work(songs: Option<&Path>, made: Made) -> Found {
+fn work(songs: Option<&Songs>, made: Made) -> Found {
     let Some(melody) = &made.waveform.melody else {
         return Found {
             made,

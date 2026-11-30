@@ -21,6 +21,7 @@ use jodel_playback::stems::{Stem, RATE};
 use jodel_rhythm::loudness::Meter;
 
 use crate::store::cache::LOUDNESS;
+use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
 
@@ -139,9 +140,10 @@ fn of_stems(
     })
 }
 
-/// The loudness of the file `path` as it is, at its own rate.
-fn of_file(path: &Path) -> Result<Measured, String> {
-    let mut source = jodel_playback::Source::open(path).map_err(|e| e.to_string())?;
+/// The loudness of the file `path` as it is, at its own rate, read from
+/// `input`.
+fn of_file(path: &Path, input: jodel_playback::Input) -> Result<Measured, String> {
+    let mut source = jodel_playback::Source::open_input(path, input).map_err(|e| e.to_string())?;
     source.make_stereo();
     let mut meter = Meter::new(source.info().rate);
     // The decoder's samples are in 24-bit units.
@@ -172,14 +174,11 @@ fn of_file(path: &Path) -> Result<Measured, String> {
 /// The loudness of `path` as the karaoke plays it: kept in its folder in
 /// the songs' folder `songs` while it still says so ([`current`]), else
 /// measured and kept (none: nothing kept, no stems read).
-pub fn loudness_of(songs: Option<&Path>, path: &Path) -> Result<Measured, String> {
-    // A song the index does not know: read once, its bytes held while it
-    // is measured (`_held`), and no longer.
-    let found = songs.and_then(|s| {
-        let (key, held) = crate::store::song::find_for_work(s, path)?;
-        Some((key.folder(s), held))
-    });
-    let (song, _held) = found.unzip();
+pub fn loudness_of(songs: Option<&Songs>, path: &Path) -> Result<Measured, String> {
+    // A song the index does not know: read once, its bytes kept (in
+    // `input`) only while the file itself may be measured.
+    let found = songs.and_then(|s| s.find_for_work(path));
+    let (song, input) = found.unzip();
     let song = song.as_deref();
     let stems_kept = song.is_some_and(crate::store::stems::is_kept);
     if let Some(kept) = song.and_then(load) {
@@ -187,13 +186,14 @@ pub fn loudness_of(songs: Option<&Path>, path: &Path) -> Result<Measured, String
             return Ok(kept);
         }
     }
-    let kept_stems = songs.and_then(|s| crate::store::stems::open_waiting(s, path));
+    let kept_stems = song.and_then(|s| crate::store::stems::open_waiting(s, path));
     let measured = match kept_stems {
         Some(mut file) => {
+            drop(input);
             let voice = crate::core::desk::taper::gain(default_voice_db()) as f32;
             of_stems(&mut file, voice)?
         }
-        None => of_file(path)?,
+        None => of_file(path, input.unwrap_or_default())?,
     };
     if let Some(song) = song {
         if let Err(e) = store(song, &measured) {
@@ -217,9 +217,9 @@ pub struct LoudnessWorker(Latest<PathBuf, Found>);
 impl LoudnessWorker {
     /// A worker reading and keeping in the songs' folders in `songs` (none:
     /// nothing kept), calling `notify` as each is done.
-    pub fn new(songs: Option<PathBuf>, notify: Notify) -> LoudnessWorker {
+    pub fn new(songs: Option<Songs>, notify: Notify) -> LoudnessWorker {
         LoudnessWorker(Latest::new(
-            move || move |path| measure(songs.as_deref(), path),
+            move || move |path| measure(songs.as_ref(), path),
             notify,
         ))
     }
@@ -236,7 +236,7 @@ impl LoudnessWorker {
 }
 
 /// `path`'s loudness, read or measured and kept in its folder in `songs`.
-fn measure(songs: Option<&Path>, path: PathBuf) -> Found {
+fn measure(songs: Option<&Songs>, path: PathBuf) -> Found {
     let started = std::time::Instant::now();
     let lufs = match loudness_of(songs, &path) {
         Ok(m) => {
@@ -316,11 +316,17 @@ mod tests {
             })
             .collect();
         durable::write_atomic(&song, &jodel_dsp::wav::pcm16(48_000, 2, &samples)).unwrap();
-        let songs = dir.join("songs");
+        let songs = Songs::open(dir.join("songs"));
+        // Read once, for its key and its measuring: gone right after.
+        songs.after_read(|path| std::fs::remove_file(path).unwrap());
         let m = loudness_of(Some(&songs), &song).unwrap();
+        assert!(!song.exists());
         assert_eq!(m.from, Played::File);
         assert!((m.lufs.unwrap() + 20.0).abs() < 0.05, "{m:?}");
-        let kept = load(&crate::store::song::folder(&songs, &song).unwrap()).unwrap();
+        let [(_, key)] = songs.known()[..] else {
+            panic!("one song known");
+        };
+        let kept = load(&songs.folder_of(key)).unwrap();
         assert_eq!(kept.from, m.from);
         assert!(
             (kept.lufs.unwrap() - m.lufs.unwrap()).abs() < 1e-3,

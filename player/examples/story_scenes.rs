@@ -39,10 +39,14 @@ fn main() {
         |d| Data(PathBuf::from(d)),
     );
     let models = after("--models").map_or_else(|| data.models(), PathBuf::from);
-    let store = || SceneStore::new(data.songs());
+    let songs = jodeldiplom::store::song::Songs::open(data.songs());
+    let store = || SceneStore::new(songs.clone());
     // The scenes copied in, as the drawing step would leave them.
     let made = Scenes::read(&source).expect("the folder's scenes.txt");
-    let dir = store().folder(&song).expect("the song read");
+    let dir = songs
+        .folder(&song)
+        .expect("the song read")
+        .join(jodeldiplom::store::song::SCENES);
     std::fs::create_dir_all(&dir).expect("the song's folder");
     let scenes = Scenes {
         made: made.made.clone(),

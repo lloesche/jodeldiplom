@@ -96,8 +96,9 @@ fn data() -> PathBuf {
 /// each one's waveform and its folder.
 fn analyses(songs: &Path) -> BTreeMap<PathBuf, (PathBuf, PathBuf)> {
     use jodeldiplom::store::song;
-    (song::known(songs).into_iter())
-        .map(|(path, key)| (path, key.folder(songs)))
+    let songs = song::Songs::open(songs);
+    (songs.known().into_iter())
+        .map(|(path, key)| (path, songs.folder_of(key)))
         .map(|(path, folder)| (path, (folder.join(song::WAVE), folder)))
         .filter(|(_, (wave, _))| wave.is_file())
         .collect()

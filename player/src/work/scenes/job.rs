@@ -205,7 +205,11 @@ pub(crate) mod tests {
     /// where the drawing step leaves them (the song at `song`, a file
     /// there): a disc in front, then a slope of light; their pictures.
     pub(crate) fn drawn(store: &SceneStore, song: &Path) -> [PathBuf; 2] {
-        let folder = store.folder(song).unwrap();
+        let folder = store
+            .songs()
+            .folder(song)
+            .unwrap()
+            .join(crate::store::song::SCENES);
         std::fs::create_dir_all(&folder).unwrap();
         let paths = ["00.png", "01.png"].map(|n| folder.join(n));
         picture(Some(60.0)).save(&paths[0]).unwrap();
@@ -240,7 +244,7 @@ pub(crate) mod tests {
         let dir = jodel_testkit::TempDir::new("scenes");
         let song = dir.join("a song.wav");
         durable::write_atomic(&song, b"a song").unwrap();
-        let store = SceneStore::new(dir.join("songs"));
+        let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
         // Nothing left for the song: no story.
         assert_eq!(store.scenes_of(&song), None);
         let paths = drawn(&store, &song);

@@ -21,15 +21,16 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = Path::new(&args[0]);
     let out = Path::new(&args[1]);
-    let songs = data.join(jodeldiplom::store::song::SONGS);
+    let songs = jodeldiplom::store::song::Songs::open(data.join(jodeldiplom::store::song::SONGS));
     // `-- DATA_DIR OUT_DIR --song SONG_PATH TEXT_FILE`: one song, its text
     // given (a reference for a song LRCLIB lacks).
     if args.get(2).is_some_and(|a| a == "--song") {
         let path = Path::new(&args[3]);
         let text = fs::read_to_string(&args[4]).unwrap();
-        let file = jodeldiplom::store::stems::open(&songs, path).expect("its stems kept");
+        let key = songs.find(path).expect("the song read");
+        let file = jodeldiplom::store::stems::open(&songs.folder_of(key)).expect("its stems kept");
         let voice = jodeldiplom::work::voice::voice_16k(file).unwrap();
-        let key = jodeldiplom::store::song::find(&songs, path).unwrap().hex();
+        let key = key.hex();
         let dir = out.join(&key);
         let lines: Vec<&str> = text
             .lines()
@@ -51,8 +52,8 @@ fn main() {
         return;
     }
     let mut written = 0;
-    for (path, key) in jodeldiplom::store::song::known(&songs) {
-        let folder = key.folder(&songs);
+    for (path, key) in songs.known() {
+        let folder = songs.folder_of(key);
         let lyrics_key = key.hex();
         let dir = out.join(&lyrics_key);
         if dir.join("voice.wav").is_file() {

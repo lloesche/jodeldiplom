@@ -70,10 +70,10 @@ fn queued_songs_get_their_stories_made_in_the_background() {
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
     let mut lyrics = jodeldiplom::work::lyrics::Options::new(true);
-    lyrics.cache = Some(data.songs());
-    lyrics.edits = Some(data.songs());
+    let kept = jodeldiplom::store::song::Songs::open(data.songs());
+    lyrics.songs = Some(kept.clone());
     options.lyrics = Some(lyrics);
-    options.rhythm_cache = Some(data.songs());
+    options.songs = Some(kept.clone());
     options.data = Some(data.clone());
     jodeldiplom::cli::set_models(&mut options, &paths);
     assert!(
@@ -114,7 +114,7 @@ fn queued_songs_get_their_stories_made_in_the_background() {
         made.iter().all(Option::is_some)
     });
     assert!(all, "made: {made:?}");
-    let store = SceneStore::new(data.songs());
+    let store = SceneStore::new(kept);
     let facts = |a: &jodeldiplom::app::App| -> Vec<Option<StoryFact>> {
         (songs.iter())
             .map(|song| a.state.facts.get(song).and_then(|f| f.story.clone()))

@@ -45,7 +45,7 @@ fn main() {
     );
     let timer = SpeechTimer::new(
         models,
-        Some(data.join("stems")),
+        Some(jodeldiplom::store::song::Songs::open(data.join("songs"))),
         jodeldiplom::setup::Unreadable::none(),
     );
     let others = jodel_lyrics::prepare::Text::Found(&Vec::new);

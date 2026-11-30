@@ -13,6 +13,7 @@ use image::ImageFormat;
 use super::split::{Cuts, Derived, Head, Split};
 use super::{Scenes, VERSION};
 use crate::store::cache;
+use crate::store::song::Songs;
 use crate::work::picture::codec::{near_from, near_png, palette_from, palette_text, png};
 
 /// A data folder's story scenes and their parts kept, in the songs'
@@ -20,23 +21,10 @@ use crate::work::picture::codec::{near_from, near_png, palette_from, palette_tex
 /// written where it goes ([`crate::store::mover`]).
 #[derive(Clone, Debug)]
 pub struct SceneStore {
-    songs: PathBuf,
+    songs: Songs,
 }
 
 const MAGIC: &[u8; 4] = b"JDLS";
-
-/// What the pictures' seeds of the song at `song` are drawn from, its
-/// folder in the songs' folder `songs`: [`SEEDS`] where its scenes' folder
-/// has one, else its key; none where it cannot be read.
-pub fn seed_key(songs: &Path, song: &Path) -> Option<String> {
-    let key = crate::store::song::find(songs, song)?;
-    let seeds = key
-        .folder(songs)
-        .join(crate::store::song::SCENES)
-        .join(SEEDS);
-    let kept = std::fs::read_to_string(crate::store::mover::locate(&seeds)).ok();
-    Some(kept.map_or_else(|| key.hex(), |k| k.trim().to_owned()))
-}
 
 /// What a song's pictures' seeds are drawn from where it is not its key,
 /// in its scenes' folder: the key its scenes were drawn under before songs
@@ -44,36 +32,41 @@ pub fn seed_key(songs: &Path, song: &Path) -> Option<String> {
 /// drawn again.
 pub const SEEDS: &str = "seeds.txt";
 
+/// What the pictures' seeds of the song whose folder is `song` are drawn
+/// from: [`SEEDS`] in its scenes' folder where there is one, else its key
+/// (its folder's name).
+pub fn seed_key(song: &Path) -> String {
+    let seeds = song.join(crate::store::song::SCENES).join(SEEDS);
+    match std::fs::read_to_string(crate::store::mover::locate(&seeds)) {
+        Ok(kept) => kept.trim().to_owned(),
+        Err(_) => song
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+    }
+}
+
 impl SceneStore {
-    /// The songs' scenes in the songs' folder `songs`.
-    pub fn new(songs: impl Into<PathBuf>) -> SceneStore {
-        SceneStore {
-            songs: songs.into(),
-        }
+    /// The songs' scenes in `songs`' folders.
+    pub fn new(songs: Songs) -> SceneStore {
+        SceneStore { songs }
     }
 
-    /// The folder the song at `song` has its scenes in; none where it
-    /// cannot be read (looks at the song's file for its key, reading it
-    /// where the index does not know it: not for the window's thread).
+    /// The songs' folders it is kept in.
+    pub fn songs(&self) -> &Songs {
+        &self.songs
+    }
+
+    /// The scenes' folder of the song at `song`, where it is known (by its
+    /// queue's entry or the index: the song is not read for it).
     pub fn folder(&self, song: &Path) -> Option<PathBuf> {
-        crate::store::song::folder(&self.songs, song).map(|f| f.join(crate::store::song::SCENES))
-    }
-
-    /// What the song at `song`'s pictures' seeds are drawn from: [`SEEDS`]
-    /// where its folder has one, else its key.
-    pub fn seed_key(&self, song: &Path) -> Option<String> {
-        let key = crate::store::song::find(&self.songs, song)?;
-        let seeds = key
-            .folder(&self.songs)
-            .join(crate::store::song::SCENES)
-            .join(SEEDS);
-        let kept = std::fs::read_to_string(crate::store::mover::locate(&seeds)).ok();
-        Some(kept.map_or_else(|| key.hex(), |k| k.trim().to_owned()))
+        let key = self.songs.lookup(song)?;
+        Some(self.songs.folder_of(key).join(crate::store::song::SCENES))
     }
 
     /// The scenes of the song at `song`, where the drawing step left them;
-    /// none where it left none. Looks at the song's file for its key: not
-    /// for the window's thread.
+    /// none where it left none, or the song is not known ([`SceneStore::folder`]).
     pub fn scenes_of(&self, song: &Path) -> Option<Scenes> {
         Scenes::read(&self.folder(song)?)
     }

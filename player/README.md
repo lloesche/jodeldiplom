@@ -95,26 +95,32 @@ line `#JODEL:xxh3=<32 hex figures>` before each hashed song's path, as
 at the file; a song without one (added anew, or a playlist from another
 player) is looked up in `songs/index.txt`, which knows a song by its
 path, size and modification time. That index is only a cache that saves
-time: written whole through `durable`, used for a song only where its
+time: written whole through `durable` (the first song read at once, then
+at most every 10 s, and on quitting), used for a song only where its
 size and time are exactly what it says, and read as empty when it cannot
-be read (or is of another version, or has a line amiss: said in the
-trace); deleting it costs only reading songs again (`--clean-cache`
-forgets it too; `--diag` shows its songs and how often it knew one). A
-song not known is read once and hashed as its bytes come in; only while
-its preparation needs them (its folder has nothing yet) are the bytes
-kept in memory, for the decoder, and let go of as soon as it is done:
-none are ever kept for a song in the queue or between songs.
+be read (or is of another version, or has a line amiss or cut off: said
+in the trace); deleting it costs only reading songs again
+(`--clean-cache` forgets it too; `--diag` shows how many songs it knows).
+A song not known is read once and hashed as its bytes come in; only where
+its preparation's work (its analysis, its loudness) runs on it are the
+bytes kept, up to 512 MB, and decoded from (a larger song is hashed as it
+streams by, and decoded from the disk), going with the work and dropped
+when it no longer needs them: none are ever kept for a song in the queue
+or between songs.
 
 A data folder of an older player (a folder a kind: `analyses`, `stems`,
 `lyrics`, `lyric-edits`, `loudness`, `shine`, `stories`, `scenes`,
-`scene-parts`) is taken over once, in the background, by the same mover
-that moves the data folder: the songs its files name (the analyses, the
-lyric edits, the session and the queues) are read once for their keys and
-their files moved into their folders; files of a song gone or changed,
-and the shine (measured again), are dropped; lyric edits and scenes no
-song is found for are kept in `unmatched`. While no song can be read (the
-music's disk not there) it waits for a later start; interrupted, it goes
-on from its plan (`rekey-plan.txt`) at the next start.
+`scene-parts`) is taken over once, as the player starts and before any
+part of it reads or writes the data folder (a step of its own on the
+setup screen): the songs its files name (the analyses, the lyric edits,
+the session and the queues) are read once for their keys and their files
+moved into their folders. Only caches made of a file that has changed
+since (its size or time another) are dropped. A song whose folder is not
+there now (its disk not mounted) is waited for: its files, and everything
+no song was found for, stay where they are until a start finds it; once
+every song is reached, what no song was found for is kept, as it was, in
+`unmatched`. Interrupted, it goes on from its plan (`rekey-plan.txt`) at
+the next start.
 
 Both are decided once, when the player starts, and every part of it is
 given them: a player started with `--config FILE` keeps its session,
@@ -1721,7 +1727,7 @@ first.
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine.txt` in the song's folder) |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
 | `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`story.txt` in the song's folder), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
-| `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), a move of the data folder (`store::mover`) and the old layout taken to a folder a song by it (`store::rekey`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
+| `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), a move of the data folder (`store::mover`), the old layout taken to a folder a song at the start (`store::rekey`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept per track in the settings folder |
 | `store::patches` | the game's sounds' patches kept on the Synth tab (`patches/` in the data folder), a file a theme's atom, the patch as the synth writes it as text (`core::patch_book` every theme's patches as edited and kept, `core::synth_tab` the tab, `sfx::bench` its sounds by moment and its player, `view::synth` the tab's model, `gui::screens::synth` its widgets) |

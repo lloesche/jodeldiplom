@@ -112,10 +112,10 @@ fn main() {
     let data = Path::new(&args[0]);
     let out = Path::new(&args[1]);
     fs::create_dir_all(out).unwrap();
-    let songs = data.join(jodeldiplom::store::song::SONGS);
+    let songs = jodeldiplom::store::song::Songs::open(data.join(jodeldiplom::store::song::SONGS));
     let mut written = 0;
-    for (song, song_key) in jodeldiplom::store::song::known(&songs) {
-        let folder = song_key.folder(&songs);
+    for (song, song_key) in songs.known() {
+        let folder = songs.folder_of(song_key);
         let Ok(text) = fs::read_to_string(folder.join(jodeldiplom::store::song::BEATS)) else {
             continue;
         };

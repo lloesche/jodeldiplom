@@ -69,7 +69,7 @@ pub mod desk;
 pub mod engine;
 mod error;
 mod headers;
-pub mod held;
+pub mod input;
 pub mod rate;
 pub mod remix;
 pub mod resample;
@@ -90,6 +90,7 @@ pub use engine::{
     Position, TrackStart,
 };
 pub use error::Error;
+pub use input::Input;
 pub use rate::{
     choose_route, FileFacts, Headroom, NoRoute, Resample, Route, Settings, LOSSY_HEADROOM,
 };

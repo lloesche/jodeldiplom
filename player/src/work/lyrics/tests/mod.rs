@@ -4,10 +4,11 @@ use std::thread;
 use jodel_lyrics::prepare::Text;
 use jodel_lyrics::{Found, LyricsSource, Source};
 
-use super::store::{Cache, Kept};
+use super::store::{self, Kept};
 use super::timer::asr_maker;
 use super::web::{retry_after, Lrclib, Response, BUSY_WAIT, LONGEST_WAIT, SPACING, USER_AGENT};
 use super::*;
+use crate::store::song::Songs;
 use jodel_lyrics::lines::transcript_lyrics;
 use jodel_lyrics::prepare::fitting;
 use std::fs;
@@ -96,7 +97,7 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
     let settled = Arc::new(Mutex::new(Vec::new()));
     let told = Arc::clone(&settled);
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: false,
         http: Arc::new(Web::new()),
         base: "http://lrclib.test".into(),
@@ -106,7 +107,6 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
         done: Some(Arc::new(move |_: &Path, facts| {
             told.lock().unwrap().push(facts.how)
         })),
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -181,7 +181,7 @@ fn a_track_with_no_lyrics_found_is_heard_once_a_run() {
     let (done_tx, done_rx) = mpsc::channel();
     let done_tx = Mutex::new(done_tx);
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: false,
         http: Arc::new(Web::new()),
         base: "http://lrclib.test".into(),
@@ -193,7 +193,6 @@ fn a_track_with_no_lyrics_found_is_heard_once_a_run() {
         done: Some(Arc::new(move |_: &Path, facts| {
             let _ = done_tx.lock().unwrap().send(facts.how);
         })),
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -261,7 +260,7 @@ fn a_track_heard_and_kept_is_not_heard_again_after_a_restart() {
         let (done_tx, done_rx) = mpsc::channel();
         let done_tx = Mutex::new(done_tx);
         let options = Options {
-            cache: Some(dir.join("cache")),
+            songs: Some(Songs::open(dir.join("cache"))),
             online: false,
             http: Arc::new(Web::new()),
             base: "http://lrclib.test".into(),
@@ -276,7 +275,6 @@ fn a_track_heard_and_kept_is_not_heard_again_after_a_restart() {
             done: Some(Arc::new(move |_: &Path, facts| {
                 let _ = done_tx.lock().unwrap().send(facts.how);
             })),
-            edits: None,
             told: None,
         };
         let (tx, rx) = mpsc::channel();
@@ -319,7 +317,7 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
         })
     };
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: false,
         http: Arc::new(Web::new()),
         base: "http://lrclib.test".into(),
@@ -327,7 +325,6 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
         timer: Some(Arc::new(Marker)),
         working: None,
         done: None,
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -351,18 +348,17 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
     let (_, again) = rx.recv_timeout(wait).unwrap();
     assert_eq!(timed(&again), Some(jodel_lyrics::Maker::new("marker", 1)));
     // A timing kept by an older aligner is passed over and made again.
-    let cache = Cache::new(dir.join("cache"));
-    let key = Cache::new(dir.join("cache")).key(&song).unwrap();
-    let mut older = cache.timed(&key).unwrap();
+    let key = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    let mut older = store::timed(&key).unwrap();
     older.timing.by = Some(Maker::new("marker", 0));
-    cache.store_timed(&key, &older).unwrap();
+    store::store_timed(&key, &older).unwrap();
     worker.want(vec![song.clone()]);
     let (_, stale) = rx.recv_timeout(wait).unwrap();
     assert_eq!(timed(&stale), None);
     let (_, renewed) = rx.recv_timeout(wait).unwrap();
     assert_eq!(timed(&renewed), Some(Maker::new("marker", 1)));
     assert_eq!(
-        cache.timed(&key).unwrap().timing.by,
+        store::timed(&key).unwrap().timing.by,
         Some(Maker::new("marker", 1))
     );
     drop(worker);
@@ -414,9 +410,8 @@ fn a_song_edited_by_hand_is_timed_with_its_edits_and_found_so_again() {
     };
     let asked = Arc::new(Mutex::new(Vec::new()));
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         timer: Some(Arc::new(Keeper(Arc::clone(&asked)))),
-        edits: Some(dir.join("edits")),
         probe: Arc::new(probe),
         ..Options::new(false)
     };
@@ -487,9 +482,7 @@ fn a_song_edited_by_hand_is_timed_with_its_edits_and_found_so_again() {
         .iter()
         .flat_map(|l| &l.words)
         .all(|w| !w.edit.is_set()));
-    assert!(edits::EditStore::new(dir.join("edits"))
-        .load(&song)
-        .is_none());
+    assert!(edits::load(&Songs::open(dir.join("cache")).folder(&song).unwrap()).is_none());
     drop(worker);
 }
 
@@ -557,7 +550,7 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
         })
     };
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: true,
         http: web.clone(),
         base: "http://lrclib.test".into(),
@@ -565,7 +558,6 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
         timer: Some(Arc::new(Hearer)),
         working: None,
         done: None,
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -587,9 +579,8 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
             && t.timing.fit.is_some_and(|f| f.swapped && f.fits())));
     assert!(web.asked().iter().any(|u| u.contains("/api/search")));
     // Kept: the right text is the song's from now on.
-    let cache = Cache::new(dir.join("cache"));
-    let key = Cache::new(dir.join("cache")).key(&song).unwrap();
-    let Kept::Current(kept) = cache.text(&key) else {
+    let key = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    let Kept::Current(kept) = store::text(&key) else {
         panic!("not kept");
     };
     assert_eq!(kept.lines[0].text(), "You search through the years");
@@ -641,7 +632,7 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
         })
     };
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: true,
         http: web.clone(),
         base: "http://lrclib.test".into(),
@@ -649,7 +640,6 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
         timer: Some(Arc::new(Repeater)),
         working: None,
         done: None,
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -672,13 +662,12 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
     // another one, in the answer and in the cache.
     assert_eq!(texts(timed), ["First line", "The chorus", "The chorus"]);
     assert_eq!(texts(lyrics), ["First line", "The chorus"]);
-    let cache = Cache::new(dir.join("cache"));
-    let key = Cache::new(dir.join("cache")).key(&song).unwrap();
-    let Kept::Current(kept) = cache.text(&key) else {
+    let key = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    let Kept::Current(kept) = store::text(&key) else {
         panic!("not kept");
     };
     assert_eq!(texts(&kept), ["First line", "The chorus"]);
-    assert_eq!(cache.timed(&key).unwrap().lines.len(), 3);
+    assert_eq!(store::timed(&key).unwrap().lines.len(), 3);
     drop(worker);
 }
 
@@ -702,7 +691,7 @@ fn songs_got_ready_ahead_are_timed_into_the_cache_quietly() {
     let (done_tx, done_rx) = mpsc::channel();
     let done_tx = Mutex::new(done_tx);
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: false,
         http: Arc::new(Web::new()),
         base: "http://lrclib.test".into(),
@@ -714,7 +703,6 @@ fn songs_got_ready_ahead_are_timed_into_the_cache_quietly() {
         done: Some(Arc::new(move |path: &Path, facts| {
             let _ = done_tx.lock().unwrap().send((path.to_owned(), facts.how));
         })),
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -794,7 +782,7 @@ const RECORD: &str = r#"{"id":7,"trackName":"Song","artistName":"Band","albumNam
     "syncedLyrics":"[00:12.00]Hello there\n[00:15.50]General Kenobi"}"#;
 
 /// A folder for one test, with a track file in it.
-fn place(name: &str) -> (jodel_testkit::TempDir, PathBuf) {
+fn place(name: &str) -> (jodel_testkit::TempDir, std::path::PathBuf) {
     let dir = jodel_testkit::TempDir::new(&format!("lyrics-{name}"));
     let file = dir.join("song.flac");
     fs::write(&file, b"not really audio").unwrap();
@@ -814,11 +802,10 @@ fn track(file: &Path) -> Track {
 
 fn finder(dir: &Path, http: Arc<dyn Http>) -> Finder {
     Finder {
-        cache: Some(Cache::new(dir.join("cache"))),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: true,
         lrclib: Lrclib::new(http, "http://lrclib.test"),
         timer: None,
-        edits: None,
     }
 }
 

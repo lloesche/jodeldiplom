@@ -20,6 +20,7 @@ use jodel_output::mixer::Mixer;
 
 use crate::core::mics::MicPick;
 use crate::core::{self, Action, State};
+use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 
 /// Opens a microphone: the input with this id, or the system's default.
@@ -98,7 +99,7 @@ impl MicSession {
     pub(crate) fn new(
         open: MicOpener,
         list: MicLister,
-        songs: Option<&Path>,
+        songs: Option<&Songs>,
         notify: Notify,
     ) -> MicSession {
         let (opened_tx, opened_rx) = mpsc::channel();
@@ -117,11 +118,8 @@ impl MicSession {
             yin: None,
             kept: None,
             echo_recording: None,
-            shine: crate::work::shine::ShineWorker::new(
-                songs.map(Path::to_owned),
-                Arc::clone(&notify),
-            ),
-            loudness: crate::work::loudness::LoudnessWorker::new(songs.map(Path::to_owned), notify),
+            shine: crate::work::shine::ShineWorker::new(songs.cloned(), Arc::clone(&notify)),
+            loudness: crate::work::loudness::LoudnessWorker::new(songs.cloned(), notify),
         }
     }
 

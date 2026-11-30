@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use jodel_lyrics::Lyrics;
 
 use super::finder::Finder;
-use super::store::{now, Cache};
+use super::store::now;
 use super::timing::{time_words, Job, Sinks};
 use super::web::Lrclib;
 use super::{Answer, Options, WordTimer, FAILED_PAUSE};
@@ -131,13 +131,13 @@ impl LyricsWorker {
         if let Some(timer) = options.timer.clone() {
             timer.set_online(options.online);
             let (queue, sinks) = (Arc::clone(&queue), Arc::clone(&sinks));
-            let cache = options.cache.clone().map(Cache::new);
+            let songs = options.songs.clone();
             let lrclib = lrclib.clone();
             let probe = Arc::clone(&options.probe);
             thread::spawn(move || {
                 // Its GPU work gives way to the window's frames.
                 jodel_gpu::pace::background();
-                time_words(&queue, &*timer, cache.as_ref(), &lrclib, &*probe, &sinks);
+                time_words(&queue, &*timer, songs.as_ref(), &lrclib, &*probe, &sinks);
             });
         }
         let kept_timer = options.timer.clone();
@@ -175,8 +175,9 @@ impl LyricsWorker {
                 let ahead = lane == Ask::Ahead;
                 // New edits kept, whole or not at all, before the song is
                 // looked up (and so timed) with them.
-                if let (Some(edits), Some(store)) = (&edited, &finder.edits) {
-                    if let Err(e) = store.save(&path, edits.as_ref()) {
+                let song = (edited.is_some()).then(|| finder.songs.as_ref()?.folder(&path));
+                if let (Some(edits), Some(song)) = (&edited, song.flatten()) {
+                    if let Err(e) = super::edits::save(&song, edits.as_ref()) {
                         crate::trace::note(format_args!(
                             "lyrics: the edits of {} were not kept: {e}",
                             path.display()

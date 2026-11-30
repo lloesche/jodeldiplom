@@ -47,7 +47,7 @@
 //! (the models' files), [`timer`] (the speech model's timing and the voice
 //! it times against).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,6 +69,7 @@ pub use worker::LyricsWorker;
 use web::{Http, Web};
 
 use crate::core::prep::Words;
+use crate::store::song::Songs;
 
 /// How long a track whose look-up failed (the network, the service) is
 /// not looked up on the web again.
@@ -105,9 +106,9 @@ pub type Probe = dyn Fn(&Path) -> Option<Track> + Send + Sync;
 /// How a [`LyricsWorker`] works.
 #[derive(Clone)]
 pub struct Options {
-    /// The songs' folder the cache is kept in
-    /// ([`crate::store::dirs::Data::songs`]), if any.
-    pub cache: Option<PathBuf>,
+    /// The songs' folders the cache and the lyrics edited by hand are kept
+    /// in ([`crate::store::dirs::Data::songs`]), if any.
+    pub songs: Option<Songs>,
     /// Whether LRCLIB is asked (`karaoke_online` in the settings).
     pub online: bool,
     /// How web requests are made.
@@ -126,9 +127,7 @@ pub struct Options {
     /// by us (or found, with nothing to time them), none found, or the
     /// look-up failed (asked again later).
     pub done: Option<Arc<Done>>,
-    /// The songs' folder the lyrics edited by hand are kept in
-    /// ([`crate::store::dirs::Data::songs`]), if any.
-    pub edits: Option<PathBuf>,
+
     /// Told of each step of a file's work as it begins and what it finds
     /// ([`crate::core::prep::Words`]): a look-up on LRCLIB, the words found
     /// (fetched now, or to be timed), heard, timed.
@@ -150,7 +149,7 @@ impl Options {
     /// the web through [`Web`], LRCLIB at [`lrclib::BASE`].
     pub fn new(online: bool) -> Options {
         Options {
-            cache: None,
+            songs: None,
             online,
             http: Arc::new(Web::new()),
             base: lrclib::BASE.into(),
@@ -158,7 +157,6 @@ impl Options {
             timer: None,
             working: None,
             done: None,
-            edits: None,
             told: None,
         }
     }

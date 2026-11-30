@@ -6,29 +6,24 @@
 //! letter, keeps its folder; one whose bytes change (its tags saved again)
 //! has another.
 //!
-//! A small index ([`INDEX`], [`cache::SONG_INDEX`]) knows each song by its
-//! path, size and modification time: a song it knows is not read to find
-//! its folder. On a miss the file is read once and hashed as its bytes
-//! come in. Where the song's pre-processing asks ([`find_for_work`]), the
-//! bytes are kept in memory, held for the decoder on that thread
-//! ([`jodel_playback::held`]) only while that work runs ([`Held`], let go
-//! of when dropped): a song whose folder has nothing yet is decoded from
-//! them, not read a second time. Anywhere else ([`find`]) nothing is kept:
-//! the bytes are hashed and dropped as they come. No bytes are kept for a
-//! queued song, across songs, or by path or key. Every per-song reader and
-//! writer finds its file here ([`file`]).
+//! [`Songs`] finds a song's folder: by the key its queue's entry carries,
+//! else by a small index ([`INDEX`], [`cache::SONG_INDEX`]: path, size and
+//! time to key; a cache that can only cost time), else by reading it once
+//! and hashing its bytes as they come in. Only a song's preparation keeps
+//! those bytes, and only while its work runs ([`Songs::find_for_work`]: in
+//! the [`Input`] the decoder is given, dropped with it); anywhere else they
+//! are hashed and dropped as they come.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::UNIX_EPOCH;
-
-use xxhash_rust::xxh3::Xxh3;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::store::cache;
+use jodel_playback::Input;
+use xxhash_rust::xxh3::Xxh3;
 
 /// The songs' folder's name, in the data folder.
 pub const SONGS: &str = "songs";
@@ -119,86 +114,239 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
     meta.is_file().then_some((meta.len(), modified))
 }
 
-/// A song's bytes, read for its work.
-type Bytes = Arc<[u8]>;
-
-/// The songs known, by each songs' folder: by path, its stamp and key.
+/// The songs known: by path, its stamp and key.
 type Known = HashMap<PathBuf, (Stamp, SongKey)>;
 
-/// Every songs' folder's index read so far.
-static INDEXES: Mutex<Vec<(PathBuf, Known)>> = Mutex::new(Vec::new());
+/// A song read whole for its work is kept in memory up to this size;
+/// a larger one is only hashed, and decoded from the disk.
+pub const MOST_KEPT: u64 = 512 << 20;
 
-/// The keys the queue's entries carried when the session and the queues
-/// saved were read (`#JODEL:xxh3=…` before each path:
-/// [`crate::store::session`]): trusted as they are, the file not looked at.
-static CARRIED: Mutex<Option<HashMap<PathBuf, SongKey>>> = Mutex::new(None);
+/// How long a change to the index may wait before it is written (the
+/// first one is written at once): a run of songs read is one write.
+const WRITE_AFTER: Duration = Duration::from_secs(10);
 
-/// The song at `path` carries `key`, as a queue's entry read from a
-/// playlist does: from now on it is found by it, nothing looked at.
-pub fn carry(path: &Path, key: SongKey) {
-    let mut carried = CARRIED.lock().unwrap_or_else(|e| e.into_inner());
-    carried
-        .get_or_insert_with(HashMap::new)
-        .insert(path.to_owned(), key);
+/// The songs' folder of a data folder ([`crate::store::dirs::Data::songs`]),
+/// what finds a song's folder: made once at the start and handed to every
+/// part that keeps anything about a song.
+///
+/// A song is found by, in order: the key its queue's entry carries (read
+/// with the session or a saved queue: [`Songs::carry`]; trusted as it is,
+/// the file not looked at), the index ([`INDEX`]: a song known by its path,
+/// size and modification time, the size and time looked at), else its
+/// bytes: read once and hashed as they come in.
+#[derive(Clone)]
+pub struct Songs(Arc<Inner>);
+
+struct Inner {
+    dir: PathBuf,
+    state: Mutex<State>,
+    /// Told when a song read for its key is done ([`State::reading`]).
+    read: Condvar,
+    /// The index's change last written.
+    written: Mutex<u64>,
+    /// Tests: called once a song's bytes are read.
+    #[cfg(test)]
+    after_read: Mutex<Option<fn(&Path)>>,
 }
 
-/// The key the queue's entry for `path` carries, for a playlist written:
-/// the one read with it (nothing looked at), else the one an index read
-/// this run has for the file as it is now (its size and time looked at);
-/// none for a song not hashed yet.
-pub fn key_of(path: &Path) -> Option<SongKey> {
-    let carried = CARRIED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(key) = carried.as_ref().and_then(|c| c.get(path)) {
-        return Some(*key);
+#[derive(Default)]
+struct State {
+    known: Known,
+    carried: HashMap<PathBuf, SongKey>,
+    /// The songs being read for their key now: another asking for one
+    /// waits for it rather than read it again.
+    reading: Vec<PathBuf>,
+    /// The index's changes so far, and when it was last written.
+    changes: u64,
+    written_at: Option<Instant>,
+}
+
+impl std::fmt::Debug for Songs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Songs").field(&self.0.dir).finish()
     }
-    drop(carried);
-    let indexed = {
-        let all = INDEXES.lock().unwrap_or_else(|e| e.into_inner());
-        all.iter().find_map(|(_, known)| known.get(path).copied())
-    };
-    let (was, key) = indexed?;
-    (stamp(path) == Some(was)).then_some(key)
 }
 
-/// How often the index knew a song asked for since the start, and how
-/// often it did not (the file read for its key).
-static HITS: AtomicU64 = AtomicU64::new(0);
-static MISSES: AtomicU64 = AtomicU64::new(0);
-
-/// The index of `songs` for `--diag`: its songs, and the hits and misses
-/// since the start.
-pub fn index_line(songs: &Path) -> String {
-    let (entries, _) = read_index(songs);
-    format!(
-        "songs' index: {} songs; {} found in it, {} read for their key since the start",
-        entries.len(),
-        HITS.load(Ordering::Relaxed),
-        MISSES.load(Ordering::Relaxed)
-    )
-}
-
-/// The songs being read for their key now, so a second asker waits for the
-/// first rather than read the file again.
-static READING: (Mutex<Vec<PathBuf>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
-
-/// `f` over the index of `songs` (read from its file the first time).
-fn with_index<T>(songs: &Path, f: impl FnOnce(&mut Known) -> T) -> T {
-    let mut all = INDEXES.lock().unwrap_or_else(|e| e.into_inner());
-    let at = match all.iter().position(|(s, _)| s == songs) {
-        Some(at) => at,
-        None => {
-            let (known, unread) = read_index(songs);
-            if let Some(why) = unread {
-                crate::trace::note(format_args!(
-                    "songs: the index in {} not read ({why}): every song read again for its key",
-                    songs.display()
-                ));
-            }
-            all.push((songs.to_owned(), known));
-            all.len() - 1
+impl Songs {
+    /// The songs' folder `dir`, its index read (where it is now while the
+    /// data folder moves).
+    pub fn open(dir: impl Into<PathBuf>) -> Songs {
+        let dir = dir.into();
+        let (known, unread) = read_index(&dir);
+        if let Some(why) = unread {
+            crate::trace::note(format_args!(
+                "songs: the index in {} not read ({why}): every song read again for its key",
+                dir.display()
+            ));
         }
-    };
-    f(&mut all[at].1)
+        Songs(Arc::new(Inner {
+            state: Mutex::new(State {
+                known,
+                ..State::default()
+            }),
+            dir,
+            read: Condvar::new(),
+            written: Mutex::new(0),
+            #[cfg(test)]
+            after_read: Mutex::new(None),
+        }))
+    }
+
+    /// The songs' folder.
+    pub fn dir(&self) -> &Path {
+        &self.0.dir
+    }
+
+    /// The folder of the song of `key`.
+    pub fn folder_of(&self, key: SongKey) -> PathBuf {
+        key.folder(&self.0.dir)
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The song at `path` carries `key`, as its queue's entry read from a
+    /// playlist does: from now on it is found by it, nothing looked at.
+    pub fn carry(&self, path: &Path, key: SongKey) {
+        self.state().carried.insert(path.to_owned(), key);
+    }
+
+    /// The key of the song at `path` without reading it: the one its
+    /// queue's entry carries, else the index's for the file as it is now.
+    pub fn lookup(&self, path: &Path) -> Option<SongKey> {
+        self.key(path).ok()
+    }
+
+    /// The key of the song at `path` without reading it ([`Songs::lookup`]),
+    /// else the file's stamp as it is now (none: it cannot be read).
+    fn key(&self, path: &Path) -> Result<SongKey, Option<Stamp>> {
+        if let Some(key) = self.state().carried.get(path) {
+            return Ok(*key);
+        }
+        let now = stamp(path).ok_or(None)?;
+        known_as(&self.state(), path, now).ok_or(Some(now))
+    }
+
+    /// The key of the song at `path` ([`Songs::lookup`]), else read from
+    /// its bytes, hashed as they come in and dropped (no whole copy kept).
+    /// `None` when it cannot be read.
+    pub fn find(&self, path: &Path) -> Option<SongKey> {
+        self.find_in(path, false).map(|(key, _)| key)
+    }
+
+    /// The folder of the song at `path` ([`Songs::find`]).
+    pub fn folder(&self, path: &Path) -> Option<PathBuf> {
+        self.find(path).map(|key| self.folder_of(key))
+    }
+
+    /// The key and folder of the song at `path` for its preparation's work
+    /// ([`Songs::find`]), and what to decode it from: on a miss the bytes
+    /// read for its key (up to [`MOST_KEPT`]), in memory, which go with the
+    /// [`Input`] given back (the work drops it as soon as it no longer needs
+    /// them); else the disk.
+    pub fn find_for_work(&self, path: &Path) -> Option<(PathBuf, Input)> {
+        let (key, input) = self.find_in(path, true)?;
+        Some((self.folder_of(key), input))
+    }
+
+    /// [`Songs::find`], the bytes kept for the work where `work` and it is
+    /// read now.
+    fn find_in(&self, path: &Path, work: bool) -> Option<(SongKey, Input)> {
+        let now = match self.key(path) {
+            Ok(key) => return Some((key, Input::default())),
+            Err(now) => now?,
+        };
+        let state = self.state();
+        let mut state = (self
+            .0
+            .read
+            .wait_while(state, |s| s.reading.iter().any(|p| p == path)))
+        .unwrap_or_else(|e| e.into_inner());
+        if let Some(key) = known_as(&state, path, now) {
+            return Some((key, Input::default()));
+        }
+        state.reading.push(path.to_owned());
+        drop(state);
+        let read = read_key(path, work && now.0 <= MOST_KEPT);
+        #[cfg(test)]
+        if let Some(after) = *self.0.after_read.lock().unwrap() {
+            after(path);
+        }
+        let mut state = self.state();
+        state.reading.retain(|p| p != path);
+        self.0.read.notify_all();
+        let (was, key, bytes) = read?;
+        state.known.insert(path.to_owned(), (was, key));
+        state.changes += 1;
+        let due = (state.written_at).is_none_or(|at| at.elapsed() >= WRITE_AFTER);
+        drop(state);
+        if due {
+            self.flush();
+        }
+        Some((key, bytes.map_or_else(Input::default, Input::memory)))
+    }
+
+    /// The songs the index knows (as they were when read): each one's
+    /// path and key, in the order of their paths.
+    pub fn known(&self) -> Vec<(PathBuf, SongKey)> {
+        let mut all: Vec<(PathBuf, SongKey)> = (self.state().known.iter())
+            .map(|(p, (_, key))| (p.clone(), *key))
+            .collect();
+        all.sort();
+        all
+    }
+
+    /// How many songs the index knows.
+    pub fn len(&self) -> usize {
+        self.state().known.len()
+    }
+
+    /// Whether the index knows no song.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Writes the index whole, durably, where it changed since it was last
+    /// written (where it goes while the data folder moves).
+    pub fn flush(&self) {
+        let (changes, text) = {
+            let mut state = self.state();
+            state.written_at = Some(Instant::now());
+            (state.changes, index_text(&state.known))
+        };
+        let mut written = self.0.written.lock().unwrap_or_else(|e| e.into_inner());
+        if changes <= *written {
+            return;
+        }
+        let file = crate::store::mover::current(&self.0.dir.join(INDEX));
+        match durable::write_atomic(&file, text.as_bytes()) {
+            Ok(()) => *written = changes,
+            Err(e) => crate::trace::note(format_args!("songs: the index not kept: {e}")),
+        }
+    }
+
+    /// Tests: `after` called once each song's bytes are read.
+    #[cfg(test)]
+    pub(crate) fn after_read(&self, after: fn(&Path)) {
+        *self.0.after_read.lock().unwrap() = Some(after);
+    }
+}
+
+impl Drop for Inner {
+    /// What changed since the index was last written, written.
+    fn drop(&mut self) {
+        let state = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
+        if state.changes > *self.written.get_mut().unwrap_or_else(|e| e.into_inner()) {
+            let file = crate::store::mover::current(&self.dir.join(INDEX));
+            let _ = durable::write_atomic(&file, index_text(&state.known).as_bytes());
+        }
+    }
+}
+
+/// The key `state`'s index has for `path`, where it knew it as `now`.
+fn known_as(state: &State, path: &Path, now: Stamp) -> Option<SongKey> {
+    (state.known.get(path)).and_then(|&(was, key)| (was == now).then_some(key))
 }
 
 /// The index kept in `songs` (where it is now while the data folder
@@ -206,8 +354,7 @@ fn with_index<T>(songs: &Path, f: impl FnOnce(&mut Known) -> T) -> T {
 /// can only cost time: a file that cannot be read, of another version, or
 /// with a line amiss is as none (every song read again for its key).
 fn read_index(songs: &Path) -> (Known, Option<String>) {
-    let file = songs.join(INDEX);
-    let bytes = match crate::store::mover::read(&file) {
+    let bytes = match crate::store::mover::read(&songs.join(INDEX)) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (Known::new(), None),
         Err(e) => return (Known::new(), Some(e.to_string())),
@@ -243,10 +390,14 @@ pub fn parse_index(body: &str) -> Option<Known> {
     }
     Some(known)
 }
+
 /// The index as its file holds it, its header in front, the songs in the
-/// order of their paths' text.
+/// order of their paths' text; a path with a new line in it is left out
+/// (read again for its key each run).
 pub fn index_text(known: &Known) -> String {
-    let mut lines: Vec<(&PathBuf, &(Stamp, SongKey))> = known.iter().collect();
+    let mut lines: Vec<(&PathBuf, &(Stamp, SongKey))> = (known.iter())
+        .filter(|(path, _)| !path.as_os_str().to_string_lossy().contains('\n'))
+        .collect();
     lines.sort_by_key(|(path, _)| path.as_os_str().to_string_lossy());
     let mut body = String::new();
     for (path, ((size, nanos), key)) in lines {
@@ -255,143 +406,50 @@ pub fn index_text(known: &Known) -> String {
     cache::SONG_INDEX.wrap(&body)
 }
 
-/// Writes the index of `songs` whole, durably (where it goes while the
-/// data folder moves).
-fn write_index(songs: &Path, known: &Known) -> io::Result<()> {
-    let file = crate::store::mover::current(&songs.join(INDEX));
-    durable::write_atomic(&file, index_text(known).as_bytes())
-}
-
-/// The songs the index of `songs` knows (as they were when read): each
-/// one's path and key, in the order of their paths.
-pub fn known(songs: &Path) -> Vec<(PathBuf, SongKey)> {
-    let mut all: Vec<(PathBuf, SongKey)> = with_index(songs, |k| {
-        k.iter().map(|(p, (_, key))| (p.clone(), *key)).collect()
-    });
-    all.sort();
-    all
-}
-
-/// The key of the song at `path`: the one its queue's entry carries
-/// ([`carry`]: nothing looked at), else the index of `songs`'s, if it
-/// knows the file as it is now (its size and modification time); the file
-/// is not read.
-pub fn lookup(songs: &Path, path: &Path) -> Option<SongKey> {
-    // A queue's entry that carries its key: nothing looked at.
-    let carried = CARRIED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(key) = carried.as_ref().and_then(|c| c.get(path)) {
-        return Some(*key);
-    }
-    drop(carried);
-    let now = stamp(path)?;
-    let key = with_index(songs, |known| {
-        (known.get(path)).and_then(|&(was, key)| (was == now).then_some(key))
-    });
-    if key.is_some() {
-        HITS.fetch_add(1, Ordering::Relaxed);
-    }
-    key
-}
-
-/// The key of the song at `path`: the index's ([`lookup`]: nothing read),
-/// else read from its bytes, hashed as they come in and dropped (no whole
-/// copy kept), and put in the index. `None` when it cannot be read.
-pub fn find(songs: &Path, path: &Path) -> Option<SongKey> {
-    find_in(songs, path, false).map(|(key, _)| key)
-}
-
-/// The key of the song at `path` for its pre-processing ([`find`]), and on
-/// a miss its bytes, read once into memory and held for its decoding on
-/// this thread ([`jodel_playback::held`]) while the [`Held`] given back
-/// lives: the work drops it as soon as it no longer needs them (at once
-/// where the song's folder has what the work makes). On a hit nothing is
-/// read and nothing held.
-pub fn find_for_work(songs: &Path, path: &Path) -> Option<(SongKey, Held)> {
-    find_in(songs, path, true)
-}
-
-/// A song's bytes held for its pre-processing on this thread
-/// ([`find_for_work`]); let go of when it is dropped.
-#[must_use = "the bytes are let go of when it is dropped"]
-pub struct Held(Option<PathBuf>);
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            jodel_playback::held::let_go(&path);
-        }
-    }
-}
-
-/// [`find`], its bytes kept for the work where `work` and it was a miss.
-fn find_in(songs: &Path, path: &Path, work: bool) -> Option<(SongKey, Held)> {
-    if let Some(key) = lookup(songs, path) {
-        return Some((key, Held(None)));
-    }
-    // One reader a file: another asking meanwhile waits for its key.
-    let (reading, done) = &READING;
-    let mut list = reading.lock().unwrap_or_else(|e| e.into_inner());
-    list =
-        (done.wait_while(list, |l| l.iter().any(|p| p == path))).unwrap_or_else(|e| e.into_inner());
-    if let Some(key) = lookup(songs, path) {
-        return Some((key, Held(None)));
-    }
-    list.push(path.to_owned());
-    drop(list);
-    MISSES.fetch_add(1, Ordering::Relaxed);
-    let read = read_key(path, work);
-    let mut held = Held(None);
-    if let Some((was, key, bytes)) = read.as_ref() {
-        if let Some(bytes) = bytes {
-            jodel_playback::held::hold(path, Arc::clone(bytes));
-            held = Held(Some(path.to_owned()));
-        }
-        with_index(songs, |known| {
-            known.insert(path.to_owned(), (*was, *key));
-            if let Err(e) = write_index(songs, known) {
-                crate::trace::note(format_args!("songs: the index not kept: {e}"));
-            }
-        });
-    }
-    let mut list = reading.lock().unwrap_or_else(|e| e.into_inner());
-    list.retain(|p| p != path);
-    done.notify_all();
-    read.map(|(_, key, _)| (key, held))
-}
-/// The song at `path`'s folder in `songs` ([`find`]).
-pub fn folder(songs: &Path, path: &Path) -> Option<PathBuf> {
-    find(songs, path).map(|key| key.folder(songs))
-}
-
-/// The file `name` in the folder in `songs` of the song at `path`
-/// ([`find`]), whether or not it is there.
-pub fn file(songs: &Path, path: &Path, name: &str) -> Option<PathBuf> {
-    folder(songs, path).map(|dir| dir.join(name))
-}
-
 /// `path`'s stamp and key, read once and hashed as its bytes come in; its
-/// bytes too where `keep`. The stamp is the file's before it was read, so
-/// a file changed while it is read is read again next time.
-fn read_key(path: &Path, keep: bool) -> Option<(Stamp, SongKey, Option<Bytes>)> {
+/// bytes too where `keep`, read in place into the one buffer the decoder
+/// is given. The stamp is the file's before it was read, so a file changed
+/// while it is read is read again next time.
+fn read_key(path: &Path, keep: bool) -> Option<(Stamp, SongKey, Option<Vec<u8>>)> {
+    const CHUNK: usize = 1 << 20;
     let was = stamp(path)?;
     let mut file = std::fs::File::open(path).ok()?;
-    let mut bytes = keep.then(|| Vec::with_capacity(usize::try_from(was.0).unwrap_or(0)));
     let mut hasher = Xxh3::new();
-    let mut chunk = vec![0u8; 1 << 20];
-    loop {
-        let n = match file.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return None,
-        };
-        hasher.update(&chunk[..n]);
-        if let Some(bytes) = &mut bytes {
-            bytes.extend_from_slice(&chunk[..n]);
+    let mut read = |buf: &mut [u8]| loop {
+        match file.read(buf) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            other => return other.ok(),
+        }
+    };
+    if !keep {
+        let mut chunk = vec![0u8; CHUNK];
+        loop {
+            match read(&mut chunk)? {
+                0 => return Some((was, SongKey(hasher.digest128()), None)),
+                n => hasher.update(&chunk[..n]),
+            }
         }
     }
-    Some((was, SongKey(hasher.digest128()), bytes.map(Arc::from)))
+    let mut bytes = vec![0u8; usize::try_from(was.0).ok()?];
+    let mut at = 0;
+    loop {
+        if at == bytes.len() {
+            // Grown since it was looked at.
+            bytes.resize(at + CHUNK, 0);
+        }
+        let end = bytes.len().min(at + CHUNK);
+        match read(&mut bytes[at..end])? {
+            0 => break,
+            n => {
+                hasher.update(&bytes[at..at + n]);
+                at += n;
+            }
+        }
+    }
+    bytes.truncate(at);
+    Some((was, SongKey(hasher.digest128()), Some(bytes)))
 }
+
 /// The songs' folders under `songs`, as they are now (`ab/cd/abcd…`).
 pub fn folders(songs: &Path) -> Vec<PathBuf> {
     let subfolders = |dir: &Path| -> Vec<PathBuf> {
@@ -445,7 +503,7 @@ pub fn forget_caches(songs: &Path) -> usize {
 #[cfg(test)]
 #[expect(
     clippy::disallowed_methods,
-    reason = "tests: songs changed under their key"
+    reason = "tests: songs changed under their key, an index damaged"
 )]
 mod tests {
     use super::*;
@@ -463,7 +521,8 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("song-key");
         let song = dir.join("a song.flac");
         std::fs::write(&song, b"a song's bytes").unwrap();
-        assert_eq!(find(&dir, &song), Some(SongKey::of(b"a song's bytes")));
+        let songs = Songs::open(dir.join("songs"));
+        assert_eq!(songs.find(&song), Some(SongKey::of(b"a song's bytes")));
     }
 
     /// A song is read once for its key: then the index knows it, and knows
@@ -472,28 +531,26 @@ mod tests {
     #[test]
     fn the_index_knows_a_song_until_it_changes() {
         let dir = jodel_testkit::TempDir::new("song-index");
-        let songs = dir.join("songs");
+        let songs = Songs::open(dir.join("songs"));
         let song = dir.join("music/a song.flac");
         durable::write_atomic(&song, b"one").unwrap();
-        assert_eq!(lookup(&songs, &song), None, "not read yet");
-        let key = find(&songs, &song).unwrap();
-        assert_eq!(lookup(&songs, &song), Some(key));
-        let text = std::fs::read_to_string(songs.join(INDEX)).unwrap();
+        assert_eq!(songs.lookup(&song), None, "not read yet");
+        let key = songs.find(&song).unwrap();
+        assert_eq!(songs.lookup(&song), Some(key));
+        let text = std::fs::read_to_string(songs.dir().join(INDEX)).unwrap();
         assert!(text.starts_with("jodeldiplom-cache song-index 1 by "));
-        assert_eq!(
-            parse_index(cache::SONG_INDEX.body(&text).unwrap()).map(|k| k.len()),
-            Some(1)
-        );
+        let body = cache::SONG_INDEX.body(&text).unwrap();
+        assert_eq!(parse_index(body).map(|k| k.len()), Some(1));
         // Another run: the index read from its file.
-        INDEXES.lock().unwrap().retain(|(s, _)| *s != songs);
-        assert_eq!(lookup(&songs, &song), Some(key));
+        let again = Songs::open(dir.join("songs"));
+        assert_eq!(again.lookup(&song), Some(key));
         // Moved: read again, the same key; changed: another.
         let moved = dir.join("elsewhere/renamed.flac");
         durable::write_atomic(&moved, b"one").unwrap();
-        assert_eq!(find(&songs, &moved), Some(key));
+        assert_eq!(again.find(&moved), Some(key));
         std::fs::write(&song, b"retagged").unwrap();
-        assert_ne!(find(&songs, &song), Some(key));
-        assert_eq!(find(&songs, &dir.join("gone.flac")), None);
+        assert_ne!(again.find(&song), Some(key));
+        assert_eq!(again.find(&dir.join("gone.flac")), None);
     }
 
     /// The index is a cache that can only cost time: gone, garbage or cut
@@ -503,13 +560,11 @@ mod tests {
     #[test]
     fn the_index_lost_or_damaged_costs_only_reading_again() {
         let dir = jodel_testkit::TempDir::new("song-index-damaged");
-        let songs = dir.join("songs");
         let song = dir.join("a.flac");
         std::fs::write(&song, b"one").unwrap();
-        let key = find(&songs, &song).unwrap();
-        let index = songs.join(INDEX);
+        let key = Songs::open(dir.join("songs")).find(&song).unwrap();
+        let index = dir.join("songs").join(INDEX);
         let whole = std::fs::read(&index).unwrap();
-        let forget = || INDEXES.lock().unwrap().retain(|(s, _)| *s != songs);
         let damages: [Option<Vec<u8>>; 4] = [
             None,
             Some(vec![0xff, 0x00, 0x13, 0x37]),
@@ -522,70 +577,68 @@ mod tests {
                 Some(bytes) => std::fs::write(&index, bytes).unwrap(),
             }
             // Another run.
-            forget();
-            assert_eq!(
-                lookup(&songs, &song),
-                None,
-                "not taken from a damaged index"
-            );
-            assert_eq!(find(&songs, &song), Some(key));
+            let songs = Songs::open(dir.join("songs"));
+            assert_eq!(songs.lookup(&song), None, "not taken from a damaged index");
+            assert_eq!(songs.find(&song), Some(key));
             assert_eq!(std::fs::read(&index).unwrap(), whole, "written whole again");
         }
+        let songs = Songs::open(dir.join("songs"));
         // Its time changed, its bytes not: read again, the same key.
         let f = std::fs::OpenOptions::new().write(true).open(&song).unwrap();
-        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
             .unwrap();
         drop(f);
-        assert_eq!(lookup(&songs, &song), None);
-        assert_eq!(find(&songs, &song), Some(key));
+        assert_eq!(songs.lookup(&song), None);
+        assert_eq!(songs.find(&song), Some(key));
         // Its bytes changed: another key.
         std::fs::write(&song, b"two").unwrap();
-        assert_eq!(find(&songs, &song), Some(SongKey::of(b"two")));
+        assert_eq!(songs.find(&song), Some(SongKey::of(b"two")));
     }
 
-    /// A 16-bit WAV tone at `path`, its bytes.
-    fn tone(path: &Path, pitch: f32) -> Vec<u8> {
-        let tone: Vec<i16> = (0..800)
-            .map(|i| ((i as f32 * pitch).sin() * 8_000.0) as i16)
-            .collect();
-        let bytes = jodel_dsp::wav::pcm16(8_000, 1, &tone);
-        durable::write_atomic(path, &bytes).unwrap();
-        bytes
-    }
-
-    /// The bytes read for a song's work are what its decoder reads (the
-    /// file is not read again) while the work holds them, and are let go
-    /// of when it is done; read only for its key, or known to the index,
-    /// nothing of it is kept.
+    /// A path with a new line in it would break the index's lines: it is
+    /// left out (its song read again for its key each run).
     #[test]
-    fn a_songs_bytes_live_only_while_its_work_runs() {
-        let dir = jodel_testkit::TempDir::new("song-held");
-        let songs = dir.join("songs");
-        let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
-        tone(&a, 0.05);
-        let (key, held) = find_for_work(&songs, &a).unwrap();
-        // The file gone from the disk: still decoded, from the bytes held.
-        std::fs::remove_file(&a).unwrap();
-        let info = jodel_playback::source::probe(&a).expect("decoded from memory");
-        assert_eq!(info.rate, 8_000);
-        drop(held);
-        assert!(jodel_playback::source::probe(&a).is_err(), "let go");
-        // For its key alone: hashed, nothing kept.
-        let bytes = tone(&b, 0.07);
-        assert_eq!(find(&songs, &b), Some(SongKey::of(&bytes)));
-        std::fs::remove_file(&b).unwrap();
-        assert!(jodel_playback::source::probe(&b).is_err(), "nothing kept");
-        // Known to the index: nothing read, nothing held.
-        let c = dir.join("c.wav");
-        tone(&c, 0.09);
-        let known = find(&songs, &c).unwrap();
-        let (again, held) = find_for_work(&songs, &c).unwrap();
-        assert_eq!(again, known);
-        std::fs::remove_file(&c).unwrap();
-        assert!(jodel_playback::source::probe(&c).is_err(), "nothing held");
-        drop(held);
-        // The first song's key still what it was.
-        assert_eq!(SongKey::of(&tone(&a, 0.05)), key);
+    fn a_path_with_a_new_line_is_left_out_of_the_index() {
+        let mut known = Known::new();
+        known.insert(PathBuf::from("/m/a.flac"), ((1, 2), SongKey(1)));
+        known.insert(PathBuf::from("/m/b\n.flac"), ((3, 4), SongKey(2)));
+        let text = index_text(&known);
+        let back = parse_index(cache::SONG_INDEX.body(&text).unwrap()).unwrap();
+        assert_eq!(back.len(), 1);
+        assert!(back.contains_key(Path::new("/m/a.flac")));
+    }
+
+    /// A key a queue's entry carries is trusted as it is: the song is not
+    /// looked at (here: not there at all).
+    #[test]
+    fn a_carried_key_is_trusted_as_it_is() {
+        let dir = jodel_testkit::TempDir::new("song-carried");
+        let songs = Songs::open(dir.join("songs"));
+        let song = dir.join("gone/song.flac");
+        assert_eq!(songs.find(&song), None);
+        songs.carry(&song, SongKey(42));
+        assert_eq!(songs.lookup(&song), Some(SongKey(42)));
+        assert_eq!(songs.find(&song), Some(SongKey(42)));
+    }
+
+    /// A song read for its work hands its bytes to the decoder with the
+    /// input given back (and nowhere else: dropped with it); one known, or
+    /// read for its key alone, hands none.
+    #[test]
+    fn a_songs_bytes_go_only_with_its_work() {
+        let dir = jodel_testkit::TempDir::new("song-bytes");
+        let songs = Songs::open(dir.join("songs"));
+        let (a, b) = (dir.join("a.flac"), dir.join("b.flac"));
+        std::fs::write(&a, b"song a").unwrap();
+        std::fs::write(&b, b"song b").unwrap();
+        let (folder, input) = songs.find_for_work(&a).unwrap();
+        assert_eq!(folder, songs.folder_of(SongKey::of(b"song a")));
+        assert!(input.in_memory(), "read now: its bytes for the work");
+        let (_, input) = songs.find_for_work(&a).unwrap();
+        assert!(!input.in_memory(), "known: nothing read");
+        assert_eq!(songs.find(&b), Some(SongKey::of(b"song b")));
+        let (_, input) = songs.find_for_work(&b).unwrap();
+        assert!(!input.in_memory(), "read for its key alone: nothing kept");
     }
 
     #[test]

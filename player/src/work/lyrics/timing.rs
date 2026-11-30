@@ -11,12 +11,13 @@ use jodel_lyrics::prepare::{Others, Text};
 use jodel_lyrics::{Found, Lyrics, Source};
 
 use super::finder::still_current;
-use super::store::{now, Cache};
+use super::store::{self, now};
 use super::web::Lrclib;
 use super::worker::{Hearing, Wanted};
 use super::{Answer, Done, Probe, Told, WordTimer, Working, TOO_LITTLE_HEARD};
 use crate::core::prep::{Origin, Preview, Words};
 use crate::core::{LyricsFacts, SettledLyrics};
+use crate::store::song::Songs;
 use crate::work::Queue;
 
 /// A song's words to time: a text found, or one edited by hand.
@@ -37,11 +38,11 @@ impl Job {
         }
     }
 
-    /// Its timing as kept in `cache` under `key`, where it is.
-    fn cached(&self, cache: &Cache, key: &str) -> Option<Lyrics> {
+    /// Its timing as kept in the song's folder `song`, where it is.
+    fn cached(&self, song: &Path) -> Option<Lyrics> {
         match self {
-            Job::Found(text) => cache.timed(key).filter(|t| t.source == text.source),
-            Job::Edited(edits) => cache.edited(key, edits),
+            Job::Found(text) => store::timed(song).filter(|t| t.source == text.source),
+            Job::Edited(edits) => store::edited(song, edits),
         }
     }
 
@@ -55,17 +56,17 @@ impl Job {
     }
 
     /// The text the song has from now on, timed as `timed`, kept with that
-    /// timing in `cache` (the cache and the song's key). Another text
+    /// timing in the song's folder `song`. Another text
     /// chosen as its fit says ([`jodel_lyrics::Fit::swapped`]) is the
     /// song's from now on; not one that fits and was timed with the
     /// repeats heard put in ([`jodel_lyrics::prepare::text`]): it stays as
     /// found, and the repeats are put in again, as heard then, whenever it
     /// is timed.
-    fn store(self, cache: Option<(&Cache, &str)>, timed: &Lyrics) -> Lyrics {
+    fn store(self, song: Option<&Path>, timed: &Lyrics) -> Lyrics {
         match self {
             Job::Edited(edits) => {
-                if let Some((c, k)) = cache {
-                    let _ = c.store_edited(k, &edits, timed);
+                if let Some(song) = song {
+                    let _ = store::store_edited(song, &edits, timed);
                 }
                 edits
             }
@@ -78,11 +79,11 @@ impl Job {
                 } else {
                     text
                 };
-                if let Some((c, k)) = cache {
+                if let Some(song) = song {
                     if swapped {
-                        let _ = c.store_text(k, &text);
+                        let _ = store::store_text(song, &text);
                     }
-                    let _ = c.store_timed(k, timed);
+                    let _ = store::store_timed(song, timed);
                 }
                 text
             }
@@ -133,7 +134,7 @@ impl Sinks {
 pub(super) fn time_words(
     queue: &Queue<Wanted>,
     timer: &dyn WordTimer,
-    cache: Option<&Cache>,
+    songs: Option<&Songs>,
     lrclib: &Lrclib,
     probe: &Probe,
     sinks: &Sinks,
@@ -148,16 +149,17 @@ pub(super) fn time_words(
         let (path, job) = match next {
             Some(Ok(job)) => job,
             Some(Err(path)) => {
-                hear(queue, timer, cache, sinks, path);
+                hear(queue, timer, songs, sinks, path);
                 continue;
             }
             None => return,
         };
-        // Timed meanwhile (wanted and ahead both): not again.
-        let key = cache.and_then(|c| c.key(&path));
-        let cache = cache.zip(key.as_deref());
-        let kept = cache
-            .and_then(|(c, k)| job.cached(c, k))
+        // Its folder, found once; timed meanwhile (wanted and ahead both):
+        // not again.
+        let song = songs.and_then(|s| s.folder(&path));
+        let song = song.as_deref();
+        let kept = song
+            .and_then(|s| job.cached(s))
             .filter(|t| still_current(t, Some(timer)));
         if let Some(timed) = kept {
             let answer = Answer::Found {
@@ -196,7 +198,7 @@ pub(super) fn time_words(
                 continue;
             }
         };
-        let lyrics = job.store(cache, &timed);
+        let lyrics = job.store(song, &timed);
         if let Some(preview) = Preview::of(&timed) {
             told(&path, Words::Timed(Arc::new(preview)));
         }
@@ -217,7 +219,7 @@ pub(super) fn time_words(
 fn hear(
     queue: &Queue<Wanted>,
     timer: &dyn WordTimer,
-    cache: Option<&Cache>,
+    songs: Option<&Songs>,
     sinks: &Sinks,
     path: PathBuf,
 ) {
@@ -226,13 +228,12 @@ fn hear(
     told(&path, Words::Hearing);
     let heard = timer.transcribe(&path);
     working(&path, false);
-    let key = cache.and_then(|c| c.key(&path));
-    let cache = cache.zip(key.as_deref());
+    let song = songs.and_then(|s| s.folder(&path));
     let answer = match heard {
         Ok((text, timed)) => {
-            if let Some((c, k)) = cache {
-                let _ = c.store_text(k, &text);
-                let _ = c.store_timed(k, &timed);
+            if let Some(song) = &song {
+                let _ = store::store_text(song, &text);
+                let _ = store::store_timed(song, &timed);
             }
             told(&path, Words::Found(Origin::Heard));
             if let Some(preview) = Preview::of(&timed) {
@@ -244,8 +245,8 @@ fn hear(
             }
         }
         Err(e) if e == TOO_LITTLE_HEARD => {
-            if let Some((c, k)) = cache {
-                let _ = c.store_none(k, &Found::Instrumental, now());
+            if let Some(song) = &song {
+                let _ = store::store_none(song, &Found::Instrumental, now());
             }
             Answer::Instrumental
         }

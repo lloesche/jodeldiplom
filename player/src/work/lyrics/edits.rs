@@ -43,11 +43,12 @@
 
 use std::fmt::Write as _;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use jodel_lyrics::{Line, Lyrics, Source, Timing, Word};
 
 use crate::store::cache;
+use crate::store::song::LYRIC_EDITS;
 
 /// `edits` as the file for the song `key` names holds them, in
 /// [`cache::LYRIC_EDITS`]'s version.
@@ -138,50 +139,27 @@ pub fn from_text(text: &str) -> Option<Lyrics> {
     Some(out)
 }
 
-/// The songs' edits, kept in their folders.
-#[derive(Clone, Debug)]
-pub struct EditStore {
-    /// The songs' folder ([`crate::store::dirs::Data::songs`]).
-    pub dir: PathBuf,
+/// The edits kept in the song's folder `song`, if it has any (where they
+/// are now: while the data folder moves, not yet moved is where they were).
+pub fn load(song: &Path) -> Option<Lyrics> {
+    let bytes = crate::store::mover::read(&song.join(LYRIC_EDITS)).ok()?;
+    from_text(&String::from_utf8(bytes).ok()?)
 }
 
-impl EditStore {
-    /// The edits kept in the songs' folders in `dir`.
-    pub fn new(dir: impl Into<PathBuf>) -> EditStore {
-        EditStore { dir: dir.into() }
-    }
-
-    /// The song at `path`'s key and the file of its edits.
-    fn file(&self, path: &Path) -> Option<(String, PathBuf)> {
-        let key = crate::store::song::find(&self.dir, path)?;
-        let file = key.folder(&self.dir).join(crate::store::song::LYRIC_EDITS);
-        Some((key.hex(), file))
-    }
-
-    /// The edits of the song at `path`, if it has any (where they are now:
-    /// while the data folder moves, not yet moved is where it was).
-    pub fn load(&self, path: &Path) -> Option<Lyrics> {
-        let (_, file) = self.file(path)?;
-        let bytes = crate::store::mover::read(&file).ok()?;
-        from_text(&String::from_utf8(bytes).ok()?)
-    }
-
-    /// Keeps `edits` as the song at `path`'s, whole or not at all; `None`
-    /// forgets its edits (its text as found, timed by the aligner again).
-    pub fn save(&self, path: &Path, edits: Option<&Lyrics>) -> io::Result<()> {
-        let (key, file) = self
-            .file(path)
-            .ok_or_else(|| io::Error::other("the song cannot be read"))?;
-        match edits {
-            Some(edits) => durable::write_atomic(
-                &crate::store::mover::current(&file),
-                to_text(&key, edits).as_bytes(),
-            ),
-            None => crate::store::mover::remove(&file),
+/// Keeps `edits` as the song's in its folder `song`, whole or not at all;
+/// `None` forgets its edits (its text as found, timed by the aligner
+/// again).
+pub fn save(song: &Path, edits: Option<&Lyrics>) -> io::Result<()> {
+    let file = song.join(LYRIC_EDITS);
+    match edits {
+        Some(edits) => {
+            let key = song.file_name().unwrap_or_default().to_string_lossy();
+            let text = to_text(&key, edits);
+            durable::write_atomic(&crate::store::mover::current(&file), text.as_bytes())
         }
+        None => crate::store::mover::remove(&file),
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,33 +194,30 @@ mod tests {
     #[test]
     fn edits_are_kept_and_found_while_the_data_folder_moves() {
         let dir = jodel_testkit::TempDir::new("edits");
-        let song = dir.join("music/a song.flac");
-        durable::write_atomic(&song, b"not music").unwrap();
         let (old, new) = (dir.join("old"), dir.join("new"));
-        let store = EditStore::new(old.join("songs"));
-        assert_eq!(store.load(&song), None);
+        let (song, moved) = (old.join("songs/ab/cd/abcd"), new.join("songs/ab/cd/abcd"));
+        assert_eq!(load(&song), None);
         let edits = sample();
-        store.save(&song, Some(&edits)).unwrap();
-        assert_eq!(store.load(&song), Some(edits.clone()));
+        save(&song, Some(&edits)).unwrap();
+        assert_eq!(load(&song), Some(edits.clone()));
+        let text = std::fs::read_to_string(song.join(LYRIC_EDITS)).unwrap();
+        assert!(text.contains("\nkey abcd\n"), "its key: its folder's name");
         // Another song: none.
-        let other = dir.join("music/b.flac");
-        durable::write_atomic(&other, b"other").unwrap();
-        assert_eq!(store.load(&other), None);
+        assert_eq!(load(&old.join("songs/ab/cd/abce")), None);
         // The data folder moves: found where they are, then where they went.
         let settings = dir.join("settings");
         crate::store::mover::begin(&settings, &[(old.clone(), new.clone())]).unwrap();
-        assert_eq!(store.load(&song), Some(edits.clone()));
+        assert_eq!(load(&song), Some(edits.clone()));
         crate::store::mover::finish(&settings);
-        let moved = EditStore::new(new.join("songs"));
-        assert_eq!(moved.load(&song), Some(edits.clone()));
-        assert_eq!(store.load(&song), Some(edits.clone()));
+        assert_eq!(load(&moved), Some(edits.clone()));
+        assert_eq!(load(&song), Some(edits.clone()));
         // New edits go where the folder is now; forgotten, gone.
         let mut more = edits.clone();
         more.lines[0].words[0].edit.not_sung = true;
-        store.save(&song, Some(&more)).unwrap();
-        assert_eq!(moved.load(&song), Some(more));
-        store.save(&song, None).unwrap();
-        assert_eq!(store.load(&song), None);
-        assert_eq!(moved.load(&song), None);
+        save(&song, Some(&more)).unwrap();
+        assert_eq!(load(&moved), Some(more));
+        save(&song, None).unwrap();
+        assert_eq!(load(&song), None);
+        assert_eq!(load(&moved), None);
     }
 }

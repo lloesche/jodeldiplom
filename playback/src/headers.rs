@@ -5,7 +5,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::held::Input;
+use crate::input::Input;
 
 /// Bytes searched for the first MPEG frame after the ID3v2 tag.
 const SEARCH: usize = 64 * 1024;
@@ -101,8 +101,8 @@ impl Frame {
 
 /// An MPEG audio file's bit rate: for a VBR file (a `Xing` header with a
 /// frame and a byte count) the average, else the first frame's rate.
-pub(crate) fn mpeg(path: &Path) -> Option<u32> {
-    let mut file = Input::open(path).ok()?;
+pub(crate) fn mpeg(path: &Path, input: &Input) -> Option<u32> {
+    let mut file = input.open(path).ok()?;
     let mut id3 = [0u8; 10];
     file.read_exact(&mut id3).ok()?;
     let mut start = 0u64;

@@ -42,10 +42,10 @@ fn json_text(s: &str) -> String {
 /// what made it (its key line), its text and its song's key.
 fn analyses(data: &Path) -> Vec<(String, String, String, String)> {
     use jodeldiplom::store::song;
-    let songs = data.join(song::SONGS);
+    let songs = song::Songs::open(data.join(song::SONGS));
     let mut out = Vec::new();
-    for (path, key) in song::known(&songs) {
-        let Ok(text) = fs::read_to_string(key.folder(&songs).join(song::BEATS)) else {
+    for (path, key) in songs.known() {
+        let Ok(text) = fs::read_to_string(songs.folder_of(key).join(song::BEATS)) else {
             continue;
         };
         let Some(made) = text.lines().find_map(|l| l.strip_prefix("key ")) else {

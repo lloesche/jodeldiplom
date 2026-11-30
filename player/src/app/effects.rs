@@ -146,16 +146,22 @@ impl App {
                 let result = match &self.state.queues_dir {
                     Some(dir) => {
                         let path = crate::store::session::queue_name(dir, &tracks);
-                        crate::store::session::write_playlist(&path, &tracks, &[])
-                            .map(|()| path)
-                            .map_err(|e| e.to_string())
+                        crate::store::session::write_playlist(
+                            &path,
+                            &tracks,
+                            &[],
+                            self.songs.as_ref(),
+                        )
+                        .map(|()| path)
+                        .map_err(|e| e.to_string())
                     }
                     None => Err("no folder to save queues in".into()),
                 };
                 self.dispatch(Action::QueueSaved(result));
             }
             Effect::ReadPlaylist { path, how } => {
-                let tracks = crate::store::session::read_playlist(&path).map_err(|e| e.to_string());
+                let tracks = crate::store::session::read_playlist(&path, self.songs.as_ref())
+                    .map_err(|e| e.to_string());
                 self.dispatch(Action::PlaylistRead { path, tracks, how });
             }
             Effect::SaveConfig => {

@@ -13,6 +13,8 @@ use std::time::SystemTime;
 
 use jodel_playback::stem_file::{StemFile, StemStore};
 
+use crate::store::song::Songs;
+
 /// How much the stems may take on disk, at most (a four-minute song takes
 /// about 60 to 120 MB).
 pub const BUDGET: u64 = 30 * 1024 * 1024 * 1024;
@@ -124,26 +126,26 @@ fn wait_kept(path: &Path) {
         .unwrap_or_else(|e| e.into_inner());
 }
 
-/// The stems of `path` kept in its folder in `songs`, opened ([`open`]);
-/// when none are, but they are being written into their file now
-/// ([`Keeping`]), once they are.
-pub fn open_waiting(songs: &Path, path: &Path) -> Option<StemFile> {
-    open(songs, path).or_else(|| {
+/// The stems of the song at `path` kept in its folder `song`, opened
+/// ([`open`]); when none are, but they are being written into their file
+/// now ([`Keeping`]), once they are.
+pub fn open_waiting(song: &Path, path: &Path) -> Option<StemFile> {
+    open(song).or_else(|| {
         wait_kept(path);
-        open(songs, path)
+        open(song)
     })
 }
 
-/// The stems of `path` kept in its folder in `songs`, opened (and marked
-/// as used).
+/// The stems kept in the song's folder `song`, opened (and marked as
+/// used).
 #[expect(
     clippy::disallowed_methods,
     reason = "marks the kept stems as used: their modified time only, no bytes written"
 )]
-pub fn open(songs: &Path, path: &Path) -> Option<StemFile> {
+pub fn open(song: &Path) -> Option<StemFile> {
     // Where it is now: while the data folder moves, not yet moved is where
     // it was.
-    let file = crate::store::mover::locate(&file_in(&crate::store::song::folder(songs, path)?));
+    let file = crate::store::mover::locate(&file_in(song));
     let opened = StemFile::open(&file).ok()?;
     if let Ok(f) = fs::OpenOptions::new().write(true).open(&file) {
         let _ = f.set_modified(SystemTime::now());
@@ -175,21 +177,22 @@ pub fn prune(songs: &Path, budget: u64) {
     }
 }
 
-/// The engine's way to the kept stems.
+/// The engine's way to the kept stems: a song's found by its key as its
+/// queue's entry or the index has it, never by reading the song.
 pub struct Store {
-    songs: PathBuf,
+    songs: Songs,
 }
 
 impl Store {
-    /// The store over the songs' folders in `songs`, for the engine.
-    pub fn shared(songs: PathBuf) -> Arc<dyn StemStore> {
+    /// The store over `songs`, for the engine.
+    pub fn shared(songs: Songs) -> Arc<dyn StemStore> {
         Arc::new(Store { songs })
     }
 }
 
 impl StemStore for Store {
     fn open(&self, path: &Path) -> Option<StemFile> {
-        open(&self.songs, path)
+        open(&self.songs.folder_of(self.songs.lookup(path)?))
     }
 }
 
@@ -230,7 +233,7 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("stems-garbage");
         let track = dir.join("song.flac");
         fs::write(&track, b"a track").unwrap();
-        let song = crate::store::song::folder(&dir.join("songs"), &track).unwrap();
+        let song = Songs::open(dir.join("songs")).folder(&track).unwrap();
         let file = file_in(&song);
         assert!(!is_kept(&song));
         let garbage: Vec<u8> = (0..4096u32).map(|i| (i * 31 % 256) as u8).collect();
@@ -289,10 +292,11 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("stems-dropped");
         let track = dir.join("dropped.flac");
         fs::write(&track, b"a track").unwrap();
-        let to = file_in(&crate::store::song::folder(&dir, &track).unwrap());
+        let song = Songs::open(dir.join("songs")).folder(&track).unwrap();
+        let to = file_in(&song);
         let keeping = Keeping::create(&to, &track, 44_100, "a test").expect("made");
         let (tx, rx) = std::sync::mpsc::channel();
-        let (waiting_dir, waiting_track) = (dir.to_path_buf(), track.clone());
+        let (waiting_dir, waiting_track) = (song.clone(), track.clone());
         std::thread::spawn(move || {
             let _ = tx.send(open_waiting(&waiting_dir, &waiting_track).is_some());
         });

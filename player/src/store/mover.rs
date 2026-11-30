@@ -45,12 +45,6 @@
 //!
 //! A file removed goes from both places ([`remove`]): left where it was, it
 //! would come over again.
-//!
-//! The journal also holds the data folder's change of layout, from a
-//! folder a kind to a folder a song (a line `songs<TAB>data folder`:
-//! [`begin_rekey`]), carried out once the moves are done
-//! ([`crate::store::rekey`], journaled by its own plan) and struck when it
-//! is.
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -69,9 +63,6 @@ pub const JOURNAL: &str = "moving.txt";
 
 /// The first field of a journal's line noting a stamp.
 const STAMPED: &str = "stamp";
-
-/// The first field of a journal's line noting a change of layout.
-const REKEY: &str = "songs";
 
 /// Held while the journal is read to be written again: the mover's thread
 /// and the settings page each change it.
@@ -169,8 +160,6 @@ enum Entry {
     Move(PathBuf, PathBuf),
     /// The stamp of a model about to land where it goes.
     Stamp(Carry),
-    /// A data folder to take to a folder a song ([`crate::store::rekey`]).
-    Rekey(PathBuf),
 }
 
 impl Entry {
@@ -179,9 +168,6 @@ impl Entry {
         if first == STAMPED {
             let (store, stamp) = rest.split_once('\t')?;
             return Carry::parse(Path::new(store), stamp).map(Entry::Stamp);
-        }
-        if first == REKEY {
-            return Some(Entry::Rekey(PathBuf::from(rest)));
         }
         Some(Entry::Move(PathBuf::from(first), PathBuf::from(rest)))
     }
@@ -192,7 +178,6 @@ impl Entry {
             Entry::Stamp(carry) => {
                 format!("{STAMPED}\t{}\t{}\n", carry.store().display(), carry.line())
             }
-            Entry::Rekey(data) => format!("{REKEY}\t{}\n", data.display()),
         }
     }
 }
@@ -209,7 +194,7 @@ fn moves_in(entries: &[Entry]) -> Vec<(PathBuf, PathBuf)> {
     (entries.iter())
         .filter_map(|e| match e {
             Entry::Move(from, to) => Some((from.clone(), to.clone())),
-            Entry::Stamp(_) | Entry::Rekey(_) => None,
+            Entry::Stamp(_) => None,
         })
         .collect()
 }
@@ -217,57 +202,6 @@ fn moves_in(entries: &[Entry]) -> Vec<(PathBuf, PathBuf)> {
 /// The moves the journal in `settings` holds.
 pub fn journal(settings: &Path) -> Vec<(PathBuf, PathBuf)> {
     moves_in(&entries(settings))
-}
-
-/// The data folders the journal in `settings` holds a change of layout of.
-pub fn rekeys(settings: &Path) -> Vec<PathBuf> {
-    (entries(settings).into_iter())
-        .filter_map(|e| match e {
-            Entry::Rekey(data) => Some(data),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Writes into the journal in `settings` that the data folder `data` is
-/// to be taken to a folder a song ([`crate::store::rekey`]), unless it is
-/// already.
-pub fn begin_rekey(settings: &Path, data: &Path) -> io::Result<()> {
-    change_journal(settings, |entries| {
-        if !entries
-            .iter()
-            .any(|e| matches!(e, Entry::Rekey(d) if d == data))
-        {
-            entries.push(Entry::Rekey(data.to_path_buf()));
-        }
-    })
-    .map(|_| ())
-}
-
-/// Carries out the changes of layout the journal in `settings` holds, each
-/// struck once done, telling `teller` how far it is.
-fn rekey_all(settings: &Path, teller: &mut crate::work::Teller<'_, Status>) {
-    for data in rekeys(settings) {
-        let ended = crate::store::rekey::run(&data, settings, &mut |done, all| {
-            teller.set(false, |s| {
-                (s.done, s.total) = (done as u64, all as u64);
-                s.files_left = (all - done) as u64;
-            });
-        });
-        match ended {
-            Ok(crate::store::rekey::Ended::Done) => {
-                let _ = change_journal(settings, |entries| {
-                    entries.retain(|e| !matches!(e, Entry::Rekey(d) if *d == data));
-                });
-            }
-            // Tried again at the next start.
-            Ok(crate::store::rekey::Ended::Waits) => crate::trace::note(format_args!(
-                "rekey: no song of {} can be read now: later",
-                data.display()
-            )),
-            Err(why) => crate::trace::note(format_args!("rekey: {why}: later")),
-        }
-    }
 }
 
 /// Changes the journal in `settings` as `change` does, one change at a
@@ -372,7 +306,7 @@ impl Mover {
     /// Starts the moves in `settings`'s journal; `None` when there are none.
     pub fn start(settings: PathBuf, notify: Notify) -> Option<Mover> {
         let moves = journal(&settings);
-        if moves.is_empty() && rekeys(&settings).is_empty() {
+        if moves.is_empty() {
             return None;
         }
         for (from, to) in &moves {
@@ -619,7 +553,6 @@ fn settle(settings: &Path) -> Vec<(PathBuf, PathBuf)> {
                 carry.land();
                 false
             }
-            Entry::Rekey(_) => true,
         });
     });
     // Not written: the moves as they are (a stamp noted is landed again
@@ -765,8 +698,6 @@ fn run(settings: &Path, job: &Job<Status>) {
         // What a run stopped mid-way noted first: stamps landed kept.
         let moves = settle(settings);
         if moves.is_empty() {
-            // Every folder moved: then the data folder's layout.
-            rekey_all(settings, &mut teller);
             teller.set(true, |s| s.finished = true);
             return;
         }

@@ -292,23 +292,23 @@ pub enum Kept {
 }
 
 /// The language model's unit of work for a song: its file (the news it
-/// tells is of it), the song as the plan is made from it, the songs' folder
+/// tells is of it), the song as the plan is made from it, the song's folder
 /// its plan is kept in, and what it is asked (its hash).
 #[derive(Clone, Debug)]
 pub struct StoryJob {
     path: PathBuf,
     song: Song,
-    dir: PathBuf,
+    folder: PathBuf,
     hash: String,
 }
 
 impl StoryJob {
-    /// The job of planning `song`, of the file `path`, kept in its folder in
-    /// the songs' folder `dir`; what
+    /// The job of planning `song`, of the file `path`, kept in its folder
+    /// `folder`; what
     /// it is asked named by the hash of step 1's words, step 2's (its words
     /// before the scenes), the tries, the temperature, the most scenes and
     /// the rooms.
-    pub fn new(path: PathBuf, song: Song, dir: PathBuf) -> StoryJob {
+    pub fn new(path: PathBuf, song: Song, folder: PathBuf) -> StoryJob {
         let hash = cache::name(&format!(
             "{TRIES} {TEMPERATURE} {} {MOST_THOUGHT} {MOST_ANSWER}\n{}\n{}",
             story::MOST_SCENES,
@@ -318,7 +318,7 @@ impl StoryJob {
         StoryJob {
             path,
             song,
-            dir,
+            folder,
             hash,
         }
     }
@@ -328,10 +328,15 @@ impl StoryJob {
         &self.path
     }
 
+    /// The song's folder.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// What is kept for the song by this [`VERSION`] for what it is asked
     /// now; `None`: it is to be planned.
     pub fn kept(&self) -> Option<Kept> {
-        let file = crate::store::mover::locate(&self.file(&self.dir)?);
+        let file = crate::store::mover::locate(&self.file());
         from_text(&std::fs::read_to_string(file).ok()?, &self.hash)
     }
 
@@ -340,10 +345,9 @@ impl StoryJob {
         &self.song
     }
 
-    /// The song's model log, beside its plan in the data folder (none
-    /// where the song cannot be read).
+    /// The song's model log, beside its plan in its folder.
     pub fn log(&self) -> ModelLog {
-        ModelLog::new(self.file(&crate::store::mover::current(&self.dir)))
+        ModelLog::new(Some(crate::store::mover::current(&self.file())))
     }
 
     /// Plans the song with `writer` ([`Asked::plan`]) in a context of
@@ -376,7 +380,7 @@ impl StoryJob {
         }
         let kept = match &planned {
             Ok(plan) => {
-                let key = crate::work::scenes::seed_key(&self.dir, &self.path).unwrap_or_default();
+                let key = crate::work::scenes::seed_key(&self.folder);
                 let seeds: Vec<u64> = (0..plan.scenes.len())
                     .map(|k| draw::seed(&key, k))
                     .collect();
@@ -393,20 +397,19 @@ impl StoryJob {
                 return planned;
             }
         };
-        if let Some(file) = self.file(&crate::store::mover::current(&self.dir)) {
-            let text = to_text(&self.hash, &kept);
-            if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
-                crate::trace::note(format_args!("story: {name}: not kept: {e}"));
-            }
+        let text = to_text(&self.hash, &kept);
+        let file = crate::store::mover::current(&self.file());
+        if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
+            crate::trace::note(format_args!("story: {name}: not kept: {e}"));
         }
         log.keep();
         planned
     }
 
-    /// The file of the song's plan in its folder in the songs' folder `dir`
-    /// (whether or not it is there); `None` when the song cannot be read.
-    fn file(&self, dir: &Path) -> Option<PathBuf> {
-        crate::store::song::file(dir, &self.path, crate::store::song::STORY)
+    /// The file of the song's plan in its folder (whether or not it is
+    /// there).
+    fn file(&self) -> PathBuf {
+        self.folder.join(crate::store::song::STORY)
     }
 }
 

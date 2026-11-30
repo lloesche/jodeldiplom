@@ -174,7 +174,7 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("playing-story");
         let song = dir.join("a song.wav");
         durable::write_atomic(&song, b"a song").unwrap();
-        let store = SceneStore::new(dir.join("songs"));
+        let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
         let playing = PlayingStory::start(store.clone(), Arc::new(|| {}));
         playing.want(&song);
         drawn(&store, &song);

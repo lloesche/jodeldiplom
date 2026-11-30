@@ -7,7 +7,7 @@
 //! a song hashed has its key ([`crate::store::song::SongKey`]) on a line
 //! of its own before its path, `#JODEL:xxh3=<32 hex figures>` (as
 //! `#EXTINF` goes before a path): read back, the entry is trusted as it is,
-//! the file not looked at ([`crate::store::song::carry`]). A line that does
+//! the file not looked at ([`Songs::carry`]). A line that does
 //! not read as one is passed over, as other players pass over all of them.
 //! They live beside `config.toml`: `session.m3u8`, and the saved queues
 //! in `queues/`.
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::clock::AppClock;
 use crate::core::State;
-use crate::store::song::SongKey;
+use crate::store::song::{SongKey, Songs};
 
 /// The session kept between runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,8 +40,9 @@ const BROWSER: &str = "#JODELDIPLOM-BROWSER:";
 const SELECTED: &str = "#JODELDIPLOM-SELECTED:";
 
 impl Session {
-    /// Writes it to `path` (whole or not at all).
-    pub fn save(&self, path: &Path) -> io::Result<()> {
+    /// Writes it to `path` (whole or not at all), each song's key `songs`
+    /// knows before its path.
+    pub fn save(&self, path: &Path, songs: Option<&Songs>) -> io::Result<()> {
         let mut extra = Vec::new();
         if let Some(i) = self.current {
             extra.push(format!("{CURRENT}{i}"));
@@ -52,15 +53,16 @@ impl Session {
         if let Some(selected) = &self.selected {
             extra.push(format!("{SELECTED}{}", selected.display()));
         }
-        write_playlist(path, &self.queue, &extra)
+        write_playlist(path, &self.queue, &extra, songs)
     }
 
-    /// The session in `path`, if there is one.
-    pub fn load(path: &Path) -> Option<Session> {
+    /// The session in `path`, if there is one, the keys its songs carry
+    /// given to `songs`.
+    pub fn load(path: &Path, songs: Option<&Songs>) -> Option<Session> {
         let text = fs::read(path).ok()?;
         let text = String::from_utf8_lossy(&text);
         let mut session = Session {
-            queue: tracks(&text, path.parent()),
+            queue: tracks(&text, path.parent(), songs),
             ..Session::default()
         };
         for line in text.lines() {
@@ -82,10 +84,16 @@ const KEY: &str = "#JODEL:xxh3=";
 
 /// Writes `tracks` to `path` as an M3U8 playlist, with `extra` comment
 /// lines after its header; through a file beside it, so a crash leaves
-/// the old one.
-pub fn write_playlist(path: &Path, tracks: &[PathBuf], extra: &[String]) -> io::Result<()> {
+/// the old one; each song's key `songs` knows (without reading it) before
+/// its path.
+pub fn write_playlist(
+    path: &Path,
+    tracks: &[PathBuf],
+    extra: &[String],
+    songs: Option<&Songs>,
+) -> io::Result<()> {
     let entries: Vec<(PathBuf, Option<SongKey>)> = (tracks.iter())
-        .map(|t| (t.clone(), crate::store::song::key_of(t)))
+        .map(|t| (t.clone(), songs.and_then(|s| s.lookup(t))))
         .collect();
     durable::write_atomic(path, playlist_text(&entries, extra).as_bytes())
 }
@@ -108,20 +116,24 @@ pub fn playlist_text(entries: &[(PathBuf, Option<SongKey>)], extra: &[String]) -
     text
 }
 
-/// The tracks of the playlist at `path` (M3U or M3U8), each key one
-/// carries trusted from now on ([`tracks`]).
-pub fn read_playlist(path: &Path) -> io::Result<Vec<PathBuf>> {
+/// The tracks of the playlist at `path` (M3U or M3U8), the keys they carry
+/// given to `songs` ([`tracks`]).
+pub fn read_playlist(path: &Path, songs: Option<&Songs>) -> io::Result<Vec<PathBuf>> {
     let bytes = fs::read(path)?;
-    Ok(tracks(&String::from_utf8_lossy(&bytes), path.parent()))
+    Ok(tracks(
+        &String::from_utf8_lossy(&bytes),
+        path.parent(),
+        songs,
+    ))
 }
 
-/// A playlist's tracks ([`entries`]), the key each carries trusted from
-/// now on ([`crate::store::song::carry`]).
-fn tracks(text: &str, base: Option<&Path>) -> Vec<PathBuf> {
+/// A playlist's tracks ([`entries`]), the key each carries given to
+/// `songs` ([`Songs::carry`]).
+fn tracks(text: &str, base: Option<&Path>, songs: Option<&Songs>) -> Vec<PathBuf> {
     (entries(text, base).into_iter())
         .map(|(path, key)| {
-            if let Some(key) = key {
-                crate::store::song::carry(&path, key);
+            if let (Some(songs), Some(key)) = (songs, key) {
+                songs.carry(&path, key);
             }
             path
         })
@@ -257,16 +269,23 @@ pub struct SessionKeeper {
     path: Option<PathBuf>,
     saved: Option<Session>,
     stale: Option<Instant>,
+    /// What knows the queue's songs' keys.
+    songs: Option<Songs>,
 }
 
 impl SessionKeeper {
     /// Keeping the session in `path` (none: not kept), last saved as
-    /// `saved`.
-    pub fn new(path: Option<PathBuf>, saved: Option<Session>) -> SessionKeeper {
+    /// `saved`, its songs' keys as `songs` knows them.
+    pub fn new(
+        path: Option<PathBuf>,
+        saved: Option<Session>,
+        songs: Option<Songs>,
+    ) -> SessionKeeper {
         SessionKeeper {
             path,
             saved,
             stale: None,
+            songs,
         }
     }
 
@@ -313,7 +332,7 @@ impl SessionKeeper {
             return;
         }
         // Saved or not, it is not tried again until it changes.
-        let _ = session.save(path);
+        let _ = session.save(path, self.songs.as_ref());
         self.saved = Some(session);
     }
 }
@@ -354,14 +373,14 @@ mod tests {
             browser: Some("/m/a".into()),
             selected: Some("/m/a/02 ä.flac".into()),
         };
-        session.save(&path).unwrap();
-        assert_eq!(Session::load(&path), Some(session.clone()));
+        session.save(&path, None).unwrap();
+        assert_eq!(Session::load(&path, None), Some(session.clone()));
         // Another player sees the tracks only.
-        assert_eq!(read_playlist(&path).unwrap(), session.queue);
+        assert_eq!(read_playlist(&path, None).unwrap(), session.queue);
         // A current track past the queue is none.
         fs::write(&path, "#EXTM3U\n#JODELDIPLOM-CURRENT:5\n/m/x.flac\n").unwrap();
-        assert_eq!(Session::load(&path).unwrap().current, None);
-        assert_eq!(Session::load(&dir.join("none.m3u8")), None);
+        assert_eq!(Session::load(&path, None).unwrap().current, None);
+        assert_eq!(Session::load(&dir.join("none.m3u8"), None), None);
     }
 
     /// A song's key goes before its path and reads back with it; a
@@ -417,10 +436,14 @@ mod tests {
             playlist_text(&[(song.clone(), Some(key))], &[]).as_bytes(),
         )
         .unwrap();
-        assert_eq!(read_playlist(&path).unwrap(), std::slice::from_ref(&song));
-        let songs = dir.join("songs");
-        assert_eq!(crate::store::song::lookup(&songs, &song), Some(key));
-        assert_eq!(crate::store::song::key_of(&song), Some(key));
+        let songs = Songs::open(dir.join("songs"));
+        let read = read_playlist(&path, Some(&songs)).unwrap();
+        assert_eq!(read, std::slice::from_ref(&song));
+        assert_eq!(songs.lookup(&song), Some(key));
+        // Written again: the key it carries goes with it.
+        write_playlist(&path, &read, &[], Some(&songs)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("#JODEL:xxh3=0000000000000000000000000000002a\n"));
     }
 
     #[test]
@@ -432,7 +455,7 @@ mod tests {
             "\u{feff}#EXTM3U\n#EXTINF:123,Some song\nsub/01.flac\n\nfile:///abs/02%20two.flac\nfile:///C:/m/03.flac\n",
         )
         .unwrap();
-        let got = read_playlist(&path).unwrap();
+        let got = read_playlist(&path, None).unwrap();
         assert_eq!(
             got,
             [

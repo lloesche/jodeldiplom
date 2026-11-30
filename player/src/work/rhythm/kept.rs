@@ -193,14 +193,6 @@ pub fn from_text(key: &str, text: &str) -> Option<Analysis> {
     Some(a)
 }
 
-/// The analysis by `recipe` kept in the song's folder `song`, without its
-/// waveform.
-pub(super) fn load_analysis(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
-    let key = cache_key(&recipe.methods, recipe.stems);
-    let file = crate::store::mover::locate(&files(song).0);
-    from_text(&key, &fs::read_to_string(&file).ok()?)
-}
-
 /// The analysis by `recipe` kept in the song's folder `song` and its
 /// waveform, if there are both.
 pub fn load(song: &Path, recipe: &RhythmRecipe) -> Option<(Analysis, Waveform)> {
@@ -227,15 +219,22 @@ pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::
     durable::write_atomic(&file, to_text(&key, analysis).as_bytes())
 }
 
-/// Whether the analysis by `recipe` is kept in the song's folder `song`
-/// (read, its waveform there), and with stems, the stems themselves
-/// beside it ([`crate::store::stems::is_kept`]); while the data folder
-/// moves, in either place ([`crate::store::mover::locate`]).
-pub fn is_stored(song: &Path, recipe: &RhythmRecipe) -> bool {
-    load_analysis(song, recipe).is_some()
-        && crate::store::mover::locate(&files(song).1).is_file()
-        && (!recipe.stems || crate::store::stems::is_kept(song))
+/// The analysis by `recipe` kept whole in the song's folder `song` (read
+/// once, without its waveform: the waveform there, and with stems the
+/// stems themselves beside it, [`crate::store::stems::is_kept`]); while the
+/// data folder moves, in either place ([`crate::store::mover::locate`]).
+pub fn stored(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
+    let (file, wave) = files(song);
+    let key = cache_key(&recipe.methods, recipe.stems);
+    let analysis = from_text(
+        &key,
+        &fs::read_to_string(crate::store::mover::locate(&file)).ok()?,
+    )?;
+    let whole = crate::store::mover::locate(&wave).is_file()
+        && (!recipe.stems || crate::store::stems::is_kept(song));
+    whole.then_some(analysis)
 }
+
 #[cfg(test)]
 #[expect(
     clippy::disallowed_methods,
@@ -303,7 +302,8 @@ mod tests {
         let songs = dir.join("songs");
         let file = dir.join("track.wav");
         fs::write(&file, b"one").unwrap();
-        let song = crate::store::song::folder(&songs, &file).unwrap();
+        let songs = crate::store::song::Songs::open(songs);
+        let song = songs.folder(&file).unwrap();
         let recipe = |methods: &[Method]| RhythmRecipe {
             methods: methods.to_vec(),
             stems: false,
@@ -326,10 +326,10 @@ mod tests {
         let (back, back_wave) = load(&song, &recipe(&[Method::Network])).unwrap();
         assert_eq!(back.beats, a.beats);
         assert_eq!(back_wave, wave);
-        assert!(is_stored(&song, &recipe(&[Method::Network])));
+        assert!(stored(&song, &recipe(&[Method::Network])).is_some());
         // Other methods, or stems: analysed afresh.
         assert!(load(&song, &recipe(&Method::ALL)).is_none());
-        assert!(!is_stored(&song, &recipe(&Method::ALL)));
+        assert!(stored(&song, &recipe(&Method::ALL)).is_none());
         let with_stems = RhythmRecipe {
             stems: true,
             ..recipe(&[Method::Network])
@@ -337,7 +337,7 @@ mod tests {
         assert!(load(&song, &with_stems).is_none());
         // Other bytes: another song, another folder.
         fs::write(&file, b"longer").unwrap();
-        assert_ne!(crate::store::song::folder(&songs, &file), Some(song));
+        assert_ne!(songs.folder(&file), Some(song));
     }
 
     /// A track analysed (with its stems kept) before the data folder moves
@@ -371,7 +371,9 @@ mod tests {
             stems: None,
             melody: None,
         };
-        let song = crate::store::song::folder(&old.songs(), &track).unwrap();
+        let song = crate::store::song::Songs::open(old.songs())
+            .folder(&track)
+            .unwrap();
         store(&song, &a, &wave).unwrap();
         let stems = song.join(crate::store::song::STEMS);
         let keeping = crate::store::stems::Keeping::create(&stems, &track, 44_100, "a test");
@@ -379,8 +381,10 @@ mod tests {
         let settings = dir.join("settings");
         crate::store::mover::begin(&settings, &[(old.0.clone(), new.0.clone())]).unwrap();
         let found = |data: &crate::store::dirs::Data| {
-            let song = crate::store::song::folder(&data.songs(), &track).unwrap();
-            is_stored(&song, &recipe)
+            let song = crate::store::song::Songs::open(data.songs())
+                .folder(&track)
+                .unwrap();
+            stored(&song, &recipe).is_some()
                 && load(&song, &recipe).is_some_and(|(b, _)| b.beats == a.beats)
         };
         assert!(found(&old) && found(&new), "while it moves");

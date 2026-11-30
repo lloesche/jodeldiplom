@@ -81,8 +81,8 @@ pub struct Schema {
 /// `loudness`, `shine`, `stories`, `scenes`, `scene-parts`), each file
 /// named by a hash of the song's path, size and time; version 2 keeps a
 /// folder a song, named by the hash of its bytes
-/// ([`crate::store::song`]). The data mover takes a version 1 folder to
-/// version 2 once ([`crate::store::rekey`]).
+/// ([`crate::store::song`]). A version 1 folder is taken to version 2 once,
+/// at the start ([`crate::store::rekey`]).
 pub const LAYOUT: Schema = Schema {
     name: "layout",
     version: 2,

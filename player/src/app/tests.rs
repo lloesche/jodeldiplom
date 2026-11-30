@@ -32,7 +32,7 @@ fn the_story_held_follows_the_track_heard() {
         durable::write_atomic(song, &jodel_dsp::wav::pcm16(8_000, 1, &silence)).unwrap();
     }
     let data = Data(dir.join("data"));
-    let store = SceneStore::new(data.songs());
+    let store = SceneStore::new(crate::store::song::Songs::open(data.songs()));
     drawn(&store, &a);
     let scenes = store.scenes_of(&a).expect("its scenes");
     take_apart(&scenes, &store, &ByRed::default(), &|| true).unwrap();
@@ -44,6 +44,7 @@ fn the_story_held_follows_the_track_heard() {
     options.mics = Arc::new(|| Ok(Vec::new()));
     options.separator = || None;
     options.data = Some(data);
+    options.songs = Some(store.songs().clone());
     let mut app = App::new(options);
     app.state.side = crate::core::Side::Shader;
     assert!(until(&mut app, |a| a.story().is_some()), "held");

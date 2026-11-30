@@ -266,7 +266,10 @@ fn settings_lines(settings: &cli::Settings) -> Vec<String> {
 fn caches(folders: &crate::store::dirs::Folders) -> Vec<String> {
     vec![
         format!("songs (a folder each): {}", folders.data.songs().display()),
-        crate::store::song::index_line(&folders.data.songs()),
+        format!(
+            "songs known to the index: {}",
+            crate::store::song::Songs::open(folders.data.songs()).len()
+        ),
         format!("beat grids fixed by hand: {}", folders.grids().display()),
     ]
 }

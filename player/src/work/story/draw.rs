@@ -3,7 +3,7 @@
 //! prompt its own in the house style ([`crate::core::story::picture`]),
 //! each scene's span the song's as it is now ([`crate::core::story::spans`]).
 //! Out: the pictures, and last their description ([`Scenes`]), in the
-//! song's folder in the data folder's `scenes/` ([`SceneStore::folder`]),
+//! song's folder (`scenes/`),
 //! where the story's last step takes them apart. The models they need,
 //! opened by whoever runs them (the image model's needs said before:
 //! [`memory`]):
@@ -42,7 +42,7 @@ use crate::core::prep::{Story, SCENE_WIDTH};
 use crate::core::story::{self, Plan, Song, SCENE};
 use crate::store::{cache, mover};
 use crate::work::picture::codec::png;
-use crate::work::scenes::{Scene, SceneStore, Scenes};
+use crate::work::scenes::{Scene, Scenes};
 use crate::work::song_name;
 
 /// What draws the pictures, as their files' names say it: the models
@@ -116,7 +116,7 @@ pub fn memory() -> Footprint {
 }
 
 /// The seed of the `index`th scene's picture of the song of `song_key`
-/// ([`crate::work::scenes::SceneStore::seed_key`]).
+/// ([`crate::work::scenes::seed_key`]).
 pub fn seed(song_key: &str, index: usize) -> u64 {
     jodel_dsp::fnv1a(format!("{song_key} scene {index}").as_bytes())
 }
@@ -154,12 +154,10 @@ pub struct Drawing {
 
 impl Drawing {
     /// The drawing of `plan`, of `song` (the file at `path`, its scenes'
-    /// spans from its lines as they are now), kept in `store` (looks at the
-    /// song's file for its key: not for the window's thread); none where
-    /// the song cannot be read.
-    pub fn new(path: PathBuf, song: &Song, plan: &Plan, store: &SceneStore) -> Option<Drawing> {
-        let key = store.seed_key(&path)?;
-        let folder = store.folder(&path)?;
+    /// spans from its lines as they are now), kept in its folder `folder`.
+    pub fn new(path: PathBuf, song: &Song, plan: &Plan, folder: &Path) -> Drawing {
+        let key = crate::work::scenes::seed_key(folder);
+        let folder = folder.join(crate::store::song::SCENES);
         let pictures = (plan.scenes.iter().enumerate())
             .map(|(index, scene)| {
                 let seed = seed(&key, index);
@@ -174,17 +172,22 @@ impl Drawing {
                 }
             })
             .collect();
-        Some(Drawing {
+        Drawing {
             path,
             spans: story::spans(song, plan),
             folder,
             pictures,
-        })
+        }
     }
 
     /// The song's file.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Its scenes as kept in its folder once drawn.
+    pub fn scenes(&self) -> Result<Scenes, String> {
+        Scenes::read(&self.folder).ok_or_else(|| "its scenes are not described".to_owned())
     }
 
     /// Its scenes as they are kept once drawn: each scene's span and

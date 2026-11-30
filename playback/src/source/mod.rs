@@ -49,7 +49,7 @@ use symphonia::core::units::{TimeBase, Timestamp};
 
 use crate::error::Error;
 use crate::headers;
-use crate::held::Input;
+use crate::input::Input;
 use crate::remix::Remix;
 use crate::resample::Requantizer;
 
@@ -70,6 +70,8 @@ pub const SEEK_PREROLL: u64 = 8_192;
 /// An open file, read packet by packet.
 pub struct Source {
     info: Arc<TrackInfo>,
+    /// Where its bytes are read from, re-opens too.
+    input: Input,
     reader: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     /// What the decoder is made from (again at every seek).
@@ -150,9 +152,9 @@ fn failed_at(path: &Path) -> impl Fn(String) -> Error + Copy + '_ {
 }
 
 /// Opens the file at `path` and finds its audio track.
-fn probe_reader(path: &Path) -> Result<Probed, Error> {
+fn probe_reader(path: &Path, input: &Input) -> Result<Probed, Error> {
     let failed = failed_at(path);
-    let file = Input::open(path).map_err(|e| failed(e.to_string()))?;
+    let file = input.open(path).map_err(|e| failed(e.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
@@ -203,18 +205,18 @@ fn probe_reader(path: &Path) -> Result<Probed, Error> {
     })
 }
 
-fn open_reader(path: &Path, covers: Covers) -> Result<Opened, Error> {
+fn open_reader(path: &Path, input: &Input, covers: Covers) -> Result<Opened, Error> {
     let failed = failed_at(path);
     let Probed {
         mut reader,
         container,
         track,
         params,
-    } = probe_reader(path)?;
+    } = probe_reader(path, input)?;
     let codec = codec_of(&params).map_err(failed)?;
     let (tags, embedded) = read_metadata(reader.as_mut());
     let aac = (codec == Codec::Aac)
-        .then(|| aac::open_track(path, container, &track, &params, &tags))
+        .then(|| aac::open_track(path, input, container, &track, &params, &tags))
         .transpose()
         .map_err(failed)?;
     let rate = aac
@@ -258,7 +260,7 @@ fn open_reader(path: &Path, covers: Covers) -> Result<Opened, Error> {
             .unwrap_or(if float { 32 } else { 0 })
     };
     let bitrate = match codec {
-        Codec::Mp1 | Codec::Mp2 | Codec::Mp3 => headers::mpeg(path),
+        Codec::Mp1 | Codec::Mp2 | Codec::Mp3 => headers::mpeg(path, input),
         Codec::Vorbis => params.extra_data.as_deref().and_then(headers::vorbis),
         Codec::Aac => aac.as_ref().and_then(|a| a.bitrate),
         _ => None,
@@ -333,6 +335,12 @@ impl Source {
     /// Opens `path` (the container chosen by its first bytes) and reads its
     /// tags and cover.
     pub fn open(path: impl AsRef<Path>) -> Result<Source, Error> {
+        Source::open_input(path, Input::default())
+    }
+
+    /// [`Source::open`], its bytes read from `input` (the file's whole
+    /// bytes in memory, read already), re-opens too.
+    pub fn open_input(path: impl AsRef<Path>, input: Input) -> Result<Source, Error> {
         let path = path.as_ref();
         let Opened {
             reader,
@@ -340,13 +348,14 @@ impl Source {
             params,
             info,
             trim,
-        } = open_reader(path, Covers::EmbeddedOrFolder)?;
+        } = open_reader(path, &input, Covers::EmbeddedOrFolder)?;
         let decoder = make_decoder(path, &params, &info)?;
         let time_base = track
             .time_base
             .and_then(|tb| frames_per_tick(tb, info.rate));
         Ok(Source {
             info: Arc::new(info),
+            input,
             reader,
             decoder,
             params,
@@ -626,7 +635,7 @@ impl Source {
     /// frames up to `skip_to` are then dropped): its tags and cover are
     /// known already.
     fn rewind(&mut self) -> Result<(), Error> {
-        let probed = probe_reader(&self.info.path)?;
+        let probed = probe_reader(&self.info.path, &self.input)?;
         self.decoder = make_decoder(&self.info.path, &probed.params, &self.info)?;
         self.params = probed.params;
         self.reader = probed.reader;
@@ -710,5 +719,5 @@ pub fn probe(path: impl AsRef<Path>) -> Result<TrackInfo, Error> {
 /// length, tags and embedded cover, without decoding any audio (and
 /// without looking for a cover in the folder).
 pub fn probe_header(path: impl AsRef<Path>) -> Result<TrackInfo, Error> {
-    Ok(open_reader(path.as_ref(), Covers::Embedded)?.info)
+    Ok(open_reader(path.as_ref(), &Input::default(), Covers::Embedded)?.info)
 }

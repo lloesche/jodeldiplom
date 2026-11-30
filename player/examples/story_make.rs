@@ -42,9 +42,9 @@ fn after(args: &[String], flag: &str) -> PathBuf {
 /// (our word times, else the text with its source's times), read only.
 fn song_of(path: &Path, data: &Data) -> Song {
     let info = jodel_playback::source::probe(path).expect("the song's file");
-    let key =
-        jodeldiplom::store::song::lookup(&data.songs(), path).expect("a song the index knows");
-    let folder = key.folder(&data.songs());
+    let songs = jodeldiplom::store::song::Songs::open(data.songs());
+    let key = songs.lookup(path).expect("a song the index knows");
+    let folder = songs.folder_of(key);
     let read = |ext: &str| std::fs::read_to_string(folder.join(format!("lyrics.{ext}"))).ok();
     let source = jodel_lyrics::Source::Unknown;
     let timed = read("timed.lrc").and_then(|t| {
@@ -75,7 +75,7 @@ fn main() {
         .filter(|(k, a)| !a.starts_with("--") && !flags.contains(&args[k - 1].as_str()))
         .map(|(_, a)| PathBuf::from(a))
         .collect();
-    let store = SceneStore::new(out.join("songs"));
+    let store = SceneStore::new(jodeldiplom::store::song::Songs::open(out.join("songs")));
 
     let language = models.join("gemma-4-E4B-it-Q4_K_M.gguf");
     let model = StoryModel {
@@ -86,7 +86,8 @@ fn main() {
     for file in &files {
         let song = song_of(file, &data);
         let started = Instant::now();
-        let job = StoryJob::new(file.clone(), song.clone(), out.join("songs"));
+        let folder = store.songs().folder(file).expect("the song read");
+        let job = StoryJob::new(file.clone(), song.clone(), folder);
         let planned = job.run(&model, context, &mut |story| {
             if let jodeldiplom::core::prep::Story::Words(words) = story {
                 print!("{words}");
@@ -109,7 +110,12 @@ fn main() {
 
     let drawings: Vec<Drawing> = (made.iter())
         .map(|(file, song, plan)| {
-            Drawing::new(file.clone(), song, plan, &store).expect("the song read")
+            Drawing::new(
+                file.clone(),
+                song,
+                plan,
+                &store.songs().folder(file).expect("the song read"),
+            )
         })
         .collect();
     let started = Instant::now();

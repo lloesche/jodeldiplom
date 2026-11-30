@@ -18,6 +18,7 @@ use jodel_lyrics::{Lyrics, Maker};
 use super::models::{Models, ASR_FILE, MODEL_FILE};
 use super::{relined, WordTimer, TOO_LITTLE_HEARD};
 use crate::setup::Unreadable;
+use crate::store::song::Songs;
 use crate::work::stages::{self, Stage};
 use crate::work::voice::{voice, voice_16k, Voice};
 
@@ -41,7 +42,7 @@ use crate::work::voice::{voice, voice_16k, Voice};
 pub struct SpeechTimer {
     models: Arc<Models>,
     /// The songs' folders, the voice taken from the stems kept there.
-    stems: Option<PathBuf>,
+    stems: Option<Songs>,
     /// The speech model on the GPU.
     gpu: Arc<Kept<GpuSpeech>>,
     /// The speech model on the processor, read where the GPU's does not
@@ -77,7 +78,7 @@ impl SpeechTimer {
     /// taken from the stems kept in the songs' folders in `stems` where they are there; its
     /// models registered for their stages; one gone, or that cannot be
     /// read or set up, told to `unreadable`.
-    pub fn new(models: Arc<Models>, stems: Option<PathBuf>, unreadable: Unreadable) -> SpeechTimer {
+    pub fn new(models: Arc<Models>, stems: Option<Songs>, unreadable: Unreadable) -> SpeechTimer {
         let (on_disk, read) = (Arc::clone(&models), Arc::clone(&models));
         let told = unreadable.clone();
         let gpu = Arc::new(Kept::new(
@@ -112,6 +113,13 @@ impl SpeechTimer {
             asr,
             unreadable,
         }
+    }
+
+    /// The folder of the song at `path`, where it is known (not read for
+    /// it: one not known has no stems kept).
+    fn song(&self, path: &Path) -> Option<PathBuf> {
+        let songs = self.stems.as_ref()?;
+        Some(songs.folder_of(songs.lookup(path)?))
     }
 
     /// The speech recogniser, where it is there.
@@ -187,7 +195,7 @@ impl WordTimer for SpeechTimer {
 
     fn time(&self, path: &Path, lyrics: &Lyrics, text: &Text) -> Result<Lyrics, String> {
         let mut steps = Steps::default();
-        let voice = steps.voice(self.stems.as_deref(), path)?;
+        let voice = steps.voice(self.song(path).as_deref(), path)?;
         // The text checked against what is sung, as `text` lets it be made
         // (one from LRCLIB swapped for one of its others when it does not
         // fit; one edited as it is); what was heard, in the transcript's
@@ -207,7 +215,7 @@ impl WordTimer for SpeechTimer {
     fn transcribe(&self, path: &Path) -> Result<(Lyrics, Lyrics), String> {
         let asr = self.recogniser().ok_or("no speech recogniser here")?;
         let mut steps = Steps::default();
-        let voice = steps.voice(self.stems.as_deref(), path)?;
+        let voice = steps.voice(self.song(path).as_deref(), path)?;
         let (heard, glimpses) = self.heard(path, &mut steps, (Some(asr), &voice), |heard| {
             if prepare::enough_heard(&heard.text) {
                 Ok(())

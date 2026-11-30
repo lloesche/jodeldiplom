@@ -23,7 +23,7 @@ use jodeldiplom::core::grid::Grid;
 use jodeldiplom::store::cache::{self, Schema};
 use jodeldiplom::store::grids;
 use jodeldiplom::work::lyrics::edits::{from_text, to_text};
-use jodeldiplom::work::lyrics::store::{Cache, Kept};
+use jodeldiplom::work::lyrics::store::{self, Kept};
 use jodeldiplom::work::rhythm;
 
 /// The sample of `schema`'s version `version`.
@@ -183,7 +183,7 @@ fn waveform_files_are_pinned() {
 #[test]
 fn lyrics_files_are_pinned() {
     let dir = jodel_testkit::TempDir::new("lyrics");
-    let c = Cache::new(dir.path());
+    let c = dir.path();
     let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
     // As found: its words, and when the source synced its lines (no line
     // or word times of their own).
@@ -191,25 +191,23 @@ fn lyrics_files_are_pinned() {
         "[00:01.00]One line\n[00:03.50]Two\n[00:05.00]\nThree\n",
         Source::Lrclib,
     );
-    c.store_text("k", &found).unwrap();
+    store::store_text(&c.join("k"), &found).unwrap();
     let kept = pinned(&cache::LYRICS_TEXT, "lrc", &read("k/lyrics.lrc"));
     let lines = |l: &Lyrics| -> Vec<String> { l.lines.iter().map(|l| l.text()).collect() };
     std::fs::write(dir.join("k/lyrics.lrc"), &kept).unwrap();
-    let text = |c: &Cache| match c.text("k") {
+    let back = match store::text(&c.join("k")) {
         Kept::Current(l) => l,
         other => panic!("not read: {other:?}"),
     };
-    let back = text(&c);
     assert_eq!(lines(&back), ["One line", "Two", "", "Three"]);
     assert_eq!(back.lines, found.lines);
     assert!(back.lines.iter().all(|l| l.time.is_none()));
     // None found.
-    c.store_none("n", &Found::Instrumental, 1_700_000_000)
-        .unwrap();
+    store::store_none(&c.join("n"), &Found::Instrumental, 1_700_000_000).unwrap();
     let kept = pinned(&cache::LYRICS_NONE, "none", &read("n/lyrics.none"));
     std::fs::write(dir.join("n/lyrics.none"), &kept).unwrap();
     assert!(matches!(
-        c.none("n", 1_700_000_100),
+        store::none(&c.join("n"), 1_700_000_100),
         Some(Found::Instrumental)
     ));
     // Timed by us, with where the letters were heard.
@@ -222,10 +220,10 @@ fn lyrics_files_are_pinned() {
     timed.lines[0].synced = found.lines[0].synced;
     timed.lines[0].words[0].letters = vec![0.0, 0.1, 0.3];
     timed.lines[0].words[1].letters = vec![0.0, 0.04, 0.2, 0.5];
-    c.store_timed("t", &timed).unwrap();
+    store::store_timed(&c.join("t"), &timed).unwrap();
     let kept = pinned(&cache::LYRICS_TIMED, "lrc", &read("t/lyrics.timed.lrc"));
     std::fs::write(dir.join("t/lyrics.timed.lrc"), &kept).unwrap();
-    let back = c.timed("t").unwrap();
+    let back = store::timed(&c.join("t")).unwrap();
     timed.lines[0].synced = None;
     assert_eq!(back.to_lrc(), timed.to_lrc());
     assert_eq!(back.lines[0].words[1].letters.len(), 4);
@@ -261,7 +259,7 @@ fn lyric_edit_files_are_pinned_and_every_version_is_read() {
 #[test]
 fn edited_lyrics_timed_are_pinned() {
     let dir = jodel_testkit::TempDir::new("edited");
-    let c = Cache::new(dir.path());
+    let c = dir.path();
     let edits = edits();
     // The edits timed: every word, the ones set by hand where they were set.
     let mut timed = edits.clone();
@@ -274,18 +272,18 @@ fn edited_lyrics_timed_are_pinned() {
     timed.lines[2].words[1].letters = vec![0.0, 0.05, 0.1];
     timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 8));
     timed.timing.detail = jodel_lyrics::Detail::Words;
-    c.store_edited("e", &edits, &timed).unwrap();
+    store::store_edited(&c.join("e"), &edits, &timed).unwrap();
     let file = dir.join("e/lyrics.edited.lrc");
     let kept = pinned(&cache::LYRICS_EDITED, "lrc", &std::fs::read(&file).unwrap());
     std::fs::write(&file, &kept).unwrap();
-    let back = c.edited("e", &edits).unwrap();
+    let back = store::edited(&c.join("e"), &edits).unwrap();
     assert_eq!(back.to_lrc(), timed.to_lrc());
     assert_eq!(back.edits(), edits);
     assert_eq!(back.lines[2].words[1].letters.len(), 3);
     // Made with other edits: not theirs.
     let mut other = edits.clone();
     other.lines[2].words[2].text = "go!".into();
-    assert_eq!(c.edited("e", &other), None);
+    assert_eq!(store::edited(&c.join("e"), &other), None);
 }
 
 #[test]
@@ -425,18 +423,18 @@ fn a_file_without_a_header_is_the_users_first_version_or_no_cache() {
         None
     );
     let dir = jodel_testkit::TempDir::new("headerless");
-    let c = Cache::new(dir.path());
+    let c = dir.path();
     let found = Lyrics::parse_text("One line\n", Source::Lrclib);
-    c.store_text("k", &found).unwrap();
-    c.store_timed("k", &found).unwrap();
+    store::store_text(&c.join("k"), &found).unwrap();
+    store::store_timed(&c.join("k"), &found).unwrap();
     for name in ["k/lyrics.lrc", "k/lyrics.timed.lrc"] {
         let file = dir.join(name);
         let text = headerless(&std::fs::read(&file).unwrap());
         durable::write_atomic(&file, text.as_bytes()).unwrap();
     }
-    let text = c.text("k");
+    let text = store::text(&c.join("k"));
     assert!(matches!(text, Kept::Outdated), "{text:?}");
-    assert_eq!(c.timed("k"), None);
+    assert_eq!(store::timed(&c.join("k")), None);
 }
 
 /// A cache file of the original singer's phrases: pinned, read back the

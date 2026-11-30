@@ -56,17 +56,19 @@ fn save_png(img: &image::RgbImage, file: &Path) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = Path::new(&args[0]);
-    let text = std::fs::read_to_string(data.join("lyrics").join(format!("{}.timed.lrc", args[1])))
-        .expect("the song's timed lyrics");
+    let key = u128::from_str_radix(&args[1], 16).expect("a song's key, 32 hex figures");
+    let folder = jodeldiplom::store::song::SongKey(key).folder(&data.join("songs"));
+    let text =
+        std::fs::read_to_string(folder.join("lyrics.timed.lrc")).expect("the song's timed lyrics");
     let body = jodeldiplom::store::cache::LYRICS_TIMED
         .body(&text)
         .unwrap_or(&text);
     let lyrics = jodel_lyrics::Lyrics::parse(body, jodel_lyrics::Source::Unknown);
-    let wave = std::fs::read(data.join("analyses").join(format!("{}.wave", args[2])))
-        .expect("the song's waveform");
+    let wave =
+        std::fs::read(folder.join(jodeldiplom::store::song::WAVE)).expect("the song's waveform");
     let waveform = jodel_rhythm::waveform::Waveform::from_bytes(&wave).expect("a waveform");
     let melody = waveform.melody.expect("a melody");
-    let t: f64 = args[3].parse().unwrap();
+    let t: f64 = args[2].parse().unwrap();
     // `--size WxH`: the window's size (1600 × 900 by default).
     let size = args
         .iter()
@@ -103,7 +105,7 @@ fn main() {
         .and_then(|v| v.parse().ok());
     if let Some(frames) = gpu {
         gpu_frames(
-            &args[4],
+            &args[3],
             &sung,
             &melody,
             &mut singing,
@@ -204,7 +206,7 @@ fn main() {
         &mut gpu,
         &frame.expect("the lyrics"),
         size,
-        Path::new(&args[4]),
+        Path::new(&args[3]),
     );
     // The lines, and how far each is sung.
     for line in &picture.lines {

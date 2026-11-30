@@ -321,8 +321,8 @@ impl Models for GpuModels {
 /// Where the stories are kept and what they are made from: the songs'
 /// folders (their plans), the songs' scenes, and the songs' lyrics.
 pub struct Places {
-    /// The songs' folder ([`crate::store::dirs::Data::songs`]).
-    pub songs: PathBuf,
+    /// The songs' folders ([`crate::store::dirs::Data::songs`]).
+    pub songs: crate::store::song::Songs,
     /// The songs' scenes.
     pub scenes: SceneStore,
     /// The songs' lyrics.
@@ -652,12 +652,7 @@ fn plan(
     });
     match made {
         Ok(plan) => {
-            let Some(drawing) =
-                Drawing::new(song.path.clone(), job.song(), &plan, &ask.places.scenes)
-            else {
-                not_now(ask, tried, song, "its file could not be read".into());
-                return None;
-            };
+            let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
             *planned += drawing.to_encode() * PROMPT_BYTES;
             Some(Stands::Encode(drawing))
         }
@@ -726,7 +721,7 @@ fn draw(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option
         Ok(Drawn::GivenUp) => return None,
         Err(why) => Err(why),
     };
-    match kept.and_then(|()| scenes_of(&song.path, ask.places)) {
+    match kept.and_then(|()| drawing.scenes()) {
         Ok(scenes) => Some(Stands::Cut(scenes)),
         Err(why) => {
             not_now(ask, tried, song, why);
@@ -820,21 +815,15 @@ fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
         Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
         None => return Ok(Stands::Plan(job)),
     };
-    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, &places.scenes)
-        .ok_or_else(|| StoryFact::NotNow("its file could not be read".into()))?;
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
     if !drawing.drawn() {
         return Ok(Stands::Encode(drawing));
     }
-    let scenes = scenes_of(&song.path, places).map_err(StoryFact::NotNow)?;
+    let scenes = drawing.scenes().map_err(StoryFact::NotNow)?;
     match scenes::taken_apart(&scenes, &places.scenes) {
         Ok(true) => Err(StoryFact::Made),
         Ok(false) | Err(_) => Ok(Stands::Cut(scenes)),
     }
-}
-
-/// The scenes of the song at `path` as its drawing left them in `places`.
-fn scenes_of(path: &Path, places: &Places) -> Result<Scenes, String> {
-    (places.scenes.scenes_of(path)).ok_or_else(|| "its scenes are not described".to_owned())
 }
 
 /// `song` told ready with `fact`: made, or none for good, kept in `tried`
@@ -891,7 +880,11 @@ fn job_of(path: &Path, lyrics: &Lyrics, places: &Places) -> Result<StoryJob, Sto
     if song.lines.is_empty() {
         return Err(StoryFact::NoStory);
     }
-    Ok(StoryJob::new(path.to_owned(), song, places.songs.clone()))
+    // Its folder, found once for the job (read for its key where it is not
+    // known yet).
+    let folder = (places.songs.folder(path))
+        .ok_or_else(|| StoryFact::NotNow("its file could not be read".into()))?;
+    Ok(StoryJob::new(path.to_owned(), song, folder))
 }
 
 #[cfg(test)]

@@ -280,9 +280,10 @@ fn setting(tag: &str, songs: usize) -> (TempDir, Places, Vec<PathBuf>, Settled) 
     let dir = TempDir::new(&format!("stories-{tag}"));
     let settled: Settled = Arc::new(Mutex::new(Ok(Some(lyrics(true, "I")))));
     let read = Arc::clone(&settled);
+    let kept = crate::store::song::Songs::open(dir.join("songs"));
     let places = Places {
-        songs: dir.join("songs"),
-        scenes: SceneStore::new(dir.join("songs")),
+        songs: kept.clone(),
+        scenes: SceneStore::new(kept),
         lyrics: Arc::new(move |_| read.lock().unwrap().clone()),
     };
     let paths = (0..songs)
@@ -389,7 +390,11 @@ fn pictures_of(plan: &Plan) -> usize {
 
 /// The folder of the song at `path`'s scenes in `places`.
 fn folder(places: &Places, path: &Path) -> PathBuf {
-    places.scenes.folder(path).unwrap()
+    places
+        .songs
+        .folder(path)
+        .unwrap()
+        .join(crate::store::song::SCENES)
 }
 
 /// One round of `songs`, each wanted while `still` says, with `tried`

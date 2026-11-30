@@ -37,6 +37,7 @@ pub use crate::desk_wiring::{MemoryOutput, Output};
 use crate::spectrum::SpectrumGate;
 use crate::store::mover::MoveView;
 use crate::store::session::{Session, SessionKeeper};
+use crate::store::song::Songs;
 use crate::work::art::{Art, ArtWorker};
 use crate::work::outbox::{Notify, Outbox};
 use crate::work::rhythm::{GpuLookup, RhythmWorker};
@@ -80,7 +81,7 @@ pub struct AppOptions {
     /// The songs' folders, where everything about a song is kept (its beat
     /// analysis, stems, loudness and shine: [`crate::store::dirs::Data::songs`]);
     /// `None`: not kept.
-    pub rhythm_cache: Option<PathBuf>,
+    pub songs: Option<Songs>,
     /// Where beat grids fixed by hand are kept
     /// ([`crate::store::dirs::Folders::grids`]); `None`: not kept.
     pub grids: Option<PathBuf>,
@@ -146,7 +147,7 @@ impl AppOptions {
             notify: Arc::new(|| {}),
             devices: Arc::new(crate::desk_wiring::list_devices),
             notes: Vec::new(),
-            rhythm_cache: None,
+            songs: None,
             grids: None,
             session: None,
             restore_browser: false,
@@ -205,6 +206,9 @@ pub struct App {
     clicks: Option<crate::sync::Clicks>,
     /// Where the tracks' stems are kept, for the engine to play them from.
     stem_store: Option<Arc<dyn jodel_playback::StemStore>>,
+    /// The songs' folders: the keys the queue's songs carry, for the
+    /// queues saved and read.
+    songs: Option<Songs>,
     search: Option<Arc<AtomicBool>>,
     spectrum: SpectrumGate,
     /// The cover of the track heard.
@@ -239,6 +243,8 @@ pub struct App {
 /// setup screen tells them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Starting {
+    /// The data folder of an older player taken to a folder a song.
+    Songs,
     /// The workers started, the session and what is kept read.
     Session,
     /// The output device opened, the queue loaded on it.
@@ -247,11 +253,12 @@ pub enum Starting {
 
 impl Starting {
     /// Every step, in order.
-    pub const ALL: [Starting; 2] = [Starting::Session, Starting::Device];
+    pub const ALL: [Starting; 3] = [Starting::Songs, Starting::Session, Starting::Device];
 
     /// What it does, as the setup screen says it.
     pub fn title(self) -> &'static str {
         match self {
+            Starting::Songs => "Putting each song's data in a folder of its own",
             Starting::Session => "Loading the session",
             Starting::Device => "Opening the sound device",
         }
@@ -260,6 +267,10 @@ impl Starting {
     /// Why, as the setup screen says it.
     pub fn why(self) -> &'static str {
         match self {
+            Starting::Songs => {
+                "Once, for the data an older player kept: each song is read once to find its \
+                 folder."
+            }
             Starting::Session => "The queue and the browser come back as you left them.",
             Starting::Device => {
                 "It is opened once, shared with the system's other sounds, and stays open \
@@ -284,7 +295,7 @@ impl App {
         let details = DetailsWorker::new(16, outbox.clone());
         let rhythm = RhythmWorker::new(
             outbox.clone(),
-            options.rhythm_cache.clone(),
+            options.songs.clone(),
             options.grids.clone(),
             options.gpu,
         );
@@ -332,7 +343,8 @@ impl App {
             .map(|d| crate::store::looks::LookStore::new(d.looks(), outbox.clone()));
         // The session: the browser where it was (when no folder was
         // given), the queue as it was (when nothing plays at once).
-        let restored = options.session.as_deref().and_then(Session::load);
+        let restored = (options.session.as_deref())
+            .and_then(|path| Session::load(path, options.songs.as_ref()));
         // Not checked here (a network drive waking up would hold the window
         // up): a folder that cannot be listed gives way to the start one.
         let remembered = restored
@@ -352,8 +364,7 @@ impl App {
         state.preparing.push(core::Job::Lyrics);
         // The songs' story scenes are in the data folder; the song
         // playing's are made ready there.
-        let scenes =
-            (options.data.as_ref()).map(|d| crate::work::scenes::SceneStore::new(d.songs()));
+        let scenes = (options.songs.clone()).map(crate::work::scenes::SceneStore::new);
         let playing_story =
             (scenes.clone()).map(|s| crate::work::scenes::PlayingStory::start(s, outbox.notify()));
         // A model gone or damaged while the player runs is got again, said
@@ -375,12 +386,12 @@ impl App {
         // the models, for every song of the queue once its lyrics are
         // settled; the song playing's story told of each one finished.
         let models = (options.story.clone()).zip(options.scenes.clone());
-        let stories = (options.data.as_ref().zip(models))
+        let stories = (options.songs.clone().zip(models))
             .zip(scenes.zip(playing_story.as_ref()))
-            .map(|((data, (files, nets)), (scenes, playing))| {
+            .map(|((songs, (files, nets)), (scenes, playing))| {
                 use crate::work::story::worker::{GpuModels, Places, StoryWorker};
                 let places = Places {
-                    songs: data.songs(),
+                    songs,
                     scenes,
                     lyrics: Arc::new(move |path| crate::work::lyrics::settled(&story_lyrics, path)),
                 };
@@ -407,7 +418,7 @@ impl App {
             mic: MicSession::new(
                 options.mic.clone(),
                 options.mics.clone(),
-                options.rhythm_cache.as_deref(),
+                options.songs.as_ref(),
                 options.notify.clone(),
             ),
             art: ArtWorker::new(options.notify.clone()),
@@ -427,9 +438,9 @@ impl App {
             last_drawn: None,
             clicks: None,
             stem_store: options
-                .rhythm_cache
-                .as_deref()
-                .map(|songs| crate::store::stems::Store::shared(songs.to_owned())),
+                .songs
+                .as_ref()
+                .map(|songs| crate::store::stems::Store::shared(songs.clone())),
             search: None,
             spectrum: SpectrumGate::new(),
             prep_art: ArtWorker::new(options.notify.clone()),
@@ -438,7 +449,12 @@ impl App {
             stories,
             started: options.clock.now(),
             clock: options.clock.clone(),
-            session: SessionKeeper::new(options.session.clone(), restored.clone()),
+            session: SessionKeeper::new(
+                options.session.clone(),
+                restored.clone(),
+                options.songs.clone(),
+            ),
+            songs: options.songs.clone(),
             moving: MoveView::new(
                 options.mover.clone(),
                 options.data.as_ref().map(|d| d.0.clone()),

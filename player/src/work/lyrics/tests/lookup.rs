@@ -43,10 +43,7 @@ fn the_tag_then_the_sidecar_then_the_web() {
     );
     // Kept, its words and when LRCLIB synced its lines: asked again, the
     // web is not.
-    let kept_at = dir
-        .join("cache")
-        .join(Cache::new(dir.join("cache")).key(&file).unwrap())
-        .join("lyrics.lrc");
+    let kept_at = (Songs::open(dir.join("cache")).folder(&file).unwrap()).join("lyrics.lrc");
     let kept = fs::read_to_string(&kept_at).unwrap();
     assert_eq!(
         crate::store::cache::LYRICS_TEXT
@@ -62,8 +59,7 @@ fn the_tag_then_the_sidecar_then_the_web() {
     // A text kept by an older player (with the times it came with as its
     // lines' own, or without LRCLIB's synced times) is not read but kept
     // until fetched again; a timing kept in another version goes.
-    let cache = Cache::new(dir.join("cache"));
-    let key = Cache::new(dir.join("cache")).key(&file).unwrap();
+    let key = Songs::open(dir.join("cache")).folder(&file).unwrap();
     let older = [
         "[source:lrclib]\n[00:12.00]Hello there\n",
         "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\n[re:jodel-lyrics]\n[source:lrclib]\n\
@@ -76,13 +72,13 @@ fn the_tag_then_the_sidecar_then_the_web() {
             "[00:12.00]<00:12.00>Hello\n",
         )
         .unwrap();
-        assert_eq!(cache.text(&key), Kept::Outdated);
+        assert_eq!(store::text(&key), Kept::Outdated);
         assert!(kept_at.exists());
-        assert_eq!(cache.timed(&key), None);
+        assert_eq!(store::timed(&key), None);
         assert!(!kept_at.with_extension("timed.lrc").exists());
         assert_eq!(f.lookup(&t, 3000, &no_wait, &|_| {}).0, answer);
         assert_eq!(web.asked().len(), 2 + n);
-        assert!(matches!(cache.text(&key), Kept::Current(_)));
+        assert!(matches!(store::text(&key), Kept::Current(_)));
     }
 }
 
@@ -93,8 +89,8 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
     let (dir, file) = place("outdated");
     let web = Stub::new(|_, _| ok(RECORD));
     let mut f = finder(&dir, web.clone());
-    let key = Cache::new(dir.join("cache")).key(&file).unwrap();
-    let kept_at = dir.join("cache").join(&key).join("lyrics.lrc");
+    let key = Songs::open(dir.join("cache")).folder(&file).unwrap();
+    let kept_at = key.join("lyrics.lrc");
     fs::create_dir_all(kept_at.parent().unwrap()).unwrap();
     let old = "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\n[source:lrclib]\nHello there\n";
     fs::write(&kept_at, old).unwrap();
@@ -108,7 +104,7 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
     // The worker neither hears the song nor keeps anything else for it.
     let heard = Arc::new(Mutex::new(0usize));
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: false,
         http: web.clone(),
         base: "http://lrclib.test".into(),
@@ -116,7 +112,6 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
         timer: Some(Arc::new(Counting(Arc::clone(&heard)))),
         working: None,
         done: None,
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -135,10 +130,7 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
         lines(&f.lookup(&track(&file), 2, &no_wait, &|_| {}).0),
         ["Hello there", "General Kenobi"]
     );
-    assert!(matches!(
-        f.cache.as_ref().unwrap().text(&key),
-        Kept::Current(_)
-    ));
+    assert!(matches!(store::text(&key), Kept::Current(_)));
 }
 
 /// A timer that counts how often it is asked to hear a song.
@@ -170,7 +162,7 @@ fn lrclib_is_asked_once_a_second_at_most() {
     // No cache: nothing written between the requests, so the time from
     // one to the next is the look-ups' own.
     let f = Finder {
-        cache: None,
+        songs: None,
         ..finder(&dir, web.clone())
     };
     // Other finders on the same LRCLIB (as the worker's two threads).
@@ -373,15 +365,14 @@ fn offline_or_nameless_tracks_never_reach_the_web() {
 fn our_word_times_come_with_the_text_they_were_made_from() {
     let (dir, file) = place("timed");
     let f = finder(&dir, Stub::new(|_, _| status(404)));
-    let cache = f.cache.clone().unwrap();
-    let key = Cache::new(dir.join("cache")).key(&file).unwrap();
+    let key = Songs::open(dir.join("cache")).folder(&file).unwrap();
     fs::write(dir.join("song.lrc"), "[00:01.00]Hi there\n").unwrap();
     let Answer::Found { lyrics, timed } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
         panic!("no sidecar");
     };
     assert_eq!(timed, None);
     let mut ours = timed_by(&lyrics, "test");
-    cache.store_timed(&key, &ours).unwrap();
+    store::store_timed(&key, &ours).unwrap();
     let Answer::Found { timed, .. } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
         panic!("no sidecar");
     };
@@ -390,7 +381,7 @@ fn our_word_times_come_with_the_text_they_were_made_from() {
     assert_eq!(timed.lines[0].words[1].start, ours.lines[0].words[1].start);
     // Made from another source's text: not given.
     ours.source = Source::Lrclib;
-    cache.store_timed(&key, &ours).unwrap();
+    store::store_timed(&key, &ours).unwrap();
     let Answer::Found { timed, .. } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
         panic!("no sidecar");
     };
@@ -485,7 +476,7 @@ fn the_worker_answers_in_the_order_asked() {
         })
     };
     let options = Options {
-        cache: Some(dir.join("cache")),
+        songs: Some(Songs::open(dir.join("cache"))),
         online: true,
         http: web.clone(),
         base: "http://lrclib.test".into(),
@@ -493,7 +484,6 @@ fn the_worker_answers_in_the_order_asked() {
         timer: None,
         working: None,
         done: None,
-        edits: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
