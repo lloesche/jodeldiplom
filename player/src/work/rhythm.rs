@@ -12,11 +12,13 @@
 //! in the order asked, and answers with [`Action::Rhythm`]; it first looks
 //! for the GPU, if it is told how ([`GpuLookup`]), and says what it found
 //! ([`Action::Gpu`]). Results are kept
-//! in the data folder's `analyses`, one small text file per track and
-//! recipe with its waveform beside it ([`kept`]), named by a hash of the
-//! file's path, size and modification time, [`jodel_rhythm::VERSION`] and
-//! the recipe ([`cache_key`]), so a changed file, a changed analysis or
-//! another recipe is analysed afresh.
+//! in each song's folder ([`crate::store::song`]), a small text file with
+//! its waveform beside it ([`kept`]), under [`jodel_rhythm::VERSION`] and
+//! the recipe ([`cache_key`]), so a changed file (another folder), a
+//! changed analysis or another recipe is analysed afresh. The loading
+//! thread finds a song's folder by the index only; a song the index does
+//! not know is found by the analysing thread, which reads its file once,
+//! for its key and, where its folder has no analysis, to decode it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +45,7 @@ pub use report::{describe, recent, remember, Timings, RECENT_KEPT};
 mod kept;
 use kept::load_analysis;
 pub(crate) use kept::{beats_text, parse_beats};
-pub use kept::{cache_key, from_text, is_stored, key_parts, load, store, to_text};
+pub use kept::{cache_key, from_text, is_stored, load, store, to_text};
 
 /// The seconds of a track the key is found from (a long mix is not held
 /// whole: ten minutes is about 100 MB).
@@ -677,11 +679,15 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Path>, gri
                 }
             });
         };
+        // Its folder as the index knows it (a song not known yet is read
+        // for its key by the analysing thread, not here).
+        let song =
+            cache.and_then(|songs| Some(crate::store::song::lookup(songs, &path)?.folder(songs)));
         if lane == Ask::Now {
-            if let Some((analysis, waveform)) = cache.and_then(|dir| load(dir, &path, &recipe)) {
+            if let Some((analysis, waveform)) = song.as_deref().and_then(|s| load(s, &recipe)) {
                 // Ready once its stems are kept too (else getting it ready
                 // ahead separates them).
-                let whole = cache.is_some_and(|dir| is_stored(dir, &path, &recipe));
+                let whole = song.as_deref().is_some_and(|s| is_stored(s, &recipe));
                 let facts = analysis.clone();
                 let found = rhythmed(&path, analysis, waveform, grids);
                 if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
@@ -692,9 +698,9 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Path>, gri
                 continue;
             }
             to_analyse(path);
-        } else if let Some(analysis) = cache
-            .filter(|dir| is_stored(dir, &path, &recipe))
-            .and_then(|dir| load_analysis(dir, &path, &recipe))
+        } else if let Some(analysis) = (song.as_deref())
+            .filter(|s| is_stored(s, &recipe))
+            .and_then(|s| load_analysis(s, &recipe))
         {
             if !tell_ready(&path, Some(&analysis), outbox) {
                 return;
@@ -706,14 +712,15 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Path>, gri
     }
 }
 
-/// Analyses `path` by `recipe` and keeps it in `cache` (if any), saying
-/// on `outbox` that it is at work on it meanwhile. `None` when the app
-/// is gone.
+/// Analyses `path` by `recipe` and keeps it in its folder in the songs'
+/// folder `cache` (if any: `song`), saying on `outbox` that it is at work
+/// on it meanwhile. `None` when the app is gone.
 fn analyse(
     path: &Path,
     recipe: &RhythmRecipe,
     outbox: &Outbox,
     cache: Option<&Path>,
+    song: Option<&Path>,
 ) -> Option<Result<(Analysis, Waveform), String>> {
     let working = |on: bool| {
         outbox.send(Action::Working {
@@ -726,14 +733,9 @@ fn analyse(
         return None;
     }
     let started = Instant::now();
-    // With stems: their audio kept, beside the analyses.
-    let stems_dir = cache
-        .filter(|_| recipe.stems)
-        .map(crate::store::stems::beside);
-    let keep = stems_dir
-        .as_deref()
-        .and_then(|dir| crate::store::stems::file_for(dir, path))
-        .map(|file| crate::store::mover::current(&file));
+    // With stems: their audio kept, in the song's folder.
+    let keep = (song.filter(|_| recipe.stems))
+        .map(|s| crate::store::mover::current(&crate::store::stems::file_in(s)));
     let report: Report = {
         let (outbox, path) = (outbox.clone(), path.to_owned());
         Arc::new(move |part| {
@@ -768,9 +770,11 @@ fn analyse(
                 started.elapsed(),
             );
             crate::trace::note(format_args!("beats: {}", entry.replace('\n', "; ")));
-            if let Some(dir) = cache {
-                let _ = store(dir, path, &analysis, &listened.waveform);
-                let _ = remember(dir, &entry);
+            if let Some(song) = song {
+                let _ = store(song, &analysis, &listened.waveform);
+            }
+            if let Some(songs) = cache {
+                let _ = remember(songs, &entry);
             }
             let beats = crate::core::prep::BeatsFound::of(&analysis, &listened.waveform.mix);
             if !outbox.send(Action::Heard {
@@ -779,8 +783,8 @@ fn analyse(
             }) {
                 return None;
             }
-            if let Some(dir) = &stems_dir {
-                crate::store::stems::prune(dir, crate::store::stems::BUDGET);
+            if let Some(songs) = cache.filter(|_| recipe.stems) {
+                crate::store::stems::prune(songs, crate::store::stems::BUDGET);
             }
             Ok((analysis, listened.waveform))
         }
@@ -809,31 +813,41 @@ fn analyse_wanted(
         Some((path, recipe, Ask::Ahead))
     };
     while let Some((path, recipe, lane)) = queue.next(next) {
-        if lane == Ask::Ahead {
+        // Its folder: a song the index does not know is read here, once,
+        // its bytes held for the decoding below while it runs (`held`), let
+        // go of at once where its folder has the analysis (a song moved or
+        // renamed has).
+        let found = cache.and_then(|songs| {
+            let (key, held) = crate::store::song::find_for_work(songs, &path)?;
+            Some((key.folder(songs), held))
+        });
+        let (song, held) = found.unzip();
+        let song = song.as_deref();
+        let outcome = if lane == Ask::Ahead {
             // Kept and read; else (not kept, or damaged) analysed again.
-            let kept = cache
-                .filter(|dir| is_stored(dir, &path, &recipe))
-                .and_then(|dir| load_analysis(dir, &path, &recipe));
-            let gone = match kept {
-                Some(analysis) => !tell_ready(&path, Some(&analysis), outbox),
-                None => analyse(&path, &recipe, outbox, cache).is_none(),
-            };
-            if gone {
-                return;
-            }
-            continue;
-        }
-        let result = match cache.and_then(|dir| load(dir, &path, &recipe)) {
-            Some(found) => {
-                if !tell_ready(&path, Some(&found.0), outbox) {
-                    return;
+            let kept =
+                (song.filter(|s| is_stored(s, &recipe))).and_then(|s| load_analysis(s, &recipe));
+            match kept {
+                Some(analysis) => {
+                    drop(held);
+                    tell_ready(&path, Some(&analysis), outbox).then_some(None)
                 }
-                Ok(found)
+                None => analyse(&path, &recipe, outbox, cache, song).map(|_| None),
             }
-            None => match analyse(&path, &recipe, outbox, cache) {
-                Some(result) => result,
-                None => return,
-            },
+        } else {
+            match song.and_then(|s| load(s, &recipe)) {
+                Some(found) => {
+                    drop(held);
+                    tell_ready(&path, Some(&found.0), outbox).then_some(Some(Ok(found)))
+                }
+                None => analyse(&path, &recipe, outbox, cache, song).map(Some),
+            }
+        };
+        let result = match outcome {
+            // The app is gone.
+            None => return,
+            Some(None) => continue,
+            Some(Some(result)) => result,
         };
         let result = result.map(|(analysis, waveform)| rhythmed(&path, analysis, waveform, grids));
         if !outbox.send(Action::Rhythm(path, recipe, result)) {
@@ -1001,7 +1015,9 @@ mod tests {
             stems: None,
             melody: None,
         };
-        store(&cache, &a, &analysis, &wave).unwrap();
+        // Known to the index (as a song read before is).
+        let song = crate::store::song::folder(&cache, &a).unwrap();
+        store(&song, &analysis, &wave).unwrap();
         // B: long, analysed ahead.
         let b = dir.join("b.wav");
         clicks_wav(&b, 240);

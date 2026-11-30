@@ -1,5 +1,6 @@
-//! The lyrics kept on disk: the text as found, "nothing found", and our
-//! word times.
+//! The lyrics kept on disk, in each song's folder
+//! ([`crate::store::song::LYRICS`]): the text as found, "nothing found",
+//! and our word times.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,18 +13,6 @@ use crate::store::cache;
 
 /// How long "nothing found" is believed before LRCLIB is asked again.
 pub const ASK_AGAIN: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-
-/// The cache's name for `path`'s lyrics ([`key_of`]; a file retagged is
-/// looked up afresh).
-pub fn cache_key(path: &Path) -> Option<String> {
-    Some(key_of(&crate::store::cache::identity(path)?))
-}
-
-/// The cache's name for the lyrics of the file `identity` names (its
-/// path, size and modification time: [`crate::store::cache::identity`]).
-pub fn key_of(identity: &str) -> String {
-    crate::store::cache::name(identity)
-}
 
 /// Seconds since 1970.
 pub fn now() -> u64 {
@@ -48,21 +37,30 @@ pub enum Kept {
     Missing,
 }
 
-/// Lyrics kept on disk, in a folder.
+/// Lyrics kept on disk, in the songs' folders under a folder: a song's
+/// key is its folder there ([`Cache::key`]).
 #[derive(Clone, Debug)]
 pub struct Cache {
-    /// The folder.
+    /// The songs' folder.
     pub dir: PathBuf,
 }
 
 impl Cache {
-    /// The cache in `dir`.
+    /// The cache in the songs' folder `dir`.
     pub fn new(dir: impl Into<PathBuf>) -> Cache {
         Cache { dir: dir.into() }
     }
 
+    /// The key of `path`'s lyrics: its song's folder under the songs'
+    /// folder ([`crate::store::song::find`]; a file retagged is looked up
+    /// afresh). None where it cannot be read.
+    pub fn key(&self, path: &Path) -> Option<String> {
+        let key = crate::store::song::find(&self.dir, path)?;
+        Some(key.relative().to_string_lossy().into_owned())
+    }
+
     fn file(&self, key: &str, extension: &str) -> PathBuf {
-        self.dir.join(format!("{key}.{extension}"))
+        (self.dir.join(key)).join(format!("{}.{extension}", crate::store::song::LYRICS))
     }
 
     fn write(&self, file: &Path, text: &str) -> io::Result<()> {

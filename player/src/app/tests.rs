@@ -32,7 +32,7 @@ fn the_story_held_follows_the_track_heard() {
         durable::write_atomic(song, &jodel_dsp::wav::pcm16(8_000, 1, &silence)).unwrap();
     }
     let data = Data(dir.join("data"));
-    let store = SceneStore::new(data.scenes(), data.scene_parts());
+    let store = SceneStore::new(data.songs());
     drawn(&store, &a);
     let scenes = store.scenes_of(&a).expect("its scenes");
     take_apart(&scenes, &store, &ByRed::default(), &|| true).unwrap();

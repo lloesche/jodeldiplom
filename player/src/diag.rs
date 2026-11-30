@@ -74,7 +74,7 @@ pub fn run(args: &Args) -> Result<(), String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let recent = crate::work::rhythm::recent(&data.analyses());
+    let recent = crate::work::rhythm::recent(&data.songs());
     section(
         &format!(
             "Last analyses (newest first, up to {})",
@@ -265,7 +265,8 @@ fn settings_lines(settings: &cli::Settings) -> Vec<String> {
 
 fn caches(folders: &crate::store::dirs::Folders) -> Vec<String> {
     vec![
-        format!("beat analyses: {}", folders.data.analyses().display()),
+        format!("songs (a folder each): {}", folders.data.songs().display()),
+        crate::store::song::index_line(&folders.data.songs()),
         format!("beat grids fixed by hand: {}", folders.grids().display()),
     ]
 }

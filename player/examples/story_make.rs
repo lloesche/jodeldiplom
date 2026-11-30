@@ -13,9 +13,10 @@
 //!
 //! `DIR` holds `gemma-4-E4B-it-Q4_K_M.gguf`, `flux2-klein-4b-fp8/`,
 //! `flux2-klein-4b/`, `felt-flux2-klein-4b.safetensors` and
-//! `qwen3-4b-fp8/`; `PARENT` is the data folder's parent. Into `OUT` go
-//! `stories/` (the plans and their model logs) and `scenes/` (the
-//! pictures and their description), and `OUT/sheet.json`: each song's
+//! `qwen3-4b-fp8/`; `PARENT` is the data folder's parent (its index must
+//! know the songs). Into `OUT` go `songs/`, a folder a song as in the data
+//! folder (the plans and their model logs, the pictures and their
+//! description), and `OUT/sheet.json`: each song's
 //! scenes with their start, first line, prompt and picture, for a contact
 //! sheet.
 
@@ -27,7 +28,7 @@ use jodel_gpu::{Gemma, Precision};
 use jodeldiplom::core::story::{Plan, Song};
 use jodeldiplom::store::cache::{LYRICS_TEXT, LYRICS_TIMED};
 use jodeldiplom::store::dirs::Data;
-use jodeldiplom::work::scenes::{SceneStore, Scenes};
+use jodeldiplom::work::scenes::SceneStore;
 use jodeldiplom::work::story::draw::Drawing;
 use jodeldiplom::work::story::{context, StoryJob, StoryModel};
 use serde_json::{json, Value};
@@ -40,10 +41,11 @@ fn after(args: &[String], flag: &str) -> PathBuf {
 /// The song of the file `path`, its lyrics as the data folder keeps them
 /// (our word times, else the text with its source's times), read only.
 fn song_of(path: &Path, data: &Data) -> Song {
-    use jodeldiplom::work::lyrics::store::cache_key;
     let info = jodel_playback::source::probe(path).expect("the song's file");
-    let key = cache_key(path).expect("the file's key");
-    let read = |ext: &str| std::fs::read_to_string(data.lyrics().join(format!("{key}.{ext}"))).ok();
+    let key =
+        jodeldiplom::store::song::lookup(&data.songs(), path).expect("a song the index knows");
+    let folder = key.folder(&data.songs());
+    let read = |ext: &str| std::fs::read_to_string(folder.join(format!("lyrics.{ext}"))).ok();
     let source = jodel_lyrics::Source::Unknown;
     let timed = read("timed.lrc").and_then(|t| {
         let body = LYRICS_TIMED.body(t.trim_start_matches('\u{feff}'))?;
@@ -73,7 +75,7 @@ fn main() {
         .filter(|(k, a)| !a.starts_with("--") && !flags.contains(&args[k - 1].as_str()))
         .map(|(_, a)| PathBuf::from(a))
         .collect();
-    let store = SceneStore::new(out.join("scenes"), out.join("scene-parts"));
+    let store = SceneStore::new(out.join("songs"));
 
     let language = models.join("gemma-4-E4B-it-Q4_K_M.gguf");
     let model = StoryModel {
@@ -84,7 +86,7 @@ fn main() {
     for file in &files {
         let song = song_of(file, &data);
         let started = Instant::now();
-        let job = StoryJob::new(file.clone(), song.clone(), out.join("stories"));
+        let job = StoryJob::new(file.clone(), song.clone(), out.join("songs"));
         let planned = job.run(&model, context, &mut |story| {
             if let jodeldiplom::core::prep::Story::Words(words) = story {
                 print!("{words}");
@@ -106,7 +108,9 @@ fn main() {
     drop(model);
 
     let drawings: Vec<Drawing> = (made.iter())
-        .map(|(file, song, plan)| Drawing::new(file.clone(), song, plan, &store))
+        .map(|(file, song, plan)| {
+            Drawing::new(file.clone(), song, plan, &store).expect("the song read")
+        })
         .collect();
     let started = Instant::now();
     let mut encoder =
@@ -137,8 +141,7 @@ fn main() {
 
     let songs: Vec<Value> = (made.iter())
         .map(|(file, song, plan)| {
-            let key = jodeldiplom::work::scenes::song_key(file);
-            let kept = Scenes::read(&store.folder(&key)).expect("its scenes");
+            let kept = store.scenes_of(file).expect("its scenes");
             let spans = jodeldiplom::core::story::spans(song, plan);
             let scenes: Vec<Value> = (plan.scenes.iter().zip(&spans).zip(&kept.scenes))
                 .map(|((s, (start, end)), k)| {

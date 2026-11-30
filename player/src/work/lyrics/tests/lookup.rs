@@ -45,7 +45,8 @@ fn the_tag_then_the_sidecar_then_the_web() {
     // web is not.
     let kept_at = dir
         .join("cache")
-        .join(format!("{}.lrc", cache_key(&file).unwrap()));
+        .join(Cache::new(dir.join("cache")).key(&file).unwrap())
+        .join("lyrics.lrc");
     let kept = fs::read_to_string(&kept_at).unwrap();
     assert_eq!(
         crate::store::cache::LYRICS_TEXT
@@ -62,7 +63,7 @@ fn the_tag_then_the_sidecar_then_the_web() {
     // lines' own, or without LRCLIB's synced times) is not read but kept
     // until fetched again; a timing kept in another version goes.
     let cache = Cache::new(dir.join("cache"));
-    let key = cache_key(&file).unwrap();
+    let key = Cache::new(dir.join("cache")).key(&file).unwrap();
     let older = [
         "[source:lrclib]\n[00:12.00]Hello there\n",
         "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\n[re:jodel-lyrics]\n[source:lrclib]\n\
@@ -92,8 +93,8 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
     let (dir, file) = place("outdated");
     let web = Stub::new(|_, _| ok(RECORD));
     let mut f = finder(&dir, web.clone());
-    let key = cache_key(&file).unwrap();
-    let kept_at = dir.join("cache").join(format!("{key}.lrc"));
+    let key = Cache::new(dir.join("cache")).key(&file).unwrap();
+    let kept_at = dir.join("cache").join(&key).join("lyrics.lrc");
     fs::create_dir_all(kept_at.parent().unwrap()).unwrap();
     let old = "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\n[source:lrclib]\nHello there\n";
     fs::write(&kept_at, old).unwrap();
@@ -341,7 +342,7 @@ fn a_busy_service_is_waited_out() {
         f.lookup(&track(&file2), 1, &no_wait, &|_| {}).0,
         Answer::Failed("no network".into())
     );
-    assert!(!dir2.join("cache").exists());
+    assert!(crate::store::song::folders(&dir2.join("cache")).is_empty());
 }
 
 #[test]
@@ -364,7 +365,8 @@ fn offline_or_nameless_tracks_never_reach_the_web() {
         Answer::NotFound
     );
     assert!(web.asked().is_empty());
-    assert!(!dir.join("cache").exists(), "nothing recorded");
+    let recorded = crate::store::song::folders(&dir.join("cache"));
+    assert!(recorded.is_empty(), "nothing recorded");
 }
 
 #[test]
@@ -372,7 +374,7 @@ fn our_word_times_come_with_the_text_they_were_made_from() {
     let (dir, file) = place("timed");
     let f = finder(&dir, Stub::new(|_, _| status(404)));
     let cache = f.cache.clone().unwrap();
-    let key = cache_key(&file).unwrap();
+    let key = Cache::new(dir.join("cache")).key(&file).unwrap();
     fs::write(dir.join("song.lrc"), "[00:01.00]Hi there\n").unwrap();
     let Answer::Found { lyrics, timed } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
         panic!("no sidecar");

@@ -1,0 +1,5 @@
+jodeldiplom-cache shine 2 by jodeldiplom x
+for 0123456789abcdef
+version x
+none
+0.4125	21.5	-	0.75	0.97	0.915	12,30,2,7	0.8,1	12,30,5

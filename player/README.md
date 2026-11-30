@@ -27,12 +27,13 @@ The build is the whole player: the speech models are not part of it (the
 player gets them itself, see Setup below), so a build can be shared as it is.
 `make
 diag` builds the player and runs its `--diag`. `make
-clean-cache` forgets the beat analyses (an analysis and its waveform per
-track) and the lyrics (the words found and our timings of them), so each
-track is analysed, looked up and timed again when it is wanted. `make
+clean-cache` forgets what the player made in each song's folder (the beat
+analysis and waveform, the stems, the lyrics found and our timings, the
+loudness, the shine, the story and the scenes' parts), so each track is
+analysed, looked up and timed again when it is wanted. `make
 clean-diag` forgets the record of the last analyses that `--diag` shows
 (all it keeps of its own). Neither touches the settings, the beat grids
-fixed by hand, the lyrics edited by hand or the speech model. `make clean` does both and removes the
+fixed by hand, the lyrics edited by hand, the scenes drawn or the speech model. `make clean` does both and removes the
 build output; `make CARGO="cargo +1.100.0"` picks another cargo.
 
 It needs Rust 1.100 or newer, as every crate of the workspace does.
@@ -48,9 +49,9 @@ without one).
 | `--headroom DB` | routes that change the samples play this many dB below full scale (`0`, `0.5`, `1`, `2`, `3`; default `0`), so overs need not clip: resampled routes (inter-sample overs) and floating-point files; lossy files (MP3, AAC, Vorbis) always at least 1.5 dB, as their decoded signal goes over full scale where the master was near it; files played as they are are never touched |
 | `--config FILE` | the settings file (default: `config.toml` in the settings folder, see Folders and setup) |
 | `--list-devices` | list the devices and what each takes (its rate and format, as the system mixes it) |
-| `--clean-cache` | forget the beat analyses, the stems kept, the lyrics, the songs' loudness, the original singer's phrases, the songs' stories planned and the story scenes' parts in the data folder, and in the one a move is still taking it from (each made again when wanted); the models, the lyrics edited by hand and the best scores stay (`make clean-cache`) |
+| `--clean-cache` | forget, in every song's folder, the beat analysis, the stems kept, the lyrics, the loudness, the original singer's phrases, the story planned and the story scenes' parts, in the data folder and in the one a move is still taking it from (each made again when wanted); and the index of the songs; the models, the lyrics edited by hand, the scenes drawn and the best scores stay (`make clean-cache`) |
 | `--clean-diag` | forget the record of the last analyses `--diag` shows (`make clean-diag`) |
-| `--diag` | print what the player finds on this system, for a bug report: the build, the OS and processor, the settings in force, the cache folders, every output device with what it takes, and the GPU side (every adapter with the limits the separator needs, whether the separator sets up on the one it picks or the error, a 6 s chunk's time and how it splits between the kernels, the upload and the readback, and whether the beat analysis will listen to stems), then the last three beat analyses the player made (`recent-analyses.txt` in the analysis cache: when, the file's name without its folders, what the cues heard, the tempo found, and how long decoding, the stems, listening and deciding took; analyses taken from the cache are not counted). Plays nothing. The Windows window binary has no console: run it with `jodeldiplom` |
+| `--diag` | print what the player finds on this system, for a bug report: the build, the OS and processor, the settings in force, the cache folders, every output device with what it takes, and the GPU side (every adapter with the limits the separator needs, whether the separator sets up on the one it picks or the error, a 6 s chunk's time and how it splits between the kernels, the upload and the readback, and whether the beat analysis will listen to stems), then the last three beat analyses the player made (`recent-analyses.txt` in `songs` in the data folder: when, the file's name without its folders, what the cues heard, the tempo found, and how long decoding, the stems, listening and deciding took; analyses taken from the cache are not counted). Plays nothing. The Windows window binary has no console: run it with `jodeldiplom` |
 
 Options override the settings file for one run; settings changed in the
 player are saved to it (only what was changed there, not the options).
@@ -72,7 +73,48 @@ The player keeps two folders (`store/dirs.rs`):
 | Folder | What | Where |
 |---|---|---|
 | Settings | `config.toml`, the session and the saved queues, the beat grids fixed by hand, the karaoke recordings, the record of a data move under way | fixed: `%APPDATA%\Jodeldiplom`, `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom` (`$XDG_CONFIG_HOME`); with `--config FILE`, that file's folder |
-| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's), `analyses` (beat analyses and waveforms), `stems` (the stems kept), `lyrics` (the words found and our timings), `loudness` (the songs' loudness), `shine` (the original singer's phrases), `scene-parts` (the story scenes' depth and layers); `stories` (each song's story planned) and `scenes` (its scenes, as drawn); and the user's own: `lyric-edits` (the lyrics edited by hand: text, words moved, words not to be sung, the voice's level over them) and `scores.txt`, the best scores sung | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
+| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung), `patches` and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
+
+**A song's folder.** Everything kept about a song is in one folder,
+`songs/ab/cd/abcd…`, named by the song's key: the 128-bit xxh3 of the
+whole file's bytes, split as git splits its objects. A song moved or
+renamed, or its disk under another letter, keeps its folder; a song whose
+bytes change (its tags saved again) is another song, with another folder,
+and is made again. In it: `beats.txt` and `beats.wave` (the beat analysis
+and waveforms), `stems.bin` (the stems kept), `lyrics.lrc`, `lyrics.none`,
+`lyrics.timed.lrc`, `lyrics.edited.lrc` (the words found, none found, our
+timings of them and of the edits), `lyric-edits.txt` (the lyrics edited by
+hand: text, words moved, words not to be sung, the voice's level over
+them; the user's own), `loudness.txt`, `shine.txt` (the original singer's
+phrases), `story.txt` with its model log `story.model.txt` (and the one
+before), and `scenes/` (the scenes drawn, each picture's depth and layers
+beside it as `<picture>.parts`). A song in the queue carries its key: the
+session and the saved queues (M3U8, which other players read too) have a
+line `#JODEL:xxh3=<32 hex figures>` before each hashed song's path, as
+`#EXTINF` goes before one, and a queue read back trusts it without looking
+at the file; a song without one (added anew, or a playlist from another
+player) is looked up in `songs/index.txt`, which knows a song by its
+path, size and modification time. That index is only a cache that saves
+time: written whole through `durable`, used for a song only where its
+size and time are exactly what it says, and read as empty when it cannot
+be read (or is of another version, or has a line amiss: said in the
+trace); deleting it costs only reading songs again (`--clean-cache`
+forgets it too; `--diag` shows its songs and how often it knew one). A
+song not known is read once and hashed as its bytes come in; only while
+its preparation needs them (its folder has nothing yet) are the bytes
+kept in memory, for the decoder, and let go of as soon as it is done:
+none are ever kept for a song in the queue or between songs.
+
+A data folder of an older player (a folder a kind: `analyses`, `stems`,
+`lyrics`, `lyric-edits`, `loudness`, `shine`, `stories`, `scenes`,
+`scene-parts`) is taken over once, in the background, by the same mover
+that moves the data folder: the songs its files name (the analyses, the
+lyric edits, the session and the queues) are read once for their keys and
+their files moved into their folders; files of a song gone or changed,
+and the shine (measured again), are dropped; lyric edits and scenes no
+song is found for are kept in `unmatched`. While no song can be read (the
+music's disk not there) it waits for a later start; interrupted, it goes
+on from its plan (`rekey-plan.txt`) at the next start.
 
 Both are decided once, when the player starts, and every part of it is
 given them: a player started with `--config FILE` keeps its session,
@@ -324,8 +366,8 @@ in about 1.5 s per four-minute track with spectral flux alone and 4.5 s
 with the network too; with stems separated on the GPU (through
 [`jodel-gpu`](../gpu)), about 10 s on an RTX 5080. At start the player only
 asks which GPU there is; the separator is set up the first time stems run. The results are kept in
-`analyses` in the data folder (see Folders and setup below; one small text file per track and
-choice of methods and stems, recomputed when the file or the analysis
+the song's folder in the data folder (see Folders and setup below; one small text file, the
+choice of methods and stems in it, recomputed when the file, the analysis or the choice
 changes), so a
 track is analysed once. `M` (palette: "Tempo and beat pulse on / off")
 turns all of this off and on; it is saved as `bpm` in the settings file,
@@ -464,7 +506,12 @@ The session comes back at the next start: the queue (with the track that
 was playing, or the row selected in it, selected; nothing plays) and the
 browser's folder and row (unless a folder or file is given). It is saved a
 couple of seconds after it changes and on quitting, as `session.m3u8`
-in the settings folder; the saved queues are in `queues` there.
+in the settings folder; the saved queues are in `queues` there. Both are
+plain M3U8 playlists; a song hashed has the line
+`#JODEL:xxh3=<32 hex figures>` (its key, see Folders and setup) before
+its path, which other players pass over, and is trusted as it is when the
+queue is read back (the file not looked at; one replaced at the same path
+keeps the old one's data).
 
 ### The Transition tab
 
@@ -671,7 +718,7 @@ The grid fixes are kept per track, by its path and size, in `grids`
 in the settings folder, not with the cached analyses in the data folder, so a
 new analysis never throws them away. The tempo, the beat pulse and the
 Transition tab all use the fixed grid. The waveforms are cached with the
-analyses (a `.wave` file beside each).
+analysis (`beats.wave` beside it).
 
 ### Karaoke
 
@@ -751,7 +798,7 @@ says so.
 
 Lyrics come from the file's tags, a `.lrc` file beside it, or LRCLIB
 (lrclib.net; `karaoke_online = false` turns that off), and are cached in
-`lyrics` in the data folder. Only their words are taken: whatever
+the song's folder in the data folder. Only their words are taken: whatever
 times they come with (LRC line times, Enhanced LRC word times, LRCLIB's
 synced lyrics) are dropped and never kept. Every line and word is timed
 by us, against the voice: with the speech model
@@ -852,7 +899,7 @@ A song's lyrics can be edited by hand (`core::lyric_edit`, on the lyrics
 editor's screen: `e` or Edit lyrics on the Karaoke tab): a word moved, made longer or shorter, marked as
 not to be sung (a backing vocal, an ad-lib), the voice's level set over
 it, a word or a line replaced, put in or taken out, every change undone
-and redone. The edits are the user's own (`lyric-edits` in the data
+and redone. The edits are the user's own (`lyric-edits.txt` in the song's
 folder, `work::lyrics::edits`): their text is the song's from then on, and the
 song is timed again with them, the words moved by hand held exactly where
 they were set and the rest aligned around them (`jodel_lyrics::ctc`); a
@@ -1056,8 +1103,9 @@ makes Diva easier; a phrase the original reaches under 70 % of itself on
 original is heard too little on (fewer than two words, or under 15 % of
 its notes) only fills its bubbles. The
 original's phrases are worked out off the audio thread once the words
-are timed (a few seconds, from the song's kept stems) and kept in
-`shine` in the data folder; until then the song has no shine. The tier
+are timed (a few seconds, from the song's kept stems) and kept in the
+song's folder (`shine.txt`, with what they were measured for: its words
+as timed and its melody); until then the song has no shine. The tier
 lights the stage: Good is a rainbow streak (bands fanning out from the
 playhead behind the pills, a swirl round your arrow, the multiplier in
 rainbow; each tier up throws stars, notes and rainbow bits from the
@@ -1295,8 +1343,8 @@ next one's cut: a slow camera push and either a gentle warp by its depth
 or, where its depth splits cleanly, two or three layers in parallax,
 every head held flat so it moves as one piece; the theme's shader over
 it (Classic's spotlights) and the theme's look, where it has one
-(neither does): a story has no look of its own. A song's scenes are where the story's drawing step leaves them: its
-folder in `scenes/` in the data folder, named by the song's key, its
+(neither does): a story has no look of its own. A song's scenes are where the story's drawing step leaves them:
+`scenes/` in the song's folder in the data folder, its
 pictures and their `scenes.txt` (what made it, `made HASH`, then a line
 `scene START END PICTURE` a scene, seconds and a file in the folder).
 
@@ -1306,7 +1354,7 @@ analysis and its lyrics, wherever the player is (`work::story::worker`):
 each once its lyrics are settled, in the queue's order from the song
 playing, on a thread of its own in rounds by model, each turn a job of
 the GPU's stages (`work::stages`, where the story's models take turns
-with the others): Gemma plans every song wanted (`stories/`, a plan kept
+with the others): Gemma plans every song wanted (`story.txt` in its folder, a plan kept
 is not asked again), then Qwen3-4B encodes their pictures' prompts, then
 FLUX.2 [klein] draws them (`work::story::draw`) in the house style (the
 felt-and-clay LoRA, merged into its transformer as it loads), then Depth
@@ -1329,19 +1377,21 @@ tries in all; a step whose tries all fail leaves the song with no story,
 said why. Each scene spans from its first line's start (the first from
 the song's start) to the next scene's. Every try's words, seed, thought
 and answer, and every picture's prompt and seed, are kept in the song's
-model log beside its plan (`stories/<plan>.model.txt`, the one before
+model log beside its plan (`story.model.txt`, the one before
 kept once as `.model-previous.txt`). A song with no timed sung line has
 no story (it cannot be sung).
 
 Every picture is FLUX.2 [klein] 4B's, 1344 × 768, its prompt the house
 style's word (`jdfelt.`) and Gemma's prompt, nothing else. Each
-picture's seed is the song's and the scene's, and its file is named by
+picture's seed is the song's key's and the scene's (a song whose scenes
+were drawn before songs had folders of their own keeps the key they were
+drawn under, in `scenes/seeds.txt`), and its file is named by
 what made it (the drawing's version, the seed, the size and its prompt),
 and its `scenes.txt` by what it holds (`made HASH`): an unchanged plan
 draws nothing again, a new one draws only what it changed. Each scene's
 depth, heads and layers are derived once and kept
-(`scene-parts/<picture>.parts`, by its bytes; a cache, forgotten with
-the others, while the songs' scenes never are). The queue's caption, the
+(`<picture>.parts` beside the picture, with its bytes' hash; a cache,
+forgotten with the others, while the songs' scenes never are). The queue's caption, the
 preparation view (the story built on the cover, each try's end and the
 prompts told as they come) and the Karaoke tab and mode say each step as
 it goes; the story icon lights once the scenes are taken apart. A round
@@ -1462,7 +1512,7 @@ The arrow keys go through the strips drawn.
     over the whole song as ITU-R BS.1770 has it (K-weighted, gated at
     −70 LUFS and 10 LU under the rest). It is measured once, on a thread
     of its own, as a song is first sung with the game on, and kept in
-    `loudness` in the data folder (a small file a song; measured again
+    the song's folder (`loudness.txt`; measured again
     when its stems come, or the voice's default changes). The synth's
     bus is set for −13.8 LUFS, and moves 0.27 dB for every LU the song is
     louder or quieter, 4 dB either way at most, before the synth's
@@ -1663,20 +1713,20 @@ first.
 | `spectrum` | FFT of the tapped output |
 | `work` | the background workers and what they are built of (a queue their threads wait on, the lanes of what is wanted now and ahead, a job with a retry), their results coming back to the app through `work::outbox` |
 | `work::rhythm` | the beat analysis in the background (decode, mono, resample to 22.05 kHz, [`jodel-rhythm`](../rhythm)), the waveforms, and their cache |
-| `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics/`; the edits by hand in `lyric-edits/`) |
-| `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/<song>/`), each picture's depth and cut-out on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small and BEN2 Base, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), layers and plate derived once and kept (`scene-parts/<picture>.parts`); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
+| `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics.*` in the song's folder; the edits by hand in `lyric-edits.txt` beside them) |
+| `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/` in the song's folder), each picture's depth and cut-out on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small and BEN2 Base, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), layers and plate derived once and kept (`<picture>.parts` beside each picture); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
 | `work::picture` | the picture tools the story scenes are taken apart with: float planes, the fill and the plate, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
-| `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness/`), for the game's sounds to follow (`sfx::conductor::calibration`) |
-| `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine/`) |
+| `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness.txt` in the song's folder), for the game's sounds to follow (`sfx::conductor::calibration`) |
+| `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine.txt` in the song's folder) |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
-| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`stories/`), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
-| `store` | what is kept on disk between runs: the two folders (`store::dirs`), a move of the data folder (`store::mover`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
+| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`story.txt` in the song's folder), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
+| `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), a move of the data folder (`store::mover`) and the old layout taken to a folder a song by it (`store::rekey`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept per track in the settings folder |
 | `store::patches` | the game's sounds' patches kept on the Synth tab (`patches/` in the data folder), a file a theme's atom, the patch as the synth writes it as text (`core::patch_book` every theme's patches as edited and kept, `core::synth_tab` the tab, `sfx::bench` its sounds by moment and its player, `view::synth` the tab's model, `gui::screens::synth` its widgets) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
-| `store::stems` | the tracks' stems kept (`stems/`): their files' names, the store the engine reads them from, pruning to 30 GB |
+| `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |
 | `tiers` | the phrase tiers, one table: a row a tier, all it takes and shows (its bars, colours, glow, sounds, sticker and the effects it lists) |
 
@@ -1777,10 +1827,12 @@ allow it under System Settings, Privacy & Security (Open Anyway).
 ### What is kept on disk
 
 Each kind of file the player keeps between runs has a schema with a
-version, in `src/store/cache.rs`:
+version, in `src/store/cache.rs`; where they are kept in the data folder
+(a folder a song, `src/store/song.rs`) is a schema too, `layout`, and the
+index of the songs another (`song-index`):
 
-- analyses and waveforms (`rhythm/`);
-- the tracks' stems (`stems/`, beside `rhythm/`), written by the analysis
+- analyses and waveforms (`beats.txt`, `beats.wave` in the song's folder);
+- the tracks' stems (`stems.bin` in the song's folder), written by the analysis
   so a track is separated once: everything that plays stems (the stems
   made beside the file for the desk, from any frame: a seek, a jump; a
   transition; Karaoke) and the lyrics timing reads them back; only a
@@ -1788,9 +1840,9 @@ version, in `src/store/cache.rs`:
   per block, coded losslessly; `jodel_playback::stem_file`), kept under
   30 GB, the least recently played going first;
 - lyrics as found, "none found" records, timed lyrics and lyrics as
-  edited, timed (`lyrics/`);
-- lyrics edited by hand (`lyric-edits/`, beside `lyrics/`);
-- grids fixed by hand (`grids/`).
+  edited, timed (`lyrics.*` in the song's folder);
+- lyrics edited by hand (`lyric-edits.txt`, beside them);
+- grids fixed by hand (`grids/`, in the settings folder).
 
 A text file starts with a header naming its schema, its version and the
 player that wrote it (`jodeldiplom-cache analysis 1 by jodeldiplom 0.1.0`).

@@ -1,10 +1,10 @@
 //! A song's story scenes put where the story's drawing step leaves them
 //! and made ready as the player makes them: the scenes of `FOLDER` (its
 //! `scenes.txt` and pictures, as a drawing step made them elsewhere)
-//! copied into the song's folder in the data folder's `scenes/` (named by
-//! the song's key: `SONG` is only read), each picture taken apart as the
-//! story's last step does ([`take_apart`], its parts kept by its bytes in
-//! `scene-parts/`; run again, read back), then made ready as the backdrop
+//! copied into the song's scenes' folder in the data folder (its folder
+//! named by the song's key: `SONG` is only read), each picture taken apart
+//! as the story's last step does ([`take_apart`], its parts kept beside it
+//! with its bytes' hash; run again, read back), then made ready as the backdrop
 //! takes it ([`prepare`]). For each scene it prints how it moves (the
 //! warp, or its layers and their cuts), its heads, where its subject is,
 //! and how long each step took (the depth and the matte on the GPU, the
@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use jodeldiplom::store::dirs::Data;
 use jodeldiplom::work::scenes::{
-    picture_hash, prepare, song_key, take_apart, GpuNets, PlayingStory, Scene, SceneModels,
-    SceneStore, Scenes, Split, TakenApart, DEPTH_FILE, MATTE_FILE,
+    picture_hash, prepare, take_apart, GpuNets, PlayingStory, Scene, SceneModels, SceneStore,
+    Scenes, Split, TakenApart, DEPTH_FILE, MATTE_FILE,
 };
 use jodeldiplom::work::stages::{self, Stage};
 
@@ -39,10 +39,10 @@ fn main() {
         |d| Data(PathBuf::from(d)),
     );
     let models = after("--models").map_or_else(|| data.models(), PathBuf::from);
-    let store = || SceneStore::new(data.scenes(), data.scene_parts());
+    let store = || SceneStore::new(data.songs());
     // The scenes copied in, as the drawing step would leave them.
     let made = Scenes::read(&source).expect("the folder's scenes.txt");
-    let dir = store().folder(&song_key(&song));
+    let dir = store().folder(&song).expect("the song read");
     std::fs::create_dir_all(&dir).expect("the song's folder");
     let scenes = Scenes {
         made: made.made.clone(),
@@ -89,7 +89,7 @@ fn main() {
     for (i, (scene, t)) in found.scenes.iter().zip(&took).enumerate() {
         let ready = &story.scenes[i];
         let bytes = std::fs::read(&scene.picture).expect("the picture");
-        let parts = store().load(&picture_hash(&bytes)).expect("kept");
+        let parts = (store().load(&scene.picture, &picture_hash(&bytes))).expect("kept");
         let split = match parts.split {
             Split::Warp => "warp".to_owned(),
             Split::Layers { cuts, .. } => format!("{cuts:?}"),

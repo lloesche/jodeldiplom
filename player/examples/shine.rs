@@ -1,6 +1,6 @@
 //! The shine held to real songs and real singing ([`jodeldiplom::core::shine`]),
 //! read only (the data folder is only read, nothing kept; the songs are
-//! never touched, each known by its analysis's record of it, but with
+//! never touched, each known by the index of the songs, but with
 //! `--separate`).
 //!
 //! ```text
@@ -92,47 +92,21 @@ fn data() -> PathBuf {
         .0
 }
 
-/// The analyses' waveforms by song path: the newest analysis version (of
-/// those, the song as it was last changed), its waveform, and the song as
-/// it was then (its path, size and time:
-/// [`jodeldiplom::store::cache::identity`]), read from the record alone.
-fn analyses(dir: &Path) -> BTreeMap<PathBuf, (u32, PathBuf, String)> {
-    let mut out: BTreeMap<PathBuf, (u32, PathBuf, String)> = BTreeMap::new();
-    let newer = |(v, id): (u32, &str), (old_v, old_id): (u32, &str)| {
-        let changed = |id| jodeldiplom::store::cache::identity_parts(id).map(|p| p.2);
-        (v, changed(id)) > (old_v, changed(old_id))
-    };
-    for e in std::fs::read_dir(dir).expect("the analyses").flatten() {
-        let file = e.path();
-        if file.extension().is_none_or(|x| x != "txt") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            continue;
-        };
-        let Some(key) = text.lines().find_map(|l| l.strip_prefix("key ")) else {
-            continue;
-        };
-        let wave = file.with_extension("wave");
-        let Some((id, v)) = jodeldiplom::work::rhythm::key_parts(key) else {
-            continue;
-        };
-        let Some((path, ..)) = jodeldiplom::store::cache::identity_parts(id) else {
-            continue;
-        };
-        let newest = (out.get(path)).is_none_or(|(old_v, _, old)| newer((v, id), (*old_v, old)));
-        if wave.is_file() && newest {
-            out.insert(path.to_owned(), (v, wave, id.to_owned()));
-        }
-    }
-    out
+/// The analyses' waveforms by song path, as the index knows the songs:
+/// each one's waveform and its folder.
+fn analyses(songs: &Path) -> BTreeMap<PathBuf, (PathBuf, PathBuf)> {
+    use jodeldiplom::store::song;
+    (song::known(songs).into_iter())
+        .map(|(path, key)| (path, key.folder(songs)))
+        .map(|(path, folder)| (path, (folder.join(song::WAVE), folder)))
+        .filter(|(_, (wave, _))| wave.is_file())
+        .collect()
 }
 
-/// Our timed words of the song `id` names as the game shows them, read
-/// only.
-fn shown_lyrics(data: &Path, id: &str) -> Option<Lyrics> {
-    let key = jodeldiplom::work::lyrics::store::key_of(id);
-    let text = std::fs::read(data.join("lyrics").join(format!("{key}.timed.lrc"))).ok()?;
+/// Our timed words of the song whose folder is `folder` as the game shows
+/// them, read only.
+fn shown_lyrics(folder: &Path) -> Option<Lyrics> {
+    let text = std::fs::read(folder.join("lyrics.timed.lrc")).ok()?;
     let text = String::from_utf8_lossy(&text).into_owned();
     let lyrics = Lyrics::parse(
         jodeldiplom::store::cache::LYRICS_TIMED.body(&text)?,
@@ -147,11 +121,11 @@ fn shown_lyrics(data: &Path, id: &str) -> Option<Lyrics> {
     Some(lyrics)
 }
 
-/// The vocals of the kept stems of the song `id` names, mono at their
-/// rate, read without marking the file used.
-fn kept_voice(data: &Path, id: &str) -> Option<(Vec<f32>, u32)> {
+/// The vocals of the kept stems of the song whose folder is `folder`, mono
+/// at their rate, read without marking the file used.
+fn kept_voice(folder: &Path) -> Option<(Vec<f32>, u32)> {
     use jodel_playback::stems::{Stem, RATE};
-    let file = jodeldiplom::store::stems::file_of(&data.join("stems"), id);
+    let file = jodeldiplom::store::stems::file_in(folder);
     let mut kept = jodel_playback::StemFile::open(&file).ok()?;
     let mut voice = Vec::new();
     while (voice.len() as u64) < kept.frames() {
@@ -164,7 +138,6 @@ fn kept_voice(data: &Path, id: &str) -> Option<(Vec<f32>, u32)> {
     }
     Some((voice, RATE))
 }
-
 /// The singing as the game makes it of `lyrics` and `melody`.
 fn singing(lyrics: Lyrics, melody: &Melody) -> Singing {
     let mut s = Singing::default();
@@ -229,7 +202,7 @@ fn songs(filter: Option<&str>) {
     let (mut all, mut divas, mut songs_ok, mut songs) = (0, 0, 0, 0);
     let (mut weak_all, mut weak_divas, mut weak_most) = (0, 0, 0.0f64);
     let (mut rough, mut heard_enough) = (0, 0);
-    for (path, (_, wave, id)) in analyses(&data.join("analyses")) {
+    for (path, (wave, folder)) in analyses(&data.join(jodeldiplom::store::song::SONGS)) {
         if filter.is_some_and(|f| !path.display().to_string().contains(f)) {
             continue;
         }
@@ -237,10 +210,10 @@ fn songs(filter: Option<&str>) {
             .ok()
             .and_then(|b| Waveform::from_bytes(&b))
             .and_then(|w| w.melody);
-        let (Some(melody), Some(lyrics)) = (melody, shown_lyrics(&data, &id)) else {
+        let (Some(melody), Some(lyrics)) = (melody, shown_lyrics(&folder)) else {
             continue;
         };
-        let Some((voice, rate)) = kept_voice(&data, &id) else {
+        let Some((voice, rate)) = kept_voice(&folder) else {
             continue;
         };
         let started = std::time::Instant::now();
@@ -453,9 +426,9 @@ fn take(folder: &Path, song: Option<PathBuf>, separate: bool, show: bool) {
             16_000,
         )
     } else {
-        let analysed = analyses(&data().join("analyses"));
-        let (_, _, id) = analysed.get(&path).expect("the song analysed");
-        kept_voice(&data(), id).expect("the song's stems kept")
+        let analysed = analyses(&data().join(jodeldiplom::store::song::SONGS));
+        let (_, folder) = analysed.get(&path).expect("the song analysed");
+        kept_voice(folder).expect("the song's stems kept")
     };
     let r = Arc::new(Original::new(&singing.notes, &original, orate).reference());
     let all = r.shining();

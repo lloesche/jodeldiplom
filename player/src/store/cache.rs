@@ -3,22 +3,27 @@
 //!
 //! | Schema | Files |
 //! |---|---|
-//! | [`ANALYSIS`] | a track's beats, bars and tempo (`rhythm/*.txt`) |
-//! | [`WAVEFORM`] | its waveforms (`rhythm/*.wave`, binary: `JDLW` and the version byte) |
-//! | [`LYRICS_TEXT`] | its lyrics as found (`lyrics/*.lrc`) |
-//! | [`LYRICS_NONE`] | that none were found, and when (`lyrics/*.none`) |
-//! | [`LYRICS_TIMED`] | its lyrics timed word by word (`lyrics/*.timed.lrc`) |
-//! | [`LYRIC_EDITS`] | its lyrics as edited by hand (`lyric-edits/*.txt`) |
-//! | [`LYRICS_EDITED`] | its lyrics as edited, timed word by word (`lyrics/*.edited.lrc`) |
-//! | [`GRID`] | a beat grid fixed by hand (`grids/*.txt`) |
+//! | [`LAYOUT`] | where in the data folder each kind of file is kept (no file of its own: its samples list the layout) |
+//! | [`SONG_INDEX`] | the songs known, each by its path, size and time, and its key (`songs/index.txt`) |
+//! | [`ANALYSIS`] | a track's beats, bars and tempo (`<song>/beats.txt`) |
+//! | [`WAVEFORM`] | its waveforms (`<song>/beats.wave`, binary: `JDLW` and the version byte) |
+//! | [`LYRICS_TEXT`] | its lyrics as found (`<song>/lyrics.lrc`) |
+//! | [`LYRICS_NONE`] | that none were found, and when (`<song>/lyrics.none`) |
+//! | [`LYRICS_TIMED`] | its lyrics timed word by word (`<song>/lyrics.timed.lrc`) |
+//! | [`LYRIC_EDITS`] | its lyrics as edited by hand (`<song>/lyric-edits.txt`) |
+//! | [`LYRICS_EDITED`] | its lyrics as edited, timed word by word (`<song>/lyrics.edited.lrc`) |
+//! | [`GRID`] | a beat grid fixed by hand (`grids/*.txt`, beside the settings) |
 //! | [`SCORES`] | the best scores sung, a song each (`scores.txt`) |
-//! | [`SHINE`] | the original singer's phrases measured, the shine's yardstick (`shine/*.txt`) |
-//! | [`LOUDNESS`] | a song's loudness as the karaoke plays it (`loudness/*.txt`) |
+//! | [`SHINE`] | the original singer's phrases measured, the shine's yardstick (`<song>/shine.txt`) |
+//! | [`LOUDNESS`] | a song's loudness as the karaoke plays it (`<song>/loudness.txt`) |
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
 //! | [`PATCH`] | a game sound's patch kept on the Synth tab (`patches/*.txt`) |
-//! | [`STORY_PLAN`] | a song's story planned for the karaoke (`stories/*.txt`) |
-//! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`scenes/<song>/scenes.txt`, beside the pictures) |
-//! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`scene-parts/<picture>.parts`, binary: `JDLS` and the version byte) |
+//! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.txt`) |
+//! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
+//! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
+//!
+//! `<song>` is the song's folder, `songs/ab/cd/abcd…` in the data folder,
+//! named by the hash of the file's bytes ([`crate::store::song`]).
 //!
 //! A text file starts with a header naming its schema and the version of
 //! it the file was written in, and the player that wrote it (for the
@@ -46,8 +51,8 @@
 //!   as version 1.
 //!
 //! What a file says may also depend on how it was made: an analysis on
-//! [`jodel_rhythm::VERSION`] (in the name of its file, so another one is
-//! made afresh), timed lyrics on their aligner (named in the file, and a
+//! [`jodel_rhythm::VERSION`] and its recipe (in the file, compared when it
+//! is read), timed lyrics on their aligner (named in the file, and a
 //! timing by another than the one the player times with now is timed
 //! again: `crate::work::lyrics::WordTimer::maker`), a story's plan on its
 //! language model and what it was asked (`crate::work::story::VERSION` and
@@ -70,6 +75,27 @@ pub struct Schema {
     /// (a cache's is not read: it is made again).
     pub user_data: bool,
 }
+
+/// Where each kind of file is kept in the data folder. Version 1 kept a
+/// folder a kind (`analyses`, `stems`, `lyrics`, `lyric-edits`,
+/// `loudness`, `shine`, `stories`, `scenes`, `scene-parts`), each file
+/// named by a hash of the song's path, size and time; version 2 keeps a
+/// folder a song, named by the hash of its bytes
+/// ([`crate::store::song`]). The data mover takes a version 1 folder to
+/// version 2 once ([`crate::store::rekey`]).
+pub const LAYOUT: Schema = Schema {
+    name: "layout",
+    version: 2,
+    user_data: false,
+};
+
+/// The songs known ([`crate::store::song`]): a line a song, its key, its
+/// file's size and modification time, and its path.
+pub const SONG_INDEX: Schema = Schema {
+    name: "song-index",
+    version: 1,
+    user_data: false,
+};
 
 /// A track's analysis: beats, bars, groupings, regions and candidates,
 /// and its key. Version 1 had no key.
@@ -148,11 +174,14 @@ pub const SCORES: Schema = Schema {
 };
 
 /// The original singer's phrases as the shine holds a singer to them
-/// ([`crate::work::shine`]); what they hold is versioned apart, by
-/// [`crate::core::shine::reference::VERSION`] in the file.
+/// ([`crate::work::shine`]): what they were measured for (a hash of the
+/// words as timed and the melody, compared when read), then the phrases;
+/// what they hold is versioned apart, by
+/// [`crate::core::shine::reference::VERSION`] in the file. Version 1 had no
+/// line of what they were measured for (the file's name said it).
 pub const SHINE: Schema = Schema {
     name: "shine",
-    version: 1,
+    version: 2,
     user_data: false,
 };
 
@@ -215,7 +244,9 @@ pub const SCENE_PARTS: Schema = Schema {
 };
 
 /// Every schema.
-pub const ALL: [Schema; 16] = [
+pub const ALL: [Schema; 18] = [
+    LAYOUT,
+    SONG_INDEX,
     ANALYSIS,
     WAVEFORM,
     LYRICS_TEXT,
@@ -311,8 +342,7 @@ pub fn unframe<'a>(bytes: &'a [u8], magic: &[u8; 4], schema: &Schema) -> Option<
     Some(parts)
 }
 
-/// FNV-1a, 64 bits, of `text`: what the caches name their files by
-/// ([`name`]).
+/// FNV-1a, 64 bits, of `text`: what the caches name things by ([`name`]).
 pub fn hash(text: &str) -> u64 {
     jodel_dsp::fnv1a(text.as_bytes())
 }
@@ -327,43 +357,6 @@ pub fn name(text: &str) -> String {
 pub fn name_of(hash: u64) -> String {
     format!("{hash:016x}")
 }
-
-/// A file as the caches know it, `PATH SIZE NANOS`: its path, size and
-/// modification time (nanoseconds since 1970); the start of its
-/// analysis's key (`crate::work::rhythm::cache_key`) and what its lyrics and
-/// stems are kept by (`crate::work::lyrics::store::key_of`,
-/// `crate::store::stems::file_of`). None when it cannot be read.
-pub fn identity(path: &std::path::Path) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    Some(format!("{} {} {modified}", path.display(), meta.len()))
-}
-
-/// The file in `dir` that keeps `what` of the song at `path` (whether or
-/// not it is there): named by the hash of the song's [`identity`] and
-/// `what`, so a file changed is looked up afresh; `None` when the song
-/// cannot be read.
-pub fn file_for(
-    dir: &std::path::Path,
-    path: &std::path::Path,
-    what: &str,
-) -> Option<std::path::PathBuf> {
-    let key = format!("{} {what}", identity(path)?);
-    Some(dir.join(format!("{}.txt", name(&key))))
-}
-
-/// An [`identity`]'s parts: the path, the size and the modification time.
-pub fn identity_parts(identity: &str) -> Option<(&std::path::Path, u64, u128)> {
-    let mut parts = identity.rsplitn(3, ' ');
-    let modified = parts.next()?.parse().ok()?;
-    let size = parts.next()?.parse().ok()?;
-    Some((std::path::Path::new(parts.next()?), size, modified))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

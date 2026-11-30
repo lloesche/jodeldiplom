@@ -318,11 +318,11 @@ impl Models for GpuModels {
     }
 }
 
-/// Where the stories are kept and what they are made from: the plans (the
-/// data folder's `stories/`), the songs' scenes, and the songs' lyrics.
+/// Where the stories are kept and what they are made from: the songs'
+/// folders (their plans), the songs' scenes, and the songs' lyrics.
 pub struct Places {
-    /// The plans' folder.
-    pub stories: PathBuf,
+    /// The songs' folder ([`crate::store::dirs::Data::songs`]).
+    pub songs: PathBuf,
     /// The songs' scenes.
     pub scenes: SceneStore,
     /// The songs' lyrics.
@@ -652,7 +652,12 @@ fn plan(
     });
     match made {
         Ok(plan) => {
-            let drawing = Drawing::new(song.path.clone(), job.song(), &plan, &ask.places.scenes);
+            let Some(drawing) =
+                Drawing::new(song.path.clone(), job.song(), &plan, &ask.places.scenes)
+            else {
+                not_now(ask, tried, song, "its file could not be read".into());
+                return None;
+            };
             *planned += drawing.to_encode() * PROMPT_BYTES;
             Some(Stands::Encode(drawing))
         }
@@ -815,7 +820,8 @@ fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
         Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
         None => return Ok(Stands::Plan(job)),
     };
-    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, &places.scenes);
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, &places.scenes)
+        .ok_or_else(|| StoryFact::NotNow("its file could not be read".into()))?;
     if !drawing.drawn() {
         return Ok(Stands::Encode(drawing));
     }
@@ -885,7 +891,7 @@ fn job_of(path: &Path, lyrics: &Lyrics, places: &Places) -> Result<StoryJob, Sto
     if song.lines.is_empty() {
         return Err(StoryFact::NoStory);
     }
-    Ok(StoryJob::new(path.to_owned(), song, places.stories.clone()))
+    Ok(StoryJob::new(path.to_owned(), song, places.songs.clone()))
 }
 
 #[cfg(test)]

@@ -21,9 +21,8 @@
 //! game off, on the blurred cover, not in the game
 //! ([`crate::core::karaoke::NO_STORY`]).
 //!
-//! A plan is kept in `stories` in the data folder
-//! ([`crate::store::cache::STORY_PLAN`]), a small file a song, named by a
-//! hash of its path, size and modification time, with what made it
+//! A plan is kept in the song's folder ([`crate::store::song::STORY`],
+//! [`crate::store::cache::STORY_PLAN`]), with what made it
 //! ([`VERSION`]) and a hash of what it was asked ([`StoryJob::new`]), both
 //! compared when it is read: new lyrics, another prompt or another room,
 //! and it is planned again. A song whose steps all failed is kept as
@@ -293,8 +292,8 @@ pub enum Kept {
 }
 
 /// The language model's unit of work for a song: its file (the news it
-/// tells is of it), the song as the plan is made from it, where its plan
-/// is kept (the data folder's `stories`), and what it is asked (its hash).
+/// tells is of it), the song as the plan is made from it, the songs' folder
+/// its plan is kept in, and what it is asked (its hash).
 #[derive(Clone, Debug)]
 pub struct StoryJob {
     path: PathBuf,
@@ -304,7 +303,8 @@ pub struct StoryJob {
 }
 
 impl StoryJob {
-    /// The job of planning `song`, of the file `path`, kept in `dir`; what
+    /// The job of planning `song`, of the file `path`, kept in its folder in
+    /// the songs' folder `dir`; what
     /// it is asked named by the hash of step 1's words, step 2's (its words
     /// before the scenes), the tries, the temperature, the most scenes and
     /// the rooms.
@@ -376,7 +376,7 @@ impl StoryJob {
         }
         let kept = match &planned {
             Ok(plan) => {
-                let key = crate::work::scenes::song_key(&self.path);
+                let key = crate::work::scenes::seed_key(&self.dir, &self.path).unwrap_or_default();
                 let seeds: Vec<u64> = (0..plan.scenes.len())
                     .map(|k| draw::seed(&key, k))
                     .collect();
@@ -403,10 +403,10 @@ impl StoryJob {
         planned
     }
 
-    /// The file of the song's plan in `dir` (whether or not it is there);
-    /// `None` when the song cannot be read.
+    /// The file of the song's plan in its folder in the songs' folder `dir`
+    /// (whether or not it is there); `None` when the song cannot be read.
     fn file(&self, dir: &Path) -> Option<PathBuf> {
-        cache::file_for(dir, &self.path, "story")
+        crate::store::song::file(dir, &self.path, crate::store::song::STORY)
     }
 }
 

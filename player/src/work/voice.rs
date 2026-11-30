@@ -15,16 +15,17 @@ pub enum Voice {
     Separated(Vec<f32>),
 }
 
-/// The voice of `path`: its stems kept in `stems` (once its analysis has
+/// The voice of `path`: its stems kept in its folder in the songs' folder
+/// `songs` (once its analysis has
 /// them in their file, if it is writing them now:
 /// [`crate::store::stems::open_waiting`]), else separated now in the
 /// separator's turn, where they are looked for once more first (an
 /// analysis queued before kept them meanwhile; not waited for there: one
 /// queued after would wait for this turn).
-pub fn voice(stems: Option<&Path>, path: &Path) -> Result<Voice, String> {
+pub fn voice(songs: Option<&Path>, path: &Path) -> Result<Voice, String> {
     crate::work::rhythm::register_networks();
     let kept = |open: fn(&Path, &Path) -> Option<jodel_playback::StemFile>| {
-        stems.and_then(|dir| open(dir, path))
+        songs.and_then(|dir| open(dir, path))
     };
     if let Some(file) = kept(crate::store::stems::open_waiting) {
         return Ok(Voice::Kept(Box::new(file)));

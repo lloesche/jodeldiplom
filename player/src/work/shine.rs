@@ -1,12 +1,12 @@
 //! The original singer's phrases (the reference vocal, measured:
 //! [`crate::core::shine::reference`]) for
 //! the song in Karaoke mode, worked out on a thread of their own (never
-//! the audio's, never holding up play) and kept in `shine` beside the
-//! analyses ([`crate::store::cache::SHINE`]), a file a song's notes: named by a
-//! hash of its path, its words as timed and its melody; read only in the
-//! schema's version and the measuring's ([`from_text`]: one of another is
-//! measured again, its file written over). A song without them has no
-//! shine until they come.
+//! the audio's, never holding up play) and kept in the song's folder
+//! ([`crate::store::song::SHINE`], [`crate::store::cache::SHINE`]) with
+//! what they were measured for (a hash of its words as timed and its
+//! melody: [`key`]); read only for those, in the schema's version and the
+//! measuring's ([`from_text`]: one of another is measured again, its file
+//! written over). A song without them has no shine until they come.
 //!
 //! The voice is the vocals of the song's kept stems, at their rate; a
 //! song without kept stems is separated for it (on the GPU, its voice at
@@ -25,23 +25,31 @@ use crate::store::cache::SHINE;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
 
-/// A reference as the file holds it, its header in front.
-pub fn to_text(reference: &Reference) -> String {
-    SHINE.wrap(&reference.to_text())
+/// What starts the line of what a reference was measured for.
+const FOR: &str = "for";
+
+/// A reference measured for `key` as the file holds it, its header in
+/// front.
+pub fn to_text(key: &str, reference: &Reference) -> String {
+    SHINE.wrap(&format!("{FOR} {key}\n{}", reference.to_text()))
 }
 
-/// The reference in a file's `text`: none for another schema version, one
-/// measured another way, or one not read.
-pub fn from_text(text: &str) -> Option<Reference> {
-    Reference::from_text(SHINE.body(text)?)
+/// The reference in a file's `text`, when measured for `key`: none for
+/// another key or schema version, one measured another way, or one not
+/// read.
+pub fn from_text(key: &str, text: &str) -> Option<Reference> {
+    let (first, rest) = SHINE.body(text)?.split_once('\n')?;
+    (first == format!("{FOR} {key}"))
+        .then(|| Reference::from_text(rest))
+        .flatten()
 }
 
-/// What names a song's file: its path, its sung lines' words as timed
+/// What a song's reference is measured for: its sung lines' words as timed
 /// (each word's text, times, letters, whether a backing one and, when it
 /// is, that it is not to be sung) and its melody, hashed.
-pub fn key(path: &Path, lyrics: &Lyrics, waveform: &Waveform) -> String {
+pub fn key(lyrics: &Lyrics, waveform: &Waveform) -> String {
     use std::fmt::Write as _;
-    let mut text = format!("{} shine\n", path.display());
+    let mut text = "shine\n".to_owned();
     for line in lyrics.lines.iter().filter(|l| !l.words.is_empty()) {
         for w in &line.words {
             let _ = write!(
@@ -73,35 +81,27 @@ pub fn key(path: &Path, lyrics: &Lyrics, waveform: &Waveform) -> String {
     crate::store::cache::name(&text)
 }
 
-/// The folder the files are kept in: `shine` beside the analyses' folder
-/// `analyses`.
-pub fn beside(analyses: &Path) -> PathBuf {
-    analyses.parent().unwrap_or(analyses).join("shine")
+/// The reference measured for `key` kept in the song's folder `song`, where
+/// there is one of this version.
+pub fn load(song: &Path, key: &str) -> Option<Reference> {
+    let file = crate::store::mover::locate(&song.join(crate::store::song::SHINE));
+    from_text(key, &std::fs::read_to_string(file).ok()?)
 }
 
-/// The reference kept for `key` in `dir`, where there is one of this
-/// version.
-pub fn load(dir: &Path, key: &str) -> Option<Reference> {
-    let file = crate::store::mover::locate(&dir.join(format!("{key}.txt")));
-    from_text(&std::fs::read_to_string(file).ok()?)
-}
-
-/// `reference` kept for `key` in `dir`, durably.
-pub fn store(dir: &Path, key: &str, reference: &Reference) -> std::io::Result<()> {
-    let dir = crate::store::mover::current(dir);
-    durable::write_atomic(
-        &dir.join(format!("{key}.txt")),
-        to_text(reference).as_bytes(),
-    )
+/// `reference`, measured for `key`, kept in the song's folder `song`,
+/// durably.
+pub fn store(song: &Path, key: &str, reference: &Reference) -> std::io::Result<()> {
+    let file = crate::store::mover::current(&song.join(crate::store::song::SHINE));
+    durable::write_atomic(&file, to_text(key, reference).as_bytes())
 }
 
 /// The voice of `path`, mono ([`crate::work::voice::voice`]):
-/// the vocals of its stems kept in `stems` at their rate, else separated
-/// now at 16 kHz; and its rate.
-pub fn voice_of(stems: Option<&Path>, path: &Path) -> Result<(Vec<f32>, u32), String> {
+/// the vocals of its stems kept in its folder in `songs` at their rate,
+/// else separated now at 16 kHz; and its rate.
+pub fn voice_of(songs: Option<&Path>, path: &Path) -> Result<(Vec<f32>, u32), String> {
     use crate::work::voice::{voice, Voice};
     use jodel_playback::stems::{Stem, RATE};
-    let mut file = match voice(stems, path)? {
+    let mut file = match voice(songs, path)? {
         Voice::Kept(file) => *file,
         Voice::Separated(voice) => return Ok((voice, 16_000)),
     };
@@ -121,52 +121,31 @@ pub fn voice_of(stems: Option<&Path>, path: &Path) -> Result<(Vec<f32>, u32), St
     Ok((voice, RATE))
 }
 
-/// Where the worker reads and keeps: the analyses' folder (the references
-/// kept beside it, the stems too); none: nothing kept, the stems not read.
-#[derive(Clone, Debug, Default)]
-pub struct Folders {
-    /// The references.
-    pub shine: Option<PathBuf>,
-    /// The stems.
-    pub stems: Option<PathBuf>,
-}
-
-impl Folders {
-    /// Those beside the analyses' folder `analyses`.
-    pub fn beside(analyses: &Path) -> Folders {
-        Folders {
-            shine: Some(beside(analyses)),
-            stems: Some(crate::store::stems::beside(analyses)),
-        }
-    }
-}
-
 /// The reference of `path`'s singing to `notes` (made from its `lyrics`
-/// and `waveform`): kept in `folders` (none: not kept), else worked out
-/// from its voice and kept.
+/// and `waveform`): kept in its folder in the songs' folder `songs` (none:
+/// not kept), else worked out from its voice and kept.
 pub fn reference_of(
-    folders: &Folders,
+    songs: Option<&Path>,
     path: &Path,
     notes: &Notes,
     (lyrics, waveform): (&Lyrics, &Waveform),
 ) -> Result<Reference, String> {
-    let key = key(path, lyrics, waveform);
-    let dir = folders.shine.as_deref();
-    if let Some(kept) = dir.and_then(|d| load(d, &key)) {
+    let key = key(lyrics, waveform);
+    let song = songs.and_then(|s| crate::store::song::folder(s, path));
+    if let Some(kept) = song.as_deref().and_then(|s| load(s, &key)) {
         if kept.phrases.len() == notes.lines.len() {
             return Ok(kept);
         }
     }
-    let (voice, rate) = voice_of(folders.stems.as_deref(), path)?;
+    let (voice, rate) = voice_of(songs, path)?;
     let reference = Original::new(notes, &voice, rate).reference();
-    if let Some(dir) = dir {
-        if let Err(e) = store(dir, &key, &reference) {
+    if let Some(song) = &song {
+        if let Err(e) = store(song, &key, &reference) {
             crate::trace::note(format!("shine: not kept for {}: {e}", path.display()));
         }
     }
     Ok(reference)
 }
-
 /// A song's notes, wanted with their reference: the song, the lyrics and
 /// the waveform they are made from.
 #[derive(Clone, Debug)]
@@ -201,16 +180,17 @@ pub struct Found {
 pub struct ShineWorker(Latest<Made, Found>);
 
 impl ShineWorker {
-    /// A worker reading and keeping in `folders`, calling `notify` as each
+    /// A worker reading and keeping in the songs' folders in `songs` (none:
+    /// nothing kept), calling `notify` as each
     /// is done. Its GPU work (separating a song without kept stems) gives
     /// way to the window's frames, and is for the song being sung: it
     /// loads its model while the song is sung.
-    pub fn new(folders: Folders, notify: Notify) -> ShineWorker {
+    pub fn new(songs: Option<PathBuf>, notify: Notify) -> ShineWorker {
         ShineWorker(Latest::new(
             move || {
                 jodel_gpu::pace::background();
                 crate::work::stages::for_the_song_sung();
-                move |made| work(&folders, made)
+                move |made| work(songs.as_deref(), made)
             },
             notify,
         ))
@@ -235,8 +215,8 @@ impl ShineWorker {
     }
 }
 
-/// `made`'s reference, kept in `folders`.
-fn work(folders: &Folders, made: Made) -> Found {
+/// `made`'s reference, kept in its folder in `songs`.
+fn work(songs: Option<&Path>, made: Made) -> Found {
     let Some(melody) = &made.waveform.melody else {
         return Found {
             made,
@@ -249,8 +229,7 @@ fn work(folders: &Folders, made: Made) -> Found {
     let tally = jodel_gpu::GpuSeparator::tally_all;
     let before = crate::trace::on().then(tally);
     let started = std::time::Instant::now();
-    let reference = match reference_of(folders, &made.path, &notes, (&made.lyrics, &made.waveform))
-    {
+    let reference = match reference_of(songs, &made.path, &notes, (&made.lyrics, &made.waveform)) {
         Ok(r) => {
             crate::trace::note(format!(
                 "shine: {} phrases of {} to shine on, in {:.1} s{}",

@@ -15,7 +15,6 @@
 //! file is only read. [`open_track`] puts it together for a track being
 //! opened.
 
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -24,6 +23,7 @@ use symphonia::core::formats;
 
 use super::meta::bare_key;
 use super::{Container, Tags};
+use crate::held::Input;
 
 /// The largest `moov` atom read (its sample tables grow with the length).
 const MAX_MOOV: u64 = 64 * 1024 * 1024;
@@ -352,8 +352,8 @@ pub(crate) fn mp4_track(path: &Path, track_id: u32) -> Option<Mp4Track> {
 }
 
 fn read_moov(path: &Path) -> Option<Vec<u8>> {
-    let mut file = File::open(path).ok()?;
-    let length = file.metadata().ok()?.len();
+    let mut file = Input::open(path).ok()?;
+    let length = file.len().ok()?;
     let mut at = 0u64;
     while at + 8 <= length {
         file.seek(SeekFrom::Start(at)).ok()?;

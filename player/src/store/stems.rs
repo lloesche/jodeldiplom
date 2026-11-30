@@ -2,51 +2,33 @@
 //! track is separated once: when it is got ready (its analysis writes
 //! them), not each time it plays on stems.
 //!
-//! They are kept in `stems` in the data folder, beside the analyses,
-//! one file per track, named by a hash of its path, size and modification
-//! time and the stems format. The folder is kept under [`BUDGET`]: after a
-//! file is written, the least recently used go first (a file read for
-//! playing counts as used).
+//! They are kept in each song's folder ([`crate::store::song::STEMS`]).
+//! All of them are kept under [`BUDGET`]: after a file is written, the
+//! least recently used go first (a file read for playing counts as used).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
-use jodel_playback::stem_file::{self, StemFile, StemStore};
+use jodel_playback::stem_file::{StemFile, StemStore};
 
 /// How much the stems may take on disk, at most (a four-minute song takes
 /// about 60 to 120 MB).
 pub const BUDGET: u64 = 30 * 1024 * 1024 * 1024;
 
-/// The stems folder beside the analyses' folder `analyses`.
-pub fn beside(analyses: &Path) -> PathBuf {
-    analyses.parent().unwrap_or(analyses).join("stems")
+/// The stems file in the song's folder `song` (whether or not it is
+/// there).
+pub fn file_in(song: &Path) -> PathBuf {
+    song.join(crate::store::song::STEMS)
 }
-
-/// The stems file of `path` in `dir` (whether or not it is there); `None`
-/// when the file cannot be read.
-pub fn file_for(dir: &Path, path: &Path) -> Option<PathBuf> {
-    Some(file_of(dir, &crate::store::cache::identity(path)?))
-}
-
-/// The stems file in `dir` of the file `identity` names (its path, size
-/// and modification time: [`crate::store::cache::identity`]), whether or not it
-/// is there.
-pub fn file_of(dir: &Path, identity: &str) -> PathBuf {
-    let key = format!("{identity} stems v{}", stem_file::FORMAT);
-    dir.join(format!("{}.stems", crate::store::cache::name(&key)))
-}
-
-/// Whether the stems of `path` are kept in `dir` (whole: opened, its
-/// head, end and index read). A file under their name that is not a
+/// Whether the stems are kept in the song's folder `song` (whole: opened,
+/// its head, end and index read). A file under their name that is not a
 /// whole stems file (damaged: they are written under another name until
 /// they are) is removed, so that they are made again; one that cannot be
 /// opened now (held by another, say) is left, and not taken as kept.
-pub fn is_kept(dir: &Path, path: &Path) -> bool {
-    let Some(file) = file_for(dir, path) else {
-        return false;
-    };
+pub fn is_kept(song: &Path) -> bool {
+    let file = file_in(song);
     let at = crate::store::mover::locate(&file);
     if !at.is_file() {
         return false;
@@ -142,25 +124,26 @@ fn wait_kept(path: &Path) {
         .unwrap_or_else(|e| e.into_inner());
 }
 
-/// The stems of `path` kept in `dir`, opened ([`open`]); when none are,
-/// but they are being written into their file now ([`Keeping`]), once
-/// they are.
-pub fn open_waiting(dir: &Path, path: &Path) -> Option<StemFile> {
-    open(dir, path).or_else(|| {
+/// The stems of `path` kept in its folder in `songs`, opened ([`open`]);
+/// when none are, but they are being written into their file now
+/// ([`Keeping`]), once they are.
+pub fn open_waiting(songs: &Path, path: &Path) -> Option<StemFile> {
+    open(songs, path).or_else(|| {
         wait_kept(path);
-        open(dir, path)
+        open(songs, path)
     })
 }
 
-/// The stems of `path` kept in `dir`, opened (and marked as used).
+/// The stems of `path` kept in its folder in `songs`, opened (and marked
+/// as used).
 #[expect(
     clippy::disallowed_methods,
     reason = "marks the kept stems as used: their modified time only, no bytes written"
 )]
-pub fn open(dir: &Path, path: &Path) -> Option<StemFile> {
+pub fn open(songs: &Path, path: &Path) -> Option<StemFile> {
     // Where it is now: while the data folder moves, not yet moved is where
     // it was.
-    let file = crate::store::mover::locate(&file_for(dir, path)?);
+    let file = crate::store::mover::locate(&file_in(&crate::store::song::folder(songs, path)?));
     let opened = StemFile::open(&file).ok()?;
     if let Ok(f) = fs::OpenOptions::new().write(true).open(&file) {
         let _ = f.set_modified(SystemTime::now());
@@ -168,19 +151,16 @@ pub fn open(dir: &Path, path: &Path) -> Option<StemFile> {
     Some(opened)
 }
 
-/// Deletes the least recently used stems files in `dir` until they take
-/// `budget` bytes at most.
-pub fn prune(dir: &Path, budget: u64) {
-    let dir = &crate::store::mover::current(dir);
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "stems"))
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            Some((meta.modified().ok()?, meta.len(), e.path()))
+/// Deletes the least recently used stems files in the songs' folders in
+/// `songs` until they take `budget` bytes at most.
+pub fn prune(songs: &Path, budget: u64) {
+    let songs = &crate::store::mover::current(songs);
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = crate::store::song::folders(songs)
+        .into_iter()
+        .map(|song| file_in(&song))
+        .filter_map(|file| {
+            let meta = fs::metadata(&file).ok()?;
+            Some((meta.modified().ok()?, meta.len(), file))
         })
         .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
@@ -197,19 +177,19 @@ pub fn prune(dir: &Path, budget: u64) {
 
 /// The engine's way to the kept stems.
 pub struct Store {
-    dir: PathBuf,
+    songs: PathBuf,
 }
 
 impl Store {
-    /// The store over `dir`, for the engine.
-    pub fn shared(dir: PathBuf) -> Arc<dyn StemStore> {
-        Arc::new(Store { dir })
+    /// The store over the songs' folders in `songs`, for the engine.
+    pub fn shared(songs: PathBuf) -> Arc<dyn StemStore> {
+        Arc::new(Store { songs })
     }
 }
 
 impl StemStore for Store {
     fn open(&self, path: &Path) -> Option<StemFile> {
-        open(&self.dir, path)
+        open(&self.songs, path)
     }
 }
 
@@ -225,28 +205,22 @@ mod tests {
     fn the_least_recently_used_go_first() {
         let dir = jodel_testkit::TempDir::new("stems-prune");
         let now = SystemTime::now();
-        for (i, name) in ["old", "middle", "new"].iter().enumerate() {
-            let path = dir.join(format!("{name}.stems"));
-            fs::write(&path, vec![0u8; 1000]).unwrap();
+        let mut songs = Vec::new();
+        for i in 0..3u64 {
+            let path = file_in(&crate::store::song::SongKey(u128::from(i)).folder(&dir));
+            durable::write_atomic(&path, &[0u8; 1000]).unwrap();
             let f = fs::OpenOptions::new().write(true).open(&path).unwrap();
-            f.set_modified(now - std::time::Duration::from_secs(100 * (3 - i as u64)))
+            f.set_modified(now - std::time::Duration::from_secs(100 * (3 - i)))
                 .unwrap();
+            songs.push(path);
         }
-        fs::write(dir.join("other.txt"), vec![0u8; 5000]).unwrap();
+        let other = crate::store::song::SongKey(0)
+            .folder(&dir)
+            .join("beats.txt");
+        durable::write_atomic(&other, &[0u8; 5000]).unwrap();
         prune(&dir, 2000);
-        let mut left: Vec<String> = fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["middle.stems", "new.stems", "other.txt"]);
-        // A track's file changes name with the track.
-        let track = dir.join("song.flac");
-        fs::write(&track, b"one").unwrap();
-        let a = file_for(&dir, &track).unwrap();
-        fs::write(&track, b"longer").unwrap();
-        assert_ne!(file_for(&dir, &track).unwrap(), a);
+        assert!(!songs[0].exists(), "the oldest went");
+        assert!(songs[1].exists() && songs[2].exists() && other.exists());
     }
 
     /// A stems file there but not whole (cut off, or garbage) is not taken
@@ -256,11 +230,12 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("stems-garbage");
         let track = dir.join("song.flac");
         fs::write(&track, b"a track").unwrap();
-        let file = file_for(&dir, &track).unwrap();
-        assert!(!is_kept(&dir, &track));
+        let song = crate::store::song::folder(&dir.join("songs"), &track).unwrap();
+        let file = file_in(&song);
+        assert!(!is_kept(&song));
         let garbage: Vec<u8> = (0..4096u32).map(|i| (i * 31 % 256) as u8).collect();
-        fs::write(&file, &garbage).unwrap();
-        assert!(!is_kept(&dir, &track));
+        durable::write_atomic(&file, &garbage).unwrap();
+        assert!(!is_kept(&song));
         assert!(!file.exists(), "garbage removed");
         // A whole one is kept; cut off, it is not, and goes.
         let mut keeping = Keeping::create(&file, &track, 44_100, "a test").expect("made");
@@ -270,13 +245,12 @@ mod tests {
             .push(jodel_playback::stems::PerStem([stem; 4]))
             .unwrap();
         keeping.finish().unwrap();
-        assert!(is_kept(&dir, &track));
+        assert!(is_kept(&song));
         let whole = fs::read(&file).unwrap();
         fs::write(&file, &whole[..whole.len() / 2]).unwrap();
-        assert!(!is_kept(&dir, &track));
+        assert!(!is_kept(&song));
         assert!(!file.exists(), "cut off removed");
     }
-
     /// What wants a track's stems waits while its analysis separates them
     /// into their file, and for nothing else.
     #[test]
@@ -315,7 +289,7 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("stems-dropped");
         let track = dir.join("dropped.flac");
         fs::write(&track, b"a track").unwrap();
-        let to = file_for(&dir, &track).unwrap();
+        let to = file_in(&crate::store::song::folder(&dir, &track).unwrap());
         let keeping = Keeping::create(&to, &track, 44_100, "a test").expect("made");
         let (tx, rx) = std::sync::mpsc::channel();
         let (waiting_dir, waiting_track) = (dir.to_path_buf(), track.clone());

@@ -1,6 +1,6 @@
-//! A song's lyrics as edited by hand, kept as the user's own work: in
-//! `lyric-edits` in the data folder, beside the lyrics' cache, never
-//! forgotten with it (`--clean-cache`).
+//! A song's lyrics as edited by hand, kept as the user's own work: in the
+//! song's folder ([`crate::store::song::LYRIC_EDITS`]), beside the lyrics'
+//! cache, never forgotten with it (`--clean-cache`).
 //!
 //! The edits are the whole text as edited (a word or a line replaced, put
 //! in or taken out: the edited text takes the place of the one found), and
@@ -9,13 +9,12 @@
 //! it. They are kept as a [`Lyrics`] with only those times
 //! ([`Lyrics::edits`]); here are their file and where it is kept.
 //!
-//! A file a song, named by a hash of its path and size (as the grids fixed
-//! by hand are: a file whose tags are saved again keeps its edits),
-//! [`cache::LYRIC_EDITS`]:
+//! A file a song (one whose bytes change, its tags saved again, is another
+//! song, with another folder), [`cache::LYRIC_EDITS`]:
 //!
 //! ```text
 //! jodeldiplom-cache lyric-edits 1 by jodeldiplom 0.1.0
-//! key /music/a song.flac 31415926
+//! key 0123456789abcdef0123456789abcdef
 //! source lrclib
 //! line
 //! word - - - Hold
@@ -26,7 +25,9 @@
 //! word 20.000000 20.500000 not-sung,voice:-3 Never
 //! ```
 //!
-//! `key` is the song's path and size; `source` where the text was found
+//! `key` is the song's key ([`crate::store::song::SongKey`]; one written
+//! before songs had folders of their own has its path and size, read all
+//! the same: the file's folder says whose it is); `source` where the text was found
 //! ([`Source::name`]); then the lines in order, `line` for a sung one and
 //! `break` for a break in the singing, each `word` after its line as
 //! `word START END MARKS TEXT`: the times set by hand in seconds (`- -`:
@@ -47,12 +48,6 @@ use std::path::{Path, PathBuf};
 use jodel_lyrics::{Line, Lyrics, Source, Timing, Word};
 
 use crate::store::cache;
-
-/// What finds a song's edits: its path and size.
-fn key(path: &Path) -> Option<String> {
-    let size = std::fs::metadata(path).ok()?.len();
-    Some(format!("{} {size}", path.display()))
-}
 
 /// `edits` as the file for the song `key` names holds them, in
 /// [`cache::LYRIC_EDITS`]'s version.
@@ -86,18 +81,15 @@ pub fn to_text(key: &str, edits: &Lyrics) -> String {
     cache::LYRIC_EDITS.wrap(&s)
 }
 
-/// The edits in a file's `text`, if it was written for the song `key` (in
-/// any version of [`cache::LYRIC_EDITS`] up to this player's: the user's
-/// work is kept).
-pub fn from_text(key: &str, text: &str) -> Option<Lyrics> {
+/// The edits in a file's `text` (in any version of [`cache::LYRIC_EDITS`]
+/// up to this player's: the user's work is kept).
+pub fn from_text(text: &str) -> Option<Lyrics> {
     let (version, body) = cache::LYRIC_EDITS.open(text)?;
     if version > cache::LYRIC_EDITS.version {
         return None;
     }
     let mut lines = body.lines();
-    if lines.next()?.strip_prefix("key ")? != key.replace('\n', " ") {
-        return None;
-    }
+    lines.next()?.strip_prefix("key ")?;
     let source = Source::parse(lines.next()?.strip_prefix("source ")?)?;
     let mut out = Lyrics {
         lines: Vec::new(),
@@ -146,38 +138,40 @@ pub fn from_text(key: &str, text: &str) -> Option<Lyrics> {
     Some(out)
 }
 
-/// The songs' edits, kept in a folder.
+/// The songs' edits, kept in their folders.
 #[derive(Clone, Debug)]
 pub struct EditStore {
-    /// The folder (`lyric-edits` in the data folder:
-    /// [`crate::store::dirs::Data::lyric_edits`]).
+    /// The songs' folder ([`crate::store::dirs::Data::songs`]).
     pub dir: PathBuf,
 }
 
 impl EditStore {
-    /// The edits kept in `dir`.
+    /// The edits kept in the songs' folders in `dir`.
     pub fn new(dir: impl Into<PathBuf>) -> EditStore {
         EditStore { dir: dir.into() }
     }
 
-    /// The file of the edits kept under `key`.
-    fn file(&self, key: &str) -> PathBuf {
-        self.dir.join(format!("{}.txt", cache::name(key)))
+    /// The song at `path`'s key and the file of its edits.
+    fn file(&self, path: &Path) -> Option<(String, PathBuf)> {
+        let key = crate::store::song::find(&self.dir, path)?;
+        let file = key.folder(&self.dir).join(crate::store::song::LYRIC_EDITS);
+        Some((key.hex(), file))
     }
 
     /// The edits of the song at `path`, if it has any (where they are now:
     /// while the data folder moves, not yet moved is where it was).
     pub fn load(&self, path: &Path) -> Option<Lyrics> {
-        let key = key(path)?;
-        let bytes = crate::store::mover::read(&self.file(&key)).ok()?;
-        from_text(&key, &String::from_utf8(bytes).ok()?)
+        let (_, file) = self.file(path)?;
+        let bytes = crate::store::mover::read(&file).ok()?;
+        from_text(&String::from_utf8(bytes).ok()?)
     }
 
     /// Keeps `edits` as the song at `path`'s, whole or not at all; `None`
     /// forgets its edits (its text as found, timed by the aligner again).
     pub fn save(&self, path: &Path, edits: Option<&Lyrics>) -> io::Result<()> {
-        let key = key(path).ok_or_else(|| io::Error::other("the song cannot be read"))?;
-        let file = self.file(&key);
+        let (key, file) = self
+            .file(path)
+            .ok_or_else(|| io::Error::other("the song cannot be read"))?;
         match edits {
             Some(edits) => durable::write_atomic(
                 &crate::store::mover::current(&file),
@@ -209,10 +203,11 @@ mod tests {
         let edits = sample();
         assert!(edits.lines[1].is_break);
         assert!(edits.lines[0].words[2].backing);
-        let text = to_text("/music/a.flac 1", &edits);
-        assert_eq!(from_text("/music/a.flac 1", &text), Some(edits.clone()));
-        // Another song's file is not this one's.
-        assert_eq!(from_text("/music/b.flac 1", &text), None);
+        let text = to_text("0123456789abcdef0123456789abcdef", &edits);
+        assert_eq!(from_text(&text), Some(edits.clone()));
+        // One written before songs had folders of their own: read too.
+        let older = to_text("/music/a.flac 1", &edits);
+        assert_eq!(from_text(&older), Some(edits.clone()));
     }
 
     /// Edits kept are found again, also while the data folder moves (where
@@ -224,7 +219,7 @@ mod tests {
         let song = dir.join("music/a song.flac");
         durable::write_atomic(&song, b"not music").unwrap();
         let (old, new) = (dir.join("old"), dir.join("new"));
-        let store = EditStore::new(old.join("lyric-edits"));
+        let store = EditStore::new(old.join("songs"));
         assert_eq!(store.load(&song), None);
         let edits = sample();
         store.save(&song, Some(&edits)).unwrap();
@@ -238,7 +233,7 @@ mod tests {
         crate::store::mover::begin(&settings, &[(old.clone(), new.clone())]).unwrap();
         assert_eq!(store.load(&song), Some(edits.clone()));
         crate::store::mover::finish(&settings);
-        let moved = EditStore::new(new.join("lyric-edits"));
+        let moved = EditStore::new(new.join("songs"));
         assert_eq!(moved.load(&song), Some(edits.clone()));
         assert_eq!(store.load(&song), Some(edits.clone()));
         // New edits go where the folder is now; forgotten, gone.

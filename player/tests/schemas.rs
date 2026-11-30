@@ -81,6 +81,44 @@ fn headerless(text: &[u8]) -> String {
     text.split_once('\n').unwrap().1.to_owned()
 }
 
+/// Where each kind of file is kept in the data folder, a line a file
+/// (`<key>`: a song's key; `<picture>`: a scene's picture's name): pinned,
+/// so a file renamed or moved in a song's folder fails here until the
+/// layout's version is raised (and the data mover taught to take the old
+/// one over: `jodeldiplom::store::rekey`).
+#[test]
+fn the_layout_is_pinned() {
+    use jodeldiplom::store::song;
+    let folder = format!("{}/ab/cd/<key>", song::SONGS);
+    let mut text = format!("{}/{}\n", song::SONGS, song::INDEX);
+    for name in song::NAMES {
+        text += &format!("{folder}/{name}\n");
+    }
+    text += &format!("{folder}/{}/<picture>.parts\n", song::SCENES);
+    let seeds = jodeldiplom::work::scenes::SEEDS;
+    text += &format!("{folder}/{}/{seeds}\n", song::SCENES);
+    pinned(&cache::LAYOUT, "txt", cache::LAYOUT.wrap(&text).as_bytes());
+}
+
+/// The index of the songs known: pinned, read back the same.
+#[test]
+fn song_index_files_are_pinned() {
+    use jodeldiplom::store::song::{index_text, parse_index, SongKey};
+    let mut known = std::collections::HashMap::new();
+    let key = SongKey(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+    known.insert(
+        PathBuf::from("/music/a song.flac"),
+        ((31_415_926, 1_700_000_000_123_456_789), key),
+    );
+    known.insert(PathBuf::from("Z:\\music\\b.flac"), ((2, 3), SongKey(7)));
+    let kept = pinned(&cache::SONG_INDEX, "txt", index_text(&known).as_bytes());
+    let kept = String::from_utf8(kept).unwrap();
+    assert_eq!(
+        parse_index(cache::SONG_INDEX.body(&kept).unwrap()),
+        Some(known)
+    );
+}
+
 #[test]
 fn analysis_files_are_pinned() {
     let mut a = Analysis {
@@ -154,9 +192,9 @@ fn lyrics_files_are_pinned() {
         Source::Lrclib,
     );
     c.store_text("k", &found).unwrap();
-    let kept = pinned(&cache::LYRICS_TEXT, "lrc", &read("k.lrc"));
+    let kept = pinned(&cache::LYRICS_TEXT, "lrc", &read("k/lyrics.lrc"));
     let lines = |l: &Lyrics| -> Vec<String> { l.lines.iter().map(|l| l.text()).collect() };
-    std::fs::write(dir.join("k.lrc"), &kept).unwrap();
+    std::fs::write(dir.join("k/lyrics.lrc"), &kept).unwrap();
     let text = |c: &Cache| match c.text("k") {
         Kept::Current(l) => l,
         other => panic!("not read: {other:?}"),
@@ -168,8 +206,8 @@ fn lyrics_files_are_pinned() {
     // None found.
     c.store_none("n", &Found::Instrumental, 1_700_000_000)
         .unwrap();
-    let kept = pinned(&cache::LYRICS_NONE, "none", &read("n.none"));
-    std::fs::write(dir.join("n.none"), &kept).unwrap();
+    let kept = pinned(&cache::LYRICS_NONE, "none", &read("n/lyrics.none"));
+    std::fs::write(dir.join("n/lyrics.none"), &kept).unwrap();
     assert!(matches!(
         c.none("n", 1_700_000_100),
         Some(Found::Instrumental)
@@ -185,8 +223,8 @@ fn lyrics_files_are_pinned() {
     timed.lines[0].words[0].letters = vec![0.0, 0.1, 0.3];
     timed.lines[0].words[1].letters = vec![0.0, 0.04, 0.2, 0.5];
     c.store_timed("t", &timed).unwrap();
-    let kept = pinned(&cache::LYRICS_TIMED, "lrc", &read("t.timed.lrc"));
-    std::fs::write(dir.join("t.timed.lrc"), &kept).unwrap();
+    let kept = pinned(&cache::LYRICS_TIMED, "lrc", &read("t/lyrics.timed.lrc"));
+    std::fs::write(dir.join("t/lyrics.timed.lrc"), &kept).unwrap();
     let back = c.timed("t").unwrap();
     timed.lines[0].synced = None;
     assert_eq!(back.to_lrc(), timed.to_lrc());
@@ -212,11 +250,11 @@ fn lyric_edit_files_are_pinned_and_every_version_is_read() {
     let edits = edits();
     let kept = pinned(&cache::LYRIC_EDITS, "txt", to_text(key, &edits).as_bytes());
     let kept = String::from_utf8(kept).unwrap();
-    assert_eq!(from_text(key, &kept), Some(edits));
+    assert_eq!(from_text(&kept), Some(edits));
     // The user's work: every version's sample is still read.
     for version in 1..=cache::LYRIC_EDITS.version {
         let text = std::fs::read_to_string(sample(&cache::LYRIC_EDITS, version, "txt")).unwrap();
-        assert!(from_text(key, &text).is_some(), "version {version}");
+        assert!(from_text(&text).is_some(), "version {version}");
     }
 }
 
@@ -237,7 +275,7 @@ fn edited_lyrics_timed_are_pinned() {
     timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 8));
     timed.timing.detail = jodel_lyrics::Detail::Words;
     c.store_edited("e", &edits, &timed).unwrap();
-    let file = dir.join("e.edited.lrc");
+    let file = dir.join("e/lyrics.edited.lrc");
     let kept = pinned(&cache::LYRICS_EDITED, "lrc", &std::fs::read(&file).unwrap());
     std::fs::write(&file, &kept).unwrap();
     let back = c.edited("e", &edits).unwrap();
@@ -391,7 +429,7 @@ fn a_file_without_a_header_is_the_users_first_version_or_no_cache() {
     let found = Lyrics::parse_text("One line\n", Source::Lrclib);
     c.store_text("k", &found).unwrap();
     c.store_timed("k", &found).unwrap();
-    for name in ["k.lrc", "k.timed.lrc"] {
+    for name in ["k/lyrics.lrc", "k/lyrics.timed.lrc"] {
         let file = dir.join(name);
         let text = headerless(&std::fs::read(&file).unwrap());
         durable::write_atomic(&file, text.as_bytes()).unwrap();
@@ -432,14 +470,17 @@ fn shine_files_are_pinned() {
         "\nversion {}\n",
         jodeldiplom::core::shine::reference::VERSION
     );
-    let text = shine::to_text(&reference).replace(&measured, "\nversion x\n");
+    let key = "0123456789abcdef";
+    let text = shine::to_text(key, &reference).replace(&measured, "\nversion x\n");
     let kept = pinned(&cache::SHINE, "txt", text.as_bytes());
     let kept = String::from_utf8(kept)
         .unwrap()
         .replace("\nversion x\n", &measured);
-    assert_eq!(shine::from_text(&kept), Some(reference));
+    assert_eq!(shine::from_text(key, &kept), Some(reference));
     let other = kept.replace("\nversion ", "\nversion 9");
-    assert_eq!(shine::from_text(&other), None);
+    assert_eq!(shine::from_text(key, &other), None);
+    // Measured for other words or another melody: not read.
+    assert_eq!(shine::from_text("fedcba9876543210", &kept), None);
 }
 
 /// A song's loudness kept: pinned, read back the same.

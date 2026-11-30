@@ -69,6 +69,7 @@ pub mod desk;
 pub mod engine;
 mod error;
 mod headers;
+pub mod held;
 pub mod rate;
 pub mod remix;
 pub mod resample;

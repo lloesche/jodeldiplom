@@ -3,7 +3,12 @@
 //! ([`SessionKeeper`]), and queues saved as playlists.
 //!
 //! Both are M3U8 files (UTF-8, one path a line), so other players read
-//! them too: the session adds its state in comment lines of its own.
+//! them too: the session adds its state in comment lines of its own, and
+//! a song hashed has its key ([`crate::store::song::SongKey`]) on a line
+//! of its own before its path, `#JODEL:xxh3=<32 hex figures>` (as
+//! `#EXTINF` goes before a path): read back, the entry is trusted as it is,
+//! the file not looked at ([`crate::store::song::carry`]). A line that does
+//! not read as one is passed over, as other players pass over all of them.
 //! They live beside `config.toml`: `session.m3u8`, and the saved queues
 //! in `queues/`.
 
@@ -15,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::clock::AppClock;
 use crate::core::State;
+use crate::store::song::SongKey;
 
 /// The session kept between runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -71,49 +77,96 @@ impl Session {
     }
 }
 
+/// What starts the line of a song's key, before its path.
+const KEY: &str = "#JODEL:xxh3=";
+
 /// Writes `tracks` to `path` as an M3U8 playlist, with `extra` comment
 /// lines after its header; through a file beside it, so a crash leaves
 /// the old one.
 pub fn write_playlist(path: &Path, tracks: &[PathBuf], extra: &[String]) -> io::Result<()> {
+    let entries: Vec<(PathBuf, Option<SongKey>)> = (tracks.iter())
+        .map(|t| (t.clone(), crate::store::song::key_of(t)))
+        .collect();
+    durable::write_atomic(path, playlist_text(&entries, extra).as_bytes())
+}
+
+/// A playlist's text: its header, `extra` comment lines, then each entry,
+/// its key's line (where it has one) before its path.
+pub fn playlist_text(entries: &[(PathBuf, Option<SongKey>)], extra: &[String]) -> String {
     let mut text = String::from("#EXTM3U\n");
     for line in extra {
         text.push_str(line);
         text.push('\n');
     }
-    for track in tracks {
+    for (track, key) in entries {
+        if let Some(key) = key {
+            text.push_str(&format!("{KEY}{}\n", key.hex()));
+        }
         text.push_str(&track.display().to_string());
         text.push('\n');
     }
-    durable::write_atomic(path, text.as_bytes())
+    text
 }
 
-/// The tracks of the playlist at `path` (M3U or M3U8).
+/// The tracks of the playlist at `path` (M3U or M3U8), each key one
+/// carries trusted from now on ([`tracks`]).
 pub fn read_playlist(path: &Path) -> io::Result<Vec<PathBuf>> {
     let bytes = fs::read(path)?;
     Ok(tracks(&String::from_utf8_lossy(&bytes), path.parent()))
 }
 
-/// A playlist's tracks: every line that is not a comment, a relative one
-/// from the playlist's folder, a `file://` one as its path.
+/// A playlist's tracks ([`entries`]), the key each carries trusted from
+/// now on ([`crate::store::song::carry`]).
 fn tracks(text: &str, base: Option<&Path>) -> Vec<PathBuf> {
-    text.lines()
-        .map(|l| l.trim_start_matches('\u{feff}').trim())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            if let Some(url) = l.strip_prefix("file://") {
-                return from_url(url);
+    (entries(text, base).into_iter())
+        .map(|(path, key)| {
+            if let Some(key) = key {
+                crate::store::song::carry(&path, key);
             }
-            // Relative ones from the playlist's folder (one with a root,
-            // `\x` on Windows, stays as it is).
-            let path = PathBuf::from(l);
-            match base {
-                Some(base) if path.is_relative() && !path.has_root() => base.join(path),
-                _ => path,
-            }
+            path
         })
         .collect()
 }
 
+/// A playlist's entries: every line that is not a comment, a relative one
+/// from the playlist's folder, a `file://` one as its path; each with the
+/// key a `#JODEL:xxh3=` line just before it gives (one that does not read
+/// as a key: none).
+pub fn entries(text: &str, base: Option<&Path>) -> Vec<(PathBuf, Option<SongKey>)> {
+    let mut out = Vec::new();
+    let mut key = None;
+    for line in text
+        .lines()
+        .map(|l| l.trim_start_matches('\u{feff}').trim())
+    {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(hex) = line.strip_prefix(KEY) {
+            key = (hex.len() == 32)
+                .then(|| u128::from_str_radix(hex, 16).ok())
+                .flatten()
+                .map(SongKey);
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let path = if let Some(url) = line.strip_prefix("file://") {
+            from_url(url)
+        } else {
+            // Relative ones from the playlist's folder (one with a root,
+            // `\x` on Windows, stays as it is).
+            let path = PathBuf::from(line);
+            match base {
+                Some(base) if path.is_relative() && !path.has_root() => base.join(path),
+                _ => path,
+            }
+        };
+        out.push((path, key.take()));
+    }
+    out
+}
 /// The path of a `file://` URL's rest (`/C:/x` on Windows is `C:/x`),
 /// its `%XX` escapes decoded.
 fn from_url(url: &str) -> PathBuf {
@@ -309,6 +362,65 @@ mod tests {
         fs::write(&path, "#EXTM3U\n#JODELDIPLOM-CURRENT:5\n/m/x.flac\n").unwrap();
         assert_eq!(Session::load(&path).unwrap().current, None);
         assert_eq!(Session::load(&dir.join("none.m3u8")), None);
+    }
+
+    /// A song's key goes before its path and reads back with it; a
+    /// playlist of another player (none) reads as before, and a key's
+    /// line that does not read as one is passed over.
+    #[test]
+    fn keys_go_before_their_paths_and_read_back() {
+        let key = SongKey(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+        let entries = vec![
+            (PathBuf::from("Z:\\music\\a.flac"), Some(key)),
+            (PathBuf::from("Z:\\music\\b.flac"), None),
+        ];
+        let text = playlist_text(&entries, &["#JODELDIPLOM-CURRENT:1".into()]);
+        assert_eq!(
+            text,
+            "#EXTM3U\n#JODELDIPLOM-CURRENT:1\n#JODEL:xxh3=0123456789abcdef0123456789abcdef\n\
+             Z:\\music\\a.flac\nZ:\\music\\b.flac\n"
+        );
+        assert_eq!(super::entries(&text, None), entries);
+        // Another player's, with its own lines.
+        let other = "#EXTM3U\n#EXTINF:200,Band - Song\n/m/a.mp3\n#EXTINF:-1,Other\n/m/b.mp3\n";
+        let read = super::entries(other, None);
+        assert_eq!(read, [("/m/a.mp3".into(), None), ("/m/b.mp3".into(), None)]);
+        // Amiss (too short, not hex): passed over, the path read keyless.
+        for bad in [
+            "#JODEL:xxh3=0123",
+            "#JODEL:xxh3=zz23456789abcdef0123456789abcdef",
+        ] {
+            let read = super::entries(&format!("{bad}\n/m/a.flac\n"), None);
+            assert_eq!(read, [("/m/a.flac".into(), None)]);
+        }
+        // A key's line is for the path just after it, never another.
+        let read = super::entries(
+            "#JODEL:xxh3=0123456789abcdef0123456789abcdef\n#EXTINF:1,x\n/m/a.flac\n/m/b.flac\n",
+            None,
+        );
+        assert_eq!(
+            read,
+            [("/m/a.flac".into(), Some(key)), ("/m/b.flac".into(), None)]
+        );
+    }
+
+    /// A queue read back trusts the keys its entries carry: the songs are
+    /// not looked at (here: not there at all).
+    #[test]
+    fn a_queue_read_back_finds_its_songs_by_the_keys_it_carries() {
+        let dir = temp("carried");
+        let path = dir.join("queue.m3u8");
+        let song = dir.join("gone/song.flac");
+        let key = SongKey(42);
+        durable::write_atomic(
+            &path,
+            playlist_text(&[(song.clone(), Some(key))], &[]).as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(read_playlist(&path).unwrap(), std::slice::from_ref(&song));
+        let songs = dir.join("songs");
+        assert_eq!(crate::store::song::lookup(&songs, &song), Some(key));
+        assert_eq!(crate::store::song::key_of(&song), Some(key));
     }
 
     #[test]

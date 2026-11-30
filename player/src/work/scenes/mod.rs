@@ -1,16 +1,16 @@
 //! A song's story scenes, karaoke's backdrop in the game
 //! (`crate::gui::backdrop::scenes`).
 //!
-//! The story's drawing step leaves a song's scenes in its folder in the
-//! data folder's `scenes/` ([`SceneStore::folder`]): a picture a scene and
+//! The story's drawing step leaves a song's scenes in its folder
+//! ([`SceneStore::folder`]): a picture a scene and
 //! their description ([`Scenes`], [`FILE`]),
 //! `crate::work::story::draw`'s. The story's last step in the song's
 //! preparation takes each picture apart once ([`take_apart`], on the GPU
 //! by [`GpuNets`], `split.rs`: its depth and the matte of its subject, its
 //! heads held flat by the faces found ([`FaceNet`], on the processor), two
 //! or three layers or a warp, the plate behind the layers filled) and
-//! keeps it by the picture's bytes in a cache of its own ([`SceneStore`],
-//! made again where [`VERSION`] changes). As the song plays, its scenes'
+//! keeps it beside the picture, with the picture's bytes' hash
+//! ([`SceneStore`], made again where [`VERSION`] changes). As the song plays, its scenes'
 //! texels are made ready for the GPU from what is kept ([`Ready`], on a
 //! thread of their own: [`PlayingStory`]), so a scene showing costs the
 //! window no more than sending them over.
@@ -24,8 +24,6 @@ mod playing;
 mod split;
 mod store;
 
-use std::path::Path;
-
 use image::RgbImage;
 
 pub use describe::{Scene, Scenes, FILE};
@@ -37,16 +35,7 @@ pub use models::{
 };
 pub use playing::PlayingStory;
 pub use split::{alphas, derive, half, Cuts, Derived, Head, Split};
-pub use store::{from_bytes, to_bytes, SceneStore};
-
-/// A song's key, its scenes' folder's name ([`SceneStore::folder`]) and
-/// its pictures' seeds' (`crate::work::story::draw::seed`): as the lyrics'
-/// cache keys a song (its path, size and modification time: a file
-/// retagged is drawn afresh), or its path's hash where it cannot be read.
-pub fn song_key(path: &Path) -> String {
-    crate::work::lyrics::store::cache_key(path)
-        .unwrap_or_else(|| crate::store::cache::name(&path.display().to_string()))
-}
+pub use store::{from_bytes, seed_key, to_bytes, SceneStore, SEEDS};
 
 #[cfg(test)]
 pub(crate) use job::tests::{drawn, ByRed};

@@ -19,7 +19,7 @@ use jodeldiplom::core::karaoke::{NotSingable, NO_STORY};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::{job_done, karaoke, Action, Job, Placing, Side, StoryFact};
 use jodeldiplom::store::dirs::Data;
-use jodeldiplom::work::scenes::{song_key, taken_apart, SceneStore, Scenes};
+use jodeldiplom::work::scenes::{taken_apart, SceneStore, Scenes};
 
 /// How long the songs may take to be made ready, their stories with the
 /// rest: the language model's plans and a few minutes of pictures each.
@@ -70,10 +70,10 @@ fn queued_songs_get_their_stories_made_in_the_background() {
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
     let mut lyrics = jodeldiplom::work::lyrics::Options::new(true);
-    lyrics.cache = Some(data.lyrics());
-    lyrics.edits = Some(data.lyric_edits());
+    lyrics.cache = Some(data.songs());
+    lyrics.edits = Some(data.songs());
     options.lyrics = Some(lyrics);
-    options.rhythm_cache = Some(data.analyses());
+    options.rhythm_cache = Some(data.songs());
     options.data = Some(data.clone());
     jodeldiplom::cli::set_models(&mut options, &paths);
     assert!(
@@ -114,7 +114,7 @@ fn queued_songs_get_their_stories_made_in_the_background() {
         made.iter().all(Option::is_some)
     });
     assert!(all, "made: {made:?}");
-    let store = SceneStore::new(data.scenes(), data.scene_parts());
+    let store = SceneStore::new(data.songs());
     let facts = |a: &jodeldiplom::app::App| -> Vec<Option<StoryFact>> {
         (songs.iter())
             .map(|song| a.state.facts.get(song).and_then(|f| f.story.clone()))
@@ -124,7 +124,7 @@ fn queued_songs_get_their_stories_made_in_the_background() {
     for (k, song) in songs.iter().enumerate() {
         match &told[k] {
             Some(StoryFact::Made) => {
-                let scenes = Scenes::read(&store.folder(&song_key(song))).expect("its scenes");
+                let scenes = Scenes::read(&store.folder(song).unwrap()).expect("its scenes");
                 assert_eq!(taken_apart(&scenes, &store), Ok(true));
                 println!(
                     "{}: {} scenes, made after {:.0} s",
@@ -198,7 +198,7 @@ fn queued_songs_get_their_stories_made_in_the_background() {
     );
     // Its scenes not made ready (no game's backdrop shows); in Karaoke
     // mode, they are.
-    let scenes = Scenes::read(&store.folder(&song_key(&songs[first]))).expect("its scenes");
+    let scenes = Scenes::read(&store.folder(&songs[first]).unwrap()).expect("its scenes");
     assert!(app.story().is_none(), "no texels outside the game");
     // Entered once the tab has its lyrics again (read as they are wanted).
     app.dispatch(Action::ShowSide(Side::Karaoke));

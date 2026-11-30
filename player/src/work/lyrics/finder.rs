@@ -11,7 +11,7 @@ use jodel_lyrics::sources::{SidecarSource, TagSource};
 use jodel_lyrics::{Found, Lyrics, LyricsSource, Source, Track};
 
 use super::edits::EditStore;
-use super::store::{cache_key, Cache, Kept};
+use super::store::{Cache, Kept};
 use super::timing::Job;
 use super::web::Lrclib;
 use super::{relined, Answer, Options, WordTimer, OUTDATED};
@@ -91,7 +91,7 @@ impl Finder {
     /// line times of the text found here ([`local_text`]) as its scaffold,
     /// and our times of it when kept for these edits by the timer in use.
     fn edited(&self, track: &Track, edits: &Lyrics) -> Answer {
-        let key = cache_key(&track.path);
+        let key = self.cache.as_ref().and_then(|c| c.key(&track.path));
         let cache = self.cache.as_ref().zip(key.as_deref());
         let mut text = edits.clone();
         if let Kept::Current(found) = local_text(track, cache) {
@@ -116,7 +116,7 @@ impl Finder {
         wait: &dyn Fn(Duration) -> bool,
         fetching: &dyn Fn(bool),
     ) -> Answer {
-        let key = cache_key(&track.path);
+        let key = self.cache.as_ref().and_then(|c| c.key(&track.path));
         let cache = self.cache.as_ref().zip(key.as_deref());
         let found = |lyrics: Lyrics| {
             let timed = cache

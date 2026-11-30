@@ -34,23 +34,11 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Data folder
 
-- **One folder per song, keyed by the file's hash** (the owner,
-  2026-11-29): a song's identity is the 128-bit xxh3 of the whole file (fast,
-  no cryptographic need; collisions are no concern at 128 bits; not its
-  path, size and time: a NAS mapped to another drive letter, a moved or
-  renamed file must keep its data; a retagged file is processed again,
-  accepted). Everything about a song in one folder named by that hash,
-  split git-style (`ab/cd/abcd…`): its lyrics, beat analysis, loudness,
-  shine, stems, story plan with its model log, scenes and their parts,
-  cover. A small index from path, size and time to the hash, so a song is
-  not read again only to find its folder. The file is read once: on a miss
-  its bytes are read into memory and hashed as they come in, then its
-  folder is looked up, and only if it has none are the same bytes decoded
-  for the work (stems, beats, words); nothing reads the file a second time
-  for the hash.
-  The existing data moves once through the data mover. At 160k queued
-  songs the heavy work (stems, stories) must stay on demand, with a size
-  limit and eviction.
+- **A size limit and eviction for the songs' folders** (the owner,
+  2026-11-29): at 160k queued songs the heavy work (stems, stories) must
+  stay on demand, with a size limit and eviction over the songs' folders
+  (today only the stems are kept under 30 GB), and the index of the songs
+  (`songs/index.txt`, written whole on each song read) kept small enough.
 
 ## Themes
 

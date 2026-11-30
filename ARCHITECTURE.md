@@ -99,7 +99,7 @@ side effects is outside it and driven by what it returns.
 | Presentation models | `view` | what each screen says, as plain data (rows, labels, tones, the Karaoke picture, the bubbles' fill). |
 | The running player | `app`, `desk_wiring`, `preview`, `sync`, `clock` | `App` holds the `State`, carries out the effects (`app::effects`), pumps the channels, answers the window's frames (`app::frame`); its subsystems own their parts: the microphone and the singing (`app::mic`), the cover heard (`work::art`), the spectrum (`spectrum`), the session kept (`store::session`), a data folder's move (`store::mover`); `desk_wiring` builds the desk and the engine on it; `preview` and `sync` play on it beside the engine. |
 | Workers | `work` (`work::rhythm`, `work::lyrics`, `work::story`, `work::scenes`, `work::art`, `work::shine`, `work::loudness`, `work::download`), `browser` (details, search), `setup`, `store::mover`, `store::grids` | background threads, each with its queue (`work`: a `Queue` its threads wait on, the `Lanes` of what is wanted now and ahead, a `Job` that tells how it stands and waits for a retry); results come back as `Action`s through an `Outbox` (`work::outbox`). Their GPU work goes by model, a queue a model (`work::stages`). |
-| Stores | `store` (`store::cache`, `store::dirs`, `store::mover`, `store::session`, `store::grids`, `store::delays`, `store::scores`, `store::keep`, `store::patches`, `store::stems`), `config`; the workers keep their own (`work::rhythm`, `work::lyrics`, `work::story`, `work::scenes`, `work::shine`, `work::loudness`) | what is kept on disk, where, and in which schema. |
+| Stores | `store` (`store::cache`, `store::dirs`, `store::song`, `store::mover`, `store::rekey`, `store::session`, `store::grids`, `store::delays`, `store::scores`, `store::keep`, `store::patches`, `store::stems`), `config`; the workers keep their own (`work::rhythm`, `work::lyrics`, `work::story`, `work::scenes`, `work::shine`, `work::loudness`) | what is kept on disk, where, and in which schema; everything about a song in its folder, named by its bytes' hash (`store::song`, found through the index of the songs known). |
 | Sounds | `sfx` | the game's moments as sounds: the conductor plans notes on the song's grid and key for the synth on the desk's effects input. |
 | The window | `gui` | the iced application (`gui::window`), its screens (`gui::screens`) built from the look's tokens and shared widgets (`gui::look`, `gui::widgets`), the Mixer tab (`gui::mixer`), the lanes (`gui::lanes`), and Karaoke mode on the GPU: the stage (`gui::stage`, its GPU side `gui::stage::gpu` and its shader's shapes `gui::stage::shapes`), the effects (`gui::fx`), the backdrop (`gui::backdrop`), the light (`gui::bloom`), the bursts (`gui::particles`). |
 | Platform | `cli`, `diag`, `single`, `icon`, `calendar`, `trace` | the command line, `--diag`, one player at a time, the icon, the date, the timing trace. |
@@ -155,21 +155,21 @@ its lyrics are settled, in the same order:
 ```text
  rhythm worker ─ decode once ─┬─ mono at 22.05 kHz ─► jodel_rhythm::Analyzer:
                               │    flux and the Beat This! network, each through
-                              │    trackers, voted on one grid; meter, bars ─► rhythm/*.txt
+                              │    trackers, voted on one grid; meter, bars ─► <song>/beats.txt
                               ├─ mono at 44.1 kHz ─► the key
                               └─ stereo at 44.1 kHz ─► the separator on the GPU
-                                   ─► stems kept (stems/), the waveforms and the
-                                      melody (rhythm/*.wave)
+                                   ─► stems kept (<song>/stems.bin), the waveforms and the
+                                      melody (<song>/beats.wave)
  lyrics worker ─ the file's tag, a .lrc beside it, the cache, LRCLIB
               ─► the text that fits the recording (the recogniser's hearing)
               ─► the words aligned to the vocal stem (wav2vec2, CTC), the source's
-                 line times as the scaffold ─► lyrics/*.timed.lrc
+                 line times as the scaffold ─► <song>/lyrics.timed.lrc
  story worker ─ the lyrics as settled ─► Gemma 4 E4B splits them into scenes, then
-                 writes a picture's prompt a scene ─► stories/*.txt (and its model log)
+                 writes a picture's prompt a scene ─► <song>/story.txt (and its model log)
               ─► Qwen3-4B encodes the pictures' prompts ─► FLUX.2 [klein] draws
-                 a picture a scene ─► scenes/<song>/
+                 a picture a scene ─► <song>/scenes/
               ─► depth and cut-out on the GPU, faces found on the CPU
-                 ─► each scene's layers and plate ─► scene-parts/*.parts
+                 ─► each scene's layers and plate ─► <song>/scenes/*.parts
 ```
 
 Each answers with `Action::Rhythm`, `Action::Lyrics` or a job's state, and
@@ -270,7 +270,7 @@ Real-time rules, and what holds them:
 | The engine, the mixer and the game's sounds | `desk_wiring::Engine` (inside `App`), with `sfx::Sfx` and its conductor | `App`, as effects come |
 | The settings | `config.toml` in the settings folder, read into `Config` (in `State`) | the Settings screen and the keys, saved by `Effect::SaveConfig` |
 | The user's own records | the settings folder: the session and saved queues, grids fixed by hand, the singer's delays, kept singing (`recordings/`), the data move's journal | their stores; every older version of them is still read |
-| What can be made again | the data folder: the models, analyses and waveforms, stems, lyrics, shine, loudness, stories, scenes and scene parts, and the best scores | the workers, through `durable`; read only in the schema version written (`store/cache.rs`) |
+| What can be made again | the data folder: the models, and a folder a song (`songs/ab/cd/<key>`, the key the xxh3 of the file's bytes) with its analysis and waveforms, stems, lyrics, shine, loudness, story, scenes and scene parts; the best scores | the workers, through `durable`; read only in the schema version written (`store/cache.rs`) |
 
 Two folders, decided once at the start (`store::dirs::Folders`) and handed to
 everything that reads or writes there:

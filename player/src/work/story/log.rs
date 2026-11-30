@@ -3,8 +3,8 @@
 //! (its words, its seed, its thought and its answer, and how it was read),
 //! then the image model's prompt and seed for every scene, or why the song
 //! has no story. While a plan is made its log is written whole after each
-//! entry through `durable`, beside the song's plan in the data folder's
-//! `stories` ([`UNFINISHED`]); once a result is kept (a plan, or no story)
+//! entry through `durable`, beside the song's plan in its folder in the
+//! data folder ([`UNFINISHED`]); once a result is kept (a plan, or no story)
 //! it becomes the song's log ([`EXTENSION`], [`ModelLog::keep`]), the one
 //! before set aside once ([`PREVIOUS`]), so a plan made again can be
 //! compared with the one it replaced. A run that keeps nothing (stopped

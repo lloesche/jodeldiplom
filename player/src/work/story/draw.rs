@@ -116,7 +116,7 @@ pub fn memory() -> Footprint {
 }
 
 /// The seed of the `index`th scene's picture of the song of `song_key`
-/// ([`crate::work::scenes::song_key`]).
+/// ([`crate::work::scenes::SceneStore::seed_key`]).
 pub fn seed(song_key: &str, index: usize) -> u64 {
     jodel_dsp::fnv1a(format!("{song_key} scene {index}").as_bytes())
 }
@@ -155,10 +155,11 @@ pub struct Drawing {
 impl Drawing {
     /// The drawing of `plan`, of `song` (the file at `path`, its scenes'
     /// spans from its lines as they are now), kept in `store` (looks at the
-    /// song's file for its key: not for the window's thread).
-    pub fn new(path: PathBuf, song: &Song, plan: &Plan, store: &SceneStore) -> Drawing {
-        let key = crate::work::scenes::song_key(&path);
-        let folder = store.folder(&key);
+    /// song's file for its key: not for the window's thread); none where
+    /// the song cannot be read.
+    pub fn new(path: PathBuf, song: &Song, plan: &Plan, store: &SceneStore) -> Option<Drawing> {
+        let key = store.seed_key(&path)?;
+        let folder = store.folder(&path)?;
         let pictures = (plan.scenes.iter().enumerate())
             .map(|(index, scene)| {
                 let seed = seed(&key, index);
@@ -173,12 +174,12 @@ impl Drawing {
                 }
             })
             .collect();
-        Drawing {
+        Some(Drawing {
             path,
             spans: story::spans(song, plan),
             folder,
             pictures,
-        }
+        })
     }
 
     /// The song's file.
@@ -287,7 +288,7 @@ impl Drawing {
 
     /// The drawing step's last write: its scenes described in its folder
     /// (every picture in it before), then the pictures no longer its own
-    /// let go.
+    /// let go, and their parts with them.
     pub fn keep(&self) -> Result<(), String> {
         self.described().write(&self.folder)?;
         let folder = mover::current(&self.folder);
@@ -296,6 +297,7 @@ impl Drawing {
             .map(|e| e.path())
             .filter(|f| f.extension().is_some_and(|x| x == "png") && !own.contains(&file_name(f)));
         for file in stale {
+            let _ = std::fs::remove_file(file.with_extension("parts"));
             let _ = std::fs::remove_file(file);
         }
         let _ = durable::sync_dir(&folder);

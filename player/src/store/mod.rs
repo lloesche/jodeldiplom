@@ -11,6 +11,9 @@
 //!   ([`scores`]), the singing kept ([`keep`]), the Shader tab's looks
 //!   ([`looks`]) and the game's sounds'
 //!   patches ([`patches`]).
+//! - Every song's folder, named by the hash of its bytes, and the index of
+//!   the songs known ([`song`]); the old layout, a folder a kind, taken to
+//!   it once ([`rekey`]).
 //! - What could be made again: the stems kept ([`stems`]). The workers
 //!   keep the rest of it ([`crate::work`]).
 //! - The thread a store writes its files on, in the order asked
@@ -24,7 +27,9 @@ pub mod keep;
 pub mod looks;
 pub mod mover;
 pub mod patches;
+pub mod rekey;
 pub mod scores;
 pub mod session;
+pub mod song;
 pub mod stems;
 pub mod writer;

@@ -1,9 +1,9 @@
 //! Songs for measuring the speech recogniser: each song in the player's
-//! caches with LRCLIB's text and its stems kept, written to OUT_DIR/KEY/ as
-//! `voice.wav` (its voice from the kept stems, mono 16 kHz 32-bit float,
-//! nothing separated again), `lyrics.txt` (LRCLIB's text, a line a line)
-//! and `name.txt`. The songs themselves are only looked at (their size and
-//! date name their stems), never opened.
+//! songs' folders (the index's) with LRCLIB's text and its stems kept,
+//! written to OUT_DIR/KEY/ as `voice.wav` (its voice from the kept stems,
+//! mono 16 kHz 32-bit float, nothing separated again), `lyrics.txt`
+//! (LRCLIB's text, a line a line) and `name.txt`. The songs themselves are
+//! never opened (but the one given with `--song`, read for its key).
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example voice_export -- DATA_DIR OUT_DIR
@@ -21,15 +21,15 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = Path::new(&args[0]);
     let out = Path::new(&args[1]);
-    let stems = data.join("stems");
+    let songs = data.join(jodeldiplom::store::song::SONGS);
     // `-- DATA_DIR OUT_DIR --song SONG_PATH TEXT_FILE`: one song, its text
     // given (a reference for a song LRCLIB lacks).
     if args.get(2).is_some_and(|a| a == "--song") {
         let path = Path::new(&args[3]);
         let text = fs::read_to_string(&args[4]).unwrap();
-        let file = jodeldiplom::store::stems::open(&stems, path).expect("its stems kept");
+        let file = jodeldiplom::store::stems::open(&songs, path).expect("its stems kept");
         let voice = jodeldiplom::work::voice::voice_16k(file).unwrap();
-        let key = jodeldiplom::work::lyrics::store::cache_key(path).unwrap();
+        let key = jodeldiplom::store::song::find(&songs, path).unwrap().hex();
         let dir = out.join(&key);
         let lines: Vec<&str> = text
             .lines()
@@ -51,26 +51,14 @@ fn main() {
         return;
     }
     let mut written = 0;
-    for entry in fs::read_dir(data.join("analyses")).unwrap().flatten() {
-        let Ok(text) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        let Some(key) = text.lines().find_map(|l| l.strip_prefix("key ")) else {
-            continue;
-        };
-        let parts: Vec<&str> = key.rsplitn(3, ' ').collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        let song = parts[2];
-        let path = Path::new(song.rsplitn(3, ' ').nth(2).unwrap_or(song));
-        let lyrics_key = jodeldiplom::store::cache::name(song);
+    for (path, key) in jodeldiplom::store::song::known(&songs) {
+        let folder = key.folder(&songs);
+        let lyrics_key = key.hex();
         let dir = out.join(&lyrics_key);
         if dir.join("voice.wav").is_file() {
             continue;
         }
-        let Ok(found) = fs::read_to_string(data.join("lyrics").join(format!("{lyrics_key}.lrc")))
-        else {
+        let Ok(found) = fs::read_to_string(folder.join("lyrics.lrc")) else {
             continue;
         };
         let Some(body) = jodeldiplom::store::cache::LYRICS_TEXT.body(&found) else {
@@ -80,7 +68,8 @@ fn main() {
         if lyrics.source != jodel_lyrics::Source::Lrclib || lyrics.lines.len() < 8 {
             continue;
         }
-        let Some(file) = jodeldiplom::store::stems::open(&stems, path) else {
+        let stems = jodeldiplom::store::stems::file_in(&folder);
+        let Ok(file) = jodel_playback::StemFile::open(&stems) else {
             continue;
         };
         let Ok(voice) = jodeldiplom::work::voice::voice_16k(file) else {

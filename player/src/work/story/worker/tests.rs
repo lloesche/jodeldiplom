@@ -281,8 +281,8 @@ fn setting(tag: &str, songs: usize) -> (TempDir, Places, Vec<PathBuf>, Settled) 
     let settled: Settled = Arc::new(Mutex::new(Ok(Some(lyrics(true, "I")))));
     let read = Arc::clone(&settled);
     let places = Places {
-        stories: dir.join("stories"),
-        scenes: SceneStore::new(dir.join("scenes"), dir.join("scene-parts")),
+        songs: dir.join("songs"),
+        scenes: SceneStore::new(dir.join("songs")),
         lyrics: Arc::new(move |_| read.lock().unwrap().clone()),
     };
     let paths = (0..songs)
@@ -389,7 +389,7 @@ fn pictures_of(plan: &Plan) -> usize {
 
 /// The folder of the song at `path`'s scenes in `places`.
 fn folder(places: &Places, path: &Path) -> PathBuf {
-    places.scenes.folder(&crate::work::scenes::song_key(path))
+    places.scenes.folder(path).unwrap()
 }
 
 /// One round of `songs`, each wanted while `still` says, with `tried`
@@ -663,7 +663,7 @@ fn without_models_or_timed_lines_there_is_no_story() {
     let always = |_: &StorySong| true;
     let (drawn, next) = next_round(&song, with, &always, &mut Tried::default());
     assert!(drawn.is_empty() && matches!(next, Next::At(_)));
-    assert!(!dir.join("stories").exists() && !dir.join("scenes").exists());
+    assert!(crate::store::song::folders(&dir.join("songs")).is_empty());
     let news = of(&told(&rx), &paths[0]);
     assert_eq!(news, ["on", "planning", "off", "not now: no GPU"]);
     let fakes = Fakes::new();
@@ -680,7 +680,7 @@ fn without_models_or_timed_lines_there_is_no_story() {
         assert_eq!(fakes.took(), Vec::<String>::new());
         assert_eq!(of(&told(&rx), &paths[0]), ["none"]);
     }
-    assert!(!dir.join("stories").exists() && !dir.join("scenes").exists());
+    assert!(crate::store::song::folders(&dir.join("songs")).is_empty());
 }
 
 /// A round plans only as many songs as their prompts would fill

@@ -77,7 +77,8 @@ pub struct AppOptions {
     pub devices: DeviceLister,
     /// Messages to show at the start (config warnings).
     pub notes: Vec<String>,
-    /// Where beat analyses are kept ([`crate::store::dirs::Data::analyses`]);
+    /// The songs' folders, where everything about a song is kept (its beat
+    /// analysis, stems, loudness and shine: [`crate::store::dirs::Data::songs`]);
     /// `None`: not kept.
     pub rhythm_cache: Option<PathBuf>,
     /// Where beat grids fixed by hand are kept
@@ -351,8 +352,8 @@ impl App {
         state.preparing.push(core::Job::Lyrics);
         // The songs' story scenes are in the data folder; the song
         // playing's are made ready there.
-        let scenes = (options.data.as_ref())
-            .map(|d| crate::work::scenes::SceneStore::new(d.scenes(), d.scene_parts()));
+        let scenes =
+            (options.data.as_ref()).map(|d| crate::work::scenes::SceneStore::new(d.songs()));
         let playing_story =
             (scenes.clone()).map(|s| crate::work::scenes::PlayingStory::start(s, outbox.notify()));
         // A model gone or damaged while the player runs is got again, said
@@ -379,7 +380,7 @@ impl App {
             .map(|((data, (files, nets)), (scenes, playing))| {
                 use crate::work::story::worker::{GpuModels, Places, StoryWorker};
                 let places = Places {
-                    stories: data.stories(),
+                    songs: data.songs(),
                     scenes,
                     lyrics: Arc::new(move |path| crate::work::lyrics::settled(&story_lyrics, path)),
                 };
@@ -428,7 +429,7 @@ impl App {
             stem_store: options
                 .rhythm_cache
                 .as_deref()
-                .map(|dir| crate::store::stems::Store::shared(crate::store::stems::beside(dir))),
+                .map(|songs| crate::store::stems::Store::shared(songs.to_owned())),
             search: None,
             spectrum: SpectrumGate::new(),
             prep_art: ArtWorker::new(options.notify.clone()),

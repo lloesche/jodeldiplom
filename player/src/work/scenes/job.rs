@@ -76,7 +76,7 @@ fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
 /// picture read for its hash).
 pub fn taken_apart(scenes: &Scenes, store: &SceneStore) -> Result<bool, String> {
     for scene in &scenes.scenes {
-        if store.load(&picture_of(scene)?.0).is_none() {
+        if store.load(&scene.picture, &picture_of(scene)?.0).is_none() {
             return Ok(false);
         }
     }
@@ -105,7 +105,7 @@ pub fn take_apart(
     let mut took = Vec::new();
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
-        if store.load(&hash).is_some() {
+        if store.load(&scene.picture, &hash).is_some() {
             took.push(None);
             continue;
         }
@@ -113,7 +113,7 @@ pub fn take_apart(
             return Ok(TakenApart::GivenUp);
         }
         let (parts, t) = derive(&picture, hash, nets)?;
-        store.keep(&parts)?;
+        store.keep(&scene.picture, &parts)?;
         took.push(Some(t));
     }
     Ok(TakenApart::All(took))
@@ -126,7 +126,7 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
         let parts: Derived = store
-            .load(&hash)
+            .load(&scene.picture, &hash)
             .ok_or_else(|| format!("{}: not taken apart", scene.picture.display()))?;
         ready.push(Ready::new((scene.start, scene.end), &picture, &parts));
         hashes.push(hash);
@@ -205,7 +205,7 @@ pub(crate) mod tests {
     /// where the drawing step leaves them (the song at `song`, a file
     /// there): a disc in front, then a slope of light; their pictures.
     pub(crate) fn drawn(store: &SceneStore, song: &Path) -> [PathBuf; 2] {
-        let folder = store.folder(&crate::work::scenes::song_key(song));
+        let folder = store.folder(song).unwrap();
         std::fs::create_dir_all(&folder).unwrap();
         let paths = ["00.png", "01.png"].map(|n| folder.join(n));
         picture(Some(60.0)).save(&paths[0]).unwrap();
@@ -240,7 +240,7 @@ pub(crate) mod tests {
         let dir = jodel_testkit::TempDir::new("scenes");
         let song = dir.join("a song.wav");
         durable::write_atomic(&song, b"a song").unwrap();
-        let store = SceneStore::new(dir.join("scenes"), dir.join("scene-parts"));
+        let store = SceneStore::new(dir.join("songs"));
         // Nothing left for the song: no story.
         assert_eq!(store.scenes_of(&song), None);
         let paths = drawn(&store, &song);
@@ -284,12 +284,9 @@ pub(crate) mod tests {
         // The slope of light alone: the warp.
         assert_eq!(plain.moved, Moved::Warp);
         assert_eq!(disc.span, (0.0, 8.0));
-        // Kept by picture, in a cache apart from the songs' scenes: taken
-        // apart again, the models are not asked again.
-        assert_eq!(
-            std::fs::read_dir(dir.join("scene-parts")).unwrap().count(),
-            2
-        );
+        // Kept beside each picture: taken apart again, the models are not
+        // asked again.
+        assert!(paths.iter().all(|p| p.with_extension("parts").is_file()));
         let again = all(take_apart(&scenes, &store, &nets, &|| true));
         assert!(again.iter().all(Option::is_none));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 2);

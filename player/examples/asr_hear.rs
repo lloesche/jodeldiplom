@@ -125,7 +125,8 @@ fn pick(n: usize, from: &str, seed: u64, not: &[String]) {
 /// A song's voice, kept in `voices` (16-bit WAV), else separated (and kept).
 fn voice(path: &Path, voices: Option<&Path>) -> Result<Vec<f32>, String> {
     let kept = voices.and_then(|dir| {
-        jodeldiplom::work::lyrics::store::cache_key(path).map(|k| dir.join(format!("{k}.wav")))
+        let key = jodeldiplom::store::song::SongKey::of(&std::fs::read(path).ok()?);
+        Some(dir.join(format!("{}.wav", key.hex())))
     });
     if let Some(file) = kept.as_ref().filter(|f| f.is_file()) {
         let bytes = std::fs::read(file).map_err(|e| e.to_string())?;

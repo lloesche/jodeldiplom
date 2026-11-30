@@ -228,6 +228,18 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     // the background ([`start_mover`]): until it has, what is not moved yet
     // is read where it is.
     crate::store::mover::resume(&folders.settings);
+    // A data folder in the old layout (a folder a kind) is taken to a
+    // folder a song once, by the mover ([`crate::store::rekey`]).
+    let data = &folders.data.0;
+    let moving_in = (crate::store::mover::journal(&folders.settings).into_iter())
+        .any(|(from, to)| to == *data && crate::store::rekey::needed(&from));
+    if crate::store::rekey::needed(data) || moving_in {
+        if let Err(e) = crate::store::mover::begin_rekey(&folders.settings, data) {
+            options.notes.push(format!(
+                "The data folder's new layout could not be noted: {e}"
+            ));
+        }
+    }
     // What a crash left half written (never under a file's name, so never
     // read) goes, in the background, once a day old.
     let mut swept = folders.data.swept();
@@ -238,7 +250,7 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
         }
     });
     let data = folders.data.clone();
-    options.rhythm_cache = Some(data.analyses());
+    options.rhythm_cache = Some(data.songs());
     options.grids = Some(folders.grids());
     options.session = Some(folders.session());
     options.restore_browser = args.path.is_none();
@@ -247,8 +259,8 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     // LRCLIB asked unless turned off. The speech models come once setup
     // has found them ([`set_models`]).
     let mut lyrics = crate::work::lyrics::Options::new(true);
-    lyrics.cache = Some(data.lyrics());
-    lyrics.edits = Some(data.lyric_edits());
+    lyrics.cache = Some(data.songs());
+    lyrics.edits = Some(data.songs());
     options.lyrics = Some(lyrics);
     options.data = Some(data);
     options.autoplay = autoplay;
@@ -260,7 +272,7 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     options.config = settings.effective;
     options.saved = settings.saved;
     options.config_file = settings.file;
-    options.notes = settings.warnings;
+    options.notes.extend(settings.warnings);
     options.devices = Arc::new(crate::desk_wiring::list_devices);
     Ok(options)
 }
@@ -323,7 +335,7 @@ pub fn set_models(options: &mut AppOptions, paths: &[(String, PathBuf)]) {
     let (speech, asr) = (found.speech, found.asr);
     let models = crate::work::lyrics::models::Models::new(speech.clone(), asr);
     options.model = Some(speech);
-    let stems = options.data.as_ref().map(crate::store::dirs::Data::stems);
+    let stems = options.data.as_ref().map(crate::store::dirs::Data::songs);
     let unreadable = (options.repair.as_ref()).map_or_else(
         crate::setup::Unreadable::none,
         crate::setup::Repair::unreadable,
@@ -405,10 +417,10 @@ mod tests {
         assert_eq!(options.queues, Some(settings.join("queues")));
         assert_eq!(options.grids, Some(settings.join("grids")));
         assert_eq!(options.data, Some(crate::store::dirs::Data(data.clone())));
-        assert_eq!(options.rhythm_cache, Some(data.join("analyses")));
+        assert_eq!(options.rhythm_cache, Some(data.join("songs")));
         assert_eq!(
             options.lyrics.as_ref().and_then(|l| l.cache.clone()),
-            Some(data.join("lyrics"))
+            Some(data.join("songs"))
         );
         // Everything under its own folder, nothing in the usual settings.
         let usual = crate::store::dirs::settings_dir();

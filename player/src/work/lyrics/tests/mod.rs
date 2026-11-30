@@ -4,7 +4,7 @@ use std::thread;
 use jodel_lyrics::prepare::Text;
 use jodel_lyrics::{Found, LyricsSource, Source};
 
-use super::store::{cache_key, Cache, Kept};
+use super::store::{Cache, Kept};
 use super::timer::asr_maker;
 use super::web::{retry_after, Lrclib, Response, BUSY_WAIT, LONGEST_WAIT, SPACING, USER_AGENT};
 use super::*;
@@ -352,7 +352,7 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
     assert_eq!(timed(&again), Some(jodel_lyrics::Maker::new("marker", 1)));
     // A timing kept by an older aligner is passed over and made again.
     let cache = Cache::new(dir.join("cache"));
-    let key = cache_key(&song).unwrap();
+    let key = Cache::new(dir.join("cache")).key(&song).unwrap();
     let mut older = cache.timed(&key).unwrap();
     older.timing.by = Some(Maker::new("marker", 0));
     cache.store_timed(&key, &older).unwrap();
@@ -588,7 +588,7 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
     assert!(web.asked().iter().any(|u| u.contains("/api/search")));
     // Kept: the right text is the song's from now on.
     let cache = Cache::new(dir.join("cache"));
-    let key = cache_key(&song).unwrap();
+    let key = Cache::new(dir.join("cache")).key(&song).unwrap();
     let Kept::Current(kept) = cache.text(&key) else {
         panic!("not kept");
     };
@@ -673,7 +673,7 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
     assert_eq!(texts(timed), ["First line", "The chorus", "The chorus"]);
     assert_eq!(texts(lyrics), ["First line", "The chorus"]);
     let cache = Cache::new(dir.join("cache"));
-    let key = cache_key(&song).unwrap();
+    let key = Cache::new(dir.join("cache")).key(&song).unwrap();
     let Kept::Current(kept) = cache.text(&key) else {
         panic!("not kept");
     };

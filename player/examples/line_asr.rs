@@ -38,30 +38,24 @@ fn json_text(s: &str) -> String {
     out
 }
 
-/// Every cached analysis: its song's path, its key and its text.
-fn analyses(data: &Path) -> Vec<(String, String, String)> {
+/// Every kept analysis, of the songs the index knows: its song's path,
+/// what made it (its key line), its text and its song's key.
+fn analyses(data: &Path) -> Vec<(String, String, String, String)> {
+    use jodeldiplom::store::song;
+    let songs = data.join(song::SONGS);
     let mut out = Vec::new();
-    for entry in fs::read_dir(data.join("analyses")).unwrap().flatten() {
-        let Ok(text) = fs::read_to_string(entry.path()) else {
+    for (path, key) in song::known(&songs) {
+        let Ok(text) = fs::read_to_string(key.folder(&songs).join(song::BEATS)) else {
             continue;
         };
-        let Some(key) = text
-            .lines()
-            .find_map(|l| l.strip_prefix("key "))
-            .map(str::to_owned)
-        else {
+        let Some(made) = text.lines().find_map(|l| l.strip_prefix("key ")) else {
             continue;
         };
-        let parts: Vec<&str> = key.rsplitn(3, ' ').collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        let song = parts[2].to_owned();
-        out.push((song, key, text));
+        let made = made.to_owned();
+        out.push((path.to_string_lossy().into_owned(), made, text, key.hex()));
     }
     out
 }
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = Path::new(&args[0]);
@@ -100,8 +94,8 @@ fn main() {
             .or_else(|| {
                 cached
                     .iter()
-                    .find(|(s, _, _)| jodeldiplom::store::cache::name(s) == id)
-                    .map(|(s, _, _)| PathBuf::from(s.rsplitn(3, ' ').nth(2).unwrap_or(s)))
+                    .find(|(_, _, _, key)| *key == id)
+                    .map(|(s, ..)| PathBuf::from(s))
             });
         let Some(song) = song else {
             println!("{id}: no song found");
@@ -110,8 +104,8 @@ fn main() {
         let song_text = song.to_string_lossy().into_owned();
         let analysis = cached
             .iter()
-            .filter(|(s, _, _)| s.starts_with(&song_text))
-            .find_map(|(_, key, text)| jodeldiplom::work::rhythm::from_text(key, text))
+            .filter(|(s, ..)| *s == song_text)
+            .find_map(|(_, key, text, _)| jodeldiplom::work::rhythm::from_text(key, text))
             .or_else(|| jodeldiplom::work::rhythm::analyze_file(&song, &recipe).ok());
         let voice = wav::read_wav(&dir.join("voice.wav")).expect("the voice");
         let heard = match asr.transcribe(&voice) {

@@ -1,0 +1,19 @@
+jodeldiplom-cache layout 1 by jodeldiplom x
+analyses/<h>.txt
+analyses/<h>.wave
+analyses/recent-analyses.txt
+stems/<h>.stems
+lyrics/<h>.lrc
+lyrics/<h>.none
+lyrics/<h>.timed.lrc
+lyrics/<h>.edited.lrc
+lyric-edits/<h>.txt
+loudness/<h>.txt
+shine/<h>.txt
+stories/<h>.txt
+stories/<h>.model.txt
+stories/<h>.model-previous.txt
+stories/<h>.model-unfinished.txt
+scenes/<h>/scenes.txt
+scenes/<h>/<picture>
+scene-parts/<h>.parts

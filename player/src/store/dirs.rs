@@ -6,11 +6,11 @@
 //!   keeps an app's settings, and not to be changed: `%APPDATA%\Jodeldiplom`,
 //!   `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom`.
 //! - **Data** ([`Data`]): what the player makes or fetches and could make
-//!   again: the speech models, the beat analyses and waveforms, the stems
-//!   kept, the lyrics found and our timings, the songs' stories, their
-//!   scenes and the scenes' parts; and
-//!   the user's own: the lyrics edited by hand, the best scores sung and
-//!   the game's sounds' patches kept. Large. It is the folder [`DATA`] inside a parent
+//!   again: the speech models and a folder a song ([`Data::songs`]: its
+//!   beat analysis and waveforms, stems, lyrics found and our timings,
+//!   loudness, shine, story and scenes, and the lyrics edited by hand); and
+//!   the user's own: the best scores sung and the game's sounds' patches
+//!   and looks kept. Large. It is the folder [`DATA`] inside a parent
 //!   the settings name (`data_folder`), by default the system's place for
 //!   an app's own data ([`default_data_parent`]): `%LOCALAPPDATA%`,
 //!   `~/Library/Application Support`, `~/.local/share`.
@@ -100,25 +100,11 @@ impl Data {
         self.0.join("models")
     }
 
-    /// The beat analyses and waveforms.
-    pub fn analyses(&self) -> PathBuf {
-        self.0.join("analyses")
-    }
-
-    /// The stems kept.
-    pub fn stems(&self) -> PathBuf {
-        self.0.join("stems")
-    }
-
-    /// The lyrics found and our timings.
-    pub fn lyrics(&self) -> PathBuf {
-        self.0.join("lyrics")
-    }
-
-    /// The lyrics edited by hand ([`crate::work::lyrics::edits`]): the user's
-    /// work, beside the lyrics' cache and never forgotten with it.
-    pub fn lyric_edits(&self) -> PathBuf {
-        self.0.join("lyric-edits")
+    /// Every song's folder ([`crate::store::song`]): its analysis and
+    /// waveforms, stems, lyrics (found, timed, edited by hand), loudness,
+    /// shine, story and scenes; and the index of the songs known.
+    pub fn songs(&self) -> PathBuf {
+        self.0.join(crate::store::song::SONGS)
     }
 
     /// The game's sounds' patches kept on the Synth tab
@@ -132,80 +118,24 @@ impl Data {
     pub fn looks(&self) -> PathBuf {
         self.0.join("looks")
     }
-
-    /// The songs' story scenes: a folder a song, as the story's drawing
-    /// step leaves them ([`crate::work::scenes::SceneStore::folder`]); not
-    /// a cache (they are long to make again), never forgotten.
-    pub fn scenes(&self) -> PathBuf {
-        self.0.join("scenes")
-    }
-
-    /// The parts derived from the story scenes' pictures
-    /// ([`crate::work::scenes::SceneStore`]): a cache.
-    pub fn scene_parts(&self) -> PathBuf {
-        self.0.join("scene-parts")
-    }
-
-    /// The songs' loudness as the karaoke plays them
-    /// ([`crate::work::loudness`]).
-    pub fn loudness(&self) -> PathBuf {
-        self.0.join("loudness")
-    }
-
-    /// The original singer's phrases worked out ([`crate::work::shine`]).
-    pub fn shine(&self) -> PathBuf {
-        self.0.join("shine")
-    }
-
-    /// The songs' stories planned for the karaoke
-    /// ([`crate::work::story`]).
-    pub fn stories(&self) -> PathBuf {
-        self.0.join("stories")
-    }
-
     /// The best scores sung.
     pub fn scores(&self) -> PathBuf {
         self.0.join("scores.txt")
     }
 
-    /// The folders of what the player makes and can make again, and what
-    /// each holds: what [`forget_cache`] forgets.
-    fn caches(&self) -> [(PathBuf, &'static str); 7] {
-        [
-            (
-                self.analyses(),
-                "beat analyses (an analysis and its waveform each)",
-            ),
-            (self.stems(), "kept stems"),
-            (self.lyrics(), "lyrics"),
-            (self.loudness(), "songs' loudness"),
-            (self.shine(), "original singer's phrases"),
-            (self.stories(), "songs' stories"),
-            (self.scene_parts(), "story scenes' depth and layers"),
-        ]
-    }
-
     /// The folders a crash may have left a file half written in (never
-    /// under a file's name, so never read): the caches', the models', the
-    /// lyrics edited, the patches and looks kept, and the scenes' (each
-    /// song's folder, written a picture at a time), as they are now.
+    /// under a file's name, so never read): the models', the patches' and
+    /// looks', the songs' (the index), each song's folder and its scenes',
+    /// as they are now.
     pub fn swept(&self) -> Vec<PathBuf> {
-        let mut dirs: Vec<PathBuf> = self.caches().into_iter().map(|(d, _)| d).collect();
-        dirs.push(self.models());
-        dirs.push(self.lyric_edits());
-        dirs.push(self.patches());
-        dirs.push(self.looks());
-        let songs = std::fs::read_dir(self.scenes())
-            .into_iter()
-            .flatten()
-            .flatten();
-        let songs = songs.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
-        dirs.extend(songs.map(|e| e.path()));
-        dirs.push(self.scenes());
+        let mut dirs = vec![self.models(), self.patches(), self.looks(), self.songs()];
+        for song in crate::store::song::folders(&self.songs()) {
+            dirs.push(song.join(crate::store::song::SCENES));
+            dirs.push(song);
+        }
         dirs
     }
 }
-
 /// Where one player keeps things, decided once at its start from its
 /// settings file (the usual one, or `--config`'s) and given to every part
 /// that reads or writes there: nothing looks a folder up on its own, so two
@@ -258,41 +188,33 @@ impl Folders {
     }
 }
 
-/// The record of the last analyses `--diag` shows, in the analyses' folder.
+/// The record of the last analyses `--diag` shows, in the songs' folder.
 const RECENT: &str = "recent-analyses.txt";
 
-/// Forgets what the player made and can make again (`--clean-cache`): the
-/// beat analyses (not the record `--diag` shows), the stems kept, the
-/// lyrics, the songs' loudness, the original singer's phrases, the songs'
-/// stories and their scenes' parts (not the scenes drawn: long to make
-/// again); in the data folder, and in the one a move is still taking
-/// it from (left there, it would come over). The models stay. What it
-/// did, a line a folder.
+/// Forgets what the player made and can make again (`--clean-cache`): in
+/// every song's folder, all but the lyrics edited by hand and the scenes
+/// drawn (long to make again; their parts go); in the data folder, and in
+/// the one a move is still taking it from (left there, it would come
+/// over); the index of the songs too (it only saves reading a song again
+/// for its key). The models and the record `--diag`
+/// shows stay. What it did, a line a folder.
 pub fn forget_cache(folders: &Folders) -> Vec<String> {
-    let mut said = Vec::new();
-    for data in folders.every_data() {
-        for (dir, what) in data.caches() {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                said.push(format!("No {what} in {}", dir.display()));
-                continue;
-            };
-            let mut count = 0;
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file()
-                    && path.file_name().is_some_and(|n| n != RECENT)
-                    && std::fs::remove_file(&path).is_ok()
-                {
-                    count += 1;
-                }
-            }
-            said.push(format!(
-                "Forgot {count} files of {what} in {}",
-                dir.display()
-            ));
-        }
-    }
-    said
+    folders
+        .every_data()
+        .iter()
+        .map(|data| {
+            let songs = data.songs();
+            let mut count = crate::store::song::forget_caches(&songs);
+            // The index too: a cache that only saves reading a song again.
+            count +=
+                usize::from(std::fs::remove_file(songs.join(crate::store::song::INDEX)).is_ok());
+            format!(
+                "Forgot {count} files of the songs' analyses, stems, lyrics, loudness, shine, \
+                 stories and scenes' parts in {}",
+                songs.display()
+            )
+        })
+        .collect()
 }
 
 /// Forgets the record of the last analyses `--diag` shows (`--clean-diag`),
@@ -303,7 +225,7 @@ pub fn forget_diag(folders: &Folders) -> Vec<String> {
         .every_data()
         .iter()
         .map(|data| {
-            let file = data.analyses().join(RECENT);
+            let file = data.songs().join(RECENT);
             match std::fs::remove_file(&file) {
                 Ok(()) => format!(
                     "Forgot the record of the last analyses in {}",
@@ -322,11 +244,12 @@ pub fn forget_diag(folders: &Folders) -> Vec<String> {
 )]
 mod tests {
     use super::*;
+    use crate::store::song::{SongKey, BEATS, LYRIC_EDITS, SCENES, SHINE};
 
-    /// `--clean-cache` forgets every cache, the original singer's phrases
-    /// too, in the data folder and in the one a move is still taking it
-    /// from; the models, the record `--diag` shows and the lyrics edited
-    /// by hand stay.
+    /// `--clean-cache` forgets every cache in every song's folder, the
+    /// original singer's phrases too, in the data folder and in the one a
+    /// move is still taking it from; the models, the record `--diag` shows,
+    /// the lyrics edited by hand and the scenes drawn stay.
     #[test]
     fn clean_cache_forgets_every_cache_in_both_places() {
         let dir = jodel_testkit::TempDir::new("forget");
@@ -336,45 +259,50 @@ mod tests {
         };
         let old = Data(dir.join("old"));
         let mut kept = Vec::new();
+        let mut made = Vec::new();
         for data in [&folders.data, &old] {
-            for (cache, _) in data.caches() {
-                std::fs::create_dir_all(&cache).unwrap();
-                std::fs::write(cache.join("a.txt"), b"made").unwrap();
+            let song = SongKey(1).folder(&data.songs());
+            std::fs::create_dir_all(song.join(SCENES)).unwrap();
+            for name in [BEATS, SHINE] {
+                std::fs::write(song.join(name), b"made").unwrap();
+                made.push(song.join(name));
             }
+            std::fs::write(song.join(SCENES).join("a.parts"), b"made").unwrap();
+            made.push(song.join(SCENES).join("a.parts"));
+            std::fs::write(song.join(LYRIC_EDITS), b"edits").unwrap();
+            std::fs::write(song.join(SCENES).join("a.png"), b"drawn").unwrap();
             std::fs::create_dir_all(data.models()).unwrap();
             std::fs::write(data.models().join("m.bin"), b"model").unwrap();
-            std::fs::write(data.analyses().join(RECENT), b"record").unwrap();
-            std::fs::create_dir_all(data.lyric_edits()).unwrap();
-            std::fs::write(data.lyric_edits().join("e.txt"), b"edits").unwrap();
+            std::fs::write(data.songs().join(RECENT), b"record").unwrap();
+            std::fs::write(data.songs().join(crate::store::song::INDEX), b"index").unwrap();
+            made.push(data.songs().join(crate::store::song::INDEX));
             kept.extend([
                 data.models().join("m.bin"),
-                data.analyses().join(RECENT),
-                data.lyric_edits().join("e.txt"),
+                data.songs().join(RECENT),
+                song.join(LYRIC_EDITS),
+                song.join(SCENES).join("a.png"),
             ]);
         }
-        let shine = folders.data.shine().join("a.txt");
-        assert!(shine.is_file());
         crate::store::mover::begin(
             &folders.settings,
             &[(old.0.clone(), folders.data.0.clone())],
         )
         .unwrap();
         let said = forget_cache(&folders);
-        assert!(said.iter().any(|l| l.contains("original singer's phrases")));
-        assert!(!shine.exists());
-        for data in [&folders.data, &old] {
-            for (cache, what) in data.caches() {
-                assert!(!cache.join("a.txt").exists(), "{what}: {}", cache.display());
-            }
+        assert_eq!(said.len(), 2);
+        assert!(
+            said.iter().all(|l| l.starts_with("Forgot 4 files")),
+            "{said:?}"
+        );
+        for file in made {
+            assert!(!file.exists(), "{}", file.display());
         }
         for file in kept {
             assert!(file.is_file(), "{}", file.display());
         }
-        // The crash sweep goes over the phrases too, and every song's
-        // scenes.
-        assert!(folders.data.swept().contains(&folders.data.shine()));
-        let song = folders.data.scenes().join("a song");
-        std::fs::create_dir_all(&song).unwrap();
-        assert!(folders.data.swept().contains(&song));
+        // The crash sweep goes over every song's folder and its scenes.
+        let song = SongKey(1).folder(&folders.data.songs());
+        let swept = folders.data.swept();
+        assert!(swept.contains(&song) && swept.contains(&song.join(SCENES)));
     }
 }

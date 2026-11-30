@@ -93,12 +93,12 @@ pub(crate) struct MicSession {
 
 impl MicSession {
     /// A session opening microphones with `open` and listing them with
-    /// `list`, its analyses kept beside `analyses` (none: not kept), each
-    /// result told through `notify`.
+    /// `list`, what it works out kept in the songs' folders in `songs`
+    /// (none: not kept), each result told through `notify`.
     pub(crate) fn new(
         open: MicOpener,
         list: MicLister,
-        analyses: Option<&Path>,
+        songs: Option<&Path>,
         notify: Notify,
     ) -> MicSession {
         let (opened_tx, opened_rx) = mpsc::channel();
@@ -118,13 +118,10 @@ impl MicSession {
             kept: None,
             echo_recording: None,
             shine: crate::work::shine::ShineWorker::new(
-                analyses.map_or_else(Default::default, crate::work::shine::Folders::beside),
+                songs.map(Path::to_owned),
                 Arc::clone(&notify),
             ),
-            loudness: crate::work::loudness::LoudnessWorker::new(
-                analyses.map_or_else(Default::default, crate::work::loudness::Folders::beside),
-                notify,
-            ),
+            loudness: crate::work::loudness::LoudnessWorker::new(songs.map(Path::to_owned), notify),
         }
     }
 

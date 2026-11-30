@@ -1,12 +1,10 @@
-//! Where a data folder's story scenes are ([`SceneStore`]): each song's,
-//! as the story's drawing step leaves them (a folder a song in `scenes/`,
-//! named by the song's key: its pictures and their [`super::FILE`]), and
-//! the parts derived from each picture, a cache of their own
-//! (`scene-parts/`, a file a picture: `<hash>.parts`). The parts are kept
-//! by the picture's file's bytes ([`super::picture_hash`]), so a picture is
-//! taken apart once whichever song shows it, and one drawn again is taken
-//! apart again; parts made otherwise ([`super::VERSION`], in the file) are
-//! made again.
+//! Where a data folder's story scenes are ([`SceneStore`]): each song's in
+//! its folder ([`crate::store::song::SCENES`]), as the story's drawing step
+//! leaves them (its pictures and their [`super::FILE`]), and beside each
+//! picture the parts derived from it (`<picture>.parts`), a cache: kept
+//! with the picture's file's hash ([`super::picture_hash`]), so a picture
+//! drawn again is taken apart again; parts made otherwise
+//! ([`super::VERSION`], in the file) are made again.
 
 use std::path::{Path, PathBuf};
 
@@ -17,60 +15,89 @@ use super::{Scenes, VERSION};
 use crate::store::cache;
 use crate::work::picture::codec::{near_from, near_png, palette_from, palette_text, png};
 
-/// A data folder's story scenes and their parts kept: while the data
-/// folder moves, each file read where it is and written where it goes
-/// ([`crate::store::mover`]).
+/// A data folder's story scenes and their parts kept, in the songs'
+/// folders: while the data folder moves, each file read where it is and
+/// written where it goes ([`crate::store::mover`]).
 #[derive(Clone, Debug)]
 pub struct SceneStore {
-    scenes: PathBuf,
-    parts: PathBuf,
+    songs: PathBuf,
 }
 
 const MAGIC: &[u8; 4] = b"JDLS";
 
+/// What the pictures' seeds of the song at `song` are drawn from, its
+/// folder in the songs' folder `songs`: [`SEEDS`] where its scenes' folder
+/// has one, else its key; none where it cannot be read.
+pub fn seed_key(songs: &Path, song: &Path) -> Option<String> {
+    let key = crate::store::song::find(songs, song)?;
+    let seeds = key
+        .folder(songs)
+        .join(crate::store::song::SCENES)
+        .join(SEEDS);
+    let kept = std::fs::read_to_string(crate::store::mover::locate(&seeds)).ok();
+    Some(kept.map_or_else(|| key.hex(), |k| k.trim().to_owned()))
+}
+
+/// What a song's pictures' seeds are drawn from where it is not its key,
+/// in its scenes' folder: the key its scenes were drawn under before songs
+/// had folders of their own ([`crate::store::rekey`]), so they are not
+/// drawn again.
+pub const SEEDS: &str = "seeds.txt";
+
 impl SceneStore {
-    /// The songs' scenes in `scenes`, their pictures' parts kept in `parts`
-    /// (each made when first written to).
-    pub fn new(scenes: impl Into<PathBuf>, parts: impl Into<PathBuf>) -> SceneStore {
+    /// The songs' scenes in the songs' folder `songs`.
+    pub fn new(songs: impl Into<PathBuf>) -> SceneStore {
         SceneStore {
-            scenes: scenes.into(),
-            parts: parts.into(),
+            songs: songs.into(),
         }
     }
 
-    /// The folder the song of `song_key` ([`crate::work::scenes::song_key`])
-    /// has its scenes in.
-    pub fn folder(&self, song_key: &str) -> PathBuf {
-        self.scenes.join(song_key)
+    /// The folder the song at `song` has its scenes in; none where it
+    /// cannot be read (looks at the song's file for its key, reading it
+    /// where the index does not know it: not for the window's thread).
+    pub fn folder(&self, song: &Path) -> Option<PathBuf> {
+        crate::store::song::folder(&self.songs, song).map(|f| f.join(crate::store::song::SCENES))
+    }
+
+    /// What the song at `song`'s pictures' seeds are drawn from: [`SEEDS`]
+    /// where its folder has one, else its key.
+    pub fn seed_key(&self, song: &Path) -> Option<String> {
+        let key = crate::store::song::find(&self.songs, song)?;
+        let seeds = key
+            .folder(&self.songs)
+            .join(crate::store::song::SCENES)
+            .join(SEEDS);
+        let kept = std::fs::read_to_string(crate::store::mover::locate(&seeds)).ok();
+        Some(kept.map_or_else(|| key.hex(), |k| k.trim().to_owned()))
     }
 
     /// The scenes of the song at `song`, where the drawing step left them;
-    /// none where it left none. Looks at the song's file (its key): not for
-    /// the window's thread.
+    /// none where it left none. Looks at the song's file for its key: not
+    /// for the window's thread.
     pub fn scenes_of(&self, song: &Path) -> Option<Scenes> {
-        Scenes::read(&self.folder(&crate::work::scenes::song_key(song)))
+        Scenes::read(&self.folder(song)?)
     }
 
-    fn file(&self, hash: &str) -> PathBuf {
-        self.parts.join(format!("{hash}.parts"))
+    /// The parts' file of the picture `picture`: beside it.
+    fn file(picture: &Path) -> PathBuf {
+        picture.with_extension("parts")
     }
 
-    /// The parts kept for the picture of `hash`, where made as this player
-    /// makes them.
-    pub fn load(&self, hash: &str) -> Option<Derived> {
-        let bytes = std::fs::read(crate::store::mover::locate(&self.file(hash))).ok()?;
+    /// The parts kept for the picture `picture` of `hash`, where made as
+    /// this player makes them.
+    pub fn load(&self, picture: &Path, hash: &str) -> Option<Derived> {
+        let bytes = std::fs::read(crate::store::mover::locate(&Self::file(picture))).ok()?;
         let (made, parts) = from_bytes(&bytes)?;
         (made == VERSION && parts.picture == hash).then_some(parts)
     }
 
-    /// Keeps `parts`.
-    pub fn keep(&self, parts: &Derived) -> Result<(), String> {
-        let path = crate::store::mover::current(&self.file(&parts.picture));
+    /// Keeps `parts`, of the picture `picture`.
+    pub fn keep(&self, picture: &Path, parts: &Derived) -> Result<(), String> {
+        let path = crate::store::mover::current(&Self::file(picture));
         durable::write_atomic(&path, &to_bytes(VERSION, parts))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 }
-
 /// Parts as kept ([`cache::frame`]d, `JDLS`): a text of what made them,
 /// the picture's hash, its split and heads (each number as it reads back
 /// exactly) and palette; then its nearness (16 bits), and where in layers

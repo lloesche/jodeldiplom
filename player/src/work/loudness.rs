@@ -1,9 +1,8 @@
 //! Each song's loudness as the karaoke plays it, for the game's sounds to
 //! follow ([`crate::sfx::conductor::calibration`]): measured once, on a
 //! thread of its own (never the audio's, never holding up play), when a
-//! song is sung with the game on and has none kept, and kept in
-//! `loudness` in the data folder ([`crate::store::cache::LOUDNESS`]), a small
-//! file a song, named by a hash of its path, size and modification time.
+//! song is sung with the game on and has none kept, and kept in the song's
+//! folder ([`crate::store::song::LOUDNESS`], [`crate::store::cache::LOUDNESS`]).
 //! Nothing else is analysed again for it.
 //!
 //! What the karaoke plays is the song's stems, the voice at the Karaoke
@@ -81,30 +80,18 @@ pub fn from_text(text: &str) -> Option<Measured> {
     Some(Measured { lufs, from })
 }
 
-/// The folder the files are kept in: `loudness` beside the analyses'
-/// folder `analyses`.
-pub fn beside(analyses: &Path) -> PathBuf {
-    analyses.parent().unwrap_or(analyses).join("loudness")
-}
-
-/// What the files keep ([`crate::store::cache::file_for`]).
-const KEPT: &str = "loudness";
-
-/// The loudness kept for `path` in `dir`, where there is one of this
-/// version.
-pub fn load(dir: &Path, path: &Path) -> Option<Measured> {
-    let file = crate::store::mover::locate(&crate::store::cache::file_for(dir, path, KEPT)?);
+/// The loudness kept in the song's folder `song`, where there is one of
+/// this version.
+pub fn load(song: &Path) -> Option<Measured> {
+    let file = crate::store::mover::locate(&song.join(crate::store::song::LOUDNESS));
     from_text(&std::fs::read_to_string(file).ok()?)
 }
 
-/// `measured` kept for `path` in `dir`, durably.
-pub fn store(dir: &Path, path: &Path, measured: &Measured) -> std::io::Result<()> {
-    let dir = crate::store::mover::current(dir);
-    let file = crate::store::cache::file_for(&dir, path, KEPT)
-        .ok_or_else(|| std::io::Error::other("the song is gone"))?;
+/// `measured` kept in the song's folder `song`, durably.
+pub fn store(song: &Path, measured: &Measured) -> std::io::Result<()> {
+    let file = crate::store::mover::current(&song.join(crate::store::song::LOUDNESS));
     durable::write_atomic(&file, to_text(measured).as_bytes())
 }
-
 /// Whether `kept` still says what the karaoke plays of the song: measured
 /// from its stems at the voice's default level, or from the file while no
 /// stems are kept.
@@ -182,38 +169,25 @@ fn of_file(path: &Path) -> Result<Measured, String> {
     })
 }
 
-/// Where the worker reads and keeps: the loudness files and the kept
-/// stems (none: nothing kept, the stems not read).
-#[derive(Clone, Debug, Default)]
-pub struct Folders {
-    /// The loudness files.
-    pub loudness: Option<PathBuf>,
-    /// The stems.
-    pub stems: Option<PathBuf>,
-}
-
-impl Folders {
-    /// Those beside the analyses' folder `analyses`.
-    pub fn beside(analyses: &Path) -> Folders {
-        Folders {
-            loudness: Some(beside(analyses)),
-            stems: Some(crate::store::stems::beside(analyses)),
-        }
-    }
-}
-
-/// The loudness of `path` as the karaoke plays it: kept in `folders`
-/// while it still says so ([`current`]), else measured and kept.
-pub fn loudness_of(folders: &Folders, path: &Path) -> Result<Measured, String> {
-    let stems = folders.stems.as_deref();
-    let stems_kept = stems.is_some_and(|d| crate::store::stems::is_kept(d, path));
-    let dir = folders.loudness.as_deref();
-    if let Some(kept) = dir.and_then(|d| load(d, path)) {
+/// The loudness of `path` as the karaoke plays it: kept in its folder in
+/// the songs' folder `songs` while it still says so ([`current`]), else
+/// measured and kept (none: nothing kept, no stems read).
+pub fn loudness_of(songs: Option<&Path>, path: &Path) -> Result<Measured, String> {
+    // A song the index does not know: read once, its bytes held while it
+    // is measured (`_held`), and no longer.
+    let found = songs.and_then(|s| {
+        let (key, held) = crate::store::song::find_for_work(s, path)?;
+        Some((key.folder(s), held))
+    });
+    let (song, _held) = found.unzip();
+    let song = song.as_deref();
+    let stems_kept = song.is_some_and(crate::store::stems::is_kept);
+    if let Some(kept) = song.and_then(load) {
         if current(&kept, stems_kept) {
             return Ok(kept);
         }
     }
-    let kept_stems = stems.and_then(|d| crate::store::stems::open_waiting(d, path));
+    let kept_stems = songs.and_then(|s| crate::store::stems::open_waiting(s, path));
     let measured = match kept_stems {
         Some(mut file) => {
             let voice = crate::core::desk::taper::gain(default_voice_db()) as f32;
@@ -221,14 +195,13 @@ pub fn loudness_of(folders: &Folders, path: &Path) -> Result<Measured, String> {
         }
         None => of_file(path)?,
     };
-    if let Some(dir) = dir {
-        if let Err(e) = store(dir, path, &measured) {
+    if let Some(song) = song {
+        if let Err(e) = store(song, &measured) {
             crate::trace::note(format!("loudness: not kept for {}: {e}", path.display()));
         }
     }
     Ok(measured)
 }
-
 /// A song's loudness found (none: it could not be read), LUFS.
 pub struct Found {
     /// The song.
@@ -242,11 +215,11 @@ pub struct Found {
 pub struct LoudnessWorker(Latest<PathBuf, Found>);
 
 impl LoudnessWorker {
-    /// A worker reading and keeping in `folders`, calling `notify` as each
-    /// is done.
-    pub fn new(folders: Folders, notify: Notify) -> LoudnessWorker {
+    /// A worker reading and keeping in the songs' folders in `songs` (none:
+    /// nothing kept), calling `notify` as each is done.
+    pub fn new(songs: Option<PathBuf>, notify: Notify) -> LoudnessWorker {
         LoudnessWorker(Latest::new(
-            move || move |path| measure(&folders, path),
+            move || move |path| measure(songs.as_deref(), path),
             notify,
         ))
     }
@@ -262,10 +235,10 @@ impl LoudnessWorker {
     }
 }
 
-/// `path`'s loudness, read or measured and kept in `folders`.
-fn measure(folders: &Folders, path: PathBuf) -> Found {
+/// `path`'s loudness, read or measured and kept in its folder in `songs`.
+fn measure(songs: Option<&Path>, path: PathBuf) -> Found {
     let started = std::time::Instant::now();
-    let lufs = match loudness_of(folders, &path) {
+    let lufs = match loudness_of(songs, &path) {
         Ok(m) => {
             crate::trace::note(format!(
                 "loudness: {} at {} as played ({:?}), in {:.1} s",
@@ -343,14 +316,11 @@ mod tests {
             })
             .collect();
         durable::write_atomic(&song, &jodel_dsp::wav::pcm16(48_000, 2, &samples)).unwrap();
-        let folders = Folders {
-            loudness: Some(dir.join("loudness")),
-            stems: None,
-        };
-        let m = loudness_of(&folders, &song).unwrap();
+        let songs = dir.join("songs");
+        let m = loudness_of(Some(&songs), &song).unwrap();
         assert_eq!(m.from, Played::File);
         assert!((m.lufs.unwrap() + 20.0).abs() < 0.05, "{m:?}");
-        let kept = load(&dir.join("loudness"), &song).unwrap();
+        let kept = load(&crate::store::song::folder(&songs, &song).unwrap()).unwrap();
         assert_eq!(kept.from, m.from);
         assert!(
             (kept.lufs.unwrap() - m.lufs.unwrap()).abs() < 1e-3,

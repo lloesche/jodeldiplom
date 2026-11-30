@@ -11,7 +11,7 @@ use jodel_lyrics::prepare::{Others, Text};
 use jodel_lyrics::{Found, Lyrics, Source};
 
 use super::finder::still_current;
-use super::store::{cache_key, now, Cache};
+use super::store::{now, Cache};
 use super::web::Lrclib;
 use super::worker::{Hearing, Wanted};
 use super::{Answer, Done, Probe, Told, WordTimer, Working, TOO_LITTLE_HEARD};
@@ -154,7 +154,7 @@ pub(super) fn time_words(
             None => return,
         };
         // Timed meanwhile (wanted and ahead both): not again.
-        let key = cache_key(&path);
+        let key = cache.and_then(|c| c.key(&path));
         let cache = cache.zip(key.as_deref());
         let kept = cache
             .and_then(|(c, k)| job.cached(c, k))
@@ -226,7 +226,7 @@ fn hear(
     told(&path, Words::Hearing);
     let heard = timer.transcribe(&path);
     working(&path, false);
-    let key = cache_key(&path);
+    let key = cache.and_then(|c| c.key(&path));
     let cache = cache.zip(key.as_deref());
     let answer = match heard {
         Ok((text, timed)) => {

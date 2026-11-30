@@ -18,6 +18,8 @@ jodel-tensors = { path = "../tensors" }
 jodel-synth = { path = "../synth" }
 # Every file written: whole or not at all, made durable.
 durable = { path = "../durable" }
+# A song's identity: the 128-bit xxh3 of its file's bytes.
+xxhash-rust = { version = "0.8.15", features = ["xxh3"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 ab_glyph = "0.2.32"
 # The window: iced's development version, pinned to a commit on the same

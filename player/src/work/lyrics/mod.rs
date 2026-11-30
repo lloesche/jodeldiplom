@@ -16,21 +16,19 @@
 //! nothing about the user; a `429` (or `503`) answer is waited out for as
 //! long as its `Retry-After` says, within reason, and asked again.
 //!
-//! The cache is `lyrics/` in the data folder
-//! ([`crate::store::dirs::Data::lyrics`]), a few files a track named
-//! by a hash of its path, size and modification time (as the beat
-//! analysis's cache is):
+//! The cache is a few files in each song's folder
+//! ([`crate::store::song`], as the beat analysis's cache is):
 //!
-//! - `{key}.lrc`: the text as fetched, after a `[source:...]` line, with
+//! - `lyrics.lrc`: the text as fetched, after a `[source:...]` line, with
 //!   when the source synced each line (LRCLIB's synced lyrics, an LRC
 //!   file's times) as the scaffold the aligner checks and holds the lines
 //!   near (`jodel_lyrics::scaffold`), never as the lines' own times;
-//! - `{key}.none`: "nothing found" or "instrumental", with when; asked
+//! - `lyrics.none`: "nothing found" or "instrumental", with when; asked
 //!   again after [`store::ASK_AGAIN`];
-//! - `{key}.timed.lrc`: our own word times, as Enhanced LRC, with a header
+//! - `lyrics.timed.lrc`: our own word times, as Enhanced LRC, with a header
 //!   naming the source and the aligner, kept by
 //!   [`store::Cache::store_timed`];
-//! - `{key}.edited.lrc`: our word times of the lyrics as edited by hand,
+//! - `lyrics.edited.lrc`: our word times of the lyrics as edited by hand,
 //!   named by the edits they were made with ([`store::Cache::store_edited`]).
 //!
 //! A song edited by hand ([`edits`], kept apart as the user's work) has its
@@ -107,8 +105,8 @@ pub type Probe = dyn Fn(&Path) -> Option<Track> + Send + Sync;
 /// How a [`LyricsWorker`] works.
 #[derive(Clone)]
 pub struct Options {
-    /// The cache folder (`lyrics` in the data folder:
-    /// [`crate::store::dirs::Data::lyrics`]), if any.
+    /// The songs' folder the cache is kept in
+    /// ([`crate::store::dirs::Data::songs`]), if any.
     pub cache: Option<PathBuf>,
     /// Whether LRCLIB is asked (`karaoke_online` in the settings).
     pub online: bool,
@@ -128,8 +126,8 @@ pub struct Options {
     /// by us (or found, with nothing to time them), none found, or the
     /// look-up failed (asked again later).
     pub done: Option<Arc<Done>>,
-    /// The folder of the lyrics edited by hand (`lyric-edits` in the data
-    /// folder: [`crate::store::dirs::Data::lyric_edits`]), if any.
+    /// The songs' folder the lyrics edited by hand are kept in
+    /// ([`crate::store::dirs::Data::songs`]), if any.
     pub edits: Option<PathBuf>,
     /// Told of each step of a file's work as it begins and what it finds
     /// ([`crate::core::prep::Words`]): a look-up on LRCLIB, the words found

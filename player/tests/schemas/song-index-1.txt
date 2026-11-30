@@ -1,0 +1,3 @@
+jodeldiplom-cache song-index 1 by jodeldiplom x
+0123456789abcdef0123456789abcdef 31415926 1700000000123456789 /music/a song.flac
+00000000000000000000000000000007 2 3 Z:\music\b.flac

@@ -1,5 +1,5 @@
 //! Every preset held to the looks' guards over real songs' curves: the
-//! analyses this machine's player keeps (its data folder's `analyses`,
+//! analyses this machine's player keeps (in its data folder's `songs`,
 //! or `JODELDIPLOM_DATA`'s), read as the player reads them, the first two
 //! with their waveforms (skipped, with a note, where there are none). Each
 //! preset is drawn through each whole song frame by frame, small, the
@@ -13,7 +13,7 @@ use jodel_looks::render::Image;
 use jodel_looks::{guard, presets, Curves};
 use jodel_rhythm::waveform::Waveform;
 
-/// The data folder's analyses, where this machine has them.
+/// The data folder's songs' folders, where this machine has them.
 fn analyses() -> Option<PathBuf> {
     let data = std::env::var_os("JODELDIPLOM_DATA")
         .map(PathBuf::from)
@@ -26,17 +26,15 @@ fn analyses() -> Option<PathBuf> {
                 })?;
             Some(base.join("Jodeldiplom Data"))
         })?;
-    let dir = data.join("analyses");
+    let dir = data.join(jodeldiplom::store::song::SONGS);
     dir.is_dir().then_some(dir)
 }
 
 /// The first `n` songs kept in `dir` with their waveforms, as curves.
 fn songs(dir: &Path, n: usize) -> Vec<(String, Curves)> {
-    let mut texts: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|r| r.flatten().map(|e| e.path()).collect())
-        .unwrap_or_default();
-    texts
-        .retain(|p| p.extension().is_some_and(|x| x == "txt") && p.with_extension("wave").exists());
+    use jodeldiplom::store::song::{folders, BEATS};
+    let mut texts: Vec<PathBuf> = folders(dir).iter().map(|f| f.join(BEATS)).collect();
+    texts.retain(|p| p.is_file() && p.with_extension("wave").exists());
     texts.sort();
     let mut out = Vec::new();
     for text in texts {
@@ -66,7 +64,8 @@ fn songs(dir: &Path, n: usize) -> Vec<(String, Curves)> {
             .filter_map(|&i| analysis.beats.get(i).copied())
             .collect();
         let sections = jodeldiplom::gui::backdrop::music::sections(&wave.mix, &bars);
-        let name = text.file_stem().unwrap().to_string_lossy().into_owned();
+        let folder = text.parent().unwrap().file_name().unwrap();
+        let name = folder.to_string_lossy().into_owned();
         out.push((name, Curves::new(&analysis, Some(&wave), &sections, &[])));
     }
     out

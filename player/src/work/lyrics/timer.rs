@@ -40,7 +40,7 @@ use crate::work::voice::{voice, voice_16k, Voice};
 /// up in their turns.
 pub struct SpeechTimer {
     models: Arc<Models>,
-    /// The player's kept stems, where the voice is taken from when there.
+    /// The songs' folders, the voice taken from the stems kept there.
     stems: Option<PathBuf>,
     /// The speech model on the GPU.
     gpu: Arc<Kept<GpuSpeech>>,
@@ -74,7 +74,7 @@ impl Acoustic for OnGpu {
 
 impl SpeechTimer {
     /// The timer for `models` (each read when first needed), the voice
-    /// taken from the stems kept in `stems` where they are there; its
+    /// taken from the stems kept in the songs' folders in `stems` where they are there; its
     /// models registered for their stages; one gone, or that cannot be
     /// read or set up, told to `unreadable`.
     pub fn new(models: Arc<Models>, stems: Option<PathBuf>, unreadable: Unreadable) -> SpeechTimer {

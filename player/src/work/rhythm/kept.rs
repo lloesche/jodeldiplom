@@ -1,7 +1,7 @@
-//! The analyses kept on disk: one small text file a track and recipe
-//! (its beats, bars, key and the rest: [`to_text`]) and its waveform
-//! beside it, named by a hash of the file as the caches know it
-//! ([`identity`]), [`jodel_rhythm::VERSION`] and the recipe ([`cache_key`]).
+//! The analyses kept on disk: in each song's folder
+//! ([`crate::store::song`]) its analysis as a small text file
+//! ([`to_text`]: its beats, bars, key and the rest, under the recipe that
+//! made it: [`cache_key`]) and its waveform beside it.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -13,34 +13,21 @@ use jodel_rhythm::{Analysis, CandidateReport, Method, Region, VERSION};
 
 use crate::core::RhythmRecipe;
 use crate::store::cache;
+use crate::store::song::{BEATS, WAVE};
 
-/// What identifies a file's analysis, `IDENTITY vVERSION METHODS`: the
-/// file ([`cache::identity`]), the analysis version, the methods (and
-/// `+stems` where the cues listened to stems).
-pub fn cache_key(path: &Path, methods: &[Method], stems: bool) -> Option<String> {
+/// What made an analysis, `vVERSION METHODS`: the analysis version and the
+/// methods (and `+stems` where the cues listened to stems). Kept in the
+/// file and compared when it is read: another recipe, analysed again.
+pub fn cache_key(methods: &[Method], stems: bool) -> String {
     let ids: Vec<&str> = methods.iter().map(|m| m.id()).collect();
     let stems = if stems { "+stems" } else { "" };
-    Some(format!(
-        "{} v{VERSION} {}{stems}",
-        cache::identity(path)?,
-        ids.join("+")
-    ))
+    format!("v{VERSION} {}{stems}", ids.join("+"))
 }
 
-/// The file and the analysis version a key names ([`cache_key`]): its
-/// identity ([`cache::identity_parts`] reads it) and the version.
-pub fn key_parts(key: &str) -> Option<(&str, u32)> {
-    let mut parts = key.rsplitn(3, ' ');
-    let _methods = parts.next()?;
-    let version = parts.next()?.strip_prefix('v')?.parse().ok()?;
-    Some((parts.next()?, version))
+/// The analysis's file in the song's folder `song`, and its waveform's.
+fn files(song: &Path) -> (PathBuf, PathBuf) {
+    (song.join(BEATS), song.join(WAVE))
 }
-
-/// The cache file for `key` in `dir`.
-fn cache_file(dir: &Path, key: &str) -> PathBuf {
-    dir.join(format!("{}.txt", cache::name(key)))
-}
-
 /// Beat times are stored in units of 0.1 ms.
 const TICKS: f64 = 10_000.0;
 
@@ -120,7 +107,11 @@ pub fn from_text(key: &str, text: &str) -> Option<Analysis> {
     if lines.next()? != format!("jodel-rhythm {VERSION}") {
         return None;
     }
-    if lines.next()?.strip_prefix("key ")? != key.replace('\n', " ") {
+    // A file kept before a song had a folder of its own has the file's
+    // path, size and time in front of what made it.
+    let kept = lines.next()?.strip_prefix("key ")?;
+    let key = key.replace('\n', " ");
+    if kept != key && !kept.ends_with(&format!(" {key}")) {
         return None;
     }
     let mut a = Analysis::default();
@@ -202,62 +193,49 @@ pub fn from_text(key: &str, text: &str) -> Option<Analysis> {
     Some(a)
 }
 
-/// The analysis of `path` by `recipe` from the cache in `dir`, without its
+/// The analysis by `recipe` kept in the song's folder `song`, without its
 /// waveform.
-pub(super) fn load_analysis(dir: &Path, path: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
-    let key = cache_key(path, &recipe.methods, recipe.stems)?;
-    let file = crate::store::mover::locate(&cache_file(dir, &key));
+pub(super) fn load_analysis(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
+    let key = cache_key(&recipe.methods, recipe.stems);
+    let file = crate::store::mover::locate(&files(song).0);
     from_text(&key, &fs::read_to_string(&file).ok()?)
 }
 
-/// The stored analysis of `path` by `recipe` and its waveform, if there
-/// are both for the file as it is now.
-pub fn load(dir: &Path, path: &Path, recipe: &RhythmRecipe) -> Option<(Analysis, Waveform)> {
-    let key = cache_key(path, &recipe.methods, recipe.stems)?;
+/// The analysis by `recipe` kept in the song's folder `song` and its
+/// waveform, if there are both.
+pub fn load(song: &Path, recipe: &RhythmRecipe) -> Option<(Analysis, Waveform)> {
+    let key = cache_key(&recipe.methods, recipe.stems);
     // Where each is now: while the data folder moves, not yet moved is
     // where it was (the two files move on their own).
-    let file = cache_file(dir, &key);
+    let (file, wave) = files(song);
     let analysis = from_text(
         &key,
         &fs::read_to_string(crate::store::mover::locate(&file)).ok()?,
     )?;
-    let wave = crate::store::mover::locate(&file.with_extension("wave"));
-    let waveform = Waveform::from_bytes(&fs::read(wave).ok()?)?;
+    let waveform = Waveform::from_bytes(&fs::read(crate::store::mover::locate(&wave)).ok()?)?;
     Some((analysis, waveform))
 }
 
-/// Stores the analysis of `path` and its waveform, under the methods it
-/// used (the waveform first: an analysis without one is not loaded).
-pub fn store(
-    dir: &Path,
-    path: &Path,
-    analysis: &Analysis,
-    waveform: &Waveform,
-) -> std::io::Result<()> {
-    let Some(key) = cache_key(path, &analysis.methods, analysis.stems) else {
-        return Ok(());
-    };
+/// Keeps `analysis` and its waveform in the song's folder `song`, under the
+/// methods it used (the waveform first: an analysis without one is not
+/// loaded).
+pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::Result<()> {
+    let key = cache_key(&analysis.methods, analysis.stems);
     // Where it goes now: while the data folder moves, into the new one.
-    let dir = &crate::store::mover::current(dir);
-    let file = cache_file(dir, &key);
-    durable::write_atomic(&file.with_extension("wave"), &waveform.to_bytes())?;
+    let (file, wave) = files(&crate::store::mover::current(song));
+    durable::write_atomic(&wave, &waveform.to_bytes())?;
     durable::write_atomic(&file, to_text(&key, analysis).as_bytes())
 }
 
-/// Whether the analysis of `path` by `recipe` is in the cache in `dir`
-/// (without reading it), and with stems, the stems themselves beside it
-/// ([`crate::store::stems::beside`]); while the data folder moves, in
-/// either place ([`crate::store::mover::locate`]).
-pub fn is_stored(dir: &Path, path: &Path, recipe: &RhythmRecipe) -> bool {
-    let analysed = cache_key(path, &recipe.methods, recipe.stems).is_some_and(|key| {
-        let file = cache_file(dir, &key);
-        crate::store::mover::locate(&file).is_file()
-            && crate::store::mover::locate(&file.with_extension("wave")).is_file()
-    });
-    analysed
-        && (!recipe.stems || crate::store::stems::is_kept(&crate::store::stems::beside(dir), path))
+/// Whether the analysis by `recipe` is kept in the song's folder `song`
+/// (read, its waveform there), and with stems, the stems themselves
+/// beside it ([`crate::store::stems::is_kept`]); while the data folder
+/// moves, in either place ([`crate::store::mover::locate`]).
+pub fn is_stored(song: &Path, recipe: &RhythmRecipe) -> bool {
+    load_analysis(song, recipe).is_some()
+        && crate::store::mover::locate(&files(song).1).is_file()
+        && (!recipe.stems || crate::store::stems::is_kept(song))
 }
-
 #[cfg(test)]
 #[expect(
     clippy::disallowed_methods,
@@ -320,11 +298,12 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_follows_the_file() {
+    fn the_cache_follows_the_recipe_and_the_song() {
         let dir = jodel_testkit::TempDir::new("rhythm-test");
+        let songs = dir.join("songs");
         let file = dir.join("track.wav");
         fs::write(&file, b"one").unwrap();
-        let cache = dir.join("cache");
+        let song = crate::store::song::folder(&songs, &file).unwrap();
         let recipe = |methods: &[Method]| RhythmRecipe {
             methods: methods.to_vec(),
             stems: false,
@@ -343,20 +322,22 @@ mod tests {
             stems: None,
             melody: None,
         };
-        store(&cache, &file, &a, &wave).unwrap();
-        let (back, back_wave) = load(&cache, &file, &recipe(&[Method::Network])).unwrap();
+        store(&song, &a, &wave).unwrap();
+        let (back, back_wave) = load(&song, &recipe(&[Method::Network])).unwrap();
         assert_eq!(back.beats, a.beats);
         assert_eq!(back_wave, wave);
+        assert!(is_stored(&song, &recipe(&[Method::Network])));
         // Other methods, or stems: analysed afresh.
-        assert!(load(&cache, &file, &recipe(&Method::ALL)).is_none());
+        assert!(load(&song, &recipe(&Method::ALL)).is_none());
+        assert!(!is_stored(&song, &recipe(&Method::ALL)));
         let with_stems = RhythmRecipe {
             stems: true,
             ..recipe(&[Method::Network])
         };
-        assert!(load(&cache, &file, &with_stems).is_none());
-        // Another size: analysed afresh.
+        assert!(load(&song, &with_stems).is_none());
+        // Other bytes: another song, another folder.
         fs::write(&file, b"longer").unwrap();
-        assert!(load(&cache, &file, &recipe(&[Method::Network])).is_none());
+        assert_ne!(crate::store::song::folder(&songs, &file), Some(song));
     }
 
     /// A track analysed (with its stems kept) before the data folder moves
@@ -390,15 +371,17 @@ mod tests {
             stems: None,
             melody: None,
         };
-        store(&old.analyses(), &track, &a, &wave).unwrap();
-        let stems = crate::store::stems::file_for(&old.stems(), &track).unwrap();
+        let song = crate::store::song::folder(&old.songs(), &track).unwrap();
+        store(&song, &a, &wave).unwrap();
+        let stems = song.join(crate::store::song::STEMS);
         let keeping = crate::store::stems::Keeping::create(&stems, &track, 44_100, "a test");
         keeping.expect("made").finish().unwrap();
         let settings = dir.join("settings");
         crate::store::mover::begin(&settings, &[(old.0.clone(), new.0.clone())]).unwrap();
         let found = |data: &crate::store::dirs::Data| {
-            is_stored(&data.analyses(), &track, &recipe)
-                && load(&data.analyses(), &track, &recipe).is_some_and(|(b, _)| b.beats == a.beats)
+            let song = crate::store::song::folder(&data.songs(), &track).unwrap();
+            is_stored(&song, &recipe)
+                && load(&song, &recipe).is_some_and(|(b, _)| b.beats == a.beats)
         };
         assert!(found(&old) && found(&new), "while it moves");
         crate::store::mover::finish(&settings);
@@ -406,35 +389,20 @@ mod tests {
         assert!(found(&old) && found(&new), "once it moved");
     }
 
-    /// The names the caches keep a file's analysis, lyrics and stems by,
-    /// byte for byte: the file's identity (`PATH SIZE NANOS`), the
-    /// analysis's key after it, and the names hashed from them.
+    /// What an analysis is kept under, byte for byte; one kept before a
+    /// song had a folder of its own (the file's path, size and time in
+    /// front) is read too.
     #[test]
-    fn the_cache_keys_are_pinned() {
-        let dir = jodel_testkit::TempDir::new("keys-test");
-        let file = dir.join("track.wav");
-        fs::write(&file, b"one").unwrap();
-        let modified = (fs::metadata(&file).unwrap().modified().unwrap())
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let identity = format!("{} 3 {modified}", file.display());
-        assert_eq!(cache::identity(&file).as_deref(), Some(identity.as_str()));
-        let key = cache_key(&file, &[Method::Flux, Method::Network], true).unwrap();
-        assert_eq!(key, format!("{identity} v{VERSION} flux+network+stems"));
-        assert_eq!(key_parts(&key), Some((identity.as_str(), VERSION)));
-        let parts = cache::identity_parts(&identity);
-        assert_eq!(parts, Some((file.as_path(), 3, modified)));
-        let stems = crate::store::stems::file_for(&dir, &file).unwrap();
-        assert_eq!(stems, crate::store::stems::file_of(&dir, &identity));
-        let lyrics = crate::work::lyrics::store::cache_key(&file).unwrap();
-        assert_eq!(lyrics, crate::work::lyrics::store::key_of(&identity));
-        // The names, of a made-up file.
-        let id = "song.flac 123 456";
-        assert_eq!(crate::work::lyrics::store::key_of(id), "c28d16413b21d07b");
-        let stems = crate::store::stems::file_of(Path::new("s"), id);
-        assert_eq!(stems, Path::new("s").join("d79ad5e0042c7176.stems"));
-        let analysis = cache_file(Path::new("a"), "song.flac 123 456 v5 flux+network+stems");
-        assert_eq!(analysis, Path::new("a").join("c587afc5db07616b.txt"));
+    fn the_cache_key_is_pinned_and_an_older_files_is_read() {
+        let key = cache_key(&[Method::Flux, Method::Network], true);
+        assert_eq!(key, format!("v{VERSION} flux+network+stems"));
+        let a = Analysis {
+            beats: vec![0.5, 1.0],
+            ..Analysis::default()
+        };
+        let older = to_text(&format!("/music/a.flac 123 456 {key}"), &a);
+        assert!(from_text(&key, &older).is_some());
+        let other = cache_key(&[Method::Flux], true);
+        assert!(from_text(&other, &older).is_none());
     }
 }

@@ -32,7 +32,6 @@
 //! the length the header says. [`Source::seek`] moves to an exact frame on
 //! every format.
 
-use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -50,6 +49,7 @@ use symphonia::core::units::{TimeBase, Timestamp};
 
 use crate::error::Error;
 use crate::headers;
+use crate::held::Input;
 use crate::remix::Remix;
 use crate::resample::Requantizer;
 
@@ -152,7 +152,7 @@ fn failed_at(path: &Path) -> impl Fn(String) -> Error + Copy + '_ {
 /// Opens the file at `path` and finds its audio track.
 fn probe_reader(path: &Path) -> Result<Probed, Error> {
     let failed = failed_at(path);
-    let file = File::open(path).map_err(|e| failed(e.to_string()))?;
+    let file = Input::open(path).map_err(|e| failed(e.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {

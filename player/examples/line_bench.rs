@@ -2,7 +2,7 @@
 //! splitter puts them: each song in the player's caches with LRCLIB lyrics
 //! timed word by word, and its beats and bars from its analysis, written
 //! as one JSON file a song into OUT_DIR. Only the caches are read (the
-//! analyses name their songs; the songs themselves are never opened).
+//! index names the songs; the songs themselves are never opened).
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example line_bench -- DATA_DIR OUT_DIR
@@ -112,30 +112,21 @@ fn main() {
     let data = Path::new(&args[0]);
     let out = Path::new(&args[1]);
     fs::create_dir_all(out).unwrap();
-    let lyrics_dir = data.join("lyrics");
+    let songs = data.join(jodeldiplom::store::song::SONGS);
     let mut written = 0;
-    for entry in fs::read_dir(data.join("analyses")).unwrap().flatten() {
-        let file = entry.path();
-        if file.extension().is_none_or(|e| e != "txt") {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(&file) else {
+    for (song, song_key) in jodeldiplom::store::song::known(&songs) {
+        let folder = song_key.folder(&songs);
+        let Ok(text) = fs::read_to_string(folder.join(jodeldiplom::store::song::BEATS)) else {
             continue;
         };
-        // `key PATH SIZE MODIFIED vN METHODS`: the song as the lyrics cache
-        // names it is `PATH SIZE MODIFIED`.
+        // What made the analysis, as kept.
         let Some(key) = text.lines().find_map(|l| l.strip_prefix("key ")) else {
             continue;
         };
-        let parts: Vec<&str> = key.rsplitn(3, ' ').collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        let song = parts[2];
-        let path = song.rsplitn(3, ' ').nth(2).unwrap_or(song);
-        let lyrics_key = jodeldiplom::store::cache::name(song);
-        let Ok(timed) = fs::read_to_string(lyrics_dir.join(format!("{lyrics_key}.timed.lrc")))
-        else {
+        let path = song.to_string_lossy().into_owned();
+        let path = path.as_str();
+        let lyrics_key = song_key.hex();
+        let Ok(timed) = fs::read_to_string(folder.join("lyrics.timed.lrc")) else {
             continue;
         };
         if !timed.contains("[source:lrclib]") {
