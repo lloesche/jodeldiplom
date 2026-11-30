@@ -365,7 +365,9 @@ pub fn take_over(
     songs: &crate::store::song::Songs,
     progress: &mut dyn FnMut(usize, usize),
 ) {
-    if !crate::store::mover::finish_here(settings) {
+    // A move's bytes told in MB.
+    let mut moved = |done: u64, all: u64| progress((done >> 20) as usize, (all >> 20) as usize);
+    if !crate::store::mover::finish_here(settings, &mut moved) {
         crate::trace::note(format_args!(
             "rekey: a move of the data folder is not done: later"
         ));

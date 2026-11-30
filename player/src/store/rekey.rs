@@ -133,7 +133,7 @@ pub fn run(data: &Path, settings: &Path, songs: &Songs, progress: &mut dyn FnMut
     let steps = match read_plan(&plan_file) {
         Some(steps) => steps,
         None => {
-            let (steps, waited) = plan(data, settings, songs, may_wait(data));
+            let (steps, waited) = plan(data, settings, songs, (may_wait(data), progress));
             songs.flush();
             note_waited(data, waited);
             let text: String = steps.iter().map(Step::line).collect();
@@ -395,51 +395,29 @@ fn old_caches(data: &Path, identity: &str) -> Vec<(PathBuf, String)> {
 }
 
 /// The plan of taking `data` over as far as it goes now (see the module),
-/// waiting for a song's disk where `may_wait`; and whether it waits.
-fn plan(data: &Path, settings: &Path, songs: &Songs, may_wait: bool) -> (Vec<Step>, bool) {
+/// waiting for a song's disk where `may_wait`, telling `progress` the songs
+/// looked at and in all; and whether it waits.
+fn plan(
+    data: &Path,
+    settings: &Path,
+    songs: &Songs,
+    (may_wait, progress): (bool, &mut dyn FnMut(usize, usize)),
+) -> (Vec<Step>, bool) {
     let analyses = old_analyses(data);
     let parts = old_parts(data);
     let mut steps = Vec::new();
     let mut planned: HashSet<PathBuf> = HashSet::new();
     let mut waiting = false;
-    for path in songs_named(data, settings, &analyses) {
-        let Some((size, nanos)) = stamp(&path) else {
+    let named = songs_named(data, settings, &analyses);
+    for (k, path) in named.iter().enumerate() {
+        progress(k, named.len());
+        let Some((size, nanos)) = stamp(path) else {
             // Its disk not there: waited for. A song gone from a disk that
             // is there is not.
-            waiting |= may_wait && !root(&path).exists();
-            continue;
-        };
-        let Some(key) = songs.find(&path) else {
+            waiting |= may_wait && !root(path).exists();
             continue;
         };
         let identity = format!("{} {size} {nanos}", path.display());
-        let folder = songs.folder_of(key);
-        let mut to = |from: PathBuf, into: PathBuf| {
-            if from.is_file() && planned.insert(from.clone()) {
-                steps.push(Step::Move(from, into));
-            }
-        };
-        for (old, name) in old_caches(data, &identity) {
-            to(old, folder.join(name));
-        }
-        let edits = cache::name(&format!("{} {size}", path.display()));
-        to(
-            data.join(format!("lyric-edits/{edits}.txt")),
-            folder.join(song::LYRIC_EDITS),
-        );
-        if let Some(analysis) = analyses.get(&identity) {
-            to(analysis.with_extension("wave"), folder.join(song::WAVE));
-            to(analysis.clone(), folder.join(song::BEATS));
-        }
-        let lyrics = old_name(&identity, None);
-        let scenes = data.join("scenes").join(&lyrics);
-        if scenes.is_dir() {
-            plan_scenes(&parts, &scenes, &folder.join(song::SCENES), &mut to);
-            // Its pictures were drawn with seeds from its old name: kept,
-            // so they are found and not drawn again.
-            let seeds = folder.join(song::SCENES).join(crate::work::scenes::SEEDS);
-            steps.push(Step::Write(seeds, lyrics));
-        }
         // What was made of the file as it was before (its size or time
         // another): dropped.
         let made_before = (analyses.iter())
@@ -453,7 +431,48 @@ fn plan(data: &Path, settings: &Path, songs: &Songs, may_wait: bool) -> (Vec<Ste
                 }
             }
         }
+        // Its old files, by its old names: where none is left (taken over
+        // on an earlier start), the song is not read for its key.
+        let edits = data.join(format!(
+            "lyric-edits/{}.txt",
+            cache::name(&format!("{} {size}", path.display()))
+        ));
+        let mut olds: Vec<(PathBuf, PathBuf)> = old_caches(data, &identity)
+            .into_iter()
+            .map(|(old, name)| (old, PathBuf::from(name)))
+            .collect();
+        olds.push((edits, song::LYRIC_EDITS.into()));
+        if let Some(analysis) = analyses.get(&identity) {
+            olds.push((analysis.with_extension("wave"), song::WAVE.into()));
+            olds.push((analysis.clone(), song::BEATS.into()));
+        }
+        olds.retain(|(old, _)| old.is_file() && !planned.contains(old));
+        let lyrics = old_name(&identity, None);
+        let scenes = data.join("scenes").join(&lyrics);
+        if olds.is_empty() && !scenes.is_dir() {
+            continue;
+        }
+        let Some(key) = songs.find(path) else {
+            continue;
+        };
+        let folder = songs.folder_of(key);
+        let mut to = |from: PathBuf, into: PathBuf| {
+            if from.is_file() && planned.insert(from.clone()) {
+                steps.push(Step::Move(from, into));
+            }
+        };
+        for (old, name) in olds {
+            to(old, folder.join(name));
+        }
+        if scenes.is_dir() {
+            plan_scenes(&parts, &scenes, &folder.join(song::SCENES), &mut to);
+            // Its pictures were drawn with seeds from its old name: kept,
+            // so they are found and not drawn again.
+            let seeds = folder.join(song::SCENES).join(crate::work::scenes::SEEDS);
+            steps.push(Step::Write(seeds, lyrics));
+        }
     }
+    progress(named.len(), named.len());
     if waiting {
         // The rest may be a song's not reached now: left where it is.
         return (steps, true);
@@ -724,7 +743,7 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("rekey-cut");
         let (cut, cut_settings, _) = old_folder(&dir);
         let songs = Songs::open(cut.join(song::SONGS));
-        let (steps, _) = plan(&cut, &cut_settings, &songs, true);
+        let (steps, _) = plan(&cut, &cut_settings, &songs, (true, &mut |_, _| {}));
         let text: String = steps.iter().map(Step::line).collect();
         put(&cut.join(PLAN), cache::LAYOUT.wrap(&text).as_bytes());
         carry_out(&steps[..steps.len() / 2], &mut |_, _| {}).unwrap();
@@ -799,9 +818,18 @@ mod tests {
             let songs = Songs::open(data.join(song::SONGS));
             (dir, data, settings, songs, [a, b])
         };
-        let (_dir, data, settings, songs, [a, _]) = start("rekey-waits");
+        let (dir, data, settings, songs, [a, _]) = start("rekey-waits");
+        // A later start, its index empty: the songs taken over already are
+        // not read again (none of their old files is left).
+        let later = Songs::open(dir.join("an empty index"));
+        later.after_read(|path| panic!("{} read again", path.display()));
         for k in 1..=WAIT_STARTS {
-            run(&data, &settings, &songs, &mut |_, _| {});
+            let mut told = Vec::new();
+            let handle = if k == 1 { &songs } else { &later };
+            run(&data, &settings, handle, &mut |done, all| {
+                told.push((done, all))
+            });
+            assert!(told.last().is_some_and(|(d, a)| d == a), "{told:?}");
             assert!(songs.folder(&a).unwrap().join(STEMS).is_file(), "A moved");
             assert!(
                 data.join("lyrics/ffffffffffffffff.lrc").is_file(),

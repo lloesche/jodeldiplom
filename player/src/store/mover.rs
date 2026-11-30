@@ -334,16 +334,31 @@ impl Mover {
 
 /// The moves in `settings`'s journal carried out on this thread, as far as
 /// they go without waiting long (a full disk, or a file held open past a
-/// few passes, leaves the rest to the mover started later: [`Mover`]):
-/// whether none is left.
-pub fn finish_here(settings: &Path) -> bool {
+/// few passes, leaves the rest to the mover started later: [`Mover`]),
+/// telling `progress` the bytes moved and in all as it goes: whether none
+/// is left.
+pub fn finish_here(settings: &Path, progress: &mut dyn FnMut(u64, u64)) -> bool {
     let moves = journal(settings);
     for (from, to) in &moves {
         register(from, to);
     }
     if !moves.is_empty() {
-        let job = Job::new(Status::default(), Arc::new(|| {}));
-        run(settings, &job, false);
+        let (told, telling) = std::sync::mpsc::channel();
+        let job = Job::new(
+            Status::default(),
+            Arc::new(move || {
+                let _ = told.send(());
+            }),
+        );
+        std::thread::scope(|threads| {
+            let moving = threads.spawn(|| run(settings, &job, false));
+            while !moving.is_finished() {
+                if telling.recv_timeout(Duration::from_millis(100)).is_ok() {
+                    let s = job.status();
+                    progress(s.done, s.total);
+                }
+            }
+        });
     }
     journal(settings).is_empty()
 }

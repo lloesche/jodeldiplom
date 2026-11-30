@@ -127,7 +127,7 @@ changed since (its size or time another) are dropped. A song whose disk
 is not there now (its drive, or where its disk is mounted, missing) is
 waited for, five starts or thirty days at most: its files, and everything
 no song was found for, stay where they are meanwhile. A song gone from a
-disk that is there is not waited for. Then what no song was found for is
+disk that is there is not waited for. Only the usual places a disk is mounted are known (a drive letter or share, `/Volumes`, `/mnt`, `/media`, `/run/media`): a song on a disk mounted elsewhere (`/srv/nas`, say) is not waited for, and its files go to `unmatched` like the rest (nothing is lost). Then what no song was found for is
 kept, as it was, in`unmatched`. Interrupted, it goes on from its plan (`rekey-plan.txt`) at
 the next start.
 

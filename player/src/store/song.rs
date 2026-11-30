@@ -114,28 +114,53 @@ pub const SAMPLE: u64 = 64 << 10;
 pub fn fingerprint(path: &Path) -> Option<u64> {
     use std::io::{Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    hasher.update(&size.to_le_bytes());
-    let samples = if size < 3 * SAMPLE {
-        vec![(0, size)]
-    } else {
-        vec![
-            (0, SAMPLE),
-            ((size - SAMPLE) / 2, SAMPLE),
-            (size - SAMPLE, SAMPLE),
-        ]
-    };
-    let mut buf = vec![0u8; usize::try_from(samples[0].1.max(SAMPLE)).ok()?];
-    for (at, len) in samples {
-        let buf = &mut buf[..usize::try_from(len).ok()?];
+    let mut quick = Quick::new(file.metadata().ok()?.len());
+    let mut buf = Vec::new();
+    for (at, len) in quick.samples.clone() {
+        buf.resize(usize::try_from(len).ok()?, 0);
         file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(buf).ok()?;
-        hasher.update(buf);
+        file.read_exact(&mut buf).ok()?;
+        quick.feed(at, &buf);
     }
-    Some(hasher.digest())
+    Some(quick.hasher.digest())
 }
 
+/// A [`fingerprint`] being made of a file of a known size, fed its bytes
+/// in order (all of them, or only the samples).
+struct Quick {
+    hasher: Xxh3,
+    /// Where each sample starts, and how long it is, in order.
+    samples: Vec<(u64, u64)>,
+}
+
+impl Quick {
+    fn new(size: u64) -> Quick {
+        let mut hasher = Xxh3::new();
+        hasher.update(&size.to_le_bytes());
+        let samples = if size < 3 * SAMPLE {
+            vec![(0, size)]
+        } else {
+            vec![
+                (0, SAMPLE),
+                ((size - SAMPLE) / 2, SAMPLE),
+                (size - SAMPLE, SAMPLE),
+            ]
+        };
+        Quick { hasher, samples }
+    }
+
+    /// The file's `bytes` at `at`, what of them is in a sample taken.
+    fn feed(&mut self, at: u64, bytes: &[u8]) {
+        let end = at + bytes.len() as u64;
+        for &(start, len) in &self.samples {
+            let (from, to) = (start.max(at), (start + len).min(end));
+            if from < to {
+                self.hasher
+                    .update(&bytes[(from - at) as usize..(to - at) as usize]);
+            }
+        }
+    }
+}
 /// The songs known: by path, the fingerprint its key was found for, and
 /// the key.
 type Known = HashMap<PathBuf, (u64, SongKey)>;
@@ -176,8 +201,10 @@ struct Inner {
 #[derive(Default)]
 struct State {
     known: Known,
-    /// The songs whose fingerprint was checked this run: their key.
+    /// The songs whose fingerprint was checked this run: their key; and
+    /// those it failed for (read again for their key, once).
     checked: HashMap<PathBuf, SongKey>,
+    failed: std::collections::HashSet<PathBuf>,
     /// The songs being read for their key now: another asking for one
     /// waits for it rather than read it again.
     reading: Vec<PathBuf>,
@@ -261,12 +288,19 @@ impl Songs {
             if let Some(key) = state.checked.get(path) {
                 return Some(*key);
             }
+            if state.failed.contains(path) {
+                return None;
+            }
             *state.known.get(path)?
         };
-        (fingerprint(path)? == quick).then(|| {
-            self.state().checked.insert(path.to_owned(), key);
-            key
-        })
+        let holds = fingerprint(path)? == quick;
+        let mut state = self.state();
+        if holds {
+            state.checked.insert(path.to_owned(), key);
+        } else {
+            state.failed.insert(path.to_owned());
+        }
+        holds.then_some(key)
     }
 
     /// The key of the song at `path` ([`Songs::lookup`]), else read from
@@ -309,7 +343,7 @@ impl Songs {
         }
         state.reading.push(path.to_owned());
         drop(state);
-        let read = fingerprint(path).zip(read_key(path, work));
+        let read = read_key(path, work);
         #[cfg(test)]
         if let Some(after) = *self.0.after_read.lock().unwrap() {
             after(path);
@@ -317,9 +351,10 @@ impl Songs {
         let mut state = self.state();
         state.reading.retain(|p| p != path);
         self.0.read.notify_all();
-        let (quick, (key, bytes)) = read?;
+        let (quick, key, bytes) = read?;
         state.known.insert(path.to_owned(), (quick, key));
         state.checked.insert(path.to_owned(), key);
+        state.failed.remove(path);
         state.dirty = true;
         let due = (state.written_at).is_none_or(|at| at.elapsed() >= WRITE_AFTER);
         drop(state);
@@ -443,49 +478,52 @@ pub fn index_text(known: &Known) -> String {
     cache::SONG_INDEX.wrap(&body)
 }
 
-/// `path`'s key, read once and hashed as its bytes come in; its bytes too
-/// where `keep` (and it is [`MOST_KEPT`] at most), read in place into the
-/// one buffer the decoder is given.
-fn read_key(path: &Path, keep: bool) -> Option<(SongKey, Option<Vec<u8>>)> {
+/// `path`'s fingerprint and key, read once and hashed as its bytes come in
+/// (the fingerprint's samples taken as they pass); its bytes too where
+/// `keep` (and it is [`MOST_KEPT`] at most), read in place into the one
+/// buffer the decoder is given.
+fn read_key(path: &Path, keep: bool) -> Option<(u64, SongKey, Option<Vec<u8>>)> {
     const CHUNK: usize = 1 << 20;
     let mut file = std::fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
-    let mut hasher = Xxh3::new();
+    let (mut hasher, mut quick) = (Xxh3::new(), Quick::new(size));
     let mut read = |buf: &mut [u8]| loop {
         match file.read(buf) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             other => return other.ok(),
         }
     };
-    if !keep || size > MOST_KEPT {
-        let mut chunk = vec![0u8; CHUNK];
-        loop {
-            match read(&mut chunk)? {
-                0 => return Some((SongKey(hasher.digest128()), None)),
-                n => hasher.update(&chunk[..n]),
-            }
+    let keep = keep && size <= MOST_KEPT;
+    let mut bytes = vec![
+        0u8;
+        if keep {
+            usize::try_from(size).ok()?
+        } else {
+            CHUNK
         }
-    }
-    let mut bytes = vec![0u8; usize::try_from(size).ok()?];
+    ];
     let mut at = 0;
     loop {
-        if at == bytes.len() {
+        let start = if keep { at } else { 0 };
+        if start == bytes.len() {
             // Grown since it was looked at.
-            bytes.resize(at + CHUNK, 0);
+            bytes.resize(start + CHUNK, 0);
         }
-        let end = bytes.len().min(at + CHUNK);
-        match read(&mut bytes[at..end])? {
+        let end = bytes.len().min(start + CHUNK);
+        match read(&mut bytes[start..end])? {
             0 => break,
             n => {
-                hasher.update(&bytes[at..at + n]);
+                let new = &bytes[start..start + n];
+                hasher.update(new);
+                quick.feed(at as u64, new);
                 at += n;
             }
         }
     }
+    let key = SongKey(hasher.digest128());
     bytes.truncate(at);
-    Some((SongKey(hasher.digest128()), Some(bytes)))
+    Some((quick.hasher.digest(), key, keep.then_some(bytes)))
 }
-
 /// The songs' folders under `songs`, as they are now (`ab/cd/abcd…`).
 pub fn folders(songs: &Path) -> Vec<PathBuf> {
     let subfolders = |dir: &Path| -> Vec<PathBuf> {
@@ -587,6 +625,14 @@ mod tests {
             std::fs::write(&file, bytes(len)).unwrap();
             let quick = fingerprint(&file).unwrap_or_else(|| panic!("{len} bytes read"));
             assert_eq!(fingerprint(&file), Some(quick), "{len} bytes: stable");
+            // As a read for the key takes it, the bytes streaming past.
+            for keep in [false, true] {
+                assert_eq!(
+                    read_key(&file, keep).map(|r| r.0),
+                    Some(quick),
+                    "{len}, {keep}"
+                );
+            }
             assert!(!seen.contains(&quick), "{len} bytes: its own");
             seen.push(quick);
         }
@@ -732,6 +778,14 @@ mod tests {
         let songs = carried();
         songs.after_read(|_| panic!("read"));
         assert_eq!(songs.find(&song), Some(key), "trusted: nothing read");
+        // A check failed is remembered for the run: read again once.
+        let failing = carried();
+        std::fs::write(&song, bytes(5 * SAMPLE + 1)).unwrap();
+        assert_eq!(failing.lookup(&song), None);
+        std::fs::remove_file(&song).unwrap();
+        assert_eq!(failing.lookup(&song), None, "not looked at again");
+        std::fs::write(&song, &old).unwrap();
+        assert_eq!(failing.lookup(&song), None, "until read again");
         let mut same_size = old.clone();
         same_size[0] ^= 1;
         for replaced in [bytes(6 * SAMPLE), same_size] {
