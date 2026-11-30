@@ -37,8 +37,9 @@ pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
         IcedKey::Character(text) => KeyCode::Char(text.chars().next()?),
         IcedKey::Unidentified => return None,
     };
-    let as_ctrl = matches!(code, KeyCode::Char(c) if MAC_CMD_AS_CTRL.contains(&c));
-    let as_ctrl = cfg!(target_os = "macos") && modifiers.logo() && as_ctrl;
+    let as_ctrl = cfg!(target_os = "macos")
+        && modifiers.logo()
+        && matches!(code, KeyCode::Char(c) if MAC_CMD_AS_CTRL.contains(&c));
     if modifiers.logo() && !as_ctrl {
         return None;
     }

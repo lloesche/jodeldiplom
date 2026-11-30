@@ -55,14 +55,13 @@ const DISC: f32 = 0.7;
 const DISC_SIDE: f32 = 0.3;
 
 /// The multiplier's badge as shown: the rung (the last reached, kept
-/// while it fades), how much it shows, how long since it went up, and
-/// the widths it is laid out by.
+/// while it fades), how much it shows, and how long since it went up
+/// (the widths it is laid out by are the stage's, kept whatever is sung).
 #[derive(Debug, Default)]
 pub(super) struct Badge {
     rung: Option<Tier>,
     shown: f32,
     since: f32,
-    widths: Option<Widths>,
 }
 
 /// The badge as a frame shows it.
@@ -104,7 +103,7 @@ impl Badge {
 /// (the longest name or [`WIDEST`], the one over the other), at their
 /// sizes in full.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Widths {
+pub(super) struct Widths {
     p: f32,
     label: f32,
     pill: f32,
@@ -218,7 +217,7 @@ impl Stage {
     /// The widths the badge is laid out by at `p` ([`Widths`]), measured
     /// once a size.
     fn badge_widths(&mut self, p: f32) -> Widths {
-        if let Some(w) = self.run.badge.widths.filter(|w| w.p == p) {
+        if let Some(w) = self.badge_laid.filter(|w| w.p == p) {
             return w;
         }
         let (named, small) = sizes(p);
@@ -229,7 +228,7 @@ impl Stage {
             .fold(0.0, f32::max);
         let pill = name.max(self.measure(Face::NUMBER, WIDEST, small));
         let w = Widths { p, label, pill };
-        self.run.badge.widths = Some(w);
+        self.badge_laid = Some(w);
         w
     }
 

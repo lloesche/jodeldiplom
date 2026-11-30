@@ -82,9 +82,9 @@ const BREAK: f64 = 4.0;
 const ARROW_HOLD: f64 = 0.25;
 
 /// Karaoke mode's stage between frames: what it keeps whatever is sung
-/// (its text and what is on the GPU, the result screen's own), and what
-/// it keeps of the run of the game shown ([`RunLooks`]), dropped whole
-/// when the singing's scoring starts over.
+/// (its text and what is on the GPU, its layout's measures, the result
+/// screen's own), and what it keeps of the run of the game shown
+/// ([`RunLooks`]), dropped whole when the singing's scoring starts over.
 #[derive(Default)]
 pub struct Stage {
     /// Its text, by face.
@@ -93,6 +93,12 @@ pub struct Stage {
     /// Where the capitals' middle is in text of a face and size
     /// ([`Stage::cap_middle`]).
     caps: HashMap<(Face, u32), f32>,
+    /// The widths the multiplier's badge is laid out by, measured at a
+    /// size ([`badge`]).
+    badge_laid: Option<badge::Widths>,
+    /// Where the meter stands in the area it was last placed in
+    /// ([`meter`]).
+    meter_placed: Option<((f32, f32, f32, f32), meter::Spot)>,
     /// What the result screen keeps between frames ([`result::Kept`]).
     kept: result::Kept,
     /// What it keeps of the run shown.

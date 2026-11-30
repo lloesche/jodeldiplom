@@ -47,8 +47,8 @@ pub fn tier_color(theme: &Theme, tier: Option<Tier>) -> [f32; 3] {
 
 /// The meter between frames: where its fill springs from and to, and
 /// since when (the singing's clock); the last phrase shown, and when;
-/// whether an effect it fired shouts its verdict (none shown then); where
-/// it stands in the area it was last placed in.
+/// whether an effect it fired shouts its verdict (none shown then). Where
+/// it stands is the stage's, kept whatever is sung.
 #[derive(Debug, Default)]
 pub struct Meter {
     from: f32,
@@ -56,7 +56,6 @@ pub struct Meter {
     since: f32,
     shown: Option<(Shone, f32)>,
     shouted: bool,
-    placed: Option<((f32, f32, f32, f32), Spot)>,
 }
 
 /// Where the meter stands on a stage: its middle, half its capsule's
@@ -158,7 +157,7 @@ impl Stage {
     /// the room between the badge and the score's corner narrower. Worked
     /// out once an area.
     pub(super) fn meter_spot(&mut self, area: (f32, f32, f32, f32), lane: &Lane) -> Spot {
-        if let Some((_, spot)) = self.run.meter.placed.filter(|(a, _)| *a == area) {
+        if let Some((_, spot)) = self.meter_placed.filter(|(a, _)| *a == area) {
             return spot;
         }
         let (x, _, w, h) = area;
@@ -201,7 +200,7 @@ impl Stage {
             px,
             rect: [mx - rx, my - ry, mx + rx, my + ry],
         };
-        self.run.meter.placed = Some((area, spot));
+        self.meter_placed = Some((area, spot));
         spot
     }
 
