@@ -401,6 +401,41 @@ fn figures_of(
     out
 }
 
+/// The patch of felt under `figures` (their slots, and air round them) in
+/// the window's `area`: `theme`'s raised felt, stitched round, standing a
+/// little, none
+/// without figures.
+fn patch(
+    figures: &[Figure],
+    area: (f32, f32, f32, f32),
+    theme: &crate::theme::Theme,
+) -> Option<Instance> {
+    let (x0, y0, x1, y1) = figures.iter().fold(
+        (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
+        |(a, b, c, d), f| {
+            let (x, y, w, h) = f.slot;
+            let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
+            (a.min(x), b.min(y), c.max(x + w), d.max(y + h))
+        },
+    );
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let tall = (y1 - y0) / 2.0;
+    let unit = super::shapes::made::unit(area.3);
+    let pad = (0.6 * tall + 6.0 * unit, 0.3 * tall + 4.0 * unit);
+    let made = super::shapes::made::Made {
+        c: ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+        half: ((x1 - x0) / 2.0 + pad.0, tall + pad.1),
+        radius: tall + pad.1,
+        fill: super::shapes::made::rgba(theme.ui.raised, 0.92),
+        edge: super::shapes::made::rgba(theme.ui.stitch, 0.7),
+        stand: 0.5,
+        unit,
+    };
+    Some(made.felt())
+}
+
 /// A colour of the window's (sRGB bytes) at `alpha`, as the stage takes it.
 pub(super) fn rgba8(c: [u8; 3], alpha: f32) -> [f32; 4] {
     [
@@ -426,13 +461,15 @@ impl Stage {
 
     /// `picture`'s score into `out`, its counter stepped `dt` seconds on
     /// (none: no score, the counter at rest on nothing), set top right in
-    /// the window's `area`.
+    /// the window's `area`, its figures on a patch of `theme`'s dark felt
+    /// ([`super::shapes::made`]), so it reads on any picture.
     pub(super) fn score(
         &mut self,
         out: &mut Vec<Instance>,
         picture: &KaraokePicture,
         area: (f32, f32, f32, f32),
         dt: f32,
+        theme: &crate::theme::Theme,
     ) {
         self.odometer.step(picture.score.map(|s| s.points), dt);
         let Some(score) = picture.score else {
@@ -443,6 +480,9 @@ impl Stage {
             let dim = rgba8(palette::DIM, 1.0);
             let whole = (Face::SHOUT, label.as_str());
             self.set_text(out, whole, (*px, *px), *at, f32::INFINITY, (dim, dim));
+        }
+        if let Some(felt) = patch(&placed.figures, area, theme) {
+            out.push(felt);
         }
         for f in &placed.figures {
             let color = rgba8(placed.color, f.alpha);
@@ -524,10 +564,17 @@ mod tests {
         // At rest on it.
         for _ in 0..200 {
             out.clear();
-            stage.score(&mut out, &picture, area, 0.05);
+            stage.score(&mut out, &picture, area, 0.05, &crate::theme::CLASSIC);
         }
         let corner = corner(area);
-        let out = crate::gui::stage::runs(&out);
+        // On its patch of felt, the patch's middle in the corner.
+        let felt: Vec<&Instance> = out.iter().filter(|i| i.is(Shape::Felt)).collect();
+        assert_eq!(felt.len(), 1);
+        let (cx, cy) = (felt[0].shape[0], felt[0].shape[1]);
+        assert!(cx > corner[0] && cx < corner[2] && cy > corner[1] && cy < corner[3]);
+        let out: Vec<Instance> = (crate::gui::stage::runs(&out).into_iter())
+            .filter(|i| i.is(Shape::Text))
+            .collect();
         assert!(out.len() > 9, "{}", out.len());
         for i in &out {
             let [x0, y0, x1, y1] = i.quad;
@@ -701,8 +748,15 @@ mod tests {
         let mut stage = Stage::default();
         let frame = |stage: &mut Stage, points: u32| {
             let mut out = Vec::new();
-            stage.score(&mut out, &scored(points), area, FRAME);
-            crate::gui::stage::runs(&out)
+            stage.score(
+                &mut out,
+                &scored(points),
+                area,
+                FRAME,
+                &crate::theme::CLASSIC,
+            );
+            let runs = crate::gui::stage::runs(&out).into_iter();
+            runs.filter(|i| i.is(Shape::Text)).collect::<Vec<_>>()
         };
         let rest = frame(&mut stage, 12_400);
         let (px, margin, _) = sizes(area);

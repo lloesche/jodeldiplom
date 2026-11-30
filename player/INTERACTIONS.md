@@ -1794,7 +1794,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `clay_lifts_and_squashes_onto_its_foot`,
     `a_piece_is_made_as_its_material_and_state_say`,
     `a_piece_reaches_past_its_body_by_its_shade` (`gui::widgets::plate`)
-  - `the_plates_shapes_are_their_reference` (`gui::shader_check`)
+  - `the_plates_shapes_are_their_reference`,
+    `the_stage_s_felt_and_clay_are_their_reference` (`gui::shader_check`)
+  - `a_piece_is_made_as_its_material_says` (`gui::stage::shapes::made`)
   - `the_menus_wear_the_theme_in_force` (gui)
   - `every_themes_menus_are_legible` (`theme`)
   - `a_short_window_takes_compact_tabs_and_bar` (`gui::metrics`)

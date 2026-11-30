@@ -143,3 +143,11 @@ pub fn light(n: [f32; 3], spec: f32, shin: f32) -> [f32; 2] {
     let hv = norm([l[0], l[1], l[2] + 1.0]);
     [k, dot(n, hv).max(1e-4).powf(shin) * spec]
 }
+
+/// The light a surface lit as `lit` gives off from within (`emit`):
+/// its colour `albedo` shining through, brightest on its `dome`.
+pub fn lamp(lit: [f32; 3], albedo: [f32; 3], emit: f32, dome: f32) -> [f32; 3] {
+    let e = emit.clamp(0.0, 1.0);
+    let k = 0.75 + 0.6 * dome.clamp(0.0, 1.0);
+    [0, 1, 2].map(|i| lit[i] + (albedo[i] * k - lit[i]) * e)
+}

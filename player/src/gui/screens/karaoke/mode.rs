@@ -3,9 +3,9 @@
 //! Next, the result); and its controls' bar over the bottom while
 //! the pointer is near it ([`crate::core::karaoke::controls`]): the
 //! transport, the time heard, the seek bar and the length, the voice
-//! slider, the way out, and the keys under them. The bar is a translucent
-//! raised band rising out of the stage in a soft gradient, fading in and
-//! out as the core says ([`crate::core::karaoke::controls::handover`]);
+//! slider, the way out, and the keys under them. The bar is a band of the
+//! panel's felt along the bottom (its top edge its own fray), fading in
+//! and out as the core says ([`crate::core::karaoke::controls::handover`]);
 //! the picture never moves for it.
 //!
 //! Every move of the pointer over the mode goes to the core (it shows the
@@ -13,11 +13,8 @@
 //! controls go. The pointer hides over all of it, controls too, while the
 //! core says ([`crate::core::karaoke::pointer`]).
 
-use std::f32::consts::PI;
-
-use iced::gradient::Linear;
-use iced::widget::{column, container, mouse_area, opaque, row, stack, text, Space};
-use iced::{Alignment, Background, Color, Element, Fill, Padding, Widget as _};
+use iced::widget::{column, mouse_area, opaque, row, stack, text, Space};
+use iced::{Alignment, Color, Element, Fill, Padding, Widget as _};
 
 use crate::core::karaoke::{self, controls};
 use crate::core::keymap::Op;
@@ -34,7 +31,7 @@ use crate::view::bottom::Seek;
 /// under a result clear above
 /// ([`crate::view::karaoke::KaraokePicture::bar`]).
 pub const BAR: f32 = 96.0;
-/// How far its gradient rises over the stage above it, in points.
+/// The room over it where the pointer brings it in, in points.
 const RISE: f32 = 56.0;
 /// Two lines of text, in points: how much further up than the bar the
 /// pointer brings the controls ([`reach`]).
@@ -43,7 +40,7 @@ const TWO_LINES: f32 = 38.0;
 const TIME: f32 = 52.0;
 /// The voice slider's track, in points.
 const SLIDER: f32 = 160.0;
-/// How opaque the bar's band is, under its controls.
+/// How opaque the bar's felt is, under its controls.
 const BAND: f32 = 0.86;
 
 /// The share of a window `height` points high the controls' bar takes,
@@ -82,35 +79,34 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
     widgets::hide_pointer(heard, karaoke::pointer::hidden(state))
 }
 
-/// The controls' bar, `shown` of the way in (0 to 1): its gradient rising
-/// out of the stage, the band under its controls.
+/// The controls' bar, `shown` of the way in (0 to 1): a band of felt
+/// under its controls (the room over it, where the pointer brings it in,
+/// clear).
 fn bar<'a>(state: &State, shown: f32) -> Element<'a, Message> {
-    let top = RISE / (RISE + BAR);
-    // Eased in over the rise, so it has no edge (iced's gradients take
-    // eight stops: seven over the rise, the last at the bottom).
-    let band = |t: f32| {
-        let eased = t * t * (3.0 - 2.0 * t);
-        look::alpha(look::raised(), BAND * eased * shown)
-    };
-    let gradient = (0..7u8).fold(Linear::new(PI), |g, i| {
-        let t = f32::from(i) / 6.0;
-        g.add_stop(t * top, band(t))
-    });
-    let gradient = gradient.add_stop(1.0, band(1.0));
-    let body = container(column![controls_row(state, shown), hint(shown)].spacing(space::S))
-        .padding(Padding::from([space::M, space::XL]))
-        .height(BAR)
+    let body = widgets::plated(
+        column![controls_row(state, shown), hint(shown)].spacing(space::S),
+        move |b, _| {
+            // Past the window's sides and bottom, so only its top frays.
+            let past = iced::Rectangle {
+                x: b.x - 8.0,
+                width: b.width + 16.0,
+                height: b.height + 8.0,
+                ..b
+            };
+            let fill = look::alpha(look::panel(), BAND * shown);
+            vec![widgets::plate::Felt::new(past, 0.0, fill)
+                .height(0.6 * shown)
+                .piece()]
+        },
+    )
+    .padding(Padding::from([space::M, space::XL]))
+    .height(BAR)
+    .width(Fill)
+    .align_y(Alignment::Center);
+    column![Space::new().height(RISE), opaque(body)]
         .width(Fill)
-        .align_y(Alignment::Center);
-    container(column![Space::new().height(RISE), opaque(body)])
-        .width(Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Gradient(gradient.into())),
-            ..container::Style::default()
-        })
         .boxed()
 }
-
 /// The transport, the time heard, the seek bar and the length, the voice
 /// slider and the way out, `shown` of the way in.
 fn controls_row<'a>(state: &State, shown: f32) -> Element<'a, Message> {

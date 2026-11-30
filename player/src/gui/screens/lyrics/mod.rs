@@ -21,13 +21,13 @@ pub use panel::FIELD;
 pub use words::{part_id, LANE};
 
 use iced::widget::{container, pin, stack, Space, Stack};
-use iced::{Background, Border, Element, Fill, Point, Rectangle, Size, Widget as _};
+use iced::{Element, Fill, Point, Rectangle, Size, Widget as _};
 
 use super::{page, Parts};
 use crate::core::lyric_edit::{editor, screen};
 use crate::core::State;
 use crate::gui::lanes::{LaneSpot, Part, Rows};
-use crate::gui::look::{self, radius, space};
+use crate::gui::look::space;
 use crate::gui::metrics;
 use crate::gui::pixels::Snap;
 use crate::gui::widgets;
@@ -210,18 +210,11 @@ fn ground<'a>() -> Element<'a, Message> {
 /// Where the lane goes: a card, as the lane's own (the lane drawn over it;
 /// alone while the song has no waveform yet).
 fn lane_card<'a>() -> Element<'a, Message> {
-    container(Space::new())
+    widgets::card(Space::new())
+        .padding(0.0)
         .width(Fill)
         .height(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::raised())),
-            border: Border {
-                radius: radius::PANEL.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .boxed()
+        .into()
 }
 
 #[cfg(test)]

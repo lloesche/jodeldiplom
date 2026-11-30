@@ -20,13 +20,13 @@ mod header;
 pub use block::id;
 
 use iced::widget::{container, opaque, pin, stack, Space};
-use iced::{Background, Border, Element, Point, Rectangle, Size, Widget as _};
+use iced::{Element, Point, Rectangle, Size, Widget as _};
 
 use crate::core::lanes::{Block, Lane};
 use crate::core::transition::viewport;
 use crate::core::{Screen, Side, State};
 use crate::gui::lanes::{LaneSpot, Part, Rows};
-use crate::gui::look::{self, radius, space};
+use crate::gui::look::space;
 use crate::gui::metrics;
 use crate::gui::pixels::Snap;
 use crate::gui::window::Message;
@@ -331,21 +331,12 @@ pub fn view<'a>(state: &State, room: &Room) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The panel the tab is on.
+/// The panel the tab is on: the panel's felt, stitched round.
 fn ground<'a>() -> Element<'a, Message> {
-    container(Space::new())
+    crate::gui::widgets::panel(Space::new())
         .width(iced::Fill)
         .height(iced::Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::panel())),
-            border: Border {
-                color: look::thread(),
-                width: look::line::EDGE,
-                radius: radius::PANEL.into(),
-            },
-            ..container::Style::default()
-        })
-        .boxed()
+        .into()
 }
 
 #[cfg(test)]

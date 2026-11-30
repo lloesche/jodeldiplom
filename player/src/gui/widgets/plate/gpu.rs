@@ -47,7 +47,7 @@ struct Instance {
     shade: [f32; 4],
     fall: [f32; 4],
     hand: [f32; 4],
-    extra: [f32; 2],
+    extra: [f32; 4],
 }
 
 impl Instance {
@@ -81,7 +81,7 @@ impl Instance {
                 px(piece.dent),
                 px(piece.inset),
             ],
-            extra: [if linear { 1.0 } else { 0.0 }, piece.fuzz],
+            extra: [if linear { 1.0 } else { 0.0 }, piece.fuzz, piece.emit, 0.0],
         }
     }
 }
@@ -131,13 +131,36 @@ fn instances(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
     })
 }
 
-/// A swatch on the GPU.
-fn swatch(device: &wgpu::Device, queue: &wgpu::Queue, rg: &[u8]) -> wgpu::TextureView {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+/// The felt's and the clay's swatches on the GPU (the stage's pieces read
+/// them too: [`crate::gui::stage::shapes::made`]).
+pub fn swatches(device: &wgpu::Device, queue: &wgpu::Queue) -> [wgpu::TextureView; 2] {
+    [swatch(device, queue, FELT), swatch(device, queue, CLAY)]
+}
+
+/// A swatch's stand-in until the swatches are sent: a texel of nothing.
+pub fn no_swatch(device: &wgpu::Device) -> wgpu::TextureView {
+    swatch_texture(device, 1).create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// The swatches' sampler: repeating, filtered.
+pub fn tiled(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("jodeldiplom plates"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+/// A swatch's texture, `side` square, empty.
+fn swatch_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
         label: Some("jodeldiplom plate swatch"),
         size: wgpu::Extent3d {
-            width: SIDE,
-            height: SIDE,
+            width: side,
+            height: side,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -146,7 +169,12 @@ fn swatch(device: &wgpu::Device, queue: &wgpu::Queue, rg: &[u8]) -> wgpu::Textur
         format: wgpu::TextureFormat::Rg8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
-    });
+    })
+}
+
+/// A swatch on the GPU.
+fn swatch(device: &wgpu::Device, queue: &wgpu::Queue, rg: &[u8]) -> wgpu::TextureView {
+    let texture = swatch_texture(device, SIDE);
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,
@@ -186,15 +214,8 @@ impl Pipeline {
                 },
             ],
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("jodeldiplom plates"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let (felt, clay) = (swatch(device, queue, FELT), swatch(device, queue, CLAY));
+        let sampler = tiled(device);
+        let [felt, clay] = swatches(device, queue);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jodeldiplom plates"),
             layout: &layout,
@@ -224,7 +245,7 @@ impl Pipeline {
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4,
-            5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x2
+            5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4
         ];
         let over = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,

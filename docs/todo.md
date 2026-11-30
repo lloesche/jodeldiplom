@@ -60,24 +60,6 @@ Work agreed on but not started, roughly in the order it was raised.
   only 22 shapes, so look at the leaves' backdrop shader and the wreath
   trim in the per-pass table (`frame_cost --theme fall`).
 
-## Looks
-
-- **The karaoke stage's felt and clay, stage 3** (2026-11-29; the menus'
-  plates, stage 2, are in `gui::widgets::plate`): the karaoke stage's own
-  pieces in the same felt and matte clay (the badge, the score, the
-  count-in, Next, the controls' bar), a felt or clay branch in
-  `stage.wgsl`'s pill with its processor's twin and a new `fx_digest`
-  value; the same swatches. Felt for what holds
-  things, clay for what you press, never both in one piece; embroidered
-  titles only as whole words baked once (32 px and up), lyrics plain on a
-  felt pill over busy pictures. The research, mock-ups and measurements are
-  outside the repository (the owner's research folder, `clay-ui`).
-
-- **Reversed smoothstep edges in older passes** (2026-11-29, found by the
-  shader audit): `smoothstep(r, r * 0.85, d)` in bokeh, `smoothstep(r,
-  r * 0.6, d)` in lens flare and any others: undefined on Metal when
-  edge0 ≥ edge1. Rewrite as `1.0 - smoothstep(lo, hi, x)` on both sides.
-
 ## Faster inference on Apple's GPUs (jodel-gpu)
 
 Measured on the owner's M4 Max (Metal, the f32 path), 2026-11-28:

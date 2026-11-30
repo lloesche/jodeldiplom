@@ -1,21 +1,23 @@
 //! Each strip of the Mixer tab as widgets, in the look of
-//! [`crate::gui::look`]: a card ([`look::panel()`], raised and edged in the
-//! accent while selected) with its name on a pill (lit in the accent while
-//! selected), the lines under it (what it carries, [`super::said`]), its
-//! tall section ([`super::fader`]), its level and its buttons (the shared
-//! [`crate::gui::widgets::button`]s, small, lit while on); the bracket over
-//! the stems.
+//! [`crate::gui::look`]: a card of felt (the panel's, lying on the ground;
+//! raised and stitched in the accent while selected) with its name on a
+//! patch of felt (the accent's while selected), the lines under it (what
+//! it carries, [`super::said`]: its lamps clay LEDs, its bars grooves sunk
+//! into the felt), its tall section ([`super::fader`]), its level in a
+//! well and its buttons (the shared [`crate::gui::widgets::button`]s,
+//! small, lit while on); the bracket over the stems, a felt cord either
+//! side of its label's patch.
 
 use iced::widget::text::Ellipsis;
 use iced::widget::{column, container, mouse_area, row, space, text, Column, Row};
-use iced::{Alignment, Background, Border, Color, Element, Fill, Length, Widget as _};
+use iced::{Alignment, Color, Element, Fill, Length, Widget as _};
 
 use super::fader::{self, Fader, MeterLook, Scale};
 use super::said::{self, Line, Piece, Push, Said, Tone};
 use crate::core::desk::{Channel, DeskAction, Pair, StripKind};
 use crate::core::{Action, State};
 use crate::gui::look::{self, height, radius, size};
-use crate::gui::widgets::button;
+use crate::gui::widgets::{button, plate, plated};
 use crate::gui::window::Message;
 
 /// A line's height under a strip's name.
@@ -29,14 +31,14 @@ const OTHER_PARTS: f32 = 220.0;
 /// The mute and solo buttons' width together, at most.
 const PUSHES: f32 = 64.0;
 /// The room inside a strip's card, across and down.
-const PAD_X: f32 = 3.0;
+const PAD_X: f32 = 7.0;
 const PAD_Y: f32 = 8.0;
 /// The room between a strip's parts.
 const PARTS_GAP: f32 = 6.0;
 /// The name's pill and the level's readout: their height.
 const PILL: f32 = 22.0;
-/// A lamp's size.
-const LAMP: f32 = 6.0;
+/// A lamp's size: a clay LED.
+const LAMP: f32 = 8.0;
 
 /// The look's colour for a tone.
 fn color(tone: Tone) -> Color {
@@ -52,42 +54,43 @@ fn color(tone: Tone) -> Color {
     }
 }
 
-/// A rounded fill: a lamp, a bar, a pill.
-fn fill(color: Color, corner: f32) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(color)),
-        border: Border {
-            radius: corner.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    }
+/// A cord of felt, a thread's width, lying on the ground: the bracket's
+/// arms.
+fn cord() -> Element<'static, Message> {
+    plated(space().width(Fill).height(3.0), |b, _| {
+        vec![plate::Felt::new(b, radius::PILL, look::thread()).piece()]
+    })
+    .width(Fill)
+    .into()
 }
 
-/// The bracket over the stems: `── ● STEMS heard ──`.
+/// The bracket over the stems: `── ● STEMS heard ──`, its label on a patch
+/// of felt, its arms cords of felt.
 pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
     let (lit, said) = said::stems_said(state);
-    let rule = || {
-        container(space().height(1))
-            .width(Fill)
-            .style(|_| fill(look::thread(), 0.0))
-    };
+    let label = row![
+        lamp(lit, Tone::Good),
+        text("STEMS")
+            .size(size::CAPTION)
+            .font(look::font::label())
+            .color(look::dim_ink()),
+        text(said)
+            .size(size::CAPTION)
+            .font(look::font::body())
+            .color(if lit { look::GOOD } else { look::faint_ink() }),
+    ]
+    .spacing(look::space::XS + 2.0)
+    .align_y(Alignment::Center);
+    let patch = plated(label, |b, _| {
+        vec![plate::Felt::new(b, radius::PILL, look::panel())
+            .height(0.4)
+            .piece()]
+    })
+    .padding([1.0, look::space::S]);
     container(
-        row![
-            rule(),
-            lamp(lit, Tone::Good),
-            text("STEMS")
-                .size(size::CAPTION)
-                .font(look::font::label())
-                .color(look::dim_ink()),
-            text(said)
-                .size(size::CAPTION)
-                .font(look::font::body())
-                .color(if lit { look::GOOD } else { look::faint_ink() }),
-            rule(),
-        ]
-        .spacing(look::space::XS + 2.0)
-        .align_y(Alignment::Center),
+        row![cord(), Element::from(patch), cord()]
+            .spacing(look::space::XS)
+            .align_y(Alignment::Center),
     )
     .width(width)
     .height(super::layout::BRACKET)
@@ -95,13 +98,17 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
     .boxed()
 }
 
+/// A lamp: a clay LED, lit in its tone or dull; no glow round it, so it
+/// keeps inside the lines it is on.
 fn lamp(lit: bool, tone: Tone) -> Element<'static, Message> {
-    let c = if lit { color(tone) } else { look::thread() };
-    container(space().width(LAMP).height(LAMP))
-        .style(move |_| fill(c, radius::PILL))
-        .boxed()
+    let tone = color(tone);
+    plated(space().width(LAMP).height(LAMP), move |b, _| {
+        let mut led = plate::led(b, tone, if lit { 1.0 } else { 0.0 }, 0);
+        led.glow = Color::TRANSPARENT;
+        vec![led]
+    })
+    .into()
 }
-
 fn line_view(line: Line) -> Element<'static, Message> {
     let mut r = Row::new()
         .spacing(look::space::XS)
@@ -123,18 +130,11 @@ fn line_view(line: Line) -> Element<'static, Message> {
                 .boxed(),
             Piece::Lamp(lit, c) => lamp(lit, c),
             Piece::Bar(share, w, c) => {
-                let lit = (w * share.clamp(0.0, 1.0)).round();
                 let tone = color(c);
-                container(
-                    row![
-                        container(space().width(lit).height(height::TRACK))
-                            .style(move |_| fill(tone, radius::PILL)),
-                        space().width(w - lit),
-                    ]
-                    .height(height::TRACK),
-                )
-                .style(|_| fill(look::thread(), radius::PILL))
-                .boxed()
+                plated(space().width(w).height(height::TRACK), move |b, _| {
+                    plate::groove(b, share, tone)
+                })
+                .into()
             }
         };
         r = r.push(e);
@@ -165,34 +165,33 @@ fn info(lines: Vec<Line>, h: f32) -> Element<'static, Message> {
     container(c.clip(true)).height(h).width(Fill).boxed()
 }
 
-/// The name on its pill: lit in the accent while the strip is selected
-/// (a press anywhere on the strip selects it); a stem's a size smaller, on
-/// its narrow strip.
+/// The name on its patch of felt: the accent's while the strip is
+/// selected (a press anywhere on the strip selects it); a stem's a size
+/// smaller, on its narrow strip.
 fn name(said: &Said) -> Element<'static, Message> {
     let lit = said.selected;
-    container(
-        text(said.name.clone())
-            .size(if said.channel.is_part() {
-                size::CAPTION
-            } else {
-                size::LABEL
-            })
-            .font(look::font::label())
-            .color(if lit { look::accent_ink() } else { look::ink() })
-            .wrapping(text::Wrapping::None)
-            .ellipsis(Ellipsis::End),
+    let words = text(said.name.clone())
+        .size(if said.channel.is_part() {
+            size::CAPTION
+        } else {
+            size::LABEL
+        })
+        .font(look::font::label())
+        .color(if lit { look::accent_ink() } else { look::ink() })
+        .wrapping(text::Wrapping::None)
+        .ellipsis(Ellipsis::End);
+    plated(
+        container(words).center_x(Fill).center_y(PILL),
+        move |b, _| {
+            let fill = if lit { look::accent() } else { look::raised() };
+            vec![plate::Felt::new(b, radius::CONTROL, fill)
+                .height(if lit { 0.6 } else { 0.25 })
+                .piece()]
+        },
     )
-    .center_x(Fill)
-    .center_y(PILL)
-    .style(move |_| {
-        fill(
-            if lit { look::accent() } else { look::raised() },
-            radius::CONTROL,
-        )
-    })
-    .boxed()
+    .width(Fill)
+    .into()
 }
-
 /// A push button: small, lit in its tone while on.
 fn push(p: Push) -> button::Button<'static, Message> {
     button::secondary(p.label)
@@ -215,18 +214,17 @@ fn readout((said, tone): (String, Tone), w: f32) -> Element<'static, Message> {
         Some(bare) if !fits(&said) => bare.to_owned(),
         _ => said,
     };
-    container(
-        text(said)
-            .size(size::CAPTION)
-            .font(look::font::numbers())
-            .color(color(tone))
-            .wrapping(text::Wrapping::None)
-            .ellipsis(Ellipsis::End),
-    )
-    .center_x(Fill)
-    .center_y(PILL)
-    .style(|_| fill(look::ground(), radius::CONTROL))
-    .boxed()
+    let words = text(said)
+        .size(size::CAPTION)
+        .font(look::font::numbers())
+        .color(color(tone))
+        .wrapping(text::Wrapping::None)
+        .ellipsis(Ellipsis::End);
+    plated(container(words).center_x(Fill).center_y(PILL), |b, _| {
+        vec![plate::well(b, radius::CONTROL, look::ground())]
+    })
+    .width(Fill)
+    .into()
 }
 
 fn looks(pair: &Pair, now_ms: u64) -> [MeterLook; 2] {
@@ -237,27 +235,22 @@ fn looks(pair: &Pair, now_ms: u64) -> [MeterLook; 2] {
     })
 }
 
-/// A strip's card: raised, edged in the accent, while selected.
-fn card(selected: bool) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(if selected {
-            look::raised()
-        } else {
-            look::panel()
-        })),
-        border: Border {
-            color: if selected {
-                look::tint(look::accent(), look::raised(), 0.55)
-            } else {
-                Color::TRANSPARENT
-            },
-            width: if selected { look::line::EDGE } else { 0.0 },
-            radius: radius::PANEL.into(),
-        },
-        ..container::Style::default()
-    }
+/// A strip's card over `bounds`: the panel's felt lying on the ground;
+/// raised and stitched round in the accent while selected.
+fn card(bounds: iced::Rectangle, selected: bool) -> plate::Piece {
+    let felt = plate::Felt::new(bounds, radius::PANEL, look::panel());
+    let mut card = if selected {
+        plate::Felt::new(bounds, radius::PANEL, look::raised())
+            .height(0.9)
+            .stitch(look::accent())
+            .piece()
+    } else {
+        felt.height(0.15).piece()
+    };
+    // The stitches close to the edge: a strip is narrow.
+    card.inset = 3.0;
+    card
 }
-
 /// channel's strip, w wide, `lines` points of lines under its name.
 pub(super) fn strip<'a>(
     state: &'a State,
@@ -273,12 +266,11 @@ pub(super) fn strip<'a>(
         Channel::Mic => mic_strip(state, said, (w, lines)),
         Channel::Main => master(state, said, lines),
     };
-    container(body.spacing(PARTS_GAP))
+    plated(body.spacing(PARTS_GAP), move |b, _| vec![card(b, selected)])
         .padding([PAD_Y, PAD_X])
         .width(w)
         .height(Fill)
-        .style(move |_| card(selected))
-        .boxed()
+        .into()
 }
 
 fn fader_strip<'a>(

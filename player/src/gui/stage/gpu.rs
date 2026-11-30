@@ -214,6 +214,12 @@ kinds! {
     /// quad, `shape[0..2]` where its corner is (whole pixels). Only the
     /// stage's pass puts it in, for a [`Shape::Paper`] held still (`bake`).
     Baked: "baked", Baked;
+    /// A pill of felt ([`super::shapes::made`]): what holds words on the
+    /// stage (the multiplier's name, the score, the count-in).
+    Felt: "felt", Made;
+    /// A pill of matte clay ([`super::shapes::made`]): what is pressed or
+    /// pops (the multiplier's disc, Next).
+    Clay: "clay", Made;
 }
 
 impl Shape {
@@ -357,6 +363,12 @@ impl Instance {
     /// It with its atlas texels, or its fill's span ([`Shape`]).
     pub fn uv(self, uv: [f32; 4]) -> Instance {
         Instance { uv, ..self }
+    }
+
+    /// It with its last four numbers (a bubble's strain, a piece of felt's
+    /// or clay's make: [`super::shapes::made`]).
+    pub fn strain(self, strain: [f32; 4]) -> Instance {
+        Instance { strain, ..self }
     }
 
     /// Whether it is a shape of the stage's own `kind`.

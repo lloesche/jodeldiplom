@@ -345,7 +345,11 @@ Diva, the diploma) to 0.28 / 0.34 / 1.85 ms. The effects library
 treatment, each with only that effect's code (and the helpers the
 effects share, `fx_heat` and the rest, once in it). The window makes the
 pipelines of the groups the tiers' rows use as it opens (`Group::used`:
-15 of the 16, the stage's own 6, the baked paper's among them, the
+16 of the 17, the stage's own 7, the baked paper's and the felt and
+clay's (`Group::Made`: the multiplier's disc and name, the score's and
+the count-in's patches, Next; their swatches read three times a pixel
+for the normal, kept out of the plain shapes' pipeline) among them, the
+
 shapes of the rainbow, the lane's glow, its flames, the edges on fire,
 the bulbs and the word slam, the fog a theme holds, and the treatments
 of the rainbow and the lyrics on fire; and the one baking the paper,

@@ -2,10 +2,12 @@
 //! device, a folder) and a segment of a segmented control ([`segment`],
 //! put together by [`segmented`]). Under the pointer an item is a step
 //! into the card's shade ([`look::hovered`], eased in over
-//! [`look::motion::HOVER`]); a selected row is the selected
-//! surface with the accent's bar at its left, a chosen segment is lit in
-//! the accent. What is in it draws in its ink unless it has colours of
-//! its own.
+//! [`look::motion::HOVER`]); a selected row is raised on the selection's
+//! cream felt with the accent's bead at its left, as a list's row
+//! ([`super::rows`]). A segmented control is a groove sunk into the felt:
+//! its chosen segment a pill of the accent's clay (what is pressed), the
+//! others words on the felt, a patch of felt coming up under the pointer.
+//! What is in it draws in its ink unless it has colours of its own.
 //!
 //! A press on what is in it that takes the press (a segment in a row) is
 //! that one's alone (a chosen segment's too, though it sends nothing);
@@ -15,16 +17,18 @@
 use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::renderer::{self, Quad};
+use iced::advanced::renderer;
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
-use iced::advanced::{mouse, overlay, Renderer as _, Shell};
+use iced::advanced::{mouse, overlay, Shell};
 use iced::animation::Easing;
 use iced::widget::{container, text, Id, Row};
 use iced::{
-    window, Alignment, Animation, Background, Border, Color, Element, Event, Length, Padding,
-    Rectangle, Renderer, Size, Theme, Vector, Widget as _,
+    window, Alignment, Animation, Color, Element, Event, Length, Padding, Rectangle, Renderer,
+    Size, Theme, Vector, Widget as _,
 };
 
+use super::felt::plated;
+use super::plate::{self, Clay, Felt};
 use crate::gui::look::{self, height, radius, size, space};
 use crate::gui::style::mix;
 
@@ -37,8 +41,8 @@ enum Kind {
     Segment,
 }
 
-/// The width of the selected row's bar, in points.
-const BAR: f32 = 3.0;
+/// The selected row's bead, across, in points.
+const BEAD: f32 = 6.0;
 
 /// A row of a card holding `content`, the whole width.
 pub fn item<'a, Message>(content: Element<'a, Message>) -> Item<'a, Message> {
@@ -77,18 +81,13 @@ pub fn segmented<'a, Message: Clone + 'a>(
     let row = segments
         .into_iter()
         .fold(Row::new().spacing(2.0), |row, s| row.push(s));
-    container(row.align_y(Alignment::Center))
-        .padding(2.0)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::ground())),
-            border: Border {
-                color: look::thread(),
-                width: look::line::EDGE,
-                radius: radius::PILL.into(),
-            },
-            ..container::Style::default()
-        })
-        .boxed()
+    plated(row.align_y(Alignment::Center), |bounds, _| {
+        vec![Felt::new(bounds, radius::PILL, look::ground())
+            .height(-0.6)
+            .piece()]
+    })
+    .padding(3.0)
+    .into()
 }
 
 /// An item, as it is put together; it becomes a widget as an
@@ -139,13 +138,13 @@ impl<Message> Item<'_, Message> {
 struct Paint {
     fill: Color,
     ink: Color,
-    edge: Color,
+    /// Clay (the chosen segment), not felt.
+    clay: bool,
 }
 
 /// What `kind` looks like `hover` (0 to 1) under the pointer, selected
 /// or not, pressed or not.
 fn paint(kind: Kind, hover: f32, selected: bool, pressed: bool) -> Paint {
-    let clear = Color::TRANSPARENT;
     let (rest, over) = match (kind, selected) {
         (Kind::Row, false) => (
             (
@@ -169,14 +168,8 @@ fn paint(kind: Kind, hover: f32, selected: bool, pressed: bool) -> Paint {
             (look::hovered(look::Surface::Raised), look::ink()),
         ),
         (Kind::Segment, true) => (
-            (
-                look::tint(look::accent(), look::ground(), 0.16),
-                look::accent(),
-            ),
-            (
-                look::tint(look::accent(), look::ground(), 0.16),
-                look::accent(),
-            ),
+            (look::accent(), look::accent_ink()),
+            (look::lit(look::accent(), 0.1), look::accent_ink()),
         ),
     };
     let t = hover.clamp(0.0, 1.0);
@@ -187,14 +180,10 @@ fn paint(kind: Kind, hover: f32, selected: bool, pressed: bool) -> Paint {
     } else {
         mix(rest.0, over.0, t)
     };
-    let edge = match (kind, selected) {
-        (Kind::Segment, true) => look::tint(look::accent(), look::ground(), 0.4),
-        _ => clear,
-    };
     Paint {
         fill,
         ink: mix(rest.1, over.1, t),
-        edge,
+        clay: kind == Kind::Segment && selected,
     }
 }
 
@@ -358,45 +347,37 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Item<'a, Mess
         let state = tree.state.downcast_ref::<State>();
         let hover = state.hover.interpolate(0.0, 1.0, state.now);
         let paint = paint(self.kind, hover, self.selected, state.pressed);
-        let corner = match self.kind {
-            Kind::Row => radius::CONTROL,
-            Kind::Segment => radius::PILL,
-        };
-        if paint.fill.a > 0.0 || paint.edge.a > 0.0 {
-            renderer.fill_quad(
-                Quad {
-                    bounds,
-                    border: Border {
-                        color: paint.edge,
-                        width: if paint.edge.a > 0.0 {
-                            look::line::EDGE
-                        } else {
-                            0.0
-                        },
-                        radius: corner.into(),
-                    },
-                    ..Quad::default()
-                },
-                Background::Color(paint.fill),
+        let selected_row = self.kind == Kind::Row && self.selected;
+        let mut pieces = Vec::new();
+        if paint.clay {
+            pieces.push(
+                Clay::new(bounds, radius::PILL, paint.fill)
+                    .height(0.7)
+                    .hover(hover)
+                    .piece(),
+            );
+        } else if paint.fill.a > 0.0 {
+            let corner = match self.kind {
+                Kind::Row => radius::CONTROL,
+                Kind::Segment => radius::PILL,
+            };
+            pieces.push(
+                Felt::new(bounds, corner, paint.fill)
+                    .height(if selected_row { 0.75 } else { 0.0 })
+                    .piece(),
             );
         }
-        if self.kind == Kind::Row && self.selected {
-            let inset = space::S;
-            renderer.fill_quad(
-                Quad {
-                    bounds: Rectangle {
-                        x: bounds.x,
-                        y: bounds.y + inset,
-                        width: BAR,
-                        height: (bounds.height - 2.0 * inset).max(0.0),
-                    },
-                    border: Border {
-                        radius: radius::PILL.into(),
-                        ..Border::default()
-                    },
-                    ..Quad::default()
-                },
-                Background::Color(look::accent()),
+        if selected_row {
+            let bead = Rectangle {
+                x: bounds.x + 3.0,
+                y: bounds.center_y() - BEAD / 2.0,
+                width: BEAD,
+                height: BEAD,
+            };
+            pieces.push(
+                Felt::new(bead, radius::PILL, look::accent())
+                    .height(0.6)
+                    .piece(),
             );
         }
         let (content_layout, content_tree) =
@@ -407,19 +388,27 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Item<'a, Mess
         } else {
             0.0
         };
-        look::on_selection(on, || {
-            self.content.draw(
-                content_tree,
-                renderer,
-                theme,
-                &renderer::Style {
-                    text_color: paint.ink,
-                },
-                content_layout,
-                cursor,
-                viewport,
-            );
-        });
+        let content = |renderer: &mut Renderer| {
+            look::on_selection(on, || {
+                self.content.draw(
+                    content_tree,
+                    renderer,
+                    theme,
+                    &renderer::Style {
+                        text_color: paint.ink,
+                    },
+                    content_layout,
+                    cursor,
+                    viewport,
+                );
+            });
+        };
+        if pieces.is_empty() {
+            content(renderer);
+        } else {
+            plate::draw(renderer, viewport, &pieces);
+            plate::over(renderer, viewport, content);
+        }
     }
 
     fn mouse_interaction(

@@ -1,22 +1,21 @@
-//! A progress bar: a thin pill-shaped track, filled from the left in a
-//! tone.
+//! A progress bar: a groove sunk into the felt, filled from the left with
+//! a tone's felt ([`plate::groove`]).
 
-use iced::widget::{progress_bar, ProgressBar};
-use iced::{Background, Border, Color};
+use iced::widget::space;
+use iced::{Color, Element, Fill};
 
-use crate::gui::look::{self, height, radius};
+use super::felt::plated;
+use super::plate;
+use crate::gui::look::height;
 
 /// `share` (0 to 1) of a bar across its width, filled in `tone` (the
-/// accent for what is under way, [`look::GOOD`] for the whole).
-pub fn progress<'a>(share: f64, tone: Color) -> ProgressBar<'a> {
-    progress_bar(0.0..=1.0, share.clamp(0.0, 1.0) as f32)
-        .girth(height::BAR)
-        .style(move |_| progress_bar::Style {
-            background: Background::Color(look::thread()),
-            bar: Background::Color(tone),
-            border: Border {
-                radius: radius::PILL.into(),
-                ..Border::default()
-            },
-        })
+/// accent for what is under way, [`crate::gui::look::GOOD`] for the
+/// whole).
+pub fn progress<'a, Message: 'a>(share: f64, tone: Color) -> Element<'a, Message> {
+    let share = share.clamp(0.0, 1.0) as f32;
+    plated(space().width(Fill).height(height::BAR), move |bounds, _| {
+        plate::groove(bounds, share, tone)
+    })
+    .width(Fill)
+    .into()
 }

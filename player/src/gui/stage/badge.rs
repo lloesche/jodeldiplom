@@ -1,10 +1,13 @@
 //! The multiplier's badge over the playhead, in the HUD's band over the
 //! lane ([`Lane::hud`], over the marquee bulbs: made smaller where the
-//! band is lower than it): its × (popping as it goes up a rung, in the
+//! band is lower than it): its × pressed into a disc of the accent's matte
+//! clay (popping as it goes up a rung, glowing more up the rungs, in the
 //! shouts' treatment, the rainbow while the singing shines), and before it
-//! on a dark pill of their own (to read over the flames) the rung's name
-//! in its tier's colour over the streak ("Amazing" over "82 in a row",
-//! then "×16"): narrow, so it reads in a narrow or upright window too.
+//! on a patch of dark felt of their own, stitched round in the tier's
+//! colour (to read over the flames), the rung's name in its tier's colour
+//! over the streak ("Amazing" over "82 in a row", then "×16"): narrow, so
+//! it reads in a narrow or upright window too. Felt and clay
+//! ([`super::shapes::made`]), never both in one piece.
 //! Right of it is the meter ([`Stage::meter_spot`]): the pill keeps left
 //! of the ×, made smaller where the screen's edge is near, never past it.
 //! It is laid out by the widest it can be (the top rung's ×, the longest
@@ -16,7 +19,8 @@
 //! too, so it always reads.
 
 use super::gpu::Instance;
-use super::{disc, pill, rgba, Lane, Stage, GOLD, GOLD_TOP, WHITE};
+use super::shapes::made::{self, Made};
+use super::{rgba, Lane, Stage, GOLD, WHITE};
 use crate::core::singing::{multiplier, Singing};
 use crate::gui::big_text::{Face, COVER_PAD};
 use crate::gui::fx::{self, Text};
@@ -41,9 +45,10 @@ const PAD: f32 = 0.45;
 /// The air between the name and the streak under it, a share of the
 /// streak's size.
 const LEADING: f32 = 0.4;
-/// How far the glow behind the × reaches from its middle, in the badge's
-/// units.
-const GLOW_REACH: f32 = 1.4;
+/// The clay disc's half height round the ×, a share of its size, and the
+/// room either side of a wide × (×16), a share of its size.
+const DISC: f32 = 0.7;
+const DISC_SIDE: f32 = 0.3;
 
 /// The multiplier's badge as shown: the rung (the last reached, kept
 /// while it fades), how much it shows, how long since it went up, and
@@ -254,16 +259,24 @@ impl Stage {
         let Spot { px, cy, place, .. } = spot(lane, area, &widths);
         let label = format!("×{}", tier.multiplier());
         let tw = self.measure(Face::SHOUT, &label, px) * pop;
-        // Its glow, stronger up the rungs.
+        // Its disc of clay, glowing more up the rungs; the × pressed in.
+        let ui = &effects.theme.ui;
         let up = (tier.index() + 1) as f32 / Tier::COUNT as f32;
-        out.push(disc(
-            (lane.head, cy),
-            0.0,
-            [0.0; 4],
-            rgba(GOLD, (0.35 + 0.5 * up) * alpha * pop),
-            p * GLOW_REACH * pop,
-        ));
-        let gold = rgba(GOLD_TOP, alpha);
+        let unit = made::unit(area.3);
+        let tall = px * DISC * pop;
+        out.push(
+            Made {
+                c: (lane.head, cy),
+                half: ((tw / 2.0 + px * DISC_SIDE * pop).max(tall), tall),
+                radius: tall,
+                fill: made::rgba(ui.accent, alpha),
+                edge: rgba(GOLD, (0.25 + 0.45 * up) * alpha),
+                stand: 1.0,
+                unit,
+            }
+            .clay(),
+        );
+        let ink = made::rgba(ui.accent_ink, 0.92 * alpha);
         let at = (lane.head - tw / 2.0, cy - px * HALF_TALL * pop);
         let number = self.text(
             out,
@@ -272,7 +285,7 @@ impl Stage {
             (px, pop),
             at,
             f32::NEG_INFINITY,
-            (gold, gold),
+            (ink, ink),
         );
         if let (Some(n), Some(t)) = (number, fx::treatment(Text::Shout, effects)) {
             t.apply(n);
@@ -289,16 +302,19 @@ impl Stage {
         let name_dy = if streak.is_some() { name_dy } else { 0.0 };
         let wide = nw.max(sw);
         let mid = text_left(place.right, wide, pad, left) + wide / 2.0;
-        out.push(pill(
-            (mid, cy),
-            (wide / 2.0 + pad, half),
-            [0.04, 0.03, 0.09, 0.6 * alpha],
-            [0.0; 4],
-            0.0,
-            0.0,
-            0.0,
-        ));
         let ink = rgba(effects.theme.color(tier), alpha);
+        out.push(
+            Made {
+                c: (mid, cy),
+                half: (wide / 2.0 + pad, half),
+                radius: half,
+                fill: made::rgba(ui.ground, 0.88 * alpha),
+                edge: [ink[0], ink[1], ink[2], 0.75 * alpha],
+                stand: 0.5,
+                unit,
+            }
+            .felt(),
+        );
         let ny = cy + name_dy - self.cap_middle(Face::SHOUT, named) + COVER_PAD as f32;
         self.text(
             out,

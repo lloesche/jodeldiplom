@@ -1,7 +1,8 @@
 // The plates' shapes as maths, with nothing bound: a rounded box's
 // distance, its outline's arc length, a hand-shaped wobble round it, the
 // body's profile (a bevel, or clay's thick rolled edge), a thumb's dent, a
-// running stitch along its edge, and the light on a slope. Held to their
+// running stitch along its edge, the light on a slope and the light a lit
+// bead gives off. Held to their
 // processor's twins (`plate::shape`) by the shader checks.
 
 // How far `p` (from the middle) is outside a box of half size `half`
@@ -27,7 +28,7 @@ fn h4(c: vec2<i32>, k: u32) -> vec4<f32> {
 }
 
 // Smooth value noise at `p` for key `k`, 0..1.
-fn vnoise(p: vec2<f32>, k: u32) -> f32 {
+fn plate_noise(p: vec2<f32>, k: u32) -> f32 {
     let i = vec2<i32>(floor(p));
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
@@ -155,4 +156,13 @@ fn light(n: vec3<f32>, spec: f32, shin: f32) -> vec2<f32> {
     // Held off 0: Metal's fast pow(0, y) goes through log2(0).
     let sp = pow(max(dot(n, hv), 1e-4), shin) * spec;
     return vec2<f32>(k, sp);
+}
+
+// A surface lit as `lit`, giving off light from within (`emit`, 0 to 1:
+// a clay LED on): its colour `albedo` shining through it, brightest on
+// its dome (`dome`, 0 at its foot to 1 at its top).
+fn lamp(lit: vec3<f32>, albedo: vec3<f32>, emit: f32, dome: f32) -> vec3<f32> {
+    let e = clamp(emit, 0.0, 1.0);
+    let through = albedo * (0.75 + 0.6 * clamp(dome, 0.0, 1.0));
+    return mix(lit, through, e);
 }

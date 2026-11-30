@@ -26,7 +26,7 @@ struct In {
     @location(6) shade: vec4<f32>,  // the shade it casts, how dark
     @location(7) fall: vec4<f32>,   // the shade's blur and drop, pixels a point, the margin
     @location(8) hand: vec4<f32>,   // wobble, rolled edge, thumb's dent, stitches' inset
-    @location(9) extra: vec2<f32>,  // light out linear, how fuzzy the edge
+    @location(9) extra: vec4<f32>,  // light out linear, how fuzzy the edge, light given off
 };
 
 struct Out {
@@ -40,7 +40,7 @@ struct Out {
     @location(6) @interpolate(flat) shade: vec4<f32>,
     @location(7) @interpolate(flat) fall: vec4<f32>,
     @location(8) @interpolate(flat) hand: vec4<f32>,
-    @location(9) @interpolate(flat) extra: vec2<f32>,
+    @location(9) @interpolate(flat) extra: vec4<f32>,
 };
 
 @vertex
@@ -154,7 +154,7 @@ fn piece(o: Out, felt: bool) -> Surf {
         cover = clamp(0.5 - d, 0.0, 1.0);
         let cl = clay_detail(q, seed);
         detail_h = (cl.x - 0.5) * 0.45 * 0.55 * scale;
-        col = col * (1.0 + 0.12 * cl.y) * (1.0 + 0.09 * (vnoise(q / 16.0, seed + 21u) - 0.5));
+        col = col * (1.0 + 0.12 * cl.y) * (1.0 + 0.09 * (plate_noise(q / 16.0, seed + 21u) - 0.5));
         s.spec = 0.035;
         s.shin = 5.0;
         bevel = min(min(half.x, half.y) * 0.95, 14.0 * scale);
@@ -228,7 +228,9 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
     // A warm light: the felt's fibres and the clay's prints catch it.
     let warm = vec3<f32>(1.0, 0.95, 0.86);
     let rim = sf.sheen * (1.0 - n.z) * 0.6;
-    let col = sf.albedo * lit.x * warm + vec3<f32>(lit.y) * warm + sf.albedo * rim;
+    var col = sf.albedo * lit.x * warm + vec3<f32>(lit.y) * warm + sf.albedo * rim;
+    // A lit bead's colour shining through it, brightest on its dome.
+    col = lamp(col, sf.albedo, o.extra.z, sf.h / max(o.shape.w, 1e-3));
     let a = sf.alpha;
     let res = vec4<f32>(col * a, a) + sf.under * (1.0 - a);
     // The glow is light added over whatever is there.

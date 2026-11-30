@@ -14,14 +14,11 @@ use iced::animation::Easing;
 use iced::widget::{
     column, container, mouse_area, opaque, responsive, row, stack, text, Column, Row, Space,
 };
-use iced::{
-    Alignment, Animation, Background, Border, Color, Element, Fill, Padding, Shadow, Size, Vector,
-    Widget as _,
-};
+use iced::{Alignment, Animation, Background, Color, Element, Fill, Padding, Size, Widget as _};
 
 use crate::core::keymap::Op;
 use crate::core::{Action, State};
-use crate::gui::look::{self, height, radius, size, space, Tone};
+use crate::gui::look::{self, height, size, space, Tone};
 use crate::gui::widgets::{self, list_row, Icon};
 use crate::gui::window::Message;
 use crate::view::command_palette::{self, Palette};
@@ -116,17 +113,23 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
         .align_y(Alignment::Center)
         .boxed()
     };
+    // What is typed, in a well sunk into the card's felt, ringed in the
+    // accent's thread: it is always typed into.
+    let words = row![
+        widgets::icon(Icon::Command)
+            .size(18.0)
+            .color(look::accent()),
+        typed
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center);
     let input = container(
-        row![
-            widgets::icon(Icon::Command)
-                .size(18.0)
-                .color(look::accent()),
-            typed
-        ]
-        .spacing(space::M)
-        .align_y(Alignment::Center),
+        widgets::search_well(words, true)
+            .padding(Padding::from([0.0, space::M]))
+            .center_y(INPUT - space::M)
+            .width(Fill),
     )
-    .padding(Padding::from([0.0, space::L]))
+    .padding(Padding::from([0.0, space::S]))
     .center_y(INPUT)
     .width(Fill);
     let mut list =
@@ -202,29 +205,13 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
     .padding(Padding::from([0.0, space::L]))
     .center_y(KEYS)
     .width(Fill);
-    let rule = || {
-        container(Space::new().width(Fill).height(look::line::EDGE)).style(move |_| {
-            container::Style {
-                background: Some(Background::Color(look::thread())),
-                ..container::Style::default()
-            }
-        })
-    };
-    container(column![input, rule(), list, rule(), keys])
-        .width(width)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(look::raised())),
-            border: Border {
-                color: look::thread(),
-                width: look::line::EDGE,
-                radius: radius::PANEL.into(),
-            },
-            shadow: Shadow {
-                color: look::alpha(Color::BLACK, 0.55 * shown),
-                offset: Vector::new(0.0, 16.0),
-                blur_radius: 48.0,
-            },
-            ..container::Style::default()
-        })
-        .boxed()
+    // Grouped by space, not rules: the rules' room kept.
+    let rule = || Space::new().width(Fill).height(look::line::EDGE);
+    widgets::plated(column![input, rule(), list, rule(), keys], move |b, _| {
+        let mut card = widgets::choices::floating_card(b);
+        card.shade = look::alpha(card.shade, card.shade.a * shown);
+        vec![card]
+    })
+    .width(width)
+    .into()
 }

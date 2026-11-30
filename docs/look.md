@@ -155,11 +155,21 @@ sans-serif.
   lies on them (text, icons, a key's cap, the focus ring) in a layer of
   its own over them (`plate::over`). The player needs a GPU and does not
   start without one. Clay lifts under the pointer and gives to a press;
-  felt does not move (a row, a tab eases its colour). The buttons, the tabs, the
-  rows and the track are plates.
+  felt does not move (a row, a tab eases its colour). Every surface of
+  every screen is a plate: the buttons, the tabs, the rows, the tracks,
+  the tags, the keys' caps, the switches, the wells, the Mixer's strips.
+  Small pieces built on them: `plate::led` (a clay LED: a low bead dull
+  in its tone while off, its colour shining through it, brightest on its
+  dome, and glowing round it while on: the shader's `lamp`, held to
+  `plate/shape.rs`'s twin), `plate::groove` (a level: a groove sunk into
+  the felt, filled with a tone's felt) and `plate::well` (felt sunk in: a
+  readout's, a field's, a meter's). `Piece::salted` gives the beads of a
+  column hands of their own, so no print repeats down it.
 - **Felt** (`felt`): content on a sheet of felt, itself a plate with what
   it holds in a layer over it: the window's ground (`ground`, every
-  screen's), a panel or a card (`panel`, `card`), the bottom bar (`bar`).
+  screen's), a panel or a card (`panel`, `card`), the bottom bar (`bar`);
+  or on pieces of its own made from its bounds and the pointer as it is
+  drawn (`plated`: a tag's patch, a well, a piano's keys).
 - **Buttons** (`button`), clay with its words pressed into it (the
   clay's shade above the letters, its light below): `primary` (a pill of
   the accent's clay: the one to take), `secondary` (a pill of the muted
@@ -175,8 +185,12 @@ sans-serif.
 - **Surfaces** (`panel`): a panel (the list pane, a screen's body) and a
   card on it, felt sheets stitched round in the stitches' thread, lying a
   little off what is under them;
-  a tinted note for what needs attention, a status disc, tags on pills, a
-  key's cap, a heading pressed into the felt.
+  a note of felt tinted and stitched in a tone for what needs attention, a
+  status mark (`badge`: a bead of clay, a dimple sunk into the felt while
+  it is only to come), a clay LED (`led`) and a row of them for a level
+  (`leds`: the microphone's), tags on patches of felt tinted in their
+  tone, a key's cap (a patch of the cream felt), a heading pressed into
+  the felt.
 - **Rows** (`rows`): a list's row, an icon, a title and its details at the
   right, under the pointer on the felt its ground takes
   (`look::hovered`: the raised felt on a panel, a step into the shade on
@@ -184,9 +198,18 @@ sans-serif.
   stitches, `panel::ROWS_INSET`), selected raised off the panel with a
   bead of the accent's felt at its left.
 - **Items** (`item`): a card's rows that take a click (a setting, a device,
-  a folder) and segmented controls.
-- **Switches and checks** (`switch`): a pill with its knob, a box or a
-  disc, lit in the accent while on; the row they are on takes the click.
+  a folder; selected, raised on the cream felt with the accent's bead) and
+  segmented controls (a groove sunk into the felt, the chosen segment a
+  pill of the accent's clay, the others words on the felt).
+- **Switches and checks** (`switch`): a groove sunk into the felt with a
+  bead of clay in it (the accent's at the right while on), a dimple with a
+  bead of the accent's clay in it while on (the check pressed into it);
+  the row they are on takes the click.
+- **Choices** (`choices`): the value that opens a list on a chip of the
+  muted clay (it lifts under the pointer), the chosen entry's mark a lit
+  LED, the list floating on a card of raised felt with a long shade.
+- **Piano** (`piano`): keys of clay, the white ones pale, the black ones
+  dark and standing higher, a held key in the accent and pressed down.
 - **Tabs** (`tabs`): a segmented control on a felt track whose raised
   felt patch, stitched in the accent, slides to the tab shown; the tab
   under the pointer on raised felt; a tab can carry a count (plain words
@@ -194,8 +217,8 @@ sans-serif.
 - **Track** (`track`): the seek bar's or a slider's groove of thread sunk
   into the felt, filled with the accent's felt, a ball of pale clay for
   its thumb under the pointer or while held; a press is a grab.
-- **Progress** (`progress`), **spectrum** (`spectrum`, a canvas both
-  renderers draw), **cover** (`cover`, rounded, a soft shadow, a shade
+- **Progress** (`progress`: a groove), **spectrum** (`spectrum`, a plot
+  drawn on the felt), **cover** (`cover`, rounded, a soft shadow, a shade
   under text over it), **link** (`link`, underlined under the pointer).
 - **Key hints** (`hints`), **keeping what the keys are on in view**
   (`reveal`), and **an area that takes the pointer** over a picture drawn
@@ -206,9 +229,35 @@ sans-serif.
   alert, play, pause, previous, next, stop, settings, help, folder, note,
   playlist, queue, up, chevron, search, command, pin, undo, redo. No
   icon fonts and no emoji for the chrome.
-- **Field** (`field`): a text input on the panel's ground, a 1-point
-  edge, the accent's ring while it has the keys (the lyrics editor's
-  word).
+- **Field** (`field`): a text input in a well sunk into the felt
+  (`sunk`), the accent's ring while it has the keys (the lyrics editor's
+  word); what a search or a filter types goes in the same well, a
+  running stitch in the accent round it while typed into
+  (`search_well`).
+
+## The Mixer and the karaoke stage
+
+- **The Mixer** (`gui::mixer`): each strip a card of the panel's felt on
+  the felt ground (raised and stitched in the accent while selected), its
+  name on a patch of felt (the accent's while selected), its lamps clay
+  LEDs, its bars grooves, its level in a well; the fader's slot a groove
+  sunk into the felt (lit in the accent's felt up to the cap while
+  selected), its cap a knob of clay (pale, the accent's while selected,
+  its line pressed in), each meter a column of clay LEDs in a well in the
+  status colours with the peak held a bead brighter, the master's clip
+  lamps LEDs. The scale's ticks lie under the cap, its numbers over all.
+- **The karaoke stage** (`gui::stage::shapes::made`): its own pieces in
+  the same felt and clay, drawn by a pipeline of their own (`Group::Made`,
+  `made.wgsl` over the plates' shapes, `made_body` held to its twin by
+  `shader_check`; the normal from the height a pixel across and down, as
+  the stage draws outside uniform control flow): the multiplier's ×
+  pressed into a disc of the accent's clay, glowing more up the rungs,
+  its name and streak on a patch of dark felt stitched in the tier's
+  colour; the score on a patch of raised felt; the count-in on a round
+  patch stitched in the accent; Next a pill of the accent's clay, its
+  word pressed in, swelling and glowing with its pulse. The controls' bar
+  is a band of the panel's felt. The lyrics stay plain.
+
 
 ## Checking a screen
 

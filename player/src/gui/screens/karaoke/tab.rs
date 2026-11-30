@@ -26,14 +26,14 @@ use iced::widget::{
     Space,
 };
 use iced::{
-    Alignment, Background, Border, Color, Element, Fill, Length, Padding, Point, Rectangle, Shadow,
-    Size, Vector, Widget as _,
+    Alignment, Background, Color, Element, Fill, Length, Padding, Point, Rectangle, Size,
+    Widget as _,
 };
 
 use crate::core::karaoke::HEARD_WARNING;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::Action;
-use crate::gui::look::{self, height, radius, size, space};
+use crate::gui::look::{self, height, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::widgets::{self, choices, Icon};
 use crate::gui::window::Message;
@@ -169,22 +169,14 @@ pub fn view<'a>(
 /// What stands in the cover's place without art (the cover drawn over it
 /// otherwise): a card with a note on it.
 pub(in crate::gui::screens) fn placeholder<'a>(width: f32, height: f32) -> Element<'a, Message> {
-    container(
+    let placeholder = container(
         widgets::icon(Icon::Note)
             .size((width.min(height) / 5.0).clamp(16.0, 64.0))
             .color(look::faint_ink()),
     )
     .center_x(width)
-    .center_y(height)
-    .style(|_| container::Style {
-        background: Some(Background::Color(look::raised())),
-        border: Border {
-            radius: radius::PANEL.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
-    .boxed()
+    .center_y(height);
+    widgets::card(placeholder).padding(0.0).into()
 }
 
 /// The song: its title, its artist (and key), and the button into the
@@ -527,8 +519,7 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
                         .into(),
                 )
                 .push(
-                    container(widgets::progress(*level, look::accent()))
-                        .width(METER)
+                    container(widgets::leds(*level, look::accent(), METER, 9.0))
                         .center_y(14.0)
                         .boxed(),
                 );
@@ -601,7 +592,7 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
 /// What the voice's lane says while it has nothing to show, filling its
 /// place: on a card, as the lane's.
 pub fn voice<'a>(note: &'static str) -> Element<'a, Message> {
-    container(
+    let note = container(
         row![
             widgets::icon(Icon::Mic).size(16.0).color(look::faint_ink()),
             text(note)
@@ -613,16 +604,8 @@ pub fn voice<'a>(note: &'static str) -> Element<'a, Message> {
         .align_y(Alignment::Center),
     )
     .center_x(Fill)
-    .center_y(Fill)
-    .style(|_| container::Style {
-        background: Some(Background::Color(look::panel())),
-        border: Border {
-            radius: radius::PANEL.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
-    .boxed()
+    .center_y(Fill);
+    widgets::panel(note).padding(0.0).into()
 }
 
 /// The sync's panel over the window: the window dimmed under it, nothing
@@ -640,13 +623,15 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
     let mut dots = Row::<Element<'a, Message>>::new()
         .spacing(space::S)
         .align_y(Alignment::Center);
+    // A clay LED a click: dull while it is to come, half lit once played,
+    // lit in the accent once answered.
     for dot in &panel.dots {
-        let (fill, edge) = match dot {
-            Dot::Coming => (Color::TRANSPARENT, look::faint_ink()),
-            Dot::Played => (look::dim_ink(), Color::TRANSPARENT),
-            Dot::Answered => (look::accent(), Color::TRANSPARENT),
+        let (tone, lit) = match dot {
+            Dot::Coming => (look::accent(), 0.0),
+            Dot::Played => (look::dim_ink(), 0.5),
+            Dot::Answered => (look::accent(), 1.0),
         };
-        dots = dots.push(widgets::badge(Space::new(), DOT, fill, edge).boxed());
+        dots = dots.push(widgets::led(DOT, tone, lit));
     }
     dots = dots.push(Space::new().width(space::S).boxed()).push(
         text(panel.heard.clone())
@@ -682,7 +667,7 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
             .into()
     }))
     .spacing(space::S);
-    let card = container(
+    let card = widgets::plated(
         column![
             widgets::title(TITLE, size::TITLE, look::ink()),
             column![
@@ -701,23 +686,10 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
             buttons,
         ]
         .spacing(space::L),
+        |b, _| vec![widgets::choices::floating_card(b)],
     )
     .padding(space::XL)
-    .width(PANEL)
-    .style(|_| container::Style {
-        background: Some(Background::Color(look::raised())),
-        border: Border {
-            color: look::thread(),
-            width: look::line::EDGE,
-            radius: radius::PANEL.into(),
-        },
-        shadow: Shadow {
-            color: look::alpha(Color::BLACK, 0.55),
-            offset: Vector::new(0.0, 16.0),
-            blur_radius: 48.0,
-        },
-        ..container::Style::default()
-    });
+    .width(PANEL);
     stack![
         opaque(shade),
         container(opaque(card)).center(Fill).padding(space::XL)

@@ -1,13 +1,15 @@
 //! The stage's pass ([`StagePass`]): a pipeline a [`Group`], what they
 //! read (the window's numbers, the text's atlas, the tubes' lines, the
-//! effects' looks, the music, the diploma's paper baked and how the theme
-//! dresses the effects), and a frame's shapes in runs of a group.
+//! effects' looks, the music, the diploma's paper baked, how the theme
+//! dresses the effects, and the felt's and the clay's swatches), and a
+//! frame's shapes in runs of a group.
 
 use super::bake::Bake;
 use super::groups::{runs, Runs};
 use super::{shader, Feed, Group, Instance, Screen, ATLAS, SCREEN_BYTES};
 use crate::gui::fx::Fx;
 use crate::gui::particles::{uniform_entry, MUSIC_BYTES};
+use crate::gui::widgets::plate::gpu as plates;
 use crate::theme::UNIFORM_BYTES as THEME_BYTES;
 
 /// How many bytes the effects' looks are: a vec4 an effect.
@@ -79,6 +81,12 @@ pub struct StagePass {
     /// and the bake's generation the bind group reads.
     bake: Option<Bake>,
     bound: u64,
+    /// The felt's and the clay's swatches (a texel of nothing each until
+    /// the first frame sends them: [`StagePass::set`]), whether they are
+    /// sent, and their sampler.
+    swatches: [wgpu::TextureView; 2],
+    sent: bool,
+    tiled: wgpu::Sampler,
 }
 
 /// A texture of the atlas's format, `side` square, and its view.
@@ -178,6 +186,14 @@ impl StagePass {
                     },
                     count: None,
                 },
+                swatch_entry(8),
+                swatch_entry(9),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -217,6 +233,8 @@ impl StagePass {
         let music = uniform("jodeldiplom stage music", MUSIC_BYTES);
         let theme = uniform("jodeldiplom stage theme", THEME_BYTES);
         let bake = (groups.contains(&Group::Paper)).then(|| Bake::new(device, &pipeline_layout));
+        let swatches = [plates::no_swatch(device), plates::no_swatch(device)];
+        let tiled = plates::tiled(device);
         let reads = Reads {
             layout: &layout,
             looks: &looks,
@@ -225,6 +243,8 @@ impl StagePass {
             sampler: &sampler,
             atlas: &atlas_view,
             paths: &paths,
+            swatches: &swatches,
+            tiled: &tiled,
         };
         let bind = reads.bind(device, &uniforms, None);
         let bound = bake.as_ref().map_or(0, Bake::generation);
@@ -247,6 +267,9 @@ impl StagePass {
             linear: takes_linear(format),
             bake,
             bound,
+            swatches,
+            sent: false,
+            tiled,
         }
     }
 
@@ -269,6 +292,10 @@ impl StagePass {
             return;
         };
         let mut grown = false;
+        if !self.sent {
+            self.swatches = plates::swatches(device, queue);
+            (self.sent, grown) = (true, true);
+        }
         if self.atlas.is_none() && !feed.uploads.is_empty() {
             let (atlas, view) = atlas_texture(device, ATLAS);
             (self.atlas, self.atlas_view, grown) = (Some(atlas), view, true);
@@ -302,6 +329,8 @@ impl StagePass {
             sampler: &self.sampler,
             atlas: &self.atlas_view,
             paths: &self.paths,
+            swatches: &self.swatches,
+            tiled: &self.tiled,
         };
         let baked = (self.bake.as_mut())
             .and_then(|bake| bake.frame((device, queue), (feed.instances, &screen, size), &reads));
@@ -393,6 +422,8 @@ impl StagePass {
             sampler: &self.sampler,
             atlas: &self.atlas_view,
             paths: &self.paths,
+            swatches: &self.swatches,
+            tiled: &self.tiled,
         };
         let baked = self.bake.as_ref().and_then(Bake::view);
         self.bind = reads.bind(device, &self.uniforms, baked);
@@ -441,6 +472,8 @@ pub(super) struct Reads<'a> {
     sampler: &'a wgpu::Sampler,
     atlas: &'a wgpu::TextureView,
     paths: &'a wgpu::Buffer,
+    swatches: &'a [wgpu::TextureView; 2],
+    tiled: &'a wgpu::Sampler,
 }
 
 impl Reads<'_> {
@@ -488,8 +521,34 @@ impl Reads<'_> {
                     binding: 7,
                     resource: self.theme.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(&self.swatches[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(&self.swatches[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::Sampler(self.tiled),
+                },
             ],
         })
+    }
+}
+
+/// A swatch's entry at `binding`: filtered, two channels.
+fn swatch_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
     }
 }
 

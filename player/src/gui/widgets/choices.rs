@@ -1,74 +1,75 @@
 //! A value that opens a list, and the list under it
-//! ([`crate::view::choices`]): the value on a raised chip with `▾`
-//! ([`opener`]), the entries as a card's rows, each its mark, name and
-//! detail, taking a click ([`list`]), set in under the value or floating
-//! over what is under it ([`floating`]). The settings' device, karaoke
+//! ([`crate::view::choices`]): the value on a chip of the muted clay with
+//! `▾` ([`opener`]: pressed, it opens the list; it lifts under the
+//! pointer), the entries as a card's rows, each its mark (the chosen one's
+//! a lit LED), name and detail, taking a click ([`list`]), set in under
+//! the value or floating over what is under it on a card of raised felt
+//! ([`floating`]). The settings' device, karaoke
 //! theme and data folder, the microphone on the Karaoke tab and the Mixer
 //! tab, the theme compared on the Synth tab.
 
-use iced::widget::{container, row, text, Column, Container, Space};
-use iced::{Alignment, Background, Border, Color, Element, Padding, Shadow, Vector, Widget as _};
+use iced::widget::{container, row, text, Column, Space};
+use iced::{Alignment, Color, Element, Padding, Widget as _};
 
-use super::{badge, icon, item, Icon};
+use super::felt::{plated, Felt};
+use super::plate::{self, Clay};
+use super::{badge, icon, item, led, Icon};
 use crate::gui::look::{self, radius, size, space, Tone};
 use crate::view::choices::{Entry, List, Mark};
 
-/// `value` on a raised chip with `▾`, shortened at `ellipsis` where it
-/// does not fit (a path at its start, a name at its end).
+/// `value` on a chip of the muted clay with `▾`, shortened at `ellipsis`
+/// where it does not fit (a path at its start, a name at its end); it
+/// lifts under the pointer.
 pub fn opener<'a, Message: 'a>(
     value: impl Into<String>,
     ellipsis: text::Ellipsis,
 ) -> Element<'a, Message> {
-    container(
-        row![
-            text(value.into())
-                .size(size::BODY)
-                .font(look::font::body())
-                .color(look::ink())
-                .wrapping(text::Wrapping::None)
-                .ellipsis(ellipsis),
-            text("▾").size(size::CAPTION).color(look::dim_ink()),
-        ]
-        .spacing(space::S)
-        .align_y(Alignment::Center),
-    )
+    let value = row![
+        text(value.into())
+            .size(size::BODY)
+            .font(look::font::label())
+            .color(look::clay_ink())
+            .wrapping(text::Wrapping::None)
+            .ellipsis(ellipsis),
+        text("▾")
+            .size(size::CAPTION)
+            .color(look::alpha(look::clay_ink(), 0.75)),
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center);
+    plated(value, |bounds, cursor| {
+        let over = if cursor.is_over(bounds) { 1.0 } else { 0.0 };
+        vec![Clay::new(bounds, radius::CONTROL, look::clay())
+            .height(0.75)
+            .hover(over)
+            .glow(look::glow(0.12 * over))
+            .piece()]
+    })
     .center_y(look::height::CHIP + 4.0)
     .padding(Padding::from([0.0, space::M]))
-    .style(|_| container::Style {
-        background: Some(Background::Color(look::raised())),
-        border: Border {
-            color: look::thread(),
-            width: look::line::EDGE,
-            radius: radius::CONTROL.into(),
-        },
-        ..container::Style::default()
-    })
-    .boxed()
+    .into()
 }
 
 /// `content` (a list) floating over what is under it, as the command
-/// palette does: raised, edged, its shadow under it.
-pub fn floating<'a, Message: 'a>(
-    content: Element<'a, Message>,
-) -> Container<'a, Element<'a, Message>> {
-    container(content)
-        .padding(space::S)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::raised())),
-            border: Border {
-                color: look::thread(),
-                width: look::line::EDGE,
-                radius: radius::PANEL.into(),
-            },
-            shadow: Shadow {
-                color: look::alpha(Color::BLACK, 0.55),
-                offset: Vector::new(0.0, 8.0),
-                blur_radius: 24.0,
-            },
-            ..container::Style::default()
-        })
+/// palette does: a card of raised felt, stitched round, standing high
+/// with a long shade under it.
+pub fn floating<'a, Message: 'a>(content: Element<'a, Message>) -> Felt<'a, Element<'a, Message>> {
+    plated(content, |bounds, _| vec![floating_card(bounds)]).padding(space::S)
 }
 
+/// A card of raised felt over `bounds` floating over what is under it
+/// (the palette, a list opened over a screen): stitched round, its shade
+/// long and soft.
+pub fn floating_card(bounds: iced::Rectangle) -> plate::Piece {
+    let mut card = plate::Felt::new(bounds, radius::PANEL, look::raised())
+        .height(1.0)
+        .stitch(look::stitch())
+        .piece();
+    card.shade = look::shade(0.7);
+    card.blur = 14.0;
+    card.drop = 8.0;
+    card
+}
 /// `list`'s entries set in `indent` points (and a little more), each
 /// sending what `on` makes of it when clicked, its widget's id `id` and
 /// its index; what shows while it is listed or empty.
@@ -104,8 +105,8 @@ pub fn list<'a, Message: Clone + 'a>(
 /// An entry of a list: its mark, name and detail, sending `press`.
 fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Element<'a, Message> {
     let mark: Element<'a, Message> = match e.mark {
-        Mark::Chosen => badge(Space::new(), 8.0, look::GOOD, look::GOOD).boxed(),
-        Mark::Other => badge(Space::new(), 8.0, Color::TRANSPARENT, look::faint_ink()).boxed(),
+        Mark::Chosen => led(10.0, look::GOOD, 1.0),
+        Mark::Other => badge(Space::new(), 9.0, Color::TRANSPARENT, look::faint_ink()).boxed(),
         Mark::Here => icon(Icon::Check).size(14.0).color(Tone::Good).boxed(),
         Mark::Up => text("↑").size(size::BODY).style(Tone::Dim.text()).boxed(),
         Mark::Folder => text("▸")

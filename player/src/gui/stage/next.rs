@@ -1,4 +1,6 @@
-//! Next on the stage: a gold button, its word and an arrow on it ("Start"
+//! Next on the stage: a button of the accent's matte clay (the menus'
+//! clay, [`super::shapes::made`]), its word and an arrow pressed into it
+//! in the accent's ink, swelling and glowing with its pulse ("Start"
 //! on entering the mode, "Next" after a song, "Resume" for a song
 //! paused: [`crate::view::karaoke::Word`]), the only
 //! Next there is to click (its keys are `enter` and `space`), at the
@@ -14,8 +16,10 @@
 
 use super::gpu::Instance;
 use super::result::Pen;
-use super::{pill, rgba, segment, Face, Stage, GOLD_DEEP, GOLD_TOP, WHITE};
+use super::shapes::made::{self, Made};
+use super::{segment, Face, Stage};
 use crate::core::keymap::Op;
+use crate::theme::Theme;
 
 /// The button's middle: a share of the height down.
 const HIGH: f32 = 0.42;
@@ -46,6 +50,8 @@ pub(super) struct Place {
     pub px: f32,
     text: &'static str,
     word: f32,
+    /// The pixels a point its clay is made at ([`made::unit`]).
+    unit: f32,
 }
 
 impl Place {
@@ -76,6 +82,7 @@ impl Place {
             px,
             text,
             word,
+            unit: made::unit(h),
         }
     }
 
@@ -110,43 +117,65 @@ impl Look {
 }
 
 impl Stage {
-    /// Next's button at `place` into `out` as `look` says: a gold pill,
+    /// Next's button at `place` into `out` as `look` says, in `theme`'s
+    /// dress: a pill of its accent's clay (its muted clay, faded, while
+    /// the song cannot be sung yet), swelling and glowing with the pulse,
     /// its word ("Start", "Resume" or "Next") and an arrow pointing right
-    /// on it; where it is, a target
-    /// ([`Stage::targets`]) while it shows at all.
-    pub(super) fn next_button(&mut self, out: &mut Vec<Instance>, place: &Place, look: Look) {
+    /// pressed into it; where it is, a target ([`Stage::targets`]) while
+    /// it shows at all.
+    pub(super) fn next_button(
+        &mut self,
+        out: &mut Vec<Instance>,
+        place: &Place,
+        look: Look,
+        theme: &Theme,
+    ) {
         let (c, px) = (place.c, place.px);
-        let (shows, grey) = (look.shows, if look.ready { 1.0 } else { 0.4 });
+        let shows = look.shows;
+        let ui = &theme.ui;
         let scale = 1.0 + PULSE * look.pulse;
         let half = (place.half.0 * scale, place.half.1 * scale);
-        out.push(pill(
-            c,
-            half,
-            rgba(GOLD_DEEP, 0.9 * shows * look.lit * grey),
-            rgba(GOLD_TOP, (0.5 + 0.5 * look.pulse) * shows * grey),
-            0.0,
-            1.5,
-            0.0,
-        ));
-        // The word, then the arrow, centred together.
+        let (fill, ink) = if look.ready {
+            (made::rgba(ui.accent, shows * look.lit), ui.accent_ink)
+        } else {
+            (made::rgba(ui.clay, 0.6 * shows), ui.clay_ink)
+        };
+        let glow = if look.ready {
+            made::rgba(ui.accent, 0.45 * look.pulse * shows)
+        } else {
+            [0.0; 4]
+        };
+        out.push(
+            Made {
+                c,
+                half,
+                radius: half.1,
+                fill,
+                edge: glow,
+                stand: if look.ready { 1.0 } else { 0.4 },
+                unit: place.unit,
+            }
+            .clay(),
+        );
+        // The word, then the arrow, centred together, pressed in.
         let word = place.word * scale;
         let [gap, deep, tall] = [ARROW.0, ARROW.1, ARROW.2].map(|a| px * a * scale);
         let left = c.0 - (word + gap + 2.0 * deep) / 2.0;
-        let white = rgba(WHITE, shows * (0.5 + 0.5 * grey));
+        let ink = made::rgba(ink, shows * if look.ready { 0.9 } else { 0.6 });
         let at = ((left, c.1), 0.0);
         self.written(
             out,
             (Face::SHOUT, place.text),
             (px, scale),
             at,
-            white,
-            Pen::SHADED,
+            ink,
+            Pen::FLAT,
         );
         let tip = (left + word + gap + 2.0 * deep, c.1);
         let thick = px * 0.075 * scale;
         for end in [-tall, tall] {
             let from = (tip.0 - 2.0 * deep, c.1 + end);
-            out.push(segment(from, tip, thick, white, [0.0; 4], 0.0));
+            out.push(segment(from, tip, thick, ink, [0.0; 4], 0.0));
         }
         if shows > 0.0 {
             let at = [c.0 - half.0, c.1 - half.1, c.0 + half.0, c.1 + half.1];

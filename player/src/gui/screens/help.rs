@@ -7,10 +7,10 @@
 //! a step, as the keys do.
 
 use iced::widget::{container, mouse_area, responsive, row, text, Column, Row, Space};
-use iced::{Alignment, Background, Border, Element, Fill, Length, Padding, Widget as _};
+use iced::{Alignment, Background, Element, Fill, Length, Padding, Widget as _};
 
 use crate::core::State;
-use crate::gui::look::{self, radius, size, space};
+use crate::gui::look::{self, size, space};
 use crate::gui::widgets::{self, hints, key};
 use crate::gui::window::Message;
 use crate::view::help::{self, measure, Line, Page, Search, TITLE};
@@ -100,25 +100,13 @@ fn searched<'a>(search: &Search) -> Element<'a, Message> {
     ]
     .spacing(space::M)
     .align_y(Alignment::Center);
-    let edge = if search.editing {
-        look::alpha(look::accent(), 0.6)
-    } else {
-        look::thread()
-    };
-    container(field)
+    // In a well sunk into the felt, ringed in the accent's thread while
+    // it is typed into.
+    widgets::search_well(field, search.editing)
         .width(Length::Fixed(320.0))
         .center_y(measure::HEADER)
         .padding(Padding::from([0.0, space::S]))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(look::panel())),
-            border: Border {
-                color: edge,
-                width: look::line::EDGE,
-                radius: radius::CONTROL.into(),
-            },
-            ..container::Style::default()
-        })
-        .boxed()
+        .into()
 }
 
 /// The lines as cards: each run of a section's lines on one, the gaps
@@ -130,18 +118,18 @@ fn blocks<'a>(lines: &[Line]) -> Vec<Element<'a, Message>> {
         if !card.is_empty() {
             let lines = Column::with_children(std::mem::take(card)).width(Fill);
             out.push(
-                container(lines)
-                    .padding(Padding::from([0.0, space::L]))
-                    .width(Fill)
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(look::panel())),
-                        border: Border {
-                            radius: radius::PANEL.into(),
-                            ..Border::default()
-                        },
-                        ..container::Style::default()
-                    })
-                    .boxed(),
+                // The panel's felt, unstitched: its lines run to its edges
+                // (their room is measured: `measure::LINE`).
+                widgets::plated(lines, |b, _| {
+                    vec![
+                        widgets::plate::Felt::new(b, look::radius::PANEL, look::panel())
+                            .height(0.9)
+                            .piece(),
+                    ]
+                })
+                .padding(Padding::from([0.0, space::L]))
+                .width(Fill)
+                .into(),
             );
         }
     };

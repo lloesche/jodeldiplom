@@ -568,7 +568,8 @@ fn bokeh(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
         let (local, h, on, near) = fall(u, uv, (160.0, 0.03, 0.05), l, k[0] * 0.5);
         let r = (14.0 + 18.0 * h) * k[1] * near;
         let d = local.length();
-        let disc = smoothstep(r, r * 0.85, d) * (0.6 + 0.4 * smoothstep(r * 0.6, r * 0.95, d));
+        let disc =
+            (1.0 - smoothstep(r * 0.85, r, d)) * (0.6 + 0.4 * smoothstep(r * 0.6, r * 0.95, d));
         let col = mix3(hsv(k[2] + 0.1 * h, 0.5, 1.0), u.pal(0), k[3]);
         acc = acc + col * (disc * on * 0.25);
     }
@@ -601,7 +602,7 @@ fn look_bokeh(uv: vec2<f32>) -> vec3<f32> {
         let near = 1.0 / (1.0 + 0.6 * f32(l));
         let r = (14.0 + 18.0 * f.z) * lk_k(1u) * near;
         let d = length(f.xy);
-        let disc = smoothstep(r, r * 0.85, d) * (0.6 + 0.4 * smoothstep(r * 0.6, r * 0.95, d));
+        let disc = (1.0 - smoothstep(r * 0.85, r, d)) * (0.6 + 0.4 * smoothstep(r * 0.6, r * 0.95, d));
         let col = mix(lk_hsv(lk_k(2u) + 0.1 * f.z, 0.5, 1.0), u.pal0.xyz, lk_k(3u));
         acc = acc + col * (disc * f.w * 0.25);
     }

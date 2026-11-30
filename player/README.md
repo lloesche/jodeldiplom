@@ -1390,8 +1390,8 @@ next one, held the same way; `space` pauses, and a paused song goes on
 after the same count-in: nothing plays in the mode without one. The
 words light up a little before they are sung, `karaoke_lead` in the
 settings file (200 ms by default), so they can be read first; lines move
-up into their places as the song goes on. The controls (a translucent
-bar rising out of the picture in a soft gradient: previous, pause and
+up into their places as the song goes on. The controls (a band of felt
+along the bottom of the picture: previous, pause and
 next, the time heard, the seek bar and the length as on the other
 screens, the voice slider, the way out, and the keys under them) come up
 over the bottom of the picture, never moving the lines or Next: only while the
@@ -1711,8 +1711,13 @@ game (Karaoke mode, the Transition tab while music plays, a lane following
 the playhead) at 30 a second (`gui::paint::cap`); the player's threads
 wake it. The menus' felt and clay are drawn on the GPU
 (`gui::widgets::plate`: one primitive a widget, one instanced draw of one
-pipeline over two small swatches of wool and clay, `docs/look.md`): the
-player needs a GPU, and without one it says so and does not start.
+pipeline over two small swatches of wool and clay, `docs/look.md`), every
+screen's, the Mixer's strips, meters (columns of clay LEDs) and faders
+(knobs of clay) too; Karaoke mode's own pieces (the multiplier's clay
+disc and its name's felt, the score's and the count-in's felt, Next's
+clay) in the same felt and clay, by the stage's shader: the player needs
+a GPU, and without one it says so and does not start.
+
 Karaoke mode makes it fullscreen.
 
 Every screen but Karaoke mode is drawn in iced's own widgets

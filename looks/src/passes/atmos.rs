@@ -14,7 +14,7 @@ const W: Family = Family::Atmosphere;
 fn haze(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     let k = &u.k;
     let c = s.src(uv);
-    let w = smoothstep(k[2], k[2] - k[3], uv.y);
+    let w = 1.0 - smoothstep(k[2] - k[3], k[2], uv.y);
     let col = hsv(k[1], 0.25, 0.85);
     mix3(c, col, k[0] * 0.75 * w * (0.6 + 0.4 * (1.0 - luma(c))))
 }
@@ -35,7 +35,7 @@ pub const HAZE: Pass = Pass {
     wgsl: r"
 fn look_haze(uv: vec2<f32>) -> vec3<f32> {
     let c = lk_src(uv);
-    let w = smoothstep(lk_k(2u), lk_k(2u) - lk_k(3u), uv.y);
+    let w = 1.0 - smoothstep(lk_k(2u) - lk_k(3u), lk_k(2u), uv.y);
     let col = lk_hsv(lk_k(1u), 0.25, 0.85);
     return mix(c, col, lk_k(0u) * 0.75 * w * (0.6 + 0.4 * (1.0 - lk_luma(c))));
 }
@@ -611,7 +611,7 @@ fn lens_flare(u: &Ctx, s: &dyn Src, uv: V2) -> V3 {
     for (i, (f, r)) in GHOSTS.into_iter().enumerate() {
         let at = l * (1.0 - 2.0 * f);
         let d = (p - at).length();
-        let g = smoothstep(r, r * 0.6, d) * 0.25;
+        let g = (1.0 - smoothstep(r * 0.6, r, d)) * 0.25;
         ghosts = ghosts + hsv(k[3] + 0.1 * i as f32, 0.6, 1.0) * g;
     }
     screen(c, (warm * (glow + streak) + ghosts) * k[0])
@@ -645,7 +645,7 @@ fn look_lens_flare(uv: vec2<f32>) -> vec3<f32> {
     for (var i = 0u; i < 4u; i = i + 1u) {
         let at = l * (1.0 - 2.0 * fs[i]);
         let d = length(p - at);
-        let g = smoothstep(rs[i], rs[i] * 0.6, d) * 0.25;
+        let g = (1.0 - smoothstep(rs[i] * 0.6, rs[i], d)) * 0.25;
         ghosts = ghosts + lk_hsv(lk_k(3u) + 0.1 * f32(i), 0.6, 1.0) * g;
     }
     return lk_screen(c, (warm * (glow + streak) + ghosts) * lk_k(0u));

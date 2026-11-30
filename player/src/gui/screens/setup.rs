@@ -6,7 +6,7 @@
 //! window).
 
 use iced::widget::{column, container, responsive, row, scrollable, text, Column, Row, Space};
-use iced::{Alignment, Background, Border, Color, Element, Fill, Shrink, Size, Widget as _};
+use iced::{Alignment, Color, Element, Fill, Shrink, Size, Widget as _};
 
 use crate::gui::look::{self, radius, size, space};
 use crate::gui::widgets::{self, badge, card, note, panel, progress, Icon};
@@ -56,21 +56,18 @@ fn header(screen: &Screen) -> Element<'static, Message> {
     } else {
         Icon::Note
     };
-    let mark = container(widgets::icon(icon).size(22.0).color(look::accent()))
-        .center_x(44.0)
-        .center_y(44.0)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::tint(
-                look::accent(),
-                look::panel(),
-                0.1,
-            ))),
-            border: Border {
-                radius: radius::PANEL.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+    let mark = widgets::plated(
+        widgets::icon(icon).size(22.0).color(look::accent()),
+        |b, _| {
+            let fill = look::tint(look::accent(), look::panel(), 0.12);
+            vec![widgets::plate::Felt::new(b, radius::PANEL, fill)
+                .height(0.6)
+                .stitch(look::alpha(look::accent(), 0.6))
+                .piece()]
+        },
+    )
+    .center_x(44.0)
+    .center_y(44.0);
     let titles = column![
         text("Jodeldiplom")
             .size(size::LABEL)

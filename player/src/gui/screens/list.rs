@@ -22,13 +22,12 @@ use iced::widget::{
     column, container, mouse_area, rich_text, row, span, stack, text, Column, Row, Space,
 };
 use iced::{
-    Alignment, Background, Border, Color, Element, Fill, Length, Padding, Point, Rectangle,
-    Widget as _,
+    Alignment, Background, Color, Element, Fill, Length, Padding, Point, Rectangle, Widget as _,
 };
 use jodel_playback::PlayState;
 
 use crate::core::{Action, Readiness, State};
-use crate::gui::look::{self, height, radius, size, space, Tone};
+use crate::gui::look::{self, height, size, space, Tone};
 use crate::gui::metrics;
 use crate::gui::pointer::Grab;
 use crate::gui::widgets::{self, list_row, Icon, Tab};
@@ -451,8 +450,7 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
     } else {
         Space::new().width(0).boxed()
     };
-    let editing = filter.editing;
-    let field = container(
+    let field = widgets::search_well(
         row![
             widgets::icon(Icon::Search).size(14.0).color(look::accent()),
             row![typed, caret].spacing(1).align_y(Alignment::Center),
@@ -465,23 +463,11 @@ fn filter_line<'a>(filter: &FilterLine) -> Element<'a, Message> {
         ]
         .spacing(space::S)
         .align_y(Alignment::Center),
+        filter.editing,
     )
     .padding(Padding::from([0.0, space::M]))
     .center_y(height::ROW - space::XS)
-    .width(Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(look::ground())),
-        border: Border {
-            color: if editing {
-                look::alpha(look::accent(), 0.55)
-            } else {
-                look::thread()
-            },
-            width: look::line::EDGE,
-            radius: radius::CONTROL.into(),
-        },
-        ..container::Style::default()
-    });
+    .width(Fill);
     container(field)
         .height(height::ROW)
         .align_y(Alignment::End)
@@ -553,9 +539,7 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
     };
     let ready: Element<'a, Message> = match r.readiness {
         Readiness::Working => busy(state, Tone::Accent, FACT),
-        Readiness::Waiting => {
-            widgets::badge(Space::new(), 5.0, look::faint_ink(), Color::TRANSPARENT).boxed()
-        }
+        Readiness::Waiting => widgets::led(7.0, look::faint_ink(), 0.0),
         Readiness::Done => Space::new().width(0).boxed(),
     };
     let mut facts = Row::<Element<'a, Message>>::new()

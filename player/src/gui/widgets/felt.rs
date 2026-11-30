@@ -1,8 +1,9 @@
 //! Content on a sheet of felt ([`Felt`]): the window's ground ([`ground`]),
 //! a panel or a card on it ([`super::panel`], [`super::card`]), a bar along
-//! an edge ([`bar`]). The felt is a plate ([`super::plate`]); what lies on
-//! it is drawn in a layer of its own over it, so whatever it holds (text,
-//! icons, quads, pictures) shows on the felt.
+//! an edge ([`bar`]); or on pieces of its own ([`plated`]: a tag's patch, a
+//! meter's beads, a key of clay). The felt is a plate ([`super::plate`]);
+//! what lies on it is drawn in a layer of its own over it, so whatever it
+//! holds (text, icons, quads, pictures) shows on the felt.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
@@ -42,11 +43,32 @@ pub fn bar<'a, W>(content: W) -> Felt<'a, W> {
     Felt::new(content, Sheet::Bar)
 }
 
+/// `content` on the pieces `pieces` makes of its bounds and the pointer,
+/// unpadded: what the content lies on, worked out as it is drawn (its
+/// colours read then, a selected row's inks too).
+pub fn plated<'a, W>(
+    content: W,
+    pieces: impl Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece> + 'a,
+) -> Felt<'a, W> {
+    Felt {
+        inner: container(content),
+        under: Under::Pieces(Box::new(pieces)),
+    }
+}
+
+/// What a [`Felt`]'s content lies on.
+enum Under<'a> {
+    /// A sheet of felt.
+    Sheet(Sheet),
+    /// Pieces of its own, from its bounds and the pointer.
+    Pieces(Box<dyn Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece> + 'a>),
+}
+
 /// `content` (a widget, `W`) on felt, as it is put together; it becomes a
 /// widget as an [`Element`].
 pub struct Felt<'a, W> {
     inner: Container<'a, W>,
-    sheet: Sheet,
+    under: Under<'a>,
 }
 
 impl<'a, W> Felt<'a, W> {
@@ -59,7 +81,7 @@ impl<'a, W> Felt<'a, W> {
         };
         Felt {
             inner: container(content).padding(padding),
-            sheet,
+            under: Under::Sheet(sheet),
         }
     }
 
@@ -221,7 +243,10 @@ where
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        plate::draw(renderer, viewport, &[self.sheet.piece(bounds)]);
+        match &self.under {
+            Under::Sheet(sheet) => plate::draw(renderer, viewport, &[sheet.piece(bounds)]),
+            Under::Pieces(pieces) => plate::draw(renderer, viewport, &pieces(bounds, cursor)),
+        }
         plate::over(renderer, viewport, |renderer| {
             self.inner
                 .draw(tree, renderer, theme, style, layout, cursor, viewport);

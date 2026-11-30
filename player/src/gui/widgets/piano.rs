@@ -1,15 +1,18 @@
-//! A piano keyboard ([`piano`]): octaves of white keys with the black ones
-//! over them, the keys held lit in the accent, a key's name or the
-//! computer key that plays it written on it. It draws only: an
+//! A piano keyboard ([`piano`]): octaves of keys of clay (they are what is
+//! pressed), pale for the white ones, dark for the black ones standing
+//! over them, a key held lit in the accent and pressed down, a key's name
+//! or the computer key that plays it written on it. It draws only: an
 //! [`super::area`] over it takes the pointer, and [`key_at`] says which
 //! key a point is on (a press there, a drag across the keys).
 
 use iced::alignment::Vertical;
 use iced::mouse::Cursor;
-use iced::widget::canvas::{self, Frame, Geometry, Path, Program, Text};
+use iced::widget::canvas::{self, Frame, Geometry, Program, Text};
 use iced::widget::text::Alignment;
-use iced::{Color, Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme, Widget as _};
+use iced::{Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme};
 
+use super::felt::plated;
+use super::plate::{Clay, Piece};
 use crate::gui::look::{self, size};
 
 /// The semitones of an octave that are white keys, from C.
@@ -35,14 +38,50 @@ pub fn piano<'a, Message: 'a>(
     lit: Vec<u8>,
     labels: Vec<(u8, String)>,
 ) -> Element<'a, Message> {
-    canvas::Canvas::new(Piano {
-        octaves: octaves.max(1),
+    let octaves = octaves.max(1);
+    let keys = keys(octaves, lit.clone());
+    let words = canvas::Canvas::new(Piano {
+        octaves,
         lit,
         labels,
     })
     .width(Fill)
-    .height(Length::Fill)
-    .boxed()
+    .height(Length::Fill);
+    plated(words, keys).width(Fill).height(Fill).into()
+}
+
+/// The keys of a keyboard of `octaves`, `lit` held, as clay over the
+/// bounds they are given: the white ones, then the black ones over them.
+fn keys(octaves: u8, lit: Vec<u8>) -> impl Fn(Rectangle, iced::mouse::Cursor) -> Vec<Piece> {
+    move |bounds, _| {
+        let count = 12 * octaves;
+        let size = bounds.size();
+        let at = |k: u8| {
+            let r = rect_of(k, octaves, size);
+            let r = if black(k) {
+                r
+            } else {
+                Rectangle::new(r.position(), Size::new(r.width - GAP, r.height))
+            };
+            Rectangle::new(Point::new(r.x + bounds.x, r.y + bounds.y), r.size())
+        };
+        let key = |k: u8| {
+            let held = lit.contains(&k);
+            let fill = match (black(k), held) {
+                (_, true) => look::accent(),
+                (false, false) => look::thumb(),
+                (true, false) => look::lit(look::clay(), -0.6),
+            };
+            Clay::new(at(k), look::radius::CONTROL, fill)
+                .height(if black(k) { 0.9 } else { 0.55 })
+                .press(if held { 1.0 } else { 0.0 })
+                .piece()
+                .salted(u32::from(k))
+        };
+        let whites = (0..count).filter(|&k| !black(k)).map(key);
+        let blacks = (0..count).filter(|&k| black(k)).map(key);
+        whites.chain(blacks).collect()
+    }
 }
 
 /// Whether semitone `k` (over a C) is a black key.
@@ -101,34 +140,6 @@ impl<Message> Program<Message> for Piano {
         let keys = 12 * self.octaves;
         let size = bounds.size();
         let lit = |k: u8| self.lit.contains(&k);
-        let key = |frame: &mut Frame, k: u8, fill: Color| {
-            let r = rect_of(k, self.octaves, size);
-            let r = if black(k) {
-                r
-            } else {
-                Rectangle::new(r.position(), Size::new(r.width - GAP, r.height))
-            };
-            frame.fill(
-                &Path::rounded_rectangle(r.position(), r.size(), look::radius::CONTROL.into()),
-                fill,
-            );
-        };
-        for k in (0..keys).filter(|&k| !black(k)) {
-            let fill = if lit(k) {
-                look::accent()
-            } else {
-                look::tint(look::ink(), look::raised(), 0.85)
-            };
-            key(&mut frame, k, fill);
-        }
-        for k in (0..keys).filter(|&k| black(k)) {
-            let fill = if lit(k) {
-                look::accent()
-            } else {
-                look::ground()
-            };
-            key(&mut frame, k, fill);
-        }
         for (k, word) in &self.labels {
             if *k >= keys {
                 continue;
@@ -136,8 +147,8 @@ impl<Message> Program<Message> for Piano {
             let r = rect_of(*k, self.octaves, size);
             let ink = match (black(*k), lit(*k)) {
                 (_, true) => look::accent_ink(),
-                (true, false) => look::dim_ink(),
-                (false, false) => look::alpha(look::ground(), 0.7),
+                (true, false) => look::alpha(look::ink(), 0.75),
+                (false, false) => look::alpha(look::ground(), 0.75),
             };
             frame.fill_text(Text {
                 content: word.clone(),

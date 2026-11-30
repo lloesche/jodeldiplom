@@ -1,12 +1,14 @@
-//! A strip's tall section as a canvas: the scale, the fader's slot and its
-//! cap, and the meters with their peak-hold ticks and clip lamps, in the
-//! look's tones ([`crate::gui::look`]): the meters in the status colours
-//! (the accent their middle zone), the selected fader's slot lit in the
-//! accent up to its cap. Edges fall on whole points, so it stays crisp.
-//! What stands still (the scale, the slot, the meters' unlit faces) is
+//! A strip's tall section: the scale (a canvas: its ticks and numbers,
 //! drawn once into a cache, again only when the size or the dress worn
-//! changes ([`look::worn`]); the cap and the lit bars every frame, a few
-//! rectangles.
+//! changes, [`look::worn`]), and on the felt, as plates
+//! ([`crate::gui::widgets::plate`]): the fader's slot sunk into it (lit
+//! in the accent's felt up to the cap while selected), its cap a knob of
+//! clay (pale, the accent's while selected; it lifts under the pointer,
+//! its line pressed into it), and the meters, each a column of clay LEDs
+//! in a well (lit in the status colours, the accent their middle zone, the
+//! peak held a bead brighter), the master's clip lamps LEDs too. The
+//! scale's ticks lie under the cap, its numbers over everything. Edges
+//! fall on whole points, so it stays crisp.
 //!
 //! The mouse: a press on the cap takes it where it is, elsewhere on the
 //! slot brings it to the pointer; held, it follows the pointer anywhere
@@ -17,17 +19,23 @@
 
 use std::cell::Cell;
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self as advanced, Quad};
+use iced::advanced::widget::{tree, Operation, Tree, Widget};
+use iced::advanced::{Renderer as _, Shell};
 use iced::alignment::Vertical;
 use iced::mouse::{self, Cursor, Interaction};
-use iced::widget::canvas::{self, Cache, Event, Frame, Geometry, Path, Program, Text};
+use iced::widget::canvas::{self, Cache, Canvas, Event, Frame, Geometry, Program, Text};
 use iced::widget::text::Alignment;
-use iced::{Color, Element, Fill, Point, Rectangle, Renderer, Size, Theme, Widget as _};
+use iced::{
+    Background, Border, Color, Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme,
+};
 
 use crate::core::desk::meter::{Meter, ZONES};
 use crate::core::desk::{taper, Channel, DeskAction};
 use crate::core::Action;
-use crate::gui::look::{self, size};
-use crate::gui::style::mix;
+use crate::gui::look::{self, radius, size};
+use crate::gui::widgets::plate::{self, Clay, Felt, Piece};
 use crate::gui::window::Message;
 use crate::theme::Ui;
 
@@ -49,6 +57,7 @@ pub enum Scale {
 }
 
 /// A strip's tall section.
+#[derive(Clone, Copy, Debug)]
 pub struct Fader {
     /// Whose.
     pub channel: Channel,
@@ -63,9 +72,13 @@ pub struct Fader {
     pub wide: bool,
 }
 
-/// The section as a widget.
+/// The section as a widget: its scale's canvas, and its plates over the
+/// scale's ticks and under its numbers ([`Section`]).
 pub fn view(f: Fader) -> Element<'static, Message> {
-    canvas::Canvas::new(f).width(Fill).height(Fill).boxed()
+    iced::Widget::boxed(Section {
+        scale: Canvas::new(f).width(Fill).height(Fill),
+        fader: f,
+    })
 }
 
 /// The widget's own state: the static layer and the dress it was drawn in,
@@ -79,21 +92,27 @@ pub struct Held {
 }
 
 /// The cap's size, in points; the travel ends a little past its half.
-const CAP_H: f32 = 20.0;
+const CAP_H: f32 = 22.0;
 const CAP_W: f32 = 30.0;
 const END: f32 = CAP_H / 2.0 + 4.0;
 /// Within this many points of 0 dB a held cap is at 0 dB exactly.
 const DETENT: f32 = 5.0;
 /// The scale's numbers' column, and a meter's width, in points.
 const SCALE_W: f32 = 26.0;
-const METER_W: f32 = 5.0;
+const METER_W: f32 = 6.0;
 /// The slot's width.
-const SLOT: f32 = 4.0;
+const SLOT: f32 = 6.0;
 /// A wide meter's room for its clip lamp above it and its name below.
 const LAMP_ROOM: f32 = 16.0;
+/// A meter's LEDs: how far apart they stand at most (their pitch, in
+/// points), and the gap between two.
+const PITCH: f32 = 9.0;
+const BEAD_GAP: f32 = 2.0;
 
-/// The meters' and the slot's ground: darker than the strip.
-const WELL: Color = Color::from_rgb8(0x0b, 0x0b, 0x0e);
+/// The meters' and the slot's wells: the ground, darker.
+fn well() -> Color {
+    look::lit(look::ground(), -0.45)
+}
 /// Where things are across and down.
 struct Geo {
     top: f32,
@@ -189,37 +208,6 @@ impl Fader {
         f64::from(((g.bottom - y) / (g.bottom - g.top)).clamp(0.0, 1.0))
     }
 
-    /// The colour of a meter at `db` dBFS: good, the accent near the top,
-    /// fail at the top.
-    fn zone(db: f32) -> Color {
-        if db < ZONES.0 {
-            look::GOOD
-        } else if db < ZONES.1 {
-            look::accent()
-        } else {
-            look::FAIL
-        }
-    }
-
-    /// The meters' zones: from, to (shares of the height), and colour.
-    fn zones(&self) -> [(f32, f32, Color); 3] {
-        let (a, b) = (self.share(ZONES.0), self.share(ZONES.1));
-        [
-            (0.0, a, look::GOOD),
-            (a, b, look::accent()),
-            (b, 1.0, look::FAIL),
-        ]
-    }
-
-    /// The span from share `lo` to `hi` of the meter at `x`, on whole
-    /// points.
-    fn span(frame: &mut Frame, g: &Geo, x: f32, (lo, hi): (f32, f32), color: Color) {
-        let (y0, y1) = (Self::y(g, hi).round(), Self::y(g, lo).round());
-        if y1 > y0 {
-            frame.fill_rectangle(Point::new(x, y0), Size::new(g.meter_w, y1 - y0), color);
-        }
-    }
-
     fn draw_static(&self, frame: &mut Frame, g: &Geo) {
         // The ticks, and the numbers where they do not crowd each other
         // (0 dB's first).
@@ -260,27 +248,6 @@ impl Fader {
                 });
             }
         }
-        // The slot: a thin groove, darker than the strip.
-        if self.cap.is_some() {
-            let slot = Path::rounded_rectangle(
-                Point::new((g.slot_x - SLOT / 2.0).round(), g.top),
-                Size::new(SLOT, g.bottom - g.top),
-                (SLOT / 2.0).into(),
-            );
-            frame.fill(&slot, WELL);
-        }
-        // The meters' wells, their zones faint.
-        for &x in &g.meters {
-            let well = Path::rounded_rectangle(
-                Point::new(x - 1.0, g.top - 1.0),
-                Size::new(g.meter_w + 2.0, g.bottom - g.top + 2.0),
-                2.0.into(),
-            );
-            frame.fill(&well, WELL);
-            for (lo, hi, color) in self.zones() {
-                Self::span(frame, g, x, (lo, hi), look::tint(color, WELL, 0.12));
-            }
-        }
         if self.wide {
             for (x, name) in g.meters.iter().zip(["L", "R"]) {
                 frame.fill_text(Text {
@@ -297,95 +264,123 @@ impl Fader {
         }
     }
 
-    fn draw_moving(&self, frame: &mut Frame, g: &Geo, hover: bool) {
-        // The lit bars, by zone; the peaks held above them.
-        for (m, &x) in self.meters.iter().zip(&g.meters) {
-            let lit = self.share(m.db);
-            for (lo, hi, color) in self.zones() {
-                let top = lit.min(hi);
-                if top > lo {
-                    Self::span(frame, g, x, (lo, top), color);
-                }
-            }
-            if m.peak_db > m.db && m.peak_db != f32::NEG_INFINITY {
-                let y = Self::y(g, self.share(m.peak_db)).round();
-                frame.fill_rectangle(
-                    Point::new(x, y - 1.0),
-                    Size::new(g.meter_w, 2.0),
-                    Self::zone(m.peak_db),
+    /// The LEDs a meter `h` points tall has: as many as stand [`PITCH`]
+    /// apart, one at least.
+    fn beads(h: f32) -> usize {
+        ((h + BEAD_GAP) / PITCH).floor().max(1.0) as usize
+    }
+
+    /// The plates over `bounds` (in the window), the cap lifted where
+    /// `hover`: the slot and its lit part, the meters' wells and their
+    /// LEDs, the clip lamps, the cap.
+    fn pieces(&self, bounds: Rectangle, hover: bool) -> Vec<Piece> {
+        let g = self.geo(bounds.size());
+        let at = |x: f32, y: f32, w: f32, h: f32| {
+            Rectangle::new(Point::new(bounds.x + x, bounds.y + y), Size::new(w, h))
+        };
+        let mut out = Vec::new();
+        let travel = g.bottom - g.top;
+        if self.cap.is_some() {
+            let slot = at((g.slot_x - SLOT / 2.0).round(), g.top, SLOT, travel);
+            out.push(plate::well(slot, radius::PILL, well()));
+        }
+        if let (Some(p), true) = (self.cap, self.selected) {
+            let y = Self::y(&g, p).round();
+            if y < g.bottom {
+                let lit = at(
+                    (g.slot_x - SLOT / 2.0).round() + 1.0,
+                    y,
+                    SLOT - 2.0,
+                    g.bottom - y,
                 );
-            }
-            if self.wide {
-                // The clip lamp over it.
-                let c = Point::new(x + g.meter_w / 2.0, g.top - LAMP_ROOM / 2.0 - 2.0);
-                if m.clipped {
-                    frame.fill(&Path::circle(c, 7.0), look::alpha(look::FAIL, 0.25));
-                }
-                frame.fill(
-                    &Path::circle(c, 4.0),
-                    if m.clipped {
-                        look::FAIL
-                    } else {
-                        look::thread()
-                    },
+                out.push(
+                    Felt::new(lit, radius::PILL, look::accent())
+                        .height(0.2)
+                        .piece(),
                 );
             }
         }
-        // The cap, the slot under it lit up to it while selected.
-        if let Some(p) = self.cap {
-            let y = Self::y(g, p).round();
-            let slot_x = (g.slot_x - SLOT / 2.0).round();
-            if self.selected && y < g.bottom {
-                frame.fill(
-                    &Path::rounded_rectangle(
-                        Point::new(slot_x, y),
-                        Size::new(SLOT, g.bottom - y),
-                        (SLOT / 2.0).into(),
-                    ),
-                    look::accent(),
-                );
+        let n = Self::beads(travel);
+        let pitch = (travel + BEAD_GAP) / n as f32;
+        for (k, (m, &x)) in self.meters.iter().zip(&g.meters).enumerate() {
+            let hole = at(x - 2.0, g.top - 2.0, g.meter_w + 4.0, travel + 4.0);
+            out.push(plate::well(hole, 3.0, well()));
+            let lit = self.share(m.db) * n as f32;
+            let peak = (m.peak_db > m.db && m.peak_db != f32::NEG_INFINITY)
+                .then(|| (self.share(m.peak_db) * n as f32).ceil() as usize);
+            for i in 0..n {
+                let y = g.bottom - (i + 1) as f32 * pitch + BEAD_GAP;
+                let middle = (i as f32 + 0.5) / n as f32;
+                let tone = self.zone_at(middle);
+                let on = (lit - i as f32).clamp(0.0, 1.0);
+                let on = if peak == Some(i + 1) { on.max(1.0) } else { on };
+                let bead = at(x, y, g.meter_w, pitch - BEAD_GAP);
+                let salt = (k * 131 + i) as u32;
+                out.push(plate::led(bead, tone, on, salt));
             }
-            let x = (g.slot_x - CAP_W / 2.0).round();
-            let top = y - CAP_H / 2.0;
-            frame.fill(
-                &Path::rounded_rectangle(
-                    Point::new(x, top + 2.0),
-                    Size::new(CAP_W, CAP_H),
-                    look::radius::CONTROL.into(),
-                ),
-                Color::from_rgba(0.0, 0.0, 0.0, 0.4),
+            if self.wide {
+                let c = (x + g.meter_w / 2.0, g.top - LAMP_ROOM / 2.0 - 2.0);
+                let lamp = at(c.0 - 5.0, c.1 - 5.0, 10.0, 10.0);
+                let on = if m.clipped { 1.0 } else { 0.0 };
+                out.push(plate::led(lamp, look::FAIL, on, 7 + k as u32));
+            }
+        }
+        if let Some(r) = self.cap_rect(&g) {
+            let fill = if self.selected {
+                look::accent()
+            } else {
+                look::thumb()
+            };
+            let r = at(r.x.round(), r.y.round(), r.width, r.height);
+            out.push(
+                Clay::new(r, radius::CONTROL, fill)
+                    .hover(if hover { 1.0 } else { 0.0 })
+                    .piece(),
             );
-            let body = mix(
-                look::selection(),
-                look::ink(),
-                if hover { 0.4 } else { 0.28 },
-            );
-            frame.fill(
-                &Path::rounded_rectangle(
-                    Point::new(x, top),
-                    Size::new(CAP_W, CAP_H),
-                    look::radius::CONTROL.into(),
-                ),
-                body,
-            );
-            // A lighter top edge, and the line it is read by.
-            frame.fill_rectangle(
-                Point::new(x + 4.0, top),
-                Size::new(CAP_W - 8.0, 1.0),
-                mix(body, look::ink(), 0.35),
-            );
-            frame.fill_rectangle(
-                Point::new(x + 4.0, y - 1.0),
-                Size::new(CAP_W - 8.0, 2.0),
-                if self.selected {
-                    look::accent()
-                } else {
-                    look::ink()
-                },
-            );
+        }
+        out
+    }
+
+    /// The meters' zone colour at `share` of their height.
+    fn zone_at(&self, share: f32) -> Color {
+        let (a, b) = (self.share(ZONES.0), self.share(ZONES.1));
+        if share < a {
+            look::GOOD
+        } else if share < b {
+            look::accent()
+        } else {
+            look::FAIL
         }
     }
 
+    /// The line the cap is read by, pressed into it: where it is in
+    /// `bounds` (the window's), lifted with the cap where `hover`.
+    fn line(&self, bounds: Rectangle, hover: bool) -> Option<(Rectangle, Color)> {
+        let g = self.geo(bounds.size());
+        let r = self.cap_rect(&g)?;
+        let body = Clay::new(
+            Rectangle::new(
+                Point::new(bounds.x + r.x.round(), bounds.y + r.y.round()),
+                r.size(),
+            ),
+            radius::CONTROL,
+            look::thumb(),
+        )
+        .hover(if hover { 1.0 } else { 0.0 })
+        .body();
+        let ink = if self.selected {
+            look::accent_ink()
+        } else {
+            look::clay_ink()
+        };
+        Some((
+            Rectangle::new(
+                Point::new(body.x + 6.0, body.center_y() - 1.0),
+                Size::new(body.width - 12.0, 2.0),
+            ),
+            look::alpha(ink, 0.8),
+        ))
+    }
     fn cap_rect(&self, g: &Geo) -> Option<Rectangle> {
         let p = self.cap?;
         let y = Self::y(g, p);
@@ -463,7 +458,7 @@ impl Program<Message> for Fader {
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        cursor: Cursor,
+        _cursor: Cursor,
     ) -> Vec<Geometry> {
         let g = self.geo(bounds.size());
         let worn = *look::worn();
@@ -473,14 +468,7 @@ impl Program<Message> for Fader {
         let still = held
             .cache
             .draw(renderer, bounds.size(), |frame| self.draw_static(frame, &g));
-        let mut frame = Frame::new(renderer, bounds.size());
-        let hover = held.drag.is_some()
-            || cursor
-                .position_in(bounds)
-                .zip(self.cap_rect(&g))
-                .is_some_and(|(p, r)| r.contains(p));
-        self.draw_moving(&mut frame, &g, hover);
-        vec![still, frame.into_geometry()]
+        vec![still]
     }
 
     fn mouse_interaction(&self, held: &Held, bounds: Rectangle, cursor: Cursor) -> Interaction {
@@ -493,6 +481,124 @@ impl Program<Message> for Fader {
             (Some(_), Some(_)) => Interaction::Pointer,
             _ => Interaction::default(),
         }
+    }
+}
+
+/// The section as one widget: the scale's canvas laid out, taking the
+/// pointer and drawn first; the plates in the same layer after it (over
+/// the ticks, under the numbers: a layer draws its primitives after its
+/// triangles and before its text); the cap's line in a layer over them.
+struct Section {
+    scale: Canvas<Fader, Message>,
+    fader: Fader,
+}
+
+impl Section {
+    /// Whether the pointer is on the cap (or holds it).
+    fn hover(&self, tree: &Tree, bounds: Rectangle, cursor: Cursor) -> bool {
+        let held = tree.state.downcast_ref::<Held>().drag.is_some();
+        let g = self.fader.geo(bounds.size());
+        held || cursor
+            .position_in(bounds)
+            .zip(self.fader.cap_rect(&g))
+            .is_some_and(|(p, r)| r.contains(p))
+    }
+}
+
+impl iced::advanced::widget::Meta for Section {}
+
+impl Widget<Message, Theme, Renderer> for Section {
+    fn tag(&self) -> tree::Tag {
+        self.scale.tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.scale.state()
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.scale.size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        self.scale.layout(tree, renderer, limits);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.scale
+            .operate(tree, layout, viewport, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &iced::Event,
+        layout: Layout,
+        cursor: Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let was = self.hover(tree, layout.bounds(), cursor);
+        self.scale
+            .update(tree, event, layout, cursor, renderer, shell, viewport);
+        if was != self.hover(tree, layout.bounds(), cursor) {
+            shell.request_redraw();
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &advanced::Style,
+        layout: Layout,
+        cursor: Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        if bounds.intersection(viewport).is_none() {
+            return;
+        }
+        let hover = self.hover(tree, bounds, cursor);
+        self.scale
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        plate::draw(renderer, viewport, &self.fader.pieces(bounds, hover));
+        if let Some((line, ink)) = self.fader.line(bounds, hover) {
+            plate::over(renderer, viewport, |renderer| {
+                renderer.fill_quad(
+                    Quad {
+                        bounds: line,
+                        border: Border {
+                            radius: 1.0.into(),
+                            ..Border::default()
+                        },
+                        ..Quad::default()
+                    },
+                    Background::Color(ink),
+                );
+            });
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout,
+        cursor: Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> Interaction {
+        self.scale
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
     }
 }
 

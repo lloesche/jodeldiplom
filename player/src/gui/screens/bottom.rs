@@ -11,7 +11,7 @@
 //! scrolls what the screen scrolls ([`Message::Wheel`]).
 
 use iced::widget::{column, container, mouse_area, row, text, Row, Space};
-use iced::{Alignment, Background, Element, Fill, Padding, Size, Widget as _};
+use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 
 use crate::core::keymap::Op;
 use crate::core::{Action, State};
@@ -55,11 +55,9 @@ pub fn view<'a>(
         .width(Fill)
         .height(Fill)
         .align_y(Alignment::Center);
-    let edge =
-        container(Space::new().width(Fill).height(look::line::EDGE)).style(|_| container::Style {
-            background: Some(Background::Color(look::thread())),
-            ..container::Style::default()
-        });
+    // The bar's felt ends in its own fray: no rule between it and the
+    // spectrum, only the line's room.
+    let edge = Space::new().width(Fill).height(look::line::EDGE);
     mouse_area(column![top, edge, band])
         .on_scroll(Message::Wheel)
         .boxed()

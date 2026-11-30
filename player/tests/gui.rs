@@ -85,11 +85,22 @@ fn the_covers_go_where_the_screens_make_room_for_them() {
         near(&at(&image, cx, cy), &middle, 24),
         "the right column's cover"
     );
-    // Without art: the card, a note in its middle.
+    // Without art: the card (raised felt, its fibres and its warm light
+    // round its colour, so a patch of it on average), a note in its
+    // middle.
     let gui = window(state.clone(), None, size);
     let image = shot(&gui, &mut headless);
     let card = look::bytes(state.theme().ui.raised);
-    assert!(near(&at(&image, place.x + 8.0, place.y + 8.0), &card, 2));
+    let (qx, qy) = (place.x + side / 4.0, place.y + side / 4.0);
+    let mut sum = [0u32; 3];
+    for dy in 0..9 {
+        for dx in 0..9 {
+            let p = at(&image, qx + dx as f32, qy + dy as f32);
+            (0..3).for_each(|c| sum[c] += u32::from(p[c]));
+        }
+    }
+    let mean = sum.map(|s| (s / 81) as u8);
+    assert!(near(&mean, &card, 30), "the card: {mean:?} {card:?}");
     // Now playing: in the middle of the window.
     let mut now = state.clone();
     now.screen = Screen::NowPlaying;

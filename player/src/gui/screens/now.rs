@@ -11,7 +11,7 @@
 use iced::widget::{
     column, container, mouse_area, responsive, rich_text, span, stack, text, Column, Row, Space,
 };
-use iced::{Alignment, Background, Border, Element, Fill, Padding, Size, Widget as _};
+use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 
 use crate::core::keymap::Op;
 use crate::core::text::{Seg, Tone};
@@ -79,18 +79,7 @@ fn placeholder<'a>(caption: &NowPlaying, window: Size) -> Element<'a, Message> {
         .size(side / 4.0)
         .font(look::font::title())
         .color(look::thread());
-    let square = container(note)
-        .center_x(side)
-        .center_y(side)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::panel())),
-            border: Border {
-                color: look::thread(),
-                width: look::line::EDGE,
-                radius: radius::PANEL.into(),
-            },
-            ..container::Style::default()
-        });
+    let square = widgets::panel(container(note).center_x(side).center_y(side)).padding(0.0);
     let under = container(words(caption)).width(side).padding(Padding {
         top: space::XL,
         ..Padding::ZERO
@@ -152,31 +141,29 @@ fn linked<'a>(segs: &[Seg], size: f32, font: iced::Font) -> Element<'a, Message>
 }
 
 /// A chip of the caption: the format and rate in the source's tone, the
-/// status light's word quiet.
+/// status light's word quiet; on a patch of the ground's felt over the
+/// cover, stitched round in its tone, so it reads on any picture.
 fn chip_of<'a>(chip: &Seg) -> Element<'a, Message> {
     let tone = match chip.tone {
         Tone::Source => look::SOURCE,
         Tone::Warn => look::WARN,
         _ => look::dim_ink(),
     };
-    container(
-        text(chip.text.clone())
-            .size(size::LABEL)
-            .font(look::font::numbers())
-            .color(tone),
-    )
+    let words = text(chip.text.clone())
+        .size(size::LABEL)
+        .font(look::font::numbers())
+        .color(tone);
+    widgets::plated(words, move |b, _| {
+        vec![
+            widgets::plate::Felt::new(b, radius::PILL, look::alpha(look::ground(), 0.9))
+                .height(0.5)
+                .stitch(look::alpha(tone, 0.55))
+                .piece(),
+        ]
+    })
     .center_y(look::height::CHIP)
     .padding(Padding::from([0.0, space::M]))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(look::alpha(look::ground(), 0.55))),
-        border: Border {
-            color: look::alpha(tone, 0.35),
-            width: look::line::EDGE,
-            radius: radius::PILL.into(),
-        },
-        ..container::Style::default()
-    })
-    .boxed()
+    .into()
 }
 
 /// The tempo line, its `♩` lit with the beat (in the accent on a bar's

@@ -1,7 +1,8 @@
 // Karaoke mode's stage on the GPU (`stage/gpu.rs`): its shapes, each a
-// signed distance, and its text from the atlas. Its kinds come before it;
-// the liquid's maths, the tubes, the shine's clock, the glory, the
-// diploma's shapes, the effects and the music after it
+// signed distance, and its text from the atlas. Its kinds and the menus'
+// plates' shapes (`round_box` among them) come before it; the liquid's
+// maths, the tubes, the shine's clock, the glory, the diploma's shapes,
+// the felt and the clay, the effects and the music after it
 // (`stage_gpu::shader`); the window's numbers (`Screen`) before it.
 @group(0) @binding(0) var<uniform> screen: Screen;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
@@ -15,6 +16,12 @@
 @group(0) @binding(6) var baked: texture_2d<f32>;
 // How the theme dresses the effects (`theme::Theme::uniform`).
 @group(0) @binding(7) var<uniform> theme: Theme;
+// The felt's and the clay's swatches (the menus' own: red height, green
+// tone) and their sampler, repeating: the stage's pieces of felt and clay
+// (`made.wgsl`).
+@group(0) @binding(8) var felt_tex: texture_2d<f32>;
+@group(0) @binding(9) var clay_tex: texture_2d<f32>;
+@group(0) @binding(10) var tiled: sampler;
 
 fn path_point(i: u32) -> vec4<f32> {
     return paths[i];
@@ -108,10 +115,6 @@ fn over_plus(c: vec3<f32>, a: f32, l: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(out_rgb(c) * a + out_rgb(l), a);
 }
 
-fn round_box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
-    let q = abs(p) - half + vec2<f32>(r);
-    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
 
 fn segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     let pa = p - a;
@@ -285,6 +288,11 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
     }
     if GROUP == G_GLORY {
         return glory(o, p, k);
+    }
+    if GROUP == G_MADE {
+        // A pill of felt or of matte clay: the badge, the score's and the
+        // count-in's felt, Next's clay.
+        return made_pill(o, p, k == K_FELT);
     }
 
     if GROUP == G_SEAL {

@@ -1,15 +1,16 @@
-//! The tab's rows of words: a block's header (which track, its title, its
+//! The tab's rows of words: a block's header (its LED, lit while it has
+//! the keys; which track, its title, its
 //! facts as chips at the right), and the footer (the zoom, or the fade
 //! being edited, the keys as caps with what they do, and the button that
 //! zooms to fit the lyrics). Where a row has not room for all, the facts
 //! (or keys) that matter least go first.
 
-use iced::widget::{container, row, text, Row, Space};
-use iced::{Alignment, Background, Border, Element, Fill, Widget as _};
+use iced::widget::{row, text, Row, Space};
+use iced::{Alignment, Element, Fill, Widget as _};
 
 use crate::core::keymap::Op;
 use crate::core::{Action, State};
-use crate::gui::look::{self, radius, size, space};
+use crate::gui::look::{self, size, space};
 use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::view::transition::{fit_lyrics, Fact, Footer, Header, Tone};
@@ -23,8 +24,8 @@ const TAG_PAD: f32 = 2.0 * space::S;
 const TITLE: f32 = 140.0;
 /// The block's name's column.
 const NAME: f32 = 40.0;
-/// The focus mark.
-const MARK: f32 = 3.0;
+/// The focus mark: an LED.
+const MARK: f32 = 9.0;
 
 /// About how wide `text` is in a caption.
 fn wide(text: &str) -> f32 {
@@ -102,20 +103,8 @@ fn fact<'a>(fact: &Fact) -> Element<'a, Message> {
 /// A block's header, `width` points wide: the focus mark, the block's
 /// name, the title (shortened at its end), and the facts that fit.
 pub(super) fn header<'a>(h: &Header, width: f32) -> Element<'a, Message> {
-    let mark: Element<'a, Message> = if h.focused {
-        container(Space::new().width(MARK).height(14.0))
-            .style(|_| container::Style {
-                background: Some(Background::Color(look::accent())),
-                border: Border {
-                    radius: radius::PILL.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .boxed()
-    } else {
-        Space::new().width(MARK).boxed()
-    };
+    // The focused block's LED, lit in the accent; the other's dull.
+    let mark = widgets::led(MARK, look::accent(), if h.focused { 1.0 } else { 0.0 });
     let name = text(h.name)
         .size(size::LABEL)
         .font(look::font::label())

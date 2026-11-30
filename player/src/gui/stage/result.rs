@@ -276,7 +276,7 @@ pub(super) struct Pen {
 
 impl Pen {
     /// All of it, flat on the page.
-    const FLAT: Pen = Pen {
+    pub(super) const FLAT: Pen = Pen {
         share: 1.0,
         shadow: 0.0,
         turn: 0.0,

@@ -38,7 +38,7 @@ impl Stage {
         let into = (&mut under, &mut over, &mut sprays);
         let rim = self.lyrics(into, picture, (area, which));
         self.count(&mut under, picture, area, song.theme);
-        self.score(&mut under, picture, area, dt);
+        self.score(&mut under, picture, area, dt, song.theme);
         if picture.controls.is_some() {
             let (x, y, w, h) = area;
             clip(&mut under, 0, [x, y, x + w, y + h * (1.0 - picture.bar)]);
@@ -65,7 +65,7 @@ impl Stage {
             }
         };
         if let Some(look) = button {
-            self.next_button(&mut frame.top, &place, look);
+            self.next_button(&mut frame.top, &place, look, song.theme);
         }
         frame.uploads.append(&mut self.atlas.uploads);
         let empty = frame.instances.is_empty() && frame.top.is_empty() && frame.sprays.is_empty();

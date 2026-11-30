@@ -14,7 +14,8 @@
 //! backdrop ([`super::backdrop::theme_shader`]) and the backdrop's smooth
 //! read of a texture (a cubic B-spline of its texels,
 //! [`super::backdrop::look`]), the menus' plates (their outline, stitches,
-//! profile and light, [`super::widgets::plate::shape`]),
+//! profile, light and a lit bead's glow, [`super::widgets::plate::shape`]),
+//! the stage's own felt and clay ([`crate::gui::stage::shapes::made`]),
 //! each worked out by the shader's own functions in a
 //! compute pass over the shader as the window composes it, at sample points,
 //! against the processor's; and every pipeline the stage, its light and the
@@ -928,7 +929,7 @@ fn the_backdrop_s_smooth_read_is_a_b_spline_of_its_texels() {
 
 /// The plates' shapes at points round and across a pill and a soft
 /// square, at scale 1 and 2: the shader's `round_box`, `perimeter`,
-/// `wobble`, `profile`, `dent`, `stitch` and `light` as the processor's
+/// `wobble`, `profile`, `dent`, `stitch`, `light` and `lamp` as the processor's
 /// ([`super::widgets::plate::shape`]); and the plates' pipeline made
 /// without a fault.
 #[test]
@@ -986,17 +987,19 @@ fn the_plates_shapes_are_their_reference() {
     let d = round_box(a.xy, a.zw, b.x);
     let per = perimeter(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0));
     let wob = wobble(a.xy / a.zw, seed, b.y);
-    outs[i * 4u] = vec4<f32>(d, per.x, per.y, wob);
-    outs[i * 4u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), 0.0);
-    outs[i * 4u + 2u] = stitch(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0), wob, b.w);
-    outs[i * 4u + 3u] = vec4<f32>(light(normalize(vec3<f32>(a.x * 0.01, a.y * 0.01, 1.0)), 0.035, 5.0), 0.0, 0.0);";
-    let outs = run(&gpu, plates::shape(), body, &ins, (samples.len(), 4));
+    outs[i * 5u] = vec4<f32>(d, per.x, per.y, wob);
+    outs[i * 5u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), 0.0);
+    outs[i * 5u + 2u] = stitch(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0), wob, b.w);
+    outs[i * 5u + 3u] = vec4<f32>(light(normalize(vec3<f32>(a.x * 0.01, a.y * 0.01, 1.0)), 0.035, 5.0), 0.0, 0.0);
+    let emit = fract(b.y * 0.37) * 1.2 - 0.1;
+    outs[i * 5u + 4u] = vec4<f32>(lamp(vec3<f32>(0.3, fract(d * 0.01), 0.7), vec3<f32>(0.9, 0.5, fract(wob)), emit, -d * 0.05), 0.0);";
+    let outs = run(&gpu, plates::shape(), body, &ins, (samples.len(), 5));
     let mut stitched = 0;
     for (k, [a, b]) in samples.iter().enumerate() {
         let what = format!("sample {k}: {a:?} {b:?}");
         let (p, half, r, scale) = ([a[0], a[1]], [a[2], a[3]], b[0], b[3]);
         let seed = b[2] as u32;
-        let g = &outs[k * 4..k * 4 + 4];
+        let g = &outs[k * 5..k * 5 + 5];
         assert!(g.iter().flatten().all(|v| v.is_finite()), "{what}: {g:?}");
         let d = shape::round_box(p, half, r);
         let inner = (
@@ -1047,6 +1050,95 @@ fn the_plates_shapes_are_their_reference() {
                 g[3]
             );
         }
+        let emit = (b[1] * 0.37).fract() * 1.2 - 0.1;
+        let want = shape::lamp(
+            [0.3, (d * 0.01).rem_euclid(1.0), 0.7],
+            [0.9, 0.5, wob.rem_euclid(1.0)],
+            emit,
+            -d * 0.05,
+        );
+        for c in 0..3 {
+            assert!(
+                near(g[4][c], want[c], 1e-3, 1e-3),
+                "{what}: lamp {:?} {want:?}",
+                g[4]
+            );
+        }
     }
     assert!(stitched > 3, "{stitched} samples on a stitch");
+}
+
+/// The stage's pieces of felt and clay ([`crate::gui::stage::shapes::made`])
+/// at points round and across a pill and a disc, felt and clay, at 1 and 2
+/// pixels a point: the stage shader's `made_body` (how far outside its
+/// hand-made outline, how high) as the processor's [`made::body`]; the
+/// stage's pipeline for them made without a fault.
+#[test]
+fn the_stage_s_felt_and_clay_are_their_reference() {
+    use crate::gui::stage::shapes::made;
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let scope = gpu.0.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _made = StagePass::with(
+        &gpu.0,
+        (wgpu::TextureFormat::Bgra8Unorm, Blend::Over),
+        &[Group::Made],
+    );
+    let fault = pollster::block_on(scope.pop());
+    assert!(fault.is_none(), "{fault:?}");
+    let mut samples = Vec::new();
+    for k in 0..240 {
+        let f = k as f32;
+        let scale = if k % 2 == 0 { 1.0 } else { 2.0 };
+        let felt = k % 3 == 0;
+        let (half, r) = if k % 5 == 0 {
+            ([30.0 * scale, 30.0 * scale], 30.0 * scale)
+        } else {
+            ([90.0 * scale, 26.0 * scale], 26.0 * scale)
+        };
+        let p = [
+            ((f * 0.377).fract() * 2.4 - 1.2) * half[0],
+            ((f * 0.613).fract() * 2.4 - 1.2) * half[1],
+        ];
+        let hand = [
+            (f * 0.29).fract() * 1.6 * scale,
+            if felt { 0.0 } else { 6.5 * scale },
+            if k % 4 == 0 { 2.3 * scale } else { 0.0 },
+            4.0 * scale,
+        ];
+        let height = if felt { 4.0 } else { 7.0 } * scale;
+        samples.push([
+            [p[0], p[1], half[0], half[1]],
+            [r, (k % 89) as f32, height, scale],
+            hand,
+            [f32::from(felt), 0.0, 0.0, 0.0],
+        ]);
+    }
+    let ins: Vec<[f32; 4]> = samples.iter().flatten().copied().collect();
+    let body = "
+    let a = ins[i * 4u];
+    let b = ins[i * 4u + 1u];
+    let hand = ins[i * 4u + 2u];
+    let felt = ins[i * 4u + 3u].x > 0.5;
+    outs[i] = vec4<f32>(made_body(a.xy, a.zw, b.x, u32(b.y), hand, b.z, felt, b.w), 0.0, 0.0);";
+    let source = crate::gui::stage::gpu::shader(Group::Made);
+    let outs = run(&gpu, &source, body, &ins, (samples.len(), 1));
+    for (k, [a, b, hand, m]) in samples.iter().enumerate() {
+        let g = outs[k];
+        let want = made::body(
+            [a[0], a[1]],
+            [a[2], a[3]],
+            b[0],
+            b[1] as u32,
+            *hand,
+            b[2],
+            m[0] > 0.5,
+            b[3],
+        );
+        let what = format!("sample {k}: {a:?} {b:?} {hand:?} {m:?}");
+        assert!(g.iter().all(|v| v.is_finite()), "{what}: {g:?}");
+        assert!(near(g[0], want[0], 2e-3, 2e-4), "{what}: {g:?} {want:?}");
+        assert!(near(g[1], want[1], 3e-3, 2e-3), "{what}: {g:?} {want:?}");
+    }
 }

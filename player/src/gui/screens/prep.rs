@@ -11,10 +11,10 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, rich_text, row, span, stack, text, Column, Space};
-use iced::{Alignment, Background, Border, Element, Fill, Padding, Rectangle, Size, Widget as _};
+use iced::{Alignment, Element, Fill, Padding, Rectangle, Size, Widget as _};
 
 use crate::core::State;
-use crate::gui::look::{self, radius, size, space};
+use crate::gui::look::{self, size, space};
 use crate::gui::metrics;
 use crate::gui::style::mix;
 use crate::gui::widgets::cover::{shade, Covers};
@@ -100,21 +100,14 @@ pub fn view<'a>(
     parts.spacing(space::S).boxed()
 }
 
-/// `content` on the card in the cover's place: raised, its corners
-/// rounded, centred.
+/// `content` on the card in the cover's place: the raised felt, stitched
+/// round, centred.
 fn card<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
-    container(content)
-        .center(Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(look::raised())),
-            border: Border {
-                radius: radius::PANEL.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .clip(true)
-        .boxed()
+    widgets::card(container(content).center(Fill).clip(true))
+        .padding(0.0)
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 /// What the card shows: the hero, `side` points across.

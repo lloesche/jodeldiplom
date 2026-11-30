@@ -3,11 +3,14 @@
 //! (clear of the meter and badges above the lane and of the lines below
 //! it; it never moves with them), shrinking and fading over its beat; the
 //! cue before the singing comes back after a break half as large, in the
-//! same place ([`placed`]).
+//! same place ([`placed`]). It stands on a round patch of the theme's
+//! dark felt, stitched round in its accent ([`super::shapes::made`]),
+//! shrinking and fading with it.
 
 use super::super::big_text::{BigText, Face};
 use super::gpu::Instance;
 use super::palette::rgba;
+use super::shapes::made::{self, Made};
 use super::{Lane, Stage};
 use crate::theme::Theme;
 use crate::view::karaoke::KaraokePicture;
@@ -81,6 +84,24 @@ impl Stage {
             return;
         };
         let accent = rgba(theme.accent(), c.alpha);
+        // Its patch: round, about the digit's height across, under its
+        // middle.
+        let (ink_top, ink_bottom) = shout.ink_band(&c.text, c.px);
+        let wide = shout.measure_from(&c.text, c.base, c.px);
+        let middle = (c.at.0 + wide / 2.0, c.at.1 + (ink_top + ink_bottom) / 2.0);
+        let r = (ink_bottom - ink_top).max(wide) * 0.72;
+        out.push(
+            Made {
+                c: middle,
+                half: (r, r),
+                radius: r,
+                fill: made::rgba(theme.ui.panel, 0.92 * c.alpha),
+                edge: [accent[0], accent[1], accent[2], 0.7 * c.alpha],
+                stand: 0.6,
+                unit: made::unit(area.3),
+            }
+            .felt(),
+        );
         let number = (Face::SHOUT, c.text.as_str());
         let split = f32::INFINITY;
         self.set_text(out, number, (c.base, c.px), c.at, split, (accent, accent));
@@ -90,6 +111,7 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gui::stage::gpu::Shape;
     use crate::view::karaoke::{Cue, LineKind, LyricLine};
 
     fn lyric(text: &str, fill: f64, kind: LineKind, id: Option<usize>) -> LyricLine {
@@ -138,7 +160,11 @@ mod tests {
         let mut digit_at = |p: KaraokePicture| {
             let mut out = Vec::new();
             stage.count(&mut out, &p, area, &crate::theme::CLASSIC);
-            let out = crate::gui::stage::runs(&out);
+            let felt = out.iter().filter(|i| i.is(Shape::Felt)).count();
+            assert_eq!(felt, 1, "on its patch of felt: {out:?}");
+            let out: Vec<Instance> = (crate::gui::stage::runs(&out).into_iter())
+                .filter(|i| i.is(Shape::Text))
+                .collect();
             assert_eq!(out.len(), 1, "{out:?}");
             let at = (out[0].quad[0], out[0].quad[1]);
             let lane = Lane::new(area, 0.0);

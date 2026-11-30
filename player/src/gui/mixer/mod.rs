@@ -25,7 +25,6 @@ use iced::{Element, Size, Widget as _};
 
 use crate::core::desk::{taper, Channel, DeskAction, StripKind};
 use crate::core::{Action, State};
-use crate::gui::look;
 use crate::gui::widgets::choices;
 use crate::gui::window::Message;
 
@@ -57,13 +56,9 @@ const MIC_LIST: f32 = 320.0;
 /// place.
 pub fn view<'a>(state: &'a State, caps: &'a Caps, size: Size) -> Element<'a, Message> {
     let desk = layout::compute(size, state.desk.has_stems());
-    let ground = container(space())
+    let ground = crate::gui::widgets::ground(space())
         .width(size.width)
-        .height(size.height)
-        .style(|_| container::Style {
-            background: Some(look::ground().into()),
-            ..container::Style::default()
-        });
+        .height(size.height);
     let bracket = match desk.stems {
         Some(r) => pin(strips::bracket(state, r.width)).x(r.x).y(r.y).boxed(),
         None => space().boxed(),

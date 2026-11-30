@@ -247,10 +247,12 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
             let what = if draft.line { "the line" } else { "the word" };
             row![
                 name(if draft.line { "Line" } else { "Word" }),
-                widgets::field(format!("{what}: none takes it out"), draft.text.clone())
-                    .id(FIELD)
-                    .on_input(|t| edit(LyricsEdit::Draft(t)))
-                    .width(Fill),
+                widgets::sunk(iced::Widget::boxed(
+                    widgets::field(format!("{what}: none takes it out"), draft.text.clone())
+                        .id(FIELD)
+                        .on_input(|t| edit(LyricsEdit::Draft(t)))
+                        .width(Fill)
+                )),
                 Element::from(
                     widgets::primary("Keep")
                         .key(keymap::hint(Context::LyricsText, Op::Accept))
