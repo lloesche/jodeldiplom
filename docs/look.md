@@ -148,7 +148,11 @@ sans-serif.
   player's widgets, to compare). Colours come per piece from the theme's dress: no theme in the
   shader. A widget's plates are one primitive (`plate::draw`), every
   primitive of a frame one buffer of instances, each drawn by one
-  instanced draw of one pipeline (`plate/gpu.rs`, `plates.wgsl`). iced
+  instanced draw of one pipeline (`plate/gpu.rs`, `plates.wgsl`). The
+  material is one file both the menus and the stage read
+  (`plate/surface.wgsl`: a piece's surface from a `PieceIn`, its colour
+  once its normal is known), over the shapes' maths, every function of
+  which `shader_check` holds to its twin in both pipelines' shaders. iced
   draws a layer's primitives after its quads and under its text, and
   clips them only to their own bounds: a widget hands its plates over cut
   to its viewport (so a scrolled list's stay in the list), and draws what
@@ -247,10 +251,14 @@ sans-serif.
   status colours with the peak held a bead brighter, the master's clip
   lamps LEDs. The scale's ticks lie under the cap, its numbers over all.
 - **The karaoke stage** (`gui::stage::shapes::made`): its own pieces in
-  the same felt and clay, drawn by a pipeline of their own (`Group::Made`,
-  `made.wgsl` over the plates' shapes, `made_body` held to its twin by
-  `shader_check`; the normal from the height a pixel across and down, as
-  the stage draws outside uniform control flow): the multiplier's ×
+  the same felt and clay, made by the same builders (`plate::Felt`,
+  `plate::Clay`, in points at the stage's scale) and packed into the
+  stage's instances (`made::instance`), drawn by the menus' material in a
+  pipeline of their own (`Group::Made`, `made.wgsl` only unpacking; the
+  normal from the surface's height a pixel across and down, as the stage
+  draws outside uniform control flow; their shade black over the
+  picture): the multiplier's ×
+
   pressed into a disc of the accent's clay, glowing more up the rungs,
   its name and streak on a patch of dark felt stitched in the tier's
   colour; the score on a patch of raised felt; the count-in on a round

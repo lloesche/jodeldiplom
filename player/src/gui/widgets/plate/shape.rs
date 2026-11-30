@@ -1,7 +1,8 @@
-//! The processor's twins of the plates' shapes (`shape.wgsl`): each of its
-//! functions but the value noise (only the clay's mottle reads it, a
-//! colour, nothing the shader checks hold), that the shader checks hold
-//! the GPU's to ([`crate::gui::shader_check`]).
+//! The processor's twins of the plates' shapes and material maths
+//! (`shape.wgsl`, the menus' and the stage's alike): each of its functions
+//! but the value noise (only the clay's mottle reads it, a colour), that
+//! the shader checks hold the GPU's to, in both pipelines' shaders
+//! ([`crate::gui::shader_check`]).
 
 /// How far `p` (from the middle) is outside a box of half size `half` with
 /// corners `r` (negative inside).
@@ -150,4 +151,98 @@ pub fn lamp(lit: [f32; 3], albedo: [f32; 3], emit: f32, dome: f32) -> [f32; 3] {
     let e = emit.clamp(0.0, 1.0);
     let k = 0.75 + 0.6 * dome.clamp(0.0, 1.0);
     [0, 1, 2].map(|i| lit[i] + (albedo[i] * k - lit[i]) * e)
+}
+
+/// The shader's `plate_body`: how far `rel` lies outside a piece's
+/// outline, how high it stands there (no swatch), and its wobble. Its
+/// arguments are the shader's, one for one.
+#[allow(clippy::too_many_arguments)]
+pub fn body(
+    rel: [f32; 2],
+    half: [f32; 2],
+    r: f32,
+    seed: u32,
+    hand: [f32; 4],
+    height: f32,
+    felt: bool,
+    scale: f32,
+) -> [f32; 3] {
+    let wob = if hand[0] > 0.0 {
+        wobble(
+            [rel[0] / half[0].max(1.0), rel[1] / half[1].max(1.0)],
+            seed,
+            hand[0],
+        )
+    } else {
+        0.0
+    };
+    let d = round_box(rel, half, r) + wob;
+    let mut bevel = if felt {
+        5.0 * scale
+    } else {
+        (half[0].min(half[1]) * 0.95).min(14.0 * scale)
+    };
+    if height < 0.0 {
+        bevel = half[0].min(half[1]).min(4.0 * scale);
+    }
+    let mut h = height * profile(-d, bevel, hand[1]);
+    if hand[2] > 0.0 {
+        h -= hand[2] * dent(rel, half, h4([seed as i32, 11], 2), scale);
+    }
+    [d, h, wob]
+}
+
+/// The shader's `plate_fuzzy`: felt's cover and its stray fibre.
+pub fn fuzzy(d: f32, fibre_h: f32, fibre: f32, fuzz: f32, scale: f32) -> [f32; 2] {
+    let dd = d - (fibre_h - 0.45) * 1.6 * scale * fuzz;
+    let cover = (0.5 - dd).clamp(0.0, 1.0);
+    let reach = (2.2 * scale * fuzz).max(1e-3);
+    let past = if dd >= 0.0 { 1.0 } else { 0.0 };
+    let stray = fibre * (1.0 - smoothstep(0.0, reach, d)) * past * 0.85 * fuzz;
+    [cover, stray]
+}
+
+/// The shader's `plate_cast`: how dark the shade a piece casts is at `rel`.
+/// Its arguments are the shader's, one for one.
+#[allow(clippy::too_many_arguments)]
+pub fn cast(
+    rel: [f32; 2],
+    half: [f32; 2],
+    r: f32,
+    blur: f32,
+    drop: f32,
+    lift: f32,
+    dark: f32,
+    scale: f32,
+) -> f32 {
+    let b = blur.max(0.5);
+    let soft = 1.0 - smoothstep(-b, b, round_box([rel[0], rel[1] - drop], half, r));
+    let d2 = round_box([rel[0], rel[1] - drop * 0.25], half, r);
+    let tight = (1.0 - smoothstep(-0.5 * scale, 2.0 * scale, d2))
+        * (lift.max(0.0) / (2.0 * scale)).clamp(0.0, 1.0);
+    (soft * dark + tight * 0.35 * (dark * 2.0).min(1.0)).clamp(0.0, 0.9)
+}
+
+/// The shader's `plate_glowing`: how much of a glow lies at `d`.
+pub fn glowing(d: f32, cover: f32, scale: f32) -> f32 {
+    (1.0 - smoothstep(0.0, 10.0 * scale, d.max(0.0))) * (1.0 - cover) * 0.6
+}
+
+/// The shader's `plate_shine`: a surface's colour in the warm light.
+pub fn shine(albedo: [f32; 3], n: [f32; 3], spec: f32, shin: f32, sheen: f32) -> [f32; 3] {
+    let lit = light(n, spec, shin);
+    let warm = [1.0, 0.95, 0.86];
+    let rim = sheen * (1.0 - n[2]) * 0.6;
+    [0, 1, 2].map(|i| albedo[i] * lit[0] * warm[i] + lit[1] * warm[i] + albedo[i] * rim)
+}
+
+/// The shader's `plate_encode`: linear light as sRGB.
+pub fn encode(c: [f32; 3]) -> [f32; 3] {
+    c.map(|v| {
+        if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.max(1e-6).powf(1.0 / 2.4) - 0.055
+        }
+    })
 }

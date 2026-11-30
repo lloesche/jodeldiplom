@@ -18,7 +18,10 @@
 use super::super::big_text::{BigText, Face, Faces};
 use super::super::pixels::{mix, PixelRect};
 use super::gpu::Instance;
+use super::shapes::made;
 use super::{clip, Stage};
+use crate::gui::look::{self, radius};
+use crate::gui::widgets::plate::Felt;
 use crate::view::karaoke::{KaraokePicture, Score, HIT};
 use crate::view::palette;
 
@@ -422,18 +425,19 @@ fn patch(
         return None;
     }
     let tall = (y1 - y0) / 2.0;
-    let unit = super::shapes::made::unit(area.3);
-    let pad = (0.6 * tall + 6.0 * unit, 0.3 * tall + 4.0 * unit);
-    let made = super::shapes::made::Made {
-        c: ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
-        half: ((x1 - x0) / 2.0 + pad.0, tall + pad.1),
-        radius: tall + pad.1,
-        fill: super::shapes::made::rgba(theme.ui.raised, 0.92),
-        edge: super::shapes::made::rgba(theme.ui.stitch, 0.7),
-        stand: 0.5,
-        unit,
-    };
-    Some(made.felt())
+    let scale = made::unit(area.3);
+    let pad = (0.6 * tall + 6.0 * scale, 0.3 * tall + 4.0 * scale);
+    let c = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let half = ((x1 - x0) / 2.0 + pad.0, tall + pad.1);
+    let ui = &theme.ui;
+    let felt = Felt::new(
+        made::rect(c, half, scale),
+        radius::PILL,
+        look::alpha(ui.raised, 0.92),
+    )
+    .height(0.5)
+    .stitch(look::alpha(ui.stitch, 0.7));
+    Some(made::instance(&felt.piece(), scale))
 }
 
 /// A colour of the window's (sRGB bytes) at `alpha`, as the stage takes it.
@@ -476,13 +480,13 @@ impl Stage {
             return;
         };
         let placed = placed(&mut self.faces, score, &self.odometer.reading(), area);
+        if let Some(felt) = patch(&placed.figures, area, theme) {
+            out.push(felt);
+        }
         if let Some((label, px, at)) = &placed.rung {
             let dim = rgba8(palette::DIM, 1.0);
             let whole = (Face::SHOUT, label.as_str());
             self.set_text(out, whole, (*px, *px), *at, f32::INFINITY, (dim, dim));
-        }
-        if let Some(felt) = patch(&placed.figures, area, theme) {
-            out.push(felt);
         }
         for f in &placed.figures {
             let color = rgba8(placed.color, f.alpha);

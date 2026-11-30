@@ -23,27 +23,23 @@ pub fn field<'a, Message: Clone + 'a>(
         .style(style)
 }
 
-/// `content` (a field, a search's words) in a well sunk into the felt it
-/// lies on: the ground's colour, its corners soft.
-pub fn sunk<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    plated(content.into(), |bounds, _| {
-        vec![plate::well(bounds, radius::CONTROL, look::ground())]
-    })
-    .into()
+/// `field` (a [`field`] as it is put together) in a well sunk into the
+/// felt it lies on: the ground's colour, its corners soft.
+pub fn sunk<'a, Message: Clone + 'a>(field: TextInput<'a, Message>) -> Element<'a, Message> {
+    plated(field, plate::well(radius::CONTROL, look::ground())).into()
 }
 
 /// `content` (what is typed into a search or a filter, drawn as words) in
 /// a well sunk into the felt, ringed by a running stitch in the accent's
 /// thread while it is typed into (`editing`).
 pub fn search_well<'a, W>(content: W, editing: bool) -> super::felt::Felt<'a, W> {
-    plated(content, move |b, _| {
-        let mut well = plate::well(b, radius::CONTROL, look::ground());
-        if editing {
-            well.thread = look::alpha(look::accent(), 0.8);
-            well.inset = 2.5;
-        }
-        vec![well]
-    })
+    let well = plate::well(radius::CONTROL, look::ground());
+    let well = if editing {
+        well.stitch(look::alpha(look::accent(), 0.8)).inset(2.5)
+    } else {
+        well
+    };
+    plated(content, well)
 }
 
 /// The field's look by its status: clear over its well, ringed in the

@@ -17,7 +17,7 @@ use super::said::{self, Line, Piece, Push, Said, Tone};
 use crate::core::desk::{Channel, DeskAction, Pair, StripKind};
 use crate::core::{Action, State};
 use crate::gui::look::{self, height, radius, size};
-use crate::gui::widgets::{button, plate, plated};
+use crate::gui::widgets::{button, pieces, plate, plated};
 use crate::gui::window::Message;
 
 /// A line's height under a strip's name.
@@ -57,11 +57,10 @@ fn color(tone: Tone) -> Color {
 /// A cord of felt, a thread's width, lying on the ground: the bracket's
 /// arms.
 fn cord() -> Element<'static, Message> {
-    plated(space().width(Fill).height(3.0), |b, _| {
-        vec![plate::Felt::new(b, radius::PILL, look::thread()).piece()]
-    })
-    .width(Fill)
-    .into()
+    let felt = plate::Felt::cut(radius::PILL, look::thread());
+    plated(space().width(Fill).height(3.0), felt)
+        .width(Fill)
+        .into()
 }
 
 /// The bracket over the stems: `── ● STEMS heard ──`, its label on a patch
@@ -81,12 +80,8 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
     ]
     .spacing(look::space::XS + 2.0)
     .align_y(Alignment::Center);
-    let patch = plated(label, |b, _| {
-        vec![plate::Felt::new(b, radius::PILL, look::panel())
-            .height(0.4)
-            .piece()]
-    })
-    .padding([1.0, look::space::S]);
+    let felt = plate::Felt::cut(radius::PILL, look::panel()).height(0.4);
+    let patch = plated(label, felt).padding([1.0, look::space::S]);
     container(
         row![cord(), Element::from(patch), cord()]
             .spacing(look::space::XS)
@@ -102,13 +97,11 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
 /// keeps inside the lines it is on.
 fn lamp(lit: bool, tone: Tone) -> Element<'static, Message> {
     let tone = color(tone);
-    plated(space().width(LAMP).height(LAMP), move |b, _| {
-        let mut led = plate::led(b, tone, if lit { 1.0 } else { 0.0 }, 0);
-        led.glow = Color::TRANSPARENT;
-        vec![led]
-    })
-    .into()
+    let on = if lit { 1.0 } else { 0.0 };
+    let bead = pieces(move |b, _| vec![plate::led_flat(b, tone, on, 0)]);
+    plated(space().width(LAMP).height(LAMP), bead).into()
 }
+
 fn line_view(line: Line) -> Element<'static, Message> {
     let mut r = Row::new()
         .spacing(look::space::XS)
@@ -131,10 +124,8 @@ fn line_view(line: Line) -> Element<'static, Message> {
             Piece::Lamp(lit, c) => lamp(lit, c),
             Piece::Bar(share, w, c) => {
                 let tone = color(c);
-                plated(space().width(w).height(height::TRACK), move |b, _| {
-                    plate::groove(b, share, tone)
-                })
-                .into()
+                let level = pieces(move |b, _| plate::groove(b, share, tone));
+                plated(space().width(w).height(height::TRACK), level).into()
             }
         };
         r = r.push(e);
@@ -180,18 +171,13 @@ fn name(said: &Said) -> Element<'static, Message> {
         .color(if lit { look::accent_ink() } else { look::ink() })
         .wrapping(text::Wrapping::None)
         .ellipsis(Ellipsis::End);
-    plated(
-        container(words).center_x(Fill).center_y(PILL),
-        move |b, _| {
-            let fill = if lit { look::accent() } else { look::raised() };
-            vec![plate::Felt::new(b, radius::CONTROL, fill)
-                .height(if lit { 0.6 } else { 0.25 })
-                .piece()]
-        },
-    )
-    .width(Fill)
-    .into()
+    let fill = if lit { look::accent() } else { look::raised() };
+    let patch = plate::Felt::cut(radius::CONTROL, fill).height(if lit { 0.6 } else { 0.25 });
+    plated(container(words).center_x(Fill).center_y(PILL), patch)
+        .width(Fill)
+        .into()
 }
+
 /// A push button: small, lit in its tone while on.
 fn push(p: Push) -> button::Button<'static, Message> {
     button::secondary(p.label)
@@ -220,11 +206,10 @@ fn readout((said, tone): (String, Tone), w: f32) -> Element<'static, Message> {
         .color(color(tone))
         .wrapping(text::Wrapping::None)
         .ellipsis(Ellipsis::End);
-    plated(container(words).center_x(Fill).center_y(PILL), |b, _| {
-        vec![plate::well(b, radius::CONTROL, look::ground())]
-    })
-    .width(Fill)
-    .into()
+    let well = plate::well(radius::CONTROL, look::ground());
+    plated(container(words).center_x(Fill).center_y(PILL), well)
+        .width(Fill)
+        .into()
 }
 
 fn looks(pair: &Pair, now_ms: u64) -> [MeterLook; 2] {
@@ -235,22 +220,20 @@ fn looks(pair: &Pair, now_ms: u64) -> [MeterLook; 2] {
     })
 }
 
-/// A strip's card over `bounds`: the panel's felt lying on the ground;
-/// raised and stitched round in the accent while selected.
-fn card(bounds: iced::Rectangle, selected: bool) -> plate::Piece {
-    let felt = plate::Felt::new(bounds, radius::PANEL, look::panel());
-    let mut card = if selected {
-        plate::Felt::new(bounds, radius::PANEL, look::raised())
+/// A strip's card: the panel's felt lying on the ground; raised and
+/// stitched round in the accent while selected, the stitches close to its
+/// edge (a strip is narrow).
+fn card(selected: bool) -> plate::Felt {
+    if selected {
+        plate::Felt::cut(radius::PANEL, look::raised())
             .height(0.9)
             .stitch(look::accent())
-            .piece()
+            .inset(3.0)
     } else {
-        felt.height(0.15).piece()
-    };
-    // The stitches close to the edge: a strip is narrow.
-    card.inset = 3.0;
-    card
+        plate::Felt::cut(radius::PANEL, look::panel()).height(0.15)
+    }
 }
+
 /// channel's strip, w wide, `lines` points of lines under its name.
 pub(super) fn strip<'a>(
     state: &'a State,
@@ -266,7 +249,7 @@ pub(super) fn strip<'a>(
         Channel::Mic => mic_strip(state, said, (w, lines)),
         Channel::Main => master(state, said, lines),
     };
-    plated(body.spacing(PARTS_GAP), move |b, _| vec![card(b, selected)])
+    plated(body.spacing(PARTS_GAP), card(selected))
         .padding([PAD_Y, PAD_X])
         .width(w)
         .height(Fill)

@@ -15,9 +15,13 @@
 //! place says where it is, for the eye and the click alike.
 
 use super::gpu::Instance;
+use super::palette::ui_rgba;
 use super::result::Pen;
-use super::shapes::made::{self, Made};
+use super::shapes::made;
 use super::{segment, Face, Stage};
+use crate::gui::look::{self, radius};
+use crate::gui::widgets::plate::Clay;
+
 use crate::core::keymap::Op;
 use crate::theme::Theme;
 
@@ -135,33 +139,21 @@ impl Stage {
         let ui = &theme.ui;
         let scale = 1.0 + PULSE * look.pulse;
         let half = (place.half.0 * scale, place.half.1 * scale);
-        let (fill, ink) = if look.ready {
-            (made::rgba(ui.accent, shows * look.lit), ui.accent_ink)
+        let body = made::rect(c, half, place.unit);
+        let (clay, ink) = if look.ready {
+            let glow = look::alpha(ui.accent, 0.45 * look.pulse);
+            let clay = Clay::new(body, radius::PILL, ui.accent).glow(glow);
+            (clay.piece().faded(shows * look.lit), ui.accent_ink)
         } else {
-            (made::rgba(ui.clay, 0.6 * shows), ui.clay_ink)
+            let clay = Clay::new(body, radius::PILL, ui.clay).height(0.4);
+            (clay.piece().faded(0.6 * shows), ui.clay_ink)
         };
-        let glow = if look.ready {
-            made::rgba(ui.accent, 0.45 * look.pulse * shows)
-        } else {
-            [0.0; 4]
-        };
-        out.push(
-            Made {
-                c,
-                half,
-                radius: half.1,
-                fill,
-                edge: glow,
-                stand: if look.ready { 1.0 } else { 0.4 },
-                unit: place.unit,
-            }
-            .clay(),
-        );
+        out.push(made::instance(&clay, place.unit));
         // The word, then the arrow, centred together, pressed in.
         let word = place.word * scale;
         let [gap, deep, tall] = [ARROW.0, ARROW.1, ARROW.2].map(|a| px * a * scale);
         let left = c.0 - (word + gap + 2.0 * deep) / 2.0;
-        let ink = made::rgba(ink, shows * if look.ready { 0.9 } else { 0.6 });
+        let ink = ui_rgba(ink, shows * if look.ready { 0.9 } else { 0.6 });
         let at = ((left, c.1), 0.0);
         self.written(
             out,

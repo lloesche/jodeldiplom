@@ -19,8 +19,12 @@
 //! too, so it always reads.
 
 use super::gpu::Instance;
-use super::shapes::made::{self, Made};
+use super::palette::{color, ui_rgba};
+use super::shapes::made;
 use super::{rgba, Lane, Stage, GOLD, WHITE};
+use crate::gui::look::{self, radius};
+use crate::gui::widgets::plate::{Clay, Felt};
+
 use crate::core::singing::{multiplier, Singing};
 use crate::gui::big_text::{Face, COVER_PAD};
 use crate::gui::fx::{self, Text};
@@ -262,21 +266,17 @@ impl Stage {
         // Its disc of clay, glowing more up the rungs; the × pressed in.
         let ui = &effects.theme.ui;
         let up = (tier.index() + 1) as f32 / Tier::COUNT as f32;
-        let unit = made::unit(area.3);
+        let scale = made::unit(area.3);
         let tall = px * DISC * pop;
-        out.push(
-            Made {
-                c: (lane.head, cy),
-                half: ((tw / 2.0 + px * DISC_SIDE * pop).max(tall), tall),
-                radius: tall,
-                fill: made::rgba(ui.accent, alpha),
-                edge: rgba(GOLD, (0.25 + 0.45 * up) * alpha),
-                stand: 1.0,
-                unit,
-            }
-            .clay(),
-        );
-        let ink = made::rgba(ui.accent_ink, 0.92 * alpha);
+        let half = ((tw / 2.0 + px * DISC_SIDE * pop).max(tall), tall);
+        let disc = Clay::new(
+            made::rect((lane.head, cy), half, scale),
+            radius::PILL,
+            ui.accent,
+        )
+        .glow(color(rgba(GOLD, 0.25 + 0.45 * up)));
+        out.push(made::instance(&disc.piece().faded(alpha), scale));
+        let ink = ui_rgba(ui.accent_ink, 0.92 * alpha);
         let at = (lane.head - tw / 2.0, cy - px * HALF_TALL * pop);
         let number = self.text(
             out,
@@ -303,18 +303,14 @@ impl Stage {
         let wide = nw.max(sw);
         let mid = text_left(place.right, wide, pad, left) + wide / 2.0;
         let ink = rgba(effects.theme.color(tier), alpha);
-        out.push(
-            Made {
-                c: (mid, cy),
-                half: (wide / 2.0 + pad, half),
-                radius: half,
-                fill: made::rgba(ui.ground, 0.88 * alpha),
-                edge: [ink[0], ink[1], ink[2], 0.75 * alpha],
-                stand: 0.5,
-                unit,
-            }
-            .felt(),
-        );
+        let patch = Felt::new(
+            made::rect((mid, cy), (wide / 2.0 + pad, half), scale),
+            radius::PILL,
+            look::alpha(ui.ground, 0.88),
+        )
+        .height(0.5)
+        .stitch(color([ink[0], ink[1], ink[2], 0.75]));
+        out.push(made::instance(&patch.piece().faded(alpha), scale));
         let ny = cy + name_dy - self.cap_middle(Face::SHOUT, named) + COVER_PAD as f32;
         self.text(
             out,

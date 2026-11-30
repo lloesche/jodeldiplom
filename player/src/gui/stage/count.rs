@@ -9,8 +9,11 @@
 
 use super::super::big_text::{BigText, Face};
 use super::gpu::Instance;
-use super::palette::rgba;
-use super::shapes::made::{self, Made};
+use super::palette::{color, rgba};
+use super::shapes::made;
+use crate::gui::look::{self, radius};
+use crate::gui::widgets::plate::Felt;
+
 use super::{Lane, Stage};
 use crate::theme::Theme;
 use crate::view::karaoke::KaraokePicture;
@@ -90,18 +93,15 @@ impl Stage {
         let wide = shout.measure_from(&c.text, c.base, c.px);
         let middle = (c.at.0 + wide / 2.0, c.at.1 + (ink_top + ink_bottom) / 2.0);
         let r = (ink_bottom - ink_top).max(wide) * 0.72;
-        out.push(
-            Made {
-                c: middle,
-                half: (r, r),
-                radius: r,
-                fill: made::rgba(theme.ui.panel, 0.92 * c.alpha),
-                edge: [accent[0], accent[1], accent[2], 0.7 * c.alpha],
-                stand: 0.6,
-                unit: made::unit(area.3),
-            }
-            .felt(),
-        );
+        let scale = made::unit(area.3);
+        let patch = Felt::new(
+            made::rect(middle, (r, r), scale),
+            radius::PILL,
+            look::alpha(theme.ui.panel, 0.92),
+        )
+        .height(0.6)
+        .stitch(look::alpha(color(rgba(theme.accent(), 1.0)), 0.7));
+        out.push(made::instance(&patch.piece().faded(c.alpha), scale));
         let number = (Face::SHOUT, c.text.as_str());
         let split = f32::INFINITY;
         self.set_text(out, number, (c.base, c.px), c.at, split, (accent, accent));

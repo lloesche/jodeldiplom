@@ -60,6 +60,13 @@ Work agreed on but not started, roughly in the order it was raised.
   only 22 shapes, so look at the leaves' backdrop shader and the wreath
   trim in the per-pass table (`frame_cost --theme fall`).
 
+## Looks
+
+- **Embroidered titles and lyric pills** (2026-11-29, from the felt-and-
+  clay research; the menus and the stage's own pieces are felt and clay
+  since 2026-11-30): embroidered text only as whole words baked once
+  (32 px and up), never per glyph; the lyrics stay plain, on a soft felt
+  pill where they lie over a busy picture.
 ## Faster inference on Apple's GPUs (jodel-gpu)
 
 Measured on the owner's M4 Max (Metal, the f32 path), 2026-11-28:

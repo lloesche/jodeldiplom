@@ -2,7 +2,9 @@
 // distance, its outline's arc length, a hand-shaped wobble round it, the
 // body's profile (a bevel, or clay's thick rolled edge), a thumb's dent, a
 // running stitch along its edge, the light on a slope and the light a lit
-// bead gives off. Held to their
+// bead gives off; a piece's body, felt's fuzzy edge, the shade cast, the
+// glow, the warm light's colour and the encoding into sRGB: everything of
+// the material but the swatches' reads (`surface.wgsl`). Held to their
 // processor's twins (`plate::shape`) by the shader checks.
 
 // How far `p` (from the middle) is outside a box of half size `half`
@@ -165,4 +167,76 @@ fn lamp(lit: vec3<f32>, albedo: vec3<f32>, emit: f32, dome: f32) -> vec3<f32> {
     let e = clamp(emit, 0.0, 1.0);
     let through = albedo * (0.75 + 0.6 * clamp(dome, 0.0, 1.0));
     return mix(lit, through, e);
+}
+
+// A piece's body at `rel` (from its middle; half size `half`, corners
+// `r`, `scale` pixels a point): how far outside its outline (wobbling by
+// `hand.x` where hand-made), how high it stands there without its swatch
+// (`height` at its top: felt's soft bevel, clay's rolled edge `hand.y`
+// wide, a thumb's dent `hand.z` deep; sunk under 0, a shallow bevel), and
+// the wobble.
+fn plate_body(rel: vec2<f32>, half: vec2<f32>, r: f32, seed: u32, hand: vec4<f32>, height: f32, felt: bool, scale: f32) -> vec3<f32> {
+    var wob = 0.0;
+    if hand.x > 0.0 {
+        wob = wobble(rel / max(half, vec2<f32>(1.0)), seed, hand.x);
+    }
+    let d = round_box(rel, half, r) + wob;
+    var bevel = 5.0 * scale;
+    if !felt {
+        bevel = min(min(half.x, half.y) * 0.95, 14.0 * scale);
+    }
+    if height < 0.0 {
+        bevel = min(min(half.x, half.y), 4.0 * scale);
+    }
+    var h = height * profile(-d, bevel, hand.y);
+    if hand.z > 0.0 {
+        h = h - hand.z * dent(rel, half, h4(vec2<i32>(i32(seed), 11), 2u), scale);
+    }
+    return vec3<f32>(d, h, wob);
+}
+
+// Felt's fuzzy edge at `d` outside its outline, its fibres `fibre_h` high
+// there (0 to 1) and `fibre` of them standing: how much the felt covers,
+// and how much of a stray fibre lies just outside it.
+fn plate_fuzzy(d: f32, fibre_h: f32, fibre: f32, fuzz: f32, scale: f32) -> vec2<f32> {
+    let dd = d - (fibre_h - 0.45) * 1.6 * scale * fuzz;
+    let cover = clamp(0.5 - dd, 0.0, 1.0);
+    let reach = max(2.2 * scale * fuzz, 1e-3);
+    let stray = fibre * (1.0 - smoothstep(0.0, reach, d)) * step(0.0, dd) * 0.85 * fuzz;
+    return vec2<f32>(cover, stray);
+}
+
+// The shade a piece casts at `rel` (its half size `half`, corners `r`):
+// soft, `blur` wide and `drop` down, and tight at its foot as it stands
+// `lift` high; how dark (before how much of the piece shows), `dark` at
+// most.
+fn plate_cast(rel: vec2<f32>, half: vec2<f32>, r: f32, blur: f32, drop: f32, lift: f32, dark: f32, scale: f32) -> f32 {
+    let b = max(blur, 0.5);
+    let off = vec2<f32>(0.0, drop);
+    let soft = 1.0 - smoothstep(-b, b, round_box(rel - off, half, r));
+    let d2 = round_box(rel - off * 0.25, half, r);
+    let tight = (1.0 - smoothstep(-0.5 * scale, 2.0 * scale, d2)) * clamp(max(lift, 0.0) / (2.0 * scale), 0.0, 1.0);
+    return clamp(soft * dark + tight * 0.35 * min(dark * 2.0, 1.0), 0.0, 0.9);
+}
+
+// How much of a glow lies at `d` outside a piece that covers `cover` there.
+fn plate_glowing(d: f32, cover: f32, scale: f32) -> f32 {
+    return (1.0 - smoothstep(0.0, 10.0 * scale, max(d, 0.0))) * (1.0 - cover) * 0.6;
+}
+
+// A surface of `albedo` facing `n` in the warm light from the upper left:
+// matte (`spec`, `shin`), its fibres or prints catching it at a slant
+// (`sheen`).
+fn plate_shine(albedo: vec3<f32>, n: vec3<f32>, spec: f32, shin: f32, sheen: f32) -> vec3<f32> {
+    let lit = light(n, spec, shin);
+    let warm = vec3<f32>(1.0, 0.95, 0.86);
+    let rim = sheen * (1.0 - n.z) * 0.6;
+    return albedo * lit.x * warm + vec3<f32>(lit.y) * warm + albedo * rim;
+}
+
+// Linear light as sRGB.
+fn plate_encode(c: vec3<f32>) -> vec3<f32> {
+    let lo = c * 12.92;
+    let hi = 1.055 * pow(max(c, vec3<f32>(1e-6)), vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(hi, lo, c <= vec3<f32>(0.0031308));
 }

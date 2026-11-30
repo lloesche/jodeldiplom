@@ -153,17 +153,13 @@ fn chip_of<'a>(chip: &Seg) -> Element<'a, Message> {
         .size(size::LABEL)
         .font(look::font::numbers())
         .color(tone);
-    widgets::plated(words, move |b, _| {
-        vec![
-            widgets::plate::Felt::new(b, radius::PILL, look::alpha(look::ground(), 0.9))
-                .height(0.5)
-                .stitch(look::alpha(tone, 0.55))
-                .piece(),
-        ]
-    })
-    .center_y(look::height::CHIP)
-    .padding(Padding::from([0.0, space::M]))
-    .into()
+    let patch = widgets::plate::Felt::cut(radius::PILL, look::alpha(look::ground(), 0.9))
+        .height(0.5)
+        .stitch(look::alpha(tone, 0.55));
+    widgets::plated(words, patch)
+        .center_y(look::height::CHIP)
+        .padding(Padding::from([0.0, space::M]))
+        .into()
 }
 
 /// The tempo line, its `♩` lit with the beat (in the accent on a bar's

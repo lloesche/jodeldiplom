@@ -14,8 +14,9 @@
 //! backdrop ([`super::backdrop::theme_shader`]) and the backdrop's smooth
 //! read of a texture (a cubic B-spline of its texels,
 //! [`super::backdrop::look`]), the menus' plates (their outline, stitches,
-//! profile, light and a lit bead's glow, [`super::widgets::plate::shape`]),
-//! the stage's own felt and clay ([`crate::gui::stage::shapes::made`]),
+//! profile, light, a lit bead's glow and the material's maths, in the
+//! menus' shader and the stage's felt and clay's alike,
+//! [`super::widgets::plate::shape`]),
 //! each worked out by the shader's own functions in a
 //! compute pass over the shader as the window composes it, at sample points,
 //! against the processor's; and every pipeline the stage, its light and the
@@ -34,18 +35,20 @@ use jodel_testkit::gpu::{gpu, near, run, run_reading};
 /// without a fault.
 #[test]
 fn every_group_compiles() {
-    let Some((device, _queue)) = gpu() else {
+    let Some((device, queue)) = gpu() else {
         return;
     };
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let swatches = super::widgets::plate::gpu::Swatches::new(&device, &queue);
     for (format, blend) in [
         (wgpu::TextureFormat::Bgra8Unorm, Blend::Over),
         (super::bloom::LIGHT, Blend::Add),
     ] {
-        let _stage = StagePass::with(&device, (format, blend), &Group::all());
+        let _stage = StagePass::with(&device, &swatches, (format, blend), &Group::all());
         let _bursts = particles::ParticlePass::new(&device, format, blend);
     }
-    let _light = StagePass::with(&device, (super::bloom::LIGHT, Blend::Add), &Group::light());
+    let light = (super::bloom::LIGHT, Blend::Add);
+    let _light = StagePass::with(&device, &swatches, light, &Group::light());
     let fault = pollster::block_on(scope.pop());
     assert!(fault.is_none(), "{fault:?}");
     assert!(Group::all().len() > 5 + 3, "the effects' groups too");
@@ -927,21 +930,38 @@ fn the_backdrop_s_smooth_read_is_a_b_spline_of_its_texels() {
     }
 }
 
-/// The plates' shapes at points round and across a pill and a soft
-/// square, at scale 1 and 2: the shader's `round_box`, `perimeter`,
-/// `wobble`, `profile`, `dent`, `stitch`, `light` and `lamp` as the processor's
-/// ([`super::widgets::plate::shape`]); and the plates' pipeline made
-/// without a fault.
+/// The plates' material maths at points round and across a pill and a
+/// soft square, felt and clay, raised and sunk, at scale 1 and 2: the
+/// shader's `round_box`, `perimeter`, `wobble`, `profile`, `dent`,
+/// `stitch`, `light`, `lamp`, `plate_body`, `plate_fuzzy`, `plate_cast`,
+/// `plate_glowing`, `plate_shine` and `plate_encode` as the processor's
+/// ([`super::widgets::plate::shape`]), in the menus' plates' shader and in
+/// the stage's felt and clay's alike (both read the one material,
+/// `surface.wgsl`); and both pipelines made without a fault.
 #[test]
-fn the_plates_shapes_are_their_reference() {
-    use super::widgets::plate::{gpu as plates, shape};
+fn the_plates_material_is_its_reference_in_both_pipelines() {
+    use super::widgets::plate::gpu as plates;
     let Some(gpu) = gpu() else {
         return;
     };
     let scope = gpu.0.push_error_scope(wgpu::ErrorFilter::Validation);
     let _made = plates::Pipeline::made(&gpu.0, &gpu.1, wgpu::TextureFormat::Bgra8UnormSrgb);
+    let swatches = plates::Swatches::new(&gpu.0, &gpu.1);
+    let target = (wgpu::TextureFormat::Bgra8Unorm, Blend::Over);
+    let _stage = StagePass::with(&gpu.0, &swatches, target, &[Group::Made]);
     let fault = pollster::block_on(scope.pop());
     assert!(fault.is_none(), "{fault:?}");
+    let samples = plate_samples();
+    let stage = crate::gui::stage::gpu::shader(Group::Made);
+    for (name, source) in [("plates", plates::source()), ("stage", stage)] {
+        check_plate_maths(&gpu, name, &source, &samples);
+    }
+}
+
+/// The samples the plates' maths are checked at: a point, a half size;
+/// the corners, the wobble, the seed, the scale; the rolled edge, the
+/// dent, the height, felt (1) or clay (0).
+fn plate_samples() -> Vec<[[f32; 4]; 3]> {
     let mut samples = Vec::new();
     for k in 0..300 {
         let f = k as f32;
@@ -955,9 +975,21 @@ fn the_plates_shapes_are_their_reference() {
             ((f * 0.377).fract() * 2.4 - 1.2) * half[0],
             ((f * 0.613).fract() * 2.4 - 1.2) * half[1],
         ];
+        let felt = k % 5 < 2;
+        let height = match k % 7 {
+            0 => -2.8 * scale,
+            _ if felt => 4.0 * scale,
+            _ => 7.0 * scale,
+        };
+        let (roll, dent) = if felt {
+            (0.0, 0.0)
+        } else {
+            (6.5 * scale, if k % 4 == 0 { 2.3 * scale } else { 0.0 })
+        };
         samples.push([
             [p[0], p[1], half[0], half[1]],
             [r, (f * 0.29).fract() * 2.0 * scale, (k % 97) as f32, scale],
+            [roll, dent, height, f32::from(felt)],
         ]);
     }
     // Where atan2 is undefined: a piece's very middle (its wobble) and the
@@ -976,31 +1008,64 @@ fn the_plates_shapes_are_their_reference() {
             [-a[0], a[1]],
             [-a[0], -a[1]],
         ] {
-            samples.push([[p[0], p[1], half[0], half[1]], [r, 1.5 * scale, 7.0, scale]]);
+            samples.push([
+                [p[0], p[1], half[0], half[1]],
+                [r, 1.5 * scale, 7.0, scale],
+                [6.5 * scale, 0.0, 7.0 * scale, 0.0],
+            ]);
         }
     }
+    samples
+}
+
+/// The plates' maths in `source` (`name`'s shader) at `samples`, as the
+/// processor's.
+fn check_plate_maths(
+    gpu: &(wgpu::Device, wgpu::Queue),
+    name: &str,
+    source: &str,
+    samples: &[[[f32; 4]; 3]],
+) {
+    use super::widgets::plate::shape;
     let ins: Vec<[f32; 4]> = samples.iter().flatten().copied().collect();
     let body = "
-    let a = ins[i * 2u];
-    let b = ins[i * 2u + 1u];
+    let a = ins[i * 3u];
+    let b = ins[i * 3u + 1u];
+    let c = ins[i * 3u + 2u];
     let seed = u32(b.z);
     let d = round_box(a.xy, a.zw, b.x);
     let per = perimeter(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0));
     let wob = wobble(a.xy / a.zw, seed, b.y);
-    outs[i * 5u] = vec4<f32>(d, per.x, per.y, wob);
-    outs[i * 5u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), 0.0);
-    outs[i * 5u + 2u] = stitch(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0), wob, b.w);
-    outs[i * 5u + 3u] = vec4<f32>(light(normalize(vec3<f32>(a.x * 0.01, a.y * 0.01, 1.0)), 0.035, 5.0), 0.0, 0.0);
+    outs[i * 9u] = vec4<f32>(d, per.x, per.y, wob);
+    outs[i * 9u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), 0.0);
+    outs[i * 9u + 2u] = stitch(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0), wob, b.w);
+    let n = normalize(vec3<f32>(a.x * 0.01, a.y * 0.01, 1.0));
+    outs[i * 9u + 3u] = vec4<f32>(light(n, 0.035, 5.0), 0.0, 0.0);
     let emit = fract(b.y * 0.37) * 1.2 - 0.1;
-    outs[i * 5u + 4u] = vec4<f32>(lamp(vec3<f32>(0.3, fract(d * 0.01), 0.7), vec3<f32>(0.9, 0.5, fract(wob)), emit, -d * 0.05), 0.0);";
-    let outs = run(&gpu, plates::shape(), body, &ins, (samples.len(), 5));
+    outs[i * 9u + 4u] = vec4<f32>(lamp(vec3<f32>(0.3, fract(d * 0.01), 0.7), vec3<f32>(0.9, 0.5, fract(wob)), emit, -d * 0.05), 0.0);
+    let hand = vec4<f32>(b.y, c.x, c.y, 4.0 * b.w);
+    outs[i * 9u + 5u] = vec4<f32>(plate_body(a.xy, a.zw, b.x, seed, hand, c.z, c.w > 0.5, b.w), 0.0);
+    let fz = plate_fuzzy(d, fract(d * 0.13), fract(d * 0.29), 0.2 + fract(b.y), b.w);
+    let shade = plate_cast(a.xy, a.zw, b.x, 5.0 * b.w * fract(b.y), 3.5 * b.w, c.z, 0.5, b.w);
+    outs[i * 9u + 6u] = vec4<f32>(fz, shade, plate_glowing(d, clamp(0.5 - d, 0.0, 1.0), b.w));
+    outs[i * 9u + 7u] = vec4<f32>(plate_shine(vec3<f32>(0.3, fract(d * 0.01), 0.8), n, 0.035, 5.0, 0.3), 0.0);
+    outs[i * 9u + 8u] = vec4<f32>(plate_encode(vec3<f32>(fract(d * 0.01), 0.002, 0.5)), 0.0);";
+    let outs = run(gpu, source, body, &ins, (samples.len(), 9));
     let mut stitched = 0;
-    for (k, [a, b]) in samples.iter().enumerate() {
-        let what = format!("sample {k}: {a:?} {b:?}");
+    for (k, [a, b, c]) in samples.iter().enumerate() {
+        let what = format!("{name}, sample {k}: {a:?} {b:?} {c:?}");
         let (p, half, r, scale) = ([a[0], a[1]], [a[2], a[3]], b[0], b[3]);
         let seed = b[2] as u32;
-        let g = &outs[k * 5..k * 5 + 5];
+        let g = &outs[k * 9..k * 9 + 9];
         assert!(g.iter().flatten().all(|v| v.is_finite()), "{what}: {g:?}");
+        let near_all = |got: &[f32; 4], want: &[f32], tol: (f32, f32), part: &str| {
+            for (i, w) in want.iter().enumerate() {
+                assert!(
+                    near(got[i], *w, tol.0, tol.1),
+                    "{what}: {part} {got:?} {want:?}"
+                );
+            }
+        };
         let d = shape::round_box(p, half, r);
         let inner = (
             [half[0] - 4.0 * scale, half[1] - 4.0 * scale],
@@ -1008,137 +1073,53 @@ fn the_plates_shapes_are_their_reference() {
         );
         let per = shape::perimeter(p, inner.0, inner.1);
         let wob = shape::wobble([p[0] / half[0], p[1] / half[1]], seed, b[1]);
-        let want = [d, per[0], per[1], wob];
-        for c in 0..4 {
-            assert!(
-                near(g[0][c], want[c], 2e-3, 2e-4),
-                "{what}: {:?} {want:?}",
-                g[0]
-            );
-        }
-        let want = [
+        near_all(&g[0], &[d, per[0], per[1], wob], (2e-3, 2e-4), "shape");
+        let profiles = [
             shape::profile(-d, 5.0 * scale, 0.0),
             shape::profile(-d, 0.0, 6.0 * scale),
             shape::dent(p, half, shape::h4([seed as i32, 11], 2), scale),
         ];
-        for c in 0..3 {
-            assert!(
-                near(g[1][c], want[c], 2e-3, 1e-3),
-                "{what}: {:?} {want:?}",
-                g[1]
-            );
-        }
-        let want = shape::stitch(p, inner.0, inner.1, wob, scale);
-        for c in 0..4 {
-            assert!(
-                near(g[2][c], want[c], 5e-3, 2e-3),
-                "{what}: {:?} {want:?}",
-                g[2]
-            );
-        }
-        stitched += usize::from(want[0] > 0.5);
+        near_all(&g[1], &profiles, (2e-3, 1e-3), "profile");
+        let st = shape::stitch(p, inner.0, inner.1, wob, scale);
+        near_all(&g[2], &st, (5e-3, 2e-3), "stitch");
+        stitched += usize::from(st[0] > 0.5);
         let n = {
             let v = [p[0] * 0.01, p[1] * 0.01, 1.0];
             let l = (v[0] * v[0] + v[1] * v[1] + 1.0f32).sqrt();
             v.map(|c| c / l)
         };
-        let want = shape::light(n, 0.035, 5.0);
-        for c in 0..2 {
-            assert!(
-                near(g[3][c], want[c], 1e-4, 1e-4),
-                "{what}: {:?} {want:?}",
-                g[3]
-            );
-        }
+        near_all(&g[3], &shape::light(n, 0.035, 5.0), (1e-4, 1e-4), "light");
         let emit = (b[1] * 0.37).fract() * 1.2 - 0.1;
-        let want = shape::lamp(
+        let lamp = shape::lamp(
             [0.3, (d * 0.01).rem_euclid(1.0), 0.7],
             [0.9, 0.5, wob.rem_euclid(1.0)],
             emit,
             -d * 0.05,
         );
-        for c in 0..3 {
-            assert!(
-                near(g[4][c], want[c], 1e-3, 1e-3),
-                "{what}: lamp {:?} {want:?}",
-                g[4]
-            );
-        }
-    }
-    assert!(stitched > 3, "{stitched} samples on a stitch");
-}
-
-/// The stage's pieces of felt and clay ([`crate::gui::stage::shapes::made`])
-/// at points round and across a pill and a disc, felt and clay, at 1 and 2
-/// pixels a point: the stage shader's `made_body` (how far outside its
-/// hand-made outline, how high) as the processor's [`made::body`]; the
-/// stage's pipeline for them made without a fault.
-#[test]
-fn the_stage_s_felt_and_clay_are_their_reference() {
-    use crate::gui::stage::shapes::made;
-    let Some(gpu) = gpu() else {
-        return;
-    };
-    let scope = gpu.0.push_error_scope(wgpu::ErrorFilter::Validation);
-    let _made = StagePass::with(
-        &gpu.0,
-        (wgpu::TextureFormat::Bgra8Unorm, Blend::Over),
-        &[Group::Made],
-    );
-    let fault = pollster::block_on(scope.pop());
-    assert!(fault.is_none(), "{fault:?}");
-    let mut samples = Vec::new();
-    for k in 0..240 {
-        let f = k as f32;
-        let scale = if k % 2 == 0 { 1.0 } else { 2.0 };
-        let felt = k % 3 == 0;
-        let (half, r) = if k % 5 == 0 {
-            ([30.0 * scale, 30.0 * scale], 30.0 * scale)
-        } else {
-            ([90.0 * scale, 26.0 * scale], 26.0 * scale)
-        };
-        let p = [
-            ((f * 0.377).fract() * 2.4 - 1.2) * half[0],
-            ((f * 0.613).fract() * 2.4 - 1.2) * half[1],
-        ];
-        let hand = [
-            (f * 0.29).fract() * 1.6 * scale,
-            if felt { 0.0 } else { 6.5 * scale },
-            if k % 4 == 0 { 2.3 * scale } else { 0.0 },
-            4.0 * scale,
-        ];
-        let height = if felt { 4.0 } else { 7.0 } * scale;
-        samples.push([
-            [p[0], p[1], half[0], half[1]],
-            [r, (k % 89) as f32, height, scale],
-            hand,
-            [f32::from(felt), 0.0, 0.0, 0.0],
-        ]);
-    }
-    let ins: Vec<[f32; 4]> = samples.iter().flatten().copied().collect();
-    let body = "
-    let a = ins[i * 4u];
-    let b = ins[i * 4u + 1u];
-    let hand = ins[i * 4u + 2u];
-    let felt = ins[i * 4u + 3u].x > 0.5;
-    outs[i] = vec4<f32>(made_body(a.xy, a.zw, b.x, u32(b.y), hand, b.z, felt, b.w), 0.0, 0.0);";
-    let source = crate::gui::stage::gpu::shader(Group::Made);
-    let outs = run(&gpu, &source, body, &ins, (samples.len(), 1));
-    for (k, [a, b, hand, m]) in samples.iter().enumerate() {
-        let g = outs[k];
-        let want = made::body(
-            [a[0], a[1]],
-            [a[2], a[3]],
-            b[0],
-            b[1] as u32,
-            *hand,
-            b[2],
-            m[0] > 0.5,
-            b[3],
+        near_all(&g[4], &lamp, (1e-3, 1e-3), "lamp");
+        let hand = [b[1], c[0], c[1], 4.0 * scale];
+        let body = shape::body(p, half, r, seed, hand, c[2], c[3] > 0.5, scale);
+        near_all(&g[5], &body, (3e-3, 2e-3), "body");
+        let fuzzy = shape::fuzzy(
+            d,
+            (d * 0.13).rem_euclid(1.0),
+            (d * 0.29).rem_euclid(1.0),
+            0.2 + b[1].rem_euclid(1.0),
+            scale,
         );
-        let what = format!("sample {k}: {a:?} {b:?} {hand:?} {m:?}");
-        assert!(g.iter().all(|v| v.is_finite()), "{what}: {g:?}");
-        assert!(near(g[0], want[0], 2e-3, 2e-4), "{what}: {g:?} {want:?}");
-        assert!(near(g[1], want[1], 3e-3, 2e-3), "{what}: {g:?} {want:?}");
+        let blur = 5.0 * scale * b[1].rem_euclid(1.0);
+        let cast = shape::cast(p, half, r, blur, 3.5 * scale, c[2], 0.5, scale);
+        let glow = shape::glowing(d, (0.5 - d).clamp(0.0, 1.0), scale);
+        near_all(
+            &g[6],
+            &[fuzzy[0], fuzzy[1], cast, glow],
+            (3e-3, 2e-3),
+            "felt, shade, glow",
+        );
+        let shine = shape::shine([0.3, (d * 0.01).rem_euclid(1.0), 0.8], n, 0.035, 5.0, 0.3);
+        near_all(&g[7], &shine, (1e-3, 1e-3), "shine");
+        let encoded = shape::encode([(d * 0.01).rem_euclid(1.0), 0.002, 0.5]);
+        near_all(&g[8], &encoded, (1e-3, 1e-3), "encode");
     }
+    assert!(stitched > 3, "{name}: {stitched} samples on a stitch");
 }

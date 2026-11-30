@@ -4,7 +4,7 @@
 use iced::widget::space;
 use iced::{Color, Element, Fill};
 
-use super::felt::plated;
+use super::felt::{pieces, plated};
 use super::plate;
 use crate::gui::look::height;
 
@@ -13,9 +13,8 @@ use crate::gui::look::height;
 /// whole).
 pub fn progress<'a, Message: 'a>(share: f64, tone: Color) -> Element<'a, Message> {
     let share = share.clamp(0.0, 1.0) as f32;
-    plated(space().width(Fill).height(height::BAR), move |bounds, _| {
-        plate::groove(bounds, share, tone)
-    })
-    .width(Fill)
-    .into()
+    let level = pieces(move |bounds, _| plate::groove(bounds, share, tone));
+    plated(space().width(Fill).height(height::BAR), level)
+        .width(Fill)
+        .into()
 }

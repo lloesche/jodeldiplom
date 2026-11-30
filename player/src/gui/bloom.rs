@@ -429,10 +429,14 @@ pub struct Light {
 }
 
 impl Light {
-    /// For frames of `format`.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Light {
+    /// For frames of `format`, the stage's `swatches` bound with its shapes.
+    pub fn new(
+        device: &wgpu::Device,
+        swatches: &crate::gui::widgets::plate::gpu::Swatches,
+        format: wgpu::TextureFormat,
+    ) -> Light {
         Light {
-            shapes: StagePass::with(device, (LIGHT, Blend::Add), &Group::light()),
+            shapes: StagePass::with(device, swatches, (LIGHT, Blend::Add), &Group::light()),
             bursts: super::particles::ParticlePass::new(device, LIGHT, Blend::Add),
             bloom: Bloom::new(device, format),
             lit: false,

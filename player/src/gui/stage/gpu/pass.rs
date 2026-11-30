@@ -81,12 +81,9 @@ pub struct StagePass {
     /// and the bake's generation the bind group reads.
     bake: Option<Bake>,
     bound: u64,
-    /// The felt's and the clay's swatches (a texel of nothing each until
-    /// the first frame sends them: [`StagePass::set`]), whether they are
-    /// sent, and their sampler.
-    swatches: [wgpu::TextureView; 2],
-    sent: bool,
-    tiled: wgpu::Sampler,
+    /// The felt's and the clay's swatches and their sampler (the stage's
+    /// pieces of felt and clay, [`Group::Made`]).
+    swatches: plates::Swatches,
 }
 
 /// A texture of the atlas's format, `side` square, and its view.
@@ -123,14 +120,20 @@ impl StagePass {
     /// For frames of `format`, its shapes going on as `blend` says: the
     /// pipelines of the groups the tiers' rows use made now
     /// ([`Group::used`]), any other the first time one is drawn.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, blend: Blend) -> StagePass {
-        StagePass::with(device, (format, blend), &Group::used())
+    pub fn new(
+        device: &wgpu::Device,
+        swatches: &plates::Swatches,
+        format: wgpu::TextureFormat,
+        blend: Blend,
+    ) -> StagePass {
+        StagePass::with(device, swatches, (format, blend), &Group::used())
     }
 
     /// As [`StagePass::new`], with the pipelines of `groups` made now (the
     /// light's: [`Group::light`]).
     pub fn with(
         device: &wgpu::Device,
+        swatches: &plates::Swatches,
         (format, blend): (wgpu::TextureFormat, Blend),
         groups: &[Group],
     ) -> StagePass {
@@ -233,8 +236,7 @@ impl StagePass {
         let music = uniform("jodeldiplom stage music", MUSIC_BYTES);
         let theme = uniform("jodeldiplom stage theme", THEME_BYTES);
         let bake = (groups.contains(&Group::Paper)).then(|| Bake::new(device, &pipeline_layout));
-        let swatches = [plates::no_swatch(device), plates::no_swatch(device)];
-        let tiled = plates::tiled(device);
+        let swatches = swatches.clone();
         let reads = Reads {
             layout: &layout,
             looks: &looks,
@@ -244,7 +246,6 @@ impl StagePass {
             atlas: &atlas_view,
             paths: &paths,
             swatches: &swatches,
-            tiled: &tiled,
         };
         let bind = reads.bind(device, &uniforms, None);
         let bound = bake.as_ref().map_or(0, Bake::generation);
@@ -268,8 +269,6 @@ impl StagePass {
             bake,
             bound,
             swatches,
-            sent: false,
-            tiled,
         }
     }
 
@@ -292,10 +291,7 @@ impl StagePass {
             return;
         };
         let mut grown = false;
-        if !self.sent {
-            self.swatches = plates::swatches(device, queue);
-            (self.sent, grown) = (true, true);
-        }
+
         if self.atlas.is_none() && !feed.uploads.is_empty() {
             let (atlas, view) = atlas_texture(device, ATLAS);
             (self.atlas, self.atlas_view, grown) = (Some(atlas), view, true);
@@ -330,7 +326,6 @@ impl StagePass {
             atlas: &self.atlas_view,
             paths: &self.paths,
             swatches: &self.swatches,
-            tiled: &self.tiled,
         };
         let baked = (self.bake.as_mut())
             .and_then(|bake| bake.frame((device, queue), (feed.instances, &screen, size), &reads));
@@ -423,7 +418,6 @@ impl StagePass {
             atlas: &self.atlas_view,
             paths: &self.paths,
             swatches: &self.swatches,
-            tiled: &self.tiled,
         };
         let baked = self.bake.as_ref().and_then(Bake::view);
         self.bind = reads.bind(device, &self.uniforms, baked);
@@ -472,8 +466,7 @@ pub(super) struct Reads<'a> {
     sampler: &'a wgpu::Sampler,
     atlas: &'a wgpu::TextureView,
     paths: &'a wgpu::Buffer,
-    swatches: &'a [wgpu::TextureView; 2],
-    tiled: &'a wgpu::Sampler,
+    swatches: &'a plates::Swatches,
 }
 
 impl Reads<'_> {
@@ -523,15 +516,15 @@ impl Reads<'_> {
                 },
                 wgpu::BindGroupEntry {
                     binding: 8,
-                    resource: wgpu::BindingResource::TextureView(&self.swatches[0]),
+                    resource: wgpu::BindingResource::TextureView(&self.swatches.felt),
                 },
                 wgpu::BindGroupEntry {
                     binding: 9,
-                    resource: wgpu::BindingResource::TextureView(&self.swatches[1]),
+                    resource: wgpu::BindingResource::TextureView(&self.swatches.clay),
                 },
                 wgpu::BindGroupEntry {
                     binding: 10,
-                    resource: wgpu::BindingResource::Sampler(self.tiled),
+                    resource: wgpu::BindingResource::Sampler(&self.swatches.tiled),
                 },
             ],
         })

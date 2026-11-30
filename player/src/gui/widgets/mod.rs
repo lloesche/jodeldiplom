@@ -39,7 +39,7 @@ pub mod wave;
 pub use area::area;
 pub use button::{chip, ghost, primary, round, secondary};
 pub use envelope::envelope;
-pub use felt::{bar, ground, plated};
+pub use felt::{bar, ground, pieces, plated};
 pub use field::{field, search_well, sunk};
 pub use hide::hide_pointer;
 pub use hints::hints;

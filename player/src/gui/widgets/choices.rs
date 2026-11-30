@@ -11,7 +11,7 @@
 use iced::widget::{container, row, text, Column, Space};
 use iced::{Alignment, Color, Element, Padding, Widget as _};
 
-use super::felt::{plated, Felt};
+use super::felt::{pieces, plated, Felt};
 use super::plate::{self, Clay};
 use super::{badge, icon, item, led, Icon};
 use crate::gui::look::{self, radius, size, space, Tone};
@@ -37,38 +37,34 @@ pub fn opener<'a, Message: 'a>(
     ]
     .spacing(space::S)
     .align_y(Alignment::Center);
-    plated(value, |bounds, cursor| {
+    let chip = pieces(|bounds, cursor| {
         let over = if cursor.is_over(bounds) { 1.0 } else { 0.0 };
         vec![Clay::new(bounds, radius::CONTROL, look::clay())
             .height(0.75)
             .hover(over)
             .glow(look::glow(0.12 * over))
             .piece()]
-    })
-    .center_y(look::height::CHIP + 4.0)
-    .padding(Padding::from([0.0, space::M]))
-    .into()
+    });
+    plated(value, chip)
+        .center_y(look::height::CHIP + 4.0)
+        .padding(Padding::from([0.0, space::M]))
+        .into()
 }
 
 /// `content` (a list) floating over what is under it, as the command
 /// palette does: a card of raised felt, stitched round, standing high
 /// with a long shade under it.
 pub fn floating<'a, Message: 'a>(content: Element<'a, Message>) -> Felt<'a, Element<'a, Message>> {
-    plated(content, |bounds, _| vec![floating_card(bounds)]).padding(space::S)
+    plated(content, floating_card(1.0)).padding(space::S)
 }
 
-/// A card of raised felt over `bounds` floating over what is under it
-/// (the palette, a list opened over a screen): stitched round, its shade
-/// long and soft.
-pub fn floating_card(bounds: iced::Rectangle) -> plate::Piece {
-    let mut card = plate::Felt::new(bounds, radius::PANEL, look::raised())
-        .height(1.0)
+/// A card of raised felt floating over what is under it (the palette, a
+/// list opened over a screen, the sync's panel), `shown` (0 to 1) of the
+/// way in: stitched round, its shade long and soft.
+pub fn floating_card(shown: f32) -> plate::Felt {
+    plate::Felt::cut(radius::PANEL, look::raised())
         .stitch(look::stitch())
-        .piece();
-    card.shade = look::shade(0.7);
-    card.blur = 14.0;
-    card.drop = 8.0;
-    card
+        .floating(shown)
 }
 /// `list`'s entries set in `indent` points (and a little more), each
 /// sending what `on` makes of it when clicked, its widget's id `id` and

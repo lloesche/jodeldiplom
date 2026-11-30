@@ -81,13 +81,10 @@ pub fn segmented<'a, Message: Clone + 'a>(
     let row = segments
         .into_iter()
         .fold(Row::new().spacing(2.0), |row, s| row.push(s));
-    plated(row.align_y(Alignment::Center), |bounds, _| {
-        vec![Felt::new(bounds, radius::PILL, look::ground())
-            .height(-0.6)
-            .piece()]
-    })
-    .padding(3.0)
-    .into()
+    let groove = Felt::cut(radius::PILL, look::ground()).height(-0.6);
+    plated(row.align_y(Alignment::Center), groove)
+        .padding(3.0)
+        .into()
 }
 
 /// An item, as it is put together; it becomes a widget as an

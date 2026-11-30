@@ -56,18 +56,15 @@ fn header(screen: &Screen) -> Element<'static, Message> {
     } else {
         Icon::Note
     };
-    let mark = widgets::plated(
-        widgets::icon(icon).size(22.0).color(look::accent()),
-        |b, _| {
-            let fill = look::tint(look::accent(), look::panel(), 0.12);
-            vec![widgets::plate::Felt::new(b, radius::PANEL, fill)
-                .height(0.6)
-                .stitch(look::alpha(look::accent(), 0.6))
-                .piece()]
-        },
+    let patch = widgets::plate::Felt::cut(
+        radius::PANEL,
+        look::tint(look::accent(), look::panel(), 0.12),
     )
-    .center_x(44.0)
-    .center_y(44.0);
+    .height(0.6)
+    .stitch(look::alpha(look::accent(), 0.6));
+    let mark = widgets::plated(widgets::icon(icon).size(22.0).color(look::accent()), patch)
+        .center_x(44.0)
+        .center_y(44.0);
     let titles = column![
         text("Jodeldiplom")
             .size(size::LABEL)

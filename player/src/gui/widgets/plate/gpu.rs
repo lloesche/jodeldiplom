@@ -24,9 +24,21 @@ static FELT: &[u8] = include_bytes!("../../../../assets/felt.rg8");
 /// The clay's.
 static CLAY: &[u8] = include_bytes!("../../../../assets/clay.rg8");
 
-/// The shader: the shapes' maths, then the pipeline's entries.
+/// The shader: the shapes' maths, the material, then the pipeline's
+/// entries.
 pub fn source() -> String {
-    format!("{}\n{}", shape(), include_str!("plates.wgsl"))
+    format!(
+        "{}\n{}\n{}",
+        shape(),
+        surface(),
+        include_str!("plates.wgsl")
+    )
+}
+
+/// The material, over the shapes' maths, reading the pipeline's
+/// `felt_tex`, `clay_tex` and `tiled` (the stage's pieces read it too).
+pub fn surface() -> &'static str {
+    include_str!("surface.wgsl")
 }
 
 /// The shapes' maths alone (nothing bound): what the shader checks run.
@@ -131,29 +143,36 @@ fn instances(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
     })
 }
 
-/// The felt's and the clay's swatches on the GPU (the stage's pieces read
-/// them too: [`crate::gui::stage::shapes::made`]).
-pub fn swatches(device: &wgpu::Device, queue: &wgpu::Queue) -> [wgpu::TextureView; 2] {
-    [swatch(device, queue, FELT), swatch(device, queue, CLAY)]
+/// The felt's and the clay's swatches on the GPU and their sampler
+/// (repeating, filtered): sent once for a pipeline (the menus' plates'),
+/// once for the stage and its light ([`crate::gui::present::Painter`]).
+#[derive(Clone, Debug)]
+pub struct Swatches {
+    /// The felt's.
+    pub felt: wgpu::TextureView,
+    /// The clay's.
+    pub clay: wgpu::TextureView,
+    /// Their sampler.
+    pub tiled: wgpu::Sampler,
 }
 
-/// A swatch's stand-in until the swatches are sent: a texel of nothing.
-pub fn no_swatch(device: &wgpu::Device) -> wgpu::TextureView {
-    swatch_texture(device, 1).create_view(&wgpu::TextureViewDescriptor::default())
+impl Swatches {
+    /// Both swatches sent over by `queue`, and their sampler.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Swatches {
+        Swatches {
+            felt: swatch(device, queue, FELT),
+            clay: swatch(device, queue, CLAY),
+            tiled: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("jodeldiplom plates"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
 }
-
-/// The swatches' sampler: repeating, filtered.
-pub fn tiled(device: &wgpu::Device) -> wgpu::Sampler {
-    device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("jodeldiplom plates"),
-        address_mode_u: wgpu::AddressMode::Repeat,
-        address_mode_v: wgpu::AddressMode::Repeat,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
-    })
-}
-
 /// A swatch's texture, `side` square, empty.
 fn swatch_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
@@ -214,8 +233,7 @@ impl Pipeline {
                 },
             ],
         });
-        let sampler = tiled(device);
-        let [felt, clay] = swatches(device, queue);
+        let Swatches { felt, clay, tiled } = Swatches::new(device, queue);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("jodeldiplom plates"),
             layout: &layout,
@@ -230,7 +248,7 @@ impl Pipeline {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: wgpu::BindingResource::Sampler(&tiled),
                 },
             ],
         });

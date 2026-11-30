@@ -25,3 +25,14 @@ pub const ACTIVE: Rgb = [1.0, 0.86, 0.5];
 pub fn rgba(c: Rgb, a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
+
+/// A colour of the menus' dress (the theme's [`crate::theme::Ui`]) as the
+/// stage takes it, at `alpha` of itself.
+pub fn ui_rgba(c: iced::Color, alpha: f32) -> [f32; 4] {
+    [c.r, c.g, c.b, c.a * alpha]
+}
+
+/// One of the stage's colours as the menus' builders take it.
+pub fn color(c: [f32; 4]) -> iced::Color {
+    iced::Color::from_rgba(c[0], c[1], c[2], c[3])
+}

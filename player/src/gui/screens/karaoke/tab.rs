@@ -686,7 +686,7 @@ pub fn sync<'a>(panel: &Panel) -> Element<'a, Message> {
             buttons,
         ]
         .spacing(space::L),
-        |b, _| vec![widgets::choices::floating_card(b)],
+        widgets::choices::floating_card(1.0),
     )
     .padding(space::XL)
     .width(PANEL);

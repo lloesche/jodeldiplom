@@ -116,8 +116,12 @@ impl Painter {
         format: wgpu::TextureFormat,
     ) -> Painter {
         let (ground, ground_layout) = ground_pipeline(&device, format);
+        // The felt's and the clay's swatches, sent once for the stage and
+        // its light.
+        let swatches = crate::gui::widgets::plate::gpu::Swatches::new(&device, &queue);
         let stage = crate::gui::stage::gpu::StagePass::new(
             &device,
+            &swatches,
             format,
             crate::gui::stage::gpu::Blend::Over,
         );
@@ -126,7 +130,7 @@ impl Painter {
             format,
             crate::gui::stage::gpu::Blend::Over,
         );
-        let light = super::bloom::Light::new(&device, format);
+        let light = super::bloom::Light::new(&device, &swatches, format);
         // The backdrop made in linear light where the frame takes it so.
         let backdrop = super::backdrop::gpu::BackdropPass::new(&device, &queue, format.is_srgb());
         let looks = super::backdrop::song_look::LookPass::new(&device, format.is_srgb());

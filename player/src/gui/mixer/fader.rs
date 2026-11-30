@@ -35,7 +35,7 @@ use crate::core::desk::meter::{Meter, ZONES};
 use crate::core::desk::{taper, Channel, DeskAction};
 use crate::core::Action;
 use crate::gui::look::{self, radius, size};
-use crate::gui::widgets::plate::{self, Clay, Felt, Piece};
+use crate::gui::widgets::plate::{self, Axis, Clay, Felt, Piece};
 use crate::gui::window::Message;
 use crate::theme::Ui;
 
@@ -113,6 +113,7 @@ const BEAD_GAP: f32 = 2.0;
 fn well() -> Color {
     look::lit(look::ground(), -0.45)
 }
+
 /// Where things are across and down.
 struct Geo {
     top: f32,
@@ -264,12 +265,6 @@ impl Fader {
         }
     }
 
-    /// The LEDs a meter `h` points tall has: as many as stand [`PITCH`]
-    /// apart, one at least.
-    fn beads(h: f32) -> usize {
-        ((h + BEAD_GAP) / PITCH).floor().max(1.0) as usize
-    }
-
     /// The plates over `bounds` (in the window), the cap lifted where
     /// `hover`: the slot and its lit part, the meters' wells and their
     /// LEDs, the clip lamps, the cap.
@@ -282,17 +277,13 @@ impl Fader {
         let travel = g.bottom - g.top;
         if self.cap.is_some() {
             let slot = at((g.slot_x - SLOT / 2.0).round(), g.top, SLOT, travel);
-            out.push(plate::well(slot, radius::PILL, well()));
+            out.push(plate::well(radius::PILL, well()).at(slot).piece());
         }
         if let (Some(p), true) = (self.cap, self.selected) {
             let y = Self::y(&g, p).round();
             if y < g.bottom {
-                let lit = at(
-                    (g.slot_x - SLOT / 2.0).round() + 1.0,
-                    y,
-                    SLOT - 2.0,
-                    g.bottom - y,
-                );
+                let x = (g.slot_x - SLOT / 2.0).round() + 1.0;
+                let lit = at(x, y, SLOT - 2.0, g.bottom - y);
                 out.push(
                     Felt::new(lit, radius::PILL, look::accent())
                         .height(0.2)
@@ -300,24 +291,20 @@ impl Fader {
                 );
             }
         }
-        let n = Self::beads(travel);
-        let pitch = (travel + BEAD_GAP) / n as f32;
         for (k, (m, &x)) in self.meters.iter().zip(&g.meters).enumerate() {
             let hole = at(x - 2.0, g.top - 2.0, g.meter_w + 4.0, travel + 4.0);
-            out.push(plate::well(hole, 3.0, well()));
-            let lit = self.share(m.db) * n as f32;
-            let peak = (m.peak_db > m.db && m.peak_db != f32::NEG_INFINITY)
-                .then(|| (self.share(m.peak_db) * n as f32).ceil() as usize);
-            for i in 0..n {
-                let y = g.bottom - (i + 1) as f32 * pitch + BEAD_GAP;
-                let middle = (i as f32 + 0.5) / n as f32;
-                let tone = self.zone_at(middle);
-                let on = (lit - i as f32).clamp(0.0, 1.0);
-                let on = if peak == Some(i + 1) { on.max(1.0) } else { on };
-                let bead = at(x, y, g.meter_w, pitch - BEAD_GAP);
-                let salt = (k * 131 + i) as u32;
-                out.push(plate::led(bead, tone, on, salt));
-            }
+            out.push(plate::well(3.0, well()).at(hole).piece());
+            let peak =
+                (m.peak_db > m.db && m.peak_db != f32::NEG_INFINITY).then(|| self.share(m.peak_db));
+            out.extend(plate::led_run(
+                at(x, g.top, g.meter_w, travel),
+                Axis::Up,
+                (PITCH, BEAD_GAP),
+                (self.share(m.db), peak),
+                |share| self.zone_at(share),
+                k as u32,
+                true,
+            ));
             if self.wide {
                 let c = (x + g.meter_w / 2.0, g.top - LAMP_ROOM / 2.0 - 2.0);
                 let lamp = at(c.0 - 5.0, c.1 - 5.0, 10.0, 10.0);
@@ -325,20 +312,24 @@ impl Fader {
                 out.push(plate::led(lamp, look::FAIL, on, 7 + k as u32));
             }
         }
-        if let Some(r) = self.cap_rect(&g) {
-            let fill = if self.selected {
-                look::accent()
-            } else {
-                look::thumb()
-            };
-            let r = at(r.x.round(), r.y.round(), r.width, r.height);
-            out.push(
-                Clay::new(r, radius::CONTROL, fill)
-                    .hover(if hover { 1.0 } else { 0.0 })
-                    .piece(),
-            );
-        }
+        out.extend(self.cap(bounds, hover).map(|cap| cap.piece()));
         out
+    }
+
+    /// The cap as clay in `bounds` (the window's), lifted where `hover`:
+    /// pale, the accent's while selected.
+    fn cap(&self, bounds: Rectangle, hover: bool) -> Option<Clay> {
+        let r = self.cap_rect(&self.geo(bounds.size()))?;
+        let fill = if self.selected {
+            look::accent()
+        } else {
+            look::thumb()
+        };
+        let at = Rectangle::new(
+            Point::new(bounds.x + r.x.round(), bounds.y + r.y.round()),
+            r.size(),
+        );
+        Some(Clay::new(at, radius::CONTROL, fill).hover(if hover { 1.0 } else { 0.0 }))
     }
 
     /// The meters' zone colour at `share` of their height.
@@ -356,18 +347,7 @@ impl Fader {
     /// The line the cap is read by, pressed into it: where it is in
     /// `bounds` (the window's), lifted with the cap where `hover`.
     fn line(&self, bounds: Rectangle, hover: bool) -> Option<(Rectangle, Color)> {
-        let g = self.geo(bounds.size());
-        let r = self.cap_rect(&g)?;
-        let body = Clay::new(
-            Rectangle::new(
-                Point::new(bounds.x + r.x.round(), bounds.y + r.y.round()),
-                r.size(),
-            ),
-            radius::CONTROL,
-            look::thumb(),
-        )
-        .hover(if hover { 1.0 } else { 0.0 })
-        .body();
+        let body = self.cap(bounds, hover)?.body();
         let ink = if self.selected {
             look::accent_ink()
         } else {

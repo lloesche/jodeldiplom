@@ -43,16 +43,55 @@ pub fn bar<'a, W>(content: W) -> Felt<'a, W> {
     Felt::new(content, Sheet::Bar)
 }
 
-/// `content` on the pieces `pieces` makes of its bounds and the pointer,
+/// `content` on what `recipe` makes of its bounds (and the pointer),
 /// unpadded: what the content lies on, worked out as it is drawn (its
-/// colours read then, a selected row's inks too).
-pub fn plated<'a, W>(
-    content: W,
-    pieces: impl Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece> + 'a,
-) -> Felt<'a, W> {
+/// colours read then, a selected row's inks too). A recipe is a piece of
+/// felt or clay not yet laid anywhere ([`plate::Felt::cut`],
+/// [`plate::Clay::cut`]), or several pieces made by hand ([`pieces`]).
+pub fn plated<'a, W>(content: W, recipe: impl Recipe + 'a) -> Felt<'a, W> {
     Felt {
         inner: container(content),
-        under: Under::Pieces(Box::new(pieces)),
+        under: Under::Pieces(Box::new(recipe)),
+    }
+}
+
+/// What a plated widget's content lies on, made of its bounds and the
+/// pointer as it is drawn.
+pub trait Recipe {
+    /// The pieces over `bounds`, the pointer at `cursor`.
+    fn pieces(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<plate::Piece>;
+}
+
+impl Recipe for plate::Felt {
+    fn pieces(&self, bounds: Rectangle, _: mouse::Cursor) -> Vec<plate::Piece> {
+        vec![self.at(bounds).piece()]
+    }
+}
+
+impl Recipe for plate::Clay {
+    fn pieces(&self, bounds: Rectangle, _: mouse::Cursor) -> Vec<plate::Piece> {
+        vec![self.at(bounds).piece()]
+    }
+}
+
+/// Pieces made by hand from the bounds and the pointer ([`pieces`]).
+pub struct Pieces<F>(F);
+
+/// A recipe of several pieces, or of pieces that answer the pointer: what
+/// `make` makes of the bounds and the pointer.
+pub fn pieces<F>(make: F) -> Pieces<F>
+where
+    F: Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece>,
+{
+    Pieces(make)
+}
+
+impl<F> Recipe for Pieces<F>
+where
+    F: Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece>,
+{
+    fn pieces(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<plate::Piece> {
+        (self.0)(bounds, cursor)
     }
 }
 
@@ -61,7 +100,7 @@ enum Under<'a> {
     /// A sheet of felt.
     Sheet(Sheet),
     /// Pieces of its own, from its bounds and the pointer.
-    Pieces(Box<dyn Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece> + 'a>),
+    Pieces(Box<dyn Recipe + 'a>),
 }
 
 /// `content` (a widget, `W`) on felt, as it is put together; it becomes a
@@ -245,7 +284,9 @@ where
         let bounds = layout.bounds();
         match &self.under {
             Under::Sheet(sheet) => plate::draw(renderer, viewport, &[sheet.piece(bounds)]),
-            Under::Pieces(pieces) => plate::draw(renderer, viewport, &pieces(bounds, cursor)),
+            Under::Pieces(recipe) => {
+                plate::draw(renderer, viewport, &recipe.pieces(bounds, cursor));
+            }
         }
         plate::over(renderer, viewport, |renderer| {
             self.inner

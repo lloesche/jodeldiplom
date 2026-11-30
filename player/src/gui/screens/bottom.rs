@@ -56,9 +56,8 @@ pub fn view<'a>(
         .height(Fill)
         .align_y(Alignment::Center);
     // The bar's felt ends in its own fray: no rule between it and the
-    // spectrum, only the line's room.
-    let edge = Space::new().width(Fill).height(look::line::EDGE);
-    mouse_area(column![top, edge, band])
+    // spectrum, only the line's room between them.
+    mouse_area(column![top, band].spacing(look::line::EDGE))
         .on_scroll(Message::Wheel)
         .boxed()
 }

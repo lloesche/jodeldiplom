@@ -205,13 +205,8 @@ fn card<'a>(palette: &Palette, width: f32, shown: f32) -> Element<'a, Message> {
     .padding(Padding::from([0.0, space::L]))
     .center_y(KEYS)
     .width(Fill);
-    // Grouped by space, not rules: the rules' room kept.
-    let rule = || Space::new().width(Fill).height(look::line::EDGE);
-    widgets::plated(column![input, rule(), list, rule(), keys], move |b, _| {
-        let mut card = widgets::choices::floating_card(b);
-        card.shade = look::alpha(card.shade, card.shade.a * shown);
-        vec![card]
-    })
-    .width(width)
-    .into()
+    let parts = column![input, list, keys].spacing(look::line::EDGE);
+    widgets::plated(parts, widgets::choices::floating_card(shown))
+        .width(width)
+        .into()
 }

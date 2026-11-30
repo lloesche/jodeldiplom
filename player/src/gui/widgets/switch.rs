@@ -8,7 +8,7 @@
 use iced::widget::{container, space};
 use iced::{Alignment, Element, Length, Point, Rectangle, Size, Widget as _};
 
-use super::felt::plated;
+use super::felt::{pieces, plated};
 use super::plate::{self, Clay, Felt};
 use crate::gui::look::{self, radius};
 use crate::gui::widgets::{icon, Icon};
@@ -23,7 +23,7 @@ const CHECK: f32 = 20.0;
 /// A switch, `on` or off; dimmed where it cannot be turned on
 /// (`usable` false).
 pub fn switch<'a, Message: 'a>(on: bool, usable: bool) -> Element<'a, Message> {
-    plated(space().width(SWITCH.0).height(SWITCH.1), move |b, _| {
+    let parts = pieces(move |b, _| {
         let (groove, knob) = match (on, usable) {
             (true, _) => (
                 look::tint(look::accent(), look::ground(), 0.45),
@@ -51,8 +51,8 @@ pub fn switch<'a, Message: 'a>(on: bool, usable: bool) -> Element<'a, Message> {
                 .height(if usable { 0.7 } else { 0.35 })
                 .piece(),
         ]
-    })
-    .into()
+    });
+    plated(space().width(SWITCH.0).height(SWITCH.1), parts).into()
 }
 
 /// A check, `on` or off: round where it is one of a few (`round`), a soft
@@ -73,12 +73,9 @@ pub fn check<'a, Message: 'a>(on: bool, round_: bool) -> Element<'a, Message> {
         .center_x(Length::Fixed(CHECK))
         .center_y(Length::Fixed(CHECK))
         .align_x(Alignment::Center);
-    plated(well, move |b, _| {
-        let mut pieces = vec![plate::well(
-            b,
-            corner,
-            look::alpha(look::Tone::Ink.color(), 0.08),
-        )];
+    let parts = pieces(move |b, _| {
+        let dimple = plate::well(corner, look::alpha(look::Tone::Ink.color(), 0.08));
+        let mut pieces = vec![dimple.at(b).piece()];
         if on {
             let inset = if round_ { 4.0 } else { 1.5 };
             pieces.push(
@@ -88,6 +85,6 @@ pub fn check<'a, Message: 'a>(on: bool, round_: bool) -> Element<'a, Message> {
             );
         }
         pieces
-    })
-    .into()
+    });
+    plated(well, parts).into()
 }

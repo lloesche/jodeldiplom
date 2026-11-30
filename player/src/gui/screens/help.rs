@@ -120,13 +120,10 @@ fn blocks<'a>(lines: &[Line]) -> Vec<Element<'a, Message>> {
             out.push(
                 // The panel's felt, unstitched: its lines run to its edges
                 // (their room is measured: `measure::LINE`).
-                widgets::plated(lines, |b, _| {
-                    vec![
-                        widgets::plate::Felt::new(b, look::radius::PANEL, look::panel())
-                            .height(0.9)
-                            .piece(),
-                    ]
-                })
+                widgets::plated(
+                    lines,
+                    widgets::plate::Felt::cut(look::radius::PANEL, look::panel()).height(0.9),
+                )
                 .padding(Padding::from([0.0, space::L]))
                 .width(Fill)
                 .into(),

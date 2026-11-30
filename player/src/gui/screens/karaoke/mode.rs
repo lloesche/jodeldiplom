@@ -85,7 +85,7 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
 fn bar<'a>(state: &State, shown: f32) -> Element<'a, Message> {
     let body = widgets::plated(
         column![controls_row(state, shown), hint(shown)].spacing(space::S),
-        move |b, _| {
+        widgets::pieces(move |b, _| {
             // Past the window's sides and bottom, so only its top frays.
             let past = iced::Rectangle {
                 x: b.x - 8.0,
@@ -97,7 +97,7 @@ fn bar<'a>(state: &State, shown: f32) -> Element<'a, Message> {
             vec![widgets::plate::Felt::new(past, 0.0, fill)
                 .height(0.6 * shown)
                 .piece()]
-        },
+        }),
     )
     .padding(Padding::from([space::M, space::XL]))
     .height(BAR)

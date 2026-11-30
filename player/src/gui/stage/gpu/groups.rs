@@ -215,7 +215,7 @@ pub fn every_effect_shader() -> String {
 /// The stage's shader drawing `group`, with `effects`' code.
 fn compose(group: Group, effects: &[Fx]) -> String {
     format!(
-        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         group.code(),
         group.still(),
         groups_wgsl(),
@@ -229,6 +229,7 @@ fn compose(group: Group, effects: &[Fx]) -> String {
         crate::gui::stage::shapes::glory::wgsl(),
         crate::gui::stage::shapes::seal::wgsl(),
         crate::gui::stage::shapes::paper::wgsl(),
+        crate::gui::widgets::plate::gpu::surface(),
         crate::gui::stage::shapes::made::wgsl(),
         fx::wgsl::wgsl(effects),
         fx::music::wgsl(),
