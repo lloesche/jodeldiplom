@@ -178,9 +178,6 @@ pub struct KaraokeState {
     pub bests: crate::store::scores::Bests,
     /// Whether the best scores changed since they were last saved.
     pub bests_changed: bool,
-    /// The game's run: one more each time a song is set up to be sung from
-    /// its start ([`new_run`]). The stage starts afresh when it changes.
-    pub run: u64,
 }
 
 impl KaraokeState {
@@ -212,18 +209,16 @@ impl KaraokeState {
 /// held for Next after another's end, previous or next in the mode).
 /// Nothing of the run before is left: the singing's scoring (score,
 /// streak and rung, the phrases' tiers, the moments, the bubbles burst and
-/// the words rescued, the frames heard) starts over, its notes kept; the
-/// demo is let go of (no AUTO), nothing it sang waits; and the run's
-/// number moves on, so the stage drops what it keeps of the run before
-/// (the glow, the tiers' and rungs' effects held, the bursts, the meter,
-/// the badge, the score's counter: [`crate::gui::stage::Stage`]). The one
-/// place a run starts; the result of the song before stays until Next.
+/// the words rescued, the frames heard) starts over, its notes kept, and
+/// with it the stage drops what it keeps of the run before (the glow, the
+/// tiers' and rungs' effects held, the bursts, the meter, the badge, the
+/// score's counter: [`crate::gui::stage::Stage`], by
+/// [`super::singing::Singing::starts`]); the demo is let go of (no AUTO),
+/// nothing it sang waits. The one place a run starts; the result of the
+/// song before stays until Next.
 pub(crate) fn new_run(state: &mut State) {
-    let k = &mut state.karaoke;
-    k.singing.restart();
-    k.demo.let_go();
-    k.demo.forget_sang();
-    k.run += 1;
+    state.karaoke.singing.restart();
+    state.karaoke.demo.reset();
 }
 
 /// Whether the Karaoke tab is what keys act on.
@@ -564,8 +559,7 @@ pub(crate) fn leave(state: &mut State, fx: &mut Vec<Effect>) {
         }
     }
     state.karaoke.dragging = None;
-    state.karaoke.demo.let_go();
-    state.karaoke.demo.forget_sang();
+    state.karaoke.demo.reset();
     state.karaoke.controls = controls::Controls::Hidden;
     fx.push(Effect::Engine(Command::HoldAtEnd(false)));
 }
@@ -636,6 +630,8 @@ pub(crate) fn held(state: &mut State, index: usize) {
 /// microphone.
 pub(crate) fn track_started(state: &mut State) {
     state.karaoke.held = None;
+    // Not a reset: the engine says a track started also where it goes on
+    // mid-song (a switch of route), and the demo key held then stays held.
     state.karaoke.demo.forget_sang();
     result::track_started(state);
 }

@@ -6,11 +6,15 @@ use iced::keyboard::{key::Named, Key as IcedKey, Modifiers};
 
 use crate::core::keymap::{self, Key, KeyCode, Op};
 
+/// The keys that with Cmd on a Mac are the player's, as with ctrl
+/// elsewhere: only `v` (paste). Never `c`: ctrl+c quits, and Cmd+C is the
+/// system's copy.
+const MAC_CMD_AS_CTRL: &[char] = &['v'];
+
 /// An iced key as the core's [`Key`], with `modifiers` held. A key with
 /// the logo key held (Cmd on a Mac, the Windows key) is the system's (its
-/// screenshots: Cmd+Shift+3 or 4, Win+Shift+S): none, but Cmd+V on a Mac,
-/// which pastes as ctrl+v does elsewhere. The player binds no other key
-/// with it.
+/// screenshots: Cmd+Shift+3 or 4, Win+Shift+S): none, but on a Mac those of
+/// [`MAC_CMD_AS_CTRL`], as with ctrl (Cmd+V pastes).
 pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
     let code = match key {
         IcedKey::Named(named) => match named {
@@ -33,14 +37,14 @@ pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
         IcedKey::Character(text) => KeyCode::Char(text.chars().next()?),
         IcedKey::Unidentified => return None,
     };
-    // Cmd+V on a Mac pastes, as ctrl+v does elsewhere.
-    let paste = cfg!(target_os = "macos") && modifiers.logo() && code == KeyCode::Char('v');
-    if modifiers.logo() && !paste {
+    let as_ctrl = matches!(code, KeyCode::Char(c) if MAC_CMD_AS_CTRL.contains(&c));
+    let as_ctrl = cfg!(target_os = "macos") && modifiers.logo() && as_ctrl;
+    if modifiers.logo() && !as_ctrl {
         return None;
     }
     Some(Key {
         code,
-        ctrl: modifiers.control() || paste,
+        ctrl: modifiers.control() || as_ctrl,
         alt: modifiers.alt(),
         shift: !matches!(code, KeyCode::Char(_)) && modifiers.shift(),
     })
@@ -131,6 +135,8 @@ mod tests {
         }
         assert_eq!(key(&IcedKey::Named(Named::Escape), Modifiers::LOGO), None);
         assert_eq!(pressed(&ch("p"), &ch("p"), Modifiers::LOGO), None);
+        // Cmd+C is the system's copy, never ctrl+c (quit).
+        assert_eq!(key(&ch("c"), Modifiers::LOGO), None);
         let paste = key(&ch("v"), Modifiers::LOGO);
         if cfg!(target_os = "macos") {
             assert_eq!(paste, Some(Key::ctrl('v')));

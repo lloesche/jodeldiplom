@@ -158,7 +158,7 @@ impl Stage {
     /// the room between the badge and the score's corner narrower. Worked
     /// out once an area.
     pub(super) fn meter_spot(&mut self, area: (f32, f32, f32, f32), lane: &Lane) -> Spot {
-        if let Some((_, spot)) = self.meter.placed.filter(|(a, _)| *a == area) {
+        if let Some((_, spot)) = self.run.meter.placed.filter(|(a, _)| *a == area) {
             return spot;
         }
         let (x, _, w, h) = area;
@@ -201,7 +201,7 @@ impl Stage {
             px,
             rect: [mx - rx, my - ry, mx + rx, my + ry],
         };
-        self.meter.placed = Some((area, spot));
+        self.run.meter.placed = Some((area, spot));
         spot
     }
 
@@ -226,7 +226,7 @@ impl Stage {
         let sky = At::Sky { area: at.area };
         let mut flights = Vec::new();
         self.effects_at(&sky, effects, (&mut Vec::new(), &mut flights));
-        flights.into_iter().for_each(|s| self.flights.add(s));
+        flights.into_iter().for_each(|s| self.run.flights.add(s));
         self.progress(d, (singing, length), at, (&step.glow, step.phrase), effects);
     }
     /// The meter, its fill, and the tier's name under it as a phrase is
@@ -247,28 +247,32 @@ impl Stage {
             ..
         } = self.meter_spot(at.area, &at.lane);
         if let Some(p) = step.phrase {
-            self.meter.shown = Some((p, clock));
-            self.meter.shouted = effects.shouts_verdict();
+            self.run.meter.shown = Some((p, clock));
+            self.run.meter.shouted = effects.shouts_verdict();
             // Within the tier reached (a shine past a bar with the pitch short
             // of the next's shows short of it).
             let next = p.tier.map_or(0, |t| t.index() + 1);
             let cap = MARKS.get(next).map_or(1.0, |m| m - 0.025);
-            self.meter.aim(position(p.of_top()).min(cap), clock);
+            self.run.meter.aim(position(p.of_top()).min(cap), clock);
             let meter = At::Meter {
                 at: (mx + half.0, my),
                 size: half.1 * 2.2,
             };
             self.effects_at(&meter, effects, (&mut Vec::new(), &mut d.light_sprays));
         }
-        let verdict_on = self.meter.shown.is_some_and(|(_, t)| clock - t < VERDICT);
+        let verdict_on = self
+            .run
+            .meter
+            .shown
+            .is_some_and(|(_, t)| clock - t < VERDICT);
         if !verdict_on {
             if let Some(live) = sung_so_far(singing, at.clock) {
-                self.meter.aim(position(live), clock);
+                self.run.meter.aim(position(live), clock);
             }
         }
         // Over everything (the bursts falling through it, the light's bloom),
         // so it always reads.
-        let m = &self.meter;
+        let m = &self.run.meter;
         d.top.push(shape(
             Shape::Meter,
             [
@@ -282,7 +286,7 @@ impl Stage {
             [m.from, m.to, m.since],
         ));
         // The tier's name, popping and fading (unless shouted).
-        let Some((p, t)) = self.meter.shown.filter(|_| !self.meter.shouted) else {
+        let Some((p, t)) = self.run.meter.shown.filter(|_| !self.run.meter.shouted) else {
             return;
         };
         let age = clock - t;
@@ -621,7 +625,8 @@ mod tests {
                 ..Step::default()
             };
             let mut stage = Stage::default();
-            let frame = (stage.board).frame_of(rows.iter().copied(), &step, &Music::NEUTRAL, 1.2);
+            let frame =
+                (stage.run.board).frame_of(rows.iter().copied(), &step, &Music::NEUTRAL, 1.2);
             assert_eq!(frame.shouts_verdict(), !shown);
             let area = (0.0, 0.0, 1600.0, 900.0);
             let lane = Lane::new(area, 1.2);

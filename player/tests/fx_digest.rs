@@ -1,7 +1,8 @@
 //! The stage's frames through a scripted singing, held to a digest (with
 //! its lane, and without it: the lyrics set in the middle): every
 //! tier in turn, Good to Diva, the streak lost, Diva again, a seek back
-//! (the scoring started over) and Diva once more, at 60 frames a second
+//! (the scoring started over, and the stage with it: nothing of the run
+//! before kept) and Diva once more, at 60 frames a second
 //! for half a minute, the streak climbing through every rung of the
 //! multiplier and starting over, again and again. Every
 //! frame's shapes (over the stage, over everything, the light, the screen
@@ -233,7 +234,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 28_999_509_359_183_779, "{counts:?}");
+    assert_eq!(digest, 9_147_947_260_893_688_132, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in

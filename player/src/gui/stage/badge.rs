@@ -218,7 +218,7 @@ impl Stage {
     /// The widths the badge is laid out by at `p` ([`Widths`]), measured
     /// once a size.
     fn badge_widths(&mut self, p: f32) -> Widths {
-        if let Some(w) = self.badge.widths.filter(|w| w.p == p) {
+        if let Some(w) = self.run.badge.widths.filter(|w| w.p == p) {
             return w;
         }
         let (named, small) = sizes(p);
@@ -229,7 +229,7 @@ impl Stage {
             .fold(0.0, f32::max);
         let pill = name.max(self.measure(Face::NUMBER, WIDEST, small));
         let w = Widths { p, label, pill };
-        self.badge.widths = Some(w);
+        self.run.badge.widths = Some(w);
         w
     }
 
@@ -254,7 +254,7 @@ impl Stage {
         effects: &fx::Frame,
     ) {
         let rung = if game { singing.rung() } else { None };
-        let Some(Showing { tier, alpha, pop }) = self.badge.step(rung, dt) else {
+        let Some(Showing { tier, alpha, pop }) = self.run.badge.step(rung, dt) else {
             return;
         };
         let left = area.0;

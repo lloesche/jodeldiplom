@@ -223,7 +223,7 @@ fn a_song_changed_mid_run_leaves_nothing_of_the_run() {
     for look in ["bulbs", "edge fire", "bands"] {
         assert!(run_looks(&loud).contains(&look), "{look}: {loud:?}");
     }
-    let run = state.karaoke.run;
+    let starts = state.karaoke.singing.starts();
 
     // Previous: song 0 held at its start, the engine stopped.
     let fx = op(&mut state, Op::Previous);
@@ -236,7 +236,7 @@ fn a_song_changed_mid_run_leaves_nothing_of_the_run() {
         }),
     );
     update(&mut state, Action::Engine(Event::State(PlayState::Stopped)));
-    assert!(state.karaoke.run > run);
+    assert!(state.karaoke.singing.starts() > starts);
     nothing_of_the_run(&state);
     assert_eq!(karaoke::awaited(&state), Some(0));
     assert_eq!(score_shown(&state), None, "song 0 has no singing yet");
@@ -334,4 +334,37 @@ fn entering_the_mode_and_a_song_held_start_a_new_run() {
     );
     update(&mut state, Action::Engine(Event::Held { index: 1 }));
     nothing_of_the_run(&state);
+}
+
+/// The scoring started over mid-song otherwise than by a new run: a seek
+/// back of more than a second (the singer's next frame from before), or
+/// the song's notes made anew (its lyrics edited, timed again): the stage
+/// keeps nothing of what was sung before either.
+#[test]
+fn the_scoring_started_over_mid_song_leaves_a_bare_stage() {
+    // A seek back: the next frame heard is from 3 s before the last.
+    let mut state = started(0);
+    let mut stage = Stage::default();
+    sung_to_the_top(&mut state, 5.0);
+    let loud = draw(&mut stage, &state, (4.0, 5.5));
+    assert!(run_looks(&loud).contains(&"bulbs"), "{loud:?}");
+    let starts = state.karaoke.singing.starts();
+    state.karaoke.singing.hear(2.0, None);
+    state.playing.position = 2.0;
+    assert!(state.karaoke.singing.starts() > starts);
+    assert_eq!(state.karaoke.singing.tally, Tally::default());
+    let shown = draw(&mut stage, &state, (2.0, 2.5));
+    assert!(run_looks(&shown).is_empty(), "{shown:?}");
+
+    // The notes made anew mid-song.
+    let mut state = started(0);
+    let mut stage = Stage::default();
+    sung_to_the_top(&mut state, 5.0);
+    let loud = draw(&mut stage, &state, (4.0, 5.5));
+    assert!(run_looks(&loud).contains(&"bulbs"), "{loud:?}");
+    let starts = state.karaoke.singing.starts();
+    notes_for(&mut state, 0);
+    assert!(state.karaoke.singing.starts() > starts);
+    let shown = draw(&mut stage, &state, (5.5, 6.0));
+    assert!(run_looks(&shown).is_empty(), "{shown:?}");
 }

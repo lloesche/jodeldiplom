@@ -88,7 +88,7 @@ impl Stage {
             letters: &mut letters,
             shake: &mut self.shake,
         };
-        self.board.draw(at, effects, &mut out);
+        self.run.board.draw(at, effects, &mut out);
         debug_assert!(letters.is_empty(), "{:?} letters nothing", at.layer());
     }
 
@@ -103,10 +103,10 @@ impl Stage {
             letters: &mut letters,
             shake: &mut self.shake,
         };
-        self.board.draw(at, effects, &mut out);
+        self.run.board.draw(at, effects, &mut out);
         let mut light = Vec::new();
         sprays.extend(self.letter(&letters, (&mut shapes, &mut light)));
-        self.sprays.extend(sprays);
+        self.run.sprays.extend(sprays);
         (shapes, light)
     }
 
@@ -302,7 +302,8 @@ mod tests {
             },
             ..Default::default()
         };
-        let frame = (stage.board).frame_of([(1.0, &row)].into_iter(), &step, &Music::NEUTRAL, 3.0);
+        let frame =
+            (stage.run.board).frame_of([(1.0, &row)].into_iter(), &step, &Music::NEUTRAL, 3.0);
         let mut screen = Vec::new();
         stage.effects_at(&at, &frame, (&mut screen, &mut Vec::new()));
         assert!(!screen.is_empty());
@@ -419,8 +420,9 @@ mod tests {
                     },
                     ..Default::default()
                 };
-                stage.board = fx::Board::default();
-                let frame = (stage.board).frame_of([(1.0, &row)].into_iter(), &step, &music, 10.0);
+                stage.run.board = fx::Board::default();
+                let frame =
+                    (stage.run.board).frame_of([(1.0, &row)].into_iter(), &step, &music, 10.0);
                 let mut shapes = Vec::new();
                 stage.effects_at(&at, &frame, (&mut shapes, &mut Vec::new()));
                 assert!(!shapes.is_empty(), "{fx:?} draws");
@@ -498,7 +500,7 @@ mod tests {
         let mut stage = Stage::default();
         let area = (0.0, 0.0, size.0, size.1);
         let lane = Lane::new(area, 0.0);
-        let frame = (stage.board).frame_of([(1.0, &row)].into_iter(), &step, music, 10.0);
+        let frame = (stage.run.board).frame_of([(1.0, &row)].into_iter(), &step, music, 10.0);
         let at = Stage::lane_at(area, &lane);
         let mut shapes = Vec::new();
         stage.effects_at(&at, &frame, (&mut shapes, &mut Vec::new()));

@@ -170,6 +170,8 @@ pub struct Singing {
     /// What each of the last frames did, to be taken back when sought back
     /// a little ([`Singing::hear`]).
     undo: undo::Log,
+    /// How many times the scoring started over ([`Singing::starts`]).
+    starts: u64,
 }
 
 impl Singing {
@@ -254,8 +256,9 @@ impl Singing {
     }
 
     /// The scoring started over (the song from its start): no frames, no
-    /// score, no moments.
+    /// score, no moments; one more start ([`Singing::starts`]).
     pub fn restart(&mut self) {
+        self.starts += 1;
         self.heard.clear();
         self.frames.clear();
         self.log.clear();
@@ -266,6 +269,14 @@ impl Singing {
         self.last = None;
         self.tally = Tally::default();
         self.undo.clear();
+    }
+
+    /// How many times the scoring started over, whatever started it (a
+    /// new run, the notes made anew, a seek back far, the song's end
+    /// taken): what follows the scoring and keeps anything of it between
+    /// frames (the stage) starts afresh when it changes.
+    pub fn starts(&self) -> u64 {
+        self.starts
     }
 
     /// The frames heard on line `l`'s word `w` so far (on its notes, with a

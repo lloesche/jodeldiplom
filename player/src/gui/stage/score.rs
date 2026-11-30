@@ -457,13 +457,13 @@ impl Stage {
     /// Karaoke mode just come: its score shows at once, rolling from
     /// nothing.
     pub fn entered(&mut self) {
-        self.odometer.step(None, 0.0);
+        self.run.odometer.step(None, 0.0);
     }
 
     /// Whether what the stage draws moves by itself, so frames must keep
     /// coming while nothing else moves: the score rolling up.
     pub fn moving(&self) -> bool {
-        self.odometer.moving()
+        self.run.odometer.moving()
     }
 
     /// `picture`'s score into `out`, its counter stepped `dt` seconds on
@@ -478,11 +478,11 @@ impl Stage {
         dt: f32,
         theme: &crate::theme::Theme,
     ) {
-        self.odometer.step(picture.score.map(|s| s.points), dt);
+        self.run.odometer.step(picture.score.map(|s| s.points), dt);
         let Some(score) = picture.score else {
             return;
         };
-        let placed = placed(&mut self.faces, score, &self.odometer.reading(), area);
+        let placed = placed(&mut self.faces, score, &self.run.odometer.reading(), area);
         if let Some(felt) = patch(&placed.figures, area, theme) {
             out.push(felt);
         }

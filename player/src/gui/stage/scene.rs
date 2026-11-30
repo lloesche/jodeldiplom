@@ -29,8 +29,9 @@ impl Stage {
         (heard, dt): (f64, f32),
         tint: &Tint,
     ) -> Option<StageFrame> {
-        if song.run != self.run {
-            self.new_run(song.run);
+        let starts = song.singing.starts();
+        if starts != self.starts {
+            self.new_run(starts);
         }
         self.targets.clear();
         // What lies under the lane (as the pixmap did): the lines set in
@@ -75,24 +76,17 @@ impl Stage {
         (always || !empty).then_some(frame)
     }
 
-    /// The game's run `run` begun (the core's `karaoke::new_run`): the
-    /// stage keeps nothing of the run before (the glow and the rung, the
-    /// effects held and playing out, the bursts and sparks, the meter, the
-    /// badge, the arrow, the score's counter at rest on nothing), only its
-    /// text and what is on the GPU (its faces, the atlas) and the result
-    /// screen's own (the result of the song before shows on until Next).
-    pub fn new_run(&mut self, run: u64) {
-        let fresh = Stage {
-            faces: std::mem::take(&mut self.faces),
-            atlas: std::mem::take(&mut self.atlas),
-            caps: std::mem::take(&mut self.caps),
-            kept: std::mem::take(&mut self.kept),
-            run,
-            ..Stage::default()
-        };
-        *self = fresh;
+    /// The singing's scoring started over (its `starts`th start: a new run
+    /// of the game, the notes made anew, a seek back far, the song's end
+    /// taken): nothing of the run before is kept ([`super::RunLooks`]: the
+    /// glow and the rung, the effects held and playing out, the bursts and
+    /// sparks, the meter, the badge, the arrow, the score's counter at rest
+    /// on nothing). Its text, what is on the GPU and the result screen's own
+    /// stay: the result of the song before shows on until Next.
+    fn new_run(&mut self, starts: u64) {
+        self.run = super::RunLooks::default();
+        self.starts = starts;
     }
-
     /// What takes clicks on the stage as drawn last, where (left, top,
     /// right, bottom in the window's pixels), and what a click does there:
     /// Next's button while it shows.

@@ -389,15 +389,15 @@ impl Stage {
         rim: Option<((f32, f32), (f32, f32))>,
     ) {
         let clock = crate::core::lag::sung_clock(heard, song.late);
-        let since = song.singing.moments_since(&mut self.cursor);
-        let step = self.streak.step(song.singing, song.game, &since, clock);
+        let since = song.singing.moments_since(&mut self.run.cursor);
+        let step = self.run.streak.step(song.singing, song.game, &since, clock);
         if let Some((c, half)) = rim {
             let seed = |k: u32| (clock * 1000.0) as u32 + 7919 * k;
             let ups = (0..step.ups).map(|k| burst(c, half.1 * 6.0, clock, 0.0, seed(k)));
-            self.ups.extend(ups);
+            self.run.ups.extend(ups);
         }
-        self.ups.retain(|s| s.alive(clock));
-        sprays.extend_from_slice(&self.ups);
+        self.run.ups.retain(|s| s.alive(clock));
+        sprays.extend_from_slice(&self.run.ups);
         over.extend(rim.and_then(|(c, half)| rim_of(c, half, (step.glow, 1.0), clock)));
     }
 

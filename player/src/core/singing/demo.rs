@@ -72,6 +72,13 @@ impl Demo {
         self.sang_to = None;
     }
 
+    /// Let go of, and nothing it sang waits ([`Demo::let_go`],
+    /// [`Demo::forget_sang`]): the mode left, a new run of the game.
+    pub fn reset(&mut self) {
+        self.let_go();
+        self.forget_sang();
+    }
+
     /// Once a frame, the song heard at `heard` seconds, the microphone's
     /// voice coming `late`: the microphone has taken over once its frames
     /// are past where the demo sang to, or the song's time went back from

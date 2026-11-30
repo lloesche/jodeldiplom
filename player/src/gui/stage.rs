@@ -81,12 +81,35 @@ const BREAK: f64 = 4.0;
 /// How soon after its last pitch the arrow fades, in seconds.
 const ARROW_HOLD: f64 = 0.25;
 
-/// Karaoke mode's stage between frames.
+/// Karaoke mode's stage between frames: what it keeps whatever is sung
+/// (its text and what is on the GPU, the result screen's own), and what
+/// it keeps of the run of the game shown ([`RunLooks`]), dropped whole
+/// when the singing's scoring starts over.
 #[derive(Default)]
 pub struct Stage {
     /// Its text, by face.
     faces: Faces,
     atlas: Atlas,
+    /// Where the capitals' middle is in text of a face and size
+    /// ([`Stage::cap_middle`]).
+    caps: HashMap<(Face, u32), f32>,
+    /// What the result screen keeps between frames ([`result::Kept`]).
+    kept: result::Kept,
+    /// What it keeps of the run shown.
+    run: RunLooks,
+    /// The singing's start it shows ([`crate::core::singing::Singing::starts`]).
+    starts: u64,
+    /// How far the effects shake the screen this frame, all of them.
+    shake: [f32; 2],
+    /// What takes clicks as drawn last ([`Stage::targets`]).
+    targets: Vec<([f32; 4], crate::core::keymap::Op)>,
+}
+
+/// What the stage keeps of a run of the game between frames: nothing of it
+/// outlives the run (a new run, the notes made anew, a seek back far, the
+/// song's end taken: the singing's scoring started over).
+#[derive(Default)]
+struct RunLooks {
     arrow: Arrow,
     /// The arrow's comet tail.
     comet: comet::Comet,
@@ -98,9 +121,6 @@ pub struct Stage {
     cursor: crate::core::singing::Cursor,
     /// The multiplier's badge ([`badge`]).
     badge: badge::Badge,
-    /// Where the capitals' middle is in text of a face and size
-    /// ([`Stage::cap_middle`]).
-    caps: HashMap<(Face, u32), f32>,
     /// The song's time at the frame before: what moves goes by the song.
     before: Option<f64>,
     /// The words scored bursting, handed to the GPU ([`super::particles`]).
@@ -109,18 +129,10 @@ pub struct Stage {
     meter: meter::Meter,
     /// The effects' strengths and what they keep ([`fx::Board`]).
     board: fx::Board,
-    /// How far the effects shake the screen this frame, all of them.
-    shake: [f32; 2],
     /// The bursts that are light (the jackpots) showing.
     lights: Vec<super::particles::Spray>,
     /// The flights showing, each figure's layer decided.
     flights: fx::flight::Flights,
-    /// What the result screen keeps between frames ([`result::Kept`]).
-    kept: result::Kept,
-    /// The game's run it shows ([`Song::run`]).
-    run: u64,
-    /// What takes clicks as drawn last ([`Stage::targets`]).
-    targets: Vec<([f32; 4], crate::core::keymap::Op)>,
     /// The score's counter ([`score`]).
     odometer: score::Odometer,
     /// The bursts a step up throws from the bar under the word sung,
@@ -151,9 +163,6 @@ pub struct Song<'a> {
     pub signals: jodel_looks::Signals,
     /// The game's theme ([`crate::theme`]).
     pub theme: &'static crate::theme::Theme,
-    /// The game's run (`KaraokeState::run`, moved on by the core's one place a
-    /// run starts): another, and the stage starts afresh ([`Stage::new_run`]).
-    pub run: u64,
 }
 
 impl<'a> Song<'a> {
@@ -190,7 +199,6 @@ impl<'a> Song<'a> {
             heard,
             signals,
             theme: state.theme(),
-            run: state.karaoke.run,
         }
     }
 
@@ -213,7 +221,6 @@ impl<'a> Song<'a> {
             heard: None,
             signals: jodel_looks::Signals::QUIET,
             theme: &crate::theme::CLASSIC,
-            run: 0,
         }
     }
 }
@@ -538,7 +545,7 @@ impl Stage {
     ) -> StageFrame {
         let dt = dt.clamp(0.0, 0.1);
         let clock = crate::core::lag::sung_clock(now, song.late);
-        let before = self.before.replace(now);
+        let before = self.run.before.replace(now);
         let song_dt = before.map_or(0.0, |b| (now - b).clamp(0.0, 0.1)) as f32;
         let mut out: Vec<Instance> = Vec::new();
         let lane = Lane::new(area, now);
@@ -572,8 +579,8 @@ impl Stage {
         ));
         // The effects as strong as the singing and the music hold them;
         // those behind the tubes (the streak's rainbow bands).
-        let since = singing.moments_since(&mut self.cursor);
-        let step = self.streak.step(singing, game, &since, clock);
+        let since = singing.moments_since(&mut self.run.cursor);
+        let step = self.run.streak.step(singing, game, &since, clock);
         let music = fx::music::read(&fx::music::Heard {
             song: song.heard,
             singing,
@@ -581,7 +588,7 @@ impl Stage {
             clock,
             signals: song.signals,
         });
-        let effects = self.board.frame(song.theme, &step, &music, clock);
+        let effects = self.run.board.frame(song.theme, &step, &music, clock);
         self.shake = [0.0; 2];
         // Over everything, lettered before any other text of the frame: the
         // effects' big words and their light.
@@ -625,24 +632,26 @@ impl Stage {
 
         // The singer: where they are now, a comet's tail behind them.
         let fresh = last_point.filter(|(_, _, t)| clock - t < ARROW_HOLD);
-        self.arrow.step(fresh.map(|(p, _, _)| p.1), dt);
+        self.run.arrow.step(fresh.map(|(p, _, _)| p.1), dt);
         let hitting = game && fresh.is_some_and(|f| f.1);
         let arrow_color = if hitting { GOLD } else { CORAL };
-        let tip = (lane.head + p * 0.42, self.arrow.y);
-        let at = (self.arrow.shown > 0.0).then_some((now, self.arrow.y));
-        self.comet.step(at);
-        self.comet
-            .draw(&mut out, &lane, (arrow_color, p), self.arrow.shown);
+        let tip = (lane.head + p * 0.42, self.run.arrow.y);
+        let at = (self.run.arrow.shown > 0.0).then_some((now, self.run.arrow.y));
+        self.run.comet.step(at);
+        self.run
+            .comet
+            .draw(&mut out, &lane, (arrow_color, p), self.run.arrow.shown);
 
         // Stardust along the tail, and sparks off the arrow on the note: owed
         // by the time gone by.
-        let off = (self.arrow.shown > 0.5).then_some((lane.head, self.arrow.y));
-        self.sparks.fly(off, arrow_color, p, hitting, song_dt);
+        let off = (self.run.arrow.shown > 0.5).then_some((lane.head, self.run.arrow.y));
+        self.run.sparks.fly(off, arrow_color, p, hitting, song_dt);
         // A word scored (once): a burst where it hit; then the effects'
         // bursts from the playhead (each tier the streak went up, a rainbow
         // burst), the multiplier popping.
-        let at = |end: f64| (lane.x(end).max(x), self.arrow.y);
-        self.sprays
+        let at = |end: f64| (lane.x(end).max(x), self.run.arrow.y);
+        self.run
+            .sprays
             .extend(step.word_spray(at, (p, clock, lane.pps)));
         let playhead = At::Playhead {
             tip,
@@ -651,15 +660,15 @@ impl Stage {
             word: step.word.map(at),
             area,
         };
-        let mut bursts = std::mem::take(&mut self.sprays);
+        let mut bursts = std::mem::take(&mut self.run.sprays);
         self.effects_at(&playhead, &effects, (&mut Vec::new(), &mut bursts));
-        self.sprays = bursts;
-        self.sparks.step(song_dt, lane.pps);
-        self.sparks.draw(&mut out);
-        if self.arrow.shown > 0.0 {
-            let a = self.arrow.shown;
+        self.run.sprays = bursts;
+        self.run.sparks.step(song_dt, lane.pps);
+        self.run.sparks.draw(&mut out);
+        if self.run.arrow.shown > 0.0 {
+            let a = self.run.arrow.shown;
             out.push(disc(
-                (lane.head, self.arrow.y),
+                (lane.head, self.run.arrow.y),
                 p * 0.11,
                 rgba([1.0, 0.98, 0.92], a),
                 rgba(arrow_color, 0.4 * a),
@@ -682,7 +691,7 @@ impl Stage {
             let arrow = arrow.colors(rgba(arrow_color, a), rgba(arrow_color, 0.6 * a));
             out.push(arrow.params([p * 0.35, 0.0, 0.0]));
             let arrow = At::Arrow {
-                at: (lane.head, self.arrow.y),
+                at: (lane.head, self.run.arrow.y),
                 radius: p * 0.9,
             };
             self.effects_at(&arrow, &effects, (&mut out, &mut Vec::new()));
@@ -738,13 +747,13 @@ impl Stage {
         // The bursts that are light, kept until they are over; the flights
         // laid behind the stage and in front of it, their glitter in the
         // light.
-        self.lights.retain(|s| s.alive(clock));
-        self.lights.append(&mut frame.light_sprays);
-        self.sprays.retain(|s| s.alive(clock));
-        sprays.extend_from_slice(&self.sprays);
-        let (mut under_sprays, mut light_sprays) = (Vec::new(), self.lights.clone());
+        self.run.lights.retain(|s| s.alive(clock));
+        self.run.lights.append(&mut frame.light_sprays);
+        self.run.sprays.retain(|s| s.alive(clock));
+        sprays.extend_from_slice(&self.run.sprays);
+        let (mut under_sprays, mut light_sprays) = (Vec::new(), self.run.lights.clone());
         let laid = (&mut under_sprays, &mut sprays, &mut light_sprays);
-        self.flights.lay(clock, laid);
+        self.run.flights.lay(clock, laid);
         StageFrame {
             uploads: std::mem::take(&mut self.atlas.uploads),
             paths,

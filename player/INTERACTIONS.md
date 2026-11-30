@@ -500,18 +500,23 @@ really found, as its workers tell it: never a progress they did not tell.
   fire, the rainbow, the lane's glow and flames), the bursts and sparks,
   the meter, the badge, the score's counter. Until the new song scores a
   phrase of its own its stage is bare, its score 0; the result of the song
-  before stays until Next. The song held is shown as it is (another song's
-  score never shows over it), and Start plays it at once (the song before
-  is kept ready, K7); Next and previous in the controls go on from it.
+  before stays until Next. The stage follows the scoring, so whatever else
+  starts it over mid-song (a seek back of more than a second, the song's
+  notes made anew) leaves it as bare. The song held is shown as it is
+  (another song's score never shows over it), and Start plays it; previous
+  holds the song just before ready to play at once (K7), a song further
+  back starts once it is prepared again (K1c). Next and previous in the
+  controls go on from the song held.
   - `a_song_changed_mid_run_leaves_nothing_of_the_run`
   - `after_the_result_the_next_song_starts_with_a_bare_stage`
   - `entering_the_mode_and_a_song_held_start_a_new_run`
+  - `the_scoring_started_over_mid_song_leaves_a_bare_stage`
 - **K3e.** A key pressed with the logo key held (Cmd on a Mac, the Windows
   key) is the system's, never the player's: the Mac's screenshots
   (Cmd+Shift+3 or 4, with Control for the clipboard) and Windows' (Win+Shift+S)
   do nothing in the player, whatever the layout makes of the digit. Cmd+V
   on a Mac pastes, as ctrl+v does elsewhere; no other key binds the logo
-  key.
+  key (Cmd+C is the system's copy, never ctrl+c's quit).
   - `keys_with_the_logo_key_held_are_the_system_s` (unit)
 - **K4.** A change of the voice's level never moves playback and never
   touches a transition (as S1). In the mode it is heard at once. The
@@ -593,8 +598,9 @@ really found, as its workers tell it: never a progress they did not tell.
   and their scrolling all run that much ahead of what is heard.
   - `lyrics_are_asked_for_on_the_tab_and_follow_the_song`
 - **K7.** Lyrics are looked up while Karaoke shows: the song and the next
-  two (in the mode, the song before too, so previous holds a song Start
-  plays at once). Only their words are taken; any times they come with are dropped
+  two; in the mode, the song just before too (only that one), so previous
+  holds a song Start plays at once, while one further back has its lyrics
+  read in again first. Only their words are taken; any times they come with are dropped
   (never shown, never kept, never an anchor). Once our word timing has
   them, a line comes up two seconds before its first word, is sung from
   its first word to its last (filling word by word), and a pause of more
