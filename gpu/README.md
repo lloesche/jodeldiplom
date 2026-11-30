@@ -996,7 +996,7 @@ model does. The price is the passes: the decoder's last two stages are
 made about six times over, 39 TFLOP more (a picture's 148 become 187): on
 the RTX 5080 a picture took 4.90 s where it takes 3.62 s whole (and did
 before). The player gives the drawer the stages' room on the card, decided
-once (`work::story::draw::room`). `cargo test -p jodel-gpu image::band_tests`
+once with the story's models (`work::story::worker`). `cargo test -p jodel-gpu image::band_tests`
 holds a small decode in bands of several heights to the decode whole, bit
 for bit, on made-up weights; `tests/klein_bands.rs` (`--ignored`, the
 models' folder in `JODEL_KLEIN`) a whole picture at 1344 × 768.

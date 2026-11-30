@@ -31,7 +31,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Instant;
 
 use image::{imageops, DynamicImage, ImageFormat, RgbImage};
@@ -110,29 +110,12 @@ impl Painter for Drawer {
 }
 
 /// What the image model needs on the GPU (nothing read): its weights,
-/// and the working buffers of a scene's picture in its [`room`].
-pub fn memory() -> Footprint {
-    Drawer::planned(SCENE.0, SCENE.1, room())
-}
-
-/// The room the image model makes its pictures in ([`Drawer::within`]):
-/// what the story's models may hold on the card
-/// ([`super::models_room`]), decided on the first ask and kept, so that
-/// what it says it needs ([`memory`]) and what it plans stay the same. On
-/// a card whose room does not hold a picture's whole plan (8 GB) it makes
-/// them in its least memory, the same pictures.
-pub fn room() -> Option<u64> {
-    static ROOM: OnceLock<Option<u64>> = OnceLock::new();
-    *ROOM.get_or_init(|| {
-        let room = super::models_room();
-        let planned = Drawer::planned(SCENE.0, SCENE.1, room);
-        crate::trace::note(format_args!(
-            "story: the drawer in a room of {} MB plans {} MB",
-            room.map_or(0, |r| r >> 20),
-            planned.total() >> 20
-        ));
-        room
-    })
+/// and the working buffers of a scene's picture in `room` (what it may
+/// hold in all, [`Drawer::within`]: on a card whose room does not hold a
+/// picture's whole plan, 8 GB, it plans its least memory, the same
+/// pictures).
+pub fn memory(room: Option<u64>) -> Footprint {
+    Drawer::planned(SCENE.0, SCENE.1, room)
 }
 
 /// The seed of the `index`th scene's picture of the song of `song_key`

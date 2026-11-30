@@ -177,6 +177,31 @@ impl Language {
     }
 }
 
+/// The room the picture model makes its pictures in ([`Drawer::within`]):
+/// what the story's models may hold on the card ([`super::models_room`]),
+/// decided on the first ask and kept, so that what the stages count
+/// ([`super::draw::memory`], planned once) and what it plans stay the same.
+#[derive(Default)]
+struct PictureRoom(OnceLock<Option<u64>>);
+
+impl PictureRoom {
+    fn get(&self) -> Option<u64> {
+        *self.0.get_or_init(super::models_room)
+    }
+
+    /// What the picture model takes in it, said in the trace.
+    fn footprint(&self) -> jodel_gpu::Footprint {
+        let room = self.get();
+        let planned = super::draw::memory(room);
+        crate::trace::note(format_args!(
+            "story: the drawer in a room of {} MB plans {} MB",
+            room.map_or(0, |r| r >> 20),
+            planned.total() >> 20
+        ));
+        planned
+    }
+}
+
 /// The story's models on the GPU, where setup put them: each held for
 /// its stage and registered there, set up on its first use in a turn.
 pub struct GpuModels {
@@ -232,13 +257,15 @@ impl GpuModels {
         let (transformer, style) = (files.transformer.clone(), files.style.clone());
         let pipeline = files.pipeline.clone();
         let told = unreadable.clone();
+        let room = Arc::new(PictureRoom::default());
+        let planned = Arc::clone(&room);
         let drawer = Arc::new(jodel_gpu::Kept::new(
-            || Some(super::draw::memory()),
+            move || Some(planned.footprint()),
             Box::new(move || {
                 let (t, s, p) = (locate(&transformer), locate(&style), locate(&pipeline));
                 // Any of the three may be the one at fault: each checked.
-                let loaded = Drawer::load(&t, &p, Some(&s), Precision::Fast)
-                    .map(|d| d.within(super::draw::room()));
+                let loaded =
+                    Drawer::load(&t, &p, Some(&s), Precision::Fast).map(|d| d.within(room.get()));
                 let loaded = told.report(STYLE_FILE, told.report(TRANSFORMER_DIR, loaded));
                 let model = told.report(PIPELINE_DIR, loaded)?;
                 let name = model.gpu_name().to_owned();

@@ -1,6 +1,6 @@
 //! The decoder in bands (`bands.rs`) against the decoder whole, bit for
-//! bit, on the GPU: the autoencoder's shapes with made-up weights, a small
-//! picture, its last two stages forced into two and three bands (and into
+//! bit, on the GPU: the autoencoder's shapes with made-up weights, two
+//! small pictures, its last two stages forced into two and three bands (and into
 //! bands as its buffers make them, and into the smallest), on f32 and
 //! (where the GPU has them) tensor cores. Where there is no usable GPU,
 //! it says so and passes.
@@ -155,10 +155,14 @@ fn decode(
     }
 }
 
-/// A picture of 256 × 128 decoded whole and in bands: the same values, bit
-/// for bit. Its last stages' bands forced to 48 rows (two of the half
-/// size's 64 rows, three of the 128), as its buffers make them, and the
-/// smallest (8 rows: many bands, a norm's chunk past a band's rows).
+/// Pictures decoded whole and in bands: the same values, bit for bit. At
+/// 256 × 128 (the stages 128 and 256 wide: bands on every even row, a
+/// norm's chunks whole rows) and at 208 × 128 (104 and 208 wide: a band's
+/// first row a multiple of 16 at half size and of 8 at full size, the
+/// chunks starting partway through rows). Their last stages' bands forced
+/// to 48 rows (two of the half size's 64 rows, three of the 128), as the
+/// buffers make them, and the smallest (8 rows: many bands, a norm's chunk
+/// past a band's rows).
 #[test]
 fn a_decode_in_bands_is_the_decode_whole_bit_for_bit() {
     if let Err(e) = &crate::chosen().adapter {
@@ -170,28 +174,30 @@ fn a_decode_in_bands_is_the_decode_whole_bit_for_bit() {
     let mut pack = Packing::new();
     let vae = Vae::pack(Source::Checkpoint(&file), &mut pack).unwrap();
     let loaded = pack.upload("band test").unwrap();
-    let size = (256, 128);
-    let tokens = values(99, (size.0 / 16) * (size.1 / 16) * 128);
-    // Bands of 48 rows: two of the first stage's 64, three of the last's
-    // 128, each band's rows copied out once.
-    let (p, _, _) = decoder_plan(&vae, size, Fit::Bands(Some(48)), None);
-    let copies = p.ops.iter().filter(|op| op.kernel == Kernel::Copy).count();
-    assert_eq!(copies, 2 + 3);
-    for coop in [None, gpu.coop] {
-        let whole = decode(&vae, &loaded, (size, Fit::Whole, coop), &tokens);
-        assert!(whole.iter().all(|v| v.is_finite()), "{coop:?}: finite");
-        let spread = whole.iter().fold(0f32, |m, v| m.max(v.abs()));
-        assert!(spread > 1e-3, "{coop:?}: a picture, not zeros ({spread})");
-        for rows in [Some(48), None, Some(8)] {
-            let banded = decode(&vae, &loaded, (size, Fit::Bands(rows), coop), &tokens);
-            let differ = (whole.iter().zip(&banded))
-                .filter(|(a, b)| a.to_bits() != b.to_bits())
-                .count();
-            eprintln!("{coop:?}, bands of {rows:?} rows: {differ} values differ");
-            assert_eq!(differ, 0, "{coop:?}, bands of {rows:?} rows");
-        }
-        if gpu.coop.is_none() {
-            break;
+    for size in [(256, 128), (208, 128)] {
+        let tokens = values(99, (size.0 / 16) * (size.1 / 16) * 128);
+        // Bands of 48 rows: two of the first stage's 64, three of the
+        // last's 128, each band's rows copied out once.
+        let (p, _, _) = decoder_plan(&vae, size, Fit::Bands { rows: Some(48) }, None);
+        let copies = p.ops.iter().filter(|op| op.kernel == Kernel::Copy).count();
+        assert_eq!(copies, 2 + 3, "{size:?}");
+        for coop in [None, gpu.coop] {
+            let whole = decode(&vae, &loaded, (size, Fit::Whole, coop), &tokens);
+            assert!(whole.iter().all(|v| v.is_finite()), "{coop:?}: finite");
+            let spread = whole.iter().fold(0f32, |m, v| m.max(v.abs()));
+            assert!(spread > 1e-3, "{coop:?}: a picture, not zeros ({spread})");
+            for rows in [Some(48), None, Some(8)] {
+                let fit = Fit::Bands { rows };
+                let banded = decode(&vae, &loaded, (size, fit, coop), &tokens);
+                let differ = (whole.iter().zip(&banded))
+                    .filter(|(a, b)| a.to_bits() != b.to_bits())
+                    .count();
+                eprintln!("{size:?} on {coop:?}, bands of {rows:?} rows: {differ} differ");
+                assert_eq!(differ, 0, "{size:?} on {coop:?}, bands of {rows:?} rows");
+            }
+            if gpu.coop.is_none() {
+                break;
+            }
         }
     }
 }

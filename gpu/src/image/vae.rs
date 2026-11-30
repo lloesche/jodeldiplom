@@ -230,11 +230,15 @@ impl Map {
 /// room holds it); or in its least memory, its last two stages in bands of
 /// rows (`bands.rs`) and the middle attention's scores a band of queries
 /// as large as its slot holds, the maps in the slots the transformer
-/// sized. `Bands(Some(rows))` takes bands of `rows` rows (for checks).
+/// sized, the largest maps in the largest slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Fit {
     Whole,
-    Bands(Option<usize>),
+    /// `rows`: each band that many rows tall, where given (for checks);
+    /// else as tall as the slots hold.
+    Bands {
+        rows: Option<usize>,
+    },
 }
 
 /// Plans the autoencoder's layers into `p`.
@@ -368,7 +372,9 @@ impl Planner<'_> {
         // holds, in whole tiles of 128 rows (each row's values its own).
         let band = match self.fit {
             Fit::Whole => BAND,
-            Fit::Bands(_) => (self.p.slots[usize::from(scores)] / l / 128 * 128).clamp(128, BAND),
+            Fit::Bands { .. } => {
+                (self.p.slots[usize::from(scores)] / l / 128 * 128).clamp(128, BAND)
+            }
         };
         for r0 in (0..l).step_by(band) {
             let rows = band.min(l - r0);
@@ -414,6 +420,15 @@ impl Vae {
         fit: Fit,
     ) {
         let d = &self.decoder;
+        let mut s = s;
+        if let Fit::Bands { .. } = fit {
+            // In its least memory the slots are taken as the transformer
+            // sized them, the largest first: `a` and `b` hold the first two
+            // blocks' maps and the bands' input (126 MiB at 1344 × 768),
+            // the others the middle attention's parts and the bands.
+            s.large
+                .sort_by_key(|&l| std::cmp::Reverse(p.slots[usize::from(l)]));
+        }
         let [a, b, c, e, f] = s.large;
         let mut pl = Planner { p, s, fit };
         let lat = pl.map(e, h / 8, w / 8, LATENT);
@@ -441,7 +456,7 @@ impl Vae {
                 let others: Vec<u8> = [a, b, c].into_iter().filter(|&s| s != x.slot).collect();
                 x = pl.resnet(r, x, others[0], others[1]);
             }
-            if let (Fit::Bands(rows), true) = (fit, i + 3 == d.blocks.len()) {
+            if let (Fit::Bands { rows }, true) = (fit, i + 3 == d.blocks.len()) {
                 // The last two stages (this block's upsampling and the
                 // next block's resnets, then the last's with the output's
                 // convolution) in bands: the first's output whole in the

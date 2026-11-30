@@ -47,17 +47,16 @@ use super::vae::{padded, Map, Resnet, Slots, EPS, GROUPS};
 /// the upsampling's (no longer read by then).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
-    Up,
-    Inner,
-    Out,
+    Up = 0,
+    Inner = 1,
+    Out = 2,
 }
 
 const ROLES: [Role; 3] = [Role::Up, Role::Inner, Role::Out];
 
 /// A convolution of a stage: its weights, the map it reads (`None`: the
 /// stage's input, doubled) and writes, its size, what becomes of its
-/// products, the group norm (and SiLU) taken on its input (the norm's
-/// number in the stage, its weights and biases), and how many 3 × 3
+/// products, the group norm (and SiLU) taken on its input, and how many 3 × 3
 /// convolutions its output is from the stage's input (one row lost at a
 /// band's edge each).
 struct Step<'v> {
@@ -66,8 +65,16 @@ struct Step<'v> {
     to: Role,
     size: usize,
     tail: Tail,
-    norm: Option<(usize, (usize, usize))>,
+    norm: Option<StepNorm>,
     depth: usize,
+}
+
+/// The group norm a step takes on its input: the norm's number in the
+/// stage, its weights' and biases' places.
+#[derive(Clone, Copy)]
+struct StepNorm {
+    index: usize,
+    weights: (usize, usize),
 }
 
 /// A group norm of a stage: the map it is of, and the step that made it.
@@ -105,7 +112,7 @@ impl<'v> Stage<'v> {
         let mut x = Role::Up;
         for r in resnets {
             let n1 = s.group(x, r.norm1);
-            s.step(&r.conv1, Some(x), Role::Inner, 3, Tail::Store, n1);
+            s.step(&r.conv1, Some(x), Role::Inner, 3, Tail::Store, Some(n1));
             let n2 = s.group(Role::Inner, r.norm2);
             let out = match &r.shortcut {
                 Some(sc) => {
@@ -115,7 +122,7 @@ impl<'v> Stage<'v> {
                 }
                 None => x,
             };
-            s.step(&r.conv2, Some(Role::Inner), out, 3, Tail::Add, n2);
+            s.step(&r.conv2, Some(Role::Inner), out, 3, Tail::Add, Some(n2));
             x = out;
         }
         if let Some((norm, conv)) = last {
@@ -125,7 +132,7 @@ impl<'v> Stage<'v> {
                 "the last convolution into the upsampling's map"
             );
             let n = s.group(x, norm);
-            s.step(conv, Some(x), Role::Up, 3, Tail::Store, n);
+            s.step(conv, Some(x), Role::Up, 3, Tail::Store, Some(n));
             s.channels[0] = cin.max(conv.n);
             x = Role::Up;
         }
@@ -134,10 +141,13 @@ impl<'v> Stage<'v> {
     }
 
     /// The group norm of `of` as it is now, with its weights and biases.
-    fn group(&mut self, of: Role, weights: (usize, usize)) -> Option<(usize, (usize, usize))> {
+    fn group(&mut self, of: Role, weights: (usize, usize)) -> StepNorm {
         let after = self.steps.len() - 1;
         self.groups.push(Group { of, after });
-        Some((self.groups.len() - 1, weights))
+        StepNorm {
+            index: self.groups.len() - 1,
+            weights,
+        }
     }
 
     fn step(
@@ -147,7 +157,7 @@ impl<'v> Stage<'v> {
         to: Role,
         size: usize,
         tail: Tail,
-        norm: Option<(usize, (usize, usize))>,
+        norm: Option<StepNorm>,
     ) {
         let reach = usize::from(size == 3);
         let depth = from.map_or(0, |f| self.depth_of(f)) + reach;
@@ -171,7 +181,7 @@ impl<'v> Stage<'v> {
 
     /// The channels of `role`'s map.
     fn channels(&self, role: Role) -> usize {
-        self.channels[ROLES.iter().position(|&r| r == role).expect("a role")]
+        self.channels[role as usize]
     }
 
     /// The channels it ends in.
@@ -208,6 +218,7 @@ pub(crate) fn plan_stage(
     let (h, w) = (2 * input.h, 2 * input.w);
     p.need(output.slot, output.off + h * w * stage.out_channels());
     let chunks = (h * w).div_ceil(GN_CHUNK);
+    p.need(s.stats, stage.groups.len() * 2 * GROUPS);
     let mut planner = Bands {
         p,
         stage,
@@ -320,10 +331,13 @@ impl Bands<'_, '_, '_> {
                     let of = self.stage.groups[k].of;
                     let c = self.stage.channels(of);
                     let c0 = (first * w).div_ceil(GN_CHUNK);
-                    let c1 = if last == h { h * w } else { last * w }.div_ceil(GN_CHUNK);
+                    let c1 = (last * w).div_ceil(GN_CHUNK);
                     if c1 > c0 {
                         let (p0, p1) = (c0 * GN_CHUNK, (c1 * GN_CHUNK).min(h * w));
-                        debug_assert!(p1 <= (bottom - if bottom < h { depth } else { 0 }) * w);
+                        // The chunks' pixels all made right in this band:
+                        // what holds the values to the whole map's.
+                        let made = if bottom < h { bottom - depth } else { h };
+                        assert!(p1 <= made * w, "a chunk past the band's rows");
                         self.p.gn_part(
                             (p1 - p0, c),
                             At::new(slot(of), (p0 - top * w) * c),
@@ -381,18 +395,16 @@ impl Bands<'_, '_, '_> {
                 }
             }
         };
-        let norm = step.norm.map(|(k, (weight, bias))| {
+        let norm = step.norm.map(|StepNorm { index, weights }| {
             let c = step.from.map_or(self.input.c, |r| self.stage.channels(r));
             Norm {
-                stats: At::new(self.stats, k * 2 * GROUPS),
-                weight,
-                bias,
+                stats: At::new(self.stats, index * 2 * GROUPS),
+                weight: weights.0,
+                bias: weights.1,
                 group: c / GROUPS,
                 silu: true,
             }
         });
-        self.p
-            .need(self.stats, self.stage.groups.len() * 2 * GROUPS);
         self.p
             .conv(conv, step.w, At::new(slot(step.to), 0), step.tail, norm);
     }

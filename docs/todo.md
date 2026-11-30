@@ -92,6 +92,38 @@ picture; 18 to 27 s at about 1 MP), so nothing is open there.
   with slack in the room (`ContextPlan::peak_bytes`) for the dispatches
   that adds.
 
+## klein's decoder in bands (jodel-gpu)
+
+The drawer's least memory (2026-12-01, `gpu/src/image/bands.rs`): on a
+card whose room does not hold a picture's whole plan, the decoder's last
+two stages run in bands, in a pass for each group norm. Same pictures,
+4.46 GiB at the peak, but 4.90 s a picture on the 5080 where it takes 3.62
+s whole (39 TFLOP more: each stage made again for every norm).
+
+- **Checkpoints instead of taller bands:** where the room has bytes to
+  spare past the least memory (an 8 GB card's stages have 5.7 to 6.0 GiB,
+  the least memory takes 4.46), keep a stage's resnet outputs whole as
+  checkpoints (at 1344 × 768 a full-size one is 504 MiB, a half-size one
+  252), so each norm's pass works out its bands only from the latest one
+  rather than from the stage's input. Spend a room's spare bytes on
+  checkpoints, never on taller bands: the passes, not the bands' overlap,
+  are the cost (one checkpoint after the last stage's first resnet would
+  save about 11 TFLOP). The drawer then plans by its room again: the least
+  memory, plus checkpoints while they fit.
+- **One description of the decoder's tail:** `bands::Stage` describes the
+  last two stages' convolutions and norms again beside `vae::Planner`'s
+  resnets and the end of `Vae::plan_decode`, and the bands are hooked in
+  by the block's index. Make `Stage` the one description, the whole plan
+  its degenerate schedule (one band, each norm's statistics right after
+  the step that makes its map, the output written in place). Not done:
+  the whole plan reuses a stage's input buffer for its resnets once the
+  upsampling has read it (the three buffers rotating), which the stage's
+  roles (its input held for every pass) do not express, so the whole plan
+  would grow (126 MiB at 1344 × 768: the middle attention's slot taking a
+  half-size map) and gain two copies; it needs a role for the input that
+  frees after the first step, then the same PNGs and 3.62 s a picture
+  checked.
+
 ## From the whole-codebase review
 
 Refactors, roughly in the order they unblock each other.

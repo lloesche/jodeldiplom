@@ -70,10 +70,11 @@ impl Key {
     }
 }
 
-/// A plan's slots for what goes in and comes out: the transformer's and
-/// the picture.
+/// A plan's slots for what goes in and comes out: the transformer's, the
+/// decoder's own and the picture.
 struct Io {
     tr: tr::Slots,
+    vae: vae::Slots,
     picture: u8,
 }
 
@@ -164,6 +165,8 @@ impl Drawer {
     /// picture on the RTX 5080, where it takes 3.6 s whole.
     pub fn within(mut self, room: Option<u64>) -> Drawer {
         self.room = room;
+        // A plan made for another room goes, and its fit with it.
+        *self.made.get_mut().unwrap_or_else(PoisonError::into_inner) = None;
         self
     }
 
@@ -255,14 +258,21 @@ impl Drawer {
         if embeds.values.len() != super::text::TOKENS * WIDTH {
             return Err("embeddings of the wrong size".into());
         }
+        // How the plan fits is decided once a size: the plan made keeps it.
+        let made = self.made.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let known = (made.as_ref())
+            .filter(|(k, _, _)| (k.width, k.height) == (width, height))
+            .map(|(k, _, _)| k.fit);
         let resident = self.loaded.bytes();
-        let fit = fit(
-            &self.transformer,
-            &self.vae,
-            (width, height),
-            resident,
-            self.room,
-        );
+        let fit = known.unwrap_or_else(|| {
+            fit(
+                &self.transformer,
+                &self.vae,
+                (width, height),
+                resident,
+                self.room,
+            )
+        });
         let key = Key {
             width,
             height,
@@ -380,76 +390,73 @@ fn fit(
 ) -> Fit {
     let whole = || resident + working(transformer, vae, size, Fit::Whole);
     match room {
-        Some(room) if whole() > room => Fit::Bands(None),
+        Some(room) if whole() > room => Fit::Bands { rows: None },
         _ => Fit::Whole,
     }
 }
 
-/// The plan for `key`, and its slots for what goes in and comes out. In
-/// its least memory ([`Fit::Bands`]) the transformer makes its queries,
-/// keys and values a chunk of rows at a time, and the decoder takes the
-/// transformer's buffers in another order: the attention's (its heads)
-/// for the maps of the blocks before its bands and their input, the
-/// queries' chunk for the smallest of its maps.
+/// The plan for `key`, and its slots for what goes in and comes out: the
+/// transformer's steps where `key`'s part runs them, then the decoder
+/// where it runs. In its least memory ([`Fit::Bands`]) the transformer
+/// makes its queries, keys and values [`tr::QKV_ROWS`] rows at a time.
 fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) -> (Plan, Io) {
-    plan_parts(Some(transformer), vae, key, coop)
+    let mut p = Plan::new(coop);
+    let io = slots(&mut p, key);
+    if matches!(key.part, Part::Picture | Part::FirstStep) {
+        plan_transformer(transformer, &mut p, &io.tr, key);
+    }
+    if matches!(key.part, Part::Picture | Part::Decode) {
+        plan_decoder(vae, &mut p, &io, key);
+    }
+    (p, io)
 }
 
-/// [`plan`], the transformer needed only where `key`'s part runs it (a
-/// decoder's checks run without one).
-fn plan_parts(
-    transformer: Option<&Transformer>,
-    vae: &Vae,
-    key: &Key,
-    coop: Option<Tiles>,
-) -> (Plan, Io) {
-    let mut p = Plan::new(coop);
-    let tokens = key.tokens();
-    let tight = key.fit != Fit::Whole;
-    let slots = tr::Slots::new(&mut p, &tokens, STEPS, tight);
-    let large = if tight {
-        let [cat, qkv, heads, h, x] = slots.large();
-        [cat, heads, x, h, qkv]
-    } else {
-        slots.large()
+/// The slots of `key`'s plan, handed out by `p`.
+fn slots(p: &mut Plan, key: &Key) -> Io {
+    let qkv_rows = match key.fit {
+        Fit::Whole => usize::MAX,
+        Fit::Bands { .. } => tr::QKV_ROWS,
     };
-    let vae_slots = vae::Slots {
-        large,
+    let tr = tr::Slots::new(p, &key.tokens(), STEPS, qkv_rows);
+    let vae = vae::Slots {
+        large: tr.large(),
         part: p.slot(0),
         stats: p.slot(0),
     };
-    let latent = tokens.latent();
     let picture = p.slot(0);
-    if matches!(key.part, Part::Picture | Part::FirstStep) {
-        let transformer = transformer.expect("the transformer for its steps");
-        transformer.plan_mods(&mut p, &slots, STEPS);
-        let sigmas = schedule(latent, STEPS);
-        let steps = if key.part == Part::FirstStep {
-            1
-        } else {
-            STEPS
-        };
-        for (i, &(s, next)) in sigmas.iter().take(steps).enumerate() {
-            transformer.plan_step(&mut p, (&slots, &tokens), (i, STEPS), next - s);
-        }
+    Io { tr, vae, picture }
+}
+
+/// The transformer's steps of `key`'s part (the first alone, or all).
+fn plan_transformer(transformer: &Transformer, p: &mut Plan, slots: &tr::Slots, key: &Key) {
+    let tokens = key.tokens();
+    transformer.plan_mods(p, slots, STEPS);
+    let sigmas = schedule(tokens.latent(), STEPS);
+    let steps = if key.part == Part::FirstStep {
+        1
+    } else {
+        STEPS
+    };
+    for (i, &(s, next)) in sigmas.iter().take(steps).enumerate() {
+        transformer.plan_step(p, (slots, &tokens), (i, STEPS), next - s);
     }
-    if matches!(key.part, Part::Picture | Part::Decode) {
-        p.need(picture, key.width * key.height * 3);
-        // The decoder takes the large slots.
-        for s in slots.large() {
-            p.hand_over(s);
-        }
-        vae.plan_decode(
-            &mut p,
-            vae_slots,
-            At::new(slots.lat, 0),
-            (key.height, key.width),
-            At::new(picture, 0),
-            key.fit,
-        );
+}
+
+/// The decoder over the latent tokens in `io`'s transformer slot `lat`,
+/// to its picture, taking the transformer's large slots over.
+fn plan_decoder(vae: &Vae, p: &mut Plan, io: &Io, key: &Key) {
+    p.need(io.picture, key.width * key.height * 3);
+    for s in io.tr.large() {
+        p.hand_over(s);
     }
-    let io = Io { tr: slots, picture };
-    (p, io)
+    vae.plan_decode(
+        p,
+        io.vae,
+        At::new(io.tr.lat, 0),
+        (key.height, key.width),
+        At::new(io.picture, 0),
+        key.fit,
+    );
 }
 
 /// The decoder alone over the latent tokens of a picture of `size`,
@@ -469,7 +476,9 @@ pub(super) fn decoder_plan(
         part: Part::Decode,
         fit,
     };
-    let (p, io) = plan_parts(None, vae, &key, coop);
+    let mut p = Plan::new(coop);
+    let io = slots(&mut p, &key);
+    plan_decoder(vae, &mut p, &io, &key);
     (p, io.tr.lat, io.picture)
 }
 
@@ -498,7 +507,7 @@ mod tests {
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
         let mib = |f32s: usize| f32s as f64 * 4.0 / (1 << 20) as f64;
         eprintln!("weights {:.2} GiB", packing.bytes() as f64 / GIB);
-        for fit in [Fit::Whole, Fit::Bands(None)] {
+        for fit in [Fit::Whole, Fit::Bands { rows: None }] {
             let key = Key {
                 width: 1344,
                 height: 768,
@@ -557,7 +566,7 @@ mod tests {
         let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
-        for fit in [Fit::Whole, Fit::Bands(None)] {
+        for fit in [Fit::Whole, Fit::Bands { rows: None }] {
             let key = Key {
                 width: 1344,
                 height: 768,
@@ -642,7 +651,7 @@ mod tests {
         let (none, mut packing) = (Style::default(), Packing::new());
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
-        for fit in [Fit::Whole, Fit::Bands(None)] {
+        for fit in [Fit::Whole, Fit::Bands { rows: None }] {
             let key = Key {
                 width: 1344,
                 height: 768,
@@ -678,7 +687,11 @@ mod tests {
         let (transformer, vae) =
             pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
         for part in [Part::Picture, Part::FirstStep, Part::Decode] {
-            for fit in [Fit::Whole, Fit::Bands(None), Fit::Bands(Some(16))] {
+            for fit in [
+                Fit::Whole,
+                Fit::Bands { rows: None },
+                Fit::Bands { rows: Some(16) },
+            ] {
                 let key = Key {
                     width: 256,
                     height: 128,
