@@ -47,7 +47,7 @@ pub fn bar<'a, W>(content: W) -> Felt<'a, W> {
 /// unpadded: what the content lies on, worked out as it is drawn (its
 /// colours read then, a selected row's inks too). A recipe is a piece of
 /// felt or clay not yet laid anywhere ([`plate::Felt::cut`],
-/// [`plate::Clay::cut`]), or several pieces made by hand ([`pieces`]).
+/// [`plate::Clay::cut`]), or a closure of the bounds and the pointer making`n/// several pieces by hand.
 pub fn plated<'a, W>(content: W, recipe: impl Recipe + 'a) -> Felt<'a, W> {
     Felt {
         inner: container(content),
@@ -74,27 +74,16 @@ impl Recipe for plate::Clay {
     }
 }
 
-/// Pieces made by hand from the bounds and the pointer ([`pieces`]).
-pub struct Pieces<F>(F);
-
-/// A recipe of several pieces, or of pieces that answer the pointer: what
-/// `make` makes of the bounds and the pointer.
-pub fn pieces<F>(make: F) -> Pieces<F>
-where
-    F: Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece>,
-{
-    Pieces(make)
-}
-
-impl<F> Recipe for Pieces<F>
+/// Pieces made by hand: what a closure of the bounds and the pointer
+/// makes (several pieces, or pieces that answer the pointer).
+impl<F> Recipe for F
 where
     F: Fn(Rectangle, mouse::Cursor) -> Vec<plate::Piece>,
 {
     fn pieces(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<plate::Piece> {
-        (self.0)(bounds, cursor)
+        self(bounds, cursor)
     }
 }
-
 /// What a [`Felt`]'s content lies on.
 enum Under<'a> {
     /// A sheet of felt.

@@ -32,7 +32,7 @@ pub fn ui_rgba(c: iced::Color, alpha: f32) -> [f32; 4] {
     [c.r, c.g, c.b, c.a * alpha]
 }
 
-/// One of the stage's colours as the menus' builders take it.
-pub fn color(c: [f32; 4]) -> iced::Color {
-    iced::Color::from_rgba(c[0], c[1], c[2], c[3])
+/// One of the stage's colours, at `alpha`, as the menus' builders take it.
+pub fn rgb_color(c: Rgb, alpha: f32) -> iced::Color {
+    iced::Color::from_rgba(c[0], c[1], c[2], alpha)
 }

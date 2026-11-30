@@ -8,8 +8,10 @@
 //! small, lit while on); the bracket over the stems, a felt cord either
 //! side of its label's patch.
 
+use iced::mouse::Cursor;
 use iced::widget::text::Ellipsis;
 use iced::widget::{column, container, mouse_area, row, space, text, Column, Row};
+use iced::Rectangle;
 use iced::{Alignment, Color, Element, Fill, Length, Widget as _};
 
 use super::fader::{self, Fader, MeterLook, Scale};
@@ -17,7 +19,7 @@ use super::said::{self, Line, Piece, Push, Said, Tone};
 use crate::core::desk::{Channel, DeskAction, Pair, StripKind};
 use crate::core::{Action, State};
 use crate::gui::look::{self, height, radius, size};
-use crate::gui::widgets::{button, pieces, plate, plated};
+use crate::gui::widgets::{button, plate, plated};
 use crate::gui::window::Message;
 
 /// A line's height under a strip's name.
@@ -98,7 +100,7 @@ pub(super) fn bracket(state: &State, width: f32) -> Element<'static, Message> {
 fn lamp(lit: bool, tone: Tone) -> Element<'static, Message> {
     let tone = color(tone);
     let on = if lit { 1.0 } else { 0.0 };
-    let bead = pieces(move |b, _| vec![plate::led_flat(b, tone, on, 0)]);
+    let bead = move |b: Rectangle, _: Cursor| vec![plate::led_flat(b, tone, on, 0)];
     plated(space().width(LAMP).height(LAMP), bead).into()
 }
 
@@ -124,7 +126,7 @@ fn line_view(line: Line) -> Element<'static, Message> {
             Piece::Lamp(lit, c) => lamp(lit, c),
             Piece::Bar(share, w, c) => {
                 let tone = color(c);
-                let level = pieces(move |b, _| plate::groove(b, share, tone));
+                let level = move |b: Rectangle, _: Cursor| plate::groove(b, share, tone);
                 plated(space().width(w).height(height::TRACK), level).into()
             }
         };

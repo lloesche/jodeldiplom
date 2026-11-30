@@ -173,13 +173,14 @@ impl Swatches {
         }
     }
 }
-/// A swatch's texture, `side` square, empty.
-fn swatch_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+
+/// A swatch on the GPU.
+fn swatch(device: &wgpu::Device, queue: &wgpu::Queue, rg: &[u8]) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("jodeldiplom plate swatch"),
         size: wgpu::Extent3d {
-            width: side,
-            height: side,
+            width: SIDE,
+            height: SIDE,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -188,12 +189,7 @@ fn swatch_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
         format: wgpu::TextureFormat::Rg8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
-    })
-}
-
-/// A swatch on the GPU.
-fn swatch(device: &wgpu::Device, queue: &wgpu::Queue, rg: &[u8]) -> wgpu::TextureView {
-    let texture = swatch_texture(device, SIDE);
+    });
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,

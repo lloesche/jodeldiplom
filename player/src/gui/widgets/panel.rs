@@ -9,11 +9,12 @@
 //! heading pressed into the felt ([`title`]). Grouping comes from these
 //! and from space, not from lines.
 
+use iced::mouse::Cursor;
 use iced::widget::{container, row, text, Space};
-use iced::{Background, Border, Color, Element, Padding, Widget as _};
+use iced::{Background, Border, Color, Element, Padding, Rectangle, Widget as _};
 
-use super::felt::{pieces, plated, Felt, Sheet};
-use super::plate::{self, Axis};
+use super::felt::{plated, Felt, Sheet};
+use super::plate::{self, Axis, Glow, LedRun};
 
 use crate::gui::look::{self, radius, size, space, Tone};
 
@@ -70,7 +71,7 @@ pub fn note<'a, W>(content: W, tone: Color) -> Felt<'a, W> {
 /// dimple sunk into the felt where it has no fill but an `edge` (a mark to
 /// come): a status mark.
 pub fn badge<'a, W>(content: W, size: f32, fill: Color, edge: Color) -> Felt<'a, W> {
-    let mark = pieces(move |bounds, _| {
+    let mark = move |bounds: Rectangle, _: Cursor| {
         if fill.a > 0.0 {
             vec![plate::Clay::new(bounds, radius::PILL, fill)
                 .height(0.6)
@@ -80,7 +81,7 @@ pub fn badge<'a, W>(content: W, size: f32, fill: Color, edge: Color) -> Felt<'a,
         } else {
             Vec::new()
         }
-    });
+    };
     plated(content, mark).center_x(size).center_y(size)
 }
 
@@ -88,13 +89,13 @@ pub fn badge<'a, W>(content: W, size: f32, fill: Color, edge: Color) -> Felt<'a,
 /// on ([`plate::led`]): a state at a glance (the stems heard, a beat
 /// answered, a clip).
 pub fn led<'a, Message: 'a>(size: f32, tone: Color, lit: f32) -> Element<'a, Message> {
-    let bead = pieces(move |bounds, _| vec![plate::led(bounds, tone, lit, 0)]);
+    let bead = move |bounds: Rectangle, _: Cursor| vec![plate::led(bounds, tone, lit, 0)];
     plated(Space::new().width(size).height(size), bead).into()
 }
 
 /// A level as a row of clay LEDs `width` × `height` points, `share` (0
 /// to 1) of them lit in `tone` from the left, the last one partly
-/// ([`plate::led_run`]): a microphone's level.
+/// ([`plate::LedRun`]): a microphone's level.
 pub fn leds<'a, Message: 'a>(
     share: f64,
     tone: Color,
@@ -103,20 +104,16 @@ pub fn leds<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let share = share.clamp(0.0, 1.0) as f32;
     let gap = (height * 0.3).max(2.0);
-    let run = pieces(move |bounds, _| {
-        let spacing = (height + gap, gap);
-        plate::led_run(
-            bounds,
-            Axis::Across,
-            spacing,
-            (share, None),
-            |_| tone,
-            0,
-            false,
-        )
-    });
+    let run = move |bounds: Rectangle, _: Cursor| {
+        LedRun::new(bounds, Axis::Across, |_| tone)
+            .spacing(height + gap, gap)
+            .level(share)
+            .glow(Glow::Flat)
+            .pieces()
+    };
     plated(Space::new().width(width).height(height), run).into()
 }
+
 /// `label` on a pill tinted with `tone`: a file's format and rate, a
 /// tier. It says, it does not switch (a switch is [`super::chip`]). Its
 /// tone is read as it is drawn ([`Tone`]: on a selected row, the one
@@ -169,11 +166,11 @@ fn pill<'a, Message: 'a>(
     content: Element<'a, Message>,
     fill: impl Fn() -> Color + 'a,
 ) -> Element<'a, Message> {
-    let patch = pieces(move |bounds, _| {
+    let patch = move |bounds: Rectangle, _: Cursor| {
         vec![plate::Felt::new(bounds, radius::PILL, fill())
             .height(0.15)
             .piece()]
-    });
+    };
     plated(content, patch)
         .padding(Padding::from([2.0, space::S]))
         .into()

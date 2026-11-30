@@ -19,11 +19,11 @@ use super::palette::ui_rgba;
 use super::result::Pen;
 use super::shapes::made;
 use super::{segment, Face, Stage};
+use crate::core::keymap::Op;
 use crate::gui::look::{self, radius};
 use crate::gui::widgets::plate::Clay;
-
-use crate::core::keymap::Op;
 use crate::theme::Theme;
+use iced::Color;
 
 /// The button's middle: a share of the height down.
 const HIGH: f32 = 0.42;
@@ -142,10 +142,16 @@ impl Stage {
         let body = made::rect(c, half, place.unit);
         let (clay, ink) = if look.ready {
             let glow = look::alpha(ui.accent, 0.45 * look.pulse);
-            let clay = Clay::new(body, radius::PILL, ui.accent).glow(glow);
+            let clay = Clay::new(body, radius::PILL, ui.accent)
+                .glow(glow)
+                .seed(made::role::NEXT)
+                .shade_in(Color::BLACK);
             (clay.piece().faded(shows * look.lit), ui.accent_ink)
         } else {
-            let clay = Clay::new(body, radius::PILL, ui.clay).height(0.4);
+            let clay = Clay::new(body, radius::PILL, ui.clay)
+                .height(0.4)
+                .seed(made::role::NEXT)
+                .shade_in(Color::BLACK);
             (clay.piece().faded(0.6 * shows), ui.clay_ink)
         };
         out.push(made::instance(&clay, place.unit));

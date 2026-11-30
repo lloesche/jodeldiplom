@@ -1,10 +1,12 @@
 //! A progress bar: a groove sunk into the felt, filled from the left with
 //! a tone's felt ([`plate::groove`]).
 
+use iced::mouse::Cursor;
 use iced::widget::space;
+use iced::Rectangle;
 use iced::{Color, Element, Fill};
 
-use super::felt::{pieces, plated};
+use super::felt::plated;
 use super::plate;
 use crate::gui::look::height;
 
@@ -13,7 +15,7 @@ use crate::gui::look::height;
 /// whole).
 pub fn progress<'a, Message: 'a>(share: f64, tone: Color) -> Element<'a, Message> {
     let share = share.clamp(0.0, 1.0) as f32;
-    let level = pieces(move |bounds, _| plate::groove(bounds, share, tone));
+    let level = move |bounds: Rectangle, _: Cursor| plate::groove(bounds, share, tone);
     plated(space().width(Fill).height(height::BAR), level)
         .width(Fill)
         .into()

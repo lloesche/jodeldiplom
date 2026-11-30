@@ -24,6 +24,7 @@ use crate::gui::look::{self, radius};
 use crate::gui::widgets::plate::Felt;
 use crate::view::karaoke::{KaraokePicture, Score, HIT};
 use crate::view::palette;
+use iced::Color;
 
 /// How long points added take to roll in, in seconds: a word's.
 const ROLL: f32 = 0.35;
@@ -436,7 +437,9 @@ fn patch(
         look::alpha(ui.raised, 0.92),
     )
     .height(0.5)
-    .stitch(look::alpha(ui.stitch, 0.7));
+    .stitch(look::alpha(ui.stitch, 0.7))
+    .seed(made::role::SCORE)
+    .shade_in(Color::BLACK);
     Some(made::instance(&felt.piece(), scale))
 }
 

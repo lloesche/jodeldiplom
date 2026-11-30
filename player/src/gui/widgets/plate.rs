@@ -50,46 +50,110 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
     /// Where its body lies.
-    pub(crate) body: Rectangle,
+    body: Rectangle,
     /// Its corners' radius.
-    pub(crate) radius: f32,
+    radius: f32,
     /// What it is drawn as.
-    pub(crate) kind: Kind,
+    kind: Kind,
     /// What fixes its outline's wobble and where its swatch is read.
-    pub(crate) seed: u32,
+    seed: u32,
     /// How high it stands (under 0: sunk into what it lies on).
-    pub(crate) height: f32,
+    height: f32,
     /// Its colour, and how much of it shows.
-    pub(crate) fill: Color,
+    fill: Color,
     /// The stitches' thread (transparent: none), and how far in from its
     /// edge they run.
-    pub(crate) thread: Color,
+    thread: Color,
     /// How far in from its edge the stitches run.
-    pub(crate) inset: f32,
+    inset: f32,
     /// The glow round it (its alpha: how strong).
-    pub(crate) glow: Color,
+    glow: Color,
     /// The shade it casts (its alpha: how dark), its blur and its drop.
-    pub(crate) shade: Color,
+    shade: Color,
     /// The shade's blur.
-    pub(crate) blur: f32,
+    blur: f32,
     /// How far the shade drops below it.
-    pub(crate) drop: f32,
+    drop: f32,
     /// Hand-made: how far its outline wobbles, its rolled edge's width,
     /// its thumb's dent's depth.
-    pub(crate) wobble: f32,
+    wobble: f32,
     /// Its rolled edge's width (none at 0: a bevel).
-    pub(crate) roll: f32,
+    roll: f32,
     /// Its thumb's dent's depth.
-    pub(crate) dent: f32,
+    dent: f32,
     /// How far felt's fibres push its edge in and out (0 to 1: less on a
     /// thin piece, so a track's line stays a line).
-    pub(crate) fuzz: f32,
+    fuzz: f32,
     /// How much light it gives off from within (0 to 1): a clay LED lit
     /// ([`led`]), its colour glowing through the clay, brightest on its dome.
-    pub(crate) emit: f32,
+    emit: f32,
+}
+
+/// What a piece is made of, read: its numbers as [`Piece`] holds them
+/// (in points), for what packs it for another pipeline (the karaoke
+/// stage's, [`crate::gui::stage::shapes::made::instance`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Numbers {
+    /// Where its body lies.
+    pub body: Rectangle,
+    /// Its corners' radius.
+    pub radius: f32,
+    /// What it is drawn as.
+    pub kind: Kind,
+    /// What fixes its hand and where its swatch is read.
+    pub seed: u32,
+    /// How high it stands (under 0: sunk).
+    pub height: f32,
+    /// Its colour.
+    pub fill: Color,
+    /// Its stitches' thread.
+    pub thread: Color,
+    /// How far in its stitches run.
+    pub inset: f32,
+    /// Its glow.
+    pub glow: Color,
+    /// Its shade.
+    pub shade: Color,
+    /// The shade's blur.
+    pub blur: f32,
+    /// The shade's drop.
+    pub drop: f32,
+    /// Its outline's wobble.
+    pub wobble: f32,
+    /// Its rolled edge.
+    pub roll: f32,
+    /// Its thumb's dent.
+    pub dent: f32,
+    /// Felt's fuzz.
+    pub fuzz: f32,
+    /// The light it gives off.
+    pub emit: f32,
 }
 
 impl Piece {
+    /// Its numbers, read.
+    pub fn numbers(&self) -> Numbers {
+        Numbers {
+            body: self.body,
+            radius: self.radius,
+            kind: self.kind,
+            seed: self.seed,
+            height: self.height,
+            fill: self.fill,
+            thread: self.thread,
+            inset: self.inset,
+            glow: self.glow,
+            shade: self.shade,
+            blur: self.blur,
+            drop: self.drop,
+            wobble: self.wobble,
+            roll: self.roll,
+            dent: self.dent,
+            fuzz: self.fuzz,
+            emit: self.emit,
+        }
+    }
+
     /// The room round its body for its wobble, its shade, its fibres and its
     /// glow: the shader draws that far past it.
     pub fn margin(&self) -> f32 {
@@ -168,6 +232,12 @@ fn seed(bounds: Rectangle) -> u32 {
         % 65_521
 }
 
+/// The shade a piece casts, `dark` (its alpha), in `color` where it is
+/// given one, else the ground darkened ([`look::shade`]).
+fn shade(color: Option<Color>, dark: f32) -> Color {
+    color.map_or_else(|| look::shade(dark), |c| look::alpha(c, dark))
+}
+
 /// How far in from its edge a piece's stitches run.
 fn inset(side: f32) -> f32 {
     (side * 0.15).clamp(2.5, 6.0)
@@ -193,6 +263,10 @@ pub struct Felt {
     floating: Option<f32>,
     /// What makes its hand its own ([`Piece::salted`]).
     salt: u32,
+    /// Its hand fixed, whatever its bounds (none: from where it rests).
+    seed: Option<u32>,
+    /// The colour of the shade it casts (none: the ground's, darkened).
+    shade_in: Option<Color>,
 }
 
 impl Felt {
@@ -208,6 +282,8 @@ impl Felt {
             inset: None,
             floating: None,
             salt: 0,
+            seed: None,
+            shade_in: None,
         }
     }
 
@@ -259,25 +335,41 @@ impl Felt {
         Felt { salt, ..self }
     }
 
+    /// Its hand (its outline's wobble, where its fibres are read) fixed by
+    /// `seed`, whatever its bounds: a piece that swells, shrinks or moves
+    /// (the karaoke stage's) keeps its hand from frame to frame.
+    pub fn seed(self, seed: u32) -> Felt {
+        Felt {
+            seed: Some(seed % 65_521),
+            ..self
+        }
+    }
+
+    /// Its shade cast in `color` (as dark as it would be): over a picture,
+    /// where there is no felt's colour to darken (the karaoke stage's).
+    pub fn shade_in(self, color: Color) -> Felt {
+        Felt {
+            shade_in: Some(color),
+            ..self
+        }
+    }
+
     /// The piece the shader draws.
     pub fn piece(&self) -> Piece {
         let body = self.bounds;
         let side = body.width.min(body.height);
         let standing = self.height.clamp(0.0, 1.0);
         let (drop, blur) = depth::AMBIENT;
-        let (shade, blur, drop) = match self.floating {
-            Some(shown) => (look::shade(0.7 * shown), 14.0, 8.0),
-            None => (
-                look::shade(0.5 * standing),
-                blur * standing.max(0.3),
-                drop * standing,
-            ),
+        let (dark, blur, drop) = match self.floating {
+            Some(shown) => (0.7 * shown, 14.0, 8.0),
+            None => (0.5 * standing, blur * standing.max(0.3), drop * standing),
         };
+        let shade = shade(self.shade_in, dark);
         Piece {
             body,
             radius: self.radius.min(body.width / 2.0).min(body.height / 2.0),
             kind: Kind::Felt,
-            seed: seed(self.bounds),
+            seed: self.seed.unwrap_or_else(|| seed(self.bounds)),
             height: depth::FELT * self.height.min(1.0),
             fill: self.fill,
             thread: self.stitch,
@@ -318,6 +410,10 @@ pub struct Clay {
     bead: bool,
     /// What makes its hand its own ([`Piece::salted`]).
     salt: u32,
+    /// Its hand fixed, whatever its bounds (none: from where it rests).
+    seed: Option<u32>,
+    /// The colour of the shade it casts (none: the ground's, darkened).
+    shade_in: Option<Color>,
 }
 
 impl Clay {
@@ -335,6 +431,8 @@ impl Clay {
             emit: 0.0,
             bead: false,
             salt: 0,
+            seed: None,
+            shade_in: None,
         }
     }
 
@@ -394,6 +492,25 @@ impl Clay {
     /// Made by a hand of its own among others alike ([`Piece::salted`]).
     pub fn salt(self, salt: u32) -> Clay {
         Clay { salt, ..self }
+    }
+
+    /// Its hand (its outline's wobble, its dent, where its prints are read)
+    /// fixed by `seed`, whatever its bounds: a piece that swells, pops or
+    /// moves (the karaoke stage's) keeps its hand from frame to frame.
+    pub fn seed(self, seed: u32) -> Clay {
+        Clay {
+            seed: Some(seed % 65_521),
+            ..self
+        }
+    }
+
+    /// Its shade cast in `color` (as dark as it would be): over a picture,
+    /// where there is no felt's colour to darken (the karaoke stage's).
+    pub fn shade_in(self, color: Color) -> Clay {
+        Clay {
+            shade_in: Some(color),
+            ..self
+        }
     }
 
     /// How far it has risen under the pointer (0 to 1).
@@ -456,13 +573,13 @@ impl Clay {
             body,
             radius: self.radius.min(body.width / 2.0).min(body.height / 2.0),
             kind: Kind::Clay,
-            seed: seed(self.bounds),
+            seed: self.seed.unwrap_or_else(|| seed(self.bounds)),
             height: depth::CLAY * self.height * (1.0 + 0.15 * rise) * (1.0 - 0.4 * self.press),
             fill: look::lit(self.fill, -0.06 * self.press),
             thread: Color::TRANSPARENT,
             inset: inset(side),
             glow: look::alpha(self.glow, self.glow.a * (1.0 - self.press)),
-            shade: look::shade(0.5 * standing),
+            shade: shade(self.shade_in, 0.5 * standing),
             blur,
             drop,
             wobble,
@@ -523,58 +640,120 @@ pub enum Axis {
     Across,
 }
 
-/// A run of clay LEDs over `bounds` along `axis`, as many as stand `pitch`
-/// apart (one at least; `gap` between two), a level: `share` (0 to 1) of
-/// them lit from the start, the last partly, the one at `peak` (a share)
-/// lit whole; each in `tone_at` the share of the run at its middle, its
-/// hand its own (`salt` and its place); glowing round where `glow`.
-pub fn led_run(
-    bounds: Rectangle,
-    axis: Axis,
-    (pitch, gap): (f32, f32),
-    (share, peak): (f32, Option<f32>),
-    tone_at: impl Fn(f32) -> Color,
-    salt: u32,
-    glow: bool,
-) -> Vec<Piece> {
-    let long = match axis {
-        Axis::Up => bounds.height,
-        Axis::Across => bounds.width,
-    };
-    let n = ((long + gap) / pitch).floor().max(1.0) as usize;
-    let step = (long + gap) / n as f32;
-    let lit = share.clamp(0.0, 1.0) * n as f32;
-    let peak = peak.map(|p| (p.clamp(0.0, 1.0) * n as f32).ceil() as usize);
-    (0..n)
-        .map(|i| {
-            let bead = match axis {
-                Axis::Up => Rectangle {
-                    y: bounds.y + bounds.height - (i + 1) as f32 * step + gap,
-                    height: step - gap,
-                    ..bounds
-                },
-                Axis::Across => Rectangle {
-                    x: bounds.x + i as f32 * step,
-                    width: step - gap,
-                    ..bounds
-                },
-            };
-            let on = if peak == Some(i + 1) {
-                1.0
-            } else {
-                (lit - i as f32).clamp(0.0, 1.0)
-            };
-            let tone = tone_at((i as f32 + 0.5) / n as f32);
-            let salt = salt.wrapping_mul(131).wrapping_add(i as u32);
-            if glow {
-                led(bead, tone, on, salt)
-            } else {
-                led_flat(bead, tone, on, salt)
-            }
-        })
-        .collect()
+/// Whether an LED glows round itself, or keeps inside its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glow {
+    /// Glowing round itself while lit ([`led`]).
+    Round,
+    /// No glow round it ([`led_flat`]): among lines it must keep inside.
+    Flat,
 }
 
+/// A run of clay LEDs, as it is put together: over its bounds along its
+/// axis, as many as stand its pitch apart (one at least, a gap between
+/// two), a level lit from the start (the last bead partly, the one at its
+/// peak whole), each in the tone its place in the run takes, each by a
+/// hand of its own ([`LedRun::pieces`]). A meter's column, a level's row.
+pub struct LedRun<F> {
+    bounds: Rectangle,
+    axis: Axis,
+    pitch: f32,
+    gap: f32,
+    share: f32,
+    peak: Option<f32>,
+    tone_at: F,
+    salt: u32,
+    glow: Glow,
+}
+
+impl<F: Fn(f32) -> Color> LedRun<F> {
+    /// LEDs over `bounds` along `axis`, each in `tone_at` the share of the
+    /// run at its middle: 9 points apart, 2 between two, none lit,
+    /// glowing round.
+    pub fn new(bounds: Rectangle, axis: Axis, tone_at: F) -> Self {
+        LedRun {
+            bounds,
+            axis,
+            pitch: 9.0,
+            gap: 2.0,
+            share: 0.0,
+            peak: None,
+            tone_at,
+            salt: 0,
+            glow: Glow::Round,
+        }
+    }
+
+    /// `pitch` points apart at most, `gap` between two.
+    pub fn spacing(self, pitch: f32, gap: f32) -> Self {
+        LedRun { pitch, gap, ..self }
+    }
+
+    /// `share` (0 to 1) of them lit.
+    pub fn level(self, share: f32) -> Self {
+        LedRun {
+            share: share.clamp(0.0, 1.0),
+            ..self
+        }
+    }
+
+    /// The bead at `peak` (a share of the run, held) lit whole.
+    pub fn peak(self, peak: Option<f32>) -> Self {
+        LedRun { peak, ..self }
+    }
+
+    /// Its beads' hands their own among other runs.
+    pub fn salt(self, salt: u32) -> Self {
+        LedRun { salt, ..self }
+    }
+
+    /// Glowing round, or not.
+    pub fn glow(self, glow: Glow) -> Self {
+        LedRun { glow, ..self }
+    }
+
+    /// The beads.
+    pub fn pieces(&self) -> Vec<Piece> {
+        let b = self.bounds;
+        let long = match self.axis {
+            Axis::Up => b.height,
+            Axis::Across => b.width,
+        };
+        let n = ((long + self.gap) / self.pitch).floor().max(1.0) as usize;
+        let step = (long + self.gap) / n as f32;
+        let lit = self.share * n as f32;
+        let peak = self
+            .peak
+            .map(|p| (p.clamp(0.0, 1.0) * n as f32).ceil() as usize);
+        (0..n)
+            .map(|i| {
+                let bead = match self.axis {
+                    Axis::Up => Rectangle {
+                        y: b.y + b.height - (i + 1) as f32 * step + self.gap,
+                        height: step - self.gap,
+                        ..b
+                    },
+                    Axis::Across => Rectangle {
+                        x: b.x + i as f32 * step,
+                        width: step - self.gap,
+                        ..b
+                    },
+                };
+                let on = if peak == Some(i + 1) {
+                    1.0
+                } else {
+                    (lit - i as f32).clamp(0.0, 1.0)
+                };
+                let tone = (self.tone_at)((i as f32 + 0.5) / n as f32);
+                let salt = self.salt.wrapping_mul(131).wrapping_add(i as u32);
+                match self.glow {
+                    Glow::Round => led(bead, tone, on, salt),
+                    Glow::Flat => led_flat(bead, tone, on, salt),
+                }
+            })
+            .collect()
+    }
+}
 /// The radius that makes `bounds` a pill.
 fn radius_of(bounds: Rectangle) -> f32 {
     bounds.width.min(bounds.height) / 2.0
@@ -605,6 +784,7 @@ pub fn groove(bounds: Rectangle, share: f32, tone: Color) -> Vec<Piece> {
 pub fn well(radius: f32, fill: Color) -> Felt {
     Felt::cut(radius, fill).height(-0.7)
 }
+
 /// `pieces` as one primitive, cut to `viewport`: its bounds (the pieces'
 /// reach within the viewport) and the pieces from their corner; none
 /// where nothing of them shows.

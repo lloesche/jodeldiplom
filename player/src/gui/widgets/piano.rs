@@ -11,7 +11,7 @@ use iced::widget::canvas::{self, Frame, Geometry, Program, Text};
 use iced::widget::text::Alignment;
 use iced::{Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme};
 
-use super::felt::{pieces, plated};
+use super::felt::plated;
 use super::plate::{Clay, Piece};
 use crate::gui::look::{self, size};
 
@@ -47,7 +47,7 @@ pub fn piano<'a, Message: 'a>(
     })
     .width(Fill)
     .height(Length::Fill);
-    plated(words, pieces(keys)).width(Fill).height(Fill).into()
+    plated(words, keys).width(Fill).height(Fill).into()
 }
 
 /// The keys of a keyboard of `octaves`, `lit` held, as clay over the

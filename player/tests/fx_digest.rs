@@ -233,7 +233,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 9_747_744_076_064_526_435, "{counts:?}");
+    assert_eq!(digest, 28_999_509_359_183_779, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in
@@ -244,5 +244,5 @@ fn the_lyrics_set_in_the_middle_draw_the_same_frames() {
     let (digest, counts) = digest(false);
     assert!(counts.get("text").is_some_and(|&n| n > 0), "{counts:?}");
     assert!(counts.get("felt").is_some_and(|&n| n > 0), "{counts:?}");
-    assert_eq!(digest, 7_507_371_361_578_970_360, "{counts:?}");
+    assert_eq!(digest, 14_110_403_217_348_146_542, "{counts:?}");
 }

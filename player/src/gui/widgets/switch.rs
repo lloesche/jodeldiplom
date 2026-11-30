@@ -5,10 +5,11 @@
 //! for one of a few). They take no click themselves: the row they are on
 //! does.
 
+use iced::mouse::Cursor;
 use iced::widget::{container, space};
 use iced::{Alignment, Element, Length, Point, Rectangle, Size, Widget as _};
 
-use super::felt::{pieces, plated};
+use super::felt::plated;
 use super::plate::{self, Clay, Felt};
 use crate::gui::look::{self, radius};
 use crate::gui::widgets::{icon, Icon};
@@ -23,7 +24,7 @@ const CHECK: f32 = 20.0;
 /// A switch, `on` or off; dimmed where it cannot be turned on
 /// (`usable` false).
 pub fn switch<'a, Message: 'a>(on: bool, usable: bool) -> Element<'a, Message> {
-    let parts = pieces(move |b, _| {
+    let parts = move |b: Rectangle, _: Cursor| {
         let (groove, knob) = match (on, usable) {
             (true, _) => (
                 look::tint(look::accent(), look::ground(), 0.45),
@@ -51,7 +52,7 @@ pub fn switch<'a, Message: 'a>(on: bool, usable: bool) -> Element<'a, Message> {
                 .height(if usable { 0.7 } else { 0.35 })
                 .piece(),
         ]
-    });
+    };
     plated(space().width(SWITCH.0).height(SWITCH.1), parts).into()
 }
 
@@ -73,7 +74,7 @@ pub fn check<'a, Message: 'a>(on: bool, round_: bool) -> Element<'a, Message> {
         .center_x(Length::Fixed(CHECK))
         .center_y(Length::Fixed(CHECK))
         .align_x(Alignment::Center);
-    let parts = pieces(move |b, _| {
+    let parts = move |b: Rectangle, _: Cursor| {
         let dimple = plate::well(corner, look::alpha(look::Tone::Ink.color(), 0.08));
         let mut pieces = vec![dimple.at(b).piece()];
         if on {
@@ -85,6 +86,6 @@ pub fn check<'a, Message: 'a>(on: bool, round_: bool) -> Element<'a, Message> {
             );
         }
         pieces
-    });
+    };
     plated(well, parts).into()
 }

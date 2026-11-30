@@ -19,16 +19,16 @@
 //! too, so it always reads.
 
 use super::gpu::Instance;
-use super::palette::{color, ui_rgba};
+use super::palette::{rgb_color, ui_rgba};
 use super::shapes::made;
 use super::{rgba, Lane, Stage, GOLD, WHITE};
-use crate::gui::look::{self, radius};
-use crate::gui::widgets::plate::{Clay, Felt};
-
 use crate::core::singing::{multiplier, Singing};
 use crate::gui::big_text::{Face, COVER_PAD};
 use crate::gui::fx::{self, Text};
+use crate::gui::look::{self, radius};
+use crate::gui::widgets::plate::{Clay, Felt};
 use crate::tiers::Tier;
+use iced::Color;
 
 /// The widest streak the pill makes room for.
 const WIDEST: &str = "888 in a row";
@@ -274,7 +274,9 @@ impl Stage {
             radius::PILL,
             ui.accent,
         )
-        .glow(color(rgba(GOLD, 0.25 + 0.45 * up)));
+        .glow(rgb_color(GOLD, 0.25 + 0.45 * up))
+        .seed(made::role::BADGE)
+        .shade_in(Color::BLACK);
         out.push(made::instance(&disc.piece().faded(alpha), scale));
         let ink = ui_rgba(ui.accent_ink, 0.92 * alpha);
         let at = (lane.head - tw / 2.0, cy - px * HALF_TALL * pop);
@@ -309,7 +311,9 @@ impl Stage {
             look::alpha(ui.ground, 0.88),
         )
         .height(0.5)
-        .stitch(color([ink[0], ink[1], ink[2], 0.75]));
+        .stitch(rgb_color(effects.theme.color(tier), 0.75))
+        .seed(made::role::NAME)
+        .shade_in(Color::BLACK);
         out.push(made::instance(&patch.piece().faded(alpha), scale));
         let ny = cy + name_dy - self.cap_middle(Face::SHOUT, named) + COVER_PAD as f32;
         self.text(

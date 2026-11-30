@@ -9,14 +9,14 @@
 
 use super::super::big_text::{BigText, Face};
 use super::gpu::Instance;
-use super::palette::{color, rgba};
+use super::palette::{rgb_color, rgba};
 use super::shapes::made;
+use super::{Lane, Stage};
 use crate::gui::look::{self, radius};
 use crate::gui::widgets::plate::Felt;
-
-use super::{Lane, Stage};
 use crate::theme::Theme;
 use crate::view::karaoke::KaraokePicture;
+use iced::Color;
 
 /// How large the count-in's number is at most, a share of the screen's
 /// height; the cue's.
@@ -100,7 +100,9 @@ impl Stage {
             look::alpha(theme.ui.panel, 0.92),
         )
         .height(0.6)
-        .stitch(look::alpha(color(rgba(theme.accent(), 1.0)), 0.7));
+        .stitch(rgb_color(theme.accent(), 0.7))
+        .seed(made::role::COUNT)
+        .shade_in(Color::BLACK);
         out.push(made::instance(&patch.piece().faded(c.alpha), scale));
         let number = (Face::SHOUT, c.text.as_str());
         let split = f32::INFINITY;

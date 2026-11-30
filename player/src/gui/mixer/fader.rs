@@ -35,7 +35,7 @@ use crate::core::desk::meter::{Meter, ZONES};
 use crate::core::desk::{taper, Channel, DeskAction};
 use crate::core::Action;
 use crate::gui::look::{self, radius, size};
-use crate::gui::widgets::plate::{self, Axis, Clay, Felt, Piece};
+use crate::gui::widgets::plate::{self, Axis, Clay, Felt, LedRun, Piece};
 use crate::gui::window::Message;
 use crate::theme::Ui;
 
@@ -296,15 +296,15 @@ impl Fader {
             out.push(plate::well(3.0, well()).at(hole).piece());
             let peak =
                 (m.peak_db > m.db && m.peak_db != f32::NEG_INFINITY).then(|| self.share(m.peak_db));
-            out.extend(plate::led_run(
-                at(x, g.top, g.meter_w, travel),
-                Axis::Up,
-                (PITCH, BEAD_GAP),
-                (self.share(m.db), peak),
-                |share| self.zone_at(share),
-                k as u32,
-                true,
-            ));
+            let column = LedRun::new(at(x, g.top, g.meter_w, travel), Axis::Up, |share| {
+                self.zone_at(share)
+            });
+            let column = column
+                .spacing(PITCH, BEAD_GAP)
+                .level(self.share(m.db))
+                .peak(peak)
+                .salt(k as u32);
+            out.extend(column.pieces());
             if self.wide {
                 let c = (x + g.meter_w / 2.0, g.top - LAMP_ROOM / 2.0 - 2.0);
                 let lamp = at(c.0 - 5.0, c.1 - 5.0, 10.0, 10.0);

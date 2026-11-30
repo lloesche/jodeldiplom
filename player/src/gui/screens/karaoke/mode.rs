@@ -13,7 +13,9 @@
 //! controls go. The pointer hides over all of it, controls too, while the
 //! core says ([`crate::core::karaoke::pointer`]).
 
+use iced::mouse::Cursor;
 use iced::widget::{column, mouse_area, opaque, row, stack, text, Space};
+use iced::Rectangle;
 use iced::{Alignment, Color, Element, Fill, Padding, Widget as _};
 
 use crate::core::karaoke::{self, controls};
@@ -85,7 +87,7 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
 fn bar<'a>(state: &State, shown: f32) -> Element<'a, Message> {
     let body = widgets::plated(
         column![controls_row(state, shown), hint(shown)].spacing(space::S),
-        widgets::pieces(move |b, _| {
+        move |b: Rectangle, _: Cursor| {
             // Past the window's sides and bottom, so only its top frays.
             let past = iced::Rectangle {
                 x: b.x - 8.0,
@@ -97,7 +99,7 @@ fn bar<'a>(state: &State, shown: f32) -> Element<'a, Message> {
             vec![widgets::plate::Felt::new(past, 0.0, fill)
                 .height(0.6 * shown)
                 .piece()]
-        }),
+        },
     )
     .padding(Padding::from([space::M, space::XL]))
     .height(BAR)

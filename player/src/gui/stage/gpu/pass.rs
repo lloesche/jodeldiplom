@@ -291,7 +291,6 @@ impl StagePass {
             return;
         };
         let mut grown = false;
-
         if self.atlas.is_none() && !feed.uploads.is_empty() {
             let (atlas, view) = atlas_texture(device, ATLAS);
             (self.atlas, self.atlas_view, grown) = (Some(atlas), view, true);

@@ -8,10 +8,12 @@
 //! theme and data folder, the microphone on the Karaoke tab and the Mixer
 //! tab, the theme compared on the Synth tab.
 
+use iced::mouse::Cursor;
 use iced::widget::{container, row, text, Column, Space};
+use iced::Rectangle;
 use iced::{Alignment, Color, Element, Padding, Widget as _};
 
-use super::felt::{pieces, plated, Felt};
+use super::felt::{plated, Felt};
 use super::plate::{self, Clay};
 use super::{badge, icon, item, led, Icon};
 use crate::gui::look::{self, radius, size, space, Tone};
@@ -37,14 +39,14 @@ pub fn opener<'a, Message: 'a>(
     ]
     .spacing(space::S)
     .align_y(Alignment::Center);
-    let chip = pieces(|bounds, cursor| {
+    let chip = |bounds: Rectangle, cursor: Cursor| {
         let over = if cursor.is_over(bounds) { 1.0 } else { 0.0 };
         vec![Clay::new(bounds, radius::CONTROL, look::clay())
             .height(0.75)
             .hover(over)
             .glow(look::glow(0.12 * over))
             .piece()]
-    });
+    };
     plated(value, chip)
         .center_y(look::height::CHIP + 4.0)
         .padding(Padding::from([0.0, space::M]))
