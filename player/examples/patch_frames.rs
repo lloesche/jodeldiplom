@@ -7,7 +7,9 @@
 //!   `OUT_DIR/badge-WxH-STREAK.png` (`…-0.png` the name alone: the streak
 //!   just lost, the badge fading as its rung);
 //! - `score`: the score's patch top right at a run of points (its rung
-//!   under it at the last), `OUT_DIR/score-WxH-POINTS.png`;
+//!   under it at the last), at rest, `OUT_DIR/score-WxH-POINTS.png`, and
+//!   swollen mid-pop (rolling up to them from up to [`JUMP`] under, a tenth
+//!   of a second in: glowing in full), `OUT_DIR/score-WxH-POINTS-swollen.png`;
 //! - `count`: the count-in's round patch at each number, as it starts and
 //!   halfway through its beat, and the cue after a break, before the
 //!   singing, `OUT_DIR/count-WxH-WHAT.png`.
@@ -38,23 +40,29 @@ const POINTS: [u32; 6] = [0, 7, 1_234, 98_765, 4_567_890, 123_456_789];
 /// The frames each is held for before it is drawn (the pop settled, the
 /// counter at rest).
 const HOLD: u32 = 60;
+/// The score's jump to its points when drawn swollen (a big one: it swells
+/// in full), and the frames after it the frame drawn is.
+const JUMP: u32 = 100_000;
+const SWELLING: u32 = 6;
 /// The air left round a piece's box in its cut, a share of the window's
 /// height (its shade, its fuzz, the disc past the badge's box).
 const AIR: f32 = 0.03;
 
-/// The picture a case makes of a frame's.
-type Make = Box<dyn Fn(KaraokePicture) -> KaraokePicture>;
+/// The picture a case makes of a frame's, before its hold is over or
+/// after.
+type Make = Box<dyn Fn(KaraokePicture, bool) -> KaraokePicture>;
 /// The box (left, top, right, bottom) a piece keeps to in the window's
 /// area, as the stage lays it out.
 type Crop = fn(&mut Stage, (f32, f32, f32, f32)) -> [f32; 4];
 
 /// What is drawn: its name, the streak held and the one drawn last, when
-/// in the song it is drawn, the picture made of the frame's, and the box
-/// it is cut round.
+/// in the song it is drawn, how many frames after its hold it is drawn,
+/// the picture made of the frame's, and the box it is cut round.
 struct Case {
     name: String,
     streak: (u32, u32),
     at: f64,
+    after: u32,
     make: Make,
     crop: Crop,
 }
@@ -83,23 +91,40 @@ fn cases(piece: &str) -> Vec<Case> {
                 name: s.to_string(),
                 streak: (if s == 0 { 103 } else { s }, s),
                 at: 2.0,
-                make: Box::new(|p| p),
+                after: 0,
+                make: Box::new(|p, _| p),
                 crop: badge_box,
             })
             .collect(),
         "score" => (POINTS.iter().enumerate())
-            .map(|(k, &points)| {
+            .flat_map(|(k, &points)| {
                 let streak = if k + 1 == POINTS.len() { 103 } else { 0 };
-                Case {
-                    name: points.to_string(),
-                    streak: (streak, streak),
-                    at: 2.0,
-                    make: Box::new(move |p| KaraokePicture {
-                        score: Some(Score { points, streak }),
-                        ..p
-                    }),
-                    crop: score_box,
-                }
+                [false, true].map(|swollen| {
+                    let from = if swollen {
+                        points.saturating_sub(JUMP)
+                    } else {
+                        points
+                    };
+                    let name = if swollen {
+                        format!("{points}-swollen")
+                    } else {
+                        points.to_string()
+                    };
+                    Case {
+                        name,
+                        streak: (streak, streak),
+                        at: 2.0,
+                        after: if swollen { SWELLING } else { 0 },
+                        make: Box::new(move |p, after| KaraokePicture {
+                            score: Some(Score {
+                                points: if after { points } else { from },
+                                streak,
+                            }),
+                            ..p
+                        }),
+                        crop: score_box,
+                    }
+                })
             })
             .collect(),
         "count" => {
@@ -109,7 +134,7 @@ fn cases(piece: &str) -> Vec<Case> {
                     let name = format!("{n}-{:02}", (through * 10.0) as u32);
                     all.push((
                         name,
-                        Box::new(move |p| KaraokePicture {
+                        Box::new(move |p, _| KaraokePicture {
                             count: Some((n, through)),
                             ..p
                         }),
@@ -122,7 +147,7 @@ fn cases(piece: &str) -> Vec<Case> {
                 };
                 all.push((
                     format!("cue{n}"),
-                    Box::new(move |p| KaraokePicture {
+                    Box::new(move |p, _| KaraokePicture {
                         cue: Some(cue),
                         ..p
                     }),
@@ -134,6 +159,7 @@ fn cases(piece: &str) -> Vec<Case> {
                     streak: (0, 0),
                     // Before the singing, as a count-in is.
                     at: -3.0,
+                    after: 0,
                     make,
                     crop: count_box,
                 })
@@ -164,11 +190,11 @@ fn main() {
                 &jodeldiplom::core::singing::melodic(&melody),
             );
             let mut stage = Stage::default();
-            for f in 0..=HOLD {
+            for f in 0..=HOLD + case.after {
                 let (held, drawn) = case.streak;
-                singing.tally.streak = if f == HOLD { drawn } else { held };
+                singing.tally.streak = if f >= HOLD { drawn } else { held };
                 let now = case.at + f64::from(f) / FPS;
-                let picture = (case.make)(picture_at(&sung, now, &singing));
+                let picture = (case.make)(picture_at(&sung, now, &singing), f >= HOLD);
                 let song = Song::new(&singing, sung.clone(), Some(LENGTH));
                 let step = (now, 1.0 / FPS as f32);
                 let frame = stage.scene((&song, true), &picture, area, step, &Tint::STAGE);
