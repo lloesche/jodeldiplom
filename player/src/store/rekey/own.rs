@@ -60,86 +60,18 @@ fn as_key(song: &str) -> Option<SongKey> {
 }
 
 /// The user's own records by path in a data folder and its settings
-/// folder, as they are now.
-pub struct Records {
+/// folder, as they are now, and once looked at ([`Own::look`]) what was
+/// found of them.
+pub struct Own {
     data: PathBuf,
     /// Whether `scores.txt` is of version 1 or 2.
     old_file: bool,
     /// Whether old scores wait in [`WAITING`].
     waiting_file: bool,
-    /// The old scores of the two, by path.
+    /// The old scores of the two, by path, not looked at yet.
     lines: Vec<(String, Best)>,
-    /// The old grids' files.
-    grids: Vec<PathBuf>,
-}
-
-impl Records {
-    /// The records by path in the data folder `data` and the settings
-    /// folder `settings`.
-    pub fn read(data: &Path, settings: &Path) -> Records {
-        let old = old_scores(&scores_file(data));
-        let waiting = old_scores(&data.join(WAITING));
-        Records {
-            data: data.to_owned(),
-            old_file: old.is_some(),
-            waiting_file: waiting.is_some(),
-            lines: old.into_iter().chain(waiting).flatten().collect(),
-            grids: files_under(&settings.join(grids::OLD)),
-        }
-    }
-
-    /// How many records there are.
-    pub fn len(&self) -> usize {
-        self.lines.len() + self.grids.len()
-    }
-
-    /// Each record's song found through `songs`, waiting for a song's disk
-    /// where `may_wait`, telling `progress` how many are looked at.
-    pub fn look(self, songs: &Songs, may_wait: bool, progress: &mut dyn FnMut(usize)) -> Own {
-        let wait = |path: &Path| may_wait && !root(path).exists();
-        let mut own = Own {
-            data: self.data,
-            old_file: self.old_file,
-            waiting_file: self.waiting_file,
-            keyed: Bests::new(),
-            grids: Vec::new(),
-            stray: Vec::new(),
-            waits: false,
-        };
-        let scored = self.lines.len();
-        for (k, (song, best)) in self.lines.into_iter().enumerate() {
-            progress(k);
-            let path = Path::new(&song);
-            match as_key(&song).or_else(|| songs.find(path)) {
-                Some(key) => scores::raise(&mut own.keyed, key, best),
-                None => own.waits |= wait(path),
-            }
-        }
-        for (k, file) in self.grids.into_iter().enumerate() {
-            progress(scored + k);
-            let track = (fs::read_to_string(&file).ok()).and_then(|t| grids::old_key(&t));
-            // Its track as it was kept for (its size another: not its grid).
-            let folder = track.and_then(|(path, size)| match fs::metadata(&path) {
-                Ok(meta) => (meta.len() == size).then(|| songs.folder(&path)).flatten(),
-                Err(_) => {
-                    own.waits |= wait(&path);
-                    None
-                }
-            });
-            match folder {
-                Some(folder) => own.grids.push((file, folder.join(song::GRID))),
-                None => own.stray.push(file),
-            }
-        }
-        own
-    }
-}
-
-/// What was found of the user's own records by path.
-pub struct Own {
-    data: PathBuf,
-    old_file: bool,
-    waiting_file: bool,
+    /// The old grids' files, not looked at yet.
+    files: Vec<PathBuf>,
     /// The scores whose song was found, by key.
     keyed: Bests,
     /// Each old grid whose song was found, and where it goes.
@@ -151,6 +83,59 @@ pub struct Own {
 }
 
 impl Own {
+    /// The records by path in the data folder `data` and the settings
+    /// folder `settings`.
+    pub fn read(data: &Path, settings: &Path) -> Own {
+        let old = old_scores(&scores_file(data));
+        let waiting = old_scores(&data.join(WAITING));
+        Own {
+            data: data.to_owned(),
+            old_file: old.is_some(),
+            waiting_file: waiting.is_some(),
+            lines: old.into_iter().chain(waiting).flatten().collect(),
+            files: files_under(&settings.join(grids::OLD)),
+            keyed: Bests::new(),
+            grids: Vec::new(),
+            stray: Vec::new(),
+            waits: false,
+        }
+    }
+
+    /// How many records there are to look at.
+    pub fn len(&self) -> usize {
+        self.lines.len() + self.files.len()
+    }
+
+    /// Each record's song found through `songs`, waiting for a song's disk
+    /// where `may_wait`, telling `progress` how many are looked at.
+    pub fn look(&mut self, songs: &Songs, may_wait: bool, progress: &mut dyn FnMut(usize)) {
+        let wait = |path: &Path| may_wait && !root(path).exists();
+        let scored = self.lines.len();
+        for (k, (song, best)) in std::mem::take(&mut self.lines).into_iter().enumerate() {
+            progress(k);
+            let path = Path::new(&song);
+            match as_key(&song).or_else(|| songs.find(path)) {
+                Some(key) => scores::raise(&mut self.keyed, key, best),
+                None => self.waits |= wait(path),
+            }
+        }
+        for (k, file) in std::mem::take(&mut self.files).into_iter().enumerate() {
+            progress(scored + k);
+            let track = (fs::read_to_string(&file).ok()).and_then(|t| grids::old_key(&t));
+            // Its track as it was kept for (its size another: not its grid).
+            let folder = track.and_then(|(path, size)| match fs::metadata(&path) {
+                Ok(meta) => (meta.len() == size).then(|| songs.folder(&path)).flatten(),
+                Err(_) => {
+                    self.waits |= wait(&path);
+                    None
+                }
+            });
+            match folder {
+                Some(folder) => self.grids.push((file, folder.join(song::GRID))),
+                None => self.stray.push(file),
+            }
+        }
+    }
     /// The steps of taking them over; what no song was found for left
     /// where it is while a disk is `waiting`, else kept apart. The old
     /// scores' file is kept elsewhere before `scores.txt` is written anew.
@@ -372,5 +357,28 @@ mod tests {
         let line = step.line();
         assert_eq!(line.matches('\n').count(), 1);
         assert_eq!(Step::parse(line.trim_end_matches('\n')), Some(step));
+    }
+    /// A file at the data folder's root kept apart goes to
+    /// `unmatched/<its name>`, numbered where that is taken; once every
+    /// numbered name is, an error rather than a start that never ends.
+    #[test]
+    fn a_file_kept_apart_gets_a_free_name_or_an_error() {
+        use super::super::{free_place, NUMBERED};
+        let dir = jodel_testkit::TempDir::new("rekey-own-apart");
+        let data = dir.join("data");
+        let from = data.join(WAITING);
+        put(&from, b"new");
+        let to = data.join(UNMATCHED).join(WAITING);
+        assert_eq!(free_place(&data, &from, &to), Ok(to.clone()));
+        put(&to, b"old");
+        let numbered = |n: u32| PathBuf::from(format!("{}.{n}", to.display()));
+        assert_eq!(free_place(&data, &from, &to), Ok(numbered(1)));
+        // The same bytes there already (moved before a stop): that one.
+        put(&numbered(1), b"new");
+        assert_eq!(free_place(&data, &from, &to), Ok(numbered(1)));
+        for n in 1..=NUMBERED {
+            put(&numbered(n), b"taken");
+        }
+        assert!(free_place(&data, &from, &to).is_err());
     }
 }

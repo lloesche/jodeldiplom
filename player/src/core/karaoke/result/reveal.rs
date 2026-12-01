@@ -202,7 +202,7 @@ impl Reveal {
         let best = if r.new_best() {
             Some(Beat::NewBest)
         } else {
-            r.best.or(r.demo.then_some(0)).map(Beat::Best)
+            r.best.was().or(r.demo.then_some(0)).map(Beat::Best)
         };
         if let Some(best) = best {
             beats.push((t, best));
@@ -386,10 +386,9 @@ mod tests {
             streak: 17,
             phrases: tiers.iter().map(|&t| phrase(t)).collect(),
             medal: whole.then(|| Medal::of(hit, words)).flatten(),
-            best,
+            best: best.into(),
             whole,
             demo: false,
-            kept: true,
         }
     }
 

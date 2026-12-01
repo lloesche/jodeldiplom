@@ -8,7 +8,7 @@ mod common;
 
 use common::karaoke_tab as tab;
 use jodel_playback::{Command, Event};
-use jodeldiplom::core::karaoke::result::Motion;
+use jodeldiplom::core::karaoke::result::{Before, Motion};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::{karaoke, update, Action, Effect, State};
 use jodeldiplom::gui::stage::gpu::{Instance, StageFrame};
@@ -86,8 +86,8 @@ fn a_song_whose_key_is_not_known_keeps_no_best() {
     sing_four(&mut state, 3.0);
     ended(&mut state, 0);
     let r = &state.karaoke.result.as_ref().expect("a result").result;
-    assert_eq!((r.points, r.best), (300, None));
-    assert!(!r.kept && !r.new_best());
+    assert_eq!((r.points, r.best), (300, Before::Unknown));
+    assert!(!r.new_best());
     assert!(!state.karaoke.bests_changed && state.karaoke.bests.is_empty());
     assert_eq!(jodeldiplom::view::karaoke::best_words(r), "");
 }
@@ -132,7 +132,7 @@ fn a_song_sung_to_its_end_shows_its_medal_and_keeps_its_best() {
         .result
         .clone();
     assert_eq!(
-        (result.points, result.medal, result.best),
+        (result.points, result.medal, result.best.was()),
         (0, None, Some(300))
     );
     assert!(!result.new_best() && !state.karaoke.bests_changed);
@@ -496,6 +496,7 @@ fn a_song_sought_on_and_played_out_shows_its_result() {
     use jodeldiplom::core::karaoke::result::Verdict;
     for (index, seek) in [(0, true), (1, true), (0, false), (1, false)] {
         let mut state = started(index);
+        known(&mut state);
         hear(&mut state, 0.0, 4.5, 3.0);
         assert_eq!(state.karaoke.singing.tally.score, 300);
         if seek {
@@ -564,7 +565,7 @@ fn a_song_played_out_with_nothing_scored_shows_its_result() {
         let r = &shown.result;
         assert_eq!((r.points, r.hit, r.words, r.streak), (0, 0, 0, 0));
         assert_eq!(
-            (r.verdict(), r.medal, r.best),
+            (r.verdict(), r.medal, r.best.was()),
             (Verdict::Silent, None, best)
         );
         assert!(!r.new_best() && !state.karaoke.bests_changed);

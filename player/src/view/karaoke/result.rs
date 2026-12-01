@@ -124,7 +124,7 @@ pub fn best_words(r: &SongResult) -> String {
     if r.demo {
         return "Sung by the demo key: not a best".to_owned();
     }
-    match (r.new_best(), r.best) {
+    match (r.new_best(), r.best.was()) {
         (true, None) => "Your first score!".to_owned(),
         (true, Some(b)) => format!("Up from {}", points_text(b)),
         (false, Some(b)) => format!("Your best: {}", points_text(b)),
@@ -172,10 +172,9 @@ mod tests {
             streak: 17,
             phrases: Vec::new(),
             medal,
-            best,
+            best: best.into(),
             whole,
             demo: false,
-            kept: true,
         }
     }
 

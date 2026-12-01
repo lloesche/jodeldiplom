@@ -115,24 +115,47 @@ pub struct SongResult {
     pub phrases: Vec<Shone>,
     /// The medal won, if any (none unless sung whole).
     pub medal: Option<Medal>,
-    /// The best score of the song before (none: the first).
-    pub best: Option<u32>,
+    /// The song's best score before.
+    pub best: Before,
     /// Whether the song was sung whole (from its start): only then a medal
     /// and a best.
     pub whole: bool,
     /// Whether the demo key sang some of it ([`crate::core::singing::Demo`]): shown all
     /// the same, never a best.
     pub demo: bool,
-    /// Whether the song's best is kept (its key known): else none is known,
-    /// and none is new.
-    pub kept: bool,
+}
+
+/// A song's best score before it was sung.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Before {
+    /// Not known: its best is not kept (its key not known), and none is new.
+    Unknown,
+    /// None: this is its first score.
+    First,
+    /// This many points.
+    Was(u32),
+}
+
+impl Before {
+    /// The points of the best before, if there was one.
+    pub fn was(self) -> Option<u32> {
+        match self {
+            Before::Was(points) => Some(points),
+            Before::Unknown | Before::First => None,
+        }
+    }
+}
+
+impl From<Option<u32>> for Before {
+    /// A best known: its points, or none (the first).
+    fn from(best: Option<u32>) -> Before {
+        best.map_or(Before::First, Before::Was)
+    }
 }
 
 impl SongResult {
     /// How `title` was sung, by its `tally` and the `phrases` that shone,
-    /// the song having `notes` words on notes and `best` the best before
-    /// (`None`: its best not kept, the song's key not known; `Some(None)`:
-    /// its first):
+    /// the song having `notes` words on notes and `best` the best before:
     /// sung whole where most of its words were heard (from its start), and
     /// only then a medal by the words hit.
     pub fn new(
@@ -140,7 +163,7 @@ impl SongResult {
         tally: &Tally,
         phrases: Vec<Shone>,
         notes: usize,
-        best: Option<Option<u32>>,
+        best: Before,
     ) -> SongResult {
         let (hit, words) = (tally.hit_words, tally.scored_words);
         let whole = u64::from(words) * 10 >= notes as u64 * 9;
@@ -152,10 +175,9 @@ impl SongResult {
             streak: tally.best_streak,
             phrases,
             medal: whole.then(|| Medal::of(hit, words)).flatten(),
-            best: best.flatten(),
+            best,
             whole,
             demo: tally.demo,
-            kept: best.is_some(),
         }
     }
 
@@ -163,10 +185,13 @@ impl SongResult {
     /// scored, none of it by the demo key), beating the best before (or the
     /// song's first score), where its best is kept.
     pub fn new_best(&self) -> bool {
-        self.kept
-            && !self.demo
+        !self.demo
             && matches!(self.verdict(), Verdict::Medal(_) | Verdict::Cheer)
-            && self.best.is_none_or(|b| self.points > b)
+            && match self.best {
+                Before::Unknown => false,
+                Before::First => true,
+                Before::Was(b) => self.points > b,
+            }
     }
 
     /// What it comes to.

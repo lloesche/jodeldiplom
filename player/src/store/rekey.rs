@@ -225,7 +225,7 @@ fn carry_out(
                 crate::store::scores::save(file, &bests).map_err(|e| failed(e, file))?;
             }
             Step::Keep(from, to) if !gone(from) => {
-                let into = free_place(data, from, to);
+                let into = free_place(data, from, to)?;
                 durable::move_file(from, &into).map_err(|e| failed(e, from))?;
             }
             Step::Keep(..) => {}
@@ -235,31 +235,37 @@ fn carry_out(
     Ok(())
 }
 
+/// How many numbered names a file kept apart may try ([`free_place`]).
+const NUMBERED: u32 = 1000;
+
 /// Where a file of the user's own `from` goes in `data` when it is meant
 /// for `to`: there, where nothing else is (or the same bytes, moved there
-/// before a stop); else kept apart, `unmatched/<its folder>/<its name>`,
-/// numbered `.1`, `.2`, … until a name is free.
-fn free_place(data: &Path, from: &Path, to: &Path) -> PathBuf {
+/// before a stop); else kept apart, `unmatched/<its folder>/<its name>`
+/// (`unmatched/<its name>` for one at the data folder's root), numbered
+/// `.1`, `.2`, … up to [`NUMBERED`] until a name is free; past that, an
+/// error (tried again at the next start).
+fn free_place(data: &Path, from: &Path, to: &Path) -> Result<PathBuf, String> {
     let fits = |p: &Path| match fs::read(p) {
         Ok(there) => fs::read(from).is_ok_and(|b| b == there),
         Err(e) => e.kind() == io::ErrorKind::NotFound,
     };
     if fits(to) {
-        return to.to_owned();
+        return Ok(to.to_owned());
     }
-    let name = |p: &Path| p.file_name().unwrap_or_default().to_owned();
-    let apart = (data.join(UNMATCHED))
-        .join(from.parent().map(name).unwrap_or_default())
-        .join(name(from));
-    let numbered = (1..).map(|n: u32| {
+    let name = from.file_name().unwrap_or_default();
+    let mut apart = data.join(UNMATCHED);
+    if let Some(folder) = from.parent().filter(|p| *p != data) {
+        apart.push(folder.file_name().unwrap_or_default());
+    }
+    apart.push(name);
+    let numbered = (1..=NUMBERED).map(|n| {
         let mut path = apart.clone().into_os_string();
         path.push(format!(".{n}"));
         PathBuf::from(path)
     });
-    std::iter::once(apart.clone())
-        .chain(numbered)
+    (std::iter::once(apart.clone()).chain(numbered))
         .find(|p| fits(p))
-        .unwrap_or(apart)
+        .ok_or_else(|| format!("{}: no free name to keep it apart", apart.display()))
 }
 
 /// `text` on one line of the plan: its back slashes, new lines and tabs
@@ -498,8 +504,8 @@ fn plan(
     let mut waiting = false;
     let named = songs_named(data, settings, &analyses);
     // The songs, then the user's own records by path: one count.
-    let records = own::Records::read(data, settings);
-    let all = named.len() + records.len();
+    let mut own = own::Own::read(data, settings);
+    let all = named.len() + own.len();
     for (k, path) in named.iter().enumerate() {
         progress(k, all);
         let Some((size, nanos)) = stamp(path) else {
@@ -564,7 +570,7 @@ fn plan(
         }
     }
     // The best scores and grids fixed by hand, by the same rules.
-    let own = records.look(songs, may_wait, &mut |k| progress(named.len() + k, all));
+    own.look(songs, may_wait, &mut |k| progress(named.len() + k, all));
     progress(all, all);
     waiting |= own.waits;
     own.steps(waiting, &mut steps);

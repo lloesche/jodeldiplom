@@ -595,6 +595,18 @@ impl App {
             }
             self.key_of(&start.info.path);
         }
+        // Ended before its key was known (its song read for it since):
+        // looked up again, so its best is kept.
+        if let Action::Engine(Event::TrackEnded {
+            index,
+            finished: true,
+        }) = action
+        {
+            let path = self.state.queue.paths.get(*index).cloned();
+            if let Some(path) = path.filter(|p| !self.state.karaoke.keys.contains_key(p)) {
+                self.key_of(&path);
+            }
+        }
         if let Action::Engine(
             Event::Position(_)
             | Event::TrackStarted(_)
@@ -611,19 +623,26 @@ impl App {
     /// The key of the song at `path` handed to the core, for its best
     /// ([`core::karaoke::KaraokeState::keys`]): as the songs know it (the
     /// queue's song carries it, checked once a run), out of the reducer.
-    /// One not known has no best kept: said in the trace.
+    /// One not known (its file changed since, say) has none, so no best is
+    /// kept under an old key: said in the trace in Karaoke mode.
     fn key_of(&mut self, path: &Path) {
         let Some(songs) = &self.songs else {
             return;
         };
+        let keys = &mut self.state.karaoke.keys;
         match songs.lookup(path) {
             Some(key) => {
-                self.state.karaoke.keys.insert(path.to_owned(), key);
+                keys.insert(path.to_owned(), key);
             }
-            None => crate::trace::note(format_args!(
-                "karaoke: {}: its key not known, its best not kept",
-                path.display()
-            )),
+            None => {
+                keys.remove(path);
+                if core::karaoke::in_mode(&self.state) {
+                    crate::trace::note(format_args!(
+                        "karaoke: {}: its key not known, its best not kept",
+                        path.display()
+                    ));
+                }
+            }
         }
     }
 
@@ -632,6 +651,13 @@ impl App {
     /// best scores kept where the core changed them.
     fn follow(&mut self) {
         self.session.note(&self.state, self.clock.now());
+        // The songs' keys: only the queue's kept.
+        let karaoke = &mut self.state.karaoke;
+        if karaoke.keys.len() > self.state.queue.paths.len() {
+            let queued: std::collections::HashSet<&PathBuf> =
+                self.state.queue.paths.iter().collect();
+            karaoke.keys.retain(|path, _| queued.contains(path));
+        }
         self.mic_turn();
         // Karaoke mode takes the card.
         let holds = core::karaoke::holds_the_card(&self.state);

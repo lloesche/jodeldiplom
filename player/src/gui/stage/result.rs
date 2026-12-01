@@ -541,10 +541,9 @@ mod tests {
             .map(phrase)
             .to_vec(),
             medal,
-            best,
+            best: best.into(),
             whole,
             demo: false,
-            kept: true,
         }
     }
 

@@ -868,7 +868,8 @@ fn main() {
                 // revealed frame by frame until it is still, as many times
                 // as it is judged by.
                 let (tally, phrases, notes) = singing.take();
-                let result = SongResult::new("Shine on".into(), &tally, phrases, notes, Some(None));
+                let result =
+                    SongResult::new("Shine on".into(), &tally, phrases, notes, None.into());
                 let shown = Arc::new(Shown::new(result, 1, 0));
                 let still = shown.reveal.still();
                 for run in 0..scene.judge.runs() {

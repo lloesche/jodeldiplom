@@ -171,7 +171,7 @@ impl RevealSounds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::karaoke::result::{Medal, SongResult};
+    use crate::core::karaoke::result::{Before, Medal, SongResult};
     use crate::core::shine::Shone;
 
     fn result(tiers: &[Option<Tier>]) -> SongResult {
@@ -190,10 +190,9 @@ mod tests {
             streak: Tier::named("Awesome").spec().streak,
             phrases: tiers.iter().map(phrase).collect(),
             medal: Some(Medal::Gold),
-            best: Some(5_000),
+            best: Before::Was(5_000),
             whole: true,
             demo: false,
-            kept: true,
         }
     }
 
@@ -362,8 +361,7 @@ mod tests {
         let demo = Shown::new(
             SongResult {
                 demo: true,
-                kept: true,
-                best: None,
+                best: Before::First,
                 ..s.result.clone()
             },
             4,

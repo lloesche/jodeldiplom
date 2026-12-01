@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use jodeldiplom::core::karaoke::result::{Medal, Shown, SongResult};
+use jodeldiplom::core::karaoke::result::{Before, Medal, Shown, SongResult};
 use jodeldiplom::core::shine::{Shone, Tier};
 use jodeldiplom::core::singing::Singing;
 use jodeldiplom::gui::backdrop::{Cue, Shows, Visualiser};
@@ -76,10 +76,9 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         streak: 112,
         phrases: phrases("413042413.0432114032"),
         medal: Some(Medal::Gold),
-        best: Some(98_500),
+        best: Before::Was(98_500),
         whole: true,
         demo: false,
-        kept: true,
     };
     let none = SongResult {
         title: "Bohemian Rhapsody".into(),
@@ -89,10 +88,9 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         streak: 6,
         phrases: phrases("..0...0..0.."),
         medal: None,
-        best: Some(3_400),
+        best: Before::Was(3_400),
         whole: true,
         demo: false,
-        kept: true,
     };
     let part = SongResult {
         title: "こんにちは世界".into(),
@@ -102,10 +100,9 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         streak: 14,
         phrases: phrases("1301"),
         medal: None,
-        best: None,
+        best: Before::First,
         whole: false,
         demo: false,
-        kept: true,
     };
     let silver = SongResult {
         title: "Take On Me".into(),
@@ -115,10 +112,9 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         streak: 11,
         phrases: phrases("10321.0103"),
         medal: Some(Medal::Silver),
-        best: Some(8_400),
+        best: Before::Was(8_400),
         whole: true,
         demo: false,
-        kept: true,
     };
     let long = SongResult {
         title: "君の名は。〜 夢灯籠 〜 前前前世 (movie ver.) スパークル 〜 なんでもないや".into(),
@@ -128,10 +124,9 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         streak: 9,
         phrases: phrases("01.030"),
         medal: Some(Medal::Bronze),
-        best: None,
+        best: Before::First,
         whole: true,
         demo: false,
-        kept: true,
     };
     vec![
         (
@@ -160,10 +155,9 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
                 streak: 0,
                 phrases: Vec::new(),
                 medal: None,
-                best: Some(4_200),
+                best: Before::Was(4_200),
                 whole: true,
                 demo: false,
-                kept: true,
             },
             Some(cover([30, 30, 70], [70, 50, 110], [200, 190, 240])),
         ),

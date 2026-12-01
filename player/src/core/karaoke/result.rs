@@ -26,7 +26,7 @@ pub use reveal::{
     Side, DATE_FROM, DATING, DROP, GRADE_WRITE, SIGNING, STAMP_DOWN, STREAK_WRITE, UNROLL,
     WORDS_FILL,
 };
-pub use verdict::{verdict_words, Medal, SongResult, Verdict};
+pub use verdict::{verdict_words, Before, Medal, SongResult, Verdict};
 
 /// The reveal's clock: the time of the frame drawn last, or the tick's
 /// where that is older (the core's clock moves only a tick at a time, a
@@ -96,7 +96,10 @@ pub(crate) fn ended(state: &mut State, index: usize) {
     };
     // Its best by its key, as the app found it: none known, none kept.
     let key = state.karaoke.keys.get(&path).copied();
-    let best = key.map(|k| state.karaoke.bests.get(&k).map(|b| b.points));
+    let best = match key {
+        Some(k) => Before::from(state.karaoke.bests.get(&k).map(|b| b.points)),
+        None => Before::Unknown,
+    };
     let title = state
         .details
         .get(&path)
