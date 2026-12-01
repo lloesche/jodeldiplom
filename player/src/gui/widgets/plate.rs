@@ -33,6 +33,30 @@ pub mod gpu;
 #[cfg(test)]
 pub mod shape;
 
+/// Half a stitch's thread's width, in points (the shaders' `THREAD_HALF`).
+pub const THREAD_HALF: f32 = 0.85;
+/// How far past its width a thread's soft edge reaches, in pixels (the
+/// shaders' `THREAD_SOFT`).
+pub const THREAD_SOFT: f32 = 0.5;
+/// The weights of a hand-shaped outline's harmonics (the shaders'
+/// `wobble`, `HARMONICS`).
+const HARMONICS: [f32; 3] = [0.5, 0.35, 0.2];
+/// How far out a hand-shaped outline lies at most, a share of its
+/// wobble's amount.
+pub const WOBBLE_PEAK: f32 = HARMONICS[0] + HARMONICS[1] + HARMONICS[2];
+/// How far a standing piece of felt's outline wobbles, in points (one
+/// lying flat keeps its line).
+pub const STANDING_WOBBLE: f32 = 0.4;
+
+/// How far in from its edge a piece's stitches run, in points: close to
+/// it (a narrow strip, a short patch) and at most (a wide panel).
+pub mod inset {
+    /// Close to the edge.
+    pub const CLOSE: f32 = 2.5;
+    /// At most.
+    pub const WIDE: f32 = 6.0;
+}
+
 /// What the shader draws a piece as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -240,7 +264,7 @@ fn shade(color: Option<Color>, dark: f32) -> Color {
 
 /// How far in from its edge a piece's stitches run.
 fn inset(side: f32) -> f32 {
-    (side * 0.15).clamp(2.5, 6.0)
+    (side * 0.15).clamp(inset::CLOSE, inset::WIDE)
 }
 
 /// A piece of felt, as it is put together: what holds things. Made over
@@ -378,7 +402,7 @@ impl Felt {
             shade,
             blur,
             drop,
-            wobble: if standing > 0.0 { 0.4 } else { 0.0 },
+            wobble: if standing > 0.0 { STANDING_WOBBLE } else { 0.0 },
             roll: 0.0,
             dent: 0.0,
             fuzz: (side / 20.0).clamp(0.2, 1.0),

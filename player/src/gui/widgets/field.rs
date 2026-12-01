@@ -35,7 +35,8 @@ pub fn sunk<'a, Message: Clone + 'a>(field: TextInput<'a, Message>) -> Element<'
 pub fn search_well<'a, W>(content: W, editing: bool) -> super::felt::Felt<'a, W> {
     let well = plate::well(radius::CONTROL, look::ground());
     let well = if editing {
-        well.stitch(look::alpha(look::accent(), 0.8)).inset(2.5)
+        well.stitch(look::alpha(look::accent(), 0.8))
+            .inset(plate::inset::CLOSE)
     } else {
         well
     };

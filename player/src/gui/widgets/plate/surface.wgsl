@@ -116,9 +116,8 @@ fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
         s.shin = 5.0;
     }
     if pc.thread.a > 0.0 {
-        let inset = pc.hand.w;
-        let hh = max(pc.half - vec2<f32>(inset), vec2<f32>(1.0));
-        let st = stitch(rel, hh, max(r - inset, 1.0), b.z, scale);
+        let line = stitch_line(pc.half, r, pc.hand.w);
+        let st = stitch(rel, line.xy, line.z, b.z, scale);
         col = col * (1.0 - 0.45 * st.z * pc.thread.a);
         col = mix(col, pc.thread.rgb * st.w, st.x * pc.thread.a);
         h = h + sqrt(st.y) * 0.9 * scale * st.x;

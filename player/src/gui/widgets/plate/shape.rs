@@ -4,6 +4,8 @@
 //! the shader checks hold the GPU's to, in both pipelines' shaders
 //! ([`crate::gui::shader_check`]).
 
+use super::{HARMONICS, THREAD_HALF, THREAD_SOFT};
+
 /// How far `p` (from the middle) is outside a box of half size `half` with
 /// corners `r` (negative inside).
 pub fn round_box(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
@@ -75,9 +77,9 @@ pub fn perimeter(q: [f32; 2], hh: [f32; 2], r: f32) -> [f32; 2] {
 pub fn wobble(rel: [f32; 2], seed: u32, amount: f32) -> f32 {
     let th = angle(rel[1], rel[0]);
     let ph = h4([seed as i32, 3], 1).map(|v| v * std::f32::consts::TAU);
-    ((2.0 * th + ph[0]).sin() * 0.5
-        + (3.0 * th + ph[1]).sin() * 0.35
-        + (5.0 * th + ph[2]).sin() * 0.2)
+    ((2.0 * th + ph[0]).sin() * HARMONICS[0]
+        + (3.0 * th + ph[1]).sin() * HARMONICS[1]
+        + (5.0 * th + ph[2]).sin() * HARMONICS[2])
         * amount
 }
 
@@ -113,6 +115,17 @@ pub fn dent(rel: [f32; 2], half: [f32; 2], r4: [f32; 4], scale: f32) -> f32 {
     bowl * bowl
 }
 
+/// The line a piece's stitches run along: half its size and its corners,
+/// for a piece of half size `half`, corners `r` (no more than its half
+/// size), its stitches `inset` in from its edge.
+pub fn stitch_line(half: [f32; 2], r: f32, inset: f32) -> ([f32; 2], f32) {
+    let r = r.min(half[0]).min(half[1]);
+    (
+        [(half[0] - inset).max(1.0), (half[1] - inset).max(1.0)],
+        (r - inset).max(1.0),
+    )
+}
+
 /// A running stitch at `rel`: (thread, raised, hole, twist).
 pub fn stitch(rel: [f32; 2], hh: [f32; 2], rr: f32, wob: f32, scale: f32) -> [f32; 4] {
     let din = round_box(rel, hh, rr) + wob;
@@ -120,12 +133,12 @@ pub fn stitch(rel: [f32; 2], hh: [f32; 2], rr: f32, wob: f32, scale: f32) -> [f3
     let n = (per[1] / (7.0 * scale)).round().max(1.0);
     let period = per[1] / n;
     let dash = period * 0.58;
-    let w = 0.85 * scale;
+    let w = THREAD_HALF * scale;
     let t = per[0] / period;
     let along = (t - t.floor() - 0.5) * period;
     let cap = (along.abs() - (dash * 0.5 - w)).max(0.0).hypot(din) - w;
     let raised = (-cap / w).clamp(0.0, 1.0);
-    let thread = (0.5 - cap).clamp(0.0, 1.0);
+    let thread = (THREAD_SOFT - cap).clamp(0.0, 1.0);
     let hole = (1.0 - smoothstep(0.0, 1.2 * scale, (along.abs() - dash * 0.5).hypot(din)))
         * (1.0 - thread);
     let twist = 0.85 + 0.15 * ((along + din) * 2.2 / scale).sin();

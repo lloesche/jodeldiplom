@@ -91,13 +91,20 @@ fn perimeter(q: vec2<f32>, hh: vec2<f32>, r: f32) -> vec2<f32> {
     return vec2<f32>(s, total);
 }
 
+// Half a stitch's thread's width, in points, and how far its soft edge
+// reaches past it, in pixels; the weights of a
+// hand-shaped outline's harmonics (`wobble`). Twins of `shape.rs`'s.
+const THREAD_HALF: f32 = 0.85;
+const THREAD_SOFT: f32 = 0.5;
+const HARMONICS: vec3<f32> = vec3<f32>(0.5, 0.35, 0.2);
+
 // How far a hand-shaped outline lies out of the box at `rel` (the point
 // from the middle over the half size): a low wobble of the 2nd, 3rd and
 // 5th harmonics, fixed by `seed`, `amount` at most (about).
 fn wobble(rel: vec2<f32>, seed: u32, amount: f32) -> f32 {
     let th = angle(rel.y, rel.x);
     let ph = h4(vec2<i32>(i32(seed), 3), 1u) * 6.2831853;
-    return (sin(2.0 * th + ph.x) * 0.5 + sin(3.0 * th + ph.y) * 0.35 + sin(5.0 * th + ph.z) * 0.2) * amount;
+    return (sin(2.0 * th + ph.x) * HARMONICS.x + sin(3.0 * th + ph.y) * HARMONICS.y + sin(5.0 * th + ph.z) * HARMONICS.z) * amount;
 }
 
 // The body's height (0 to 1) `inside` its edge: a rounded bevel `bevel`
@@ -128,6 +135,14 @@ fn dent(rel: vec2<f32>, half: vec2<f32>, r4: vec4<f32>, scale: f32) -> f32 {
     return bowl * bowl;
 }
 
+// The line a piece's stitches run along, for a piece of half size `half`,
+// corners `r` (no more than its half size), its stitches `inset` in from
+// its edge: half its size, and its corners.
+fn stitch_line(half: vec2<f32>, r: f32, inset: f32) -> vec3<f32> {
+    let rr = min(r, min(half.x, half.y));
+    return vec3<f32>(max(half - vec2<f32>(inset), vec2<f32>(1.0)), max(rr - inset, 1.0));
+}
+
 // A running stitch along a rounded box's edge (half size `hh`, corners
 // `rr`, its outline out by `wob`) at `rel` (from its middle), `scale`
 // pixels a point: (how much thread covers it, how high the thread is
@@ -139,11 +154,11 @@ fn stitch(rel: vec2<f32>, hh: vec2<f32>, rr: f32, wob: f32, scale: f32) -> vec4<
     let n = max(round(per.y / want), 1.0);
     let period = per.y / n;
     let dash = period * 0.58;
-    let w = 0.85 * scale;
+    let w = THREAD_HALF * scale;
     let along = (fract(per.x / period) - 0.5) * period;
     let cap = length(vec2<f32>(max(abs(along) - (dash * 0.5 - w), 0.0), din)) - w;
     let raised = clamp(-cap / w, 0.0, 1.0);
-    let thread = clamp(0.5 - cap, 0.0, 1.0);
+    let thread = clamp(THREAD_SOFT - cap, 0.0, 1.0);
     let hole = (1.0 - smoothstep(0.0, 1.2 * scale, length(vec2<f32>(abs(along) - dash * 0.5, din)))) * (1.0 - thread);
     let twist = 0.85 + 0.15 * sin((along + din) * 2.2 / scale);
     return vec4<f32>(thread, raised, hole, twist);

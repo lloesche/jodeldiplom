@@ -1034,11 +1034,12 @@ fn check_plate_maths(
     let c = ins[i * 3u + 2u];
     let seed = u32(b.z);
     let d = round_box(a.xy, a.zw, b.x);
-    let per = perimeter(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0));
+    let line = stitch_line(a.zw, b.x, 4.0 * b.w);
+    let per = perimeter(a.xy, line.xy, line.z);
     let wob = wobble(a.xy / a.zw, seed, b.y);
     outs[i * 9u] = vec4<f32>(d, per.x, per.y, wob);
-    outs[i * 9u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), 0.0);
-    outs[i * 9u + 2u] = stitch(a.xy, a.zw - vec2<f32>(4.0 * b.w), max(b.x - 4.0 * b.w, 1.0), wob, b.w);
+    outs[i * 9u + 1u] = vec4<f32>(profile(-d, 5.0 * b.w, 0.0), profile(-d, 0.0, 6.0 * b.w), dent(a.xy, a.zw, h4(vec2<i32>(i32(seed), 11), 2u), b.w), line.z);
+    outs[i * 9u + 2u] = stitch(a.xy, line.xy, line.z, wob, b.w);
     let n = normalize(vec3<f32>(a.x * 0.01, a.y * 0.01, 1.0));
     outs[i * 9u + 3u] = vec4<f32>(light(n, 0.035, 5.0), 0.0, 0.0);
     let emit = fract(b.y * 0.37) * 1.2 - 0.1;
@@ -1067,10 +1068,8 @@ fn check_plate_maths(
             }
         };
         let d = shape::round_box(p, half, r);
-        let inner = (
-            [half[0] - 4.0 * scale, half[1] - 4.0 * scale],
-            (r - 4.0 * scale).max(1.0),
-        );
+        let inner = shape::stitch_line(half, r, 4.0 * scale);
+
         let per = shape::perimeter(p, inner.0, inner.1);
         let wob = shape::wobble([p[0] / half[0], p[1] / half[1]], seed, b[1]);
         near_all(&g[0], &[d, per[0], per[1], wob], (2e-3, 2e-4), "shape");
@@ -1078,6 +1077,7 @@ fn check_plate_maths(
             shape::profile(-d, 5.0 * scale, 0.0),
             shape::profile(-d, 0.0, 6.0 * scale),
             shape::dent(p, half, shape::h4([seed as i32, 11], 2), scale),
+            inner.1,
         ];
         near_all(&g[1], &profiles, (2e-3, 1e-3), "profile");
         let st = shape::stitch(p, inner.0, inner.1, wob, scale);
