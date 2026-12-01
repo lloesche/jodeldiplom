@@ -123,11 +123,16 @@ pub struct SongResult {
     /// Whether the demo key sang some of it ([`crate::core::singing::Demo`]): shown all
     /// the same, never a best.
     pub demo: bool,
+    /// Whether the song's best is kept (its key known): else none is known,
+    /// and none is new.
+    pub kept: bool,
 }
 
 impl SongResult {
     /// How `title` was sung, by its `tally` and the `phrases` that shone,
-    /// the song having `notes` words on notes and `best` the best before:
+    /// the song having `notes` words on notes and `best` the best before
+    /// (`None`: its best not kept, the song's key not known; `Some(None)`:
+    /// its first):
     /// sung whole where most of its words were heard (from its start), and
     /// only then a medal by the words hit.
     pub fn new(
@@ -135,7 +140,7 @@ impl SongResult {
         tally: &Tally,
         phrases: Vec<Shone>,
         notes: usize,
-        best: Option<u32>,
+        best: Option<Option<u32>>,
     ) -> SongResult {
         let (hit, words) = (tally.hit_words, tally.scored_words);
         let whole = u64::from(words) * 10 >= notes as u64 * 9;
@@ -147,17 +152,19 @@ impl SongResult {
             streak: tally.best_streak,
             phrases,
             medal: whole.then(|| Medal::of(hit, words)).flatten(),
-            best,
+            best: best.flatten(),
             whole,
             demo: tally.demo,
+            kept: best.is_some(),
         }
     }
 
     /// Whether it is a new best: a medal or a cheer (sung whole, something
     /// scored, none of it by the demo key), beating the best before (or the
-    /// song's first score).
+    /// song's first score), where its best is kept.
     pub fn new_best(&self) -> bool {
-        !self.demo
+        self.kept
+            && !self.demo
             && matches!(self.verdict(), Verdict::Medal(_) | Verdict::Cheer)
             && self.best.is_none_or(|b| self.points > b)
     }

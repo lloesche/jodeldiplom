@@ -15,6 +15,8 @@
 //!   it, that takes its name whole only on [`AtomicDir::commit`]; dropped
 //!   without it, the temporary goes with what is in it.
 //! - [`rename_durable`]: a rename, then both folders made durable.
+//! - [`move_file`]: a file moved, across volumes too (there copied whole,
+//!   then the old one removed), and done again safely after a stop.
 //! - [`create_dir_all`]: the folders missing made, each one's entry made
 //!   durable in its parent (so a file's first folder survives with it).
 //! - [`sync_dir`]: a folder's entries made durable (a directory handle's
@@ -230,6 +232,50 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)?;
     sync_both(from, to)
+}
+
+/// Moves the file `from` to `to`, durably, across volumes too: renamed
+/// where it can be ([`rename_durable`]); where the rename would cross
+/// volumes, its bytes written whole at `to` ([`write_atomic`]) and then
+/// `from` removed. Done again after a stop between the two (`to` holding
+/// the same bytes already), only `from` goes; `to` holding other bytes is
+/// an error ([`io::ErrorKind::AlreadyExists`]), and nothing is touched.
+pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+    move_file_by(from, to, |a: &Path, b: &Path| fs::rename(a, b))
+}
+
+/// [`move_file`], the rename done by `rename`.
+fn move_file_by(
+    from: &Path,
+    to: &Path,
+    rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match fs::read(to) {
+        Ok(there) if there == fs::read(from)? => {
+            fs::remove_file(from)?;
+            return parent(from).map_or(Ok(()), sync_dir);
+        }
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} is there already", to.display()),
+            ))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    if let Some(dir) = parent(to) {
+        create_dir_all(dir)?;
+    }
+    match rename(from, to) {
+        Ok(()) => sync_both(from, to),
+        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+            write_atomic(to, &fs::read(from)?)?;
+            fs::remove_file(from)?;
+            parent(from).map_or(Ok(()), sync_dir)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// How long a rename refused for a while is tried again: on Windows a
@@ -583,5 +629,35 @@ mod tests {
         let meta = fs::metadata(&folder).unwrap();
         let written = last_written(&folder, &meta).unwrap();
         assert!(written + Duration::from_secs(1) > later, "{written:?}");
+    }
+
+    /// A file moved: renamed on one volume; across volumes (the rename
+    /// refused as crossing them), copied whole and then removed; done again
+    /// after a stop between the two, only the source goes; never over other
+    /// bytes.
+    #[test]
+    fn a_file_is_moved_across_volumes_too() {
+        let dir = temp("move");
+        let (a, b) = (dir.join("a.txt"), dir.join("into/b.txt"));
+        write_atomic(&a, b"one").unwrap();
+        move_file(&a, &b).unwrap();
+        assert!(!a.exists() && fs::read(&b).unwrap() == b"one");
+        let across = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::CrossesDevices));
+        let c = dir.join("elsewhere/c.txt");
+        move_file_by(&b, &c, across).unwrap();
+        assert!(!b.exists() && fs::read(&c).unwrap() == b"one");
+        // Stopped after the copy: the source still there, the same bytes.
+        write_atomic(&b, b"one").unwrap();
+        move_file_by(&b, &c, |_: &Path, _: &Path| panic!("not renamed")).unwrap();
+        assert!(!b.exists() && fs::read(&c).unwrap() == b"one");
+        // Other bytes there: an error, both left.
+        write_atomic(&b, b"two").unwrap();
+        let e = move_file(&b, &c).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert!(fs::read(&b).unwrap() == b"two" && fs::read(&c).unwrap() == b"one");
+        // Another refusal is the error.
+        let refused = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        assert!(move_file_by(&b, &dir.join("d.txt"), refused).is_err());
+        assert!(b.exists() && !dir.join("d.txt").exists());
     }
 }

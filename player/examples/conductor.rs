@@ -463,6 +463,7 @@ fn result(
         best,
         whole,
         demo: false,
+        kept: true,
     }
 }
 
@@ -506,6 +507,7 @@ fn diploma(dir: &Path, key: &jodel_rhythm::key::Key) {
     let silent = result((0, 0, 0), &[], (None, None, false));
     let demo = SongResult {
         demo: true,
+        kept: true,
         ..result((9_100, 40, 30), &six, (Some(Medal::Gold), None, true))
     };
     let runs = [

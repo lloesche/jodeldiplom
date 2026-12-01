@@ -175,6 +175,7 @@ mod tests {
             best,
             whole,
             demo: false,
+            kept: true,
         }
     }
 

@@ -75,7 +75,9 @@ pub(super) fn track_started(state: &mut State) {
 /// or the end of a mix into the next one, cut short or not (never where it
 /// was stopped or left for another). In the mode, the game on, how it went
 /// (its points, words hit, the phrases' tiers, medal and best before) is
-/// kept to show, and its best score raised where it was beaten; the next
+/// kept to show, and its best score raised where it was beaten (by the
+/// song's key, [`super::KaraokeState::keys`]: a song whose key is not known has
+/// no best, old or new); the next
 /// track heard puts it away ([`track_started`]). Its singing is what
 /// was scored of it: nothing where its notes were never made or sung
 /// ([`crate::core::karaoke::result::Verdict::Silent`]).
@@ -92,10 +94,9 @@ pub(crate) fn ended(state: &mut State, index: usize) {
     } else {
         Default::default()
     };
-    let key = (state.karaoke.songs.as_ref()).and_then(|songs| songs.lookup(&path));
-    let best = key
-        .and_then(|k| state.karaoke.bests.get(&k))
-        .map(|b| b.points);
+    // Its best by its key, as the app found it: none known, none kept.
+    let key = state.karaoke.keys.get(&path).copied();
+    let best = key.map(|k| state.karaoke.bests.get(&k).map(|b| b.points));
     let title = state
         .details
         .get(&path)

@@ -79,6 +79,7 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         best: Some(98_500),
         whole: true,
         demo: false,
+        kept: true,
     };
     let none = SongResult {
         title: "Bohemian Rhapsody".into(),
@@ -91,6 +92,7 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         best: Some(3_400),
         whole: true,
         demo: false,
+        kept: true,
     };
     let part = SongResult {
         title: "こんにちは世界".into(),
@@ -103,6 +105,7 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         best: None,
         whole: false,
         demo: false,
+        kept: true,
     };
     let silver = SongResult {
         title: "Take On Me".into(),
@@ -115,6 +118,7 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         best: Some(8_400),
         whole: true,
         demo: false,
+        kept: true,
     };
     let long = SongResult {
         title: "君の名は。〜 夢灯籠 〜 前前前世 (movie ver.) スパークル 〜 なんでもないや".into(),
@@ -127,6 +131,7 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
         best: None,
         whole: true,
         demo: false,
+        kept: true,
     };
     vec![
         (
@@ -158,6 +163,7 @@ fn runs() -> Vec<(&'static str, SongResult, Option<image::RgbImage>)> {
                 best: Some(4_200),
                 whole: true,
                 demo: false,
+                kept: true,
             },
             Some(cover([30, 30, 70], [70, 50, 110], [200, 190, 240])),
         ),

@@ -14,7 +14,7 @@ use jodeldiplom::core::{karaoke, update, Action, Effect, State};
 use jodeldiplom::gui::stage::gpu::{Instance, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
 use jodeldiplom::gui::stage_view::StageView;
-use jodeldiplom::store::song::{SongKey, Songs};
+use jodeldiplom::store::song::SongKey;
 
 fn op(state: &mut State, op: Op) -> Vec<Effect> {
     update(state, Action::Op(op))
@@ -64,17 +64,33 @@ fn four_words(state: &mut State) {
     );
 }
 
-/// The queue's songs known by their keys (none has a file, nothing is
-/// read or written): the key of the first.
+/// The queue's songs known by their keys, as the app hands them to the
+/// core: the key of the first.
 fn known(state: &mut State) -> SongKey {
-    let songs = Songs::open(std::env::temp_dir().join("jodel-result-no-songs"));
     for (k, path) in state.queue.paths.iter().enumerate() {
-        songs.trust(path, SongKey(k as u128 + 1));
+        state
+            .karaoke
+            .keys
+            .insert(path.clone(), SongKey(k as u128 + 1));
     }
-    state.karaoke.songs = Some(songs);
     SongKey(1)
 }
 
+/// A song whose key the app did not find: its result shows, with no best
+/// known and none new, and nothing is kept.
+#[test]
+fn a_song_whose_key_is_not_known_keeps_no_best() {
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnter);
+    four_words(&mut state);
+    sing_four(&mut state, 3.0);
+    ended(&mut state, 0);
+    let r = &state.karaoke.result.as_ref().expect("a result").result;
+    assert_eq!((r.points, r.best), (300, None));
+    assert!(!r.kept && !r.new_best());
+    assert!(!state.karaoke.bests_changed && state.karaoke.bests.is_empty());
+    assert_eq!(jodeldiplom::view::karaoke::best_words(r), "");
+}
 /// The four words sung, those before `hit` seconds in tune.
 fn sing_four(state: &mut State, hit: f64) {
     for i in 0..450 {

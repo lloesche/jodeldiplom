@@ -193,6 +193,7 @@ mod tests {
             best: Some(5_000),
             whole: true,
             demo: false,
+            kept: true,
         }
     }
 
@@ -361,6 +362,7 @@ mod tests {
         let demo = Shown::new(
             SongResult {
                 demo: true,
+                kept: true,
                 best: None,
                 ..s.result.clone()
             },

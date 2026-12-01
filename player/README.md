@@ -140,13 +140,19 @@ over with it, by the same rules: each line of a `scores.txt` of version 1
 or 2 is written under its song's key (two paths of one file keep the
 higher score), and each beat grid fixed by hand (`grids/` in the settings
 folder) moves into its song's folder as `grid.txt` (where one is there
-already, it wins and the old one is kept in `unmatched/grids`). A score
-whose song waits for its disk stays, as it was, in `scores-v2.txt` in the
-data folder, and its grid where it was: the song cannot be played
-meanwhile, and both are taken over at the start that finds the disk (a
-best sung meanwhile is kept where it is higher). Once nothing waits, a
-score no song was found for goes to `unmatched/scores-v2.txt`, a grid to
-`unmatched/grids`; nothing is deleted.
+already, it wins and the old one is kept in `unmatched/grids`, numbered
+where that name is taken). The old `scores.txt` itself is first moved,
+whole and as it was, to `scores-v2.txt` in the data folder; while a disk
+is waited for it stays there and is read again at each start, the grids
+of that disk's songs where they were: those songs cannot be played
+meanwhile, and are taken over at the start that finds the disk (a best
+sung meanwhile is kept where it is higher). Once nothing waits, the old
+scores' file goes to `unmatched/scores-v2.txt`, a grid no song was found
+for to `unmatched/grids`; nothing is rewritten or deleted. Files move
+across drives too (the settings and data folders may be on two): copied
+whole, then the old one removed. A `scores.txt` of another version than
+this player's (an older one not taken over yet, or a newer player's) is
+never written over.
 
 Both are decided once, when the player starts, and every part of it is
 given them: a player started with `--config FILE` keeps its session,

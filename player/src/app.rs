@@ -462,8 +462,6 @@ impl App {
             crate::store::delays::load_beside(options.config_file.as_deref());
         // The best scores sung, from the data folder (while it moves, from
         // where the file is: [`crate::store::scores::load`]).
-        // A song's best is found by its key, through the songs.
-        app.state.karaoke.songs = options.songs.clone();
         if let Some(data) = &options.data {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
             // The Synth tab's patches kept, over the built-in ones.
@@ -586,7 +584,8 @@ impl App {
     }
 
     /// What the app takes from an action before the core does: a track
-    /// started brings its cover, the engine's news of the position when it
+    /// started brings its cover and its song's key ([`App::key_of`]), the
+    /// engine's news of the position when it
     /// was heard of ([`App::heard`]); and the pair of devices in use.
     fn take_in(&mut self, action: &Action) {
         if let Action::Engine(Event::TrackStarted(start)) = action {
@@ -594,6 +593,7 @@ impl App {
             if let Some(playing) = &self.playing_story {
                 playing.want(&start.info.path);
             }
+            self.key_of(&start.info.path);
         }
         if let Action::Engine(
             Event::Position(_)
@@ -606,6 +606,25 @@ impl App {
             self.position_at = self.clock.now();
         }
         self.note_pair();
+    }
+
+    /// The key of the song at `path` handed to the core, for its best
+    /// ([`core::karaoke::KaraokeState::keys`]): as the songs know it (the
+    /// queue's song carries it, checked once a run), out of the reducer.
+    /// One not known has no best kept: said in the trace.
+    fn key_of(&mut self, path: &Path) {
+        let Some(songs) = &self.songs else {
+            return;
+        };
+        match songs.lookup(path) {
+            Some(key) => {
+                self.state.karaoke.keys.insert(path.to_owned(), key);
+            }
+            None => crate::trace::note(format_args!(
+                "karaoke: {}: its key not known, its best not kept",
+                path.display()
+            )),
+        }
     }
 
     /// What follows from the state an update left: the session noted as

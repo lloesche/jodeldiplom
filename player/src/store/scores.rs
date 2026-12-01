@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::store::cache::{Schema, SCORES};
+use crate::store::cache::SCORES;
 use crate::store::song::SongKey;
 
 /// A best score.
@@ -33,14 +33,6 @@ pub type Bests = HashMap<SongKey, Best>;
 /// The best scores by path, as versions 1 and 2 kept them.
 pub type OldBests = HashMap<String, Best>;
 
-/// Version 2, which the scores of a song not found by its path stay in
-/// (`unmatched/scores-v2.txt`, and while its disk is waited for,
-/// [`crate::store::rekey`]'s `scores-v2.txt`).
-pub const V2: Schema = Schema {
-    version: 2,
-    ..SCORES
-};
-
 /// `bests` as the file holds them, in order (by key).
 pub fn to_text(bests: &Bests) -> String {
     let mut songs: Vec<&SongKey> = bests.keys().collect();
@@ -51,18 +43,6 @@ pub fn to_text(bests: &Bests) -> String {
         let _ = writeln!(body, "{}\t{}\t{}\t{}", b.points, b.hit, b.words, song.hex());
     }
     SCORES.wrap(&body)
-}
-
-/// `bests` by path as version 2 holds them, in order (by path).
-pub fn old_text(bests: &OldBests) -> String {
-    let mut songs: Vec<&String> = bests.keys().collect();
-    songs.sort();
-    let mut body = String::new();
-    for song in songs {
-        let b = &bests[song];
-        let _ = writeln!(body, "{}\t{}\t{}\t{song}", b.points, b.hit, b.words);
-    }
-    V2.wrap(&body)
 }
 
 /// Each line of `body` (`points\thit\twords\tsong`), the song as it is;
@@ -125,19 +105,25 @@ pub fn load(path: &Path) -> Bests {
     read(path).unwrap_or_default()
 }
 
-/// The file at `path` read ([`load`]): none when there is none, an error
-/// when one there cannot be read or is of an older version (not taken
-/// over yet: never written over).
+/// The file at `path` read ([`load`]): none when there is none (or it is
+/// empty), an error when one there cannot be read or is of another version
+/// (an older one not taken over yet, a newer player's, or not scores):
+/// never written over.
 fn read(path: &Path) -> std::io::Result<Bests> {
     match crate::store::mover::read(path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            if old_bests(&text).is_some() {
-                return Err(std::io::Error::other(
+            match SCORES.open(&text) {
+                _ if text.is_empty() => Ok(Bests::new()),
+                Some((version, _)) if version == SCORES.version => Ok(from_text(&text)),
+                Some((version, _)) if version < SCORES.version => Err(std::io::Error::other(
                     "the scores of an older player are not taken over yet",
-                ));
+                )),
+                _ => Err(std::io::Error::other(format!(
+                    "{} is of a newer player, or not scores: kept as it is",
+                    path.display()
+                ))),
             }
-            Ok(from_text(&text))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Bests::new()),
         Err(e) => Err(e),
@@ -159,23 +145,6 @@ pub fn save(path: &Path, bests: &Bests) -> std::io::Result<()> {
         &crate::store::mover::current(path),
         to_text(&all).as_bytes(),
     )
-}
-
-/// Takes the bests in `text` (of this version) into the file `file`, a
-/// song's higher one kept: over the bests it holds where it is of this
-/// version, in place of them where it is of an older one (the take-over's
-/// own: its lines are in `text`, or kept apart). Done again, the same.
-pub fn take_in(file: &Path, text: &str) -> std::io::Result<()> {
-    let mut all = match std::fs::read_to_string(file) {
-        Ok(was) if old_bests(&was).is_none() => from_text(&was),
-        Ok(_) => Bests::new(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Bests::new(),
-        Err(e) => return Err(e),
-    };
-    for (song, best) in from_text(text) {
-        raise(&mut all, song, best);
-    }
-    durable::write_atomic(file, to_text(&all).as_bytes())
 }
 
 #[cfg(test)]
@@ -267,8 +236,8 @@ mod tests {
     }
 
     /// Version 1's lines had a level: read without it, a song's best of
-    /// its levels kept. A file of an older version is never written over
-    /// before it is taken over.
+    /// its levels kept. A file of another version is never written over:
+    /// an older one before it is taken over, nor a newer player's.
     #[test]
     fn older_versions_are_read_by_path_and_not_written_over() {
         let v1 = "jodeldiplom-cache scores 1 by jodeldiplom x\n\
@@ -280,14 +249,27 @@ mod tests {
         assert_eq!(bests["Z:/a.flac"].points, 3900);
         assert_eq!(bests["Z:/b.flac"].words, 9);
         assert!(from_text(v1).is_empty());
-        let v2 = old_text(&bests);
-        assert!(v2.starts_with("jodeldiplom-cache scores 2"));
-        assert_eq!(old_bests(&v2), Some(bests));
+        let v2 = "jodeldiplom-cache scores 2 by jodeldiplom x\n3900\t39\t40\tZ:/a.flac\n100\t1\t9\tZ:/b.flac\n";
+        assert_eq!(old_bests(v2), Some(bests));
         let dir = jodel_testkit::TempDir::new("scores-old");
         let file = dir.join("scores.txt");
-        std::fs::write(&file, &v2).unwrap();
+        std::fs::write(&file, v2).unwrap();
         assert!(load(&file).is_empty());
         assert!(save(&file, &[(A, best(1))].into()).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), v2);
+        // A newer player's (or not scores at all): never written over either.
+        for other in [
+            "jodeldiplom-cache scores 4 by jodeldiplom 9\n1\t1\t1\tab\n",
+            "jodeldiplom-cache grid 2 by x\n",
+        ] {
+            std::fs::write(&file, other).unwrap();
+            assert!(load(&file).is_empty());
+            assert!(save(&file, &[(A, best(1))].into()).is_err());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), other);
+        }
+        // An empty one is none.
+        std::fs::write(&file, "").unwrap();
+        save(&file, &[(A, best(1))].into()).unwrap();
+        assert_eq!(load(&file).len(), 1);
     }
 }

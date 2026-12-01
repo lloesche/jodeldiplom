@@ -107,14 +107,13 @@ pub enum Step {
     Drop(PathBuf),
     /// A small file written with this text (not over one there).
     Write(PathBuf, String),
-    /// A file written whole with this text, over one there.
-    Put(PathBuf, String),
-    /// The best scores in this text taken into the scores' file
-    /// ([`crate::store::scores::take_in`]).
+    /// The best scores in this text taken into the scores' file, a song's
+    /// higher one kept ([`crate::store::scores::save`]).
     Bests(PathBuf, String),
-    /// A file of the user's own moved from the first to the second; where
-    /// one is there already, to the third (where one is there too, left).
-    Keep(PathBuf, PathBuf, PathBuf),
+    /// A file of the user's own moved from the first to the second, across
+    /// volumes too ([`durable::move_file`]); where another is there
+    /// already, kept apart instead, under a free name in `unmatched/`.
+    Keep(PathBuf, PathBuf),
 }
 
 impl Step {
@@ -123,24 +122,15 @@ impl Step {
             Step::Move(from, to) => format!("move\t{}\t{}\n", from.display(), to.display()),
             Step::Drop(file) => format!("drop\t{}\n", file.display()),
             Step::Write(file, text) => format!("write\t{}\t{}\n", file.display(), text),
-            Step::Put(file, text) => format!("put\t{}\t{}\n", file.display(), escape(text)),
             Step::Bests(file, text) => format!("bests\t{}\t{}\n", file.display(), escape(text)),
-            Step::Keep(from, to, aside) => format!(
-                "keep\t{}\t{}\t{}\n",
-                from.display(),
-                to.display(),
-                aside.display()
-            ),
+            Step::Keep(from, to) => format!("keep\t{}\t{}\n", from.display(), to.display()),
         }
     }
 
     fn parse(line: &str) -> Option<Step> {
         let mut parts = line.split('\t');
         match (parts.next()?, parts.next()?, parts.next()) {
-            ("keep", from, Some(to)) => {
-                Some(Step::Keep(from.into(), to.into(), parts.next()?.into()))
-            }
-            ("put", file, Some(text)) => Some(Step::Put(file.into(), unescape(text))),
+            ("keep", from, Some(to)) => Some(Step::Keep(from.into(), to.into())),
             ("bests", file, Some(text)) => Some(Step::Bests(file.into(), unescape(text))),
             ("move", from, Some(to)) => Some(Step::Move(from.into(), to.into())),
             ("drop", file, None) => Some(Step::Drop(file.into())),
@@ -175,7 +165,7 @@ pub fn run(data: &Path, settings: &Path, songs: &Songs, progress: &mut dyn FnMut
             steps
         }
     };
-    if let Err(why) = carry_out(&steps, progress) {
+    if let Err(why) = carry_out(data, &steps, progress) {
         crate::trace::note(format_args!("rekey: {why}: later"));
         return;
     }
@@ -195,9 +185,13 @@ fn read_plan(file: &Path) -> Option<Vec<Step>> {
     Some(body.lines().filter_map(Step::parse).collect())
 }
 
-/// Carries `steps` out, each as many times as it takes (see the module),
-/// telling `progress` the steps done and in all.
-fn carry_out(steps: &[Step], progress: &mut dyn FnMut(usize, usize)) -> Result<(), String> {
+/// Carries `steps` out in the data folder `data`, each as many times as it
+/// takes (see the module), telling `progress` the steps done and in all.
+fn carry_out(
+    data: &Path,
+    steps: &[Step],
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(), String> {
     let gone =
         |p: &Path| matches!(fs::symlink_metadata(p), Err(e) if e.kind() == io::ErrorKind::NotFound);
     let failed = |e: io::Error, p: &Path| format!("{}: {e}", p.display());
@@ -226,27 +220,46 @@ fn carry_out(steps: &[Step], progress: &mut dyn FnMut(usize, usize)) -> Result<(
                     .map_err(|e| failed(e, file))?;
             }
             Step::Write(..) => {}
-            Step::Put(file, text) => {
-                durable::write_atomic(file, text.as_bytes()).map_err(|e| failed(e, file))?;
-            }
             Step::Bests(file, text) => {
-                crate::store::scores::take_in(file, text).map_err(|e| failed(e, file))?;
+                let bests = crate::store::scores::from_text(text);
+                crate::store::scores::save(file, &bests).map_err(|e| failed(e, file))?;
             }
-            Step::Keep(from, to, aside) => {
-                let Some(into) = [to, aside].into_iter().find(|p| gone(p)) else {
-                    continue;
-                };
-                if gone(from) {
-                    continue;
-                }
-                let dir = into.parent().unwrap_or(Path::new("."));
-                durable::create_dir_all(dir).map_err(|e| failed(e, dir))?;
-                durable::rename_durable(from, into).map_err(|e| failed(e, from))?;
+            Step::Keep(from, to) if !gone(from) => {
+                let into = free_place(data, from, to);
+                durable::move_file(from, &into).map_err(|e| failed(e, from))?;
             }
+            Step::Keep(..) => {}
         }
     }
     progress(steps.len(), steps.len());
     Ok(())
+}
+
+/// Where a file of the user's own `from` goes in `data` when it is meant
+/// for `to`: there, where nothing else is (or the same bytes, moved there
+/// before a stop); else kept apart, `unmatched/<its folder>/<its name>`,
+/// numbered `.1`, `.2`, … until a name is free.
+fn free_place(data: &Path, from: &Path, to: &Path) -> PathBuf {
+    let fits = |p: &Path| match fs::read(p) {
+        Ok(there) => fs::read(from).is_ok_and(|b| b == there),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    };
+    if fits(to) {
+        return to.to_owned();
+    }
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_owned();
+    let apart = (data.join(UNMATCHED))
+        .join(from.parent().map(name).unwrap_or_default())
+        .join(name(from));
+    let numbered = (1..).map(|n: u32| {
+        let mut path = apart.clone().into_os_string();
+        path.push(format!(".{n}"));
+        PathBuf::from(path)
+    });
+    std::iter::once(apart.clone())
+        .chain(numbered)
+        .find(|p| fits(p))
+        .unwrap_or(apart)
 }
 
 /// `text` on one line of the plan: its back slashes, new lines and tabs
@@ -484,8 +497,11 @@ fn plan(
     let mut planned: HashSet<PathBuf> = HashSet::new();
     let mut waiting = false;
     let named = songs_named(data, settings, &analyses);
+    // The songs, then the user's own records by path: one count.
+    let records = own::Records::read(data, settings);
+    let all = named.len() + records.len();
     for (k, path) in named.iter().enumerate() {
-        progress(k, named.len());
+        progress(k, all);
         let Some((size, nanos)) = stamp(path) else {
             // Its disk not there: waited for. A song gone from a disk that
             // is there is not.
@@ -547,11 +563,11 @@ fn plan(
             steps.push(Step::Write(seeds, lyrics));
         }
     }
-    progress(named.len(), named.len());
     // The best scores and grids fixed by hand, by the same rules.
-    let own = own::Own::look(data, settings, songs, (may_wait, progress));
+    let own = records.look(songs, may_wait, &mut |k| progress(named.len() + k, all));
+    progress(all, all);
     waiting |= own.waits;
-    own.steps(data, waiting, &mut steps);
+    own.steps(waiting, &mut steps);
     if waiting {
         // The rest may be a song's not reached now: left where it is.
         return (steps, true);
@@ -825,7 +841,7 @@ mod tests {
         let (steps, _) = plan(&cut, &cut_settings, &songs, (true, &mut |_, _| {}));
         let text: String = steps.iter().map(Step::line).collect();
         put(&cut.join(PLAN), cache::LAYOUT.wrap(&text).as_bytes());
-        carry_out(&steps[..steps.len() / 2], &mut |_, _| {}).unwrap();
+        carry_out(&cut, &steps[..steps.len() / 2], &mut |_, _| {}).unwrap();
         // A file the player wrote since where one goes: it stays.
         let newer = steps[steps.len() / 2..].iter().find_map(|s| match s {
             Step::Move(_, to) if to.ends_with(STEMS) => Some(to.clone()),

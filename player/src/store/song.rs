@@ -426,13 +426,6 @@ impl Songs {
         }
     }
 
-    /// Tests: the song at `path` is the one of `key` for this run, nothing
-    /// looked at (a song with no file).
-    #[doc(hidden)]
-    pub fn trust(&self, path: &Path, key: SongKey) {
-        self.state().checked.insert(path.to_owned(), key);
-    }
-
     /// Tests: `after` called once each song's bytes are read.
     #[cfg(test)]
     pub(crate) fn after_read(&self, after: fn(&Path)) {
