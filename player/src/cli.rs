@@ -352,6 +352,14 @@ pub fn start_player(mut options: AppOptions, next: &mut dyn FnMut(Option<(usize,
         // What a move could not finish here goes on in the background.
         start_moves(&mut options);
     }
+    // Each song folder's info.txt, for one that has none yet (made before
+    // it was written), on a thread of its own.
+    if let Some(songs) = options.songs.clone() {
+        let named = std::thread::Builder::new().name("song info".into());
+        if let Err(e) = named.spawn(move || songs.write_missing_info()) {
+            crate::trace::note(format_args!("song info: {e}"));
+        }
+    }
     App::start(options, &mut |_| next(None))
 }
 

@@ -380,6 +380,19 @@ impl Songs {
         all
     }
 
+    /// Writes [`INFO`] ([`write_info`]) in the folder of every song known
+    /// whose folder is there without one: those made before it was written,
+    /// as a data folder taken over. A song's file not readable now is left
+    /// for a later start.
+    pub fn write_missing_info(&self) {
+        for (path, key) in self.known() {
+            let folder = self.folder_of(key);
+            if folder.is_dir() && !folder.join(INFO).exists() {
+                write_info(&folder, &path);
+            }
+        }
+    }
+
     /// How many songs are known.
     pub fn len(&self) -> usize {
         self.state().known.len()
@@ -655,6 +668,28 @@ mod tests {
         };
         assert_eq!(info_text(&tags), "Title: Untitled\n");
         assert_eq!(info_text(&jodel_playback::Tags::default()), "");
+    }
+
+    /// A folder made before its info.txt was written gets one; a song
+    /// whose folder is not there gets no folder made for it.
+    #[test]
+    fn a_folder_without_info_gets_one_and_no_folder_is_made() {
+        let dir = jodel_testkit::TempDir::new("song-info");
+        let songs = Songs::open(dir.join("songs"));
+        // The formats' fixtures, tagged ("Format Test" by "Fixture Band").
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/formats");
+        let (a, b) = (dir.join("a.mp3"), dir.join("b.flac"));
+        std::fs::copy(fixtures.join("lossy.mp3"), &a).unwrap();
+        std::fs::copy(fixtures.join("lossless.flac"), &b).unwrap();
+        let (ka, kb) = (songs.find(&a).unwrap(), songs.find(&b).unwrap());
+        std::fs::create_dir_all(songs.folder_of(ka)).unwrap();
+        songs.write_missing_info();
+        let info = std::fs::read_to_string(songs.folder_of(ka).join(INFO)).unwrap();
+        assert!(
+            info.starts_with("Title: Format Test\nArtist: Fixture Band\nAlbum: Formats\n"),
+            "{info}"
+        );
+        assert!(!songs.folder_of(kb).exists(), "no folder made for b");
     }
 
     #[test]
