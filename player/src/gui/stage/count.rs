@@ -10,10 +10,9 @@
 use super::super::big_text::{BigText, Face};
 use super::gpu::Instance;
 use super::palette::{rgb_color, rgba};
-use super::shapes::made;
+use super::shapes::made::{self, Sewn};
 use super::{Lane, Stage};
-use crate::gui::look::{self, radius};
-use crate::gui::widgets::plate::Felt;
+use crate::gui::look;
 use crate::theme::Theme;
 use crate::view::karaoke::KaraokePicture;
 use iced::Color;
@@ -22,6 +21,10 @@ use iced::Color;
 /// height; the cue's.
 const COUNT: f32 = 0.26;
 const CUE: f32 = 0.13;
+/// The air between the patch's thread and the number, a share of its
+/// size; its stitches' line in from its edge, in points.
+const AIR: f32 = 0.04;
+const INSET: f32 = 6.0;
 
 /// The count-in's number as it is drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,22 +90,20 @@ impl Stage {
             return;
         };
         let accent = rgba(theme.accent(), c.alpha);
-        // Its patch: round, about the digit's height across, under its
-        // middle.
+        // Its patch: round, under its middle, its stitches clear of the
+        // digit's corners ([`Sewn::round`]).
         let (ink_top, ink_bottom) = shout.ink_band(&c.text, c.px);
         let wide = shout.measure_from(&c.text, c.base, c.px);
         let middle = (c.at.0 + wide / 2.0, c.at.1 + (ink_top + ink_bottom) / 2.0);
-        let r = (ink_bottom - ink_top).max(wide) * 0.72;
         let scale = made::unit(area.3);
-        let patch = Felt::new(
-            made::rect(middle, (r, r), scale),
-            radius::PILL,
-            look::alpha(theme.ui.panel, 0.92),
-        )
-        .height(0.6)
-        .stitch(rgb_color(theme.accent(), 0.7))
-        .seed(made::role::COUNT)
-        .shade_in(Color::BLACK);
+        let text = (wide / 2.0, (ink_bottom - ink_top) / 2.0);
+        let clear = made::reach(scale) + AIR * c.px;
+        let sewn = Sewn::round(text, clear, INSET * scale);
+        let patch = (sewn.felt(middle, look::alpha(theme.ui.panel, 0.92), scale))
+            .height(0.6)
+            .stitch(rgb_color(theme.accent(), 0.7))
+            .seed(made::role::COUNT)
+            .shade_in(Color::BLACK);
         out.push(made::instance(&patch.piece().faded(c.alpha), scale));
         let number = (Face::SHOUT, c.text.as_str());
         let split = f32::INFINITY;
@@ -144,6 +145,47 @@ mod tests {
             moved,
             score: None,
             result: None,
+        }
+    }
+
+    /// The round patch's stitches keep clear of the number, with air:
+    /// each number of the count-in as it starts and as it has shrunk, and
+    /// the cue's (half as large), at every size the stage draws at.
+    #[test]
+    fn the_stitches_keep_clear_of_the_number() {
+        let mut stage = Stage::default();
+        for area in crate::gui::stage::SIZES.map(|(w, h)| (0.0, 0.0, w, h)) {
+            for n in 1..=4 {
+                for through in [0.0, 0.5, 0.9] {
+                    let counts = [
+                        picture(Vec::new(), Vec::new(), 1.0),
+                        picture(Vec::new(), Vec::new(), 1.0),
+                    ];
+                    let [mut count, mut cue] = counts;
+                    count.count = Some((n, through));
+                    cue.cue = Some(Cue {
+                        number: n,
+                        through,
+                        line: 1,
+                    });
+                    for p in [count, cue] {
+                        let mut out = Vec::new();
+                        stage.count(&mut out, &p, area, &crate::theme::CLASSIC);
+                        let felt = out.iter().find(|i| i.is(Shape::Felt)).unwrap();
+                        let shout = stage.faces.get(Face::SHOUT);
+                        let c = placed(shout, &p, area).unwrap();
+                        let (ink_top, ink_bottom) = shout.ink_band(&c.text, c.px);
+                        let wide = shout.measure_from(&c.text, c.base, c.px);
+                        let text = [c.at.0, c.at.1 + ink_top, c.at.0 + wide, c.at.1 + ink_bottom];
+                        let clear = made::clear_of_stitches(felt, text);
+                        assert!(
+                            clear >= 0.03 * c.px,
+                            "{area:?} {n} {through}: {clear} clear at {}",
+                            c.px
+                        );
+                    }
+                }
+            }
         }
     }
 

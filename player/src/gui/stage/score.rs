@@ -18,10 +18,9 @@
 use super::super::big_text::{BigText, Face, Faces};
 use super::super::pixels::{mix, PixelRect};
 use super::gpu::Instance;
-use super::shapes::made;
+use super::shapes::made::{self, Sewn};
 use super::{clip, Stage};
-use crate::gui::look::{self, radius};
-use crate::gui::widgets::plate::Felt;
+use crate::gui::look;
 use crate::view::karaoke::{KaraokePicture, Score, HIT};
 use crate::view::palette;
 use iced::Color;
@@ -52,6 +51,11 @@ const FIGURES: &str = "0123456789";
 /// How far a slot reaches past its figure's advance on either side, a
 /// share of the figures' size.
 const SIDE: f32 = 0.06;
+/// The air between the patch's thread and the slots, a share of half a
+/// slot's height; its stitches' line in from its edge, in points (narrow,
+/// so the short patch keeps its room for the figures).
+const AIR: f32 = 0.25;
+const INSET: f32 = 2.5;
 
 /// How many of its figures' sizes wide the score's corner is: room for a
 /// score of nine figures and for its rung's name under it.
@@ -299,9 +303,20 @@ fn placed(
         (label, small, at)
     });
     let right_top = (x + w - margin, y + margin * 0.6);
+    let mut figures = figures_of(faces.get(Face::NUMBER), reading, right_top, px);
+    // In from the screen's edge as far as its patch needs, whole pixels.
+    if let Some((c, sewn)) = sewn_round(&figures, (x, y, w, h)) {
+        let over = (c.0 + sewn.half.0 + margin * 0.25 - (x + w)).ceil();
+        if over > 0.0 {
+            for f in &mut figures {
+                f.at.0 -= over;
+                f.slot.0 = f.slot.0.saturating_sub(over as usize);
+            }
+        }
+    }
     Placed {
         rung,
-        figures: figures_of(faces.get(Face::NUMBER), reading, right_top, px),
+        figures,
         color: mix(HIT, HOT, 0.6 * reading.glow),
     }
 }
@@ -405,15 +420,11 @@ fn figures_of(
     out
 }
 
-/// The patch of felt under `figures` (their slots, and air round them) in
-/// the window's `area`: `theme`'s raised felt, stitched round, standing a
-/// little, none
-/// without figures.
-fn patch(
-    figures: &[Figure],
-    area: (f32, f32, f32, f32),
-    theme: &crate::theme::Theme,
-) -> Option<Instance> {
+/// The patch of felt round `figures` (their slots: their ink and a little
+/// over and under it) in the window's `area`: its middle and its size, a
+/// pill, its stitches clear of the slots all round, round its ends too
+/// ([`Sewn::pill`]); none without figures.
+fn sewn_round(figures: &[Figure], area: (f32, f32, f32, f32)) -> Option<((f32, f32), Sewn)> {
     let (x0, y0, x1, y1) = figures.iter().fold(
         (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
         |(a, b, c, d), f| {
@@ -425,21 +436,29 @@ fn patch(
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
-    let tall = (y1 - y0) / 2.0;
+    let text = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
     let scale = made::unit(area.3);
-    let pad = (0.6 * tall + 6.0 * scale, 0.3 * tall + 4.0 * scale);
-    let c = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    let half = ((x1 - x0) / 2.0 + pad.0, tall + pad.1);
+    let clear = made::reach(scale) + AIR * text.1;
+    let sewn = Sewn::pill(text, text.1 + clear, clear, INSET * scale);
+    Some((((x0 + x1) / 2.0, (y0 + y1) / 2.0), sewn))
+}
+
+/// The patch of felt under `figures` in the window's `area`
+/// ([`sewn_round`]): `theme`'s raised felt, stitched round, standing a
+/// little; none without figures.
+fn patch(
+    figures: &[Figure],
+    area: (f32, f32, f32, f32),
+    theme: &crate::theme::Theme,
+) -> Option<Instance> {
+    let (c, sewn) = sewn_round(figures, area)?;
+    let scale = made::unit(area.3);
     let ui = &theme.ui;
-    let felt = Felt::new(
-        made::rect(c, half, scale),
-        radius::PILL,
-        look::alpha(ui.raised, 0.92),
-    )
-    .height(0.5)
-    .stitch(look::alpha(ui.stitch, 0.7))
-    .seed(made::role::SCORE)
-    .shade_in(Color::BLACK);
+    let felt = (sewn.felt(c, look::alpha(ui.raised, 0.92), scale))
+        .height(0.5)
+        .stitch(look::alpha(ui.stitch, 0.7))
+        .seed(made::role::SCORE)
+        .shade_in(Color::BLACK);
     Some(made::instance(&felt.piece(), scale))
 }
 
@@ -587,6 +606,39 @@ mod tests {
             let [x0, y0, x1, y1] = i.quad;
             assert!(x0 >= corner[0] && x1 <= corner[2], "{:?}", i.quad);
             assert!(y0 >= corner[1] && y1 <= corner[3], "{:?}", i.quad);
+        }
+    }
+
+    /// The patch's stitches keep clear of the figures, with air, round
+    /// its ends too: a single figure, a long score and the longest, at
+    /// every size the stage draws at.
+    #[test]
+    fn the_stitches_keep_clear_of_the_figures() {
+        let mut faces = Faces::default();
+        for area in crate::gui::stage::SIZES.map(|(w, h)| (0.0, 0.0, w, h)) {
+            for points in [7, 98_765, 123_456_789] {
+                let score = Score { points, streak: 0 };
+                let at_rest = Reading::at_rest(points);
+                let placed = placed(&mut faces, score, &at_rest, area);
+                let felt = patch(&placed.figures, area, &crate::theme::CLASSIC).unwrap();
+                let numbers = faces.get(Face::NUMBER);
+                let f = &placed.figures[0];
+                let (ink_top, ink_bottom) = numbers.ink_band(FIGURES, f.px);
+                let text = placed.figures.iter().fold(
+                    [f32::MAX, f.at.1 + ink_top, f32::MIN, f.at.1 + ink_bottom],
+                    |[l, t, r, b], f| {
+                        let w = numbers.measure(&f.text, f.px);
+                        [l.min(f.at.0), t, r.max(f.at.0 + w), b]
+                    },
+                );
+                let edge = felt.shape[0] + felt.shape[2] + felt.uv[0];
+                assert!(edge <= area.2, "{area:?} {points}: past the edge at {edge}");
+                let clear = made::clear_of_stitches(&felt, text);
+                assert!(
+                    clear >= 0.1 * f.px,
+                    "{area:?} {points}: {clear} clear of the stitches"
+                );
+            }
         }
     }
 
@@ -780,7 +832,19 @@ mod tests {
         // Which one wins depends on where the start falls within a pixel,
         // and that moves with the thin space's width (from whichever font
         // has one: a different one on each system).
-        let start = 640.0 - margin - tw;
+        // Where the text starts: its right edge the margin in from the
+        // screen's, and as far in again, whole pixels, as its patch needs.
+        let score = Score {
+            points: 12_400,
+            streak: 0,
+        };
+        let placed = placed(&mut stage.faces, score, &Reading::at_rest(12_400), area);
+        let start = (placed.figures.iter()).fold(f32::MAX, |s, f| s.min(f.at.0));
+        let inward = 640.0 - margin - tw - start;
+        assert!(
+            inward >= 0.0 && (inward - inward.round()).abs() < 1e-3,
+            "{inward}"
+        );
         let left = (start.floor() - pad).max((start - SIDE * px).floor());
         assert_eq!(rest[0].quad[0], left, "{:?}", rest[0].quad);
         for i in &rest {

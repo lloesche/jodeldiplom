@@ -17,10 +17,10 @@
 //! drop (all lengths in pixels). Its shade is black: over the picture,
 //! there is no felt's colour to darken.
 
-use iced::{Point, Rectangle, Size};
+use iced::{Color, Point, Rectangle, Size};
 
 use crate::gui::stage::gpu::{Instance, Shape};
-use crate::gui::widgets::plate::{Kind, Piece};
+use crate::gui::widgets::plate::{Felt, Kind, Piece};
 
 /// Each stage piece's hand, fixed by its role ([`crate::gui::widgets::plate::Felt::seed`]):
 /// a piece that swells, pops, shrinks or moves keeps its outline's wobble,
@@ -100,6 +100,100 @@ pub fn instance(piece: &Piece, unit: f32) -> Instance {
         .uv(hand)
         .strain([unit, light, px(n.blur), px(n.drop)])
 }
+
+/// How far a felt piece's thread reaches either side of its stitches'
+/// line, in points: half its width (the shader's 0.85) and the outline's
+/// wobble its line follows (a standing piece's 0.4, by up to 1.05).
+const THREAD: f32 = 1.3;
+
+/// How far the thread reaches either side of its line, in pixels at
+/// `unit` pixels a point ([`THREAD`], and half a pixel of soft edge).
+pub fn reach(unit: f32) -> f32 {
+    THREAD * unit + 0.5
+}
+
+/// A patch of felt sewn round text, in pixels: half its size, its
+/// corners, and how far in from its edge its stitches run. Made round
+/// the text so the stitches' line keeps clear of it all round, its round
+/// ends too ([`Sewn::pill`], [`Sewn::round`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sewn {
+    /// Half its width and height.
+    pub half: (f32, f32),
+    /// Its corners.
+    pub radius: f32,
+    /// How far in from its edge its stitches run.
+    pub inset: f32,
+}
+
+impl Sewn {
+    /// A pill round text `text` (half across, half high) in its middle,
+    /// its stitches `inset` in from its edge and their line `line` either
+    /// side of its middle (at least `clear` over the text), keeping
+    /// `clear` from the text past its corners too, where the round ends
+    /// come in.
+    pub fn pill(text: (f32, f32), line: f32, clear: f32, inset: f32) -> Sewn {
+        let high = line + inset;
+        // The text's corner inside the round end's arc, `clear` in from it.
+        let (round, inner, dy) = (line, line - clear, text.1);
+        let across = if inner <= 0.0 || dy <= 0.0 {
+            text.0 + clear
+        } else {
+            text.0 + round - (inner * inner - dy * dy).max(0.0).sqrt()
+        };
+        Sewn {
+            half: (across.max(line) + inset, high),
+            radius: high,
+            inset,
+        }
+    }
+
+    /// A round patch round text `text` (half across, half high) in its
+    /// middle, its stitches `inset` in from its edge and their circle
+    /// `clear` from the text's corners.
+    pub fn round(text: (f32, f32), clear: f32, inset: f32) -> Sewn {
+        let r = text.0.hypot(text.1) + clear + inset;
+        Sewn {
+            half: (r, r),
+            radius: r,
+            inset,
+        }
+    }
+
+    /// How far it reaches past text `wide` across, either side.
+    pub fn beyond(&self, wide: f32) -> f32 {
+        self.half.0 - wide / 2.0
+    }
+
+    /// Its felt of `fill` round `at`, at `unit` pixels a point, its
+    /// stitches where it says (stitched in the thread the caller gives).
+    pub fn felt(&self, at: (f32, f32), fill: Color, unit: f32) -> Felt {
+        Felt::new(rect(at, self.half, unit), self.radius / unit, fill).inset(self.inset / unit)
+    }
+}
+
+/// How far the text inked over `text` (left, top, right, bottom, pixels)
+/// keeps clear of the thread of `felt`'s stitches as the stage draws them
+/// (its instance, [`instance`]): the least over the text's corners (the
+/// stitches' line is convex: its corners come nearest), past the thread's
+/// reach (half its width, the wobble its line follows, half a pixel of
+/// soft edge). Under 0: the thread crosses the text.
+#[cfg(test)]
+pub fn clear_of_stitches(felt: &Instance, text: [f32; 4]) -> f32 {
+    use crate::gui::widgets::plate::shape::round_box;
+    let [cx, cy, hx, hy] = felt.shape;
+    let (wobble, inset, scale) = (felt.uv[0], felt.uv[1], felt.strain[0]);
+    let r = felt.params[1].min(hx).min(hy);
+    let line = [(hx - inset).max(1.0), (hy - inset).max(1.0)];
+    let round = (r - inset).max(1.0);
+    let reach = 0.85 * scale + 1.05 * wobble + 0.5;
+    let [l, t, r, b] = text;
+    [(l, t), (r, t), (l, b), (r, b)]
+        .map(|(x, y)| -round_box([x - cx, y - cy], line, round) - reach)
+        .into_iter()
+        .fold(f32::INFINITY, f32::min)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

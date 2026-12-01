@@ -1,6 +1,6 @@
 //! The made-up song the stage's digest and its GPU timings sing
 //! (`tests/fx_digest.rs`, `examples/frame_cost.rs`, `examples/fx_frames.rs`,
-//! `examples/result_frames.rs`, `examples/badge_frames.rs`, each taking
+//! `examples/result_frames.rs`, `examples/patch_frames.rs`, each taking
 //! this file as a module of its own): its words on their notes, a frame's
 //! picture of it, a story of one scene to sing over, and effects put into
 //! a frame as the stage puts them.
