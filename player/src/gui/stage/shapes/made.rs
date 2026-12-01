@@ -214,6 +214,7 @@ pub fn clear_of_stitches(felt: &Instance, text: [f32; 4]) -> f32 {
         .into_iter()
         .fold(f32::INFINITY, f32::min)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

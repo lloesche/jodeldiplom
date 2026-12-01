@@ -34,7 +34,9 @@ use crate::tiers::Tier;
 use iced::Color;
 
 /// The widest streak the pill makes room for.
-const WIDEST: &str = "888 in a row";
+const WIDEST: u32 = 888;
+/// What follows the streak's count under the name.
+const IN_A_ROW: &str = " in a row";
 /// How long the badge takes to come in or go, about (seconds).
 const EASE: f32 = 0.12;
 /// How tall a capital is, a share of its text's size.
@@ -114,7 +116,7 @@ impl Badge {
 
 /// What the badge is laid out by at a unit `p`, measured once a size:
 /// the widest × (the top rung's), the widest the pill's text can be (the
-/// longest name or [`WIDEST`], the one over the other), at their sizes in
+/// longest name or [`WIDEST`]'s streak, the one over the other), at their sizes in
 /// full, and how far their ink reaches ([`Ink`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Widths {
@@ -127,7 +129,7 @@ pub(super) struct Widths {
 /// How far the pill's text's ink reaches over and under the middle of its
 /// capitals, shares of its size: the name's (the furthest of all the
 /// tiers' names: Good's d over, Amazing's g under) and the streak's (any
-/// figures, "in a row").
+/// figures, [`IN_A_ROW`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Ink {
     name: (f32, f32),
@@ -251,6 +253,11 @@ fn disc_half(label: f32, px: f32) -> f32 {
     (label / 2.0 + px * DISC_SIDE).max(px * DISC)
 }
 
+/// The streak of `n` words hit in a row, as the badge writes it.
+fn streak_text(n: u32) -> String {
+    format!("{n}{IN_A_ROW}")
+}
+
 /// The full sizes of the name and the streak, at a unit `p`.
 fn sizes(p: f32) -> (f32, f32) {
     (p * 0.575, p * 0.414)
@@ -295,6 +302,7 @@ fn place(head: f32, left: f32, w: &Widths, (scale, high): (f32, f32)) -> Place {
 fn text_left(right: f32, wide: f32, beyond: f32, edge: f32) -> f32 {
     (right - beyond - wide).max(edge + beyond)
 }
+
 impl Stage {
     /// The widths the badge is laid out by at `p` ([`Widths`]), measured
     /// once a size.
@@ -308,11 +316,11 @@ impl Stage {
         let name = (Tier::ALL.into_iter())
             .map(|t| self.measure(Face::SHOUT, t.name(), named))
             .fold(0.0, f32::max);
-        let pill = name.max(self.measure(Face::NUMBER, WIDEST, small));
+        let pill = name.max(self.measure(Face::NUMBER, &streak_text(WIDEST), small));
         let names: String = Tier::ALL.into_iter().map(|t| t.name()).collect();
         let ink = Ink {
             name: self.ink_reach(Face::SHOUT, &names, named),
-            streak: self.ink_reach(Face::NUMBER, "0123456789 in a row", small),
+            streak: self.ink_reach(Face::NUMBER, &format!("0123456789{IN_A_ROW}"), small),
         };
         let w = Widths {
             p,
@@ -334,7 +342,7 @@ impl Stage {
 
     /// The box the multiplier's badge over the playhead of `lane` in the
     /// window's `area` keeps to at its widest (left, top, right, bottom):
-    /// what the effects round it keep clear.
+    /// what the effects round it keep clear (also for examples).
     pub fn badge_box(&mut self, lane: &Lane, area: (f32, f32, f32, f32)) -> [f32; 4] {
         let widths = self.badge_widths(unit(lane, area));
         spot(lane, area, &widths).rect
@@ -394,8 +402,7 @@ impl Stage {
         // The name over the streak, each in the middle of the pill (the
         // name alone in its middle without a streak, the pill as tall).
         let (named, small) = (place.named, place.small);
-        let streak = (game && singing.tally.streak > 0)
-            .then(|| format!("{} in a row", singing.tally.streak));
+        let streak = (game && singing.tally.streak > 0).then(|| streak_text(singing.tally.streak));
         let nw = self.measure(Face::SHOUT, tier.name(), named);
         let sw = (streak.as_ref()).map_or(0.0, |s| self.measure(Face::NUMBER, s, small));
         let (name_dy, streak_dy, both) = place.lines();
@@ -407,7 +414,6 @@ impl Stage {
         let patch = place.patch(wide, tall, scale);
         let mid = text_left(place.right, wide, patch.beyond(wide), place.edge(left)) + wide / 2.0;
         let ink = rgba(effects.theme.color(tier), alpha);
-
         let felt = (patch.felt((mid, cy), look::alpha(ui.ground, 0.88), scale))
             .height(0.5)
             .stitch(rgb_color(effects.theme.color(tier), 0.75))
@@ -525,19 +531,7 @@ mod tests {
     fn the_stitches_keep_clear_of_the_text() {
         use crate::gui::stage::gpu::Shape;
         use crate::gui::stage::{Song, Tint};
-        let picture = crate::view::karaoke::KaraokePicture {
-            bar: 0.1,
-            reach: 0.0,
-            lines: Vec::new(),
-            count: None,
-            cue: None,
-            controls: None,
-            next: None,
-            before: Vec::new(),
-            moved: 1.0,
-            score: None,
-            result: None,
-        };
+        let picture = crate::gui::stage::picture(Vec::new(), Vec::new(), 1.0);
         let streaks = [8, 19, 20, 39, 40, 74, 75, 119, 120, 888];
         for (w, h) in crate::gui::stage::SIZES {
             let area = (0.0, 0.0, w, h);
@@ -567,7 +561,7 @@ mod tests {
                 let Spot { px, place, .. } = spot(&lane, area, &widths);
                 let tier = crate::core::singing::rung(streak).unwrap();
                 let nw = stage.measure(Face::SHOUT, tier.name(), place.named);
-                let line = format!("{streak} in a row");
+                let line = streak_text(streak);
                 let (wide, tall) = if alone {
                     (nw, place.alone())
                 } else {

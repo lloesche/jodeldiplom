@@ -1069,7 +1069,6 @@ fn check_plate_maths(
         };
         let d = shape::round_box(p, half, r);
         let inner = shape::stitch_line(half, r, 4.0 * scale);
-
         let per = shape::perimeter(p, inner.0, inner.1);
         let wob = shape::wobble([p[0] / half[0], p[1] / half[1]], seed, b[1]);
         near_all(&g[0], &[d, per[0], per[1], wob], (2e-3, 2e-4), "shape");

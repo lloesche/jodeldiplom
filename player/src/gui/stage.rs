@@ -66,8 +66,32 @@ use crate::view::karaoke::KaraokePicture;
 pub const HEAD: f32 = 0.28;
 /// The seconds of song shown ahead of the playhead.
 pub const AHEAD: f64 = 4.0;
-/// Window sizes the stage's pieces are checked at: a wide screen's, a
-/// laptop's, a small window's, a tiny one's and an upright one's.
+/// Karaoke mode's picture of `lines` (moving on from `before`, `moved` of
+/// the way), with nothing else in it: for the stage's tests.
+#[cfg(test)]
+fn picture(
+    lines: Vec<crate::view::karaoke::LyricLine>,
+    before: Vec<crate::view::karaoke::LyricLine>,
+    moved: f64,
+) -> KaraokePicture {
+    KaraokePicture {
+        bar: 5.0 / 24.0,
+        reach: 0.0,
+        lines,
+        count: None,
+        cue: None,
+        controls: None,
+        next: None,
+        before,
+        moved,
+        score: None,
+        result: None,
+    }
+}
+
+/// Window sizes the stage's pieces are checked at (also for examples): a
+/// wide screen's, a laptop's, a small window's, a tiny one's and an
+/// upright one's.
 pub const SIZES: [(f32, f32); 6] = [
     (3024.0, 1964.0),
     (2560.0, 1440.0),

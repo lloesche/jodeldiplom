@@ -92,8 +92,9 @@ fn perimeter(q: vec2<f32>, hh: vec2<f32>, r: f32) -> vec2<f32> {
 }
 
 // Half a stitch's thread's width, in points, and how far its soft edge
-// reaches past it, in pixels; the weights of a
-// hand-shaped outline's harmonics (`wobble`). Twins of `shape.rs`'s.
+// reaches past it, in pixels; the weights of a hand-shaped outline's
+// harmonics (`wobble`). Twins of `plate.rs`'s, which the processor's
+// `shape.rs` takes.
 const THREAD_HALF: f32 = 0.85;
 const THREAD_SOFT: f32 = 0.5;
 const HARMONICS: vec3<f32> = vec3<f32>(0.5, 0.35, 0.2);

@@ -117,6 +117,7 @@ impl Stage {
 mod tests {
     use super::*;
     use crate::gui::stage::gpu::Shape;
+    use crate::gui::stage::picture;
     use crate::view::karaoke::{Cue, LineKind, LyricLine};
 
     fn lyric(text: &str, fill: f64, kind: LineKind, id: Option<usize>) -> LyricLine {
@@ -131,22 +132,6 @@ mod tests {
             liquid: Vec::new(),
             trail: Vec::new(),
             voice: None,
-        }
-    }
-
-    fn picture(lines: Vec<LyricLine>, before: Vec<LyricLine>, moved: f64) -> KaraokePicture {
-        KaraokePicture {
-            bar: 5.0 / 24.0,
-            reach: 0.0,
-            lines,
-            count: None,
-            cue: None,
-            controls: None,
-            next: None,
-            before,
-            moved,
-            score: None,
-            result: None,
         }
     }
 

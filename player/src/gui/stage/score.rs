@@ -65,6 +65,15 @@ const SEWN: Stitching = Stitching {
 /// The air between the patch and the screen's edge, a share of the
 /// corner's margin.
 const EDGE: f32 = 0.25;
+/// How much the number swells while it counts, glowing in full: on any
+/// jump, and more on the biggest; so how large it is at most.
+const SWELL: f32 = 0.04;
+const SWELL_BIG: f32 = 0.1;
+const SWOLLEN: f32 = 1.0 + SWELL + SWELL_BIG;
+/// Half the figures' ink's height at most, a share of their size (they
+/// stand within their em): what the corner makes room for without the
+/// font.
+const INK_MOST: f32 = 0.5;
 
 /// How many of its figures' sizes wide the score's corner is: room for a
 /// score of nine figures and for its rung's name under it.
@@ -287,8 +296,10 @@ fn corner_bottom(y: f32, (px, margin, small): (f32, f32, f32)) -> f32 {
 pub fn corner((x, y, w, h): (f32, f32, f32, f32)) -> [f32; 4] {
     let sizes = sizes((x, y, w, h));
     let (px, margin, _) = sizes;
+    // Its patch, as large as it can be, past figures as wide as they go.
+    let reach = patch_reach((INK_MOST + ROOM) * px, px, h);
     [
-        x + w - margin - px * SCORE_WIDE,
+        x + w - inward(reach, margin) - px * SCORE_WIDE - reach,
         y,
         x + w,
         corner_bottom(y, sizes),
@@ -323,17 +334,30 @@ fn placed(
 
 /// Where the score's figures end, in the window `(x, w, h)` (its left,
 /// width and height), their glyphs in `text` at `px`, `margin` the corner's
-/// margin: that far in from the screen's edge, or as far in again as the
-/// patch round them needs (its half height past the slots at most, the
-/// slots [`SIDE`] past the figures and a pixel more as they round out),
-/// and [`EDGE`] of the margin, whichever is further in. Worked out from
+/// margin: as far in as [`inward`] has it for their patch. Worked out from
 /// the size alone: the score holds still as it swells.
 fn right_edge(text: &mut BigText, (x, w, h): (f32, f32, f32), px: f32, margin: f32) -> f32 {
     let (ink_top, ink_bottom) = text.ink_band(FIGURES, px);
     let tall = (ink_bottom - ink_top) / 2.0 + ROOM * px;
-    let patch = SEWN.height(tall, made::unit(h)) + SIDE * px + 1.0;
-    x + w - margin.max(patch + EDGE * margin)
+    x + w - inward(patch_reach(tall, px, h), margin)
 }
+
+/// How far the patch reaches past the figures' ends at most, in a window
+/// `h` high, the figures at `px`, their slots `tall` either side of their
+/// middle at rest: the pill's half height past the slots (as tall as at
+/// rest: [`sewn_round`]), the slots [`SIDE`] past the figures (swollen
+/// in full) and a pixel more as they round out.
+fn patch_reach(tall: f32, px: f32, h: f32) -> f32 {
+    SEWN.height(tall, made::unit(h)) + SIDE * px * SWOLLEN + 1.0
+}
+
+/// How far in from the screen's edge the figures end, their patch
+/// reaching `reach` past them: the corner's `margin`, or as far in again
+/// as the patch needs and [`EDGE`] of the margin, whichever is further.
+fn inward(reach: f32, margin: f32) -> f32 {
+    margin.max(reach + EDGE * margin)
+}
+
 /// The figures `reading` is drawn as at `px` (its glyphs in `text`, the
 /// score's face), its right edge at `right` and its top at `top`: in each
 /// column the figure going out and the one coming in (in several copies
@@ -367,7 +391,7 @@ fn figures_of(
     let (ink_top, ink_bottom) = text.ink_band(FIGURES, px);
     let room = ROOM * px;
     let middle = (ink_top + ink_bottom) / 2.0;
-    let pop = 1.0 + reading.glow * (0.04 + 0.1 * reading.big);
+    let pop = 1.0 + reading.glow * (SWELL + SWELL_BIG * reading.big);
     let size = px * pop;
     let y = top + middle * (1.0 - pop);
     let slot_top = y + (ink_top - room) * pop;
@@ -436,7 +460,8 @@ fn figures_of(
 /// The patch of felt round `figures` (their slots: their ink and a little
 /// over and under it) in the window's `area`: its middle and its size, a
 /// pill, its stitches clear of the slots all round, round its ends too
-/// ([`Sewn::pill`]); none without figures.
+/// ([`Sewn::pill`]), as tall as at rest while the number swells; none
+/// without figures.
 fn sewn_round(figures: &[Figure], area: (f32, f32, f32, f32)) -> Option<((f32, f32), Sewn)> {
     let (x0, y0, x1, y1) = figures.iter().fold(
         (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
@@ -449,7 +474,10 @@ fn sewn_round(figures: &[Figure], area: (f32, f32, f32, f32)) -> Option<((f32, f
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
-    let text = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+    // As tall as at rest as the number swells (its swollen ink stays in
+    // its slots' height at rest), as wide as its swollen slots.
+    let pop = figures[0].px / figures[0].base;
+    let text = ((x1 - x0) / 2.0, (y1 - y0) / 2.0 / pop);
     let sewn = Sewn::pill(text, text.1, &SEWN, made::unit(area.3));
     Some((((x0 + x1) / 2.0, (y0 + y1) / 2.0), sewn))
 }
@@ -620,17 +648,59 @@ mod tests {
         }
     }
 
+    /// `points` standing still, and swollen in full as it counts.
+    fn at_rest(points: u32) -> Reading {
+        Reading::at_rest(points)
+    }
+    fn swollen(points: u32) -> Reading {
+        Reading {
+            glow: 1.0,
+            big: 1.0,
+            ..Reading::at_rest(points)
+        }
+    }
+
+    /// The patch, swollen too, lies in the score's corner (which the
+    /// effects keep clear): a single figure, a long score and the
+    /// longest, its rung under it, at every size the stage draws at.
+    #[test]
+    fn the_patch_lies_in_the_corner() {
+        let mut faces = Faces::default();
+        for area in crate::gui::stage::SIZES.map(|(w, h)| (0.0, 0.0, w, h)) {
+            let corner = corner(area);
+            for points in [7, 98_765, 123_456_789] {
+                for reading in [at_rest(points), swollen(points)] {
+                    let score = Score {
+                        points,
+                        streak: 103,
+                    };
+                    let placed = placed(&mut faces, score, &reading, area);
+                    let felt = patch(&placed.figures, area, &crate::theme::CLASSIC).unwrap();
+                    let [cx, cy, hx, hy] = felt.shape;
+                    let wob = felt.uv[0];
+                    // Its wobble too, but at the screen's top: its body.
+                    let patch = [cx - hx - wob, cy - hy, cx + hx + wob, cy + hy + wob];
+                    let what = format!("{area:?} {points} {}: {patch:?} {corner:?}", reading.glow);
+                    assert!(patch[0] >= corner[0] && patch[2] <= corner[2], "{what}");
+                    assert!(patch[1] >= corner[1] && patch[3] <= corner[3], "{what}");
+                }
+            }
+        }
+    }
+
     /// The patch's stitches keep clear of the figures, with air, round
-    /// its ends too: a single figure, a long score and the longest, at
-    /// every size the stage draws at.
+    /// its ends too, at rest and swollen in full: a single figure, a long
+    /// score and the longest, at every size the stage draws at.
     #[test]
     fn the_stitches_keep_clear_of_the_figures() {
         let mut faces = Faces::default();
         for area in crate::gui::stage::SIZES.map(|(w, h)| (0.0, 0.0, w, h)) {
-            for points in [7, 98_765, 123_456_789] {
+            let cases = [7, 98_765, 123_456_789]
+                .into_iter()
+                .flat_map(|p| [(p, at_rest(p)), (p, swollen(p))]);
+            for (points, reading) in cases {
                 let score = Score { points, streak: 0 };
-                let at_rest = Reading::at_rest(points);
-                let placed = placed(&mut faces, score, &at_rest, area);
+                let placed = placed(&mut faces, score, &reading, area);
                 let felt = patch(&placed.figures, area, &crate::theme::CLASSIC).unwrap();
                 let numbers = faces.get(Face::NUMBER);
                 let f = &placed.figures[0];
@@ -644,9 +714,11 @@ mod tests {
                 );
                 let edge = felt.shape[0] + felt.shape[2] + felt.uv[0];
                 assert!(edge <= area.2, "{area:?} {points}: past the edge at {edge}");
+                // Swollen, its ink comes nearer: the patch stays as tall.
+                let air = if reading.glow > 0.0 { 0.04 } else { 0.1 };
                 let clear = made::clear_of_stitches(&felt, text);
                 assert!(
-                    clear >= 0.1 * f.px,
+                    clear >= air * f.base,
                     "{area:?} {points}: {clear} clear of the stitches"
                 );
             }
@@ -676,12 +748,8 @@ mod tests {
                 (right, rung.2, rung.2 .0 + lw)
             };
             let rest = ends(&mut faces, &Reading::at_rest(points));
-            let swollen = Reading {
-                glow: 1.0,
-                big: 1.0,
-                ..Reading::at_rest(points)
-            };
-            let swelling = ends(&mut faces, &swollen);
+            let swelling = ends(&mut faces, &swollen(points));
+
             assert!(
                 (rest.0 - swelling.0).abs() < 1e-3,
                 "{area:?}: {rest:?} {swelling:?}"
