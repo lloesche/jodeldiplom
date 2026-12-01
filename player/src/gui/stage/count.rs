@@ -10,9 +10,10 @@
 use super::super::big_text::{BigText, Face};
 use super::gpu::Instance;
 use super::palette::{rgb_color, rgba};
-use super::shapes::made::{self, Sewn};
+use super::shapes::made::{self, Sewn, Stitching};
 use super::{Lane, Stage};
 use crate::gui::look;
+use crate::gui::widgets::plate::inset;
 use crate::theme::Theme;
 use crate::view::karaoke::KaraokePicture;
 use iced::Color;
@@ -21,10 +22,12 @@ use iced::Color;
 /// height; the cue's.
 const COUNT: f32 = 0.26;
 const CUE: f32 = 0.13;
-/// The air between the patch's thread and the number, a share of its
-/// size; its stitches' line in from its edge, in points.
-const AIR: f32 = 0.04;
-const INSET: f32 = 6.0;
+/// How the round patch is sewn round the number: the air a share of half
+/// its ink's height, its stitches as far in as a piece's go.
+const SEWN: Stitching = Stitching {
+    air: 0.11,
+    inset: inset::WIDE,
+};
 
 /// The count-in's number as it is drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,8 +100,7 @@ impl Stage {
         let middle = (c.at.0 + wide / 2.0, c.at.1 + (ink_top + ink_bottom) / 2.0);
         let scale = made::unit(area.3);
         let text = (wide / 2.0, (ink_bottom - ink_top) / 2.0);
-        let clear = made::reach(scale) + AIR * c.px;
-        let sewn = Sewn::round(text, clear, INSET * scale);
+        let sewn = Sewn::round(text, &SEWN, scale);
         let patch = (sewn.felt(middle, look::alpha(theme.ui.panel, 0.92), scale))
             .height(0.6)
             .stitch(rgb_color(theme.accent(), 0.7))
@@ -157,11 +159,8 @@ mod tests {
         for area in crate::gui::stage::SIZES.map(|(w, h)| (0.0, 0.0, w, h)) {
             for n in 1..=4 {
                 for through in [0.0, 0.5, 0.9] {
-                    let counts = [
-                        picture(Vec::new(), Vec::new(), 1.0),
-                        picture(Vec::new(), Vec::new(), 1.0),
-                    ];
-                    let [mut count, mut cue] = counts;
+                    let mut count = picture(Vec::new(), Vec::new(), 1.0);
+                    let mut cue = picture(Vec::new(), Vec::new(), 1.0);
                     count.count = Some((n, through));
                     cue.cue = Some(Cue {
                         number: n,

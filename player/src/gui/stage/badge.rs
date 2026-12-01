@@ -23,13 +23,13 @@
 
 use super::gpu::Instance;
 use super::palette::{rgb_color, ui_rgba};
-use super::shapes::made::{self, Sewn};
+use super::shapes::made::{self, Sewn, Stitching};
 use super::{rgba, Lane, Stage, GOLD, WHITE};
 use crate::core::singing::{multiplier, Singing};
 use crate::gui::big_text::{Face, COVER_PAD};
 use crate::gui::fx::{self, Text};
 use crate::gui::look::{self, radius};
-use crate::gui::widgets::plate::{Clay, Felt};
+use crate::gui::widgets::plate::{inset, Clay};
 use crate::tiers::Tier;
 use iced::Color;
 
@@ -53,16 +53,13 @@ const EDGE: f32 = 0.45;
 /// The air between the name and the streak under it, a share of the
 /// streak's size.
 const LEADING: f32 = 0.4;
-/// How far the name's ink reaches over its capitals (Good's d) and under
-/// its line (Amazing's g), a share of its size.
-const RISE: f32 = 0.06;
-const DROP: f32 = 0.22;
-/// The patch's stitches' line, in from its edge (points: narrow, so the
-/// short patch keeps its room for the text).
-const INSET: f32 = 2.5;
-/// The air between the thread and the text, a share of the streak's size.
-const AIR: f32 = 0.12;
-
+/// How the patch is sewn round the name and the streak: the air a share
+/// of their half height, its stitches close to its edge (so the short
+/// patch keeps its room for the text).
+const SEWN: Stitching = Stitching {
+    air: 0.11,
+    inset: inset::CLOSE,
+};
 /// The clay disc's half height round the ×, a share of its size, and the
 /// room either side of a wide × (×16), a share of its size.
 const DISC: f32 = 0.7;
@@ -116,34 +113,53 @@ impl Badge {
 }
 
 /// What the badge is laid out by at a unit `p`, measured once a size:
-/// the widest × (the top rung's) and the widest the pill's text can be
-/// (the longest name or [`WIDEST`], the one over the other), at their
-/// sizes in full.
+/// the widest × (the top rung's), the widest the pill's text can be (the
+/// longest name or [`WIDEST`], the one over the other), at their sizes in
+/// full, and how far their ink reaches ([`Ink`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Widths {
     p: f32,
     label: f32,
     pill: f32,
+    ink: Ink,
 }
 
-/// Where the pill's text goes: its sizes (the name's, the streak's) and
-/// the right end of the pill's text.
+/// How far the pill's text's ink reaches over and under the middle of its
+/// capitals, shares of its size: the name's (the furthest of all the
+/// tiers' names: Good's d over, Amazing's g under) and the streak's (any
+/// figures, "in a row").
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ink {
+    name: (f32, f32),
+    streak: (f32, f32),
+}
+
+/// Where the pill's text goes: its sizes (the name's, the streak's), the
+/// right end of the pill, and how far its ink reaches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Place {
     named: f32,
     small: f32,
     right: f32,
+    ink: Ink,
 }
 
 impl Place {
     /// How far the name's and the streak's middles are from the pill's,
-    /// down, the one over the other (their ink in its middle, the name's
-    /// rise over its capitals with it), and half their ink's height.
+    /// down, the one over the other (their capitals [`LEADING`] apart,
+    /// their ink in the pill's middle), and half their ink's height.
     fn lines(&self) -> (f32, f32, f32) {
-        let (name, streak) = (self.named * CAP, self.small * CAP);
-        let rise = self.named * RISE;
-        let half = (rise + name + self.small * LEADING + streak) / 2.0;
-        (rise + name / 2.0 - half, half - streak / 2.0, half)
+        let apart = (self.named + self.small) * CAP / 2.0 + self.small * LEADING;
+        let top = -self.ink.name.0 * self.named;
+        let bottom = apart + self.ink.streak.1 * self.small;
+        let name = -(top + bottom) / 2.0;
+        (name, name + apart, (bottom - top) / 2.0)
+    }
+
+    /// Half the name's ink's height either side of its middle, alone (no
+    /// streak): the further of its reach over and under.
+    fn alone(&self) -> f32 {
+        self.ink.name.0.max(self.ink.name.1) * self.named
     }
 
     /// The furthest left its patch goes, the stage's left edge at `left`.
@@ -151,37 +167,26 @@ impl Place {
         left + self.small * EDGE
     }
 
-    /// Half the name's ink's height either side of its middle, alone (no
-    /// streak): its capitals and the drop under them.
-    fn alone(&self) -> f32 {
-        self.named * (CAP / 2.0 + DROP)
-    }
-
-    /// How far the thread's line keeps from the text, in pixels at
-    /// `scale` a point: the thread's reach and the air.
-    fn clear(&self, scale: f32) -> f32 {
-        made::reach(scale) + AIR * self.small
-    }
-
     /// The patch round text `wide` across and `tall` either side of its
     /// middle, at `scale` pixels a point: a pill as tall as the name over
-    /// the streak whatever it holds, its thread's line [`Place::clear`] of
-    /// the text all round, round its ends too.
+    /// the streak whatever it holds ([`Sewn::pill`]).
     fn patch(&self, wide: f32, tall: f32, scale: f32) -> Sewn {
-        let clear = self.clear(scale);
-        let line = self.lines().2 + clear;
-        Sewn::pill((wide / 2.0, tall), line, clear, INSET * scale)
+        Sewn::pill((wide / 2.0, tall), self.lines().2, &SEWN, scale)
     }
-}
 
-/// The patch's felt round `at`, stitched in `thread`, at `scale` pixels a
-/// point.
-fn name_felt(patch: &Sewn, at: (f32, f32), (fill, thread): (Color, Color), scale: f32) -> Felt {
-    (patch.felt(at, fill, scale))
-        .height(0.5)
-        .stitch(thread)
-        .seed(made::role::NAME)
-        .shade_in(Color::BLACK)
+    /// The patch round the name over the streak, `wide` across.
+    fn both_patch(&self, wide: f32, scale: f32) -> Sewn {
+        self.patch(wide, self.lines().2, scale)
+    }
+
+    /// Half the patch's height at `scale` pixels a point, as it goes with
+    /// the text's sizes: so much a share of these sizes (`per`, as large
+    /// as the text) and so much whatever they are (`fixed`: its thread and
+    /// inset, in points).
+    fn patch_height(&self, scale: f32) -> (f32, f32) {
+        let fixed = SEWN.height(0.0, scale);
+        (SEWN.height(self.lines().2, scale) - fixed, fixed)
+    }
 }
 
 /// Where the badge stands over a lane: the ×'s size and its middle's
@@ -222,7 +227,9 @@ fn spot(lane: &Lane, area: (f32, f32, f32, f32), w: &Widths) -> Spot {
     let cy = (top + bottom) / 2.0;
     let scale = made::unit(area.3);
     let place = place(lane.head, area.0, w, (scale, px * HALF_TALL));
-    let (wide, patch) = widest(&place, w, scale);
+    let (named, small) = sizes(w.p);
+    let wide = w.pill * (place.named / named).max(place.small / small);
+    let patch = place.both_patch(wide, scale);
     let beyond = patch.beyond(wide);
     let half = (px * HALF_TALL).max(patch.half.1);
     Spot {
@@ -236,14 +243,6 @@ fn spot(lane: &Lane, area: (f32, f32, f32, f32), w: &Widths) -> Spot {
             cy + half,
         ],
     }
-}
-
-/// The widest the pill's text can be placed as `place` (laid out by `w`)
-/// and the patch round it, at `scale` pixels a point.
-fn widest(place: &Place, w: &Widths, scale: f32) -> (f32, Sewn) {
-    let (named, small) = sizes(w.p);
-    let wide = w.pill * (place.named / named).max(place.small / small);
-    (wide, place.patch(wide, place.lines().2, scale))
 }
 
 /// Half the clay disc's width round a × `label` across at its size `px`
@@ -268,22 +267,22 @@ fn place(head: f32, left: f32, w: &Widths, (scale, high): (f32, f32)) -> Place {
         named,
         small,
         right,
+        ink: w.ink,
     };
-    let patch = full.patch(w.pill, full.lines().2, scale);
-    let room = right - full.edge(left) - 2.0 * patch.beyond(w.pill);
-    // The patch's height is the text's and its air (as large as the
-    // text), its thread and its inset (in points, whatever its size).
-    let fixed = made::reach(scale) + INSET * scale;
-    let tall = (high - fixed) / (patch.half.1 - fixed);
-    let k = (room / w.pill).min(tall).clamp(0.4, 1.0);
+    let beyond = full.both_patch(w.pill, scale).beyond(w.pill);
+    let room = right - full.edge(left) - 2.0 * beyond;
+    // Its height is `per` times the share of the full sizes, and `fixed`.
+    let (per, fixed) = full.patch_height(scale);
+    let k = (room / w.pill).min((high - fixed) / per).clamp(0.4, 1.0);
     let sized = |whole: fn(f32) -> f32| Place {
         named: whole(named * k).max(8.0),
         small: whole(small * k).max(7.0),
-        right,
+        ..full
     };
     // To the nearest pixel where its patch still fits, else down.
     let near = sized(f32::round);
-    if near.patch(w.pill, near.lines().2, scale).half.1 <= high {
+    let (per, fixed) = near.patch_height(scale);
+    if per + fixed <= high {
         near
     } else {
         sized(f32::floor)
@@ -296,7 +295,6 @@ fn place(head: f32, left: f32, w: &Widths, (scale, high): (f32, f32)) -> Place {
 fn text_left(right: f32, wide: f32, beyond: f32, edge: f32) -> f32 {
     (right - beyond - wide).max(edge + beyond)
 }
-
 impl Stage {
     /// The widths the badge is laid out by at `p` ([`Widths`]), measured
     /// once a size.
@@ -311,15 +309,33 @@ impl Stage {
             .map(|t| self.measure(Face::SHOUT, t.name(), named))
             .fold(0.0, f32::max);
         let pill = name.max(self.measure(Face::NUMBER, WIDEST, small));
-        let w = Widths { p, label, pill };
+        let names: String = Tier::ALL.into_iter().map(|t| t.name()).collect();
+        let ink = Ink {
+            name: self.ink_reach(Face::SHOUT, &names, named),
+            streak: self.ink_reach(Face::NUMBER, "0123456789 in a row", small),
+        };
+        let w = Widths {
+            p,
+            label,
+            pill,
+            ink,
+        };
         self.badge_laid = Some(w);
         w
+    }
+
+    /// How far the ink of `chars` in `face` at `px` reaches over and under
+    /// the middle of its capitals, shares of `px`.
+    fn ink_reach(&mut self, face: Face, chars: &str, px: f32) -> (f32, f32) {
+        let middle = self.cap_middle(face, px) - COVER_PAD as f32;
+        let (top, bottom) = self.faces.get(face).ink_band(chars, px);
+        ((middle - top) / px, (bottom - middle) / px)
     }
 
     /// The box the multiplier's badge over the playhead of `lane` in the
     /// window's `area` keeps to at its widest (left, top, right, bottom):
     /// what the effects round it keep clear.
-    pub(super) fn badge_box(&mut self, lane: &Lane, area: (f32, f32, f32, f32)) -> [f32; 4] {
+    pub fn badge_box(&mut self, lane: &Lane, area: (f32, f32, f32, f32)) -> [f32; 4] {
         let widths = self.badge_widths(unit(lane, area));
         spot(lane, area, &widths).rect
     }
@@ -391,11 +407,12 @@ impl Stage {
         let patch = place.patch(wide, tall, scale);
         let mid = text_left(place.right, wide, patch.beyond(wide), place.edge(left)) + wide / 2.0;
         let ink = rgba(effects.theme.color(tier), alpha);
-        let colors = (
-            look::alpha(ui.ground, 0.88),
-            rgb_color(effects.theme.color(tier), 0.75),
-        );
-        let felt = name_felt(&patch, (mid, cy), colors, scale);
+
+        let felt = (patch.felt((mid, cy), look::alpha(ui.ground, 0.88), scale))
+            .height(0.5)
+            .stitch(rgb_color(effects.theme.color(tier), 0.75))
+            .seed(made::role::NAME)
+            .shade_in(Color::BLACK);
         out.push(made::instance(&felt.piece().faded(alpha), scale));
         let ny = cy + name_dy - self.cap_middle(Face::SHOUT, named) + COVER_PAD as f32;
         self.text(
@@ -452,31 +469,41 @@ mod tests {
         assert_eq!(gone, None);
     }
 
+    /// Ink reaching as far as Fredoka's, about.
+    const INK: Ink = Ink {
+        name: (0.4, 0.58),
+        streak: (0.36, 0.36),
+    };
+
     /// Laid out in full where there is room, the pill's text ending before
     /// the widest ×, the name over the streak, no taller than the × and
-    /// its lines apart; smaller where the edge is near; never past it.
+    /// its lines apart; smaller where the band is low or the edge is near;
+    /// never past it.
     #[test]
     fn the_pill_fits_before_the_times_and_inside_the_stage() {
         let w = Widths {
             p: 50.0,
             label: 80.0,
             pill: 140.0,
+            ink: INK,
         };
         let high = times_px(w.p) * HALF_TALL;
         let wide = place(450.0, 0.0, &w, (1.0, high));
         assert_eq!((wide.named, wide.small), (29.0, 21.0));
         assert!(wide.right < 450.0 - 40.0);
         let (name, streak, _) = wide.lines();
-        let patch = wide.patch(w.pill, wide.lines().2, 1.0);
-        assert!(patch.half.1 <= high, "{patch:?}");
+        assert!(wide.both_patch(w.pill, 1.0).half.1 <= high);
         assert!(
             streak - name >= (wide.named + wide.small) * CAP / 2.0,
             "{name} {streak}"
         );
+        // Its height as the solve has it.
+        let (per, fixed) = wide.patch_height(1.0);
+        assert!((per + fixed - wide.both_patch(w.pill, 1.0).half.1).abs() < 1e-3);
         // Where the band is low, smaller to keep inside it.
         let low = place(450.0, 0.0, &w, (1.0, high * 0.8));
         assert!(low.named < wide.named);
-        assert!(low.patch(w.pill, low.lines().2, 1.0).half.1 <= high * 0.8);
+        assert!(low.both_patch(w.pill, 1.0).half.1 <= high * 0.8);
         let narrow = place(160.0, 0.0, &w, (1.0, high));
         assert!(narrow.named < wide.named && narrow.small < wide.small);
         assert!((narrow.right - (wide.right - 290.0)).abs() < 1e-3);
@@ -488,49 +515,81 @@ mod tests {
         assert_eq!(text_left(100.0, 300.0, 4.0, 10.0), 14.0);
     }
 
-    /// The patch's stitches keep clear of the text, with air, round the
-    /// pill's ends too: the longest name over the widest streak, and the
-    /// longest name alone, at every size the stage draws at (a wide
-    /// screen's, a laptop's, a small window's, an upright one's). The
-    /// stitches' line is the shader's own (the felt's body, corners and
-    /// inset as the piece has them); the patch stays inside the ×'s box,
-    /// before the disc and inside the stage.
+    /// The badge as the stage draws it: its patch's stitches keep clear of
+    /// the text, with air, round the pill's ends too, at every rung (its
+    /// name over its streaks, the shortest and the longest each reaches,
+    /// and its name alone as the streak is lost), at every size the stage
+    /// draws at ([`crate::gui::stage::SIZES`]). The patch stays inside
+    /// the ×'s box, before the disc and inside the stage.
     #[test]
     fn the_stitches_keep_clear_of_the_text() {
-        let mut stage = Stage::default();
+        use crate::gui::stage::gpu::Shape;
+        use crate::gui::stage::{Song, Tint};
+        let picture = crate::view::karaoke::KaraokePicture {
+            bar: 0.1,
+            reach: 0.0,
+            lines: Vec::new(),
+            count: None,
+            cue: None,
+            controls: None,
+            next: None,
+            before: Vec::new(),
+            moved: 1.0,
+            score: None,
+            result: None,
+        };
+        let streaks = [8, 19, 20, 39, 40, 74, 75, 119, 120, 888];
         for (w, h) in crate::gui::stage::SIZES {
             let area = (0.0, 0.0, w, h);
-            let lane = Lane::new(area, 0.0);
-            let widths = stage.badge_widths(unit(&lane, area));
-            let Spot { px, place, .. } = spot(&lane, area, &widths);
-            let scale = made::unit(h);
-            let (wide, _) = widest(&place, &widths, scale);
-            let name = (Tier::ALL.into_iter())
-                .map(|t| stage.measure(Face::SHOUT, t.name(), place.named))
-                .fold(0.0, f32::max);
-            for (text, tall) in [(wide, place.lines().2), (name, place.alone())] {
-                let patch = place.patch(text, tall, scale);
-                let felt = name_felt(&patch, (0.0, 0.0), (Color::WHITE, Color::WHITE), scale);
-                let n = felt.piece().numbers();
-                let sewn = made::instance(&felt.piece(), scale);
-                let box_ = [-text / 2.0, -tall, text / 2.0, tall];
-                let clear = made::clear_of_stitches(&sewn, box_);
+            for (streak, alone) in streaks.into_iter().flat_map(|s| [(s, false), (s, true)]) {
+                let mut stage = Stage::default();
+                let mut singing = Singing::default();
+                let draw = |stage: &mut Stage, singing: &Singing| {
+                    let song = Song::new(singing, Vec::new(), None);
+                    let step = (0.0, 1.0 / 60.0);
+                    stage.scene((&song, true), &picture, area, step, &Tint::STAGE)
+                };
+                singing.tally.streak = streak;
+                let mut frame = draw(&mut stage, &singing);
+                if alone {
+                    singing.tally.streak = 0;
+                    frame = draw(&mut stage, &singing);
+                }
+                let frame = frame.expect("a stage");
+                let name = made::role::NAME as f32;
+                let felt = (frame.instances.iter().chain(&frame.top))
+                    .find(|i| i.is(Shape::Felt) && i.params[3] == name)
+                    .expect("the badge's patch");
+                // The text as the badge lays it out round the patch's
+                // middle.
+                let lane = Lane::new(area, 0.0);
+                let widths = stage.badge_widths(unit(&lane, area));
+                let Spot { px, place, .. } = spot(&lane, area, &widths);
+                let tier = crate::core::singing::rung(streak).unwrap();
+                let nw = stage.measure(Face::SHOUT, tier.name(), place.named);
+                let line = format!("{streak} in a row");
+                let (wide, tall) = if alone {
+                    (nw, place.alone())
+                } else {
+                    let sw = stage.measure(Face::NUMBER, &line, place.small);
+                    (nw.max(sw), place.lines().2)
+                };
+                let [cx, cy, hx, hy] = felt.shape;
+                let text = [cx - wide / 2.0, cy - tall, cx + wide / 2.0, cy + tall];
+                let clear = made::clear_of_stitches(felt, text);
+                let what = format!("{w}x{h} {streak} {alone}");
                 assert!(
-                    clear >= 0.1 * place.small,
-                    "{w}x{h}: {text}x{tall}: {clear} clear of the stitches ({patch:?})"
+                    clear >= 0.08 * tall,
+                    "{what}: {clear} clear of the stitches"
                 );
                 // Inside the ×'s box, unless the text is as small as it goes.
                 let least = place.named <= 8.0 || place.small <= 7.0;
-                assert!(
-                    least || patch.half.1 <= px * HALF_TALL + 1e-3,
-                    "{w}x{h}: {patch:?}"
-                );
+                assert!(least || hy <= px * HALF_TALL + 1e-3, "{what}: {hy}");
                 // Its edge before the disc, with air; inside the stage.
-                let x = text_left(place.right, text, patch.beyond(text), place.edge(0.0));
                 let disc = lane.head - disc_half(widths.label, px);
-                let ends = x + text / 2.0 + patch.half.0 + n.wobble * scale;
-                assert!(ends < disc, "{w}x{h}: {ends} into the disc at {disc}");
-                assert!(x - patch.beyond(text) >= 0.0, "{w}x{h}: past the edge");
+                let ends = cx + hx + felt.uv[0];
+                assert!(ends < disc, "{what}: {ends} into the disc at {disc}");
+                assert!(cx - hx >= 0.0, "{what}: past the edge");
             }
         }
     }

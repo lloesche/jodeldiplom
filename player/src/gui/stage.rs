@@ -68,8 +68,7 @@ pub const HEAD: f32 = 0.28;
 pub const AHEAD: f64 = 4.0;
 /// Window sizes the stage's pieces are checked at: a wide screen's, a
 /// laptop's, a small window's, a tiny one's and an upright one's.
-#[cfg(test)]
-const SIZES: [(f32, f32); 6] = [
+pub const SIZES: [(f32, f32); 6] = [
     (3024.0, 1964.0),
     (2560.0, 1440.0),
     (1920.0, 1080.0),

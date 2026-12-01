@@ -18,9 +18,10 @@
 use super::super::big_text::{BigText, Face, Faces};
 use super::super::pixels::{mix, PixelRect};
 use super::gpu::Instance;
-use super::shapes::made::{self, Sewn};
+use super::shapes::made::{self, Sewn, Stitching};
 use super::{clip, Stage};
 use crate::gui::look;
+use crate::gui::widgets::plate::inset;
 use crate::view::karaoke::{KaraokePicture, Score, HIT};
 use crate::view::palette;
 use iced::Color;
@@ -51,11 +52,19 @@ const FIGURES: &str = "0123456789";
 /// How far a slot reaches past its figure's advance on either side, a
 /// share of the figures' size.
 const SIDE: f32 = 0.06;
-/// The air between the patch's thread and the slots, a share of half a
-/// slot's height; its stitches' line in from its edge, in points (narrow,
-/// so the short patch keeps its room for the figures).
-const AIR: f32 = 0.25;
-const INSET: f32 = 2.5;
+/// How far a slot reaches over and under its figures' ink, a share of
+/// their size.
+const ROOM: f32 = 0.1;
+/// How the patch is sewn round the slots: the air a share of half a
+/// slot's height, its stitches close to its edge (so the short patch
+/// keeps its room for the figures).
+const SEWN: Stitching = Stitching {
+    air: 0.25,
+    inset: inset::CLOSE,
+};
+/// The air between the patch and the screen's edge, a share of the
+/// corner's margin.
+const EDGE: f32 = 0.25;
 
 /// How many of its figures' sizes wide the score's corner is: room for a
 /// score of nine figures and for its rung's name under it.
@@ -288,7 +297,8 @@ pub fn corner((x, y, w, h): (f32, f32, f32, f32)) -> [f32; 4] {
 
 /// `score` as `reading` shows it, set top right in the window's `area`
 /// (left, top, width, height), in `faces` (its figures in
-/// [`Face::NUMBER`], its rung in [`Face::SHOUT`]).
+/// [`Face::NUMBER`], its rung in [`Face::SHOUT`]), the figures and the
+/// rung ending at the same right edge ([`right_edge`]).
 fn placed(
     faces: &mut Faces,
     score: Score,
@@ -296,31 +306,34 @@ fn placed(
     (x, y, w, h): (f32, f32, f32, f32),
 ) -> Placed {
     let (px, margin, small) = sizes((x, y, w, h));
+    let right = right_edge(faces.get(Face::NUMBER), (x, w, h), px, margin);
     // Under it the multiplier's rung, named as the badge names it.
     let rung = score.rung_label().map(|label| {
         let lw = faces.get(Face::SHOUT).measure(&label, small);
-        let at = (x + w - margin - lw, y + margin * 0.6 + px * 1.25);
+        let at = (right - lw, y + margin * 0.6 + px * 1.25);
         (label, small, at)
     });
-    let right_top = (x + w - margin, y + margin * 0.6);
-    let mut figures = figures_of(faces.get(Face::NUMBER), reading, right_top, px);
-    // In from the screen's edge as far as its patch needs, whole pixels.
-    if let Some((c, sewn)) = sewn_round(&figures, (x, y, w, h)) {
-        let over = (c.0 + sewn.half.0 + margin * 0.25 - (x + w)).ceil();
-        if over > 0.0 {
-            for f in &mut figures {
-                f.at.0 -= over;
-                f.slot.0 = f.slot.0.saturating_sub(over as usize);
-            }
-        }
-    }
+    let right_top = (right, y + margin * 0.6);
     Placed {
         rung,
-        figures,
+        figures: figures_of(faces.get(Face::NUMBER), reading, right_top, px),
         color: mix(HIT, HOT, 0.6 * reading.glow),
     }
 }
 
+/// Where the score's figures end, in the window `(x, w, h)` (its left,
+/// width and height), their glyphs in `text` at `px`, `margin` the corner's
+/// margin: that far in from the screen's edge, or as far in again as the
+/// patch round them needs (its half height past the slots at most, the
+/// slots [`SIDE`] past the figures and a pixel more as they round out),
+/// and [`EDGE`] of the margin, whichever is further in. Worked out from
+/// the size alone: the score holds still as it swells.
+fn right_edge(text: &mut BigText, (x, w, h): (f32, f32, f32), px: f32, margin: f32) -> f32 {
+    let (ink_top, ink_bottom) = text.ink_band(FIGURES, px);
+    let tall = (ink_bottom - ink_top) / 2.0 + ROOM * px;
+    let patch = SEWN.height(tall, made::unit(h)) + SIDE * px + 1.0;
+    x + w - margin.max(patch + EDGE * margin)
+}
 /// The figures `reading` is drawn as at `px` (its glyphs in `text`, the
 /// score's face), its right edge at `right` and its top at `top`: in each
 /// column the figure going out and the one coming in (in several copies
@@ -352,7 +365,7 @@ fn figures_of(
     // a turn as tall as a slot. The number swells from its right edge and
     // the middle of its ink.
     let (ink_top, ink_bottom) = text.ink_band(FIGURES, px);
-    let room = 0.1 * px;
+    let room = ROOM * px;
     let middle = (ink_top + ink_bottom) / 2.0;
     let pop = 1.0 + reading.glow * (0.04 + 0.1 * reading.big);
     let size = px * pop;
@@ -437,9 +450,7 @@ fn sewn_round(figures: &[Figure], area: (f32, f32, f32, f32)) -> Option<((f32, f
         return None;
     }
     let text = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
-    let scale = made::unit(area.3);
-    let clear = made::reach(scale) + AIR * text.1;
-    let sewn = Sewn::pill(text, text.1 + clear, clear, INSET * scale);
+    let sewn = Sewn::pill(text, text.1, &SEWN, made::unit(area.3));
     Some((((x0 + x1) / 2.0, (y0 + y1) / 2.0), sewn))
 }
 
@@ -642,6 +653,44 @@ mod tests {
         }
     }
 
+    /// As the number swells with its glow, it holds still: its figures
+    /// end at the same right edge and its rung stays put under them, in
+    /// line with them.
+    #[test]
+    fn the_score_holds_still_as_it_swells() {
+        let mut faces = Faces::default();
+        for area in crate::gui::stage::SIZES.map(|(w, h)| (0.0, 0.0, w, h)) {
+            let points = 98_765;
+            let score = Score {
+                points,
+                streak: 103,
+            };
+            let ends = |faces: &mut Faces, reading: &Reading| {
+                let placed = placed(faces, score, reading, area);
+                let numbers = faces.get(Face::NUMBER);
+                let right = (placed.figures.iter())
+                    .map(|f| f.at.0 + numbers.measure_from(&f.text, f.base, f.px))
+                    .fold(f32::MIN, f32::max);
+                let rung = placed.rung.unwrap();
+                let lw = faces.get(Face::SHOUT).measure(&rung.0, rung.1);
+                (right, rung.2, rung.2 .0 + lw)
+            };
+            let rest = ends(&mut faces, &Reading::at_rest(points));
+            let swollen = Reading {
+                glow: 1.0,
+                big: 1.0,
+                ..Reading::at_rest(points)
+            };
+            let swelling = ends(&mut faces, &swollen);
+            assert!(
+                (rest.0 - swelling.0).abs() < 1e-3,
+                "{area:?}: {rest:?} {swelling:?}"
+            );
+            assert_eq!(rest.1, swelling.1, "{area:?}");
+            assert!((rest.0 - rest.2).abs() < 1e-3, "{area:?}: the rung in line");
+        }
+    }
+
     /// The score at each of `steps` (from when, in seconds; each on a
     /// frame), frame by frame: the counter after each frame, and its
     /// reading.
@@ -832,19 +881,8 @@ mod tests {
         // Which one wins depends on where the start falls within a pixel,
         // and that moves with the thin space's width (from whichever font
         // has one: a different one on each system).
-        // Where the text starts: its right edge the margin in from the
-        // screen's, and as far in again, whole pixels, as its patch needs.
-        let score = Score {
-            points: 12_400,
-            streak: 0,
-        };
-        let placed = placed(&mut stage.faces, score, &Reading::at_rest(12_400), area);
-        let start = (placed.figures.iter()).fold(f32::MAX, |s, f| s.min(f.at.0));
-        let inward = 640.0 - margin - tw - start;
-        assert!(
-            inward >= 0.0 && (inward - inward.round()).abs() < 1e-3,
-            "{inward}"
-        );
+        // Where the text starts: it ends at its right edge.
+        let start = right_edge(text, (0.0, 640.0, 360.0), px, margin) - tw;
         let left = (start.floor() - pad).max((start - SIDE * px).floor());
         assert_eq!(rest[0].quad[0], left, "{:?}", rest[0].quad);
         for i in &rest {
