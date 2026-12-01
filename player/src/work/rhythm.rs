@@ -573,14 +573,10 @@ impl RhythmWorker {
     /// Starts the threads; the analysing one first looks for the GPU by
     /// `gpu` (answered with [`Action::Gpu`]; none: not looked for, nothing
     /// told). Results go to `outbox` as [`Action::Rhythm`] and are kept in
-    /// the songs' folders `cache` (if any); each file whose analysis is in the cache (or
+    /// the songs' folders `cache` (if any), with a song's grid fixed by
+    /// hand from there; each file whose analysis is in the cache (or
     /// failed) is told with [`Action::Ready`].
-    pub fn new(
-        outbox: Outbox,
-        cache: Option<Songs>,
-        grids: Option<PathBuf>,
-        gpu: Option<GpuLookup>,
-    ) -> RhythmWorker {
+    pub fn new(outbox: Outbox, cache: Option<Songs>, gpu: Option<GpuLookup>) -> RhythmWorker {
         register_networks();
         let queue = Arc::new(Queue::new(Wanted {
             load: Lanes::default(),
@@ -590,9 +586,9 @@ impl RhythmWorker {
         }));
         {
             let (queue, outbox) = (Arc::clone(&queue), outbox.clone());
-            let (cache, grids) = (cache.clone(), grids.clone());
+            let cache = cache.clone();
             thread::spawn(move || {
-                load_wanted(&queue, &outbox, cache.as_ref(), grids.as_deref());
+                load_wanted(&queue, &outbox, cache.as_ref());
             });
         }
         let worker = Arc::clone(&queue);
@@ -606,7 +602,7 @@ impl RhythmWorker {
                     return;
                 }
             }
-            analyse_wanted(&worker, &outbox, cache.as_ref(), grids.as_deref());
+            analyse_wanted(&worker, &outbox, cache.as_ref());
         });
         RhythmWorker { queue }
     }
@@ -649,15 +645,10 @@ fn tell_ready(path: &Path, analysis: Option<&Analysis>, outbox: &Outbox) -> bool
 }
 
 /// A track's analysis as the app takes it: with its grid fixed by hand
-/// (from `grids`) where there is one.
-fn rhythmed(
-    path: &Path,
-    analysis: Analysis,
-    waveform: Waveform,
-    grids: Option<&Path>,
-) -> Arc<Rhythmed> {
+/// (in its folder `song`) where there is one.
+fn rhythmed(analysis: Analysis, waveform: Waveform, song: Option<&Path>) -> Arc<Rhythmed> {
     let found = Rhythmed::new(analysis, Some(waveform));
-    let fixed = grids.and_then(|dir| crate::store::grids::load(dir, path));
+    let fixed = song.and_then(crate::store::grids::load);
     Arc::new(match fixed {
         Some(grid) => found.with_grid(&grid),
         None => found,
@@ -667,12 +658,7 @@ fn rhythmed(
 /// The loading thread's loop: each file wanted from the cache, at once
 /// (one not there goes to be analysed), and each file to get ready looked
 /// for there (one not there goes to be analysed ahead).
-fn load_wanted(
-    queue: &Queue<Wanted>,
-    outbox: &Outbox,
-    cache: Option<&Songs>,
-    grids: Option<&Path>,
-) {
+fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
     let next = |wanted: &mut Wanted| {
         let (path, lane) = wanted.load.pop()?;
         Some((path, lane, wanted.recipe(lane), wanted.load.asked(lane)))
@@ -699,7 +685,7 @@ fn load_wanted(
                 // ahead separates them).
                 let whole = !recipe.stems || song.is_some_and(crate::store::stems::is_kept);
                 let facts = analysis.clone();
-                let found = rhythmed(&path, analysis, waveform, grids);
+                let found = rhythmed(analysis, waveform, song);
                 if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
                     || (whole && !tell_ready(&path, Some(&facts), outbox))
                 {
@@ -806,12 +792,7 @@ fn analyse(
 /// The analysing thread's loop: the next file wanted that the cache did
 /// not have (it may have since), else one to get ready ahead (with a
 /// cache only).
-fn analyse_wanted(
-    queue: &Queue<Wanted>,
-    outbox: &Outbox,
-    cache: Option<&Songs>,
-    grids: Option<&Path>,
-) {
+fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
     let next = |wanted: &mut Wanted| {
         if let Some(path) = wanted.analyse.lane(Ask::Now).pop_front() {
             return Some((path, wanted.recipe.clone(), Ask::Now));
@@ -851,7 +832,7 @@ fn analyse_wanted(
             Some(None) => continue,
             Some(Some(result)) => result,
         };
-        let result = result.map(|(analysis, waveform)| rhythmed(&path, analysis, waveform, grids));
+        let result = result.map(|(analysis, waveform)| rhythmed(analysis, waveform, song));
         if !outbox.send(Action::Rhythm(path, recipe, result)) {
             return;
         }
@@ -1034,7 +1015,6 @@ mod tests {
         let worker = RhythmWorker::new(
             Outbox::new(tx, Arc::new(|| {})),
             Some(cache.clone()),
-            None,
             Some(jodel_gpu::gpu_name),
         );
         worker.prepare(vec![b.clone()], Some(recipe.clone()));
@@ -1100,12 +1080,7 @@ mod tests {
         let song = dir.join("clicks.wav");
         clicks_wav(&song, 20);
         let (tx, rx) = std::sync::mpsc::channel();
-        let worker = RhythmWorker::new(
-            Outbox::new(tx, Arc::new(|| {})),
-            Some(songs.clone()),
-            None,
-            None,
-        );
+        let worker = RhythmWorker::new(Outbox::new(tx, Arc::new(|| {})), Some(songs.clone()), None);
         let recipe = RhythmRecipe {
             methods: vec![Method::Flux],
             stems: false,
@@ -1132,7 +1107,6 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = RhythmWorker::new(
             Outbox::new(tx, Arc::new(|| {})),
-            None,
             None,
             Some(jodel_gpu::gpu_name),
         );

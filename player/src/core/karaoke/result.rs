@@ -92,15 +92,17 @@ pub(crate) fn ended(state: &mut State, index: usize) {
     } else {
         Default::default()
     };
-    let key = path.display().to_string();
-    let best = state.karaoke.bests.get(&key).map(|b| b.points);
+    let key = (state.karaoke.songs.as_ref()).and_then(|songs| songs.lookup(&path));
+    let best = key
+        .and_then(|k| state.karaoke.bests.get(&k))
+        .map(|b| b.points);
     let title = state
         .details
         .get(&path)
         .and_then(|d| d.title.clone())
         .unwrap_or_else(|| crate::core::shown_title(state, &path));
     let result = SongResult::new(title, &tally, phrases, notes, best);
-    if result.new_best() {
+    if let (true, Some(key)) = (result.new_best(), key) {
         let (points, hit, words) = (result.points, result.hit, result.words);
         state
             .karaoke

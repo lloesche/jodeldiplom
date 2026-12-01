@@ -292,19 +292,17 @@ fn grid_files_are_pinned_and_every_version_is_read() {
         beats: vec![0.25, 0.75, 1.25, 1.75, 2.25],
         downbeats: vec![1],
     };
-    let kept = pinned(&cache::GRID, "txt", grids::to_text("k", &grid).as_bytes());
+    let kept = pinned(&cache::GRID, "txt", grids::to_text(&grid).as_bytes());
     let kept = String::from_utf8(kept).unwrap();
-    assert_eq!(grids::from_text("k", &kept), Some(grid.clone()));
+    assert_eq!(grids::from_text(&kept), Some(grid.clone()));
     // The user's work: every version's sample is still read, and so is a
     // file from before there were headers.
     for version in 1..=cache::GRID.version {
         let text = std::fs::read_to_string(sample(&cache::GRID, version, "txt")).unwrap();
-        assert!(grids::from_text("k", &text).is_some(), "version {version}");
+        assert!(grids::from_text(&text).is_some(), "version {version}");
     }
-    assert_eq!(
-        grids::from_text("k", &headerless(kept.as_bytes())),
-        Some(grid)
-    );
+    let first = std::fs::read(sample(&cache::GRID, 1, "txt")).unwrap();
+    assert!(grids::from_text(&headerless(&first)).is_some());
 }
 
 #[test]
@@ -336,10 +334,10 @@ fn patch_files_are_pinned_and_every_version_is_read() {
 
 #[test]
 fn score_files_are_pinned_and_every_version_is_read() {
-    use jodeldiplom::store::scores::{from_text, to_text, Best, Bests};
+    use jodeldiplom::store::scores::{from_text, old_bests, to_text, Best, Bests};
     let mut bests = Bests::new();
     bests.insert(
-        "/music/a song.flac".into(),
+        jodeldiplom::store::song::SongKey(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef),
         Best {
             points: 2300,
             hit: 23,
@@ -348,10 +346,12 @@ fn score_files_are_pinned_and_every_version_is_read() {
     );
     let kept = pinned(&cache::SCORES, "txt", to_text(&bests).as_bytes());
     assert_eq!(from_text(&String::from_utf8(kept).unwrap()), bests);
-    // The singer's record: every version's sample is still read.
+    // The singer's record: every version's sample is still read (the older
+    // ones by path, as the start-up take-over reads them).
     for version in 1..=cache::SCORES.version {
         let text = std::fs::read_to_string(sample(&cache::SCORES, version, "txt")).unwrap();
-        assert!(!from_text(&text).is_empty(), "version {version}");
+        let read = old_bests(&text).map_or_else(|| from_text(&text).len(), |old| old.len());
+        assert!(read > 0, "version {version}");
     }
 }
 
@@ -396,20 +396,12 @@ fn delay_files_are_pinned_and_every_version_is_read() {
 #[test]
 fn a_file_without_a_header_is_the_users_first_version_or_no_cache() {
     // The user's own work: version 1, as written before there were headers.
-    let grid = Grid {
-        beats: vec![0.25, 0.75, 1.25],
-        downbeats: vec![0],
-    };
-    let kept = grids::to_text("k", &grid);
-    assert_eq!(
-        grids::from_text("k", &headerless(kept.as_bytes())),
-        Some(grid)
-    );
-    for schema in [cache::SCORES, cache::DELAYS] {
+    for schema in [cache::GRID, cache::SCORES, cache::DELAYS] {
         let first = std::fs::read(sample(&schema, 1, "txt")).unwrap();
         let text = headerless(&first);
         let read = match schema.name {
-            "scores" => jodeldiplom::store::scores::from_text(&text).len(),
+            "grid" => usize::from(grids::from_text(&text).is_some()),
+            "scores" => jodeldiplom::store::scores::old_bests(&text).map_or(0, |b| b.len()),
             _ => jodeldiplom::store::delays::from_text(&text).len(),
         };
         assert!(read > 0, "{}", schema.name);

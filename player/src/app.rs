@@ -85,9 +85,6 @@ pub struct AppOptions {
     /// The settings folder ([`crate::store::dirs::Folders::settings`]):
     /// the journal of a data move, the session and the queues saved.
     pub settings: Option<PathBuf>,
-    /// Where beat grids fixed by hand are kept
-    /// ([`crate::store::dirs::Folders::grids`]); `None`: not kept.
-    pub grids: Option<PathBuf>,
     /// Where the session is kept ([`crate::store::dirs::Folders::session`]):
     /// the queue and the browser's place come back from it and are saved to it;
     /// `None`: not kept.
@@ -152,7 +149,6 @@ impl AppOptions {
             notes: Vec::new(),
             songs: None,
             settings: None,
-            grids: None,
             session: None,
             restore_browser: false,
             queues: None,
@@ -297,12 +293,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let outbox = Outbox::new(tx, options.notify.clone());
         let details = DetailsWorker::new(16, outbox.clone());
-        let rhythm = RhythmWorker::new(
-            outbox.clone(),
-            options.songs.clone(),
-            options.grids.clone(),
-            options.gpu,
-        );
+        let rhythm = RhythmWorker::new(outbox.clone(), options.songs.clone(), options.gpu);
         // The lyrics' options: their worker's, and what a song's story
         // reads them by (as that worker settled them).
         let story_lyrics =
@@ -339,8 +330,8 @@ impl App {
             })
         };
 
-        let grids = (options.grids.clone())
-            .map(|dir| crate::store::grids::GridStore::new(dir, outbox.clone()));
+        let grids = (options.songs.clone())
+            .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
         let patches = (options.data.as_ref())
             .map(|d| crate::store::patches::PatchStore::new(d.patches(), outbox.clone()));
         let looks = (options.data.as_ref())
@@ -471,6 +462,8 @@ impl App {
             crate::store::delays::load_beside(options.config_file.as_deref());
         // The best scores sung, from the data folder (while it moves, from
         // where the file is: [`crate::store::scores::load`]).
+        // A song's best is found by its key, through the songs.
+        app.state.karaoke.songs = options.songs.clone();
         if let Some(data) = &options.data {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
             // The Synth tab's patches kept, over the built-in ones.

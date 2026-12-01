@@ -14,6 +14,7 @@ use jodeldiplom::core::{karaoke, update, Action, Effect, State};
 use jodeldiplom::gui::stage::gpu::{Instance, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
 use jodeldiplom::gui::stage_view::StageView;
+use jodeldiplom::store::song::{SongKey, Songs};
 
 fn op(state: &mut State, op: Op) -> Vec<Effect> {
     update(state, Action::Op(op))
@@ -63,6 +64,17 @@ fn four_words(state: &mut State) {
     );
 }
 
+/// The queue's songs known by their keys (none has a file, nothing is
+/// read or written): the key of the first.
+fn known(state: &mut State) -> SongKey {
+    let songs = Songs::open(std::env::temp_dir().join("jodel-result-no-songs"));
+    for (k, path) in state.queue.paths.iter().enumerate() {
+        songs.trust(path, SongKey(k as u128 + 1));
+    }
+    state.karaoke.songs = Some(songs);
+    SongKey(1)
+}
+
 /// The four words sung, those before `hit` seconds in tune.
 fn sing_four(state: &mut State, hit: f64) {
     for i in 0..450 {
@@ -78,7 +90,7 @@ fn a_song_sung_to_its_end_shows_its_medal_and_keeps_its_best() {
     op(&mut state, Op::KaraokeEnter);
     // Three of the four words sung.
     four_words(&mut state);
-    let path = state.queue.paths[0].clone();
+    let key = known(&mut state);
     sing_four(&mut state, 3.0);
     ended(&mut state, 0);
     let result = state
@@ -91,7 +103,7 @@ fn a_song_sung_to_its_end_shows_its_medal_and_keeps_its_best() {
     assert_eq!((result.points, result.hit, result.words), (300, 3, 4));
     assert_eq!(result.medal, Some(Medal::Silver));
     assert!(result.new_best() && state.karaoke.bests_changed);
-    assert_eq!(state.karaoke.bests[&path.display().to_string()].points, 300);
+    assert_eq!(state.karaoke.bests[&key].points, 300);
     // Sung worse next time: the best stays.
     state.karaoke.bests_changed = false;
     sing_four(&mut state, 0.0);
@@ -517,14 +529,14 @@ fn a_song_played_out_with_nothing_scored_shows_its_result() {
     use jodeldiplom::sfx::reveal::sounds_of;
     for (notes, best) in [(true, None), (true, Some(1_200)), (false, None)] {
         let mut state = started(0);
-        let key = state.queue.paths[0].display().to_string();
+        let key = known(&mut state);
         if let Some(points) = best {
             let kept = jodeldiplom::store::scores::Best {
                 points,
                 hit: 4,
                 words: 8,
             };
-            state.karaoke.bests.insert(key.clone(), kept);
+            state.karaoke.bests.insert(key, kept);
         }
         if !notes {
             // The singing is of another song: none was made for this one.
@@ -678,14 +690,14 @@ fn a_song_the_demo_sang_shows_its_result_and_sets_no_best() {
         let mut state = tab();
         op(&mut state, Op::KaraokeEnter);
         four_words(&mut state);
-        let key = state.queue.paths[0].display().to_string();
+        let key = known(&mut state);
         if let Some(points) = before {
             let best = jodeldiplom::store::scores::Best {
                 points,
                 hit: 1,
                 words: 4,
             };
-            state.karaoke.bests.insert(key.clone(), best);
+            state.karaoke.bests.insert(key, best);
         }
         demo_key(&mut state);
         let mut t = 0.0;

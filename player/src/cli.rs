@@ -243,7 +243,6 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     // anything about a song is handed it.
     let songs = crate::store::song::Songs::open(data.songs());
     options.songs = Some(songs.clone());
-    options.grids = Some(folders.grids());
     options.session = Some(folders.session());
     options.settings = Some(folders.settings.clone());
     options.restore_browser = args.path.is_none();
@@ -296,8 +295,8 @@ fn takes_over(options: &AppOptions) -> bool {
         return false;
     };
     let moving_in = (crate::store::mover::journal(settings).into_iter())
-        .any(|(from, to)| to == data.0 && crate::store::rekey::needed(&from));
-    crate::store::rekey::needed(&data.0) || moving_in
+        .any(|(from, to)| to == data.0 && crate::store::rekey::needed(&from, settings));
+    crate::store::rekey::needed(&data.0, settings) || moving_in
 }
 
 /// Starts setup for the player with `options`, on a thread of its own (it
@@ -456,7 +455,7 @@ mod tests {
     }
 
     /// A player with a settings file of its own (`--config`) keeps all of
-    /// its own: the session, the queues and the grids beside that file, the
+    /// its own: the session and the queues beside that file, the
     /// caches in the data folder it names; none of the usual player's.
     #[test]
     fn a_config_player_keeps_its_own_folders() {
@@ -477,7 +476,6 @@ mod tests {
         let data = dir.join("parent").join(crate::store::dirs::DATA);
         assert_eq!(options.session, Some(settings.join("session.m3u8")));
         assert_eq!(options.queues, Some(settings.join("queues")));
-        assert_eq!(options.grids, Some(settings.join("grids")));
         assert_eq!(options.data, Some(crate::store::dirs::Data(data.clone())));
         assert_eq!(
             options.songs.as_ref().map(|s| s.dir()),
@@ -493,7 +491,7 @@ mod tests {
         );
         // Everything under its own folder, nothing in the usual settings.
         let usual = crate::store::dirs::settings_dir();
-        for p in [&options.session, &options.queues, &options.grids] {
+        for p in [&options.session, &options.queues] {
             let p = p.as_deref().unwrap();
             assert!(p.starts_with(&dir), "{}", p.display());
             assert!(usual.as_deref().is_none_or(|u| !p.starts_with(u)));
@@ -661,7 +659,7 @@ mod tests {
         let (mut taken_over, mut told) = (Vec::new(), Vec::new());
         let mut app = start_player(options, &mut |progress| match progress {
             Some(far) => told.push(far),
-            None => taken_over.push(!crate::store::rekey::needed(&data.0)),
+            None => taken_over.push(!crate::store::rekey::needed(&data.0, &dir.join("settings"))),
         });
         assert_eq!(taken_over.first(), Some(&true), "done before the next step");
         assert!(
@@ -704,6 +702,6 @@ mod tests {
         let key = crate::store::song::SongKey::of(b"song a");
         let kept = songs.folder_of(key).join(crate::store::song::STEMS);
         assert_eq!(std::fs::read(kept).unwrap(), b"stems of a");
-        assert!(!crate::store::rekey::needed(&new) && !takes_over(&options));
+        assert!(!crate::store::rekey::needed(&new, &settings) && !takes_over(&options));
     }
 }

@@ -1,14 +1,14 @@
 //! Where the player keeps things: two folders.
 //!
 //! - **Settings** ([`settings_dir`]): the settings file, the session and
-//!   the queues, the beat grids fixed by hand, and the record of a data move
-//!   under way. Small, and what one would hate to lose. Where the system
+//!   the queues, and the record of a data move under way. Small, and what one would hate to lose. Where the system
 //!   keeps an app's settings, and not to be changed: `%APPDATA%\Jodeldiplom`,
 //!   `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom`.
 //! - **Data** ([`Data`]): what the player makes or fetches and could make
 //!   again: the speech models and a folder a song ([`Data::songs`]: its
 //!   beat analysis and waveforms, stems, lyrics found and our timings,
-//!   loudness, shine, story and scenes, and the lyrics edited by hand); and
+//!   loudness, shine, story and scenes, and the lyrics edited and beat grid
+//!   fixed by hand); and
 //!   the user's own: the best scores sung and the game's sounds' patches
 //!   and looks kept. Large. It is the folder [`DATA`] inside a parent
 //!   the settings name (`data_folder`), by default the system's place for
@@ -169,11 +169,6 @@ impl Folders {
         self.settings.join("queues")
     }
 
-    /// The beat grids fixed by hand ([`crate::store::grids`]).
-    pub fn grids(&self) -> PathBuf {
-        self.settings.join("grids")
-    }
-
     /// The data folders of these settings: the one in use, and the one a
     /// move written down in the settings folder's journal is still taking
     /// it from ([`crate::store::mover`]).
@@ -192,8 +187,8 @@ impl Folders {
 const RECENT: &str = "recent-analyses.txt";
 
 /// Forgets what the player made and can make again (`--clean-cache`): in
-/// every song's folder, all but the lyrics edited by hand and the scenes
-/// drawn (long to make again; their parts go); in the data folder, and in
+/// every song's folder, all but the lyrics edited and the beat grid fixed
+/// by hand and the scenes drawn (long to make again; their parts go); in the data folder, and in
 /// the one a move is still taking it from (left there, it would come
 /// over); the index of the songs too (it only saves reading a song again
 /// for its key). The models and the record `--diag`
@@ -244,12 +239,13 @@ pub fn forget_diag(folders: &Folders) -> Vec<String> {
 )]
 mod tests {
     use super::*;
-    use crate::store::song::{SongKey, BEATS, LYRIC_EDITS, SCENES, SHINE};
+    use crate::store::song::{SongKey, BEATS, GRID, LYRIC_EDITS, SCENES, SHINE};
 
     /// `--clean-cache` forgets every cache in every song's folder, the
     /// original singer's phrases too, in the data folder and in the one a
     /// move is still taking it from; the models, the record `--diag` shows,
-    /// the lyrics edited by hand and the scenes drawn stay.
+    /// the lyrics edited and the grid fixed by hand, the best scores and the
+    /// scenes drawn stay.
     #[test]
     fn clean_cache_forgets_every_cache_in_both_places() {
         let dir = jodel_testkit::TempDir::new("forget");
@@ -270,6 +266,8 @@ mod tests {
             std::fs::write(song.join(SCENES).join("a.parts"), b"made").unwrap();
             made.push(song.join(SCENES).join("a.parts"));
             std::fs::write(song.join(LYRIC_EDITS), b"edits").unwrap();
+            std::fs::write(song.join(GRID), b"grid").unwrap();
+            std::fs::write(data.scores(), b"scores").unwrap();
             std::fs::write(song.join(SCENES).join("a.png"), b"drawn").unwrap();
             std::fs::create_dir_all(data.models()).unwrap();
             std::fs::write(data.models().join("m.bin"), b"model").unwrap();
@@ -280,6 +278,8 @@ mod tests {
                 data.models().join("m.bin"),
                 data.songs().join(RECENT),
                 song.join(LYRIC_EDITS),
+                song.join(GRID),
+                data.scores(),
                 song.join(SCENES).join("a.png"),
             ]);
         }

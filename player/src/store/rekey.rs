@@ -44,6 +44,10 @@
 //! written is not written over). Interrupted anywhere, the next start
 //! goes on with the plan written; once it is carried out the plan goes,
 //! and the old folders where they are empty.
+//!
+//! The user's own records still named by a song's path, the best scores
+//! and the beat grids fixed by hand, are taken over with the rest, by the
+//! same rules ([`own`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -53,6 +57,8 @@ use std::time::Duration;
 
 use crate::store::cache;
 use crate::store::song::{self, Songs};
+
+mod own;
 
 /// The old layout's folders, in the data folder.
 pub const OLD: [&str; 9] = [
@@ -83,10 +89,13 @@ pub const WAIT_STARTS: u64 = 5;
 /// How long the starts wait for a song's disk at most.
 pub const WAIT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// Whether the data folder `data` is (or still has some) in the old
-/// layout, or a plan of taking it over is under way.
-pub fn needed(data: &Path) -> bool {
-    data.join(PLAN).exists() || OLD.iter().any(|d| data.join(d).exists())
+/// Whether the data folder `data` (its settings folder `settings`) is (or
+/// still has some) in the old layout, or a plan of taking it over is under
+/// way.
+pub fn needed(data: &Path, settings: &Path) -> bool {
+    data.join(PLAN).exists()
+        || OLD.iter().any(|d| data.join(d).exists())
+        || own::needed(data, settings)
 }
 
 /// A step of the plan.
@@ -98,6 +107,14 @@ pub enum Step {
     Drop(PathBuf),
     /// A small file written with this text (not over one there).
     Write(PathBuf, String),
+    /// A file written whole with this text, over one there.
+    Put(PathBuf, String),
+    /// The best scores in this text taken into the scores' file
+    /// ([`crate::store::scores::take_in`]).
+    Bests(PathBuf, String),
+    /// A file of the user's own moved from the first to the second; where
+    /// one is there already, to the third (where one is there too, left).
+    Keep(PathBuf, PathBuf, PathBuf),
 }
 
 impl Step {
@@ -106,12 +123,25 @@ impl Step {
             Step::Move(from, to) => format!("move\t{}\t{}\n", from.display(), to.display()),
             Step::Drop(file) => format!("drop\t{}\n", file.display()),
             Step::Write(file, text) => format!("write\t{}\t{}\n", file.display(), text),
+            Step::Put(file, text) => format!("put\t{}\t{}\n", file.display(), escape(text)),
+            Step::Bests(file, text) => format!("bests\t{}\t{}\n", file.display(), escape(text)),
+            Step::Keep(from, to, aside) => format!(
+                "keep\t{}\t{}\t{}\n",
+                from.display(),
+                to.display(),
+                aside.display()
+            ),
         }
     }
 
     fn parse(line: &str) -> Option<Step> {
         let mut parts = line.split('\t');
         match (parts.next()?, parts.next()?, parts.next()) {
+            ("keep", from, Some(to)) => {
+                Some(Step::Keep(from.into(), to.into(), parts.next()?.into()))
+            }
+            ("put", file, Some(text)) => Some(Step::Put(file.into(), unescape(text))),
+            ("bests", file, Some(text)) => Some(Step::Bests(file.into(), unescape(text))),
             ("move", from, Some(to)) => Some(Step::Move(from.into(), to.into())),
             ("drop", file, None) => Some(Step::Drop(file.into())),
             ("write", file, Some(text)) => Some(Step::Write(file.into(), text.into())),
@@ -126,7 +156,7 @@ impl Step {
 /// telling `progress` the steps done and in all. What goes amiss is noted
 /// in the trace and tried again at the next start.
 pub fn run(data: &Path, settings: &Path, songs: &Songs, progress: &mut dyn FnMut(usize, usize)) {
-    if !needed(data) {
+    if !needed(data, settings) {
         return;
     }
     let plan_file = data.join(PLAN);
@@ -152,6 +182,7 @@ pub fn run(data: &Path, settings: &Path, songs: &Songs, progress: &mut dyn FnMut
     for old in OLD {
         prune(&data.join(old));
     }
+    prune(&settings.join(crate::store::grids::OLD));
     if let Err(e) = fs::remove_file(&plan_file) {
         crate::trace::note(format_args!("rekey: {}: {e}", plan_file.display()));
     }
@@ -195,10 +226,54 @@ fn carry_out(steps: &[Step], progress: &mut dyn FnMut(usize, usize)) -> Result<(
                     .map_err(|e| failed(e, file))?;
             }
             Step::Write(..) => {}
+            Step::Put(file, text) => {
+                durable::write_atomic(file, text.as_bytes()).map_err(|e| failed(e, file))?;
+            }
+            Step::Bests(file, text) => {
+                crate::store::scores::take_in(file, text).map_err(|e| failed(e, file))?;
+            }
+            Step::Keep(from, to, aside) => {
+                let Some(into) = [to, aside].into_iter().find(|p| gone(p)) else {
+                    continue;
+                };
+                if gone(from) {
+                    continue;
+                }
+                let dir = into.parent().unwrap_or(Path::new("."));
+                durable::create_dir_all(dir).map_err(|e| failed(e, dir))?;
+                durable::rename_durable(from, into).map_err(|e| failed(e, from))?;
+            }
         }
     }
     progress(steps.len(), steps.len());
     Ok(())
+}
+
+/// `text` on one line of the plan: its back slashes, new lines and tabs
+/// as `\\`, `\n` and `\t`.
+fn escape(text: &str) -> String {
+    (text.replace('\\', "\\\\"))
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
+}
+
+/// The text a line of the plan holds ([`escape`]d).
+fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some(other) => out.push(other),
+            None => {}
+        }
+    }
+    out
 }
 
 /// Seconds since 1970.
@@ -473,6 +548,10 @@ fn plan(
         }
     }
     progress(named.len(), named.len());
+    // The best scores and grids fixed by hand, by the same rules.
+    let own = own::Own::look(data, settings, songs, (may_wait, progress));
+    waiting |= own.waits;
+    own.steps(data, waiting, &mut steps);
     if waiting {
         // The rest may be a song's not reached now: left where it is.
         return (steps, true);
@@ -665,7 +744,7 @@ mod tests {
     fn an_old_data_folder_moves_into_song_folders_once() {
         let dir = jodel_testkit::TempDir::new("rekey-once");
         let (data, settings, [a, b, c]) = old_folder(&dir);
-        assert!(needed(&data));
+        assert!(needed(&data, &settings));
         let songs = Songs::open(data.join(song::SONGS));
         run(&data, &settings, &songs, &mut |_, _| {});
         // The index written, as another run reads it.
@@ -720,7 +799,7 @@ mod tests {
         for old in OLD {
             assert!(!data.join(old).exists(), "{old} gone");
         }
-        assert!(!data.join(PLAN).exists() && !needed(&data));
+        assert!(!data.join(PLAN).exists() && !needed(&data, &settings));
         assert_eq!(listing(&data).len(), 19, "{:#?}", listing(&data));
         // Again: nothing to do.
         let before = listing(&data);
@@ -754,7 +833,7 @@ mod tests {
         });
         let newer = newer.expect("C's stems are moved in the second half");
         put(&newer, b"newer stems");
-        assert!(needed(&cut));
+        assert!(needed(&cut, &cut_settings));
         run(&cut, &cut_settings, &songs, &mut |_, _| {});
         assert_eq!(fs::read(&newer).unwrap(), b"newer stems");
         // The rest as a run not stopped leaves it (the songs under
@@ -780,7 +859,7 @@ mod tests {
             &Songs::open(data.join(song::SONGS)),
             &mut |_, _| {},
         );
-        assert!(!needed(&data));
+        assert!(!needed(&data, &settings));
         let kept = data
             .join(UNMATCHED)
             .join(c_stems.strip_prefix(&data).unwrap());
@@ -788,7 +867,7 @@ mod tests {
     }
 
     /// A path on a drive or mount that is not there.
-    fn on_a_missing_disk() -> PathBuf {
+    pub(super) fn on_a_missing_disk() -> PathBuf {
         if cfg!(windows) {
             // Any free letter (never Z:, the music's).
             let free = (b'B'..b'Z').map(|l| format!("{}:\\", l as char));
@@ -835,12 +914,12 @@ mod tests {
                 data.join("lyrics/ffffffffffffffff.lrc").is_file(),
                 "the rest waits"
             );
-            assert!(!data.join(UNMATCHED).exists() && needed(&data));
+            assert!(!data.join(UNMATCHED).exists() && needed(&data, &settings));
             assert_eq!(waited(&data).map(|(_, starts)| starts), Some(k));
         }
         run(&data, &settings, &songs, &mut |_, _| {});
         assert!(
-            !needed(&data) && !data.join(WAITED).exists(),
+            !needed(&data, &settings) && !data.join(WAITED).exists(),
             "waited long enough"
         );
         assert!(data
@@ -852,6 +931,6 @@ mod tests {
         let first = now() - WAIT_FOR.as_secs() - 1;
         put(&data.join(WAITED), format!("{first} 1\n").as_bytes());
         run(&data, &settings, &songs, &mut |_, _| {});
-        assert!(!needed(&data));
+        assert!(!needed(&data, &settings));
     }
 }

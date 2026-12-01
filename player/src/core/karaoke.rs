@@ -174,8 +174,12 @@ pub struct KaraokeState {
     /// song's ([`crate::sfx::conductor::calibration`]); one not here yet is
     /// taken as at the reference.
     pub loudness: HashMap<PathBuf, Option<f64>>,
-    /// The best scores sung, by song.
+    /// The best scores sung, by song (its key).
     pub bests: crate::store::scores::Bests,
+    /// What a song's key is found by (for its best), as the queue's song
+    /// carries it or the index knows it: nothing read for a song queued.
+    /// None (no data folder): no best kept.
+    pub songs: Option<crate::store::song::Songs>,
     /// Whether the best scores changed since they were last saved.
     pub bests_changed: bool,
 }

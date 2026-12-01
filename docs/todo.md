@@ -39,9 +39,6 @@ Work agreed on but not started, roughly in the order it was raised.
   stay on demand, with a size limit and eviction over the songs' folders
   (today only the stems are kept under 30 GB), and the index of the songs
   (`songs/index.txt`, written whole) kept small enough.
-- **Grids fixed by hand by the song's key**: they are still kept beside the
-  settings by the song's path and size (`store/grids.rs`); into the song's
-  folder like the rest.
 
 ## Themes
 

@@ -1,7 +1,8 @@
 //! A song's folder in the data folder: everything kept about a song is in
 //! one folder (its analysis, stems, lyrics, loudness, shine, story and
-//! scenes), named by the song's identity ([`SongKey`]: the 128-bit xxh3 of
-//! the whole file's bytes) and split as git splits its objects:
+//! scenes, and the user's own: its lyrics edited and beat grid fixed),
+//! named by the song's identity ([`SongKey`]: the 128-bit xxh3 of the
+//! whole file's bytes) and split as git splits its objects:
 //! `songs/ab/cd/abcd…`. A song moved or renamed, or its disk under another
 //! letter, keeps its folder; one whose bytes change (its tags saved again)
 //! has another.
@@ -44,6 +45,8 @@ pub const LYRICS: &str = "lyrics";
 /// Its lyrics edited by hand: the user's own
 /// ([`crate::work::lyrics::edits`]).
 pub const LYRIC_EDITS: &str = "lyric-edits.txt";
+/// Its beat grid fixed by hand: the user's own ([`crate::store::grids`]).
+pub const GRID: &str = "grid.txt";
 /// Its loudness ([`crate::work::loudness`]).
 pub const LOUDNESS: &str = "loudness.txt";
 /// The original singer's phrases ([`crate::work::shine`]).
@@ -60,7 +63,7 @@ pub const INFO: &str = "info.txt";
 
 /// What every per-song file and folder is named, in its song's folder (the
 /// layout [`cache::LAYOUT`] pins).
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     INFO,
     BEATS,
     WAVE,
@@ -70,6 +73,7 @@ pub const NAMES: [&str; 16] = [
     "lyrics.timed.lrc",
     "lyrics.edited.lrc",
     LYRIC_EDITS,
+    GRID,
     LOUDNESS,
     SHINE,
     STORY,
@@ -422,6 +426,13 @@ impl Songs {
         }
     }
 
+    /// Tests: the song at `path` is the one of `key` for this run, nothing
+    /// looked at (a song with no file).
+    #[doc(hidden)]
+    pub fn trust(&self, path: &Path, key: SongKey) {
+        self.state().checked.insert(path.to_owned(), key);
+    }
+
     /// Tests: `after` called once each song's bytes are read.
     #[cfg(test)]
     pub(crate) fn after_read(&self, after: fn(&Path)) {
@@ -561,13 +572,13 @@ pub fn folders(songs: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether the file `name` in a song's folder (or its scenes') is what the
-/// player made and can make again: all but the lyrics edited by hand and
-/// the scenes drawn (their parts are).
+/// player made and can make again: all but the lyrics edited and the beat
+/// grid fixed by hand and the scenes drawn (their parts are).
 pub fn is_cache(name: &str, in_scenes: bool) -> bool {
     if in_scenes {
         name.ends_with(".parts")
     } else {
-        name != LYRIC_EDITS
+        name != LYRIC_EDITS && name != GRID
     }
 }
 
@@ -936,14 +947,14 @@ mod tests {
     fn only_the_users_own_and_the_scenes_drawn_are_not_caches() {
         let dir = jodel_testkit::TempDir::new("song-forget");
         let folder = SongKey(7).folder(&dir);
-        for name in [BEATS, STEMS, LYRIC_EDITS, STORY, "story.model.txt"] {
+        for name in [BEATS, STEMS, LYRIC_EDITS, GRID, STORY, "story.model.txt"] {
             durable::write_atomic(&folder.join(name), b"x").unwrap();
         }
         for name in ["scene-01.png", "scenes.txt", "scene-01.parts"] {
             durable::write_atomic(&folder.join(SCENES).join(name), b"x").unwrap();
         }
         assert_eq!(forget_caches(&dir), 5);
-        assert!(folder.join(LYRIC_EDITS).is_file());
+        assert!(folder.join(LYRIC_EDITS).is_file() && folder.join(GRID).is_file());
         assert!(folder.join(SCENES).join("scene-01.png").is_file());
         assert!(folder.join(SCENES).join("scenes.txt").is_file());
         assert_eq!(folders(&dir), vec![folder]);

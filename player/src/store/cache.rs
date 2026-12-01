@@ -12,8 +12,8 @@
 //! | [`LYRICS_TIMED`] | its lyrics timed word by word (`<song>/lyrics.timed.lrc`) |
 //! | [`LYRIC_EDITS`] | its lyrics as edited by hand (`<song>/lyric-edits.txt`) |
 //! | [`LYRICS_EDITED`] | its lyrics as edited, timed word by word (`<song>/lyrics.edited.lrc`) |
-//! | [`GRID`] | a beat grid fixed by hand (`grids/*.txt`, beside the settings) |
-//! | [`SCORES`] | the best scores sung, a song each (`scores.txt`) |
+//! | [`GRID`] | a song's beat grid fixed by hand (`<song>/grid.txt`) |
+//! | [`SCORES`] | the best scores sung, a song each by its key (`scores.txt`) |
 //! | [`SHINE`] | the original singer's phrases measured, the shine's yardstick (`<song>/shine.txt`) |
 //! | [`LOUDNESS`] | a song's loudness as the karaoke plays it (`<song>/loudness.txt`) |
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
@@ -48,7 +48,9 @@
 //!   not a cache ([`Schema::user_data`]): a new version of [`GRID`],
 //!   [`SCORES`], [`DELAYS`], [`LYRIC_EDITS`] or [`PATCH`] still reads every
 //!   older one, a file without a header (from before there were headers)
-//!   as version 1.
+//!   as version 1. Where an older one named a song by its path (the scores'
+//!   versions 1 and 2, the grids' version 1), the start-up take-over reads
+//!   it and keys it by the song's hash ([`crate::store::rekey`]).
 //!
 //! What a file says may also depend on how it was made: an analysis on
 //! [`jodel_rhythm::VERSION`] and its recipe (in the file, compared when it
@@ -84,9 +86,11 @@ pub struct Schema {
 /// ([`crate::store::song`]). A version 1 folder is taken to version 2 once,
 /// at the start ([`crate::store::rekey`]). Version 3 adds each song's
 /// `info.txt` (its tags, for a person browsing: nothing to take over).
+/// Version 4 adds each song's `grid.txt`, its beat grid fixed by hand,
+/// kept beside the settings before (`grids/`, taken over at the start).
 pub const LAYOUT: Schema = Schema {
     name: "layout",
-    version: 3,
+    version: 4,
     user_data: false,
 };
 
@@ -161,18 +165,23 @@ pub const LYRICS_EDITED: Schema = Schema {
     user_data: false,
 };
 
-/// A beat grid fixed by hand.
+/// A song's beat grid fixed by hand ([`crate::store::grids`]): its beats and
+/// downbeats. Version 1 was kept beside the settings, named by its track's
+/// path and size, with a format line and the two on a key line in front
+/// (read past in the song's folder).
 pub const GRID: Schema = Schema {
     name: "grid",
-    version: 1,
+    version: 2,
     user_data: true,
 };
 
-/// The best scores sung ([`crate::store::scores`]). Version 1 kept one a level
-/// (there were three).
+/// The best scores sung ([`crate::store::scores`]), a song each by its key.
+/// Version 1 kept one a level (there were three); versions 1 and 2 named
+/// the song by its path (taken over at the start, hashed through the songs:
+/// [`crate::store::rekey`]).
 pub const SCORES: Schema = Schema {
     name: "scores",
-    version: 2,
+    version: 3,
     user_data: true,
 };
 

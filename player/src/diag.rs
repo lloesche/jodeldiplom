@@ -270,7 +270,10 @@ fn caches(folders: &crate::store::dirs::Folders) -> Vec<String> {
             "songs known to the index: {}",
             crate::store::song::Songs::open(folders.data.songs()).len()
         ),
-        format!("beat grids fixed by hand: {}", folders.grids().display()),
+        format!(
+            "beat grids fixed by hand: in each song's folder ({})",
+            crate::store::song::GRID
+        ),
     ]
 }
 
