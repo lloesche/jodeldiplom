@@ -1,7 +1,7 @@
 //! The overview ([`steps`]): a moment's tracks as rows of steps, a strip of
 //! felt each, its beats sunk into it; its notes clay (a melodic track's
-//! short bars at their height in the row, a chord one taller piece over
-//! its notes' heights; a drum's round beads). Left of each row the track's
+//! short bars at their height in the row, a chord's close degrees one
+//! taller piece over their heights; a drum's round beads). Left of each row the track's
 //! instrument, its tiers as clay LEDs in the theme's tier colours and its
 //! level as a run of them. A press on a step adds or takes away the notes
 //! there ([`Reach::Step`]), on a tier's LED toggles it, on the level sets
@@ -156,8 +156,9 @@ impl Lanes {
         Rectangle::new(Point::new(x, y), Size::new(width, BAR))
     }
 
-    /// Where `notes` (one alone, or a chord: on one step, as long) of
-    /// track `track` are drawn: one piece over all their heights.
+    /// Where `notes` (one alone, or a run of a chord's: on one step, close
+    /// degrees, [`shapes`]) of track `track` are drawn: one piece over all
+    /// their heights, as long as the longest.
     pub fn shape(&self, track: usize, notes: &[Note], drum: bool) -> Rectangle {
         notes
             .iter()
@@ -219,13 +220,24 @@ impl Lanes {
     }
 }
 
-/// `track`'s notes as they are drawn: each alone, a chord's together (on
-/// one step, as long; its notes are in order, so they lie side by side);
-/// a drum's each alone.
+/// How many degrees apart two notes' bars in a row still touch (a degree
+/// lies under three points apart there, a bar seven high).
+fn touching() -> u8 {
+    let degree = (ROW - 1.5 * PAD - BAR) / f32::from(DEGREES - 1);
+    ((BAR + 1.5) / degree).floor() as u8
+}
+
+/// `track`'s notes as they are drawn: a chord's (notes on one step) in
+/// runs of degrees whose bars would touch, each run one piece as long as
+/// its longest note, so a wide chord (1 and 15) keeps its degrees apart
+/// and a close one never smears into one bar; others each alone (a drum's
+/// always). Its notes are in order, so a step's lie side by side, from the
+/// lowest degree up.
 pub fn shapes(track: &Track, drum: bool) -> impl Iterator<Item = &[Note]> {
+    let close = touching();
     track
         .notes
-        .chunk_by(move |a, b| !drum && a.step == b.step && a.len == b.len)
+        .chunk_by(move |a, b| !drum && a.step == b.step && b.degree - a.degree <= close)
 }
 
 /// The overview of `moment` as `view` has it; what is pressed is said as
@@ -269,7 +281,7 @@ pub fn pieces(lanes: &Lanes, moment: &Moment, view: &View, cursor: Cursor) -> Ve
             felt = felt.stitch(look::accent()).inset(3.5);
         }
         pieces.push(felt.piece());
-        pieces.extend(beats(&lanes.columns(t), fill, n));
+        pieces.extend(beats(&lanes.columns(t), fill, [kind::ROW, n]));
         for (i, tier) in Tier::ALL.into_iter().enumerate() {
             let [r, g, b] = view.theme.color(tier);
             let lit = if track.tiers.has(tier) { 1.0 } else { 0.0 };
@@ -291,13 +303,15 @@ pub fn pieces(lanes: &Lanes, moment: &Moment, view: &View, cursor: Cursor) -> Ve
             .salt(hand(&[kind::LEVEL, n]))
             .pieces(),
         );
-        let drum = view.drum(t);
+        let drum = view.drum(track);
         let focus = view.focus.filter(|f| f.track == t);
         for notes in shapes(track, drum) {
             let first = notes[0];
             let body = lanes.shape(t, notes, drum);
             let focused = focus.is_some_and(|f| {
-                first.covers(f.step) && (drum || notes.iter().any(|n| n.degree == f.degree))
+                notes
+                    .iter()
+                    .any(|n| n.covers(f.step) && (drum || n.degree == f.degree))
             });
             let shown = Shown {
                 hovered: over(body.expand(2.0)),

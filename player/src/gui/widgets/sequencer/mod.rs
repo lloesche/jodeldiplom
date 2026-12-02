@@ -18,7 +18,7 @@
 //! [`Moment::apply`]); the keys go through [`Focus::press`] (the window
 //! binds them). What the moment does not hold comes in a [`View`]: the
 //! track chosen, the cursor, the degree a new note takes, which tracks'
-//! instruments are drums, the theme.
+//! instruments are drums (asked by the instrument's name), the theme.
 
 use iced::alignment::Vertical;
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
@@ -66,11 +66,17 @@ pub struct View<'a> {
     pub focus: Option<Focus>,
     /// The degree a note added by a step's press in the overview takes.
     pub degree: u8,
-    /// Which tracks' instruments are drums (by the tracks' places; one
-    /// past the end is not): one pitch, their notes drawn as beads.
-    pub drums: &'a [bool],
+    /// Whether the instrument of that name is a drum (one pitch, its notes
+    /// drawn as beads): the caller's knowledge of its instruments, asked
+    /// with each track's.
+    pub drum: &'a dyn Fn(&str) -> bool,
     /// The theme the tiers' colours are its.
     pub theme: &'static Theme,
+}
+
+/// No instrument is a drum.
+fn no_drums(_: &str) -> bool {
+    false
 }
 
 impl<'a> View<'a> {
@@ -81,14 +87,14 @@ impl<'a> View<'a> {
             selected: None,
             focus: None,
             degree: 1,
-            drums: &[],
+            drum: &no_drums,
             theme,
         }
     }
 
-    /// Whether track `track`'s instrument is a drum.
-    pub fn drum(&self, track: usize) -> bool {
-        self.drums.get(track).copied().unwrap_or(false)
+    /// Whether `track`'s instrument is a drum.
+    pub fn drum(&self, track: &Track) -> bool {
+        (self.drum)(&track.instrument)
     }
 }
 
@@ -165,6 +171,8 @@ mod kind {
     pub const LEVEL: u32 = 4;
     pub const NOTE: u32 = 5;
     pub const TONIC: u32 = 6;
+    /// The roll's own pieces (its beats), not a track's.
+    pub const ROLL: u32 = 7;
 }
 
 /// The hand of track `track`'s note on `step` on `degree`.
@@ -227,8 +235,9 @@ fn note_clay(
 
 /// The beats of `columns` as patches sunk into the felt `under` them, a
 /// little apart, the first of each bar a little warmer: the beats read as
-/// columns. `of` makes their hands their own.
-fn beats(columns: &Columns, under: Color, of: u32) -> Vec<Piece> {
+/// columns. `of` (what they are of: a row, `[kind::ROW, track]`; the
+/// roll, `[kind::ROLL, 0]`) makes their hands their own.
+fn beats(columns: &Columns, under: Color, of: [u32; 2]) -> Vec<Piece> {
     let beat = model::STEPS_PER_BEAT;
     let area = columns.area;
     let gap = (columns.width() * 0.18).clamp(1.0, 3.0);
@@ -248,7 +257,7 @@ fn beats(columns: &Columns, under: Color, of: u32) -> Vec<Piece> {
             };
             Felt::new(body, radius::CONTROL * 0.6, fill)
                 .height(-0.45)
-                .seed(hand(&[kind::BEAT, of, u32::from(b)]))
+                .seed(hand(&[kind::BEAT, of[0], of[1], u32::from(b)]))
                 .piece()
         })
         .collect()

@@ -53,7 +53,7 @@ fn moment() -> Moment {
         .collect();
     brass.extend([
         Note::new(24, 8, 12),
-        Note::new(24, 8, 10),
+        Note::new(24, 6, 10),
         Note::new(24, 8, 8),
     ]);
     let bell = vec![
@@ -61,6 +61,8 @@ fn moment() -> Moment {
         Note::new(8, 4, 12),
         Note::new(16, 4, 10),
         Note::new(24, 6, 15),
+        // A wide chord: the tonic under the top, shorter.
+        Note::new(24, 4, 1),
     ];
     let riser = vec![
         Note::new(0, 8, 1),
@@ -107,9 +109,11 @@ fn framed<'a>(title: String, content: Element<'a, Message>) -> Element<'a, Messa
     .into()
 }
 
-/// Which of the sample's tracks are drums: the coins (what the caller
-/// knows of its instruments).
-const DRUMS: [bool; 5] = [false, false, false, true, false];
+/// Whether an instrument is a drum: the coins (what the caller knows of
+/// its instruments).
+fn drum(instrument: &str) -> bool {
+    instrument == "Coins"
+}
 
 /// The overview of `moment` as `view` has it, the chosen track's roll
 /// under it where `roll`.
@@ -145,7 +149,7 @@ fn main() {
     let mut headless = Headless::new().expect("a GPU");
     let moment = moment();
     let plain = View {
-        drums: &DRUMS,
+        drum: &drum,
         ..View::new(theme)
     };
     let brass = View {

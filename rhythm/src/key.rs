@@ -170,15 +170,18 @@ impl Key {
     /// from it on, one a degree ([`spell`]).
     pub fn letter(&self) -> u8 {
         let t = usize::from(self.tonic());
-        let name = if self.minor() {
-            MINOR_NAMES[t]
+        if self.minor() {
+            MINOR_LETTERS[t]
         } else {
-            MAJOR_NAMES[t]
-        };
-        let first = name.chars().next().unwrap_or('C');
-        LETTERS.iter().position(|(l, _)| *l == first).unwrap_or(0) as u8
+            MAJOR_LETTERS[t]
+        }
     }
 }
+
+/// The tonics' letters as [`MAJOR_NAMES`] and [`MINOR_NAMES`] spell them
+/// (0 C … 6 B), C first: D♭ major's a D, C♯ minor's a C.
+const MAJOR_LETTERS: [u8; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+const MINOR_LETTERS: [u8; 12] = [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6];
 
 /// The letters' pitch classes, C first.
 const LETTERS: [(char, u8); 7] = [
@@ -492,6 +495,20 @@ mod tests {
         for class in 0..24 {
             let k = key(class);
             assert_eq!(Key::on(k.tonic(), k.minor()), k);
+        }
+    }
+
+    /// A key's letter is its name's first.
+    #[test]
+    fn letters_are_the_names() {
+        for class in 0..24 {
+            let k = Key {
+                class,
+                confidence: 1.0,
+                tagged: false,
+            };
+            let first = k.name().chars().next().unwrap();
+            assert_eq!(LETTERS[usize::from(k.letter())].0, first, "{}", k.name());
         }
     }
 

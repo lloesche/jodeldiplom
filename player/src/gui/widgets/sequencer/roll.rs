@@ -278,7 +278,7 @@ pub fn pieces(
         .height(0.9)
         .stitch(look::stitch())
         .piece()];
-    pieces.extend(beats(&roll.columns(), ground, u32::MAX));
+    pieces.extend(beats(&roll.columns(), ground, [kind::ROLL, 0]));
     let tint = look::alpha(look::tint(look::accent(), ground, 0.35), 0.32);
     for degree in (1..=DEGREES).filter(|&d| is_tonic(d)) {
         let row = roll.row(degree);

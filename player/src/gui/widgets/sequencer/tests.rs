@@ -12,8 +12,10 @@ use crate::gui::widgets::plate::Kind;
 use crate::theme::{Theme, CLASSIC, THEMES};
 use crate::tiers::Tier;
 
-/// Which of [`moment`]'s tracks are drums: the coins.
-const DRUMS: [bool; 2] = [false, true];
+/// Whether an instrument of [`moment`]'s is a drum: the coins.
+fn drum(instrument: &str) -> bool {
+    instrument == "Coins"
+}
 
 /// A moment two bars long: a melody climbing (a chord on its first step),
 /// and a drum.
@@ -38,7 +40,7 @@ fn moment() -> Moment {
 fn view(theme: &'static Theme) -> View<'static> {
     View {
         degree: 5,
-        drums: &DRUMS,
+        drum: &drum,
         ..View::new(theme)
     }
 }
@@ -99,7 +101,7 @@ fn the_overview_lays_notes_where_their_steps_and_degrees_are() {
     assert!(near(moved.x - here.x, 20.0) && near(moved.y - here.y, 40.0));
     for (t, track) in m.tracks.iter().enumerate() {
         for n in &track.notes {
-            let body = local.note(t, n, DRUMS[t]);
+            let body = local.note(t, n, drum(&track.instrument));
             let at = Point::new(body.x + 1.0, body.center_y());
             assert_eq!(local.hit(at, 2), Some(Hit::Step(t, n.step)));
         }
@@ -139,6 +141,50 @@ fn a_chord_is_one_taller_piece() {
     assert!(near(chord.y, high.y) && near(chord.y + chord.height, low.y + low.height));
     assert!(chord.height > low.height + 2.0);
     assert_eq!(steps::shapes(&m.tracks[1], true).count(), 8);
+    // A chord of mixed lengths, close and wide: 1, 3 and 4 one piece as
+    // long as the longest; 15 apart, its own; the next step's note alone.
+    let mut wide = Track::new("Bell");
+    wide.notes = vec![
+        Note::new(0, 2, 1),
+        Note::new(0, 6, 3),
+        Note::new(0, 1, 4),
+        Note::new(0, 4, 15),
+        Note::new(1, 1, 8),
+    ];
+    let runs: Vec<&[Note]> = steps::shapes(&wide, false).collect();
+    assert_eq!(
+        runs,
+        [&wide.notes[..3], &wide.notes[3..4], &wide.notes[4..]]
+    );
+    let close = lanes.shape(0, runs[0], false);
+    assert!(near(
+        close.width,
+        lanes.note(0, &wide.notes[1], false).width
+    ));
+    let top = lanes.shape(0, runs[1], false);
+    assert!(top.y + top.height < close.y, "15 stands clear above");
+    // The cursor on the chord's short note's later step finds the run by
+    // its long one.
+    let m = Moment {
+        tracks: vec![wide],
+        ..moment()
+    };
+    let v = View {
+        focus: Some(Focus {
+            track: 0,
+            step: 4,
+            degree: 3,
+        }),
+        ..view(&CLASSIC)
+    };
+    let pieces = steps::pieces(&lanes, &m, &v, Cursor::Unavailable);
+    let lit: Vec<_> = pieces
+        .iter()
+        .map(|p| p.numbers())
+        .filter(|n| n.kind == Kind::Clay && n.glow.a > 0.0 && n.emit == 0.0)
+        .collect();
+    assert_eq!(lit.len(), 1);
+    assert_eq!(lit[0].body, close);
 }
 
 /// The roll: fifteen rows, degree 15 at the top and 1 at the bottom, each
