@@ -3,10 +3,15 @@
 //! every degree within its scale's rows (1 to [`Scale::top`]), a note
 //! timed as its track is (on the grid: steps and lengths in ticks; by
 //! seconds: `secs` and `hold`), a note without a degree only on a track
-//! with a drum, and a track of notes ([`Notes::check`]) with no two notes
-//! on one pitch at once and its notes in time order.
+//! with a drum (whose notes have none), a note's tiers some of its
+//! track's, a level for each tier where a track has its tiers' levels, and
+//! a track of notes ([`Notes::check`]) with no two notes on one pitch at
+//! once (at a tier both play at) and its notes in time order.
 
-use super::{Degree, Keyless, KeylessWord, Len, Moment, Note, Notes, Scale, Time, Track};
+use super::{
+    Degree, Follows, Keyless, KeylessWord, Len, Moment, Note, Notes, Scale, Tiers, Time, Track,
+};
+use crate::tiers::Tier;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -69,18 +74,7 @@ impl Moment {
 impl Track {
     fn check(&self) -> Result<()> {
         match self {
-            Track::Notes(n) => n.check(true),
-            Track::Pickup(n) => n.check(false),
-            Track::Ladder(l) => {
-                register(l.register)?;
-                keyless(&l.keyless, l.scale)?;
-                unit(l.keyless_vel, "keyless_vel")?;
-                for n in &l.notes {
-                    degree(Degree::Of(n.degree), l.scale)?;
-                    unit(n.vel, "vel")?;
-                }
-                Ok(())
-            }
+            Track::Notes(n) => n.check(),
             Track::Clink(c) => {
                 register(c.register)?;
                 keyless(&c.keyless, c.scale)?;
@@ -128,21 +122,41 @@ fn coins(instruments: &[super::Instrument], degrees: &[i32], scale: Scale) -> Re
 }
 
 impl Notes {
-    /// What is wrong with it: its level, register, keyless notes, each
-    /// note (and, `in_order`, the notes' order: a pickup's first plays at
-    /// once), two of its notes on one pitch at once.
-    pub fn check(&self, in_order: bool) -> Result<()> {
+    /// What is wrong with it: its level and its tiers' levels, register,
+    /// keyless notes, what its degrees follow, each note, the notes' order,
+    /// two of its notes on one pitch at once.
+    pub fn check(&self) -> Result<()> {
         unit(self.level, "level")?;
+        if let Some(levels) = &self.tier_level {
+            for t in self.tiers.iter() {
+                if !levels.has(t) {
+                    let name = t.map_or("none", Tier::name);
+                    return Err(format!("tier_level: one for each of its tiers ({name})"));
+                }
+            }
+            levels
+                .0
+                .iter()
+                .flatten()
+                .try_for_each(|&v| unit(v, "tier_level"))?;
+        }
         register(self.register)?;
         keyless(&self.keyless, self.scale)?;
         unit(self.spread, "spread")?;
+        if self.size < 0.0 {
+            return Err("size: not below 0".into());
+        }
+        if self.bright.is_some() && self.follows != Follows::Ladder {
+            return Err("bright: a track following the ladder's".into());
+        }
+        if self.drum.is_some() && self.notes.iter().any(|n| n.degree.is_some()) {
+            return Err("degree: a drum's notes have none (the drum is their row)".into());
+        }
         for (k, n) in self.notes.iter().enumerate() {
             self.check_note(n)
                 .map_err(|e| format!("note {}: {e}", k + 1))?;
         }
-        if in_order {
-            self.sorted()?;
-        }
+        self.sorted()?;
         self.overlap()
     }
 
@@ -162,6 +176,11 @@ impl Notes {
         }
         if n.secs < 0.0 || n.hold.is_some_and(|h| h < 0.0) {
             return Err("secs, hold: not below 0".into());
+        }
+        if n.tiers
+            .is_some_and(|c| c.iter().any(|t| !self.tiers.has(t)) || c == Tiers::NONE)
+        {
+            return Err("tiers: some of its track's".into());
         }
         match (n.degree, self.drum) {
             (Some(d), _) => degree(d, self.scale),
@@ -199,13 +218,12 @@ impl Notes {
     /// What a note sounds on, to tell overlapping ones by: its instrument
     /// and its pitch (its degree, or the drum; its detune); none for a
     /// degree drawn at random.
-    fn sounds_on(&self, n: &Note) -> Option<(&'static str, i64, u64)> {
-        let atom = n.instrument.unwrap_or(self.instrument).0.name();
+    fn sounds_on(&self, n: &Note) -> Option<(i64, u64)> {
         let detune = n.detune.to_bits();
         match n.degree {
-            Some(Degree::Of(d)) => Some((atom, i64::from(d), detune)),
+            Some(Degree::Of(d)) => Some((i64::from(d), detune)),
             Some(Degree::Between(_)) => None,
-            None => Some((atom, i64::MIN, detune)),
+            None => Some((i64::MIN, detune)),
         }
     }
 
@@ -223,7 +241,9 @@ impl Notes {
                 let (Some(pa), Some(pb)) = (self.sounds_on(a), self.sounds_on(b)) else {
                     continue;
                 };
-                if pa != pb {
+                // On other pitches, or never at one tier together.
+                let (ta, tb) = (a.tiers.unwrap_or(self.tiers), b.tiers.unwrap_or(self.tiers));
+                if pa != pb || !ta.iter().any(|t| tb.has(t)) {
                     continue;
                 }
                 let at_once = self.place(a).0 == self.place(b).0;

@@ -1,5 +1,5 @@
-//! The game's moments sound the same, note for note and sample for
-//! sample, as they did when they were written in code: every event the
+//! The game's moments sound as pinned, note for note and sample for
+//! sample: every event the
 //! conductor is told (every tier's rung, chime, phrase and streak lost,
 //! a run of words up past the top, the payout, the jackpot, the
 //! announcer's calls, the diploma's moments and a preparation's results)
@@ -8,9 +8,8 @@
 //! free clock) and two rates. What each sends the synth is digested
 //! (every command, its numbers to the bit) and, for some, what the synth
 //! renders from it (every sample, to the bit); the digests are pinned in
-//! `tests/snapshots/moments.txt`, taken from the conductor before its
-//! moments became data (set `UPDATE_SNAPSHOTS=1` to rewrite them after a
-//! change meant to be heard). With `MOMENTS_DUMP=<folder>` it writes what
+//! `tests/snapshots/moments.txt` (set `UPDATE_SNAPSHOTS=1` to rewrite
+//! them after a change meant to be heard). With `MOMENTS_DUMP=<folder>` it writes what
 //! each piece sends there instead, a command a line, so two builds can be
 //! compared piece by piece.
 

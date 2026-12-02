@@ -5,5 +5,5 @@ kind = "notes"
 instrument = "Zap"
 drum = 52
 notes = [
-  {  },
+  {},
 ]

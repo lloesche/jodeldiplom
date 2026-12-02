@@ -235,6 +235,9 @@ pub struct Conductor {
     /// The clinks played, the last one's frame, and the frame until which
     /// a stinger rings (no clinks).
     clinks: usize,
+    /// The events told (and sounds played alone), counted: each note's
+    /// variations are its event's own ([`playing`]).
+    events: u32,
     last_clink: Option<u64>,
     quiet_until: u64,
     /// The rung the run has reached (none: under the first), and whether
@@ -306,6 +309,7 @@ impl Conductor {
             seed: 0x9E37_79B9,
             dropped: 0,
             clinks: 0,
+            events: 0,
             last_clink: None,
             quiet_until: 0,
             rung: None,
@@ -376,6 +380,7 @@ impl Conductor {
     /// `event` on frame `at`, its notes sent to `out`; the frame its main
     /// hit lands on.
     pub fn event(&mut self, out: &mut impl Commands, at: u64, event: Event) -> u64 {
+        self.events = self.events.wrapping_add(1);
         let once = |tier| Cue::at(at, tier);
         match event {
             Event::Word { streak, pan, size } => self.word(out, at, streak, (pan, size)),
@@ -394,7 +399,7 @@ impl Conductor {
                 // A pip two octaves up over the whole count.
                 let rise = (2 * key::DEGREES) as u32 * k / of.max(1);
                 let cue = Cue {
-                    rise: rise as i32,
+                    count: rise as i32,
                     ..once(None)
                 };
                 self.moment(out, "tick", cue);
@@ -424,8 +429,15 @@ impl Conductor {
             Event::Found { step } => {
                 // A step up the chord for each later step of the
                 // preparation.
-                let rise = step.min(crate::core::prep::LAST_STEP) as i32;
-                self.moment(out, "found", Cue { rise, ..once(None) });
+                let count = step.min(crate::core::prep::LAST_STEP) as i32;
+                self.moment(
+                    out,
+                    "found",
+                    Cue {
+                        count,
+                        ..once(None)
+                    },
+                );
                 at
             }
         }
@@ -529,6 +541,7 @@ impl Conductor {
     /// The top rung's payout from `at` (its stinger's end), on a downbeat
     /// with room for it, its lead-in where there is room for that too.
     pub fn payout(&mut self, out: &mut impl Commands, at: u64) {
+        self.events = self.events.wrapping_add(1);
         self.moment(out, "payout", Cue::at(at, None));
     }
 
@@ -537,6 +550,13 @@ impl Conductor {
     /// and a rung's [`Event::Word`] at the rows that call), softer where it
     /// would be sung over a line; a word it has none for, nothing.
     pub fn announce(&mut self, out: &mut dyn Commands, now: u64, at: u64, called: Called) {
+        self.events = self.events.wrapping_add(1);
+        self.seed = playing::seed_alone(self.events);
+        self.call_out(out, now, at, called);
+    }
+
+    /// The same, inside a moment (its seed set).
+    pub(crate) fn call_out(&mut self, out: &mut dyn Commands, now: u64, at: u64, called: Called) {
         let Some(word) = called.word() else {
             return;
         };

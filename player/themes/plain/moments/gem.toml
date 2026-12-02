@@ -1,78 +1,27 @@
 # A gem popping in on the diploma: a bell higher for a higher tier, a
 # sparkle over it, where it lands across. Its tier is the gem's (none:
 # a plain one).
+lands = "now"
 
 [[track]]
 kind = "notes"
-tiers = ["none"]
 instrument = "Chime"
-keyless = 115
+keyless = [115, 96, 103, 108]
 notes = [
-  { degree = 8, vel = 0.6 },
+  { degree = 8, vel = 0.6, tiers = ["none"] },
+  { degree = 10, vel = 0.6, tiers = ["Good", "Great"] },
+  { degree = 12, vel = 0.6, tiers = ["Awesome", "Amazing"] },
+  { degree = 15, vel = 0.6, tiers = ["Diva"] },
 ]
 
 [[track]]
 kind = "notes"
-tiers = ["none"]
-instrument = "Glitter"
-keyless = 108
-notes = [
-  { degree = 15, vel = 0.4 },
-]
-
-[[track]]
-kind = "notes"
-tiers = ["Good", "Great"]
-instrument = "Chime"
-keyless = 96
-notes = [
-  { degree = 10, vel = 0.6 },
-]
-
-[[track]]
-kind = "notes"
-tiers = ["Good", "Great"]
 instrument = "Glitter"
 register = 72
-keyless = 115
+keyless = [108, 115, 96, 103]
 notes = [
-  { degree = 10, vel = 0.4 },
-]
-
-[[track]]
-kind = "notes"
-tiers = ["Awesome", "Amazing"]
-instrument = "Chime"
-keyless = 103
-notes = [
-  { degree = 12, vel = 0.6 },
-]
-
-[[track]]
-kind = "notes"
-tiers = ["Awesome", "Amazing"]
-instrument = "Glitter"
-register = 72
-keyless = 96
-notes = [
-  { degree = 12, vel = 0.4 },
-]
-
-[[track]]
-kind = "notes"
-tiers = ["Diva"]
-instrument = "Chime"
-keyless = 108
-notes = [
-  { degree = 15, vel = 0.6 },
-]
-
-[[track]]
-kind = "notes"
-tiers = ["Diva"]
-instrument = "Glitter"
-register = 72
-keyless = 103
-notes = [
-  { degree = 15, vel = 0.4 },
+  { degree = 8, vel = 0.4, tiers = ["none"] },
+  { degree = 10, vel = 0.4, tiers = ["Good", "Great"] },
+  { degree = 12, vel = 0.4, tiers = ["Awesome", "Amazing"] },
+  { degree = 15, vel = 0.4, tiers = ["Diva"] },
 ]

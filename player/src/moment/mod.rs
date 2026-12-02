@@ -12,10 +12,11 @@
 //! ([`Tiers`]), its notes on the song's grid in ticks ([`TICKS`] a
 //! sixteenth: [`Note`]), each on a degree of the song's key in the track's
 //! [`Scale`] over its register, or on the track's drum (a MIDI note, a
-//! single row). The other kinds are not a fixed grid ([`Track`]): the
-//! pickup into the hit, the word's ladder, the clinks taken in turn, the
-//! glitter trailing a word, a coin shower, the payout's climb, the
-//! announcer's call, and another moment played inside this one.
+//! single row), its notes' tiers (chips) a few of its own, its level a
+//! tier's. The other kinds are not a fixed grid ([`Track`]): the clinks
+//! taken in turn, the glitter trailing a word, a coin shower, the payout's
+//! climb, the announcer's call, and another moment played inside this
+//! one.
 //!
 //! What a file may say is checked as it is read ([`Moment::check`]): no
 //! two notes of a track on one pitch at once, its notes in time order,
@@ -393,12 +394,12 @@ pub struct Note {
     /// Its mono patch's voice.
     #[serde(default, skip_serializing_if = "is_default")]
     pub line: u8,
-    /// Another instrument than the track's.
+    /// The tiers it plays at, of its track's (a chip: none, all of them).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instrument: Option<Instrument>,
+    pub tiers: Option<Tiers>,
 }
 
-/// A track of notes (also a pickup's): an instrument's part.
+/// A track of notes: an instrument's part.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Notes {
@@ -416,7 +417,16 @@ pub struct Notes {
     /// Its level, 0 to 1: its notes' velocities are taken by it.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub level: f64,
-    /// Bars from the hit it starts at.
+    /// Its level at each tier it plays at, 0 to 1 (`{ Good = 0.6, … }`;
+    /// none: 1 at every one): the bigger a tier, the louder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier_level: Option<TierLevels>,
+    /// What its start is counted from: where the moment lands (its hit),
+    /// or the event (a lead-in to the hit, played only where the hit
+    /// comes [`LEAD_MIN`] after the event at least).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub anchor: Anchor,
+    /// Bars from there it starts at.
     #[serde(default, skip_serializing_if = "is_default")]
     pub at_bars: i32,
     /// Ticks from there (negative: a lead-in before the hit).
@@ -441,10 +451,20 @@ pub struct Notes {
     /// What its notes play with no key known.
     #[serde(default, skip_serializing_if = "is_default")]
     pub keyless: Keyless,
-    /// Whether its degrees rise with the moment's count (the count-up's
-    /// tick, a preparation's step).
+    /// What its degrees follow: nothing, the word's ladder (1: the
+    /// ladder's step), the moment's count (the count-up's tick, a
+    /// preparation's step: so many degrees up).
     #[serde(default, skip_serializing_if = "is_default")]
-    pub rises: bool,
+    pub follows: Follows,
+    /// How much louder a word's size (0 to 1) makes its notes (added to
+    /// their velocities).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub size: f64,
+    /// Following the ladder with no key known: brightness for pitch, its
+    /// velocities taken by `(a + b × the ladder's step) × (1 + c × size)`,
+    /// `[a, b, c]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bright: Option<[f64; 3]>,
     /// A pan drawn at random within it for each note (0: their own).
     #[serde(default, skip_serializing_if = "is_default")]
     pub spread: f64,
@@ -462,56 +482,89 @@ pub struct Notes {
     pub notes: Vec<Note>,
 }
 
-/// A note of a [`Ladder`]: a degree counted from the ladder's step (1:
-/// the step itself) and its velocity.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct LadderNote {
-    /// Its degree over the ladder's step.
-    pub degree: i32,
-    /// Its velocity with a key known, 0 to 1 (0: not played).
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    pub vel: f64,
+/// What a track's start is counted from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Anchor {
+    /// Where the moment lands.
+    #[default]
+    Hit,
+    /// The event (a lead-in to the hit).
+    Event,
 }
 
-/// A word's pop on the pitch ladder: its notes' degrees counted from the
-/// ladder's step, each `size` louder by the word's size; with no key the
-/// ladder is brightness, not pitch: its notes on its keyless note at
-/// `keyless_vel × (a + b × the step) × (1 + c × size)`, `bright = [a, b,
-/// c]`.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Ladder {
-    /// Its name, if it is a layer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// The tiers it plays at (the rung the run has reached).
-    #[serde(default, skip_serializing_if = "Tiers::is_all")]
-    pub tiers: Tiers,
-    /// When it plays.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub when: When,
-    /// Its instrument.
-    pub instrument: Instrument,
-    /// The scale the ladder climbs.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub scale: Scale,
-    /// The lowest MIDI note the key's tonic is put at.
-    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
-    pub register: i32,
-    /// How much louder the word's size makes its notes.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub size: f64,
-    /// Its note with no key known.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub keyless: Keyless,
-    /// Its velocity with no key, before the brightness.
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    pub keyless_vel: f64,
-    /// The brightness with no key.
-    pub bright: [f64; 3],
-    /// Its notes.
-    pub notes: Vec<LadderNote>,
+/// A track anchored on the event plays only where the hit comes this
+/// long after it at least, seconds (a lead-in needs room to lead in).
+pub const LEAD_MIN: f64 = 0.08;
+
+/// What a track's degrees follow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Follows {
+    /// Nothing: as written.
+    #[default]
+    None,
+    /// The word's ladder: a step up for each word in a row, the tonic an
+    /// octave up at each rung (degree 1 is the ladder's step).
+    Ladder,
+    /// The moment's count.
+    Count,
+}
+
+/// A level for each tier a track plays at, written as a table of their
+/// names (`{ none = 0.5, Good = 0.58 }`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TierLevels(pub [Option<f64>; Tier::COUNT + 1]);
+
+impl TierLevels {
+    fn place(tier: Option<Tier>) -> usize {
+        tier.map_or(0, |t| t.index() + 1)
+    }
+
+    /// The level at `tier` (none set: 1).
+    pub fn at(&self, tier: Option<Tier>) -> f64 {
+        self.0[TierLevels::place(tier)].unwrap_or(1.0)
+    }
+
+    /// Whether it has a level for `tier`.
+    pub fn has(&self, tier: Option<Tier>) -> bool {
+        self.0[TierLevels::place(tier)].is_some()
+    }
+}
+
+impl Serialize for TierLevels {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = s.serialize_map(None)?;
+        for tier in std::iter::once(None).chain(Tier::ALL.map(Some)) {
+            if let Some(v) = self.0[TierLevels::place(tier)] {
+                map.serialize_entry(tier.map_or("none", Tier::name), &v)?;
+            }
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for TierLevels {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<TierLevels, D::Error> {
+        let map = std::collections::BTreeMap::<String, f64>::deserialize(d)?;
+        let mut levels = [None; Tier::COUNT + 1];
+        for (name, v) in map {
+            let tier = match name.as_str() {
+                "none" => None,
+                n => Some(
+                    Tier::ALL
+                        .into_iter()
+                        .find(|t| t.name() == n)
+                        .ok_or_else(|| {
+                            serde::de::Error::custom(format!("tier_level: no tier {n:?}"))
+                        })?,
+                ),
+            };
+            levels[TierLevels::place(tier)] = Some(v);
+        }
+        Ok(TierLevels(levels))
+    }
 }
 
 /// A coin's clink on each word, at `level`, at `thick` within `within`
@@ -736,12 +789,7 @@ pub struct Sub {
 pub enum Track {
     /// Its notes on the grid (or in seconds).
     Notes(Notes),
-    /// A pickup into the hit: its first note at once, the others before
-    /// the hit (negative steps) where they come a quarter of a sixteenth
-    /// after the event at least; none when the hit is under 80 ms away.
-    Pickup(Notes),
-    /// A word's pop on the pitch ladder.
-    Ladder(Ladder),
+
     /// A coin's clink on each word.
     Clink(Clink),
     /// Glitter trailing a word.
@@ -760,8 +808,7 @@ impl Track {
     /// Its name, if it is a layer a tier switches on.
     pub fn name(&self) -> Option<&str> {
         match self {
-            Track::Notes(t) | Track::Pickup(t) => t.name.as_deref(),
-            Track::Ladder(t) => t.name.as_deref(),
+            Track::Notes(t) => t.name.as_deref(),
             Track::Clink(t) => t.name.as_deref(),
             Track::Trail(t) => t.name.as_deref(),
             Track::Shower(t) => t.name.as_deref(),
@@ -774,8 +821,7 @@ impl Track {
     /// The tiers it plays at.
     pub fn tiers(&self) -> Tiers {
         match self {
-            Track::Notes(t) | Track::Pickup(t) => t.tiers,
-            Track::Ladder(t) => t.tiers,
+            Track::Notes(t) => t.tiers,
             Track::Clink(t) => t.tiers,
             Track::Trail(t) => t.tiers,
             Track::Shower(t) => t.tiers,

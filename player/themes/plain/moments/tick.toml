@@ -1,5 +1,6 @@
 # A tick of the diploma's count-up: a tick, and a pip rising up the
 # pentatonic over the count (two octaves).
+lands = "now"
 
 [[track]]
 kind = "notes"
@@ -14,7 +15,7 @@ kind = "notes"
 instrument = "Pip"
 scale = "pentatonic"
 register = 72
-rises = true
+follows = "count"
 notes = [
   { degree = 1, vel = 0.4 },
 ]

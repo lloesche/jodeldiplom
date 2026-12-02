@@ -8,7 +8,7 @@ kind = "notes"
 instrument = "SlamKick"
 drum = 60
 notes = [
-  {  },
+  {},
 ]
 
 [[track]]
@@ -16,7 +16,7 @@ kind = "notes"
 instrument = "SlamClap"
 drum = 60
 notes = [
-  {  },
+  {},
 ]
 
 [[track]]
@@ -24,7 +24,7 @@ kind = "notes"
 instrument = "SlamCrash"
 drum = 60
 notes = [
-  {  },
+  {},
 ]
 
 [[track]]
@@ -32,8 +32,8 @@ kind = "notes"
 instrument = "Choir"
 notes = [
   { degree = 1, vel = 0.75, pan = -0.4, len = 2400 },
-  { degree = 3, vel = 0.75, pan = -0.13333333, len = 2400 },
-  { degree = 5, vel = 0.75, pan = 0.13333336, len = 2400 },
+  { degree = 3, vel = 0.75, pan = -0.13, len = 2400 },
+  { degree = 5, vel = 0.75, pan = 0.13, len = 2400 },
   { degree = 8, vel = 0.75, pan = 0.4, len = 2400 },
 ]
 
@@ -63,20 +63,21 @@ notes = [
   { degree = 1, vel = 0.8 },
 ]
 
+# The bell's tremolo, in thirty-seconds, fading.
 [[track]]
 kind = "notes"
 instrument = "Chime"
 at = 240
 keyless = [108, 103]
 notes = [
-  { degree = 15, vel = 0.4, pan = -0.25 },
+  { step = 0, degree = 15, vel = 0.4, pan = -0.25 },
   { step = 120, degree = 12, vel = 0.352, pan = 0.25 },
-  { step = 240, degree = 15, vel = 0.30976, pan = -0.25 },
-  { step = 360, degree = 12, vel = 0.2725888, pan = 0.25 },
-  { step = 480, degree = 15, vel = 0.23987813, pan = -0.25 },
-  { step = 600, degree = 12, vel = 0.21109276, pan = 0.25 },
-  { step = 720, degree = 15, vel = 0.18576163, pan = -0.25 },
-  { step = 840, degree = 12, vel = 0.16347024, pan = 0.25 },
+  { step = 240, degree = 15, vel = 0.31, pan = -0.25 },
+  { step = 360, degree = 12, vel = 0.273, pan = 0.25 },
+  { step = 480, degree = 15, vel = 0.24, pan = -0.25 },
+  { step = 600, degree = 12, vel = 0.211, pan = 0.25 },
+  { step = 720, degree = 15, vel = 0.186, pan = -0.25 },
+  { step = 840, degree = 12, vel = 0.163, pan = 0.25 },
 ]
 
 [[track]]
@@ -94,6 +95,7 @@ thin = 0.5
 jitter = 0.25
 spread = 0.7
 
+# Glitter rising, in thirty-seconds from the second beat.
 [[track]]
 kind = "notes"
 instrument = "Glitter"

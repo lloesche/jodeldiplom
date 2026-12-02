@@ -101,7 +101,7 @@ fn notes_on_the_same_pitch_never_overlap() {
     );
     refused(
         "",
-        "{ degree = 1, instrument = \"Chime\" }, { degree = 1, instrument = \"Chime\" }",
+        "{ degree = 1, tiers = [\"Good\"] }, { degree = 1, tiers = [\"Good\", \"Great\"] }",
     );
     fine(
         "",
@@ -109,7 +109,10 @@ fn notes_on_the_same_pitch_never_overlap() {
     );
     fine("", "{ degree = 3 }, { degree = 5 }");
     fine("", "{ degree = 3 }, { degree = 3, detune = 0.07 }");
-    fine("", "{ degree = 1 }, { degree = 1, instrument = \"Chime\" }");
+    fine(
+        "",
+        "{ degree = 1, tiers = [\"Good\"] }, { degree = 1, tiers = [\"Great\"] }",
+    );
     fine("", "{ degree = [1, 8] }, { degree = [1, 8] }");
 }
 
@@ -119,7 +122,10 @@ fn notes_on_the_same_pitch_never_overlap() {
 /// otherwise than its track, a "chord" keyless note outside the chord
 /// scale, a moment inside another that is not there or one playing
 /// itself, a velocity over 1, notes out of time order, a note without a
-/// degree on a track without a drum, a climb off the chord.
+/// degree on a track without a drum (or one with a degree on a drum's), a
+/// tier without its level where a track sets them, a note's tiers not its
+/// track's, brightness on a track not following the ladder, a climb off
+/// the chord.
 #[test]
 fn what_a_file_may_not_say_is_refused() {
     let notes = |more: &str| format!("[[track]]\nkind = \"notes\"\ninstrument = \"Pop\"\n{more}");
@@ -143,6 +149,10 @@ fn what_a_file_may_not_say_is_refused() {
         (notes("notes = [{ step = 480, degree = 1 }, { degree = 1 }]\n"), "out of order"),
         (notes("notes = [{ degree = 5 }, { degree = 1 }]\n"), "out of order"),
         (notes("notes = [{ vel = 0.5 }]\n"), "drum"),
+        (notes("drum = 60\nnotes = [{ degree = 1 }]\n"), "drum"),
+        (notes("tiers = [\"Good\", \"Great\"]\ntier_level = { Good = 0.5 }\nnotes = [{ degree = 1 }]\n"), "tier_level"),
+        (notes("tiers = [\"Good\"]\nnotes = [{ degree = 1, tiers = [\"Diva\"] }]\n"), "tiers"),
+        (notes("bright = [1, 0, 0]\nnotes = [{ degree = 1 }]\n"), "bright"),
         (
             "[[track]]\nkind = \"climb\"\ninstrument = \"Chime\"\nscale = \"diatonic\"\nkeyless = \"chord\"\nvel = 0.5\nvel_step = 0\npan = 0\npan_step = 0\nsixteenths = 4\n".into(),
             "chord",

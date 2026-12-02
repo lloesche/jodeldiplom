@@ -10,6 +10,7 @@ use toml::Value;
 /// `v` inline: a table as `{ k = v, … }`, an array as `[a, b]`.
 fn inline(v: &Value) -> String {
     match v {
+        Value::Table(t) if t.is_empty() => "{}".to_owned(),
         Value::Table(t) => {
             let fields: Vec<String> = (t.iter())
                 .map(|(k, v)| format!("{k} = {}", inline(v)))

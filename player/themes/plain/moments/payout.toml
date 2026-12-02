@@ -42,6 +42,7 @@ thin = 0.5
 jitter = 0.25
 spread = 0.7
 
+# The win, on the next bar's first beat.
 [[track]]
 kind = "notes"
 instrument = "BrassSaw"
@@ -49,8 +50,8 @@ at_bars = 1
 tag = "payout"
 notes = [
   { degree = 1, vel = 0.7, pan = -0.4, len = 1440 },
-  { degree = 3, vel = 0.7, pan = -0.13333333, len = 1440 },
-  { degree = 5, vel = 0.7, pan = 0.13333336, len = 1440 },
+  { degree = 3, vel = 0.7, pan = -0.13, len = 1440 },
+  { degree = 5, vel = 0.7, pan = 0.13, len = 1440 },
   { degree = 8, vel = 0.7, pan = 0.4, len = 1440 },
 ]
 
@@ -61,8 +62,8 @@ at_bars = 1
 tag = "payout"
 notes = [
   { degree = 1, vel = 0.7, pan = -0.4, len = 1440 },
-  { degree = 3, vel = 0.7, pan = -0.13333333, len = 1440 },
-  { degree = 5, vel = 0.7, pan = 0.13333336, len = 1440 },
+  { degree = 3, vel = 0.7, pan = -0.13, len = 1440 },
+  { degree = 5, vel = 0.7, pan = 0.13, len = 1440 },
   { degree = 8, vel = 0.7, pan = 0.4, len = 1440 },
 ]
 
@@ -100,7 +101,7 @@ keyless = [96, 103, 108, 115]
 spread = 0.8
 tag = "payout"
 notes = [
-  { degree = [6, 15], vel = 0.45 },
+  { step = 0, degree = [6, 15], vel = 0.45 },
   { step = 120, degree = [6, 15], vel = 0.45 },
   { step = 240, degree = [6, 15], vel = 0.45 },
   { step = 360, degree = [6, 15], vel = 0.45 },

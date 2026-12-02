@@ -3,43 +3,62 @@
 What the karaoke game plays at each event (a word's pop, a rung reached,
 a phrase's chime, the payout, a streak lost, the rescue shot, the
 diploma's count-up) is a **moment**: a file in a theme's `moments/`
-folder, TOML, read into one model (`player/src/moment/`, `Moment`) and
-played by the sound conductor (`player/src/sfx/conductor/`). A theme's
-moments are read through its layers like its other files (`docs/themes.md`:
-the user's file over the built-in one, a theme's base's for what it lacks;
-a file that does not read is noted and the one beneath it taken). The
-built-in ones are Plain's (`player/themes/plain/moments/`), which every
-built-in theme is based on, so every theme plays them on its own
-**instruments** (an instrument is a patch of the theme: `Pop`, `PopBody`,
-`Chime`, `BrassSaw`, … as the Synth tab names them). For now the game
-plays the built-in moments (`moment::book`); the user's own are read the
-same way once an editor makes them.
+folder, TOML, read into one model (`player/src/moment/`, `Moment`: serde
+derived on it, so the file is the model) and played by the sound
+conductor (`player/src/sfx/conductor/`). The same model is what an
+editor (the Synth tab's sequencer) shows and changes.
 
-## A moment
+A theme's moments are read through its layers like its other files
+(`docs/themes.md`: the user's file over the built-in one, a theme's base's
+for what it lacks; a file that does not read is noted and the one beneath
+it taken). The built-in ones are Plain's (`player/themes/plain/moments/`),
+which every built-in theme is based on, so every theme plays them on its
+own **instruments** (an instrument is a patch of the theme: `Pop`,
+`PopBody`, `Chime`, `BrassSaw`, … as the Synth tab names them). For now
+the game plays the built-in moments (`moment::book`); the user's own are
+read the same way once an editor makes them.
+
+## A moment, as a person writes one
 
 ```toml
 # A rung of the multiplier reached: … Its tier is the rung's.
 lands = "beat"     # now | beat | downbeat | payout
-length = 2         # sixteenths from the hit it lasts at least
-tail = 2           # sixteenths after its last lasting note
+length = 480       # ticks from the hit it lasts at least
+tail = 480         # ticks after its last lasting note
 
+# The hit on the tonic, louder the higher the rung.
 [[track]]
-kind = "pickup"
+kind = "notes"
+tiers = ["Good", "Great", "Awesome", "Amazing", "Diva"]
 instrument = "Pluck"
-scale = "pentatonic"
-register = 60
+tier_level = { Good = 0.68, Great = 0.76, Awesome = 0.84, Amazing = 0.92, Diva = 1 }
 notes = [
-  { degree = -1, vel = 0.5, pan = -0.2 },
-  { step = -0.5, degree = 0, vel = 0.55, pan = -0.1 },
+  { degree = 1 },
 ]
 
+# The arpeggio, a note more a rung up.
 [[track]]
-name = "octave"          # a layer: the Synth tab shows it at its tiers
-tiers = ["Great"]
-instrument = "Chime"
-register = 60
+kind = "notes"
+tiers = ["Good", "Great", "Awesome", "Amazing", "Diva"]
+instrument = "Pluck"
+tier_level = { Good = 0.68, Great = 0.76, Awesome = 0.84, Amazing = 0.92, Diva = 1 }
+lasts = true
 notes = [
-  { degree = 8, keyless = 115, vel = 0.56, pan = 0.2 },
+  { step = 240, degree = 3, vel = 0.8, pan = -0.23 },
+  { step = 480, degree = 5, vel = 0.8, pan = -0.12 },
+  { step = 720, degree = 8, vel = 0.8, tiers = ["Great", "Awesome", "Amazing", "Diva"] },
+  { step = 960, degree = 10, vel = 0.8, pan = 0.12, tiers = ["Awesome", "Amazing", "Diva"] },
+]
+
+# A drum: one row.
+[[track]]
+kind = "notes"
+tiers = ["Awesome", "Amazing", "Diva"]
+instrument = "Thud"
+at_secs = 0.06
+drum = 43
+notes = [
+  { vel = 0.8 },
 ]
 ```
 
@@ -48,63 +67,83 @@ notes = [
   on a bar's first beat with room for a phrase's moment before the next
   sung line; or the payout's (a bar's first beat with room for its two
   bars, a bar counted at least two beats, its lead-in's beat clear of the
-  singing). Its **hit** is where it lands; **now** is the event's frame.
-- **`length`**, **`tail`**: where it ends, at least `length` sixteenths
-  after the hit, or `tail` after the last note of its tracks marked
-  `lasts = true`. A rung's end is when the clinks may ring again and when
-  its payout starts.
-- **tracks**, played in their order.
+  singing). Its **hit** is where it lands.
+- **`length`**, **`tail`**: where it ends: at least `length` ticks after
+  the hit, or `tail` after the last note of its tracks marked `lasts`. A
+  rung's end is when the clinks may ring again and when its payout
+  starts.
+- **tracks**, played in their order (a note sounds the same whatever is
+  played before it: its variations are its own).
 
-## A track
+## Time
+
+A **tick** is a 240th of a sixteenth (`moment::TICKS`): a thirty-second
+is 120, a sixteenth 240, a beat 960. Steps, lengths and a track's start
+are counted in ticks (and its start also in bars, `at_bars`, and seconds,
+`at_secs`), each counted in frames by itself and then added. A track of
+sounds that are not music (the register's mechanism, the reels running
+down) is timed by seconds instead (`time = "secs"`): its notes have
+`secs` and `hold`, not `step` and `len`.
+
+A track's start may be before the hit (`at < 0`): a lead-in, played only
+where it starts at or after the event and the moment's landing found room
+for it. A track counted from the event instead of the hit (`anchor =
+"event"`: a pickup's note at once) plays only where the hit comes 80 ms
+after the event at least.
+
+## A track of notes
 
 | key | |
 |---|---|
+| `kind` | `"notes"` (the other kinds below) |
 | `name` | a layer's name (the Synth tab lists the named tracks a tier plays) |
-| `kind` | `notes` (the default) or one of the kinds below |
 | `tiers` | the tiers it plays at: `none` (under the first), `Good` … `Diva` (`crate::tiers::Tier`); all by default |
-| `instrument` | the instrument its notes play (a note may name another) |
+| `when` | `"keyless"`: only with no key known (in place of what a key would pitch) |
+| `instrument` | its instrument: one a track |
 | `level` | 0 to 1, its notes' velocities taken by it (1) |
-| `at`, `at_bars`, `at_secs` | where it starts from the hit: sixteenths, bars, seconds (negative: a lead-in, played only where it starts at or after the event and the landing rule found room) |
-| `scale` | `diatonic` (the default), `pentatonic` or `chord` |
+| `tier_level` | `{ Good = 0.6, … }`: its level at each tier it plays at (a level for each) |
+| `anchor` | `"hit"` (the default) or `"event"` |
+| `at_bars`, `at`, `at_secs` | where it starts: bars, ticks, seconds |
+| `time` | `"grid"` (the default) or `"secs"` |
+| `scale` | `"diatonic"` (the default), `"pentatonic"` or `"chord"` |
 | `register` | the lowest MIDI note the key's tonic is put at (60) |
+| `drum` | a MIDI note: its notes have no degree, the drum is their single row |
+| `keyless` | what its notes play with no key known: `"none"` (silent, the default), a MIDI note, `[a, b, …]` a note each in turn (by place in the track), or `"chord"` (a chord track's: the high notes 96 103 108 115 by chord tone, an octave up for each octave its register is over C4) |
+| `follows` | `"ladder"`: its degrees count from the word's ladder step; `"count"`: they rise with the moment's count (the count-up's tick, a preparation's step) |
+| `size` | how much louder a word's size makes its notes (added to their velocity) |
+| `bright` | following the ladder with no key: `[a, b, c]`, the velocity taken by `(a + b × step) × (1 + c × size)` (brightness for pitch) |
+| `spread` | a pan drawn at random within it for each note |
+| `echo` | `{ secs, semitones, vel }`: a bounce after each note |
 | `tag` | `payout`, `streak`, `riser` or `shimmer`: what its notes are called off and let go with |
 | `lasts` | the moment lasts until its last note |
-| `notes` | its notes |
-
-Bars, sixteenths and seconds are each counted in frames by themselves,
-then added (the hit, the track's start, the note's step, its seconds).
+| `notes` | its notes, in time order |
 
 ## A note
 
 | key | |
 |---|---|
-| `step` | sixteenths from the track's start (0); halves and quarters are thirty-seconds and sixty-fourths |
-| `secs` | seconds after its step (0) |
-| `degree` | its degree of the key in the track's scale (1 the tonic), or `[low, high]`: one drawn at random |
-| `pitch` | a MIDI note whatever the key, in place of a degree (a drum, a noise's band) |
-| `semitones` | added to its pitch (an octave down: -12; a bell detuned a hair: 0.07) |
-| `keyless` | what it plays with no key known: a MIDI note, or `"high"` (the chord scale's high notes, 96 103 108 115 by chord tone); none: it is silent then. A note with a `keyless` and no `degree` plays only with no key |
-| `rises` | its degree rises with the moment's count (the count-up's tick, a preparation's step) |
-| `vel` | its velocity, 0 to 1 (1); a note at 0 is not played |
+| `step` | ticks from the track's start (0) |
+| `degree` | its row: a degree of the key in the track's scale, 1 its tonic; or `[low, high]`, one drawn at random. None on a drum's track |
+| `len` | held so many ticks, or `{ bars = 2 }` (none: as its patch holds it) |
+| `vel` | 0 to 1 (1); a note at 0 is not played |
+| `tiers` | a chip: the tiers it plays at, some of its track's (all of them by default) |
 | `pan` | -1 to 1, added to the event's (a word's, a gem's) |
-| `spread` | a pan drawn at random within it |
-| `len`, `len_bars`, `hold` | held so many sixteenths, bars or seconds (none: as its patch holds it) |
+| `detune` | semitones added to its pitch, a hair (a bell struck twice) |
 | `line` | its mono patch's voice |
-| `echo` | `{ secs, semitones, vel }`: a bounce after it, its velocity a share of the note's |
-| `instrument` | another instrument than the track's |
-| `size`, `keyless_vel` | a ladder's (below) |
+| `secs`, `hold` | on a track timed by seconds, in place of `step` and `len` |
 
-### Degrees
+### Rows: scales and degrees
 
-**Diatonic** degrees are the key's own scale (major, or natural minor):
-1 the tonic, 3 the third, 5 the fifth, 8 the octave, 15 two octaves up; 0,
--1 … under the tonic. The tonic triad's tones (1, 3, 5, 8, 10, 12, 15 …)
-are the same chord the conductor's arpeggios have always run through, in
-either mode.
+| scale | rows | an octave |
+|---|---|---|
+| `diatonic` | 1 to 15: the key's own seven (major, or natural minor), 1 the tonic, 3 the third, 5 the fifth, 8 the octave | 7 |
+| `pentatonic` | 1 to 15: the key's pentatonic, 1 the tonic, 6 the octave (five rows an octave) | 5 |
+| `chord` | 1 to 8: the tonic triad stacked, 1 the tonic, 2 the third, 3 the fifth, 4 the octave | 3 |
 
-**Pentatonic** degrees are steps of the key's pentatonic, which the
-conductor plays in so that nothing clashes with the song: 1 the tonic, 6
-the octave. A step is a diatonic degree by the key's mode:
+The diatonic chord tones (1, 3, 5, 8, 10, 12, 15) are the tonic triad in
+either mode. The pentatonic is what the conductor's ladder, coins,
+glitter, pips and pickups climb, so nothing clashes with the song; its
+steps are diatonic degrees by the key's mode:
 
 | pentatonic step | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
@@ -112,49 +151,35 @@ the octave. A step is a diatonic degree by the key's mode:
 | in minor | 1 | 3 | 4 | 5 | 7 | 8 |
 
 so step 2 is the second in major and the (minor) third in minor: no one
-diatonic degree is the same step in both modes. The word's ladder, the
-coins, the glitter, the pips and the pickups climb the pentatonic and say
-so (`scale = "pentatonic"`); an editor shows them in key through this
-table.
-
-**Chord** degrees are the tonic triad stacked (1, 2, 3, 4: the tonic, the
-third, the fifth, the octave): for a note that rises by chord tones (a
-preparation's result, a step up for each later step).
+diatonic degree is the same step in both modes, which is why a track says
+its scale. A part lower or higher than the rows is a register an octave
+down or up (`register` ±12: the same notes).
 
 ### No overlap, in order
 
-No two notes of a track on the same pitch (degree, or MIDI note, its
-semitones added) sound at once: not starting together, nor (held for
-sixteenths on the grid) one before the other ends. The notes of a track
-are in time order: by step, then seconds, then degree. A file that breaks
-either is refused, naming the track and the notes. (A clink's notes are
-taken in turn and a shower's drawn at random, a pickup's first plays at
-once: those are exempt from the order.)
+The notes of a track are in time order (by step, or seconds, then
+degree). No two of them on the same row (the same degree and detune, or
+the drum) sound at once at a tier they both play at: not starting
+together, nor (held for ticks) one before the other ends. A file that
+breaks either is refused, naming the track and the notes.
 
 ## Kinds of track off the grid
 
-- **`pickup`**: into the hit: its first note at once, the others before
-  the hit (negative steps) where they come a quarter of a sixteenth after
-  the event at least; none at all when the hit is under 80 ms away.
-- **`ladder`**: a word's pop on the pitch ladder. Its degrees count from
-  the ladder's step (1: the step itself; a step a word, the tonic an
-  octave up at each rung: `sfx/conductor/ladder.rs`), its velocity `vel +
-  size × the word's size`. With no key the ladder is brightness, not
-  pitch: its `keyless` notes at `keyless_vel × (a + b × the step) × (1 +
-  c × size)`, `bright = [a, b, c]`.
-- **`clink`**: a coin on each word, its notes taken in turn, at `level`,
-  at `thick` within `within` seconds of the last; none while a rung's
+- **`clink`**: a coin on each word: `instruments`, `degrees` and
+  `keyless` each taken in turn by the clink's count, at `level`, at
+  `thick` within `within` seconds of the last; none while a rung's
   stinger rings.
-- **`trail`**: glitter after a word that reaches no new rung: a grain on
-  each of the grid's next `count` sixteenths, each by `chance`, its
-  degree drawn from `degree = [low, high]`, its pan within `spread`, with
-  no key on `keyless = [...]` in turn.
 - **`shower`**: coins pouring `per_beat` a beat for `beats` (or `bars`),
-  each one of its notes drawn at random, at `vel` thinning by `thin` to
-  the end, a share `jitter` of it drawn, its pan within `spread`.
-- **`climb`**: the payout's count: bells up the chord, an eighth each
-  until two beats before the bar ends (two at least), then `sixteenths`
-  in sixteenths, each `vel_step` louder and `pan_step` further.
+  each one drawn at random from the same lists, at `vel` thinning by
+  `thin` to the end, a share `jitter` of it drawn, its pan within
+  `spread`.
+- **`trail`**: glitter after a word: a grain on each of the grid's next
+  `count` sixteenths, each by `chance`, its degree drawn from `degree =
+  [low, high]`, its pan within `spread`.
+- **`climb`**: the payout's count: bells up the chord (`scale` and
+  `keyless` `"chord"`), an eighth each until two beats before the bar ends
+  (two at least), then `sixteenths` in sixteenths, each `vel_step` louder
+  and `pan_step` further.
 - **`call`**: the announcer calling out the tier: `says = "name"` (the
   tier's name, "di-va!") or `"times"` (its rung's multiplier). The words
   and how they are sung are the announcer's (`sfx/conductor/call.rs`).
@@ -168,6 +193,7 @@ once: those are exempt from the order.)
 | moment | when | its tier |
 |---|---|---|
 | `word` | a word's bubble popped | the rung reached (`none` under the first) |
+| `trail` | after a word that reaches no new rung | the rung reached |
 | `rung` | a word reaching a new rung: `stinger`, its call, its `payout` | the rung's |
 | `riser` | the word before a rung it leads into | the rung led into |
 | `shimmer` | each word at a rung that holds it | the rung reached |
@@ -179,6 +205,14 @@ once: those are exempt from the order.)
 | `chime`, `stinger` | the diploma's points, its best streak | the tier's |
 | `tick`, `gem` | the diploma's count-up, a gem | —, the gem's |
 | `found` | a step of a song's preparation found something | — |
+
+## Variations
+
+A note's variations (its seed on the synth, and what it draws at random:
+a degree, a pan, a coin, a grain's chance) come from a seed of its own, a
+hash of the event's count, the moment's place, its track's and its own:
+a note sounds the same whatever else is played, and a track can be added
+or moved without the others changing.
 
 ## What stays in code
 
@@ -192,7 +226,7 @@ announcer's words and singing; the ladder's steps; and the diploma's
 sheet's own sounds (`sfx/conductor/sheet.rs`, `pen.rs`: its paper, pen,
 stamps and tunes on fixed notes in seconds, not on the song's grid).
 
-## The same as before
+## Pinned
 
 `player/tests/moments.rs` plays every event (every tier's rung, chime,
 phrase, best streak and streak lost, runs of words up past the top, the
@@ -200,6 +234,7 @@ payout, the jackpot, the calls, the diploma's moments, a preparation's
 results) and every Synth tab sound in five keys and none, on four clocks
 (steady at 120 and 97.3, a song in three with sung lines in the way, the
 free clock), at 48 and 44.1 kHz, and digests every command it sends the
-synth to the bit, and for many what the synth renders, every sample. The
-digests were taken from the conductor before its moments became data
-(`tests/snapshots/moments.txt`); they are the same.
+synth to the bit, and for many what the synth renders, every sample
+(`tests/snapshots/moments.txt`; `UPDATE_SNAPSHOTS=1` rewrites them after
+a change meant to be heard, `MOMENTS_DUMP=<folder>` writes each piece's
+commands to compare two builds by).
