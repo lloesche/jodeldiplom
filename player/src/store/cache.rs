@@ -53,9 +53,10 @@
 //!   [`SCORES`], [`DELAYS`], [`LYRIC_EDITS`] or [`PATCH`] still reads every
 //!   older one, a file without a header (from before there were headers)
 //!   as version 1: each reader migrates through [`Schema::open`], which
-//!   gives the version a file was written in. Where an older one named a song by its path (the scores'
-//!   versions 1 and 2, the grids' version 1), the start-up take-over reads
-//!   it and keys it by the song's hash ([`crate::store::rekey`]).
+//!   gives the version a file was written in. Where an older one named a
+//!   song by its path (the scores' versions 1 and 2, the grids' version
+//!   1), the start-up take-over reads it and keys it by the song's hash
+//!   ([`crate::store::rekey`]).
 //!
 //! What a file says may also depend on how it was made: an analysis on
 //! [`jodel_rhythm::VERSION`] and its recipe (in the file, compared when it
@@ -395,6 +396,8 @@ mod tests {
     fn older_versions_are_read_only_where_named() {
         for s in ALL {
             assert!(s.reads(s.version) && s.reads_from <= s.version, "{s:?}");
+            // Versions start at 1: one under the oldest read is never read.
+            assert!(s.reads_from > 0, "{s:?}");
             assert!(!s.reads(s.reads_from - 1), "{s:?}");
             assert!(!s.reads(s.version + 1), "{s:?}");
         }
