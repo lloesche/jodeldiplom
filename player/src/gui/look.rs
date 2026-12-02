@@ -340,6 +340,11 @@ pub mod radius {
     pub const PILL: f32 = 999.0;
 }
 
+/// A line of text's height, a share of its size: iced's own default
+/// (`LineHeight::Relative(1.375)`), named where a layout is worked out
+/// from it (a field's padding, a panel's rows).
+pub const LINE_HEIGHT: f32 = 1.375;
+
 /// The type scale, in points.
 pub mod size {
     /// Captions, details, key hints.

@@ -2,24 +2,47 @@
 //! into the felt it lies on ([`sunk`] puts it there), the accent's ring
 //! while it has the keys, the selection in a faint accent.
 
+use iced::widget::text::LineHeight;
 use iced::widget::text_input::{self, Status, TextInput};
-use iced::{Background, Border, Color, Element};
+use iced::{Background, Border, Color, Element, Padding};
 
 use super::felt::plated;
 use super::plate;
-use crate::gui::look::{self, radius, size, space};
+use crate::gui::look::{self, height, radius, size, space};
+
+/// A field's height, its well's: a small control's, so it lines up with
+/// the chips and small buttons in a row and its line sits whole inside it.
+pub const HEIGHT: f32 = height::SMALL_CONTROL;
+
+/// What is left of [`HEIGHT`] above and under the field's line (its
+/// height set, [`look::LINE_HEIGHT`], so this is worked out from it):
+/// split evenly, so the line sits in the middle of the well.
+const OVER: f32 = (HEIGHT - size::BODY * look::LINE_HEIGHT) / 2.0;
+
+// The field's line has at least a small space above and under it.
+const _: () = assert!(OVER >= space::S);
+
+/// The padding round the field's line: [`OVER`] above and under it.
+const PADDING: Padding = Padding {
+    top: OVER,
+    bottom: OVER,
+    left: space::M,
+    right: space::M,
+};
 
 /// A field showing `value` (`placeholder` while it is empty); it takes
 /// text once it is given what to send ([`TextInput::on_input`]). It goes
-/// into its well with [`sunk`].
+/// into its well with [`sunk`]; it is [`HEIGHT`] high, so what it lies in
+/// leaves it that much.
 pub fn field<'a, Message: Clone + 'a>(
     placeholder: impl Into<String>,
     value: impl Into<String>,
 ) -> TextInput<'a, Message> {
     TextInput::new(placeholder.into(), value.into())
         .size(size::BODY)
+        .line_height(LineHeight::Relative(look::LINE_HEIGHT))
         .font(look::font::body())
-        .padding([space::S, space::M])
+        .padding(PADDING)
         .style(style)
 }
 

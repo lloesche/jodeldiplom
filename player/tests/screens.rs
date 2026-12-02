@@ -1841,6 +1841,24 @@ fn a_word_is_written_in_the_lyrics_editors_field() {
     assert!(matches!(shown(&gui).screen, Screen::Lyrics(_)));
 }
 
+/// The lyrics editor's field is laid out as high as a field is: its panel
+/// leaves it room, so its text is not cut off at the bottom (the panel
+/// squeezed it once).
+#[test]
+fn the_lyrics_editors_field_is_not_squeezed() {
+    let _gpu = gpu();
+    let mut gui = window(lyrics_state());
+    press(&mut gui, Key::Character("e".into()));
+    press(&mut gui, Key::Named(Named::ArrowRight));
+    press(&mut gui, Key::Named(Named::Enter));
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let field = Id::new(jodeldiplom::gui::lyrics::FIELD);
+    let mut sim = simulator(&gui);
+    let at = sim.find(field).unwrap().bounds();
+    let tall = jodeldiplom::gui::widgets::field::HEIGHT;
+    assert!(at.height >= tall - 0.01, "{at:?}");
+}
+
 /// K27: space plays the song from just before the word selected, the view
 /// following the playhead a page at a time; again, it pauses.
 #[test]

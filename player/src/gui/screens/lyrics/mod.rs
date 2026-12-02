@@ -44,8 +44,9 @@ const LEAST_LANE: f32 = 64.0;
 const MOST_LANE: f32 = 560.0;
 /// The voice's levels' row, under the lane.
 const LEVELS: f32 = 30.0;
-/// The panel of the word selected.
-const PANEL: f32 = 140.0;
+/// The panel of the word selected: as high as its rows, on whole points
+/// so snapping it to the pixels never takes from them.
+const PANEL: f32 = panel::HEIGHT.ceil();
 /// The keys' row at the foot.
 const FOOTER: f32 = 28.0;
 /// Between the lane and the rows over and under it.

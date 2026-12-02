@@ -19,6 +19,19 @@ use crate::view::lyrics::{Editor, ASK, DONE, REVERT};
 /// The name the tests find the text field by.
 pub const FIELD: &str = "lyrics-text";
 
+/// The height of the panel's rows of controls (the chips of not sung and
+/// the voice; the line's chips, or the field with its small buttons).
+const ROW: f32 = look::height::SMALL_CONTROL;
+
+// What the rows hold fits them.
+const _: () = assert!(look::height::CHIP <= ROW && widgets::field::HEIGHT <= ROW);
+
+/// The panel's height, in points: its card's padding round its three rows
+/// (the word's title line and the two [`ROW`]s) and the spaces between
+/// them, so no row is squeezed (a squeezed field cuts its text off).
+pub(super) const HEIGHT: f32 =
+    2.0 * space::M + size::TITLE * look::LINE_HEIGHT + 2.0 * ROW + 2.0 * space::M;
+
 /// What a press asks of the editor.
 fn edit(what: LyricsEdit) -> Message {
     Message::Act(Action::LyricsEdit(what))
@@ -241,7 +254,8 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
         ),
     ]
     .spacing(space::S)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .height(ROW);
     let third: Element<'a, Message> = match &editor.draft {
         Some(draft) => {
             let what = if draft.line { "the line" } else { "the word" };
@@ -255,17 +269,20 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
                 ),
                 Element::from(
                     widgets::primary("Keep")
+                        .small()
                         .key(keymap::hint(Context::LyricsText, Op::Accept))
                         .on_press(op(Op::Accept))
                 ),
                 Element::from(
                     widgets::ghost("Leave")
+                        .small()
                         .key(keymap::hint(Context::LyricsText, Op::Back))
                         .on_press(edit(LyricsEdit::Discard))
                 ),
             ]
             .spacing(space::S)
             .align_y(Alignment::Center)
+            .height(ROW)
             .boxed()
         }
         None => {
@@ -300,6 +317,7 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
             ]
             .spacing(space::S)
             .align_y(Alignment::Center)
+            .height(ROW)
             .boxed()
         }
     };
