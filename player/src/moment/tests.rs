@@ -2,6 +2,7 @@
 //! same; what a file may not say refused, naming where.
 
 use super::*;
+use crate::themes::Themes;
 
 /// Plain's moment files, built in: each its name and its text.
 fn built_in() -> Vec<(String, String)> {
