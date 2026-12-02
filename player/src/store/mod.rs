@@ -8,9 +8,9 @@
 //! - The user's own, beside the settings file or in the data folder: the
 //!   session and the queues saved ([`session`]), the beat grids fixed by
 //!   hand ([`grids`]), the singer's delays ([`delays`]), the best scores
-//!   ([`scores`]), the singing kept ([`keep`]), the Shader tab's looks
-//!   ([`looks`]) and the game's sounds'
-//!   patches ([`patches`]).
+//!   ([`scores`]), the singing kept ([`keep`]) and the Shader tab's looks
+//!   ([`looks`]). The user's themes (the Synth tab's instruments kept)
+//!   are read and written through [`crate::themes`].
 //! - Every song's folder, named by the hash of its bytes, and the index of
 //!   the songs known ([`song`]); the old layout, a folder a kind, taken to
 //!   it once ([`rekey`]).
@@ -26,7 +26,6 @@ pub mod grids;
 pub mod keep;
 pub mod looks;
 pub mod mover;
-pub mod patches;
 pub mod rekey;
 pub mod scores;
 pub mod session;

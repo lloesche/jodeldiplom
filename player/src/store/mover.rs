@@ -153,6 +153,19 @@ pub fn remove(path: &Path) -> io::Result<()> {
     result
 }
 
+/// The names of what is in the folder `dir` names, wherever it is now:
+/// where it goes and where it was (each name once, in order).
+pub fn names(dir: &Path) -> Vec<String> {
+    let places = std::iter::once(current(dir)).chain(old_places(dir));
+    let mut names: Vec<String> = places
+        .flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// A line of the journal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Entry {

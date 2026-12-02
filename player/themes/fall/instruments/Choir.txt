@@ -1,0 +1,37 @@
+# The choir: a warm hummed chord, mouths closed ("mmm" as an "oo"),
+# swelling in, a slow vibrato coming in late.
+engine formant
+envelope attack = 0.2
+envelope decay = 0.4
+envelope sustain = 0.85
+envelope release = 0.9
+voice level = -11
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = -1
+pitch time = 0.2
+pitch curve = 1.2
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 4.8
+lfo pitch = 0.12
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0.3
+lfo fade = 0.4
+sends reverb = 0.5
+sends delay = 0
+sends chorus = 0.45
+spread detune = 8
+spread level = 1
+spread start = 0.02
+spread lfo phase = 1
+voice vowel = 1
+voice breath = 0.08
+voice size = 0.7
+voice soft = 0.85
+voice width = 1

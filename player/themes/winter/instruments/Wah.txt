@@ -1,0 +1,42 @@
+# The streak lost: the wind howling, a band of noise on the note sinking
+# a little and wandering, swelling in and dying away.
+engine noise
+envelope attack = 0.2
+envelope decay = 0.5
+envelope sustain = 0.6
+envelope release = 0.9
+voice level = -10
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = 4
+pitch time = 0.9
+pitch curve = 0.8
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5
+lfo pitch = 0
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0.45
+sends delay = 0
+sends chorus = 0
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+noise source = white
+noise colour = 0.5
+filter type = band-pass
+filter cutoff = 261.62558
+filter res = 0.8
+filter key track = 1
+drift depth = 7
+drift rate = 0.4
+crush rate = 0
+crush bits = 0

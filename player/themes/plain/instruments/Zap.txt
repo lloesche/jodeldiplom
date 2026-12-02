@@ -1,0 +1,44 @@
+# The rescue shot: a synced saw diving two and a half octaves, an echo
+# after it.
+engine analog
+envelope attack = 0
+envelope decay = 0.25
+envelope sustain = 0
+envelope release = 0.05
+voice level = -9
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = 30
+pitch time = 0.18
+pitch curve = 2.5
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5
+lfo pitch = 0
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0
+sends delay = 0.3
+sends chorus = 0
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+osc wave = saw
+osc 2 interval = 10
+osc 2 detune = 0
+osc 2 mix = 1
+osc 2 sync = on
+mix sub = 0
+mix noise = 0
+mix drive = 0
+filter type = low-pass
+filter cutoff = 9000
+filter res = 0.2
+filter key track = 0.3

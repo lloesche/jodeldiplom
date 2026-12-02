@@ -636,8 +636,9 @@ pub enum Effect {
     Desk(crate::core::desk::DeskChange),
     /// Play what the Synth tab asks on the effects input.
     Bench(crate::core::synth_tab::Bench),
-    /// Keep a theme's atom's patch as edited on the Synth tab, in the data
-    /// folder (`None`: forget what was kept, the built-in one again).
+    /// Keep a theme's atom's patch as edited on the Synth tab, as the
+    /// theme's instrument in the user's themes (`None`: delete the user's
+    /// file, the one under it again).
     KeepPatch {
         /// The theme.
         theme: &'static crate::theme::Theme,

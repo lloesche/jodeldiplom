@@ -10,9 +10,11 @@
 //! by their tables: [`jodel_synth::params`]) in the theme compared, and an
 //! edit is heard on the next play, the game's in that theme too: the
 //! patches live in the state's book ([`crate::core::patch_book`]), which
-//! the effects play every theme's from. A patch kept is written to the
-//! data folder ([`crate::store::patches`]) and loaded over the built-in
-//! one at the start; reverted, the built-in one comes back. The keyboard
+//! the effects play every theme's from. A patch kept is written as the
+//! theme's instrument in the user's themes in the data folder
+//! (`themes/<theme>/instruments/<atom>.txt`: [`crate::themes`]) and
+//! loaded over the built-in one at the start; set back as built, the
+//! user's file goes and the one under it comes back. The keyboard
 //! plays the selected atom's patch: two octaves on screen, and the
 //! computer's keys (`a` to `'` the white keys, `w e t y u o p` the black
 //! ones, `z` and `x` an octave down and up), each note held as long as
@@ -371,7 +373,8 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The atom's patch kept as it is now, written to the data folder.
+/// The atom's patch kept as it is now, written as the theme's instrument
+/// in the user's themes.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     let (theme, atom) = (state.bench_theme(), atom(state));
     match state.patches.keep(theme, atom) {
@@ -390,8 +393,8 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The atom's patch back to its built-in one, what was kept of it
-/// forgotten.
+/// The atom's patch back to as built, the user's file of it gone (what
+/// was kept of it forgotten).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
     let (theme, atom) = (state.bench_theme(), atom(state));
     let Some(kept) = state.patches.revert(theme, atom) else {

@@ -1,0 +1,40 @@
+# The announcer, bright and chirpy: a light, high voice, scooping up
+# quickly into each syllable and hopping to the next, a quick vibrato on
+# the long ones, a little echo. It calls on the same beats and notes as
+# ever (the conductor's): only its voice is the theme's.
+engine formant
+envelope attack = 0.015
+envelope decay = 0
+envelope sustain = 1
+envelope release = 0.06
+voice level = -5
+voice gate = 0.25
+voice brighten = 0
+voice mono = on
+voice slide = 0.025
+pitch from = -2.5
+pitch time = 0.035
+pitch curve = 1.5
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 7
+lfo pitch = 0.25
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0.15
+lfo fade = 0.1
+sends reverb = 0.25
+sends delay = 0.12
+sends chorus = 0.1
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+voice vowel = 0.5
+voice breath = 0.06
+voice size = 1
+voice soft = 0.15
+voice width = 2

@@ -1,0 +1,37 @@
+# Brass: two saws and phase distortion together, opened by the envelope.
+engine phase
+envelope attack = 0.03
+envelope decay = 0.4
+envelope sustain = 0.6
+envelope release = 0.25
+voice level = -18
+voice gate = 0.25
+voice brighten = 2.6
+voice mono = off
+pitch from = 0
+pitch time = 0
+pitch curve = 1
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5
+lfo pitch = 0
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0.25
+sends delay = 0
+sends chorus = 0
+spread detune = 6
+spread level = 1
+spread start = 0.006
+spread lfo phase = 0
+phase wave = saw
+phase every other = the same
+phase bend = 0.15
+phase sub = 0
+line 2 line = mix
+line 2 detune = 7

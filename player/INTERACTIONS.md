@@ -1346,8 +1346,8 @@ really found, as its workers tell it: never a progress they did not tell.
     (gui), `the_canvases_repaint_when_the_theme_changes` (gui),
     `every_themes_menus_are_legible` (`theme`)
   - `a_theme_saved_under_its_old_name_reads_as_it` (`config`)
-  - `a_patch_kept_under_its_theme_s_old_name_is_found_as_its`
-    (`store::patches`)
+  - `the_old_patches_move_to_their_themes_instruments`
+    (`store::rekey`)
   - `a_theme_changed_mid_song_is_the_next_frame_s`
   - `a_theme_s_dress_reaches_the_lyric_treatment` (fx_looks)
   - `a_scene_is_graded_by_the_theme_of_its_frame` (`gui::backdrop`)
@@ -1654,13 +1654,16 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_patch_set_anew_plays_from_then_on` (synth)
   - `every_parameter_reads_back_what_it_is_set_to` (synth)
   - `every_patch_is_within_its_parameters_ranges` (`theme`)
-- **Y4.** Keep writes the patch shown to the data folder, whole or not
-  at all, where the folder is while it moves; at the start the patches
-  kept are loaded over the built-in ones. Revert brings the built-in
-  patch back and forgets what was kept.
-  - `a_patch_reads_back_as_it_was_written` (`store::patches`)
+- **Y4.** Keep writes the patch shown as its theme's instrument in the
+  user's themes in the data folder, whole or not at all, where the folder
+  is while it moves; at the start the user's instruments are read over the
+  built-in themes' (`docs/themes.md`). As built deletes the user's file,
+  so the one under it is back.
+  - `an_instrument_reads_back_as_it_was_written` (`themes::instruments`)
   - `a_patch_reads_back_from_its_text` (synth)
-  - `patches_are_kept_and_found_while_the_data_folder_moves` (`store::patches`)
+  - `a_user_s_instrument_stands_over_the_one_under_it` (`themes::instruments`)
+  - `instruments_are_kept_and_found_while_the_data_folder_moves` (`themes::instruments`)
+  - `every_built_in_instrument_sounds_as_it_did` (`themes::instruments`)
   - `a_synth_slider_edits_the_patch_kept_then_reverted`
 - **Y5.** The keyboard plays the patch shown: a press holds the key under
   the pointer, sliding from key to key as it moves; a computer key holds

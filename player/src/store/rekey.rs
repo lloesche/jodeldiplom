@@ -47,7 +47,9 @@
 //!
 //! The user's own records still named by a song's path, the best scores
 //! and the beat grids fixed by hand, are taken over with the rest, by the
-//! same rules ([`own`]).
+//! same rules ([`own`]); so are the Synth tab's patches as kept before
+//! there were themes' folders, each to its theme's instruments in the
+//! user's themes ([`instruments`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -58,6 +60,7 @@ use std::time::Duration;
 use crate::store::cache;
 use crate::store::song::{self, Songs};
 
+mod instruments;
 mod own;
 
 /// The old layout's folders, in the data folder.
@@ -96,6 +99,7 @@ pub fn needed(data: &Path, settings: &Path) -> bool {
     data.join(PLAN).exists()
         || OLD.iter().any(|d| data.join(d).exists())
         || own::needed(data, settings)
+        || instruments::needed(data)
 }
 
 /// A step of the plan.
@@ -173,6 +177,7 @@ pub fn run(data: &Path, settings: &Path, songs: &Songs, progress: &mut dyn FnMut
         prune(&data.join(old));
     }
     prune(&settings.join(crate::store::grids::OLD));
+    prune(&data.join(instruments::OLD));
     if let Err(e) = fs::remove_file(&plan_file) {
         crate::trace::note(format_args!("rekey: {}: {e}", plan_file.display()));
     }
@@ -574,6 +579,9 @@ fn plan(
     progress(all, all);
     waiting |= own.waits;
     own.steps(waiting, &mut steps);
+    // The patches kept the old way: no song's, never waited for.
+    let themes = crate::store::dirs::Data(data.to_owned()).themes();
+    instruments::steps(data, &themes, &mut steps);
     if waiting {
         // The rest may be a song's not reached now: left where it is.
         return (steps, true);

@@ -15,22 +15,14 @@ Work agreed on but not started, roughly in the order it was raised.
   (no background, card, frame or label), glowing ones on black and added
   as light, and refused when its outline is box-like (straight runs
   along its edge, its box mostly filled).
-- **The Synth tab's layers:** the layers a tier or rung switches on are
-  shown over the sound, not edited there (they are the tier table's
-  rows); if they should be tried out on the tab too, a row's layers
-  become user data the way the patches are.
 
-- **A theme as one file** (the owner, 2026-11-27): rework theming so a
-  theme is a single file (YAML or similar) holding everything, loaded
-  from disk instead of compiled in: its assets, its sounds' patches (in
-  the Synth tab's patch text), its colours, fire, bulbs, coins, grade
-  and effects. Also instructions for the story's language model, so a
-  theme can have stories of its own, and its shaders' settings over
-  every story (Halloween's foggier, say).
-  Today the theme's sounds are already swapped by atom
-  (`Theme::sounds`) and the Synth tab's patch files are read over them,
-  but the built-in themes are Rust constants and the conductor's
-  patterns (when a sound lands, the arpeggios) are code.
+- **Themes as data, stages 2 to 4** (the owner, 2026-12-02): a theme is
+  a folder (built in and the user's over it), and its instruments are
+  data since stage 1. What is left is in `docs/themes.md`'s stages: the
+  moments as data played by the conductor (2), the sequencer on the
+  Synth tab (3, with the layers a tier or rung switches on shown and
+  tried out there), the rest of the theme as data (4: colours, grade,
+  effects, the story's instructions, assets, its own look settings).
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
   2026-12-02 from the text's blank lines; nothing reads them yet), for
   the story's scene cuts or the karaoke: the first reader must carry the

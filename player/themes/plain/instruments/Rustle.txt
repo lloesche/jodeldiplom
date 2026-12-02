@@ -1,0 +1,43 @@
+# The sheet unrolling: the paper's rustle, its band rising as the sheet
+# goes (over the unroll: its note's own glide) and wandering (the
+# crinkles in it), as loud as its front is fast; and the air under it.
+engine noise
+envelope attack = 0.001
+envelope decay = 1.1
+envelope sustain = 0
+envelope release = 0.05
+voice level = -6
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = -19
+pitch time = 0.5
+pitch curve = 1
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5
+lfo pitch = 0
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0.1
+sends delay = 0
+sends chorus = 0
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+noise source = white
+noise colour = 0.2
+filter type = band-pass
+filter cutoff = 261.62558
+filter res = 0.3
+filter key track = 1
+drift depth = 2
+drift rate = 30
+crush rate = 0
+crush bits = 0

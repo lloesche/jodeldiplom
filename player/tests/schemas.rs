@@ -97,6 +97,10 @@ fn the_layout_is_pinned() {
     text += &format!("{folder}/{}/<picture>.parts\n", song::SCENES);
     let seeds = jodeldiplom::work::scenes::SEEDS;
     text += &format!("{folder}/{}/{seeds}\n", song::SCENES);
+    let themes = jodeldiplom::store::dirs::THEMES;
+    text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::MANIFEST);
+    let instrument = jodeldiplom::themes::instruments::path(jodeldiplom::sfx::conductor::Atom::Pop);
+    text += &format!("{themes}/<theme>/{}\n", instrument.replace("Pop", "<atom>"));
     pinned(&cache::LAYOUT, "txt", cache::LAYOUT.wrap(&text).as_bytes());
 }
 
@@ -347,26 +351,29 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
     use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::store::patches::{from_text, to_text};
     use jodeldiplom::theme::CLASSIC;
+    use jodeldiplom::themes::instruments::{from_text, to_text};
     // The bubble's pop edited: a longer decay, more reverb, mono.
-    let mut pop = CLASSIC.patch(Atom::Pop);
+    let built = CLASSIC.patch(Atom::Pop);
+    let mut pop = built;
     pop.adsr.decay = 0.25;
     pop.reverb = 0.3;
     pop.mono = true;
-    let kept = pinned(
-        &cache::PATCH,
-        "txt",
-        to_text("classic", Atom::Pop, &pop).as_bytes(),
-    );
+    let kept = pinned(&cache::PATCH, "txt", to_text(&pop).as_bytes());
     let kept = String::from_utf8(kept).unwrap();
-    assert_eq!(from_text(&kept), Some((&CLASSIC, Atom::Pop, pop)));
+    assert_eq!(from_text(&kept, Some(built)), Some(pop));
+    // The user's work: every version's sample is still read (version 1's
+    // theme and atom read past), and so is a file without a header.
     for version in 1..=cache::PATCH.version {
         let text = std::fs::read_to_string(sample(&cache::PATCH, version, "txt")).unwrap();
-        assert!(from_text(&text).is_some(), "version {version}");
+        assert_eq!(
+            from_text(&text, Some(built)),
+            Some(pop),
+            "version {version}"
+        );
     }
     assert_eq!(
-        from_text(&headerless(kept.as_bytes())).map(|k| k.2),
+        from_text(&headerless(kept.as_bytes()), Some(built)),
         Some(pop)
     );
 }

@@ -191,8 +191,8 @@ pub struct App {
     mic: MicSession,
     /// Keeps the beat grids fixed by hand, where they are kept.
     grids: Option<crate::store::grids::GridStore>,
-    /// Keeps the Synth tab's patches, in the data folder.
-    patches: Option<crate::store::patches::PatchStore>,
+    /// Keeps the Synth tab's instruments, in the user's themes.
+    patches: Option<crate::themes::instruments::InstrumentStore>,
     /// Keeps the Shader tab's looks, in the data folder.
     looks: Option<crate::store::looks::LookStore>,
     /// When the last position event arrived, for [`App::heard`].
@@ -333,7 +333,7 @@ impl App {
         let grids = (options.songs.clone())
             .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
         let patches = (options.data.as_ref())
-            .map(|d| crate::store::patches::PatchStore::new(d.patches(), outbox.clone()));
+            .map(|d| crate::themes::instruments::InstrumentStore::new(d.themes(), outbox.clone()));
         let looks = (options.data.as_ref())
             .map(|d| crate::store::looks::LookStore::new(d.looks(), outbox.clone()));
         // The session: the browser where it was (when no folder was
@@ -464,8 +464,9 @@ impl App {
         // where the file is: [`crate::store::scores::load`]).
         if let Some(data) = &options.data {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
-            // The Synth tab's patches kept, over the built-in ones.
-            app.state.patches = crate::store::patches::load_all(&data.patches());
+            // The themes' instruments, the user's kept over the built-in ones.
+            let themes = crate::themes::Themes::over(data.themes());
+            app.state.patches = crate::themes::instruments::load(&themes);
             // The Shader tab's looks kept.
             app.state.shader.kept = crate::store::looks::load_all(&data.looks());
         }

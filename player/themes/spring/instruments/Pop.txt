@@ -1,0 +1,44 @@
+# A word's pop: a little bird's chirp, a sine whistling up into its note
+# with a quick trill in it.
+engine analog
+envelope attack = 0
+envelope decay = 0.11
+envelope sustain = 0
+envelope release = 0.05
+voice level = -8
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = -10
+pitch time = 0.05
+pitch curve = 1.4
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 28
+lfo pitch = 0.8
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0.12
+sends delay = 0
+sends chorus = 0
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+osc wave = sine
+osc 2 interval = 0
+osc 2 detune = 0
+osc 2 mix = 0
+osc 2 sync = off
+mix sub = 0
+mix noise = 0
+mix drive = 0
+filter type = low-pass
+filter cutoff = 12000
+filter res = 0
+filter key track = 0

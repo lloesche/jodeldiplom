@@ -1,12 +1,14 @@
-//! The game's sounds' patches as edited on the Synth tab and kept in the
-//! data folder ([`PatchBook`]): by a theme and an atom, each the theme's
-//! built-in one unless it is edited or kept. The tab edits, keeps and
-//! reverts them ([`crate::core::synth_tab`]), the store loads and writes
-//! what is kept ([`crate::store::patches`]), and the effects play every
-//! theme's as the book has them ([`crate::sfx`]: its revision says when
-//! one changed).
+//! The game's sounds' patches (the themes' instruments) as edited on the
+//! Synth tab and kept in the user's themes ([`PatchBook`]): by a theme and
+//! an atom, each what the theme's layers have under the user's file (as
+//! built) unless it is edited or kept. The tab edits, keeps and reverts
+//! them ([`crate::core::synth_tab`]), the themes' instruments load and
+//! write what is kept ([`crate::themes::instruments`]), and the effects
+//! play every theme's as the book has them ([`crate::sfx`]: its revision
+//! says when one changed).
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use jodel_synth::Patch;
 
@@ -48,10 +50,14 @@ struct Page {
     kept: Option<Patch>,
 }
 
-/// The patches edited or kept, by theme and atom.
+/// The patches edited or kept, by theme and atom, over what each is as
+/// built.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PatchBook {
     pages: Vec<Page>,
+    /// Every theme's atoms' patches as built (what the user's files stand
+    /// over), in the synth's bank's order ([`crate::sfx::conductor::id`]).
+    built: Arc<[Patch]>,
     /// Its revision: new at every change, never one another book had.
     revision: u64,
 }
@@ -63,20 +69,22 @@ fn next_revision() -> u64 {
 }
 
 impl Default for PatchBook {
-    /// None edited or kept.
+    /// None edited or kept, each the built-in theme's own.
     fn default() -> PatchBook {
-        PatchBook {
-            pages: Vec::new(),
-            revision: next_revision(),
-        }
+        PatchBook::of(crate::themes::instruments::all_built_in().to_vec(), [])
     }
 }
 
 impl PatchBook {
-    /// A book of patches kept (each a theme's atom's, as the data folder
-    /// has it).
-    pub fn of_kept(kept: impl IntoIterator<Item = (&'static Theme, Atom, Patch)>) -> PatchBook {
+    /// A book of the patches as `built` (every theme's atoms', in the
+    /// synth's bank's order) and those `kept` over them (each a theme's
+    /// atom's, as the user's themes have it).
+    pub fn of(
+        built: Vec<Patch>,
+        kept: impl IntoIterator<Item = (&'static Theme, Atom, Patch)>,
+    ) -> PatchBook {
         PatchBook {
+            built: built.into(),
             pages: (kept.into_iter())
                 .map(|(theme, atom, patch)| Page {
                     theme,
@@ -94,10 +102,16 @@ impl PatchBook {
         (self.pages.iter()).position(|p| p.theme == theme && p.atom == atom)
     }
 
-    /// `theme`'s `atom`'s patch: edited, kept, or built in.
+    /// `theme`'s `atom`'s patch as built: what its user's file stands over
+    /// (what "As built" goes back to).
+    pub fn built(&self, theme: &Theme, atom: Atom) -> Patch {
+        self.built[crate::sfx::conductor::id(theme.place(), atom).index()]
+    }
+
+    /// `theme`'s `atom`'s patch: edited, kept, or as built.
     pub fn patch(&self, theme: &Theme, atom: Atom) -> Patch {
         self.find(theme, atom)
-            .map_or_else(|| theme.patch(atom), |k| self.pages[k].patch)
+            .map_or_else(|| self.built(theme, atom), |k| self.pages[k].patch)
     }
 
     /// Where `theme`'s `atom`'s patch stands.
@@ -135,7 +149,7 @@ impl PatchBook {
         match self.find(theme, atom) {
             Some(k) if self.pages[k].patch == patch => return,
             Some(k) => self.pages[k].patch = patch,
-            None if patch == theme.patch(atom) => return,
+            None if patch == self.built(theme, atom) => return,
             None => self.pages.push(Page {
                 theme,
                 atom,
@@ -207,7 +221,7 @@ mod tests {
         assert!(book.is_empty());
         assert!(book.revision() > at);
         // Another book, at whatever revision, is never at this one's.
-        let other = PatchBook::of_kept([]);
+        let other = PatchBook::of(book.built.to_vec(), []);
         assert_ne!(other.revision(), book.revision());
         assert_ne!(PatchBook::default().revision(), book.revision());
     }

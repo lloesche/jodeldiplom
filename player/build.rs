@@ -1,5 +1,8 @@
-//! Two things for the player, `jodeldiplom`:
+//! Three things for the player, `jodeldiplom`:
 //!
+//! - Its built-in themes: every file in `themes/` (the folders a theme is
+//!   made of: `docs/themes.md`), embedded in `$OUT_DIR/themes.rs` with
+//!   `include_bytes!`, which the library includes.
 //! - Its fonts: Sarasa Fixed J, Noto Emoji, Atkinson Hyperlegible Next
 //!   (for lyrics), and Karaoke mode's Nunito, Fredoka and M PLUS Rounded
 //!   1c, from `fonts` (in the repository; or the folder
@@ -30,7 +33,50 @@ const FONTS: [(&str, &str); 6] = [
 
 fn main() {
     embed_fonts();
+    embed_themes();
     windows_icon();
+}
+
+/// The built-in themes' folders (`themes/<name>/…`, in the repository):
+/// `$OUT_DIR/themes.rs` embeds every file in them with `include_bytes!`
+/// as `FILES`, each by its path under `themes/` with forward slashes
+/// (`halloween/instruments/Pop.txt`), in that path's order; the library
+/// includes it (`jodeldiplom::themes`, the built-in layer).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "build output in cargo's OUT_DIR, which cargo owns and rewrites"
+)]
+fn embed_themes() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let dir = manifest.join("themes");
+    // A folder: cargo looks at every file under it.
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files = Vec::new();
+    walk(&dir, "", &mut files);
+    files.sort();
+    let entries: String = (files.iter())
+        .map(|(rel, path)| format!("    ({rel:?}, include_bytes!({:?})),\n", absolute(path)))
+        .collect();
+    let code = format!(
+        "/// The built-in themes' files (build.rs), by their paths under `themes/`.\n\
+         pub static FILES: &[(&str, &[u8])] = &[\n{entries}];\n"
+    );
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("themes.rs");
+    std::fs::write(out, code).expect("write themes.rs");
+}
+
+/// Every file under `dir`, each with its path under the walk's start
+/// (`prefix` the part walked so far, forward slashes).
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = format!("{prefix}{name}");
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => walk(&entry.path(), &format!("{rel}/"), out),
+            Ok(_) => out.push((rel, entry.path())),
+            Err(_) => {}
+        }
+    }
 }
 
 #[expect(

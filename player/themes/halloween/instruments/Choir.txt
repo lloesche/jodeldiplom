@@ -1,0 +1,36 @@
+# The choir: ghosts' "ooh", swooping up into the note, wobbling wide.
+engine formant
+envelope attack = 0.15
+envelope decay = 0.4
+envelope sustain = 0.85
+envelope release = 0.9
+voice level = -13
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = -3
+pitch time = 0.3
+pitch curve = 1.2
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 4.2
+lfo pitch = 0.3
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0.1
+lfo fade = 0.4
+sends reverb = 0.6
+sends delay = 0
+sends chorus = 0.6
+spread detune = 10
+spread level = 1
+spread start = 0.03
+spread lfo phase = 1
+voice vowel = 0.95
+voice breath = 0.45
+voice size = 1
+voice soft = 0.7
+voice width = 1

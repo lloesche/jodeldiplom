@@ -29,6 +29,8 @@ pub const NAME: &str = "Jodeldiplom";
 pub const DATA: &str = "Jodeldiplom Data";
 /// The settings file's name.
 pub const SETTINGS_FILE: &str = "config.toml";
+/// The user's themes' folder's name, in the data folder.
+pub const THEMES: &str = "themes";
 
 fn var(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
@@ -107,10 +109,11 @@ impl Data {
         self.0.join(crate::store::song::SONGS)
     }
 
-    /// The game's sounds' patches kept on the Synth tab
-    /// ([`crate::store::patches`]): the user's work.
-    pub fn patches(&self) -> PathBuf {
-        self.0.join("patches")
+    /// The user's themes, a folder each ([`crate::themes`]): the
+    /// instruments kept on the Synth tab, over the built-in themes' files.
+    /// The user's work.
+    pub fn themes(&self) -> PathBuf {
+        self.0.join(THEMES)
     }
 
     /// The looks kept on the Shader tab ([`crate::store::looks`]): the
@@ -124,11 +127,19 @@ impl Data {
     }
 
     /// The folders a crash may have left a file half written in (never
-    /// under a file's name, so never read): the models', the patches' and
-    /// looks', the songs' (the index), each song's folder and its scenes',
-    /// as they are now.
+    /// under a file's name, so never read): the models', the looks', each
+    /// user's theme's and its instruments', the songs' (the index), each
+    /// song's folder and its scenes', as they are now.
     pub fn swept(&self) -> Vec<PathBuf> {
-        let mut dirs = vec![self.models(), self.patches(), self.looks(), self.songs()];
+        let mut dirs = vec![self.models(), self.looks(), self.songs()];
+        let themes = std::fs::read_dir(self.themes())
+            .into_iter()
+            .flatten()
+            .flatten();
+        for theme in themes.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+            dirs.push(theme.path().join(crate::themes::INSTRUMENTS));
+            dirs.push(theme.path());
+        }
         for song in crate::store::song::folders(&self.songs()) {
             dirs.push(song.join(crate::store::song::SCENES));
             dirs.push(song);

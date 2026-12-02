@@ -1,0 +1,35 @@
+# Its body: the same string's round middle, ringing on a little.
+engine string
+envelope attack = 0
+envelope decay = 0.5
+envelope sustain = 0
+envelope release = 0.05
+voice level = -6
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = 0
+pitch time = 0
+pitch curve = 1
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5
+lfo pitch = 0
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0.14
+sends delay = 0
+sends chorus = 0
+spread detune = 6
+spread level = 1
+spread start = 0.012
+spread lfo phase = 0
+string decay = 0.45
+string brightness = 0.42
+string position = 0.4
+string stiffness = 0.05

@@ -17,7 +17,7 @@
 //! | [`SHINE`] | the original singer's phrases measured, the shine's yardstick (`<song>/shine.txt`) |
 //! | [`LOUDNESS`] | a song's loudness as the karaoke plays it (`<song>/loudness.txt`) |
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
-//! | [`PATCH`] | a game sound's patch kept on the Synth tab (`patches/*.txt`) |
+//! | [`PATCH`] | a theme's instrument kept on the Synth tab (`themes/<theme>/instruments/<atom>.txt`) |
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.txt`) |
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
@@ -105,7 +105,10 @@ pub struct Schema {
 /// `info.txt` (its tags, for a person browsing: nothing to take over).
 /// Version 4 adds each song's `grid.txt`, its beat grid fixed by hand,
 /// kept beside the settings before (`grids/`, taken over at the start).
-pub const LAYOUT: Schema = Schema::cache("layout", 4);
+/// Version 5 adds the user's themes (`themes/<theme>/`, their instruments
+/// in `instruments/`: [`crate::themes`]), the Synth tab's patches kept in
+/// `patches/<theme>-<atom>.txt` before (taken over at the start).
+pub const LAYOUT: Schema = Schema::cache("layout", 5);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its
@@ -178,10 +181,11 @@ pub const LOUDNESS: Schema = Schema::cache("loudness", 1);
 /// The singer's delays measured and nudged ([`crate::store::delays`]).
 pub const DELAYS: Schema = Schema::user("delays", 2);
 
-/// A game sound's patch as kept on the Synth tab ([`crate::store::patches`]):
-/// its theme and atom, its engine, then each parameter that applies by
-/// its name.
-pub const PATCH: Schema = Schema::user("patch", 1);
+/// A theme's instrument as kept on the Synth tab, in the user's theme
+/// ([`crate::themes::instruments`]): its engine, then each parameter that
+/// applies by its name. Version 1 (`patches/<theme>-<atom>.txt`, before
+/// there were themes' folders) named its theme and atom first.
+pub const PATCH: Schema = Schema::user("patch", 2);
 
 /// A song's story planned for the karaoke ([`crate::work::story`]): what
 /// made it and what it was asked (compared when it is read), then the

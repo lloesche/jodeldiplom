@@ -1,0 +1,39 @@
+# The register's lever: an ice cube dropped into a glass, a hard, high
+# clink of glass (its two clacks two cubes).
+engine modal
+envelope attack = 0
+envelope decay = 0.25
+envelope sustain = 0
+envelope release = 0.05
+voice level = -14
+voice gate = 0.25
+voice brighten = 0
+voice mono = off
+pitch from = 0
+pitch time = 0
+pitch curve = 1
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5
+lfo pitch = 0
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0
+lfo fade = 0
+sends reverb = 0.2
+sends delay = 0
+sends chorus = 0
+spread detune = 40
+spread level = 2
+spread start = 0.02
+spread lfo phase = 0
+body body = 0.6
+body decay = 0.42
+body brightness = 0.65
+body split = 0.3
+strike position = 0.12
+strike hardness = 1
+strike noise = 0.1

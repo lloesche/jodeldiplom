@@ -1,0 +1,45 @@
+# A sad trombone's "waaah": sliding down two semitones into its note,
+# its mute opening and closing ("wah-wah") and a wide, drooping vibrato
+# coming in as it is held; kind.
+engine analog
+envelope attack = 0.04
+envelope decay = 0.2
+envelope sustain = 0.55
+envelope release = 0.3
+voice level = -13
+voice gate = 0.25
+voice brighten = 2.4
+voice mono = off
+pitch from = 2
+pitch time = 0.4
+pitch curve = 0.8
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 5.5
+lfo pitch = 0.3
+lfo bright = 0.8
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0.08
+lfo fade = 0.2
+sends reverb = 0.2
+sends delay = 0
+sends chorus = 0
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+osc wave = saw
+osc 2 interval = 0
+osc 2 detune = 9
+osc 2 mix = 0.5
+osc 2 sync = off
+mix sub = 0
+mix noise = 0
+mix drive = 0.2
+filter type = low-pass
+filter cutoff = 500
+filter res = 0.15
+filter key track = 0.5

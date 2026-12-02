@@ -24,12 +24,14 @@
 //!   back to the app.
 //! - [`store`]: what is kept on disk between runs, and the schema of each
 //!   kind of file: the two folders and a move between them, the session,
-//!   the user's own records (the grids, the delays, the scores, the takes,
-//!   the patches) and the stems kept.
+//!   the user's own records (the grids, the delays, the scores, the takes)
+//!   and the stems kept.
 //! - [`config`], [`cli`], [`setup`], [`diag`]: the settings file, the
 //!   command line, the self-check (and the setup when it fails), and
 //!   `--diag`.
-//! - [`tiers`], [`theme`]: the game's tiers, and the themes over them.
+//! - [`tiers`], [`theme`], [`themes`]: the game's tiers, the themes over
+//!   them, and the themes' data (a folder a theme, built in and the
+//!   user's over it: its instruments).
 //! - [`single`], [`icon`], [`calendar`], [`trace`]: one player at a time,
 //!   its icon, the day, a timing trace.
 //! - [`gui`]: the iced window; every screen in iced's widgets, the lanes
@@ -56,6 +58,7 @@ pub mod spectrum;
 pub mod store;
 pub mod sync;
 pub mod theme;
+pub mod themes;
 pub mod tiers;
 pub mod trace;
 pub mod view;

@@ -61,7 +61,7 @@ use crate::gui::backdrop::theme_shader::Shader;
 use crate::gui::fx::{Fx, Use};
 use crate::gui::particles::Dress;
 use crate::gui::stage::palette::Rgb;
-use crate::sfx::conductor::{self, Atom};
+use crate::sfx::conductor::Atom;
 use crate::tiers::Tier;
 
 pub use classic::CLASSIC;
@@ -495,11 +495,9 @@ impl Theme {
             .unwrap_or(crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0))
     }
 
-    /// `atom`'s patch.
+    /// `atom`'s patch: its built-in instrument ([`crate::themes`]).
     pub fn patch(&self, atom: Atom) -> Patch {
-        (self.sounds.iter())
-            .find(|(a, _)| *a == atom)
-            .map_or_else(|| conductor::patch(atom), |&(_, p)| p)
+        crate::themes::instruments::built_in(self, atom)
     }
 
     /// Whether it holds `fx` throughout.
@@ -574,6 +572,7 @@ impl Default for &'static Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sfx::conductor;
 
     /// Every theme named apart (its names before too, and each read as
     /// it), every patch it overrides an atom's once, every effect it holds

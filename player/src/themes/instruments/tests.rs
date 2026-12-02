@@ -1,0 +1,211 @@
+use super::*;
+use crate::theme::{Theme, CLASSIC, HALLOWEEN, THEMES};
+
+/// The rate the instruments are rendered at.
+const RATE: u32 = 48_000;
+
+/// `patch` played in a synth of its own, as the game's bank holds it
+/// (every theme's atoms, each as `patch` has it, [`conductor::bank`]): an
+/// A held half a second, then rung out to 2 s; both sides, every sample.
+fn rendered(patch: impl Fn(&'static Theme, Atom) -> Patch, theme: &Theme, atom: Atom) -> Vec<f32> {
+    let mut synth = jodel_synth::Synth::new(RATE, conductor::bank(patch), 8);
+    let note = jodel_synth::NoteOn {
+        note: 69.0,
+        velocity: 0.8,
+        seed: 7,
+        pan: 0.0,
+        shape: 0.0,
+        glide: None,
+        line: 0,
+    };
+    let id = conductor::id(theme.place(), atom);
+    assert!(synth.note(0, id, note, Some(u64::from(RATE) / 2)));
+    let mut out = vec![0.0; 2 * 2 * RATE as usize];
+    synth.render_to(&mut out);
+    out
+}
+
+/// A fingerprint of every sample of `theme`'s instruments as `patch` has
+/// them, rendered ([`rendered`]): FNV-1a over their bits.
+fn fingerprint(patch: impl Fn(&'static Theme, Atom) -> Patch + Copy, theme: &Theme) -> u64 {
+    let bytes: Vec<u8> = (Atom::ALL.into_iter())
+        .flat_map(|atom| rendered(patch, theme, atom))
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    jodel_dsp::fnv1a(&bytes)
+}
+
+/// What the code had before the themes were folders: an atom's patch in a
+/// theme (its own, else the palette's).
+fn coded(theme: &'static Theme, atom: Atom) -> Patch {
+    (theme.sounds.iter())
+        .find(|(a, _)| *a == atom)
+        .map_or_else(|| conductor::patch(atom), |&(_, p)| p)
+}
+
+/// The values of `theme`'s instruments: FNV-1a of each as Rust writes it
+/// out (every field, every float exactly), the same on every system.
+fn values(theme: &Theme) -> u64 {
+    let text: String = Atom::ALL
+        .map(|a| format!("{:?}\n", theme.patch(a)))
+        .concat();
+    jodel_dsp::fnv1a(text.as_bytes())
+}
+
+/// Every built-in instrument, read from the embedded folders, is the
+/// patch the code had, and sounds as it did, sample for sample.
+#[test]
+fn every_built_in_instrument_sounds_as_it_did() {
+    for theme in THEMES {
+        for atom in Atom::ALL {
+            assert_eq!(
+                theme.patch(atom),
+                coded(theme, atom),
+                "{} {atom:?}",
+                theme.name
+            );
+            let (now, was) = (
+                rendered(|t, a| t.patch(a), theme, atom),
+                rendered(coded, theme, atom),
+            );
+            assert!(
+                now.iter().any(|s| *s != 0.0),
+                "{} {atom:?}: silent",
+                theme.name
+            );
+            assert!(
+                now.iter()
+                    .zip(&was)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{} {atom:?}",
+                theme.name
+            );
+        }
+        let (_, was_values, was_sound) = *(AS_CODED.iter())
+            .find(|(name, ..)| *name == theme.name)
+            .unwrap();
+        assert_eq!(values(theme), was_values, "{}", theme.name);
+        // The maths library's sines and powers differ a bit between
+        // systems: the samples are pinned where they were rendered.
+        if cfg!(all(windows, target_env = "gnu", target_arch = "x86_64")) {
+            let sound = fingerprint(|t, a| t.patch(a), theme);
+            assert_eq!(sound, was_sound, "{}", theme.name);
+        }
+    }
+}
+
+/// Every theme's instruments as they were when they were Rust constants
+/// (2026-12-02): the fingerprints of their values ([`values`]) and of
+/// their renders, every sample ([`fingerprint`], rendered on Windows,
+/// x86-64, GNU). A change to a built-in instrument changes these (and one
+/// to how the synth renders, the second).
+const AS_CODED: [(&str, u64, u64); 6] = [
+    ("classic", 0x3206_d62c_2e4e_e3d8, 0x91e1_8154_5e33_1f4e),
+    ("halloween", 0x79e5_698a_04a3_4eba, 0x405a_f564_e5d9_0d03),
+    ("winter", 0xa08c_7fdf_b67d_3b0a, 0x59ef_dca6_da4c_e923),
+    ("spring", 0xde36_a61c_ec0f_204e, 0xf077_0acd_fac9_c15b),
+    ("summer", 0x82a0_3880_9481_45fb, 0xdc9b_a0d5_0e37_d1a8),
+    ("fall", 0xf5c3_b89b_f0eb_d90f, 0x3dfb_53c4_b81c_99ad),
+];
+
+/// A user's file stands over the built-in instrument and is kept; one
+/// naming only its level is the one under it a little louder; one that
+/// does not read is as if it were not there; removed, as built again. A
+/// user's file of Plain's (every built-in theme's base) is under each
+/// theme that has no instrument of its own for the atom.
+#[test]
+fn a_user_s_instrument_stands_over_the_one_under_it() {
+    let dir = jodel_testkit::TempDir::new("instruments");
+    let themes = Themes::over(dir.join("themes"));
+    let built = HALLOWEEN.patch(Atom::Chime);
+    assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(built));
+    let mut louder = built;
+    louder.level += 4.0;
+    save(&themes, "halloween", Atom::Chime, Some(&louder)).unwrap();
+    assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(louder));
+    assert_eq!(beneath(&themes, "halloween", Atom::Chime), Some(built));
+    let book = load(&themes);
+    assert_eq!(book.kept(&HALLOWEEN, Atom::Chime), Some(louder));
+    assert_eq!(book.built(&HALLOWEEN, Atom::Chime), built);
+    assert_eq!(book.kept(&CLASSIC, Atom::Chime), None);
+    // Its level alone.
+    let file = themes.user_file("halloween", &path(Atom::Chime)).unwrap();
+    let level = format!("engine fm\nvoice level = {}\n", louder.level);
+    durable::write_atomic(&file, level.as_bytes()).unwrap();
+    assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(louder));
+    durable::write_atomic(&file, b"not an instrument").unwrap();
+    assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(built));
+    assert_eq!(load(&themes).kept(&HALLOWEEN, Atom::Chime), None);
+    save(&themes, "halloween", Atom::Chime, None).unwrap();
+    assert!(!file.exists());
+    let book = load(&themes);
+    assert!(book.is_empty());
+    assert_eq!(book.patch(&HALLOWEEN, Atom::Chime), built);
+    // Plain's, under Classic and under Halloween's own.
+    let mut nib = CLASSIC.patch(Atom::Nib);
+    nib.level -= 6.0;
+    save(&themes, "plain", Atom::Nib, Some(&nib)).unwrap();
+    let book = load(&themes);
+    assert_eq!(book.patch(&CLASSIC, Atom::Nib), nib);
+    assert_eq!(book.built(&HALLOWEEN, Atom::Nib), nib);
+    assert_eq!(book.kept(&CLASSIC, Atom::Nib), None);
+    save(&themes, "plain", Atom::Pop, Some(&nib)).unwrap();
+    assert_eq!(
+        load(&themes).patch(&HALLOWEEN, Atom::Pop),
+        HALLOWEEN.patch(Atom::Pop)
+    );
+}
+
+/// Kept instruments are found again while the data folder moves (where
+/// they still are until they come over); new ones go where the folder
+/// goes, and forgotten ones are gone from both places.
+#[test]
+fn instruments_are_kept_and_found_while_the_data_folder_moves() {
+    let dir = jodel_testkit::TempDir::new("instruments-moving");
+    let (old, new) = (dir.join("old/themes"), dir.join("new/themes"));
+    let mut pop = CLASSIC.patch(Atom::Pop);
+    pop.level += 3.0;
+    let mut chime = HALLOWEEN.patch(Atom::Chime);
+    chime.reverb = 0.9;
+    save(&Themes::over(&old), "classic", Atom::Pop, Some(&pop)).unwrap();
+    save(&Themes::over(&old), "halloween", Atom::Chime, Some(&chime)).unwrap();
+    let found = |at: &std::path::Path| {
+        let book = load(&Themes::over(at));
+        (
+            book.kept(&CLASSIC, Atom::Pop),
+            book.kept(&HALLOWEEN, Atom::Chime),
+        )
+    };
+    assert_eq!(found(&old), (Some(pop), Some(chime)));
+    let settings = dir.join("settings");
+    crate::store::mover::begin(&settings, &[(dir.join("old"), dir.join("new"))]).unwrap();
+    assert_eq!(found(&old), (Some(pop), Some(chime)));
+    crate::store::mover::finish(&settings);
+    assert_eq!(found(&new), (Some(pop), Some(chime)));
+    save(&Themes::over(&old), "classic", Atom::Pop, None).unwrap();
+    assert_eq!(found(&new), (None, Some(chime)));
+    assert_eq!(found(&old), (None, Some(chime)));
+}
+
+/// An instrument reads back as it was written, over what it stands on;
+/// its theme and atom (version 1's) and what it is (`#` lines) read past;
+/// a later version is not read.
+#[test]
+fn an_instrument_reads_back_as_it_was_written() {
+    let built = CLASSIC.patch(Atom::Glint);
+    let mut glint = built;
+    glint.adsr.decay = 0.4;
+    glint.mono = true;
+    glint.slide = 0.05;
+    let text = to_text(&glint);
+    assert_eq!(from_text(&text, Some(built)), Some(glint));
+    let said = text.replacen(
+        "\nengine",
+        "\n# A glint.\ntheme classic\natom Glint\nengine",
+        1,
+    );
+    assert_eq!(from_text(&said, Some(built)), Some(glint));
+    let later = text.replace("patch 2 by", "patch 9 by");
+    assert_eq!(from_text(&later, Some(built)), None);
+    assert_eq!(from_text("engine kazoo\n", None), None);
+}

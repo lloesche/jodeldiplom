@@ -1,0 +1,41 @@
+# The announcer as a beach radio's host: relaxed and warm, a little
+# breathy, sliding lazily into each syllable and from one to the next, a
+# slow sway on the long ones, the station's slapback round it. It calls
+# on the same beats and notes as ever (the conductor's): only its voice
+# is the theme's.
+engine formant
+envelope attack = 0.015
+envelope decay = 0
+envelope sustain = 1
+envelope release = 0.06
+voice level = -4
+voice gate = 0.25
+voice brighten = 0
+voice mono = on
+voice slide = 0.07
+pitch from = -2
+pitch time = 0.09
+pitch curve = 1.2
+shape from = 0
+shape time = 0
+shape curve = 1
+lfo synced = off
+lfo rate = 4.5
+lfo pitch = 0.18
+lfo bright = 0
+lfo amp = 0
+lfo shape = 0
+lfo delay = 0.25
+lfo fade = 0.2
+sends reverb = 0.18
+sends delay = 0.25
+sends chorus = 0.2
+spread detune = 0
+spread level = 0
+spread start = 0
+spread lfo phase = 0
+voice vowel = 0.5
+voice breath = 0.22
+voice size = 0.5
+voice soft = 0.55
+voice width = 2.8
