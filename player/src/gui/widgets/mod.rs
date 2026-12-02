@@ -7,7 +7,8 @@
 //! and the list under it, key hints, links, a text
 //! field; keeping what the keys are on in view; an area that takes the
 //! pointer over what something else draws; an envelope's curve, a
-//! piano keyboard and a waveform with its beats. A screen that needs one
+//! piano keyboard and a waveform with its beats; a moment's sequencer (its
+//! steps and its piano roll). A screen that needs one
 //! that is not here adds it here, made generically, and never makes its
 //! own.
 
@@ -30,6 +31,7 @@ pub mod pressed;
 pub mod progress;
 pub mod reveal;
 pub mod rows;
+pub mod sequencer;
 pub mod spectrum;
 pub mod switch;
 pub mod tabs;
