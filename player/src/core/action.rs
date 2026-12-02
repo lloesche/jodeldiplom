@@ -639,7 +639,7 @@ pub enum Effect {
     /// Keep a theme's atom's patch as edited on the Synth tab, as the
     /// theme's instrument in the user's themes (`None`: delete the user's
     /// file, the one under it again).
-    KeepPatch {
+    KeepInstrument {
         /// The theme.
         theme: &'static crate::theme::Theme,
         /// The atom.

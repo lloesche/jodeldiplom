@@ -78,8 +78,8 @@ impl App {
                     engine.bench(&self.state, ask);
                 }
             }
-            Effect::KeepPatch { theme, atom, patch } => {
-                if let Some(store) = &self.patches {
+            Effect::KeepInstrument { theme, atom, patch } => {
+                if let Some(store) = &self.instruments {
                     store.keep(theme, atom, patch);
                 }
             }

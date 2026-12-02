@@ -18,8 +18,9 @@ themes/<name>/
   assets/           (stage 4) pictures, textures, fonts
 ```
 
-`theme.toml` is TOML; today the player reads its `name = "…"` and
-`base = "…"` lines and lets everything else be.
+`theme.toml` is TOML (read with the `toml` crate): today the player reads its
+`name` and `base` and lets every other key be. One that does not parse is
+noted in the trace and has no base.
 
 ## Names
 
@@ -48,12 +49,13 @@ time (`player/src/themes.rs`, the one way theme data is read):
    base's base, up the chain. A base named twice (a circle) ends the chain.
 
 Every built-in theme is based on `plain`, the game as made: Plain holds
-every instrument, the others only those they change (Classic none). An
+every instrument (each file a whole patch), the others only those they
+change (Classic none: it is Plain under its own name). An
 empty folder with a `theme.toml` (`name = "mine"`, `base = "fall"`) is a
 valid new theme: it is Fall until it has files of its own.
 
-An instrument is read from the bottom of its layers up, each file over
-the one under it: a parameter a file leaves out is the one under it, so a
+A file is read over the instrument beneath it, from the bottom of its
+layers up: a parameter a file leaves out is the one under it, so a
 user's file that names only its level is the built-in sound a little
 louder. A file that does not read is as if it were not there.
 

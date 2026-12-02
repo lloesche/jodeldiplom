@@ -192,7 +192,7 @@ pub struct App {
     /// Keeps the beat grids fixed by hand, where they are kept.
     grids: Option<crate::store::grids::GridStore>,
     /// Keeps the Synth tab's instruments, in the user's themes.
-    patches: Option<crate::themes::instruments::InstrumentStore>,
+    instruments: Option<crate::themes::instruments::InstrumentStore>,
     /// Keeps the Shader tab's looks, in the data folder.
     looks: Option<crate::store::looks::LookStore>,
     /// When the last position event arrived, for [`App::heard`].
@@ -332,7 +332,7 @@ impl App {
 
         let grids = (options.songs.clone())
             .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
-        let patches = (options.data.as_ref())
+        let instruments = (options.data.as_ref())
             .map(|d| crate::themes::instruments::InstrumentStore::new(d.themes(), outbox.clone()));
         let looks = (options.data.as_ref())
             .map(|d| crate::store::looks::LookStore::new(d.looks(), outbox.clone()));
@@ -426,7 +426,7 @@ impl App {
             rhythm,
             lyrics,
             grids,
-            patches,
+            instruments,
             looks,
             position_at: options.clock.now(),
             separator: options.separator,

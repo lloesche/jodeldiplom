@@ -53,6 +53,7 @@ fn embed_themes() {
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files = Vec::new();
     walk(&dir, "", &mut files);
+    assert!(!files.is_empty(), "no built-in themes in {}", dir.display());
     files.sort();
     let entries: String = (files.iter())
         .map(|(rel, path)| format!("    ({rel:?}, include_bytes!({:?})),\n", absolute(path)))
@@ -66,15 +67,24 @@ fn embed_themes() {
 }
 
 /// Every file under `dir`, each with its path under the walk's start
-/// (`prefix` the part walked so far, forward slashes).
+/// (`prefix` the part walked so far, forward slashes); hidden ones (`.`
+/// first) left out. A folder that cannot be read fails the build.
 fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    let entries = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("the built-in themes: {}: {e}", dir.display()));
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|e| panic!("the built-in themes: {}: {e}", dir.display()));
         let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
         let rel = format!("{prefix}{name}");
-        match entry.file_type() {
-            Ok(t) if t.is_dir() => walk(&entry.path(), &format!("{rel}/"), out),
-            Ok(_) => out.push((rel, entry.path())),
-            Err(_) => {}
+        let kind = entry.file_type();
+        let kind = kind.unwrap_or_else(|e| panic!("the built-in themes: {rel}: {e}"));
+        if kind.is_dir() {
+            walk(&entry.path(), &format!("{rel}/"), out);
+        } else {
+            out.push((rel, entry.path()));
         }
     }
 }

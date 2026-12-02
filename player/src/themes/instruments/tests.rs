@@ -87,6 +87,31 @@ const AS_CODED: [(&str, u64, u64); 6] = [
     ("fall", 0xf5c3_b89b_f0eb_d90f, 0x3dfb_53c4_b81c_99ad),
 ];
 
+/// `theme`'s instrument for `atom` as it stands: the user's file over
+/// what is beneath it.
+fn resolve(themes: &Themes, theme: &str, atom: Atom) -> Option<Patch> {
+    let (under, own) = split(themes, theme, atom);
+    own.or(under)
+}
+
+/// Every built-in file is a whole patch: read over its engine's defaults
+/// it is what it is read over the instrument beneath it.
+#[test]
+fn every_built_in_file_is_a_whole_patch() {
+    let themes = Themes::built_in();
+    for theme in THEMES.iter().map(|t| t.name).chain([super::super::PLAIN]) {
+        for atom in Atom::ALL {
+            let layers = themes.layers(theme, &path(atom));
+            let Some((top, rest)) = layers.split_first().filter(|(t, _)| t.theme == theme) else {
+                continue;
+            };
+            let alone = read(top, None);
+            assert!(alone.is_some(), "{theme} {atom:?}");
+            assert_eq!(alone, read(top, fold(rest.iter())), "{theme} {atom:?}");
+        }
+    }
+}
+
 /// A user's file stands over the built-in instrument and is kept; one
 /// naming only its level is the one under it a little louder; one that
 /// does not read is as if it were not there; removed, as built again. A
@@ -102,10 +127,10 @@ fn a_user_s_instrument_stands_over_the_one_under_it() {
     louder.level += 4.0;
     save(&themes, "halloween", Atom::Chime, Some(&louder)).unwrap();
     assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(louder));
-    assert_eq!(beneath(&themes, "halloween", Atom::Chime), Some(built));
+    assert_eq!(split(&themes, "halloween", Atom::Chime).0, Some(built));
     let book = load(&themes);
     assert_eq!(book.kept(&HALLOWEEN, Atom::Chime), Some(louder));
-    assert_eq!(book.built(&HALLOWEEN, Atom::Chime), built);
+    assert_eq!(book.under(&HALLOWEEN, Atom::Chime), built);
     assert_eq!(book.kept(&CLASSIC, Atom::Chime), None);
     // Its level alone.
     let file = themes.user_file("halloween", &path(Atom::Chime)).unwrap();
@@ -126,7 +151,7 @@ fn a_user_s_instrument_stands_over_the_one_under_it() {
     save(&themes, "plain", Atom::Nib, Some(&nib)).unwrap();
     let book = load(&themes);
     assert_eq!(book.patch(&CLASSIC, Atom::Nib), nib);
-    assert_eq!(book.built(&HALLOWEEN, Atom::Nib), nib);
+    assert_eq!(book.under(&HALLOWEEN, Atom::Nib), nib);
     assert_eq!(book.kept(&CLASSIC, Atom::Nib), None);
     save(&themes, "plain", Atom::Pop, Some(&nib)).unwrap();
     assert_eq!(
@@ -183,7 +208,8 @@ fn an_instrument_reads_back_as_it_was_written() {
         "\n# A glint.\ntheme classic\natom Glint\nengine",
         1,
     );
-    assert_eq!(from_text(&said, Some(built)), Some(glint));
+    let v1 = said.replace("patch 2 by", "patch 1 by");
+    assert_eq!(from_text(&v1, Some(built)), Some(glint));
     let later = text.replace("patch 2 by", "patch 9 by");
     assert_eq!(from_text(&later, Some(built)), None);
     assert_eq!(from_text("engine kazoo\n", None), None);

@@ -379,7 +379,7 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     let (theme, atom) = (state.bench_theme(), atom(state));
     match state.patches.keep(theme, atom) {
         Ok(patch) => {
-            fx.push(Effect::KeepPatch {
+            fx.push(Effect::KeepInstrument {
                 theme,
                 atom,
                 patch: Some(patch),
@@ -401,7 +401,7 @@ fn revert(state: &mut State, fx: &mut Vec<Effect>) {
         return;
     };
     if kept {
-        fx.push(Effect::KeepPatch {
+        fx.push(Effect::KeepInstrument {
             theme,
             atom,
             patch: None,

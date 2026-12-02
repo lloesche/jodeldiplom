@@ -197,7 +197,7 @@ impl Synth {
 /// `atom`'s patch in `theme` as the tab shows it.
 fn patch(state: &State, theme: &Theme, atom: Atom) -> PatchView {
     let p = state.patches.patch(theme, atom);
-    let built = state.patches.built(theme, atom);
+    let built = state.patches.under(theme, atom);
     let same_engine = built.engine.engine() == p.engine.engine();
     let knobs = (p.knobs().filter(|n| n.applies))
         .map(|knob| {

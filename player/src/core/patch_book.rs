@@ -50,14 +50,14 @@ struct Page {
     kept: Option<Patch>,
 }
 
-/// The patches edited or kept, by theme and atom, over what each is as
-/// built.
+/// The patches edited or kept, by theme and atom, over what each is
+/// beneath the user's file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PatchBook {
     pages: Vec<Page>,
-    /// Every theme's atoms' patches as built (what the user's files stand
-    /// over), in the synth's bank's order ([`crate::sfx::conductor::id`]).
-    built: Arc<[Patch]>,
+    /// Every theme's atoms' patches beneath the user's files (their themes'
+    /// layers without them: "As built"), in the synth's bank's order ([`crate::sfx::conductor::id`]).
+    under: Arc<[Patch]>,
     /// Its revision: new at every change, never one another book had.
     revision: u64,
 }
@@ -76,15 +76,15 @@ impl Default for PatchBook {
 }
 
 impl PatchBook {
-    /// A book of the patches as `built` (every theme's atoms', in the
+    /// A book of the patches `under` the user's files (every theme's atoms', in the
     /// synth's bank's order) and those `kept` over them (each a theme's
     /// atom's, as the user's themes have it).
     pub fn of(
-        built: Vec<Patch>,
+        under: Vec<Patch>,
         kept: impl IntoIterator<Item = (&'static Theme, Atom, Patch)>,
     ) -> PatchBook {
         PatchBook {
-            built: built.into(),
+            under: under.into(),
             pages: (kept.into_iter())
                 .map(|(theme, atom, patch)| Page {
                     theme,
@@ -102,16 +102,16 @@ impl PatchBook {
         (self.pages.iter()).position(|p| p.theme == theme && p.atom == atom)
     }
 
-    /// `theme`'s `atom`'s patch as built: what its user's file stands over
-    /// (what "As built" goes back to).
-    pub fn built(&self, theme: &Theme, atom: Atom) -> Patch {
-        self.built[crate::sfx::conductor::id(theme.place(), atom).index()]
+    /// `theme`'s `atom`'s patch beneath the user's file (the built-in one,
+    /// or a base's user file over it): what "As built" goes back to.
+    pub fn under(&self, theme: &Theme, atom: Atom) -> Patch {
+        self.under[crate::sfx::conductor::id(theme.place(), atom).index()]
     }
 
     /// `theme`'s `atom`'s patch: edited, kept, or as built.
     pub fn patch(&self, theme: &Theme, atom: Atom) -> Patch {
         self.find(theme, atom)
-            .map_or_else(|| self.built(theme, atom), |k| self.pages[k].patch)
+            .map_or_else(|| self.under(theme, atom), |k| self.pages[k].patch)
     }
 
     /// Where `theme`'s `atom`'s patch stands.
@@ -149,7 +149,7 @@ impl PatchBook {
         match self.find(theme, atom) {
             Some(k) if self.pages[k].patch == patch => return,
             Some(k) => self.pages[k].patch = patch,
-            None if patch == self.built(theme, atom) => return,
+            None if patch == self.under(theme, atom) => return,
             None => self.pages.push(Page {
                 theme,
                 atom,
@@ -221,7 +221,7 @@ mod tests {
         assert!(book.is_empty());
         assert!(book.revision() > at);
         // Another book, at whatever revision, is never at this one's.
-        let other = PatchBook::of(book.built.to_vec(), []);
+        let other = PatchBook::of(book.under.to_vec(), []);
         assert_ne!(other.revision(), book.revision());
         assert_ne!(PatchBook::default().revision(), book.revision());
     }

@@ -15,18 +15,18 @@
 //! The patch as text ([`Patch::to_text`]: `engine` its engine, then each
 //! parameter of the patch that applies, its own then its engine's, in
 //! their tables' order, as `KEY = VALUE`). The built-in themes' files
-//! have no header (lines starting `#` say what the sound is); version 1,
-//! the patches kept before there were themes' folders, had a line naming
-//! the theme and one naming the atom after the header (read past: where a
-//! file is says whose it is).
+//! have no header (lines starting `#` say what the sound is), and each is
+//! a whole patch. Version 1, the patches kept before there were themes'
+//! folders, had a line naming the theme and one naming the atom after the
+//! header (read past: where a file is says whose it is).
 //!
-//! An instrument is read through its theme's layers
-//! ([`super::Themes::layers`]) from the bottom up, each file over the one
-//! under it ([`Patch::from_text`]: a parameter it leaves out, or one this
-//! player does not know, is the one's under it; the bottom one over its
-//! engine's defaults), so a file that does not read is as if it were not
-//! there ([`resolve`]). What a user's file stands over is what "As built"
-//! goes back to ([`beneath`]).
+//! A file is read over the instrument beneath it in its theme's layers
+//! ([`super::Themes::layers`]), from the bottom up ([`Patch::from_text`]:
+//! a parameter it leaves out, or one this player does not know, is the
+//! one's beneath it; the bottom one is read over its engine's defaults),
+//! so a file that does not read is as if it were not there. What the
+//! user's file of a theme stands over is what "As built" goes back to
+//! ([`split`]).
 //!
 //! The Synth tab keeps an instrument as the user's file of its theme and
 //! forgets it by removing that ([`InstrumentStore`]), whole or not at all
@@ -68,8 +68,10 @@ pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
     }
     let said = |l: &&str| {
         let l = l.trim_start();
-        // Its theme and atom (version 1's), what it is (the built-in's).
-        !(l.is_empty() || l.starts_with('#') || l.starts_with("theme ") || l.starts_with("atom "))
+        // Version 1's theme and atom: whose it was.
+        let whose = version == 1 && (l.starts_with("theme ") || l.starts_with("atom "));
+        // What it is (the built-in's).
+        !(l.is_empty() || l.starts_with('#') || whose)
     };
     let body: String = body
         .lines()
@@ -86,20 +88,16 @@ pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
     Patch::from_text(under, &body)
 }
 
-/// The patch `layers` (the first standing first) make: each read over
-/// the one under it, from the bottom up; one that does not read is let
-/// be.
-fn fold<'a>(layers: impl DoubleEndedIterator<Item = &'a Layer>) -> Option<Patch> {
-    layers.rev().fold(None, |under, layer| {
-        (std::str::from_utf8(&layer.bytes).ok())
-            .and_then(|text| from_text(text, under))
-            .or(under)
-    })
+/// The patch a layer's file holds, read over `under`, if it reads.
+fn read(layer: &Layer, under: Option<Patch>) -> Option<Patch> {
+    from_text(std::str::from_utf8(&layer.bytes).ok()?, under)
 }
 
-/// `theme`'s instrument for `atom` as it stands, if it has one.
-pub fn resolve(themes: &Themes, theme: &str, atom: Atom) -> Option<Patch> {
-    fold(themes.layers(theme, &path(atom)).iter())
+/// The patch `layers` (the first standing first) make: each read over
+/// the one beneath it, from the bottom up; one that does not read is let
+/// be.
+fn fold<'a>(layers: impl DoubleEndedIterator<Item = &'a Layer>) -> Option<Patch> {
+    (layers.rev()).fold(None, |under, layer| read(layer, under).or(under))
 }
 
 /// Whether `layer` is the user's file of `theme` itself.
@@ -107,11 +105,15 @@ fn own_user(layer: &Layer, theme: &str) -> bool {
     layer.theme == theme && layer.source == Source::User
 }
 
-/// `theme`'s instrument for `atom` without the user's file of that theme
-/// (its bases' are in): what "As built" goes back to.
-pub fn beneath(themes: &Themes, theme: &str, atom: Atom) -> Option<Patch> {
+/// `theme`'s instrument for `atom` in `themes`, split at the user's file
+/// of that theme: what its layers make beneath it (its bases' user files
+/// in; what "As built" goes back to), and the user's file read over that
+/// (none: there is none, or it does not read).
+fn split(themes: &Themes, theme: &str, atom: Atom) -> (Option<Patch>, Option<Patch>) {
     let layers = themes.layers(theme, &path(atom));
-    fold(layers.iter().filter(|l| !own_user(l, theme)))
+    let under = fold(layers.iter().filter(|l| !own_user(l, theme)));
+    let own = (layers.iter().find(|l| own_user(l, theme))).and_then(|l| read(l, under));
+    (under, own)
 }
 
 /// The built-in themes' instruments, every theme's atoms in the synth's
@@ -120,23 +122,17 @@ static BUILT_IN: LazyLock<Vec<Patch>> = LazyLock::new(|| {
     let themes = Themes::built_in();
     (conductor::every())
         .map(|(theme, atom)| {
-            resolve(&themes, theme.name, atom).unwrap_or_else(|| {
+            split(&themes, theme.name, atom).0.unwrap_or_else(|| {
                 panic!("the built-in theme {} has no {}", theme.name, path(atom))
             })
         })
         .collect()
 });
 
-/// `theme`'s built-in instrument for `atom` (Plain's: Classic's).
+/// `theme`'s built-in instrument for `atom` (Plain's: Classic's, which
+/// has none of its own).
 pub fn built_in(theme: &Theme, atom: Atom) -> Patch {
     BUILT_IN[conductor::id(theme.place(), atom).index()]
-}
-
-/// Whether the built-in `theme` has an instrument of its own for `atom`
-/// (else its base's is its).
-pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
-    let layers = Themes::built_in().layers(theme.name, &path(atom));
-    layers.first().is_some_and(|l| l.theme == theme.name)
 }
 
 /// Every built-in instrument, in the synth's bank's order.
@@ -144,20 +140,22 @@ pub fn all_built_in() -> &'static [Patch] {
     &BUILT_IN
 }
 
+/// For the tests: whether the built-in `theme` has an instrument of its
+/// own for `atom` (one it does not change is its base's).
+pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
+    let layers = Themes::built_in().layers(theme.name, &path(atom));
+    layers.first().is_some_and(|l| l.theme == theme.name)
+}
+
 /// The game's themes' instruments as `themes` have them: each one's
-/// under the user's file ([`beneath`]), and the user's file read over
-/// it where there is one that reads: kept.
+/// beneath the user's file ([`split`]), and the user's file read over it
+/// where there is one that reads: kept.
 pub fn load(themes: &Themes) -> PatchBook {
     let mut under = Vec::new();
     let mut kept = Vec::new();
     for (theme, atom) in conductor::every() {
-        let layers = themes.layers(theme.name, &path(atom));
-        let below = (fold(layers.iter().filter(|l| !own_user(l, theme.name))))
-            .unwrap_or_else(|| built_in(theme, atom));
-        under.push(below);
-        let own = (layers.iter().find(|l| own_user(l, theme.name)))
-            .and_then(|l| std::str::from_utf8(&l.bytes).ok())
-            .and_then(|text| from_text(text, Some(below)));
+        let (beneath, own) = split(themes, theme.name, atom);
+        under.push(beneath.unwrap_or_else(|| built_in(theme, atom)));
         if let Some(patch) = own {
             kept.push((theme, atom, patch));
         }
@@ -167,7 +165,7 @@ pub fn load(themes: &Themes) -> PatchBook {
 
 /// Keeps `patch` as the user's file of `theme`'s instrument for `atom` in
 /// `themes`, whole or not at all; `None` removes the user's file (the one
-/// under it stands again).
+/// beneath it stands again).
 pub fn save(themes: &Themes, theme: &str, atom: Atom, patch: Option<&Patch>) -> io::Result<()> {
     let Some(file) = themes.user_file(theme, &path(atom)) else {
         return Err(io::Error::other(format!("no folder for the theme {theme}")));

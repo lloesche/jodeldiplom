@@ -127,18 +127,18 @@ impl Data {
     }
 
     /// The folders a crash may have left a file half written in (never
-    /// under a file's name, so never read): the models', the looks', each
-    /// user's theme's and its instruments', the songs' (the index), each
-    /// song's folder and its scenes', as they are now.
+    /// under a file's name, so never read): the models', the looks', every
+    /// folder in the user's themes, the songs' (the index), each song's
+    /// folder and its scenes', as they are now.
     pub fn swept(&self) -> Vec<PathBuf> {
         let mut dirs = vec![self.models(), self.looks(), self.songs()];
-        let themes = std::fs::read_dir(self.themes())
-            .into_iter()
-            .flatten()
-            .flatten();
-        for theme in themes.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
-            dirs.push(theme.path().join(crate::themes::INSTRUMENTS));
-            dirs.push(theme.path());
+        let mut under = vec![self.themes()];
+        while let Some(dir) = under.pop() {
+            let entries = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+            for entry in entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+                under.push(entry.path());
+            }
+            dirs.push(dir);
         }
         for song in crate::store::song::folders(&self.songs()) {
             dirs.push(song.join(crate::store::song::SCENES));
@@ -311,9 +311,19 @@ mod tests {
         for file in kept {
             assert!(file.is_file(), "{}", file.display());
         }
-        // The crash sweep goes over every song's folder and its scenes.
+        // The crash sweep goes over every song's folder and its scenes, and
+        // every folder of the user's themes.
+        let theme = folders.data.themes().join("mine");
+        durable::write_atomic(&theme.join("assets/deep/x.png"), b"x").unwrap();
         let song = SongKey(1).folder(&folders.data.songs());
         let swept = folders.data.swept();
         assert!(swept.contains(&song) && swept.contains(&song.join(SCENES)));
+        for dir in [
+            theme.clone(),
+            theme.join("assets"),
+            theme.join("assets/deep"),
+        ] {
+            assert!(swept.contains(&dir), "{}", dir.display());
+        }
     }
 }
