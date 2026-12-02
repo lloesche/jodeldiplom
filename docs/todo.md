@@ -72,16 +72,29 @@ Measured on the owner's M4 Max (Metal, the f32 path), 2026-11-28:
 klein is within what others measure on the same chip (about 24 s a
 picture; 18 to 27 s at about 1 MP), so nothing is open there.
 
-- **klein's first picture still bursts on the 5080** (2026-11-28, the
-  frames probe): five or so frames of 24 ms in a row, once a first
-  picture, in 6 of 8 runs with submissions sized by their costs and 1 of
-  5 before. Traced in one run to single dispatches on their first use
-  running 7 to 17 times their estimate (one slice estimated at 10 ms took
-  120 ms, at the decoder's start): no pace sizes one dispatch. Find what
-  the first use waits for (the decoder's buffers made resident, a
-  pipeline compiled late) and whether its first submissions can touch it
-  first. The Mac's frames were clean (klein's first picture 13.2 ms at
-  most).
+- **klein's work slows on the 5080 some 5 s in** (2026-11-28, the
+  frames probe: five or so frames of 24 ms in a row in a first picture).
+  Traced 2026-12-02 (driver 621.40) and not a first use: for about 1.2 s,
+  some 5 s into steady work, a dozen single dispatches estimated at 1 to
+  10 ms take 40 to 190 ms. The times are the same in every run, and the
+  GPU's timestamps hold them. It comes in the first picture or the second,
+  at whatever dispatch runs then.
+  - **Ruled out:** the pipelines (made when the device opens), the
+    buffers made resident (idle 10 s after the plan's room, or before the
+    first picture: unchanged), the window's device and frames, the pace's
+    half pieces and the foreground pace, the text encoder freed.
+  - **What brings it:** about 5 s of the GPU kept busy. With each
+    dispatch waited for, or with a GPU that started cool, it did not
+    come. The f32 path has smaller ones; a plain arithmetic kernel for
+    15 s has none. Only this process is on the GPU's engines; power and
+    clocks stay up (P0).
+  - **What is left:** a cause in the driver or the card (next: a
+    bandwidth-heavy synthetic load, another driver, the Linux boxes'
+    RX 9060 XT). If it is the steady load, short gaps (each submission
+    waited for) may avoid it, at the picture's cost. Probe:
+    `--example frames -- MODELS --klein [--game --told]` (it reports the
+    most frames missed in a row). The Mac's frames were clean (klein's
+    first picture 13.2 ms at most).
 - **Gemma's prompt cut by the pace's correction** (2026-11-28): its
   multiplies and attention are cut at their path's measured rate
   (`llm::plan::cost`), so on a GPU slower than the one measured each

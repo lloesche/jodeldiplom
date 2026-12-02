@@ -11,7 +11,7 @@
 //! seconds, Gemma's prompt of some 3,000 tokens and its tokens a second).
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--moving | --game [--hz N]] [--tokens N]
+//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--moving | --game [--hz N]] [--tokens N] [--klein]
 //! ```
 //!
 //! `MODELS` is the player's models folder (its `story/`: klein's
@@ -36,8 +36,11 @@
 //!   to do (it was not there for its refresh), where the player times the
 //!   gaps between its ticks (`gui::paint`'s `Lateness`).
 //!
-//! Each part's lines say how many frames missed their refresh and in how
-//! many background work was giving way, and how background work went then
+//! `--klein` stops after klein's pictures (no Gemma, depth or cut-out).
+//!
+//! Each part's lines say how many frames missed their refresh (the most in
+//! a row, and the five longest frames) and in how many background work was
+//! giving way, and how background work went then
 //! ([`jodel_gpu::pace::report`]): its submissions, their GPU time and the
 //! longest, its share of the part's time on the GPU, its rests, the
 //! misses while it ran (those behind one submission far longer than its
@@ -323,15 +326,28 @@ fn summary(part: &Part, every: Duration) -> String {
     frames.sort();
     let at = |q: f64| frames[((frames.len() - 1) as f64 * q).round() as usize];
     let late = frames.iter().filter(|&&d| d > every).count();
+    // The most missed in a row, in the order they came, and the longest.
+    let in_a_row = (part.frames.iter())
+        .scan(0usize, |run, f| {
+            *run = if f.0 > every { *run + 1 } else { 0 };
+            Some(*run)
+        })
+        .max()
+        .unwrap_or(0);
+    let longest: Vec<String> = (frames.iter().rev().take(5))
+        .map(|&d| format!("{:.1}", ms(d)))
+        .collect();
     let mut line = format!(
         "{} frames: latency median {:.2} ms, 95 % {:.2} ms, 99 % {:.2} ms, longest {:.2} ms; \
-         {} missed; background work giving way in {}",
+         {} missed ({} in a row at most; the longest {} ms); background work giving way in {}",
         frames.len(),
         ms(at(0.5)),
         ms(at(0.95)),
         ms(at(0.99)),
         ms(frames[frames.len() - 1]),
         late,
+        in_a_row,
+        longest.join(", "),
         giving
     );
     if let Some(p) = part.pace.filter(|p| p.submissions > 0) {
@@ -416,7 +432,8 @@ fn main() {
         ));
         part.store(0, Ordering::Release);
     }
-    {
+    // `--klein`: klein's parts alone.
+    if !args.iter().any(|a| a == "--klein") {
         part.store(6, Ordering::Release);
         let gemma = timed(&mut lines, "gemma", || {
             Gemma::open(&models.join("gemma-4-E4B-it-Q4_K_M.gguf"), Precision::Fast).unwrap()
@@ -451,18 +468,18 @@ fn main() {
             made.tokens.len(),
             made.tokens.len() as f64 / made.step_time.as_secs_f64().max(1e-9)
         ));
+        // The scenes' depth and cut-out: their weights up, then let go.
+        let open = |name: &str| SafeTensors::open(&root.join(name)).unwrap();
+        part.store(7, Ordering::Release);
+        drop(timed(&mut lines, "depth", || {
+            GpuDepth::new(&open("da3-small.safetensors")).unwrap()
+        }));
+        part.store(8, Ordering::Release);
+        drop(timed(&mut lines, "cut-out", || {
+            GpuMatte::new(&open("ben2-base.safetensors")).unwrap()
+        }));
+        part.store(0, Ordering::Release);
     }
-    // The scenes' depth and cut-out: their weights up, then let go.
-    let open = |name: &str| SafeTensors::open(&root.join(name)).unwrap();
-    part.store(7, Ordering::Release);
-    drop(timed(&mut lines, "depth", || {
-        GpuDepth::new(&open("da3-small.safetensors")).unwrap()
-    }));
-    part.store(8, Ordering::Release);
-    drop(timed(&mut lines, "cut-out", || {
-        GpuMatte::new(&open("ben2-base.safetensors")).unwrap()
-    }));
-    part.store(0, Ordering::Release);
     std::thread::sleep(Duration::from_secs(1));
     stop.store(true, Ordering::Release);
     thread.join().unwrap();

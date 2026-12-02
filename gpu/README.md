@@ -315,9 +315,34 @@ How a submission is sized (`pace::cost`):
   check holds klein's and Gemma's plans to two pieces a submission with
   the values moved three times their estimate and the start of a
   dispatch twice its own (`pace::within_two_pieces`). A dispatch far
-  slower than its estimate (a model's first use) adds its excess to its
-  submission, on top of up to two pieces: nothing sizes it before its
-  time is known.
+  slower than its estimate adds its excess to its submission, on top of
+  up to two pieces: nothing sizes it before its time is known.
+
+On the 5080 that happens about 5 s into klein's steady work, not at a
+first use (traced 2026-12-02, driver 621.40). For about 1.2 s, a dozen
+single dispatches estimated at 1 to 10 ms take 40 to 190 ms each. Their
+times come in the same order in every run (about 100, 180, 130, 75,
+140 ms, ...), and the timestamps put that time on the GPU itself:
+- **The picture does not matter.** It lands in klein's first picture or
+  its second, at whatever dispatch runs then (transformer or decoder).
+- **Nothing klein or the pace does moves it:** not the pipelines
+  (all made when the device opens: 2 s with a cold driver cache, 10 ms
+  warm), not the buffers made resident (10 s idle after the plan's
+  buffers are made, or before the first picture), the window's device
+  or its frames, the half pieces, the foreground pace, or the text
+  encoder kept.
+- **It needs steady load.** It comes from about 5 s of the GPU kept
+  busy: with each dispatch waited for (`profile`), or with a GPU that
+  started cool, it did not come.
+- **Nothing else is on the GPU.** Power stays at 250 to 330 W and the
+  clocks at P0, and no other process shows on the GPU's engines.
+- **It is not only the tensor cores:** the f32 path showed smaller ones
+  too, but a plain arithmetic kernel run back to back for 15 s showed
+  none.
+
+The window's frames wait behind it: about five frames of 24 ms in a row
+at 120 Hz. Nothing ahead of the first picture can take it, and no pace
+sizes it (`docs/todo.md`).
 
 Why: counted in dispatches, a few cheap ones were followed by twice as
 many costly ones, made before the one that would shrink them was
@@ -367,7 +392,8 @@ that frame (a model's weights going up included), its pieces shrink
 (a miss behind a submission more than twice its piece is told but not
 counted: that is one dispatch, or one batch of weights, no pace splits,
 and neither smaller pieces nor rests would shorten it; on the 5080 the
-first picture's dispatches and the uploads of 60 ms were all the misses,
+dispatches slowed some 5 s into klein's work (above) and the uploads
+of 60 ms were all the misses,
 and counting them rested klein 27 to 80 % longer),
 from 5 ms by 40 % a step to 1.5 ms. Only once they are the smallest does
 it keep one submission on the GPU at most (each waited for before the
