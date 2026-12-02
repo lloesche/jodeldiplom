@@ -388,8 +388,12 @@ fn timed<T>(lines: &mut Vec<String>, what: &str, load: impl FnOnce() -> T) -> T 
 /// The rest after klein: Gemma writes after a long prompt (`tokens` of
 /// its steps), then the scenes' depth and cut-out networks go up and are
 /// let go; each part told through `part`, each time in `lines`.
-fn the_rest(root: &Path, tokens: usize, part: &AtomicU8, lines: &mut Vec<String>) {
-    let models = root.join("story");
+fn the_rest(
+    (root, models): (&Path, &Path),
+    tokens: usize,
+    part: &AtomicU8,
+    lines: &mut Vec<String>,
+) {
     part.store(6, Ordering::Release);
     let gemma = timed(lines, "gemma", || {
         Gemma::open(&models.join("gemma-4-E4B-it-Q4_K_M.gguf"), Precision::Fast).unwrap()
@@ -486,7 +490,7 @@ fn main() {
         part.store(0, Ordering::Release);
     }
     if !klein_only {
-        the_rest(root, tokens, &part, &mut lines);
+        the_rest((root, &models), tokens, &part, &mut lines);
     }
     std::thread::sleep(Duration::from_secs(1));
     stop.store(true, Ordering::Release);

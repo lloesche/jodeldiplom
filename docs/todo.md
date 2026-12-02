@@ -93,11 +93,10 @@ timestamps put that time on the GPU.
 - **Not tied to a picture:** it comes in the first picture or the
   second, at whatever dispatch runs then (transformer or decoder).
 - **Ruled out:** the pipelines (made when the device opens: 2 s with a
-  cold driver cache, 10 ms warm), the buffers made resident (idle 10 s
-  after the plan's buffers are made, or before the first picture:
-  unchanged; idling before the first picture does not take it), the
-  window's device and frames, the pace's half pieces and the foreground
-  pace, keeping the text encoder (not freed).
+  cold driver cache, 10 ms warm), the buffers made resident (idling 10 s
+  after the plan's buffers are made, or before the first picture, does
+  not take it), the window's device and frames, the pace's half pieces
+  and the foreground pace, keeping the text encoder (not freed).
 - **When it came:** only after about 5 s of steady load; it did not come
   with each dispatch waited for, or with a GPU that started cool. On the
   5080 the f32 path showed smaller ones (42 to 82 ms); a plain arithmetic

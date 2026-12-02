@@ -373,11 +373,11 @@ counted: that is one dispatch, or one batch of weights, no pace splits,
 and neither smaller pieces nor rests would shorten it; on the 5080 the
 dispatches slowed some 5 s into klein's work (above) and the uploads of
 60 ms were all the misses, and counting them rested klein 27 to 80 %
-longer), from 5 ms by 40 % a step to 1.5 ms. Only once they are the smallest does
-it keep one submission on the GPU at most (each waited for before the
-next is made, the next recorded meanwhile) and rest after each, keeping to
-a share of the time that falls
-by 40 % a step: to 50 % at least, 10 % where a dropped frame hurts.
+longer), from 5 ms by 40 % a step to 1.5 ms. Only once they are the
+smallest does it keep one submission on the GPU at most (each waited
+for before the next is made, the next recorded meanwhile) and rest after
+each, keeping to a share of the time that falls by 40 % a step: to 50 %
+at least, 10 % where a dropped frame hurts.
 Five seconds after the last starving, each second of ticks on time gives
 a step back (the share first, then the pieces). A tick misses a refresh
 when it comes a whole interval late (three quarters of one more than due,

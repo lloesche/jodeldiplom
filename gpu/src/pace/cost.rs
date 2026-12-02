@@ -413,9 +413,9 @@ mod tests {
     /// corrected on its own, no submission of more than one dispatch takes
     /// more than two pieces past the first two (made before either is
     /// learned from), and one of one takes its own. With one multiply ten
-    /// times its own besides, wherever it is: its submission
-    /// takes its excess on top of that bound (nothing sizes it before its
-    /// time is known), and every other submission keeps to it.
+    /// times its own besides, wherever it is: its submission takes its
+    /// excess on top of that bound (nothing sizes it before its time is
+    /// known), and every other submission keeps to it.
     #[test]
     fn skewed_estimates_keep_a_submission_within_two_pieces() {
         // A run of a picture's kind: slices of multiplies between runs of
