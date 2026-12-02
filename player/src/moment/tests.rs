@@ -146,7 +146,10 @@ fn what_a_file_may_not_say_is_refused() {
         (notes("scale = \"chord\"\nnotes = [{ degree = 9 }]\n"), "degree"),
         (notes("notes = [{ degree = 1, secs = 0.1 }]\n"), "secs"),
         (notes("time = \"secs\"\nnotes = [{ degree = 1, step = 240 }]\n"), "step"),
-        (notes("keyless = \"chord\"\nnotes = [{ degree = 1 }]\n"), "chord"),
+        (notes("scale = \"pentatonic\"\nkeyless = \"chord\"\nnotes = [{ degree = 1 }]\n"), "chord"),
+        (notes("keyless = \"chord\"\nnotes = [{ degree = 2 }]\n"), "chord tone"),
+        (notes("size_level = [0, 2]\nnotes = [{ degree = 1 }]\n"), "size_level"),
+        ("[[track]]\nkind = \"notes\"\ninstrument = \"Tuba\"\nnotes = [{ degree = 1 }]\n".into(), "Tuba"),
         ("[[track]]\nkind = \"moment\"\nmoment = \"nowhere\"\n".into(), "nowhere"),
         ("[[track]]\nkind = \"moment\"\nmoment = \"extra\"\n".into(), "plays itself"),
         ("lands = \"soon\"\n".into(), "lands"),
@@ -184,4 +187,44 @@ fn a_track_s_tiers_are_the_tier_table_s() {
     assert_eq!(t.iter().collect::<Vec<_>>(), [None, Some(Tier::TOP)]);
     assert!(t.has(None) && t.has(Some(Tier::TOP)) && !t.has(Some(Tier::ALL[0])));
     assert_eq!(Tiers::ALL.iter().count(), Tier::COUNT + 1);
+}
+
+/// A layered instrument strikes each of its layers: Plain's brass both of
+/// its patches, in the order its file lists them.
+#[test]
+fn a_layered_instrument_is_its_layers() {
+    use crate::sfx::conductor::Atom;
+    let book = book_of(&[]).unwrap();
+    let stinger = book.named("stinger").unwrap();
+    let brass = (stinger.tracks.iter())
+        .flat_map(Track::instruments)
+        .find(|i| i.name == "Brass")
+        .expect("the stinger's brass");
+    assert_eq!(brass.atoms, [Atom::BrassSaw, Atom::BrassPd]);
+}
+
+/// A track's key is its kind, name and instrument's (and its place among
+/// tracks alike in those), the moment's its name's: a track added before
+/// others, or the moment's tracks reordered, changes no other's key.
+#[test]
+fn a_track_s_key_stays_with_it() {
+    let track = |name: &str, instrument: &str| {
+        format!("[[track]]\nkind = \"notes\"\nname = \"{name}\"\ninstrument = \"{instrument}\"\nnotes = [{{ degree = 1 }}]\n")
+    };
+    let read = |tracks: &[String]| {
+        Moment::read("m", &format!("lands = \"now\"\n{}", tracks.concat()))
+            .unwrap()
+            .keys
+    };
+    let (a, b, c) = (track("a", "Pop"), track("b", "Chime"), track("a", "Pop"));
+    let first = read(&[a.clone(), b.clone()]);
+    let more = read(&[b.clone(), track("x", "Pluck"), a.clone(), c]);
+    assert_eq!(more.tracks[0], first.tracks[1], "b");
+    assert_eq!(more.tracks[2], first.tracks[0], "a");
+    assert_ne!(more.tracks[3], more.tracks[2], "the second track alike");
+    assert_eq!(first.moment, read(&[]).moment);
+    assert_ne!(
+        first.moment,
+        Moment::read("n", "lands = \"now\"\n").unwrap().keys.moment
+    );
 }

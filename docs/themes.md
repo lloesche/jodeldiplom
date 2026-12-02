@@ -11,8 +11,9 @@ Not one file: a folder holding data files and assets side by side.
 ```
 themes/<name>/
   theme.toml        its name and the theme it is based on (later: colours, grade, effects)
-  instruments/      its sounds, a patch of the synth each (<atom>.txt, the Synth tab's patch text)
-  moments/          (stage 2) what the game plays at each event
+  instruments/      its sounds, a patch of the synth each (<atom>.txt, the Synth tab's patch text);
+                    a layered one's patches, a name a line (<name>.layers: Brass.layers)
+  moments/          what the game plays at each event (docs/moments.md)
   looks/            (stage 4) the theme's own look settings
   story.txt         (stage 4) instructions for the story's language model
   assets/           (stage 4) pictures, textures, fonts

@@ -10,18 +10,20 @@
 //!
 //! Each note's variations (its seed on the synth, what it draws at
 //! random: a degree, a pan, a coin) come from a seed of its own, a hash of
-//! the event's count, the moment's place, the track's and the note's
-//! ([`seed`]): a note sounds the same whatever is played before it.
+//! the event's count, the moment's name, its track's identity (its kind,
+//! name and instrument: [`crate::moment::Keys`]) and the note's place in
+//! the track ([`seed`]): a note sounds the same whatever else is played,
+//! and a track added or moved elsewhere changes no other's.
 //! Nothing here allocates: the book is read once, before.
 
 use jodel_rhythm::grid::When as Grid;
 use jodel_synth::{Commands, Tag};
 
-use super::sounds::{self, Score, HIGH_NOTES};
+use super::sounds::{self, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::{Atom, Called, Conductor};
 use crate::moment::{
-    book, Anchor, Climb, Clink, Degree, Echo, Follows, From, Keyless, KeylessWord, Lands, Len,
-    Note, Notes, Says, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
+    book, hash, Anchor, Climb, Clink, Degree, Echo, Follows, From, Keyless, KeylessWord, Lands,
+    Len, Note, Notes, Says, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
 };
 use crate::tiers::{Landing, Tier};
 
@@ -60,21 +62,21 @@ pub(crate) struct Played {
 }
 
 /// Where a note is in what is played: the event's count, the moment's
-/// place in the book, its track's in the moment, its own in the track.
+/// key (its name's), its track's (its identity's).
 #[derive(Clone, Copy, Debug)]
 struct Whose {
     event: u32,
-    moment: usize,
-    track: usize,
+    moment: u64,
+    track: u64,
 }
 
 /// The seed of note `note` of `w` (never 0: the generator's stream would
 /// stay there).
 fn seed(w: Whose, note: usize) -> u32 {
-    let mut x = (u64::from(w.event) << 32)
-        ^ ((w.moment as u64) << 24)
-        ^ ((w.track as u64) << 12)
-        ^ note as u64;
+    let mut x = u64::from(w.event).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ w.moment.rotate_left(17)
+        ^ w.track.rotate_left(41)
+        ^ (note as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
     // SplitMix64's finish.
     x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -83,17 +85,15 @@ fn seed(w: Whose, note: usize) -> u32 {
     (x as u32) | 1
 }
 
-/// The seed of a sound played alone (the announcer called out), its
-/// event's count vent.
-pub(crate) fn seed_alone(event: u32) -> u32 {
-    seed(
-        Whose {
-            event,
-            moment: usize::MAX >> 40,
-            track: 0,
-        },
-        0,
-    )
+/// The seed of the announcer called out alone (not in a moment), its
+/// event's count `event`: a domain of its own, no moment's name.
+pub(crate) fn announcer_seed(event: u32) -> u32 {
+    let w = Whose {
+        event,
+        moment: hash(&["the announcer, called alone"]),
+        track: 0,
+    };
+    seed(w, 0)
 }
 
 /// Ticks in beats.
@@ -117,6 +117,24 @@ fn start(s: &Score, from: u64, (bars, at, secs): (i32, i32, f64), bar: u32) -> u
     shift(s, f, ticks(at)) + s.secs(secs)
 }
 
+/// The chord tone (from 0: the tonic, the third, the fifth, the octave …)
+/// that place `index` (from 0) of `scale` is, if it is one.
+fn chord_tone(scale: Scale, index: i32) -> Option<i32> {
+    match scale {
+        Scale::Chord => Some(index),
+        Scale::Diatonic => {
+            let tone = match index.rem_euclid(7) {
+                0 => 0,
+                2 => 1,
+                4 => 2,
+                _ => return None,
+            };
+            Some(3 * index.div_euclid(7) + tone)
+        }
+        Scale::Pentatonic => None,
+    }
+}
+
 /// The note at `index` (from 0) of `scale` over the tonic at `register`
 /// in the score's key; with none what `keyless` says for the `k`-th note
 /// of its track.
@@ -138,8 +156,8 @@ fn pitched(
         None => match keyless {
             Keyless::Word(KeylessWord::None) => None,
             Keyless::Word(KeylessWord::Chord) => {
-                let high = HIGH_NOTES[index.rem_euclid(4) as usize];
-                Some(high + (register - 60) as f32)
+                let tone = chord_tone(scale, index)?;
+                Some(HIGH_NOTES[tone.rem_euclid(4) as usize])
             }
             Keyless::Midi(m) => Some(*m as f32),
             Keyless::Cycle(c) => Some(c[k % c.len()] as f32),
@@ -155,28 +173,30 @@ fn index(s: &mut Score, d: Degree) -> i32 {
     }
 }
 
-/// A note struck: `atom` at `at` on `pitch`, at `vel` and `pan`, held
-/// `len` (none: as its patch holds it), with `tag` on `line`, and its
-/// echo after it.
+/// A note struck on each of `atoms` (an instrument's layers): at `at` on
+/// `pitch`, at `vel` and `pan`, held `len` (none: as its patch holds it),
+/// with `tag` on `line`, and its echo after it.
 fn strike(
     s: &mut Score,
-    (at, atom): (u64, Atom),
+    (at, atoms): (u64, &[Atom]),
     (pitch, vel, pan): (f32, f32, f32),
     (len, tag, line): (Option<u64>, Tag, u8),
     echo: Option<Echo>,
 ) {
-    let mut note = sounds::Note::new(at, atom, pitch)
-        .vel(vel)
-        .pan(pan)
-        .tag(tag)
-        .line(line);
-    if let Some(len) = len {
-        note = note.hold(len);
-    }
-    s.play(note);
-    if let Some(e) = echo {
-        let echo = sounds::Note::new(at + s.secs(e.secs), atom, pitch + e.semitones as f32);
-        s.play(echo.vel(e.vel as f32 * vel).pan(pan).tag(tag));
+    for &atom in atoms {
+        let mut note = sounds::Note::new(at, atom, pitch)
+            .vel(vel)
+            .pan(pan)
+            .tag(tag)
+            .line(line);
+        if let Some(len) = len {
+            note = note.hold(len);
+        }
+        s.play(note);
+        if let Some(e) = echo {
+            let echo = sounds::Note::new(at + s.secs(e.secs), atom, pitch + e.semitones as f32);
+            s.play(echo.vel(e.vel as f32 * vel).pan(pan).tag(tag));
+        }
     }
 }
 
@@ -185,7 +205,8 @@ fn tag(t: Option<TagName>) -> Tag {
 }
 
 /// `n` (the `k`-th of `t`) on its frame from the track's start `from`,
-/// struck where it plays at the cue's tier; its frame, if it was.
+/// struck where it plays at the cue's tier; its frame, if it was (a note
+/// whose velocity comes to 0 is not).
 fn note(
     s: &mut Score,
     (t, w): (&Notes, Whose),
@@ -210,14 +231,16 @@ fn note(
     } + cue.pan;
     let big = cue.size.clamp(0.0, 1.0);
     let level = t.level as f32 * t.tier_level.map_or(1.0, |l| l.at(cue.tier)) as f32;
-    let vel = match (s.key, t.bright) {
-        // The ladder with no key: as bright as its step is high.
-        (None, Some([a, b, c])) => {
-            let bright = (a as f32 + b as f32 * cue.ladder as f32) * (1.0 + c as f32 * big);
-            level * n.vel as f32 * bright
-        }
-        _ => level * (n.vel as f32 + t.size as f32 * big),
-    };
+    let vel = level
+        * n.vel as f32
+        * match (s.key, t.bright, t.size_level) {
+            // The ladder with no key: as bright as its step is high.
+            (None, Some([a, b, c]), _) => {
+                (a as f32 + b as f32 * cue.ladder as f32) * (1.0 + c as f32 * big)
+            }
+            (_, _, Some([none, full])) => none as f32 + (full - none) as f32 * big,
+            _ => 1.0,
+        };
     let pitch = match index {
         Some(i) => pitched(s, (t.scale, t.register), i, (&t.keyless, k))?,
         None => t.drum? as f32,
@@ -235,9 +258,10 @@ fn note(
         (None, Some(h)) => Some(s.secs(h)),
         (None, None) => None,
     };
+    let atoms = &t.instrument.atoms;
     strike(
         s,
-        (at, t.instrument.0),
+        (at, atoms),
         (pitch, vel, pan),
         (len, tag(t.tag), n.line),
         t.echo,
@@ -258,10 +282,10 @@ fn shower(s: &mut Score, (sh, w): (&Shower, Whose), cue: &Cue, (from, bar): (u64
         let pan = s.scatter(sh.spread as f32) + cue.pan;
         let v = sh.vel as f32 * thinned * ((1.0 - jitter) + jitter * s.unit());
         let degree = sh.degrees[k % sh.degrees.len()];
-        let atom = sh.instruments[k % sh.instruments.len()].0;
+        let atoms = &sh.instruments[k % sh.instruments.len()].atoms;
         let place = (sh.scale, sh.register);
         if let Some(pitch) = pitched(s, place, degree - 1, (&sh.keyless, k)) {
-            strike(s, (t, atom), (pitch, v, pan), (None, tag(sh.tag), 0), None);
+            strike(s, (t, atoms), (pitch, v, pan), (None, tag(sh.tag), 0), None);
         }
     }
 }
@@ -280,38 +304,26 @@ fn climb(s: &mut Score, (c, w): (&Climb, Whose), from: u64, bar: u32) {
         };
         let vel = c.vel as f32 + c.vel_step as f32 * i as f32;
         let pan = c.pan as f32 + c.pan_step as f32 * i as f32;
-        let at = from + s.beats(beats);
-        strike(
-            s,
-            (at, c.instrument.0),
-            (note, vel, pan),
-            (None, tag(c.tag), 0),
-            None,
-        );
+        let at = (from + s.beats(beats), &c.instrument.atoms[..]);
+        strike(s, at, (note, vel, pan), (None, tag(c.tag), 0), None);
     }
 }
 
-/// Glitter trailing a word: on the grid's next sixteenths (`first` the
-/// first, `sixteenth` apart), each grain by chance.
-fn trail(s: &mut Score, (t, w): (&Trail, Whose), (first, sixteenth): (u64, u64)) {
+/// Glitter trailing a word: on the grid's next sixteenths from `first`,
+/// each grain by chance.
+fn trail(s: &mut Score, (t, w): (&Trail, Whose), first: u64) {
     let [low, high] = t.degree;
-    let spread = t.spread as f32;
     for i in 0..t.count {
         *s.seed = seed(w, i as usize);
-        let at = first + sixteenth * u64::from(i);
+        let at = shift(s, first, 0.25 * f64::from(i));
         if s.unit() < t.chance as f32 {
             let d = low - 1 + (s.unit() * (high - low + 1) as f32) as i32;
-            let pan = 2.0 * spread * s.unit() - spread;
+            let pan = s.scatter(t.spread as f32);
             let place = (t.scale, t.register);
             if let Some(note) = pitched(s, place, d, (&t.keyless, i as usize)) {
                 let vel = t.vel as f32;
-                strike(
-                    s,
-                    (at, t.instrument.0),
-                    (note, vel, pan),
-                    (None, tag(t.tag), 0),
-                    None,
-                );
+                let at = (at, &t.instrument.atoms[..]);
+                strike(s, at, (note, vel, pan), (None, tag(t.tag), 0), None);
             }
         }
     }
@@ -335,22 +347,39 @@ fn keyed(t: &Track, key: bool) -> bool {
     }
 }
 
+/// Where a moment lands by its rule: its hit, whether there is room for
+/// its lead-ins, and the bar it counts (beats).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Landed {
+    pub(crate) hit: u64,
+    pub(crate) room: bool,
+    pub(crate) bar: u32,
+}
+
 impl Conductor {
-    /// Where a moment for `at` lands by `lands`, and whether there is room
-    /// for its lead-ins.
-    pub(crate) fn landing(&self, at: u64, lands: Lands) -> (u64, bool) {
+    /// Where a moment for `at` lands by `lands`.
+    pub(crate) fn landing(&self, at: u64, lands: Lands) -> Landed {
+        let bar = self.clock.bar();
+        let landed = |hit| Landed {
+            hit,
+            room: true,
+            bar,
+        };
         match lands {
-            Lands::Now => (at, true),
-            Lands::Beat => (self.clock.land(at, Grid::Beat), true),
-            Lands::Downbeat => (self.lands(at, Landing::Phrase), true),
+            Lands::Now => landed(at),
+            Lands::Beat => landed(self.clock.land(at, Grid::Beat)),
+            Lands::Downbeat => landed(self.lands(at, Landing::Phrase)),
             Lands::Payout => {
-                let bar = self.clock.bar();
                 let beat = self.clock.beat_len();
                 let length = sounds::payout_beats(bar) * beat;
                 let d = self.clock.land(at, Grid::Downbeat { length });
                 // Its lead-in's beat, clear of the singing.
                 let lead = (sounds::PAYOUT_LEAD * beat).round() as u64;
-                (d, d >= at + lead && self.clock.clear(d - lead, lead))
+                Landed {
+                    hit: d,
+                    room: d >= at + lead && self.clock.clear(d - lead, lead),
+                    bar: bar.max(PAYOUT_MIN_BAR),
+                }
             }
         }
     }
@@ -362,19 +391,15 @@ impl Conductor {
         self.play_landed(out, place, cue, landed)
     }
 
-    /// The same, landed already on `(hit, room)` (where its rule lands it).
+    /// The same, landed already (where its rule lands it).
     pub(crate) fn play_landed(
         &mut self,
         out: &mut dyn Commands,
         place: usize,
         cue: Cue,
-        (hit, room): (u64, bool),
+        Landed { hit, room, bar }: Landed,
     ) -> Played {
         let m = book(self.theme).at(place);
-        let bar = match m.lands {
-            Lands::Payout => self.clock.bar().max(2),
-            _ => self.clock.bar(),
-        };
         let beats = |c: &Conductor, t: i32| (ticks(t) * c.clock.beat_len()).round().max(0.0) as u64;
         let mut last = hit + beats(self, m.length);
         let mut subs: Option<u64> = None;
@@ -383,14 +408,14 @@ impl Conductor {
             subs.map_or(own, |s| s.max(own))
         };
         let lead_min = (LEAD_MIN * f64::from(self.rate)).round() as u64;
-        for (ti, track) in m.tracks.iter().enumerate() {
+        for (track, &key) in m.tracks.iter().zip(&m.keys.tracks) {
             if !track.tiers().has(cue.tier) || !keyed(track, self.key.is_some()) {
                 continue;
             }
             let w = Whose {
                 event: self.events,
-                moment: place,
-                track: ti,
+                moment: m.keys.moment,
+                track: key,
             };
             // Where it starts: from the hit, or (leading in) the event
             // where the hit is far enough; a lead-in only where there is
@@ -418,8 +443,7 @@ impl Conductor {
                 Track::Clink(c) => self.clink(out, (c, w), &cue),
                 Track::Trail(t) => {
                     let first = self.clock.next_step(cue.at + 1, 4);
-                    let sixteenth = (self.clock.beat_len() / 4.0) as u64;
-                    trail(&mut self.score(out), (t, w), (first, sixteenth));
+                    trail(&mut self.score(out), (t, w), first);
                 }
                 Track::Shower(sh) => shower(&mut self.score(out), (sh, w), &cue, (from, bar)),
                 Track::Climb(c) => climb(&mut self.score(out), (c, w), from, bar),
@@ -466,8 +490,7 @@ impl Conductor {
         *s.seed = seed(w, 0);
         let degree = c.degrees[k % c.degrees.len()];
         if let Some(pitch) = pitched(&s, (c.scale, c.register), degree - 1, (&c.keyless, k)) {
-            let atom = c.instruments[k % c.instruments.len()].0;
-            let at = (cue.at, atom);
+            let at = (cue.at, &c.instruments[k % c.instruments.len()].atoms[..]);
             strike(
                 &mut s,
                 at,

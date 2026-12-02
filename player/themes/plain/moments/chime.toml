@@ -29,7 +29,7 @@ kind = "notes"
 instrument = "Chime"
 tier_level = { none = 0.5, Good = 0.58, Great = 0.66, Awesome = 0.74, Amazing = 0.82, Diva = 0.9 }
 register = 72
-keyless = [96, 103, 108, 115]
+keyless = "chord"
 notes = [
   { step = 0, degree = 1, pan = -0.3 },
   { step = 60, degree = 3, pan = -0.1 },
@@ -56,18 +56,7 @@ notes = [
 kind = "notes"
 name = "brass hit"
 tiers = ["Awesome"]
-instrument = "BrassSaw"
-notes = [
-  { degree = 1, vel = 0.55, pan = -0.4, len = 480 },
-  { degree = 3, vel = 0.55, len = 480 },
-  { degree = 5, vel = 0.55, pan = 0.4, len = 480 },
-]
-
-[[track]]
-kind = "notes"
-name = "brass hit"
-tiers = ["Awesome"]
-instrument = "BrassPd"
+instrument = "Brass"
 notes = [
   { degree = 1, vel = 0.55, pan = -0.4, len = 480 },
   { degree = 3, vel = 0.55, len = 480 },
@@ -80,7 +69,7 @@ notes = [
 kind = "notes"
 name = "ta-daa"
 tiers = ["Amazing", "Diva"]
-instrument = "BrassSaw"
+instrument = "Brass"
 at = -240
 notes = [
   { degree = 1, vel = 0.5, pan = -0.4, len = 240 },
@@ -92,31 +81,7 @@ notes = [
 kind = "notes"
 name = "ta-daa"
 tiers = ["Amazing", "Diva"]
-instrument = "BrassSaw"
-notes = [
-  { degree = 1, vel = 0.65, pan = -0.4, len = 1440 },
-  { degree = 3, vel = 0.65, pan = -0.13, len = 1440 },
-  { degree = 5, vel = 0.65, pan = 0.13, len = 1440 },
-  { degree = 8, vel = 0.65, pan = 0.4, len = 1440 },
-]
-
-[[track]]
-kind = "notes"
-name = "ta-daa"
-tiers = ["Amazing", "Diva"]
-instrument = "BrassPd"
-at = -240
-notes = [
-  { degree = 1, vel = 0.5, pan = -0.4, len = 240 },
-  { degree = 3, vel = 0.5, len = 240 },
-  { degree = 5, vel = 0.5, pan = 0.4, len = 240 },
-]
-
-[[track]]
-kind = "notes"
-name = "ta-daa"
-tiers = ["Amazing", "Diva"]
-instrument = "BrassPd"
+instrument = "Brass"
 notes = [
   { degree = 1, vel = 0.65, pan = -0.4, len = 1440 },
   { degree = 3, vel = 0.65, pan = -0.13, len = 1440 },

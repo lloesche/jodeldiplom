@@ -15,8 +15,13 @@ use super::tags::{RISER, SHIMMER};
 /// How long the payout is, beats (bars of `bar` beats), and the beat its
 /// whoosh leads into it with: what it asks room for between the lines.
 pub(super) fn payout_beats(bar: u32) -> f64 {
-    2.0 * f64::from(bar.max(2))
+    2.0 * f64::from(bar.max(PAYOUT_MIN_BAR))
 }
+
+/// The fewest beats the payout counts a bar (a meter of one beat a bar
+/// has no room for its climb before the win): its two bars at least four
+/// beats, its win a bar of two in.
+pub(super) const PAYOUT_MIN_BAR: u32 = 2;
 pub(super) const PAYOUT_LEAD: f64 = 1.0;
 
 /// The riser falls silent this long before the hit it leads into,

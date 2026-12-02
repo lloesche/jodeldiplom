@@ -13,10 +13,10 @@ scale = "pentatonic"
 register = 72
 keyless = 96
 follows = "ladder"
-size = 0.2
-bright = [0.5625, 0.125, 0.3]
+size_level = [0.8, 1]
+bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, vel = 0.8 },
+  { degree = 1 },
 ]
 
 [[track]]
@@ -25,20 +25,21 @@ instrument = "PopBody"
 scale = "pentatonic"
 register = 72
 follows = "ladder"
-size = 0.3
+size_level = [0.7, 1]
 notes = [
-  { degree = 1, vel = 0.7 },
+  { degree = 1 },
 ]
 
-# The body an octave under, for a word held long.
+# The body an octave under, heard only for a word held long: none at no
+# size, 0.6 held full.
 [[track]]
 kind = "notes"
 instrument = "PopBody"
 scale = "pentatonic"
 follows = "ladder"
-size = 0.6
+size_level = [0, 0.6]
 notes = [
-  { degree = 1, vel = 0 },
+  { degree = 1 },
 ]
 
 [[track]]

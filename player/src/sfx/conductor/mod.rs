@@ -524,7 +524,7 @@ impl Conductor {
         };
         let landed = self.landing(at, book(self.theme).at(place).lands);
         if self.riser {
-            sounds::riser_lands(&mut self.score(out), landed.0);
+            sounds::riser_lands(&mut self.score(out), landed.hit);
             self.riser = false;
         }
         let played = self.play_landed(out, place, Cue::at(at, Some(tier)), landed);
@@ -557,7 +557,7 @@ impl Conductor {
     /// would be sung over a line; a word it has none for, nothing.
     pub fn announce(&mut self, out: &mut dyn Commands, now: u64, at: u64, called: Called) {
         self.events = self.events.wrapping_add(1);
-        self.seed = playing::seed_alone(self.events);
+        self.seed = playing::announcer_seed(self.events);
         self.call_out(out, now, at, called);
     }
 

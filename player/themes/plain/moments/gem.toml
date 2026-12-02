@@ -6,7 +6,7 @@ lands = "now"
 [[track]]
 kind = "notes"
 instrument = "Chime"
-keyless = [115, 96, 103, 108]
+keyless = "chord"
 notes = [
   { degree = 8, vel = 0.6, tiers = ["none"] },
   { degree = 10, vel = 0.6, tiers = ["Good", "Great"] },
@@ -18,7 +18,7 @@ notes = [
 kind = "notes"
 instrument = "Glitter"
 register = 72
-keyless = [108, 115, 96, 103]
+keyless = "chord"
 notes = [
   { degree = 8, vel = 0.4, tiers = ["none"] },
   { degree = 10, vel = 0.4, tiers = ["Good", "Great"] },

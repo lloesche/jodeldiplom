@@ -55,7 +55,7 @@ name = "octave"
 tiers = ["Great", "Awesome", "Amazing", "Diva"]
 instrument = "Chime"
 tier_level = { Great = 0.56, Awesome = 0.64, Amazing = 0.72, Diva = 0.8 }
-keyless = 115
+keyless = "chord"
 notes = [
   { degree = 8, pan = 0.2 },
 ]
@@ -83,7 +83,7 @@ name = "register"
 tiers = ["Awesome", "Amazing", "Diva"]
 instrument = "Chime"
 at = 240
-keyless = [108, 103]
+keyless = "chord"
 notes = [
   { step = 0, degree = 15, vel = 0.35, pan = -0.25 },
   { step = 120, degree = 12, vel = 0.308, pan = 0.25 },
@@ -225,18 +225,7 @@ notes = [
 kind = "notes"
 name = "brass"
 tiers = ["Amazing", "Diva"]
-instrument = "BrassSaw"
-notes = [
-  { degree = 1, vel = 0.55, pan = -0.4, len = 960 },
-  { degree = 3, vel = 0.55, len = 960 },
-  { degree = 5, vel = 0.55, pan = 0.4, len = 960 },
-]
-
-[[track]]
-kind = "notes"
-name = "brass"
-tiers = ["Amazing", "Diva"]
-instrument = "BrassPd"
+instrument = "Brass"
 notes = [
   { degree = 1, vel = 0.55, pan = -0.4, len = 960 },
   { degree = 3, vel = 0.55, len = 960 },

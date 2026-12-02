@@ -14,7 +14,10 @@ for what it lacks; a file that does not read is noted and the one beneath
 it taken). The built-in ones are Plain's (`player/themes/plain/moments/`),
 which every built-in theme is based on, so every theme plays them on its
 own **instruments** (an instrument is a patch of the theme: `Pop`,
-`PopBody`, `Chime`, `BrassSaw`, … as the Synth tab names them). For now
+`PopBody`, `Chime`, … as the Synth tab names them; or one layered of
+several, every note struck on each: `Brass`, which the theme's
+`instruments/Brass.layers` lists, a patch a line, its saw and its phase
+distortion). For now
 the game plays the built-in moments (`moment::book`); the user's own are
 read the same way once an editor makes them.
 
@@ -66,8 +69,8 @@ notes = [
   conductor's rules (which stay in code): at once on the event's frame; on the next beat;
   on a bar's first beat with room for a phrase's moment before the next
   sung line; or the payout's (a bar's first beat with room for its two
-  bars, a bar counted at least two beats, its lead-in's beat clear of the
-  singing). Its **hit** is where it lands.
+  bars, its lead-in's beat clear of the singing; it counts a bar two beats
+  at least, its climb having no room before the win in a bar of one). Its **hit** is where it lands.
 - **`length`**, **`tail`**: where it ends: at least `length` ticks after
   the hit, or `tail` after the last note of its tracks marked `lasts`. A
   rung's end is when the clinks may ring again and when its payout
@@ -99,7 +102,7 @@ after the event at least.
 | `name` | a layer's name (the Synth tab lists the named tracks a tier plays) |
 | `tiers` | the tiers it plays at: `none` (under the first), `Good` … `Diva` (`crate::tiers::Tier`); all by default |
 | `when` | `"keyless"`: only with no key known (in place of what a key would pitch) |
-| `instrument` | its instrument: one a track |
+| `instrument` | its instrument: one a track (a layered one strikes each of its layers) |
 | `level` | 0 to 1, its notes' velocities taken by it (1) |
 | `tier_level` | `{ Good = 0.6, … }`: its level at each tier it plays at (a level for each) |
 | `anchor` | `"hit"` (the default) or `"event"` |
@@ -108,10 +111,10 @@ after the event at least.
 | `scale` | `"diatonic"` (the default), `"pentatonic"` or `"chord"` |
 | `register` | the lowest MIDI note the key's tonic is put at (60) |
 | `drum` | a MIDI note: its notes have no degree, the drum is their single row |
-| `keyless` | what its notes play with no key known: `"none"` (silent, the default), a MIDI note, `[a, b, …]` a note each in turn (by place in the track), or `"chord"` (a chord track's: the high notes 96 103 108 115 by chord tone, an octave up for each octave its register is over C4) |
+| `keyless` | what its notes play with no key known: `"none"` (silent, the default), a MIDI note, `[a, b, …]` a note each in turn (by place in the track), or `"chord"` (the high notes 96 103 108 115 in turn up the chord from the track's tonic: a chord track's, or a diatonic one's whose notes are all chord tones, 1, 3, 5, 8 …) |
 | `follows` | `"ladder"`: its degrees count from the word's ladder step; `"count"`: they rise with the moment's count (the count-up's tick, a preparation's step) |
-| `size` | how much louder a word's size makes its notes (added to their velocity) |
-| `bright` | following the ladder with no key: `[a, b, c]`, the velocity taken by `(a + b × step) × (1 + c × size)` (brightness for pitch) |
+| `size_level` | `[at none, at full]`: its level by a word's size (0 to 1), between the two as big as the word is (`[0, 0.6]`: heard only for a word held long) |
+| `bright` | following the ladder with no key: `[a, b, c]`, its level `(a + b × step) × (1 + c × size)` in place of its size's (brightness for pitch) |
 | `spread` | a pan drawn at random within it for each note |
 | `echo` | `{ secs, semitones, vel }`: a bounce after each note |
 | `tag` | `payout`, `streak`, `riser` or `shimmer`: what its notes are called off and let go with |
@@ -125,7 +128,7 @@ after the event at least.
 | `step` | ticks from the track's start (0) |
 | `degree` | its row: a degree of the key in the track's scale, 1 its tonic; or `[low, high]`, one drawn at random. None on a drum's track |
 | `len` | held so many ticks, or `{ bars = 2 }` (none: as its patch holds it) |
-| `vel` | 0 to 1 (1); a note at 0 is not played |
+| `vel` | 0 to 1 (1); a note whose velocity comes to 0 (its own, its track's level, its tier's, its size's taken together) is not played |
 | `tiers` | a chip: the tiers it plays at, some of its track's (all of them by default) |
 | `pan` | -1 to 1, added to the event's (a word's, a gem's) |
 | `detune` | semitones added to its pitch, a hair (a bell struck twice) |
@@ -210,9 +213,15 @@ breaks either is refused, naming the track and the notes.
 
 A note's variations (its seed on the synth, and what it draws at random:
 a degree, a pan, a coin, a grain's chance) come from a seed of its own, a
-hash of the event's count, the moment's place, its track's and its own:
-a note sounds the same whatever else is played, and a track can be added
-or moved without the others changing.
+hash of the event's count, the moment's name, its track's key and the
+note's place in its track. A track's key is its kind, its name and its
+instrument (and, among tracks alike in all three, which of them it is).
+So a note sounds the same whatever else is played, and a track added,
+taken out or moved leaves every other track's notes as they were, but for
+a track alike in kind, name and instrument after it (its place among
+those moves); a note added or taken out moves the notes after it in its
+own track. A layered instrument's layers share their note's seed, each
+drawing the next.
 
 ## What stays in code
 

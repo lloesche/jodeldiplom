@@ -39,16 +39,7 @@ notes = [
 
 [[track]]
 kind = "notes"
-instrument = "BrassSaw"
-notes = [
-  { degree = 1, vel = 0.6, pan = -0.4, len = 960 },
-  { degree = 3, vel = 0.6, len = 960 },
-  { degree = 5, vel = 0.6, pan = 0.4, len = 960 },
-]
-
-[[track]]
-kind = "notes"
-instrument = "BrassPd"
+instrument = "Brass"
 notes = [
   { degree = 1, vel = 0.6, pan = -0.4, len = 960 },
   { degree = 3, vel = 0.6, len = 960 },
@@ -68,7 +59,7 @@ notes = [
 kind = "notes"
 instrument = "Chime"
 at = 240
-keyless = [108, 103]
+keyless = "chord"
 notes = [
   { step = 0, degree = 15, vel = 0.4, pan = -0.25 },
   { step = 120, degree = 12, vel = 0.352, pan = 0.25 },

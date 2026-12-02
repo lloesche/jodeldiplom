@@ -8,6 +8,14 @@ use super::{Moment, Track, FOLDER};
 use crate::themes::Themes;
 use crate::tiers::Tier;
 
+/// The moment named `name` in `text`, read and checked, its layered
+/// instruments found in `theme`'s layers.
+fn read(themes: &Themes, theme: &str, name: &str, text: &str) -> Result<Moment, String> {
+    let mut m = Moment::read(name, text)?;
+    m.find_instruments(|i| crate::themes::instruments::layered(themes, theme, i))?;
+    Ok(m)
+}
+
 /// A theme's moments, by name.
 #[derive(Debug, Default)]
 pub struct Book {
@@ -17,11 +25,14 @@ pub struct Book {
 
 impl Book {
     /// The book of `files` (each a moment's name and its TOML), its
-    /// moments inside others found; what is wrong with the first that is.
+    /// layered instruments Plain's as built, its moments inside others
+    /// found; what is wrong with the first that is.
     pub fn parse<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Book, String> {
+        let themes = Themes::built_in();
         let mut moments = Vec::new();
         for (name, text) in files {
-            let m = Moment::read(name, text).map_err(|e| format!("{FOLDER}/{name}.toml: {e}"))?;
+            let m = read(&themes, crate::themes::PLAIN, name, text)
+                .map_err(|e| format!("{FOLDER}/{name}.toml: {e}"))?;
             moments.push(m);
         }
         let mut book = Book { moments };
@@ -41,7 +52,7 @@ impl Book {
             };
             for layer in themes.layers(theme, &format!("{FOLDER}/{file}")) {
                 let text = String::from_utf8_lossy(&layer.bytes);
-                match Moment::read(name, &text) {
+                match read(themes, theme, name, &text) {
                     Ok(m) => {
                         moments.push(m);
                         break;

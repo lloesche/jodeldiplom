@@ -59,8 +59,8 @@ fn register(r: i32) -> Result<()> {
 /// Whether `keyless` may be said in `scale`.
 fn keyless(k: &Keyless, scale: Scale) -> Result<()> {
     match k {
-        Keyless::Word(KeylessWord::Chord) if scale != Scale::Chord => {
-            Err("keyless = \"chord\": only in the chord scale".into())
+        Keyless::Word(KeylessWord::Chord) if scale == Scale::Pentatonic => {
+            Err("keyless = \"chord\": in the chord or the diatonic scale".into())
         }
         Keyless::Cycle(c) if c.is_empty() => Err("keyless: one note at least".into()),
         _ => Ok(()),
@@ -110,6 +110,11 @@ impl Track {
                 keyless(&t.keyless, t.scale)?;
                 unit(t.chance, "chance")?;
                 unit(t.vel, "vel")?;
+                if t.keyless == Keyless::Word(KeylessWord::Chord) && t.scale != Scale::Chord {
+                    return Err(
+                        "keyless = \"chord\": a trail's drawn degrees, in the chord scale".into(),
+                    );
+                }
                 degree(Degree::Between(t.degree), t.scale)
             }
             Track::Climb(c) => {
@@ -161,8 +166,21 @@ impl Notes {
         if self.at_secs < 0.0 {
             return Err("at_secs: not below 0".into());
         }
-        if self.size < 0.0 {
-            return Err("size: not below 0".into());
+        if let Some(l) = self.size_level {
+            l.iter().try_for_each(|&v| unit(v, "size_level"))?;
+        }
+        // A chord tone's high note: each note on a chord tone (a diatonic
+        // track's 1, 3, 5, 8 …).
+        if self.keyless == Keyless::Word(KeylessWord::Chord) && self.scale == Scale::Diatonic {
+            for (k, n) in self.notes.iter().enumerate() {
+                if !matches!(n.degree, Some(Degree::Of(d)) if matches!((d - 1).rem_euclid(7), 0 | 2 | 4))
+                {
+                    return Err(format!(
+                        "note {}: keyless = \"chord\" takes a chord tone (1, 3, 5, 8 …)",
+                        k + 1
+                    ));
+                }
+            }
         }
         if self.bright.is_some() && self.follows != Follows::Ladder {
             return Err("bright: a track following the ladder's".into());

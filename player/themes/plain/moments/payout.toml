@@ -45,19 +45,7 @@ spread = 0.7
 # The win, on the next bar's first beat.
 [[track]]
 kind = "notes"
-instrument = "BrassSaw"
-at_bars = 1
-tag = "payout"
-notes = [
-  { degree = 1, vel = 0.7, pan = -0.4, len = 1440 },
-  { degree = 3, vel = 0.7, pan = -0.13, len = 1440 },
-  { degree = 5, vel = 0.7, pan = 0.13, len = 1440 },
-  { degree = 8, vel = 0.7, pan = 0.4, len = 1440 },
-]
-
-[[track]]
-kind = "notes"
-instrument = "BrassPd"
+instrument = "Brass"
 at_bars = 1
 tag = "payout"
 notes = [
@@ -72,7 +60,7 @@ kind = "notes"
 instrument = "Chime"
 at_bars = 1
 register = 72
-keyless = [115, 96, 103]
+keyless = "chord"
 tag = "payout"
 notes = [
   { degree = 8, vel = 0.4, pan = 0.4 },

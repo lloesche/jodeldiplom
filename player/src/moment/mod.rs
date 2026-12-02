@@ -160,22 +160,39 @@ impl<'de> Deserialize<'de> for Tiers {
     }
 }
 
-/// An instrument: a patch of the theme, one of the conductor's atoms,
-/// written as its name (`Pop`, `BrassSaw` …).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Instrument(pub Atom);
+/// An instrument, written as its name: one of the theme's patches (an
+/// atom of the conductor's: `Pop`), or one layered of several, every note
+/// struck on each (`Brass`: the theme's `instruments/Brass.layers` lists
+/// them, [`crate::themes::instruments::layered`]), found as its moments
+/// are read ([`Book`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instrument {
+    /// Its name.
+    pub name: String,
+    /// The patches it strikes (none: not found yet).
+    pub atoms: Vec<Atom>,
+}
+
+impl Instrument {
+    /// The instrument named `name`: an atom's, or (found later) a
+    /// layered one's.
+    pub fn named(name: &str) -> Instrument {
+        Instrument {
+            name: name.to_owned(),
+            atoms: Atom::named(name).into_iter().collect(),
+        }
+    }
+}
 
 impl Serialize for Instrument {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.0.name().serialize(s)
+        self.name.serialize(s)
     }
 }
 
 impl<'de> Deserialize<'de> for Instrument {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Instrument, D::Error> {
-        let name = String::deserialize(d)?;
-        (Atom::named(&name).map(Instrument))
-            .ok_or_else(|| serde::de::Error::custom(format!("no instrument {name:?}")))
+        Ok(Instrument::named(&String::deserialize(d)?))
     }
 }
 
@@ -232,9 +249,9 @@ pub enum KeylessWord {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Keyless {
-    /// Nothing (`"none"`), or (`"chord"`) the high note of its chord tone
-    /// (96 103 108 115 in turn), an octave up for each its register is
-    /// over C4.
+    /// Nothing (`"none"`), or (`"chord"`) the high note of its chord tone:
+    /// 96 103 108 115 in turn up the chord from the track's tonic (its
+    /// notes on chord tones: a diatonic track's 1, 3, 5, 8, 10 …).
     Word(KeylessWord),
     /// This MIDI note.
     Midi(f64),
@@ -453,13 +470,15 @@ pub struct Notes {
     /// preparation's step: so many degrees up).
     #[serde(default, skip_serializing_if = "is_default")]
     pub follows: Follows,
-    /// How much louder a word's size (0 to 1) makes its notes (added to
-    /// their velocities).
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub size: f64,
+    /// Its level by a word's size: `[at none, at full]`, between them as
+    /// big as the word is (0 to 1: held full the longest); its notes'
+    /// velocities taken by it (a part at none heard only for a word held
+    /// long).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_level: Option<[f64; 2]>,
     /// Following the ladder with no key known: brightness for pitch, its
     /// velocities taken by `(a + b × the ladder's step) × (1 + c × size)`,
-    /// `[a, b, c]`.
+    /// `[a, b, c]`, in place of its size's level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bright: Option<[f64; 3]>,
     /// A pan drawn at random within it for each note (0: their own).
@@ -775,7 +794,7 @@ pub struct Sub {
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Track {
     /// Its notes on the grid (or in seconds).
-    Notes(Notes),
+    Notes(Box<Notes>),
 
     /// A coin's clink on each word.
     Clink(Clink),
@@ -817,6 +836,62 @@ impl Track {
             Track::Moment(t) => t.tiers,
         }
     }
+
+    /// Its kind, as written.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Track::Notes(_) => "notes",
+            Track::Clink(_) => "clink",
+            Track::Trail(_) => "trail",
+            Track::Shower(_) => "shower",
+            Track::Climb(_) => "climb",
+            Track::Call(_) => "call",
+            Track::Moment(_) => "moment",
+        }
+    }
+
+    /// The instruments it plays.
+    pub fn instruments(&self) -> &[Instrument] {
+        match self {
+            Track::Notes(t) => std::slice::from_ref(&t.instrument),
+            Track::Clink(t) => &t.instruments,
+            Track::Trail(t) => std::slice::from_ref(&t.instrument),
+            Track::Shower(t) => &t.instruments,
+            Track::Climb(t) => std::slice::from_ref(&t.instrument),
+            Track::Call(_) | Track::Moment(_) => &[],
+        }
+    }
+
+    /// The same, to find their patches.
+    fn instruments_mut(&mut self) -> &mut [Instrument] {
+        match self {
+            Track::Notes(t) => std::slice::from_mut(&mut t.as_mut().instrument),
+            Track::Clink(t) => &mut t.instruments,
+            Track::Trail(t) => std::slice::from_mut(&mut t.instrument),
+            Track::Shower(t) => &mut t.instruments,
+            Track::Climb(t) => std::slice::from_mut(&mut t.instrument),
+            Track::Call(_) | Track::Moment(_) => &mut [],
+        }
+    }
+}
+
+impl Moment {
+    /// Its layered instruments found by `layers` (a name: the atoms it
+    /// strikes); what is wrong with the first that is not.
+    pub fn find_instruments(
+        &mut self,
+        layers: impl Fn(&str) -> Option<Vec<Atom>>,
+    ) -> Result<(), String> {
+        for (k, t) in self.tracks.iter_mut().enumerate() {
+            for i in t.instruments_mut() {
+                if i.atoms.is_empty() {
+                    i.atoms = (layers(&i.name).filter(|a| !a.is_empty()))
+                        .ok_or_else(|| format!("track {}: no instrument {:?}", k + 1, i.name))?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A moment: where it lands, how long it lasts at least, and its tracks.
@@ -838,6 +913,52 @@ pub struct Moment {
     /// Its tracks, played in their order.
     #[serde(default, rename = "track")]
     pub tracks: Vec<Track>,
+    /// What its notes' variations are keyed by (found as it is read).
+    #[serde(skip)]
+    pub keys: Keys,
+}
+
+/// What a moment's notes' variations are keyed by: its name, and each of
+/// its tracks by its kind, its name and its instrument (and, of tracks
+/// alike in those, its place among them). A track added, taken out or moved
+/// leaves every other's as it was; a note's own is its place in its track.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Keys {
+    /// The moment's.
+    pub moment: u64,
+    /// Each track's, in their order.
+    pub tracks: Vec<u64>,
+}
+
+/// `parts`' hash (FNV-1a, a part's end marked): the same every run.
+pub(crate) fn hash(parts: &[&str]) -> u64 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for p in parts {
+        for b in p.bytes().chain([0xFF]) {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    }
+    h
+}
+
+impl Keys {
+    /// `m`'s.
+    fn of(m: &Moment) -> Keys {
+        let mut seen: Vec<u64> = Vec::new();
+        let tracks = (m.tracks.iter())
+            .map(|t| {
+                let names: Vec<&str> = t.instruments().iter().map(|i| i.name.as_str()).collect();
+                let alike = hash(&[t.kind(), t.name().unwrap_or(""), &names.join("+")]);
+                let before = seen.iter().filter(|&&s| s == alike).count();
+                seen.push(alike);
+                hash(&[&alike.to_string(), &before.to_string()])
+            })
+            .collect();
+        Keys {
+            moment: hash(&[&m.name]),
+            tracks,
+        }
+    }
 }
 
 impl Moment {
@@ -846,6 +967,7 @@ impl Moment {
         let mut m: Moment = toml::from_str(text).map_err(|e| e.to_string())?;
         m.name = name.to_owned();
         m.check()?;
+        m.keys = Keys::of(&m);
         Ok(m)
     }
 

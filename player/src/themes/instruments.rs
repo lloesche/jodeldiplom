@@ -48,6 +48,21 @@ use crate::store::writer::Writer;
 use crate::theme::Theme;
 use crate::work::outbox::Outbox;
 
+/// The layers of the layered instrument `name` in `theme`'s layers: its
+/// file `instruments/<name>.layers` (the first there is), a patch's name a
+/// line, `#` a remark (`Brass`: its saw and its phase distortion, every
+/// note struck on both); none if there is no such file, or it names a
+/// patch there is none of.
+pub fn layered(themes: &Themes, theme: &str, name: &str) -> Option<Vec<Atom>> {
+    let path = format!("{INSTRUMENTS}/{name}.layers");
+    let layer = themes.layers(theme, &path).into_iter().next()?;
+    let text = String::from_utf8_lossy(&layer.bytes);
+    (text.lines().map(str::trim))
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(Atom::named)
+        .collect()
+}
+
 /// The path of `atom`'s instrument in a theme.
 pub fn path(atom: Atom) -> String {
     format!("{INSTRUMENTS}/{}.txt", atom.name())
