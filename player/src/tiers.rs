@@ -65,6 +65,9 @@ pub struct TierSpec {
     /// Its name, as shown (its sounds are named after it too, in lower
     /// case).
     pub name: &'static str,
+    /// Its name cut short, where five stand side by side (the sequencer's
+    /// tier LEDs): "G", "Gr", "Aw", "Am", "D".
+    pub short: &'static str,
     /// The shine it takes, where the original reaches 1.
     pub bar: f64,
     /// The share of the original's pitch it takes too, if it asks one.
@@ -129,6 +132,7 @@ impl TierSpec {
 pub static TIERS: [TierSpec; 5] = [
     TierSpec {
         name: "Good",
+        short: "G",
         bar: 0.60,
         pitch_bar: None,
         earned: false,
@@ -159,6 +163,7 @@ pub static TIERS: [TierSpec; 5] = [
     },
     TierSpec {
         name: "Great",
+        short: "Gr",
         bar: 0.72,
         pitch_bar: None,
         earned: false,
@@ -189,6 +194,7 @@ pub static TIERS: [TierSpec; 5] = [
     },
     TierSpec {
         name: "Awesome",
+        short: "Aw",
         bar: 0.80,
         pitch_bar: None,
         earned: false,
@@ -220,6 +226,7 @@ pub static TIERS: [TierSpec; 5] = [
     },
     TierSpec {
         name: "Amazing",
+        short: "Am",
         bar: 0.87,
         pitch_bar: None,
         earned: false,
@@ -259,6 +266,7 @@ pub static TIERS: [TierSpec; 5] = [
     },
     TierSpec {
         name: "Diva",
+        short: "D",
         bar: 0.94,
         pitch_bar: Some(0.92),
         earned: true,

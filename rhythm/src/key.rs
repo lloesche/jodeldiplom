@@ -164,6 +164,55 @@ impl Key {
         };
         steps.map(|s| (self.tonic() + s) % 12)
     }
+
+    /// Its tonic's letter as its name spells it (0 C, 1 D … 6 B): E♭
+    /// major's an E, C♯ minor's a C. Its scale's degrees take the letters
+    /// from it on, one a degree ([`spell`]).
+    pub fn letter(&self) -> u8 {
+        let t = usize::from(self.tonic());
+        let name = if self.minor() {
+            MINOR_NAMES[t]
+        } else {
+            MAJOR_NAMES[t]
+        };
+        let first = name.chars().next().unwrap_or('C');
+        LETTERS.iter().position(|(l, _)| *l == first).unwrap_or(0) as u8
+    }
+}
+
+/// The letters' pitch classes, C first.
+const LETTERS: [(char, u8); 7] = [
+    ('C', 0),
+    ('D', 2),
+    ('E', 4),
+    ('F', 5),
+    ('G', 7),
+    ('A', 9),
+    ('B', 11),
+];
+
+/// MIDI note `midi` spelled on letter `letter` (0 C … 6 B) with its
+/// octave: "A3", "E♭4", "C♭5" (B4 on C), "E♯5" (F5 on E). A key's degrees
+/// lie a semitone at most off their letters (the spellings of
+/// [`Key::name`] make it so), so one sharp or flat at most.
+pub fn spell(letter: u8, midi: i32) -> String {
+    let (name, natural) = LETTERS[usize::from(letter % 7)];
+    // How far the note is off its letter's natural, nearest way round.
+    let off = (midi.rem_euclid(12) - i32::from(natural) + 18).rem_euclid(12) - 6;
+    debug_assert!(off.abs() <= 1, "{midi} is {off} off {name}");
+    let mark = match off {
+        -1 => "♭",
+        1 => "♯",
+        _ => "",
+    };
+    let octave = (midi - off).div_euclid(12) - 1;
+    format!("{name}{mark}{octave}")
+}
+
+/// Pitch class `pitch_class`'s note at `floor` (a MIDI note) or the first
+/// above it: where a key's tonic sits in a register.
+pub fn home(pitch_class: u8, floor: i32) -> i32 {
+    floor + (i32::from(pitch_class) - floor).rem_euclid(12)
 }
 
 /// The frames the spectrum of `len` samples has: librosa's for each octave

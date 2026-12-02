@@ -59,7 +59,7 @@ impl Pentatonic {
     /// The tonic as a MIDI note at or above `floor`, within an octave of
     /// it.
     pub(crate) fn home(&self, floor: i32) -> i32 {
-        floor + (i32::from(self.tonic) - floor).rem_euclid(12)
+        jodel_rhythm::key::home(self.tonic, floor)
     }
 
     /// The degree of the `k`-th tone of the tonic triad up the pentatonic
