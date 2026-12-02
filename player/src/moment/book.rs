@@ -2,7 +2,7 @@
 //! each the first of its layers that reads ([`Book::of`]), the moments
 //! inside others found; the built-in themes' as built ([`book`]).
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use super::{Moment, Track, FOLDER};
 use crate::themes::Themes;
@@ -17,7 +17,7 @@ fn read(themes: &Themes, theme: &str, name: &str, text: &str) -> Result<Moment, 
 }
 
 /// A theme's moments, by name.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Book {
     /// Every moment.
     pub moments: Vec<Moment>,
@@ -64,6 +64,12 @@ impl Book {
                 }
             }
         }
+        Book::linked(moments)
+    }
+
+    /// The book of `moments`, its moments inside others found; a moment
+    /// playing one that is not there, or itself, is noted and left out.
+    pub fn linked(moments: Vec<Moment>) -> Book {
         let mut book = Book { moments };
         while let Err((bad, e)) = book.link() {
             crate::trace::note(format_args!("moments: {e}, left out"));
@@ -143,15 +149,21 @@ impl Book {
 
 /// Every built-in theme's moments ([`crate::theme::THEMES`]' order: by
 /// their places), as built: Plain's, unless a theme has its own.
-static BUILT_IN: LazyLock<Vec<Book>> = LazyLock::new(|| {
+static BUILT_IN: LazyLock<Vec<Arc<Book>>> = LazyLock::new(|| {
     let themes = Themes::built_in();
     (crate::theme::THEMES.iter())
-        .map(|t| Book::of(&themes, t.name))
+        .map(|t| Arc::new(Book::of(&themes, t.name)))
         .collect()
 });
 
-/// The moments played in the theme at `place` ([`crate::theme::Theme::place`]),
-/// as built (the user's own moments are a later stage's).
+/// The moments of the theme at `place` ([`crate::theme::Theme::place`]) as
+/// built (what the game plays in it with none of the user's own:
+/// [`crate::core::moment_book`]).
 pub fn book(place: usize) -> &'static Book {
     &BUILT_IN[place.min(BUILT_IN.len() - 1)]
+}
+
+/// The same, shared (a conductor holds the book it plays).
+pub fn shared(place: usize) -> Arc<Book> {
+    Arc::clone(&BUILT_IN[place.min(BUILT_IN.len() - 1)])
 }

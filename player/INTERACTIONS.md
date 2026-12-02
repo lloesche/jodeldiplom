@@ -1687,6 +1687,42 @@ really found, as its workers tell it: never a progress they did not tell.
   - `rendering_allocates_nothing` (synth)
   - `playing_live_allocates_nothing_on_the_mixer_thread` (output)
 
+- **Y7.** The Synth tab lists the game's sounds or its moments (a switch
+  over the left column). With the moments listed, the selected moment's
+  sequencer is in the middle: its tracks as rows (a track of notes on
+  the grid as steps, in steps as fine as its notes need; the other kinds,
+  and notes timed by seconds, as a row of words), each with its tiers
+  (none first) and its level; a press on a step adds or takes away a note
+  at the track's pitch, a track chosen opens its piano roll (its scale's
+  rows in the song's key, a drum one row; a range over its rows, two notes
+  on one pitch at tiers apart each half its row) beside its instrument's
+  patch (a layered one's layers each edited alone: an edit changes every
+  moment on it), or (off the grid) its settings as sliders and choices.
+  Every edit is a draft of the moment in the theme compared, checked as
+  its file is (one refused changes nothing and says why). Play hears the
+  draft as the game plays it (its landing rule, the key and tempo shown,
+  the tier chosen); Keep writes it as the theme's moment in the user's
+  themes (whole or not at all) and the game's conductor plays it from
+  then on (at the start too); As built deletes the user's file.
+  - `the_sequencer_edits_plays_and_keeps_a_moment`
+  - `a_moment_is_edited_kept_and_reverted_by_theme` (`core::moment_book`)
+  - `a_kept_moment_reads_back_over_the_one_beneath_it` (`themes::moments`)
+  - `edits_keep_notes_apart` (`moment::edit`)
+  - `the_grid_spans_every_note_as_finely_as_they_need` (`moment::cursor`)
+  - `the_roll_lays_notes_on_their_rows_and_says_what_is_pressed` (`gui::widgets::sequencer`)
+- **Y8.** The keys are the sequencer's while it has them (`enter` on the
+  moments, or a press on its grid; its cursor ringed in the accent's
+  thread, a faint ring while it has them not, the keys said under its
+  tracks): `←` `→` a step, `↑` `↓` a track (the roll: a row), `enter` a
+  note added or taken away there, shift with `↑` `↓` the note a degree,
+  `+` `-` (shift with `→` `←`) a step longer or shorter, `r` the roll or
+  the overview, `P` Play, `esc` gives them back. The keyboard's letters
+  still play. Otherwise the tab's own keys are in force: `↑` `↓` the
+  moments, `-` `+` the tempo. A track's name is written by the keys
+  after its name is pressed (`enter` keeps it, `esc` leaves it).
+  - `the_sequencer_s_keys_are_its_own_while_it_has_them`
+  - `keys_move_the_cursor_and_edit_where_it_is` (`moment::cursor`)
+
 ## Shader
 
 - **L1.** The Shader tab is the seventh tab, after the Synth tab (`tab`

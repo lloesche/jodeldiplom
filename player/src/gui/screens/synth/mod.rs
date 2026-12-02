@@ -13,6 +13,7 @@
 //! keyboard's ([`Grab::Piano`]): the key under it sounds while it is held.
 
 mod patch;
+pub mod seq;
 mod sounds;
 
 pub use patch::knob_id;
@@ -49,17 +50,28 @@ pub fn reveal(state: &State) -> Reveal {
 /// sounds, the patch and the keyboard.
 pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
     let m = Synth::of(state);
+    let (left, middle) = match &m.seq {
+        Some(s) => (seq::list(s), seq::middle(&m, s)),
+        None => (sounds::view(&m), patch::view(&m)),
+    };
+    let left = column![seq::modes(state.synth.mode), left].spacing(space::S);
     let body = column![
         header(&m),
         row![
-            container(sounds::view(&m)).width(SOUNDS_WIDTH).height(Fill),
-            container(patch::view(&m)).width(Fill).height(Fill),
+            container(left).width(SOUNDS_WIDTH).height(Fill),
+            container(middle).width(Fill).height(Fill),
         ]
         .spacing(space::L)
         .height(Fill),
-        keyboard(&m.keyboard),
     ]
     .spacing(space::M);
+    // The keyboard across the foot with the sounds listed; with the
+    // moments, its room is the sequencer's (its computer keys still play).
+    let body = if m.seq.is_none() {
+        body.push(keyboard(&m.keyboard))
+    } else {
+        body
+    };
     let body = container(body)
         .padding(space::L)
         .width(size.width)

@@ -29,6 +29,8 @@
 
 mod book;
 mod check;
+pub mod cursor;
+pub mod edit;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -38,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use crate::sfx::conductor::{tags, Atom};
 use crate::tiers::Tier;
 
-pub use book::{book, Book};
+pub use book::{book, shared, Book};
 
 /// Ticks a sixteenth: a note's step and length are counted in them (a
 /// thirty-second is 120, a beat 960).
@@ -113,6 +115,16 @@ impl Tiers {
     /// These and `tier`.
     pub fn with(self, tier: Option<Tier>) -> Tiers {
         Tiers(self.0 | Tiers::bit(tier))
+    }
+
+    /// These but `tier`.
+    pub fn without(self, tier: Option<Tier>) -> Tiers {
+        Tiers(self.0 & !Tiers::bit(tier))
+    }
+
+    /// The tiers both these and `other` have.
+    pub fn and(self, other: Tiers) -> Tiers {
+        Tiers(self.0 & other.0)
     }
 
     /// Whether it plays at `tier` (none: under the first).
@@ -545,6 +557,15 @@ impl TierLevels {
     /// Whether it has a level for `tier`.
     pub fn has(&self, tier: Option<Tier>) -> bool {
         self.0[TierLevels::place(tier)].is_some()
+    }
+
+    /// The level of the tier nearest `tier` that has one (1: none has).
+    pub fn near(&self, tier: Option<Tier>) -> f64 {
+        let at = TierLevels::place(tier) as i32;
+        (self.0.iter().enumerate())
+            .filter_map(|(k, v)| Some(((k as i32 - at).abs(), (*v)?)))
+            .min_by(|a, b| a.0.cmp(&b.0))
+            .map_or(1.0, |(_, v)| v)
     }
 }
 

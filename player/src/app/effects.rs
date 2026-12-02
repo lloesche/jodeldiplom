@@ -83,6 +83,15 @@ impl App {
                     store.keep(theme, atom, patch);
                 }
             }
+            Effect::KeepMoment {
+                theme,
+                name,
+                moment,
+            } => {
+                if let Some(store) = &self.moments {
+                    store.keep(theme, name, moment.map(|m| *m));
+                }
+            }
             Effect::KeepLook(look) => {
                 if let Some(store) = &self.looks {
                     store.keep(look);

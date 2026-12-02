@@ -37,20 +37,23 @@ pub fn knob_id(spec: &Spec) -> String {
 
 /// The middle of the tab.
 pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
-    let p = &m.patch;
+    column![title(m), atoms(m), editor(&m.patch)]
+        .spacing(space::M)
+        .width(Fill)
+        .height(Fill)
+        .boxed()
+}
+
+/// The patch `p` edited: its engine, its envelope, its parameters, where
+/// it stands with Keep and As built (the sequencer's track's instrument
+/// shows in it too).
+pub fn editor<'a>(p: &PatchView) -> Element<'a, Message> {
     let groups = scrollable(params(p)).id("synth-params").height(Fill);
-    column![
-        title(m),
-        atoms(m),
-        engines(p.engine),
-        envelope(p),
-        groups,
-        footer(p.status),
-    ]
-    .spacing(space::M)
-    .width(Fill)
-    .height(Fill)
-    .boxed()
+    column![engines(p.engine), envelope(p), groups, footer(p.status)]
+        .spacing(space::M)
+        .width(Fill)
+        .height(Fill)
+        .boxed()
 }
 
 /// The sound's name and moment, the layers its tier switches on, Play.

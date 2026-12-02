@@ -18,9 +18,13 @@ own **instruments** (an instrument is a patch of the theme: `Pop`,
 several, every note struck on each: `Brass`, which the theme's
 `instruments/Brass.layers` lists, a patch a line, its saw and its phase
 distortion; the first such file of its layers that names patches there
-are, a broken one noted and passed over). For now
-the game plays the built-in moments (`moment::book`); the user's own are
-read the same way once an editor makes them.
+are, a broken one noted and passed over). The game plays each theme's moments as the user keeps them
+(`core::moment_book`: read at the start, made anew at each Keep), the
+built-in ones (`moment::book`) where the user has none. The Synth tab's
+sequencer edits them (`core::sequencer`, the edits `moment::edit`, each
+checked as a file is): Keep writes the moment through its writer
+(`Moment::to_toml`, comments not kept) as the user's file of its theme,
+`Jodeldiplom Data/themes/<theme>/moments/<name>.toml`; As built deletes it.
 
 ## A moment, as a person writes one
 

@@ -206,6 +206,11 @@ pub enum Context {
     LyricsText,
     /// The Synth tab.
     Synth,
+    /// The Synth tab's sequencer, while it has the keys (before
+    /// [`Context::Synth`]).
+    Sequencer,
+    /// Writing the name of the sequencer's track chosen.
+    SeqName,
     /// The Shader tab.
     Shader,
     /// Typing a search of the Shader tab's presets (after `/`).
@@ -237,6 +242,10 @@ impl Context {
             Context::LyricsEditor => "Lyrics editor (e on the Karaoke tab)",
             Context::LyricsText => "Lyrics editor, writing (after enter)",
             Context::Synth => "Synth tab",
+            Context::SeqName => "Synth tab, writing a track's name",
+            Context::Sequencer => {
+                "Synth tab, the sequencer (after enter on the moments, or a click on it)"
+            }
             Context::Shader => "Shader tab",
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
         }
@@ -255,7 +264,11 @@ impl Context {
     pub fn types(self) -> bool {
         matches!(
             self,
-            Context::Filter | Context::Palette | Context::HelpSearch | Context::ShaderSearch
+            Context::Filter
+                | Context::Palette
+                | Context::HelpSearch
+                | Context::ShaderSearch
+                | Context::SeqName
         )
     }
 }
@@ -330,6 +343,10 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Karaoke => anywhere(&[Context::Karaoke]),
             Side::Mixer => anywhere(&[Context::Desk]),
             Side::Synth if state.synth.themes.is_some() => anywhere(&[Context::ChoiceList]),
+            Side::Synth if crate::core::sequencer::naming(state) => vec![Context::SeqName],
+            Side::Synth if crate::core::sequencer::has_keys(state) => {
+                anywhere(&[Context::Sequencer, Context::Synth])
+            }
             Side::Synth => anywhere(&[Context::Synth]),
             Side::Shader if crate::core::shader_tab::searching(state) => {
                 vec![Context::ShaderSearch]

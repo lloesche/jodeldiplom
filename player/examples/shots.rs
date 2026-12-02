@@ -781,6 +781,29 @@ fn main() {
                 s.synth.themes = Some(0);
                 s
             }),
+            ("synth-seq", {
+                // The moments listed: the top rung's stinger open in the
+                // sequencer, no track chosen.
+                synth_seq(&state, "stinger", &[])
+            }),
+            ("synth-seq-roll", {
+                // Its arpeggio chosen: its roll beside the Pluck's patch,
+                // the keys the sequencer's, the cursor on a note with a chip.
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::moment::cursor::{Focus, On};
+                use jodeldiplom::moment::edit::Row;
+                let focus = Focus {
+                    track: 5,
+                    tick: 720,
+                    row: Row::Degree(8),
+                };
+                synth_seq(&state, "stinger", &[SeqAction::Cursor(focus, On::Roll)])
+            }),
+            ("synth-seq-settings", {
+                // The payout's shower chosen: off the grid, its settings.
+                use jodeldiplom::core::sequencer::SeqAction;
+                synth_seq(&state, "payout", &[SeqAction::Track(Some(2))])
+            }),
             ("shader", {
                 // The Shader tab on the night drive, its halation selected.
                 let mut s = state.clone();
@@ -1024,4 +1047,26 @@ fn main() {
     }
     // The player stops with the window's state.
     drop(shots);
+}
+
+/// The Synth tab with the moments listed, `moment` open, then `then` done.
+fn synth_seq(
+    state: &State,
+    moment: &str,
+    then: &[jodeldiplom::core::sequencer::SeqAction],
+) -> State {
+    use jodeldiplom::core::sequencer::{Mode, SeqAction};
+    use jodeldiplom::core::synth_tab::SynthAction;
+    let mut s = state.clone();
+    s.side = Side::Synth;
+    let k = (s.moments.names(s.bench_theme()))
+        .position(|n| n == moment)
+        .unwrap_or(0);
+    let seq = |a| Action::Synth(SynthAction::Seq(a));
+    jodeldiplom::core::update(&mut s, seq(SeqAction::Mode(Mode::Moments)));
+    jodeldiplom::core::update(&mut s, seq(SeqAction::Moment(k)));
+    for a in then {
+        jodeldiplom::core::update(&mut s, seq(a.clone()));
+    }
+    s
 }

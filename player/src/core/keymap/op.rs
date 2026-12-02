@@ -269,6 +269,12 @@ pub enum Op {
     SynthKeep,
     /// Synth: the patch shown back to its built-in one.
     SynthRevert,
+    /// Sequencer: a key of its cursor's.
+    Seq(crate::moment::cursor::Press),
+    /// Sequencer: play the moment.
+    SeqPlay,
+    /// Sequencer: the keys from the overview to the roll, or back.
+    SeqSwitch,
     /// Shader: the stack's pass so many on selected (back, when
     /// negative).
     ShaderLayer(i8),
@@ -421,6 +427,9 @@ impl Op {
             Op::SynthTempo(_) => "Synth: the sounds' tempo",
             Op::SynthKeep => "Synth: keep the patch",
             Op::SynthRevert => "Synth: the patch as built",
+            Op::Seq(_) => "Sequencer: the cursor",
+            Op::SeqPlay => "Sequencer: play the moment",
+            Op::SeqSwitch => "Sequencer: the overview or the roll",
             Op::ShaderLayer(_) => "Shader: the stack's next pass",
             Op::ShaderMove(_) => "Shader: move the pass",
             Op::ShaderRemove => "Shader: take the pass out",
@@ -555,6 +564,8 @@ impl Op {
             }
             Op::SynthNote(_) => (Synth, Key),
             Op::SynthTheme | Op::SynthKeep | Op::SynthRevert => (Synth, Command),
+            Op::Seq(_) | Op::SeqSwitch => (Sequencer, Move),
+            Op::SeqPlay => (Synth, Key),
             Op::ShaderLayer(_) | Op::ShaderMove(_) => (Shader, Move),
             Op::ShaderRemove | Op::ShaderKeep | Op::ShaderAsBuilt => (Shader, Command),
         }

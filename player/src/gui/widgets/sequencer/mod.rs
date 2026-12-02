@@ -1,50 +1,63 @@
 //! The moment sequencer: a moment's tracks as rows of steps ([`steps`],
-//! the overview) and the chosen track's notes on the song's scale
-//! ([`piano_roll`]), over a small moment model ([`model`]).
+//! the overview) and the chosen track's notes on its rows ([`piano_roll`]),
+//! over the game's moment model itself ([`crate::moment`]: its edits,
+//! [`Edit`], checked as its file is; its grid, [`Span`]; the keys' cursor,
+//! [`Focus`]).
 //!
 //! Felt holds things, clay is pressed: each track's row is a strip of felt,
 //! its beats sunk into it as patches (the first of a bar a little warmer),
 //! so the beats read as columns; its notes are small pieces of clay in the
-//! track's own tone (a melodic track's as short bars at their height in the
-//! row, higher the higher the note, a chord one taller piece; a drum's as
-//! round beads); its tiers are clay LEDs lit in the theme's tier colours,
-//! its level a run of them. The roll lies on a stitched felt panel, its
-//! tonic rows tinted strips over it, its notes clay bars. Every piece by a
-//! hand of its own ([`hand`]), a note's from what it is (its track, step
-//! and degree), so it keeps its hand while others come and go.
+//! track's own tone (a held note a bar over its steps, one played as its
+//! patch holds it a short pill, a degree drawn from a range a piece over
+//! its rows, a drum's a round bead), at their height in the row; its tiers
+//! (none and each of the tier table's) are clay LEDs lit in the theme's
+//! tier colours, its level a run of them. A track off the grid (a clink, a
+//! shower, the glitter's trail, the payout's climb, the announcer's call,
+//! a moment inside, notes timed by seconds) is a row of words saying what
+//! it does: its settings are edited beside the grid, not on it. The roll
+//! lies on a stitched felt panel, its tonic rows tinted strips over it,
+//! its notes clay bars (two on one pitch at once at tiers apart each half
+//! its row, their chips' LEDs on them). Every piece by a hand of its own
+//! ([`hand`]), a note's from what it is (its track, step and row), so it
+//! keeps its hand while others come and go.
 //!
-//! The widgets only draw and say what was pressed ([`Action`]: a track
-//! chosen, or an [`Edit`] of the moment, which the window makes with
-//! [`Moment::apply`]); the keys go through [`Focus::press`] (the window
-//! binds them). What the moment does not hold comes in a [`View`]: the
-//! track chosen, the cursor, the degree a new note takes, which tracks'
-//! instruments are drums (asked by the instrument's name), the theme.
+//! The steps are as fine as the moment's notes need (a sixteenth, or a
+//! thirty-second, or a sixty-fourth: [`Span::of`]), from the earliest
+//! lead-in to the bar after the last note.
+//!
+//! The widgets only draw and say what was pressed ([`Action`]); the keys
+//! go through [`Focus::press`] (the window binds them). What the moment
+//! does not hold comes in a [`View`]: the track chosen, the cursor and
+//! whether the keys are the sequencer's (its ring in the accent, else
+//! faint), the song's key, the theme.
 
 use iced::alignment::Vertical;
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
 use iced::widget::text::Alignment;
 use iced::{Color, Point, Rectangle, Size};
+use jodel_rhythm::key::Key;
 
 use super::plate::{Clay, Felt, Piece};
 use crate::gui::look::{self, line, radius, size};
+use crate::moment::edit::BAR;
+use crate::moment::{Moment, Track};
 use crate::theme::Theme;
+use crate::tiers::Tier;
 
-pub mod keys;
-pub mod model;
 pub mod roll;
 pub mod scale;
 pub mod steps;
 #[cfg(test)]
 mod tests;
 
-pub use keys::{Answer, Focus, On, Press};
-pub use model::{Edit, Moment, Note, Reach, Tiers, Track};
+pub use crate::moment::cursor::{Focus, On, Press, Span};
+pub use crate::moment::edit::{Edit, Reach, Row};
 pub use roll::piano_roll;
-pub use scale::Scale;
+pub use scale::Rows;
 pub use steps::steps;
 
 /// What a press on the widgets says.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// A track chosen (its name pressed): its roll opens.
     Select {
@@ -53,49 +66,73 @@ pub enum Action {
     },
     /// The moment changed.
     Edit(Edit),
+    /// The keys' cursor put there on a widget, the keys the sequencer's,
+    /// and what the press asks of the moment there (none: the cursor
+    /// alone).
+    Press {
+        /// Where.
+        focus: Focus,
+        /// On which widget.
+        on: On,
+        /// What it asks.
+        edit: Option<Edit>,
+    },
 }
 
-/// What the widgets show besides the moment: the editor's, and what the
-/// caller knows of its instruments.
-#[derive(Clone, Copy)]
-pub struct View<'a> {
+/// What the widgets show besides the moment.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
     /// The track chosen: its row stitched in the accent, its notes in the
     /// roll.
     pub selected: Option<usize>,
     /// The keys' cursor.
     pub focus: Option<Focus>,
-    /// The degree a note added by a step's press in the overview takes.
-    pub degree: u8,
-    /// Whether the instrument of that name is a drum (one pitch, its notes
-    /// drawn as beads): the caller's knowledge of its instruments, asked
-    /// with each track's.
-    pub drum: &'a dyn Fn(&str) -> bool,
+    /// The widget the cursor is on.
+    pub on: On,
+    /// Whether the keys are the sequencer's: its cursor in the accent
+    /// (else a faint ring).
+    pub keys: bool,
+    /// The song's key the roll's rows are spelled in (none: degrees).
+    pub key: Option<Key>,
+    /// The grid shown.
+    pub span: Span,
     /// The theme the tiers' colours are its.
     pub theme: &'static Theme,
 }
 
-/// No instrument is a drum.
-fn no_drums(_: &str) -> bool {
-    false
-}
-
-impl<'a> View<'a> {
-    /// Nothing chosen, no cursor, new notes on the tonic, no drums, in
+impl View {
+    /// `moment` over its grid, nothing chosen, no cursor, no key, in
     /// `theme`.
-    pub fn new(theme: &'static Theme) -> View<'a> {
+    pub fn new(theme: &'static Theme, moment: &Moment) -> View {
         View {
             selected: None,
             focus: None,
-            degree: 1,
-            drum: &no_drums,
+            on: On::Steps,
+            keys: false,
+            key: None,
+            span: Span::of(moment),
             theme,
         }
     }
 
-    /// Whether `track`'s instrument is a drum.
-    pub fn drum(&self, track: &Track) -> bool {
-        (self.drum)(&track.instrument)
+    /// The cursor on `on`, if it is there.
+    fn cursor(&self, on: On) -> Option<Focus> {
+        self.focus.filter(|_| self.on == on)
     }
+}
+
+/// The tiers a track's LEDs are for, in their order: none (under the
+/// first), then each of the tier table's.
+pub fn tiers() -> impl Iterator<Item = Option<Tier>> {
+    std::iter::once(None).chain(Tier::ALL.map(Some))
+}
+
+/// A tier's colour in `theme` (none's: the faint ink's).
+pub fn tier_color(theme: &Theme, tier: Option<Tier>) -> Color {
+    tier.map_or(look::dim_ink(), |t| {
+        let [r, g, b] = theme.color(t);
+        Color::from_rgb(r, g, b)
+    })
 }
 
 /// A moment's steps across an area: where each lies.
@@ -103,52 +140,58 @@ impl<'a> View<'a> {
 pub struct Columns {
     /// The area the steps fill across.
     pub area: Rectangle,
-    /// How many there are (one at least).
-    pub steps: u16,
+    /// The grid.
+    pub span: Span,
 }
 
 impl Columns {
-    /// `steps` across `area`.
-    pub fn new(area: Rectangle, steps: u16) -> Columns {
-        Columns {
-            area,
-            steps: steps.max(1),
-        }
+    /// `span`'s steps across `area`.
+    pub fn new(area: Rectangle, span: Span) -> Columns {
+        Columns { area, span }
+    }
+
+    /// How many steps.
+    pub fn steps(&self) -> u16 {
+        self.span.steps()
     }
 
     /// One step's width.
     pub fn width(&self) -> f32 {
-        self.area.width / f32::from(self.steps)
+        self.area.width / f32::from(self.steps())
     }
 
-    /// Where step `step` starts across (`steps`: where the last ends).
-    pub fn x(&self, step: u16) -> f32 {
-        self.area.x + f32::from(step) * self.width()
+    /// Where tick `tick` lies across (`span.to`: where the last step ends).
+    pub fn x(&self, tick: i32) -> f32 {
+        self.area.x + (tick - self.span.from) as f32 / self.span.res as f32 * self.width()
     }
 
-    /// The step `x` is on, if any.
-    pub fn at(&self, x: f32) -> Option<u16> {
+    /// The tick the step `x` is on starts at, if any.
+    pub fn at(&self, x: f32) -> Option<i32> {
         let step = ((x - self.area.x) / self.width()).floor();
-        (0.0..f32::from(self.steps))
+        (0.0..f32::from(self.steps()))
             .contains(&step)
-            .then_some(step as u16)
+            .then(|| self.span.tick(step as u16))
     }
 
-    /// The step boundary nearest `x` (0 to `steps`).
-    pub fn edge_near(&self, x: f32) -> u16 {
-        ((x - self.area.x) / self.width())
+    /// The step boundary nearest `x`, its tick.
+    pub fn edge_near(&self, x: f32) -> i32 {
+        let k = ((x - self.area.x) / self.width())
             .round()
-            .clamp(0.0, f32::from(self.steps)) as u16
+            .clamp(0.0, f32::from(self.steps()));
+        self.span.from + k as i32 * self.span.res
     }
 
-    /// Where a note from `step`, `len` steps long, lies across: its left
-    /// and its width, a little gap from the next.
-    pub fn bar(&self, step: u16, len: u16) -> (f32, f32) {
-        let gap = (self.width() * 0.12).clamp(1.0, 2.5);
-        (
-            self.x(step) + gap / 2.0,
-            f32::from(len) * self.width() - gap,
-        )
+    /// Where a note from `tick`, held `len` ticks (none: as its patch
+    /// holds it, a short pill), lies across: its left and its width, a
+    /// little gap from the next.
+    pub fn bar(&self, tick: i32, len: Option<i32>) -> (f32, f32) {
+        let w = self.width();
+        let gap = (w * 0.12).clamp(1.0, 2.5);
+        let width = match len {
+            Some(l) => (l as f32 / self.span.res as f32 * w - gap).max(2.0),
+            None => (w * 0.8).clamp(4.0, 12.0),
+        };
+        (self.x(tick) + gap / 2.0, width)
     }
 }
 
@@ -173,11 +216,16 @@ mod kind {
     pub const TONIC: u32 = 6;
     /// The roll's own pieces (its beats), not a track's.
     pub const ROLL: u32 = 7;
+    pub const CHIP: u32 = 8;
 }
 
-/// The hand of track `track`'s note on `step` on `degree`.
-pub fn note_hand(track: usize, step: u16, degree: u8) -> u32 {
-    hand(&[kind::NOTE, track as u32, u32::from(step), u32::from(degree)])
+/// The hand of track `track`'s note from `tick` on `row`.
+pub fn note_hand(track: usize, tick: i32, row: Row) -> u32 {
+    let row = match row {
+        Row::Degree(d) => d as u32,
+        Row::Drum => 0,
+    };
+    hand(&[kind::NOTE, track as u32, tick as u32, row])
 }
 
 /// The tones the tracks' clay comes in, by their place (round again past
@@ -198,6 +246,22 @@ pub fn tone(track: usize) -> Color {
     look::tint(Color::from_rgb(r, g, b), look::clay(), 0.82)
 }
 
+/// What a track says of itself in its row's label: its instrument (or its
+/// kind), and its layer's name.
+pub fn label(track: &Track) -> (String, Option<&str>) {
+    let what = match track {
+        Track::Notes(n) => n.instrument.name.clone(),
+        Track::Call(_) => "Announcer".to_owned(),
+        Track::Moment(s) => format!("→ {}", s.moment),
+        t => format!(
+            "{} · {}",
+            t.kind(),
+            t.instrument().map_or("", |i| i.name.as_str())
+        ),
+    };
+    (what, track.name())
+}
+
 /// How a note's clay is shown.
 #[derive(Clone, Copy, Debug, Default)]
 struct Shown {
@@ -215,11 +279,11 @@ fn note_clay(
     body: Rectangle,
     radius: f32,
     tone: Color,
-    velocity: f32,
+    velocity: f64,
     hand: u32,
     shown: Shown,
 ) -> Piece {
-    let fill = look::lit(tone, -0.35 * (1.0 - velocity.clamp(0.0, 1.0)));
+    let fill = look::lit(tone, -0.35 * (1.0 - velocity.clamp(0.0, 1.0) as f32));
     let mut clay = Clay::new(body, radius, fill)
         .height(if shown.bead { 0.7 } else { 0.6 })
         .hover(if shown.hovered { 1.0 } else { 0.0 })
@@ -238,19 +302,20 @@ fn note_clay(
 /// columns. `of` (what they are of: a row, `[kind::ROW, track]`; the
 /// roll, `[kind::ROLL, 0]`) makes their hands their own.
 fn beats(columns: &Columns, under: Color, of: [u32; 2]) -> Vec<Piece> {
-    let beat = model::STEPS_PER_BEAT;
+    let span = columns.span;
+    let beat = span.per_beat().max(1);
     let area = columns.area;
-    let gap = (columns.width() * 0.18).clamp(1.0, 3.0);
-    (0..columns.steps.div_ceil(beat))
+    let gap = (columns.width() * f32::from(beat) * 0.05).clamp(1.0, 3.0);
+    (0..columns.steps().div_ceil(beat))
         .map(|b| {
-            let from = b * beat;
-            let to = (from + beat).min(columns.steps);
+            let from = span.tick(b * beat);
+            let to = span.tick(((b + 1) * beat).min(columns.steps()));
             let (x, end) = (columns.x(from), columns.x(to));
             let body = Rectangle::new(
                 Point::new(x + gap / 2.0, area.y),
                 Size::new(end - x - gap, area.height),
             );
-            let fill = if b % model::BEATS_PER_BAR == 0 {
+            let fill = if from.rem_euclid(BAR) == 0 {
                 look::tint(look::stitch(), look::lit(under, -0.16), 0.1)
             } else {
                 look::lit(under, -0.2)
@@ -284,14 +349,18 @@ fn write(
     });
 }
 
-/// The keys' cursor round `cell`: the accent's thread, as the focus ring.
-fn ring(frame: &mut Frame, cell: Rectangle) {
+/// The keys' cursor round `cell`: the accent's thread while the keys are
+/// the sequencer's (the focus ring), else a faint one (where they go).
+fn ring(frame: &mut Frame, cell: Rectangle, keys: bool) {
     let r = cell.expand(1.5);
+    let (color, width) = if keys {
+        (look::accent_thread(), line::FOCUS)
+    } else {
+        (look::alpha(look::thread(), 0.7), 1.0)
+    };
     frame.stroke(
         &Path::rounded_rectangle(r.position(), r.size(), (radius::CONTROL * 0.5).into()),
-        Stroke::default()
-            .with_color(look::accent_thread())
-            .with_width(line::FOCUS),
+        Stroke::default().with_color(color).with_width(width),
     );
 }
 
@@ -309,13 +378,15 @@ fn fitted(text: &str, width: f32, size: f32) -> String {
 }
 
 /// The bars' numbers over `columns`, each over its bar's first step, and
-/// the other beats' faint where there is room ("1.2"): written in `frame`,
-/// their feet at `y`.
+/// the other beats' faint where there is room ("1.2"; a lead-in's beats
+/// before the first bar "0.4"): written in `frame`, their feet at `y`.
 fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
-    let beat = model::STEPS_PER_BEAT;
+    let span = columns.span;
+    let beat = span.per_beat().max(1);
     let roomy = columns.width() * f32::from(beat) >= 34.0;
-    for b in 0..columns.steps.div_ceil(beat) {
-        let (bar, of) = (b / model::BEATS_PER_BAR + 1, b % model::BEATS_PER_BAR + 1);
+    for b in 0..columns.steps().div_ceil(beat) {
+        let t = span.tick(b * beat);
+        let (bar, of) = (t.div_euclid(BAR) + 1, t.rem_euclid(BAR) / (BAR / 4) + 1);
         let (word, color, font) = if of == 1 {
             (bar.to_string(), look::dim_ink(), look::font::numbers())
         } else {
@@ -325,7 +396,7 @@ fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
             write(
                 frame,
                 word,
-                Point::new(columns.x(b * beat) + 3.0, y),
+                Point::new(columns.x(t) + 3.0, y),
                 color,
                 (size::CAPTION, font),
                 (Alignment::Left, Vertical::Bottom),
@@ -337,9 +408,10 @@ fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
 /// A ruler's ticks over `columns`, their feet at `y`: a step each, a
 /// beat's longer.
 fn ruler(frame: &mut Frame, columns: &Columns, y: f32) {
-    for step in 0..=columns.steps {
-        let x = columns.x(step);
-        let (tall, ink) = if step.is_multiple_of(model::STEPS_PER_BEAT) {
+    let beat = columns.span.per_beat().max(1);
+    for step in 0..=columns.steps() {
+        let x = columns.x(columns.span.tick(step));
+        let (tall, ink) = if step.is_multiple_of(beat) {
             (5.0, look::dim_ink())
         } else {
             (2.5, look::faint_ink())

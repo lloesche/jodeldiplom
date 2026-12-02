@@ -12,12 +12,13 @@
 //! once ([`Sound::atoms`]): what it sends the synth, its patches named.
 
 use std::ops::Range;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use jodel_rhythm::key::Key;
 use jodel_synth::{Command, Commands, Cue};
 
 use super::conductor::{self, tags, Atom, Called, Clock, Conductor, Diploma, Event, Note, Sheet};
+use crate::moment::Book;
 use crate::theme::Theme;
 use crate::tiers::Tier;
 
@@ -361,12 +362,47 @@ impl Bench {
         what: What,
         (theme, key, bpm): (&Theme, Option<&Key>, f64),
     ) {
+        self.fresh(at, (theme, key, bpm));
+        play(&mut self.conductor, out, at, what);
+    }
+
+    /// The same, the moments played as `book` has them (the theme's as the
+    /// user keeps them).
+    pub fn play_in(
+        &mut self,
+        out: &mut impl Commands,
+        (at, what): (u64, What),
+        (theme, key, bpm): (&Theme, Option<&Key>, f64),
+        book: &Arc<Book>,
+    ) {
+        self.fresh(at, (theme, key, bpm));
+        self.conductor.set_book(book);
+        play(&mut self.conductor, out, at, what);
+    }
+
+    /// The moment at `place` of `book` alone from `at`, at `tier`, in
+    /// `theme`'s patches, in `key` on a steady beat at `bpm` (the
+    /// sequencer's Play: as the game plays it, by its landing rule).
+    pub fn moment(
+        &mut self,
+        out: &mut impl Commands,
+        at: u64,
+        (theme, key, bpm): (&Theme, Option<&Key>, f64),
+        (book, place, tier): (&Arc<Book>, usize, Option<Tier>),
+    ) {
+        self.fresh(at, (theme, key, bpm));
+        self.conductor.set_book(book);
+        self.conductor.play_moment(out, at, place, tier);
+    }
+
+    /// A conductor of its own made anew from `at`: in `theme`, `key`, on a
+    /// steady beat at `bpm`.
+    fn fresh(&mut self, at: u64, (theme, key, bpm): (&Theme, Option<&Key>, f64)) {
         let rate = self.rate();
         let c = &mut self.conductor;
         *c = Conductor::planner(rate, theme);
         c.set_key(key, 0);
         c.time_by(Clock::steady(rate, bpm, at));
-        play(c, out, at, what);
     }
 
     /// `note` on `atom`'s patch in `theme` from `at`, held by `held` until

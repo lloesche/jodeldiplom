@@ -647,6 +647,17 @@ pub enum Effect {
         /// The patch.
         patch: Option<jodel_synth::Patch>,
     },
+    /// Keep a moment as edited on the Synth tab's sequencer as its theme's
+    /// moment in the user's themes (`None`: delete the user's file, the one
+    /// under it again).
+    KeepMoment {
+        /// The theme.
+        theme: &'static crate::theme::Theme,
+        /// The moment's name.
+        name: String,
+        /// The moment.
+        moment: Option<Box<crate::moment::Moment>>,
+    },
     /// Keep a look as a preset of the user's own, in the data folder (the
     /// Shader tab's).
     KeepLook(jodel_looks::Look),

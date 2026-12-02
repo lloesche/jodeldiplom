@@ -31,10 +31,12 @@ pub mod lanes;
 pub mod lyric_edit;
 pub mod mic;
 pub mod mics;
+pub mod moment_book;
 pub mod patch_book;
 pub mod prep;
 pub mod preview;
 mod queue;
+pub mod sequencer;
 mod settings;
 pub mod shader_tab;
 pub mod shine;
@@ -757,6 +759,10 @@ pub struct State {
     /// The game's sounds' patches edited on the Synth tab and kept in the
     /// data folder, every theme's: what the effects play.
     pub patches: patch_book::PatchBook,
+    /// The game's moments edited on the Synth tab's sequencer and kept in
+    /// the user's themes (each theme's book in force is what the game
+    /// plays).
+    pub moments: moment_book::MomentBooks,
     /// The Shader tab: the look edited, the presets kept.
     pub shader: shader_tab::ShaderTab,
     /// The microphone as last read (once a drawn frame), while one is
@@ -846,6 +852,7 @@ impl State {
             desk,
             synth: synth_tab::SynthTab::default(),
             patches: patch_book::PatchBook::default(),
+            moments: moment_book::MomentBooks::default(),
             shader: shader_tab::ShaderTab::default(),
             mic: None,
             drawn_heard: None,

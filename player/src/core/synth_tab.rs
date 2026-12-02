@@ -25,10 +25,12 @@ use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
 use super::keymap::Op;
+use super::sequencer::{self, Mode, Seq, SeqAction};
 use super::{Effect, Side, State};
 use crate::sfx::bench::{self, Held, Sound, What, SOUNDS};
 use crate::sfx::conductor::Atom;
 use crate::theme::{Theme, THEMES};
+use crate::tiers::Tier;
 
 /// The keyboard's lowest note on screen (C4).
 pub const LOW: f32 = 60.0;
@@ -71,6 +73,11 @@ pub struct SynthTab {
     pub octave: i32,
     /// The parameter whose slider the pointer holds.
     pub dragging: Option<usize>,
+    /// What the left column lists: the sounds, or the moments (the
+    /// sequencer in the middle).
+    pub mode: Mode,
+    /// The sequencer's own.
+    pub seq: Seq,
 }
 
 /// What the tab asks the effects to play ([`Effect::Bench`]), in the
@@ -106,11 +113,28 @@ pub enum Bench {
         /// What held it.
         held: Held,
     },
+    /// The sequencer's moment (its place among the theme's), as edited,
+    /// alone at `tier`, in `key` (none: unpitched) at `bpm`, by its
+    /// landing rule.
+    Moment {
+        /// The moment.
+        moment: usize,
+        /// The tier.
+        tier: Option<Tier>,
+        /// The key.
+        key: Option<Key>,
+        /// The tempo.
+        bpm: f64,
+        /// The theme.
+        theme: &'static Theme,
+    },
 }
 
 /// The pointer and the window on the tab.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SynthAction {
+    /// The sequencer's ([`sequencer`]).
+    Seq(SeqAction),
     /// A sound clicked: selected, and played.
     Pick(usize),
     /// One of its atoms shown.
@@ -175,14 +199,40 @@ pub fn sound(state: &State) -> &'static Sound {
     &sounds[state.synth.sound.min(sounds.len() - 1)]
 }
 
-/// The atom shown: the selected sound's.
+/// The atom shown: the instrument of the sequencer's track selected (the
+/// moments listed), else the selected sound's.
 pub fn atom(state: &State) -> Atom {
+    if let Some(atom) = sequencer_atom(state) {
+        return atom;
+    }
     let atoms = &sound(state).atoms;
     atoms
         .get(state.synth.atom)
         .or(atoms.first())
         .copied()
         .unwrap_or(Atom::Pop)
+}
+
+/// The instrument of the sequencer's track selected, if the moments are
+/// listed and it has one.
+fn sequencer_atom(state: &State) -> Option<Atom> {
+    let t = state.synth.seq.track.filter(|_| sequencer::shown(state))?;
+    let i = sequencer::moment(state)?.tracks().get(t)?.instrument()?;
+    i.atoms.get(state.synth.atom).or(i.atoms.first()).copied()
+}
+
+/// How many layers the instrument of the sequencer's track selected has,
+/// if the moments are listed and it has one.
+fn sequencer_layers(state: &State) -> Option<usize> {
+    let t = state.synth.seq.track.filter(|_| sequencer::shown(state))?;
+    Some(
+        sequencer::moment(state)?
+            .tracks()
+            .get(t)?
+            .instrument()?
+            .atoms
+            .len(),
+    )
 }
 
 /// The key the sounds play in: the one chosen, else the song's (shifted
@@ -307,12 +357,16 @@ pub(crate) fn key_up(state: &mut State, k: i8, fx: &mut Vec<Effect>) {
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     match what {
+        SynthAction::Seq(a) => sequencer::act(state, a, fx),
         SynthAction::Pick(k) => {
             select(state, k);
             play(state, fx);
         }
         SynthAction::Atom(k) => {
-            let n = sound(state).atoms.len();
+            let n = match sequencer_layers(state) {
+                Some(n) => n,
+                None => sound(state).atoms.len(),
+            };
             state.synth.atom = k.min(n.saturating_sub(1));
         }
         SynthAction::Engine(name) => {
@@ -427,6 +481,9 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         }
         return true;
     }
+    if sequencer::apply(state, op, fx) {
+        return true;
+    }
     let n = SOUNDS.len();
     let at = state.synth.sound;
     match op {
@@ -477,6 +534,8 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !state.showing(Side::Synth) {
         state.synth.themes = None;
+        state.synth.seq.keys = false;
+        state.synth.seq.dragging = None;
     }
     let t = &state.synth;
     let left = !state.showing(Side::Synth)

@@ -214,10 +214,12 @@ impl Sfx {
         self.told = None;
     }
 
-    /// The game's conductor on the theme in force.
+    /// The game's conductor on the theme in force, its moments as the user
+    /// keeps them.
     fn in_theme(&mut self, state: &State) {
         if let Some(c) = self.conductor.as_mut() {
             c.set_theme(state.theme());
+            c.set_book(state.moments.book(state.theme()));
         }
     }
 
@@ -259,7 +261,25 @@ impl Sfx {
                 theme,
             } => {
                 self.tempo.tell(&mut out, bpm);
-                b.play(&mut out, at, what, (theme, key.as_ref(), bpm));
+                let book = state.moments.book(theme);
+                b.play_in(&mut out, (at, what), (theme, key.as_ref(), bpm), book);
+            }
+            Bench::Moment {
+                moment,
+                tier,
+                key,
+                bpm,
+                theme,
+            } => {
+                if let Some((book, place)) = state.moments.playing(theme, moment) {
+                    self.tempo.tell(&mut out, bpm);
+                    b.moment(
+                        &mut out,
+                        at,
+                        (theme, key.as_ref(), bpm),
+                        (&book, place, tier),
+                    );
+                }
             }
             Bench::Down {
                 atom,

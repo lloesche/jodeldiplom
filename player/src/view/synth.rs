@@ -50,6 +50,8 @@ pub struct Synth {
     pub patch: PatchView,
     /// The keyboard.
     pub keyboard: Keyboard,
+    /// The sequencer, while the moments are listed.
+    pub seq: Option<super::sequencer::SeqView>,
 }
 
 /// A sound in the list.
@@ -190,6 +192,7 @@ impl Synth {
             atoms,
             patch: patch(state, theme, shown),
             keyboard: keyboard(state, shown),
+            seq: super::sequencer::SeqView::of(state),
         }
     }
 }
@@ -278,7 +281,10 @@ impl fmt::Display for Synth {
         if let Some(list) = &self.themes {
             list.outline(f, "")?;
         }
-        for (moment, rows) in &self.moments {
+        if let Some(seq) = &self.seq {
+            seq.fmt(f)?;
+        }
+        for (moment, rows) in self.moments.iter().filter(|_| self.seq.is_none()) {
             writeln!(f, "[{}]", moment.name())?;
             for r in rows {
                 let mark = if r.selected { ">" } else { " " };

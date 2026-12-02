@@ -14,7 +14,7 @@
 //! name and instrument: [`crate::moment::Keys`]) and the note's place in
 //! the track ([`seed`]): a note sounds the same whatever else is played,
 //! and a track added or moved elsewhere changes no other's.
-//! Nothing here allocates: the book is read once, before.
+//! Nothing here allocates: the book is read once, before, and held.
 
 use jodel_rhythm::grid::When as Grid;
 use jodel_synth::{Commands, Tag};
@@ -22,8 +22,8 @@ use jodel_synth::{Commands, Tag};
 use super::sounds::{self, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::{Atom, Called, Conductor};
 use crate::moment::{
-    book, hash, Anchor, Climb, Clink, Degree, Echo, Follows, From, Keyless, KeylessWord, Lands,
-    Len, Note, Notes, Says, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
+    hash, Anchor, Climb, Clink, Degree, Echo, Follows, From, Keyless, KeylessWord, Lands, Len,
+    Note, Notes, Says, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
 };
 use crate::tiers::{Landing, Tier};
 
@@ -387,7 +387,7 @@ impl Conductor {
     /// The moment at `place` in the theme's book played for `cue`: where
     /// it landed and where it ends.
     pub(crate) fn play(&mut self, out: &mut dyn Commands, place: usize, cue: Cue) -> Played {
-        let landed = self.landing(cue.at, book(self.theme).at(place).lands);
+        let landed = self.landing(cue.at, self.book.at(place).lands);
         self.play_landed(out, place, cue, landed)
     }
 
@@ -399,7 +399,8 @@ impl Conductor {
         cue: Cue,
         Landed { hit, room, bar }: Landed,
     ) -> Played {
-        let m = book(self.theme).at(place);
+        let book = std::sync::Arc::clone(&self.book);
+        let m = book.at(place);
         let beats = |c: &Conductor, t: i32| (ticks(t) * c.clock.beat_len()).round().max(0.0) as u64;
         let mut last = hit + beats(self, m.length);
         let mut subs: Option<u64> = None;

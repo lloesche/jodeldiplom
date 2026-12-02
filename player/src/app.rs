@@ -193,6 +193,8 @@ pub struct App {
     grids: Option<crate::store::grids::GridStore>,
     /// Keeps the Synth tab's instruments, in the user's themes.
     instruments: Option<crate::themes::instruments::InstrumentStore>,
+    /// Keeps the Synth tab's moments, in the user's themes.
+    moments: Option<crate::themes::moments::MomentStore>,
     /// Keeps the Shader tab's looks, in the data folder.
     looks: Option<crate::store::looks::LookStore>,
     /// When the last position event arrived, for [`App::heard`].
@@ -334,6 +336,8 @@ impl App {
             .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
         let instruments = (options.data.as_ref())
             .map(|d| crate::themes::instruments::InstrumentStore::new(d.themes(), outbox.clone()));
+        let moments = (options.data.as_ref())
+            .map(|d| crate::themes::moments::MomentStore::new(d.themes(), outbox.clone()));
         let looks = (options.data.as_ref())
             .map(|d| crate::store::looks::LookStore::new(d.looks(), outbox.clone()));
         // The session: the browser where it was (when no folder was
@@ -427,6 +431,7 @@ impl App {
             lyrics,
             grids,
             instruments,
+            moments,
             looks,
             position_at: options.clock.now(),
             separator: options.separator,
@@ -467,6 +472,9 @@ impl App {
             // The themes' instruments, the user's kept over the built-in ones.
             let themes = crate::themes::Themes::over(data.themes());
             app.state.patches = crate::themes::instruments::load(&themes);
+            // Their moments, the user's kept over the built-in ones: what the
+            // game plays.
+            app.state.moments = crate::core::moment_book::MomentBooks::of(&themes);
             // The Shader tab's looks kept.
             app.state.shader.kept = crate::store::looks::load_all(&data.looks());
         }

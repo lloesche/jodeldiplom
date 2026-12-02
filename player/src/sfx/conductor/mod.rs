@@ -95,7 +95,9 @@ pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::{Note, Score};
 
 use crate::core::singing::rung;
-use crate::moment::book;
+use std::sync::Arc;
+
+use crate::moment::{self, Book};
 use crate::theme::Theme;
 use crate::tiers::{self, Landing, Tier};
 use key::Pentatonic;
@@ -231,6 +233,9 @@ pub enum Event {
 pub struct Conductor {
     /// The theme whose patches it plays (its place: [`place`]).
     theme: usize,
+    /// The moments it plays: the theme's as built, or as the user keeps
+    /// them ([`Conductor::set_book`]).
+    book: Arc<Book>,
     clock: Clock,
     rate: u32,
     key: Option<Pentatonic>,
@@ -305,10 +310,11 @@ impl Conductor {
     /// sent to a synth made apart, [`Conductor::synth`]).
     pub fn planner(rate: u32, theme: &Theme) -> Conductor {
         // Its moments read now, so planning reads nothing.
-        book(theme.place());
+        let book = moment::shared(theme.place());
         let clock = Clock::free(rate);
         Conductor {
             theme: theme.place(),
+            book,
             clock,
             rate,
             key: None,
@@ -325,10 +331,35 @@ impl Conductor {
     }
 
     /// The theme whose patches it plays from now on (the synth has every
-    /// theme's: what sounds of another rings on).
+    /// theme's: what sounds of another rings on), and (another theme) its
+    /// moments as built.
     pub fn set_theme(&mut self, theme: &Theme) {
-        book(theme.place());
-        self.theme = theme.place();
+        if self.theme != theme.place() {
+            self.theme = theme.place();
+            self.book = moment::shared(self.theme);
+        }
+    }
+
+    /// The moments it plays from now on (its theme's, as the user keeps
+    /// them: [`crate::core::moment_book`]); the same book again changes
+    /// nothing.
+    pub fn set_book(&mut self, book: &Arc<Book>) {
+        if !Arc::ptr_eq(&self.book, book) {
+            self.book = Arc::clone(book);
+        }
+    }
+
+    /// The moment at `place` in its book played alone from `at`, at `tier`
+    /// (the Synth tab's sequencer's): the frame its hit lands on.
+    pub fn play_moment(
+        &mut self,
+        out: &mut impl Commands,
+        at: u64,
+        place: usize,
+        tier: Option<Tier>,
+    ) -> u64 {
+        self.events = self.events.wrapping_add(1);
+        self.play(out, place, Cue::at(at, tier)).hit
     }
 
     /// The rate it plans at, Hz.
@@ -499,7 +530,7 @@ impl Conductor {
                 // The word before a rung a riser leads into: the riser,
                 // until the rung comes.
                 let next = (Tier::ALL.into_iter()).find(|t| t.spec().streak == streak + 1);
-                let riser = book(self.theme).named("riser");
+                let riser = self.book.named("riser");
                 let rises = next.is_some_and(|t| riser.is_some_and(|r| r.plays_at(Some(t))));
                 if rises && !self.riser {
                     self.moment(out, "riser", Cue::at(at, next));
@@ -519,10 +550,10 @@ impl Conductor {
     /// lands on. No clink rings over its stinger.
     fn rung_up(&mut self, out: &mut impl Commands, at: u64, tier: Tier) -> u64 {
         self.rung = Some(tier);
-        let Some(place) = book(self.theme).find("rung") else {
+        let Some(place) = self.book.find("rung") else {
             return at;
         };
-        let landed = self.landing(at, book(self.theme).at(place).lands);
+        let landed = self.landing(at, self.book.at(place).lands);
         if self.riser {
             sounds::riser_lands(&mut self.score(out), landed.hit);
             self.riser = false;
@@ -535,7 +566,7 @@ impl Conductor {
     /// The moment named `name` in the theme's book played for `cue` (none
     /// there: nothing, landing at once).
     fn moment(&mut self, out: &mut dyn Commands, name: &str, cue: Cue) -> Played {
-        match book(self.theme).find(name) {
+        match self.book.find(name) {
             Some(place) => self.play(out, place, cue),
             None => Played {
                 hit: cue.at,

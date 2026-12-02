@@ -7,6 +7,7 @@
 use super::Context::*;
 use super::{Binding, Context, Key, KeyCode as K, Op};
 use crate::core::lyric_edit::Part;
+use crate::moment::cursor::Press;
 
 const fn b(context: Context, keys: &'static [Key], op: Op, help: &'static str) -> Binding {
     Binding {
@@ -270,13 +271,29 @@ pub const KEYMAP: &[Binding] = &[
     b(LyricsText, &[ENTER], Op::Accept, "keep the text"),
     b(LyricsText, &[ESC], Op::Back, "leave it as it was"),
     // The Synth tab.
-    b(Synth, &[UP], Op::Up, "the sound above"),
-    b(Synth, &[DOWN], Op::Down, "the sound below"),
+    b(SeqName, &[ENTER], Op::Accept, "keep the name"),
+    b(SeqName, &[BACKSPACE], Op::Erase, "delete a character"),
+    b(SeqName, &[ESC], Op::Back, "leave it as it was"),
+    // The Synth tab's sequencer, while it has the keys.
+    b(Sequencer, &[LEFT], Op::Seq(Press::Left), "the cursor a step back"),
+    b(Sequencer, &[RIGHT], Op::Seq(Press::Right), "the cursor a step on"),
+    b(Sequencer, &[UP], Op::Seq(Press::Up), "the track above (the roll: the row above)"),
+    b(Sequencer, &[DOWN], Op::Seq(Press::Down), "the track below (the roll: the row below)"),
+    b(Sequencer, &[ENTER], Op::Seq(Press::Enter), "a note added there, or taken away (the overview: at the track's pitch)"),
+    b(Sequencer, &[SHIFT_UP], Op::Seq(Press::Raise), "the note there a degree up"),
+    b(Sequencer, &[SHIFT_DOWN], Op::Seq(Press::Lower), "the note there a degree down"),
+    b(Sequencer, &[ch('+'), ch('='), SHIFT_RIGHT], Op::Seq(Press::Longer), "the note there a step longer (one played as its patch holds it: held a step)"),
+    b(Sequencer, &[ch('-'), SHIFT_LEFT], Op::Seq(Press::Shorter), "the note there a step shorter (held a step: as its patch holds it)"),
+    b(Sequencer, &[ch('r')], Op::SeqSwitch, "the keys from the overview to the track's roll, or back"),
+    b(Sequencer, &[ch('P')], Op::SeqPlay, "play the moment (as the game plays it, at the tier chosen)"),
+    b(Sequencer, &[ESC], Op::Back, "the keys back to the tab"),
+    b(Synth, &[UP], Op::Up, "the sound above (the moments listed: the moment above)"),
+    b(Synth, &[DOWN], Op::Down, "the sound below (the moment below)"),
     b(Synth, &[PGUP], Op::PageUp, "the moment before (words, rungs, chimes, wins, announcer, diploma)"),
     b(Synth, &[PGDN], Op::PageDown, "the next moment"),
     b(Synth, &[HOME], Op::Top, "the first sound"),
     b(Synth, &[END], Op::Bottom, "the last sound"),
-    b(Synth, &[ENTER], Op::Open, "play the sound (as the game plays it, in the key and tempo shown)"),
+    b(Synth, &[ENTER], Op::Open, "play the sound (as the game plays it, in the key and tempo shown); the moments listed: the keys to the sequencer"),
     b(Synth, &[LEFT], Op::SynthAtom(-1), "the sound's patch before (a sound is played on several)"),
     b(Synth, &[RIGHT], Op::SynthAtom(1), "the sound's next patch"),
     b(Synth, &[ch('a')], Op::SynthNote(0), "the keyboard, held as long as the key: a s d f g h j k l ; ' the white keys, w e t y u o p the black ones").said("a … '").held(),
@@ -306,6 +323,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Synth, &[ch('-')], Op::SynthTempo(-1), "the sounds' tempo 5 down"),
     b(Synth, &[ch('+'), ch('=')], Op::SynthTempo(1), "the tempo 5 up"),
     b(Synth, &[ch('0')], Op::SynthTempo(0), "the song's tempo again"),
+    b(Synth, &[ch('P')], Op::SeqPlay, "the moments listed: play the moment selected"),
     b(Synth, &[ch('K')], Op::SynthKeep, "keep the patch shown (in the data folder: it plays so from now on)"),
     b(Synth, &[DELETE, BACKSPACE], Op::SynthRevert, "the patch shown back to the one built in"),
     // The Shader tab.

@@ -74,6 +74,28 @@ pub fn layered(themes: &Themes, theme: &str, name: &str) -> Option<Vec<Atom>> {
     })
 }
 
+/// The instruments a track can be played on in the theme at `place`
+/// ([`Theme::place`]), as the sequencer offers them: its layered ones
+/// first (`Brass`: one instrument, its layers' patches each edited on
+/// its own), then every atom's.
+pub fn choices(place: usize) -> &'static [crate::moment::Instrument] {
+    static CHOICES: LazyLock<Vec<Vec<crate::moment::Instrument>>> = LazyLock::new(|| {
+        let themes = Themes::built_in();
+        (crate::theme::THEMES.iter())
+            .map(|t| {
+                let layered = (themes.files(t.name, INSTRUMENTS).into_iter())
+                    .filter_map(|f| f.strip_suffix(".layers").map(str::to_owned))
+                    .filter_map(|name| {
+                        let atoms = layered(&themes, t.name, &name)?;
+                        Some(crate::moment::Instrument { name, atoms })
+                    });
+                let atoms = Atom::ALL.map(|a| crate::moment::Instrument::named(a.name()));
+                layered.chain(atoms).collect()
+            })
+            .collect()
+    });
+    &CHOICES[place.min(CHOICES.len() - 1)]
+}
 /// The path of `atom`'s instrument in a theme.
 pub fn path(atom: Atom) -> String {
     format!("{INSTRUMENTS}/{}.txt", atom.name())

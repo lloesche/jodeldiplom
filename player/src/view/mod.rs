@@ -24,6 +24,7 @@ pub mod now;
 pub mod palette;
 pub mod plot;
 pub mod prep;
+pub mod sequencer;
 pub mod settings;
 pub mod setup;
 pub mod sync;

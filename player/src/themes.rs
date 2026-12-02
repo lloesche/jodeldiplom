@@ -23,6 +23,7 @@
 //! now (it may be moving: [`crate::store::mover`]).
 
 pub mod instruments;
+pub mod moments;
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
