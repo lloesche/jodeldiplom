@@ -3,38 +3,76 @@
 
 use super::*;
 
-fn book_of(files: &[(&str, &str)]) -> Result<Book, String> {
-    // The conductor's own, with the moment tried in place of its own name.
-    let mut all: Vec<(&str, &str)> = BUILT_IN.to_vec();
-    for &(name, text) in files {
-        match all.iter_mut().find(|(n, _)| *n == name) {
-            Some(slot) => slot.1 = text,
-            None => all.push((name, text)),
-        }
-    }
-    Book::parse(all)
+/// Plain's moment files, built in: each its name and its text.
+fn built_in() -> Vec<(String, String)> {
+    let themes = Themes::built_in();
+    (themes.files(crate::themes::PLAIN, FOLDER).into_iter())
+        .map(|file| {
+            let layer = &themes.layers(crate::themes::PLAIN, &format!("{FOLDER}/{file}"))[0];
+            let name = file.strip_suffix(".toml").expect("a .toml").to_owned();
+            (name, String::from_utf8(layer.bytes.to_vec()).expect("text"))
+        })
+        .collect()
 }
 
-/// Every built-in moment reads, has the moments the conductor plays,
-/// and is written and read back as the very same moment.
+/// Plain's moments with `files` (name, text) in place of their own or
+/// added.
+fn book_of(files: &[(&str, &str)]) -> Result<Book, String> {
+    let mut all = built_in();
+    for &(name, text) in files {
+        match all.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) => slot.1 = text.to_owned(),
+            None => all.push((name.to_owned(), text.to_owned())),
+        }
+    }
+    Book::parse(all.iter().map(|(n, t)| (n.as_str(), t.as_str())))
+}
+
+/// Every built-in moment reads (strictly: none left out), every built-in
+/// theme has every moment the conductor plays, and each is written and
+/// read back as the very same moment.
 #[test]
 fn every_built_in_moment_reads_and_writes_back_the_same() {
-    let book = book(0);
-    for name in NEEDED {
-        assert!(book.named(name).is_some(), "{name}");
+    let strict = book_of(&[]).unwrap();
+    for theme in crate::theme::THEMES.iter() {
+        let book = book(theme.place());
+        assert_eq!(book.moments, strict.moments, "{}", theme.name);
+        for name in crate::sfx::conductor::MOMENTS {
+            assert!(book.named(name).is_some(), "{}: {name}", theme.name);
+        }
     }
-    for m in &book.moments {
+    for m in &strict.moments {
         let text = m.to_toml();
-        let again = Book::parse(
-            BUILT_IN
-                .iter()
-                .map(|&(n, t)| (n, if n == m.name { &text[..] } else { t })),
-        )
-        .unwrap_or_else(|e| panic!("{}: {e}\n{text}", m.name));
+        let again =
+            book_of(&[(&m.name, &text)]).unwrap_or_else(|e| panic!("{}: {e}\n{text}", m.name));
         assert_eq!(again.named(&m.name), Some(m), "{}\n{text}", m.name);
     }
 }
 
+/// A file of a user's theme that does not read is left for the one
+/// beneath it (the built-in one), and a moment playing one not there is
+/// left out; the rest stand.
+#[test]
+fn a_file_that_does_not_read_is_the_one_beneath_it() {
+    let dir = jodel_testkit::TempDir::new("moments-layers");
+    let user = dir.join("themes");
+    let put = |theme: &str, file: &str, text: &str| {
+        let path = crate::themes::user_file(&user, theme, &format!("{FOLDER}/{file}")).unwrap();
+        durable::write_atomic(&path, text.as_bytes()).unwrap();
+    };
+    put("fall", "zap.toml", "lands = \"never\"\n");
+    put(
+        "fall",
+        "odd.toml",
+        "[[track]]\nkind = \"moment\"\nmoment = \"nowhere\"\n",
+    );
+    let themes = Themes::over(&user);
+    let book = Book::of(&themes, "fall");
+    let built = book_of(&[]).unwrap();
+    assert_eq!(book.named("zap"), built.named("zap"));
+    assert!(book.named("odd").is_none());
+    assert_eq!(book.moments.len(), built.moments.len());
+}
 /// Two notes of a track on the same pitch at once, or one held over the
 /// other, are refused; on other pitches, or one after the other, they
 /// are not.

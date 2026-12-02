@@ -99,9 +99,16 @@ use crate::moment::book;
 use crate::theme::Theme;
 use crate::tiers::{self, Landing, Tier};
 use key::Pentatonic;
-use playing::Cue;
+use playing::{Cue, Played};
 use sounds::Origin;
 use tags::{PAYOUT, STREAK};
+
+/// The moments the events play, by their names in a theme's book (which
+/// event plays which: [`Conductor::event`]).
+pub const MOMENTS: &[&str] = &[
+    "word", "rung", "stinger", "riser", "shimmer", "lost", "zap", "phrase", "chime", "jackpot",
+    "payout", "tick", "gem", "found",
+];
 
 /// The synth's voices, and the notes that can wait in it.
 const VOICES: usize = 96;
@@ -369,21 +376,20 @@ impl Conductor {
     /// `event` on frame `at`, its notes sent to `out`; the frame its main
     /// hit lands on.
     pub fn event(&mut self, out: &mut impl Commands, at: u64, event: Event) -> u64 {
-        let named = &book(self.theme).named;
         let once = |tier| Cue::at(at, tier);
         match event {
             Event::Word { streak, pan, size } => self.word(out, at, streak, (pan, size)),
             Event::Zap { pan } => {
-                self.play(out, named.zap, Cue { pan, ..once(None) });
+                self.moment(out, "zap", Cue { pan, ..once(None) });
                 at
             }
             Event::Lost(from) => {
                 self.lose(out, at);
-                self.play(out, named.lost, once(Some(from)));
+                self.moment(out, "lost", once(Some(from)));
                 at
             }
-            Event::Phrase(tier) => self.play(out, named.phrase, once(Some(tier))).hit,
-            Event::Jackpot => self.play(out, named.jackpot, once(None)).hit,
+            Event::Phrase(tier) => self.moment(out, "phrase", once(Some(tier))).hit,
+            Event::Jackpot => self.moment(out, "jackpot", once(None)).hit,
             Event::Diploma(Diploma::Tick { k, of }) => {
                 // A pip two octaves up over the whole count.
                 let rise = (2 * key::DEGREES) as u32 * k / of.max(1);
@@ -391,16 +397,16 @@ impl Conductor {
                     rise: rise as i32,
                     ..once(None)
                 };
-                self.play(out, named.tick, cue);
+                self.moment(out, "tick", cue);
                 at
             }
             Event::Diploma(Diploma::Gem { tier, pan }) => {
-                self.play(out, named.gem, Cue { pan, ..once(tier) });
+                self.moment(out, "gem", Cue { pan, ..once(tier) });
                 at
             }
-            Event::Diploma(Diploma::Points(tier)) => self.play(out, named.chime, once(tier)).hit,
+            Event::Diploma(Diploma::Points(tier)) => self.moment(out, "chime", once(tier)).hit,
             Event::Diploma(Diploma::Rung(tier)) => {
-                self.play(out, named.stinger, once(Some(tier))).hit
+                self.moment(out, "stinger", once(Some(tier))).hit
             }
             Event::Diploma(Diploma::Sheet { sound, gain, pan }) => {
                 // Its notes' seeds its own: the same every time; its notes
@@ -419,7 +425,7 @@ impl Conductor {
                 // A step up the chord for each later step of the
                 // preparation.
                 let rise = step.min(crate::core::prep::LAST_STEP) as i32;
-                self.play(out, named.found, Cue { rise, ..once(None) });
+                self.moment(out, "found", Cue { rise, ..once(None) });
                 at
             }
         }
@@ -456,7 +462,6 @@ impl Conductor {
         if streak == 0 {
             return at;
         }
-        let named = &book(self.theme).named;
         // Only the streak lost lets go of the rung reached ([`Event::Lost`]):
         // a word a step lower (told late, or a word rescued after those past
         // it) climbs on from there.
@@ -469,7 +474,7 @@ impl Conductor {
             climbs,
             ..Cue::at(at, reached)
         };
-        self.play(out, named.word, cue);
+        self.moment(out, "word", cue);
         let mut lands = at;
         match reached {
             Some(tier) if climbs => lands = self.rung_up(out, at, tier),
@@ -477,15 +482,16 @@ impl Conductor {
                 // The word before a rung a riser leads into: the riser,
                 // until the rung comes.
                 let next = (Tier::ALL.into_iter()).find(|t| t.spec().streak == streak + 1);
-                let riser = book(self.theme).at(named.riser);
-                if next.is_some_and(|t| riser.plays_at(Some(t))) && !self.riser {
-                    self.play(out, named.riser, Cue::at(at, next));
+                let riser = book(self.theme).named("riser");
+                let rises = next.is_some_and(|t| riser.is_some_and(|r| r.plays_at(Some(t))));
+                if rises && !self.riser {
+                    self.moment(out, "riser", Cue::at(at, next));
                     self.riser = true;
                 }
             }
         }
         // Started on the rung's hit; each word after holds it on.
-        self.play(out, named.shimmer, Cue::at(lands, reached));
+        self.moment(out, "shimmer", Cue::at(lands, reached));
         lands
     }
 
@@ -494,22 +500,35 @@ impl Conductor {
     /// lands on. No clink rings over its stinger.
     fn rung_up(&mut self, out: &mut impl Commands, at: u64, tier: Tier) -> u64 {
         self.rung = Some(tier);
-        let place = book(self.theme).named.rung;
-        let (hit, _) = self.landing(at, book(self.theme).at(place).lands);
+        let Some(place) = book(self.theme).find("rung") else {
+            return at;
+        };
+        let landed = self.landing(at, book(self.theme).at(place).lands);
         if self.riser {
-            sounds::riser_lands(&mut self.score(out), hit);
+            sounds::riser_lands(&mut self.score(out), landed.0);
             self.riser = false;
         }
-        let played = self.play(out, place, Cue::at(at, Some(tier)));
+        let played = self.play_landed(out, place, Cue::at(at, Some(tier)), landed);
         self.quiet_until = self.quiet_until.max(played.end);
-        hit
+        played.hit
+    }
+
+    /// The moment named `name` in the theme's book played for `cue` (none
+    /// there: nothing, landing at once).
+    fn moment(&mut self, out: &mut dyn Commands, name: &str, cue: Cue) -> Played {
+        match book(self.theme).find(name) {
+            Some(place) => self.play(out, place, cue),
+            None => Played {
+                hit: cue.at,
+                end: cue.at,
+            },
+        }
     }
 
     /// The top rung's payout from `at` (its stinger's end), on a downbeat
     /// with room for it, its lead-in where there is room for that too.
     pub fn payout(&mut self, out: &mut impl Commands, at: u64) {
-        let place = book(self.theme).named.payout;
-        self.play(out, place, Cue::at(at, None));
+        self.moment(out, "payout", Cue::at(at, None));
     }
 
     /// The announcer calling `called` out from `now`, its first vowel on

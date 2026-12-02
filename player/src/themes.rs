@@ -16,7 +16,8 @@
 //!   chain (one named twice ends it).
 //!
 //! [`Themes`] is the one way theme data is read: every file at a path in a
-//! theme's layers ([`Themes::layers`]), and where the user's copy of one is
+//! theme's layers ([`Themes::layers`]), the files of a folder there
+//! ([`Themes::files`]), and where the user's copy of one is
 //! kept ([`user_file`]). The themes' `theme.toml`s are read once,
 //! when it is made; the user's files are read wherever the data folder is
 //! now (it may be moving: [`crate::store::mover`]).
@@ -213,6 +214,30 @@ impl Themes {
         (self.chain(theme).iter())
             .flat_map(|t| self.own(t, path))
             .collect()
+    }
+
+    /// The names of the files in `folder` in `theme`'s layers (its own,
+    /// the user's and built in, and its bases' up its chain), each once,
+    /// in their order: what [`Themes::layers`] finds a file of at
+    /// `folder/<name>`.
+    pub fn files(&self, theme: &str, folder: &str) -> Vec<String> {
+        let mut names = BTreeSet::new();
+        for t in self.chain(theme) {
+            let prefix = format!("{t}/{folder}/");
+            names.extend((built_in::FILES.iter()).filter_map(|(path, _)| {
+                let name = path.strip_prefix(&prefix)?;
+                plain_name(name).then(|| name.to_owned())
+            }));
+            let user = (self.user.as_deref()).and_then(|dir| user_file(dir, t, folder));
+            if let Some(dir) = user {
+                names.extend(
+                    crate::store::mover::names(&dir)
+                        .into_iter()
+                        .filter(|n| plain_name(n) && !durable::is_temporary(n)),
+                );
+            }
+        }
+        names.into_iter().collect()
     }
 }
 

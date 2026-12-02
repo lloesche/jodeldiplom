@@ -4,12 +4,16 @@ What the karaoke game plays at each event (a word's pop, a rung reached,
 a phrase's chime, the payout, a streak lost, the rescue shot, the
 diploma's count-up) is a **moment**: a file in a theme's `moments/`
 folder, TOML, read into one model (`player/src/moment/`, `Moment`) and
-played by the sound conductor (`player/src/sfx/conductor/`). The built-in
-moments are Classic's (`player/themes/classic/moments/`), embedded in the
-player; every theme plays them on its own **instruments** (an instrument is
-a patch of the theme: `Pop`, `PopBody`, `Chime`, `BrassSaw`, … as the
-Synth tab names them). For now the moments are read through one function,
-`moment::book`, where the themes' own files will be read from.
+played by the sound conductor (`player/src/sfx/conductor/`). A theme's
+moments are read through its layers like its other files (`docs/themes.md`:
+the user's file over the built-in one, a theme's base's for what it lacks;
+a file that does not read is noted and the one beneath it taken). The
+built-in ones are Plain's (`player/themes/plain/moments/`), which every
+built-in theme is based on, so every theme plays them on its own
+**instruments** (an instrument is a patch of the theme: `Pop`, `PopBody`,
+`Chime`, `BrassSaw`, … as the Synth tab names them). For now the game
+plays the built-in moments (`moment::book`); the user's own are read the
+same way once an editor makes them.
 
 ## A moment
 

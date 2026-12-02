@@ -330,8 +330,19 @@ impl Conductor {
     /// The moment at `place` in the theme's book played for `cue`: where
     /// it landed and where it ends.
     pub(crate) fn play(&mut self, out: &mut dyn Commands, place: usize, cue: Cue) -> Played {
+        let landed = self.landing(cue.at, book(self.theme).at(place).lands);
+        self.play_landed(out, place, cue, landed)
+    }
+
+    /// The same, landed already on `(hit, room)` (where its rule lands it).
+    pub(crate) fn play_landed(
+        &mut self,
+        out: &mut dyn Commands,
+        place: usize,
+        cue: Cue,
+        (hit, room): (u64, bool),
+    ) -> Played {
         let m = book(self.theme).at(place);
-        let (hit, room) = self.landing(cue.at, m.lands);
         let bar = match m.lands {
             Lands::Payout => self.clock.bar().max(2),
             _ => self.clock.bar(),

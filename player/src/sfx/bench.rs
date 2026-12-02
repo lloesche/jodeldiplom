@@ -294,19 +294,9 @@ fn chime_layers(tier: Tier) -> Vec<&'static str> {
     layers(&["chime", "phrase"], tier)
 }
 
-/// The named tracks of `moments` (Classic's) playing at `tier`, each
-/// once, in their order.
+/// The layers of `moments` (Classic's) playing at `tier`.
 fn layers(moments: &[&str], tier: Tier) -> Vec<&'static str> {
-    let book = crate::moment::book(crate::theme::CLASSIC.place());
-    let mut names = Vec::new();
-    for m in moments.iter().filter_map(|m| book.named(m)) {
-        for t in (m.tracks.iter()).filter(|t| t.tiers.has(Some(tier))) {
-            if let Some(name) = t.name.as_deref().filter(|n| !names.contains(n)) {
-                names.push(name);
-            }
-        }
-    }
-    names
+    crate::moment::book(crate::theme::CLASSIC.place()).layers_at(moments, Some(tier))
 }
 
 /// The gap between the words of a run, and between the count-up's ticks,

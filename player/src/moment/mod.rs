@@ -19,8 +19,10 @@
 //! No two notes of a track on the same pitch overlap: a file where they
 //! do is refused ([`Book::parse`], what overlapping is: [`file`]).
 //!
-//! The built-in moments are Classic's, embedded in the player
-//! (`player/themes/classic/moments/`); every theme plays them, on its own
+//! A theme's moments are the files of its `moments/` folder, read through
+//! its layers ([`crate::themes`]): the built-in ones are Plain's
+//! (`player/themes/plain/moments/`), which every built-in theme is based
+//! on, so every theme plays them, on its own
 //! instruments (a theme is other patches of the same atoms).
 
 pub mod file;
@@ -32,6 +34,7 @@ use std::sync::LazyLock;
 use jodel_synth::Tag;
 
 use crate::sfx::conductor::Atom;
+use crate::themes::Themes;
 use crate::tiers::Tier;
 
 /// Where a moment lands, by the conductor's rules (the grid's:
@@ -412,55 +415,14 @@ pub struct Sub {
     pub from: From,
 }
 
-/// The moments the conductor plays, by name; each it plays itself at an
-/// event by its place.
-#[derive(Debug)]
+/// The folder of a theme a moment is a file in (`moments/<name>.toml`).
+pub const FOLDER: &str = "moments";
+
+/// A theme's moments, by name.
+#[derive(Debug, Default)]
 pub struct Book {
     /// Every moment.
     pub moments: Vec<Moment>,
-    /// The ones the events play.
-    pub(crate) named: Named,
-}
-
-macro_rules! named {
-    ($($field:ident: $name:literal,)*) => {
-        /// The places of the moments the events play.
-        #[derive(Debug)]
-        pub(crate) struct Named {
-            $(pub(crate) $field: usize,)*
-        }
-
-        /// The moments the conductor needs, by their names.
-        pub const NEEDED: &[&str] = &[$($name),*];
-
-        impl Named {
-            fn of(moments: &[Moment]) -> Result<Named, String> {
-                let place = |name: &str| {
-                    (moments.iter())
-                        .position(|m| m.name == name)
-                        .ok_or_else(|| format!("no moment {name:?}"))
-                };
-                Ok(Named { $($field: place($name)?,)* })
-            }
-        }
-    };
-}
-
-named! {
-    word: "word",
-    rung: "rung",
-    stinger: "stinger",
-    riser: "riser",
-    shimmer: "shimmer",
-    lost: "lost",
-    zap: "zap",
-    phrase: "phrase",
-    chime: "chime",
-    jackpot: "jackpot",
-    payout: "payout",
-    tick: "tick",
-    gem: "gem",
-    found: "found",
 }
 
 impl Book {
@@ -469,33 +431,72 @@ impl Book {
     pub fn parse<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Book, String> {
         let mut moments = Vec::new();
         for (name, text) in files {
-            let m = file::read(name, text).map_err(|e| format!("moments/{name}.toml: {e}"))?;
+            let m = file::read(name, text).map_err(|e| format!("{FOLDER}/{name}.toml: {e}"))?;
             moments.push(m);
         }
-        let names: Vec<String> = moments.iter().map(|m| m.name.clone()).collect();
-        for m in &mut moments {
+        let mut book = Book { moments };
+        book.link()?;
+        Ok(book)
+    }
+
+    /// `theme`'s moments in `themes`: each file of its moments' folder,
+    /// the first of its layers that reads (one that does not is noted in
+    /// the trace, and the one beneath it read); a moment playing one that
+    /// is not there, or itself, is noted and left out.
+    pub fn of(themes: &Themes, theme: &str) -> Book {
+        let mut moments = Vec::new();
+        for file in themes.files(theme, FOLDER) {
+            let Some(name) = file.strip_suffix(".toml") else {
+                continue;
+            };
+            for layer in themes.layers(theme, &format!("{FOLDER}/{file}")) {
+                let text = String::from_utf8_lossy(&layer.bytes);
+                match file::read(name, &text) {
+                    Ok(m) => {
+                        moments.push(m);
+                        break;
+                    }
+                    Err(e) => crate::trace::note(format_args!(
+                        "moments: {}/{FOLDER}/{file} does not read ({e}), the one beneath it is taken",
+                        layer.theme
+                    )),
+                }
+            }
+        }
+        let mut book = Book { moments };
+        while let Err(e) = book.link() {
+            crate::trace::note(format_args!("moments: {e}, left out"));
+            let bad = e.split(':').next().unwrap_or_default().to_owned();
+            book.moments
+                .retain(|m| format!("{FOLDER}/{}.toml", m.name) != bad);
+        }
+        book
+    }
+
+    /// The moments inside others found by their names; none playing
+    /// itself, even through others. The error names the moment's file.
+    fn link(&mut self) -> Result<(), String> {
+        let names: Vec<String> = self.moments.iter().map(|m| m.name.clone()).collect();
+        for m in &mut self.moments {
             for t in &mut m.tracks {
                 if let Kind::Moment(sub) = &mut t.kind {
                     sub.index = (names.iter())
                         .position(|n| *n == sub.moment)
                         .ok_or_else(|| {
-                            format!("moments/{}.toml: no moment {:?}", m.name, sub.moment)
+                            format!("{FOLDER}/{}.toml: no moment {:?}", m.name, sub.moment)
                         })?;
                 }
             }
         }
-        // None plays itself, even through others.
-        for start in 0..moments.len() {
+        for start in 0..self.moments.len() {
             let mut seen = vec![start];
             let mut next = vec![start];
             while let Some(k) = next.pop() {
-                for t in &moments[k].tracks {
+                for t in &self.moments[k].tracks {
                     if let Kind::Moment(sub) = &t.kind {
                         if sub.index == start {
-                            return Err(format!(
-                                "moments/{}.toml plays itself",
-                                moments[start].name
-                            ));
+                            let name = &self.moments[start].name;
+                            return Err(format!("{FOLDER}/{name}.toml: it plays itself"));
                         }
                         if !seen.contains(&sub.index) {
                             seen.push(sub.index);
@@ -505,8 +506,7 @@ impl Book {
                 }
             }
         }
-        let named = Named::of(&moments)?;
-        Ok(Book { moments, named })
+        Ok(())
     }
 
     /// The moment at `place`.
@@ -514,78 +514,43 @@ impl Book {
         &self.moments[place]
     }
 
+    /// The place of the moment named `name`, if there is one.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.moments.iter().position(|m| m.name == name)
+    }
+
     /// The moment named `name`.
     pub fn named(&self, name: &str) -> Option<&Moment> {
-        self.moments.iter().find(|m| m.name == name)
+        self.find(name).map(|k| self.at(k))
+    }
+
+    /// The layers (named tracks) of the moments named `moments` playing at
+    /// `tier`, each once, in their order: what a tier switches on in them,
+    /// as the Synth tab shows it.
+    pub fn layers_at(&self, moments: &[&str], tier: Option<Tier>) -> Vec<&str> {
+        let mut names: Vec<&str> = Vec::new();
+        for m in moments.iter().filter_map(|m| self.named(m)) {
+            for t in (m.tracks.iter()).filter(|t| t.tiers.has(tier)) {
+                if let Some(name) = t.name.as_deref().filter(|n| !names.contains(n)) {
+                    names.push(name);
+                }
+            }
+        }
+        names
     }
 }
 
-/// Classic's moments, as built in: each by its name and its file.
-const BUILT_IN: &[(&str, &str)] = &[
-    (
-        "word",
-        include_str!("../../themes/classic/moments/word.toml"),
-    ),
-    (
-        "stinger",
-        include_str!("../../themes/classic/moments/stinger.toml"),
-    ),
-    (
-        "rung",
-        include_str!("../../themes/classic/moments/rung.toml"),
-    ),
-    (
-        "riser",
-        include_str!("../../themes/classic/moments/riser.toml"),
-    ),
-    (
-        "shimmer",
-        include_str!("../../themes/classic/moments/shimmer.toml"),
-    ),
-    (
-        "lost",
-        include_str!("../../themes/classic/moments/lost.toml"),
-    ),
-    ("zap", include_str!("../../themes/classic/moments/zap.toml")),
-    (
-        "chime",
-        include_str!("../../themes/classic/moments/chime.toml"),
-    ),
-    (
-        "phrase",
-        include_str!("../../themes/classic/moments/phrase.toml"),
-    ),
-    (
-        "phrase-call",
-        include_str!("../../themes/classic/moments/phrase-call.toml"),
-    ),
-    (
-        "jackpot",
-        include_str!("../../themes/classic/moments/jackpot.toml"),
-    ),
-    (
-        "payout",
-        include_str!("../../themes/classic/moments/payout.toml"),
-    ),
-    (
-        "tick",
-        include_str!("../../themes/classic/moments/tick.toml"),
-    ),
-    ("gem", include_str!("../../themes/classic/moments/gem.toml")),
-    (
-        "found",
-        include_str!("../../themes/classic/moments/found.toml"),
-    ),
-];
-
-static CLASSIC: LazyLock<Book> = LazyLock::new(|| {
-    Book::parse(BUILT_IN.iter().copied()).unwrap_or_else(|e| panic!("the built-in moments: {e}"))
+/// Every built-in theme's moments ([`crate::theme::THEMES`]' order: by
+/// their places), as built: Plain's, unless a theme has its own.
+static BUILT_IN: LazyLock<Vec<Book>> = LazyLock::new(|| {
+    let themes = Themes::built_in();
+    (crate::theme::THEMES.iter())
+        .map(|t| Book::of(&themes, t.name))
+        .collect()
 });
 
-/// The moments played in the theme at `place` ([`crate::theme::Theme::place`]):
-/// for now every theme's are Classic's, built in. The one place the
-/// moments are read from (where the themes' files will be).
+/// The moments played in the theme at `place` ([`crate::theme::Theme::place`]),
+/// as built (the user's own moments are a later stage's).
 pub fn book(place: usize) -> &'static Book {
-    let _ = place;
-    &CLASSIC
+    &BUILT_IN[place.min(BUILT_IN.len() - 1)]
 }

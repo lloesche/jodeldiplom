@@ -1013,18 +1013,9 @@ fn layer(moment: &str, name: &str, tier: Option<Tier>) -> bool {
     (m.tracks.iter()).any(|t| t.name.as_deref() == Some(name) && t.tiers.has(tier))
 }
 
-/// The named tracks (the layers) of `moments` playing at `tier`.
-fn layers_at(moments: &[&str], tier: Tier) -> Vec<String> {
-    let book = crate::moment::book(0);
-    let mut names: Vec<String> = Vec::new();
-    for m in moments.iter().map(|m| book.named(m).expect(m)) {
-        for t in (m.tracks.iter()).filter(|t| t.tiers.has(Some(tier))) {
-            if let Some(n) = t.name.clone().filter(|n| !names.contains(n)) {
-                names.push(n);
-            }
-        }
-    }
-    names
+/// The layers of Classic's `moments` playing at `tier`.
+fn layers_at(moments: &[&str], tier: Tier) -> Vec<&'static str> {
+    crate::moment::book(0).layers_at(moments, Some(tier))
 }
 
 /// Each row sounds more than the one before: its rung adds a layer no
@@ -1045,11 +1036,10 @@ fn every_row_sounds_more_than_the_one_before() {
             b.name()
         );
         let (ca, cb) = (layers_at(&chime, a), layers_at(&chime, b));
-        let kept =
-            |l: &String| cb.contains(l) || (l == "brass hit" && cb.iter().any(|c| c == "ta-daa"));
+        let kept = |l: &&str| cb.contains(l) || (*l == "brass hit" && cb.contains(&"ta-daa"));
         assert!(ca.iter().all(kept), "{} {}", a.name(), b.name());
         assert_ne!(ca, cb, "{} {}", a.name(), b.name());
     }
-    assert!(layers_at(&streak, Tier::TOP).iter().any(|l| l == "payout"));
-    assert!(layers_at(&chime, Tier::TOP).iter().any(|l| l == "choir"));
+    assert!(layers_at(&streak, Tier::TOP).contains(&"payout"));
+    assert!(layers_at(&chime, Tier::TOP).contains(&"choir"));
 }
