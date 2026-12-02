@@ -546,7 +546,7 @@ impl Pace {
         }
         self.late.fetch_add(1, Ordering::Relaxed);
         // Behind a submission far longer than its piece (a dispatch no pace
-        // splits, a first use far over its estimate): smaller pieces would
+        // splits, one far over its estimate): smaller pieces would
         // not shorten it, nor would rests; it is cut where it is planned.
         if self.overlong(t.since) {
             self.overlong.fetch_add(1, Ordering::Relaxed);

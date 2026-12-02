@@ -211,8 +211,9 @@ impl Sizing {
 /// dispatches whose estimates are too low, takes twice a piece times how
 /// far their errors are apart. Their bounds are corrected apart for that
 /// ([`Bound`]), and the plans' estimates kept honest; a dispatch that runs
-/// far slower than its estimate (a model's first use) adds its excess to
-/// its submission, on top of up to two pieces.
+/// far slower than its estimate (klein's on the 5080, some 5 s into its
+/// steady work: `docs/todo.md`) adds its excess to its submission, on top
+/// of up to two pieces.
 fn learned(size: Option<f64>, (seconds, n): (f64, usize), run: f64, took: Duration) -> f64 {
     let one = seconds / n as f64;
     let size = size.unwrap_or(one);
@@ -412,7 +413,7 @@ mod tests {
     /// corrected on its own, no submission of more than one dispatch takes
     /// more than two pieces past the first two (made before either is
     /// learned from), and one of one takes its own. With one multiply ten
-    /// times its own besides (a first use), wherever it is: its submission
+    /// times its own besides, wherever it is: its submission
     /// takes its excess on top of that bound (nothing sizes it before its
     /// time is known), and every other submission keeps to it.
     #[test]

@@ -72,29 +72,6 @@ Measured on the owner's M4 Max (Metal, the f32 path), 2026-11-28:
 klein is within what others measure on the same chip (about 24 s a
 picture; 18 to 27 s at about 1 MP), so nothing is open there.
 
-- **klein's work slows on the 5080 some 5 s in** (2026-11-28, the
-  frames probe: five or so frames of 24 ms in a row in a first picture).
-  Traced 2026-12-02 (driver 621.40) and not a first use: for about 1.2 s,
-  some 5 s into steady work, a dozen single dispatches estimated at 1 to
-  10 ms take 40 to 190 ms. The times are the same in every run, and the
-  GPU's timestamps hold them. It comes in the first picture or the second,
-  at whatever dispatch runs then.
-  - **Ruled out:** the pipelines (made when the device opens), the
-    buffers made resident (idle 10 s after the plan's room, or before the
-    first picture: unchanged), the window's device and frames, the pace's
-    half pieces and the foreground pace, the text encoder freed.
-  - **What brings it:** about 5 s of the GPU kept busy. With each
-    dispatch waited for, or with a GPU that started cool, it did not
-    come. The f32 path has smaller ones; a plain arithmetic kernel for
-    15 s has none. Only this process is on the GPU's engines; power and
-    clocks stay up (P0).
-  - **What is left:** a cause in the driver or the card (next: a
-    bandwidth-heavy synthetic load, another driver, the Linux boxes'
-    RX 9060 XT). If it is the steady load, short gaps (each submission
-    waited for) may avoid it, at the picture's cost. Probe:
-    `--example frames -- MODELS --klein [--game --told]` (it reports the
-    most frames missed in a row). The Mac's frames were clean (klein's
-    first picture 13.2 ms at most).
 - **Gemma's prompt cut by the pace's correction** (2026-11-28): its
   multiplies and attention are cut at their path's measured rate
   (`llm::plan::cost`), so on a GPU slower than the one measured each
@@ -103,6 +80,38 @@ picture; 18 to 27 s at about 1 MP), so nothing is open there.
   learned (its estimates of the arithmetic over their time, one at most),
   with slack in the room (`ContextPlan::peak_bytes`) for the dispatches
   that adds.
+
+## klein's slowdown on the 5080 (jodel-gpu)
+
+Found by the frames probe 2026-11-28 (five or so frames of 24 ms in a
+row in a first picture), traced 2026-12-02 (driver 621.40). It is not a
+first use: for about 1.2 s, some 5 s into steady work, a dozen single
+dispatches estimated at 1 to 10 ms take 40 to 190 ms. The times are the
+same in every run (about 100, 180, 130, 75, 140 ms, ...), and the
+timestamps put that time on the GPU.
+
+- **Not tied to a picture:** it comes in the first picture or the
+  second, at whatever dispatch runs then (transformer or decoder).
+- **Ruled out:** the pipelines (made when the device opens: 2 s with a
+  cold driver cache, 10 ms warm), the buffers made resident (idle 10 s
+  after the plan's buffers are made, or before the first picture:
+  unchanged; idling before the first picture does not take it), the
+  window's device and frames, the pace's half pieces and the foreground
+  pace, keeping the text encoder (not freed).
+- **When it came:** only after about 5 s of steady load; it did not come
+  with each dispatch waited for, or with a GPU that started cool. On the
+  5080 the f32 path showed smaller ones (42 to 82 ms); a plain arithmetic
+  kernel run back to back for 15 s showed none.
+- **What was seen meanwhile:** no other process on the GPU's engines;
+  core clocks at P0, power 250 to 330 W (memory temperature not read).
+- **Next:** read the memory temperature through it; a steady warm-up
+  load before the first picture; does it recur later in a long run; a
+  bandwidth-heavy synthetic load; another driver; the Linux boxes' RX
+  9060 XT. If it is the steady load, short gaps (each submission waited
+  for) may avoid it, at the picture's cost.
+- **Probe:** `--example frames -- MODELS --klein [--game --told]` (it
+  reports the most frames missed in a row). The Mac's frames were clean
+  (klein's first picture 13.2 ms at most).
 
 ## klein's decoder in bands (jodel-gpu)
 

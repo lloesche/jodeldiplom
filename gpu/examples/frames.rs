@@ -11,7 +11,7 @@
 //! seconds, Gemma's prompt of some 3,000 tokens and its tokens a second).
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--moving | --game [--hz N]] [--tokens N] [--klein]
+//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--moving | --game [--hz N]] [--klein | --tokens N]
 //! ```
 //!
 //! `MODELS` is the player's models folder (its `story/`: klein's
@@ -385,6 +385,58 @@ fn timed<T>(lines: &mut Vec<String>, what: &str, load: impl FnOnce() -> T) -> T 
     made
 }
 
+/// The rest after klein: Gemma writes after a long prompt (`tokens` of
+/// its steps), then the scenes' depth and cut-out networks go up and are
+/// let go; each part told through `part`, each time in `lines`.
+fn the_rest(root: &Path, tokens: usize, part: &AtomicU8, lines: &mut Vec<String>) {
+    let models = root.join("story");
+    part.store(6, Ordering::Release);
+    let gemma = timed(lines, "gemma", || {
+        Gemma::open(&models.join("gemma-4-E4B-it-Q4_K_M.gguf"), Precision::Fast).unwrap()
+    });
+    // A long prompt, as the story's are (its attention the longest
+    // dispatches): some 3,000 tokens.
+    let verse = "The keeper climbs the winding stair at dusk, the lamp is lit, the \
+                 gulls go quiet, and far below the waves keep time against the rocks \
+                 while ships pass by in the dark and nobody hears him sing. ";
+    let prompt = gemma.tokens().chat(&format!(
+        "Here is a song's text. Tell its story in about three hundred words.\n\n{}",
+        verse.repeat(64)
+    ));
+    gemma.reserve(prompt.len() + tokens + 64).unwrap();
+    part.store(10, Ordering::Release);
+    gemma
+        .generate(&prompt, 16, |_| std::ops::ControlFlow::Continue(()))
+        .unwrap();
+    part.store(2, Ordering::Release);
+    // The steps from the first tokens read on.
+    let made = gemma
+        .generate(&prompt, tokens, |_| {
+            part.store(3, Ordering::Release);
+            std::ops::ControlFlow::Continue(())
+        })
+        .unwrap();
+    part.store(0, Ordering::Release);
+    lines.push(format!(
+        "gemma: a prompt of {} tokens in {:.3} s, then {} tokens at {:.1} a second",
+        made.prompt_tokens,
+        made.prompt_time.as_secs_f64(),
+        made.tokens.len(),
+        made.tokens.len() as f64 / made.step_time.as_secs_f64().max(1e-9)
+    ));
+    // The scenes' depth and cut-out: their weights up, then let go.
+    let open = |name: &str| SafeTensors::open(&root.join(name)).unwrap();
+    part.store(7, Ordering::Release);
+    drop(timed(lines, "depth", || {
+        GpuDepth::new(&open("da3-small.safetensors")).unwrap()
+    }));
+    part.store(8, Ordering::Release);
+    drop(timed(lines, "cut-out", || {
+        GpuMatte::new(&open("ben2-base.safetensors")).unwrap()
+    }));
+    part.store(0, Ordering::Release);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let root = Path::new(&args[0]);
@@ -394,6 +446,7 @@ fn main() {
         .iter()
         .position(|a| a == "--tokens")
         .map_or(300, |i| args[i + 1].parse().expect("a number of tokens"));
+    let klein_only = args.iter().any(|a| a == "--klein");
     jodel_gpu::pace::background();
     let part = Arc::new(AtomicU8::new(0));
     let stop = Arc::new(AtomicBool::new(false));
@@ -432,53 +485,8 @@ fn main() {
         ));
         part.store(0, Ordering::Release);
     }
-    // `--klein`: klein's parts alone.
-    if !args.iter().any(|a| a == "--klein") {
-        part.store(6, Ordering::Release);
-        let gemma = timed(&mut lines, "gemma", || {
-            Gemma::open(&models.join("gemma-4-E4B-it-Q4_K_M.gguf"), Precision::Fast).unwrap()
-        });
-        // A long prompt, as the story's are (its attention the longest
-        // dispatches): some 3,000 tokens.
-        let verse = "The keeper climbs the winding stair at dusk, the lamp is lit, the \
-                     gulls go quiet, and far below the waves keep time against the rocks \
-                     while ships pass by in the dark and nobody hears him sing. ";
-        let prompt = gemma.tokens().chat(&format!(
-            "Here is a song's text. Tell its story in about three hundred words.\n\n{}",
-            verse.repeat(64)
-        ));
-        gemma.reserve(prompt.len() + tokens + 64).unwrap();
-        part.store(10, Ordering::Release);
-        gemma
-            .generate(&prompt, 16, |_| std::ops::ControlFlow::Continue(()))
-            .unwrap();
-        part.store(2, Ordering::Release);
-        // The steps from the first tokens read on.
-        let made = gemma
-            .generate(&prompt, tokens, |_| {
-                part.store(3, Ordering::Release);
-                std::ops::ControlFlow::Continue(())
-            })
-            .unwrap();
-        part.store(0, Ordering::Release);
-        lines.push(format!(
-            "gemma: a prompt of {} tokens in {:.3} s, then {} tokens at {:.1} a second",
-            made.prompt_tokens,
-            made.prompt_time.as_secs_f64(),
-            made.tokens.len(),
-            made.tokens.len() as f64 / made.step_time.as_secs_f64().max(1e-9)
-        ));
-        // The scenes' depth and cut-out: their weights up, then let go.
-        let open = |name: &str| SafeTensors::open(&root.join(name)).unwrap();
-        part.store(7, Ordering::Release);
-        drop(timed(&mut lines, "depth", || {
-            GpuDepth::new(&open("da3-small.safetensors")).unwrap()
-        }));
-        part.store(8, Ordering::Release);
-        drop(timed(&mut lines, "cut-out", || {
-            GpuMatte::new(&open("ben2-base.safetensors")).unwrap()
-        }));
-        part.store(0, Ordering::Release);
+    if !klein_only {
+        the_rest(root, tokens, &part, &mut lines);
     }
     std::thread::sleep(Duration::from_secs(1));
     stop.store(true, Ordering::Release);
