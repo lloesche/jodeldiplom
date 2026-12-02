@@ -34,7 +34,7 @@
 //! one at a time and in order.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use jodel_synth::engines::AnyParams;
@@ -66,6 +66,11 @@ pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
     if version > cache::PATCH.version {
         return None;
     }
+    // A built-in file has no header, so it is read by version 1's rules
+    // (its theme and atom lines read past: it has none). That is harmless
+    // while the patch's body is the same in every version; the day
+    // `PATCH`'s body changes, a built-in layer must be read as the current
+    // version (the layer's `Source` passed in here).
     let said = |l: &&str| {
         let l = l.trim_start();
         // Version 1's theme and atom: whose it was.
@@ -164,10 +169,10 @@ pub fn load(themes: &Themes) -> PatchBook {
 }
 
 /// Keeps `patch` as the user's file of `theme`'s instrument for `atom` in
-/// `themes`, whole or not at all; `None` removes the user's file (the one
+/// the user's themes' folder `user`, whole or not at all; `None` removes the user's file (the one
 /// beneath it stands again).
-pub fn save(themes: &Themes, theme: &str, atom: Atom, patch: Option<&Patch>) -> io::Result<()> {
-    let Some(file) = themes.user_file(theme, &path(atom)) else {
+pub fn save(user: &Path, theme: &str, atom: Atom, patch: Option<&Patch>) -> io::Result<()> {
+    let Some(file) = super::user_file(user, theme, &path(atom)) else {
         return Err(io::Error::other(format!("no folder for the theme {theme}")));
     };
     match patch {
@@ -192,9 +197,8 @@ impl InstrumentStore {
     /// A store in the user's themes' folder `dir`, saying failures to
     /// `outbox`.
     pub fn new(dir: PathBuf, outbox: Outbox) -> InstrumentStore {
-        let themes = Themes::over(dir);
         let writer = Writer::new(outbox, move |(theme, atom, patch): Job| {
-            save(&themes, theme.name, atom, patch.as_deref()).map_err(|e| {
+            save(&dir, theme.name, atom, patch.as_deref()).map_err(|e| {
                 let what = if patch.is_some() { "kept" } else { "forgotten" };
                 format!("The instrument {} was not {what}: {e}", atom.name())
             })

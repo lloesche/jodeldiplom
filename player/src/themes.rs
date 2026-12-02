@@ -17,7 +17,7 @@
 //!
 //! [`Themes`] is the one way theme data is read: every file at a path in a
 //! theme's layers ([`Themes::layers`]), and where the user's copy of one is
-//! kept ([`Themes::user_file`]). The themes' `theme.toml`s are read once,
+//! kept ([`user_file`]). The themes' `theme.toml`s are read once,
 //! when it is made; the user's files are read wherever the data folder is
 //! now (it may be moving: [`crate::store::mover`]).
 
@@ -25,7 +25,7 @@ pub mod instruments;
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -79,15 +79,22 @@ struct Manifest {
 
 impl Manifest {
     /// The manifest of `theme` in `bytes`; one that does not read is noted
-    /// in the trace and taken for none (no base).
+    /// in the trace and taken for none (no base), and so is a name in it
+    /// that is not its folder's (the folder's is the theme's).
     fn read(theme: &str, bytes: &[u8]) -> Manifest {
         let text = String::from_utf8_lossy(bytes);
-        toml::from_str(&text).unwrap_or_else(|e| {
+        let manifest: Manifest = toml::from_str(&text).unwrap_or_else(|e| {
             crate::trace::note(format_args!(
                 "themes: {theme}/{MANIFEST} does not read, so the theme has no base: {e}"
             ));
             Manifest::default()
-        })
+        });
+        if let Some(name) = manifest.name.as_ref().filter(|n| *n != theme) {
+            crate::trace::note(format_args!(
+                "themes: {theme}/{MANIFEST} names it {name:?}: it is {theme:?}, its folder's name"
+            ));
+        }
+        manifest
     }
 }
 
@@ -105,6 +112,17 @@ fn plain_name(name: &str) -> bool {
 /// `/`.
 fn theme_path(path: &str) -> bool {
     path.split('/').all(plain_name)
+}
+
+/// Where the user's copy of `theme`'s file at `path` is kept in the user's
+/// themes' folder `user` (whether there is one or not), if both are names
+/// it can have.
+pub fn user_file(user: &Path, theme: &str, path: &str) -> Option<PathBuf> {
+    (plain_name(theme) && theme_path(path)).then(|| {
+        let mut file = user.join(theme);
+        file.extend(path.split('/'));
+        file
+    })
 }
 
 /// The themes, built in and the user's ([`Themes::over`]): the layers a
@@ -166,18 +184,6 @@ impl Themes {
         themes
     }
 
-    /// Where the user's copy of `theme`'s file at `path` is kept (whether
-    /// there is one or not), if there is a user's layer and both are
-    /// names it can have.
-    pub fn user_file(&self, theme: &str, path: &str) -> Option<PathBuf> {
-        let dir = self.user.as_ref()?;
-        (plain_name(theme) && theme_path(path)).then(|| {
-            let mut file = dir.join(theme);
-            file.extend(path.split('/'));
-            file
-        })
-    }
-
     /// `theme`'s own files at `path`, the user's first: its two layers,
     /// without its base's.
     fn own(&self, theme: &str, path: &str) -> Vec<Layer> {
@@ -186,7 +192,8 @@ impl Themes {
             source,
             bytes,
         };
-        let user = (self.user_file(theme, path))
+        let user = (self.user.as_deref())
+            .and_then(|dir| user_file(dir, theme, path))
             .and_then(|f| crate::store::mover::read(&f).ok())
             .map(|b| layer(Source::User, Cow::Owned(b)));
         let built = built_in_file(theme, path).map(|b| layer(Source::BuiltIn, Cow::Borrowed(b)));
@@ -219,8 +226,6 @@ fn built_in_file(theme: &str, path: &str) -> Option<&'static [u8]> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
 
     fn put(path: &Path, text: &str) {
@@ -274,7 +279,7 @@ mod tests {
             [("halloween", Source::BuiltIn), ("plain", Source::BuiltIn)]
         );
         assert_eq!(themes.layers("halloween", pop), built);
-        let mine = themes.user_file("halloween", pop).unwrap();
+        let mine = user_file(&user, "halloween", pop).unwrap();
         put(&mine, "engine analog\n");
         let layers = themes.layers("halloween", pop);
         assert_eq!(layers.len(), 3);
@@ -287,7 +292,7 @@ mod tests {
         // A theme of the user's own, on Fall: Fall's files for what it lacks.
         assert!(Themes::over(&user).chain("mine").is_empty());
         put(
-            &themes.user_file("mine", MANIFEST).unwrap(),
+            &user_file(&user, "mine", MANIFEST).unwrap(),
             &on("mine", "fall"),
         );
         let themes = Themes::over(&user);
@@ -299,11 +304,11 @@ mod tests {
         assert_eq!(fall.theme, PLAIN);
         // A circle: mine on yours on mine.
         put(
-            &themes.user_file("mine", MANIFEST).unwrap(),
+            &user_file(&user, "mine", MANIFEST).unwrap(),
             &on("mine", "yours"),
         );
         put(
-            &themes.user_file("yours", MANIFEST).unwrap(),
+            &user_file(&user, "yours", MANIFEST).unwrap(),
             &on("yours", "mine"),
         );
         let themes = Themes::over(&user);
@@ -323,6 +328,9 @@ mod tests {
             (Some("mine"), Some("fall"))
         );
         assert_eq!(Manifest::read("mine", b""), Manifest::default());
+        // Named otherwise than its folder: noted, its base read all the same.
+        let other = Manifest::read("mine", b"name = \"yours\"\nbase = \"fall\"\n");
+        assert_eq!(other.base.as_deref(), Some("fall"));
         assert_eq!(
             Manifest::read("mine", b"base = fall\n"),
             Manifest::default()

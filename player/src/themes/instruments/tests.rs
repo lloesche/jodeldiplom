@@ -120,12 +120,13 @@ fn every_built_in_file_is_a_whole_patch() {
 #[test]
 fn a_user_s_instrument_stands_over_the_one_under_it() {
     let dir = jodel_testkit::TempDir::new("instruments");
-    let themes = Themes::over(dir.join("themes"));
+    let user = dir.join("themes");
+    let themes = Themes::over(&user);
     let built = HALLOWEEN.patch(Atom::Chime);
     assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(built));
     let mut louder = built;
     louder.level += 4.0;
-    save(&themes, "halloween", Atom::Chime, Some(&louder)).unwrap();
+    save(&user, "halloween", Atom::Chime, Some(&louder)).unwrap();
     assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(louder));
     assert_eq!(split(&themes, "halloween", Atom::Chime).0, Some(built));
     let book = load(&themes);
@@ -133,14 +134,14 @@ fn a_user_s_instrument_stands_over_the_one_under_it() {
     assert_eq!(book.under(&HALLOWEEN, Atom::Chime), built);
     assert_eq!(book.kept(&CLASSIC, Atom::Chime), None);
     // Its level alone.
-    let file = themes.user_file("halloween", &path(Atom::Chime)).unwrap();
+    let file = super::super::user_file(&user, "halloween", &path(Atom::Chime)).unwrap();
     let level = format!("engine fm\nvoice level = {}\n", louder.level);
     durable::write_atomic(&file, level.as_bytes()).unwrap();
     assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(louder));
     durable::write_atomic(&file, b"not an instrument").unwrap();
     assert_eq!(resolve(&themes, "halloween", Atom::Chime), Some(built));
     assert_eq!(load(&themes).kept(&HALLOWEEN, Atom::Chime), None);
-    save(&themes, "halloween", Atom::Chime, None).unwrap();
+    save(&user, "halloween", Atom::Chime, None).unwrap();
     assert!(!file.exists());
     let book = load(&themes);
     assert!(book.is_empty());
@@ -148,12 +149,12 @@ fn a_user_s_instrument_stands_over_the_one_under_it() {
     // Plain's, under Classic and under Halloween's own.
     let mut nib = CLASSIC.patch(Atom::Nib);
     nib.level -= 6.0;
-    save(&themes, "plain", Atom::Nib, Some(&nib)).unwrap();
+    save(&user, "plain", Atom::Nib, Some(&nib)).unwrap();
     let book = load(&themes);
     assert_eq!(book.patch(&CLASSIC, Atom::Nib), nib);
     assert_eq!(book.under(&HALLOWEEN, Atom::Nib), nib);
     assert_eq!(book.kept(&CLASSIC, Atom::Nib), None);
-    save(&themes, "plain", Atom::Pop, Some(&nib)).unwrap();
+    save(&user, "plain", Atom::Pop, Some(&nib)).unwrap();
     assert_eq!(
         load(&themes).patch(&HALLOWEEN, Atom::Pop),
         HALLOWEEN.patch(Atom::Pop)
@@ -171,8 +172,8 @@ fn instruments_are_kept_and_found_while_the_data_folder_moves() {
     pop.level += 3.0;
     let mut chime = HALLOWEEN.patch(Atom::Chime);
     chime.reverb = 0.9;
-    save(&Themes::over(&old), "classic", Atom::Pop, Some(&pop)).unwrap();
-    save(&Themes::over(&old), "halloween", Atom::Chime, Some(&chime)).unwrap();
+    save(&old, "classic", Atom::Pop, Some(&pop)).unwrap();
+    save(&old, "halloween", Atom::Chime, Some(&chime)).unwrap();
     let found = |at: &std::path::Path| {
         let book = load(&Themes::over(at));
         (
@@ -186,7 +187,7 @@ fn instruments_are_kept_and_found_while_the_data_folder_moves() {
     assert_eq!(found(&old), (Some(pop), Some(chime)));
     crate::store::mover::finish(&settings);
     assert_eq!(found(&new), (Some(pop), Some(chime)));
-    save(&Themes::over(&old), "classic", Atom::Pop, None).unwrap();
+    save(&old, "classic", Atom::Pop, None).unwrap();
     assert_eq!(found(&new), (None, Some(chime)));
     assert_eq!(found(&old), (None, Some(chime)));
 }
