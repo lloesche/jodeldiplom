@@ -1,0 +1,40 @@
+# A gem popping in on the diploma: a bell higher for a higher tier, a
+# sparkle over it, where it lands across. Its tier is the gem's (none:
+# a plain one).
+lands = "now"
+
+[[track]]
+tiers = ["none"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 8, keyless = 115, vel = 0.6 },
+  { instrument = "Glitter", degree = 15, keyless = 108, vel = 0.4 },
+]
+
+[[track]]
+tiers = ["Good", "Great"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 10, keyless = 96, vel = 0.6 },
+  { instrument = "Glitter", degree = 17, keyless = 115, vel = 0.4 },
+]
+
+[[track]]
+tiers = ["Awesome", "Amazing"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 12, keyless = 103, vel = 0.6 },
+  { instrument = "Glitter", degree = 19, keyless = 96, vel = 0.4 },
+]
+
+[[track]]
+tiers = ["Diva"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 15, keyless = 108, vel = 0.6 },
+  { instrument = "Glitter", degree = 22, keyless = 103, vel = 0.4 },
+]

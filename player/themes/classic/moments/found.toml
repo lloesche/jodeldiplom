@@ -1,0 +1,20 @@
+# A step of a song's preparation found something: a soft pluck up
+# the chord for each later step, a glint an octave over it a moment
+# after.
+lands = "now"
+
+[[track]]
+instrument = "Pluck"
+scale = "chord"
+register = 60
+notes = [
+  { degree = 3, rises = true, keyless = "high", vel = 0.45 },
+]
+
+[[track]]
+instrument = "Glint"
+scale = "chord"
+register = 60
+notes = [
+  { secs = 0.05, degree = 3, rises = true, semitones = 12, keyless = "high", vel = 0.25 },
+]

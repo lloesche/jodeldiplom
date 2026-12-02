@@ -1,0 +1,13 @@
+# A riser into a high rung from the word before it: air rising and
+# swelling, held three beats at most (let go a breath before the
+# rung's hit). Its tier is the rung it leads into.
+lands = "now"
+
+[[track]]
+name = "riser"
+instrument = "Riser"
+tiers = ["Amazing", "Diva"]
+tag = "riser"
+notes = [
+  { pitch = 84, len = 12 },
+]

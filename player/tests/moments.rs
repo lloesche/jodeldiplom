@@ -10,7 +10,9 @@
 //! renders from it (every sample, to the bit); the digests are pinned in
 //! `tests/snapshots/moments.txt`, taken from the conductor before its
 //! moments became data (set `UPDATE_SNAPSHOTS=1` to rewrite them after a
-//! change meant to be heard).
+//! change meant to be heard). With `MOMENTS_DUMP=<folder>` it writes what
+//! each piece sends there instead, a command a line, so two builds can be
+//! compared piece by piece.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -78,13 +80,16 @@ fn clocks(rate: u32) -> Vec<(&'static str, Clock)> {
 }
 
 /// A piece: what it is called and what it tells a conductor.
-type Piece = (String, Box<dyn Fn(&mut Conductor, &mut Vec<Command>)>);
+type Piece = (String, Tell);
+
+/// What a piece tells a conductor, its commands sent where.
+type Tell = Box<dyn Fn(&mut Conductor, &mut Vec<Command>)>;
 
 /// Every piece the conductor is told.
 fn pieces(rate: u32) -> Vec<Piece> {
     let mut p: Vec<Piece> = Vec::new();
     let second = u64::from(rate);
-    let mut add = |name: String, f: Box<dyn Fn(&mut Conductor, &mut Vec<Command>)>| {
+    let mut add = |name: String, f: Tell| {
         p.push((name, f));
     };
     // A run of words up past the top rung, lost at ×16 and built up
@@ -342,6 +347,15 @@ fn digests() -> String {
             for (key_name, key) in keys() {
                 for (name, piece) in pieces(rate) {
                     let (commands, synth) = sent(rate, clock, key, &*piece);
+                    if let Some(dir) = std::env::var_os("MOMENTS_DUMP") {
+                        // What each piece sends, a command a line, to
+                        // compare two builds by (nothing digested).
+                        let lines: String = commands.iter().map(|c| format!("{c:?}\n")).collect();
+                        let file = format!("{rate}-{clock_name}-{key_name}-{name}.txt");
+                        let path = PathBuf::from(dir).join(file);
+                        durable::write_atomic(&path, lines.as_bytes()).unwrap();
+                        continue;
+                    }
                     let mut line = format!(
                         "{rate} {clock_name} {key_name} {name} {}",
                         digest(&commands)

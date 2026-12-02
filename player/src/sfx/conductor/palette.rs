@@ -107,11 +107,8 @@ atoms! {
     Nib,
 }
 
-/// The coins, taken in turn; the brass's two layers; the slam's three
-/// drums.
-pub(super) const COINS: [Atom; 3] = [Atom::CoinA, Atom::CoinB, Atom::CoinC];
+/// The brass's two layers (the diploma's sheet plays them together).
 pub(super) const BRASS: [Atom; 2] = [Atom::BrassSaw, Atom::BrassPd];
-pub(super) const SLAM: [Atom; 3] = [Atom::SlamKick, Atom::SlamClap, Atom::SlamCrash];
 
 /// `atom`'s patch in the theme at `theme` ([`Theme::place`]) in the synth's bank
 /// ([`bank`]): every theme's atoms in turn, each in [`Atom::ALL`]'s

@@ -16,7 +16,7 @@ use jodel_rhythm::grid::When;
 use jodel_rhythm::{Analysis, Region};
 use jodel_synth::{Command, Commands, Cue, PatchId, Synth, Tag};
 
-use super::palette::{Atom, BRASS, COINS};
+use super::palette::{Atom, BRASS};
 use super::*;
 use crate::core::karaoke::result::{Medal, SIGNING, STAMP_DOWN, UNROLL};
 use crate::tiers::Tier;
@@ -136,7 +136,7 @@ fn playing() -> (Conductor, Synth) {
 
 /// The words in a row rung `r` (1 up) takes, the tier table's.
 fn rung(r: usize) -> u32 {
-    layers::rungs()[r - 1]
+    ladder::rungs()[r - 1]
 }
 
 fn word(streak: u32) -> Event {
@@ -191,7 +191,7 @@ fn the_key_is_the_analysis_s_shifted_as_heard() {
 
 #[test]
 fn the_ladder_climbs_and_lands_on_the_tonic_at_every_rung() {
-    let table = layers::rungs();
+    let table = ladder::rungs();
     for rungs in [&table[..], &[3, 7], &[4, 8, 12, 16, 20, 24, 30]] {
         let mut last = 0;
         for streak in 1..=rungs[rungs.len() - 1] + 40 {
@@ -398,7 +398,7 @@ fn the_rows_grow_their_sounds_up_the_tiers() {
     };
     let chimes: Vec<usize> = Tier::ALL.map(|t| count(Event::Phrase(t))).to_vec();
     assert!(chimes.windows(2).all(|w| w[1] > w[0]), "{chimes:?}");
-    let stings: Vec<usize> = layers::rungs().map(|r| count(word(r))).to_vec();
+    let stings: Vec<usize> = ladder::rungs().map(|r| count(word(r))).to_vec();
     assert!(stings.windows(2).all(|w| w[1] > w[0]), "{stings:?}");
     // The points under the first tier: the smallest chime there is.
     let none = count(Event::Diploma(Diploma::Points(None)));
@@ -456,7 +456,12 @@ fn clinks_come_on_high_rungs_softer_when_thick_and_never_over_a_stinger() {
                 Command::At {
                     cue: Cue::Note { patch, note, .. },
                     ..
-                } if COINS.iter().any(|&a| pid(a) == patch) => Some(note.velocity),
+                } if [Atom::CoinA, Atom::CoinB, Atom::CoinC]
+                    .iter()
+                    .any(|&a| pid(a) == patch) =>
+                {
+                    Some(note.velocity)
+                }
                 _ => None,
             })
             .collect::<Vec<f32>>()
@@ -571,7 +576,7 @@ fn a_pile_of_everything_never_clips_through_the_bus() {
     for block in 0..500u64 {
         let now = s.frame();
         if block % 25 == 0 {
-            for r in layers::rungs() {
+            for r in ladder::rungs() {
                 c.event(&mut s, now, word(r));
             }
             for t in Tier::ALL {
@@ -659,7 +664,7 @@ fn the_bus_level_follows_the_song_s_loudness() {
     for block in 0..200u64 {
         let now = s.frame();
         if block % 25 == 0 {
-            for r in layers::rungs() {
+            for r in ladder::rungs() {
                 c.event(&mut s, now, word(r));
             }
             c.event(&mut s, now, Event::Jackpot);
@@ -885,9 +890,9 @@ fn the_call_goes_with_the_slam() {
     for (k, t) in Tier::ALL.into_iter().enumerate() {
         let fx = &t.spec().fx;
         let slams = |list| strength(list, Fx::Slam) > 0.0;
-        let chimes = layers::chime_has(Some(t), Chime::Call);
+        let chimes = layer("phrase", "call", Some(t));
         assert_eq!(chimes, slams(fx.on_phrase), "{}", t.name());
-        let rungs = at_rung(Some(t)).contains(Streak::Call);
+        let rungs = layer("rung", "call", Some(t));
         assert_eq!(rungs, slams(fx.on_rung), "{}", t.name());
         assert!(call::times(t.multiplier()).is_some(), "×{}", t.multiplier());
         for other in &Tier::ALL[k + 1..] {
@@ -1001,31 +1006,50 @@ fn every_theme_s_patches_are_in_the_synth_s_bank() {
         .all(|&p| of(p).is_some_and(|(t, _)| t == halloween.place())));
 }
 
-/// Every layer of the streak is in `Streak::ALL` once, in its place (a
-/// new one fails to build here until it is placed), each its own bit of
-/// a set, so a set of them all lists them all.
-#[test]
-fn every_streak_layer_is_listed_once_in_its_place() {
-    fn place(l: Streak) -> usize {
-        match l {
-            Streak::Glint => 0,
-            Streak::Octave => 1,
-            Streak::Register => 2,
-            Streak::Clinks => 3,
-            Streak::Reels => 4,
-            Streak::Brass => 5,
-            Streak::Riser => 6,
-            Streak::Shimmer => 7,
-            Streak::Glitter => 8,
-            Streak::Payout => 9,
-            Streak::Call => 10,
+/// Whether Classic's moment `moment` has a track named `name` playing at
+/// `tier`.
+fn layer(moment: &str, name: &str, tier: Option<Tier>) -> bool {
+    let m = crate::moment::book(0).named(moment).expect(moment);
+    (m.tracks.iter()).any(|t| t.name.as_deref() == Some(name) && t.tiers.has(tier))
+}
+
+/// The named tracks (the layers) of `moments` playing at `tier`.
+fn layers_at(moments: &[&str], tier: Tier) -> Vec<String> {
+    let book = crate::moment::book(0);
+    let mut names: Vec<String> = Vec::new();
+    for m in moments.iter().map(|m| book.named(m).expect(m)) {
+        for t in (m.tracks.iter()).filter(|t| t.tiers.has(Some(tier))) {
+            if let Some(n) = t.name.clone().filter(|n| !names.contains(n)) {
+                names.push(n);
+            }
         }
     }
-    for (i, l) in Streak::ALL.into_iter().enumerate() {
-        assert_eq!((l as usize, place(l)), (i, i), "{l:?}");
-        assert_eq!(StreakSet::of(&[l]).iter().collect::<Vec<_>>(), [l]);
+    names
+}
+
+/// Each row sounds more than the one before: its rung adds a layer no
+/// rung below plays, its chime keeps the one before's (a "ta-daa" in
+/// place of a short brass hit) and is other; the top's rung pays out and
+/// its phrase's chime is a choir.
+#[test]
+fn every_row_sounds_more_than_the_one_before() {
+    let streak = ["word", "stinger", "rung", "lost", "riser", "shimmer"];
+    let chime = ["chime", "phrase"];
+    for w in Tier::ALL.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (ra, rb) = (layers_at(&streak, a), layers_at(&streak, b));
+        assert!(
+            rb.iter().any(|l| !ra.contains(l)),
+            "{} {}",
+            a.name(),
+            b.name()
+        );
+        let (ca, cb) = (layers_at(&chime, a), layers_at(&chime, b));
+        let kept =
+            |l: &String| cb.contains(l) || (l == "brass hit" && cb.iter().any(|c| c == "ta-daa"));
+        assert!(ca.iter().all(kept), "{} {}", a.name(), b.name());
+        assert_ne!(ca, cb, "{} {}", a.name(), b.name());
     }
-    assert_eq!(place(Streak::Call) + 1, Streak::ALL.len());
-    let all: Vec<Streak> = StreakSet::of(&Streak::ALL).iter().collect();
-    assert_eq!(all, Streak::ALL);
+    assert!(layers_at(&streak, Tier::TOP).iter().any(|l| l == "payout"));
+    assert!(layers_at(&chime, Tier::TOP).iter().any(|l| l == "choir"));
 }

@@ -42,8 +42,9 @@ jodel-looks = { path = "../looks" }
 # as it is kept.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
-# A theme's files (`theme.toml`; later its moments): read, never written.
-toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+# A theme's files (`theme.toml`, its moments): read; the moments also
+# written (an editor's, the files' own round trip).
+toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse", "display"] }
 # Text from the clipboard, for ctrl+v (no image support).
 arboard = { version = "3.7.0", default-features = false }
 # Lyrics from LRCLIB (and, later, the speech model's download), over

@@ -1,0 +1,21 @@
+# A rung of the multiplier reached by a word: its stinger, and at the
+# top its multiplier called out from the stinger's hit and its payout
+# after the stinger's end. Its tier is the rung's.
+lands = "beat"
+
+[[track]]
+kind = "moment"
+moment = "stinger"
+
+[[track]]
+name = "call"
+kind = "call"
+tiers = ["Diva"]
+says = "times"
+
+[[track]]
+name = "payout"
+kind = "moment"
+tiers = ["Diva"]
+moment = "payout"
+from = "end"

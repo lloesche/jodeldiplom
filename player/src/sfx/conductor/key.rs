@@ -28,6 +28,10 @@ pub(crate) const DEGREES: i32 = 5;
 const MAJOR: [i32; 5] = [0, 2, 4, 7, 9];
 const MINOR: [i32; 5] = [0, 3, 5, 7, 10];
 
+/// The steps of the major and the natural minor scale.
+const MAJOR_SCALE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_SCALE: [i32; 7] = [0, 2, 3, 5, 7, 8, 10];
+
 impl Pentatonic {
     /// The pentatonic of `key` heard `shift` semitones up (down when
     /// negative).
@@ -54,6 +58,18 @@ impl Pentatonic {
         let octave = degree.div_euclid(DEGREES);
         let step = steps[degree.rem_euclid(DEGREES) as usize];
         (home + 12 * octave + step) as f32
+    }
+
+    /// The note `degree` steps up the key's own scale (major, or natural
+    /// minor) from its tonic at `home` (degree 7 the octave over it): its
+    /// chord tones (0, 2, 4, 7 …) the triad's, as [`Pentatonic::chord`]'s.
+    pub(crate) fn diatonic(&self, degree: i32, home: i32) -> f32 {
+        let steps = match self.mode {
+            Mode::Major => MAJOR_SCALE,
+            Mode::Minor => MINOR_SCALE,
+        };
+        let octave = degree.div_euclid(7);
+        (home + 12 * octave + steps[degree.rem_euclid(7) as usize]) as f32
     }
 
     /// The tonic as a MIDI note at or above `floor`, within an octave of

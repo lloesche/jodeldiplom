@@ -1,0 +1,17 @@
+# A tick of the diploma's count-up: a tick, and a pip rising up the
+# pentatonic over the count (two octaves).
+lands = "now"
+
+[[track]]
+instrument = "Tick"
+notes = [
+  { pitch = 60, vel = 0.6 },
+]
+
+[[track]]
+instrument = "Pip"
+scale = "pentatonic"
+register = 72
+notes = [
+  { degree = 1, rises = true, vel = 0.4 },
+]

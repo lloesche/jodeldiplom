@@ -1,0 +1,8 @@
+# The rescue shot: a dive, unpitched, where it was fired from.
+lands = "now"
+
+[[track]]
+instrument = "Zap"
+notes = [
+  { pitch = 52 },
+]

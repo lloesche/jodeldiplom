@@ -282,19 +282,31 @@ fn catalogue() -> Vec<Sound> {
     sounds
 }
 
-/// The layers a tier's rung plays, by name.
+/// The layers a tier's rung plays, by name: the named tracks playing at
+/// it of the moments of the streak.
 fn streak_layers(tier: Tier) -> Vec<&'static str> {
-    conductor::at_rung(Some(tier))
-        .iter()
-        .map(|l| l.name())
-        .collect()
+    let moments = ["word", "stinger", "rung", "lost", "riser", "shimmer"];
+    layers(&moments, tier)
 }
 
 /// The layers a tier's chime plays, by name.
 fn chime_layers(tier: Tier) -> Vec<&'static str> {
-    (tier.spec().layers.chime.iter())
-        .map(|l| l.name())
-        .collect()
+    layers(&["chime", "phrase"], tier)
+}
+
+/// The named tracks of `moments` (Classic's) playing at `tier`, each
+/// once, in their order.
+fn layers(moments: &[&str], tier: Tier) -> Vec<&'static str> {
+    let book = crate::moment::book(crate::theme::CLASSIC.place());
+    let mut names = Vec::new();
+    for m in moments.iter().filter_map(|m| book.named(m)) {
+        for t in (m.tracks.iter()).filter(|t| t.tiers.has(Some(tier))) {
+            if let Some(name) = t.name.as_deref().filter(|n| !names.contains(n)) {
+                names.push(name);
+            }
+        }
+    }
+    names
 }
 
 /// The gap between the words of a run, and between the count-up's ticks,

@@ -7,8 +7,8 @@
 //! colour on the stage and the diploma, the meter's fill, how strongly the
 //! singing glows while at it and what that lights (the streak's rainbow,
 //! the lane, the backdrop), its mark on the song's progress, its sticker,
-//! the layers of its sounds (the streak's at its rung, a phrase's chime:
-//! [`TierSpec::layers`]). Each row is a rung of the multiplier too, named
+//! which of its moments' tracks play at it (the theme's moments say:
+//! [`crate::moment`]). Each row is a rung of the multiplier too, named
 //! after it: reached at so many words hit in a row ([`TierSpec::streak`]),
 //! ×2 the first's, doubling a rung ([`crate::core::singing::rung`],
 //! [`Tier::multiplier`]).
@@ -37,7 +37,6 @@ use jodel_rhythm::grid::When;
 
 use crate::gui::fx::{By, Effects, Fx, Use};
 use crate::sfx::conductor::call::{self, Word};
-use crate::sfx::conductor::{Chime, Layers, Streak};
 
 /// How a tier fills the meter.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,12 +110,8 @@ pub struct TierSpec {
     /// Whether it shines in the rainbow: its sticker's colour running a
     /// little through it, its slammed word's face all of it.
     pub prismatic: bool,
-    /// What its sounds are made of: the streak's at its rung, a phrase's
-    /// chime reaching it (the game's synth plays them:
-    /// [`crate::sfx::conductor`]).
-    pub layers: Layers,
     /// The word the announcer calls a phrase reaching it out with, its
-    /// name (where its chime calls: [`Chime::Call`]).
+    /// name (where a phrase's moment calls: a `call` track).
     pub call: Word,
 }
 
@@ -155,10 +150,6 @@ pub static TIERS: [TierSpec; 5] = [
             halo: 0.0,
         },
         prismatic: false,
-        layers: Layers {
-            adds: &[],
-            chime: &[],
-        },
         call: &call::GOOD,
     },
     TierSpec {
@@ -186,10 +177,6 @@ pub static TIERS: [TierSpec; 5] = [
             halo: 0.0,
         },
         prismatic: false,
-        layers: Layers {
-            adds: &[Streak::Glint, Streak::Octave],
-            chime: &[Chime::Plucks],
-        },
         call: &call::GREAT,
     },
     TierSpec {
@@ -218,10 +205,6 @@ pub static TIERS: [TierSpec; 5] = [
             halo: 0.0,
         },
         prismatic: false,
-        layers: Layers {
-            adds: &[Streak::Register, Streak::Clinks, Streak::Reels],
-            chime: &[Chime::Plucks, Chime::BrassHit],
-        },
         call: &call::AWESOME,
     },
     TierSpec {
@@ -258,10 +241,6 @@ pub static TIERS: [TierSpec; 5] = [
             halo: 0.0,
         },
         prismatic: false,
-        layers: Layers {
-            adds: &[Streak::Brass, Streak::Riser, Streak::Shimmer],
-            chime: &[Chime::Plucks, Chime::TaDaa],
-        },
         call: &call::AMAZING,
     },
     TierSpec {
@@ -308,10 +287,6 @@ pub static TIERS: [TierSpec; 5] = [
             halo: 0.5,
         },
         prismatic: true,
-        layers: Layers {
-            adds: &[Streak::Glitter, Streak::Payout, Streak::Call],
-            chime: &[Chime::Plucks, Chime::TaDaa, Chime::Choir, Chime::Call],
-        },
         call: &call::DIVA,
     },
 ];
@@ -476,10 +451,7 @@ mod tests {
     /// Every row in order: each bar, streak, glow, band count, backdrop
     /// glow and beat above the one before, the held looks never less, each
     /// row looking other than the one before (a row that copies another's
-    /// looks fails here), and sounding more: its rung adding layers no row
-    /// below adds, its chime's the row before's (a "ta-daa" in place of a
-    /// short brass hit) and other; the top's glow 1, its rung paying out,
-    /// its phrase's chime a choir; each named apart, a mark on the meter,
+    /// looks fails here); the top's glow 1; each named apart, a mark on the meter,
     /// and its rung reached at its streak, the one before a word short of
     /// it.
     #[test]
@@ -497,25 +469,9 @@ mod tests {
                 assert!(y >= *x, "{pair}");
             }
             assert_ne!(looks(a), looks(b), "{pair}");
-            let (la, lb) = (a.layers, b.layers);
-            let below = |l: &Streak| {
-                TIERS
-                    .iter()
-                    .take_while(|t| t.name != b.name)
-                    .any(|t| t.layers.adds.contains(l))
-            };
-            assert!(!lb.adds.is_empty() && !lb.adds.iter().any(below), "{pair}");
-            let kept = |l: &Chime| {
-                lb.chime.contains(l) || (*l == Chime::BrassHit && lb.chime.contains(&Chime::TaDaa))
-            };
-            assert!(la.chime.iter().all(kept), "{pair}");
-            assert_ne!(la.chime, lb.chime, "{pair}");
         }
         assert_eq!(Tier::TOP.spec().glow, 1.0);
         assert!(TIERS[0].glow > 0.0 && TIERS[0].streak > 0);
-        let top = crate::sfx::conductor::at_rung(Some(Tier::TOP));
-        assert!(top.contains(Streak::Payout));
-        assert!(Tier::TOP.spec().layers.chime.contains(&Chime::Choir));
         assert_eq!(crate::core::singing::rung(0), None);
         let marks = crate::gui::stage::shapes::glory::MARKS;
         for t in Tier::ALL {

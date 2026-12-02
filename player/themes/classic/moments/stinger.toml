@@ -1,0 +1,332 @@
+# A rung of the multiplier reached: a pickup into the hit on the
+# tonic, an arpeggio up the chord in sixteenths; by its tier an octave
+# under the hit with a bell, the bell's tremolo and the register's
+# ka-ching, held brass, glitter. Its tier is the rung's.
+lands = "beat"
+length = 2
+tail = 2
+
+[[track]]
+kind = "pickup"
+instrument = "Pluck"
+scale = "pentatonic"
+register = 60
+notes = [
+  { degree = -1, vel = 0.5, pan = -0.2 },
+  { step = -0.5, degree = 0, vel = 0.55, pan = -0.1 },
+]
+
+[[track]]
+tiers = ["Good"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, vel = 0.68 },
+]
+
+[[track]]
+tiers = ["Great"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, vel = 0.76000005 },
+]
+
+[[track]]
+tiers = ["Awesome"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, vel = 0.84000003 },
+]
+
+[[track]]
+tiers = ["Amazing"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, vel = 0.9200001 },
+]
+
+[[track]]
+tiers = ["Diva"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, vel = 1 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Great"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, semitones = -12, vel = 0.532 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Awesome"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, semitones = -12, vel = 0.588 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Amazing"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, semitones = -12, vel = 0.64400005 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Diva"]
+instrument = "Pluck"
+register = 60
+notes = [
+  { degree = 1, semitones = -12, vel = 0.7 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Great"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 8, keyless = 115, vel = 0.56, pan = 0.2 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Awesome"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 8, keyless = 115, vel = 0.64, pan = 0.2 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Amazing"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 8, keyless = 115, vel = 0.72, pan = 0.2 },
+]
+
+[[track]]
+name = "octave"
+tiers = ["Diva"]
+instrument = "Chime"
+register = 60
+notes = [
+  { degree = 8, keyless = 115, vel = 0.8, pan = 0.2 },
+]
+
+[[track]]
+tiers = ["Good"]
+instrument = "Pluck"
+register = 60
+lasts = true
+notes = [
+  { step = 1, degree = 3, vel = 0.544, pan = 0 },
+  { step = 2, degree = 5, vel = 0.68, pan = 0.35 },
+]
+
+[[track]]
+tiers = ["Great"]
+instrument = "Pluck"
+register = 60
+lasts = true
+notes = [
+  { step = 1, degree = 3, vel = 0.60800004, pan = -0.11666666 },
+  { step = 2, degree = 5, vel = 0.60800004, pan = 0.116666675 },
+  { step = 3, degree = 8, vel = 0.76000005, pan = 0.35 },
+]
+
+[[track]]
+tiers = ["Awesome"]
+instrument = "Pluck"
+register = 60
+lasts = true
+notes = [
+  { step = 1, degree = 3, vel = 0.67200005, pan = -0.175 },
+  { step = 2, degree = 5, vel = 0.67200005, pan = 0 },
+  { step = 3, degree = 8, vel = 0.67200005, pan = 0.17499998 },
+  { step = 4, degree = 10, vel = 0.84000003, pan = 0.35 },
+]
+
+[[track]]
+tiers = ["Amazing"]
+instrument = "Pluck"
+register = 60
+lasts = true
+notes = [
+  { step = 1, degree = 3, vel = 0.73600006, pan = -0.21 },
+  { step = 2, degree = 5, vel = 0.73600006, pan = -0.06999999 },
+  { step = 3, degree = 8, vel = 0.73600006, pan = 0.06999999 },
+  { step = 4, degree = 10, vel = 0.73600006, pan = 0.21000001 },
+  { step = 5, degree = 12, vel = 0.9200001, pan = 0.35 },
+]
+
+[[track]]
+tiers = ["Diva"]
+instrument = "Pluck"
+register = 60
+lasts = true
+notes = [
+  { step = 1, degree = 3, vel = 0.8, pan = -0.23333332 },
+  { step = 2, degree = 5, vel = 0.8, pan = -0.11666666 },
+  { step = 3, degree = 8, vel = 0.8, pan = 0 },
+  { step = 4, degree = 10, vel = 0.8, pan = 0.116666675 },
+  { step = 5, degree = 12, vel = 0.8, pan = 0.23333332 },
+  { step = 6, degree = 15, vel = 1, pan = 0.35 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Awesome"]
+instrument = "Chime"
+register = 60
+at = 1
+notes = [
+  { step = 0, degree = 15, keyless = 108, vel = 0.35, pan = -0.25 },
+  { step = 0.5, degree = 12, keyless = 103, vel = 0.308, pan = 0.25 },
+  { step = 1, degree = 15, keyless = 108, vel = 0.27104, pan = -0.25 },
+  { step = 1.5, degree = 12, keyless = 103, vel = 0.2385152, pan = 0.25 },
+  { step = 2, degree = 15, keyless = 108, vel = 0.20989338, pan = -0.25 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Amazing"]
+instrument = "Chime"
+register = 60
+at = 1
+notes = [
+  { step = 0, degree = 15, keyless = 108, vel = 0.35, pan = -0.25 },
+  { step = 0.5, degree = 12, keyless = 103, vel = 0.308, pan = 0.25 },
+  { step = 1, degree = 15, keyless = 108, vel = 0.27104, pan = -0.25 },
+  { step = 1.5, degree = 12, keyless = 103, vel = 0.2385152, pan = 0.25 },
+  { step = 2, degree = 15, keyless = 108, vel = 0.20989338, pan = -0.25 },
+  { step = 2.5, degree = 12, keyless = 103, vel = 0.18470617, pan = 0.25 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Diva"]
+instrument = "Chime"
+register = 60
+at = 1
+notes = [
+  { step = 0, degree = 15, keyless = 108, vel = 0.35, pan = -0.25 },
+  { step = 0.5, degree = 12, keyless = 103, vel = 0.308, pan = 0.25 },
+  { step = 1, degree = 15, keyless = 108, vel = 0.27104, pan = -0.25 },
+  { step = 1.5, degree = 12, keyless = 103, vel = 0.2385152, pan = 0.25 },
+  { step = 2, degree = 15, keyless = 108, vel = 0.20989338, pan = -0.25 },
+  { step = 2.5, degree = 12, keyless = 103, vel = 0.18470617, pan = 0.25 },
+  { step = 3, degree = 15, keyless = 108, vel = 0.16254142, pan = -0.25 },
+  { step = 3.5, degree = 12, keyless = 103, vel = 0.14303645, pan = 0.25 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Awesome", "Amazing", "Diva"]
+instrument = "Clack"
+register = 60
+at_secs = 0.06
+notes = [
+  { pitch = 60, pan = -0.1 },
+  { secs = 0.035, pitch = 64, vel = 0.7, pan = 0.1 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Awesome", "Amazing", "Diva"]
+instrument = "Thud"
+register = 60
+at_secs = 0.06
+notes = [
+  { pitch = 43, vel = 0.8 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Awesome", "Amazing", "Diva"]
+instrument = "Ching"
+register = 60
+at_secs = 0.06
+notes = [
+  { secs = 0.07, degree = 15, keyless = 108, vel = 0.9, pan = -0.15 },
+  { secs = 0.07, degree = 15, semitones = 0.07, keyless = 108, vel = 0.7, pan = 0.15 },
+  { secs = 0.074, degree = 19, keyless = 96, vel = 0.4 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Awesome", "Amazing", "Diva"]
+instrument = "Drawer"
+register = 60
+at_secs = 0.06
+notes = [
+  { secs = 0.08, pitch = 60, vel = 0.6, hold = 0.24 },
+]
+
+[[track]]
+name = "register"
+tiers = ["Awesome", "Amazing", "Diva"]
+instrument = "CoinA"
+scale = "pentatonic"
+register = 96
+at_secs = 0.06
+notes = [
+  { instrument = "CoinA", secs = 0.1, degree = 1, keyless = 96, vel = 0.8, spread = 0.6, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
+  { instrument = "CoinB", secs = 0.14, degree = 3, keyless = 103, vel = 0.72, spread = 0.6, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
+  { instrument = "CoinC", secs = 0.18, degree = 5, keyless = 96, vel = 0.64, spread = 0.6, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
+  { instrument = "CoinA", secs = 0.22, degree = 2, keyless = 103, vel = 0.56, spread = 0.6, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
+  { instrument = "CoinB", secs = 0.26, degree = 4, keyless = 96, vel = 0.48000002, spread = 0.6, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
+  { instrument = "CoinC", secs = 0.30000000000000004, degree = 6, keyless = 103, vel = 0.40000004, spread = 0.6, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
+]
+
+[[track]]
+name = "brass"
+tiers = ["Amazing", "Diva"]
+instrument = "BrassSaw"
+register = 60
+notes = [
+  { degree = 1, vel = 0.55, pan = -0.4, len = 4 },
+  { degree = 3, vel = 0.55, pan = 0, len = 4 },
+  { degree = 5, vel = 0.55, pan = 0.4, len = 4 },
+]
+
+[[track]]
+name = "brass"
+tiers = ["Amazing", "Diva"]
+instrument = "BrassPd"
+register = 60
+notes = [
+  { degree = 1, vel = 0.55, pan = -0.4, len = 4 },
+  { degree = 3, vel = 0.55, pan = 0, len = 4 },
+  { degree = 5, vel = 0.55, pan = 0.4, len = 4 },
+]
+
+[[track]]
+name = "glitter"
+tiers = ["Diva"]
+instrument = "Glitter"
+scale = "pentatonic"
+register = 72
+at = 2
+notes = [
+  { step = 0, degree = [6, 15], keyless = 96, vel = 0.5, spread = 0.8 },
+  { step = 0.5, degree = [6, 15], keyless = 103, vel = 0.5, spread = 0.8 },
+  { step = 1, degree = [6, 15], keyless = 108, vel = 0.5, spread = 0.8 },
+  { step = 1.5, degree = [6, 15], keyless = 115, vel = 0.5, spread = 0.8 },
+  { step = 2, degree = [6, 15], keyless = 96, vel = 0.5, spread = 0.8 },
+  { step = 2.5, degree = [6, 15], keyless = 103, vel = 0.5, spread = 0.8 },
+]

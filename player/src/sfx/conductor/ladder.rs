@@ -11,6 +11,13 @@
 //! reaches is the game's ([`crate::core::singing::rung`]).
 
 use super::key::DEGREES;
+use crate::tiers::Tier;
+
+/// The rungs: a tier's is reached at its streak, words in a row, Good's
+/// first.
+pub(super) fn rungs() -> [u32; Tier::COUNT] {
+    Tier::ALL.map(|t| t.spec().streak)
+}
 
 /// The degree over the climb's tonic (1 to [`DEGREES`], the octave: a
 /// rung's word) of the word making a run of `streak` (1: the first of a

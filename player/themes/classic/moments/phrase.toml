@@ -1,0 +1,13 @@
+# A phrase rated: its tier's chime, and at the top its tier's name
+# called out where the phrase's moment lands.
+lands = "beat"
+
+[[track]]
+kind = "moment"
+moment = "chime"
+
+[[track]]
+name = "call"
+kind = "moment"
+tiers = ["Diva"]
+moment = "phrase-call"

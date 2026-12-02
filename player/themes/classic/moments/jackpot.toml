@@ -1,0 +1,108 @@
+# The top tier's jackpot, on a bar's first beat with room for it: the
+# slam, a choir and brass, the low tonic, the bell's tremolo, a coin
+# shower and glitter rising.
+lands = "downbeat"
+
+[[track]]
+instrument = "SlamKick"
+notes = [
+  { pitch = 60 },
+]
+
+[[track]]
+instrument = "SlamClap"
+notes = [
+  { pitch = 60 },
+]
+
+[[track]]
+instrument = "SlamCrash"
+notes = [
+  { pitch = 60 },
+]
+
+[[track]]
+instrument = "Choir"
+register = 60
+notes = [
+  { degree = 1, vel = 0.75, pan = -0.4, len = 10 },
+  { degree = 3, vel = 0.75, pan = -0.13333333, len = 10 },
+  { degree = 5, vel = 0.75, pan = 0.13333336, len = 10 },
+  { degree = 8, vel = 0.75, pan = 0.4, len = 10 },
+]
+
+[[track]]
+instrument = "BrassSaw"
+register = 60
+notes = [
+  { degree = 1, vel = 0.6, pan = -0.4, len = 4 },
+  { degree = 3, vel = 0.6, pan = 0, len = 4 },
+  { degree = 5, vel = 0.6, pan = 0.4, len = 4 },
+]
+
+[[track]]
+instrument = "BrassPd"
+register = 60
+notes = [
+  { degree = 1, vel = 0.6, pan = -0.4, len = 4 },
+  { degree = 3, vel = 0.6, pan = 0, len = 4 },
+  { degree = 5, vel = 0.6, pan = 0.4, len = 4 },
+]
+
+[[track]]
+instrument = "Low"
+register = 36
+notes = [
+  { degree = 1, vel = 0.8 },
+]
+
+[[track]]
+instrument = "Chime"
+register = 60
+at = 1
+notes = [
+  { step = 0, degree = 15, keyless = 108, vel = 0.4, pan = -0.25 },
+  { step = 0.5, degree = 12, keyless = 103, vel = 0.352, pan = 0.25 },
+  { step = 1, degree = 15, keyless = 108, vel = 0.30976, pan = -0.25 },
+  { step = 1.5, degree = 12, keyless = 103, vel = 0.2725888, pan = 0.25 },
+  { step = 2, degree = 15, keyless = 108, vel = 0.23987813, pan = -0.25 },
+  { step = 2.5, degree = 12, keyless = 103, vel = 0.21109276, pan = 0.25 },
+  { step = 3, degree = 15, keyless = 108, vel = 0.18576163, pan = -0.25 },
+  { step = 3.5, degree = 12, keyless = 103, vel = 0.16347024, pan = 0.25 },
+]
+
+[[track]]
+kind = "shower"
+instrument = "CoinA"
+scale = "pentatonic"
+register = 96
+at = 2
+per_beat = 4
+beats = 2
+vel = 0.6
+thin = 0.5
+jitter = 0.25
+spread = 0.7
+notes = [
+  { instrument = "CoinA", degree = 1, keyless = 96 },
+  { instrument = "CoinB", degree = 3, keyless = 103 },
+  { instrument = "CoinC", degree = 5, keyless = 96 },
+  { instrument = "CoinA", degree = 2, keyless = 103 },
+  { instrument = "CoinB", degree = 4, keyless = 96 },
+  { instrument = "CoinC", degree = 6, keyless = 103 },
+]
+
+[[track]]
+instrument = "Glitter"
+scale = "pentatonic"
+register = 72
+notes = [
+  { step = 4, degree = 6, keyless = 96, vel = 0.5, spread = 0.7 },
+  { step = 4.5, degree = 7, keyless = 103, vel = 0.5, spread = 0.7 },
+  { step = 5, degree = 8, keyless = 108, vel = 0.5, spread = 0.7 },
+  { step = 5.5, degree = 9, keyless = 115, vel = 0.5, spread = 0.7 },
+  { step = 6, degree = 10, keyless = 96, vel = 0.5, spread = 0.7 },
+  { step = 6.5, degree = 11, keyless = 103, vel = 0.5, spread = 0.7 },
+  { step = 7, degree = 12, keyless = 108, vel = 0.5, spread = 0.7 },
+  { step = 7.5, degree = 13, keyless = 115, vel = 0.5, spread = 0.7 },
+]

@@ -1538,7 +1538,11 @@ The arrow keys go through the strips drawn.
   frame of the song its moment is seen on (a rung's, a phrase's on the
   next beat, the jackpot on a downbeat clear of the singing); and the
   result's (its paper, pen, stamps and tunes, its count-up, gems and
-  points, by the same synth). With the notes hidden (no bubbles shown) the
+  points, by the same synth). What each moment plays is data, a file a
+  moment in the theme (`player/themes/classic/moments/`, built in:
+  `docs/moments.md`), played by the sound conductor
+  (`sfx::conductor`), which keeps where a moment may land and what the
+  streak holds. With the notes hidden (no bubbles shown) the
   game's own are not played, the result's are. They follow the song's
   loudness: a loud song takes them a little higher, a quiet one a little
   lower, so they sit the same over each (below). Its fader is the user's
@@ -1678,7 +1682,7 @@ theme). Keep writes the patch as the theme's instrument in your themes
 in the data folder (`themes/<theme>/instruments/<atom>.txt`), read over
 the built-in theme's at every start; As built deletes that file, so the
 built-in one is back (see `docs/themes.md`). The layers a tier switches on for the
-sound are shown over it.
+sound (its moments' named tracks playing at that tier) are shown over it.
 
 At the foot a keyboard of two octaves from C4 plays the patch shown: a
 press holds the key under the pointer (sliding from key to key), and the
@@ -1770,6 +1774,7 @@ first.
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |
 | `tiers` | the phrase tiers, one table: a row a tier, all it takes and shows (its bars, colours, glow, sounds, sticker and the effects it lists) |
+| `moment` | the game's moments as data (`docs/moments.md`): a file a moment, read through serde into the one model the conductor plays and an editor shows, checked (no two notes of a track on one pitch at once, in time order), Classic's built in (`moment::book`) |
 
 The window's font is Sarasa Fixed J (Iosevka's Latin with Source Han Sans
 for Japanese, Chinese and Korean, each of those exactly two cells wide),

@@ -35,7 +35,6 @@ first, the top last. A tier is `Tier(u8)`, its place in the table
 | `mark` | the size of its phrases' marks on the song's progress |
 | `sticker` | its sticker on the diploma (glints, a halo) |
 | `prismatic` | it shines in the rainbow: its sticker's colour runs through it, its slammed word's face is it |
-| `layers` | the layers of its sounds ([below](#the-sounds-playersrcsfx)) |
 | `call` | the word the announcer calls a phrase reaching it out with, its name (its rung's is its multiplier's: `call::times`) |
 
 A phrase reaching a row whose `fx.on_phrase` fires the jackpot's burst
@@ -81,16 +80,19 @@ row's glow it is that row's value exactly.
 ### What reads the table
 
 The meter's marks and fills, the rainbow's bands, the backdrop's light,
-the badge, the diploma's stickers and tally, the sounds' layers. The
+the badge, the diploma's stickers and tally (which of the moments' tracks
+play at a tier is the moments' own: `docs/moments.md`). The
 shaders get the table as generated constants (`const TIERS`, the marks,
 the fills: `tiers::wgsl_array`, `gui::stage::shapes::glory`); no tier number is written
 in WGSL.
 
 `every_row_is_in_order` holds the rows to their order: each bar, streak,
 glow, band count and backdrop light above the row before, each held look
-no less, each row looking other than the one before, its rung adding
-sound layers no row below adds, its chime's other. Adding a row is
-adding a line to `TIERS` and seeing that test pass.
+no less, each row looking other than the one before; the conductor's
+`every_row_sounds_more_than_the_one_before` holds the moments to it:
+each rung adding a layer no rung below plays, each chime other. Adding a
+row is adding a line to `TIERS` (and to the moments' `tiers` where it
+plays) and seeing those tests pass.
 
 ## The effects library: `player/src/gui/fx/`
 
@@ -234,24 +236,18 @@ sits on fixed notes high over the song.
 
 ### What a row adds
 
-A row's `layers` (`sfx/conductor/layers.rs`) say what its sounds add over
-the base ones:
-
-- the streak's its rung adds (`Streak`, `Layers::adds`; a rung plays its
-  own and every rung's below, `at_rung`): a glint over each pop, the
-  stinger's octave and bell, the register's ka-ching, a coin's clink after
-  each word, the reels running down when it is lost, a brass chord, a
-  riser, the shimmer pad, glitter, the payout, the multiplier called;
-- a phrase's chime reaching it (`Chime`): plucks up the chord, a short
-  brass hit or a "ta-daa", a choir.
-
-How big a sound is beyond its layers follows from its row's share of the
-way to the top: more notes and longer, never only louder. So a new row
-sounds right with no new code.
-
+What each moment plays is data (`docs/moments.md`): a moment's tracks
+say the tiers they play at. A rung adds over the ones below a glint over
+each pop (Great), the stinger's octave and bell, the register's ka-ching,
+a coin's clink after each word and the reels running down when it is
+lost (Awesome), held brass, a riser and the shimmer pad (Amazing),
+glitter, the payout and the multiplier called (Diva); a phrase's chime
+adds plucks up the chord, a short brass hit or a "ta-daa", a choir, its
+name called. A higher tier's tracks have more notes and last longer, not
+only louder.
 ### Made of atoms
 
-Every sound is notes of atoms (`sfx/conductor/palette.rs`): the pop, its
+Every sound is notes of atoms, the moments' instruments (`sfx/conductor/palette.rs`): the pop, its
 body and glint, three coins, the zap, ticks and pips, a pluck, bells,
 brass, a choir's "aah", pads, glitter, a riser, the register's clack and
 ching, the slam's drums, and the diploma's paper, pen and stamps. An atom
