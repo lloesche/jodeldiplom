@@ -340,6 +340,7 @@ impl Gui {
             };
         }
         let writing = self.writing();
+        let chosen = self.chosen_track();
         let task = match message {
             Message::Frame(at) => self.tick(at, true),
             Message::Rest(at) => self.tick(at, false),
@@ -414,7 +415,22 @@ impl Gui {
                 iced::widget::operation::text_input::select_all(field),
             ]);
         }
+        // The sequencer's track chosen anew (by the pointer too, a track
+        // added): its row kept in view in the overview.
+        if self.chosen_track() != chosen {
+            if let Some(reveal) = self.in_view() {
+                return Task::batch([task, iced::advanced::widget::operate(reveal)]);
+            }
+        }
         task
+    }
+
+    /// The Synth tab's sequencer's track chosen, while it shows the
+    /// moments (none else).
+    fn chosen_track(&self) -> Option<usize> {
+        let state = self.state()?;
+        let shows = crate::core::sequencer::shown(state) && state.showing(crate::core::Side::Synth);
+        state.synth.seq.track.filter(|_| shows)
     }
 
     /// Whether a text is being written in the lyrics editor.

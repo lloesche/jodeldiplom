@@ -3,7 +3,9 @@
 //! its choices) and how it is read and written, so what a kind shows and
 //! what it sets are the same row. A setting is named by its place in its
 //! track's table (a [`Param`]); every table of a track of notes starts
-//! with its level ([`LEVEL`]), which the overview's level LEDs set.
+//! with its level ([`LEVEL`]), which the overview's level LEDs set. A row
+//! may take its name or its range from the track (a shower poured for
+//! bars or for beats; a trail's degrees within its scale's rows).
 
 use super::{From, Says, Time, Track};
 
@@ -13,256 +15,242 @@ pub type Param = usize;
 /// A track of notes' level: the first of its table.
 pub const LEVEL: Param = 0;
 
+/// A setting's name found from its track.
+type NameOf = fn(&Track) -> &'static str;
+/// A setting's range found from its track.
+type RangeOf = fn(&Track) -> (f64, f64);
+
 /// A setting of a kind of track: its name, its lowest and highest (a
 /// choice's: its places), its step (a whole number's 1), its choices'
 /// names (none: a number), and how it is read from a track and written to
-/// one (a track of another kind: none, nothing).
+/// one (a track of another kind: none, nothing); its name and its range
+/// found from the track where they depend on it.
 pub struct Def {
-    /// Its name.
-    pub name: &'static str,
-    /// Its lowest and highest.
-    pub range: (f64, f64),
-    /// Its step.
-    pub step: f64,
-    /// Its choices' names.
-    pub choices: &'static [&'static str],
+    name: &'static str,
+    range: (f64, f64),
+    step: f64,
+    choices: &'static [&'static str],
     get: fn(&Track) -> Option<f64>,
     set: fn(&mut Track, f64),
+    name_of: Option<NameOf>,
+    range_of: Option<RangeOf>,
 }
 
-/// A row of a kind's table: `$kind`'s setting `$name`, `$t` the kind's
-/// own, read as `$get` (an `f64`) and written as `$set` with `$v`.
-macro_rules! def {
-    ($kind:ident, $name:literal, $range:expr, $step:expr, $choices:expr,
-     |$t:ident| $get:expr, |$tt:ident, $v:ident| $set:expr) => {
+impl Def {
+    /// A row of these, its name and range fixed.
+    const fn new(
+        (name, range, step): (&'static str, (f64, f64), f64),
+        get: fn(&Track) -> Option<f64>,
+        set: fn(&mut Track, f64),
+    ) -> Def {
         Def {
-            name: $name,
-            range: $range,
-            step: $step,
-            choices: $choices,
-            get: |t| match t {
-                Track::$kind($t) => Some($get),
+            name,
+            range,
+            step,
+            choices: &[],
+            get,
+            set,
+            name_of: None,
+            range_of: None,
+        }
+    }
+
+    /// The same, a choice of `choices`.
+    const fn choice(self, choices: &'static [&'static str]) -> Def {
+        Def {
+            choices,
+            range: (0.0, (choices.len() - 1) as f64),
+            step: 1.0,
+            ..self
+        }
+    }
+
+    /// The same, its range found from the track.
+    const fn ranged(self, range: fn(&Track) -> (f64, f64)) -> Def {
+        Def {
+            range_of: Some(range),
+            ..self
+        }
+    }
+
+    /// The same, its name found from the track.
+    const fn named(self, name: fn(&Track) -> &'static str) -> Def {
+        Def {
+            name_of: Some(name),
+            ..self
+        }
+    }
+}
+
+/// A row of `$kind`'s table: its number field `$field` (an `f64`).
+macro_rules! field {
+    ($kind:ident, $name:literal, $range:expr, $step:expr, $field:ident) => {
+        Def::new(
+            ($name, $range, $step),
+            |t| match t {
+                Track::$kind(t) => Some(t.$field),
                 _ => None,
             },
-            set: |t, $v| {
-                if let Track::$kind($tt) = t {
-                    $set;
+            |t, v| {
+                if let Track::$kind(t) = t {
+                    t.$field = v;
                 }
             },
-        }
+        )
+    };
+}
+
+/// A row of `$kind`'s table: its count field `$field` (a `u32`, a whole
+/// number not under 0).
+macro_rules! count {
+    ($kind:ident, $name:literal, $range:expr, $field:ident) => {
+        Def::new(
+            ($name, $range, 1.0),
+            |t| match t {
+                Track::$kind(t) => Some(f64::from(t.$field)),
+                _ => None,
+            },
+            |t, v| {
+                if let Track::$kind(t) = t {
+                    t.$field = v.round().max(0.0) as u32;
+                }
+            },
+        )
     };
 }
 
 const UNIT: (f64, f64) = (0.0, 1.0);
-const NONE: &[&str] = &[];
-
-/// A count's value written (a whole number, not under 0).
-fn whole(v: f64) -> u32 {
-    v.round().max(0.0) as u32
-}
 
 /// A track of notes on the grid: its level (the grid is its editor).
-static NOTES: [Def; 1] = [def!(
-    Notes,
-    "level",
-    UNIT,
-    0.01,
-    NONE,
-    |t| t.level,
-    |t, v| t.level = v
-)];
+static NOTES: [Def; 1] = [field!(Notes, "level", UNIT, 0.01, level)];
 
 /// A track of notes timed by seconds.
 static SECS: [Def; 3] = [
-    def!(Notes, "level", UNIT, 0.01, NONE, |t| t.level, |t, v| t
-        .level =
-        v),
-    def!(
-        Notes,
-        "start (s)",
-        (0.0, 2.0),
-        0.01,
-        NONE,
-        |t| t.at_secs,
-        |t, v| t.at_secs = v
-    ),
-    def!(Notes, "spread", UNIT, 0.01, NONE, |t| t.spread, |t, v| t
-        .spread =
-        v),
+    field!(Notes, "level", UNIT, 0.01, level),
+    field!(Notes, "start (s)", (0.0, 2.0), 0.01, at_secs),
+    field!(Notes, "spread", UNIT, 0.01, spread),
 ];
 
 static CLINK: [Def; 3] = [
-    def!(Clink, "level", UNIT, 0.01, NONE, |t| t.level, |t, v| t
-        .level =
-        v),
-    def!(Clink, "thick", UNIT, 0.01, NONE, |t| t.thick, |t, v| t
-        .thick =
-        v),
-    def!(
-        Clink,
-        "within (s)",
-        UNIT,
-        0.01,
-        NONE,
-        |t| t.within,
-        |t, v| t.within = v
-    ),
+    field!(Clink, "level", UNIT, 0.01, level),
+    field!(Clink, "thick", UNIT, 0.01, thick),
+    field!(Clink, "within (s)", UNIT, 0.01, within),
 ];
 
-/// A shower pouring for bars.
-static SHOWER_BARS: [Def; 6] = [
-    def!(
-        Shower,
-        "a beat",
-        (1.0, 16.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.per_beat),
-        |t, v| t.per_beat = whole(v)
-    ),
-    def!(
-        Shower,
-        "bars",
-        (1.0, 4.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.bars),
-        |t, v| t.bars = whole(v)
-    ),
-    def!(Shower, "vel", UNIT, 0.01, NONE, |t| t.vel, |t, v| t.vel = v),
-    def!(Shower, "thin", UNIT, 0.01, NONE, |t| t.thin, |t, v| t
-        .thin =
-        v),
-    def!(Shower, "jitter", UNIT, 0.01, NONE, |t| t.jitter, |t, v| t
-        .jitter =
-        v),
-    def!(Shower, "spread", UNIT, 0.01, NONE, |t| t.spread, |t, v| t
-        .spread =
-        v),
+/// How long a shower pours: its bars, or (none) its beats.
+const POURS: Def = Def::new(
+    ("bars", (1.0, 16.0), 1.0),
+    |t| match t {
+        Track::Shower(s) if s.bars > 0 => Some(f64::from(s.bars)),
+        Track::Shower(s) => Some(f64::from(s.beats)),
+        _ => None,
+    },
+    |t, v| {
+        let v = v.round().max(1.0) as u32;
+        match t {
+            Track::Shower(s) if s.bars > 0 => s.bars = v,
+            Track::Shower(s) => s.beats = v,
+            _ => {}
+        }
+    },
+)
+.named(|t| match t {
+    Track::Shower(s) if s.bars == 0 => "beats",
+    _ => "bars",
+})
+.ranged(|t| match t {
+    Track::Shower(s) if s.bars == 0 => (1.0, 16.0),
+    _ => (1.0, 4.0),
+});
+
+static SHOWER: [Def; 6] = [
+    count!(Shower, "a beat", (1.0, 16.0), per_beat),
+    POURS,
+    field!(Shower, "vel", UNIT, 0.01, vel),
+    field!(Shower, "thin", UNIT, 0.01, thin),
+    field!(Shower, "jitter", UNIT, 0.01, jitter),
+    field!(Shower, "spread", UNIT, 0.01, spread),
 ];
 
-/// A shower pouring for beats.
-static SHOWER_BEATS: [Def; 6] = [
-    def!(
-        Shower,
-        "a beat",
-        (1.0, 16.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.per_beat),
-        |t, v| t.per_beat = whole(v)
-    ),
-    def!(
-        Shower,
-        "beats",
-        (1.0, 16.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.beats),
-        |t, v| t.beats = whole(v)
-    ),
-    def!(Shower, "vel", UNIT, 0.01, NONE, |t| t.vel, |t, v| t.vel = v),
-    def!(Shower, "thin", UNIT, 0.01, NONE, |t| t.thin, |t, v| t
-        .thin =
-        v),
-    def!(Shower, "jitter", UNIT, 0.01, NONE, |t| t.jitter, |t, v| t
-        .jitter =
-        v),
-    def!(Shower, "spread", UNIT, 0.01, NONE, |t| t.spread, |t, v| t
-        .spread =
-        v),
-];
+/// A trail's degrees' range: its scale's rows.
+fn trail_rows(t: &Track) -> (f64, f64) {
+    match t {
+        Track::Trail(t) => (1.0, f64::from(t.scale.top())),
+        _ => (1.0, 15.0),
+    }
+}
+
+/// A trail's lowest (`0`) or highest (`1`) degree.
+const fn degree(name: &'static str, end: usize) -> Def {
+    let get: fn(&Track) -> Option<f64> = match end {
+        0 => |t| match t {
+            Track::Trail(t) => Some(f64::from(t.degree[0])),
+            _ => None,
+        },
+        _ => |t| match t {
+            Track::Trail(t) => Some(f64::from(t.degree[1])),
+            _ => None,
+        },
+    };
+    let set: fn(&mut Track, f64) = match end {
+        0 => |t, v| {
+            if let Track::Trail(t) = t {
+                t.degree[0] = v.round() as i32;
+            }
+        },
+        _ => |t, v| {
+            if let Track::Trail(t) = t {
+                t.degree[1] = v.round() as i32;
+            }
+        },
+    };
+    Def::new((name, (1.0, 15.0), 1.0), get, set).ranged(trail_rows)
+}
 
 static TRAIL: [Def; 6] = [
-    def!(
-        Trail,
-        "sixteenths",
-        (1.0, 16.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.count),
-        |t, v| t.count = whole(v)
-    ),
-    def!(Trail, "chance", UNIT, 0.01, NONE, |t| t.chance, |t, v| t
-        .chance =
-        v),
-    def!(
-        Trail,
-        "lowest",
-        (1.0, 15.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.degree[0]),
-        |t, v| t.degree[0] = v.round() as i32
-    ),
-    def!(
-        Trail,
-        "highest",
-        (1.0, 15.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.degree[1]),
-        |t, v| t.degree[1] = v.round() as i32
-    ),
-    def!(Trail, "vel", UNIT, 0.01, NONE, |t| t.vel, |t, v| t.vel = v),
-    def!(Trail, "spread", UNIT, 0.01, NONE, |t| t.spread, |t, v| t
-        .spread =
-        v),
+    count!(Trail, "sixteenths", (1.0, 16.0), count),
+    field!(Trail, "chance", UNIT, 0.01, chance),
+    degree("lowest", 0),
+    degree("highest", 1),
+    field!(Trail, "vel", UNIT, 0.01, vel),
+    field!(Trail, "spread", UNIT, 0.01, spread),
 ];
 
 static CLIMB: [Def; 5] = [
-    def!(Climb, "vel", UNIT, 0.01, NONE, |t| t.vel, |t, v| t.vel = v),
-    def!(
-        Climb,
-        "louder a bell",
-        (0.0, 0.1),
-        0.005,
-        NONE,
-        |t| t.vel_step,
-        |t, v| t.vel_step = v
-    ),
-    def!(Climb, "pan", (-1.0, 1.0), 0.01, NONE, |t| t.pan, |t, v| t
-        .pan =
-        v),
-    def!(
-        Climb,
-        "pan a bell",
-        (-0.2, 0.2),
-        0.01,
-        NONE,
-        |t| t.pan_step,
-        |t, v| t.pan_step = v
-    ),
-    def!(
-        Climb,
-        "sixteenths",
-        (0.0, 8.0),
-        1.0,
-        NONE,
-        |t| f64::from(t.sixteenths),
-        |t, v| t.sixteenths = whole(v)
-    ),
+    field!(Climb, "vel", UNIT, 0.01, vel),
+    field!(Climb, "louder a bell", (0.0, 0.1), 0.005, vel_step),
+    field!(Climb, "pan", (-1.0, 1.0), 0.01, pan),
+    field!(Climb, "pan a bell", (-0.2, 0.2), 0.01, pan_step),
+    count!(Climb, "sixteenths", (0.0, 8.0), sixteenths),
 ];
 
-static CALL: [Def; 1] = [def!(
-    Call,
-    "says",
-    (0.0, 1.0),
-    1.0,
-    &["the tier", "times"],
-    |t| f64::from(u8::from(t.says == Says::Times)),
-    |t, v| t.says = if v >= 0.5 { Says::Times } else { Says::Name }
-)];
+static CALL: [Def; 1] = [Def::new(
+    ("says", UNIT, 1.0),
+    |t| match t {
+        Track::Call(c) => Some(f64::from(u8::from(c.says == Says::Times))),
+        _ => None,
+    },
+    |t, v| {
+        if let Track::Call(c) = t {
+            c.says = if v >= 0.5 { Says::Times } else { Says::Name };
+        }
+    },
+)
+.choice(&["the tier", "times"])];
 
-static SUB: [Def; 1] = [def!(
-    Moment,
-    "from",
-    (0.0, 1.0),
-    1.0,
-    &["the event", "the end"],
-    |t| f64::from(u8::from(t.from == From::End)),
-    |t, v| t.from = if v >= 0.5 { From::End } else { From::Now }
-)];
+static SUB: [Def; 1] = [Def::new(
+    ("from", UNIT, 1.0),
+    |t| match t {
+        Track::Moment(s) => Some(f64::from(u8::from(s.from == From::End))),
+        _ => None,
+    },
+    |t, v| {
+        if let Track::Moment(s) = t {
+            s.from = if v >= 0.5 { From::End } else { From::Now };
+        }
+    },
+)
+.choice(&["the event", "the end"])];
 
 /// `track`'s table.
 pub fn table(track: &Track) -> &'static [Def] {
@@ -270,8 +258,7 @@ pub fn table(track: &Track) -> &'static [Def] {
         Track::Notes(n) if n.time == Time::Secs => &SECS,
         Track::Notes(_) => &NOTES,
         Track::Clink(_) => &CLINK,
-        Track::Shower(s) if s.bars > 0 => &SHOWER_BARS,
-        Track::Shower(_) => &SHOWER_BEATS,
+        Track::Shower(_) => &SHOWER,
         Track::Trail(_) => &TRAIL,
         Track::Climb(_) => &CLIMB,
         Track::Call(_) => &CALL,
@@ -279,59 +266,49 @@ pub fn table(track: &Track) -> &'static [Def] {
     }
 }
 
-/// A setting of a track as shown: its row of its table and its value.
-#[derive(Clone, Copy)]
+/// A setting of a track as shown: its place, name, range, step, choices
+/// and value.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Knob {
     /// Its place.
     pub param: Param,
-    /// Its row.
-    pub def: &'static Def,
+    name: &'static str,
+    range: (f64, f64),
+    step: f64,
+    choices: &'static [&'static str],
     /// Its value.
     pub value: f64,
-}
-
-impl std::fmt::Debug for Knob {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} = {}", self.def.name, self.text())
-    }
-}
-
-impl PartialEq for Knob {
-    fn eq(&self, other: &Knob) -> bool {
-        self.param == other.param && self.value == other.value && std::ptr::eq(self.def, other.def)
-    }
 }
 
 impl Knob {
     /// Its name.
     pub fn name(&self) -> &'static str {
-        self.def.name
+        self.name
     }
 
     /// Its choices' names (none: a number).
     pub fn choices(&self) -> &'static [&'static str] {
-        self.def.choices
+        self.choices
     }
 
     /// Its share of its range (0 to 1).
     pub fn share(&self) -> f64 {
-        let (low, high) = self.def.range;
+        let (low, high) = self.range;
         ((self.value - low) / (high - low)).clamp(0.0, 1.0)
     }
 
     /// The value at `share` of its range, on its step.
     pub fn at(&self, share: f64) -> f64 {
-        let (low, high) = self.def.range;
-        let step = self.def.step;
+        let (low, high) = self.range;
         let v = low + share.clamp(0.0, 1.0) * (high - low);
-        ((v - low) / step).round() * step + low
+        ((v - low) / self.step).round() * self.step + low
     }
 
     /// Its value as it is shown.
     pub fn text(&self) -> String {
-        match self.def.choices.get(self.value as usize) {
+        match self.choices.get(self.value as usize) {
             Some(c) => (*c).to_owned(),
-            None if self.def.step >= 1.0 => format!("{}", self.value.round() as i64),
+            None if self.step >= 1.0 => format!("{}", self.value.round() as i64),
             None => format!("{:.2}", self.value),
         }
     }
@@ -343,7 +320,10 @@ pub fn knobs(track: &Track) -> Vec<Knob> {
         .filter_map(|(param, def)| {
             Some(Knob {
                 param,
-                def,
+                name: def.name_of.map_or(def.name, |f| f(track)),
+                range: def.range_of.map_or(def.range, |f| f(track)),
+                step: def.step,
+                choices: def.choices,
                 value: (def.get)(track)?,
             })
         })
@@ -355,5 +335,46 @@ pub fn knobs(track: &Track) -> Vec<Knob> {
 pub(super) fn set(track: &mut Track, param: Param, value: f64) {
     if let Some(def) = table(track).get(param) {
         (def.set)(track, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::moment::Moment;
+
+    fn track(text: &str) -> Track {
+        let m = Moment::read("test", &format!("lands = \"now\"\n[[track]]\n{text}")).unwrap();
+        m.tracks()[0].clone()
+    }
+
+    /// Every table of a track of notes starts with its level; a shower's
+    /// length is its bars or its beats, as it pours; a trail's degrees go
+    /// as high as its scale's rows.
+    #[test]
+    fn a_kind_s_table_reads_its_track() {
+        let grid = track("kind = \"notes\"\ninstrument = \"Pop\"\nnotes = [{ degree = 1 }]\n");
+        let secs = track(
+            "kind = \"notes\"\ninstrument = \"Pop\"\ntime = \"secs\"\ndrum = 60\nnotes = [{ secs = 0.1 }]\n",
+        );
+        assert_eq!(knobs(&grid)[LEVEL].name(), "level");
+        assert_eq!(knobs(&secs)[LEVEL].name(), "level");
+        let shower = |pours: &str| {
+            track(&format!("kind = \"shower\"\ninstruments = [\"CoinA\"]\ndegrees = [1]\nper_beat = 4\n{pours}\nvel = 0.5\n"))
+        };
+        let (bars, beats) = (shower("bars = 2"), shower("beats = 6"));
+        assert_eq!(
+            (knobs(&bars)[1].name(), knobs(&bars)[1].value),
+            ("bars", 2.0)
+        );
+        assert_eq!(
+            (knobs(&beats)[1].name(), knobs(&beats)[1].value),
+            ("beats", 6.0)
+        );
+        let mut b = beats.clone();
+        set(&mut b, 1, 8.0);
+        assert_eq!(knobs(&b)[1].value, 8.0);
+        let trail = track("kind = \"trail\"\ninstrument = \"Glitter\"\nscale = \"chord\"\ncount = 4\nchance = 0.5\ndegree = [2, 6]\nvel = 0.5\n");
+        assert_eq!(knobs(&trail)[3].at(1.0), 8.0, "the chord's top");
     }
 }

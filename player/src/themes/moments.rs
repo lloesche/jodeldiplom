@@ -49,6 +49,7 @@ fn read(themes: &Themes, theme: &str, layer: &Layer, name: &str) -> Option<Momen
         })
         .ok()
 }
+
 /// `theme`'s moments in `themes`, each split at the user's own file of
 /// it, in their files' order.
 pub fn split(themes: &Themes, theme: &str) -> Vec<Split> {

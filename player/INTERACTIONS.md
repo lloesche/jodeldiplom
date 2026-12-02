@@ -1726,9 +1726,11 @@ really found, as its workers tell it: never a progress they did not tell.
   still play, `P` plays the moment. Otherwise the tab's own keys are in
   force: `↑` `↓` the moments (`pgup` `pgdn` five at a time, `home` `end`),
   `-` `+` the tempo, `0` the song's tempo again. A track's name is written by the keys
-  after its name is pressed (`enter` keeps it, `esc` leaves it).
+  after its name is pressed (`enter` keeps it, `esc` leaves it; the tab left,
+  it is let go of and the keys are the other tab's).
   - `the_sequencer_s_keys_are_its_own_while_it_has_them`
   - `a_name_lands_on_the_track_it_was_begun_on` (`core::sequencer`)
+  - `a_name_written_goes_with_the_tab` (`core::sequencer`)
   - `keys_move_the_cursor_and_edit_where_it_is` (`moment::cursor`)
 
 ## Shader

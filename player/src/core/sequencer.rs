@@ -268,7 +268,7 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
         SeqAction::Moment(k) => {
             if k != state.synth.seq.moment {
                 let tier = state.synth.seq.tier;
-                select_track(state, None);
+                state.synth.atom = 0;
                 state.synth.seq = Seq {
                     moment: k,
                     tier,
@@ -322,7 +322,7 @@ pub fn naming(state: &State) -> bool {
 
 /// `c` typed into the track's name being written; whether it was.
 pub(crate) fn typed(state: &mut State, c: char) -> bool {
-    let shown = shown(state);
+    let shown = shown(state) && state.showing(super::Side::Synth);
     match state.synth.seq.naming.as_mut().filter(|_| shown) {
         Some((_, name)) => {
             name.push(c);
@@ -532,5 +532,25 @@ mod tests {
         seq(&mut state, SeqAction::Knob { k: 2, share: 1.0 });
         seq(&mut state, SeqAction::KnobEnd);
         assert_eq!((shown(&state), state.synth.seq.dragging), (1.0, None));
+    }
+
+    /// A name being written is let go of as the tab is left: typing on
+    /// another tab (the browser's filter) is that tab's, and no track is
+    /// renamed.
+    #[test]
+    fn a_name_written_goes_with_the_tab() {
+        let mut state = stinger();
+        seq(&mut state, SeqAction::Track(Some(2)));
+        seq(&mut state, SeqAction::Name);
+        update(&mut state, Action::Type('h'));
+        update(&mut state, Action::ShowSide(Side::Browser));
+        assert_eq!(state.synth.seq.naming, None);
+        update(&mut state, Action::Op(Op::Filter));
+        for c in "abc".chars() {
+            update(&mut state, Action::Type(c));
+        }
+        let filter = state.browser.filter.as_ref().map(|f| f.text.as_str());
+        assert_eq!(filter, Some("abc"));
+        assert_eq!(name(&state, 2), None);
     }
 }

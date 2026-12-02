@@ -350,15 +350,14 @@ fn notes_of(t: &mut Track) -> Result<&mut Notes, String> {
 
 /// `op` made on the track at `track` of `tracks`.
 fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), String> {
-    if *op == TrackOp::Remove {
-        if track >= tracks.len() {
-            return Err("no such track".into());
-        }
-        tracks.remove(track);
-        return Ok(());
+    if track >= tracks.len() {
+        return Err("no such track".into());
     }
-    let t = tracks.get_mut(track).ok_or("no such track")?;
+    let t = &mut tracks[track];
     match op {
+        TrackOp::Remove => {
+            tracks.remove(track);
+        }
         TrackOp::Note { note, op } => note_op(notes_of(t)?, *note, op)?,
         &TrackOp::Toggle {
             step,
@@ -432,7 +431,6 @@ fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), S
                 .map(str::to_owned);
         }
         &TrackOp::Param { param, value } => knobs::set(t, param, value),
-        TrackOp::Remove => unreachable!("taken away above"),
     }
     Ok(())
 }
@@ -694,5 +692,15 @@ mod tests {
         assert!(trail.apply(&high).is_err(), "low over high");
         let k = knobs(&trail.tracks()[0])[1];
         assert_eq!((k.name(), k.at(0.504)), ("chance", 0.5));
+    }
+
+    /// A track made on an instrument is the one a file naming that
+    /// instrument alone reads as.
+    #[test]
+    fn a_new_track_is_a_file_s_with_its_instrument_alone() {
+        let read: Notes = toml::from_str("instrument = \"Pluck\"\n").unwrap();
+        let mut made = Notes::on(Instrument::named("Pluck"));
+        made.instrument = read.instrument.clone();
+        assert_eq!(made, read);
     }
 }

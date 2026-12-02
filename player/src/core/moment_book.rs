@@ -122,9 +122,12 @@ impl Shelf {
 /// any) as edited.
 fn linked(pages: &[Page], draft: Option<usize>) -> Arc<Book> {
     let moments = (pages.iter().enumerate())
-        .map(|(k, p)| match Some(k) == draft {
-            true => p.shown().clone(),
-            false => p.in_force().clone(),
+        .map(|(k, p)| {
+            if Some(k) == draft {
+                p.shown().clone()
+            } else {
+                p.in_force().clone()
+            }
         })
         .collect();
     Arc::new(Book::linked(moments))
@@ -230,9 +233,10 @@ impl MomentBooks {
         let Some(draft) = page.draft.take() else {
             return Err(page.status());
         };
-        match page.own {
-            true => page.base = draft.clone(),
-            false => page.kept = Some(draft.clone()),
+        if page.own {
+            page.base = draft.clone();
+        } else {
+            page.kept = Some(draft.clone());
         }
         let name = page.name.clone();
         shelf.book = linked(&shelf.pages, None);

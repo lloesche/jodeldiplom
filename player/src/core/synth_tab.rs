@@ -224,6 +224,7 @@ fn shown_atoms(state: &State) -> &[Atom] {
         None => &sound(state).atoms,
     }
 }
+
 /// The key the sounds play in: the one chosen, else the song's (shifted
 /// as it is heard), else none.
 pub fn key(state: &State) -> Option<Key> {
@@ -522,6 +523,7 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         state.synth.themes = None;
         state.synth.seq.keys = false;
         state.synth.seq.dragging = None;
+        state.synth.seq.naming = None;
     }
     let t = &state.synth;
     let left = !state.showing(Side::Synth)

@@ -28,7 +28,7 @@ use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
 use crate::gui::widgets::plate::{self, Axis, Felt, LedRun, Piece};
 use crate::moment::edit::{Edit, Reach, Row, TrackOp};
-use crate::moment::knobs::LEVEL as LEVEL_PARAM;
+use crate::moment::knobs;
 use crate::moment::{Moment, Note, Notes, Time, Track};
 use crate::tiers::Tier;
 
@@ -134,8 +134,8 @@ fn level_edit(track: usize, share: f32) -> Edit {
     Edit::track(
         track,
         TrackOp::Param {
-            param: LEVEL_PARAM,
-            value: (f64::from(share) * 100.0).round() / 100.0,
+            param: knobs::LEVEL,
+            value: f64::from(share),
         },
     )
 }

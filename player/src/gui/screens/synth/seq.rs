@@ -4,10 +4,9 @@
 //! is edited, the accent's where kept), and the sequencer in the middle:
 //! the moment's head across it (its name, where it stands, the tier Play
 //! plays at, Play, As built and Keep); under it, on the left, its tracks'
-//! overview ([`sequencer::steps`]: as tall as its rows, four at most, a
-//! whole number of them, scrolled past that; compact while a track is
-//! chosen), a track added, and the track chosen: its bar (its name,
-//! written by the keys; its instrument a step either way; its scale; its
+//! overview ([`sequencer::steps`]: the height there is; compact while a
+//! track is chosen, three whole rows, scrolled past that), a track added,
+//! and the track chosen: its bar (its name, written by the keys; its instrument a step either way; its scale; its
 //! level; taken away), then on the grid its piano roll
 //! ([`sequencer::piano_roll`], the rest of the height) with the note
 //! under the cursor's panel (its tiers' chip, fixed or a range, held or as
@@ -139,9 +138,9 @@ pub fn list<'a>(s: &SeqView) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The overview's rows shown at once (more scroll; one fewer compact,
-/// a track chosen).
-const ROWS: usize = 4;
+/// The overview's rows shown at once with a track chosen (compact; more
+/// scroll). With none chosen, it takes the height there is.
+const ROWS: usize = 3;
 /// The patch's column.
 const PATCH: f32 = 400.0;
 
@@ -164,8 +163,11 @@ fn widget_view(theme: &'static Theme, s: &SeqView) -> View {
 pub fn middle<'a>(m: &Synth, s: &SeqView) -> Element<'a, Message> {
     let view = widget_view(m.theme, s);
     let n = s.moment.tracks().len();
-    let rows = if view.compact { ROWS - 1 } else { ROWS };
-    let tall = sequencer::steps::height(n.min(rows), view.compact);
+    let tall = if view.compact {
+        Length::Fixed(sequencer::steps::height(n.min(ROWS), true))
+    } else {
+        Length::Fill
+    };
     // The chosen row marked by a widget of its own over the overview (the
     // overview the stack's base, so its size), for the keys' reveal to
     // keep it in view.
@@ -179,7 +181,7 @@ pub fn middle<'a>(m: &Synth, s: &SeqView) -> Element<'a, Message> {
         container(stack![steps, mark])
             .id(OVERVIEW)
             .padding(Padding {
-                right: if n > rows { space::M } else { 0.0 },
+                right: space::M,
                 ..Padding::ZERO
             }),
     )

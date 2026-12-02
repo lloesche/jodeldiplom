@@ -52,6 +52,7 @@ impl Book {
                 .collect(),
         )
     }
+
     /// The book of `moments`, its moments inside others found; a moment
     /// playing one that is not there, or itself, is noted and left out.
     pub fn linked(moments: Vec<Moment>) -> Book {
