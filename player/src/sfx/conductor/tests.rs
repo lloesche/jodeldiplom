@@ -969,7 +969,8 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
     };
     let halloween = &crate::theme::HALLOWEEN;
     assert_eq!(calls(halloween), calls(&crate::theme::CLASSIC));
-    assert_ne!(halloween.patch(Atom::Singer), palette::patch(Atom::Singer));
+    let classic = &crate::theme::CLASSIC;
+    assert_ne!(halloween.patch(Atom::Singer), classic.patch(Atom::Singer));
 }
 
 /// The synth's bank holds every theme's atoms in their order, each where

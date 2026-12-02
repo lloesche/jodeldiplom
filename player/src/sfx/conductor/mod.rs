@@ -86,7 +86,7 @@ use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 
 pub use clock::Clock;
 pub use layers::{at_rung, Chime, Layers, Streak, StreakSet};
-pub use palette::{bank, every, id, of, patch, Atom};
+pub use palette::{bank, every, id, of, Atom};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::{Note, Score};
 

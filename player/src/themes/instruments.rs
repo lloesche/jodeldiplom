@@ -132,6 +132,13 @@ pub fn built_in(theme: &Theme, atom: Atom) -> Patch {
     BUILT_IN[conductor::id(theme.place(), atom).index()]
 }
 
+/// Whether the built-in `theme` has an instrument of its own for `atom`
+/// (else its base's is its).
+pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
+    let layers = Themes::built_in().layers(theme.name, &path(atom));
+    layers.first().is_some_and(|l| l.theme == theme.name)
+}
+
 /// Every built-in instrument, in the synth's bank's order.
 pub fn all_built_in() -> &'static [Patch] {
     &BUILT_IN

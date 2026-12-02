@@ -399,8 +399,6 @@ pub struct Theme {
     pub coins: Coins,
     /// What comes down at the top.
     pub flight: Flight,
-    /// The atoms' patches.
-    pub sounds: &'static [(Atom, Patch)],
     /// The effects held throughout, at their strengths, whatever the
     /// singing (moved by their mods).
     pub always: &'static [Use],
@@ -461,7 +459,6 @@ impl Theme {
         bulb: BulbShape::Bulb,
         coins: Coins::GOLD,
         flight: Flight::DiscoBalls,
-        sounds: &[],
         always: &[],
         shader: Some(&crate::gui::backdrop::spotlights::SHADER),
         grade: Grade::NONE,
@@ -572,7 +569,6 @@ impl Default for &'static Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sfx::conductor;
 
     /// Every theme named apart (its names before too, and each read as
     /// it), every patch it overrides an atom's once, every effect it holds
@@ -592,9 +588,6 @@ mod tests {
             assert_eq!(Theme::named(t.name), Some(t));
             for old in t.formerly {
                 assert_eq!(Theme::named(old), Some(t), "{old}");
-            }
-            for (i, (atom, _)) in t.sounds.iter().enumerate() {
-                assert!(t.sounds[i + 1..].iter().all(|(a, _)| a != atom), "{atom:?}");
             }
             for (i, u) in t.always.iter().enumerate() {
                 assert!(t.always[i + 1..].iter().all(|v| v.fx != u.fx), "{:?}", u.fx);
@@ -634,7 +627,7 @@ mod tests {
             assert_eq!(c.color(t), t.spec().color);
         }
         for a in Atom::ALL {
-            assert_eq!(c.patch(a), conductor::patch(a));
+            assert!(!crate::themes::instruments::built_in_own(c, a), "{a:?}");
         }
         let accent = crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0);
         assert_eq!(c.accent(), accent);
@@ -770,7 +763,8 @@ mod tests {
         assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
         assert_ne!(HALLOWEEN.ui, CLASSIC.ui);
         assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
-        assert!(!HALLOWEEN.sounds.is_empty());
+        let own = |a: &Atom| crate::themes::instruments::built_in_own(&HALLOWEEN, *a);
+        assert!(Atom::ALL.iter().any(own));
     }
 
     /// Winter looks and sounds other than classic: every tier its own
@@ -942,7 +936,7 @@ mod tests {
             Atom::Wah,
             Atom::Singer,
         ] {
-            assert!(FALL.sounds.iter().any(|(b, _)| *b == a), "{a:?}");
+            assert!(crate::themes::instruments::built_in_own(&FALL, a), "{a:?}");
             for other in THEMES.iter().filter(|t| t.name != FALL.name) {
                 assert_ne!(FALL.patch(a), other.patch(a), "{} {a:?}", other.name);
             }

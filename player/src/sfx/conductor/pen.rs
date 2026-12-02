@@ -207,7 +207,7 @@ mod tests {
     /// that rises over it and is let go of over two).
     #[test]
     fn a_grain_is_the_nib_s_rise() {
-        let nib = super::super::palette::patch(Atom::Nib).adsr;
+        let nib = crate::theme::CLASSIC.patch(Atom::Nib).adsr;
         assert_eq!(nib.attack, GRAIN as f32);
         assert_eq!(nib.release, 2.0 * GRAIN as f32);
     }

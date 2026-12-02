@@ -446,7 +446,7 @@ fn the_synth_tab_plays_the_theme_it_compares() {
     // samples: the synth's shared hall and chorus go on from the sounds
     // before, so no synth made anew sounds quite the same; the
     // conductor's test holds that every atom plays its theme's patch.)
-    let overridden = |a: &Atom| HALLOWEEN.sounds.iter().any(|(b, _)| b == a);
+    let overridden = |a: &Atom| jodeldiplom::themes::instruments::built_in_own(&HALLOWEEN, *a);
     let sounds: Vec<What> = ["A word", "Good"]
         .map(|name| {
             let s = (SOUNDS.iter()).find(|s| s.name == name && s.atoms.iter().all(overridden));

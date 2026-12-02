@@ -35,14 +35,6 @@ fn fingerprint(patch: impl Fn(&'static Theme, Atom) -> Patch + Copy, theme: &The
     jodel_dsp::fnv1a(&bytes)
 }
 
-/// What the code had before the themes were folders: an atom's patch in a
-/// theme (its own, else the palette's).
-fn coded(theme: &'static Theme, atom: Atom) -> Patch {
-    (theme.sounds.iter())
-        .find(|(a, _)| *a == atom)
-        .map_or_else(|| conductor::patch(atom), |&(_, p)| p)
-}
-
 /// The values of `theme`'s instruments: FNV-1a of each as Rust writes it
 /// out (every field, every float exactly), the same on every system.
 fn values(theme: &Theme) -> u64 {
@@ -53,38 +45,25 @@ fn values(theme: &Theme) -> u64 {
 }
 
 /// Every built-in instrument, read from the embedded folders, is the
-/// patch the code had, and sounds as it did, sample for sample.
+/// patch the code had when the themes were Rust constants (its values
+/// exactly), and sounds as it did, sample for sample; none is silent.
+/// (Proved against the constants themselves when they were taken out:
+/// the commit before has both.)
 #[test]
 fn every_built_in_instrument_sounds_as_it_did() {
     for theme in THEMES {
-        for atom in Atom::ALL {
-            assert_eq!(
-                theme.patch(atom),
-                coded(theme, atom),
-                "{} {atom:?}",
-                theme.name
-            );
-            let (now, was) = (
-                rendered(|t, a| t.patch(a), theme, atom),
-                rendered(coded, theme, atom),
-            );
-            assert!(
-                now.iter().any(|s| *s != 0.0),
-                "{} {atom:?}: silent",
-                theme.name
-            );
-            assert!(
-                now.iter()
-                    .zip(&was)
-                    .all(|(a, b)| a.to_bits() == b.to_bits()),
-                "{} {atom:?}",
-                theme.name
-            );
-        }
         let (_, was_values, was_sound) = *(AS_CODED.iter())
             .find(|(name, ..)| *name == theme.name)
             .unwrap();
         assert_eq!(values(theme), was_values, "{}", theme.name);
+        for atom in Atom::ALL {
+            let sound = rendered(|t, a| t.patch(a), theme, atom);
+            assert!(
+                sound.iter().any(|s| *s != 0.0),
+                "{} {atom:?}: silent",
+                theme.name
+            );
+        }
         // The maths library's sines and powers differ a bit between
         // systems: the samples are pinned where they were rendered.
         if cfg!(all(windows, target_env = "gnu", target_arch = "x86_64")) {
