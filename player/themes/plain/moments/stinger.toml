@@ -96,7 +96,8 @@ notes = [
 ]
 
 # The register's ka-ching: the lever's clack and thud, the bell struck
-# twice a hair apart and a fifth over it, the drawer, its coins.
+# twice a hair apart and a fifth over it, its coins (no drawer: its held
+# noise hissed).
 [[track]]
 kind = "notes"
 name = "register"
@@ -155,18 +156,6 @@ register = 72
 keyless = 96
 notes = [
   { secs = 0.074, degree = 12, vel = 0.4 },
-]
-
-[[track]]
-kind = "notes"
-name = "register"
-tiers = ["Awesome", "Amazing", "Diva"]
-instrument = "Drawer"
-at_secs = 0.06
-time = "secs"
-drum = 60
-notes = [
-  { secs = 0.08, vel = 0.6, hold = 0.24 },
 ]
 
 [[track]]
