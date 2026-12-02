@@ -1,32 +1,35 @@
 //! The moment sequencer: a moment's tracks as rows of steps ([`steps`],
 //! the overview) and the chosen track's notes on the song's scale
-//! ([`piano_roll`]), over a moment of their own ([`Moment`]).
+//! ([`piano_roll`]), over a small moment model ([`model`]).
 //!
 //! Felt holds things, clay is pressed: each track's row is a strip of felt,
 //! its beats sunk into it as patches (the first of a bar a little warmer),
 //! so the beats read as columns; its notes are small pieces of clay in the
 //! track's own tone (a melodic track's as short bars at their height in the
-//! row, higher the higher the note, a drum's as round beads); its tiers are
-//! clay LEDs lit in each tier's colour, its level a run of them. The roll
-//! lies on a stitched felt panel, its tonic rows tinted strips over it, its
-//! notes clay bars. Every piece by a hand of its own ([`Piece::salted`]),
-//! so nothing repeats.
+//! row, higher the higher the note, a chord one taller piece; a drum's as
+//! round beads); its tiers are clay LEDs lit in the theme's tier colours,
+//! its level a run of them. The roll lies on a stitched felt panel, its
+//! tonic rows tinted strips over it, its notes clay bars. Every piece by a
+//! hand of its own ([`hand`]), a note's from what it is (its track, step
+//! and degree), so it keeps its hand while others come and go.
 //!
-//! The widgets only draw and say what was pressed, as an [`Edit`] (the
-//! window makes it: [`Moment::apply`]); the keys go through [`Focus::press`]
-//! (the window binds them). The cursor's place and the track chosen come
-//! in a [`View`].
-//!
-//! [`Piece::salted`]: super::plate::Piece::salted
+//! The widgets only draw and say what was pressed ([`Action`]: a track
+//! chosen, or an [`Edit`] of the moment, which the window makes with
+//! [`Moment::apply`]); the keys go through [`Focus::press`] (the window
+//! binds them). What the moment does not hold comes in a [`View`]: the
+//! track chosen, the cursor, the degree a new note takes, which tracks'
+//! instruments are drums, the theme.
 
 use iced::alignment::Vertical;
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
 use iced::widget::text::Alignment;
 use iced::{Color, Point, Rectangle, Size};
 
-use super::plate::{Felt, Piece};
+use super::plate::{Clay, Felt, Piece};
 use crate::gui::look::{self, line, radius, size};
+use crate::theme::Theme;
 
+pub mod keys;
 pub mod model;
 pub mod roll;
 pub mod scale;
@@ -34,19 +37,139 @@ pub mod steps;
 #[cfg(test)]
 mod tests;
 
-pub use model::{Answer, Edit, Focus, Moment, Note, On, Press, Tiers, Track};
+pub use keys::{Answer, Focus, On, Press};
+pub use model::{Edit, Moment, Note, Reach, Tiers, Track};
 pub use roll::piano_roll;
 pub use scale::Scale;
 pub use steps::steps;
 
-/// What the widgets show besides the moment: the track chosen (its row
-/// stitched in the accent, its notes in the roll) and the keys' cursor.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct View {
-    /// The track chosen.
+/// What a press on the widgets says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    /// A track chosen (its name pressed): its roll opens.
+    Select {
+        /// The track.
+        track: usize,
+    },
+    /// The moment changed.
+    Edit(Edit),
+}
+
+/// What the widgets show besides the moment: the editor's, and what the
+/// caller knows of its instruments.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    /// The track chosen: its row stitched in the accent, its notes in the
+    /// roll.
     pub selected: Option<usize>,
     /// The keys' cursor.
     pub focus: Option<Focus>,
+    /// The degree a note added by a step's press in the overview takes.
+    pub degree: u8,
+    /// Which tracks' instruments are drums (by the tracks' places; one
+    /// past the end is not): one pitch, their notes drawn as beads.
+    pub drums: &'a [bool],
+    /// The theme the tiers' colours are its.
+    pub theme: &'static Theme,
+}
+
+impl<'a> View<'a> {
+    /// Nothing chosen, no cursor, new notes on the tonic, no drums, in
+    /// `theme`.
+    pub fn new(theme: &'static Theme) -> View<'a> {
+        View {
+            selected: None,
+            focus: None,
+            degree: 1,
+            drums: &[],
+            theme,
+        }
+    }
+
+    /// Whether track `track`'s instrument is a drum.
+    pub fn drum(&self, track: usize) -> bool {
+        self.drums.get(track).copied().unwrap_or(false)
+    }
+}
+
+/// A moment's steps across an area: where each lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Columns {
+    /// The area the steps fill across.
+    pub area: Rectangle,
+    /// How many there are (one at least).
+    pub steps: u16,
+}
+
+impl Columns {
+    /// `steps` across `area`.
+    pub fn new(area: Rectangle, steps: u16) -> Columns {
+        Columns {
+            area,
+            steps: steps.max(1),
+        }
+    }
+
+    /// One step's width.
+    pub fn width(&self) -> f32 {
+        self.area.width / f32::from(self.steps)
+    }
+
+    /// Where step `step` starts across (`steps`: where the last ends).
+    pub fn x(&self, step: u16) -> f32 {
+        self.area.x + f32::from(step) * self.width()
+    }
+
+    /// The step `x` is on, if any.
+    pub fn at(&self, x: f32) -> Option<u16> {
+        let step = ((x - self.area.x) / self.width()).floor();
+        (0.0..f32::from(self.steps))
+            .contains(&step)
+            .then_some(step as u16)
+    }
+
+    /// The step boundary nearest `x` (0 to `steps`).
+    pub fn edge_near(&self, x: f32) -> u16 {
+        ((x - self.area.x) / self.width())
+            .round()
+            .clamp(0.0, f32::from(self.steps)) as u16
+    }
+
+    /// Where a note from `step`, `len` steps long, lies across: its left
+    /// and its width, a little gap from the next.
+    pub fn bar(&self, step: u16, len: u16) -> (f32, f32) {
+        let gap = (self.width() * 0.12).clamp(1.0, 2.5);
+        (
+            self.x(step) + gap / 2.0,
+            f32::from(len) * self.width() - gap,
+        )
+    }
+}
+
+/// The hand (the seed of a piece's wobble and prints) made of `parts`:
+/// pieces alike by hands of their own, the same parts the same hand.
+pub fn hand(parts: &[u32]) -> u32 {
+    let mixed = parts.iter().fold(0x811c_9dc5_u32, |h, &p| {
+        p.to_le_bytes()
+            .iter()
+            .fold(h, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+    });
+    mixed % 65_521
+}
+
+/// What a hand is made for, so two kinds of piece never share one.
+mod kind {
+    pub const ROW: u32 = 1;
+    pub const BEAT: u32 = 2;
+    pub const LED: u32 = 3;
+    pub const LEVEL: u32 = 4;
+    pub const NOTE: u32 = 5;
+    pub const TONIC: u32 = 6;
+}
+
+/// The hand of track `track`'s note on `step` on `degree`.
+pub fn note_hand(track: usize, step: u16, degree: u8) -> u32 {
+    hand(&[kind::NOTE, track as u32, u32::from(step), u32::from(degree)])
 }
 
 /// The tones the tracks' clay comes in, by their place (round again past
@@ -67,43 +190,71 @@ pub fn tone(track: usize) -> Color {
     look::tint(Color::from_rgb(r, g, b), look::clay(), 0.82)
 }
 
-/// A note's clay played at `velocity`: softer, darker.
-fn played(tone: Color, velocity: f32) -> Color {
-    look::lit(tone, -0.35 * (1.0 - velocity.clamp(0.0, 1.0)))
+/// How a note's clay is shown.
+#[derive(Clone, Copy, Debug, Default)]
+struct Shown {
+    /// The pointer over it.
+    hovered: bool,
+    /// The keys' cursor on it: it glows, standing high.
+    focused: bool,
+    /// A drum's bead.
+    bead: bool,
 }
 
-/// The beats of `steps` over `area` (a row's steps, the roll's grid) as
-/// patches sunk into the felt `under` it, a little apart, the first of
-/// each bar a little warmer: the beats read as columns.
-fn beats(area: Rectangle, steps: u16, under: Color, salt: u32) -> Vec<Piece> {
+/// A note's clay over `body`, its corners `radius`, in `tone` played at
+/// `velocity` (softer, darker), by `hand`, shown so.
+fn note_clay(
+    body: Rectangle,
+    radius: f32,
+    tone: Color,
+    velocity: f32,
+    hand: u32,
+    shown: Shown,
+) -> Piece {
+    let fill = look::lit(tone, -0.35 * (1.0 - velocity.clamp(0.0, 1.0)));
+    let mut clay = Clay::new(body, radius, fill)
+        .height(if shown.bead { 0.7 } else { 0.6 })
+        .hover(if shown.hovered { 1.0 } else { 0.0 })
+        .seed(hand);
+    if shown.focused {
+        clay = clay.glow(look::glow(0.9)).height(1.0);
+    }
+    if shown.bead {
+        clay = clay.bead();
+    }
+    clay.piece()
+}
+
+/// The beats of `columns` as patches sunk into the felt `under` them, a
+/// little apart, the first of each bar a little warmer: the beats read as
+/// columns. `of` makes their hands their own.
+fn beats(columns: &Columns, under: Color, of: u32) -> Vec<Piece> {
     let beat = model::STEPS_PER_BEAT;
-    let step = area.width / f32::from(steps.max(1));
-    let gap = (step * 0.18).clamp(1.0, 3.0);
-    (0..steps.div_ceil(beat))
+    let area = columns.area;
+    let gap = (columns.width() * 0.18).clamp(1.0, 3.0);
+    (0..columns.steps.div_ceil(beat))
         .map(|b| {
             let from = b * beat;
-            let to = (from + beat).min(steps);
-            let x = area.x + f32::from(from) * step;
+            let to = (from + beat).min(columns.steps);
+            let (x, end) = (columns.x(from), columns.x(to));
             let body = Rectangle::new(
                 Point::new(x + gap / 2.0, area.y),
-                Size::new(f32::from(to - from) * step - gap, area.height),
+                Size::new(end - x - gap, area.height),
             );
-            let first = b % model::BEATS_PER_BAR == 0;
-            let fill = if first {
+            let fill = if b % model::BEATS_PER_BAR == 0 {
                 look::tint(look::stitch(), look::lit(under, -0.16), 0.1)
             } else {
                 look::lit(under, -0.2)
             };
             Felt::new(body, radius::CONTROL * 0.6, fill)
                 .height(-0.45)
-                .salt(salt.wrapping_mul(97).wrapping_add(u32::from(b)))
+                .seed(hand(&[kind::BEAT, of, u32::from(b)]))
                 .piece()
         })
         .collect()
 }
 
-/// `content` written at `at` in `color`, `size`, in the labels' face,
-/// aligned so.
+/// `content` written at `at` in `color`, `size`, in `font`, aligned so.
 fn write(
     frame: &mut Frame,
     content: impl Into<String>,
@@ -148,29 +299,47 @@ fn fitted(text: &str, width: f32, size: f32) -> String {
     }
 }
 
-/// The bars' numbers over `area`'s steps, each over its bar's first step,
-/// and the other beats' numbers faint: written in `frame` just above
-/// `area`.
-fn bar_numbers(frame: &mut Frame, area: Rectangle, steps: u16, y: f32) {
-    let step = area.width / f32::from(steps.max(1));
+/// The bars' numbers over `columns`, each over its bar's first step, and
+/// the other beats' faint where there is room ("1.2"): written in `frame`,
+/// their feet at `y`.
+fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
     let beat = model::STEPS_PER_BEAT;
-    for b in 0..steps.div_ceil(beat) {
-        let x = area.x + f32::from(b * beat) * step + 3.0;
+    let roomy = columns.width() * f32::from(beat) >= 34.0;
+    for b in 0..columns.steps.div_ceil(beat) {
         let (bar, of) = (b / model::BEATS_PER_BAR + 1, b % model::BEATS_PER_BAR + 1);
         let (word, color, font) = if of == 1 {
             (bar.to_string(), look::dim_ink(), look::font::numbers())
         } else {
             (format!("{bar}.{of}"), look::faint_ink(), look::font::body())
         };
-        if of == 1 || step * f32::from(beat) >= 34.0 {
+        if of == 1 || roomy {
             write(
                 frame,
                 word,
-                Point::new(x, y),
+                Point::new(columns.x(b * beat) + 3.0, y),
                 color,
                 (size::CAPTION, font),
                 (Alignment::Left, Vertical::Bottom),
             );
         }
+    }
+}
+
+/// A ruler's ticks over `columns`, their feet at `y`: a step each, a
+/// beat's longer.
+fn ruler(frame: &mut Frame, columns: &Columns, y: f32) {
+    for step in 0..=columns.steps {
+        let x = columns.x(step);
+        let (tall, ink) = if step.is_multiple_of(model::STEPS_PER_BEAT) {
+            (5.0, look::dim_ink())
+        } else {
+            (2.5, look::faint_ink())
+        };
+        frame.stroke(
+            &Path::line(Point::new(x, y - tall), Point::new(x, y)),
+            Stroke::default()
+                .with_color(look::alpha(ink, 0.6))
+                .with_width(1.0),
+        );
     }
 }

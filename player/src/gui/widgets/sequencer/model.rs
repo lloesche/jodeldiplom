@@ -1,10 +1,15 @@
-//! What the sequencer shows and edits: a moment ([`Moment`]: what the game
-//! plays at an event) of tracks ([`Track`]: an instrument's part, its
-//! notes, its level and the tiers it plays at), each note ([`Note`]) on a
-//! sixteenth's step, so many steps long, on a degree of the song's scale.
-//! What a press on the widgets asks ([`Edit`]) and how it changes the
-//! moment ([`Moment::apply`]); where the keys' cursor is ([`Focus`]) and
-//! what a key asks there ([`Focus::press`]).
+//! The moment the sequencer shows and edits, kept small: a moment
+//! ([`Moment`]: what the game plays at an event) of tracks ([`Track`]: an
+//! instrument's part, its notes, its level and the tiers it plays at), each
+//! note ([`Note`]) on a sixteenth's step, so many steps long, on a degree of
+//! the song's scale; what an edit asks of it ([`Edit`]) and how it is made
+//! ([`Moment::apply`]). The game's own moment model stands in for it when
+//! the widgets are wired in; this one holds only what they draw and change.
+//!
+//! One rule holds a track's notes together: two notes on one degree never
+//! sound at once ([`Track::overlap`]). Every edit keeps it: a note is added
+//! only where none sounds on its degree, made longer only up to the next
+//! one there, moved only onto a degree free for all its steps.
 
 use crate::tiers::Tier;
 
@@ -14,6 +19,11 @@ pub const STEPS_PER_BEAT: u16 = 4;
 pub const BEATS_PER_BAR: u16 = 4;
 /// The degrees a note can be on: 1 (the tonic) to 15, two octaves up.
 pub const DEGREES: u8 = 15;
+
+/// Whether degree `degree` is a tonic (1, 8, 15).
+pub fn is_tonic(degree: u8) -> bool {
+    degree >= 1 && (degree - 1).is_multiple_of(7)
+}
 
 /// The tiers a track plays at, as a set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,50 +99,62 @@ impl Note {
     pub fn covers(&self, step: u16) -> bool {
         (self.step..self.end()).contains(&step)
     }
+
+    /// Whether it and `other` are on one degree and sound at once.
+    fn clashes(&self, other: &Note) -> bool {
+        self.degree == other.degree && self.step < other.end() && other.step < self.end()
+    }
 }
 
 /// An instrument's part in a moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
-    /// Its name: its instrument's.
-    pub name: String,
+    /// The instrument it is played on, by its name.
+    pub instrument: String,
     /// The tiers it plays at.
     pub tiers: Tiers,
     /// Its level (0 to 1).
     pub level: f32,
-    /// A drum: one pitch, its notes drawn as dots.
-    pub drum: bool,
-    /// The degree a note added by a step's press takes.
-    pub degree: u8,
-    /// Its notes, in order of their steps.
+    /// Its notes, in order of their steps, then their degrees.
     pub notes: Vec<Note>,
 }
 
 impl Track {
-    /// A track named `name`, playing at every tier, at three quarters'
-    /// level, no notes yet, its new notes on the tonic.
-    pub fn new(name: impl Into<String>) -> Track {
+    /// A part on `instrument`, playing at every tier, at three quarters'
+    /// level, no notes yet.
+    pub fn new(instrument: impl Into<String>) -> Track {
         Track {
-            name: name.into(),
+            instrument: instrument.into(),
             tiers: Tiers::ALL,
             level: 0.75,
-            drum: false,
-            degree: 1,
             notes: Vec::new(),
         }
     }
 
-    /// The note sounding on `step` on `degree` (any degree: none), the
-    /// one on `degree` first where there are several.
-    pub fn note_at(&self, step: u16, degree: Option<u8>) -> Option<usize> {
-        let on = |n: &Note| n.covers(step);
-        match degree {
-            Some(d) => self.notes.iter().position(|n| on(n) && n.degree == d),
-            None => self.notes.iter().position(on),
-        }
+    /// The note sounding on `step` on `degree`.
+    pub fn note_at(&self, step: u16, degree: u8) -> Option<usize> {
+        self.notes
+            .iter()
+            .position(|n| n.covers(step) && n.degree == degree)
     }
 
-    /// Its notes put back in order of their steps, then their degrees.
+    /// The notes sounding on `step`, on any degree.
+    pub fn sounding(&self, step: u16) -> impl Iterator<Item = &Note> {
+        self.notes.iter().filter(move |n| n.covers(step))
+    }
+
+    /// The first two of its notes on one degree sounding at once, if any:
+    /// none in a track kept whole.
+    pub fn overlap(&self) -> Option<(Note, Note)> {
+        self.notes.iter().enumerate().find_map(|(i, a)| {
+            self.notes[i + 1..]
+                .iter()
+                .find(|b| a.clashes(b))
+                .map(|b| (*a, *b))
+        })
+    }
+
+    /// Its notes put back in order.
     fn sort(&mut self) {
         self.notes.sort_by_key(|n| (n.step, n.degree));
     }
@@ -149,25 +171,31 @@ pub struct Moment {
     pub tracks: Vec<Track>,
 }
 
-/// What a press on the sequencer asks of the moment. A track is named by
-/// its place, a note by a step it sounds on and its degree.
+/// How far a toggle reaches on its step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The whole step (the overview's row): every note sounding there, on
+    /// any degree.
+    Step,
+    /// One cell (the roll's): the note on its degree there.
+    Cell,
+}
+
+/// What an edit asks of a moment. A track is named by its place, a note
+/// by a step it sounds on and its degree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Edit {
-    /// The track chosen (its name pressed): its piano roll opens.
-    Select {
-        /// The track.
-        track: usize,
-    },
-    /// A note on `step` taken away where one sounds there (on `degree`,
-    /// or on any where none is given: all those sounding there), else one
-    /// a step long added (on `degree`, or on the track's own).
+    /// The notes sounding on `step` (as far as `reach` goes) taken away;
+    /// where there are none, one a step long added on `degree`.
     Toggle {
         /// The track.
         track: usize,
         /// The step.
         step: u16,
-        /// The degree (none: the overview's row, any degree).
-        degree: Option<u8>,
+        /// The degree: the cell's, or a new note's.
+        degree: u8,
+        /// How far it reaches.
+        reach: Reach,
     },
     /// The note sounding on `step` on `degree` made `len` steps long (at
     /// least one, never past the moment's end or into the next note on its
@@ -183,7 +211,7 @@ pub enum Edit {
         len: u16,
     },
     /// The note sounding on `step` on `degree` moved `by` degrees (kept
-    /// within the two octaves; not onto another note).
+    /// within the two octaves; never onto another note).
     Shift {
         /// The track.
         track: usize,
@@ -214,121 +242,41 @@ impl Edit {
     /// The track it is on.
     pub fn track(&self) -> usize {
         match *self {
-            Edit::Select { track }
-            | Edit::Toggle { track, .. }
+            Edit::Toggle { track, .. }
             | Edit::Stretch { track, .. }
             | Edit::Shift { track, .. }
             | Edit::Tier { track, .. }
             | Edit::Level { track, .. } => track,
         }
     }
-
-    /// Where the keys' cursor goes with it: onto the step and degree
-    /// pressed, the degree a note moved to; none for what is not on a
-    /// step (the track's name, its tiers, its level).
-    pub fn focus(&self, moment: &Moment) -> Option<Focus> {
-        let at = |track: usize, step: u16, degree: u8| Focus {
-            track,
-            step,
-            degree,
-        };
-        match *self {
-            Edit::Toggle {
-                track,
-                step,
-                degree,
-            } => {
-                let home = moment.tracks.get(track).map_or(1, |t| t.degree);
-                Some(at(track, step, degree.unwrap_or(home)))
-            }
-            Edit::Stretch {
-                track,
-                step,
-                degree,
-                ..
-            } => Some(at(track, step, degree)),
-            Edit::Shift {
-                track,
-                step,
-                degree,
-                by,
-            } => Some(at(track, step, shifted(degree, by))),
-            Edit::Select { .. } | Edit::Tier { .. } | Edit::Level { .. } => None,
-        }
-    }
 }
 
 /// `degree` moved `by`, within the two octaves.
-fn shifted(degree: u8, by: i8) -> u8 {
+pub(super) fn shifted(degree: u8, by: i8) -> u8 {
     (i16::from(degree) + i16::from(by)).clamp(1, i16::from(DEGREES)) as u8
 }
 
 impl Moment {
-    /// Its bars (whole or begun).
-    pub fn bars(&self) -> u16 {
-        self.steps.div_ceil(STEPS_PER_BEAT * BEATS_PER_BAR)
-    }
-
-    /// Makes `edit`; whether anything changed.
+    /// Makes `edit`, keeping every track whole ([`Track::overlap`]);
+    /// whether anything changed.
     pub fn apply(&mut self, edit: &Edit) -> bool {
         let steps = self.steps;
         let Some(track) = self.tracks.get_mut(edit.track()) else {
             return false;
         };
-        match *edit {
-            Edit::Select { .. } => false,
-            Edit::Toggle { step, degree, .. } => {
-                if step >= steps {
-                    return false;
-                }
-                let before = track.notes.len();
-                track
-                    .notes
-                    .retain(|n| !(n.covers(step) && degree.is_none_or(|d| n.degree == d)));
-                if track.notes.len() == before {
-                    let degree = degree.unwrap_or(track.degree).clamp(1, DEGREES);
-                    track.notes.push(Note::new(step, 1, degree));
-                    track.sort();
-                }
-                true
-            }
+        let changed = match *edit {
+            Edit::Toggle {
+                step,
+                degree,
+                reach,
+                ..
+            } => toggle(track, steps, step, degree, reach),
             Edit::Stretch {
                 step, degree, len, ..
-            } => {
-                let Some(i) = track.note_at(step, Some(degree)) else {
-                    return false;
-                };
-                let note = track.notes[i];
-                let next = track
-                    .notes
-                    .iter()
-                    .filter(|n| n.degree == degree && n.step > note.step)
-                    .map(|n| n.step)
-                    .min()
-                    .unwrap_or(steps);
-                let len = len.clamp(1, (next.min(steps) - note.step).max(1));
-                let changed = len != note.len;
-                track.notes[i].len = len;
-                changed
-            }
+            } => stretch(track, steps, step, degree, len),
             Edit::Shift {
                 step, degree, by, ..
-            } => {
-                let Some(i) = track.note_at(step, Some(degree)) else {
-                    return false;
-                };
-                let note = track.notes[i];
-                let to = shifted(degree, by);
-                let taken = track.notes.iter().enumerate().any(|(k, n)| {
-                    k != i && n.degree == to && n.step < note.end() && note.step < n.end()
-                });
-                if to == degree || taken {
-                    return false;
-                }
-                track.notes[i].degree = to;
-                track.sort();
-                true
-            }
+            } => shift(track, step, degree, by),
             Edit::Tier { tier, .. } => {
                 track.tiers = track.tiers.toggled(tier);
                 true
@@ -339,162 +287,69 @@ impl Moment {
                 track.level = level;
                 changed
             }
-        }
+        };
+        debug_assert_eq!(track.overlap(), None, "{edit:?}");
+        changed
     }
 }
 
-/// Where the keys' cursor is: a track, a step, a degree (the roll's row;
-/// in the overview, the degree of the note it is on).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Focus {
-    /// The track.
-    pub track: usize,
-    /// The step.
-    pub step: u16,
-    /// The degree.
-    pub degree: u8,
-}
-
-/// Which widget the keys are on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum On {
-    /// The overview: up and down go from track to track.
-    Steps,
-    /// The piano roll: up and down go from degree to degree.
-    Roll,
-}
-
-/// What a key asks of the sequencer (the window binds the keys:
-/// arrows, enter, `+`/`-`, shift with the arrows).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Press {
-    /// The step before.
-    Left,
-    /// The next step.
-    Right,
-    /// The track above (the overview), the degree above (the roll).
-    Up,
-    /// The track below, the degree below.
-    Down,
-    /// A note added or taken away there.
-    Enter,
-    /// The note there a degree up.
-    Raise,
-    /// The note there a degree down.
-    Lower,
-    /// The note there a step longer.
-    Longer,
-    /// The note there a step shorter.
-    Shorter,
-}
-
-/// What a key comes to: where the cursor goes, and what it asks of the
-/// moment (none: only the cursor moves).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Answer {
-    /// Where the cursor is now.
-    pub focus: Focus,
-    /// What the moment is asked.
-    pub edit: Option<Edit>,
-}
-
-impl Focus {
-    /// The cursor at the moment's start on `track`, on its own degree.
-    pub fn start(moment: &Moment, track: usize) -> Focus {
-        Focus {
-            track,
-            step: 0,
-            degree: moment.tracks.get(track).map_or(1, |t| t.degree),
-        }
+/// [`Edit::Toggle`] on `track`.
+fn toggle(track: &mut Track, steps: u16, step: u16, degree: u8, reach: Reach) -> bool {
+    if step >= steps {
+        return false;
     }
-
-    /// What `press` comes to with the keys `on` a widget of `moment`.
-    pub fn press(self, press: Press, on: On, moment: &Moment) -> Answer {
-        let moved = |focus: Focus| Answer { focus, edit: None };
-        let last_step = moment.steps.saturating_sub(1);
-        let tracks = moment.tracks.len();
-        let Some(track) = moment.tracks.get(self.track) else {
-            return moved(self);
-        };
-        // The note the cursor is on: on its degree in the roll; in the
-        // overview, any there (the one on its degree first).
-        let note = || {
-            let i = match on {
-                On::Roll => track.note_at(self.step, Some(self.degree)),
-                On::Steps => track
-                    .note_at(self.step, Some(self.degree))
-                    .or_else(|| track.note_at(self.step, None)),
-            }?;
-            Some(track.notes[i])
-        };
-        let edit = |edit: Edit| Answer {
-            focus: edit.focus(moment).unwrap_or(self),
-            edit: Some(edit),
-        };
-        match (press, on) {
-            (Press::Left, _) => moved(Focus {
-                step: self.step.saturating_sub(1),
-                ..self
-            }),
-            (Press::Right, _) => moved(Focus {
-                step: (self.step + 1).min(last_step),
-                ..self
-            }),
-            (Press::Up | Press::Down, On::Steps) => {
-                let to = match press {
-                    Press::Up => self.track.saturating_sub(1),
-                    _ => (self.track + 1).min(tracks.saturating_sub(1)),
-                };
-                let t = &moment.tracks[to];
-                let degree = t
-                    .note_at(self.step, None)
-                    .map_or(t.degree, |i| t.notes[i].degree);
-                moved(Focus {
-                    track: to,
-                    degree,
-                    ..self
-                })
-            }
-            (Press::Up | Press::Down, On::Roll) => moved(Focus {
-                degree: shifted(self.degree, if press == Press::Up { 1 } else { -1 }),
-                ..self
-            }),
-            (Press::Enter, _) => edit(Edit::Toggle {
-                track: self.track,
-                step: self.step,
-                degree: match on {
-                    On::Roll => Some(self.degree),
-                    On::Steps => None,
-                },
-            }),
-            (Press::Raise | Press::Lower, _) => match note() {
-                Some(n) => edit(Edit::Shift {
-                    track: self.track,
-                    step: self.step,
-                    degree: n.degree,
-                    by: if press == Press::Raise { 1 } else { -1 },
-                }),
-                None => moved(self),
-            },
-            (Press::Longer | Press::Shorter, _) => match note() {
-                Some(n) => Answer {
-                    focus: Focus {
-                        degree: n.degree,
-                        ..self
-                    },
-                    edit: Some(Edit::Stretch {
-                        track: self.track,
-                        step: self.step,
-                        degree: n.degree,
-                        len: if press == Press::Longer {
-                            n.len + 1
-                        } else {
-                            n.len.saturating_sub(1).max(1)
-                        },
-                    }),
-                },
-                None => moved(self),
-            },
-        }
+    let before = track.notes.len();
+    track
+        .notes
+        .retain(|n| !(n.covers(step) && (reach == Reach::Step || n.degree == degree)));
+    if track.notes.len() == before {
+        // Nothing sounds there on its degree: the new note has the step
+        // to itself.
+        track
+            .notes
+            .push(Note::new(step, 1, degree.clamp(1, DEGREES)));
+        track.sort();
     }
+    true
+}
+
+/// [`Edit::Stretch`] on `track`.
+fn stretch(track: &mut Track, steps: u16, step: u16, degree: u8, len: u16) -> bool {
+    let Some(i) = track.note_at(step, degree) else {
+        return false;
+    };
+    let note = track.notes[i];
+    let next = track
+        .notes
+        .iter()
+        .filter(|n| n.degree == degree && n.step > note.step)
+        .map(|n| n.step)
+        .min()
+        .unwrap_or(steps)
+        .min(steps);
+    let len = len.clamp(1, (next - note.step).max(1));
+    track.notes[i].len = len;
+    len != note.len
+}
+
+/// [`Edit::Shift`] on `track`.
+fn shift(track: &mut Track, step: u16, degree: u8, by: i8) -> bool {
+    let Some(i) = track.note_at(step, degree) else {
+        return false;
+    };
+    let moved = Note {
+        degree: shifted(degree, by),
+        ..track.notes[i]
+    };
+    let taken = track
+        .notes
+        .iter()
+        .enumerate()
+        .any(|(k, n)| k != i && n.clashes(&moved));
+    if moved.degree == degree || taken {
+        return false;
+    }
+    track.notes[i] = moved;
+    track.sort();
+    true
 }

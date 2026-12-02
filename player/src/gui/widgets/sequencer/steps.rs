@@ -1,10 +1,11 @@
 //! The overview ([`steps`]): a moment's tracks as rows of steps, a strip of
 //! felt each, its beats sunk into it; its notes clay (a melodic track's
-//! short bars at their height in the row, a drum's round beads). Left of
-//! each row the track's name, its tiers as clay LEDs in their colours and
-//! its level as a run of them. A press on a step adds or takes away a note
-//! there ([`Edit::Toggle`]), on a tier's LED toggles it, on the level sets
-//! it (dragged too), on the name chooses the track.
+//! short bars at their height in the row, a chord one taller piece over
+//! its notes' heights; a drum's round beads). Left of each row the track's
+//! instrument, its tiers as clay LEDs in the theme's tier colours and its
+//! level as a run of them. A press on a step adds or takes away the notes
+//! there ([`Reach::Step`]), on a tier's LED toggles it, on the level sets
+//! it (dragged too), on the name chooses the track ([`action`]).
 
 use iced::alignment::Vertical;
 use iced::mouse::{self, Cursor};
@@ -12,11 +13,14 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, Program};
 use iced::widget::text::Alignment;
 use iced::{Color, Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
-use super::model::{Edit, Moment, Note, DEGREES};
-use super::{bar_numbers, beats, fitted, played, ring, tone, write, View};
+use super::model::{Edit, Moment, Note, Reach, Track, DEGREES};
+use super::{
+    bar_numbers, beats, fitted, hand, kind, note_clay, note_hand, ring, tone, write, Action,
+    Columns, Shown, View,
+};
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
-use crate::gui::widgets::plate::{self, Axis, Clay, Felt, LedRun, Piece};
+use crate::gui::widgets::plate::{self, Axis, Felt, LedRun, Piece};
 use crate::tiers::Tier;
 
 /// The bar numbers' strip over the rows, in points.
@@ -30,19 +34,20 @@ const PAD: f32 = 8.0;
 /// A tier's LED's side, and the room between two.
 const BEAD: f32 = 13.0;
 const BEAD_GAP: f32 = 8.0;
-/// The level's run's width and height.
+/// The level's run's width (at most) and height.
 const LEVEL: Size = Size::new(58.0, 9.0);
 /// A melodic note's bar's thickness.
 const BAR: f32 = 7.0;
-/// The tiers' short names, over their LEDs' column.
-const TIER_MARKS: [&str; Tier::COUNT] = ["G", "Gr", "Aw", "Am", "D"];
 
 /// The overview's height for `tracks` rows.
 pub fn height(tracks: usize) -> f32 {
     HEADER + tracks as f32 * (ROW + GAP) - if tracks > 0 { GAP } else { 0.0 }
 }
 
-/// Where everything of the overview lies over `bounds`, `steps` long.
+/// Where everything of the overview lies, in one frame: the window's
+/// ([`Lanes::window`]: where iced laid the widget out, its plates drawn
+/// there) or the canvas's own ([`Lanes::local`]: its top-left at naught,
+/// its words and the pointer in it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lanes {
     bounds: Rectangle,
@@ -64,14 +69,40 @@ pub enum Hit {
     Step(usize, u16),
 }
 
+/// What a press on `hit` says, a note added going on `view`'s degree.
+pub fn action(hit: Hit, view: &View) -> Action {
+    match hit {
+        Hit::Name(track) => Action::Select { track },
+        Hit::Tier(track, tier) => Action::Edit(Edit::Tier { track, tier }),
+        Hit::Level(track, level) => Action::Edit(Edit::Level { track, level }),
+        Hit::Step(track, step) => Action::Edit(Edit::Toggle {
+            track,
+            step,
+            degree: view.degree,
+            reach: Reach::Step,
+        }),
+    }
+}
+
+/// The share of `run` across at `x` (0 to 1).
+pub fn share_across(run: Rectangle, x: f32) -> f32 {
+    ((x - run.x) / run.width).clamp(0.0, 1.0)
+}
+
 impl Lanes {
-    /// The overview over `bounds`, of a moment `steps` long.
-    pub fn new(bounds: Rectangle, steps: u16) -> Lanes {
+    /// The overview laid over `bounds` in the window, of a moment `steps`
+    /// long.
+    pub fn window(bounds: Rectangle, steps: u16) -> Lanes {
         Lanes {
             bounds,
             steps: steps.max(1),
             label: (bounds.width * 0.24).clamp(176.0, 250.0),
         }
+    }
+
+    /// The overview in its canvas's own frame, `size` large.
+    pub fn local(size: Size, steps: u16) -> Lanes {
+        Lanes::window(Rectangle::with_size(size), steps)
     }
 
     /// Track `track`'s row, whole.
@@ -85,7 +116,7 @@ impl Lanes {
         )
     }
 
-    /// Track `track`'s steps.
+    /// Track `track`'s steps' area.
     pub fn grid(&self, track: usize) -> Rectangle {
         let row = self.row(track);
         Rectangle::new(
@@ -94,43 +125,45 @@ impl Lanes {
         )
     }
 
-    /// One step's width.
-    pub fn step_width(&self) -> f32 {
-        self.grid(0).width / f32::from(self.steps)
-    }
-
-    /// Where step `step` starts across.
-    pub fn step_x(&self, step: u16) -> f32 {
-        self.grid(0).x + f32::from(step) * self.step_width()
+    /// Track `track`'s steps.
+    pub fn columns(&self, track: usize) -> Columns {
+        Columns::new(self.grid(track), self.steps)
     }
 
     /// Track `track`'s cell for step `step`.
     pub fn cell(&self, track: usize, step: u16) -> Rectangle {
-        let g = self.grid(track);
-        Rectangle::new(
-            Point::new(self.step_x(step), g.y),
-            Size::new(self.step_width(), g.height),
-        )
+        let (g, c) = (self.grid(track), self.columns(track));
+        Rectangle::new(Point::new(c.x(step), g.y), Size::new(c.width(), g.height))
     }
 
     /// Where `note` of track `track` is drawn: a melodic note a bar over
     /// its steps at its degree's height in the row (degree 1 at the
     /// bottom, the last at the top), a drum's a bead in its step's middle.
     pub fn note(&self, track: usize, note: &Note, drum: bool) -> Rectangle {
-        let g = self.grid(track);
-        let w = self.step_width();
+        let (g, c) = (self.grid(track), self.columns(track));
         if drum {
-            let d = (w - 4.0).clamp(4.0, 16.0) * (0.75 + 0.25 * note.velocity.clamp(0.0, 1.0));
-            let c = Point::new(self.step_x(note.step) + w / 2.0, g.center_y());
-            return Rectangle::new(Point::new(c.x - d / 2.0, c.y - d / 2.0), Size::new(d, d));
+            let v = note.velocity.clamp(0.0, 1.0);
+            let d = (c.width() - 4.0).clamp(4.0, 16.0) * (0.75 + 0.25 * v);
+            let middle = c.x(note.step) + c.width() / 2.0;
+            return Rectangle::new(
+                Point::new(middle - d / 2.0, g.center_y() - d / 2.0),
+                Size::new(d, d),
+            );
         }
-        let gap = (w * 0.12).clamp(1.0, 2.0);
         let share = f32::from(note.degree.clamp(1, DEGREES) - 1) / f32::from(DEGREES - 1);
+        let (x, width) = c.bar(note.step, note.len);
         let y = g.y + g.height - BAR - share * (g.height - BAR);
-        Rectangle::new(
-            Point::new(self.step_x(note.step) + gap / 2.0, y),
-            Size::new(f32::from(note.len) * w - gap, BAR),
-        )
+        Rectangle::new(Point::new(x, y), Size::new(width, BAR))
+    }
+
+    /// Where `notes` (one alone, or a chord: on one step, as long) of
+    /// track `track` are drawn: one piece over all their heights.
+    pub fn shape(&self, track: usize, notes: &[Note], drum: bool) -> Rectangle {
+        notes
+            .iter()
+            .map(|n| self.note(track, n, drum))
+            .reduce(|a, b| a.union(&b))
+            .unwrap_or_default()
     }
 
     /// Track `track`'s name's place: its row's first line.
@@ -171,10 +204,8 @@ impl Lanes {
     /// What `at` is on, if anything.
     pub fn hit(&self, at: Point, tracks: usize) -> Option<Hit> {
         let track = (0..tracks).find(|&t| self.row(t).contains(at))?;
-        let g = self.grid(track);
-        if at.x >= g.x {
-            let step = ((at.x - g.x) / self.step_width()).floor();
-            return (step < f32::from(self.steps)).then_some(Hit::Step(track, step as u16));
+        if at.x >= self.grid(track).x {
+            return self.columns(track).at(at.x).map(|s| Hit::Step(track, s));
         }
         let near = |r: Rectangle| r.expand(3.0).contains(at);
         if let Some(t) = (0..Tier::COUNT).find(|&i| near(self.bead(track, i))) {
@@ -182,61 +213,73 @@ impl Lanes {
         }
         let level = self.level(track);
         if near(level) {
-            return Some(Hit::Level(track, self.level_at(level, at.x)));
+            return Some(Hit::Level(track, share_across(level, at.x)));
         }
         Some(Hit::Name(track))
     }
+}
 
-    /// The level at `x` across a level's run `level`.
-    fn level_at(&self, level: Rectangle, x: f32) -> f32 {
-        ((x - level.x) / level.width).clamp(0.0, 1.0)
-    }
+/// `track`'s notes as they are drawn: each alone, a chord's together (on
+/// one step, as long; its notes are in order, so they lie side by side);
+/// a drum's each alone.
+pub fn shapes(track: &Track, drum: bool) -> impl Iterator<Item = &[Note]> {
+    track
+        .notes
+        .chunk_by(move |a, b| !drum && a.step == b.step && a.len == b.len)
 }
 
 /// The overview of `moment` as `view` has it; what is pressed is said as
-/// `on_edit` makes it of an [`Edit`].
+/// `on_action` makes it of an [`Action`].
 pub fn steps<'a, Message: 'a>(
     moment: &'a Moment,
-    view: View,
-    on_edit: impl Fn(Edit) -> Message + 'a,
+    view: View<'a>,
+    on_action: impl Fn(Action) -> Message + 'a,
 ) -> Element<'a, Message> {
     let height = height(moment.tracks.len());
     let words = Canvas::new(Overview {
         moment,
         view,
-        on_edit: Box::new(on_edit),
+        on_action: Box::new(on_action),
     })
     .width(Fill)
     .height(height);
     let recipe = move |bounds: Rectangle, cursor: Cursor| {
-        pieces(&Lanes::new(bounds, moment.steps), moment, view, cursor)
+        pieces(&Lanes::window(bounds, moment.steps), moment, &view, cursor)
     };
     plated(words, recipe).width(Fill).height(height).into()
 }
 
-/// The overview's felt and clay over `lanes`, the pointer at `cursor`.
-pub fn pieces(lanes: &Lanes, moment: &Moment, view: View, cursor: Cursor) -> Vec<Piece> {
+/// The overview's felt and clay over `lanes` (the window's frame), the
+/// pointer at `cursor`.
+pub fn pieces(lanes: &Lanes, moment: &Moment, view: &View, cursor: Cursor) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let over = |r: Rectangle| cursor.position().is_some_and(|p| r.contains(p));
     for (t, track) in moment.tracks.iter().enumerate() {
-        let salt = t as u32 * 31 + 7;
+        let n = t as u32;
         let chosen = view.selected == Some(t);
-        let row = lanes.row(t);
         let fill = if chosen {
             look::raised()
         } else {
             look::panel()
         };
-        let mut felt = Felt::new(row, radius::CONTROL, fill).height(0.5).salt(salt);
+        let mut felt = Felt::new(lanes.row(t), radius::CONTROL, fill)
+            .height(0.5)
+            .seed(hand(&[kind::ROW, n]));
         if chosen {
             felt = felt.stitch(look::accent()).inset(3.5);
         }
         pieces.push(felt.piece());
-        pieces.extend(beats(lanes.grid(t), moment.steps, fill, salt));
+        pieces.extend(beats(&lanes.columns(t), fill, n));
         for (i, tier) in Tier::ALL.into_iter().enumerate() {
+            let [r, g, b] = view.theme.color(tier);
             let lit = if track.tiers.has(tier) { 1.0 } else { 0.0 };
-            let salt = salt.wrapping_mul(13).wrapping_add(i as u32);
-            pieces.push(plate::led(lanes.bead(t, i), tier_color(tier), lit, salt));
+            let salt = hand(&[kind::LED, n, i as u32]);
+            pieces.push(plate::led(
+                lanes.bead(t, i),
+                Color::from_rgb(r, g, b),
+                lit,
+                salt,
+            ));
         }
         pieces.extend(
             LedRun::new(lanes.level(t), Axis::Across, |s| {
@@ -245,31 +288,25 @@ pub fn pieces(lanes: &Lanes, moment: &Moment, view: View, cursor: Cursor) -> Vec
             .spacing(7.0, 2.0)
             .level(track.level)
             .glow(plate::Glow::Flat)
-            .salt(salt)
+            .salt(hand(&[kind::LEVEL, n]))
             .pieces(),
         );
-        let focused = view.focus.filter(|f| f.track == t);
-        let tone = tone(t);
-        for (k, note) in track.notes.iter().enumerate() {
-            let body = lanes.note(t, note, track.drum);
-            let on = focused
-                .is_some_and(|f| note.covers(f.step) && (track.drum || note.degree == f.degree));
-            let r = if track.drum {
-                body.width / 2.0
-            } else {
-                BAR / 2.0
+        let drum = view.drum(t);
+        let focus = view.focus.filter(|f| f.track == t);
+        for notes in shapes(track, drum) {
+            let first = notes[0];
+            let body = lanes.shape(t, notes, drum);
+            let focused = focus.is_some_and(|f| {
+                first.covers(f.step) && (drum || notes.iter().any(|n| n.degree == f.degree))
+            });
+            let shown = Shown {
+                hovered: over(body.expand(2.0)),
+                focused,
+                bead: drum,
             };
-            let mut clay = Clay::new(body, r, played(tone, note.velocity))
-                .height(if track.drum { 0.7 } else { 0.55 })
-                .hover(if over(body.expand(2.0)) { 1.0 } else { 0.0 })
-                .salt(salt.wrapping_mul(7).wrapping_add(k as u32));
-            if on {
-                clay = clay.glow(look::glow(0.9)).height(1.0);
-            }
-            if track.drum {
-                clay = clay.bead();
-            }
-            pieces.push(clay.piece());
+            let r = if drum { body.width / 2.0 } else { BAR / 2.0 };
+            let hand = note_hand(t, first.step, first.degree);
+            pieces.push(note_clay(body, r, tone(t), first.velocity, hand, shown));
         }
     }
     pieces
@@ -278,14 +315,14 @@ pub fn pieces(lanes: &Lanes, moment: &Moment, view: View, cursor: Cursor) -> Vec
 /// The overview's words and its cursor, and what a press on it says.
 struct Overview<'a, Message> {
     moment: &'a Moment,
-    view: View,
-    on_edit: Box<dyn Fn(Edit) -> Message + 'a>,
+    view: View<'a>,
+    on_action: Box<dyn Fn(Action) -> Message + 'a>,
 }
 
-/// What the overview keeps between events: a level being dragged.
+/// What the overview keeps between events: the track whose level is held
+/// (being dragged).
 #[derive(Default)]
 pub struct Held {
-    /// The track whose level is held.
     level: Option<usize>,
 }
 
@@ -302,35 +339,21 @@ impl<Message> Program<Message> for Overview<'_, Message> {
         let Event::Mouse(event) = event else {
             return None;
         };
-        let lanes = Lanes::new(Rectangle::with_size(bounds.size()), self.moment.steps);
-        let say = |edit| Some(canvas::Action::publish((self.on_edit)(edit)).and_capture());
+        let lanes = Lanes::local(bounds.size(), self.moment.steps);
+        let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                let at = cursor.position_in(bounds)?;
-                let edit = match lanes.hit(at, self.moment.tracks.len())? {
-                    Hit::Name(track) => Edit::Select { track },
-                    Hit::Tier(track, tier) => Edit::Tier { track, tier },
-                    Hit::Level(track, level) => {
-                        held.level = Some(track);
-                        Edit::Level { track, level }
-                    }
-                    Hit::Step(track, step) => Edit::Toggle {
-                        track,
-                        step,
-                        degree: None,
-                    },
-                };
-                say(edit)
+                let hit = lanes.hit(cursor.position_in(bounds)?, self.moment.tracks.len())?;
+                if let Hit::Level(track, _) = hit {
+                    held.level = Some(track);
+                }
+                say(action(hit, &self.view))
             }
             mouse::Event::CursorMoved { .. } => {
                 let track = held.level?;
-                let p = cursor.position()?;
-                let level = lanes.level(track);
-                let x = p.x - bounds.x;
-                say(Edit::Level {
-                    track,
-                    level: lanes.level_at(level, x),
-                })
+                let x = cursor.position()?.x - bounds.x;
+                let level = share_across(lanes.level(track), x);
+                say(Action::Edit(Edit::Level { track, level }))
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
                 held.level = None;
@@ -349,36 +372,31 @@ impl<Message> Program<Message> for Overview<'_, Message> {
         _cursor: Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let lanes = Lanes::new(Rectangle::with_size(bounds.size()), self.moment.steps);
+        let lanes = Lanes::local(bounds.size(), self.moment.steps);
         if self.moment.tracks.is_empty() {
             return vec![frame.into_geometry()];
         }
         // The header's words line up over the first row's.
-        let first = 0;
-        bar_numbers(
-            &mut frame,
-            lanes.grid(first),
-            self.moment.steps,
-            HEADER - 6.0,
-        );
-        for (i, mark) in TIER_MARKS.iter().enumerate() {
-            let b = lanes.bead(first, i);
+        let foot = HEADER - 6.0;
+        bar_numbers(&mut frame, &lanes.columns(0), foot);
+        let small = (size::CAPTION - 1.0, look::font::label());
+        for (i, tier) in Tier::ALL.into_iter().enumerate() {
             write(
                 &mut frame,
-                *mark,
-                Point::new(b.center_x(), HEADER - 6.0),
+                tier.spec().short,
+                Point::new(lanes.bead(0, i).center_x(), foot),
                 look::faint_ink(),
-                (size::CAPTION - 1.0, look::font::label()),
+                small,
                 (Alignment::Center, Vertical::Bottom),
             );
         }
-        let level = lanes.level(first);
+        let level = lanes.level(0);
         write(
             &mut frame,
             "level",
-            Point::new(level.x + level.width, HEADER - 6.0),
+            Point::new(level.x + level.width, foot),
             look::faint_ink(),
-            (size::CAPTION - 1.0, look::font::label()),
+            small,
             (Alignment::Right, Vertical::Bottom),
         );
         for (t, track) in self.moment.tracks.iter().enumerate() {
@@ -386,7 +404,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
             let chosen = self.view.selected == Some(t);
             write(
                 &mut frame,
-                fitted(&track.name, name.width, size::BODY),
+                fitted(&track.instrument, name.width, size::BODY),
                 name.position(),
                 if chosen { look::ink() } else { look::dim_ink() },
                 (size::BODY, look::font::row()),
@@ -410,7 +428,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
         if held.level.is_some() {
             return mouse::Interaction::Grabbing;
         }
-        let lanes = Lanes::new(Rectangle::with_size(bounds.size()), self.moment.steps);
+        let lanes = Lanes::local(bounds.size(), self.moment.steps);
         match cursor
             .position_in(bounds)
             .and_then(|at| lanes.hit(at, self.moment.tracks.len()))
@@ -420,10 +438,4 @@ impl<Message> Program<Message> for Overview<'_, Message> {
             None => mouse::Interaction::default(),
         }
     }
-}
-
-/// The colour a tier's LED is lit in: the tier's own.
-pub fn tier_color(tier: Tier) -> Color {
-    let [r, g, b] = tier.spec().color;
-    Color::from_rgb(r, g, b)
 }

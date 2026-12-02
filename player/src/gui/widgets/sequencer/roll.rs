@@ -2,11 +2,11 @@
 //! scale's degrees 1 to 15 (two octaves, the highest at the top), each
 //! labelled with its degree and its note in the song's key ("1 · A3"), the
 //! tonics' rows tinted; its columns the steps, the beats sunk into its felt
-//! as in the overview. The notes are clay bars over their steps on their
-//! degree's row (several on one step: a chord), the same notes as the
-//! overview's row. A press on a cell adds or takes away a note there
-//! ([`Edit::Toggle`]); a note's end dragged makes it longer or shorter
-//! ([`Edit::Stretch`]).
+//! as in the overview, a ruler's ticks over them. The notes are clay bars
+//! over their steps on their degree's row (several on one step: a chord),
+//! the same notes as the overview's row. A press on a cell adds or takes
+//! away the note there ([`Reach::Cell`]); a note's end dragged makes it
+//! longer or shorter ([`Drag`]).
 
 use iced::alignment::Vertical;
 use iced::mouse::{self, Cursor};
@@ -14,12 +14,15 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Program, Stroke}
 use iced::widget::text::Alignment;
 use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
-use super::model::{Edit, Moment, Note, DEGREES};
+use super::model::{is_tonic, Edit, Moment, Note, Reach, DEGREES};
 use super::scale::Scale;
-use super::{bar_numbers, beats, played, ring, tone, write, View};
+use super::{
+    bar_numbers, beats, hand, kind, note_clay, note_hand, ring, ruler, tone, write, Action,
+    Columns, Shown, View,
+};
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
-use crate::gui::widgets::plate::{Clay, Felt, Piece};
+use crate::gui::widgets::plate::{Felt, Piece};
 
 /// The labels' column, in points.
 const GUTTER: f32 = 74.0;
@@ -30,7 +33,10 @@ const PAD: f32 = 12.0;
 /// How far in from a note's end a press takes its end (at most).
 const END: f32 = 10.0;
 
-/// Where everything of the roll lies over `bounds`, `steps` long.
+/// Where everything of the roll lies, in one frame: the window's
+/// ([`Roll::window`]: where iced laid the widget out, its plates drawn
+/// there) or the canvas's own ([`Roll::local`]: its top-left at naught,
+/// its words and the pointer in it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Roll {
     bounds: Rectangle,
@@ -56,13 +62,83 @@ pub enum Hit {
     },
 }
 
+/// A note held by its end: track `track`'s note from `step` on `degree`,
+/// the length last said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drag {
+    /// The track.
+    pub track: usize,
+    /// The note's first step.
+    pub step: u16,
+    /// Its degree.
+    pub degree: u8,
+    /// The length last said (its own when taken).
+    pub len: u16,
+}
+
+impl Drag {
+    /// Its end brought to `len` steps: what to say, none when that is the
+    /// length last said.
+    pub fn to(&mut self, len: u16) -> Option<Edit> {
+        if len == self.len {
+            return None;
+        }
+        self.len = len;
+        Some(Edit::Stretch {
+            track: self.track,
+            step: self.step,
+            degree: self.degree,
+            len,
+        })
+    }
+}
+
+/// What a press on the roll comes to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Down {
+    /// A note's end taken: dragging it.
+    Drag(Drag),
+    /// Something said at once.
+    Say(Action),
+}
+
+/// What a press on `hit` comes to in track `track` of `notes`.
+pub fn down(hit: Hit, track: usize, notes: &[Note]) -> Down {
+    match hit {
+        Hit::End { step, degree } => {
+            let len = notes
+                .iter()
+                .find(|n| n.step == step && n.degree == degree)
+                .map_or(1, |n| n.len);
+            Down::Drag(Drag {
+                track,
+                step,
+                degree,
+                len,
+            })
+        }
+        Hit::Cell { step, degree } => Down::Say(Action::Edit(Edit::Toggle {
+            track,
+            step,
+            degree,
+            reach: Reach::Cell,
+        })),
+    }
+}
+
 impl Roll {
-    /// The roll over `bounds`, of a moment `steps` long.
-    pub fn new(bounds: Rectangle, steps: u16) -> Roll {
+    /// The roll laid over `bounds` in the window, of a moment `steps`
+    /// long.
+    pub fn window(bounds: Rectangle, steps: u16) -> Roll {
         Roll {
             bounds,
             steps: steps.max(1),
         }
+    }
+
+    /// The roll in its canvas's own frame, `size` large.
+    pub fn local(size: Size, steps: u16) -> Roll {
+        Roll::window(Rectangle::with_size(size), steps)
     }
 
     /// The steps' grid: the rows and the columns.
@@ -77,14 +153,14 @@ impl Roll {
         )
     }
 
+    /// The steps across the grid.
+    pub fn columns(&self) -> Columns {
+        Columns::new(self.grid(), self.steps)
+    }
+
     /// One row's height.
     pub fn row_height(&self) -> f32 {
         self.grid().height / f32::from(DEGREES)
-    }
-
-    /// One step's width.
-    pub fn step_width(&self) -> f32 {
-        self.grid().width / f32::from(self.steps)
     }
 
     /// Degree `degree`'s row (degree 1 at the bottom).
@@ -97,42 +173,29 @@ impl Roll {
 
     /// The degree whose row `y` is on, if any.
     pub fn degree_at(&self, y: f32) -> Option<u8> {
-        let g = self.grid();
-        let from_top = ((y - g.y) / self.row_height()).floor();
+        let from_top = ((y - self.grid().y) / self.row_height()).floor();
         (0.0..f32::from(DEGREES))
             .contains(&from_top)
             .then(|| DEGREES - from_top as u8)
     }
 
-    /// The step `x` is on, if any.
-    pub fn step_at(&self, x: f32) -> Option<u16> {
-        let step = ((x - self.grid().x) / self.step_width()).floor();
-        (0.0..f32::from(self.steps))
-            .contains(&step)
-            .then_some(step as u16)
-    }
-
     /// The cell of `step` on `degree`'s row.
     pub fn cell(&self, step: u16, degree: u8) -> Rectangle {
-        let row = self.row(degree);
-        let w = self.step_width();
+        let (row, c) = (self.row(degree), self.columns());
         Rectangle::new(
-            Point::new(row.x + f32::from(step) * w, row.y),
-            Size::new(w, row.height),
+            Point::new(c.x(step), row.y),
+            Size::new(c.width(), row.height),
         )
     }
 
     /// Where `note` is drawn: a bar over its steps on its degree's row.
     pub fn note(&self, note: &Note) -> Rectangle {
-        let cell = self.cell(note.step, note.degree);
-        let w = self.step_width();
-        let (gx, gy) = (
-            (w * 0.12).clamp(1.0, 2.5),
-            (cell.height * 0.14).clamp(1.5, 4.0),
-        );
+        let row = self.row(note.degree);
+        let (x, width) = self.columns().bar(note.step, note.len);
+        let gap = (row.height * 0.14).clamp(1.5, 4.0);
         Rectangle::new(
-            Point::new(cell.x + gx / 2.0, cell.y + gy / 2.0),
-            Size::new(f32::from(note.len) * w - gx, cell.height - gy),
+            Point::new(x, row.y + gap / 2.0),
+            Size::new(width, row.height - gap),
         )
     }
 
@@ -155,55 +218,59 @@ impl Roll {
             });
         }
         Some(Hit::Cell {
-            step: self.step_at(at.x)?,
+            step: self.columns().at(at.x)?,
             degree: self.degree_at(at.y)?,
         })
     }
 
     /// The length a note from `step` takes with its end dragged to `x`:
-    /// to the step boundary nearest, one step at least.
+    /// to the step boundary nearest, one step at least, to the end at most.
     pub fn len_to(&self, step: u16, x: f32) -> u16 {
-        let end = ((x - self.grid().x) / self.step_width()).round();
-        (end - f32::from(step)).clamp(1.0, f32::from(self.steps - step.min(self.steps - 1))) as u16
+        let step = step.min(self.steps - 1);
+        self.columns()
+            .edge_near(x)
+            .saturating_sub(step)
+            .clamp(1, self.steps - step)
     }
 }
 
 /// The piano roll of `moment`'s track `track` in `scale`, as `view` has
-/// it; what is pressed is said as `on_edit` makes it of an [`Edit`].
+/// it; what is pressed is said as `on_action` makes it of an [`Action`].
 pub fn piano_roll<'a, Message: 'a>(
     moment: &'a Moment,
     track: usize,
     scale: Scale,
-    view: View,
-    on_edit: impl Fn(Edit) -> Message + 'a,
+    view: View<'a>,
+    on_action: impl Fn(Action) -> Message + 'a,
 ) -> Element<'a, Message> {
     let words = Canvas::new(Sheet {
         moment,
         track,
         scale,
         view,
-        on_edit: Box::new(on_edit),
+        on_action: Box::new(on_action),
     })
     .width(Fill)
     .height(Fill);
     let recipe = move |bounds: Rectangle, cursor: Cursor| {
         pieces(
-            &Roll::new(bounds, moment.steps),
+            &Roll::window(bounds, moment.steps),
             moment,
             track,
-            view,
+            &view,
             cursor,
         )
     };
     plated(words, recipe).width(Fill).height(Fill).into()
 }
 
-/// The roll's felt and clay over `roll`, the pointer at `cursor`.
+/// The roll's felt and clay over `roll` (the window's frame), the pointer
+/// at `cursor`.
 pub fn pieces(
     roll: &Roll,
     moment: &Moment,
     track: usize,
-    view: View,
+    view: &View,
     cursor: Cursor,
 ) -> Vec<Piece> {
     let ground = look::panel();
@@ -211,19 +278,18 @@ pub fn pieces(
         .height(0.9)
         .stitch(look::stitch())
         .piece()];
-    let grid = roll.grid();
-    pieces.extend(beats(grid, moment.steps, ground, 3));
-    for degree in (1..=DEGREES).filter(|&d| Scale::tonic(d)) {
+    pieces.extend(beats(&roll.columns(), ground, u32::MAX));
+    let tint = look::alpha(look::tint(look::accent(), ground, 0.35), 0.32);
+    for degree in (1..=DEGREES).filter(|&d| is_tonic(d)) {
         let row = roll.row(degree);
         let strip = Rectangle::new(
             Point::new(row.x - 4.0, row.y + 1.0),
             Size::new(row.width + 8.0, row.height - 2.0),
         );
-        let tint = look::alpha(look::tint(look::accent(), ground, 0.35), 0.32);
         pieces.push(
             Felt::new(strip, radius::CONTROL * 0.6, tint)
                 .height(0.1)
-                .salt(u32::from(degree))
+                .seed(hand(&[kind::TONIC, u32::from(degree)]))
                 .piece(),
         );
     }
@@ -232,18 +298,22 @@ pub fn pieces(
     };
     let over = |r: Rectangle| cursor.position().is_some_and(|p| r.contains(p));
     let focus = view.focus.filter(|f| f.track == track);
-    let tone = tone(track);
-    for (k, note) in t.notes.iter().enumerate() {
+    for note in &t.notes {
         let body = roll.note(note);
-        let on = focus.is_some_and(|f| note.covers(f.step) && note.degree == f.degree);
-        let mut clay = Clay::new(body, radius::CONTROL * 0.7, played(tone, note.velocity))
-            .height(0.6)
-            .hover(if over(body) { 1.0 } else { 0.0 })
-            .salt(k as u32 * 5 + 11);
-        if on {
-            clay = clay.glow(look::glow(0.9)).height(1.0);
-        }
-        pieces.push(clay.piece());
+        let shown = Shown {
+            hovered: over(body),
+            focused: focus.is_some_and(|f| note.covers(f.step) && note.degree == f.degree),
+            bead: false,
+        };
+        let hand = note_hand(track, note.step, note.degree);
+        pieces.push(note_clay(
+            body,
+            radius::CONTROL * 0.7,
+            tone(track),
+            note.velocity,
+            hand,
+            shown,
+        ));
     }
     pieces
 }
@@ -254,16 +324,14 @@ struct Sheet<'a, Message> {
     moment: &'a Moment,
     track: usize,
     scale: Scale,
-    view: View,
-    on_edit: Box<dyn Fn(Edit) -> Message + 'a>,
+    view: View<'a>,
+    on_action: Box<dyn Fn(Action) -> Message + 'a>,
 }
 
-/// What the roll keeps between events: a note's end being dragged.
+/// What the roll keeps between events: a note held by its end.
 #[derive(Default)]
 pub struct Held {
-    /// The note held by its end: its first step and its degree, and the
-    /// length last said.
-    end: Option<(u16, u8, u16)>,
+    drag: Option<Drag>,
 }
 
 impl<Message> Sheet<'_, Message> {
@@ -286,46 +354,29 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         let Event::Mouse(event) = event else {
             return None;
         };
-        let roll = Roll::new(Rectangle::with_size(bounds.size()), self.moment.steps);
-        let track = self.track;
-        let say = |edit| Some(canvas::Action::publish((self.on_edit)(edit)).and_capture());
+        let roll = Roll::local(bounds.size(), self.moment.steps);
+        let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                let at = cursor.position_in(bounds)?;
-                match roll.hit(at, self.notes())? {
-                    Hit::End { step, degree } => {
-                        let len = self
-                            .notes()
-                            .iter()
-                            .find(|n| n.step == step && n.degree == degree)
-                            .map_or(1, |n| n.len);
-                        held.end = Some((step, degree, len));
+                let hit = roll.hit(cursor.position_in(bounds)?, self.notes())?;
+                match down(hit, self.track, self.notes()) {
+                    Down::Drag(drag) => {
+                        held.drag = Some(drag);
                         Some(canvas::Action::capture())
                     }
-                    Hit::Cell { step, degree } => say(Edit::Toggle {
-                        track,
-                        step,
-                        degree: Some(degree),
-                    }),
+                    Down::Say(action) => say(action),
                 }
             }
             mouse::Event::CursorMoved { .. } => {
-                let (step, degree, said) = held.end?;
+                let drag = held.drag.as_mut()?;
                 let x = cursor.position()?.x - bounds.x;
-                let len = roll.len_to(step, x);
-                if len == said {
-                    return Some(canvas::Action::capture());
+                match drag.to(roll.len_to(drag.step, x)) {
+                    Some(edit) => say(Action::Edit(edit)),
+                    None => Some(canvas::Action::capture()),
                 }
-                held.end = Some((step, degree, len));
-                say(Edit::Stretch {
-                    track,
-                    step,
-                    degree,
-                    len,
-                })
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
-                held.end = None;
+                held.drag = None;
                 None
             }
             _ => None,
@@ -341,50 +392,31 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         _cursor: Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let roll = Roll::new(Rectangle::with_size(bounds.size()), self.moment.steps);
-        let grid = roll.grid();
-        bar_numbers(&mut frame, grid, self.moment.steps, HEADER - 6.0);
-        // A ruler's ticks over the grid: a step each, a beat's longer (the
-        // words lie over the notes, so no line runs through them).
-        for step in 0..=self.moment.steps {
-            let x = grid.x + f32::from(step) * roll.step_width();
-            let long = step % super::model::STEPS_PER_BEAT == 0;
-            let (top, ink) = if long {
-                (5.0, look::dim_ink())
-            } else {
-                (2.5, look::faint_ink())
-            };
-            frame.stroke(
-                &Path::line(
-                    Point::new(x, grid.y - 1.0 - top),
-                    Point::new(x, grid.y - 1.0),
-                ),
-                Stroke::default()
-                    .with_color(look::alpha(ink, 0.6))
-                    .with_width(1.0),
-            );
-        }
+        let roll = Roll::local(bounds.size(), self.moment.steps);
+        let (grid, columns) = (roll.grid(), roll.columns());
+        bar_numbers(&mut frame, &columns, HEADER - 6.0);
+        // The words lie over the notes, so no line runs down through them:
+        // the steps are ticks over the grid.
+        ruler(&mut frame, &columns, grid.y - 1.0);
         let faint = look::alpha(look::thread(), 0.55);
         let label = (size::CAPTION + (roll.row_height() - 20.0).clamp(0.0, 1.0)).min(size::LABEL);
         for degree in 1..=DEGREES {
             let row = roll.row(degree);
-            let tonic = Scale::tonic(degree);
+            let tonic = is_tonic(degree);
+            let (ink, font) = if tonic {
+                (look::ink(), look::font::numbers())
+            } else {
+                (look::dim_ink(), look::font::label())
+            };
             write(
                 &mut frame,
                 self.scale.label(degree),
                 Point::new(GUTTER - 10.0, row.center_y()),
-                if tonic { look::ink() } else { look::dim_ink() },
-                (
-                    label,
-                    if tonic {
-                        look::font::numbers()
-                    } else {
-                        look::font::label()
-                    },
-                ),
+                ink,
+                (label, font),
                 (Alignment::Right, Vertical::Center),
             );
-            if degree > 1 && !Scale::tonic(degree) && !Scale::tonic(degree - 1) {
+            if degree > 1 && !tonic && !is_tonic(degree - 1) {
                 let y = row.y + row.height;
                 frame.stroke(
                     &Path::line(Point::new(grid.x, y), Point::new(grid.x + grid.width, y)),
@@ -406,10 +438,10 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         bounds: Rectangle,
         cursor: Cursor,
     ) -> mouse::Interaction {
-        if held.end.is_some() {
+        if held.drag.is_some() {
             return mouse::Interaction::ResizingHorizontally;
         }
-        let roll = Roll::new(Rectangle::with_size(bounds.size()), self.moment.steps);
+        let roll = Roll::local(bounds.size(), self.moment.steps);
         match cursor
             .position_in(bounds)
             .and_then(|at| roll.hit(at, self.notes()))

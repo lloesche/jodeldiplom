@@ -3,7 +3,8 @@
 //! moment ("Rung: Amazing ×16" in A minor: brass climbing, a bell, a riser,
 //! coins as a drum track, glitter): the overview alone, the overview with
 //! a note under the keys' cursor, and the overview with the brass's piano
-//! roll open under it, at a few sizes. Saved as PNGs into `OUT_DIR`
+//! roll open under it, at a few sizes; the overview once more in the
+//! Halloween theme (its own tier colours on the LEDs). Saved as PNGs into `OUT_DIR`
 //! (`sequencer-<scene>-<W>x<H>.png`, written whole), at scale 2.
 //!
 //! ```text
@@ -21,6 +22,7 @@ use jodel_rhythm::key::Key;
 use jodeldiplom::gui::look::{self, size, space, Tone};
 use jodeldiplom::gui::widgets::{self, sequencer};
 use jodeldiplom::gui::window::Message;
+use jodeldiplom::theme::{Theme, CLASSIC};
 use jodeldiplom::tiers::Tier;
 use sequencer::{Focus, Moment, Note, Scale, Tiers, Track, View};
 
@@ -29,13 +31,15 @@ use headless::Headless;
 // The fonts build.rs found: `EMBEDDED_FONTS`.
 include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
 
-/// A track named `name` at `level`, playing from `from` up, its `notes`.
-fn track(name: &str, level: f32, from: &str, notes: Vec<Note>) -> Track {
+/// A part on `instrument` at `level`, playing from `from` up, its `notes`
+/// (put in order).
+fn track(instrument: &str, level: f32, from: &str, mut notes: Vec<Note>) -> Track {
+    notes.sort_by_key(|n| (n.step, n.degree));
     Track {
         tiers: Tiers::from(Tier::named(from)),
         level,
         notes,
-        ..Track::new(name)
+        ..Track::new(instrument)
     }
 }
 
@@ -71,8 +75,7 @@ fn moment() -> Moment {
         .filter(|s| s % 2 == 1)
         .map(|s| Note::new(s, 1, [9u8, 11, 13, 12, 15, 14][usize::from(s) % 6]).velocity(0.45))
         .collect();
-    let mut coins = track("Coins", 0.55, "Good", coins);
-    coins.drum = true;
+
     Moment {
         name: "Rung: Amazing ×16".into(),
         steps: 32,
@@ -80,7 +83,7 @@ fn moment() -> Moment {
             track("Brass", 0.8, "Awesome", brass),
             track("Bell", 0.6, "Great", bell),
             track("Riser", 0.45, "Amazing", riser),
-            coins,
+            track("Coins", 0.55, "Good", coins),
             track("Glitter", 0.35, "Diva", glitter),
         ],
     }
@@ -104,9 +107,13 @@ fn framed<'a>(title: String, content: Element<'a, Message>) -> Element<'a, Messa
     .into()
 }
 
-/// The overview of `moment` as `view` has it, the brass's roll under it
-/// where `roll`.
-fn scene(moment: &Moment, view: View, roll: bool) -> Element<'_, Message> {
+/// Which of the sample's tracks are drums: the coins (what the caller
+/// knows of its instruments).
+const DRUMS: [bool; 5] = [false, false, false, true, false];
+
+/// The overview of `moment` as `view` has it, the chosen track's roll
+/// under it where `roll`.
+fn scene<'a>(moment: &'a Moment, view: View<'a>, roll: bool) -> Element<'a, Message> {
     let scale = Scale::of(Key::on(9, true));
     let steps = sequencer::steps(moment, view, |_| Message::Wake);
     let title = format!("{} · {}", moment.name, scale.key_name());
@@ -114,7 +121,7 @@ fn scene(moment: &Moment, view: View, roll: bool) -> Element<'_, Message> {
         return framed(title, steps);
     }
     let track = view.selected.unwrap_or(0);
-    let name = &moment.tracks[track].name;
+    let name = &moment.tracks[track].instrument;
     let roll = sequencer::piano_roll(moment, track, scale, view, |_| Message::Wake);
     let caption = text(format!("{name}: its notes"))
         .size(size::LABEL)
@@ -129,58 +136,50 @@ fn scene(moment: &Moment, view: View, roll: bool) -> Element<'_, Message> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = PathBuf::from(args.first().expect("give an output folder"));
-    let theme =
-        args.iter()
-            .position(|a| a == "--theme")
-            .map_or(&jodeldiplom::theme::CLASSIC, |i| {
-                let name = args.get(i + 1).expect("--theme NAME");
-                jodeldiplom::theme::Theme::named(name).expect("a theme's name")
-            });
+    let named = |name: &str| Theme::named(name).expect("a theme's name");
+    let theme = args
+        .iter()
+        .position(|a| a == "--theme")
+        .map_or(&CLASSIC, |i| named(args.get(i + 1).expect("--theme NAME")));
     jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
-    look::wear(theme);
     let mut headless = Headless::new().expect("a GPU");
     let moment = moment();
-    let focus = Focus {
-        track: 0,
-        step: 12,
-        degree: 8,
+    let plain = View {
+        drums: &DRUMS,
+        ..View::new(theme)
     };
-    let scenes: [(&str, View, bool, Size); 5] = [
-        ("overview", View::default(), false, Size::new(1100.0, 440.0)),
-        ("overview", View::default(), false, Size::new(720.0, 440.0)),
-        (
-            "selected",
-            View {
-                selected: Some(0),
-                focus: Some(focus),
-            },
-            false,
-            Size::new(1100.0, 440.0),
-        ),
-        (
-            "roll",
-            View {
-                selected: Some(0),
-                focus: Some(focus),
-            },
-            true,
-            Size::new(1100.0, 900.0),
-        ),
-        (
-            "roll",
-            View {
-                selected: Some(4),
-                focus: Some(Focus {
-                    track: 4,
-                    step: 9,
-                    degree: 12,
-                }),
-            },
-            true,
-            Size::new(760.0, 860.0),
-        ),
+    let brass = View {
+        selected: Some(0),
+        focus: Some(Focus {
+            track: 0,
+            step: 12,
+            degree: 8,
+        }),
+        ..plain
+    };
+    let glitter = View {
+        selected: Some(4),
+        focus: Some(Focus {
+            track: 4,
+            step: 9,
+            degree: 12,
+        }),
+        ..plain
+    };
+    let halloween = View {
+        theme: named("halloween"),
+        ..brass
+    };
+    let scenes: [(&str, View, bool, Size); 6] = [
+        ("overview", plain, false, Size::new(1100.0, 440.0)),
+        ("overview", plain, false, Size::new(720.0, 440.0)),
+        ("selected", brass, false, Size::new(1100.0, 440.0)),
+        ("roll", brass, true, Size::new(1100.0, 900.0)),
+        ("roll", glitter, true, Size::new(760.0, 860.0)),
+        ("halloween", halloween, false, Size::new(1100.0, 440.0)),
     ];
     for (name, view, roll, at) in scenes {
+        look::wear(view.theme);
         headless.draw(scene(&moment, view, roll), at, Instant::now());
         headless.draw(scene(&moment, view, roll), at, Instant::now());
         let path = out.join(format!(
