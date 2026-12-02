@@ -40,7 +40,7 @@ use jodel_rhythm::key::Key;
 use super::plate::{Clay, Felt, Piece};
 use crate::gui::look::{self, line, radius, size};
 use crate::moment::edit::BAR;
-use crate::moment::{Moment, Track};
+use crate::moment::Moment;
 use crate::theme::Theme;
 use crate::tiers::Tier;
 
@@ -98,6 +98,9 @@ pub struct View {
     pub span: Span,
     /// The theme the tiers' colours are its.
     pub theme: &'static Theme,
+    /// The overview's rows compact (a track chosen: its roll beside):
+    /// their names and notes, the tiers' LEDs on the chosen one's alone.
+    pub compact: bool,
 }
 
 impl View {
@@ -112,6 +115,7 @@ impl View {
             key: None,
             span: Span::of(moment),
             theme,
+            compact: false,
         }
     }
 
@@ -244,22 +248,6 @@ const TONES: [[f32; 3]; 6] = [
 pub fn tone(track: usize) -> Color {
     let [r, g, b] = TONES[track % TONES.len()];
     look::tint(Color::from_rgb(r, g, b), look::clay(), 0.82)
-}
-
-/// What a track says of itself in its row's label: its instrument (or its
-/// kind), and its layer's name.
-pub fn label(track: &Track) -> (String, Option<&str>) {
-    let what = match track {
-        Track::Notes(n) => n.instrument.name.clone(),
-        Track::Call(_) => "Announcer".to_owned(),
-        Track::Moment(s) => format!("→ {}", s.moment),
-        t => format!(
-            "{} · {}",
-            t.kind(),
-            t.instrument().map_or("", |i| i.name.as_str())
-        ),
-    };
-    (what, track.name())
 }
 
 /// How a note's clay is shown.

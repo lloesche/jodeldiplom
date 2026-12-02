@@ -60,7 +60,7 @@ fn scene<'a>(moment: &Rc<Moment>, view: View, roll: bool) -> Element<'a, Message
         return framed(title, steps);
     }
     let track = view.selected.unwrap_or(0);
-    let (name, _) = sequencer::label(&moment.tracks()[track]);
+    let (name, _) = moment.tracks()[track].label();
     let roll = sequencer::piano_roll(moment.clone(), track, view, |_| Message::Wake);
     let caption = text(format!("{name}: its notes"))
         .size(size::LABEL)

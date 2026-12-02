@@ -797,7 +797,15 @@ fn main() {
                     tick: 720,
                     row: Row::Degree(8),
                 };
-                synth_seq(&state, "stinger", &[SeqAction::Cursor(focus, On::Roll)])
+                synth_seq(
+                    &state,
+                    "stinger",
+                    &[SeqAction::Press {
+                        focus,
+                        on: On::Roll,
+                        edit: None,
+                    }],
+                )
             }),
             ("synth-seq-settings", {
                 // The payout's shower chosen: off the grid, its settings.

@@ -6,7 +6,7 @@
 //! where it is). The window binds the keys (arrows, `enter`, `+`/`-`,
 //! shift with the arrows) to a [`Press`].
 
-use super::edit::{Edit, Reach, Row, BAR};
+use super::edit::{Edit, NoteOp, Reach, Row, TrackOp, BAR};
 use super::{Moment, Notes, Track, TICKS};
 
 /// A beat's ticks.
@@ -218,23 +218,27 @@ impl Focus {
                 moved(Focus { row, ..self })
             }
             (Press::Enter, On::Steps) => edit(
-                Edit::Toggle {
+                Edit::track(
                     track,
-                    step,
-                    width: res,
-                    row: t.default_row(),
-                    reach: Reach::Step,
-                },
+                    TrackOp::Toggle {
+                        step,
+                        width: res,
+                        row: t.default_row(),
+                        reach: Reach::Step,
+                    },
+                ),
                 t.default_row(),
             ),
             (Press::Enter, On::Roll) => edit(
-                Edit::Toggle {
+                Edit::track(
                     track,
-                    step,
-                    width: res,
-                    row: self.row,
-                    reach: Reach::Cell,
-                },
+                    TrackOp::Toggle {
+                        step,
+                        width: res,
+                        row: self.row,
+                        reach: Reach::Cell,
+                    },
+                ),
                 self.row,
             ),
             (Press::Raise | Press::Lower, _) => note.map_or(moved(self), |k| {
@@ -243,7 +247,7 @@ impl Focus {
                     Row::Degree(d) => Row::Degree((d + by).clamp(1, t.scale.top())),
                     Row::Drum => Row::Drum,
                 };
-                edit(Edit::Shift { track, note: k, by }, row)
+                edit(Edit::note(track, k, NoteOp::Shift(by)), row)
             }),
             (Press::Longer | Press::Shorter, _) => note.map_or(moved(self), |k| {
                 let n = &t.notes[k];
@@ -253,14 +257,7 @@ impl Focus {
                     (_, Some(l)) if l > res => Some(l - res),
                     _ => None,
                 };
-                edit(
-                    Edit::Stretch {
-                        track,
-                        note: k,
-                        len,
-                    },
-                    Row::of(n),
-                )
+                edit(Edit::note(track, k, NoteOp::Stretch(len)), Row::of(n))
             }),
             (Press::Left | Press::Right, _) => moved(self),
         }

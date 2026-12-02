@@ -1699,13 +1699,19 @@ really found, as its workers tell it: never a progress they did not tell.
   patch (a layered one's layers each edited alone: an edit changes every
   moment on it), or (off the grid) its settings as sliders and choices.
   Every edit is a draft of the moment in the theme compared, checked as
-  its file is (one refused changes nothing and says why). Play hears the
+  its file is (one refused changes nothing and says why). As built on a moment the user's theme has alone drops its draft alone.
+  Play hears the
   draft as the game plays it (its landing rule, the key and tempo shown,
   the tier chosen); Keep writes it as the theme's moment in the user's
   themes (whole or not at all) and the game's conductor plays it from
   then on (at the start too); As built deletes the user's file.
   - `the_sequencer_edits_plays_and_keeps_a_moment`
   - `a_moment_is_edited_kept_and_reverted_by_theme` (`core::moment_book`)
+  - `a_moment_of_the_user_s_own_is_kept_as_its_own` (`core::moment_book`)
+  - `kept_moments_are_read_at_the_start` (`core::moment_book`)
+  - `the_game_plays_a_kept_moment` (`sfx`)
+  - `the_chosen_track_follows_the_tracks_taken_away` (`core::sequencer`)
+  - `a_setting_s_slider_drags_its_value` (`core::sequencer`)
   - `a_kept_moment_reads_back_over_the_one_beneath_it` (`themes::moments`)
   - `edits_keep_notes_apart` (`moment::edit`)
   - `the_grid_spans_every_note_as_finely_as_they_need` (`moment::cursor`)
@@ -1716,11 +1722,13 @@ really found, as its workers tell it: never a progress they did not tell.
   tracks): `←` `→` a step, `↑` `↓` a track (the roll: a row), `enter` a
   note added or taken away there, shift with `↑` `↓` the note a degree,
   `+` `-` (shift with `→` `←`) a step longer or shorter, `r` the roll or
-  the overview, `P` Play, `esc` gives them back. The keyboard's letters
-  still play. Otherwise the tab's own keys are in force: `↑` `↓` the
-  moments, `-` `+` the tempo. A track's name is written by the keys
+  the overview, `esc` gives them back. The keyboard's letters
+  still play, `P` plays the moment. Otherwise the tab's own keys are in
+  force: `↑` `↓` the moments (`pgup` `pgdn` five at a time, `home` `end`),
+  `-` `+` the tempo, `0` the song's tempo again. A track's name is written by the keys
   after its name is pressed (`enter` keeps it, `esc` leaves it).
   - `the_sequencer_s_keys_are_its_own_while_it_has_them`
+  - `a_name_lands_on_the_track_it_was_begun_on` (`core::sequencer`)
   - `keys_move_the_cursor_and_edit_where_it_is` (`moment::cursor`)
 
 ## Shader

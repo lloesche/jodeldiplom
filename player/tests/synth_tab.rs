@@ -365,11 +365,11 @@ fn a_key_held_across_a_theme_switch_is_let_go_of() {
 /// forgets it.
 #[test]
 fn the_sequencer_edits_plays_and_keeps_a_moment() {
-    use jodeldiplom::core::patch_book::PatchStatus;
+    use jodeldiplom::core::moment_book::Status as PatchStatus;
     use jodeldiplom::core::sequencer::{self, Mode, SeqAction};
     use jodeldiplom::gui::synth::seq;
     use jodeldiplom::gui::widgets::sequencer::steps::Lanes;
-    use jodeldiplom::gui::widgets::sequencer::Span;
+    use jodeldiplom::gui::widgets::sequencer::View;
     let _gpu = gpu();
     let mut gui = window(synth_tab());
     frames_until(&mut gui, "the effects' synth live", |g| {
@@ -402,13 +402,13 @@ fn the_sequencer_edits_plays_and_keeps_a_moment() {
         width: b.width - jodeldiplom::gui::look::space::M,
         ..b
     };
-    let lanes = Lanes::window(canvas, Span::of(&m));
+    let lanes = Lanes::window(canvas, &View::new(&jodeldiplom::theme::CLASSIC, &m));
     let pressed = press_at(&mut gui, lanes.cell(2, 960).center());
     assert!(
         matches!(
             &pressed[..],
             [Message::Act(Action::Synth(SynthAction::Seq(
-                SeqAction::Pressed(..)
+                SeqAction::Press { .. }
             )))]
         ),
         "{pressed:?}"

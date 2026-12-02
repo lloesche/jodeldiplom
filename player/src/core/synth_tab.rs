@@ -202,10 +202,7 @@ pub fn sound(state: &State) -> &'static Sound {
 /// The atom shown: the instrument of the sequencer's track selected (the
 /// moments listed), else the selected sound's.
 pub fn atom(state: &State) -> Atom {
-    if let Some(atom) = sequencer_atom(state) {
-        return atom;
-    }
-    let atoms = &sound(state).atoms;
+    let atoms = shown_atoms(state);
     atoms
         .get(state.synth.atom)
         .or(atoms.first())
@@ -213,28 +210,20 @@ pub fn atom(state: &State) -> Atom {
         .unwrap_or(Atom::Pop)
 }
 
-/// The instrument of the sequencer's track selected, if the moments are
-/// listed and it has one.
-fn sequencer_atom(state: &State) -> Option<Atom> {
-    let t = state.synth.seq.track.filter(|_| sequencer::shown(state))?;
-    let i = sequencer::moment(state)?.tracks().get(t)?.instrument()?;
-    i.atoms.get(state.synth.atom).or(i.atoms.first()).copied()
+/// The atoms the tab shows (one of them shown, [`SynthTab::atom`]): with
+/// the moments listed, the layers of the instrument of the sequencer's
+/// track chosen (if it has one); else the selected sound's.
+fn shown_atoms(state: &State) -> &[Atom] {
+    let track = match state.synth.mode {
+        Mode::Moments => (state.synth.seq.track)
+            .and_then(|t| sequencer::moment(state)?.tracks().get(t)?.instrument()),
+        Mode::Sounds => None,
+    };
+    match track {
+        Some(i) => &i.atoms,
+        None => &sound(state).atoms,
+    }
 }
-
-/// How many layers the instrument of the sequencer's track selected has,
-/// if the moments are listed and it has one.
-fn sequencer_layers(state: &State) -> Option<usize> {
-    let t = state.synth.seq.track.filter(|_| sequencer::shown(state))?;
-    Some(
-        sequencer::moment(state)?
-            .tracks()
-            .get(t)?
-            .instrument()?
-            .atoms
-            .len(),
-    )
-}
-
 /// The key the sounds play in: the one chosen, else the song's (shifted
 /// as it is heard), else none.
 pub fn key(state: &State) -> Option<Key> {
@@ -363,10 +352,7 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
             play(state, fx);
         }
         SynthAction::Atom(k) => {
-            let n = match sequencer_layers(state) {
-                Some(n) => n,
-                None => sound(state).atoms.len(),
-            };
+            let n = shown_atoms(state).len();
             state.synth.atom = k.min(n.saturating_sub(1));
         }
         SynthAction::Engine(name) => {
@@ -495,7 +481,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         Op::Bottom => select(state, n - 1),
         Op::Open => play(state, fx),
         Op::SynthAtom(by) => {
-            let atoms = sound(state).atoms.len().max(1) as i32;
+            let atoms = shown_atoms(state).len().max(1) as i32;
             state.synth.atom = (state.synth.atom as i32 + i32::from(by)).rem_euclid(atoms) as usize;
         }
         Op::SynthNote(k) => {

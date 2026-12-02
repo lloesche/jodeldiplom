@@ -41,11 +41,18 @@ const THEMES_WIDTH: f32 = 420.0;
 /// The id of the keyboard's area (the tests press it).
 pub const PIANO: &str = "synth-piano";
 
-/// What keeps the sound the keys are on in view.
+/// What keeps what the keys are on in view: the sound; with the moments
+/// listed, the chosen track's row in the overview, else the moment in
+/// the list.
 pub fn reveal(state: &State) -> Reveal {
+    if crate::core::sequencer::shown(state) {
+        return match state.synth.seq.track {
+            Some(_) => Reveal::new(seq::TRACKS, seq::CHOSEN),
+            None => Reveal::new(seq::MOMENTS, seq::moment_id(state.synth.seq.moment)),
+        };
+    }
     Reveal::new(sounds::SCROLLED, sounds::id(state.synth.sound))
 }
-
 /// The tab in a pane of `size`: its panel, and on it the header, the
 /// sounds, the patch and the keyboard.
 pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {

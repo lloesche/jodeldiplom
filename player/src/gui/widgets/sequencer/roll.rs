@@ -28,7 +28,7 @@ use super::{
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
 use crate::gui::widgets::plate::{self, Felt, Piece};
-use crate::moment::edit::{Edit, Reach, Row};
+use crate::moment::edit::{Edit, NoteOp, Reach, Row, TrackOp};
 use crate::moment::{Moment, Note, Notes};
 
 /// The labels' column, in points.
@@ -94,11 +94,11 @@ impl Drag {
             return None;
         }
         self.len = Some(len);
-        Some(Edit::Stretch {
-            track: self.track,
-            note: self.note,
-            len: Some(len),
-        })
+        Some(Edit::note(
+            self.track,
+            self.note,
+            NoteOp::Stretch(Some(len)),
+        ))
     }
 }
 
@@ -140,7 +140,7 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
         Hit::Note(k) if under(k) => Down::Say(Action::Press {
             focus: at(k),
             on: On::Roll,
-            edit: Some(Edit::Delete { track, note: k }),
+            edit: Some(Edit::note(track, k, NoteOp::Delete)),
         }),
         Hit::Note(k) => Down::Say(Action::Press {
             focus: at(k),
@@ -150,13 +150,15 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
         Hit::Cell { tick, row } => Down::Say(Action::Press {
             focus: Focus { track, tick, row },
             on: On::Roll,
-            edit: Some(Edit::Toggle {
+            edit: Some(Edit::track(
                 track,
-                step: tick - t.start(),
-                width: res,
-                row,
-                reach: Reach::Cell,
-            }),
+                TrackOp::Toggle {
+                    step: tick - t.start(),
+                    width: res,
+                    row,
+                    reach: Reach::Cell,
+                },
+            )),
         }),
     }
 }

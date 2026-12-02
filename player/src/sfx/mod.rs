@@ -549,4 +549,39 @@ mod tests {
         let classic = conductor::id(CLASSIC.place(), Atom::Pop);
         assert_eq!(synth.patch(classic), Some(&CLASSIC.patch(Atom::Pop)));
     }
+
+    /// The game's conductor plays the moments as the user keeps them: the
+    /// book in force handed to it on each frame (none kept: the built-in
+    /// one's moments), and a moment kept played as kept.
+    #[test]
+    fn the_game_plays_a_kept_moment() {
+        use crate::core::moment_book::MomentBooks;
+        use crate::moment::edit::{Edit, NoteOp};
+        let mut state = State::new("/music".into(), crate::config::Config::default());
+        let theme = state.theme();
+        let mut sfx = Sfx {
+            conductor: Some(Conductor::planner(48_000, theme)),
+            ..Sfx::default()
+        };
+        let zap = |c: &mut Conductor| {
+            let mut out: Vec<jodel_synth::Command> = Vec::new();
+            c.event(&mut out, 1_000, Event::Zap { pan: 0.0 });
+            out
+        };
+        let built = zap(sfx.conductor.as_mut().unwrap());
+        let mut books = MomentBooks::default();
+        let k = books.names(theme).position(|n| n == "zap").unwrap();
+        books
+            .edit(theme, k, &Edit::note(0, 0, NoteOp::Vel(0.5)))
+            .unwrap();
+        state.moments = books.clone();
+        sfx.in_theme(&state);
+        assert_eq!(zap(sfx.conductor.as_mut().unwrap()).len(), built.len());
+        books.keep(theme, k).unwrap();
+        state.moments = books;
+        sfx.in_theme(&state);
+        let c = sfx.conductor.as_mut().unwrap();
+        assert!(std::sync::Arc::ptr_eq(c.book(), state.moments.book(theme)));
+        assert_ne!(zap(c), built, "the kept zap, softer");
+    }
 }

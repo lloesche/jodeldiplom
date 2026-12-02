@@ -6,7 +6,7 @@ use super::roll::{self, Down, Drag, Roll};
 use super::scale::Rows;
 use super::steps::{self, Hit, Lanes};
 use super::{note_hand, Action, Columns, Focus, On, Row, Span, View};
-use crate::moment::edit::{Edit, Reach};
+use crate::moment::edit::{Edit, NoteOp, Reach, TrackOp};
 use crate::moment::{Moment, Notes, Scale};
 use crate::theme::CLASSIC;
 use crate::tiers::Tier;
@@ -96,7 +96,7 @@ fn columns_place_steps_across() {
 fn the_overview_lays_notes_and_says_what_is_pressed() {
     let m = moment();
     let v = view(&m);
-    let lanes = Lanes::window(bounds(1000.0, steps::height(3)), v.span);
+    let lanes = Lanes::window(bounds(1000.0, steps::height(3, false)), &v);
     let t = notes(&m, 0);
     let low = lanes.note(0, t, &t.notes[0]);
     let third = lanes.note(0, t, &t.notes[1]);
@@ -122,13 +122,15 @@ fn the_overview_lays_notes_and_says_what_is_pressed() {
             row: Row::Degree(1),
         },
         on: On::Steps,
-        edit: Some(Edit::Toggle {
-            track: 0,
-            step: 240,
-            width: v.span.res,
-            row: Row::Degree(1),
-            reach: Reach::Step,
-        }),
+        edit: Some(Edit::track(
+            0,
+            TrackOp::Toggle {
+                step: 240,
+                width: v.span.res,
+                row: Row::Degree(1),
+                reach: Reach::Step,
+            },
+        )),
     };
     assert_eq!(pressed, want);
     assert_eq!(hit(lanes.bead(1, 0).center()), Some(Hit::Tier(1, None)));
@@ -137,7 +139,7 @@ fn the_overview_lays_notes_and_says_what_is_pressed() {
         Some(Hit::Tier(1, Some(Tier::ALL[0])))
     );
     assert!(matches!(
-        hit(lanes.level(0).center()),
+        hit(lanes.level(0).unwrap().center()),
         Some(Hit::Level(0, _))
     ));
     assert_eq!(hit(lanes.grid(2).center()), Some(Hit::Name(2)));
@@ -146,7 +148,7 @@ fn the_overview_lays_notes_and_says_what_is_pressed() {
         Action::Select { track: 2 }
     );
     // In the canvas's own frame the same.
-    let local = Lanes::local(Size::new(1000.0, steps::height(3)), v.span);
+    let local = Lanes::local(Size::new(1000.0, steps::height(3, false)), &v);
     let p = local.cell(0, 240).center();
     assert_eq!(local.hit(p, &m), Some(Hit::Step(0, 240)));
 }
@@ -228,11 +230,7 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
             assert_eq!(d.to(480), None);
             assert_eq!(
                 d.to(720),
-                Some(Edit::Stretch {
-                    track: 0,
-                    note: 0,
-                    len: Some(720)
-                })
+                Some(Edit::note(0, 0, NoteOp::Stretch(Some(720))))
             );
         }
         other => panic!("{other:?}"),
@@ -252,7 +250,7 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
         Down::Say(Action::Press {
             focus: v.focus.unwrap(),
             on: On::Roll,
-            edit: Some(Edit::Delete { track: 0, note: 1 }),
+            edit: Some(Edit::note(0, 1, NoteOp::Delete)),
         })
     );
     assert_eq!(roll.len_to(0, roll.columns().x(960)), 960);
@@ -265,7 +263,7 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
 fn the_pieces_are_the_moment_s() {
     let mut m = moment();
     let v = view(&m);
-    let lanes = Lanes::window(bounds(1000.0, steps::height(3)), v.span);
+    let lanes = Lanes::window(bounds(1000.0, steps::height(3, false)), &v);
     let all = steps::pieces(&lanes, &m, &v, Cursor::Unavailable);
     let beats = usize::from(v.span.steps() / v.span.per_beat());
     let leds = Tier::COUNT + 1;
@@ -283,7 +281,7 @@ fn the_pieces_are_the_moment_s() {
         1 + usize::from(v.span.steps() / v.span.per_beat()) + tonics + t.notes.len() + chips
     );
     let before = note_hand(0, 1440, Row::Degree(15));
-    m.apply(&Edit::Delete { track: 0, note: 0 }).unwrap();
+    m.apply(&Edit::note(0, 0, NoteOp::Delete)).unwrap();
     let after = notes(&m, 0);
     assert_eq!(
         note_hand(

@@ -4,7 +4,7 @@
 //! rows of their settings), a track selected opening its piano roll beside
 //! its instrument's patch. Every edit is a draft of the moment in the
 //! theme compared ([`crate::core::moment_book`]), checked as its file is
-//! ([`crate::moment::Moment::apply`]): one refused changes nothing and
+//! ([`crate::moment::Moment::applied`]): one refused changes nothing and
 //! says why. Play hears the draft as the game plays it (its landing rule,
 //! in the key and tempo shown, at the tier chosen), by the bench's own
 //! conductor; Keep writes it as the theme's moment in the user's themes
@@ -14,17 +14,22 @@
 //! on the list, or a press on its grid; `esc` gives them back): the
 //! arrows move its cursor, `enter` adds or takes a note there, shift with
 //! `↑` `↓` moves the note a degree, `+` `-` (and shift with `←` `→`) make
-//! it a step longer or shorter, `P` plays the moment. Else the tab's own
-//! keys are in force: `↑` `↓` the moments, `enter` the sequencer's keys.
+//! it a step longer or shorter, `r` moves them between the overview and
+//! the roll. Else the tab's own keys are in force: `↑` `↓` (`pgup` `pgdn`
+//! a few at a time, `home` `end`) the moments, `enter` the sequencer's
+//! keys, `P` Play.
 
 use super::keymap::Op;
 use super::synth_tab::{self, Bench};
 use super::{Effect, State};
 use crate::moment::cursor::{Focus, On, Press, Span};
-use crate::moment::edit::{knobs, Edit, Row};
+use crate::moment::edit::{remap_track, Edit, Row, TrackOp};
+use crate::moment::knobs::knobs;
 use crate::moment::Moment;
-use crate::theme::Theme;
 use crate::tiers::Tier;
+
+/// The moments `pgup` and `pgdn` step over.
+const PAGE: usize = 5;
 
 /// What the tab's left column lists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,8 +58,10 @@ pub struct Seq {
     pub tier: Option<Tier>,
     /// The setting whose slider the pointer holds.
     pub dragging: Option<usize>,
-    /// The chosen track's name as it is being written (the keys type it).
-    pub naming: Option<String>,
+    /// A track's name as it is being written (the keys type it): the
+    /// track's place, and the name so far. Gone as another track is
+    /// chosen.
+    pub naming: Option<(usize, String)>,
 }
 
 impl Default for Seq {
@@ -87,12 +94,17 @@ pub enum SeqAction {
     Track(Option<usize>),
     /// The moment changed.
     Edit(Edit),
-    /// The keys' cursor put there (a press on the grid): the keys the
-    /// sequencer's.
-    Cursor(Focus, On),
-    /// The keys' cursor put there and the moment changed there (a press
-    /// on a step or a cell).
-    Pressed(Focus, On, Edit),
+    /// A press on the grid: the keys' cursor put there (the keys the
+    /// sequencer's, its track chosen), and the moment changed there (none:
+    /// the cursor alone).
+    Press {
+        /// Where.
+        focus: Focus,
+        /// On which widget.
+        on: On,
+        /// What it asks.
+        edit: Option<Edit>,
+    },
     /// The keys the sequencer's (or given back).
     Keys(bool),
     /// The tier Play plays at.
@@ -103,9 +115,10 @@ pub enum SeqAction {
     Keep,
     /// The moment back as built.
     AsBuilt,
-    /// A setting's slider pressed or dragged to `share` of its way.
+    /// A setting's slider of the chosen track pressed or dragged to
+    /// `share` of its way.
     Knob {
-        /// The setting (its place among the track's: [`knobs`]).
+        /// The setting (its place in the track's table: [`knobs`]).
         k: usize,
         /// Where, 0 to 1.
         share: f64,
@@ -117,14 +130,11 @@ pub enum SeqAction {
     Name,
 }
 
-/// The theme the sequencer edits in: the tab's.
-fn theme(state: &State) -> &'static Theme {
-    state.bench_theme()
-}
-
 /// The moment selected as the tab shows it (edited, kept, or as built).
 pub fn moment(state: &State) -> Option<&Moment> {
-    state.moments.moment(theme(state), state.synth.seq.moment)
+    state
+        .moments
+        .moment(state.bench_theme(), state.synth.seq.moment)
 }
 
 /// Whether the sequencer is shown: the tab lists the moments.
@@ -137,43 +147,47 @@ pub fn has_keys(state: &State) -> bool {
     shown(state) && state.synth.seq.keys
 }
 
-/// The moment selected's place, the track and the cursor kept within it.
-fn settle(state: &mut State) {
-    let n = state.moments.len(theme(state));
+/// `track` chosen (none: none): the patch shown its instrument's first
+/// layer, a name being written of another track and a slider held let go.
+fn select_track(state: &mut State, track: Option<usize>) {
     let seq = &mut state.synth.seq;
-    seq.moment = seq.moment.min(n.saturating_sub(1));
-    let tracks = moment(state).map_or(0, |m| m.tracks().len());
-    let seq = &mut state.synth.seq;
-    seq.track = seq.track.filter(|&t| t < tracks);
-    if seq.cursor.track >= tracks {
-        seq.cursor.track = tracks.saturating_sub(1);
-    }
-    if seq.dragging.is_some() && seq.track.is_none() {
+    if seq.track != track {
+        state.synth.atom = 0;
         seq.dragging = None;
     }
+    if seq.naming.as_ref().is_some_and(|(t, _)| Some(*t) != track) {
+        seq.naming = None;
+    }
+    seq.track = track;
 }
 
-/// `edit` made on the moment selected; one refused said.
+/// The moment selected's place, the track and the cursor kept within it.
+fn settle(state: &mut State) {
+    let n = state.moments.len(state.bench_theme());
+    state.synth.seq.moment = state.synth.seq.moment.min(n.saturating_sub(1));
+    let tracks = moment(state).map_or(0, |m| m.tracks().len());
+    let track = state.synth.seq.track.filter(|&t| t < tracks);
+    select_track(state, track);
+    let cursor = &mut state.synth.seq.cursor.track;
+    *cursor = (*cursor).min(tracks.saturating_sub(1));
+}
+
+/// `edit` made on the moment selected, the track chosen and the cursor's
+/// following the tracks ([`remap_track`]; a track added chosen); one
+/// refused said.
 fn edit(state: &mut State, e: &Edit) {
-    let (t, k) = (theme(state), state.synth.seq.moment);
-    match state.moments.edit(t, k, e) {
-        Ok(_) => {
-            if let Edit::Remove { track } = *e {
-                let seq = &mut state.synth.seq;
-                seq.track = match seq.track {
-                    Some(s) if s == track => None,
-                    Some(s) if s > track => Some(s - 1),
-                    s => s,
-                };
-            }
-            if let Edit::Add { .. } = e {
-                let n = moment(state).map_or(0, |m| m.tracks().len());
-                state.synth.seq.track = n.checked_sub(1);
-            }
-            settle(state);
-        }
-        Err(why) => state.info(format!("Not so: {why}")),
+    let (t, k) = (state.bench_theme(), state.synth.seq.moment);
+    if let Err(why) = state.moments.edit(t, k, e) {
+        return state.info(format!("Not so: {why}"));
     }
+    let chosen = match e {
+        Edit::Add { .. } => moment(state).map_or(0, |m| m.tracks().len()).checked_sub(1),
+        e => remap_track(e, state.synth.seq.track),
+    };
+    let cursor = remap_track(e, Some(state.synth.seq.cursor.track)).unwrap_or(0);
+    state.synth.seq.cursor.track = cursor;
+    select_track(state, chosen);
+    settle(state);
 }
 
 /// Plays the moment selected as the game plays it.
@@ -183,14 +197,14 @@ fn play(state: &State, fx: &mut Vec<Effect>) {
         tier: state.synth.seq.tier,
         key: synth_tab::key(state),
         bpm: synth_tab::tempo(state),
-        theme: theme(state),
+        theme: state.bench_theme(),
     }));
 }
 
 /// The moment selected kept as it is now, written as the theme's moment
 /// in the user's themes; the game plays it so from now on.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
-    let (t, k) = (theme(state), state.synth.seq.moment);
+    let (t, k) = (state.bench_theme(), state.synth.seq.moment);
     match state.moments.keep(t, k) {
         Ok((name, moment)) => {
             state.info(format!("{name} kept"));
@@ -200,16 +214,14 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
                 moment: Some(Box::new(moment)),
             });
         }
-        Err(super::patch_book::PatchStatus::AsBuilt) => {
-            state.info("Nothing to keep: it is as built");
-        }
-        Err(_) => state.info("Kept already"),
+        Err(status) => state.info(format!("Nothing to keep: it is {}", status.name())),
     }
 }
 
-/// The moment selected back as built, the user's file of it gone.
+/// The moment selected back as built, the user's file of it gone (a
+/// moment of the user's own: its draft alone dropped).
 fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
-    let (t, k) = (theme(state), state.synth.seq.moment);
+    let (t, k) = (state.bench_theme(), state.synth.seq.moment);
     let Some((name, kept)) = state.moments.revert(t, k) else {
         return;
     };
@@ -224,7 +236,7 @@ fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
     settle(state);
 }
 
-/// The selected track's setting `k` at `share` of its way.
+/// The chosen track's setting `k` at `share` of its way.
 fn knob(state: &mut State, k: usize, share: f64) {
     let Some(track) = state.synth.seq.track else {
         return;
@@ -238,14 +250,8 @@ fn knob(state: &mut State, k: usize, share: f64) {
     state.synth.seq.dragging = Some(k);
     let value = knob.at(share);
     if value != knob.value {
-        edit(
-            state,
-            &Edit::Param {
-                track,
-                param: knob.param,
-                value,
-            },
-        );
+        let param = knob.param;
+        edit(state, &Edit::track(track, TrackOp::Param { param, value }));
     }
 }
 
@@ -256,46 +262,39 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
             state.synth.mode = mode;
             if mode == Mode::Sounds {
                 state.synth.seq.keys = false;
+                state.synth.seq.naming = None;
             }
         }
         SeqAction::Moment(k) => {
             if k != state.synth.seq.moment {
+                let tier = state.synth.seq.tier;
+                select_track(state, None);
                 state.synth.seq = Seq {
                     moment: k,
-                    tier: state.synth.seq.tier,
+                    tier,
                     ..Seq::default()
                 };
             }
             settle(state);
         }
         SeqAction::Track(t) => {
-            if t != state.synth.seq.track {
-                state.synth.atom = 0;
-            }
-            state.synth.seq.track = t;
-            state.synth.seq.dragging = None;
-            if let Some(m) = t.and_then(|t| moment(state).map(|m| Focus::start(m, t))) {
-                state.synth.seq.cursor = m;
+            select_track(state, t);
+            if let Some(f) = t.and_then(|t| moment(state).map(|m| Focus::start(m, t))) {
+                state.synth.seq.cursor = f;
             }
             settle(state);
         }
         SeqAction::Edit(e) => edit(state, &e),
-        SeqAction::Cursor(focus, on) => {
+        SeqAction::Press { focus, on, edit: e } => {
             let seq = &mut state.synth.seq;
             seq.cursor = focus;
             seq.on = on;
             seq.keys = true;
-            if on == On::Steps || seq.track != Some(focus.track) {
-                if seq.track != Some(focus.track) {
-                    state.synth.atom = 0;
-                }
-                state.synth.seq.track = Some(focus.track);
-            }
+            select_track(state, Some(focus.track));
             settle(state);
-        }
-        SeqAction::Pressed(focus, on, e) => {
-            act(state, SeqAction::Cursor(focus, on), fx);
-            edit(state, &e);
+            if let Some(e) = e {
+                edit(state, &e);
+            }
         }
         SeqAction::Keys(on) => state.synth.seq.keys = on,
         SeqAction::Tier(tier) => state.synth.seq.tier = tier,
@@ -305,16 +304,18 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
         SeqAction::Knob { k, share } => knob(state, k, share),
         SeqAction::KnobEnd => state.synth.seq.dragging = None,
         SeqAction::Name => {
-            let t = state.synth.seq.track;
-            let name = t
-                .and_then(|t| moment(state)?.tracks().get(t))
-                .map(|t| t.name().unwrap_or("").to_owned());
+            let Some(t) = state.synth.seq.track else {
+                return;
+            };
+            let name = moment(state)
+                .and_then(|m| m.tracks().get(t))
+                .map(|track| (t, track.name().unwrap_or("").to_owned()));
             state.synth.seq.naming = name;
         }
     }
 }
 
-/// Whether the chosen track's name is being written: the keys type it.
+/// Whether a track's name is being written: the keys type it.
 pub fn naming(state: &State) -> bool {
     shown(state) && state.synth.seq.naming.is_some()
 }
@@ -323,7 +324,7 @@ pub fn naming(state: &State) -> bool {
 pub(crate) fn typed(state: &mut State, c: char) -> bool {
     let shown = shown(state);
     match state.synth.seq.naming.as_mut().filter(|_| shown) {
-        Some(name) => {
+        Some((_, name)) => {
             name.push(c);
             true
         }
@@ -331,24 +332,18 @@ pub(crate) fn typed(state: &mut State, c: char) -> bool {
     }
 }
 
-/// A key while the track's name is written: `enter` keeps it, `esc`
-/// leaves it as it was, `backspace` takes a character back.
+/// A key while a track's name is written: `enter` keeps it (the track's
+/// it was begun on), `esc` leaves it as it was, `backspace` takes a
+/// character back.
 fn name_key(state: &mut State, op: Op) -> bool {
     match op {
         Op::Accept | Op::Open => {
-            let name = state.synth.seq.naming.take();
-            if let (Some(track), Some(name)) = (state.synth.seq.track, name) {
-                edit(
-                    state,
-                    &Edit::Rename {
-                        track,
-                        name: Some(name),
-                    },
-                );
+            if let Some((track, name)) = state.synth.seq.naming.take() {
+                edit(state, &Edit::track(track, TrackOp::Rename(Some(name))));
             }
         }
         Op::Erase => {
-            if let Some(name) = state.synth.seq.naming.as_mut() {
+            if let Some((_, name)) = state.synth.seq.naming.as_mut() {
                 name.pop();
             }
         }
@@ -357,9 +352,47 @@ fn name_key(state: &mut State, op: Op) -> bool {
     }
     true
 }
+
+/// A key on the moments' list (the keys not the sequencer's): the
+/// moments stepped, `enter` the keys to the sequencer, Play.
+fn list_key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
+    let n = state.moments.len(state.bench_theme());
+    let at = state.synth.seq.moment;
+    let last = n.saturating_sub(1);
+    let to = match op {
+        Op::Up => at.saturating_sub(1),
+        Op::Down => (at + 1).min(last),
+        Op::PageUp => at.saturating_sub(PAGE),
+        Op::PageDown => (at + PAGE).min(last),
+        Op::Top => 0,
+        Op::Bottom => last,
+        Op::Open => {
+            let seq = &mut state.synth.seq;
+            seq.keys = true;
+            seq.on = if seq.track.is_some() {
+                On::Roll
+            } else {
+                On::Steps
+            };
+            let t = seq.track.unwrap_or(0);
+            if let Some(f) = moment(state).map(|m| Focus::start(m, t)) {
+                state.synth.seq.cursor = f;
+            }
+            return true;
+        }
+        Op::SeqPlay => {
+            play(state, fx);
+            return true;
+        }
+        _ => return false,
+    };
+    act(state, SeqAction::Moment(to), fx);
+    true
+}
+
 /// What a key does on the tab with the moments listed; whether it was
-/// the sequencer's. Its keys ([`has_keys`]): the cursor's; else `↑` `↓`
-/// the moments, `enter` the keys to the sequencer.
+/// the sequencer's. A name written takes the keys first; then the
+/// sequencer's ([`has_keys`]): its cursor's; else the list's.
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if !shown(state) {
         return false;
@@ -368,34 +401,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         return name_key(state, op);
     }
     if !state.synth.seq.keys {
-        let n = state.moments.len(theme(state));
-        let at = state.synth.seq.moment;
-        let to = match op {
-            Op::Up => at.saturating_sub(1),
-            Op::Down => (at + 1).min(n.saturating_sub(1)),
-            Op::Top => 0,
-            Op::Bottom => n.saturating_sub(1),
-            Op::Open => {
-                state.synth.seq.keys = true;
-                let t = state.synth.seq.track.unwrap_or(0);
-                if let Some(m) = moment(state) {
-                    state.synth.seq.cursor = Focus::start(m, t);
-                }
-                state.synth.seq.on = if state.synth.seq.track.is_some() {
-                    On::Roll
-                } else {
-                    On::Steps
-                };
-                return true;
-            }
-            Op::SeqPlay => {
-                play(state, fx);
-                return true;
-            }
-            _ => return false,
-        };
-        act(state, SeqAction::Moment(to), fx);
-        return true;
+        return list_key(state, op, fx);
     }
     match op {
         Op::Seq(press) => {
@@ -412,7 +418,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             let answer = seq.cursor.press(press, on, Span::of(m), m);
             state.synth.seq.cursor = answer.focus;
             if on == On::Steps && matches!(press, Press::Up | Press::Down) {
-                state.synth.seq.track = Some(answer.focus.track);
+                select_track(state, Some(answer.focus.track));
             }
             if let Some(e) = answer.edit {
                 edit(state, &e);
@@ -433,4 +439,98 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::synth_tab::SynthAction;
+    use crate::core::{update, Action, Side};
+
+    fn seq(state: &mut State, a: SeqAction) -> Vec<Effect> {
+        update(state, Action::Synth(SynthAction::Seq(a)))
+    }
+
+    /// The stinger open on the tab with the moments listed.
+    fn stinger() -> State {
+        let mut state = State::new("/music".into(), crate::config::Config::default());
+        state.side = Side::Synth;
+        seq(&mut state, SeqAction::Mode(Mode::Moments));
+        let k = state
+            .moments
+            .names(state.bench_theme())
+            .position(|n| n == "stinger");
+        seq(&mut state, SeqAction::Moment(k.unwrap()));
+        state
+    }
+
+    fn name(state: &State, t: usize) -> Option<String> {
+        moment(state).unwrap().tracks()[t].name().map(str::to_owned)
+    }
+
+    /// A name written lands on the track it was begun on: another track
+    /// chosen while it is written lets it go (nothing renamed); typed and
+    /// kept, it is that track's.
+    #[test]
+    fn a_name_lands_on_the_track_it_was_begun_on() {
+        let mut state = stinger();
+        seq(&mut state, SeqAction::Track(Some(2)));
+        seq(&mut state, SeqAction::Name);
+        for c in "hit".chars() {
+            update(&mut state, Action::Type(c));
+        }
+        seq(&mut state, SeqAction::Track(Some(3)));
+        assert_eq!(state.synth.seq.naming, None);
+        update(&mut state, Action::Op(Op::Accept));
+        assert_eq!(
+            (name(&state, 2), name(&state, 3)),
+            (None, Some("octave".into()))
+        );
+        seq(&mut state, SeqAction::Track(Some(2)));
+        seq(&mut state, SeqAction::Name);
+        for c in "hit".chars() {
+            update(&mut state, Action::Type(c));
+        }
+        update(&mut state, Action::Op(Op::Erase));
+        update(&mut state, Action::Op(Op::Accept));
+        assert_eq!(name(&state, 2), Some("hi".into()));
+    }
+
+    /// The track chosen taken away: none chosen; one before it taken away:
+    /// it is still the one chosen (a place down), the cursor with it.
+    #[test]
+    fn the_chosen_track_follows_the_tracks_taken_away() {
+        let mut state = stinger();
+        seq(&mut state, SeqAction::Track(Some(5)));
+        let arpeggio = moment(&state).unwrap().tracks()[5].clone();
+        seq(&mut state, SeqAction::Edit(Edit::track(1, TrackOp::Remove)));
+        assert_eq!(state.synth.seq.track, Some(4));
+        assert_eq!(state.synth.seq.cursor.track, 4);
+        assert_eq!(moment(&state).unwrap().tracks()[4], arpeggio);
+        seq(&mut state, SeqAction::Edit(Edit::track(4, TrackOp::Remove)));
+        assert_eq!(state.synth.seq.track, None);
+    }
+
+    /// A setting's slider dragged sets it on its step, held until let go
+    /// of; the level of a track of notes is its first.
+    #[test]
+    fn a_setting_s_slider_drags_its_value() {
+        let mut state = State::new("/music".into(), crate::config::Config::default());
+        state.side = Side::Synth;
+        seq(&mut state, SeqAction::Mode(Mode::Moments));
+        let k = state
+            .moments
+            .names(state.bench_theme())
+            .position(|n| n == "payout");
+        seq(&mut state, SeqAction::Moment(k.unwrap()));
+        // The coins' shower: its fourth setting the coins' velocity.
+        seq(&mut state, SeqAction::Track(Some(2)));
+        seq(&mut state, SeqAction::Knob { k: 2, share: 0.333 });
+        assert_eq!(state.synth.seq.dragging, Some(2));
+        let shown = |s: &State| knobs(&moment(s).unwrap().tracks()[2])[2].value;
+        assert!((shown(&state) - 0.33).abs() < 1e-9, "{}", shown(&state));
+        seq(&mut state, SeqAction::Knob { k: 2, share: 1.0 });
+        seq(&mut state, SeqAction::KnobEnd);
+        assert_eq!((shown(&state), state.synth.seq.dragging), (1.0, None));
+    }
 }

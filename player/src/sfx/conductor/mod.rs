@@ -349,6 +349,11 @@ impl Conductor {
         }
     }
 
+    /// The moments it plays.
+    pub fn book(&self) -> &Arc<Book> {
+        &self.book
+    }
+
     /// The moment at `place` in its book played alone from `at`, at `tier`
     /// (the Synth tab's sequencer's): the frame its hit lands on.
     pub fn play_moment(

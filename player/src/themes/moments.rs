@@ -34,16 +34,12 @@ pub struct Split {
     pub own: Option<Moment>,
 }
 
-/// The moment `layer` holds, named `name`, if it reads (its layered
-/// instruments found in `theme`'s layers); one that does not is noted in
-/// the trace.
+/// The moment `layer` holds, named `name`, if it reads ([`crate::moment::read`]:
+/// its layered instruments found in `theme`'s layers); one that does not
+/// is noted in the trace, the one beneath it taken.
 fn read(themes: &Themes, theme: &str, layer: &Layer, name: &str) -> Option<Moment> {
     let text = String::from_utf8_lossy(&layer.bytes);
-    Moment::read(name, &text)
-        .and_then(|mut m| {
-            m.find_instruments(|i| super::instruments::layered(themes, theme, i))?;
-            Ok(m)
-        })
+    crate::moment::read(themes, theme, name, &text)
         .map_err(|e| {
             crate::trace::note(format_args!(
                 "moments: {}/{} does not read ({e}), the one beneath it is taken",
@@ -53,7 +49,6 @@ fn read(themes: &Themes, theme: &str, layer: &Layer, name: &str) -> Option<Momen
         })
         .ok()
 }
-
 /// `theme`'s moments in `themes`, each split at the user's own file of
 /// it, in their files' order.
 pub fn split(themes: &Themes, theme: &str) -> Vec<Split> {
@@ -90,10 +85,7 @@ pub fn save(user: &Path, theme: &str, name: &str, moment: Option<&Moment>) -> io
         Some(m) => {
             durable::write_atomic(&crate::store::mover::current(&file), m.to_toml().as_bytes())
         }
-        None => match crate::store::mover::remove(&file) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            done => done,
-        },
+        None => crate::store::mover::remove(&file),
     }
 }
 

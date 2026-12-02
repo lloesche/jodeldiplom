@@ -285,7 +285,6 @@ pub const KEYMAP: &[Binding] = &[
     b(Sequencer, &[ch('+'), ch('='), SHIFT_RIGHT], Op::Seq(Press::Longer), "the note there a step longer (one played as its patch holds it: held a step)"),
     b(Sequencer, &[ch('-'), SHIFT_LEFT], Op::Seq(Press::Shorter), "the note there a step shorter (held a step: as its patch holds it)"),
     b(Sequencer, &[ch('r')], Op::SeqSwitch, "the keys from the overview to the track's roll, or back"),
-    b(Sequencer, &[ch('P')], Op::SeqPlay, "play the moment (as the game plays it, at the tier chosen)"),
     b(Sequencer, &[ESC], Op::Back, "the keys back to the tab"),
     b(Synth, &[UP], Op::Up, "the sound above (the moments listed: the moment above)"),
     b(Synth, &[DOWN], Op::Down, "the sound below (the moment below)"),
@@ -323,7 +322,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Synth, &[ch('-')], Op::SynthTempo(-1), "the sounds' tempo 5 down"),
     b(Synth, &[ch('+'), ch('=')], Op::SynthTempo(1), "the tempo 5 up"),
     b(Synth, &[ch('0')], Op::SynthTempo(0), "the song's tempo again"),
-    b(Synth, &[ch('P')], Op::SeqPlay, "the moments listed: play the moment selected"),
+    b(Synth, &[ch('P')], Op::SeqPlay, "the moments listed: play the moment selected (as the game plays it, at the tier chosen)"),
     b(Synth, &[ch('K')], Op::SynthKeep, "keep the patch shown (in the data folder: it plays so from now on)"),
     b(Synth, &[DELETE, BACKSPACE], Op::SynthRevert, "the patch shown back to the one built in"),
     // The Shader tab.

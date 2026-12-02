@@ -10,7 +10,7 @@ use crate::tiers::Tier;
 
 /// The moment named `name` in `text`, read and checked, its layered
 /// instruments found in `theme`'s layers.
-fn read(themes: &Themes, theme: &str, name: &str, text: &str) -> Result<Moment, String> {
+pub(crate) fn read(themes: &Themes, theme: &str, name: &str, text: &str) -> Result<Moment, String> {
     let mut m = Moment::read(name, text)?;
     m.find_instruments(|i| crate::themes::instruments::layered(themes, theme, i))?;
     Ok(m)
@@ -45,28 +45,13 @@ impl Book {
     /// the trace, and the one beneath it read); a moment playing one that
     /// is not there, or itself, is noted and left out.
     pub fn of(themes: &Themes, theme: &str) -> Book {
-        let mut moments = Vec::new();
-        for file in themes.files(theme, FOLDER) {
-            let Some(name) = file.strip_suffix(".toml") else {
-                continue;
-            };
-            for layer in themes.layers(theme, &format!("{FOLDER}/{file}")) {
-                let text = String::from_utf8_lossy(&layer.bytes);
-                match read(themes, theme, name, &text) {
-                    Ok(m) => {
-                        moments.push(m);
-                        break;
-                    }
-                    Err(e) => crate::trace::note(format_args!(
-                        "moments: {}/{FOLDER}/{file} does not read ({e}), the one beneath it is taken",
-                        layer.theme
-                    )),
-                }
-            }
-        }
-        Book::linked(moments)
+        let splits = crate::themes::moments::split(themes, theme);
+        Book::linked(
+            (splits.into_iter())
+                .filter_map(|s| s.own.or(s.under))
+                .collect(),
+        )
     }
-
     /// The book of `moments`, its moments inside others found; a moment
     /// playing one that is not there, or itself, is noted and left out.
     pub fn linked(moments: Vec<Moment>) -> Book {

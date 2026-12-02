@@ -31,6 +31,7 @@ mod book;
 mod check;
 pub mod cursor;
 pub mod edit;
+pub mod knobs;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -40,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use crate::sfx::conductor::{tags, Atom};
 use crate::tiers::Tier;
 
+pub(crate) use book::read;
 pub use book::{book, shared, Book};
 
 /// Ticks a sixteenth: a note's step and length are counted in them (a

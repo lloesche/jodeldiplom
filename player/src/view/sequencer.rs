@@ -3,17 +3,20 @@
 //! one marked, one edited or kept marked), the selected moment (its name,
 //! where it stands, the tier Play plays at), its tracks over its grid (the
 //! track chosen, the keys' cursor and whether the keys are the
-//! sequencer's), and for the track chosen: off the grid, its settings
-//! ([`Knob`]); on it, the note under the cursor in its roll.
+//! sequencer's, the song's key), and for the track chosen: its settings
+//! ([`Knob`]: off the grid all of them, on it its level); on the grid, the
+//! note under the cursor in its roll.
 
 use std::fmt;
 use std::rc::Rc;
 
-use crate::core::patch_book::PatchStatus;
+use jodel_rhythm::key::Key;
+
+use crate::core::moment_book::Status;
 use crate::core::sequencer::{self, Mode};
 use crate::core::{synth_tab, State};
-use crate::gui::widgets::sequencer::{On, View};
-use crate::moment::edit::{knobs, Knob};
+use crate::moment::cursor::{Focus, On, Span};
+use crate::moment::knobs::{knobs, Knob};
 use crate::moment::{Moment, Note};
 use crate::tiers::Tier;
 
@@ -28,7 +31,7 @@ pub struct MomentRow {
     /// Whether it is the one selected.
     pub selected: bool,
     /// Where it stands.
-    pub status: PatchStatus,
+    pub status: Status,
 }
 
 /// The sequencer.
@@ -42,12 +45,21 @@ pub struct SeqView {
     /// What it is in the game.
     pub title: &'static str,
     /// Where it stands.
-    pub status: PatchStatus,
-    /// What the widgets show besides it.
-    pub view: View,
+    pub status: Status,
+    /// Its grid.
+    pub span: Span,
     /// The track chosen.
     pub track: Option<usize>,
-    /// The chosen track's settings, if it is off the grid.
+    /// The keys' cursor, the widget it is on, whether the keys are the
+    /// sequencer's.
+    pub cursor: Focus,
+    /// The widget the cursor is on.
+    pub on: On,
+    /// Whether the keys are the sequencer's.
+    pub keys: bool,
+    /// The key the roll's rows are spelled in.
+    pub key: Option<Key>,
+    /// The chosen track's settings.
     pub knobs: Vec<Knob>,
     /// The note under the cursor in the chosen track's roll: its place and
     /// it.
@@ -102,37 +114,41 @@ impl SeqView {
             })
             .collect();
         let moment = sequencer::moment(state)?.clone();
-        let mut view = View::new(theme, &moment);
-        view.selected = seq.track;
-        view.focus = Some(seq.cursor);
-        view.on = seq.on;
-        view.keys = seq.keys;
-        view.key = synth_tab::key(state);
+        let span = Span::of(&moment);
         let chosen = seq.track.and_then(|t| moment.tracks().get(t));
         let note = chosen.and_then(|t| t.grid()).and_then(|t| {
-            let k = (seq.cursor.track == seq.track?)
-                .then(|| seq.cursor.note(t, On::Roll, view.span.res))??;
+            if Some(seq.cursor.track) != seq.track {
+                return None;
+            }
+            let k = seq.cursor.note(t, On::Roll, span.res)?;
             Some((k, t.notes[k]))
         });
+        let naming = (seq.naming.as_ref())
+            .filter(|(t, _)| Some(*t) == seq.track)
+            .map(|(_, n)| n.clone());
         Some(SeqView {
             rows,
             place: seq.moment,
             title: title(&moment.name),
             status: books.status(theme, seq.moment),
-            view,
+            span,
             track: seq.track,
+            cursor: seq.cursor,
+            on: seq.on,
+            keys: seq.keys,
+            key: synth_tab::key(state),
             knobs: chosen.map_or_else(Vec::new, knobs),
             note,
             tier: seq.tier,
             dragging: seq.dragging,
-            naming: seq.naming.clone(),
+            naming,
             moment: Rc::new(moment),
         })
     }
 }
 
 /// The outline: the moments, the selected one marked; its tracks, each
-/// its kind, instrument, tiers and notes; the cursor.
+/// its kind, instrument, notes; the chosen one's settings; the cursor.
 impl fmt::Display for SeqView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for r in &self.rows {
@@ -146,11 +162,11 @@ impl fmt::Display for SeqView {
             m.name,
             self.status.name(),
             m.tracks().len(),
-            self.view.span.res
+            self.span.res
         )?;
         for (k, t) in m.tracks().iter().enumerate() {
             let mark = if Some(k) == self.track { ">" } else { " " };
-            let (what, layer) = crate::gui::widgets::sequencer::label(t);
+            let (what, layer) = t.label();
             let notes = t.grid().map_or(0, |n| n.notes.len());
             writeln!(
                 f,
@@ -160,9 +176,12 @@ impl fmt::Display for SeqView {
             )?;
         }
         for k in &self.knobs {
-            writeln!(f, "  {} = {}", k.name, k.text())?;
+            writeln!(f, "  {} = {}", k.name(), k.text())?;
         }
-        let c = self.view.focus;
-        writeln!(f, "cursor {c:?}, keys {}", self.view.keys)
+        writeln!(
+            f,
+            "cursor {:?} on {:?}, keys {}",
+            self.cursor, self.on, self.keys
+        )
     }
 }
