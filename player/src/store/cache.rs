@@ -36,7 +36,11 @@
 //!
 //! - **Read only in the version written.** A cache file is read only when
 //!   its schema version is the one this player writes; any other is left
-//!   alone and made again. The player's own version plays no part.
+//!   alone and made again. The player's own version plays no part. The one
+//!   exception is deliberate, per schema: [`Schema::reads_as_is_from`] names an
+//!   older version still read as it is, where the newer one only added
+//!   what the older files read well without ([`LYRICS_TEXT`] 3 and
+//!   [`LYRICS_TIMED`] 5, written before the stanza breaks).
 //! - **A change, a new version.** A change to what a schema's files hold,
 //!   or how, raises its version here. The tests in `tests/schemas.rs` pin
 //!   the files each version writes, byte for byte, and fail on a change
@@ -48,7 +52,8 @@
 //!   not a cache ([`Schema::user_data`]): a new version of [`GRID`],
 //!   [`SCORES`], [`DELAYS`], [`LYRIC_EDITS`] or [`PATCH`] still reads every
 //!   older one, a file without a header (from before there were headers)
-//!   as version 1. Where an older one named a song by its path (the scores'
+//!   as version 1: each reader migrates through [`Schema::open`], which
+//!   gives the version a file was written in. Where an older one named a song by its path (the scores'
 //!   versions 1 and 2, the grids' version 1), the start-up take-over reads
 //!   it and keys it by the song's hash ([`crate::store::rekey`]).
 //!
@@ -65,16 +70,27 @@
 //! better aligner raises its own version (`jodel_lyrics::VERSION`,
 //! `jodel_lyrics::speech::maker`), not the schema's.
 
-/// A kind of file kept on disk, and the version of its layout.
+/// A kind of file kept on disk, and the version of its layout. Made with
+/// [`Schema::cache`] or [`Schema::user`], which read only the version they
+/// write; [`Schema::reads_as_is_from`] is the exception, named where it is
+/// made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Schema {
     /// Its name.
     pub name: &'static str,
     /// The version this player writes (and reads).
     pub version: u32,
+    /// The oldest version a file of it is still read in by [`Schema::body`],
+    /// as it is ([`Schema::reads`]): [`Schema::version`] unless the schema
+    /// names an older one ([`Schema::reads_as_is_from`]). Private, so no
+    /// schema is made without it.
+    reads_from: u32,
     /// The user's own work, not a cache: a file of it without a header
     /// was written before there were headers, and is read as version 1
-    /// (a cache's is not read: it is made again).
+    /// (a cache's is not read: it is made again). Its older versions are
+    /// read and taken over by its own reader, through [`Schema::open`]
+    /// (which gives the version a file was written in), not
+    /// [`Schema::body`].
     pub user_data: bool,
 }
 
@@ -88,102 +104,62 @@ pub struct Schema {
 /// `info.txt` (its tags, for a person browsing: nothing to take over).
 /// Version 4 adds each song's `grid.txt`, its beat grid fixed by hand,
 /// kept beside the settings before (`grids/`, taken over at the start).
-pub const LAYOUT: Schema = Schema {
-    name: "layout",
-    version: 4,
-    user_data: false,
-};
+pub const LAYOUT: Schema = Schema::cache("layout", 4);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its
 /// path. Version 1 had the file's size and modification time in place of
 /// the fingerprint (a library copied, every time new, was read again).
-pub const SONG_INDEX: Schema = Schema {
-    name: "song-index",
-    version: 2,
-    user_data: false,
-};
+pub const SONG_INDEX: Schema = Schema::cache("song-index", 2);
 
 /// A track's analysis: beats, bars, groupings, regions and candidates,
 /// and its key. Version 1 had no key.
-pub const ANALYSIS: Schema = Schema {
-    name: "analysis",
-    version: 2,
-    user_data: false,
-};
+pub const ANALYSIS: Schema = Schema::cache("analysis", 2);
 
 /// A track's waveforms (binary, versioned by its own byte).
-pub const WAVEFORM: Schema = Schema {
-    name: "waveform",
-    version: jodel_rhythm::waveform::FORMAT as u32,
-    user_data: false,
-};
+pub const WAVEFORM: Schema = Schema::cache("waveform", jodel_rhythm::waveform::FORMAT as u32);
 
 /// Lyrics as found: their words, a line each, the source in a
 /// `[source:…]` tag, and when the source synced a line, a
 /// `[#:synced START END]` line after it (the scaffold the aligner holds
-/// the line near: `jodel_lyrics::scaffold`). Version 1 kept the times they
-/// came with as the lines' own; version 2 kept no times at all.
-pub const LYRICS_TEXT: Schema = Schema {
-    name: "lyrics",
-    version: 3,
-    user_data: false,
-};
+/// the line near: `jodel_lyrics::scaffold`), a blank line before a stanza's
+/// first line. Version 1 kept the times they came with as the lines' own;
+/// version 2 kept no times at all; version 3 no stanzas, and is still read as
+/// it is (its lines start none: [`Schema::reads_as_is_from`]).
+pub const LYRICS_TEXT: Schema = Schema::cache("lyrics", 4).reads_as_is_from(3);
 
 /// That no lyrics were found (or the track has no words), and when.
-pub const LYRICS_NONE: Schema = Schema {
-    name: "lyrics-none",
-    version: 1,
-    user_data: false,
-};
+pub const LYRICS_NONE: Schema = Schema::cache("lyrics-none", 1);
 
 /// Lyrics timed word by word by us: Enhanced LRC. Version 1 was held to
 /// the line times the text came with; version 2 kept no letters' times
 /// (`[#:letters ...]`); version 3's text was not checked against what is sung
-/// (`jodel_lyrics::prepare::fitting`), and version 4 kept no fit (`[fit:...]`).
-pub const LYRICS_TIMED: Schema = Schema {
-    name: "lyrics-timed",
-    version: 5,
-    user_data: false,
-};
+/// (`jodel_lyrics::prepare::fitting`), version 4 kept no fit (`[fit:...]`),
+/// and version 5 no stanzas (a blank line before a stanza's first line); it is
+/// still read as it is, its lines starting none ([`Schema::reads_as_is_from`]).
+pub const LYRICS_TIMED: Schema = Schema::cache("lyrics-timed", 6).reads_as_is_from(5);
 
 /// A song's lyrics as edited by hand ([`crate::work::lyrics::edits`]): its text
 /// and, word by word, the times set by hand and the marks.
-pub const LYRIC_EDITS: Schema = Schema {
-    name: "lyric-edits",
-    version: 1,
-    user_data: true,
-};
+pub const LYRIC_EDITS: Schema = Schema::user("lyric-edits", 1);
 
 /// A song's lyrics as edited, timed word by word by us with the words set
 /// by hand held (`crate::work::lyrics::edits`): the edits' stamp
 /// (`jodel_lyrics::Lyrics::edits_stamp`), then Enhanced LRC as
 /// [`LYRICS_TIMED`] has it.
-pub const LYRICS_EDITED: Schema = Schema {
-    name: "lyrics-edited",
-    version: 1,
-    user_data: false,
-};
+pub const LYRICS_EDITED: Schema = Schema::cache("lyrics-edited", 1);
 
 /// A song's beat grid fixed by hand ([`crate::store::grids`]): its beats and
 /// downbeats. Version 1 was kept beside the settings, named by its track's
 /// path and size, with a format line and the two on a key line in front
 /// (read past in the song's folder).
-pub const GRID: Schema = Schema {
-    name: "grid",
-    version: 2,
-    user_data: true,
-};
+pub const GRID: Schema = Schema::user("grid", 2);
 
 /// The best scores sung ([`crate::store::scores`]), a song each by its key.
 /// Version 1 kept one a level (there were three); versions 1 and 2 named
 /// the song by its path (taken over at the start, hashed through the songs:
 /// [`crate::store::rekey`]).
-pub const SCORES: Schema = Schema {
-    name: "scores",
-    version: 3,
-    user_data: true,
-};
+pub const SCORES: Schema = Schema::user("scores", 3);
 
 /// The original singer's phrases as the shine holds a singer to them
 /// ([`crate::work::shine`]): what they were measured for (a hash of the
@@ -191,36 +167,20 @@ pub const SCORES: Schema = Schema {
 /// what they hold is versioned apart, by
 /// [`crate::core::shine::reference::VERSION`] in the file. Version 1 had no
 /// line of what they were measured for (the file's name said it).
-pub const SHINE: Schema = Schema {
-    name: "shine",
-    version: 2,
-    user_data: false,
-};
+pub const SHINE: Schema = Schema::cache("shine", 2);
 
 /// A song's loudness as the karaoke plays it ([`crate::work::loudness`]): its
 /// integrated loudness, and what it was measured from (the stems and the
 /// voice's level, or the file).
-pub const LOUDNESS: Schema = Schema {
-    name: "loudness",
-    version: 1,
-    user_data: false,
-};
+pub const LOUDNESS: Schema = Schema::cache("loudness", 1);
 
 /// The singer's delays measured and nudged ([`crate::store::delays`]).
-pub const DELAYS: Schema = Schema {
-    name: "delays",
-    version: 2,
-    user_data: true,
-};
+pub const DELAYS: Schema = Schema::user("delays", 2);
 
 /// A game sound's patch as kept on the Synth tab ([`crate::store::patches`]):
 /// its theme and atom, its engine, then each parameter that applies by
 /// its name.
-pub const PATCH: Schema = Schema {
-    name: "patch",
-    version: 1,
-    user_data: true,
-};
+pub const PATCH: Schema = Schema::user("patch", 1);
 
 /// A song's story planned for the karaoke ([`crate::work::story`]): what
 /// made it and what it was asked (compared when it is read), then the
@@ -229,31 +189,19 @@ pub const PATCH: Schema = Schema {
 /// the planner before the two steps: a reading of the song, its cast and
 /// their looks, each scene's span, focal element, motifs, shot and cast,
 /// and (from version 2) a line for a context short of room.
-pub const STORY_PLAN: Schema = Schema {
-    name: "story-plan",
-    version: 9,
-    user_data: false,
-};
+pub const STORY_PLAN: Schema = Schema::cache("story-plan", 9);
 
 /// A song's story scenes as the story's drawing step leaves them: what
 /// made them (a hash of what they hold), then a line a scene, its span and
 /// its picture. Version 1 had neither; version 2 the song's look over them
 /// (described again: nothing drawn again).
-pub const STORY_SCENES: Schema = Schema {
-    name: "story-scenes",
-    version: 3,
-    user_data: false,
-};
+pub const STORY_SCENES: Schema = Schema::cache("story-scenes", 3);
 
 /// What is derived from a story scene's picture: what made it, the
 /// picture's hash, its split, heads and palette, then its nearness and (in
 /// layers) its layers' shares and plate as PNGs (binary, versioned by its
 /// own byte).
-pub const SCENE_PARTS: Schema = Schema {
-    name: "scene-parts",
-    version: 1,
-    user_data: false,
-};
+pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 1);
 
 /// Every schema.
 pub const ALL: [Schema; 18] = [
@@ -284,6 +232,40 @@ const MARK: &str = "jodeldiplom-cache";
 pub const PLAYER: &str = concat!("jodeldiplom ", env!("CARGO_PKG_VERSION"));
 
 impl Schema {
+    /// A cache's schema, `name`, in `version`: a file of another version
+    /// is made again.
+    pub const fn cache(name: &'static str, version: u32) -> Schema {
+        Schema {
+            name,
+            version,
+            reads_from: version,
+            user_data: false,
+        }
+    }
+
+    /// The schema of the user's own work, `name`, in `version`: its older
+    /// versions are read and taken over by its reader (through
+    /// [`Schema::open`]).
+    pub const fn user(name: &'static str, version: u32) -> Schema {
+        Schema {
+            user_data: true,
+            ..Schema::cache(name, version)
+        }
+    }
+
+    /// This schema reading its files from version `older` on as they are:
+    /// for a new version that only added what the older files read well
+    /// without (the lyrics' stanza breaks: the whole library is not
+    /// fetched and timed again for them). Pinned with its version in this
+    /// module's tests, so a bump has to decide on it again.
+    pub const fn reads_as_is_from(self, older: u32) -> Schema {
+        assert!(older < self.version);
+        Schema {
+            reads_from: older,
+            ..self
+        }
+    }
+
     /// The header of a file of this schema: `jodeldiplom-cache analysis 1
     /// by jodeldiplom 0.1.0`.
     pub fn header(&self) -> String {
@@ -313,10 +295,18 @@ impl Schema {
     }
 
     /// The rest of a file's `text` after its header, when it was written in
-    /// this player's version of the schema.
+    /// a version of the schema this player reads: its own, or one back to
+    /// [`Schema::reads_as_is_from`].
     pub fn body<'a>(&self, text: &'a str) -> Option<&'a str> {
         let (version, rest) = self.open(text)?;
-        (version == self.version).then_some(rest)
+        self.reads(version).then_some(rest)
+    }
+
+    /// Whether a file written in `version` is read: from
+    /// the oldest version it reads ([`Schema::reads_as_is_from`]) to this
+    /// player's own.
+    pub fn reads(&self, version: u32) -> bool {
+        (self.reads_from..=self.version).contains(&version)
     }
 }
 
@@ -336,7 +326,7 @@ pub fn frame(magic: &[u8; 4], schema: &Schema, parts: &[&[u8]]) -> Vec<u8> {
 /// The length of a [`frame`]d file's first part, from its first 9 bytes,
 /// when it is of `magic` and `schema`'s version.
 pub fn first_len(head: &[u8], magic: &[u8; 4], schema: &Schema) -> Option<usize> {
-    (head.len() >= 9 && &head[..4] == magic && u32::from(head[4]) == schema.version)
+    (head.len() >= 9 && &head[..4] == magic && schema.reads(u32::from(head[4])))
         .then(|| u32::from_le_bytes([head[5], head[6], head[7], head[8]]) as usize)
 }
 
@@ -376,21 +366,13 @@ mod tests {
     #[test]
     fn a_header_names_the_schema_its_version_and_the_player() {
         // A schema's first version, as the analysis's was.
-        let first = Schema {
-            name: "analysis",
-            version: 1,
-            user_data: false,
-        };
+        let first = Schema::cache("analysis", 1);
         let text = first.wrap("body\n");
         assert!(text.starts_with("jodeldiplom-cache analysis 1 by jodeldiplom "));
         assert_eq!(first.body(&text), Some("body\n"));
         // Another schema's, another version's: not read.
         assert_eq!(GRID.body(&text), None);
-        let later = Schema {
-            name: "analysis",
-            version: 2,
-            user_data: false,
-        };
+        let later = Schema::cache("analysis", 2);
         assert_eq!(later.body(&text), None);
         assert_eq!(later.open(&text), Some((1, "body\n")));
         // No header: a cache's is not read; the user's own is version 1,
@@ -403,6 +385,29 @@ mod tests {
         // Another player wrote it: read all the same.
         let other = "jodeldiplom-cache analysis 1 by jodeldiplom 9.9.9\nbody\n";
         assert_eq!(first.body(other), Some("body\n"));
+    }
+
+    /// Every schema reads its own version; only the lyrics' read an older
+    /// one too (from before the stanza breaks), and only back to it. Each
+    /// exception is pinned with the version it was made for: a bump fails
+    /// here until it is decided on again.
+    #[test]
+    fn older_versions_are_read_only_where_named() {
+        for s in ALL {
+            assert!(s.reads(s.version) && s.reads_from <= s.version, "{s:?}");
+            assert!(!s.reads(s.reads_from - 1), "{s:?}");
+            assert!(!s.reads(s.version + 1), "{s:?}");
+        }
+        let older: Vec<(&str, u32, u32)> = ALL
+            .iter()
+            .filter(|s| s.reads_from < s.version)
+            .map(|s| (s.name, s.reads_from, s.version))
+            .collect();
+        assert_eq!(older, [("lyrics", 3, 4), ("lyrics-timed", 5, 6)]);
+        let old = "jodeldiplom-cache lyrics 3 by jodeldiplom 0.1.0\nOne\n";
+        assert_eq!(LYRICS_TEXT.body(old), Some("One\n"));
+        let older = "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\nOne\n";
+        assert_eq!(LYRICS_TEXT.body(older), None);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! Lyrics as text: plain lines, LRC and Enhanced LRC.
 //!
-//! - **Plain text**: one line of lyrics a line; blank lines are dropped.
+//! - **Plain text**: one line of lyrics a line; a blank line (or several)
+//!   is no line, but the line after it starts a stanza ([`Line::stanza`]),
+//!   in LRC too, and is written back after one.
 //! - **LRC**: `[mm:ss.xx]` before a line gives its time; several such tags
 //!   repeat the line at each time. `[ar:...]`-style header tags are read
 //!   (`offset` shifts every time) or passed over.
@@ -64,9 +66,12 @@ pub fn parse(text: &str, source: Source) -> Lyrics {
         offset: 0.0,
     };
     let mut placed = Placed::default();
+    // A blank line since the last line placed: the next one starts a stanza.
+    let mut blank = false;
     for raw in text.lines() {
         let rest = raw.trim();
         if rest.is_empty() {
+            blank = true;
             continue;
         }
         let (times, rest) = line_times(rest);
@@ -76,8 +81,11 @@ pub fn parse(text: &str, source: Source) -> Lyrics {
                 continue;
             }
         }
-        if let Some(line) = marks::classify(words_of(rest), rest) {
-            placed.place(line, &times);
+        if let Some(mut line) = marks::classify(words_of(rest), rest) {
+            line.stanza = blank;
+            if placed.place(line, &times) {
+                blank = false;
+            }
         }
     }
     placed.into_lyrics(header)
@@ -150,12 +158,12 @@ impl Placed {
 
     /// Places `line`, read with `times`: once at each (its word times kept
     /// only when there is one), or after the line before when it has none
-    /// (an untimed line with no words, and no break, is dropped).
-    fn place(&mut self, line: Line, times: &[f64]) {
+    /// (an untimed line with no words, and no break, is dropped: false).
+    fn place(&mut self, line: Line, times: &[f64]) -> bool {
         let first = self.lines.len();
         if times.is_empty() {
             if line.words.is_empty() && !line.is_break {
-                return;
+                return false;
             }
             self.lines.push((self.last_time, line));
         } else {
@@ -174,16 +182,27 @@ impl Placed {
             self.last_time = times.iter().copied().fold(f64::MIN, f64::max);
         }
         self.last_made = first..self.lines.len();
+        true
     }
 
     /// The lyrics: the lines in time order, breaks in a row as one, the
-    /// `header`'s offset taken off every time.
+    /// `header`'s offset taken off every time; the first line starts no
+    /// stanza (there is none before it).
     fn into_lyrics(self, header: Header) -> Lyrics {
         let mut lines = self.lines;
         lines.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut lines: Vec<Line> = lines.into_iter().map(|(_, l)| l).collect();
-        // Breaks in a row are one, from the first.
-        lines.dedup_by(|later, kept| later.is_break && kept.is_break);
+        // Breaks in a row are one, from the first, a stanza if any was.
+        lines.dedup_by(|later, kept| {
+            let one = later.is_break && kept.is_break;
+            if one {
+                kept.stanza |= later.stanza;
+            }
+            one
+        });
+        if let Some(first) = lines.first_mut() {
+            first.stanza = false;
+        }
         let offset = header.offset;
         if offset != 0.0 {
             let shift = |t: &mut Option<f64>| {
@@ -339,11 +358,20 @@ pub fn format_time(t: f64) -> String {
 pub fn write(lyrics: &Lyrics) -> String {
     let mut s = String::from("[re:jodel-lyrics]\n");
     ours::write_header(&mut s, lyrics);
+    let mut first = true;
     for line in &lyrics.lines {
-        if let Some(t) = line.start() {
-            let _ = write!(s, "[{}]", format_time(t));
-        } else if line.words.is_empty() && !line.is_break {
+        let start = line.start();
+        if start.is_none() && line.words.is_empty() && !line.is_break {
             continue;
+        }
+        // A stanza's first line after a blank one, as the text had it; the
+        // first line written starts none.
+        if line.stanza && !first {
+            s.push('\n');
+        }
+        first = false;
+        if let Some(t) = start {
+            let _ = write!(s, "[{}]", format_time(t));
         }
         if line.is_break {
             let _ = writeln!(s, "{}", crate::BREAK);
@@ -572,6 +600,100 @@ mod tests {
         assert!(text.contains("<00:01.40> <00:02.00>world <00:02.50>again<00:03.10>"));
         assert!(text.contains("[#:confidence 95 88 20]"));
         assert!(text.contains("[#:letters 0,4,10,12,30,30 - -]"));
+        let back = parse(&text, Source::Unknown);
+        assert_eq!(back, lyrics);
+        assert_eq!(write(&back), text);
+    }
+
+    fn stanzas(lyrics: &Lyrics) -> Vec<bool> {
+        lyrics.lines.iter().map(|l| l.stanza).collect()
+    }
+
+    /// LRCLIB's blank lines between verses: the line after one (or a run
+    /// of them, a section's name between them too) starts a stanza, the
+    /// first line never; written back as a blank line and read the same.
+    #[test]
+    fn blank_lines_start_stanzas() {
+        let text = "\n[ar:Someone]\n\n[00:01.00]One\n[00:02.00]Two\n\n\n\
+                    [00:04.00]Three\n\n[Chorus]\n[00:06.00]Four\n[00:07.00]Five\n";
+        let lyrics = parse(text, Source::Lrclib);
+        assert_eq!(texts(&lyrics), ["One", "Two", "Three", "Four", "Five"]);
+        assert_eq!(stanzas(&lyrics), [false, false, true, true, false]);
+        let written = write(&lyrics);
+        assert!(written.contains("Two\n\n[00:04.00]Three\n\n[00:06.00]Four\n[00:07.00]Five"));
+        assert_eq!(parse(&written, Source::Unknown), lyrics);
+        // Plain text the same.
+        let plain = parse("One\nTwo\n\nThree\n", Source::Lrclib);
+        assert_eq!(stanzas(&plain), [false, false, true]);
+        assert_eq!(parse(&write(&plain), Source::Unknown), plain);
+    }
+
+    /// A text without blank lines has no stanzas, and is written as before.
+    #[test]
+    fn a_text_without_blank_lines_has_no_stanzas() {
+        let text = "[00:01.00]One\n[00:02.00]Two\n[00:03.00]\n[00:04.00]Three\n";
+        let lyrics = parse(text, Source::Lrclib);
+        assert!(lyrics.lines.iter().all(|l| !l.stanza));
+        assert!(!write(&lyrics).contains("\n\n"));
+    }
+
+    /// A stanza on the first line written (made by hand, or the lines
+    /// before it unwritten) puts no blank line under the header.
+    #[test]
+    fn the_first_line_written_starts_no_stanza() {
+        let mut lyrics = parse("One\nTwo\n", Source::Lrclib);
+        lyrics.lines[0].stanza = true;
+        lyrics.lines.insert(0, Line::default());
+        let written = write(&lyrics);
+        assert!(!written.contains("\n\n"), "{written}");
+        assert!(parse(&written, Source::Unknown)
+            .lines
+            .iter()
+            .all(|l| !l.stanza));
+    }
+
+    /// Timed word by word, with our comments after each line: the stanzas
+    /// are kept through a write and a read.
+    #[test]
+    fn timed_lyrics_keep_their_stanzas() {
+        let mut lyrics = Lyrics {
+            lines: vec![
+                Line {
+                    words: vec![timed("Hello", 1.0, 1.4, 0.9)],
+                    time: Some(1.0),
+                    ..Line::default()
+                },
+                Line {
+                    words: vec![timed("world", 3.0, 3.5, 0.8)],
+                    time: Some(3.0),
+                    stanza: true,
+                    ..Line::default()
+                },
+                Line {
+                    time: Some(5.0),
+                    is_break: true,
+                    stanza: true,
+                    ..Line::default()
+                },
+                Line {
+                    words: vec![timed("again", 6.0, 6.5, 0.7)],
+                    time: Some(6.0),
+                    ..Line::default()
+                },
+            ],
+            source: Source::Lrclib,
+            timing: Timing {
+                detail: Detail::Words,
+                by: Some(Maker::new("ctc:test", 1)),
+                fit: None,
+            },
+        };
+        lyrics.lines[0].words[0].letters = vec![0.0, 0.1, 0.2, 0.3, 0.35];
+        let text = write(&lyrics);
+        assert!(
+            text.contains("[#:confidence 90]\n[#:letters 0,10,20,30,35]\n\n[00:03.00]"),
+            "{text}"
+        );
         let back = parse(&text, Source::Unknown);
         assert_eq!(back, lyrics);
         assert_eq!(write(&back), text);

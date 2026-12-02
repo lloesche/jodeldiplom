@@ -31,6 +31,16 @@ Work agreed on but not started, roughly in the order it was raised.
   (`Theme::sounds`) and the Synth tab's patch files are read over them,
   but the built-in themes are Rust constants and the conductor's
   patterns (when a sound lands, the arpeggios) are code.
+- **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
+  2026-12-02 from the text's blank lines; nothing reads them yet), for
+  the story's scene cuts or the karaoke: the first reader must carry the
+  flag through the edits (`LYRIC_EDITS`, the user's own data: a version
+  bump that still reads version 1), decide what happens when a stanza's
+  first line is deleted in the lyrics editor (the next line starts it, or
+  the stanza joins the one before), and know that the found and timed
+  lyrics kept before the breaks (`lyrics` 3, `lyrics-timed` 5, read as
+  current) cannot tell "no stanzas" from "written before stanzas" until
+  the song's lyrics are fetched or timed again.
 
 ## Data folder
 

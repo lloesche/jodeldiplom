@@ -188,9 +188,10 @@ fn lyrics_files_are_pinned() {
     // As found: its words, and when the source synced its lines (no line
     // or word times of their own).
     let found = Lyrics::parse_text(
-        "[00:01.00]One line\n[00:03.50]Two\n[00:05.00]\nThree\n",
+        "[00:01.00]One line\n\n[00:03.50]Two\n[00:05.00]\nThree\n",
         Source::Lrclib,
     );
+    assert!(found.lines[1].stanza);
     store::store_text(&c.join("k"), &found).unwrap();
     let kept = pinned(&cache::LYRICS_TEXT, "lrc", &read("k/lyrics.lrc"));
     let lines = |l: &Lyrics| -> Vec<String> { l.lines.iter().map(|l| l.text()).collect() };
@@ -212,9 +213,11 @@ fn lyrics_files_are_pinned() {
     ));
     // Timed by us, with where the letters were heard.
     let mut timed = Lyrics::parse(
-        "[00:01.00]<00:01.00>One <00:01.40>line<00:02.00>\n",
+        "[00:01.00]<00:01.00>One <00:01.40>line<00:02.00>\n\n\
+         [00:03.00]<00:03.00>Two<00:03.50>\n",
         Source::Lrclib,
     );
+    assert!(timed.lines[1].stanza);
     timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 2));
     // When the source synced its lines is the text's, not kept with it.
     timed.lines[0].synced = found.lines[0].synced;
@@ -228,6 +231,42 @@ fn lyrics_files_are_pinned() {
     assert_eq!(back.to_lrc(), timed.to_lrc());
     assert_eq!(back.lines[0].words[1].letters.len(), 4);
     assert_eq!(back.lines[0].synced, None);
+    assert!(back.lines[1].stanza);
+}
+
+/// The lyrics' files from before the stanza breaks (text version 3, timed
+/// version 5) are read as they are, their lines starting no stanza: the
+/// text is current (not fetched again), the timing kept (not timed again).
+#[test]
+fn lyrics_files_from_before_the_stanzas_are_still_read() {
+    assert!(cache::LYRICS_TEXT.reads(3) && !cache::LYRICS_TEXT.reads(2));
+    assert!(cache::LYRICS_TIMED.reads(5) && !cache::LYRICS_TIMED.reads(4));
+    let dir = jodel_testkit::TempDir::new("lyrics-old");
+    let song = dir.path().join("s");
+    std::fs::create_dir_all(&song).unwrap();
+    let copy = |schema: &Schema, version, name: &str| {
+        let file = song.join(name);
+        std::fs::copy(sample(schema, version, "lrc"), &file).unwrap();
+        file
+    };
+    copy(&cache::LYRICS_TEXT, 3, "lyrics.lrc");
+    let text = match store::text(&song) {
+        Kept::Current(l) => l,
+        other => panic!("not read as it is: {other:?}"),
+    };
+    assert!(!text.lines.is_empty());
+    assert!(text.lines.iter().all(|l| !l.stanza));
+    let timed = copy(&cache::LYRICS_TIMED, 5, "lyrics.timed.lrc");
+    let back = store::timed(&song).expect("read as it is");
+    assert!(!back.lines.is_empty());
+    assert!(back.lines.iter().all(|l| !l.stanza));
+    assert!(timed.exists(), "kept, not deleted to be timed again");
+    // One older still is made again.
+    copy(&cache::LYRICS_TEXT, 2, "lyrics.lrc");
+    assert!(matches!(store::text(&song), Kept::Outdated));
+    copy(&cache::LYRICS_TIMED, 4, "lyrics.timed.lrc");
+    assert!(store::timed(&song).is_none());
+    assert!(!timed.exists());
 }
 
 /// A song's lyrics as edited by hand: a word moved, one not to be sung,

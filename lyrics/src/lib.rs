@@ -249,6 +249,16 @@ pub struct Line {
     /// empty timed line, a note (`♪`), `[Instrumental]`, `(Guitar solo)`
     /// and the like, all read as one, written as [`BREAK`].
     pub is_break: bool,
+    /// Whether a stanza starts with it: its text had a blank line before
+    /// it (LRCLIB's texts part their verses so), the first line never.
+    /// Kept and written back (a blank line before it, never before the
+    /// first line written); nothing else reads it yet. A line repeated by
+    /// several time tags carries it at each time; a block of lines
+    /// repeated where the text left it out (`repeats`) copies its lines'
+    /// flags, its first line's among them; the edits drop it
+    /// ([`Lyrics::edits`] keeps none, so lyrics edited by hand have no
+    /// stanzas).
+    pub stanza: bool,
 }
 
 /// How a break in the singing is written, and shown.
