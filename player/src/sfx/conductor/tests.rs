@@ -1024,11 +1024,11 @@ fn layers_at(moments: &[&str], tier: Tier) -> Vec<&'static str> {
 /// its phrase's chime is a choir.
 #[test]
 fn every_row_sounds_more_than_the_one_before() {
-    let streak = ["word", "stinger", "rung", "lost", "riser", "shimmer"];
+    let streak = STREAK_MOMENTS;
     let chime = ["chime", "phrase"];
     for w in Tier::ALL.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let (ra, rb) = (layers_at(&streak, a), layers_at(&streak, b));
+        let (ra, rb) = (layers_at(streak, a), layers_at(streak, b));
         assert!(
             rb.iter().any(|l| !ra.contains(l)),
             "{} {}",
@@ -1040,6 +1040,6 @@ fn every_row_sounds_more_than_the_one_before() {
         assert!(ca.iter().all(kept), "{} {}", a.name(), b.name());
         assert_ne!(ca, cb, "{} {}", a.name(), b.name());
     }
-    assert!(layers_at(&streak, Tier::TOP).contains(&"payout"));
+    assert!(layers_at(streak, Tier::TOP).contains(&"payout"));
     assert!(layers_at(&chime, Tier::TOP).contains(&"choir"));
 }

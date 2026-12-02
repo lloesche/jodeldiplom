@@ -285,8 +285,7 @@ fn catalogue() -> Vec<Sound> {
 /// The layers a tier's rung plays, by name: the named tracks playing at
 /// it of the moments of the streak.
 fn streak_layers(tier: Tier) -> Vec<&'static str> {
-    let moments = ["word", "stinger", "rung", "lost", "riser", "shimmer"];
-    layers(&moments, tier)
+    layers(conductor::STREAK_MOMENTS, tier)
 }
 
 /// The layers a tier's chime plays, by name.

@@ -4,6 +4,7 @@
 # over it from the second rung, a coin's clink from the third. With no
 # key the ladder is brightness, not pitch. Its tier is the rung the run
 # has reached (none: under the first).
+lands = "now"
 
 [[track]]
 kind = "notes"

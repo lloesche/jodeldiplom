@@ -21,9 +21,15 @@ fn built_in() -> Vec<(String, String)> {
 fn book_of(files: &[(&str, &str)]) -> Result<Book, String> {
     let mut all = built_in();
     for &(name, text) in files {
+        // Where it lands, unless the case is about that.
+        let text = if text.contains("lands") {
+            text.to_owned()
+        } else {
+            format!("lands = \"now\"\n{text}")
+        };
         match all.iter_mut().find(|(n, _)| n == name) {
-            Some(slot) => slot.1 = text.to_owned(),
-            None => all.push((name.to_owned(), text.to_owned())),
+            Some(slot) => slot.1 = text,
+            None => all.push((name.to_owned(), text)),
         }
     }
     Book::parse(all.iter().map(|(n, t)| (n.as_str(), t.as_str())))
@@ -150,6 +156,10 @@ fn what_a_file_may_not_say_is_refused() {
         (notes("notes = [{ step = 480, degree = 1 }, { degree = 1 }]\n"), "out of order"),
         (notes("notes = [{ degree = 5 }, { degree = 1 }]\n"), "out of order"),
         (notes("notes = [{ vel = 0.5 }]\n"), "drum"),
+        (notes("at_secs = -0.1\nnotes = [{ degree = 1 }]\n"), "at_secs"),
+        (notes("echo = { secs = 0.03, semitones = 1, vel = 2 }\nnotes = [{ degree = 1 }]\n"), "echo"),
+        (notes("time = \"secs\"\nnotes = [{ degree = 1, len = { bars = 1 } }]\n"), "len"),
+        ("lands = \"now\"\n[[track]]\nkind = \"clink\"\ninstruments = [\"CoinA\"]\ndegrees = [1]\nthick = 0.5\nwithin = -1\n".into(), "within"),
         (notes("drum = 60\nnotes = [{ degree = 1 }]\n"), "drum"),
         (notes("tiers = [\"Good\", \"Great\"]\ntier_level = { Good = 0.5 }\nnotes = [{ degree = 1 }]\n"), "tier_level"),
         (notes("tiers = [\"Good\"]\nnotes = [{ degree = 1, tiers = [\"Diva\"] }]\n"), "tiers"),
@@ -163,6 +173,9 @@ fn what_a_file_may_not_say_is_refused() {
         let e = book_of(&[("extra", &text)]).expect_err(&text);
         assert!(e.contains(says), "{text}: {e}");
     }
+    // Every file says where its moment lands.
+    let unsaid = Moment::read("x", "[[track]]\nkind = \"call\"\nsays = \"name\"\n");
+    assert!(unsaid.is_err_and(|e| e.contains("lands")));
 }
 /// A track's tiers, none first; all of them by default.
 #[test]

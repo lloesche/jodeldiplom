@@ -9,7 +9,8 @@
 //! once (at a tier both play at) and its notes in time order.
 
 use super::{
-    Degree, Follows, Keyless, KeylessWord, Len, Moment, Note, Notes, Scale, Tiers, Time, Track,
+    Degree, Echo, Follows, Keyless, KeylessWord, Len, Moment, Note, Notes, Scale, Tiers, Time,
+    Track,
 };
 use crate::tiers::Tier;
 
@@ -34,6 +35,15 @@ fn degree(d: Degree, scale: Scale) -> Result<()> {
             "degree: 1 to {} in its scale, low first",
             scale.top()
         ))
+    }
+}
+
+/// Whether an echo can sound: after its note, its velocity a share.
+fn echo(e: Option<Echo>) -> Result<()> {
+    match e {
+        Some(e) if e.secs < 0.0 => Err("echo: secs not below 0".into()),
+        Some(e) => unit(e.vel, "echo: vel"),
+        None => Ok(()),
     }
 }
 
@@ -80,6 +90,10 @@ impl Track {
                 keyless(&c.keyless, c.scale)?;
                 unit(c.level, "level")?;
                 unit(c.thick, "thick")?;
+                if c.within < 0.0 {
+                    return Err("within: not below 0".into());
+                }
+                echo(c.echo)?;
                 coins(&c.instruments, &c.degrees, c.scale)
             }
             Track::Shower(s) => {
@@ -143,6 +157,10 @@ impl Notes {
         register(self.register)?;
         keyless(&self.keyless, self.scale)?;
         unit(self.spread, "spread")?;
+        echo(self.echo)?;
+        if self.at_secs < 0.0 {
+            return Err("at_secs: not below 0".into());
+        }
         if self.size < 0.0 {
             return Err("size: not below 0".into());
         }
@@ -169,8 +187,8 @@ impl Notes {
             Time::Grid if n.secs != 0.0 || n.hold.is_some() => {
                 return Err("secs, hold: on a track timed by seconds (time = \"secs\")".into())
             }
-            Time::Secs if n.step != 0 || matches!(n.len, Some(Len::Ticks(_))) => {
-                return Err("step, len: on a track on the grid".into())
+            Time::Secs if n.step != 0 || n.len.is_some() => {
+                return Err("step, len: on a track on the grid (hold: by seconds)".into())
             }
             _ => {}
         }

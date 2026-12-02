@@ -1,6 +1,7 @@
 # The shimmer pad held while the streak is at a high rung: the tonic
 # and the fifth high up, held two bars from the word that last held
 # it on (each word holds it on). Its tier is the rung reached.
+lands = "now"
 
 [[track]]
 kind = "notes"

@@ -62,8 +62,8 @@ notes = [
 ]
 ```
 
-- **`lands`**: where the moment lands, by one of the conductor's rules
-  (which stay in code): at once on the event's frame; on the next beat;
+- **`lands`**: where the moment lands (every file says), by one of the
+  conductor's rules (which stay in code): at once on the event's frame; on the next beat;
   on a bar's first beat with room for a phrase's moment before the next
   sung line; or the payout's (a bar's first beat with room for its two
   bars, a bar counted at least two beats, its lead-in's beat clear of the

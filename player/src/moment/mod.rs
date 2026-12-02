@@ -130,6 +130,18 @@ impl Tiers {
     }
 }
 
+/// The tier named `name` as a file writes it (`none`: under the first);
+/// else what is wrong.
+pub fn tier_named(name: &str) -> Result<Option<Tier>, String> {
+    if name == "none" {
+        return Ok(None);
+    }
+    (Tier::ALL.into_iter().find(|t| t.name() == name).map(Some)).ok_or_else(|| {
+        let all: Vec<&str> = Tier::ALL.iter().map(|t| t.name()).collect();
+        format!("no tier {name:?} (none, {})", all.join(", "))
+    })
+}
+
 impl Serialize for Tiers {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let names: Vec<&str> = self.iter().map(|t| t.map_or("none", Tier::name)).collect();
@@ -142,22 +154,7 @@ impl<'de> Deserialize<'de> for Tiers {
         let names = Vec::<String>::deserialize(d)?;
         let mut tiers = Tiers::NONE;
         for name in names {
-            let tier = match name.as_str() {
-                "none" => None,
-                n => Some(
-                    Tier::ALL
-                        .into_iter()
-                        .find(|t| t.name() == n)
-                        .ok_or_else(|| {
-                            let all: Vec<&str> = Tier::ALL.iter().map(|t| t.name()).collect();
-                            serde::de::Error::custom(format!(
-                                "no tier {n:?} (none, {})",
-                                all.join(", ")
-                            ))
-                        })?,
-                ),
-            };
-            tiers = tiers.with(tier);
+            tiers = tiers.with(tier_named(&name).map_err(serde::de::Error::custom)?);
         }
         Ok(tiers)
     }
@@ -550,17 +547,7 @@ impl<'de> Deserialize<'de> for TierLevels {
         let map = std::collections::BTreeMap::<String, f64>::deserialize(d)?;
         let mut levels = [None; Tier::COUNT + 1];
         for (name, v) in map {
-            let tier = match name.as_str() {
-                "none" => None,
-                n => Some(
-                    Tier::ALL
-                        .into_iter()
-                        .find(|t| t.name() == n)
-                        .ok_or_else(|| {
-                            serde::de::Error::custom(format!("tier_level: no tier {n:?}"))
-                        })?,
-                ),
-            };
+            let tier = tier_named(&name).map_err(serde::de::Error::custom)?;
             levels[TierLevels::place(tier)] = Some(v);
         }
         Ok(TierLevels(levels))
@@ -839,8 +826,7 @@ pub struct Moment {
     /// Its name (its file's).
     #[serde(skip)]
     pub name: String,
-    /// Where it lands.
-    #[serde(default, skip_serializing_if = "is_default")]
+    /// Where it lands (every file says).
     pub lands: Lands,
     /// Ticks from where it lands it lasts at least.
     #[serde(default, skip_serializing_if = "is_default")]

@@ -1,6 +1,7 @@
 # Glitter after a word that reaches no new rung (at the top): a grain
 # on each of the grid's next sixteenths, by chance. Its tier is the
 # rung the run has reached.
+lands = "now"
 
 [[track]]
 kind = "trail"

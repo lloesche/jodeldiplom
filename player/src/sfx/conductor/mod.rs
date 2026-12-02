@@ -110,6 +110,12 @@ pub const MOMENTS: &[&str] = &[
     "payout", "tick", "gem", "found", "trail",
 ];
 
+/// The moments of the streak, by their names: what a rung reached switches
+/// on (the layers the Synth tab shows for it).
+pub const STREAK_MOMENTS: &[&str] = &[
+    "word", "trail", "stinger", "rung", "lost", "riser", "shimmer",
+];
+
 /// The synth's voices, and the notes that can wait in it.
 const VOICES: usize = 96;
 const CUES: usize = 1_024;
@@ -586,6 +592,7 @@ impl Conductor {
         }
     }
 }
+
 /// A synth's tempo as it was told last, kept by whoever plays on it (the
 /// one rule it is told by, however many planners play there: the game's
 /// conductor and the Synth tab's, [`crate::sfx::Sfx`]). A synth starts at
