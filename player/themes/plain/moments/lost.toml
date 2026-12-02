@@ -2,11 +2,12 @@
 # reels, the reels running down (ticks slowing, pips falling, a whirr
 # sinking, a muted "wah"), longer the higher it was; else two soft
 # notes falling.
-lands = "now"
 
 [[track]]
+kind = "notes"
 tiers = ["Good", "Great"]
 instrument = "Pip"
+time = "secs"
 scale = "pentatonic"
 register = 72
 notes = [
@@ -15,120 +16,142 @@ notes = [
 ]
 
 [[track]]
+kind = "notes"
 tiers = ["Good", "Great"]
+when = "keyless"
 instrument = "Tick"
+time = "secs"
+drum = 60
 notes = [
-  { keyless = 60, vel = 0.5 },
-  { secs = 0.09, keyless = 60, vel = 0.5 },
+  { vel = 0.5 },
+  { secs = 0.09, vel = 0.5 },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Awesome"]
 instrument = "Tick"
+time = "secs"
 scale = "pentatonic"
 register = 72
+drum = 60
 notes = [
-  { pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", degree = 8, vel = 0.4, pan = -0.15 },
-  { secs = 0.025, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.025, degree = 7, vel = 0.4, pan = 0.15 },
-  { secs = 0.0545, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.0545, degree = 6, vel = 0.4, pan = -0.15 },
-  { secs = 0.08931, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.08931, degree = 5, vel = 0.4, pan = 0.15 },
-  { secs = 0.1303858, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.1303858, degree = 4, vel = 0.4, pan = -0.15 },
-  { secs = 0.17885524399999997, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.17885524399999997, degree = 3, vel = 0.4, pan = 0.15 },
+  { vel = 0.6, pan = -0.15 },
+  { degree = 8, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.025, vel = 0.6, pan = 0.15 },
+  { secs = 0.025, degree = 7, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.0545, vel = 0.6, pan = -0.15 },
+  { secs = 0.0545, degree = 6, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.08931, vel = 0.6, pan = 0.15 },
+  { secs = 0.08931, degree = 5, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.1303858, vel = 0.6, pan = -0.15 },
+  { secs = 0.1303858, degree = 4, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.17885524399999997, vel = 0.6, pan = 0.15 },
+  { secs = 0.17885524399999997, degree = 3, vel = 0.4, pan = 0.15, instrument = "Pip" },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Amazing"]
 instrument = "Tick"
+time = "secs"
 scale = "pentatonic"
-register = 72
+drum = 60
 notes = [
-  { pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", degree = 8, vel = 0.4, pan = -0.15 },
-  { secs = 0.025, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.025, degree = 7, vel = 0.4, pan = 0.15 },
-  { secs = 0.0545, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.0545, degree = 6, vel = 0.4, pan = -0.15 },
-  { secs = 0.08931, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.08931, degree = 5, vel = 0.4, pan = 0.15 },
-  { secs = 0.1303858, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.1303858, degree = 4, vel = 0.4, pan = -0.15 },
-  { secs = 0.17885524399999997, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.17885524399999997, degree = 3, vel = 0.4, pan = 0.15 },
-  { secs = 0.23604918791999996, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.23604918791999996, degree = 2, vel = 0.4, pan = -0.15 },
-  { secs = 0.30353804174559995, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.30353804174559995, degree = 1, vel = 0.4, pan = 0.15 },
-  { secs = 0.3831748892598079, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.3831748892598079, degree = 0, vel = 0.4, pan = -0.15 },
+  { vel = 0.6, pan = -0.15 },
+  { degree = 13, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.025, vel = 0.6, pan = 0.15 },
+  { secs = 0.025, degree = 12, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.0545, vel = 0.6, pan = -0.15 },
+  { secs = 0.0545, degree = 11, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.08931, vel = 0.6, pan = 0.15 },
+  { secs = 0.08931, degree = 10, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.1303858, vel = 0.6, pan = -0.15 },
+  { secs = 0.1303858, degree = 9, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.17885524399999997, vel = 0.6, pan = 0.15 },
+  { secs = 0.17885524399999997, degree = 8, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.23604918791999996, vel = 0.6, pan = -0.15 },
+  { secs = 0.23604918791999996, degree = 7, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.30353804174559995, vel = 0.6, pan = 0.15 },
+  { secs = 0.30353804174559995, degree = 6, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.3831748892598079, vel = 0.6, pan = -0.15 },
+  { secs = 0.3831748892598079, degree = 5, vel = 0.4, pan = -0.15, instrument = "Pip" },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Diva"]
 instrument = "Tick"
+time = "secs"
 scale = "pentatonic"
-register = 72
+drum = 60
 notes = [
-  { pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", degree = 8, vel = 0.4, pan = -0.15 },
-  { secs = 0.025, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.025, degree = 7, vel = 0.4, pan = 0.15 },
-  { secs = 0.0545, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.0545, degree = 6, vel = 0.4, pan = -0.15 },
-  { secs = 0.08931, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.08931, degree = 5, vel = 0.4, pan = 0.15 },
-  { secs = 0.1303858, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.1303858, degree = 4, vel = 0.4, pan = -0.15 },
-  { secs = 0.17885524399999997, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.17885524399999997, degree = 3, vel = 0.4, pan = 0.15 },
-  { secs = 0.23604918791999996, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.23604918791999996, degree = 2, vel = 0.4, pan = -0.15 },
-  { secs = 0.30353804174559995, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.30353804174559995, degree = 1, vel = 0.4, pan = 0.15 },
-  { secs = 0.3831748892598079, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.3831748892598079, degree = 0, vel = 0.4, pan = -0.15 },
-  { secs = 0.4771463693265733, pitch = 60, vel = 0.6, pan = 0.15 },
-  { instrument = "Pip", secs = 0.4771463693265733, degree = -1, vel = 0.4, pan = 0.15 },
-  { secs = 0.5880327158053564, pitch = 60, vel = 0.6, pan = -0.15 },
-  { instrument = "Pip", secs = 0.5880327158053564, degree = -2, vel = 0.4, pan = -0.15 },
+  { vel = 0.6, pan = -0.15 },
+  { degree = 13, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.025, vel = 0.6, pan = 0.15 },
+  { secs = 0.025, degree = 12, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.0545, vel = 0.6, pan = -0.15 },
+  { secs = 0.0545, degree = 11, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.08931, vel = 0.6, pan = 0.15 },
+  { secs = 0.08931, degree = 10, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.1303858, vel = 0.6, pan = -0.15 },
+  { secs = 0.1303858, degree = 9, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.17885524399999997, vel = 0.6, pan = 0.15 },
+  { secs = 0.17885524399999997, degree = 8, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.23604918791999996, vel = 0.6, pan = -0.15 },
+  { secs = 0.23604918791999996, degree = 7, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.30353804174559995, vel = 0.6, pan = 0.15 },
+  { secs = 0.30353804174559995, degree = 6, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.3831748892598079, vel = 0.6, pan = -0.15 },
+  { secs = 0.3831748892598079, degree = 5, vel = 0.4, pan = -0.15, instrument = "Pip" },
+  { secs = 0.4771463693265733, vel = 0.6, pan = 0.15 },
+  { secs = 0.4771463693265733, degree = 4, vel = 0.4, pan = 0.15, instrument = "Pip" },
+  { secs = 0.5880327158053564, vel = 0.6, pan = -0.15 },
+  { secs = 0.5880327158053564, degree = 3, vel = 0.4, pan = -0.15, instrument = "Pip" },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Awesome"]
 instrument = "Whirr"
+time = "secs"
+drum = 84
 notes = [
-  { pitch = 84, vel = 0.8, hold = 0.27999999999999997 },
+  { vel = 0.8, hold = 0.27999999999999997 },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Amazing"]
 instrument = "Whirr"
+time = "secs"
+drum = 84
 notes = [
-  { pitch = 84, vel = 0.8, hold = 0.45499999999999996 },
+  { vel = 0.8, hold = 0.45499999999999996 },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Diva"]
 instrument = "Whirr"
+time = "secs"
+drum = 84
 notes = [
-  { pitch = 84, vel = 0.8, hold = 0.63 },
+  { vel = 0.8, hold = 0.63 },
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Awesome"]
 instrument = "Wah"
+time = "secs"
 scale = "pentatonic"
 register = 55
 notes = [
@@ -136,9 +159,11 @@ notes = [
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Amazing"]
 instrument = "Wah"
+time = "secs"
 scale = "pentatonic"
 register = 55
 notes = [
@@ -146,9 +171,11 @@ notes = [
 ]
 
 [[track]]
+kind = "notes"
 name = "reels"
 tiers = ["Diva"]
 instrument = "Wah"
+time = "secs"
 scale = "pentatonic"
 register = 55
 notes = [

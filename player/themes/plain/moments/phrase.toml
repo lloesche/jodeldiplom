@@ -7,7 +7,7 @@ kind = "moment"
 moment = "chime"
 
 [[track]]
-name = "call"
 kind = "moment"
+name = "call"
 tiers = ["Diva"]
 moment = "phrase-call"

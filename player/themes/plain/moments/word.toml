@@ -3,16 +3,17 @@
 # louder, with a body an octave under it, the bigger the word), a
 # glint over it, a coin's clink, glitter after it. Its tier is the
 # rung the run has reached (none: under the first).
-lands = "now"
 
 [[track]]
 kind = "ladder"
 instrument = "Pop"
 scale = "pentatonic"
 register = 72
+size = 0.2
+keyless = 96
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, vel = 0.8, size = 0.2, keyless = 96, keyless_vel = 1 },
+  { degree = 1, vel = 0.8 },
 ]
 
 [[track]]
@@ -20,110 +21,114 @@ kind = "ladder"
 instrument = "PopBody"
 scale = "pentatonic"
 register = 72
+size = 0.3
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, vel = 0.7, size = 0.3 },
-  { degree = 1, semitones = -12, vel = 0, size = 0.6 },
+  { degree = 1, vel = 0.7 },
+]
+
+[[track]]
+kind = "ladder"
+instrument = "PopBody"
+scale = "pentatonic"
+size = 0.6
+bright = [0.45, 0.1, 0.3]
+notes = [
+  { degree = 1, vel = 0 },
 ]
 
 [[track]]
 kind = "ladder"
 tiers = ["none"]
+when = "keyless"
 instrument = "Glint"
 register = 72
+keyless = 103
+keyless_vel = 0.3
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { keyless = 103, keyless_vel = 0.3 },
+  { degree = 1 },
 ]
 
 [[track]]
 kind = "ladder"
 tiers = ["Good"]
+when = "keyless"
 instrument = "Glint"
 register = 72
+keyless = 103
+keyless_vel = 0.4
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { keyless = 103, keyless_vel = 0.4 },
+  { degree = 1 },
 ]
 
 [[track]]
-name = "glint"
 kind = "ladder"
+name = "glint"
 tiers = ["Great"]
 instrument = "Glint"
 scale = "pentatonic"
-register = 72
+register = 84
+keyless = 103
+keyless_vel = 0.5
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, semitones = 12, vel = 0.5, keyless = 91, keyless_vel = 0.5 },
+  { degree = 1, vel = 0.5 },
 ]
 
 [[track]]
-name = "glint"
 kind = "ladder"
+name = "glint"
 tiers = ["Awesome"]
 instrument = "Glint"
 scale = "pentatonic"
-register = 72
+register = 84
+keyless = 103
+keyless_vel = 0.6
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, semitones = 12, vel = 0.6, keyless = 91, keyless_vel = 0.6 },
+  { degree = 1, vel = 0.6 },
 ]
 
 [[track]]
-name = "glint"
 kind = "ladder"
+name = "glint"
 tiers = ["Amazing"]
 instrument = "Glint"
 scale = "pentatonic"
-register = 72
+register = 84
+keyless = 103
+keyless_vel = 0.70000005
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, semitones = 12, vel = 0.70000005, keyless = 91, keyless_vel = 0.70000005 },
+  { degree = 1, vel = 0.70000005 },
 ]
 
 [[track]]
-name = "glint"
 kind = "ladder"
+name = "glint"
 tiers = ["Diva"]
 instrument = "Glint"
 scale = "pentatonic"
-register = 72
+register = 84
+keyless = 103
+keyless_vel = 0.8
 bright = [0.45, 0.1, 0.3]
 notes = [
-  { degree = 1, semitones = 12, vel = 0.8, keyless = 91, keyless_vel = 0.8 },
+  { degree = 1, vel = 0.8 },
 ]
 
 [[track]]
-name = "clinks"
 kind = "clink"
+name = "clinks"
 tiers = ["Awesome", "Amazing", "Diva"]
-instrument = "CoinA"
+instruments = ["CoinA", "CoinB", "CoinC"]
 scale = "pentatonic"
 register = 96
+degrees = [1, 3, 5, 2, 4, 6]
+keyless = [96, 103]
 level = 0.9
 thick = 0.45
 within = 0.2
-notes = [
-  { instrument = "CoinA", degree = 1, keyless = 96, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
-  { instrument = "CoinB", degree = 3, keyless = 103, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
-  { instrument = "CoinC", degree = 5, keyless = 96, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
-  { instrument = "CoinA", degree = 2, keyless = 103, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
-  { instrument = "CoinB", degree = 4, keyless = 96, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
-  { instrument = "CoinC", degree = 6, keyless = 103, echo = { secs = 0.03, semitones = 1, vel = 0.3 } },
-]
-
-[[track]]
-name = "glitter"
-kind = "trail"
-tiers = ["Diva"]
-instrument = "Glitter"
-scale = "pentatonic"
-register = 72
-tag = "streak"
-count = 2
-chance = 0.5
-degree = [11, 15]
-keyless = [108, 115]
-vel = 0.3
-spread = 0.8
+echo = { secs = 0.03, semitones = 1, vel = 0.3 }

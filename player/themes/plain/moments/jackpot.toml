@@ -4,52 +4,59 @@
 lands = "downbeat"
 
 [[track]]
+kind = "notes"
 instrument = "SlamKick"
+drum = 60
 notes = [
-  { pitch = 60 },
+  {  },
 ]
 
 [[track]]
+kind = "notes"
 instrument = "SlamClap"
+drum = 60
 notes = [
-  { pitch = 60 },
+  {  },
 ]
 
 [[track]]
+kind = "notes"
 instrument = "SlamCrash"
+drum = 60
 notes = [
-  { pitch = 60 },
+  {  },
 ]
 
 [[track]]
+kind = "notes"
 instrument = "Choir"
-register = 60
 notes = [
-  { degree = 1, vel = 0.75, pan = -0.4, len = 10 },
-  { degree = 3, vel = 0.75, pan = -0.13333333, len = 10 },
-  { degree = 5, vel = 0.75, pan = 0.13333336, len = 10 },
-  { degree = 8, vel = 0.75, pan = 0.4, len = 10 },
+  { degree = 1, vel = 0.75, pan = -0.4, len = 2400 },
+  { degree = 3, vel = 0.75, pan = -0.13333333, len = 2400 },
+  { degree = 5, vel = 0.75, pan = 0.13333336, len = 2400 },
+  { degree = 8, vel = 0.75, pan = 0.4, len = 2400 },
 ]
 
 [[track]]
+kind = "notes"
 instrument = "BrassSaw"
-register = 60
 notes = [
-  { degree = 1, vel = 0.6, pan = -0.4, len = 4 },
-  { degree = 3, vel = 0.6, pan = 0, len = 4 },
-  { degree = 5, vel = 0.6, pan = 0.4, len = 4 },
+  { degree = 1, vel = 0.6, pan = -0.4, len = 960 },
+  { degree = 3, vel = 0.6, len = 960 },
+  { degree = 5, vel = 0.6, pan = 0.4, len = 960 },
 ]
 
 [[track]]
+kind = "notes"
 instrument = "BrassPd"
-register = 60
 notes = [
-  { degree = 1, vel = 0.6, pan = -0.4, len = 4 },
-  { degree = 3, vel = 0.6, pan = 0, len = 4 },
-  { degree = 5, vel = 0.6, pan = 0.4, len = 4 },
+  { degree = 1, vel = 0.6, pan = -0.4, len = 960 },
+  { degree = 3, vel = 0.6, len = 960 },
+  { degree = 5, vel = 0.6, pan = 0.4, len = 960 },
 ]
 
 [[track]]
+kind = "notes"
 instrument = "Low"
 register = 36
 notes = [
@@ -57,52 +64,50 @@ notes = [
 ]
 
 [[track]]
+kind = "notes"
 instrument = "Chime"
-register = 60
-at = 1
+at = 240
+keyless = [108, 103]
 notes = [
-  { step = 0, degree = 15, keyless = 108, vel = 0.4, pan = -0.25 },
-  { step = 0.5, degree = 12, keyless = 103, vel = 0.352, pan = 0.25 },
-  { step = 1, degree = 15, keyless = 108, vel = 0.30976, pan = -0.25 },
-  { step = 1.5, degree = 12, keyless = 103, vel = 0.2725888, pan = 0.25 },
-  { step = 2, degree = 15, keyless = 108, vel = 0.23987813, pan = -0.25 },
-  { step = 2.5, degree = 12, keyless = 103, vel = 0.21109276, pan = 0.25 },
-  { step = 3, degree = 15, keyless = 108, vel = 0.18576163, pan = -0.25 },
-  { step = 3.5, degree = 12, keyless = 103, vel = 0.16347024, pan = 0.25 },
+  { degree = 15, vel = 0.4, pan = -0.25 },
+  { step = 120, degree = 12, vel = 0.352, pan = 0.25 },
+  { step = 240, degree = 15, vel = 0.30976, pan = -0.25 },
+  { step = 360, degree = 12, vel = 0.2725888, pan = 0.25 },
+  { step = 480, degree = 15, vel = 0.23987813, pan = -0.25 },
+  { step = 600, degree = 12, vel = 0.21109276, pan = 0.25 },
+  { step = 720, degree = 15, vel = 0.18576163, pan = -0.25 },
+  { step = 840, degree = 12, vel = 0.16347024, pan = 0.25 },
 ]
 
 [[track]]
 kind = "shower"
-instrument = "CoinA"
+instruments = ["CoinA", "CoinB", "CoinC"]
 scale = "pentatonic"
 register = 96
-at = 2
+degrees = [1, 3, 5, 2, 4, 6]
+keyless = [96, 103]
+at = 480
 per_beat = 4
 beats = 2
 vel = 0.6
 thin = 0.5
 jitter = 0.25
 spread = 0.7
-notes = [
-  { instrument = "CoinA", degree = 1, keyless = 96 },
-  { instrument = "CoinB", degree = 3, keyless = 103 },
-  { instrument = "CoinC", degree = 5, keyless = 96 },
-  { instrument = "CoinA", degree = 2, keyless = 103 },
-  { instrument = "CoinB", degree = 4, keyless = 96 },
-  { instrument = "CoinC", degree = 6, keyless = 103 },
-]
 
 [[track]]
+kind = "notes"
 instrument = "Glitter"
 scale = "pentatonic"
 register = 72
+keyless = [96, 103, 108, 115]
+spread = 0.7
 notes = [
-  { step = 4, degree = 6, keyless = 96, vel = 0.5, spread = 0.7 },
-  { step = 4.5, degree = 7, keyless = 103, vel = 0.5, spread = 0.7 },
-  { step = 5, degree = 8, keyless = 108, vel = 0.5, spread = 0.7 },
-  { step = 5.5, degree = 9, keyless = 115, vel = 0.5, spread = 0.7 },
-  { step = 6, degree = 10, keyless = 96, vel = 0.5, spread = 0.7 },
-  { step = 6.5, degree = 11, keyless = 103, vel = 0.5, spread = 0.7 },
-  { step = 7, degree = 12, keyless = 108, vel = 0.5, spread = 0.7 },
-  { step = 7.5, degree = 13, keyless = 115, vel = 0.5, spread = 0.7 },
+  { step = 960, degree = 6, vel = 0.5 },
+  { step = 1080, degree = 7, vel = 0.5 },
+  { step = 1200, degree = 8, vel = 0.5 },
+  { step = 1320, degree = 9, vel = 0.5 },
+  { step = 1440, degree = 10, vel = 0.5 },
+  { step = 1560, degree = 11, vel = 0.5 },
+  { step = 1680, degree = 12, vel = 0.5 },
+  { step = 1800, degree = 13, vel = 0.5 },
 ]

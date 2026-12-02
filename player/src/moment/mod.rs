@@ -1,47 +1,78 @@
 //! The game's moments as data (`docs/moments.md`): what the sound
-//! conductor plays at each event, a file a moment in the theme's
-//! `moments/` folder ([`Moment`]), read once into a [`Book`] ([`book`])
-//! and played by the conductor ([`crate::sfx::conductor`]). The one model
-//! of a moment: what its files are read into, what the conductor plays,
-//! what an editor shows.
+//! conductor plays at each event, a file a moment in a theme's
+//! `moments/` folder ([`Moment`]), read into a [`Book`] ([`book`]) and
+//! played by the conductor ([`crate::sfx::conductor`]). The one model of a
+//! moment: what its files are read into and written from (serde, derived
+//! here), what the conductor plays, what an editor shows.
 //!
 //! A moment says where it lands (by one of the conductor's rules:
-//! [`Lands`]) and its tracks ([`Track`]): each an instrument's part (an
-//! [`Atom`], by its name: a patch of the theme), at the tiers it plays at
-//! ([`Tiers`]), its notes on the song's grid in sixteenths ([`Note`]),
-//! pitched by a degree of the song's key over a register ([`Scale`]), or
-//! on a MIDI note whatever the key (a drum's, a noise's band). A few kinds
-//! of track are not a fixed grid ([`Kind`]): the pickup into the hit, the
-//! word's ladder, the clinks taken in turn, the glitter trailing a word, a
-//! coin shower, the payout's climb, the announcer's call, and another
-//! moment played inside this one.
+//! [`Lands`]) and its tracks ([`Track`]), a kind each with only its own
+//! keys. A track of notes ([`Notes`]) is an instrument's part (an
+//! [`Instrument`]: a patch of the theme), at the tiers it plays at
+//! ([`Tiers`]), its notes on the song's grid in ticks ([`TICKS`] a
+//! sixteenth: [`Note`]), each on a degree of the song's key in the track's
+//! [`Scale`] over its register, or on the track's drum (a MIDI note, a
+//! single row). The other kinds are not a fixed grid ([`Track`]): the
+//! pickup into the hit, the word's ladder, the clinks taken in turn, the
+//! glitter trailing a word, a coin shower, the payout's climb, the
+//! announcer's call, and another moment played inside this one.
 //!
-//! No two notes of a track on the same pitch overlap: a file where they
-//! do is refused ([`Book::parse`], what overlapping is: [`file`]).
+//! What a file may say is checked as it is read ([`Moment::check`]): no
+//! two notes of a track on one pitch at once, its notes in time order,
+//! every degree within its scale's rows, every velocity 0 to 1.
 //!
 //! A theme's moments are the files of its `moments/` folder, read through
 //! its layers ([`crate::themes`]): the built-in ones are Plain's
 //! (`player/themes/plain/moments/`), which every built-in theme is based
-//! on, so every theme plays them, on its own
-//! instruments (a theme is other patches of the same atoms).
+//! on, so every theme plays them, on its own instruments.
 
-pub mod file;
+mod check;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use std::sync::LazyLock;
 
-use jodel_synth::Tag;
+use serde::{Deserialize, Serialize};
 
-use crate::sfx::conductor::Atom;
+use crate::sfx::conductor::{tags, Atom};
 use crate::themes::Themes;
 use crate::tiers::Tier;
 
+/// Ticks a sixteenth: a note's step and length are counted in them (a
+/// thirty-second is 120, a beat 960).
+pub const TICKS: i32 = 240;
+
+/// The folder of a theme a moment is a file in (`moments/<name>.toml`).
+pub const FOLDER: &str = "moments";
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+fn middle_c() -> i32 {
+    60
+}
+
+fn is_middle_c(v: &i32) -> bool {
+    *v == 60
+}
+
 /// Where a moment lands, by the conductor's rules (the grid's:
 /// [`jodel_rhythm::grid::Grid::land`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Lands {
     /// At once, on the event's frame.
+    #[default]
     Now,
     /// On the next beat (a rung's, a chime's).
     Beat,
@@ -54,12 +85,18 @@ pub enum Lands {
 }
 
 /// The tiers a track plays at: none (under the first) and each of
-/// [`Tier::ALL`], a bit each.
+/// [`Tier::ALL`], a bit each; written as their names (`none`, `Good` …).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tiers(u16);
 
 // None's bit and a bit a tier.
 const _: () = assert!(Tier::COUNT < 16);
+
+impl Default for Tiers {
+    fn default() -> Tiers {
+        Tiers::ALL
+    }
+}
 
 impl Tiers {
     /// Every tier, and none.
@@ -86,88 +123,77 @@ impl Tiers {
     pub fn iter(self) -> impl Iterator<Item = Option<Tier>> {
         (std::iter::once(None).chain(Tier::ALL.map(Some))).filter(move |&t| self.has(t))
     }
-}
 
-/// A moment: where it lands, how long it lasts at least, and its tracks.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Moment {
-    /// Its name (its file's).
-    pub name: String,
-    /// Where it lands.
-    pub lands: Lands,
-    /// Sixteenths from where it lands it lasts at least.
-    pub length: f64,
-    /// Sixteenths it lasts after the last note of its tracks that
-    /// [`Part::lasts`] (or its length).
-    pub tail: f64,
-    /// Its tracks, played in their order.
-    pub tracks: Vec<Track>,
-}
-
-impl Moment {
-    /// It as its file has it (TOML: read back, the same moment).
-    pub fn to_toml(&self) -> String {
-        file::write(self)
-    }
-
-    /// Whether any of its tracks plays at `tier`.
-    pub fn plays_at(&self, tier: Option<Tier>) -> bool {
-        self.tracks.iter().any(|t| t.tiers.has(tier))
+    fn is_all(&self) -> bool {
+        *self == Tiers::ALL
     }
 }
 
-/// A track: its name (a layer a tier switches on, as the Synth tab shows
-/// it), the tiers it plays at, and what it plays.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Track {
-    /// Its name, if it is a layer.
-    pub name: Option<String>,
-    /// The tiers it plays at.
-    pub tiers: Tiers,
-    /// What it plays.
-    pub kind: Kind,
+impl Serialize for Tiers {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let names: Vec<&str> = self.iter().map(|t| t.map_or("none", Tier::name)).collect();
+        names.serialize(s)
+    }
 }
 
-/// What a track plays.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Kind {
-    /// Its notes on the grid.
-    Notes(Part),
-    /// A pickup into the moment's hit: its first note at once, the others
-    /// before the hit (negative steps) where there is room; none when the
-    /// hit is too near.
-    Pickup(Part),
-    /// A word's pop on the pitch ladder: its notes' degrees counted from
-    /// the ladder's step (1: the step itself), louder by the word's size;
-    /// with no key the ladder is brightness, not pitch.
-    Ladder(Ladder),
-    /// A coin's clink on each word, its notes taken in turn.
-    Clink(Clink),
-    /// Glitter trailing a word on the grid's next sixteenths, each grain by
-    /// chance (not on a word that reaches a new rung).
-    Trail(Trail),
-    /// Coins pouring, so many a beat.
-    Shower(Shower),
-    /// The payout's climb: bells up the chord in eighths, then quickening.
-    Climb(Climb),
-    /// The announcer calling out the moment's tier.
-    Call(Says),
-    /// Another moment played inside this one.
-    Moment(Sub),
+impl<'de> Deserialize<'de> for Tiers {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Tiers, D::Error> {
+        let names = Vec::<String>::deserialize(d)?;
+        let mut tiers = Tiers::NONE;
+        for name in names {
+            let tier = match name.as_str() {
+                "none" => None,
+                n => Some(
+                    Tier::ALL
+                        .into_iter()
+                        .find(|t| t.name() == n)
+                        .ok_or_else(|| {
+                            let all: Vec<&str> = Tier::ALL.iter().map(|t| t.name()).collect();
+                            serde::de::Error::custom(format!(
+                                "no tier {n:?} (none, {})",
+                                all.join(", ")
+                            ))
+                        })?,
+                ),
+            };
+            tiers = tiers.with(tier);
+        }
+        Ok(tiers)
+    }
+}
+
+/// An instrument: a patch of the theme, one of the conductor's atoms,
+/// written as its name (`Pop`, `BrassSaw` …).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Instrument(pub Atom);
+
+impl Serialize for Instrument {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.name().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Instrument {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Instrument, D::Error> {
+        let name = String::deserialize(d)?;
+        (Atom::named(&name).map(Instrument))
+            .ok_or_else(|| serde::de::Error::custom(format!("no instrument {name:?}")))
+    }
 }
 
 /// The scale a track's degrees count in, of the song's key (major, or
-/// natural minor), 1 its tonic, the ones under it 0, -1 and down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// natural minor), 1 its tonic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Scale {
     /// The key's own seven (1 the tonic, 3 the third, 5 the fifth, 8 the
     /// octave, 15 two octaves up): the chord tones (1, 3, 5, 8 …) are the
     /// tonic triad's in either mode.
+    #[default]
     Diatonic,
-    /// The key's pentatonic (1 the tonic, 6 the octave): what nothing in
-    /// the song clashes with. Its steps are diatonic degrees by the mode:
-    /// in major 1 2 3 5 6, in minor 1 3 4 5 7 (step 2 the third in major,
-    /// the fourth in minor), so one step is no one degree in both.
+    /// The key's pentatonic (1 the tonic, 6 the octave, 11 two octaves
+    /// up): what nothing in the song clashes with. Its steps are diatonic
+    /// degrees by the mode: in major 1 2 3 5 6, in minor 1 3 4 5 7.
     Pentatonic,
     /// The tonic triad's tones stacked (1 the tonic, 2 the third, 3 the
     /// fifth, 4 the octave: diatonic 1, 3, 5, 8): for notes that rise by
@@ -175,219 +201,508 @@ pub enum Scale {
     Chord,
 }
 
-/// Where a track starts from the moment's hit: whole bars, sixteenths
-/// and seconds, each counted in frames by itself (negative: before the
-/// hit, a lead-in).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct At {
-    /// Bars.
-    pub bars: f64,
-    /// Sixteenths.
-    pub steps: f64,
-    /// Seconds.
-    pub secs: f64,
+impl Scale {
+    /// Its degrees an octave.
+    pub fn octave(self) -> i32 {
+        match self {
+            Scale::Diatonic => 7,
+            Scale::Pentatonic => 5,
+            Scale::Chord => 3,
+        }
+    }
+
+    /// Its rows (an editor's): degrees 1 to this.
+    pub fn top(self) -> i32 {
+        match self {
+            Scale::Diatonic | Scale::Pentatonic => 15,
+            Scale::Chord => 8,
+        }
+    }
 }
 
-/// A track's notes and what they share.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Part {
-    /// The instrument its notes play (each may play another).
-    pub instrument: Atom,
-    /// Its level: its notes' velocities are taken by it.
-    pub level: f32,
-    /// Where it starts.
-    pub at: At,
-    /// The scale its degrees count in.
-    pub scale: Scale,
-    /// The lowest MIDI note the key's tonic is put at.
-    pub register: i32,
-    /// What its notes are called off and let go with.
-    pub tag: Tag,
-    /// Whether the moment lasts until its last note ([`Moment::tail`]).
-    pub lasts: bool,
-    /// Its notes, played in their order.
-    pub notes: Vec<Note>,
+/// [`Keyless`]'s words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeylessWord {
+    /// Nothing: the note is silent with no key.
+    None,
+    /// The chord tone's high note.
+    Chord,
 }
 
-/// A degree of the key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a track's notes play with no key known.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Keyless {
+    /// Nothing (`"none"`), or (`"chord"`) the high note of its chord tone
+    /// (96 103 108 115 in turn), an octave up for each its register is
+    /// over C4.
+    Word(KeylessWord),
+    /// This MIDI note.
+    Midi(f64),
+    /// These, a note each in turn (by its place in the track).
+    Cycle(Vec<f64>),
+}
+
+impl Keyless {
+    /// None: silent with no key.
+    pub const NONE: Keyless = Keyless::Word(KeylessWord::None);
+}
+
+impl Default for Keyless {
+    fn default() -> Keyless {
+        Keyless::NONE
+    }
+}
+
+/// When a track plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum When {
+    /// Always.
+    #[default]
+    Always,
+    /// Only with no key known (in place of what a key would pitch).
+    Keyless,
+}
+
+/// What a track's notes are timed by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Time {
+    /// The song's grid: steps and lengths in ticks.
+    #[default]
+    Grid,
+    /// Seconds (`secs`, `hold`): sounds that are not music (a register's
+    /// mechanism, the reels running down).
+    Secs,
+}
+
+/// What a track's notes are called off and let go with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TagName {
+    /// The payout: called off with the streak.
+    Payout,
+    /// The glitter over the top: called off with the streak.
+    Streak,
+    /// The riser: let go as its rung comes or the streak goes.
+    Riser,
+    /// The shimmer pad: let go with the streak.
+    Shimmer,
+}
+
+impl TagName {
+    /// Its tag on the synth.
+    pub fn tag(self) -> jodel_synth::Tag {
+        match self {
+            TagName::Payout => tags::PAYOUT,
+            TagName::Streak => tags::STREAK,
+            TagName::Riser => tags::RISER,
+            TagName::Shimmer => tags::SHIMMER,
+        }
+    }
+}
+
+/// A degree of the key, or a range to draw one from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
 pub enum Degree {
     /// This one (1 the tonic).
     Of(i32),
-    /// One drawn at random from `low` to `high` (both in).
-    Between(i32, i32),
+    /// One drawn at random from the first to the second (both in).
+    Between([i32; 2]),
 }
 
-/// What a note plays with no key known.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Keyless {
-    /// This MIDI note.
-    Midi(f32),
-    /// The high note for its chord tone, high over any song.
-    High,
-}
-
-/// A note.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Note {
-    /// Its instrument, if not the track's.
-    pub instrument: Option<Atom>,
-    /// Sixteenths from the track's start (negative: before it).
-    pub step: f64,
-    /// Seconds after that.
-    pub secs: f64,
-    /// Its degree of the key (none: not pitched by the key).
-    pub degree: Option<Degree>,
-    /// Its MIDI note whatever the key (a drum's, a noise's band).
-    pub pitch: Option<f32>,
-    /// Semitones added to its pitch.
-    pub semitones: f32,
-    /// What it plays with no key known (none: nothing).
-    pub keyless: Option<Keyless>,
-    /// Whether its degree rises with the moment's count (the count-up's,
-    /// a preparation's step).
-    pub rises: bool,
-    /// Its velocity, taken by the track's level (none: it is not played).
-    pub vel: f32,
-    /// How much louder a word's size makes it (a ladder's).
-    pub size: f32,
-    /// Its velocity with no key known (a ladder's: taken by its
-    /// brightness).
-    pub keyless_vel: f32,
-    /// Its pan, added to the event's.
-    pub pan: f32,
-    /// How wide a pan it is given at random (0: none).
-    pub spread: f32,
-    /// How long it is held (none: as its patch holds it).
-    pub len: Option<Len>,
-    /// Its mono patch's line (a voice each).
-    pub line: u8,
-    /// A bounce after it.
-    pub echo: Option<Echo>,
+impl Degree {
+    /// Its lowest and highest.
+    pub fn span(self) -> (i32, i32) {
+        match self {
+            Degree::Of(d) => (d, d),
+            Degree::Between([a, b]) => (a, b),
+        }
+    }
 }
 
 /// How long a note is held.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
 pub enum Len {
-    /// Sixteenths.
-    Steps(f64),
-    /// Bars.
-    Bars(f64),
-    /// Seconds.
-    Secs(f64),
+    /// Ticks.
+    Ticks(i32),
+    /// Bars (`{ bars = 2 }`).
+    Bars {
+        /// How many.
+        bars: f64,
+    },
 }
 
-/// A note's bounce: so many seconds after it, so many semitones over it,
-/// its velocity taken by this.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A bounce after each note: so many seconds after it, so many semitones
+/// over it, its velocity a share of the note's.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Echo {
     /// Seconds after.
     pub secs: f64,
     /// Semitones over.
-    pub semitones: f32,
+    pub semitones: f64,
     /// Its velocity's share.
-    pub vel: f32,
+    pub vel: f64,
 }
 
-/// A ladder: its notes, and with no key its brightness: `[from, step,
-/// size]`, the velocity taken by `(from + step × the ladder's step) × (1 +
-/// size × the word's size)`.
-#[derive(Clone, Debug, PartialEq)]
+/// From where a moment inside another is played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum From {
+    /// The event's frame (it lands by its own rule; its end is the
+    /// moment's).
+    #[default]
+    Now,
+    /// Where what was played before it ends (it does not move the end).
+    End,
+}
+
+/// A note of a [`Notes`] track.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    /// Ticks from the track's start (on the grid; negative: before it).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub step: i32,
+    /// Seconds from the track's start (timed by seconds).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub secs: f64,
+    /// Its degree in the track's scale (none: the track's drum).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degree: Option<Degree>,
+    /// Its velocity, 0 to 1 (0: not played).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub vel: f64,
+    /// Its pan, -1 to 1, added to the event's.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pan: f64,
+    /// Semitones added to its pitch: a hair (a bell detuned on its twin).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub detune: f64,
+    /// How long it is held (on the grid; none: as its patch holds it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub len: Option<Len>,
+    /// How long it is held, seconds (timed by seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<f64>,
+    /// Its mono patch's voice.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub line: u8,
+    /// Another instrument than the track's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<Instrument>,
+}
+
+/// A track of notes (also a pickup's): an instrument's part.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Notes {
+    /// Its name, if it is a layer a tier switches on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// When it plays.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub when: When,
+    /// Its instrument.
+    pub instrument: Instrument,
+    /// Its level, 0 to 1: its notes' velocities are taken by it.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub level: f64,
+    /// Bars from the hit it starts at.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub at_bars: i32,
+    /// Ticks from there (negative: a lead-in before the hit).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub at: i32,
+    /// Seconds from there.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub at_secs: f64,
+    /// What its notes are timed by.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub time: Time,
+    /// The scale its degrees count in.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scale: Scale,
+    /// The lowest MIDI note the key's tonic is put at.
+    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
+    pub register: i32,
+    /// Its drum: the MIDI note its notes without a degree play (a single
+    /// row, whatever the key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drum: Option<f64>,
+    /// What its notes play with no key known.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub keyless: Keyless,
+    /// Whether its degrees rise with the moment's count (the count-up's
+    /// tick, a preparation's step).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rises: bool,
+    /// A pan drawn at random within it for each note (0: their own).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub spread: f64,
+    /// A bounce after each note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub echo: Option<Echo>,
+    /// What its notes are called off and let go with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagName>,
+    /// Whether the moment lasts until its last note.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lasts: bool,
+    /// Its notes, in time order.
+    #[serde(default)]
+    pub notes: Vec<Note>,
+}
+
+/// A note of a [`Ladder`]: a degree counted from the ladder's step (1:
+/// the step itself) and its velocity.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LadderNote {
+    /// Its degree over the ladder's step.
+    pub degree: i32,
+    /// Its velocity with a key known, 0 to 1 (0: not played).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub vel: f64,
+}
+
+/// A word's pop on the pitch ladder: its notes' degrees counted from the
+/// ladder's step, each `size` louder by the word's size; with no key the
+/// ladder is brightness, not pitch: its notes on its keyless note at
+/// `keyless_vel × (a + b × the step) × (1 + c × size)`, `bright = [a, b,
+/// c]`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Ladder {
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at (the rung the run has reached).
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// When it plays.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub when: When,
+    /// Its instrument.
+    pub instrument: Instrument,
+    /// The scale the ladder climbs.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scale: Scale,
+    /// The lowest MIDI note the key's tonic is put at.
+    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
+    pub register: i32,
+    /// How much louder the word's size makes its notes.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub size: f64,
+    /// Its note with no key known.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub keyless: Keyless,
+    /// Its velocity with no key, before the brightness.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub keyless_vel: f64,
+    /// The brightness with no key.
+    pub bright: [f64; 3],
     /// Its notes.
-    pub part: Part,
-    /// Its brightness with no key.
-    pub bright: [f32; 3],
+    pub notes: Vec<LadderNote>,
 }
 
-/// A clink on each word, its notes taken in turn (at the part's level),
-/// softer (at `thick`) within `within` seconds of the last; none while a
-/// rung's stinger rings.
-#[derive(Clone, Debug, PartialEq)]
+/// A coin's clink on each word, at `level`, at `thick` within `within`
+/// seconds of the last; none while a rung's stinger rings. Its
+/// instruments, degrees and keyless notes are each taken in turn by the
+/// clink's count (`k`: the instrument `k mod` theirs, the degree `k mod`
+/// theirs, …).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Clink {
-    /// Its notes.
-    pub part: Part,
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// The instruments, in turn.
+    pub instruments: Vec<Instrument>,
+    /// The scale.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scale: Scale,
+    /// The lowest MIDI note the key's tonic is put at.
+    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
+    pub register: i32,
+    /// The degrees, in turn.
+    pub degrees: Vec<i32>,
+    /// The notes with no key known, in turn.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub keyless: Keyless,
+    /// Its level.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub level: f64,
     /// Its level when they come thick.
-    pub thick: f32,
+    pub thick: f64,
     /// Seconds within which they come thick.
     pub within: f64,
+    /// A bounce after each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub echo: Option<Echo>,
 }
 
-/// Glitter trailing a word: a grain on each of the grid's next `count`
-/// sixteenths, each by `chance`, on a degree drawn from `degree`, at a pan
-/// drawn within `spread`; with no key on `keyless`, a grain each in turn.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Trail {
-    /// Its instrument, register, tag (and level: its grains' velocity
-    /// `vel` taken by it).
-    pub part: Part,
-    /// The sixteenths.
-    pub count: u32,
-    /// The chance of each.
-    pub chance: f32,
-    /// The degrees drawn from.
-    pub degree: (i32, i32),
-    /// Their notes with no key.
-    pub keyless: Vec<f32>,
-    /// Their velocity.
-    pub vel: f32,
-    /// Their pans' width.
-    pub spread: f32,
-}
-
-/// How long a shower pours.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Pour {
-    /// Beats.
-    Beats(u32),
-    /// Bars.
-    Bars(u32),
-}
-
-/// Coins pouring: `per_beat` a beat for its length, from the part's start
-/// on the grid, each a note of the part's drawn at random, at a pan drawn
-/// within `spread`, at `vel` thinning by `thin` to the end, a share
-/// `jitter` of it drawn at random.
-#[derive(Clone, Debug, PartialEq)]
+/// Coins pouring from the track's start, `per_beat` a beat for `beats`
+/// (or `bars`), each coin drawn at random (its instrument, degree and
+/// keyless note taken by the number drawn, as a clink's by its count), at
+/// `vel` thinning by `thin` to the end, a share `jitter` of it drawn, its
+/// pan within `spread`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Shower {
-    /// Its notes (drawn from), register, start and tag.
-    pub part: Part,
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// The instruments drawn from.
+    pub instruments: Vec<Instrument>,
+    /// The scale.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scale: Scale,
+    /// The lowest MIDI note the key's tonic is put at.
+    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
+    pub register: i32,
+    /// The degrees drawn from.
+    pub degrees: Vec<i32>,
+    /// The notes with no key known.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub keyless: Keyless,
+    /// Bars from the hit it starts at.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub at_bars: i32,
+    /// Ticks from there.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub at: i32,
+    /// What its coins are called off with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagName>,
     /// Coins a beat.
     pub per_beat: u32,
-    /// How long.
-    pub pour: Pour,
+    /// Beats it pours (or bars: one of them).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub beats: u32,
+    /// Bars it pours.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bars: u32,
     /// Their velocity.
-    pub vel: f32,
+    pub vel: f64,
     /// How much softer the last is.
-    pub thin: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub thin: f64,
     /// The share of the velocity drawn at random.
-    pub jitter: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub jitter: f64,
     /// Their pans' width.
-    pub spread: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub spread: f64,
 }
 
-/// The payout's climb: bells up the chord from the tonic, one an eighth
-/// until two beats before the bar ends (two at least), then `sixteenths`
-/// in sixteenths, each `vel_step` louder and `pan_step` further across
-/// than the one before.
-#[derive(Clone, Debug, PartialEq)]
+/// Glitter trailing a word that reaches no new rung: a grain on each of
+/// the grid's next `count` sixteenths, each by `chance`, its degree drawn
+/// from `degree`, its pan within `spread`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trail {
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// Its instrument.
+    pub instrument: Instrument,
+    /// The scale.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scale: Scale,
+    /// The lowest MIDI note the key's tonic is put at.
+    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
+    pub register: i32,
+    /// What its grains are called off with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagName>,
+    /// The sixteenths.
+    pub count: u32,
+    /// The chance of a grain on each.
+    pub chance: f64,
+    /// The degrees drawn from (both in).
+    pub degree: [i32; 2],
+    /// Their notes with no key known, in turn.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub keyless: Keyless,
+    /// Their velocity.
+    pub vel: f64,
+    /// Their pans' width.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub spread: f64,
+}
+
+/// The payout's count: bells up the chord from the tonic (its scale must
+/// be the chord's, and its keyless notes too), one an eighth until two
+/// beats before the bar ends (two at least), then `sixteenths` in
+/// sixteenths, each `vel_step` louder and `pan_step` further across.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Climb {
-    /// Its instrument, register, tag.
-    pub part: Part,
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// Its instrument.
+    pub instrument: Instrument,
+    /// The scale: the chord.
+    pub scale: Scale,
+    /// The lowest MIDI note the key's tonic is put at.
+    #[serde(default = "middle_c", skip_serializing_if = "is_middle_c")]
+    pub register: i32,
+    /// Its notes with no key: the chord's high notes.
+    pub keyless: Keyless,
+    /// What its bells are called off with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagName>,
     /// The first's velocity.
-    pub vel: f32,
+    pub vel: f64,
     /// Louder a bell.
-    pub vel_step: f32,
+    pub vel_step: f64,
     /// The first's pan.
-    pub pan: f32,
+    pub pan: f64,
     /// Further a bell.
-    pub pan_step: f32,
+    pub pan_step: f64,
     /// The quick ones.
     pub sixteenths: u32,
 }
 
+/// The announcer calling the moment's tier out.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Call {
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// What it says.
+    pub says: Says,
+}
+
 /// What the announcer calls out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Says {
     /// The tier's name ("di-va!").
     Name,
@@ -395,28 +710,125 @@ pub enum Says {
     Times,
 }
 
-/// From where a moment inside another is played.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum From {
-    /// The event's frame (it lands by its own rule).
-    Now,
-    /// Where what was played before it ends (it does not move the end).
-    End,
-}
-
 /// A moment played inside another, at the same tier.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Sub {
-    /// Its name.
+    /// Its name, if it is a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The tiers it plays at.
+    #[serde(default, skip_serializing_if = "Tiers::is_all")]
+    pub tiers: Tiers,
+    /// The moment's name.
     pub moment: String,
-    /// Its place in the book.
-    pub index: usize,
     /// From where.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub from: From,
+    /// Its place in the book (found as it is read).
+    #[serde(skip)]
+    pub index: usize,
 }
 
-/// The folder of a theme a moment is a file in (`moments/<name>.toml`).
-pub const FOLDER: &str = "moments";
+/// A track: a kind each, with only its own keys (`kind = "notes"` …).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Track {
+    /// Its notes on the grid (or in seconds).
+    Notes(Notes),
+    /// A pickup into the hit: its first note at once, the others before
+    /// the hit (negative steps) where they come a quarter of a sixteenth
+    /// after the event at least; none when the hit is under 80 ms away.
+    Pickup(Notes),
+    /// A word's pop on the pitch ladder.
+    Ladder(Ladder),
+    /// A coin's clink on each word.
+    Clink(Clink),
+    /// Glitter trailing a word.
+    Trail(Trail),
+    /// Coins pouring.
+    Shower(Shower),
+    /// The payout's count.
+    Climb(Climb),
+    /// The announcer's call.
+    Call(Call),
+    /// Another moment.
+    Moment(Sub),
+}
+
+impl Track {
+    /// Its name, if it is a layer a tier switches on.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Track::Notes(t) | Track::Pickup(t) => t.name.as_deref(),
+            Track::Ladder(t) => t.name.as_deref(),
+            Track::Clink(t) => t.name.as_deref(),
+            Track::Trail(t) => t.name.as_deref(),
+            Track::Shower(t) => t.name.as_deref(),
+            Track::Climb(t) => t.name.as_deref(),
+            Track::Call(t) => t.name.as_deref(),
+            Track::Moment(t) => t.name.as_deref(),
+        }
+    }
+
+    /// The tiers it plays at.
+    pub fn tiers(&self) -> Tiers {
+        match self {
+            Track::Notes(t) | Track::Pickup(t) => t.tiers,
+            Track::Ladder(t) => t.tiers,
+            Track::Clink(t) => t.tiers,
+            Track::Trail(t) => t.tiers,
+            Track::Shower(t) => t.tiers,
+            Track::Climb(t) => t.tiers,
+            Track::Call(t) => t.tiers,
+            Track::Moment(t) => t.tiers,
+        }
+    }
+}
+
+/// A moment: where it lands, how long it lasts at least, and its tracks.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moment {
+    /// Its name (its file's).
+    #[serde(skip)]
+    pub name: String,
+    /// Where it lands.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lands: Lands,
+    /// Ticks from where it lands it lasts at least.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub length: i32,
+    /// Ticks it lasts after the last note of its tracks that last (or
+    /// its length).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tail: i32,
+    /// Its tracks, played in their order.
+    #[serde(default, rename = "track")]
+    pub tracks: Vec<Track>,
+}
+
+impl Moment {
+    /// The moment named `name` in `text` (TOML), checked.
+    pub fn read(name: &str, text: &str) -> Result<Moment, String> {
+        let mut m: Moment = toml::from_str(text).map_err(|e| e.to_string())?;
+        m.name = name.to_owned();
+        m.check()?;
+        Ok(m)
+    }
+
+    /// It as its file has it (read back, the same moment), its notes a
+    /// line each.
+    pub fn to_toml(&self) -> String {
+        let value = toml::Table::try_from(self).expect("a moment is always TOML");
+        write::document(&value, "track")
+    }
+
+    /// Whether any of its tracks plays at `tier`.
+    pub fn plays_at(&self, tier: Option<Tier>) -> bool {
+        self.tracks.iter().any(|t| t.tiers().has(tier))
+    }
+}
 
 /// A theme's moments, by name.
 #[derive(Debug, Default)]
@@ -431,11 +843,11 @@ impl Book {
     pub fn parse<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Book, String> {
         let mut moments = Vec::new();
         for (name, text) in files {
-            let m = file::read(name, text).map_err(|e| format!("{FOLDER}/{name}.toml: {e}"))?;
+            let m = Moment::read(name, text).map_err(|e| format!("{FOLDER}/{name}.toml: {e}"))?;
             moments.push(m);
         }
         let mut book = Book { moments };
-        book.link()?;
+        book.link().map_err(|(_, e)| e)?;
         Ok(book)
     }
 
@@ -451,7 +863,7 @@ impl Book {
             };
             for layer in themes.layers(theme, &format!("{FOLDER}/{file}")) {
                 let text = String::from_utf8_lossy(&layer.bytes);
-                match file::read(name, &text) {
+                match Moment::read(name, &text) {
                     Ok(m) => {
                         moments.push(m);
                         break;
@@ -464,26 +876,26 @@ impl Book {
             }
         }
         let mut book = Book { moments };
-        while let Err(e) = book.link() {
+        while let Err((bad, e)) = book.link() {
             crate::trace::note(format_args!("moments: {e}, left out"));
-            let bad = e.split(':').next().unwrap_or_default().to_owned();
-            book.moments
-                .retain(|m| format!("{FOLDER}/{}.toml", m.name) != bad);
+            book.moments.remove(bad);
         }
         book
     }
 
-    /// The moments inside others found by their names; none playing
-    /// itself, even through others. The error names the moment's file.
-    fn link(&mut self) -> Result<(), String> {
+    /// The moments inside others found by their names, none playing
+    /// itself (even through others); else the place of the first that
+    /// does not, and what is wrong.
+    fn link(&mut self) -> Result<(), (usize, String)> {
         let names: Vec<String> = self.moments.iter().map(|m| m.name.clone()).collect();
-        for m in &mut self.moments {
+        for (k, m) in self.moments.iter_mut().enumerate() {
             for t in &mut m.tracks {
-                if let Kind::Moment(sub) = &mut t.kind {
+                if let Track::Moment(sub) = t {
                     sub.index = (names.iter())
                         .position(|n| *n == sub.moment)
                         .ok_or_else(|| {
-                            format!("{FOLDER}/{}.toml: no moment {:?}", m.name, sub.moment)
+                            let e = format!("{FOLDER}/{}.toml: no moment {:?}", m.name, sub.moment);
+                            (k, e)
                         })?;
                 }
             }
@@ -493,10 +905,10 @@ impl Book {
             let mut next = vec![start];
             while let Some(k) = next.pop() {
                 for t in &self.moments[k].tracks {
-                    if let Kind::Moment(sub) = &t.kind {
+                    if let Track::Moment(sub) = t {
                         if sub.index == start {
                             let name = &self.moments[start].name;
-                            return Err(format!("{FOLDER}/{name}.toml: it plays itself"));
+                            return Err((start, format!("{FOLDER}/{name}.toml: it plays itself")));
                         }
                         if !seen.contains(&sub.index) {
                             seen.push(sub.index);
@@ -530,8 +942,8 @@ impl Book {
     pub fn layers_at(&self, moments: &[&str], tier: Option<Tier>) -> Vec<&str> {
         let mut names: Vec<&str> = Vec::new();
         for m in moments.iter().filter_map(|m| self.named(m)) {
-            for t in (m.tracks.iter()).filter(|t| t.tiers.has(tier)) {
-                if let Some(name) = t.name.as_deref().filter(|n| !names.contains(n)) {
+            for t in (m.tracks.iter()).filter(|t| t.tiers().has(tier)) {
+                if let Some(name) = t.name().filter(|n| !names.contains(n)) {
                     names.push(name);
                 }
             }

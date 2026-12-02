@@ -107,7 +107,7 @@ use tags::{PAYOUT, STREAK};
 /// event plays which: [`Conductor::event`]).
 pub const MOMENTS: &[&str] = &[
     "word", "rung", "stinger", "riser", "shimmer", "lost", "zap", "phrase", "chime", "jackpot",
-    "payout", "tick", "gem", "found",
+    "payout", "tick", "gem", "found", "trail",
 ];
 
 /// The synth's voices, and the notes that can wait in it.
@@ -471,7 +471,6 @@ impl Conductor {
             pan,
             size,
             ladder: ladder::degree(streak, &ladder::rungs()),
-            climbs,
             ..Cue::at(at, reached)
         };
         self.moment(out, "word", cue);
@@ -488,6 +487,8 @@ impl Conductor {
                     self.moment(out, "riser", Cue::at(at, next));
                     self.riser = true;
                 }
+                // Glitter after a word that reaches no new rung.
+                self.moment(out, "trail", cue);
             }
         }
         // Started on the rung's hit; each word after holds it on.

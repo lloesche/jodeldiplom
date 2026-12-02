@@ -1010,7 +1010,7 @@ fn every_theme_s_patches_are_in_the_synth_s_bank() {
 /// `tier`.
 fn layer(moment: &str, name: &str, tier: Option<Tier>) -> bool {
     let m = crate::moment::book(0).named(moment).expect(moment);
-    (m.tracks.iter()).any(|t| t.name.as_deref() == Some(name) && t.tiers.has(tier))
+    (m.tracks.iter()).any(|t| t.name() == Some(name) && t.tiers().has(tier))
 }
 
 /// The layers of Classic's `moments` playing at `tier`.

@@ -8,14 +8,14 @@ kind = "moment"
 moment = "stinger"
 
 [[track]]
-name = "call"
 kind = "call"
+name = "call"
 tiers = ["Diva"]
 says = "times"
 
 [[track]]
-name = "payout"
 kind = "moment"
+name = "payout"
 tiers = ["Diva"]
 moment = "payout"
 from = "end"

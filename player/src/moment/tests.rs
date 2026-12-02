@@ -78,75 +78,81 @@ fn a_file_that_does_not_read_is_the_one_beneath_it() {
 /// are not.
 #[test]
 fn notes_on_the_same_pitch_never_overlap() {
-    let file = |notes: &str| format!("[[track]]\ninstrument = \"Pluck\"\nnotes = [{notes}]\n");
-    let refused = |notes: &str| {
-        let text = file(notes);
+    let file = |head: &str, notes: &str| {
+        format!("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\n{head}notes = [{notes}]\n")
+    };
+    let refused = |head: &str, notes: &str| {
+        let text = file(head, notes);
         book_of(&[("extra", &text)]).expect_err(&text)
     };
-    let fine = |notes: &str| {
-        let text = file(notes);
+    let fine = |head: &str, notes: &str| {
+        let text = file(head, notes);
         book_of(&[("extra", &text)]).unwrap_or_else(|e| panic!("{e}: {text}"));
     };
-    let e = refused("{ degree = 3 }, { degree = 3 }");
+    let e = refused("", "{ degree = 3 }, { degree = 3 }");
     assert!(e.contains("extra.toml: track 1: notes 1 and 2"), "{e}");
-    refused("{ degree = 3, len = 4 }, { step = 2, degree = 3, len = 1 }");
-    refused("{ pitch = 60, secs = 0.1 }, { pitch = 60, secs = 0.1 }");
-    refused("{ degree = 1, instrument = \"Chime\" }, { degree = 1, instrument = \"Chime\" }");
-    fine("{ degree = 3, len = 2 }, { step = 2, degree = 3, len = 2 }");
-    fine("{ degree = 3 }, { degree = 5 }");
-    fine("{ degree = 3 }, { degree = 3, semitones = -12 }");
-    fine("{ degree = 1 }, { degree = 1, instrument = \"Chime\" }");
-    fine("{ degree = [1, 8] }, { degree = [1, 8] }");
+    refused(
+        "",
+        "{ degree = 3, len = 960 }, { step = 480, degree = 3, len = 240 }",
+    );
+    refused(
+        "time = \"secs\"\ndrum = 60\n",
+        "{ secs = 0.1 }, { secs = 0.1 }",
+    );
+    refused(
+        "",
+        "{ degree = 1, instrument = \"Chime\" }, { degree = 1, instrument = \"Chime\" }",
+    );
+    fine(
+        "",
+        "{ degree = 3, len = 480 }, { step = 480, degree = 3, len = 480 }",
+    );
+    fine("", "{ degree = 3 }, { degree = 5 }");
+    fine("", "{ degree = 3 }, { degree = 3, detune = 0.07 }");
+    fine("", "{ degree = 1 }, { degree = 1, instrument = \"Chime\" }");
+    fine("", "{ degree = [1, 8] }, { degree = [1, 8] }");
 }
 
-/// What a file may not say is refused, naming where: a key no track has,
-/// a key of another kind of track, an instrument there is none of, a
-/// tier there is none of, a "high" keyless note outside the chord scale,
-/// a moment inside another that is not there, or one playing itself, a
-/// velocity over 1, notes out of time order.
+/// What a file may not say is refused, naming where: a key no track (or
+/// no such kind of track) has, an instrument there is none of, a tier
+/// there is none of, a degree outside its scale's rows, a note timed
+/// otherwise than its track, a "chord" keyless note outside the chord
+/// scale, a moment inside another that is not there or one playing
+/// itself, a velocity over 1, notes out of time order, a note without a
+/// degree on a track without a drum, a climb off the chord.
 #[test]
 fn what_a_file_may_not_say_is_refused() {
+    let notes = |more: &str| format!("[[track]]\nkind = \"notes\"\ninstrument = \"Pop\"\n{more}");
     let cases = [
-        ("[[track]]\ninstrument = \"Pop\"\nloud = 1\n", "loud"),
-        ("[[track]]\ninstrument = \"Pop\"\nsays = \"name\"\n", "says"),
-        ("[[track]]\ninstrument = \"Kazoo\"\n", "Kazoo"),
+        (notes("loud = 1\n"), "loud"),
+        (notes("says = \"name\"\n"), "says"),
+        ("[[track]]\nkind = \"notes\"\ninstrument = \"Kazoo\"\n".into(), "Kazoo"),
+        (notes("tiers = [\"Fabulous\"]\n"), "Fabulous"),
+        (notes("notes = [{ degree = 16 }]\n"), "degree"),
+        (notes("notes = [{ degree = 0 }]\n"), "degree"),
+        (notes("scale = \"chord\"\nnotes = [{ degree = 9 }]\n"), "degree"),
+        (notes("notes = [{ degree = 1, secs = 0.1 }]\n"), "secs"),
+        (notes("time = \"secs\"\nnotes = [{ degree = 1, step = 240 }]\n"), "step"),
+        (notes("keyless = \"chord\"\nnotes = [{ degree = 1 }]\n"), "chord"),
+        ("[[track]]\nkind = \"moment\"\nmoment = \"nowhere\"\n".into(), "nowhere"),
+        ("[[track]]\nkind = \"moment\"\nmoment = \"extra\"\n".into(), "plays itself"),
+        ("lands = \"soon\"\n".into(), "lands"),
+        ("[[track]]\nkind = \"notes\"\nnotes = [{ degree = 1 }]\n".into(), "instrument"),
+        ("[[track]]\ninstrument = \"Pop\"\n".into(), "kind"),
+        (notes("drum = 60\nnotes = [{ vel = 1.5 }]\n"), "vel"),
+        (notes("notes = [{ step = 480, degree = 1 }, { degree = 1 }]\n"), "out of order"),
+        (notes("notes = [{ degree = 5 }, { degree = 1 }]\n"), "out of order"),
+        (notes("notes = [{ vel = 0.5 }]\n"), "drum"),
         (
-            "[[track]]\ninstrument = \"Pop\"\ntiers = [\"Fabulous\"]\n",
-            "Fabulous",
-        ),
-        (
-            "[[track]]\ninstrument = \"Pop\"\nnotes = [{ degree = 1, keyless = \"high\" }]\n",
+            "[[track]]\nkind = \"climb\"\ninstrument = \"Chime\"\nscale = \"diatonic\"\nkeyless = \"chord\"\nvel = 0.5\nvel_step = 0\npan = 0\npan_step = 0\nsixteenths = 4\n".into(),
             "chord",
-        ),
-        (
-            "[[track]]\nkind = \"moment\"\nmoment = \"nowhere\"\n",
-            "nowhere",
-        ),
-        (
-            "[[track]]\nkind = \"moment\"\nmoment = \"extra\"\n",
-            "plays itself",
-        ),
-        ("lands = \"soon\"\n", "lands"),
-        ("[[track]]\nnotes = [{ degree = 1 }]\n", "instrument"),
-        (
-            "[[track]]\ninstrument = \"Pop\"\nnotes = [{ vel = 1.5, pitch = 60 }]\n",
-            "vel",
-        ),
-        (
-            "[[track]]\ninstrument = \"Pop\"\nnotes = [{ step = 2, degree = 1 }, { degree = 1 }]\n",
-            "out of order",
-        ),
-        (
-            "[[track]]\ninstrument = \"Pop\"\nnotes = [{ degree = 5 }, { degree = 1 }]\n",
-            "out of order",
         ),
     ];
     for (text, says) in cases {
-        let e = book_of(&[("extra", text)]).expect_err(text);
+        let e = book_of(&[("extra", &text)]).expect_err(&text);
         assert!(e.contains(says), "{text}: {e}");
     }
 }
-
 /// A track's tiers, none first; all of them by default.
 #[test]
 fn a_track_s_tiers_are_the_tier_table_s() {
