@@ -171,6 +171,14 @@ impl Notes {
         }
         // A chord tone's high note: each note on a chord tone (a diatonic
         // track's 1, 3, 5, 8 …).
+        if self.keyless == Keyless::Word(KeylessWord::Chord)
+            && self.scale == Scale::Diatonic
+            && self.follows != Follows::None
+        {
+            // Shifted by the ladder or the count, a chord tone is one no
+            // more: silent with no key.
+            return Err("keyless = \"chord\" on a diatonic track: not with follows".into());
+        }
         if self.keyless == Keyless::Word(KeylessWord::Chord) && self.scale == Scale::Diatonic {
             for (k, n) in self.notes.iter().enumerate() {
                 if !matches!(n.degree, Some(Degree::Of(d)) if matches!((d - 1).rem_euclid(7), 0 | 2 | 4))

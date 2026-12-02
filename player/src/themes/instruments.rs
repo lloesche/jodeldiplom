@@ -49,18 +49,29 @@ use crate::theme::Theme;
 use crate::work::outbox::Outbox;
 
 /// The layers of the layered instrument `name` in `theme`'s layers: its
-/// file `instruments/<name>.layers` (the first there is), a patch's name a
-/// line, `#` a remark (`Brass`: its saw and its phase distortion, every
-/// note struck on both); none if there is no such file, or it names a
-/// patch there is none of.
+/// file `instruments/<name>.layers`, a patch's name a line, `#` a remark
+/// (`Brass`: its saw and its phase distortion, every note struck on both).
+/// The first of its layers that names patches there are, and at least one,
+/// is taken; one that does not is noted in the trace and the one beneath
+/// it read (a broken file of the user's silences nothing). None if no
+/// layer has one that does.
 pub fn layered(themes: &Themes, theme: &str, name: &str) -> Option<Vec<Atom>> {
     let path = format!("{INSTRUMENTS}/{name}.layers");
-    let layer = themes.layers(theme, &path).into_iter().next()?;
-    let text = String::from_utf8_lossy(&layer.bytes);
-    (text.lines().map(str::trim))
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(Atom::named)
-        .collect()
+    themes.layers(theme, &path).into_iter().find_map(|layer| {
+        let text = String::from_utf8_lossy(&layer.bytes);
+        let atoms: Option<Vec<Atom>> = (text.lines().map(str::trim))
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(Atom::named)
+            .collect();
+        let atoms = atoms.filter(|a| !a.is_empty());
+        if atoms.is_none() {
+            crate::trace::note(format_args!(
+                "themes: {}/{path} names no patch, or one there is none of; the one beneath it is taken",
+                layer.theme
+            ));
+        }
+        atoms
+    })
 }
 
 /// The path of `atom`'s instrument in a theme.

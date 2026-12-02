@@ -131,7 +131,7 @@ impl Book {
     pub fn layers_at(&self, moments: &[&str], tier: Option<Tier>) -> Vec<&str> {
         let mut names: Vec<&str> = Vec::new();
         for m in moments.iter().filter_map(|m| self.named(m)) {
-            for t in (m.tracks.iter()).filter(|t| t.tiers().has(tier)) {
+            for t in (m.tracks().iter()).filter(|t| t.tiers().has(tier)) {
                 if let Some(name) = t.name().filter(|n| !names.contains(n)) {
                     names.push(name);
                 }

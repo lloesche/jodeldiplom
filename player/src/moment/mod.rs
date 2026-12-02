@@ -865,7 +865,7 @@ impl Track {
     /// The same, to find their patches.
     fn instruments_mut(&mut self) -> &mut [Instrument] {
         match self {
-            Track::Notes(t) => std::slice::from_mut(&mut t.as_mut().instrument),
+            Track::Notes(t) => std::slice::from_mut(&mut t.instrument),
             Track::Clink(t) => &mut t.instruments,
             Track::Trail(t) => std::slice::from_mut(&mut t.instrument),
             Track::Shower(t) => &mut t.instruments,
@@ -910,22 +910,22 @@ pub struct Moment {
     /// its length).
     #[serde(default, skip_serializing_if = "is_default")]
     pub tail: i32,
-    /// Its tracks, played in their order.
+    /// Its tracks, played in their order ([`Moment::tracks`]; changed
+    /// through [`Moment::edit_tracks`], which keeps their keys).
     #[serde(default, rename = "track")]
-    pub tracks: Vec<Track>,
-    /// What its notes' variations are keyed by (found as it is read).
+    tracks: Vec<Track>,
+    /// Its tracks' keys, kept with them ([`Moment::keys`]).
     #[serde(skip)]
-    pub keys: Keys,
+    keys: Keys,
 }
 
-/// What a moment's notes' variations are keyed by: its name, and each of
-/// its tracks by its kind, its name and its instrument (and, of tracks
-/// alike in those, its place among them). A track added, taken out or moved
-/// leaves every other's as it was; a note's own is its place in its track.
+/// What a moment's tracks' notes' variations are keyed by (with its name's
+/// hash, [`Moment::key`]): each track by its kind, its name and its
+/// instrument (and, of tracks alike in those, its place among them). A
+/// track added, taken out or moved leaves every other's as it was; a note's
+/// own is its place in its track.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keys {
-    /// The moment's.
-    pub moment: u64,
     /// Each track's, in their order.
     pub tracks: Vec<u64>,
 }
@@ -942,10 +942,10 @@ pub(crate) fn hash(parts: &[&str]) -> u64 {
 }
 
 impl Keys {
-    /// `m`'s.
-    fn of(m: &Moment) -> Keys {
+    /// The keys of `tracks`.
+    fn of(tracks: &[Track]) -> Keys {
         let mut seen: Vec<u64> = Vec::new();
-        let tracks = (m.tracks.iter())
+        let tracks = (tracks.iter())
             .map(|t| {
                 let names: Vec<&str> = t.instruments().iter().map(|i| i.name.as_str()).collect();
                 let alike = hash(&[t.kind(), t.name().unwrap_or(""), &names.join("+")]);
@@ -954,21 +954,47 @@ impl Keys {
                 hash(&[&alike.to_string(), &before.to_string()])
             })
             .collect();
-        Keys {
-            moment: hash(&[&m.name]),
-            tracks,
-        }
+        Keys { tracks }
     }
 }
 
 impl Moment {
-    /// The moment named `name` in `text` (TOML), checked.
+    /// The moment named `name` in `text` (TOML), checked. Its layered
+    /// instruments are not found yet (none of their notes sound): what
+    /// reads it into a book finds them ([`Moment::find_instruments`], as
+    /// [`Book`] does).
     pub fn read(name: &str, text: &str) -> Result<Moment, String> {
         let mut m: Moment = toml::from_str(text).map_err(|e| e.to_string())?;
         m.name = name.to_owned();
         m.check()?;
-        m.keys = Keys::of(&m);
+        m.keys = Keys::of(&m.tracks);
         Ok(m)
+    }
+
+    /// Its tracks, in their order.
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    /// Its tracks' keys (one a track, in their order).
+    pub fn keys(&self) -> &Keys {
+        &self.keys
+    }
+
+    /// Its name's key: what its notes' variations are keyed by with its
+    /// tracks'.
+    pub fn key(&self) -> u64 {
+        hash(&[&self.name])
+    }
+
+    /// Its tracks changed by `edit` (an editor's: one added, taken out,
+    /// moved, its notes changed), their keys kept with them; what `edit`
+    /// says. What it makes of them is checked by [`Moment::check`], and a
+    /// layered instrument added is found by [`Moment::find_instruments`].
+    pub fn edit_tracks<R>(&mut self, edit: impl FnOnce(&mut Vec<Track>) -> R) -> R {
+        let r = edit(&mut self.tracks);
+        self.keys = Keys::of(&self.tracks);
+        r
     }
 
     /// It as its file has it (read back, the same moment), its notes a

@@ -1,9 +1,9 @@
 # A word's bubble popped: the pop on the pitch ladder (a step up the
 # song's pentatonic for each word in a row, the tonic on each rung;
 # louder, with a body an octave under it, the bigger the word), a glint
-# over it from the second rung, a coin's clink from the third. With no
-# key the ladder is brightness, not pitch. Its tier is the rung the run
-# has reached (none: under the first).
+# over it from the second rung (with no key, from the first), a coin's
+# clink from the third. With no key the ladder is brightness, not pitch.
+# Its tier is the rung the run has reached (none: under the first).
 lands = "now"
 
 [[track]]
@@ -38,6 +38,22 @@ instrument = "PopBody"
 scale = "pentatonic"
 follows = "ladder"
 size_level = [0, 0.6]
+notes = [
+  { degree = 1 },
+]
+
+# With no key, a soft glint under the second rung too.
+[[track]]
+kind = "notes"
+tiers = ["none", "Good"]
+when = "keyless"
+instrument = "Glint"
+tier_level = { none = 0.3, Good = 0.4 }
+scale = "pentatonic"
+register = 84
+keyless = 103
+follows = "ladder"
+bright = [0.45, 0.1, 0.3]
 notes = [
   { degree = 1 },
 ]

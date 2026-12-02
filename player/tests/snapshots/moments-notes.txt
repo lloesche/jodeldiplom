@@ -1,57 +1,57 @@
 # Notes each piece sends the synth (tests/moments.rs, MOMENTS_DUMP), at 48 kHz on
 # the steady 120 clock, in A minor and with no key: as written in code (and
-# the same in the data's first form), after the first re-pin, after the
-# second. A reference for fixing forward; the digests are moments.txt's.
+# the same in the data's first form), after the first re-pin, the second and
+# the third. A reference for fixing forward; the digests are moments.txt's.
 #
-# piece                    a minor: code re-pin re-pin2   no key: code re-pin re-pin2
-best-Amazing                        41     41      41             26     26      26
-best-Awesome                        33     33      33             25     25      25
-best-Diva                           50     50      50             34     34      34
-best-Good                            5      5       5              0      0       0
-best-Great                           8      8       8              1      1       1
-call-Name(Tier(0))                   4      4       4              0      0       0
-call-Name(Tier(1))                   5      5       5              0      0       0
-call-Name(Tier(2))                   5      5       5              0      0       0
-call-Name(Tier(3))                   9      9       9              0      0       0
-call-Name(Tier(4))                   6      6       6              0      0       0
-call-Times(Tier(0))                  9      9       9              0      0       0
-call-Times(Tier(1))                  9      9       9              0      0       0
-call-Times(Tier(2))                 10     10      10              0      0       0
-call-Times(Tier(3))                 14     14      14              0      0       0
-call-Times(Tier(4))                 13     13      13              0      0       0
-countup                             46     46      46             23     23      23
-found                               14     14      14             14     14      14
-gem-Amazing                          2      2       2              2      2       2
-gem-Awesome                          2      2       2              2      2       2
-gem-Diva                             2      2       2              2      2       2
-gem-Good                             2      2       2              2      2       2
-gem-Great                            2      2       2              2      2       2
-gem-none                             2      2       2              2      2       2
-jackpot                             38     38      38             27     27      27
-jumps                              289    286     287            184    177     178
-lost-Amazing                        20     20      20             10     10      10
-lost-Awesome                        14     14      14              7      7       7
-lost-Diva                           24     24      24             12     12      12
-lost-Good                            2      2       2              2      2       2
-lost-Great                           2      2       2              2      2       2
-lost-mid                           223    221     222            140    136     137
-payout                              53     53      53             44     44      44
-phrase-Amazing                      24     24      24              4      4       4
-phrase-Awesome                      14     14      14              3      3       3
-phrase-Diva                         44     44      44             12     12      12
-phrase-Good                          4      4       4              2      2       2
-phrase-Great                         7      7       7              3      3       3
-points-Amazing                      24     24      24              4      4       4
-points-Awesome                      14     14      14              3      3       3
-points-Diva                         38     38      38             12     12      12
-points-Good                          4      4       4              2      2       2
-points-Great                         7      7       7              3      3       3
-points-none                          4      4       4              2      2       2
-run                               2217   2208    2200           1317   1276    1268
-rung-Amazing                        89     89      89             61     61      61
-rung-Awesome                        52     52      52             34     34      34
-rung-Diva                          174    173     174            115    114     115
-rung-Good                           13     13      13              6      3       3
-rung-Great                          21     21      21              7      6       6
-sheet                              757    757     757            757    757     757
-zap                                  1      1       1              1      1       1
+# piece                    a minor: code pin1 pin2 pin3    no key: code pin1 pin2 pin3
+best-Amazing                        41   41   41   41           26   26   26   26
+best-Awesome                        33   33   33   33           25   25   25   25
+best-Diva                           50   50   50   50           34   34   34   34
+best-Good                            5    5    5    5            0    0    0    0
+best-Great                           8    8    8    8            1    1    1    1
+call-Name(Tier(0))                   4    4    4    4            0    0    0    0
+call-Name(Tier(1))                   5    5    5    5            0    0    0    0
+call-Name(Tier(2))                   5    5    5    5            0    0    0    0
+call-Name(Tier(3))                   9    9    9    9            0    0    0    0
+call-Name(Tier(4))                   6    6    6    6            0    0    0    0
+call-Times(Tier(0))                  9    9    9    9            0    0    0    0
+call-Times(Tier(1))                  9    9    9    9            0    0    0    0
+call-Times(Tier(2))                 10   10   10   10            0    0    0    0
+call-Times(Tier(3))                 14   14   14   14            0    0    0    0
+call-Times(Tier(4))                 13   13   13   13            0    0    0    0
+countup                             46   46   46   46           23   23   23   23
+found                               14   14   14   14           14   14   14   14
+gem-Amazing                          2    2    2    2            2    2    2    2
+gem-Awesome                          2    2    2    2            2    2    2    2
+gem-Diva                             2    2    2    2            2    2    2    2
+gem-Good                             2    2    2    2            2    2    2    2
+gem-Great                            2    2    2    2            2    2    2    2
+gem-none                             2    2    2    2            2    2    2    2
+jackpot                             38   38   38   38           27   27   27   27
+jumps                              289  286  287  287          184  177  178  183
+lost-Amazing                        20   20   20   20           10   10   10   10
+lost-Awesome                        14   14   14   14            7    7    7    7
+lost-Diva                           24   24   24   24           12   12   12   12
+lost-Good                            2    2    2    2            2    2    2    2
+lost-Great                           2    2    2    2            2    2    2    2
+lost-mid                           223  221  222  222          140  136  137  138
+payout                              53   53   53   53           44   44   44   44
+phrase-Amazing                      24   24   24   24            4    4    4    4
+phrase-Awesome                      14   14   14   14            3    3    3    3
+phrase-Diva                         44   44   44   44           12   12   12   12
+phrase-Good                          4    4    4    4            2    2    2    2
+phrase-Great                         7    7    7    7            3    3    3    3
+points-Amazing                      24   24   24   24            4    4    4    4
+points-Awesome                      14   14   14   14            3    3    3    3
+points-Diva                         38   38   38   38           12   12   12   12
+points-Good                          4    4    4    4            2    2    2    2
+points-Great                         7    7    7    7            3    3    3    3
+points-none                          4    4    4    4            2    2    2    2
+run                               2217 2208 2200 2200         1317 1276 1268 1306
+rung-Amazing                        89   89   89   89           61   61   61   61
+rung-Awesome                        52   52   52   52           34   34   34   34
+rung-Diva                          174  173  174  174          115  114  115  115
+rung-Good                           13   13   13   13            6    3    3    6
+rung-Great                          21   21   21   21            7    6    6    7
+sheet                              757  757  757  757          757  757  757  757
+zap                                  1    1    1    1            1    1    1    1

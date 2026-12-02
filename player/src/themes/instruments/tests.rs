@@ -215,3 +215,32 @@ fn an_instrument_reads_back_as_it_was_written() {
     assert_eq!(from_text(&later, Some(built)), None);
     assert_eq!(from_text("engine kazoo\n", None), None);
 }
+
+/// A layered instrument's file is taken from the first of its layers that
+/// names patches there are: the user's broken one (a patch there is none
+/// of, or none at all) is passed over for the built-in one beneath it,
+/// one of the user's that reads stands over it, and an instrument with no
+/// such file anywhere has none.
+#[test]
+fn a_broken_layered_file_is_passed_over() {
+    let dir = jodel_testkit::TempDir::new("instruments-layered");
+    let user = dir.join("themes");
+    let put = |text: &str| {
+        let file = crate::themes::user_file(&user, "fall", "instruments/Brass.layers").unwrap();
+        durable::write_atomic(&file, text.as_bytes()).unwrap();
+    };
+    let built = [Atom::BrassSaw, Atom::BrassPd];
+    for broken in ["BrassSaw\nKazoo\n", "# nothing\n\n"] {
+        put(broken);
+        let themes = Themes::over(&user);
+        assert_eq!(
+            layered(&themes, "fall", "Brass").as_deref(),
+            Some(&built[..]),
+            "{broken:?}"
+        );
+    }
+    put("BrassPd\n");
+    let themes = Themes::over(&user);
+    assert_eq!(layered(&themes, "fall", "Brass"), Some(vec![Atom::BrassPd]));
+    assert_eq!(layered(&themes, "fall", "Tuba"), None);
+}

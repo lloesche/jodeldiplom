@@ -17,7 +17,8 @@ own **instruments** (an instrument is a patch of the theme: `Pop`,
 `PopBody`, `Chime`, … as the Synth tab names them; or one layered of
 several, every note struck on each: `Brass`, which the theme's
 `instruments/Brass.layers` lists, a patch a line, its saw and its phase
-distortion). For now
+distortion; the first such file of its layers that names patches there
+are, a broken one noted and passed over). For now
 the game plays the built-in moments (`moment::book`); the user's own are
 read the same way once an editor makes them.
 
@@ -111,7 +112,7 @@ after the event at least.
 | `scale` | `"diatonic"` (the default), `"pentatonic"` or `"chord"` |
 | `register` | the lowest MIDI note the key's tonic is put at (60) |
 | `drum` | a MIDI note: its notes have no degree, the drum is their single row |
-| `keyless` | what its notes play with no key known: `"none"` (silent, the default), a MIDI note, `[a, b, …]` a note each in turn (by place in the track), or `"chord"` (the high notes 96 103 108 115 in turn up the chord from the track's tonic: a chord track's, or a diatonic one's whose notes are all chord tones, 1, 3, 5, 8 …) |
+| `keyless` | what its notes play with no key known: `"none"` (silent, the default), a MIDI note, `[a, b, …]` a note each in turn (by place in the track), or `"chord"` (the high notes 96 103 108 115 in turn up the chord from the track's tonic: a chord track's, or a diatonic one's whose notes are all chord tones, 1, 3, 5, 8 …, and which follows nothing: shifted, a chord tone would be one no more) |
 | `follows` | `"ladder"`: its degrees count from the word's ladder step; `"count"`: they rise with the moment's count (the count-up's tick, a preparation's step) |
 | `size_level` | `[at none, at full]`: its level by a word's size (0 to 1), between the two as big as the word is (`[0, 0.6]`: heard only for a word held long) |
 | `bright` | following the ladder with no key: `[a, b, c]`, its level `(a + b × step) × (1 + c × size)` in place of its size's (brightness for pitch) |
@@ -221,7 +222,8 @@ taken out or moved leaves every other track's notes as they were, but for
 a track alike in kind, name and instrument after it (its place among
 those moves); a note added or taken out moves the notes after it in its
 own track. A layered instrument's layers share their note's seed, each
-drawing the next.
+drawing the next. The tracks' keys are kept with them: an editor changes
+a moment's tracks through `Moment::edit_tracks`, which keys them again.
 
 ## What stays in code
 

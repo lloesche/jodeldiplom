@@ -1,12 +1,12 @@
-48000 steady120 nokey run 07578ca344fea89f
-48000 steady120 nokey jumps 977103cb98168ae6
-48000 steady120 nokey rung-Good 40b0dd92149fcc9b
+48000 steady120 nokey run 0f7797a93a32497c
+48000 steady120 nokey jumps 7fbd5de15cb09d05
+48000 steady120 nokey rung-Good 3aa05df9471d71fe
 48000 steady120 nokey phrase-Good f64bde437d85a4d9
 48000 steady120 nokey lost-Good 2d7b12330c2fb643
 48000 steady120 nokey best-Good 831154110e30ac6a
 48000 steady120 nokey call-Name(Tier(0)) 831154110e30ac6a
 48000 steady120 nokey call-Times(Tier(0)) 831154110e30ac6a
-48000 steady120 nokey rung-Great 4621f9fbef7d42f7
+48000 steady120 nokey rung-Great af9a9ffb2563b9d5
 48000 steady120 nokey phrase-Great 5cb0401c73b0445e
 48000 steady120 nokey lost-Great 2d7b12330c2fb643
 48000 steady120 nokey best-Great 6716091496744416
@@ -48,7 +48,7 @@
 48000 steady120 nokey countup 28c484323906f7a4
 48000 steady120 nokey found 4c004116866ccd4f
 48000 steady120 nokey sheet 52ec609f3b658510
-48000 steady120 nokey lost-mid 3e06ecfc5283e74e
+48000 steady120 nokey lost-mid 44f90a189dac9139
 48000 steady120 aminor run b6f5db7d5ecf8c42
 48000 steady120 aminor jumps 7d498a7801872e0b
 48000 steady120 aminor rung-Good 44c52aa24bfa73d6
@@ -253,15 +253,15 @@
 48000 steady120 fmajor found c183dbd23d89d0ee
 48000 steady120 fmajor sheet 52ec609f3b658510
 48000 steady120 fmajor lost-mid 9893d974f0e754b2
-48000 steady97 nokey run 134107bbeee0c0dc 5adc5e8b1353c07d
-48000 steady97 nokey jumps e7b7552c13053068 e05bb39359c50e26
-48000 steady97 nokey rung-Good 40b0dd92149fcc9b 3471014d8f65875e
+48000 steady97 nokey run 93aaf090229b1ebe bab2dfcd2803f220
+48000 steady97 nokey jumps a8c76432329de00e fb640b04b3e87290
+48000 steady97 nokey rung-Good 3aa05df9471d71fe 965d6dc424ecd1c7
 48000 steady97 nokey phrase-Good e9f1b7b14ec39001 320112157978f74e
 48000 steady97 nokey lost-Good 2d7b12330c2fb643 d055eee51d6bb1e4
 48000 steady97 nokey best-Good 831154110e30ac6a 0bb88feceabb0342
 48000 steady97 nokey call-Name(Tier(0)) 831154110e30ac6a 0bb88feceabb0342
 48000 steady97 nokey call-Times(Tier(0)) 831154110e30ac6a 0bb88feceabb0342
-48000 steady97 nokey rung-Great 2b38dcaf8001bd0c 711dfd7b627e412a
+48000 steady97 nokey rung-Great a835a6ef6d79b572 ee56e87ec622b8d9
 48000 steady97 nokey phrase-Great cfdaa60242d93147 9cb23b356d98fbfa
 48000 steady97 nokey lost-Great 2d7b12330c2fb643 d055eee51d6bb1e4
 48000 steady97 nokey best-Great a8295017151279b8 b25de913fda956da
@@ -303,7 +303,7 @@
 48000 steady97 nokey countup 28c484323906f7a4 3fe0236d6f3e637f
 48000 steady97 nokey found 4c004116866ccd4f 3965eb05cac0f55a
 48000 steady97 nokey sheet 52ec609f3b658510
-48000 steady97 nokey lost-mid 03de8a181b01b2ba 0bb88feceabb0342
+48000 steady97 nokey lost-mid a19d5f065258875f 0bb88feceabb0342
 48000 steady97 aminor run c24d6bd92b63e513 74abdd1da767da2e
 48000 steady97 aminor jumps e7bc873cf224760a 2d7dff6d004c646a
 48000 steady97 aminor rung-Good b11725f38e397b79 2be01e519a5ee0b9
@@ -508,15 +508,15 @@
 48000 steady97 fmajor found c183dbd23d89d0ee 6ec2ba7110833f8a
 48000 steady97 fmajor sheet 52ec609f3b658510
 48000 steady97 fmajor lost-mid 9026ff36dc2d3866 0bb88feceabb0342
-48000 three134 nokey run 4d1aae0ac7497628 9e73dd250135fc8e
-48000 three134 nokey jumps 273644590ea1df10 9de9a0a6085579ba
-48000 three134 nokey rung-Good 40b0dd92149fcc9b 3471014d8f65875e
+48000 three134 nokey run 0a89259f0a12c17e 9de0cac3fe222510
+48000 three134 nokey jumps f4f2688c52e5edcb dc6bd998c0a3b1de
+48000 three134 nokey rung-Good 3aa05df9471d71fe 965d6dc424ecd1c7
 48000 three134 nokey phrase-Good 4cbd4caecc5fcb8f d72974ce6b5d30d7
 48000 three134 nokey lost-Good 2d7b12330c2fb643 d055eee51d6bb1e4
 48000 three134 nokey best-Good 831154110e30ac6a 0bb88feceabb0342
 48000 three134 nokey call-Name(Tier(0)) 831154110e30ac6a 0bb88feceabb0342
 48000 three134 nokey call-Times(Tier(0)) 831154110e30ac6a 0bb88feceabb0342
-48000 three134 nokey rung-Great d60d37f5ebafeb0f 6297c1ed97d6ee6f
+48000 three134 nokey rung-Great d19cf288ef5e155e 85939b03b75ea2a4
 48000 three134 nokey phrase-Great 7418d56048a9401b ea55d573967bbf53
 48000 three134 nokey lost-Great 2d7b12330c2fb643 d055eee51d6bb1e4
 48000 three134 nokey best-Great b8e6a21976068915 d02d98e9f9de8523
@@ -558,7 +558,7 @@
 48000 three134 nokey countup 28c484323906f7a4 3fe0236d6f3e637f
 48000 three134 nokey found 4c004116866ccd4f 3965eb05cac0f55a
 48000 three134 nokey sheet 52ec609f3b658510
-48000 three134 nokey lost-mid 055798037cf77869 0bb88feceabb0342
+48000 three134 nokey lost-mid fe4b07d42cbe9817 0bb88feceabb0342
 48000 three134 aminor run 1ca0b0f2b2be3268 06a7e74aa5f96af5
 48000 three134 aminor jumps d0b735dacd0eaed0 f50b98820cff7fc3
 48000 three134 aminor rung-Good cf375ad499304e7b a01c54f24c50a1e2
@@ -763,15 +763,15 @@
 48000 three134 fmajor found c183dbd23d89d0ee 6ec2ba7110833f8a
 48000 three134 fmajor sheet 52ec609f3b658510
 48000 three134 fmajor lost-mid 2a45176e9bf82475 0bb88feceabb0342
-48000 free nokey run 901dbb3272893dfd db9835a5766fc349
-48000 free nokey jumps 549626d07d8cb136 a532bca06da99830
-48000 free nokey rung-Good 40b0dd92149fcc9b 3471014d8f65875e
+48000 free nokey run 538c8dd458943b23 289ab3aee3c4545d
+48000 free nokey jumps 8f29260f07833a8e 02ded48849818f3a
+48000 free nokey rung-Good 3aa05df9471d71fe 965d6dc424ecd1c7
 48000 free nokey phrase-Good 39404ed51b0878e0 ae5b71c3a5a9edc6
 48000 free nokey lost-Good 2d7b12330c2fb643 d055eee51d6bb1e4
 48000 free nokey best-Good 831154110e30ac6a 0bb88feceabb0342
 48000 free nokey call-Name(Tier(0)) 831154110e30ac6a 0bb88feceabb0342
 48000 free nokey call-Times(Tier(0)) 831154110e30ac6a 0bb88feceabb0342
-48000 free nokey rung-Great fe6a63f83aaed8da c95bf1ac56de2766
+48000 free nokey rung-Great 23335edabf4e2f0f 115a4940222759d6
 48000 free nokey phrase-Great eaa2e08e434b320f 7558aa59f214e96c
 48000 free nokey lost-Great 2d7b12330c2fb643 d055eee51d6bb1e4
 48000 free nokey best-Great 027d0febb5182f62 184678febadc4bdb
@@ -813,7 +813,7 @@
 48000 free nokey countup 28c484323906f7a4 3fe0236d6f3e637f
 48000 free nokey found 4c004116866ccd4f 3965eb05cac0f55a
 48000 free nokey sheet 52ec609f3b658510 83c853967ea866b2
-48000 free nokey lost-mid 6ccc572e328137e9 0bb88feceabb0342
+48000 free nokey lost-mid b34e2cfba4890ff9 0bb88feceabb0342
 48000 free aminor run d7a1078b64e66869 2f92ef34243e0ed2
 48000 free aminor jumps 12b49932c2fac59b 65da7943ca8967f4
 48000 free aminor rung-Good c6ce0c52c50bd26a 70f4e3519f713eb6
@@ -1018,15 +1018,15 @@
 48000 free fmajor found c183dbd23d89d0ee 6ec2ba7110833f8a
 48000 free fmajor sheet 52ec609f3b658510
 48000 free fmajor lost-mid d009df852349978a 0bb88feceabb0342
-44100 steady120 nokey run 7e301175fb12fa6d
-44100 steady120 nokey jumps e798fd3ff04cb0c1
-44100 steady120 nokey rung-Good 4374a8a7b47285cf
+44100 steady120 nokey run 83e8dc925d262a64
+44100 steady120 nokey jumps 2fbd72ec7397b620
+44100 steady120 nokey rung-Good c306f8da150d3c48
 44100 steady120 nokey phrase-Good 531232778c5ca9b9
 44100 steady120 nokey lost-Good 12e18b794622930b
 44100 steady120 nokey best-Good 831154110e30ac6a
 44100 steady120 nokey call-Name(Tier(0)) 831154110e30ac6a
 44100 steady120 nokey call-Times(Tier(0)) 831154110e30ac6a
-44100 steady120 nokey rung-Great ac56e99b57c9ca44
+44100 steady120 nokey rung-Great a3d5d7b5142cabda
 44100 steady120 nokey phrase-Great db591ef1cb05fad4
 44100 steady120 nokey lost-Great 12e18b794622930b
 44100 steady120 nokey best-Great efb146c10a07a5df
@@ -1068,7 +1068,7 @@
 44100 steady120 nokey countup a186290ddd3ed169
 44100 steady120 nokey found 00eae88afd494d8a
 44100 steady120 nokey sheet 38235936f033f369
-44100 steady120 nokey lost-mid 80780e299c172228
+44100 steady120 nokey lost-mid 88ad8c9cfcf195e4
 44100 steady120 aminor run d484085bcc9c11a1
 44100 steady120 aminor jumps 1404c97e1464eff6
 44100 steady120 aminor rung-Good f3728190fa40923a
@@ -1273,15 +1273,15 @@
 44100 steady120 fmajor found 2321f983922831b3
 44100 steady120 fmajor sheet 38235936f033f369
 44100 steady120 fmajor lost-mid 50038d669bc66c3b
-44100 steady97 nokey run dfbb1d1b89934130
-44100 steady97 nokey jumps df196abbafd76f53
-44100 steady97 nokey rung-Good 4374a8a7b47285cf
+44100 steady97 nokey run f4bc9efc25572e31
+44100 steady97 nokey jumps aecfee1f8fa4cf88
+44100 steady97 nokey rung-Good c306f8da150d3c48
 44100 steady97 nokey phrase-Good c6e5812ad50c2224
 44100 steady97 nokey lost-Good 12e18b794622930b
 44100 steady97 nokey best-Good 831154110e30ac6a
 44100 steady97 nokey call-Name(Tier(0)) 831154110e30ac6a
 44100 steady97 nokey call-Times(Tier(0)) 831154110e30ac6a
-44100 steady97 nokey rung-Great 80e332ce801ed73f
+44100 steady97 nokey rung-Great ade5c4e53c681aa0
 44100 steady97 nokey phrase-Great c209af6e118c80b4
 44100 steady97 nokey lost-Great 12e18b794622930b
 44100 steady97 nokey best-Great 1b988173d7b2a4c8
@@ -1323,7 +1323,7 @@
 44100 steady97 nokey countup a186290ddd3ed169
 44100 steady97 nokey found 00eae88afd494d8a
 44100 steady97 nokey sheet 38235936f033f369
-44100 steady97 nokey lost-mid e8974a987cdc3375
+44100 steady97 nokey lost-mid 3535aa570f843a51
 44100 steady97 aminor run e86e4ecd283e354b
 44100 steady97 aminor jumps eaceb41c5f556c34
 44100 steady97 aminor rung-Good 512d8b850d7371b9
@@ -1528,15 +1528,15 @@
 44100 steady97 fmajor found 2321f983922831b3
 44100 steady97 fmajor sheet 38235936f033f369
 44100 steady97 fmajor lost-mid 8e33ba3d4ca14213
-44100 three134 nokey run 1156e4a9644803be
-44100 three134 nokey jumps 464004173094ba44
-44100 three134 nokey rung-Good 4374a8a7b47285cf
+44100 three134 nokey run 05b50dc24ddd605b
+44100 three134 nokey jumps c54f353a70aa46af
+44100 three134 nokey rung-Good c306f8da150d3c48
 44100 three134 nokey phrase-Good 3f115b81ebbb989c
 44100 three134 nokey lost-Good 12e18b794622930b
 44100 three134 nokey best-Good 831154110e30ac6a
 44100 three134 nokey call-Name(Tier(0)) 831154110e30ac6a
 44100 three134 nokey call-Times(Tier(0)) 831154110e30ac6a
-44100 three134 nokey rung-Great b8e708b6db7da73d
+44100 three134 nokey rung-Great f497a6c5df141116
 44100 three134 nokey phrase-Great e73b446cf0554335
 44100 three134 nokey lost-Great 12e18b794622930b
 44100 three134 nokey best-Great 34f63c7730ec5481
@@ -1578,7 +1578,7 @@
 44100 three134 nokey countup a186290ddd3ed169
 44100 three134 nokey found 00eae88afd494d8a
 44100 three134 nokey sheet 38235936f033f369
-44100 three134 nokey lost-mid ba7a24349a1124f2
+44100 three134 nokey lost-mid 93c98467d5534fd7
 44100 three134 aminor run d5b1a5e277ab20af
 44100 three134 aminor jumps 27a289bb6a708cfd
 44100 three134 aminor rung-Good 5d55d3500be87a58
@@ -1783,15 +1783,15 @@
 44100 three134 fmajor found 2321f983922831b3
 44100 three134 fmajor sheet 38235936f033f369
 44100 three134 fmajor lost-mid fd5e2662610c1127
-44100 free nokey run fdc45e0a520ec7c3
-44100 free nokey jumps 1bf8999e87e54560
-44100 free nokey rung-Good 4374a8a7b47285cf
+44100 free nokey run 1a9f9882e7fa9a4b
+44100 free nokey jumps 6fcba75e6b65f443
+44100 free nokey rung-Good c306f8da150d3c48
 44100 free nokey phrase-Good d0c2d08cc1f4df2f
 44100 free nokey lost-Good 12e18b794622930b
 44100 free nokey best-Good 831154110e30ac6a
 44100 free nokey call-Name(Tier(0)) 831154110e30ac6a
 44100 free nokey call-Times(Tier(0)) 831154110e30ac6a
-44100 free nokey rung-Great 414ff01d3558e7ef
+44100 free nokey rung-Great 5dc22cf6e131015a
 44100 free nokey phrase-Great fa0768eab9afeb81
 44100 free nokey lost-Great 12e18b794622930b
 44100 free nokey best-Great 027d0febb5182f62
@@ -1833,7 +1833,7 @@
 44100 free nokey countup a186290ddd3ed169
 44100 free nokey found 00eae88afd494d8a
 44100 free nokey sheet 38235936f033f369
-44100 free nokey lost-mid 665ea3735961293b
+44100 free nokey lost-mid 251a8653de9a7d94
 44100 free aminor run d8d1cece995cb21f
 44100 free aminor jumps 1465101f5f0f074c
 44100 free aminor rung-Good d9bf9c4cca01a7ba
@@ -2038,13 +2038,13 @@
 44100 free fmajor found 2321f983922831b3
 44100 free fmajor sheet 38235936f033f369
 44100 free fmajor lost-mid 6ece85a389696573
-bench nokey 120 0 9f8e77cfb0b0c97a Pop,PopBody
-bench nokey 120 1 f877a0533a764bcd Pop,PopBody
-bench nokey 120 2 6d4c043e7359fa87 Pop,PopBody,Pluck
+bench nokey 120 0 08e466db533757c6 Pop,PopBody
+bench nokey 120 1 1c0bed5fd28eac98 Pop,PopBody
+bench nokey 120 2 0d6a5a565f5f07fd Pop,PopBody,Pluck
 bench nokey 120 3 e761054fa588b715 Zap
 bench nokey 120 4 3f0207e073b5e1da Pip
 bench nokey 120 5 e02aaae892aca3f1 Tick,Pip,Whirr,Wah
-bench nokey 120 6 9d47d81dcb37010b Pop,PopBody,Pluck
+bench nokey 120 6 685aed3f47d53785 Pop,PopBody,Pluck
 bench nokey 120 7 fafb01ace052f975 Pop,PopBody,Glint,Pluck,Chime
 bench nokey 120 8 ecfe5144f5f9317a Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,Drawer,CoinB,CoinC
 bench nokey 120 9 7d127e402124bfc9 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,Drawer,CoinB,CoinC,BrassSaw,BrassPd,Pad
@@ -2105,13 +2105,13 @@ bench nokey 120 63 1607454188055099 Nib,Snap,Glass
 bench nokey 120 64 39d7e7576db00dfd Nib,Snap,Knock
 bench nokey 120 65 969f9a152145e920 Snap,Knock
 bench nokey 120 66 3d6f449a8d404d38 Pluck,Glint
-bench nokey 88.8 0 9f8e77cfb0b0c97a Pop,PopBody
-bench nokey 88.8 1 f877a0533a764bcd Pop,PopBody
-bench nokey 88.8 2 6d4c043e7359fa87 Pop,PopBody,Pluck
+bench nokey 88.8 0 08e466db533757c6 Pop,PopBody
+bench nokey 88.8 1 1c0bed5fd28eac98 Pop,PopBody
+bench nokey 88.8 2 0d6a5a565f5f07fd Pop,PopBody,Pluck
 bench nokey 88.8 3 e761054fa588b715 Zap
 bench nokey 88.8 4 3f0207e073b5e1da Pip
 bench nokey 88.8 5 e02aaae892aca3f1 Tick,Pip,Whirr,Wah
-bench nokey 88.8 6 9d47d81dcb37010b Pop,PopBody,Pluck
+bench nokey 88.8 6 685aed3f47d53785 Pop,PopBody,Pluck
 bench nokey 88.8 7 fafb01ace052f975 Pop,PopBody,Glint,Pluck,Chime
 bench nokey 88.8 8 36c6d6f751261990 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,Drawer,CoinB,CoinC
 bench nokey 88.8 9 3a11389dc1a65415 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,Drawer,CoinB,CoinC,BrassSaw,BrassPd,Pad

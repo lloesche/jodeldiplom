@@ -408,13 +408,15 @@ impl Conductor {
             subs.map_or(own, |s| s.max(own))
         };
         let lead_min = (LEAD_MIN * f64::from(self.rate)).round() as u64;
-        for (track, &key) in m.tracks.iter().zip(&m.keys.tracks) {
+        debug_assert_eq!(m.tracks().len(), m.keys().tracks.len(), "a key a track");
+        let moment = m.key();
+        for (track, &key) in m.tracks().iter().zip(&m.keys().tracks) {
             if !track.tiers().has(cue.tier) || !keyed(track, self.key.is_some()) {
                 continue;
             }
             let w = Whose {
                 event: self.events,
-                moment: m.keys.moment,
+                moment,
                 track: key,
             };
             // Where it starts: from the hit, or (leading in) the event
