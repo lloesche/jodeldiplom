@@ -302,12 +302,18 @@ pub fn patch(themes: &Themes, sounds: &Sounds, theme: &str, atom: Atom) -> (Stri
     atom_patch(sounds, &Maps::of(themes, theme), atom)
 }
 
+/// A theme's layered roles, each with the atoms it strikes there.
+type LayeredRoles = Vec<(String, Vec<Atom>)>;
+
 /// The sound each of the game's themes' atoms is played on, in the
 /// synth's bank's order ([`conductor::id`]): what the game reads its
 /// patches through (from the sounds' book: [`RoleBank::patch`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoleBank {
     sounds: Arc<[String]>,
+    /// Each game theme's (by its place) layered roles and the atoms each
+    /// strikes there.
+    layered: Arc<[LayeredRoles]>,
 }
 
 impl Default for RoleBank {
@@ -323,6 +329,15 @@ impl RoleBank {
         &self.sounds[conductor::id(theme.place(), atom).index()]
     }
 
+    /// The atoms the layered role `name` strikes in `theme` (what a
+    /// moment's instrument of that name plays: [`layered`]), if a sound
+    /// plays it there.
+    pub fn layered(&self, theme: &Theme, name: &str) -> Option<&[Atom]> {
+        let roles = self.layered.get(theme.place())?;
+        let (_, atoms) = roles.iter().find(|(role, _)| role == name)?;
+        Some(atoms)
+    }
+
     /// `theme`'s `atom`'s patch as `book` has its sound (edited, kept or
     /// as built); the built-in theme's own where the book has no such
     /// sound (one gone since the bank was made).
@@ -333,7 +348,8 @@ impl RoleBank {
 }
 
 /// The game's themes' roles as `themes` map them to `sounds`: the sound
-/// each atom is played on ([`RoleBank`]).
+/// each atom is played on, and the atoms each layered role strikes
+/// ([`RoleBank`]).
 pub fn load(themes: &Themes, sounds: &Sounds) -> RoleBank {
     let maps: Vec<Maps> = (crate::theme::THEMES.iter())
         .map(|t| Maps::of(themes, t.name))
@@ -341,7 +357,20 @@ pub fn load(themes: &Themes, sounds: &Sounds) -> RoleBank {
     let names = (conductor::every())
         .map(|(theme, atom)| atom_patch(sounds, &maps[theme.place()], atom).0)
         .collect();
-    RoleBank { sounds: names }
+    let layered = (maps.iter())
+        .map(|maps| {
+            (layered_roles(maps).into_iter())
+                .filter_map(|role| match resolve_in(sounds, maps, &role).1? {
+                    Played::Atoms(atoms) => Some((role, atoms)),
+                    Played::Patch(_) => None,
+                })
+                .collect()
+        })
+        .collect();
+    RoleBank {
+        sounds: names,
+        layered,
+    }
 }
 
 /// The built-in themes' roles, and every atom's patch in them, in the

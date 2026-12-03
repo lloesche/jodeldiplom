@@ -202,8 +202,8 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::LibraryChanged(fresh) => {
             let fresh = *fresh;
             state.patches = state.patches.carried_onto(fresh.sounds);
+            state.moments = state.moments.relinked(&fresh.roles);
             state.roles = fresh.roles;
-            state.moments = state.moments.reloaded(fresh.moments);
         }
         Action::Info(text) => state.info(text),
         Action::QueueSaved(result) => queue::saved(state, result),

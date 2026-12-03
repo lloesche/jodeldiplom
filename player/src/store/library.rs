@@ -7,7 +7,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::core::moment_book::MomentBooks;
 use crate::core::sound_book::SoundBook;
 use crate::core::Action;
 use crate::sounds::{Library, Sound, SoundError, Sounds};
@@ -104,18 +103,17 @@ impl LibraryJob {
     }
 }
 
-/// The library and the themes as on disk after a job, read on the
-/// store's thread for the app to take ([`Action::LibraryChanged`]): the
-/// sounds' book, each theme's atoms' sounds, and the moments (whose
-/// layered instruments the mappings resolve).
+/// The library and the themes' mappings as on disk after a job, read on
+/// the store's thread for the app to take ([`Action::LibraryChanged`]):
+/// the sounds' book, and each theme's atoms' sounds and layered roles
+/// (which the moments in memory are played through again: the moments
+/// themselves are not read here, their own store writes them).
 #[derive(Clone, Debug)]
 pub struct Reloaded {
     /// The sounds' book as on disk.
     pub sounds: SoundBook,
-    /// Each theme's atom's sound.
+    /// Each theme's atom's sound, and its layered roles.
     pub roles: RoleBank,
-    /// The moments.
-    pub moments: MomentBooks,
 }
 
 impl Reloaded {
@@ -125,7 +123,6 @@ impl Reloaded {
         Reloaded {
             sounds: SoundBook::load(sounds),
             roles: crate::themes::roles::load(&themes, sounds),
-            moments: MomentBooks::of(&themes, sounds),
         }
     }
 }

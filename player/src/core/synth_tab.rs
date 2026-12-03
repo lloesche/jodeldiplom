@@ -421,21 +421,20 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
 }
 
 /// Whether a change to the sound library is refused this session (it is
-/// not written: [`State::sounds_read_only`]), said.
-fn refused(state: &mut State) -> bool {
+/// not written: [`State::sounds_read_only`]), said as `what` refused.
+fn refused(state: &mut State, what: &str) -> bool {
     if state.sounds_read_only {
-        state.error(
-            "Not kept: your old instruments are not all in the sound library yet, \
-             so it is not written this session",
-        );
+        state.error(format!(
+            "{what}: your old instruments are not all in the sound library yet, \
+             so it is not written this session"
+        ));
     }
     state.sounds_read_only
 }
-
 /// The atom's patch kept as it is now, written as its sound in the user's
 /// sounds.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
-    if refused(state) {
+    if refused(state, "Not kept") {
         return;
     }
     let name = sound_of(state, atom(state));
@@ -457,10 +456,13 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
 /// The atom's patch back to its sound as built, the user's file of it
 /// gone (what was kept of it forgotten).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
-    if refused(state) {
+    let name = sound_of(state, atom(state));
+    // Only a set-back that removes a file is a write; dropping an edit
+    // never kept is not.
+    let removes = state.patches.kept(&name).is_some() && state.patches.beneath(&name).is_some();
+    if removes && refused(state, "Not set back") {
         return;
     }
-    let name = sound_of(state, atom(state));
     let Some(kept) = state.patches.revert(&name) else {
         return;
     };
@@ -598,13 +600,23 @@ mod tests {
         assert_eq!(state.patches.status("Nib"), PatchStatus::AsBuilt);
         on(&mut state, &CLASSIC, Atom::Nib);
         assert_eq!(patch(&state, Atom::Nib), built);
-        // Not written this session: refused, nothing asked.
+        // Not written this session: a keep is refused, and a set-back that
+        // would remove a file; dropping an edit never kept is not.
         state.sounds_read_only = true;
         edit(&mut state, |p| p.level -= 3.0);
         fx.clear();
         act(&mut state, SynthAction::Keep, &mut fx);
-        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
-        assert!(!fx.iter().any(|e| matches!(e, Effect::Library(_))));
         assert_eq!(state.patches.status("Nib"), PatchStatus::Edited);
+        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
+        assert_eq!(state.patches.status("Nib"), PatchStatus::AsBuilt);
+        assert!(!fx.iter().any(|e| matches!(e, Effect::Library(_))));
+        state.sounds_read_only = false;
+        edit(&mut state, |p| p.level -= 3.0);
+        act(&mut state, SynthAction::Keep, &mut fx);
+        state.sounds_read_only = true;
+        fx.clear();
+        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
+        assert_eq!(state.patches.status("Nib"), PatchStatus::Kept);
+        assert!(fx.is_empty());
     }
 }

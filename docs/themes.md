@@ -117,8 +117,9 @@ every mapping naming a sound there is (a theme whose file does not read is
 let be and said, and the old name kept for it). A rename in case alone
 renames the file in place, then moves the mappings: a crash between leaves
 them naming the old spelling, which plays the sound beneath until mapped
-again. While the library is not written (an unfinished migration), Keep
-and As built are refused on the tab, and a keep the disk does not hold
+again. While the library is not written (an unfinished migration), Keep,
+and an As built that would remove a kept file, are refused on the tab (an
+edit never kept is still dropped), and a keep the disk does not hold
 after a change is read back stays an edit.
 
 The instruments kept in the user's themes before there was a library

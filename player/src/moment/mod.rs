@@ -924,6 +924,20 @@ impl Moment {
         }
         Ok(())
     }
+    /// Its layered instruments found again by `layers` (the themes'
+    /// mappings changed): each one `layers` finds strikes what it says
+    /// now; one it does not find strikes what it did.
+    pub fn refind_instruments(&mut self, layers: impl Fn(&str) -> Option<Vec<Atom>>) {
+        for t in &mut self.tracks {
+            for i in t.instruments_mut() {
+                if Atom::named(&i.name).is_none() {
+                    if let Some(atoms) = layers(&i.name).filter(|a| !a.is_empty()) {
+                        i.atoms = atoms;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A moment: where it lands, how long it lasts at least, and its tracks.

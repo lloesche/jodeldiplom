@@ -16,6 +16,7 @@ use crate::moment::{Book, Moment};
 use crate::sounds::Sounds;
 use crate::theme::{Theme, THEMES};
 use crate::themes::moments::{split, Split};
+use crate::themes::roles::RoleBank;
 use crate::themes::Themes;
 
 /// Where a moment stands.
@@ -164,28 +165,28 @@ impl MomentBooks {
         }
     }
 
-    /// `fresh` (the books read again after the library or the themes
-    /// changed on disk) with what this one has that is not on disk yet
-    /// carried over: each draft, and a kept moment the disk does not hold
-    /// (a keep not written yet, or one that failed) as a draft, where the
-    /// moment is still there.
-    pub fn reloaded(&self, mut fresh: MomentBooks) -> MomentBooks {
-        for (old, new) in self.shelves.iter().zip(fresh.shelves.iter_mut()) {
-            for page in &mut new.pages {
-                let Some(was) = old.pages.iter().find(|p| p.name == page.name) else {
-                    continue;
-                };
-                let carried = match (&was.draft, &was.kept) {
-                    (Some(draft), _) => Some(draft.clone()),
-                    (None, Some(kept)) if page.kept.as_ref() != Some(kept) => Some(kept.clone()),
-                    _ => None,
-                };
-                page.draft = carried.filter(|m| m != page.in_force());
+    /// The same moments, their layered instruments found again as `roles`
+    /// has them (the themes' mappings changed: [`RoleBank::layered`]), each
+    /// theme's book linked again; nothing is read from disk, so nothing
+    /// kept, forgotten or edited is touched.
+    pub fn relinked(&self, roles: &RoleBank) -> MomentBooks {
+        let mut books = self.clone();
+        for (shelf, theme) in books.shelves.iter_mut().zip(THEMES.iter()) {
+            let layers = |name: &str| roles.layered(theme, name).map(<[_]>::to_vec);
+            for page in &mut shelf.pages {
+                let moments = [
+                    Some(&mut page.base),
+                    page.kept.as_mut(),
+                    page.draft.as_mut(),
+                ];
+                for moment in moments.into_iter().flatten() {
+                    moment.refind_instruments(layers);
+                }
             }
+            shelf.book = linked(&shelf.pages, None);
         }
-        fresh
+        books
     }
-
     fn shelf(&self, theme: &Theme) -> &Shelf {
         &self.shelves[theme.place().min(self.shelves.len() - 1)]
     }
@@ -413,32 +414,36 @@ mod tests {
         assert_eq!(read.status(&HALLOWEEN, zap), Status::AsBuilt);
     }
 
-    /// Read again (after the library changed), a draft is carried over,
-    /// and so is a keep the disk does not hold yet, as a draft; once the
-    /// disk holds it, it is kept.
+    /// A theme's layered role mapped anew (the library changed) is played
+    /// so by the moments in memory, kept and drafts alike, without reading
+    /// them again.
     #[test]
-    fn a_reload_carries_what_is_not_on_disk_over() {
-        let dir = jodel_testkit::TempDir::new("moments-reload");
-        let user = dir.join("themes");
-        let read = || MomentBooks::of(&Themes::over(&user), &Sounds::built_in());
-        let mut books = MomentBooks::default();
-        let zap = books.names(&CLASSIC).position(|n| n == "zap").unwrap();
-        let other = books.names(&CLASSIC).position(|n| n != "zap").unwrap();
-        for k in [zap, other] {
-            for lands in [Lands::Beat, Lands::Now] {
-                if books.status(&CLASSIC, k) == Status::AsBuilt {
-                    books.edit(&CLASSIC, k, &Edit::Lands(lands)).unwrap();
-                }
-            }
-            assert_eq!(books.status(&CLASSIC, k), Status::Edited);
-        }
-        let (name, kept) = books.keep(&CLASSIC, other).unwrap();
-        let again = books.reloaded(read());
-        assert_eq!(again.status(&CLASSIC, zap), Status::Edited);
-        assert_eq!(again.status(&CLASSIC, other), Status::Edited);
-        crate::themes::moments::save(&user, "classic", &name, Some(&kept)).unwrap();
-        let written = books.reloaded(read());
-        assert_eq!(written.status(&CLASSIC, other), Status::Kept);
-        assert_eq!(written.book(&CLASSIC).named(&name), Some(&kept));
+    fn a_layered_role_mapped_anew_is_played_without_a_restart() {
+        use crate::sfx::conductor::Atom;
+        use crate::sounds::{Library, Sound};
+        let dir = jodel_testkit::TempDir::new("moments-relinked");
+        let data = crate::store::dirs::Data(dir.join("data"));
+        let mut library = Library::open(data.sounds());
+        library
+            .save_as("Thin Brass", &Sound::Layers(vec!["BrassPd".into()]))
+            .unwrap();
+        crate::themes::roles::set_sound(&data.themes(), "classic", "Brass", Some("Thin Brass"))
+            .unwrap();
+        let roles = crate::themes::roles::load(&Themes::over(data.themes()), library.sounds());
+        let brass = |books: &MomentBooks, theme: &Theme| -> Vec<Vec<Atom>> {
+            (books.book(theme).moments.iter())
+                .flat_map(|m| m.tracks().iter())
+                .flat_map(|t| t.instruments())
+                .filter(|i| i.name == "Brass")
+                .map(|i| i.atoms.clone())
+                .collect()
+        };
+        let books = MomentBooks::default();
+        let was = brass(&books, &CLASSIC);
+        assert!(!was.is_empty(), "a moment plays Brass");
+        assert!(was.iter().all(|a| a == &[Atom::BrassSaw, Atom::BrassPd]));
+        let now = books.relinked(&roles);
+        assert!(brass(&now, &CLASSIC).iter().all(|a| a == &[Atom::BrassPd]));
+        assert_eq!(brass(&now, &HALLOWEEN), brass(&books, &HALLOWEEN));
     }
 }
