@@ -20,7 +20,7 @@
 //! keys, `h` Play.
 
 use super::keymap::Op;
-use super::themes_tab::{self, Hear, Section};
+use super::themes_tab::{self, Hear};
 use super::{Effect, State};
 use crate::jingle::cursor::{Focus, On, Press, Span};
 use crate::jingle::edit::{remap_track, Edit, Row, TrackOp};
@@ -133,15 +133,18 @@ pub enum SeqAction {
 
 // The seam to where the sequencer lives: its own state. Every body goes
 // through these.
+//
+// Stage 2 shim (the Themes tab's rebuild): the sequencer's own is out of
+// the Themes tab, on the state until its own tab places it.
 
 /// The sequencer's own.
 fn seq(state: &State) -> &Seq {
-    &state.themes_tab.seq
+    &state.sequencer
 }
 
 /// The sequencer's own, to change.
 fn seq_mut(state: &mut State) -> &mut Seq {
-    &mut state.themes_tab.seq
+    &mut state.sequencer
 }
 
 /// The jingles' names, in the list's order.
@@ -159,10 +162,10 @@ pub fn jingle(state: &State) -> Option<&Jingle> {
     state.jingles.get(name(state)?)
 }
 
-/// Whether the sequencer is shown: the Themes tab shows, and on it the
-/// moments.
-pub fn shown(state: &State) -> bool {
-    state.showing(super::Side::Themes) && state.themes_tab.section == Section::Moments
+/// Whether the sequencer is shown. Stage 2 shim (the Themes tab's
+/// rebuild): no tab shows it until its own tab does.
+pub fn shown(_state: &State) -> bool {
+    false
 }
 
 /// Whether the keys are the sequencer's.
@@ -443,6 +446,9 @@ fn list_key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 /// What a key does on the tab with the jingles listed; whether it was
 /// the sequencer's. A name written takes the keys first; then the
 /// sequencer's ([`has_keys`]): its cursor's; else the list's.
+// Stage 2 shim (the Themes tab's rebuild): no tab gives it keys until its
+// own does.
+#[allow(dead_code)]
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if !shown(state) {
         return false;
@@ -491,7 +497,9 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     true
 }
 
-#[cfg(test)]
+// Stage 2 shim (the Themes tab's rebuild): its tests reach it through the
+// Themes tab's Moments, gone; its own tab brings them back.
+#[cfg(any())]
 mod tests {
     use super::*;
     use crate::core::themes_tab::ThemesAction;

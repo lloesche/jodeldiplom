@@ -714,6 +714,18 @@ pub enum Bench {
         /// The note.
         note: f32,
     },
+    /// Two heard one after the other, to tell them apart (a theme's swap:
+    /// the instrument, then what it is swapped for): `note` on `first`
+    /// held a moment, then on `then` a moment later
+    /// ([`crate::sfx::bench::Bench::compare`]), each in slots of its own.
+    Compare {
+        /// What is struck first.
+        first: Struck,
+        /// What is struck then.
+        then: Struck,
+        /// The note.
+        note: f32,
+    },
 }
 
 /// What the bench strikes a note on.

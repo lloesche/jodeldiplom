@@ -1,8 +1,8 @@
-//! The Synth tab's sound library: the search over the list (`/`, or a
-//! click on it, types it), then a row a sound, the selected one with the
-//! accent's bar: a layered sound, an edited built-in one and the user's
+//! The Synth tab's instrument library: the search over the list (`/`, or a
+//! click on it, types it), then a row an instrument, the selected one with the
+//! accent's bar: a layered instrument, an edited built-in one and the user's
 //! own each marked with a tag, one with edits not saved with the accent's
-//! dot; a click loads one into the editor.
+//! dot, ▶ last to hear it once; a click loads one into the editor.
 
 use iced::widget::{column, container, mouse_area, row, scrollable, text, Column, Space};
 use iced::{Alignment, Background, Element, Fill, Padding, Widget as _};
@@ -10,23 +10,31 @@ use iced::{Alignment, Background, Element, Fill, Padding, Widget as _};
 use crate::core::synth_tab::SynthAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space, Tone};
-use crate::gui::widgets;
+use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::instruments::Kind;
 use crate::library::Origin;
 use crate::view::synth::{origin_said, SoundRow, SynthView};
 
-/// The id of the scrollable the sounds are in.
+/// The id of the scrollable the instruments are in.
 pub const SCROLLED: &str = "synth-sounds";
 /// The id of the search's field.
 pub const SEARCH: &str = "synth-search";
 
-/// The id of the sound `name`'s row.
+/// The ▶'s square on a row, in points.
+const HEAR: f32 = 22.0;
+
+/// The id of the instrument `name`'s row.
 pub fn id(name: &str) -> String {
     format!("synth-sound-{name}")
 }
 
-/// The search over the sounds in a scrollable panel.
+/// The id of the instrument `name`'s ▶.
+pub fn hear_id(name: &str) -> String {
+    format!("synth-hear-{name}")
+}
+
+/// The search over the instruments in a scrollable panel.
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let mut list = Column::<Element<'a, Message>>::new().spacing(2.0);
     for r in &m.rows {
@@ -35,7 +43,7 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     if m.rows.is_empty() {
         list = list.push(
             container(
-                text("No sound's name holds it")
+                text("No instrument's name holds it")
                     .size(size::LABEL)
                     .color(look::faint_ink()),
             )
@@ -58,11 +66,11 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
 }
 
 /// The search as a field: what is typed (the caret while it is), how
-/// many of the library's sounds it lists; a click types it.
+/// many of the library's instruments it lists; a click types it.
 fn search<'a>(m: &SynthView) -> Element<'a, Message> {
     let (typed, editing) = m.search.clone().unwrap_or_default();
     let said = if typed.is_empty() && !editing {
-        text("/ to search the sounds")
+        text("/ to search")
             .size(size::LABEL)
             .color(look::faint_ink())
     } else {
@@ -109,7 +117,7 @@ fn search<'a>(m: &SynthView) -> Element<'a, Message> {
         .boxed()
 }
 
-/// A sound's row: its name, its marks, the dot of edits not saved.
+/// An instrument's row: its name, its marks, the dot of edits not saved.
 fn sound_row<'a>(r: &SoundRow) -> Element<'a, Message> {
     let dot: Element<'a, Message> = if r.unsaved {
         widgets::badge(
@@ -138,11 +146,33 @@ fn sound_row<'a>(r: &SoundRow) -> Element<'a, Message> {
         };
         line = line.push(widgets::tag(said, tone));
     }
-    let line = line.push(dot).padding(Padding::from([0.0, space::M]));
+    let line = line
+        .push(dot)
+        .push(hear(r))
+        .padding(Padding::from([0.0, space::M]));
     let row = widgets::list_row(line.boxed())
         .selected(r.selected)
         .on_press(Message::Act(Action::Synth(SynthAction::Pick(
             r.name.clone(),
         ))));
     container(row).id(id(&r.name)).boxed()
+}
+
+/// The row's ▶, small enough for the row: a press plays the instrument
+/// once, selected or not (the row's own press does not come with it).
+fn hear<'a>(r: &SoundRow) -> Element<'a, Message> {
+    let tone = if r.selected {
+        Tone::Accent
+    } else {
+        Tone::Faint
+    };
+    let mark = container(widgets::icon(Icon::Play).size(11.0).color(tone))
+        .center(HEAR)
+        .id(hear_id(&r.name));
+    mouse_area(mark)
+        .on_press(Message::Act(Action::Synth(SynthAction::Hear(
+            r.name.clone(),
+        ))))
+        .interaction(iced::mouse::Interaction::Pointer)
+        .boxed()
 }

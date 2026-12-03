@@ -1,7 +1,7 @@
-//! The Synth tab's header: the sound selected (its name, a layered one, an
+//! The Synth tab's header: the instrument selected (its name, a layered one, an
 //! edited built-in one or the user's own marked, edits not saved marked)
 //! and its actions (New, Save, Save as, As built, Undo edits, Rename,
-//! Delete), each faded where it does nothing to this sound; while a name
+//! Delete), each faded where it does nothing to this instrument; while a name
 //! is written or a removal confirmed, the prompt in their place: the name
 //! in a well as it is typed and why the library would refuse it, or what
 //! the removal takes, with its answer and Cancel.
@@ -30,7 +30,7 @@ pub fn action_id(name: &str) -> String {
     format!("synth-{}", name.to_lowercase().replace(' ', "-"))
 }
 
-/// The header: the prompt while it is open, else the sound and its
+/// The header: the prompt while it is open, else the instrument and its
 /// actions.
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let line = match &m.prompt {
@@ -46,10 +46,13 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The sound's name, and its marks.
+/// The instrument's name, and its marks.
 fn title<'a>(m: &SynthView) -> Element<'a, Message> {
     let Some(s) = &m.sound else {
-        let said = m.waiting.clone().unwrap_or_else(|| "No sound".to_owned());
+        let said = m
+            .waiting
+            .clone()
+            .unwrap_or_else(|| "No instrument".to_owned());
         return widgets::title(said, size::TITLE, look::dim_ink());
     };
     let mut marks = row![].spacing(space::XS).align_y(Alignment::Center);
@@ -74,7 +77,7 @@ fn title<'a>(m: &SynthView) -> Element<'a, Message> {
 }
 
 /// One action's button: its title with its key (the keymap's), pressed
-/// where it does something to the sound (`on`); Save the primary one.
+/// where it does something to the instrument (`on`); Save the primary one.
 fn action<'a>(ask: Ask, on: bool) -> Element<'a, Message> {
     let title = ask.title();
     let button = if ask == Ask::Save {
@@ -90,7 +93,7 @@ fn action<'a>(ask: Ask, on: bool) -> Element<'a, Message> {
     button.into()
 }
 
-/// The actions, each faded where it does nothing to the sound selected.
+/// The actions, each faded where it does nothing to the instrument selected.
 fn actions<'a>(m: &SynthView) -> Element<'a, Message> {
     (Ask::ALL.into_iter())
         .fold(row![].spacing(space::S), |r, ask| {

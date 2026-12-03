@@ -324,6 +324,11 @@ impl Sfx {
                     on.strike(state, &what, note, None);
                 }
             }
+            Bench::Compare { first, then, note } => {
+                if holding.is_none() {
+                    on.compare(state, (&first, &then), note);
+                }
+            }
             Bench::Up { held } => {
                 on.bench.up(&mut on.out, on.at, held);
                 drop(on);
@@ -585,25 +590,43 @@ struct OnBench<'a> {
     at: u64,
 }
 
+/// The patches `what` strikes, as the book has them.
+fn patches_of(state: &State, what: &Struck) -> Vec<Patch> {
+    match what {
+        Struck::Instrument(name) => struck(state, name),
+        Struck::Patches(patches) => patches.clone(),
+    }
+}
+
 impl OnBench<'_> {
     /// `what` put in the slots (told the synth where it has another there)
     /// and `note` struck on them: held by `held` until it lets go, or (none)
     /// tapped, held a moment.
     fn strike(&mut self, state: &State, what: &Struck, note: f32, held: Option<bench::Held>) {
-        let named;
-        let patches = match what {
-            Struck::Instrument(name) => {
-                named = struck(state, name);
-                &named
-            }
-            Struck::Patches(patches) => patches,
-        };
+        let patches = patches_of(state, what);
         let out = &mut self.out;
-        let ids = self.slots.tell(patches, |id, p| out.patch(id, p));
+        let ids = self.slots.tell(&patches, |id, p| out.patch(id, p));
         match held {
             Some(held) => self.bench.down(out, self.at, (&ids, note), held),
             None => self.bench.tap(out, self.at, (&ids, note)),
         }
+    }
+
+    /// `note` tapped on `first`, then on `then` a moment later
+    /// ([`bench::Bench::compare`]): both put in the slots at once, each in
+    /// its own (the second told later would take the first's slots before
+    /// its note is heard).
+    fn compare(&mut self, state: &State, (first, then): (&Struck, &Struck), note: f32) {
+        let first = patches_of(state, first);
+        let both: Vec<Patch> = first
+            .iter()
+            .chain(&patches_of(state, then))
+            .copied()
+            .collect();
+        let out = &mut self.out;
+        let ids = self.slots.tell(&both, |id, p| out.patch(id, p));
+        let (a, b) = ids.split_at(first.len().min(ids.len()));
+        self.bench.compare(out, self.at, (a, b), note);
     }
 }
 

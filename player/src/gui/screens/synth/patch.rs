@@ -1,4 +1,4 @@
-//! The Synth tab's middle: a layered sound's layers (the one shown lit,
+//! The Synth tab's middle: a layered instrument's layers (the one shown lit,
 //! one with edits not saved marked), and the shown layer's patch: its
 //! engine (a segmented choice), its envelope (the curve beside its four
 //! sliders), its parameters in their groups (each a slider with its range,
@@ -38,13 +38,13 @@ pub fn layer_id(place: usize) -> String {
     format!("synth-layer-{place}")
 }
 
-/// The middle of the tab: the layers (a layered sound's), the patch.
+/// The middle of the tab: the layers (a layered instrument's), the patch.
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let Some(p) = &m.patch else {
         let said = match (&m.waiting, &m.sound) {
             (Some(name), _) => format!("{name} is being written to the library…"),
             (None, Some(s)) => format!("{} plays no patch", s.name),
-            (None, None) => "No sound: make one with New".to_owned(),
+            (None, None) => "No instrument: make one with New".to_owned(),
         };
         return container(text(said).size(size::BODY).color(look::dim_ink()))
             .center(Fill)
@@ -57,7 +57,7 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     middle.push(editor(p)).boxed()
 }
 
-/// A layered sound's layers, the one shown lit; one with edits not saved
+/// A layered instrument's layers, the one shown lit; one with edits not saved
 /// marked.
 fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
     let chips = m.layers.iter().fold(

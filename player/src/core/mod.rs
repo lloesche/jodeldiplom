@@ -45,6 +45,8 @@ pub mod stems;
 pub mod story;
 pub mod sync;
 pub mod synth_tab;
+#[cfg(test)]
+mod test_disk;
 pub mod text;
 pub mod themes_tab;
 pub mod timeview;
@@ -780,9 +782,12 @@ pub struct State {
     /// Every theme with its tables, and the libraries' lists, as the tabs
     /// list them (read where the files are).
     pub catalog: crate::themes::catalog::Catalog,
-    /// The Themes tab: the theme selected, its section, the role and the
-    /// sequencer.
+    /// The Themes tab: the theme selected, its section, the event or swap
+    /// selected, the list open.
     pub themes_tab: themes_tab::ThemesTab,
+    /// The sequencer's own. Stage 2 shim (the Themes tab's rebuild): here
+    /// until its own tab places it.
+    pub sequencer: sequencer::Seq,
     /// The Shader tab: the look edited, the presets kept.
     pub shader: shader_tab::ShaderTab,
     /// The microphone as last read (once a drawn frame), while one is
@@ -826,6 +831,7 @@ impl State {
     pub fn new(dir: PathBuf, config: Config) -> State {
         let desk = desk::DeskState::new(&config);
         let themes_tab = themes_tab::ThemesTab::on(config.karaoke_theme.name);
+        let sequencer = sequencer::Seq::fresh(config.karaoke_theme.name);
         let transition =
             transition::tab::TransitionTab::with(config.transition_preset, config.transition_tempo);
         State {
@@ -877,6 +883,7 @@ impl State {
             jingles: book::JingleBook::default(),
             catalog: crate::themes::catalog::Catalog::default(),
             themes_tab,
+            sequencer,
             shader: shader_tab::ShaderTab::default(),
             mic: None,
             drawn_heard: None,

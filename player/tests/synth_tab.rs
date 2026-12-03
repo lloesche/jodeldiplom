@@ -160,6 +160,17 @@ fn the_synth_tab_opens_and_a_click_loads_a_sound() {
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::layer_id(1));
     assert_eq!(patch_shown(shown(&gui)).0, "BrassPd");
+    // A row's ▶ plays its instrument, the one selected as it was.
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let heard = click(&mut gui, synth::hear_id("Chime"));
+    assert!(
+        matches!(
+            &heard[..],
+            [Message::Act(Action::Synth(SynthAction::Hear(name)))] if name == "Chime"
+        ),
+        "{heard:?}"
+    );
+    assert_eq!(patch_shown(shown(&gui)).0, "BrassPd");
 }
 
 /// A parameter's slider takes a press (the parameter there, held); the

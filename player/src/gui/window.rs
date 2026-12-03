@@ -433,7 +433,7 @@ impl Gui {
     fn chosen_track(&self) -> Option<usize> {
         let state = self.state()?;
         let shows = crate::core::sequencer::shown(state);
-        state.themes_tab.seq.track.filter(|_| shows)
+        state.sequencer.track.filter(|_| shows)
     }
 
     /// Whether a text is being written in the lyrics editor.

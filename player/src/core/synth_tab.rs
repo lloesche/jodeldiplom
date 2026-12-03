@@ -1,19 +1,19 @@
 //! The Synth tab ([`Side::Synth`]): a synth and nothing else, knowing
-//! nothing of themes or the game. On the left the sound library, one list
-//! ([`State::shelf`]: the built-in sounds, then the user's own; an edited
+//! nothing of themes or the game. On the left the instrument library, one list
+//! ([`State::shelf`]: the built-in instruments, then the user's own; an edited
 //! built-in one and the user's own marked), searched by name after `/`;
-//! the sound selected is loaded into the editor in the middle: its patch
+//! the instrument selected is loaded into the editor in the middle: its patch
 //! (its engine, its envelope, its parameters, by their tables:
-//! [`jodel_synth::params`]), a layered sound's layers each edited on its
-//! own. An edit lives in the state's book of sounds
+//! [`jodel_synth::params`]), a layered instrument's layers each edited on its
+//! own. An edit lives in the state's book of instruments
 //! ([`crate::core::book`]) until it is saved or undone; the header's
 //! actions write the library ([`library`]: New, Save, Save as, As built,
-//! Undo edits, Rename, Delete), the name a new sound is given checked as
-//! the library checks it. The keyboard plays the sound selected, as
+//! Undo edits, Rename, Delete), the name a new instrument is given checked as
+//! the library checks it. The keyboard plays the instrument selected, as
 //! edited: two octaves on screen, and the computer's keys (`a` to `'` the
 //! white keys, `w e t y u o p` the black ones, `z` and `x` an octave down
 //! and up), each note held as long as its key (its own: the others held
-//! hold on); a layered sound's note is struck on every layer.
+//! hold on); a layered instrument's note is struck on every layer.
 
 mod library;
 
@@ -36,22 +36,22 @@ pub const KEYS: u8 = 24;
 /// The farthest the computer's keys shift by octaves, either way.
 const OCTAVES: i32 = 2;
 
-/// The sounds `page up` and `page down` step over.
+/// The instruments `page up` and `page down` step over.
 const PAGE: isize = 10;
 
 /// The Synth tab.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SynthTab {
-    /// The sound selected, by its name (none: the first listed).
+    /// The instrument selected, by its name (none: the first listed).
     pub sound: Option<String>,
-    /// Which of its layers is shown (a layered sound's).
+    /// Which of its layers is shown (a layered instrument's).
     pub layer: usize,
     /// The search: what is typed, and whether it is still typed.
     pub search: Option<Search>,
-    /// The name being written for a new sound or a rename, or a removal
+    /// The name being written for a new instrument or a rename, or a removal
     /// asked to be confirmed.
     pub prompt: Option<Prompt>,
-    /// The sound selected that is asked written and whose answer from the
+    /// The instrument selected that is asked written and whose answer from the
     /// library's writer has not come yet (shown once it is written).
     pub waiting: Option<String>,
     /// The edits Save as took, dropped as the writer says each copy is
@@ -62,7 +62,7 @@ pub struct SynthTab {
     pub held: Vec<(u8, f32)>,
     /// The note the pointer holds on the keyboard.
     pub mouse: Option<f32>,
-    /// The sound the notes held play (another selected lets them go).
+    /// The instrument the notes held play (another selected lets them go).
     pub on: Option<String>,
     /// The computer's keys' octave shift.
     pub octave: i32,
@@ -70,7 +70,7 @@ pub struct SynthTab {
     pub dragging: Option<usize>,
 }
 
-/// The search of the sounds by name.
+/// The search of the instruments by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Search {
     /// Being typed: the keys type it.
@@ -91,9 +91,9 @@ impl Search {
 /// The pointer and the window on the tab.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SynthAction {
-    /// A sound clicked in the list: selected.
+    /// An instrument clicked in the list: selected.
     Pick(String),
-    /// One of the selected sound's layers shown.
+    /// One of the selected instrument's layers shown.
     Layer(usize),
     /// The layer's patch on another engine, at its default parameters.
     Engine(&'static str),
@@ -122,15 +122,18 @@ pub enum SynthAction {
     Confirm,
     /// The prompt closed, nothing done.
     Cancel,
-    /// The sound heard once (middle C).
+    /// The instrument heard once (middle C).
     Tap,
+    /// The instrument named heard once (middle C), the one selected or
+    /// not (its row's ▶ in the list).
+    Hear(String),
     /// The pointer holds this note on the keyboard (none: no note).
     Press(Option<f32>),
     /// Every key let go of (the window left).
     LetGo,
 }
 
-/// The sounds listed: the library's, those whose names hold the search
+/// The instruments listed: the library's, those whose names hold the search
 /// (case aside).
 pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
     let find = (state.synth.search.as_ref())
@@ -140,12 +143,12 @@ pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
         .filter(move |e| (find.as_ref()).is_none_or(|f| e.name.to_lowercase().contains(f)))
 }
 
-/// Whether the sound `name` is waited for.
+/// Whether the instrument `name` is waited for.
 fn waiting_for(state: &State, name: &str) -> bool {
     state.synth.waiting.as_deref() == Some(name)
 }
 
-/// The sound selected: the one named, else (none named, or one the library
+/// The instrument selected: the one named, else (none named, or one the library
 /// does not have and none waited for) the first listed; none while the one
 /// named is waited for.
 pub fn selected(state: &State) -> Option<&Entry> {
@@ -164,9 +167,9 @@ pub fn selected(state: &State) -> Option<&Entry> {
     }
 }
 
-/// The selected sound's patches, each by its sound's name, as the book
-/// has them (edited, saved, or built in): a patch's itself, a layered
-/// sound's each layer (one that is no patch passed over).
+/// The selected instrument's patches, each by its instrument's name, as the
+/// book has them (edited, saved, or built in): a patch's itself, a layered
+/// instrument's each layer (one that is no patch passed over).
 pub fn patches(state: &State) -> Vec<(String, Patch)> {
     let Some(entry) = selected(state) else {
         return Vec::new();
@@ -179,7 +182,7 @@ pub fn patches(state: &State) -> Vec<(String, Patch)> {
     .collect()
 }
 
-/// The layer shown: its sound's name and its patch.
+/// The layer shown: its instrument's name and its patch.
 pub fn layer(state: &State) -> Option<(String, Patch)> {
     let all = patches(state);
     let k = state.synth.layer.min(all.len().saturating_sub(1));
@@ -199,7 +202,7 @@ fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
     }
 }
 
-/// The sound `name` selected, its first layer shown.
+/// The instrument `name` selected, its first layer shown.
 fn select(state: &mut State, name: &str) {
     if state.synth.sound.as_deref() != Some(name) {
         state.synth.sound = Some(name.to_owned());
@@ -207,7 +210,7 @@ fn select(state: &mut State, name: &str) {
     }
 }
 
-/// The sound `by` places on from the selected one in the list (from
+/// The instrument `by` places on from the selected one in the list (from
 /// before the first, none of it selected), within it.
 fn step(state: &mut State, by: isize) {
     let list: Vec<&Entry> = listed(state).collect();
@@ -224,7 +227,7 @@ fn step(state: &mut State, by: isize) {
     select(state, &name);
 }
 
-/// A note of the keyboard pressed, on the sound selected, held by `held`.
+/// A note of the keyboard pressed, on the instrument selected, held by `held`.
 fn down(state: &mut State, note: f32, held: Held, fx: &mut Vec<Effect>) {
     let Some(sound) = selected(state).map(|e| e.name.clone()) else {
         return;
@@ -233,7 +236,7 @@ fn down(state: &mut State, note: f32, held: Held, fx: &mut Vec<Effect>) {
     fx.push(Effect::Bench(Bench::Down { sound, note, held }));
 }
 
-/// A note held by `held` let go of; none held any more, no sound played
+/// A note held by `held` let go of; none held any more, no instrument played
 /// on.
 fn up(state: &mut State, held: Held, fx: &mut Vec<Effect>) {
     fx.push(Effect::Bench(Bench::Up { held }));
@@ -305,9 +308,12 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Cancel => state.synth.prompt = None,
         SynthAction::Tap => {
             if let Some(sound) = selected(state).map(|e| e.name.clone()) {
-                let what = Struck::Instrument(sound);
-                fx.push(Effect::Bench(Bench::Tap { what, note: LOW }));
+                act(state, SynthAction::Hear(sound), fx);
             }
+        }
+        SynthAction::Hear(sound) => {
+            let what = Struck::Instrument(sound);
+            fx.push(Effect::Bench(Bench::Tap { what, note: LOW }));
         }
         SynthAction::Press(note) => {
             if note != state.synth.mouse {
@@ -335,7 +341,7 @@ pub fn writing(state: &State) -> bool {
 }
 
 /// A character typed into the prompt's name, or the search, while it is
-/// typed; whether it was. A search typed selects the first sound it finds
+/// typed; whether it was. A search typed selects the first instrument it finds
 /// unless the one selected is among them.
 pub fn typed(state: &mut State, c: char) -> bool {
     if writing(state) {
@@ -354,7 +360,7 @@ pub fn typed(state: &mut State, c: char) -> bool {
     true
 }
 
-/// The selection on a sound the search finds: the one selected if it is
+/// The selection on an instrument the search finds: the one selected if it is
 /// among them, else the first.
 fn follow_search(state: &mut State) {
     let chosen = selected(state).map(|e| e.name.clone());
@@ -430,8 +436,8 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 
 /// After any action: the notes held are let go of, and a slider, once the
 /// tab is left, and the search typed and the prompt close; the notes, once
-/// another sound is selected. A sound named that the library no longer
-/// has (and none waited for) gives way to the first listed.
+/// another instrument is selected. An instrument named that the library no
+/// longer has (and none waited for) gives way to the first listed.
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !state.showing(Side::Synth) {
         state.synth.prompt = None;

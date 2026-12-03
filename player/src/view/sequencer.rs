@@ -98,10 +98,11 @@ impl SeqView {
     /// The sequencer as `state` has it, if the Themes tab shows the
     /// jingles.
     pub fn tab(state: &State) -> Option<SeqView> {
-        if state.themes_tab.section != themes_tab::Section::Moments {
+        // Stage 2 shim (the Themes tab's rebuild): shown by no tab yet.
+        if !sequencer::shown(state) {
             return None;
         }
-        let seq = &state.themes_tab.seq;
+        let seq = &state.sequencer;
         let books = &state.jingles;
         let rows = (books.names().enumerate())
             .map(|(k, name)| JingleRow {

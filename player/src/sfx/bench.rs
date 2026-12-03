@@ -329,6 +329,9 @@ const TICKS: u32 = 16;
 const KEY_HOLD: f64 = 10.0;
 /// How long the tab's `enter` holds its note, seconds.
 const STRIKE: f64 = 0.4;
+/// How long after the first of two compared the second is struck, seconds
+/// ([`Bench::compare`]): the first's note held, and a breath of its tail.
+const BETWEEN: f64 = STRIKE + 0.35;
 
 /// How a key of the keyboard is held: by the pointer, or a computer key
 /// at its place on the keyboard.
@@ -450,6 +453,21 @@ impl Bench {
     pub fn tap(&mut self, out: &mut impl Commands, at: u64, (patches, note): (&[PatchId], f32)) {
         let hold = (STRIKE * f64::from(self.rate())) as u64;
         self.strike(out, (at, Tag::NONE), (patches, note), hold);
+    }
+
+    /// `note` tapped on `first` from `at`, then on `then` [`BETWEEN`]
+    /// seconds later: two heard one after the other to tell them apart (an
+    /// instrument and what a theme swaps it for).
+    pub fn compare(
+        &mut self,
+        out: &mut impl Commands,
+        at: u64,
+        (first, then): (&[PatchId], &[PatchId]),
+        note: f32,
+    ) {
+        let later = (BETWEEN * f64::from(self.rate())) as u64;
+        self.tap(out, at, (first, note));
+        self.tap(out, at + later, (then, note));
     }
 
     /// `note` on each of `patches` from `at` with `tag`, held `hold`
@@ -736,6 +754,33 @@ mod tests {
         assert_eq!(held(&synth), [67.0]);
         synth.render_to(&mut out);
         assert!(held(&synth).is_empty(), "{:?}", held(&synth));
+        assert_eq!(synth.dropped(), 0);
+    }
+
+    /// Two compared: the first tapped at once, the second only once the
+    /// first's note is let go of, each on its own slot.
+    #[test]
+    fn two_compared_are_heard_one_after_the_other() {
+        use crate::theme::{CLASSIC, HALLOWEEN};
+        const RATE: u32 = 48_000;
+        let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
+        let choir =
+            crate::themes::swaps::built_in_theme_patch(&HALLOWEEN, Atom::Bell.name()).unwrap();
+        let (one, two) = (conductor::audition(0), conductor::audition(1));
+        assert!(synth.set_patch(one, choir) && synth.set_patch(two, choir));
+        Bench::new(RATE).compare(&mut synth, 0, (&[one], &[two]), 67.0);
+        let sounding = |synth: &jodel_synth::Synth| {
+            let mut on: Vec<_> = synth.voices().filter(|v| v.held).map(|v| v.patch).collect();
+            on.dedup();
+            on
+        };
+        let frames = |s: f64| 2 * (s * f64::from(RATE)) as usize;
+        let mut out = vec![0.0f32; frames(STRIKE / 2.0)];
+        synth.render_to(&mut out);
+        assert_eq!(sounding(&synth), [one]);
+        let mut out = vec![0.0f32; frames(BETWEEN)];
+        synth.render_to(&mut out);
+        assert_eq!(sounding(&synth), [two]);
         assert_eq!(synth.dropped(), 0);
     }
 }

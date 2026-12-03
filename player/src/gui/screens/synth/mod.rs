@@ -1,15 +1,15 @@
 //! The Synth tab in iced's widgets ([`crate::core::synth_tab`]), drawn
 //! from its model ([`crate::view::synth::SynthView`]) in the side pane
-//! under the tabs: a panel, on it the header (the sound's name and marks,
+//! under the tabs: a panel, on it the header (the instrument's name and marks,
 //! and its actions: [`header`]; the prompt in their place while a name is
-//! written or a removal confirmed), the sound library down the left
-//! ([`sounds`]: the search over the list, a click loads a sound), the
-//! sound's patch in the middle ([`patch`]: a layered sound's layers, the
-//! shown one's engine, its envelope's curve and sliders, its parameters),
+//! written or a removal confirmed), the instrument library down the left
+//! ([`sounds`]: the search over the list, a click loads an instrument), the
+//! instrument's patch in the middle ([`patch`]: a layered instrument's layers,
+//! the shown one's engine, its envelope's curve and sliders, its parameters),
 //! and the keyboard across the foot (two octaves from C4, the keys held
 //! lit, the computer's keys written on theirs). A slider's press holds the
 //! pointer ([`Grab::SynthKnob`]), and so does the keyboard's
-//! ([`Grab::Piano`]): the key under it sounds while it is held.
+//! ([`Grab::Piano`]): the key under it instruments while it is held.
 
 mod header;
 mod patch;
@@ -17,7 +17,7 @@ mod sounds;
 
 pub use header::{action_id, PROMPT_CANCEL, PROMPT_OK};
 pub use patch::{engine_id, knob_id, layer_id};
-pub use sounds::{id as sound_id, SEARCH};
+pub use sounds::{hear_id, id as sound_id, SEARCH};
 
 use iced::widget::{column, container, opaque, row, stack, text};
 use iced::{Alignment, Element, Fill, Size, Widget as _};
@@ -31,14 +31,14 @@ use crate::gui::widgets::{self, Reveal};
 use crate::gui::window::Message;
 use crate::view::synth::{Keyboard, SynthView};
 
-/// The sounds' column, in points.
+/// The instruments' column, in points.
 const SOUNDS_WIDTH: f32 = 280.0;
 /// The keyboard's row.
 const KEYBOARD: f32 = 104.0;
 /// The id of the keyboard's area (the tests press it).
 pub const PIANO: &str = "synth-piano";
 
-/// What keeps what the keys are on in view: the sound selected in the
+/// What keeps what the keys are on in view: the instrument selected in the
 /// list.
 pub fn reveal(state: &State) -> Reveal {
     let name = synth_tab::selected(state).map_or("", |e| e.name.as_str());
@@ -46,7 +46,7 @@ pub fn reveal(state: &State) -> Reveal {
 }
 
 /// The tab in a pane of `size`: its panel, and on it the header, the
-/// sounds, the patch and the keyboard.
+/// instruments, the patch and the keyboard.
 pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
     let m = SynthView::of(state);
     let body = column![

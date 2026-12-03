@@ -1,26 +1,26 @@
-//! The Synth tab's actions on the sound library: what its header does to
-//! the sound selected, each written by the library's writer
+//! The Synth tab's actions on the instrument library: what its header does to
+//! the instrument selected, each written by the library's writer
 //! ([`crate::store::library::LibraryStore`], in the order asked) and the
 //! tab's list read again once it is ([`crate::instruments::Shelf`]).
 //!
-//! - **Save** keeps the sound's edits: an edit of a built-in sound becomes
-//!   the user's file over it, the user's own sound is written again (a
-//!   layered sound's edited layers, each).
-//! - **Save as** keeps the sound as it is now under a new name, the user's
-//!   own. A layered sound's edited layers are copied, each a sound of its
-//!   own named after the new one and what is left of the layer's name past
-//!   the sound's (`Brass`'s `BrassPd` saved as `Horns`: `Horns Pd`); its
-//!   other layers are the originals, as they are. Once the writer says the
+//! - **Save** keeps the instrument's edits: an edit of a built-in instrument
+//!   becomes the user's file over it, the user's own instrument is written
+//!   again (a layered instrument's edited layers, each).
+//! - **Save as** keeps the instrument as it is now under a new name, the user's
+//!   own. A layered instrument's edited layers are copied, each an instrument
+//!   of its own named after the new one and what is left of the layer's name
+//!   past the instrument's (`Brass`'s `BrassPd` saved as `Horns`: `Horns Pd`);
+//!   its other layers are the originals, as they are. Once the writer says the
 //!   copy is written, the original's edits are dropped (they went with
 //!   the copy) and the copy is selected.
-//! - **New** makes a sound of the engine shown at its defaults.
-//! - **As built** (a built-in sound with the user's file over it, or a
-//!   layer of it) takes the user's file away: the sound as built again.
+//! - **New** makes an instrument of the engine shown at its defaults.
+//! - **As built** (a built-in instrument with the user's file over it, or a
+//!   layer of it) takes the user's file away: the instrument as built again.
 //! - **Undo edits** drops what is not saved; it writes nothing.
-//! - **Rename** and **Delete**, the user's own sounds alone, and not one a
-//!   layered sound strikes.
+//! - **Rename** and **Delete**, the user's own instruments alone, and not one a
+//!   layered instrument strikes.
 //!
-//! Whether an action does anything to the sound selected is one check
+//! Whether an action does anything to the instrument selected is one check
 //! ([`check`]), what the header fades by and what refuses it. A name is
 //! asked first ([`Prompt`]), checked as it is written exactly as the
 //! library checks it ([`problem`]: why it cannot be one is shown); a
@@ -40,19 +40,19 @@ use crate::store::library::{Answered, ItemJob, LibraryJob};
 /// A header's action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
-    /// A new sound (its name asked).
+    /// A new instrument (its name asked).
     New,
-    /// The sound's edits saved.
+    /// The instrument's edits saved.
     Save,
-    /// The sound saved under a new name (asked).
+    /// The instrument saved under a new name (asked).
     SaveAs,
-    /// The built-in sound set back as built (confirmed first).
+    /// The built-in instrument set back as built (confirmed first).
     AsBuilt,
-    /// The sound's edits not saved dropped.
+    /// The instrument's edits not saved dropped.
     Undo,
-    /// The user's own sound renamed (its new name asked).
+    /// The user's own instrument renamed (its new name asked).
     Rename,
-    /// The user's own sound deleted (confirmed first).
+    /// The user's own instrument deleted (confirmed first).
     Delete,
 }
 
@@ -92,11 +92,11 @@ impl Ask {
         }
     }
 
-    /// What the prompt asks of the sound `sound`: before the name written,
+    /// What the prompt asks of the instrument `sound`: before the name written,
     /// or the whole question of a confirmation.
     pub fn question(self, sound: &str) -> String {
         match self {
-            Ask::New => "A new sound named".to_owned(),
+            Ask::New => "A new instrument named".to_owned(),
             Ask::SaveAs => format!("Save {sound} as"),
             Ask::Rename => format!("Rename {sound} to"),
             Ask::Delete => format!("Delete {sound}? It cannot be undone."),
@@ -119,7 +119,7 @@ impl Ask {
     }
 
     /// The action a key's operation asks (not the removal key's, which
-    /// depends on the sound).
+    /// depends on the instrument).
     pub fn of_op(op: Op) -> Option<Ask> {
         (Ask::ALL.into_iter()).find(|a| a.op() == op && op != Op::SynthDelete)
     }
@@ -146,7 +146,7 @@ impl Ask {
 pub struct Prompt {
     /// What it asks.
     pub ask: Ask,
-    /// The sound it acts on (New: the one it takes its engine from).
+    /// The instrument it acts on (New: the one it takes its engine from).
     pub sound: String,
     /// The name as written so far.
     pub text: String,
@@ -161,27 +161,27 @@ impl Prompt {
     }
 }
 
-/// The edits a sound asked written took (Save as): dropped once the
+/// The edits an instrument asked written took (Save as): dropped once the
 /// library's writer says it is written, whatever is selected then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drop {
-    /// The sound written.
+    /// The instrument written.
     pub name: String,
-    /// The sounds whose edits went into it.
+    /// The instruments whose edits went into it.
     pub took: Vec<String>,
 }
 
 /// Why an action is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// It does nothing to this sound: why (the header fades it).
+    /// It does nothing to this instrument: why (the header fades it).
     Nothing(String),
     /// The library is not written this session.
     ReadOnly,
 }
 
-/// What the sound `entry` strikes (none: no sound selected), each with its
-/// patch as the book has it (none: no patch).
+/// What the instrument `entry` strikes (none: no instrument selected), each
+/// with its patch as the book has it (none: no patch).
 fn struck(state: &State, entry: &Entry) -> Vec<(String, Option<Patch>)> {
     state.patches.struck(&state.catalog.shelf, &entry.name)
 }
@@ -194,7 +194,7 @@ fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
         .collect()
 }
 
-/// Whether the sound `name` is a built-in one with the user's file over
+/// Whether the instrument `name` is a built-in one with the user's file over
 /// it (or one kept this session, not read again yet).
 fn over_built_in(state: &State, name: &str) -> bool {
     let book = &state.patches;
@@ -203,7 +203,7 @@ fn over_built_in(state: &State, name: &str) -> bool {
 }
 
 /// The names `entry`'s As built sets back: it, or a layer of it, where it
-/// is a built-in sound with the user's file over it.
+/// is a built-in instrument with the user's file over it.
 fn set_back(state: &State, entry: &Entry) -> Vec<String> {
     let mut names = vec![entry.name.clone()];
     if entry.kind == Kind::Layered {
@@ -213,7 +213,7 @@ fn set_back(state: &State, entry: &Entry) -> Vec<String> {
     names
 }
 
-/// What is left of the layer `layer`'s name past the sound `source`'s,
+/// What is left of the layer `layer`'s name past the instrument `source`'s,
 /// where it ends at a word's edge (what is left starts with a space, a
 /// capital or a digit: `BrassPd` of `Brass` is `Pd`, `Brass 2` is `2`, but
 /// `Brassy` stays `Brassy`), else all of it: what its copy is named after,
@@ -231,7 +231,7 @@ pub(super) fn rest<'a>(source: &str, layer: &'a str) -> &'a str {
 
 /// What saving `entry` as `name` writes: each layer it strikes with the
 /// name it is saved under (a copy's, where its patch is edited, else its
-/// own: a layered sound's unedited layers stay the originals). A patch's
+/// own: a layered instrument's unedited layers stay the originals). A patch's
 /// one layer is saved under `name` itself.
 fn copies(state: &State, entry: &Entry, name: &str) -> Vec<(String, String)> {
     (struck(state, entry).into_iter())
@@ -248,15 +248,15 @@ fn copies(state: &State, entry: &Entry, name: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether `ask` does anything to the sound `entry` (none: no sound
+/// Whether `ask` does anything to the instrument `entry` (none: no instrument
 /// selected), and may be done now: the text its prompt starts with (none
 /// for one that asks nothing first: Save, Undo edits), or why not. The
 /// header's fading and every refusal come from here.
 pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<String>, Refusal> {
     let nothing = |why: String| Err(Refusal::Nothing(why));
     let text = match (ask, entry) {
-        (Ask::New, _) => "New sound".to_owned(),
-        (_, None) => return nothing("No sound is selected".to_owned()),
+        (Ask::New, _) => "New instrument".to_owned(),
+        (_, None) => return nothing("No instrument is selected".to_owned()),
         (Ask::Save | Ask::Undo, Some(e)) => {
             if unsaved(state, e).is_empty() {
                 return nothing(format!("{} has no edits", e.name));
@@ -281,20 +281,24 @@ pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<St
         (Ask::Rename | Ask::Delete, Some(e)) => {
             if e.origin != Origin::Own {
                 return nothing(format!(
-                    "{} is built in: only your own sounds are renamed or deleted",
+                    "{} is built in: only your own instruments are renamed or deleted",
                     e.name
                 ));
             }
-            // A layered sound's file is not rewritten: neither while one
-            // plays it. The jingles and the swaps are renamed with it, so it
-            // is only not deleted while they play it.
+            // Not deleted while anything plays it, every one named. A layered
+            // instrument's file is not rewritten: not renamed while one plays
+            // it (the jingles and the swaps are renamed with it).
             let users = state.catalog.instrument_users(&e.name);
+            if ask == Ask::Delete && !users.is_empty() {
+                let said = users.said();
+                return nothing(format!("{} is not deleted while it is {said}", e.name));
+            }
             if !users.layered.is_empty() {
                 let layered = users.layered.join(", ");
-                return nothing(format!("{} is a layer of {layered}", e.name));
-            }
-            if ask == Ask::Delete && !users.is_empty() {
-                return nothing(format!("{} is {}", e.name, users.said()));
+                return nothing(format!(
+                    "{} is not renamed while it is a layer of {layered}",
+                    e.name
+                ));
             }
             if ask == Ask::Rename && !unsaved(state, e).is_empty() {
                 return nothing(format!("Save or undo {}'s edits first", e.name));
@@ -312,7 +316,7 @@ pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<St
     Ok(ask.prompts().then_some(text))
 }
 
-/// What the tab's header can do to the sound selected now: each action
+/// What the tab's header can do to the instrument selected now: each action
 /// that does something to it, in [`Ask::ALL`]'s order (one refused only
 /// while the library is not written is not faded: pressed, it says why).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -370,7 +374,7 @@ fn send(job: ItemJob<Instrument>, fx: &mut Vec<Effect>) {
     fx.push(Effect::Library(Box::new(LibraryJob::Instrument(job))));
 }
 
-/// The sound `name` selected, shown once the writer says it is written
+/// The instrument `name` selected, shown once the writer says it is written
 /// (if it is still the one selected then), and the edits of `took` dropped
 /// then (whatever is selected). Every job is answered (with no writer, by
 /// the app with its failure), so the wait always ends.
@@ -385,7 +389,7 @@ fn wait(state: &mut State, name: &str, took: Vec<String>) {
     }
 }
 
-/// A header's action on the sound selected: done, its prompt opened where
+/// A header's action on the instrument selected: done, its prompt opened where
 /// it asks first, or refused with why.
 pub(super) fn ask(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
     let entry = selected(state).cloned();
@@ -407,7 +411,7 @@ pub(super) fn ask(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The removal key (`delete`): the user's own sound deleted, a built-in
+/// The removal key (`delete`): the user's own instrument deleted, a built-in
 /// one set back as built; each asked to be confirmed.
 pub(super) fn ask_removal(state: &mut State, fx: &mut Vec<Effect>) {
     let own = selected(state).is_some_and(|e| e.origin == Origin::Own);
@@ -415,7 +419,7 @@ pub(super) fn ask_removal(state: &mut State, fx: &mut Vec<Effect>) {
 }
 
 /// The prompt's answer: done as it asks, if it can be (else it stays open,
-/// and why it cannot is said; the sound gone meanwhile, it closes).
+/// and why it cannot is said; the instrument gone meanwhile, it closes).
 pub(super) fn confirm(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(p) = state.synth.prompt.clone() else {
         return;
@@ -466,7 +470,7 @@ pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     true
 }
 
-/// A new sound `name`, the shown layer's engine (none: the first engine)
+/// A new instrument `name`, the shown layer's engine (none: the first engine)
 /// at its defaults.
 fn new(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
     let engine = layer(state).map_or(AnyParams::ENGINES[0], |(_, p)| p.engine.engine());
@@ -484,10 +488,10 @@ fn new(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
         fx,
     );
     wait(state, &name, Vec::new());
-    state.info(format!("{name}: a new sound on {engine}"));
+    state.info(format!("{name}: a new instrument on {engine}"));
 }
 
-/// The sound `entry` as it is now saved as the user's own `name`, one job
+/// The instrument `entry` as it is now saved as the user's own `name`, one job
 /// written whole or not at all (a layered one's edited layers copied with
 /// it, its file naming the copies and the other layers); its edits
 /// dropped once it is written.
@@ -544,7 +548,7 @@ fn edits(state: &mut State, entry: &Entry, keep: bool, fx: &mut Vec<Effect>) {
     state.info(format!("{}: {done}", entry.name));
 }
 
-/// The user's own sound `name` deleted, the next one listed selected.
+/// The user's own instrument `name` deleted, the next one listed selected.
 fn delete(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
     let list: Vec<String> = super::listed(state).map(|e| e.name.clone()).collect();
     let next = (list.iter().position(|n| n == name))
@@ -565,7 +569,7 @@ fn delete(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
     state.info(format!("{name} deleted"));
 }
 
-/// The built-in sound `entry` as built: the user's file of it and of each
+/// The built-in instrument `entry` as built: the user's file of it and of each
 /// built-in layer of it taken away, and their edits.
 fn as_built(state: &mut State, entry: &Entry, fx: &mut Vec<Effect>) {
     for name in set_back(state, entry) {
@@ -576,8 +580,8 @@ fn as_built(state: &mut State, entry: &Entry, fx: &mut Vec<Effect>) {
 }
 
 /// The library's writer answered a job (the library read again with it):
-/// where it writes a sound whose Save as took edits, those dropped if it
-/// was written (whatever is selected now); where it writes the sound
+/// where it writes an instrument whose Save as took edits, those dropped if it
+/// was written (whatever is selected now); where it writes the instrument
 /// waited for, the wait over: shown if it was written and is still the
 /// one selected, else said (its failure said here, once). Whether it said
 /// the job's failure.

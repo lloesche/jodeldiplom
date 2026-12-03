@@ -247,7 +247,7 @@ impl Grab {
             Grab::Slider(..) => state.karaoke.dragging.is_some(),
             Grab::LyricWord { .. } => editing(state).is_some_and(|s| s.held.is_some()),
             Grab::SynthKnob(..) => state.synth.dragging.is_some(),
-            Grab::MomentKnob(..) => state.themes_tab.seq.dragging.is_some(),
+            Grab::MomentKnob(..) => state.sequencer.dragging.is_some(),
             Grab::ShaderKnob(..) => state.shader.dragging.is_some(),
             Grab::Piano(_) => state.synth.mouse.is_some(),
         }

@@ -178,8 +178,8 @@ pub enum Context {
     NowPlaying,
     /// The settings screen.
     Settings,
-    /// A list to choose one from: the settings' device list and theme list,
-    /// the Themes tab's sound list.
+    /// A list to choose one from: the settings' device list and theme
+    /// list.
     ChoiceList,
     /// The folder list the data folder is chosen in.
     FolderList,
@@ -206,15 +206,20 @@ pub enum Context {
     LyricsText,
     /// The Synth tab.
     Synth,
-    /// Typing a search of the Synth tab's sounds (after `/`).
+    /// Typing a search of the Synth tab's instruments (after `/`).
     SynthSearch,
-    /// Writing a sound's name on the Synth tab, or confirming a removal
-    /// (the prompt takes the keys).
+    /// Writing an instrument's name on the Synth tab, or confirming a
+    /// removal (the prompt takes the keys).
     SynthName,
     /// The Themes tab.
     Themes,
-    /// The Themes tab's sounds (before [`Context::Themes`]).
-    ThemeSounds,
+    /// The Themes tab's events (before [`Context::Themes`]).
+    ThemeEvents,
+    /// The Themes tab's swaps (before [`Context::Themes`]).
+    ThemeSwaps,
+    /// A list open on the Themes tab, searched as it is typed (its keys
+    /// alone).
+    ThemePick,
     /// The Themes tab's sequencer, while it has the keys (before
     /// [`Context::Themes`]).
     Sequencer,
@@ -251,10 +256,12 @@ impl Context {
             Context::LyricsEditor => "Lyrics editor (e on the Karaoke tab)",
             Context::LyricsText => "Lyrics editor, writing (after enter)",
             Context::Synth => "Synth tab",
-            Context::SynthSearch => "Synth tab, searching the sounds (after /)",
-            Context::SynthName => "Synth tab, naming a sound (or confirming a removal)",
+            Context::SynthSearch => "Synth tab, searching the instruments (after /)",
+            Context::SynthName => "Synth tab, naming an instrument (or confirming a removal)",
             Context::Themes => "Themes tab",
-            Context::ThemeSounds => "Themes tab, the sounds",
+            Context::ThemeEvents => "Themes tab, the events",
+            Context::ThemeSwaps => "Themes tab, the swaps",
+            Context::ThemePick => "Themes tab, a list open (type to search it)",
             Context::SeqName => "Themes tab, writing a track's name",
             Context::Sequencer => {
                 "Themes tab, the sequencer (after enter on the moments, or a click on it)"
@@ -284,6 +291,7 @@ impl Context {
                 | Context::SeqName
                 | Context::SynthSearch
                 | Context::SynthName
+                | Context::ThemePick
         )
     }
 }
@@ -362,17 +370,15 @@ pub fn contexts(state: &State) -> Vec<Context> {
                 vec![Context::SynthSearch]
             }
             Side::Synth => anywhere(&[Context::Synth]),
-            Side::Themes if state.themes_tab.picking.is_some() => anywhere(&[Context::ChoiceList]),
-            Side::Themes if crate::core::sequencer::naming(state) => vec![Context::SeqName],
-            Side::Themes if crate::core::sequencer::has_keys(state) => {
-                anywhere(&[Context::Sequencer, Context::Themes])
-            }
-            Side::Themes
-                if state.themes_tab.section == crate::core::themes_tab::Section::Sounds =>
-            {
-                anywhere(&[Context::ThemeSounds, Context::Themes])
-            }
-            Side::Themes => anywhere(&[Context::Themes]),
+            Side::Themes if state.themes_tab.picking.is_some() => vec![Context::ThemePick],
+            Side::Themes => match state.themes_tab.section {
+                crate::core::themes_tab::Section::Events => {
+                    anywhere(&[Context::ThemeEvents, Context::Themes])
+                }
+                crate::core::themes_tab::Section::Swaps => {
+                    anywhere(&[Context::ThemeSwaps, Context::Themes])
+                }
+            },
             Side::Shader if crate::core::shader_tab::searching(state) => {
                 vec![Context::ShaderSearch]
             }

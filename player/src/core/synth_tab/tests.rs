@@ -1,50 +1,15 @@
 use super::*;
 use crate::core::book::Status;
 use crate::core::keymap::{contexts, Context};
+use crate::core::test_disk::Disk;
 use crate::core::{update, Action};
 use crate::instruments::Instrument;
 use crate::library::Origin;
-use crate::store::library::{Answered, ItemJob, Libraries, LibraryJob};
-
-/// The libraries in a folder of their own, their jobs done as the writer
-/// does them.
-struct Disk {
-    _dir: jodel_testkit::TempDir,
-    libraries: Libraries,
-}
-
-impl Disk {
-    fn new(name: &str) -> Disk {
-        let dir = jodel_testkit::TempDir::new(name);
-        let data = crate::store::dirs::Data(dir.join("data"));
-        Disk {
-            libraries: Libraries::open(&data),
-            _dir: dir,
-        }
-    }
-
-    /// The library's jobs among `fx` done, each answered as the writer
-    /// answers it (the library read again, with the job and how it went).
-    fn run(&mut self, state: &mut State, fx: Vec<Effect>) {
-        for e in fx {
-            if let Effect::Library(job) = e {
-                let job = *job;
-                let done = job.clone().run(&mut self.libraries);
-                let mut fresh = self.libraries.reloaded();
-                fresh.answered = Some(Answered { job, done });
-                update(state, Action::LibraryChanged(Box::new(fresh)));
-            }
-        }
-    }
-}
+use crate::store::library::{Answered, ItemJob, LibraryJob};
 
 /// The Synth tab shown over the library on `disk`.
 fn tab(disk: &Disk) -> State {
-    let mut state = State::new("/music".into(), crate::config::Config::default());
-    state.side = Side::Synth;
-    let fresh = disk.libraries.reloaded();
-    update(&mut state, Action::LibraryChanged(Box::new(fresh)));
-    state
+    disk.state(Side::Synth)
 }
 
 fn op(state: &mut State, op: Op) -> Vec<Effect> {
@@ -381,13 +346,21 @@ fn the_keyboard_plays_the_selected_sound() {
     let next = selected_name(&state).unwrap().to_owned();
     let fx = op(&mut state, Op::Open);
     assert!(fx.contains(&Effect::Bench(Bench::Tap {
-        what: Struck::Instrument(next),
+        what: Struck::Instrument(next.clone()),
         note: LOW
     })));
+    // A row's ▶: its instrument once, the one selected as it was.
+    let fx = synth(&mut state, SynthAction::Hear("Bell".into()));
+    let bell = Bench::Tap {
+        what: Struck::Instrument("Bell".into()),
+        note: LOW,
+    };
+    assert_eq!(fx, [Effect::Bench(bell)]);
+    assert_eq!(selected_name(&state), Some(next.as_str()));
 }
 
-/// The Synth and Themes tabs' keys (their prompts', searches', sound
-/// lists' and sequencer's too) hide none bound anywhere (playing,
+/// The Synth and Themes tabs' keys (their prompts', searches', tables',
+/// lists' and the sequencer's too) hide none bound anywhere (playing,
 /// skipping, the queue saved, …), but these, meant so: `←` `→` the Synth
 /// tab's layers and the sequencer's steps over the seek, and shift with
 /// `←` `→` the sequencer's notes shorter and longer over previous and next
@@ -405,7 +378,9 @@ fn the_tabs_keys_hide_none_bound_anywhere() {
         Context::SynthName,
         Context::SynthSearch,
         Context::Themes,
-        Context::ThemeSounds,
+        Context::ThemeEvents,
+        Context::ThemeSwaps,
+        Context::ThemePick,
         Context::Sequencer,
         Context::SeqName,
     ];

@@ -252,25 +252,26 @@ pub enum Op {
     LyricsUndo,
     /// Lyrics editor: redo a change undone.
     LyricsRedo,
-    /// Synth: the selected sound's layer so many on (back, when negative).
+    /// Synth: the selected instrument's layer so many on (back, when
+    /// negative).
     SynthAtom(i8),
     /// Synth: the keyboard's key so many semitones over its lowest C,
     /// pressed (held while the key is).
     SynthNote(i8),
     /// Synth: the computer's keys an octave down or up.
     SynthOctave(i8),
-    /// Synth: a new sound (its name asked).
+    /// Synth: a new instrument (its name asked).
     SynthNew,
-    /// Synth: save the sound's edits.
+    /// Synth: save the instrument's edits.
     SynthSave,
-    /// Synth: save the sound as a new one (its name asked).
+    /// Synth: save the instrument as a new one (its name asked).
     SynthSaveAs,
-    /// Synth: rename the user's own sound (its name asked).
+    /// Synth: rename the user's own instrument (its name asked).
     SynthRename,
-    /// Synth: delete the user's own sound, or set a built-in one back as
-    /// built (asked first).
+    /// Synth: delete the user's own instrument, or set a built-in one back
+    /// as built (asked first).
     SynthDelete,
-    /// Synth: drop the sound's edits not saved yet.
+    /// Synth: drop the instrument's edits not saved yet.
     SynthUndo,
     /// Sequencer: a key of its cursor's.
     Seq(crate::jingle::cursor::Press),
@@ -280,9 +281,12 @@ pub enum Op {
     SeqSwitch,
     /// Themes: the theme so many on selected (back, when negative).
     ThemeStep(i8),
-    /// Themes: the other section (the sounds, the moments).
+    /// Themes: the other table (the events, the swaps).
     ThemesSection,
-    /// Themes: the role's sound back to the one beneath the user's.
+    /// Themes: the row heard (an event's jingle; a swap's instrument, then
+    /// what it is swapped for).
+    ThemesHear,
+    /// Themes: the row's user's line taken away, the one beneath it again.
     ThemesReset,
     /// Shader: the stack's pass so many on selected (back, when
     /// negative).
@@ -430,21 +434,22 @@ impl Op {
             Op::LyricsDelete => "Lyrics: take the word out",
             Op::LyricsUndo => "Lyrics: undo",
             Op::LyricsRedo => "Lyrics: redo",
-            Op::SynthAtom(_) => "Synth: the sound's next layer",
+            Op::SynthAtom(_) => "Synth: the instrument's next layer",
             Op::SynthNote(_) => "Synth: play a key",
             Op::SynthOctave(_) => "Synth: the keys an octave down or up",
-            Op::SynthNew => "Synth: a new sound",
-            Op::SynthSave => "Synth: save the sound",
-            Op::SynthSaveAs => "Synth: save the sound as",
-            Op::SynthRename => "Synth: rename the sound",
-            Op::SynthDelete => "Synth: delete the sound, or set it back as built",
-            Op::SynthUndo => "Synth: undo the sound's edits",
+            Op::SynthNew => "Synth: a new instrument",
+            Op::SynthSave => "Synth: save the instrument",
+            Op::SynthSaveAs => "Synth: save the instrument as",
+            Op::SynthRename => "Synth: rename the instrument",
+            Op::SynthDelete => "Synth: delete the instrument, or set it back as built",
+            Op::SynthUndo => "Synth: undo the instrument's edits",
             Op::Seq(_) => "Sequencer: the cursor",
             Op::SeqPlay => "Sequencer: play the moment",
             Op::SeqSwitch => "Sequencer: the overview or the roll",
             Op::ThemeStep(_) => "Themes: the theme before or after",
-            Op::ThemesSection => "Themes: the sounds or the moments",
-            Op::ThemesReset => "Themes: the role's sound back to the one beneath",
+            Op::ThemesSection => "Themes: the events or the swaps",
+            Op::ThemesHear => "Themes: hear the event's jingle, or the swap",
+            Op::ThemesReset => "Themes: set the event or the swap back",
             Op::ShaderLayer(_) => "Shader: the stack's next pass",
             Op::ShaderMove(_) => "Shader: move the pass",
             Op::ShaderRemove => "Shader: take the pass out",
@@ -586,7 +591,8 @@ impl Op {
             Op::SeqPlay => (Themes, Key),
             Op::ThemeStep(_) => (Themes, Move),
             Op::ThemesSection => (Themes, Command),
-            Op::ThemesReset => (ThemeSounds, Command),
+            Op::ThemesHear => (Themes, Key),
+            Op::ThemesReset => (Themes, Command),
             Op::ShaderLayer(_) | Op::ShaderMove(_) => (Shader, Move),
             Op::ShaderRemove | Op::ShaderKeep | Op::ShaderAsBuilt => (Shader, Command),
         }
