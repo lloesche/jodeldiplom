@@ -5,9 +5,12 @@
 //! announcer's calls, the diploma's moments and a preparation's results)
 //! and every sound of the Synth tab, in a few keys (and none), at a few
 //! tempos and grids (one in three, one with sung lines in the way, the
-//! free clock) and two rates. What each sends the synth is digested
-//! (every command, its numbers to the bit) and, for some, what the synth
-//! renders from it (every sample, to the bit); the digests are pinned in
+//! free clock) and two rates, in Classic; and in every other theme at one
+//! of each, in no key and one. What each sends the synth is digested
+//! (every command, its numbers to the bit, each note's patch by what the
+//! synth holds in its slot, not by the slot's place in the bank) and, for
+//! some (every other theme's: all), what the synth renders from it
+//! (every sample, to the bit); the digests are pinned in
 //! `tests/snapshots/moments.txt` (set `UPDATE_SNAPSHOTS=1` to rewrite
 //! them after a change meant to be heard). With `MOMENTS_DUMP=<folder>` it writes what
 //! each piece sends there instead, a command a line, so two builds can be
@@ -18,9 +21,10 @@ use std::path::PathBuf;
 
 use jodel_rhythm::key::Key;
 use jodel_rhythm::{Analysis, Region};
-use jodel_synth::{Command, Synth};
+use jodel_synth::{Command, Cue, Synth};
 use jodeldiplom::sfx::bench::{Bench, SOUNDS};
 use jodeldiplom::sfx::conductor::{Called, Clock, Conductor, Diploma, Event, Sheet};
+use jodeldiplom::theme::{Theme, CLASSIC, THEMES};
 use jodeldiplom::tiers::Tier;
 use xxhash_rust::xxh3::xxh3_64;
 
@@ -298,15 +302,15 @@ fn pieces(rate: u32) -> Vec<Piece> {
     p
 }
 
-/// What `piece` sends from a conductor at `rate` on `clock` in `key`,
-/// and the synth it is for.
+/// What `piece` sends from a conductor at `rate` on `clock` in `key`, in
+/// `theme`, and the synth it is for.
 fn sent(
-    rate: u32,
+    (rate, theme): (u32, &Theme),
     clock: Clock,
     key: Option<(Key, i8)>,
     piece: &dyn Fn(&mut Conductor, &mut Vec<Command>),
 ) -> (Vec<Command>, Synth) {
-    let (mut c, synth) = Conductor::new(rate, &jodeldiplom::theme::CLASSIC);
+    let (mut c, synth) = Conductor::new(rate, theme);
     c.time_by(clock);
     match key {
         Some((k, shift)) => c.set_key(Some(&k), shift),
@@ -317,9 +321,36 @@ fn sent(
     (out, synth)
 }
 
-/// A digest of `commands`, every number to the bit.
-fn digest(commands: &[Command]) -> String {
-    format!("{:016x}", xxh3_64(format!("{commands:?}").as_bytes()))
+/// A digest of `commands`, every number to the bit, each note's patch by
+/// what `synth` has in its slot (not the slot's number: where a sound sits
+/// in the bank is no part of how it sounds).
+fn digest(commands: &[Command], synth: &Synth) -> String {
+    let mut text = String::new();
+    for c in commands {
+        match c {
+            Command::At {
+                frame,
+                tag,
+                cue:
+                    Cue::Note {
+                        patch,
+                        note,
+                        length,
+                    },
+            } => {
+                let held = format!("{:?}", synth.patch(*patch));
+                let _ = writeln!(
+                    text,
+                    "{frame} {tag:?} {note:?} {length:?} {:016x}",
+                    xxh3_64(held.as_bytes())
+                );
+            }
+            other => {
+                let _ = writeln!(text, "{other:?}");
+            }
+        }
+    }
+    format!("{:016x}", xxh3_64(text.as_bytes()))
 }
 
 /// A digest of what `synth` renders of `commands` over `seconds`, every
@@ -338,69 +369,102 @@ fn rendered(mut synth: Synth, commands: Vec<Command>, seconds: u32) -> String {
     format!("{:016x}", xxh3_64(&bytes))
 }
 
-/// Every digest, a line each.
+/// Every digest, a line each: every piece in Classic in every key, at
+/// every clock and both rates, what it sends (and, for some, the samples);
+/// then every other theme's at one rate and clock, in no key and one, its
+/// samples too (a theme is the patches its pieces play on).
 fn digests() -> String {
     let mut text = String::new();
-    for rate in [48_000, 44_100] {
-        for (clock_name, clock) in clocks(rate) {
-            for (key_name, key) in keys() {
-                for (name, piece) in pieces(rate) {
-                    let (commands, synth) = sent(rate, clock, key, &*piece);
-                    if let Some(dir) = std::env::var_os("MOMENTS_DUMP") {
-                        // What each piece sends, a command a line, to
-                        // compare two builds by (nothing digested).
-                        let lines: String = commands.iter().map(|c| format!("{c:?}\n")).collect();
-                        let file = format!("{rate}-{clock_name}-{key_name}-{name}.txt");
-                        let path = PathBuf::from(dir).join(file);
-                        durable::write_atomic(&path, lines.as_bytes()).unwrap();
+    for theme in THEMES {
+        let classic = theme.name == CLASSIC.name;
+        for rate in [48_000, 44_100] {
+            for (clock_name, clock) in clocks(rate) {
+                for (key_name, key) in keys() {
+                    let other = rate == 48_000
+                        && clock_name == "steady97"
+                        && matches!(key_name, "nokey" | "aminor");
+                    if !classic && !other {
                         continue;
                     }
-                    let mut line = format!(
-                        "{rate} {clock_name} {key_name} {name} {}",
-                        digest(&commands)
-                    );
-                    // The samples too, for a sure grid and a free one, in
-                    // no key and two, at the device's usual rate (the
-                    // sheet's own sounds are on fixed notes in seconds:
-                    // once).
-                    let sampled = rate == 48_000
-                        && matches!(clock_name, "steady97" | "three134" | "free")
-                        && matches!(key_name, "nokey" | "aminor" | "fmajor")
-                        && (name != "sheet" || (clock_name, key_name) == ("free", "nokey"));
-                    if sampled {
-                        let seconds = match name.as_str() {
-                            "run" => 100,
-                            "sheet" => 62,
-                            _ => 12,
-                        };
-                        let _ = write!(line, " {}", rendered(synth, commands, seconds));
+                    for (name, piece) in pieces(rate) {
+                        let line = piece_line(
+                            theme,
+                            (rate, clock_name, clock),
+                            (key_name, key),
+                            (&name, &*piece),
+                        );
+                        if let Some(line) = line {
+                            text += &line;
+                            text.push('\n');
+                        }
                     }
-                    text += &line;
-                    text.push('\n');
                 }
             }
         }
     }
     // The Synth tab's sounds, each as its bench plays it.
+    let (_, synth) = Conductor::new(48_000, &CLASSIC);
     for (key_name, key) in keys() {
         for bpm in [120.0, 88.8] {
             for (k, sound) in SOUNDS.iter().enumerate() {
                 let mut bench = Bench::new(48_000);
                 let mut out: Vec<Command> = Vec::new();
                 let key = key.map(|(k, _)| k);
-                let theme = &jodeldiplom::theme::CLASSIC;
-                bench.play(&mut out, 1_000, sound.what, (theme, key.as_ref(), bpm));
+                bench.play(&mut out, 1_000, sound.what, (&CLASSIC, key.as_ref(), bpm));
                 let atoms: Vec<&str> = sound.atoms.iter().map(|a| a.name()).collect();
                 let _ = writeln!(
                     text,
                     "bench {key_name} {bpm} {k} {} {}",
-                    digest(&out),
+                    digest(&out, &synth),
                     atoms.join(",")
                 );
             }
         }
     }
     text
+}
+
+/// The line of the piece `name` in `theme` at `rate` on `clock` in `key`
+/// (none: dumped, see the module).
+fn piece_line(
+    theme: &Theme,
+    (rate, clock_name, clock): (u32, &str, Clock),
+    (key_name, key): (&str, Option<(Key, i8)>),
+    (name, piece): (&str, &dyn Fn(&mut Conductor, &mut Vec<Command>)),
+) -> Option<String> {
+    let (commands, synth) = sent((rate, theme), clock, key, piece);
+    let classic = theme.name == CLASSIC.name;
+    let theme_name = theme.name;
+    if let Some(dir) = std::env::var_os("MOMENTS_DUMP") {
+        // What each piece sends, a command a line, to compare two builds
+        // by (nothing digested).
+        let lines: String = commands.iter().map(|c| format!("{c:?}\n")).collect();
+        let file = format!("{theme_name}-{rate}-{clock_name}-{key_name}-{name}.txt");
+        let path = PathBuf::from(dir).join(file);
+        durable::write_atomic(&path, lines.as_bytes()).unwrap();
+        return None;
+    }
+    let mut line = format!(
+        "{theme_name} {rate} {clock_name} {key_name} {name} {}",
+        digest(&commands, &synth)
+    );
+    // The samples too: Classic's for a sure grid and a free one, in no key
+    // and two, at the device's usual rate (the sheet's own sounds are on
+    // fixed notes in seconds: once); every other theme's as it is listed.
+    let sampled = !classic
+        || rate == 48_000
+            && matches!(clock_name, "steady97" | "three134" | "free")
+            && matches!(key_name, "nokey" | "aminor" | "fmajor")
+            && (name != "sheet" || (clock_name, key_name) == ("free", "nokey"));
+    if sampled {
+        let seconds = match name {
+            "run" => 100,
+            "sheet" => 62,
+            _ => 12,
+        };
+        let _ = write!(line, " {}", rendered(synth, commands, seconds));
+    }
+    Some(line)
 }
 
 #[test]
