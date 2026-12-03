@@ -277,10 +277,15 @@ fn note_clay(
     hand: u32,
     shown: Shown,
 ) -> Piece {
-    let fill = look::lit(tone, -0.35 * (1.0 - velocity.clamp(0.0, 1.0) as f32));
+    let mut fill = look::lit(tone, -0.35 * (1.0 - velocity.clamp(0.0, 1.0) as f32));
+    // Under the pointer a note brightens but keeps its size: clay's hover
+    // would lift and grow it, its ends slipping out from under the pointer
+    // that means to drag them.
+    if shown.hovered {
+        fill = look::lit(fill, 0.18);
+    }
     let mut clay = Clay::new(body, radius, fill)
         .height(if shown.bead { 0.7 } else { 0.6 })
-        .hover(if shown.hovered { 1.0 } else { 0.0 })
         .seed(hand);
     if shown.focused {
         clay = clay.glow(look::glow(0.9)).height(1.0);
