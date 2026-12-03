@@ -170,17 +170,32 @@ impl Focus {
         let res = span.res;
         let last = span.tick(span.steps() - 1);
         match (press, on) {
-            (Press::Left, _) => {
+            (Press::Left | Press::Right, _) => {
+                // A held note under the cursor is one step: off its start
+                // to the left, past its end to the right.
+                let held = track.grid().and_then(|t| {
+                    let n = &t.notes[self.note(t, on, res)?];
+                    Some((t.start() + n.step, Notes::held(n)?))
+                });
+                let tick = match (press, held) {
+                    (Press::Left, Some((start, _))) => start - res,
+                    (Press::Left, None) => self.tick - res,
+                    (_, Some((start, len))) => {
+                        let end = start + len.max(res);
+                        span.from
+                            + (end - span.from).div_euclid(res) * res
+                            + if (end - span.from).rem_euclid(res) > 0 {
+                                res
+                            } else {
+                                0
+                            }
+                    }
+                    (_, None) => self.tick + res,
+                };
                 return moved(Focus {
-                    tick: (self.tick - res).max(span.from),
+                    tick: tick.clamp(span.from, last),
                     ..self
-                })
-            }
-            (Press::Right, _) => {
-                return moved(Focus {
-                    tick: (self.tick + res).min(last),
-                    ..self
-                })
+                });
             }
             (Press::Up | Press::Down, On::Steps) => {
                 let to = match press {
@@ -343,6 +358,34 @@ mod tests {
         );
         let fine = jingle("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ step = 60, degree = 1 }]\n");
         assert_eq!(Span::of(&fine).res, 60);
+    }
+
+    /// A held note is one step for the arrows, wherever on it the cursor
+    /// is: right goes past its end, left off its start.
+    #[test]
+    fn the_arrows_step_over_a_held_note_at_once() {
+        let m = jingle("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ step = 240, degree = 1 }, { step = 480, degree = 1, len = 720 }]\n");
+        let span = Span::of(&m);
+        assert_eq!(span.res, 240);
+        let on = |tick| Focus {
+            track: 0,
+            tick,
+            row: Row::Degree(1),
+        };
+        for at in [480, 720, 960] {
+            let right = on(at).press(Press::Right, On::Roll, span, &m).focus.tick;
+            let left = on(at).press(Press::Left, On::Roll, span, &m).focus.tick;
+            assert_eq!((right, left), (1200, 240), "from {at}");
+        }
+        // A note its patch holds is one step too, off it a step at a time.
+        assert_eq!(
+            on(240).press(Press::Right, On::Roll, span, &m).focus.tick,
+            480
+        );
+        assert_eq!(
+            on(0).press(Press::Right, On::Roll, span, &m).focus.tick,
+            240
+        );
     }
 
     /// The keys move the cursor across steps, tracks and rows, and edit
