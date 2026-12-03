@@ -431,6 +431,7 @@ fn refused(state: &mut State, what: &str) -> bool {
     }
     state.sounds_read_only
 }
+
 /// The atom's patch kept as it is now, written as its sound in the user's
 /// sounds.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {

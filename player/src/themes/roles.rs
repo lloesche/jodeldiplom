@@ -396,6 +396,7 @@ pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
     let maps = Maps::of(&Themes::built_in(), theme.name);
     maps.mappings(atom.name())[0].from == Mapped::Own(Source::BuiltIn)
 }
+
 /// The instruments a track can be played on in the built-in theme at
 /// `place` ([`Theme::place`]), as the sequencer offers them: its layered
 /// ones first (`Brass`: one instrument, its layers' patches each edited

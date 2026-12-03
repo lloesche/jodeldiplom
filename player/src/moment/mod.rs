@@ -924,9 +924,12 @@ impl Moment {
         }
         Ok(())
     }
+
     /// Its layered instruments found again by `layers` (the themes'
     /// mappings changed): each one `layers` finds strikes what it says
-    /// now; one it does not find strikes what it did.
+    /// now; one it does not find strikes what it did, where a restart would
+    /// leave that moment out (only a user-only layered role whose sound went
+    /// can miss: a built-in one always falls back to its built-in sound).
     pub fn refind_instruments(&mut self, layers: impl Fn(&str) -> Option<Vec<Atom>>) {
         for t in &mut self.tracks {
             for i in t.instruments_mut() {

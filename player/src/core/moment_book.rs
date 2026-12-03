@@ -187,6 +187,7 @@ impl MomentBooks {
         }
         books
     }
+
     fn shelf(&self, theme: &Theme) -> &Shelf {
         &self.shelves[theme.place().min(self.shelves.len() - 1)]
     }
