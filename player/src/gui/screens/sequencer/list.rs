@@ -72,8 +72,8 @@ fn search<'a>(m: &SequencerView) -> Element<'a, Message> {
     header::search_field(SEARCH, "/ to search the jingles", typed, counts, press)
 }
 
-/// A jingle's row: its ▶, its name, its marks, the dot of edits not
-/// saved.
+/// A jingle's row: its name, its marks, the dot of edits not saved, its
+/// ▶ last (as the Synth tab's rows).
 fn jingle_row<'a>(r: &JingleRow) -> Element<'a, Message> {
     let dot: Element<'a, Message> = if r.unsaved {
         widgets::badge(
@@ -96,9 +96,7 @@ fn jingle_row<'a>(r: &JingleRow) -> Element<'a, Message> {
         .wrapping(text::Wrapping::None)
         .ellipsis(text::Ellipsis::End)
         .width(Fill);
-    let mut line = row![Element::from(play), name]
-        .spacing(space::S)
-        .align_y(Alignment::Center);
+    let mut line = row![name].spacing(space::S).align_y(Alignment::Center);
     if let Some(said) = origin_said(r.origin) {
         let tone = match r.origin {
             Origin::Own => Tone::Good,
@@ -106,7 +104,10 @@ fn jingle_row<'a>(r: &JingleRow) -> Element<'a, Message> {
         };
         line = line.push(widgets::tag(said, tone));
     }
-    let line = line.push(dot).padding(Padding::from([0.0, space::S]));
+    let line = line
+        .push(dot)
+        .push(Element::from(play))
+        .padding(Padding::from([0.0, space::M]));
     let row = widgets::list_row(line.boxed())
         .selected(r.selected)
         .on_press(act(SeqAction::Jingle(r.name.clone())));

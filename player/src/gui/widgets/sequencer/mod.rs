@@ -347,10 +347,17 @@ fn write(
 /// it and sewn round in the accent, under the notes like the beats. On a
 /// note the cursor is the note's glow instead ([`Shown::focused`]).
 fn cursor_patch(cell: Rectangle, under: Color, of: [u32; 2]) -> Piece {
-    let inset = 1.0;
+    // Never smaller than its stitches need (a crowded roll's rows are
+    // thinner): centred on the cell, over its neighbours a little.
+    const LEAST: f32 = 14.0;
+    let size = Size::new(
+        (cell.width - 2.0).max(LEAST),
+        (cell.height - 2.0).max(LEAST),
+    );
+    let center = cell.center();
     let body = Rectangle::new(
-        Point::new(cell.x + inset, cell.y + inset),
-        Size::new(cell.width - 2.0 * inset, cell.height - 2.0 * inset),
+        Point::new(center.x - size.width / 2.0, center.y - size.height / 2.0),
+        size,
     );
     Felt::new(body, radius::CONTROL * 0.6, look::lit(under, -0.1))
         .height(-0.3)
