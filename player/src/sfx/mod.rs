@@ -339,8 +339,13 @@ impl Sfx {
     /// bench's player: a jingle as edited, in a theme, what its preview
     /// lets through (the synth told its tempo, the slots its instruments'
     /// patches).
-    pub fn hear(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::themes_tab::Hear) {
-        let crate::core::themes_tab::Hear {
+    pub fn hear(
+        &mut self,
+        state: &State,
+        desk: Desk<'_>,
+        ask: crate::core::sequencer::preview::Hear,
+    ) {
+        let crate::core::sequencer::preview::Hear {
             jingle,
             theme,
             filter,
@@ -371,7 +376,7 @@ impl Sfx {
             filter,
             transpose,
         };
-        (on.bench).jingle(&mut on.out, on.at, (&stage, key.as_ref(), bpm), preview);
+        (on.bench).jingle(&mut on.out, on.at, (&stage, Some(&key), bpm), preview);
     }
     /// The sung song's loudness told the conductor, so its synth's level
     /// follows it ([`conductor::calibration`]): as measured, as at the

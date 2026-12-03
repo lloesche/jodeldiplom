@@ -4,12 +4,13 @@
 //! own each marked with a tag, one with edits not saved with the accent's
 //! dot; a click loads one into the editor.
 
-use iced::widget::{column, container, mouse_area, row, scrollable, text, Column, Space};
-use iced::{Alignment, Background, Element, Fill, Padding, Widget as _};
+use iced::widget::{column, container, row, scrollable, text, Column, Space};
+use iced::{Alignment, Element, Fill, Padding, Widget as _};
 
 use crate::core::synth_tab::SynthAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space, Tone};
+use crate::gui::screens::header;
 use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::instruments::Kind;
@@ -57,58 +58,13 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The search as a field: what is typed (the caret while it is), how
-/// many of the library's sounds it lists; a click types it.
+/// The search as a field ([`header::search_field`]); a click types it.
 fn search<'a>(m: &SynthView) -> Element<'a, Message> {
-    let (typed, editing) = m.search.clone().unwrap_or_default();
-    let said = if typed.is_empty() && !editing {
-        text("/ to search the sounds")
-            .size(size::LABEL)
-            .color(look::faint_ink())
-    } else {
-        text(typed).size(size::BODY).color(look::ink())
-    };
-    let mut words = row![
-        widgets::icon(widgets::Icon::Search)
-            .size(14.0)
-            .color(look::accent()),
-        said,
-    ]
-    .spacing(space::S)
-    .align_y(Alignment::Center);
-    if editing {
-        words = words.push(
-            container(Space::new())
-                .width(2.0)
-                .height(size::BODY + 4.0)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(look::accent())),
-                    ..container::Style::default()
-                })
-                .boxed(),
-        );
-    }
-    let field = row![
-        words,
-        Space::new().width(Fill),
-        text(format!("{} of {}", m.rows.len(), m.total))
-            .size(size::CAPTION)
-            .font(look::font::numbers())
-            .color(look::faint_ink()),
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center);
-    let well: Element<'a, Message> = widgets::search_well(field, editing)
-        .width(Fill)
-        .center_y(widgets::field::HEIGHT)
-        .padding(Padding::from([0.0, space::M]))
-        .into();
-    mouse_area(container(well).id(SEARCH))
-        .on_press(Message::Act(Action::Synth(SynthAction::Search)))
-        .interaction(iced::mouse::Interaction::Text)
-        .boxed()
+    let typed = m.search.clone().unwrap_or_default();
+    let press = Message::Act(Action::Synth(SynthAction::Search));
+    let counts = (m.rows.len(), m.total);
+    header::search_field(SEARCH, "/ to search the sounds", typed, counts, press)
 }
-
 /// A sound's row: its name, its marks, the dot of edits not saved.
 fn sound_row<'a>(r: &SoundRow) -> Element<'a, Message> {
     let dot: Element<'a, Message> = if r.unsaved {

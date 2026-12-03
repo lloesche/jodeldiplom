@@ -51,12 +51,20 @@ pub fn bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
             .size(size::BODY)
             .color(look::accent())
             .boxed(),
-        None => Element::from(
-            widgets::ghost(track.name().unwrap_or("no layer name").to_owned())
-                .small()
-                .id("sequencer-name")
-                .on_press(grid(GridAction::Name)),
-        ),
+        None => {
+            // Unnamed: a faint invitation, not a value said missing.
+            let (said, faint) = match track.name() {
+                Some(name) => (name.to_owned(), 1.0),
+                None => ("Name this track".to_owned(), 0.55),
+            };
+            Element::from(
+                widgets::ghost(said)
+                    .small()
+                    .opacity(faint)
+                    .id("sequencer-name")
+                    .on_press(grid(GridAction::Name)),
+            )
+        }
     };
     let mut first: Row<Element<'a, Message>> =
         row![named].spacing(space::S).align_y(Alignment::Center);
@@ -64,12 +72,12 @@ pub fn bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     if let Some(now) = track.instrument().filter(|_| steps) {
         first = first.push(instrument(s, now, edit));
     }
-    if let Track::Notes(n) = track {
+    // A pitched track's: a drum has no degrees to move.
+    if let Some(n) = track_notes(track).filter(|n| n.drum.is_none()) {
         first = first.push(Element::from(
             widgets::chip("follows transpose")
                 .small()
                 .lit(n.transposes.then_some(look::accent()))
-                .struck(!n.transposes)
                 .id(TRANSPOSES)
                 .on_press(edit(TrackOp::Transposes(!n.transposes))),
         ));
@@ -114,6 +122,15 @@ pub fn bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
         );
     }
     column![first, second].spacing(space::XS).boxed()
+}
+
+/// The track of notes `track` is, if it is one (on the grid or timed by
+/// seconds).
+fn track_notes(track: &Track) -> Option<&Notes> {
+    match track {
+        Track::Notes(n) => Some(n),
+        _ => None,
+    }
 }
 
 /// The track's instrument `now` a step either way among the library's
@@ -291,7 +308,7 @@ fn settings<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
         text(sequencer::steps::summary(track))
             .size(size::BODY)
             .color(look::dim_ink()),
-        text("Not a grid of notes: its settings")
+        text("Its settings (not a grid of notes)")
             .size(size::CAPTION)
             .color(look::faint_ink()),
         card,

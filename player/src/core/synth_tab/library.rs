@@ -24,12 +24,12 @@
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
-use super::{layer, select, selected, Op};
-use crate::core::header::{self, Ask, Can, Desk, Header, Prompt};
+use super::{layer, select, Op};
+use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
 use crate::core::{Effect, State};
-use crate::instruments::{Entry, Instrument, Kind};
+use crate::instruments::{Entry, Instrument, Kind, Shelf};
 use crate::library::Origin;
-use crate::store::library::{Answered, ItemJob, LibraryJob};
+use crate::store::library::{ItemJob, LibraryJob};
 
 /// The Synth tab's library: the instruments.
 pub(crate) struct Sounds;
@@ -113,22 +113,25 @@ impl Desk for Sounds {
         &mut state.synth.header
     }
 
-    fn selected(state: &State) -> Option<&str> {
-        selected(state).map(|e| e.name.as_str())
+    fn shelf(state: &State) -> &Shelf {
+        &state.catalog.shelf
     }
 
-    fn origin(state: &State, name: &str) -> Option<Origin> {
-        state.catalog.shelf.entry(name).map(|e| e.origin)
+    fn named(state: &State) -> Option<&str> {
+        state.synth.sound.as_deref()
     }
 
     fn select(state: &mut State, name: &str) {
         select(state, name);
     }
 
-    fn listed(state: &State) -> Vec<String> {
-        super::listed(state).map(|e| e.name.clone()).collect()
+    fn search(state: &State) -> Option<&Search> {
+        state.synth.search.as_ref()
     }
 
+    fn search_mut(state: &mut State) -> &mut Option<Search> {
+        &mut state.synth.search
+    }
     fn op(ask: Ask) -> Op {
         match ask {
             Ask::New => Op::SynthNew,
@@ -334,33 +337,4 @@ impl Desk for Sounds {
     fn shown(state: &mut State, _name: &str) {
         state.synth.layer = 0;
     }
-}
-
-/// Whether `ask` does anything to the sound selected, and may be done now
-/// ([`header::check`]).
-pub fn check(state: &State, ask: Ask) -> Result<Option<String>, header::Refusal> {
-    header::check::<Sounds>(state, ask)
-}
-
-/// The key's operation that asks `ask` (the removal key asks Delete or As
-/// built: [`Op::SynthDelete`]).
-pub fn op(ask: Ask) -> Op {
-    Sounds::op(ask)
-}
-
-/// What the header can do now.
-pub fn can(state: &State) -> Can {
-    header::can::<Sounds>(state)
-}
-
-/// Why the prompt cannot be done as it is written, exactly as the library
-/// would refuse it; none: it can.
-pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
-    Sounds::problem(state, prompt)
-}
-
-/// The library's writer answered a job ([`header::answered`]); whether it
-/// said the job's failure.
-pub(crate) fn answered(state: &mut State, answered: Option<&Answered>) -> bool {
-    header::answered::<Sounds>(state, answered)
 }

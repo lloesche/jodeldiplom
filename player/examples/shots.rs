@@ -10,7 +10,7 @@
 //! Synth tab searched (`gui-synth-search`) and asking a name for Save as
 //! (`gui-synth-save-as`); the Sequencer tab on a jingle (`gui-sequencer`),
 //! a track's roll (`gui-sequencer-roll`, a track muted), a drum's
-//! (`gui-sequencer-drum`), a track off the grid (`gui-sequencer-settings`)
+//! (`gui-sequencer-drum`), with no song's key (`gui-sequencer-nosong`), a track off the grid (`gui-sequencer-settings`)
 //! and asking a name for Save as (`gui-sequencer-save-as`); the Themes tab
 //! with a role's sound list (`gui-themes-picker`).
 //! The main screen also with tags and a device name too long for any
@@ -848,6 +848,16 @@ fn main() {
                         SeqAction::Listen(Listen::Theme(1)),
                     ],
                 )
+            }),
+            ("sequencer-nosong", {
+                // No song's key known: the previews in C major, said in
+                // the head; the tick's pip chosen, its roll spelled so.
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::SeqAction;
+                let mut quiet = state.clone();
+                quiet.rhythm.clear();
+                let pip = SeqAction::Grid(GridAction::Track(Some(1)));
+                sequencer_on(&quiet, "tick", &[pip])
             }),
             ("sequencer-roll", {
                 // Its arpeggio chosen: its roll and the sounds it plays,

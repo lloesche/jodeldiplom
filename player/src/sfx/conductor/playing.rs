@@ -206,13 +206,6 @@ fn chord_tone(scale: Scale, index: i32) -> Option<i32> {
 }
 
 /// The note at `index` (from 0) of `scale` over the tonic at `register`
-/// in the score's key; with none what `keyless` says for the `k`-th note
-/// of its track.
-fn pitched(s: &Score, place: (Scale, i32), index: i32, keyless: (&Keyless, usize)) -> Option<f32> {
-    pitch(s.key, place, index, keyless)
-}
-
-/// The note at `index` (from 0) of `scale` over the tonic at `register`
 /// in `key`; with none what `keyless` says for the `k`-th note of its
 /// track.
 fn pitch(
@@ -263,12 +256,21 @@ pub fn note_pitch(
 ) -> Option<f32> {
     let n = t.notes.get(k)?;
     let base = if t.transposes { transpose } else { 0 };
-    let pitch = match n.degree {
-        Some(d) => {
-            let key = key.map(|k| Pentatonic::of(k, 0));
-            let index = d.span().0 - 1 + base;
-            pitch(key, (t.scale, t.register), index, (&t.keyless, k))?
-        }
+    let index = n.degree.map(|d| d.span().0 - 1 + base);
+    sounding((t, n, k), index, key.map(|k| Pentatonic::of(k, 0)))
+}
+
+/// The pitch `n` (the `k`-th of `t`) sounds at in `key`: at `index` (its
+/// degree's place in the scale, from 0, the transpose in it), or (none:
+/// no degree) on the track's drum; its detune on it; none where it sounds
+/// at no pitch.
+fn sounding(
+    (t, n, k): (&Notes, &Note, usize),
+    index: Option<i32>,
+    key: Option<Pentatonic>,
+) -> Option<f32> {
+    let pitch = match index {
+        Some(i) => pitch(key, (t.scale, t.register), i, (&t.keyless, k))?,
         None => t.drum? as f32,
     };
     Some(pitch + n.detune as f32)
@@ -343,10 +345,7 @@ fn note(
             (_, _, Some([none, full])) => none as f32 + (full - none) as f32 * big,
             _ => 1.0,
         };
-    let pitch = match index {
-        Some(i) => pitched(s, (t.scale, t.register), i, (&t.keyless, k))?,
-        None => t.drum? as f32,
-    } + n.detune as f32;
+    let pitch = sounding((t, n, k), index, s.key)?;
     if vel <= 0.0 {
         return None;
     }
@@ -391,7 +390,7 @@ fn shower(
         let degree = sh.degrees[k % sh.degrees.len()];
         let slots = slots(k % sh.instruments.len());
         let place = (sh.scale, sh.register);
-        if let Some(pitch) = pitched(s, place, degree - 1, (&sh.keyless, k)) {
+        if let Some(pitch) = pitch(s.key, place, degree - 1, (&sh.keyless, k)) {
             strike(s, (t, slots), (pitch, v, pan), (None, tag(sh.tag), 0), None);
         }
     }
@@ -406,7 +405,7 @@ fn climb(s: &mut Score, (c, w, slots): (&Climb, Whose, &[PatchId]), from: u64, b
     for (k, beats) in times.enumerate() {
         *s.seed = seed(w, k);
         let i = k as i32;
-        let Some(note) = pitched(s, (c.scale, c.register), i, (&c.keyless, k)) else {
+        let Some(note) = pitch(s.key, (c.scale, c.register), i, (&c.keyless, k)) else {
             continue;
         };
         let vel = c.vel as f32 + c.vel_step as f32 * i as f32;
@@ -427,7 +426,7 @@ fn trail(s: &mut Score, (t, w, slots): (&Trail, Whose, &[PatchId]), first: u64) 
             let d = low - 1 + (s.unit() * (high - low + 1) as f32) as i32;
             let pan = s.scatter(t.spread as f32);
             let place = (t.scale, t.register);
-            if let Some(note) = pitched(s, place, d, (&t.keyless, i as usize)) {
+            if let Some(note) = pitch(s.key, place, d, (&t.keyless, i as usize)) {
                 let vel = t.vel as f32;
                 let at = (at, slots);
                 strike(s, at, (note, vel, pan), (None, tag(t.tag), 0), None);
@@ -629,7 +628,7 @@ impl Conductor {
         let mut s = self.score(out);
         *s.seed = seed(w, 0);
         let degree = c.degrees[k % c.degrees.len()];
-        if let Some(pitch) = pitched(&s, (c.scale, c.register), degree - 1, (&c.keyless, k)) {
+        if let Some(pitch) = pitch(s.key, (c.scale, c.register), degree - 1, (&c.keyless, k)) {
             let at = (cue.at, slots(k % c.instruments.len()));
             strike(
                 &mut s,

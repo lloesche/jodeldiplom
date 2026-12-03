@@ -16,8 +16,9 @@ use jodel_synth::patch::{Adsr, ENVELOPE};
 use jodel_synth::Patch;
 
 use crate::core::book::Status;
+use crate::core::header::{self, Desk};
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::synth_tab::{self, Can, Search, KEYS, LOW};
+use crate::core::synth_tab::{self, Can, Search, Sounds, KEYS, LOW};
 use crate::core::State;
 use crate::instruments::Kind;
 use crate::library::Origin;
@@ -194,7 +195,7 @@ impl SynthView {
             _ => Vec::new(),
         };
         let prompt = (tab.header.prompt.as_ref())
-            .map(|p| PromptView::of(p, "sound", synth_tab::problem(state, p)));
+            .map(|p| PromptView::of(p, "sound", Sounds::problem(state, p)));
         SynthView {
             rows,
             total: state.catalog.shelf.entries().len(),
@@ -211,7 +212,7 @@ impl SynthView {
                 .filter(|_| selected.is_none()),
             layers,
             patch: shown.map(|(name, p)| patch(state, &name, p)),
-            can: synth_tab::can(state),
+            can: header::can::<Sounds>(state),
             prompt,
             keyboard: keyboard(state),
         }

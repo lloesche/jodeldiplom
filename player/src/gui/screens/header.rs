@@ -6,15 +6,16 @@
 //! it is typed and why the library would refuse it, or what the removal
 //! takes, with its answer and Cancel.
 
-use iced::widget::{container, row, text, Space};
+use iced::widget::{container, mouse_area, row, text, Space};
 use iced::{Alignment, Background, Element, Fill, Length, Padding, Widget as _};
 
 use crate::core::header::{Ask, Can};
 use crate::core::keymap::{self, Context, Op};
-use crate::gui::look::{self, height, size, space};
+use crate::gui::look::{self, height, size, space, Tone};
 use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::view::header::PromptView;
+use crate::library::Origin;
+use crate::view::header::{origin_said, PromptView};
 
 /// What a header's button asks of its tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,19 +151,104 @@ fn prompt<'a>(bar: &Bar<'_>, p: &PromptView) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The name as it is typed, in a well ringed in the accent, the caret
-/// after it; what it names before it.
-fn name_field<'a>(p: &PromptView) -> Element<'a, Message> {
-    let caret = container(Space::new())
+/// The item selected as a header's title: its name and its marks (`extra`
+/// first, such as "layered"; then where it comes from: built in, edited,
+/// yours; then edits not saved); none selected: `none` dimmed (the name
+/// being written, or "No sound").
+pub fn title<'a>(
+    item: Option<(&str, Origin, bool)>,
+    extra: &[&'static str],
+    none: String,
+) -> Element<'a, Message> {
+    let Some((name, origin, unsaved)) = item else {
+        return widgets::title(none, size::TITLE, look::dim_ink());
+    };
+    let mut marks = row![].spacing(space::XS).align_y(Alignment::Center);
+    for said in extra {
+        marks = marks.push(widgets::tag(*said, Tone::Faint));
+    }
+    marks = marks.push(match (origin_said(origin), origin) {
+        (Some(said), Origin::Own) => widgets::tag(said, Tone::Good),
+        (Some(said), _) => widgets::tag(said, Tone::Accent),
+        (None, _) => widgets::tag("built in", Tone::Faint),
+    });
+    if unsaved {
+        marks = marks.push(widgets::lit_tag("unsaved edits", look::accent()));
+    }
+    row![
+        widgets::title(name.to_owned(), size::TITLE, look::ink()),
+        marks
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center)
+    .boxed()
+}
+
+/// A library's list's search as a field (its id `id`): what is typed (the
+/// caret while it is; nothing typed: `placeholder`), how many of the
+/// library's `total` items it lists (`shown`); a click sends `press`.
+pub fn search_field<'a>(
+    id: &'static str,
+    placeholder: &'static str,
+    (typed, editing): (String, bool),
+    (shown, total): (usize, usize),
+    press: Message,
+) -> Element<'a, Message> {
+    let said = if typed.is_empty() && !editing {
+        text(placeholder).size(size::LABEL).color(look::faint_ink())
+    } else {
+        text(typed).size(size::BODY).color(look::ink())
+    };
+    let mut words = row![
+        widgets::icon(widgets::Icon::Search)
+            .size(14.0)
+            .color(look::accent()),
+        said,
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center);
+    if editing {
+        words = words.push(caret());
+    }
+    let field = row![
+        words,
+        Space::new().width(Fill),
+        text(format!("{shown} of {total}"))
+            .size(size::CAPTION)
+            .font(look::font::numbers())
+            .color(look::faint_ink()),
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center);
+    let well: Element<'a, Message> = widgets::search_well(field, editing)
+        .width(Fill)
+        .center_y(widgets::field::HEIGHT)
+        .padding(Padding::from([0.0, space::M]))
+        .into();
+    mouse_area(container(well).id(id))
+        .on_press(press)
+        .interaction(iced::mouse::Interaction::Text)
+        .boxed()
+}
+
+/// The caret after what is typed.
+fn caret<'a>() -> Element<'a, Message> {
+    container(Space::new())
         .width(2.0)
         .height(size::BODY + 4.0)
         .style(|_| container::Style {
             background: Some(Background::Color(look::accent())),
             ..container::Style::default()
-        });
+        })
+        .boxed()
+}
+
+/// The name as it is typed, in a well ringed in the accent, the caret
+/// after it; what it names before it.
+fn name_field<'a>(p: &PromptView) -> Element<'a, Message> {
     let typed = row![
         text(p.text.clone()).size(size::BODY).color(look::ink()),
-        caret
+        caret()
     ]
     .spacing(2.0)
     .align_y(Alignment::Center);

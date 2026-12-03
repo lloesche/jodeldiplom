@@ -3,19 +3,16 @@
 //! own marked, edits not saved marked) and its actions, or the prompt in
 //! their place.
 
-use iced::widget::row;
-use iced::{Alignment, Element, Widget as _};
+use iced::Element;
 
+use crate::core::header::Desk;
 use crate::core::keymap::Context;
-use crate::core::synth_tab::{self, SynthAction};
+use crate::core::synth_tab::{Sounds, SynthAction};
 use crate::core::Action;
-use crate::gui::look::{self, size, space, Tone};
 use crate::gui::screens::header::{self, Bar, Press};
-use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::instruments::Kind;
-use crate::library::Origin;
-use crate::view::synth::{origin_said, SynthView};
+use crate::view::synth::SynthView;
 
 /// The prefix of the header's ids.
 const ID: &str = "synth";
@@ -48,35 +45,17 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
         prompt: m.prompt.as_ref(),
         keys: Context::Synth,
         prompt_keys: Context::SynthName,
-        op: synth_tab::op,
+        op: Sounds::op,
         press,
     };
     header::view(&bar, title(m))
 }
 
-/// The sound's name, and its marks.
+/// The sound's name, and its marks (a layered one's too).
 fn title<'a>(m: &SynthView) -> Element<'a, Message> {
-    let Some(s) = &m.sound else {
-        let said = m.waiting.clone().unwrap_or_else(|| "No sound".to_owned());
-        return widgets::title(said, size::TITLE, look::dim_ink());
-    };
-    let mut marks = row![].spacing(space::XS).align_y(Alignment::Center);
-    if s.kind == Kind::Layered {
-        marks = marks.push(widgets::tag("layered", Tone::Faint));
-    }
-    match (origin_said(s.origin), s.origin) {
-        (Some(said), Origin::Own) => marks = marks.push(widgets::tag(said, Tone::Good)),
-        (Some(said), _) => marks = marks.push(widgets::tag(said, Tone::Accent)),
-        (None, _) => marks = marks.push(widgets::tag("built in", Tone::Faint)),
-    }
-    if s.unsaved {
-        marks = marks.push(widgets::lit_tag("unsaved edits", look::accent()));
-    }
-    row![
-        widgets::title(s.name.clone(), size::TITLE, look::ink()),
-        marks
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center)
-    .boxed()
+    let item = (m.sound.as_ref()).map(|s| (s.name.as_str(), s.origin, s.unsaved));
+    let layered = m.sound.as_ref().is_some_and(|s| s.kind == Kind::Layered);
+    let extra: &[&'static str] = if layered { &["layered"] } else { &[] };
+    let none = m.waiting.clone().unwrap_or_else(|| "No sound".to_owned());
+    header::title(item, extra, none)
 }

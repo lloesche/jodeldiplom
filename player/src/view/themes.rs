@@ -83,7 +83,6 @@ pub struct ThemesView {
     pub roles: Vec<RoleRow>,
     /// The list, while open.
     pub picker: Option<Picker>,
-
     /// The libraries are not written this session.
     pub read_only: bool,
 }

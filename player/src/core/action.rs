@@ -648,7 +648,7 @@ pub enum Effect {
     Bench(Bench),
     /// Play what a tab asks (a jingle previewed on the Sequencer tab) on
     /// the effects input.
-    Hear(crate::core::themes_tab::Hear),
+    Hear(crate::core::sequencer::preview::Hear),
     /// Do a change to a library or to a theme's tables
     /// ([`crate::store::library::LibraryJob`]): an instrument or a jingle
     /// kept as edited, set back as built, kept under a new name, renamed,

@@ -18,18 +18,17 @@ pub use editor::{CHOSEN, OVERVIEW, PLAY, PLAY_FROM, ROLL, TRACKS};
 pub use list::{id as jingle_id, play_id, LIST, SEARCH};
 
 use iced::widget::{column, container, opaque, row, stack, text};
-use iced::{Alignment, Element, Fill, Size, Widget as _};
+use iced::{Element, Fill, Size, Widget as _};
 
 use super::header::{self, Bar, Press};
 use super::list as pane;
+use crate::core::header::Desk;
 use crate::core::keymap::Context;
-use crate::core::sequencer::{self, library, SeqAction};
+use crate::core::sequencer::{self, JingleLibrary, SeqAction};
 use crate::core::{Action, State};
-use crate::gui::look::{self, size, space, Tone};
-use crate::gui::widgets::{self, Reveal};
+use crate::gui::look::{self, size, space};
+use crate::gui::widgets::Reveal;
 use crate::gui::window::Message;
-use crate::library::Origin;
-use crate::view::header::origin_said;
 use crate::view::sequencer::SequencerView;
 
 /// The jingles' column, in points.
@@ -82,7 +81,7 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
         prompt: m.prompt.as_ref(),
         keys: Context::Sequencer,
         prompt_keys: Context::SequencerName,
-        op: library::op,
+        op: JingleLibrary::op,
         press,
     };
     let main: Element<'a, Message> = match &m.seq {
@@ -120,24 +119,7 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
 /// The jingle's name, and its marks: where it comes from, edits not
 /// saved.
 fn title<'a>(m: &SequencerView) -> Element<'a, Message> {
-    let Some(h) = &m.head else {
-        let said = m.waiting.clone().unwrap_or_else(|| "No jingle".to_owned());
-        return widgets::title(said, size::TITLE, look::dim_ink());
-    };
-    let mut marks = row![].spacing(space::XS).align_y(Alignment::Center);
-    match (origin_said(h.origin), h.origin) {
-        (Some(said), Origin::Own) => marks = marks.push(widgets::tag(said, Tone::Good)),
-        (Some(said), _) => marks = marks.push(widgets::tag(said, Tone::Accent)),
-        (None, _) => marks = marks.push(widgets::tag("built in", Tone::Faint)),
-    }
-    if h.status.is_edited() {
-        marks = marks.push(widgets::lit_tag("unsaved edits", look::accent()));
-    }
-    row![
-        widgets::title(h.name.clone(), size::TITLE, look::ink()),
-        marks
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center)
-    .boxed()
+    let item = (m.head.as_ref()).map(|h| (h.name.as_str(), h.origin, h.status.is_edited()));
+    let none = m.waiting.clone().unwrap_or_else(|| "No jingle".to_owned());
+    header::title(item, &[], none)
 }

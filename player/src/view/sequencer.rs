@@ -19,8 +19,8 @@ use jodel_rhythm::key::Key;
 
 use super::header::{origin_said, PromptView};
 use crate::core::book::Status;
-use crate::core::header::{Can, Search};
-use crate::core::sequencer::{self, library, preview};
+use crate::core::header::{self, Can, Desk, Search};
+use crate::core::sequencer::{self, preview, JingleLibrary};
 use crate::core::State;
 use crate::jingle::cursor::{Focus, On, Span};
 use crate::jingle::knobs::{knobs, Knob};
@@ -83,8 +83,11 @@ pub struct SeqView {
     pub on: On,
     /// Whether the keys are the grid's.
     pub keys: bool,
-    /// The key the roll's rows are spelled in.
+    /// The key the roll's rows are spelled in and the previews are heard
+    /// in ([`preview::heard_key`]).
     pub key: Option<Key>,
+    /// Whether that key is the stand-in (no song's key known).
+    pub stand_in: bool,
     /// The chosen track's settings.
     pub knobs: Vec<Knob>,
     /// The note under the cursor in the chosen track's roll: its place and
@@ -131,7 +134,7 @@ impl SequencerView {
             })
             .collect();
         let prompt = (tab.header.prompt.as_ref())
-            .map(|p| PromptView::of(p, "jingle", library::problem(state, p)));
+            .map(|p| PromptView::of(p, "jingle", JingleLibrary::problem(state, p)));
         SequencerView {
             rows,
             total: state.catalog.jingles.entries().len(),
@@ -145,7 +148,7 @@ impl SequencerView {
             waiting: (tab.header.waiting.as_ref())
                 .cloned()
                 .filter(|_| selected.is_none()),
-            can: library::can(state),
+            can: header::can::<JingleLibrary>(state),
             prompt,
             seq: SeqView::of(state),
         }
@@ -182,7 +185,8 @@ impl SeqView {
             cursor: tab.cursor,
             on: tab.on,
             keys: tab.keys,
-            key: crate::core::karaoke::song_key(state),
+            key: Some(preview::heard_key(state).0),
+            stand_in: preview::heard_key(state).1,
             knobs: chosen.map_or_else(Vec::new, knobs),
             note,
             dragging: tab.dragging,
@@ -283,8 +287,14 @@ impl fmt::Display for SeqView {
         )?;
         writeln!(
             f,
-            "heard: transpose {:+}, in {}",
-            self.hearing.transpose, self.theme
+            "heard: transpose {:+}, in {}{}",
+            self.hearing.transpose,
+            self.theme,
+            if self.stand_in {
+                ", C major (no song)"
+            } else {
+                ""
+            }
         )
     }
 }

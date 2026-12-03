@@ -142,12 +142,12 @@ impl JingleUsers {
         self.jingles.is_empty() && self.themes.is_empty()
     }
 
-    /// What plays it, said (`played inside the jingles fanfare; an event's
-    /// in the themes winter`).
+    /// What plays it, said (`played inside the jingles fanfare; played by
+    /// the themes winter`).
     pub fn said(&self) -> String {
         let parts = [
             ("played inside the jingles", &self.jingles),
-            ("an event's in the themes", &self.themes),
+            ("played by the themes", &self.themes),
         ];
         (parts.iter())
             .filter(|(_, names)| !names.is_empty())

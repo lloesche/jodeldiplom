@@ -43,10 +43,7 @@ use crate::jingle::edit::Row;
 use crate::jingle::{Jingle, Toml};
 use crate::library::Entry;
 
-use library::JingleLibrary;
-
-/// The jingles `pgup` and `pgdn` step over.
-const PAGE: isize = 10;
+pub(crate) use library::JingleLibrary;
 
 /// The Sequencer tab.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,24 +117,13 @@ pub enum SeqAction {
 /// The jingles listed: the library's, those whose names hold the search
 /// (case aside).
 pub fn listed(state: &State) -> impl Iterator<Item = &Entry<Toml>> + '_ {
-    let search = state.sequencer.search.as_ref();
-    (state.catalog.jingles.entries().iter()).filter(move |e| Search::finds(search, &e.name))
+    header::listed::<JingleLibrary>(state)
 }
 
-/// The jingle selected: the one named, else (none named, or one the
-/// library does not have and none waited for) the first listed; none
-/// while the one named is waited for.
+/// The jingle selected ([`header::selected`]: the one named, else the
+/// first listed; none while the one named is waited for).
 pub fn selected(state: &State) -> Option<&Entry<Toml>> {
-    let shelf = &state.catalog.jingles;
-    let first = || listed(state).next().or_else(|| shelf.entries().first());
-    match &state.sequencer.jingle {
-        Some(name) => match shelf.entry(name) {
-            Some(e) => Some(e),
-            None if header::waiting_for::<JingleLibrary>(state, name) => None,
-            None => first(),
-        },
-        None => first(),
-    }
+    header::selected::<JingleLibrary>(state)
 }
 
 /// The name of the jingle selected, if any.
@@ -167,7 +153,7 @@ pub fn naming(state: &State) -> bool {
 
 /// Whether the search is being typed (the keys type it).
 pub fn searching(state: &State) -> bool {
-    shown(state) && matches!(state.sequencer.search, Some(Search::Typing(_)))
+    shown(state) && header::searching::<JingleLibrary>(state)
 }
 
 /// Whether a jingle's name is being written, or a removal confirmed (the
@@ -193,36 +179,6 @@ pub(crate) fn select(state: &mut State, name: &str) {
     };
 }
 
-/// The jingle `by` places on from the selected one in the list (from
-/// before the first, none of it selected), within it.
-fn step(state: &mut State, by: isize) {
-    let list: Vec<&str> = listed(state).map(|e| e.name.as_str()).collect();
-    let Some(last) = list.len().checked_sub(1) else {
-        return;
-    };
-    let at = name(state).and_then(|s| list.iter().position(|n| *n == s));
-    let to = match at {
-        Some(k) => (k as isize).saturating_add(by).clamp(0, last as isize) as usize,
-        None if by < 0 => 0,
-        None => (by.saturating_sub(1)).clamp(0, last as isize) as usize,
-    };
-    let to = list[to].to_owned();
-    select(state, &to);
-}
-
-/// The selection on a jingle the search finds: the one selected if it is
-/// among them, else the first.
-fn follow_search(state: &mut State) {
-    let chosen = name(state).map(str::to_owned);
-    if listed(state).any(|e| Some(&e.name) == chosen.as_ref()) {
-        return;
-    }
-    let first = listed(state).next().map(|e| e.name.clone());
-    if let Some(first) = first {
-        select(state, &first);
-    }
-}
-
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
     match what {
@@ -245,31 +201,20 @@ pub(crate) fn typed(state: &mut State, c: char) -> bool {
         return true;
     }
     if searching(state) {
-        if let Some(Search::Typing(text)) = &mut state.sequencer.search {
-            text.push(c);
-        }
-        follow_search(state);
+        header::search_typed::<JingleLibrary>(state, c);
         return true;
     }
     grid::typed(state, c)
 }
 
-/// A key on the list (the keys not the grid's): the jingles stepped,
-/// `enter` the keys to the grid, `/` the search, `esc` clears it.
+/// A key on the list (the keys not the grid's): the list's
+/// ([`header::list_key`]), `enter` the keys to the grid.
 fn list_key(state: &mut State, op: Op) -> bool {
-    match op {
-        Op::Up => step(state, -1),
-        Op::Down => step(state, 1),
-        Op::PageUp => step(state, -PAGE),
-        Op::PageDown => step(state, PAGE),
-        Op::Top => step(state, isize::MIN),
-        Op::Bottom => step(state, isize::MAX),
-        Op::Open => grid::take_keys(state),
-        Op::Filter => Search::begin(&mut state.sequencer.search),
-        Op::Back if state.sequencer.search.is_some() => state.sequencer.search = None,
-        _ => return false,
+    if op == Op::Open {
+        grid::take_keys(state);
+        return true;
     }
-    true
+    header::list_key::<JingleLibrary>(state, op)
 }
 
 /// What a key does on the tab; whether it was the tab's. A name written
@@ -284,9 +229,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         return grid::name_key(state, op);
     }
     if searching(state) {
-        let took = Search::key(&mut state.sequencer.search, op);
-        follow_search(state);
-        return took;
+        return header::search_key::<JingleLibrary>(state, op);
     }
     let mine = if state.sequencer.keys {
         grid::key(state, op, fx)
@@ -302,15 +245,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 /// keys back (a name being written let go of, a slider too), the search
 /// typed and the prompt close.
 pub(crate) fn settle(state: &mut State) {
-    let named = state.sequencer.jingle.clone();
-    let gone = (named.as_deref()).is_some_and(|n| {
-        state.catalog.jingles.entry(n).is_none() && !header::waiting_for::<JingleLibrary>(state, n)
-    });
-    if gone || named.is_none() {
-        if let Some(first) = name(state).map(str::to_owned) {
-            select(state, &first);
-        }
-    }
+    header::settle::<JingleLibrary>(state);
     grid::settle(state);
     if !shown(state) {
         let tab = &mut state.sequencer;
@@ -320,13 +255,4 @@ pub(crate) fn settle(state: &mut State) {
         tab.header.prompt = None;
         Search::settle(&mut tab.search);
     }
-}
-
-/// The library's writer answered a job ([`header::answered`]); whether it
-/// said the job's failure.
-pub(crate) fn answered(
-    state: &mut State,
-    answered: Option<&crate::store::library::Answered>,
-) -> bool {
-    header::answered::<JingleLibrary>(state, answered)
 }

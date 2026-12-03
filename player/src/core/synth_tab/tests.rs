@@ -1,4 +1,13 @@
 use super::*;
+use crate::core::header::Desk;
+
+fn can(state: &State) -> Can {
+    header::can::<Sounds>(state)
+}
+
+fn problem(state: &State, prompt: &Prompt) -> Option<String> {
+    Sounds::problem(state, prompt)
+}
 use crate::core::book::Status;
 use crate::core::keymap::{contexts, Context};
 use crate::core::{update, Action};

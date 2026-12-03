@@ -4,13 +4,14 @@
 //! a tag, one with edits not saved with the accent's dot, and a ▶ that
 //! plays it; a click loads one into the sequencer.
 
-use iced::widget::{column, container, mouse_area, row, scrollable, text, Column, Space};
-use iced::{Alignment, Background, Element, Fill, Padding, Widget as _};
+use iced::widget::{column, container, row, scrollable, text, Column, Space};
+use iced::{Alignment, Element, Fill, Padding, Widget as _};
 
 use super::act;
 use crate::core::sequencer::preview::Listen;
 use crate::core::sequencer::SeqAction;
 use crate::gui::look::{self, size, space, Tone};
+use crate::gui::screens::header;
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::library::Origin;
@@ -63,56 +64,13 @@ pub fn view<'a>(m: &SequencerView) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The search as a field: what is typed (the caret while it is), how
-/// many of the library's jingles it lists; a click types it.
+/// The search as a field ([`header::search_field`]); a click types it.
 fn search<'a>(m: &SequencerView) -> Element<'a, Message> {
-    let (typed, editing) = m.search.clone().unwrap_or_default();
-    let said = if typed.is_empty() && !editing {
-        text("/ to search the jingles")
-            .size(size::LABEL)
-            .color(look::faint_ink())
-    } else {
-        text(typed).size(size::BODY).color(look::ink())
-    };
-    let mut words = row![
-        widgets::icon(Icon::Search).size(14.0).color(look::accent()),
-        said,
-    ]
-    .spacing(space::S)
-    .align_y(Alignment::Center);
-    if editing {
-        words = words.push(
-            container(Space::new())
-                .width(2.0)
-                .height(size::BODY + 4.0)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(look::accent())),
-                    ..container::Style::default()
-                })
-                .boxed(),
-        );
-    }
-    let field = row![
-        words,
-        Space::new().width(Fill),
-        text(format!("{} of {}", m.rows.len(), m.total))
-            .size(size::CAPTION)
-            .font(look::font::numbers())
-            .color(look::faint_ink()),
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center);
-    let well: Element<'a, Message> = widgets::search_well(field, editing)
-        .width(Fill)
-        .center_y(widgets::field::HEIGHT)
-        .padding(Padding::from([0.0, space::M]))
-        .into();
-    mouse_area(container(well).id(SEARCH))
-        .on_press(act(SeqAction::Search))
-        .interaction(iced::mouse::Interaction::Text)
-        .boxed()
+    let typed = m.search.clone().unwrap_or_default();
+    let counts = (m.rows.len(), m.total);
+    let press = act(SeqAction::Search);
+    header::search_field(SEARCH, "/ to search the jingles", typed, counts, press)
 }
-
 /// A jingle's row: its ▶, its name, its marks, the dot of edits not
 /// saved.
 fn jingle_row<'a>(r: &JingleRow) -> Element<'a, Message> {

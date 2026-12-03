@@ -17,10 +17,7 @@
 
 mod library;
 
-use library::Sounds;
-
-pub(crate) use library::answered;
-pub use library::{can, check, op, problem};
+pub(crate) use library::Sounds;
 
 pub use crate::core::header::{Ask, Can, Prompt, Refusal, Search};
 
@@ -40,9 +37,6 @@ pub const KEYS: u8 = 24;
 
 /// The farthest the computer's keys shift by octaves, either way.
 const OCTAVES: i32 = 2;
-
-/// The sounds `page up` and `page down` step over.
-const PAGE: isize = 10;
 
 /// The Synth tab.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -114,32 +108,13 @@ pub enum SynthAction {
 /// The sounds listed: the library's, those whose names hold the search
 /// (case aside).
 pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
-    let search = state.synth.search.as_ref();
-    (state.catalog.shelf.entries().iter()).filter(move |e| Search::finds(search, &e.name))
+    header::listed::<Sounds>(state)
 }
 
-/// Whether the sound `name` is waited for.
-fn waiting_for(state: &State, name: &str) -> bool {
-    header::waiting_for::<Sounds>(state, name)
-}
-
-/// The sound selected: the one named, else (none named, or one the library
-/// does not have and none waited for) the first listed; none while the one
-/// named is waited for.
+/// The sound selected ([`header::selected`]: the one named, else the first
+/// listed; none while the one named is waited for).
 pub fn selected(state: &State) -> Option<&Entry> {
-    let first = || {
-        listed(state)
-            .next()
-            .or_else(|| state.catalog.shelf.entries().first())
-    };
-    match &state.synth.sound {
-        Some(name) => match state.catalog.shelf.entry(name) {
-            Some(e) => Some(e),
-            None if waiting_for(state, name) => None,
-            None => first(),
-        },
-        None => first(),
-    }
+    header::selected::<Sounds>(state)
 }
 
 /// The selected sound's patches, each by its sound's name, as the book
@@ -183,23 +158,6 @@ fn select(state: &mut State, name: &str) {
         state.synth.sound = Some(name.to_owned());
         state.synth.layer = 0;
     }
-}
-
-/// The sound `by` places on from the selected one in the list (from
-/// before the first, none of it selected), within it.
-fn step(state: &mut State, by: isize) {
-    let list: Vec<&Entry> = listed(state).collect();
-    let Some(last) = list.len().checked_sub(1) else {
-        return;
-    };
-    let at = selected(state).and_then(|s| list.iter().position(|e| e.name == s.name));
-    let to = match at {
-        Some(k) => (k as isize).saturating_add(by).clamp(0, last as isize) as usize,
-        None if by < 0 => 0,
-        None => (by.saturating_sub(1)).clamp(0, last as isize) as usize,
-    };
-    let name = list[to].name.clone();
-    select(state, &name);
 }
 
 /// A note of the keyboard pressed, on the sound selected, held by `held`.
@@ -299,7 +257,7 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
 
 /// Whether the search is being typed (the keys type it).
 pub fn searching(state: &State) -> bool {
-    state.showing(Side::Synth) && matches!(state.synth.search, Some(Search::Typing(_)))
+    state.showing(Side::Synth) && header::searching::<Sounds>(state)
 }
 
 /// Whether a name is being written, or a removal confirmed (the keys are
@@ -319,24 +277,8 @@ pub fn typed(state: &mut State, c: char) -> bool {
     if !searching(state) {
         return false;
     }
-    if let Some(Search::Typing(text)) = &mut state.synth.search {
-        text.push(c);
-    }
-    follow_search(state);
+    header::search_typed::<Sounds>(state, c);
     true
-}
-
-/// The selection on a sound the search finds: the one selected if it is
-/// among them, else the first.
-fn follow_search(state: &mut State) {
-    let chosen = selected(state).map(|e| e.name.clone());
-    if listed(state).any(|e| Some(&e.name) == chosen.as_ref()) {
-        return;
-    }
-    let first = listed(state).next().map(|e| e.name.clone());
-    if let Some(first) = first {
-        select(state, &first);
-    }
 }
 
 /// What a key does on the tab; whether it was the tab's. While a name is
@@ -347,20 +289,13 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         return header::key::<Sounds>(state, op, fx);
     }
     if searching(state) {
-        let took = Search::key(&mut state.synth.search, op);
-        follow_search(state);
-        return took;
+        return header::search_key::<Sounds>(state, op);
+    }
+    if header::list_key::<Sounds>(state, op) {
+        return true;
     }
     match op {
-        Op::Up => step(state, -1),
-        Op::Down => step(state, 1),
-        Op::PageUp => step(state, -PAGE),
-        Op::PageDown => step(state, PAGE),
-        Op::Top => step(state, isize::MIN),
-        Op::Bottom => step(state, isize::MAX),
         Op::Open => act(state, SynthAction::Tap, fx),
-        Op::Filter => act(state, SynthAction::Search, fx),
-        Op::Back if state.synth.search.is_some() => state.synth.search = None,
         Op::SynthAtom(by) => {
             let n = patches(state).len().max(1) as i32;
             state.synth.layer = (state.synth.layer as i32 + i32::from(by)).rem_euclid(n) as usize;
@@ -392,12 +327,7 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         state.synth.header.prompt = None;
         Search::settle(&mut state.synth.search);
     }
-    let gone = (state.synth.sound.as_deref())
-        .is_some_and(|n| state.catalog.shelf.entry(n).is_none() && !waiting_for(state, n));
-    if gone {
-        state.synth.sound = selected(state).map(|e| e.name.clone());
-        state.synth.layer = 0;
-    }
+    header::settle::<Sounds>(state);
     let t = &state.synth;
     let left = !state.showing(Side::Synth)
         && (!t.held.is_empty() || t.mouse.is_some() || t.dragging.is_some());

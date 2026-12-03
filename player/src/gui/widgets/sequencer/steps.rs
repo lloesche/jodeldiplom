@@ -49,7 +49,7 @@ const LEVEL: Size = Size::new(52.0, 9.0);
 /// A melodic note's bar's thickness.
 const BAR: f32 = 7.0;
 /// A mute or solo chip's side, and the gap between the two.
-const CHIP: f32 = 16.0;
+const CHIP: f32 = 22.0;
 const CHIP_GAP: f32 = 3.0;
 /// How much of a note's tone a track not heard keeps.
 const FADED: f64 = 0.25;
@@ -297,10 +297,10 @@ impl Lanes {
         }
         let near = |r: Rectangle| r.expand(3.0).contains(at);
         let (mute, solo) = self.chips(track);
-        if mute.expand(1.0).contains(at) {
+        if mute.expand(3.0).contains(at) {
             return Some(Hit::Mute(track));
         }
-        if solo.expand(1.0).contains(at) {
+        if solo.expand(3.0).contains(at) {
             return Some(Hit::Solo(track));
         }
         let level = self
@@ -412,7 +412,7 @@ pub fn pieces(lanes: &Lanes, jingle: &Jingle, view: &View, cursor: Cursor) -> Ve
         {
             let tone = match (lit, k) {
                 (false, _) => look::lit(fill, -0.06),
-                (true, 0) => look::lit(look::clay(), -0.25),
+                (true, 0) => look::tint(look::FAIL, look::clay(), 0.45),
                 (true, _) => look::accent(),
             };
             let clay = Clay::new(chip, radius::CONTROL * 0.5, tone)
@@ -573,7 +573,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
                     letter,
                     chip.center(),
                     if lit { look::ink() } else { look::faint_ink() },
-                    (size::CAPTION, look::font::label()),
+                    (size::LABEL, look::font::label()),
                     (Alignment::Center, Vertical::Center),
                 );
             }

@@ -923,8 +923,8 @@ impl State {
         // The job it answers, if any: a failure said once, by the tab
         // waiting for it, else here.
         let answered = fresh.answered;
-        let said = synth_tab::answered(self, answered.as_ref())
-            || sequencer::answered(self, answered.as_ref());
+        let said = header::answered::<synth_tab::Sounds>(self, answered.as_ref())
+            || header::answered::<sequencer::JingleLibrary>(self, answered.as_ref());
         if !said {
             if let Some(Err(why)) = answered.as_ref().map(|a| &a.done) {
                 self.error(why.clone());

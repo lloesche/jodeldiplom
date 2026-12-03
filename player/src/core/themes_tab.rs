@@ -27,13 +27,11 @@
 //! the sounds). While an instrument's list is open the keys are the
 //! list's: `↑` `↓` through it, `enter` chooses, `esc` closes it.
 
-use jodel_rhythm::key::Key;
 use jodel_synth::Patch;
 
 use super::keymap::Op;
 use super::{Bench, Effect, Side, State, Struck};
 use crate::instruments::{Entry, Kind};
-use crate::sfx::conductor::Filter;
 use crate::store::library::LibraryJob;
 use crate::themes::catalog::ThemeEntry;
 use crate::themes::table::{Mapped, Resolved};
@@ -80,28 +78,6 @@ impl ThemesTab {
 
 /// The note an instrument is heard on (A4).
 pub const HEAR_NOTE: f32 = 69.0;
-
-/// A jingle the sequencer asks the effects to play ([`Effect::Hear`]), by
-/// the bench's own player on the game's synth (an instrument is tapped on
-/// the bench's slots: [`Effect::Bench`]): as edited, as `theme` plays it,
-/// what `filter` lets through, its tracks that follow a transpose
-/// `transpose` up, in `key` (none: unpitched) at `bpm`, by its landing
-/// rule.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Hear {
-    /// The jingle's name.
-    pub jingle: String,
-    /// The theme, by its name.
-    pub theme: String,
-    /// Its tracks and the tick it plays from.
-    pub filter: Filter,
-    /// The transpose.
-    pub transpose: i32,
-    /// The key.
-    pub key: Option<Key>,
-    /// The tempo.
-    pub bpm: f64,
-}
 
 /// The pointer and the window on the tab.
 #[derive(Clone, Debug, PartialEq)]

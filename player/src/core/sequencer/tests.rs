@@ -1,9 +1,9 @@
 use super::grid::GridAction;
+use super::preview::Hear;
 use super::preview::Listen;
 use super::*;
 use crate::core::book::Status;
 use crate::core::keymap::{contexts, lookup, Context, Key, KeyCode, Meaning};
-use crate::core::themes_tab::Hear;
 use crate::core::{update, Action, Bench, Struck};
 use crate::jingle::cursor::{Focus, On, Press, Span};
 use crate::jingle::edit::{Edit, NoteOp, Reach, Row, TrackOp};
@@ -11,6 +11,7 @@ use crate::jingle::knobs::knobs;
 use crate::library::Origin;
 use crate::sfx::conductor::{Filter, TrackMask};
 use crate::store::library::{Answered, ItemJob, Libraries, LibraryJob};
+use jodel_rhythm::key::Key as SongKey;
 
 /// The libraries in a folder of their own, their jobs done as the writer
 /// does them.
@@ -359,6 +360,9 @@ fn the_previews_play_what_is_asked_with_the_tracks_heard() {
     let h = whole(&mut state);
     assert_eq!((h.jingle.as_str(), h.filter), ("tick", Filter::ALL));
     assert_eq!((h.transpose, h.theme.as_str()), (0, state.theme().name));
+    // No song: the jingle heard in the stand-in key, as its notes are.
+    assert_eq!(preview::heard_key(&state), (SongKey::on(0, false), true));
+    assert_eq!(h.key, SongKey::on(0, false));
     // The pip muted: the tick alone; the pip soloed over it: the pip.
     grid(&mut state, GridAction::Track(Some(1)));
     op(&mut state, Op::SeqMute);
@@ -483,7 +487,7 @@ fn a_built_in_jingle_is_edited_saved_and_set_back() {
     let mut disk = Disk::new("seq-built-in");
     let mut state = tab_on(&disk);
     seq(&mut state, SeqAction::Jingle("zap".into()));
-    assert!(!library::can(&state).does(Ask::Save));
+    assert!(!header::can::<JingleLibrary>(&state).does(Ask::Save));
     let add = Edit::Add {
         instrument: "Chime".into(),
     };
@@ -498,7 +502,7 @@ fn a_built_in_jingle_is_edited_saved_and_set_back() {
     assert_eq!(jobs(&fx), [&save]);
     disk.run(&mut state, fx);
     assert_eq!(selected(&state).unwrap().origin, Origin::Edited);
-    let c = library::can(&state);
+    let c = header::can::<JingleLibrary>(&state);
     assert!(c.does(Ask::AsBuilt) && !c.does(Ask::Save) && !c.does(Ask::Delete));
     grid(
         &mut state,
@@ -605,13 +609,13 @@ fn a_jingle_a_jingle_or_an_event_plays_is_not_deleted() {
     let users = state.catalog.jingle_users("mine");
     assert_eq!(users.jingles, ["wrapper"]);
     seq(&mut state, SeqAction::Jingle("mine".into()));
-    let c = library::can(&state);
+    let c = header::can::<JingleLibrary>(&state);
     assert!(!c.does(Ask::Delete) && !c.does(Ask::Rename));
     op(&mut state, Op::SeqLibrary(Ask::Delete));
     assert!(state.sequencer.header.prompt.is_none());
     assert!(state.message.as_ref().unwrap().text.contains("wrapper"));
     seq(&mut state, SeqAction::Jingle("evented".into()));
-    let c = library::can(&state);
+    let c = header::can::<JingleLibrary>(&state);
     assert!(!c.does(Ask::Delete) && c.does(Ask::Rename));
     op(&mut state, Op::SeqLibrary(Ask::Delete));
     let said = &state.message.as_ref().unwrap().text;

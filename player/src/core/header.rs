@@ -20,7 +20,7 @@
 
 use super::keymap::Op;
 use super::{Effect, State};
-use crate::library::{Item, Origin};
+use crate::library::{Entry, Item, Origin, Shelf};
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 
 /// A header's action.
@@ -123,7 +123,7 @@ pub struct Prompt {
 /// The edits an item asked written took (Save as): dropped once the
 /// library's writer says it is written, whatever is selected then.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Drop {
+pub struct PendingDrop {
     /// The item written.
     pub name: String,
     /// The items whose edits went into it.
@@ -163,7 +163,7 @@ pub struct Header {
     pub waiting: Option<String>,
     /// The edits Save as took, dropped as the writer says each copy is
     /// written.
-    pub drops: Vec<Drop>,
+    pub drops: Vec<PendingDrop>,
 }
 
 /// A library tab's search of its list by name.
@@ -239,15 +239,18 @@ pub(crate) trait Desk {
     fn header(state: &State) -> &Header;
     /// The same, to change.
     fn header_mut(state: &mut State) -> &mut Header;
-    /// The item selected, if any.
-    fn selected(state: &State) -> Option<&str>;
-    /// Where the item `name` comes from, if the library has it.
-    fn origin(state: &State, name: &str) -> Option<Origin>;
-    /// The item `name` selected.
+    /// The library as last read: its list, the names it checks.
+    fn shelf(state: &State) -> &Shelf<Self::Item>;
+    /// The item named selected (none: the first listed; one the library
+    /// does not have yet may be waited for: [`selected`]).
+    fn named(state: &State) -> Option<&str>;
+    /// The item `name` selected (another than the one named: the tab's
+    /// editor on it anew).
     fn select(state: &mut State, name: &str);
-    /// The items listed, in order (the next one is selected after a
-    /// deletion).
-    fn listed(state: &State) -> Vec<String>;
+    /// The tab's search of its list.
+    fn search(state: &State) -> Option<&Search>;
+    /// The same, to change.
+    fn search_mut(state: &mut State) -> &mut Option<Search>;
     /// The key's operation that asks `ask` (the removal key's for both
     /// Delete and As built).
     fn op(ask: Ask) -> Op;
@@ -279,6 +282,130 @@ pub(crate) trait Desk {
     fn shown(_state: &mut State, _name: &str) {}
 }
 
+/// An item of `D`'s library as its list has it.
+pub(crate) type EntryOf<D> = Entry<<<D as Desk>::Item as Item>::Kind>;
+
+/// The items `page up` and `page down` step over.
+const PAGE: isize = 10;
+
+/// The items `D`'s tab lists: the library's, those whose names hold the
+/// search (case aside).
+pub(crate) fn listed<D: Desk>(state: &State) -> impl Iterator<Item = &EntryOf<D>> + '_ {
+    let search = D::search(state);
+    (D::shelf(state).entries().iter()).filter(move |e| Search::finds(search, &e.name))
+}
+
+/// The item selected on `D`'s tab: the one named, else (none named, or
+/// one the library does not have and none waited for) the first listed;
+/// none while the one named is waited for.
+pub(crate) fn selected<D: Desk>(state: &State) -> Option<&EntryOf<D>> {
+    let shelf = D::shelf(state);
+    let first = || {
+        listed::<D>(state)
+            .next()
+            .or_else(|| shelf.entries().first())
+    };
+    match D::named(state) {
+        Some(name) => match shelf.entry(name) {
+            Some(e) => Some(e),
+            None if waiting_for::<D>(state, name) => None,
+            None => first(),
+        },
+        None => first(),
+    }
+}
+
+/// The name of the item selected on `D`'s tab ([`selected`]).
+pub(crate) fn selected_name<D: Desk>(state: &State) -> Option<&str> {
+    selected::<D>(state).map(|e| e.name.as_str())
+}
+
+/// Where the item `name` comes from, if `D`'s library has it.
+fn origin<D: Desk>(state: &State, name: &str) -> Option<Origin> {
+    D::shelf(state).entry(name).map(|e| e.origin)
+}
+
+/// The item named on `D`'s tab is one the library no longer has (and none
+/// waited for), or none is named: the one [`selected`] then is selected.
+pub(crate) fn settle<D: Desk>(state: &mut State) {
+    let gone = D::named(state)
+        .is_none_or(|n| D::shelf(state).entry(n).is_none() && !waiting_for::<D>(state, n));
+    if gone {
+        if let Some(name) = selected_name::<D>(state).map(str::to_owned) {
+            D::select(state, &name);
+        }
+    }
+}
+
+/// The item `by` places on from the selected one in `D`'s list (from
+/// before the first, none of it selected), within it.
+fn step<D: Desk>(state: &mut State, by: isize) {
+    let list: Vec<&str> = listed::<D>(state).map(|e| e.name.as_str()).collect();
+    let Some(last) = list.len().checked_sub(1) else {
+        return;
+    };
+    let at = selected_name::<D>(state).and_then(|s| list.iter().position(|n| *n == s));
+    let to = match at {
+        Some(k) => (k as isize).saturating_add(by).clamp(0, last as isize) as usize,
+        None if by < 0 => 0,
+        None => (by.saturating_sub(1)).clamp(0, last as isize) as usize,
+    };
+    let to = list[to].to_owned();
+    D::select(state, &to);
+}
+
+/// The selection on an item the search finds: the one selected if it is
+/// among them, else the first.
+fn follow_search<D: Desk>(state: &mut State) {
+    let chosen = selected_name::<D>(state).map(str::to_owned);
+    if listed::<D>(state).any(|e| Some(&e.name) == chosen.as_ref()) {
+        return;
+    }
+    let first = listed::<D>(state).next().map(|e| e.name.clone());
+    if let Some(first) = first {
+        D::select(state, &first);
+    }
+}
+
+/// A key on `D`'s list: `↑` `↓` (a page, the first, the last) the items,
+/// `/` the search typed, `esc` the search cleared (one held); whether it
+/// was the list's.
+pub(crate) fn list_key<D: Desk>(state: &mut State, op: Op) -> bool {
+    match op {
+        Op::Up => step::<D>(state, -1),
+        Op::Down => step::<D>(state, 1),
+        Op::PageUp => step::<D>(state, -PAGE),
+        Op::PageDown => step::<D>(state, PAGE),
+        Op::Top => step::<D>(state, isize::MIN),
+        Op::Bottom => step::<D>(state, isize::MAX),
+        Op::Filter => Search::begin(D::search_mut(state)),
+        Op::Back if D::search(state).is_some() => *D::search_mut(state) = None,
+        _ => return false,
+    }
+    true
+}
+
+/// Whether `D`'s search is being typed (the keys type it).
+pub(crate) fn searching<D: Desk>(state: &State) -> bool {
+    matches!(D::search(state), Some(Search::Typing(_)))
+}
+
+/// A key while `D`'s search is typed ([`Search::key`]), the selection
+/// following what it finds; whether it was the search's.
+pub(crate) fn search_key<D: Desk>(state: &mut State, op: Op) -> bool {
+    let took = Search::key(D::search_mut(state), op);
+    follow_search::<D>(state);
+    took
+}
+
+/// `c` typed into `D`'s search, the selection following what it finds.
+pub(crate) fn search_typed<D: Desk>(state: &mut State, c: char) {
+    if let Some(Search::Typing(text)) = D::search_mut(state) {
+        text.push(c);
+    }
+    follow_search::<D>(state);
+}
+
 /// The action a key's operation asks on `D`'s tab (not the removal key's,
 /// which depends on the item: [`ask_removal`]).
 pub(crate) fn of_op<D: Desk>(op: Op) -> Option<Ask> {
@@ -291,7 +418,7 @@ pub(crate) fn of_op<D: Desk>(op: Op) -> Option<Ask> {
 /// nothing first: Save, Undo edits), or why not. The header's fading and
 /// every refusal come from here.
 pub(crate) fn check<D: Desk>(state: &State, ask: Ask) -> Result<Option<String>, Refusal> {
-    let text = D::check(state, D::selected(state), ask).map_err(Refusal::Nothing)?;
+    let text = D::check(state, selected_name::<D>(state), ask).map_err(Refusal::Nothing)?;
     if ask.writes() && state.library_read_only {
         return Err(Refusal::ReadOnly);
     }
@@ -326,7 +453,7 @@ pub(crate) fn wait<D: Desk>(state: &mut State, name: &str, took: Vec<String>) {
     let header = D::header_mut(state);
     header.waiting = Some(name.to_owned());
     if !took.is_empty() {
-        header.drops.push(Drop {
+        header.drops.push(PendingDrop {
             name: name.to_owned(),
             took,
         });
@@ -341,7 +468,7 @@ pub(crate) fn waiting_for<D: Desk>(state: &State, name: &str) -> bool {
 /// A header's action on the item selected: done, its prompt opened where
 /// it asks first, or refused with why.
 pub(crate) fn ask<D: Desk>(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
-    let selected = D::selected(state).map(str::to_owned);
+    let selected = selected_name::<D>(state).map(str::to_owned);
     match check::<D>(state, ask) {
         Ok(Some(text)) => {
             D::header_mut(state).prompt = Some(Prompt {
@@ -363,7 +490,7 @@ pub(crate) fn ask<D: Desk>(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
 /// The removal key: the user's own item deleted, a built-in one set back
 /// as built; each asked to be confirmed.
 pub(crate) fn ask_removal<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
-    let own = D::selected(state).and_then(|n| D::origin(state, n)) == Some(Origin::Own);
+    let own = selected::<D>(state).map(|e| e.origin) == Some(Origin::Own);
     ask::<D>(state, if own { Ask::Delete } else { Ask::AsBuilt }, fx);
 }
 
@@ -389,7 +516,7 @@ pub(crate) fn confirm<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(p) = D::header(state).prompt.clone() else {
         return;
     };
-    let there = D::origin(state, &p.item).is_some();
+    let there = origin::<D>(state, &p.item).is_some();
     if !there && p.ask != Ask::New {
         D::header_mut(state).prompt = None;
         state.info(format!("{} is no longer in the library", p.item));
@@ -420,7 +547,7 @@ pub(crate) fn confirm<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
 
 /// The user's own item `name` deleted, the next one listed selected.
 fn delete<D: Desk>(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
-    let list = D::listed(state);
+    let list: Vec<String> = listed::<D>(state).map(|e| e.name.clone()).collect();
     let next = (list.iter().position(|n| n == name))
         .and_then(|k| {
             list.get(k + 1)
@@ -500,7 +627,7 @@ pub(crate) fn answered<D: Desk>(state: &mut State, answered: Option<&Answered>) 
     header.waiting = None;
     match &a.done {
         Ok(()) => {
-            if D::selected(state) == Some(target.as_str()) {
+            if selected_name::<D>(state) == Some(target.as_str()) {
                 D::shown(state, &target);
             }
             false

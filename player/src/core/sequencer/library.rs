@@ -19,12 +19,12 @@
 //!   nor deleted while a theme's events play it (a rename takes the
 //!   themes' lines along).
 
-use super::{select, selected, State};
-use crate::core::header::{self, Ask, Desk, Header, Prompt};
+use super::{select, State};
+use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
 use crate::core::keymap::Op;
 use crate::core::Effect;
-use crate::jingle::Jingle;
-use crate::library::Origin;
+use crate::jingle::{Jingle, Shelf, Toml};
+use crate::library::{Entry, Origin};
 use crate::store::library::{ItemJob, LibraryJob};
 
 /// The instrument a new jingle's track plays (the grid's "+ Track" too).
@@ -46,6 +46,31 @@ fn unsaved(state: &State, name: &str) -> bool {
     state.jingles.status(name).is_edited()
 }
 
+/// Whether the user's own jingle `e` may be renamed or deleted (`ask`):
+/// the text its prompt starts with, or why not. A jingle's file is not
+/// rewritten for the jingles inside it: neither while one plays it. The
+/// themes' events are renamed with it, so it is only not deleted while
+/// they play it.
+fn removal(state: &State, e: &Entry<Toml>, ask: Ask) -> Result<String, String> {
+    let name = &e.name;
+    if e.origin != Origin::Own {
+        return Err(format!(
+            "{name} is built in: only your own jingles are renamed or deleted"
+        ));
+    }
+    let users = state.catalog.jingle_users(name);
+    if !users.jingles.is_empty() {
+        let inside = users.jingles.join(", ");
+        return Err(format!("{name} is played inside {inside}"));
+    }
+    match ask {
+        Ask::Delete if !users.is_empty() => Err(format!("{name} is {}", users.said())),
+        Ask::Rename if unsaved(state, name) => Err(format!("Save or undo {name}'s edits first")),
+        Ask::Rename => Ok(name.clone()),
+        _ => Ok(String::new()),
+    }
+}
+
 impl Desk for JingleLibrary {
     type Item = Jingle;
 
@@ -57,22 +82,25 @@ impl Desk for JingleLibrary {
         &mut state.sequencer.header
     }
 
-    fn selected(state: &State) -> Option<&str> {
-        selected(state).map(|e| e.name.as_str())
+    fn shelf(state: &State) -> &Shelf {
+        &state.catalog.jingles
     }
 
-    fn origin(state: &State, name: &str) -> Option<Origin> {
-        state.catalog.jingles.entry(name).map(|e| e.origin)
+    fn named(state: &State) -> Option<&str> {
+        state.sequencer.jingle.as_deref()
     }
 
     fn select(state: &mut State, name: &str) {
         select(state, name);
     }
 
-    fn listed(state: &State) -> Vec<String> {
-        super::listed(state).map(|e| e.name.clone()).collect()
+    fn search(state: &State) -> Option<&Search> {
+        state.sequencer.search.as_ref()
     }
 
+    fn search_mut(state: &mut State) -> &mut Option<Search> {
+        &mut state.sequencer.search
+    }
     fn op(ask: Ask) -> Op {
         match ask {
             Ask::AsBuilt => Op::SeqLibrary(Ask::Delete),
@@ -93,48 +121,20 @@ impl Desk for JingleLibrary {
 
     fn check(state: &State, name: Option<&str>, ask: Ask) -> Result<String, String> {
         let entry = name.and_then(|n| state.catalog.jingles.entry(n));
-        let e = match (ask, entry) {
-            (Ask::New, _) => return Ok("New jingle".to_owned()),
-            (_, None) => return Err("No jingle is selected".to_owned()),
-            (_, Some(e)) => e,
-        };
-        let name = &e.name;
-        match ask {
-            Ask::New => Ok(String::new()),
-            Ask::Save | Ask::Undo if !unsaved(state, name) => Err(format!("{name} has no edits")),
-            Ask::Save | Ask::Undo => Ok(String::new()),
-            Ask::SaveAs => Ok(format!("{name} copy")),
-            Ask::AsBuilt if !over_built_in(state, name) => Err(format!("{name} is as built")),
-            Ask::AsBuilt => Ok(String::new()),
-            Ask::Rename | Ask::Delete => {
-                if e.origin != Origin::Own {
-                    return Err(format!(
-                        "{name} is built in: only your own jingles are renamed or deleted"
-                    ));
-                }
-                // A jingle's file is not rewritten for the jingles inside
-                // it: neither while one plays it. The themes' events are
-                // renamed with it, so it is only not deleted while they
-                // play it.
-                let users = state.catalog.jingle_users(name);
-                if !users.jingles.is_empty() {
-                    let inside = users.jingles.join(", ");
-                    return Err(format!("{name} is played inside {inside}"));
-                }
-                if ask == Ask::Delete && !users.is_empty() {
-                    return Err(format!("{name} is {}", users.said()));
-                }
-                if ask == Ask::Rename && unsaved(state, name) {
-                    return Err(format!("Save or undo {name}'s edits first"));
-                }
-                Ok(match ask {
-                    Ask::Rename => name.clone(),
-                    _ => String::new(),
-                })
+        match (ask, entry) {
+            (Ask::New, _) => Ok("New jingle".to_owned()),
+            (_, None) => Err("No jingle is selected".to_owned()),
+            (Ask::Save | Ask::Undo, Some(e)) if !unsaved(state, &e.name) => {
+                Err(format!("{} has no edits", e.name))
             }
+            (Ask::AsBuilt, Some(e)) if !over_built_in(state, &e.name) => {
+                Err(format!("{} is as built", e.name))
+            }
+            (Ask::Save | Ask::Undo | Ask::AsBuilt, Some(_)) => Ok(String::new()),
+            (Ask::SaveAs, Some(e)) => Ok(format!("{} copy", e.name)),
+            (Ask::Rename | Ask::Delete, Some(e)) => removal(state, e, ask),
         }
     }
-
     fn problem(state: &State, prompt: &Prompt) -> Option<String> {
         let shelf = &state.catalog.jingles;
         let done = match prompt.ask {
@@ -214,21 +214,4 @@ impl Desk for JingleLibrary {
             state.jingles.undo(name);
         }
     }
-}
-
-/// The key's operation that asks `ask` (the removal key asks Delete or As
-/// built).
-pub fn op(ask: Ask) -> Op {
-    JingleLibrary::op(ask)
-}
-
-/// What the header can do now.
-pub fn can(state: &State) -> header::Can {
-    header::can::<JingleLibrary>(state)
-}
-
-/// Why the prompt cannot be done as it is written, exactly as the library
-/// would refuse it; none: it can.
-pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
-    JingleLibrary::problem(state, prompt)
 }

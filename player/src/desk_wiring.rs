@@ -297,7 +297,7 @@ impl Engine {
     }
 
     /// What the Themes tab asks played now, on the effects input.
-    pub(crate) fn hear(&mut self, state: &State, ask: crate::core::themes_tab::Hear) {
+    pub(crate) fn hear(&mut self, state: &State, ask: crate::core::sequencer::preview::Hear) {
         let desk = sfx_desk(&self.effects, &self.heads, &self.mixer);
         self.sfx.hear(state, desk, ask);
     }

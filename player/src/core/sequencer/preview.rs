@@ -14,13 +14,12 @@
 //! and soloed (kept while the jingle is edited, never saved), the
 //! transpose an event would pass (the tracks that follow one alone follow
 //! it), and the theme whose swaps the instruments are heard through (none
-//! chosen: the game's theme in force).
+//! chosen: the game's theme in force), all in one key ([`heard_key`]).
 
 use jodel_rhythm::key::Key;
 
 use super::{jingle, name, State};
 use crate::core::keymap::Op;
-use crate::core::themes_tab::Hear;
 use crate::core::{Bench, Effect, Struck};
 use crate::jingle::cursor::{On, Span};
 use crate::jingle::edit::{Edit, TrackOp};
@@ -29,6 +28,26 @@ use crate::sfx::conductor::{note_pitch, Filter, TrackMask};
 
 /// How far the transpose goes either way, in scale steps.
 pub const TRANSPOSE: i32 = 14;
+
+/// A jingle the tab asks the effects to play ([`Effect::Hear`]), by the
+/// bench's own player on the game's synth: as edited, as `theme` plays it
+/// (its swaps), what `filter` lets through, its tracks that follow a
+/// transpose `transpose` up, in `key` at `bpm`, by its landing rule.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hear {
+    /// The jingle's name.
+    pub jingle: String,
+    /// The theme, by its name.
+    pub theme: String,
+    /// Its tracks and the tick it plays from.
+    pub filter: Filter,
+    /// The transpose.
+    pub transpose: i32,
+    /// The key ([`heard_key`]).
+    pub key: Key,
+    /// The tempo.
+    pub bpm: f64,
+}
 
 /// The previews' own, the tab's: never saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -147,7 +166,7 @@ fn hear(state: &State, jingle: &str, filter: Filter) -> Effect {
         theme: theme(state).to_owned(),
         filter,
         transpose: state.sequencer.hearing.transpose,
-        key: crate::core::karaoke::song_key(state),
+        key: heard_key(state).0,
         bpm: crate::core::karaoke::song_tempo(state),
     })
 }
@@ -301,23 +320,22 @@ pub(super) fn audition(state: &State, fx: &mut Vec<Effect>) {
     fx.push(Effect::Bench(Bench::Tap { what, note }));
 }
 
-/// The key a note pressed is heard in with no song's key known: C major
-/// (a degree heard at a pitch, where the game would play it at none).
-pub fn stand_in_key() -> Key {
-    Key::on(0, false)
+/// The key every preview is heard in (a jingle, a track, a note): the
+/// song's, else C major (a jingle's degrees heard at a pitch, where the
+/// game would play them at none); and whether it is that stand-in.
+pub fn heard_key(state: &State) -> (Key, bool) {
+    match crate::core::karaoke::song_key(state) {
+        Some(key) => (key, false),
+        None => (Key::on(0, false), true),
+    }
 }
 
-/// The pitch note `k` of the track of notes `t` is heard at alone: in the
-/// song's key as the conductor pitches it ([`note_pitch`], the transpose
-/// followed where the track does); with no key known, as the track plays
-/// with none, else in [`stand_in_key`].
+/// The pitch note `k` of the track of notes `t` is heard at alone: as the
+/// conductor pitches it ([`note_pitch`]) in the previews' key
+/// ([`heard_key`]), the transpose followed where the track does.
 pub fn pitch(state: &State, t: &Notes, k: usize) -> Option<f32> {
     let transpose = state.sequencer.hearing.transpose;
-    match crate::core::karaoke::song_key(state) {
-        Some(key) => note_pitch(t, k, Some(&key), transpose),
-        None => note_pitch(t, k, None, transpose)
-            .or_else(|| note_pitch(t, k, Some(&stand_in_key()), transpose)),
-    }
+    note_pitch(t, k, Some(&heard_key(state).0), transpose)
 }
 
 /// The patches the instrument `name` is struck on as the theme heard

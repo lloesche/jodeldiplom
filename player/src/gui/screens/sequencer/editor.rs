@@ -169,21 +169,36 @@ fn head<'a>(s: &SeqView) -> Element<'a, Message> {
         Some(listen(Listen::Theme(-1))),
         Some(listen(Listen::Theme(1))),
     );
-    let said = match s.silent().count_ones() {
-        0 => String::new(),
-        1 => "1 track silent".to_owned(),
-        n => format!("{n} tracks silent"),
+    let key = match s.stand_in {
+        true => label("key: C major (no song)"),
+        false => label(""),
     };
     row![
         Element::from(play),
         transpose,
         theme,
+        key,
         Space::new().width(Fill),
-        text(said).size(size::LABEL).color(look::accent()),
+        label(silent_said(s)),
     ]
     .spacing(space::L)
     .align_y(Alignment::Center)
     .boxed()
+}
+
+/// The tracks the previews leave out, and why: "16 of 17 tracks silent:
+/// 1 soloed" (the soloed ones alone heard), "2 muted"; nothing where every
+/// track is heard.
+fn silent_said(s: &SeqView) -> String {
+    let n = s.jingle.tracks().len();
+    let silent = s.silent().count_ones();
+    let (soloed, muted) = (s.hearing.soloed.count_ones(), s.hearing.muted.count_ones());
+    let tracks = if n == 1 { "track" } else { "tracks" };
+    match (silent, soloed) {
+        (0, 0) => String::new(),
+        (_, 0) => format!("{silent} of {n} {tracks} silent: {muted} muted"),
+        (_, _) => format!("{silent} of {n} {tracks} silent: {soloed} soloed"),
+    }
 }
 
 /// `name` and `value`, a step either way (none: that way it goes no
