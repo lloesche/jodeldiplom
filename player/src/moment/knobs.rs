@@ -297,13 +297,14 @@ impl Knob {
         ((self.value - low) / (high - low)).clamp(0.0, 1.0)
     }
 
-    /// The value at `share` of its range, on its step (to nine places, so
-    /// a step of 0.05 makes 0.7, not 0.7000000000000001).
+    /// The value at `share` of its range, on its step: the steps' whole
+    /// number from its lowest, written to as many places as the step and
+    /// the lowest have (a step of 0.05 makes 0.7, not 0.7000000000000001).
     pub fn at(&self, share: f64) -> f64 {
         let (low, high) = self.range;
-        let v = low + share.clamp(0.0, 1.0) * (high - low);
-        let on = ((v - low) / self.step).round() * self.step + low;
-        (on * 1e9).round() / 1e9
+        let k = (share.clamp(0.0, 1.0) * (high - low) / self.step).round();
+        let scale = 10_f64.powi(places(self.step).max(places(low)));
+        ((low + k * self.step) * scale).round() / scale
     }
 
     /// Its value as it is shown.
@@ -314,6 +315,17 @@ impl Knob {
             None => format!("{:.2}", self.value),
         }
     }
+}
+
+/// The decimal places `x` is written to (as the tables write a step: a
+/// few at most).
+fn places(x: f64) -> i32 {
+    (0..9)
+        .find(|&p| {
+            let scaled = x * 10_f64.powi(p);
+            (scaled - scaled.round()).abs() < 1e-6
+        })
+        .unwrap_or(9)
 }
 
 /// The settings of `track`, as its table has them.
@@ -378,5 +390,25 @@ mod tests {
         assert_eq!(knobs(&b)[1].value, 8.0);
         let trail = track("kind = \"trail\"\ninstrument = \"Glitter\"\nscale = \"chord\"\ncount = 4\nchance = 0.5\ndegree = [2, 6]\nvel = 0.5\n");
         assert_eq!(knobs(&trail)[3].at(1.0), 8.0, "the chord's top");
+    }
+
+    /// A share is set on the step, written as the step is: no float's
+    /// tail (0.7, not 0.7000000000000001), whatever the share.
+    #[test]
+    fn a_share_lands_on_the_step() {
+        let knob = |range, step| Knob {
+            param: 0,
+            name: "x",
+            range,
+            step,
+            choices: &[],
+            value: 0.0,
+        };
+        assert_eq!(knob((0.0, 1.0), 0.05).at(0.734_126_9), 0.75);
+        assert_eq!(knob((0.0, 1.0), 0.05).at(0.7), 0.7);
+        assert_eq!(knob((0.0, 0.1), 0.005).at(0.3), 0.03);
+        assert_eq!(knob((-0.2, 0.2), 0.01).at(0.5), 0.0);
+        assert_eq!(knob((0.5, 2.0), 0.25).at(0.4), 1.0);
+        assert_eq!(knob((1.0, 16.0), 1.0).at(0.5), 9.0);
     }
 }

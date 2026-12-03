@@ -1742,8 +1742,8 @@ really found, as its workers tell it: never a progress they did not tell.
   note added or taken away there, shift with `↑` `↓` the note a degree,
   `+` `-` (shift with `→` `←`) a step longer or shorter, alt with `←`
   `→` the note a step earlier or later (the cursor with it; refused, both
-  stay), `delete` or `backspace` the note there taken away (a press never
-  takes one), `r` the roll or the overview, `esc` gives them back. The keyboard's letters
+  stay), `delete` or `backspace` the note there taken away (the overview:
+  every note at the step, as `enter` takes them; a press never takes one), `r` the roll or the overview, `esc` gives them back. The keyboard's letters
   still play, `P` plays the moment. Otherwise the tab's own keys are in
   force: `↑` `↓` the moments (`pgup` `pgdn` five at a time, `home` `end`),
   `-` `+` the tempo, `0` the song's tempo again. A track's name is written by the keys

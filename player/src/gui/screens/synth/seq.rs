@@ -257,7 +257,8 @@ fn keys_said<'a>(s: &SeqView) -> Element<'a, Message> {
 }
 
 /// The moment's head: what it is, where it stands, the tier Play plays
-/// at, Play, Undo edits (while edited), As built and Keep.
+/// at, Play, Undo edits, As built and Keep (each faded with nothing to
+/// do).
 fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
     let name = column![
         label(format!("moments/{}.toml", s.moment.name)),
@@ -298,15 +299,11 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
     if !matches!(s.status, Status::AsBuilt | Status::Own) {
         revert = revert.on_press(seq(SeqAction::AsBuilt));
     }
-    // The edits since the moment was last kept dropped (no draft: none).
-    let undo = s.status.edited().then(|| {
-        Element::from(
-            widgets::secondary("Undo edits")
-                .small()
-                .id(UNDO)
-                .on_press(seq(SeqAction::Undo)),
-        )
-    });
+    // The edits since the moment was last kept dropped (faded with none).
+    let mut undo = widgets::secondary("Undo edits").small().id(UNDO);
+    if s.status.edited() {
+        undo = undo.on_press(seq(SeqAction::Undo));
+    }
     let play = widgets::primary("Play")
         .leading(Icon::Play)
         .key("P")
@@ -323,14 +320,18 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
     ]
     .spacing(space::XS)
     .align_x(Alignment::End);
-    row![name, Space::new().width(Fill), said,]
-        .extend(undo)
-        .push(Element::from(revert))
-        .push(Element::from(keep))
-        .push(Element::from(play))
-        .spacing(space::M)
-        .align_y(Alignment::Center)
-        .boxed()
+    row![
+        name,
+        Space::new().width(Fill),
+        said,
+        Element::from(undo),
+        Element::from(revert),
+        Element::from(keep),
+        Element::from(play),
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center)
+    .boxed()
 }
 
 /// A track added (on the Pluck).
@@ -489,7 +490,7 @@ fn patch_column<'a>(m: &Synth, i: &Instrument) -> Element<'a, Message> {
         label(said),
         layers,
         label("shared by the theme's moments: an edit changes every one"),
-        patch::editor(&m.patch, 1),
+        patch::editor(&m.patch, patch::Columns::One),
     ]
     .spacing(space::XS)
     .width(Length::Fixed(PATCH))

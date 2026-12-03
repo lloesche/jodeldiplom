@@ -33,7 +33,7 @@ use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
 use crate::gui::widgets::plate::{self, Felt, Piece};
 use crate::moment::edit::{Edit, NoteOp, Reach, Row, TrackOp};
-use crate::moment::{Degree, Moment, Note, Notes};
+use crate::moment::{Moment, Note, Notes};
 
 /// The labels' column, in points.
 const GUTTER: f32 = 74.0;
@@ -96,14 +96,15 @@ pub struct Drag {
 }
 
 impl Drag {
-    /// Its end brought to `len` ticks (none: as its patch holds it): what
-    /// to say, none when that is the length last said.
-    pub fn to(&mut self, len: Option<i32>) -> Option<Edit> {
+    /// Its end brought to `len` ticks (none: as its patch holds it): the
+    /// edit to say, none when that is the length last said.
+    pub fn to(&mut self, len: Option<i32>) -> Option<Action> {
         if len == self.len {
             return None;
         }
         self.len = len;
-        Some(Edit::note(self.track, self.note, NoteOp::Stretch(len)))
+        let edit = Edit::note(self.track, self.note, NoteOp::Stretch(len));
+        Some(Action::Edit(edit))
     }
 }
 
@@ -146,16 +147,10 @@ impl Move {
         if (step, row) == (self.note.step, Row::of(&self.note)) {
             return None;
         }
+        let next = self.note.moved_to(step, row).ok()?;
         let edit = Edit::note(self.track, k, NoteOp::Move { step, row });
         moment.applied(&edit).ok()?;
-        self.note.step = step;
-        if let (Some(d), Row::Degree(to)) = (self.note.degree, row) {
-            let by = to - d.span().0;
-            self.note.degree = Some(match d {
-                Degree::Of(d) => Degree::Of(d + by),
-                Degree::Between([a, b]) => Degree::Between([a + by, b + by]),
-            });
-        }
+        self.note = next;
         Some(Action::Press {
             focus: Focus {
                 track: self.track,
@@ -177,14 +172,40 @@ pub enum Grip {
     Body(Move),
 }
 
-/// What a press on the roll comes to: what it says at once, and what it
-/// takes hold of.
+/// What a press on the roll comes to.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Down {
-    /// Said at once.
-    pub say: Option<Action>,
-    /// Held.
-    pub grip: Option<Grip>,
+pub enum Down {
+    /// A note's end taken: nothing said until it is dragged.
+    End(Drag),
+    /// A note chosen (`press`: the cursor there, never taking it away)
+    /// and taken by its body.
+    Note {
+        /// The cursor put on it.
+        press: Action,
+        /// Its body held.
+        grip: Move,
+    },
+    /// A cell pressed: a note added there.
+    Cell(Action),
+}
+
+impl Down {
+    /// What it takes hold of.
+    pub fn grip(&self) -> Option<Grip> {
+        match self {
+            Down::End(drag) => Some(Grip::End(*drag)),
+            Down::Note { grip, .. } => Some(Grip::Body(*grip)),
+            Down::Cell(_) => None,
+        }
+    }
+
+    /// What it says at once.
+    pub fn say(self) -> Option<Action> {
+        match self {
+            Down::End(_) => None,
+            Down::Note { press, .. } | Down::Cell(press) => Some(press),
+        }
+    }
 }
 
 /// What a press on `hit` comes to in track `track` (its notes `t`), the
@@ -195,54 +216,48 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
     match hit {
         Hit::End(note) => {
             let n = &t.notes[note];
-            let drag = Drag {
+            Down::End(Drag {
                 track,
                 note,
                 tick: t.start() + n.step,
                 len: Notes::held(n),
-            };
-            Down {
-                say: None,
-                grip: Some(Grip::End(drag)),
-            }
+            })
         }
         Hit::Note(k) => {
             let n = t.notes[k];
             let tick = t.start() + n.step;
+            // The cursor keeps the row it is on where the note holds it (a
+            // range's other rows); the move goes from the note's lowest.
             let row = focus
                 .filter(|f| f.track == track && f.row.holds(&n))
                 .map_or(Row::of(&n), |f| f.row);
-            let grip = Move {
-                track,
-                note: n,
-                tick,
-                row: Row::of(&n),
-            };
-            Down {
-                say: Some(Action::Press {
+            Down::Note {
+                press: Action::Press {
                     focus: Focus { track, tick, row },
                     on: On::Roll,
                     edit: None,
-                }),
-                grip: Some(Grip::Body(grip)),
+                },
+                grip: Move {
+                    track,
+                    note: n,
+                    tick,
+                    row: Row::of(&n),
+                },
             }
         }
-        Hit::Cell { tick, row } => Down {
-            say: Some(Action::Press {
-                focus: Focus { track, tick, row },
-                on: On::Roll,
-                edit: Some(Edit::track(
-                    track,
-                    TrackOp::Toggle {
-                        step: tick - t.start(),
-                        width: res,
-                        row,
-                        reach: Reach::Cell,
-                    },
-                )),
-            }),
-            grip: None,
-        },
+        Hit::Cell { tick, row } => Down::Cell(Action::Press {
+            focus: Focus { track, tick, row },
+            on: On::Roll,
+            edit: Some(Edit::track(
+                track,
+                TrackOp::Toggle {
+                    step: tick - t.start(),
+                    width: res,
+                    row,
+                    reach: Reach::Cell,
+                },
+            )),
+        }),
     }
 }
 
@@ -513,10 +528,11 @@ pub struct Held {
 }
 
 impl Held {
-    /// `grip` taken by a press at `at`.
-    pub fn take(grip: Grip, at: Point) -> Held {
+    /// What a press at `at` takes hold of (nothing: what was held before
+    /// is let go of).
+    pub fn pressed(grip: Option<Grip>, at: Point) -> Held {
         Held {
-            grip: Some(grip),
+            grip,
             from: at,
             moving: false,
         }
@@ -527,23 +543,23 @@ impl Held {
         self.grip.as_ref()
     }
 
-    /// The pointer moved to `at` over `roll`, its notes `moment`'s: none
-    /// when nothing is held; else what to say (none: nothing, the pointer
-    /// still near where it was pressed, or nothing changed).
-    pub fn moved(&mut self, roll: &Roll, moment: &Moment, at: Point) -> Option<Option<Action>> {
+    /// The pointer moved to `at` over `roll`, its notes `moment`'s: what
+    /// to say (none: nothing held, the pointer still near where it was
+    /// pressed, or nothing changed).
+    pub fn moved(&mut self, roll: &Roll, moment: &Moment, at: Point) -> Option<Action> {
         let grip = self.grip.as_mut()?;
         self.moving |= at.distance(self.from) >= SLOP;
         if !self.moving {
-            return Some(None);
+            return None;
         }
-        Some(match grip {
-            Grip::End(drag) => drag.to(roll.len_to(drag.tick, at.x)).map(Action::Edit),
+        match grip {
+            Grip::End(drag) => drag.to(roll.len_to(drag.tick, at.x)),
             Grip::Body(m) => {
                 let steps = ((at.x - self.from.x) / roll.columns().width()).round() as i32;
                 let up = ((self.from.y - at.y) / roll.row_height()).round() as i32;
                 m.to(moment, (roll.rows, roll.span), (steps, up))
             }
-        })
+        }
     }
 }
 
@@ -569,18 +585,17 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
                 let hit = roll.hit(at, t)?;
                 let focus = self.view.focus;
                 let down = down(hit, self.track, t, focus, self.view.span.res);
-                if let Some(grip) = down.grip {
-                    *held = Held::take(grip, at);
-                }
-                match down.say {
+                *held = Held::pressed(down.grip(), at);
+                match down.say() {
                     Some(action) => say(action),
                     None => Some(canvas::Action::capture()),
                 }
             }
             mouse::Event::CursorMoved { .. } => {
+                held.grip()?;
                 let p = cursor.position()?;
                 let at = Point::new(p.x - bounds.x, p.y - bounds.y);
-                match held.moved(&roll, &self.moment, at)? {
+                match held.moved(&roll, &self.moment, at) {
                     Some(action) => say(action),
                     None => Some(canvas::Action::capture()),
                 }

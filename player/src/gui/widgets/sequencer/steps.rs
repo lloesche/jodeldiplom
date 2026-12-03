@@ -109,7 +109,9 @@ pub fn action(hit: Hit, moment: &Moment, view: &View) -> Action {
     match hit {
         Hit::Name(track) => Action::Select { track },
         Hit::Tier(track, tier) => Action::Edit(Edit::track(track, TrackOp::Tier(tier))),
-        Hit::Level(track, level) => Action::Edit(level_edit(moment, track, level)),
+        Hit::Level(track, level) => {
+            level_edit(moment, track, level).map_or(Action::Select { track }, Action::Edit)
+        }
         Hit::Step(track, tick) => match moment.tracks().get(track).and_then(Track::grid) {
             Some(t) => {
                 let step = tick - t.start();
@@ -146,23 +148,18 @@ pub fn action(hit: Hit, moment: &Moment, view: &View) -> Action {
 }
 
 /// Track `track` of `moment`'s level set to `share` of its range, on its
-/// step (its table's first setting).
-pub fn level_edit(moment: &Moment, track: usize, share: f32) -> Edit {
-    let share = f64::from(share);
-    let value = (moment.tracks().get(track))
-        .and_then(|t| {
-            knobs::knobs(t)
-                .into_iter()
-                .find(|k| k.param == knobs::LEVEL)
-        })
-        .map_or(share, |k| k.at(share));
-    Edit::track(
+/// step (its table's first setting); none where it has no level.
+pub(super) fn level_edit(moment: &Moment, track: usize, share: f32) -> Option<Edit> {
+    let knob = knobs::knobs(moment.tracks().get(track)?)
+        .into_iter()
+        .find(|k| k.param == knobs::LEVEL)?;
+    Some(Edit::track(
         track,
         TrackOp::Param {
             param: knobs::LEVEL,
-            value,
+            value: knob.at(f64::from(share)),
         },
-    )
+    ))
 }
 
 /// The share of `run` across at `x` (0 to 1).
@@ -529,7 +526,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
                 let track = held.level?;
                 let x = cursor.position()?.x - bounds.x;
                 let level = share_across(lanes.level(track)?, x);
-                say(Action::Edit(level_edit(&self.moment, track, level)))
+                say(Action::Edit(level_edit(&self.moment, track, level)?))
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
                 held.level = None;

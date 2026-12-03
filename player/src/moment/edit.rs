@@ -52,6 +52,24 @@ impl Row {
     }
 }
 
+impl Note {
+    /// It moved to `step`, its lowest degree onto `row` (a range as a
+    /// whole); a drum's stays on its row, and neither goes onto the
+    /// other's.
+    pub fn moved_to(&self, step: i32, row: Row) -> Result<Note, String> {
+        let degree = match (self.degree, row) {
+            (None, Row::Drum) => None,
+            (Some(d), Row::Degree(to)) => Some(d.shifted(to - d.span().0)),
+            _ => return Err("a drum's note has one row".into()),
+        };
+        Ok(Note {
+            step,
+            degree,
+            ..*self
+        })
+    }
+}
+
 /// How far a toggle reaches on its step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reach {
@@ -470,26 +488,11 @@ fn note_op(t: &mut Notes, note: usize, op: &NoteOp) -> Result<(), String> {
             let d = n.degree.ok_or("a drum's note has one row")?;
             let (low, high) = d.span();
             let by = by.clamp(1 - low, t.scale.top() - high);
-            t.notes[note].degree = Some(match d {
-                Degree::Of(d) => Degree::Of(d + by),
-                Degree::Between([a, b]) => Degree::Between([a + by, b + by]),
-            });
+            t.notes[note].degree = Some(d.shifted(by));
             t.sort();
         }
         NoteOp::Move { step, row } => {
-            let degree = match (n.degree, row) {
-                (None, Row::Drum) => None,
-                (Some(d), Row::Degree(to)) => {
-                    let by = to - d.span().0;
-                    Some(match d {
-                        Degree::Of(d) => Degree::Of(d + by),
-                        Degree::Between([a, b]) => Degree::Between([a + by, b + by]),
-                    })
-                }
-                _ => return Err("a drum's note has one row".into()),
-            };
-            t.notes[note].step = step;
-            t.notes[note].degree = degree;
+            t.notes[note] = n.moved_to(step, row)?;
             t.sort();
         }
         NoteOp::Degree(degree) => {

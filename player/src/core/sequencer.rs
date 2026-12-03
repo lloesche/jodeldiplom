@@ -195,6 +195,14 @@ fn edit(state: &mut State, e: &Edit) -> bool {
     true
 }
 
+/// `e` (if any) made, then `moved` (the cursor put where the press or
+/// the key asks) only where it landed: an edit refused moves nothing.
+fn landed(state: &mut State, e: Option<&Edit>, moved: impl FnOnce(&mut State)) {
+    if e.is_none_or(|e| edit(state, e)) {
+        moved(state);
+    }
+}
+
 /// Plays the moment selected as the game plays it.
 fn play(state: &State, fx: &mut Vec<Effect>) {
     fx.push(Effect::Bench(Bench::Moment {
@@ -239,6 +247,16 @@ fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
     }
     state.info(format!("{name} as built"));
     settle(state);
+}
+
+/// The moment selected's edits since it was last kept dropped (back to
+/// what plays: kept, or as built).
+fn undo(state: &mut State) {
+    let (t, k) = (state.bench_theme(), state.synth.seq.moment);
+    if let Some(name) = state.moments.undo(t, k) {
+        state.info(format!("{name}: edits undone"));
+        settle(state);
+    }
 }
 
 /// The chosen track's setting `k` at `share` of its way.
@@ -292,29 +310,20 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
         SeqAction::Edit(e) => {
             edit(state, &e);
         }
-        SeqAction::Press { focus, on, edit: e } => {
+        SeqAction::Press { focus, on, edit: e } => landed(state, e.as_ref(), |state| {
             let seq = &mut state.synth.seq;
             seq.cursor = focus;
             seq.on = on;
             seq.keys = true;
             select_track(state, Some(focus.track));
             settle(state);
-            if let Some(e) = e {
-                edit(state, &e);
-            }
-        }
+        }),
         SeqAction::Keys(on) => state.synth.seq.keys = on,
         SeqAction::Tier(tier) => state.synth.seq.tier = tier,
         SeqAction::Play => play(state, fx),
         SeqAction::Keep => keep(state, fx),
         SeqAction::AsBuilt => as_built(state, fx),
-        SeqAction::Undo => {
-            let (t, k) = (state.bench_theme(), state.synth.seq.moment);
-            if let Some(name) = state.moments.undo(t, k) {
-                state.info(format!("{name}: edits undone"));
-                settle(state);
-            }
-        }
+        SeqAction::Undo => undo(state),
         SeqAction::Knob { k, share } => knob(state, k, share),
         SeqAction::KnobEnd => state.synth.seq.dragging = None,
         SeqAction::Name => {
@@ -429,18 +438,14 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             } else {
                 On::Steps
             };
-            let was = seq.cursor;
             let answer = seq.cursor.press(press, on, Span::of(m), m);
-            state.synth.seq.cursor = answer.focus;
-            if on == On::Steps && matches!(press, Press::Up | Press::Down) {
-                select_track(state, Some(answer.focus.track));
-            }
-            // A note's move refused: the cursor stays with it.
-            if let Some(e) = answer.edit {
-                if !edit(state, &e) {
-                    state.synth.seq.cursor = was;
+            // An edit the key asks refused: the cursor stays where it was.
+            landed(state, answer.edit.as_ref(), |state| {
+                state.synth.seq.cursor = answer.focus;
+                if on == On::Steps && matches!(press, Press::Up | Press::Down) {
+                    select_track(state, Some(answer.focus.track));
                 }
-            }
+            });
         }
         Op::Back => state.synth.seq.keys = false,
         Op::SeqPlay => play(state, fx),

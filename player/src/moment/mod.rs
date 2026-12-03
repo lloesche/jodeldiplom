@@ -351,6 +351,14 @@ impl Degree {
             Degree::Between([a, b]) => (a, b),
         }
     }
+
+    /// It `by` degrees up (under 0: down; a range as a whole).
+    pub fn shifted(self, by: i32) -> Degree {
+        match self {
+            Degree::Of(d) => Degree::Of(d + by),
+            Degree::Between([a, b]) => Degree::Between([a + by, b + by]),
+        }
+    }
 }
 
 /// How long a note is held.

@@ -217,10 +217,7 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     );
     let res = v.span.res;
     match roll::down(roll::Hit::End(0), 0, t, None, res) {
-        Down {
-            say: None,
-            grip: Some(Grip::End(mut d)),
-        } => {
+        Down::End(mut d) => {
             assert_eq!(
                 d,
                 Drag {
@@ -231,11 +228,9 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
                 }
             );
             assert_eq!(d.to(Some(480)), None);
-            assert_eq!(
-                d.to(Some(720)),
-                Some(Edit::note(0, 0, NoteOp::Stretch(Some(720))))
-            );
-            assert_eq!(d.to(None), Some(Edit::note(0, 0, NoteOp::Stretch(None))));
+            let stretch = |len| Some(Action::Edit(Edit::note(0, 0, NoteOp::Stretch(len))));
+            assert_eq!(d.to(Some(720)), stretch(Some(720)));
+            assert_eq!(d.to(None), stretch(None));
         }
         other => panic!("{other:?}"),
     }
@@ -244,18 +239,19 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     let on = |focus| roll::down(roll::Hit::Note(1), 0, t, focus, res);
     assert!(matches!(
         on(None),
-        Down {
-            say: Some(Action::Press { edit: None, .. }),
-            grip: Some(Grip::Body(_)),
+        Down::Note {
+            press: Action::Press { edit: None, .. },
+            ..
         }
     ));
+    assert!(matches!(on(None).grip(), Some(Grip::Body(_))));
     v.focus = Some(Focus {
         track: 0,
         tick: 0,
         row: Row::Degree(3),
     });
     assert_eq!(
-        on(v.focus).say,
+        on(v.focus).say(),
         Some(Action::Press {
             focus: v.focus.unwrap(),
             on: On::Roll,
@@ -296,43 +292,35 @@ fn a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot() {
     let pill = roll.note(t, 0);
     let end = Point::new(pill.x + pill.width - 1.0, pill.center_y());
     assert_eq!(roll.hit(end, t), Some(roll::Hit::End(0)));
-    let grip = roll::down(roll::Hit::End(0), 0, t, None, v.span.res)
-        .grip
-        .unwrap();
-    let mut held = Held::take(grip, end);
+    let grip = roll::down(roll::Hit::End(0), 0, t, None, v.span.res).grip();
+    let mut held = Held::pressed(grip, end);
     let nudge = Point::new(end.x + 2.0, end.y + 1.0);
-    assert_eq!(
-        held.moved(&roll, &m, nudge),
-        Some(None),
-        "a press that stays"
-    );
-    assert_eq!(held.moved(&roll, &m, end), Some(None));
+    assert_eq!(held.moved(&roll, &m, nudge), None, "a press that stays");
+    assert_eq!(held.moved(&roll, &m, end), None);
+    assert!(held.grip().is_some(), "still held");
     let c = roll.columns();
     let out = Point::new(c.x(180) + 1.0, end.y);
-    assert_eq!(
-        held.moved(&roll, &m, out),
-        Some(Some(Action::Edit(Edit::note(
-            0,
-            0,
-            NoteOp::Stretch(Some(180))
-        ))))
-    );
+    let stretch = |len| Some(Action::Edit(Edit::note(0, 0, NoteOp::Stretch(len))));
+    assert_eq!(held.moved(&roll, &m, out), stretch(Some(180)));
     let fine = Point::new(c.x(60) + 1.0, end.y);
-    assert_eq!(
-        held.moved(&roll, &m, fine),
-        Some(Some(Action::Edit(Edit::note(
-            0,
-            0,
-            NoteOp::Stretch(Some(60))
-        ))))
-    );
+    assert_eq!(held.moved(&roll, &m, fine), stretch(Some(60)));
     let back = Point::new(c.x(0) + 2.0, end.y);
-    assert_eq!(
-        held.moved(&roll, &m, back),
-        Some(Some(Action::Edit(Edit::note(0, 0, NoteOp::Stretch(None)))))
-    );
-    assert_eq!(held.moved(&roll, &m, back), Some(None), "the same length");
+    assert_eq!(held.moved(&roll, &m, back), stretch(None));
+    assert_eq!(held.moved(&roll, &m, back), None, "the same length");
     assert_eq!(Held::default().moved(&roll, &m, back), None, "nothing held");
+    // A press on an empty cell lets go of what was held.
+    let cell = roll::down(
+        roll::Hit::Cell {
+            tick: 240,
+            row: Row::Degree(3),
+        },
+        0,
+        t,
+        None,
+        60,
+    );
+    held = Held::pressed(cell.grip(), back);
+    assert_eq!(held.grip(), None);
 }
 
 /// A note's body dragged moves it over steps and rows (the cursor with
@@ -347,18 +335,13 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
     let body = roll.note(&t, 0);
     let at = Point::new(body.x + 1.0, body.center_y());
     assert_eq!(roll.hit(at, &t), Some(roll::Hit::Note(0)));
-    let grip = roll::down(roll::Hit::Note(0), 0, &t, None, v.span.res)
-        .grip
-        .unwrap();
-    let mut held = Held::take(grip, at);
-    assert_eq!(
-        held.moved(&roll, &m, Point::new(at.x + 1.0, at.y)),
-        Some(None)
-    );
+    let grip = roll::down(roll::Hit::Note(0), 0, &t, None, v.span.res).grip();
+    let mut held = Held::pressed(grip, at);
+    assert_eq!(held.moved(&roll, &m, Point::new(at.x + 1.0, at.y)), None);
     let (w, h) = (roll.columns().width(), roll.row_height());
     // Eight sixty-fourths on and two rows up.
     let there = Point::new(at.x + 8.0 * w, at.y - 2.0 * h);
-    let said = held.moved(&roll, &m, there).flatten();
+    let said = held.moved(&roll, &m, there);
     let edit = Edit::note(
         0,
         0,
@@ -387,10 +370,10 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
         .any(|n| n.step == 480 && n.degree == Some(Degree::Of(3))));
     // Onto the note a bar on, on its first row: refused, it stays.
     let onto = Point::new(at.x + 16.0 * w, at.y);
-    assert_eq!(held.moved(&roll, &m, onto), Some(None));
+    assert_eq!(held.moved(&roll, &m, onto), None);
     // On past it, it goes on from where it last fitted.
     let past = Point::new(at.x + 20.0 * w, at.y);
-    let said = held.moved(&roll, &m, past).flatten();
+    let said = held.moved(&roll, &m, past);
     assert!(
         matches!(
             said,

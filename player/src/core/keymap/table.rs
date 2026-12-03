@@ -286,7 +286,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Sequencer, &[ch('-'), SHIFT_LEFT], Op::Seq(Press::Shorter), "the note there a step shorter (held a step: as its patch holds it)"),
     b(Sequencer, &[ALT_LEFT], Op::Seq(Press::Earlier), "the note there a step earlier (or drag its body)"),
     b(Sequencer, &[ALT_RIGHT], Op::Seq(Press::Later), "the note there a step later"),
-    b(Sequencer, &[DELETE, BACKSPACE], Op::Seq(Press::Delete), "the note there taken away (a click only chooses it)"),
+    b(Sequencer, &[DELETE, BACKSPACE], Op::Seq(Press::Delete), "the note there taken away (the overview: every note at the step; a click only chooses)"),
     b(Sequencer, &[ch('r')], Op::SeqSwitch, "the keys from the overview to the track's roll, or back"),
     b(Sequencer, &[ESC], Op::Back, "the keys back to the tab"),
     b(Synth, &[UP], Op::Up, "the sound above (the moments listed: the moment above)"),

@@ -37,26 +37,42 @@ pub fn knob_id(spec: &Spec) -> String {
 
 /// The middle of the tab.
 pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
-    column![title(m), atoms(m), editor(&m.patch, 2)]
+    column![title(m), atoms(m), editor(&m.patch, Columns::Two)]
         .spacing(space::M)
         .width(Fill)
         .height(Fill)
         .boxed()
 }
 
+/// How many columns the patch's parameter groups take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Columns {
+    /// One: the sequencer's narrow patch column (a row's name, slider and
+    /// value fit whole), where `delete` takes a note away.
+    One,
+    /// Two: the middle of the tab with the sounds listed.
+    Two,
+}
+
 /// The patch `p` edited: its engine, its envelope, its parameters, where
 /// it stands with Keep and As built (the sequencer's track's instrument
-/// shows in it too), its parameters' groups in `columns` columns (one
-/// where it is narrow: a row's name, slider and value fit whole).
-pub fn editor<'a>(p: &PatchView, columns: usize) -> Element<'a, Message> {
+/// shows in it too), its parameters' groups in `columns`.
+pub fn editor<'a>(p: &PatchView, columns: Columns) -> Element<'a, Message> {
     let groups = scrollable(params(p, columns))
         .id("synth-params")
         .height(Fill);
-    column![engines(p.engine), envelope(p), groups, footer(p.status)]
-        .spacing(space::M)
-        .width(Fill)
-        .height(Fill)
-        .boxed()
+    // `del` is As built's key with the sounds listed alone.
+    let del = columns == Columns::Two;
+    column![
+        engines(p.engine),
+        envelope(p),
+        groups,
+        footer(p.status, del)
+    ]
+    .spacing(space::M)
+    .width(Fill)
+    .height(Fill)
+    .boxed()
 }
 
 /// The sound's name and moment, the layers its tier switches on, Play.
@@ -141,6 +157,7 @@ fn engines<'a>(now: &'static str) -> Element<'a, Message> {
     .spacing(space::XS)
     .boxed()
 }
+
 /// A dim label at a row's left.
 fn label<'a>(said: &'static str) -> Element<'a, Message> {
     text(said)
@@ -171,10 +188,14 @@ fn envelope<'a>(p: &PatchView) -> Element<'a, Message> {
 }
 
 /// The parameters that apply but the envelope's, in their groups (the
-/// engine's first), in `count` columns (one or two).
-fn params<'a>(p: &PatchView, count: usize) -> Element<'a, Message> {
+/// engine's first), in `count` columns.
+fn params<'a>(p: &PatchView, count: Columns) -> Element<'a, Message> {
     // Into the columns, each group to the shortest.
-    let mut columns: Vec<(usize, Column<Element<'a, Message>>)> = (0..count.max(1))
+    let across = match count {
+        Columns::One => 1,
+        Columns::Two => 2,
+    };
+    let mut columns: Vec<(usize, Column<Element<'a, Message>>)> = (0..across)
         .map(|_| (0, Column::new().spacing(space::M)))
         .collect();
     for (group, rows) in p.groups() {
@@ -194,11 +215,11 @@ fn params<'a>(p: &PatchView, count: usize) -> Element<'a, Message> {
                 .width(Fill),
         ]
         .spacing(space::XS);
-        let shortest = (0..columns.len())
-            .min_by_key(|&i| columns[i].0)
-            .unwrap_or(0);
-        let (k, c) = std::mem::replace(&mut columns[shortest], (0, Column::new()));
-        columns[shortest] = (k + n + 1, c.push(block.boxed()));
+        let Some((k, c)) = columns.iter_mut().min_by_key(|(k, _)| *k) else {
+            continue;
+        };
+        *c = std::mem::replace(c, Column::new()).push(block.boxed());
+        *k += n + 1;
     }
     let row = columns
         .into_iter()
@@ -283,14 +304,18 @@ fn knob<'a>(r: &KnobRow, held: Option<usize>) -> Element<'a, Message> {
         .boxed()
 }
 
-/// Where the patch stands, and Keep and Revert where they do something.
-fn footer<'a>(status: PatchStatus) -> Element<'a, Message> {
+/// Where the patch stands, and Keep and As built where they do something
+/// (As built's key said where it is `del`).
+fn footer<'a>(status: PatchStatus, del: bool) -> Element<'a, Message> {
     let act = |a: SynthAction| Message::Act(Action::Synth(a));
     let mut keep = widgets::secondary("Keep").key("K").id("synth-keep");
     if matches!(status, PatchStatus::Edited | PatchStatus::KeptEdited) {
         keep = keep.on_press(act(SynthAction::Keep));
     }
-    let mut revert = widgets::secondary("As built").key("del").id("synth-revert");
+    let mut revert = widgets::secondary("As built").id("synth-revert");
+    if del {
+        revert = revert.key("del");
+    }
     if status != PatchStatus::AsBuilt {
         revert = revert.on_press(act(SynthAction::Revert));
     }

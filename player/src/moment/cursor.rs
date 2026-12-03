@@ -122,7 +122,7 @@ pub enum Press {
     Earlier,
     /// The note there a step later, the cursor with it.
     Later,
-    /// The note there taken away.
+    /// The note there taken away (the overview: every note at the step).
     Delete,
 }
 
@@ -279,7 +279,24 @@ impl Focus {
                     edit: Some(Edit::note(track, k, NoteOp::Move { step, row })),
                 }
             }),
-            (Press::Delete, _) => note.map_or(moved(self), |k| Answer {
+            // The overview: every note at the step (as `enter` takes them
+            // there); the roll: the note there.
+            (Press::Delete, On::Steps) => match t.at(step, res, None).next() {
+                Some(_) => edit(
+                    Edit::track(
+                        track,
+                        TrackOp::Toggle {
+                            step,
+                            width: res,
+                            row: self.row,
+                            reach: Reach::Step,
+                        },
+                    ),
+                    self.row,
+                ),
+                None => moved(self),
+            },
+            (Press::Delete, On::Roll) => note.map_or(moved(self), |k| Answer {
                 focus: self,
                 edit: Some(Edit::note(track, k, NoteOp::Delete)),
             }),
@@ -398,5 +415,23 @@ mod tests {
         let gone = later.focus.press(Press::Delete, On::Roll, span, &m);
         m.apply(gone.edit.as_ref().unwrap()).unwrap();
         assert!(m.tracks[0].grid().unwrap().notes.is_empty());
+        // The overview: every note at the step, whatever its row.
+        let mut chord = moment("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ degree = 1 }, { degree = 3 }, { step = 240, degree = 5 }]\n");
+        let span = Span::of(&chord);
+        let at = Focus::start(&chord, 0);
+        let gone = at.press(Press::Delete, On::Steps, span, &chord);
+        chord.apply(gone.edit.as_ref().unwrap()).unwrap();
+        let left: Vec<i32> = chord.tracks[0]
+            .grid()
+            .unwrap()
+            .notes
+            .iter()
+            .map(|n| n.step)
+            .collect();
+        assert_eq!(left, [240]);
+        assert!(at
+            .press(Press::Delete, On::Steps, span, &chord)
+            .edit
+            .is_none());
     }
 }
