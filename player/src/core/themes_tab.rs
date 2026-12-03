@@ -90,6 +90,24 @@ impl Section {
     }
 }
 
+/// A row of the swaps' table: a swap, or the row that adds one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SwapRow {
+    /// The swap of this instrument.
+    Swap(String),
+    /// The row that adds a swap, last.
+    Add,
+}
+
+impl From<SwapRow> for Row {
+    fn from(row: SwapRow) -> Row {
+        match row {
+            SwapRow::Swap(i) => Row::Swap(i),
+            SwapRow::Add => Row::Add,
+        }
+    }
+}
+
 /// The row selected of the table shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -121,9 +139,8 @@ pub struct ThemesTab {
     pub section: Section,
     /// The event selected, by its name (none there is: the first).
     pub event: String,
-    /// The swaps' row selected: a swap, or the add row (none, or a swap
-    /// there is not: the first).
-    pub swap: Option<Row>,
+    /// The swaps' row selected (none, or a swap there is not: the first).
+    pub swap: Option<SwapRow>,
     /// The list open, if one is.
     pub picking: Option<Picking>,
 }
@@ -244,22 +261,22 @@ pub fn swaps(state: &State) -> Vec<&Resolved> {
 pub fn swap_place(state: &State) -> usize {
     let swaps = swaps(state);
     match &state.themes_tab.swap {
-        Some(Row::Add) => swaps.len(),
-        Some(Row::Swap(name)) => swaps.iter().position(|r| r.key == *name).unwrap_or(0),
-        Some(Row::Event(_)) | None => 0,
+        Some(SwapRow::Add) => swaps.len(),
+        Some(SwapRow::Swap(name)) => swaps.iter().position(|r| r.key == *name).unwrap_or(0),
+        None => 0,
     }
 }
 
 /// The swaps' row at place `k` (past the swaps: the add row).
-fn swap_at(state: &State, k: usize) -> Row {
+fn swap_at(state: &State, k: usize) -> SwapRow {
     match swaps(state).get(k) {
-        Some(r) => Row::Swap(r.key.clone()),
-        None => Row::Add,
+        Some(r) => SwapRow::Swap(r.key.clone()),
+        None => SwapRow::Add,
     }
 }
 
-/// The swaps' row selected: a swap, or the add row.
-pub fn swap_row(state: &State) -> Row {
+/// The swaps' row selected.
+pub fn swap_row(state: &State) -> SwapRow {
     swap_at(state, swap_place(state))
 }
 
@@ -267,7 +284,7 @@ pub fn swap_row(state: &State) -> Row {
 pub fn selected(state: &State) -> Option<Row> {
     match state.themes_tab.section {
         Section::Events => event(state).map(|r| Row::Event(r.key.clone())),
-        Section::Swaps => Some(swap_row(state)),
+        Section::Swaps => Some(swap_row(state).into()),
     }
 }
 
@@ -321,12 +338,12 @@ fn select(state: &mut State, section: Section, key: &str) {
                 tab.picking = None;
             }
         }
-        Section::Swaps => select_swap(state, Row::Swap(key.to_owned())),
+        Section::Swaps => select_swap(state, SwapRow::Swap(key.to_owned())),
     }
 }
 
 /// The swaps' row `row` selected; the list closed if it was another's.
-fn select_swap(state: &mut State, row: Row) {
+fn select_swap(state: &mut State, row: SwapRow) {
     let tab = &mut state.themes_tab;
     if tab.swap.as_ref() != Some(&row) {
         tab.swap = Some(row);
@@ -491,7 +508,8 @@ pub fn act(state: &mut State, what: ThemesAction, fx: &mut Vec<Effect>) {
         ThemesAction::Theme(name) => select_theme(state, name),
         ThemesAction::Section(section) => show(state, section),
         ThemesAction::Select(Row::Event(event)) => select(state, Section::Events, &event),
-        ThemesAction::Select(row) => select_swap(state, row),
+        ThemesAction::Select(Row::Swap(i)) => select_swap(state, SwapRow::Swap(i)),
+        ThemesAction::Select(Row::Add) => select_swap(state, SwapRow::Add),
         ThemesAction::Pick(p) => pick::toggle(state, p),
         ThemesAction::Close => state.themes_tab.picking = None,
         ThemesAction::Choose(name) => pick::choose(state, name, fx),

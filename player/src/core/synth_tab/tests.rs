@@ -8,7 +8,6 @@ use crate::instruments::Instrument;
 use crate::library::Origin;
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 
-/// The Synth tab shown over the library on `disk`.
 fn can(state: &State) -> Can {
     header::can::<InstrumentLibrary>(state)
 }
@@ -17,6 +16,7 @@ fn problem(state: &State, prompt: &Prompt) -> Option<String> {
     InstrumentLibrary::problem(state, prompt)
 }
 
+/// The Synth tab shown over the library on `disk`.
 fn tab(disk: &Disk) -> State {
     disk.state(Side::Synth)
 }
@@ -74,7 +74,7 @@ fn selected_name(state: &State) -> Option<&str> {
 /// edited built-in one), edited again and the edit undone, then set back
 /// as built after a confirmation.
 #[test]
-fn a_built_in_sound_is_edited_saved_and_set_back() {
+fn a_built_in_instrument_is_edited_saved_and_set_back() {
     let mut disk = Disk::new("synth-built-in");
     let mut state = tab(&disk);
     synth(&mut state, SynthAction::Pick("Pop".into()));
@@ -143,7 +143,7 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
 /// the shown engine's defaults, selected once the writer says it is
 /// written; then renamed and deleted, the next instrument selected.
 #[test]
-fn a_new_sound_is_named_renamed_and_deleted() {
+fn a_new_instrument_is_named_renamed_and_deleted() {
     let mut disk = Disk::new("synth-new");
     let mut state = tab(&disk);
     synth(&mut state, SynthAction::Pick("Chime".into()));
@@ -208,7 +208,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
 /// copy is written, the copy selected. A layer a layered instrument strikes
 /// cannot be deleted, and a layer that is no patch is not copied.
 #[test]
-fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
+fn a_layered_instrument_is_saved_as_a_copy_of_its_edited_layers() {
     let mut disk = Disk::new("synth-layered");
     let mut state = tab(&disk);
     synth(&mut state, SynthAction::Pick("Brass".into()));
@@ -316,7 +316,7 @@ fn a_read_only_library_refuses_every_write() {
 /// `enter` keeps it and the arrows step through what it found; `esc`
 /// clears it.
 #[test]
-fn the_search_lists_the_sounds_it_finds() {
+fn the_search_lists_the_instruments_it_finds() {
     let disk = Disk::new("synth-search");
     let mut state = tab(&disk);
     let all = listed(&state).count();
@@ -467,7 +467,7 @@ fn copies_are_named_at_a_word_s_edge() {
 /// (it is said what plays it), but renamed, the jingle and the swap moved
 /// to the new name in the same job, so neither names one there is none of.
 #[test]
-fn a_sound_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted() {
+fn an_instrument_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted() {
     let mut disk = Disk::new("synth-users");
     let bell = disk.libraries.instruments.items().get("Chime").unwrap();
     disk.libraries

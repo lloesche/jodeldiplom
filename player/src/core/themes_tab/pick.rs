@@ -12,7 +12,7 @@
 //! the search (none: closes it). The keys' place is kept within what the
 //! search finds where it is used ([`cursor`]), not after every action.
 
-use super::{line, refused, set, Row, Section, PAGE};
+use super::{line, refused, set, Row, Section, SwapRow, PAGE};
 use crate::core::keymap::Op;
 use crate::core::{Effect, State};
 use crate::instruments::Kind;
@@ -147,8 +147,8 @@ pub(super) fn open(state: &mut State, pick: Pick) {
     tab.section = pick.section();
     match &pick {
         Pick::Jingle(event) => tab.event.clone_from(event),
-        Pick::To(instrument) => tab.swap = Some(Row::Swap(instrument.clone())),
-        Pick::From => tab.swap = Some(Row::Add),
+        Pick::To(instrument) => tab.swap = Some(SwapRow::Swap(instrument.clone())),
+        Pick::From => tab.swap = Some(SwapRow::Add),
     }
     let now = now(state, &pick);
     let cursor = (found(state, &pick, "").iter())

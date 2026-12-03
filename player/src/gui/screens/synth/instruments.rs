@@ -15,7 +15,8 @@ use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::instruments::Kind;
 use crate::library::Origin;
-use crate::view::synth::{origin_said, InstrumentRow, SynthView};
+use crate::view::header::origin_said;
+use crate::view::synth::{InstrumentRow, SynthView};
 
 /// The id of the scrollable the instruments are in.
 pub const SCROLLED: &str = "synth-instruments";

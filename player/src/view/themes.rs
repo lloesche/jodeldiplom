@@ -11,7 +11,7 @@
 use std::fmt;
 
 use super::choices::{Entry, List, Mark};
-use crate::core::themes_tab::{self, Choice, Pick, Row, Section};
+use crate::core::themes_tab::{self, Choice, Pick, Section, SwapRow};
 use crate::core::State;
 use crate::events::{By, EventId};
 use crate::instruments::Kind;
@@ -208,8 +208,8 @@ fn events(state: &State) -> Vec<EventGroup> {
 /// The swaps in effect in the theme selected.
 fn swaps(state: &State) -> Vec<SwapView> {
     let selected = match themes_tab::swap_row(state) {
-        Row::Swap(i) => Some(i),
-        Row::Event(_) | Row::Add => None,
+        SwapRow::Swap(i) => Some(i),
+        SwapRow::Add => None,
     };
     let shelf = &state.catalog.shelf;
     (themes_tab::swaps(state).into_iter().enumerate())
@@ -315,7 +315,7 @@ impl ThemesView {
             section: state.themes_tab.section,
             events: events(state),
             swaps: swaps(state),
-            add_selected: themes_tab::swap_row(state) == Row::Add,
+            add_selected: themes_tab::swap_row(state) == SwapRow::Add,
             picker: picker(state),
             read_only: state.library_read_only,
             name,

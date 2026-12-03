@@ -23,7 +23,8 @@ use crate::core::State;
 use crate::instruments::Kind;
 use crate::library::Origin;
 
-pub use super::header::{origin_said, PromptView};
+use super::header::origin_said;
+pub use super::header::PromptView;
 
 /// The tab.
 pub struct SynthView {

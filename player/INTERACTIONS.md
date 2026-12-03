@@ -1630,7 +1630,7 @@ really found, as its workers tell it: never a progress they did not tell.
   tab) but `←` `→`, meant so (the layers; the grid's steps). The header's
   buttons say the keys the keymap binds.
   - `the_synth_tab_is_in_the_tab_cycle_and_its_keys_step`
-  - `the_synth_tab_opens_and_a_click_loads_a_instrument`
+  - `the_synth_tab_opens_and_a_click_loads_an_instrument`
   - `the_tabs_keys_hide_none_bound_anywhere` (`core::synth_tab`)
 - **Y2.** The list is every instrument of the library: the built-in ones
   in their files' order, then the user's own; a layered instrument, a
@@ -1644,8 +1644,8 @@ really found, as its workers tell it: never a progress they did not tell.
   again, `esc` clears it. The library is read off the window's thread, at
   the start and again after each change is written, so the list never
   reads a file as it is drawn.
-  - `the_synth_tab_opens_and_a_click_loads_a_instrument`
-  - `the_search_lists_the_sounds_it_finds` (`core::synth_tab`)
+  - `the_synth_tab_opens_and_a_click_loads_an_instrument`
+  - `the_search_lists_the_instruments_it_finds` (`core::synth_tab`)
   - `the_keyboard_plays_the_selected_instrument` (`core::synth_tab`)
 - **Y3.** The patch shown is edited by its sliders, choices and switches,
   each parameter's range from the patch's tables, a value off the patch
@@ -1680,10 +1680,10 @@ really found, as its workers tell it: never a progress they did not tell.
   taken in, every action that writes is refused up front with a notice
   (Undo edits is not).
   - `save_as_asks_a_name_and_checks_it`
-  - `a_built_in_sound_is_edited_saved_and_set_back` (`core::synth_tab`)
-  - `a_new_sound_is_named_renamed_and_deleted` (`core::synth_tab`)
-  - `a_layered_sound_is_saved_as_a_copy_of_its_edited_layers` (`core::synth_tab`)
-  - `a_sound_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted` (`core::synth_tab`)
+  - `a_built_in_instrument_is_edited_saved_and_set_back` (`core::synth_tab`)
+  - `a_new_instrument_is_named_renamed_and_deleted` (`core::synth_tab`)
+  - `a_layered_instrument_is_saved_as_a_copy_of_its_edited_layers` (`core::synth_tab`)
+  - `an_instrument_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted` (`core::synth_tab`)
   - `a_read_only_library_refuses_every_write` (`core::synth_tab`)
   - `a_failed_write_gives_up_the_wait` (`core::synth_tab`)
   - `copies_are_named_at_a_word_s_edge` (`core::synth_tab`)
@@ -1700,7 +1700,7 @@ really found, as its workers tell it: never a progress they did not tell.
   every note held is let go of as another instrument is selected, as the
   tab is left or the window loses the keys.
   - `the_synth_keyboard_plays_a_note`
-  - `the_synth_tab_plays_the_sound_selected` (sfx)
+  - `the_synth_tab_plays_the_instrument_selected` (sfx)
   - `a_key_holds_its_note_until_it_is_let_go_of` (`sfx::bench`)
   - `the_slots_are_told_each_patch_once` (`sfx::bench`)
 - **Y6.** Nothing allocates or locks on the mixer thread as the patches
@@ -1833,6 +1833,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_mapping_is_refused_while_the_library_is_not_written`
   - `nothing_is_written_while_the_library_is_not` (`core::themes_tab`)
   - `the_keys_follow_the_table_and_the_list_takes_them` (`core::themes_tab`)
+
 ## Shader
 
 - **L1.** The Shader tab is the ninth tab, after the Themes tab (`tab`

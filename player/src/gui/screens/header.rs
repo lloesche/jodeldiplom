@@ -216,7 +216,8 @@ pub fn search_field<'a>(
         text(format!("{shown} of {total}"))
             .size(size::CAPTION)
             .font(look::font::numbers())
-            .color(look::faint_ink()),
+            .color(look::faint_ink())
+            .wrapping(text::Wrapping::None),
     ]
     .spacing(space::M)
     .align_y(Alignment::Center);

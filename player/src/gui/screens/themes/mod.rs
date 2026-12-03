@@ -18,7 +18,7 @@ use iced::widget::{column, container, opaque, row, stack, text, Column, Space};
 use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 
 use super::list;
-use crate::core::themes_tab::{self, Row, Section, ThemesAction};
+use crate::core::themes_tab::{self, Section, SwapRow, ThemesAction};
 use crate::core::{Action, State};
 use crate::gui::look::{self, height, size, space, Tone};
 use crate::gui::widgets::{self, Reveal};
@@ -65,8 +65,8 @@ pub fn reveal(state: &State) -> Reveal {
             Reveal::new(events::ROWS, row(Section::Events, k))
         }
         Section::Swaps => match themes_tab::swap_row(state) {
-            Row::Add => Reveal::new(swaps::ROWS, swaps::ADD),
-            _ => Reveal::new(
+            SwapRow::Add => Reveal::new(swaps::ROWS, swaps::ADD),
+            SwapRow::Swap(_) => Reveal::new(
                 swaps::ROWS,
                 row(Section::Swaps, themes_tab::swap_place(state)),
             ),

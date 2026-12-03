@@ -131,7 +131,7 @@ fn patch_shown(state: &State) -> (String, jodel_synth::Patch) {
 /// The tab opens from its tab; a click on an instrument in the library loads
 /// it into the editor (nothing played: the keyboard plays it).
 #[test]
-fn the_synth_tab_opens_and_a_click_loads_a_instrument() {
+fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
     let _gpu = gpu();
     let mut gui = window(common::playing_state(120, 36));
     let mut sim = simulator(&gui);

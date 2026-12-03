@@ -274,7 +274,6 @@ impl Context {
             Context::ThemeEvents => "Themes tab, the events",
             Context::ThemeSwaps => "Themes tab, the swaps",
             Context::ThemePick => "Themes tab, a list open (type to search it)",
-
             Context::Shader => "Shader tab",
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
         }
@@ -394,7 +393,6 @@ pub fn contexts(state: &State) -> Vec<Context> {
                 anywhere(&[Context::SeqGrid, Context::Sequencer])
             }
             Side::Sequencer => anywhere(&[Context::Sequencer]),
-
             Side::Themes if state.themes_tab.picking.is_some() => vec![Context::ThemePick],
             Side::Themes => match state.themes_tab.section {
                 crate::core::themes_tab::Section::Events => {

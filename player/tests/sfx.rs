@@ -419,7 +419,7 @@ fn the_game_is_heard_where_it_lands() {
 /// on the tab's slot makes it, not as the other's, on a memory device on
 /// the test's time ([`Ticks`]).
 #[test]
-fn the_synth_tab_plays_the_sound_selected() {
+fn the_synth_tab_plays_the_instrument_selected() {
     use jodeldiplom::core::synth_tab::{SynthAction, LOW};
     use jodeldiplom::core::{Bench, Struck};
     use jodeldiplom::sfx::bench;

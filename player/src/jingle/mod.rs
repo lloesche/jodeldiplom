@@ -311,7 +311,7 @@ pub struct Note {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Notes {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// When it plays.
@@ -406,7 +406,7 @@ pub const LEAD_MIN: f64 = 0.08;
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clink {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The instruments, in turn.
@@ -442,7 +442,7 @@ pub struct Clink {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shower {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The instruments drawn from.
@@ -494,7 +494,7 @@ pub struct Shower {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trail {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Its instrument.
@@ -531,7 +531,7 @@ pub struct Trail {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Climb {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Its instrument.
@@ -562,7 +562,7 @@ pub struct Climb {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Call {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// What it says: one of the announcer's words
@@ -574,7 +574,7 @@ pub struct Call {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sub {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// The jingle's name.
@@ -610,7 +610,7 @@ pub enum Track {
 }
 
 impl Track {
-    /// Its name, if it is a layer of its own.
+    /// The track's name, if it has one.
     pub fn name(&self) -> Option<&str> {
         match self {
             Track::Notes(t) => t.name.as_deref(),

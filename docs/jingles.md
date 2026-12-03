@@ -104,7 +104,7 @@ plays only where the hit comes 80 ms after the event at least.
 | key | |
 |---|---|
 | `kind` | `"notes"` (the other kinds below) |
-| `name` | a layer's name, its own |
+| `name` | the track's name (shown on the Sequencer tab; part of its variations' key) |
 | `when` | `"keyless"`: only with no key known (in place of what a key would pitch) |
 | `instrument` | its instrument, by name (a layered one strikes each of its layers; a theme may swap it for another) |
 | `level` | 0 to 1, its notes' velocities taken by it (1) |

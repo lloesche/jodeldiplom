@@ -130,7 +130,7 @@ pub enum TrackOp {
     /// Its instrument, by its name (a track of notes', a trail's, a
     /// climb's).
     Instrument(String),
-    /// Its name (none: it is no layer).
+    /// Its name (none: it has none).
     Rename(Option<String>),
     /// It taken away.
     Remove,
@@ -231,7 +231,7 @@ impl Track {
     }
 
     /// What it says of itself in an editor's row: its instrument (or its
-    /// kind), and its layer's name.
+    /// kind), and its name.
     pub fn label(&self) -> (String, Option<&str>) {
         let what = match self {
             Track::Notes(n) => n.instrument.clone(),

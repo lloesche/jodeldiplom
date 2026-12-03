@@ -1825,6 +1825,7 @@ the data folder (`themes/<theme>/events.toml`, `swaps.toml`;
 In an open list, the arrows move, typing searches it (`backspace` a
 character back), `enter` chooses and `esc` clears the search or closes
 it.
+
 ### The Shader tab
 
 The Shader tab (`tab` to it, after the Themes tab, the last of the nine)
