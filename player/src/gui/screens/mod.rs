@@ -7,7 +7,9 @@
 //! along the top ([`list::tabs`]), under it the side pane (the browser
 //! or the queue, [`list`]; the Transition tab, [`transition`]; the
 //! Karaoke tab, [`karaoke`]; the Mixer tab, [`super::mixer`]; the Synth
-//! tab, [`synth`]; the Themes tab, [`themes`]; the Shader tab, [`shader`]) with the
+//! tab, [`synth`]; the Sequencer tab, [`sequencer`]; the Themes tab,
+//! [`themes`]; the Shader tab, [`shader`]; the Synth and Sequencer tabs'
+//! headers, [`header`]) with the
 //! right column beside it (the cover and the text under it, [`right`];
 //! the queue's selected song's preparation while it is got ready,
 //! [`prep`]) or
@@ -40,6 +42,7 @@ use crate::spectrum::SpectrumFrame;
 use crate::view::karaoke::Tab;
 
 pub mod bottom;
+pub mod header;
 pub mod help;
 pub mod karaoke;
 pub mod list;
@@ -48,6 +51,7 @@ pub mod now;
 pub mod palette;
 pub mod prep;
 pub mod right;
+pub mod sequencer;
 pub mod settings;
 pub mod setup;
 pub mod shader;
@@ -233,6 +237,7 @@ fn pane<'a>(
         }
         (Side::Mixer, _) => desk(state, parts.caps, size),
         (Side::Synth, _) => synth::view(state, size),
+        (Side::Sequencer, _) => sequencer::view(state, size),
         (Side::Themes, _) => themes::view(state, size),
         (Side::Shader, _) => shader::view(state, size, parts.stage),
         _ => list::view(state, size.width),

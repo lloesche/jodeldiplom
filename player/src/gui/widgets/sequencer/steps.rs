@@ -9,7 +9,9 @@
 //! the track's own pitch: [`crate::jingle::Notes::default_row`]), on a
 //! step with notes takes none away (the `delete` key does), and puts the
 //! keys' cursor there; on the level sets it on its step (dragged too); on
-//! the name, or a row off the grid, chooses the track ([`action`]).
+//! the name, or a row off the grid, chooses the track; on its `M` or `S`
+//! mutes or solos it in the previews ([`action`]: a track not heard has
+//! its notes faded).
 
 use std::rc::Rc;
 
@@ -20,12 +22,12 @@ use iced::widget::text::Alignment;
 use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::{
-    bar_numbers, beats, fitted, hand, kind, note_clay, note_hand, ring, tone, write, Action,
+    bar_numbers, beats, fitted, hand, has, kind, note_clay, note_hand, ring, tone, write, Action,
     Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
-use crate::gui::widgets::plate::{self, Axis, Felt, LedRun, Piece};
+use crate::gui::widgets::plate::{self, Axis, Clay, Felt, LedRun, Piece};
 use crate::jingle::edit::{Edit, Reach, Row, TrackOp};
 use crate::jingle::knobs;
 use crate::jingle::{From, Jingle, Note, Notes, Time, Track};
@@ -46,6 +48,11 @@ const PAD_COMPACT: f32 = 4.0;
 const LEVEL: Size = Size::new(52.0, 9.0);
 /// A melodic note's bar's thickness.
 const BAR: f32 = 7.0;
+/// A mute or solo chip's side, and the gap between the two.
+const CHIP: f32 = 16.0;
+const CHIP_GAP: f32 = 3.0;
+/// How much of a note's tone a track not heard keeps.
+const FADED: f64 = 0.25;
 
 /// A row's height, compact or not.
 fn row_height(compact: bool) -> f32 {
@@ -91,12 +98,18 @@ pub enum Hit {
     Level(usize, f32),
     /// A track's step (its tick from the hit).
     Step(usize, i32),
+    /// A track's mute chip.
+    Mute(usize),
+    /// A track's solo chip.
+    Solo(usize),
 }
 
 /// What a press on `hit` says in `jingle` shown over `view`'s grid.
 pub fn action(hit: Hit, jingle: &Jingle, view: &View) -> Action {
     match hit {
         Hit::Name(track) => Action::Select { track },
+        Hit::Mute(track) => Action::Mute { track },
+        Hit::Solo(track) => Action::Solo { track },
         Hit::Level(track, level) => {
             level_edit(jingle, track, level).map_or(Action::Select { track }, Action::Edit)
         }
@@ -236,19 +249,25 @@ impl Lanes {
     }
 
     /// Track `track`'s name's place: its row's first line (compact: the
-    /// middle of its row).
+    /// middle of its row), left of its chips.
     fn name(&self, track: usize) -> Rectangle {
         let row = self.row(track);
-        if self.compact {
-            return Rectangle::new(
-                Point::new(row.x + 12.0, row.y + (row.height - 18.0) / 2.0),
-                Size::new((self.label - 24.0).max(24.0), 18.0),
-            );
-        }
-        Rectangle::new(
-            Point::new(row.x + 12.0, row.y + 5.0),
-            Size::new(self.label - 24.0, 18.0),
-        )
+        let width = (self.label - 24.0 - 2.0 * CHIP - CHIP_GAP - 6.0).max(24.0);
+        let y = match self.compact {
+            true => row.y + (row.height - 18.0) / 2.0,
+            false => row.y + 5.0,
+        };
+        Rectangle::new(Point::new(row.x + 12.0, y), Size::new(width, 18.0))
+    }
+
+    /// Track `track`'s mute and solo chips: on its name's line, at the
+    /// names' column's right.
+    pub fn chips(&self, track: usize) -> (Rectangle, Rectangle) {
+        let name = self.name(track);
+        let y = name.y + (name.height - CHIP) / 2.0;
+        let right = self.row(track).x + self.label - 12.0;
+        let chip = |x: f32| Rectangle::new(Point::new(x, y), Size::new(CHIP, CHIP));
+        (chip(right - 2.0 * CHIP - CHIP_GAP), chip(right - CHIP))
     }
 
     /// Track `track`'s level's run: under its name, at the names' column's
@@ -277,6 +296,13 @@ impl Lanes {
             return self.columns(track).at(at.x).map(|s| Hit::Step(track, s));
         }
         let near = |r: Rectangle| r.expand(3.0).contains(at);
+        let (mute, solo) = self.chips(track);
+        if mute.expand(1.0).contains(at) {
+            return Some(Hit::Mute(track));
+        }
+        if solo.expand(1.0).contains(at) {
+            return Some(Hit::Solo(track));
+        }
         let level = self
             .level(track)
             .filter(|_| matches!(jingle.tracks()[track], Track::Notes(_)));
@@ -379,6 +405,22 @@ pub fn pieces(lanes: &Lanes, jingle: &Jingle, view: &View, cursor: Cursor) -> Ve
         if grid.is_some() {
             pieces.extend(beats(&lanes.columns(t), fill, [kind::ROW, n]));
         }
+        let (mute, solo) = lanes.chips(t);
+        for (k, (chip, lit)) in [(mute, has(view.muted, t)), (solo, has(view.soloed, t))]
+            .into_iter()
+            .enumerate()
+        {
+            let tone = match (lit, k) {
+                (false, _) => look::lit(fill, -0.06),
+                (true, 0) => look::lit(look::clay(), -0.25),
+                (true, _) => look::accent(),
+            };
+            let clay = Clay::new(chip, radius::CONTROL * 0.5, tone)
+                .height(if lit { 0.2 } else { 0.6 })
+                .hover(if over(chip.expand(1.0)) { 1.0 } else { 0.0 })
+                .seed(hand(&[kind::CHIP, n, k as u32]));
+            pieces.push(clay.piece());
+        }
 
         if let (Track::Notes(notes), Some(level)) = (track, lanes.level(t)) {
             pieces.extend(
@@ -412,7 +454,11 @@ pub fn pieces(lanes: &Lanes, jingle: &Jingle, view: &View, cursor: Cursor) -> Ve
             };
             let tick = notes.start() + note.step;
             let hand = note_hand(t, tick, Row::of(note));
-            pieces.push(note_clay(body, r, tone(t), note.vel, hand, shown));
+            let vel = match has(view.silent, t) {
+                true => note.vel * FADED,
+                false => note.vel,
+            };
+            pieces.push(note_clay(body, r, tone(t), vel, hand, shown));
         }
     }
     pieces
@@ -504,14 +550,33 @@ impl<Message> Program<Message> for Overview<'_, Message> {
                 Some(l) => format!("{what} · {l}"),
                 None => what,
             };
+            let ink = match (chosen, has(self.view.silent, t)) {
+                (_, true) => look::faint_ink(),
+                (true, false) => look::ink(),
+                (false, false) => look::dim_ink(),
+            };
             write(
                 &mut frame,
                 fitted(&said, name.width, size::BODY),
                 name.position(),
-                if chosen { look::ink() } else { look::dim_ink() },
+                ink,
                 (size::BODY, look::font::row()),
                 (Alignment::Left, Vertical::Top),
             );
+            let (mute, solo) = lanes.chips(t);
+            for (chip, letter, lit) in [
+                (mute, "M", has(self.view.muted, t)),
+                (solo, "S", has(self.view.soloed, t)),
+            ] {
+                write(
+                    &mut frame,
+                    letter,
+                    chip.center(),
+                    if lit { look::ink() } else { look::faint_ink() },
+                    (size::CAPTION, look::font::label()),
+                    (Alignment::Center, Vertical::Center),
+                );
+            }
             if track.grid().is_none() {
                 let g = lanes.grid(t);
                 write(

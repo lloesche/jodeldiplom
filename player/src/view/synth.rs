@@ -17,10 +17,12 @@ use jodel_synth::Patch;
 
 use crate::core::book::Status;
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::synth_tab::{self, Ask, Can, Search, KEYS, LOW};
+use crate::core::synth_tab::{self, Can, Search, KEYS, LOW};
 use crate::core::State;
 use crate::instruments::Kind;
 use crate::library::Origin;
+
+pub use super::header::{origin_said, PromptView};
 
 /// The tab.
 pub struct SynthView {
@@ -82,18 +84,6 @@ pub struct LayerChip {
     pub shown: bool,
     /// Whether it has edits not saved yet.
     pub unsaved: bool,
-}
-
-/// The prompt.
-pub struct PromptView {
-    /// What it asks.
-    pub ask: Ask,
-    /// The sound it acts on.
-    pub sound: String,
-    /// The name as written so far.
-    pub text: String,
-    /// Why it cannot be done as written (none: it can).
-    pub problem: Option<String>,
 }
 
 /// A parameter shown: what it is now, and whether that is off the patch
@@ -203,12 +193,8 @@ impl SynthView {
                 .collect(),
             _ => Vec::new(),
         };
-        let prompt = tab.prompt.as_ref().map(|p| PromptView {
-            ask: p.ask,
-            sound: p.sound.clone(),
-            text: p.text.clone(),
-            problem: synth_tab::problem(state, p),
-        });
+        let prompt = (tab.header.prompt.as_ref())
+            .map(|p| PromptView::of(p, "sound", synth_tab::problem(state, p)));
         SynthView {
             rows,
             total: state.catalog.shelf.entries().len(),
@@ -220,7 +206,7 @@ impl SynthView {
                 origin: e.origin,
                 unsaved: any_unsaved(e),
             }),
-            waiting: (tab.waiting.as_ref())
+            waiting: (tab.header.waiting.as_ref())
                 .cloned()
                 .filter(|_| selected.is_none()),
             layers,
@@ -307,16 +293,6 @@ fn computer_keys() -> impl Iterator<Item = (u8, char)> {
     })
 }
 
-/// Where a sound comes from, as the list and the header mark it (none: a
-/// built-in one as built).
-pub fn origin_said(origin: Origin) -> Option<&'static str> {
-    match origin {
-        Origin::BuiltIn => None,
-        Origin::Edited => Some("edited"),
-        Origin::Own => Some("yours"),
-    }
-}
-
 /// The outline: the search, the sounds listed (the selected one marked,
 /// each one's marks); the sound selected, its layers, what the header can
 /// do, the prompt; the patch shown, each parameter that applies with its
@@ -355,21 +331,7 @@ impl fmt::Display for SynthView {
             (None, Some(name)) => writeln!(f, "sound {name} (being written)")?,
             (None, None) => writeln!(f, "no sound")?,
         }
-        let can: Vec<&str> = (Ask::ALL.into_iter())
-            .filter(|a| self.can.does(*a))
-            .map(|a| a.title().trim_end_matches('…'))
-            .collect();
-        writeln!(f, "can: {}", can.join(", "))?;
-        if let Some(p) = &self.prompt {
-            let problem = p.problem.as_deref().unwrap_or("ok");
-            writeln!(
-                f,
-                "prompt {} {}: {:?} ({problem})",
-                p.ask.title(),
-                p.sound,
-                p.text
-            )?;
-        }
+        super::header::outline(f, self.can, self.prompt.as_ref())?;
         for l in &self.layers {
             let mark = if l.shown { ">" } else { " " };
             let unsaved = if l.unsaved { " (unsaved)" } else { "" };

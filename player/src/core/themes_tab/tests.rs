@@ -14,14 +14,13 @@ fn themes(state: &mut State, a: ThemesAction) -> Vec<Effect> {
 
 /// The theme in force at the start is selected, and pinned once clicked;
 /// `[` `]` step through the catalog; a theme taken away by a reload is
-/// the one in force again, its sequencer anew.
+/// the one in force again.
 #[test]
 fn the_theme_in_force_is_selected_until_one_is_chosen() {
     let mut state = tab();
     assert_eq!(name(&state), "classic");
     themes(&mut state, ThemesAction::Theme("winter".into()));
     assert_eq!(name(&state), "winter");
-    assert_eq!(state.themes_tab.seq.theme, "winter");
     update(&mut state, Action::Op(Op::ThemeStep(-1)));
     let names: Vec<&str> = (state.catalog.themes.iter())
         .map(|t| t.name.as_str())
@@ -31,16 +30,8 @@ fn the_theme_in_force_is_selected_until_one_is_chosen() {
     themes(&mut state, ThemesAction::Theme("plain".into()));
     assert_eq!(name(&state), "plain");
     // A theme not there (a reload took it away): the one in force.
-    state.themes_tab.seq.jingle = 3;
     themes(&mut state, ThemesAction::Theme("gone".into()));
     assert_eq!(name(&state), "classic");
-    assert_eq!(
-        (
-            state.themes_tab.seq.theme.as_str(),
-            state.themes_tab.seq.jingle
-        ),
-        ("classic", 0)
-    );
 }
 
 /// What an instrument is swapped for is chosen from its list (the
@@ -176,27 +167,4 @@ fn the_sound_list_takes_the_keys_and_goes_with_the_tab() {
     assert_eq!(state.themes_tab.picking, None);
     themes(&mut state, ThemesAction::Theme("fall".into()));
     assert_eq!(state.themes_tab.role, second);
-}
-
-/// While the sequencer has the keys, `]` and `m` leave the theme, the
-/// section and the editor as they are.
-#[test]
-fn the_theme_keys_never_wipe_the_editor() {
-    let mut state = tab();
-    update(&mut state, Action::Op(Op::ThemesSection));
-    update(&mut state, Action::Op(Op::Down));
-    update(&mut state, Action::Op(Op::Open));
-    assert!(sequencer::has_keys(&state));
-    update(
-        &mut state,
-        Action::Op(Op::Seq(crate::jingle::cursor::Press::Right)),
-    );
-    let before = state.themes_tab.clone();
-    update(&mut state, Action::Op(Op::ThemeStep(1)));
-    update(&mut state, Action::Op(Op::ThemesSection));
-    assert_eq!(state.themes_tab, before);
-    update(&mut state, Action::Op(Op::Back));
-    update(&mut state, Action::Op(Op::ThemeStep(1)));
-    assert_ne!(name(&state), "classic");
-    assert_eq!(state.themes_tab.seq.jingle, 0, "anew for the next theme");
 }

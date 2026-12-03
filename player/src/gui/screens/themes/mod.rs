@@ -6,10 +6,8 @@
 //! its name and base under it, the one selected with the accent's bar),
 //! with the moments shown the theme's moments under them; on the right
 //! the section: the roles and their sounds ([`sounds`], the sound list
-//! floating over its right while open), or the moments' sequencer
-//! ([`seq`]).
+//! floating over its right while open).
 
-pub mod seq;
 pub mod sounds;
 
 use iced::widget::{column, container, opaque, row, stack, text, Column, Space};
@@ -53,14 +51,7 @@ fn act(a: ThemesAction) -> Message {
 /// it is open, else the role; with the moments shown, the chosen track's
 /// row in the overview, else the moment in the list.
 pub fn reveal(state: &State) -> Reveal {
-    let tab = &state.themes_tab;
-    if crate::core::sequencer::shown(state) {
-        return match tab.seq.track {
-            Some(_) => Reveal::new(seq::TRACKS, seq::CHOSEN),
-            None => Reveal::new(seq::MOMENTS, seq::moment_id(tab.seq.jingle)),
-        };
-    }
-    match tab.picking {
+    match state.themes_tab.picking {
         Some(k) => Reveal::new(sounds::PICKER, sounds::pick_id(k)),
         None => {
             let at = crate::core::themes_tab::role_place(state).unwrap_or(0);
@@ -78,17 +69,15 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
         .width(LEFT)
         .height(Fill);
     left = left.push(themes(&m));
-    let main: Element<'a, Message> = match (m.section, &m.seq) {
-        (Section::Sounds, _) => sounds::view(&m),
-        (Section::Moments, Some(s)) => {
-            left = left.push(seq::list(s));
-            seq::editor(s)
-        }
-        (Section::Moments, None) => {
-            container(text("No jingles").size(size::BODY).color(look::faint_ink()))
-                .padding(space::L)
-                .boxed()
-        }
+    let main: Element<'a, Message> = match m.section {
+        Section::Sounds => sounds::view(&m),
+        Section::Moments => container(
+            text("The jingles are made on the Sequencer tab")
+                .size(size::BODY)
+                .color(look::faint_ink()),
+        )
+        .padding(space::L)
+        .boxed(),
     };
     let body = column![
         header(&m),

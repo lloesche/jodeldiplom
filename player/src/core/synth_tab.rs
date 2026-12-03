@@ -17,12 +17,17 @@
 
 mod library;
 
+use library::Sounds;
+
 pub(crate) use library::answered;
-pub use library::{can, check, problem, Ask, Can, Drop, Prompt, Refusal};
+pub use library::{can, check, op, problem};
+
+pub use crate::core::header::{Ask, Can, Prompt, Refusal, Search};
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
+use super::header::{self, Header};
 use super::keymap::Op;
 use super::{Bench, Effect, Side, State, Struck};
 use crate::instruments::Entry;
@@ -48,15 +53,9 @@ pub struct SynthTab {
     pub layer: usize,
     /// The search: what is typed, and whether it is still typed.
     pub search: Option<Search>,
-    /// The name being written for a new sound or a rename, or a removal
-    /// asked to be confirmed.
-    pub prompt: Option<Prompt>,
-    /// The sound selected that is asked written and whose answer from the
-    /// library's writer has not come yet (shown once it is written).
-    pub waiting: Option<String>,
-    /// The edits Save as took, dropped as the writer says each copy is
-    /// written.
-    pub drops: Vec<Drop>,
+    /// The header's prompt, the sound waited for, the edits to drop
+    /// ([`library`]).
+    pub header: Header,
     /// The computer's keys held: each one's place on the keyboard and its
     /// note.
     pub held: Vec<(u8, f32)>,
@@ -68,24 +67,6 @@ pub struct SynthTab {
     pub octave: i32,
     /// The parameter whose slider the pointer holds.
     pub dragging: Option<usize>,
-}
-
-/// The search of the sounds by name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Search {
-    /// Being typed: the keys type it.
-    Typing(String),
-    /// Typed: the list stays searched, the keys are the tab's.
-    Held(String),
-}
-
-impl Search {
-    /// What is typed.
-    pub fn text(&self) -> &str {
-        match self {
-            Search::Typing(s) | Search::Held(s) => s,
-        }
-    }
 }
 
 /// The pointer and the window on the tab.
@@ -133,16 +114,13 @@ pub enum SynthAction {
 /// The sounds listed: the library's, those whose names hold the search
 /// (case aside).
 pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
-    let find = (state.synth.search.as_ref())
-        .map(|s| s.text().to_lowercase())
-        .filter(|f| !f.is_empty());
-    (state.catalog.shelf.entries().iter())
-        .filter(move |e| (find.as_ref()).is_none_or(|f| e.name.to_lowercase().contains(f)))
+    let search = state.synth.search.as_ref();
+    (state.catalog.shelf.entries().iter()).filter(move |e| Search::finds(search, &e.name))
 }
 
 /// Whether the sound `name` is waited for.
 fn waiting_for(state: &State, name: &str) -> bool {
-    state.synth.waiting.as_deref() == Some(name)
+    header::waiting_for::<Sounds>(state, name)
 }
 
 /// The sound selected: the one named, else (none named, or one the library
@@ -295,14 +273,10 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Set { knob, value } => edit(state, |p| {
             p.set(knob, value);
         }),
-        SynthAction::Search => {
-            let text =
-                (state.synth.search.take()).map_or_else(String::new, |s| s.text().to_owned());
-            state.synth.search = Some(Search::Typing(text));
-        }
-        SynthAction::Ask(ask) => library::ask(state, ask, fx),
-        SynthAction::Confirm => library::confirm(state, fx),
-        SynthAction::Cancel => state.synth.prompt = None,
+        SynthAction::Search => Search::begin(&mut state.synth.search),
+        SynthAction::Ask(ask) => header::ask::<Sounds>(state, ask, fx),
+        SynthAction::Confirm => header::confirm::<Sounds>(state, fx),
+        SynthAction::Cancel => state.synth.header.prompt = None,
         SynthAction::Tap => {
             if let Some(sound) = selected(state).map(|e| e.name.clone()) {
                 let what = Struck::Instrument(sound);
@@ -331,7 +305,7 @@ pub fn searching(state: &State) -> bool {
 /// Whether a name is being written, or a removal confirmed (the keys are
 /// the prompt's).
 pub fn writing(state: &State) -> bool {
-    state.showing(Side::Synth) && state.synth.prompt.is_some()
+    state.showing(Side::Synth) && header::writing::<Sounds>(state)
 }
 
 /// A character typed into the prompt's name, or the search, while it is
@@ -339,9 +313,7 @@ pub fn writing(state: &State) -> bool {
 /// unless the one selected is among them.
 pub fn typed(state: &mut State, c: char) -> bool {
     if writing(state) {
-        if let Some(p) = state.synth.prompt.as_mut() {
-            p.typed(c);
-        }
+        header::typed::<Sounds>(state, c);
         return true;
     }
     if !searching(state) {
@@ -368,29 +340,16 @@ fn follow_search(state: &mut State) {
 }
 
 /// What a key does on the tab; whether it was the tab's. While a name is
-/// written the keys are the prompt's ([`library::key`]); while the search
+/// written the keys are the prompt's ([`header::key`]); while the search
 /// is typed, its own (`enter` keeps it, `esc` clears it).
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if writing(state) {
-        return library::key(state, op, fx);
+        return header::key::<Sounds>(state, op, fx);
     }
     if searching(state) {
-        match op {
-            Op::Erase => {
-                if let Some(Search::Typing(text)) = &mut state.synth.search {
-                    text.pop();
-                }
-                follow_search(state);
-            }
-            Op::Accept => {
-                if let Some(Search::Typing(text)) = state.synth.search.take() {
-                    state.synth.search = (!text.is_empty()).then_some(Search::Held(text));
-                }
-            }
-            Op::Back => state.synth.search = None,
-            _ => return false,
-        }
-        return true;
+        let took = Search::key(&mut state.synth.search, op);
+        follow_search(state);
+        return took;
     }
     match op {
         Op::Up => step(state, -1),
@@ -419,11 +378,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         Op::SynthOctave(by) => {
             state.synth.octave = (state.synth.octave + i32::from(by)).clamp(-OCTAVES, OCTAVES);
         }
-        Op::SynthDelete => library::ask_removal(state, fx),
-        op => match Ask::of_op(op) {
-            Some(ask) => library::ask(state, ask, fx),
-            None => return false,
-        },
+        op => return header::key_op::<Sounds>(state, op, fx),
     }
     true
 }
@@ -434,10 +389,8 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 /// has (and none waited for) gives way to the first listed.
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !state.showing(Side::Synth) {
-        state.synth.prompt = None;
-        if let Some(Search::Typing(text)) = state.synth.search.take() {
-            state.synth.search = (!text.is_empty()).then_some(Search::Held(text));
-        }
+        state.synth.header.prompt = None;
+        Search::settle(&mut state.synth.search);
     }
     let gone = (state.synth.sound.as_deref())
         .is_some_and(|n| state.catalog.shelf.entry(n).is_none() && !waiting_for(state, n));

@@ -192,14 +192,16 @@ fn the_keys_of_the_mixer_tab_leave_the_global_capitals_alone() {
     ] {
         assert_eq!(op(key), Some(want), "{key:?}");
     }
-    // Tab goes round all eight, the Mixer tab before the Synth tab, the
-    // Themes tab after it.
+    // Tab goes round all nine, the Mixer tab before the Synth tab, the
+    // Sequencer and the Themes tabs after it.
     let mut s = tab();
     s.side = Side::Karaoke;
     update(&mut s, Action::Op(Op::ToggleSide));
     assert_eq!(s.side, Side::Mixer);
     update(&mut s, Action::Op(Op::ToggleSide));
     assert_eq!(s.side, Side::Synth);
+    update(&mut s, Action::Op(Op::ToggleSide));
+    assert_eq!(s.side, Side::Sequencer);
     update(&mut s, Action::Op(Op::ToggleSide));
     assert_eq!(s.side, Side::Themes);
     update(&mut s, Action::Op(Op::ToggleSide));

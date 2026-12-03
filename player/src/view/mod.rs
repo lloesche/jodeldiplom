@@ -7,13 +7,15 @@
 //! palette over everything ([`command_palette`]) and the bottom bar
 //! ([`bottom`], the spectrum's [`plot`]); and whole screens: Now playing ([`now::NowPlaying`]), the
 //! settings ([`settings`]), the keys ([`help`]), the Synth tab
-//! ([`synth`]) and the lyrics editor ([`lyrics`]), in the player's
+//! ([`synth`]), the Sequencer tab ([`sequencer`]; both tabs' headers,
+//! [`header`]) and the lyrics editor ([`lyrics`]), in the player's
 //! colours ([`palette`]).
 
 pub mod bottom;
 pub mod bubbles;
 pub mod choices;
 pub mod command_palette;
+pub mod header;
 pub mod help;
 pub mod info;
 pub mod karaoke;

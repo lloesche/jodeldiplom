@@ -8,8 +8,11 @@
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.
 //! The settings with the theme list open (`gui-settings-themes`); the
 //! Synth tab searched (`gui-synth-search`) and asking a name for Save as
-//! (`gui-synth-save-as`); the Themes tab with a role's sound list
-//! (`gui-themes-picker`).
+//! (`gui-synth-save-as`); the Sequencer tab on a jingle (`gui-sequencer`),
+//! a track's roll (`gui-sequencer-roll`, a track muted), a drum's
+//! (`gui-sequencer-drum`), a track off the grid (`gui-sequencer-settings`)
+//! and asking a name for Save as (`gui-sequencer-save-as`); the Themes tab
+//! with a role's sound list (`gui-themes-picker`).
 //! The main screen also with tags and a device name too long for any
 //! column (`gui-main-long`), with tags in Japanese (`gui-main-cjk`),
 //! narrow (`gui-main-narrow`, `gui-main-narrow-long`), and last without
@@ -162,6 +165,10 @@ fn main_outline(state: &State, size: Size) -> String {
         Side::Transition => out.push_str(&transition::Tab::of(state, state.heard()).to_string()),
         Side::Karaoke => out.push_str(&karaoke::Tab::of(state).to_string()),
         Side::Synth => out.push_str(&jodeldiplom::view::synth::SynthView::of(state).to_string()),
+        Side::Sequencer => {
+            let m = jodeldiplom::view::sequencer::SequencerView::of(state);
+            out.push_str(&m.to_string());
+        }
         Side::Themes => out.push_str(&jodeldiplom::view::themes::ThemesView::of(state).to_string()),
         Side::Shader => out.push_str(&jodeldiplom::gui::shader::outline(state)),
         Side::Browser | Side::Queue | Side::Mixer => {}
@@ -828,14 +835,26 @@ fn main() {
                 jodeldiplom::core::update(&mut s, Action::Themes(chime));
                 s
             }),
-            ("themes-seq", {
-                // The moments shown: the top rung's stinger open in the
-                // sequencer, no track chosen.
-                themes_seq(&state, "stinger-x32", &[])
+            ("sequencer", {
+                // The top rung's stinger open, no track chosen, heard a
+                // step up in Winter.
+                use jodeldiplom::core::sequencer::preview::Listen;
+                use jodeldiplom::core::sequencer::SeqAction;
+                sequencer_on(
+                    &state,
+                    "stinger-x32",
+                    &[
+                        SeqAction::Listen(Listen::Transpose(1)),
+                        SeqAction::Listen(Listen::Theme(1)),
+                    ],
+                )
             }),
-            ("themes-seq-roll", {
+            ("sequencer-roll", {
                 // Its arpeggio chosen: its roll and the sounds it plays,
-                // the keys the sequencer's, the cursor on a note with a chip.
+                // the keys the grid's, the cursor on a note with a chip;
+                // the octave muted, the arpeggio soloed.
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::preview::Listen;
                 use jodeldiplom::core::sequencer::SeqAction;
                 use jodeldiplom::jingle::cursor::{Focus, On};
                 use jodeldiplom::jingle::edit::Row;
@@ -844,21 +863,25 @@ fn main() {
                     tick: 720,
                     row: Row::Degree(8),
                 };
-                themes_seq(
+                sequencer_on(
                     &state,
                     "stinger-x32",
-                    &[SeqAction::Press {
-                        focus,
-                        on: On::Roll,
-                        edit: None,
-                    }],
+                    &[
+                        SeqAction::Listen(Listen::Mute(3)),
+                        SeqAction::Listen(Listen::Solo(5)),
+                        SeqAction::Grid(GridAction::Press {
+                            focus,
+                            on: On::Roll,
+                            edit: None,
+                        }),
+                    ],
                 )
             }),
-            ("themes-seq-drum", {
+            ("sequencer-drum", {
                 // The register's Thud chosen (a drum: one row, its notes
-                // the grid's height), a note added there and chosen
-                // (its glow inside the grid), the moment edited (Undo
-                // edits beside As built).
+                // the grid's height), a note added there and chosen (its
+                // glow inside the grid), the jingle edited.
+                use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::SeqAction;
                 use jodeldiplom::jingle::cursor::{Focus, On};
                 use jodeldiplom::jingle::edit::{Edit, Reach, Row, TrackOp};
@@ -873,23 +896,31 @@ fn main() {
                     row: Row::Drum,
                     reach: Reach::Cell,
                 };
-                themes_seq(
+                sequencer_on(
                     &state,
                     "stinger-x32",
                     &[
-                        SeqAction::Track(Some(9)),
-                        SeqAction::Press {
+                        SeqAction::Grid(GridAction::Track(Some(9))),
+                        SeqAction::Grid(GridAction::Press {
                             focus,
                             on: On::Roll,
                             edit: Some(Edit::track(9, add)),
-                        },
+                        }),
                     ],
                 )
             }),
-            ("themes-seq-settings", {
+            ("sequencer-settings", {
                 // The payout's shower chosen: off the grid, its settings.
+                use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::SeqAction;
-                themes_seq(&state, "payout", &[SeqAction::Track(Some(2))])
+                let shower = SeqAction::Grid(GridAction::Track(Some(2)));
+                sequencer_on(&state, "payout", &[shower])
+            }),
+            ("sequencer-save-as", {
+                // The tick asked to be saved as a jingle of its own.
+                use jodeldiplom::core::header::Ask;
+                use jodeldiplom::core::sequencer::SeqAction;
+                sequencer_on(&state, "tick", &[SeqAction::Ask(Ask::SaveAs)])
             }),
             ("shader", {
                 // The Shader tab on the night drive, its halation selected.
@@ -1134,27 +1165,18 @@ fn main() {
     drop(shots);
 }
 
-/// The Themes tab with the moments shown, `moment` open, then `then` done.
-fn themes_seq(
+/// The Sequencer tab on the jingle `name`, then `then` done.
+fn sequencer_on(
     state: &State,
-    moment: &str,
+    name: &str,
     then: &[jodeldiplom::core::sequencer::SeqAction],
 ) -> State {
     use jodeldiplom::core::sequencer::SeqAction;
-    use jodeldiplom::core::themes_tab::{Section, ThemesAction};
     let mut s = state.clone();
-    s.side = Side::Themes;
-    let k = (jodeldiplom::core::sequencer::names(&s))
-        .position(|n| n == moment)
-        .unwrap_or(0);
-    let seq = |a| Action::Themes(ThemesAction::Seq(a));
-    jodeldiplom::core::update(
-        &mut s,
-        Action::Themes(ThemesAction::Section(Section::Moments)),
-    );
-    jodeldiplom::core::update(&mut s, seq(SeqAction::Jingle(k)));
-    for a in then {
-        jodeldiplom::core::update(&mut s, seq(a.clone()));
+    s.side = Side::Sequencer;
+    let pick = SeqAction::Jingle(name.to_owned());
+    for a in std::iter::once(&pick).chain(then) {
+        jodeldiplom::core::update(&mut s, Action::Sequencer(a.clone()));
     }
     s
 }

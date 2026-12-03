@@ -23,6 +23,7 @@ pub mod bubbles;
 pub mod desk;
 mod fit;
 pub mod grid;
+pub mod header;
 mod help;
 pub mod karaoke;
 pub mod key;
@@ -76,6 +77,7 @@ pub use work::{
 
 use crate::browser::{Details, Entry};
 use crate::config::Config;
+use crate::store::library::{Answered, ItemJob, LibraryJob};
 
 /// The beat analysis of a file, as far as it has come.
 #[derive(Clone, Debug)]
@@ -191,8 +193,12 @@ pub enum Side {
     /// A synth: the sound library, a sound's patch edited, loaded and
     /// saved, a keyboard ([`synth_tab`]); the whole width too.
     Synth,
-    /// The themes: each one's instruments' swaps, and the jingles in the
-    /// sequencer ([`themes_tab`]); the whole width too.
+    /// The jingles' library and the sequencer a jingle is made in, its
+    /// tracks each playing an instrument ([`sequencer`]); the whole width
+    /// too.
+    Sequencer,
+    /// The themes: each one's instruments' swaps and events' jingles
+    /// ([`themes_tab`]); the whole width too.
     Themes,
     /// Karaoke mode's looks as a workbench: the song's pictures drawn
     /// through a look, its presets, passes, knobs and drivers
@@ -202,13 +208,14 @@ pub enum Side {
 
 impl Side {
     /// The tabs, in the order `tab` goes through them.
-    pub const ALL: [Side; 8] = [
+    pub const ALL: [Side; 9] = [
         Side::Browser,
         Side::Queue,
         Side::Transition,
         Side::Karaoke,
         Side::Mixer,
         Side::Synth,
+        Side::Sequencer,
         Side::Themes,
         Side::Shader,
     ];
@@ -223,6 +230,7 @@ impl Side {
             | Side::Karaoke
             | Side::Mixer
             | Side::Synth
+            | Side::Sequencer
             | Side::Themes
             | Side::Shader => None,
         }
@@ -237,6 +245,7 @@ impl Side {
             Side::Karaoke => "Karaoke",
             Side::Mixer => "Mixer",
             Side::Synth => "Synth",
+            Side::Sequencer => "Sequencer",
             Side::Themes => "Themes",
             Side::Shader => "Shader",
         }
@@ -774,14 +783,16 @@ pub struct State {
     /// not all taken into their layout: [`crate::themes::migrate`]):
     /// keeping and setting back are refused up front.
     pub library_read_only: bool,
-    /// The jingles edited on the sequencer and kept in the data folder
+    /// The jingles edited on the Sequencer tab and kept in the data folder
     /// (each kept, else as built, is what the game plays).
     pub jingles: book::JingleBook,
+    /// The Sequencer tab: the jingle selected, its grid, the search, the
+    /// header's prompt, the previews' own.
+    pub sequencer: sequencer::SequencerTab,
     /// Every theme with its tables, and the libraries' lists, as the tabs
     /// list them (read where the files are).
     pub catalog: crate::themes::catalog::Catalog,
-    /// The Themes tab: the theme selected, its section, the role and the
-    /// sequencer.
+    /// The Themes tab: the theme selected, its section, the role.
     pub themes_tab: themes_tab::ThemesTab,
     /// The Shader tab: the look edited, the presets kept.
     pub shader: shader_tab::ShaderTab,
@@ -875,6 +886,7 @@ impl State {
             patches: book::InstrumentBook::default(),
             library_read_only: false,
             jingles: book::JingleBook::default(),
+            sequencer: sequencer::SequencerTab::default(),
             catalog: crate::themes::catalog::Catalog::default(),
             themes_tab,
             shader: shader_tab::ShaderTab::default(),
@@ -899,10 +911,21 @@ impl State {
         self.patches = self.patches.carried_onto(fresh.instruments);
         self.jingles = self.jingles.carried_onto(fresh.jingles);
         self.catalog = fresh.catalog;
-        // The job it answers, if any: a failure said once, by the Synth tab
+        // An instrument renamed: the jingles' edits not kept yet play it
+        // under its new name, as the library's files do now.
+        if let Some(Answered {
+            job: LibraryJob::Instrument(ItemJob::Rename { from, to }),
+            done: Ok(()),
+        }) = &fresh.answered
+        {
+            self.jingles.rename_instrument(from, to);
+        }
+        // The job it answers, if any: a failure said once, by the tab
         // waiting for it, else here.
         let answered = fresh.answered;
-        if !synth_tab::answered(self, answered.as_ref()) {
+        let said = synth_tab::answered(self, answered.as_ref())
+            || sequencer::answered(self, answered.as_ref());
+        if !said {
             if let Some(Err(why)) = answered.as_ref().map(|a| &a.done) {
                 self.error(why.clone());
             }

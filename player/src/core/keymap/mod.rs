@@ -215,11 +215,18 @@ pub enum Context {
     Themes,
     /// The Themes tab's sounds (before [`Context::Themes`]).
     ThemeSounds,
-    /// The Themes tab's sequencer, while it has the keys (before
-    /// [`Context::Themes`]).
+    /// The Sequencer tab.
     Sequencer,
-    /// Writing the name of the sequencer's track chosen.
-    SeqName,
+    /// The Sequencer tab's grid, while it has the keys (before
+    /// [`Context::Sequencer`]).
+    SeqGrid,
+    /// Writing the name of the Sequencer tab's track chosen.
+    SeqTrackName,
+    /// Typing a search of the Sequencer tab's jingles (after `/`).
+    SequencerSearch,
+    /// Writing a jingle's name on the Sequencer tab, or confirming a
+    /// removal (the prompt takes the keys).
+    SequencerName,
     /// The Shader tab.
     Shader,
     /// Typing a search of the Shader tab's presets (after `/`).
@@ -255,10 +262,11 @@ impl Context {
             Context::SynthName => "Synth tab, naming a sound (or confirming a removal)",
             Context::Themes => "Themes tab",
             Context::ThemeSounds => "Themes tab, the sounds",
-            Context::SeqName => "Themes tab, writing a track's name",
-            Context::Sequencer => {
-                "Themes tab, the sequencer (after enter on the moments, or a click on it)"
-            }
+            Context::Sequencer => "Sequencer tab",
+            Context::SeqGrid => "Sequencer tab, the grid (after enter, or a click on it)",
+            Context::SeqTrackName => "Sequencer tab, writing a track's name",
+            Context::SequencerSearch => "Sequencer tab, searching the jingles (after /)",
+            Context::SequencerName => "Sequencer tab, naming a jingle (or confirming a removal)",
             Context::Shader => "Shader tab",
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
         }
@@ -281,7 +289,9 @@ impl Context {
                 | Context::Palette
                 | Context::HelpSearch
                 | Context::ShaderSearch
-                | Context::SeqName
+                | Context::SeqTrackName
+                | Context::SequencerSearch
+                | Context::SequencerName
                 | Context::SynthSearch
                 | Context::SynthName
         )
@@ -362,11 +372,20 @@ pub fn contexts(state: &State) -> Vec<Context> {
                 vec![Context::SynthSearch]
             }
             Side::Synth => anywhere(&[Context::Synth]),
-            Side::Themes if state.themes_tab.picking.is_some() => anywhere(&[Context::ChoiceList]),
-            Side::Themes if crate::core::sequencer::naming(state) => vec![Context::SeqName],
-            Side::Themes if crate::core::sequencer::has_keys(state) => {
-                anywhere(&[Context::Sequencer, Context::Themes])
+            Side::Sequencer if crate::core::sequencer::writing(state) => {
+                vec![Context::SequencerName]
             }
+            Side::Sequencer if crate::core::sequencer::naming(state) => {
+                vec![Context::SeqTrackName]
+            }
+            Side::Sequencer if crate::core::sequencer::searching(state) => {
+                vec![Context::SequencerSearch]
+            }
+            Side::Sequencer if crate::core::sequencer::has_keys(state) => {
+                anywhere(&[Context::SeqGrid, Context::Sequencer])
+            }
+            Side::Sequencer => anywhere(&[Context::Sequencer]),
+            Side::Themes if state.themes_tab.picking.is_some() => anywhere(&[Context::ChoiceList]),
             Side::Themes
                 if state.themes_tab.section == crate::core::themes_tab::Section::Sounds =>
             {

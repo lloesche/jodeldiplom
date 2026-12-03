@@ -1,62 +1,87 @@
-//! The Themes tab's sequencer as the window shows it ([`SeqView`]): the
-//! jingles listed (each by what it is in the game, the selected one
-//! marked, one edited or kept marked), the selected jingle (its name,
-//! where it stands), its tracks over its grid (the track chosen, the keys'
-//! cursor and whether the keys are the sequencer's, the song's key), and
-//! for the track chosen: its settings ([`Knob`]: off the grid all of them,
-//! on it its level), the instruments it can be played on and the patches
-//! its own plays in the theme selected; on the grid, the note under the
-//! cursor in its roll.
+//! The Sequencer tab as the window shows it ([`SequencerView`]): the
+//! jingles' library listed (the jingles the search finds, the one selected
+//! marked, the user's own and an edited built-in one marked, one with
+//! edits not saved marked too), the jingle selected (its name, where it
+//! comes from), what its header can do, the prompt while a name is written
+//! or a removal confirmed, and the jingle in its sequencer ([`SeqView`]):
+//! its tracks over its grid (the track chosen, the keys' cursor and
+//! whether the keys are the grid's, the song's key, the tracks muted or
+//! soloed), and for the track chosen its settings ([`Knob`]: off the grid
+//! all of them, on it its level), the instruments it can be played on and
+//! the patches it plays in the theme heard through; on the grid, the note
+//! under the cursor in its roll; the previews' transpose and theme. Its
+//! outline ([`SequencerView`]'s `Display`) is what the shots write.
 
 use std::fmt;
 use std::rc::Rc;
 
 use jodel_rhythm::key::Key;
 
+use super::header::{origin_said, PromptView};
 use crate::core::book::Status;
-use crate::core::sequencer;
-use crate::core::{themes_tab, State};
-use crate::events::EventId;
+use crate::core::header::{Can, Search};
+use crate::core::sequencer::{self, library, preview};
+use crate::core::State;
 use crate::jingle::cursor::{Focus, On, Span};
 use crate::jingle::knobs::{knobs, Knob};
 use crate::jingle::{Jingle, Note};
+use crate::library::Origin;
+
+/// The tab.
+pub struct SequencerView {
+    /// The jingles listed.
+    pub rows: Vec<JingleRow>,
+    /// How many jingles the library has.
+    pub total: usize,
+    /// The search: what is typed, and whether it is still typed.
+    pub search: Option<(String, bool)>,
+    /// The jingle selected (none while the one named is being written).
+    pub head: Option<JingleHead>,
+    /// The name of the jingle being written, while it is.
+    pub waiting: Option<String>,
+    /// What the header can do.
+    pub can: Can,
+    /// The prompt, while a name is written or a removal confirmed.
+    pub prompt: Option<PromptView>,
+    /// The jingle selected in the sequencer.
+    pub seq: Option<SeqView>,
+}
 
 /// A jingle in the list.
 pub struct JingleRow {
-    /// Its place among the jingles.
-    pub k: usize,
-    /// Its file's name (`rung-x4`).
+    /// Its name.
     pub name: String,
-    /// What it is in the game ("A rung reached").
-    pub title: &'static str,
+    /// Where it comes from.
+    pub origin: Origin,
     /// Whether it is the one selected.
     pub selected: bool,
+    /// Whether it has edits not saved yet.
+    pub unsaved: bool,
+}
+
+/// The jingle selected, as the header says it.
+pub struct JingleHead {
+    /// Its name.
+    pub name: String,
+    /// Where it comes from.
+    pub origin: Origin,
     /// Where it stands.
     pub status: Status,
 }
 
-/// The sequencer.
+/// The sequencer on the jingle selected.
 pub struct SeqView {
-    /// The jingles.
-    pub rows: Vec<JingleRow>,
-    /// The selected one, as edited (shared by the widgets drawing it).
+    /// The jingle, as edited (shared by the widgets drawing it).
     pub jingle: Rc<Jingle>,
-    /// Its place.
-    pub place: usize,
-    /// What it is in the game.
-    pub title: &'static str,
-    /// Where it stands.
-    pub status: Status,
     /// Its grid.
     pub span: Span,
     /// The track chosen.
     pub track: Option<usize>,
-    /// The keys' cursor, the widget it is on, whether the keys are the
-    /// sequencer's.
+    /// The keys' cursor.
     pub cursor: Focus,
     /// The widget the cursor is on.
     pub on: On,
-    /// Whether the keys are the sequencer's.
+    /// Whether the keys are the grid's.
     pub keys: bool,
     /// The key the roll's rows are spelled in.
     pub key: Option<Key>,
@@ -72,103 +97,160 @@ pub struct SeqView {
     /// The instruments a track can be played on: every one of the
     /// library's, by name.
     pub instruments: Vec<String>,
-    /// The patches the chosen track's instrument plays in the theme
-    /// selected, by name (a layered one's each layer's, swaps and all).
+    /// The patches the chosen track's instrument plays in the theme heard
+    /// through, by name (a layered one's each layer's, swaps and all).
     pub plays: Vec<String>,
+    /// The previews' own: the tracks muted and soloed, the transpose.
+    pub hearing: preview::Hearing,
+    /// The theme the previews are heard through.
+    pub theme: String,
 }
 
-/// What the jingle `name` is in the game as `state`'s tab's theme plays it:
-/// the title of the first event it plays for ("A rung reached"), else of
-/// one playing it inside it; none where none does.
-pub fn title(state: &State, name: &str) -> &'static str {
-    let Some(theme) = themes_tab::entry(state) else {
-        return "";
-    };
-    let of = |name: &str| {
-        (theme.jingles.iter())
-            .find(|r| r.found && r.value == name)
-            .and_then(|r| EventId::named(&r.key))
-            .map(EventId::title)
-    };
-    of(name)
-        .or_else(|| (state.catalog.jingles.used_by(name).into_iter()).find_map(of))
-        .unwrap_or("")
-}
 impl SeqView {
-    /// The sequencer as `state` has it, if the Themes tab shows the
-    /// jingles.
-    pub fn tab(state: &State) -> Option<SeqView> {
-        if state.themes_tab.section != themes_tab::Section::Moments {
-            return None;
-        }
-        let seq = &state.themes_tab.seq;
-        let books = &state.jingles;
-        let rows = (books.names().enumerate())
-            .map(|(k, name)| JingleRow {
-                k,
-                name: name.to_owned(),
-                title: title(state, name),
-                selected: k == seq.jingle,
-                status: books.status(name),
+    /// The tracks not heard in the previews (muted, or another soloed), a
+    /// bit each.
+    pub fn silent(&self) -> u64 {
+        (0..self.jingle.tracks().len())
+            .filter(|&t| !self.hearing.heard(t))
+            .fold(0, |bits, t| bits | 1u64.checked_shl(t as u32).unwrap_or(0))
+    }
+}
+
+impl SequencerView {
+    /// The tab as `state` has it.
+    pub fn of(state: &State) -> SequencerView {
+        let tab = &state.sequencer;
+        let selected = sequencer::selected(state);
+        let chosen = selected.map(|e| e.name.as_str());
+        let rows = sequencer::listed(state)
+            .map(|e| JingleRow {
+                name: e.name.clone(),
+                origin: e.origin,
+                selected: Some(e.name.as_str()) == chosen,
+                unsaved: state.jingles.status(&e.name).is_edited(),
             })
             .collect();
+        let prompt = (tab.header.prompt.as_ref())
+            .map(|p| PromptView::of(p, "jingle", library::problem(state, p)));
+        SequencerView {
+            rows,
+            total: state.catalog.jingles.entries().len(),
+            search: (tab.search.as_ref())
+                .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
+            head: selected.map(|e| JingleHead {
+                name: e.name.clone(),
+                origin: e.origin,
+                status: state.jingles.status(&e.name),
+            }),
+            waiting: (tab.header.waiting.as_ref())
+                .cloned()
+                .filter(|_| selected.is_none()),
+            can: library::can(state),
+            prompt,
+            seq: SeqView::of(state),
+        }
+    }
+}
+
+impl SeqView {
+    /// The sequencer on the jingle selected, if there is one.
+    pub fn of(state: &State) -> Option<SeqView> {
+        let tab = &state.sequencer;
         let jingle = sequencer::jingle(state)?.clone();
         let span = Span::of(&jingle);
-        let chosen = seq.track.and_then(|t| jingle.tracks().get(t));
+        let chosen = tab.track.and_then(|t| jingle.tracks().get(t));
         let note = chosen.and_then(|t| t.grid()).and_then(|t| {
-            if Some(seq.cursor.track) != seq.track {
+            if Some(tab.cursor.track) != tab.track {
                 return None;
             }
-            let k = seq.cursor.note(t, On::Roll, span.res)?;
+            let k = tab.cursor.note(t, On::Roll, span.res)?;
             Some((k, t.notes[k]))
         });
-        let naming = (seq.naming.as_ref())
-            .filter(|(t, _)| Some(*t) == seq.track)
+        let naming = (tab.naming.as_ref())
+            .filter(|(t, _)| Some(*t) == tab.track)
             .map(|(_, n)| n.clone());
+        let theme = preview::theme(state);
         let catalog = &state.catalog;
         let plays = (chosen.and_then(|t| t.instrument()))
-            .zip(themes_tab::entry(state))
+            .zip(catalog.theme(theme))
             .map_or_else(Vec::new, |(i, theme)| {
                 crate::themes::swaps::struck(&theme.swaps, &catalog.shelf, i)
             });
         Some(SeqView {
-            rows,
-            place: seq.jingle,
-            title: title(state, &jingle.name),
-            status: books.status(&jingle.name),
             span,
-            track: seq.track,
-            cursor: seq.cursor,
-            on: seq.on,
-            keys: seq.keys,
+            track: tab.track,
+            cursor: tab.cursor,
+            on: tab.on,
+            keys: tab.keys,
             key: crate::core::karaoke::song_key(state),
             knobs: chosen.map_or_else(Vec::new, knobs),
             note,
-            dragging: seq.dragging,
+            dragging: tab.dragging,
             naming,
             instruments: (catalog.shelf.entries().iter())
                 .map(|e| e.name.clone())
                 .collect(),
             plays,
+            hearing: tab.hearing.clone(),
+            theme: theme.to_owned(),
             jingle: Rc::new(jingle),
         })
     }
 }
 
-/// The outline: the jingles, the selected one marked; its tracks, each
-/// its kind, instrument, notes; the chosen one's settings; the cursor.
-impl fmt::Display for SeqView {
+/// The outline: the search, the jingles listed (the selected one marked,
+/// each one's marks); the jingle selected, what the header can do, the
+/// prompt; its tracks, each its kind, instrument, notes and whether it is
+/// heard; the chosen one's settings; the cursor and the previews' own.
+impl fmt::Display for SequencerView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "sequencer: {} of {} jingles",
+            self.rows.len(),
+            self.total
+        )?;
+        if let Some((text, typing)) = &self.search {
+            let caret = if *typing { "▏" } else { "" };
+            writeln!(f, "search: {text}{caret}")?;
+        }
         for r in &self.rows {
             let mark = if r.selected { ">" } else { " " };
-            writeln!(f, "{mark} {} ({}, {})", r.title, r.name, r.status.name())?;
+            let mut said: Vec<&str> = origin_said(r.origin).into_iter().collect();
+            if r.unsaved {
+                said.push("unsaved");
+            }
+            let said = match said.is_empty() {
+                true => String::new(),
+                false => format!(" ({})", said.join(", ")),
+            };
+            writeln!(f, "{mark} {}{said}", r.name)?;
         }
+        match (&self.head, &self.waiting) {
+            (Some(h), _) => {
+                let origin = origin_said(h.origin).unwrap_or("built in");
+                writeln!(f, "jingle {} ({origin}, {})", h.name, h.status.name())?;
+            }
+            (None, Some(name)) => writeln!(f, "jingle {name} (being written)")?,
+            (None, None) => writeln!(f, "no jingle")?,
+        }
+        super::header::outline(f, self.can, self.prompt.as_ref())?;
+        if let Some(s) = &self.seq {
+            s.fmt(f)?;
+        }
+        Ok(())
+    }
+}
+
+/// The sequencer's outline: its tracks, each its kind, instrument, notes
+/// and whether it is heard (muted, soloed); the chosen one's settings; the
+/// cursor; the previews' transpose and theme.
+impl fmt::Display for SeqView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let m = &self.jingle;
         writeln!(
             f,
-            "jingle {} ({}): {} tracks, steps of {} ticks",
-            m.name,
-            self.status.name(),
+            "{} tracks, steps of {} ticks",
             m.tracks().len(),
             self.span.res
         )?;
@@ -176,9 +258,14 @@ impl fmt::Display for SeqView {
             let mark = if Some(k) == self.track { ">" } else { " " };
             let (what, layer) = t.label();
             let notes = t.grid().map_or(0, |n| n.notes.len());
+            let heard = if self.hearing.heard(k) {
+                ""
+            } else {
+                " (silent)"
+            };
             writeln!(
                 f,
-                "{mark} {what}{} [{}] {notes} notes",
+                "{mark} {what}{} [{}] {notes} notes{heard}",
                 layer.map(|l| format!(" ({l})")).unwrap_or_default(),
                 t.kind()
             )?;
@@ -193,6 +280,11 @@ impl fmt::Display for SeqView {
             f,
             "cursor {:?} on {:?}, keys {}",
             self.cursor, self.on, self.keys
+        )?;
+        writeln!(
+            f,
+            "heard: transpose {:+}, in {}",
+            self.hearing.transpose, self.theme
         )
     }
 }

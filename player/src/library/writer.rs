@@ -165,9 +165,12 @@ impl<T: Item> Library<T> {
     /// before the old one goes (the themes' tables moved to it), so a crash
     /// anywhere leaves an item under every name a theme names; one that
     /// fails keeps the old name. A rename in case alone renames its file in
-    /// place, `between` after it: a crash between the two leaves the themes
-    /// naming the old spelling, which is then none (as if it were not
-    /// named, until named again).
+    /// place, what the rename keeps ([`Item::renamed`]: a jingle's seed)
+    /// written into it first (under its old name it reads as it did), so
+    /// the file is never under its new name without it; `between` after
+    /// it: a crash between the two leaves the themes naming the old
+    /// spelling, which is then none (as if it were not named, until named
+    /// again).
     pub fn rename(
         &mut self,
         from: &str,
@@ -187,11 +190,11 @@ impl<T: Item> Library<T> {
         if from.to_lowercase() == to.to_lowercase() {
             let old = crate::store::mover::locate(&self.file(from, kind));
             let new = old.with_file_name(format!("{to}.{}", T::extension(kind)));
-            let done = durable::rename_durable(&old, &new);
-            let done = done.and_then(|()| match renamed == bytes {
+            let done = match renamed == bytes {
                 true => Ok(()),
-                false => durable::write_atomic(&new, &renamed),
-            });
+                false => durable::write_atomic(&old, &renamed),
+            };
+            let done = done.and_then(|()| durable::rename_durable(&old, &new));
             self.items.scan();
             done?;
             return between();

@@ -73,6 +73,16 @@ pub enum Action {
         /// What it asks.
         edit: Option<Edit>,
     },
+    /// A track muted in the previews, or not (its row's `M`).
+    Mute {
+        /// The track.
+        track: usize,
+    },
+    /// A track soloed in the previews, or not (its row's `S`).
+    Solo {
+        /// The track.
+        track: usize,
+    },
 }
 
 /// What the widgets show besides the jingle.
@@ -95,6 +105,13 @@ pub struct View {
     /// The overview's rows compact (a track chosen: its roll beside):
     /// their names and notes.
     pub compact: bool,
+    /// The tracks muted in the previews, a bit each (their `M` lit).
+    pub muted: u64,
+    /// The tracks soloed in the previews, a bit each (their `S` lit).
+    pub soloed: u64,
+    /// The tracks not heard in the previews (muted, or another soloed), a
+    /// bit each: their notes faded.
+    pub silent: u64,
 }
 
 impl View {
@@ -108,6 +125,9 @@ impl View {
             key: None,
             span: Span::of(jingle),
             compact: false,
+            muted: 0,
+            soloed: 0,
+            silent: 0,
         }
     }
 
@@ -177,6 +197,11 @@ impl Columns {
     }
 }
 
+/// Whether `bits` (a bit a track) has track `t`'s.
+pub fn has(bits: u64, t: usize) -> bool {
+    1u64.checked_shl(t as u32).is_some_and(|b| bits & b != 0)
+}
+
 /// The hand (the seed of a piece's wobble and prints) made of `parts`:
 /// pieces alike by hands of their own, the same parts the same hand.
 pub fn hand(parts: &[u32]) -> u32 {
@@ -197,6 +222,8 @@ mod kind {
     pub const TONIC: u32 = 6;
     /// The roll's own pieces (its beats), not a track's.
     pub const ROLL: u32 = 7;
+    /// A row's mute and solo chips.
+    pub const CHIP: u32 = 8;
 }
 
 /// The hand of track `track`'s note from `tick` on `row`.

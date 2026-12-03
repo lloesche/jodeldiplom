@@ -59,6 +59,7 @@ fn synth(state: &mut State, a: SynthAction) -> Vec<Effect> {
 fn write(state: &mut State, text: &str) {
     while state
         .synth
+        .header
         .prompt
         .as_ref()
         .is_some_and(|p| !p.text.is_empty())
@@ -148,7 +149,10 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     // As built, asked first: nothing written until it is confirmed.
     let fx = op(&mut state, Op::SynthDelete);
     assert!(jobs(&fx).is_empty());
-    assert_eq!(state.synth.prompt.as_ref().unwrap().ask, Ask::AsBuilt);
+    assert_eq!(
+        state.synth.header.prompt.as_ref().unwrap().ask,
+        Ask::AsBuilt
+    );
     let fx = op(&mut state, Op::Accept);
     let revert = LibraryJob::Instrument(ItemJob::Revert { name: "Pop".into() });
     assert_eq!(jobs(&fx), [&revert]);
@@ -173,11 +177,11 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     op(&mut state, Op::SynthNew);
     assert_eq!(contexts(&state)[0], Context::SynthName);
     write(&mut state, "chime");
-    let prompt = state.synth.prompt.clone().unwrap();
+    let prompt = state.synth.header.prompt.clone().unwrap();
     assert!(problem(&state, &prompt).unwrap().contains("Chime"));
     let fx = op(&mut state, Op::Accept);
     assert!(jobs(&fx).is_empty(), "refused");
-    assert!(state.synth.prompt.is_some(), "still open");
+    assert!(state.synth.header.prompt.is_some(), "still open");
     write(&mut state, "Glow");
     let fx = op(&mut state, Op::Accept);
     assert!(matches!(
@@ -187,7 +191,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     ));
     assert_eq!(selected_name(&state), None, "waited for");
     disk.run(&mut state, fx);
-    assert_eq!(state.synth.waiting, None);
+    assert_eq!(state.synth.header.waiting, None);
     assert_eq!(selected_name(&state), Some("Glow"));
     assert_eq!(
         state.catalog.shelf.entry("Glow").unwrap().origin,
@@ -197,7 +201,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     // Renamed: refused while it has edits.
     nudge(&mut state);
     op(&mut state, Op::SynthRename);
-    assert!(state.synth.prompt.is_none());
+    assert!(state.synth.header.prompt.is_none());
     op(&mut state, Op::SynthUndo);
     op(&mut state, Op::SynthRename);
     write(&mut state, "Glimmer");
@@ -207,7 +211,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     assert!(state.catalog.shelf.entry("Glow").is_none());
     // Deleted after a confirmation; the built-in sounds cannot be.
     op(&mut state, Op::SynthDelete);
-    assert_eq!(state.synth.prompt.as_ref().unwrap().ask, Ask::Delete);
+    assert_eq!(state.synth.header.prompt.as_ref().unwrap().ask, Ask::Delete);
     let fx = op(&mut state, Op::Accept);
     assert_eq!(
         jobs(&fx),
@@ -221,7 +225,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     assert_eq!(state.synth.sound.as_deref(), Some(last.as_str()));
     synth(&mut state, SynthAction::Pick("Chime".into()));
     synth(&mut state, SynthAction::Ask(Ask::Delete));
-    assert!(state.synth.prompt.is_none(), "built in");
+    assert!(state.synth.header.prompt.is_none(), "built in");
 }
 
 /// A layered sound saved as a new one: its edited layer copied as a sound
@@ -269,7 +273,7 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     let c = can(&state);
     assert!(!c.does(Ask::Delete) && !c.does(Ask::Rename));
     op(&mut state, Op::SynthDelete);
-    assert!(state.synth.prompt.is_none());
+    assert!(state.synth.header.prompt.is_none());
     assert!(state.message.as_ref().unwrap().text.contains("Horns"));
     // A layered sound striking a sound that is no patch: not copied.
     let layers = Instrument::Layers(vec!["Pop".into(), "Brass".into()]);
@@ -292,14 +296,14 @@ fn a_failed_write_gives_up_the_wait() {
     write(&mut state, "Plop");
     let fx = synth(&mut state, SynthAction::Confirm);
     let job = jobs(&fx)[0].clone();
-    assert_eq!(state.synth.waiting.as_deref(), Some("Plop"));
+    assert_eq!(state.synth.header.waiting.as_deref(), Some("Plop"));
     let mut fresh = disk.libraries.reloaded();
     fresh.answered = Some(Answered {
         job,
         done: Err("the disk is full".into()),
     });
     update(&mut state, Action::LibraryChanged(Box::new(fresh)));
-    assert_eq!(state.synth.waiting, None);
+    assert_eq!(state.synth.header.waiting, None);
     assert!(state
         .message
         .as_ref()
@@ -327,7 +331,7 @@ fn a_read_only_library_refuses_every_write() {
     assert!(state.message.as_ref().unwrap().text.contains("not written"));
     for ask in [Ask::New, Ask::SaveAs] {
         synth(&mut state, SynthAction::Ask(ask));
-        assert!(state.synth.prompt.is_none(), "{ask:?}");
+        assert!(state.synth.header.prompt.is_none(), "{ask:?}");
     }
     op(&mut state, Op::SynthUndo);
     assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
@@ -386,13 +390,14 @@ fn the_keyboard_plays_the_selected_sound() {
     })));
 }
 
-/// The Synth and Themes tabs' keys (their prompts', searches', sound
-/// lists' and sequencer's too) hide none bound anywhere (playing,
-/// skipping, the queue saved, …), but these, meant so: `←` `→` the Synth
-/// tab's layers and the sequencer's steps over the seek, and shift with
-/// `←` `→` the sequencer's notes shorter and longer over previous and next
-/// (the sequencer's while it has the keys alone: `esc` gives them back).
-/// `/` is anywhere's own search, which the Synth tab takes as its search.
+/// The Synth, Sequencer and Themes tabs' keys (their prompts', searches',
+/// sound lists' and the sequencer's grid's too) hide none bound anywhere
+/// (playing, skipping, the queue saved, …), but these, meant so: `←` `→`
+/// the Synth tab's layers and the grid's steps over the seek, and shift
+/// with `←` `→` the grid's notes shorter and longer over previous and next
+/// (the grid's while it has the keys alone: `esc` gives them back). `/` is
+/// anywhere's own search, which the Synth and Sequencer tabs take as
+/// theirs.
 #[test]
 fn the_tabs_keys_hide_none_bound_anywhere() {
     use crate::core::keymap::{Key, KeyCode, ANYWHERE, KEYMAP};
@@ -404,16 +409,19 @@ fn the_tabs_keys_hide_none_bound_anywhere() {
         Context::Synth,
         Context::SynthName,
         Context::SynthSearch,
+        Context::Sequencer,
+        Context::SequencerName,
+        Context::SequencerSearch,
+        Context::SeqGrid,
+        Context::SeqTrackName,
         Context::Themes,
         Context::ThemeSounds,
-        Context::Sequencer,
-        Context::SeqName,
     ];
     let meant = |context: Context, key: &Key| {
         let arrow = matches!(key.code, KeyCode::Left | KeyCode::Right) && !key.ctrl && !key.alt;
         match context {
             Context::Synth => arrow && !key.shift,
-            Context::Sequencer => arrow,
+            Context::SeqGrid => arrow,
             _ => false,
         }
     };
@@ -443,7 +451,7 @@ fn copies_are_named_at_a_word_s_edge() {
     let mut state = tab(&disk);
     let prompt = Prompt {
         ask: Ask::Rename,
-        sound: "Air".into(),
+        item: "Air".into(),
         text: "Air".into(),
     };
     assert_eq!(
@@ -462,7 +470,7 @@ fn copies_are_named_at_a_word_s_edge() {
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "Two");
     synth(&mut state, SynthAction::Confirm);
-    assert_eq!(state.synth.drops.len(), 2);
+    assert_eq!(state.synth.header.drops.len(), 2);
     synth(&mut state, SynthAction::Pick("Bell".into()));
     let mut disk = disk;
     disk.run(&mut state, first);
@@ -497,7 +505,7 @@ fn a_sound_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted() {
     let c = can(&state);
     assert!(!c.does(Ask::Delete) && c.does(Ask::Rename));
     op(&mut state, Op::SynthDelete);
-    assert!(state.synth.prompt.is_none());
+    assert!(state.synth.header.prompt.is_none());
     let said = &state.message.as_ref().unwrap().text;
     assert!(said.contains("ding") && said.contains("winter"), "{said}");
     op(&mut state, Op::SynthRename);

@@ -757,6 +757,21 @@ impl Jingle {
         Ok(j)
     }
 
+    /// A jingle `name` of one track of notes on `instrument`, none in it,
+    /// landing at once: an editor's new one.
+    pub fn blank(name: &str, instrument: &str) -> Jingle {
+        let tracks = vec![Track::Notes(Box::new(Notes::on(instrument.to_owned())))];
+        Jingle {
+            name: name.to_owned(),
+            seed: None,
+            lands: Lands::Now,
+            length: 0,
+            tail: 0,
+            keys: Keys::of(&tracks),
+            tracks,
+        }
+    }
+
     /// Its tracks, in their order.
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
@@ -800,6 +815,18 @@ impl Jingle {
     pub fn to_toml(&self) -> String {
         let value = toml::Table::try_from(self).expect("a jingle is always TOML");
         write::document(&value, "track")
+    }
+
+    /// It playing the instrument `to` wherever it played `from` (the
+    /// instrument renamed), its tracks' keys following.
+    pub fn rename_instrument(&mut self, from: &str, to: &str) {
+        self.edit_tracks(|tracks| {
+            for i in tracks.iter_mut().flat_map(Track::instruments_mut) {
+                if i == from {
+                    to.clone_into(i);
+                }
+            }
+        });
     }
 
     /// Every instrument it plays, by its name, each once, in the order

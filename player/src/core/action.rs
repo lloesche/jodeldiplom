@@ -408,6 +408,8 @@ pub enum Action {
     Desk(crate::core::desk::DeskAction),
     /// The pointer and the window on the Synth tab.
     Synth(crate::core::synth_tab::SynthAction),
+    /// The pointer and the window on the Sequencer tab.
+    Sequencer(crate::core::sequencer::SeqAction),
     /// The pointer and the window on the Themes tab.
     Themes(crate::core::themes_tab::ThemesAction),
     /// The pointer and the window on the Shader tab.
@@ -644,8 +646,8 @@ pub enum Effect {
     /// Play what a tab asks the bench (the Synth tab's keyboard, an
     /// instrument heard on the Themes tab) on the effects input.
     Bench(Bench),
-    /// Play what the sequencer asks (a jingle previewed) on the effects
-    /// input.
+    /// Play what a tab asks (a jingle previewed on the Sequencer tab) on
+    /// the effects input.
     Hear(crate::core::themes_tab::Hear),
     /// Do a change to a library or to a theme's tables
     /// ([`crate::store::library::LibraryJob`]): an instrument or a jingle

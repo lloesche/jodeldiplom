@@ -2070,7 +2070,7 @@ fn digits_on_the_transition_tab_jump_to_bars_around_the_one_heard() {
 }
 
 #[test]
-fn tab_cycles_through_browser_queue_transition_karaoke_mixer_and_synth() {
+fn tab_cycles_through_every_tab_in_order() {
     let mut state = common::transition_state(120, 40);
     state.side = Side::Browser;
     op(&mut state, Op::ToggleSide);
@@ -2097,6 +2097,8 @@ fn tab_cycles_through_browser_queue_transition_karaoke_mixer_and_synth() {
     assert_eq!(state.side, Side::Mixer);
     op(&mut state, Op::ToggleSide);
     assert_eq!(state.side, Side::Synth);
+    op(&mut state, Op::ToggleSide);
+    assert_eq!(state.side, Side::Sequencer);
     op(&mut state, Op::ToggleSide);
     assert_eq!(state.side, Side::Themes);
     op(&mut state, Op::ToggleSide);

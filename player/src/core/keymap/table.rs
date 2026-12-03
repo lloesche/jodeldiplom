@@ -6,6 +6,7 @@
 
 use super::Context::*;
 use super::{Binding, Context, Key, KeyCode as K, Op};
+use crate::core::header::Ask;
 use crate::core::lyric_edit::Part;
 use crate::jingle::cursor::Press;
 
@@ -82,7 +83,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Playback, &[ch('P'), SHIFT_LEFT], Op::Previous, "previous track"),
     b(Global, &[ch('X')], Op::SkipMix, "what N does: cut, or mix in (by the Transition tab's preset, or the one set in the settings)"),
     b(Playback, &[ch('S')], Op::Stop, "stop"),
-    b(Global, &[TAB], Op::ToggleSide, "browser / queue / transition / karaoke / mixer / synth / themes / shader"),
+    b(Global, &[TAB], Op::ToggleSide, "browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader"),
     b(Global, &[ch('F')], Op::NowPlaying, "now playing, full screen"),
     b(Global, &[ch('T')], Op::GoTrack, "go to the playing track"),
     b(Global, &[ch('B')], Op::GoAlbum, "go to its album folder"),
@@ -270,25 +271,6 @@ pub const KEYMAP: &[Binding] = &[
     // Writing in the lyrics editor.
     b(LyricsText, &[ENTER], Op::Accept, "keep the text"),
     b(LyricsText, &[ESC], Op::Back, "leave it as it was"),
-    // The Themes tab's sequencer, writing a track's name.
-    b(SeqName, &[ENTER], Op::Accept, "keep the name"),
-    b(SeqName, &[BACKSPACE], Op::Erase, "delete a character"),
-    b(SeqName, &[ESC], Op::Back, "leave it as it was"),
-    // The Themes tab's sequencer, while it has the keys.
-    b(Sequencer, &[LEFT], Op::Seq(Press::Left), "the cursor a step back"),
-    b(Sequencer, &[RIGHT], Op::Seq(Press::Right), "the cursor a step on"),
-    b(Sequencer, &[UP], Op::Seq(Press::Up), "the track above (the roll: the row above)"),
-    b(Sequencer, &[DOWN], Op::Seq(Press::Down), "the track below (the roll: the row below)"),
-    b(Sequencer, &[ENTER], Op::Seq(Press::Enter), "a note added there, or taken away (the overview: at the track's pitch)"),
-    b(Sequencer, &[SHIFT_UP], Op::Seq(Press::Raise), "the note there a degree up"),
-    b(Sequencer, &[SHIFT_DOWN], Op::Seq(Press::Lower), "the note there a degree down"),
-    b(Sequencer, &[ch('+'), ch('='), SHIFT_RIGHT], Op::Seq(Press::Longer), "the note there a step longer (one played as its patch holds it: held a step)"),
-    b(Sequencer, &[ch('-'), SHIFT_LEFT], Op::Seq(Press::Shorter), "the note there a step shorter (held a step: as its patch holds it)"),
-    b(Sequencer, &[ALT_LEFT], Op::Seq(Press::Earlier), "the note there a step earlier (or drag its body)"),
-    b(Sequencer, &[ALT_RIGHT], Op::Seq(Press::Later), "the note there a step later"),
-    b(Sequencer, &[DELETE, BACKSPACE], Op::Seq(Press::Delete), "the note there taken away (the overview: every note at the step; a click only chooses)"),
-    b(Sequencer, &[ch('r')], Op::SeqSwitch, "the keys from the overview to the track's roll, or back"),
-    b(Sequencer, &[ESC], Op::Back, "the keys back to the tab"),
     // The Synth tab.
     b(Synth, &[UP], Op::Up, "the sound above (it is loaded into the editor)"),
     b(Synth, &[DOWN], Op::Down, "the sound below"),
@@ -332,6 +314,53 @@ pub const KEYMAP: &[Binding] = &[
     b(SynthName, &[ENTER], Op::Accept, "do it: the name as written (if the library takes it), or the removal"),
     b(SynthName, &[BACKSPACE], Op::Erase, "delete a character"),
     b(SynthName, &[ESC], Op::Back, "leave it, nothing done"),
+    // The Sequencer tab (the list's keys; the tab's own on the grid too).
+    b(Sequencer, &[UP], Op::Up, "the jingle above (it is loaded into the sequencer)"),
+    b(Sequencer, &[DOWN], Op::Down, "the jingle below"),
+    b(Sequencer, &[PGUP], Op::PageUp, "ten jingles up"),
+    b(Sequencer, &[PGDN], Op::PageDown, "ten jingles down"),
+    b(Sequencer, &[HOME], Op::Top, "the first jingle"),
+    b(Sequencer, &[END], Op::Bottom, "the last jingle"),
+    b(Sequencer, &[ENTER], Op::Open, "the keys to the grid"),
+    b(Sequencer, &[ESC], Op::Back, "clear the search (/ searches the jingles by name)"),
+    b(Sequencer, &[ch('h')], Op::SeqPlay, "play the jingle as edited (the tracks muted or soloed left out)"),
+    b(Sequencer, &[ch('H')], Op::SeqPlayTrack, "play the track chosen alone"),
+    b(Sequencer, &[ch('m')], Op::SeqMute, "mute the track chosen in the previews, or not"),
+    b(Sequencer, &[ch('s')], Op::SeqSolo, "solo the track chosen in the previews, or not"),
+    b(Sequencer, &[ch('[')], Op::SeqTranspose(-1), "the previews' transpose a step down (the tracks that follow one)"),
+    b(Sequencer, &[ch(']')], Op::SeqTranspose(1), "the previews' transpose a step up"),
+    b(Sequencer, &[ch('C')], Op::SeqLibrary(Ask::New), "a new jingle, one track of notes (its name asked)"),
+    b(Sequencer, &[ch('K')], Op::SeqLibrary(Ask::Save), "save the jingle's edits (a built-in one's as your edit over it)"),
+    b(Sequencer, &[ch('A')], Op::SeqLibrary(Ask::SaveAs), "save the jingle as a new one of your own (its name asked)"),
+    b(Sequencer, &[ch('E')], Op::SeqLibrary(Ask::Rename), "rename your own jingle (its new name asked)"),
+    b(Sequencer, &[ch('U'), Key::ctrl('z')], Op::SeqLibrary(Ask::Undo), "undo the jingle's edits not saved yet"),
+    b(Sequencer, &[DELETE, BACKSPACE], Op::SeqLibrary(Ask::Delete), "delete your own jingle, or set an edited built-in one back as built (asked first)"),
+    b(SequencerSearch, &[ENTER], Op::Accept, "keep the search, stop typing"),
+    b(SequencerSearch, &[BACKSPACE], Op::Erase, "delete a character"),
+    b(SequencerSearch, &[ESC], Op::Back, "clear the search"),
+    b(SequencerName, &[ENTER], Op::Accept, "do it: the name as written (if the library takes it), or the removal"),
+    b(SequencerName, &[BACKSPACE], Op::Erase, "delete a character"),
+    b(SequencerName, &[ESC], Op::Back, "leave it, nothing done"),
+    // The Sequencer tab's grid, while it has the keys.
+    b(SeqGrid, &[LEFT], Op::Seq(Press::Left), "the cursor a step back"),
+    b(SeqGrid, &[RIGHT], Op::Seq(Press::Right), "the cursor a step on"),
+    b(SeqGrid, &[UP], Op::Seq(Press::Up), "the track above (the roll: the row above)"),
+    b(SeqGrid, &[DOWN], Op::Seq(Press::Down), "the track below (the roll: the row below)"),
+    b(SeqGrid, &[ENTER], Op::Seq(Press::Enter), "a note added there (heard), or taken away (the overview: at the track's pitch)"),
+    b(SeqGrid, &[SHIFT_UP], Op::Seq(Press::Raise), "the note there a degree up (heard)"),
+    b(SeqGrid, &[SHIFT_DOWN], Op::Seq(Press::Lower), "the note there a degree down (heard)"),
+    b(SeqGrid, &[ch('+'), ch('='), SHIFT_RIGHT], Op::Seq(Press::Longer), "the note there a step longer (one played as its patch holds it: held a step)"),
+    b(SeqGrid, &[ch('-'), SHIFT_LEFT], Op::Seq(Press::Shorter), "the note there a step shorter (held a step: as its patch holds it)"),
+    b(SeqGrid, &[ALT_LEFT], Op::Seq(Press::Earlier), "the note there a step earlier (or drag its body)"),
+    b(SeqGrid, &[ALT_RIGHT], Op::Seq(Press::Later), "the note there a step later"),
+    b(SeqGrid, &[DELETE, BACKSPACE], Op::Seq(Press::Delete), "the note there taken away (the overview: every note at the step; a click only chooses)"),
+    b(SeqGrid, &[ch('r')], Op::SeqSwitch, "the keys from the overview to the track's roll, or back"),
+    b(SeqGrid, &[ch('p')], Op::SeqPlayFrom, "play the jingle from the cursor on"),
+    b(SeqGrid, &[ESC], Op::Back, "the keys back to the list"),
+    // The Sequencer tab, writing a track's name.
+    b(SeqTrackName, &[ENTER], Op::Accept, "keep the name"),
+    b(SeqTrackName, &[BACKSPACE], Op::Erase, "delete a character"),
+    b(SeqTrackName, &[ESC], Op::Back, "leave it as it was"),
     // The Themes tab.
     b(Themes, &[UP], Op::Up, "the role above (the moments shown: the moment above)"),
     b(Themes, &[DOWN], Op::Down, "the role below (the moment below)"),

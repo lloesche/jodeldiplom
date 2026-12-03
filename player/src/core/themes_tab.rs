@@ -31,7 +31,6 @@ use jodel_rhythm::key::Key;
 use jodel_synth::Patch;
 
 use super::keymap::Op;
-use super::sequencer::{self, Seq, SeqAction};
 use super::{Bench, Effect, Side, State, Struck};
 use crate::instruments::{Entry, Kind};
 use crate::sfx::conductor::Filter;
@@ -65,8 +64,6 @@ pub struct ThemesTab {
     /// The list open for the instrument selected: the instrument the keys
     /// are on (its place among its choices: [`sound_choices`]).
     pub picking: Option<usize>,
-    /// The sequencer's own, made for [`ThemesTab::theme`].
-    pub seq: Seq,
 }
 
 impl ThemesTab {
@@ -77,7 +74,6 @@ impl ThemesTab {
             section: Section::Sounds,
             role: String::new(),
             picking: None,
-            seq: Seq::fresh(theme),
         }
     }
 }
@@ -132,8 +128,6 @@ pub enum ThemesAction {
     },
     /// This instrument heard as the theme plays it (selected).
     Hear(String),
-    /// The sequencer's ([`sequencer`]).
-    Seq(SeqAction),
 }
 
 /// The name of the theme selected.
@@ -192,6 +186,9 @@ pub fn sound_patches(state: &State, name: &str) -> Vec<Patch> {
 /// list closed ([`settle`] does the same for any change). The one
 /// selected already changes nothing (its editor stays as it is).
 fn select_theme(state: &mut State, name: String) {
+    if state.themes_tab.theme != name {
+        state.themes_tab.picking = None;
+    }
     state.themes_tab.theme = name;
     settle_theme(state);
 }
@@ -328,10 +325,6 @@ pub fn act(state: &mut State, what: ThemesAction, fx: &mut Vec<Effect>) {
             let tab = &mut state.themes_tab;
             tab.section = section;
             tab.picking = None;
-            if section == Section::Sounds {
-                tab.seq.keys = false;
-                tab.seq.naming = None;
-            }
         }
         ThemesAction::Role(role) => select_role(state, &role),
         ThemesAction::Sounds(role) => {
@@ -345,7 +338,6 @@ pub fn act(state: &mut State, what: ThemesAction, fx: &mut Vec<Effect>) {
         ThemesAction::Close => state.themes_tab.picking = None,
         ThemesAction::Map { role, sound } => map(state, role, sound, fx),
         ThemesAction::Hear(role) => hear(state, &role, fx),
-        ThemesAction::Seq(a) => sequencer::act(state, a, fx),
     }
 }
 
@@ -385,9 +377,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if let Some(cursor) = state.themes_tab.picking {
         return list_key(state, cursor, op, fx);
     }
-    let editing = sequencer::has_keys(state) || sequencer::naming(state);
     match op {
-        Op::ThemeStep(_) | Op::ThemesSection if editing => return true,
         Op::ThemeStep(by) => {
             step_theme(state, i32::from(by));
             return true;
@@ -403,7 +393,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         _ => {}
     }
     if state.themes_tab.section == Section::Moments {
-        return sequencer::apply(state, op, fx);
+        return false;
     }
     let Some(selected) = role(state).map(|r| r.key.clone()) else {
         return false;
@@ -434,12 +424,8 @@ fn settle_theme(state: &mut State) {
             .map(|t| t.name.clone());
         if let Some(fallback) = fallback {
             state.themes_tab.theme = fallback;
+            state.themes_tab.picking = None;
         }
-    }
-    let tab = &mut state.themes_tab;
-    if tab.seq.theme != tab.theme {
-        tab.seq = Seq::fresh(tab.theme.clone());
-        tab.picking = None;
     }
 }
 
@@ -458,11 +444,7 @@ pub(crate) fn settle(state: &mut State) {
         .filter(|_| n > 0 && tab.section == Section::Sounds)
         .map(|k| k.min(n - 1));
     if !state.showing(Side::Themes) {
-        let tab = &mut state.themes_tab;
-        tab.picking = None;
-        tab.seq.keys = false;
-        tab.seq.dragging = None;
-        tab.seq.naming = None;
+        state.themes_tab.picking = None;
     }
 }
 

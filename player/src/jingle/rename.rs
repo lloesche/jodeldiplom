@@ -5,7 +5,7 @@
 //! the file then reads as the jingle it should be (else it is written
 //! anew, its remarks lost, rather than wrong).
 
-use super::{Jingle, Track};
+use super::Jingle;
 use crate::library::{Library, Origin};
 
 /// `value` as a TOML string.
@@ -88,13 +88,7 @@ pub fn rename_instrument(
         .collect();
     let mut failed = Vec::new();
     for (mut j, bytes) in mine {
-        j.edit_tracks(|tracks| {
-            for i in tracks.iter_mut().flat_map(Track::instruments_mut) {
-                if i == from {
-                    to.clone_into(i);
-                }
-            }
-        });
+        j.rename_instrument(from, to);
         let text = instruments_renamed(&String::from_utf8_lossy(&bytes), from, to);
         let done = match Jingle::read(&j.name, &text) {
             Ok(read) if read == j => library.save_text(&j.name, &j, text.as_bytes()),

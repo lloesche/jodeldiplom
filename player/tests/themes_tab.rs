@@ -2,25 +2,21 @@
 //! the tabs and a theme is selected from its list; what an instrument is
 //! swapped for is chosen from the instruments' list and set back, written
 //! to the user's theme in the data folder and read again; while the
-//! library is not written both are refused; and the jingles' sequencer is
-//! reached, edits, plays and keeps a jingle, its keys its own while it has
-//! them.
+//! library is not written both are refused.
 
 mod common;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use iced::mouse;
 use iced::widget::Id;
-use iced::{window, Point, Size};
+use iced::{window, Size};
 use iced_test::simulator::Simulator;
 use jodeldiplom::app::App;
 use jodeldiplom::core::keymap::Op;
-use jodeldiplom::core::sequencer::{self, SeqAction};
-use jodeldiplom::core::themes_tab::{self, Section, ThemesAction};
+use jodeldiplom::core::themes_tab::{self, ThemesAction};
 use jodeldiplom::core::{update, Action, Side, State};
-use jodeldiplom::gui::themes::{self as tab, seq, sounds};
+use jodeldiplom::gui::themes::{self as tab, sounds};
 use jodeldiplom::gui::window::{Gui, Message};
 use jodeldiplom::themes::table::{Mapped, Resolved};
 use jodeldiplom::themes::Source;
@@ -63,27 +59,10 @@ fn simulator(gui: &Gui) -> Simulator<'_, Message> {
     Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
 }
 
-/// Where the widget `id` is.
-fn bounds(gui: &Gui, id: impl Into<Id>) -> iced::Rectangle {
-    simulator(gui).find(id.into()).unwrap().bounds()
-}
-
 /// The messages a click on the widget `id` sends, taken by the window.
 fn click(gui: &mut Gui, id: impl Into<Id>) -> Vec<Message> {
     let mut sim = simulator(gui);
     sim.click(id.into()).unwrap();
-    let messages: Vec<Message> = sim.into_messages().collect();
-    send(gui, messages.clone());
-    messages
-}
-
-/// The messages a press at `at` sends, taken by the window.
-fn press_at(gui: &mut Gui, at: Point) -> Vec<Message> {
-    let mut sim = simulator(gui);
-    sim.point_at(at);
-    sim.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
-        mouse::Button::Left,
-    ))]);
     let messages: Vec<Message> = sim.into_messages().collect();
     send(gui, messages.clone());
     messages
@@ -97,11 +76,6 @@ fn send(gui: &mut Gui, messages: Vec<Message>) {
 
 fn shown(gui: &Gui) -> &State {
     gui.state().unwrap()
-}
-
-/// The commands the effects input took.
-fn taken(gui: &Gui) -> u64 {
-    gui.app().and_then(App::effects).map_or(0, |v| v.commands)
 }
 
 /// Frames drawn until `done` (at most five seconds).
@@ -284,231 +258,4 @@ fn a_mapping_is_refused_while_the_library_is_not_written() {
         }),
     );
     assert!(fx.iter().any(|e| matches!(e, Effect::Library(_))), "{fx:?}");
-}
-
-/// The jingles shown: the sequencer beside them. A jingle chosen in the
-/// list; a press on a step of a track's row adds a note at its pitch,
-/// opens its roll, and gives the sequencer the keys; Play hears the draft
-/// (the effects input takes its notes); Keep makes it what the game plays
-/// (kept), As built forgets it.
-#[test]
-fn the_sequencer_edits_plays_and_keeps_a_jingle() {
-    use jodeldiplom::core::book::Status;
-    use jodeldiplom::gui::widgets::sequencer::steps::Lanes;
-    use jodeldiplom::gui::widgets::sequencer::View;
-    let _gpu = gpu();
-    let mut gui = window(themes_tab());
-    frames_until(&mut gui, "the effects' synth live", |g| {
-        g.app().and_then(App::effects).is_some_and(|v| v.live > 0)
-    });
-    click(&mut gui, tab::section_id(Section::Moments));
-    assert_eq!(shown(&gui).themes_tab.section, Section::Moments);
-    let name = "stinger-x32";
-    let stinger = sequencer::names(shown(&gui))
-        .position(|n| n == name)
-        .unwrap();
-    // A jingle chosen from the list (one in view), then the stinger (the
-    // list's own scrolling aside).
-    let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, seq::moment_id(1));
-    assert_eq!(shown(&gui).themes_tab.seq.jingle, 1);
-    send(
-        &mut gui,
-        vec![Message::Act(Action::Themes(ThemesAction::Seq(
-            SeqAction::Jingle(stinger),
-        )))],
-    );
-    assert_eq!(shown(&gui).themes_tab.seq.jingle, stinger);
-    let m = sequencer::jingle(shown(&gui)).unwrap().clone();
-    let before = m.tracks()[2].grid().unwrap().notes.len();
-    // The hit's row (in view), a beat after its note.
-    let _ = gui.update(Message::Frame(Instant::now()));
-    let b = bounds(&gui, seq::OVERVIEW);
-    let canvas = iced::Rectangle {
-        width: b.width - jodeldiplom::gui::look::space::M,
-        ..b
-    };
-    let lanes = Lanes::window(canvas, &View::new(&m));
-    let pressed = press_at(&mut gui, lanes.cell(2, 960).center());
-    assert!(
-        matches!(
-            &pressed[..],
-            [Message::Act(Action::Themes(ThemesAction::Seq(
-                SeqAction::Press { .. }
-            )))]
-        ),
-        "{pressed:?}"
-    );
-    let state = shown(&gui);
-    let edited = sequencer::jingle(state).unwrap();
-    assert_eq!(edited.tracks()[2].grid().unwrap().notes.len(), before + 1);
-    assert_eq!(state.jingles.status(name), Status::Edited);
-    assert_eq!(
-        (state.themes_tab.seq.track, state.themes_tab.seq.keys),
-        (Some(2), true)
-    );
-    // Played as edited.
-    let _ = gui.update(Message::Frame(Instant::now()));
-    let heard = taken(&gui);
-    click(&mut gui, seq::PLAY);
-    frames_until(&mut gui, "its notes taken", |g| taken(g) > heard + 5);
-    // Kept: what the game plays has it; as built again.
-    let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, seq::KEEP);
-    let state = shown(&gui);
-    assert_eq!(state.jingles.status(name), Status::Kept);
-    let kept = state.jingles.set_of(None).named(name).unwrap().clone();
-    assert_eq!(kept.tracks()[2].grid().unwrap().notes.len(), before + 1);
-    let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, seq::REVERT);
-    let state = shown(&gui);
-    assert_eq!(state.jingles.status(name), Status::AsBuilt);
-    assert_eq!(state.jingles.stored(name), Some(&m));
-}
-
-/// The keys are the sequencer's while it has them (its context first):
-/// the arrows move its cursor, `enter` adds a note there, `+` makes it
-/// longer, shift with `↑` a degree up, `esc` gives them back; then `↑`
-/// `↓` step the jingles. `m` switches the sections, and in the sounds the
-/// keys step the instruments; the jingles are every theme's, Plain's too.
-#[test]
-fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
-    use jodeldiplom::core::keymap::{contexts, lookup, Context, Key as K, KeyCode, Meaning};
-    use jodeldiplom::jingle::cursor::Press;
-    use jodeldiplom::jingle::edit::Row;
-    use jodeldiplom::jingle::Len;
-    let mut state = themes_tab();
-    let op = |state: &State, key: K| match lookup(state, key) {
-        Some(Meaning::Op(op)) => op,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(op(&state, K::ch('m')), Op::ThemesSection);
-    update(&mut state, Action::Op(Op::ThemesSection));
-    assert_eq!(state.themes_tab.section, Section::Moments);
-    let seq = |a| Action::Themes(ThemesAction::Seq(a));
-    let zap = sequencer::names(&state).position(|n| n == "zap").unwrap();
-    update(&mut state, seq(SeqAction::Jingle(zap)));
-    assert_eq!(contexts(&state)[0], Context::Themes);
-    assert_eq!(op(&state, K::plain(KeyCode::Enter)), Op::Open);
-    update(&mut state, Action::Op(Op::Open));
-    assert_eq!(contexts(&state)[..2], [Context::Sequencer, Context::Themes]);
-    assert_eq!(op(&state, K::ch('-')), Op::Seq(Press::Shorter));
-    assert_eq!(op(&state, K::shift(KeyCode::Up)), Op::Seq(Press::Raise));
-    assert_eq!(op(&state, K::ch('h')), Op::SeqPlay);
-    // The zap's first track: a step on, a note added there, longer.
-    let notes = |s: &State| {
-        sequencer::jingle(s).unwrap().tracks()[0]
-            .grid()
-            .unwrap()
-            .notes
-            .clone()
-    };
-    let before = notes(&state).len();
-    update(&mut state, Action::Op(Op::Seq(Press::Right)));
-    assert_eq!(state.themes_tab.seq.cursor.tick, 240);
-    update(&mut state, Action::Op(Op::Seq(Press::Enter)));
-    let after = notes(&state);
-    assert_eq!(after.len(), before + 1);
-    let longer = op(&state, K::ch('+'));
-    update(&mut state, Action::Op(longer));
-    let added = notes(&state).into_iter().find(|n| n.step == 240).unwrap();
-    assert_eq!(added.len, Some(Len::Ticks(240)));
-    assert!(matches!(
-        state.themes_tab.seq.cursor.row,
-        Row::Degree(_) | Row::Drum
-    ));
-    update(&mut state, Action::Op(Op::Back));
-    assert_eq!(contexts(&state)[0], Context::Themes);
-    update(&mut state, Action::Op(Op::Up));
-    assert_eq!(state.themes_tab.seq.jingle, zap - 1);
-    // Back to the sounds: the keys step the instruments.
-    update(&mut state, Action::Op(Op::ThemesSection));
-    update(&mut state, Action::Op(Op::Down));
-    let second = themes_tab::roles(&state)[1].key.clone();
-    assert_eq!(state.themes_tab.role, second);
-    // Plain: the jingles all the same.
-    update(
-        &mut state,
-        Action::Themes(ThemesAction::Theme("plain".into())),
-    );
-    update(&mut state, Action::Op(Op::ThemesSection));
-    assert!(sequencer::jingle(&state).is_some());
-    assert!(jodeldiplom::view::themes::ThemesView::of(&state)
-        .seq
-        .is_some());
-}
-
-/// Whether the widget `id` shows whole in `sim` (none of it scrolled or
-/// cut away).
-fn whole(sim: &mut Simulator<'_, Message>, id: impl Into<Id>) -> bool {
-    let w = sim.find(id.into()).unwrap();
-    let b = w.bounds();
-    let inside =
-        b.x >= 0.0 && b.y >= 0.0 && b.x + b.width <= SIZE.width && b.y + b.height <= SIZE.height;
-    inside
-        && w.visible_bounds()
-            .is_some_and(|v| (v.height - b.height).abs() < 0.5 && (v.width - b.width).abs() < 0.5)
-}
-
-/// A track chosen by a press on its name in the overview (low in it,
-/// in view while none is chosen): the overview gets compact, and what
-/// the window runs then keeps the chosen row in view.
-#[test]
-fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
-    use iced::advanced::widget::operation::Outcome;
-    use iced::advanced::widget::Operation;
-    use jodeldiplom::gui::widgets::sequencer::steps::Lanes;
-    use jodeldiplom::gui::widgets::sequencer::View;
-    let _gpu = gpu();
-    let mut gui = window(themes_tab());
-    click(&mut gui, tab::section_id(Section::Moments));
-    let stinger = (sequencer::names(shown(&gui)))
-        .position(|n| n == "stinger-x32")
-        .unwrap();
-    send(
-        &mut gui,
-        vec![Message::Act(Action::Themes(ThemesAction::Seq(
-            SeqAction::Jingle(stinger),
-        )))],
-    );
-    let _ = gui.update(Message::Frame(Instant::now()));
-    let m = sequencer::jingle(shown(&gui)).unwrap().clone();
-    let b = bounds(&gui, seq::OVERVIEW);
-    let canvas = iced::Rectangle {
-        width: b.width - jodeldiplom::gui::look::space::M,
-        ..b
-    };
-    let lanes = Lanes::window(canvas, &View::new(&m));
-    let seen = bounds(&gui, seq::TRACKS);
-    // The lowest row whose name shows.
-    let track = (0..m.tracks().len())
-        .rev()
-        .find(|&t| seen.contains(Point::new(lanes.row(t).x + 30.0, lanes.row(t).y + 14.0)))
-        .unwrap();
-    assert!(track >= 4, "too few rows in view: {track}");
-    let row = lanes.row(track);
-    let pressed = press_at(&mut gui, Point::new(row.x + 30.0, row.y + 14.0));
-    assert!(
-        matches!(
-            &pressed[..],
-            [Message::Act(Action::Themes(ThemesAction::Seq(SeqAction::Track(Some(t)))))] if *t == track
-        ),
-        "{pressed:?}"
-    );
-    assert_eq!(shown(&gui).themes_tab.seq.track, Some(track));
-    let _ = gui.update(Message::Frame(Instant::now()));
-    let mut sim = simulator(&gui);
-    assert!(!whole(&mut sim, seq::CHOSEN), "in view already");
-    let mut reveal = gui.in_view().expect("the chosen row follows");
-    sim.operate(&mut reveal);
-    if let Outcome::Chain(mut next) = Operation::<()>::finish(&reveal) {
-        sim.operate(next.as_mut());
-    }
-    sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
-        Instant::now(),
-    ))]);
-    assert!(
-        whole(&mut sim, seq::CHOSEN),
-        "the chosen row is out of view"
-    );
 }

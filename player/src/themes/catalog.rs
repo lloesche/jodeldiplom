@@ -126,6 +126,37 @@ impl Users {
     }
 }
 
+/// What plays a jingle: the jingles that play it inside them, the themes
+/// whose events play it ([`Catalog::jingle_users`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JingleUsers {
+    /// The jingles.
+    pub jingles: Vec<String>,
+    /// The themes.
+    pub themes: Vec<String>,
+}
+
+impl JingleUsers {
+    /// Whether nothing plays it.
+    pub fn is_empty(&self) -> bool {
+        self.jingles.is_empty() && self.themes.is_empty()
+    }
+
+    /// What plays it, said (`played inside the jingles fanfare; an event's
+    /// in the themes winter`).
+    pub fn said(&self) -> String {
+        let parts = [
+            ("played inside the jingles", &self.jingles),
+            ("an event's in the themes", &self.themes),
+        ];
+        (parts.iter())
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(what, names)| format!("{what} {}", names.join(", ")))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
 impl Catalog {
     /// Every theme of `themes`, its tables resolved over `instruments` and
     /// `jingles` (the library, and its jingles as read already: as the
@@ -209,6 +240,20 @@ impl Catalog {
             jingles: self.played_by.get(name).cloned().unwrap_or_default(),
             themes: (self.themes.iter())
                 .filter(|t| t.swaps.maps_to(name))
+                .map(|t| t.name.clone())
+                .collect(),
+        }
+    }
+
+    /// What plays the jingle `name`: the jingles that play it inside them,
+    /// and the themes whose events (any of their layers') play it. It
+    /// cannot be deleted while any does, nor renamed while a jingle does
+    /// (the user's events are renamed with it: [`crate::store::library`]).
+    pub fn jingle_users(&self, name: &str) -> JingleUsers {
+        JingleUsers {
+            jingles: (self.jingles.used_by(name).into_iter().map(str::to_owned)).collect(),
+            themes: (self.themes.iter())
+                .filter(|t| t.events.maps_to(name))
                 .map(|t| t.name.clone())
                 .collect(),
         }

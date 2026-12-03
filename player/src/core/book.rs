@@ -342,6 +342,27 @@ impl JingleBook {
         self.carried_onto(Book::load(jingles, Some))
     }
 
+    /// Each edit not kept yet that plays the instrument `from` made to
+    /// play `to` in its place (the instrument renamed: the library renamed
+    /// it in the user's files, [`crate::jingle::rename_instrument`]); one
+    /// that is then as kept or built is an edit no more.
+    pub fn rename_instrument(&mut self, from: &str, to: &str) {
+        let plays = |j: &Jingle| j.instruments().contains(&from);
+        if !(self.pages.values()).any(|p| p.edited.as_ref().is_some_and(plays)) {
+            return;
+        }
+        for page in Arc::make_mut(&mut self.pages).values_mut() {
+            let Some(draft) = page.edited.as_mut().filter(|j| plays(j)) else {
+                continue;
+            };
+            draft.rename_instrument(from, to);
+            if page.edited.as_ref() == page.stored() {
+                page.edited = None;
+            }
+        }
+        self.revision = next_revision();
+    }
+
     /// The jingles as the game plays them (each kept, else as built), put
     /// together; with `draft` (a name) that one as edited.
     pub fn set_of(&self, draft: Option<&str>) -> JingleSet {

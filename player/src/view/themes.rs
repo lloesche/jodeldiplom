@@ -3,13 +3,12 @@
 //! selected marked), and of the one selected its section: its instruments,
 //! each with what it is swapped for, where the swap comes from, whether
 //! the user's swap can be set back and a broken one's fallback, the list
-//! open for one; or the jingles' sequencer ([`SeqView`]). Its outline
+//! open for one. Its outline
 //! ([`ThemesView`]'s `Display`) is what the shots write.
 
 use std::fmt;
 
 use super::choices::{Entry, List, Mark};
-use super::sequencer::SeqView;
 use crate::core::themes_tab::{self, Section};
 use crate::core::State;
 use crate::instruments::Kind;
@@ -84,8 +83,7 @@ pub struct ThemesView {
     pub roles: Vec<RoleRow>,
     /// The list, while open.
     pub picker: Option<Picker>,
-    /// The sequencer, with the jingles shown.
-    pub seq: Option<SeqView>,
+
     /// The libraries are not written this session.
     pub read_only: bool,
 }
@@ -198,7 +196,6 @@ impl ThemesView {
             section: tab.section,
             roles,
             picker,
-            seq: SeqView::tab(state),
             read_only: state.library_read_only,
             name,
         }
@@ -239,10 +236,7 @@ impl fmt::Display for ThemesView {
                     }
                 }
             }
-            Section::Moments => match &self.seq {
-                Some(seq) => seq.fmt(f)?,
-                None => writeln!(f, "no jingles")?,
-            },
+            Section::Moments => writeln!(f, "the jingles: on the Sequencer tab")?,
         }
         Ok(())
     }

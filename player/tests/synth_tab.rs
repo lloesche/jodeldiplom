@@ -202,7 +202,7 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("As built"));
     assert_eq!(
-        shown(&gui).synth.prompt.as_ref().map(|p| p.ask),
+        shown(&gui).synth.header.prompt.as_ref().map(|p| p.ask),
         Some(Ask::AsBuilt)
     );
     assert_eq!(shown(&gui).patches.kept(&name), Some(&edited), "not yet");
@@ -222,12 +222,13 @@ fn save_as_asks_a_name_and_checks_it() {
     let mut gui = window(synth_tab());
     click(&mut gui, synth::action_id("Save as"));
     assert_eq!(
-        shown(&gui).synth.prompt.as_ref().map(|p| p.ask),
+        shown(&gui).synth.header.prompt.as_ref().map(|p| p.ask),
         Some(Ask::SaveAs)
     );
     let write = |gui: &mut Gui, text: &str| {
         while shown(gui)
             .synth
+            .header
             .prompt
             .as_ref()
             .is_some_and(|p| !p.text.is_empty())
@@ -256,16 +257,16 @@ fn save_as_asks_a_name_and_checks_it() {
         "{done:?}"
     );
     let state = shown(&gui);
-    assert_eq!(state.synth.prompt, None);
+    assert_eq!(state.synth.header.prompt, None);
     // No data folder here: the app answers the job with its failure, so
     // the wait is over.
-    assert_eq!(state.synth.waiting, None);
+    assert_eq!(state.synth.header.waiting, None);
     // Asked again, left.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("New"));
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::PROMPT_CANCEL);
-    assert_eq!(shown(&gui).synth.prompt, None);
+    assert_eq!(shown(&gui).synth.header.prompt, None);
 }
 
 /// The keyboard plays the sound shown: a press holds the key under the
@@ -364,6 +365,6 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     assert!(fx.contains(&Effect::Bench(down)), "{fx:?}");
     update(&mut state, Action::Op(Op::SynthOctave(1)));
     let fx = update(&mut state, Action::Op(Op::ToggleSide));
-    assert_eq!(state.side, Side::Themes);
+    assert_eq!(state.side, Side::Sequencer);
     assert!(fx.contains(&Effect::Bench(Bench::Up { held })), "{fx:?}");
 }

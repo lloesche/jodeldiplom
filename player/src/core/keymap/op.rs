@@ -5,6 +5,7 @@
 use jodel_playback::Stem;
 
 use super::Context;
+use crate::core::header::Ask;
 use crate::core::lyric_edit::Part;
 
 /// A named operation: what keys, buttons and palette entries do.
@@ -23,7 +24,7 @@ pub enum Op {
     /// Stop playback.
     Stop,
     /// Switch the list pane: browser, queue, transition, karaoke, mixer,
-    /// synth.
+    /// synth, sequencer, themes, shader.
     ToggleSide,
     /// Open or close Now playing.
     NowPlaying,
@@ -272,11 +273,25 @@ pub enum Op {
     SynthDelete,
     /// Synth: drop the sound's edits not saved yet.
     SynthUndo,
-    /// Sequencer: a key of its cursor's.
+    /// Sequencer: a key of its grid's cursor.
     Seq(crate::jingle::cursor::Press),
-    /// Sequencer: play the moment.
+    /// Sequencer: the jingle played.
     SeqPlay,
-    /// Sequencer: the keys from the overview to the roll, or back.
+    /// Sequencer: the track chosen played alone.
+    SeqPlayTrack,
+    /// Sequencer: the jingle played from the grid's cursor on.
+    SeqPlayFrom,
+    /// Sequencer: the track chosen muted, or not.
+    SeqMute,
+    /// Sequencer: the track chosen soloed, or not.
+    SeqSolo,
+    /// Sequencer: the previews' transpose so many scale steps up (down,
+    /// when negative).
+    SeqTranspose(i8),
+    /// Sequencer: a header's action on the jingle (Delete: delete the
+    /// user's own, or set a built-in one back as built).
+    SeqLibrary(Ask),
+    /// Sequencer: the grid's keys from the overview to the roll, or back.
     SeqSwitch,
     /// Themes: the theme so many on selected (back, when negative).
     ThemeStep(i8),
@@ -309,7 +324,7 @@ impl Op {
             Op::Previous => "Previous track",
             Op::Stop => "Stop",
             Op::ToggleSide => {
-                "Browser / queue / transition / karaoke / mixer / synth / themes / shader"
+                "Browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader"
             }
             Op::NowPlaying => "Now playing",
             Op::Settings => "Settings",
@@ -440,7 +455,22 @@ impl Op {
             Op::SynthDelete => "Synth: delete the sound, or set it back as built",
             Op::SynthUndo => "Synth: undo the sound's edits",
             Op::Seq(_) => "Sequencer: the cursor",
-            Op::SeqPlay => "Sequencer: play the moment",
+            Op::SeqPlay => "Sequencer: play the jingle",
+            Op::SeqPlayTrack => "Sequencer: play the track alone",
+            Op::SeqPlayFrom => "Sequencer: play from the cursor",
+            Op::SeqMute => "Sequencer: mute the track",
+            Op::SeqSolo => "Sequencer: solo the track",
+            Op::SeqTranspose(_) => "Sequencer: the previews' transpose",
+            Op::SeqLibrary(ask) => match ask {
+                Ask::New => "Sequencer: a new jingle",
+                Ask::Save => "Sequencer: save the jingle",
+                Ask::SaveAs => "Sequencer: save the jingle as",
+                Ask::Rename => "Sequencer: rename the jingle",
+                Ask::Undo => "Sequencer: undo the jingle's edits",
+                Ask::AsBuilt | Ask::Delete => {
+                    "Sequencer: delete the jingle, or set it back as built"
+                }
+            },
             Op::SeqSwitch => "Sequencer: the overview or the roll",
             Op::ThemeStep(_) => "Themes: the theme before or after",
             Op::ThemesSection => "Themes: the sounds or the moments",
@@ -582,8 +612,12 @@ impl Op {
             | Op::SynthRename
             | Op::SynthDelete
             | Op::SynthUndo => (Synth, Command),
-            Op::Seq(_) | Op::SeqSwitch => (Sequencer, Move),
-            Op::SeqPlay => (Themes, Key),
+            Op::Seq(_) | Op::SeqSwitch => (SeqGrid, Move),
+            Op::SeqTranspose(_) => (Sequencer, Move),
+            Op::SeqPlay | Op::SeqPlayTrack | Op::SeqPlayFrom | Op::SeqMute | Op::SeqSolo => {
+                (Sequencer, Key)
+            }
+            Op::SeqLibrary(_) => (Sequencer, Command),
             Op::ThemeStep(_) => (Themes, Move),
             Op::ThemesSection => (Themes, Command),
             Op::ThemesReset => (ThemeSounds, Command),

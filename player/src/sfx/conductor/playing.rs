@@ -22,6 +22,7 @@
 use jodel_rhythm::grid::When as Grid;
 use jodel_synth::{Commands, Tag};
 
+use super::key::Pentatonic;
 use super::sounds::{self, On, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::Conductor;
 use crate::jingle::{
@@ -76,6 +77,15 @@ impl TrackMask {
     /// Whether it has track `k`.
     pub fn has(self, k: usize) -> bool {
         self == TrackMask::ALL || (k < TrackMask::SOLOS && self.0 & (1 << k) != 0)
+    }
+
+    /// The tracks `tracks` (those under [`TrackMask::SOLOS`]); none: none
+    /// plays.
+    pub fn of(tracks: impl IntoIterator<Item = usize>) -> TrackMask {
+        let bits = (tracks.into_iter())
+            .filter(|&k| k < TrackMask::SOLOS)
+            .fold(0, |bits, k| bits | 1 << k);
+        TrackMask(bits)
     }
 }
 
@@ -198,13 +208,20 @@ fn chord_tone(scale: Scale, index: i32) -> Option<i32> {
 /// The note at `index` (from 0) of `scale` over the tonic at `register`
 /// in the score's key; with none what `keyless` says for the `k`-th note
 /// of its track.
-fn pitched(
-    s: &Score,
+fn pitched(s: &Score, place: (Scale, i32), index: i32, keyless: (&Keyless, usize)) -> Option<f32> {
+    pitch(s.key, place, index, keyless)
+}
+
+/// The note at `index` (from 0) of `scale` over the tonic at `register`
+/// in `key`; with none what `keyless` says for the `k`-th note of its
+/// track.
+fn pitch(
+    key: Option<Pentatonic>,
     (scale, register): (Scale, i32),
     index: i32,
     (keyless, k): (&Keyless, usize),
 ) -> Option<f32> {
-    match s.key {
+    match key {
         Some(key) => {
             let home = key.home(register);
             Some(match scale {
@@ -231,6 +248,30 @@ fn index(s: &mut Score, d: Degree) -> i32 {
         Degree::Of(d) => d - 1,
         Degree::Between([low, high]) => low - 1 + (s.unit() * (high - low + 1) as f32) as i32,
     }
+}
+
+/// The pitch note `k` of the track of notes `t` sounds at, heard alone
+/// (an editor's note pressed): as [`note`] pitches it, in `key` (none:
+/// what the track plays with no key), `transpose` degrees up where the
+/// track follows one, a degree drawn from a range its lowest; none where
+/// it sounds at no pitch.
+pub fn note_pitch(
+    t: &Notes,
+    k: usize,
+    key: Option<&jodel_rhythm::key::Key>,
+    transpose: i32,
+) -> Option<f32> {
+    let n = t.notes.get(k)?;
+    let base = if t.transposes { transpose } else { 0 };
+    let pitch = match n.degree {
+        Some(d) => {
+            let key = key.map(|k| Pentatonic::of(k, 0));
+            let index = d.span().0 - 1 + base;
+            pitch(key, (t.scale, t.register), index, (&t.keyless, k))?
+        }
+        None => t.drum? as f32,
+    };
+    Some(pitch + n.detune as f32)
 }
 
 /// The slots each instrument of a track strikes, by its place among the
