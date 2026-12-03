@@ -2,7 +2,7 @@
 //! from the tabs, between the Synth and the Themes tabs; a jingle chosen
 //! in its list is edited by a press on its grid (the note placed heard),
 //! played, saved and set back by its header; a row's ▶ plays it; a track
-//! chosen by the pointer keeps its row in view.
+//! chosen by the pointer unfolds in view, and folds by its name again.
 
 mod common;
 
@@ -20,7 +20,7 @@ use jodeldiplom::core::sequencer::preview::Listen;
 use jodeldiplom::core::sequencer::{self, SeqAction};
 use jodeldiplom::core::{update, Action, Side, State};
 use jodeldiplom::gui::sequencer as tab;
-use jodeldiplom::gui::widgets::sequencer::steps::Lanes;
+use jodeldiplom::gui::widgets::sequencer::steps::Lane;
 use jodeldiplom::gui::widgets::sequencer::View;
 use jodeldiplom::gui::window::{Gui, Message};
 
@@ -114,21 +114,16 @@ fn frames_until(gui: &mut Gui, what: &str, done: impl Fn(&Gui) -> bool) {
     }
 }
 
-/// The overview's lanes as the window lays them out for `gui`'s jingle.
-fn lanes(gui: &Gui) -> Lanes {
+/// Track `t`'s row as the window lays it out for `gui`'s jingle.
+fn lane(gui: &Gui, t: usize) -> Lane {
     let m = sequencer::jingle(shown(gui)).unwrap().clone();
-    let b = bounds(gui, tab::OVERVIEW);
-    let canvas = iced::Rectangle {
-        width: b.width - jodeldiplom::gui::look::space::M,
-        ..b
-    };
-    Lanes::window(canvas, &View::new(&m))
+    Lane::window(bounds(gui, tab::row_id(t)), &View::new(&m))
 }
 
 /// The tab opens from its tab; a jingle clicked in the list is selected
 /// and its row's ▶ plays it; a press on a step of a track's row adds a
-/// note at its pitch (heard on the effects input), opens its roll and
-/// gives the grid the keys; Play hears the draft; Save makes it what the
+/// note at its pitch (heard on the effects input) and gives the grid the
+/// keys, unfolding nothing; Play hears the draft; Save makes it what the
 /// game plays (kept), As built (asked first) forgets it.
 #[test]
 fn the_sequencer_edits_plays_and_saves_a_jingle() {
@@ -170,7 +165,7 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
     // The hit's row (in view), a beat after its note.
     let _ = gui.update(Message::Frame(Instant::now()));
     let heard = taken(&gui);
-    let at = lanes(&gui).cell(2, 960).center();
+    let at = lane(&gui, 2).cell(960).center();
     let pressed = press_at(&mut gui, at);
     assert!(
         matches!(
@@ -185,10 +180,8 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
     let edited = sequencer::jingle(state).unwrap();
     assert_eq!(edited.tracks()[2].grid().unwrap().notes.len(), before + 1);
     assert_eq!(state.jingles.status(name), Status::Edited);
-    assert_eq!(
-        (state.sequencer.track, state.sequencer.keys),
-        (Some(2), true)
-    );
+    assert_eq!((state.sequencer.track, state.sequencer.keys), (None, true));
+    assert_eq!(state.sequencer.cursor.track, 2);
     frames_until(&mut gui, "the note placed heard", |g| taken(g) > heard);
     // Played as edited.
     let heard = taken(&gui);
@@ -209,37 +202,30 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
     assert_eq!(state.jingles.stored(name), Some(&m));
 }
 
-/// Whether the widget `id` shows whole in `sim` (none of it scrolled or
-/// cut away).
-fn whole(sim: &mut Simulator<'_, Message>, id: impl Into<Id>) -> bool {
-    let w = sim.find(id.into()).unwrap();
-    let b = w.bounds();
-    let inside =
-        b.x >= 0.0 && b.y >= 0.0 && b.x + b.width <= SIZE.width && b.y + b.height <= SIZE.height;
-    inside
-        && w.visible_bounds()
-            .is_some_and(|v| (v.height - b.height).abs() < 0.5 && (v.width - b.width).abs() < 0.5)
-}
-
-/// A track chosen by a press on its name in the overview (low in it,
-/// in view while none is chosen): the overview gets compact, and what
-/// the window runs then keeps the chosen row in view; its `M` mutes it.
+/// A track chosen by a press on its name (low in the rows, in view while
+/// none is unfolded): what the window runs then scrolls the rows so its
+/// row shows whole as it will be unfolded; its name pressed again folds
+/// it; its `M` mutes it.
 #[test]
 fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     use iced::advanced::widget::operation::Outcome;
     use iced::advanced::widget::Operation;
     let _gpu = gpu();
     let mut gui = window(on("stinger-x32"));
-    let lanes = lanes(&gui);
     let m = sequencer::jingle(shown(&gui)).unwrap().clone();
     let seen = bounds(&gui, tab::TRACKS);
     // The lowest row whose name shows.
     let track = (0..m.tracks().len())
         .rev()
-        .find(|&t| seen.contains(Point::new(lanes.row(t).x + 30.0, lanes.row(t).y + 14.0)))
+        .find(|&t| {
+            let row = bounds(&gui, tab::row_id(t));
+            seen.contains(Point::new(row.x + 30.0, row.y + 14.0))
+        })
         .unwrap();
     assert!(track >= 4, "too few rows in view: {track}");
-    let (mute, _) = lanes.chips(track);
+    let unfolded = tab::track::height(&m.tracks()[track]);
+    let lane = lane(&gui, track);
+    let (mute, _) = lane.chips();
     let pressed = press_at(&mut gui, mute.center());
     assert!(
         matches!(
@@ -249,8 +235,8 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
         "{pressed:?}"
     );
     assert!(shown(&gui).sequencer.hearing.muted(track));
-    let row = lanes.row(track);
-    let pressed = press_at(&mut gui, Point::new(row.x + 30.0, row.y + 14.0));
+    let name = Point::new(lane.head().x + 30.0, lane.head().y + 14.0);
+    let pressed = press_at(&mut gui, name);
     assert!(
         matches!(
             &pressed[..],
@@ -261,7 +247,11 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     assert_eq!(shown(&gui).sequencer.track, Some(track));
     let _ = gui.update(Message::Frame(Instant::now()));
     let mut sim = simulator(&gui);
-    assert!(!whole(&mut sim, tab::CHOSEN), "in view already");
+    let row = sim.find(tab::row_id(track)).unwrap().bounds();
+    assert!(
+        row.y + unfolded > seen.y + seen.height,
+        "it would unfold in view already"
+    );
     let mut reveal = gui.in_view().expect("the chosen row follows");
     sim.operate(&mut reveal);
     if let Outcome::Chain(mut next) = Operation::<()>::finish(&reveal) {
@@ -270,8 +260,23 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
         Instant::now(),
     ))]);
+    let row = sim.find(tab::row_id(track)).unwrap().bounds();
     assert!(
-        whole(&mut sim, tab::CHOSEN),
-        "the chosen row is out of view"
+        row.y >= seen.y && row.y + unfolded <= seen.y + seen.height,
+        "the row unfolded is out of view: {row:?} in {seen:?}"
     );
+    drop(sim);
+    // Its name again (the rows as a window new to them lays them out,
+    // unscrolled): it folds.
+    let pressed = press_at(&mut gui, name);
+    assert!(
+        matches!(
+            &pressed[..],
+            [Message::Act(Action::Sequencer(SeqAction::Grid(
+                GridAction::Track(None)
+            )))]
+        ),
+        "{pressed:?}"
+    );
+    assert_eq!(shown(&gui).sequencer.track, None);
 }

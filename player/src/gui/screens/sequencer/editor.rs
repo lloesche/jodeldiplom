@@ -1,13 +1,15 @@
 //! The Sequencer tab's sequencer on the jingle selected: across its top
 //! what is heard and how (Play, the transpose an event would pass, the
-//! theme heard through); under it its tracks' overview
-//! ([`sequencer::steps`]: the height there is; compact while a track is
-//! chosen, three whole rows, scrolled past that; each row's `M` and `S`
-//! mute and solo it in the previews), a track added and Play from the
-//! cursor; then the track chosen ([`super::track`]).
+//! theme heard through), the tracks' own (a track added, the one chosen
+//! taken away); under it its tracks, a row each under the bar numbers
+//! ([`sequencer::lane`]: each row's `M` and `S` mute and solo it in the
+//! previews), scrolled where they do not fit, the track chosen unfolded in
+//! its place ([`super::track`]); at the foot where the keys are.
 
-use iced::widget::{column, container, row, scrollable, stack, text, Row, Space};
-use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
+use std::rc::Rc;
+
+use iced::widget::{column, container, row, scrollable, text, Column, Row};
+use iced::{Alignment, Element, Fill, Padding, Widget as _};
 
 use super::{act, track};
 use crate::core::keymap::{self, Context, Op};
@@ -16,28 +18,27 @@ use crate::core::sequencer::library::FIRST_INSTRUMENT;
 use crate::core::sequencer::preview::{Listen, TRANSPOSE};
 use crate::core::sequencer::SeqAction;
 use crate::gui::look::{self, size, space};
+use crate::gui::widgets::sequencer::steps::{GAP, HEADER, ROW};
 use crate::gui::widgets::sequencer::{self, View};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
-use crate::jingle::edit::Edit;
+use crate::jingle::edit::{Edit, TrackOp};
+use crate::jingle::Jingle;
 use crate::view::sequencer::SeqView;
 
 /// The ids the tests press: Play.
 pub const PLAY: &str = "sequencer-play";
-/// Play from the cursor, under the overview.
+/// Play from the cursor, in the row unfolded.
 pub const PLAY_FROM: &str = "sequencer-play-from";
-/// The overview's canvas.
-pub const OVERVIEW: &str = "sequencer-overview";
-/// The roll.
+/// The roll, in the row unfolded.
 pub const ROLL: &str = "sequencer-roll";
-/// The overview's scrollable, and the chosen track's row in it.
+/// The tracks' scrollable.
 pub const TRACKS: &str = "sequencer-tracks";
-/// The chosen track's row.
-pub const CHOSEN: &str = "sequencer-chosen";
 
-/// The overview's rows shown at once with a track chosen (compact; more
-/// scroll). With none chosen, it takes the height there is.
-const ROWS: usize = 3;
+/// The id of track `t`'s row.
+pub fn row_id(t: usize) -> String {
+    format!("sequencer-track-{t}")
+}
 
 /// A grid's action as the tab's.
 pub(super) fn grid(a: GridAction) -> Message {
@@ -71,7 +72,6 @@ pub(super) fn widget_view(s: &SeqView) -> View {
         keys: s.keys,
         key: Some(s.key),
         span: s.span,
-        compact: s.track.is_some(),
         muted: s.hearing.muted,
         soloed: s.hearing.soloed,
         silent: s.silent(),
@@ -81,66 +81,42 @@ pub(super) fn widget_view(s: &SeqView) -> View {
 /// What the widgets' action is to the tab.
 pub(super) fn widget_action(a: sequencer::Action) -> Message {
     match a {
-        sequencer::Action::Select { track } => grid(GridAction::Track(Some(track))),
+        sequencer::Action::Select { track } => grid(GridAction::Track(track)),
         sequencer::Action::Edit(e) => grid(GridAction::Edit(e)),
-        sequencer::Action::Press { focus, on, edit } => grid(GridAction::Press { focus, on, edit }),
+        sequencer::Action::Press { focus, edit } => grid(GridAction::Press { focus, edit }),
         sequencer::Action::Mute { track } => listen(Listen::Mute(track)),
         sequencer::Action::Solo { track } => listen(Listen::Solo(track)),
     }
 }
 
-/// The sequencer: what is heard across its top; under it the overview
-/// and the track chosen.
-pub fn view<'a>(s: &SeqView) -> Element<'a, Message> {
-    let view = widget_view(s);
-    let n = s.jingle.tracks().len();
-    let tall = if view.compact {
-        Length::Fixed(sequencer::steps::height(n.min(ROWS), true))
-    } else {
-        Length::Fill
+/// Where track `t`'s row lies in the tracks' scrollable, from its start,
+/// and how high it is, laid out as it is once the row `open` is unfolded
+/// (the others folded): the keys' reveal keeps it in view.
+pub fn place(jingle: &Jingle, open: Option<usize>, t: usize) -> (f32, f32) {
+    let height = |k: usize| match jingle.tracks().get(k).filter(|_| open == Some(k)) {
+        Some(track) => track::height(track),
+        None => ROW,
     };
-    // The chosen row marked by a widget of its own over the overview (the
-    // overview the stack's base, so its size), for the keys' reveal to
-    // keep it in view.
-    let (top, h) = sequencer::steps::row_at(s.track.unwrap_or(0), view.compact);
-    let mark = column![
-        Space::new().height(top),
-        container(Space::new()).id(CHOSEN).width(Fill).height(h),
-    ];
-    let steps = sequencer::steps(s.jingle.clone(), view, widget_action);
-    let overview = scrollable(
-        container(stack![steps, mark])
-            .id(OVERVIEW)
-            .padding(Padding {
-                right: space::M,
-                ..Padding::ZERO
-            }),
-    )
+    let top = HEADER + GAP + (0..t).map(|k| height(k) + GAP).sum::<f32>();
+    (top, height(t))
+}
+
+/// The sequencer: what is heard across its top; under it the tracks, the
+/// one chosen unfolded; at the foot where the keys are.
+pub fn view<'a>(s: Rc<SeqView>) -> Element<'a, Message> {
+    let rows = (0..s.jingle.tracks().len()).fold(
+        Column::new()
+            .spacing(GAP)
+            .push(sequencer::header(widget_view(&s))),
+        |list, t| list.push(track::view(Rc::clone(&s), t)),
+    );
+    let tracks = scrollable(container(rows).padding(Padding {
+        right: space::M,
+        ..Padding::ZERO
+    }))
     .id(TRACKS)
-    .height(tall);
-    let chosen = s.track.and_then(|t| Some((t, s.jingle.tracks().get(t)?)));
-    let below: Element<'a, Message> = match chosen {
-        Some((t, tr)) => column![track::bar(s, t, tr), track::body(s, view, t, tr)]
-            .spacing(space::S)
-            .height(Fill)
-            .boxed(),
-        None => column![
-            row![
-                add_track(),
-                play_from(),
-                Space::new().width(Fill),
-                keys_said(s)
-            ]
-            .spacing(space::S)
-            .align_y(Alignment::Center),
-            text("Choose a track: its roll opens here")
-                .size(size::BODY)
-                .color(look::faint_ink()),
-        ]
-        .spacing(space::M)
-        .boxed(),
-    };
-    column![head(s), overview, below]
+    .height(Fill);
+    column![head(&s), tracks, keys_said(&s)]
         .spacing(space::M)
         .width(Fill)
         .height(Fill)
@@ -148,7 +124,8 @@ pub fn view<'a>(s: &SeqView) -> Element<'a, Message> {
 }
 
 /// What is heard across the top: Play, the transpose an event would pass
-/// (the tracks that follow one), the theme heard through.
+/// (the tracks that follow one), the theme heard through; the tracks'
+/// own: one added, the one chosen taken away.
 fn head<'a>(s: &SeqView) -> Element<'a, Message> {
     let play = widgets::primary("Play")
         .leading(Icon::Play)
@@ -173,11 +150,22 @@ fn head<'a>(s: &SeqView) -> Element<'a, Message> {
     if s.stand_in {
         line = line.push(label("key: C major (no song)").boxed());
     }
-    line.push(Space::new().width(Fill).boxed())
-        .push(label(silent_said(s)).boxed())
-        .spacing(space::L)
-        .align_y(Alignment::Center)
-        .boxed()
+    let mut take_away = widgets::ghost("Take away").small().id("sequencer-remove");
+    if let Some(t) = s.track {
+        take_away = take_away.on_press(grid(GridAction::Edit(Edit::track(t, TrackOp::Remove))));
+    }
+    line.push(
+        label(silent_said(s))
+            .width(Fill)
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+            .boxed(),
+    )
+    .push(add_track())
+    .push(Element::from(take_away))
+    .spacing(space::L)
+    .align_y(Alignment::Center)
+    .boxed()
 }
 
 /// The tracks the previews leave out, and why: "16 of 17 tracks silent:
@@ -226,7 +214,7 @@ pub(super) fn stepper<'a>(
 }
 
 /// A track added (on [`FIRST_INSTRUMENT`]).
-pub(super) fn add_track<'a>() -> Element<'a, Message> {
+fn add_track<'a>() -> Element<'a, Message> {
     Element::from(
         widgets::ghost("+ Track")
             .small()
@@ -250,15 +238,15 @@ pub(super) fn play_from<'a>() -> Element<'a, Message> {
 }
 
 /// Where the keys are: the grid's (its keys said), or the list's.
-pub(super) fn keys_said<'a>(s: &SeqView) -> Element<'a, Message> {
+fn keys_said<'a>(s: &SeqView) -> Element<'a, Message> {
     let (said, tone) = if s.keys {
         (
-            "arrows cursor · enter note · alt ← → move · shift ↑ ↓ degree · + − length · del delete · r roll · esc",
+            "arrows cursor · enter note · alt ← → move · shift ↑ ↓ degree · + − length · del delete · r unfold · esc fold, then back",
             look::accent(),
         )
     } else {
         (
-            "enter, or a press on the grid: the keys here",
+            "enter, or a press on the grid: the keys here · a track's name unfolds it",
             look::faint_ink(),
         )
     };

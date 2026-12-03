@@ -86,12 +86,14 @@ pub struct Focus {
     pub row: Row,
 }
 
-/// Which widget the keys are on.
+/// Where the keys are: on a track's row, or in the piano roll it unfolds
+/// into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum On {
-    /// The overview: up and down go from track to track.
+    /// A track's row: up and down go from track to track.
     Steps,
-    /// The piano roll: up and down go from row to row.
+    /// The piano roll: up and down go from row to row, and off its top or
+    /// bottom row to the track above or below.
     Roll,
 }
 
@@ -102,7 +104,8 @@ pub enum Press {
     Left,
     /// The next step.
     Right,
-    /// The track above (the overview), the row above (the roll).
+    /// The track above (a track's row), the row above (the roll; off its
+    /// top row the track above).
     Up,
     /// The track below, the row below.
     Down,
@@ -122,7 +125,7 @@ pub enum Press {
     Earlier,
     /// The note there a step later, the cursor with it.
     Later,
-    /// The note there taken away (the overview: every note at the step).
+    /// The note there taken away (a track's row: every note at the step).
     Delete,
 }
 
@@ -158,6 +161,19 @@ impl Focus {
             On::Steps => t.at(step, res, None).next(),
             On::Roll => None,
         })
+    }
+
+    /// Whether `press` (up or down) in `track`'s roll leaves its rows: off
+    /// its top or bottom row, a drum's one row, a track off the grid's
+    /// none.
+    fn leaves(&self, track: &Track, press: Press) -> bool {
+        match (track.grid(), self.row) {
+            (Some(t), Row::Degree(d)) if t.drum.is_none() => match press {
+                Press::Up => d >= t.scale.top(),
+                _ => d <= 1,
+            },
+            _ => true,
+        }
     }
 
     /// What `press` comes to with the keys `on` a widget of `jingle`
@@ -197,11 +213,14 @@ impl Focus {
                     ..self
                 });
             }
-            (Press::Up | Press::Down, On::Steps) => {
+            (Press::Up | Press::Down, _) if on == On::Steps || self.leaves(track, press) => {
                 let to = match press {
                     Press::Up => self.track.saturating_sub(1),
                     _ => (self.track + 1).min(jingle.tracks.len() - 1),
                 };
+                if to == self.track {
+                    return moved(self);
+                }
                 let row = match jingle.tracks[to].grid() {
                     Some(t) => {
                         let there = t.at(self.tick - t.start(), res, None).next();
@@ -404,6 +423,22 @@ mod tests {
         assert_eq!((down.track, down.row), (1, Row::Drum));
         let up = start.press(Press::Up, On::Roll, span, &m).focus;
         assert_eq!(up.row, Row::Degree(4));
+        // Off the roll's bottom row to the track below (the drum's one
+        // row), off the drum's to the track above; over the first track
+        // nowhere.
+        let low = Focus {
+            row: Row::Degree(1),
+            ..start
+        };
+        let below = low.press(Press::Down, On::Roll, span, &m).focus;
+        assert_eq!((below.track, below.row), (1, Row::Drum));
+        let back = below.press(Press::Up, On::Roll, span, &m).focus;
+        assert_eq!((back.track, back.row), (0, Row::Degree(3)));
+        let top = Focus {
+            row: Row::Degree(15),
+            ..start
+        };
+        assert_eq!(top.press(Press::Up, On::Roll, span, &m).focus, top);
         // Enter in the roll adds a note there, the cursor on it.
         let added = up.press(Press::Enter, On::Roll, span, &m);
         m.apply(added.edit.as_ref().unwrap()).unwrap();

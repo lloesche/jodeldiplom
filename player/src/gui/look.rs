@@ -430,6 +430,9 @@ pub mod motion {
     pub const PRESS: Duration = Duration::from_millis(70);
     /// Panels and overlays fade and slide in.
     pub const PANEL: Duration = Duration::from_millis(160);
+    /// A row unfolds (the Sequencer's track into its roll), or folds back:
+    /// its felt stretched like clay.
+    pub const UNFOLD: Duration = Duration::from_millis(200);
 }
 
 /// The faces of the type scale: Fredoka (built in, round and chunky) for

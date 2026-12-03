@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use iced::theme::Base as _;
 use iced::Element;
 use iced_test::core::renderer::{self, Headless as Headless_};
+use iced_test::core::widget::operation::Outcome;
+use iced_test::core::widget::Operation;
 use iced_test::core::{mouse, shell, window, Event, Size};
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use jodeldiplom::gui::window::{Gui, Message};
@@ -91,6 +93,36 @@ impl Headless {
         let view = gui.view();
         let at = started + Duration::from_secs(1);
         self.draw_at(view, size, started, at, mouse::Cursor::Unavailable)
+    }
+
+    /// `gui`'s view a moment `after` its last frame: what eases (a row
+    /// unfolding) part of its way.
+    pub fn after(&mut self, gui: &Gui, size: Size, after: Duration) -> Took {
+        let started = Instant::now();
+        let view = gui.view();
+        self.draw_at(
+            view,
+            size,
+            started,
+            started + after,
+            mouse::Cursor::Unavailable,
+        )
+    }
+
+    /// What keeps what the keys are on in view ([`Gui::in_view`]) run on
+    /// `gui`'s widgets as the last frame left them, as the window runs it
+    /// after a key: a list scrolled to its row.
+    pub fn keep_in_view(&mut self, gui: &Gui, size: Size) {
+        let Some(mut reveal) = gui.in_view() else {
+            return;
+        };
+        let cache = std::mem::take(&mut self.cache);
+        let mut ui = UserInterface::build(gui.view(), size, cache, &mut self.renderer);
+        ui.operate(&self.renderer, &mut reveal);
+        if let Outcome::Chain(mut next) = Operation::<()>::finish(&reveal) {
+            ui.operate(&self.renderer, next.as_mut());
+        }
+        self.cache = ui.into_cache();
     }
 
     /// [`Headless::settled`] with the pointer at `pointer`: what eases in

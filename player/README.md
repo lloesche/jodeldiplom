@@ -1744,23 +1744,28 @@ In the middle, across the top, what is heard and how: **Play**, the
 transpose" follow it), the theme whose swaps the instruments are heard
 through ("heard in", the game's theme at first), and with no song's key
 known "key: C major (no song)": every preview, the jingle and a note,
-is heard in the song's key, else in C major. Under it the tracks'
-overview: a row a track, its instrument and name, its `M` (mute) and
-`S` (solo) for the previews (never saved; a silent track's notes faded,
-the head saying how many are silent and why), its level, its notes on
-the grid. A press on an empty step adds a note at the track's pitch, on
-a note puts the cursor there, and either takes the keys; a track's name
-chooses it, its bar and roll opening under the overview: its name (a
-click writes it), its instrument a step either way (and what it plays in
-the theme heard through), "follows transpose" (a pitched track's),
-**Alone** (the track by itself), **From cursor** (the jingle from the
-cursor's step on), a track added or taken away, its scale and level; then
-its piano roll (a note dragged moves it, its end held makes it longer)
-and the note's panel (fixed or a range, held or one-shot, its velocity).
-A track that is not a grid of notes (a coin's clink, a shower, the
-glitter, the payout's climb, the announcer, a jingle inside) shows its
-settings as sliders. A note pressed or placed sounds once on its track's
-instrument at its pitch, and again at each new pitch it is dragged to.
+is heard in the song's key, else in C major; at its right a track added
+(**+ Track**) and the one chosen taken away. Under it the tracks, a row
+each, scrolled where they do not fit: its instrument and name, its `M`
+(mute) and `S` (solo) for the previews (never saved; a silent track's
+notes faded, the head saying how many are silent and why), its level,
+its notes on the grid, every row's steps under the same bar numbers. A
+press on an empty step adds a note at the track's pitch, on a note puts
+the cursor there, and either takes the keys; a track's name chooses it:
+its row **unfolds** in its place (its felt stretching, the rows below
+sliding down, the track unfolded before folding back; its name again
+folds it). Its head keeps its name, `M`, `S` and level, and beside them
+its instrument a step either way (and what it plays in the theme heard
+through), Rename (the keys write its name), **Alone** (the track by
+itself) and **From cursor** (the jingle from the cursor's step on);
+under it its piano roll on the same columns as the other rows (a note
+dragged moves it, its end held makes it longer), its scale and "follows
+transpose" (a pitched track's), and the note's panel (fixed or a range,
+held or one-shot, its velocity). A track that is not a grid of notes (a
+coin's clink, a shower, the glitter, the payout's climb, the announcer,
+a jingle inside) unfolds into its settings as sliders. A note pressed or
+placed sounds once on its track's instrument at its pitch, and again at
+each new pitch it is dragged to.
 
 | Key | Sequencer tab |
 |---|---|
@@ -1778,15 +1783,15 @@ instrument at its pitch, and again at each new pitch it is dragged to.
 | Key | the grid (after `enter`, or a press on it) |
 |---|---|
 | `←` `→` | the cursor a step back, on |
-| `↑` `↓` | the track above, below (the roll: the row above, below) |
+| `↑` `↓` | the track above, below (the roll: the row above, below; off its top or bottom row the track above, below) |
 | `enter` | a note added there (heard), or taken away |
 | `shift+↑` `shift+↓` | the note a degree up, down (heard) |
 | `+` `-` (`shift+→` `shift+←`) | the note a step longer, shorter |
 | `alt+←` `alt+→` | the note a step earlier, later |
 | `del` (or `backspace`) | the note taken away |
-| `r` | the keys from the overview to the roll, or back |
+| `r` | the cursor's track unfolded into its roll, or folded |
 | `p` | play from the cursor on |
-| `esc` | the keys back to the list |
+| `esc` | the track unfolded folded, else the keys back to the list |
 
 ### The Themes tab
 

@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
-use iced::widget::{column, container, text};
+use iced::widget::{column, container, text, Column};
 use iced::{Element, Fill, Size, Widget as _};
 use jodel_rhythm::key::Key;
 use jodeldiplom::gui::look::{self, size, space, Tone};
@@ -25,6 +25,7 @@ use jodeldiplom::gui::widgets::{self, sequencer};
 use jodeldiplom::gui::window::Message;
 use jodeldiplom::jingle::Jingle;
 use jodeldiplom::theme::{Theme, CLASSIC};
+use sequencer::steps;
 use sequencer::{Focus, On, Row, View};
 
 use headless::Headless;
@@ -54,24 +55,43 @@ fn framed<'a>(title: String, content: Element<'a, Message>) -> Element<'a, Messa
     .into()
 }
 
-/// The overview of `moment` as `view` has it, the chosen track's roll
-/// under it where `roll`.
+/// `moment`'s rows (folded) under the bar numbers, as `view` has them.
+fn rows<'a>(moment: &Rc<Jingle>, view: View) -> Element<'a, Message> {
+    (0..moment.tracks().len())
+        .fold(
+            Column::new()
+                .spacing(steps::GAP)
+                .push(sequencer::header(view)),
+            |rows, t| {
+                let lane = sequencer::lane(moment.clone(), t, view, false, |_| Message::Wake);
+                rows.push(container(lane).height(steps::ROW).boxed())
+            },
+        )
+        .boxed()
+}
+
+/// The rows of `moment` as `view` has them, the chosen track's roll under
+/// them where `roll`.
 fn scene<'a>(moment: &Rc<Jingle>, view: View, roll: bool) -> Element<'a, Message> {
-    let steps = sequencer::steps(moment.clone(), view, |_| Message::Wake);
     let title = format!("{} · A minor", moment.name);
-    if !roll {
-        return framed(title, steps);
-    }
     let track = view.selected.unwrap_or(0);
+    let Some(notes) = moment.tracks()[track].grid().filter(|_| roll) else {
+        return framed(title, rows(moment, view));
+    };
     let (name, _) = moment.tracks()[track].label();
+    let tall = sequencer::roll::height(notes);
     let roll = sequencer::piano_roll(moment.clone(), track, view, |_| Message::Wake);
     let caption = text(format!("{name}: its notes"))
         .size(size::LABEL)
         .font(look::font::label())
         .style(Tone::Dim.text());
-    let both = column![steps, caption, container(roll).width(Fill).height(Fill)]
-        .spacing(space::S)
-        .boxed();
+    let both = column![
+        rows(moment, view),
+        caption,
+        container(roll).width(Fill).height(tall)
+    ]
+    .spacing(space::S)
+    .boxed();
     framed(title, both)
 }
 

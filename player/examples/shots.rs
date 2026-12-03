@@ -9,9 +9,11 @@
 //! The settings with the theme list open (`gui-settings-themes`); the
 //! Synth tab searched (`gui-synth-search`) and asking a name for Save as
 //! (`gui-synth-save-as`); the Sequencer tab on a jingle (`gui-sequencer`),
-//! a track's roll (`gui-sequencer-roll`, a track muted, one soloed), a
-//! drum's (`gui-sequencer-drum`), with no song's key
-//! (`gui-sequencer-nosong`), a track off the grid
+//! a track unfolded into its roll (`gui-sequencer-roll`, a track muted,
+//! one soloed; `gui-sequencer-unfolded` mid-list), a moment into one
+//! folding and the next unfolding (`gui-sequencer-between`), a drum's
+//! (`gui-sequencer-drum`), with no song's key (`gui-sequencer-nosong`), a
+//! track off the grid unfolded into its settings
 //! (`gui-sequencer-settings`) and asking a name for Save as
 //! (`gui-sequencer-save-as`); the Themes tab with an event's jingle list
 //! searched (`gui-themes-picker`), its swaps (`gui-themes-swaps`), lines of
@@ -108,18 +110,49 @@ impl Shots {
     /// `state` in a window of `size` (logical pixels) at `scale`, as
     /// `gui-{name}.png` and `.txt`: told the window's size and scale as a
     /// window would, ticked once (the frame drawn whole), then the view
-    /// drawn, and drawn again once what eases in has settled, and
-    /// rendered.
+    /// drawn, what the keys are on kept in view (as after a key), and
+    /// drawn again once what eases in has settled, and rendered.
     fn shot(&mut self, name: &str, state: &State, size: Size, scale: f32) {
+        self.show(state, size, scale);
+        // What eases (the tabs' pill, a row's selection, the palette
+        // coming in) settled, as a person sees it a moment later.
+        self.headless.settled(&self.gui, size);
+        self.save(name, size, scale);
+    }
+
+    /// `before` settled in a window of `size` at `scale`, then `after`
+    /// shown and drawn `at` into what eases between them (a row folding,
+    /// another unfolding), as `gui-{name}.png` and `.txt`.
+    fn shot_between(
+        &mut self,
+        name: &str,
+        (before, after): (&State, &State),
+        at: Duration,
+        (size, scale): (Size, f32),
+    ) {
+        self.show(before, size, scale);
+        self.headless.settled(&self.gui, size);
+        self.show(after, size, scale);
+        self.headless.after(&self.gui, size, at);
+        self.save(name, size, scale);
+    }
+
+    /// `state` shown in a window of `size` at `scale`: told the window's
+    /// size and scale as a window would, ticked once (the frame drawn
+    /// whole), the view drawn and what the keys are on kept in view.
+    fn show(&mut self, state: &State, size: Size, scale: f32) {
         let event = |e| Message::Event(iced::Event::Window(e), self.id);
         self.gui.show(state.clone());
         let _ = self.gui.update(event(window::Event::Resized(size)));
         let _ = self.gui.update(event(window::Event::Rescaled(scale)));
         let _ = self.gui.update(Message::Frame(Instant::now()));
         self.headless.frame(&self.gui, size);
-        // What eases (the tabs' pill, a row's selection, the palette
-        // coming in) settled, as a person sees it a moment later.
-        self.headless.settled(&self.gui, size);
+        self.headless.keep_in_view(&self.gui, size);
+    }
+
+    /// The last frame drawn rendered as `gui-{name}.png`, the outline of
+    /// what shows as `gui-{name}.txt`.
+    fn save(&mut self, name: &str, size: Size, scale: f32) {
         let path = self.out.join(format!("gui-{name}.png"));
         write_png(&path, &self.headless.screenshot(scale));
         durable::write_atomic(
@@ -870,13 +903,13 @@ fn main() {
                 sequencer_on(&quiet, "tick", &[pip])
             }),
             ("sequencer-roll", {
-                // Its arpeggio chosen: its roll and the sounds it plays,
+                // Its arpeggio unfolded: its roll and the sounds it plays,
                 // the keys the grid's, the cursor on a note with a chip;
                 // the octave muted, the arpeggio soloed.
                 use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::preview::Listen;
                 use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::cursor::Focus;
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 5,
@@ -889,21 +922,26 @@ fn main() {
                     &[
                         SeqAction::Listen(Listen::Mute(3)),
                         SeqAction::Listen(Listen::Solo(5)),
-                        SeqAction::Grid(GridAction::Press {
-                            focus,
-                            on: On::Roll,
-                            edit: None,
-                        }),
+                        SeqAction::Grid(GridAction::Track(Some(5))),
+                        SeqAction::Grid(GridAction::Press { focus, edit: None }),
                     ],
                 )
+            }),
+            ("sequencer-unfolded", {
+                // Its third track unfolded mid-list, rows above it and
+                // below it, the keys still the list's.
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::SeqAction;
+                let third = SeqAction::Grid(GridAction::Track(Some(2)));
+                sequencer_on(&state, "stinger-x32", &[third])
             }),
             ("sequencer-cursor", {
                 // The keys the grid's, its cursor on an empty cell: a
                 // patch sunk into the felt and sewn round in the accent,
-                // in the roll and the overview.
+                // in the roll unfolded.
                 use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::cursor::Focus;
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 5,
@@ -915,20 +953,16 @@ fn main() {
                     "stinger-x32",
                     &[
                         SeqAction::Grid(GridAction::Track(Some(5))),
-                        SeqAction::Grid(GridAction::Press {
-                            focus,
-                            on: On::Roll,
-                            edit: None,
-                        }),
+                        SeqAction::Grid(GridAction::Press { focus, edit: None }),
                     ],
                 )
             }),
             ("sequencer-cursor-steps", {
-                // The same on the overview: the first track's empty step
+                // The same on a folded row: the first track's empty step
                 // sewn round, its row's height.
                 use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::cursor::Focus;
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 0,
@@ -938,20 +972,17 @@ fn main() {
                 sequencer_on(
                     &state,
                     "stinger-x32",
-                    &[SeqAction::Grid(GridAction::Press {
-                        focus,
-                        on: On::Steps,
-                        edit: None,
-                    })],
+                    &[SeqAction::Grid(GridAction::Press { focus, edit: None })],
                 )
             }),
             ("sequencer-drum", {
-                // The register's Thud chosen (a drum: one row, its notes
+                // The register's Thud unfolded (a drum: one row, its notes
                 // the grid's height), a note added there and chosen (its
-                // glow inside the grid), the jingle edited.
+                // glow inside the grid), the jingle edited; the rows
+                // scrolled to keep it in view.
                 use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::cursor::Focus;
                 use jodeldiplom::jingle::edit::{Edit, Reach, Row, TrackOp};
                 let focus = Focus {
                     track: 9,
@@ -971,14 +1002,14 @@ fn main() {
                         SeqAction::Grid(GridAction::Track(Some(9))),
                         SeqAction::Grid(GridAction::Press {
                             focus,
-                            on: On::Roll,
                             edit: Some(Edit::track(9, add)),
                         }),
                     ],
                 )
             }),
             ("sequencer-settings", {
-                // The payout's shower chosen: off the grid, its settings.
+                // The payout's shower unfolded: off the grid, its settings
+                // in its row, the rows below it.
                 use jodeldiplom::core::sequencer::grid::GridAction;
                 use jodeldiplom::core::sequencer::SeqAction;
                 let shower = SeqAction::Grid(GridAction::Track(Some(2)));
@@ -1250,6 +1281,28 @@ fn main() {
         }
         if wanted("mixer-800") {
             shots.shot("mixer-800", mixer, Size::new(800.0, 600.0), 1.0);
+        }
+    }
+    // The Sequencer's third track unfolded giving way to the fourth: a
+    // moment in, the one folding and the other unfolding.
+    if let Some((_, open)) = screens
+        .iter()
+        .find(|(name, _)| *name == "sequencer-unfolded")
+    {
+        if wanted("sequencer-between") {
+            use jodeldiplom::core::sequencer::grid::GridAction;
+            use jodeldiplom::core::sequencer::SeqAction;
+            let mut next = open.clone();
+            let fourth = SeqAction::Grid(GridAction::Track(Some(3)));
+            jodeldiplom::core::update(&mut next, Action::Sequencer(fourth));
+            for (suffix, size, scale) in SIZES {
+                shots.shot_between(
+                    &format!("sequencer-between{suffix}"),
+                    (open, &next),
+                    Duration::from_millis(90),
+                    (size, scale),
+                );
+            }
         }
     }
     // Last, as the cover stays gone: the main screen without art, the

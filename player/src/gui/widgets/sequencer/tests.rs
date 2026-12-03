@@ -4,8 +4,8 @@ use jodel_rhythm::key::Key;
 
 use super::roll::{self, Down, Drag, Grip, Held, Roll};
 use super::scale::Rows;
-use super::steps::{self, Hit, Lanes};
-use super::{note_hand, Action, Columns, Focus, On, Row, Span, View};
+use super::steps::{self, Hit, Lane};
+use super::{note_hand, Action, Columns, Focus, Row, Span, View};
 use crate::jingle::edit::{Edit, NoteOp, Reach, TrackOp};
 use crate::jingle::{Degree, Jingle, Notes, Scale};
 
@@ -84,40 +84,42 @@ fn columns_place_steps_across() {
     assert!(pill <= 12.0);
 }
 
-/// The overview: a note lies over its steps at its degree's height (a
+/// A track's row: a note lies over its steps at its degree's height (a
 /// range over all of its), a drum's is a bead in its step's middle; a
 /// press on a step toggles notes at the track's pitch and puts the cursor
-/// there; on the level sets it; a row off the grid chooses its track.
+/// there; on the level sets it; a row off the grid chooses its track, its
+/// name again folds it. Unfolded, its head alone takes the pointer, its
+/// names' column only; its steps line up with the roll's under it and the
+/// bar numbers' strip.
 #[test]
-fn the_overview_lays_notes_and_says_what_is_pressed() {
+fn a_row_lays_notes_and_says_what_is_pressed() {
     let m = moment();
     let v = view(&m);
-    let lanes = Lanes::window(bounds(1000.0, steps::height(3, false)), &v);
+    let lane = Lane::window(bounds(1000.0, steps::ROW), &v);
     let t = notes(&m, 0);
-    let low = lanes.note(0, t, &t.notes[0]);
-    let third = lanes.note(0, t, &t.notes[1]);
-    let range = lanes.note(0, t, &t.notes[2]);
-    let top = lanes.note(0, t, &t.notes[5]);
+    let low = lane.note(t, &t.notes[0]);
+    let third = lane.note(t, &t.notes[1]);
+    let range = lane.note(t, &t.notes[2]);
+    let top = lane.note(t, &t.notes[5]);
     assert!(third.y < low.y && top.y < range.y && range.height > low.height * 1.5);
     assert!(near(low.x, third.x) && low.width > 2.0 * range.width);
-    let g = lanes.grid(0);
+    let g = lane.grid();
     assert!(g.contains(top.position()) && g.y + g.height >= low.y + low.height - 0.01);
     let drum = notes(&m, 1);
-    let bead = lanes.note(1, drum, &drum.notes[0]);
-    let cell = lanes.cell(1, 0);
+    let bead = lane.note(drum, &drum.notes[0]);
+    let cell = lane.cell(0);
     assert!(near(bead.center_x(), cell.center_x()) && near(bead.width, bead.height));
     // Presses.
-    let hit = |p: Point| lanes.hit(p, &m);
-    let at = lanes.cell(0, 2640).center();
-    assert_eq!(hit(at), Some(Hit::Step(0, 2640)));
-    let pressed = steps::action(Hit::Step(0, 2640), &m, &v);
+    let track = |k: usize| &m.tracks()[k];
+    let at = lane.cell(2640).center();
+    assert_eq!(lane.hit(at, track(0), false), Some(Hit::Step(2640)));
+    let pressed = steps::action(Hit::Step(2640), 0, &m, &v);
     let want = Action::Press {
         focus: Focus {
             track: 0,
             tick: 2640,
             row: Row::Degree(1),
         },
-        on: On::Steps,
         edit: Some(Edit::track(
             0,
             TrackOp::Toggle {
@@ -131,18 +133,39 @@ fn the_overview_lays_notes_and_says_what_is_pressed() {
     assert_eq!(pressed, want);
 
     assert!(matches!(
-        hit(lanes.level(0).unwrap().center()),
-        Some(Hit::Level(0, _))
+        lane.hit(lane.level().center(), track(0), false),
+        Some(Hit::Level(_))
     ));
-    assert_eq!(hit(lanes.grid(2).center()), Some(Hit::Name(2)));
+    assert_eq!(lane.hit(g.center(), track(2), false), Some(Hit::Name));
     assert_eq!(
-        steps::action(Hit::Name(2), &m, &v),
-        Action::Select { track: 2 }
+        steps::action(Hit::Name, 2, &m, &v),
+        Action::Select { track: Some(2) }
+    );
+    let chosen = View {
+        selected: Some(2),
+        ..v
+    };
+    assert_eq!(
+        steps::action(Hit::Name, 2, &m, &chosen),
+        Action::Select { track: None },
+        "its own name folds it"
     );
     // In the canvas's own frame the same.
-    let local = Lanes::local(Size::new(1000.0, steps::height(3, false)), &v);
-    let p = local.cell(0, 240).center();
-    assert_eq!(local.hit(p, &m), Some(Hit::Step(0, 240)));
+    let local = Lane::local(Size::new(1000.0, steps::ROW), &v);
+    let p = local.cell(240).center();
+    assert_eq!(local.hit(p, track(0), false), Some(Hit::Step(240)));
+    // Unfolded: its head's names alone, nothing under the head.
+    let open = Lane::window(bounds(1000.0, 400.0), &v);
+    assert_eq!(open.head(), lane.head());
+    assert_eq!(open.hit(at, track(0), true), None);
+    let under = Point::new(at.x, lane.head().y + steps::ROW + 30.0);
+    assert_eq!(open.hit(under, track(0), true), None);
+    let (mute, _) = open.chips();
+    assert_eq!(open.hit(mute.center(), track(0), true), Some(Hit::Mute));
+    // The roll under it on the same columns.
+    let roll = Roll::window(bounds(1000.0, roll::height(t)), t, &v);
+    let (a, b) = (lane.columns(), roll.columns());
+    assert!(near(a.x(960), b.x(960)) && near(a.width(), b.width()));
 }
 
 /// The rows: a scale's degrees spelled in the key over the register, the
@@ -246,7 +269,6 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
         on(v.focus).say(),
         Some(Action::Press {
             focus: v.focus.unwrap(),
-            on: On::Roll,
             edit: None,
         })
     );
@@ -350,7 +372,6 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
                 tick: 480,
                 row: Row::Degree(3)
             },
-            on: On::Roll,
             edit: Some(edit.clone()),
         })
     );
@@ -378,28 +399,27 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
     );
 }
 
-/// The overview: a press on a step with a note chooses it, taking
-/// nothing away; the level's LEDs set the level on its step.
+/// A row: a press on a step with a note chooses it, taking nothing away;
+/// the level's LEDs set the level on its step.
 #[test]
 fn the_overview_chooses_notes_and_snaps_the_level() {
     let m = moment();
     let v = view(&m);
     assert_eq!(
-        steps::action(Hit::Step(0, 0), &m, &v),
+        steps::action(Hit::Step(0), 0, &m, &v),
         Action::Press {
             focus: Focus {
                 track: 0,
                 tick: 0,
                 row: Row::Degree(1)
             },
-            on: On::Steps,
             edit: None,
         }
     );
     let Action::Edit(Edit::Track {
         op: TrackOp::Param { value, .. },
         ..
-    }) = steps::action(Hit::Level(0, 0.734_126_9), &m, &v)
+    }) = steps::action(Hit::Level(0.734_126_9), 0, &m, &v)
     else {
         panic!("a level");
     };
@@ -410,28 +430,28 @@ fn the_overview_chooses_notes_and_snaps_the_level() {
     assert!(digits.len() <= 5, "{digits}");
 }
 
-/// The pieces: a row and its beats a track, its level's LEDs, its notes;
-/// the roll's felt, beats, tonics and notes; a note's hand stays while
-/// another goes.
+/// The pieces: a row's felt, its chips, its level's LEDs, its beats and
+/// its notes (unfolded, its head's alone; off the grid no steps); the
+/// roll's beats, tonics and notes on the row's felt; a note's hand stays
+/// while another goes.
 #[test]
 fn the_pieces_are_the_jingle_s() {
     let mut m = moment();
     let v = view(&m);
-    let lanes = Lanes::window(bounds(1000.0, steps::height(3, false)), &v);
-    let all = steps::pieces(&lanes, &m, &v, Cursor::Unavailable);
+    let lane = Lane::window(bounds(1000.0, steps::ROW), &v);
+    let row = |t: usize, open| {
+        steps::pieces(&lane, (t, &m.tracks()[t]), &v, open, Cursor::Unavailable).len()
+    };
     let beats = usize::from(v.span.steps() / v.span.per_beat());
-    let level = |p: &[crate::gui::widgets::Piece]| p.len();
-    // Two grid rows (felt, beats, a level's run, notes) and a row off the
-    // grid (felt alone).
-    assert!(level(&all) > 2 * (1 + beats) + 8 + 1);
     let t = notes(&m, 0);
+    let head = row(0, true);
+    assert!(head > 3, "felt, chips and a level's run: {head}");
+    assert_eq!(row(0, false), head + beats + t.notes.len());
+    assert_eq!(row(2, false), 3, "off the grid: felt and chips");
     let roll = Roll::window(bounds(900.0, 600.0), t, &v);
     let pieces = roll::pieces(&roll, t, 0, &v, Cursor::Unavailable);
     let tonics = 3;
-    assert_eq!(
-        pieces.len(),
-        1 + usize::from(v.span.steps() / v.span.per_beat()) + tonics + t.notes.len()
-    );
+    assert_eq!(pieces.len(), beats + tonics + t.notes.len());
     let before = note_hand(0, 1440, Row::Degree(15));
     m.apply(&Edit::note(0, 0, NoteOp::Delete)).unwrap();
     let after = notes(&m, 0);

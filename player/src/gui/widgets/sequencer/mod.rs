@@ -1,8 +1,11 @@
-//! The sequencer: a jingle's tracks as rows of steps ([`steps`], the
-//! overview) and the chosen track's notes on its rows ([`piano_roll`]),
-//! over the jingles' model itself ([`crate::jingle`]: its edits,
-//! [`Edit`], checked as its file is; its grid, [`Span`]; the keys' cursor,
-//! [`Focus`]).
+//! The sequencer: a jingle's tracks as rows of steps ([`lane`], a row
+//! each, under the bar numbers' strip, [`header`]) and the chosen track's
+//! notes on its rows ([`piano_roll`], laid in its row unfolded), over the
+//! jingles' model itself ([`crate::jingle`]: its edits, [`Edit`], checked
+//! as its file is; its grid, [`Span`]; the keys' cursor, [`Focus`]). Every
+//! one lays its steps across the same columns ([`steps_across`]): right of
+//! the names' column ([`LABEL`]), so a row's steps, the roll's and the bar
+//! numbers line up.
 //!
 //! Felt holds things, clay is pressed: each track's row is a strip of felt,
 //! its beats sunk into it as patches (the first of a bar a little warmer),
@@ -13,9 +16,10 @@
 //! a run of clay LEDs. A track off the grid (a clink, a shower, the
 //! glitter's trail, the payout's climb, the announcer's call, a jingle
 //! inside, notes timed by seconds) is a row of words saying what it does:
-//! its settings are edited beside the grid, not on it. The roll lies on a
-//! stitched felt panel, its tonic rows tinted strips over it, its notes
-//! clay bars. Every piece by a hand of its own
+//! its settings are edited in its row unfolded, not on the grid. A row
+//! unfolded is one felt strip grown tall, the roll lying on it under its
+//! head: its tonic rows tinted strips, its notes clay bars. Every piece by
+//! a hand of its own
 //! ([`hand`]), a note's from what it is (its track, step and row), so it
 //! keeps its hand while others come and go.
 //!
@@ -27,7 +31,9 @@
 //! go through [`Focus::press`] (the window binds them). What the jingle
 //! does not hold comes in a [`View`]: the track chosen, the cursor and
 //! whether the keys are the sequencer's (the cursor shown only then), the
-//! song's key.
+//! song's key. How a row unfolds (its head's controls, its roll's height,
+//! the easing) is the Sequencer tab's
+//! ([`crate::gui::screens::sequencer::track`]).
 
 use iced::alignment::Vertical;
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
@@ -50,26 +56,50 @@ pub use crate::jingle::cursor::{Focus, On, Press, Span};
 pub use crate::jingle::edit::{Edit, Reach, Row};
 pub use roll::piano_roll;
 pub use scale::Rows;
-pub use steps::steps;
+pub use steps::{header, lane};
+
+/// The names' column left of every row's steps, in points: a track's
+/// name, its `M` and `S` and its level; in the roll its rows' labels.
+pub const LABEL: f32 = 212.0;
+/// The room right of a row's steps, in points.
+pub const PAD: f32 = 7.0;
+
+/// Where the steps lie across `row` (a track's row, its roll, the bar
+/// numbers' strip): from the names' column's right to a little in from
+/// its right, up and down as `row`. So every row's columns line up.
+pub fn steps_across(row: Rectangle) -> Rectangle {
+    Rectangle::new(
+        Point::new(row.x + LABEL, row.y),
+        Size::new((row.width - LABEL - PAD).max(1.0), row.height),
+    )
+}
+
+/// A track's row's felt: raised while it is chosen (unfolded), a little
+/// darker where it is off the grid.
+pub fn row_fill(chosen: bool, on_grid: bool) -> Color {
+    match (chosen, on_grid) {
+        (true, _) => look::raised(),
+        (false, true) => look::panel(),
+        (false, false) => look::lit(look::panel(), -0.04),
+    }
+}
 
 /// What a press on the widgets says.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// A track chosen (its name pressed): its roll opens.
+    /// A track's name pressed: that track unfolds (the one unfolded
+    /// before folds); none: the one unfolded folds (its own name pressed).
     Select {
         /// The track.
-        track: usize,
+        track: Option<usize>,
     },
     /// The jingle changed.
     Edit(Edit),
-    /// The keys' cursor put there on a widget, the keys the sequencer's,
-    /// and what the press asks of the jingle there (none: the cursor
-    /// alone).
+    /// The keys' cursor put there, the keys the sequencer's, and what the
+    /// press asks of the jingle there (none: the cursor alone).
     Press {
         /// Where.
         focus: Focus,
-        /// On which widget.
-        on: On,
         /// What it asks.
         edit: Option<Edit>,
     },
@@ -88,12 +118,12 @@ pub enum Action {
 /// What the widgets show besides the jingle.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
-    /// The track chosen: its row stitched in the accent, its notes in the
-    /// roll.
+    /// The track chosen: its row unfolded and stitched in the accent.
     pub selected: Option<usize>,
     /// The keys' cursor.
     pub focus: Option<Focus>,
-    /// The widget the cursor is on.
+    /// Where the cursor is: in the roll (of the track chosen), or on a
+    /// track's row.
     pub on: On,
     /// Whether the keys are the sequencer's: an empty cell under its
     /// cursor is sewn round in the accent (else nothing; a note there
@@ -103,9 +133,6 @@ pub struct View {
     pub key: Option<Key>,
     /// The grid shown.
     pub span: Span,
-    /// The overview's rows compact (a track chosen: its roll beside):
-    /// their names and notes.
-    pub compact: bool,
     /// The tracks muted in the previews, a bit each (their `M` lit).
     pub muted: u64,
     /// The tracks soloed in the previews, a bit each (their `S` lit).
@@ -125,7 +152,6 @@ impl View {
             keys: false,
             key: None,
             span: Span::of(jingle),
-            compact: false,
             muted: 0,
             soloed: 0,
             silent: 0,

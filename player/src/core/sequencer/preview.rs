@@ -21,7 +21,7 @@ use jodel_rhythm::key::Key;
 use super::{jingle, name, State};
 use crate::core::keymap::Op;
 use crate::core::{Bench, Effect, Struck};
-use crate::jingle::cursor::{On, Span};
+use crate::jingle::cursor::Span;
 use crate::jingle::edit::{Edit, TrackOp};
 use crate::jingle::{Notes, Track};
 use crate::sfx::conductor::{note_pitch, Filter, TrackMask};
@@ -301,12 +301,7 @@ pub(super) fn audition(state: &State, fx: &mut Vec<Effect>) {
     let Some(t) = j.tracks().get(f.track).and_then(Track::grid) else {
         return;
     };
-    // The roll only for the track it shows.
-    let on = match tab.track == Some(f.track) {
-        true => tab.on,
-        false => On::Steps,
-    };
-    let Some(k) = f.note(t, on, Span::of(j).res) else {
+    let Some(k) = f.note(t, tab.on(), Span::of(j).res) else {
         return;
     };
     let Some(note) = pitch(state, t, k) else {

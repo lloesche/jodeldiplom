@@ -1,9 +1,11 @@
-//! The piano roll ([`piano_roll`]) for the chosen track of notes: its
-//! rows its scale's degrees (the highest at the top), each labelled with
-//! its degree and its note in the song's key ("1 · A3", [`Rows`]), the
-//! tonics' rows tinted; a drum's track one row. Its columns the steps (as
-//! fine as the notes need), the beats sunk into its felt as in the
-//! overview, a ruler's ticks over them. The notes are clay bars over their
+//! The piano roll ([`piano_roll`]) for the chosen track of notes, lying
+//! on its row's felt under its head: its rows its scale's degrees (the
+//! highest at the top, [`height`] a few points each), each labelled with
+//! its degree and its note in the song's key ("1 · A3", [`Rows`]) in the
+//! names' column, the tonics' rows tinted; a drum's track one row. Its
+//! columns the steps (as fine as the notes need), across as every row's
+//! ([`super::steps_across`]), the beats sunk into the felt as in a folded
+//! row, a ruler's ticks over them. The notes are clay bars over their
 //! steps on their rows (a range over all its rows; one played as its patch
 //! holds it a short pill; two ranges over one row at once each half of
 //! it). A press on an empty cell adds a note
@@ -25,8 +27,8 @@ use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::scale::Rows;
 use super::{
-    bar_numbers, beats, cursor_patch, hand, kind, note_clay, note_hand, ruler, tone, write, Action,
-    Columns, Focus, On, Shown, View,
+    bar_numbers, beats, cursor_patch, hand, kind, note_clay, note_hand, row_fill, ruler,
+    steps_across, tone, write, Action, Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
@@ -34,12 +36,16 @@ use crate::gui::widgets::plate::{Felt, Piece};
 use crate::jingle::edit::{Edit, NoteOp, Reach, Row, TrackOp};
 use crate::jingle::{Jingle, Note, Notes};
 
-/// The labels' column, in points.
-const GUTTER: f32 = 74.0;
 /// The bar numbers' strip over the grid.
 const HEADER: f32 = 26.0;
-/// The room round the grid inside the felt.
-const PAD: f32 = 12.0;
+/// The room under the grid.
+const PAD: f32 = 8.0;
+/// A row's height, in points.
+const PITCH: f32 = 18.0;
+/// The grid's least height (a drum's one row).
+const LEAST: f32 = 40.0;
+/// How far left of the grid a row's label ends, in points.
+const LABEL_GAP: f32 = 10.0;
 /// How far in from a note's end a press takes its end (at most).
 const END: f32 = 8.0;
 
@@ -155,7 +161,6 @@ impl Move {
                 tick,
                 row,
             },
-            on: On::Roll,
             edit: Some(edit),
         })
     }
@@ -232,7 +237,6 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
             Down::Note {
                 press: Action::Press {
                     focus: Focus { track, tick, row },
-                    on: On::Roll,
                     edit: None,
                 },
                 grip: Move {
@@ -245,7 +249,6 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
         }
         Hit::Cell { tick, row } => Down::Cell(Action::Press {
             focus: Focus { track, tick, row },
-            on: On::Roll,
             edit: Some(Edit::track(
                 track,
                 TrackOp::Toggle {
@@ -283,14 +286,12 @@ impl Roll {
 
     /// The steps' grid: the rows and the columns.
     pub fn grid(&self) -> Rectangle {
-        let b = self.bounds;
-        Rectangle::new(
-            Point::new(b.x + GUTTER, b.y + HEADER),
-            Size::new(
-                (b.width - GUTTER - PAD).max(1.0),
-                (b.height - HEADER - PAD).max(1.0),
-            ),
-        )
+        let across = steps_across(self.bounds);
+        Rectangle {
+            y: across.y + HEADER,
+            height: (across.height - HEADER - PAD).max(1.0),
+            ..across
+        }
     }
 
     /// The steps across the grid.
@@ -411,9 +412,17 @@ fn lane(t: &Notes, k: usize) -> (usize, usize) {
     (lane, with.len().max(1))
 }
 
+/// The roll's height for the track of notes `t`, in points: the bar
+/// numbers, its rows a few points each (a drum's one row a little more),
+/// the room under them.
+pub fn height(t: &Notes) -> f32 {
+    let rows = Rows::of(t, None).count() as f32;
+    HEADER + (rows * PITCH).max(LEAST) + PAD
+}
+
 /// The piano roll of `jingle`'s track `track` (a track of notes on the
-/// grid; else nothing), as `view` has it; what is pressed is said as
-/// `on_action` makes it of an [`Action`].
+/// grid; else nothing), as `view` has it, filling what it is laid out in;
+/// what is pressed is said as `on_action` makes it of an [`Action`].
 pub fn piano_roll<'a, Message: 'a>(
     jingle: Rc<Jingle>,
     track: usize,
@@ -441,14 +450,10 @@ fn notes(jingle: &Jingle, track: usize) -> Option<&Notes> {
 }
 
 /// The roll's felt and clay over `roll` (the window's frame) for track
-/// `track` (its notes `t`), the pointer at `cursor`.
+/// `track` (its notes `t`), on its row's felt, the pointer at `cursor`.
 pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor) -> Vec<Piece> {
-    let ground = look::panel();
-    let mut pieces = vec![Felt::new(roll.bounds, radius::PANEL, ground)
-        .height(0.9)
-        .stitch(look::stitch())
-        .piece()];
-    pieces.extend(beats(&roll.columns(), ground, [kind::ROLL, 0]));
+    let ground = row_fill(view.selected == Some(track), true);
+    let mut pieces = beats(&roll.columns(), ground, [kind::ROLL, 0]);
     let tint = look::alpha(look::tint(look::accent(), ground, 0.35), 0.32);
     for row in roll.rows.all().into_iter().filter(|&r| roll.rows.tonic(r)) {
         let band = roll.row(row);
@@ -636,7 +641,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
             write(
                 &mut frame,
                 rows.label(row),
-                Point::new(GUTTER - 10.0, band.center_y()),
+                Point::new(grid.x - LABEL_GAP, band.center_y()),
                 ink,
                 (label, font),
                 (Alignment::Right, Vertical::Center),

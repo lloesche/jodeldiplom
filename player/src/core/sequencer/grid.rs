@@ -1,5 +1,6 @@
 //! The Sequencer tab's grid: the jingle selected's tracks over its steps,
-//! the track chosen (its roll, or its settings), the keys' cursor, a
+//! the track chosen (its row unfolded into its roll, or its settings), the
+//! keys' cursor (in the roll on the track unfolded, on a row else), a
 //! track's name written, a setting's slider held. Every edit goes through
 //! [`edit`]: checked, the track chosen and the cursor following the tracks
 //! ([`remap_track`]), the tracks muted or soloed too
@@ -17,18 +18,17 @@ use crate::jingle::knobs::knobs;
 /// The pointer and the window on the grid.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GridAction {
-    /// A track chosen (its roll opens beside its patch); none: closed.
+    /// A track chosen: its row unfolds (the one unfolded before folds);
+    /// none: it folds.
     Track(Option<usize>),
     /// The jingle changed.
     Edit(Edit),
     /// A press on the grid: the keys' cursor put there (the keys the
-    /// grid's, its track chosen), and the jingle changed there (none: the
-    /// cursor alone).
+    /// grid's; nothing unfolded or folded), and the jingle changed there
+    /// (none: the cursor alone).
     Press {
         /// Where.
         focus: Focus,
-        /// On which widget.
-        on: On,
         /// What it asks.
         edit: Option<Edit>,
     },
@@ -151,17 +151,14 @@ fn heard(e: Option<&Edit>, was: Focus, focus: Focus) -> bool {
     }
 }
 
-/// A press on the grid: it takes the keys; the cursor (and its track)
-/// goes there only where its edit lands, and the note there is heard
-/// where the press asks it ([`heard`]).
-fn press(state: &mut State, focus: Focus, on: On, e: Option<Edit>, fx: &mut Vec<Effect>) {
+/// A press on the grid: it takes the keys; the cursor goes there only
+/// where its edit lands (a row pressed unfolds nothing: a name does), and
+/// the note there is heard where the press asks it ([`heard`]).
+fn press(state: &mut State, focus: Focus, e: Option<Edit>, fx: &mut Vec<Effect>) {
     let was = state.sequencer.cursor;
-    let tab = &mut state.sequencer;
-    tab.on = on;
-    tab.keys = true;
+    state.sequencer.keys = true;
     let made = landed(state, e.as_ref(), |state| {
         state.sequencer.cursor = focus;
-        select_track(state, Some(focus.track));
         settle(state);
     });
     if made && heard(e.as_ref(), was, focus) {
@@ -169,16 +166,11 @@ fn press(state: &mut State, focus: Focus, on: On, e: Option<Edit>, fx: &mut Vec<
     }
 }
 
-/// The keys to the grid: on the roll where a track is chosen, else the
-/// overview; the cursor at its track's start.
+/// The keys to the grid, the cursor at the start of the track unfolded
+/// (in its roll), else of the first track.
 pub(super) fn take_keys(state: &mut State) {
     let tab = &mut state.sequencer;
     tab.keys = true;
-    tab.on = if tab.track.is_some() {
-        On::Roll
-    } else {
-        On::Steps
-    };
     let t = tab.track.unwrap_or(0);
     if let Some(f) = jingle(state).map(|m| Focus::start(m, t)) {
         state.sequencer.cursor = f;
@@ -198,7 +190,7 @@ pub(super) fn act(state: &mut State, what: GridAction, fx: &mut Vec<Effect>) {
         GridAction::Edit(e) => {
             edit(state, &e);
         }
-        GridAction::Press { focus, on, edit } => press(state, focus, on, edit, fx),
+        GridAction::Press { focus, edit } => press(state, focus, edit, fx),
         GridAction::Keys(on) => state.sequencer.keys = on,
         GridAction::Knob { k, share } => knob(state, k, share),
         GridAction::KnobEnd => state.sequencer.dragging = None,
@@ -247,9 +239,10 @@ pub(super) fn name_key(state: &mut State, op: Op) -> bool {
     true
 }
 
-/// A key while the grid has the keys: its cursor's, `r` the overview or
-/// the roll, `esc` the keys back to the list; whether it was the grid's.
-/// A note placed, or moved a degree, is heard.
+/// A key while the grid has the keys: its cursor's, `r` the cursor's
+/// track unfolded or folded, `esc` the track unfolded folded, else the
+/// keys back to the list; whether it was the grid's. A note placed, or
+/// moved a degree, is heard.
 pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     match op {
         Op::Seq(press) => {
@@ -257,35 +250,23 @@ pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
                 return true;
             };
             let tab = &state.sequencer;
-            // The roll only for the track it shows.
-            let on = if tab.track == Some(tab.cursor.track) {
-                tab.on
-            } else {
-                On::Steps
-            };
-            let answer = tab.cursor.press(press, on, Span::of(m), m);
+            let answer = tab.cursor.press(press, tab.on(), Span::of(m), m);
             // An edit the key asks refused: the cursor stays where it was.
             let made = landed(state, answer.edit.as_ref(), |state| {
                 state.sequencer.cursor = answer.focus;
-                if on == On::Steps && matches!(press, Press::Up | Press::Down) {
-                    select_track(state, Some(answer.focus.track));
-                }
             });
             let placed = matches!(press, Press::Enter | Press::Raise | Press::Lower);
             if made && placed && answer.edit.is_some() {
                 preview::audition(state, fx);
             }
         }
+        Op::Back if state.sequencer.track.is_some() => select_track(state, None),
         Op::Back => state.sequencer.keys = false,
         Op::SeqSwitch => {
-            let tab = &mut state.sequencer;
-            tab.on = match tab.on {
-                On::Steps if tab.track.is_some() => On::Roll,
-                _ => On::Steps,
-            };
-            if let (On::Roll, Some(t)) = (tab.on, tab.track) {
-                tab.cursor.track = t;
-            }
+            let tab = &state.sequencer;
+            let t = tab.cursor.track;
+            let unfolded = (tab.on() == On::Steps).then_some(t);
+            select_track(state, unfolded);
         }
         _ => return false,
     }

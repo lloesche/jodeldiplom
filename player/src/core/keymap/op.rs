@@ -292,7 +292,7 @@ pub enum Op {
     /// Sequencer: a header's action on the jingle (Delete: delete the
     /// user's own, or set a built-in one back as built).
     SeqLibrary(Ask),
-    /// Sequencer: the grid's keys from the overview to the roll, or back.
+    /// Sequencer: the cursor's track unfolded into its roll, or folded.
     SeqSwitch,
     /// Themes: the theme so many on selected (back, when negative).
     ThemeStep(i8),
@@ -475,7 +475,7 @@ impl Op {
                     "Sequencer: delete the jingle, or set it back as built"
                 }
             },
-            Op::SeqSwitch => "Sequencer: the overview or the roll",
+            Op::SeqSwitch => "Sequencer: unfold or fold the track",
             Op::ThemeStep(_) => "Themes: the theme before or after",
             Op::ThemesSection => "Themes: the events or the swaps",
             Op::ThemesHear => "Themes: hear the event's jingle, or the swap",

@@ -1,33 +1,49 @@
-//! The Sequencer tab's track chosen: its bar (its name, written by the
-//! keys; its instrument a step either way and the patches it plays in the
-//! theme heard through; whether it follows a transpose; Play it alone, and
-//! from the cursor; a track added; taken away; its scale and level), then
-//! on the grid its piano roll ([`sequencer::piano_roll`], the rest of the
-//! height) with the note under the cursor's panel (fixed or a range, held
-//! or as its patch holds it, its velocity); off the grid its settings as
-//! sliders and choices. An instrument's patch is the Synth tab's to edit.
+//! A track's row in the Sequencer tab ([`view`]): folded, its one line of
+//! steps; the track chosen unfolds it in its place (easing over
+//! [`motion::UNFOLD`], its felt stretched like clay, the rows below sliding
+//! down; the one unfolded before folding back at once). Unfolded, its head
+//! keeps its name, `M`, `S` and level, and right of them its controls take
+//! its steps' place (its instrument a step either way and the patches it
+//! plays in the theme heard through; its name written by the keys; Play it
+//! alone, and from the cursor); under its head, on the grid, its piano
+//! roll ([`sequencer::piano_roll`], its columns the other rows') and its
+//! foot (its scale and whether it follows a transpose, on a pitched track;
+//! the note under the cursor: fixed or a range, held or as its patch holds
+//! it, its velocity); off the grid its settings as sliders and choices. An
+//! instrument's patch is the Synth tab's to edit.
 
-use iced::widget::{column, container, row, text, Column, Row, Space};
-use iced::{Alignment, Element, Fill, Padding, Widget as _};
+use std::rc::Rc;
+
+use iced::animation::Easing;
+use iced::widget::{column, container, row, stack, text, Column, Row, Space};
+use iced::{Alignment, Animation, Element, Fill, Padding, Widget as _};
 
 use super::editor::{
-    add_track, grid, hint, keys_said, label, listen, play_from, widget_action, ROLL,
+    grid, hint, label, listen, play_from, row_id, widget_action, widget_view, ROLL,
 };
 use crate::core::keymap::Op;
 use crate::core::sequencer::grid::GridAction;
 use crate::core::sequencer::preview::Listen;
-use crate::gui::look::{self, size, space};
+use crate::gui::look::{self, height, motion, size, space};
 use crate::gui::pointer::Grab;
-use crate::gui::widgets::sequencer::{self, View};
+use crate::gui::widgets::sequencer::steps::{summary, ROW};
+use crate::gui::widgets::sequencer::{self, roll, LABEL, PAD};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::jingle::edit::{Edit, NoteOp, TrackOp};
-use crate::jingle::knobs::{Knob, LEVEL};
+use crate::jingle::knobs::{knobs, Knob};
 use crate::jingle::{Degree, Notes, Scale, Track};
 use crate::view::sequencer::SeqView;
 
-/// The note's panel under the roll: its chips' line.
-const NOTE_PANEL: f32 = crate::gui::look::height::SMALL_CONTROL;
+/// A line of the foot: a segmented control's height, the tallest on it.
+const LINE: f32 = height::CHIP + 6.0;
+/// The line saying what a track off the grid does, over its settings.
+const SUMMARY: f32 = 20.0;
+/// A setting's row, and between two.
+const SETTING: f32 = 26.0;
+const SETTING_GAP: f32 = 2.0;
+/// The room under what a row unfolded holds.
+const BOTTOM: f32 = space::S;
 
 /// The id of setting `k`'s slider.
 pub fn knob_id(k: usize) -> String {
@@ -39,103 +55,154 @@ pub const PLAY_TRACK: &str = "sequencer-play-track";
 /// The id of the chosen track's transposes switch.
 pub const TRANSPOSES: &str = "sequencer-transposes";
 
-/// The chosen track's bar: its name (written by the keys), its
+/// Track `track`'s row's height unfolded, whole: its head, then on the
+/// grid its roll and its foot, off it its settings.
+pub fn height(track: &Track) -> f32 {
+    let below = match track.grid() {
+        Some(n) => roll::height(n) + space::S + foot_height(n),
+        None => settings_height(knobs(track).len()),
+    };
+    ROW + below + BOTTOM
+}
+
+/// The foot's height under the roll of the track of notes `n`: its scale's
+/// line (a pitched track's) and its note's.
+fn foot_height(n: &Notes) -> f32 {
+    match n.drum {
+        Some(_) => LINE,
+        None => 2.0 * LINE + space::XS,
+    }
+}
+
+/// The settings' height for `n` of them, the line over them included.
+fn settings_height(n: usize) -> f32 {
+    let rows = n as f32 * (SETTING + SETTING_GAP) - if n > 0 { SETTING_GAP } else { 0.0 };
+    SUMMARY + space::S + rows
+}
+
+/// Track `t`'s row: unfolded while it is the one chosen, folded else,
+/// easing from one to the other as it changes (anew for another jingle).
+pub fn view<'a>(s: Rc<SeqView>, t: usize) -> Element<'a, Message> {
+    let open = f32::from(u8::from(s.track == Some(t)));
+    let jingle = s.jingle.name.clone();
+    iced::widget::transition(
+        open,
+        move || {
+            Animation::new(open)
+                .duration(motion::UNFOLD)
+                .easing(Easing::EaseInOutCubic)
+        },
+        move |unfolded: &Animation<f32>, at| unfolding(&s, t, unfolded.interpolate(at)),
+    )
+    .key(jingle)
+    .boxed()
+}
+
+/// Track `t`'s row `share` of the way unfolded (0 folded, 1 whole): its
+/// felt and roll stretched so far; the head's controls the chosen track's
+/// all the way, its foot or its settings once it is whole.
+fn unfolding<'a>(s: &SeqView, t: usize, share: f32) -> Element<'a, Message> {
+    let Some(track) = s.jingle.tracks().get(t) else {
+        return Space::new().boxed();
+    };
+    let share = share.clamp(0.0, 1.0);
+    let view = widget_view(s);
+    let lane = sequencer::lane(s.jingle.clone(), t, view, share > 0.0, widget_action);
+    if share == 0.0 {
+        return container(lane)
+            .id(row_id(t))
+            .width(Fill)
+            .height(ROW)
+            .boxed();
+    }
+    let chosen = s.track == Some(t);
+    let whole = chosen && share >= 1.0;
+    let head: Element<'a, Message> = match chosen {
+        true => row![Space::new().width(LABEL), controls(s, t, track)]
+            .padding(Padding {
+                right: PAD,
+                ..Padding::ZERO
+            })
+            .height(ROW)
+            .align_y(Alignment::Center)
+            .boxed(),
+        false => Space::new().height(ROW).boxed(),
+    };
+    let below: Element<'a, Message> = match track.grid() {
+        Some(n) => {
+            let roll = sequencer::piano_roll(s.jingle.clone(), t, view, widget_action);
+            let roll = container(roll).height(roll::height(n) * share);
+            let roll = if chosen { roll.id(ROLL) } else { roll };
+            match whole {
+                true => column![roll, foot(s, t, n)].spacing(space::S).boxed(),
+                false => roll.boxed(),
+            }
+        }
+        None if whole => settings(s, t, track),
+        None => Space::new().boxed(),
+    };
+    let tall = ROW + share * (height(track) - ROW);
+    container(stack![lane, column![head, below]].height(tall))
+        .id(row_id(t))
+        .width(Fill)
+        .height(tall)
+        .boxed()
+}
+
+/// The chosen track's controls, in its head right of its name: its
 /// instrument a step either way and the patches it plays in the theme
-/// heard through, whether it follows a transpose, Play it alone and from
-/// the cursor, a track added, taken away; under it its scale (on the
-/// grid) and its level (a track of notes').
-pub fn bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
+/// heard through; its name written by the keys (pressed: "Rename", or
+/// "Name it" while it has none); Play it alone and from the cursor.
+fn controls<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let edit = |op: TrackOp| grid(GridAction::Edit(Edit::track(t, op)));
+    let mut line: Row<Element<'a, Message>> =
+        Row::new().spacing(space::S).align_y(Alignment::Center);
+    let steps = matches!(track, Track::Notes(_) | Track::Trail(_) | Track::Climb(_));
+    let now = track.instrument().filter(|_| steps);
+    if let Some(now) = now {
+        line = line.push(instrument(s, now, edit));
+    }
+    let plays = now
+        .filter(|now| !s.plays.is_empty() && !(s.plays.len() == 1 && s.plays[0] == *now))
+        .map(|_| format!("plays {}", s.plays.join(" + ")))
+        .unwrap_or_default();
+    line = line.push(
+        label(plays)
+            .width(Fill)
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+            .boxed(),
+    );
     let named: Element<'a, Message> = match &s.naming {
         Some(draft) => text(format!("{draft}▏"))
             .size(size::BODY)
             .color(look::accent())
             .boxed(),
-        None => {
-            // Unnamed: a faint invitation, not a value said missing.
-            let (said, faint) = match track.name() {
-                Some(name) => (name.to_owned(), 1.0),
-                None => ("Name this track".to_owned(), 0.55),
-            };
-            Element::from(
-                widgets::ghost(said)
-                    .small()
-                    .opacity(faint)
-                    .id("sequencer-name")
-                    .on_press(grid(GridAction::Name)),
-            )
-        }
+        None => Element::from(
+            widgets::ghost(if track.name().is_some() {
+                "Rename"
+            } else {
+                "Name it"
+            })
+            .small()
+            .id("sequencer-name")
+            .on_press(grid(GridAction::Name)),
+        ),
     };
-    let mut first: Row<Element<'a, Message>> =
-        row![named].spacing(space::S).align_y(Alignment::Center);
-    let steps = matches!(track, Track::Notes(_) | Track::Trail(_) | Track::Climb(_));
-    if let Some(now) = track.instrument().filter(|_| steps) {
-        first = first.push(instrument(s, now, edit));
-    }
-    // A pitched track's: a drum has no degrees to move.
-    if let Some(n) = track_notes(track).filter(|n| n.drum.is_none()) {
-        first = first.push(Element::from(
-            widgets::chip("follows transpose")
-                .small()
-                .lit(n.transposes.then_some(look::accent()))
-                .id(TRANSPOSES)
-                .on_press(edit(TrackOp::Transposes(!n.transposes))),
-        ));
-    }
     let alone = widgets::secondary("Alone")
         .leading(Icon::Play)
         .small()
         .key(hint(Op::SeqPlayTrack))
         .id(PLAY_TRACK)
         .on_press(listen(Listen::Track(Some(t))));
-    first = first
-        .push(Space::new().width(Fill).boxed())
+    line.push(named)
         .push(Element::from(alone))
         .push(play_from())
-        .push(add_track())
-        .push(Element::from(
-            widgets::ghost("Take away")
-                .small()
-                .id("sequencer-remove")
-                .on_press(edit(TrackOp::Remove)),
-        ));
-    let mut second: Row<Element<'a, Message>> =
-        Row::new().spacing(space::S).align_y(Alignment::Center);
-    if let Some(n) = track.grid().filter(|n| n.drum.is_none()) {
-        let scales = [
-            (Scale::Diatonic, "diatonic"),
-            (Scale::Pentatonic, "pentatonic"),
-            (Scale::Chord, "chord"),
-        ]
-        .map(|(scale, name)| {
-            widgets::segment(name)
-                .selected(n.scale == scale)
-                .on_press(edit(TrackOp::Scale(scale)))
-        });
-        second = second.push(widgets::segmented(scales));
-    }
-    if let Some(level) = s.knobs.get(LEVEL).filter(|_| track.grid().is_some()) {
-        second = second.push(
-            container(knob_row(LEVEL, level, s.dragging))
-                .width(Fill)
-                .boxed(),
-        );
-    }
-    column![first, second].spacing(space::XS).boxed()
-}
-
-/// The track of notes `track` is, if it is one (on the grid or timed by
-/// seconds).
-fn track_notes(track: &Track) -> Option<&Notes> {
-    match track {
-        Track::Notes(n) => Some(n),
-        _ => None,
-    }
+        .boxed()
 }
 
 /// The track's instrument `now` a step either way among the library's
-/// (one not among them, a file's own, steps to the first or the last),
-/// and the patches it plays in the theme heard through.
+/// (one not among them, a file's own, steps to the first or the last).
 fn instrument<'a>(
     s: &SeqView,
     now: &str,
@@ -161,52 +228,64 @@ fn instrument<'a>(
         }
         Element::from(b)
     };
-    let mut line = row![
+    row![
         step("‹", "sequencer-instrument-back", -1),
         text(now.to_owned()).size(size::BODY).color(look::ink()),
         step("›", "sequencer-instrument-on", 1),
     ]
     .spacing(space::S)
-    .align_y(Alignment::Center);
-    let plays_itself = s.plays.len() == 1 && s.plays[0] == now;
-    if !s.plays.is_empty() && !plays_itself {
-        line = line.push(label(format!("plays {}", s.plays.join(" + "))).boxed());
-    }
-    line.boxed()
+    .align_y(Alignment::Center)
+    .boxed()
 }
 
-/// The chosen track: on the grid its roll (the rest of the height), the
-/// note's panel and the keys said; off it its settings.
-pub fn body<'a>(s: &SeqView, view: View, t: usize, track: &Track) -> Element<'a, Message> {
-    match track.grid() {
-        Some(_) => column![
-            container(sequencer::piano_roll(
-                s.jingle.clone(),
-                t,
-                view,
-                widget_action
-            ))
-            .id(ROLL)
-            .height(Fill),
-            // One height, a note shown or not: the roll above never jumps.
-            container(note_panel(s, t, track))
-                .height(NOTE_PANEL)
-                .align_y(Alignment::Center)
-                .clip(true),
-            keys_said(s),
+/// The roll's foot for the chosen track `t` (its notes `n`): on a pitched
+/// track its scale and whether it follows a transpose; the note under the
+/// cursor. Each line one height, a note shown or not: nothing jumps.
+fn foot<'a>(s: &SeqView, t: usize, n: &Notes) -> Element<'a, Message> {
+    let edit = |op: TrackOp| grid(GridAction::Edit(Edit::track(t, op)));
+    let mut lines = Column::<Element<'a, Message>>::new().spacing(space::XS);
+    if n.drum.is_none() {
+        let scales = [
+            (Scale::Diatonic, "diatonic"),
+            (Scale::Pentatonic, "pentatonic"),
+            (Scale::Chord, "chord"),
         ]
-        .spacing(space::S)
-        .height(Fill)
-        .boxed(),
-        None => settings(s, t, track),
+        .map(|(scale, name)| {
+            widgets::segment(name)
+                .selected(n.scale == scale)
+                .on_press(edit(TrackOp::Scale(scale)))
+        });
+        let follows = widgets::chip("follows transpose")
+            .small()
+            .lit(n.transposes.then_some(look::accent()))
+            .id(TRANSPOSES)
+            .on_press(edit(TrackOp::Transposes(!n.transposes)));
+        lines = lines.push(
+            row![widgets::segmented(scales), Element::from(follows)]
+                .spacing(space::M)
+                .height(LINE)
+                .align_y(Alignment::Center)
+                .boxed(),
+        );
     }
+    lines = lines.push(
+        container(note_panel(s, t, n))
+            .height(LINE)
+            .align_y(Alignment::Center)
+            .clip(true)
+            .boxed(),
+    );
+    container(lines)
+        .padding(Padding::from([0.0, space::M]))
+        .boxed()
 }
 
-/// The note under the cursor in the roll: fixed or a range (its lowest
-/// and highest a step either way, within its scale's rows), held or as its
-/// patch holds it, its velocity a step either way.
-fn note_panel<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
-    let Some((k, n)) = s.note else {
+/// The note under the cursor in the roll of track `t` (its notes `n`):
+/// fixed or a range (its lowest and highest a step either way, within its
+/// scale's rows), held or as its patch holds it, its velocity a step
+/// either way.
+fn note_panel<'a>(s: &SeqView, t: usize, n: &Notes) -> Element<'a, Message> {
+    let Some((k, note)) = s.note else {
         return text("A note under the cursor shows here: its pitch, how long, how hard")
             .size(size::CAPTION)
             .color(look::faint_ink())
@@ -215,8 +294,8 @@ fn note_panel<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> 
     let edit = |op: NoteOp| grid(GridAction::Edit(Edit::note(t, k, op)));
     let mut bar: Row<Element<'a, Message>> =
         Row::new().spacing(space::S).align_y(Alignment::Center);
-    if let (Some(d), Some(rows)) = (n.degree, track.grid()) {
-        let top = rows.scale.top();
+    if let Some(d) = note.degree {
+        let top = n.scale.top();
         let (low, high) = d.span();
         let range = matches!(d, Degree::Between(_));
         let to = |degree: Degree| edit(NoteOp::Degree(degree));
@@ -240,7 +319,7 @@ fn note_panel<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> 
                 }));
         }
     }
-    let held = Notes::held(&n);
+    let held = Notes::held(&note);
     bar = bar.push(Element::from(
         widgets::chip(match held {
             Some(l) => format!("held {l}"),
@@ -255,16 +334,16 @@ fn note_panel<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> 
     let vel = |v: f64| edit(NoteOp::Vel((v * 20.0).round() / 20.0));
     bar = bar
         .push(Element::from(
-            widgets::ghost("−").small().on_press(vel(n.vel - 0.05)),
+            widgets::ghost("−").small().on_press(vel(note.vel - 0.05)),
         ))
         .push(
-            text(format!("{:.2}", n.vel))
+            text(format!("{:.2}", note.vel))
                 .size(size::LABEL)
                 .font(look::font::numbers())
                 .boxed(),
         )
         .push(Element::from(
-            widgets::ghost("+").small().on_press(vel(n.vel + 0.05)),
+            widgets::ghost("+").small().on_press(vel(note.vel + 0.05)),
         ));
     container(bar.wrap()).boxed()
 }
@@ -288,11 +367,11 @@ fn degree_stepper<'a>(
     .boxed()
 }
 
-/// A track off the grid: what it does, and its settings (a slider each,
-/// or its choices).
+/// The chosen track `t` off the grid: what it does, and its settings (a
+/// slider each, or its choices).
 fn settings<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let rows = s.knobs.iter().enumerate().fold(
-        Column::<Element<'a, Message>>::new().spacing(2.0),
+        Column::<Element<'a, Message>>::new().spacing(SETTING_GAP),
         |c, (k, knob)| {
             let row = match knob.choices() {
                 [] => knob_row(k, knob, s.dragging),
@@ -301,21 +380,16 @@ fn settings<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
             c.push(row)
         },
     );
-    let card = widgets::card(rows)
-        .padding(Padding::from([space::S, space::M]))
-        .width(Fill);
-    column![
-        text(sequencer::steps::summary(track))
-            .size(size::BODY)
-            .color(look::dim_ink()),
-        text("Its settings (not a grid of notes)")
-            .size(size::CAPTION)
-            .color(look::faint_ink()),
-        card,
-    ]
-    .spacing(space::S)
-    .width(Fill)
-    .boxed()
+    let said = text(summary(track))
+        .size(size::BODY)
+        .color(look::dim_ink())
+        .height(SUMMARY)
+        .wrapping(text::Wrapping::None)
+        .ellipsis(text::Ellipsis::End);
+    container(column![said, rows].spacing(space::S))
+        .padding(Padding::from([0.0, space::M]))
+        .width(Fill)
+        .boxed()
 }
 
 /// A setting's name before its control.
@@ -327,7 +401,7 @@ fn named<'a>(knob: &Knob, control: Element<'a, Message>) -> Element<'a, Message>
         .width(96.0);
     row![name, container(control).width(Fill)]
         .spacing(space::S)
-        .height(26.0)
+        .height(SETTING)
         .align_y(Alignment::Center)
         .boxed()
 }

@@ -264,13 +264,10 @@ fn the_keys_move_and_delete_the_note_there() {
         tick: 0,
         row,
     };
-    let on = On::Roll;
-    let press = |focus| GridAction::Press {
-        focus,
-        on,
-        edit: None,
-    };
+    let press = |focus| GridAction::Press { focus, edit: None };
+    grid(&mut state, GridAction::Track(Some(t)));
     grid(&mut state, press(focus));
+    assert_eq!(state.sequencer.on(), On::Roll);
     assert_eq!(steps(&state), [0, res], "a press only chooses it");
     op(&mut state, Op::Seq(Press::Later));
     assert_eq!(steps(&state), [0, res], "onto the next: refused");
@@ -283,6 +280,44 @@ fn the_keys_move_and_delete_the_note_there() {
     op(&mut state, Op::Seq(Press::Later));
     assert_eq!(steps(&state), [2 * res]);
     assert_eq!(state.sequencer.cursor.tick, 2 * res);
+}
+
+/// One track unfolded at a time: one chosen unfolds (the cursor in its
+/// roll), another chosen in its place; a press on another row's step
+/// unfolds nothing (the cursor on that row); `r` unfolds the cursor's
+/// track or folds it; `esc` folds the track unfolded, then gives the keys
+/// back.
+#[test]
+fn a_track_unfolds_and_folds_by_its_name_and_the_keys() {
+    let mut state = on("stinger-x32");
+    let tab = |s: &State| (s.sequencer.track, s.sequencer.on());
+    grid(&mut state, GridAction::Track(Some(2)));
+    assert_eq!(tab(&state), (Some(2), On::Roll));
+    grid(&mut state, GridAction::Track(Some(5)));
+    assert_eq!(tab(&state), (Some(5), On::Roll));
+    let at = Focus {
+        track: 0,
+        tick: 0,
+        row: Row::Degree(1),
+    };
+    grid(
+        &mut state,
+        GridAction::Press {
+            focus: at,
+            edit: None,
+        },
+    );
+    assert_eq!(tab(&state), (Some(5), On::Steps));
+    op(&mut state, Op::SeqSwitch);
+    assert_eq!(tab(&state), (Some(0), On::Roll));
+    assert_eq!(state.sequencer.cursor, at, "the cursor stays");
+    op(&mut state, Op::SeqSwitch);
+    assert_eq!(tab(&state), (None, On::Steps));
+    op(&mut state, Op::SeqSwitch);
+    op(&mut state, Op::Back);
+    assert_eq!((state.sequencer.track, state.sequencer.keys), (None, true));
+    op(&mut state, Op::Back);
+    assert!(!state.sequencer.keys);
 }
 
 /// The track chosen taken away: none chosen; one before it taken away:
@@ -385,7 +420,6 @@ fn the_previews_play_what_is_asked_with_the_tracks_heard() {
         &mut state,
         GridAction::Press {
             focus: at,
-            on: On::Steps,
             edit: None,
         },
     );
@@ -419,11 +453,7 @@ fn a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch() {
         tick,
         row: Row::Degree(degree),
     };
-    let press = |focus, edit| GridAction::Press {
-        focus,
-        on: On::Roll,
-        edit,
-    };
+    let press = |focus, edit| GridAction::Press { focus, edit };
     // Pressed: its own pitch (no song: in the stand-in key, C major, the
     // pip's tonic over its register's C5).
     let fx = grid(&mut state, press(at(0, 1), None));

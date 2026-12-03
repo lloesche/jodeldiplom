@@ -6,16 +6,18 @@
 //! jingles' library down the left ([`list`]: the search over the list, a
 //! click loads a jingle, its ▶ plays it), and the jingle in its sequencer
 //! beside it ([`editor`]: what is heard and how across its top, its
-//! tracks' overview, the track chosen's bar and roll or settings:
-//! [`track`]). A setting's slider holds the pointer
+//! tracks a row each, the track chosen unfolded in its place into its
+//! roll or settings: [`track`]). A setting's slider holds the pointer
 //! ([`Grab::SeqKnob`](crate::gui::pointer::Grab::SeqKnob)).
 
 pub mod editor;
 pub mod list;
 pub mod track;
 
-pub use editor::{CHOSEN, OVERVIEW, PLAY, PLAY_FROM, ROLL, TRACKS};
+pub use editor::{row_id, PLAY, PLAY_FROM, ROLL, TRACKS};
 pub use list::{id as jingle_id, play_id, LIST, SEARCH};
+
+use std::rc::Rc;
 
 use iced::widget::{column, container, opaque, row, stack, text};
 use iced::{Element, Fill, Size, Widget as _};
@@ -61,11 +63,18 @@ fn press(p: Press) -> Message {
     })
 }
 
-/// What keeps what the keys are on in view: the track chosen's row in
-/// the overview, else the jingle selected in the list.
+/// What keeps what the keys are on in view: the cursor's track's row
+/// while the grid has the keys or a track is unfolded (laid out as it is
+/// once unfolded: [`editor::place`]), else the jingle selected in the
+/// list.
 pub fn reveal(state: &State) -> Reveal {
-    if state.sequencer.track.is_some() {
-        return Reveal::new(TRACKS, CHOSEN);
+    let tab = &state.sequencer;
+    let grid = (tab.keys || tab.track.is_some())
+        .then(|| sequencer::jingle(state))
+        .flatten();
+    if let Some(m) = grid {
+        let (top, height) = editor::place(m, tab.track, tab.cursor.track);
+        return Reveal::place(TRACKS, top, height);
     }
     let name = sequencer::name(state).unwrap_or("");
     Reveal::new(LIST, list::id(name))
@@ -74,7 +83,8 @@ pub fn reveal(state: &State) -> Reveal {
 /// The tab in a pane of `size`: its panel, and on it the header, the
 /// jingles and the sequencer.
 pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
-    let m = SequencerView::of(state);
+    let mut m = SequencerView::of(state);
+    let seq = m.seq.take();
     let bar = Bar {
         id: ID,
         can: m.can,
@@ -84,8 +94,8 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
         op: JingleLibrary::op,
         press,
     };
-    let main: Element<'a, Message> = match &m.seq {
-        Some(s) => editor::view(s),
+    let main: Element<'a, Message> = match seq {
+        Some(s) => editor::view(Rc::new(s)),
         None => container(
             text("No jingle selected")
                 .size(size::BODY)

@@ -6,9 +6,10 @@
 //! searched by name after `/`; across the top the header's actions on the
 //! jingle selected (New, Save, Save as, As built, Undo edits, Rename,
 //! Delete: [`library`], the flow [`crate::core::header`]'s, as the Synth
-//! tab's); in the middle its tracks over its grid, a track chosen opening
-//! its piano roll (a track of notes on the grid) or its settings
-//! ([`grid`]). Every edit is a draft of the jingle
+//! tab's); in the middle its tracks over its grid, a row each, the track
+//! chosen unfolding into its piano roll (a track of notes on the grid) or
+//! its settings, one at a time ([`grid`]). Every edit is a draft of the
+//! jingle
 //! ([`crate::core::book::JingleBook`]), checked as its file is
 //! ([`crate::jingle::Jingle::applied`]): one refused changes nothing and
 //! says why.
@@ -20,11 +21,12 @@
 //! tab's, never saved.
 //!
 //! The keys are the grid's while it has them ([`SequencerTab::keys`]:
-//! `enter` on the list, or a press on the grid; `esc` gives them back):
-//! the arrows move its cursor, `enter` adds or takes a note there, shift
-//! with `↑` `↓` moves the note a degree, `+` `-` (and shift with `←` `→`)
-//! make it a step longer or shorter, `r` moves them between the overview
-//! and the roll. Else the list's: `↑` `↓` (`pgup` `pgdn`, `home` `end`)
+//! `enter` on the list, or a press on the grid; `esc` folds the track
+//! unfolded, then gives them back): the arrows move its cursor (in the
+//! roll from row to row, off its top or bottom row to the next track),
+//! `enter` adds or takes a note there, shift with `↑` `↓` moves the note a
+//! degree, `+` `-` (and shift with `←` `→`) make it a step longer or
+//! shorter, `r` unfolds the cursor's track or folds it. Else the list's: `↑` `↓` (`pgup` `pgdn`, `home` `end`)
 //! the jingles, `enter` the grid's keys, `/` the search. The tab's own
 //! keys hold in both: `h` plays the jingle, `H` the track chosen alone,
 //! `m` `s` mute and solo it, `[` `]` the transpose, the header's letters.
@@ -50,12 +52,12 @@ pub(crate) use library::JingleLibrary;
 pub struct SequencerTab {
     /// The jingle selected, by its name (none: the first listed).
     pub jingle: Option<String>,
-    /// The track chosen: its roll (or its settings) open.
+    /// The track chosen: its row unfolded into its roll (or its
+    /// settings).
     pub track: Option<usize>,
-    /// The grid's keys' cursor.
+    /// The grid's keys' cursor: in the roll on the track unfolded, on a
+    /// track's row else ([`SequencerTab::on`]).
     pub cursor: Focus,
-    /// The widget it is on.
-    pub on: On,
     /// Whether the keys are the grid's.
     pub keys: bool,
     /// The setting whose slider the pointer holds.
@@ -84,13 +86,24 @@ impl Default for SequencerTab {
                 tick: 0,
                 row: Row::Degree(1),
             },
-            on: On::Steps,
             keys: false,
             dragging: None,
             naming: None,
             search: None,
             header: Header::default(),
             hearing: preview::Hearing::default(),
+        }
+    }
+}
+
+impl SequencerTab {
+    /// Where the cursor is: in the roll on the track unfolded, on a
+    /// track's row on any other.
+    pub fn on(&self) -> On {
+        if self.track == Some(self.cursor.track) {
+            On::Roll
+        } else {
+            On::Steps
         }
     }
 }

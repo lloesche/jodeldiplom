@@ -1734,14 +1734,19 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_jingle_renamed_in_the_library_sounds_as_it_did` (`jingle::rename`)
 - **S2.** The jingle selected is shown as its tracks over its grid (a
   track of notes as steps, as fine as its notes need; the other kinds as
-  words), each row with its `M` and `S`; a press on an empty step adds a
-  note at the track's pitch, on a note chooses it, a track's name chooses
-  the track: its bar (its name written by the keys, "Name this track" while
-  it has none; its instrument a step either way; "follows transpose" on a
-  pitched track; Alone; From cursor; a track added or taken away; its
-  scale and level) and its piano roll (a note's body dragged moves it,
-  its end makes it longer or shorter; a press that does not move changes
-  nothing), or off the grid its settings as sliders. Every edit is a
+  words), a row each, every row's steps on the same columns, each row
+  with its `M` and `S`; a press on an empty step adds a note at the
+  track's pitch, on a note chooses it (neither unfolds anything), a
+  track's name chooses the track: its row unfolds in its place, eased, the
+  one unfolded before folding (one at a time; its name again folds it),
+  kept in view as it will stand unfolded: its head its name, `M`, `S`,
+  level and its controls (its instrument a step either way; Rename, the
+  keys writing its name; Alone; From cursor), under it its piano roll on
+  the rows' columns (a note's body dragged moves it, its end makes it
+  longer or shorter; a press that does not move changes nothing), its
+  scale and "follows transpose" on a pitched track, the note's panel; off
+  the grid its settings as sliders. A track added and the one chosen
+  taken away are the head's. Every edit is a
   draft of the jingle, checked as its file is (one refused changes
   nothing and says why); the game plays a jingle as kept or as built.
   - `the_sequencer_edits_plays_and_saves_a_jingle`
@@ -1752,6 +1757,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `edits_keep_notes_apart` (`jingle::edit`)
   - `a_note_moves_to_a_step_and_a_row` (`jingle::edit`)
   - `the_grid_spans_every_note_as_finely_as_they_need` (`jingle::cursor`)
+  - `a_row_lays_notes_and_says_what_is_pressed` (`gui::widgets::sequencer`)
   - `the_roll_lays_notes_on_their_rows_and_says_what_is_pressed` (`gui::widgets::sequencer`)
   - `a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot` (`gui::widgets::sequencer`)
   - `a_note_s_body_drags_it_over_steps_and_rows` (`gui::widgets::sequencer`)
@@ -1773,14 +1779,17 @@ really found, as its workers tell it: never a progress they did not tell.
 - **S4.** The keys are the grid's while it has them (`enter` on the
   list, or a press on the grid; its cursor a note's glow, or on an empty
   cell a patch sunk into the felt and sewn round in the accent, shown
-  only while it has them): `←` `→` a step, `↑` `↓` a track
-  (the roll: a row), `enter` a note added or taken away, shift with `↑`
-  `↓` the note a degree, `+` `-` (shift with `→` `←`) a step longer or
-  shorter, alt with `←` `→` a step earlier or later, `del` the note
-  taken away, `r` the roll or the overview, `p` play from the cursor,
-  `esc` gives them back. A track's name is written by the keys after its
-  name is pressed (`enter` keeps it, `esc` leaves it; the tab left, it is
-  let go of).
+  only while it has them; in the roll on the track unfolded, on a row
+  else): `←` `→` a step, `↑` `↓` a track (the roll: a row, off its top or
+  bottom row the track above or below), `enter` a note added or taken
+  away, shift with `↑` `↓` the note a degree, `+` `-` (shift with `→`
+  `←`) a step longer or shorter, alt with `←` `→` a step earlier or
+  later, `del` the note taken away, `r` the cursor's track unfolded or
+  folded, `p` play from the cursor, `esc` folds the track unfolded, then
+  gives them back. A track's name is written by the keys after its
+  Rename is pressed (`enter` keeps it, `esc` leaves it; the tab left, it
+  is let go of).
+  - `a_track_unfolds_and_folds_by_its_name_and_the_keys` (`core::sequencer`)
   - `a_name_lands_on_the_track_it_was_begun_on` (`core::sequencer`)
   - `a_name_written_goes_with_the_tab` (`core::sequencer`)
   - `the_keys_move_and_delete_the_note_there` (`core::sequencer`)

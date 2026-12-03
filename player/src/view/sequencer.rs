@@ -75,11 +75,12 @@ pub struct SeqView {
     pub jingle: Rc<Jingle>,
     /// Its grid.
     pub span: Span,
-    /// The track chosen.
+    /// The track chosen: its row unfolded.
     pub track: Option<usize>,
     /// The keys' cursor.
     pub cursor: Focus,
-    /// The widget the cursor is on.
+    /// Where the cursor is: in the roll of the track unfolded, or on a
+    /// track's row.
     pub on: On,
     /// Whether the keys are the grid's.
     pub keys: bool,
@@ -184,7 +185,7 @@ impl SeqView {
             span,
             track: tab.track,
             cursor: tab.cursor,
-            on: tab.on,
+            on: tab.on(),
             keys: tab.keys,
             key,
             stand_in,
