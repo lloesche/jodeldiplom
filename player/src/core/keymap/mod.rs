@@ -179,7 +179,7 @@ pub enum Context {
     /// The settings screen.
     Settings,
     /// A list to choose one from: the settings' device list and theme list,
-    /// the Synth tab's theme list.
+    /// the Synth tab's theme list, the Themes tab's sound list.
     ChoiceList,
     /// The folder list the data folder is chosen in.
     FolderList,
@@ -206,8 +206,10 @@ pub enum Context {
     LyricsText,
     /// The Synth tab.
     Synth,
-    /// The Synth tab's sequencer, while it has the keys (before
-    /// [`Context::Synth`]).
+    /// The Themes tab.
+    Themes,
+    /// The Themes tab's sequencer, while it has the keys (before
+    /// [`Context::Themes`]).
     Sequencer,
     /// Writing the name of the sequencer's track chosen.
     SeqName,
@@ -242,9 +244,10 @@ impl Context {
             Context::LyricsEditor => "Lyrics editor (e on the Karaoke tab)",
             Context::LyricsText => "Lyrics editor, writing (after enter)",
             Context::Synth => "Synth tab",
-            Context::SeqName => "Synth tab, writing a track's name",
+            Context::Themes => "Themes tab",
+            Context::SeqName => "Themes tab, writing a track's name",
             Context::Sequencer => {
-                "Synth tab, the sequencer (after enter on the moments, or a click on it)"
+                "Themes tab, the sequencer (after enter on the moments, or a click on it)"
             }
             Context::Shader => "Shader tab",
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
@@ -343,11 +346,13 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Karaoke => anywhere(&[Context::Karaoke]),
             Side::Mixer => anywhere(&[Context::Desk]),
             Side::Synth if state.synth.themes.is_some() => anywhere(&[Context::ChoiceList]),
-            Side::Synth if crate::core::sequencer::naming(state) => vec![Context::SeqName],
-            Side::Synth if crate::core::sequencer::has_keys(state) => {
-                anywhere(&[Context::Sequencer, Context::Synth])
-            }
             Side::Synth => anywhere(&[Context::Synth]),
+            Side::Themes if state.themes_tab.picking.is_some() => anywhere(&[Context::ChoiceList]),
+            Side::Themes if crate::core::sequencer::naming(state) => vec![Context::SeqName],
+            Side::Themes if crate::core::sequencer::has_keys(state) => {
+                anywhere(&[Context::Sequencer, Context::Themes])
+            }
+            Side::Themes => anywhere(&[Context::Themes]),
             Side::Shader if crate::core::shader_tab::searching(state) => {
                 vec![Context::ShaderSearch]
             }

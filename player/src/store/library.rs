@@ -12,6 +12,7 @@ use crate::core::Action;
 use crate::sounds::{Library, Sound, SoundError, Sounds};
 use crate::store::dirs::Data;
 use crate::store::writer::Writer;
+use crate::themes::catalog::Catalog;
 use crate::themes::roles::RoleBank;
 use crate::themes::Themes;
 use crate::work::outbox::Outbox;
@@ -114,6 +115,9 @@ pub struct Reloaded {
     pub sounds: SoundBook,
     /// Each theme's atom's sound, and its layered roles.
     pub roles: RoleBank,
+    /// Every theme with its roles' sounds, and the library's list (the
+    /// Themes tab's).
+    pub catalog: Catalog,
 }
 
 impl Reloaded {
@@ -123,6 +127,7 @@ impl Reloaded {
         Reloaded {
             sounds: SoundBook::load(sounds),
             roles: crate::themes::roles::load(&themes, sounds),
+            catalog: Catalog::read(&themes, sounds),
         }
     }
 }

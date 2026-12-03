@@ -408,6 +408,8 @@ pub enum Action {
     Desk(crate::core::desk::DeskAction),
     /// The pointer and the window on the Synth tab.
     Synth(crate::core::synth_tab::SynthAction),
+    /// The pointer and the window on the Themes tab.
+    Themes(crate::core::themes_tab::ThemesAction),
     /// The pointer and the window on the Shader tab.
     Shader(crate::core::shader_tab::ShaderAction),
     /// The pointer moved (Karaoke mode shows its pointer, and its controls
@@ -641,12 +643,15 @@ pub enum Effect {
     Desk(crate::core::desk::DeskChange),
     /// Play what the Synth tab asks on the effects input.
     Bench(crate::core::synth_tab::Bench),
+    /// Play what the Themes tab asks (a role, a moment) on the effects
+    /// input.
+    Hear(crate::core::themes_tab::Hear),
     /// Do a change to the sound library or to a theme's sounds
     /// ([`crate::store::library::LibraryJob`]): a sound kept as edited on
     /// the Synth tab, set back as built, kept under a new name, renamed,
     /// deleted, or a theme's role mapped to a sound.
     Library(crate::store::library::LibraryJob),
-    /// Keep a moment as edited on the Synth tab's sequencer as its theme's
+    /// Keep a moment as edited on the Themes tab's sequencer as its theme's
     /// moment in the user's themes (`None`: delete the user's file, the one
     /// under it again).
     KeepMoment {

@@ -301,13 +301,16 @@ impl Gui {
 
     /// What keeps the row or the entry the keys are on in view, on a
     /// screen that scrolls them (the settings, the Synth tab's sounds, the
-    /// Shader tab's presets): run after each key.
+    /// Themes tab's roles and moments, the Shader tab's presets): run after
+    /// each key.
     pub fn in_view(&self) -> Option<super::widgets::Reveal> {
         let state = self.state()?;
         if state.screen == crate::core::Screen::Settings {
             Some(super::screens::settings::reveal(state))
         } else if state.keys_on(crate::core::Side::Synth) {
             Some(super::screens::synth::reveal(state))
+        } else if state.keys_on(crate::core::Side::Themes) {
+            Some(super::screens::themes::reveal(state))
         } else if state.keys_on(crate::core::Side::Shader) {
             Some(super::screens::shader::reveal(state))
         } else {
@@ -425,12 +428,12 @@ impl Gui {
         task
     }
 
-    /// The Synth tab's sequencer's track chosen, while it shows the
+    /// The Themes tab's sequencer's track chosen, while it shows the
     /// moments (none else).
     fn chosen_track(&self) -> Option<usize> {
         let state = self.state()?;
-        let shows = crate::core::sequencer::shown(state) && state.showing(crate::core::Side::Synth);
-        state.synth.seq.track.filter(|_| shows)
+        let shows = crate::core::sequencer::shown(state);
+        state.themes_tab.seq.track.filter(|_| shows)
     }
 
     /// Whether a text is being written in the lyrics editor.

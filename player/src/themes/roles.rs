@@ -338,6 +338,12 @@ impl RoleBank {
         Some(atoms)
     }
 
+    /// `theme`'s layered roles a sound plays there, each with the atoms
+    /// it strikes, by their names' order.
+    pub fn layered_roles(&self, theme: &Theme) -> &[(String, Vec<Atom>)] {
+        self.layered.get(theme.place()).map_or(&[], Vec::as_slice)
+    }
+
     /// `theme`'s `atom`'s patch as `book` has its sound (edited, kept or
     /// as built); the built-in theme's own where the book has no such
     /// sound (one gone since the bank was made).
@@ -397,26 +403,20 @@ pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
     maps.mappings(atom.name())[0].from == Mapped::Own(Source::BuiltIn)
 }
 
-/// The instruments a track can be played on in the built-in theme at
-/// `place` ([`Theme::place`]), as the sequencer offers them: its layered
-/// ones first (`Brass`: one instrument, its layers' patches each edited
-/// on its own), then every atom's.
-pub fn choices(place: usize) -> &'static [crate::moment::Instrument] {
-    static CHOICES: LazyLock<Vec<Vec<crate::moment::Instrument>>> = LazyLock::new(|| {
-        let themes = Themes::built_in();
-        (crate::theme::THEMES.iter())
-            .map(|t| {
-                let maps = Maps::of(&themes, t.name);
-                let layered = (layered_roles(&maps).into_iter()).filter_map(|name| {
-                    let atoms = layered(&themes, &Sounds::built_in(), t.name, &name)?;
-                    Some(crate::moment::Instrument { name, atoms })
-                });
-                let atoms = Atom::ALL.map(|a| crate::moment::Instrument::named(a.name()));
-                layered.chain(atoms).collect()
-            })
-            .collect()
-    });
-    &CHOICES[place.min(CHOICES.len() - 1)]
+/// The instruments a track can be played on in `theme` as `bank` has its
+/// roles (the user's mappings with the built-in ones), as the sequencer
+/// offers them: its layered ones first, by name (`Brass`: one
+/// instrument, its layers' patches each its own sound), then every
+/// atom's. A layered role the user maps is among them as the game plays
+/// it, so the instrument stepper steps from where a track is.
+pub fn choices(bank: &RoleBank, theme: &Theme) -> Vec<crate::moment::Instrument> {
+    let layered =
+        (bank.layered_roles(theme).iter()).map(|(name, atoms)| crate::moment::Instrument {
+            name: name.clone(),
+            atoms: atoms.clone(),
+        });
+    let atoms = Atom::ALL.map(|a| crate::moment::Instrument::named(a.name()));
+    layered.chain(atoms).collect()
 }
 
 /// The user's mappings of `theme` in the user's themes' folder `user`, as

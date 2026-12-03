@@ -310,6 +310,11 @@ const TICKS: u32 = 16;
 /// (it is let go of with the key).
 const KEY_HOLD: f64 = 10.0;
 
+/// The note a role is struck on when it is heard alone (A4), and how long
+/// it is held, seconds (a patch that holds no note lets it go at once).
+const STRIKE_NOTE: f32 = 69.0;
+const STRIKE_HOLD: f64 = 0.4;
+
 /// How a key of the keyboard is held: by the pointer, or a computer key
 /// at its place on the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -419,6 +424,19 @@ impl Bench {
         c.set_theme(theme);
         let n = Note::new(at, atom, note).vel(0.85).hold(hold);
         c.score(out).play(n.tag(held.tag()));
+    }
+
+    /// `atoms` struck together from `at` on their patches in `theme`, a
+    /// short note each at [`STRIKE_NOTE`] (a role heard on the Themes tab:
+    /// a layered role's layers together).
+    pub fn strike(&mut self, out: &mut impl Commands, (at, theme): (u64, &Theme), atoms: &[Atom]) {
+        let hold = (STRIKE_HOLD * f64::from(self.rate())) as u64;
+        let c = &mut self.conductor;
+        c.set_theme(theme);
+        for &atom in atoms {
+            c.score(out)
+                .play(Note::new(at, atom, STRIKE_NOTE).vel(0.85).hold(hold));
+        }
     }
 
     /// `held`'s note let go of on `at`, alone (whatever patch and theme it

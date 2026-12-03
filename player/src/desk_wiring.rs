@@ -296,6 +296,12 @@ impl Engine {
         self.sfx.bench(state, desk, ask);
     }
 
+    /// What the Themes tab asks played now, on the effects input.
+    pub(crate) fn hear(&mut self, state: &State, ask: crate::core::themes_tab::Hear) {
+        let desk = sfx_desk(&self.effects, &self.heads, &self.mixer);
+        self.sfx.hear(state, desk, ask);
+    }
+
     /// The Mixer tab's look for a frame: the desk and the meters since the
     /// last look (the one place they are taken), each fader strip found by
     /// its id.

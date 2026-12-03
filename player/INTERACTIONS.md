@@ -1696,18 +1696,55 @@ really found, as its workers tell it: never a progress they did not tell.
   - `rendering_allocates_nothing` (synth)
   - `playing_live_allocates_nothing_on_the_mixer_thread` (output)
 
-- **Y7.** The Synth tab lists the game's sounds or its moments (a switch
-  over the left column). With the moments listed, the selected moment's
-  sequencer is in the middle: its tracks as rows (a track of notes on
+## Themes
+
+- **H1.** The Themes tab is the seventh tab, after the Synth tab (`tab`
+  goes round to it): where a theme's sounds and its moments come
+  together (the Synth tab is a synth alone). On the left the themes,
+  built in and the user's (each its title, its name and base; the one
+  selected the theme in force until one is chosen, a theme gone the one
+  in force again); across the top a switch between its Sounds and its
+  Moments and the theme's title, base and what it is. Its keys: `↑` `↓`
+  the roles (the moments), `[` `]` the theme before or after, `m` the
+  other section, `enter` the role's sound list (the sequencer's keys),
+  `P` hears the role (plays the moment), `del` sets the role back.
+  - `the_themes_tab_opens_and_selects_a_theme`
+  - `the_theme_in_force_is_selected_until_one_is_chosen` (`core::themes_tab`)
+  - `the_built_in_catalog_lists_every_theme_and_its_roles` (`themes::catalog`)
+- **H2.** The Sounds section lists every role of the theme (the atoms',
+  then the layered ones'): its name, the sound it plays on a clay chip
+  that opens the sound library's list of its kind (a patch for an atom, a
+  layered sound for a layered role; floating over the section, the sound
+  it plays lit, the keys its own while open: `↑` `↓`, `enter` chooses,
+  `esc` closes; it closes as the tab is left), ▶ to hear it as the game
+  plays it in that theme (an atom alone, a layered role's layers
+  together; a theme the game does not play says so), and where the
+  mapping comes from in faint words (own, own and yours, inherited from
+  a base, default), a broken one's fallback in the accent's. A sound
+  chosen is written as the theme's mapping in the user's theme by the
+  library's store and read again; Set back (the user's mapping alone)
+  takes it away, the one beneath standing again. While the library is not
+  written this session both are refused up front and said.
+  - `a_role_s_sound_is_chosen_and_set_back_through_the_window`
+  - `a_mapping_is_refused_while_the_library_is_not_written`
+  - `a_role_s_sound_is_chosen_from_its_list_and_set_back` (`core::themes_tab`)
+  - `a_role_is_heard_as_the_game_plays_it` (`core::themes_tab`)
+  - `the_sound_list_takes_the_keys_and_goes_with_the_tab` (`core::themes_tab`)
+  - `a_user_s_mappings_stand_over_the_ones_beneath` (`themes::roles`)
+- **H3.** The Moments section lists the selected theme's moments (the
+  themes the game plays; another theme says it has none here yet) under
+  the themes, the selected moment's sequencer beside them: its tracks as rows (a track of notes on
   the grid as steps, in steps as fine as its notes need; the other kinds,
   and notes timed by seconds, as a row of words), each with its tiers
   (none first) and its level (set on its step); a press on an empty step
   adds a note at the track's pitch, on a step with a note chooses it
   (never taking it away), a track chosen opens its piano roll (its scale's
   rows in the song's key, a drum one row; a range over its rows, two notes
-  on one pitch at tiers apart each half its row) beside its instrument's
-  patch (a layered one's layers each edited alone: an edit changes every
-  moment on it), or (off the grid) its settings as sliders and choices.
+  on one pitch at tiers apart each half its row), its bar saying the
+  sounds its instrument plays in the theme (its patch is the Synth tab's
+  to edit), the instruments offered the theme's layered roles as the bank
+  has them (a user's own among them) then every atom; or (off the grid)
+  its settings as sliders and choices.
   In the roll a press on an empty cell adds a note, on a note chooses it
   (the cursor there, its panel under the roll, which keeps one height
   with a note shown or not); a note's body dragged moves it over the
@@ -1716,14 +1753,14 @@ really found, as its workers tell it: never a progress they did not tell.
   a one-shot again; both on the grid's finest steps. A press that does
   not move (a few points) changes nothing. A chosen note's glow and the
   cursor's ring keep inside the grid.
-  Every edit is a draft of the moment in the theme compared, checked as
+  Every edit is a draft of the moment in the theme selected, checked as
   its file is (one refused changes nothing and says why). As built on a moment the user's theme has alone drops its draft alone.
   While edited, Undo edits drops the draft alone (back to what was kept,
   or as built); As built and Keep are clay buttons, faded with nothing to
-  do (the patch editor's As built too).
+  do.
   Play hears the
-  draft as the game plays it (its landing rule, the key and tempo shown,
-  the tier chosen); Keep writes it as the theme's moment in the user's
+  draft as the game plays it (its landing rule, the song's key and tempo,
+  else no key and 120, the tier chosen); Keep writes it as the theme's moment in the user's
   themes (whole or not at all) and the game's conductor plays it from
   then on (at the start too); As built deletes the user's file.
   - `the_sequencer_edits_plays_and_keeps_a_moment`
@@ -1743,8 +1780,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_note_moves_to_a_step_and_a_row` (`moment::edit`)
   - `edits_are_undone_back_to_what_was_kept` (`core::moment_book`)
   - `choosing_a_track_by_pointer_keeps_its_row_in_view`
-  - `every_engine_shows_whole_and_is_pressed`
-- **Y8.** The keys are the sequencer's while it has them (`enter` on the
+  - `the_instruments_offered_are_the_bank_s_layered_roles_and_the_atoms` (`themes::roles`)
+- **H4.** The keys are the sequencer's while it has them (`enter` on the
   moments, or a press on its grid; its cursor ringed in the accent's
   thread, a faint ring while it has them not, the keys said under its
   tracks): `←` `→` a step, `↑` `↓` a track (the roll: a row), `enter` a
@@ -1752,10 +1789,9 @@ really found, as its workers tell it: never a progress they did not tell.
   `+` `-` (shift with `→` `←`) a step longer or shorter, alt with `←`
   `→` the note a step earlier or later (the cursor with it; refused, both
   stay), `delete` or `backspace` the note there taken away (the overview:
-  every note at the step, as `enter` takes them; a press never takes one), `r` the roll or the overview, `esc` gives them back. The keyboard's letters
-  still play, `P` plays the moment. Otherwise the tab's own keys are in
-  force: `↑` `↓` the moments (`pgup` `pgdn` five at a time, `home` `end`),
-  `-` `+` the tempo, `0` the song's tempo again. A track's name is written by the keys
+  every note at the step, as `enter` takes them; a press never takes one), `r` the roll or the overview, `esc` gives them back; `P` plays the
+  moment. Otherwise the tab's own keys are in force: `↑` `↓` the moments
+  (`pgup` `pgdn` five at a time, `home` `end`), `P` Play. A track's name is written by the keys
   after its name is pressed (`enter` keeps it, `esc` leaves it; the tab left,
   it is let go of and the keys are the other tab's).
   - `the_sequencer_s_keys_are_its_own_while_it_has_them`
@@ -1767,7 +1803,7 @@ really found, as its workers tell it: never a progress they did not tell.
 
 ## Shader
 
-- **L1.** The Shader tab is the seventh tab, after the Synth tab (`tab`
+- **L1.** The Shader tab is the eighth tab, after the Themes tab (`tab`
   goes round to it). It shows the song's pictures, its stage over them:
   its story's scenes as Karaoke mode draws them wherever it has them (the
   game on or off), else its cover sharp and still, else a built-in

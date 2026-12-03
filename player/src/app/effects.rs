@@ -78,6 +78,11 @@ impl App {
                     engine.bench(&self.state, ask);
                 }
             }
+            Effect::Hear(ask) => {
+                if let Some(engine) = &mut self.engine {
+                    engine.hear(&self.state, ask);
+                }
+            }
             Effect::Library(job) => match &self.library {
                 Some(store) => store.send(job),
                 None => self.dispatch(Action::Failed(

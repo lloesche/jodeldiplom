@@ -1,11 +1,12 @@
-//! The Synth tab's sequencer as the window shows it ([`SeqView`]): the
+//! The Themes tab's sequencer as the window shows it ([`SeqView`]): the
 //! theme's moments listed (each by what it is in the game, the selected
 //! one marked, one edited or kept marked), the selected moment (its name,
 //! where it stands, the tier Play plays at), its tracks over its grid (the
 //! track chosen, the keys' cursor and whether the keys are the
 //! sequencer's, the song's key), and for the track chosen: its settings
-//! ([`Knob`]: off the grid all of them, on it its level); on the grid, the
-//! note under the cursor in its roll.
+//! ([`Knob`]: off the grid all of them, on it its level), the instruments it
+//! can be played on and the sounds its own plays; on the grid, the note
+//! under the cursor in its roll.
 
 use std::fmt;
 use std::rc::Rc;
@@ -13,11 +14,12 @@ use std::rc::Rc;
 use jodel_rhythm::key::Key;
 
 use crate::core::moment_book::Status;
-use crate::core::sequencer::{self, Mode};
-use crate::core::{synth_tab, State};
+use crate::core::sequencer;
+use crate::core::{themes_tab, State};
 use crate::moment::cursor::{Focus, On, Span};
 use crate::moment::knobs::{knobs, Knob};
-use crate::moment::{Moment, Note};
+use crate::moment::{Instrument, Moment, Note};
+use crate::theme::Theme;
 use crate::tiers::Tier;
 
 /// A moment in the list.
@@ -70,6 +72,14 @@ pub struct SeqView {
     pub dragging: Option<usize>,
     /// The chosen track's name as it is being written.
     pub naming: Option<String>,
+    /// The theme its moments are of.
+    pub theme: &'static Theme,
+    /// The instruments a track can be played on there, as the theme maps
+    /// its roles ([`crate::themes::roles::choices`]).
+    pub instruments: Vec<Instrument>,
+    /// The sounds the chosen track's instrument plays there, by name (a
+    /// layered one's each layer's).
+    pub plays: Vec<String>,
 }
 
 /// What a moment is in the game, by its file's name.
@@ -96,13 +106,21 @@ pub fn title(name: &str) -> &'static str {
 }
 
 impl SeqView {
-    /// The sequencer as `state` has it, if the tab lists the moments.
-    pub fn of(state: &State) -> Option<SeqView> {
-        if state.synth.mode != Mode::Moments {
+    /// What the Synth tab showed of the sequencer: nothing now (it is the
+    /// Themes tab's: [`SeqView::tab`]), kept until the Synth tab's
+    /// rewrite drops the call.
+    pub fn of(_: &State) -> Option<SeqView> {
+        None
+    }
+
+    /// The sequencer as `state` has it, if the Themes tab shows the
+    /// moments of a theme the game plays.
+    pub fn tab(state: &State) -> Option<SeqView> {
+        if state.themes_tab.section != themes_tab::Section::Moments {
             return None;
         }
-        let theme = state.bench_theme();
-        let seq = &state.synth.seq;
+        let theme = themes_tab::game_theme(state)?;
+        let seq = &state.themes_tab.seq;
         let books = &state.moments;
         let rows = (books.names(theme).enumerate())
             .map(|(k, name)| MomentRow {
@@ -136,12 +154,21 @@ impl SeqView {
             cursor: seq.cursor,
             on: seq.on,
             keys: seq.keys,
-            key: synth_tab::key(state),
+            key: themes_tab::key(state),
             knobs: chosen.map_or_else(Vec::new, knobs),
             note,
             tier: seq.tier,
             dragging: seq.dragging,
             naming,
+            theme,
+            instruments: crate::themes::roles::choices(&state.roles, theme),
+            plays: chosen
+                .and_then(|t| t.instrument())
+                .map_or_else(Vec::new, |i| {
+                    (i.atoms.iter())
+                        .map(|&a| state.roles.sound(theme, a).to_owned())
+                        .collect()
+                }),
             moment: Rc::new(moment),
         })
     }
@@ -177,6 +204,9 @@ impl fmt::Display for SeqView {
         }
         for k in &self.knobs {
             writeln!(f, "  {} = {}", k.name(), k.text())?;
+        }
+        if !self.plays.is_empty() {
+            writeln!(f, "  plays {}", self.plays.join(" + "))?;
         }
         writeln!(
             f,

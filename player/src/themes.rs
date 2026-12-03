@@ -26,6 +26,7 @@
 //! are read apart ([`crate::sounds::Sounds`]), and passed with the themes
 //! where both are needed ([`roles`]).
 
+pub mod catalog;
 pub mod migrate;
 pub mod moments;
 pub mod roles;

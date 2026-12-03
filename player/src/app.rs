@@ -194,7 +194,7 @@ pub struct App {
     /// Keeps the user's sounds and their themes' mappings to them, in the
     /// data folder.
     library: Option<crate::store::library::LibraryStore>,
-    /// Keeps the Synth tab's moments, in the user's themes.
+    /// Keeps the Themes tab's moments, in the user's themes.
     moments: Option<crate::themes::moments::MomentStore>,
     /// Keeps the Shader tab's looks, in the data folder.
     looks: Option<crate::store::looks::LookStore>,
@@ -490,6 +490,7 @@ impl App {
             let sounds = crate::sounds::Sounds::over(data.sounds());
             app.state.patches = crate::core::sound_book::SoundBook::load(&sounds);
             app.state.roles = crate::themes::roles::load(&themes, &sounds);
+            app.state.catalog = crate::themes::catalog::Catalog::read(&themes, &sounds);
             app.state.sounds_read_only = !migrated;
             // Their moments, the user's kept over the built-in ones: what the
             // game plays.

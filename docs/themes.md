@@ -149,9 +149,14 @@ shared by every theme; stage 4 gives a theme its own look settings.
    (its tracks: which instrument, which notes, when) moves from the
    conductor's code to `moments/`, the patterns (when a sound lands, the
    arpeggios) included. The game sounds the same.
-3. **The sequencer on the Synth tab**: a moment's tracks shown and edited
-   on the tab, kept like the instruments. The layers a tier or rung
-   switches on (the tier table's rows) are shown and tried out there too.
+3. **The sequencer on the Themes tab**: a moment's tracks shown and edited
+   on the tab, kept like the instruments. Since 2026-12-03 the Themes tab
+   (beside the Synth tab, which is a synth alone) brings a theme's sounds
+   and moments together: its roles with the sounds they play (chosen from
+   the library, set back to the one beneath) and the sequencer. The layers
+   a tier or rung switches on (the tier table's rows) are shown and tried
+   out there too; a later stage replaces the tier controls with an
+   event-to-sound table.
 4. **The rest of the theme as data**: colours, fire, bulbs, coins,
    grade, effects, the menus' dress, the story's instructions
    (`story.txt`, so a theme can have stories of its own), its assets and

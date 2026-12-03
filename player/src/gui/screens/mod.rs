@@ -7,7 +7,7 @@
 //! along the top ([`list::tabs`]), under it the side pane (the browser
 //! or the queue, [`list`]; the Transition tab, [`transition`]; the
 //! Karaoke tab, [`karaoke`]; the Mixer tab, [`super::mixer`]; the Synth
-//! tab, [`synth`]; the Shader tab, [`shader`]) with the
+//! tab, [`synth`]; the Themes tab, [`themes`]; the Shader tab, [`shader`]) with the
 //! right column beside it (the cover and the text under it, [`right`];
 //! the queue's selected song's preparation while it is got ready,
 //! [`prep`]) or
@@ -52,6 +52,7 @@ pub mod settings;
 pub mod setup;
 pub mod shader;
 pub mod synth;
+pub mod themes;
 pub mod transition;
 
 /// What the window has to show.
@@ -232,6 +233,7 @@ fn pane<'a>(
         }
         (Side::Mixer, _) => desk(state, parts.caps, size),
         (Side::Synth, _) => synth::view(state, size),
+        (Side::Themes, _) => themes::view(state, size),
         (Side::Shader, _) => shader::view(state, size, parts.stage),
         _ => list::view(state, size.width),
     }

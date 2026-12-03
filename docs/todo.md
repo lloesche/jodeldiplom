@@ -21,7 +21,7 @@ Work agreed on but not started, roughly in the order it was raised.
   since stage 1 (a sound library since 2026-12-03, the themes mapping
   roles to it). What is left is in `docs/themes.md`'s stages: the
   moments as data played by the conductor (2), the sequencer on the
-  Synth tab (3, with the layers a tier or rung switches on shown and
+  Themes tab (3, with the layers a tier or rung switches on shown and
   tried out there), the rest of the theme as data (4: colours, grade,
   effects, the story's instructions, assets, its own look settings).
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
@@ -44,6 +44,15 @@ Work agreed on but not started, roughly in the order it was raised.
   (`songs/index.txt`, written whole) kept small enough.
 
 ## Themes
+
+- **The Themes tab, next** (the owner, 2026-12-03; the tab landed with
+  its Sounds and Moments sections): making, duplicating and deleting the
+  user's own themes there (the catalog lists them already; nothing writes
+  a `theme.toml` yet); hearing a role of a theme the game does not play
+  (Plain, the user's: the synth's bank holds the game's themes alone, so
+  ▶ says so); the moments of those themes; an event-to-sound table in
+  place of the sequencer's tier controls; the key and tempo Play uses
+  chosen on the tab (the song's now, else none and 120).
 
 - **Fall's diploma on the Mac** (2026-11-29, M4 Max, 4a91bf5): 12 of 1024
   diploma frames over 4 ms and p99 4.04 ms (Spring 3, Summer 5, Classic

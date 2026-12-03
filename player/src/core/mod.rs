@@ -47,6 +47,7 @@ pub mod story;
 pub mod sync;
 pub mod synth_tab;
 pub mod text;
+pub mod themes_tab;
 pub mod timeview;
 pub mod transition;
 mod update;
@@ -191,6 +192,9 @@ pub enum Side {
     /// The game's sounds as a workbench: each played, its patch shown and
     /// edited, a keyboard ([`synth_tab`]); the whole width too.
     Synth,
+    /// The themes: each one's sounds by role and its moments in the
+    /// sequencer ([`themes_tab`]); the whole width too.
+    Themes,
     /// Karaoke mode's looks as a workbench: the song's pictures drawn
     /// through a look, its presets, passes, knobs and drivers
     /// ([`shader_tab`]); the whole width too.
@@ -199,13 +203,14 @@ pub enum Side {
 
 impl Side {
     /// The tabs, in the order `tab` goes through them.
-    pub const ALL: [Side; 7] = [
+    pub const ALL: [Side; 8] = [
         Side::Browser,
         Side::Queue,
         Side::Transition,
         Side::Karaoke,
         Side::Mixer,
         Side::Synth,
+        Side::Themes,
         Side::Shader,
     ];
 
@@ -215,7 +220,12 @@ impl Side {
         match self {
             Side::Browser => Some(ListKind::Browser),
             Side::Queue => Some(ListKind::Queue),
-            Side::Transition | Side::Karaoke | Side::Mixer | Side::Synth | Side::Shader => None,
+            Side::Transition
+            | Side::Karaoke
+            | Side::Mixer
+            | Side::Synth
+            | Side::Themes
+            | Side::Shader => None,
         }
     }
 
@@ -228,6 +238,7 @@ impl Side {
             Side::Karaoke => "Karaoke",
             Side::Mixer => "Mixer",
             Side::Synth => "Synth",
+            Side::Themes => "Themes",
             Side::Shader => "Shader",
         }
     }
@@ -766,10 +777,16 @@ pub struct State {
     /// instruments not all taken into it: [`crate::themes::migrate`]):
     /// keeping and setting back are refused up front.
     pub sounds_read_only: bool,
-    /// The game's moments edited on the Synth tab's sequencer and kept in
+    /// The game's moments edited on the Themes tab's sequencer and kept in
     /// the user's themes (each theme's book in force is what the game
     /// plays).
     pub moments: moment_book::MomentBooks,
+    /// Every theme with its roles' sounds, and the sound library's list,
+    /// as the Themes tab lists them (read where the files are).
+    pub catalog: crate::themes::catalog::Catalog,
+    /// The Themes tab: the theme selected, its section, the role and the
+    /// sequencer.
+    pub themes_tab: themes_tab::ThemesTab,
     /// The Shader tab: the look edited, the presets kept.
     pub shader: shader_tab::ShaderTab,
     /// The microphone as last read (once a drawn frame), while one is
@@ -862,6 +879,8 @@ impl State {
             roles: crate::themes::roles::RoleBank::default(),
             sounds_read_only: false,
             moments: moment_book::MomentBooks::default(),
+            catalog: crate::themes::catalog::Catalog::default(),
+            themes_tab: themes_tab::ThemesTab::default(),
             shader: shader_tab::ShaderTab::default(),
             mic: None,
             drawn_heard: None,

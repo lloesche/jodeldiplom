@@ -270,11 +270,11 @@ pub const KEYMAP: &[Binding] = &[
     // Writing in the lyrics editor.
     b(LyricsText, &[ENTER], Op::Accept, "keep the text"),
     b(LyricsText, &[ESC], Op::Back, "leave it as it was"),
-    // The Synth tab.
+    // The Themes tab's sequencer, writing a track's name.
     b(SeqName, &[ENTER], Op::Accept, "keep the name"),
     b(SeqName, &[BACKSPACE], Op::Erase, "delete a character"),
     b(SeqName, &[ESC], Op::Back, "leave it as it was"),
-    // The Synth tab's sequencer, while it has the keys.
+    // The Themes tab's sequencer, while it has the keys.
     b(Sequencer, &[LEFT], Op::Seq(Press::Left), "the cursor a step back"),
     b(Sequencer, &[RIGHT], Op::Seq(Press::Right), "the cursor a step on"),
     b(Sequencer, &[UP], Op::Seq(Press::Up), "the track above (the roll: the row above)"),
@@ -289,6 +289,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Sequencer, &[DELETE, BACKSPACE], Op::Seq(Press::Delete), "the note there taken away (the overview: every note at the step; a click only chooses)"),
     b(Sequencer, &[ch('r')], Op::SeqSwitch, "the keys from the overview to the track's roll, or back"),
     b(Sequencer, &[ESC], Op::Back, "the keys back to the tab"),
+    // The Synth tab.
     b(Synth, &[UP], Op::Up, "the sound above (the moments listed: the moment above)"),
     b(Synth, &[DOWN], Op::Down, "the sound below (the moment below)"),
     b(Synth, &[PGUP], Op::PageUp, "the moment before (words, rungs, chimes, wins, announcer, diploma)"),
@@ -328,6 +329,19 @@ pub const KEYMAP: &[Binding] = &[
     b(Synth, &[ch('P')], Op::SeqPlay, "the moments listed: play the moment selected (as the game plays it, at the tier chosen)"),
     b(Synth, &[ch('K')], Op::SynthKeep, "keep the patch shown (in the data folder: it plays so from now on)"),
     b(Synth, &[DELETE, BACKSPACE], Op::SynthRevert, "the patch shown back to the one built in"),
+    // The Themes tab.
+    b(Themes, &[UP], Op::Up, "the role above (the moments shown: the moment above)"),
+    b(Themes, &[DOWN], Op::Down, "the role below (the moment below)"),
+    b(Themes, &[PGUP], Op::PageUp, "a few roles up (moments)"),
+    b(Themes, &[PGDN], Op::PageDown, "a few roles down (moments)"),
+    b(Themes, &[HOME], Op::Top, "the first role (moment)"),
+    b(Themes, &[END], Op::Bottom, "the last role (moment)"),
+    b(Themes, &[ENTER], Op::Open, "the role's sound list (the moments shown: the keys to the sequencer)"),
+    b(Themes, &[ch('[')], Op::ThemeStep(-1), "the theme before"),
+    b(Themes, &[ch(']')], Op::ThemeStep(1), "the theme after"),
+    b(Themes, &[ch('m')], Op::ThemesSection, "the sounds or the moments"),
+    b(Themes, &[ch('P')], Op::SeqPlay, "hear the role as the game plays it (the moments shown: play the moment, at the tier chosen)"),
+    b(Themes, &[DELETE, BACKSPACE], Op::ThemesReset, "the role's sound back to the one beneath yours (inherited, or the default)"),
     // The Shader tab.
     b(Shader, &[UP], Op::Up, "the preset above, drawn at once"),
     b(Shader, &[DOWN], Op::Down, "the preset below"),

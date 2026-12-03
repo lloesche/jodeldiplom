@@ -295,6 +295,42 @@ impl Sfx {
         }
     }
 
+    /// What the Themes tab asks played now, on the desk's frames, by the
+    /// bench's player: a role's atoms struck together, or a moment as
+    /// edited (the synth told its tempo); the patches as the book has them
+    /// first.
+    pub fn hear(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::themes_tab::Hear) {
+        use crate::core::themes_tab::Hear;
+        self.conductor_at(&desk, state);
+        self.in_theme(state);
+        self.patches(state, &desk);
+        let at = desk.timebase.frame;
+        let Some(b) = self.bench.as_mut() else {
+            return;
+        };
+        let mut out = desk.effects.commands(None);
+        match ask {
+            Hear::Role { atoms, theme } => b.strike(&mut out, (at, theme), &atoms),
+            Hear::Moment {
+                moment,
+                tier,
+                key,
+                bpm,
+                theme,
+            } => {
+                if let Some((book, place)) = state.moments.playing(theme, moment) {
+                    self.tempo.tell(&mut out, bpm);
+                    b.moment(
+                        &mut out,
+                        at,
+                        (theme, key.as_ref(), bpm),
+                        (&book, place, tier),
+                    );
+                }
+            }
+        }
+    }
+
     /// The sung song's loudness told the conductor, so its synth's level
     /// follows it ([`conductor::calibration`]): as measured, as at the
     /// reference until it is; with no song sung the last one's stays (its
