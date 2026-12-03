@@ -20,7 +20,7 @@ fn put(path: &Path, text: &str) {
 
 /// `theme`'s built-in patch for the instrument `name`.
 fn built(theme: &Theme, name: &str) -> Patch {
-    swaps::built_in_patch(theme, name).unwrap()
+    swaps::built_in_theme_patch(theme, name).unwrap()
 }
 
 /// An old instrument's file: only `lines` of a patch on the engine of
@@ -496,7 +496,8 @@ fn an_interrupted_layout_migration_ends_the_same() {
 
 /// Plain's moments as the player before had them built in (layout 6),
 /// kept unchanged as the user's edits, are taken into exactly the built-in
-/// jingles: every jingle written is the built-in one of its name, its
+/// jingles: one written for every built-in one and none other, each the
+/// built-in one of its name, its
 /// tracks and seed alike (so the game sounds as it did), and Plain's events
 /// need no line of the user's.
 #[test]
@@ -519,8 +520,9 @@ fn plain_s_unchanged_moments_are_the_built_in_jingles() {
         .filter(|e| e.origin != Origin::BuiltIn)
         .map(|e| e.name)
         .collect();
-    assert!(!mine.is_empty());
     let built = Jingles::built_in();
+    let every: Vec<String> = built.list().into_iter().map(|e| e.name).collect();
+    assert_eq!(mine, every, "every built-in jingle, and none other");
     for name in &mine {
         let (want, got) = (built.get(name), jingles.get(name));
         let (want, got) = (

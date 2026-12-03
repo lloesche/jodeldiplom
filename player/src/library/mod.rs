@@ -72,6 +72,13 @@ pub trait Item: Clone + PartialEq + fmt::Debug + Send + 'static {
     /// layers, a jingle's jingles inside it): it cannot be named away from
     /// under them ([`Shelf::used_by`]).
     fn names(&self) -> Vec<String>;
+
+    /// Its file's `bytes` as the item renamed from `from` to `to` keeps
+    /// them (its remarks kept): as they are, unless renaming changes what
+    /// it is (a jingle's seed: [`crate::jingle::Jingle::named`]).
+    fn renamed(bytes: &[u8], _from: &str, _to: &str) -> Vec<u8> {
+        bytes.to_vec()
+    }
 }
 
 /// The name and kind of the item in the file named `file`, if it is one's.

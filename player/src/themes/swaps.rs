@@ -81,16 +81,18 @@ pub fn set(user: &Path, theme: &str, instrument: &str, to: Option<&str>) -> io::
     table::set(user, theme, FILE, instrument, to)
 }
 
-/// Every swap for the instrument `from` in the user's themes in `user`
-/// made one for `to` (the instrument renamed); the themes whose file did
+/// Every swap of or for the instrument `from` in the user's themes in
+/// `user` made one of or for `to` (the instrument renamed: its line's key
+/// and its value both follow it); the themes whose file did
 /// not read or could not be written, if any.
 pub fn rename(user: &Path, from: &str, to: &str) -> Result<(), Vec<String>> {
-    table::rename_value(user, FILE, from, to)
+    table::rename(user, FILE, (from, to), table::Names::KeysAndValues)
 }
 
 /// The built-in `theme`'s patch for the instrument `name`: the first patch
-/// it strikes there, as built.
-pub fn built_in_patch(theme: &Theme, name: &str) -> Option<Patch> {
+/// it strikes there, as built (the libraries read anew: for tests and tools;
+/// the game's slots are told the book's patches).
+pub fn built_in_theme_patch(theme: &Theme, name: &str) -> Option<Patch> {
     let instruments = Instruments::built_in();
     let m = maps(&Themes::built_in(), theme.name);
     let first = struck(&m, &Shelf::of(&instruments), name)

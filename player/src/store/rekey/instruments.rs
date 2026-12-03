@@ -95,7 +95,7 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("rekey-instruments");
         let (data, settings) = (dir.join("data"), dir.join("settings"));
         let old = data.join(OLD);
-        let built = |theme, name| crate::themes::swaps::built_in_patch(theme, name).unwrap();
+        let built = |theme, name| crate::themes::swaps::built_in_theme_patch(theme, name).unwrap();
         let mut pop = built(&CLASSIC, "Pop");
         pop.level += 3.0;
         let mut chime = built(&HALLOWEEN, "Chime");

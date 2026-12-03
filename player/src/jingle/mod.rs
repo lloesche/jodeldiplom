@@ -32,6 +32,7 @@ mod check;
 pub mod cursor;
 pub mod edit;
 pub mod knobs;
+mod rename;
 mod set;
 #[cfg(test)]
 mod tests;
@@ -39,9 +40,10 @@ mod write;
 
 use serde::{Deserialize, Serialize};
 
-use crate::library::{BuiltIn, Collection, Item, Library, Origin};
+use crate::library::{BuiltIn, Collection, Item};
 use crate::sfx::conductor::tags;
 
+pub use rename::rename_instrument;
 pub use set::{built_in, JingleSet};
 
 /// The built-in jingles' files, as the build script embeds them.
@@ -660,7 +662,7 @@ impl Track {
     }
 
     /// The same, to change (an instrument renamed).
-    fn instruments_mut(&mut self) -> &mut [String] {
+    pub(crate) fn instruments_mut(&mut self) -> &mut [String] {
         match self {
             Track::Notes(t) => std::slice::from_mut(&mut t.instrument),
             Track::Clink(t) => &mut t.instruments,
@@ -857,6 +859,10 @@ impl Item for Jingle {
             })
             .collect()
     }
+
+    fn renamed(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
+        rename::renamed(bytes, from, to)
+    }
 }
 
 /// A jingle's file's one kind: TOML.
@@ -865,41 +871,6 @@ pub struct Toml;
 
 /// The jingles as read: the built-in ones and the user's over them.
 pub type Jingles = Collection<Jingle>;
-
-/// Every jingle of the user's in `library` that plays the instrument
-/// `from` made to play `to` in its place (the instrument renamed), kept
-/// again ([`Library::save`]); the jingles not rewritten (their file could
-/// not be written), if any. One whose file does not read plays nothing, and
-/// is left as it is.
-pub fn rename_instrument(
-    library: &mut Library<Jingle>,
-    from: &str,
-    to: &str,
-) -> Result<(), Vec<String>> {
-    let mine: Vec<Jingle> = (library.items().list().into_iter())
-        .filter(|e| e.origin != Origin::BuiltIn)
-        .filter_map(|e| library.items().split(&e.name).1)
-        .filter(|j| j.instruments().contains(&from))
-        .collect();
-    let mut failed = Vec::new();
-    for mut j in mine {
-        j.edit_tracks(|tracks| {
-            for i in tracks.iter_mut().flat_map(Track::instruments_mut) {
-                if i == from {
-                    to.clone_into(i);
-                }
-            }
-        });
-        if let Err(e) = library.save(&j.name, &j) {
-            crate::trace::note(format_args!("jingles: {}: {e}", j.name));
-            failed.push(j.name);
-        }
-    }
-    match failed.is_empty() {
-        true => Ok(()),
-        false => Err(failed),
-    }
-}
 
 /// The jingles as the window lists them.
 pub type Shelf = crate::library::Shelf<Jingle>;

@@ -564,12 +564,12 @@ impl Default for &'static Theme {
 mod tests {
     use super::*;
     use crate::sfx::conductor::Atom;
-    use crate::themes::swaps::{built_in_own, built_in_patch};
+    use crate::themes::swaps::{built_in_own, built_in_theme_patch};
     use jodel_synth::Patch;
 
     /// `theme`'s built-in patch for the instrument `name`.
     fn sound(theme: &Theme, name: &str) -> Patch {
-        built_in_patch(theme, name).unwrap_or_else(|| panic!("{}: {name}", theme.name))
+        built_in_theme_patch(theme, name).unwrap_or_else(|| panic!("{}: {name}", theme.name))
     }
 
     /// Every theme named apart (its names before too, and each read as

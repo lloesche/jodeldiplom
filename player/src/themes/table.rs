@@ -8,7 +8,7 @@
 //!
 //! The user's file of a theme holds the user's own lines alone
 //! ([`set`]); a name renamed in the library is renamed in every user's
-//! file that names it ([`rename_value`]). Every file is written whole or
+//! file that names it ([`rename`]). Every file is written whole or
 //! not at all ([`durable`]), where the data folder is now
 //! ([`crate::store::mover`]).
 
@@ -266,11 +266,27 @@ pub fn set(user: &Path, theme: &str, file: &str, key: &str, value: Option<&str>)
     write_table(user, theme, file, &table)
 }
 
-/// Every value `from` in the user's files `file` of the user's themes in
-/// `user` made `to` (the item renamed), each theme's file whole or not at
+/// What names an item in a table: its values alone (an event's jingle),
+/// or its keys too (an instrument swapped, or swapped in).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Names {
+    /// The values.
+    Values,
+    /// The keys and the values.
+    KeysAndValues,
+}
+
+/// Every value `from` (and, as `names` says, every key) in the user's
+/// files `file` of the user's themes in `user` made `to` (the item
+/// renamed), each line where it was, each theme's file whole or not at
 /// all. A theme whose file does not read or cannot be written is noted and
 /// let be; they are given at the end (each theme's name).
-pub fn rename_value(user: &Path, file: &str, from: &str, to: &str) -> Result<(), Vec<String>> {
+pub fn rename(
+    user: &Path,
+    file: &str,
+    (from, to): (&str, &str),
+    names: Names,
+) -> Result<(), Vec<String>> {
     let mut failed = Vec::new();
     for theme in crate::store::mover::names(user) {
         let Some(path) = user_file(user, &theme, file) else {
@@ -279,13 +295,22 @@ pub fn rename_value(user: &Path, file: &str, from: &str, to: &str) -> Result<(),
         if crate::store::mover::read(&path).is_err() {
             continue;
         }
-        let done = user_table(user, &theme, file).and_then(|mut table| {
+        let done = user_table(user, &theme, file).and_then(|old| {
             let mut changed = false;
-            for (_, value) in table.iter_mut() {
+            let mut table = toml::Table::new();
+            for (key, mut value) in old {
+                let key = match key == from && names == Names::KeysAndValues {
+                    true => {
+                        changed = true;
+                        to.to_owned()
+                    }
+                    false => key,
+                };
                 if value.as_str() == Some(from) {
-                    *value = toml::Value::String(to.to_owned());
+                    value = toml::Value::String(to.to_owned());
                     changed = true;
                 }
+                table.insert(key, value);
             }
             if changed {
                 write_table(user, &theme, file, &table)?;

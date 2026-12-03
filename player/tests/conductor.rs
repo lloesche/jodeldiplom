@@ -199,11 +199,11 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         .map(|(id, name)| (id, built_in_patch(name).unwrap()))
         .collect();
     let atoms: Vec<_> = (Atom::ALL.iter())
-        .map(|a| swaps::built_in_patch(&HALLOWEEN, a.name()).unwrap())
+        .map(|a| swaps::built_in_theme_patch(&HALLOWEEN, a.name()).unwrap())
         .collect();
     let (pops, bell) = (
-        [&CLASSIC, &HALLOWEEN].map(|t| swaps::built_in_patch(t, "Pop")),
-        swaps::built_in_patch(&CLASSIC, Atom::Bell.name()).unwrap(),
+        [&CLASSIC, &HALLOWEEN].map(|t| swaps::built_in_theme_patch(t, "Pop")),
+        swaps::built_in_theme_patch(&CLASSIC, Atom::Bell.name()).unwrap(),
     );
     // The instrument a voice's slot holds.
     let whose = |v: &jodel_synth::VoiceView| slots.named(v.patch);

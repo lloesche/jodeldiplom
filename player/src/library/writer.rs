@@ -48,9 +48,14 @@ impl<T: Item> Library<T> {
     /// Writes `item` as the user's file of `name`, and removes the user's
     /// files of its other kinds if there are any.
     fn write(&mut self, name: &str, item: &T) -> Result<(), LibraryError> {
-        let kind = item.kind();
+        self.write_bytes(name, item.kind(), item.to_text().as_bytes())
+    }
+
+    /// Writes `bytes` as the user's file of `name` of `kind`, and removes
+    /// the user's files of its other kinds if there are any.
+    fn write_bytes(&mut self, name: &str, kind: T::Kind, bytes: &[u8]) -> Result<(), LibraryError> {
         let file = crate::store::mover::current(&self.file(name, kind));
-        let done = durable::write_atomic(&file, item.to_text().as_bytes());
+        let done = durable::write_atomic(&file, bytes);
         let done = done.and_then(|()| {
             (T::kinds().iter().filter(|k| **k != kind))
                 .try_for_each(|other| crate::store::mover::remove(&self.file(name, *other)))
@@ -71,6 +76,12 @@ impl<T: Item> Library<T> {
     /// name (of its kind), or the user's own (new, or kept again). A name
     /// that is another item's but for case is refused.
     pub fn save(&mut self, name: &str, item: &T) -> Result<(), LibraryError> {
+        self.save_text(name, item, item.to_text().as_bytes())
+    }
+
+    /// The same, `item` written as `bytes` (its file as it was, changed
+    /// where it changed: its remarks kept), which must read as `item`.
+    pub fn save_text(&mut self, name: &str, item: &T, bytes: &[u8]) -> Result<(), LibraryError> {
         checked(name)?;
         if T::built_in()
             .file(name)
@@ -82,7 +93,7 @@ impl<T: Item> Library<T> {
         if let Some(there) = other.or_else(|| self.items.user_clash(name)) {
             return Err(LibraryError::Taken(there));
         }
-        self.write(name, item)
+        self.write_bytes(name, item.kind(), bytes)
     }
 
     /// Keeps `item` as a new item of the user's named `name`: refused if an
@@ -170,17 +181,23 @@ impl<T: Item> Library<T> {
         let Some((kind, bytes)) = self.items.user_bytes(from) else {
             return Err(LibraryError::Missing(from.to_owned()));
         };
+        // Its bytes as they are (its remarks kept), but for what it keeps
+        // through a rename.
+        let renamed = T::renamed(&bytes, from, to);
         if from.to_lowercase() == to.to_lowercase() {
             let old = crate::store::mover::locate(&self.file(from, kind));
             let new = old.with_file_name(format!("{to}.{}", T::extension(kind)));
             let done = durable::rename_durable(&old, &new);
+            let done = done.and_then(|()| match renamed == bytes {
+                true => Ok(()),
+                false => durable::write_atomic(&new, &renamed),
+            });
             self.items.scan();
             done?;
             return between();
         }
-        // Its bytes as they are (its remarks kept).
         let new = crate::store::mover::current(&self.file(to, kind));
-        let done = durable::write_atomic(&new, &bytes);
+        let done = durable::write_atomic(&new, &renamed);
         self.items.scan();
         done?;
         between()?;

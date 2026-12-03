@@ -35,7 +35,8 @@ pub const SLOTS: usize = 256;
 /// these are not played: [`crate::sfx::bench::Audition`] says so).
 pub const AUDITION: usize = 8;
 
-/// How many stages replaced are kept as if they still played (their
+/// How many stages replaced (of the game's, and of the previews') are kept
+/// as if they still played (their
 /// slots not taken while they may ring: a theme switched, a preview
 /// replaced).
 const RINGING: usize = 2;
@@ -312,19 +313,31 @@ impl Stage {
 }
 
 /// What the game's stage was made of: the theme, the stored jingles'
-/// revision, the catalog's (the patches' presence goes with the catalog:
-/// an instrument is added or goes as the libraries are read again).
-type GameOf = (String, u64, u64);
+/// revision, the catalog's, and which of the catalog's patches have none
+/// to play ([`presence`]).
+type GameOf = (String, u64, u64, u64);
+
+/// Which of `made`'s catalog's patch instruments have no patch to play, as
+/// a number (the same for the same ones, of one catalog).
+fn presence(made: &Made<'_>) -> u64 {
+    (made.catalog.patches.iter().enumerate())
+        .filter(|(_, e)| !(made.patch)(&e.name))
+        .fold(0u64, |h, (k, _)| {
+            h.wrapping_mul(0x100_0000_01B3).wrapping_add(k as u64 + 1)
+        })
+}
 
 /// The synth's slots and every stage playing on them (see the module): the
 /// game's, and what it was made of; the sequencer's last preview; those
-/// they replaced, newest last, that may still ring.
+/// each replaced, newest last, that may still ring (the game's and the
+/// previews' apart, so previews never push out a theme left mid-song).
 #[derive(Default)]
 pub struct Stages {
     slots: Slots,
     game: Option<(Arc<Stage>, GameOf)>,
     preview: Option<Arc<Stage>>,
-    ringing: Vec<Arc<Stage>>,
+    game_ringing: Vec<Arc<Stage>>,
+    preview_ringing: Vec<Arc<Stage>>,
 }
 
 impl Stages {
@@ -340,19 +353,32 @@ impl Stages {
 
     /// The game's stage of `made`, from the stored jingles (`jingles`: their
     /// revision, and them put together), made again where the theme, the
-    /// jingles or the catalog changed (the one it replaces kept ringing).
+    /// jingles, the catalog or a patch's presence changed (the one it
+    /// replaces kept ringing).
     pub fn game(
         &mut self,
         made: Made<'_>,
         (revision, jingles): (u64, impl FnOnce() -> JingleSet),
     ) -> &Arc<Stage> {
-        let of = (made.theme.name.as_str(), revision, made.catalog.revision);
-        let fresh = (self.game.as_ref()).is_some_and(|(_, (t, r, c))| (t.as_str(), *r, *c) == of);
+        let present = presence(&made);
+        let of = (
+            made.theme.name.as_str(),
+            revision,
+            made.catalog.revision,
+            present,
+        );
+        let fresh =
+            (self.game.as_ref()).is_some_and(|(_, (t, r, c, p))| (t.as_str(), *r, *c, *p) == of);
         if !fresh {
             let was = self.game.take().map(|(s, _)| s);
-            self.ringing_on(was);
+            ringing_on(&mut self.game_ringing, was);
             let stage = self.build(Arc::new(jingles()), made, Roots::Events);
-            let of = (made.theme.name.clone(), revision, made.catalog.revision);
+            let of = (
+                made.theme.name.clone(),
+                revision,
+                made.catalog.revision,
+                present,
+            );
             self.game = Some((stage, of));
         }
         &self.game.as_ref().expect("made just now").0
@@ -362,18 +388,10 @@ impl Stages {
     /// `made`'s theme (the last one it replaces kept ringing).
     pub fn preview(&mut self, made: Made<'_>, jingles: Arc<JingleSet>, place: usize) -> Arc<Stage> {
         let was = self.preview.take();
-        self.ringing_on(was);
+        ringing_on(&mut self.preview_ringing, was);
         let stage = self.build(jingles, made, Roots::Jingle(place));
         self.preview = Some(Arc::clone(&stage));
         stage
-    }
-
-    /// `was` (a stage replaced) kept as ringing, the oldest let go past
-    /// [`RINGING`].
-    fn ringing_on(&mut self, was: Option<Arc<Stage>>) {
-        self.ringing.extend(was);
-        let over = self.ringing.len().saturating_sub(RINGING);
-        self.ringing.drain(..over);
     }
 
     /// A stage built on the slots, none taken that a stage plays.
@@ -382,15 +400,25 @@ impl Stages {
             slots,
             game,
             preview,
-            ringing,
+            game_ringing,
+            preview_ringing,
         } = self;
         let playing: Vec<&Arc<Stage>> = (game.iter().map(|(s, _)| s))
             .chain(preview.iter())
-            .chain(ringing.iter())
+            .chain(game_ringing.iter())
+            .chain(preview_ringing.iter())
             .collect();
         let keep = |n: &str| playing.iter().any(|s| s.names.contains(n));
         Arc::new(Stage::build(jingles, made, roots, (slots, &keep)))
     }
+}
+
+/// `was` (a stage replaced) kept `ringing`, the oldest let go past
+/// [`RINGING`].
+fn ringing_on(ringing: &mut Vec<Arc<Stage>>, was: Option<Arc<Stage>>) {
+    ringing.extend(was);
+    let over = ringing.len().saturating_sub(RINGING);
+    ringing.drain(..over);
 }
 
 #[cfg(test)]
@@ -512,5 +540,18 @@ mod tests {
             );
         }
         assert!(preview.names().len() < halloween.names().len());
+        // Previews after previews leave the theme left mid-song ringing.
+        for _ in 0..3 {
+            stages.preview(made(&WINTER), Arc::clone(&set), zap);
+        }
+        assert!(Arc::ptr_eq(&stages.game_ringing[0], &classic));
+        // A patch gone (a file that no longer reads): made again, without it.
+        let pop = |n: &str| n != "Halloween Pop" && patch(n);
+        let without = Made {
+            patch: &pop,
+            ..made(&HALLOWEEN)
+        };
+        let again = stages.game(without, (1, jingles));
+        assert!(!Arc::ptr_eq(again, &halloween) && again.atom(Atom::Pop).is_empty());
     }
 }

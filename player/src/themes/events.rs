@@ -49,7 +49,7 @@ pub fn set(user: &Path, theme: &str, event: &str, jingle: Option<&str>) -> io::R
 /// mapped to `to` (the jingle renamed); the themes whose file did not read
 /// or could not be written, if any.
 pub fn rename(user: &Path, from: &str, to: &str) -> Result<(), Vec<String>> {
-    table::rename_value(user, FILE, from, to)
+    table::rename(user, FILE, (from, to), table::Names::Values)
 }
 
 #[cfg(test)]

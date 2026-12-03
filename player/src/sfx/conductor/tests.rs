@@ -962,7 +962,7 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
     let halloween = &crate::theme::HALLOWEEN;
     assert_eq!(calls(halloween), calls(&crate::theme::CLASSIC));
     let classic = &crate::theme::CLASSIC;
-    let singer = |t| crate::themes::swaps::built_in_patch(t, Atom::Singer.name());
+    let singer = |t| crate::themes::swaps::built_in_theme_patch(t, Atom::Singer.name());
     assert_ne!(singer(halloween), singer(classic));
 }
 

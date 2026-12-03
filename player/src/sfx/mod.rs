@@ -677,7 +677,7 @@ mod tests {
         assert_eq!(synth.patch(pop).copied(), book.patch("Halloween Pop"));
         assert_ne!(
             synth.patch(pop),
-            crate::themes::swaps::built_in_patch(&HALLOWEEN, "Pop").as_ref()
+            crate::themes::swaps::built_in_theme_patch(&HALLOWEEN, "Pop").as_ref()
         );
         let singer = slots.slot("Halloween Singer").unwrap();
         assert_eq!(synth.patch(singer).copied(), book.patch("Halloween Singer"));

@@ -23,7 +23,10 @@ fn a_built_in_theme_swaps_in_its_own_variants() {
     assert_eq!(struck(&winter, &shelf, "Brass"), ["BrassSaw", "BrassPd"]);
     assert!(struck(&winter, &shelf, "Kazoo").is_empty());
     let pop = Instruments::built_in().patch("Winter Pop").unwrap();
-    assert_eq!(built_in_patch(&crate::theme::WINTER, "Pop"), Some(pop));
+    assert_eq!(
+        built_in_theme_patch(&crate::theme::WINTER, "Pop"),
+        Some(pop)
+    );
 }
 
 /// A user's swap swaps in an instrument of the user's own (a layered one
@@ -51,9 +54,14 @@ fn a_user_s_swap_plays_an_instrument_of_their_own() {
     assert_eq!(pop.value, "Winter Pop");
     assert_eq!(pop.passed[0].value, "Nowhere");
     assert!(pop.user_mapped());
+    // Swapped itself, for another: the line's key follows it too.
+    set(&data.themes(), "winter", "Thin Brass", Some("Winter Chime")).unwrap();
     rename(&data.themes(), "Thin Brass", "Lean Brass").unwrap();
     let m = maps(&Themes::over(data.themes()), "winter");
     assert_eq!(m.mappings("Brass")[0].value, "Lean Brass");
+    assert_eq!(m.mappings("Lean Brass")[0].value, "Winter Chime");
+    assert!(!m.keys().contains("Thin Brass"));
+    set(&data.themes(), "winter", "Lean Brass", None).unwrap();
     set(&data.themes(), "winter", "Brass", None).unwrap();
     let m = maps(&Themes::over(data.themes()), "winter");
     assert_eq!(struck(&m, &shelf, "Brass"), ["BrassSaw", "BrassPd"]);
