@@ -982,11 +982,15 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
 /// [`id`] says and found again by [`of`]: a theme is other patches of the
 /// one synth, so with nothing edited nothing is told it as the theme in
 /// force changes (the game sounds as it is made, bit for bit), and a
-/// conductor on another theme plays that theme's patches.
+/// conductor on another theme plays that theme's patches. The scratch
+/// patches come after them, no theme's.
 #[test]
 fn every_theme_s_patches_are_in_the_synth_s_bank() {
     let bank = bank(|t, a| t.patch(a));
-    assert_eq!(bank.len(), crate::theme::THEMES.len() * Atom::ALL.len());
+    let atoms = crate::theme::THEMES.len() * Atom::ALL.len();
+    assert_eq!(bank.len(), atoms + SCRATCH);
+    assert_eq!(scratch(0), PatchId::nth(atoms));
+    assert_eq!((of(scratch(0)), of(scratch(SCRATCH - 1))), (None, None));
     let (_, synth) = Conductor::new(RATE, &crate::theme::CLASSIC);
     for (k, (theme, atom)) in every().enumerate() {
         let id = id(theme.place(), atom);

@@ -130,12 +130,26 @@ pub fn every() -> impl Iterator<Item = (&'static Theme, Atom)> {
     (THEMES.into_iter()).flat_map(|theme| Atom::ALL.map(|atom| (theme, atom)))
 }
 
+/// The scratch patches after every theme's atoms in the bank: a sound of
+/// the library heard alone on the Themes tab is told them (a layered one's
+/// layers each its own), whatever theme it is of.
+pub const SCRATCH: usize = 8;
+
+/// The `k`th scratch patch's id (`k` below [`SCRATCH`]).
+pub fn scratch(k: usize) -> PatchId {
+    PatchId::nth(THEMES.len() * Atom::ALL.len() + k.min(SCRATCH - 1))
+}
+
 /// The bank of every theme's atoms, each as `patch` has it (the theme's
-/// own: [`Theme::patch`]; or as edited), in [`id`]'s order.
+/// own: [`Theme::patch`]; or as edited), in [`id`]'s order, then the
+/// scratch patches ([`scratch`], Classic's pop until told another).
 pub fn bank(patch: impl Fn(&'static Theme, Atom) -> Patch) -> Bank {
     let mut bank = Bank::new();
     for (theme, atom) in every() {
         bank.add(patch(theme, atom));
+    }
+    for _ in 0..SCRATCH {
+        bank.add(patch(THEMES[0], Atom::Pop));
     }
     bank
 }

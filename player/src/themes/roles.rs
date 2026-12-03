@@ -31,6 +31,7 @@ use std::sync::{Arc, LazyLock};
 
 use jodel_synth::Patch;
 
+use super::catalog::Catalog;
 use super::{built_in_file, user_file, Source, Themes, MANIFEST};
 use crate::core::sound_book::SoundBook;
 use crate::sfx::conductor::{self, Atom};
@@ -82,6 +83,20 @@ pub struct RoleSound {
     /// The mappings that stood over it and were passed over: their sounds
     /// are not there, or do not play the role.
     pub passed: Vec<Mapping>,
+}
+
+impl RoleSound {
+    /// The atom it is, if it is an atom's role (else a layered one).
+    pub fn atom(&self) -> Option<Atom> {
+        Atom::named(&self.role)
+    }
+
+    /// Whether the user's file of its theme maps it (the mapping standing,
+    /// or one passed over): what a set-back takes away.
+    pub fn user_mapped(&self) -> bool {
+        let mine = Mapped::Own(Source::User);
+        self.from == mine || self.passed.iter().any(|m| m.from == mine)
+    }
 }
 
 /// The role mappings in `bytes` (a theme's file): each role and its
@@ -249,22 +264,39 @@ fn layered_roles(maps: &Maps) -> BTreeSet<String> {
     built.chain(mapped).collect()
 }
 
-/// Every role in `theme`: the atoms' in their order, then the layered
-/// ones in their names'.
-pub fn roles(themes: &Themes, theme: &str) -> Vec<String> {
+/// Every role in `maps`' theme: the atoms' in their order, then the
+/// layered ones in their names'.
+pub fn roles(maps: &Maps) -> Vec<String> {
     let atoms = Atom::ALL.into_iter().map(|a| a.name().to_owned());
-    atoms
-        .chain(layered_roles(&Maps::of(themes, theme)))
-        .collect()
+    atoms.chain(layered_roles(maps)).collect()
 }
 
 /// Every role in `theme` with the sound it plays from `sounds` ([`roles`],
-/// [`resolve`]): what the Themes tab lists.
-pub fn role_sounds(themes: &Themes, sounds: &Sounds, theme: &str) -> Vec<RoleSound> {
+/// [`resolve`]), and the layered ones a sound plays with the atoms each
+/// strikes, in one pass over the theme's files: what the Themes tab lists
+/// and the game's bank is made of ([`RoleBank::from_catalog`]).
+pub fn resolve_theme(
+    themes: &Themes,
+    sounds: &Sounds,
+    theme: &str,
+) -> (Vec<RoleSound>, LayeredRoles) {
     let maps = Maps::of(themes, theme);
-    (roles(themes, theme).iter())
-        .map(|role| resolve_in(sounds, &maps, role).0)
-        .collect()
+    let mut layered = LayeredRoles::new();
+    let roles = (roles(&maps).into_iter())
+        .map(|role| {
+            let (sound, played) = resolve_in(sounds, &maps, &role);
+            if let Some(Played::Atoms(atoms)) = played {
+                layered.push((role, atoms));
+            }
+            sound
+        })
+        .collect();
+    (roles, layered)
+}
+
+/// Every role in `theme` with the sound it plays ([`resolve_theme`]).
+pub fn role_sounds(themes: &Themes, sounds: &Sounds, theme: &str) -> Vec<RoleSound> {
+    resolve_theme(themes, sounds, theme).0
 }
 
 /// The atoms the layered role `name` strikes in `theme` from `sounds`
@@ -303,7 +335,7 @@ pub fn patch(themes: &Themes, sounds: &Sounds, theme: &str, atom: Atom) -> (Stri
 }
 
 /// A theme's layered roles, each with the atoms it strikes there.
-type LayeredRoles = Vec<(String, Vec<Atom>)>;
+pub type LayeredRoles = Vec<(String, Vec<Atom>)>;
 
 /// The sound each of the game's themes' atoms is played on, in the
 /// synth's bank's order ([`conductor::id`]): what the game reads its
@@ -353,37 +385,45 @@ impl RoleBank {
     }
 }
 
+impl RoleBank {
+    /// The game's themes' roles as `catalog` resolved them (one pass, one
+    /// source): the sound each atom is played on (the one named like it
+    /// where none plays it), and the atoms each layered role strikes.
+    pub fn from_catalog(catalog: &Catalog) -> RoleBank {
+        let names = (conductor::every())
+            .map(|(theme, atom)| {
+                (catalog.theme(theme.name))
+                    .and_then(|t| t.roles.iter().find(|r| r.atom() == Some(atom)))
+                    .filter(|r| r.found)
+                    .map_or_else(|| atom.name().to_owned(), |r| r.sound.clone())
+            })
+            .collect();
+        let layered = (crate::theme::THEMES.iter())
+            .map(|t| {
+                catalog
+                    .theme(t.name)
+                    .map_or_else(Vec::new, |e| e.layered.clone())
+            })
+            .collect();
+        RoleBank {
+            sounds: names,
+            layered,
+        }
+    }
+}
+
 /// The game's themes' roles as `themes` map them to `sounds`: the sound
 /// each atom is played on, and the atoms each layered role strikes
-/// ([`RoleBank`]).
+/// ([`RoleBank::from_catalog`] of the themes' [`Catalog`]).
 pub fn load(themes: &Themes, sounds: &Sounds) -> RoleBank {
-    let maps: Vec<Maps> = (crate::theme::THEMES.iter())
-        .map(|t| Maps::of(themes, t.name))
-        .collect();
-    let names = (conductor::every())
-        .map(|(theme, atom)| atom_patch(sounds, &maps[theme.place()], atom).0)
-        .collect();
-    let layered = (maps.iter())
-        .map(|maps| {
-            (layered_roles(maps).into_iter())
-                .filter_map(|role| match resolve_in(sounds, maps, &role).1? {
-                    Played::Atoms(atoms) => Some((role, atoms)),
-                    Played::Patch(_) => None,
-                })
-                .collect()
-        })
-        .collect();
-    RoleBank {
-        sounds: names,
-        layered,
-    }
+    RoleBank::from_catalog(&Catalog::read(themes, sounds))
 }
 
 /// The built-in themes' roles, and every atom's patch in them, in the
 /// synth's bank's order.
 static BUILT_IN: LazyLock<(RoleBank, Vec<Patch>)> = LazyLock::new(|| {
     let (themes, sounds) = (Themes::built_in(), Sounds::built_in());
-    let bank = load(&themes, &sounds);
+    let bank = RoleBank::from_catalog(&Catalog::default());
     let patches = (conductor::every())
         .map(|(theme, atom)| patch(&themes, &sounds, theme.name, atom).1)
         .collect();

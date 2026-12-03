@@ -13,7 +13,7 @@ use super::sequencer::SeqView;
 use crate::core::themes_tab::{self, Section};
 use crate::core::State;
 use crate::sounds::Origin;
-use crate::theme::THEMES;
+use crate::theme::Theme;
 use crate::themes::roles::{Mapped, RoleSound};
 
 /// A theme in the list.
@@ -116,7 +116,7 @@ fn broken(role: &RoleSound) -> Option<String> {
 
 /// A theme's title: a game theme's own, else its name begun in capitals.
 fn title(name: &str) -> String {
-    match THEMES.iter().find(|t| t.name == name) {
+    match Theme::named(name) {
         Some(t) => t.title.to_owned(),
         None => {
             let mut chars = name.chars();
@@ -148,10 +148,10 @@ impl ThemesView {
             .map(|(k, r)| RoleRow {
                 k,
                 role: r.role.clone(),
-                layered: crate::sfx::conductor::Atom::named(&r.role).is_none(),
+                layered: r.atom().is_none(),
                 sound: r.sound.clone(),
                 from: from_said(r),
-                resettable: themes_tab::user_mapped(r),
+                resettable: r.user_mapped(),
                 broken: broken(r),
                 selected: selected.as_deref() == Some(r.role.as_str()),
             })
@@ -181,9 +181,9 @@ impl ThemesView {
                 .is_empty()
                 .then(|| "no sound of its kind in the library".to_owned());
             Some(Picker {
-                k: tab
-                    .role
-                    .min(themes_tab::roles(state).len().saturating_sub(1)),
+                k: (themes_tab::roles(state).iter())
+                    .position(|r| r.role == role.role)
+                    .unwrap_or(0),
                 role: role.role.clone(),
                 list: List { entries, note },
             })

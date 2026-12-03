@@ -62,7 +62,14 @@ pub fn reveal(state: &State) -> Reveal {
     }
     match tab.picking {
         Some(k) => Reveal::new(sounds::PICKER, sounds::pick_id(k)),
-        None => Reveal::new(sounds::ROLES, sounds::role_id(tab.role)),
+        None => {
+            let at = (crate::core::themes_tab::role(state)).and_then(|r| {
+                crate::core::themes_tab::roles(state)
+                    .iter()
+                    .position(|x| x.role == r.role)
+            });
+            Reveal::new(sounds::ROLES, sounds::role_id(at.unwrap_or(0)))
+        }
     }
 }
 

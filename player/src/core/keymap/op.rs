@@ -576,7 +576,8 @@ impl Op {
             Op::Seq(_) | Op::SeqSwitch => (Sequencer, Move),
             Op::SeqPlay => (Themes, Key),
             Op::ThemeStep(_) => (Themes, Move),
-            Op::ThemesSection | Op::ThemesReset => (Themes, Command),
+            Op::ThemesSection => (Themes, Command),
+            Op::ThemesReset => (ThemeSounds, Command),
             Op::ShaderLayer(_) | Op::ShaderMove(_) => (Shader, Move),
             Op::ShaderRemove | Op::ShaderKeep | Op::ShaderAsBuilt => (Shader, Command),
         }

@@ -208,6 +208,8 @@ pub enum Context {
     Synth,
     /// The Themes tab.
     Themes,
+    /// The Themes tab's sounds (before [`Context::Themes`]).
+    ThemeSounds,
     /// The Themes tab's sequencer, while it has the keys (before
     /// [`Context::Themes`]).
     Sequencer,
@@ -245,6 +247,7 @@ impl Context {
             Context::LyricsText => "Lyrics editor, writing (after enter)",
             Context::Synth => "Synth tab",
             Context::Themes => "Themes tab",
+            Context::ThemeSounds => "Themes tab, the sounds",
             Context::SeqName => "Themes tab, writing a track's name",
             Context::Sequencer => {
                 "Themes tab, the sequencer (after enter on the moments, or a click on it)"
@@ -351,6 +354,11 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Themes if crate::core::sequencer::naming(state) => vec![Context::SeqName],
             Side::Themes if crate::core::sequencer::has_keys(state) => {
                 anywhere(&[Context::Sequencer, Context::Themes])
+            }
+            Side::Themes
+                if state.themes_tab.section == crate::core::themes_tab::Section::Sounds =>
+            {
+                anywhere(&[Context::ThemeSounds, Context::Themes])
             }
             Side::Themes => anywhere(&[Context::Themes]),
             Side::Shader if crate::core::shader_tab::searching(state) => {

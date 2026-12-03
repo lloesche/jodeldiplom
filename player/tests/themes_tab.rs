@@ -161,7 +161,7 @@ fn the_themes_tab_opens_and_selects_a_theme() {
     assert!(
         matches!(
             &said[..],
-            [Message::Act(Action::Themes(ThemesAction::Hear(h)))] if *h == k
+            [Message::Act(Action::Themes(ThemesAction::Hear(h)))] if h == "Pop"
         ),
         "{said:?}"
     );
@@ -429,7 +429,7 @@ fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     // Back to the sounds: the keys step the roles.
     update(&mut state, Action::Op(Op::ThemesSection));
     update(&mut state, Action::Op(Op::Down));
-    assert_eq!(state.themes_tab.role, 1);
+    assert_eq!(state.themes_tab.role, "PopBody");
     // Plain: no moments of its own here.
     update(
         &mut state,

@@ -171,7 +171,7 @@ fn the_built_in_themes_map_their_own_variants() {
     }
     let library: BTreeSet<String> = (sounds.list().into_iter()).map(|e| e.name).collect();
     assert_eq!(played, library);
-    let roles = roles(&themes, FALL.name);
+    let roles = roles(&Maps::of(&themes, FALL.name));
     assert_eq!(roles.len(), Atom::ALL.len() + 1);
     assert_eq!(roles.last().map(String::as_str), Some("Brass"));
 }

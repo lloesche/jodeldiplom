@@ -1,43 +1,45 @@
 //! The Themes tab ([`Side::Themes`]): where a theme's sounds and its
 //! game's moments come together. The themes are listed (built in and the
 //! user's, each with its base: [`crate::themes::catalog`]); the one
-//! selected (none chosen: the theme in force) shows one of two sections:
+//! selected (the theme in force at the start) shows one of two sections:
 //!
 //! - **Sounds**: every role of the theme with the sound it plays and where
 //!   the mapping comes from (its own, a base's, or the sound named like
 //!   the role). A role's sound is chosen from the sound library's list
 //!   (the sounds of its kind: a patch for an atom, a layered sound for a
-//!   layered role), and the theme's own mapping of the user's is set back
+//!   layered role; the one it plays already, chosen, is pinned as the
+//!   theme's own), and the theme's own mapping of the user's is set back
 //!   to the one beneath it; both are written to the user's theme by the
 //!   library's store ([`LibraryJob::Map`]), refused while the library is
-//!   not written ([`State::sounds_read_only`]). A role is heard as the
-//!   game plays it in that theme.
+//!   not written ([`State::sounds_read_only`]). A role's sound is heard
+//!   itself, on the bench's scratch voices, in any theme.
 //! - **Moments**: the theme's moments and the sequencer on the one
 //!   selected ([`super::sequencer`]), for the themes the game plays.
 //!
+//! The theme selected is a name; whatever changes it (a click, a step, a
+//! reload that took it away) makes the sequencer anew for it and closes
+//! the sound list ([`settle`]). The role selected is a name too.
+//!
 //! Its keys: `↑` `↓` the roles (the moments), `[` `]` the theme before or
-//! after, `m` the other section, `enter` the role's sound list (the
-//! sequencer's keys), `P` hears the role (plays the moment), `del` sets
-//! the role back to the sound beneath. While a role's sound list is open
-//! the keys are the list's: `↑` `↓` through it, `enter` chooses, `esc`
-//! closes it.
+//! after, `m` the other section (neither while the sequencer has the
+//! keys), `enter` the role's sound list (the sequencer's keys), `P` hears
+//! the role (plays the moment), `del` sets the role back (in the sounds).
+//! While a role's sound list is open the keys are the list's: `↑` `↓`
+//! through it, `enter` chooses, `esc` closes it.
 
 use jodel_rhythm::key::Key;
+use jodel_synth::Patch;
 
 use super::keymap::Op;
 use super::sequencer::{self, Seq, SeqAction};
 use super::{Effect, Side, State};
-use crate::sfx::conductor::Atom;
 use crate::sounds::{Entry, Kind};
 use crate::store::library::LibraryJob;
-use crate::theme::{Theme, THEMES};
+use crate::theme::Theme;
 use crate::themes::catalog::ThemeEntry;
 use crate::themes::roles::{Mapped, RoleSound};
 use crate::themes::Source;
 use crate::tiers::Tier;
-
-/// The tempo a moment plays at with no song, beats a minute.
-pub const TEMPO: f64 = 120.0;
 
 /// The roles `pgup` and `pgdn` step over.
 const PAGE: usize = 8;
@@ -53,32 +55,46 @@ pub enum Section {
 }
 
 /// The Themes tab.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ThemesTab {
-    /// The theme selected, by its name (none: the theme in force).
-    pub theme: Option<String>,
+    /// The theme selected, by its name.
+    pub theme: String,
     /// What it shows of it.
     pub section: Section,
-    /// The role selected (its place among the theme's).
-    pub role: usize,
+    /// The role selected, by its name (none yet: the first).
+    pub role: String,
     /// The sound list open for the role selected: the sound the keys are
     /// on (its place among the role's choices: [`sound_choices`]).
     pub picking: Option<usize>,
-    /// The sequencer's own.
+    /// The sequencer's own, made for [`ThemesTab::theme`].
     pub seq: Seq,
+}
+
+impl ThemesTab {
+    /// The tab on `theme` (the theme in force at the start).
+    pub fn on(theme: &str) -> ThemesTab {
+        ThemesTab {
+            theme: theme.to_owned(),
+            section: Section::Sounds,
+            role: String::new(),
+            picking: None,
+            seq: Seq::fresh(theme, Some(Tier::TOP)),
+        }
+    }
 }
 
 /// What the tab asks the effects to play ([`Effect::Hear`]), by the
 /// bench's own player on the game's synth.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hear {
-    /// A role's atoms struck together (a layered role's layers), as the
-    /// game plays them in `theme`.
-    Role {
-        /// The atoms.
-        atoms: Vec<Atom>,
-        /// The theme.
-        theme: &'static Theme,
+    /// A sound itself: its patches (a layered sound's layers, each as the
+    /// theme selected plays that role) struck together on the bench's
+    /// scratch voices.
+    Sound {
+        /// Its name.
+        name: String,
+        /// Its patches.
+        patches: Vec<Patch>,
     },
     /// The sequencer's moment (its place among the theme's), as edited,
     /// alone at `tier`, in `key` (none: unpitched) at `bpm`, by its
@@ -104,11 +120,11 @@ pub enum ThemesAction {
     Theme(String),
     /// What it shows.
     Section(Section),
-    /// A role selected (its place).
-    Role(usize),
-    /// The sound list opened for the role at this place (selected), or
-    /// closed if it is open for it.
-    Sounds(usize),
+    /// A role selected, by its name.
+    Role(String),
+    /// The sound list opened for this role (selected), or closed if it is
+    /// open for it.
+    Sounds(String),
     /// The sound list closed.
     Close,
     /// `role` of the theme selected played on `sound` (none: the user's
@@ -119,18 +135,15 @@ pub enum ThemesAction {
         /// The sound.
         sound: Option<String>,
     },
-    /// The role at this place heard (selected).
-    Hear(usize),
+    /// This role's sound heard (the role selected).
+    Hear(String),
     /// The sequencer's ([`sequencer`]).
     Seq(SeqAction),
 }
 
-/// The name of the theme selected: the one chosen while there is such a
-/// theme, else the one in force.
+/// The name of the theme selected.
 pub fn name(state: &State) -> &str {
-    (state.themes_tab.theme.as_deref())
-        .filter(|n| state.catalog.theme(n).is_some())
-        .unwrap_or(state.theme().name)
+    &state.themes_tab.theme
 }
 
 /// The theme selected as the catalog lists it.
@@ -138,11 +151,10 @@ pub fn entry(state: &State) -> Option<&ThemeEntry> {
     state.catalog.theme(name(state))
 }
 
-/// The theme selected as the game plays it, if it is one of the game's
-/// ([`THEMES`]): the moments and what is heard are the game's themes'.
+/// The theme selected as the game plays it, if it is one of the game's:
+/// the moments are the game's themes'.
 pub fn game_theme(state: &State) -> Option<&'static Theme> {
-    let name = name(state);
-    THEMES.iter().copied().find(|t| t.name == name)
+    Theme::named(name(state))
 }
 
 /// The roles of the theme selected, each with the sound it plays.
@@ -150,69 +162,55 @@ pub fn roles(state: &State) -> &[RoleSound] {
     entry(state).map_or(&[], |t| t.roles.as_slice())
 }
 
-/// The role selected.
+/// The role selected (none chosen yet: the first).
 pub fn role(state: &State) -> Option<&RoleSound> {
     let roles = roles(state);
-    roles.get(state.themes_tab.role.min(roles.len().saturating_sub(1)))
+    (roles.iter())
+        .find(|r| r.role == state.themes_tab.role)
+        .or(roles.first())
 }
 
 /// The sounds `role` can be played on: the library's of its kind (a
 /// patch for an atom, a layered sound for a layered role), by name.
-pub fn sound_choices<'a>(state: &'a State, role: &str) -> Vec<&'a Entry> {
-    let kind = match Atom::named(role) {
+pub fn sound_choices<'a>(state: &'a State, role: &str) -> &'a [Entry] {
+    let kind = match crate::sfx::conductor::Atom::named(role) {
         Some(_) => Kind::Patch,
         None => Kind::Layered,
     };
-    (state.catalog.sounds.iter())
-        .filter(|e| e.kind == kind)
+    state.catalog.sounds(kind)
+}
+
+/// The patches the sound `name` is struck on, as the book has them now: a
+/// patch's own, or each layer of a layered sound as the theme selected
+/// plays that role (its own name's sound where it has no such role).
+pub fn sound_patches(state: &State, name: &str) -> Vec<Patch> {
+    if let Some(p) = state.patches.patch(name) {
+        return vec![p];
+    }
+    let Some(layers) = state.catalog.layers.get(name) else {
+        return Vec::new();
+    };
+    (layers.iter())
+        .filter_map(|layer| {
+            let sound = (roles(state).iter())
+                .find(|r| r.role == *layer)
+                .map_or(layer.as_str(), |r| r.sound.as_str());
+            state.patches.patch(sound)
+        })
         .collect()
 }
 
-/// Whether `role` has a mapping of the user's in the theme's own file
-/// (the one standing, or one passed over): what a set-back takes away.
-pub fn user_mapped(role: &RoleSound) -> bool {
-    let mine = Mapped::Own(Source::User);
-    role.from == mine || role.passed.iter().any(|m| m.from == mine)
-}
-
-/// The key the moments play in: the song's (shifted as it is heard), else
-/// none.
-pub fn key(state: &State) -> Option<Key> {
-    let key = super::karaoke::rhythm_of(state)?.analysis.key?;
-    let tonic = (i32::from(key.tonic()) + i32::from(state.playing.key)).rem_euclid(12);
-    Some(Key::on(tonic as u8, key.minor()))
-}
-
-/// The tempo they play at: the song's, else [`TEMPO`].
-pub fn tempo(state: &State) -> f64 {
-    super::karaoke::rhythm_of(state)
-        .and_then(|r| r.analysis.summary)
-        .map(|s| s.bpm)
-        .filter(|b| *b > 0.0)
-        .unwrap_or(TEMPO)
-}
-
-/// The theme `name` selected: the sound list closed, the role kept at its
-/// place, the sequencer anew on its first moment (the tier kept).
+/// The theme `name` selected; the sequencer made anew for it, the sound
+/// list closed ([`settle`] does the same for any change). The one
+/// selected already changes nothing (its editor stays as it is).
 fn select_theme(state: &mut State, name: String) {
-    if name == self::name(state) {
-        return;
-    }
-    let tab = &mut state.themes_tab;
-    tab.theme = Some(name);
-    tab.picking = None;
-    tab.seq = Seq {
-        tier: tab.seq.tier,
-        ..Seq::default()
-    };
+    state.themes_tab.theme = name;
+    settle_theme(state);
 }
 
 /// The theme `by` places on from the one selected, in the catalog's order.
 fn step_theme(state: &mut State, by: i32) {
-    let names: Vec<&str> = state
-        .catalog
-        .themes
-        .iter()
+    let names: Vec<&str> = (state.catalog.themes.iter())
         .map(|t| t.name.as_str())
         .collect();
     if names.is_empty() {
@@ -224,31 +222,47 @@ fn step_theme(state: &mut State, by: i32) {
     select_theme(state, to);
 }
 
-/// The role at `k` selected (kept among the theme's).
-fn select_role(state: &mut State, k: usize) {
-    let n = roles(state).len();
-    state.themes_tab.role = k.min(n.saturating_sub(1));
+/// The role `role` selected.
+fn select_role(state: &mut State, role: &str) {
+    if role != state.themes_tab.role {
+        state.themes_tab.role = role.to_owned();
+        state.themes_tab.picking = None;
+    }
 }
 
-/// The role at `k` heard as the game plays it in the theme selected; a
-/// theme the game does not play, or a role nothing plays, said.
-fn hear(state: &mut State, k: usize, fx: &mut Vec<Effect>) {
-    select_role(state, k);
-    let Some(role) = role(state).map(|r| r.role.clone()) else {
+/// The role `by` places on from the one selected (kept among the
+/// theme's).
+fn step_role(state: &mut State, by: i32) {
+    let roles = roles(state);
+    if roles.is_empty() {
         return;
-    };
-    let Some(theme) = game_theme(state) else {
-        state.info("Heard once the game plays this theme: it plays its own themes only so far");
-        return;
-    };
-    let atoms = match Atom::named(&role) {
-        Some(atom) => Some(vec![atom]),
-        None => state.roles.layered(theme, &role).map(<[Atom]>::to_vec),
-    };
-    match atoms {
-        Some(atoms) => fx.push(Effect::Hear(Hear::Role { atoms, theme })),
-        None => state.info(format!("{role} plays nothing in {}", theme.title)),
     }
+    let at = role(state).and_then(|r| roles.iter().position(|x| x.role == r.role));
+    let to = (at.unwrap_or(0) as i32 + by).clamp(0, roles.len() as i32 - 1) as usize;
+    let to = roles[to].role.clone();
+    select_role(state, &to);
+}
+
+/// The role `role` selected and its sound heard; one that plays nothing
+/// said.
+fn hear(state: &mut State, role: &str, fx: &mut Vec<Effect>) {
+    select_role(state, role);
+    let Some(name) = role_named(state, role).map(|r| r.sound.clone()) else {
+        return;
+    };
+    let patches = sound_patches(state, &name);
+    if patches.is_empty() {
+        state.info(format!(
+            "{role} plays nothing: {name} is not a sound there is"
+        ));
+        return;
+    }
+    fx.push(Effect::Hear(Hear::Sound { name, patches }));
+}
+
+/// The role named `role` of the theme selected.
+fn role_named<'a>(state: &'a State, role: &str) -> Option<&'a RoleSound> {
+    roles(state).iter().find(|r| r.role == role)
 }
 
 /// Whether a change to the theme's sounds is refused this session (the
@@ -263,17 +277,38 @@ fn refused(state: &mut State) -> bool {
     state.sounds_read_only
 }
 
+/// The sound list opened for `role` (selected), on the sound it plays;
+/// in the sounds alone, refused while the library is not written.
+fn open_list(state: &mut State, role: &str) {
+    if state.themes_tab.section != Section::Sounds || refused(state) {
+        return;
+    }
+    select_role(state, role);
+    let Some(now) = role_named(state, role).map(|r| r.sound.clone()) else {
+        return;
+    };
+    let at = (sound_choices(state, role).iter()).position(|e| e.name == now);
+    state.themes_tab.picking = Some(at.unwrap_or(0));
+}
+
 /// `role` of the theme selected played on `sound` (none: the user's
 /// mapping taken away), written to the user's theme by the library's
-/// store; nothing asked where nothing changes.
+/// store. The sound it plays already, chosen, is pinned as the theme's
+/// own of the user's (unless it is so already); nothing to set back asks
+/// nothing.
 fn map(state: &mut State, role: String, sound: Option<String>, fx: &mut Vec<Effect>) {
     state.themes_tab.picking = None;
-    let Some(now) = roles(state).iter().find(|r| r.role == role).cloned() else {
+    let Some(now) = role_named(state, &role).cloned() else {
         return;
     };
     let same = match &sound {
-        Some(s) => *s == now.sound && now.found && now.passed.is_empty(),
-        None => !user_mapped(&now),
+        Some(s) => {
+            *s == now.sound
+                && now.found
+                && now.passed.is_empty()
+                && now.from == Mapped::Own(Source::User)
+        }
+        None => !now.user_mapped(),
     };
     if same || refused(state) {
         return;
@@ -299,29 +334,20 @@ pub fn act(state: &mut State, what: ThemesAction, fx: &mut Vec<Effect>) {
                 tab.seq.naming = None;
             }
         }
-        ThemesAction::Role(k) => select_role(state, k),
-        ThemesAction::Sounds(k) => {
-            let open = state.themes_tab.picking.is_some() && state.themes_tab.role == k;
-            select_role(state, k);
-            state.themes_tab.picking = if open { None } else { open_at(state) };
+        ThemesAction::Role(role) => select_role(state, &role),
+        ThemesAction::Sounds(role) => {
+            let open = state.themes_tab.picking.is_some() && state.themes_tab.role == role;
+            if open {
+                state.themes_tab.picking = None;
+            } else {
+                open_list(state, &role);
+            }
         }
         ThemesAction::Close => state.themes_tab.picking = None,
         ThemesAction::Map { role, sound } => map(state, role, sound, fx),
-        ThemesAction::Hear(k) => hear(state, k, fx),
+        ThemesAction::Hear(role) => hear(state, &role, fx),
         ThemesAction::Seq(a) => sequencer::act(state, a, fx),
     }
-}
-
-/// Where the sound list opens for the role selected: on the sound it
-/// plays (else the first).
-fn open_at(state: &State) -> Option<usize> {
-    let role = role(state)?;
-    let choices = sound_choices(state, &role.role);
-    Some(
-        (choices.iter())
-            .position(|e| e.name == role.sound)
-            .unwrap_or(0),
-    )
 }
 
 /// A key while the sound list is open: `↑` `↓` through it, `enter`
@@ -341,9 +367,7 @@ fn list_key(state: &mut State, cursor: usize, op: Op, fx: &mut Vec<Effect>) -> b
         Op::Top => state.themes_tab.picking = Some(0),
         Op::Bottom => state.themes_tab.picking = Some(n.saturating_sub(1)),
         Op::Open => {
-            let sound = sound_choices(state, &role)
-                .get(cursor)
-                .map(|e| e.name.clone());
+            let sound = (sound_choices(state, &role).get(cursor)).map(|e| e.name.clone());
             match sound {
                 Some(sound) => map(state, role, Some(sound), fx),
                 None => state.themes_tab.picking = None,
@@ -355,12 +379,16 @@ fn list_key(state: &mut State, cursor: usize, op: Op, fx: &mut Vec<Effect>) -> b
     true
 }
 
-/// What a key does on the tab; whether it was the tab's.
+/// What a key does on the tab; whether it was the tab's. While the
+/// sequencer has the keys (or a track's name is written), the theme and
+/// the section stay: `[` `]` `m` do nothing, so its editor is never wiped.
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if let Some(cursor) = state.themes_tab.picking {
         return list_key(state, cursor, op, fx);
     }
+    let editing = sequencer::has_keys(state) || sequencer::naming(state);
     match op {
+        Op::ThemeStep(_) | Op::ThemesSection if editing => return true,
         Op::ThemeStep(by) => {
             step_theme(state, i32::from(by));
             return true;
@@ -378,34 +406,58 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if state.themes_tab.section == Section::Moments {
         return sequencer::apply(state, op, fx);
     }
-    let at = state.themes_tab.role;
-    let last = roles(state).len().saturating_sub(1);
+    let Some(selected) = role(state).map(|r| r.role.clone()) else {
+        return false;
+    };
+    let last = roles(state).len() as i32;
     match op {
-        Op::Up => select_role(state, at.saturating_sub(1)),
-        Op::Down => select_role(state, (at + 1).min(last)),
-        Op::PageUp => select_role(state, at.saturating_sub(PAGE)),
-        Op::PageDown => select_role(state, (at + PAGE).min(last)),
-        Op::Top => select_role(state, 0),
-        Op::Bottom => select_role(state, last),
-        Op::Open => act(state, ThemesAction::Sounds(at), fx),
-        Op::SeqPlay => hear(state, at, fx),
-        Op::ThemesReset => {
-            if let Some(role) = role(state).map(|r| r.role.clone()) {
-                map(state, role, None, fx);
-            }
-        }
+        Op::Up => step_role(state, -1),
+        Op::Down => step_role(state, 1),
+        Op::PageUp => step_role(state, -(PAGE as i32)),
+        Op::PageDown => step_role(state, PAGE as i32),
+        Op::Top => step_role(state, -last),
+        Op::Bottom => step_role(state, last),
+        Op::Open => open_list(state, &selected),
+        Op::SeqPlay => hear(state, &selected, fx),
+        Op::ThemesReset => map(state, selected, None, fx),
         _ => return false,
     }
     true
 }
 
-/// After any action: the role kept among the theme's; once the tab is
+/// The theme selected kept one there is (taken away by a reload: the one
+/// in force, else the first), and the sequencer made for it: anew, the
+/// sound list closed, wherever it was made for another.
+fn settle_theme(state: &mut State) {
+    if state.catalog.theme(name(state)).is_none() {
+        let fallback = (state.catalog.theme(state.theme().name))
+            .or(state.catalog.themes.first())
+            .map(|t| t.name.clone());
+        if let Some(fallback) = fallback {
+            state.themes_tab.theme = fallback;
+        }
+    }
+    let tab = &mut state.themes_tab;
+    if tab.seq.theme != tab.theme {
+        tab.seq = Seq::fresh(tab.theme.clone(), tab.seq.tier);
+        tab.picking = None;
+    }
+}
+
+/// After any action: the theme and its sequencer settled
+/// ([`settle_theme`]), the role one of the theme's, the sound list's place
+/// within it (closed out of the sounds, or with none); once the tab is
 /// left, the sound list closes and the sequencer gives the keys back (a
 /// name being written let go of, a slider too).
 pub(crate) fn settle(state: &mut State) {
-    let n = roles(state).len();
+    settle_theme(state);
+    let role = role(state).map(|r| r.role.clone()).unwrap_or_default();
+    let n = sound_choices(state, &role).len();
     let tab = &mut state.themes_tab;
-    tab.role = tab.role.min(n.saturating_sub(1));
+    tab.role = role;
+    tab.picking = (tab.picking)
+        .filter(|_| n > 0 && tab.section == Section::Sounds)
+        .map(|k| k.min(n - 1));
     if !state.showing(Side::Themes) {
         let tab = &mut state.themes_tab;
         tab.picking = None;
@@ -416,143 +468,4 @@ pub(crate) fn settle(state: &mut State) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::update;
-    use crate::core::Action;
-
-    fn tab() -> State {
-        let mut state = State::new("/music".into(), crate::config::Config::default());
-        state.side = Side::Themes;
-        state
-    }
-
-    fn themes(state: &mut State, a: ThemesAction) -> Vec<Effect> {
-        update(state, Action::Themes(a))
-    }
-
-    /// The theme in force is selected until one is chosen; `[` `]` step
-    /// through the catalog, the role kept at its place.
-    #[test]
-    fn the_theme_in_force_is_selected_until_one_is_chosen() {
-        let mut state = tab();
-        assert_eq!(name(&state), "classic");
-        themes(&mut state, ThemesAction::Theme("winter".into()));
-        assert_eq!(name(&state), "winter");
-        assert_eq!(game_theme(&state).map(|t| t.name), Some("winter"));
-        update(&mut state, Action::Op(Op::ThemeStep(-1)));
-        let names: Vec<&str> = state
-            .catalog
-            .themes
-            .iter()
-            .map(|t| t.name.as_str())
-            .collect();
-        let winter = names.iter().position(|n| *n == "winter").unwrap();
-        assert_eq!(name(&state), names[winter - 1]);
-        themes(&mut state, ThemesAction::Theme("plain".into()));
-        assert_eq!(game_theme(&state), None);
-        let fx = themes(&mut state, ThemesAction::Hear(0));
-        assert!(fx.is_empty(), "plain is not played by the game: {fx:?}");
-        themes(&mut state, ThemesAction::Theme("gone".into()));
-        assert_eq!(
-            name(&state),
-            "classic",
-            "a theme not there: the one in force"
-        );
-    }
-
-    /// A role's sound chosen from its list (the sounds of its kind) is
-    /// written as the theme's mapping; set back, the user's mapping goes;
-    /// while the library is not written both are refused.
-    #[test]
-    fn a_role_s_sound_is_chosen_from_its_list_and_set_back() {
-        let mut state = tab();
-        themes(&mut state, ThemesAction::Theme("fall".into()));
-        let chime = roles(&state)
-            .iter()
-            .position(|r| r.role == "Chime")
-            .unwrap();
-        themes(&mut state, ThemesAction::Sounds(chime));
-        let at = state.themes_tab.picking.expect("the list open");
-        let choices = sound_choices(&state, "Chime");
-        assert!(choices.iter().all(|e| e.kind == Kind::Patch));
-        assert_eq!(choices[at].name, role(&state).unwrap().sound);
-        let winter = choices
-            .iter()
-            .position(|e| e.name == "Winter Chime")
-            .unwrap();
-        state.themes_tab.picking = Some(winter);
-        let fx = update(&mut state, Action::Op(Op::Open));
-        let want = LibraryJob::Map {
-            theme: "fall".into(),
-            role: "Chime".into(),
-            sound: Some("Winter Chime".into()),
-        };
-        assert_eq!(fx, [Effect::Library(want)]);
-        assert_eq!(state.themes_tab.picking, None);
-        // Nothing of the user's to set back yet: nothing asked.
-        let fx = update(&mut state, Action::Op(Op::ThemesReset));
-        assert!(fx.is_empty(), "{fx:?}");
-        let brass = sound_choices(&state, "Brass");
-        assert!(brass.iter().all(|e| e.kind == Kind::Layered) && !brass.is_empty());
-        state.sounds_read_only = true;
-        let fx = themes(
-            &mut state,
-            ThemesAction::Map {
-                role: "Chime".into(),
-                sound: Some("Winter Chime".into()),
-            },
-        );
-        assert!(fx.is_empty());
-        assert!(state.message.is_some());
-    }
-
-    /// A role is heard in a game theme: an atom alone, a layered role's
-    /// layers together.
-    #[test]
-    fn a_role_is_heard_as_the_game_plays_it() {
-        let mut state = tab();
-        themes(&mut state, ThemesAction::Theme("winter".into()));
-        let at = |s: &State, r: &str| roles(s).iter().position(|x| x.role == r).unwrap();
-        let k = at(&state, "Chime");
-        let fx = themes(&mut state, ThemesAction::Hear(k));
-        let winter = &crate::theme::WINTER;
-        assert_eq!(
-            fx,
-            [Effect::Hear(Hear::Role {
-                atoms: vec![Atom::Chime],
-                theme: winter
-            })]
-        );
-        let k = at(&state, "Brass");
-        let fx = themes(&mut state, ThemesAction::Hear(k));
-        assert_eq!(
-            fx,
-            [Effect::Hear(Hear::Role {
-                atoms: vec![Atom::BrassSaw, Atom::BrassPd],
-                theme: winter
-            })]
-        );
-    }
-
-    /// The sound list goes with the tab, and its keys are its own while
-    /// it is open.
-    #[test]
-    fn the_sound_list_takes_the_keys_and_goes_with_the_tab() {
-        use crate::core::keymap::{contexts, Context};
-        let mut state = tab();
-        update(&mut state, Action::Op(Op::Down));
-        assert_eq!(state.themes_tab.role, 1);
-        update(&mut state, Action::Op(Op::Open));
-        assert_eq!(contexts(&state)[0], Context::ChoiceList);
-        let at = state.themes_tab.picking.unwrap();
-        update(&mut state, Action::Op(Op::Down));
-        assert_eq!(state.themes_tab.picking, Some(at + 1));
-        update(&mut state, Action::Op(Op::Back));
-        assert_eq!(state.themes_tab.picking, None);
-        assert_eq!(contexts(&state)[0], Context::Themes);
-        update(&mut state, Action::Op(Op::Open));
-        update(&mut state, Action::ShowSide(Side::Browser));
-        assert_eq!(state.themes_tab.picking, None);
-    }
-}
+mod tests;

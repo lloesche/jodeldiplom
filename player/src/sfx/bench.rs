@@ -310,7 +310,7 @@ const TICKS: u32 = 16;
 /// (it is let go of with the key).
 const KEY_HOLD: f64 = 10.0;
 
-/// The note a role is struck on when it is heard alone (A4), and how long
+/// The note a sound is struck on when it is heard alone (A4), and how long
 /// it is held, seconds (a patch that holds no note lets it go at once).
 const STRIKE_NOTE: f32 = 69.0;
 const STRIKE_HOLD: f64 = 0.4;
@@ -426,16 +426,30 @@ impl Bench {
         c.score(out).play(n.tag(held.tag()));
     }
 
-    /// `atoms` struck together from `at` on their patches in `theme`, a
-    /// short note each at [`STRIKE_NOTE`] (a role heard on the Themes tab:
-    /// a layered role's layers together).
-    pub fn strike(&mut self, out: &mut impl Commands, (at, theme): (u64, &Theme), atoms: &[Atom]) {
+    /// The first `count` scratch patches ([`conductor::scratch`]) struck
+    /// together from `at`, a short note each at [`STRIKE_NOTE`]: a sound
+    /// heard alone on the Themes tab (a layered one's layers together).
+    pub fn scratch(&mut self, out: &mut impl Commands, at: u64, count: usize) {
         let hold = (STRIKE_HOLD * f64::from(self.rate())) as u64;
-        let c = &mut self.conductor;
-        c.set_theme(theme);
-        for &atom in atoms {
-            c.score(out)
-                .play(Note::new(at, atom, STRIKE_NOTE).vel(0.85).hold(hold));
+        for k in 0..count.min(conductor::SCRATCH) {
+            let note = jodel_synth::NoteOn {
+                note: STRIKE_NOTE,
+                velocity: 0.85,
+                seed: 1 + k as u32,
+                pan: 0.0,
+                shape: 0.0,
+                glide: None,
+                line: 0,
+            };
+            out.send(jodel_synth::Command::At {
+                frame: at,
+                tag: jodel_synth::Tag::NONE,
+                cue: jodel_synth::Cue::Note {
+                    patch: conductor::scratch(k),
+                    note,
+                    length: Some(hold),
+                },
+            });
         }
     }
 
@@ -515,6 +529,32 @@ fn atoms(what: What) -> Vec<Atom> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sound heard alone strikes the scratch patches it was told, one
+    /// note each on the same frame, never more than there are.
+    #[test]
+    fn a_sound_heard_alone_strikes_the_scratch_patches() {
+        let mut bench = Bench::new(48_000);
+        let mut out: Vec<jodel_synth::Command> = Vec::new();
+        bench.scratch(&mut out, 100, 2);
+        bench.scratch(&mut out, 200, 99);
+        let notes: Vec<(u64, jodel_synth::PatchId)> = (out.iter())
+            .filter_map(|c| match *c {
+                jodel_synth::Command::At {
+                    frame,
+                    cue: jodel_synth::Cue::Note { patch, .. },
+                    ..
+                } => Some((frame, patch)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(notes.len(), 2 + conductor::SCRATCH);
+        assert_eq!(
+            notes[..2],
+            [(100, conductor::scratch(0)), (100, conductor::scratch(1))]
+        );
+        assert!(notes.iter().all(|(_, p)| conductor::of(*p).is_none()));
+    }
 
     /// Every sound plays at least one atom, and is named apart from the
     /// others of its moment; every moment has sounds, in the order the

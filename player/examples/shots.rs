@@ -793,10 +793,8 @@ fn main() {
                     &mut s,
                     Action::Themes(ThemesAction::Theme("winter".into())),
                 );
-                let chime = (jodeldiplom::core::themes_tab::roles(&s).iter())
-                    .position(|r| r.role == "Chime")
-                    .unwrap_or(0);
-                jodeldiplom::core::update(&mut s, Action::Themes(ThemesAction::Role(chime)));
+                let chime = ThemesAction::Role("Chime".into());
+                jodeldiplom::core::update(&mut s, Action::Themes(chime));
                 s
             }),
             ("themes-picker", {
@@ -808,10 +806,8 @@ fn main() {
                     &mut s,
                     Action::Themes(ThemesAction::Theme("halloween".into())),
                 );
-                let chime = (jodeldiplom::core::themes_tab::roles(&s).iter())
-                    .position(|r| r.role == "Chime")
-                    .unwrap_or(0);
-                jodeldiplom::core::update(&mut s, Action::Themes(ThemesAction::Sounds(chime)));
+                let chime = ThemesAction::Sounds("Chime".into());
+                jodeldiplom::core::update(&mut s, Action::Themes(chime));
                 s
             }),
             ("themes-seq", {

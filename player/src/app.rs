@@ -488,9 +488,7 @@ impl App {
             // built-in ones.
             let themes = crate::themes::Themes::over(data.themes());
             let sounds = crate::sounds::Sounds::over(data.sounds());
-            app.state.patches = crate::core::sound_book::SoundBook::load(&sounds);
-            app.state.roles = crate::themes::roles::load(&themes, &sounds);
-            app.state.catalog = crate::themes::catalog::Catalog::read(&themes, &sounds);
+            (app.state).take_library(crate::store::library::Reloaded::of(&themes, &sounds));
             app.state.sounds_read_only = !migrated;
             // Their moments, the user's kept over the built-in ones: what the
             // game plays.

@@ -90,7 +90,7 @@ use jodel_synth::hall::HallSettings;
 use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 
 pub use clock::Clock;
-pub use palette::{bank, every, id, of, Atom};
+pub use palette::{bank, every, id, of, scratch, Atom, SCRATCH};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::{Note, Score};
 

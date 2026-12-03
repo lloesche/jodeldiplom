@@ -341,7 +341,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Themes, &[ch(']')], Op::ThemeStep(1), "the theme after"),
     b(Themes, &[ch('m')], Op::ThemesSection, "the sounds or the moments"),
     b(Themes, &[ch('P')], Op::SeqPlay, "hear the role as the game plays it (the moments shown: play the moment, at the tier chosen)"),
-    b(Themes, &[DELETE, BACKSPACE], Op::ThemesReset, "the role's sound back to the one beneath yours (inherited, or the default)"),
+    b(ThemeSounds, &[DELETE, BACKSPACE], Op::ThemesReset, "the role's sound back to the one beneath yours (inherited, or the default)"),
     // The Shader tab.
     b(Shader, &[UP], Op::Up, "the preset above, drawn at once"),
     b(Shader, &[DOWN], Op::Down, "the preset below"),

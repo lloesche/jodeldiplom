@@ -154,7 +154,7 @@ impl SeqView {
             cursor: seq.cursor,
             on: seq.on,
             keys: seq.keys,
-            key: themes_tab::key(state),
+            key: crate::core::karaoke::song_key(state),
             knobs: chosen.map_or_else(Vec::new, knobs),
             note,
             tier: seq.tier,

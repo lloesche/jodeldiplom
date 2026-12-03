@@ -123,11 +123,17 @@ pub struct Reloaded {
 impl Reloaded {
     /// Everything read from `sounds` and the user's themes in `themes`.
     pub fn read(sounds: &Sounds, themes: &Path) -> Reloaded {
-        let themes = Themes::over(themes);
+        Reloaded::of(&Themes::over(themes), sounds)
+    }
+
+    /// Everything `themes` and `sounds` hold: each theme resolved once
+    /// (the catalog), the game's bank made of that, and the sounds' book.
+    pub fn of(themes: &Themes, sounds: &Sounds) -> Reloaded {
+        let catalog = Catalog::read(themes, sounds);
         Reloaded {
             sounds: SoundBook::load(sounds),
-            roles: crate::themes::roles::load(&themes, sounds),
-            catalog: Catalog::read(&themes, sounds),
+            roles: RoleBank::from_catalog(&catalog),
+            catalog,
         }
     }
 }

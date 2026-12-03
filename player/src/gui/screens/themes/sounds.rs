@@ -122,7 +122,7 @@ fn role_row<'a>(r: &RoleRow) -> Element<'a, Message> {
         r.sound.clone(),
         text::Ellipsis::End,
     ))
-    .on_press(act(ThemesAction::Sounds(k)))
+    .on_press(act(ThemesAction::Sounds(r.role.clone())))
     .interaction(iced::mouse::Interaction::Pointer);
     // Its id on the chip itself (a click on its middle opens it), the
     // column its own width.
@@ -130,7 +130,7 @@ fn role_row<'a>(r: &RoleRow) -> Element<'a, Message> {
     let hear = widgets::button::icon(Icon::Play)
         .small()
         .id(hear_id(k))
-        .on_press(act(ThemesAction::Hear(k)));
+        .on_press(act(ThemesAction::Hear(r.role.clone())));
     let from: Element<'a, Message> = match &r.broken {
         Some(said) => text(format!("{} · {said}", r.from))
             .size(size::CAPTION)

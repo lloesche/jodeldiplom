@@ -1707,8 +1707,14 @@ really found, as its workers tell it: never a progress they did not tell.
   Moments and the theme's title, base and what it is. Its keys: `↑` `↓`
   the roles (the moments), `[` `]` the theme before or after, `m` the
   other section, `enter` the role's sound list (the sequencer's keys),
-  `P` hears the role (plays the moment), `del` sets the role back.
+  `P` hears the role (plays the moment), `del` sets the role back (in
+  the sounds alone). `[` `]` `m` do nothing while the sequencer has the
+  keys or a track's name is written, so its editor is never wiped. The
+  theme selected is a name: whatever changes it (a click, a step, a
+  reload that took it away: then the one in force) makes the sequencer
+  anew for it and closes the sound list; the role is kept by its name.
   - `the_themes_tab_opens_and_selects_a_theme`
+  - `the_theme_keys_never_wipe_the_editor` (`core::themes_tab`)
   - `the_theme_in_force_is_selected_until_one_is_chosen` (`core::themes_tab`)
   - `the_built_in_catalog_lists_every_theme_and_its_roles` (`themes::catalog`)
 - **H2.** The Sounds section lists every role of the theme (the atoms',
@@ -1716,19 +1722,23 @@ really found, as its workers tell it: never a progress they did not tell.
   that opens the sound library's list of its kind (a patch for an atom, a
   layered sound for a layered role; floating over the section, the sound
   it plays lit, the keys its own while open: `↑` `↓`, `enter` chooses,
-  `esc` closes; it closes as the tab is left), ▶ to hear it as the game
-  plays it in that theme (an atom alone, a layered role's layers
-  together; a theme the game does not play says so), and where the
+  `esc` closes; it closes as the tab is left; while the library is not
+  written it does not open), ▶ to hear the sound itself in any theme (on
+  the bench's scratch patches after every theme's atoms: a patch alone, a
+  layered sound's layers together, each as the theme plays that role),
+  and where the
   mapping comes from in faint words (own, own and yours, inherited from
   a base, default), a broken one's fallback in the accent's. A sound
   chosen is written as the theme's mapping in the user's theme by the
-  library's store and read again; Set back (the user's mapping alone)
+  library's store and read again (the one it plays already, inherited or
+  the default, chosen: pinned as the theme's own, "own, yours"); Set back (the user's mapping alone)
   takes it away, the one beneath standing again. While the library is not
   written this session both are refused up front and said.
   - `a_role_s_sound_is_chosen_and_set_back_through_the_window`
   - `a_mapping_is_refused_while_the_library_is_not_written`
   - `a_role_s_sound_is_chosen_from_its_list_and_set_back` (`core::themes_tab`)
-  - `a_role_is_heard_as_the_game_plays_it` (`core::themes_tab`)
+  - `a_role_is_heard_as_its_sound` (`core::themes_tab`)
+  - `a_sound_heard_alone_strikes_the_scratch_patches` (`sfx::bench`)
   - `the_sound_list_takes_the_keys_and_goes_with_the_tab` (`core::themes_tab`)
   - `a_user_s_mappings_stand_over_the_ones_beneath` (`themes::roles`)
 - **H3.** The Moments section lists the selected theme's moments (the

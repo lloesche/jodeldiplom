@@ -243,20 +243,31 @@ impl Sfx {
         self.revision = all.then_some(book.revision());
     }
 
+    /// The bench ready on the desk's frames: the conductor and the synth
+    /// made, in the theme in force, the patches as the book has them told
+    /// it; with where its commands go and the frame they start on.
+    fn on_bench<'a>(&'a mut self, state: &State, desk: &'a Desk<'_>) -> Option<OnBench<'a>> {
+        self.conductor_at(desk, state);
+        self.in_theme(state);
+        self.patches(state, desk);
+        Some(OnBench {
+            bench: self.bench.as_mut()?,
+            tempo: &mut self.tempo,
+            out: desk.effects.commands(None),
+            at: desk.timebase.frame,
+        })
+    }
+
     /// What the Synth tab asks played now, on the desk's frames, by the
     /// bench's player: a sound in its key on a steady beat at its tempo
     /// (the synth told it), or a key of its keyboard pressed or let go of;
     /// the patches as the book has them first.
     pub fn bench(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::synth_tab::Bench) {
         use crate::core::synth_tab::Bench;
-        self.conductor_at(&desk, state);
-        self.in_theme(state);
-        self.patches(state, &desk);
-        let at = desk.timebase.frame;
-        let Some(b) = self.bench.as_mut() else {
+        let Some(mut on) = self.on_bench(state, &desk) else {
             return;
         };
-        let mut out = desk.effects.commands(None);
+        let at = on.at;
         match ask {
             Bench::Play {
                 what,
@@ -264,9 +275,9 @@ impl Sfx {
                 bpm,
                 theme,
             } => {
-                self.tempo.tell(&mut out, bpm);
+                on.tempo.tell(&mut on.out, bpm);
                 let book = state.moments.book(theme);
-                b.play_in(&mut out, (at, what), (theme, key.as_ref(), bpm), book);
+                (on.bench).play_in(&mut on.out, (at, what), (theme, key.as_ref(), bpm), book);
             }
             Bench::Moment {
                 moment,
@@ -274,63 +285,42 @@ impl Sfx {
                 key,
                 bpm,
                 theme,
-            } => {
-                if let Some((book, place)) = state.moments.playing(theme, moment) {
-                    self.tempo.tell(&mut out, bpm);
-                    b.moment(
-                        &mut out,
-                        at,
-                        (theme, key.as_ref(), bpm),
-                        (&book, place, tier),
-                    );
-                }
-            }
+            } => on.moment(state, (moment, tier), (theme, key, bpm)),
             Bench::Down {
                 atom,
                 note,
                 held,
                 theme,
-            } => b.down(&mut out, (at, theme), (atom, note), held),
-            Bench::Up { held } => b.up(&mut out, at, held),
+            } => on.bench.down(&mut on.out, (at, theme), (atom, note), held),
+            Bench::Up { held } => on.bench.up(&mut on.out, at, held),
         }
     }
 
     /// What the Themes tab asks played now, on the desk's frames, by the
-    /// bench's player: a role's atoms struck together, or a moment as
-    /// edited (the synth told its tempo); the patches as the book has them
-    /// first.
+    /// bench's player: a sound itself on the scratch patches (told them
+    /// first), or a moment as edited (the synth told its tempo).
     pub fn hear(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::themes_tab::Hear) {
         use crate::core::themes_tab::Hear;
-        self.conductor_at(&desk, state);
-        self.in_theme(state);
-        self.patches(state, &desk);
-        let at = desk.timebase.frame;
-        let Some(b) = self.bench.as_mut() else {
+        let Some(mut on) = self.on_bench(state, &desk) else {
             return;
         };
-        let mut out = desk.effects.commands(None);
         match ask {
-            Hear::Role { atoms, theme } => b.strike(&mut out, (at, theme), &atoms),
+            Hear::Sound { patches, .. } => {
+                let n = patches.len().min(conductor::SCRATCH);
+                for (k, p) in patches.into_iter().take(n).enumerate() {
+                    on.out.patch(conductor::scratch(k), p);
+                }
+                on.bench.scratch(&mut on.out, on.at, n);
+            }
             Hear::Moment {
                 moment,
                 tier,
                 key,
                 bpm,
                 theme,
-            } => {
-                if let Some((book, place)) = state.moments.playing(theme, moment) {
-                    self.tempo.tell(&mut out, bpm);
-                    b.moment(
-                        &mut out,
-                        at,
-                        (theme, key.as_ref(), bpm),
-                        (&book, place, tier),
-                    );
-                }
-            }
+            } => on.moment(state, (moment, tier), (theme, key, bpm)),
         }
     }
-
     /// The sung song's loudness told the conductor, so its synth's level
     /// follows it ([`conductor::calibration`]): as measured, as at the
     /// reference until it is; with no song sung the last one's stays (its
@@ -523,6 +513,33 @@ impl Sfx {
         for d in heard {
             self.on_desk(desk, Event::Diploma(d));
         }
+    }
+}
+
+/// The bench ready on the desk's frames ([`Sfx::on_bench`]).
+struct OnBench<'a> {
+    bench: &'a mut bench::Bench,
+    tempo: &'a mut conductor::Tempo,
+    out: LiveCommands<'a>,
+    at: u64,
+}
+
+impl OnBench<'_> {
+    /// The moment at `moment` of `theme`'s book in force (as edited) alone,
+    /// at `tier`, in `key` at `bpm` (the synth told it), by its landing rule:
+    /// what both benches' Play plays.
+    fn moment(
+        &mut self,
+        state: &State,
+        (moment, tier): (usize, Option<crate::tiers::Tier>),
+        (theme, key, bpm): (&'static Theme, Option<jodel_rhythm::key::Key>, f64),
+    ) {
+        let Some((book, place)) = state.moments.playing(theme, moment) else {
+            return;
+        };
+        self.tempo.tell(&mut self.out, bpm);
+        let ask = (theme, key.as_ref(), bpm);
+        (self.bench).moment(&mut self.out, self.at, ask, (&book, place, tier));
     }
 }
 

@@ -200,13 +200,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         }
         Action::Ready { path, job, facts } => work::ready(state, path, job, facts),
         Action::Failed(text) => state.error(text),
-        Action::LibraryChanged(fresh) => {
-            let fresh = *fresh;
-            state.patches = state.patches.carried_onto(fresh.sounds);
-            state.moments = state.moments.relinked(&fresh.roles);
-            state.roles = fresh.roles;
-            state.catalog = fresh.catalog;
-        }
+        Action::LibraryChanged(fresh) => state.take_library(*fresh),
         Action::Info(text) => state.info(text),
         Action::QueueSaved(result) => queue::saved(state, result),
         Action::PlaylistRead { path, tracks, how } => {

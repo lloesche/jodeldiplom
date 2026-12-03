@@ -829,6 +829,7 @@ impl State {
     /// window has reported its size ([`State::fit`]).
     pub fn new(dir: PathBuf, config: Config) -> State {
         let desk = desk::DeskState::new(&config);
+        let themes_tab = themes_tab::ThemesTab::on(config.karaoke_theme.name);
         let transition =
             transition::tab::TransitionTab::with(config.transition_preset, config.transition_tempo);
         State {
@@ -880,7 +881,7 @@ impl State {
             sounds_read_only: false,
             moments: moment_book::MomentBooks::default(),
             catalog: crate::themes::catalog::Catalog::default(),
-            themes_tab: themes_tab::ThemesTab::default(),
+            themes_tab,
             shader: shader_tab::ShaderTab::default(),
             mic: None,
             drawn_heard: None,
@@ -893,6 +894,17 @@ impl State {
     /// Whether the main screen shows `side` (a palette over it included).
     pub fn showing(&self, side: Side) -> bool {
         self.screen == Screen::Main && self.side == side
+    }
+
+    /// The sound library and the themes' mappings as read (at the start,
+    /// and after each of the library's jobs): the sounds' book (the edits
+    /// not kept carried onto it), the game's bank, the moments linked
+    /// through it again, the Themes tab's catalog.
+    pub fn take_library(&mut self, fresh: crate::store::library::Reloaded) {
+        self.patches = self.patches.carried_onto(fresh.sounds);
+        self.moments = self.moments.relinked(&fresh.roles);
+        self.roles = fresh.roles;
+        self.catalog = fresh.catalog;
     }
 
     /// Whether the keys act on `side`: it shows, and no palette is over it.
