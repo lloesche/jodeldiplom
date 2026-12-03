@@ -5,14 +5,13 @@
 //! file while it draws.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 
-use super::{check_name, Entry, Kind, Sound, SoundError, Sounds};
+use super::{Entry, Kind, Sound, SoundError, Sounds};
 
 /// Every sound of the library, as last read: its entries in the list's
 /// order ([`Sounds::list`]), each layered sound's layers, and the names a
-/// new sound cannot have.
+/// new sound cannot have (checked as the library checks them).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shelf {
     /// The library it was read from (its folder's index: names alone).
@@ -21,14 +20,6 @@ pub struct Shelf {
     entries: Vec<Entry>,
     /// Each layered sound's layers, by its name.
     layers: HashMap<String, Vec<String>>,
-    /// Its reading: new at every one, never one another shelf had.
-    generation: u64,
-}
-
-/// A reading no shelf has had before.
-fn next_generation() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The built-in sounds' shelf.
@@ -37,10 +28,7 @@ static BUILT_IN: LazyLock<Shelf> = LazyLock::new(|| Shelf::of(&Sounds::built_in(
 impl Default for Shelf {
     /// The built-in sounds alone.
     fn default() -> Shelf {
-        Shelf {
-            generation: next_generation(),
-            ..BUILT_IN.clone()
-        }
+        BUILT_IN.clone()
     }
 }
 
@@ -60,7 +48,6 @@ impl Shelf {
             sounds: sounds.clone(),
             entries,
             layers,
-            generation: next_generation(),
         }
     }
 
@@ -81,48 +68,38 @@ impl Shelf {
         self.layers.get(name).map(Vec::as_slice)
     }
 
-    /// Its reading ([`next_generation`]): what waits for the library to
-    /// change looks for a new one.
-    pub fn generation(&self) -> u64 {
-        self.generation
+    /// The layered sounds that strike the sound `name` as a layer, in the
+    /// list's order: it cannot be deleted or renamed while they do.
+    pub fn used_by(&self, name: &str) -> Vec<&str> {
+        (self.entries.iter())
+            .filter(|e| {
+                self.layers(&e.name)
+                    .is_some_and(|l| l.iter().any(|n| n == name))
+            })
+            .map(|e| e.name.as_str())
+            .collect()
     }
 
-    /// Why a new sound cannot be named `name`, as the library would refuse
-    /// it ([`crate::sounds::Library::save_as`]); none: it can.
-    pub fn new_name(&self, name: &str) -> Option<String> {
-        if let Err(why) = check_name(name) {
-            return Some(SoundError::Name(name.to_owned(), why).to_string());
-        }
-        let there = (self.sounds.clash(name)).or_else(|| self.sounds.user_clash(name));
-        there.map(|there| SoundError::Taken(there).to_string())
+    /// Whether a new sound may be named `name`, as the library checks it
+    /// ([`Sounds::check_new`]).
+    pub fn check_new(&self, name: &str) -> Result<(), SoundError> {
+        self.sounds.check_new(name)
     }
 
-    /// Why the user's own sound `from` cannot be renamed `to`, as the
-    /// library would refuse it ([`crate::sounds::Library::rename`]); none:
-    /// it can (a change of case alone too).
-    pub fn rename(&self, from: &str, to: &str) -> Option<String> {
-        if let Err(why) = check_name(to) {
-            return Some(SoundError::Name(to.to_owned(), why).to_string());
-        }
-        if from == to {
-            return Some("it has that name already".to_owned());
-        }
-        let other = self.sounds.clash(to).filter(|n| n != from);
-        let user = self.sounds.user_clash(to).filter(|n| n != from);
-        other
-            .or(user)
-            .map(|there| SoundError::Taken(there).to_string())
+    /// Whether the user's own sound `from` may be renamed `to`, as the
+    /// library checks it ([`Sounds::check_rename`]).
+    pub fn check_rename(&self, from: &str, to: &str) -> Result<(), SoundError> {
+        self.sounds.check_rename(from, to)
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sounds::{Library, Origin};
 
     /// The shelf lists what the library lists, with the layered sounds'
-    /// layers; a new name is checked as the library checks it (case
-    /// aside), a rename too; every reading is a new generation.
+    /// layers and what strikes each layer; a new name is checked as the
+    /// library checks it (case aside), a rename too.
     #[test]
     fn the_shelf_lists_and_checks_names_as_the_library() {
         let dir = jodel_testkit::TempDir::new("shelf");
@@ -137,14 +114,15 @@ mod tests {
             Some(&["BrassSaw".to_owned(), "BrassPd".to_owned()][..])
         );
         assert_eq!(shelf.layers("Pop"), None);
-        assert!(shelf.new_name("Yours").is_none());
-        assert!(shelf.new_name("pop").unwrap().contains("Pop"), "case aside");
-        assert!(shelf.new_name("mine").unwrap().contains("Mine"));
-        assert!(shelf.new_name("").is_some());
-        assert!(shelf.rename("Mine", "MINE").is_none(), "case alone");
-        assert!(shelf.rename("Mine", "Mine").is_some());
-        assert!(shelf.rename("Mine", "Chime").unwrap().contains("Chime"));
-        assert_ne!(Shelf::of(library.sounds()).generation(), shelf.generation());
-        assert_ne!(Shelf::default().generation(), Shelf::default().generation());
+        assert!(shelf.check_new("Yours").is_ok());
+        let why = shelf.check_new("pop").unwrap_err().to_string();
+        assert!(why.contains("Pop"), "case aside: {why}");
+        assert!(shelf.check_new("mine").is_err());
+        assert!(shelf.check_new("").is_err());
+        assert!(shelf.check_rename("Mine", "MINE").is_ok(), "case alone");
+        assert!(shelf.check_rename("Mine", "Chime").is_err());
+        assert!(shelf.check_rename("Chime", "Mine 2").is_err(), "built in");
+        assert_eq!(shelf.used_by("BrassPd"), ["Brass"]);
+        assert!(shelf.used_by("Mine").is_empty());
     }
 }

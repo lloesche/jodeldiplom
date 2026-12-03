@@ -204,6 +204,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             let fresh = *fresh;
             state.patches = state.patches.carried_onto(fresh.sounds);
             state.shelf = fresh.shelf;
+            super::synth_tab::answered(state, fresh.answered.as_ref());
             state.moments = state.moments.relinked(&fresh.roles);
             state.roles = fresh.roles;
         }

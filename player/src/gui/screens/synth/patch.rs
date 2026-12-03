@@ -69,7 +69,7 @@ fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
                 widgets::chip(format!("{}{mark}", l.name))
                     .lit(l.shown.then_some(look::accent()))
                     .id(layer_id(l.place))
-                    .on_press(Message::Act(Action::Synth(SynthAction::Atom(l.place)))),
+                    .on_press(Message::Act(Action::Synth(SynthAction::Layer(l.place)))),
             ))
         },
     );

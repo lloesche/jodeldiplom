@@ -1677,11 +1677,14 @@ does nothing to it: **New** (a sound on the engine shown, at its
 defaults), **Save** (a built-in sound's edit is kept as your file over
 it, `sounds/<sound>.txt` in the data folder, read over the built-in one
 at every start; your own sound is written again), **Save as** (the
-sound as it is now as a new sound of your own; a layered one's layers
-are copied with it, so the copy is edited apart from the original),
+sound as it is now as a new sound of your own; a layered one's edited
+layers are copied with it, named after the new sound and the rest of the
+layer's name, `BrassPd` of `Brass` saved as `Horns` being `Horns Pd`,
+the other layers staying the originals),
 **As built** (your file over a built-in sound taken away: it is as built
 again), **Undo edits** (what is not saved dropped), **Rename** and
-**Delete** (your own sounds only). A name is asked in the header and
+**Delete** (your own sounds only, and not one a layered sound strikes).
+A name is asked in the header and
 checked as you write it (a name another sound has, case aside, or one a
 file cannot have, is refused, and why is said); Delete and As built ask
 first. See `docs/themes.md` for the files.
@@ -1703,10 +1706,10 @@ they play.
 | `a` `s` `d` `f` `g` `h` `j` `k` `l` `;` `'` | the keyboard's white keys (held as long as the key) |
 | `w` `e` `t` `y` `u` `o` `p` | its black keys |
 | `z` `x` | the computer's keys an octave down, up |
-| `N` | a new sound (its name asked) |
-| `K` (or `ctrl+s`) | save the sound's edits |
+| `C` | a new sound (its name asked) |
+| `K` | save the sound's edits |
 | `A` | save the sound as a new one (its name asked) |
-| `R` | rename your own sound |
+| `E` | rename your own sound |
 | `U` (or `ctrl+z`) | undo the edits not saved |
 | `del` (or `backspace`) | delete your own sound, or set an edited built-in one back as built (asked first) |
 ### The Shader tab

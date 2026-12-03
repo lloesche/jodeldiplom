@@ -454,7 +454,11 @@ fn the_synth_tab_plays_the_sound_selected() {
         sfx.frame(&state, desk());
         ticks.tick();
         let at = mixer.timebase().frame as usize;
-        sfx.bench(&state, desk(), Bench::Tap { note: LOW });
+        let tap = Bench::Tap {
+            sound: name.into(),
+            note: LOW,
+        };
+        sfx.bench(&state, desk(), tap);
         for _ in 0..GAP / 480 {
             ticks.tick();
         }

@@ -15,7 +15,7 @@ use std::sync::{Arc, LazyLock};
 
 use jodel_synth::Patch;
 
-use crate::sounds::{Sound, Sounds};
+use crate::sounds::{Kind, Shelf, Sound, Sounds};
 
 /// Where a sound's patch stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +39,11 @@ impl PatchStatus {
             PatchStatus::Kept => "kept",
             PatchStatus::KeptEdited => "kept, edited since",
         }
+    }
+
+    /// Whether it has an edit not kept yet.
+    pub fn is_edited(self) -> bool {
+        matches!(self, PatchStatus::Edited | PatchStatus::KeptEdited)
     }
 }
 
@@ -141,6 +146,23 @@ impl SoundBook {
     pub fn patch(&self, name: &str) -> Option<Patch> {
         let page = self.pages.get(name)?;
         page.edited.or(page.stored())
+    }
+
+    /// What the sound `name` strikes, each by its sound's name, with its
+    /// patch as the book has it: a patch's itself, a layered sound's each
+    /// layer as `shelf` lists them (one that is no patch here: none); none
+    /// at all for a sound `shelf` does not list.
+    pub fn struck(&self, shelf: &Shelf, name: &str) -> Vec<(String, Option<Patch>)> {
+        let names: Vec<&str> = match shelf.entry(name).map(|e| e.kind) {
+            Some(Kind::Patch) => vec![name],
+            Some(Kind::Layered) => (shelf.layers(name).unwrap_or_default().iter())
+                .map(String::as_str)
+                .collect(),
+            None => Vec::new(),
+        };
+        (names.into_iter())
+            .map(|n| (n.to_owned(), self.patch(n)))
+            .collect()
     }
 
     /// The sound `name`'s patch as built: what "As built" goes back to

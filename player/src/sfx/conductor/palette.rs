@@ -130,20 +130,22 @@ pub fn every() -> impl Iterator<Item = (&'static Theme, Atom)> {
     (THEMES.into_iter()).flat_map(|theme| Atom::ALL.map(|atom| (theme, atom)))
 }
 
-/// The patches the Synth tab plays its sound on ([`audition`]): a patch's
-/// on the first, a layered sound's each layer on one of its own (layers
-/// past these are not played).
+/// The slots the bench plays a sound on ([`audition`]): a patch's on the
+/// first, a layered sound's each layer on one of its own (layers past
+/// these are not played: [`crate::sfx::bench::Audition`] says so).
 pub const AUDITION: usize = 8;
 
-/// The Synth tab's `k`th patch in the bank, after every theme's atoms.
+/// The bench's `k`th slot in the bank (`k` under [`AUDITION`]), after
+/// every theme's atoms.
 pub fn audition(k: usize) -> PatchId {
-    PatchId::nth(THEMES.len() * Atom::ALL.len() + k.min(AUDITION - 1))
+    debug_assert!(k < AUDITION, "slot {k} of {AUDITION}");
+    PatchId::nth(THEMES.len() * Atom::ALL.len() + k)
 }
 
 /// The bank of every theme's atoms, each as `patch` has it (the theme's
-/// own: [`Theme::patch`]; or as edited), in [`id`]'s order; then the Synth
-/// tab's patches ([`audition`]), each the first theme's first atom's until
-/// the tab tells it its sound.
+/// own: [`Theme::patch`]; or as edited), in [`id`]'s order; then the
+/// bench's slots ([`audition`]), each the first theme's first atom's until
+/// it is told a sound.
 pub fn bank(patch: impl Fn(&'static Theme, Atom) -> Patch) -> Bank {
     let mut bank = Bank::new();
     for (theme, atom) in every() {

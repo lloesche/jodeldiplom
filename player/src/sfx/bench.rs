@@ -15,7 +15,7 @@ use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
 use jodel_rhythm::key::Key;
-use jodel_synth::{Command, Commands, Cue, NoteOn, PatchId, Tag};
+use jodel_synth::{Command, Commands, Cue, NoteOn, Patch, PatchId, Tag};
 
 use super::conductor::{self, tags, Atom, Called, Clock, Conductor, Diploma, Event, Sheet};
 use crate::moment::Book;
@@ -432,7 +432,9 @@ impl Bench {
     }
 
     /// `note` on each of `patches` from `at` with `tag`, held `hold`
-    /// frames.
+    /// frames. The notes are written here, not by the conductor's score:
+    /// a score plays atoms in a theme, these are slots of the bank that
+    /// are no atom's (and the keys want no variation of the score's).
     fn strike(
         &mut self,
         out: &mut impl Commands,
@@ -465,6 +467,51 @@ impl Bench {
     /// pressed on).
     pub fn up(&mut self, out: &mut impl Commands, at: u64, held: Held) {
         self.conductor.score(out).release(at, held.tag());
+    }
+}
+
+/// The bench's slots in the synth's bank ([`conductor::audition`]) and the
+/// patches the synth has in them: a sound's patches are put in them before
+/// it is struck there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Audition {
+    told: Vec<Patch>,
+}
+
+impl Audition {
+    /// The slots as the bank is made: each holding `first`
+    /// ([`conductor::bank`]).
+    pub fn new(first: Patch) -> Audition {
+        Audition {
+            told: vec![first; conductor::AUDITION],
+        }
+    }
+
+    /// `patches` in the slots, the first in the first, each told the synth
+    /// by `tell` (whether it took it) where it has another there: the
+    /// slots they are in. Patches past the slots are not played (and
+    /// noted).
+    pub fn tell(
+        &mut self,
+        patches: &[Patch],
+        mut tell: impl FnMut(PatchId, Patch) -> bool,
+    ) -> Vec<PatchId> {
+        if patches.len() > conductor::AUDITION {
+            crate::trace::note(format_args!(
+                "bench: a sound of {} layers: those past {} are not played",
+                patches.len(),
+                conductor::AUDITION
+            ));
+        }
+        let mut ids = Vec::new();
+        for (k, (has, patch)) in self.told.iter_mut().zip(patches).enumerate() {
+            let id = conductor::audition(k);
+            if has != patch && tell(id, *patch) {
+                *has = *patch;
+            }
+            ids.push(id);
+        }
+        ids
     }
 }
 
@@ -579,6 +626,39 @@ mod tests {
         let spans: Vec<Moment> = super::moments().map(|(m, _)| m).collect();
         assert_eq!(spans, moments);
         assert!(super::moments().all(|(m, span)| sounds[span].iter().all(|s| s.moment == m)));
+    }
+
+    /// The slots take a sound's patches, the first in the first, each told
+    /// the synth once (again only where it changed, or was not taken); a
+    /// sound of more layers than slots plays the first ones.
+    #[test]
+    fn the_slots_are_told_each_patch_once() {
+        use crate::theme::CLASSIC;
+        let (pop, chime) = (CLASSIC.patch(Atom::Pop), CLASSIC.patch(Atom::Chime));
+        let mut slots = Audition::new(pop);
+        let mut told = Vec::new();
+        let ids = slots.tell(&[pop, chime], |id, p| {
+            told.push((id, p));
+            true
+        });
+        assert_eq!(ids, [conductor::audition(0), conductor::audition(1)]);
+        assert_eq!(told, [(conductor::audition(1), chime)], "the first had it");
+        assert_eq!(
+            slots.tell(&[pop, chime], |_, _| panic!("told again")).len(),
+            2
+        );
+        let mut refused = 0;
+        slots.tell(&[chime], |_, _| {
+            refused += 1;
+            false
+        });
+        slots.tell(&[chime], |_, _| {
+            refused += 1;
+            true
+        });
+        assert_eq!(refused, 2, "one not taken is told again");
+        let many = vec![pop; conductor::AUDITION + 3];
+        assert_eq!(slots.tell(&many, |_, _| true).len(), conductor::AUDITION);
     }
 
     /// A key of the keyboard holds its note on the tab's patches until it

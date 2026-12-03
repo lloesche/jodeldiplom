@@ -9,6 +9,7 @@
 use iced::widget::{container, row, text, Space};
 use iced::{Alignment, Background, Element, Fill, Length, Padding, Widget as _};
 
+use crate::core::keymap::{self, Context, Op};
 use crate::core::synth_tab::{Ask, SynthAction};
 use crate::core::Action;
 use crate::gui::look::{self, height, size, space, Tone};
@@ -71,88 +72,41 @@ fn title<'a>(m: &SynthView) -> Element<'a, Message> {
     .boxed()
 }
 
-/// One action's button: `label` with its `key`, pressed `then` where it
-/// does something.
-fn action<'a>(
-    label: &'static str,
-    key: &'static str,
-    primary: bool,
-    then: Option<SynthAction>,
-) -> Element<'a, Message> {
-    let button = if primary {
-        widgets::primary(label)
+/// One action's button: its title with its key (the keymap's), pressed
+/// where it does something to the sound (`on`); Save the primary one.
+fn action<'a>(ask: Ask, on: bool) -> Element<'a, Message> {
+    let title = ask.title();
+    let button = if ask == Ask::Save {
+        widgets::primary(title)
     } else {
-        widgets::secondary(label)
+        widgets::secondary(title)
     };
-    let mut button = (button.small().key(key)).id(action_id(label.trim_end_matches('…')));
-    if let Some(a) = then {
-        button = button.on_press(Message::Act(Action::Synth(a)));
+    let key = keymap::hint(Context::Synth, ask.op());
+    let mut button = (button.small().key(key)).id(action_id(title.trim_end_matches('…')));
+    if on {
+        button = button.on_press(Message::Act(Action::Synth(SynthAction::Ask(ask))));
     }
     button.into()
 }
 
 /// The actions, each faded where it does nothing to the sound selected.
 fn actions<'a>(m: &SynthView) -> Element<'a, Message> {
-    let c = m.can;
-    let when = |on: bool, a: SynthAction| on.then_some(a);
-    row![
-        action("New", "N", false, Some(SynthAction::Ask(Ask::New))),
-        action("Save", "K", true, when(c.save, SynthAction::Save)),
-        action(
-            "Save as…",
-            "A",
-            false,
-            when(c.save_as, SynthAction::Ask(Ask::SaveAs))
-        ),
-        action(
-            "As built",
-            "del",
-            false,
-            when(c.as_built, SynthAction::Ask(Ask::AsBuilt))
-        ),
-        action("Undo edits", "U", false, when(c.undo, SynthAction::Undo)),
-        action(
-            "Rename",
-            "R",
-            false,
-            when(c.own, SynthAction::Ask(Ask::Rename))
-        ),
-        action(
-            "Delete",
-            "del",
-            false,
-            when(c.own, SynthAction::Ask(Ask::Delete))
-        ),
-    ]
-    .spacing(space::S)
-    .align_y(Alignment::Center)
-    .boxed()
+    (Ask::ALL.into_iter())
+        .fold(row![].spacing(space::S), |r, ask| {
+            r.push(action(ask, m.can.does(ask)))
+        })
+        .align_y(Alignment::Center)
+        .boxed()
 }
 
 /// The prompt: what it asks with the name typed (the caret after it) and why
 /// the library would refuse it, or what the removal takes; its answer
 /// (faded while the name would be refused) and Cancel.
 fn prompt<'a>(p: &PromptView) -> Element<'a, Message> {
-    let (middle, answer): (Element<'a, Message>, &'static str) = match p.ask {
-        Ask::Delete => (
-            said(format!("Delete {}? It cannot be undone.", p.sound)),
-            "Delete",
-        ),
-        Ask::AsBuilt => (
-            said(format!(
-                "Set {} back as built? Your saved changes to it go.",
-                p.sound
-            )),
-            "Set back",
-        ),
-        ask => (
-            name_field(p),
-            match ask {
-                Ask::Rename => "Rename",
-                Ask::New => "Make it",
-                _ => "Save",
-            },
-        ),
+    let middle = if p.ask.names() {
+        name_field(p)
+    } else {
+        said(p.ask.question(&p.sound))
     };
     let why: Element<'a, Message> = match &p.problem {
         Some(why) => text(why.clone())
@@ -165,13 +119,16 @@ fn prompt<'a>(p: &PromptView) -> Element<'a, Message> {
             .color(look::faint_ink())
             .boxed(),
     };
-    let mut ok = widgets::primary(answer).small().key("enter").id(PROMPT_OK);
+    let key = |op| keymap::hint(Context::SynthName, op);
+    let mut ok = (widgets::primary(p.ask.answer()).small())
+        .key(key(Op::Accept))
+        .id(PROMPT_OK);
     if p.problem.is_none() {
         ok = ok.on_press(Message::Act(Action::Synth(SynthAction::Confirm)));
     }
     let cancel = widgets::ghost("Cancel")
         .small()
-        .key("esc")
+        .key(key(Op::Back))
         .id(PROMPT_CANCEL)
         .on_press(Message::Act(Action::Synth(SynthAction::Cancel)));
     row![
@@ -184,7 +141,6 @@ fn prompt<'a>(p: &PromptView) -> Element<'a, Message> {
     .align_y(Alignment::Center)
     .boxed()
 }
-
 /// A question said plainly.
 fn said<'a>(words: String) -> Element<'a, Message> {
     text(words).size(size::BODY).color(look::ink()).boxed()
@@ -210,13 +166,13 @@ fn name_field<'a>(p: &PromptView) -> Element<'a, Message> {
         .width(Length::Fixed(300.0))
         .center_y(widgets::field::HEIGHT)
         .padding(Padding::from([0.0, space::M]));
-    let of = match p.ask {
-        Ask::New => "A new sound named".to_owned(),
-        Ask::Rename => format!("Rename {} to", p.sound),
-        _ => format!("Save {} as", p.sound),
-    };
-    row![text(of).size(size::BODY).color(look::ink()), well]
-        .spacing(space::S)
-        .align_y(Alignment::Center)
-        .boxed()
+    row![
+        text(p.ask.question(&p.sound))
+            .size(size::BODY)
+            .color(look::ink()),
+        well
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center)
+    .boxed()
 }

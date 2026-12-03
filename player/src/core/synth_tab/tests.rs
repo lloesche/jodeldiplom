@@ -1,15 +1,16 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::core::keymap::{contexts, Context};
 use crate::core::sound_book::PatchStatus;
 use crate::core::{update, Action};
 use crate::sounds::{Library, Origin, Sound};
-use crate::store::library::{LibraryJob, Reloaded};
+use crate::store::library::{Answered, LibraryJob, Reloaded};
 
 /// A library in a folder of its own, its jobs done as the writer does
 /// them.
 struct Disk {
-    _dir: jodel_testkit::TempDir,
+    dir: jodel_testkit::TempDir,
     library: Library,
     themes: PathBuf,
 }
@@ -20,27 +21,30 @@ impl Disk {
         Disk {
             library: Library::open(dir.join("sounds")),
             themes: dir.join("themes"),
-            _dir: dir,
+            dir,
         }
     }
 
     /// The library's jobs among `fx` done, each answered as the writer
-    /// answers it (the library read again).
+    /// answers it (the library read again, with the job and how it went).
     fn run(&mut self, state: &mut State, fx: Vec<Effect>) {
         for e in fx {
             if let Effect::Library(job) = e {
-                job.run(&mut self.library, &self.themes).unwrap();
-                let fresh = Reloaded::read(self.library.sounds(), &self.themes);
+                let done = job.clone().run(&mut self.library, &self.themes);
+                let mut fresh = Reloaded::read(self.library.sounds(), &self.themes);
+                fresh.answered = Some(Answered { job, done });
                 update(state, Action::LibraryChanged(Box::new(fresh)));
             }
         }
     }
 }
 
-/// The Synth tab shown over the library on `disk`.
+/// The Synth tab shown over the library on `disk`, its writer there (a
+/// data folder).
 fn tab(disk: &Disk) -> State {
     let mut state = State::new("/music".into(), crate::config::Config::default());
     state.side = Side::Synth;
+    state.data_dir = Some(disk.dir.join("data"));
     let fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
     update(&mut state, Action::LibraryChanged(Box::new(fresh)));
     state
@@ -105,6 +109,7 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     assert_eq!(selected_name(&state), Some("Pop"));
     let built = layer(&state).unwrap().1;
     let decay = built.find("envelope decay").unwrap().k;
+    assert!(!can(&state).does(Ask::Save));
     synth(
         &mut state,
         SynthAction::Slide {
@@ -114,7 +119,7 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     );
     synth(&mut state, SynthAction::SlideEnd);
     assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
-    assert!(can(&state).save);
+    assert!(can(&state).does(Ask::Save) && can(&state).does(Ask::Undo));
     let edited = layer(&state).unwrap().1;
     let fx = op(&mut state, Op::SynthSave);
     assert_eq!(
@@ -127,7 +132,8 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     disk.run(&mut state, fx);
     assert_eq!(state.shelf.entry("Pop").unwrap().origin, Origin::Edited);
     assert_eq!(state.patches.status("Pop"), PatchStatus::Kept);
-    assert!(can(&state).as_built && !can(&state).save && !can(&state).own);
+    let c = can(&state);
+    assert!(c.does(Ask::AsBuilt) && !c.does(Ask::Save) && !c.does(Ask::Delete));
     // Edited again, the edit undone: as saved.
     synth(
         &mut state,
@@ -148,12 +154,12 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     disk.run(&mut state, fx);
     assert_eq!(state.shelf.entry("Pop").unwrap().origin, Origin::BuiltIn);
     assert_eq!(layer(&state).unwrap().1, built);
-    assert!(!can(&state).as_built);
+    assert!(!can(&state).does(Ask::AsBuilt));
 }
 
 /// A new sound named (a name the library refuses said, and refused), on
-/// the shown engine's defaults, selected once the library lists it; then
-/// renamed and deleted, the next sound selected.
+/// the shown engine's defaults, selected once the writer says it is
+/// written; then renamed and deleted, the next sound selected.
 #[test]
 fn a_new_sound_is_named_renamed_and_deleted() {
     let mut disk = Disk::new("synth-new");
@@ -177,9 +183,10 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     ));
     assert_eq!(selected_name(&state), None, "waited for");
     disk.run(&mut state, fx);
+    assert_eq!(state.synth.waiting, None);
     assert_eq!(selected_name(&state), Some("Glow"));
     assert_eq!(state.shelf.entry("Glow").unwrap().origin, Origin::Own);
-    assert!(can(&state).own);
+    assert!(can(&state).does(Ask::Rename));
     // Renamed: refused while it has edits.
     nudge(&mut state);
     op(&mut state, Op::SynthRename);
@@ -204,17 +211,19 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     disk.run(&mut state, fx);
     assert!(state.shelf.entry("Glimmer").is_none());
     let last = state.shelf.entries().last().unwrap().name.clone();
-    assert_eq!(selected_name(&state), Some(last.as_str()));
+    assert_eq!(state.synth.sound.as_deref(), Some(last.as_str()));
     synth(&mut state, SynthAction::Pick("Chime".into()));
     synth(&mut state, SynthAction::Ask(Ask::Delete));
     assert!(state.synth.prompt.is_none(), "built in");
 }
 
-/// A layered sound saved as a new one: its layers copied as sounds of
-/// their own (the edit of a layer goes with the copy, the original as it
-/// was), the new layered sound naming them, selected.
+/// A layered sound saved as a new one: its edited layer copied as a sound
+/// of its own named after the new one and the rest of the layer's name,
+/// the other layer the original; the original's edit dropped once the
+/// copy is written, the copy selected. A layer a layered sound strikes
+/// cannot be deleted, and a layer that is no patch is not copied.
 #[test]
-fn a_layered_sound_is_saved_as_a_copy_of_its_layers() {
+fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     let mut disk = Disk::new("synth-layered");
     let mut state = tab(&disk);
     synth(&mut state, SynthAction::Pick("Brass".into()));
@@ -225,35 +234,93 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_layers() {
             .collect::<Vec<_>>(),
         ["BrassSaw", "BrassPd"]
     );
-    synth(&mut state, SynthAction::Atom(1));
+    synth(&mut state, SynthAction::Layer(1));
     assert_eq!(layer(&state).unwrap().0, "BrassPd");
     nudge(&mut state);
     let edited = layer(&state).unwrap().1;
-    assert_eq!(state.patches.status("BrassPd"), PatchStatus::Edited);
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "Horns");
     let fx = synth(&mut state, SynthAction::Confirm);
-    let names: Vec<&str> = (jobs(&fx).into_iter())
+    let names: Vec<(&str, &Sound)> = (jobs(&fx).into_iter())
         .map(|j| match j {
-            LibraryJob::SaveAs { name, .. } => name.as_str(),
+            LibraryJob::SaveAs { name, sound } => (name.as_str(), sound),
             other => panic!("{other:?}"),
         })
         .collect();
-    assert_eq!(names, ["Horns BrassSaw", "Horns BrassPd", "Horns"]);
-    assert_eq!(state.patches.status("BrassPd"), PatchStatus::AsBuilt);
-    disk.run(&mut state, fx);
-    assert_eq!(selected_name(&state), Some("Horns"));
+    assert_eq!(names[0], ("Horns Pd", &Sound::Patch(edited)));
     assert_eq!(
-        state.shelf.layers("Horns"),
-        Some(&["Horns BrassSaw".to_owned(), "Horns BrassPd".to_owned()][..])
+        names[1],
+        (
+            "Horns",
+            &Sound::Layers(vec!["BrassSaw".into(), "Horns Pd".into()])
+        )
     );
-    assert_eq!(state.patches.patch("Horns BrassPd"), Some(edited));
-    assert!(can(&state).own);
+    assert_eq!(
+        state.patches.status("BrassPd"),
+        PatchStatus::Edited,
+        "not yet"
+    );
+    disk.run(&mut state, fx);
+    assert_eq!(state.patches.status("BrassPd"), PatchStatus::AsBuilt);
+    assert_eq!(selected_name(&state), Some("Horns"));
+    assert_eq!(state.patches.patch("Horns Pd"), Some(edited));
+    assert!(can(&state).does(Ask::Delete));
+    // Its copied layer is struck by it: not deleted, nor renamed.
+    synth(&mut state, SynthAction::Pick("Horns Pd".into()));
+    let c = can(&state);
+    assert!(!c.does(Ask::Delete) && !c.does(Ask::Rename));
+    op(&mut state, Op::SynthDelete);
+    assert!(state.synth.prompt.is_none());
+    assert!(state.message.as_ref().unwrap().text.contains("Horns"));
+    // A layered sound striking a sound that is no patch: not copied.
+    let layers = Sound::Layers(vec!["Pop".into(), "Brass".into()]);
+    disk.library.save_as("Odd", &layers).unwrap();
+    let fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
+    update(&mut state, Action::LibraryChanged(Box::new(fresh)));
+    synth(&mut state, SynthAction::Pick("Odd".into()));
+    assert!(!can(&state).does(Ask::SaveAs));
+}
+
+/// A write the writer says failed: the sound waited for is given up, the
+/// original's edits kept, and it is said; with no writer (no data folder)
+/// nothing is waited for.
+#[test]
+fn a_failed_write_gives_up_the_wait() {
+    let disk = Disk::new("synth-failed");
+    let mut state = tab(&disk);
+    synth(&mut state, SynthAction::Pick("Pop".into()));
+    nudge(&mut state);
+    synth(&mut state, SynthAction::Ask(Ask::SaveAs));
+    write(&mut state, "Plop");
+    let fx = synth(&mut state, SynthAction::Confirm);
+    let job = jobs(&fx)[0].clone();
+    assert_eq!(state.synth.waiting.as_ref().unwrap().name, "Plop");
+    let mut fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
+    fresh.answered = Some(Answered {
+        job,
+        done: Err("the disk is full".into()),
+    });
+    update(&mut state, Action::LibraryChanged(Box::new(fresh)));
+    assert_eq!(state.synth.waiting, None);
+    assert!(state
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("disk is full"));
+    assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
+    assert_eq!(state.synth.sound.as_deref(), selected_name(&state));
+    // No writer: nothing waited for.
+    state.data_dir = None;
+    op(&mut state, Op::SynthNew);
+    write(&mut state, "Zing");
+    op(&mut state, Op::Accept);
+    assert_eq!(state.synth.waiting, None);
 }
 
 /// While the library is not written this session every action that
-/// writes is refused up front, with a notice; undoing edits writes
-/// nothing and is not.
+/// writes is refused up front, with a notice (the header does not fade
+/// them); undoing edits writes nothing and is not.
 #[test]
 fn a_read_only_library_refuses_every_write() {
     let disk = Disk::new("synth-read-only");
@@ -261,6 +328,7 @@ fn a_read_only_library_refuses_every_write() {
     state.sounds_read_only = true;
     synth(&mut state, SynthAction::Pick("Pop".into()));
     nudge(&mut state);
+    assert!(can(&state).does(Ask::Save));
     let fx = op(&mut state, Op::SynthSave);
     assert!(jobs(&fx).is_empty());
     assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
@@ -281,13 +349,13 @@ fn a_read_only_library_refuses_every_write() {
 fn the_search_lists_the_sounds_it_finds() {
     let disk = Disk::new("synth-search");
     let mut state = tab(&disk);
-    let all = listed(&state).len();
+    let all = listed(&state).count();
     op(&mut state, Op::Filter);
     assert_eq!(contexts(&state)[0], Context::SynthSearch);
     for c in "brass".chars() {
         update(&mut state, Action::Type(c));
     }
-    let found: Vec<String> = listed(&state).iter().map(|e| e.name.clone()).collect();
+    let found: Vec<String> = listed(&state).map(|e| e.name.clone()).collect();
     assert!(found.len() >= 3 && found.len() < all, "{found:?}");
     assert!(found.iter().all(|n| n.to_lowercase().contains("brass")));
     assert_eq!(selected_name(&state), Some(found[0].as_str()));
@@ -297,7 +365,7 @@ fn the_search_lists_the_sounds_it_finds() {
     assert_eq!(selected_name(&state), Some(found[1].as_str()));
     op(&mut state, Op::Back);
     assert_eq!(state.synth.search, None);
-    assert_eq!(listed(&state).len(), all);
+    assert_eq!(listed(&state).count(), all);
 }
 
 /// The keyboard plays the sound selected: a computer key holds its note,
@@ -309,12 +377,42 @@ fn the_keyboard_plays_the_selected_sound() {
     synth(&mut state, SynthAction::Pick("Chime".into()));
     let fx = op(&mut state, Op::SynthNote(4));
     let held = Held::Key(4);
-    assert!(fx.contains(&Effect::Bench(Bench::Down { note: 64.0, held })));
+    let down = Bench::Down {
+        sound: "Chime".into(),
+        note: 64.0,
+        held,
+    };
+    assert!(fx.contains(&Effect::Bench(down)));
     assert_eq!(state.synth.on.as_deref(), Some("Chime"));
     let fx = op(&mut state, Op::Down);
     assert!(fx.contains(&Effect::Bench(Bench::Up { held })), "{fx:?}");
+    let next = selected_name(&state).unwrap().to_owned();
     let fx = op(&mut state, Op::Open);
-    assert!(fx.contains(&Effect::Bench(Bench::Tap { note: LOW })));
+    assert!(fx.contains(&Effect::Bench(Bench::Tap {
+        sound: next,
+        note: LOW
+    })));
 }
 
-use crate::core::keymap::{contexts, Context};
+/// The tab's own keys hide none bound anywhere (playing, skipping, the
+/// queue saved, …) but `←` `→` (its layers over the seek, as before): a
+/// key of the tab's, its prompt's or its search's is no key of anywhere's
+/// (`/` is anywhere's own search, which the tab takes as its search).
+#[test]
+fn the_tab_s_keys_hide_none_bound_anywhere() {
+    use crate::core::keymap::{Key, KeyCode, ANYWHERE, KEYMAP};
+    let anywhere: Vec<(Key, Op)> = (KEYMAP.iter())
+        .filter(|b| ANYWHERE.contains(&b.context))
+        .flat_map(|b| b.keys.iter().map(move |k| (*k, b.op)))
+        .collect();
+    let ours = [Context::Synth, Context::SynthName, Context::SynthSearch];
+    for b in KEYMAP.iter().filter(|b| ours.contains(&b.context)) {
+        for key in b.keys {
+            if matches!(key.code, KeyCode::Left | KeyCode::Right) {
+                continue;
+            }
+            let hidden = anywhere.iter().find(|(k, _)| k == key);
+            assert!(hidden.is_none(), "{key:?} ({:?}) hides {hidden:?}", b.op);
+        }
+    }
+}

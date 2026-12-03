@@ -483,6 +483,40 @@ impl Sounds {
         spelled.iter().find(|n| *n != name).cloned()
     }
 
+    /// Whether a new sound of the user's may be named `name`: a name a file
+    /// can have that no sound has, case aside ([`Library::save_as`]
+    /// refuses what this refuses).
+    pub fn check_new(&self, name: &str) -> Result<(), SoundError> {
+        check_name(name).map_err(|why| SoundError::Name(name.to_owned(), why))?;
+        match self.clash(name) {
+            Some(there) => Err(SoundError::Taken(there)),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the user's own sound `from` may be renamed `to` (to its own
+    /// name, or the same in another case, too: [`Library::rename`] refuses
+    /// what this refuses).
+    pub fn check_rename(&self, from: &str, to: &str) -> Result<(), SoundError> {
+        check_name(to).map_err(|why| SoundError::Name(to.to_owned(), why))?;
+        match self.entry(from).map(|e| e.origin) {
+            None => return Err(SoundError::Missing(from.to_owned())),
+            Some(Origin::BuiltIn | Origin::Edited) => {
+                return Err(SoundError::BuiltIn(from.to_owned()))
+            }
+            Some(Origin::Own) => {}
+        }
+        if from == to {
+            return Ok(());
+        }
+        let other = self.clash(to).filter(|n| n != from);
+        let user = self.user_clash(to).filter(|n| n != from);
+        match other.or(user) {
+            Some(there) => Err(SoundError::Taken(there)),
+            None => Ok(()),
+        }
+    }
+
     /// The sound `name` as built, if it is a built-in one.
     pub fn as_built(&self, name: &str) -> Option<Sound> {
         let (kind, bytes) = built_in_file(name)?;

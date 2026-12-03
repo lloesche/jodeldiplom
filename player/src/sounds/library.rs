@@ -86,10 +86,7 @@ impl Library {
     /// Keeps `sound` as a new sound of the user's named `name`: refused if
     /// a sound has that name (case aside) already.
     pub fn save_as(&mut self, name: &str, sound: &Sound) -> Result<(), SoundError> {
-        checked(name)?;
-        if let Some(there) = self.sounds.clash(name) {
-            return Err(SoundError::Taken(there));
-        }
+        self.sounds.check_new(name)?;
         self.write(name, sound)
     }
 
@@ -128,21 +125,9 @@ impl Library {
         to: &str,
         between: impl FnOnce() -> Result<(), SoundError>,
     ) -> Result<(), SoundError> {
-        checked(to)?;
-        match self.sounds.entry(from).map(|e| e.origin) {
-            None => return Err(SoundError::Missing(from.to_owned())),
-            Some(Origin::BuiltIn | Origin::Edited) => {
-                return Err(SoundError::BuiltIn(from.to_owned()))
-            }
-            Some(Origin::Own) => {}
-        }
+        self.sounds.check_rename(from, to)?;
         if from == to {
             return Ok(());
-        }
-        let other = self.sounds.clash(to).filter(|n| n != from);
-        let user = self.sounds.user_clash(to).filter(|n| n != from);
-        if let Some(there) = other.or(user) {
-            return Err(SoundError::Taken(there));
         }
         let Some((kind, bytes)) = self.sounds.user_bytes(from) else {
             return Err(SoundError::Missing(from.to_owned()));

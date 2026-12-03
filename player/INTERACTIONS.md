@@ -1617,10 +1617,12 @@ really found, as its workers tell it: never a progress they did not tell.
   `↑` `↓` the sounds (`pgup` `pgdn` ten at a time, `home` `end`), `enter`
   plays the sound once (middle C), `/` searches the sounds by name (`esc`
   clears the search), `←` `→` a layered sound's layers, `a` to `'` the
-  keyboard (`z` `x` an octave down and up), `N` a new sound, `K` (or
-  `ctrl+s`) saves, `A` saves as, `R` renames, `U` (or `ctrl+z`) undoes the
-  edits, `del` deletes the user's own sound or sets an edited built-in one
-  back as built.
+  keyboard (`z` `x` an octave down and up), `C` a new sound, `K` saves,
+  `A` saves as, `E` renames, `U` (or `ctrl+z`) undoes the edits, `del`
+  deletes the user's own sound or sets an edited built-in one back as
+  built. None of them hides a key bound anywhere (`N` skips, `R` goes to
+  the artist, `ctrl+s` saves the queue, as on every tab). The header's
+  buttons say the keys the keymap binds.
   - `the_synth_tab_is_in_the_tab_cycle_and_its_keys_step`
   - `the_synth_tab_opens_and_a_click_loads_a_sound`
 - **Y2.** The list is every sound of the library: the built-in ones in
@@ -1662,9 +1664,12 @@ really found, as its workers tell it: never a progress they did not tell.
   on the engine shown at its defaults), Save (an edit of a built-in sound
   becomes the user's file over it; the user's own is written again; a
   layered sound's edited layers each), Save as (the sound as it is now
-  under a new name, the user's own: a layered sound's layers copied as
-  sounds of their own named after it and the layer, so the copy is edited
-  apart from the original; the original's edits go with the copy), As
+  under a new name, the user's own: a layered sound's edited layers
+  copied as sounds of their own, named after it and the rest of the
+  layer's name past the sound's, `BrassPd` of `Brass` saved as `Horns`
+  being `Horns Pd`, its other layers the originals as they are; refused
+  where a layer is no patch; the original's edits are dropped once the
+  writer says the copy is written), As
   built (a built-in sound, or a layer of it, with the user's file over
   it: the file taken away), Undo edits (what is not saved dropped, nothing
   written), Rename and Delete (the user's own alone; a rename waits until
@@ -1672,8 +1677,10 @@ really found, as its workers tell it: never a progress they did not tell.
   (`enter` does it, `esc` or Cancel leaves it) and checked as it is
   written as the library checks it, case aside: why it cannot be one is
   said and the answer takes no press; Delete and As built are asked to be
-  confirmed. A sound made, copied or renamed is selected once the library
-  lists it. Every change is written in the user's sounds in the data
+  confirmed. A sound made, copied or renamed is selected once the
+  library's writer says it is written (one it fails is given up, and
+  said; with no data folder nothing is waited for); a sound selected that
+  the library no longer has gives way to the first listed. Every change is written in the user's sounds in the data
   folder, whole or not at all, where the folder is while it moves; at the
   start the user's sounds are read over the built-in ones
   (`docs/themes.md`), and the instruments kept in the themes before are
@@ -1683,8 +1690,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `save_as_asks_a_name_and_checks_it`
   - `a_built_in_sound_is_edited_saved_and_set_back` (`core::synth_tab`)
   - `a_new_sound_is_named_renamed_and_deleted` (`core::synth_tab`)
-  - `a_layered_sound_is_saved_as_a_copy_of_its_layers` (`core::synth_tab`)
+  - `a_layered_sound_is_saved_as_a_copy_of_its_edited_layers` (`core::synth_tab`)
   - `a_read_only_library_refuses_every_write` (`core::synth_tab`)
+  - `a_failed_write_gives_up_the_wait` (`core::synth_tab`)
   - `a_patch_reads_back_as_it_was_written` (`sounds`)
   - `a_patch_reads_back_from_its_text` (synth)
   - `an_edit_stands_over_the_built_in_sound` (`sounds`)
@@ -1714,6 +1722,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_keyboard_plays_the_selected_sound` (`core::synth_tab`)
   - `the_synth_tab_is_in_the_tab_cycle_and_its_keys_step`
   - `a_key_holds_its_note_until_it_is_let_go_of` (`sfx::bench`)
+  - `the_slots_are_told_each_patch_once` (`sfx::bench`)
   - `a_note_is_let_go_alone` (synth)
   - `a_point_is_on_the_key_drawn_there` (`gui::widgets::piano`)
 - **Y6.** Nothing allocates or locks on the mixer thread as the patches

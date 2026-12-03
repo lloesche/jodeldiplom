@@ -214,7 +214,8 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
 
 /// Save as asks a name in the header: one the library refuses (a built-in
 /// sound's but for case) says why and its answer takes no press; one it
-/// takes is confirmed, the sound waited for; Cancel closes the prompt.
+/// takes is confirmed (with no data folder here, nothing waits for its
+/// writer); Cancel closes the prompt.
 #[test]
 fn save_as_asks_a_name_and_checks_it() {
     let _gpu = gpu();
@@ -256,7 +257,9 @@ fn save_as_asks_a_name_and_checks_it() {
     );
     let state = shown(&gui);
     assert_eq!(state.synth.prompt, None);
-    assert_eq!(state.synth.waiting.as_deref(), Some("Crisp"));
+    // No data folder here: no writer to wait for (the window says the
+    // library is not written).
+    assert_eq!(state.synth.waiting, None);
     // Asked again, left.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("New"));
@@ -346,18 +349,19 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     let last = state.shelf.entries().last().unwrap().name.clone();
     assert_eq!(synth_tab::selected(&state).unwrap().name, last);
     let fx = update(&mut state, Action::Op(Op::Open));
-    assert!(
-        fx.contains(&Effect::Bench(Bench::Tap {
-            note: synth_tab::LOW
-        })),
-        "{fx:?}"
-    );
+    let tap = Bench::Tap {
+        sound: last.clone(),
+        note: synth_tab::LOW,
+    };
+    assert!(fx.contains(&Effect::Bench(tap)), "{fx:?}");
     let fx = update(&mut state, Action::Op(Op::SynthNote(0)));
     let held = Held::Key(0);
-    assert!(
-        fx.contains(&Effect::Bench(Bench::Down { note: 60.0, held })),
-        "{fx:?}"
-    );
+    let down = Bench::Down {
+        sound: last,
+        note: 60.0,
+        held,
+    };
+    assert!(fx.contains(&Effect::Bench(down)), "{fx:?}");
     update(&mut state, Action::Op(Op::SynthOctave(1)));
     let fx = update(&mut state, Action::Op(Op::ToggleSide));
     assert_eq!(state.side, Side::Shader);

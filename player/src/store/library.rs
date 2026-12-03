@@ -116,6 +116,19 @@ pub struct Reloaded {
     pub shelf: Shelf,
     /// Each theme's atom's sound, and its layered roles.
     pub roles: RoleBank,
+    /// The job this reading answers, and how it went (none: read for no
+    /// job).
+    pub answered: Option<Answered>,
+}
+
+/// A job of the library's writer answered: the job, and how it went (what
+/// failed, said).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answered {
+    /// The job.
+    pub job: LibraryJob,
+    /// How it went.
+    pub done: Result<(), String>,
 }
 
 impl Reloaded {
@@ -126,6 +139,7 @@ impl Reloaded {
             sounds: SoundBook::load(sounds),
             shelf: Shelf::of(sounds),
             roles: crate::themes::roles::load(&themes, sounds),
+            answered: None,
         }
     }
 }
@@ -146,8 +160,13 @@ impl LibraryStore {
         let themes: PathBuf = data.themes();
         let told = outbox.clone();
         let writer = Writer::new(outbox, move |job: LibraryJob| {
+            let asked = job.clone();
             let done = job.run(&mut library, &themes);
-            let fresh = Reloaded::read(library.sounds(), &themes);
+            let mut fresh = Reloaded::read(library.sounds(), &themes);
+            fresh.answered = Some(Answered {
+                job: asked,
+                done: done.clone(),
+            });
             told.send(Action::LibraryChanged(Box::new(fresh)));
             done
         });

@@ -171,10 +171,7 @@ pub struct Keyboard {
 
 /// Whether the sound `name`'s patch has edits not saved yet.
 fn unsaved(state: &State, name: &str) -> bool {
-    matches!(
-        state.patches.status(name),
-        PatchStatus::Edited | PatchStatus::KeptEdited
-    )
+    state.patches.status(name).is_edited()
 }
 
 impl SynthView {
@@ -184,9 +181,9 @@ impl SynthView {
         let selected = synth_tab::selected(state);
         let chosen = selected.map(|e| e.name.as_str());
         let any_unsaved = |e: &crate::sounds::Entry| {
-            (synth_tab::layer_names(state, e).iter()).any(|n| unsaved(state, n))
+            (state.patches.struck(&state.shelf, &e.name).iter()).any(|(n, _)| unsaved(state, n))
         };
-        let rows = (synth_tab::listed(state).into_iter())
+        let rows = synth_tab::listed(state)
             .map(|e| SoundRow {
                 name: e.name.clone(),
                 kind: e.kind,
@@ -224,7 +221,9 @@ impl SynthView {
                 origin: e.origin,
                 unsaved: any_unsaved(e),
             }),
-            waiting: tab.waiting.clone().filter(|_| selected.is_none()),
+            waiting: (tab.waiting.as_ref())
+                .map(|w| w.name.clone())
+                .filter(|_| selected.is_none()),
             layers,
             patch: shown.map(|(name, p)| patch(state, &name, p)),
             can: synth_tab::can(state),
@@ -354,18 +353,11 @@ impl fmt::Display for SynthView {
             (None, Some(name)) => writeln!(f, "sound {name} (being written)")?,
             (None, None) => writeln!(f, "no sound")?,
         }
-        let c = &self.can;
-        let can: Vec<&str> = [
-            (c.save, "save"),
-            (c.save_as, "save as"),
-            (c.as_built, "as built"),
-            (c.undo, "undo edits"),
-            (c.own, "rename, delete"),
-        ]
-        .into_iter()
-        .filter_map(|(on, said)| on.then_some(said))
-        .collect();
-        writeln!(f, "can: new, {}", can.join(", "))?;
+        let can: Vec<&str> = (Ask::ALL.into_iter())
+            .filter(|a| self.can.does(*a))
+            .map(|a| a.title().trim_end_matches('…'))
+            .collect();
+        writeln!(f, "can: {}", can.join(", "))?;
         if let Some(p) = &self.prompt {
             let problem = p.problem.as_deref().unwrap_or("ok");
             writeln!(

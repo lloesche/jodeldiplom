@@ -97,10 +97,11 @@ it were not there, and so is one of the other kind than the built-in sound
 of its name (a stray `Brass.txt`). The Synth tab is the library's own
 editor: **Save** writes the sound selected to `sounds/<sound>.txt` in the
 data folder (over a built-in sound: the user's edit of it), **Save as**
-and **New** make a sound of the user's own (a layered one's layers copied
-as sounds of their own, `<new name> <layer>`), **Rename** and **Delete**
-act on the user's own, **As built** deletes the user's file over a
-built-in sound.
+and **New** make a sound of the user's own (a layered one's edited layers
+copied as sounds of their own, `<new name> <rest of the layer's name>`,
+its other layers the originals), **Rename** and **Delete** act on the
+user's own (not one a layered sound strikes), **As built** deletes the
+user's file over a built-in sound.
 
 A sound is shared: editing one changes it wherever it is played, in every
 theme that maps a role to it (editing `Nib` changes every theme that plays
