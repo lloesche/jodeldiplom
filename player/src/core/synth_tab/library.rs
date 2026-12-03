@@ -161,13 +161,13 @@ impl Prompt {
     }
 }
 
-/// A sound asked written whose answer has not come from the library's
-/// writer.
+/// The edits a sound asked written took (Save as): dropped once the
+/// library's writer says it is written, whatever is selected then.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Waiting {
-    /// Its name.
+pub struct Drop {
+    /// The sound written.
     pub name: String,
-    /// The sounds whose edits went into it: dropped once it is written.
+    /// The sounds whose edits went into it.
     pub took: Vec<String>,
 }
 
@@ -216,11 +216,17 @@ fn set_back(state: &State, entry: &Entry) -> Vec<String> {
     names
 }
 
-/// What is left of the layer `layer`'s name past the sound `source`'s
-/// (`BrassPd` of `Brass`: `Pd`), else all of it: what its copy is named
-/// after, so names do not nest as copies are copied.
-fn rest<'a>(source: &str, layer: &'a str) -> &'a str {
+/// What is left of the layer `layer`'s name past the sound `source`'s,
+/// where it ends at a word's edge (what is left starts with a space, a
+/// capital or a digit: `BrassPd` of `Brass` is `Pd`, `Brass 2` is `2`, but
+/// `Brassy` stays `Brassy`), else all of it: what its copy is named after,
+/// so names do not nest as copies are copied.
+pub(super) fn rest<'a>(source: &str, layer: &'a str) -> &'a str {
+    let edge = |r: &&str| {
+        (r.chars().next()).is_some_and(|c| c == ' ' || c.is_uppercase() || c.is_ascii_digit())
+    };
     (layer.strip_prefix(source))
+        .filter(edge)
         .map(str::trim_start)
         .filter(|r| !r.is_empty())
         .unwrap_or(layer)
@@ -246,10 +252,10 @@ fn copies(state: &State, entry: &Entry, name: &str) -> Vec<(String, String)> {
 }
 
 /// Whether `ask` does anything to the sound `entry` (none: no sound
-/// selected), and may be done now: the text its prompt starts with (a
-/// name's; empty for one that asks none), or why not. The header's fading
-/// and every refusal come from here.
-pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<String, Refusal> {
+/// selected), and may be done now: the text its prompt starts with (none
+/// for one that asks nothing first: Save, Undo edits), or why not. The
+/// header's fading and every refusal come from here.
+pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<String>, Refusal> {
     let nothing = |why: String| Err(Refusal::Nothing(why));
     let text = match (ask, entry) {
         (Ask::New, _) => "New sound".to_owned(),
@@ -299,29 +305,26 @@ pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<String, R
     if ask.writes() && state.sounds_read_only {
         return Err(Refusal::ReadOnly);
     }
-    Ok(text)
+    Ok(ask.prompts().then_some(text))
 }
 
 /// What the tab's header can do to the sound selected now: each action
-/// that does something to it (one refused only while the library is not
-/// written is not faded: pressed, it says why).
+/// that does something to it, in [`Ask::ALL`]'s order (one refused only
+/// while the library is not written is not faded: pressed, it says why).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Can(u8);
+pub struct Can([bool; Ask::ALL.len()]);
 
 impl Can {
     /// Whether `ask` does something.
     pub fn does(self, ask: Ask) -> bool {
-        self.0 & (1 << ask as u8) != 0
+        self.0[ask as usize]
     }
 }
 
 /// What the header can do now.
 pub fn can(state: &State) -> Can {
     let entry = selected(state);
-    let bits = (Ask::ALL.into_iter())
-        .filter(|&a| !matches!(check(state, entry, a), Err(Refusal::Nothing(_))))
-        .fold(0, |bits, a| bits | (1 << a as u8));
-    Can(bits)
+    Can(Ask::ALL.map(|a| !matches!(check(state, entry, a), Err(Refusal::Nothing(_)))))
 }
 
 /// Why the prompt cannot be done as it is written, exactly as the library
@@ -330,14 +333,24 @@ pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
     let shelf = &state.shelf;
     let done = match prompt.ask {
         Ask::New => shelf.check_new(&prompt.text),
-        Ask::SaveAs => match shelf.entry(&prompt.sound) {
-            Some(e) => (copies(state, e, &prompt.text).into_iter())
+        Ask::SaveAs => {
+            let e = shelf.entry(&prompt.sound)?;
+            let names: Vec<String> = (copies(state, e, &prompt.text).into_iter())
                 .filter(|(layer, copy)| layer != copy || e.kind == Kind::Patch)
                 .map(|(_, copy)| copy)
                 .chain((e.kind == Kind::Layered).then(|| prompt.text.clone()))
-                .try_for_each(|n| shelf.check_new(&n)),
-            None => Ok(()),
-        },
+                .collect();
+            for (k, n) in names.iter().enumerate() {
+                let lower = n.to_lowercase();
+                if names[..k].iter().any(|m| m.to_lowercase() == lower) {
+                    return Some(format!("{n} would be written twice"));
+                }
+            }
+            names.iter().try_for_each(|n| shelf.check_new(n))
+        }
+        Ask::Rename if prompt.text == prompt.sound => {
+            return Some("it has that name already".to_owned())
+        }
         Ask::Rename => shelf.check_rename(&prompt.sound, &prompt.text),
         _ => Ok(()),
     };
@@ -358,16 +371,20 @@ fn send(job: LibraryJob, fx: &mut Vec<Effect>) {
     fx.push(Effect::Library(job));
 }
 
-/// The sound `name` selected once the writer says it is written, the
-/// edits of `took` dropped then; with no writer (no data folder), selected
-/// now, nothing waited for.
+/// The sound `name` selected, shown once the writer says it is written
+/// (if it is still the one selected then), and the edits of `took` dropped
+/// then (whatever is selected); with no writer (no data folder), nothing
+/// waited for.
 fn wait(state: &mut State, name: &str, took: Vec<String>) {
     select(state, name);
     if state.data_dir.is_some() {
-        state.synth.waiting = Some(Waiting {
-            name: name.to_owned(),
-            took,
-        });
+        state.synth.waiting = Some(name.to_owned());
+        if !took.is_empty() {
+            state.synth.drops.push(Drop {
+                name: name.to_owned(),
+                took,
+            });
+        }
     }
 }
 
@@ -376,14 +393,14 @@ fn wait(state: &mut State, name: &str, took: Vec<String>) {
 pub(super) fn ask(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
     let entry = selected(state).cloned();
     match check(state, entry.as_ref(), ask) {
-        Ok(text) if ask.prompts() => {
+        Ok(Some(text)) => {
             state.synth.prompt = Some(Prompt {
                 ask,
                 sound: entry.map_or_else(String::new, |e| e.name),
                 text,
             });
         }
-        Ok(_) => {
+        Ok(None) => {
             if let Some(e) = entry {
                 edits(state, &e, ask == Ask::Save, fx);
             }
@@ -465,6 +482,7 @@ fn new(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
         LibraryJob::SaveAs {
             name: name.clone(),
             sound,
+            copies: Vec::new(),
         },
         fx,
     );
@@ -472,40 +490,48 @@ fn new(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
     state.info(format!("{name}: a new sound on {engine}"));
 }
 
-/// The sound `entry` as it is now saved as the user's own `name` (a
-/// layered one's edited layers copied first, the copy's file naming the
-/// copies and the other layers); its edits dropped once it is written.
+/// The sound `entry` as it is now saved as the user's own `name`, one job
+/// written whole or not at all (a layered one's edited layers copied with
+/// it, its file naming the copies and the other layers); its edits
+/// dropped once it is written.
 fn save_as(state: &mut State, entry: &Entry, name: &str, fx: &mut Vec<Effect>) {
     let mut took = Vec::new();
     let mut layers = Vec::new();
+    let mut copied = Vec::new();
     for (layer, copy) in copies(state, entry, name) {
-        let copied = entry.kind == Kind::Patch || layer != copy;
-        if copied {
+        if entry.kind == Kind::Patch || layer != copy {
+            // Every layer is a patch: [`check`] refuses Save as otherwise.
             let Some(patch) = state.patches.patch(&layer) else {
                 continue;
             };
-            let job = LibraryJob::SaveAs {
-                name: copy.clone(),
-                sound: Sound::Patch(patch),
-            };
-            send(job, fx);
             if state.patches.status(&layer).is_edited() {
                 took.push(layer);
             }
+            copied.push((copy.clone(), patch));
         }
         layers.push(copy);
     }
-    if entry.kind == Kind::Layered {
-        let job = LibraryJob::SaveAs {
+    let job = match entry.kind {
+        Kind::Patch => {
+            let Some((_, patch)) = copied.pop() else {
+                return;
+            };
+            LibraryJob::SaveAs {
+                name: name.to_owned(),
+                sound: Sound::Patch(patch),
+                copies: Vec::new(),
+            }
+        }
+        Kind::Layered => LibraryJob::SaveAs {
             name: name.to_owned(),
             sound: Sound::Layers(layers),
-        };
-        send(job, fx);
-    }
+            copies: copied,
+        },
+    };
+    send(job, fx);
     wait(state, name, took);
     state.info(format!("{} saved as {name}", entry.name));
 }
-
 /// `entry`'s edits saved (`keep`: each edited patch of it written) or
 /// dropped (nothing written).
 fn edits(state: &mut State, entry: &Entry, keep: bool, fx: &mut Vec<Effect>) {
@@ -553,35 +579,42 @@ fn as_built(state: &mut State, entry: &Entry, fx: &mut Vec<Effect>) {
 }
 
 /// The library's writer answered a job (the library read again with it):
-/// the sound waited for, where this writes it, selected and the edits it
-/// took dropped; where it failed, given up, and said.
-pub(crate) fn answered(state: &mut State, answered: Option<&Answered>) {
+/// where it writes a sound whose Save as took edits, those dropped if it
+/// was written (whatever is selected now); where it writes the sound
+/// waited for, the wait over: shown if it was written and is still the
+/// one selected, else said (its failure said here, once). Whether it said
+/// the job's failure.
+pub(crate) fn answered(state: &mut State, answered: Option<&Answered>) -> bool {
     let Some(a) = answered else {
-        return;
+        return false;
     };
     let target = match &a.job {
         LibraryJob::SaveAs { name, .. } => name,
         LibraryJob::Rename { to, .. } => to,
-        _ => return,
+        _ => return false,
     };
-    if state
-        .synth
-        .waiting
-        .as_ref()
-        .is_none_or(|w| w.name != *target)
-    {
-        return;
-    }
-    let Some(w) = state.synth.waiting.take() else {
-        return;
-    };
-    match &a.done {
-        Ok(()) => {
-            for name in &w.took {
+    if let Some(k) = state.synth.drops.iter().position(|d| d.name == *target) {
+        let drop = state.synth.drops.remove(k);
+        if a.done.is_ok() {
+            for name in &drop.took {
                 state.patches.undo(name);
             }
-            select(state, &w.name);
         }
-        Err(why) => state.error(format!("{} is not selected: {why}", w.name)),
+    }
+    if state.synth.waiting.as_ref() != Some(target) {
+        return false;
+    }
+    state.synth.waiting = None;
+    match &a.done {
+        Ok(()) => {
+            if state.synth.sound.as_ref() == Some(target) {
+                state.synth.layer = 0;
+            }
+            false
+        }
+        Err(why) => {
+            state.error(format!("{target} is not selected: {why}"));
+            true
+        }
     }
 }

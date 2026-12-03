@@ -27,12 +27,17 @@ pub enum LibraryJob {
         /// It.
         sound: Sound,
     },
-    /// A sound kept under a name no sound has ([`Library::save_as`]).
+    /// A sound kept under a name no sound has ([`Library::save_as`]), with
+    /// the patches its layers copy, each under a name no sound has, written
+    /// first, all of it or none ([`Library::save_with_copies`]).
     SaveAs {
         /// The new name.
         name: String,
         /// It.
         sound: Sound,
+        /// The copies of a layered sound's layers it names: each name and
+        /// patch (none for a patch, or layers all copied before).
+        copies: Vec<(String, jodel_synth::Patch)>,
     },
     /// A built-in sound set back as built ([`Library::revert`]).
     Revert {
@@ -74,8 +79,12 @@ impl LibraryJob {
                 library.save(&name, &sound),
                 format!("The sound {name} was not kept"),
             ),
-            LibraryJob::SaveAs { name, sound } => (
-                library.save_as(&name, &sound),
+            LibraryJob::SaveAs {
+                name,
+                sound,
+                copies,
+            } => (
+                library.save_with_copies(&name, &sound, &copies),
                 format!("The sound {name} was not kept"),
             ),
             LibraryJob::Revert { name } => (
@@ -132,6 +141,21 @@ pub struct Answered {
 }
 
 impl Reloaded {
+    /// The library as `state` has it, answering `job` with `done`: for a
+    /// job no writer does (no data folder).
+    pub fn unchanged(
+        state: &crate::core::State,
+        job: LibraryJob,
+        done: Result<(), String>,
+    ) -> Reloaded {
+        Reloaded {
+            sounds: state.patches.clone(),
+            shelf: state.shelf.clone(),
+            roles: state.roles.clone(),
+            answered: Some(Answered { job, done }),
+        }
+    }
+
     /// Everything read from `sounds` and the user's themes in `themes`.
     pub fn read(sounds: &Sounds, themes: &Path) -> Reloaded {
         let themes = Themes::over(themes);
@@ -163,12 +187,10 @@ impl LibraryStore {
             let asked = job.clone();
             let done = job.run(&mut library, &themes);
             let mut fresh = Reloaded::read(library.sounds(), &themes);
-            fresh.answered = Some(Answered {
-                job: asked,
-                done: done.clone(),
-            });
+            fresh.answered = Some(Answered { job: asked, done });
+            // Its failure goes with its answer, said there once.
             told.send(Action::LibraryChanged(Box::new(fresh)));
-            done
+            Ok(())
         });
         LibraryStore { writer }
     }

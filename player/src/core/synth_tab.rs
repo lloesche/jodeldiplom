@@ -23,7 +23,7 @@
 mod library;
 
 pub(crate) use library::answered;
-pub use library::{can, check, problem, Ask, Can, Prompt, Refusal, Waiting};
+pub use library::{can, check, problem, Ask, Can, Drop, Prompt, Refusal};
 
 use jodel_rhythm::key::Key;
 use jodel_synth::engines::AnyParams;
@@ -64,9 +64,12 @@ pub struct SynthTab {
     /// The name being written for a new sound or a rename, or a removal
     /// asked to be confirmed.
     pub prompt: Option<Prompt>,
-    /// A sound asked written whose answer from the library's writer has
-    /// not come yet: selected once it is written.
-    pub waiting: Option<Waiting>,
+    /// The sound selected that is asked written and whose answer from the
+    /// library's writer has not come yet (shown once it is written).
+    pub waiting: Option<String>,
+    /// The edits Save as took, dropped as the writer says each copy is
+    /// written.
+    pub drops: Vec<Drop>,
     /// The computer's keys held: each one's place on the keyboard and its
     /// note.
     pub held: Vec<(u8, f32)>,
@@ -235,7 +238,7 @@ pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
 
 /// Whether the sound `name` is waited for.
 fn waiting_for(state: &State, name: &str) -> bool {
-    state.synth.waiting.as_ref().is_some_and(|w| w.name == name)
+    state.synth.waiting.as_deref() == Some(name)
 }
 
 /// The sound selected: the one named, else (none named, or one the library

@@ -297,3 +297,33 @@ fn a_patch_reads_back_as_it_was_written() {
         Some(vec!["BrassSaw".into(), "BrassPd".into()])
     );
 }
+
+/// A layered sound saved with copies of its layers is one write: the
+/// copies, then the layered file; a name taken, or given twice, refuses
+/// all of it, and a write that fails takes the copies written back.
+#[test]
+fn a_sound_saved_with_copies_is_written_whole_or_not_at_all() {
+    let dir = jodel_testkit::TempDir::new("sounds-copies");
+    let (mut library, user) = library(&dir);
+    let pop = library.sounds().patch("Pop").unwrap();
+    let layers = Sound::Layers(vec!["Pop".into(), "Mine Pd".into()]);
+    let copies = vec![("Mine Pd".to_owned(), pop)];
+    let twice = vec![("Mine Pd".to_owned(), pop), ("mine pd".to_owned(), pop)];
+    assert!(library.save_with_copies("Mine", &layers, &twice).is_err());
+    let taken = vec![("Chime".to_owned(), pop)];
+    assert!(library.save_with_copies("Mine", &layers, &taken).is_err());
+    assert!(
+        library.sounds().entry("Mine Pd").is_none(),
+        "nothing written"
+    );
+    // The layered file cannot be written (a folder where it goes): the
+    // copy written before it is taken back.
+    std::fs::create_dir_all(user.join("Mine.layers")).unwrap();
+    assert!(library.save_with_copies("Mine", &layers, &copies).is_err());
+    assert!(library.sounds().entry("Mine Pd").is_none(), "taken back");
+    std::fs::remove_dir(user.join("Mine.layers")).unwrap();
+    let mut library = Library::open(&user);
+    library.save_with_copies("Mine", &layers, &copies).unwrap();
+    assert_eq!(library.sounds().sound("Mine"), Some(layers));
+    assert_eq!(library.sounds().patch("Mine Pd"), Some(pop));
+}

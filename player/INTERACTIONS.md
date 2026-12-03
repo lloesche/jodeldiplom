@@ -1668,8 +1668,9 @@ really found, as its workers tell it: never a progress they did not tell.
   copied as sounds of their own, named after it and the rest of the
   layer's name past the sound's, `BrassPd` of `Brass` saved as `Horns`
   being `Horns Pd`, its other layers the originals as they are; refused
-  where a layer is no patch; the original's edits are dropped once the
-  writer says the copy is written), As
+  where a layer is no patch; written as one job, the copies and the
+  layered file whole or not at all; the original's edits are dropped once
+  the writer says the copy is written, whatever is selected then), As
   built (a built-in sound, or a layer of it, with the user's file over
   it: the file taken away), Undo edits (what is not saved dropped, nothing
   written), Rename and Delete (the user's own alone; a rename waits until
@@ -1693,6 +1694,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_layered_sound_is_saved_as_a_copy_of_its_edited_layers` (`core::synth_tab`)
   - `a_read_only_library_refuses_every_write` (`core::synth_tab`)
   - `a_failed_write_gives_up_the_wait` (`core::synth_tab`)
+  - `copies_are_named_at_a_word_s_edge` (`core::synth_tab`)
+  - `a_sound_saved_with_copies_is_written_whole_or_not_at_all` (`sounds`)
   - `a_patch_reads_back_as_it_was_written` (`sounds`)
   - `a_patch_reads_back_from_its_text` (synth)
   - `an_edit_stands_over_the_built_in_sound` (`sounds`)

@@ -11,6 +11,7 @@ use super::App;
 use crate::browser;
 use crate::core::{self, Action, Effect};
 use crate::desk_wiring::Output;
+use crate::store::library::Reloaded;
 
 impl App {
     /// Carries out one effect.
@@ -80,9 +81,11 @@ impl App {
             }
             Effect::Library(job) => match &self.library {
                 Some(store) => store.send(job),
-                None => self.dispatch(Action::Failed(
-                    "Not kept: the sound library is not written this session".to_owned(),
-                )),
+                None => {
+                    let why = "Not kept: the sound library is not written this session";
+                    let answer = Reloaded::unchanged(&self.state, job, Err(why.to_owned()));
+                    self.dispatch(Action::LibraryChanged(Box::new(answer)));
+                }
             },
             Effect::KeepMoment {
                 theme,

@@ -178,7 +178,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     let fx = op(&mut state, Op::Accept);
     assert!(matches!(
         jobs(&fx)[..],
-        [LibraryJob::SaveAs { name, sound: Sound::Patch(p) }]
+        [LibraryJob::SaveAs { name, sound: Sound::Patch(p), .. }]
             if name == "Glow" && p.engine.engine() == engine
     ));
     assert_eq!(selected_name(&state), None, "waited for");
@@ -241,19 +241,15 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "Horns");
     let fx = synth(&mut state, SynthAction::Confirm);
-    let names: Vec<(&str, &Sound)> = (jobs(&fx).into_iter())
-        .map(|j| match j {
-            LibraryJob::SaveAs { name, sound } => (name.as_str(), sound),
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(names[0], ("Horns Pd", &Sound::Patch(edited)));
+    // One job: the copy of the edited layer with the layered sound naming
+    // it and the original of the other.
     assert_eq!(
-        names[1],
-        (
-            "Horns",
-            &Sound::Layers(vec!["BrassSaw".into(), "Horns Pd".into()])
-        )
+        jobs(&fx),
+        [&LibraryJob::SaveAs {
+            name: "Horns".into(),
+            sound: Sound::Layers(vec!["BrassSaw".into(), "Horns Pd".into()]),
+            copies: vec![("Horns Pd".into(), edited)],
+        }]
     );
     assert_eq!(
         state.patches.status("BrassPd"),
@@ -294,7 +290,7 @@ fn a_failed_write_gives_up_the_wait() {
     write(&mut state, "Plop");
     let fx = synth(&mut state, SynthAction::Confirm);
     let job = jobs(&fx)[0].clone();
-    assert_eq!(state.synth.waiting.as_ref().unwrap().name, "Plop");
+    assert_eq!(state.synth.waiting.as_deref(), Some("Plop"));
     let mut fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
     fresh.answered = Some(Answered {
         job,
@@ -415,4 +411,46 @@ fn the_tab_s_keys_hide_none_bound_anywhere() {
             assert!(hidden.is_none(), "{key:?} ({:?}) hides {hidden:?}", b.op);
         }
     }
+}
+
+/// A copy is named after what is left of its layer's name past the
+/// sound's, only at a word's edge; a rename to the sound's own name is
+/// refused with that said.
+#[test]
+fn copies_are_named_at_a_word_s_edge() {
+    assert_eq!(library::rest("Brass", "BrassPd"), "Pd");
+    assert_eq!(library::rest("Brass", "Brass 2"), "2");
+    assert_eq!(library::rest("Brass", "Brass2"), "2");
+    assert_eq!(library::rest("Brass", "Brassy"), "Brassy");
+    assert_eq!(library::rest("Brass", "Horn"), "Horn");
+    let disk = Disk::new("synth-rename-same");
+    let mut state = tab(&disk);
+    let prompt = Prompt {
+        ask: Ask::Rename,
+        sound: "Air".into(),
+        text: "Air".into(),
+    };
+    assert_eq!(
+        problem(&state, &prompt).as_deref(),
+        Some("it has that name already")
+    );
+    // A second Save as before the first is answered keeps the first's
+    // edits to drop; each answered drops its own, whatever is selected.
+    synth(&mut state, SynthAction::Pick("Pop".into()));
+    nudge(&mut state);
+    synth(&mut state, SynthAction::Ask(Ask::SaveAs));
+    write(&mut state, "One");
+    let first = synth(&mut state, SynthAction::Confirm);
+    synth(&mut state, SynthAction::Pick("Chime".into()));
+    nudge(&mut state);
+    synth(&mut state, SynthAction::Ask(Ask::SaveAs));
+    write(&mut state, "Two");
+    synth(&mut state, SynthAction::Confirm);
+    assert_eq!(state.synth.drops.len(), 2);
+    synth(&mut state, SynthAction::Pick("Bell".into()));
+    let mut disk = disk;
+    disk.run(&mut state, first);
+    assert_eq!(state.patches.status("Pop"), PatchStatus::AsBuilt);
+    assert_eq!(state.patches.status("Chime"), PatchStatus::Edited);
+    assert_eq!(selected_name(&state), Some("Bell"), "not taken over");
 }

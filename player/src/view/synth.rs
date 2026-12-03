@@ -222,7 +222,7 @@ impl SynthView {
                 unsaved: any_unsaved(e),
             }),
             waiting: (tab.waiting.as_ref())
-                .map(|w| w.name.clone())
+                .cloned()
                 .filter(|_| selected.is_none()),
             layers,
             patch: shown.map(|(name, p)| patch(state, &name, p)),

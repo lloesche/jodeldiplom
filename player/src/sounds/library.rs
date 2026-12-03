@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use jodel_synth::Patch;
+
 use super::{built_in_file, check_name, Kind, Origin, Sound, SoundError, Sounds};
 
 /// The sound library with its user's folder, written.
@@ -88,6 +90,50 @@ impl Library {
     pub fn save_as(&mut self, name: &str, sound: &Sound) -> Result<(), SoundError> {
         self.sounds.check_new(name)?;
         self.write(name, sound)
+    }
+
+    /// Keeps `sound` as a new sound of the user's named `name`, after the
+    /// patches it copies (`copies`: each its new name and patch, a new
+    /// sound of the user's too): all of it written, or none (the copies
+    /// written before a failure removed again). Each name is refused as
+    /// [`Library::save_as`] refuses it, and a name given twice.
+    pub fn save_with_copies(
+        &mut self,
+        name: &str,
+        sound: &Sound,
+        copies: &[(String, Patch)],
+    ) -> Result<(), SoundError> {
+        let names = copies.iter().map(|(n, _)| n.as_str()).chain([name]);
+        for (k, n) in names.clone().enumerate() {
+            self.sounds.check_new(n)?;
+            if names
+                .clone()
+                .skip(k + 1)
+                .any(|m| m.to_lowercase() == n.to_lowercase())
+            {
+                return Err(SoundError::Taken(n.to_owned()));
+            }
+        }
+        let mut written = Vec::new();
+        let mut done = Ok(());
+        for (copy, patch) in copies {
+            done = self.write(copy, &Sound::Patch(*patch));
+            if done.is_err() {
+                break;
+            }
+            written.push(copy.as_str());
+        }
+        if done.is_ok() {
+            done = self.write(name, sound);
+        }
+        if done.is_err() {
+            for copy in written {
+                // A copy that does not go stays a sound of its own: the
+                // failure said is the write's.
+                let _ = self.remove(copy);
+            }
+        }
+        done
     }
 
     /// The built-in sound `name` as built again: the user's file of it

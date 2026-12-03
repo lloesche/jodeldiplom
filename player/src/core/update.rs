@@ -204,7 +204,13 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             let fresh = *fresh;
             state.patches = state.patches.carried_onto(fresh.sounds);
             state.shelf = fresh.shelf;
-            super::synth_tab::answered(state, fresh.answered.as_ref());
+            // A job that failed said once: by the tab waiting for it, else
+            // here.
+            if !super::synth_tab::answered(state, fresh.answered.as_ref()) {
+                if let Some(Err(why)) = fresh.answered.as_ref().map(|a| &a.done) {
+                    state.error(why.clone());
+                }
+            }
             state.moments = state.moments.relinked(&fresh.roles);
             state.roles = fresh.roles;
         }
