@@ -214,8 +214,8 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
 
 /// Save as asks a name in the header: one the library refuses (a built-in
 /// sound's but for case) says why and its answer takes no press; one it
-/// takes is confirmed (with no data folder here, nothing waits for its
-/// writer); Cancel closes the prompt.
+/// takes is confirmed (with no data folder here, the app answers the job
+/// with its failure, which ends the wait); Cancel closes the prompt.
 #[test]
 fn save_as_asks_a_name_and_checks_it() {
     let _gpu = gpu();
@@ -257,8 +257,8 @@ fn save_as_asks_a_name_and_checks_it() {
     );
     let state = shown(&gui);
     assert_eq!(state.synth.prompt, None);
-    // No data folder here: no writer to wait for (the window says the
-    // library is not written).
+    // No data folder here: the app answers the job with its failure, so
+    // the wait is over.
     assert_eq!(state.synth.waiting, None);
     // Asked again, left.
     let _ = gui.update(Message::Frame(Instant::now()));

@@ -392,7 +392,6 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         }
         return true;
     }
-
     match op {
         Op::Up => step(state, -1),
         Op::Down => step(state, 1),

@@ -168,6 +168,9 @@ pub enum SoundError {
     Taken(String),
     /// There is no sound of that name.
     Missing(String),
+    /// New sounds written together are given that name twice (case
+    /// aside).
+    Twice(String),
     /// It is a built-in sound: it can be edited and set back as built, not
     /// deleted or renamed.
     BuiltIn(String),
@@ -188,6 +191,7 @@ impl fmt::Display for SoundError {
             SoundError::Name(name, why) => write!(f, "{name:?} cannot be a sound's name: {why}"),
             SoundError::Taken(name) => write!(f, "there is a sound named {name} already"),
             SoundError::Missing(name) => write!(f, "there is no sound named {name}"),
+            SoundError::Twice(name) => write!(f, "{name} would be written twice"),
             SoundError::BuiltIn(name) => write!(f, "{name} is built in"),
             SoundError::Own(name) => write!(f, "{name} is your own: it has no built-in sound"),
             SoundError::Kind(name) => write!(f, "{name} is built in as another kind of sound"),
@@ -492,6 +496,20 @@ impl Sounds {
             Some(there) => Err(SoundError::Taken(there)),
             None => Ok(()),
         }
+    }
+
+    /// Whether new sounds of the user's may be named `names`, written
+    /// together: each as [`Sounds::check_new`] checks it, and none given
+    /// twice (case aside).
+    pub fn check_new_all(&self, names: &[&str]) -> Result<(), SoundError> {
+        for (k, name) in names.iter().enumerate() {
+            self.check_new(name)?;
+            let lower = name.to_lowercase();
+            if names[..k].iter().any(|m| m.to_lowercase() == lower) {
+                return Err(SoundError::Twice((*name).to_owned()));
+            }
+        }
+        Ok(())
     }
 
     /// Whether the user's own sound `from` may be renamed `to` (to its own

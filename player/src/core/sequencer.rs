@@ -18,7 +18,7 @@
 //! it a step longer or shorter, `r` moves them between the overview and
 //! the roll. Else the tab's own keys are in force: `↑` `↓` (`pgup` `pgdn`
 //! a few at a time, `home` `end`) the moments, `enter` the sequencer's
-//! keys, `P` Play.
+//! keys, `h` Play.
 
 use super::keymap::Op;
 use super::themes_tab::{self, Hear, Section};

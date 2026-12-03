@@ -767,7 +767,6 @@ pub struct State {
     /// The Synth tab: the sound selected, the search, the name being
     /// written, the keys held.
     pub synth: synth_tab::SynthTab,
-
     /// The sound library's patches edited on the Synth tab and kept in the
     /// data folder: what the effects play, each theme's atoms on the sounds
     /// [`State::roles`] says.

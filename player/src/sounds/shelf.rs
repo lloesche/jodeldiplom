@@ -99,6 +99,12 @@ impl Shelf {
         self.sounds.check_new(name)
     }
 
+    /// Whether new sounds may be named `names`, written together, as the
+    /// library checks them ([`Sounds::check_new_all`]).
+    pub fn check_new_all(&self, names: &[&str]) -> Result<(), SoundError> {
+        self.sounds.check_new_all(names)
+    }
+
     /// Whether the user's own sound `from` may be renamed `to`, as the
     /// library checks it ([`Sounds::check_rename`]).
     pub fn check_rename(&self, from: &str, to: &str) -> Result<(), SoundError> {

@@ -22,7 +22,7 @@
 //!
 //! Its keys: `↑` `↓` the roles (the moments), `[` `]` the theme before or
 //! after, `m` the other section (neither while the sequencer has the
-//! keys), `enter` the role's sound list (the sequencer's keys), `P` hears
+//! keys), `enter` the role's sound list (the sequencer's keys), `h` hears
 //! the role (plays the moment), `del` sets the role back (in the sounds).
 //! While a role's sound list is open the keys are the list's: `↑` `↓`
 //! through it, `enter` chooses, `esc` closes it.

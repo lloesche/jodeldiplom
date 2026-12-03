@@ -308,7 +308,9 @@ impl Op {
             Op::Skip => "Next track",
             Op::Previous => "Previous track",
             Op::Stop => "Stop",
-            Op::ToggleSide => "Browser / queue / transition / karaoke / mixer / synth / shader",
+            Op::ToggleSide => {
+                "Browser / queue / transition / karaoke / mixer / synth / themes / shader"
+            }
             Op::NowPlaying => "Now playing",
             Op::Settings => "Settings",
             Op::Help => "Help",

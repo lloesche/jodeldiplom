@@ -122,7 +122,6 @@ impl LibraryJob {
 pub struct Reloaded {
     /// The sounds' book as on disk.
     pub sounds: SoundBook,
-
     /// Each theme's atom's sound, and its layered roles.
     pub roles: RoleBank,
     /// Every theme with its roles' sounds, and the library's list (the
@@ -144,21 +143,6 @@ pub struct Answered {
 }
 
 impl Reloaded {
-    /// The library as `state` has it, answering `job` with `done`: for a
-    /// job no writer does (no data folder).
-    pub fn unchanged(
-        state: &crate::core::State,
-        job: LibraryJob,
-        done: Result<(), String>,
-    ) -> Reloaded {
-        Reloaded {
-            sounds: state.patches.clone(),
-            roles: state.roles.clone(),
-            catalog: state.catalog.clone(),
-            answered: Some(Answered { job, done }),
-        }
-    }
-
     /// Everything read from `sounds` and the user's themes in `themes`.
     pub fn read(sounds: &Sounds, themes: &Path) -> Reloaded {
         Reloaded::of(&Themes::over(themes), sounds)

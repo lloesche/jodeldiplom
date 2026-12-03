@@ -277,7 +277,10 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
     }
     let play = widgets::primary("Play")
         .leading(Icon::Play)
-        .key("P")
+        .key(crate::core::keymap::hint(
+            crate::core::keymap::Context::Themes,
+            crate::core::keymap::Op::SeqPlay,
+        ))
         .id(PLAY)
         .on_press(seq(SeqAction::Play));
     let said = column![

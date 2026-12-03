@@ -82,7 +82,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Playback, &[ch('P'), SHIFT_LEFT], Op::Previous, "previous track"),
     b(Global, &[ch('X')], Op::SkipMix, "what N does: cut, or mix in (by the Transition tab's preset, or the one set in the settings)"),
     b(Playback, &[ch('S')], Op::Stop, "stop"),
-    b(Global, &[TAB], Op::ToggleSide, "browser / queue / transition / karaoke / mixer / synth"),
+    b(Global, &[TAB], Op::ToggleSide, "browser / queue / transition / karaoke / mixer / synth / themes / shader"),
     b(Global, &[ch('F')], Op::NowPlaying, "now playing, full screen"),
     b(Global, &[ch('T')], Op::GoTrack, "go to the playing track"),
     b(Global, &[ch('B')], Op::GoAlbum, "go to its album folder"),
@@ -343,7 +343,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Themes, &[ch('[')], Op::ThemeStep(-1), "the theme before"),
     b(Themes, &[ch(']')], Op::ThemeStep(1), "the theme after"),
     b(Themes, &[ch('m')], Op::ThemesSection, "the sounds or the moments"),
-    b(Themes, &[ch('P')], Op::SeqPlay, "hear the role as the game plays it (the moments shown: play the moment, at the tier chosen)"),
+    b(Themes, &[ch('h')], Op::SeqPlay, "hear the role as the game plays it (the moments shown: play the moment, at the tier chosen)"),
     b(ThemeSounds, &[DELETE, BACKSPACE], Op::ThemesReset, "the role's sound back to the one beneath yours (inherited, or the default)"),
     // The Shader tab.
     b(Shader, &[UP], Op::Up, "the preset above, drawn at once"),

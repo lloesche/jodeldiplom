@@ -5,9 +5,10 @@
 //! [`roles::resolve_theme`]; the game's bank is made of it too,
 //! [`roles::RoleBank::from_catalog`]). Beside them the sound library's
 //! sounds by kind, which a role's sound is chosen from, and the library as
-//! the Synth tab lists it ([`Shelf`]: each layered sound's layers too). It is read once where the themes and the sounds are (at
-//! the start, and on the library's thread after each of its jobs), so the
-//! window never reads a file to draw it.
+//! the Synth tab lists it ([`Shelf`]: each layered sound's layers too).
+//! It is read once where the themes and the sounds are (at the start, and
+//! on the library's thread after each of its jobs), so the window never
+//! reads a file to draw it.
 
 use std::sync::{Arc, LazyLock};
 

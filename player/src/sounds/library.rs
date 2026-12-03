@@ -88,8 +88,7 @@ impl Library {
     /// Keeps `sound` as a new sound of the user's named `name`: refused if
     /// a sound has that name (case aside) already.
     pub fn save_as(&mut self, name: &str, sound: &Sound) -> Result<(), SoundError> {
-        self.sounds.check_new(name)?;
-        self.write(name, sound)
+        self.save_with_copies(name, sound, &[])
     }
 
     /// Keeps `sound` as a new sound of the user's named `name`, after the
@@ -103,17 +102,10 @@ impl Library {
         sound: &Sound,
         copies: &[(String, Patch)],
     ) -> Result<(), SoundError> {
-        let names = copies.iter().map(|(n, _)| n.as_str()).chain([name]);
-        for (k, n) in names.clone().enumerate() {
-            self.sounds.check_new(n)?;
-            if names
-                .clone()
-                .skip(k + 1)
-                .any(|m| m.to_lowercase() == n.to_lowercase())
-            {
-                return Err(SoundError::Taken(n.to_owned()));
-            }
-        }
+        let names: Vec<&str> = (copies.iter().map(|(n, _)| n.as_str()))
+            .chain([name])
+            .collect();
+        self.sounds.check_new_all(&names)?;
         let mut written = Vec::new();
         let mut done = Ok(());
         for (copy, patch) in copies {

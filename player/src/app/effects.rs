@@ -11,7 +11,7 @@ use super::App;
 use crate::browser;
 use crate::core::{self, Action, Effect};
 use crate::desk_wiring::Output;
-use crate::store::library::Reloaded;
+use crate::store::library::{Answered, Reloaded};
 
 impl App {
     /// Carries out one effect.
@@ -88,7 +88,18 @@ impl App {
                 Some(store) => store.send(job),
                 None => {
                     let why = "Not kept: the sound library is not written this session";
-                    let answer = Reloaded::unchanged(&self.state, job, Err(why.to_owned()));
+                    // The library as the state has it, answering the job
+                    // with its failure (the one way a wait for it ends).
+                    let s = &self.state;
+                    let answer = Reloaded {
+                        sounds: s.patches.clone(),
+                        roles: s.roles.clone(),
+                        catalog: s.catalog.clone(),
+                        answered: Some(Answered {
+                            job,
+                            done: Err(why.to_owned()),
+                        }),
+                    };
                     self.dispatch(Action::LibraryChanged(Box::new(answer)));
                 }
             },

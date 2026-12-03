@@ -1625,6 +1625,7 @@ really found, as its workers tell it: never a progress they did not tell.
   buttons say the keys the keymap binds.
   - `the_synth_tab_is_in_the_tab_cycle_and_its_keys_step`
   - `the_synth_tab_opens_and_a_click_loads_a_sound`
+  - `the_tabs_keys_hide_none_bound_anywhere` (`core::synth_tab`)
 - **Y2.** The list is every sound of the library: the built-in ones in
   their names' order, then the user's own; a layered sound, a built-in one
   with the user's edit over it ("edited") and the user's own ("yours")
@@ -1680,7 +1681,7 @@ really found, as its workers tell it: never a progress they did not tell.
   said and the answer takes no press; Delete and As built are asked to be
   confirmed. A sound made, copied or renamed is selected once the
   library's writer says it is written (one it fails is given up, and
-  said; with no data folder nothing is waited for); a sound selected that
+  said; with no data folder the app answers it with its failure); a sound selected that
   the library no longer has gives way to the first listed. Every change is written in the user's sounds in the data
   folder, whole or not at all, where the folder is while it moves; at the
   start the user's sounds are read over the built-in ones
@@ -1747,8 +1748,9 @@ really found, as its workers tell it: never a progress they did not tell.
   Moments and the theme's title, base and what it is. Its keys: `↑` `↓`
   the roles (the moments), `[` `]` the theme before or after, `m` the
   other section, `enter` the role's sound list (the sequencer's keys),
-  `P` hears the role (plays the moment), `del` sets the role back (in
-  the sounds alone). `[` `]` `m` do nothing while the sequencer has the
+  `h` hears the role (plays the moment; not `P`, which goes to the
+  previous track anywhere), `del` sets the role back (in the sounds
+  alone). `[` `]` `m` do nothing while the sequencer has the
   keys or a track's name is written, so its editor is never wiped. The
   theme selected is a name: whatever changes it (a click, a step, a
   reload that took it away: then the one in force) makes the sequencer
@@ -1764,10 +1766,9 @@ really found, as its workers tell it: never a progress they did not tell.
   it plays lit, the keys its own while open: `↑` `↓`, `enter` chooses,
   `esc` closes; it closes as the tab is left; while the library is not
   written it does not open), ▶ to hear the sound itself in any theme (on
-  the bench's slots, the Synth tab's keyboard's, after every theme's atoms: a patch alone, a
-  layered sound's layers together, each as the theme plays that role),
-  and where the
-  mapping comes from in faint words (own, own and yours, inherited from
+  the bench's slots, the Synth tab's keyboard's, after every theme's
+  atoms: a patch alone, a layered sound's layers together, each as the
+  theme plays that role), and where the mapping comes from in faint words (own, own and yours, inherited from
   a base, default), a broken one's fallback in the accent's. A sound
   chosen is written as the theme's mapping in the user's theme by the
   library's store and read again (the one it plays already, inherited or
@@ -1839,9 +1840,9 @@ really found, as its workers tell it: never a progress they did not tell.
   `+` `-` (shift with `→` `←`) a step longer or shorter, alt with `←`
   `→` the note a step earlier or later (the cursor with it; refused, both
   stay), `delete` or `backspace` the note there taken away (the overview:
-  every note at the step, as `enter` takes them; a press never takes one), `r` the roll or the overview, `esc` gives them back; `P` plays the
+  every note at the step, as `enter` takes them; a press never takes one), `r` the roll or the overview, `esc` gives them back; `h` plays the
   moment. Otherwise the tab's own keys are in force: `↑` `↓` the moments
-  (`pgup` `pgdn` five at a time, `home` `end`), `P` Play. A track's name is written by the keys
+  (`pgup` `pgdn` five at a time, `home` `end`), `h` Play. A track's name is written by the keys
   after its name is pressed (`enter` keeps it, `esc` leaves it; the tab left,
   it is let go of and the keys are the other tab's).
   - `the_sequencer_s_keys_are_its_own_while_it_has_them`

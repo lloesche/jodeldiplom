@@ -399,7 +399,7 @@ fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     assert_eq!(contexts(&state)[..2], [Context::Sequencer, Context::Themes]);
     assert_eq!(op(&state, K::ch('-')), Op::Seq(Press::Shorter));
     assert_eq!(op(&state, K::shift(KeyCode::Up)), Op::Seq(Press::Raise));
-    assert_eq!(op(&state, K::ch('P')), Op::SeqPlay);
+    assert_eq!(op(&state, K::ch('h')), Op::SeqPlay);
     // The zap's first track: a step on, a note added there, longer.
     let notes = |s: &State| {
         sequencer::moment(s).unwrap().tracks()[0]

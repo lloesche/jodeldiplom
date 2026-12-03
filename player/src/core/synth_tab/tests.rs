@@ -10,7 +10,7 @@ use crate::store::library::{Answered, LibraryJob, Reloaded};
 /// A library in a folder of its own, its jobs done as the writer does
 /// them.
 struct Disk {
-    dir: jodel_testkit::TempDir,
+    _dir: jodel_testkit::TempDir,
     library: Library,
     themes: PathBuf,
 }
@@ -21,7 +21,7 @@ impl Disk {
         Disk {
             library: Library::open(dir.join("sounds")),
             themes: dir.join("themes"),
-            dir,
+            _dir: dir,
         }
     }
 
@@ -39,12 +39,10 @@ impl Disk {
     }
 }
 
-/// The Synth tab shown over the library on `disk`, its writer there (a
-/// data folder).
+/// The Synth tab shown over the library on `disk`.
 fn tab(disk: &Disk) -> State {
     let mut state = State::new("/music".into(), crate::config::Config::default());
     state.side = Side::Synth;
-    state.data_dir = Some(disk.dir.join("data"));
     let fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
     update(&mut state, Action::LibraryChanged(Box::new(fresh)));
     state
@@ -287,8 +285,7 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
 }
 
 /// A write the writer says failed: the sound waited for is given up, the
-/// original's edits kept, and it is said; with no writer (no data folder)
-/// nothing is waited for.
+/// original's edits kept, and it is said.
 #[test]
 fn a_failed_write_gives_up_the_wait() {
     let disk = Disk::new("synth-failed");
@@ -315,12 +312,6 @@ fn a_failed_write_gives_up_the_wait() {
         .contains("disk is full"));
     assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
     assert_eq!(state.synth.sound.as_deref(), selected_name(&state));
-    // No writer: nothing waited for.
-    state.data_dir = None;
-    op(&mut state, Op::SynthNew);
-    write(&mut state, "Zing");
-    op(&mut state, Op::Accept);
-    assert_eq!(state.synth.waiting, None);
 }
 
 /// While the library is not written this session every action that
@@ -399,29 +390,49 @@ fn the_keyboard_plays_the_selected_sound() {
     })));
 }
 
-/// The tab's own keys hide none bound anywhere (playing, skipping, the
-/// queue saved, …) but `←` `→` (its layers over the seek, as before): a
-/// key of the tab's, its prompt's or its search's is no key of anywhere's
-/// (`/` is anywhere's own search, which the tab takes as its search).
+/// The Synth and Themes tabs' keys (their prompts', searches', sound
+/// lists' and sequencer's too) hide none bound anywhere (playing,
+/// skipping, the queue saved, …), but these, meant so: `←` `→` the Synth
+/// tab's layers and the sequencer's steps over the seek, and shift with
+/// `←` `→` the sequencer's notes shorter and longer over previous and next
+/// (the sequencer's while it has the keys alone: `esc` gives them back).
+/// `/` is anywhere's own search, which the Synth tab takes as its search.
 #[test]
-fn the_tab_s_keys_hide_none_bound_anywhere() {
+fn the_tabs_keys_hide_none_bound_anywhere() {
     use crate::core::keymap::{Key, KeyCode, ANYWHERE, KEYMAP};
     let anywhere: Vec<(Key, Op)> = (KEYMAP.iter())
         .filter(|b| ANYWHERE.contains(&b.context))
         .flat_map(|b| b.keys.iter().map(move |k| (*k, b.op)))
         .collect();
-    let ours = [Context::Synth, Context::SynthName, Context::SynthSearch];
+    let ours = [
+        Context::Synth,
+        Context::SynthName,
+        Context::SynthSearch,
+        Context::Themes,
+        Context::ThemeSounds,
+        Context::Sequencer,
+        Context::SeqName,
+    ];
+    let meant = |context: Context, key: &Key| {
+        let arrow = matches!(key.code, KeyCode::Left | KeyCode::Right) && !key.ctrl && !key.alt;
+        match context {
+            Context::Synth => arrow && !key.shift,
+            Context::Sequencer => arrow,
+            _ => false,
+        }
+    };
     for b in KEYMAP.iter().filter(|b| ours.contains(&b.context)) {
-        for key in b.keys {
-            if matches!(key.code, KeyCode::Left | KeyCode::Right) {
-                continue;
-            }
+        for key in b.keys.iter().filter(|k| !meant(b.context, k)) {
             let hidden = anywhere.iter().find(|(k, _)| k == key);
-            assert!(hidden.is_none(), "{key:?} ({:?}) hides {hidden:?}", b.op);
+            assert!(
+                hidden.is_none(),
+                "{:?} {key:?} ({:?}) hides {hidden:?}",
+                b.context,
+                b.op
+            );
         }
     }
 }
-
 /// A copy is named after what is left of its layer's name past the
 /// sound's, only at a word's edge; a rename to the sound's own name is
 /// refused with that said.

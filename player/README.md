@@ -1714,7 +1714,7 @@ they play.
 | `del` (or `backspace`) | delete your own sound, or set an edited built-in one back as built (asked first) |
 ### The Shader tab
 
-The Shader tab (`tab` to it, after the Synth tab, the last of the seven)
+The Shader tab (`tab` to it, after the Themes tab, the last of the eight)
 is a workbench for Karaoke mode's looks ([`jodel-looks`](../looks),
 `docs/looks.md`). On the right the playing song's pictures are drawn
 (its story's scenes as Karaoke mode draws them, whether the game is on

@@ -26,8 +26,7 @@
 //! library checks it ([`problem`]: why it cannot be one is shown); a
 //! removal (Delete, As built) is asked to be confirmed. While the library
 //! is not written this session ([`State::sounds_read_only`]) every action
-//! that writes is refused up front, with a notice. With no writer (no data
-//! folder) nothing is waited for.
+//! that writes is refused up front, with a notice.
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
@@ -337,13 +336,8 @@ pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
                 .map(|(_, copy)| copy)
                 .chain((e.kind == Kind::Layered).then(|| prompt.text.clone()))
                 .collect();
-            for (k, n) in names.iter().enumerate() {
-                let lower = n.to_lowercase();
-                if names[..k].iter().any(|m| m.to_lowercase() == lower) {
-                    return Some(format!("{n} would be written twice"));
-                }
-            }
-            names.iter().try_for_each(|n| shelf.check_new(n))
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            shelf.check_new_all(&names)
         }
         Ask::Rename if prompt.text == prompt.sound => {
             return Some("it has that name already".to_owned())
@@ -370,18 +364,16 @@ fn send(job: LibraryJob, fx: &mut Vec<Effect>) {
 
 /// The sound `name` selected, shown once the writer says it is written
 /// (if it is still the one selected then), and the edits of `took` dropped
-/// then (whatever is selected); with no writer (no data folder), nothing
-/// waited for.
+/// then (whatever is selected). Every job is answered (with no writer, by
+/// the app with its failure), so the wait always ends.
 fn wait(state: &mut State, name: &str, took: Vec<String>) {
     select(state, name);
-    if state.data_dir.is_some() {
-        state.synth.waiting = Some(name.to_owned());
-        if !took.is_empty() {
-            state.synth.drops.push(Drop {
-                name: name.to_owned(),
-                took,
-            });
-        }
+    state.synth.waiting = Some(name.to_owned());
+    if !took.is_empty() {
+        state.synth.drops.push(Drop {
+            name: name.to_owned(),
+            took,
+        });
     }
 }
 

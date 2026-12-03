@@ -41,7 +41,7 @@ fn shader_tab() -> State {
     state
 }
 
-/// Tab goes round to the Shader tab after the Synth tab; the look in force
+/// Tab goes round to the Shader tab after the Themes tab; the look in force
 /// is the tab's while it shows (none in the classic theme elsewhere); its
 /// keys pick the presets one by one and by family, select, move and take
 /// out the stack's passes; `/` searches the presets as it is typed, enter
@@ -50,7 +50,7 @@ fn shader_tab() -> State {
 #[test]
 fn the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack() {
     let mut state = common::playing_state(120, 36);
-    state.side = Side::Synth;
+    state.side = Side::Themes;
     assert_eq!(state.look(), None);
     update(&mut state, Action::Op(Op::ToggleSide));
     assert_eq!(state.side, Side::Shader);
