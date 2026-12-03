@@ -1,7 +1,7 @@
 //! A list opened under the value it chooses, its entries each taking a
 //! click: the output devices, the karaoke game's themes and the data
 //! folder's folders on the settings, the microphones on the Karaoke tab
-//! and the Mixer tab, the theme compared on the Synth tab. The window
+//! and the Mixer tab, a role's sound on the Themes tab. The window
 //! draws it (`gui::widgets::choices`).
 
 use std::fmt;

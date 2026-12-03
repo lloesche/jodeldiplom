@@ -47,6 +47,7 @@ pub mod story;
 pub mod sync;
 pub mod synth_tab;
 pub mod text;
+pub mod themes_tab;
 pub mod timeview;
 pub mod transition;
 mod update;
@@ -62,8 +63,8 @@ use jodel_output::StreamInfo;
 use jodel_playback::{PlayState, Route, TrackInfo};
 
 pub use action::{
-    Action, Effect, Facts, Heard, Job, LyricsFacts, Placing, QueueFacts, RhythmFacts,
-    SettledLyrics, StoryFact, Took, WalkPurpose,
+    Action, Bench, Effect, Facts, Heard, Job, LyricsFacts, Placing, QueueFacts, RhythmFacts,
+    SettledLyrics, StoryFact, Struck, Took, WalkPurpose,
 };
 pub use browse::{browser_rows, list_cursor, list_height, list_len, row_entry, shown_title, Row};
 pub use fit::Fit;
@@ -188,9 +189,12 @@ pub enum Side {
     /// The mixer as a desk: the strips with their faders and meters, the
     /// microphone's strip and the master ([`desk`]); the whole width too.
     Mixer,
-    /// The game's sounds as a workbench: each played, its patch shown and
-    /// edited, a keyboard ([`synth_tab`]); the whole width too.
+    /// A synth: the sound library, a sound's patch edited, loaded and
+    /// saved, a keyboard ([`synth_tab`]); the whole width too.
     Synth,
+    /// The themes: each one's sounds by role and its moments in the
+    /// sequencer ([`themes_tab`]); the whole width too.
+    Themes,
     /// Karaoke mode's looks as a workbench: the song's pictures drawn
     /// through a look, its presets, passes, knobs and drivers
     /// ([`shader_tab`]); the whole width too.
@@ -199,13 +203,14 @@ pub enum Side {
 
 impl Side {
     /// The tabs, in the order `tab` goes through them.
-    pub const ALL: [Side; 7] = [
+    pub const ALL: [Side; 8] = [
         Side::Browser,
         Side::Queue,
         Side::Transition,
         Side::Karaoke,
         Side::Mixer,
         Side::Synth,
+        Side::Themes,
         Side::Shader,
     ];
 
@@ -215,7 +220,12 @@ impl Side {
         match self {
             Side::Browser => Some(ListKind::Browser),
             Side::Queue => Some(ListKind::Queue),
-            Side::Transition | Side::Karaoke | Side::Mixer | Side::Synth | Side::Shader => None,
+            Side::Transition
+            | Side::Karaoke
+            | Side::Mixer
+            | Side::Synth
+            | Side::Themes
+            | Side::Shader => None,
         }
     }
 
@@ -228,6 +238,7 @@ impl Side {
             Side::Karaoke => "Karaoke",
             Side::Mixer => "Mixer",
             Side::Synth => "Synth",
+            Side::Themes => "Themes",
             Side::Shader => "Shader",
         }
     }
@@ -756,9 +767,7 @@ pub struct State {
     /// The Synth tab: the sound selected, the search, the name being
     /// written, the keys held.
     pub synth: synth_tab::SynthTab,
-    /// The sound library as the Synth tab lists it: every sound, the
-    /// built-in ones and the user's.
-    pub shelf: crate::sounds::Shelf,
+
     /// The sound library's patches edited on the Synth tab and kept in the
     /// data folder: what the effects play, each theme's atoms on the sounds
     /// [`State::roles`] says.
@@ -769,10 +778,17 @@ pub struct State {
     /// instruments not all taken into it: [`crate::themes::migrate`]):
     /// keeping and setting back are refused up front.
     pub sounds_read_only: bool,
-    /// The game's moments edited on the Synth tab's sequencer and kept in
+    /// The game's moments edited on the Themes tab's sequencer and kept in
     /// the user's themes (each theme's book in force is what the game
     /// plays).
     pub moments: moment_book::MomentBooks,
+    /// Every theme with its roles' sounds, and the sound library's list,
+    /// as the Themes tab and the Synth tab list them (read where the files
+    /// are).
+    pub catalog: crate::themes::catalog::Catalog,
+    /// The Themes tab: the theme selected, its section, the role and the
+    /// sequencer.
+    pub themes_tab: themes_tab::ThemesTab,
     /// The Shader tab: the look edited, the presets kept.
     pub shader: shader_tab::ShaderTab,
     /// The microphone as last read (once a drawn frame), while one is
@@ -815,6 +831,7 @@ impl State {
     /// window has reported its size ([`State::fit`]).
     pub fn new(dir: PathBuf, config: Config) -> State {
         let desk = desk::DeskState::new(&config);
+        let themes_tab = themes_tab::ThemesTab::on(config.karaoke_theme.name);
         let transition =
             transition::tab::TransitionTab::with(config.transition_preset, config.transition_tempo);
         State {
@@ -861,11 +878,12 @@ impl State {
             karaoke: karaoke::KaraokeState::default(),
             desk,
             synth: synth_tab::SynthTab::default(),
-            shelf: crate::sounds::Shelf::default(),
             patches: sound_book::SoundBook::default(),
             roles: crate::themes::roles::RoleBank::default(),
             sounds_read_only: false,
             moments: moment_book::MomentBooks::default(),
+            catalog: crate::themes::catalog::Catalog::default(),
+            themes_tab,
             shader: shader_tab::ShaderTab::default(),
             mic: None,
             drawn_heard: None,
@@ -878,6 +896,26 @@ impl State {
     /// Whether the main screen shows `side` (a palette over it included).
     pub fn showing(&self, side: Side) -> bool {
         self.screen == Screen::Main && self.side == side
+    }
+
+    /// The sound library and the themes' mappings as read (at the start,
+    /// and after each of the library's jobs): the sounds' book (the edits
+    /// not kept carried onto it), the game's bank, the moments linked
+    /// through it again, the catalog (both tabs' list of the library), and
+    /// the job it answers.
+    pub fn take_library(&mut self, fresh: crate::store::library::Reloaded) {
+        self.patches = self.patches.carried_onto(fresh.sounds);
+        self.moments = self.moments.relinked(&fresh.roles);
+        self.roles = fresh.roles;
+        self.catalog = fresh.catalog;
+        // The job it answers, if any: a failure said once, by the Synth tab
+        // waiting for it, else here.
+        let answered = fresh.answered;
+        if !synth_tab::answered(self, answered.as_ref()) {
+            if let Some(Err(why)) = answered.as_ref().map(|a| &a.done) {
+                self.error(why.clone());
+            }
+        }
     }
 
     /// Whether the keys act on `side`: it shows, and no palette is over it.
@@ -912,8 +950,8 @@ impl State {
     /// The karaoke game's theme in force now: what its tiers' colours, its
     /// effects' dress, the backdrop's grade and its sounds' patches are
     /// read from, frame by frame (the settings' theme). The game's looks
-    /// and sounds are always in it; only the Synth tab's own sounds may be
-    /// in another ([`State::bench_theme`], in [`synth_tab`]).
+    /// and sounds are always in it (the Themes tab shows and hears any
+    /// theme: [`themes_tab`]).
     pub fn theme(&self) -> &'static crate::theme::Theme {
         self.config.karaoke_theme
     }

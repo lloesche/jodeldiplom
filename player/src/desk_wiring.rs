@@ -291,9 +291,15 @@ impl Engine {
 
     /// What the Synth tab asks played on the effects input
     /// ([`crate::sfx::Sfx::bench`]).
-    pub(crate) fn bench(&mut self, state: &State, ask: crate::core::synth_tab::Bench) {
+    pub(crate) fn bench(&mut self, state: &State, ask: crate::core::Bench) {
         let desk = sfx_desk(&self.effects, &self.heads, &self.mixer);
         self.sfx.bench(state, desk, ask);
+    }
+
+    /// What the Themes tab asks played now, on the effects input.
+    pub(crate) fn hear(&mut self, state: &State, ask: crate::core::themes_tab::Hear) {
+        let desk = sfx_desk(&self.effects, &self.heads, &self.mixer);
+        self.sfx.hear(state, desk, ask);
     }
 
     /// The Mixer tab's look for a frame: the desk and the meters since the

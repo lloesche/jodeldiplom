@@ -10,7 +10,6 @@ use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
 use jodel_synth::engines::AnyParams;
 use jodel_synth::params::{Kind, Spec};
 
-use crate::core::sound_book::PatchStatus;
 use crate::core::synth_tab::SynthAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space};
@@ -55,7 +54,7 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     if !m.layers.is_empty() {
         middle = middle.push(layers(m));
     }
-    middle.push(editor(p, Columns::Two, false)).boxed()
+    middle.push(editor(p)).boxed()
 }
 
 /// A layered sound's layers, the one shown lit; one with edits not saved
@@ -86,31 +85,15 @@ fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
     .boxed()
 }
 
-/// How many columns the patch's parameter groups take.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Columns {
-    /// One: the sequencer's narrow patch column (a row's name, slider and
-    /// value fit whole).
-    One,
-    /// Two: the middle of the tab with the sounds listed.
-    Two,
-}
-
-/// The patch `p` edited: its engine, its envelope, its parameters in
-/// `columns`, and where it stands (as built, edited, saved) under them
-/// where `status` says so.
-pub fn editor<'a>(p: &PatchView, columns: Columns, status: bool) -> Element<'a, Message> {
-    let groups = scrollable(params(p, columns))
-        .id("synth-params")
-        .height(Fill);
-    let mut editor = column![engines(p.engine), envelope(p), groups]
+/// The patch `p` edited: its engine, its envelope, its parameters in two
+/// columns.
+fn editor<'a>(p: &PatchView) -> Element<'a, Message> {
+    let groups = scrollable(params(p)).id("synth-params").height(Fill);
+    column![engines(p.engine), envelope(p), groups]
         .spacing(space::M)
         .width(Fill)
-        .height(Fill);
-    if status {
-        editor = editor.push(footer(p));
-    }
-    editor.boxed()
+        .height(Fill)
+        .boxed()
 }
 
 /// The id of an engine's segment.
@@ -119,8 +102,7 @@ pub fn engine_id(name: &str) -> String {
 }
 
 /// The engine, a segmented choice under its label, onto further lines
-/// where the column is narrow (the sequencer's patch column): every
-/// engine shows whole.
+/// where the column is narrow: every engine shows whole.
 fn engines<'a>(now: &'static str) -> Element<'a, Message> {
     let segments = AnyParams::ENGINES.map(|name| {
         widgets::segment(name)
@@ -169,14 +151,10 @@ fn envelope<'a>(p: &PatchView) -> Element<'a, Message> {
 }
 
 /// The parameters that apply but the envelope's, in their groups (the
-/// engine's first), in `count` columns.
-fn params<'a>(p: &PatchView, count: Columns) -> Element<'a, Message> {
+/// engine's first), in two columns.
+fn params<'a>(p: &PatchView) -> Element<'a, Message> {
     // Into the columns, each group to the shortest.
-    let across = match count {
-        Columns::One => 1,
-        Columns::Two => 2,
-    };
-    let mut columns: Vec<(usize, Column<Element<'a, Message>>)> = (0..across)
+    let mut columns: Vec<(usize, Column<Element<'a, Message>>)> = (0..2)
         .map(|_| (0, Column::new().spacing(space::M)))
         .collect();
     for (group, rows) in p.groups() {
@@ -282,20 +260,5 @@ fn knob<'a>(r: &KnobRow, held: Option<usize>) -> Element<'a, Message> {
         .spacing(space::S)
         .height(ROW)
         .align_y(Alignment::Center)
-        .boxed()
-}
-
-/// Where the patch stands: its sound's name, as built, edited, saved.
-fn footer<'a>(p: &PatchView) -> Element<'a, Message> {
-    let (said, tone) = match p.status {
-        PatchStatus::AsBuilt => ("as built", look::faint_ink()),
-        PatchStatus::Kept => ("saved", look::GOOD),
-        PatchStatus::Edited => ("edited, not saved", look::accent()),
-        PatchStatus::KeptEdited => ("saved, edited since", look::accent()),
-    };
-    text(format!("{}: {said}", p.name))
-        .size(size::LABEL)
-        .font(look::font::label())
-        .color(tone)
         .boxed()
 }

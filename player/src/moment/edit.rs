@@ -1,4 +1,4 @@
-//! A moment changed by an editor (the Synth tab's sequencer): what an
+//! A moment changed by an editor (the Themes tab's sequencer): what an
 //! edit asks ([`Edit`]: of the moment, of a track, [`TrackOp`], of a note,
 //! [`NoteOp`]) and how it is made ([`Moment::applied`]). An edit is made
 //! on a copy (its tracks through the moment's own track edit, so their

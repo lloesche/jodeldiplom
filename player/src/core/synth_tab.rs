@@ -14,28 +14,19 @@
 //! white keys, `w e t y u o p` the black ones, `z` and `x` an octave down
 //! and up), each note held as long as its key (its own: the others held
 //! hold on); a layered sound's note is struck on every layer.
-//!
-//! The tab still carries the moments' sequencer's state ([`SynthTab::atom`],
-//! [`SynthTab::mode`], [`SynthTab::seq`], [`Bench::Moment`], [`key`],
-//! [`tempo`], [`State::bench_theme`]) for it to work as it did until it
-//! moves to the Themes tab; the tab never shows it.
 
 mod library;
 
 pub(crate) use library::answered;
 pub use library::{can, check, problem, Ask, Can, Drop, Prompt, Refusal};
 
-use jodel_rhythm::key::Key;
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
 use super::keymap::Op;
-use super::sequencer::{self, Mode, Seq, SeqAction};
-use super::{Effect, Side, State};
+use super::{Bench, Effect, Side, State, Struck};
 use crate::sfx::bench::Held;
 use crate::sounds::Entry;
-use crate::theme::Theme;
-use crate::tiers::Tier;
 
 /// The keyboard's lowest note on screen (C4).
 pub const LOW: f32 = 60.0;
@@ -47,10 +38,6 @@ const OCTAVES: i32 = 2;
 
 /// The sounds `page up` and `page down` step over.
 const PAGE: isize = 10;
-
-/// The tempo the sequencer's moments play at with no song (until it moves
-/// to the Themes tab).
-pub const TEMPO: f64 = 120.0;
 
 /// The Synth tab.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -81,13 +68,6 @@ pub struct SynthTab {
     pub octave: i32,
     /// The parameter whose slider the pointer holds.
     pub dragging: Option<usize>,
-    /// The sequencer's: the layer of its track's instrument shown (moves
-    /// to the Themes tab).
-    pub atom: usize,
-    /// The sequencer's: what it lists (moves to the Themes tab).
-    pub mode: Mode,
-    /// The sequencer's own (moves to the Themes tab).
-    pub seq: Seq,
 }
 
 /// The search of the sounds by name.
@@ -108,58 +88,9 @@ impl Search {
     }
 }
 
-/// What the tab asks the effects to play ([`Effect::Bench`]).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Bench {
-    /// A key of the keyboard pressed: `note` on the sound `sound` (each of
-    /// its layers), held by `held`.
-    Down {
-        /// The sound, by its name.
-        sound: String,
-        /// The note.
-        note: f32,
-        /// What holds it.
-        held: Held,
-    },
-    /// Its key let go of: its note alone, whatever sound it was pressed
-    /// on.
-    Up {
-        /// What held it.
-        held: Held,
-    },
-    /// `note` on the sound `sound`, held a moment (`enter`: the sound
-    /// heard once).
-    Tap {
-        /// The sound, by its name.
-        sound: String,
-        /// The note.
-        note: f32,
-    },
-    /// The sequencer's moment (its place among the theme's), as edited,
-    /// alone at `tier`, in `key` (none: unpitched) at `bpm`, by its
-    /// landing rule (moves to the Themes tab).
-    Moment {
-        /// The moment.
-        moment: usize,
-        /// The tier.
-        tier: Option<Tier>,
-        /// The key.
-        key: Option<Key>,
-        /// The tempo.
-        bpm: f64,
-        /// The theme.
-        theme: &'static Theme,
-    },
-}
-
 /// The pointer and the window on the tab.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SynthAction {
-    /// The sequencer's ([`sequencer`]; moves to the Themes tab).
-    Seq(SeqAction),
-    /// The sequencer's: a layer of its track's instrument shown (moves to
-    /// the Themes tab).
-    Atom(usize),
     /// A sound clicked in the list: selected.
     Pick(String),
     /// One of the selected sound's layers shown.
@@ -199,40 +130,13 @@ pub enum SynthAction {
     LetGo,
 }
 
-impl State {
-    /// The theme the sequencer plays and edits its moments in: the one in
-    /// force ([`State::theme`]; until the sequencer moves to the Themes
-    /// tab).
-    pub fn bench_theme(&self) -> &'static Theme {
-        self.theme()
-    }
-}
-
-/// The key the sequencer's moments play in: the song's (shifted as it is
-/// heard), else none (moves to the Themes tab).
-pub fn key(state: &State) -> Option<Key> {
-    let key = super::karaoke::rhythm_of(state)?.analysis.key?;
-    let tonic = (i32::from(key.tonic()) + i32::from(state.playing.key)).rem_euclid(12);
-    Some(Key::on(tonic as u8, key.minor()))
-}
-
-/// The tempo they play at: the song's, else [`TEMPO`] (moves to the
-/// Themes tab).
-pub fn tempo(state: &State) -> f64 {
-    super::karaoke::rhythm_of(state)
-        .and_then(|r| r.analysis.summary)
-        .map(|s| s.bpm)
-        .filter(|b| *b > 0.0)
-        .unwrap_or(TEMPO)
-}
-
 /// The sounds listed: the library's, those whose names hold the search
 /// (case aside).
 pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
     let find = (state.synth.search.as_ref())
         .map(|s| s.text().to_lowercase())
         .filter(|f| !f.is_empty());
-    (state.shelf.entries().iter())
+    (state.catalog.shelf.entries().iter())
         .filter(move |e| (find.as_ref()).is_none_or(|f| e.name.to_lowercase().contains(f)))
 }
 
@@ -248,10 +152,10 @@ pub fn selected(state: &State) -> Option<&Entry> {
     let first = || {
         listed(state)
             .next()
-            .or_else(|| state.shelf.entries().first())
+            .or_else(|| state.catalog.shelf.entries().first())
     };
     match &state.synth.sound {
-        Some(name) => match state.shelf.entry(name) {
+        Some(name) => match state.catalog.shelf.entry(name) {
             Some(e) => Some(e),
             None if waiting_for(state, name) => None,
             None => first(),
@@ -267,9 +171,12 @@ pub fn patches(state: &State) -> Vec<(String, Patch)> {
     let Some(entry) = selected(state) else {
         return Vec::new();
     };
-    (state.patches.struck(&state.shelf, &entry.name).into_iter())
-        .filter_map(|(n, p)| Some((n, p?)))
-        .collect()
+    (state
+        .patches
+        .struck(&state.catalog.shelf, &entry.name)
+        .into_iter())
+    .filter_map(|(n, p)| Some((n, p?)))
+    .collect()
 }
 
 /// The layer shown: its sound's name and its patch.
@@ -362,8 +269,6 @@ pub(crate) fn key_up(state: &mut State, k: i8, fx: &mut Vec<Effect>) {
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     match what {
-        SynthAction::Seq(a) => sequencer::act(state, a, fx),
-        SynthAction::Atom(k) => state.synth.atom = k,
         SynthAction::Pick(name) => select(state, &name),
         SynthAction::Layer(k) => {
             let n = patches(state).len();
@@ -400,7 +305,8 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Cancel => state.synth.prompt = None,
         SynthAction::Tap => {
             if let Some(sound) = selected(state).map(|e| e.name.clone()) {
-                fx.push(Effect::Bench(Bench::Tap { sound, note: LOW }));
+                let what = Struck::Sound(sound);
+                fx.push(Effect::Bench(Bench::Tap { what, note: LOW }));
             }
         }
         SynthAction::Press(note) => {
@@ -486,11 +392,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         }
         return true;
     }
-    // The sequencer's, while it is shown (it never is on this tab now: it
-    // moves to the Themes tab).
-    if sequencer::apply(state, op, fx) {
-        return true;
-    }
+
     match op {
         Op::Up => step(state, -1),
         Op::Down => step(state, 1),
@@ -537,13 +439,9 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         if let Some(Search::Typing(text)) = state.synth.search.take() {
             state.synth.search = (!text.is_empty()).then_some(Search::Held(text));
         }
-        // The sequencer's (moves to the Themes tab).
-        state.synth.seq.keys = false;
-        state.synth.seq.dragging = None;
-        state.synth.seq.naming = None;
     }
     let gone = (state.synth.sound.as_deref())
-        .is_some_and(|n| state.shelf.entry(n).is_none() && !waiting_for(state, n));
+        .is_some_and(|n| state.catalog.shelf.entry(n).is_none() && !waiting_for(state, n));
     if gone {
         state.synth.sound = selected(state).map(|e| e.name.clone());
         state.synth.layer = 0;

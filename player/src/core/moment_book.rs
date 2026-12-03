@@ -1,4 +1,4 @@
-//! The game's moments as the Synth tab's sequencer edits them and the
+//! The game's moments as the Themes tab's sequencer edits them and the
 //! user's themes keep them ([`MomentBooks`]): by a theme and a moment's
 //! name, each what the theme's layers have beneath the user's file (as
 //! built), unless it is kept (the user's file) or edited (a draft, heard

@@ -19,6 +19,7 @@ use crate::core::sequencer::SeqAction;
 use crate::core::shader_tab::{KnobRef, ShaderAction};
 use crate::core::sliders::Slider;
 use crate::core::synth_tab::{self, SynthAction};
+use crate::core::themes_tab::ThemesAction;
 use crate::core::timeview::{self, PanInput, PanOf};
 use crate::core::transition::viewport;
 use crate::core::{Action, State};
@@ -93,7 +94,7 @@ pub enum Grab {
     /// parameters), its track: set to the share across it under the
     /// pointer, as pressed and as it moves.
     SynthKnob(usize, Rectangle),
-    /// A slider of a setting of the Synth tab's sequencer's track chosen
+    /// A slider of a setting of the Themes tab's sequencer's track chosen
     /// (off the grid), its track: set to the share across it under the
     /// pointer.
     MomentKnob(usize, Rectangle),
@@ -198,10 +199,12 @@ impl Grab {
                 knob,
                 share: share_across(track, at) as f32,
             })),
-            Grab::MomentKnob(k, track) => Some(Action::Synth(SynthAction::Seq(SeqAction::Knob {
-                k,
-                share: share_across(track, at),
-            }))),
+            Grab::MomentKnob(k, track) => {
+                Some(Action::Themes(ThemesAction::Seq(SeqAction::Knob {
+                    k,
+                    share: share_across(track, at),
+                })))
+            }
             Grab::ShaderKnob(at_knob, track) => Some(Action::Shader(ShaderAction::Set {
                 at: at_knob,
                 share: share_across(track, at) as f32,
@@ -227,7 +230,7 @@ impl Grab {
             Grab::Slider(..) => Some(Action::KaraokeSlideEnd),
             Grab::LyricWord { .. } => Some(lyrics(LyricsEdit::Drop)),
             Grab::SynthKnob(..) => Some(Action::Synth(SynthAction::SlideEnd)),
-            Grab::MomentKnob(..) => Some(Action::Synth(SynthAction::Seq(SeqAction::KnobEnd))),
+            Grab::MomentKnob(..) => Some(Action::Themes(ThemesAction::Seq(SeqAction::KnobEnd))),
             Grab::ShaderKnob(..) => Some(Action::Shader(ShaderAction::SlideEnd)),
             Grab::Piano(_) => Some(Action::Synth(SynthAction::Press(None))),
         }
@@ -244,7 +247,7 @@ impl Grab {
             Grab::Slider(..) => state.karaoke.dragging.is_some(),
             Grab::LyricWord { .. } => editing(state).is_some_and(|s| s.held.is_some()),
             Grab::SynthKnob(..) => state.synth.dragging.is_some(),
-            Grab::MomentKnob(..) => state.synth.seq.dragging.is_some(),
+            Grab::MomentKnob(..) => state.themes_tab.seq.dragging.is_some(),
             Grab::ShaderKnob(..) => state.shader.dragging.is_some(),
             Grab::Piano(_) => state.synth.mouse.is_some(),
         }

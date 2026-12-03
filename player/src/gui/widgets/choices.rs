@@ -6,7 +6,7 @@
 //! the value or floating over what is under it on a card of raised felt
 //! ([`floating`]). The settings' device, karaoke
 //! theme and data folder, the microphone on the Karaoke tab and the Mixer
-//! tab, the theme compared on the Synth tab.
+//! tab, a role's sound on the Themes tab.
 
 use iced::mouse::Cursor;
 use iced::widget::{container, row, text, Column, Space};

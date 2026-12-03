@@ -183,7 +183,7 @@ pub enum Refusal {
 /// What the sound `entry` strikes (none: no sound selected), each with its
 /// patch as the book has it (none: no patch).
 fn struck(state: &State, entry: &Entry) -> Vec<(String, Option<Patch>)> {
-    state.patches.struck(&state.shelf, &entry.name)
+    state.patches.struck(&state.catalog.shelf, &entry.name)
 }
 
 /// The names of `entry`'s patches with edits not saved yet.
@@ -198,10 +198,7 @@ fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
 /// it (or one kept this session, not read again yet).
 fn over_built_in(state: &State, name: &str) -> bool {
     let book = &state.patches;
-    let edited = state
-        .shelf
-        .entry(name)
-        .is_some_and(|e| e.origin == Origin::Edited);
+    let edited = (state.catalog.shelf.entry(name)).is_some_and(|e| e.origin == Origin::Edited);
     edited || (book.beneath(name).is_some() && book.kept(name).is_some())
 }
 
@@ -288,7 +285,7 @@ pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<St
                     e.name
                 ));
             }
-            let users = state.shelf.used_by(&e.name);
+            let users = state.catalog.shelf.used_by(&e.name);
             if !users.is_empty() {
                 return nothing(format!("{} is a layer of {}", e.name, users.join(", ")));
             }
@@ -330,7 +327,7 @@ pub fn can(state: &State) -> Can {
 /// Why the prompt cannot be done as it is written, exactly as the library
 /// would refuse it; none: it can.
 pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
-    let shelf = &state.shelf;
+    let shelf = &state.catalog.shelf;
     let done = match prompt.ask {
         Ask::New => shelf.check_new(&prompt.text),
         Ask::SaveAs => {
@@ -423,7 +420,7 @@ pub(super) fn confirm(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(p) = state.synth.prompt.clone() else {
         return;
     };
-    let entry = state.shelf.entry(&p.sound).cloned();
+    let entry = state.catalog.shelf.entry(&p.sound).cloned();
     if entry.is_none() && p.ask != Ask::New {
         state.synth.prompt = None;
         state.info(format!("{} is no longer in the library", p.sound));

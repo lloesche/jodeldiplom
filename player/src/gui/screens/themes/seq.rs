@@ -1,26 +1,26 @@
-//! The Synth tab with the moments listed ([`crate::core::sequencer`]): the
-//! switch between the sounds and the moments over the left column, the
-//! theme's moments in it (each by what it is in the game, a dot where it
-//! is edited, the accent's where kept), and the sequencer in the middle:
+//! The Themes tab's Moments section ([`crate::core::sequencer`]): the
+//! theme's moments listed in the left column (each by what it is in the
+//! game, a dot where it is edited, the accent's where kept), and the
+//! sequencer beside them:
 //! the moment's head across it (its name, where it stands, the tier Play
 //! plays at, Play, As built and Keep); under it, on the left, its tracks'
 //! overview ([`sequencer::steps`]: the height there is; compact while a
 //! track is chosen, three whole rows, scrolled past that), a track added,
-//! and the track chosen: its bar (its name, written by the keys; its instrument a step either way; its scale; its
-//! level; taken away), then on the grid its piano roll
+//! and the track chosen: its bar (its name, written by the keys; its
+//! instrument a step either way and the sounds it plays in the theme; its
+//! scale; its level; taken away), then on the grid its piano roll
 //! ([`sequencer::piano_roll`], the rest of the height) with the note
 //! under the cursor's panel (its tiers' chip, fixed or a range, held or as
 //! its patch holds it, its velocity); off the grid its settings as sliders
-//! and choices. On the right, the full height under the head, the chosen
-//! track's instrument's patch (a layered one's layers each its own).
+//! and choices. An instrument's patch is the Synth tab's to edit; which
+//! sound a role plays is the Sounds section's.
 
 use iced::widget::{column, container, row, scrollable, stack, text, Column, Row, Space};
 use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
 
-use super::patch;
 use crate::core::moment_book::Status;
-use crate::core::sequencer::{Mode, SeqAction};
-use crate::core::synth_tab::SynthAction;
+use crate::core::sequencer::SeqAction;
+use crate::core::themes_tab::ThemesAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space, Tone};
 use crate::gui::pointer::Grab;
@@ -32,7 +32,6 @@ use crate::moment::knobs::{Knob, LEVEL};
 use crate::moment::{Degree, Instrument, Notes, Scale, Track};
 use crate::theme::Theme;
 use crate::view::sequencer::SeqView;
-use crate::view::synth::Synth;
 
 /// The ids the tests press.
 pub const PLAY: &str = "moment-play";
@@ -51,23 +50,15 @@ pub const TRACKS: &str = "moment-tracks";
 /// The chosen track's row.
 pub const CHOSEN: &str = "moment-chosen";
 /// The moments' list.
-pub const MOMENTS: &str = "synth-moments";
+pub const MOMENTS: &str = "themes-moments";
 
 /// The id of moment `k`'s row in the list.
 pub fn moment_id(k: usize) -> String {
     format!("moment-{k}")
 }
 
-/// The id of the mode's segment (`sounds`, `moments`).
-pub fn mode_id(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Sounds => "synth-mode-sounds",
-        Mode::Moments => "synth-mode-moments",
-    }
-}
-
 fn seq(a: SeqAction) -> Message {
-    Message::Act(Action::Synth(SynthAction::Seq(a)))
+    Message::Act(Action::Themes(ThemesAction::Seq(a)))
 }
 
 fn label<'a>(said: impl text::IntoFragment<'a>) -> text::Text<'a> {
@@ -75,17 +66,6 @@ fn label<'a>(said: impl text::IntoFragment<'a>) -> text::Text<'a> {
         .size(size::LABEL)
         .font(look::font::label())
         .color(look::faint_ink())
-}
-
-/// The switch over the left column: the sounds, or the moments.
-pub fn modes<'a>(now: Mode) -> Element<'a, Message> {
-    let segments = [(Mode::Sounds, "Sounds"), (Mode::Moments, "Moments")].map(|(m, name)| {
-        widgets::segment(name)
-            .selected(m == now)
-            .id(mode_id(m))
-            .on_press(seq(SeqAction::Mode(m)))
-    });
-    widgets::segmented(segments)
 }
 
 /// The theme's moments, a row each, in a scrollable panel.
@@ -143,8 +123,6 @@ pub fn list<'a>(s: &SeqView) -> Element<'a, Message> {
 /// The overview's rows shown at once with a track chosen (compact; more
 /// scroll). With none chosen, it takes the height there is.
 const ROWS: usize = 3;
-/// The patch's column.
-const PATCH: f32 = 400.0;
 /// The note's panel under the roll: its chips' line.
 const NOTE_PANEL: f32 = crate::gui::look::height::SMALL_CONTROL;
 
@@ -162,10 +140,10 @@ fn widget_view(theme: &'static Theme, s: &SeqView) -> View {
     }
 }
 
-/// The middle: the moment's head across it; under it its overview and
-/// the track chosen on the left, its instrument's patch on the right.
-pub fn middle<'a>(m: &Synth, s: &SeqView) -> Element<'a, Message> {
-    let view = widget_view(m.theme, s);
+/// The editor: the moment's head across it; under it its overview and the
+/// track chosen.
+pub fn editor<'a>(s: &SeqView) -> Element<'a, Message> {
+    let view = widget_view(s.theme, s);
     let n = s.moment.tracks().len();
     let tall = if view.compact {
         Length::Fixed(sequencer::steps::height(n.min(ROWS), true))
@@ -196,14 +174,11 @@ pub fn middle<'a>(m: &Synth, s: &SeqView) -> Element<'a, Message> {
         .align_y(Alignment::Center);
     let chosen = s.track.and_then(|t| Some((t, s.moment.tracks().get(t)?)));
     let below: Element<'a, Message> = match chosen {
-        Some((t, track)) => column![
-            track_bar(m.theme, s, t, track),
-            track_body(m, s, view, t, track)
-        ]
-        .spacing(space::S)
-        .height(Fill)
-        .boxed(),
-        None => text("Choose a track: its roll opens here, beside its instrument's patch")
+        Some((t, track)) => column![track_bar(s, t, track), track_body(s, view, t, track)]
+            .spacing(space::S)
+            .height(Fill)
+            .boxed(),
+        None => text("Choose a track: its roll opens here")
             .size(size::BODY)
             .color(look::faint_ink())
             .boxed(),
@@ -216,11 +191,7 @@ pub fn middle<'a>(m: &Synth, s: &SeqView) -> Element<'a, Message> {
     .spacing(space::M)
     .width(Fill)
     .height(Fill);
-    let mut under = row![left].spacing(space::L).height(Fill);
-    if let Some(i) = chosen.and_then(|(_, t)| t.instrument()) {
-        under = under.push(patch_column(m, s, i));
-    }
-    column![head(m.theme, s), under]
+    column![head(s.theme, s), left]
         .spacing(space::M)
         .width(Fill)
         .height(Fill)
@@ -347,9 +318,9 @@ fn add_track<'a>() -> Element<'a, Message> {
 }
 
 /// The chosen track's bar: its name (written by the keys), its
-/// instrument a step either way, its scale (on the grid), its level (a
-/// track of notes'), taken away.
-fn track_bar<'a>(theme: &Theme, s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
+/// instrument a step either way and the sounds it plays in the theme, its
+/// scale (on the grid), its level (a track of notes'), taken away.
+fn track_bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let edit = |op: TrackOp| seq(SeqAction::Edit(Edit::track(t, op)));
     let named: Element<'a, Message> = match &s.naming {
         Some(draft) => text(format!("{draft}▏"))
@@ -367,7 +338,7 @@ fn track_bar<'a>(theme: &Theme, s: &SeqView, t: usize, track: &Track) -> Element
         row![named].spacing(space::S).align_y(Alignment::Center);
     let steps = matches!(track, Track::Notes(_) | Track::Trail(_) | Track::Climb(_));
     if let Some(now) = track.instrument().filter(|_| steps) {
-        let choices = crate::themes::roles::choices(theme.place());
+        let choices = &s.instruments;
         // Stepped from where it is among the choices; one not among them
         // (a file's own) steps to the first or the last.
         let to = |by: i32| {
@@ -399,6 +370,9 @@ fn track_bar<'a>(theme: &Theme, s: &SeqView, t: usize, track: &Track) -> Element
                     .id("moment-instrument-on")
                     .on_press(to(1)),
             ));
+        if !s.plays.is_empty() {
+            first = first.push(label(format!("plays {}", s.plays.join(" + "))).boxed());
+        }
     }
     first = first
         .push(Space::new().width(Fill).boxed())
@@ -435,13 +409,7 @@ fn track_bar<'a>(theme: &Theme, s: &SeqView, t: usize, track: &Track) -> Element
 }
 /// The chosen track: on the grid its roll (the rest of the height) and
 /// the note's panel; off it its settings.
-fn track_body<'a>(
-    m: &Synth,
-    s: &SeqView,
-    view: View,
-    t: usize,
-    track: &Track,
-) -> Element<'a, Message> {
+fn track_body<'a>(s: &SeqView, view: View, t: usize, track: &Track) -> Element<'a, Message> {
     match track.grid() {
         Some(_) => column![
             container(sequencer::piano_roll(s.moment.clone(), t, view, |a| {
@@ -450,7 +418,7 @@ fn track_body<'a>(
             .id(ROLL)
             .height(Fill),
             // One height, a note shown or not: the roll above never jumps.
-            container(note_panel(m.theme, s, t, track))
+            container(note_panel(s.theme, s, t, track))
                 .height(NOTE_PANEL)
                 .align_y(Alignment::Center)
                 .clip(true),
@@ -461,42 +429,6 @@ fn track_body<'a>(
         .boxed(),
         None => settings(s, t, track),
     }
-}
-
-/// The chosen track's instrument's patch, the full height: its layers (a
-/// layered one's, the one shown edited alone) and the patch editor.
-fn patch_column<'a>(m: &Synth, s: &SeqView, i: &Instrument) -> Element<'a, Message> {
-    let layers = (i.atoms.iter().enumerate()).fold(
-        Row::<Element<'a, Message>>::new().spacing(space::XS),
-        |r, (k, &a)| {
-            r.push(Element::from(
-                widgets::chip(a.name())
-                    .small()
-                    .lit((a == m.patch.atom).then_some(look::accent()))
-                    .on_press(Message::Act(Action::Synth(SynthAction::Atom(k)))),
-            ))
-        },
-    );
-    let said = if i.atoms.len() > 1 {
-        format!(
-            "{}: layered, its layer {} shown",
-            i.name,
-            m.patch.atom.name()
-        )
-    } else {
-        format!("The instrument {}", i.name)
-    };
-    column![
-        label(said),
-        layers,
-        label("shared by the theme's moments: an edit changes every one"),
-        // del reverts the patch while the keys are the tab's alone.
-        patch::editor(&m.patch, patch::Columns::One, !s.keys),
-    ]
-    .spacing(space::XS)
-    .width(Length::Fixed(PATCH))
-    .height(Fill)
-    .boxed()
 }
 
 /// The note under the cursor in the roll: its chip (the tiers it plays

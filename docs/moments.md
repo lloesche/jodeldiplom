@@ -6,7 +6,7 @@ diploma's count-up) is a **moment**: a file in a theme's `moments/`
 folder, TOML, read into one model (`player/src/moment/`, `Moment`: serde
 derived on it, so the file is the model) and played by the sound
 conductor (`player/src/sfx/conductor/`). The same model is what an
-editor (the Synth tab's sequencer) shows and changes.
+editor (the Themes tab's sequencer) shows and changes.
 
 A theme's moments are read through its layers like its other files
 (`docs/themes.md`: the user's file over the built-in one, a theme's base's

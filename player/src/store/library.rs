@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 
 use crate::core::sound_book::SoundBook;
 use crate::core::Action;
-use crate::sounds::{Library, Shelf, Sound, SoundError, Sounds};
+use crate::sounds::{Library, Sound, SoundError, Sounds};
 use crate::store::dirs::Data;
 use crate::store::writer::Writer;
+use crate::themes::catalog::Catalog;
 use crate::themes::roles::RoleBank;
 use crate::themes::Themes;
 use crate::work::outbox::Outbox;
@@ -121,10 +122,12 @@ impl LibraryJob {
 pub struct Reloaded {
     /// The sounds' book as on disk.
     pub sounds: SoundBook,
-    /// The library as the Synth tab lists it.
-    pub shelf: Shelf,
+
     /// Each theme's atom's sound, and its layered roles.
     pub roles: RoleBank,
+    /// Every theme with its roles' sounds, and the library's list (the
+    /// Synth tab's and the Themes tab's).
+    pub catalog: Catalog,
     /// The job this reading answers, and how it went (none: read for no
     /// job).
     pub answered: Option<Answered>,
@@ -150,19 +153,25 @@ impl Reloaded {
     ) -> Reloaded {
         Reloaded {
             sounds: state.patches.clone(),
-            shelf: state.shelf.clone(),
             roles: state.roles.clone(),
+            catalog: state.catalog.clone(),
             answered: Some(Answered { job, done }),
         }
     }
 
     /// Everything read from `sounds` and the user's themes in `themes`.
     pub fn read(sounds: &Sounds, themes: &Path) -> Reloaded {
-        let themes = Themes::over(themes);
+        Reloaded::of(&Themes::over(themes), sounds)
+    }
+
+    /// Everything `themes` and `sounds` hold: each theme resolved once
+    /// (the catalog), the game's bank made of that, and the sounds' book.
+    pub fn of(themes: &Themes, sounds: &Sounds) -> Reloaded {
+        let catalog = Catalog::read(themes, sounds);
         Reloaded {
             sounds: SoundBook::load(sounds),
-            shelf: Shelf::of(sounds),
-            roles: crate::themes::roles::load(&themes, sounds),
+            roles: RoleBank::from_catalog(&catalog),
+            catalog,
             answered: None,
         }
     }
@@ -172,7 +181,7 @@ impl Reloaded {
 /// the order asked, one at a time ([`Writer`]). Each job done (or failed),
 /// what is on disk is read again there and sent to the app
 /// ([`Action::LibraryChanged`], which carries the edits not kept yet over
-/// it); a failure is said with [`Action::Failed`].
+/// it), with the job and how it went (a failure said there, once).
 pub struct LibraryStore {
     writer: Writer<LibraryJob>,
 }

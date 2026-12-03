@@ -18,8 +18,8 @@ use iced::{window, Point, Size};
 use iced_test::simulator::{press_key, release_key, Simulator};
 use jodeldiplom::app::App;
 use jodeldiplom::core::keymap::Op;
-use jodeldiplom::core::synth_tab::{self, Ask, Bench, SynthAction};
-use jodeldiplom::core::{update, Action, Effect, Side, State};
+use jodeldiplom::core::synth_tab::{self, Ask, SynthAction};
+use jodeldiplom::core::{update, Action, Bench, Effect, Side, State, Struck};
 use jodeldiplom::gui::pointer::Grab;
 use jodeldiplom::gui::synth;
 use jodeldiplom::gui::window::{Gui, Message};
@@ -342,15 +342,15 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     state.side = Side::Mixer;
     update(&mut state, Action::Op(Op::ToggleSide));
     assert_eq!(state.side, Side::Synth);
-    let second = state.shelf.entries()[1].name.clone();
+    let second = state.catalog.shelf.entries()[1].name.clone();
     update(&mut state, Action::Op(Op::Down));
     assert_eq!(synth_tab::selected(&state).unwrap().name, second);
     update(&mut state, Action::Op(Op::Bottom));
-    let last = state.shelf.entries().last().unwrap().name.clone();
+    let last = state.catalog.shelf.entries().last().unwrap().name.clone();
     assert_eq!(synth_tab::selected(&state).unwrap().name, last);
     let fx = update(&mut state, Action::Op(Op::Open));
     let tap = Bench::Tap {
-        sound: last.clone(),
+        what: Struck::Sound(last.clone()),
         note: synth_tab::LOW,
     };
     assert!(fx.contains(&Effect::Bench(tap)), "{fx:?}");
@@ -364,6 +364,6 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     assert!(fx.contains(&Effect::Bench(down)), "{fx:?}");
     update(&mut state, Action::Op(Op::SynthOctave(1)));
     let fx = update(&mut state, Action::Op(Op::ToggleSide));
-    assert_eq!(state.side, Side::Shader);
+    assert_eq!(state.side, Side::Themes);
     assert!(fx.contains(&Effect::Bench(Bench::Up { held })), "{fx:?}");
 }

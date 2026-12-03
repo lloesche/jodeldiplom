@@ -355,7 +355,7 @@ impl Conductor {
     }
 
     /// The moment at `place` in its book played alone from `at`, at `tier`
-    /// (the Synth tab's sequencer's): the frame its hit lands on.
+    /// (the Themes tab's sequencer's): the frame its hit lands on.
     pub fn play_moment(
         &mut self,
         out: &mut impl Commands,

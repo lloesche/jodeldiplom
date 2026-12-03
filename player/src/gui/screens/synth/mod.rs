@@ -13,10 +13,6 @@
 
 mod header;
 mod patch;
-// The moments' sequencer's screen, shown on this tab no more: it moves to
-// the Themes tab.
-#[allow(dead_code)]
-pub mod seq;
 mod sounds;
 
 pub use header::{action_id, PROMPT_CANCEL, PROMPT_OK};

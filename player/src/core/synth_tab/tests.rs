@@ -130,7 +130,10 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
         }]
     );
     disk.run(&mut state, fx);
-    assert_eq!(state.shelf.entry("Pop").unwrap().origin, Origin::Edited);
+    assert_eq!(
+        state.catalog.shelf.entry("Pop").unwrap().origin,
+        Origin::Edited
+    );
     assert_eq!(state.patches.status("Pop"), PatchStatus::Kept);
     let c = can(&state);
     assert!(c.does(Ask::AsBuilt) && !c.does(Ask::Save) && !c.does(Ask::Delete));
@@ -152,7 +155,10 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     let fx = op(&mut state, Op::Accept);
     assert_eq!(jobs(&fx), [&LibraryJob::Revert { name: "Pop".into() }]);
     disk.run(&mut state, fx);
-    assert_eq!(state.shelf.entry("Pop").unwrap().origin, Origin::BuiltIn);
+    assert_eq!(
+        state.catalog.shelf.entry("Pop").unwrap().origin,
+        Origin::BuiltIn
+    );
     assert_eq!(layer(&state).unwrap().1, built);
     assert!(!can(&state).does(Ask::AsBuilt));
 }
@@ -185,7 +191,10 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     disk.run(&mut state, fx);
     assert_eq!(state.synth.waiting, None);
     assert_eq!(selected_name(&state), Some("Glow"));
-    assert_eq!(state.shelf.entry("Glow").unwrap().origin, Origin::Own);
+    assert_eq!(
+        state.catalog.shelf.entry("Glow").unwrap().origin,
+        Origin::Own
+    );
     assert!(can(&state).does(Ask::Rename));
     // Renamed: refused while it has edits.
     nudge(&mut state);
@@ -197,7 +206,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     let fx = op(&mut state, Op::Accept);
     disk.run(&mut state, fx);
     assert_eq!(selected_name(&state), Some("Glimmer"));
-    assert!(state.shelf.entry("Glow").is_none());
+    assert!(state.catalog.shelf.entry("Glow").is_none());
     // Deleted after a confirmation; the built-in sounds cannot be.
     op(&mut state, Op::SynthDelete);
     assert_eq!(state.synth.prompt.as_ref().unwrap().ask, Ask::Delete);
@@ -209,8 +218,8 @@ fn a_new_sound_is_named_renamed_and_deleted() {
         }]
     );
     disk.run(&mut state, fx);
-    assert!(state.shelf.entry("Glimmer").is_none());
-    let last = state.shelf.entries().last().unwrap().name.clone();
+    assert!(state.catalog.shelf.entry("Glimmer").is_none());
+    let last = state.catalog.shelf.entries().last().unwrap().name.clone();
     assert_eq!(state.synth.sound.as_deref(), Some(last.as_str()));
     synth(&mut state, SynthAction::Pick("Chime".into()));
     synth(&mut state, SynthAction::Ask(Ask::Delete));
@@ -385,7 +394,7 @@ fn the_keyboard_plays_the_selected_sound() {
     let next = selected_name(&state).unwrap().to_owned();
     let fx = op(&mut state, Op::Open);
     assert!(fx.contains(&Effect::Bench(Bench::Tap {
-        sound: next,
+        what: Struck::Sound(next),
         note: LOW
     })));
 }

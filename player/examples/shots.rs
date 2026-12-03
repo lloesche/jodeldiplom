@@ -8,7 +8,8 @@
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.
 //! The settings with the theme list open (`gui-settings-themes`); the
 //! Synth tab searched (`gui-synth-search`) and asking a name for Save as
-//! (`gui-synth-save-as`).
+//! (`gui-synth-save-as`); the Themes tab with a role's sound list
+//! (`gui-themes-picker`).
 //! The main screen also with tags and a device name too long for any
 //! column (`gui-main-long`), with tags in Japanese (`gui-main-cjk`),
 //! narrow (`gui-main-narrow`, `gui-main-narrow-long`), and last without
@@ -161,6 +162,7 @@ fn main_outline(state: &State, size: Size) -> String {
         Side::Transition => out.push_str(&transition::Tab::of(state, state.heard()).to_string()),
         Side::Karaoke => out.push_str(&karaoke::Tab::of(state).to_string()),
         Side::Synth => out.push_str(&jodeldiplom::view::synth::SynthView::of(state).to_string()),
+        Side::Themes => out.push_str(&jodeldiplom::view::themes::ThemesView::of(state).to_string()),
         Side::Shader => out.push_str(&jodeldiplom::gui::shader::outline(state)),
         Side::Browser | Side::Queue | Side::Mixer => {}
     }
@@ -768,7 +770,7 @@ fn main() {
                 use jodeldiplom::core::synth_tab::SynthAction;
                 let mut s = state.clone();
                 s.side = Side::Synth;
-                for a in [SynthAction::Pick("Brass".into()), SynthAction::Atom(1)] {
+                for a in [SynthAction::Pick("Brass".into()), SynthAction::Layer(1)] {
                     jodeldiplom::core::update(&mut s, Action::Synth(a));
                 }
                 s
@@ -798,6 +800,96 @@ fn main() {
                     jodeldiplom::core::update(&mut s, Action::Type(c));
                 }
                 s
+            }),
+            ("themes", {
+                // The Themes tab on Winter's sounds, its chime selected (its
+                // own sound), the roles inherited and the default ones.
+                use jodeldiplom::core::themes_tab::ThemesAction;
+                let mut s = state.clone();
+                s.side = Side::Themes;
+                jodeldiplom::core::update(
+                    &mut s,
+                    Action::Themes(ThemesAction::Theme("winter".into())),
+                );
+                let chime = ThemesAction::Role("Chime".into());
+                jodeldiplom::core::update(&mut s, Action::Themes(chime));
+                s
+            }),
+            ("themes-picker", {
+                // Halloween's chime's sound list open over the roles.
+                use jodeldiplom::core::themes_tab::ThemesAction;
+                let mut s = state.clone();
+                s.side = Side::Themes;
+                jodeldiplom::core::update(
+                    &mut s,
+                    Action::Themes(ThemesAction::Theme("halloween".into())),
+                );
+                let chime = ThemesAction::Sounds("Chime".into());
+                jodeldiplom::core::update(&mut s, Action::Themes(chime));
+                s
+            }),
+            ("themes-seq", {
+                // The moments shown: the top rung's stinger open in the
+                // sequencer, no track chosen.
+                themes_seq(&state, "stinger", &[])
+            }),
+            ("themes-seq-roll", {
+                // Its arpeggio chosen: its roll and the sounds it plays,
+                // the keys the sequencer's, the cursor on a note with a chip.
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::moment::cursor::{Focus, On};
+                use jodeldiplom::moment::edit::Row;
+                let focus = Focus {
+                    track: 5,
+                    tick: 720,
+                    row: Row::Degree(8),
+                };
+                themes_seq(
+                    &state,
+                    "stinger",
+                    &[SeqAction::Press {
+                        focus,
+                        on: On::Roll,
+                        edit: None,
+                    }],
+                )
+            }),
+            ("themes-seq-drum", {
+                // The register's Thud chosen (a drum: one row, its notes
+                // the grid's height), a note added there and chosen
+                // (its glow inside the grid), the moment edited (Undo
+                // edits beside As built).
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::moment::cursor::{Focus, On};
+                use jodeldiplom::moment::edit::{Edit, Reach, Row, TrackOp};
+                let focus = Focus {
+                    track: 9,
+                    tick: 480,
+                    row: Row::Drum,
+                };
+                let add = TrackOp::Toggle {
+                    step: 480,
+                    width: 120,
+                    row: Row::Drum,
+                    reach: Reach::Cell,
+                };
+                themes_seq(
+                    &state,
+                    "stinger",
+                    &[
+                        SeqAction::Track(Some(9)),
+                        SeqAction::Press {
+                            focus,
+                            on: On::Roll,
+                            edit: Some(Edit::track(9, add)),
+                        },
+                    ],
+                )
+            }),
+            ("themes-seq-settings", {
+                // The payout's shower chosen: off the grid, its settings.
+                use jodeldiplom::core::sequencer::SeqAction;
+                themes_seq(&state, "payout", &[SeqAction::Track(Some(2))])
             }),
             ("shader", {
                 // The Shader tab on the night drive, its halation selected.
@@ -1040,4 +1132,29 @@ fn main() {
     }
     // The player stops with the window's state.
     drop(shots);
+}
+
+/// The Themes tab with the moments shown, `moment` open, then `then` done.
+fn themes_seq(
+    state: &State,
+    moment: &str,
+    then: &[jodeldiplom::core::sequencer::SeqAction],
+) -> State {
+    use jodeldiplom::core::sequencer::SeqAction;
+    use jodeldiplom::core::themes_tab::{Section, ThemesAction};
+    let mut s = state.clone();
+    s.side = Side::Themes;
+    let k = (s.moments.names(s.theme()))
+        .position(|n| n == moment)
+        .unwrap_or(0);
+    let seq = |a| Action::Themes(ThemesAction::Seq(a));
+    jodeldiplom::core::update(
+        &mut s,
+        Action::Themes(ThemesAction::Section(Section::Moments)),
+    );
+    jodeldiplom::core::update(&mut s, seq(SeqAction::Moment(k)));
+    for a in then {
+        jodeldiplom::core::update(&mut s, seq(a.clone()));
+    }
+    s
 }

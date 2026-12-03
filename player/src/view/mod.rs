@@ -29,4 +29,5 @@ pub mod settings;
 pub mod setup;
 pub mod sync;
 pub mod synth;
+pub mod themes;
 pub mod transition;

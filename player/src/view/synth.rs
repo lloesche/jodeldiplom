@@ -10,7 +10,6 @@
 //! Its outline ([`SynthView`]'s `Display`) is what the shots write.
 
 use std::fmt;
-use std::ops::Deref;
 
 use jodel_synth::params::Knob;
 use jodel_synth::patch::{Adsr, ENVELOPE};
@@ -20,9 +19,7 @@ use crate::core::keymap::{self, Context, KeyCode, Op};
 use crate::core::sound_book::PatchStatus;
 use crate::core::synth_tab::{self, Ask, Can, Search, KEYS, LOW};
 use crate::core::State;
-use crate::sfx::conductor::Atom;
 use crate::sounds::{Kind, Origin};
-use crate::theme::Theme;
 
 /// The tab.
 pub struct SynthView {
@@ -181,7 +178,8 @@ impl SynthView {
         let selected = synth_tab::selected(state);
         let chosen = selected.map(|e| e.name.as_str());
         let any_unsaved = |e: &crate::sounds::Entry| {
-            (state.patches.struck(&state.shelf, &e.name).iter()).any(|(n, _)| unsaved(state, n))
+            (state.patches.struck(&state.catalog.shelf, &e.name).iter())
+                .any(|(n, _)| unsaved(state, n))
         };
         let rows = synth_tab::listed(state)
             .map(|e| SoundRow {
@@ -212,7 +210,7 @@ impl SynthView {
         });
         SynthView {
             rows,
-            total: state.shelf.entries().len(),
+            total: state.catalog.shelf.entries().len(),
             search: (tab.search.as_ref())
                 .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
             sound: selected.map(|e| SoundHead {
@@ -383,32 +381,5 @@ impl fmt::Display for SynthView {
             .map(|n| format!("{n:.0}"))
             .collect();
         writeln!(f, "keys held: {}", held.join(" "))
-    }
-}
-
-/// What the sequencer's screen reads of the tab ([`crate::gui::synth::seq`]):
-/// the theme its moments are in and its track's instrument's patch (moves
-/// to the Themes tab).
-pub struct Synth {
-    /// The theme.
-    pub theme: &'static Theme,
-    /// The instrument's patch.
-    pub patch: SeqPatch,
-}
-
-/// The sequencer's track's instrument's patch: the atom it plays and the
-/// patch as the editor shows it (moves to the Themes tab).
-pub struct SeqPatch {
-    /// The atom.
-    pub atom: Atom,
-    /// The patch.
-    pub view: PatchView,
-}
-
-impl Deref for SeqPatch {
-    type Target = PatchView;
-
-    fn deref(&self) -> &PatchView {
-        &self.view
     }
 }

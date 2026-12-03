@@ -171,7 +171,7 @@ fn the_built_in_themes_map_their_own_variants() {
     }
     let library: BTreeSet<String> = (sounds.list().into_iter()).map(|e| e.name).collect();
     assert_eq!(played, library);
-    let roles = roles(&themes, FALL.name);
+    let roles = roles(&Maps::of(&themes, FALL.name));
     assert_eq!(roles.len(), Atom::ALL.len() + 1);
     assert_eq!(roles.last().map(String::as_str), Some("Brass"));
 }
@@ -301,6 +301,33 @@ fn a_layered_role_plays_the_theme_s_roles_of_its_layers() {
         Some(vec![Atom::BrassSaw, Atom::BrassPd])
     );
     assert_eq!(layered(&themes, &sounds, "fall", "Tuba"), None);
+}
+
+/// The sequencer's instruments are the bank's: the theme's layered roles
+/// (a user's own among them, as the game plays it), then every atom; a
+/// layered role mapped to a sound that is not there is not offered.
+#[test]
+fn the_instruments_offered_are_the_bank_s_layered_roles_and_the_atoms() {
+    let dir = jodel_testkit::TempDir::new("roles-choices");
+    let data = Data(dir.join("data"));
+    let mut library = Library::open(data.sounds());
+    let thin = Sound::Layers(vec!["BrassPd".into(), "Chime".into()]);
+    library.save_as("Bright Brass", &thin).unwrap();
+    set_sound(&data.themes(), "fall", "Bells", Some("Bright Brass")).unwrap();
+    set_sound(&data.themes(), "fall", "Tuba", Some("No Such Sound")).unwrap();
+    let (themes, sounds) = (Themes::over(data.themes()), Sounds::over(data.sounds()));
+    let bank = load(&themes, &sounds);
+    let names =
+        |t: &Theme| -> Vec<String> { choices(&bank, t).into_iter().map(|i| i.name).collect() };
+    let fall = names(&FALL);
+    assert_eq!(fall[..2], ["Bells".to_owned(), "Brass".to_owned()]);
+    assert!(!fall.contains(&"Tuba".to_owned()));
+    assert_eq!(fall.len(), 2 + Atom::ALL.len());
+    let bells = choices(&bank, &FALL).into_iter().next().unwrap();
+    assert_eq!(bells.atoms, [Atom::BrassPd, Atom::Chime]);
+    let classic = names(&CLASSIC);
+    assert_eq!(classic[0], "Brass");
+    assert_eq!(classic.len(), 1 + Atom::ALL.len());
 }
 
 /// The game's bank: every theme's atom on the sound its theme maps it to,

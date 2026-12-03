@@ -420,7 +420,8 @@ fn the_game_is_heard_where_it_lands() {
 /// the test's time ([`Ticks`]).
 #[test]
 fn the_synth_tab_plays_the_sound_selected() {
-    use jodeldiplom::core::synth_tab::{Bench, SynthAction, LOW};
+    use jodeldiplom::core::synth_tab::{SynthAction, LOW};
+    use jodeldiplom::core::{Bench, Struck};
     use jodeldiplom::sfx::bench;
     use jodeldiplom::sfx::conductor::audition;
     use jodeldiplom::theme::CLASSIC;
@@ -455,7 +456,7 @@ fn the_synth_tab_plays_the_sound_selected() {
         ticks.tick();
         let at = mixer.timebase().frame as usize;
         let tap = Bench::Tap {
-            sound: name.into(),
+            what: Struck::Sound(name.into()),
             note: LOW,
         };
         sfx.bench(&state, desk(), tap);

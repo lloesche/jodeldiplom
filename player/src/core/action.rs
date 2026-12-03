@@ -408,6 +408,8 @@ pub enum Action {
     Desk(crate::core::desk::DeskAction),
     /// The pointer and the window on the Synth tab.
     Synth(crate::core::synth_tab::SynthAction),
+    /// The pointer and the window on the Themes tab.
+    Themes(crate::core::themes_tab::ThemesAction),
     /// The pointer and the window on the Shader tab.
     Shader(crate::core::shader_tab::ShaderAction),
     /// The pointer moved (Karaoke mode shows its pointer, and its controls
@@ -639,14 +641,17 @@ pub enum Effect {
     Sync(crate::core::sync::SyncCommand),
     /// Set a strip of the mixer as the Mixer tab has it.
     Desk(crate::core::desk::DeskChange),
-    /// Play what the Synth tab asks on the effects input.
-    Bench(crate::core::synth_tab::Bench),
+    /// Play what a tab asks the bench (the Synth tab's keyboard, a sound
+    /// heard on the Themes tab) on the effects input.
+    Bench(Bench),
+    /// Play what the Themes tab asks (a moment) on the effects input.
+    Hear(crate::core::themes_tab::Hear),
     /// Do a change to the sound library or to a theme's sounds
     /// ([`crate::store::library::LibraryJob`]): a sound kept as edited on
     /// the Synth tab, set back as built, kept under a new name, renamed,
     /// deleted, or a theme's role mapped to a sound.
     Library(crate::store::library::LibraryJob),
-    /// Keep a moment as edited on the Synth tab's sequencer as its theme's
+    /// Keep a moment as edited on the Themes tab's sequencer as its theme's
     /// moment in the user's themes (`None`: delete the user's file, the one
     /// under it again).
     KeepMoment {
@@ -689,4 +694,44 @@ pub enum Effect {
     },
     /// Leave.
     Quit,
+}
+
+/// What a tab asks the bench to play ([`Effect::Bench`],
+/// [`crate::sfx::Sfx::bench`]): on slots of the synth's bank of the bench's
+/// own ([`crate::sfx::bench::Audition`]), told the patches first.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bench {
+    /// A key of the keyboard pressed: `note` on the sound `sound` (each of
+    /// its layers), held by `held` (told again as the sound is edited).
+    Down {
+        /// The sound, by its name.
+        sound: String,
+        /// The note.
+        note: f32,
+        /// What holds it.
+        held: crate::sfx::bench::Held,
+    },
+    /// Its key let go of: its note alone, whatever sound it was pressed
+    /// on.
+    Up {
+        /// What held it.
+        held: crate::sfx::bench::Held,
+    },
+    /// `note` on `what`, held a moment (a sound heard once).
+    Tap {
+        /// What is struck.
+        what: Struck,
+        /// The note.
+        note: f32,
+    },
+}
+
+/// What the bench strikes a note on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Struck {
+    /// A sound of the library by its name: its patches as the book has
+    /// them (a layered sound's each layer; [`crate::core::sound_book::SoundBook::struck`]).
+    Sound(String),
+    /// These patches, together (a theme's role as that theme plays it).
+    Patches(Vec<jodel_synth::Patch>),
 }

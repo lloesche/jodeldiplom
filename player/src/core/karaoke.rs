@@ -93,6 +93,26 @@ pub fn rhythm_of(state: &State) -> Option<&super::Rhythmed> {
     }
 }
 
+/// The tempo the workbenches play at with no song, beats a minute.
+pub const TEMPO: f64 = 120.0;
+
+/// The song's key as it is heard (shifted by the key setting), if its
+/// analysis found one.
+pub fn song_key(state: &State) -> Option<jodel_rhythm::key::Key> {
+    let key = rhythm_of(state)?.analysis.key?;
+    let tonic = (i32::from(key.tonic()) + i32::from(state.playing.key)).rem_euclid(12);
+    Some(jodel_rhythm::key::Key::on(tonic as u8, key.minor()))
+}
+
+/// The song's tempo, else [`TEMPO`].
+pub fn song_tempo(state: &State) -> f64 {
+    rhythm_of(state)
+        .and_then(|r| r.analysis.summary)
+        .map(|s| s.bpm)
+        .filter(|b| *b > 0.0)
+        .unwrap_or(TEMPO)
+}
+
 /// The microphone, as the app opened it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MicShown {

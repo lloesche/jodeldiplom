@@ -92,6 +92,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Sync(event) => super::sync::event(state, event),
         Action::Desk(what) => desk::act(state, what, &mut fx),
         Action::Synth(what) => super::synth_tab::act(state, what, &mut fx),
+        Action::Themes(what) => super::themes_tab::act(state, what, &mut fx),
         Action::Shader(what) => super::shader_tab::act(state, what, &mut fx),
         Action::PointerMoved { from_bottom } => {
             karaoke::controls::pointer_moved(state, from_bottom);
@@ -200,20 +201,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         }
         Action::Ready { path, job, facts } => work::ready(state, path, job, facts),
         Action::Failed(text) => state.error(text),
-        Action::LibraryChanged(fresh) => {
-            let fresh = *fresh;
-            state.patches = state.patches.carried_onto(fresh.sounds);
-            state.shelf = fresh.shelf;
-            // A job that failed said once: by the tab waiting for it, else
-            // here.
-            if !super::synth_tab::answered(state, fresh.answered.as_ref()) {
-                if let Some(Err(why)) = fresh.answered.as_ref().map(|a| &a.done) {
-                    state.error(why.clone());
-                }
-            }
-            state.moments = state.moments.relinked(&fresh.roles);
-            state.roles = fresh.roles;
-        }
+        Action::LibraryChanged(fresh) => state.take_library(*fresh),
         Action::Info(text) => state.info(text),
         Action::QueueSaved(result) => queue::saved(state, result),
         Action::PlaylistRead { path, tracks, how } => {
@@ -233,6 +221,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     desk::settle(state, &mut fx);
     super::mics::settle(state);
     super::synth_tab::settle(state, &mut fx);
+    super::themes_tab::settle(state);
     super::shader_tab::settle(state);
     work::prepare(state, &mut fx);
     work::want_stories(state, &mut fx);
@@ -267,6 +256,7 @@ fn is_input(action: &Action) -> bool {
         | Action::KaraokeStep { .. }
         | Action::Desk(_)
         | Action::Synth(_)
+        | Action::Themes(_)
         | Action::Shader(_)
         | Action::LyricsEdit(_)
         | Action::SeekTo(_)
@@ -372,6 +362,7 @@ fn shown_takes(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             Side::Karaoke => karaoke::apply(state, op, fx),
             Side::Mixer => desk::apply(state, op, fx),
             Side::Synth => super::synth_tab::apply(state, op, fx),
+            Side::Themes => super::themes_tab::apply(state, op, fx),
             Side::Shader => super::shader_tab::apply(state, op, fx),
             Side::Browser | Side::Queue => false,
         },

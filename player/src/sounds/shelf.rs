@@ -12,7 +12,7 @@ use super::{Entry, Kind, Sound, SoundError, Sounds};
 /// Every sound of the library, as last read: its entries in the list's
 /// order ([`Sounds::list`]), each layered sound's layers, and the names a
 /// new sound cannot have (checked as the library checks them).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shelf {
     /// The library it was read from (its folder's index: names alone).
     sounds: Sounds,
@@ -78,6 +78,19 @@ impl Shelf {
             })
             .map(|e| e.name.as_str())
             .collect()
+    }
+
+    /// The layered sound `name` listed as striking `layers` (a test's
+    /// library, without its files).
+    #[cfg(test)]
+    pub(crate) fn with_layers(&mut self, name: &str, layers: &[&str]) {
+        let layers: Vec<String> = layers.iter().map(|l| (*l).to_owned()).collect();
+        self.entries.push(Entry {
+            name: name.to_owned(),
+            kind: Kind::Layered,
+            origin: crate::sounds::Origin::Own,
+        });
+        self.layers.insert(name.to_owned(), layers);
     }
 
     /// Whether a new sound may be named `name`, as the library checks it

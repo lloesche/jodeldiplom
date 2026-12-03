@@ -81,7 +81,7 @@ use jodel_synth::Patch;
 pub use moments::{Cued, Frame, Moments};
 
 use crate::core::desk::StripKind;
-use crate::core::{HeadFrame, State};
+use crate::core::{Bench, HeadFrame, State, Struck};
 use crate::theme::Theme;
 use conductor::{Atom, Clock, Conductor, Event};
 
@@ -259,61 +259,72 @@ impl Sfx {
         self.revision = all.then_some(book.revision());
     }
 
-    /// What the Synth tab asks played now, on the desk's frames, by the
-    /// bench's player: a key of its keyboard pressed on a sound (its
-    /// patches told the bench's slots first) or let go of, a note tapped;
-    /// the sequencer's moment in its key on a steady beat at its tempo
-    /// (the synth told it); the patches as the book has them first.
-    pub fn bench(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::synth_tab::Bench) {
-        use crate::core::synth_tab::Bench;
-        self.conductor_at(&desk, state);
+    /// The bench ready on the desk's frames: the conductor and the synth
+    /// made, in the theme in force, the patches as the book has them told
+    /// it; with its slots, where its commands go and the frame they start
+    /// on.
+    fn on_bench<'a>(&'a mut self, state: &State, desk: &'a Desk<'_>) -> Option<OnBench<'a>> {
+        self.conductor_at(desk, state);
         self.in_theme(state);
-        self.patches(state, &desk);
-        let at = desk.timebase.frame;
-        let (Some(b), Some(slots)) = (self.bench.as_mut(), self.audition.as_mut()) else {
+        self.patches(state, desk);
+        Some(OnBench {
+            bench: self.bench.as_mut()?,
+            slots: self.audition.as_mut()?,
+            tempo: &mut self.tempo,
+            out: desk.effects.commands(None),
+            at: desk.timebase.frame,
+        })
+    }
+
+    /// What a tab asks the bench to play now, on the desk's frames: a key
+    /// of the Synth tab's keyboard pressed on a sound (its patches told the
+    /// bench's slots first) or let go of; a sound tapped (not over the one
+    /// the keys hold: its notes keep its patches).
+    pub fn bench(&mut self, state: &State, desk: Desk<'_>, ask: Bench) {
+        let holding = self.held_sound.clone();
+        let Some(mut on) = self.on_bench(state, &desk) else {
             return;
         };
-        let mut out = desk.effects.commands(None);
         match ask {
-            Bench::Moment {
-                moment,
-                tier,
-                key,
-                bpm,
-                theme,
-            } => {
-                if let Some((book, place)) = state.moments.playing(theme, moment) {
-                    self.tempo.tell(&mut out, bpm);
-                    b.moment(
-                        &mut out,
-                        at,
-                        (theme, key.as_ref(), bpm),
-                        (&book, place, tier),
-                    );
-                }
-            }
             Bench::Down { sound, note, held } => {
-                let ids = slots.tell(&struck(state, &sound), |id, p| out.patch(id, p));
-                b.down(&mut out, at, (&ids, note), held);
+                on.strike(state, &Struck::Sound(sound.clone()), note, Some(held));
+                drop(on);
                 if !self.held.contains(&held) {
                     self.held.push(held);
                 }
                 self.held_sound = Some(sound);
             }
-            Bench::Tap { sound, note } => {
-                // Not over a sound the keys hold: its notes keep its patches.
-                if self.held_sound.as_ref().is_none_or(|h| *h == sound) {
-                    let ids = slots.tell(&struck(state, &sound), |id, p| out.patch(id, p));
-                    b.tap(&mut out, at, (&ids, note));
+            Bench::Tap { what, note } => {
+                if holding.is_none_or(|h| what == Struck::Sound(h)) {
+                    on.strike(state, &what, note, None);
                 }
             }
             Bench::Up { held } => {
-                b.up(&mut out, at, held);
+                on.bench.up(&mut on.out, on.at, held);
+                drop(on);
                 self.held.retain(|h| *h != held);
                 if self.held.is_empty() {
                     self.held_sound = None;
                 }
             }
+        }
+    }
+
+    /// What the Themes tab asks played now, on the desk's frames, by the
+    /// bench's player: a moment as edited (the synth told its tempo).
+    pub fn hear(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::themes_tab::Hear) {
+        use crate::core::themes_tab::Hear;
+        let Some(mut on) = self.on_bench(state, &desk) else {
+            return;
+        };
+        match ask {
+            Hear::Moment {
+                moment,
+                tier,
+                key,
+                bpm,
+                theme,
+            } => on.moment(state, (moment, tier), (theme, key, bpm)),
         }
     }
     /// The sung song's loudness told the conductor, so its synth's level
@@ -514,9 +525,57 @@ impl Sfx {
 /// The patches the sound `name` strikes as the state's book has them (a
 /// layered sound's each layer; one that is no patch passed over).
 fn struck(state: &State, name: &str) -> Vec<Patch> {
-    (state.patches.struck(&state.shelf, name).into_iter())
+    (state.patches.struck(&state.catalog.shelf, name).into_iter())
         .filter_map(|(_, p)| p)
         .collect()
+}
+
+/// The bench ready on the desk's frames ([`Sfx::on_bench`]).
+struct OnBench<'a> {
+    bench: &'a mut bench::Bench,
+    slots: &'a mut bench::Audition,
+    tempo: &'a mut conductor::Tempo,
+    out: LiveCommands<'a>,
+    at: u64,
+}
+
+impl OnBench<'_> {
+    /// The moment at `moment` of `theme`'s book in force (as edited) alone,
+    /// at `tier`, in `key` at `bpm` (the synth told it), by its landing rule:
+    /// what the Themes tab's Play plays.
+    fn moment(
+        &mut self,
+        state: &State,
+        (moment, tier): (usize, Option<crate::tiers::Tier>),
+        (theme, key, bpm): (&'static Theme, Option<jodel_rhythm::key::Key>, f64),
+    ) {
+        let Some((book, place)) = state.moments.playing(theme, moment) else {
+            return;
+        };
+        self.tempo.tell(&mut self.out, bpm);
+        let ask = (theme, key.as_ref(), bpm);
+        (self.bench).moment(&mut self.out, self.at, ask, (&book, place, tier));
+    }
+
+    /// `what` put in the slots (told the synth where it has another there)
+    /// and `note` struck on them: held by `held` until it lets go, or (none)
+    /// tapped, held a moment.
+    fn strike(&mut self, state: &State, what: &Struck, note: f32, held: Option<bench::Held>) {
+        let named;
+        let patches = match what {
+            Struck::Sound(name) => {
+                named = struck(state, name);
+                &named
+            }
+            Struck::Patches(patches) => patches,
+        };
+        let out = &mut self.out;
+        let ids = self.slots.tell(patches, |id, p| out.patch(id, p));
+        match held {
+            Some(held) => self.bench.down(out, self.at, (&ids, note), held),
+            None => self.bench.tap(out, self.at, (&ids, note)),
+        }
+    }
 }
 
 /// Each theme's atoms' patches as `patch` has them told by `tell` (a
