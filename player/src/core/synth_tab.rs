@@ -43,7 +43,7 @@ const PAGE: isize = 10;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SynthTab {
     /// The instrument selected, by its name (none: the first listed).
-    pub sound: Option<String>,
+    pub instrument: Option<String>,
     /// Which of its layers is shown (a layered instrument's).
     pub layer: usize,
     /// The search: what is typed, and whether it is still typed.
@@ -157,7 +157,7 @@ pub fn selected(state: &State) -> Option<&Entry> {
             .next()
             .or_else(|| state.catalog.shelf.entries().first())
     };
-    match &state.synth.sound {
+    match &state.synth.instrument {
         Some(name) => match state.catalog.shelf.entry(name) {
             Some(e) => Some(e),
             None if waiting_for(state, name) => None,
@@ -204,8 +204,8 @@ fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
 
 /// The instrument `name` selected, its first layer shown.
 fn select(state: &mut State, name: &str) {
-    if state.synth.sound.as_deref() != Some(name) {
-        state.synth.sound = Some(name.to_owned());
+    if state.synth.instrument.as_deref() != Some(name) {
+        state.synth.instrument = Some(name.to_owned());
         state.synth.layer = 0;
     }
 }
@@ -229,11 +229,15 @@ fn step(state: &mut State, by: isize) {
 
 /// A note of the keyboard pressed, on the instrument selected, held by `held`.
 fn down(state: &mut State, note: f32, held: Held, fx: &mut Vec<Effect>) {
-    let Some(sound) = selected(state).map(|e| e.name.clone()) else {
+    let Some(instrument) = selected(state).map(|e| e.name.clone()) else {
         return;
     };
-    state.synth.on = Some(sound.clone());
-    fx.push(Effect::Bench(Bench::Down { sound, note, held }));
+    state.synth.on = Some(instrument.clone());
+    fx.push(Effect::Bench(Bench::Down {
+        instrument,
+        note,
+        held,
+    }));
 }
 
 /// A note held by `held` let go of; none held any more, no instrument played
@@ -307,12 +311,12 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Confirm => library::confirm(state, fx),
         SynthAction::Cancel => state.synth.prompt = None,
         SynthAction::Tap => {
-            if let Some(sound) = selected(state).map(|e| e.name.clone()) {
-                act(state, SynthAction::Hear(sound), fx);
+            if let Some(instrument) = selected(state).map(|e| e.name.clone()) {
+                act(state, SynthAction::Hear(instrument), fx);
             }
         }
-        SynthAction::Hear(sound) => {
-            let what = Struck::Instrument(sound);
+        SynthAction::Hear(instrument) => {
+            let what = Struck::Instrument(instrument);
             fx.push(Effect::Bench(Bench::Tap { what, note: LOW }));
         }
         SynthAction::Press(note) => {
@@ -445,10 +449,10 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
             state.synth.search = (!text.is_empty()).then_some(Search::Held(text));
         }
     }
-    let gone = (state.synth.sound.as_deref())
+    let gone = (state.synth.instrument.as_deref())
         .is_some_and(|n| state.catalog.shelf.entry(n).is_none() && !waiting_for(state, n));
     if gone {
-        state.synth.sound = selected(state).map(|e| e.name.clone());
+        state.synth.instrument = selected(state).map(|e| e.name.clone());
         state.synth.layer = 0;
     }
     let t = &state.synth;

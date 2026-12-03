@@ -5,8 +5,9 @@
 //! base, what it is); under it on the left the themes (each by its title,
 //! its name and base under it, the one selected with the accent's bar);
 //! on the right the table shown: the events and the jingles they play
-//! ([`events`]), or the swaps and the row that adds one ([`swaps`]); the
-//! list open floating over its right ([`picker`]).
+//! ([`events`]), or the swaps and the row that adds one ([`swaps`]), each
+//! row as both tables draw it ([`table`]); the list open floating over
+//! its right ([`picker`]).
 
 pub mod events;
 pub mod picker;
@@ -14,9 +15,10 @@ pub mod picker;
 /// no tab until its own takes it.
 pub mod seq;
 pub mod swaps;
+pub mod table;
 
 use iced::widget::{column, container, opaque, row, stack, text, Column, Space};
-use iced::{Alignment, Element, Fill, Length, Padding, Size, Widget as _};
+use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 
 use super::list;
 use crate::core::themes_tab::{self, Section, SwapRow, ThemesAction};
@@ -58,15 +60,17 @@ pub fn reveal(state: &State) -> Reveal {
     if let Some(p) = &tab.picking {
         return Reveal::new(picker::LIST, picker::pick_id(p.cursor));
     }
+    let row = |section, k| table::id(section, table::Part::Row, k);
     match tab.section {
         Section::Events => {
             let k = themes_tab::event_place(state).unwrap_or(0);
-            Reveal::new(events::ROWS, events::row_id(k))
+            Reveal::new(events::ROWS, row(Section::Events, k))
         }
         Section::Swaps => match themes_tab::swap_row(state) {
-            SwapRow::Swap(_) => {
-                Reveal::new(swaps::ROWS, swaps::row_id(themes_tab::swap_place(state)))
-            }
+            SwapRow::Swap(_) => Reveal::new(
+                swaps::ROWS,
+                row(Section::Swaps, themes_tab::swap_place(state)),
+            ),
             SwapRow::Add => Reveal::new(swaps::ROWS, swaps::ADD),
         },
     }
@@ -220,59 +224,4 @@ fn theme_row<'a>(t: &ThemeRow) -> Element<'a, Message> {
         .selected(t.selected)
         .on_press(act(ThemesAction::Theme(t.name.clone())));
     container(r).id(theme_id(&t.name)).boxed()
-}
-
-/// The parts every row of a table has: the selected one's bead, and its
-/// name in its column (`width`), the selected one's in the label's font.
-fn lead<'a>(selected: bool, name: String, width: impl Into<Length>) -> [Element<'a, Message>; 2] {
-    let bead: Element<'a, Message> = if selected {
-        widgets::led(8.0, look::accent(), 1.0)
-    } else {
-        Space::new().width(8.0).boxed()
-    };
-    let name = text(name)
-        .size(size::BODY)
-        .font(if selected {
-            look::font::label()
-        } else {
-            look::font::body()
-        })
-        .style(if selected { Tone::Ink } else { Tone::Dim }.text())
-        .wrapping(text::Wrapping::None)
-        .ellipsis(text::Ellipsis::End)
-        .width(width);
-    [bead, name.boxed()]
-}
-
-/// Where a row's value comes from in faint words, a broken one's fallback
-/// after it in the accent's.
-fn from<'a>(from: &str, broken: Option<&str>) -> Element<'a, Message> {
-    let (said, color) = match broken {
-        Some(b) => (format!("{from} · {b}"), look::accent()),
-        None => (from.to_owned(), look::faint_ink()),
-    };
-    text(said)
-        .size(size::CAPTION)
-        .color(color)
-        .wrapping(text::Wrapping::None)
-        .ellipsis(text::Ellipsis::End)
-        .width(Fill)
-        .boxed()
-}
-
-/// A heading over a group of rows.
-fn heading<'a>(said: String, first: bool) -> Element<'a, Message> {
-    container(
-        text(said)
-            .size(size::CAPTION)
-            .font(look::font::label())
-            .color(look::faint_ink()),
-    )
-    .padding(Padding {
-        top: if first { space::XS } else { space::M },
-        bottom: space::XS,
-        left: space::M,
-        right: 0.0,
-    })
-    .boxed()
 }

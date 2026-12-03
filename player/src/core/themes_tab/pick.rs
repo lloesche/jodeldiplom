@@ -4,13 +4,15 @@
 //! the instruments the game plays that the theme does not swap, for the
 //! one a new swap swaps (chosen, the list of what it is swapped for opens
 //! in its place). It opens on the value the row has, searched by name as
-//! it is typed (case aside).
+//! it is typed (case aside), in the order names are read
+//! ([`crate::browser::natural_cmp`]: `rung-x4` before `rung-x16`).
 //!
 //! Its keys: `↑` `↓` (`pgup` `pgdn`, `home` `end`) through it, letters
 //! search it, `backspace` takes one back, `enter` chooses, `esc` clears
-//! the search (none: closes it).
+//! the search (none: closes it). The keys' place is kept within what the
+//! search finds where it is used ([`cursor`]), not after every action.
 
-use super::{event_named, refused, set_event, set_swap, swap_named, Section, SwapRow, PAGE};
+use super::{line, refused, set, Row, Section, SwapRow, PAGE};
 use crate::core::keymap::Op;
 use crate::core::{Effect, State};
 use crate::instruments::Kind;
@@ -28,6 +30,15 @@ pub enum Pick {
 }
 
 impl Pick {
+    /// The list of the row `row`.
+    pub fn of(row: Row) -> Pick {
+        match row {
+            Row::Event(e) => Pick::Jingle(e),
+            Row::Swap(i) => Pick::To(i),
+            Row::Add => Pick::From,
+        }
+    }
+
     /// The table it chooses in.
     pub fn section(&self) -> Section {
         match self {
@@ -36,12 +47,11 @@ impl Pick {
         }
     }
 
-    /// Its row of the table.
-    fn row(&self) -> Option<SwapRow> {
+    /// The key of its row in its table (none: the add row).
+    fn key(&self) -> Option<&str> {
         match self {
-            Pick::Jingle(_) => None,
-            Pick::To(i) => Some(SwapRow::Swap(i.clone())),
-            Pick::From => Some(SwapRow::Add),
+            Pick::Jingle(k) | Pick::To(k) => Some(k),
+            Pick::From => None,
         }
     }
 }
@@ -51,7 +61,8 @@ impl Pick {
 pub struct Picking {
     /// What it chooses.
     pub pick: Pick,
-    /// The entry the keys are on: its place among those the search finds.
+    /// The entry the keys are on: its place among those the search finds
+    /// (past them, after a reload: the last, [`cursor`]).
     pub cursor: usize,
     /// The search, as typed.
     pub search: String,
@@ -71,6 +82,11 @@ pub struct Choice {
 /// Everything `pick` chooses from, by name.
 pub fn choices(state: &State, pick: &Pick) -> Vec<Choice> {
     let catalog = &state.catalog;
+    let choice = |e: &crate::instruments::Entry, layered: bool| Choice {
+        name: e.name.clone(),
+        layered,
+        origin: e.origin,
+    };
     match pick {
         Pick::Jingle(_) => (catalog.jingles.entries().iter())
             .map(|e| Choice {
@@ -82,72 +98,25 @@ pub fn choices(state: &State, pick: &Pick) -> Vec<Choice> {
         Pick::To(instrument) => {
             let kind = (catalog.shelf.entry(instrument)).map_or(Kind::Patch, |e| e.kind);
             (catalog.instruments(kind).iter())
-                .map(|e| Choice {
-                    name: e.name.clone(),
-                    layered: false,
-                    origin: e.origin,
-                })
+                .map(|e| choice(e, false))
                 .collect()
         }
         Pick::From => (super::instruments(state).iter())
             .filter(|r| !super::in_effect(r))
             .filter_map(|r| catalog.shelf.entry(&r.key))
-            .map(|e| Choice {
-                name: e.name.clone(),
-                layered: e.kind == Kind::Layered,
-                origin: e.origin,
-            })
+            .map(|e| choice(e, e.kind == Kind::Layered))
             .collect(),
     }
 }
 
-/// `pick`'s choices whose names hold `search` (case aside), in their
-/// names' order as read (`rung-x4` before `rung-x16`: [`natural`]).
+/// `pick`'s choices whose names hold `search` (case aside), in the order
+/// names are read.
 fn found(state: &State, pick: &Pick, search: &str) -> Vec<Choice> {
     let search = search.to_lowercase();
     let mut all = choices(state, pick);
     all.retain(|c| c.name.to_lowercase().contains(&search));
-    all.sort_by(|a, b| natural(&a.name, &b.name));
+    all.sort_by(|a, b| crate::browser::natural_cmp(&a.name, &b.name));
     all
-}
-
-/// `a` and `b` in the order they are read: their runs of digits as
-/// numbers, the rest as written.
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    /// The runs of `s`: each of digits (its number) or of the rest.
-    fn runs(s: &str) -> Vec<(bool, &str)> {
-        let mut runs = Vec::new();
-        let mut start = 0;
-        for (k, c) in s.char_indices().skip(1) {
-            let prev = s[..k]
-                .chars()
-                .next_back()
-                .is_some_and(|p| p.is_ascii_digit());
-            if prev != c.is_ascii_digit() {
-                runs.push((prev, &s[start..k]));
-                start = k;
-            }
-        }
-        if !s.is_empty() {
-            let digits = s[start..].starts_with(|c: char| c.is_ascii_digit());
-            runs.push((digits, &s[start..]));
-        }
-        runs
-    }
-    let (ra, rb) = (runs(a), runs(b));
-    for ((da, a), (db, b)) in ra.iter().zip(&rb) {
-        let by = match (da, db) {
-            (true, true) => {
-                let (a0, b0) = (a.trim_start_matches('0'), b.trim_start_matches('0'));
-                a0.len().cmp(&b0.len()).then_with(|| a0.cmp(b0))
-            }
-            _ => a.cmp(b),
-        };
-        if by.is_ne() {
-            return by;
-        }
-    }
-    ra.len().cmp(&rb.len()).then_with(|| a.cmp(b))
 }
 
 /// The open list's entries the search finds, in order.
@@ -155,31 +124,31 @@ pub fn shown(state: &State) -> Vec<Choice> {
     (state.themes_tab.picking.as_ref()).map_or_else(Vec::new, |p| found(state, &p.pick, &p.search))
 }
 
+/// The place the keys are on among `n` entries found: the list's, kept
+/// within them.
+pub fn cursor(open: &Picking, n: usize) -> usize {
+    open.cursor.min(n.saturating_sub(1))
+}
+
 /// The value `pick`'s row has now (none for the add row).
 pub fn now(state: &State, pick: &Pick) -> Option<String> {
-    match pick {
-        Pick::Jingle(event) => event_named(state, event).map(|r| r.value.clone()),
-        Pick::To(instrument) => swap_named(state, instrument).map(|r| r.value.clone()),
-        Pick::From => None,
-    }
+    let key = pick.key()?;
+    line(state, pick.section(), key).map(|r| r.value.clone())
 }
 
 /// The list `pick` opened, its row selected and the table it is in shown,
 /// the keys on the value its row has; refused while the library is not
 /// written ([`refused`]).
 pub(super) fn open(state: &mut State, pick: Pick) {
-    let not = match pick.section() {
-        Section::Events => "Not mapped",
-        Section::Swaps => "Not swapped",
-    };
-    if refused(state, not) {
+    if refused(state, pick.section()) {
         return;
     }
     let tab = &mut state.themes_tab;
     tab.section = pick.section();
-    match (&pick, pick.row()) {
-        (Pick::Jingle(event), _) => tab.event.clone_from(event),
-        (_, row) => tab.swap = row,
+    match &pick {
+        Pick::Jingle(event) => tab.event.clone_from(event),
+        Pick::To(instrument) => tab.swap = Some(SwapRow::Swap(instrument.clone())),
+        Pick::From => tab.swap = Some(SwapRow::Add),
     }
     let now = now(state, &pick);
     let cursor = (found(state, &pick, "").iter())
@@ -202,17 +171,16 @@ pub(super) fn toggle(state: &mut State, pick: Pick) {
     }
 }
 
-/// `name` chosen from the list open: the event mapped to it, the
-/// instrument swapped for it; for a new swap, the list of what it is
-/// swapped for opened in its place. The list closes.
+/// `name` chosen from the list open: its row set to it; for a new swap,
+/// the list of what it is swapped for opened in its place. The list
+/// closes.
 pub(super) fn choose(state: &mut State, name: String, fx: &mut Vec<Effect>) {
     let Some(p) = state.themes_tab.picking.take() else {
         return;
     };
-    match p.pick {
-        Pick::Jingle(event) => set_event(state, event, Some(name), fx),
-        Pick::To(instrument) => set_swap(state, instrument, Some(name), fx),
-        Pick::From => open(state, Pick::To(name)),
+    match p.pick.key() {
+        Some(key) => set(state, p.pick.section(), key.to_owned(), Some(name), fx),
+        None => open(state, Pick::To(name)),
     }
 }
 
@@ -222,9 +190,10 @@ pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         return false;
     };
     let found = found(state, &open.pick, &open.search);
+    let at = cursor(&open, found.len());
     match op {
         Op::Open | Op::Accept => {
-            match found.into_iter().nth(open.cursor) {
+            match found.into_iter().nth(at) {
                 Some(c) => choose(state, c.name, fx),
                 None => state.themes_tab.picking = None,
             }
@@ -240,12 +209,12 @@ pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         return false;
     };
     let last = found.len().saturating_sub(1);
-    let by = |k: usize, by: isize| k.saturating_add_signed(by).min(last);
+    let by = |by: isize| at.saturating_add_signed(by).min(last);
     match op {
-        Op::Up => p.cursor = by(p.cursor, -1),
-        Op::Down => p.cursor = by(p.cursor, 1),
-        Op::PageUp => p.cursor = by(p.cursor, -(PAGE as isize)),
-        Op::PageDown => p.cursor = by(p.cursor, PAGE as isize),
+        Op::Up => p.cursor = by(-1),
+        Op::Down => p.cursor = by(1),
+        Op::PageUp => p.cursor = by(-(PAGE as isize)),
+        Op::PageDown => p.cursor = by(PAGE as isize),
         Op::Top => p.cursor = 0,
         Op::Bottom => p.cursor = last,
         Op::Erase => {
@@ -272,23 +241,14 @@ pub(super) fn typed(state: &mut State, c: char) -> bool {
     true
 }
 
-/// The list kept one there is: closed out of its table (or with its row
-/// gone), the keys kept within what its search finds.
+/// The list closed out of its table, or with its row gone (a reload).
 pub(super) fn settle(state: &mut State) {
     let Some(p) = state.themes_tab.picking.as_ref() else {
         return;
     };
-    let row_there = match &p.pick {
-        Pick::Jingle(event) => event_named(state, event).is_some(),
-        Pick::To(instrument) => swap_named(state, instrument).is_some(),
-        Pick::From => true,
-    };
-    if !row_there || p.pick.section() != state.themes_tab.section {
+    let section = p.pick.section();
+    let row_there = (p.pick.key()).is_none_or(|k| line(state, section, k).is_some());
+    if !row_there || section != state.themes_tab.section {
         state.themes_tab.picking = None;
-        return;
-    }
-    let n = found(state, &p.pick, &p.search).len();
-    if let Some(p) = state.themes_tab.picking.as_mut() {
-        p.cursor = p.cursor.min(n.saturating_sub(1));
     }
 }

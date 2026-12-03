@@ -250,7 +250,9 @@ fn detail(c: &Choice) -> String {
 fn picker(state: &State) -> Option<Picker> {
     let open = state.themes_tab.picking.as_ref()?;
     let now = themes_tab::pick::now(state, &open.pick);
-    let entries: Vec<Entry> = (themes_tab::pick::shown(state).iter().enumerate())
+    let shown = themes_tab::pick::shown(state);
+    let at = themes_tab::pick::cursor(open, shown.len());
+    let entries: Vec<Entry> = (shown.iter().enumerate())
         .map(|(index, c)| Entry {
             index,
             mark: if Some(&c.name) == now.as_ref() {
@@ -260,7 +262,7 @@ fn picker(state: &State) -> Option<Picker> {
             },
             name: c.name.clone(),
             detail: detail(c),
-            selected: index == open.cursor,
+            selected: index == at,
         })
         .collect();
     let (title, none) = match &open.pick {

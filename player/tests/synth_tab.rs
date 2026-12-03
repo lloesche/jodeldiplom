@@ -1,10 +1,10 @@
 //! The Synth tab through the window, in iced's simulator: it opens from
-//! the tabs; a click on a sound in the library loads it into the editor;
+//! the tabs; a click on an instrument in the library loads it into the editor;
 //! a slider moves its parameter in the patch shown, saved then set back as
 //! built (asked first); the header asks a name for Save as and checks it
 //! as the library does; the keyboard plays a note held by the pointer and
 //! by the computer's keys; every engine shows whole; and through the core:
-//! the tab in the tab cycle, the sounds and the keys stepped by the keys.
+//! the tab in the tab cycle, the instruments and the keys stepped by the keys.
 
 mod common;
 
@@ -128,10 +128,10 @@ fn patch_shown(state: &State) -> (String, jodel_synth::Patch) {
     synth_tab::layer(state).expect("a patch shown")
 }
 
-/// The tab opens from its tab; a click on a sound in the library loads
+/// The tab opens from its tab; a click on an instrument in the library loads
 /// it into the editor (nothing played: the keyboard plays it).
 #[test]
-fn the_synth_tab_opens_and_a_click_loads_a_sound() {
+fn the_synth_tab_opens_and_a_click_loads_a_instrument() {
     let _gpu = gpu();
     let mut gui = window(common::playing_state(120, 36));
     let mut sim = simulator(&gui);
@@ -143,9 +143,9 @@ fn the_synth_tab_opens_and_a_click_loads_a_sound() {
     );
     send(&mut gui, messages);
     assert_eq!(shown(&gui).side, Side::Synth);
-    // A sound in view, low in the list.
+    // An instrument in view, low in the list.
     let _ = gui.update(Message::Frame(Instant::now()));
-    let clicked = click(&mut gui, synth::sound_id("Chime"));
+    let clicked = click(&mut gui, synth::instrument_id("Chime"));
     assert!(
         matches!(
             &clicked[..],
@@ -156,7 +156,7 @@ fn the_synth_tab_opens_and_a_click_loads_a_sound() {
     assert_eq!(patch_shown(shown(&gui)).0, "Chime");
     // A layered one: its layers' chips, the second shown by a click.
     let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, synth::sound_id("Brass"));
+    click(&mut gui, synth::instrument_id("Brass"));
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::layer_id(1));
     assert_eq!(patch_shown(shown(&gui)).0, "BrassPd");
@@ -224,7 +224,7 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
 }
 
 /// Save as asks a name in the header: one the library refuses (a built-in
-/// sound's but for case) says why and its answer takes no press; one it
+/// instrument's but for case) says why and its answer takes no press; one it
 /// takes is confirmed (with no data folder here, the app answers the job
 /// with its failure, which ends the wait); Cancel closes the prompt.
 #[test]
@@ -279,7 +279,7 @@ fn save_as_asks_a_name_and_checks_it() {
     assert_eq!(shown(&gui).synth.prompt, None);
 }
 
-/// The keyboard plays the sound shown: a press holds the key under the
+/// The keyboard plays the instrument shown: a press holds the key under the
 /// pointer (sliding to the next as it moves) until it is let go of; a
 /// computer key holds its note until it is let go of; the effects input
 /// takes them.
@@ -345,7 +345,7 @@ fn whole(sim: &mut Simulator<'_, Message>, id: impl Into<Id>) -> bool {
 }
 
 /// Tab goes round to the Synth tab after the Mixer; its keys step the
-/// sounds, Enter taps the sound, a computer key held is let go of as the
+/// instruments, Enter taps the instrument, a computer key held is let go of as the
 /// tab is left.
 #[test]
 fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
@@ -368,7 +368,7 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     let fx = update(&mut state, Action::Op(Op::SynthNote(0)));
     let held = Held::Key(0);
     let down = Bench::Down {
-        sound: last,
+        instrument: last,
         note: 60.0,
         held,
     };

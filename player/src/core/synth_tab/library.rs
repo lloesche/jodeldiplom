@@ -92,15 +92,15 @@ impl Ask {
         }
     }
 
-    /// What the prompt asks of the instrument `sound`: before the name written,
+    /// What the prompt asks of the instrument `instrument`: before the name written,
     /// or the whole question of a confirmation.
-    pub fn question(self, sound: &str) -> String {
+    pub fn question(self, instrument: &str) -> String {
         match self {
             Ask::New => "A new instrument named".to_owned(),
-            Ask::SaveAs => format!("Save {sound} as"),
-            Ask::Rename => format!("Rename {sound} to"),
-            Ask::Delete => format!("Delete {sound}? It cannot be undone."),
-            Ask::AsBuilt => format!("Set {sound} back as built? Your saved changes to it go."),
+            Ask::SaveAs => format!("Save {instrument} as"),
+            Ask::Rename => format!("Rename {instrument} to"),
+            Ask::Delete => format!("Delete {instrument}? It cannot be undone."),
+            Ask::AsBuilt => format!("Set {instrument} back as built? Your saved changes to it go."),
             Ask::Save | Ask::Undo => String::new(),
         }
     }
@@ -147,7 +147,7 @@ pub struct Prompt {
     /// What it asks.
     pub ask: Ask,
     /// The instrument it acts on (New: the one it takes its engine from).
-    pub sound: String,
+    pub instrument: String,
     /// The name as written so far.
     pub text: String,
 }
@@ -342,7 +342,7 @@ pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
     let done = match prompt.ask {
         Ask::New => shelf.check_new(&prompt.text),
         Ask::SaveAs => {
-            let e = shelf.entry(&prompt.sound)?;
+            let e = shelf.entry(&prompt.instrument)?;
             let names: Vec<String> = (copies(state, e, &prompt.text).into_iter())
                 .filter(|(layer, copy)| layer != copy || e.kind == Kind::Patch)
                 .map(|(_, copy)| copy)
@@ -351,10 +351,10 @@ pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             shelf.check_new_all(&names)
         }
-        Ask::Rename if prompt.text == prompt.sound => {
+        Ask::Rename if prompt.text == prompt.instrument => {
             return Some("it has that name already".to_owned())
         }
-        Ask::Rename => shelf.check_rename(&prompt.sound, &prompt.text),
+        Ask::Rename => shelf.check_rename(&prompt.instrument, &prompt.text),
         _ => Ok(()),
     };
     done.err().map(|e| e.to_string())
@@ -397,7 +397,7 @@ pub(super) fn ask(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
         Ok(Some(text)) => {
             state.synth.prompt = Some(Prompt {
                 ask,
-                sound: entry.map_or_else(String::new, |e| e.name),
+                instrument: entry.map_or_else(String::new, |e| e.name),
                 text,
             });
         }
@@ -424,10 +424,10 @@ pub(super) fn confirm(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(p) = state.synth.prompt.clone() else {
         return;
     };
-    let entry = state.catalog.shelf.entry(&p.sound).cloned();
+    let entry = state.catalog.shelf.entry(&p.instrument).cloned();
     if entry.is_none() && p.ask != Ask::New {
         state.synth.prompt = None;
-        state.info(format!("{} is no longer in the library", p.sound));
+        state.info(format!("{} is no longer in the library", p.instrument));
         return;
     }
     if let Some(why) = problem(state, &p) {
@@ -440,14 +440,14 @@ pub(super) fn confirm(state: &mut State, fx: &mut Vec<Effect>) {
         (Ask::SaveAs, Some(e)) => save_as(state, &e, &p.text, fx),
         (Ask::Rename, Some(_)) => {
             let job = ItemJob::Rename {
-                from: p.sound.clone(),
+                from: p.instrument.clone(),
                 to: p.text.clone(),
             };
             send(job, fx);
             wait(state, &p.text, Vec::new());
-            state.info(format!("{} renamed {}", p.sound, p.text));
+            state.info(format!("{} renamed {}", p.instrument, p.text));
         }
-        (Ask::Delete, Some(_)) => delete(state, &p.sound, fx),
+        (Ask::Delete, Some(_)) => delete(state, &p.instrument, fx),
         (Ask::AsBuilt, Some(e)) => as_built(state, &e, fx),
         _ => {}
     }
@@ -608,7 +608,7 @@ pub(crate) fn answered(state: &mut State, answered: Option<&Answered>) -> bool {
     state.synth.waiting = None;
     match &a.done {
         Ok(()) => {
-            if state.synth.sound.as_ref() == Some(target) {
+            if state.synth.instrument.as_ref() == Some(target) {
                 state.synth.layer = 0;
             }
             false

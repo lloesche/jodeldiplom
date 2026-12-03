@@ -48,7 +48,7 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
 
 /// The instrument's name, and its marks.
 fn title<'a>(m: &SynthView) -> Element<'a, Message> {
-    let Some(s) = &m.sound else {
+    let Some(s) = &m.instrument else {
         let said = m
             .waiting
             .clone()
@@ -110,7 +110,7 @@ fn prompt<'a>(p: &PromptView) -> Element<'a, Message> {
     let middle = if p.ask.names() {
         name_field(p)
     } else {
-        said(p.ask.question(&p.sound))
+        said(p.ask.question(&p.instrument))
     };
     let why: Element<'a, Message> = match &p.problem {
         Some(why) => text(why.clone())
@@ -171,7 +171,7 @@ fn name_field<'a>(p: &PromptView) -> Element<'a, Message> {
         .center_y(widgets::field::HEIGHT)
         .padding(Padding::from([0.0, space::M]));
     row![
-        text(p.ask.question(&p.sound))
+        text(p.ask.question(&p.instrument))
             .size(size::BODY)
             .color(look::ink()),
         well

@@ -691,11 +691,12 @@ pub enum Effect {
 /// own ([`crate::sfx::bench::Audition`]), told the patches first.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bench {
-    /// A key of the keyboard pressed: `note` on the sound `sound` (each of
-    /// its layers), held by `held` (told again as the sound is edited).
+    /// A key of the keyboard pressed: `note` on the instrument
+    /// `instrument` (each of its layers), held by `held` (told again as it
+    /// is edited).
     Down {
-        /// The sound, by its name.
-        sound: String,
+        /// The instrument, by its name.
+        instrument: String,
         /// The note.
         note: f32,
         /// What holds it.

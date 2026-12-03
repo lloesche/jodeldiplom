@@ -9,8 +9,10 @@
 //! The settings with the theme list open (`gui-settings-themes`); the
 //! Synth tab searched (`gui-synth-search`) and asking a name for Save as
 //! (`gui-synth-save-as`); the Themes tab with an event's jingle list
-//! searched (`gui-themes-picker`), its swaps (`gui-themes-swaps`) and a
-//! swap being added (`gui-themes-swaps-add`).
+//! searched (`gui-themes-picker`), its swaps (`gui-themes-swaps`), lines of
+//! the user's set back, deleted and broken (`gui-themes-mine`,
+//! `gui-themes-mine-swaps`) and a swap being added
+//! (`gui-themes-swaps-add`).
 //! The main screen also with tags and a device name too long for any
 //! column (`gui-main-long`), with tags in Japanese (`gui-main-cjk`),
 //! narrow (`gui-main-narrow`, `gui-main-narrow-long`), and last without
@@ -53,6 +55,7 @@ use iced::{window, Size};
 use jodel_output::SimClock;
 use jodeldiplom::app::{AppOptions, Output};
 use jodeldiplom::core::keymap::Op;
+use jodeldiplom::core::themes_tab::Section;
 use jodeldiplom::core::timeview::TimeView;
 use jodeldiplom::core::{Action, DeviceChoice, Effect, Screen, Side, State};
 use jodeldiplom::gui::window::{Gui, Message};
@@ -803,15 +806,14 @@ fn main() {
                 s
             }),
             ("themes", {
-                // The Themes tab on Winter's events, the rescue shot's
-                // selected (its jingle Plain's, inherited), the silent ones
-                // and the defaults.
+                // The Themes tab on Winter's events, a word's pop at ×4
+                // selected (in view), the defaults.
                 use jodeldiplom::core::themes_tab::ThemesAction;
                 let mut s = state.clone();
                 s.side = Side::Themes;
                 for a in [
                     ThemesAction::Theme("winter".into()),
-                    ThemesAction::Event("zap".into()),
+                    ThemesAction::Event("word-x4".into()),
                 ] {
                     jodeldiplom::core::update(&mut s, Action::Themes(a));
                 }
@@ -847,6 +849,17 @@ fn main() {
                     jodeldiplom::core::update(&mut s, Action::Themes(a));
                 }
                 s
+            }),
+            ("themes-mine", {
+                // Winter with lines of the user's: a word's pop mapped (Set
+                // back), the next one to a jingle there is none of (broken:
+                // the default plays), selected.
+                themes_mine(&state, Section::Events, "word-x2")
+            }),
+            ("themes-mine-swaps", {
+                // Its swaps: the chime's built-in swap overridden (Set back),
+                // a swap of the user's own over none (Delete), selected.
+                themes_mine(&state, Section::Swaps, "Air")
             }),
             ("themes-swaps-add", {
                 // A swap being added to Winter: the instruments the game
@@ -1103,4 +1116,43 @@ fn main() {
     }
     // The player stops with the window's state.
     drop(shots);
+}
+
+/// The Themes tab on Winter, `section` shown, its row `key` selected, over
+/// a data folder of its own whose user's lines map a word's pop (and the
+/// next one to a jingle there is none of), override the chime's swap and
+/// swap the air for the bell: read as the player reads it.
+fn themes_mine(state: &State, section: Section, key: &str) -> State {
+    use jodeldiplom::core::themes_tab::{SwapRow, ThemesAction};
+    use jodeldiplom::store::dirs::Data;
+    use jodeldiplom::store::library::Reloaded;
+    use jodeldiplom::themes::{events, swaps};
+    let scratch = jodel_testkit::TempDir::new("shots-themes-mine");
+    let data = Data::in_parent(&scratch);
+    let themes = data.themes();
+    let lines = [
+        events::set(&themes, "winter", "word", Some("rung-x32")),
+        events::set(&themes, "winter", "word-x2", Some("no-such-jingle")),
+        swaps::set(&themes, "winter", "Chime", Some("Bell")),
+        swaps::set(&themes, "winter", "Air", Some("Bell")),
+    ];
+    for line in lines {
+        line.expect("a user's line written");
+    }
+    let mut s = state.clone();
+    s.side = Side::Themes;
+    let read = Box::new(Reloaded::read(&data));
+    jodeldiplom::core::update(&mut s, Action::LibraryChanged(read));
+    let select = match section {
+        Section::Events => ThemesAction::Event(key.to_owned()),
+        Section::Swaps => ThemesAction::Swap(SwapRow::Swap(key.to_owned())),
+    };
+    for a in [
+        ThemesAction::Theme("winter".into()),
+        ThemesAction::Section(section),
+        select,
+    ] {
+        jodeldiplom::core::update(&mut s, Action::Themes(a));
+    }
+    s
 }

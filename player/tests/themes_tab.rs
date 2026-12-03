@@ -15,7 +15,8 @@ use iced_test::simulator::Simulator;
 use jodeldiplom::app::App;
 use jodeldiplom::core::themes_tab::{self, Pick, Section, SwapRow, ThemesAction};
 use jodeldiplom::core::{update, Action, Side, State};
-use jodeldiplom::gui::themes::{self as tab, events, picker, swaps};
+use jodeldiplom::gui::themes::table::{self, Part};
+use jodeldiplom::gui::themes::{self as tab, picker, swaps};
 use jodeldiplom::gui::window::{Gui, Message};
 use jodeldiplom::themes::table::{Mapped, Resolved};
 use jodeldiplom::themes::Source;
@@ -144,11 +145,11 @@ fn the_themes_tab_opens_and_selects_a_theme() {
     // Its events are drawn, ▶ on each (the first's in view).
     let _ = gui.update(Message::Frame(Instant::now()));
     let first = themes_tab::events(shown(&gui))[0].key.clone();
-    let said = click(&mut gui, events::hear_id(0));
+    let said = click(&mut gui, table::id(Section::Events, Part::Hear, 0));
     assert!(
         matches!(
             &said[..],
-            [Message::Act(Action::Themes(ThemesAction::HearEvent(h)))] if *h == first
+            [Message::Act(Action::Themes(ThemesAction::Hear { key: h, .. }))] if *h == first
         ),
         "{said:?}"
     );
@@ -171,7 +172,7 @@ fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
     let mut gui = window_writing("themes-tab-event", &dir, state);
     let first = themes_tab::events(shown(&gui))[0].key.clone();
     let before = event(shown(&gui), &first);
-    click(&mut gui, events::jingle_id(0));
+    click(&mut gui, table::id(Section::Events, Part::Chip, 0));
     assert!(shown(&gui).themes_tab.picking.is_some(), "the list open");
     for c in "rung-x32".chars() {
         let _ = gui.update(Message::Act(Action::Type(c)));
@@ -184,7 +185,7 @@ fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
     });
     assert_eq!(event(shown(&gui), &first).from, Mapped::Own(Source::User));
     let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, events::reset_id(0));
+    click(&mut gui, table::id(Section::Events, Part::Reset, 0));
     frames_until(&mut gui, "the line taken away", |g| {
         event(shown(g), &first) == before
     });
@@ -230,15 +231,15 @@ fn a_swap_is_added_and_deleted_through_the_window() {
         !themes_tab::swaps(shown(g)).is_empty()
     });
     let _ = gui.update(Message::Frame(Instant::now()));
-    let said = click(&mut gui, swaps::hear_id(0));
+    let said = click(&mut gui, table::id(Section::Swaps, Part::Hear, 0));
     assert!(
         matches!(
             &said[..],
-            [Message::Act(Action::Themes(ThemesAction::HearSwap(h)))] if h == "Chime"
+            [Message::Act(Action::Themes(ThemesAction::Hear { key: h, .. }))] if h == "Chime"
         ),
         "{said:?}"
     );
-    click(&mut gui, swaps::reset_id(0));
+    click(&mut gui, table::id(Section::Swaps, Part::Reset, 0));
     frames_until(&mut gui, "the swap deleted", |g| {
         themes_tab::swaps(shown(g)).is_empty()
     });
@@ -252,8 +253,9 @@ fn a_mapping_is_refused_while_the_library_is_not_written() {
     let mut state = themes_tab();
     state.library_read_only = true;
     let swap = || {
-        Action::Themes(ThemesAction::SetSwap {
-            instrument: "Chime".into(),
+        Action::Themes(ThemesAction::Set {
+            section: Section::Swaps,
+            key: "Chime".into(),
             to: Some("Winter Chime".into()),
         })
     };

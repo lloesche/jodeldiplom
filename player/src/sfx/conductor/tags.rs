@@ -18,6 +18,10 @@ pub(crate) const RISER: Tag = Tag(3);
 /// The shimmer pad held at the high rungs, let go with the streak.
 pub(crate) const SHIMMER: Tag = Tag(4);
 
+/// The second note of two compared on the bench (a theme's swap heard),
+/// still to come: called off as the bench's slots are told again.
+pub(crate) const COMPARE: Tag = Tag(15);
+
 /// The Synth tab's keyboard held by the pointer.
 pub(crate) const POINTER: Tag = Tag(16);
 

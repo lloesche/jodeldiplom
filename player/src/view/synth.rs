@@ -25,13 +25,13 @@ use crate::library::Origin;
 /// The tab.
 pub struct SynthView {
     /// The instruments listed.
-    pub rows: Vec<SoundRow>,
+    pub rows: Vec<InstrumentRow>,
     /// How many instruments the library has.
     pub total: usize,
     /// The search: what is typed, and whether it is still typed.
     pub search: Option<(String, bool)>,
     /// The instrument selected (none while the one named is being written).
-    pub sound: Option<SoundHead>,
+    pub instrument: Option<InstrumentHead>,
     /// The name of the instrument being written, while it is.
     pub waiting: Option<String>,
     /// Its layers, a layered instrument's (none for a patch).
@@ -47,7 +47,7 @@ pub struct SynthView {
 }
 
 /// An instrument in the list.
-pub struct SoundRow {
+pub struct InstrumentRow {
     /// Its name.
     pub name: String,
     /// Its kind.
@@ -61,7 +61,7 @@ pub struct SoundRow {
 }
 
 /// The instrument selected, as the header says it.
-pub struct SoundHead {
+pub struct InstrumentHead {
     /// Its name.
     pub name: String,
     /// Its kind.
@@ -89,7 +89,7 @@ pub struct PromptView {
     /// What it asks.
     pub ask: Ask,
     /// The instrument it acts on.
-    pub sound: String,
+    pub instrument: String,
     /// The name as written so far.
     pub text: String,
     /// Why it cannot be done as written (none: it can).
@@ -183,7 +183,7 @@ impl SynthView {
                 .any(|(n, _)| unsaved(state, n))
         };
         let rows = synth_tab::listed(state)
-            .map(|e| SoundRow {
+            .map(|e| InstrumentRow {
                 name: e.name.clone(),
                 kind: e.kind,
                 origin: e.origin,
@@ -205,7 +205,7 @@ impl SynthView {
         };
         let prompt = tab.prompt.as_ref().map(|p| PromptView {
             ask: p.ask,
-            sound: p.sound.clone(),
+            instrument: p.instrument.clone(),
             text: p.text.clone(),
             problem: synth_tab::problem(state, p),
         });
@@ -214,7 +214,7 @@ impl SynthView {
             total: state.catalog.shelf.entries().len(),
             search: (tab.search.as_ref())
                 .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
-            sound: selected.map(|e| SoundHead {
+            instrument: selected.map(|e| InstrumentHead {
                 name: e.name.clone(),
                 kind: e.kind,
                 origin: e.origin,
@@ -346,7 +346,7 @@ impl fmt::Display for SynthView {
             };
             writeln!(f, "{mark} {}{said}", r.name)?;
         }
-        match (&self.sound, &self.waiting) {
+        match (&self.instrument, &self.waiting) {
             (Some(s), _) => {
                 let origin = origin_said(s.origin).unwrap_or("built in");
                 let unsaved = if s.unsaved { ", unsaved edits" } else { "" };
@@ -366,7 +366,7 @@ impl fmt::Display for SynthView {
                 f,
                 "prompt {} {}: {:?} ({problem})",
                 p.ask.title(),
-                p.sound,
+                p.instrument,
                 p.text
             )?;
         }

@@ -41,7 +41,7 @@ pub fn layer_id(place: usize) -> String {
 /// The middle of the tab: the layers (a layered instrument's), the patch.
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let Some(p) = &m.patch else {
-        let said = match (&m.waiting, &m.sound) {
+        let said = match (&m.waiting, &m.instrument) {
             (Some(name), _) => format!("{name} is being written to the library…"),
             (None, Some(s)) => format!("{} plays no patch", s.name),
             (None, None) => "No instrument: make one with New".to_owned(),

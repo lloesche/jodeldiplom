@@ -14,19 +14,16 @@ use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::instruments::Kind;
 use crate::library::Origin;
-use crate::view::synth::{origin_said, SoundRow, SynthView};
+use crate::view::synth::{origin_said, InstrumentRow, SynthView};
 
 /// The id of the scrollable the instruments are in.
-pub const SCROLLED: &str = "synth-sounds";
+pub const SCROLLED: &str = "synth-instruments";
 /// The id of the search's field.
 pub const SEARCH: &str = "synth-search";
 
-/// The ▶'s square on a row, in points.
-const HEAR: f32 = 22.0;
-
 /// The id of the instrument `name`'s row.
 pub fn id(name: &str) -> String {
-    format!("synth-sound-{name}")
+    format!("synth-instrument-{name}")
 }
 
 /// The id of the instrument `name`'s ▶.
@@ -38,7 +35,7 @@ pub fn hear_id(name: &str) -> String {
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let mut list = Column::<Element<'a, Message>>::new().spacing(2.0);
     for r in &m.rows {
-        list = list.push(sound_row(r));
+        list = list.push(instrument_row(r));
     }
     if m.rows.is_empty() {
         list = list.push(
@@ -118,7 +115,7 @@ fn search<'a>(m: &SynthView) -> Element<'a, Message> {
 }
 
 /// An instrument's row: its name, its marks, the dot of edits not saved.
-fn sound_row<'a>(r: &SoundRow) -> Element<'a, Message> {
+fn instrument_row<'a>(r: &InstrumentRow) -> Element<'a, Message> {
     let dot: Element<'a, Message> = if r.unsaved {
         widgets::badge(
             Space::new(),
@@ -158,21 +155,14 @@ fn sound_row<'a>(r: &SoundRow) -> Element<'a, Message> {
     container(row).id(id(&r.name)).boxed()
 }
 
-/// The row's ▶, small enough for the row: a press plays the instrument
-/// once, selected or not (the row's own press does not come with it).
-fn hear<'a>(r: &SoundRow) -> Element<'a, Message> {
-    let tone = if r.selected {
-        Tone::Accent
-    } else {
-        Tone::Faint
-    };
-    let mark = container(widgets::icon(Icon::Play).size(11.0).color(tone))
-        .center(HEAR)
-        .id(hear_id(&r.name));
-    mouse_area(mark)
-        .on_press(Message::Act(Action::Synth(SynthAction::Hear(
-            r.name.clone(),
-        ))))
-        .interaction(iced::mouse::Interaction::Pointer)
-        .boxed()
+/// The row's ▶, the Themes tab's own (a small icon button): a press plays
+/// the instrument once, selected or not (the row's own press does not
+/// come with it).
+fn hear<'a>(r: &InstrumentRow) -> Element<'a, Message> {
+    let play = SynthAction::Hear(r.name.clone());
+    widgets::button::icon(Icon::Play)
+        .small()
+        .id(hear_id(&r.name))
+        .on_press(Message::Act(Action::Synth(play)))
+        .into()
 }

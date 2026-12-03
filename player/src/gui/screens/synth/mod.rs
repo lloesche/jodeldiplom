@@ -3,7 +3,7 @@
 //! under the tabs: a panel, on it the header (the instrument's name and marks,
 //! and its actions: [`header`]; the prompt in their place while a name is
 //! written or a removal confirmed), the instrument library down the left
-//! ([`sounds`]: the search over the list, a click loads an instrument), the
+//! ([`instruments`]: the search over the list, a click loads an instrument), the
 //! instrument's patch in the middle ([`patch`]: a layered instrument's layers,
 //! the shown one's engine, its envelope's curve and sliders, its parameters),
 //! and the keyboard across the foot (two octaves from C4, the keys held
@@ -12,12 +12,12 @@
 //! ([`Grab::Piano`]): the key under it instruments while it is held.
 
 mod header;
+mod instruments;
 mod patch;
-mod sounds;
 
 pub use header::{action_id, PROMPT_CANCEL, PROMPT_OK};
+pub use instruments::{hear_id, id as instrument_id, SEARCH};
 pub use patch::{engine_id, knob_id, layer_id};
-pub use sounds::{hear_id, id as sound_id, SEARCH};
 
 use iced::widget::{column, container, opaque, row, stack, text};
 use iced::{Alignment, Element, Fill, Size, Widget as _};
@@ -32,7 +32,7 @@ use crate::gui::window::Message;
 use crate::view::synth::{Keyboard, SynthView};
 
 /// The instruments' column, in points.
-const SOUNDS_WIDTH: f32 = 280.0;
+const INSTRUMENTS_WIDTH: f32 = 280.0;
 /// The keyboard's row.
 const KEYBOARD: f32 = 104.0;
 /// The id of the keyboard's area (the tests press it).
@@ -42,7 +42,7 @@ pub const PIANO: &str = "synth-piano";
 /// list.
 pub fn reveal(state: &State) -> Reveal {
     let name = synth_tab::selected(state).map_or("", |e| e.name.as_str());
-    Reveal::new(sounds::SCROLLED, sounds::id(name))
+    Reveal::new(instruments::SCROLLED, instruments::id(name))
 }
 
 /// The tab in a pane of `size`: its panel, and on it the header, the
@@ -52,7 +52,9 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
     let body = column![
         header::view(&m),
         row![
-            container(sounds::view(&m)).width(SOUNDS_WIDTH).height(Fill),
+            container(instruments::view(&m))
+                .width(INSTRUMENTS_WIDTH)
+                .height(Fill),
             container(patch::view(&m)).width(Fill).height(Fill),
         ]
         .spacing(space::L)
@@ -99,7 +101,7 @@ fn keyboard<'a>(k: &Keyboard) -> Element<'a, Message> {
             .color(look::faint_ink()),
     ]
     .spacing(space::XS)
-    .width(SOUNDS_WIDTH - space::L)
+    .width(INSTRUMENTS_WIDTH - space::L)
     .clip(true);
     row![said, keys]
         .spacing(space::L)

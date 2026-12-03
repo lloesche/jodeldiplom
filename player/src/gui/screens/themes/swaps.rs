@@ -1,17 +1,18 @@
 //! The Themes tab's swaps: every swap in effect in the theme a row on a
-//! scrolled panel, each the instrument swapped (a layered one marked),
-//! what it is swapped for on a chip of the muted clay that opens the list
-//! of its kind, ▶ to hear the instrument and then what it is swapped for,
-//! where the swap comes from, and the user's own line set back (or, with
-//! none beneath it, deleted); last the row that adds a swap.
+//! scrolled panel ([`table`]), each the instrument swapped (a layered one
+//! marked), what it is swapped for on its chip (the list of its kind), ▶
+//! to hear the instrument and then what it is swapped for, the user's own
+//! line set back (or, with none beneath it, deleted), where the swap
+//! comes from; last the row that adds a swap.
 
-use iced::widget::{container, mouse_area, row, scrollable, text, Column, Space};
+use iced::widget::{container, mouse_area, row, text, Column};
 use iced::{Alignment, Element, Fill, Padding, Widget as _};
 
-use super::{act, from, heading, lead};
-use crate::core::themes_tab::{Pick, SwapRow, ThemesAction};
+use super::act;
+use super::table::{self, TableRow};
+use crate::core::themes_tab::{Pick, Section, SwapRow, ThemesAction};
 use crate::gui::look::{self, size, space, Tone};
-use crate::gui::widgets::{self, choices, Icon};
+use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::view::themes::{SwapView, ThemesView};
 
@@ -22,37 +23,13 @@ pub const ADD: &str = "swap-add";
 /// The id of its button.
 pub const ADD_BUTTON: &str = "swap-add-button";
 
-/// A swap's row, in points: a small button's height and a little.
-const ROW: f32 = 46.0;
-/// The instrument's column.
-const NAME: f32 = 150.0;
-/// The chip's column.
-const TO: f32 = 230.0;
-
-/// The id of swap `k`'s row.
-pub fn row_id(k: usize) -> String {
-    format!("swap-{k}")
-}
-
-/// The id of swap `k`'s chip (it opens the list).
-pub fn to_id(k: usize) -> String {
-    format!("swap-to-{k}")
-}
-
-/// The id of swap `k`'s ▶.
-pub fn hear_id(k: usize) -> String {
-    format!("swap-hear-{k}")
-}
-
-/// The id of swap `k`'s set-back.
-pub fn reset_id(k: usize) -> String {
-    format!("swap-reset-{k}")
-}
-
 /// The swaps and the row that adds one, in a scrolled panel.
 pub fn view<'a>(m: &ThemesView) -> Element<'a, Message> {
     let mut list = Column::<Element<'a, Message>>::new().spacing(2.0);
-    list = list.push(heading("INSTRUMENTS THIS THEME SWAPS".to_owned(), true));
+    list = list.push(table::heading(
+        "INSTRUMENTS THIS THEME SWAPS".to_owned(),
+        true,
+    ));
     for r in &m.swaps {
         list = list.push(swap_row(r));
     }
@@ -68,83 +45,54 @@ pub fn view<'a>(m: &ThemesView) -> Element<'a, Message> {
         );
     }
     list = list.push(add_row(m.add_selected));
-    widgets::panel(
-        scrollable(list.padding(Padding::from([space::XS, 0.0])))
-            .id(ROWS)
-            .height(Fill),
-    )
-    .padding(widgets::panel::ROWS_INSET)
-    .width(Fill)
-    .height(Fill)
-    .boxed()
+    table::panel(list, ROWS)
 }
 
-/// A swap's row: the selected one's bead, the instrument (layered
-/// marked), what it is swapped for on its chip, ▶, where it comes from,
-/// its set-back.
+/// A swap's row: the instrument (layered marked), the arrow, what it is
+/// swapped for, ▶, its set-back, where it comes from.
 fn swap_row<'a>(r: &SwapView) -> Element<'a, Message> {
-    let k = r.k;
-    let [bead, name] = lead(r.selected, r.instrument.clone(), Fill);
-    let mut name = row![name].spacing(space::XS).align_y(Alignment::Center);
+    let section = Section::Swaps;
+    let mut name = row![table::name(r.selected, r.instrument.clone(), Fill)]
+        .spacing(space::XS)
+        .align_y(Alignment::Center);
     if r.layered {
         name = name.push(widgets::tag("layered", Tone::Faint));
     }
-    let name = container(name).width(NAME);
-    let arrow = text("→").size(size::BODY).color(look::faint_ink());
-    let chip = mouse_area(choices::opener::<Message>(
-        r.to.clone(),
-        text::Ellipsis::End,
-    ))
-    .on_press(act(ThemesAction::Pick(Pick::To(r.instrument.clone()))))
-    .interaction(iced::mouse::Interaction::Pointer);
-    let chip = container(container(chip).id(to_id(k))).width(TO);
-    let hear = widgets::button::icon(Icon::Play)
-        .small()
-        .id(hear_id(k))
-        .on_press(act(ThemesAction::HearSwap(r.instrument.clone())));
-    let mut line = row![
-        bead,
-        name,
-        arrow,
-        chip,
-        Element::from(hear),
-        from(&r.from, r.broken.as_deref())
-    ]
-    .spacing(space::S)
-    .align_y(Alignment::Center);
-    if let Some(reset) = r.reset {
-        line = line.push(Element::from(
-            widgets::ghost(reset)
-                .small()
-                .id(reset_id(k))
-                .on_press(act(ThemesAction::SetSwap {
-                    instrument: r.instrument.clone(),
-                    to: None,
-                })),
-        ));
-    }
-    container(line.padding(Padding::from([0.0, space::M])))
-        .id(row_id(k))
-        .height(ROW)
-        .center_y(ROW)
-        .width(Fill)
-        .boxed()
+    let key = r.instrument.clone();
+    table::view(TableRow {
+        table: section,
+        k: r.k,
+        selected: r.selected,
+        name: name.boxed(),
+        arrow: true,
+        value: r.to.clone(),
+        pick: act(ThemesAction::Pick(Pick::To(key.clone()))),
+        hear: Some(act(ThemesAction::Hear {
+            section,
+            key: key.clone(),
+        })),
+        reset: r.reset.map(|title| {
+            let back = ThemesAction::Set {
+                section,
+                key: key.clone(),
+                to: None,
+            };
+            (title, act(back))
+        }),
+        from: r.from.clone(),
+        broken: r.broken.clone(),
+    })
 }
 
 /// The row that adds a swap: its button opens the list of the instruments
 /// the game plays that the theme does not swap.
 fn add_row<'a>(selected: bool) -> Element<'a, Message> {
-    let bead: Element<'a, Message> = if selected {
-        widgets::led(8.0, look::accent(), 1.0)
-    } else {
-        Space::new().width(8.0).boxed()
-    };
     let add = widgets::secondary("Add a swap…")
         .small()
         .id(ADD_BUTTON)
         .on_press(act(ThemesAction::Pick(Pick::From)));
     let line = row![
-        bead,
+        table::bead(selected),
         Element::from(add),
         text("an instrument the game plays, swapped for another of its kind")
             .size(size::CAPTION)
@@ -159,8 +107,8 @@ fn add_row<'a>(selected: bool) -> Element<'a, Message> {
         .on_press(act(ThemesAction::Swap(SwapRow::Add)));
     container(line)
         .id(ADD)
-        .height(ROW)
-        .center_y(ROW)
+        .height(table::ROW)
+        .center_y(table::ROW)
         .width(Fill)
         .boxed()
 }

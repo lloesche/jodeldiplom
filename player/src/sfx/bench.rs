@@ -457,7 +457,10 @@ impl Bench {
 
     /// `note` tapped on `first` from `at`, then on `then` [`BETWEEN`]
     /// seconds later: two heard one after the other to tell them apart (an
-    /// instrument and what a theme swaps it for).
+    /// instrument and what a theme swaps it for). The second waits tagged
+    /// [`tags::COMPARE`], so the slots told again for anything struck
+    /// before it sounds call it off ([`Bench::call_off_compare`]) rather
+    /// than have it sound on another's patch.
     pub fn compare(
         &mut self,
         out: &mut impl Commands,
@@ -465,9 +468,18 @@ impl Bench {
         (first, then): (&[PatchId], &[PatchId]),
         note: f32,
     ) {
-        let later = (BETWEEN * f64::from(self.rate())) as u64;
+        let rate = f64::from(self.rate());
+        let (later, hold) = ((BETWEEN * rate) as u64, (STRIKE * rate) as u64);
         self.tap(out, at, (first, note));
-        self.tap(out, at + later, (then, note));
+        self.strike(out, (at + later, tags::COMPARE), (then, note), hold);
+    }
+
+    /// A compare's second note still to come called off (one sounding
+    /// sounds on): what is told the slots before a strike asks first.
+    pub fn call_off_compare(&mut self, out: &mut impl Commands) {
+        out.send(Command::Cancel {
+            tag: Some(tags::COMPARE),
+        });
     }
 
     /// `note` on each of `patches` from `at` with `tag`, held `hold`
@@ -781,6 +793,46 @@ mod tests {
         let mut out = vec![0.0f32; frames(BETWEEN)];
         synth.render_to(&mut out);
         assert_eq!(sounding(&synth), [two]);
+        assert_eq!(synth.dropped(), 0);
+    }
+
+    /// Two compares in a row: the second, its slots told again before the
+    /// first's second note has sounded, calls that note off first, so the
+    /// slot it was meant for never plays it on the patch told for the next;
+    /// the next's second note sounds alone (its own pitch).
+    #[test]
+    fn a_compare_s_second_note_is_called_off_by_the_next() {
+        use crate::theme::{CLASSIC, HALLOWEEN};
+        const RATE: u32 = 48_000;
+        let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
+        let choir =
+            crate::themes::swaps::built_in_theme_patch(&HALLOWEEN, Atom::Bell.name()).unwrap();
+        let (one, two) = (conductor::audition(0), conductor::audition(1));
+        assert!(synth.set_patch(one, choir) && synth.set_patch(two, choir));
+        let mut bench = Bench::new(RATE);
+        bench.compare(&mut synth, 0, (&[one], &[two]), 67.0);
+        let frames = |s: f64| 2 * (s * f64::from(RATE)) as usize;
+        let mut out = vec![0.0f32; frames(0.2)];
+        synth.render_to(&mut out);
+        // The next compare, as the bench's player asks it: called off,
+        // the slots told again, struck.
+        bench.call_off_compare(&mut synth);
+        assert!(synth.set_patch(two, choir));
+        let at = synth.frame();
+        bench.compare(&mut synth, at, (&[one], &[two]), 60.0);
+        let on_two = |synth: &jodel_synth::Synth| {
+            (synth.voices())
+                .filter(|v| v.held && v.patch == two)
+                .map(|v| v.note)
+                .collect::<Vec<f32>>()
+        };
+        // Past where the first's second note was due, before the next's.
+        let mut out = vec![0.0f32; frames(BETWEEN - 0.1)];
+        synth.render_to(&mut out);
+        assert_eq!(on_two(&synth), Vec::<f32>::new(), "called off");
+        let mut out = vec![0.0f32; frames(0.2)];
+        synth.render_to(&mut out);
+        assert_eq!(on_two(&synth), [60.0], "the next's, alone");
         assert_eq!(synth.dropped(), 0);
     }
 }

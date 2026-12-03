@@ -114,14 +114,17 @@ fn an_event_s_jingle_is_chosen_searched_and_set_back() {
     // Nothing of the user's to set back, the jingle it plays already:
     // nothing asked.
     assert!(op(&mut state, Op::ThemesReset).is_empty());
-    let same = ThemesAction::SetEvent {
-        event: "zap".into(),
-        jingle: Some("zap".into()),
+    let same = ThemesAction::Set {
+        section: Section::Events,
+        key: "zap".into(),
+        to: Some("zap".into()),
     };
     assert!(themes(&mut state, same).is_empty());
     // Classic's points inherit Plain's line: chosen as they are, pinned.
     themes(&mut state, ThemesAction::Theme("classic".into()));
-    let points = event_named(&state, "points-good").unwrap().clone();
+    let points = line(&state, Section::Events, "points-good")
+        .unwrap()
+        .clone();
     assert_eq!(
         points.from,
         Mapped::Base {
@@ -129,9 +132,10 @@ fn an_event_s_jingle_is_chosen_searched_and_set_back() {
             source: Source::BuiltIn
         }
     );
-    let pin = ThemesAction::SetEvent {
-        event: "points-good".into(),
-        jingle: Some(points.value.clone()),
+    let pin = ThemesAction::Set {
+        section: Section::Events,
+        key: "points-good".into(),
+        to: Some(points.value.clone()),
     };
     assert_eq!(jobs(&themes(&mut state, pin)).len(), 1);
 }
@@ -202,8 +206,9 @@ fn a_swap_is_added_heard_and_deleted() {
     let built = swap(&state, "Chime").unwrap();
     assert_eq!(built.from, Mapped::Own(Source::BuiltIn));
     assert_eq!(ThemesView::of(&state).swaps[0].reset, None);
-    let bell = ThemesAction::SetSwap {
-        instrument: "Chime".into(),
+    let bell = ThemesAction::Set {
+        section: Section::Swaps,
+        key: "Chime".into(),
         to: Some("Bell".into()),
     };
     let fx = themes(&mut state, bell);
@@ -216,8 +221,9 @@ fn a_swap_is_added_heard_and_deleted() {
     assert_eq!(row.reset, Some("Set back"));
     let fx = themes(
         &mut state,
-        ThemesAction::SetSwap {
-            instrument: "Chime".into(),
+        ThemesAction::Set {
+            section: Section::Swaps,
+            key: "Chime".into(),
             to: None,
         },
     );
@@ -231,7 +237,13 @@ fn a_swap_is_added_heard_and_deleted() {
 #[test]
 fn an_event_is_heard_as_the_theme_plays_its_jingle() {
     let mut state = tab();
-    let fx = themes(&mut state, ThemesAction::HearEvent("points-good".into()));
+    let fx = themes(
+        &mut state,
+        ThemesAction::Hear {
+            section: Section::Events,
+            key: "points-good".into(),
+        },
+    );
     assert_eq!(
         fx,
         [Effect::Hear(Hear {
@@ -250,7 +262,13 @@ fn an_event_is_heard_as_the_theme_plays_its_jingle() {
         .key
         .clone();
     state.message = None;
-    let fx = themes(&mut state, ThemesAction::HearEvent(silent.clone()));
+    let fx = themes(
+        &mut state,
+        ThemesAction::Hear {
+            section: Section::Events,
+            key: silent.clone(),
+        },
+    );
     assert!(fx.is_empty(), "{fx:?}");
     let said = &state.message.as_ref().unwrap().text;
     assert!(said.contains("silent"), "{said}");
@@ -273,8 +291,9 @@ fn nothing_is_written_while_the_library_is_not() {
     assert!(said.starts_with("Not mapped"), "{said}");
     let fx = themes(
         &mut state,
-        ThemesAction::SetSwap {
-            instrument: "Chime".into(),
+        ThemesAction::Set {
+            section: Section::Swaps,
+            key: "Chime".into(),
             to: Some("Winter Chime".into()),
         },
     );
@@ -283,9 +302,10 @@ fn nothing_is_written_while_the_library_is_not() {
     assert!(said.starts_with("Not swapped"), "{said}");
     let fx = themes(
         &mut state,
-        ThemesAction::SetEvent {
-            event: "zap".into(),
-            jingle: Some("rung-x32".into()),
+        ThemesAction::Set {
+            section: Section::Events,
+            key: "zap".into(),
+            to: Some("rung-x32".into()),
         },
     );
     assert!(jobs(&fx).is_empty(), "{fx:?}");
