@@ -389,7 +389,7 @@ impl Stage {
         rim: Option<((f32, f32), (f32, f32))>,
     ) {
         let clock = crate::core::lag::sung_clock(heard, song.late);
-        let since = song.singing.moments_since(&mut self.run.cursor);
+        let since = song.singing.happenings_since(&mut self.run.cursor);
         let step = self.run.streak.step(song.singing, song.game, &since, clock);
         if let Some((c, half)) = rim {
             let seed = |k: u32| (clock * 1000.0) as u32 + 7919 * k;

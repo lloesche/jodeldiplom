@@ -22,15 +22,13 @@
 
 use std::io;
 use std::path::Path;
-use std::sync::LazyLock;
 
 use jodel_synth::Patch;
 
 use super::table::{self, Maps, Resolved};
 use super::Themes;
 use crate::instruments::{Instruments, Kind, Shelf};
-use crate::sfx::conductor::Atom;
-use crate::theme::{Theme, THEMES};
+use crate::theme::Theme;
 
 /// A theme's file of swaps.
 pub const FILE: &str = "swaps.toml";
@@ -90,37 +88,9 @@ pub fn rename(user: &Path, from: &str, to: &str) -> Result<(), Vec<String>> {
     table::rename_value(user, FILE, from, to)
 }
 
-/// Each game theme's (by its place) patch for each atom as built: the
-/// first patch the atom strikes there ([`struck`]).
-static BUILT_IN: LazyLock<Vec<Vec<Patch>>> = LazyLock::new(|| {
-    let (themes, instruments) = (Themes::built_in(), Instruments::built_in());
-    let shelf = Shelf::of(&instruments);
-    (THEMES.iter())
-        .map(|theme| {
-            let maps = maps(&themes, theme.name);
-            (Atom::ALL.iter())
-                .map(|atom| {
-                    let name = (struck(&maps, &shelf, atom.name()).into_iter().next())
-                        .unwrap_or_else(|| atom.name().to_owned());
-                    instruments
-                        .patch(&name)
-                        .unwrap_or_else(|| panic!("the player has a built-in patch {name}"))
-                })
-                .collect()
-        })
-        .collect()
-});
-
-/// `theme`'s built-in patch for `atom`: the instrument it plays it on,
-/// swaps and all.
-pub fn built_in(theme: &Theme, atom: Atom) -> Patch {
-    BUILT_IN[theme.place()][atom as usize]
-}
-
 /// The built-in `theme`'s patch for the instrument `name`: the first patch
 /// it strikes there, as built.
-#[cfg(test)]
-pub(crate) fn built_in_patch(theme: &Theme, name: &str) -> Option<Patch> {
+pub fn built_in_patch(theme: &Theme, name: &str) -> Option<Patch> {
     let instruments = Instruments::built_in();
     let m = maps(&Themes::built_in(), theme.name);
     let first = struck(&m, &Shelf::of(&instruments), name)

@@ -51,6 +51,7 @@ pub mod config;
 pub mod core;
 pub mod desk_wiring;
 pub mod diag;
+pub mod events;
 pub mod gui;
 pub mod icon;
 pub mod instruments;

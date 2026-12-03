@@ -165,10 +165,11 @@ fn what_a_file_may_not_say_is_refused() {
 }
 
 /// A track's key is its kind, name and instrument's (and its place among
-/// tracks alike in those), the jingle's its variations' name's: a track
+/// tracks alike in those), the jingle's its seed's (none: its name's): a track
 /// added before others, or the jingle's tracks reordered, changes no
 /// other's key; an edit keeps a key a track; a jingle named apart that
-/// names another's variations is keyed as that one.
+/// has another's name for its seed is keyed as that one, and so is one
+/// named anew from it ([`Jingle::named`]), which keeps a seed it had.
 #[test]
 fn a_track_s_key_stays_with_it() {
     let track = |name: &str, instrument: &str| {
@@ -187,8 +188,12 @@ fn a_track_s_key_stays_with_it() {
     assert_eq!(first.key(), read(&[]).key());
     let n = Jingle::read("n", "lands = \"now\"\n").unwrap();
     assert_ne!(first.key(), n.key());
-    let like_m = Jingle::read("n", "variations = \"m\"\nlands = \"now\"\n").unwrap();
+    let like_m = Jingle::read("n", "seed = \"m\"\nlands = \"now\"\n").unwrap();
     assert_eq!(like_m.key(), first.key());
+    let copy = first.named("copy");
+    assert_eq!((copy.name.as_str(), copy.key()), ("copy", first.key()));
+    assert_eq!(copy.named("again").seed.as_deref(), Some("m"));
+    assert_eq!(first.named("m").seed, None, "its own name: no seed");
     // An editor's track added in front: every track keyed, the others as
     // they were.
     let mut edited = first.clone();

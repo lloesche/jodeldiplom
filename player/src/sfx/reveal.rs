@@ -19,7 +19,7 @@
 //! date right of the middle, the signature left of it.
 
 use super::conductor::{Diploma, Entry, Sheet};
-use super::moments::STALE;
+use super::happenings::STALE;
 use crate::core::karaoke::result::{Beat, Shown, Side, Verdict};
 use crate::core::shine::Tier;
 

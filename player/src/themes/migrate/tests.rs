@@ -4,11 +4,11 @@ use jodel_synth::Patch;
 
 use super::*;
 use crate::core::book::JingleBook;
+use crate::events::EventId;
 use crate::instruments::{Instruments, Shelf};
 use crate::jingle::{Jingle, Jingles, Track};
 use crate::library::{Item, Origin};
-use crate::sfx::conductor::events::EventId;
-use crate::sfx::conductor::{Slots, Stage};
+use crate::sfx::conductor::{Made, Stage};
 use crate::theme::{Theme, CLASSIC, FALL, HALLOWEEN};
 use crate::themes::catalog::Catalog;
 use crate::themes::table::Mapped;
@@ -365,23 +365,24 @@ fn layout_6(dir: &jodel_testkit::TempDir) -> Data {
 fn jingle_of(data: &Data, theme: &str, event: EventId) -> Option<Jingle> {
     let themes = Themes::over(data.themes());
     let jingles = Jingles::over(data.jingles());
-    let catalog = Catalog::read(&themes, &Instruments::over(data.instruments()), &jingles);
+    let instruments = Instruments::over(data.instruments());
     let set = Arc::new(JingleBook::default().reloaded(&jingles).set_of(None));
-    let entry = catalog.theme(theme).unwrap();
-    let stage = Stage::build(
-        set,
-        (entry, &catalog),
-        &[],
-        (&mut Slots::default(), &|_| false),
-    );
+    let catalog = Catalog::read(&themes, &instruments, (&jingles, &set));
+    let patch = |n: &str| instruments.patch(n).is_some();
+    let made = Made {
+        theme: catalog.theme(theme).unwrap(),
+        catalog: &catalog,
+        patch: &patch,
+    };
+    let (stage, _) = Stage::alone(set, made);
     Some(stage.jingles().at(stage.jingle(event)?).clone())
 }
 
 /// Layout 6 taken over: the sounds are instruments, Winter's mappings its
 /// swaps (Fall's, from the older player's plan, too); Plain's zap edited
 /// in place, its lost split by tier (the tiers alike one jingle, the
-/// events mapped where the split is not the built-in one's, the variations
-/// the moment's); Winter's phrase's call a jingle of its own, played by a
+/// events mapped where the split is not the built-in one's, the seed the
+/// moment's); Winter's phrase's call a jingle of its own, played by a
 /// copy of the top phrase's; the user's theme's own moment a jingle; what
 /// does not read kept apart; nothing of the old layout left.
 fn check_layout(data: &Data) {
@@ -410,7 +411,7 @@ fn check_layout(data: &Data) {
     let lost = |t: usize| jingle_of(data, "winter", EventId::lost(crate::tiers::Tier::ALL[t]));
     let good = lost(0).unwrap();
     assert_eq!(good.name, "lost-x2");
-    assert_eq!(good.variations.as_deref(), Some("lost"));
+    assert_eq!(good.seed.as_deref(), Some("lost"));
     assert!(matches!(&good.tracks()[0], Track::Notes(n) if n.transposes && n.instrument == "Pip"));
     let great = lost(1).unwrap();
     assert_eq!(great.name, "lost-x4");
@@ -491,4 +492,54 @@ fn an_interrupted_layout_migration_ends_the_same() {
         check_layout(&data);
         assert_eq!(files(&dir), want, "{done} of {} steps done", steps.len());
     }
+}
+
+/// Plain's moments as the player before had them built in (layout 6),
+/// kept unchanged as the user's edits, are taken into exactly the built-in
+/// jingles: every jingle written is the built-in one of its name, its
+/// tracks and seed alike (so the game sounds as it did), and Plain's events
+/// need no line of the user's.
+#[test]
+fn plain_s_unchanged_moments_are_the_built_in_jingles() {
+    let dir = jodel_testkit::TempDir::new("migrate-plain-moments");
+    let data = Data(dir.join("data"));
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/moments-v6");
+    let mut moments = 0;
+    for entry in std::fs::read_dir(&fixtures).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let name = path.file_name().unwrap();
+        put(&data.themes().join(PLAIN).join("moments").join(name), &text);
+        moments += 1;
+    }
+    assert!(moments > 10, "main's moments: {moments}");
+    assert!(run(&data));
+    let jingles = Jingles::over(data.jingles());
+    let mine: Vec<String> = (jingles.list().into_iter())
+        .filter(|e| e.origin != Origin::BuiltIn)
+        .map(|e| e.name)
+        .collect();
+    assert!(!mine.is_empty());
+    let built = Jingles::built_in();
+    for name in &mine {
+        let (want, got) = (built.get(name), jingles.get(name));
+        let (want, got) = (
+            want.unwrap_or_else(|| panic!("{name}: no built-in")),
+            got.unwrap(),
+        );
+        assert_eq!(got.tracks(), want.tracks(), "{name}'s tracks");
+        assert_eq!(
+            (got.seed.as_deref(), got.lands, got.length, got.tail),
+            (want.seed.as_deref(), want.lands, want.length, want.tail),
+            "{name}"
+        );
+    }
+    let events = data.themes().join(PLAIN).join(crate::themes::events::FILE);
+    let lines = std::fs::read_to_string(&events).unwrap_or_default();
+    assert!(
+        lines
+            .lines()
+            .all(|l| l.trim().is_empty() || l.starts_with('#')),
+        "no line of the user's: {lines}"
+    );
 }

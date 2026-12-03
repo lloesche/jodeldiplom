@@ -24,7 +24,7 @@
 //! a file each, `docs/moments.md`): its tracks, an instrument's part each,
 //! its notes on the song's grid and in its key. A game event the conductor
 //! is told ([`Event`]) fires the fine-grained events it is
-//! ([`events::EventId`]: a word fires its pop at the rung reached, the
+//! ([`EventId`]: a word fires its pop at the rung reached, the
 //! rung it reaches or the riser into the next and the glitter after it,
 //! the shimmer), each the jingle the theme maps it to ([`stage::Stage`]),
 //! passed a transpose (the ladder's step, the count) and how big it is.
@@ -75,7 +75,6 @@
 pub mod calibration;
 pub mod call;
 mod clock;
-pub mod events;
 mod key;
 mod ladder;
 mod palette;
@@ -95,13 +94,13 @@ use jodel_synth::dynamics::CompressorSettings;
 use jodel_synth::hall::HallSettings;
 use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 
+pub use crate::events::EventId;
 pub use clock::Clock;
-pub use events::EventId;
 pub use palette::Atom;
 pub use playing::{Filter, TrackMask};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::Score;
-pub use stage::{audition, Slots, Stage, AUDITION};
+pub use stage::{audition, Made, Slots, Stage, Stages, AUDITION};
 
 use crate::core::singing::rung;
 use std::sync::Arc;
@@ -265,8 +264,8 @@ impl Conductor {
     /// If the synth takes no such rate (32 to 192 kHz).
     pub fn new(rate: u32, theme: &Theme) -> (Conductor, Synth) {
         let (_, slots) = Stage::built_in(theme);
-        let book = crate::core::book::InstrumentBook::default();
-        let synth = Conductor::synth(rate, stage::bank(&slots, |n| book.patch(n), idle()));
+        let patch = crate::instruments::built_in_patch;
+        let synth = Conductor::synth(rate, stage::bank(&slots, patch, idle()));
         (Conductor::planner(rate, theme), synth)
     }
 
@@ -624,10 +623,10 @@ impl Conductor {
     }
 }
 
-/// The patch a slot holds until it is told one: any patch (the Pop's), so
-/// the synth is never without one.
+/// The patch a slot holds until it is told one: any patch (the built-in
+/// Pop's), so the synth is never without one.
 pub fn idle() -> jodel_synth::Patch {
-    crate::themes::swaps::built_in(&crate::theme::CLASSIC, Atom::Pop)
+    crate::instruments::built_in_patch(Atom::Pop.name()).expect("a built-in Pop")
 }
 
 /// A synth's tempo as it was told last, kept by whoever plays on it (the

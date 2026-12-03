@@ -160,7 +160,9 @@ impl Collection<Instrument> {
     /// The patches the instrument `name` strikes, each by its instrument's
     /// name, as they stand: a patch's itself, a layered one's each layer's
     /// (a layer that is no patch there is passed over, and noted); none if
-    /// it strikes none.
+    /// it strikes none. (The game strikes them through a theme's swaps:
+    /// [`crate::themes::swaps::struck`].)
+    #[cfg(test)]
     pub fn patches(&self, name: &str) -> Option<Vec<(String, Patch)>> {
         let found: Vec<(String, Patch)> = match self.get(name)? {
             Instrument::Patch(p) => vec![(name.to_owned(), p)],
@@ -178,6 +180,13 @@ impl Collection<Instrument> {
         };
         (!found.is_empty()).then_some(found)
     }
+}
+
+/// The built-in instrument `name`'s patch, as built, if it is one.
+pub fn built_in_patch(name: &str) -> Option<Patch> {
+    static BUILT_IN: std::sync::LazyLock<Instruments> =
+        std::sync::LazyLock::new(Instruments::built_in);
+    BUILT_IN.patch(name)
 }
 
 /// `patch` as a user's file has it, in [`cache::PATCH`]'s version.

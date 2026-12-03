@@ -1,5 +1,5 @@
-//! The game's moments as the sounds take them: read from the singing's one
-//! stream of them ([`Singing::moments_since`], through a [`Cursor`]), each
+//! The game's happenings as the sounds take them: read from the singing's one
+//! stream of them ([`Singing::happenings_since`], through a [`Cursor`]), each
 //! made the conductor's event it goes with ([`Cued`], [`Event`]) at the
 //! singing's time it happens (or at once, for one happening now: the
 //! streak lost, a phrase's tier). A bubble bursting is a word's pop up the
@@ -45,49 +45,49 @@ pub struct Frame {
     pub sought: bool,
 }
 
-/// How long after its time a moment still sounds (seen late: the first
+/// How long after its time a happening still sounds (seen late: the first
 /// frame after a pause or a stall); older ones pass silently.
 pub const STALE: f64 = 0.25;
 /// How far apart bubbles bursting together pop: a ripple up the line.
 pub const RIPPLE: f64 = 0.035;
 /// The most bubbles bursting together that pop.
 pub const RIPPLE_MOST: usize = 6;
-/// A moment this little ahead of the singing's time sounds at once (the
+/// A happening this little ahead of the singing's time sounds at once (the
 /// desk is ahead of what is heard by more than that).
 const NOW: f64 = 0.02;
 
-/// The game's moments read frame by frame.
+/// The game's happenings read frame by frame.
 #[derive(Debug, Default)]
-pub struct Moments {
+pub struct Happenings {
     /// The song read, and where in its stream.
     song: Option<PathBuf>,
     cursor: Cursor,
 }
 
-/// The pan of a moment `across` its line (0 its start, 1 its end).
+/// The pan of a happening `across` its line (0 its start, 1 its end).
 fn pan(across: f32) -> f32 {
     (across.clamp(0.0, 1.0) - 0.5) * 0.8
 }
 
-impl Moments {
+impl Happenings {
     /// Forgets the song (the game off, karaoke left): the next frame reads
     /// it from then on.
     pub fn reset(&mut self) {
-        *self = Moments::default();
+        *self = Happenings::default();
     }
 
     /// The frame of `singing`'s game at `clock` (the singing's time).
     pub fn frame(&mut self, singing: &Singing, clock: f64) -> Frame {
         let song = singing.song().map(PathBuf::from);
         if song != self.song {
-            *self = Moments {
+            *self = Happenings {
                 song,
-                ..Moments::default()
+                ..Happenings::default()
             };
         }
-        let since = singing.moments_since(&mut self.cursor);
+        let since = singing.happenings_since(&mut self.cursor);
         let mut cues = Vec::new();
-        for m in since.moments {
+        for m in since.happenings {
             cue(m, clock, &mut cues);
         }
         Frame {
@@ -169,10 +169,10 @@ mod tests {
         ]
     }
 
-    fn cues(moments: &[Happening], clock: f64) -> Vec<Cued> {
+    fn cues(happenings: &[Happening], clock: f64) -> Vec<Cued> {
         let mut out = Vec::new();
-        for moment in moments {
-            cue(moment, clock, &mut out);
+        for happening in happenings {
+            cue(happening, clock, &mut out);
         }
         out
     }
@@ -240,7 +240,7 @@ mod tests {
     fn a_rescue_across_a_rung_never_takes_the_ladder_back() {
         let mut s = crate::core::singing::tests::fourteen(&[4]);
         s.finish();
-        let c = cues(s.moments(), 0.0);
+        let c = cues(s.happenings(), 0.0);
         let runs = streaks(&c);
         assert!(
             c.iter().any(|c| matches!(c.event, Event::Zap { .. })),
@@ -270,13 +270,13 @@ mod tests {
     #[test]
     fn a_word_held_full_pops_as_it_ends_and_bigger() {
         let mut s = crate::core::singing::tests::a_long_word();
-        let mut moments = Moments::default();
+        let mut happenings = Happenings::default();
         let mut words = Vec::new();
         for i in 0..500 {
             let t = f64::from(i) / 100.0;
             let c = s.word_at(t).map(|(_, c)| c as f32);
             s.hear(t, c);
-            for cue in moments.frame(&s, t).cues {
+            for cue in happenings.frame(&s, t).cues {
                 if let Event::Word { streak, size, .. } = cue.event {
                     words.push((t, cue.at, streak, size));
                 }
@@ -340,8 +340,8 @@ mod tests {
     #[test]
     fn the_last_phrase_of_a_song_sounds_its_tier() {
         let mut singing = Singing::default();
-        let mut moments = Moments::default();
-        assert!(moments.frame(&singing, 60.0).cues.is_empty());
+        let mut happenings = Happenings::default();
+        assert!(happenings.frame(&singing, 60.0).cues.is_empty());
         singing.decided(
             60.2,
             Shone {
@@ -352,7 +352,7 @@ mod tests {
                 tier: Some(Tier::named("Amazing")),
             },
         );
-        let f = moments.frame(&singing, 60.2);
+        let f = happenings.frame(&singing, 60.2);
         assert!(!f.sought);
         let c: Vec<(Event, Option<f64>)> = f.cues.iter().map(|c| (c.event, c.at)).collect();
         assert_eq!(c, [(Event::Phrase(Tier::named("Amazing")), None)]);

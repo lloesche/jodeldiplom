@@ -10,14 +10,13 @@
 //! ([`Book::reloaded`]); its revision says when anything changed.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use jodel_synth::Patch;
 
 use crate::instruments::{Instrument, Instruments, Kind, Shelf};
 use crate::jingle::{Jingle, JingleSet, Jingles};
-use crate::library::{Collection, Item};
+use crate::library::{next_revision, Collection, Item};
 
 /// Where an item stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +72,9 @@ pub struct Book<V> {
     pages: Arc<BTreeMap<String, Page<V>>>,
     /// Its revision: new at every change, never one another book had.
     revision: u64,
+    /// Its revision of what is stored (kept or built): new where that
+    /// changes (a keep, a revert, a reload), not at an edit.
+    stored_revision: u64,
 }
 
 /// The instruments' patches (a layered instrument has none of its own).
@@ -80,12 +82,6 @@ pub type InstrumentBook = Book<Patch>;
 
 /// The jingles.
 pub type JingleBook = Book<Jingle>;
-
-/// A revision no book has had before (of all the player's books).
-fn next_revision() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
 
 /// The patch of an instrument, if it is one.
 fn patch_of(i: Instrument) -> Option<Patch> {
@@ -102,20 +98,14 @@ static JINGLES: LazyLock<JingleBook> = LazyLock::new(|| Book::load(&Jingles::bui
 impl Default for InstrumentBook {
     /// The built-in instruments, as built.
     fn default() -> InstrumentBook {
-        Book {
-            revision: next_revision(),
-            ..INSTRUMENTS.clone()
-        }
+        INSTRUMENTS.renewed()
     }
 }
 
 impl Default for JingleBook {
     /// The built-in jingles, as built.
     fn default() -> JingleBook {
-        Book {
-            revision: next_revision(),
-            ..JINGLES.clone()
-        }
+        JINGLES.renewed()
     }
 }
 
@@ -138,6 +128,17 @@ impl<V: Clone + PartialEq> Book<V> {
         Book {
             pages: Arc::new(pages),
             revision: next_revision(),
+            stored_revision: next_revision(),
+        }
+    }
+
+    /// The same, under revisions of its own (what is made of another book
+    /// with these items is made again of it).
+    fn renewed(&self) -> Book<V> {
+        Book {
+            pages: Arc::clone(&self.pages),
+            revision: next_revision(),
+            stored_revision: next_revision(),
         }
     }
 
@@ -217,6 +218,14 @@ impl<V: Clone + PartialEq> Book<V> {
         self.revision
     }
 
+    /// Its revision of what is stored (each item kept, or as built): new at
+    /// a keep, a revert of something kept and a reload, never at an edit;
+    /// what plays the stored items alone (the game) looks again when it
+    /// moves.
+    pub fn stored_revision(&self) -> u64 {
+        self.stored_revision
+    }
+
     /// The item `name` edited to `value` (none made of one that is as it
     /// is kept or built); whether it changed.
     pub fn set(&mut self, name: &str, value: V) -> bool {
@@ -253,6 +262,7 @@ impl<V: Clone + PartialEq> Book<V> {
         page.kept = Some(value.clone());
         page.edited = None;
         self.revision = next_revision();
+        self.stored_revision = next_revision();
         Ok(value)
     }
 
@@ -286,6 +296,9 @@ impl<V: Clone + PartialEq> Book<V> {
             at.kept = None;
         }
         self.revision = next_revision();
+        if !own && kept {
+            self.stored_revision = next_revision();
+        }
         Some(!own && kept)
     }
 }

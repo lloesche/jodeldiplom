@@ -34,6 +34,7 @@ use std::fmt;
 use std::hash::Hash;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use shelf::Shelf;
 pub use writer::Library;
@@ -123,8 +124,8 @@ pub enum LibraryError {
     Kind(String),
     /// The file system's.
     Io(io::Error),
-    /// Renamed, but these themes (their files did not read or could not be
-    /// written) still name the old name.
+    /// Renamed, but these files naming it (they did not read or could not
+    /// be written: a theme's table, a jingle) still name the old name.
     Remap(Vec<String>),
 }
 
@@ -141,12 +142,8 @@ impl fmt::Display for LibraryError {
             }
             LibraryError::Kind(name) => write!(f, "{name} is built in as another kind"),
             LibraryError::Io(e) => e.fmt(f),
-            LibraryError::Remap(themes) => {
-                write!(
-                    f,
-                    "these themes still name its old name: {}",
-                    themes.join(", ")
-                )
+            LibraryError::Remap(files) => {
+                write!(f, "these still name its old name: {}", files.join(", "))
             }
         }
     }
@@ -158,6 +155,13 @@ impl From<io::Error> for LibraryError {
     fn from(e: io::Error) -> LibraryError {
         LibraryError::Io(e)
     }
+}
+
+/// A revision nothing has had before (a book's, a catalog's: what is made
+/// of one is made again when it moves).
+pub fn next_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Whether `name` may be an item's ([`crate::store::names::check`]); else
@@ -463,6 +467,38 @@ impl<T: Item> Collection<T> {
             Some(there) => Err(LibraryError::Taken(there)),
             None => Ok(()),
         }
+    }
+
+    /// Whether an item made for the user may be named `name`: a name a file
+    /// can have, none of `named` (names given already, case aside), no
+    /// item's (case aside) but a built-in one's of the kind
+    /// `edit_of_built_in` (none: never), not edited yet, which it then edits.
+    pub fn is_free(&self, name: &str, edit_of_built_in: Option<T::Kind>, named: &[String]) -> bool {
+        let lower = name.to_lowercase();
+        check_name(name).is_ok()
+            && !named.iter().any(|n| n.to_lowercase() == lower)
+            && (self.entry(name))
+                .is_none_or(|e| Some(e.kind) == edit_of_built_in && e.origin == Origin::BuiltIn)
+            && self.clash(name).is_none_or(|n| n == name)
+    }
+
+    /// A name for an item made for the user like `wish`: itself if it is
+    /// free ([`Collection::is_free`]), else numbered (`wish 2` … `wish 99`);
+    /// none if none is. The name given is added to `named`.
+    pub fn free_name(
+        &self,
+        wish: &str,
+        edit_of_built_in: Option<T::Kind>,
+        named: &mut Vec<String>,
+    ) -> Option<String> {
+        let name = (1..100)
+            .map(|n| match n {
+                1 => wish.to_owned(),
+                _ => format!("{wish} {n}"),
+            })
+            .find(|n| self.is_free(n, edit_of_built_in, named))?;
+        named.push(name.clone());
+        Some(name)
     }
 
     /// The item `name` as built, if it is a built-in one.

@@ -962,7 +962,8 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
     let halloween = &crate::theme::HALLOWEEN;
     assert_eq!(calls(halloween), calls(&crate::theme::CLASSIC));
     let classic = &crate::theme::CLASSIC;
-    assert_ne!(halloween.patch(Atom::Singer), classic.patch(Atom::Singer));
+    let singer = |t| crate::themes::swaps::built_in_patch(t, Atom::Singer.name());
+    assert_ne!(singer(halloween), singer(classic));
 }
 
 /// The synth's bank holds a slot an instrument each theme plays (swaps

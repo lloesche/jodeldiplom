@@ -136,8 +136,8 @@ fn main() {
             let c = singing.word_at(t).and_then(|(_, c)| Some(c as f32 + off?));
             singing.hear(t, c);
             heard += 1;
-            if let Some(Cue::Phrase(p)) = singing.moments().last().map(|m| m.cue) {
-                if singing.moments().last().is_some_and(|m| m.at == t) {
+            if let Some(Cue::Phrase(p)) = singing.happenings().last().map(|m| m.cue) {
+                if singing.happenings().last().is_some_and(|m| m.at == t) {
                     println!(
                         "phrase {} at {t:.2}: {:.2} of {}, {:?}",
                         p.line,

@@ -115,7 +115,7 @@ fn sung_so_far(singing: &Singing, clock: f64) -> Option<f32> {
     };
     let start = singing.notes.lines[line].notes.first()?.start;
     let hit = singing
-        .moments()
+        .happenings()
         .iter()
         .rev()
         .take_while(|m| m.at >= start)
@@ -392,7 +392,7 @@ impl Stage {
             bh * 3.0,
         ));
         let decided: Vec<(Shone, f64)> = singing
-            .moments()
+            .happenings()
             .iter()
             .filter_map(|m| match m.cue {
                 Cue::Phrase(p) => Some((p, m.at)),

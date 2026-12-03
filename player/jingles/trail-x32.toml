@@ -1,7 +1,7 @@
 # Glitter after a word that reaches no new rung (at the top): a grain
 # on each of the grid's next sixteenths, by chance.
 # At the ×32 rung (Diva).
-variations = "trail"
+seed = "trail"
 lands = "now"
 
 [[track]]

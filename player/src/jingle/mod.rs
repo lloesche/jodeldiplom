@@ -39,7 +39,7 @@ mod write;
 
 use serde::{Deserialize, Serialize};
 
-use crate::library::{BuiltIn, Collection, Item};
+use crate::library::{BuiltIn, Collection, Item, Library, Origin};
 use crate::sfx::conductor::tags;
 
 pub use set::{built_in, JingleSet};
@@ -52,6 +52,11 @@ mod built_in {
 /// Ticks a sixteenth: a note's step and length are counted in them (a
 /// thirty-second is 120, a beat 960).
 pub const TICKS: i32 = 240;
+
+/// `ticks` in beats.
+pub fn beats(ticks: i32) -> f64 {
+    f64::from(ticks) / f64::from(TICKS) / 4.0
+}
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
@@ -311,20 +316,6 @@ pub struct Note {
     /// Its mono patch's voice.
     #[serde(default, skip_serializing_if = "is_default")]
     pub line: u8,
-    /// The place it is taken at in its track for what goes by a note's
-    /// place (the seed of its variations, a keyless cycle's note; none:
-    /// where it is): a note moved out of another's track's place sounds as
-    /// it did there.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub place: Option<u32>,
-}
-
-impl Note {
-    /// The place it is taken at in its track, its place there `k`
-    /// ([`Note::place`]).
-    pub fn taken_at(&self, k: usize) -> usize {
-        self.place.map_or(k, |p| p as usize)
-    }
 }
 
 /// A track of notes: an instrument's part.
@@ -667,7 +658,23 @@ impl Track {
             Track::Call(_) | Track::Jingle(_) => &[],
         }
     }
+
+    /// The same, to change (an instrument renamed).
+    fn instruments_mut(&mut self) -> &mut [String] {
+        match self {
+            Track::Notes(t) => std::slice::from_mut(&mut t.instrument),
+            Track::Clink(t) => &mut t.instruments,
+            Track::Trail(t) => std::slice::from_mut(&mut t.instrument),
+            Track::Shower(t) => &mut t.instruments,
+            Track::Climb(t) => std::slice::from_mut(&mut t.instrument),
+            Track::Call(_) | Track::Jingle(_) => &mut [],
+        }
+    }
 }
+
+/// The most tracks a jingle has (a preview plays any one of them alone:
+/// [`crate::sfx::conductor::TrackMask`]).
+pub const MOST_TRACKS: usize = 64;
 
 /// A jingle: where it lands, how long it lasts at least, and its tracks.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -676,11 +683,12 @@ pub struct Jingle {
     /// Its name (its file's).
     #[serde(skip)]
     pub name: String,
-    /// The name its notes' variations are drawn by (none: its own): a
-    /// jingle made of another one's, and named apart, sounds as it did by
-    /// naming that one ([`Jingle::key`]).
+    /// What its notes' variations are drawn by (none: its name): any
+    /// string, hashed, naming nothing. A jingle copied or renamed keeps the
+    /// one it had, so it sounds as it did ([`Jingle::named`],
+    /// [`Jingle::key`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub variations: Option<String>,
+    pub seed: Option<String>,
     /// Where it lands (every file says).
     pub lands: Lands,
     /// Ticks from where it lands it lasts at least.
@@ -758,9 +766,22 @@ impl Jingle {
     }
 
     /// Its own key: what its notes' variations are keyed by with its
-    /// tracks' (its variations' name's, [`Jingle::variations`]).
+    /// tracks' (its seed's, [`Jingle::seed`]; none: its name's).
     pub fn key(&self) -> u64 {
-        hash(&[self.variations.as_deref().unwrap_or(&self.name)])
+        hash(&[self.seed.as_deref().unwrap_or(&self.name)])
+    }
+
+    /// It named `name` (copied, or renamed), drawing its variations as it
+    /// did: its seed kept, or (none) its old name made its seed. The one
+    /// rule every copy and rename keeps to (the migration's; the
+    /// sequencer's Save as and Rename are to as well).
+    pub fn named(&self, name: &str) -> Jingle {
+        let mut j = self.clone();
+        if j.name != name && j.seed.is_none() {
+            j.seed = Some(j.name.clone());
+        }
+        j.name = name.to_owned();
+        j
     }
 
     /// Its tracks changed by `edit` (an editor's: one added, taken out,
@@ -844,6 +865,41 @@ pub struct Toml;
 
 /// The jingles as read: the built-in ones and the user's over them.
 pub type Jingles = Collection<Jingle>;
+
+/// Every jingle of the user's in `library` that plays the instrument
+/// `from` made to play `to` in its place (the instrument renamed), kept
+/// again ([`Library::save`]); the jingles not rewritten (their file could
+/// not be written), if any. One whose file does not read plays nothing, and
+/// is left as it is.
+pub fn rename_instrument(
+    library: &mut Library<Jingle>,
+    from: &str,
+    to: &str,
+) -> Result<(), Vec<String>> {
+    let mine: Vec<Jingle> = (library.items().list().into_iter())
+        .filter(|e| e.origin != Origin::BuiltIn)
+        .filter_map(|e| library.items().split(&e.name).1)
+        .filter(|j| j.instruments().contains(&from))
+        .collect();
+    let mut failed = Vec::new();
+    for mut j in mine {
+        j.edit_tracks(|tracks| {
+            for i in tracks.iter_mut().flat_map(Track::instruments_mut) {
+                if i == from {
+                    to.clone_into(i);
+                }
+            }
+        });
+        if let Err(e) = library.save(&j.name, &j) {
+            crate::trace::note(format_args!("jingles: {}: {e}", j.name));
+            failed.push(j.name);
+        }
+    }
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(failed),
+    }
+}
 
 /// The jingles as the window lists them.
 pub type Shelf = crate::library::Shelf<Jingle>;

@@ -5,7 +5,8 @@
 //! seconds: `secs` and `hold`), a note without a degree only on a track
 //! with a drum (whose notes have none), a call one of the announcer's
 //! words, and a track of notes ([`Notes::check`]) with no two notes on one
-//! pitch at once and its notes in time order.
+//! pitch at once and its notes in time order; [`super::MOST_TRACKS`] tracks at
+//! most (each can be played alone).
 
 use super::{Degree, Echo, Jingle, Keyless, KeylessWord, Len, Note, Notes, Scale, Time, Track};
 
@@ -68,6 +69,9 @@ impl Jingle {
     pub fn check(&self) -> Result<()> {
         if self.length < 0 || self.tail < 0 {
             return Err("length and tail: not below 0".into());
+        }
+        if self.tracks.len() > super::MOST_TRACKS {
+            return Err(format!("{} tracks at most", super::MOST_TRACKS));
         }
         for (k, t) in self.tracks.iter().enumerate() {
             t.check().map_err(|e| format!("track {}: {e}", k + 1))?;

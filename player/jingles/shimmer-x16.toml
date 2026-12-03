@@ -2,7 +2,7 @@
 # and the fifth high up, held two bars from the word that last held
 # it on (each word holds it on).
 # At the ×16 and ×32 rungs (Amazing and Diva).
-variations = "shimmer"
+seed = "shimmer"
 lands = "now"
 
 [[track]]

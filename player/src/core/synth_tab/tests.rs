@@ -381,7 +381,7 @@ fn the_keyboard_plays_the_selected_sound() {
     let next = selected_name(&state).unwrap().to_owned();
     let fx = op(&mut state, Op::Open);
     assert!(fx.contains(&Effect::Bench(Bench::Tap {
-        what: Struck::Sound(next),
+        what: Struck::Instrument(next),
         note: LOW
     })));
 }
@@ -469,4 +469,45 @@ fn copies_are_named_at_a_word_s_edge() {
     assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
     assert_eq!(state.patches.status("Chime"), Status::Edited);
     assert_eq!(selected_name(&state), Some("Bell"), "not taken over");
+}
+
+/// A sound of the user's a jingle plays, or a theme swaps in: not deleted
+/// (it is said what plays it), but renamed, the jingle and the swap moved
+/// to the new name in the same job, so neither names one there is none of.
+#[test]
+fn a_sound_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted() {
+    let mut disk = Disk::new("synth-users");
+    let bell = disk.libraries.instruments.items().get("Chime").unwrap();
+    disk.libraries
+        .instruments
+        .save_as("My Bell", &bell)
+        .unwrap();
+    let text = "lands = \"now\"\n[[track]]\nkind = \"notes\"\ninstrument = \"My Bell\"\nnotes = [{ degree = 1 }]\n";
+    let ding = crate::jingle::Jingle::read("ding", text).unwrap();
+    disk.libraries.jingles.save_as("ding", &ding).unwrap();
+    let themes = disk.libraries.instruments.folder().with_file_name("themes");
+    crate::themes::swaps::set(&themes, "winter", "Chime", Some("My Bell")).unwrap();
+    let mut state = tab(&disk);
+    let users = state.catalog.instrument_users("My Bell");
+    assert_eq!(
+        (users.jingles, users.themes),
+        (vec!["ding".to_owned()], vec!["winter".to_owned()])
+    );
+    synth(&mut state, SynthAction::Pick("My Bell".into()));
+    let c = can(&state);
+    assert!(!c.does(Ask::Delete) && c.does(Ask::Rename));
+    op(&mut state, Op::SynthDelete);
+    assert!(state.synth.prompt.is_none());
+    let said = &state.message.as_ref().unwrap().text;
+    assert!(said.contains("ding") && said.contains("winter"), "{said}");
+    op(&mut state, Op::SynthRename);
+    write(&mut state, "Our Bell");
+    let fx = op(&mut state, Op::Accept);
+    disk.run(&mut state, fx);
+    assert_eq!(selected_name(&state), Some("Our Bell"));
+    let ding = disk.libraries.jingles.items().get("ding").unwrap();
+    assert_eq!(ding.instruments(), ["Our Bell"]);
+    let users = state.catalog.instrument_users("Our Bell");
+    assert_eq!((users.jingles.len(), users.themes.len()), (1, 1));
+    assert!(state.catalog.instrument_users("My Bell").is_empty());
 }

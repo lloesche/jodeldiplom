@@ -1,0 +1,106 @@
+# The top tier's jackpot, on a bar's first beat with room for it: the
+# slam, a choir and brass, the low tonic, the bell's tremolo, a coin
+# shower and glitter rising.
+lands = "downbeat"
+
+[[track]]
+kind = "notes"
+instrument = "SlamKick"
+drum = 60
+notes = [
+  {},
+]
+
+[[track]]
+kind = "notes"
+instrument = "SlamClap"
+drum = 60
+notes = [
+  {},
+]
+
+[[track]]
+kind = "notes"
+instrument = "SlamCrash"
+drum = 60
+notes = [
+  {},
+]
+
+[[track]]
+kind = "notes"
+instrument = "Choir"
+notes = [
+  { degree = 1, vel = 0.75, pan = -0.4, len = 2400 },
+  { degree = 3, vel = 0.75, pan = -0.13, len = 2400 },
+  { degree = 5, vel = 0.75, pan = 0.13, len = 2400 },
+  { degree = 8, vel = 0.75, pan = 0.4, len = 2400 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Brass"
+notes = [
+  { degree = 1, vel = 0.6, pan = -0.4, len = 960 },
+  { degree = 3, vel = 0.6, len = 960 },
+  { degree = 5, vel = 0.6, pan = 0.4, len = 960 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Low"
+register = 36
+notes = [
+  { degree = 1, vel = 0.8 },
+]
+
+# The bell's tremolo, in thirty-seconds, fading.
+[[track]]
+kind = "notes"
+instrument = "Chime"
+at = 240
+keyless = "chord"
+notes = [
+  { step = 0, degree = 15, vel = 0.4, pan = -0.25 },
+  { step = 120, degree = 12, vel = 0.352, pan = 0.25 },
+  { step = 240, degree = 15, vel = 0.31, pan = -0.25 },
+  { step = 360, degree = 12, vel = 0.273, pan = 0.25 },
+  { step = 480, degree = 15, vel = 0.24, pan = -0.25 },
+  { step = 600, degree = 12, vel = 0.211, pan = 0.25 },
+  { step = 720, degree = 15, vel = 0.186, pan = -0.25 },
+  { step = 840, degree = 12, vel = 0.163, pan = 0.25 },
+]
+
+[[track]]
+kind = "shower"
+instruments = ["CoinA", "CoinB", "CoinC"]
+scale = "pentatonic"
+register = 96
+degrees = [1, 3, 5, 2, 4, 6]
+keyless = [96, 103]
+at = 480
+per_beat = 4
+beats = 2
+vel = 0.6
+thin = 0.5
+jitter = 0.25
+spread = 0.7
+
+# Glitter rising, in thirty-seconds from the second beat.
+[[track]]
+kind = "notes"
+instrument = "Glitter"
+scale = "pentatonic"
+register = 72
+keyless = [96, 103, 108, 115]
+spread = 0.7
+notes = [
+  { step = 960, degree = 6, vel = 0.5 },
+  { step = 1080, degree = 7, vel = 0.5 },
+  { step = 1200, degree = 8, vel = 0.5 },
+  { step = 1320, degree = 9, vel = 0.5 },
+  { step = 1440, degree = 10, vel = 0.5 },
+  { step = 1560, degree = 11, vel = 0.5 },
+  { step = 1680, degree = 12, vel = 0.5 },
+  { step = 1800, degree = 13, vel = 0.5 },
+]

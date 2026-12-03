@@ -10,15 +10,14 @@
 //! thread after each of its jobs), so the window never reads a file to
 //! draw it.
 
-use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
 use super::table::{Maps, Resolved};
 use super::{built_in_file, events, swaps, Source, Themes, MANIFEST};
+use crate::events::EventId;
 use crate::instruments::{Entry, Instruments, Kind, Shelf};
 use crate::jingle::{JingleSet, Jingles};
-use crate::sfx::conductor::events::EventId;
 use crate::sfx::conductor::Atom;
 
 /// A theme as the tabs list it.
@@ -60,15 +59,12 @@ pub struct Catalog {
     pub shelf: Shelf,
     /// The jingles the same way.
     pub jingles: crate::jingle::Shelf,
+    /// The jingles (as the game plays them) that play each instrument, by
+    /// its name.
+    pub played_by: Arc<BTreeMap<String, Vec<String>>>,
     /// Its revision: new at every read, never one another catalog had
     /// (what is made of it is made again when it moves).
     pub revision: u64,
-}
-
-/// A revision no catalog has had before.
-fn next_revision() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Default for Catalog {
@@ -78,29 +74,76 @@ impl Default for Catalog {
             Catalog::read(
                 &Themes::built_in(),
                 &Instruments::built_in(),
-                &Jingles::built_in(),
+                (&Jingles::built_in(), &crate::jingle::built_in()),
             )
         });
         BUILT_IN.clone()
     }
 }
 
-/// Every instrument the game plays: each atom (the code's), and each one
-/// a jingle of `jingles` plays.
-fn played(jingles: &JingleSet) -> BTreeSet<String> {
-    let atoms = Atom::ALL.iter().map(|a| a.name().to_owned());
-    let tracks =
-        (jingles.jingles.iter()).flat_map(|j| j.instruments().into_iter().map(str::to_owned));
-    atoms.chain(tracks).collect()
+/// The jingles of `jingles` that play each instrument, by its name.
+fn played_by(jingles: &JingleSet) -> BTreeMap<String, Vec<String>> {
+    let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for j in &jingles.jingles {
+        for i in j.instruments() {
+            by.entry(i.to_owned()).or_default().push(j.name.clone());
+        }
+    }
+    by
+}
+
+/// What plays an instrument: the layered instruments it is a layer of, the
+/// jingles that play it, the themes that swap it in ([`Catalog::instrument_users`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Users {
+    /// The layered instruments.
+    pub layered: Vec<String>,
+    /// The jingles.
+    pub jingles: Vec<String>,
+    /// The themes.
+    pub themes: Vec<String>,
+}
+
+impl Users {
+    /// Whether nothing plays it.
+    pub fn is_empty(&self) -> bool {
+        self.layered.is_empty() && self.jingles.is_empty() && self.themes.is_empty()
+    }
+
+    /// What plays it, said (`a layer of Big Brass; played by the jingle
+    /// zap; swapped in by winter`).
+    pub fn said(&self) -> String {
+        let parts = [
+            ("a layer of", &self.layered),
+            ("played by the jingles", &self.jingles),
+            ("swapped in by the themes", &self.themes),
+        ];
+        (parts.iter())
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(what, names)| format!("{what} {}", names.join(", ")))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
 }
 
 impl Catalog {
     /// Every theme of `themes`, its tables resolved over `instruments` and
-    /// `jingles`, and both libraries' lists.
-    pub fn read(themes: &Themes, instruments: &Instruments, jingles: &Jingles) -> Catalog {
+    /// `jingles` (the library, and its jingles as read already: as the
+    /// game plays them), and both libraries' lists.
+    pub fn read(
+        themes: &Themes,
+        instruments: &Instruments,
+        (jingles, set): (&Jingles, &JingleSet),
+    ) -> Catalog {
         let shelf = Shelf::of(instruments);
-        let jingle_shelf = crate::jingle::Shelf::of(jingles);
-        let played = played(&JingleSet::of(jingles));
+        let jingle_shelf = crate::jingle::Shelf::read_by(jingles, |name| {
+            set.find(name).map(|k| set.at(k).clone())
+        });
+        let played_by = played_by(set);
+        // Every instrument the game plays: each atom (the code's), and each
+        // one a jingle plays.
+        let atoms = Atom::ALL.iter().map(|a| a.name().to_owned());
+        let played: BTreeSet<String> = atoms.chain(played_by.keys().cloned()).collect();
         let entries = (themes.names().into_iter())
             .map(|name| {
                 let mine = (themes.layers(&name, MANIFEST).iter())
@@ -137,7 +180,8 @@ impl Catalog {
             layered: layered.into(),
             shelf,
             jingles: jingle_shelf,
-            revision: next_revision(),
+            played_by: Arc::new(played_by),
+            revision: crate::library::next_revision(),
         }
     }
 
@@ -152,6 +196,22 @@ impl Catalog {
     /// The layered instrument `name`'s layers, in order.
     pub fn layers(&self, name: &str) -> Option<&[String]> {
         self.shelf.names(name)
+    }
+
+    /// What plays the instrument `name`: the layered instruments it is a
+    /// layer of, the jingles that play it, and the themes whose swaps (any
+    /// of their layers') swap it in. It cannot be deleted while any does,
+    /// nor renamed while a layered one does (the jingles and the user's
+    /// swaps are renamed with it: [`crate::store::library`]).
+    pub fn instrument_users(&self, name: &str) -> Users {
+        Users {
+            layered: (self.shelf.used_by(name).into_iter().map(str::to_owned)).collect(),
+            jingles: self.played_by.get(name).cloned().unwrap_or_default(),
+            themes: (self.themes.iter())
+                .filter(|t| t.swaps.maps_to(name))
+                .map(|t| t.name.clone())
+                .collect(),
+        }
     }
 
     /// The theme named `name`, if there is one.
@@ -181,7 +241,7 @@ mod tests {
             assert!(t.built_in && !t.mine, "{}", t.name);
             let base = (t.name != super::super::PLAIN).then(|| "plain".to_owned());
             assert_eq!(t.base, base, "{}", t.name);
-            assert_eq!(t.jingles.len(), crate::sfx::conductor::events::COUNT);
+            assert_eq!(t.jingles.len(), crate::events::COUNT);
         }
         let swap = |theme: &str, instrument: &str| {
             (c.theme(theme).unwrap().swapped.iter())

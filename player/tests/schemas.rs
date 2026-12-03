@@ -357,10 +357,8 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
     use jodeldiplom::instruments::{from_text, from_v1_text, to_text};
-    use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::theme::CLASSIC;
     // The bubble's pop edited: a longer decay, more reverb, mono.
-    let built = CLASSIC.patch(Atom::Pop);
+    let built = jodeldiplom::instruments::built_in_patch("Pop").unwrap();
     let mut pop = built;
     pop.adsr.decay = 0.25;
     pop.reverb = 0.3;

@@ -362,7 +362,7 @@ fn sung(
     let mut out = BTreeMap::new();
     let mut cursor = Cursor::default();
     let mut read = |s: &Singing, cursor: &mut Cursor| {
-        for m in s.moments_since(cursor).moments {
+        for m in s.happenings_since(cursor).happenings {
             if let Cue::Phrase(p) = m.cue {
                 out.insert(p.line, p);
             }

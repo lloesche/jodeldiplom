@@ -2,7 +2,7 @@
 # running down (ticks slowing, pips falling, a whirr sinking, a muted
 # "wah"), longer the higher it was; else two soft notes falling.
 # At the ×32 rung (Diva).
-variations = "lost"
+seed = "lost"
 lands = "now"
 
 [[track]]
@@ -52,7 +52,7 @@ instrument = "Whirr"
 time = "secs"
 drum = 84
 notes = [
-  { vel = 0.8, hold = 0.63, place = 2 },
+  { vel = 0.8, hold = 0.63 },
 ]
 
 [[track]]
@@ -63,5 +63,5 @@ time = "secs"
 scale = "pentatonic"
 register = 55
 notes = [
-  { secs = 0.54, degree = 1, vel = 0.8, hold = 0.27, place = 2 },
+  { secs = 0.54, degree = 1, vel = 0.8, hold = 0.27 },
 ]

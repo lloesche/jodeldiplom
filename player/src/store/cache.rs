@@ -118,7 +118,9 @@ pub struct Schema {
 /// (`jingles/<jingle>.toml`: [`crate::jingle`]) and the themes' events
 /// (`themes/<theme>/events.toml`), the themes' moments kept before
 /// (`themes/<theme>/moments/`) taken in as jingles (all at the start:
-/// [`crate::themes::migrate`]).
+/// [`crate::themes::migrate`]). A jingle's file has no version of its own:
+/// its format is version 7's; the next change to it needs a schema of its
+/// own (a `JINGLE` beside [`PATCH`]), its old files read or taken over.
 pub const LAYOUT: Schema = Schema::cache("layout", 7);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its

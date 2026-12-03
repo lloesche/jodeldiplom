@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(s.frames, straight.frames, "{passes:?}");
         assert_eq!(s.heard, straight.heard, "{passes:?}");
         assert_eq!(s.sung_key, straight.sung_key, "{passes:?}");
-        assert_eq!(s.moments(), straight.moments(), "{passes:?}");
+        assert_eq!(s.happenings(), straight.happenings(), "{passes:?}");
         assert_eq!(s.log.index(), straight.log.index(), "{passes:?}");
         straight
     }

@@ -275,12 +275,12 @@ fn a_streak_multiplies_the_points_and_two_misses_end_it() {
     assert_eq!((s.tally.hit_words, s.tally.rescued), (12, 0));
     let last = s.tally.last_scored.unwrap();
     assert_eq!((last.hit, last.points, last.streak), (true, 100, 1));
-    let lost: Vec<_> = (s.moments().iter())
+    let lost: Vec<_> = (s.happenings().iter())
         .filter(|m| matches!(m.cue, Cue::StreakLost(_)))
         .map(|m| m.cue)
         .collect();
     assert_eq!(lost, [Cue::StreakLost(rung(11).unwrap())]);
-    let ups: Vec<_> = (s.moments().iter())
+    let ups: Vec<_> = (s.happenings().iter())
         .filter(|m| matches!(m.cue, Cue::StreakUp(_)))
         .map(|m| m.cue)
         .collect();
@@ -290,7 +290,7 @@ fn a_streak_multiplies_the_points_and_two_misses_end_it() {
         .collect();
     assert_eq!(ups, climbed);
     assert!(!s
-        .moments()
+        .happenings()
         .iter()
         .any(|m| matches!(m.cue, Cue::Shot { .. })));
 }
@@ -306,9 +306,9 @@ fn a_single_word_missed_is_rescued_by_the_next_word_won() {
     assert_eq!(s.tally.score, sung);
     assert_eq!((s.tally.streak, s.tally.best_streak), (14, 14));
     assert_eq!((s.tally.hit_words, s.tally.rescued), (14, 1));
-    assert!(!(s.moments().iter()).any(|m| matches!(m.cue, Cue::StreakLost(_))));
+    assert!(!(s.happenings().iter()).any(|m| matches!(m.cue, Cue::StreakLost(_))));
     // The shot: from the 14th's bubble as it bursts, at the 13th.
-    let shots: Vec<_> = (s.moments().iter())
+    let shots: Vec<_> = (s.happenings().iter())
         .filter_map(|m| match m.cue {
             Cue::Shot { from, to, .. } => Some((m.at, from, to)),
             _ => None,
@@ -318,7 +318,7 @@ fn a_single_word_missed_is_rescued_by_the_next_word_won() {
         panic!("one shot: {shots:?}");
     };
     let popped = |w: usize| {
-        s.moments().iter().find_map(|m| match m.cue {
+        s.happenings().iter().find_map(|m| match m.cue {
             Cue::Pop(b) if b.word == w => Some(m.at),
             _ => None,
         })
@@ -356,7 +356,7 @@ fn a_seek_forward_past_a_word_missed_rescues_nothing() {
     }
     s.finish();
     assert!(!s
-        .moments()
+        .happenings()
         .iter()
         .any(|m| matches!(m.cue, Cue::Shot { .. })));
     assert_eq!(s.tally.rescued, 0);
@@ -415,7 +415,7 @@ fn a_long_word_won_early_bursts_only_at_its_end() {
         .swept_at()
         .unwrap();
     assert!(won < 1.2, "won early: {won}");
-    let pops: Vec<(f64, f64, Burst)> = (s.moments().iter())
+    let pops: Vec<(f64, f64, Burst)> = (s.happenings().iter())
         .filter_map(|m| match m.cue {
             Cue::Pop(b) => Some((m.at, m.decided, b)),
             _ => None,
@@ -431,7 +431,7 @@ fn a_long_word_won_early_bursts_only_at_its_end() {
     let runs: Vec<u32> = pops.iter().map(|p| p.2.run).collect();
     assert_eq!(runs, [1, 2, 3]);
     // Scored as ever: each word as it ends, the streak on.
-    let scored: Vec<(f64, f64)> = (s.moments().iter())
+    let scored: Vec<(f64, f64)> = (s.happenings().iter())
         .filter_map(|m| match m.cue {
             Cue::Word { end, hit: true, .. } => Some((end, m.at)),
             _ => None,

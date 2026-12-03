@@ -2,7 +2,7 @@
 # running down (ticks slowing, pips falling, a whirr sinking, a muted
 # "wah"), longer the higher it was; else two soft notes falling.
 # At the ×8 rung (Awesome).
-variations = "lost"
+seed = "lost"
 lands = "now"
 
 [[track]]

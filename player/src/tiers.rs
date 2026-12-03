@@ -8,7 +8,7 @@
 //! singing glows while at it and what that lights (the streak's rainbow,
 //! the lane, the backdrop), its mark on the song's progress, its sticker,
 //! the game's events of its rung or its tier (each its jingle:
-//! [`crate::sfx::conductor::events`]). Each row is a rung of the multiplier too, named
+//! [`crate::events`]). Each row is a rung of the multiplier too, named
 //! after it: reached at so many words hit in a row ([`TierSpec::streak`]),
 //! ×2 the first's, doubling a rung ([`crate::core::singing::rung`],
 //! [`Tier::multiplier`]).
@@ -386,8 +386,8 @@ impl Tier {
     }
 
     /// Its place among the tiers, Good's 0.
-    pub fn index(self) -> usize {
-        usize::from(self.0)
+    pub const fn index(self) -> usize {
+        self.0 as usize
     }
 
     /// The shine it takes, where the original reaches 1.

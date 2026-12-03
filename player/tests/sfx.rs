@@ -456,7 +456,7 @@ fn the_synth_tab_plays_the_sound_selected() {
         ticks.tick();
         let at = mixer.timebase().frame as usize;
         let tap = Bench::Tap {
-            what: Struck::Sound(name.into()),
+            what: Struck::Instrument(name.into()),
             note: LOW,
         };
         sfx.bench(&state, desk(), tap);

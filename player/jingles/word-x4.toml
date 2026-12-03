@@ -3,7 +3,7 @@
 # the tonic on each rung; louder, with a body an octave under it, the
 # bigger the word). With no key the transpose is brightness, not pitch.
 # At the ×4 rung (Great).
-variations = "word"
+seed = "word"
 lands = "now"
 
 [[track]]

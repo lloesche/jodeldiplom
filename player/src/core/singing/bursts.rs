@@ -27,7 +27,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::moments::{Burst, Cue, Happening};
+use super::happenings::{Burst, Cue, Happening};
 use super::tally::Run;
 use super::{Singing, SCORED_AFTER};
 use crate::core::bubbles::{self, FLIGHT, SWEEP, SWELL};

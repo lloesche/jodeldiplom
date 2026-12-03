@@ -181,6 +181,11 @@ impl Maps {
         }
     }
 
+    /// Whether a line of any of its layers maps a key to `value`.
+    pub fn maps_to(&self, value: &str) -> bool {
+        (self.files.iter()).any(|(_, _, lines)| lines.iter().any(|(_, v)| v == value))
+    }
+
     /// Every key named, each once, in order.
     pub fn keys(&self) -> BTreeSet<String> {
         (self.files.iter())

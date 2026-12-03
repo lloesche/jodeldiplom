@@ -198,7 +198,7 @@ fn draw(stage: &mut Stage, state: &State, (from, to): (f64, f64)) -> BTreeMap<St
 fn nothing_of_the_run(state: &State) {
     let singing = &state.karaoke.singing;
     assert_eq!(singing.tally, Tally::default());
-    assert!(singing.moments().is_empty() && singing.heard.is_empty());
+    assert!(singing.happenings().is_empty() && singing.heard.is_empty());
     assert_eq!((singing.rung(), singing.tier(true)), (None, None));
     assert!(!state.karaoke.demo.held());
 }

@@ -2,7 +2,7 @@
 # swelling, held three beats at most (let go a breath before the
 # rung's hit).
 # At the ×16 and ×32 rungs (Amazing and Diva).
-variations = "riser"
+seed = "riser"
 lands = "now"
 
 [[track]]

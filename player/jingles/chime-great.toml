@@ -3,7 +3,7 @@
 # high plucks up the chord, a brass hit or a "ta-daa", a choir with
 # the low tonic and glitter.
 # Great.
-variations = "chime"
+seed = "chime"
 lands = "beat"
 
 [[track]]

@@ -52,10 +52,16 @@ impl<T: Item> Eq for Shelf<T> {}
 impl<T: Item> Shelf<T> {
     /// `items` read: its list, and what each plays (its file read now).
     pub fn of(items: &Collection<T>) -> Shelf<T> {
+        Shelf::read_by(items, |name| items.get(name))
+    }
+
+    /// `items`' list, and what each plays as `read` has it (none: it does
+    /// not read): an item read already, not read again.
+    pub fn read_by(items: &Collection<T>, read: impl Fn(&str) -> Option<T>) -> Shelf<T> {
         let entries = items.list();
         let names = (entries.iter())
             .filter_map(|e| {
-                let names = items.get(&e.name)?.names();
+                let names = read(&e.name)?.names();
                 (!names.is_empty()).then(|| (e.name.clone(), names))
             })
             .collect();

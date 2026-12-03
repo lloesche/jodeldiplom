@@ -16,6 +16,7 @@ use jodel_rhythm::key::Key;
 use crate::core::book::Status;
 use crate::core::sequencer;
 use crate::core::{themes_tab, State};
+use crate::events::EventId;
 use crate::jingle::cursor::{Focus, On, Span};
 use crate::jingle::knobs::{knobs, Knob};
 use crate::jingle::{Jingle, Note};
@@ -76,34 +77,23 @@ pub struct SeqView {
     pub plays: Vec<String>,
 }
 
-/// What a built-in jingle is in the game, by its file's name (one of a
-/// rung or a tier by the one it is made of: `word-x4`, a word's pop).
-pub fn title(name: &str) -> &'static str {
-    let base = |n: &str| match n {
-        "word" => "A word's pop",
-        "trail" => "Glitter after a word",
-        "rung" => "A rung reached",
-        "stinger" => "A rung's stinger",
-        "riser" => "Rising into a rung",
-        "shimmer" => "A rung held",
-        "lost" => "A streak lost",
-        "zap" => "The rescue shot",
-        "phrase" => "A phrase rated",
-        "chime" => "A phrase's chime",
-        "phrase-call" => "A phrase's call",
-        "jackpot" => "The jackpot",
-        "payout" => "The payout",
-        "tick" => "The count-up's tick",
-        "gem" => "A gem",
-        "found" => "A result found",
-        _ => "",
+/// What the jingle `name` is in the game as `state`'s tab's theme plays it:
+/// the title of the first event it plays for ("A rung reached"), else of
+/// one playing it inside it; none where none does.
+pub fn title(state: &State, name: &str) -> &'static str {
+    let Some(theme) = themes_tab::entry(state) else {
+        return "";
     };
-    match base(name) {
-        "" => name.rsplit_once('-').map_or("", |(b, _)| base(b)),
-        said => said,
-    }
+    let of = |name: &str| {
+        (theme.jingles.iter())
+            .find(|r| r.found && r.value == name)
+            .and_then(|r| EventId::named(&r.key))
+            .map(EventId::title)
+    };
+    of(name)
+        .or_else(|| (state.catalog.jingles.used_by(name).into_iter()).find_map(of))
+        .unwrap_or("")
 }
-
 impl SeqView {
     /// The sequencer as `state` has it, if the Themes tab shows the
     /// jingles.
@@ -117,7 +107,7 @@ impl SeqView {
             .map(|(k, name)| JingleRow {
                 k,
                 name: name.to_owned(),
-                title: title(name),
+                title: title(state, name),
                 selected: k == seq.jingle,
                 status: books.status(name),
             })
@@ -144,7 +134,7 @@ impl SeqView {
         Some(SeqView {
             rows,
             place: seq.jingle,
-            title: title(&jingle.name),
+            title: title(state, &jingle.name),
             status: books.status(&jingle.name),
             span,
             track: seq.track,

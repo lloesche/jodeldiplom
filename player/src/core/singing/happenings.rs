@@ -1,4 +1,4 @@
-//! The singing's moments (the game's event stream): one stream of what
+//! The singing's happenings (the game's event stream): one stream of what
 //! happened, as plain data for
 //! whatever follows the game (the sounds, the stage, the result). Each
 //! word scored, a bubble bursting and its liquid splashing out, a shot
@@ -10,7 +10,7 @@
 //! that decided it ([`Happening::decided`]). Sought back, those decided from
 //! there on are taken back (and decided again as the frames come again);
 //! the singing started over, all go. A reader follows the stream with a
-//! [`Cursor`] ([`super::Singing::moments_since`]), told when what it read
+//! [`Cursor`] ([`super::Singing::happenings_since`]), told when what it read
 //! was taken back.
 
 use super::bursts::Index;
@@ -41,7 +41,7 @@ pub enum Cue {
     Splash(Burst),
     /// A shot fired by a bubble bursting (`from`: its line and word) at
     /// the single word missed before it (`to`), rescuing it: it lands
-    /// [`crate::core::bubbles::FLIGHT`] after it is fired (the moment's
+    /// [`crate::core::bubbles::FLIGHT`] after it is fired (the happening's
     /// time), the word filling and bursting as if sung; `across` where the
     /// bubble firing it is along its line (0 to 1).
     Shot {
@@ -91,7 +91,7 @@ impl Burst {
     }
 }
 
-/// A moment: when it happens (the singing's time, seconds), the frame
+/// A happening: when it happens (the singing's time, seconds), the frame
 /// that decided it (the singing's time too), and what.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Happening {
@@ -104,20 +104,20 @@ pub struct Happening {
 }
 
 /// Where a reader is in the stream: what it read up to, of which run of
-/// it (a run ends where moments it may have read were taken back).
+/// it (a run ends where happenings it may have read were taken back).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cursor {
     run: Option<u64>,
     at: usize,
 }
 
-/// What a reader gets: the moments new to it, and whether what it read
+/// What a reader gets: the happenings new to it, and whether what it read
 /// before was (in part) taken back (sought back, started over; or the
 /// first read: it starts from now).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Since<'a> {
-    /// The new moments.
-    pub moments: &'a [Happening],
+    /// The new happenings.
+    pub happenings: &'a [Happening],
     /// Whether the stream went back since the last read.
     pub sought: bool,
 }
@@ -126,10 +126,10 @@ pub struct Since<'a> {
 /// bubbles ([`Index`]): the one place either is written.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Log {
-    moments: Vec<Happening>,
+    happenings: Vec<Happening>,
     index: Index,
-    /// The run (one more each time moments are taken back), and the last
-    /// cuts: the run each began, and how many moments were kept then.
+    /// The run (one more each time happenings are taken back), and the last
+    /// cuts: the run each began, and how many happenings were kept then.
     run: u64,
     cuts: std::collections::VecDeque<(u64, usize)>,
 }
@@ -139,24 +139,24 @@ const CUTS: usize = 64;
 
 impl Log {
     pub(super) fn push(&mut self, at: f64, decided: f64, cue: Cue) {
-        let moment = Happening { at, decided, cue };
-        self.index.add(&moment);
-        self.moments.push(moment);
+        let happening = Happening { at, decided, cue };
+        self.index.add(&happening);
+        self.happenings.push(happening);
     }
 
     pub(super) fn all(&self) -> &[Happening] {
-        &self.moments
+        &self.happenings
     }
 
-    /// What its moments tell of the bubbles.
+    /// What its happenings tell of the bubbles.
     pub(super) fn index(&self) -> &Index {
         &self.index
     }
 
     fn cut(&mut self, keep: usize) {
-        self.moments.truncate(keep);
+        self.happenings.truncate(keep);
         self.index = Index::default();
-        for m in &self.moments {
+        for m in &self.happenings {
             self.index.add(m);
         }
         self.run += 1;
@@ -173,20 +173,20 @@ impl Log {
 
     /// Those decided at `from` or later taken back.
     pub(super) fn take_back(&mut self, from: f64) {
-        let keep = self.moments.partition_point(|m| m.decided < from);
-        if keep < self.moments.len() {
+        let keep = self.happenings.partition_point(|m| m.decided < from);
+        if keep < self.happenings.len() {
             self.cut(keep);
         }
     }
 
-    /// The moments new to `cursor`, which moves past them.
+    /// The happenings new to `cursor`, which moves past them.
     pub(super) fn since(&self, cursor: &mut Cursor) -> Since<'_> {
         let sought = cursor.run != Some(self.run);
         if sought {
             // A first read starts from now; one of an earlier run from the
             // least kept by the cuts since (none remembered: from none).
             cursor.at = match cursor.run {
-                None => self.moments.len(),
+                None => self.happenings.len(),
                 Some(r) => {
                     let kept = self.cuts.iter().filter(|c| c.0 > r).map(|c| c.1).min();
                     let known = self.cuts.front().is_some_and(|c| c.0 <= r + 1);
@@ -199,10 +199,10 @@ impl Log {
             };
             cursor.run = Some(self.run);
         }
-        let from = cursor.at.min(self.moments.len());
-        cursor.at = self.moments.len();
+        let from = cursor.at.min(self.happenings.len());
+        cursor.at = self.happenings.len();
         Since {
-            moments: &self.moments[from..],
+            happenings: &self.happenings[from..],
             sought,
         }
     }

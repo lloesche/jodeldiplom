@@ -23,7 +23,7 @@ fn a_built_in_theme_swaps_in_its_own_variants() {
     assert_eq!(struck(&winter, &shelf, "Brass"), ["BrassSaw", "BrassPd"]);
     assert!(struck(&winter, &shelf, "Kazoo").is_empty());
     let pop = Instruments::built_in().patch("Winter Pop").unwrap();
-    assert_eq!(built_in(&crate::theme::WINTER, Atom::Pop), pop);
+    assert_eq!(built_in_patch(&crate::theme::WINTER, "Pop"), Some(pop));
 }
 
 /// A user's swap swaps in an instrument of the user's own (a layered one

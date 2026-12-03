@@ -5,7 +5,8 @@
 //! and sound, and how the picture is
 //! graded. What it may override it names by its own key: a tier's colour
 //! ([`Theme::color`], by the tier), the count-in's accent
-//! ([`Theme::accent`]), an atom's patch ([`Theme::patch`]); whatever it
+//! ([`Theme::accent`]), an instrument it plays in another's place (its
+//! swaps: [`crate::themes::swaps`]); whatever it
 //! leaves out is as the tier's row or the palette has it. How it dresses
 //! the effects it always says: the fire's colours ([`Ramp`]), the marquee's
 //! bulbs ([`Palette`], [`BulbShape`]), the coins ([`Theme::coins`]), what
@@ -55,13 +56,11 @@ mod summer;
 mod winter;
 
 use iced::Color;
-use jodel_synth::Patch;
 
 use crate::gui::backdrop::theme_shader::Shader;
 use crate::gui::fx::{Fx, Use};
 use crate::gui::particles::Dress;
 use crate::gui::stage::palette::Rgb;
-use crate::sfx::conductor::Atom;
 use crate::tiers::Tier;
 
 pub use classic::CLASSIC;
@@ -371,7 +370,7 @@ impl Grade {
 /// A theme: its name (as the settings file has it) and the names it was
 /// saved under before, its title and what it is in a few words (as the
 /// settings screen and the Synth tab show it), what it overrides (the
-/// tiers' colours, the count-in's accent, atoms' patches), how it dresses
+/// tiers' colours, the count-in's accent), how it dresses
 /// the effects, the effects it holds throughout, its shader over the
 /// backdrop, the backdrop's grade and its look.
 #[derive(Debug)]
@@ -492,12 +491,6 @@ impl Theme {
             .unwrap_or(crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0))
     }
 
-    /// `atom`'s patch as built: the built-in instrument the theme plays it
-    /// on ([`crate::themes::swaps`]).
-    pub fn patch(&self, atom: Atom) -> Patch {
-        crate::themes::swaps::built_in(self, atom)
-    }
-
     /// Whether it holds `fx` throughout.
     pub fn holds(&self, fx: Fx) -> bool {
         self.always.iter().any(|u| u.fx == fx)
@@ -570,7 +563,9 @@ impl Default for &'static Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sfx::conductor::Atom;
     use crate::themes::swaps::{built_in_own, built_in_patch};
+    use jodel_synth::Patch;
 
     /// `theme`'s built-in patch for the instrument `name`.
     fn sound(theme: &Theme, name: &str) -> Patch {

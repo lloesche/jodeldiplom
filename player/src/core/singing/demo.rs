@@ -205,7 +205,7 @@ mod tests {
         let n = words();
         frames(&mut demo, &mut singing, 0.0, f64::from(n + 2));
         let popped: Vec<(usize, usize)> = singing
-            .moments()
+            .happenings()
             .iter()
             .filter_map(|m| match m.cue {
                 Cue::Pop(b) => Some((b.line, b.word)),
@@ -218,7 +218,7 @@ mod tests {
         let good = crate::tiers::Tier::ALL[0];
         assert_eq!(singing.rung(), Some(good));
         assert!(singing
-            .moments()
+            .happenings()
             .iter()
             .any(|m| m.cue == Cue::StreakUp(good)));
         assert!(t.demo, "the song is marked as the demo's");
@@ -277,7 +277,8 @@ mod tests {
         demo.hold();
         demo.let_go();
         let popped = |s: &Singing| {
-            (s.moments().iter()).any(|m| matches!(m.cue, Cue::Pop(b) if (b.line, b.word) == (0, 0)))
+            (s.happenings().iter())
+                .any(|m| matches!(m.cue, Cue::Pop(b) if (b.line, b.word) == (0, 0)))
         };
         assert!(popped(&singing), "the first word burst");
         let (tally, last) = (singing.tally, singing.last_heard().unwrap());
@@ -293,7 +294,7 @@ mod tests {
         let sang = overlap(&singing);
         assert!(sang.len() >= 14 && sang.iter().all(|h| h.1), "{sang:?}");
         let mut cursor = crate::core::singing::Cursor::default();
-        let _ = singing.moments_since(&mut cursor);
+        let _ = singing.happenings_since(&mut cursor);
         // The microphone as MicSession::sing hears it, silent: a frame
         // caught as the song is heard at `at`, each window frame followed.
         let mut at = last;
@@ -303,7 +304,7 @@ mod tests {
             at += HOP;
         }
         assert!(
-            !singing.moments_since(&mut cursor).sought,
+            !singing.happenings_since(&mut cursor).sought,
             "nothing taken back"
         );
         assert_eq!(overlap(&singing), sang, "the demo's frames stand");

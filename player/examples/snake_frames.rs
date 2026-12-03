@@ -171,7 +171,7 @@ fn main() {
                 singing.decided(t, amazing());
             }
         }
-        for m in &singing.moments()[told..] {
+        for m in &singing.happenings()[told..] {
             match m.cue {
                 Cue::Shot { from, to, .. } => {
                     let lands = m.at + jodeldiplom::core::bubbles::FLIGHT;
@@ -181,14 +181,14 @@ fn main() {
                     // A word rescued: a shot to it before.
                     let to = (b.line, b.word);
                     let shot = |c: &Cue| matches!(c, Cue::Shot { to: t, .. } if *t == to);
-                    let rescued = singing.moments().iter().any(|m| shot(&m.cue));
+                    let rescued = singing.happenings().iter().any(|m| shot(&m.cue));
                     let rescued = if rescued { " (rescued)" } else { "" };
                     println!("{:.2}: pop {to:?}{rescued}", m.at)
                 }
                 _ => {}
             }
         }
-        told = singing.moments().len();
+        told = singing.happenings().len();
         let picture = picture_at(&sung, now, &singing);
         let song = Song::new(&singing, sung.clone(), Some(26.0));
         let area = (0.0, 0.0, w as f32, h as f32);

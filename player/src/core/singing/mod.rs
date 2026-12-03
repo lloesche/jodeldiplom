@@ -17,7 +17,7 @@
 //! tier it reached. Without a reference the phrases have no shine, the
 //! words are scored all the same. What happens (a word scored, a bubble
 //! bursting, a shot rescuing a single word missed, the streak up or lost,
-//! a phrase's tier) is one stream of moments ([`Singing::moments_since`]).
+//! a phrase's tier) is one stream of moments ([`Singing::happenings_since`]).
 //!
 //! The song played in another key ([`Singing::set_key`]) has its notes in
 //! that key: they move by its semitones, so the singing is held against
@@ -42,16 +42,16 @@ use crate::tiers::Tier;
 
 mod bursts;
 mod demo;
+mod happenings;
 pub mod judge;
-mod moments;
 mod notes;
 mod tally;
 mod undo;
 
 pub use bursts::Rescue;
 pub use demo::Demo;
+pub use happenings::{Burst, Cue, Cursor, Happening, Since};
 pub use judge::{KeyStep, SungKey, KEY_FRAMES, SHARE, TOLERANCE};
-pub use moments::{Burst, Cue, Cursor, Happening, Since};
 pub use notes::{notes_of, LineNotes, Note, Notes};
 pub use tally::{Run, Tally};
 
@@ -152,9 +152,9 @@ pub struct Singing {
     /// Every frame since the singing last started over, as the shine
     /// measures it.
     frames: Vec<shine::Frame>,
-    /// What happened so far ([`Singing::moments_since`]), and what it
+    /// What happened so far ([`Singing::happenings_since`]), and what it
     /// tells of the bubbles (those burst, the words rescued).
-    log: moments::Log,
+    log: happenings::Log,
     /// How far the singer sings from the song (octaves aside).
     sung_key: SungKey,
     /// Each word's frames on a note, and those that hit.
@@ -511,12 +511,12 @@ impl Singing {
 
     /// The moments new to `cursor` (which moves past them), and whether
     /// what it read before was taken back.
-    pub fn moments_since(&self, cursor: &mut Cursor) -> Since<'_> {
+    pub fn happenings_since(&self, cursor: &mut Cursor) -> Since<'_> {
         self.log.since(cursor)
     }
 
     /// All the moments so far, in the order they were decided.
-    pub fn moments(&self) -> &[Happening] {
+    pub fn happenings(&self) -> &[Happening] {
         self.log.all()
     }
 

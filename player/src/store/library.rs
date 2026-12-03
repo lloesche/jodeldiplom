@@ -4,7 +4,7 @@
 //! them in ([`crate::themes::swaps`], [`crate::themes::events`]), on one
 //! thread, in the order asked, so an item kept under a new name is there
 //! before a theme names it, and an item renamed takes the themes' lines
-//! naming it along.
+//! naming it along (an instrument the user's jingles playing it too).
 
 use std::path::PathBuf;
 
@@ -53,7 +53,8 @@ pub enum ItemJob<T> {
         name: String,
     },
     /// The user's own item renamed ([`Library::rename`]), the user's
-    /// themes' lines naming it with it.
+    /// themes' lines naming it with it (and an instrument's, the user's
+    /// jingles playing it).
     Rename {
         /// Its name.
         from: String,
@@ -165,9 +166,27 @@ impl LibraryJob {
     pub(crate) fn run(self, libraries: &mut Libraries) -> Result<(), String> {
         let themes = libraries.themes.clone();
         match self {
-            LibraryJob::Instrument(job) => job.run(&mut libraries.instruments, |from, to| {
-                swaps::rename(&themes, from, to)
-            }),
+            LibraryJob::Instrument(job) => {
+                let jingles = &mut libraries.jingles;
+                job.run(&mut libraries.instruments, |from, to| {
+                    // The swaps and the jingles naming it, both tried.
+                    let swaps = swaps::rename(&themes, from, to);
+                    let played = crate::jingle::rename_instrument(jingles, from, to);
+                    let mut failed: Vec<String> = swaps.err().unwrap_or_default();
+                    failed.iter_mut().for_each(|t| *t = format!("{t}'s swaps"));
+                    failed.extend(
+                        played
+                            .err()
+                            .into_iter()
+                            .flatten()
+                            .map(|j| format!("the jingle {j}")),
+                    );
+                    match failed.is_empty() {
+                        true => Ok(()),
+                        false => Err(failed),
+                    }
+                })
+            }
             LibraryJob::Jingle(job) => job.run(&mut libraries.jingles, |from, to| {
                 events::rename(&themes, from, to)
             }),
@@ -224,16 +243,19 @@ impl Reloaded {
     }
 
     /// Everything `themes`, `instruments` and `jingles` hold: the catalog
-    /// and the books.
+    /// and the books (each jingle read once, for the book: the catalog
+    /// lists them as the book has them).
     pub fn of(
         themes: &Themes,
         instruments: &Collection<Instrument>,
         jingles: &Collection<Jingle>,
     ) -> Reloaded {
+        let book = JingleBook::default().reloaded(jingles);
+        let set = book.set_of(None);
         Reloaded {
             instruments: InstrumentBook::default().reloaded(instruments),
-            jingles: JingleBook::default().reloaded(jingles),
-            catalog: Catalog::read(themes, instruments, jingles),
+            catalog: Catalog::read(themes, instruments, (jingles, &set)),
+            jingles: book,
             answered: None,
         }
     }

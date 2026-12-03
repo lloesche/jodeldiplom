@@ -2,7 +2,7 @@
 //! input on its Effects strip ([`jodel_output::mixer::Effects`]), all of
 //! them live by our synth ([`conductor`]): the game's own in the song's
 //! tempo and key, each on the frame of the song where its moment is seen
-//! ([`moments`]); the result screen's after it ([`reveal`]).
+//! ([`happenings`]); the result screen's after it ([`reveal`]).
 //!
 //! The conductor is made for the device's rate (here, off the mixer
 //! thread) and its synth handed to the effects input
@@ -32,15 +32,17 @@
 //! The synth's bank is a slot an instrument ([`conductor::Slots`]): what
 //! the theme in force (the settings') plays is made ready for the game's
 //! conductor ([`conductor::Stage`]: the jingle each event plays, the slots
-//! its instruments are on, swaps and all) whenever the theme, the jingles
-//! or the libraries change, so another theme is in force from the next
-//! frame, mid-song too, and what sounds rings on. The Synth tab's keys are
+//! its instruments are on, swaps and all) whenever the theme, the stored
+//! jingles or the libraries change, so another theme is in force from the
+//! next frame, mid-song too, and what sounds or is cued rings on as it
+//! started: one owner keeps the slots and every stage on them
+//! ([conductor::stage::Stages]), a new instrument in an empty slot. The Synth tab's keys are
 //! played at once on the desk's frames by a player of the bench's own on
 //! the same synth ([`Sfx::bench`], [`bench::Bench`]), on slots of the
 //! bank of the bench's own ([`bench::Audition`]) told the patches of the
 //! instrument each key or tap names as it plays them, and again as the
 //! instrument the keys hold is edited; a jingle previewed (the
-//! sequencer's) is made ready on slots no stage of the game's needs. The
+//! sequencer's) is made ready by the same owner, alone. The
 //! patches as the state's book has them (edited, kept, or built in:
 //! [`crate::core::book`]) are what the slots are told; an edit after is
 //! told it as it plays, the patch changed alone (with nothing edited or
@@ -72,7 +74,7 @@
 
 pub mod bench;
 pub mod conductor;
-pub mod moments;
+pub mod happenings;
 pub mod reveal;
 
 use std::sync::Arc;
@@ -81,11 +83,11 @@ use jodel_output::mixer::{Effects, Fader, LiveCommands, Timebase};
 use jodel_playback::PlayState;
 use jodel_synth::{Patch, PatchId};
 
-pub use moments::{Cued, Frame, Moments};
+pub use happenings::{Cued, Frame, Happenings};
 
 use crate::core::desk::StripKind;
 use crate::core::{Bench, HeadFrame, State, Struck};
-use conductor::{Clock, Conductor, Event, Slots, Stage};
+use conductor::{Clock, Conductor, Event, Made, Stages};
 
 // The queue to the desk's synth takes a frame's worth of the most an
 // event sends, several times over (a ripple of pops, a rung and a phrase
@@ -126,24 +128,19 @@ struct Told {
 /// The game's sounds followed frame by frame.
 #[derive(Default)]
 pub struct Sfx {
-    moments: Moments,
+    happenings: Happenings,
     /// The conductor at the device's rate, its synth on the desk.
     conductor: Option<Conductor>,
     /// The Synth tab's player on the same synth.
     bench: Option<bench::Bench>,
-    /// The instruments' slots in the synth's bank, and what each was told
-    /// (none: nothing yet), and what that was made of: the patches' book's
-    /// revision and the slots' (none: not all told yet).
-    slots: Slots,
+    /// The instruments' slots in the synth's bank and the stages playing
+    /// on them (the game's, the sequencer's preview).
+    stages: Stages,
+    /// What each slot was told (none: nothing yet), and what that was made
+    /// of: the patches' book's revision and the slots' (none: not all told
+    /// yet).
     told: Vec<Option<Patch>>,
     told_of: Option<(u64, u64)>,
-    /// What the game plays in the theme in force, and what it was made of:
-    /// the theme, the jingles' book's revision, the catalog's.
-    stage: Option<Arc<Stage>>,
-    stage_of: Option<(&'static str, u64, u64)>,
-    /// What the bench's last jingle played on (its instruments' slots kept
-    /// from the game's while they ring).
-    bench_stage: Option<Arc<Stage>>,
     /// The bench's slots in the synth, and the patches it has in them.
     audition: Option<bench::Audition>,
     /// The keys of the bench held, and the sound they hold (its patches
@@ -177,7 +174,7 @@ impl Sfx {
         self.conductor_at(&desk, state);
         self.patches(state, &desk);
         self.loudness(state, &desk);
-        self.moments(state, &desk);
+        self.happenings(state, &desk);
         self.reveal(state, &desk);
         self.found(state, &desk);
     }
@@ -218,7 +215,7 @@ impl Sfx {
         let rate = desk.timebase.rate;
         let at = self.conductor.as_ref().map(Conductor::rate);
         let takes = (jodel_synth::dsp::Rate::MIN..=jodel_synth::dsp::Rate::MAX).contains(&rate);
-        let Some(stage) = self.stage.clone() else {
+        let Some(stage) = self.stages.game_stage().cloned() else {
             return;
         };
         if rate == 0 || at == Some(rate) || !takes {
@@ -226,15 +223,12 @@ impl Sfx {
         }
         let book = &state.patches;
         let idle = conductor::idle();
-        let bank = conductor::stage::bank(&self.slots, |n| book.patch(n), idle);
+        let slots = self.stages.slots();
+        let bank = conductor::stage::bank(slots, |n| book.patch(n), idle);
         self.told = (0..conductor::stage::SLOTS)
-            .map(|k| {
-                self.slots
-                    .named(PatchId::nth(k))
-                    .and_then(|n| book.patch(n))
-            })
+            .map(|k| slots.named(PatchId::nth(k)).and_then(|n| book.patch(n)))
             .collect();
-        self.told_of = Some((book.revision(), self.slots.revision()));
+        self.told_of = Some((book.revision(), slots.revision()));
         self.audition = Some(bench::Audition::new(idle));
         self.held.clear();
         self.held_sound = None;
@@ -247,24 +241,23 @@ impl Sfx {
     }
 
     /// What the game plays in the theme in force made ready (again where
-    /// the theme, the jingles or the libraries changed: its instruments in
-    /// slots the bench's jingle does not ring on), and the game's conductor
-    /// playing it.
+    /// the theme, the stored jingles or the libraries changed: its
+    /// instruments in slots no stage still rings on, [Stages::game]), and
+    /// the game's conductor playing it.
     fn in_theme(&mut self, state: &State) {
-        let theme = state.theme();
-        let of = (theme.name, state.jingles.revision(), state.catalog.revision);
         // A game theme is built in: the catalog always has it.
-        let entry = state.catalog.theme(theme.name);
-        if let (true, Some(entry)) = (self.stage_of != Some(of), entry) {
-            let bench = self.bench_stage.clone();
-            let keep = |n: &str| bench.as_ref().is_some_and(|s| s.names().contains(n));
-            let jingles = Arc::new(state.jingles.set_of(None));
-            let catalog = &state.catalog;
-            let stage = Stage::build(jingles, (entry, catalog), &[], (&mut self.slots, &keep));
-            self.stage = Some(Arc::new(stage));
-            self.stage_of = Some(of);
-        }
-        if let (Some(c), Some(stage)) = (self.conductor.as_mut(), self.stage.as_ref()) {
+        let Some(theme) = state.catalog.theme(state.theme().name) else {
+            return;
+        };
+        let patch = |n: &str| state.patches.patch(n).is_some();
+        let made = Made {
+            theme,
+            catalog: &state.catalog,
+            patch: &patch,
+        };
+        let jingles = &state.jingles;
+        let stage = (self.stages).game(made, (jingles.stored_revision(), || jingles.set_of(None)));
+        if let Some(c) = self.conductor.as_mut() {
             c.set_stage(stage);
         }
     }
@@ -277,17 +270,18 @@ impl Sfx {
             return;
         }
         let book = &state.patches;
-        if self.told_of == Some((book.revision(), self.slots.revision())) {
+        let slots = self.stages.slots();
+        if self.told_of == Some((book.revision(), slots.revision())) {
             return;
         }
         let mut out = desk.effects.commands(None);
-        let patch = |id: PatchId| self.slots.named(id).and_then(|n| book.patch(n));
+        let patch = |id: PatchId| slots.named(id).and_then(|n| book.patch(n));
         let all = tell_patches(&mut self.told, patch, |id, p| out.patch(id, p));
         // The instrument the keys hold, as edited: heard as it is edited.
         if let (Some(sound), Some(slots)) = (&self.held_sound, self.audition.as_mut()) {
             slots.tell(&struck(state, sound), |id, p| out.patch(id, p));
         }
-        self.told_of = all.then(|| (book.revision(), self.slots.revision()));
+        self.told_of = all.then(|| (book.revision(), slots.revision()));
     }
 
     /// The bench ready on the desk's frames: the conductor and the synth
@@ -318,7 +312,7 @@ impl Sfx {
         };
         match ask {
             Bench::Down { sound, note, held } => {
-                on.strike(state, &Struck::Sound(sound.clone()), note, Some(held));
+                on.strike(state, &Struck::Instrument(sound.clone()), note, Some(held));
                 drop(on);
                 if !self.held.contains(&held) {
                     self.held.push(held);
@@ -326,7 +320,7 @@ impl Sfx {
                 self.held_sound = Some(sound);
             }
             Bench::Tap { what, note } => {
-                if holding.is_none_or(|h| what == Struck::Sound(h)) {
+                if holding.is_none_or(|h| what == Struck::Instrument(h)) {
                     on.strike(state, &what, note, None);
                 }
             }
@@ -354,23 +348,20 @@ impl Sfx {
             key,
             bpm,
         } = ask;
-        let Some(entry) = state.catalog.theme(&theme) else {
+        let Some(theme) = state.catalog.theme(&theme) else {
             return;
         };
         let jingles = Arc::new(state.jingles.set_of(Some(&jingle)));
         let Some(place) = jingles.find(&jingle) else {
             return;
         };
-        let game = self.stage.clone();
-        let keep = |n: &str| game.as_ref().is_some_and(|s| s.names().contains(n));
-        let stage = Stage::build(
-            jingles,
-            (entry, &state.catalog),
-            &[place],
-            (&mut self.slots, &keep),
-        );
-        let stage = Arc::new(stage);
-        self.bench_stage = Some(Arc::clone(&stage));
+        let patch = |n: &str| state.patches.patch(n).is_some();
+        let made = Made {
+            theme,
+            catalog: &state.catalog,
+            patch: &patch,
+        };
+        let stage = self.stages.preview(made, jingles, place);
         let Some(mut on) = self.on_bench(state, &desk) else {
             return;
         };
@@ -436,7 +427,7 @@ impl Sfx {
     }
 
     /// The game's new moments played on `desk`.
-    fn moments(&mut self, state: &State, desk: &Desk<'_>) {
+    fn happenings(&mut self, state: &State, desk: &Desk<'_>) {
         let karaoke = &state.karaoke;
         // The song the singing is of, whatever plays now: its last
         // phrase's tier is decided as the next track comes.
@@ -450,7 +441,7 @@ impl Sfx {
         let shown = state.show().sounds;
         let left = !(sung && crate::core::karaoke::in_mode(state) && shown);
         if left {
-            self.moments.reset();
+            self.happenings.reset();
             self.call_off(desk);
             return;
         }
@@ -458,7 +449,7 @@ impl Sfx {
         self.anchors = state.playing.anchors_forgotten;
         let halted = state.playing.state != PlayState::Playing;
         let clock = karaoke.sung_clock(state.heard());
-        let frame = self.moments.frame(&karaoke.singing, clock);
+        let frame = self.happenings.frame(&karaoke.singing, clock);
         if moved || halted || frame.sought {
             self.call_off(desk);
         }
@@ -480,7 +471,7 @@ impl Sfx {
             at: Some(at),
         });
         for Cued { event, at } in waited.chain(frame.cues) {
-            if at.is_some_and(|at| at < clock - moments::STALE) {
+            if at.is_some_and(|at| at < clock - happenings::STALE) {
                 continue;
             }
             // Heard that much later than the singing's time; for now, on
@@ -601,7 +592,7 @@ impl OnBench<'_> {
     fn strike(&mut self, state: &State, what: &Struck, note: f32, held: Option<bench::Held>) {
         let named;
         let patches = match what {
-            Struck::Sound(name) => {
+            Struck::Instrument(name) => {
                 named = struck(state, name);
                 &named
             }
@@ -656,7 +647,7 @@ mod tests {
     #[test]
     fn an_edit_is_the_synth_s_patch() {
         let mut book = InstrumentBook::default();
-        let (_, slots) = Stage::built_in(&HALLOWEEN);
+        let (_, slots) = conductor::Stage::built_in(&HALLOWEEN);
         let (_, mut synth) = Conductor::new(48_000, &HALLOWEEN);
         let of = |book: &InstrumentBook| {
             let book = book.clone();
@@ -686,7 +677,7 @@ mod tests {
         assert_eq!(synth.patch(pop).copied(), book.patch("Halloween Pop"));
         assert_ne!(
             synth.patch(pop),
-            Some(&HALLOWEEN.patch(conductor::Atom::Pop))
+            crate::themes::swaps::built_in_patch(&HALLOWEEN, "Pop").as_ref()
         );
         let singer = slots.slot("Halloween Singer").unwrap();
         assert_eq!(synth.patch(singer).copied(), book.patch("Halloween Singer"));
@@ -694,15 +685,18 @@ mod tests {
     }
 
     /// The game's conductor plays the jingles as the user keeps them: the
-    /// stage made anew as the jingles' book changes (none kept: the
-    /// built-in jingles), and a jingle kept played as kept.
+    /// stage made anew as what the jingles' book stores changes (an edit
+    /// not kept: not made again), and a jingle kept played as kept.
     #[test]
     fn the_game_plays_a_kept_jingle() {
         use crate::jingle::edit::{Edit, NoteOp};
         let mut state = State::new("/music".into(), crate::config::Config::default());
         let mut sfx = Sfx::default();
         sfx.in_theme(&state);
-        sfx.conductor = Some(Conductor::on(48_000, sfx.stage.clone().unwrap()));
+        sfx.conductor = Some(Conductor::on(
+            48_000,
+            sfx.stages.game_stage().cloned().unwrap(),
+        ));
         let zap = |c: &mut Conductor| {
             let mut out: Vec<jodel_synth::Command> = Vec::new();
             c.event(&mut out, 1_000, Event::Zap { pan: 0.0 });
@@ -712,13 +706,18 @@ mod tests {
         let softer = (state.jingles.get("zap").unwrap())
             .applied(&Edit::note(0, 0, NoteOp::Vel(0.5)))
             .unwrap();
+        let was = Arc::clone(sfx.stages.game_stage().unwrap());
         state.jingles.set("zap", softer);
         sfx.in_theme(&state);
+        assert!(
+            Arc::ptr_eq(&was, sfx.stages.game_stage().unwrap()),
+            "not made again"
+        );
         assert_eq!(zap(sfx.conductor.as_mut().unwrap()).len(), built.len());
         state.jingles.keep("zap").unwrap();
         sfx.in_theme(&state);
         let c = sfx.conductor.as_mut().unwrap();
-        assert!(Arc::ptr_eq(c.stage(), sfx.stage.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(c.stage(), sfx.stages.game_stage().unwrap()));
         assert_ne!(zap(c), built, "the kept zap, softer");
     }
 }

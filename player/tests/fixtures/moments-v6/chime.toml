@@ -1,0 +1,134 @@
+# A phrase rated (and the diploma's points): bells struck in a quick
+# roll on the next beat (more the higher the tier), then by its tier
+# plucks up the chord, a brass hit or a "ta-daa", a choir with the low
+# tonic and glitter. Its tier is the phrase's (none: under the first).
+lands = "beat"
+
+# The pickup: a note at once, one a thirty-second before the hit.
+[[track]]
+kind = "notes"
+instrument = "Chime"
+anchor = "event"
+scale = "pentatonic"
+notes = [
+  { degree = 4, vel = 0.5, pan = -0.2 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Chime"
+at = -120
+scale = "pentatonic"
+notes = [
+  { degree = 5, vel = 0.55, pan = -0.1 },
+]
+
+# The bells, in sixty-fourths up the chord.
+[[track]]
+kind = "notes"
+instrument = "Chime"
+tier_level = { none = 0.5, Good = 0.58, Great = 0.66, Awesome = 0.74, Amazing = 0.82, Diva = 0.9 }
+register = 72
+keyless = "chord"
+notes = [
+  { step = 0, degree = 1, pan = -0.3 },
+  { step = 60, degree = 3, pan = -0.1 },
+  { step = 120, degree = 5, pan = 0.1, tiers = ["Great", "Awesome", "Amazing", "Diva"] },
+  { step = 180, degree = 8, pan = 0.3, tiers = ["Amazing", "Diva"] },
+]
+
+[[track]]
+kind = "notes"
+name = "plucks"
+tiers = ["Great", "Awesome", "Amazing", "Diva"]
+instrument = "Pluck"
+tier_level = { Great = 0.528, Awesome = 0.592, Amazing = 0.656, Diva = 0.72 }
+notes = [
+  { step = 240, degree = 3, vel = 0.8, pan = -0.21 },
+  { step = 480, degree = 5, vel = 0.8, pan = -0.07 },
+  { step = 720, degree = 8, vel = 0.8, pan = 0.07, tiers = ["Awesome", "Amazing", "Diva"] },
+  { step = 960, degree = 10, vel = 0.8, pan = 0.21, tiers = ["Amazing", "Diva"] },
+  { step = 1200, degree = 12, pan = 0.35, tiers = ["Diva"] },
+]
+
+# A short brass hit.
+[[track]]
+kind = "notes"
+name = "brass hit"
+tiers = ["Awesome"]
+instrument = "Brass"
+notes = [
+  { degree = 1, vel = 0.55, pan = -0.4, len = 480 },
+  { degree = 3, vel = 0.55, len = 480 },
+  { degree = 5, vel = 0.55, pan = 0.4, len = 480 },
+]
+
+# The "ta-daa": a short chord a sixteenth before the hit (where there is
+# room for it), a fuller one on it held a beat and a half.
+[[track]]
+kind = "notes"
+name = "ta-daa"
+tiers = ["Amazing", "Diva"]
+instrument = "Brass"
+at = -240
+notes = [
+  { degree = 1, vel = 0.5, pan = -0.4, len = 240 },
+  { degree = 3, vel = 0.5, len = 240 },
+  { degree = 5, vel = 0.5, pan = 0.4, len = 240 },
+]
+
+[[track]]
+kind = "notes"
+name = "ta-daa"
+tiers = ["Amazing", "Diva"]
+instrument = "Brass"
+notes = [
+  { degree = 1, vel = 0.65, pan = -0.4, len = 1440 },
+  { degree = 3, vel = 0.65, pan = -0.13, len = 1440 },
+  { degree = 5, vel = 0.65, pan = 0.13, len = 1440 },
+  { degree = 8, vel = 0.65, pan = 0.4, len = 1440 },
+]
+
+# The top's: a choir, the low tonic, glitter.
+[[track]]
+kind = "notes"
+name = "choir"
+tiers = ["Diva"]
+instrument = "Choir"
+notes = [
+  { degree = 1, vel = 0.7, pan = -0.4, len = 1920 },
+  { degree = 3, vel = 0.7, pan = -0.13, len = 1920 },
+  { degree = 5, vel = 0.7, pan = 0.13, len = 1920 },
+  { degree = 8, vel = 0.7, pan = 0.4, len = 1920 },
+]
+
+[[track]]
+kind = "notes"
+name = "choir"
+tiers = ["Diva"]
+instrument = "Low"
+register = 36
+notes = [
+  { degree = 1, vel = 0.7 },
+]
+
+[[track]]
+kind = "notes"
+name = "choir"
+tiers = ["Diva"]
+instrument = "Glitter"
+at = 240
+scale = "pentatonic"
+register = 72
+keyless = [96, 103, 108, 115]
+spread = 0.8
+notes = [
+  { step = 0, degree = [6, 15], vel = 0.45 },
+  { step = 120, degree = [6, 15], vel = 0.45 },
+  { step = 240, degree = [6, 15], vel = 0.45 },
+  { step = 360, degree = [6, 15], vel = 0.45 },
+  { step = 480, degree = [6, 15], vel = 0.45 },
+  { step = 600, degree = [6, 15], vel = 0.45 },
+  { step = 720, degree = [6, 15], vel = 0.45 },
+  { step = 840, degree = [6, 15], vel = 0.45 },
+]

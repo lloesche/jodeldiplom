@@ -413,7 +413,7 @@ impl Bench {
         (stage, key, bpm): (&Arc<Stage>, Option<&Key>, f64),
         preview: Preview,
     ) {
-        let beats = f64::from(preview.filter.from.max(0)) / f64::from(4 * crate::jingle::TICKS);
+        let beats = crate::jingle::beats(preview.filter.from.max(0));
         let early = (beats * 60.0 / bpm * f64::from(self.rate())).round() as u64;
         let start = at.saturating_sub(early);
         self.fresh(start, (stage, key, bpm));
@@ -658,8 +658,10 @@ mod tests {
     /// sound of more layers than slots plays the first ones.
     #[test]
     fn the_slots_are_told_each_patch_once() {
-        use crate::theme::CLASSIC;
-        let (pop, chime) = (CLASSIC.patch(Atom::Pop), CLASSIC.patch(Atom::Bell));
+        let p = |a: Atom| {
+            crate::themes::swaps::built_in_patch(&crate::theme::CLASSIC, a.name()).unwrap()
+        };
+        let (pop, chime) = (p(Atom::Pop), p(Atom::Bell));
         let mut slots = Audition::new(pop);
         let mut told = Vec::new();
         let ids = slots.tell(&[pop, chime], |id, p| {
@@ -697,7 +699,7 @@ mod tests {
         use crate::theme::{CLASSIC, HALLOWEEN};
         const RATE: u32 = 48_000;
         let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
-        let choir = HALLOWEEN.patch(Atom::Bell);
+        let choir = crate::themes::swaps::built_in_patch(&HALLOWEEN, Atom::Bell.name()).unwrap();
         let (one, two) = (conductor::audition(0), conductor::audition(1));
         assert!(synth.set_patch(one, choir) && synth.set_patch(two, choir));
         let mut bench = Bench::new(RATE);

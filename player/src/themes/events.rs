@@ -10,7 +10,7 @@
 //! there is no such jingle (it is silent). The first line whose jingle
 //! there is is taken ([`resolve`]); one naming a jingle there is none of is
 //! passed over (and noted). The events are the conductor's
-//! ([`crate::sfx::conductor::events`]); the jingles the library's, one for
+//! ([`crate::events`]); the jingles the library's, one for
 //! every theme ([`crate::jingle`]). Plain maps the events whose built-in
 //! jingle is another's (the diploma's points play the phrases' chimes, the
 //! rungs that sound alike one jingle); every built-in theme is based on
@@ -55,8 +55,8 @@ pub fn rename(user: &Path, from: &str, to: &str) -> Result<(), Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::EventId;
     use crate::jingle::Jingles;
-    use crate::sfx::conductor::events::EventId;
 
     /// The built-in themes' table walk: every event an built-in theme maps
     /// names a jingle there is, every jingle's instruments are instruments

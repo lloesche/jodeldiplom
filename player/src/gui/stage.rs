@@ -619,7 +619,7 @@ impl Stage {
         ));
         // The effects as strong as the singing and the music hold them;
         // those behind the tubes (the streak's rainbow bands).
-        let since = singing.moments_since(&mut self.run.cursor);
+        let since = singing.happenings_since(&mut self.run.cursor);
         let step = self.run.streak.step(singing, game, &since, clock);
         let music = fx::music::read(&fx::music::Heard {
             song: song.heard,

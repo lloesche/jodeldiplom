@@ -12,7 +12,7 @@
 //!
 //! Each note's variations (its seed on the synth, what it draws at
 //! random: a degree, a pan, a coin) come from a seed of its own, a hash of
-//! the event's count, the jingle's key (its variations' name), its track's
+//! the event's count, the jingle's key (its seed: [`crate::jingle::Jingle::key`]), its track's
 //! identity (its kind, name and instrument: [`crate::jingle::Keys`]) and
 //! the note's place in the track ([`seed`]): a note sounds the same
 //! whatever else is played, and a track added or moved elsewhere changes
@@ -25,8 +25,8 @@ use jodel_synth::{Commands, Tag};
 use super::sounds::{self, On, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::Conductor;
 use crate::jingle::{
-    hash, Anchor, Climb, Clink, Degree, Echo, From, Keyless, KeylessWord, Lands, Len, Note, Notes,
-    Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
+    beats, hash, Anchor, Climb, Clink, Degree, Echo, From, Keyless, KeylessWord, Lands, Len, Note,
+    Notes, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN,
 };
 use crate::tiers::Landing;
 use jodel_synth::PatchId;
@@ -54,31 +54,43 @@ impl Cue {
     }
 }
 
-/// Some of a jingle's tracks, by their places (the first 64).
+/// Some of a jingle's tracks, by their places: of the first [`TrackMask::SOLOS`]
+/// alone (a jingle has no more: [`crate::jingle::MOST_TRACKS`]), or all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrackMask(pub u64);
+pub struct TrackMask(u64);
 
 impl TrackMask {
-    /// Track `k` alone.
+    /// How many tracks one can be picked out of.
+    pub const SOLOS: usize = crate::jingle::MOST_TRACKS;
+
+    /// Every track.
+    pub const ALL: TrackMask = TrackMask(u64::MAX);
+
+    /// Track `k` alone (`k` under [`TrackMask::SOLOS`]; past them, every
+    /// track: one past them is never picked out).
     pub fn only(k: usize) -> TrackMask {
-        TrackMask(1u64.checked_shl(k as u32).unwrap_or(0))
+        debug_assert!(k < TrackMask::SOLOS, "track {k} of {}", TrackMask::SOLOS);
+        1u64.checked_shl(k as u32).map_or(TrackMask::ALL, TrackMask)
     }
 
     /// Whether it has track `k`.
     pub fn has(self, k: usize) -> bool {
-        k < 64 && self.0 & (1 << k) != 0
+        self == TrackMask::ALL || (k < TrackMask::SOLOS && self.0 & (1 << k) != 0)
     }
 }
 
-/// What of a jingle a preview plays: some of its tracks (none: all), and
+// A track's bit in a mask's word.
+const _: () = assert!(TrackMask::SOLOS <= u64::BITS as usize);
+
+/// What of a jingle a preview plays: some of its tracks (or all), and
 /// what starts at or after a tick from its hit (`from`: a note on the grid
 /// by its track's start and its step, any other track by its start; the
 /// jingles played inside it each from the same tick of its own). The game
 /// plays all of it ([`Filter::ALL`], lead-ins before the hit too).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Filter {
-    /// The tracks played (none: all).
-    pub tracks: Option<TrackMask>,
+    /// The tracks played.
+    pub tracks: TrackMask,
     /// The tick from the hit before which nothing plays.
     pub from: i32,
 }
@@ -92,13 +104,13 @@ impl Default for Filter {
 impl Filter {
     /// All of it: every track, from the earliest lead-in.
     pub const ALL: Filter = Filter {
-        tracks: None,
+        tracks: TrackMask::ALL,
         from: i32::MIN,
     };
 
     /// Whether track `k` plays.
     fn plays(self, k: usize) -> bool {
-        self.tracks.is_none_or(|m| m.has(k))
+        self.tracks.has(k)
     }
 
     /// Whether what starts `tick` ticks from the hit plays.
@@ -115,7 +127,7 @@ pub(crate) struct Played {
 }
 
 /// Where a note is in what is played: the event's count, the jingle's
-/// key (its variations' name's), its track's (its identity's).
+/// key (its seed's), its track's (its identity's).
 #[derive(Clone, Copy, Debug)]
 struct Whose {
     event: u32,
@@ -149,11 +161,6 @@ pub(crate) fn announcer_seed(event: u32) -> u32 {
     seed(w, 0)
 }
 
-/// Ticks in beats.
-fn ticks(t: i32) -> f64 {
-    f64::from(t) / f64::from(TICKS) / 4.0
-}
-
 /// `beats` from `from` in frames (before it when negative).
 fn shift(s: &Score, from: u64, beats: f64) -> u64 {
     if beats >= 0.0 {
@@ -167,7 +174,7 @@ fn shift(s: &Score, from: u64, beats: f64) -> u64 {
 /// and `secs` seconds on, each counted in frames by itself.
 fn start(s: &Score, from: u64, (bars, at, secs): (i32, i32, f64), bar: u32) -> u64 {
     let f = shift(s, from, f64::from(bars) * f64::from(bar));
-    shift(s, f, ticks(at)) + s.secs(secs)
+    shift(s, f, beats(at)) + s.secs(secs)
 }
 
 /// The chord tone (from 0: the tonic, the third, the fifth, the octave …)
@@ -275,7 +282,6 @@ fn note(
     cue: &Cue,
     (from, bar): (u64, u32),
 ) -> Option<u64> {
-    let k = n.taken_at(k);
     *s.seed = seed(w, k);
     let base = if t.transposes { cue.transpose } else { 0 };
     let index = n.degree.map(|d| index(s, d) + base);
@@ -304,11 +310,11 @@ fn note(
         return None;
     }
     let at = match t.time {
-        Time::Grid => shift(s, from, ticks(n.step)),
+        Time::Grid => shift(s, from, beats(n.step)),
         Time::Secs => from + s.secs(n.secs),
     };
     let len = match (n.len, n.hold) {
-        (Some(Len::Ticks(l)), _) => Some(s.beats(ticks(l))),
+        (Some(Len::Ticks(l)), _) => Some(s.beats(beats(l))),
         (Some(Len::Bars { bars }), _) => Some(s.beats(bars * f64::from(bar))),
         (None, Some(h)) => Some(s.secs(h)),
         (None, None) => None,
@@ -474,11 +480,12 @@ impl Conductor {
     ) -> Played {
         let stage = std::sync::Arc::clone(&self.stage);
         let m = stage.jingles().at(place);
-        let beats = |c: &Conductor, t: i32| (ticks(t) * c.clock.beat_len()).round().max(0.0) as u64;
-        let mut last = hit + beats(self, m.length);
+        let frames =
+            |c: &Conductor, t: i32| (beats(t) * c.clock.beat_len()).round().max(0.0) as u64;
+        let mut last = hit + frames(self, m.length);
         let mut subs: Option<u64> = None;
         let end = |c: &Conductor, last: u64, subs: Option<u64>| {
-            let own = last + beats(c, m.tail);
+            let own = last + frames(c, m.tail);
             subs.map_or(own, |s| s.max(own))
         };
         let lead_min = (LEAD_MIN * f64::from(self.rate)).round() as u64;
@@ -545,7 +552,7 @@ impl Conductor {
                         From::End => end(self, last, subs),
                     };
                     let inside = Filter {
-                        tracks: None,
+                        tracks: TrackMask::ALL,
                         ..filter
                     };
                     let played = self.play(out, (sub.index, inside), Cue { at, ..cue });
@@ -599,7 +606,7 @@ impl Conductor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sfx::conductor::events::EventId;
+    use crate::events::EventId;
     use crate::sfx::conductor::{Clock, Command};
 
     /// The notes of the jingle at `place` played (as a preview) through
@@ -643,7 +650,7 @@ mod tests {
         let alone = heard(
             place,
             Filter {
-                tracks: Some(TrackMask::only(arpeggio)),
+                tracks: TrackMask::only(arpeggio),
                 ..Filter::ALL
             },
         );
@@ -656,7 +663,7 @@ mod tests {
         let later = heard(
             place,
             Filter {
-                tracks: Some(TrackMask::only(arpeggio)),
+                tracks: TrackMask::only(arpeggio),
                 from: notes.notes[2].step,
             },
         );
@@ -667,12 +674,12 @@ mod tests {
         let on = heard(
             place,
             Filter {
-                tracks: None,
+                tracks: TrackMask::ALL,
                 from: 1,
             },
         );
         assert!(on.len() < all.len() && on.iter().any(|&(p, _)| p == chime));
         assert!(TrackMask::only(3).has(3) && !TrackMask::only(3).has(2));
-        assert!(!TrackMask::only(70).has(70));
+        assert!(TrackMask::ALL.has(70) && !TrackMask::only(3).has(70));
     }
 }

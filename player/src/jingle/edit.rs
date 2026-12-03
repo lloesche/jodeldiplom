@@ -391,7 +391,6 @@ fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), S
                     len: held.then_some(Len::Ticks(width.max(1))),
                     hold: None,
                     line: 0,
-                    place: None,
                 });
             } else {
                 for k in there.into_iter().rev() {

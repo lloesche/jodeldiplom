@@ -3,7 +3,7 @@
 //! tier the last phrase reached and its glow (0 off, up to the top's 1:
 //! [`crate::tiers::TierSpec::glow`]), when it last changed and how strong
 //! it showed then ([`Glow`]); read from the singing's moments
-//! ([`crate::core::singing::Singing::moments_since`]): each word scored
+//! ([`crate::core::singing::Singing::happenings_since`]): each word scored
 //! hit (its sparks), each phrase decided, with the tiers the glow went up
 //! with it (a step up each: a burst from the playhead,
 //! [`super::fx::step_up`]), and the multiplier's rung reached or lost. The
@@ -114,7 +114,7 @@ impl Streak {
                 ..Step::default()
             };
         }
-        let new = since.moments.iter().rev();
+        let new = since.happenings.iter().rev();
         let phrase = new.clone().find_map(|m| match m.cue {
             Cue::Phrase(p) => Some(p),
             _ => None,
@@ -147,8 +147,8 @@ mod tests {
     use super::*;
     use crate::core::singing::Happening;
 
-    fn since(moments: &[Happening], sought: bool) -> Since<'_> {
-        Since { moments, sought }
+    fn since(happenings: &[Happening], sought: bool) -> Since<'_> {
+        Since { happenings, sought }
     }
 
     fn phrase(end: f64, tier: Option<crate::core::shine::Tier>) -> Happening {

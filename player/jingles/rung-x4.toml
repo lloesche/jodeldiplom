@@ -2,7 +2,7 @@
 # its multiplier called out from the stinger's hit, its payout after
 # the stinger's end).
 # At the ×4 rung (Great).
-variations = "rung"
+seed = "rung"
 lands = "beat"
 
 [[track]]

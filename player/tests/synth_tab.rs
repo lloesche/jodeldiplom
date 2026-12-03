@@ -350,7 +350,7 @@ fn the_synth_tab_is_in_the_tab_cycle_and_its_keys_step() {
     assert_eq!(synth_tab::selected(&state).unwrap().name, last);
     let fx = update(&mut state, Action::Op(Op::Open));
     let tap = Bench::Tap {
-        what: Struck::Sound(last.clone()),
+        what: Struck::Instrument(last.clone()),
         note: synth_tab::LOW,
     };
     assert!(fx.contains(&Effect::Bench(tap)), "{fx:?}");

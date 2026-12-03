@@ -305,7 +305,7 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Cancel => state.synth.prompt = None,
         SynthAction::Tap => {
             if let Some(sound) = selected(state).map(|e| e.name.clone()) {
-                let what = Struck::Sound(sound);
+                let what = Struck::Instrument(sound);
                 fx.push(Effect::Bench(Bench::Tap { what, note: LOW }));
             }
         }

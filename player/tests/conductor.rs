@@ -135,22 +135,38 @@ fn conducting_allocates_nothing() {
 
 /// The theme switched as its sounds ring (the settings' row mid-song):
 /// the new theme's stage made ready off the synth's thread (its
-/// instruments given slots, the patches told where they changed, which
-/// allocates nothing), the conductor plays it; a chord held on a bell
-/// (by the Synth tab's keys' player, on its own slot) rings on in the
+/// instruments given empty slots, the patches told where they changed,
+/// which allocates nothing), the conductor plays it; a chord held on a
+/// bell (by the Synth tab's keys' player, on its own slot) rings on in the
 /// voice it started in, with no step in the sound bigger than its own
-/// before, and goes with its keys (no note stuck); the next word's pop is
+/// before, and goes with its keys (no note stuck); the top rung's payout
+/// cued before the switch for after it sounds on the patches it was cued
+/// with (the old theme's slots left as they were); the next word's pop is
 /// the new theme's, and so is every atom's note.
 #[test]
 fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
-    use jodeldiplom::instruments::Instruments;
+    use std::sync::Arc;
+
+    use jodeldiplom::instruments::built_in_patch;
     use jodeldiplom::sfx::bench::{Bench, Held};
-    use jodeldiplom::sfx::conductor::{audition, Atom, Stage};
-    use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
+    use jodeldiplom::sfx::conductor::{audition, idle, stage, Atom, Made, Stages};
+    use jodeldiplom::theme::{Theme, CLASSIC, HALLOWEEN};
     use jodeldiplom::themes::catalog::Catalog;
+    use jodeldiplom::themes::swaps;
     const RATE: u32 = 48_000;
     const BLOCK: usize = 480;
-    let (mut c, mut synth) = Conductor::new(RATE, &CLASSIC);
+    let catalog = Catalog::default();
+    let has = |n: &str| built_in_patch(n).is_some();
+    let made = |theme: &Theme| Made {
+        theme: catalog.theme(theme.name).unwrap(),
+        catalog: &catalog,
+        patch: &has,
+    };
+    let jingles = || (*jodeldiplom::jingle::built_in()).clone();
+    let mut stages = Stages::default();
+    let classic = Arc::clone(stages.game(made(&CLASSIC), (1, jingles)));
+    let mut synth = Conductor::synth(RATE, stage::bank(stages.slots(), built_in_patch, idle()));
+    let mut c = Conductor::on(RATE, classic);
     let mut keys = Bench::new(RATE);
     let word = Event::Word {
         streak: 1,
@@ -172,21 +188,28 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         }
         most
     };
-    // Halloween made ready in the same slots, before the switch.
-    let (_, mut slots) = Stage::built_in(&CLASSIC);
-    let catalog = Catalog::default();
-    let entry = catalog.theme(HALLOWEEN.name).unwrap();
-    let jingles = jodeldiplom::jingle::built_in();
-    let halloween = Stage::build(jingles, (entry, &catalog), &[], (&mut slots, &|_| false));
-    let halloween = std::sync::Arc::new(halloween);
-    let instruments = Instruments::built_in();
-    let told: Vec<_> = (slots.held())
-        .map(|(id, name)| (id, instruments.patch(name).unwrap()))
+    // Classic's slots as the synth has them.
+    let classic_slots: Vec<_> = (stages.slots().held())
+        .map(|(id, _)| (id, *synth.patch(id).unwrap()))
         .collect();
+    // Halloween made ready on the same slots, before the switch.
+    let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, jingles)));
+    let slots = stages.slots();
+    let told: Vec<_> = (slots.held())
+        .map(|(id, name)| (id, built_in_patch(name).unwrap()))
+        .collect();
+    let atoms: Vec<_> = (Atom::ALL.iter())
+        .map(|a| swaps::built_in_patch(&HALLOWEEN, a.name()).unwrap())
+        .collect();
+    let (pops, bell) = (
+        [&CLASSIC, &HALLOWEEN].map(|t| swaps::built_in_patch(t, "Pop")),
+        swaps::built_in_patch(&CLASSIC, Atom::Bell.name()).unwrap(),
+    );
     // The instrument a voice's slot holds.
     let whose = |v: &jodel_synth::VoiceView| slots.named(v.patch);
+    let classics = |v: &jodel_synth::VoiceView| classic_slots.iter().any(|(id, _)| *id == v.patch);
     let choir = audition(0);
-    assert!(synth.set_patch(choir, CLASSIC.patch(Atom::Bell)));
+    assert!(synth.set_patch(choir, bell));
     COUNTING.with(|on| on.set(true));
     for (k, note) in [(0, 60.0), (2, 64.0)] {
         keys.down(&mut synth, 0, (&[choir], note), Held::Key(k));
@@ -195,6 +218,10 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     // The chord settled, the pop gone.
     steps(&mut synth, 40);
     let before = steps(&mut synth, 20);
+    // The payout cued half a second on, before the switch.
+    let cued = synth.frame() + u64::from(RATE) / 2;
+    c.payout(&mut synth, cued);
+    let sounding = synth.voices().filter(|v| classics(v)).count();
     for &(id, patch) in &told {
         if synth.patch(id) != Some(&patch) {
             assert!(synth.set_patch(id, patch));
@@ -204,10 +231,17 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     let across = steps(&mut synth, 20);
     let held = synth.voices().filter(|v| v.held).count();
     let rings_on = (synth.voices().filter(|v| v.held)).all(|v| v.patch == choir);
+    // The payout's notes, on Classic's slots as they were.
+    let mut paid = 0;
+    while synth.frame() < cued + 3 * u64::from(RATE) {
+        steps(&mut synth, 1);
+        paid = paid.max(synth.voices().filter(|v| classics(v)).count());
+    }
+    let kept = (classic_slots.iter()).all(|(id, p)| synth.patch(*id) == Some(p));
     let at = synth.frame();
     c.event(&mut synth, at, word);
     steps(&mut synth, 2);
-    let pops = (synth.voices())
+    let pops_now = (synth.voices())
         .filter(|v| whose(v).is_some_and(|n| n.ends_with("Pop")))
         .map(|v| whose(&v) == Some("Halloween Pop"))
         .fold((0, true), |(n, all), new| (n + 1, all && new));
@@ -219,7 +253,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     // Every atom's note on its patch in the new theme.
     let mut amiss = None;
     let mut block = [0.0f32; 2 * jodel_synth::BLOCK];
-    for atom in Atom::ALL {
+    for (k, &atom) in Atom::ALL.iter().enumerate() {
         let at = synth.frame();
         let theirs = halloween.atom(atom)[0];
         keys.down(&mut synth, at, (&[theirs], 67.0), Held::Pointer);
@@ -229,7 +263,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         for _ in 0..100 {
             synth.render_to(&mut block);
             if synth.voices().any(|v| v.patch == theirs) {
-                right = synth.patch(theirs) == Some(&HALLOWEEN.patch(atom));
+                right = synth.patch(theirs) == Some(&atoms[k]);
                 break;
             }
         }
@@ -249,8 +283,16 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         across <= 1.5 * before + 1e-4,
         "no click: {across} across the switch, {before} before"
     );
-    assert!(pops.0 > 0 && pops.1, "the pop is the new theme's: {pops:?}");
-    assert_ne!(HALLOWEEN.patch(Atom::Pop), CLASSIC.patch(Atom::Pop));
+    assert!(
+        paid > sounding,
+        "the payout sounds after the switch: {paid} voices, {sounding} before"
+    );
+    assert!(kept, "on Classic's slots as they were cued");
+    assert!(
+        pops_now.0 > 0 && pops_now.1,
+        "the pop is the new theme's: {pops_now:?}"
+    );
+    assert_ne!(pops[0], pops[1]);
     assert_eq!(
         synth.voices().filter(|v| v.held).count(),
         0,

@@ -1,0 +1,116 @@
+# The top rung's encore, on a bar's first beat with room for its two
+# bars (at least two beats a bar): led in by a whoosh where the beat
+# before is clear of the singing, bells climbing and quickening, coins
+# pouring, the win on the next bar's first beat, coins thinning after.
+# Called off with the streak (its tag).
+lands = "payout"
+
+[[track]]
+kind = "notes"
+instrument = "Whoosh"
+at = -960
+drum = 72
+tag = "payout"
+notes = [
+  { vel = 0.6, len = 960 },
+]
+
+[[track]]
+kind = "climb"
+instrument = "Chime"
+scale = "chord"
+keyless = "chord"
+tag = "payout"
+vel = 0.45
+vel_step = 0.03
+pan = -0.5
+pan_step = 0.08
+sixteenths = 4
+
+[[track]]
+kind = "shower"
+instruments = ["CoinA", "CoinB", "CoinC"]
+scale = "pentatonic"
+register = 96
+degrees = [1, 3, 5, 2, 4, 6]
+keyless = [96, 103]
+tag = "payout"
+per_beat = 4
+bars = 1
+vel = 0.7
+thin = 0.5
+jitter = 0.25
+spread = 0.7
+
+# The win, on the next bar's first beat.
+[[track]]
+kind = "notes"
+instrument = "Brass"
+at_bars = 1
+tag = "payout"
+notes = [
+  { degree = 1, vel = 0.7, pan = -0.4, len = 1440 },
+  { degree = 3, vel = 0.7, pan = -0.13, len = 1440 },
+  { degree = 5, vel = 0.7, pan = 0.13, len = 1440 },
+  { degree = 8, vel = 0.7, pan = 0.4, len = 1440 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Chime"
+at_bars = 1
+register = 72
+keyless = "chord"
+tag = "payout"
+notes = [
+  { degree = 8, vel = 0.4, pan = 0.4 },
+  { degree = 10, vel = 0.4, pan = 0.2 },
+  { degree = 12, vel = 0.4 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Low"
+at_bars = 1
+register = 36
+tag = "payout"
+notes = [
+  { degree = 1, vel = 0.8 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Glitter"
+at_bars = 1
+at = 120
+scale = "pentatonic"
+register = 72
+keyless = [96, 103, 108, 115]
+spread = 0.8
+tag = "payout"
+notes = [
+  { step = 0, degree = [6, 15], vel = 0.45 },
+  { step = 120, degree = [6, 15], vel = 0.45 },
+  { step = 240, degree = [6, 15], vel = 0.45 },
+  { step = 360, degree = [6, 15], vel = 0.45 },
+  { step = 480, degree = [6, 15], vel = 0.45 },
+  { step = 600, degree = [6, 15], vel = 0.45 },
+  { step = 720, degree = [6, 15], vel = 0.45 },
+  { step = 840, degree = [6, 15], vel = 0.45 },
+]
+
+[[track]]
+kind = "shower"
+instruments = ["CoinA", "CoinB", "CoinC"]
+scale = "pentatonic"
+register = 96
+degrees = [1, 3, 5, 2, 4, 6]
+keyless = [96, 103]
+at_bars = 1
+tag = "payout"
+per_beat = 2
+bars = 1
+vel = 0.45
+thin = 0.5
+jitter = 0.25
+spread = 0.7

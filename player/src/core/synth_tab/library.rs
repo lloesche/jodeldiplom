@@ -285,9 +285,16 @@ pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<St
                     e.name
                 ));
             }
-            let users = state.catalog.shelf.used_by(&e.name);
-            if !users.is_empty() {
-                return nothing(format!("{} is a layer of {}", e.name, users.join(", ")));
+            // A layered sound's file is not rewritten: neither while one
+            // plays it. The jingles and the swaps are renamed with it, so it
+            // is only not deleted while they play it.
+            let users = state.catalog.instrument_users(&e.name);
+            if !users.layered.is_empty() {
+                let layered = users.layered.join(", ");
+                return nothing(format!("{} is a layer of {layered}", e.name));
+            }
+            if ask == Ask::Delete && !users.is_empty() {
+                return nothing(format!("{} is {}", e.name, users.said()));
             }
             if ask == Ask::Rename && !unsaved(state, e).is_empty() {
                 return nothing(format!("Save or undo {}'s edits first", e.name));

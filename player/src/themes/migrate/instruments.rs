@@ -29,7 +29,6 @@ use jodel_synth::Patch;
 
 use super::{apart, capitalised, relative, Step};
 use crate::instruments::{self, Instruments, Kind};
-use crate::library::Origin;
 use crate::store::dirs::Data;
 use crate::themes::table::{self, Mapped};
 use crate::themes::{swaps, user_file, Source, Themes, PLAIN};
@@ -196,12 +195,7 @@ fn take(
         ));
         return None;
     }
-    let built_kind = |name: &str| {
-        library
-            .as_built(name)
-            .map(|i| crate::library::Item::kind(&i))
-    };
-    if o.theme != PLAIN && built_kind(&o.name).is_none() {
+    if o.theme != PLAIN && library.as_built(&o.name).is_none() {
         crate::trace::note(format_args!(
             "migrate: {}'s {} is no built-in instrument's: it is kept apart",
             o.theme, o.name
@@ -221,31 +215,15 @@ fn take(
     };
     // A name no instrument of the user's has (case aside), nor one
     // planned; a built-in instrument's of its kind (its edit).
-    let free = |name: &str, named: &[String]| {
-        let lower = name.to_lowercase();
-        crate::library::check_name(name).is_ok()
-            && !named.iter().any(|n| n.to_lowercase() == lower)
-            && built_kind(name).is_none_or(|k| k == kind)
-            && library
-                .entry(name)
-                .is_none_or(|e| e.origin == Origin::BuiltIn)
-            && library.clash(name).is_none_or(|n| n == name)
-    };
     if o.theme == PLAIN {
-        if !free(&o.name, named) {
+        if !library.is_free(&o.name, Some(kind), named) {
             return None;
         }
         named.push(o.name.clone());
         return Some((o.name.clone(), bytes, false));
     }
     let base = format!("{} {}", capitalised(&o.theme), o.name);
-    let name = (1..100)
-        .map(|n| match n {
-            1 => base.clone(),
-            _ => format!("{base} {n}"),
-        })
-        .find(|n| free(n, named))?;
-    named.push(name.clone());
+    let name = library.free_name(&base, Some(kind), named)?;
     let first = swaps::maps(themes, &o.theme).mappings(&o.name);
     let map = first.first().is_none_or(|m| m.value != name);
     Some((name, bytes, map))

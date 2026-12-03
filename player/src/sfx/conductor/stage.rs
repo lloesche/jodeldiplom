@@ -6,22 +6,26 @@
 //! libraries change, so planning reads nothing and allocates nothing.
 //!
 //! The synth's bank is a slot an instrument ([`Slots`], [`SLOTS`] of them,
-//! then the bench's [`AUDITION`]): every patch a stage plays is given one,
-//! by its name, and keeps it while it is played; one no stage plays any
-//! more gives its slot to the next one needed. A user's instrument plays
-//! in the game once a jingle or a swap names it.
+//! then the bench's [`AUDITION`]), held by one owner ([`Stages`]: the
+//! game's stage, the sequencer's preview, and those they replaced that may
+//! still ring). Every patch a stage plays is given a slot by its name and
+//! keeps it while any of those plays it: a new one takes an empty slot,
+//! and only with none left the one needed longest ago that none of them
+//! plays. So a theme switched mid-song leaves what rings, and what is
+//! cued, on the patches it started on. A user's instrument plays in the
+//! game once a jingle or a swap names it.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
 use jodel_synth::{Bank, Patch, PatchId};
 
-use super::events::EventId;
 use super::palette::Atom;
+use crate::events::EventId;
 use crate::jingle::JingleSet;
 use crate::theme::{Theme, THEMES};
 use crate::themes::catalog::{Catalog, ThemeEntry};
-use crate::themes::{events, swaps};
+use crate::themes::swaps;
 
 /// The bank's slots for instruments.
 pub const SLOTS: usize = 256;
@@ -30,6 +34,11 @@ pub const SLOTS: usize = 256;
 /// the first, a layered one's each layer on one of its own (layers past
 /// these are not played: [`crate::sfx::bench::Audition`] says so).
 pub const AUDITION: usize = 8;
+
+/// How many stages replaced are kept as if they still played (their
+/// slots not taken while they may ring: a theme switched, a preview
+/// replaced).
+const RINGING: usize = 2;
 
 /// The bench's `k`th slot in the bank (`k` under [`AUDITION`]), after the
 /// instruments'.
@@ -52,10 +61,14 @@ pub fn bank(slots: &Slots, patch: impl Fn(&str) -> Option<Patch>, idle: Patch) -
 }
 
 /// The instruments' slots in the synth's bank: the patch instrument each
-/// holds, by its name.
+/// holds, by its name, and when a stage last needed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slots {
     names: Vec<Option<String>>,
+    /// Each slot's last placing that needed it.
+    needed: Vec<u64>,
+    /// The placings so far.
+    placings: u64,
     /// Its revision: new at every change of what a slot holds.
     revision: u64,
 }
@@ -64,6 +77,8 @@ impl Default for Slots {
     fn default() -> Slots {
         Slots {
             names: vec![None; SLOTS],
+            needed: vec![0; SLOTS],
+            placings: 0,
             revision: 0,
         }
     }
@@ -94,19 +109,31 @@ impl Slots {
         (self.names.iter().enumerate()).filter_map(|(k, n)| Some((PatchId::nth(k), n.as_deref()?)))
     }
 
-    /// A slot for each of `needed` (one it has, kept; else one holding
-    /// nothing `keep` keeps nor `needed` needs). Those past the last free
-    /// slot get none (and are noted).
+    /// A slot for each of `needed`: the one it has, else an empty one, else
+    /// (the bank full) the one needed longest ago of those neither `needed`
+    /// nor kept by `keep` (a stage that may still ring). Those past that get
+    /// none (and are noted).
     fn place(&mut self, needed: &BTreeSet<String>, keep: &dyn Fn(&str) -> bool) {
+        self.placings += 1;
         for name in needed {
-            if self.slot(name).is_some() {
+            if let Some(id) = self.slot(name) {
+                self.needed[id.index()] = self.placings;
                 continue;
             }
-            let free = (self.names.iter())
-                .position(|n| n.as_deref().is_none_or(|n| !needed.contains(n) && !keep(n)));
+            let empty = self.names.iter().position(Option::is_none);
+            let free = empty.or_else(|| {
+                (self.names.iter().enumerate())
+                    .filter(|(_, n)| {
+                        n.as_deref()
+                            .is_some_and(|n| !needed.contains(n) && !keep(n))
+                    })
+                    .min_by_key(|(k, _)| self.needed[*k])
+                    .map(|(k, _)| k)
+            });
             match free {
                 Some(k) => {
                     self.names[k] = Some(name.clone());
+                    self.needed[k] = self.placings;
                     self.revision += 1;
                 }
                 None => crate::trace::note(format_args!(
@@ -117,12 +144,36 @@ impl Slots {
     }
 }
 
+/// What a stage is made of: a theme as the catalog lists it, the catalog,
+/// and whether an instrument has a patch to play (the book's: one that has
+/// none, a file that does not read, gets no slot).
+#[derive(Clone, Copy)]
+pub struct Made<'a> {
+    /// The theme.
+    pub theme: &'a ThemeEntry,
+    /// The catalog it is of.
+    pub catalog: &'a Catalog,
+    /// Whether the instrument named has a patch.
+    pub patch: &'a dyn Fn(&str) -> bool,
+}
+
+/// What a stage plays from: every event's jingle (the game's), or one
+/// jingle by its place (a preview).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Roots {
+    /// The jingle each event plays.
+    Events,
+    /// The jingle at this place alone.
+    Jingle(usize),
+}
+
 /// What a theme plays, ready for the conductor (see the module).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Stage {
     /// The jingles.
     jingles: Arc<JingleSet>,
-    /// The jingle each event plays (its place), by [`EventId`].
+    /// The jingle each event plays (its place), by [`EventId`] (none for
+    /// a preview).
     events: Vec<Option<usize>>,
     /// Each jingle's (by place) tracks' instruments' slots: a track's
     /// instruments in their order, each the slots it strikes.
@@ -134,31 +185,42 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// What `theme` (as `catalog` lists it) plays from `jingles`: the
-    /// jingles its events play and those `more` names (by place), and what
-    /// they play inside them, their instruments and the atoms given slots
-    /// in `slots` (a slot an instrument `keep` keeps is not taken).
-    pub fn build(
+    /// What `made`'s theme plays from `jingles`, from `roots` (and what
+    /// they play inside them), their instruments and the atoms (the code's
+    /// calls play them anywhere) given slots in `slots`, none taken that
+    /// `keep` keeps.
+    fn build(
         jingles: Arc<JingleSet>,
-        (theme, catalog): (&ThemeEntry, &Catalog),
-        more: &[usize],
+        made: Made<'_>,
+        roots: Roots,
         (slots, keep): (&mut Slots, &dyn Fn(&str) -> bool),
     ) -> Stage {
-        let events: Vec<Option<usize>> = (EventId::all())
-            .map(|e| {
-                let r = events::resolve(&theme.events, &catalog.jingles, e.name());
-                r.found.then(|| jingles.find(&r.value)).flatten()
-            })
-            .collect();
+        let events: Vec<Option<usize>> = match roots {
+            Roots::Events => (EventId::all())
+                .map(|e| {
+                    let r = (made.theme.events).resolve(e.name(), |j| jingles.find(j).is_some());
+                    r.found.then(|| jingles.find(&r.value)).flatten()
+                })
+                .collect(),
+            Roots::Jingle(_) => Vec::new(),
+        };
+        let from: Vec<usize> = match roots {
+            Roots::Events => events.iter().flatten().copied().collect(),
+            Roots::Jingle(place) => vec![place],
+        };
         let mut played: Vec<usize> = Vec::new();
-        for &root in events.iter().flatten().chain(more) {
+        for root in from {
             for k in jingles.played_from(root) {
                 if !played.contains(&k) {
                     played.push(k);
                 }
             }
         }
-        let struck = |name: &str| swaps::struck(&theme.swaps, &catalog.shelf, name);
+        let struck = |name: &str| -> Vec<String> {
+            let mut names = swaps::struck(&made.theme.swaps, &made.catalog.shelf, name);
+            names.retain(|n| (made.patch)(n));
+            names
+        };
         let mut patches: Vec<Vec<Vec<Vec<String>>>> = vec![Vec::new(); jingles.jingles.len()];
         for &k in &played {
             patches[k] = (jingles.at(k).tracks().iter())
@@ -189,18 +251,29 @@ impl Stage {
         }
     }
 
+    /// The game's stage of `made` from `jingles` on slots of its own (a
+    /// synth of its own: what a theme as read plays).
+    pub fn alone(jingles: Arc<JingleSet>, made: Made<'_>) -> (Stage, Slots) {
+        let mut slots = Slots::default();
+        let stage = Stage::build(jingles, made, Roots::Events, (&mut slots, &|_| false));
+        (stage, slots)
+    }
+
     /// The built-in `theme`'s stage, as built, and the slots it was made in
     /// (fresh ones: the bank of a synth of its own).
     pub fn built_in(theme: &Theme) -> (Arc<Stage>, Slots) {
         static BUILT_IN: LazyLock<Vec<(Arc<Stage>, Slots)>> = LazyLock::new(|| {
             let catalog = Catalog::default();
+            let patch = |n: &str| crate::instruments::built_in_patch(n).is_some();
             (THEMES.iter())
                 .map(|t| {
-                    let mut slots = Slots::default();
-                    let entry = catalog.theme(t.name).expect("a built-in theme");
-                    let jingles = crate::jingle::built_in();
-                    let stage =
-                        Stage::build(jingles, (entry, &catalog), &[], (&mut slots, &|_| false));
+                    let theme = catalog.theme(t.name).expect("a built-in theme");
+                    let made = Made {
+                        theme,
+                        catalog: &catalog,
+                        patch: &patch,
+                    };
+                    let (stage, slots) = Stage::alone(crate::jingle::built_in(), made);
                     (Arc::new(stage), slots)
                 })
                 .collect()
@@ -238,10 +311,92 @@ impl Stage {
     }
 }
 
+/// What the game's stage was made of: the theme, the stored jingles'
+/// revision, the catalog's (the patches' presence goes with the catalog:
+/// an instrument is added or goes as the libraries are read again).
+type GameOf = (String, u64, u64);
+
+/// The synth's slots and every stage playing on them (see the module): the
+/// game's, and what it was made of; the sequencer's last preview; those
+/// they replaced, newest last, that may still ring.
+#[derive(Default)]
+pub struct Stages {
+    slots: Slots,
+    game: Option<(Arc<Stage>, GameOf)>,
+    preview: Option<Arc<Stage>>,
+    ringing: Vec<Arc<Stage>>,
+}
+
+impl Stages {
+    /// The slots.
+    pub fn slots(&self) -> &Slots {
+        &self.slots
+    }
+
+    /// The game's stage, if one is made.
+    pub fn game_stage(&self) -> Option<&Arc<Stage>> {
+        self.game.as_ref().map(|(s, _)| s)
+    }
+
+    /// The game's stage of `made`, from the stored jingles (`jingles`: their
+    /// revision, and them put together), made again where the theme, the
+    /// jingles or the catalog changed (the one it replaces kept ringing).
+    pub fn game(
+        &mut self,
+        made: Made<'_>,
+        (revision, jingles): (u64, impl FnOnce() -> JingleSet),
+    ) -> &Arc<Stage> {
+        let of = (made.theme.name.as_str(), revision, made.catalog.revision);
+        let fresh = (self.game.as_ref()).is_some_and(|(_, (t, r, c))| (t.as_str(), *r, *c) == of);
+        if !fresh {
+            let was = self.game.take().map(|(s, _)| s);
+            self.ringing_on(was);
+            let stage = self.build(Arc::new(jingles()), made, Roots::Events);
+            let of = (made.theme.name.clone(), revision, made.catalog.revision);
+            self.game = Some((stage, of));
+        }
+        &self.game.as_ref().expect("made just now").0
+    }
+
+    /// The stage of a preview of the jingle at `place` of `jingles` in
+    /// `made`'s theme (the last one it replaces kept ringing).
+    pub fn preview(&mut self, made: Made<'_>, jingles: Arc<JingleSet>, place: usize) -> Arc<Stage> {
+        let was = self.preview.take();
+        self.ringing_on(was);
+        let stage = self.build(jingles, made, Roots::Jingle(place));
+        self.preview = Some(Arc::clone(&stage));
+        stage
+    }
+
+    /// `was` (a stage replaced) kept as ringing, the oldest let go past
+    /// [`RINGING`].
+    fn ringing_on(&mut self, was: Option<Arc<Stage>>) {
+        self.ringing.extend(was);
+        let over = self.ringing.len().saturating_sub(RINGING);
+        self.ringing.drain(..over);
+    }
+
+    /// A stage built on the slots, none taken that a stage plays.
+    fn build(&mut self, jingles: Arc<JingleSet>, made: Made<'_>, roots: Roots) -> Arc<Stage> {
+        let Stages {
+            slots,
+            game,
+            preview,
+            ringing,
+        } = self;
+        let playing: Vec<&Arc<Stage>> = (game.iter().map(|(s, _)| s))
+            .chain(preview.iter())
+            .chain(ringing.iter())
+            .collect();
+        let keep = |n: &str| playing.iter().any(|s| s.names.contains(n));
+        Arc::new(Stage::build(jingles, made, roots, (slots, &keep)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{CLASSIC, WINTER};
+    use crate::theme::{CLASSIC, HALLOWEEN, WINTER};
 
     /// A built-in stage: every event that plays a jingle has one, every
     /// track of a jingle an event plays strikes slots of the instruments
@@ -278,20 +433,84 @@ mod tests {
         assert_eq!(brass, layers);
     }
 
-    /// Slots kept as they are where their instruments are still needed (or
-    /// kept), a new one in a slot no stage needs.
+    /// A slot stays with its instrument while it is needed or kept; a new
+    /// one takes an empty slot first, and with none left the one needed
+    /// longest ago that is neither needed nor kept; with none of those, it
+    /// is not played.
     #[test]
     fn a_slot_stays_with_its_instrument() {
         let mut slots = Slots::default();
         let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<BTreeSet<_>>();
         slots.place(&names(&["A", "B"]), &|_| false);
         let (a, b) = (slots.slot("A").unwrap(), slots.slot("B").unwrap());
-        slots.place(&names(&["B", "C"]), &|n| n == "A");
+        slots.place(&names(&["B", "C"]), &|_| false);
         assert_eq!((slots.slot("A"), slots.slot("B")), (Some(a), Some(b)));
         let c = slots.slot("C").unwrap();
-        assert!(c != a && c != b);
-        slots.place(&names(&["D"]), &|_| false);
-        assert_eq!(slots.held().count(), 3, "D in a slot none needs");
-        assert_eq!(slots.named(slots.slot("D").unwrap()), Some("D"));
+        assert!(c != a && c != b, "an empty slot, A's left as it is");
+        // The bank full: the one needed longest ago that is not kept.
+        let many: Vec<String> = (0..SLOTS - 3).map(|k| format!("n{k}")).collect();
+        let many: BTreeSet<String> = many.into_iter().collect();
+        slots.place(&many, &|_| false);
+        assert_eq!(slots.held().count(), SLOTS);
+        slots.place(&names(&["D"]), &|n| n == "A");
+        assert_eq!(slots.slot("D"), Some(b), "B's: needed before C, A kept");
+        assert_eq!(slots.slot("A"), Some(a));
+        let before = slots.clone();
+        let all: BTreeSet<String> = (slots.held().map(|(_, n)| n.to_owned())).collect();
+        slots.place(&names(&["E"]), &|n| all.contains(n));
+        assert_eq!(
+            slots,
+            Slots {
+                placings: before.placings + 1,
+                ..before
+            },
+            "none free"
+        );
+    }
+
+    /// The game's stage switched to another theme leaves the one it
+    /// replaced its slots (what rings and what is cued plays on as it
+    /// started), the new theme's instruments in empty ones; it is made
+    /// again only where what it is made of changed; a preview takes no slot
+    /// a stage plays.
+    #[test]
+    fn a_theme_switched_leaves_the_slots_that_ring() {
+        let catalog = Catalog::default();
+        let patch = |n: &str| crate::instruments::built_in_patch(n).is_some();
+        let made = |theme: &Theme| Made {
+            theme: catalog.theme(theme.name).unwrap(),
+            catalog: &catalog,
+            patch: &patch,
+        };
+        let mut stages = Stages::default();
+        let jingles = || (*crate::jingle::built_in()).clone();
+        let classic = Arc::clone(stages.game(made(&CLASSIC), (1, jingles)));
+        let held: Vec<(PatchId, String)> =
+            (stages.slots().held().map(|(id, n)| (id, n.to_owned()))).collect();
+        let again = stages.game(made(&CLASSIC), (1, || unreachable!("not made again")));
+        assert!(Arc::ptr_eq(&classic, again));
+        let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, jingles)));
+        for (id, name) in &held {
+            assert_eq!(
+                stages.slots().named(*id),
+                Some(name.as_str()),
+                "{name} kept"
+            );
+        }
+        let pop = halloween.atom(Atom::Pop)[0];
+        assert_eq!(stages.slots().named(pop), Some("Halloween Pop"));
+        assert_ne!(classic.atom(Atom::Pop), [pop]);
+        let set = crate::jingle::built_in();
+        let zap = set.find("zap").unwrap();
+        let preview = stages.preview(made(&WINTER), Arc::clone(&set), zap);
+        assert!(preview.jingle(EventId::ZAP).is_none(), "one jingle alone");
+        for (id, name) in &held {
+            assert_eq!(
+                stages.slots().named(*id),
+                Some(name.as_str()),
+                "{name} kept"
+            );
+        }
+        assert!(preview.names().len() < halloween.names().len());
     }
 }

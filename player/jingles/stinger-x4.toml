@@ -3,7 +3,7 @@
 # the rung); higher up an octave under the hit with a bell, the bell's
 # tremolo and the register's ka-ching, held brass, glitter.
 # At the ×4 rung (Great).
-variations = "stinger"
+seed = "stinger"
 lands = "beat"
 length = 480
 tail = 480
