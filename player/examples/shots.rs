@@ -807,6 +807,38 @@ fn main() {
                     }],
                 )
             }),
+            ("synth-seq-drum", {
+                // The register's Thud chosen (a drum: one row, its notes
+                // the grid's height), a note added there and chosen
+                // (its glow inside the grid), the moment edited (Undo
+                // edits beside As built).
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::moment::cursor::{Focus, On};
+                use jodeldiplom::moment::edit::{Edit, Reach, Row, TrackOp};
+                let focus = Focus {
+                    track: 9,
+                    tick: 480,
+                    row: Row::Drum,
+                };
+                let add = TrackOp::Toggle {
+                    step: 480,
+                    width: 120,
+                    row: Row::Drum,
+                    reach: Reach::Cell,
+                };
+                synth_seq(
+                    &state,
+                    "stinger",
+                    &[
+                        SeqAction::Track(Some(9)),
+                        SeqAction::Press {
+                            focus,
+                            on: On::Roll,
+                            edit: Some(Edit::track(9, add)),
+                        },
+                    ],
+                )
+            }),
             ("synth-seq-settings", {
                 // The payout's shower chosen: off the grid, its settings.
                 use jodeldiplom::core::sequencer::SeqAction;

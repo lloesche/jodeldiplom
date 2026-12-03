@@ -2,12 +2,12 @@ use iced::mouse::Cursor;
 use iced::{Point, Rectangle, Size};
 use jodel_rhythm::key::Key;
 
-use super::roll::{self, Down, Drag, Roll};
+use super::roll::{self, Down, Drag, Grip, Held, Roll};
 use super::scale::Rows;
 use super::steps::{self, Hit, Lanes};
 use super::{note_hand, Action, Columns, Focus, On, Row, Span, View};
 use crate::moment::edit::{Edit, NoteOp, Reach, TrackOp};
-use crate::moment::{Moment, Notes, Scale};
+use crate::moment::{Degree, Moment, Notes, Scale};
 use crate::theme::CLASSIC;
 use crate::tiers::Tier;
 
@@ -112,20 +112,20 @@ fn the_overview_lays_notes_and_says_what_is_pressed() {
     assert!(near(bead.center_x(), cell.center_x()) && near(bead.width, bead.height));
     // Presses.
     let hit = |p: Point| lanes.hit(p, &m);
-    let at = lanes.cell(0, 240).center();
-    assert_eq!(hit(at), Some(Hit::Step(0, 240)));
-    let pressed = steps::action(Hit::Step(0, 240), &m, &v);
+    let at = lanes.cell(0, 2640).center();
+    assert_eq!(hit(at), Some(Hit::Step(0, 2640)));
+    let pressed = steps::action(Hit::Step(0, 2640), &m, &v);
     let want = Action::Press {
         focus: Focus {
             track: 0,
-            tick: 240,
+            tick: 2640,
             row: Row::Degree(1),
         },
         on: On::Steps,
         edit: Some(Edit::track(
             0,
             TrackOp::Toggle {
-                step: 240,
+                step: 2640,
                 width: v.span.res,
                 row: Row::Degree(1),
                 reach: Reach::Step,
@@ -217,7 +217,10 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     );
     let res = v.span.res;
     match roll::down(roll::Hit::End(0), 0, t, None, res) {
-        Down::Drag(mut d) => {
+        Down {
+            say: None,
+            grip: Some(Grip::End(mut d)),
+        } => {
             assert_eq!(
                 d,
                 Drag {
@@ -227,18 +230,24 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
                     len: Some(480)
                 }
             );
-            assert_eq!(d.to(480), None);
+            assert_eq!(d.to(Some(480)), None);
             assert_eq!(
-                d.to(720),
+                d.to(Some(720)),
                 Some(Edit::note(0, 0, NoteOp::Stretch(Some(720))))
             );
+            assert_eq!(d.to(None), Some(Edit::note(0, 0, NoteOp::Stretch(None))));
         }
         other => panic!("{other:?}"),
     }
+    // A press on a note chooses it, the one under the cursor too: it is
+    // never taken away.
     let on = |focus| roll::down(roll::Hit::Note(1), 0, t, focus, res);
     assert!(matches!(
         on(None),
-        Down::Say(Action::Press { edit: None, .. })
+        Down {
+            say: Some(Action::Press { edit: None, .. }),
+            grip: Some(Grip::Body(_)),
+        }
     ));
     v.focus = Some(Focus {
         track: 0,
@@ -246,15 +255,184 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
         row: Row::Degree(3),
     });
     assert_eq!(
-        on(v.focus),
-        Down::Say(Action::Press {
+        on(v.focus).say,
+        Some(Action::Press {
             focus: v.focus.unwrap(),
             on: On::Roll,
-            edit: Some(Edit::note(0, 1, NoteOp::Delete)),
+            edit: None,
         })
     );
-    assert_eq!(roll.len_to(0, roll.columns().x(960)), 960);
-    assert_eq!(roll.len_to(0, roll.columns().x(0)), res);
+    assert_eq!(roll.len_to(0, roll.columns().x(960)), Some(960));
+    assert_eq!(roll.len_to(0, roll.columns().x(res)), Some(res));
+    assert_eq!(roll.len_to(0, roll.columns().x(0)), None);
+}
+
+/// A track of one-shots (one on the first step, one a bar on) and a
+/// held one a sixty-fourth long: the grid in sixty-fourths.
+fn shots() -> Moment {
+    Moment::read(
+        "test",
+        "lands = \"now\"
+[[track]]
+kind = \"notes\"
+instrument = \"Pluck\"
+notes = [{ degree = 1 }, { step = 960, degree = 1 }, { step = 1920, degree = 5, len = 60 }]
+",
+    )
+    .unwrap()
+}
+
+/// A one-shot's end pressed and let go, the pointer still (or a few
+/// points off): nothing changes; dragged out it is held, on the grid's
+/// finest steps (here sixty-fourths); dragged back to its start, it is a
+/// one-shot again.
+#[test]
+fn a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot() {
+    let m = shots();
+    let v = view(&m);
+    assert_eq!(v.span.res, 60);
+    let t = notes(&m, 0);
+    let roll = Roll::local(Size::new(900.0, 600.0), t, &v);
+    let pill = roll.note(t, 0);
+    let end = Point::new(pill.x + pill.width - 1.0, pill.center_y());
+    assert_eq!(roll.hit(end, t), Some(roll::Hit::End(0)));
+    let grip = roll::down(roll::Hit::End(0), 0, t, None, v.span.res)
+        .grip
+        .unwrap();
+    let mut held = Held::take(grip, end);
+    let nudge = Point::new(end.x + 2.0, end.y + 1.0);
+    assert_eq!(
+        held.moved(&roll, &m, nudge),
+        Some(None),
+        "a press that stays"
+    );
+    assert_eq!(held.moved(&roll, &m, end), Some(None));
+    let c = roll.columns();
+    let out = Point::new(c.x(180) + 1.0, end.y);
+    assert_eq!(
+        held.moved(&roll, &m, out),
+        Some(Some(Action::Edit(Edit::note(
+            0,
+            0,
+            NoteOp::Stretch(Some(180))
+        ))))
+    );
+    let fine = Point::new(c.x(60) + 1.0, end.y);
+    assert_eq!(
+        held.moved(&roll, &m, fine),
+        Some(Some(Action::Edit(Edit::note(
+            0,
+            0,
+            NoteOp::Stretch(Some(60))
+        ))))
+    );
+    let back = Point::new(c.x(0) + 2.0, end.y);
+    assert_eq!(
+        held.moved(&roll, &m, back),
+        Some(Some(Action::Edit(Edit::note(0, 0, NoteOp::Stretch(None)))))
+    );
+    assert_eq!(held.moved(&roll, &m, back), Some(None), "the same length");
+    assert_eq!(Held::default().moved(&roll, &m, back), None, "nothing held");
+}
+
+/// A note's body dragged moves it over steps and rows (the cursor with
+/// it); onto a note on its pitch it is refused and stays where it last
+/// fitted; a press that stays moves nothing.
+#[test]
+fn a_note_s_body_drags_it_over_steps_and_rows() {
+    let mut m = shots();
+    let v = view(&m);
+    let t = notes(&m, 0).clone();
+    let roll = Roll::local(Size::new(900.0, 600.0), &t, &v);
+    let body = roll.note(&t, 0);
+    let at = Point::new(body.x + 1.0, body.center_y());
+    assert_eq!(roll.hit(at, &t), Some(roll::Hit::Note(0)));
+    let grip = roll::down(roll::Hit::Note(0), 0, &t, None, v.span.res)
+        .grip
+        .unwrap();
+    let mut held = Held::take(grip, at);
+    assert_eq!(
+        held.moved(&roll, &m, Point::new(at.x + 1.0, at.y)),
+        Some(None)
+    );
+    let (w, h) = (roll.columns().width(), roll.row_height());
+    // Eight sixty-fourths on and two rows up.
+    let there = Point::new(at.x + 8.0 * w, at.y - 2.0 * h);
+    let said = held.moved(&roll, &m, there).flatten();
+    let edit = Edit::note(
+        0,
+        0,
+        NoteOp::Move {
+            step: 480,
+            row: Row::Degree(3),
+        },
+    );
+    assert_eq!(
+        said,
+        Some(Action::Press {
+            focus: Focus {
+                track: 0,
+                tick: 480,
+                row: Row::Degree(3)
+            },
+            on: On::Roll,
+            edit: Some(edit.clone()),
+        })
+    );
+    m.apply(&edit).unwrap();
+    let moved = notes(&m, 0);
+    assert!(moved
+        .notes
+        .iter()
+        .any(|n| n.step == 480 && n.degree == Some(Degree::Of(3))));
+    // Onto the note a bar on, on its first row: refused, it stays.
+    let onto = Point::new(at.x + 16.0 * w, at.y);
+    assert_eq!(held.moved(&roll, &m, onto), Some(None));
+    // On past it, it goes on from where it last fitted.
+    let past = Point::new(at.x + 20.0 * w, at.y);
+    let said = held.moved(&roll, &m, past).flatten();
+    assert!(
+        matches!(
+            said,
+            Some(Action::Press {
+                focus: Focus { tick: 1200, .. },
+                ..
+            })
+        ),
+        "{said:?}"
+    );
+}
+
+/// The overview: a press on a step with a note chooses it, taking
+/// nothing away; the level's LEDs set the level on its step.
+#[test]
+fn the_overview_chooses_notes_and_snaps_the_level() {
+    let m = moment();
+    let v = view(&m);
+    assert_eq!(
+        steps::action(Hit::Step(0, 0), &m, &v),
+        Action::Press {
+            focus: Focus {
+                track: 0,
+                tick: 0,
+                row: Row::Degree(1)
+            },
+            on: On::Steps,
+            edit: None,
+        }
+    );
+    let Action::Edit(Edit::Track {
+        op: TrackOp::Param { value, .. },
+        ..
+    }) = steps::action(Hit::Level(0, 0.734_126_9), &m, &v)
+    else {
+        panic!("a level");
+    };
+    let k = crate::moment::knobs::knobs(&m.tracks()[0])[crate::moment::knobs::LEVEL];
+    assert_eq!(value, k.at(0.734_126_9));
+    assert!(value != f64::from(0.734_126_9_f32));
+    let digits = format!("{value}");
+    assert!(digits.len() <= 5, "{digits}");
 }
 
 /// The pieces: a row and its beats a track, its LEDs, its notes, a chip's

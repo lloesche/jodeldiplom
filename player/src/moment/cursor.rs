@@ -118,6 +118,12 @@ pub enum Press {
     /// The note there a step shorter (one held a step: as its patch holds
     /// it).
     Shorter,
+    /// The note there a step earlier, the cursor with it.
+    Earlier,
+    /// The note there a step later, the cursor with it.
+    Later,
+    /// The note there taken away.
+    Delete,
 }
 
 /// What a key comes to: where the cursor goes, and what it asks of the
@@ -259,6 +265,24 @@ impl Focus {
                 };
                 edit(Edit::note(track, k, NoteOp::Stretch(len)), Row::of(n))
             }),
+            (Press::Earlier | Press::Later, _) => note.map_or(moved(self), |k| {
+                let n = &t.notes[k];
+                let by = if press == Press::Later { res } else { -res };
+                let to = (self.tick + by).clamp(span.from, last);
+                if to == self.tick {
+                    return moved(self);
+                }
+                let step = n.step + to - self.tick;
+                let row = Row::of(n);
+                Answer {
+                    focus: Focus { tick: to, ..self },
+                    edit: Some(Edit::note(track, k, NoteOp::Move { step, row })),
+                }
+            }),
+            (Press::Delete, _) => note.map_or(moved(self), |k| Answer {
+                focus: self,
+                edit: Some(Edit::note(track, k, NoteOp::Delete)),
+            }),
             (Press::Left | Press::Right, _) => moved(self),
         }
     }
@@ -343,5 +367,36 @@ mod tests {
         };
         assert!(off.press(Press::Raise, On::Roll, span, &m).edit.is_none());
         assert!(off.press(Press::Raise, On::Steps, span, &m).edit.is_some());
+    }
+
+    /// Alt with the arrows moves the note there a step, the cursor with
+    /// it (not before the grid's first step); delete takes it away; off a
+    /// note neither edits.
+    #[test]
+    fn keys_move_and_delete_the_note_there() {
+        let mut m = moment(
+            "[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ degree = 3 }]\n",
+        );
+        let span = Span::of(&m);
+        let start = Focus::start(&m, 0);
+        assert!(start
+            .press(Press::Earlier, On::Roll, span, &m)
+            .edit
+            .is_none());
+        let later = start.press(Press::Later, On::Roll, span, &m);
+        assert_eq!(later.focus.tick, 240);
+        m.apply(later.edit.as_ref().unwrap()).unwrap();
+        assert_eq!(m.tracks[0].grid().unwrap().notes[0].step, 240);
+        assert_eq!(
+            later.focus.note(m.tracks[0].grid().unwrap(), On::Roll, 240),
+            Some(0)
+        );
+        assert!(start
+            .press(Press::Delete, On::Roll, span, &m)
+            .edit
+            .is_none());
+        let gone = later.focus.press(Press::Delete, On::Roll, span, &m);
+        m.apply(gone.edit.as_ref().unwrap()).unwrap();
+        assert!(m.tracks[0].grid().unwrap().notes.is_empty());
     }
 }

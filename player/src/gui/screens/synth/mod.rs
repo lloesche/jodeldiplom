@@ -16,7 +16,7 @@ mod patch;
 pub mod seq;
 mod sounds;
 
-pub use patch::knob_id;
+pub use patch::{engine_id, knob_id};
 pub use sounds::id as sound_id;
 
 use iced::widget::{column, container, mouse_area, opaque, row, stack, text, Space};

@@ -46,7 +46,7 @@ pub use field::{field, search_well, sunk};
 pub use hide::hide_pointer;
 pub use hints::hints;
 pub use icons::{icon, Icon};
-pub use item::{item, segment, segmented};
+pub use item::{item, segment, segmented, segmented_wrap};
 pub use link::link;
 pub use panel::{badge, card, key, led, leds, lit_tag, named_tag, note, panel, tag, title};
 pub use piano::piano;

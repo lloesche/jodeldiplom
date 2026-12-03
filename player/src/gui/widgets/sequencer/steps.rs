@@ -6,10 +6,11 @@
 //! grid says what it does in words. Left of each row its instrument (or
 //! kind) and layer, its tiers as clay LEDs in the theme's tier colours
 //! (none first) and, for a track of notes, its level as a run of them. A
-//! press on a step adds or takes away the notes there ([`Reach::Step`],
-//! at the track's own pitch: [`crate::moment::Notes::default_row`]) and
-//! puts the keys' cursor there; on a tier's LED toggles it; on the level
-//! sets it (dragged too); on the name, or a row off the grid, chooses the
+//! press on an empty step adds a note there ([`Reach::Step`], at the
+//! track's own pitch: [`crate::moment::Notes::default_row`]), on a step
+//! with notes takes none away (the `delete` key does), and puts the keys'
+//! cursor there; on a tier's LED toggles it; on the level sets it on its
+//! step (dragged too); on the name, or a row off the grid, chooses the
 //! track ([`action`]).
 
 use std::rc::Rc;
@@ -108,13 +109,28 @@ pub fn action(hit: Hit, moment: &Moment, view: &View) -> Action {
     match hit {
         Hit::Name(track) => Action::Select { track },
         Hit::Tier(track, tier) => Action::Edit(Edit::track(track, TrackOp::Tier(tier))),
-        Hit::Level(track, level) => Action::Edit(level_edit(track, level)),
+        Hit::Level(track, level) => Action::Edit(level_edit(moment, track, level)),
         Hit::Step(track, tick) => match moment.tracks().get(track).and_then(Track::grid) {
             Some(t) => {
+                let step = tick - t.start();
+                let res = view.span.res;
+                // On a note: the cursor there, nothing taken away (the
+                // `delete` key does).
+                if let Some(k) = t.at(step, res, None).next() {
+                    return Action::Press {
+                        focus: Focus {
+                            track,
+                            tick,
+                            row: Row::of(&t.notes[k]),
+                        },
+                        on: On::Steps,
+                        edit: None,
+                    };
+                }
                 let row = t.default_row();
                 let toggle = TrackOp::Toggle {
-                    step: tick - t.start(),
-                    width: view.span.res,
+                    step,
+                    width: res,
                     row,
                     reach: Reach::Step,
                 };
@@ -129,13 +145,22 @@ pub fn action(hit: Hit, moment: &Moment, view: &View) -> Action {
     }
 }
 
-/// Track `track`'s level set to `share` (its table's first setting).
-fn level_edit(track: usize, share: f32) -> Edit {
+/// Track `track` of `moment`'s level set to `share` of its range, on its
+/// step (its table's first setting).
+pub fn level_edit(moment: &Moment, track: usize, share: f32) -> Edit {
+    let share = f64::from(share);
+    let value = (moment.tracks().get(track))
+        .and_then(|t| {
+            knobs::knobs(t)
+                .into_iter()
+                .find(|k| k.param == knobs::LEVEL)
+        })
+        .map_or(share, |k| k.at(share));
     Edit::track(
         track,
         TrackOp::Param {
             param: knobs::LEVEL,
-            value: f64::from(share),
+            value,
         },
     )
 }
@@ -504,7 +529,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
                 let track = held.level?;
                 let x = cursor.position()?.x - bounds.x;
                 let level = share_across(lanes.level(track)?, x);
-                say(Action::Edit(level_edit(track, level)))
+                say(Action::Edit(level_edit(&self.moment, track, level)))
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
                 held.level = None;

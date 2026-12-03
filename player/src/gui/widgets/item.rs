@@ -87,6 +87,24 @@ pub fn segmented<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// `segments` side by side in a groove, onto further lines where they do
+/// not fit across (the groove's corners then a control's, not a pill's):
+/// a segmented control with more choices than a line holds.
+pub fn segmented_wrap<'a, Message: Clone + 'a>(
+    segments: impl IntoIterator<Item = Item<'a, Message>>,
+) -> Element<'a, Message> {
+    let row = segments
+        .into_iter()
+        .fold(Row::new().spacing(2.0), |row, s| row.push(s));
+    let groove = Felt::cut(radius::CONTROL * 1.4, look::ground()).height(-0.6);
+    plated(
+        row.align_y(Alignment::Center).wrap().vertical_spacing(2.0),
+        groove,
+    )
+    .padding(3.0)
+    .into()
+}
+
 /// An item, as it is put together; it becomes a widget as an
 /// [`Element`].
 pub struct Item<'a, Message> {

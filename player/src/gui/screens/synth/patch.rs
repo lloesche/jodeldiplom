@@ -37,7 +37,7 @@ pub fn knob_id(spec: &Spec) -> String {
 
 /// The middle of the tab.
 pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
-    column![title(m), atoms(m), editor(&m.patch)]
+    column![title(m), atoms(m), editor(&m.patch, 2)]
         .spacing(space::M)
         .width(Fill)
         .height(Fill)
@@ -46,9 +46,12 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
 
 /// The patch `p` edited: its engine, its envelope, its parameters, where
 /// it stands with Keep and As built (the sequencer's track's instrument
-/// shows in it too).
-pub fn editor<'a>(p: &PatchView) -> Element<'a, Message> {
-    let groups = scrollable(params(p)).id("synth-params").height(Fill);
+/// shows in it too), its parameters' groups in `columns` columns (one
+/// where it is narrow: a row's name, slider and value fit whole).
+pub fn editor<'a>(p: &PatchView, columns: usize) -> Element<'a, Message> {
+    let groups = scrollable(params(p, columns))
+        .id("synth-params")
+        .height(Fill);
     column![engines(p.engine), envelope(p), groups, footer(p.status)]
         .spacing(space::M)
         .width(Fill)
@@ -113,19 +116,31 @@ fn atoms<'a>(m: &Synth) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The engine, a segmented choice.
+/// The id of an engine's segment.
+pub fn engine_id(name: &str) -> String {
+    format!("synth-engine-{name}")
+}
+
+/// The engine, a segmented choice under its label, onto further lines
+/// where the column is narrow (the sequencer's patch column): every
+/// engine shows whole.
 fn engines<'a>(now: &'static str) -> Element<'a, Message> {
     let segments = AnyParams::ENGINES.map(|name| {
         widgets::segment(name)
             .selected(name == now)
+            .id(engine_id(name))
             .on_press(Message::Act(Action::Synth(SynthAction::Engine(name))))
     });
-    row![label("Engine"), widgets::segmented(segments)]
-        .spacing(space::M)
-        .align_y(Alignment::Center)
-        .boxed()
+    column![
+        text("Engine")
+            .size(size::LABEL)
+            .font(look::font::label())
+            .color(look::dim_ink()),
+        widgets::segmented_wrap(segments),
+    ]
+    .spacing(space::XS)
+    .boxed()
 }
-
 /// A dim label at a row's left.
 fn label<'a>(said: &'static str) -> Element<'a, Message> {
     text(said)
@@ -156,13 +171,12 @@ fn envelope<'a>(p: &PatchView) -> Element<'a, Message> {
 }
 
 /// The parameters that apply but the envelope's, in their groups (the
-/// engine's first), in two columns.
-fn params<'a>(p: &PatchView) -> Element<'a, Message> {
-    // Into two columns, each group to the shorter.
-    let mut columns: [(usize, Column<Element<'a, Message>>); 2] = [
-        (0, Column::new().spacing(space::M)),
-        (0, Column::new().spacing(space::M)),
-    ];
+/// engine's first), in `count` columns (one or two).
+fn params<'a>(p: &PatchView, count: usize) -> Element<'a, Message> {
+    // Into the columns, each group to the shortest.
+    let mut columns: Vec<(usize, Column<Element<'a, Message>>)> = (0..count.max(1))
+        .map(|_| (0, Column::new().spacing(space::M)))
+        .collect();
     for (group, rows) in p.groups() {
         let n = rows.len();
         let card = rows.into_iter().fold(
@@ -174,18 +188,22 @@ fn params<'a>(p: &PatchView) -> Element<'a, Message> {
                 .size(size::CAPTION)
                 .font(look::font::label())
                 .color(look::faint_ink()),
+            // Clear of its stitches all round (a switch on its last row too).
             widgets::card(card)
-                .padding(Padding::from([space::XS, space::M]))
+                .padding(Padding::from([space::S, space::M]))
                 .width(Fill),
         ]
         .spacing(space::XS);
-        let shorter = usize::from(columns[1].0 < columns[0].0);
-        let (k, c) = std::mem::replace(&mut columns[shorter], (0, Column::new()));
-        columns[shorter] = (k + n + 1, c.push(block.boxed()));
+        let shortest = (0..columns.len())
+            .min_by_key(|&i| columns[i].0)
+            .unwrap_or(0);
+        let (k, c) = std::mem::replace(&mut columns[shortest], (0, Column::new()));
+        columns[shortest] = (k + n + 1, c.push(block.boxed()));
     }
-    let [(_, left), (_, right)] = columns;
-    row![left.width(Fill), right.width(Fill)]
-        .spacing(space::L)
+    let row = columns
+        .into_iter()
+        .fold(Row::new(), |r, (_, c)| r.push(c.width(Fill)));
+    row.spacing(space::L)
         .padding(Padding {
             right: space::M,
             ..Padding::ZERO
@@ -272,7 +290,7 @@ fn footer<'a>(status: PatchStatus) -> Element<'a, Message> {
     if matches!(status, PatchStatus::Edited | PatchStatus::KeptEdited) {
         keep = keep.on_press(act(SynthAction::Keep));
     }
-    let mut revert = widgets::ghost("As built").key("del").id("synth-revert");
+    let mut revert = widgets::secondary("As built").key("del").id("synth-revert");
     if status != PatchStatus::AsBuilt {
         revert = revert.on_press(act(SynthAction::Revert));
     }

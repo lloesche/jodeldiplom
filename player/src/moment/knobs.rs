@@ -297,11 +297,13 @@ impl Knob {
         ((self.value - low) / (high - low)).clamp(0.0, 1.0)
     }
 
-    /// The value at `share` of its range, on its step.
+    /// The value at `share` of its range, on its step (to nine places, so
+    /// a step of 0.05 makes 0.7, not 0.7000000000000001).
     pub fn at(&self, share: f64) -> f64 {
         let (low, high) = self.range;
         let v = low + share.clamp(0.0, 1.0) * (high - low);
-        ((v - low) / self.step).round() * self.step + low
+        let on = ((v - low) / self.step).round() * self.step + low;
+        (on * 1e9).round() / 1e9
     }
 
     /// Its value as it is shown.

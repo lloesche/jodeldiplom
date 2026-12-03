@@ -40,6 +40,8 @@ pub const PLAY: &str = "moment-play";
 pub const KEEP: &str = "moment-keep";
 /// As built.
 pub const REVERT: &str = "moment-revert";
+/// Undo edits.
+pub const UNDO: &str = "moment-undo";
 /// The overview's canvas.
 pub const OVERVIEW: &str = "moment-overview";
 /// The roll.
@@ -143,6 +145,8 @@ pub fn list<'a>(s: &SeqView) -> Element<'a, Message> {
 const ROWS: usize = 3;
 /// The patch's column.
 const PATCH: f32 = 400.0;
+/// The note's panel under the roll: its chips' line.
+const NOTE_PANEL: f32 = crate::gui::look::height::SMALL_CONTROL;
 
 /// What the widgets show besides the moment, as `s` has it in `theme`.
 fn widget_view(theme: &'static Theme, s: &SeqView) -> View {
@@ -236,7 +240,7 @@ fn widget_action(a: sequencer::Action) -> SeqAction {
 fn keys_said<'a>(s: &SeqView) -> Element<'a, Message> {
     let (said, tone) = if s.keys {
         (
-            "← → ↑ ↓ cursor · enter note · shift ↑ ↓ degree · + − length · r roll · esc",
+            "arrows cursor · enter note · alt ← → move · shift ↑ ↓ degree · + − length · del delete · r roll · esc",
             look::accent(),
         )
     } else {
@@ -253,7 +257,7 @@ fn keys_said<'a>(s: &SeqView) -> Element<'a, Message> {
 }
 
 /// The moment's head: what it is, where it stands, the tier Play plays
-/// at, Play, As built and Keep.
+/// at, Play, Undo edits (while edited), As built and Keep.
 fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
     let name = column![
         label(format!("moments/{}.toml", s.moment.name)),
@@ -285,14 +289,24 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
         Status::Kept => look::GOOD,
         Status::Edited | Status::KeptEdited => look::accent(),
     };
-    let mut keep = widgets::secondary("Keep").id(KEEP);
+    let mut keep = widgets::secondary("Keep").small().id(KEEP);
     if s.status.edited() {
         keep = keep.on_press(seq(SeqAction::Keep));
     }
-    let mut revert = widgets::ghost("As built").id(REVERT);
+    // Clay, as what is pressed is: faded while there is nothing to do.
+    let mut revert = widgets::secondary("As built").small().id(REVERT);
     if !matches!(s.status, Status::AsBuilt | Status::Own) {
         revert = revert.on_press(seq(SeqAction::AsBuilt));
     }
+    // The edits since the moment was last kept dropped (no draft: none).
+    let undo = s.status.edited().then(|| {
+        Element::from(
+            widgets::secondary("Undo edits")
+                .small()
+                .id(UNDO)
+                .on_press(seq(SeqAction::Undo)),
+        )
+    });
     let play = widgets::primary("Play")
         .leading(Icon::Play)
         .key("P")
@@ -309,17 +323,14 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
     ]
     .spacing(space::XS)
     .align_x(Alignment::End);
-    row![
-        name,
-        Space::new().width(Fill),
-        said,
-        Element::from(revert),
-        Element::from(keep),
-        Element::from(play),
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center)
-    .boxed()
+    row![name, Space::new().width(Fill), said,]
+        .extend(undo)
+        .push(Element::from(revert))
+        .push(Element::from(keep))
+        .push(Element::from(play))
+        .spacing(space::M)
+        .align_y(Alignment::Center)
+        .boxed()
 }
 
 /// A track added (on the Pluck).
@@ -437,7 +448,11 @@ fn track_body<'a>(
             }))
             .id(ROLL)
             .height(Fill),
-            note_panel(m.theme, s, t, track),
+            // One height, a note shown or not: the roll above never jumps.
+            container(note_panel(m.theme, s, t, track))
+                .height(NOTE_PANEL)
+                .align_y(Alignment::Center)
+                .clip(true),
             keys_said(s),
         ]
         .spacing(space::S)
@@ -474,7 +489,7 @@ fn patch_column<'a>(m: &Synth, i: &Instrument) -> Element<'a, Message> {
         label(said),
         layers,
         label("shared by the theme's moments: an edit changes every one"),
-        patch::editor(&m.patch),
+        patch::editor(&m.patch, 1),
     ]
     .spacing(space::XS)
     .width(Length::Fixed(PATCH))

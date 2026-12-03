@@ -508,3 +508,125 @@ fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     update(&mut state, Action::Op(Op::Up));
     assert_eq!(state.synth.seq.moment, zap - 1);
 }
+
+/// Whether the widget `id` shows whole in `sim` (none of it scrolled or
+/// cut away).
+fn whole(sim: &mut Simulator<'_, Message>, id: impl Into<Id>) -> bool {
+    let w = sim.find(id.into()).unwrap();
+    let b = w.bounds();
+    let inside =
+        b.x >= 0.0 && b.y >= 0.0 && b.x + b.width <= SIZE.width && b.y + b.height <= SIZE.height;
+    inside
+        && w.visible_bounds()
+            .is_some_and(|v| (v.height - b.height).abs() < 0.5 && (v.width - b.width).abs() < 0.5)
+}
+
+/// A track chosen by a press on its name in the overview (low in it,
+/// in view while none is chosen): the overview gets compact, and what
+/// the window runs then keeps the chosen row in view.
+#[test]
+fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
+    use iced::advanced::widget::operation::Outcome;
+    use iced::advanced::widget::Operation;
+    use jodeldiplom::core::sequencer::{self, Mode, SeqAction};
+    use jodeldiplom::gui::synth::seq;
+    use jodeldiplom::gui::widgets::sequencer::steps::Lanes;
+    use jodeldiplom::gui::widgets::sequencer::View;
+    let _gpu = gpu();
+    let mut gui = window(synth_tab());
+    click(&mut gui, seq::mode_id(Mode::Moments));
+    let theme = shown(&gui).bench_theme();
+    let stinger = (shown(&gui).moments.names(theme))
+        .position(|n| n == "stinger")
+        .unwrap();
+    send(
+        &mut gui,
+        vec![Message::Act(Action::Synth(SynthAction::Seq(
+            SeqAction::Moment(stinger),
+        )))],
+    );
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let m = sequencer::moment(shown(&gui)).unwrap().clone();
+    let b = bounds(&gui, seq::OVERVIEW);
+    let canvas = iced::Rectangle {
+        width: b.width - jodeldiplom::gui::look::space::M,
+        ..b
+    };
+    let lanes = Lanes::window(canvas, &View::new(&jodeldiplom::theme::CLASSIC, &m));
+    let seen = bounds(&gui, seq::TRACKS);
+    // The lowest row whose name shows.
+    let track = (0..m.tracks().len())
+        .rev()
+        .find(|&t| seen.contains(Point::new(lanes.row(t).x + 30.0, lanes.row(t).y + 14.0)))
+        .unwrap();
+    assert!(track >= 4, "too few rows in view: {track}");
+    let row = lanes.row(track);
+    let pressed = press_at(&mut gui, Point::new(row.x + 30.0, row.y + 14.0));
+    assert!(
+        matches!(
+            &pressed[..],
+            [Message::Act(Action::Synth(SynthAction::Seq(SeqAction::Track(Some(t)))))] if *t == track
+        ),
+        "{pressed:?}"
+    );
+    assert_eq!(shown(&gui).synth.seq.track, Some(track));
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let mut sim = simulator(&gui);
+    assert!(!whole(&mut sim, seq::CHOSEN), "in view already");
+    let mut reveal = gui.in_view().expect("the chosen row follows");
+    sim.operate(&mut reveal);
+    if let Outcome::Chain(mut next) = Operation::<()>::finish(&reveal) {
+        sim.operate(next.as_mut());
+    }
+    sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
+        Instant::now(),
+    ))]);
+    assert!(
+        whole(&mut sim, seq::CHOSEN),
+        "the chosen row is out of view"
+    );
+}
+
+/// Every engine shows whole and takes its press, at the tab's usual
+/// size: with the sounds listed (the patch the middle's width) and in
+/// the sequencer's narrower patch column.
+#[test]
+fn every_engine_shows_whole_and_is_pressed() {
+    use jodel_synth::engines::AnyParams;
+    use jodeldiplom::core::sequencer::{Mode, SeqAction};
+    use jodeldiplom::gui::synth::seq;
+    let _gpu = gpu();
+    let mut gui = window(synth_tab());
+    for name in AnyParams::ENGINES {
+        let shows = whole(&mut simulator(&gui), synth::engine_id(name));
+        assert!(shows, "{name} cut");
+        let said = click(&mut gui, synth::engine_id(name));
+        assert!(
+            matches!(
+                &said[..],
+                [Message::Act(Action::Synth(SynthAction::Engine(e)))] if *e == name
+            ),
+            "{name}: {said:?}"
+        );
+        let _ = gui.update(Message::Frame(Instant::now()));
+    }
+    click(&mut gui, seq::mode_id(Mode::Moments));
+    let theme = shown(&gui).bench_theme();
+    let stinger = (shown(&gui).moments.names(theme))
+        .position(|n| n == "stinger")
+        .unwrap();
+    for a in [SeqAction::Moment(stinger), SeqAction::Track(Some(0))] {
+        send(
+            &mut gui,
+            vec![Message::Act(Action::Synth(SynthAction::Seq(a)))],
+        );
+    }
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let mut sim = simulator(&gui);
+    for name in AnyParams::ENGINES {
+        assert!(
+            whole(&mut sim, synth::engine_id(name)),
+            "{name} cut in the patch column"
+        );
+    }
+}

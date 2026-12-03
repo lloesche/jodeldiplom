@@ -115,6 +115,9 @@ pub enum SeqAction {
     Keep,
     /// The moment back as built.
     AsBuilt,
+    /// The moment's edits since it was last kept dropped (back to what
+    /// plays: kept, or as built).
+    Undo,
     /// A setting's slider of the chosen track pressed or dragged to
     /// `share` of its way.
     Knob {
@@ -174,11 +177,12 @@ fn settle(state: &mut State) {
 
 /// `edit` made on the moment selected, the track chosen and the cursor's
 /// following the tracks ([`remap_track`]; a track added chosen); one
-/// refused said.
-fn edit(state: &mut State, e: &Edit) {
+/// refused said. Whether it was made.
+fn edit(state: &mut State, e: &Edit) -> bool {
     let (t, k) = (state.bench_theme(), state.synth.seq.moment);
     if let Err(why) = state.moments.edit(t, k, e) {
-        return state.info(format!("Not so: {why}"));
+        state.info(format!("Not so: {why}"));
+        return false;
     }
     let chosen = match e {
         Edit::Add { .. } => moment(state).map_or(0, |m| m.tracks().len()).checked_sub(1),
@@ -188,6 +192,7 @@ fn edit(state: &mut State, e: &Edit) {
     state.synth.seq.cursor.track = cursor;
     select_track(state, chosen);
     settle(state);
+    true
 }
 
 /// Plays the moment selected as the game plays it.
@@ -284,7 +289,9 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
             }
             settle(state);
         }
-        SeqAction::Edit(e) => edit(state, &e),
+        SeqAction::Edit(e) => {
+            edit(state, &e);
+        }
         SeqAction::Press { focus, on, edit: e } => {
             let seq = &mut state.synth.seq;
             seq.cursor = focus;
@@ -301,6 +308,13 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
         SeqAction::Play => play(state, fx),
         SeqAction::Keep => keep(state, fx),
         SeqAction::AsBuilt => as_built(state, fx),
+        SeqAction::Undo => {
+            let (t, k) = (state.bench_theme(), state.synth.seq.moment);
+            if let Some(name) = state.moments.undo(t, k) {
+                state.info(format!("{name}: edits undone"));
+                settle(state);
+            }
+        }
         SeqAction::Knob { k, share } => knob(state, k, share),
         SeqAction::KnobEnd => state.synth.seq.dragging = None,
         SeqAction::Name => {
@@ -415,13 +429,17 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             } else {
                 On::Steps
             };
+            let was = seq.cursor;
             let answer = seq.cursor.press(press, on, Span::of(m), m);
             state.synth.seq.cursor = answer.focus;
             if on == On::Steps && matches!(press, Press::Up | Press::Down) {
                 select_track(state, Some(answer.focus.track));
             }
+            // A note's move refused: the cursor stays with it.
             if let Some(e) = answer.edit {
-                edit(state, &e);
+                if !edit(state, &e) {
+                    state.synth.seq.cursor = was;
+                }
             }
         }
         Op::Back => state.synth.seq.keys = false,
@@ -494,6 +512,73 @@ mod tests {
         update(&mut state, Action::Op(Op::Erase));
         update(&mut state, Action::Op(Op::Accept));
         assert_eq!(name(&state, 2), Some("hi".into()));
+    }
+
+    /// The keys on a note in the roll: alt with an arrow moves it a step
+    /// (onto the next note on its pitch refused: it and the cursor stay),
+    /// delete takes it away; a press on it only chooses it.
+    #[test]
+    fn the_keys_move_and_delete_the_note_there() {
+        use crate::moment::cursor::{Focus, On, Press};
+        use crate::moment::edit::{Reach, Row};
+        let mut state = stinger();
+        let pluck = (moment(&state).unwrap().tracks().iter())
+            .find_map(|t| t.grid())
+            .unwrap()
+            .instrument
+            .clone();
+        seq(&mut state, SeqAction::Edit(Edit::Add { instrument: pluck }));
+        let t = moment(&state).unwrap().tracks().len() - 1;
+        let row = Row::Degree(1);
+        let res = crate::moment::cursor::Span::of(moment(&state).unwrap()).res;
+        for step in [0, res] {
+            let toggle = TrackOp::Toggle {
+                step,
+                width: res,
+                row,
+                reach: Reach::Cell,
+            };
+            seq(&mut state, SeqAction::Edit(Edit::track(t, toggle)));
+        }
+        let steps = |s: &State| -> Vec<i32> {
+            let n = moment(s).unwrap().tracks()[t].grid().unwrap();
+            n.notes.iter().map(|n| n.step).collect()
+        };
+        assert_eq!(steps(&state), [0, res]);
+        let focus = Focus {
+            track: t,
+            tick: 0,
+            row,
+        };
+        let on = On::Roll;
+        seq(
+            &mut state,
+            SeqAction::Press {
+                focus,
+                on,
+                edit: None,
+            },
+        );
+        assert_eq!(steps(&state), [0, res], "a press only chooses it");
+        update(&mut state, Action::Op(Op::Seq(Press::Later)));
+        assert_eq!(steps(&state), [0, res], "onto the next: refused");
+        assert_eq!(state.synth.seq.cursor, focus);
+        update(&mut state, Action::Op(Op::Seq(Press::Delete)));
+        assert_eq!(steps(&state), [res]);
+        update(&mut state, Action::Op(Op::Seq(Press::Later)));
+        assert_eq!(steps(&state), [res], "no note there");
+        let at = Focus { tick: res, ..focus };
+        seq(
+            &mut state,
+            SeqAction::Press {
+                focus: at,
+                on,
+                edit: None,
+            },
+        );
+        update(&mut state, Action::Op(Op::Seq(Press::Later)));
+        assert_eq!(steps(&state), [2 * res]);
+        assert_eq!(state.synth.seq.cursor.tick, 2 * res);
     }
 
     /// The track chosen taken away: none chosen; one before it taken away:

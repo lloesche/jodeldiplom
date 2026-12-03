@@ -137,6 +137,16 @@ pub enum NoteOp {
     /// Moved so many rows up (under 0: down; a range as a whole), within
     /// its scale's rows.
     Shift(i32),
+    /// Moved to `step` (ticks from its track's start), its lowest degree
+    /// onto `row` (a range as a whole; a drum's stays on its row): one the
+    /// check refuses (onto a note on its pitch, off its scale's rows)
+    /// changes nothing.
+    Move {
+        /// Its step.
+        step: i32,
+        /// Its (lowest) row.
+        row: Row,
+    },
     /// Its degree: one, or a range to draw one from.
     Degree(Degree),
     /// Its velocity (0 to 1).
@@ -466,6 +476,22 @@ fn note_op(t: &mut Notes, note: usize, op: &NoteOp) -> Result<(), String> {
             });
             t.sort();
         }
+        NoteOp::Move { step, row } => {
+            let degree = match (n.degree, row) {
+                (None, Row::Drum) => None,
+                (Some(d), Row::Degree(to)) => {
+                    let by = to - d.span().0;
+                    Some(match d {
+                        Degree::Of(d) => Degree::Of(d + by),
+                        Degree::Between([a, b]) => Degree::Between([a + by, b + by]),
+                    })
+                }
+                _ => return Err("a drum's note has one row".into()),
+            };
+            t.notes[note].step = step;
+            t.notes[note].degree = degree;
+            t.sort();
+        }
         NoteOp::Degree(degree) => {
             if n.degree.is_none() {
                 return Err("a drum's note has one row".into());
@@ -587,6 +613,32 @@ mod tests {
         assert_eq!(chips.apply(&Edit::note(0, 0, NoteOp::Tier(None))), Ok(true));
         let chip = notes(&chips).notes[0].tiers.unwrap();
         assert!(chip.has(None) && chip.has(Some(Tier::ALL[0])));
+    }
+
+    /// A move puts a note on a step and a row (a range as a whole), in
+    /// time order again; onto a note on its pitch, or off its scale's
+    /// rows, it is refused and nothing changes.
+    #[test]
+    fn a_note_moves_to_a_step_and_a_row() {
+        let mut m = pluck("{ degree = 1, len = 240 }, { step = 480, degree = [2, 4] }, { step = 960, degree = 5 }");
+        let to = |note, step, row| Edit::note(0, note, NoteOp::Move { step, row });
+        assert_eq!(m.apply(&to(0, 720, Row::Degree(3))), Ok(true));
+        let n = notes(&m);
+        assert_eq!(
+            (n.notes[1].step, n.notes[1].degree),
+            (720, Some(Degree::Of(3)))
+        );
+        assert_eq!(n.notes[1].len, Some(Len::Ticks(240)));
+        assert_eq!(m.apply(&to(0, 240, Row::Degree(6))), Ok(true));
+        assert_eq!(notes(&m).notes[0].degree, Some(Degree::Between([6, 8])));
+        let before = m.clone();
+        assert!(m.apply(&to(1, 960, Row::Degree(5))).is_err(), "onto a note");
+        assert!(
+            m.apply(&to(0, 240, Row::Degree(14))).is_err(),
+            "off the rows"
+        );
+        assert!(m.apply(&to(0, 240, Row::Drum)).is_err());
+        assert_eq!(m, before);
     }
 
     /// A shift moves a note (a range as a whole) within its scale's rows;

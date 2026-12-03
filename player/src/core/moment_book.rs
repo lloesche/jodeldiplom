@@ -243,6 +243,14 @@ impl MomentBooks {
         Ok((name, draft))
     }
 
+    /// `theme`'s moment at `k`'s draft dropped: back to what plays (kept,
+    /// or as built). Its name; none where there was no draft.
+    pub fn undo(&mut self, theme: &Theme, k: usize) -> Option<String> {
+        let page = self.shelf_mut(theme).pages.get_mut(k)?;
+        page.draft.take()?;
+        Some(page.name.clone())
+    }
+
     /// `theme`'s moment at `k` back as built: its draft dropped, and what
     /// was kept of it forgotten (a moment the user's own: its draft
     /// alone). Its name and whether a file of it is to go; none where it
@@ -268,6 +276,25 @@ mod tests {
     use super::*;
     use crate::moment::Lands;
     use crate::theme::{CLASSIC, HALLOWEEN};
+
+    /// Undone, a draft is dropped and the kept moment stands again (still
+    /// kept); with no draft there is nothing to undo.
+    #[test]
+    fn edits_are_undone_back_to_what_was_kept() {
+        let mut books = MomentBooks::default();
+        let zap = books.names(&CLASSIC).position(|n| n == "zap").unwrap();
+        books
+            .edit(&CLASSIC, zap, &Edit::Lands(Lands::Beat))
+            .unwrap();
+        books.keep(&CLASSIC, zap).unwrap();
+        let kept = books.moment(&CLASSIC, zap).unwrap().clone();
+        assert_eq!(books.undo(&CLASSIC, zap), None);
+        books.edit(&CLASSIC, zap, &Edit::Lands(Lands::Now)).unwrap();
+        assert_eq!(books.status(&CLASSIC, zap), Status::KeptEdited);
+        assert_eq!(books.undo(&CLASSIC, zap), Some("zap".into()));
+        assert_eq!(books.status(&CLASSIC, zap), Status::Kept);
+        assert_eq!(books.moment(&CLASSIC, zap), Some(&kept));
+    }
 
     /// An edit is a draft of its theme's moment alone, not what the game
     /// plays; kept, the book in force has it; reverted (kept and edited
