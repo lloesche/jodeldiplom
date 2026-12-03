@@ -72,6 +72,8 @@ pub enum Message {
     Steps(WheelOn, ScrollDelta, Box<(Action, Action)>),
     /// The window's last frame, for `--save-frame`.
     Shot(window::Screenshot),
+    /// The window is hidden as the player ends ([`Gui::quit`]).
+    Hidden,
     /// A choice on the setup screen.
     Setup(Choice),
 }
@@ -341,6 +343,7 @@ impl Gui {
                 Message::Event(iced::Event::Window(window::Event::CloseRequested), _) => {
                     self.quit()
                 }
+                Message::Hidden => self.end(),
                 _ => Task::none(),
             };
         }
@@ -404,7 +407,7 @@ impl Gui {
                 }
                 Task::none()
             }
-            Message::Shot(_) => Task::none(),
+            Message::Shot(_) | Message::Hidden => Task::none(),
             Message::Setup(choice) => self.setup_choice(choice),
         };
         if matches!(&self.phase, Phase::Running(app) if app.state.quit) {
@@ -747,9 +750,25 @@ impl Gui {
         }
     }
 
+    /// The window is hidden first, still showing its last frame, then the
+    /// player ends ([`Gui::end`]). Hidden before anything stops: the
+    /// window's surface goes when iced ends, but on Windows the window
+    /// itself only when the process does (winit destroys it through a
+    /// message its loop, ended by then, never reads), so a window still
+    /// shown would close on an empty, white surface and Windows would fade
+    /// that out. Hidden, the app's stopping is not seen either.
+    fn quit(&mut self) -> Task<Message> {
+        match self.window {
+            Some(id) => {
+                window::set_mode(id, window::Mode::Hidden).chain(Task::done(Message::Hidden))
+            }
+            None => self.end(),
+        }
+    }
+
     /// The app stops (the session and the singing kept saved, the engine
     /// stopped), the window closes.
-    fn quit(&mut self) -> Task<Message> {
+    fn end(&mut self) -> Task<Message> {
         self.phase = Phase::Leaving(Last::Nothing);
         iced::exit()
     }
