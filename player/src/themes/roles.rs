@@ -2,39 +2,69 @@
 //! name the game plays a sound by: each of the conductor's atoms
 //! ([`Atom`]: `Chime`, `SlamClap`), and the layered ones the moments name
 //! (`Brass`). A theme maps a role to a sound of the library
-//! ([`crate::sounds`]) in its `theme.toml`:
+//! ([`crate::sounds`]) in its `sounds.toml` ([`FILE`]), a role a line:
 //!
 //! ```toml
-//! [sounds]
 //! Chime = "Winter Chime"
 //! ```
 //!
-//! A role it does not map is its base's, up its chain, and one no theme
-//! maps plays the sound named like it ([`Themes::mappings`]). The first
-//! mapping whose sound plays the role is taken ([`resolve`]); one naming
-//! a sound there is none of, or one of the wrong kind, is passed over (and
-//! noted): an atom plays a patch, a layered role a layered sound whose
-//! layers are atoms' names, each played as the theme's role of that name
-//! (the game's bank holds a patch a theme's atom: [`conductor::bank`]).
+//! The file is read in all of the theme's layers ([`Maps`]), role by role:
+//! the user's mapping stands over the built-in theme's, which stands over
+//! its base's, up its chain, and a role no theme maps plays the sound
+//! named like it. The first mapping whose sound plays the role is taken
+//! ([`resolve`]); one naming a sound there is none of, or one of the wrong
+//! kind, is passed over (and noted): an atom plays a patch, a layered role
+//! a layered sound whose layers are atoms' names, each played as the
+//! theme's role of that name (the game's bank holds a patch a theme's
+//! atom: [`conductor::bank`]).
 //!
 //! The built-in themes map their own variants (`Winter Chime`); Plain and
-//! Classic map none. A user's `theme.toml` adds its mappings over the
-//! built-in one's ([`set_sound`]), and the game plays every theme's atoms
-//! as their sounds stand ([`load`]: the user's edits of them kept over
-//! them).
+//! Classic map none. The user's file of a theme holds the user's mappings
+//! alone ([`set_sound`]). The game plays every theme's atoms on their
+//! sounds ([`RoleBank`], made by [`load`]), each as the sounds' book has
+//! it ([`crate::core::sound_book`]).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use jodel_synth::Patch;
 
-use super::{built_in_file, plain_name, user_file, Mapped, Mapping, Themes, MANIFEST, SOUNDS};
-use crate::core::patch_book::{PatchBook, Under};
+use super::{built_in_file, user_file, Source, Themes, MANIFEST};
+use crate::core::sound_book::SoundBook;
 use crate::sfx::conductor::{self, Atom};
 use crate::sounds::{Kind, Sound, Sounds};
+use crate::store::names;
 use crate::theme::Theme;
+
+/// A theme's file mapping roles to sounds.
+pub const FILE: &str = "sounds.toml";
+
+/// A role's sound as one theme's file maps it ([`Maps::mappings`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mapping {
+    /// The sound's name.
+    pub sound: String,
+    /// Where the mapping is.
+    pub from: Mapped,
+}
+
+/// Where a role's mapping is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mapped {
+    /// In the theme's own file: the user's or the built-in one.
+    Own(Source),
+    /// In a base's (`theme`), up the theme's chain.
+    Base {
+        /// The base.
+        theme: String,
+        /// Its user's or its built-in file.
+        source: Source,
+    },
+    /// No theme maps it: the sound named like the role.
+    Default,
+}
 
 /// A role in a theme, and the sound it plays ([`resolve`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,11 +76,102 @@ pub struct RoleSound {
     /// Where the mapping to it is.
     pub from: Mapped,
     /// Whether the sound plays the role (none of its mappings' does: the
-    /// first is said, and the role is silent in the game).
+    /// first is said, and the role is silent in the game; an atom always
+    /// has one, its built-in sound).
     pub found: bool,
     /// The mappings that stood over it and were passed over: their sounds
     /// are not there, or do not play the role.
     pub passed: Vec<Mapping>,
+}
+
+/// The role mappings in `bytes` (a theme's file): each role and its
+/// sound's name, in the file's order; one that is not a name, and a file
+/// that does not read, noted in the trace and passed over.
+fn parse(theme: &str, bytes: &[u8]) -> Vec<(String, String)> {
+    let table = std::str::from_utf8(bytes)
+        .map_err(|e| e.to_string())
+        .and_then(|t| toml::from_str::<toml::Table>(t).map_err(|e| e.to_string()));
+    let table = table.unwrap_or_else(|e| {
+        crate::trace::note(format_args!("themes: {theme}/{FILE} does not read: {e}"));
+        toml::Table::new()
+    });
+    (table.into_iter())
+        .filter_map(|(role, sound)| match sound.as_str() {
+            Some(s) if names::check(&role).is_ok() && names::check(s).is_ok() => {
+                Some((role, s.to_owned()))
+            }
+            _ => {
+                crate::trace::note(format_args!(
+                    "themes: {theme}/{FILE}: {role} is not mapped to a sound's name: passed over"
+                ));
+                None
+            }
+        })
+        .collect()
+}
+
+/// One file's mappings: each role and its sound's name, in the file's
+/// order.
+type RoleMap = Vec<(String, String)>;
+
+/// A theme's mappings as its layers have them: each layer's file (the
+/// one that stands first first) read once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Maps {
+    /// The theme.
+    theme: String,
+    /// Each file: its theme, where it is, its mappings.
+    files: Vec<(String, Source, RoleMap)>,
+}
+
+impl Maps {
+    /// `theme`'s mappings in `themes`.
+    pub fn of(themes: &Themes, theme: &str) -> Maps {
+        let files = (themes.layers(theme, FILE).into_iter())
+            .map(|l| {
+                let map = parse(&l.theme, &l.bytes);
+                (l.theme, l.source, map)
+            })
+            .collect();
+        Maps {
+            theme: theme.to_owned(),
+            files,
+        }
+    }
+
+    /// Every mapping of `role`, the one that stands first first; last the
+    /// sound named like the role ([`Mapped::Default`]).
+    pub fn mappings(&self, role: &str) -> Vec<Mapping> {
+        let mut found: Vec<Mapping> = (self.files.iter())
+            .filter_map(|(theme, source, map)| {
+                let (_, sound) = map.iter().find(|(r, _)| r == role)?;
+                let from = if *theme == self.theme {
+                    Mapped::Own(*source)
+                } else {
+                    Mapped::Base {
+                        theme: theme.clone(),
+                        source: *source,
+                    }
+                };
+                Some(Mapping {
+                    sound: sound.clone(),
+                    from,
+                })
+            })
+            .collect();
+        found.push(Mapping {
+            sound: role.to_owned(),
+            from: Mapped::Default,
+        });
+        found
+    }
+
+    /// Every role mapped, each once, in order.
+    pub fn roles(&self) -> BTreeSet<String> {
+        (self.files.iter())
+            .flat_map(|(_, _, map)| map.iter().map(|(r, _)| r.clone()))
+            .collect()
+    }
 }
 
 /// The atoms the layered sound `name`'s layers are, as the game plays
@@ -77,17 +198,16 @@ fn plays(sounds: &Sounds, role: &str, sound: &str) -> bool {
     }
 }
 
-/// The sound `role` plays in `theme`: the first of its mappings whose
-/// sound plays it ([`Themes::mappings`]); none's does, the first.
-pub fn resolve(themes: &Themes, theme: &str, role: &str) -> RoleSound {
-    let mappings = themes.mappings(theme, role);
-    let sounds = themes.sounds();
+/// The sound `role` plays in `maps`' theme: the first of its mappings
+/// whose sound plays it; none's does, the first.
+fn resolve_in(sounds: &Sounds, maps: &Maps, role: &str) -> RoleSound {
+    let mappings = maps.mappings(role);
     let at = mappings.iter().position(|m| plays(sounds, role, &m.sound));
     let k = at.unwrap_or(0);
     for passed in &mappings[..k] {
         crate::trace::note(format_args!(
-            "themes: {theme} maps {role} to {}, which does not play it: passed over",
-            passed.sound
+            "themes: {} maps {role} to {}, which does not play it: passed over",
+            maps.theme, passed.sound
         ));
     }
     let taken = mappings[k].clone();
@@ -100,13 +220,18 @@ pub fn resolve(themes: &Themes, theme: &str, role: &str) -> RoleSound {
     }
 }
 
+/// The sound `role` plays in `theme` ([`Maps`], [`resolve_in`]).
+pub fn resolve(themes: &Themes, theme: &str, role: &str) -> RoleSound {
+    resolve_in(themes.sounds(), &Maps::of(themes, theme), role)
+}
+
 /// The layered roles: the built-in layered sounds' names (`Brass`), and
-/// what `theme`'s layers map that is no atom's.
-fn layered_roles(themes: &Themes, theme: &str) -> BTreeSet<String> {
+/// what `maps` maps that is no atom's.
+fn layered_roles(maps: &Maps) -> BTreeSet<String> {
     let built = (Sounds::built_in().list().into_iter())
         .filter(|e| e.kind == Kind::Layered)
         .map(|e| e.name);
-    let mapped = (themes.mapped_roles(theme).into_iter()).filter(|r| Atom::named(r).is_none());
+    let mapped = (maps.roles().into_iter()).filter(|r| Atom::named(r).is_none());
     built.chain(mapped).collect()
 }
 
@@ -114,14 +239,17 @@ fn layered_roles(themes: &Themes, theme: &str) -> BTreeSet<String> {
 /// ones in their names'.
 pub fn roles(themes: &Themes, theme: &str) -> Vec<String> {
     let atoms = Atom::ALL.into_iter().map(|a| a.name().to_owned());
-    atoms.chain(layered_roles(themes, theme)).collect()
+    atoms
+        .chain(layered_roles(&Maps::of(themes, theme)))
+        .collect()
 }
 
 /// Every role in `theme` with the sound it plays ([`roles`],
 /// [`resolve`]): what the Themes tab lists.
 pub fn role_sounds(themes: &Themes, theme: &str) -> Vec<RoleSound> {
+    let maps = Maps::of(themes, theme);
     (roles(themes, theme).iter())
-        .map(|role| resolve(themes, theme, role))
+        .map(|role| resolve_in(themes.sounds(), &maps, role))
         .collect()
 }
 
@@ -134,77 +262,85 @@ pub fn layered(themes: &Themes, theme: &str, name: &str) -> Option<Vec<Atom>> {
         .flatten()
 }
 
-/// The sound `atom` plays in `theme` and its patch as it stands. An atom
-/// has a built-in sound named like it, so there is always one: where no
-/// mapping's sound plays it, that one as built.
+/// The sound `atom` plays in `maps`' theme and its patch as the library
+/// has it. An atom has a built-in sound named like it, a patch, so its
+/// default mapping always plays it.
+fn atom_patch(sounds: &Sounds, maps: &Maps, atom: Atom) -> (String, Patch) {
+    let role = resolve_in(sounds, maps, atom.name());
+    let patch = (sounds.patch(&role.sound))
+        .unwrap_or_else(|| panic!("there is no built-in sound {}", atom.name()));
+    (role.sound, patch)
+}
+
+/// The sound `atom` plays in `theme` and its patch as the library has it.
 pub fn patch(themes: &Themes, theme: &str, atom: Atom) -> (String, Patch) {
-    let role = resolve(themes, theme, atom.name());
-    let found = role.found.then(|| themes.sounds().patch(&role.sound));
-    match found.flatten() {
-        Some(p) => (role.sound, p),
-        None => (atom.name().to_owned(), as_built(atom)),
+    atom_patch(themes.sounds(), &Maps::of(themes, theme), atom)
+}
+
+/// The sound each of the game's themes' atoms is played on, in the
+/// synth's bank's order ([`conductor::id`]): what the game reads its
+/// patches through (from the sounds' book: [`RoleBank::patch`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoleBank {
+    sounds: Arc<[String]>,
+}
+
+impl Default for RoleBank {
+    /// The built-in themes' roles.
+    fn default() -> RoleBank {
+        BUILT_IN.0.clone()
     }
 }
 
-/// The built-in sound named like `atom`, as built.
-fn as_built(atom: Atom) -> Patch {
-    match Sounds::built_in().as_built(atom.name()) {
-        Some(Sound::Patch(p)) => p,
-        _ => panic!("there is no built-in sound {}", atom.name()),
+impl RoleBank {
+    /// The sound `theme`'s `atom` is played on.
+    pub fn sound(&self, theme: &Theme, atom: Atom) -> &str {
+        &self.sounds[conductor::id(theme.place(), atom).index()]
+    }
+
+    /// `theme`'s `atom`'s patch as `book` has its sound (edited, kept or
+    /// as built); the built-in theme's own where the book has no such
+    /// sound (one gone since the bank was made).
+    pub fn patch(&self, book: &SoundBook, theme: &Theme, atom: Atom) -> Patch {
+        book.patch(self.sound(theme, atom))
+            .unwrap_or_else(|| built_in(theme, atom))
     }
 }
 
-/// The game's themes' atoms as `themes` have them ([`conductor::every`]):
-/// each one's sound ([`patch`]) beneath the user's edit of it (as built,
-/// the user's own sound as it is), and the user's edit read over it where
-/// there is one that reads: kept.
-pub fn load(themes: &Themes) -> PatchBook {
-    let sounds = themes.sounds();
-    let mut slots = Vec::new();
-    let mut unders: Vec<Under> = Vec::new();
-    let mut at: HashMap<String, usize> = HashMap::new();
-    let mut kept = Vec::new();
-    for (theme, atom) in conductor::every() {
-        let (name, now) = patch(themes, theme.name, atom);
-        let k = *at.entry(name.clone()).or_insert_with(|| {
-            let (built, mine) = sounds.split(&name);
-            let built = built.as_ref().and_then(Sound::patch).copied();
-            let mine = mine.as_ref().and_then(Sound::patch).copied();
-            if let (Some(_), Some(p)) = (built, mine) {
-                kept.push((name.clone(), p));
-            }
-            unders.push(Under {
-                name: name.clone(),
-                patch: built.unwrap_or(now),
-                own: built.is_none(),
-            });
-            unders.len() - 1
-        });
-        slots.push(k);
-    }
-    PatchBook::of(slots, unders, kept)
+/// The game's themes' roles as `themes` have them: the sound each atom is
+/// played on ([`RoleBank`]).
+pub fn load(themes: &Themes) -> RoleBank {
+    let maps: Vec<Maps> = (crate::theme::THEMES.iter())
+        .map(|t| Maps::of(themes, t.name))
+        .collect();
+    let sounds = (conductor::every())
+        .map(|(theme, atom)| atom_patch(themes.sounds(), &maps[theme.place()], atom).0)
+        .collect();
+    RoleBank { sounds }
 }
 
-/// The built-in themes' atoms, as built, in the synth's bank's order.
-static BUILT_IN: LazyLock<PatchBook> = LazyLock::new(|| load(&Themes::built_in()));
-
-/// The built-in themes' atoms as built: a book with nothing edited or
-/// kept.
-pub fn built_in_book() -> PatchBook {
-    BUILT_IN.clone()
-}
+/// The built-in themes' roles, and every atom's patch in them, in the
+/// synth's bank's order.
+static BUILT_IN: LazyLock<(RoleBank, Vec<Patch>)> = LazyLock::new(|| {
+    let themes = Themes::built_in();
+    let bank = load(&themes);
+    let patches = (conductor::every())
+        .map(|(theme, atom)| patch(&themes, theme.name, atom).1)
+        .collect();
+    (bank, patches)
+});
 
 /// `theme`'s built-in patch for `atom` (Plain's: Classic's, which maps
 /// no role).
 pub fn built_in(theme: &Theme, atom: Atom) -> Patch {
-    BUILT_IN.under(theme, atom)
+    BUILT_IN.1[conductor::id(theme.place(), atom).index()]
 }
 
 /// Whether the built-in `theme` maps `atom` to a sound of its own (one it
 /// does not map is its base's).
 pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
-    let first = Themes::built_in().mappings(theme.name, atom.name());
-    first[0].from == Mapped::Own(super::Source::BuiltIn)
+    let maps = Maps::of(&Themes::built_in(), theme.name);
+    maps.mappings(atom.name())[0].from == Mapped::Own(Source::BuiltIn)
 }
 
 /// The instruments a track can be played on in the built-in theme at
@@ -216,7 +352,8 @@ pub fn choices(place: usize) -> &'static [crate::moment::Instrument] {
         let themes = Themes::built_in();
         (crate::theme::THEMES.iter())
             .map(|t| {
-                let layered = (layered_roles(&themes, t.name).into_iter()).filter_map(|name| {
+                let maps = Maps::of(&themes, t.name);
+                let layered = (layered_roles(&maps).into_iter()).filter_map(|name| {
                     let atoms = layered(&themes, t.name, &name)?;
                     Some(crate::moment::Instrument { name, atoms })
                 });
@@ -228,126 +365,109 @@ pub fn choices(place: usize) -> &'static [crate::moment::Instrument] {
     &CHOICES[place.min(CHOICES.len() - 1)]
 }
 
-/// The user's `theme.toml` of `theme` in the user's themes' folder `user`
-/// as a table: theirs if there is one (refused if it does not read: it is
-/// left as it is), else the built-in one's without its `[sounds]` (a
-/// user's table holds the user's mappings alone); and the built-in one
-/// that way, to compare.
-pub(super) fn manifest_table(
-    user: &Path,
-    theme: &str,
-) -> io::Result<(toml::Table, Option<toml::Table>)> {
-    let parse = |bytes: &[u8]| -> io::Result<toml::Table> {
-        let text = std::str::from_utf8(bytes).map_err(io::Error::other)?;
-        toml::from_str(text).map_err(|e| {
-            io::Error::other(format!(
-                "{theme}/{MANIFEST} does not read ({e}): left as it is"
-            ))
-        })
-    };
-    let built = match built_in_file(theme, MANIFEST) {
-        Some(bytes) => {
-            let mut table = parse(bytes)?;
-            table.remove(SOUNDS);
-            Some(table)
-        }
-        None => None,
-    };
-    let file = user_file(user, theme, MANIFEST)
+/// The user's mappings of `theme` in the user's themes' folder `user`, as
+/// a table (none there: an empty one); refused if the file does not read
+/// (it is left as it is).
+pub(super) fn user_table(user: &Path, theme: &str) -> io::Result<toml::Table> {
+    let file = user_file(user, theme, FILE)
         .ok_or_else(|| io::Error::other(format!("{theme:?} cannot be a theme's name")))?;
-    let mine = match crate::store::mover::read(&file) {
-        Ok(bytes) => parse(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => built
-            .clone()
-            .ok_or_else(|| io::Error::other(format!("there is no theme {theme}")))?,
-        Err(e) => return Err(e),
-    };
-    Ok((mine, built))
+    match crate::store::mover::read(&file) {
+        Ok(bytes) => {
+            let text = std::str::from_utf8(&bytes).map_err(io::Error::other)?;
+            toml::from_str(text).map_err(|e| {
+                io::Error::other(format!("{theme}/{FILE} does not read ({e}): left as it is"))
+            })
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(toml::Table::new()),
+        Err(e) => Err(e),
+    }
 }
 
-/// Writes `table` as the user's `theme.toml` of `theme`, or removes the
-/// user's file where it says nothing the built-in one (`built`) does not.
-fn write_manifest(
-    user: &Path,
-    theme: &str,
-    table: &toml::Table,
-    built: Option<&toml::Table>,
-) -> io::Result<()> {
-    let file = user_file(user, theme, MANIFEST)
+/// The text of a theme's file holding the mappings `table`.
+pub(super) fn table_text(table: &toml::Table) -> io::Result<String> {
+    toml::to_string(table).map_err(io::Error::other)
+}
+
+/// Writes `table` as the user's mappings of `theme`, whole or not at
+/// all; an empty one removes the user's file.
+fn write_table(user: &Path, theme: &str, table: &toml::Table) -> io::Result<()> {
+    let file = user_file(user, theme, FILE)
         .ok_or_else(|| io::Error::other(format!("{theme:?} cannot be a theme's name")))?;
-    if built == Some(table) {
+    if table.is_empty() {
         return crate::store::mover::remove(&file);
     }
-    let text = toml::to_string(table).map_err(io::Error::other)?;
-    durable::write_atomic(&crate::store::mover::current(&file), text.as_bytes())
+    let at = crate::store::mover::current(&file);
+    durable::write_atomic(&at, table_text(table)?.as_bytes())
 }
 
-/// The `[sounds]` table of `table`, made if it has none.
-fn sounds_table(table: &mut toml::Table) -> io::Result<&mut toml::Table> {
-    let entry = (table.entry(SOUNDS)).or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    entry
-        .as_table_mut()
-        .ok_or_else(|| io::Error::other(format!("[{SOUNDS}] is not a table: left as it is")))
-}
-
-/// Maps `role` to the sound `sound` in the user's `theme.toml` of `theme`
-/// in the user's themes' folder `user` (made from the built-in one's name
-/// and base where there is none), whole or not at all; `None` takes the
-/// user's mapping away (the one beneath stands: the built-in theme's, a
-/// base's, or the sound named like the role). A sound there is none of may
-/// be named: it is passed over until there is one ([`resolve`]). A user's
-/// file left saying nothing of its own goes.
+/// Maps `role` to the sound `sound` in the user's file of `theme` in the
+/// user's themes' folder `user`; `None` takes the user's mapping away
+/// (the one beneath stands: the built-in theme's, a base's, or the sound
+/// named like the role). A sound there is none of may be named: it is
+/// passed over until there is one ([`resolve`]).
 pub fn set_sound(user: &Path, theme: &str, role: &str, sound: Option<&str>) -> io::Result<()> {
-    if !plain_name(role) {
-        return Err(io::Error::other(format!("{role:?} cannot be a role")));
+    let name = |n: &str, what: &str| {
+        names::check(n).map_err(|why| io::Error::other(format!("{n:?} cannot be {what}: {why}")))
+    };
+    name(role, "a role")?;
+    if let Some(s) = sound {
+        name(s, "a sound's name")?;
     }
-    if let Some(name) = sound {
-        crate::sounds::check_name(name)
-            .map_err(|why| io::Error::other(format!("{name:?} cannot be a sound's name: {why}")))?;
+    let mine =
+        user_file(user, theme, MANIFEST).is_some_and(|f| crate::store::mover::read(&f).is_ok());
+    if !mine && built_in_file(theme, MANIFEST).is_none() {
+        return Err(io::Error::other(format!("there is no theme {theme}")));
     }
-    let (mut table, built) = manifest_table(user, theme)?;
-    let map = sounds_table(&mut table)?;
+    let mut table = user_table(user, theme)?;
     match sound {
-        Some(name) => {
-            map.insert(role.to_owned(), toml::Value::String(name.to_owned()));
+        Some(s) => {
+            table.insert(role.to_owned(), toml::Value::String(s.to_owned()));
         }
         None => {
-            map.remove(role);
+            table.remove(role);
         }
     }
-    if map.is_empty() {
-        table.remove(SOUNDS);
-    }
-    write_manifest(user, theme, &table, built.as_ref())
+    write_table(user, theme, &table)
 }
 
 /// Every mapping to the sound `from` in the user's themes in `user` made
 /// one to `to` (the sound renamed), each theme's file whole or not at
-/// all.
-pub fn rename_sound(user: &Path, from: &str, to: &str) -> io::Result<()> {
+/// all. A theme whose file does not read or cannot be written is noted and
+/// let be; they are said at the end.
+pub fn rename_sound(user: &Path, from: &str, to: &str) -> Result<(), String> {
+    let mut failed = Vec::new();
     for theme in crate::store::mover::names(user) {
-        let Some(file) = user_file(user, &theme, MANIFEST) else {
+        let Some(file) = user_file(user, &theme, FILE) else {
             continue;
         };
         if crate::store::mover::read(&file).is_err() {
             continue;
         }
-        let (mut table, built) = manifest_table(user, &theme)?;
-        let Some(map) = table.get_mut(SOUNDS).and_then(toml::Value::as_table_mut) else {
-            continue;
-        };
-        let mut changed = false;
-        for (_, sound) in map.iter_mut() {
-            if sound.as_str() == Some(from) {
-                *sound = toml::Value::String(to.to_owned());
-                changed = true;
+        let done = user_table(user, &theme).and_then(|mut table| {
+            let mut changed = false;
+            for (_, sound) in table.iter_mut() {
+                if sound.as_str() == Some(from) {
+                    *sound = toml::Value::String(to.to_owned());
+                    changed = true;
+                }
             }
-        }
-        if changed {
-            write_manifest(user, &theme, &table, built.as_ref())?;
+            if changed {
+                write_table(user, &theme, &table)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = done {
+            crate::trace::note(format_args!("themes: {theme}/{FILE}: {e}"));
+            failed.push(format!("{theme} ({e})"));
         }
     }
-    Ok(())
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "these themes still map {from}: {}",
+            failed.join(", ")
+        )),
+    }
 }
 
 #[cfg(test)]

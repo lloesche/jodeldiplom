@@ -109,8 +109,8 @@ pub struct Schema {
 /// in `instruments/`: [`crate::themes`]), the Synth tab's patches kept in
 /// `patches/<theme>-<atom>.txt` before (taken over at the start).
 /// Version 6 adds the user's sounds (`sounds/<sound>.txt` and
-/// `.layers`: [`crate::sounds`]) and their themes' mappings to them (in
-/// `theme.toml`), the themes' instruments kept before (taken in at the
+/// `.layers`: [`crate::sounds`]) and their themes' mappings to them
+/// (`themes/<theme>/sounds.toml`), the themes' instruments kept before (taken in at the
 /// start: [`crate::themes::migrate`]).
 pub const LAYOUT: Schema = Schema::cache("layout", 6);
 

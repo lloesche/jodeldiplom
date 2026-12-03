@@ -199,6 +199,8 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         }
         Action::Ready { path, job, facts } => work::ready(state, path, job, facts),
         Action::Failed(text) => state.error(text),
+        // The app read the library again before this ([crate::app::App]).
+        Action::LibraryChanged => {}
         Action::Info(text) => state.info(text),
         Action::QueueSaved(result) => queue::saved(state, result),
         Action::PlaylistRead { path, tracks, how } => {
@@ -294,6 +296,7 @@ fn is_input(action: &Action) -> bool {
         | Action::QueueSaved(_)
         | Action::PlaylistRead { .. }
         | Action::Failed(_)
+        | Action::LibraryChanged
         | Action::Info(_) => false,
     }
 }

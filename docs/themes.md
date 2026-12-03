@@ -10,8 +10,8 @@ Not one file: a folder holding data files and assets side by side.
 
 ```
 themes/<name>/
-  theme.toml        its name, the theme it is based on, and the sounds it plays the
-                    game's roles on ([sounds]) (later: colours, grade, effects)
+  theme.toml        its name and the theme it is based on (later: colours, grade, effects)
+  sounds.toml       the sounds it plays the game's roles on, a role a line (role = "sound")
   moments/          what the game plays at each event (docs/moments.md)
   looks/            (stage 4) the theme's own look settings
   story.txt         (stage 4) instructions for the story's language model
@@ -19,18 +19,18 @@ themes/<name>/
 ```
 
 `theme.toml` is TOML (read with the `toml` crate): today the player reads its
-`name`, its `base` and its `[sounds]` table, and lets every other key be. One
-that does not parse is noted in the trace and has no base; an entry of
-`[sounds]` that is not a name is noted and passed over.
+`name` and `base` and lets every other key be. One that does not parse is
+noted in the trace and has no base.
+
+`sounds.toml` is TOML too, nothing in it but mappings (Winter's):
 
 ```toml
-name = "winter"
-base = "plain"
-
-[sounds]
 Chime = "Winter Chime"
 Pop = "Winter Pop"
 ```
+
+One that does not parse maps nothing (noted in the trace); an entry that
+is not a name is noted and passed over.
 
 ## Names
 
@@ -41,7 +41,7 @@ Pop = "Winter Pop"
   in `player/sounds/`, the user's in `Jodeldiplom Data/sounds/`.
 - **Role**: a name the game plays a sound by: each atom of the conductor
   (`Pop`, `Chime`, `SlamClap`, …) and the layered ones the moments name
-  (`Brass`). A theme maps a role to a sound in its `[sounds]` table; a
+  (`Brass`). A theme maps a role to a sound in its `sounds.toml`; a
   role it does not map is its base's, and one no theme maps plays the
   sound named like it (`player/src/themes/roles.rs`).
 - **Instrument**: what a moment's track names (`instrument = "Pluck"`): a
@@ -73,9 +73,11 @@ they change to sounds of their own, named after the theme (`Winter Chime`,
 folder with a `theme.toml` (`name = "mine"`, `base = "fall"`) is a valid
 new theme: it is Fall until it has files or mappings of its own.
 
-`theme.toml`'s `[sounds]` is read in all of a theme's layers, role by
-role: the user's mapping stands over the built-in theme's, which stands
-over its base's. A mapping to a sound there is none of (or one that cannot
+`sounds.toml` is read in all of a theme's layers, role by role: the
+user's mapping stands over the built-in theme's, which stands over its
+base's. The user's file holds the user's mappings alone (the Themes tab
+writes it; nothing of the built-in file is copied into it), and goes once
+it maps nothing. A mapping to a sound there is none of (or one that cannot
 play the role: an atom plays a patch, a layered role a layered sound whose
 layers are atoms' names) is noted and passed over for the one beneath.
 
@@ -91,16 +93,37 @@ one's, so a file naming only its level is the built-in sound a little
 louder), a layered one stands in its place; deleting it sets the sound
 back as built. A user's sound with a name of its own is a new sound, a
 patch read over its engine's defaults. A file that does not read is as if
-it were not there. The Synth tab's **Keep** writes the sound the theme
-plays the atom on to `sounds/<sound>.txt` in the data folder; **As built**
-deletes that file.
+it were not there, and so is one of the other kind than the built-in sound
+of its name (a stray `Brass.txt`). The Synth tab's **Keep** writes the
+sound the theme plays the atom on to `sounds/<sound>.txt` in the data
+folder; **As built** deletes that file.
+
+A sound is shared: editing one changes it wherever it is played, in every
+theme that maps a role to it (editing `Nib` changes every theme that plays
+Plain's nib). A theme's own variant is a sound kept under a new name
+(**Save as**) and mapped to the role in that theme.
+
+A sound's name is exactly its file's. Names differing in case alone are
+one name to the library: a new sound or a rename to one is refused. A file
+made by hand under another case than a built-in sound's (`chime.txt`
+beside the built-in `Chime`) is a sound of its own, not an edit of
+`Chime`.
+
+The library is written on one thread, in the order asked; after each
+change the player reads the library and the mappings again, the edits not
+kept yet kept on. A rename writes the new name, moves the user's themes'
+mappings to it, then removes the old name, so a crash anywhere leaves
+every mapping naming a sound there is (a theme whose file does not read is
+let be and said).
 
 The instruments kept in the user's themes before there was a library
 (`themes/<theme>/instruments/<atom>.txt`) are taken in once at the start
 (`player/src/themes/migrate.rs`, journaled): Plain's become the user's
 edits of the built-in sounds of their names, another theme's a sound named
 after the theme (`Halloween Nib`), whole, sounding as it did, mapped in
-that theme's `theme.toml` in the user's themes.
+that theme's `sounds.toml` in the user's themes. What cannot be taken is
+kept apart in `unmatched/themes/`. Until the plan is through, nothing is
+written to the library that session (the player says so).
 
 The Shader tab's presets (`looks/` in the data folder) stay a library
 shared by every theme; stage 4 gives a theme its own look settings.

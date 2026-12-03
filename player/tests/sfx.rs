@@ -575,10 +575,15 @@ fn the_synth_is_told_a_patch_once_when_it_changes() {
     assert_eq!(frame(&state), made, "nothing edited: nothing told");
     state.config.karaoke_theme = &HALLOWEEN;
     assert_eq!(frame(&state), made, "another theme: nothing told");
-    state.patches.edit(&CLASSIC, Atom::Pop, |p| p.level += 6.0);
+    state.patches.edit(
+        state.roles.sound(&CLASSIC, Atom::Pop).to_owned().as_str(),
+        |p| p.level += 6.0,
+    );
     assert_eq!(frame(&state), made + 1, "an edit: once");
     assert_eq!(frame(&state), made + 1);
-    state.patches.revert(&CLASSIC, Atom::Pop);
+    state
+        .patches
+        .revert(state.roles.sound(&CLASSIC, Atom::Pop).to_owned().as_str());
     assert_eq!(frame(&state), made + 2, "set back: once again");
     assert_eq!(effects.view().missed, 0);
 }

@@ -335,7 +335,21 @@ impl App {
 
         let grids = (options.songs.clone())
             .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
+        // The instruments the themes kept before there was a sound library,
+        // taken into it (once) before anything reads it. Not all taken, the
+        // library is not written this session (a plan left half done would
+        // replay over what was written since).
+        let mut notes = options.notes.clone();
+        let migrated = (options.data.as_ref()).is_none_or(crate::themes::migrate::run);
+        if !migrated {
+            notes.push(
+                "Your old instruments could not all be taken into the sound library: \
+                 nothing is kept in it this session (see the trace)"
+                    .to_owned(),
+            );
+        }
         let library = (options.data.as_ref())
+            .filter(|_| migrated)
             .map(|d| crate::store::library::LibraryStore::new(d, outbox.clone()));
         let moments = (options.data.as_ref())
             .map(|d| crate::themes::moments::MomentStore::new(d.themes(), outbox.clone()));
@@ -470,12 +484,11 @@ impl App {
         // where the file is: [`crate::store::scores::load`]).
         if let Some(data) = &options.data {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
-            // The instruments the themes kept before there was a sound
-            // library, taken into it (once).
-            crate::themes::migrate::run(data);
-            // The themes' sounds, the user's kept over the built-in ones.
-            let themes = crate::themes::Themes::over(data.themes());
-            app.state.patches = crate::themes::roles::load(&themes);
+            // The sounds and the themes' mappings, the user's kept over the
+            // built-in ones.
+            let themes = crate::themes::Themes::of(data);
+            app.state.patches = crate::core::sound_book::SoundBook::load(themes.sounds());
+            app.state.roles = crate::themes::roles::load(&themes);
             // Their moments, the user's kept over the built-in ones: what the
             // game plays.
             app.state.moments = crate::core::moment_book::MomentBooks::of(&themes);
@@ -494,7 +507,7 @@ impl App {
             app.state.queue.cursor = session.current.unwrap_or(0);
             app.engine_command(Command::Load(session.queue));
         }
-        for note in options.notes {
+        for note in notes {
             app.dispatch(Action::Failed(note));
         }
         app.run(Effect::ListDir(dir));
@@ -596,11 +609,28 @@ impl App {
         }
     }
 
+    /// The sound library and the themes' mappings read again from the
+    /// data folder (a library job done: [`Action::LibraryChanged`]), the
+    /// edits not kept yet kept on: what plays and what the tabs show is
+    /// what is on disk, so a keep after a rename never brings back the old
+    /// name.
+    fn reload_library(&mut self) {
+        let Some(dir) = self.state.data_dir.clone() else {
+            return;
+        };
+        let themes = crate::themes::Themes::of(&crate::store::dirs::Data(dir));
+        self.state.patches = self.state.patches.reloaded(themes.sounds());
+        self.state.roles = crate::themes::roles::load(&themes);
+    }
+
     /// What the app takes from an action before the core does: a track
     /// started brings its cover and its song's key ([`App::key_of`]), the
     /// engine's news of the position when it
     /// was heard of ([`App::heard`]); and the pair of devices in use.
     fn take_in(&mut self, action: &Action) {
+        if let Action::LibraryChanged = action {
+            self.reload_library();
+        }
         if let Action::Engine(Event::TrackStarted(start)) = action {
             self.art.want(start.info.cover.as_ref());
             if let Some(playing) = &self.playing_story {

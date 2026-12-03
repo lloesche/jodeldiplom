@@ -6,9 +6,9 @@ fn put(path: &Path, text: &str) {
 }
 
 /// A library over a folder of its own, and that folder.
-fn library(dir: &jodel_testkit::TempDir) -> (Sounds, PathBuf) {
+fn library(dir: &jodel_testkit::TempDir) -> (Library, PathBuf) {
     let user = dir.join("sounds");
-    (Sounds::over(&user), user)
+    (Library::open(&user), user)
 }
 
 /// The built-in sounds: one named like each atom, a patch, Brass layered
@@ -49,42 +49,26 @@ fn the_built_in_sounds_are_the_game_s() {
     }
     assert_eq!(sounds.entry("Kazoo"), None);
     assert_eq!(sounds.sound("Kazoo"), None);
-}
-
-/// A sound's name: what a file system holds on every system, a remark's
-/// `#` and a device's name not.
-#[test]
-fn a_sound_s_name_is_checked() {
-    for good in ["Chime", "Winter Chime", "My pop 2", "Glöckchen", "a.b"] {
-        assert_eq!(check_name(good), Ok(()), "{good}");
-    }
-    let long = "x".repeat(NAME_MAX + 1);
-    for bad in [
-        "", " Pop", "Pop ", ".Pop", "#Pop", "Pop.", "a/b", "a\\b", "a:b", "a?b", "a*b", "a\"b",
-        "a<b", "a|b", "a\nb", "con", "NUL", "com1", "LPT9.txt", &long,
-    ] {
-        assert!(check_name(bad).is_err(), "{bad:?}");
-    }
-    assert_eq!(check_name("Console"), Ok(()));
-    assert_eq!(check_name(&"x".repeat(NAME_MAX)), Ok(()));
+    assert_eq!(sounds.clash("chime").as_deref(), Some("Chime"));
 }
 
 /// The user's edit of a built-in sound: read over it (a file naming its
 /// level alone is the built-in sound a little louder), listed as edited;
-/// one that does not read, or of the other kind, is as if it were not
-/// there; set back, as built again. Saving one of the other kind is
-/// refused.
+/// one that does not read, or of the other kind (a stray `Brass.txt`), is
+/// as if it were not there; set back, as built again. Saving one of the
+/// other kind, or under another case, is refused.
 #[test]
 fn an_edit_stands_over_the_built_in_sound() {
     let dir = jodel_testkit::TempDir::new("sounds-edit");
-    let (sounds, user) = library(&dir);
-    let built = sounds.patch("Chime").unwrap();
+    let (mut library, user) = library(&dir);
+    let built = library.sounds().patch("Chime").unwrap();
     let mut louder = built;
     louder.level += 4.0;
-    save(&sounds, "Chime", &Sound::Patch(louder)).unwrap();
+    library.save("Chime", &Sound::Patch(louder)).unwrap();
     let file = user.join("Chime.txt");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("jodeldiplom-cache patch") && !text.contains('\r'));
+    let sounds = library.sounds().clone();
     assert_eq!(sounds.patch("Chime"), Some(louder));
     assert_eq!(sounds.as_built("Chime"), Some(Sound::Patch(built)));
     assert_eq!(sounds.entry("Chime").unwrap().origin, Origin::Edited);
@@ -94,7 +78,7 @@ fn an_edit_stands_over_the_built_in_sound() {
         .find(|e| e.name == "Chime")
         .unwrap();
     assert_eq!(chime.origin, Origin::Edited);
-    // Its level alone.
+    // Its level alone; a file that does not read.
     put(
         &file,
         &format!("engine fm\nvoice level = {}\n", louder.level),
@@ -103,25 +87,33 @@ fn an_edit_stands_over_the_built_in_sound() {
     put(&file, "not a sound");
     assert_eq!(sounds.patch("Chime"), Some(built));
     // Set back.
-    revert(&sounds, "Chime").unwrap();
-    revert(&sounds, "Chime").unwrap();
+    library.revert("Chime").unwrap();
+    library.revert("Chime").unwrap();
     assert!(!file.exists());
-    assert_eq!(sounds.entry("Chime").unwrap().origin, Origin::BuiltIn);
-    // Of the other kind: passed over, and refused.
-    put(&user.join("Chime.layers"), "Pop\n");
-    assert_eq!(sounds.patch("Chime"), Some(built));
-    assert_eq!(sounds.entry("Chime").unwrap().origin, Origin::BuiltIn);
+    assert_eq!(
+        library.sounds().entry("Chime").unwrap().origin,
+        Origin::BuiltIn
+    );
+    // Of the other kind: passed over, and refused; under another case:
+    // refused.
+    put(&user.join("Brass.txt"), "engine fm\n");
+    let sounds = Sounds::over(&user);
+    assert_eq!(sounds.entry("Brass").unwrap().origin, Origin::BuiltIn);
+    assert_eq!(sounds.sound("Brass"), sounds.as_built("Brass"));
     let layers = Sound::Layers(vec!["Pop".into()]);
     assert!(matches!(
-        save(&sounds, "Chime", &layers),
+        library.save("Chime", &layers),
         Err(SoundError::Kind(_))
     ));
-    revert(&sounds, "Chime").unwrap();
-    assert!(!user.join("Chime.layers").exists());
+    assert!(matches!(
+        library.save("chime", &Sound::Patch(built)),
+        Err(SoundError::Taken(_))
+    ));
     // A layered one stands in the built-in one's place.
     let brass = Sound::Layers(vec!["BrassPd".into()]);
-    save(&sounds, "Brass", &brass).unwrap();
-    assert_eq!(sounds.sound("Brass"), Some(brass));
+    library.save("Brass", &brass).unwrap();
+    assert_eq!(library.sounds().sound("Brass"), Some(brass));
+    assert!(!user.join("Brass.txt").exists());
 }
 
 /// The user's own sounds: kept under a name no sound has (case aside),
@@ -131,17 +123,14 @@ fn an_edit_stands_over_the_built_in_sound() {
 #[test]
 fn the_user_s_own_sounds_are_made_renamed_and_deleted() {
     let dir = jodel_testkit::TempDir::new("sounds-own");
-    let (sounds, user) = library(&dir);
-    let mut pop = sounds.patch("Pop").unwrap();
+    let (mut library, user) = library(&dir);
+    let mut pop = library.sounds().patch("Pop").unwrap();
     pop.reverb = 0.7;
     let wet = Sound::Patch(pop);
-    save_as(&sounds, "wet pop", &wet).unwrap();
-    save_as(
-        &sounds,
-        "Big Brass",
-        &Sound::Layers(vec!["Pop".into(), "wet pop".into()]),
-    )
-    .unwrap();
+    library.save_as("wet pop", &wet).unwrap();
+    let big = Sound::Layers(vec!["Pop".into(), "wet pop".into()]);
+    library.save_as("Big Brass", &big).unwrap();
+    let sounds = library.sounds();
     assert_eq!(sounds.sound("wet pop"), Some(wet.clone()));
     assert_eq!(sounds.entry("wet pop").unwrap().origin, Origin::Own);
     let struck = sounds.patches("Big Brass").unwrap();
@@ -164,60 +153,73 @@ fn the_user_s_own_sounds_are_made_renamed_and_deleted() {
     // Taken, case aside; not a name.
     for taken in ["Wet Pop", "chime", "big brass"] {
         assert!(
-            matches!(save_as(&sounds, taken, &wet), Err(SoundError::Taken(_))),
+            matches!(library.save_as(taken, &wet), Err(SoundError::Taken(_))),
             "{taken}"
         );
     }
     assert!(matches!(
-        save_as(&sounds, "a/b", &wet),
+        library.save_as("a/b", &wet),
         Err(SoundError::Name(..))
     ));
     assert!(matches!(
-        save(&sounds, "WET POP", &wet),
+        library.save("WET POP", &wet),
         Err(SoundError::Taken(_))
     ));
     // Kept again: whole, its kind changed.
     let other = Sound::Layers(vec!["Pop".into()]);
-    save(&sounds, "wet pop", &other).unwrap();
-    assert_eq!(sounds.sound("wet pop"), Some(other));
+    library.save("wet pop", &other).unwrap();
+    assert_eq!(library.sounds().sound("wet pop"), Some(other));
     assert!(!user.join("wet pop.txt").exists());
-    save(&sounds, "wet pop", &wet).unwrap();
+    library.save("wet pop", &wet).unwrap();
     assert!(!user.join("wet pop.layers").exists());
-    // Renamed.
-    rename(&sounds, "wet pop", "Soggy").unwrap();
-    assert_eq!(sounds.sound("Soggy"), Some(wet.clone()));
-    assert_eq!(sounds.entry("wet pop"), None);
-    rename(&sounds, "Soggy", "SOGGY").unwrap();
-    assert_eq!(sounds.sound("SOGGY"), Some(wet.clone()));
+    // Renamed: what is done between sees both names.
+    let mut seen = None;
+    library
+        .rename("wet pop", "Soggy", || {
+            let now = Sounds::over(&user);
+            seen = Some((now.entry("wet pop").is_some(), now.entry("Soggy").is_some()));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(seen, Some((true, true)));
+    assert_eq!(library.sounds().sound("Soggy"), Some(wet.clone()));
+    assert_eq!(library.sounds().entry("wet pop"), None);
+    // A failure between keeps the old name.
+    let failed = library.rename("Soggy", "Damp", || Err(SoundError::Other("no".into())));
+    assert!(failed.is_err());
+    assert!(library.sounds().entry("Soggy").is_some());
+    library.delete("Damp").unwrap();
+    // In case alone: in place.
+    library.rename("Soggy", "SOGGY", || Ok(())).unwrap();
+    assert_eq!(library.sounds().sound("SOGGY"), Some(wet.clone()));
     let names = crate::store::mover::names(&user);
     assert!(names.contains(&"SOGGY.txt".to_owned()), "{names:?}");
     assert!(!names.contains(&"Soggy.txt".to_owned()), "{names:?}");
+    let ok = || Ok(());
     assert!(matches!(
-        rename(&sounds, "SOGGY", "Big Brass"),
+        library.rename("SOGGY", "Big Brass", ok),
         Err(SoundError::Taken(_))
     ));
     assert!(matches!(
-        rename(&sounds, "Chime", "Bell 2"),
+        library.rename("Chime", "Bell 2", ok),
         Err(SoundError::BuiltIn(_))
     ));
     assert!(matches!(
-        rename(&sounds, "Nothing", "Bell 2"),
+        library.rename("Nothing", "Bell 2", ok),
         Err(SoundError::Missing(_))
     ));
-    // Deleted; a built-in one is not, nor set back as built.
+    // Deleted; a built-in one is not, nor the user's own set back.
     assert!(matches!(
-        delete(&sounds, "Chime"),
+        library.delete("Chime"),
         Err(SoundError::BuiltIn(_))
     ));
-    assert!(revert(&sounds, "SOGGY").is_err());
-    delete(&sounds, "SOGGY").unwrap();
-    assert_eq!(sounds.entry("SOGGY"), None);
+    assert!(matches!(library.revert("SOGGY"), Err(SoundError::Own(_))));
+    library.delete("SOGGY").unwrap();
+    assert_eq!(library.sounds().entry("SOGGY"), None);
     assert!(matches!(
-        delete(&sounds, "SOGGY"),
+        library.delete("SOGGY"),
         Err(SoundError::Missing(_))
     ));
-    // The built-in library writes nothing.
-    assert!(save_as(&Sounds::built_in(), "Mine", &wet).is_err());
 }
 
 /// The user's sounds are found while the data folder moves (where they
@@ -229,15 +231,17 @@ fn sounds_are_kept_and_found_while_the_data_folder_moves() {
     let (old, new) = (dir.join("old/sounds"), dir.join("new/sounds"));
     let mut pop = Sounds::built_in().patch("Pop").unwrap();
     pop.level += 3.0;
-    save(&Sounds::over(&old), "Pop", &Sound::Patch(pop)).unwrap();
+    Library::open(&old).save("Pop", &Sound::Patch(pop)).unwrap();
     let settings = dir.join("settings");
     crate::store::mover::begin(&settings, &[(dir.join("old"), dir.join("new"))]).unwrap();
     assert_eq!(Sounds::over(&old).patch("Pop"), Some(pop));
-    save_as(&Sounds::over(&old), "Mine", &Sound::Patch(pop)).unwrap();
+    Library::open(&old)
+        .save_as("Mine", &Sound::Patch(pop))
+        .unwrap();
     assert!(new.join("Mine.txt").exists());
     crate::store::mover::finish(&settings);
     assert_eq!(Sounds::over(&new).patch("Pop"), Some(pop));
-    revert(&Sounds::over(&old), "Pop").unwrap();
+    Library::open(&old).revert("Pop").unwrap();
     assert_eq!(
         Sounds::over(&new).entry("Pop").unwrap().origin,
         Origin::BuiltIn
@@ -248,9 +252,9 @@ fn sounds_are_kept_and_found_while_the_data_folder_moves() {
     );
 }
 
-/// A patch reads back as it was written, over what it stands on; its
-/// theme and atom (version 1's) and what it is (`#` lines) read past; a
-/// later version is not read.
+/// A patch reads back as it was written, over what it stands on; what it
+/// is (`#` lines) read past, and version 1's theme and atom by
+/// [`from_v1_text`] alone; a later version is not read.
 #[test]
 fn a_patch_reads_back_as_it_was_written() {
     let built = Sounds::built_in().patch("Glint").unwrap();
@@ -260,13 +264,13 @@ fn a_patch_reads_back_as_it_was_written() {
     glint.slide = 0.05;
     let text = to_text(&glint);
     assert_eq!(from_text(&text, Some(built)), Some(glint));
-    let said = text.replacen(
-        "\nengine",
-        "\n# A glint.\ntheme classic\natom Glint\nengine",
-        1,
-    );
-    let v1 = said.replace("patch 2 by", "patch 1 by");
-    assert_eq!(from_text(&v1, Some(built)), Some(glint));
+    assert_eq!(from_v1_text(&text, Some(built)), Some(glint));
+    let said = text.replacen("\nengine", "\n# A glint.\nengine", 1);
+    assert_eq!(from_text(&said, Some(built)), Some(glint));
+    let v1 = text
+        .replacen("\nengine", "\ntheme classic\natom Glint\nengine", 1)
+        .replace("patch 2 by", "patch 1 by");
+    assert_eq!(from_v1_text(&v1, Some(built)), Some(glint));
     let later = text.replace("patch 2 by", "patch 9 by");
     assert_eq!(from_text(&later, Some(built)), None);
     assert_eq!(from_text("engine kazoo\n", None), None);

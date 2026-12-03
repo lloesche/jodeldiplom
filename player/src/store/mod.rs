@@ -28,6 +28,7 @@ pub mod keep;
 pub mod library;
 pub mod looks;
 pub mod mover;
+pub mod names;
 pub mod rekey;
 pub mod scores;
 pub mod session;

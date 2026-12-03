@@ -78,11 +78,12 @@ impl App {
                     engine.bench(&self.state, ask);
                 }
             }
-            Effect::Library(job) => {
-                if let Some(store) = &self.library {
-                    store.send(job);
-                }
-            }
+            Effect::Library(job) => match &self.library {
+                Some(store) => store.send(job),
+                None => self.dispatch(Action::Failed(
+                    "Not kept: the sound library is not written this session".to_owned(),
+                )),
+            },
             Effect::KeepMoment {
                 theme,
                 name,

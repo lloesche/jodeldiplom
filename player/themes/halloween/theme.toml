@@ -1,17 +1,2 @@
 name = "halloween"
 base = "plain"
-
-# The roles this theme plays on sounds of its own (the rest are its
-# base's).
-[sounds]
-Chime = "Halloween Chime"
-Ching = "Halloween Ching"
-Choir = "Halloween Choir"
-CoinA = "Halloween CoinA"
-CoinB = "Halloween CoinB"
-CoinC = "Halloween CoinC"
-Glint = "Halloween Glint"
-Pop = "Halloween Pop"
-PopBody = "Halloween PopBody"
-Singer = "Halloween Singer"
-Wah = "Halloween Wah"

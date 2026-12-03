@@ -15,7 +15,7 @@ use jodel_synth::params::Knob;
 use jodel_synth::patch::{Adsr, ENVELOPE};
 
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::patch_book::PatchStatus;
+use crate::core::sound_book::PatchStatus;
 use crate::core::synth_tab::{self, KEYS, LOW};
 use crate::core::State;
 use crate::sfx::bench::{self, Moment, Sound, SOUNDS};
@@ -156,7 +156,7 @@ impl Synth {
         let tab = &state.synth;
         let theme = state.bench_theme();
         let book = &state.patches;
-        let edited = |a: Atom| book.status(theme, a) != PatchStatus::AsBuilt;
+        let edited = |a: Atom| book.status(state.roles.sound(theme, a)) != PatchStatus::AsBuilt;
         let moments = (bench::moments())
             .map(|(moment, span)| {
                 let rows = (span.map(|k| SoundRow {
@@ -199,8 +199,9 @@ impl Synth {
 
 /// `atom`'s patch in `theme` as the tab shows it.
 fn patch(state: &State, theme: &Theme, atom: Atom) -> PatchView {
-    let p = state.patches.patch(theme, atom);
-    let built = state.patches.under(theme, atom);
+    let name = state.roles.sound(theme, atom);
+    let p = state.roles.patch(&state.patches, theme, atom);
+    let built = state.patches.beneath(name).unwrap_or(p);
     let same_engine = built.engine.engine() == p.engine.engine();
     let knobs = (p.knobs().filter(|n| n.applies))
         .map(|knob| {
@@ -216,7 +217,7 @@ fn patch(state: &State, theme: &Theme, atom: Atom) -> PatchView {
         .collect();
     PatchView {
         atom,
-        status: state.patches.status(theme, atom),
+        status: state.patches.status(name),
         engine: p.engine.engine(),
         adsr: p.adsr,
         knobs,

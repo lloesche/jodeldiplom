@@ -15,37 +15,44 @@
 //!
 //! - **The built-in sounds**, compiled into the player (`player/sounds/`,
 //!   embedded by the build script): one named like each of the game's
-//!   atoms ([`crate::sfx::conductor::Atom`]: `Chime`, `SlamClap`), `Brass`,
-//!   and each built-in theme's own variants, named after the theme
-//!   (`Winter Chime`, `Halloween Pop`). Each patch is whole: read over its
-//!   engine's defaults.
+//!   atoms (`Chime`, `SlamClap`), `Brass`, and each built-in theme's own
+//!   variants, named after the theme (`Winter Chime`, `Halloween Pop`).
+//!   Each patch is whole: read over its engine's defaults.
 //! - **The user's sounds**, in the data folder (`sounds/`,
 //!   [`crate::store::dirs::Data::sounds`]). One named like a built-in
-//!   sound is the user's edit of it ([`Origin::Edited`]): a patch is read
-//!   over the built-in one (a parameter it leaves out is the built-in
-//!   one's), a layered one stands in its place; removed, the sound is as
-//!   built again. One with a name of its own is a sound of the user's
-//!   ([`Origin::Own`]), a patch read over its engine's defaults. A file
-//!   that does not read is as if it were not there (an edit's built-in
-//!   sound stands), and so is one of the other kind than the built-in
-//!   sound of its name.
+//!   sound, of its kind, is the user's edit of it ([`Origin::Edited`]): a
+//!   patch is read over the built-in one (a parameter it leaves out is the
+//!   built-in one's), a layered one stands in its place; removed, the
+//!   sound is as built again. One with a name of its own is a sound of the
+//!   user's ([`Origin::Own`]), a patch read over its engine's defaults. A
+//!   file that does not read is as if it were not there (an edit's
+//!   built-in sound stands), and so is one of the other kind than the
+//!   built-in sound of its name (a stray `Brass.txt` beside `Brass`).
 //!
-//! [`Sounds`] is the one way the library is read: the sounds there are
-//! ([`Sounds::list`]), each as it stands ([`Sounds::sound`]) and as built
-//! ([`Sounds::as_built`]). They are written whole or not at all
-//! ([`durable`]), where the data folder is now ([`crate::store::mover`]):
-//! kept ([`save`]), kept under a new name ([`save_as`]), set back as built
-//! ([`revert`]), and the user's own deleted ([`delete`]) and renamed
-//! ([`rename`]); the app does it on a thread of its own, in the order
-//! asked ([`crate::store::library::LibraryStore`]).
+//! A sound's name is exactly its file's: names differing in case alone are
+//! one sound's to the library (a new one is refused: [`Sounds::clash`]),
+//! but a file the user makes by hand under another case than the built-in
+//! sound's (`chime.txt`) is a sound of its own, not an edit of `Chime`.
+//!
+//! [`Sounds`] reads the library (the user's folder listed once:
+//! [`Sounds::scan`]); [`Library`] writes the user's folder, whole or not
+//! at all ([`durable`]), where the data folder is now
+//! ([`crate::store::mover`]). Editing a sound changes it wherever it is
+//! played: every theme that plays it plays the edit (a theme of its own
+//! variant is a sound kept under a new name and mapped to the role).
 
-use std::borrow::Cow;
+mod library;
+
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
+
+pub use library::Library;
 
 use crate::store::cache;
 
@@ -54,11 +61,8 @@ mod built_in {
     include!(concat!(env!("OUT_DIR"), "/sounds.rs"));
 }
 
-/// The longest name a sound may have, in characters.
-pub const NAME_MAX: usize = 64;
-
 /// A sound's kind: what its file holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// A patch of the synth: `<name>.txt`.
     Patch,
@@ -67,7 +71,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Both kinds, the one a name's files are looked for first first.
+    /// Both kinds, a patch's first.
     pub const ALL: [Kind; 2] = [Kind::Patch, Kind::Layered];
 
     /// The extension of its files.
@@ -79,8 +83,15 @@ impl Kind {
     }
 
     /// The kind whose files have `extension`.
-    fn of_extension(extension: &str) -> Option<Kind> {
+    pub(crate) fn of_extension(extension: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.extension() == extension)
+    }
+
+    /// The name and kind of the sound in the file named `file`, if it is
+    /// one's.
+    pub(crate) fn of_file(file: &str) -> Option<(&str, Kind)> {
+        let (name, extension) = file.rsplit_once('.')?;
+        Some((name, Kind::of_extension(extension)?))
     }
 }
 
@@ -151,17 +162,21 @@ pub enum SoundError {
     /// The name cannot be a sound's: why.
     Name(String, &'static str),
     /// A sound of that name is there already (its name as it is there:
-    /// names differing only in case are the same on some file systems).
+    /// names differing only in case are one sound's).
     Taken(String),
     /// There is no sound of that name.
     Missing(String),
     /// It is a built-in sound: it can be edited and set back as built, not
     /// deleted or renamed.
     BuiltIn(String),
+    /// It is the user's own sound: there is nothing to set it back to.
+    Own(String),
     /// An edit of a built-in sound is of the other kind than it.
     Kind(String),
     /// The file system's.
     Io(io::Error),
+    /// Something else that failed along with the change (a theme's file).
+    Other(String),
 }
 
 impl fmt::Display for SoundError {
@@ -171,8 +186,10 @@ impl fmt::Display for SoundError {
             SoundError::Taken(name) => write!(f, "there is a sound named {name} already"),
             SoundError::Missing(name) => write!(f, "there is no sound named {name}"),
             SoundError::BuiltIn(name) => write!(f, "{name} is built in"),
+            SoundError::Own(name) => write!(f, "{name} is your own: it has no built-in sound"),
             SoundError::Kind(name) => write!(f, "{name} is built in as another kind of sound"),
             SoundError::Io(e) => e.fmt(f),
+            SoundError::Other(why) => f.write_str(why),
         }
     }
 }
@@ -185,40 +202,10 @@ impl From<io::Error> for SoundError {
     }
 }
 
-/// Whether `name` may be a sound's: not empty, no longer than
-/// [`NAME_MAX`], no space at either end, not hidden or a remark (`.` or
-/// `#` first), no `.` last, no folder and no character a file system
-/// refuses in it, not a name Windows keeps for its devices; else why not.
+/// Whether `name` may be a sound's ([`crate::store::names::check`]); else
+/// why not.
 pub fn check_name(name: &str) -> Result<(), &'static str> {
-    if name.is_empty() {
-        return Err("it is empty");
-    }
-    if name.chars().count() > NAME_MAX {
-        return Err("it is too long");
-    }
-    if name.trim() != name {
-        return Err("it starts or ends with a space");
-    }
-    if name.starts_with(['.', '#']) || name.ends_with('.') {
-        return Err("it starts with . or #, or ends with .");
-    }
-    if !crate::themes::plain_name(name) {
-        return Err("a file's name cannot hold it");
-    }
-    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.ends_with(|c: char| c.is_ascii_digit()));
-    if device {
-        return Err("Windows keeps it for a device");
-    }
-    Ok(())
-}
-
-/// `name` checked ([`check_name`]), as the library refuses it.
-fn checked(name: &str) -> Result<(), SoundError> {
-    check_name(name).map_err(|why| SoundError::Name(name.to_owned(), why))
+    crate::store::names::check(name)
 }
 
 /// `patch` as a user's file has it, in [`cache::PATCH`]'s version.
@@ -226,25 +213,12 @@ pub fn to_text(patch: &Patch) -> String {
     cache::PATCH.wrap(&patch.to_text())
 }
 
-/// The patch in a file's `text`, read over `under` (none: over its
-/// engine's defaults); in any version of [`cache::PATCH`] up to this
-/// player's (the user's work is kept), or none.
-pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
-    let (version, body) = cache::PATCH.open(text)?;
-    if version > cache::PATCH.version {
-        return None;
-    }
-    // A built-in file has no header, so it is read by version 1's rules
-    // (its theme and atom lines read past: it has none). That is harmless
-    // while the patch's body is the same in every version; the day
-    // `PATCH`'s body changes, a built-in file must be read as the current
-    // version.
+/// The patch in `body` (its lines, `#` remarks and those `skip` says
+/// passed over), read over `under` (none: over its engine's defaults).
+fn read_body(body: &str, under: Option<Patch>, skip: impl Fn(&str) -> bool) -> Option<Patch> {
     let said = |l: &&str| {
         let l = l.trim_start();
-        // Version 1's theme and atom: whose it was.
-        let whose = version == 1 && (l.starts_with("theme ") || l.starts_with("atom "));
-        // What it is (the built-in's).
-        !(l.is_empty() || l.starts_with('#') || whose)
+        !(l.is_empty() || l.starts_with('#') || skip(l))
     };
     let body: String = body
         .lines()
@@ -259,6 +233,32 @@ pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
         }
     };
     Patch::from_text(under, &body)
+}
+
+/// The patch in a sound's file's `text`, read over `under` (none: over its
+/// engine's defaults); in any version of [`cache::PATCH`] up to this
+/// player's (the user's work is kept; a built-in file has no header), or
+/// none.
+pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
+    let (version, body) = cache::PATCH.open(text)?;
+    if version > cache::PATCH.version {
+        return None;
+    }
+    read_body(body, under, |_| false)
+}
+
+/// The patch in an instrument's file as the player kept them before there
+/// was a sound library ([`from_text`]), version 1's lines naming its theme
+/// and atom read past: for taking those files over
+/// ([`crate::store::rekey`], [`crate::themes::migrate`]).
+pub fn from_v1_text(text: &str, under: Option<Patch>) -> Option<Patch> {
+    let (version, body) = cache::PATCH.open(text)?;
+    if version > cache::PATCH.version {
+        return None;
+    }
+    read_body(body, under, |l| {
+        version == 1 && (l.starts_with("theme ") || l.starts_with("atom "))
+    })
 }
 
 /// The names in a layered sound's file's `text`: a line each, `#` a
@@ -281,44 +281,98 @@ fn read(kind: Kind, bytes: &[u8], under: Option<Patch>) -> Option<Sound> {
     }
 }
 
-/// The built-in sound `name`'s file: its kind and bytes.
+/// The built-in sounds: each name's kind and bytes, in their files'
+/// order, and each name by its lower case.
+struct BuiltIn {
+    sounds: Vec<(&'static str, Kind, &'static [u8])>,
+    lower: HashMap<String, &'static str>,
+}
+
+static BUILT_IN: LazyLock<BuiltIn> = LazyLock::new(|| {
+    let sounds: Vec<(&'static str, Kind, &'static [u8])> = (built_in::FILES.iter())
+        .filter_map(|(file, bytes)| {
+            let (name, kind) = Kind::of_file(file)?;
+            Some((name, kind, *bytes))
+        })
+        .collect();
+    let lower = (sounds.iter())
+        .map(|(name, ..)| (name.to_lowercase(), *name))
+        .collect();
+    BuiltIn { sounds, lower }
+});
+
+/// The built-in sound `name`'s file: its kind and bytes (a patch's first,
+/// were there both).
 fn built_in_file(name: &str) -> Option<(Kind, &'static [u8])> {
-    Kind::ALL.into_iter().find_map(|kind| {
-        let file = format!("{name}.{}", kind.extension());
-        (built_in::FILES.iter())
-            .find(|(path, _)| *path == file)
-            .map(|(_, bytes)| (kind, *bytes))
-    })
+    (BUILT_IN.sounds.iter())
+        .find(|(n, ..)| *n == name)
+        .map(|(_, kind, bytes)| (*kind, *bytes))
 }
 
-/// The built-in sounds' names and kinds, in their files' order.
-fn built_in_names() -> impl Iterator<Item = (&'static str, Kind)> {
-    (built_in::FILES.iter()).filter_map(|(path, _)| {
-        let (name, extension) = path.rsplit_once('.')?;
-        Some((name, Kind::of_extension(extension)?))
-    })
+/// The user's folder as last listed ([`Sounds::scan`]): each sound's name
+/// and the kinds of its files, and each name by its lower case.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Index {
+    files: HashMap<String, Vec<Kind>>,
+    lower: HashMap<String, String>,
 }
 
-/// The sound library: the built-in sounds, and the user's over them
-/// ([`Sounds::over`]). Cheap to make: the user's files are read when
-/// asked for, wherever the data folder is now.
+impl Index {
+    /// The folder `dir` listed, wherever it is now.
+    fn of(dir: &Path) -> Index {
+        let mut index = Index::default();
+        for file in crate::store::mover::names(dir) {
+            if durable::is_temporary(&file) {
+                continue;
+            }
+            let Some((name, kind)) = Kind::of_file(&file) else {
+                continue;
+            };
+            if check_name(name).is_err() {
+                continue;
+            }
+            let kinds = index.files.entry(name.to_owned()).or_default();
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+            index.lower.insert(name.to_lowercase(), name.to_owned());
+        }
+        index
+    }
+}
+
+/// The sound library as read: the built-in sounds, and the user's over
+/// them ([`Sounds::over`]), their folder listed when it is made
+/// ([`Sounds::scan`]); their files are read when asked for, wherever the
+/// data folder is now. [`Library`] writes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sounds {
     /// The user's sounds' folder, if there is one.
     user: Option<PathBuf>,
+    /// It as last listed.
+    index: Index,
 }
 
 impl Sounds {
     /// The built-in sounds alone: as built.
     pub fn built_in() -> Sounds {
-        Sounds { user: None }
+        Sounds::default()
     }
 
-    /// The user's sounds in the folder `user` over the built-in ones.
+    /// The user's sounds in the folder `user` over the built-in ones, the
+    /// folder listed now.
     pub fn over(user: impl Into<PathBuf>) -> Sounds {
-        Sounds {
+        let mut sounds = Sounds {
             user: Some(user.into()),
-        }
+            index: Index::default(),
+        };
+        sounds.scan();
+        sounds
+    }
+
+    /// The user's folder listed again (after it changed).
+    pub fn scan(&mut self) {
+        self.index = self.user.as_deref().map(Index::of).unwrap_or_default();
     }
 
     /// The user's sounds' folder, if there is one.
@@ -326,86 +380,51 @@ impl Sounds {
         self.user.as_deref()
     }
 
-    /// Where the user's file of kind `kind` for the sound `name` is (there
-    /// or not), if the name can be a sound's.
-    fn user_file(&self, name: &str, kind: Kind) -> Option<PathBuf> {
+    /// The kind of the user's file of `name` that counts: the built-in
+    /// sound's kind if there is one, else a patch's before a layered
+    /// one's.
+    fn user_kind(&self, name: &str) -> Option<Kind> {
+        let kinds = self.index.files.get(name)?;
+        match built_in_file(name) {
+            Some((kind, _)) => kinds.contains(&kind).then_some(kind),
+            None => Kind::ALL.into_iter().find(|k| kinds.contains(k)),
+        }
+    }
+
+    /// Where the user's file of kind `kind` for `name` is (there or not).
+    fn user_path(&self, name: &str, kind: Kind) -> Option<PathBuf> {
         let dir = self.user.as_deref()?;
-        check_name(name).ok()?;
         Some(dir.join(format!("{name}.{}", kind.extension())))
     }
 
-    /// The user's file for the sound `name`: its kind and bytes (a patch's
-    /// first, where there are both). Only a file named exactly so: on a
-    /// file system that does not tell case apart, another sound's file
-    /// would open under it.
-    fn user_bytes(&self, name: &str) -> Option<(Kind, Cow<'static, [u8]>)> {
-        let listed = crate::store::mover::names(self.user.as_deref()?);
-        Kind::ALL.into_iter().find_map(|kind| {
-            let file = self.user_file(name, kind)?;
-            let listed_so = listed
-                .iter()
-                .any(|n| file.file_name().is_some_and(|f| f == n.as_str()));
-            if !listed_so {
-                return None;
-            }
-            let bytes = crate::store::mover::read(&file).ok()?;
-            Some((kind, Cow::Owned(bytes)))
-        })
-    }
-
-    /// The user's sounds' names and kinds, each once (a patch's where
-    /// there are both), in the folder's order.
-    fn user_names(&self) -> Vec<(String, Kind)> {
-        let Some(dir) = self.user.as_deref() else {
-            return Vec::new();
-        };
-        let mut found: Vec<(String, Kind)> = Vec::new();
-        for file in crate::store::mover::names(dir) {
-            if durable::is_temporary(&file) {
-                continue;
-            }
-            let Some((name, extension)) = file.rsplit_once('.') else {
-                continue;
-            };
-            let Some(kind) = Kind::of_extension(extension) else {
-                continue;
-            };
-            if check_name(name).is_err() {
-                continue;
-            }
-            match found.iter_mut().find(|(n, _)| n == name) {
-                Some(at) if kind == Kind::Patch => at.1 = kind,
-                Some(_) => {}
-                None => found.push((name.to_owned(), kind)),
-            }
-        }
-        found
+    /// The user's file of `name` that counts: its kind and bytes.
+    fn user_bytes(&self, name: &str) -> Option<(Kind, Vec<u8>)> {
+        let kind = self.user_kind(name)?;
+        let bytes = crate::store::mover::read(&self.user_path(name, kind)?).ok()?;
+        Some((kind, bytes))
     }
 
     /// Every sound there is: the built-in ones (edited or not) in their
     /// names' order, then the user's own in theirs (case aside).
     pub fn list(&self) -> Vec<Entry> {
-        let user = self.user_names();
-        let mut list: Vec<Entry> = built_in_names()
-            .map(|(name, kind)| {
-                let edited = user.iter().any(|(n, k)| n == name && *k == kind);
-                Entry {
-                    name: name.to_owned(),
-                    kind,
-                    origin: if edited {
-                        Origin::Edited
-                    } else {
-                        Origin::BuiltIn
-                    },
-                }
+        let mut list: Vec<Entry> = (BUILT_IN.sounds.iter())
+            .map(|(name, kind, _)| Entry {
+                name: (*name).to_owned(),
+                kind: *kind,
+                origin: match self.user_kind(name) {
+                    Some(_) => Origin::Edited,
+                    None => Origin::BuiltIn,
+                },
             })
             .collect();
-        let mut own: Vec<Entry> = (user.into_iter())
-            .filter(|(name, _)| built_in_file(name).is_none())
-            .map(|(name, kind)| Entry {
-                name,
-                kind,
-                origin: Origin::Own,
+        let mut own: Vec<Entry> = (self.index.files.keys())
+            .filter(|name| built_in_file(name).is_none())
+            .filter_map(|name| {
+                Some(Entry {
+                    name: name.clone(),
+                    kind: self.user_kind(name)?,
+                    origin: Origin::Own,
+                })
             })
             .collect();
         own.sort_by_cached_key(|e| (e.name.to_lowercase(), e.name.clone()));
@@ -416,27 +435,30 @@ impl Sounds {
     /// The sound `name` in the list, if there is one.
     pub fn entry(&self, name: &str) -> Option<Entry> {
         let built = built_in_file(name).map(|(kind, _)| kind);
-        let user = self.user_bytes(name).map(|(kind, _)| kind);
-        match (built, user) {
-            (Some(kind), Some(u)) if u == kind => Some((kind, Origin::Edited)),
-            (Some(kind), _) => Some((kind, Origin::BuiltIn)),
-            (None, Some(kind)) => Some((kind, Origin::Own)),
-            (None, None) => None,
-        }
-        .map(|(kind, origin)| Entry {
+        let user = self.user_kind(name);
+        let (kind, origin) = match (built, user) {
+            (Some(kind), Some(_)) => (kind, Origin::Edited),
+            (Some(kind), None) => (kind, Origin::BuiltIn),
+            (None, Some(kind)) => (kind, Origin::Own),
+            (None, None) => return None,
+        };
+        Some(Entry {
             name: name.to_owned(),
             kind,
             origin,
         })
     }
 
-    /// The name of the sound there is whose name is `name` but for case,
-    /// if there is one (a new sound cannot have it).
+    /// The name of a sound there is whose name is `name` but for case
+    /// (`name` itself if it is one), if there is one: a new sound cannot
+    /// have it.
     pub fn clash(&self, name: &str) -> Option<String> {
+        if self.entry(name).is_some() {
+            return Some(name.to_owned());
+        }
         let lower = name.to_lowercase();
-        let built = built_in_names().map(|(n, _)| n.to_owned());
-        let user = self.user_names().into_iter().map(|(n, _)| n);
-        built.chain(user).find(|n| n.to_lowercase() == lower)
+        let built = BUILT_IN.lower.get(&lower).map(|n| (*n).to_owned());
+        built.or_else(|| self.index.lower.get(&lower).cloned())
     }
 
     /// The sound `name` as built, if it is a built-in one.
@@ -451,19 +473,12 @@ impl Sounds {
 
     /// The sound `name` split at the user's file: as built (none: it is
     /// the user's own), and the user's file read over that (none: there is
-    /// none, or it does not read, or it is of the other kind than the
-    /// built-in one).
+    /// none, or it does not read).
     pub fn split(&self, name: &str) -> (Option<Sound>, Option<Sound>) {
         let built = self.as_built(name);
         let Some((kind, bytes)) = self.user_bytes(name) else {
             return (built, None);
         };
-        if built.as_ref().is_some_and(|b| b.kind() != kind) {
-            crate::trace::note(format_args!(
-                "sounds: the user's {name} is of another kind than the built-in one: passed over"
-            ));
-            return (built, None);
-        }
         let under = built.as_ref().and_then(Sound::patch).copied();
         let mine = read(kind, &bytes, under);
         if mine.is_none() {
@@ -510,136 +525,6 @@ impl Sounds {
         };
         (!found.is_empty()).then_some(found)
     }
-}
-
-/// The library's user folder, or the failure of a change without one.
-fn folder(sounds: &Sounds) -> Result<&Path, SoundError> {
-    sounds
-        .folder()
-        .ok_or_else(|| SoundError::Io(io::Error::other("there is no folder for the user's sounds")))
-}
-
-/// Writes `sound` as the user's file of `name` (whole or not at all,
-/// where the data folder is now), and removes the user's file of the other
-/// kind if there is one.
-fn write(sounds: &Sounds, name: &str, sound: &Sound) -> Result<(), SoundError> {
-    let kind = sound.kind();
-    let Some(file) = sounds.user_file(name, kind) else {
-        return Err(SoundError::Name(
-            name.to_owned(),
-            "a file's name cannot hold it",
-        ));
-    };
-    durable::write_atomic(
-        &crate::store::mover::current(&file),
-        sound.to_text().as_bytes(),
-    )?;
-    for other in Kind::ALL.into_iter().filter(|k| *k != kind) {
-        if let Some(file) = sounds.user_file(name, other) {
-            crate::store::mover::remove(&file)?;
-        }
-    }
-    Ok(())
-}
-
-/// Keeps `sound` as the sound `name` in the user's folder of `sounds`: an
-/// edit of the built-in sound of that name (of its kind), or the user's
-/// own sound (new, or kept again).
-pub fn save(sounds: &Sounds, name: &str, sound: &Sound) -> Result<(), SoundError> {
-    folder(sounds)?;
-    checked(name)?;
-    if built_in_file(name).is_some_and(|(kind, _)| kind != sound.kind()) {
-        return Err(SoundError::Kind(name.to_owned()));
-    }
-    if sounds.entry(name).is_none() {
-        if let Some(there) = sounds.clash(name) {
-            return Err(SoundError::Taken(there));
-        }
-    }
-    write(sounds, name, sound)
-}
-
-/// Keeps `sound` as a new sound of the user's named `name`: refused if a
-/// sound has that name (case aside) already.
-pub fn save_as(sounds: &Sounds, name: &str, sound: &Sound) -> Result<(), SoundError> {
-    folder(sounds)?;
-    checked(name)?;
-    if let Some(there) = sounds.clash(name) {
-        return Err(SoundError::Taken(there));
-    }
-    write(sounds, name, sound)
-}
-
-/// The built-in sound `name` as built again: the user's file of it gone
-/// (none there is no failure). The user's own sound is not set back
-/// (it has nothing beneath it: [`delete`] it).
-pub fn revert(sounds: &Sounds, name: &str) -> Result<(), SoundError> {
-    folder(sounds)?;
-    match sounds.entry(name).map(|e| e.origin) {
-        Some(Origin::Own) => Err(SoundError::Missing(format!("{name} as built"))),
-        _ => remove_user_files(sounds, name),
-    }
-}
-
-/// Removes the user's files of `name`, of both kinds.
-fn remove_user_files(sounds: &Sounds, name: &str) -> Result<(), SoundError> {
-    for kind in Kind::ALL {
-        if let Some(file) = sounds.user_file(name, kind) {
-            crate::store::mover::remove(&file)?;
-        }
-    }
-    Ok(())
-}
-
-/// Deletes the user's own sound `name` (a built-in one can only be set
-/// back as built).
-pub fn delete(sounds: &Sounds, name: &str) -> Result<(), SoundError> {
-    folder(sounds)?;
-    match sounds.entry(name).map(|e| e.origin) {
-        None => Err(SoundError::Missing(name.to_owned())),
-        Some(Origin::BuiltIn | Origin::Edited) => Err(SoundError::BuiltIn(name.to_owned())),
-        Some(Origin::Own) => remove_user_files(sounds, name),
-    }
-}
-
-/// Renames the user's own sound `from` to `to` (a name no sound has, case
-/// aside, but `from` itself), its file written under the new name before
-/// the old one goes (a crash between leaves both: nothing is lost).
-pub fn rename(sounds: &Sounds, from: &str, to: &str) -> Result<(), SoundError> {
-    folder(sounds)?;
-    checked(to)?;
-    match sounds.entry(from).map(|e| e.origin) {
-        None => return Err(SoundError::Missing(from.to_owned())),
-        Some(Origin::BuiltIn | Origin::Edited) => return Err(SoundError::BuiltIn(from.to_owned())),
-        Some(Origin::Own) => {}
-    }
-    if from == to {
-        return Ok(());
-    }
-    if let Some(there) = sounds.clash(to).filter(|n| n != from) {
-        return Err(SoundError::Taken(there));
-    }
-    let Some((kind, bytes)) = sounds.user_bytes(from) else {
-        return Err(SoundError::Missing(from.to_owned()));
-    };
-    let (Some(old), Some(new)) = (sounds.user_file(from, kind), sounds.user_file(to, kind)) else {
-        return Err(SoundError::Name(
-            to.to_owned(),
-            "a file's name cannot hold it",
-        ));
-    };
-    let (old, new) = (
-        crate::store::mover::locate(&old),
-        crate::store::mover::current(&new),
-    );
-    // Names differing in case alone are one file on some file systems:
-    // that one is renamed in place (on the others, it is two names).
-    if from.to_lowercase() == to.to_lowercase() && old.parent() == new.parent() {
-        return Ok(durable::rename_durable(&old, &new)?);
-    }
-    // Its bytes as they are (its remarks kept).
-    durable::write_atomic(&new, &bytes)?;
-    remove_user_files(sounds, from)
 }
 
 #[cfg(test)]

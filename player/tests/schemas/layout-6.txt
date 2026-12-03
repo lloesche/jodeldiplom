@@ -20,5 +20,6 @@ songs/ab/cd/<key>/scenes
 songs/ab/cd/<key>/scenes/<picture>.parts
 songs/ab/cd/<key>/scenes/seeds.txt
 themes/<theme>/theme.toml
+themes/<theme>/sounds.toml
 sounds/<sound>.txt
 sounds/<sound>.layers

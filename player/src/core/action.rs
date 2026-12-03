@@ -521,6 +521,11 @@ pub enum Action {
     /// A failure outside the engine (a config file that could not be
     /// written, a device that could not be opened).
     Failed(String),
+    /// The sound library or a theme's mappings changed on disk (a job of
+    /// [`crate::store::library::LibraryStore`] done, or failed): the app
+    /// reads them again ([`crate::app::App`]), the edits not kept yet
+    /// kept on.
+    LibraryChanged,
     /// Something to tell from outside the core (a recording done).
     Info(String),
     /// The playback engine of this start (the app's count of engine

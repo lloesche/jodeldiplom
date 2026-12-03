@@ -197,7 +197,10 @@ fn a_synth_slider_edits_the_patch_kept_then_reverted() {
     click(&mut gui, "synth-keep");
     let state = shown(&gui);
     let (theme, atom) = (state.bench_theme(), synth_tab::atom(state));
-    assert_eq!(state.patches.kept(theme, atom), Some(edited));
+    assert_eq!(
+        state.patches.kept(state.roles.sound(theme, atom)),
+        Some(edited)
+    );
     // Reverted: as built, nothing kept.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, "synth-revert");

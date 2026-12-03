@@ -1650,7 +1650,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_synth_is_told_a_patch_once_when_it_changes` (sfx)
   - `an_edit_is_the_synth_s_patch` (`sfx`)
   - `every_theme_s_patches_are_in_the_synth_s_bank` (conductor)
-  - `a_patch_is_edited_kept_and_reverted_by_sound` (`core::patch_book`)
+  - `a_patch_is_edited_kept_and_reverted_by_sound` (`core::sound_book`)
   - `a_patch_set_anew_plays_from_then_on` (synth)
   - `every_parameter_reads_back_what_it_is_set_to` (synth)
   - `every_patch_is_within_its_parameters_ranges` (`theme`)
@@ -1665,12 +1665,14 @@ really found, as its workers tell it: never a progress they did not tell.
   - `an_edit_stands_over_the_built_in_sound` (`sounds`)
   - `the_user_s_own_sounds_are_made_renamed_and_deleted` (`sounds`)
   - `sounds_are_kept_and_found_while_the_data_folder_moves` (`sounds`)
-  - `the_book_holds_every_theme_s_sounds_as_they_stand` (`themes::roles`)
+  - `the_bank_plays_every_theme_s_sounds_as_they_stand` (`themes::roles`)
+  - `the_user_s_own_sound_and_a_reload` (`core::sound_book`)
   - `a_user_s_mappings_stand_over_the_ones_beneath` (`themes::roles`)
   - `every_built_in_role_sounds_as_it_did` (`themes::roles`)
   - `every_built_in_role_resolves_as_before_the_library` (`themes::roles`)
   - `the_old_instruments_are_taken_into_the_library` (`themes::migrate`)
   - `an_interrupted_migration_ends_the_same` (`themes::migrate`)
+  - `a_plan_goes_on_where_the_data_folder_is_now` (`themes::migrate`)
   - `a_synth_slider_edits_the_patch_kept_then_reverted`
 - **Y5.** The keyboard plays the patch shown: a press holds the key under
   the pointer, sliding from key to key as it moves; a computer key holds

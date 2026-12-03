@@ -1,27 +1,36 @@
 //! The instruments the user kept in their themes before there was a sound
 //! library (`themes/<theme>/instruments/<atom>.txt`, and `<name>.layers`),
-//! taken into it once, at the start, before anything reads the library
-//! ([`run`]):
+//! taken into it once, at the start, before anything reads or writes the
+//! library ([`run`]):
 //!
 //! - **Plain's** becomes the user's edit of the built-in sound of its
-//!   name (`sounds/<atom>.txt`), as it is: it was read over Plain's
-//!   built-in instrument, which is that sound.
-//! - **Another theme's** becomes a sound of the user's named after the
+//!   name (`sounds/<atom>.txt`): it was read over Plain's built-in
+//!   instrument, which is that sound (one named like no built-in sound, a
+//!   sound of the user's own).
+//! - **Another theme's**, a role's (an atom's, or a built-in layered
+//!   sound's: `Brass`), becomes a sound of the user's named after the
 //!   theme (`Halloween Nib`, the theme's name capitalised; the user's edit
 //!   of the built-in sound where there is one of that name, `Halloween
-//!   Pop`), whole: read over what it stood on, as it sounded. The theme's
-//!   `theme.toml` in the user's themes maps the role to it (`[sounds] Nib =
+//!   Pop`), read over what it stood on, as it sounded. The theme's
+//!   `sounds.toml` in the user's themes maps the role to it (`Nib =
 //!   "Halloween Nib"`), unless the theme maps it there already.
-//! - **What cannot be taken** (a file that did not read, so was as if it
-//!   were not there; one of a folder that is no theme; one whose sound's
-//!   file is there already) is kept apart in `unmatched/themes/`.
+//! - **What cannot be taken** is kept apart in `unmatched/themes/`: a file
+//!   that did not read (so was as if it were not there), one of a folder
+//!   that is no theme, one of another theme's that is no role's, one
+//!   whose sound's name is taken, and a theme's every file where its
+//!   `sounds.toml` does not read (it could not be mapped).
+//!
+//! A patch is written whole, in this player's version (read past version
+//! 1's theme and atom lines: [`crate::sounds::from_v1_text`]).
 //!
 //! It is journaled: the plan (every file written, then every old one
-//! removed) is written whole ([`PLAN`]) before the first step, then carried
-//! out; every step can be done again, so a start that finds the plan goes
-//! through it again, and only then removes it (and the old folders, once
-//! empty). Every file is written whole or not at all ([`durable`]), where
-//! the data folder is now ([`crate::store::mover`]).
+//! removed, each by its path in the data folder, which may move) is
+//! written whole ([`PLAN`]) before the first step, then carried out; every
+//! step can be done again, so a start that finds the plan goes through it
+//! again, and only then removes it (and the old folders, once empty).
+//! Until it is through, the library is not written ([`run`] says whether it
+//! is). Every file is written whole or not at all ([`durable`]), where the
+//! data folder is now ([`crate::store::mover`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,7 +38,9 @@ use std::path::{Path, PathBuf};
 use jodel_synth::Patch;
 use serde::{Deserialize, Serialize};
 
-use super::{user_file, Mapped, Themes, MANIFEST, PLAIN, SOUNDS};
+use super::roles::{self, Mapped};
+use super::{user_file, Source, Themes, PLAIN};
+use crate::sfx::conductor::Atom;
 use crate::sounds::{self, Kind, Sounds};
 use crate::store::dirs::Data;
 
@@ -39,13 +50,14 @@ pub const OLD: &str = "instruments";
 /// The plan's file, in the data folder.
 pub const PLAN: &str = "sounds-plan.json";
 
-/// A step of the plan.
+/// A step of the plan, each file by its path in the data folder (`/`
+/// between its names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Step {
     /// A file written with these bytes.
-    Write(PathBuf, Vec<u8>),
+    Write(String, Vec<u8>),
     /// A file removed.
-    Remove(PathBuf),
+    Remove(String),
 }
 
 /// An old instrument's file: its theme, its name (the role), its kind,
@@ -58,35 +70,54 @@ struct Old {
     bytes: Vec<u8>,
 }
 
-/// Whether the data folder `data` has instruments kept the old way, or a
-/// plan of taking them in under way.
-pub fn needed(data: &Data) -> bool {
-    data.0.join(PLAN).exists() || !old_files(&data.themes()).is_empty()
+/// `file`'s path in the data folder `data`, `/` between its names.
+fn relative(data: &Data, file: &Path) -> String {
+    let rel = file.strip_prefix(&data.0).unwrap_or(file);
+    let names: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    names.join("/")
+}
+
+/// The file at `rel` (as [`relative`] has it) in the data folder `data`.
+fn absolute(data: &Data, rel: &str) -> PathBuf {
+    let mut file = data.0.clone();
+    file.extend(rel.split('/'));
+    file
 }
 
 /// Takes the old instruments in the data folder `data` into the sound
-/// library, if there are any (see the module). What goes amiss is noted in
-/// the trace and tried again at the next start.
-pub fn run(data: &Data) {
+/// library, if there are any (see the module): whether it is through (or
+/// there was nothing to take). What goes amiss is noted in the trace and
+/// tried again at the next start; until then the library must not be
+/// written (the plan would be carried out again over it).
+pub fn run(data: &Data) -> bool {
     let plan_file = data.0.join(PLAN);
     let steps = match crate::store::mover::read(&plan_file) {
         Ok(bytes) => match serde_json::from_slice::<Vec<Step>>(&bytes) {
             Ok(steps) => steps,
             Err(e) => {
                 crate::trace::note(format_args!("sounds: {PLAN} does not read: {e}"));
-                return;
+                return false;
             }
         },
         Err(_) => {
             let steps = plan(data);
             if steps.is_empty() {
-                return;
+                return true;
             }
-            let json = serde_json::to_vec_pretty(&steps).unwrap_or_default();
+            let json = match serde_json::to_vec_pretty(&steps) {
+                Ok(json) => json,
+                Err(e) => {
+                    crate::trace::note(format_args!("sounds: the plan is not written: {e}"));
+                    return false;
+                }
+            };
             let at = crate::store::mover::current(&plan_file);
             if let Err(e) = durable::write_atomic(&at, &json) {
                 crate::trace::note(format_args!("sounds: {}: {e}: later", at.display()));
-                return;
+                return false;
             }
             steps
         }
@@ -94,13 +125,14 @@ pub fn run(data: &Data) {
     for step in &steps {
         let done = match step {
             Step::Write(file, bytes) => {
-                durable::write_atomic(&crate::store::mover::current(file), bytes)
+                let at = crate::store::mover::current(&absolute(data, file));
+                durable::write_atomic(&at, bytes)
             }
-            Step::Remove(file) => crate::store::mover::remove(file),
+            Step::Remove(file) => crate::store::mover::remove(&absolute(data, file)),
         };
         if let Err(e) = done {
             crate::trace::note(format_args!("sounds: {step:?}: {e}: later"));
-            return;
+            return false;
         }
     }
     for theme in crate::store::mover::names(&data.themes()) {
@@ -112,7 +144,9 @@ pub fn run(data: &Data) {
     }
     if let Err(e) = crate::store::mover::remove(&plan_file) {
         crate::trace::note(format_args!("sounds: {PLAN}: {e}"));
+        return false;
     }
+    true
 }
 
 /// Every old instrument's file in the user's themes' folder `themes`.
@@ -130,13 +164,13 @@ fn old_files(themes: &Path) -> Vec<Old> {
             let Ok(bytes) = crate::store::mover::read(&path) else {
                 continue;
             };
-            let (name, kind) = match file.rsplit_once('.') {
-                Some((name, ext)) => (name, Kind::ALL.into_iter().find(|k| k.extension() == ext)),
-                None => (file.as_str(), None),
+            let (name, kind) = match Kind::of_file(&file) {
+                Some((name, kind)) => (name.to_owned(), Some(kind)),
+                None => (file.clone(), None),
             };
             found.push(Old {
                 theme: theme.clone(),
-                name: name.to_owned(),
+                name,
                 kind,
                 file: path,
                 bytes,
@@ -165,9 +199,12 @@ fn beneath(old: &[Old], chain: &[String], role: &str) -> Option<Patch> {
     let mut under = None;
     for (k, theme) in chain.iter().enumerate().rev() {
         // Its built-in instrument: a whole patch.
-        let first = built.mappings(theme, role).into_iter().next();
+        let first = roles::Maps::of(&built, theme)
+            .mappings(role)
+            .into_iter()
+            .next();
         let sound = match first {
-            Some(m) if m.from == Mapped::Own(super::Source::BuiltIn) => Some(m.sound),
+            Some(m) if m.from == Mapped::Own(Source::BuiltIn) => Some(m.sound),
             _ if theme == PLAIN => Some(role.to_owned()),
             _ => None,
         };
@@ -178,11 +215,12 @@ fn beneath(old: &[Old], chain: &[String], role: &str) -> Option<Patch> {
         let mine = (old.iter())
             .find(|o| k > 0 && o.theme == *theme && o.name == role && o.kind == Some(Kind::Patch));
         if let Some(text) = mine.and_then(|o| std::str::from_utf8(&o.bytes).ok()) {
-            under = sounds::from_text(text, under).or(under);
+            under = sounds::from_v1_text(text, under).or(under);
         }
     }
     under
 }
+
 /// A file of the data folder `data` kept apart: where in `unmatched/`,
 /// under a name nothing there has (nor is planned to).
 fn apart(data: &Data, old: &Old, taken: &mut Vec<PathBuf>) -> PathBuf {
@@ -212,46 +250,57 @@ fn plan(data: &Data) -> Vec<Step> {
     let library = Sounds::over(data.sounds());
     let mut writes: Vec<Step> = Vec::new();
     let mut named: Vec<String> = Vec::new();
-    let mut maps: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    // Each theme's user's mappings (Plain's are none), refused where they
+    // do not read.
+    let mut maps: BTreeMap<String, Option<toml::Table>> = BTreeMap::new();
+    for o in old.iter().filter(|o| o.theme != PLAIN) {
+        maps.entry(o.theme.clone()).or_insert_with(|| {
+            roles::user_table(&data.themes(), &o.theme)
+                .map_err(|e| {
+                    crate::trace::note(format_args!(
+                        "sounds: {}'s old instruments are kept apart: {e}",
+                        o.theme
+                    ));
+                })
+                .ok()
+        });
+    }
     let mut taken = Vec::new();
+    let mut mapped: BTreeMap<String, toml::Table> = BTreeMap::new();
     for o in &old {
-        match take(&themes, &library, &old, o, &mut named) {
+        let mappable = o.theme == PLAIN || maps.get(&o.theme).is_some_and(Option::is_some);
+        let took = mappable
+            .then(|| take(&themes, &library, &old, o, &mut named))
+            .flatten();
+        match took {
             Some((name, bytes, map)) => {
                 let kind = o.kind.unwrap_or(Kind::Patch);
                 let file = data.sounds().join(format!("{name}.{}", kind.extension()));
-                writes.push(Step::Write(file, bytes));
+                writes.push(Step::Write(relative(data, &file), bytes));
                 if map {
-                    let entry = maps.entry(o.theme.clone()).or_default();
-                    entry.push((o.name.clone(), name));
+                    let table = (mapped.entry(o.theme.clone())).or_insert_with(|| {
+                        maps.get(&o.theme).cloned().flatten().unwrap_or_default()
+                    });
+                    table.insert(o.name.clone(), toml::Value::String(name));
                 }
             }
-            None => writes.push(Step::Write(apart(data, o, &mut taken), o.bytes.clone())),
+            None => {
+                let at = apart(data, o, &mut taken);
+                writes.push(Step::Write(relative(data, &at), o.bytes.clone()));
+            }
         }
     }
-    for (theme, entries) in maps {
-        let Ok((mut table, _)) = super::roles::manifest_table(&data.themes(), &theme) else {
-            crate::trace::note(format_args!(
-                "sounds: {theme}/{MANIFEST} does not read: its old instruments are not mapped"
-            ));
-            continue;
-        };
-        let sounds =
-            (table.entry(SOUNDS)).or_insert_with(|| toml::Value::Table(toml::Table::new()));
-        let Some(sounds) = sounds.as_table_mut() else {
-            continue;
-        };
-        for (role, sound) in entries {
-            sounds.insert(role, toml::Value::String(sound));
+    for (theme, table) in mapped {
+        let file = user_file(&data.themes(), &theme, roles::FILE);
+        match (file, roles::table_text(&table)) {
+            (Some(file), Ok(text)) => {
+                writes.push(Step::Write(relative(data, &file), text.into_bytes()));
+            }
+            // Its names were checked: it is written.
+            _ => crate::trace::note(format_args!("sounds: {theme}'s mappings are not written")),
         }
-        let (Some(file), Ok(text)) = (
-            user_file(&data.themes(), &theme, MANIFEST),
-            toml::to_string(&table),
-        ) else {
-            continue;
-        };
-        writes.push(Step::Write(file, text.into_bytes()));
     }
-    writes.extend(old.into_iter().map(|o| Step::Remove(o.file)));
+    writes.extend((old.iter()).map(|o| Step::Remove(relative(data, &o.file))));
     writes
 }
 
@@ -275,46 +324,55 @@ fn take(
         ));
         return None;
     }
-    let free = |name: &str, named: &[String]| {
-        let lower = name.to_lowercase();
-        sounds::check_name(name).is_ok()
-            && !named.iter().any(|n| n.to_lowercase() == lower)
-            && library
-                .entry(name)
-                .is_none_or(|e| e.origin == sounds::Origin::BuiltIn)
-            && library.clash(name).is_none_or(|n| n == name)
-    };
     let built_kind = |name: &str| library.as_built(name).map(|s| s.kind());
-    if o.theme == PLAIN {
-        // As it is, over the built-in sound of its name.
-        let fits = built_kind(&o.name).is_none_or(|k| k == kind);
-        if !(fits && free(&o.name, named)) {
-            return None;
-        }
-        named.push(o.name.clone());
-        return Some((o.name.clone(), o.bytes.clone(), false));
+    let role = Atom::named(&o.name).is_some() || built_kind(&o.name) == Some(Kind::Layered);
+    if o.theme != PLAIN && !role {
+        crate::trace::note(format_args!(
+            "sounds: {}'s {} is no role's: it is kept apart",
+            o.theme, o.name
+        ));
+        return None;
     }
     let text = std::str::from_utf8(&o.bytes).ok()?;
     let bytes = match kind {
         Kind::Patch => {
             let under = beneath(old, chain, &o.name);
-            sounds::to_text(&sounds::from_text(text, under)?).into_bytes()
+            sounds::to_text(&sounds::from_v1_text(text, under)?).into_bytes()
         }
         Kind::Layered => {
             sounds::layers_from_text(text)?;
             o.bytes.clone()
         }
     };
+    // A name no sound of the user's has (case aside), nor one planned; a
+    // built-in sound's of its kind (its edit).
+    let free = |name: &str, named: &[String]| {
+        let lower = name.to_lowercase();
+        sounds::check_name(name).is_ok()
+            && !named.iter().any(|n| n.to_lowercase() == lower)
+            && built_kind(name).is_none_or(|k| k == kind)
+            && library
+                .entry(name)
+                .is_none_or(|e| e.origin == sounds::Origin::BuiltIn)
+            && library.clash(name).is_none_or(|n| n == name)
+    };
+    if o.theme == PLAIN {
+        if !free(&o.name, named) {
+            return None;
+        }
+        named.push(o.name.clone());
+        return Some((o.name.clone(), bytes, false));
+    }
     let base = format!("{} {}", capitalised(&o.theme), o.name);
     let name = (1..100)
         .map(|n| match n {
             1 => base.clone(),
             _ => format!("{base} {n}"),
         })
-        .find(|n| built_kind(n).is_none_or(|k| k == kind) && free(n, named))?;
+        .find(|n| free(n, named))?;
     named.push(name.clone());
-    let mapped = themes.mappings(&o.theme, &o.name).into_iter().next();
-    let map = mapped.is_none_or(|m| m.sound != name);
+    let first = roles::Maps::of(themes, &o.theme).mappings(&o.name);
+    let map = first.first().is_none_or(|m| m.sound != name);
     Some((name, bytes, map))
 }
 

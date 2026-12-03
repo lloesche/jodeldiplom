@@ -37,7 +37,9 @@
 //! synth ([`Sfx::bench`], [`bench::Bench`]), in the theme the tab
 //! compares: the game's conductor is not touched. The patches as the
 //! state's book has them (edited, kept, or built in:
-//! [`crate::core::patch_book`]) are what the synth is made with; an edit
+//! [`crate::core::sound_book`], each theme's atom on the sound its theme
+//! maps it to: [`crate::themes::roles::RoleBank`]) are what the synth is
+//! made with; an edit
 //! after is told it as it plays, the patch changed alone (with nothing
 //! edited or kept, nothing is). The synth's tempo is kept here, for both
 //! ([`conductor::Tempo`]): the bench's sound plays at its tempo, the
@@ -78,7 +80,8 @@ pub use moments::{Cued, Frame, Moments};
 
 use crate::core::desk::StripKind;
 use crate::core::{HeadFrame, State};
-use conductor::{Clock, Conductor, Event};
+use crate::theme::Theme;
+use conductor::{Atom, Clock, Conductor, Event};
 
 // The queue to the desk's synth takes a frame's worth of the most an
 // event sends, several times over (a ripple of pops, a rung and a phrase
@@ -200,10 +203,10 @@ impl Sfx {
         if rate == 0 || at == Some(rate) || !takes {
             return;
         }
-        let book = &state.patches;
-        let bank = conductor::bank(|theme, atom| book.patch(theme, atom));
+        let (book, roles) = (&state.patches, &state.roles);
+        let bank = conductor::bank(|theme, atom| roles.patch(book, theme, atom));
         self.told_patches = (conductor::every())
-            .map(|(t, a)| book.patch(t, a))
+            .map(|(t, a)| roles.patch(book, t, a))
             .collect();
         self.revision = Some(book.revision());
         desk.effects.live(Conductor::synth(rate, bank));
@@ -235,7 +238,8 @@ impl Sfx {
             return;
         }
         let mut out = desk.effects.commands(None);
-        let all = tell_patches(&mut self.told_patches, book, |id, p| out.patch(id, p));
+        let patch = |t: &Theme, a| state.roles.patch(book, t, a);
+        let all = tell_patches(&mut self.told_patches, patch, |id, p| out.patch(id, p));
         self.revision = all.then_some(book.revision());
     }
 
@@ -486,18 +490,18 @@ impl Sfx {
     }
 }
 
-/// Each theme's atoms' patches as `book` has them told by `tell` (a
+/// Each theme's atoms' patches as `patch` has them told by `tell` (a
 /// synth's patch set: whether it was taken) where they are not what
 /// `told` says the synth has (in the bank's order), which they then are;
 /// whether every one was taken.
 fn tell_patches(
     told: &mut [Patch],
-    book: &crate::core::patch_book::PatchBook,
+    patch: impl Fn(&Theme, Atom) -> Patch,
     mut tell: impl FnMut(jodel_synth::PatchId, Patch) -> bool,
 ) -> bool {
     let mut all = true;
     for (k, (has, (theme, atom))) in told.iter_mut().zip(conductor::every()).enumerate() {
-        let patch = book.patch(theme, atom);
+        let patch = patch(theme, atom);
         if *has != patch {
             if tell(jodel_synth::PatchId::nth(k), patch) {
                 *has = patch;
@@ -512,9 +516,9 @@ fn tell_patches(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::patch_book::PatchBook;
+    use crate::core::sound_book::SoundBook;
     use crate::theme::{CLASSIC, HALLOWEEN};
-    use conductor::Atom;
+    use crate::themes::roles::RoleBank;
 
     /// An edit told the synth is what it then plays, in its theme alone:
     /// the synth made of the book has its patches; the book edited, the
@@ -522,29 +526,35 @@ mod tests {
     /// untouched; one not taken is told again.
     #[test]
     fn an_edit_is_the_synth_s_patch() {
-        let mut book = PatchBook::default();
+        let mut book = SoundBook::default();
+        let roles = RoleBank::default();
         let (_, mut synth) = Conductor::new(48_000, &CLASSIC);
         let mut told: Vec<Patch> = (conductor::every())
-            .map(|(t, a)| book.patch(t, a))
+            .map(|(t, a)| roles.patch(&book, t, a))
             .collect();
         let mut sent = 0;
-        let mut tell = |told: &mut [Patch], book: &PatchBook| {
-            tell_patches(told, book, |id, p| {
+        let mut tell = |told: &mut [Patch], book: &SoundBook| {
+            let patch = |t: &Theme, a| roles.patch(book, t, a);
+            tell_patches(told, patch, |id, p| {
                 sent += 1;
                 synth.set_patch(id, p)
             })
         };
         assert!(tell(&mut told, &book), "nothing to tell");
-        book.edit(&HALLOWEEN, Atom::Pop, |p| p.level += 6.0);
+        book.edit("Halloween Pop", |p| p.level += 6.0);
+        let patch = |t: &Theme, a| roles.patch(&book, t, a);
         assert!(
-            !tell_patches(&mut told.clone(), &book, |_, _| false),
+            !tell_patches(&mut told.clone(), patch, |_, _| false),
             "not taken"
         );
         assert!(tell(&mut told, &book));
         assert!(tell(&mut told, &book));
         assert_eq!(sent, 1, "told once");
         let pop = conductor::id(HALLOWEEN.place(), Atom::Pop);
-        assert_eq!(synth.patch(pop), Some(&book.patch(&HALLOWEEN, Atom::Pop)));
+        assert_eq!(
+            synth.patch(pop),
+            Some(&roles.patch(&book, &HALLOWEEN, Atom::Pop))
+        );
         assert_ne!(synth.patch(pop), Some(&HALLOWEEN.patch(Atom::Pop)));
         let classic = conductor::id(CLASSIC.place(), Atom::Pop);
         assert_eq!(synth.patch(classic), Some(&CLASSIC.patch(Atom::Pop)));

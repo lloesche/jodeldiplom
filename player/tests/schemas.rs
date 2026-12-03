@@ -99,6 +99,7 @@ fn the_layout_is_pinned() {
     text += &format!("{folder}/{}/{seeds}\n", song::SCENES);
     let themes = jodeldiplom::store::dirs::THEMES;
     text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::MANIFEST);
+    text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::roles::FILE);
     let sounds = jodeldiplom::store::dirs::SOUNDS;
     for kind in jodeldiplom::sounds::Kind::ALL {
         text += &format!("{sounds}/<sound>.{}\n", kind.extension());
@@ -353,7 +354,7 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
     use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::sounds::{from_text, to_text};
+    use jodeldiplom::sounds::{from_text, from_v1_text, to_text};
     use jodeldiplom::theme::CLASSIC;
     // The bubble's pop edited: a longer decay, more reverb, mono.
     let built = CLASSIC.patch(Atom::Pop);
@@ -369,7 +370,7 @@ fn patch_files_are_pinned_and_every_version_is_read() {
     for version in 1..=cache::PATCH.version {
         let text = std::fs::read_to_string(sample(&cache::PATCH, version, "txt")).unwrap();
         assert_eq!(
-            from_text(&text, Some(built)),
+            from_v1_text(&text, Some(built)),
             Some(pop),
             "version {version}"
         );

@@ -11,7 +11,7 @@ use iced::{Alignment, Color, Element, Fill, Length, Padding, Widget as _};
 use jodel_synth::engines::AnyParams;
 use jodel_synth::params::{Kind, Spec};
 
-use crate::core::patch_book::PatchStatus;
+use crate::core::sound_book::PatchStatus;
 use crate::core::synth_tab::SynthAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space};

@@ -32,7 +32,6 @@ pub mod lyric_edit;
 pub mod mic;
 pub mod mics;
 pub mod moment_book;
-pub mod patch_book;
 pub mod prep;
 pub mod preview;
 mod queue;
@@ -42,6 +41,7 @@ pub mod shader_tab;
 pub mod shine;
 pub mod singing;
 pub mod sliders;
+pub mod sound_book;
 pub mod stems;
 pub mod story;
 pub mod sync;
@@ -756,9 +756,12 @@ pub struct State {
     /// The Synth tab: the sound selected, its key, tempo and theme, the
     /// keys held.
     pub synth: synth_tab::SynthTab,
-    /// The game's sounds' patches edited on the Synth tab and kept in the
-    /// data folder, every theme's: what the effects play.
-    pub patches: patch_book::PatchBook,
+    /// The sound library's patches edited on the Synth tab and kept in the
+    /// data folder: what the effects play, each theme's atoms on the sounds
+    /// [`State::roles`] says.
+    pub patches: sound_book::SoundBook,
+    /// The sound each theme's atom is played on, as the themes map them.
+    pub roles: crate::themes::roles::RoleBank,
     /// The game's moments edited on the Synth tab's sequencer and kept in
     /// the user's themes (each theme's book in force is what the game
     /// plays).
@@ -851,7 +854,8 @@ impl State {
             karaoke: karaoke::KaraokeState::default(),
             desk,
             synth: synth_tab::SynthTab::default(),
-            patches: patch_book::PatchBook::default(),
+            patches: sound_book::SoundBook::default(),
+            roles: crate::themes::roles::RoleBank::default(),
             moments: moment_book::MomentBooks::default(),
             shader: shader_tab::ShaderTab::default(),
             mic: None,

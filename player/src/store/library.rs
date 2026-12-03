@@ -7,7 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::sounds::{self, Sound, Sounds};
+use crate::core::Action;
+use crate::sounds::{Library, Sound, SoundError};
 use crate::store::dirs::Data;
 use crate::store::writer::Writer;
 use crate::work::outbox::Outbox;
@@ -16,31 +17,31 @@ use crate::work::outbox::Outbox;
 #[derive(Clone, Debug, PartialEq)]
 pub enum LibraryJob {
     /// A sound kept as it is: an edit of the built-in one of its name, or
-    /// the user's own ([`sounds::save`]).
+    /// the user's own ([`Library::save`]).
     Save {
         /// Its name.
         name: String,
         /// It.
         sound: Sound,
     },
-    /// A sound kept under a name no sound has ([`sounds::save_as`]).
+    /// A sound kept under a name no sound has ([`Library::save_as`]).
     SaveAs {
         /// The new name.
         name: String,
         /// It.
         sound: Sound,
     },
-    /// A built-in sound set back as built ([`sounds::revert`]).
+    /// A built-in sound set back as built ([`Library::revert`]).
     Revert {
         /// Its name.
         name: String,
     },
-    /// The user's own sound deleted ([`sounds::delete`]).
+    /// The user's own sound deleted ([`Library::delete`]).
     Delete {
         /// Its name.
         name: String,
     },
-    /// The user's own sound renamed ([`sounds::rename`]), the user's
+    /// The user's own sound renamed ([`Library::rename`]), the user's
     /// themes' mappings to it with it.
     Rename {
         /// Its name.
@@ -61,32 +62,33 @@ pub enum LibraryJob {
 }
 
 impl LibraryJob {
-    /// Does it, in the library in `sounds` and the user's themes in
-    /// `themes`; what failed, said.
-    pub fn run(self, sounds: &Sounds, themes: &Path) -> Result<(), String> {
+    /// Does it, in `library` and the user's themes in `themes`; what
+    /// failed, said.
+    pub fn run(self, library: &mut Library, themes: &Path) -> Result<(), String> {
         use crate::themes::roles;
         let (done, what) = match self {
             LibraryJob::Save { name, sound } => (
-                sounds::save(sounds, &name, &sound),
+                library.save(&name, &sound),
                 format!("The sound {name} was not kept"),
             ),
             LibraryJob::SaveAs { name, sound } => (
-                sounds::save_as(sounds, &name, &sound),
+                library.save_as(&name, &sound),
                 format!("The sound {name} was not kept"),
             ),
             LibraryJob::Revert { name } => (
-                sounds::revert(sounds, &name),
+                library.revert(&name),
                 format!("The sound {name} was not set back"),
             ),
             LibraryJob::Delete { name } => (
-                sounds::delete(sounds, &name),
+                library.delete(&name),
                 format!("The sound {name} was not deleted"),
             ),
             LibraryJob::Rename { from, to } => {
-                // A crash between the two leaves a theme mapped to the old
-                // name: passed over (its base's plays) until mapped again.
-                let done = sounds::rename(sounds, &from, &to)
-                    .and_then(|()| Ok(roles::rename_sound(themes, &from, &to)?));
+                // The new name written, the themes' mappings moved to it,
+                // then the old one gone: a crash anywhere leaves every
+                // mapping naming a sound there is.
+                let remap = || roles::rename_sound(themes, &from, &to).map_err(SoundError::Other);
+                let done = library.rename(&from, &to, remap);
                 (done, format!("The sound {from} was not renamed"))
             }
             LibraryJob::Map { theme, role, sound } => (
@@ -97,19 +99,27 @@ impl LibraryJob {
         done.map_err(|e| format!("{what}: {e}"))
     }
 }
+
 /// Does the library's jobs in the data folder, on a thread of its own: in
-/// the order asked, one at a time ([`Writer`]). A failure is said with
+/// the order asked, one at a time ([`Writer`]). Each job done, the app is
+/// told ([`crate::core::Action::LibraryChanged`]: it reads the library and
+/// the themes' mappings again); a failure is said with
 /// [`crate::core::Action::Failed`].
 pub struct LibraryStore {
     writer: Writer<LibraryJob>,
 }
 
 impl LibraryStore {
-    /// A store in the data folder `data`, saying failures to `outbox`.
+    /// A store in the data folder `data`, saying what it did to `outbox`.
     pub fn new(data: &Data, outbox: Outbox) -> LibraryStore {
-        let sounds = Sounds::over(data.sounds());
+        let mut library = Library::open(data.sounds());
         let themes: PathBuf = data.themes();
-        let writer = Writer::new(outbox, move |job: LibraryJob| job.run(&sounds, &themes));
+        let told = outbox.clone();
+        let writer = Writer::new(outbox, move |job: LibraryJob| {
+            let done = job.run(&mut library, &themes);
+            told.send(Action::LibraryChanged);
+            done
+        });
         LibraryStore { writer }
     }
 

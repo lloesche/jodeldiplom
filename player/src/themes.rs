@@ -1,9 +1,9 @@
 //! The themes as data (`docs/themes.md`): a theme is a folder of files,
-//! its `theme.toml` ([`MANIFEST`]: its name, the theme it is based on,
-//! and the sounds it plays the game's roles on, [`roles`]) and its moments
-//! ([`moments`]) side by side, more of it in later stages. The sounds
-//! themselves are the sound library's ([`crate::sounds`]), which knows
-//! nothing of themes.
+//! its `theme.toml` ([`MANIFEST`]: its name and the theme it is based
+//! on), the sounds it plays the game's roles on (`sounds.toml`:
+//! [`roles`]) and its moments ([`moments`]) side by side, more of it in
+//! later stages. The sounds themselves are the sound library's
+//! ([`crate::sounds`]), which knows nothing of themes.
 //!
 //! The files come in layers, read one file at a time:
 //!
@@ -12,9 +12,7 @@
 //! - **The user's themes**, folders in the data folder (`themes/<name>/`,
 //!   [`crate::store::dirs::Data::themes`]): a file there stands over the
 //!   built-in file at the same path; the built-in one is back once the
-//!   user's copy is gone. A `theme.toml`'s `[sounds]` table is the one
-//!   exception: the user's and the built-in one are both read, the user's
-//!   first, role by role ([`Themes::mappings`]).
+//!   user's copy is gone.
 //! - **Its base**: a theme names it in its `theme.toml` (`base = "plain"`),
 //!   and a file it lacks (in either layer) is its base's, and so on up the
 //!   chain (one named twice ends it).
@@ -38,18 +36,16 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::sounds::Sounds;
+use crate::store::dirs::Data;
+use crate::store::names::plain as plain_name;
 
 /// The built-in themes' files, as the build script embeds them.
 mod built_in {
     include!(concat!(env!("OUT_DIR"), "/themes.rs"));
 }
 
-/// A theme's own description: its name, its base and its sounds.
+/// A theme's own description: its name and its base.
 pub const MANIFEST: &str = "theme.toml";
-
-/// The table of a theme's `theme.toml` that maps the game's roles to
-/// sounds (`[sounds] Chime = "Winter Chime"`).
-pub const SOUNDS: &str = "sounds";
 
 /// The built-in theme every other built-in theme is based on: the game as
 /// made ([`crate::theme::Theme::PLAIN`]), every role played on the sound
@@ -77,48 +73,20 @@ pub struct Layer {
     pub bytes: Cow<'static, [u8]>,
 }
 
-/// A role's sound as one `theme.toml` maps it ([`Themes::mappings`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mapping {
-    /// The sound's name.
-    pub sound: String,
-    /// Where the mapping is.
-    pub from: Mapped,
-}
-
-/// Where a role's mapping is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Mapped {
-    /// In the theme's own `theme.toml`: the user's or the built-in one.
-    Own(Source),
-    /// In a base's (`theme`), up the theme's chain.
-    Base {
-        /// The base.
-        theme: String,
-        /// Its user's or its built-in `theme.toml`.
-        source: Source,
-    },
-    /// No theme maps it: the sound named like the role.
-    Default,
-}
-
-/// What a theme's `theme.toml` says of it so far: its name, its base and
-/// its sounds (the rest is later stages', let be).
-#[derive(Debug, Default, Deserialize, PartialEq)]
+/// What a theme's `theme.toml` says of it so far: its name and its base
+/// (the rest is later stages', let be).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 struct Manifest {
     /// Its name.
     name: Option<String>,
     /// The theme it is based on.
     base: Option<String>,
-    /// Its `[sounds]` table, read apart ([`Manifest::sounds`]) so a wrong
-    /// entry there costs that entry alone.
-    sounds: Option<toml::Value>,
 }
 
 impl Manifest {
     /// The manifest of `theme` in `bytes`; one that does not read is noted
-    /// in the trace and taken for none (no base, no sounds), and so is a
-    /// name in it that is not its folder's (the folder's is the theme's).
+    /// in the trace and taken for none (no base), and so is a name in it
+    /// that is not its folder's (the folder's is the theme's).
     fn read(theme: &str, bytes: &[u8]) -> Manifest {
         let text = String::from_utf8_lossy(bytes);
         let manifest: Manifest = toml::from_str(&text).unwrap_or_else(|e| {
@@ -134,44 +102,6 @@ impl Manifest {
         }
         manifest
     }
-
-    /// Its `[sounds]` table: each role and the sound's name it maps it
-    /// to, in the file's order; an entry that is not a name (or a table
-    /// that is not one) is noted in the trace and passed over.
-    fn sounds(&self, theme: &str) -> Vec<(String, String)> {
-        let Some(value) = &self.sounds else {
-            return Vec::new();
-        };
-        let Some(table) = value.as_table() else {
-            crate::trace::note(format_args!(
-                "themes: {theme}/{MANIFEST}: [{SOUNDS}] is not a table: passed over"
-            ));
-            return Vec::new();
-        };
-        (table.iter())
-            .filter_map(|(role, sound)| match sound.as_str() {
-                Some(s) if plain_name(role) && plain_name(s) => {
-                    Some((role.clone(), s.to_owned()))
-                }
-                _ => {
-                    crate::trace::note(format_args!(
-                        "themes: {theme}/{MANIFEST}: [{SOUNDS}] {role} is not a sound's name: passed over"
-                    ));
-                    None
-                }
-            })
-            .collect()
-    }
-}
-
-/// Whether `name` may be a theme's or a file's name: not empty, no
-/// folder in it, not hidden, no character a file system refuses.
-pub(crate) fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && !name.chars().any(|c| {
-            c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        })
 }
 
 /// Whether `path` is a path in a theme: names ([`plain_name`]) joined by
@@ -191,10 +121,6 @@ pub fn user_file(user: &Path, theme: &str, path: &str) -> Option<PathBuf> {
     })
 }
 
-/// A `[sounds]` table: each role and its sound's name, in the file's
-/// order.
-type RoleMap = Vec<(String, String)>;
-
 /// The themes, built in and the user's ([`Themes::over`]): the layers a
 /// theme's files are read through, and the sound library they play.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,10 +132,6 @@ pub struct Themes {
     /// a theme without a base, or one not there, or one named already: a
     /// circle ends there).
     chains: HashMap<String, Vec<String>>,
-    /// Every theme's `[sounds]` tables, by its name: the user's
-    /// `theme.toml`'s, then the built-in one's (either may be missing),
-    /// each its roles and their sounds' names.
-    maps: HashMap<String, Vec<(Source, RoleMap)>>,
     /// The sound library.
     sounds: Sounds,
 }
@@ -221,15 +143,21 @@ impl Themes {
     }
 
     /// The user's themes in the folder `user` over the built-in ones,
-    /// playing the user's sounds in the folder beside it (`sounds`, as in
-    /// the data folder: [`crate::store::dirs::Data::sounds`]) over the
-    /// built-in ones.
+    /// playing the built-in sounds ([`Themes::of`]: the user's too).
     pub fn over(user: impl Into<PathBuf>) -> Themes {
-        let user: PathBuf = user.into();
-        let sounds = (user.parent()).map_or_else(Sounds::built_in, |data| {
-            Sounds::over(data.join(crate::store::dirs::SOUNDS))
-        });
-        Themes::with(Some(user), sounds)
+        Themes::with(Some(user.into()), Sounds::built_in())
+    }
+
+    /// The user's themes in the data folder `data` over the built-in
+    /// ones, playing the user's sounds there over the built-in ones: what
+    /// the game plays.
+    pub fn of(data: &Data) -> Themes {
+        Themes::with(Some(data.themes()), Sounds::over(data.sounds()))
+    }
+
+    /// The same themes playing `sounds`.
+    pub fn with_sounds(self, sounds: Sounds) -> Themes {
+        Themes { sounds, ..self }
     }
 
     /// The themes with the user's in `user`, their `theme.toml`s read,
@@ -238,7 +166,6 @@ impl Themes {
         let mut themes = Themes {
             user,
             chains: HashMap::new(),
-            maps: HashMap::new(),
             sounds,
         };
         let mut names: BTreeSet<String> = (built_in::FILES.iter())
@@ -247,20 +174,14 @@ impl Themes {
         if let Some(dir) = &themes.user {
             names.extend(crate::store::mover::names(dir));
         }
-        let mut bases: HashMap<String, Option<String>> = HashMap::new();
-        for theme in names.into_iter().filter(|t| plain_name(t)) {
-            let manifests: Vec<(Source, Manifest)> = (themes.own(&theme, MANIFEST).into_iter())
-                .map(|l| (l.source, Manifest::read(&theme, &l.bytes)))
-                .collect();
-            let Some((_, top)) = manifests.first() else {
-                continue;
-            };
-            bases.insert(theme.clone(), top.base.clone());
-            let maps = (manifests.iter())
-                .map(|(source, m)| (*source, m.sounds(&theme)))
-                .collect();
-            themes.maps.insert(theme, maps);
-        }
+        let bases: HashMap<String, Option<String>> = (names.into_iter())
+            .filter(|t| plain_name(t))
+            .filter_map(|t| {
+                let top = themes.own(&t, MANIFEST).into_iter().next()?;
+                let base = Manifest::read(&t, &top.bytes).base;
+                Some((t, base))
+            })
+            .collect();
         for theme in bases.keys() {
             let mut chain: Vec<String> = Vec::new();
             let mut next = Some(theme);
@@ -327,49 +248,6 @@ impl Themes {
         (self.chain(theme).iter())
             .flat_map(|t| self.own(t, path))
             .collect()
-    }
-
-    /// Every mapping of `role` in `theme`'s layers, the one that stands
-    /// first: the theme's own `theme.toml`s' (the user's, then the
-    /// built-in one), then its base's the same way, up its chain; last the
-    /// sound named like the role ([`Mapped::Default`]).
-    pub fn mappings(&self, theme: &str, role: &str) -> Vec<Mapping> {
-        let mut found: Vec<Mapping> = Vec::new();
-        for (k, t) in self.chain(theme).iter().enumerate() {
-            for (source, map) in self.maps.get(t).into_iter().flatten() {
-                let Some((_, sound)) = map.iter().find(|(r, _)| r == role) else {
-                    continue;
-                };
-                let from = match k {
-                    0 => Mapped::Own(*source),
-                    _ => Mapped::Base {
-                        theme: t.clone(),
-                        source: *source,
-                    },
-                };
-                found.push(Mapping {
-                    sound: sound.clone(),
-                    from,
-                });
-            }
-        }
-        found.push(Mapping {
-            sound: role.to_owned(),
-            from: Mapped::Default,
-        });
-        found
-    }
-
-    /// The roles `theme`'s `theme.toml`s map, its bases' with them, each
-    /// once, in order.
-    pub fn mapped_roles(&self, theme: &str) -> Vec<String> {
-        let mut roles = BTreeSet::new();
-        for t in self.chain(theme) {
-            for (_, map) in self.maps.get(t).into_iter().flatten() {
-                roles.extend(map.iter().map(|(r, _)| r.clone()));
-            }
-        }
-        roles.into_iter().collect()
     }
 
     /// The names of the files in `folder` in `theme`'s layers (its own,

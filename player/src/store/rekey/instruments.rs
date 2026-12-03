@@ -4,7 +4,7 @@
 //! it is, to its theme's instruments in the user's themes
 //! (`themes/<theme>/instruments/<atom>.txt`), across volumes too, which
 //! the sound library then takes in ([`crate::themes::migrate`], which
-//! reads version 1); one kept under a theme's name before
+//! reads version 1: [`crate::sounds::from_v1_text`]); one kept under a theme's name before
 //! ([`crate::theme::Theme::formerly`]: `spooky-Pop.txt`) to the theme's
 //! name now. Where a file is there already (one kept under the name now,
 //! which stands, or one kept since), and for a file that is not a theme's
@@ -37,7 +37,7 @@ fn whose(file: &Path) -> Option<(&'static Theme, bool, Atom)> {
     let text = std::fs::read_to_string(file).ok()?;
     let (version, body) = cache::PATCH.open(&text)?;
     let says = body.starts_with(&format!("theme {theme_name}\natom {}\n", atom.name()));
-    (version == 1 && says && crate::sounds::from_text(&text, None).is_some()).then_some((
+    (version == 1 && says && crate::sounds::from_v1_text(&text, None).is_some()).then_some((
         theme,
         theme.name == theme_name,
         atom,
@@ -123,15 +123,16 @@ mod tests {
         run(&data, &settings, &songs, &mut |_, _| {});
         assert!(!old.exists() && !super::super::needed(&data, &settings));
         // The sound library takes them in from there.
-        migrate::run(&crate::store::dirs::Data(data.clone()));
-        let book = crate::themes::roles::load(&Themes::over(data.join("themes")));
-        assert_eq!(book.patch(&CLASSIC, Atom::Pop), pop);
-        assert_eq!(book.patch(&HALLOWEEN, Atom::Chime), chime);
-        assert_eq!(book.patch(&HALLOWEEN, Atom::Glint), glint);
-        assert_eq!(
-            book.patch(&CLASSIC, Atom::Chime),
-            CLASSIC.patch(Atom::Chime)
-        );
+        let folder = crate::store::dirs::Data(data.clone());
+        assert!(migrate::run(&folder));
+        let themes = Themes::of(&folder);
+        let patch = |theme: &crate::theme::Theme, atom| {
+            crate::themes::roles::patch(&themes, theme.name, atom).1
+        };
+        assert_eq!(patch(&CLASSIC, Atom::Pop), pop);
+        assert_eq!(patch(&HALLOWEEN, Atom::Chime), chime);
+        assert_eq!(patch(&HALLOWEEN, Atom::Glint), glint);
+        assert_eq!(patch(&CLASSIC, Atom::Chime), CLASSIC.patch(Atom::Chime));
         let apart = data.join(UNMATCHED).join(OLD);
         assert_eq!(
             fs::read_to_string(apart.join("spooky-Chime.txt")).unwrap(),

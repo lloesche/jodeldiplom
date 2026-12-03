@@ -1,8 +1,9 @@
 use super::*;
+use crate::core::sound_book::SoundBook;
 use crate::sfx::conductor::Atom;
 use crate::sounds::Origin;
 use crate::theme::{CLASSIC, FALL, HALLOWEEN};
-use crate::themes::roles;
+use crate::themes::MANIFEST;
 
 fn put(path: &Path, text: &str) {
     durable::write_atomic(path, text.as_bytes()).unwrap();
@@ -21,7 +22,8 @@ fn partial(theme: &crate::theme::Theme, atom: Atom, lines: &str) -> String {
 /// Plain's edited one), a theme of the user's on Fall with its own pop
 /// (over Fall's), Plain's brass on its phase distortion alone, and what
 /// cannot be taken: a file that is no patch, a folder that is no theme,
-/// a file that is no instrument.
+/// a file that is no instrument, one of Fall's that is no role's, and a
+/// theme's whose mappings' file does not read.
 fn old_data(dir: &jodel_testkit::TempDir) -> Data {
     let data = Data(dir.join("data"));
     let themes = data.themes();
@@ -53,6 +55,19 @@ fn old_data(dir: &jodel_testkit::TempDir) -> Data {
         &partial(&CLASSIC, Atom::Pop, "voice level = -1\n"),
     );
     put(&old(PLAIN, "notes.md"), "mine");
+    put(
+        &old("fall", "Kazoo.txt"),
+        &partial(&CLASSIC, Atom::Pop, "voice level = -1\n"),
+    );
+    put(
+        &themes.join("broken").join(MANIFEST),
+        "name = \"broken\"\nbase = \"fall\"\n",
+    );
+    put(&themes.join("broken").join(roles::FILE), "Pop = ");
+    put(
+        &old("broken", "Pop.txt"),
+        &partial(&FALL, Atom::Pop, "voice level = -1\n"),
+    );
     data
 }
 
@@ -94,10 +109,11 @@ fn listing(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// The old instruments taken in sound as they did; the old folders and
 /// the plan are gone; what could not be taken is kept apart.
 fn check(data: &Data) {
-    let themes = Themes::over(data.themes());
-    let book = roles::load(&themes);
+    let themes = Themes::of(data);
+    let (bank, book) = (roles::load(&themes), SoundBook::load(themes.sounds()));
     for (theme, atom, patch) in expected() {
-        assert_eq!(book.patch(theme, atom), patch, "{} {atom:?}", theme.name);
+        let played = bank.patch(&book, theme, atom);
+        assert_eq!(played, patch, "{} {atom:?}", theme.name);
     }
     let sounds = themes.sounds();
     assert_eq!(sounds.entry("Nib").unwrap().origin, Origin::Edited);
@@ -116,12 +132,12 @@ fn check(data: &Data) {
     let mut mine = FALL.patch(Atom::Pop);
     mine.level = -1.0;
     assert_eq!(roles::patch(&themes, "mine", Atom::Pop).1, mine);
-    // Halloween's chime: the built-in theme maps it already; its nib anew.
+    // Halloween's chime: the built-in theme maps it already; its nib anew,
+    // in a file of the user's mappings alone.
     let halloween =
-        std::fs::read_to_string(data.themes().join("halloween").join(MANIFEST)).unwrap();
-    assert!(halloween.contains("Nib = \"Halloween Nib\""), "{halloween}");
-    assert!(!halloween.contains("Chime"), "{halloween}");
-    assert!(halloween.contains("base = \"plain\""), "{halloween}");
+        std::fs::read_to_string(data.themes().join("halloween").join(roles::FILE)).unwrap();
+    assert_eq!(halloween, "Nib = \"Halloween Nib\"\n");
+    assert!(!data.themes().join("halloween").join(MANIFEST).exists());
     assert_eq!(
         roles::layered(&themes, "winter", "Brass"),
         Some(vec![Atom::BrassPd])
@@ -141,7 +157,10 @@ fn check(data: &Data) {
     );
     assert_eq!(read(apart.join(PLAIN).join(OLD).join("notes.md")), "mine");
     assert!(apart.join("ghost").join(OLD).join("Pop.txt").exists());
-    assert!(!needed(data));
+    assert!(apart.join("fall").join(OLD).join("Kazoo.txt").exists());
+    assert!(apart.join("broken").join(OLD).join("Pop.txt").exists());
+    assert_eq!(themes.sounds().entry("Fall Kazoo"), None);
+    assert_eq!(themes.sounds().entry("Broken Pop"), None);
 }
 
 /// The old instruments are taken into the library once: each sounds as it
@@ -150,12 +169,34 @@ fn check(data: &Data) {
 fn the_old_instruments_are_taken_into_the_library() {
     let dir = jodel_testkit::TempDir::new("migrate-sounds");
     let data = old_data(&dir);
-    assert!(needed(&data));
-    run(&data);
+    assert!(run(&data));
     check(&data);
     let files = listing(&dir);
-    run(&data);
+    assert!(run(&data));
     assert_eq!(listing(&dir), files);
+}
+
+/// A plan half carried out goes on in the data folder where it is now:
+/// it names its files by their places in it. One that does not read is
+/// not through (the library is then not written).
+#[test]
+fn a_plan_goes_on_where_the_data_folder_is_now() {
+    let dir = jodel_testkit::TempDir::new("migrate-sounds-moved");
+    let data = old_data(&dir);
+    let steps = plan(&data);
+    let relative = |s: &Step| match s {
+        Step::Write(p, _) | Step::Remove(p) => !Path::new(p).is_absolute() && !p.contains('\\'),
+    };
+    assert!(steps.iter().all(relative), "{steps:?}");
+    let json = serde_json::to_vec(&steps).unwrap();
+    put(&data.0.join(PLAN), &String::from_utf8(json).unwrap());
+    std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+    let moved = Data(dir.join("elsewhere").join("data"));
+    durable::rename_durable(&data.0, &moved.0).unwrap();
+    assert!(run(&moved));
+    check(&moved);
+    put(&moved.0.join(PLAN), "not a plan");
+    assert!(!run(&moved));
 }
 
 /// Interrupted anywhere (the plan written, some of it carried out), the
@@ -165,7 +206,7 @@ fn the_old_instruments_are_taken_into_the_library() {
 fn an_interrupted_migration_ends_the_same() {
     let whole = jodel_testkit::TempDir::new("migrate-sounds-whole");
     let data = old_data(&whole);
-    run(&data);
+    assert!(run(&data));
     let strip = |dir: &jodel_testkit::TempDir| -> Vec<(PathBuf, Vec<u8>)> {
         let root = dir.join("data");
         (listing(&root).into_iter())
@@ -187,11 +228,13 @@ fn an_interrupted_migration_ends_the_same() {
         );
         for step in &steps[..done] {
             match step {
-                Step::Write(file, bytes) => durable::write_atomic(file, bytes).unwrap(),
-                Step::Remove(file) => crate::store::mover::remove(file).unwrap(),
+                Step::Write(file, bytes) => {
+                    durable::write_atomic(&absolute(&data, file), bytes).unwrap();
+                }
+                Step::Remove(file) => crate::store::mover::remove(&absolute(&data, file)).unwrap(),
             }
         }
-        run(&data);
+        assert!(run(&data));
         check(&data);
         assert_eq!(strip(&dir), want, "{done} of {} steps done", steps.len());
     }

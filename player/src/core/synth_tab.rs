@@ -9,7 +9,7 @@
 //! selected is shown and edited (its engine, its envelope, its parameters,
 //! by their tables: [`jodel_synth::params`]) in the theme compared, and an
 //! edit is heard on the next play, the game's in that theme too: the
-//! patches live in the state's book ([`crate::core::patch_book`]), which
+//! patches live in the state's book of sounds ([`crate::core::sound_book`]), which
 //! the effects play every theme's from. A patch kept is written as the
 //! sound the theme plays the atom on, in the user's sounds in the data
 //! folder (`sounds/<sound>.txt`: [`crate::sounds`]), and loaded over the
@@ -191,7 +191,12 @@ impl State {
 /// `atom`'s patch in the tab's theme as the book has it: edited, kept, or
 /// built in.
 pub fn patch(state: &State, atom: Atom) -> Patch {
-    state.patches.patch(state.bench_theme(), atom)
+    state.roles.patch(&state.patches, state.bench_theme(), atom)
+}
+
+/// The name of the sound `atom` is played on in the tab's theme.
+pub fn sound_of(state: &State, atom: Atom) -> String {
+    state.roles.sound(state.bench_theme(), atom).to_owned()
 }
 
 /// The sound selected.
@@ -275,8 +280,8 @@ fn play(state: &State, fx: &mut Vec<Effect>) {
 /// The atom's patch in the tab's theme changed by `change`, if that
 /// changes it.
 fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
-    let (theme, atom) = (state.bench_theme(), atom(state));
-    state.patches.edit(theme, atom, change);
+    let name = sound_of(state, atom(state));
+    state.patches.edit(&name, change);
 }
 
 /// The sound at `k` selected, its first atom shown.
@@ -418,9 +423,8 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
 /// The atom's patch kept as it is now, written as its sound in the user's
 /// sounds.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
-    let (theme, atom) = (state.bench_theme(), atom(state));
-    let name = state.patches.sound(theme, atom).to_owned();
-    match state.patches.keep(theme, atom) {
+    let name = sound_of(state, atom(state));
+    match state.patches.keep(&name) {
         Ok(patch) => {
             state.info(format!("{name} kept"));
             fx.push(Effect::Library(LibraryJob::Save {
@@ -428,7 +432,7 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
                 sound: crate::sounds::Sound::Patch(patch),
             }));
         }
-        Err(super::patch_book::PatchStatus::AsBuilt) => {
+        Err(super::sound_book::PatchStatus::AsBuilt) => {
             state.info("Nothing to keep: it is as built");
         }
         Err(_) => state.info("Kept already"),
@@ -438,9 +442,8 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
 /// The atom's patch back to its sound as built, the user's file of it
 /// gone (what was kept of it forgotten).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
-    let (theme, atom) = (state.bench_theme(), atom(state));
-    let name = state.patches.sound(theme, atom).to_owned();
-    let Some(kept) = state.patches.revert(theme, atom) else {
+    let name = sound_of(state, atom(state));
+    let Some(kept) = state.patches.revert(&name) else {
         return;
     };
     state.info(format!("{name} as built"));
