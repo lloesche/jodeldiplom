@@ -1,0 +1,13 @@
+# The instruments this theme swaps for its own variants (the rest are
+# its base's swaps): instrument = instrument.
+Chime = "Fall Chime"
+Ching = "Fall Ching"
+Choir = "Fall Choir"
+CoinA = "Fall CoinA"
+CoinB = "Fall CoinB"
+CoinC = "Fall CoinC"
+Glint = "Fall Glint"
+Pop = "Fall Pop"
+PopBody = "Fall PopBody"
+Singer = "Fall Singer"
+Wah = "Fall Wah"

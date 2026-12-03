@@ -86,7 +86,10 @@ fn clocks(rate: u32) -> Vec<(&'static str, Clock)> {
 type Piece = (String, Tell);
 
 /// What a piece tells a conductor, its commands sent where.
-type Tell = Box<dyn Fn(&mut Conductor, &mut Vec<Command>)>;
+type Tell = Box<Play>;
+
+/// The same, as it is called.
+type Play = dyn Fn(&mut Conductor, &mut Vec<Command>);
 
 /// Every piece the conductor is told.
 fn pieces(rate: u32) -> Vec<Piece> {
@@ -411,7 +414,7 @@ fn digests() -> String {
                 let mut out: Vec<Command> = Vec::new();
                 let key = key.map(|(k, _)| k);
                 bench.play(&mut out, 1_000, sound.what, (&CLASSIC, key.as_ref(), bpm));
-                let atoms: Vec<&str> = sound.atoms.iter().map(|a| a.name()).collect();
+                let atoms: Vec<&str> = sound.instruments.iter().map(String::as_str).collect();
                 let _ = writeln!(
                     text,
                     "bench {key_name} {bpm} {k} {} {}",
@@ -430,7 +433,7 @@ fn piece_line(
     theme: &Theme,
     (rate, clock_name, clock): (u32, &str, Clock),
     (key_name, key): (&str, Option<(Key, i8)>),
-    (name, piece): (&str, &dyn Fn(&mut Conductor, &mut Vec<Command>)),
+    (name, piece): (&str, &Play),
 ) -> Option<String> {
     let (commands, synth) = sent((rate, theme), clock, key, piece);
     let classic = theme.name == CLASSIC.name;

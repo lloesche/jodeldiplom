@@ -2,11 +2,11 @@
 //! game's sounds, planned live in the
 //! song's tempo and key, as timed notes for our own synthesizer
 //! ([`jodel_synth::Synth`], made with the conductor: [`Conductor::new`];
-//! its bank every theme's atoms, [`bank`], so a theme is the patches the
-//! conductor plays: [`Conductor::set_theme`]).
+//! its bank a slot an instrument, [`stage::Slots`], so a theme is the
+//! jingles and the instruments the conductor plays: [`Conductor::set_stage`]).
 //!
 //! The conductor plans on the thread that reads the game (where the
-//! moments are, [`super::moments`]), in the frames its sounds are cued on:
+//! game's moments are, [`super::moments`]), in the frames its sounds are cued on:
 //! the song's stream frames while it is sung, the desk's own after it (the
 //! diploma). It is told the game's events with their frames
 //! ([`Conductor::event`], which says where its hit lands, so a look can
@@ -20,24 +20,29 @@
 //! ([`jodel_output::mixer::Effects::commands`]), which puts those frames on
 //! the synth's as it hands them over.
 //!
-//! What the game plays at each event is a moment, data
-//! ([`crate::moment`]: a file each, `docs/moments.md`): its tracks, an
-//! instrument's part each, at the tiers it plays at, its notes on the
-//! song's grid and in its key. The conductor plays them, and keeps what
-//! is its own (the rules of where a moment may land, which moment an
-//! event plays, what the streak holds):
+//! What the game plays at each event is a jingle, data ([`crate::jingle`]:
+//! a file each, `docs/moments.md`): its tracks, an instrument's part each,
+//! its notes on the song's grid and in its key. A game event the conductor
+//! is told ([`Event`]) fires the fine-grained events it is
+//! ([`events::EventId`]: a word fires its pop at the rung reached, the
+//! rung it reaches or the riser into the next and the glitter after it,
+//! the shimmer), each the jingle the theme maps it to ([`stage::Stage`]),
+//! passed a transpose (the ladder's step, the count) and how big it is.
+//! The conductor keeps what is its own (the rules of where a jingle may
+//! land, which events a game event fires, what the streak holds):
 //!
-//! - At once: a word's (`word`: its pop on the pitch ladder, its clink,
-//!   the glitter after it; a riser into the next rung from the word before
-//!   it, `riser`; the shimmer held at a high rung, `shimmer`), the rescue
-//!   shot (`zap`), a streak lost (`lost`), the diploma's count-up and gems
-//!   (`tick`, `gem`), a preparation's result (`found`).
-//! - On the next beat (its pickup at once): a rung reached (`rung`: its
-//!   `stinger`, its call and its payout where they play), a phrase rated
-//!   (`phrase`: its `chime`, its call), the diploma's points (`chime`) and
-//!   best streak (`stinger`).
+//! - At once: a word's (`word…`: its pop on the pitch ladder, its clink,
+//!   the glitter after it, `trail…`; a riser into the next rung from the
+//!   word before it, `riser…`; the shimmer held at a high rung,
+//!   `shimmer…`), the rescue shot (`zap`), a streak lost (`lost…`), the
+//!   diploma's count-up and gems (`tick`, `gem…`), a preparation's result
+//!   (`found`).
+//! - On the next beat (its pickup at once): a rung reached (`rung…`: its
+//!   stinger, its call and its payout where they play), a phrase rated
+//!   (`phrase…`: its chime, its call), the diploma's points (`points…`)
+//!   and best streak (`best…`).
 //! - On a downbeat with room before the next sung line: the payout
-//!   (`payout`), the jackpot (`jackpot`), a phrase's call (`phrase-call`).
+//!   (`payout`), the jackpot (`jackpot`), a phrase's call.
 //! - The announcer's calls ([`call`], a `call` track): a rung's multiplier
 //!   from its stinger's hit, a phrase's tier's name where its slam lands;
 //!   softer over a sung line.
@@ -47,7 +52,7 @@
 //!   come).
 //! - The diploma's sheet's own, its paper, pen, stamps and tunes, at once
 //!   ([`Sheet`]: each on fixed notes in seconds, the same every time,
-//!   written in code).
+//!   written in code, on instruments the theme swaps: [`Atom`]).
 //! - The Synth tab's ([`crate::sfx::bench`]): any of the sounds above on
 //!   a click, by a conductor of its own on the same synth, and the keys of
 //!   its keyboard, each note on its own tag ([`tags`]).
@@ -55,12 +60,11 @@
 //! Where a hit lands is the song's grid's one rule
 //! ([`jodel_rhythm::grid::Grid::land`]), the one the looks land by too.
 //! The rungs are reached by the words: a [`Event::Word`] whose run reaches
-//! a rung higher than the last reached plays that rung's moment after its
-//! pop, so a word and its rung are one event and a jump in the run misses
-//! none. The tiers and their rungs are the tier table's rows
+//! a rung higher than the last reached fires that rung's event after its
+//! pop, so a word and its rung are one game event and a jump in the run
+//! misses none. The tiers and their rungs are the tier table's rows
 //! ([`crate::tiers::TIERS`]: how many, at how many words in a row each
-//! rung is reached); which tracks of a moment play at a tier is the
-//! moment's.
+//! rung is reached).
 //!
 //! The key is the song's as the analysis found it, shifted as it is heard;
 //! with none, the sounds stay unpitched or high over the song. The bus's
@@ -71,6 +75,7 @@
 pub mod calibration;
 pub mod call;
 mod clock;
+pub mod events;
 mod key;
 mod ladder;
 mod palette;
@@ -78,6 +83,7 @@ mod pen;
 mod playing;
 mod sheet;
 mod sounds;
+pub mod stage;
 pub(crate) mod tags;
 
 #[cfg(test)]
@@ -90,33 +96,22 @@ use jodel_synth::hall::HallSettings;
 use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 
 pub use clock::Clock;
-pub use palette::{audition, bank, every, id, of, Atom, AUDITION};
+pub use events::EventId;
+pub use palette::Atom;
+pub use playing::{Filter, TrackMask};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::Score;
+pub use stage::{audition, Slots, Stage, AUDITION};
 
 use crate::core::singing::rung;
 use std::sync::Arc;
 
-use crate::moment::{self, Book};
 use crate::theme::Theme;
 use crate::tiers::{self, Landing, Tier};
 use key::Pentatonic;
 use playing::{Cue, Played};
 use sounds::Origin;
 use tags::{PAYOUT, STREAK};
-
-/// The moments the events play, by their names in a theme's book (which
-/// event plays which: [`Conductor::event`]).
-pub const MOMENTS: &[&str] = &[
-    "word", "rung", "stinger", "riser", "shimmer", "lost", "zap", "phrase", "chime", "jackpot",
-    "payout", "tick", "gem", "found", "trail",
-];
-
-/// The moments of the streak, by their names: what a rung reached switches
-/// on (the layers the Synth tab shows for it).
-pub const STREAK_MOMENTS: &[&str] = &[
-    "word", "trail", "stinger", "rung", "lost", "riser", "shimmer",
-];
 
 /// The synth's voices, and the notes that can wait in it.
 const VOICES: usize = 96;
@@ -132,12 +127,12 @@ const CUES: usize = 1_024;
 /// stinger, its plucks struck together), and more of a loud song's.
 pub const LEVEL: f32 = 3.33;
 
-/// The most commands one event (or a clock or a cancel) sends: what a
+/// The most commands one game event (or a clock or a cancel) sends: what a
 /// queue to the synth must hold at least for one at a time (the top
 /// rung's stinger with its payout is the most).
 pub const MOST_COMMANDS: usize = 160;
 
-/// A moment of the diploma.
+/// What the diploma sounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Diploma {
     /// Tick `k` (from 0) of the points counting up in `of`.
@@ -218,7 +213,7 @@ pub enum Event {
     Phrase(Tier),
     /// The top tier's jackpot.
     Jackpot,
-    /// A moment of the diploma.
+    /// What the diploma sounds.
     Diploma(Diploma),
     /// A step of a song's preparation found something: its place among
     /// the steps (the beat 0 … the story's scenes,
@@ -231,11 +226,9 @@ pub enum Event {
 
 /// The sound conductor: the planner.
 pub struct Conductor {
-    /// The theme whose patches it plays (its place: [`place`]).
-    theme: usize,
-    /// The moments it plays: the theme's as built, or as the user keeps
-    /// them ([`Conductor::set_book`]).
-    book: Arc<Book>,
+    /// What it plays: the jingles each event plays in its theme and the
+    /// slots their instruments are on ([`Conductor::set_stage`]).
+    stage: Arc<Stage>,
     clock: Clock,
     rate: u32,
     key: Option<Pentatonic>,
@@ -246,8 +239,8 @@ pub struct Conductor {
     /// The clinks played, the last one's frame, and the frame until which
     /// a stinger rings (no clinks).
     clinks: usize,
-    /// The events told (and sounds played alone), counted: each note's
-    /// variations are its event's own ([`playing`]).
+    /// The game's events told (and sounds played alone), counted: each
+    /// note's variations are its event's own ([`playing`]).
     events: u32,
     last_clink: Option<u64>,
     quiet_until: u64,
@@ -261,22 +254,24 @@ pub struct Conductor {
 }
 
 impl Conductor {
-    /// A conductor planning at `rate` Hz for the tiers' rows in `theme`
+    /// A conductor planning at `rate` Hz what the built-in `theme` plays
     /// (at the free tempo, no key known, the song as at the reference
-    /// loudness), and the synth its notes are for, every theme's patches
-    /// as built ([`bank`], [`Theme::patch`]), made as [`Conductor::synth`]
+    /// loudness), and the synth its notes are for, its slots holding the
+    /// instruments as built ([`stage::bank`]), made as [`Conductor::synth`]
     /// makes it.
     ///
     /// # Panics
     ///
     /// If the synth takes no such rate (32 to 192 kHz).
     pub fn new(rate: u32, theme: &Theme) -> (Conductor, Synth) {
-        let synth = Conductor::synth(rate, bank(|t, a| t.patch(a)));
+        let (_, slots) = Stage::built_in(theme);
+        let book = crate::core::book::InstrumentBook::default();
+        let synth = Conductor::synth(rate, stage::bank(&slots, |n| book.patch(n), idle()));
         (Conductor::planner(rate, theme), synth)
     }
 
     /// The synth a conductor's notes are for, at `rate` Hz, playing `bank`
-    /// (every theme's atoms: [`bank`]), its bus set (lifted by [`LEVEL`]:
+    /// (a slot an instrument: [`stage::bank`]), its bus set (lifted by [`LEVEL`]:
     /// the effects path adds no gain of its own; to be moved to where it
     /// renders: a synth on the effects path, at the device's rate), at the
     /// free clock's tempo.
@@ -306,15 +301,17 @@ impl Conductor {
     }
 
     /// The conductor alone, as [`Conductor::new`] makes it (what it plans
-    /// can be written down without a synth: which atoms a sound plays; or
-    /// sent to a synth made apart, [`Conductor::synth`]).
+    /// can be written down without a synth: which instruments a sound
+    /// plays; or sent to a synth made apart, [`Conductor::synth`]).
     pub fn planner(rate: u32, theme: &Theme) -> Conductor {
-        // Its moments read now, so planning reads nothing.
-        let book = moment::shared(theme.place());
+        Conductor::on(rate, Stage::built_in(theme).0)
+    }
+
+    /// The same playing `stage`.
+    pub fn on(rate: u32, stage: Arc<Stage>) -> Conductor {
         let clock = Clock::free(rate);
         Conductor {
-            theme: theme.place(),
-            book,
+            stage,
             clock,
             rate,
             key: None,
@@ -330,41 +327,48 @@ impl Conductor {
         }
     }
 
-    /// The theme whose patches it plays from now on (the synth has every
-    /// theme's: what sounds of another rings on), and (another theme) its
-    /// moments as built.
-    pub fn set_theme(&mut self, theme: &Theme) {
-        if self.theme != theme.place() {
-            self.theme = theme.place();
-            self.book = moment::shared(self.theme);
-        }
-    }
-
-    /// The moments it plays from now on (its theme's, as the user keeps
-    /// them: [`crate::core::moment_book`]); the same book again changes
+    /// What it plays from now on: another theme's stage, or the libraries
+    /// read again (what sounds rings on); the same stage again changes
     /// nothing.
-    pub fn set_book(&mut self, book: &Arc<Book>) {
-        if !Arc::ptr_eq(&self.book, book) {
-            self.book = Arc::clone(book);
+    pub fn set_stage(&mut self, stage: &Arc<Stage>) {
+        if !Arc::ptr_eq(&self.stage, stage) {
+            self.stage = Arc::clone(stage);
         }
     }
 
-    /// The moments it plays.
-    pub fn book(&self) -> &Arc<Book> {
-        &self.book
+    /// What it plays.
+    pub fn stage(&self) -> &Arc<Stage> {
+        &self.stage
     }
 
-    /// The moment at `place` in its book played alone from `at`, at `tier`
-    /// (the Themes tab's sequencer's): the frame its hit lands on.
-    pub fn play_moment(
+    /// The jingle at `place` of its stage played alone from `at`, what
+    /// `filter` lets through (the sequencer's previews), at no transpose:
+    /// the frame its hit lands on.
+    pub fn play_jingle(
         &mut self,
         out: &mut impl Commands,
         at: u64,
         place: usize,
-        tier: Option<Tier>,
+        filter: Filter,
+    ) -> u64 {
+        self.play_transposed(out, (at, 0), place, filter)
+    }
+
+    /// The same, the tracks that follow a transpose `transpose` up (an
+    /// event's preview).
+    pub fn play_transposed(
+        &mut self,
+        out: &mut impl Commands,
+        (at, transpose): (u64, i32),
+        place: usize,
+        filter: Filter,
     ) -> u64 {
         self.events = self.events.wrapping_add(1);
-        self.play(out, place, Cue::at(at, tier)).hit
+        let cue = Cue {
+            transpose,
+            ..Cue::at(at)
+        };
+        self.play(out, (place, filter), cue).hit
     }
 
     /// The rate it plans at, Hz.
@@ -423,38 +427,38 @@ impl Conductor {
     /// hit lands on.
     pub fn event(&mut self, out: &mut impl Commands, at: u64, event: Event) -> u64 {
         self.events = self.events.wrapping_add(1);
-        let once = |tier| Cue::at(at, tier);
+        let once = Cue::at(at);
         match event {
             Event::Word { streak, pan, size } => self.word(out, at, streak, (pan, size)),
             Event::Zap { pan } => {
-                self.moment(out, "zap", Cue { pan, ..once(None) });
+                self.fire(out, EventId::ZAP, Cue { pan, ..once });
                 at
             }
             Event::Lost(from) => {
                 self.lose(out, at);
-                self.moment(out, "lost", once(Some(from)));
+                self.fire(out, EventId::lost(from), once);
                 at
             }
-            Event::Phrase(tier) => self.moment(out, "phrase", once(Some(tier))).hit,
-            Event::Jackpot => self.moment(out, "jackpot", once(None)).hit,
+            Event::Phrase(tier) => self.fire(out, EventId::phrase(tier), once).hit,
+            Event::Jackpot => self.fire(out, EventId::JACKPOT, once).hit,
             Event::Diploma(Diploma::Tick { k, of }) => {
                 // A pip two octaves up over the whole count.
                 let rise = (2 * key::DEGREES) as u32 * k / of.max(1);
                 let cue = Cue {
-                    count: rise as i32,
-                    ..once(None)
+                    transpose: rise as i32,
+                    ..once
                 };
-                self.moment(out, "tick", cue);
+                self.fire(out, EventId::TICK, cue);
                 at
             }
             Event::Diploma(Diploma::Gem { tier, pan }) => {
-                self.moment(out, "gem", Cue { pan, ..once(tier) });
+                self.fire(out, EventId::gem(tier), Cue { pan, ..once });
                 at
             }
-            Event::Diploma(Diploma::Points(tier)) => self.moment(out, "chime", once(tier)).hit,
-            Event::Diploma(Diploma::Rung(tier)) => {
-                self.moment(out, "stinger", once(Some(tier))).hit
+            Event::Diploma(Diploma::Points(tier)) => {
+                self.fire(out, EventId::points(tier), once).hit
             }
+            Event::Diploma(Diploma::Rung(tier)) => self.fire(out, EventId::best(tier), once).hit,
             Event::Diploma(Diploma::Sheet { sound, gain, pan }) => {
                 // Its notes' seeds its own: the same every time; its notes
                 // from `at`, at its level and gain, panned by `pan`.
@@ -471,15 +475,8 @@ impl Conductor {
             Event::Found { step } => {
                 // A step up the chord for each later step of the
                 // preparation.
-                let count = step.min(crate::core::prep::LAST_STEP) as i32;
-                self.moment(
-                    out,
-                    "found",
-                    Cue {
-                        count,
-                        ..once(None)
-                    },
-                );
+                let transpose = step.min(crate::core::prep::LAST_STEP) as i32;
+                self.fire(out, EventId::FOUND, Cue { transpose, ..once });
                 at
             }
         }
@@ -524,10 +521,10 @@ impl Conductor {
         let cue = Cue {
             pan,
             size,
-            ladder: ladder::degree(streak, &ladder::rungs()),
-            ..Cue::at(at, reached)
+            transpose: ladder::degree(streak, &ladder::rungs()),
+            ..Cue::at(at)
         };
-        self.moment(out, "word", cue);
+        self.fire(out, EventId::word(reached), cue);
         let mut lands = at;
         match reached {
             Some(tier) if climbs => lands = self.rung_up(out, at, tier),
@@ -535,44 +532,43 @@ impl Conductor {
                 // The word before a rung a riser leads into: the riser,
                 // until the rung comes.
                 let next = (Tier::ALL.into_iter()).find(|t| t.spec().streak == streak + 1);
-                let riser = self.book.named("riser");
-                let rises = next.is_some_and(|t| riser.is_some_and(|r| r.plays_at(Some(t))));
-                if rises && !self.riser {
-                    self.moment(out, "riser", Cue::at(at, next));
+                let riser = next.and_then(|t| self.stage.jingle(EventId::riser(t)));
+                if let (Some(place), false) = (riser, self.riser) {
+                    self.play(out, (place, Filter::ALL), Cue::at(at));
                     self.riser = true;
                 }
                 // Glitter after a word that reaches no new rung.
-                self.moment(out, "trail", cue);
+                self.fire(out, EventId::trail(reached), cue);
             }
         }
         // Started on the rung's hit; each word after holds it on.
-        self.moment(out, "shimmer", Cue::at(lands, reached));
+        self.fire(out, EventId::shimmer(reached), Cue::at(lands));
         lands
     }
 
-    /// `tier`'s rung reached on `at`, above the last: its moment (its
+    /// `tier`'s rung reached on `at`, above the last: its event (its
     /// stinger, its call and payout where they play); the frame its hit
     /// lands on. No clink rings over its stinger.
     fn rung_up(&mut self, out: &mut impl Commands, at: u64, tier: Tier) -> u64 {
         self.rung = Some(tier);
-        let Some(place) = self.book.find("rung") else {
+        let Some(place) = self.stage.jingle(EventId::rung(tier)) else {
             return at;
         };
-        let landed = self.landing(at, self.book.at(place).lands);
+        let landed = self.landing(at, self.stage.jingles().at(place).lands);
         if self.riser {
             sounds::riser_lands(&mut self.score(out), landed.hit);
             self.riser = false;
         }
-        let played = self.play_landed(out, place, Cue::at(at, Some(tier)), landed);
+        let played = self.play_landed(out, (place, Filter::ALL), Cue::at(at), landed);
         self.quiet_until = self.quiet_until.max(played.end);
         played.hit
     }
 
-    /// The moment named `name` in the theme's book played for `cue` (none
-    /// there: nothing, landing at once).
-    fn moment(&mut self, out: &mut dyn Commands, name: &str, cue: Cue) -> Played {
-        match self.book.find(name) {
-            Some(place) => self.play(out, place, cue),
+    /// The jingle `event` plays in the stage played for `cue` (none:
+    /// nothing, landing at once).
+    fn fire(&mut self, out: &mut dyn Commands, event: EventId, cue: Cue) -> Played {
+        match self.stage.jingle(event) {
+            Some(place) => self.play(out, (place, Filter::ALL), cue),
             None => Played {
                 hit: cue.at,
                 end: cue.at,
@@ -584,7 +580,7 @@ impl Conductor {
     /// with room for it, its lead-in where there is room for that too.
     pub fn payout(&mut self, out: &mut impl Commands, at: u64) {
         self.events = self.events.wrapping_add(1);
-        self.moment(out, "payout", Cue::at(at, None));
+        self.fire(out, EventId::PAYOUT, Cue::at(at));
     }
 
     /// The announcer calling `called` out from `now`, its first vowel on
@@ -594,14 +590,13 @@ impl Conductor {
     pub fn announce(&mut self, out: &mut dyn Commands, now: u64, at: u64, called: Called) {
         self.events = self.events.wrapping_add(1);
         self.seed = playing::announcer_seed(self.events);
-        self.call_out(out, now, at, called);
+        if let Some(word) = called.word() {
+            self.call_out(out, now, at, word);
+        }
     }
 
-    /// The same, inside a moment (its seed set).
-    pub(crate) fn call_out(&mut self, out: &mut dyn Commands, now: u64, at: u64, called: Called) {
-        let Some(word) = called.word() else {
-            return;
-        };
+    /// `word` called out the same way, inside a jingle (its seed set).
+    pub(crate) fn call_out(&mut self, out: &mut dyn Commands, now: u64, at: u64, word: call::Word) {
         let span = call::span(word, self.clock.beat_len(), f64::from(self.rate));
         let gain = if self.clock.clear(at, span) {
             1.0
@@ -612,14 +607,14 @@ impl Conductor {
     }
 
     /// The score the sounds are written into, sending to `out`: its notes
-    /// on their own frames, on the theme's patches, in the key, timed by
-    /// the clock (a note written into it played as the conductor plays its
+    /// on their own frames, on the stage's slots, in the key, timed by the
+    /// clock (a note written into it played as the conductor plays its
     /// own: the Synth tab's keys).
     pub(crate) fn score<'a>(&'a mut self, out: &'a mut dyn Commands) -> Score<'a> {
         Score {
             out,
             dropped: &mut self.dropped,
-            theme: self.theme,
+            stage: &self.stage,
             key: self.key,
             beat: self.clock.beat_len(),
             rate: f64::from(self.rate),
@@ -627,6 +622,12 @@ impl Conductor {
             origin: Origin::NONE,
         }
     }
+}
+
+/// The patch a slot holds until it is told one: any patch (the Pop's), so
+/// the synth is never without one.
+pub fn idle() -> jodel_synth::Patch {
+    crate::themes::swaps::built_in(&crate::theme::CLASSIC, Atom::Pop)
 }
 
 /// A synth's tempo as it was told last, kept by whoever plays on it (the

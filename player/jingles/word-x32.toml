@@ -1,0 +1,68 @@
+# A word's bubble popped: the pop on the pitch ladder (the event's
+# transpose: a step up the song's pentatonic for each word in a row,
+# the tonic on each rung; louder, with a body an octave under it, the
+# bigger the word). With no key the transpose is brightness, not pitch.
+# At the ×32 rung (Diva).
+variations = "word"
+lands = "now"
+
+[[track]]
+kind = "notes"
+instrument = "Pop"
+scale = "pentatonic"
+register = 72
+keyless = 96
+transposes = true
+size_level = [0.8, 1]
+bright = [0.45, 0.1, 0.3]
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "PopBody"
+scale = "pentatonic"
+register = 72
+transposes = true
+size_level = [0.7, 1]
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "PopBody"
+scale = "pentatonic"
+transposes = true
+size_level = [0, 0.6]
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "notes"
+name = "glint"
+instrument = "Glint"
+level = 0.8
+scale = "pentatonic"
+register = 84
+keyless = 103
+transposes = true
+bright = [0.45, 0.1, 0.3]
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "clink"
+name = "clinks"
+instruments = ["CoinA", "CoinB", "CoinC"]
+scale = "pentatonic"
+register = 96
+degrees = [1, 3, 5, 2, 4, 6]
+keyless = [96, 103]
+level = 0.9
+thick = 0.45
+within = 0.2
+echo = { secs = 0.03, semitones = 1, vel = 0.3 }

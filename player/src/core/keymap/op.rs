@@ -273,7 +273,7 @@ pub enum Op {
     /// Synth: drop the sound's edits not saved yet.
     SynthUndo,
     /// Sequencer: a key of its cursor's.
-    Seq(crate::moment::cursor::Press),
+    Seq(crate::jingle::cursor::Press),
     /// Sequencer: play the moment.
     SeqPlay,
     /// Sequencer: the keys from the overview to the roll, or back.

@@ -12,7 +12,8 @@ use crate::core::Action;
 use crate::gui::look::{self, size, space, Tone};
 use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::sounds::{Kind, Origin};
+use crate::instruments::Kind;
+use crate::library::Origin;
 use crate::view::synth::{origin_said, SoundRow, SynthView};
 
 /// The id of the scrollable the sounds are in.

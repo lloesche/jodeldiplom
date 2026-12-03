@@ -1,0 +1,189 @@
+//! A library's user's folder written ([`Library`]): each change whole or
+//! not at all ([`durable`]), where the data folder is now
+//! ([`crate::store::mover`]), the folder listed again after it.
+
+use std::path::{Path, PathBuf};
+
+use super::{check_name, Collection, Item, LibraryError, Origin};
+
+/// A library with its user's folder, written.
+#[derive(Debug)]
+pub struct Library<T: Item> {
+    /// The user's folder.
+    dir: PathBuf,
+    /// The library as last read.
+    items: Collection<T>,
+}
+
+/// `name` checked, as the library refuses it.
+fn checked(name: &str) -> Result<(), LibraryError> {
+    check_name(name).map_err(|why| LibraryError::Name(name.to_owned(), why))
+}
+
+impl<T: Item> Library<T> {
+    /// The library over the user's items in the folder `dir`.
+    pub fn open(dir: impl Into<PathBuf>) -> Library<T> {
+        let dir = dir.into();
+        Library {
+            items: Collection::over(&dir),
+            dir,
+        }
+    }
+
+    /// The library as it is now.
+    pub fn items(&self) -> &Collection<T> {
+        &self.items
+    }
+
+    /// The user's folder.
+    pub fn folder(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Where the user's file of kind `kind` for `name` is (there or not).
+    fn file(&self, name: &str, kind: T::Kind) -> PathBuf {
+        self.dir.join(format!("{name}.{}", T::extension(kind)))
+    }
+
+    /// Writes `item` as the user's file of `name`, and removes the user's
+    /// files of its other kinds if there are any.
+    fn write(&mut self, name: &str, item: &T) -> Result<(), LibraryError> {
+        let kind = item.kind();
+        let file = crate::store::mover::current(&self.file(name, kind));
+        let done = durable::write_atomic(&file, item.to_text().as_bytes());
+        let done = done.and_then(|()| {
+            (T::kinds().iter().filter(|k| **k != kind))
+                .try_for_each(|other| crate::store::mover::remove(&self.file(name, *other)))
+        });
+        self.items.scan();
+        Ok(done?)
+    }
+
+    /// Removes the user's files of `name`, of every kind.
+    fn remove(&mut self, name: &str) -> Result<(), LibraryError> {
+        let done = (T::kinds().iter())
+            .try_for_each(|kind| crate::store::mover::remove(&self.file(name, *kind)));
+        self.items.scan();
+        Ok(done?)
+    }
+
+    /// Keeps `item` as the item `name`: an edit of the built-in one of that
+    /// name (of its kind), or the user's own (new, or kept again). A name
+    /// that is another item's but for case is refused.
+    pub fn save(&mut self, name: &str, item: &T) -> Result<(), LibraryError> {
+        checked(name)?;
+        if T::built_in()
+            .file(name)
+            .is_some_and(|(kind, _)| kind != item.kind())
+        {
+            return Err(LibraryError::Kind(name.to_owned()));
+        }
+        let other = self.items.clash(name).filter(|n| n != name);
+        if let Some(there) = other.or_else(|| self.items.user_clash(name)) {
+            return Err(LibraryError::Taken(there));
+        }
+        self.write(name, item)
+    }
+
+    /// Keeps `item` as a new item of the user's named `name`: refused if an
+    /// item has that name (case aside) already.
+    pub fn save_as(&mut self, name: &str, item: &T) -> Result<(), LibraryError> {
+        self.save_with_copies(name, item, &[])
+    }
+
+    /// Keeps `item` as a new item of the user's named `name`, after the
+    /// items it copies (`copies`: each its new name and the item, a new one
+    /// of the user's too): all of it written, or none (the copies written
+    /// before a failure removed again). Each name is refused as
+    /// [`Library::save_as`] refuses it, and a name given twice.
+    pub fn save_with_copies(
+        &mut self,
+        name: &str,
+        item: &T,
+        copies: &[(String, T)],
+    ) -> Result<(), LibraryError> {
+        let names: Vec<&str> = (copies.iter().map(|(n, _)| n.as_str()))
+            .chain([name])
+            .collect();
+        self.items.check_new_all(&names)?;
+        let mut written = Vec::new();
+        let mut done = Ok(());
+        for (copy, copied) in copies {
+            done = self.write(copy, copied);
+            if done.is_err() {
+                break;
+            }
+            written.push(copy.as_str());
+        }
+        if done.is_ok() {
+            done = self.write(name, item);
+        }
+        if done.is_err() {
+            for copy in written {
+                // A copy that does not go stays an item of its own: the
+                // failure said is the write's.
+                let _ = self.remove(copy);
+            }
+        }
+        done
+    }
+
+    /// The built-in item `name` as built again: the user's file of it gone
+    /// (none there is no failure). The user's own has nothing to be set
+    /// back to.
+    pub fn revert(&mut self, name: &str) -> Result<(), LibraryError> {
+        match self.items.entry(name).map(|e| e.origin) {
+            None => Err(LibraryError::Missing(name.to_owned())),
+            Some(Origin::Own) => Err(LibraryError::Own(name.to_owned())),
+            Some(Origin::BuiltIn | Origin::Edited) => self.remove(name),
+        }
+    }
+
+    /// Deletes the user's own item `name` (a built-in one can only be set
+    /// back as built).
+    pub fn delete(&mut self, name: &str) -> Result<(), LibraryError> {
+        match self.items.entry(name).map(|e| e.origin) {
+            None => Err(LibraryError::Missing(name.to_owned())),
+            Some(Origin::BuiltIn | Origin::Edited) => Err(LibraryError::BuiltIn(name.to_owned())),
+            Some(Origin::Own) => self.remove(name),
+        }
+    }
+
+    /// Renames the user's own item `from` to `to` (a name no other item
+    /// has, case aside), `between` done once the new name is there and
+    /// before the old one goes (the themes' tables moved to it), so a crash
+    /// anywhere leaves an item under every name a theme names; one that
+    /// fails keeps the old name. A rename in case alone renames its file in
+    /// place, `between` after it: a crash between the two leaves the themes
+    /// naming the old spelling, which is then none (as if it were not
+    /// named, until named again).
+    pub fn rename(
+        &mut self,
+        from: &str,
+        to: &str,
+        between: impl FnOnce() -> Result<(), LibraryError>,
+    ) -> Result<(), LibraryError> {
+        self.items.check_rename(from, to)?;
+        if from == to {
+            return Ok(());
+        }
+        let Some((kind, bytes)) = self.items.user_bytes(from) else {
+            return Err(LibraryError::Missing(from.to_owned()));
+        };
+        if from.to_lowercase() == to.to_lowercase() {
+            let old = crate::store::mover::locate(&self.file(from, kind));
+            let new = old.with_file_name(format!("{to}.{}", T::extension(kind)));
+            let done = durable::rename_durable(&old, &new);
+            self.items.scan();
+            done?;
+            return between();
+        }
+        // Its bytes as they are (its remarks kept).
+        let new = crate::store::mover::current(&self.file(to, kind));
+        let done = durable::write_atomic(&new, &bytes);
+        self.items.scan();
+        done?;
+        between()?;
+        self.remove(from)
+    }
+}

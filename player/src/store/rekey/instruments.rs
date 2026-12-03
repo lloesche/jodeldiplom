@@ -3,8 +3,8 @@
 //! version 1), taken over with the rest and by its rules: each moves, as
 //! it is, to its theme's instruments in the user's themes
 //! (`themes/<theme>/instruments/<atom>.txt`), across volumes too, which
-//! the sound library then takes in ([`crate::themes::migrate`], which
-//! reads version 1: [`crate::sounds::from_v1_text`]); one kept under a theme's name before
+//! the instruments then take in ([`crate::themes::migrate`], which
+//! reads version 1: [`crate::instruments::from_v1_text`]); one kept under a theme's name before
 //! ([`crate::theme::Theme::formerly`]: `spooky-Pop.txt`) to the theme's
 //! name now. Where a file is there already (one kept under the name now,
 //! which stands, or one kept since), and for a file that is not a theme's
@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{files_under, Step, UNMATCHED};
-use crate::sfx::conductor::Atom;
+use crate::instruments::Instruments;
 use crate::store::cache;
 use crate::theme::Theme;
 use crate::themes::migrate;
@@ -28,20 +28,19 @@ pub fn needed(data: &Path) -> bool {
 }
 
 /// Whose patch the old file `file` is: the theme (and whether under its
-/// name now) and the atom its name says, when it reads as a patch of
-/// [`cache::PATCH`] version 1 saying the same.
-fn whose(file: &Path) -> Option<(&'static Theme, bool, Atom)> {
+/// name now) and the atom its name says (a built-in instrument's name, a
+/// patch), when it reads as a patch of [`cache::PATCH`] version 1 saying
+/// the same.
+fn whose(file: &Path) -> Option<(&'static Theme, bool, String)> {
     let name = file.file_name()?.to_str()?.strip_suffix(".txt")?;
     let (theme_name, atom) = name.rsplit_once('-')?;
-    let (theme, atom) = (Theme::named(theme_name)?, Atom::named(atom)?);
+    let theme = Theme::named(theme_name)?;
+    Instruments::built_in().patch(atom)?;
     let text = std::fs::read_to_string(file).ok()?;
     let (version, body) = cache::PATCH.open(&text)?;
-    let says = body.starts_with(&format!("theme {theme_name}\natom {}\n", atom.name()));
-    (version == 1 && says && crate::sounds::from_v1_text(&text, None).is_some()).then_some((
-        theme,
-        theme.name == theme_name,
-        atom,
-    ))
+    let says = body.starts_with(&format!("theme {theme_name}\natom {atom}\n"));
+    let reads = crate::instruments::from_v1_text(&text, None).is_some();
+    (version == 1 && says && reads).then(|| (theme, theme.name == theme_name, atom.to_owned()))
 }
 
 /// The steps of taking the old patches in `data` over: each to its
@@ -54,7 +53,7 @@ pub fn steps(data: &Path, themes: &Path, steps: &mut Vec<Step>) {
             Some((theme, now, atom)) => {
                 let to = (themes.join(theme.name))
                     .join(migrate::OLD)
-                    .join(format!("{}.txt", atom.name()));
+                    .join(format!("{atom}.txt"));
                 (now, file, to)
             }
             None => {
@@ -78,8 +77,8 @@ mod tests {
     use crate::themes::Themes;
 
     /// A patch as version 1 kept it, under `name` for `theme`'s `atom`.
-    fn v1(theme: &str, atom: Atom, patch: &jodel_synth::Patch) -> String {
-        let body = format!("theme {theme}\natom {}\n{}", atom.name(), patch.to_text());
+    fn v1(theme: &str, atom: &str, patch: &jodel_synth::Patch) -> String {
+        let body = format!("theme {theme}\natom {atom}\n{}", patch.to_text());
         format!("jodeldiplom-cache patch 1 by jodeldiplom x\n{body}")
     }
 
@@ -96,25 +95,23 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("rekey-instruments");
         let (data, settings) = (dir.join("data"), dir.join("settings"));
         let old = data.join(OLD);
-        let mut pop = CLASSIC.patch(Atom::Pop);
+        let built = |theme, name| crate::themes::swaps::built_in_patch(theme, name).unwrap();
+        let mut pop = built(&CLASSIC, "Pop");
         pop.level += 3.0;
-        let mut chime = HALLOWEEN.patch(Atom::Chime);
+        let mut chime = built(&HALLOWEEN, "Chime");
         chime.reverb = 0.9;
-        let mut glint = HALLOWEEN.patch(Atom::Glint);
+        let mut glint = built(&HALLOWEEN, "Glint");
         glint.level -= 2.0;
-        let spooky_chime = v1("spooky", Atom::Chime, &CLASSIC.patch(Atom::Chime));
-        put(
-            &old.join("classic-Pop.txt"),
-            &v1("classic", Atom::Pop, &pop),
-        );
+        let spooky_chime = v1("spooky", "Chime", &built(&CLASSIC, "Chime"));
+        put(&old.join("classic-Pop.txt"), &v1("classic", "Pop", &pop));
         put(
             &old.join("halloween-Chime.txt"),
-            &v1("halloween", Atom::Chime, &chime),
+            &v1("halloween", "Chime", &chime),
         );
         put(&old.join("spooky-Chime.txt"), &spooky_chime);
         put(
             &old.join("spooky-Glint.txt"),
-            &v1("spooky", Atom::Glint, &glint),
+            &v1("spooky", "Glint", &glint),
         );
         put(&old.join("classic-Kazoo.txt"), "not a patch");
         put(&old.join("notes/read me.txt"), "mine");
@@ -122,18 +119,21 @@ mod tests {
         let songs = Songs::open(data.join(song::SONGS));
         run(&data, &settings, &songs, &mut |_, _| {});
         assert!(!old.exists() && !super::super::needed(&data, &settings));
-        // The sound library takes them in from there.
+        // The instruments take them in from there.
         let folder = crate::store::dirs::Data(data.clone());
         assert!(migrate::run(&folder));
         let themes = Themes::over(folder.themes());
-        let sounds = crate::sounds::Sounds::over(folder.sounds());
-        let patch = |theme: &crate::theme::Theme, atom| {
-            crate::themes::roles::patch(&themes, &sounds, theme.name, atom).1
+        let instruments = Instruments::over(folder.instruments());
+        let shelf = crate::instruments::Shelf::of(&instruments);
+        let patch = |theme: &crate::theme::Theme, name: &str| {
+            let maps = crate::themes::swaps::maps(&themes, theme.name);
+            let struck = crate::themes::swaps::struck(&maps, &shelf, name);
+            instruments.patch(&struck[0]).unwrap()
         };
-        assert_eq!(patch(&CLASSIC, Atom::Pop), pop);
-        assert_eq!(patch(&HALLOWEEN, Atom::Chime), chime);
-        assert_eq!(patch(&HALLOWEEN, Atom::Glint), glint);
-        assert_eq!(patch(&CLASSIC, Atom::Chime), CLASSIC.patch(Atom::Chime));
+        assert_eq!(patch(&CLASSIC, "Pop"), pop);
+        assert_eq!(patch(&HALLOWEEN, "Chime"), chime);
+        assert_eq!(patch(&HALLOWEEN, "Glint"), glint);
+        assert_eq!(patch(&CLASSIC, "Chime"), built(&CLASSIC, "Chime"));
         let apart = data.join(UNMATCHED).join(OLD);
         assert_eq!(
             fs::read_to_string(apart.join("spooky-Chime.txt")).unwrap(),

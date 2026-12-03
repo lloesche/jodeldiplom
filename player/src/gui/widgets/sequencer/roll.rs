@@ -5,9 +5,8 @@
 //! fine as the notes need), the beats sunk into its felt as in the
 //! overview, a ruler's ticks over them. The notes are clay bars over their
 //! steps on their rows (a range over all its rows; one played as its patch
-//! holds it a short pill; two on one pitch at once, at tiers apart, each
-//! half its row), a note's chip (the tiers it plays at, some of its
-//! track's) its LEDs at its start. A press on an empty cell adds a note
+//! holds it a short pill; two ranges over one row at once each half of
+//! it). A press on an empty cell adds a note
 //! there ([`Reach::Cell`]), on a note puts the keys' cursor on it (never
 //! taking it away: the `delete` key does). Dragged ([`Grip`]), a note's
 //! body moves it over the steps and rows ([`Move`]: where the check
@@ -26,14 +25,14 @@ use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::scale::Rows;
 use super::{
-    bar_numbers, beats, hand, kind, note_clay, note_hand, ring, ruler, tier_color, tiers, tone,
-    write, Action, Columns, Focus, On, Shown, View,
+    bar_numbers, beats, hand, kind, note_clay, note_hand, ring, ruler, tone, write, Action,
+    Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
-use crate::gui::widgets::plate::{self, Felt, Piece};
-use crate::moment::edit::{Edit, NoteOp, Reach, Row, TrackOp};
-use crate::moment::{Moment, Note, Notes};
+use crate::gui::widgets::plate::{Felt, Piece};
+use crate::jingle::edit::{Edit, NoteOp, Reach, Row, TrackOp};
+use crate::jingle::{Jingle, Note, Notes};
 
 /// The labels' column, in points.
 const GUTTER: f32 = 74.0;
@@ -43,8 +42,7 @@ const HEADER: f32 = 26.0;
 const PAD: f32 = 12.0;
 /// How far in from a note's end a press takes its end (at most).
 const END: f32 = 8.0;
-/// A chip's LED's side.
-const CHIP: f32 = 5.0;
+
 /// How far a chosen note's glow keeps inside the grid, in points.
 const GLOW: f32 = 7.0;
 /// How far the pointer goes, in points, before a press on a note's end
@@ -125,17 +123,17 @@ pub struct Move {
 
 impl Move {
     /// It put `steps` steps and `up` rows up from where it was taken
-    /// (within `span`'s steps and `rows`), in `moment`: the press to say;
+    /// (within `span`'s steps and `rows`), in `jingle`: the press to say;
     /// none where it is there already, where the check refuses it (it
-    /// stays where it last fitted), or where `moment` has it not as last
+    /// stays where it last fitted), or where `jingle` has it not as last
     /// said (yet).
     pub fn to(
         &mut self,
-        moment: &Moment,
+        jingle: &Jingle,
         (rows, span): (Rows, super::Span),
         (steps, up): (i32, i32),
     ) -> Option<Action> {
-        let t = moment.tracks().get(self.track)?.grid()?;
+        let t = jingle.tracks().get(self.track)?.grid()?;
         let k = t.notes.iter().position(|n| *n == self.note)?;
         let last = span.tick(span.steps() - 1);
         let tick = (self.tick + steps * span.res).clamp(span.from, last);
@@ -149,7 +147,7 @@ impl Move {
         }
         let next = self.note.moved_to(step, row).ok()?;
         let edit = Edit::note(self.track, k, NoteOp::Move { step, row });
-        moment.applied(&edit).ok()?;
+        jingle.applied(&edit).ok()?;
         self.note = next;
         Some(Action::Press {
             focus: Focus {
@@ -333,7 +331,7 @@ impl Roll {
 
     /// Where note `k` of `t` is drawn: a bar over its steps on its rows (a
     /// range over all of them), the `lane`-th of `lanes` of its row's
-    /// height (notes on its pitch at once, at tiers apart).
+    /// height (notes on its row at once: ranges over it).
     pub fn note(&self, t: &Notes, k: usize) -> Rectangle {
         let n = &t.notes[k];
         let (lane, lanes) = lane(t, k);
@@ -379,7 +377,7 @@ impl Roll {
 
     /// The length a note from `tick` takes with its end dragged to `x`:
     /// to the step boundary nearest (the grid's steps, as fine as the
-    /// moment's notes need), to the end at most; back to its start (under
+    /// jingle's notes need), to the end at most; back to its start (under
     /// a step) none, as its patch holds it.
     pub fn len_to(&self, tick: i32, x: f32) -> Option<i32> {
         let res = self.span.res;
@@ -398,8 +396,8 @@ fn within(r: Rectangle, grid: Rectangle, room: f32) -> Rectangle {
     Rectangle::new(Point::new(r.x, top), Size::new(r.width, height))
 }
 
-/// Note `k`'s lane among `t`'s notes on its pitch sounding with it (at
-/// tiers apart), and how many there are.
+/// Note `k`'s lane among `t`'s notes on its pitch sounding with it (ranges
+/// drawn over one row), and how many there are.
 fn lane(t: &Notes, k: usize) -> (usize, usize) {
     let n = &t.notes[k];
     let end = |n: &Note| n.step + Notes::held(n).unwrap_or(1).max(1);
@@ -413,33 +411,33 @@ fn lane(t: &Notes, k: usize) -> (usize, usize) {
     (lane, with.len().max(1))
 }
 
-/// The piano roll of `moment`'s track `track` (a track of notes on the
+/// The piano roll of `jingle`'s track `track` (a track of notes on the
 /// grid; else nothing), as `view` has it; what is pressed is said as
 /// `on_action` makes it of an [`Action`].
 pub fn piano_roll<'a, Message: 'a>(
-    moment: Rc<Moment>,
+    jingle: Rc<Jingle>,
     track: usize,
     view: View,
     on_action: impl Fn(Action) -> Message + 'a,
 ) -> Element<'a, Message> {
     let words = Canvas::new(Sheet {
-        moment: Rc::clone(&moment),
+        jingle: Rc::clone(&jingle),
         track,
         view,
         on_action: Box::new(on_action),
     })
     .width(Fill)
     .height(Fill);
-    let recipe = move |bounds: Rectangle, cursor: Cursor| match notes(&moment, track) {
+    let recipe = move |bounds: Rectangle, cursor: Cursor| match notes(&jingle, track) {
         Some(t) => pieces(&Roll::window(bounds, t, &view), t, track, &view, cursor),
         None => Vec::new(),
     };
     plated(words, recipe).width(Fill).height(Fill).into()
 }
 
-/// `moment`'s track `track`'s notes, if it is a track of notes on the grid.
-fn notes(moment: &Moment, track: usize) -> Option<&Notes> {
-    moment.tracks().get(track)?.grid()
+/// `jingle`'s track `track`'s notes, if it is a track of notes on the grid.
+fn notes(jingle: &Jingle, track: usize) -> Option<&Notes> {
+    jingle.tracks().get(track)?.grid()
 }
 
 /// The roll's felt and clay over `roll` (the window's frame) for track
@@ -490,20 +488,6 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
             .min(body.height / 2.0)
             .min(body.width / 2.0);
         pieces.push(note_clay(body, r, tone(track), note.vel, by, shown));
-        // Its chip: an LED a tier it plays at, at its start.
-        if let Some(chip) = note.tiers {
-            let lit: Vec<_> = tiers().filter(|&x| chip.has(x)).collect();
-            for (i, tier) in lit.into_iter().enumerate() {
-                let at = Rectangle::new(
-                    Point::new(body.x + 2.0 + i as f32 * (CHIP + 1.5), body.y + 2.0),
-                    Size::new(CHIP, CHIP),
-                );
-                if at.x + CHIP <= body.x + body.width.max(CHIP * 3.0) {
-                    let salt = hand(&[kind::CHIP, track as u32, k as u32, i as u32]);
-                    pieces.push(plate::led(at, tier_color(view.theme, tier), 1.0, salt));
-                }
-            }
-        }
     }
     pieces
 }
@@ -511,7 +495,7 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
 /// The roll's words, its rows' lines and its cursor, and what a press on
 /// it says.
 struct Sheet<'a, Message> {
-    moment: Rc<Moment>,
+    jingle: Rc<Jingle>,
     track: usize,
     view: View,
     on_action: Box<dyn Fn(Action) -> Message + 'a>,
@@ -543,10 +527,10 @@ impl Held {
         self.grip.as_ref()
     }
 
-    /// The pointer moved to `at` over `roll`, its notes `moment`'s: what
+    /// The pointer moved to `at` over `roll`, its notes `jingle`'s: what
     /// to say (none: nothing held, the pointer still near where it was
     /// pressed, or nothing changed).
-    pub fn moved(&mut self, roll: &Roll, moment: &Moment, at: Point) -> Option<Action> {
+    pub fn moved(&mut self, roll: &Roll, jingle: &Jingle, at: Point) -> Option<Action> {
         let grip = self.grip.as_mut()?;
         self.moving |= at.distance(self.from) >= SLOP;
         if !self.moving {
@@ -557,7 +541,7 @@ impl Held {
             Grip::Body(m) => {
                 let steps = ((at.x - self.from.x) / roll.columns().width()).round() as i32;
                 let up = ((self.from.y - at.y) / roll.row_height()).round() as i32;
-                m.to(moment, (roll.rows, roll.span), (steps, up))
+                m.to(jingle, (roll.rows, roll.span), (steps, up))
             }
         }
     }
@@ -576,7 +560,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         let Event::Mouse(event) = event else {
             return None;
         };
-        let t = notes(&self.moment, self.track)?;
+        let t = notes(&self.jingle, self.track)?;
         let roll = Roll::local(bounds.size(), t, &self.view);
         let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());
         match event {
@@ -597,7 +581,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
                 held.grip()?;
                 let p = cursor.position()?;
                 let at = Point::new(p.x - bounds.x, p.y - bounds.y);
-                match held.moved(&roll, &self.moment, at) {
+                match held.moved(&roll, &self.jingle, at) {
                     Some(action) => say(action),
                     None => Some(canvas::Action::capture()),
                 }
@@ -619,7 +603,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         _cursor: Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let Some(t) = notes(&self.moment, self.track) else {
+        let Some(t) = notes(&self.jingle, self.track) else {
             return vec![frame.into_geometry()];
         };
         let roll = Roll::local(bounds.size(), t, &self.view);
@@ -682,7 +666,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
             Some(Grip::Body(_)) => return mouse::Interaction::Grabbing,
             None => {}
         }
-        let Some(t) = notes(&self.moment, self.track) else {
+        let Some(t) = notes(&self.jingle, self.track) else {
             return mouse::Interaction::default();
         };
         let roll = Roll::local(bounds.size(), t, &self.view);

@@ -1,0 +1,13 @@
+# The instruments this theme swaps for its own variants (the rest are
+# its base's swaps): instrument = instrument.
+Chime = "Spring Chime"
+Ching = "Spring Ching"
+Choir = "Spring Choir"
+CoinA = "Spring CoinA"
+CoinB = "Spring CoinB"
+CoinC = "Spring CoinC"
+Glint = "Spring Glint"
+Pop = "Spring Pop"
+PopBody = "Spring PopBody"
+Singer = "Spring Singer"
+Wah = "Spring Wah"

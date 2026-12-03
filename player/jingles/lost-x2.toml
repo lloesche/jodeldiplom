@@ -1,0 +1,28 @@
+# The streak lost from a rung: from a rung with the reels, the reels
+# running down (ticks slowing, pips falling, a whirr sinking, a muted
+# "wah"), longer the higher it was; else two soft notes falling.
+# At the ×2 and ×4 rungs (Good and Great).
+variations = "lost"
+lands = "now"
+
+[[track]]
+kind = "notes"
+instrument = "Pip"
+time = "secs"
+scale = "pentatonic"
+register = 72
+notes = [
+  { degree = 3, vel = 0.45 },
+  { secs = 0.09, degree = 1, vel = 0.45 },
+]
+
+[[track]]
+kind = "notes"
+when = "keyless"
+instrument = "Tick"
+time = "secs"
+drum = 60
+notes = [
+  { vel = 0.5 },
+  { secs = 0.09, vel = 0.5 },
+]

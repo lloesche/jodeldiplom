@@ -57,7 +57,7 @@ pub fn reveal(state: &State) -> Reveal {
     if crate::core::sequencer::shown(state) {
         return match tab.seq.track {
             Some(_) => Reveal::new(seq::TRACKS, seq::CHOSEN),
-            None => Reveal::new(seq::MOMENTS, seq::moment_id(tab.seq.moment)),
+            None => Reveal::new(seq::MOMENTS, seq::moment_id(tab.seq.jingle)),
         };
     }
     match tab.picking {
@@ -84,17 +84,11 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
             left = left.push(seq::list(s));
             seq::editor(s)
         }
-        (Section::Moments, None) => container(
-            text(format!(
-                "The game plays the moments of its own themes so far: {}'s are edited \
-                 here once it plays {} too.",
-                m.title, m.title
-            ))
-            .size(size::BODY)
-            .color(look::faint_ink()),
-        )
-        .padding(space::L)
-        .boxed(),
+        (Section::Moments, None) => {
+            container(text("No jingles").size(size::BODY).color(look::faint_ink()))
+                .padding(space::L)
+                .boxed()
+        }
     };
     let body = column![
         header(&m),

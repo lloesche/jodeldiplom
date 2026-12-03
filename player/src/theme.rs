@@ -492,10 +492,10 @@ impl Theme {
             .unwrap_or(crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0))
     }
 
-    /// `atom`'s patch as built: the built-in sound the theme plays it on
-    /// ([`crate::themes::roles`]).
+    /// `atom`'s patch as built: the built-in instrument the theme plays it
+    /// on ([`crate::themes::swaps`]).
     pub fn patch(&self, atom: Atom) -> Patch {
-        crate::themes::roles::built_in(self, atom)
+        crate::themes::swaps::built_in(self, atom)
     }
 
     /// Whether it holds `fx` throughout.
@@ -570,6 +570,12 @@ impl Default for &'static Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::themes::swaps::{built_in_own, built_in_patch};
+
+    /// `theme`'s built-in patch for the instrument `name`.
+    fn sound(theme: &Theme, name: &str) -> Patch {
+        built_in_patch(theme, name).unwrap_or_else(|| panic!("{}: {name}", theme.name))
+    }
 
     /// Every theme named apart (its names before too, and each read as
     /// it), every patch it overrides an atom's once, every effect it holds
@@ -628,7 +634,7 @@ mod tests {
             assert_eq!(c.color(t), t.spec().color);
         }
         for a in Atom::ALL {
-            assert!(!crate::themes::roles::built_in_own(c, a), "{a:?}");
+            assert!(!built_in_own(c, a.name()), "{a:?}");
         }
         let accent = crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0);
         assert_eq!(c.accent(), accent);
@@ -716,25 +722,26 @@ mod tests {
         crate::gui::look::wear(&CLASSIC);
     }
 
-    /// Every atom's patch in every theme is within its parameters' ranges
-    /// (the Synth tab's sliders reach every value built in, and a patch
-    /// kept as built reads back as built).
+    /// Every built-in instrument's patch (every theme's) is within its
+    /// parameters' ranges (the Synth tab's sliders reach every value built
+    /// in, and a patch kept as built reads back as built).
     #[test]
     fn every_patch_is_within_its_parameters_ranges() {
-        for t in THEMES {
-            for a in Atom::ALL {
-                let p = t.patch(a);
-                for n in p.knobs().filter(|n| n.applies) {
-                    let (spec, v) = (n.spec, n.value);
-                    let to = spec.kind.clamp(v);
-                    assert!(
-                        (to - v).abs() <= 1e-6 * v.abs().max(1.0),
-                        "{} {a:?}: {} is {v}, out of {:?}",
-                        t.name,
-                        spec.key(),
-                        spec.kind
-                    );
-                }
+        let instruments = crate::instruments::Instruments::built_in();
+        for e in instruments.list() {
+            let Some(p) = instruments.patch(&e.name) else {
+                continue;
+            };
+            for n in p.knobs().filter(|n| n.applies) {
+                let (spec, v) = (n.spec, n.value);
+                let to = spec.kind.clamp(v);
+                assert!(
+                    (to - v).abs() <= 1e-6 * v.abs().max(1.0),
+                    "{}: {} is {v}, out of {:?}",
+                    e.name,
+                    spec.key(),
+                    spec.kind
+                );
             }
         }
     }
@@ -764,8 +771,7 @@ mod tests {
         assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
         assert_ne!(HALLOWEEN.ui, CLASSIC.ui);
         assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
-        let own = |a: &Atom| crate::themes::roles::built_in_own(&HALLOWEEN, *a);
-        assert!(Atom::ALL.iter().any(own));
+        assert!(built_in_own(&HALLOWEEN, "Chime"));
     }
 
     /// Winter looks and sounds other than classic: every tier its own
@@ -799,18 +805,12 @@ mod tests {
         let wax = WINTER.diploma.wax.expect("red wax");
         assert!(wax.0[0] > 2.0 * wax.0[1] && wax.1[0] > 2.0 * wax.1[2]);
         assert_eq!(WINTER.diploma.trim, Trim::Holly);
-        for a in [
-            Atom::Pop,
-            Atom::CoinA,
-            Atom::Chime,
-            Atom::Ching,
-            Atom::Choir,
-        ] {
-            assert_ne!(WINTER.patch(a), CLASSIC.patch(a), "{a:?}");
+        for a in ["Pop", "CoinA", "Chime", "Ching", "Choir"] {
+            assert_ne!(sound(&WINTER, a), sound(&CLASSIC, a), "{a}");
         }
-        for a in [Atom::Wah, Atom::Singer] {
-            assert_ne!(WINTER.patch(a), CLASSIC.patch(a), "{a:?}");
-            assert_ne!(WINTER.patch(a), HALLOWEEN.patch(a), "{a:?}");
+        for a in ["Wah", "Singer"] {
+            assert_ne!(sound(&WINTER, a), sound(&CLASSIC, a), "{a}");
+            assert_ne!(sound(&WINTER, a), sound(&HALLOWEEN, a), "{a}");
         }
     }
 
@@ -836,17 +836,9 @@ mod tests {
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::petals::SHADER));
         assert!(SPRING.grade.amount > 0.0 && SPRING.always.is_empty());
-        for a in [
-            Atom::Pop,
-            Atom::CoinA,
-            Atom::Chime,
-            Atom::Ching,
-            Atom::Choir,
-            Atom::Wah,
-            Atom::Singer,
-        ] {
+        for a in ["Pop", "CoinA", "Chime", "Ching", "Choir", "Wah", "Singer"] {
             for other in THEMES.iter().filter(|t| t.name != SPRING.name) {
-                assert_ne!(SPRING.patch(a), other.patch(a), "{} {a:?}", other.name);
+                assert_ne!(sound(&SPRING, a), sound(other, a), "{} {a}", other.name);
             }
         }
     }
@@ -881,18 +873,10 @@ mod tests {
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::summer::SHADER));
         for a in [
-            Atom::Pop,
-            Atom::PopBody,
-            Atom::Glint,
-            Atom::CoinA,
-            Atom::Chime,
-            Atom::Ching,
-            Atom::Choir,
-            Atom::Wah,
-            Atom::Singer,
+            "Pop", "PopBody", "Glint", "CoinA", "Chime", "Ching", "Choir", "Wah", "Singer",
         ] {
             for other in THEMES.iter().filter(|t| t.name != SUMMER.name) {
-                assert_ne!(SUMMER.patch(a), other.patch(a), "{} {a:?}", other.name);
+                assert_ne!(sound(&SUMMER, a), sound(other, a), "{} {a}", other.name);
             }
         }
     }
@@ -927,19 +911,11 @@ mod tests {
         assert!(FALL.diploma.border.is_some_and(copper));
         assert_eq!(FALL.diploma.trim, Trim::Leaves);
         for a in [
-            Atom::Pop,
-            Atom::PopBody,
-            Atom::CoinA,
-            Atom::Glint,
-            Atom::Chime,
-            Atom::Ching,
-            Atom::Choir,
-            Atom::Wah,
-            Atom::Singer,
+            "Pop", "PopBody", "CoinA", "Glint", "Chime", "Ching", "Choir", "Wah", "Singer",
         ] {
-            assert!(crate::themes::roles::built_in_own(&FALL, a), "{a:?}");
+            assert!(built_in_own(&FALL, a), "{a}");
             for other in THEMES.iter().filter(|t| t.name != FALL.name) {
-                assert_ne!(FALL.patch(a), other.patch(a), "{} {a:?}", other.name);
+                assert_ne!(sound(&FALL, a), sound(other, a), "{} {a}", other.name);
             }
         }
         assert_eq!(

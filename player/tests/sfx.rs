@@ -518,14 +518,13 @@ fn the_synth_tab_plays_the_sound_selected() {
 /// How long of each sound the Synth tab's test compares, frames.
 const SPAN: usize = RATE as usize / 2;
 
-/// The synth is made with every theme's patches as the state's book has
-/// them: with nothing edited nothing is told it (the game sounds as it is
-/// made, bit for bit), an edit is told it once as it plays, the patch
-/// alone, and so is one set back; a theme changed in the settings is told
-/// it nothing (its patches are in the synth already).
+/// The synth is made with the theme's instruments' patches as the state's
+/// book has them: with nothing edited nothing is told it (the game sounds
+/// as it is made, bit for bit), an edit is told it once as it plays, the
+/// patch alone, and so is one set back; a theme changed in the settings is
+/// told its own instruments once, into slots of their own.
 #[test]
 fn the_synth_is_told_a_patch_once_when_it_changes() {
-    use jodeldiplom::sfx::conductor::Atom;
     use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
     let (_, idle) = Conductor::new(RATE, &CLASSIC);
     let (mixer, fader, _lead, effects, captures) = live_desk(idle, SimClock::Manual);
@@ -552,17 +551,14 @@ fn the_synth_is_told_a_patch_once_when_it_changes() {
     let made = frame(&state);
     assert_eq!(frame(&state), made, "nothing edited: nothing told");
     state.config.karaoke_theme = &HALLOWEEN;
-    assert_eq!(frame(&state), made, "another theme: nothing told");
-    state.patches.edit(
-        state.roles.sound(&CLASSIC, Atom::Pop).to_owned().as_str(),
-        |p| p.level += 6.0,
-    );
-    assert_eq!(frame(&state), made + 1, "an edit: once");
-    assert_eq!(frame(&state), made + 1);
-    state
-        .patches
-        .revert(state.roles.sound(&CLASSIC, Atom::Pop).to_owned().as_str());
-    assert_eq!(frame(&state), made + 2, "set back: once again");
+    let own = frame(&state);
+    assert!(own > made, "another theme: its own instruments told");
+    assert_eq!(frame(&state), own, "once");
+    state.patches.edit("Halloween Pop", |p| p.level += 6.0);
+    assert_eq!(frame(&state), own + 1, "an edit: once");
+    assert_eq!(frame(&state), own + 1);
+    state.patches.revert("Halloween Pop");
+    assert_eq!(frame(&state), own + 2, "set back: once again");
     assert_eq!(effects.view().missed, 0);
 }
 

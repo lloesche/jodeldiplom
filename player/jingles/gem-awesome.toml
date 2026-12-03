@@ -1,0 +1,22 @@
+# A gem popping in on the diploma: a bell higher for a higher gem, a
+# sparkle over it, where it lands across.
+# Awesome and Amazing.
+variations = "gem"
+lands = "now"
+
+[[track]]
+kind = "notes"
+instrument = "Chime"
+keyless = "chord"
+notes = [
+  { degree = 12, vel = 0.6, place = 2 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Glitter"
+register = 72
+keyless = "chord"
+notes = [
+  { degree = 12, vel = 0.4, place = 2 },
+]

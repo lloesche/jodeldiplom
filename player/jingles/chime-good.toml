@@ -1,0 +1,36 @@
+# A phrase rated (and the diploma's points): bells struck in a quick
+# roll on the next beat (more the higher the phrase), then by how
+# high plucks up the chord, a brass hit or a "ta-daa", a choir with
+# the low tonic and glitter.
+# Good.
+variations = "chime"
+lands = "beat"
+
+[[track]]
+kind = "notes"
+instrument = "Chime"
+anchor = "event"
+scale = "pentatonic"
+notes = [
+  { degree = 4, vel = 0.5, pan = -0.2 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Chime"
+at = -120
+scale = "pentatonic"
+notes = [
+  { degree = 5, vel = 0.55, pan = -0.1 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Chime"
+level = 0.58
+register = 72
+keyless = "chord"
+notes = [
+  { degree = 1, pan = -0.3 },
+  { step = 60, degree = 3, pan = -0.1 },
+]

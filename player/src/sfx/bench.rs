@@ -1,15 +1,16 @@
 //! The Synth tab's workbench ([`crate::core::synth_tab`]): every sound of
-//! the game, listed by its moment ([`SOUNDS`], [`moments`]), each played
+//! the game, listed by its group ([`SOUNDS`], [`groups`]), each played
 //! as the game plays it, by a conductor of the bench's own on the game's
 //! synth ([`Bench`]: the game's conductor is never touched): a word's pop,
 //! a run of words climbing to the first rung, a rung reached (its stinger,
 //! its call and its payout where it has them), the rescue shot, a streak
 //! lost, a phrase's chime, the payout and the jackpot alone, the
 //! announcer's calls, the diploma's count-up, gems, points, rungs and its
-//! sheet's own sounds, and a result of a song's preparation found; and the
-//! keys of the tab's keyboard, each note held on its own tag until its key
-//! is let go of. Which atoms a sound plays is found by writing it down
-//! once ([`Sound::atoms`]): what it sends the synth, its patches named.
+//! sheet's own sounds, and a result of a song's preparation found; a
+//! jingle previewed (the sequencer's: [`Bench::jingle`]); and the keys of
+//! the tab's keyboard, each note held on its own tag until its key is let
+//! go of. Which instruments a sound plays is found by writing it down once
+//! ([`Sound::instruments`]): what it sends the synth, its slots named.
 
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
@@ -17,14 +18,15 @@ use std::sync::{Arc, LazyLock};
 use jodel_rhythm::key::Key;
 use jodel_synth::{Command, Commands, Cue, NoteOn, Patch, PatchId, Tag};
 
-use super::conductor::{self, tags, Atom, Called, Clock, Conductor, Diploma, Event, Sheet};
-use crate::moment::Book;
+use super::conductor::{
+    self, tags, Called, Clock, Conductor, Diploma, Event, EventId, Filter, Sheet, Stage,
+};
 use crate::theme::Theme;
 use crate::tiers::Tier;
 
-/// A moment of the game, as the tab groups its sounds.
+/// A group of the game's sounds, as the tab lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Moment {
+pub enum Group {
     /// A word sung: its pop, the rescue shot, a streak lost.
     Words,
     /// A rung of the multiplier reached.
@@ -43,18 +45,18 @@ pub enum Moment {
     Preparation,
 }
 
-impl Moment {
+impl Group {
     /// Its name, as the tab heads its sounds.
     pub fn name(self) -> &'static str {
         match self {
-            Moment::Words => "Words",
-            Moment::Rungs => "Rungs",
-            Moment::Chimes => "Chimes",
-            Moment::Wins => "Wins",
-            Moment::Announcer => "Announcer",
-            Moment::Diploma => "Diploma",
-            Moment::Sheet => "Diploma sheet",
-            Moment::Preparation => "Getting ready",
+            Group::Words => "Words",
+            Group::Rungs => "Rungs",
+            Group::Chimes => "Chimes",
+            Group::Wins => "Wins",
+            Group::Announcer => "Announcer",
+            Group::Diploma => "Diploma",
+            Group::Sheet => "Diploma sheet",
+            Group::Preparation => "Getting ready",
         }
     }
 }
@@ -80,49 +82,50 @@ pub enum What {
 /// A sound of the game, as the tab lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
-    /// Its moment.
-    pub moment: Moment,
+    /// Its group.
+    pub group: Group,
     /// Its name.
     pub name: String,
     /// What it is to the conductor.
     pub what: What,
     /// The tier whose layers it plays, if a tier's row decides them.
     pub tier: Option<Tier>,
-    /// The layers that tier switches on for it, by name.
-    pub layers: Vec<&'static str>,
-    /// The atoms it plays, in the order it first plays them.
-    pub atoms: Vec<Atom>,
+    /// The layers (named tracks) its jingles play at that tier, by name.
+    pub layers: Vec<String>,
+    /// The instruments it plays, in the order it first plays them.
+    pub instruments: Vec<String>,
 }
 
-/// Every sound, by moment.
+/// Every sound, by group.
 pub static SOUNDS: LazyLock<Vec<Sound>> = LazyLock::new(catalogue);
 
-/// Each moment with its sounds' places in [`SOUNDS`], in their order.
-pub fn moments() -> impl Iterator<Item = (Moment, Range<usize>)> {
+/// Each group with its sounds' places in [`SOUNDS`], in their order.
+pub fn groups() -> impl Iterator<Item = (Group, Range<usize>)> {
     let sounds = &*SOUNDS;
     let mut from = 0;
     std::iter::from_fn(move || {
-        let moment = sounds.get(from)?.moment;
+        let group = sounds.get(from)?.group;
         let to = (sounds[from..].iter())
-            .position(|s| s.moment != moment)
+            .position(|s| s.group != group)
             .map_or(sounds.len(), |n| from + n);
         let span = from..to;
         from = to;
-        Some((moment, span))
+        Some((group, span))
     })
 }
 
-/// The sounds with their atoms, written down by a conductor of their own.
+/// The sounds with their instruments, written down by a conductor of
+/// their own.
 fn catalogue() -> Vec<Sound> {
     let mut sounds = Vec::new();
-    let mut add = |moment, name: String, what, tier: Option<Tier>, layers| {
+    let mut add = |group, name: String, what, tier: Option<Tier>, layers| {
         sounds.push(Sound {
-            moment,
+            group,
             name,
             what,
             tier,
             layers,
-            atoms: atoms(what),
+            instruments: instruments(what),
         });
     };
     let word = |streak, size| {
@@ -133,28 +136,28 @@ fn catalogue() -> Vec<Sound> {
         })
     };
     add(
-        Moment::Words,
+        Group::Words,
         "A word".into(),
         word(1, 0.3),
         None,
         Vec::new(),
     );
     add(
-        Moment::Words,
+        Group::Words,
         "A word held long".into(),
         word(3, 1.0),
         None,
         Vec::new(),
     );
     add(
-        Moment::Words,
+        Group::Words,
         "A run to the first rung".into(),
         What::Run,
         Some(Tier::ALL[0]),
         streak_layers(Tier::ALL[0]),
     );
     add(
-        Moment::Words,
+        Group::Words,
         "The rescue shot".into(),
         What::Event(Event::Zap { pan: 0.0 }),
         None,
@@ -162,7 +165,7 @@ fn catalogue() -> Vec<Sound> {
     );
     for tier in [Tier::ALL[0], Tier::TOP] {
         add(
-            Moment::Words,
+            Group::Words,
             format!("Streak lost from {}", tier.name()),
             What::Event(Event::Lost(tier)),
             Some(tier),
@@ -172,7 +175,7 @@ fn catalogue() -> Vec<Sound> {
     for tier in Tier::ALL {
         let name = format!("{} ×{}", tier.name(), tier.multiplier());
         add(
-            Moment::Rungs,
+            Group::Rungs,
             name,
             What::Rung(tier),
             Some(tier),
@@ -181,7 +184,7 @@ fn catalogue() -> Vec<Sound> {
     }
     for tier in Tier::ALL {
         add(
-            Moment::Chimes,
+            Group::Chimes,
             tier.name().into(),
             What::Event(Event::Phrase(tier)),
             Some(tier),
@@ -189,14 +192,14 @@ fn catalogue() -> Vec<Sound> {
         );
     }
     add(
-        Moment::Wins,
+        Group::Wins,
         "The payout".into(),
         What::Payout,
         None,
         Vec::new(),
     );
     add(
-        Moment::Wins,
+        Group::Wins,
         "The jackpot".into(),
         What::Event(Event::Jackpot),
         None,
@@ -210,17 +213,11 @@ fn catalogue() -> Vec<Sound> {
                 format!("“Times {}!”", tier.multiplier()),
             ),
         ] {
-            add(
-                Moment::Announcer,
-                name,
-                What::Call(called),
-                None,
-                Vec::new(),
-            );
+            add(Group::Announcer, name, What::Call(called), None, Vec::new());
         }
     }
     add(
-        Moment::Diploma,
+        Group::Diploma,
         "The count-up".into(),
         What::CountUp,
         None,
@@ -232,7 +229,7 @@ fn catalogue() -> Vec<Sound> {
         let name = tier.map_or("A gem", Tier::name);
         let gem = Diploma::Gem { tier, pan: 0.0 };
         add(
-            Moment::Diploma,
+            Group::Diploma,
             format!("Gem: {name}"),
             diploma(gem),
             tier,
@@ -243,7 +240,7 @@ fn catalogue() -> Vec<Sound> {
         let name = tier.map_or("none", Tier::name);
         let layers = tier.map_or_else(Vec::new, chime_layers);
         add(
-            Moment::Diploma,
+            Group::Diploma,
             format!("Points: {name}"),
             diploma(Diploma::Points(tier)),
             tier,
@@ -252,7 +249,7 @@ fn catalogue() -> Vec<Sound> {
     }
     for tier in Tier::ALL {
         add(
-            Moment::Diploma,
+            Group::Diploma,
             format!("Best streak: {}", tier.name()),
             diploma(Diploma::Rung(tier)),
             Some(tier),
@@ -266,7 +263,7 @@ fn catalogue() -> Vec<Sound> {
             pan: 0.0,
         };
         add(
-            Moment::Sheet,
+            Group::Sheet,
             sheet.title().into(),
             diploma(sound),
             None,
@@ -274,7 +271,7 @@ fn catalogue() -> Vec<Sound> {
         );
     }
     add(
-        Moment::Preparation,
+        Group::Preparation,
         "A result found".into(),
         What::Event(Event::Found { step: 0 }),
         None,
@@ -283,20 +280,41 @@ fn catalogue() -> Vec<Sound> {
     sounds
 }
 
-/// The layers a tier's rung plays, by name: the named tracks playing at
-/// it of the moments of the streak.
-fn streak_layers(tier: Tier) -> Vec<&'static str> {
-    layers(conductor::STREAK_MOMENTS, tier)
+/// The layers a tier's rung plays, by name: the named tracks of the
+/// jingles the streak's events play at it.
+pub(crate) fn streak_layers(tier: Tier) -> Vec<String> {
+    let at = Some(tier);
+    layers(&[
+        EventId::word(at),
+        EventId::trail(at),
+        EventId::rung(tier),
+        EventId::lost(tier),
+        EventId::riser(tier),
+        EventId::shimmer(at),
+    ])
 }
 
 /// The layers a tier's chime plays, by name.
-fn chime_layers(tier: Tier) -> Vec<&'static str> {
-    layers(&["chime", "phrase"], tier)
+pub(crate) fn chime_layers(tier: Tier) -> Vec<String> {
+    layers(&[EventId::phrase(tier)])
 }
 
-/// The layers of `moments` (Classic's) playing at `tier`.
-fn layers(moments: &[&str], tier: Tier) -> Vec<&'static str> {
-    crate::moment::book(crate::theme::CLASSIC.place()).layers_at(moments, Some(tier))
+/// The layers (named tracks) of the jingles `events` play in Classic as
+/// built, and of the jingles inside them, each once, in their order.
+fn layers(events: &[EventId]) -> Vec<String> {
+    let (stage, _) = Stage::built_in(&crate::theme::CLASSIC);
+    let set = stage.jingles();
+    let mut names: Vec<String> = Vec::new();
+    for place in events.iter().filter_map(|&e| stage.jingle(e)) {
+        for k in set.played_from(place) {
+            for name in set.at(k).tracks().iter().filter_map(|t| t.name()) {
+                if !names.iter().any(|n| n == name) {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+    }
+    names
 }
 
 /// The gap between the words of a run, and between the count-up's ticks,
@@ -332,12 +350,24 @@ impl Held {
     }
 }
 
+/// A jingle previewed ([`Bench::jingle`]): its place in the stage, what of
+/// it plays, and the transpose an event would pass it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preview {
+    /// The jingle's place.
+    pub place: usize,
+    /// Its tracks and the tick it plays from.
+    pub filter: Filter,
+    /// The transpose (scale steps the tracks that follow it go up).
+    pub transpose: i32,
+}
+
 /// The workbench's player: a conductor of its own on the game's synth,
 /// planning on the desk's frames, made anew for each sound (so a rung or a
-/// run of words plays from none), on the patches of the theme it is
-/// played in. The synth's tempo is kept by whoever plays the game's
-/// conductor and this one on it ([`crate::sfx::Sfx`]): the bench's clock
-/// only times its notes ([`Conductor::time_by`]).
+/// run of words plays from none), on the stage it is played on. The
+/// synth's tempo is kept by whoever plays the game's conductor and this
+/// one on it ([`crate::sfx::Sfx`]): the bench's clock only times its notes
+/// ([`Conductor::time_by`]).
 pub struct Bench {
     conductor: Conductor,
     /// The keyboard's notes' variations' seed.
@@ -358,8 +388,9 @@ impl Bench {
         self.conductor.rate()
     }
 
-    /// `what` from `at` in `theme`'s patches, in `key` (none: unpitched)
-    /// on a steady beat at `bpm`, sent to `out`.
+    /// `what` from `at` as the built-in `theme` plays it, in `key` (none:
+    /// unpitched) on a steady beat at `bpm`, sent to `out` (what the
+    /// catalogue writes down: [`SOUNDS`]).
     pub fn play(
         &mut self,
         out: &mut impl Commands,
@@ -367,45 +398,35 @@ impl Bench {
         what: What,
         (theme, key, bpm): (&Theme, Option<&Key>, f64),
     ) {
-        self.fresh(at, (theme, key, bpm));
+        self.fresh(at, (&Stage::built_in(theme).0, key, bpm));
         play(&mut self.conductor, out, at, what);
     }
 
-    /// The same, the moments played as `book` has them (the theme's as the
-    /// user keeps them).
-    pub fn play_in(
-        &mut self,
-        out: &mut impl Commands,
-        (at, what): (u64, What),
-        (theme, key, bpm): (&Theme, Option<&Key>, f64),
-        book: &Arc<Book>,
-    ) {
-        self.fresh(at, (theme, key, bpm));
-        self.conductor.set_book(book);
-        play(&mut self.conductor, out, at, what);
-    }
-
-    /// The moment at `place` of `book` alone from `at`, at `tier`, in
-    /// `theme`'s patches, in `key` on a steady beat at `bpm` (the
-    /// sequencer's Play: as the game plays it, by its landing rule).
-    pub fn moment(
+    /// The jingle `preview` names on `stage` alone, in `key` on a steady
+    /// beat at `bpm`, what it lets through (the sequencer's previews: as
+    /// the game plays it, by its landing rule), its tick played from heard
+    /// at `at`.
+    pub fn jingle(
         &mut self,
         out: &mut impl Commands,
         at: u64,
-        (theme, key, bpm): (&Theme, Option<&Key>, f64),
-        (book, place, tier): (&Arc<Book>, usize, Option<Tier>),
+        (stage, key, bpm): (&Arc<Stage>, Option<&Key>, f64),
+        preview: Preview,
     ) {
-        self.fresh(at, (theme, key, bpm));
-        self.conductor.set_book(book);
-        self.conductor.play_moment(out, at, place, tier);
+        let beats = f64::from(preview.filter.from.max(0)) / f64::from(4 * crate::jingle::TICKS);
+        let early = (beats * 60.0 / bpm * f64::from(self.rate())).round() as u64;
+        let start = at.saturating_sub(early);
+        self.fresh(start, (stage, key, bpm));
+        let (place, filter) = (preview.place, preview.filter);
+        (self.conductor).play_transposed(out, (start, preview.transpose), place, filter);
     }
 
-    /// A conductor of its own made anew from `at`: in `theme`, `key`, on a
-    /// steady beat at `bpm`.
-    fn fresh(&mut self, at: u64, (theme, key, bpm): (&Theme, Option<&Key>, f64)) {
+    /// A conductor of its own made anew from `at`: on `stage`, in `key`, on
+    /// a steady beat at `bpm` from there.
+    fn fresh(&mut self, at: u64, (stage, key, bpm): (&Arc<Stage>, Option<&Key>, f64)) {
         let rate = self.rate();
         let c = &mut self.conductor;
-        *c = Conductor::planner(rate, theme);
+        *c = Conductor::on(rate, Arc::clone(stage));
         c.set_key(key, 0);
         c.time_by(Clock::steady(rate, bpm, at));
     }
@@ -433,8 +454,8 @@ impl Bench {
 
     /// `note` on each of `patches` from `at` with `tag`, held `hold`
     /// frames. The notes are written here, not by the conductor's score:
-    /// a score plays atoms in a theme, these are slots of the bank that
-    /// are no atom's (and the keys want no variation of the score's).
+    /// a score plays what a stage plays, these are the bench's own slots
+    /// (and the keys want no variation of the score's).
     fn strike(
         &mut self,
         out: &mut impl Commands,
@@ -471,8 +492,8 @@ impl Bench {
 }
 
 /// The bench's slots in the synth's bank ([`conductor::audition`]) and the
-/// patches the synth has in them: a sound's patches are put in them before
-/// it is struck there.
+/// patches the synth has in them: an instrument's patches are put in them
+/// before it is struck there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Audition {
     told: Vec<Patch>,
@@ -480,7 +501,7 @@ pub struct Audition {
 
 impl Audition {
     /// The slots as the bank is made: each holding `first`
-    /// ([`conductor::bank`]).
+    /// ([`conductor::stage::bank`]).
     pub fn new(first: Patch) -> Audition {
         Audition {
             told: vec![first; conductor::AUDITION],
@@ -554,9 +575,10 @@ fn play(c: &mut Conductor, out: &mut impl Commands, at: u64, what: What) {
     }
 }
 
-/// The atoms `what` plays (in A minor at 120 beats a minute), in the order
-/// it first plays them.
-fn atoms(what: What) -> Vec<Atom> {
+/// The instruments `what` plays (in A minor at 120 beats a minute, in
+/// Classic as built), in the order it first plays them.
+fn instruments(what: What) -> Vec<String> {
+    let (_, slots) = Stage::built_in(&crate::theme::CLASSIC);
     let mut bench = Bench::new(48_000);
     let mut out: Vec<Command> = Vec::new();
     let key = Key::on(9, true);
@@ -566,66 +588,69 @@ fn atoms(what: What) -> Vec<Atom> {
         what,
         (&crate::theme::CLASSIC, Some(&key), 120.0),
     );
-    let mut atoms = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for command in out {
         if let Command::At {
             cue: Cue::Note { patch, .. },
             ..
         } = command
         {
-            if let Some((_, a)) = conductor::of(patch).filter(|(_, a)| !atoms.contains(a)) {
-                atoms.push(a);
+            let name = slots.named(patch).filter(|n| !names.iter().any(|m| m == n));
+            if let Some(name) = name {
+                names.push(name.to_owned());
             }
         }
     }
-    atoms
+    names
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sfx::conductor::Atom;
 
-    /// Every sound plays at least one atom, and is named apart from the
-    /// others of its moment; every moment has sounds, in the order the
-    /// tab lists them.
+    /// Every sound plays at least one instrument, and is named apart from
+    /// the others of its group; every group has sounds, in the order the
+    /// tab lists them; a rung's layers are its jingles' named tracks.
     #[test]
     fn every_sound_plays_and_is_named_apart() {
         let sounds = &*SOUNDS;
         assert!(sounds.len() > 40, "{}", sounds.len());
         for (i, s) in sounds.iter().enumerate() {
-            assert!(!s.atoms.is_empty(), "{}: plays nothing", s.name);
+            assert!(!s.instruments.is_empty(), "{}: plays nothing", s.name);
             assert!(
                 sounds[i + 1..]
                     .iter()
-                    .all(|t| t.moment != s.moment || t.name != s.name),
+                    .all(|t| t.group != s.group || t.name != s.name),
                 "{} twice",
                 s.name
             );
         }
-        let mut moments: Vec<Moment> = sounds.iter().map(|s| s.moment).collect();
-        moments.dedup();
+        let mut groups: Vec<Group> = sounds.iter().map(|s| s.group).collect();
+        groups.dedup();
         assert_eq!(
-            moments,
+            groups,
             [
-                Moment::Words,
-                Moment::Rungs,
-                Moment::Chimes,
-                Moment::Wins,
-                Moment::Announcer,
-                Moment::Diploma,
-                Moment::Sheet,
-                Moment::Preparation
+                Group::Words,
+                Group::Rungs,
+                Group::Chimes,
+                Group::Wins,
+                Group::Announcer,
+                Group::Diploma,
+                Group::Sheet,
+                Group::Preparation
             ]
         );
         let top = sounds.iter().find(|s| s.what == What::Rung(Tier::TOP));
         assert!(
-            top.is_some_and(|s| s.atoms.contains(&Atom::Singer)),
+            top.is_some_and(|s| s.instruments.iter().any(|i| i == "Singer")),
             "its call"
         );
-        // Each moment's sounds together, in the order listed.
-        let spans: Vec<Moment> = super::moments().map(|(m, _)| m).collect();
-        assert_eq!(spans, moments);
-        assert!(super::moments().all(|(m, span)| sounds[span].iter().all(|s| s.moment == m)));
+        assert!(top.is_some_and(|s| s.layers.iter().any(|l| l == "payout")));
+        // Each group's sounds together, in the order listed.
+        let spans: Vec<Group> = super::groups().map(|(m, _)| m).collect();
+        assert_eq!(spans, groups);
+        assert!(super::groups().all(|(m, span)| sounds[span].iter().all(|s| s.group == m)));
     }
 
     /// The slots take a sound's patches, the first in the first, each told
@@ -634,7 +659,7 @@ mod tests {
     #[test]
     fn the_slots_are_told_each_patch_once() {
         use crate::theme::CLASSIC;
-        let (pop, chime) = (CLASSIC.patch(Atom::Pop), CLASSIC.patch(Atom::Chime));
+        let (pop, chime) = (CLASSIC.patch(Atom::Pop), CLASSIC.patch(Atom::Bell));
         let mut slots = Audition::new(pop);
         let mut told = Vec::new();
         let ids = slots.tell(&[pop, chime], |id, p| {
@@ -672,7 +697,7 @@ mod tests {
         use crate::theme::{CLASSIC, HALLOWEEN};
         const RATE: u32 = 48_000;
         let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
-        let choir = HALLOWEEN.patch(Atom::Choir);
+        let choir = HALLOWEEN.patch(Atom::Bell);
         let (one, two) = (conductor::audition(0), conductor::audition(1));
         assert!(synth.set_patch(one, choir) && synth.set_patch(two, choir));
         let mut bench = Bench::new(RATE);

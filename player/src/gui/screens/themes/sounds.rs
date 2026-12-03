@@ -1,10 +1,9 @@
-//! The Themes tab's Sounds section: every role of the theme a row on a
-//! scrolled panel (the atoms', then the layered ones' under their own
-//! heading), each its name, the sound it plays on a chip of the muted
-//! clay that opens the sound library's list ([`picker`], floating over
-//! the section's right), ▶ to hear it, where its mapping comes from in
-//! faint words (a broken one's fallback in the accent's), and a set-back
-//! for the user's own mapping.
+//! The Themes tab's Sounds section: every instrument the game plays a row
+//! on a scrolled panel, each its name, what the theme swaps it for on a
+//! chip of the muted clay that opens the instruments' list ([`picker`],
+//! floating over the section's right), ▶ to hear it, where its swap comes
+//! from in faint words (a broken one's fallback in the accent's), and a
+//! set-back for the user's own swap.
 
 use iced::widget::{container, mouse_area, row, scrollable, text, Column, Space};
 use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
@@ -76,16 +75,11 @@ fn heading<'a>(said: &'static str, first: bool) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The roles in a scrolled panel, the atoms' first.
+/// The instruments in a scrolled panel, by name.
 pub fn view<'a>(m: &ThemesView) -> Element<'a, Message> {
     let mut list = Column::<Element<'a, Message>>::new().spacing(2.0);
-    list = list.push(heading("ROLES THE GAME PLAYS", true));
-    let mut layered = false;
+    list = list.push(heading("INSTRUMENTS THE GAME PLAYS", true));
     for r in &m.roles {
-        if r.layered && !layered {
-            layered = true;
-            list = list.push(heading("LAYERED ROLES (THE MOMENTS' INSTRUMENTS)", false));
-        }
         list = list.push(role_row(r));
     }
     widgets::panel(

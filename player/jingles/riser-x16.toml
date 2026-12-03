@@ -1,0 +1,16 @@
+# A riser into a high rung from the word before it: air rising and
+# swelling, held three beats at most (let go a breath before the
+# rung's hit).
+# At the ×16 and ×32 rungs (Amazing and Diva).
+variations = "riser"
+lands = "now"
+
+[[track]]
+kind = "notes"
+name = "riser"
+instrument = "Riser"
+drum = 84
+tag = "riser"
+notes = [
+  { len = 2880 },
+]

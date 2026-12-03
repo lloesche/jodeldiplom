@@ -1,17 +1,15 @@
-//! The overview ([`steps`]): a moment's tracks as rows, a strip of felt
+//! The overview ([`steps`]): a jingle's tracks as rows, a strip of felt
 //! each. A track of notes on the grid has its beats sunk into it and its
 //! notes in clay (a held note a bar over its steps, one played as its
 //! patch holds it a short pill, a range a piece over its degrees, a
 //! drum's a bead), at their height in its scale's rows; a track off the
 //! grid says what it does in words. Left of each row its instrument (or
-//! kind) and layer, its tiers as clay LEDs in the theme's tier colours
-//! (none first) and, for a track of notes, its level as a run of them. A
-//! press on an empty step adds a note there ([`Reach::Step`], at the
-//! track's own pitch: [`crate::moment::Notes::default_row`]), on a step
-//! with notes takes none away (the `delete` key does), and puts the keys'
-//! cursor there; on a tier's LED toggles it; on the level sets it on its
-//! step (dragged too); on the name, or a row off the grid, chooses the
-//! track ([`action`]).
+//! kind) and layer and, for a track of notes, its level as a run of clay
+//! LEDs. A press on an empty step adds a note there ([`Reach::Step`], at
+//! the track's own pitch: [`crate::jingle::Notes::default_row`]), on a
+//! step with notes takes none away (the `delete` key does), and puts the
+//! keys' cursor there; on the level sets it on its step (dragged too); on
+//! the name, or a row off the grid, chooses the track ([`action`]).
 
 use std::rc::Rc;
 
@@ -22,16 +20,15 @@ use iced::widget::text::Alignment;
 use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::{
-    bar_numbers, beats, fitted, hand, kind, note_clay, note_hand, ring, tier_color, tiers, tone,
-    write, Action, Columns, Focus, On, Shown, View,
+    bar_numbers, beats, fitted, hand, kind, note_clay, note_hand, ring, tone, write, Action,
+    Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
 use crate::gui::widgets::plate::{self, Axis, Felt, LedRun, Piece};
-use crate::moment::edit::{Edit, Reach, Row, TrackOp};
-use crate::moment::knobs;
-use crate::moment::{Moment, Note, Notes, Time, Track};
-use crate::tiers::Tier;
+use crate::jingle::edit::{Edit, Reach, Row, TrackOp};
+use crate::jingle::knobs;
+use crate::jingle::{From, Jingle, Note, Notes, Time, Track};
 
 /// The bar numbers' strip over the rows, in points.
 const HEADER: f32 = 24.0;
@@ -45,15 +42,10 @@ const GAP: f32 = 5.0;
 /// The room round a row's steps inside its felt (a compact row's less).
 const PAD: f32 = 7.0;
 const PAD_COMPACT: f32 = 4.0;
-/// A tier's LED's side, and the room between two.
-const BEAD: f32 = 12.0;
-const BEAD_GAP: f32 = 6.0;
 /// The level's run's width (at most) and height.
 const LEVEL: Size = Size::new(52.0, 9.0);
 /// A melodic note's bar's thickness.
 const BAR: f32 = 7.0;
-/// How many LEDs a track has: none and each tier.
-const LEDS: usize = Tier::COUNT + 1;
 
 /// A row's height, compact or not.
 fn row_height(compact: bool) -> f32 {
@@ -79,8 +71,7 @@ pub fn row_at(track: usize, compact: bool) -> (f32, f32) {
 /// ([`Lanes::window`]: where iced laid the widget out, its plates drawn
 /// there) or the canvas's own ([`Lanes::local`]: its top-left at naught,
 /// its words and the pointer in it). Compact (a track chosen), its rows
-/// are its tracks' names and notes, the tiers' LEDs on the chosen one's
-/// alone, no level.
+/// are its tracks' names and notes, no level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lanes {
     bounds: Rectangle,
@@ -96,23 +87,20 @@ pub struct Lanes {
 pub enum Hit {
     /// A track's name (or a row off the grid).
     Name(usize),
-    /// A track's tier's LED.
-    Tier(usize, Option<Tier>),
     /// A track's level, at that share.
     Level(usize, f32),
     /// A track's step (its tick from the hit).
     Step(usize, i32),
 }
 
-/// What a press on `hit` says in `moment` shown over `view`'s grid.
-pub fn action(hit: Hit, moment: &Moment, view: &View) -> Action {
+/// What a press on `hit` says in `jingle` shown over `view`'s grid.
+pub fn action(hit: Hit, jingle: &Jingle, view: &View) -> Action {
     match hit {
         Hit::Name(track) => Action::Select { track },
-        Hit::Tier(track, tier) => Action::Edit(Edit::track(track, TrackOp::Tier(tier))),
         Hit::Level(track, level) => {
-            level_edit(moment, track, level).map_or(Action::Select { track }, Action::Edit)
+            level_edit(jingle, track, level).map_or(Action::Select { track }, Action::Edit)
         }
-        Hit::Step(track, tick) => match moment.tracks().get(track).and_then(Track::grid) {
+        Hit::Step(track, tick) => match jingle.tracks().get(track).and_then(Track::grid) {
             Some(t) => {
                 let step = tick - t.start();
                 let res = view.span.res;
@@ -147,10 +135,10 @@ pub fn action(hit: Hit, moment: &Moment, view: &View) -> Action {
     }
 }
 
-/// Track `track` of `moment`'s level set to `share` of its range, on its
+/// Track `track` of `jingle`'s level set to `share` of its range, on its
 /// step (its table's first setting); none where it has no level.
-pub(super) fn level_edit(moment: &Moment, track: usize, share: f32) -> Option<Edit> {
-    let knob = knobs::knobs(moment.tracks().get(track)?)
+pub(super) fn level_edit(jingle: &Jingle, track: usize, share: f32) -> Option<Edit> {
+    let knob = knobs::knobs(jingle.tracks().get(track)?)
         .into_iter()
         .find(|k| k.param == knobs::LEVEL)?;
     Some(Edit::track(
@@ -183,12 +171,6 @@ impl Lanes {
     /// The overview in its canvas's own frame, `size` large.
     pub fn local(size: Size, view: &View) -> Lanes {
         Lanes::window(Rectangle::with_size(size), view)
-    }
-
-    /// Whether track `track`'s row shows its tiers' LEDs (and, not
-    /// compact, its level).
-    fn leds(&self, track: usize) -> bool {
-        !self.compact || self.chosen == Some(track)
     }
 
     /// Track `track`'s row, whole.
@@ -254,18 +236,13 @@ impl Lanes {
     }
 
     /// Track `track`'s name's place: its row's first line (compact: the
-    /// middle of its row, clear of its LEDs).
+    /// middle of its row).
     fn name(&self, track: usize) -> Rectangle {
         let row = self.row(track);
         if self.compact {
-            let leds = if self.leds(track) {
-                LEDS as f32 * (BEAD + BEAD_GAP)
-            } else {
-                0.0
-            };
             return Rectangle::new(
                 Point::new(row.x + 12.0, row.y + (row.height - 18.0) / 2.0),
-                Size::new((self.label - 24.0 - leds).max(24.0), 18.0),
+                Size::new((self.label - 24.0).max(24.0), 18.0),
             );
         }
         Rectangle::new(
@@ -274,47 +251,25 @@ impl Lanes {
         )
     }
 
-    /// Track `track`'s LED for the tier at `index` (none's 0, Good's 1):
-    /// under its name, or (compact) at its names' column's right.
-    pub fn bead(&self, track: usize, index: usize) -> Rectangle {
-        let row = self.row(track);
-        let at = if self.compact {
-            let from = row.x + self.label - 12.0 - LEDS as f32 * (BEAD + BEAD_GAP) + BEAD_GAP;
-            Point::new(
-                from + index as f32 * (BEAD + BEAD_GAP),
-                row.center_y() - BEAD / 2.0,
-            )
-        } else {
-            Point::new(
-                row.x + 12.0 + index as f32 * (BEAD + BEAD_GAP),
-                row.y + ROW - 8.0 - BEAD,
-            )
-        };
-        Rectangle::new(at, Size::new(BEAD, BEAD))
-    }
-
-    /// Track `track`'s level's run: at the names' column's right, clear
-    /// of the tiers' LEDs (shorter where the column is narrow); none in a
-    /// compact row.
+    /// Track `track`'s level's run: under its name, at the names' column's
+    /// right (shorter where the column is narrow); none in a compact row.
     pub fn level(&self, track: usize) -> Option<Rectangle> {
         if self.compact {
             return None;
         }
         let row = self.row(track);
-        let first = self.bead(track, 0);
-        let last = self.bead(track, LEDS - 1);
         let right = row.x + self.label - 12.0;
-        let x = (right - LEVEL.width).max(last.x + last.width + 10.0);
+        let x = (right - LEVEL.width).max(row.x + 12.0);
         Some(Rectangle::new(
-            Point::new(x, first.center_y() - LEVEL.height / 2.0),
+            Point::new(x, row.y + ROW - 14.0 - LEVEL.height / 2.0),
             Size::new((right - x).max(LEVEL.height), LEVEL.height),
         ))
     }
 
-    /// What `at` is on, if anything, among `moment`'s tracks.
-    pub fn hit(&self, at: Point, moment: &Moment) -> Option<Hit> {
-        let track = (0..moment.tracks().len()).find(|&t| self.row(t).contains(at))?;
-        let on_grid = moment.tracks()[track].grid().is_some();
+    /// What `at` is on, if anything, among `jingle`'s tracks.
+    pub fn hit(&self, at: Point, jingle: &Jingle) -> Option<Hit> {
+        let track = (0..jingle.tracks().len()).find(|&t| self.row(t).contains(at))?;
+        let on_grid = jingle.tracks()[track].grid().is_some();
         if at.x >= self.grid(track).x {
             if !on_grid {
                 return Some(Hit::Name(track));
@@ -322,14 +277,9 @@ impl Lanes {
             return self.columns(track).at(at.x).map(|s| Hit::Step(track, s));
         }
         let near = |r: Rectangle| r.expand(3.0).contains(at);
-        if self.leds(track) {
-            if let Some(i) = (0..LEDS).find(|&i| near(self.bead(track, i))) {
-                return Some(Hit::Tier(track, tiers().nth(i).flatten()));
-            }
-        }
         let level = self
             .level(track)
-            .filter(|_| matches!(moment.tracks()[track], Track::Notes(_)));
+            .filter(|_| matches!(jingle.tracks()[track], Track::Notes(_)));
         if let Some(level) = level.filter(|&l| near(l)) {
             return Some(Hit::Level(track, share_across(level, at.x)));
         }
@@ -338,18 +288,13 @@ impl Lanes {
 }
 /// What a track off the grid does, in a few words: its row's.
 pub fn summary(track: &Track) -> String {
-    let names = |i: &[crate::moment::Instrument]| {
-        i.iter()
-            .map(|i| i.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    let names = |i: &[String]| i.join(", ");
     match track {
         Track::Notes(n) if n.time == Time::Secs => {
             let at: Vec<String> = n.notes.iter().map(|n| format!("{:.3}", n.secs)).collect();
             format!(
                 "timed by seconds: {} at {} s (not on the song's grid)",
-                n.instrument.name,
+                n.instrument,
                 at.join(", ")
             )
         }
@@ -381,44 +326,41 @@ pub fn summary(track: &Track) -> String {
             "bells up the chord in eighths, then {} sixteenths",
             c.sixteenths
         ),
-        Track::Call(c) => match c.says {
-            crate::moment::Says::Name => "the announcer calls the tier".into(),
-            crate::moment::Says::Times => "the announcer calls the multiplier".into(),
-        },
-        Track::Moment(s) => match s.from {
-            crate::moment::From::Now => format!("the moment {} from the event", s.moment),
-            crate::moment::From::End => format!("the moment {} from the end", s.moment),
+        Track::Call(c) => format!("the announcer calls \"{}\"", c.says),
+        Track::Jingle(s) => match s.from {
+            From::Now => format!("the jingle {} from the event", s.jingle),
+            From::End => format!("the jingle {} from the end", s.jingle),
         },
     }
 }
 
-/// The overview of `moment` as `view` has it; what is pressed is said as
+/// The overview of `jingle` as `view` has it; what is pressed is said as
 /// `on_action` makes it of an [`Action`].
 pub fn steps<'a, Message: 'a>(
-    moment: Rc<Moment>,
+    jingle: Rc<Jingle>,
     view: View,
     on_action: impl Fn(Action) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let height = height(moment.tracks().len(), view.compact);
+    let height = height(jingle.tracks().len(), view.compact);
     let words = Canvas::new(Overview {
-        moment: Rc::clone(&moment),
+        jingle: Rc::clone(&jingle),
         view,
         on_action: Box::new(on_action),
     })
     .width(Fill)
     .height(height);
     let recipe = move |bounds: Rectangle, cursor: Cursor| {
-        pieces(&Lanes::window(bounds, &view), &moment, &view, cursor)
+        pieces(&Lanes::window(bounds, &view), &jingle, &view, cursor)
     };
     plated(words, recipe).width(Fill).height(height).into()
 }
 
 /// The overview's felt and clay over `lanes` (the window's frame), the
 /// pointer at `cursor`.
-pub fn pieces(lanes: &Lanes, moment: &Moment, view: &View, cursor: Cursor) -> Vec<Piece> {
+pub fn pieces(lanes: &Lanes, jingle: &Jingle, view: &View, cursor: Cursor) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let over = |r: Rectangle| cursor.position().is_some_and(|p| r.contains(p));
-    for (t, track) in moment.tracks().iter().enumerate() {
+    for (t, track) in jingle.tracks().iter().enumerate() {
         let n = t as u32;
         let chosen = view.selected == Some(t);
         let grid = track.grid();
@@ -437,16 +379,7 @@ pub fn pieces(lanes: &Lanes, moment: &Moment, view: &View, cursor: Cursor) -> Ve
         if grid.is_some() {
             pieces.extend(beats(&lanes.columns(t), fill, [kind::ROW, n]));
         }
-        for (i, tier) in tiers().enumerate().filter(|_| lanes.leds(t)) {
-            let lit = if track.tiers().has(tier) { 1.0 } else { 0.0 };
-            let salt = hand(&[kind::LED, n, i as u32]);
-            pieces.push(plate::led(
-                lanes.bead(t, i),
-                tier_color(view.theme, tier),
-                lit,
-                salt,
-            ));
-        }
+
         if let (Track::Notes(notes), Some(level)) = (track, lanes.level(t)) {
             pieces.extend(
                 LedRun::new(level, Axis::Across, |s| {
@@ -487,7 +420,7 @@ pub fn pieces(lanes: &Lanes, moment: &Moment, view: &View, cursor: Cursor) -> Ve
 
 /// The overview's words and its cursor, and what a press on it says.
 struct Overview<'a, Message> {
-    moment: Rc<Moment>,
+    jingle: Rc<Jingle>,
     view: View,
     on_action: Box<dyn Fn(Action) -> Message + 'a>,
 }
@@ -516,17 +449,17 @@ impl<Message> Program<Message> for Overview<'_, Message> {
         let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                let hit = lanes.hit(cursor.position_in(bounds)?, &self.moment)?;
+                let hit = lanes.hit(cursor.position_in(bounds)?, &self.jingle)?;
                 if let Hit::Level(track, _) = hit {
                     held.level = Some(track);
                 }
-                say(action(hit, &self.moment, &self.view))
+                say(action(hit, &self.jingle, &self.view))
             }
             mouse::Event::CursorMoved { .. } => {
                 let track = held.level?;
                 let x = cursor.position()?.x - bounds.x;
                 let level = share_across(lanes.level(track)?, x);
-                say(Action::Edit(level_edit(&self.moment, track, level)?))
+                say(Action::Edit(level_edit(&self.jingle, track, level)?))
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
                 held.level = None;
@@ -546,25 +479,13 @@ impl<Message> Program<Message> for Overview<'_, Message> {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let lanes = Lanes::local(bounds.size(), &self.view);
-        if self.moment.tracks().is_empty() {
+        if self.jingle.tracks().is_empty() {
             return vec![frame.into_geometry()];
         }
         // The header's words line up over the first row's.
         let foot = HEADER - 6.0;
         bar_numbers(&mut frame, &lanes.columns(0), foot);
         let small = (size::CAPTION - 1.0, look::font::label());
-        if !self.view.compact {
-            for (i, tier) in tiers().enumerate() {
-                write(
-                    &mut frame,
-                    tier.map_or("–", |t| t.spec().short),
-                    Point::new(lanes.bead(0, i).center_x(), foot),
-                    look::faint_ink(),
-                    small,
-                    (Alignment::Center, Vertical::Bottom),
-                );
-            }
-        }
         if let Some(level) = lanes.level(0) {
             write(
                 &mut frame,
@@ -575,7 +496,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
                 (Alignment::Right, Vertical::Bottom),
             );
         }
-        for (t, track) in self.moment.tracks().iter().enumerate() {
+        for (t, track) in self.jingle.tracks().iter().enumerate() {
             let name = lanes.name(t);
             let chosen = self.view.selected == Some(t);
             let (what, layer) = track.label();
@@ -604,8 +525,8 @@ impl<Message> Program<Message> for Overview<'_, Message> {
             }
         }
         if let Some(f) = self.view.cursor(On::Steps) {
-            if f.track < self.moment.tracks().len()
-                && self.moment.tracks()[f.track].grid().is_some()
+            if f.track < self.jingle.tracks().len()
+                && self.jingle.tracks()[f.track].grid().is_some()
             {
                 ring(&mut frame, lanes.cell(f.track, f.tick), self.view.keys);
             }
@@ -625,7 +546,7 @@ impl<Message> Program<Message> for Overview<'_, Message> {
         let lanes = Lanes::local(bounds.size(), &self.view);
         match cursor
             .position_in(bounds)
-            .and_then(|at| lanes.hit(at, &self.moment))
+            .and_then(|at| lanes.hit(at, &self.jingle))
         {
             Some(Hit::Level(..)) => mouse::Interaction::Grab,
             Some(_) => mouse::Interaction::Pointer,

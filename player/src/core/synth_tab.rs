@@ -6,7 +6,7 @@
 //! (its engine, its envelope, its parameters, by their tables:
 //! [`jodel_synth::params`]), a layered sound's layers each edited on its
 //! own. An edit lives in the state's book of sounds
-//! ([`crate::core::sound_book`]) until it is saved or undone; the header's
+//! ([`crate::core::book`]) until it is saved or undone; the header's
 //! actions write the library ([`library`]: New, Save, Save as, As built,
 //! Undo edits, Rename, Delete), the name a new sound is given checked as
 //! the library checks it. The keyboard plays the sound selected, as
@@ -25,8 +25,8 @@ use jodel_synth::Patch;
 
 use super::keymap::Op;
 use super::{Bench, Effect, Side, State, Struck};
+use crate::instruments::Entry;
 use crate::sfx::bench::Held;
-use crate::sounds::Entry;
 
 /// The keyboard's lowest note on screen (C4).
 pub const LOW: f32 = 60.0;

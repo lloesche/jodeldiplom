@@ -1,0 +1,9 @@
+# A phrase rated: its chime (at the top its name called out where the
+# phrase's jingle lands).
+# Amazing.
+variations = "phrase"
+lands = "beat"
+
+[[track]]
+kind = "jingle"
+jingle = "chime-amazing"

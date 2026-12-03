@@ -1,0 +1,67 @@
+# The streak lost from a rung: from a rung with the reels, the reels
+# running down (ticks slowing, pips falling, a whirr sinking, a muted
+# "wah"), longer the higher it was; else two soft notes falling.
+# At the ×32 rung (Diva).
+variations = "lost"
+lands = "now"
+
+[[track]]
+kind = "notes"
+name = "reels"
+instrument = "Tick"
+time = "secs"
+drum = 60
+notes = [
+  { vel = 0.6, pan = -0.15 },
+  { secs = 0.025, vel = 0.6, pan = 0.15 },
+  { secs = 0.055, vel = 0.6, pan = -0.15 },
+  { secs = 0.089, vel = 0.6, pan = 0.15 },
+  { secs = 0.13, vel = 0.6, pan = -0.15 },
+  { secs = 0.179, vel = 0.6, pan = 0.15 },
+  { secs = 0.236, vel = 0.6, pan = -0.15 },
+  { secs = 0.304, vel = 0.6, pan = 0.15 },
+  { secs = 0.383, vel = 0.6, pan = -0.15 },
+  { secs = 0.477, vel = 0.6, pan = 0.15 },
+  { secs = 0.588, vel = 0.6, pan = -0.15 },
+]
+
+[[track]]
+kind = "notes"
+name = "reels"
+instrument = "Pip"
+time = "secs"
+scale = "pentatonic"
+notes = [
+  { degree = 13, vel = 0.4, pan = -0.15 },
+  { secs = 0.025, degree = 12, vel = 0.4, pan = 0.15 },
+  { secs = 0.055, degree = 11, vel = 0.4, pan = -0.15 },
+  { secs = 0.089, degree = 10, vel = 0.4, pan = 0.15 },
+  { secs = 0.13, degree = 9, vel = 0.4, pan = -0.15 },
+  { secs = 0.179, degree = 8, vel = 0.4, pan = 0.15 },
+  { secs = 0.236, degree = 7, vel = 0.4, pan = -0.15 },
+  { secs = 0.304, degree = 6, vel = 0.4, pan = 0.15 },
+  { secs = 0.383, degree = 5, vel = 0.4, pan = -0.15 },
+  { secs = 0.477, degree = 4, vel = 0.4, pan = 0.15 },
+  { secs = 0.588, degree = 3, vel = 0.4, pan = -0.15 },
+]
+
+[[track]]
+kind = "notes"
+name = "reels"
+instrument = "Whirr"
+time = "secs"
+drum = 84
+notes = [
+  { vel = 0.8, hold = 0.63, place = 2 },
+]
+
+[[track]]
+kind = "notes"
+name = "reels"
+instrument = "Wah"
+time = "secs"
+scale = "pentatonic"
+register = 55
+notes = [
+  { secs = 0.54, degree = 1, vel = 0.8, hold = 0.27, place = 2 },
+]

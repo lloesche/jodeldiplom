@@ -15,11 +15,12 @@ use jodel_synth::params::Knob;
 use jodel_synth::patch::{Adsr, ENVELOPE};
 use jodel_synth::Patch;
 
+use crate::core::book::Status;
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::sound_book::PatchStatus;
 use crate::core::synth_tab::{self, Ask, Can, Search, KEYS, LOW};
 use crate::core::State;
-use crate::sounds::{Kind, Origin};
+use crate::instruments::Kind;
+use crate::library::Origin;
 
 /// The tab.
 pub struct SynthView {
@@ -116,7 +117,7 @@ pub struct PatchView {
     /// Whose: its sound's name.
     pub name: String,
     /// Where it stands.
-    pub status: PatchStatus,
+    pub status: Status,
     /// Its engine.
     pub engine: &'static str,
     /// Its envelope.
@@ -177,7 +178,7 @@ impl SynthView {
         let tab = &state.synth;
         let selected = synth_tab::selected(state);
         let chosen = selected.map(|e| e.name.as_str());
-        let any_unsaved = |e: &crate::sounds::Entry| {
+        let any_unsaved = |e: &crate::instruments::Entry| {
             (state.patches.struck(&state.catalog.shelf, &e.name).iter())
                 .any(|(n, _)| unsaved(state, n))
         };
@@ -235,7 +236,10 @@ impl SynthView {
 /// the patch beneath (as built; the user's own: as saved) or not.
 fn patch(state: &State, name: &str, p: Patch) -> PatchView {
     let book = &state.patches;
-    let beneath = (book.beneath(name)).or(book.kept(name)).unwrap_or(p);
+    let beneath = (book.beneath(name))
+        .or(book.kept(name))
+        .copied()
+        .unwrap_or(p);
     let same_engine = beneath.engine.engine() == p.engine.engine();
     let knobs = (p.knobs().filter(|n| n.applies))
         .map(|knob| {

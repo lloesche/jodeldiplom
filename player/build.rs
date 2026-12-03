@@ -1,9 +1,9 @@
 //! Three things for the player, `jodeldiplom`:
 //!
-//! - Its built-in themes and sounds: every file in `themes/` (the folders
-//!   a theme is made of: `docs/themes.md`) and in `sounds/` (the sound
-//!   library's built-in sounds), embedded in `$OUT_DIR/themes.rs` and
-//!   `$OUT_DIR/sounds.rs` with `include_bytes!`, which the library
+//! - Its built-in themes, instruments and jingles: every file in `themes/`
+//!   (the folders a theme is made of: `docs/themes.md`), `instruments/`
+//!   and `jingles/` (the libraries' built-in items), embedded in
+//!   `$OUT_DIR/<folder>.rs` with `include_bytes!`, which the library
 //!   includes.
 //! - Its fonts: Sarasa Fixed J, Noto Emoji, Atkinson Hyperlegible Next
 //!   (for lyrics), and Karaoke mode's Nunito, Fredoka and M PLUS Rounded
@@ -36,16 +36,19 @@ const FONTS: [(&str, &str); 6] = [
 fn main() {
     embed_fonts();
     embed_folder("themes");
-    embed_folder("sounds");
+    embed_folder("instruments");
+    embed_folder("jingles");
     windows_icon();
 }
 
 /// A folder of built-in files in the repository (`themes/<name>/…`, the
-/// built-in themes; `sounds/…`, the built-in sounds): `$OUT_DIR/<folder>.rs`
+/// built-in themes; `instruments/…` and `jingles/…`, the libraries'
+/// built-in items): `$OUT_DIR/<folder>.rs`
 /// embeds every file in it with `include_bytes!` as `FILES`, each by its
 /// path under the folder with forward slashes (`halloween/theme.toml`,
 /// `Winter Chime.txt`), in that path's order; the library includes it
-/// (`jodeldiplom::themes` and `jodeldiplom::sounds`, their built-in layer).
+/// (`jodeldiplom::themes`, `jodeldiplom::instruments` and
+/// `jodeldiplom::jingle`, their built-in layer).
 #[expect(
     clippy::disallowed_methods,
     reason = "build output in cargo's OUT_DIR, which cargo owns and rewrites"

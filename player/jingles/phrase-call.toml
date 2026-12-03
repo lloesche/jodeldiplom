@@ -1,0 +1,7 @@
+# A phrase's name called out by the announcer, on a bar's first beat
+# with room for it before a sung line (with the jackpot).
+lands = "downbeat"
+
+[[track]]
+kind = "call"
+says = "diva"

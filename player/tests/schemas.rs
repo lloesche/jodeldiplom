@@ -99,11 +99,14 @@ fn the_layout_is_pinned() {
     text += &format!("{folder}/{}/{seeds}\n", song::SCENES);
     let themes = jodeldiplom::store::dirs::THEMES;
     text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::MANIFEST);
-    text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::roles::FILE);
-    let sounds = jodeldiplom::store::dirs::SOUNDS;
-    for kind in jodeldiplom::sounds::Kind::ALL {
-        text += &format!("{sounds}/<sound>.{}\n", kind.extension());
+    text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::events::FILE);
+    text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::swaps::FILE);
+    let instruments = jodeldiplom::store::dirs::INSTRUMENTS;
+    for kind in jodeldiplom::instruments::Kind::ALL {
+        text += &format!("{instruments}/<instrument>.{}\n", kind.extension());
     }
+    let jingles = jodeldiplom::store::dirs::JINGLES;
+    text += &format!("{jingles}/<jingle>.toml\n");
     pinned(&cache::LAYOUT, "txt", cache::LAYOUT.wrap(&text).as_bytes());
 }
 
@@ -353,8 +356,8 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
+    use jodeldiplom::instruments::{from_text, from_v1_text, to_text};
     use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::sounds::{from_text, from_v1_text, to_text};
     use jodeldiplom::theme::CLASSIC;
     // The bubble's pop edited: a longer decay, more reverb, mono.
     let built = CLASSIC.patch(Atom::Pop);

@@ -523,7 +523,7 @@ pub enum Action {
     /// A failure outside the engine (a config file that could not be
     /// written, a device that could not be opened).
     Failed(String),
-    /// The sound library or a theme's mappings changed on disk (a job of
+    /// A library or a theme's tables changed on disk (a job of
     /// [`crate::store::library::LibraryStore`] done, or failed): them as
     /// read again there, taken in place of the state's, what is not on
     /// disk yet carried over.
@@ -641,27 +641,17 @@ pub enum Effect {
     Sync(crate::core::sync::SyncCommand),
     /// Set a strip of the mixer as the Mixer tab has it.
     Desk(crate::core::desk::DeskChange),
-    /// Play what a tab asks the bench (the Synth tab's keyboard, a sound
-    /// heard on the Themes tab) on the effects input.
+    /// Play what a tab asks the bench (the Synth tab's keyboard, an
+    /// instrument heard on the Themes tab) on the effects input.
     Bench(Bench),
-    /// Play what the Themes tab asks (a moment) on the effects input.
+    /// Play what the sequencer asks (a jingle previewed) on the effects
+    /// input.
     Hear(crate::core::themes_tab::Hear),
-    /// Do a change to the sound library or to a theme's sounds
-    /// ([`crate::store::library::LibraryJob`]): a sound kept as edited on
-    /// the Synth tab, set back as built, kept under a new name, renamed,
-    /// deleted, or a theme's role mapped to a sound.
-    Library(crate::store::library::LibraryJob),
-    /// Keep a moment as edited on the Themes tab's sequencer as its theme's
-    /// moment in the user's themes (`None`: delete the user's file, the one
-    /// under it again).
-    KeepMoment {
-        /// The theme.
-        theme: &'static crate::theme::Theme,
-        /// The moment's name.
-        name: String,
-        /// The moment.
-        moment: Option<Box<crate::moment::Moment>>,
-    },
+    /// Do a change to a library or to a theme's tables
+    /// ([`crate::store::library::LibraryJob`]): an instrument or a jingle
+    /// kept as edited, set back as built, kept under a new name, renamed,
+    /// deleted; a theme's instrument swapped or event mapped.
+    Library(Box<crate::store::library::LibraryJob>),
     /// Keep a look as a preset of the user's own, in the data folder (the
     /// Shader tab's).
     KeepLook(jodel_looks::Look),
@@ -729,9 +719,9 @@ pub enum Bench {
 /// What the bench strikes a note on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Struck {
-    /// A sound of the library by its name: its patches as the book has
-    /// them (a layered sound's each layer; [`crate::core::sound_book::SoundBook::struck`]).
+    /// An instrument by its name: its patches as the book has them (a
+    /// layered one's each layer; [`crate::core::book::InstrumentBook::struck`]).
     Sound(String),
-    /// These patches, together (a theme's role as that theme plays it).
+    /// These patches, together (an instrument as a theme plays it).
     Patches(Vec<jodel_synth::Patch>),
 }

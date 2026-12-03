@@ -1,15 +1,14 @@
-//! The Themes tab's sequencer ([`Seq`]): the theme's moments listed in
-//! its Moments section ([`Section::Moments`]), the selected one's tracks
-//! beside them (a track of notes on the grid, its notes as steps; the
-//! other kinds as rows of their settings), a track selected opening its
-//! piano roll. Every edit is a draft of the moment in the theme selected
-//! ([`crate::core::moment_book`]), checked as its file is
-//! ([`crate::moment::Moment::applied`]): one refused changes nothing and
-//! says why. Play hears the draft as the game plays it (its landing rule,
-//! in the song's key and tempo, at the tier chosen), by the bench's own
-//! conductor; Keep writes it as the theme's moment in the user's themes
-//! (the game plays it so from then on), As built forgets it. Only the
-//! themes the game plays have moments here ([`themes_tab::game_theme`]).
+//! The Themes tab's sequencer ([`Seq`]): the jingles listed in its Moments
+//! section ([`Section::Moments`]), the selected one's tracks beside them (a
+//! track of notes on the grid, its notes as steps; the other kinds as rows
+//! of their settings), a track selected opening its piano roll. Every edit
+//! is a draft of the jingle ([`crate::core::book::JingleBook`]), checked
+//! as its file is ([`crate::jingle::Jingle::applied`]): one refused
+//! changes nothing and says why. Play hears the draft as the game plays it
+//! (its landing rule, in the song's key and tempo, as the theme selected
+//! swaps its instruments), by the bench's own conductor; Keep writes it as
+//! the user's jingle in the library (every theme's game plays it so from
+//! then on), As built forgets it.
 //!
 //! The keys are the sequencer's while it has them ([`Seq::keys`]: `enter`
 //! on the list, or a press on its grid; `esc` gives them back): the
@@ -17,27 +16,27 @@
 //! `↑` `↓` moves the note a degree, `+` `-` (and shift with `←` `→`) make
 //! it a step longer or shorter, `r` moves them between the overview and
 //! the roll. Else the tab's own keys are in force: `↑` `↓` (`pgup` `pgdn`
-//! a few at a time, `home` `end`) the moments, `enter` the sequencer's
+//! a few at a time, `home` `end`) the jingles, `enter` the sequencer's
 //! keys, `h` Play.
 
 use super::keymap::Op;
 use super::themes_tab::{self, Hear, Section};
 use super::{Effect, State};
-use crate::moment::cursor::{Focus, On, Press, Span};
-use crate::moment::edit::{remap_track, Edit, Row, TrackOp};
-use crate::moment::knobs::knobs;
-use crate::moment::Moment;
-use crate::theme::Theme;
-use crate::tiers::Tier;
+use crate::jingle::cursor::{Focus, On, Press, Span};
+use crate::jingle::edit::{remap_track, Edit, Row, TrackOp};
+use crate::jingle::knobs::knobs;
+use crate::jingle::Jingle;
+use crate::sfx::conductor::Filter;
+use crate::store::library::{ItemJob, LibraryJob};
 
-/// The moments `pgup` and `pgdn` step over.
+/// The jingles `pgup` and `pgdn` step over.
 const PAGE: usize = 5;
 
-/// The sequencer's own: the moment selected, its track, the keys' cursor.
+/// The sequencer's own: the jingle selected, its track, the keys' cursor.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Seq {
-    /// The moment selected (its place among the theme's).
-    pub moment: usize,
+    /// The jingle selected (its place among the jingles, by name).
+    pub jingle: usize,
     /// The track selected: its roll (or its settings) open.
     pub track: Option<usize>,
     /// The keys' cursor.
@@ -46,25 +45,22 @@ pub struct Seq {
     pub on: On,
     /// Whether the keys are the sequencer's.
     pub keys: bool,
-    /// The tier Play plays the moment at (none: under the first).
-    pub tier: Option<Tier>,
     /// The setting whose slider the pointer holds.
     pub dragging: Option<usize>,
     /// A track's name as it is being written (the keys type it): the
     /// track's place, and the name so far. Gone as another track is
     /// chosen.
     pub naming: Option<(usize, String)>,
-    /// The theme it was made for: another selected, it is made anew
-    /// ([`themes_tab::settle`]).
+    /// The theme it was made for (the one its jingles are heard in):
+    /// another selected, it is made anew ([`themes_tab::settle`]).
     pub theme: String,
 }
 
 impl Seq {
-    /// One anew for `theme`, on its first moment, Play at `tier`.
-    pub fn fresh(theme: impl Into<String>, tier: Option<Tier>) -> Seq {
+    /// One anew for `theme`, on the first jingle.
+    pub fn fresh(theme: impl Into<String>) -> Seq {
         Seq {
             theme: theme.into(),
-            tier,
             ..Seq::default()
         }
     }
@@ -73,7 +69,7 @@ impl Seq {
 impl Default for Seq {
     fn default() -> Seq {
         Seq {
-            moment: 0,
+            jingle: 0,
             track: None,
             cursor: Focus {
                 track: 0,
@@ -82,7 +78,6 @@ impl Default for Seq {
             },
             on: On::Steps,
             keys: false,
-            tier: Some(Tier::TOP),
             dragging: None,
             naming: None,
             theme: String::new(),
@@ -93,14 +88,14 @@ impl Default for Seq {
 /// The pointer and the window on the sequencer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SeqAction {
-    /// A moment chosen in the list.
-    Moment(usize),
+    /// A jingle chosen in the list.
+    Jingle(usize),
     /// A track chosen (its roll opens beside its patch); none: closed.
     Track(Option<usize>),
-    /// The moment changed.
+    /// The jingle changed.
     Edit(Edit),
     /// A press on the grid: the keys' cursor put there (the keys the
-    /// sequencer's, its track chosen), and the moment changed there (none:
+    /// sequencer's, its track chosen), and the jingle changed there (none:
     /// the cursor alone).
     Press {
         /// Where.
@@ -112,15 +107,13 @@ pub enum SeqAction {
     },
     /// The keys the sequencer's (or given back).
     Keys(bool),
-    /// The tier Play plays at.
-    Tier(Option<Tier>),
-    /// The moment played as the game plays it.
+    /// The jingle played as the game plays it.
     Play,
-    /// The moment kept.
+    /// The jingle kept.
     Keep,
-    /// The moment back as built.
+    /// The jingle back as built.
     AsBuilt,
-    /// The moment's edits since it was last kept dropped (back to what
+    /// The jingle's edits since it was last kept dropped (back to what
     /// plays: kept, or as built).
     Undo,
     /// A setting's slider of the chosen track pressed or dragged to
@@ -138,13 +131,8 @@ pub enum SeqAction {
     Name,
 }
 
-// The seam to where the sequencer lives: the theme its moments are of,
-// and its own state. Every body goes through these.
-
-/// The theme the moments are of: the tab's, if the game plays it.
-fn theme(state: &State) -> Option<&'static Theme> {
-    themes_tab::game_theme(state)
-}
+// The seam to where the sequencer lives: its own state. Every body goes
+// through these.
 
 /// The sequencer's own.
 fn seq(state: &State) -> &Seq {
@@ -156,10 +144,19 @@ fn seq_mut(state: &mut State) -> &mut Seq {
     &mut state.themes_tab.seq
 }
 
-/// The moment selected as the tab shows it (edited, kept, or as built).
-pub fn moment(state: &State) -> Option<&Moment> {
-    let t = theme(state)?;
-    state.moments.moment(t, seq(state).moment)
+/// The jingles' names, in the list's order.
+pub fn names(state: &State) -> impl Iterator<Item = &str> {
+    state.jingles.names()
+}
+
+/// The name of the jingle selected, if there are jingles.
+pub fn name(state: &State) -> Option<&str> {
+    names(state).nth(seq(state).jingle)
+}
+
+/// The jingle selected as the tab shows it (edited, kept, or as built).
+pub fn jingle(state: &State) -> Option<&Jingle> {
+    state.jingles.get(name(state)?)
 }
 
 /// Whether the sequencer is shown: the Themes tab shows, and on it the
@@ -186,32 +183,36 @@ fn select_track(state: &mut State, track: Option<usize>) {
     seq.track = track;
 }
 
-/// The moment selected's place, the track and the cursor kept within it.
+/// The jingle selected's place, the track and the cursor kept within it.
 fn settle(state: &mut State) {
-    let n = theme(state).map_or(0, |t| state.moments.len(t));
-    let at = seq(state).moment.min(n.saturating_sub(1));
-    seq_mut(state).moment = at;
-    let tracks = moment(state).map_or(0, |m| m.tracks().len());
+    let n = names(state).count();
+    let at = seq(state).jingle.min(n.saturating_sub(1));
+    seq_mut(state).jingle = at;
+    let tracks = jingle(state).map_or(0, |m| m.tracks().len());
     let track = seq(state).track.filter(|&t| t < tracks);
     select_track(state, track);
     let cursor = &mut seq_mut(state).cursor.track;
     *cursor = (*cursor).min(tracks.saturating_sub(1));
 }
 
-/// `edit` made on the moment selected, the track chosen and the cursor's
+/// `edit` made on the jingle selected, the track chosen and the cursor's
 /// following the tracks ([`remap_track`]; a track added chosen); one
 /// refused said. Whether it was made.
 fn edit(state: &mut State, e: &Edit) -> bool {
-    let Some(t) = theme(state) else {
+    let Some((name, now)) = name(state).map(str::to_owned).zip(jingle(state)) else {
         return false;
     };
-    let k = seq(state).moment;
-    if let Err(why) = state.moments.edit(t, k, e) {
-        state.info(format!("Not so: {why}"));
-        return false;
+    match now.applied(e) {
+        Ok(next) => {
+            state.jingles.set(&name, next);
+        }
+        Err(why) => {
+            state.info(format!("Not so: {why}"));
+            return false;
+        }
     }
     let chosen = match e {
-        Edit::Add { .. } => moment(state).map_or(0, |m| m.tracks().len()).checked_sub(1),
+        Edit::Add { .. } => jingle(state).map_or(0, |m| m.tracks().len()).checked_sub(1),
         e => remap_track(e, seq(state).track),
     };
     let cursor = remap_track(e, Some(seq(state).cursor.track)).unwrap_or(0);
@@ -229,66 +230,66 @@ fn landed(state: &mut State, e: Option<&Edit>, moved: impl FnOnce(&mut State)) {
     }
 }
 
-/// Plays the moment selected as the game plays it.
+/// Plays the jingle selected as the game plays it, in the theme selected.
 fn play(state: &State, fx: &mut Vec<Effect>) {
-    let Some(theme) = theme(state) else {
+    let Some(name) = name(state) else {
         return;
     };
-    fx.push(Effect::Hear(Hear::Moment {
-        moment: seq(state).moment,
-        tier: seq(state).tier,
+    fx.push(Effect::Hear(Hear {
+        jingle: name.to_owned(),
+        theme: themes_tab::name(state).to_owned(),
+        filter: Filter::ALL,
+        transpose: 0,
         key: super::karaoke::song_key(state),
         bpm: super::karaoke::song_tempo(state),
-        theme,
     }));
 }
 
-/// The moment selected kept as it is now, written as the theme's moment
-/// in the user's themes; the game plays it so from now on.
+/// The jingle selected kept as it is now, written to the user's jingles;
+/// the game plays it so from now on. Refused while the library is not
+/// written ([`State::library_read_only`]).
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
-    let Some(t) = theme(state) else {
+    let Some(name) = name(state).map(str::to_owned) else {
         return;
     };
-    match state.moments.keep(t, seq(state).moment) {
-        Ok((name, moment)) => {
+    if state.library_read_only {
+        state.error("Not kept: nothing is written this session");
+        return;
+    }
+    match state.jingles.keep(&name) {
+        Ok(item) => {
             state.info(format!("{name} kept"));
-            fx.push(Effect::KeepMoment {
-                theme: t,
-                name,
-                moment: Some(Box::new(moment)),
-            });
+            let job = ItemJob::Save { name, item };
+            fx.push(Effect::Library(Box::new(LibraryJob::Jingle(job))));
         }
         Err(status) => state.info(format!("Nothing to keep: it is {}", status.name())),
     }
 }
 
-/// The moment selected back as built, the user's file of it gone (a
-/// moment of the user's own: its draft alone dropped).
+/// The jingle selected back as built, the user's file of it gone (a
+/// jingle of the user's own: its draft alone dropped).
 fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
-    let Some(t) = theme(state) else {
+    let Some(name) = name(state).map(str::to_owned) else {
         return;
     };
-    let Some((name, kept)) = state.moments.revert(t, seq(state).moment) else {
+    let Some(kept) = state.jingles.revert(&name) else {
         return;
     };
     if kept {
-        fx.push(Effect::KeepMoment {
-            theme: t,
-            name: name.clone(),
-            moment: None,
-        });
+        let job = ItemJob::Revert { name: name.clone() };
+        fx.push(Effect::Library(Box::new(LibraryJob::Jingle(job))));
     }
     state.info(format!("{name} as built"));
     settle(state);
 }
 
-/// The moment selected's edits since it was last kept dropped (back to
+/// The jingle selected's edits since it was last kept dropped (back to
 /// what plays: kept, or as built).
 fn undo(state: &mut State) {
-    let Some(t) = theme(state) else {
+    let Some(name) = name(state).map(str::to_owned) else {
         return;
     };
-    if let Some(name) = state.moments.undo(t, seq(state).moment) {
+    if state.jingles.undo(&name) {
         state.info(format!("{name}: edits undone"));
         settle(state);
     }
@@ -299,7 +300,7 @@ fn knob(state: &mut State, k: usize, share: f64) {
     let Some(track) = seq(state).track else {
         return;
     };
-    let Some(knob) = moment(state)
+    let Some(knob) = jingle(state)
         .and_then(|m| m.tracks().get(track))
         .and_then(|t| knobs(t).into_iter().nth(k))
     else {
@@ -316,16 +317,16 @@ fn knob(state: &mut State, k: usize, share: f64) {
 /// What the pointer and the window do on the sequencer.
 pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
     match what {
-        SeqAction::Moment(k) => {
-            if k != seq(state).moment {
-                let fresh = Seq::fresh(seq(state).theme.clone(), seq(state).tier);
-                *seq_mut(state) = Seq { moment: k, ..fresh };
+        SeqAction::Jingle(k) => {
+            if k != seq(state).jingle {
+                let fresh = Seq::fresh(seq(state).theme.clone());
+                *seq_mut(state) = Seq { jingle: k, ..fresh };
             }
             settle(state);
         }
         SeqAction::Track(t) => {
             select_track(state, t);
-            if let Some(f) = t.and_then(|t| moment(state).map(|m| Focus::start(m, t))) {
+            if let Some(f) = t.and_then(|t| jingle(state).map(|m| Focus::start(m, t))) {
                 seq_mut(state).cursor = f;
             }
             settle(state);
@@ -346,7 +347,6 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
             });
         }
         SeqAction::Keys(on) => seq_mut(state).keys = on,
-        SeqAction::Tier(tier) => seq_mut(state).tier = tier,
         SeqAction::Play => play(state, fx),
         SeqAction::Keep => keep(state, fx),
         SeqAction::AsBuilt => as_built(state, fx),
@@ -357,7 +357,7 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
             let Some(t) = seq(state).track else {
                 return;
             };
-            let name = moment(state)
+            let name = jingle(state)
                 .and_then(|m| m.tracks().get(t))
                 .map(|track| (t, track.name().unwrap_or("").to_owned()));
             seq_mut(state).naming = name;
@@ -403,11 +403,11 @@ fn name_key(state: &mut State, op: Op) -> bool {
     true
 }
 
-/// A key on the moments' list (the keys not the sequencer's): the
-/// moments stepped, `enter` the keys to the sequencer, Play.
+/// A key on the jingles' list (the keys not the sequencer's): the
+/// jingles stepped, `enter` the keys to the sequencer, Play.
 fn list_key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
-    let n = theme(state).map_or(0, |t| state.moments.len(t));
-    let at = seq(state).moment;
+    let n = names(state).count();
+    let at = seq(state).jingle;
     let last = n.saturating_sub(1);
     let to = match op {
         Op::Up => at.saturating_sub(1),
@@ -425,7 +425,7 @@ fn list_key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
                 On::Steps
             };
             let t = seq.track.unwrap_or(0);
-            if let Some(f) = moment(state).map(|m| Focus::start(m, t)) {
+            if let Some(f) = jingle(state).map(|m| Focus::start(m, t)) {
                 seq_mut(state).cursor = f;
             }
             return true;
@@ -436,15 +436,15 @@ fn list_key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         }
         _ => return false,
     };
-    act(state, SeqAction::Moment(to), fx);
+    act(state, SeqAction::Jingle(to), fx);
     true
 }
 
-/// What a key does on the tab with the moments listed; whether it was
+/// What a key does on the tab with the jingles listed; whether it was
 /// the sequencer's. A name written takes the keys first; then the
 /// sequencer's ([`has_keys`]): its cursor's; else the list's.
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
-    if !shown(state) || theme(state).is_none() {
+    if !shown(state) {
         return false;
     }
     if seq(state).naming.is_some() {
@@ -455,7 +455,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     }
     match op {
         Op::Seq(press) => {
-            let Some(m) = moment(state) else {
+            let Some(m) = jingle(state) else {
                 return true;
             };
             let seq = seq(state);
@@ -501,7 +501,7 @@ mod tests {
         update(state, Action::Themes(ThemesAction::Seq(a)))
     }
 
-    /// The tab on the theme in force, its moments shown.
+    /// The tab on the theme in force, its jingles shown.
     fn moments_tab() -> State {
         let mut state = State::new("/music".into(), crate::config::Config::default());
         state.side = Side::Themes;
@@ -512,19 +512,16 @@ mod tests {
         state
     }
 
-    /// The stinger open on the tab with the moments listed.
+    /// The top rung's stinger open on the tab with the jingles listed.
     fn stinger() -> State {
         let mut state = moments_tab();
-        let k = state
-            .moments
-            .names(state.theme())
-            .position(|n| n == "stinger");
-        seq(&mut state, SeqAction::Moment(k.unwrap()));
+        let k = names(&state).position(|n| n == "stinger-x32");
+        seq(&mut state, SeqAction::Jingle(k.unwrap()));
         state
     }
 
     fn name(state: &State, t: usize) -> Option<String> {
-        moment(state).unwrap().tracks()[t].name().map(str::to_owned)
+        jingle(state).unwrap().tracks()[t].name().map(str::to_owned)
     }
 
     /// A name written lands on the track it was begun on: another track
@@ -560,18 +557,18 @@ mod tests {
     /// delete takes it away; a press on it only chooses it.
     #[test]
     fn the_keys_move_and_delete_the_note_there() {
-        use crate::moment::cursor::{Focus, On, Press};
-        use crate::moment::edit::{Reach, Row};
+        use crate::jingle::cursor::{Focus, On, Press};
+        use crate::jingle::edit::{Reach, Row};
         let mut state = stinger();
-        let pluck = (moment(&state).unwrap().tracks().iter())
+        let pluck = (jingle(&state).unwrap().tracks().iter())
             .find_map(|t| t.grid())
             .unwrap()
             .instrument
             .clone();
         seq(&mut state, SeqAction::Edit(Edit::Add { instrument: pluck }));
-        let t = moment(&state).unwrap().tracks().len() - 1;
+        let t = jingle(&state).unwrap().tracks().len() - 1;
         let row = Row::Degree(1);
-        let res = crate::moment::cursor::Span::of(moment(&state).unwrap()).res;
+        let res = crate::jingle::cursor::Span::of(jingle(&state).unwrap()).res;
         for step in [0, res] {
             let toggle = TrackOp::Toggle {
                 step,
@@ -582,7 +579,7 @@ mod tests {
             seq(&mut state, SeqAction::Edit(Edit::track(t, toggle)));
         }
         let steps = |s: &State| -> Vec<i32> {
-            let n = moment(s).unwrap().tracks()[t].grid().unwrap();
+            let n = jingle(s).unwrap().tracks()[t].grid().unwrap();
             n.notes.iter().map(|n| n.step).collect()
         };
         assert_eq!(steps(&state), [0, res]);
@@ -628,11 +625,11 @@ mod tests {
     fn the_chosen_track_follows_the_tracks_taken_away() {
         let mut state = stinger();
         seq(&mut state, SeqAction::Track(Some(5)));
-        let arpeggio = moment(&state).unwrap().tracks()[5].clone();
+        let arpeggio = jingle(&state).unwrap().tracks()[5].clone();
         seq(&mut state, SeqAction::Edit(Edit::track(1, TrackOp::Remove)));
         assert_eq!(state.themes_tab.seq.track, Some(4));
         assert_eq!(state.themes_tab.seq.cursor.track, 4);
-        assert_eq!(moment(&state).unwrap().tracks()[4], arpeggio);
+        assert_eq!(jingle(&state).unwrap().tracks()[4], arpeggio);
         seq(&mut state, SeqAction::Edit(Edit::track(4, TrackOp::Remove)));
         assert_eq!(state.themes_tab.seq.track, None);
     }
@@ -642,16 +639,13 @@ mod tests {
     #[test]
     fn a_setting_s_slider_drags_its_value() {
         let mut state = moments_tab();
-        let k = state
-            .moments
-            .names(state.theme())
-            .position(|n| n == "payout");
-        seq(&mut state, SeqAction::Moment(k.unwrap()));
+        let k = names(&state).position(|n| n == "payout");
+        seq(&mut state, SeqAction::Jingle(k.unwrap()));
         // The coins' shower: its fourth setting the coins' velocity.
         seq(&mut state, SeqAction::Track(Some(2)));
         seq(&mut state, SeqAction::Knob { k: 2, share: 0.333 });
         assert_eq!(state.themes_tab.seq.dragging, Some(2));
-        let shown = |s: &State| knobs(&moment(s).unwrap().tracks()[2])[2].value;
+        let shown = |s: &State| knobs(&jingle(s).unwrap().tracks()[2])[2].value;
         assert!((shown(&state) - 0.33).abs() < 1e-9, "{}", shown(&state));
         seq(&mut state, SeqAction::Knob { k: 2, share: 1.0 });
         seq(&mut state, SeqAction::KnobEnd);

@@ -1,9 +1,10 @@
 //! The themes as data (`docs/themes.md`): a theme is a folder of files,
 //! its `theme.toml` ([`MANIFEST`]: its name and the theme it is based
-//! on), the sounds it plays the game's roles on (`sounds.toml`:
-//! [`roles`]) and its moments ([`moments`]) side by side, more of it in
-//! later stages. The sounds themselves are the sound library's
-//! ([`crate::sounds`]), which knows nothing of themes.
+//! on), the jingle each of the game's events plays (`events.toml`:
+//! [`events`]) and the instruments it plays in others' places
+//! (`swaps.toml`: [`swaps`]), more of it in later stages. The instruments
+//! and the jingles themselves are their libraries' ([`crate::instruments`],
+//! [`crate::jingle`]), which know nothing of themes.
 //!
 //! The files come in layers, read one file at a time:
 //!
@@ -22,14 +23,15 @@
 //! ([`Themes::files`]), where the user's copy of one is kept
 //! ([`user_file`]). The themes' `theme.toml`s are read once, when it is
 //! made; the user's other files are read wherever the data folder is now
-//! (it may be moving: [`crate::store::mover`]). The sounds the themes play
-//! are read apart ([`crate::sounds::Sounds`]), and passed with the themes
-//! where both are needed ([`roles`]).
+//! (it may be moving: [`crate::store::mover`]). The libraries the themes
+//! name are read apart ([`crate::library`]), and passed with the themes
+//! where both are needed ([`catalog`]).
 
 pub mod catalog;
+pub mod events;
 pub mod migrate;
-pub mod moments;
-pub mod roles;
+pub mod swaps;
+pub mod table;
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
@@ -48,8 +50,8 @@ mod built_in {
 pub const MANIFEST: &str = "theme.toml";
 
 /// The built-in theme every other built-in theme is based on: the game as
-/// made ([`crate::theme::Theme::PLAIN`]), every role played on the sound
-/// named like it. Classic is Plain under its own name: it maps no role.
+/// made ([`crate::theme::Theme::PLAIN`]), no instrument swapped. Classic is
+/// Plain under its own name: it swaps none.
 pub const PLAIN: &str = "plain";
 
 /// Where a layer's file is.
@@ -334,7 +336,7 @@ mod tests {
         );
         let themes = Themes::over(&user);
         assert_eq!(themes.chain("mine"), ["mine", "fall", "plain"]);
-        let nib = "moments/zap.toml";
+        let nib = events::FILE;
         let first = |t: &Themes, theme: &str| t.layers(theme, nib).first().cloned();
         let fall = first(&Themes::built_in(), "fall").unwrap();
         assert_eq!(first(&themes, "mine"), Some(fall.clone()));

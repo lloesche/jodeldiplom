@@ -246,6 +246,38 @@ pub(super) fn times(multiplier: u32) -> Option<Word> {
     })
 }
 
+/// Every word the announcer says, by what a jingle's call track names it
+/// (`says = "diva"`): each tier's name, and "times" each rung's
+/// multiplier.
+pub const WORDS: [(&str, Word); 10] = [
+    ("good", &GOOD),
+    ("great", &GREAT),
+    ("awesome", &AWESOME),
+    ("amazing", &AMAZING),
+    ("diva", &DIVA),
+    ("times 2", &TIMES_TWO),
+    ("times 4", &TIMES_FOUR),
+    ("times 8", &TIMES_EIGHT),
+    ("times 16", &TIMES_SIXTEEN),
+    ("times 32", &TIMES_THIRTY_TWO),
+];
+
+/// The names of the announcer's words, in [`WORDS`]' order.
+pub const SAID: [&str; WORDS.len()] = {
+    let mut names = [""; WORDS.len()];
+    let mut k = 0;
+    while k < WORDS.len() {
+        names[k] = WORDS[k].0;
+        k += 1;
+    }
+    names
+};
+
+/// The word named `name` ([`WORDS`]), if the announcer says it.
+pub fn word(name: &str) -> Option<Word> {
+    WORDS.iter().find(|(n, _)| *n == name).map(|(_, w)| *w)
+}
+
 /// How long `word` sounds from its first vowel, frames, at `beat` frames a
 /// beat and `rate` frames a second: its eighths, and the release after.
 pub(super) fn span(word: Word, beat: f64, rate: f64) -> u64 {

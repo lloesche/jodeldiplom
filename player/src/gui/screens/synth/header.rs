@@ -15,7 +15,8 @@ use crate::core::Action;
 use crate::gui::look::{self, height, size, space, Tone};
 use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::sounds::{Kind, Origin};
+use crate::instruments::Kind;
+use crate::library::Origin;
 use crate::view::synth::{origin_said, PromptView, SynthView};
 
 /// The id of the prompt's answer.

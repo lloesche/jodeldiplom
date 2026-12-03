@@ -191,11 +191,9 @@ pub struct App {
     mic: MicSession,
     /// Keeps the beat grids fixed by hand, where they are kept.
     grids: Option<crate::store::grids::GridStore>,
-    /// Keeps the user's sounds and their themes' mappings to them, in the
-    /// data folder.
+    /// Keeps the user's instruments and jingles and their themes' tables
+    /// naming them, in the data folder.
     library: Option<crate::store::library::LibraryStore>,
-    /// Keeps the Themes tab's moments, in the user's themes.
-    moments: Option<crate::themes::moments::MomentStore>,
     /// Keeps the Shader tab's looks, in the data folder.
     looks: Option<crate::store::looks::LookStore>,
     /// When the last position event arrived, for [`App::heard`].
@@ -335,24 +333,23 @@ impl App {
 
         let grids = (options.songs.clone())
             .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
-        // The instruments the themes kept before there was a sound library,
-        // taken into it (once) before anything reads it. Not all taken, the
-        // library is not written this session (a plan left half done would
-        // replay over what was written since).
+        // The user's instruments, jingles and themes' tables kept in an
+        // older layout, taken into this one (once) before anything reads
+        // them. Not all taken, the libraries are not written this session (a
+        // plan left half done would replay over what was written since).
         let mut notes = options.notes.clone();
         let migrated = (options.data.as_ref()).is_none_or(crate::themes::migrate::run);
         if !migrated {
             notes.push(
-                "Your old instruments could not all be taken into the sound library: \
-                 nothing is kept in it this session (see the trace)"
+                "Your instruments and jingles could not all be taken into their new \
+                 places: nothing is kept in them this session (see the trace)"
                     .to_owned(),
             );
         }
         let library = (options.data.as_ref())
             .filter(|_| migrated)
             .map(|d| crate::store::library::LibraryStore::new(d, outbox.clone()));
-        let moments = (options.data.as_ref())
-            .map(|d| crate::themes::moments::MomentStore::new(d.themes(), outbox.clone()));
+
         let looks = (options.data.as_ref())
             .map(|d| crate::store::looks::LookStore::new(d.looks(), outbox.clone()));
         // The session: the browser where it was (when no folder was
@@ -446,7 +443,6 @@ impl App {
             lyrics,
             grids,
             library,
-            moments,
             looks,
             position_at: options.clock.now(),
             separator: options.separator,
@@ -484,15 +480,10 @@ impl App {
         // where the file is: [`crate::store::scores::load`]).
         if let Some(data) = &options.data {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
-            // The sounds and the themes' mappings, the user's kept over the
-            // built-in ones.
-            let themes = crate::themes::Themes::over(data.themes());
-            let sounds = crate::sounds::Sounds::over(data.sounds());
-            (app.state).take_library(crate::store::library::Reloaded::of(&themes, &sounds));
-            app.state.sounds_read_only = !migrated;
-            // Their moments, the user's kept over the built-in ones: what the
-            // game plays.
-            app.state.moments = crate::core::moment_book::MomentBooks::of(&themes, &sounds);
+            // The instruments, the jingles and the themes' tables, the
+            // user's kept over the built-in ones: what the game plays.
+            (app.state).take_library(crate::store::library::Reloaded::read(data));
+            app.state.library_read_only = !migrated;
             // The Shader tab's looks kept.
             app.state.shader.kept = crate::store::looks::load_all(&data.looks());
         }

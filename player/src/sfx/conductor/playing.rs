@@ -1,72 +1,125 @@
-//! A moment played by the conductor ([`Conductor::play`]): where it
-//! lands (the conductor's rule its file names), then its tracks in their
-//! order, those of the tier it is played at, each note on its frame (the
-//! hit or the event, the track's start in bars, ticks and seconds, the
-//! note's step or seconds, each counted in frames by itself), pitched in
-//! the song's key, sent to the synth ([`strike`]). A track starting before
-//! the hit (a lead-in) plays only where it starts at or after the event
-//! and the landing rule found room for it; one counted from the event
-//! only where the hit comes [`LEAD_MIN`] after it.
+//! A jingle played by the conductor ([`Conductor::play`]): where it lands
+//! (the conductor's rule its file names), then its tracks in their order
+//! (those a preview asks for: [`Filter`]), each note on its frame (the hit
+//! or the event, the track's start in bars, ticks and seconds, the note's
+//! step or seconds, each counted in frames by itself), pitched in the
+//! song's key (its degrees moved by the event's transpose where its track
+//! follows it), sent to the synth on the slots the stage found for its
+//! instrument ([`strike`]). A track starting before the hit (a lead-in)
+//! plays only where it starts at or after the event and the landing rule
+//! found room for it; one counted from the event only where the hit comes
+//! [`LEAD_MIN`] after it.
 //!
 //! Each note's variations (its seed on the synth, what it draws at
 //! random: a degree, a pan, a coin) come from a seed of its own, a hash of
-//! the event's count, the moment's name, its track's identity (its kind,
-//! name and instrument: [`crate::moment::Keys`]) and the note's place in
-//! the track ([`seed`]): a note sounds the same whatever else is played,
-//! and a track added or moved elsewhere changes no other's.
-//! Nothing here allocates: the book is read once, before, and held.
+//! the event's count, the jingle's key (its variations' name), its track's
+//! identity (its kind, name and instrument: [`crate::jingle::Keys`]) and
+//! the note's place in the track ([`seed`]): a note sounds the same
+//! whatever else is played, and a track added or moved elsewhere changes
+//! no other's. Nothing here allocates: the stage is made once, before, and
+//! held.
 
 use jodel_rhythm::grid::When as Grid;
 use jodel_synth::{Commands, Tag};
 
-use super::sounds::{self, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
-use super::{Atom, Called, Conductor};
-use crate::moment::{
-    hash, Anchor, Climb, Clink, Degree, Echo, Follows, From, Keyless, KeylessWord, Lands, Len,
-    Note, Notes, Says, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
+use super::sounds::{self, On, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
+use super::Conductor;
+use crate::jingle::{
+    hash, Anchor, Climb, Clink, Degree, Echo, From, Keyless, KeylessWord, Lands, Len, Note, Notes,
+    Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
 };
-use crate::tiers::{Landing, Tier};
+use crate::tiers::Landing;
+use jodel_synth::PatchId;
 
-/// What a moment is played for: the event's frame, its tier (none: under
-/// the first), its pan, how big it is (a word's size), the ladder's step
-/// (a word's), the moment's count (how far notes following it go up).
+/// What a jingle is played for: the event's frame, its pan, how big it is
+/// (a word's size), its transpose (scale steps the tracks that follow it
+/// go up: a word's step up the ladder, a count's tick).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cue {
     pub(crate) at: u64,
-    pub(crate) tier: Option<Tier>,
     pub(crate) pan: f32,
     pub(crate) size: f32,
-    pub(crate) ladder: i32,
-    pub(crate) count: i32,
+    pub(crate) transpose: i32,
 }
 
 impl Cue {
-    /// At `at`, at `tier`, nothing else.
-    pub(crate) fn at(at: u64, tier: Option<Tier>) -> Cue {
+    /// At `at`, nothing else.
+    pub(crate) fn at(at: u64) -> Cue {
         Cue {
             at,
-            tier,
             pan: 0.0,
             size: 0.0,
-            ladder: 0,
-            count: 0,
+            transpose: 0,
         }
     }
 }
 
-/// A moment played: where it landed and where it ends.
+/// Some of a jingle's tracks, by their places (the first 64).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackMask(pub u64);
+
+impl TrackMask {
+    /// Track `k` alone.
+    pub fn only(k: usize) -> TrackMask {
+        TrackMask(1u64.checked_shl(k as u32).unwrap_or(0))
+    }
+
+    /// Whether it has track `k`.
+    pub fn has(self, k: usize) -> bool {
+        k < 64 && self.0 & (1 << k) != 0
+    }
+}
+
+/// What of a jingle a preview plays: some of its tracks (none: all), and
+/// what starts at or after a tick from its hit (`from`: a note on the grid
+/// by its track's start and its step, any other track by its start; the
+/// jingles played inside it each from the same tick of its own). The game
+/// plays all of it ([`Filter::ALL`], lead-ins before the hit too).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Filter {
+    /// The tracks played (none: all).
+    pub tracks: Option<TrackMask>,
+    /// The tick from the hit before which nothing plays.
+    pub from: i32,
+}
+
+impl Default for Filter {
+    fn default() -> Filter {
+        Filter::ALL
+    }
+}
+
+impl Filter {
+    /// All of it: every track, from the earliest lead-in.
+    pub const ALL: Filter = Filter {
+        tracks: None,
+        from: i32::MIN,
+    };
+
+    /// Whether track `k` plays.
+    fn plays(self, k: usize) -> bool {
+        self.tracks.is_none_or(|m| m.has(k))
+    }
+
+    /// Whether what starts `tick` ticks from the hit plays.
+    fn from(self, tick: i32) -> bool {
+        tick >= self.from
+    }
+}
+
+/// A jingle played: where it landed and where it ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Played {
     pub(crate) hit: u64,
     pub(crate) end: u64,
 }
 
-/// Where a note is in what is played: the event's count, the moment's
-/// key (its name's), its track's (its identity's).
+/// Where a note is in what is played: the event's count, the jingle's
+/// key (its variations' name's), its track's (its identity's).
 #[derive(Clone, Copy, Debug)]
 struct Whose {
     event: u32,
-    moment: u64,
+    jingle: u64,
     track: u64,
 }
 
@@ -74,7 +127,7 @@ struct Whose {
 /// stay there).
 fn seed(w: Whose, note: usize) -> u32 {
     let mut x = u64::from(w.event).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ w.moment.rotate_left(17)
+        ^ w.jingle.rotate_left(17)
         ^ w.track.rotate_left(41)
         ^ (note as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
     // SplitMix64's finish.
@@ -85,12 +138,12 @@ fn seed(w: Whose, note: usize) -> u32 {
     (x as u32) | 1
 }
 
-/// The seed of the announcer called out alone (not in a moment), its
-/// event's count `event`: a domain of its own, no moment's name.
+/// The seed of the announcer called out alone (not in a jingle), its
+/// event's count `event`: a domain of its own, no jingle's name.
 pub(crate) fn announcer_seed(event: u32) -> u32 {
     let w = Whose {
         event,
-        moment: hash(&["the announcer, called alone"]),
+        jingle: hash(&["the announcer, called alone"]),
         track: 0,
     };
     seed(w, 0)
@@ -173,18 +226,22 @@ fn index(s: &mut Score, d: Degree) -> i32 {
     }
 }
 
-/// A note struck on each of `atoms` (an instrument's layers): at `at` on
+/// The slots each instrument of a track strikes, by its place among the
+/// track's.
+type SlotsOf<'s> = dyn Fn(usize) -> &'s [PatchId] + 's;
+
+/// A note struck on each of `slots` (an instrument's layers): at `at` on
 /// `pitch`, at `vel` and `pan`, held `len` (none: as its patch holds it),
 /// with `tag` on `line`, and its echo after it.
 fn strike(
     s: &mut Score,
-    (at, atoms): (u64, &[Atom]),
+    (at, slots): (u64, &[PatchId]),
     (pitch, vel, pan): (f32, f32, f32),
     (len, tag, line): (Option<u64>, Tag, u8),
     echo: Option<Echo>,
 ) {
-    for &atom in atoms {
-        let mut note = sounds::Note::new(at, atom, pitch)
+    for &slot in slots {
+        let mut note = sounds::Note::on(at, On::Slot(slot), pitch)
             .vel(vel)
             .pan(pan)
             .tag(tag)
@@ -194,7 +251,11 @@ fn strike(
         }
         s.play(note);
         if let Some(e) = echo {
-            let echo = sounds::Note::new(at + s.secs(e.secs), atom, pitch + e.semitones as f32);
+            let echo = sounds::Note::on(
+                at + s.secs(e.secs),
+                On::Slot(slot),
+                pitch + e.semitones as f32,
+            );
             s.play(echo.vel(e.vel as f32 * vel).pan(pan).tag(tag));
         }
     }
@@ -205,24 +266,18 @@ fn tag(t: Option<TagName>) -> Tag {
 }
 
 /// `n` (the `k`-th of `t`) on its frame from the track's start `from`,
-/// struck where it plays at the cue's tier; its frame, if it was (a note
-/// whose velocity comes to 0 is not).
+/// struck on `slots`; its frame, if it was (a note whose velocity comes to
+/// 0 is not).
 fn note(
     s: &mut Score,
-    (t, w): (&Notes, Whose),
+    (t, w, slots): (&Notes, Whose, &[PatchId]),
     (k, n): (usize, &Note),
     cue: &Cue,
     (from, bar): (u64, u32),
 ) -> Option<u64> {
-    if n.tiers.is_some_and(|c| !c.has(cue.tier)) {
-        return None;
-    }
+    let k = n.taken_at(k);
     *s.seed = seed(w, k);
-    let base = match t.follows {
-        Follows::None => 0,
-        Follows::Ladder => cue.ladder,
-        Follows::Count => cue.count,
-    };
+    let base = if t.transposes { cue.transpose } else { 0 };
     let index = n.degree.map(|d| index(s, d) + base);
     let pan = if t.spread > 0.0 {
         s.scatter(t.spread as f32)
@@ -230,13 +285,13 @@ fn note(
         n.pan as f32
     } + cue.pan;
     let big = cue.size.clamp(0.0, 1.0);
-    let level = t.level as f32 * t.tier_level.map_or(1.0, |l| l.at(cue.tier)) as f32;
+    let level = t.level as f32;
     let vel = level
         * n.vel as f32
         * match (s.key, t.bright, t.size_level) {
-            // The ladder with no key: as bright as its step is high.
+            // The transpose with no key: as bright as it is high.
             (None, Some([a, b, c]), _) => {
-                (a as f32 + b as f32 * cue.ladder as f32) * (1.0 + c as f32 * big)
+                (a as f32 + b as f32 * cue.transpose as f32) * (1.0 + c as f32 * big)
             }
             (_, _, Some([none, full])) => none as f32 + (full - none) as f32 * big,
             _ => 1.0,
@@ -258,10 +313,9 @@ fn note(
         (None, Some(h)) => Some(s.secs(h)),
         (None, None) => None,
     };
-    let atoms = &t.instrument.atoms;
     strike(
         s,
-        (at, atoms),
+        (at, slots),
         (pitch, vel, pan),
         (len, tag(t.tag), n.line),
         t.echo,
@@ -269,8 +323,14 @@ fn note(
     Some(at)
 }
 
-/// Coins pouring from `from`, bars of `bar` beats.
-fn shower(s: &mut Score, (sh, w): (&Shower, Whose), cue: &Cue, (from, bar): (u64, u32)) {
+/// Coins pouring from `from`, bars of `bar` beats, each on its
+/// instrument's slots (`slots`, the track's instruments' in their order).
+fn shower(
+    s: &mut Score,
+    (sh, w, slots): (&Shower, Whose, &SlotsOf<'_>),
+    cue: &Cue,
+    (from, bar): (u64, u32),
+) {
     let beats = if sh.bars > 0 { sh.bars * bar } else { sh.beats };
     let n = sh.per_beat * beats;
     let (thin, jitter) = (sh.thin as f32, sh.jitter as f32);
@@ -282,16 +342,16 @@ fn shower(s: &mut Score, (sh, w): (&Shower, Whose), cue: &Cue, (from, bar): (u64
         let pan = s.scatter(sh.spread as f32) + cue.pan;
         let v = sh.vel as f32 * thinned * ((1.0 - jitter) + jitter * s.unit());
         let degree = sh.degrees[k % sh.degrees.len()];
-        let atoms = &sh.instruments[k % sh.instruments.len()].atoms;
+        let slots = slots(k % sh.instruments.len());
         let place = (sh.scale, sh.register);
         if let Some(pitch) = pitched(s, place, degree - 1, (&sh.keyless, k)) {
-            strike(s, (t, atoms), (pitch, v, pan), (None, tag(sh.tag), 0), None);
+            strike(s, (t, slots), (pitch, v, pan), (None, tag(sh.tag), 0), None);
         }
     }
 }
 
-/// The payout's climb from `from`, bars of `bar` beats.
-fn climb(s: &mut Score, (c, w): (&Climb, Whose), from: u64, bar: u32) {
+/// The payout's climb from `from`, bars of `bar` beats, on `slots`.
+fn climb(s: &mut Score, (c, w, slots): (&Climb, Whose, &[PatchId]), from: u64, bar: u32) {
     let eighths = 2 * bar.saturating_sub(2).max(1);
     let times = (0..eighths)
         .map(|i| 0.5 * f64::from(i))
@@ -304,14 +364,14 @@ fn climb(s: &mut Score, (c, w): (&Climb, Whose), from: u64, bar: u32) {
         };
         let vel = c.vel as f32 + c.vel_step as f32 * i as f32;
         let pan = c.pan as f32 + c.pan_step as f32 * i as f32;
-        let at = (from + s.beats(beats), &c.instrument.atoms[..]);
+        let at = (from + s.beats(beats), slots);
         strike(s, at, (note, vel, pan), (None, tag(c.tag), 0), None);
     }
 }
 
-/// Glitter trailing a word: on the grid's next sixteenths from `first`,
-/// each grain by chance.
-fn trail(s: &mut Score, (t, w): (&Trail, Whose), first: u64) {
+/// Glitter trailing the event: on the grid's next sixteenths from
+/// `first`, each grain by chance, on `slots`.
+fn trail(s: &mut Score, (t, w, slots): (&Trail, Whose, &[PatchId]), first: u64) {
     let [low, high] = t.degree;
     for i in 0..t.count {
         *s.seed = seed(w, i as usize);
@@ -322,7 +382,7 @@ fn trail(s: &mut Score, (t, w): (&Trail, Whose), first: u64) {
             let place = (t.scale, t.register);
             if let Some(note) = pitched(s, place, d, (&t.keyless, i as usize)) {
                 let vel = t.vel as f32;
-                let at = (at, &t.instrument.atoms[..]);
+                let at = (at, slots);
                 strike(s, at, (note, vel, pan), (None, tag(t.tag), 0), None);
             }
         }
@@ -347,7 +407,15 @@ fn keyed(t: &Track, key: bool) -> bool {
     }
 }
 
-/// Where a moment lands by its rule: its hit, whether there is room for
+/// Where a track starts, ticks from the hit, as an editor draws it (its
+/// bars of four beats and ticks; seconds and the anchor left out): what a
+/// preview's tick ([`Filter::from`]) is counted on.
+fn tick(t: &Track) -> i32 {
+    let (_, (bars, at, _)) = offset(t);
+    bars * crate::jingle::edit::BAR + at
+}
+
+/// Where a jingle lands by its rule: its hit, whether there is room for
 /// its lead-ins, and the bar it counts (beats).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Landed {
@@ -357,7 +425,7 @@ pub(crate) struct Landed {
 }
 
 impl Conductor {
-    /// Where a moment for `at` lands by `lands`.
+    /// Where a jingle for `at` lands by `lands`.
     pub(crate) fn landing(&self, at: u64, lands: Lands) -> Landed {
         let bar = self.clock.bar();
         let landed = |hit| Landed {
@@ -384,23 +452,28 @@ impl Conductor {
         }
     }
 
-    /// The moment at `place` in the theme's book played for `cue`: where
-    /// it landed and where it ends.
-    pub(crate) fn play(&mut self, out: &mut dyn Commands, place: usize, cue: Cue) -> Played {
-        let landed = self.landing(cue.at, self.book.at(place).lands);
-        self.play_landed(out, place, cue, landed)
+    /// The jingle at `place` in the stage played for `cue`, what `filter`
+    /// lets through: where it landed and where it ends.
+    pub(crate) fn play(
+        &mut self,
+        out: &mut dyn Commands,
+        (place, filter): (usize, Filter),
+        cue: Cue,
+    ) -> Played {
+        let landed = self.landing(cue.at, self.stage.jingles().at(place).lands);
+        self.play_landed(out, (place, filter), cue, landed)
     }
 
     /// The same, landed already (where its rule lands it).
     pub(crate) fn play_landed(
         &mut self,
         out: &mut dyn Commands,
-        place: usize,
+        (place, filter): (usize, Filter),
         cue: Cue,
         Landed { hit, room, bar }: Landed,
     ) -> Played {
-        let book = std::sync::Arc::clone(&self.book);
-        let m = book.at(place);
+        let stage = std::sync::Arc::clone(&self.stage);
+        let m = stage.jingles().at(place);
         let beats = |c: &Conductor, t: i32| (ticks(t) * c.clock.beat_len()).round().max(0.0) as u64;
         let mut last = hit + beats(self, m.length);
         let mut subs: Option<u64> = None;
@@ -410,16 +483,22 @@ impl Conductor {
         };
         let lead_min = (LEAD_MIN * f64::from(self.rate)).round() as u64;
         debug_assert_eq!(m.tracks().len(), m.keys().tracks.len(), "a key a track");
-        let moment = m.key();
-        for (track, &key) in m.tracks().iter().zip(&m.keys().tracks) {
-            if !track.tiers().has(cue.tier) || !keyed(track, self.key.is_some()) {
+        let jingle = m.key();
+        for (k, (track, &key)) in m.tracks().iter().zip(&m.keys().tracks).enumerate() {
+            if !filter.plays(k) || !keyed(track, self.key.is_some()) {
+                continue;
+            }
+            let starts = tick(track);
+            let grid = matches!(track, Track::Notes(n) if n.time == Time::Grid);
+            if !grid && !filter.from(starts) {
                 continue;
             }
             let w = Whose {
                 event: self.events,
-                moment,
+                jingle,
                 track: key,
             };
+            let slots = |i: usize| stage.strikes(place, k, i);
             // Where it starts: from the hit, or (leading in) the event
             // where the hit is far enough; a lead-in only where there is
             // room.
@@ -436,36 +515,40 @@ impl Conductor {
             match track {
                 Track::Notes(t) => {
                     let mut s = self.score(out);
-                    for kn in t.notes.iter().enumerate() {
-                        let struck = note(&mut s, (t, w), kn, &cue, (from, bar));
+                    let notes = (t.notes.iter().enumerate())
+                        .filter(|(_, n)| !grid || filter.from(starts + n.step));
+                    for kn in notes {
+                        let struck = note(&mut s, (t, w, slots(0)), kn, &cue, (from, bar));
                         if let Some(at) = struck.filter(|_| t.lasts) {
                             last = last.max(at);
                         }
                     }
                 }
-                Track::Clink(c) => self.clink(out, (c, w), &cue),
+                Track::Clink(c) => self.clink(out, (c, w, &slots), &cue),
                 Track::Trail(t) => {
                     let first = self.clock.next_step(cue.at + 1, 4);
-                    trail(&mut self.score(out), (t, w), first);
+                    trail(&mut self.score(out), (t, w, slots(0)), first);
                 }
-                Track::Shower(sh) => shower(&mut self.score(out), (sh, w), &cue, (from, bar)),
-                Track::Climb(c) => climb(&mut self.score(out), (c, w), from, bar),
+                Track::Shower(sh) => {
+                    shower(&mut self.score(out), (sh, w, &slots), &cue, (from, bar));
+                }
+                Track::Climb(c) => climb(&mut self.score(out), (c, w, slots(0)), from, bar),
                 Track::Call(c) => {
-                    if let Some(tier) = cue.tier {
-                        let called = match c.says {
-                            Says::Name => Called::Name(tier),
-                            Says::Times => Called::Times(tier),
-                        };
+                    if let Some(word) = super::call::word(&c.says) {
                         self.seed = seed(w, 0);
-                        self.call_out(out, cue.at, hit, called);
+                        self.call_out(out, cue.at, hit, word);
                     }
                 }
-                Track::Moment(sub) => {
+                Track::Jingle(sub) => {
                     let at = match sub.from {
                         From::Now => cue.at,
                         From::End => end(self, last, subs),
                     };
-                    let played = self.play(out, sub.index, Cue { at, ..cue });
+                    let inside = Filter {
+                        tracks: None,
+                        ..filter
+                    };
+                    let played = self.play(out, (sub.index, inside), Cue { at, ..cue });
                     if sub.from == From::Now {
                         subs = Some(subs.map_or(played.end, |s| s.max(played.end)));
                     }
@@ -478,9 +561,15 @@ impl Conductor {
         }
     }
 
-    /// A clink on the word at `cue`, the next coin in turn: softer when it
-    /// comes thick, none while a stinger rings.
-    fn clink(&mut self, out: &mut dyn Commands, (c, w): (&Clink, Whose), cue: &Cue) {
+    /// A clink on the event at `cue`, the next coin in turn (on its
+    /// instrument's slots: `slots`, the track's instruments' in their
+    /// order): softer when it comes thick, none while a stinger rings.
+    fn clink(
+        &mut self,
+        out: &mut dyn Commands,
+        (c, w, slots): (&Clink, Whose, &SlotsOf<'_>),
+        cue: &Cue,
+    ) {
         if cue.at < self.quiet_until {
             return;
         }
@@ -493,7 +582,7 @@ impl Conductor {
         *s.seed = seed(w, 0);
         let degree = c.degrees[k % c.degrees.len()];
         if let Some(pitch) = pitched(&s, (c.scale, c.register), degree - 1, (&c.keyless, k)) {
-            let at = (cue.at, &c.instruments[k % c.instruments.len()].atoms[..]);
+            let at = (cue.at, slots(k % c.instruments.len()));
             strike(
                 &mut s,
                 at,
@@ -504,5 +593,86 @@ impl Conductor {
         }
         self.clinks += 1;
         self.last_clink = Some(cue.at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sfx::conductor::events::EventId;
+    use crate::sfx::conductor::{Clock, Command};
+
+    /// The notes of the jingle at `place` played (as a preview) through
+    /// `filter`, in A minor at 120: each note's slot and frame.
+    fn heard(place: usize, filter: Filter) -> Vec<(PatchId, u64)> {
+        let mut c = Conductor::planner(48_000, &crate::theme::CLASSIC);
+        c.set_key(Some(&jodel_rhythm::key::Key::on(9, true)), 0);
+        c.time_by(Clock::steady(48_000, 120.0, 0));
+        let mut out: Vec<Command> = Vec::new();
+        c.play_jingle(&mut out, 0, place, filter);
+        (out.into_iter())
+            .filter_map(|c| match c {
+                Command::At {
+                    frame,
+                    cue: jodel_synth::Cue::Note { patch, .. },
+                    ..
+                } => Some((patch, frame)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A preview plays the tracks it asks for alone, and nothing that
+    /// starts before its tick: the stinger's octave track alone plays its
+    /// two instruments' notes not, the pluck's arpeggio from its third
+    /// note on (the jingles inside one from their own same tick).
+    #[test]
+    fn a_preview_plays_its_tracks_from_its_tick() {
+        let (stage, slots) = super::super::stage::Stage::built_in(&crate::theme::CLASSIC);
+        let place = stage
+            .jingle(EventId::best(crate::tiers::Tier::TOP))
+            .unwrap();
+        let stinger = stage.jingles().at(place);
+        let all = heard(place, Filter::ALL);
+        let pluck = slots.slot("Pluck").unwrap();
+        let chime = slots.slot("Chime").unwrap();
+        // The arpeggio: the last track of plucks, its notes in sixteenths.
+        let arpeggio = (stinger.tracks().iter())
+            .rposition(|t| matches!(t, Track::Notes(n) if n.instrument == "Pluck" && n.lasts))
+            .unwrap();
+        let alone = heard(
+            place,
+            Filter {
+                tracks: Some(TrackMask::only(arpeggio)),
+                ..Filter::ALL
+            },
+        );
+        assert!(!alone.is_empty() && alone.len() < all.len());
+        assert!(alone.iter().all(|&(p, _)| p == pluck), "{alone:?}");
+        let Track::Notes(notes) = &stinger.tracks()[arpeggio] else {
+            unreachable!()
+        };
+        assert_eq!(alone.len(), notes.notes.len());
+        let later = heard(
+            place,
+            Filter {
+                tracks: Some(TrackMask::only(arpeggio)),
+                from: notes.notes[2].step,
+            },
+        );
+        assert_eq!(later.len(), notes.notes.len() - 2);
+        assert_eq!(later, alone[2..]);
+        // Every track from a tick past the pickups: none of the event's
+        // lead-ins, the register's bells and its chime still.
+        let on = heard(
+            place,
+            Filter {
+                tracks: None,
+                from: 1,
+            },
+        );
+        assert!(on.len() < all.len() && on.iter().any(|&(p, _)| p == chime));
+        assert!(TrackMask::only(3).has(3) && !TrackMask::only(3).has(2));
+        assert!(!TrackMask::only(70).has(70));
     }
 }

@@ -1,7 +1,7 @@
 //! The Synth tab's actions on the sound library: what its header does to
 //! the sound selected, each written by the library's writer
 //! ([`crate::store::library::LibraryStore`], in the order asked) and the
-//! tab's list read again once it is ([`crate::sounds::Shelf`]).
+//! tab's list read again once it is ([`crate::instruments::Shelf`]).
 //!
 //! - **Save** keeps the sound's edits: an edit of a built-in sound becomes
 //!   the user's file over it, the user's own sound is written again (a
@@ -25,7 +25,7 @@
 //! asked first ([`Prompt`]), checked as it is written exactly as the
 //! library checks it ([`problem`]: why it cannot be one is shown); a
 //! removal (Delete, As built) is asked to be confirmed. While the library
-//! is not written this session ([`State::sounds_read_only`]) every action
+//! is not written this session ([`State::library_read_only`]) every action
 //! that writes is refused up front, with a notice.
 
 use jodel_synth::engines::AnyParams;
@@ -33,8 +33,9 @@ use jodel_synth::Patch;
 
 use super::{layer, select, selected, Op};
 use crate::core::{Effect, State};
-use crate::sounds::{Entry, Kind, Origin, Sound};
-use crate::store::library::{Answered, LibraryJob};
+use crate::instruments::{Entry, Instrument, Kind};
+use crate::library::Origin;
+use crate::store::library::{Answered, ItemJob, LibraryJob};
 
 /// A header's action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,7 +299,7 @@ pub fn check(state: &State, entry: Option<&Entry>, ask: Ask) -> Result<Option<St
             }
         }
     };
-    if ask.writes() && state.sounds_read_only {
+    if ask.writes() && state.library_read_only {
         return Err(Refusal::ReadOnly);
     }
     Ok(ask.prompts().then_some(text))
@@ -351,15 +352,15 @@ pub fn problem(state: &State, prompt: &Prompt) -> Option<String> {
 /// The notice for `ask` refused as the library is not written.
 fn read_only(state: &mut State, ask: Ask) {
     state.error(format!(
-        "{}: your old instruments are not all in the sound library yet, \
-         so it is not written this session",
+        "{}: your instruments are not all in their new place yet, \
+         so the library is not written this session",
         ask.title().trim_end_matches('…')
     ));
 }
 
 /// `job` asked of the library's writer.
-fn send(job: LibraryJob, fx: &mut Vec<Effect>) {
-    fx.push(Effect::Library(job));
+fn send(job: ItemJob<Instrument>, fx: &mut Vec<Effect>) {
+    fx.push(Effect::Library(Box::new(LibraryJob::Instrument(job))));
 }
 
 /// The sound `name` selected, shown once the writer says it is written
@@ -427,7 +428,7 @@ pub(super) fn confirm(state: &mut State, fx: &mut Vec<Effect>) {
         (Ask::New, _) => new(state, &p.text, fx),
         (Ask::SaveAs, Some(e)) => save_as(state, &e, &p.text, fx),
         (Ask::Rename, Some(_)) => {
-            let job = LibraryJob::Rename {
+            let job = ItemJob::Rename {
                 from: p.sound.clone(),
                 to: p.text.clone(),
             };
@@ -465,12 +466,12 @@ fn new(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
     let Some(params) = AnyParams::of_engine(engine) else {
         return;
     };
-    let sound = Sound::Patch(Patch::new(params));
+    let item = Instrument::Patch(Patch::new(params));
     let name = name.to_owned();
     send(
-        LibraryJob::SaveAs {
+        ItemJob::SaveAs {
             name: name.clone(),
-            sound,
+            item,
             copies: Vec::new(),
         },
         fx,
@@ -496,7 +497,7 @@ fn save_as(state: &mut State, entry: &Entry, name: &str, fx: &mut Vec<Effect>) {
             if state.patches.status(&layer).is_edited() {
                 took.push(layer);
             }
-            copied.push((copy.clone(), patch));
+            copied.push((copy.clone(), Instrument::Patch(patch)));
         }
         layers.push(copy);
     }
@@ -505,15 +506,15 @@ fn save_as(state: &mut State, entry: &Entry, name: &str, fx: &mut Vec<Effect>) {
             let Some((_, patch)) = copied.pop() else {
                 return;
             };
-            LibraryJob::SaveAs {
+            ItemJob::SaveAs {
                 name: name.to_owned(),
-                sound: Sound::Patch(patch),
+                item: patch,
                 copies: Vec::new(),
             }
         }
-        Kind::Layered => LibraryJob::SaveAs {
+        Kind::Layered => ItemJob::SaveAs {
             name: name.to_owned(),
-            sound: Sound::Layers(layers),
+            item: Instrument::Layers(layers),
             copies: copied,
         },
     };
@@ -528,8 +529,8 @@ fn edits(state: &mut State, entry: &Entry, keep: bool, fx: &mut Vec<Effect>) {
         if !keep {
             state.patches.undo(&name);
         } else if let Ok(patch) = state.patches.keep(&name) {
-            let sound = Sound::Patch(patch);
-            send(LibraryJob::Save { name, sound }, fx);
+            let item = Instrument::Patch(patch);
+            send(ItemJob::Save { name, item }, fx);
         }
     }
     let done = if keep { "saved" } else { "edits undone" };
@@ -546,7 +547,7 @@ fn delete(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
         })
         .cloned();
     send(
-        LibraryJob::Delete {
+        ItemJob::Delete {
             name: name.to_owned(),
         },
         fx,
@@ -562,7 +563,7 @@ fn delete(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
 fn as_built(state: &mut State, entry: &Entry, fx: &mut Vec<Effect>) {
     for name in set_back(state, entry) {
         state.patches.revert(&name);
-        send(LibraryJob::Revert { name }, fx);
+        send(ItemJob::Revert { name }, fx);
     }
     state.info(format!("{} as built", entry.name));
 }
@@ -578,8 +579,8 @@ pub(crate) fn answered(state: &mut State, answered: Option<&Answered>) -> bool {
         return false;
     };
     let target = match &a.job {
-        LibraryJob::SaveAs { name, .. } => name,
-        LibraryJob::Rename { to, .. } => to,
+        LibraryJob::Instrument(ItemJob::SaveAs { name, .. }) => name,
+        LibraryJob::Instrument(ItemJob::Rename { to, .. }) => to,
         _ => return false,
     };
     if let Some(k) = state.synth.drops.iter().position(|d| d.name == *target) {

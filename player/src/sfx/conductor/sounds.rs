@@ -1,15 +1,16 @@
 //! The notes the conductor sends the synth ([`Note`]) and what they are
-//! written with ([`Score`]: where they go, the theme's patches, the key,
-//! the tempo, the seed of their variations); what the game plays is its
-//! moments' ([`super::moment`]). Here too what stays the conductor's own:
+//! written with ([`Score`]: where they go, the stage's slots, the key, the
+//! tempo, the seed of their variations); what the game plays is its
+//! jingles' ([`crate::jingle`]). Here too what stays the conductor's own:
 //! how long the payout asks room for, and the held sounds let go (the
 //! riser a breath before the hit it leads into, the riser and the shimmer
 //! with the streak).
 
-use jodel_synth::{Command, Commands, Cue, NoteOn, Tag};
+use jodel_synth::{Command, Commands, Cue, NoteOn, PatchId, Tag};
 
 use super::key::Pentatonic;
-use super::palette::{self, Atom};
+use super::palette::Atom;
+use super::stage::Stage;
 use super::tags::{RISER, SHIMMER};
 
 /// How long the payout is, beats (bars of `bar` beats), and the beat its
@@ -39,13 +40,23 @@ enum Time {
     Secs(f64),
 }
 
-/// A note to send: when, its atom, pitch (MIDI), velocity, pan, shape
-/// (its own: a sung vowel), length (none: the patch's gate), tag, its
-/// glide's time (0: the patch's) and its mono patch's line.
+/// What a note is struck on: an atom (each slot the stage plays it on), or
+/// a slot of the synth's bank (a jingle's track's, found by the stage).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum On {
+    /// An atom, as the stage plays it.
+    Atom(Atom),
+    /// A slot.
+    Slot(PatchId),
+}
+
+/// A note to send: when, what it is struck on, pitch (MIDI), velocity,
+/// pan, shape (its own: a sung vowel), length (none: the patch's gate),
+/// tag, its glide's time (0: the patch's) and its mono patch's line.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Note {
     at: Time,
-    atom: Atom,
+    on: On,
     pitch: f32,
     velocity: f32,
     pan: f32,
@@ -60,9 +71,14 @@ impl Note {
     /// `atom` on `pitch` at frame `at`: full, in the middle, as the patch
     /// holds it, a sound of its own.
     pub(crate) fn new(at: u64, atom: Atom, pitch: f32) -> Note {
+        Note::on(at, On::Atom(atom), pitch)
+    }
+
+    /// The same, struck on `on`.
+    pub(crate) fn on(at: u64, on: On, pitch: f32) -> Note {
         Note {
             at: Time::Frame(at),
-            atom,
+            on,
             pitch,
             velocity: 1.0,
             pan: 0.0,
@@ -147,13 +163,13 @@ impl Origin {
 }
 
 /// What the sounds are written with: where the commands go (and the count
-/// of those not taken), the theme whose patches play (its place), the key
-/// (if known), frames a beat, frames a second, the
-/// variations' seed, and where the notes are from.
+/// of those not taken), the stage whose slots play, the key (if known),
+/// frames a beat, frames a second, the variations' seed, and where the
+/// notes are from.
 pub(crate) struct Score<'a> {
     pub(super) out: &'a mut dyn Commands,
     pub(super) dropped: &'a mut u64,
-    pub(super) theme: usize,
+    pub(super) stage: &'a Stage,
     pub(super) key: Option<Pentatonic>,
     pub(super) beat: f64,
     pub(super) rate: f64,
@@ -179,8 +195,22 @@ impl Score<'_> {
         }
     }
 
-    /// `n` sent, its seed the next, from the origin.
+    /// `n` sent, from the origin: on each slot it is struck on, each its
+    /// seed the next.
     pub(crate) fn play(&mut self, n: Note) {
+        match n.on {
+            On::Slot(patch) => self.play_on(n, patch),
+            On::Atom(atom) => {
+                let stage = self.stage;
+                for &patch in stage.atom(atom) {
+                    self.play_on(n, patch);
+                }
+            }
+        }
+    }
+
+    /// `n` sent on `patch`, its seed the next, from the origin.
+    fn play_on(&mut self, n: Note, patch: PatchId) {
         let seed = jodel_dsp::xorshift32(self.seed);
         let o = self.origin;
         let length = n.length.map(|l| match l {
@@ -191,7 +221,7 @@ impl Score<'_> {
             frame: o.at + self.frames(n.at),
             tag: n.tag,
             cue: Cue::Note {
-                patch: palette::id(self.theme, n.atom),
+                patch,
                 note: NoteOn {
                     note: n.pitch,
                     velocity: (n.velocity * o.gain).clamp(0.0, 1.0),
@@ -206,8 +236,7 @@ impl Score<'_> {
         });
     }
 
-    /// The held voices of `tag` let go at `at` (whatever their patch: the
-    /// theme's they were played in).
+    /// The held voices of `tag` let go at `at` (whatever their patch).
     pub(crate) fn release(&mut self, at: u64, tag: Tag) {
         self.send(Command::At {
             frame: at,

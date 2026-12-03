@@ -1,0 +1,17 @@
+# The shimmer pad held while the streak is at a high rung: the tonic
+# and the fifth high up, held two bars from the word that last held
+# it on (each word holds it on).
+# At the ×16 and ×32 rungs (Amazing and Diva).
+variations = "shimmer"
+lands = "now"
+
+[[track]]
+kind = "notes"
+name = "shimmer"
+instrument = "Pad"
+register = 84
+tag = "shimmer"
+notes = [
+  { degree = 1, vel = 0.8, pan = -0.3, len = { bars = 2 } },
+  { degree = 5, vel = 0.8, pan = 0.3, len = { bars = 2 }, line = 1 },
+]

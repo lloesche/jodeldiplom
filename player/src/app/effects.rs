@@ -85,33 +85,25 @@ impl App {
                 }
             }
             Effect::Library(job) => match &self.library {
-                Some(store) => store.send(job),
+                Some(store) => store.send(*job),
                 None => {
-                    let why = "Not kept: the sound library is not written this session";
+                    let why = "Not kept: the libraries are not written this session";
                     // The library as the state has it, answering the job
                     // with its failure (the one way a wait for it ends).
                     let s = &self.state;
                     let answer = Reloaded {
-                        sounds: s.patches.clone(),
-                        roles: s.roles.clone(),
+                        instruments: s.patches.clone(),
+                        jingles: s.jingles.clone(),
                         catalog: s.catalog.clone(),
                         answered: Some(Answered {
-                            job,
+                            job: *job,
                             done: Err(why.to_owned()),
                         }),
                     };
                     self.dispatch(Action::LibraryChanged(Box::new(answer)));
                 }
             },
-            Effect::KeepMoment {
-                theme,
-                name,
-                moment,
-            } => {
-                if let Some(store) = &self.moments {
-                    store.keep(theme, name, moment.map(|m| *m));
-                }
-            }
+
             Effect::KeepLook(look) => {
                 if let Some(store) = &self.looks {
                     store.keep(look);

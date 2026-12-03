@@ -1,0 +1,47 @@
+# A rung of the multiplier reached: a pickup into the hit, the hit on
+# the tonic, an arpeggio up the chord in sixteenths (longer the higher
+# the rung); higher up an octave under the hit with a bell, the bell's
+# tremolo and the register's ka-ching, held brass, glitter.
+# At the ×2 rung (Good).
+variations = "stinger"
+lands = "beat"
+length = 480
+tail = 480
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+anchor = "event"
+scale = "pentatonic"
+register = 48
+notes = [
+  { degree = 4, vel = 0.5, pan = -0.2 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+at = -120
+scale = "pentatonic"
+register = 48
+notes = [
+  { degree = 5, vel = 0.55, pan = -0.1 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+level = 0.68
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+level = 0.68
+lasts = true
+notes = [
+  { step = 240, degree = 3, vel = 0.8, pan = -0.23 },
+  { step = 480, degree = 5, vel = 0.8, pan = -0.12 },
+]

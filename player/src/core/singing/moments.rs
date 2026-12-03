@@ -5,9 +5,9 @@
 //! rescuing a word missed, the streak up a multiplier or lost, each
 //! phrase's tier decided; in the order they were decided, each at the
 //! time of the singing it happens
-//! ([`Moment::at`]: a bubble bursts a sweep after it is full, or as its
+//! ([`Happening::at`]: a bubble bursts a sweep after it is full, or as its
 //! word ends if that is later) and the frame
-//! that decided it ([`Moment::decided`]). Sought back, those decided from
+//! that decided it ([`Happening::decided`]). Sought back, those decided from
 //! there on are taken back (and decided again as the frames come again);
 //! the singing started over, all go. A reader follows the stream with a
 //! [`Cursor`] ([`super::Singing::moments_since`]), told when what it read
@@ -94,7 +94,7 @@ impl Burst {
 /// A moment: when it happens (the singing's time, seconds), the frame
 /// that decided it (the singing's time too), and what.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Moment {
+pub struct Happening {
     /// When it happens.
     pub at: f64,
     /// When it was decided.
@@ -117,7 +117,7 @@ pub struct Cursor {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Since<'a> {
     /// The new moments.
-    pub moments: &'a [Moment],
+    pub moments: &'a [Happening],
     /// Whether the stream went back since the last read.
     pub sought: bool,
 }
@@ -126,7 +126,7 @@ pub struct Since<'a> {
 /// bubbles ([`Index`]): the one place either is written.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Log {
-    moments: Vec<Moment>,
+    moments: Vec<Happening>,
     index: Index,
     /// The run (one more each time moments are taken back), and the last
     /// cuts: the run each began, and how many moments were kept then.
@@ -139,12 +139,12 @@ const CUTS: usize = 64;
 
 impl Log {
     pub(super) fn push(&mut self, at: f64, decided: f64, cue: Cue) {
-        let moment = Moment { at, decided, cue };
+        let moment = Happening { at, decided, cue };
         self.index.add(&moment);
         self.moments.push(moment);
     }
 
-    pub(super) fn all(&self) -> &[Moment] {
+    pub(super) fn all(&self) -> &[Happening] {
         &self.moments
     }
 

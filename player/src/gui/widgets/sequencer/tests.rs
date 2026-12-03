@@ -6,16 +6,13 @@ use super::roll::{self, Down, Drag, Grip, Held, Roll};
 use super::scale::Rows;
 use super::steps::{self, Hit, Lanes};
 use super::{note_hand, Action, Columns, Focus, On, Row, Span, View};
-use crate::moment::edit::{Edit, NoteOp, Reach, TrackOp};
-use crate::moment::{Degree, Moment, Notes, Scale};
-use crate::theme::CLASSIC;
-use crate::tiers::Tier;
+use crate::jingle::edit::{Edit, NoteOp, Reach, TrackOp};
+use crate::jingle::{Degree, Jingle, Notes, Scale};
 
-/// A moment of a melody (a chord on its first step, a held note, a range,
-/// two notes on one pitch at tiers apart), a drum, and a clink off the
-/// grid.
-fn moment() -> Moment {
-    Moment::read(
+/// A jingle of a melody (a chord on its first step, a held note, a range,
+/// two drawn on one row at once), a drum, and a clink off the grid.
+fn moment() -> Jingle {
+    Jingle::read(
         "test",
         "lands = \"now\"
 [[track]]
@@ -25,8 +22,8 @@ notes = [
   { degree = 1, len = 480 },
   { degree = 3, len = 480 },
   { step = 480, degree = [6, 9] },
-  { step = 960, degree = 5, tiers = [\"Good\"] },
-  { step = 960, degree = 5, tiers = [\"Great\"] },
+  { step = 960, degree = [5, 5] },
+  { step = 960, degree = [5, 5] },
   { step = 1440, degree = 15, len = 960 },
 ]
 [[track]]
@@ -45,10 +42,10 @@ within = 0.2
     .unwrap()
 }
 
-fn view(m: &Moment) -> View {
+fn view(m: &Jingle) -> View {
     View {
         key: Some(Key::on(9, true)),
-        ..View::new(&CLASSIC, m)
+        ..View::new(m)
     }
 }
 
@@ -60,7 +57,7 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
 
-fn notes(m: &Moment, t: usize) -> &Notes {
+fn notes(m: &Jingle, t: usize) -> &Notes {
     m.tracks()[t].grid().unwrap()
 }
 
@@ -90,8 +87,7 @@ fn columns_place_steps_across() {
 /// The overview: a note lies over its steps at its degree's height (a
 /// range over all of its), a drum's is a bead in its step's middle; a
 /// press on a step toggles notes at the track's pitch and puts the cursor
-/// there; on an LED toggles its tier (none's first); a row off the grid
-/// chooses its track.
+/// there; on the level sets it; a row off the grid chooses its track.
 #[test]
 fn the_overview_lays_notes_and_says_what_is_pressed() {
     let m = moment();
@@ -133,11 +129,7 @@ fn the_overview_lays_notes_and_says_what_is_pressed() {
         )),
     };
     assert_eq!(pressed, want);
-    assert_eq!(hit(lanes.bead(1, 0).center()), Some(Hit::Tier(1, None)));
-    assert_eq!(
-        hit(lanes.bead(1, 1).center()),
-        Some(Hit::Tier(1, Some(Tier::ALL[0])))
-    );
+
     assert!(matches!(
         hit(lanes.level(0).unwrap().center()),
         Some(Hit::Level(0, _))
@@ -181,7 +173,7 @@ fn a_track_s_rows_are_its_scale_s_in_the_key() {
 }
 
 /// The roll: rows from the bottom; notes on their rows (a range over all,
-/// two on one pitch at tiers apart each half its row); a press on a note's
+/// two drawn on one row at once each half of it); a press on a note's
 /// end drags it, on a note moves the cursor there (on the one under the
 /// cursor takes it away), on a cell adds one.
 #[test]
@@ -265,8 +257,8 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
 
 /// A track of one-shots (one on the first step, one a bar on) and a
 /// held one a sixty-fourth long: the grid in sixty-fourths.
-fn shots() -> Moment {
-    Moment::read(
+fn shots() -> Jingle {
+    Jingle::read(
         "test",
         "lands = \"now\"
 [[track]]
@@ -411,35 +403,34 @@ fn the_overview_chooses_notes_and_snaps_the_level() {
     else {
         panic!("a level");
     };
-    let k = crate::moment::knobs::knobs(&m.tracks()[0])[crate::moment::knobs::LEVEL];
+    let k = crate::jingle::knobs::knobs(&m.tracks()[0])[crate::jingle::knobs::LEVEL];
     assert_eq!(value, k.at(0.734_126_9));
     assert!(value != f64::from(0.734_126_9_f32));
     let digits = format!("{value}");
     assert!(digits.len() <= 5, "{digits}");
 }
 
-/// The pieces: a row and its beats a track, its LEDs, its notes, a chip's
-/// LEDs on a note in the roll; a note's hand stays while another goes.
+/// The pieces: a row and its beats a track, its level's LEDs, its notes;
+/// the roll's felt, beats, tonics and notes; a note's hand stays while
+/// another goes.
 #[test]
-fn the_pieces_are_the_moment_s() {
+fn the_pieces_are_the_jingle_s() {
     let mut m = moment();
     let v = view(&m);
     let lanes = Lanes::window(bounds(1000.0, steps::height(3, false)), &v);
     let all = steps::pieces(&lanes, &m, &v, Cursor::Unavailable);
     let beats = usize::from(v.span.steps() / v.span.per_beat());
-    let leds = Tier::COUNT + 1;
     let level = |p: &[crate::gui::widgets::Piece]| p.len();
-    // Two grid rows (felt, beats, LEDs, a level's run, notes) and a row
-    // off the grid (felt and LEDs).
-    assert!(level(&all) > 2 * (1 + beats + leds) + 8 + 1 + leds);
+    // Two grid rows (felt, beats, a level's run, notes) and a row off the
+    // grid (felt alone).
+    assert!(level(&all) > 2 * (1 + beats) + 8 + 1);
     let t = notes(&m, 0);
     let roll = Roll::window(bounds(900.0, 600.0), t, &v);
     let pieces = roll::pieces(&roll, t, 0, &v, Cursor::Unavailable);
     let tonics = 3;
-    let chips = 2;
     assert_eq!(
         pieces.len(),
-        1 + usize::from(v.span.steps() / v.span.per_beat()) + tonics + t.notes.len() + chips
+        1 + usize::from(v.span.steps() / v.span.per_beat()) + tonics + t.notes.len()
     );
     let before = note_hand(0, 1440, Row::Degree(15));
     m.apply(&Edit::note(0, 0, NoteOp::Delete)).unwrap();

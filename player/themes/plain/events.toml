@@ -1,0 +1,18 @@
+# The jingle each game event plays where it is not the one named like
+# it: event = jingle.
+riser-x32 = "riser-x16"
+shimmer-x32 = "shimmer-x16"
+lost-x4 = "lost-x2"
+gem-great = "gem-good"
+gem-amazing = "gem-awesome"
+points = "chime"
+points-good = "chime-good"
+points-great = "chime-great"
+points-awesome = "chime-awesome"
+points-amazing = "chime-amazing"
+points-diva = "chime-diva"
+best-x2 = "stinger-x2"
+best-x4 = "stinger-x4"
+best-x8 = "stinger-x8"
+best-x16 = "stinger-x16"
+best-x32 = "stinger-x32"

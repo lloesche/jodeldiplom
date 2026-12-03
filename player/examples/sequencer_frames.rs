@@ -1,12 +1,11 @@
-//! The moment sequencer's widgets drawn as the window draws them (iced's
-//! headless renderer on the GPU, the player's own fonts), over the game's
-//! own moments as built (Classic's) in A minor: the top rung's stinger's
-//! overview alone and with a note under the keys' cursor, its arpeggio's
-//! piano roll open under it (a note's chip on it), the register's bell
-//! tremolo's roll in thirty-seconds, the payout's (a lead-in, a climb and
-//! a shower off the grid) and the overview once more in the Halloween
-//! theme (its own tier colours on the LEDs). Saved as PNGs into `OUT_DIR`
-//! (`sequencer-<scene>-<W>x<H>.png`, written whole), at scale 2.
+//! The sequencer's widgets drawn as the window draws them (iced's
+//! headless renderer on the GPU, the player's own fonts), over the
+//! built-in jingles in A minor: the top rung's stinger's overview alone
+//! and with a note under the keys' cursor, its arpeggio's piano roll open
+//! under it, the register's bell tremolo's roll in thirty-seconds, the
+//! payout's (a lead-in, a climb and a shower off the grid) and the
+//! overview once more in the Halloween theme's look. Saved as PNGs into
+//! `OUT_DIR` (`sequencer-<scene>-<W>x<H>.png`, written whole), at scale 2.
 //!
 //! ```text
 //! cargo run -p jodeldiplom --example sequencer_frames -- OUT_DIR [--theme NAME]
@@ -24,7 +23,7 @@ use jodel_rhythm::key::Key;
 use jodeldiplom::gui::look::{self, size, space, Tone};
 use jodeldiplom::gui::widgets::{self, sequencer};
 use jodeldiplom::gui::window::Message;
-use jodeldiplom::moment::{self, Moment};
+use jodeldiplom::jingle::Jingle;
 use jodeldiplom::theme::{Theme, CLASSIC};
 use sequencer::{Focus, On, Row, View};
 
@@ -32,6 +31,10 @@ use headless::Headless;
 
 // The fonts build.rs found: `EMBEDDED_FONTS`.
 include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
+
+/// A scene: its name, the jingle drawn, how, its roll under it or not, its
+/// size and the theme it is drawn in.
+type Scene<'a> = (&'a str, &'a Rc<Jingle>, View, bool, Size, &'static Theme);
 
 /// A title over `content`, both on the felt ground.
 fn framed<'a>(title: String, content: Element<'a, Message>) -> Element<'a, Message> {
@@ -53,7 +56,7 @@ fn framed<'a>(title: String, content: Element<'a, Message>) -> Element<'a, Messa
 
 /// The overview of `moment` as `view` has it, the chosen track's roll
 /// under it where `roll`.
-fn scene<'a>(moment: &Rc<Moment>, view: View, roll: bool) -> Element<'a, Message> {
+fn scene<'a>(moment: &Rc<Jingle>, view: View, roll: bool) -> Element<'a, Message> {
     let steps = sequencer::steps(moment.clone(), view, |_| Message::Wake);
     let title = format!("{} · A minor", moment.name);
     if !roll {
@@ -82,12 +85,12 @@ fn main() {
         .map_or(&CLASSIC, |i| named(args.get(i + 1).expect("--theme NAME")));
     jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
     let mut headless = Headless::new().expect("a GPU");
-    let book = moment::book(CLASSIC.place());
+    let book = jodeldiplom::jingle::built_in();
     let shared = |name: &str| Rc::new(book.named(name).expect(name).clone());
-    let (stinger, payout) = (shared("stinger"), shared("payout"));
+    let (stinger, payout) = (shared("stinger-x32"), shared("payout"));
     let plain = View {
         key: Some(Key::on(9, true)),
-        ..View::new(theme, &stinger)
+        ..View::new(&stinger)
     };
     let arpeggio = View {
         selected: Some(5),
@@ -113,34 +116,61 @@ fn main() {
     let lead = View {
         selected: Some(0),
         key: Some(Key::on(9, true)),
-        ..View::new(theme, &payout)
+        ..View::new(&payout)
     };
-    let halloween = View {
-        theme: named("halloween"),
-        ..plain
-    };
-    let scenes: [(&str, &Rc<Moment>, View, bool, Size); 6] = [
+    let halloween = named("halloween");
+    let scenes: [Scene<'_>; 6] = [
         (
             "overview",
             &stinger,
             plain,
             false,
             Size::new(1100.0, 1200.0),
+            theme,
         ),
-        ("roll", &stinger, arpeggio, true, Size::new(1100.0, 1700.0)),
-        ("tremolo", &stinger, tremolo, true, Size::new(900.0, 1600.0)),
-        ("payout", &payout, lead, false, Size::new(1100.0, 560.0)),
-        ("narrow", &payout, lead, false, Size::new(720.0, 560.0)),
+        (
+            "roll",
+            &stinger,
+            arpeggio,
+            true,
+            Size::new(1100.0, 1700.0),
+            theme,
+        ),
+        (
+            "tremolo",
+            &stinger,
+            tremolo,
+            true,
+            Size::new(900.0, 1600.0),
+            theme,
+        ),
+        (
+            "payout",
+            &payout,
+            lead,
+            false,
+            Size::new(1100.0, 560.0),
+            theme,
+        ),
+        (
+            "narrow",
+            &payout,
+            lead,
+            false,
+            Size::new(720.0, 560.0),
+            theme,
+        ),
         (
             "halloween",
             &stinger,
-            halloween,
+            plain,
             false,
             Size::new(1100.0, 1200.0),
+            halloween,
         ),
     ];
-    for (name, moment, view, roll, at) in scenes {
-        look::wear(view.theme);
+    for (name, moment, view, roll, at, theme) in scenes {
+        look::wear(theme);
         headless.draw(scene(moment, view, roll), at, Instant::now());
         headless.draw(scene(moment, view, roll), at, Instant::now());
         let path = out.join(format!(

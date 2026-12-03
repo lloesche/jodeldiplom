@@ -1,6 +1,6 @@
-//! The moment sequencer: a moment's tracks as rows of steps ([`steps`],
-//! the overview) and the chosen track's notes on its rows ([`piano_roll`]),
-//! over the game's moment model itself ([`crate::moment`]: its edits,
+//! The sequencer: a jingle's tracks as rows of steps ([`steps`], the
+//! overview) and the chosen track's notes on its rows ([`piano_roll`]),
+//! over the jingles' model itself ([`crate::jingle`]: its edits,
 //! [`Edit`], checked as its file is; its grid, [`Span`]; the keys' cursor,
 //! [`Focus`]).
 //!
@@ -9,27 +9,25 @@
 //! so the beats read as columns; its notes are small pieces of clay in the
 //! track's own tone (a held note a bar over its steps, one played as its
 //! patch holds it a short pill, a degree drawn from a range a piece over
-//! its rows, a drum's a round bead), at their height in the row; its tiers
-//! (none and each of the tier table's) are clay LEDs lit in the theme's
-//! tier colours, its level a run of them. A track off the grid (a clink, a
-//! shower, the glitter's trail, the payout's climb, the announcer's call,
-//! a moment inside, notes timed by seconds) is a row of words saying what
-//! it does: its settings are edited beside the grid, not on it. The roll
-//! lies on a stitched felt panel, its tonic rows tinted strips over it,
-//! its notes clay bars (two on one pitch at once at tiers apart each half
-//! its row, their chips' LEDs on them). Every piece by a hand of its own
+//! its rows, a drum's a round bead), at their height in the row; its level
+//! a run of clay LEDs. A track off the grid (a clink, a shower, the
+//! glitter's trail, the payout's climb, the announcer's call, a jingle
+//! inside, notes timed by seconds) is a row of words saying what it does:
+//! its settings are edited beside the grid, not on it. The roll lies on a
+//! stitched felt panel, its tonic rows tinted strips over it, its notes
+//! clay bars. Every piece by a hand of its own
 //! ([`hand`]), a note's from what it is (its track, step and row), so it
 //! keeps its hand while others come and go.
 //!
-//! The steps are as fine as the moment's notes need (a sixteenth, or a
+//! The steps are as fine as the jingle's notes need (a sixteenth, or a
 //! thirty-second, or a sixty-fourth: [`Span::of`]), from the earliest
 //! lead-in to the bar after the last note.
 //!
 //! The widgets only draw and say what was pressed ([`Action`]); the keys
-//! go through [`Focus::press`] (the window binds them). What the moment
+//! go through [`Focus::press`] (the window binds them). What the jingle
 //! does not hold comes in a [`View`]: the track chosen, the cursor and
 //! whether the keys are the sequencer's (its ring in the accent, else
-//! faint), the song's key, the theme.
+//! faint), the song's key.
 
 use iced::alignment::Vertical;
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
@@ -39,10 +37,8 @@ use jodel_rhythm::key::Key;
 
 use super::plate::{Clay, Felt, Piece};
 use crate::gui::look::{self, line, radius, size};
-use crate::moment::edit::BAR;
-use crate::moment::Moment;
-use crate::theme::Theme;
-use crate::tiers::Tier;
+use crate::jingle::edit::BAR;
+use crate::jingle::Jingle;
 
 pub mod roll;
 pub mod scale;
@@ -50,8 +46,8 @@ pub mod steps;
 #[cfg(test)]
 mod tests;
 
-pub use crate::moment::cursor::{Focus, On, Press, Span};
-pub use crate::moment::edit::{Edit, Reach, Row};
+pub use crate::jingle::cursor::{Focus, On, Press, Span};
+pub use crate::jingle::edit::{Edit, Reach, Row};
 pub use roll::piano_roll;
 pub use scale::Rows;
 pub use steps::steps;
@@ -64,10 +60,10 @@ pub enum Action {
         /// The track.
         track: usize,
     },
-    /// The moment changed.
+    /// The jingle changed.
     Edit(Edit),
     /// The keys' cursor put there on a widget, the keys the sequencer's,
-    /// and what the press asks of the moment there (none: the cursor
+    /// and what the press asks of the jingle there (none: the cursor
     /// alone).
     Press {
         /// Where.
@@ -79,7 +75,7 @@ pub enum Action {
     },
 }
 
-/// What the widgets show besides the moment.
+/// What the widgets show besides the jingle.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
     /// The track chosen: its row stitched in the accent, its notes in the
@@ -96,25 +92,21 @@ pub struct View {
     pub key: Option<Key>,
     /// The grid shown.
     pub span: Span,
-    /// The theme the tiers' colours are its.
-    pub theme: &'static Theme,
     /// The overview's rows compact (a track chosen: its roll beside):
-    /// their names and notes, the tiers' LEDs on the chosen one's alone.
+    /// their names and notes.
     pub compact: bool,
 }
 
 impl View {
-    /// `moment` over its grid, nothing chosen, no cursor, no key, in
-    /// `theme`.
-    pub fn new(theme: &'static Theme, moment: &Moment) -> View {
+    /// `jingle` over its grid, nothing chosen, no cursor, no key.
+    pub fn new(jingle: &Jingle) -> View {
         View {
             selected: None,
             focus: None,
             on: On::Steps,
             keys: false,
             key: None,
-            span: Span::of(moment),
-            theme,
+            span: Span::of(jingle),
             compact: false,
         }
     }
@@ -125,21 +117,7 @@ impl View {
     }
 }
 
-/// The tiers a track's LEDs are for, in their order: none (under the
-/// first), then each of the tier table's.
-pub fn tiers() -> impl Iterator<Item = Option<Tier>> {
-    std::iter::once(None).chain(Tier::ALL.map(Some))
-}
-
-/// A tier's colour in `theme` (none's: the faint ink's).
-pub fn tier_color(theme: &Theme, tier: Option<Tier>) -> Color {
-    tier.map_or(look::dim_ink(), |t| {
-        let [r, g, b] = theme.color(t);
-        Color::from_rgb(r, g, b)
-    })
-}
-
-/// A moment's steps across an area: where each lies.
+/// A jingle's steps across an area: where each lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Columns {
     /// The area the steps fill across.
@@ -214,13 +192,11 @@ pub fn hand(parts: &[u32]) -> u32 {
 mod kind {
     pub const ROW: u32 = 1;
     pub const BEAT: u32 = 2;
-    pub const LED: u32 = 3;
     pub const LEVEL: u32 = 4;
     pub const NOTE: u32 = 5;
     pub const TONIC: u32 = 6;
     /// The roll's own pieces (its beats), not a track's.
     pub const ROLL: u32 = 7;
-    pub const CHIP: u32 = 8;
 }
 
 /// The hand of track `track`'s note from `tick` on `row`.

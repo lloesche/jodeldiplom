@@ -1,10 +1,10 @@
 //! The Themes tab through the window, in iced's simulator: it opens from
-//! the tabs and a theme is selected from its list; a role's sound is
-//! chosen from the sound library's list and set back, written to the
-//! user's theme in the data folder and read again; while the library is
-//! not written both are refused; and the moments' sequencer (moved here
-//! from the Synth tab) is reached, edits, plays and keeps a moment, its
-//! keys its own while it has them.
+//! the tabs and a theme is selected from its list; what an instrument is
+//! swapped for is chosen from the instruments' list and set back, written
+//! to the user's theme in the data folder and read again; while the
+//! library is not written both are refused; and the jingles' sequencer is
+//! reached, edits, plays and keeps a jingle, its keys its own while it has
+//! them.
 
 mod common;
 
@@ -22,7 +22,7 @@ use jodeldiplom::core::themes_tab::{self, Section, ThemesAction};
 use jodeldiplom::core::{update, Action, Side, State};
 use jodeldiplom::gui::themes::{self as tab, seq, sounds};
 use jodeldiplom::gui::window::{Gui, Message};
-use jodeldiplom::themes::roles::Mapped;
+use jodeldiplom::themes::table::{Mapped, Resolved};
 use jodeldiplom::themes::Source;
 
 const SIZE: Size = Size::new(1280.0, 800.0);
@@ -114,10 +114,10 @@ fn frames_until(gui: &mut Gui, what: &str, done: impl Fn(&Gui) -> bool) {
     }
 }
 
-/// The role `role` of the theme selected, as the catalog has it now.
-fn role(state: &State, role: &str) -> jodeldiplom::themes::roles::RoleSound {
+/// The instrument `role` of the theme selected, as the catalog has it now.
+fn role(state: &State, role: &str) -> Resolved {
     (themes_tab::roles(state).iter())
-        .find(|r| r.role == role)
+        .find(|r| r.key == role)
         .cloned()
         .unwrap()
 }
@@ -154,14 +154,15 @@ fn the_themes_tab_opens_and_selects_a_theme() {
     assert_eq!((chime.from.as_str(), chime.resettable), ("own", false));
     let outline = m.to_string();
     assert!(outline.contains("> Winter"), "{outline}");
-    // Its roles are drawn, ▶ on each (the first's in view).
+    // Its instruments are drawn, ▶ on each (the first's in view).
     let _ = gui.update(Message::Frame(Instant::now()));
     let k = 0;
+    let first = themes_tab::roles(shown(&gui))[k].key.clone();
     let said = click(&mut gui, sounds::hear_id(k));
     assert!(
         matches!(
             &said[..],
-            [Message::Act(Action::Themes(ThemesAction::Hear(h)))] if h == "Pop"
+            [Message::Act(Action::Themes(ThemesAction::Hear(h)))] if *h == first
         ),
         "{said:?}"
     );
@@ -190,18 +191,17 @@ fn a_role_s_sound_is_chosen_and_set_back_through_the_window() {
         Action::Themes(ThemesAction::Theme("fall".into())),
     );
     let mut gui = window_with(App::new(options), state);
-    // The first role, in view: the word's pop.
-    let before = role(shown(&gui), "Pop");
-    let k = (themes_tab::roles(shown(&gui)).iter())
-        .position(|r| r.role == "Pop")
-        .unwrap();
+    // The first instrument, in view.
+    let k = 0;
+    let first = themes_tab::roles(shown(&gui))[k].key.clone();
+    let before = role(shown(&gui), &first);
     click(&mut gui, sounds::sound_id(k));
     let at = shown(&gui).themes_tab.picking.expect("the list open");
-    let choices: Vec<String> = (themes_tab::sound_choices(shown(&gui), "Pop").iter())
+    let choices: Vec<String> = (themes_tab::sound_choices(shown(&gui), &first).iter())
         .map(|e| e.name.clone())
         .collect();
     assert_eq!(
-        choices[at], before.sound,
+        choices[at], before.value,
         "the list opens on the sound it plays"
     );
     let winter = choices.iter().position(|n| n == "Winter Chime").unwrap();
@@ -210,14 +210,14 @@ fn a_role_s_sound_is_chosen_and_set_back_through_the_window() {
     click_shown(&mut gui, winter);
     assert_eq!(shown(&gui).themes_tab.picking, None, "the list closes");
     frames_until(&mut gui, "the mapping written and read again", |g| {
-        role(shown(g), "Pop").sound == "Winter Chime"
+        role(shown(g), &first).value == "Winter Chime"
     });
-    let now = role(shown(&gui), "Pop");
+    let now = role(shown(&gui), &first);
     assert_eq!(now.from, Mapped::Own(Source::User));
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, sounds::reset_id(k));
     frames_until(&mut gui, "the mapping taken away", |g| {
-        role(shown(g), "Pop") == before
+        role(shown(g), &first) == before
     });
 }
 
@@ -253,7 +253,7 @@ fn click_shown(gui: &mut Gui, k: usize) {
 fn a_mapping_is_refused_while_the_library_is_not_written() {
     use jodeldiplom::core::Effect;
     let mut state = themes_tab();
-    state.sounds_read_only = true;
+    state.library_read_only = true;
     update(
         &mut state,
         Action::Themes(ThemesAction::Theme("fall".into())),
@@ -274,8 +274,8 @@ fn a_mapping_is_refused_while_the_library_is_not_written() {
         .as_ref()
         .map(|m| m.text.as_str())
         .unwrap_or("");
-    assert!(said.starts_with("Not mapped"), "{said}");
-    state.sounds_read_only = false;
+    assert!(said.starts_with("Not swapped"), "{said}");
+    state.library_read_only = false;
     let fx = update(
         &mut state,
         Action::Themes(ThemesAction::Map {
@@ -286,14 +286,14 @@ fn a_mapping_is_refused_while_the_library_is_not_written() {
     assert!(fx.iter().any(|e| matches!(e, Effect::Library(_))), "{fx:?}");
 }
 
-/// The moments shown: the sequencer beside them. A moment chosen in the
+/// The jingles shown: the sequencer beside them. A jingle chosen in the
 /// list; a press on a step of a track's row adds a note at its pitch,
 /// opens its roll, and gives the sequencer the keys; Play hears the draft
 /// (the effects input takes its notes); Keep makes it what the game plays
-/// (the book in force has it), As built forgets it.
+/// (kept), As built forgets it.
 #[test]
-fn the_sequencer_edits_plays_and_keeps_a_moment() {
-    use jodeldiplom::core::moment_book::Status;
+fn the_sequencer_edits_plays_and_keeps_a_jingle() {
+    use jodeldiplom::core::book::Status;
     use jodeldiplom::gui::widgets::sequencer::steps::Lanes;
     use jodeldiplom::gui::widgets::sequencer::View;
     let _gpu = gpu();
@@ -303,23 +303,23 @@ fn the_sequencer_edits_plays_and_keeps_a_moment() {
     });
     click(&mut gui, tab::section_id(Section::Moments));
     assert_eq!(shown(&gui).themes_tab.section, Section::Moments);
-    let theme = shown(&gui).theme();
-    let stinger = (shown(&gui).moments.names(theme))
-        .position(|n| n == "stinger")
+    let name = "stinger-x32";
+    let stinger = sequencer::names(shown(&gui))
+        .position(|n| n == name)
         .unwrap();
-    // A moment chosen from the list (one in view), then the stinger (the
+    // A jingle chosen from the list (one in view), then the stinger (the
     // list's own scrolling aside).
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, seq::moment_id(1));
-    assert_eq!(shown(&gui).themes_tab.seq.moment, 1);
+    assert_eq!(shown(&gui).themes_tab.seq.jingle, 1);
     send(
         &mut gui,
         vec![Message::Act(Action::Themes(ThemesAction::Seq(
-            SeqAction::Moment(stinger),
+            SeqAction::Jingle(stinger),
         )))],
     );
-    assert_eq!(shown(&gui).themes_tab.seq.moment, stinger);
-    let m = sequencer::moment(shown(&gui)).unwrap().clone();
+    assert_eq!(shown(&gui).themes_tab.seq.jingle, stinger);
+    let m = sequencer::jingle(shown(&gui)).unwrap().clone();
     let before = m.tracks()[2].grid().unwrap().notes.len();
     // The hit's row (in view), a beat after its note.
     let _ = gui.update(Message::Frame(Instant::now()));
@@ -328,7 +328,7 @@ fn the_sequencer_edits_plays_and_keeps_a_moment() {
         width: b.width - jodeldiplom::gui::look::space::M,
         ..b
     };
-    let lanes = Lanes::window(canvas, &View::new(&jodeldiplom::theme::CLASSIC, &m));
+    let lanes = Lanes::window(canvas, &View::new(&m));
     let pressed = press_at(&mut gui, lanes.cell(2, 960).center());
     assert!(
         matches!(
@@ -340,9 +340,9 @@ fn the_sequencer_edits_plays_and_keeps_a_moment() {
         "{pressed:?}"
     );
     let state = shown(&gui);
-    let edited = sequencer::moment(state).unwrap();
+    let edited = sequencer::jingle(state).unwrap();
     assert_eq!(edited.tracks()[2].grid().unwrap().notes.len(), before + 1);
-    assert_eq!(state.moments.status(theme, stinger), Status::Edited);
+    assert_eq!(state.jingles.status(name), Status::Edited);
     assert_eq!(
         (state.themes_tab.seq.track, state.themes_tab.seq.keys),
         (Some(2), true)
@@ -352,32 +352,31 @@ fn the_sequencer_edits_plays_and_keeps_a_moment() {
     let heard = taken(&gui);
     click(&mut gui, seq::PLAY);
     frames_until(&mut gui, "its notes taken", |g| taken(g) > heard + 5);
-    // Kept: the game's book has it; as built again.
+    // Kept: what the game plays has it; as built again.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, seq::KEEP);
     let state = shown(&gui);
-    assert_eq!(state.moments.status(theme, stinger), Status::Kept);
-    let kept = state.moments.book(theme).named("stinger").unwrap();
+    assert_eq!(state.jingles.status(name), Status::Kept);
+    let kept = state.jingles.set_of(None).named(name).unwrap().clone();
     assert_eq!(kept.tracks()[2].grid().unwrap().notes.len(), before + 1);
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, seq::REVERT);
     let state = shown(&gui);
-    assert_eq!(state.moments.status(theme, stinger), Status::AsBuilt);
-    assert_eq!(state.moments.book(theme).named("stinger"), Some(&m));
+    assert_eq!(state.jingles.status(name), Status::AsBuilt);
+    assert_eq!(state.jingles.stored(name), Some(&m));
 }
 
 /// The keys are the sequencer's while it has them (its context first):
 /// the arrows move its cursor, `enter` adds a note there, `+` makes it
 /// longer, shift with `↑` a degree up, `esc` gives them back; then `↑`
-/// `↓` step the moments. `m` switches the sections, and in the sounds the
-/// keys step the roles; the moments of a theme the game does not play
-/// are not there.
+/// `↓` step the jingles. `m` switches the sections, and in the sounds the
+/// keys step the instruments; the jingles are every theme's, Plain's too.
 #[test]
 fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     use jodeldiplom::core::keymap::{contexts, lookup, Context, Key as K, KeyCode, Meaning};
-    use jodeldiplom::moment::cursor::Press;
-    use jodeldiplom::moment::edit::Row;
-    use jodeldiplom::moment::Len;
+    use jodeldiplom::jingle::cursor::Press;
+    use jodeldiplom::jingle::edit::Row;
+    use jodeldiplom::jingle::Len;
     let mut state = themes_tab();
     let op = |state: &State, key: K| match lookup(state, key) {
         Some(Meaning::Op(op)) => op,
@@ -387,12 +386,8 @@ fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     update(&mut state, Action::Op(Op::ThemesSection));
     assert_eq!(state.themes_tab.section, Section::Moments);
     let seq = |a| Action::Themes(ThemesAction::Seq(a));
-    let zap = state
-        .moments
-        .names(state.theme())
-        .position(|n| n == "zap")
-        .unwrap();
-    update(&mut state, seq(SeqAction::Moment(zap)));
+    let zap = sequencer::names(&state).position(|n| n == "zap").unwrap();
+    update(&mut state, seq(SeqAction::Jingle(zap)));
     assert_eq!(contexts(&state)[0], Context::Themes);
     assert_eq!(op(&state, K::plain(KeyCode::Enter)), Op::Open);
     update(&mut state, Action::Op(Op::Open));
@@ -402,7 +397,7 @@ fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     assert_eq!(op(&state, K::ch('h')), Op::SeqPlay);
     // The zap's first track: a step on, a note added there, longer.
     let notes = |s: &State| {
-        sequencer::moment(s).unwrap().tracks()[0]
+        sequencer::jingle(s).unwrap().tracks()[0]
             .grid()
             .unwrap()
             .notes
@@ -425,21 +420,22 @@ fn the_sequencer_s_keys_are_its_own_while_it_has_them() {
     update(&mut state, Action::Op(Op::Back));
     assert_eq!(contexts(&state)[0], Context::Themes);
     update(&mut state, Action::Op(Op::Up));
-    assert_eq!(state.themes_tab.seq.moment, zap - 1);
-    // Back to the sounds: the keys step the roles.
+    assert_eq!(state.themes_tab.seq.jingle, zap - 1);
+    // Back to the sounds: the keys step the instruments.
     update(&mut state, Action::Op(Op::ThemesSection));
     update(&mut state, Action::Op(Op::Down));
-    assert_eq!(state.themes_tab.role, "PopBody");
-    // Plain: no moments of its own here.
+    let second = themes_tab::roles(&state)[1].key.clone();
+    assert_eq!(state.themes_tab.role, second);
+    // Plain: the jingles all the same.
     update(
         &mut state,
         Action::Themes(ThemesAction::Theme("plain".into())),
     );
     update(&mut state, Action::Op(Op::ThemesSection));
-    assert!(sequencer::moment(&state).is_none());
+    assert!(sequencer::jingle(&state).is_some());
     assert!(jodeldiplom::view::themes::ThemesView::of(&state)
         .seq
-        .is_none());
+        .is_some());
 }
 
 /// Whether the widget `id` shows whole in `sim` (none of it scrolled or
@@ -466,24 +462,23 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     let _gpu = gpu();
     let mut gui = window(themes_tab());
     click(&mut gui, tab::section_id(Section::Moments));
-    let theme = shown(&gui).theme();
-    let stinger = (shown(&gui).moments.names(theme))
-        .position(|n| n == "stinger")
+    let stinger = (sequencer::names(shown(&gui)))
+        .position(|n| n == "stinger-x32")
         .unwrap();
     send(
         &mut gui,
         vec![Message::Act(Action::Themes(ThemesAction::Seq(
-            SeqAction::Moment(stinger),
+            SeqAction::Jingle(stinger),
         )))],
     );
     let _ = gui.update(Message::Frame(Instant::now()));
-    let m = sequencer::moment(shown(&gui)).unwrap().clone();
+    let m = sequencer::jingle(shown(&gui)).unwrap().clone();
     let b = bounds(&gui, seq::OVERVIEW);
     let canvas = iced::Rectangle {
         width: b.width - jodeldiplom::gui::look::space::M,
         ..b
     };
-    let lanes = Lanes::window(canvas, &View::new(&jodeldiplom::theme::CLASSIC, &m));
+    let lanes = Lanes::window(canvas, &View::new(&m));
     let seen = bounds(&gui, seq::TRACKS);
     // The lowest row whose name shows.
     let track = (0..m.tracks().len())

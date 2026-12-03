@@ -27,7 +27,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::moments::{Burst, Cue, Moment};
+use super::moments::{Burst, Cue, Happening};
 use super::tally::Run;
 use super::{Singing, SCORED_AFTER};
 use crate::core::bubbles::{self, FLIGHT, SWEEP, SWELL};
@@ -60,8 +60,8 @@ pub(super) struct Index {
 }
 
 impl Index {
-    /// Moment `m` logged.
-    pub(super) fn add(&mut self, m: &Moment) {
+    /// Happening `m` logged.
+    pub(super) fn add(&mut self, m: &Happening) {
         match m.cue {
             Cue::Pop(b) => {
                 self.popped.insert((b.line, b.word), (m.at, b));

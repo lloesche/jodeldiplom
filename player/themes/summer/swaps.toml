@@ -1,0 +1,16 @@
+# The instruments this theme swaps for its own variants (the rest are
+# its base's swaps): instrument = instrument.
+Chime = "Summer Chime"
+Ching = "Summer Ching"
+Choir = "Summer Choir"
+Clack = "Summer Clack"
+CoinA = "Summer CoinA"
+CoinB = "Summer CoinB"
+CoinC = "Summer CoinC"
+Drawer = "Summer Drawer"
+Glint = "Summer Glint"
+Pop = "Summer Pop"
+PopBody = "Summer PopBody"
+Singer = "Summer Singer"
+Thud = "Summer Thud"
+Wah = "Summer Wah"

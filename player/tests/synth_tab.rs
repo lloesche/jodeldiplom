@@ -197,7 +197,7 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
     // Saved: written down as it is.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("Save"));
-    assert_eq!(shown(&gui).patches.kept(&name), Some(edited));
+    assert_eq!(shown(&gui).patches.kept(&name), Some(&edited));
     // As built: asked first; confirmed, as built, nothing kept.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("As built"));
@@ -205,7 +205,7 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
         shown(&gui).synth.prompt.as_ref().map(|p| p.ask),
         Some(Ask::AsBuilt)
     );
-    assert_eq!(shown(&gui).patches.kept(&name), Some(edited), "not yet");
+    assert_eq!(shown(&gui).patches.kept(&name), Some(&edited), "not yet");
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::PROMPT_OK);
     assert!(shown(&gui).patches.is_empty());

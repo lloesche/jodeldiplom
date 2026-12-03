@@ -29,21 +29,22 @@
 //!
 //! With the Effects strip down (−∞ or muted) nothing is played.
 //!
-//! The synth plays every theme's patches ([`conductor::bank`]): the
-//! theme in force (the settings') is the patches the game's conductor
-//! plays, so another one is in force from the next frame, mid-song too,
-//! and what sounds rings on. The Synth tab's keys are played at once on
-//! the desk's frames by a player of the bench's own on the same synth
-//! ([`Sfx::bench`], [`bench::Bench`]), on slots of the bank of the bench's
-//! own ([`bench::Audition`]) told the patches of the sound each key or tap
-//! names as it plays them, and again as the sound the keys hold is edited:
-//! the game's conductor and patches are not touched. The patches as the
-//! state's book has them (edited, kept, or built in:
-//! [`crate::core::sound_book`], each theme's atom on the sound its theme
-//! maps it to: [`crate::themes::roles::RoleBank`]) are what the synth is
-//! made with; an edit
-//! after is told it as it plays, the patch changed alone (with nothing
-//! edited or kept, nothing is). The synth's tempo is kept here, for both
+//! The synth's bank is a slot an instrument ([`conductor::Slots`]): what
+//! the theme in force (the settings') plays is made ready for the game's
+//! conductor ([`conductor::Stage`]: the jingle each event plays, the slots
+//! its instruments are on, swaps and all) whenever the theme, the jingles
+//! or the libraries change, so another theme is in force from the next
+//! frame, mid-song too, and what sounds rings on. The Synth tab's keys are
+//! played at once on the desk's frames by a player of the bench's own on
+//! the same synth ([`Sfx::bench`], [`bench::Bench`]), on slots of the
+//! bank of the bench's own ([`bench::Audition`]) told the patches of the
+//! instrument each key or tap names as it plays them, and again as the
+//! instrument the keys hold is edited; a jingle previewed (the
+//! sequencer's) is made ready on slots no stage of the game's needs. The
+//! patches as the state's book has them (edited, kept, or built in:
+//! [`crate::core::book`]) are what the slots are told; an edit after is
+//! told it as it plays, the patch changed alone (with nothing edited or
+//! kept, nothing is). The synth's tempo is kept here, for both
 //! ([`conductor::Tempo`]): the bench's sound plays at its tempo, the
 //! song's own again on the game's next clock.
 //!
@@ -74,16 +75,17 @@ pub mod conductor;
 pub mod moments;
 pub mod reveal;
 
+use std::sync::Arc;
+
 use jodel_output::mixer::{Effects, Fader, LiveCommands, Timebase};
 use jodel_playback::PlayState;
-use jodel_synth::Patch;
+use jodel_synth::{Patch, PatchId};
 
 pub use moments::{Cued, Frame, Moments};
 
 use crate::core::desk::StripKind;
 use crate::core::{Bench, HeadFrame, State, Struck};
-use crate::theme::Theme;
-use conductor::{Atom, Clock, Conductor, Event};
+use conductor::{Clock, Conductor, Event, Slots, Stage};
 
 // The queue to the desk's synth takes a frame's worth of the most an
 // event sends, several times over (a ripple of pops, a rung and a phrase
@@ -129,11 +131,19 @@ pub struct Sfx {
     conductor: Option<Conductor>,
     /// The Synth tab's player on the same synth.
     bench: Option<bench::Bench>,
-    /// What the synth has: every theme's patches (in the bank's order),
-    /// the patches' book's revision they are of (none: not all told yet),
-    /// its tempo.
-    told_patches: Vec<Patch>,
-    revision: Option<u64>,
+    /// The instruments' slots in the synth's bank, and what each was told
+    /// (none: nothing yet), and what that was made of: the patches' book's
+    /// revision and the slots' (none: not all told yet).
+    slots: Slots,
+    told: Vec<Option<Patch>>,
+    told_of: Option<(u64, u64)>,
+    /// What the game plays in the theme in force, and what it was made of:
+    /// the theme, the jingles' book's revision, the catalog's.
+    stage: Option<Arc<Stage>>,
+    stage_of: Option<(&'static str, u64, u64)>,
+    /// What the bench's last jingle played on (its instruments' slots kept
+    /// from the game's while they ring).
+    bench_stage: Option<Arc<Stage>>,
     /// The bench's slots in the synth, and the patches it has in them.
     audition: Option<bench::Audition>,
     /// The keys of the bench held, and the sound they hold (its patches
@@ -144,7 +154,7 @@ pub struct Sfx {
     /// Whether it planned on a song's frames since it was last called off,
     /// and what it was told of the song.
     on_song: bool,
-    told: Option<Told>,
+    told_song: Option<Told>,
     /// The song's anchors forgotten as last seen
     /// ([`crate::core::Playing::anchors_forgotten`]).
     anchors: u64,
@@ -163,8 +173,8 @@ impl Sfx {
     /// new moments played on `desk`, then the result's reveal's (after what
     /// the moments call off, so it never calls them off).
     pub fn frame(&mut self, state: &State, desk: Desk<'_>) {
-        self.conductor_at(&desk, state);
         self.in_theme(state);
+        self.conductor_at(&desk, state);
         self.patches(state, &desk);
         self.loudness(state, &desk);
         self.moments(state, &desk);
@@ -200,63 +210,84 @@ impl Sfx {
 
     /// The conductor at the device's rate, its synth sent to the desk, made
     /// again when the device opens at another (none at a rate the synth
-    /// takes not: silent there), with every theme's patches as the book
-    /// has them, and the bench's player on it. Another theme in force is
-    /// not a new synth: the conductor plays its patches ([`Sfx::patches`]),
+    /// takes not: silent there), its slots holding the instruments as the
+    /// book has them, and the bench's player on it. Another theme in force
+    /// is not a new synth: the conductor plays its stage ([`Sfx::in_theme`]),
     /// so what sounds rings on and nothing planned is lost.
     fn conductor_at(&mut self, desk: &Desk<'_>, state: &State) {
         let rate = desk.timebase.rate;
         let at = self.conductor.as_ref().map(Conductor::rate);
         let takes = (jodel_synth::dsp::Rate::MIN..=jodel_synth::dsp::Rate::MAX).contains(&rate);
+        let Some(stage) = self.stage.clone() else {
+            return;
+        };
         if rate == 0 || at == Some(rate) || !takes {
             return;
         }
-        let (book, roles) = (&state.patches, &state.roles);
-        let bank = conductor::bank(|theme, atom| roles.patch(book, theme, atom));
-        self.told_patches = (conductor::every())
-            .map(|(t, a)| roles.patch(book, t, a))
+        let book = &state.patches;
+        let idle = conductor::idle();
+        let bank = conductor::stage::bank(&self.slots, |n| book.patch(n), idle);
+        self.told = (0..conductor::stage::SLOTS)
+            .map(|k| {
+                self.slots
+                    .named(PatchId::nth(k))
+                    .and_then(|n| book.patch(n))
+            })
             .collect();
-        self.revision = Some(book.revision());
-        let first = roles.patch(book, crate::theme::THEMES[0], Atom::ALL[0]);
-        self.audition = Some(bench::Audition::new(first));
+        self.told_of = Some((book.revision(), self.slots.revision()));
+        self.audition = Some(bench::Audition::new(idle));
         self.held.clear();
         self.held_sound = None;
         desk.effects.live(Conductor::synth(rate, bank));
-        self.conductor = Some(Conductor::planner(rate, state.theme()));
+        self.conductor = Some(Conductor::on(rate, stage));
         self.bench = Some(bench::Bench::new(rate));
         self.tempo = conductor::Tempo::default();
         self.on_song = false;
-        self.told = None;
+        self.told_song = None;
     }
 
-    /// The game's conductor on the theme in force, its moments as the user
-    /// keeps them.
+    /// What the game plays in the theme in force made ready (again where
+    /// the theme, the jingles or the libraries changed: its instruments in
+    /// slots the bench's jingle does not ring on), and the game's conductor
+    /// playing it.
     fn in_theme(&mut self, state: &State) {
-        if let Some(c) = self.conductor.as_mut() {
-            c.set_theme(state.theme());
-            c.set_book(state.moments.book(state.theme()));
+        let theme = state.theme();
+        let of = (theme.name, state.jingles.revision(), state.catalog.revision);
+        // A game theme is built in: the catalog always has it.
+        let entry = state.catalog.theme(theme.name);
+        if let (true, Some(entry)) = (self.stage_of != Some(of), entry) {
+            let bench = self.bench_stage.clone();
+            let keep = |n: &str| bench.as_ref().is_some_and(|s| s.names().contains(n));
+            let jingles = Arc::new(state.jingles.set_of(None));
+            let catalog = &state.catalog;
+            let stage = Stage::build(jingles, (entry, catalog), &[], (&mut self.slots, &keep));
+            self.stage = Some(Arc::new(stage));
+            self.stage_of = Some(of);
+        }
+        if let (Some(c), Some(stage)) = (self.conductor.as_mut(), self.stage.as_ref()) {
+            c.set_stage(stage);
         }
     }
 
-    /// Each theme's atoms' patches as the book has them, once it changed,
-    /// told the synth where they are not what it has (one not taken, a
-    /// full queue, on the next frame).
+    /// The instruments' slots told their patches as the book has them,
+    /// once the book or the slots changed, where they are not what the
+    /// synth has (one not taken, a full queue, on the next frame).
     fn patches(&mut self, state: &State, desk: &Desk<'_>) {
         if self.conductor.is_none() {
             return;
         }
         let book = &state.patches;
-        if self.revision == Some(book.revision()) {
+        if self.told_of == Some((book.revision(), self.slots.revision())) {
             return;
         }
         let mut out = desk.effects.commands(None);
-        let patch = |t: &Theme, a| state.roles.patch(book, t, a);
-        let all = tell_patches(&mut self.told_patches, patch, |id, p| out.patch(id, p));
-        // The sound the keys hold, as edited: heard as it is edited.
+        let patch = |id: PatchId| self.slots.named(id).and_then(|n| book.patch(n));
+        let all = tell_patches(&mut self.told, patch, |id, p| out.patch(id, p));
+        // The instrument the keys hold, as edited: heard as it is edited.
         if let (Some(sound), Some(slots)) = (&self.held_sound, self.audition.as_mut()) {
             slots.tell(&struck(state, sound), |id, p| out.patch(id, p));
         }
-        self.revision = all.then_some(book.revision());
+        self.told_of = all.then(|| (book.revision(), self.slots.revision()));
     }
 
     /// The bench ready on the desk's frames: the conductor and the synth
@@ -264,8 +295,8 @@ impl Sfx {
     /// it; with its slots, where its commands go and the frame they start
     /// on.
     fn on_bench<'a>(&'a mut self, state: &State, desk: &'a Desk<'_>) -> Option<OnBench<'a>> {
-        self.conductor_at(desk, state);
         self.in_theme(state);
+        self.conductor_at(desk, state);
         self.patches(state, desk);
         Some(OnBench {
             bench: self.bench.as_mut()?,
@@ -310,22 +341,46 @@ impl Sfx {
         }
     }
 
-    /// What the Themes tab asks played now, on the desk's frames, by the
-    /// bench's player: a moment as edited (the synth told its tempo).
+    /// What the sequencer asks played now, on the desk's frames, by the
+    /// bench's player: a jingle as edited, in a theme, what its preview
+    /// lets through (the synth told its tempo, the slots its instruments'
+    /// patches).
     pub fn hear(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::themes_tab::Hear) {
-        use crate::core::themes_tab::Hear;
+        let crate::core::themes_tab::Hear {
+            jingle,
+            theme,
+            filter,
+            transpose,
+            key,
+            bpm,
+        } = ask;
+        let Some(entry) = state.catalog.theme(&theme) else {
+            return;
+        };
+        let jingles = Arc::new(state.jingles.set_of(Some(&jingle)));
+        let Some(place) = jingles.find(&jingle) else {
+            return;
+        };
+        let game = self.stage.clone();
+        let keep = |n: &str| game.as_ref().is_some_and(|s| s.names().contains(n));
+        let stage = Stage::build(
+            jingles,
+            (entry, &state.catalog),
+            &[place],
+            (&mut self.slots, &keep),
+        );
+        let stage = Arc::new(stage);
+        self.bench_stage = Some(Arc::clone(&stage));
         let Some(mut on) = self.on_bench(state, &desk) else {
             return;
         };
-        match ask {
-            Hear::Moment {
-                moment,
-                tier,
-                key,
-                bpm,
-                theme,
-            } => on.moment(state, (moment, tier), (theme, key, bpm)),
-        }
+        on.tempo.tell(&mut on.out, bpm);
+        let preview = bench::Preview {
+            place,
+            filter,
+            transpose,
+        };
+        (on.bench).jingle(&mut on.out, on.at, (&stage, key.as_ref(), bpm), preview);
     }
     /// The sung song's loudness told the conductor, so its synth's level
     /// follows it ([`conductor::calibration`]): as measured, as at the
@@ -467,7 +522,7 @@ impl Sfx {
             shift: state.playing.key,
             grid: analysis.is_some(),
         };
-        if self.told.as_ref() != Some(&told) {
+        if self.told_song.as_ref() != Some(&told) {
             if let Some(c) = self.conductor.as_mut() {
                 c.set_key(told.key.as_ref(), told.shift);
                 if !told.grid {
@@ -475,7 +530,7 @@ impl Sfx {
                     self.tempo.time(c, &mut out, Clock::free(c.rate()));
                 }
             }
-            self.told = Some(told);
+            self.told_song = Some(told);
         }
         let a = analysis?;
         let t = state.heard();
@@ -522,8 +577,8 @@ impl Sfx {
     }
 }
 
-/// The patches the sound `name` strikes as the state's book has them (a
-/// layered sound's each layer; one that is no patch passed over).
+/// The patches the instrument `name` strikes as the state's book has them
+/// (a layered one's each layer; one that is no patch passed over).
 fn struck(state: &State, name: &str) -> Vec<Patch> {
     (state.patches.struck(&state.catalog.shelf, name).into_iter())
         .filter_map(|(_, p)| p)
@@ -540,23 +595,6 @@ struct OnBench<'a> {
 }
 
 impl OnBench<'_> {
-    /// The moment at `moment` of `theme`'s book in force (as edited) alone,
-    /// at `tier`, in `key` at `bpm` (the synth told it), by its landing rule:
-    /// what the Themes tab's Play plays.
-    fn moment(
-        &mut self,
-        state: &State,
-        (moment, tier): (usize, Option<crate::tiers::Tier>),
-        (theme, key, bpm): (&'static Theme, Option<jodel_rhythm::key::Key>, f64),
-    ) {
-        let Some((book, place)) = state.moments.playing(theme, moment) else {
-            return;
-        };
-        self.tempo.tell(&mut self.out, bpm);
-        let ask = (theme, key.as_ref(), bpm);
-        (self.bench).moment(&mut self.out, self.at, ask, (&book, place, tier));
-    }
-
     /// `what` put in the slots (told the synth where it has another there)
     /// and `note` struck on them: held by `held` until it lets go, or (none)
     /// tapped, held a moment.
@@ -578,21 +616,24 @@ impl OnBench<'_> {
     }
 }
 
-/// Each theme's atoms' patches as `patch` has them told by `tell` (a
-/// synth's patch set: whether it was taken) where they are not what
-/// `told` says the synth has (in the bank's order), which they then are;
-/// whether every one was taken.
+/// Each slot's patch as `patch` has it (none: it holds no instrument,
+/// nothing told) told by `tell` (a synth's patch set: whether it was
+/// taken) where it is not what `told` says the synth has (in the bank's
+/// order), which it then is; whether every one was taken.
 fn tell_patches(
-    told: &mut [Patch],
-    patch: impl Fn(&Theme, Atom) -> Patch,
-    mut tell: impl FnMut(jodel_synth::PatchId, Patch) -> bool,
+    told: &mut [Option<Patch>],
+    patch: impl Fn(PatchId) -> Option<Patch>,
+    mut tell: impl FnMut(PatchId, Patch) -> bool,
 ) -> bool {
     let mut all = true;
-    for (k, (has, (theme, atom))) in told.iter_mut().zip(conductor::every()).enumerate() {
-        let patch = patch(theme, atom);
-        if *has != patch {
-            if tell(jodel_synth::PatchId::nth(k), patch) {
-                *has = patch;
+    for (k, has) in told.iter_mut().enumerate() {
+        let id = PatchId::nth(k);
+        let Some(patch) = patch(id) else {
+            continue;
+        };
+        if *has != Some(patch) {
+            if tell(id, patch) {
+                *has = Some(patch);
             } else {
                 all = false;
             }
@@ -604,82 +645,80 @@ fn tell_patches(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::sound_book::SoundBook;
-    use crate::theme::{CLASSIC, HALLOWEEN};
-    use crate::themes::roles::RoleBank;
+    use crate::core::book::InstrumentBook;
+    use crate::theme::HALLOWEEN;
 
-    /// An edit told the synth is what it then plays, in its theme alone:
-    /// the synth made of the book has its patches; the book edited, the
-    /// edited patch is told once and is the synth's, the other theme's
-    /// untouched; one not taken is told again.
+    /// An edit told the synth is what it then plays, on its instrument's
+    /// slot alone: the synth made of the book has its patches; the book
+    /// edited, the edited patch is told once and is the synth's, the other
+    /// slots untouched; one not taken is told again; a slot that holds no
+    /// instrument is told nothing.
     #[test]
     fn an_edit_is_the_synth_s_patch() {
-        let mut book = SoundBook::default();
-        let roles = RoleBank::default();
-        let (_, mut synth) = Conductor::new(48_000, &CLASSIC);
-        let mut told: Vec<Patch> = (conductor::every())
-            .map(|(t, a)| roles.patch(&book, t, a))
+        let mut book = InstrumentBook::default();
+        let (_, slots) = Stage::built_in(&HALLOWEEN);
+        let (_, mut synth) = Conductor::new(48_000, &HALLOWEEN);
+        let of = |book: &InstrumentBook| {
+            let book = book.clone();
+            let slots = slots.clone();
+            move |id: PatchId| slots.named(id).and_then(|n| book.patch(n))
+        };
+        let mut told: Vec<Option<Patch>> = (0..conductor::stage::SLOTS)
+            .map(|k| of(&book)(PatchId::nth(k)))
             .collect();
         let mut sent = 0;
-        let mut tell = |told: &mut [Patch], book: &SoundBook| {
-            let patch = |t: &Theme, a| roles.patch(book, t, a);
-            tell_patches(told, patch, |id, p| {
+        let mut tell = |told: &mut [Option<Patch>], book: &InstrumentBook| {
+            tell_patches(told, of(book), |id, p| {
                 sent += 1;
                 synth.set_patch(id, p)
             })
         };
         assert!(tell(&mut told, &book), "nothing to tell");
         book.edit("Halloween Pop", |p| p.level += 6.0);
-        let patch = |t: &Theme, a| roles.patch(&book, t, a);
         assert!(
-            !tell_patches(&mut told.clone(), patch, |_, _| false),
+            !tell_patches(&mut told.clone(), of(&book), |_, _| false),
             "not taken"
         );
         assert!(tell(&mut told, &book));
         assert!(tell(&mut told, &book));
         assert_eq!(sent, 1, "told once");
-        let pop = conductor::id(HALLOWEEN.place(), Atom::Pop);
-        assert_eq!(
+        let pop = slots.slot("Halloween Pop").unwrap();
+        assert_eq!(synth.patch(pop).copied(), book.patch("Halloween Pop"));
+        assert_ne!(
             synth.patch(pop),
-            Some(&roles.patch(&book, &HALLOWEEN, Atom::Pop))
+            Some(&HALLOWEEN.patch(conductor::Atom::Pop))
         );
-        assert_ne!(synth.patch(pop), Some(&HALLOWEEN.patch(Atom::Pop)));
-        let classic = conductor::id(CLASSIC.place(), Atom::Pop);
-        assert_eq!(synth.patch(classic), Some(&CLASSIC.patch(Atom::Pop)));
+        let singer = slots.slot("Halloween Singer").unwrap();
+        assert_eq!(synth.patch(singer).copied(), book.patch("Halloween Singer"));
+        assert!(slots.slot("Pop").is_none(), "Halloween plays its own");
     }
 
-    /// The game's conductor plays the moments as the user keeps them: the
-    /// book in force handed to it on each frame (none kept: the built-in
-    /// one's moments), and a moment kept played as kept.
+    /// The game's conductor plays the jingles as the user keeps them: the
+    /// stage made anew as the jingles' book changes (none kept: the
+    /// built-in jingles), and a jingle kept played as kept.
     #[test]
-    fn the_game_plays_a_kept_moment() {
-        use crate::core::moment_book::MomentBooks;
-        use crate::moment::edit::{Edit, NoteOp};
+    fn the_game_plays_a_kept_jingle() {
+        use crate::jingle::edit::{Edit, NoteOp};
         let mut state = State::new("/music".into(), crate::config::Config::default());
-        let theme = state.theme();
-        let mut sfx = Sfx {
-            conductor: Some(Conductor::planner(48_000, theme)),
-            ..Sfx::default()
-        };
+        let mut sfx = Sfx::default();
+        sfx.in_theme(&state);
+        sfx.conductor = Some(Conductor::on(48_000, sfx.stage.clone().unwrap()));
         let zap = |c: &mut Conductor| {
             let mut out: Vec<jodel_synth::Command> = Vec::new();
             c.event(&mut out, 1_000, Event::Zap { pan: 0.0 });
             out
         };
         let built = zap(sfx.conductor.as_mut().unwrap());
-        let mut books = MomentBooks::default();
-        let k = books.names(theme).position(|n| n == "zap").unwrap();
-        books
-            .edit(theme, k, &Edit::note(0, 0, NoteOp::Vel(0.5)))
+        let softer = (state.jingles.get("zap").unwrap())
+            .applied(&Edit::note(0, 0, NoteOp::Vel(0.5)))
             .unwrap();
-        state.moments = books.clone();
+        state.jingles.set("zap", softer);
         sfx.in_theme(&state);
         assert_eq!(zap(sfx.conductor.as_mut().unwrap()).len(), built.len());
-        books.keep(theme, k).unwrap();
-        state.moments = books;
+        state.jingles.keep("zap").unwrap();
         sfx.in_theme(&state);
         let c = sfx.conductor.as_mut().unwrap();
-        assert!(std::sync::Arc::ptr_eq(c.book(), state.moments.book(theme)));
+        assert!(Arc::ptr_eq(c.stage(), sfx.stage.as_ref().unwrap()));
         assert_ne!(zap(c), built, "the kept zap, softer");
     }
 }

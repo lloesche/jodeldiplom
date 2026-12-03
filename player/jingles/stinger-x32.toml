@@ -1,0 +1,217 @@
+# A rung of the multiplier reached: a pickup into the hit, the hit on
+# the tonic, an arpeggio up the chord in sixteenths (longer the higher
+# the rung); higher up an octave under the hit with a bell, the bell's
+# tremolo and the register's ka-ching, held brass, glitter.
+# At the ×32 rung (Diva).
+variations = "stinger"
+lands = "beat"
+length = 480
+tail = 480
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+anchor = "event"
+scale = "pentatonic"
+register = 48
+notes = [
+  { degree = 4, vel = 0.5, pan = -0.2 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+at = -120
+scale = "pentatonic"
+register = 48
+notes = [
+  { degree = 5, vel = 0.55, pan = -0.1 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "notes"
+name = "octave"
+instrument = "Pluck"
+level = 0.7
+register = 48
+notes = [
+  { degree = 1 },
+]
+
+[[track]]
+kind = "notes"
+name = "octave"
+instrument = "Chime"
+level = 0.8
+keyless = "chord"
+notes = [
+  { degree = 8, pan = 0.2 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+lasts = true
+notes = [
+  { step = 240, degree = 3, vel = 0.8, pan = -0.23 },
+  { step = 480, degree = 5, vel = 0.8, pan = -0.12 },
+  { step = 720, degree = 8, vel = 0.8 },
+  { step = 960, degree = 10, vel = 0.8, pan = 0.12 },
+  { step = 1200, degree = 12, vel = 0.8, pan = 0.23 },
+  { step = 1440, degree = 15, pan = 0.35 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "Chime"
+at = 240
+keyless = "chord"
+notes = [
+  { degree = 15, vel = 0.35, pan = -0.25 },
+  { step = 120, degree = 12, vel = 0.308, pan = 0.25 },
+  { step = 240, degree = 15, vel = 0.271, pan = -0.25 },
+  { step = 360, degree = 12, vel = 0.239, pan = 0.25 },
+  { step = 480, degree = 15, vel = 0.21, pan = -0.25 },
+  { step = 600, degree = 12, vel = 0.185, pan = 0.25 },
+  { step = 720, degree = 15, vel = 0.163, pan = -0.25 },
+  { step = 840, degree = 12, vel = 0.143, pan = 0.25 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "Clack"
+at_secs = 0.06
+drum = 60
+notes = [
+  { pan = -0.1 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "Clack"
+at_secs = 0.06
+time = "secs"
+drum = 64
+notes = [
+  { secs = 0.035, vel = 0.7, pan = 0.1 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "Thud"
+at_secs = 0.06
+drum = 43
+notes = [
+  { vel = 0.8 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "Ching"
+at_secs = 0.06
+time = "secs"
+keyless = 108
+notes = [
+  { secs = 0.07, degree = 15, vel = 0.9, pan = -0.15 },
+  { secs = 0.07, degree = 15, vel = 0.7, pan = 0.15, detune = 0.07 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "Ching"
+at_secs = 0.06
+time = "secs"
+register = 72
+keyless = 96
+notes = [
+  { secs = 0.074, degree = 12, vel = 0.4 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "CoinA"
+at_secs = 0.06
+time = "secs"
+scale = "pentatonic"
+register = 96
+keyless = [96, 103]
+spread = 0.6
+echo = { secs = 0.03, semitones = 1, vel = 0.3 }
+notes = [
+  { secs = 0.1, degree = 1, vel = 0.8 },
+  { secs = 0.22, degree = 2, vel = 0.56 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "CoinB"
+at_secs = 0.06
+time = "secs"
+scale = "pentatonic"
+register = 96
+keyless = [103, 96]
+spread = 0.6
+echo = { secs = 0.03, semitones = 1, vel = 0.3 }
+notes = [
+  { secs = 0.14, degree = 3, vel = 0.72 },
+  { secs = 0.26, degree = 4, vel = 0.48 },
+]
+
+[[track]]
+kind = "notes"
+name = "register"
+instrument = "CoinC"
+at_secs = 0.06
+time = "secs"
+scale = "pentatonic"
+register = 96
+keyless = [96, 103]
+spread = 0.6
+echo = { secs = 0.03, semitones = 1, vel = 0.3 }
+notes = [
+  { secs = 0.18, degree = 5, vel = 0.64 },
+  { secs = 0.3, degree = 6, vel = 0.4 },
+]
+
+[[track]]
+kind = "notes"
+name = "brass"
+instrument = "Brass"
+notes = [
+  { degree = 1, vel = 0.55, pan = -0.4, len = 960 },
+  { degree = 3, vel = 0.55, len = 960 },
+  { degree = 5, vel = 0.55, pan = 0.4, len = 960 },
+]
+
+[[track]]
+kind = "notes"
+name = "glitter"
+instrument = "Glitter"
+at = 480
+scale = "pentatonic"
+register = 72
+keyless = [96, 103, 108, 115]
+spread = 0.8
+notes = [
+  { degree = [6, 15], vel = 0.5 },
+  { step = 120, degree = [6, 15], vel = 0.5 },
+  { step = 240, degree = [6, 15], vel = 0.5 },
+  { step = 360, degree = [6, 15], vel = 0.5 },
+  { step = 480, degree = [6, 15], vel = 0.5 },
+  { step = 600, degree = [6, 15], vel = 0.5 },
+]

@@ -16,7 +16,7 @@ use jodel_rhythm::grid::When;
 use jodel_rhythm::{Analysis, Region};
 use jodel_synth::{Command, Commands, Cue, PatchId, Synth, Tag};
 
-use super::palette::{Atom, BRASS};
+use super::palette::Atom;
 use super::*;
 use crate::core::karaoke::result::{Medal, SIGNING, STAMP_DOWN, UNROLL};
 use crate::tiers::Tier;
@@ -38,9 +38,13 @@ impl Commands for Sent {
     }
 }
 
-/// `atom`'s patch in Classic's (the theme the tests' conductors play).
-fn pid(atom: Atom) -> PatchId {
-    palette::id(0, atom)
+/// The slot of the instrument `name` in Classic's built-in stage (the
+/// theme the tests' conductors play).
+fn pid(name: &str) -> PatchId {
+    let (_, slots) = Stage::built_in(&crate::theme::CLASSIC);
+    slots
+        .slot(name)
+        .unwrap_or_else(|| panic!("no slot for {name}"))
 }
 
 impl Sent {
@@ -210,7 +214,7 @@ fn the_ladder_climbs_and_lands_on_the_tonic_at_every_rung() {
     for streak in 1..=first {
         c.event(&mut out, u64::from(streak), word(streak));
     }
-    let pop = pid(Atom::Pop);
+    let pop = pid("Pop");
     let pops: Vec<f32> = out
         .notes()
         .iter()
@@ -240,7 +244,7 @@ fn a_lower_step_keeps_the_rung_only_the_streak_lost_lets_it_go() {
     assert_eq!(c.rung, Some(Tier::ALL[0]));
     let called_off = out.0.iter().any(|c| matches!(c, Command::Cancel { .. }));
     assert!(!called_off, "{:?}", out.0);
-    let plucks = out.on(pid(Atom::Pluck));
+    let plucks = out.on(pid("Pluck"));
     assert!(plucks.is_empty(), "no stinger again: {plucks:?}");
     c.event(&mut out, 40_000, Event::Lost(Tier::ALL[0]));
     assert_eq!(c.rung, None);
@@ -250,7 +254,7 @@ fn a_lower_step_keeps_the_rung_only_the_streak_lost_lets_it_go() {
 fn a_stinger_picks_up_now_and_hits_on_the_beat_and_a_jump_misses_none() {
     let (mut c, mut out) = conductor();
     assert_eq!(c.event(&mut out, 15_000, word(rung(1))), BEAT);
-    let plucks = out.on(pid(Atom::Pluck));
+    let plucks = out.on(pid("Pluck"));
     assert_eq!(plucks[0], 15_000, "the pickup at once");
     assert!(plucks.contains(&BEAT), "the hit on the beat");
     assert!(
@@ -262,7 +266,7 @@ fn a_stinger_picks_up_now_and_hits_on_the_beat_and_a_jump_misses_none() {
     // The hit under 80 ms away: no pickup.
     let (mut c, mut out) = conductor();
     c.event(&mut out, BEAT - 2_000, word(rung(1)));
-    assert_eq!(out.on(pid(Atom::Pluck))[0], BEAT);
+    assert_eq!(out.on(pid("Pluck"))[0], BEAT);
     // Unsure: the hit at once.
     let (mut c, mut out) = conductor();
     c.time_by(unsure(NONE));
@@ -270,10 +274,10 @@ fn a_stinger_picks_up_now_and_hits_on_the_beat_and_a_jump_misses_none() {
     // A run that jumps past two rungs: the higher one's stinger.
     let (mut c, mut out) = conductor();
     c.event(&mut out, 1_000, word(rung(1) - 1));
-    assert!(out.on(pid(Atom::Chime)).is_empty());
+    assert!(out.on(pid("Chime")).is_empty());
     c.event(&mut out, 15_000, word(rung(2) + 1));
     assert_eq!(c.rung, Some(Tier::ALL[1]));
-    assert!(out.on(pid(Atom::Chime)).contains(&BEAT), "rung 2's bell");
+    assert!(out.on(pid("Chime")).contains(&BEAT), "rung 2's bell");
 }
 
 #[test]
@@ -286,14 +290,14 @@ fn the_payout_and_the_jackpot_land_with_room_their_whole_length() {
         8 * BEAT,
         "three beats of room from the downbeat in the gap"
     );
-    assert!(out.on(pid(Atom::SlamKick)).contains(&d));
+    assert!(out.on(pid("SlamKick")).contains(&d));
     // The payout after the top rung's stinger: its lead would be sung
     // over, so none; the rest of it all in the gap after the lines.
     let lines = [line(0, 3), line(5, 7), line(14, 40), None];
     let (mut c, mut out) = conductor();
     c.time_by(grid(lines));
     c.event(&mut out, BEAT / 2, word(rung(5)));
-    assert!(out.on(pid(Atom::Whoosh)).is_empty());
+    assert!(out.on(pid("Whoosh")).is_empty());
     let payout: Vec<u64> = out
         .notes()
         .iter()
@@ -307,12 +311,12 @@ fn the_payout_and_the_jackpot_land_with_room_their_whole_length() {
     let (mut c, mut out) = conductor();
     c.time_by(grid([line(0, 3), line(5, 7), line(14, 30), None]));
     c.event(&mut out, BEAT / 2, word(rung(5)));
-    assert_eq!(out.on(pid(Atom::Whoosh)), [32 * BEAT - BEAT]);
+    assert_eq!(out.on(pid("Whoosh")), [32 * BEAT - BEAT]);
 }
 
 /// The voices of `atoms` sounding in `s`.
-fn sounding(s: &Synth, atoms: &[Atom]) -> usize {
-    let patches: Vec<PatchId> = atoms.iter().map(|&a| pid(a)).collect();
+fn sounding(s: &Synth, atoms: &[&str]) -> usize {
+    let patches: Vec<PatchId> = atoms.iter().map(|a| pid(a)).collect();
     s.voices().filter(|v| patches.contains(&v.patch)).count()
 }
 
@@ -324,7 +328,7 @@ fn render(s: &mut Synth, frames: usize) {
 
 #[test]
 fn a_streak_lost_lets_the_held_sounds_go_and_calls_off_the_payout() {
-    let held = [Atom::Riser, Atom::Pad];
+    let held = ["Riser", "Pad"];
     let (mut c, mut s) = playing();
     c.event(&mut s, 1_000, word(rung(4)));
     c.event(&mut s, 2_000, word(rung(5) - 1));
@@ -340,7 +344,7 @@ fn a_streak_lost_lets_the_held_sounds_go_and_calls_off_the_payout() {
     c.event(&mut s, 2_000, Event::Lost(Tier::TOP));
     for _ in 0..80 {
         render(&mut s, 4_800);
-        assert_eq!(sounding(&s, &[Atom::Whoosh, Atom::Low]), 0);
+        assert_eq!(sounding(&s, &["Whoosh", "Low"]), 0);
     }
 }
 
@@ -350,13 +354,9 @@ fn the_riser_ends_by_itself_when_no_rung_comes() {
     c.event(&mut s, 0, word(rung(4)));
     c.event(&mut s, 1_000, word(rung(5) - 1));
     render(&mut s, (2 * BEAT) as usize);
-    assert_eq!(sounding(&s, &[Atom::Riser]), 1);
+    assert_eq!(sounding(&s, &["Riser"]), 1);
     render(&mut s, (BEAT + 9_600) as usize);
-    assert_eq!(
-        sounding(&s, &[Atom::Riser]),
-        0,
-        "three beats and its release"
-    );
+    assert_eq!(sounding(&s, &["Riser"]), 0, "three beats and its release");
 }
 
 #[test]
@@ -378,15 +378,11 @@ fn lost_releases_cost_only_the_held_sounds_own_time() {
         c.dropped()
     );
     render(&mut s, (4 * BEAT) as usize);
-    assert_eq!(
-        sounding(&s, &[Atom::Pad]),
-        2,
-        "held on past the lost release"
-    );
+    assert_eq!(sounding(&s, &["Pad"]), 2, "held on past the lost release");
     // Two bars from the last word that held it on (on beat 3), and its
     // release.
     render(&mut s, (8 * BEAT) as usize);
-    assert_eq!(sounding(&s, &[Atom::Pad]), 0, "ended by itself");
+    assert_eq!(sounding(&s, &["Pad"]), 0, "ended by itself");
 }
 
 #[test]
@@ -456,10 +452,7 @@ fn clinks_come_on_high_rungs_softer_when_thick_and_never_over_a_stinger() {
                 Command::At {
                     cue: Cue::Note { patch, note, .. },
                     ..
-                } if [Atom::CoinA, Atom::CoinB, Atom::CoinC]
-                    .iter()
-                    .any(|&a| pid(a) == patch) =>
-                {
+                } if ["CoinA", "CoinB", "CoinC"].iter().any(|&a| pid(a) == patch) => {
                     Some(note.velocity)
                 }
                 _ => None,
@@ -506,22 +499,12 @@ fn with_no_key_nothing_pitched_low_plays_and_the_pops_sit_high() {
         Event::Diploma(Diploma::Tick { k: 3, of: 12 }),
     );
     let pitched = [
-        Atom::Pluck,
-        BRASS[0],
-        BRASS[1],
-        Atom::Choir,
-        Atom::Pad,
-        Atom::Low,
-        Atom::Pip,
-        Atom::Wah,
-        Atom::PopBody,
-        Atom::Singer,
-        Atom::Burst,
-        Atom::Hiss,
+        "Pluck", "BrassSaw", "BrassPd", "Choir", "Pad", "Low", "Pip", "Wah", "PopBody", "Singer",
+        "Burst", "Hiss",
     ]
     .map(pid);
     assert!(out.notes().iter().all(|n| !pitched.contains(&n.1)));
-    let pop = pid(Atom::Pop);
+    let pop = pid("Pop");
     assert!(out
         .notes()
         .iter()
@@ -691,7 +674,7 @@ fn a_word_held_full_long_pops_bigger() {
     );
     let (mut c, mut out) = conductor();
     c.event(&mut out, 1, pop(1.0));
-    let body = pid(Atom::PopBody);
+    let body = pid("PopBody");
     let bodies: Vec<f32> = (out.notes().iter())
         .filter(|n| n.1 == body)
         .map(|n| n.2)
@@ -808,12 +791,13 @@ fn a_stamp_lands_on_the_sheet_when_drawn() {
 
 /// The notes on the announcer's voice: frame, pitch, velocity.
 fn sung(out: &Sent) -> Vec<(u64, f32, f32)> {
-    sung_in(out, 0)
+    sung_in(out, &crate::theme::CLASSIC)
 }
 
-/// The same on the announcer's voice of the theme at `theme`.
-fn sung_in(out: &Sent, theme: usize) -> Vec<(u64, f32, f32)> {
-    let singer = palette::id(theme, Atom::Singer);
+/// The same on the announcer's voice of `theme` (its slot in the theme's
+/// built-in stage).
+fn sung_in(out: &Sent, theme: &crate::theme::Theme) -> Vec<(u64, f32, f32)> {
+    let singer = Stage::built_in(theme).0.atom(Atom::Singer)[0];
     out.0
         .iter()
         .filter_map(|cmd| match *cmd {
@@ -858,7 +842,7 @@ fn the_call_lands_on_the_slam_s_beat_in_key() {
         assert!(in_a_minor(n.1), "{n:?} in key");
         assert!((48.0..=80.0).contains(&n.1), "{n:?} where a voice sings");
     }
-    let (burst, hiss) = (pid(Atom::Burst), pid(Atom::Hiss));
+    let (burst, hiss) = (pid("Burst"), pid("Hiss"));
     let noises = out
         .notes()
         .into_iter()
@@ -890,9 +874,9 @@ fn the_call_goes_with_the_slam() {
     for (k, t) in Tier::ALL.into_iter().enumerate() {
         let fx = &t.spec().fx;
         let slams = |list| strength(list, Fx::Slam) > 0.0;
-        let chimes = layer("phrase", "call", Some(t));
+        let chimes = layer(EventId::phrase(t), "call");
         assert_eq!(chimes, slams(fx.on_phrase), "{}", t.name());
-        let rungs = layer("rung", "call", Some(t));
+        let rungs = layer(EventId::rung(t), "call");
         assert_eq!(rungs, slams(fx.on_rung), "{}", t.name());
         assert!(call::times(t.multiplier()).is_some(), "×{}", t.multiplier());
         for other in &Tier::ALL[k + 1..] {
@@ -965,12 +949,15 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
         c.set_key(Some(&a_minor()), 0);
         c.announce(&mut out, 15_000, BEAT, Called::Times(Tier::TOP));
         c.announce(&mut out, 15_000, 4 * BEAT, Called::Name(Tier::TOP));
-        // On the theme's own voice alone.
-        let others = (crate::theme::THEMES.iter()).filter(|t| **t != theme);
-        assert!(others
-            .into_iter()
-            .all(|t| sung_in(&out, t.place()).is_empty()));
-        sung_in(&out, theme.place())
+        let sung = sung_in(&out, theme);
+        let (stage, _) = Stage::built_in(theme);
+        let noises = [stage.atom(Atom::Burst)[0], stage.atom(Atom::Hiss)[0]];
+        let voice = out.notes().len()
+            - (out.notes().iter())
+                .filter(|n| noises.contains(&n.1))
+                .count();
+        assert_eq!(sung.len(), voice, "{}: on its own voice alone", theme.name);
+        sung
     };
     let halloween = &crate::theme::HALLOWEEN;
     assert_eq!(calls(halloween), calls(&crate::theme::CLASSIC));
@@ -978,50 +965,41 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
     assert_ne!(halloween.patch(Atom::Singer), classic.patch(Atom::Singer));
 }
 
-/// The synth's bank holds every theme's atoms in their order, each where
-/// [`id`] says and found again by [`of`]: a theme is other patches of the
-/// one synth, so with nothing edited nothing is told it as the theme in
-/// force changes (the game sounds as it is made, bit for bit), and a
-/// conductor on another theme plays that theme's patches. The bench's
-/// slots come after them, no theme's.
+/// The synth's bank holds a slot an instrument each theme plays (swaps
+/// and all), each holding its instrument as built, the bench's slots after
+/// them: a conductor on a theme plays only its slots, and so Halloween its
+/// own pop where Classic plays the built-in one.
 #[test]
-fn every_theme_s_patches_are_in_the_synth_s_bank() {
-    let bank = bank(|t, a| t.patch(a));
-    assert_eq!(
-        bank.len(),
-        crate::theme::THEMES.len() * Atom::ALL.len() + super::AUDITION
-    );
-    let last = super::audition(super::AUDITION - 1);
-    assert_eq!((of(super::audition(0)), of(last)), (None, None));
-    let (_, synth) = Conductor::new(RATE, &crate::theme::CLASSIC);
-    for (k, (theme, atom)) in every().enumerate() {
-        let id = id(theme.place(), atom);
-        assert_eq!(id, PatchId::nth(k));
-        assert_eq!(of(id), Some((theme.place(), atom)));
-        assert_eq!(synth.patch(id), Some(&theme.patch(atom)));
+fn every_theme_s_instruments_are_in_its_synth_s_bank() {
+    let instruments = crate::instruments::Instruments::built_in();
+    for theme in crate::theme::THEMES {
+        let (stage, slots) = Stage::built_in(theme);
+        let (_, synth) = Conductor::new(RATE, theme);
+        for (id, name) in slots.held() {
+            assert_eq!(synth.patch(id).copied(), instruments.patch(name), "{name}");
+            assert!(stage.names().contains(name), "{name}");
+        }
+        assert!(synth.patch(super::audition(super::AUDITION - 1)).is_some());
+        let mut c = Conductor::planner(RATE, theme);
+        let mut out = Sent::default();
+        c.time_by(grid(NONE));
+        c.event(&mut out, 0, word(1));
+        let ids: Vec<PatchId> = out.notes().iter().map(|n| n.1).collect();
+        assert!(!ids.is_empty());
+        assert!(ids.iter().all(|&p| slots.named(p).is_some()));
     }
-    let halloween = &crate::theme::HALLOWEEN;
-    let mut c = Conductor::planner(RATE, halloween);
-    let mut out = Sent::default();
-    c.time_by(grid(NONE));
-    c.event(&mut out, 0, word(1));
-    let ids: Vec<PatchId> = out.notes().iter().map(|n| n.1).collect();
-    assert!(!ids.is_empty());
-    assert!(ids
-        .iter()
-        .all(|&p| of(p).is_some_and(|(t, _)| t == halloween.place())));
+    let (_, halloween) = Stage::built_in(&crate::theme::HALLOWEEN);
+    assert!(halloween.slot("Halloween Pop").is_some() && halloween.slot("Pop").is_none());
 }
 
-/// Whether Classic's moment `moment` has a track named `name` playing at
-/// `tier`.
-fn layer(moment: &str, name: &str, tier: Option<Tier>) -> bool {
-    let m = crate::moment::book(0).named(moment).expect(moment);
-    (m.tracks().iter()).any(|t| t.name() == Some(name) && t.tiers().has(tier))
-}
-
-/// The layers of Classic's `moments` playing at `tier`.
-fn layers_at(moments: &[&str], tier: Tier) -> Vec<&'static str> {
-    crate::moment::book(0).layers_at(moments, Some(tier))
+/// Whether the jingle Classic's event `event` plays (or one inside it) has
+/// a track named `name`.
+fn layer(event: EventId, name: &str) -> bool {
+    let (stage, _) = Stage::built_in(&crate::theme::CLASSIC);
+    let set = stage.jingles();
+    (stage.jingle(event).into_iter())
+        .flat_map(|place| set.played_from(place))
+        .any(|k| set.at(k).tracks().iter().any(|t| t.name() == Some(name)))
 }
 
 /// Each row sounds more than the one before: its rung adds a layer no
@@ -1030,22 +1008,22 @@ fn layers_at(moments: &[&str], tier: Tier) -> Vec<&'static str> {
 /// its phrase's chime is a choir.
 #[test]
 fn every_row_sounds_more_than_the_one_before() {
-    let streak = STREAK_MOMENTS;
-    let chime = ["chime", "phrase"];
+    use crate::sfx::bench::{chime_layers, streak_layers};
     for w in Tier::ALL.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let (ra, rb) = (layers_at(streak, a), layers_at(streak, b));
+        let (ra, rb) = (streak_layers(a), streak_layers(b));
         assert!(
             rb.iter().any(|l| !ra.contains(l)),
             "{} {}",
             a.name(),
             b.name()
         );
-        let (ca, cb) = (layers_at(&chime, a), layers_at(&chime, b));
-        let kept = |l: &&str| cb.contains(l) || (*l == "brass hit" && cb.contains(&"ta-daa"));
+        let (ca, cb) = (chime_layers(a), chime_layers(b));
+        let kept =
+            |l: &String| cb.contains(l) || (l == "brass hit" && cb.iter().any(|c| c == "ta-daa"));
         assert!(ca.iter().all(kept), "{} {}", a.name(), b.name());
         assert_ne!(ca, cb, "{} {}", a.name(), b.name());
     }
-    assert!(layers_at(streak, Tier::TOP).contains(&"payout"));
-    assert!(layers_at(&chime, Tier::TOP).contains(&"choir"));
+    assert!(streak_layers(Tier::TOP).iter().any(|l| l == "payout"));
+    assert!(chime_layers(Tier::TOP).iter().any(|l| l == "choir"));
 }

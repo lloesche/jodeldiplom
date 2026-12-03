@@ -1,26 +1,24 @@
-use std::path::PathBuf;
-
 use super::*;
+use crate::core::book::Status;
 use crate::core::keymap::{contexts, Context};
-use crate::core::sound_book::PatchStatus;
 use crate::core::{update, Action};
-use crate::sounds::{Library, Origin, Sound};
-use crate::store::library::{Answered, LibraryJob, Reloaded};
+use crate::instruments::Instrument;
+use crate::library::Origin;
+use crate::store::library::{Answered, ItemJob, Libraries, LibraryJob};
 
-/// A library in a folder of its own, its jobs done as the writer does
-/// them.
+/// The libraries in a folder of their own, their jobs done as the writer
+/// does them.
 struct Disk {
     _dir: jodel_testkit::TempDir,
-    library: Library,
-    themes: PathBuf,
+    libraries: Libraries,
 }
 
 impl Disk {
     fn new(name: &str) -> Disk {
         let dir = jodel_testkit::TempDir::new(name);
+        let data = crate::store::dirs::Data(dir.join("data"));
         Disk {
-            library: Library::open(dir.join("sounds")),
-            themes: dir.join("themes"),
+            libraries: Libraries::open(&data),
             _dir: dir,
         }
     }
@@ -30,8 +28,9 @@ impl Disk {
     fn run(&mut self, state: &mut State, fx: Vec<Effect>) {
         for e in fx {
             if let Effect::Library(job) = e {
-                let done = job.clone().run(&mut self.library, &self.themes);
-                let mut fresh = Reloaded::read(self.library.sounds(), &self.themes);
+                let job = *job;
+                let done = job.clone().run(&mut self.libraries);
+                let mut fresh = self.libraries.reloaded();
                 fresh.answered = Some(Answered { job, done });
                 update(state, Action::LibraryChanged(Box::new(fresh)));
             }
@@ -43,7 +42,7 @@ impl Disk {
 fn tab(disk: &Disk) -> State {
     let mut state = State::new("/music".into(), crate::config::Config::default());
     state.side = Side::Synth;
-    let fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
+    let fresh = disk.libraries.reloaded();
     update(&mut state, Action::LibraryChanged(Box::new(fresh)));
     state
 }
@@ -86,7 +85,7 @@ fn nudge(state: &mut State) {
 fn jobs(fx: &[Effect]) -> Vec<&LibraryJob> {
     (fx.iter())
         .filter_map(|e| match e {
-            Effect::Library(job) => Some(job),
+            Effect::Library(job) => Some(&**job),
             _ => None,
         })
         .collect()
@@ -116,23 +115,23 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
         },
     );
     synth(&mut state, SynthAction::SlideEnd);
-    assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
+    assert_eq!(state.patches.status("Pop"), Status::Edited);
     assert!(can(&state).does(Ask::Save) && can(&state).does(Ask::Undo));
     let edited = layer(&state).unwrap().1;
     let fx = op(&mut state, Op::SynthSave);
     assert_eq!(
         jobs(&fx),
-        [&LibraryJob::Save {
+        [&LibraryJob::Instrument(ItemJob::Save {
             name: "Pop".into(),
-            sound: Sound::Patch(edited)
-        }]
+            item: Instrument::Patch(edited)
+        })]
     );
     disk.run(&mut state, fx);
     assert_eq!(
         state.catalog.shelf.entry("Pop").unwrap().origin,
         Origin::Edited
     );
-    assert_eq!(state.patches.status("Pop"), PatchStatus::Kept);
+    assert_eq!(state.patches.status("Pop"), Status::Kept);
     let c = can(&state);
     assert!(c.does(Ask::AsBuilt) && !c.does(Ask::Save) && !c.does(Ask::Delete));
     // Edited again, the edit undone: as saved.
@@ -151,7 +150,8 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     assert!(jobs(&fx).is_empty());
     assert_eq!(state.synth.prompt.as_ref().unwrap().ask, Ask::AsBuilt);
     let fx = op(&mut state, Op::Accept);
-    assert_eq!(jobs(&fx), [&LibraryJob::Revert { name: "Pop".into() }]);
+    let revert = LibraryJob::Instrument(ItemJob::Revert { name: "Pop".into() });
+    assert_eq!(jobs(&fx), [&revert]);
     disk.run(&mut state, fx);
     assert_eq!(
         state.catalog.shelf.entry("Pop").unwrap().origin,
@@ -182,7 +182,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     let fx = op(&mut state, Op::Accept);
     assert!(matches!(
         jobs(&fx)[..],
-        [LibraryJob::SaveAs { name, sound: Sound::Patch(p), .. }]
+        [LibraryJob::Instrument(ItemJob::SaveAs { name, item: Instrument::Patch(p), .. })]
             if name == "Glow" && p.engine.engine() == engine
     ));
     assert_eq!(selected_name(&state), None, "waited for");
@@ -211,9 +211,9 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     let fx = op(&mut state, Op::Accept);
     assert_eq!(
         jobs(&fx),
-        [&LibraryJob::Delete {
+        [&LibraryJob::Instrument(ItemJob::Delete {
             name: "Glimmer".into()
-        }]
+        })]
     );
     disk.run(&mut state, fx);
     assert!(state.catalog.shelf.entry("Glimmer").is_none());
@@ -252,19 +252,15 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     // it and the original of the other.
     assert_eq!(
         jobs(&fx),
-        [&LibraryJob::SaveAs {
+        [&LibraryJob::Instrument(ItemJob::SaveAs {
             name: "Horns".into(),
-            sound: Sound::Layers(vec!["BrassSaw".into(), "Horns Pd".into()]),
-            copies: vec![("Horns Pd".into(), edited)],
-        }]
+            item: Instrument::Layers(vec!["BrassSaw".into(), "Horns Pd".into()]),
+            copies: vec![("Horns Pd".into(), Instrument::Patch(edited))],
+        })]
     );
-    assert_eq!(
-        state.patches.status("BrassPd"),
-        PatchStatus::Edited,
-        "not yet"
-    );
+    assert_eq!(state.patches.status("BrassPd"), Status::Edited, "not yet");
     disk.run(&mut state, fx);
-    assert_eq!(state.patches.status("BrassPd"), PatchStatus::AsBuilt);
+    assert_eq!(state.patches.status("BrassPd"), Status::AsBuilt);
     assert_eq!(selected_name(&state), Some("Horns"));
     assert_eq!(state.patches.patch("Horns Pd"), Some(edited));
     assert!(can(&state).does(Ask::Delete));
@@ -276,9 +272,9 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     assert!(state.synth.prompt.is_none());
     assert!(state.message.as_ref().unwrap().text.contains("Horns"));
     // A layered sound striking a sound that is no patch: not copied.
-    let layers = Sound::Layers(vec!["Pop".into(), "Brass".into()]);
-    disk.library.save_as("Odd", &layers).unwrap();
-    let fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
+    let layers = Instrument::Layers(vec!["Pop".into(), "Brass".into()]);
+    disk.libraries.instruments.save_as("Odd", &layers).unwrap();
+    let fresh = disk.libraries.reloaded();
     update(&mut state, Action::LibraryChanged(Box::new(fresh)));
     synth(&mut state, SynthAction::Pick("Odd".into()));
     assert!(!can(&state).does(Ask::SaveAs));
@@ -297,7 +293,7 @@ fn a_failed_write_gives_up_the_wait() {
     let fx = synth(&mut state, SynthAction::Confirm);
     let job = jobs(&fx)[0].clone();
     assert_eq!(state.synth.waiting.as_deref(), Some("Plop"));
-    let mut fresh = Reloaded::read(disk.library.sounds(), &disk.themes);
+    let mut fresh = disk.libraries.reloaded();
     fresh.answered = Some(Answered {
         job,
         done: Err("the disk is full".into()),
@@ -310,7 +306,7 @@ fn a_failed_write_gives_up_the_wait() {
         .unwrap()
         .text
         .contains("disk is full"));
-    assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
+    assert_eq!(state.patches.status("Pop"), Status::Edited);
     assert_eq!(state.synth.sound.as_deref(), selected_name(&state));
 }
 
@@ -321,20 +317,20 @@ fn a_failed_write_gives_up_the_wait() {
 fn a_read_only_library_refuses_every_write() {
     let disk = Disk::new("synth-read-only");
     let mut state = tab(&disk);
-    state.sounds_read_only = true;
+    state.library_read_only = true;
     synth(&mut state, SynthAction::Pick("Pop".into()));
     nudge(&mut state);
     assert!(can(&state).does(Ask::Save));
     let fx = op(&mut state, Op::SynthSave);
     assert!(jobs(&fx).is_empty());
-    assert_eq!(state.patches.status("Pop"), PatchStatus::Edited);
+    assert_eq!(state.patches.status("Pop"), Status::Edited);
     assert!(state.message.as_ref().unwrap().text.contains("not written"));
     for ask in [Ask::New, Ask::SaveAs] {
         synth(&mut state, SynthAction::Ask(ask));
         assert!(state.synth.prompt.is_none(), "{ask:?}");
     }
     op(&mut state, Op::SynthUndo);
-    assert_eq!(state.patches.status("Pop"), PatchStatus::AsBuilt);
+    assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
 }
 
 /// The search: `/` types it, the list holds the sounds whose names hold
@@ -470,7 +466,7 @@ fn copies_are_named_at_a_word_s_edge() {
     synth(&mut state, SynthAction::Pick("Bell".into()));
     let mut disk = disk;
     disk.run(&mut state, first);
-    assert_eq!(state.patches.status("Pop"), PatchStatus::AsBuilt);
-    assert_eq!(state.patches.status("Chime"), PatchStatus::Edited);
+    assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
+    assert_eq!(state.patches.status("Chime"), Status::Edited);
     assert_eq!(selected_name(&state), Some("Bell"), "not taken over");
 }

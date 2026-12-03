@@ -1,36 +1,34 @@
 //! The Themes tab's Moments section ([`crate::core::sequencer`]): the
-//! theme's moments listed in the left column (each by what it is in the
-//! game, a dot where it is edited, the accent's where kept), and the
-//! sequencer beside them:
-//! the moment's head across it (its name, where it stands, the tier Play
-//! plays at, Play, As built and Keep); under it, on the left, its tracks'
-//! overview ([`sequencer::steps`]: the height there is; compact while a
-//! track is chosen, three whole rows, scrolled past that), a track added,
-//! and the track chosen: its bar (its name, written by the keys; its
-//! instrument a step either way and the sounds it plays in the theme; its
-//! scale; its level; taken away), then on the grid its piano roll
-//! ([`sequencer::piano_roll`], the rest of the height) with the note
-//! under the cursor's panel (its tiers' chip, fixed or a range, held or as
-//! its patch holds it, its velocity); off the grid its settings as sliders
-//! and choices. An instrument's patch is the Synth tab's to edit; which
-//! sound a role plays is the Sounds section's.
+//! jingles listed in the left column (each by what it is in the game, a
+//! dot where it is edited, the accent's where kept), and the sequencer
+//! beside them: the jingle's head across it (its name, where it stands,
+//! Play, As built and Keep); under it, on the left, its tracks' overview
+//! ([`sequencer::steps`]: the height there is; compact while a track is
+//! chosen, three whole rows, scrolled past that), a track added, and the
+//! track chosen: its bar (its name, written by the keys; its instrument a
+//! step either way and the patches it plays in the theme; its scale; its
+//! level; taken away), then on the grid its piano roll
+//! ([`sequencer::piano_roll`], the rest of the height) with the note under
+//! the cursor's panel (fixed or a range, held or as its patch holds it,
+//! its velocity); off the grid its settings as sliders and choices. An
+//! instrument's patch is the Synth tab's to edit; what a theme swaps it
+//! for is the Sounds section's.
 
 use iced::widget::{column, container, row, scrollable, stack, text, Column, Row, Space};
 use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
 
-use crate::core::moment_book::Status;
+use crate::core::book::Status;
 use crate::core::sequencer::SeqAction;
 use crate::core::themes_tab::ThemesAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space, Tone};
 use crate::gui::pointer::Grab;
-use crate::gui::widgets::sequencer::{self, tier_color, tiers, View};
+use crate::gui::widgets::sequencer::{self, View};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
-use crate::moment::edit::{Edit, NoteOp, TrackOp};
-use crate::moment::knobs::{Knob, LEVEL};
-use crate::moment::{Degree, Instrument, Notes, Scale, Track};
-use crate::theme::Theme;
+use crate::jingle::edit::{Edit, NoteOp, TrackOp};
+use crate::jingle::knobs::{Knob, LEVEL};
+use crate::jingle::{Degree, Notes, Scale, Track};
 use crate::view::sequencer::SeqView;
 
 /// The ids the tests press.
@@ -68,7 +66,7 @@ fn label<'a>(said: impl text::IntoFragment<'a>) -> text::Text<'a> {
         .color(look::faint_ink())
 }
 
-/// The theme's moments, a row each, in a scrollable panel.
+/// The jingles, a row each, in a scrollable panel.
 pub fn list<'a>(s: &SeqView) -> Element<'a, Message> {
     let mut list = Column::<Element<'a, Message>>::new().spacing(2.0);
     for r in &s.rows {
@@ -76,7 +74,7 @@ pub fn list<'a>(s: &SeqView) -> Element<'a, Message> {
         let dot: Element<'a, Message> = match r.status {
             Status::AsBuilt => Space::new().width(6.0).boxed(),
             status => {
-                let tone = if matches!(status, Status::Kept | Status::Own) {
+                let tone = if status == Status::Kept {
                     look::GOOD
                 } else {
                     look::accent()
@@ -106,7 +104,7 @@ pub fn list<'a>(s: &SeqView) -> Element<'a, Message> {
             .padding(Padding::from([0.0, space::M]));
         let r = widgets::list_row(line.boxed())
             .selected(r.selected)
-            .on_press(seq(SeqAction::Moment(r.k)));
+            .on_press(seq(SeqAction::Jingle(r.k)));
         list = list.push(container(r).id(moment_id(k)).boxed());
     }
     widgets::panel(
@@ -126,8 +124,8 @@ const ROWS: usize = 3;
 /// The note's panel under the roll: its chips' line.
 const NOTE_PANEL: f32 = crate::gui::look::height::SMALL_CONTROL;
 
-/// What the widgets show besides the moment, as `s` has it in `theme`.
-fn widget_view(theme: &'static Theme, s: &SeqView) -> View {
+/// What the widgets show besides the jingle, as `s` has it.
+fn widget_view(s: &SeqView) -> View {
     View {
         selected: s.track,
         focus: Some(s.cursor),
@@ -135,16 +133,15 @@ fn widget_view(theme: &'static Theme, s: &SeqView) -> View {
         keys: s.keys,
         key: s.key,
         span: s.span,
-        theme,
         compact: s.track.is_some(),
     }
 }
 
-/// The editor: the moment's head across it; under it its overview and the
+/// The editor: the jingle's head across it; under it its overview and the
 /// track chosen.
 pub fn editor<'a>(s: &SeqView) -> Element<'a, Message> {
-    let view = widget_view(s.theme, s);
-    let n = s.moment.tracks().len();
+    let view = widget_view(s);
+    let n = s.jingle.tracks().len();
     let tall = if view.compact {
         Length::Fixed(sequencer::steps::height(n.min(ROWS), true))
     } else {
@@ -158,7 +155,7 @@ pub fn editor<'a>(s: &SeqView) -> Element<'a, Message> {
         Space::new().height(top),
         container(Space::new()).id(CHOSEN).width(Fill).height(h),
     ];
-    let steps = sequencer::steps(s.moment.clone(), view, |a| seq(widget_action(a)));
+    let steps = sequencer::steps(s.jingle.clone(), view, |a| seq(widget_action(a)));
     let overview = scrollable(
         container(stack![steps, mark])
             .id(OVERVIEW)
@@ -172,7 +169,7 @@ pub fn editor<'a>(s: &SeqView) -> Element<'a, Message> {
     let add = row![add_track(), Space::new().width(Fill), keys_said(s),]
         .spacing(space::S)
         .align_y(Alignment::Center);
-    let chosen = s.track.and_then(|t| Some((t, s.moment.tracks().get(t)?)));
+    let chosen = s.track.and_then(|t| Some((t, s.jingle.tracks().get(t)?)));
     let below: Element<'a, Message> = match chosen {
         Some((t, track)) => column![track_bar(s, t, track), track_body(s, view, t, track)]
             .spacing(space::S)
@@ -191,7 +188,7 @@ pub fn editor<'a>(s: &SeqView) -> Element<'a, Message> {
     .spacing(space::M)
     .width(Fill)
     .height(Fill);
-    column![head(s.theme, s), left]
+    column![head(s), left]
         .spacing(space::M)
         .width(Fill)
         .height(Fill)
@@ -227,15 +224,14 @@ fn keys_said<'a>(s: &SeqView) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The moment's head: what it is, where it stands, the tier Play plays
-/// at, Play, Undo edits, As built and Keep (each faded with nothing to
-/// do).
-fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
+/// The jingle's head: what it is, where it stands, Play, Undo edits, As
+/// built and Keep (each faded with nothing to do).
+fn head<'a>(s: &SeqView) -> Element<'a, Message> {
     let name = column![
-        label(format!("moments/{}.toml", s.moment.name)),
+        label(format!("jingles/{}.toml", s.jingle.name)),
         widgets::title(
             if s.title.is_empty() {
-                s.moment.name.clone()
+                s.jingle.name.clone()
             } else {
                 s.title.to_owned()
             },
@@ -244,35 +240,23 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
         ),
     ]
     .spacing(2.0);
-    let chips = tiers().fold(
-        Row::<Element<'a, Message>>::new().spacing(space::XS),
-        |r, tier| {
-            let name = tier.map_or("–", |t| t.spec().short);
-            r.push(Element::from(
-                widgets::chip(name)
-                    .small()
-                    .lit((s.tier == tier).then_some(tier_color(theme, tier)))
-                    .on_press(seq(SeqAction::Tier(tier))),
-            ))
-        },
-    );
     let tone = match s.status {
-        Status::AsBuilt | Status::Own => look::faint_ink(),
+        Status::AsBuilt => look::faint_ink(),
         Status::Kept => look::GOOD,
         Status::Edited | Status::KeptEdited => look::accent(),
     };
     let mut keep = widgets::secondary("Keep").small().id(KEEP);
-    if s.status.edited() {
+    if s.status.is_edited() {
         keep = keep.on_press(seq(SeqAction::Keep));
     }
     // Clay, as what is pressed is: faded while there is nothing to do.
     let mut revert = widgets::secondary("As built").small().id(REVERT);
-    if !matches!(s.status, Status::AsBuilt | Status::Own) {
+    if s.status != Status::AsBuilt {
         revert = revert.on_press(seq(SeqAction::AsBuilt));
     }
-    // The edits since the moment was last kept dropped (faded with none).
+    // The edits since the jingle was last kept dropped (faded with none).
     let mut undo = widgets::secondary("Undo edits").small().id(UNDO);
-    if s.status.edited() {
+    if s.status.is_edited() {
         undo = undo.on_press(seq(SeqAction::Undo));
     }
     let play = widgets::primary("Play")
@@ -283,15 +267,10 @@ fn head<'a>(theme: &Theme, s: &SeqView) -> Element<'a, Message> {
         ))
         .id(PLAY)
         .on_press(seq(SeqAction::Play));
-    let said = column![
-        row![label("Play at"), chips]
-            .spacing(space::S)
-            .align_y(Alignment::Center),
-        text(format!("The moment: {}", s.status.name()))
-            .size(size::LABEL)
-            .font(look::font::label())
-            .color(tone),
-    ]
+    let said = column![text(format!("The jingle: {}", s.status.name()))
+        .size(size::LABEL)
+        .font(look::font::label())
+        .color(tone),]
     .spacing(space::XS)
     .align_x(Alignment::End);
     row![
@@ -315,13 +294,13 @@ fn add_track<'a>() -> Element<'a, Message> {
             .small()
             .id("moment-add")
             .on_press(seq(SeqAction::Edit(Edit::Add {
-                instrument: Instrument::named("Pluck"),
+                instrument: "Pluck".into(),
             }))),
     )
 }
 
 /// The chosen track's bar: its name (written by the keys), its
-/// instrument a step either way and the sounds it plays in the theme, its
+/// instrument a step either way and the patches it plays in the theme, its
 /// scale (on the grid), its level (a track of notes'), taken away.
 fn track_bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let edit = |op: TrackOp| seq(SeqAction::Edit(Edit::track(t, op)));
@@ -346,7 +325,7 @@ fn track_bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
         // (a file's own) steps to the first or the last.
         let to = |by: i32| {
             let n = choices.len() as i32;
-            let at = choices.iter().position(|i| i.name == now.name);
+            let at = choices.iter().position(|i| i == now);
             let k = match (at, by > 0) {
                 (Some(at), _) => (at as i32 + by).rem_euclid(n),
                 (None, true) => 0,
@@ -362,7 +341,7 @@ fn track_bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
                     .on_press(to(-1)),
             ))
             .push(
-                text(now.name.clone())
+                text(now.to_owned())
                     .size(size::BODY)
                     .color(look::ink())
                     .boxed(),
@@ -415,13 +394,13 @@ fn track_bar<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
 fn track_body<'a>(s: &SeqView, view: View, t: usize, track: &Track) -> Element<'a, Message> {
     match track.grid() {
         Some(_) => column![
-            container(sequencer::piano_roll(s.moment.clone(), t, view, |a| {
+            container(sequencer::piano_roll(s.jingle.clone(), t, view, |a| {
                 seq(widget_action(a))
             }))
             .id(ROLL)
             .height(Fill),
             // One height, a note shown or not: the roll above never jumps.
-            container(note_panel(s.theme, s, t, track))
+            container(note_panel(s, t, track))
                 .height(NOTE_PANEL)
                 .align_y(Alignment::Center)
                 .clip(true),
@@ -434,36 +413,19 @@ fn track_body<'a>(s: &SeqView, view: View, t: usize, track: &Track) -> Element<'
     }
 }
 
-/// The note under the cursor in the roll: its chip (the tiers it plays
-/// at, of its track's), fixed or a range (its lowest and highest a step
-/// either way, within its scale's rows), held or as its patch holds it,
-/// its velocity a step either way.
-fn note_panel<'a>(theme: &Theme, s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
+/// The note under the cursor in the roll: fixed or a range (its lowest
+/// and highest a step either way, within its scale's rows), held or as its
+/// patch holds it, its velocity a step either way.
+fn note_panel<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let Some((k, n)) = s.note else {
-        return text(
-            "A note under the cursor shows here: its tiers, its pitch, how long, how hard",
-        )
-        .size(size::CAPTION)
-        .color(look::faint_ink())
-        .boxed();
+        return text("A note under the cursor shows here: its pitch, how long, how hard")
+            .size(size::CAPTION)
+            .color(look::faint_ink())
+            .boxed();
     };
     let edit = |op: NoteOp| seq(SeqAction::Edit(Edit::note(t, k, op)));
-    let own = track.tiers();
-    let chip = n.tiers.unwrap_or(own);
-    let chips = own.iter().fold(
-        Row::<Element<'a, Message>>::new().spacing(space::XS),
-        |r, tier| {
-            r.push(Element::from(
-                widgets::chip(tier.map_or("–", |x| x.spec().short))
-                    .small()
-                    .lit(chip.has(tier).then_some(tier_color(theme, tier)))
-                    .struck(!chip.has(tier))
-                    .on_press(edit(NoteOp::Tier(tier))),
-            ))
-        },
-    );
     let mut bar: Row<Element<'a, Message>> =
-        row![chips].spacing(space::S).align_y(Alignment::Center);
+        Row::new().spacing(space::S).align_y(Alignment::Center);
     if let (Some(d), Some(rows)) = (n.degree, track.grid()) {
         let top = rows.scale.top();
         let (low, high) = d.span();

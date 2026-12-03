@@ -17,6 +17,7 @@
 //! with the [`crate::view`] widgets.
 
 pub mod action;
+pub mod book;
 mod browse;
 pub mod bubbles;
 pub mod desk;
@@ -31,7 +32,6 @@ pub mod lanes;
 pub mod lyric_edit;
 pub mod mic;
 pub mod mics;
-pub mod moment_book;
 pub mod prep;
 pub mod preview;
 mod queue;
@@ -41,7 +41,6 @@ pub mod shader_tab;
 pub mod shine;
 pub mod singing;
 pub mod sliders;
-pub mod sound_book;
 pub mod stems;
 pub mod story;
 pub mod sync;
@@ -192,7 +191,7 @@ pub enum Side {
     /// A synth: the sound library, a sound's patch edited, loaded and
     /// saved, a keyboard ([`synth_tab`]); the whole width too.
     Synth,
-    /// The themes: each one's sounds by role and its moments in the
+    /// The themes: each one's instruments' swaps, and the jingles in the
     /// sequencer ([`themes_tab`]); the whole width too.
     Themes,
     /// Karaoke mode's looks as a workbench: the song's pictures drawn
@@ -767,23 +766,19 @@ pub struct State {
     /// The Synth tab: the sound selected, the search, the name being
     /// written, the keys held.
     pub synth: synth_tab::SynthTab,
-    /// The sound library's patches edited on the Synth tab and kept in the
-    /// data folder: what the effects play, each theme's atoms on the sounds
-    /// [`State::roles`] says.
-    pub patches: sound_book::SoundBook,
-    /// The sound each theme's atom is played on, as the themes map them.
-    pub roles: crate::themes::roles::RoleBank,
-    /// Whether the sound library is not written this session (the old
-    /// instruments not all taken into it: [`crate::themes::migrate`]):
+    /// The instruments' patches edited on the Synth tab and kept in the
+    /// data folder: what the effects play, each as the theme in force swaps
+    /// it.
+    pub patches: book::InstrumentBook,
+    /// Whether the libraries are not written this session (the user's data
+    /// not all taken into their layout: [`crate::themes::migrate`]):
     /// keeping and setting back are refused up front.
-    pub sounds_read_only: bool,
-    /// The game's moments edited on the Themes tab's sequencer and kept in
-    /// the user's themes (each theme's book in force is what the game
-    /// plays).
-    pub moments: moment_book::MomentBooks,
-    /// Every theme with its roles' sounds, and the sound library's list,
-    /// as the Themes tab and the Synth tab list them (read where the files
-    /// are).
+    pub library_read_only: bool,
+    /// The jingles edited on the sequencer and kept in the data folder
+    /// (each kept, else as built, is what the game plays).
+    pub jingles: book::JingleBook,
+    /// Every theme with its tables, and the libraries' lists, as the tabs
+    /// list them (read where the files are).
     pub catalog: crate::themes::catalog::Catalog,
     /// The Themes tab: the theme selected, its section, the role and the
     /// sequencer.
@@ -877,10 +872,9 @@ impl State {
             karaoke: karaoke::KaraokeState::default(),
             desk,
             synth: synth_tab::SynthTab::default(),
-            patches: sound_book::SoundBook::default(),
-            roles: crate::themes::roles::RoleBank::default(),
-            sounds_read_only: false,
-            moments: moment_book::MomentBooks::default(),
+            patches: book::InstrumentBook::default(),
+            library_read_only: false,
+            jingles: book::JingleBook::default(),
             catalog: crate::themes::catalog::Catalog::default(),
             themes_tab,
             shader: shader_tab::ShaderTab::default(),
@@ -897,15 +891,13 @@ impl State {
         self.screen == Screen::Main && self.side == side
     }
 
-    /// The sound library and the themes' mappings as read (at the start,
-    /// and after each of the library's jobs): the sounds' book (the edits
-    /// not kept carried onto it), the game's bank, the moments linked
-    /// through it again, the catalog (both tabs' list of the library), and
-    /// the job it answers.
+    /// The libraries and the themes' tables as read (at the start, and
+    /// after each of the library's jobs): the instruments' and the jingles'
+    /// books (the edits not kept carried onto them), the catalog (the tabs'
+    /// list of them), and the job it answers.
     pub fn take_library(&mut self, fresh: crate::store::library::Reloaded) {
-        self.patches = self.patches.carried_onto(fresh.sounds);
-        self.moments = self.moments.relinked(&fresh.roles);
-        self.roles = fresh.roles;
+        self.patches = self.patches.carried_onto(fresh.instruments);
+        self.jingles = self.jingles.carried_onto(fresh.jingles);
         self.catalog = fresh.catalog;
         // The job it answers, if any: a failure said once, by the Synth tab
         // waiting for it, else here.

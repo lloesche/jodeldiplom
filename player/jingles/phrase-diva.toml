@@ -1,0 +1,14 @@
+# A phrase rated: its chime (at the top its name called out where the
+# phrase's jingle lands).
+# Diva.
+variations = "phrase"
+lands = "beat"
+
+[[track]]
+kind = "jingle"
+jingle = "chime-diva"
+
+[[track]]
+kind = "jingle"
+name = "call"
+jingle = "phrase-call"

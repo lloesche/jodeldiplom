@@ -7,8 +7,8 @@
 
 use jodel_rhythm::key::{self, Key};
 
-use crate::moment::edit::Row;
-use crate::moment::{Notes, Scale};
+use crate::jingle::edit::Row;
+use crate::jingle::{Notes, Scale};
 
 /// A track's rows: its scale in the key, over its register, or its drum.
 #[derive(Clone, Copy, Debug, PartialEq)]

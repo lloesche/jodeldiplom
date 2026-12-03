@@ -24,7 +24,7 @@
 use std::path::PathBuf;
 
 use super::conductor::Event;
-use crate::core::singing::{Cue, Cursor, Moment, Singing};
+use crate::core::singing::{Cue, Cursor, Happening, Singing};
 
 /// An event cued: what, and when (the singing's time; `None`: at once).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,7 +98,7 @@ impl Moments {
 }
 
 /// The events of `m` at `clock`, into `out`.
-fn cue(m: &Moment, clock: f64, out: &mut Vec<Cued>) {
+fn cue(m: &Happening, clock: f64, out: &mut Vec<Cued>) {
     {
         let mut at = m.at;
         let mut push = |event: Event, at: f64| {
@@ -145,7 +145,7 @@ mod tests {
 
     /// Word `word`'s bubble bursting at `at` as `burst` (its place among
     /// those bursting together, and their count).
-    fn pop(at: f64, word: usize, burst: (usize, usize)) -> [Moment; 2] {
+    fn pop(at: f64, word: usize, burst: (usize, usize)) -> [Happening; 2] {
         let b = crate::core::singing::Burst {
             line: 0,
             word,
@@ -156,12 +156,12 @@ mod tests {
             held: 0.0,
         };
         [
-            Moment {
+            Happening {
                 at,
                 decided: at - 0.2,
                 cue: Cue::Pop(b),
             },
-            Moment {
+            Happening {
                 at: at + crate::core::bubbles::SWELL,
                 decided: at - 0.2,
                 cue: Cue::Splash(b),
@@ -169,7 +169,7 @@ mod tests {
         ]
     }
 
-    fn cues(moments: &[Moment], clock: f64) -> Vec<Cued> {
+    fn cues(moments: &[Happening], clock: f64) -> Vec<Cued> {
         let mut out = Vec::new();
         for moment in moments {
             cue(moment, clock, &mut out);
@@ -190,7 +190,7 @@ mod tests {
     /// lands, as any.
     #[test]
     fn a_shot_zaps_and_its_word_pops_as_it_lands() {
-        let shot = Moment {
+        let shot = Happening {
             at: 2.0,
             decided: 1.9,
             cue: Cue::Shot {
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn bubbles_bursting_together_ripple_up_the_ladder() {
-        let m: Vec<Moment> = (0..8).flat_map(|k| pop(2.0, k, (k, 8))).collect();
+        let m: Vec<Happening> = (0..8).flat_map(|k| pop(2.0, k, (k, 8))).collect();
         let c = cues(&m, 1.5);
         assert_eq!(c.len(), RIPPLE_MOST);
         for (j, cue) in c.iter().enumerate() {
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn the_streak_lost_and_a_phrase_rated_sound_at_once_the_top_with_its_jackpot() {
-        let at = |cue| Moment {
+        let at = |cue| Happening {
             at: 3.0,
             decided: 3.0,
             cue,

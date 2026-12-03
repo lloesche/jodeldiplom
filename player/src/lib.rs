@@ -29,11 +29,12 @@
 //! - [`config`], [`cli`], [`setup`], [`diag`]: the settings file, the
 //!   command line, the self-check (and the setup when it fails), and
 //!   `--diag`.
-//! - [`tiers`], [`theme`], [`themes`], [`sounds`]: the game's tiers, the
-//!   themes over them, the themes' data (a folder a theme, built in and
-//!   the user's over it: its moments and the sounds it plays the game's
-//!   roles on), and the sound library (the synth's sounds, built in and
-//!   the user's over them).
+//! - [`tiers`], [`theme`], [`themes`], [`library`], [`instruments`],
+//!   [`jingle`]: the game's tiers, the themes over them, the themes' data
+//!   (a folder a theme, built in and the user's over it: the jingle each
+//!   game event plays, the instruments it swaps), and the libraries (built
+//!   in and the user's over them) of the instruments (the synth's sounds)
+//!   and the jingles (short tunes of tracks of instruments).
 //! - [`single`], [`icon`], [`calendar`], [`trace`]: one player at a time,
 //!   its icon, the day, a timing trace.
 //! - [`gui`]: the iced window; every screen in iced's widgets, the lanes
@@ -52,12 +53,13 @@ pub mod desk_wiring;
 pub mod diag;
 pub mod gui;
 pub mod icon;
-pub mod moment;
+pub mod instruments;
+pub mod jingle;
+pub mod library;
 pub mod preview;
 pub mod setup;
 pub mod sfx;
 pub mod single;
-pub mod sounds;
 pub mod spectrum;
 pub mod store;
 pub mod sync;

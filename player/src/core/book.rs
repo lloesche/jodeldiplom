@@ -1,0 +1,348 @@
+//! A library's items as the window edits them ([`Book`]), by name: each
+//! item beneath the user's file (as built; none: the user's own), what is
+//! kept of it (the user's file), and what is edited and not kept yet. The
+//! instruments' patches are one ([`InstrumentBook`]: the Synth tab edits,
+//! keeps and reverts them, and the game plays each as the book has it,
+//! edits heard at once), the jingles another ([`JingleBook`]: the
+//! sequencer's; the game plays each kept or as built, a draft heard on its
+//! Play alone). The library writes what is kept
+//! ([`crate::store::library`]) and the book is read again once it has
+//! ([`Book::reloaded`]); its revision says when anything changed.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
+
+use jodel_synth::Patch;
+
+use crate::instruments::{Instrument, Instruments, Kind, Shelf};
+use crate::jingle::{Jingle, JingleSet, Jingles};
+use crate::library::{Collection, Item};
+
+/// Where an item stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// As built.
+    AsBuilt,
+    /// Edited, nothing kept.
+    Edited,
+    /// Kept, as it is (the user's own: as it is in its file).
+    Kept,
+    /// Kept, and edited since.
+    KeptEdited,
+}
+
+impl Status {
+    /// It said.
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::AsBuilt => "as built",
+            Status::Edited => "edited",
+            Status::Kept => "kept",
+            Status::KeptEdited => "kept, edited since",
+        }
+    }
+
+    /// Whether it has an edit not kept yet.
+    pub fn is_edited(self) -> bool {
+        matches!(self, Status::Edited | Status::KeptEdited)
+    }
+}
+
+/// An item: beneath the user's file, the user's file, the edit.
+#[derive(Clone, Debug, PartialEq)]
+struct Page<V> {
+    /// As built; none for the user's own.
+    beneath: Option<V>,
+    /// What the user's file holds, read over it.
+    kept: Option<V>,
+    /// What it is edited to, not kept yet.
+    edited: Option<V>,
+}
+
+impl<V> Page<V> {
+    /// It as kept or built.
+    fn stored(&self) -> Option<&V> {
+        self.kept.as_ref().or(self.beneath.as_ref())
+    }
+}
+
+/// A library's items (each as a `V`), edited or kept, by their names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Book<V> {
+    pages: Arc<BTreeMap<String, Page<V>>>,
+    /// Its revision: new at every change, never one another book had.
+    revision: u64,
+}
+
+/// The instruments' patches (a layered instrument has none of its own).
+pub type InstrumentBook = Book<Patch>;
+
+/// The jingles.
+pub type JingleBook = Book<Jingle>;
+
+/// A revision no book has had before (of all the player's books).
+fn next_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The patch of an instrument, if it is one.
+fn patch_of(i: Instrument) -> Option<Patch> {
+    i.patch().copied()
+}
+
+/// The built-in instruments' book.
+static INSTRUMENTS: LazyLock<InstrumentBook> =
+    LazyLock::new(|| Book::load(&Instruments::built_in(), patch_of));
+
+/// The built-in jingles' book.
+static JINGLES: LazyLock<JingleBook> = LazyLock::new(|| Book::load(&Jingles::built_in(), Some));
+
+impl Default for InstrumentBook {
+    /// The built-in instruments, as built.
+    fn default() -> InstrumentBook {
+        Book {
+            revision: next_revision(),
+            ..INSTRUMENTS.clone()
+        }
+    }
+}
+
+impl Default for JingleBook {
+    /// The built-in jingles, as built.
+    fn default() -> JingleBook {
+        Book {
+            revision: next_revision(),
+            ..JINGLES.clone()
+        }
+    }
+}
+
+impl<V: Clone + PartialEq> Book<V> {
+    /// Every item of `items` as it is read, each made a `V` by `value`
+    /// (none: not in the book): beneath the user's file (as built), and the
+    /// user's file.
+    pub fn load<T: Item>(items: &Collection<T>, value: impl Fn(T) -> Option<V>) -> Book<V> {
+        let pages = (items.list().into_iter())
+            .filter_map(|entry| {
+                let (built, mine) = items.split(&entry.name);
+                let page = Page {
+                    beneath: built.and_then(&value),
+                    kept: mine.and_then(&value),
+                    edited: None,
+                };
+                page.stored().is_some().then_some((entry.name, page))
+            })
+            .collect();
+        Book {
+            pages: Arc::new(pages),
+            revision: next_revision(),
+        }
+    }
+
+    /// `fresh` (the book as read from disk after the library changed) with
+    /// what this one has that is not on disk carried over, where its item
+    /// is still there: each edit not kept yet, and a keep the disk does not
+    /// hold (not written yet, or failed) as an edit: a keep is a keep once
+    /// it is on disk.
+    pub fn carried_onto(&self, mut fresh: Book<V>) -> Book<V> {
+        let pages = Arc::make_mut(&mut fresh.pages);
+        for (name, was) in self.pages.iter() {
+            let Some(now) = pages.get_mut(name) else {
+                continue;
+            };
+            let carried = match (&was.edited, &was.kept) {
+                (Some(edit), _) => Some(edit.clone()),
+                (None, Some(kept)) if now.kept.as_ref() != Some(kept) => Some(kept.clone()),
+                _ => None,
+            };
+            now.edited = carried.filter(|v| Some(v) != now.stored());
+        }
+        fresh
+    }
+
+    /// Every item's name, in order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.pages.keys().map(String::as_str)
+    }
+
+    /// The item `name`: edited, kept, or as built; none if the book has no
+    /// such item.
+    pub fn get(&self, name: &str) -> Option<&V> {
+        let page = self.pages.get(name)?;
+        page.edited.as_ref().or(page.stored())
+    }
+
+    /// The item `name` kept, or as built: what plays where edits are not
+    /// heard yet.
+    pub fn stored(&self, name: &str) -> Option<&V> {
+        self.pages.get(name)?.stored()
+    }
+
+    /// The item `name` as built: what "As built" goes back to (none: it is
+    /// the user's own, or none).
+    pub fn beneath(&self, name: &str) -> Option<&V> {
+        self.pages.get(name)?.beneath.as_ref()
+    }
+
+    /// What is kept of the item `name` (the user's file), if anything.
+    pub fn kept(&self, name: &str) -> Option<&V> {
+        self.pages.get(name)?.kept.as_ref()
+    }
+
+    /// Where the item `name` stands.
+    pub fn status(&self, name: &str) -> Status {
+        let Some(page) = self.pages.get(name) else {
+            return Status::AsBuilt;
+        };
+        match (page.kept.is_some(), page.edited.is_some()) {
+            (false, false) => Status::AsBuilt,
+            (false, true) => Status::Edited,
+            (true, false) => Status::Kept,
+            (true, true) => Status::KeptEdited,
+        }
+    }
+
+    /// Whether nothing is edited or kept over a built-in item.
+    pub fn is_empty(&self) -> bool {
+        (self.pages.values())
+            .all(|p| p.edited.is_none() && (p.kept.is_none() || p.beneath.is_none()))
+    }
+
+    /// Its revision, new at each change (an edit, a keep, a revert, a
+    /// reload) and never one of another book's: what plays from it looks
+    /// again when it moves.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The item `name` edited to `value` (none made of one that is as it
+    /// is kept or built); whether it changed.
+    pub fn set(&mut self, name: &str, value: V) -> bool {
+        if self.get(name) == Some(&value) {
+            return false;
+        }
+        let Some(page) = Arc::make_mut(&mut self.pages).get_mut(name) else {
+            return false;
+        };
+        page.edited = (Some(&value) != page.stored()).then_some(value);
+        self.revision = next_revision();
+        true
+    }
+
+    /// The item `name` changed by `change` (none made of a change that
+    /// leaves it as kept or built).
+    pub fn edit(&mut self, name: &str, change: impl FnOnce(&mut V)) {
+        let Some(mut value) = self.get(name).cloned() else {
+            return;
+        };
+        change(&mut value);
+        self.set(name, value);
+    }
+
+    /// The item `name` kept as it is now: what to write, or where it stands
+    /// when there is nothing to (as built, or kept already).
+    pub fn keep(&mut self, name: &str) -> Result<V, Status> {
+        let status = self.status(name);
+        let edited = self.pages.get(name).and_then(|p| p.edited.clone());
+        let (Some(value), Some(page)) = (edited, Arc::make_mut(&mut self.pages).get_mut(name))
+        else {
+            return Err(status);
+        };
+        page.kept = Some(value.clone());
+        page.edited = None;
+        self.revision = next_revision();
+        Ok(value)
+    }
+
+    /// The item `name`'s edit not kept yet dropped: it is as kept, or as
+    /// built, again; whether there was one.
+    pub fn undo(&mut self, name: &str) -> bool {
+        if self.pages.get(name).is_none_or(|p| p.edited.is_none()) {
+            return false;
+        }
+        if let Some(page) = Arc::make_mut(&mut self.pages).get_mut(name) {
+            page.edited = None;
+        }
+        self.revision = next_revision();
+        true
+    }
+
+    /// The item `name` back to as built, what was kept of it forgotten:
+    /// whether something was kept (none: it was as built). The user's own
+    /// item has nothing beneath it: its edit alone goes (nothing kept is
+    /// forgotten).
+    pub fn revert(&mut self, name: &str) -> Option<bool> {
+        let page = self.pages.get(name)?;
+        let own = page.beneath.is_none();
+        let kept = page.kept.is_some();
+        if page.edited.is_none() && (own || !kept) {
+            return None;
+        }
+        let at = Arc::make_mut(&mut self.pages).get_mut(name)?;
+        at.edited = None;
+        if !own {
+            at.kept = None;
+        }
+        self.revision = next_revision();
+        Some(!own && kept)
+    }
+}
+
+impl InstrumentBook {
+    /// The book read again from `instruments` (after the library changed),
+    /// what this one has that is not on disk carried over
+    /// ([`Book::carried_onto`]).
+    pub fn reloaded(&self, instruments: &Instruments) -> InstrumentBook {
+        self.carried_onto(Book::load(instruments, patch_of))
+    }
+
+    /// The instrument `name`'s patch: edited, kept, or as built.
+    pub fn patch(&self, name: &str) -> Option<Patch> {
+        self.get(name).copied()
+    }
+
+    /// What the instrument `name` strikes, each by its instrument's name,
+    /// with its patch as the book has it: a patch's itself, a layered one's
+    /// each layer as `shelf` lists them (one that is no patch here: none);
+    /// none at all for an instrument `shelf` does not list.
+    pub fn struck(&self, shelf: &Shelf, name: &str) -> Vec<(String, Option<Patch>)> {
+        let names: Vec<&str> = match shelf.entry(name).map(|e| e.kind) {
+            Some(Kind::Patch) => vec![name],
+            Some(Kind::Layered) => (shelf.names(name).unwrap_or_default().iter())
+                .map(String::as_str)
+                .collect(),
+            None => Vec::new(),
+        };
+        (names.into_iter())
+            .map(|n| (n.to_owned(), self.patch(n)))
+            .collect()
+    }
+}
+
+impl JingleBook {
+    /// The book read again from `jingles` (after the library changed),
+    /// what this one has that is not on disk carried over
+    /// ([`Book::carried_onto`]).
+    pub fn reloaded(&self, jingles: &Jingles) -> JingleBook {
+        self.carried_onto(Book::load(jingles, Some))
+    }
+
+    /// The jingles as the game plays them (each kept, else as built), put
+    /// together; with `draft` (a name) that one as edited.
+    pub fn set_of(&self, draft: Option<&str>) -> JingleSet {
+        let jingles = (self.pages.iter())
+            .filter_map(|(name, page)| {
+                let shown = (Some(name.as_str()) == draft)
+                    .then_some(page.edited.as_ref())
+                    .flatten();
+                shown.or(page.stored()).cloned()
+            })
+            .collect();
+        JingleSet::linked(jingles)
+    }
+}
+
+#[cfg(test)]
+mod tests;

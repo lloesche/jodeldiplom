@@ -1,0 +1,10 @@
+# A rung of the multiplier reached by a word: its stinger (at the top
+# its multiplier called out from the stinger's hit, its payout after
+# the stinger's end).
+# At the ×2 rung (Good).
+variations = "rung"
+lands = "beat"
+
+[[track]]
+kind = "jingle"
+jingle = "stinger-x2"

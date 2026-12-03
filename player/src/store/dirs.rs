@@ -9,7 +9,7 @@
 //!   beat analysis and waveforms, stems, lyrics found and our timings,
 //!   loudness, shine, story and scenes, and the lyrics edited and beat grid
 //!   fixed by hand); and
-//!   the user's own: the best scores sung and the game's sounds' patches
+//!   the user's own: the best scores sung, the instruments and jingles
 //!   and looks kept. Large. It is the folder [`DATA`] inside a parent
 //!   the settings name (`data_folder`), by default the system's place for
 //!   an app's own data ([`default_data_parent`]): `%LOCALAPPDATA%`,
@@ -32,8 +32,11 @@ pub const SETTINGS_FILE: &str = "config.toml";
 /// The user's themes' folder's name, in the data folder.
 pub const THEMES: &str = "themes";
 
-/// The user's sounds' folder's name, in the data folder.
-pub const SOUNDS: &str = "sounds";
+/// The user's instruments' folder's name, in the data folder.
+pub const INSTRUMENTS: &str = "instruments";
+
+/// The user's jingles' folder's name, in the data folder.
+pub const JINGLES: &str = "jingles";
 
 fn var(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
@@ -113,16 +116,22 @@ impl Data {
     }
 
     /// The user's themes, a folder each ([`crate::themes`]): their
-    /// `theme.toml`s (the sounds each plays the game's roles on) and
-    /// moments, over the built-in themes' files. The user's work.
+    /// `theme.toml`s, the jingles their events play and the instruments
+    /// they swap, over the built-in themes' files. The user's work.
     pub fn themes(&self) -> PathBuf {
         self.0.join(THEMES)
     }
 
-    /// The user's sounds ([`crate::sounds`]): the built-in ones edited,
+    /// The user's instruments ([`crate::instruments`]): the built-in ones
+    /// edited, and the user's own. The user's work.
+    pub fn instruments(&self) -> PathBuf {
+        self.0.join(INSTRUMENTS)
+    }
+
+    /// The user's jingles ([`crate::jingle`]): the built-in ones edited,
     /// and the user's own. The user's work.
-    pub fn sounds(&self) -> PathBuf {
-        self.0.join(SOUNDS)
+    pub fn jingles(&self) -> PathBuf {
+        self.0.join(JINGLES)
     }
 
     /// The looks kept on the Shader tab ([`crate::store::looks`]): the
@@ -137,10 +146,17 @@ impl Data {
 
     /// The folders a crash may have left a file half written in (never
     /// under a file's name, so never read): the models', the looks', the
-    /// user's sounds', every folder in the user's themes, the songs' (the
-    /// index), each song's folder and its scenes', as they are now.
+    /// user's instruments' and jingles', every folder in the user's themes,
+    /// the songs' (the index), each song's folder and its scenes', as they
+    /// are now.
     pub fn swept(&self) -> Vec<PathBuf> {
-        let mut dirs = vec![self.models(), self.looks(), self.sounds(), self.songs()];
+        let mut dirs = vec![
+            self.models(),
+            self.looks(),
+            self.instruments(),
+            self.jingles(),
+            self.songs(),
+        ];
         let mut under = vec![self.themes()];
         while let Some(dir) = under.pop() {
             let entries = std::fs::read_dir(&dir).into_iter().flatten().flatten();

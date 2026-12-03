@@ -51,7 +51,7 @@ mod undo;
 pub use bursts::Rescue;
 pub use demo::Demo;
 pub use judge::{KeyStep, SungKey, KEY_FRAMES, SHARE, TOLERANCE};
-pub use moments::{Burst, Cue, Cursor, Moment, Since};
+pub use moments::{Burst, Cue, Cursor, Happening, Since};
 pub use notes::{notes_of, LineNotes, Note, Notes};
 pub use tally::{Run, Tally};
 
@@ -516,7 +516,7 @@ impl Singing {
     }
 
     /// All the moments so far, in the order they were decided.
-    pub fn moments(&self) -> &[Moment] {
+    pub fn moments(&self) -> &[Happening] {
         self.log.all()
     }
 

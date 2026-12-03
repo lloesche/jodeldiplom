@@ -7,7 +7,7 @@
 use super::Context::*;
 use super::{Binding, Context, Key, KeyCode as K, Op};
 use crate::core::lyric_edit::Part;
-use crate::moment::cursor::Press;
+use crate::jingle::cursor::Press;
 
 const fn b(context: Context, keys: &'static [Key], op: Op, help: &'static str) -> Binding {
     Binding {
@@ -343,7 +343,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Themes, &[ch('[')], Op::ThemeStep(-1), "the theme before"),
     b(Themes, &[ch(']')], Op::ThemeStep(1), "the theme after"),
     b(Themes, &[ch('m')], Op::ThemesSection, "the sounds or the moments"),
-    b(Themes, &[ch('h')], Op::SeqPlay, "hear the role as the game plays it (the moments shown: play the moment, at the tier chosen)"),
+    b(Themes, &[ch('h')], Op::SeqPlay, "hear the role as the game plays it (the moments shown: play the jingle)"),
     b(ThemeSounds, &[DELETE, BACKSPACE], Op::ThemesReset, "the role's sound back to the one beneath yours (inherited, or the default)"),
     // The Shader tab.
     b(Shader, &[UP], Op::Up, "the preset above, drawn at once"),

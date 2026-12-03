@@ -1,131 +1,202 @@
-//! The sound library's and the themes' sounds' changes kept in the data
-//! folder ([`LibraryStore`]): the user's sounds ([`crate::sounds`]) and
-//! the roles their themes map to them ([`crate::themes::roles`]), on one
-//! thread, in the order asked, so a sound kept under a new name is there
-//! before a theme is mapped to it, and a sound renamed takes the themes'
-//! mappings to it along.
+//! The libraries' and the themes' tables' changes kept in the data folder
+//! ([`LibraryStore`]): the user's instruments ([`crate::instruments`]) and
+//! jingles ([`crate::jingle`]), and the swaps and events their themes name
+//! them in ([`crate::themes::swaps`], [`crate::themes::events`]), on one
+//! thread, in the order asked, so an item kept under a new name is there
+//! before a theme names it, and an item renamed takes the themes' lines
+//! naming it along.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use crate::core::sound_book::SoundBook;
+use crate::core::book::{InstrumentBook, JingleBook};
 use crate::core::Action;
-use crate::sounds::{Library, Sound, SoundError, Sounds};
+use crate::instruments::Instrument;
+use crate::jingle::Jingle;
+use crate::library::{Collection, Item, Library, LibraryError};
 use crate::store::dirs::Data;
 use crate::store::writer::Writer;
 use crate::themes::catalog::Catalog;
-use crate::themes::roles::RoleBank;
-use crate::themes::Themes;
+use crate::themes::{events, swaps, Themes};
 use crate::work::outbox::Outbox;
 
-/// A change to the library or to a theme's sounds.
+/// A change to one of the libraries' items.
 #[derive(Clone, Debug, PartialEq)]
-pub enum LibraryJob {
-    /// A sound kept as it is: an edit of the built-in one of its name, or
+pub enum ItemJob<T> {
+    /// An item kept as it is: an edit of the built-in one of its name, or
     /// the user's own ([`Library::save`]).
     Save {
         /// Its name.
         name: String,
         /// It.
-        sound: Sound,
+        item: T,
     },
-    /// A sound kept under a name no sound has ([`Library::save_as`]), with
-    /// the patches its layers copy, each under a name no sound has, written
-    /// first, all of it or none ([`Library::save_with_copies`]).
+    /// An item kept under a name no item has ([`Library::save_as`]), with
+    /// the items it copies, each under a name no item has, written first,
+    /// all of it or none ([`Library::save_with_copies`]).
     SaveAs {
         /// The new name.
         name: String,
         /// It.
-        sound: Sound,
-        /// The copies of a layered sound's layers it names: each name and
-        /// patch (none for a patch, or layers all copied before).
-        copies: Vec<(String, jodel_synth::Patch)>,
+        item: T,
+        /// The copies it names: each name and item (none: it names none, or
+        /// all copied before).
+        copies: Vec<(String, T)>,
     },
-    /// A built-in sound set back as built ([`Library::revert`]).
+    /// A built-in item set back as built ([`Library::revert`]).
     Revert {
         /// Its name.
         name: String,
     },
-    /// The user's own sound deleted ([`Library::delete`]).
+    /// The user's own item deleted ([`Library::delete`]).
     Delete {
         /// Its name.
         name: String,
     },
-    /// The user's own sound renamed ([`Library::rename`]), the user's
-    /// themes' mappings to it with it.
+    /// The user's own item renamed ([`Library::rename`]), the user's
+    /// themes' lines naming it with it.
     Rename {
         /// Its name.
         from: String,
         /// Its new name.
         to: String,
     },
-    /// A theme's role mapped to a sound, or its user's mapping taken away
-    /// (`None`: [`crate::themes::roles::set_sound`]).
-    Map {
+}
+
+/// A change to a library or to a theme's tables.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LibraryJob {
+    /// One of the instruments'.
+    Instrument(ItemJob<Instrument>),
+    /// One of the jingles'.
+    Jingle(ItemJob<Jingle>),
+    /// A theme's instrument swapped, or its user's swap taken away
+    /// (`None`: [`crate::themes::swaps::set`]).
+    Swap {
         /// The theme.
         theme: String,
-        /// The role.
-        role: String,
-        /// The sound.
-        sound: Option<String>,
+        /// The instrument.
+        instrument: String,
+        /// What it is swapped for.
+        to: Option<String>,
+    },
+    /// A theme's event mapped to a jingle, or its user's line taken away
+    /// (`None`: [`crate::themes::events::set`]).
+    Event {
+        /// The theme.
+        theme: String,
+        /// The event.
+        event: String,
+        /// The jingle.
+        jingle: Option<String>,
     },
 }
 
-impl LibraryJob {
-    /// Does it, in `library` and the user's themes in `themes`; what
-    /// failed, said.
-    pub fn run(self, library: &mut Library, themes: &Path) -> Result<(), String> {
-        use crate::themes::roles;
-        let (done, what) = match self {
-            LibraryJob::Save { name, sound } => (
-                library.save(&name, &sound),
-                format!("The sound {name} was not kept"),
+impl<T: Item> ItemJob<T> {
+    /// Does it in `library`, a rename taking the lines naming the item in
+    /// the user's themes along (`renamed`: from, to); what failed, said.
+    fn run(
+        self,
+        library: &mut Library<T>,
+        renamed: impl FnOnce(&str, &str) -> Result<(), Vec<String>>,
+    ) -> Result<(), String> {
+        let what = T::WHAT;
+        let (done, failed) = match self {
+            ItemJob::Save { name, item } => (
+                library.save(&name, &item),
+                format!("The {what} {name} was not kept"),
             ),
-            LibraryJob::SaveAs {
-                name,
-                sound,
-                copies,
-            } => (
-                library.save_with_copies(&name, &sound, &copies),
-                format!("The sound {name} was not kept"),
+            ItemJob::SaveAs { name, item, copies } => (
+                library.save_with_copies(&name, &item, &copies),
+                format!("The {what} {name} was not kept"),
             ),
-            LibraryJob::Revert { name } => (
+            ItemJob::Revert { name } => (
                 library.revert(&name),
-                format!("The sound {name} was not set back"),
+                format!("The {what} {name} was not set back"),
             ),
-            LibraryJob::Delete { name } => (
+            ItemJob::Delete { name } => (
                 library.delete(&name),
-                format!("The sound {name} was not deleted"),
+                format!("The {what} {name} was not deleted"),
             ),
-            LibraryJob::Rename { from, to } => {
-                // The new name written, the themes' mappings moved to it,
-                // then the old one gone: a crash anywhere leaves every
-                // mapping naming a sound there is.
-                let remap = || roles::rename_sound(themes, &from, &to).map_err(SoundError::Remap);
-                let done = library.rename(&from, &to, remap);
-                (done, format!("The sound {from} was not renamed"))
+            ItemJob::Rename { from, to } => {
+                // The new name written, the themes' lines moved to it, then
+                // the old one gone: a crash anywhere leaves every line
+                // naming an item there is.
+                let between = || renamed(&from, &to).map_err(LibraryError::Remap);
+                let done = library.rename(&from, &to, between);
+                (done, format!("The {what} {from} was not renamed"))
             }
-            LibraryJob::Map { theme, role, sound } => (
-                roles::set_sound(themes, &theme, &role, sound.as_deref()).map_err(Into::into),
-                format!("{theme}'s {role} was not mapped"),
-            ),
         };
-        done.map_err(|e| format!("{what}: {e}"))
+        done.map_err(|e| format!("{failed}: {e}"))
     }
 }
 
-/// The library and the themes' mappings as on disk after a job, read on
+/// The libraries the store writes, over the user's folders.
+pub(crate) struct Libraries {
+    /// The instruments.
+    pub(crate) instruments: Library<Instrument>,
+    /// The jingles.
+    pub(crate) jingles: Library<Jingle>,
+    /// The user's themes' folder.
+    themes: PathBuf,
+}
+
+impl Libraries {
+    /// The libraries over the user's folders in the data folder `data`.
+    pub(crate) fn open(data: &Data) -> Libraries {
+        Libraries {
+            instruments: Library::open(data.instruments()),
+            jingles: Library::open(data.jingles()),
+            themes: data.themes(),
+        }
+    }
+
+    /// Everything they and the user's themes hold, as read now.
+    pub(crate) fn reloaded(&self) -> Reloaded {
+        Reloaded::of(
+            &Themes::over(&self.themes),
+            self.instruments.items(),
+            self.jingles.items(),
+        )
+    }
+}
+
+impl LibraryJob {
+    /// Does it, in `libraries` and the user's themes; what failed, said.
+    pub(crate) fn run(self, libraries: &mut Libraries) -> Result<(), String> {
+        let themes = libraries.themes.clone();
+        match self {
+            LibraryJob::Instrument(job) => job.run(&mut libraries.instruments, |from, to| {
+                swaps::rename(&themes, from, to)
+            }),
+            LibraryJob::Jingle(job) => job.run(&mut libraries.jingles, |from, to| {
+                events::rename(&themes, from, to)
+            }),
+            LibraryJob::Swap {
+                theme,
+                instrument,
+                to,
+            } => swaps::set(&themes, &theme, &instrument, to.as_deref())
+                .map_err(|e| format!("{theme}'s {instrument} was not swapped: {e}")),
+            LibraryJob::Event {
+                theme,
+                event,
+                jingle,
+            } => events::set(&themes, &theme, &event, jingle.as_deref())
+                .map_err(|e| format!("{theme}'s {event} was not mapped: {e}")),
+        }
+    }
+}
+
+/// The libraries and the themes' tables as on disk after a job, read on
 /// the store's thread for the app to take ([`Action::LibraryChanged`]):
-/// the sounds' book, and each theme's atoms' sounds and layered roles
-/// (which the moments in memory are played through again: the moments
-/// themselves are not read here, their own store writes them).
+/// the instruments' and the jingles' books, and the catalog.
 #[derive(Clone, Debug)]
 pub struct Reloaded {
-    /// The sounds' book as on disk.
-    pub sounds: SoundBook,
-    /// Each theme's atom's sound, and its layered roles.
-    pub roles: RoleBank,
-    /// Every theme with its roles' sounds, and the library's list (the
-    /// Synth tab's and the Themes tab's).
+    /// The instruments' patches as on disk.
+    pub instruments: InstrumentBook,
+    /// The jingles as on disk.
+    pub jingles: JingleBook,
+    /// Every theme with its tables, and the libraries' lists (the tabs').
     pub catalog: Catalog,
     /// The job this reading answers, and how it went (none: read for no
     /// job).
@@ -143,19 +214,26 @@ pub struct Answered {
 }
 
 impl Reloaded {
-    /// Everything read from `sounds` and the user's themes in `themes`.
-    pub fn read(sounds: &Sounds, themes: &Path) -> Reloaded {
-        Reloaded::of(&Themes::over(themes), sounds)
+    /// Everything the data folder `data` holds.
+    pub fn read(data: &Data) -> Reloaded {
+        Reloaded::of(
+            &Themes::over(data.themes()),
+            &Collection::over(data.instruments()),
+            &Collection::over(data.jingles()),
+        )
     }
 
-    /// Everything `themes` and `sounds` hold: each theme resolved once
-    /// (the catalog), the game's bank made of that, and the sounds' book.
-    pub fn of(themes: &Themes, sounds: &Sounds) -> Reloaded {
-        let catalog = Catalog::read(themes, sounds);
+    /// Everything `themes`, `instruments` and `jingles` hold: the catalog
+    /// and the books.
+    pub fn of(
+        themes: &Themes,
+        instruments: &Collection<Instrument>,
+        jingles: &Collection<Jingle>,
+    ) -> Reloaded {
         Reloaded {
-            sounds: SoundBook::load(sounds),
-            roles: RoleBank::from_catalog(&catalog),
-            catalog,
+            instruments: InstrumentBook::default().reloaded(instruments),
+            jingles: JingleBook::default().reloaded(jingles),
+            catalog: Catalog::read(themes, instruments, jingles),
             answered: None,
         }
     }
@@ -173,13 +251,12 @@ pub struct LibraryStore {
 impl LibraryStore {
     /// A store in the data folder `data`, saying what it did to `outbox`.
     pub fn new(data: &Data, outbox: Outbox) -> LibraryStore {
-        let mut library = Library::open(data.sounds());
-        let themes: PathBuf = data.themes();
+        let mut libraries = Libraries::open(data);
         let told = outbox.clone();
         let writer = Writer::new(outbox, move |job: LibraryJob| {
             let asked = job.clone();
-            let done = job.run(&mut library, &themes);
-            let mut fresh = Reloaded::read(library.sounds(), &themes);
+            let done = job.run(&mut libraries);
+            let mut fresh = libraries.reloaded();
             fresh.answered = Some(Answered { job: asked, done });
             // Its failure goes with its answer, said there once.
             told.send(Action::LibraryChanged(Box::new(fresh)));

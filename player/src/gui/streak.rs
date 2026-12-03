@@ -145,14 +145,14 @@ impl Streak {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::singing::Moment;
+    use crate::core::singing::Happening;
 
-    fn since(moments: &[Moment], sought: bool) -> Since<'_> {
+    fn since(moments: &[Happening], sought: bool) -> Since<'_> {
         Since { moments, sought }
     }
 
-    fn phrase(end: f64, tier: Option<crate::core::shine::Tier>) -> Moment {
-        Moment {
+    fn phrase(end: f64, tier: Option<crate::core::shine::Tier>) -> Happening {
+        Happening {
             at: end,
             decided: end,
             cue: Cue::Phrase(Shone {
@@ -217,7 +217,7 @@ mod tests {
         let mut s = Streak::default();
         let first = Tier::ALL[0];
         singing.tally.streak = first.spec().streak;
-        let up = [Moment {
+        let up = [Happening {
             at: 1.0,
             decided: 1.0,
             cue: Cue::StreakUp(first),

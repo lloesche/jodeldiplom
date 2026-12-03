@@ -1,0 +1,25 @@
+# A step of a song's preparation found something: a soft pluck up the
+# chord for each later step, a glint an octave over it a moment after.
+lands = "now"
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+scale = "chord"
+keyless = "chord"
+transposes = true
+notes = [
+  { degree = 3, vel = 0.45 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Glint"
+time = "secs"
+scale = "chord"
+register = 72
+keyless = "chord"
+transposes = true
+notes = [
+  { secs = 0.05, degree = 3, vel = 0.25 },
+]

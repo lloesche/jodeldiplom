@@ -831,14 +831,14 @@ fn main() {
             ("themes-seq", {
                 // The moments shown: the top rung's stinger open in the
                 // sequencer, no track chosen.
-                themes_seq(&state, "stinger", &[])
+                themes_seq(&state, "stinger-x32", &[])
             }),
             ("themes-seq-roll", {
                 // Its arpeggio chosen: its roll and the sounds it plays,
                 // the keys the sequencer's, the cursor on a note with a chip.
                 use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::moment::cursor::{Focus, On};
-                use jodeldiplom::moment::edit::Row;
+                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 5,
                     tick: 720,
@@ -846,7 +846,7 @@ fn main() {
                 };
                 themes_seq(
                     &state,
-                    "stinger",
+                    "stinger-x32",
                     &[SeqAction::Press {
                         focus,
                         on: On::Roll,
@@ -860,8 +860,8 @@ fn main() {
                 // (its glow inside the grid), the moment edited (Undo
                 // edits beside As built).
                 use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::moment::cursor::{Focus, On};
-                use jodeldiplom::moment::edit::{Edit, Reach, Row, TrackOp};
+                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::edit::{Edit, Reach, Row, TrackOp};
                 let focus = Focus {
                     track: 9,
                     tick: 480,
@@ -875,7 +875,7 @@ fn main() {
                 };
                 themes_seq(
                     &state,
-                    "stinger",
+                    "stinger-x32",
                     &[
                         SeqAction::Track(Some(9)),
                         SeqAction::Press {
@@ -1144,7 +1144,7 @@ fn themes_seq(
     use jodeldiplom::core::themes_tab::{Section, ThemesAction};
     let mut s = state.clone();
     s.side = Side::Themes;
-    let k = (s.moments.names(s.theme()))
+    let k = (jodeldiplom::core::sequencer::names(&s))
         .position(|n| n == moment)
         .unwrap_or(0);
     let seq = |a| Action::Themes(ThemesAction::Seq(a));
@@ -1152,7 +1152,7 @@ fn themes_seq(
         &mut s,
         Action::Themes(ThemesAction::Section(Section::Moments)),
     );
-    jodeldiplom::core::update(&mut s, seq(SeqAction::Moment(k)));
+    jodeldiplom::core::update(&mut s, seq(SeqAction::Jingle(k)));
     for a in then {
         jodeldiplom::core::update(&mut s, seq(a.clone()));
     }

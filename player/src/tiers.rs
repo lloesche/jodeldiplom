@@ -7,8 +7,8 @@
 //! colour on the stage and the diploma, the meter's fill, how strongly the
 //! singing glows while at it and what that lights (the streak's rainbow,
 //! the lane, the backdrop), its mark on the song's progress, its sticker,
-//! which of its moments' tracks play at it (the theme's moments say:
-//! [`crate::moment`]). Each row is a rung of the multiplier too, named
+//! the game's events of its rung or its tier (each its jingle:
+//! [`crate::sfx::conductor::events`]). Each row is a rung of the multiplier too, named
 //! after it: reached at so many words hit in a row ([`TierSpec::streak`]),
 //! ×2 the first's, doubling a rung ([`crate::core::singing::rung`],
 //! [`Tier::multiplier`]).
