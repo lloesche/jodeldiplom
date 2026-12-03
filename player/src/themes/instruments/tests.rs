@@ -244,3 +244,25 @@ fn a_broken_layered_file_is_passed_over() {
     assert_eq!(layered(&themes, "fall", "Brass"), Some(vec![Atom::BrassPd]));
     assert_eq!(layered(&themes, "fall", "Tuba"), None);
 }
+
+/// Writes the snapshot of every built-in (theme, role) resolved patch.
+#[test]
+#[ignore]
+fn write_resolved_snapshot() {
+    let themes = Themes::built_in();
+    let mut out = String::new();
+    let names = [super::super::PLAIN].into_iter().chain(THEMES.iter().map(|t| t.name));
+    for theme in names {
+        for atom in Atom::ALL {
+            let patch = split(&themes, theme, atom).0.unwrap();
+            let debug = jodel_dsp::fnv1a(format!("{patch:?}").as_bytes());
+            let text = jodel_dsp::fnv1a(patch.to_text().as_bytes());
+            out += &format!("{theme} {} {debug:016x} {text:016x}\n", atom.name());
+        }
+        let brass = layered(&themes, theme, "Brass").unwrap();
+        let brass: Vec<&str> = brass.iter().map(|a| a.name()).collect();
+        out += &format!("{theme} Brass layers {}\n", brass.join(" "));
+    }
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/themes/roles/resolved.txt");
+    durable::write_atomic(&file, out.as_bytes()).unwrap();
+}
