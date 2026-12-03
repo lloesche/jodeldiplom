@@ -199,6 +199,9 @@ pub fn search_field<'a>(
     } else {
         text(typed).size(size::BODY).color(look::ink())
     };
+    let said = said
+        .wrapping(text::Wrapping::None)
+        .ellipsis(text::Ellipsis::End);
     let mut words = row![
         widgets::icon(widgets::Icon::Search)
             .size(14.0)
@@ -210,9 +213,9 @@ pub fn search_field<'a>(
     if editing {
         words = words.push(caret());
     }
+    // What is typed takes the room the count leaves, cut where it ends.
     let field = row![
-        words,
-        Space::new().width(Fill),
+        container(words).width(Fill).clip(true),
         text(format!("{shown} of {total}"))
             .size(size::CAPTION)
             .font(look::font::numbers())
