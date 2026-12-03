@@ -1,7 +1,7 @@
 //! A theme's moments as files (`docs/moments.md`): `moments/<name>.toml`
 //! ([`path`]), each read through the theme's layers and split at the
-//! user's own file of that theme ([`split`], as its instruments are:
-//! [`super::instruments`]): what stands beneath it (what "As built" goes
+//! user's own file of that theme ([`split`], as a sound is at the user's
+//! edit of it: [`crate::sounds`]): what stands beneath it (what "As built" goes
 //! back to) and the user's file over it, where it reads. The Synth tab's
 //! sequencer keeps a moment as the user's file of its theme (the model's
 //! own writer: [`Moment::to_toml`]) and forgets it by removing that

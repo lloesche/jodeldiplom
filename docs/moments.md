@@ -13,12 +13,12 @@ A theme's moments are read through its layers like its other files
 for what it lacks; a file that does not read is noted and the one beneath
 it taken). The built-in ones are Plain's (`player/themes/plain/moments/`),
 which every built-in theme is based on, so every theme plays them on its
-own **instruments** (an instrument is a patch of the theme: `Pop`,
-`PopBody`, `Chime`, … as the Synth tab names them; or one layered of
-several, every note struck on each: `Brass`, which the theme's
-`instruments/Brass.layers` lists, a patch a line, its saw and its phase
-distortion; the first such file of its layers that names patches there
-are, a broken one noted and passed over). The game plays each theme's moments as the user keeps them
+own **instruments** (an instrument is a role the theme plays on a sound
+of the library: `Pop`, `PopBody`, `Chime`, … as the Synth tab names them;
+or one layered of several, every note struck on each: `Brass`, whose
+sound `Brass.layers` lists its saw and its phase distortion, each played
+as the theme's role of that name; a theme's mapping to a sound that
+cannot play it is noted and passed over: `docs/themes.md`). The game plays each theme's moments as the user keeps them
 (`core::moment_book`: read at the start, made anew at each Keep), the
 built-in ones (`moment::book`) where the user has none. The Synth tab's
 sequencer edits them (`core::sequencer`, the edits `moment::edit`, each

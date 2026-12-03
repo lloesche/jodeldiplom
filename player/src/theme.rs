@@ -492,9 +492,10 @@ impl Theme {
             .unwrap_or(crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0))
     }
 
-    /// `atom`'s patch: its built-in instrument ([`crate::themes`]).
+    /// `atom`'s patch as built: the built-in sound the theme plays it on
+    /// ([`crate::themes::roles`]).
     pub fn patch(&self, atom: Atom) -> Patch {
-        crate::themes::instruments::built_in(self, atom)
+        crate::themes::roles::built_in(self, atom)
     }
 
     /// Whether it holds `fx` throughout.
@@ -627,7 +628,7 @@ mod tests {
             assert_eq!(c.color(t), t.spec().color);
         }
         for a in Atom::ALL {
-            assert!(!crate::themes::instruments::built_in_own(c, a), "{a:?}");
+            assert!(!crate::themes::roles::built_in_own(c, a), "{a:?}");
         }
         let accent = crate::view::palette::ACCENT.map(|b| f32::from(b) / 255.0);
         assert_eq!(c.accent(), accent);
@@ -763,7 +764,7 @@ mod tests {
         assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
         assert_ne!(HALLOWEEN.ui, CLASSIC.ui);
         assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
-        let own = |a: &Atom| crate::themes::instruments::built_in_own(&HALLOWEEN, *a);
+        let own = |a: &Atom| crate::themes::roles::built_in_own(&HALLOWEEN, *a);
         assert!(Atom::ALL.iter().any(own));
     }
 
@@ -936,7 +937,7 @@ mod tests {
             Atom::Wah,
             Atom::Singer,
         ] {
-            assert!(crate::themes::instruments::built_in_own(&FALL, a), "{a:?}");
+            assert!(crate::themes::roles::built_in_own(&FALL, a), "{a:?}");
             for other in THEMES.iter().filter(|t| t.name != FALL.name) {
                 assert_ne!(FALL.patch(a), other.patch(a), "{} {a:?}", other.name);
             }

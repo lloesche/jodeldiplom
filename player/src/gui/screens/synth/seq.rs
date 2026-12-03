@@ -367,7 +367,7 @@ fn track_bar<'a>(theme: &Theme, s: &SeqView, t: usize, track: &Track) -> Element
         row![named].spacing(space::S).align_y(Alignment::Center);
     let steps = matches!(track, Track::Notes(_) | Track::Trail(_) | Track::Climb(_));
     if let Some(now) = track.instrument().filter(|_| steps) {
-        let choices = crate::themes::instruments::choices(theme.place());
+        let choices = crate::themes::roles::choices(theme.place());
         // Stepped from where it is among the choices; one not among them
         // (a file's own) steps to the first or the last.
         let to = |by: i32| {

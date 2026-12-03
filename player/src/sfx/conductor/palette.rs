@@ -1,8 +1,8 @@
 //! The conductor's instruments (its patch bank): the atoms its sounds are
 //! made of ([`Atom`], every one in [`Atom::ALL`]), each one patch of our
-//! own synth ([`jodel_synth`]), a theme's instrument ([`crate::themes`]:
-//! the built-in ones are data, in `player/themes/<theme>/instruments/`,
-//! Plain's every atom's), and the bank they are made into, every
+//! own synth ([`jodel_synth`]), the sound its theme plays it on
+//! ([`crate::themes::roles`]: the built-in sounds are data, in
+//! `player/sounds/`, one named like each atom), and the bank they are made into, every
 //! theme's atoms in it ([`bank`], each by [`id`]: a theme is other patches
 //! of the same bank): the bubble's pop, its body and glint, three coins for
 //! the clinks, the zap, ticks and pips, a whirr and a sad trombone for the
@@ -32,11 +32,11 @@ use crate::theme::{Theme, THEMES};
 /// The atoms, and all of them in their order.
 macro_rules! atoms {
     ($($name:ident,)*) => {
-        /// What a sound is made of: one patch each, a theme's instrument
-        /// ([`crate::themes::instruments`]).
+        /// What a sound is made of: one patch each, a role a theme plays
+        /// on a sound of the library ([`crate::themes::roles`]).
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Atom {
-            $(#[doc = concat!("`", stringify!($name), "`: its patch says what it is (its instrument's file).")] $name,)*
+            $(#[doc = concat!("`", stringify!($name), "`: its patch says what it is (its sound's file).")] $name,)*
         }
 
         impl Atom {

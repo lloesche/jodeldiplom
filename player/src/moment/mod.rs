@@ -174,11 +174,12 @@ impl<'de> Deserialize<'de> for Tiers {
     }
 }
 
-/// An instrument, written as its name: one of the theme's patches (an
-/// atom of the conductor's: `Pop`), or one layered of several, every note
-/// struck on each (`Brass`: the theme's `instruments/Brass.layers` lists
-/// them, [`crate::themes::instruments::layered`]), found as its moments
-/// are read ([`Book`]).
+/// An instrument, written as its name: a role the theme plays on a sound
+/// of the library, one of its patches (an atom of the conductor's: `Pop`),
+/// or one layered of several, every note struck on each (`Brass`: the
+/// layered sound the theme plays it on lists them,
+/// [`crate::themes::roles::layered`]), found as its moments are read
+/// ([`Book`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instrument {
     /// Its name.

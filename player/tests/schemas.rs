@@ -99,8 +99,10 @@ fn the_layout_is_pinned() {
     text += &format!("{folder}/{}/{seeds}\n", song::SCENES);
     let themes = jodeldiplom::store::dirs::THEMES;
     text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::MANIFEST);
-    let instrument = jodeldiplom::themes::instruments::path(jodeldiplom::sfx::conductor::Atom::Pop);
-    text += &format!("{themes}/<theme>/{}\n", instrument.replace("Pop", "<atom>"));
+    let sounds = jodeldiplom::store::dirs::SOUNDS;
+    for kind in jodeldiplom::sounds::Kind::ALL {
+        text += &format!("{sounds}/<sound>.{}\n", kind.extension());
+    }
     pinned(&cache::LAYOUT, "txt", cache::LAYOUT.wrap(&text).as_bytes());
 }
 
@@ -351,8 +353,8 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
     use jodeldiplom::sfx::conductor::Atom;
+    use jodeldiplom::sounds::{from_text, to_text};
     use jodeldiplom::theme::CLASSIC;
-    use jodeldiplom::themes::instruments::{from_text, to_text};
     // The bubble's pop edited: a longer decay, more reverb, mono.
     let built = CLASSIC.patch(Atom::Pop);
     let mut pop = built;

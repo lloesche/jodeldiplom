@@ -11,10 +11,10 @@
 //! edit is heard on the next play, the game's in that theme too: the
 //! patches live in the state's book ([`crate::core::patch_book`]), which
 //! the effects play every theme's from. A patch kept is written as the
-//! theme's instrument in the user's themes in the data folder
-//! (`themes/<theme>/instruments/<atom>.txt`: [`crate::themes`]) and
-//! loaded over the built-in one at the start; set back as built, the
-//! user's file goes and the one under it comes back. The keyboard
+//! sound the theme plays the atom on, in the user's sounds in the data
+//! folder (`sounds/<sound>.txt`: [`crate::sounds`]), and loaded over the
+//! built-in one at the start; set back as built, the user's file goes and
+//! the built-in sound comes back. The keyboard
 //! plays the selected atom's patch: two octaves on screen, and the
 //! computer's keys (`a` to `'` the white keys, `w e t y u o p` the black
 //! ones, `z` and `x` an octave down and up), each note held as long as
@@ -29,6 +29,7 @@ use super::sequencer::{self, Mode, Seq, SeqAction};
 use super::{Effect, Side, State};
 use crate::sfx::bench::{self, Held, Sound, What, SOUNDS};
 use crate::sfx::conductor::Atom;
+use crate::store::library::LibraryJob;
 use crate::theme::{Theme, THEMES};
 use crate::tiers::Tier;
 
@@ -414,18 +415,18 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The atom's patch kept as it is now, written as the theme's instrument
-/// in the user's themes.
+/// The atom's patch kept as it is now, written as its sound in the user's
+/// sounds.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     let (theme, atom) = (state.bench_theme(), atom(state));
+    let name = state.patches.sound(theme, atom).to_owned();
     match state.patches.keep(theme, atom) {
         Ok(patch) => {
-            fx.push(Effect::KeepInstrument {
-                theme,
-                atom,
-                patch: Some(patch),
-            });
-            state.info(format!("{} kept", atom.name()));
+            state.info(format!("{name} kept"));
+            fx.push(Effect::Library(LibraryJob::Save {
+                name,
+                sound: crate::sounds::Sound::Patch(patch),
+            }));
         }
         Err(super::patch_book::PatchStatus::AsBuilt) => {
             state.info("Nothing to keep: it is as built");
@@ -434,21 +435,18 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The atom's patch back to as built, the user's file of it gone (what
-/// was kept of it forgotten).
+/// The atom's patch back to its sound as built, the user's file of it
+/// gone (what was kept of it forgotten).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
     let (theme, atom) = (state.bench_theme(), atom(state));
+    let name = state.patches.sound(theme, atom).to_owned();
     let Some(kept) = state.patches.revert(theme, atom) else {
         return;
     };
+    state.info(format!("{name} as built"));
     if kept {
-        fx.push(Effect::KeepInstrument {
-            theme,
-            atom,
-            patch: None,
-        });
+        fx.push(Effect::Library(LibraryJob::Revert { name }));
     }
-    state.info(format!("{} as built", atom.name()));
 }
 
 /// What a key does on the tab; whether it was the tab's. With the themes'

@@ -78,9 +78,9 @@ impl App {
                     engine.bench(&self.state, ask);
                 }
             }
-            Effect::KeepInstrument { theme, atom, patch } => {
-                if let Some(store) = &self.instruments {
-                    store.keep(theme, atom, patch);
+            Effect::Library(job) => {
+                if let Some(store) = &self.library {
+                    store.send(job);
                 }
             }
             Effect::KeepMoment {

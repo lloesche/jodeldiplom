@@ -191,8 +191,9 @@ pub struct App {
     mic: MicSession,
     /// Keeps the beat grids fixed by hand, where they are kept.
     grids: Option<crate::store::grids::GridStore>,
-    /// Keeps the Synth tab's instruments, in the user's themes.
-    instruments: Option<crate::themes::instruments::InstrumentStore>,
+    /// Keeps the user's sounds and their themes' mappings to them, in the
+    /// data folder.
+    library: Option<crate::store::library::LibraryStore>,
     /// Keeps the Synth tab's moments, in the user's themes.
     moments: Option<crate::themes::moments::MomentStore>,
     /// Keeps the Shader tab's looks, in the data folder.
@@ -334,8 +335,8 @@ impl App {
 
         let grids = (options.songs.clone())
             .map(|songs| crate::store::grids::GridStore::new(songs, outbox.clone()));
-        let instruments = (options.data.as_ref())
-            .map(|d| crate::themes::instruments::InstrumentStore::new(d.themes(), outbox.clone()));
+        let library = (options.data.as_ref())
+            .map(|d| crate::store::library::LibraryStore::new(d, outbox.clone()));
         let moments = (options.data.as_ref())
             .map(|d| crate::themes::moments::MomentStore::new(d.themes(), outbox.clone()));
         let looks = (options.data.as_ref())
@@ -430,7 +431,7 @@ impl App {
             rhythm,
             lyrics,
             grids,
-            instruments,
+            library,
             moments,
             looks,
             position_at: options.clock.now(),
@@ -469,9 +470,12 @@ impl App {
         // where the file is: [`crate::store::scores::load`]).
         if let Some(data) = &options.data {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
-            // The themes' instruments, the user's kept over the built-in ones.
+            // The instruments the themes kept before there was a sound
+            // library, taken into it (once).
+            crate::themes::migrate::run(data);
+            // The themes' sounds, the user's kept over the built-in ones.
             let themes = crate::themes::Themes::over(data.themes());
-            app.state.patches = crate::themes::instruments::load(&themes);
+            app.state.patches = crate::themes::roles::load(&themes);
             // Their moments, the user's kept over the built-in ones: what the
             // game plays.
             app.state.moments = crate::core::moment_book::MomentBooks::of(&themes);

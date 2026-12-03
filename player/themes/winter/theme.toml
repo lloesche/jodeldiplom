@@ -1,2 +1,17 @@
 name = "winter"
 base = "plain"
+
+# The roles this theme plays on sounds of its own (the rest are its
+# base's).
+[sounds]
+Chime = "Winter Chime"
+Ching = "Winter Ching"
+Choir = "Winter Choir"
+CoinA = "Winter CoinA"
+CoinB = "Winter CoinB"
+CoinC = "Winter CoinC"
+Glint = "Winter Glint"
+Pop = "Winter Pop"
+PopBody = "Winter PopBody"
+Singer = "Winter Singer"
+Wah = "Winter Wah"

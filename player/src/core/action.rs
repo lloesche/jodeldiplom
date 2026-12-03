@@ -636,17 +636,11 @@ pub enum Effect {
     Desk(crate::core::desk::DeskChange),
     /// Play what the Synth tab asks on the effects input.
     Bench(crate::core::synth_tab::Bench),
-    /// Keep a theme's atom's patch as edited on the Synth tab, as the
-    /// theme's instrument in the user's themes (`None`: delete the user's
-    /// file, the one under it again).
-    KeepInstrument {
-        /// The theme.
-        theme: &'static crate::theme::Theme,
-        /// The atom.
-        atom: crate::sfx::conductor::Atom,
-        /// The patch.
-        patch: Option<jodel_synth::Patch>,
-    },
+    /// Do a change to the sound library or to a theme's sounds
+    /// ([`crate::store::library::LibraryJob`]): a sound kept as edited on
+    /// the Synth tab, set back as built, kept under a new name, renamed,
+    /// deleted, or a theme's role mapped to a sound.
+    Library(crate::store::library::LibraryJob),
     /// Keep a moment as edited on the Synth tab's sequencer as its theme's
     /// moment in the user's themes (`None`: delete the user's file, the one
     /// under it again).

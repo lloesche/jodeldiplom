@@ -17,8 +17,9 @@ Work agreed on but not started, roughly in the order it was raised.
   along its edge, its box mostly filled).
 
 - **Themes as data, stages 2 to 4** (the owner, 2026-12-02): a theme is
-  a folder (built in and the user's over it), and its instruments are
-  data since stage 1. What is left is in `docs/themes.md`'s stages: the
+  a folder (built in and the user's over it), and its sounds are data
+  since stage 1 (a sound library since 2026-12-03, the themes mapping
+  roles to it). What is left is in `docs/themes.md`'s stages: the
   moments as data played by the conductor (2), the sequencer on the
   Synth tab (3, with the layers a tier or rung switches on shown and
   tried out there), the rest of the theme as data (4: colours, grade,

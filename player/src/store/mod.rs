@@ -9,8 +9,9 @@
 //!   session and the queues saved ([`session`]), the beat grids fixed by
 //!   hand ([`grids`]), the singer's delays ([`delays`]), the best scores
 //!   ([`scores`]), the singing kept ([`keep`]) and the Shader tab's looks
-//!   ([`looks`]). The user's themes (the Synth tab's instruments kept)
-//!   are read and written through [`crate::themes`].
+//!   ([`looks`]). The user's sounds and themes are read through
+//!   [`crate::sounds`] and [`crate::themes`], and written on one thread
+//!   ([`library`]).
 //! - Every song's folder, named by the hash of its bytes, and the index of
 //!   the songs known ([`song`]); the old layout, a folder a kind, taken to
 //!   it once ([`rekey`]).
@@ -24,6 +25,7 @@ pub mod delays;
 pub mod dirs;
 pub mod grids;
 pub mod keep;
+pub mod library;
 pub mod looks;
 pub mod mover;
 pub mod rekey;

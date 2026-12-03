@@ -1,8 +1,10 @@
 //! Three things for the player, `jodeldiplom`:
 //!
-//! - Its built-in themes: every file in `themes/` (the folders a theme is
-//!   made of: `docs/themes.md`), embedded in `$OUT_DIR/themes.rs` with
-//!   `include_bytes!`, which the library includes.
+//! - Its built-in themes and sounds: every file in `themes/` (the folders
+//!   a theme is made of: `docs/themes.md`) and in `sounds/` (the sound
+//!   library's built-in sounds), embedded in `$OUT_DIR/themes.rs` and
+//!   `$OUT_DIR/sounds.rs` with `include_bytes!`, which the library
+//!   includes.
 //! - Its fonts: Sarasa Fixed J, Noto Emoji, Atkinson Hyperlegible Next
 //!   (for lyrics), and Karaoke mode's Nunito, Fredoka and M PLUS Rounded
 //!   1c, from `fonts` (in the repository; or the folder
@@ -33,37 +35,43 @@ const FONTS: [(&str, &str); 6] = [
 
 fn main() {
     embed_fonts();
-    embed_themes();
+    embed_folder("themes");
+    embed_folder("sounds");
     windows_icon();
 }
 
-/// The built-in themes' folders (`themes/<name>/…`, in the repository):
-/// `$OUT_DIR/themes.rs` embeds every file in them with `include_bytes!`
-/// as `FILES`, each by its path under `themes/` with forward slashes
-/// (`halloween/instruments/Pop.txt`), in that path's order; the library
-/// includes it (`jodeldiplom::themes`, the built-in layer).
+/// A folder of built-in files in the repository (`themes/<name>/…`, the
+/// built-in themes; `sounds/…`, the built-in sounds): `$OUT_DIR/<folder>.rs`
+/// embeds every file in it with `include_bytes!` as `FILES`, each by its
+/// path under the folder with forward slashes (`halloween/theme.toml`,
+/// `Winter Chime.txt`), in that path's order; the library includes it
+/// (`jodeldiplom::themes` and `jodeldiplom::sounds`, their built-in layer).
 #[expect(
     clippy::disallowed_methods,
     reason = "build output in cargo's OUT_DIR, which cargo owns and rewrites"
 )]
-fn embed_themes() {
+fn embed_folder(folder: &str) {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let dir = manifest.join("themes");
+    let dir = manifest.join(folder);
     // A folder: cargo looks at every file under it.
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files = Vec::new();
     walk(&dir, "", &mut files);
-    assert!(!files.is_empty(), "no built-in themes in {}", dir.display());
+    assert!(
+        !files.is_empty(),
+        "no built-in {folder} in {}",
+        dir.display()
+    );
     files.sort();
     let entries: String = (files.iter())
         .map(|(rel, path)| format!("    ({rel:?}, include_bytes!({:?})),\n", absolute(path)))
         .collect();
     let code = format!(
-        "/// The built-in themes' files (build.rs), by their paths under `themes/`.\n\
+        "/// The built-in {folder}' files (build.rs), by their paths under `{folder}/`.\n\
          pub static FILES: &[(&str, &[u8])] = &[\n{entries}];\n"
     );
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("themes.rs");
-    std::fs::write(out, code).expect("write themes.rs");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join(format!("{folder}.rs"));
+    std::fs::write(out, code).expect("write the embedded files");
 }
 
 /// Every file under `dir`, each with its path under the walk's start
@@ -71,16 +79,16 @@ fn embed_themes() {
 /// first) left out. A folder that cannot be read fails the build.
 fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
     let entries = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("the built-in themes: {}: {e}", dir.display()));
+        .unwrap_or_else(|e| panic!("the built-in files: {}: {e}", dir.display()));
     for entry in entries {
-        let entry = entry.unwrap_or_else(|e| panic!("the built-in themes: {}: {e}", dir.display()));
+        let entry = entry.unwrap_or_else(|e| panic!("the built-in files: {}: {e}", dir.display()));
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
         }
         let rel = format!("{prefix}{name}");
         let kind = entry.file_type();
-        let kind = kind.unwrap_or_else(|e| panic!("the built-in themes: {rel}: {e}"));
+        let kind = kind.unwrap_or_else(|e| panic!("the built-in files: {rel}: {e}"));
         if kind.is_dir() {
             walk(&entry.path(), &format!("{rel}/"), out);
         } else {

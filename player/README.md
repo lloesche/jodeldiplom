@@ -1678,10 +1678,10 @@ choice of the synth's ten), its envelope (its curve beside its four
 sliders) and its parameters in their groups, each a slider over its
 range, a choice or a switch, a value off the built-in one in the accent.
 The next play is heard with the edit (the game's sounds too, in that
-theme). Keep writes the patch as the theme's instrument in your themes
-in the data folder (`themes/<theme>/instruments/<atom>.txt`), read over
-the built-in theme's at every start; As built deletes that file, so the
-built-in one is back (see `docs/themes.md`). The layers a tier switches on for the
+theme). Keep writes the patch as the sound the theme plays it on, in your
+sounds in the data folder (`sounds/<sound>.txt`), read over the built-in
+sound at every start; As built deletes that file, so the built-in one is
+back (see `docs/themes.md`). The layers a tier switches on for the
 sound (its moments' named tracks playing at that tier) are shown over it.
 
 At the foot a keyboard of two octaves from C4 plays the patch shown: a

@@ -32,6 +32,9 @@ pub const SETTINGS_FILE: &str = "config.toml";
 /// The user's themes' folder's name, in the data folder.
 pub const THEMES: &str = "themes";
 
+/// The user's sounds' folder's name, in the data folder.
+pub const SOUNDS: &str = "sounds";
+
 fn var(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
@@ -109,11 +112,17 @@ impl Data {
         self.0.join(crate::store::song::SONGS)
     }
 
-    /// The user's themes, a folder each ([`crate::themes`]): the
-    /// instruments kept on the Synth tab, over the built-in themes' files.
-    /// The user's work.
+    /// The user's themes, a folder each ([`crate::themes`]): their
+    /// `theme.toml`s (the sounds each plays the game's roles on) and
+    /// moments, over the built-in themes' files. The user's work.
     pub fn themes(&self) -> PathBuf {
         self.0.join(THEMES)
+    }
+
+    /// The user's sounds ([`crate::sounds`]): the built-in ones edited,
+    /// and the user's own. The user's work.
+    pub fn sounds(&self) -> PathBuf {
+        self.0.join(SOUNDS)
     }
 
     /// The looks kept on the Shader tab ([`crate::store::looks`]): the
@@ -127,11 +136,11 @@ impl Data {
     }
 
     /// The folders a crash may have left a file half written in (never
-    /// under a file's name, so never read): the models', the looks', every
-    /// folder in the user's themes, the songs' (the index), each song's
-    /// folder and its scenes', as they are now.
+    /// under a file's name, so never read): the models', the looks', the
+    /// user's sounds', every folder in the user's themes, the songs' (the
+    /// index), each song's folder and its scenes', as they are now.
     pub fn swept(&self) -> Vec<PathBuf> {
-        let mut dirs = vec![self.models(), self.looks(), self.songs()];
+        let mut dirs = vec![self.models(), self.looks(), self.sounds(), self.songs()];
         let mut under = vec![self.themes()];
         while let Some(dir) = under.pop() {
             let entries = std::fs::read_dir(&dir).into_iter().flatten().flatten();

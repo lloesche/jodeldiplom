@@ -12,7 +12,7 @@ use crate::tiers::Tier;
 /// instruments found in `theme`'s layers.
 pub(crate) fn read(themes: &Themes, theme: &str, name: &str, text: &str) -> Result<Moment, String> {
     let mut m = Moment::read(name, text)?;
-    m.find_instruments(|i| crate::themes::instruments::layered(themes, theme, i))?;
+    m.find_instruments(|i| crate::themes::roles::layered(themes, theme, i))?;
     Ok(m)
 }
 

@@ -1650,20 +1650,27 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_synth_is_told_a_patch_once_when_it_changes` (sfx)
   - `an_edit_is_the_synth_s_patch` (`sfx`)
   - `every_theme_s_patches_are_in_the_synth_s_bank` (conductor)
-  - `a_patch_is_edited_kept_and_reverted_by_theme` (`core::patch_book`)
+  - `a_patch_is_edited_kept_and_reverted_by_sound` (`core::patch_book`)
   - `a_patch_set_anew_plays_from_then_on` (synth)
   - `every_parameter_reads_back_what_it_is_set_to` (synth)
   - `every_patch_is_within_its_parameters_ranges` (`theme`)
-- **Y4.** Keep writes the patch shown as its theme's instrument in the
-  user's themes in the data folder, whole or not at all, where the folder
-  is while it moves; at the start the user's instruments are read over the
-  built-in themes' (`docs/themes.md`). As built deletes the user's file,
-  so the one under it is back.
-  - `an_instrument_reads_back_as_it_was_written` (`themes::instruments`)
+- **Y4.** Keep writes the patch shown as the sound its theme plays it on,
+  in the user's sounds in the data folder, whole or not at all, where the
+  folder is while it moves; at the start the user's sounds are read over
+  the built-in ones (`docs/themes.md`), and the instruments kept in the
+  themes before are taken in. As built deletes the user's file, so the
+  built-in sound is back.
+  - `a_patch_reads_back_as_it_was_written` (`sounds`)
   - `a_patch_reads_back_from_its_text` (synth)
-  - `a_user_s_instrument_stands_over_the_one_under_it` (`themes::instruments`)
-  - `instruments_are_kept_and_found_while_the_data_folder_moves` (`themes::instruments`)
-  - `every_built_in_instrument_sounds_as_it_did` (`themes::instruments`)
+  - `an_edit_stands_over_the_built_in_sound` (`sounds`)
+  - `the_user_s_own_sounds_are_made_renamed_and_deleted` (`sounds`)
+  - `sounds_are_kept_and_found_while_the_data_folder_moves` (`sounds`)
+  - `the_book_holds_every_theme_s_sounds_as_they_stand` (`themes::roles`)
+  - `a_user_s_mappings_stand_over_the_ones_beneath` (`themes::roles`)
+  - `every_built_in_role_sounds_as_it_did` (`themes::roles`)
+  - `every_built_in_role_resolves_as_before_the_library` (`themes::roles`)
+  - `the_old_instruments_are_taken_into_the_library` (`themes::migrate`)
+  - `an_interrupted_migration_ends_the_same` (`themes::migrate`)
   - `a_synth_slider_edits_the_patch_kept_then_reverted`
 - **Y5.** The keyboard plays the patch shown: a press holds the key under
   the pointer, sliding from key to key as it moves; a computer key holds
