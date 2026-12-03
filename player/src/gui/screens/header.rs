@@ -154,7 +154,7 @@ fn prompt<'a>(bar: &Bar<'_>, p: &PromptView) -> Element<'a, Message> {
 /// The item selected as a header's title: its name and its marks (`extra`
 /// first, such as "layered"; then where it comes from: built in, edited,
 /// yours; then edits not saved); none selected: `none` dimmed (the name
-/// being written, or "No sound").
+/// being written, or "No instrument").
 pub fn title<'a>(
     item: Option<(&str, Origin, bool)>,
     extra: &[&'static str],

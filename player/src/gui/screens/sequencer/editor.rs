@@ -6,7 +6,7 @@
 //! mute and solo it in the previews), a track added and Play from the
 //! cursor; then the track chosen ([`super::track`]).
 
-use iced::widget::{column, container, row, scrollable, stack, text, Space};
+use iced::widget::{column, container, row, scrollable, stack, text, Row, Space};
 use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
 
 use super::{act, track};
@@ -69,7 +69,7 @@ pub(super) fn widget_view(s: &SeqView) -> View {
         focus: Some(s.cursor),
         on: s.on,
         keys: s.keys,
-        key: s.key,
+        key: Some(s.key),
         span: s.span,
         compact: s.track.is_some(),
         muted: s.hearing.muted,
@@ -169,21 +169,15 @@ fn head<'a>(s: &SeqView) -> Element<'a, Message> {
         Some(listen(Listen::Theme(-1))),
         Some(listen(Listen::Theme(1))),
     );
-    let key = match s.stand_in {
-        true => label("key: C major (no song)"),
-        false => label(""),
-    };
-    row![
-        Element::from(play),
-        transpose,
-        theme,
-        key,
-        Space::new().width(Fill),
-        label(silent_said(s)),
-    ]
-    .spacing(space::L)
-    .align_y(Alignment::Center)
-    .boxed()
+    let mut line: Row<Element<'a, Message>> = row![Element::from(play), transpose, theme];
+    if s.stand_in {
+        line = line.push(label("key: C major (no song)").boxed());
+    }
+    line.push(Space::new().width(Fill).boxed())
+        .push(label(silent_said(s)).boxed())
+        .spacing(space::L)
+        .align_y(Alignment::Center)
+        .boxed()
 }
 
 /// The tracks the previews leave out, and why: "16 of 17 tracks silent:
@@ -195,7 +189,7 @@ fn silent_said(s: &SeqView) -> String {
     let (soloed, muted) = (s.hearing.soloed.count_ones(), s.hearing.muted.count_ones());
     let tracks = if n == 1 { "track" } else { "tracks" };
     match (silent, soloed) {
-        (0, 0) => String::new(),
+        (0, _) => String::new(),
         (_, 0) => format!("{silent} of {n} {tracks} silent: {muted} muted"),
         (_, _) => format!("{silent} of {n} {tracks} silent: {soloed} soloed"),
     }

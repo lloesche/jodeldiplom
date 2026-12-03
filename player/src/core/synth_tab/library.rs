@@ -132,6 +132,7 @@ impl Desk for InstrumentLibrary {
     fn search_mut(state: &mut State) -> &mut Option<Search> {
         &mut state.synth.search
     }
+
     fn op(ask: Ask) -> Op {
         match ask {
             Ask::New => Op::SynthNew,

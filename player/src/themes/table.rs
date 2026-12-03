@@ -296,10 +296,16 @@ pub fn rename(
             continue;
         }
         let done = user_table(user, &theme, file).and_then(|old| {
+            // A key moved onto one the file has already: refused, never
+            // one line written over the other.
+            let keys = names == Names::KeysAndValues;
+            if keys && old.contains_key(from) && old.contains_key(to) {
+                return Err(io::Error::other(format!("it has a line of {to} already")));
+            }
             let mut changed = false;
             let mut table = toml::Table::new();
             for (key, mut value) in old {
-                let key = match key == from && names == Names::KeysAndValues {
+                let key = match key == from && keys {
                     true => {
                         changed = true;
                         to.to_owned()

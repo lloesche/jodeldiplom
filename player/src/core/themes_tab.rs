@@ -90,15 +90,6 @@ impl Section {
     }
 }
 
-/// A row of the swaps' table, as the tab keeps it selected.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SwapRow {
-    /// The swap of this instrument.
-    Swap(String),
-    /// The row that adds a swap, last.
-    Add,
-}
-
 /// The row selected of the table shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -130,8 +121,9 @@ pub struct ThemesTab {
     pub section: Section,
     /// The event selected, by its name (none there is: the first).
     pub event: String,
-    /// The swaps' row selected (none, or a swap there is not: the first).
-    pub swap: Option<SwapRow>,
+    /// The swaps' row selected: a swap, or the add row (none, or a swap
+    /// there is not: the first).
+    pub swap: Option<Row>,
     /// The list open, if one is.
     pub picking: Option<Picking>,
 }
@@ -156,10 +148,9 @@ pub enum ThemesAction {
     Theme(String),
     /// The table shown.
     Section(Section),
-    /// An event selected, by its name.
-    Event(String),
-    /// A swaps' row selected.
-    Swap(SwapRow),
+    /// A row selected: an event, a swap, or the add row (its table shown
+    /// as it is).
+    Select(Row),
     /// This list opened, its row selected (closed, if it is open
     /// already).
     Pick(Pick),
@@ -253,22 +244,22 @@ pub fn swaps(state: &State) -> Vec<&Resolved> {
 pub fn swap_place(state: &State) -> usize {
     let swaps = swaps(state);
     match &state.themes_tab.swap {
-        Some(SwapRow::Add) => swaps.len(),
-        Some(SwapRow::Swap(name)) => swaps.iter().position(|r| r.key == *name).unwrap_or(0),
-        None => 0,
+        Some(Row::Add) => swaps.len(),
+        Some(Row::Swap(name)) => swaps.iter().position(|r| r.key == *name).unwrap_or(0),
+        Some(Row::Event(_)) | None => 0,
     }
 }
 
 /// The swaps' row at place `k` (past the swaps: the add row).
-fn swap_at(state: &State, k: usize) -> SwapRow {
+fn swap_at(state: &State, k: usize) -> Row {
     match swaps(state).get(k) {
-        Some(r) => SwapRow::Swap(r.key.clone()),
-        None => SwapRow::Add,
+        Some(r) => Row::Swap(r.key.clone()),
+        None => Row::Add,
     }
 }
 
-/// The swaps' row selected.
-pub fn swap_row(state: &State) -> SwapRow {
+/// The swaps' row selected: a swap, or the add row.
+pub fn swap_row(state: &State) -> Row {
     swap_at(state, swap_place(state))
 }
 
@@ -276,10 +267,7 @@ pub fn swap_row(state: &State) -> SwapRow {
 pub fn selected(state: &State) -> Option<Row> {
     match state.themes_tab.section {
         Section::Events => event(state).map(|r| Row::Event(r.key.clone())),
-        Section::Swaps => Some(match swap_row(state) {
-            SwapRow::Swap(i) => Row::Swap(i),
-            SwapRow::Add => Row::Add,
-        }),
+        Section::Swaps => Some(swap_row(state)),
     }
 }
 
@@ -333,12 +321,12 @@ fn select(state: &mut State, section: Section, key: &str) {
                 tab.picking = None;
             }
         }
-        Section::Swaps => select_swap(state, SwapRow::Swap(key.to_owned())),
+        Section::Swaps => select_swap(state, Row::Swap(key.to_owned())),
     }
 }
 
 /// The swaps' row `row` selected; the list closed if it was another's.
-fn select_swap(state: &mut State, row: SwapRow) {
+fn select_swap(state: &mut State, row: Row) {
     let tab = &mut state.themes_tab;
     if tab.swap.as_ref() != Some(&row) {
         tab.swap = Some(row);
@@ -502,8 +490,8 @@ pub fn act(state: &mut State, what: ThemesAction, fx: &mut Vec<Effect>) {
     match what {
         ThemesAction::Theme(name) => select_theme(state, name),
         ThemesAction::Section(section) => show(state, section),
-        ThemesAction::Event(event) => select(state, Section::Events, &event),
-        ThemesAction::Swap(row) => select_swap(state, row),
+        ThemesAction::Select(Row::Event(event)) => select(state, Section::Events, &event),
+        ThemesAction::Select(row) => select_swap(state, row),
         ThemesAction::Pick(p) => pick::toggle(state, p),
         ThemesAction::Close => state.themes_tab.picking = None,
         ThemesAction::Choose(name) => pick::choose(state, name, fx),

@@ -18,7 +18,7 @@ use iced::widget::{column, container, opaque, row, stack, text, Column, Space};
 use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 
 use super::list;
-use crate::core::themes_tab::{self, Section, SwapRow, ThemesAction};
+use crate::core::themes_tab::{self, Row, Section, ThemesAction};
 use crate::core::{Action, State};
 use crate::gui::look::{self, height, size, space, Tone};
 use crate::gui::widgets::{self, Reveal};
@@ -55,7 +55,8 @@ fn act(a: ThemesAction) -> Message {
 pub fn reveal(state: &State) -> Reveal {
     let tab = &state.themes_tab;
     if let Some(p) = &tab.picking {
-        return Reveal::new(picker::LIST, picker::pick_id(p.cursor));
+        let k = themes_tab::pick::cursor(p, themes_tab::pick::shown(state).len());
+        return Reveal::new(picker::LIST, picker::pick_id(k));
     }
     let row = |section, k| table::id(section, table::Part::Row, k);
     match tab.section {
@@ -64,11 +65,11 @@ pub fn reveal(state: &State) -> Reveal {
             Reveal::new(events::ROWS, row(Section::Events, k))
         }
         Section::Swaps => match themes_tab::swap_row(state) {
-            SwapRow::Swap(_) => Reveal::new(
+            Row::Add => Reveal::new(swaps::ROWS, swaps::ADD),
+            _ => Reveal::new(
                 swaps::ROWS,
                 row(Section::Swaps, themes_tab::swap_place(state)),
             ),
-            SwapRow::Add => Reveal::new(swaps::ROWS, swaps::ADD),
         },
     }
 }

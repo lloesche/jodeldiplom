@@ -101,6 +101,7 @@ impl Desk for JingleLibrary {
     fn search_mut(state: &mut State) -> &mut Option<Search> {
         &mut state.sequencer.search
     }
+
     fn op(ask: Ask) -> Op {
         match ask {
             Ask::AsBuilt => Op::SeqLibrary(Ask::Delete),
@@ -135,6 +136,7 @@ impl Desk for JingleLibrary {
             (Ask::Rename | Ask::Delete, Some(e)) => removal(state, e, ask),
         }
     }
+
     fn problem(state: &State, prompt: &Prompt) -> Option<String> {
         let shelf = &state.catalog.jingles;
         let done = match prompt.ask {

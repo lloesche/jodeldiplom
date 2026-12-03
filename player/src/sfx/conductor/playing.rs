@@ -244,20 +244,19 @@ fn index(s: &mut Score, d: Degree) -> i32 {
 }
 
 /// The pitch note `k` of the track of notes `t` sounds at, heard alone
-/// (an editor's note pressed): as [`note`] pitches it, in `key` (none:
-/// what the track plays with no key), `transpose` degrees up where the
-/// track follows one, a degree drawn from a range its lowest; none where
-/// it sounds at no pitch.
+/// (an editor's note pressed): as [`note`] pitches it, in `key`,
+/// `transpose` degrees up where the track follows one, a degree drawn
+/// from a range its lowest; none where it sounds at no pitch.
 pub fn note_pitch(
     t: &Notes,
     k: usize,
-    key: Option<&jodel_rhythm::key::Key>,
+    key: &jodel_rhythm::key::Key,
     transpose: i32,
 ) -> Option<f32> {
     let n = t.notes.get(k)?;
     let base = if t.transposes { transpose } else { 0 };
     let index = n.degree.map(|d| d.span().0 - 1 + base);
-    sounding((t, n, k), index, key.map(|k| Pentatonic::of(k, 0)))
+    sounding((t, n, k), index, Some(Pentatonic::of(key, 0)))
 }
 
 /// The pitch `n` (the `k`-th of `t`) sounds at in `key`: at `index` (its
@@ -311,8 +310,15 @@ fn strike(
     }
 }
 
+/// The synth's tag of the one a track names ([`super::tags`]; none: none).
 fn tag(t: Option<TagName>) -> Tag {
-    t.map_or(Tag::NONE, TagName::tag)
+    match t {
+        None => Tag::NONE,
+        Some(TagName::Payout) => super::tags::PAYOUT,
+        Some(TagName::Streak) => super::tags::STREAK,
+        Some(TagName::Riser) => super::tags::RISER,
+        Some(TagName::Shimmer) => super::tags::SHIMMER,
+    }
 }
 
 /// `n` (the `k`-th of `t`) on its frame from the track's start `from`,

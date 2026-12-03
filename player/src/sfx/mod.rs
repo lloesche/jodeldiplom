@@ -257,7 +257,8 @@ impl Sfx {
             patch: &patch,
         };
         let jingles = &state.jingles;
-        let stage = (self.stages).game(made, (jingles.stored_revision(), || jingles.set_of(None)));
+        let revisions = (jingles.stored_revision(), state.patches.stored_revision());
+        let stage = (self.stages).game(made, (revisions.0, revisions.1, || jingles.set_of(None)));
         if let Some(c) = self.conductor.as_mut() {
             c.set_stage(stage);
         }

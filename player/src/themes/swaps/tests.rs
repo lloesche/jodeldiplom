@@ -66,3 +66,21 @@ fn a_user_s_swap_plays_an_instrument_of_their_own() {
     let m = maps(&Themes::over(data.themes()), "winter");
     assert_eq!(struck(&m, &shelf, "Brass"), ["BrassSaw", "BrassPd"]);
 }
+
+/// A rename whose new name a theme's swaps already have a line of is
+/// refused there (that theme said), its file as it was: one line never
+/// written over another.
+#[test]
+fn a_rename_onto_a_key_swapped_already_is_refused() {
+    let dir = jodel_testkit::TempDir::new("swaps-rename-onto");
+    let themes = dir.join("themes");
+    set(&themes, "winter", "Old Bell", Some("Winter Chime")).unwrap();
+    set(&themes, "winter", "New Bell", Some("Pop")).unwrap();
+    let before = std::fs::read(themes.join("winter").join(FILE)).unwrap();
+    assert_eq!(
+        rename(&themes, "Old Bell", "New Bell"),
+        Err(vec!["winter".to_owned()])
+    );
+    let after = std::fs::read(themes.join("winter").join(FILE)).unwrap();
+    assert_eq!(before, after);
+}

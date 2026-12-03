@@ -13,7 +13,7 @@ use iced::widget::Id;
 use iced::{window, Size};
 use iced_test::simulator::Simulator;
 use jodeldiplom::app::App;
-use jodeldiplom::core::themes_tab::{self, Pick, Section, SwapRow, ThemesAction};
+use jodeldiplom::core::themes_tab::{self, Pick, Row, Section, ThemesAction};
 use jodeldiplom::core::{update, Action, Side, State};
 use jodeldiplom::gui::themes::table::{self, Part};
 use jodeldiplom::gui::themes::{self as tab, picker, swaps};
@@ -208,7 +208,7 @@ fn a_swap_is_added_and_deleted_through_the_window() {
         "classic swaps none"
     );
     click(&mut gui, swaps::ADD_BUTTON);
-    assert_eq!(themes_tab::swap_row(shown(&gui)), SwapRow::Add);
+    assert_eq!(themes_tab::swap_row(shown(&gui)), Row::Add);
     let open = shown(&gui)
         .themes_tab
         .picking

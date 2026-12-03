@@ -41,7 +41,6 @@ mod write;
 use serde::{Deserialize, Serialize};
 
 use crate::library::{BuiltIn, Collection, Item};
-use crate::sfx::conductor::tags;
 
 pub use rename::rename_instrument;
 pub use set::{built_in, JingleSet};
@@ -207,18 +206,6 @@ pub enum TagName {
     Riser,
     /// The shimmer pad: let go with the streak.
     Shimmer,
-}
-
-impl TagName {
-    /// Its tag on the synth.
-    pub fn tag(self) -> jodel_synth::Tag {
-        match self {
-            TagName::Payout => tags::PAYOUT,
-            TagName::Streak => tags::STREAK,
-            TagName::Riser => tags::RISER,
-            TagName::Shimmer => tags::SHIMMER,
-        }
-    }
 }
 
 /// A degree of the key, or a range to draw one from.

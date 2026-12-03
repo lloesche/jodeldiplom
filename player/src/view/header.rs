@@ -12,7 +12,7 @@ use crate::library::Origin;
 pub struct PromptView {
     /// What it asks.
     pub ask: Ask,
-    /// What the library holds, as the tab says one ("sound").
+    /// What the library holds, as the tab says one ("instrument").
     pub what: &'static str,
     /// The item it acts on.
     pub item: String,

@@ -335,7 +335,7 @@ pub fn heard_key(state: &State) -> (Key, bool) {
 /// ([`heard_key`]), the transpose followed where the track does.
 pub fn pitch(state: &State, t: &Notes, k: usize) -> Option<f32> {
     let transpose = state.sequencer.hearing.transpose;
-    note_pitch(t, k, Some(&heard_key(state).0), transpose)
+    note_pitch(t, k, &heard_key(state).0, transpose)
 }
 
 /// The patches the instrument `name` is struck on as the theme heard

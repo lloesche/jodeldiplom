@@ -79,7 +79,7 @@ impl Ask {
     }
 
     /// What the prompt asks of the item `name` (one of what a library
-    /// holds, `what`: "sound", "jingle"): before the name written, or the
+    /// holds, `what`: "instrument", "jingle"): before the name written, or the
     /// whole question of a confirmation.
     pub fn question(self, what: &str, name: &str) -> String {
         match self {

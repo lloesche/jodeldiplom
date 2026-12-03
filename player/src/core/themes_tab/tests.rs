@@ -51,7 +51,7 @@ fn the_theme_in_force_is_selected_until_one_is_chosen() {
     assert_eq!(name(&state), "classic");
     themes(&mut state, ThemesAction::Theme("winter".into()));
     assert_eq!(name(&state), "winter");
-    themes(&mut state, ThemesAction::Event("zap".into()));
+    themes(&mut state, ThemesAction::Select(Row::Event("zap".into())));
     op(&mut state, Op::ThemeStep(-1));
     let names: Vec<&str> = (state.catalog.themes.iter())
         .map(|t| t.name.as_str())
@@ -73,7 +73,7 @@ fn an_event_s_jingle_is_chosen_searched_and_set_back() {
     let mut disk = Disk::new("themes-events");
     let mut state = disk.state(Side::Themes);
     themes(&mut state, ThemesAction::Theme("fall".into()));
-    themes(&mut state, ThemesAction::Event("zap".into()));
+    themes(&mut state, ThemesAction::Select(Row::Event("zap".into())));
     let zap = event(&state).unwrap().clone();
     assert_eq!((zap.value.as_str(), &zap.from), ("zap", &Mapped::Default));
     op(&mut state, Op::Open);
@@ -152,7 +152,7 @@ fn a_swap_is_added_heard_and_deleted() {
     op(&mut state, Op::ThemesSection);
     assert_eq!(state.themes_tab.section, Section::Swaps);
     assert!(swaps(&state).is_empty(), "classic swaps none");
-    assert_eq!(swap_row(&state), SwapRow::Add);
+    assert_eq!(swap_row(&state), Row::Add);
     op(&mut state, Op::Open);
     let from = pick::shown(&state);
     assert!(from.iter().any(|c| c.name == "Chime"));
@@ -182,7 +182,7 @@ fn a_swap_is_added_heard_and_deleted() {
     disk.run(&mut state, fx);
     let chime = swap(&state, "Chime").expect("in effect");
     assert_eq!(chime.from, Mapped::Own(Source::User));
-    assert_eq!(swap_row(&state), SwapRow::Swap("Chime".into()));
+    assert_eq!(swap_row(&state), Row::Swap("Chime".into()));
     assert!(nothing_beneath(&state, &chime));
     let m = ThemesView::of(&state);
     assert_eq!(m.swaps[0].reset, Some("Delete"));
@@ -199,7 +199,7 @@ fn a_swap_is_added_heard_and_deleted() {
     assert_eq!(jobs(&fx), [want(None)]);
     disk.run(&mut state, fx);
     assert!(swaps(&state).is_empty());
-    assert_eq!(swap_row(&state), SwapRow::Add, "the row gone: the first");
+    assert_eq!(swap_row(&state), Row::Add, "the row gone: the first");
     // Winter's own chime: built in, nothing to set back; the user's line
     // over it set back, the built-in one again.
     themes(&mut state, ThemesAction::Theme("winter".into()));

@@ -71,6 +71,7 @@ fn search<'a>(m: &SequencerView) -> Element<'a, Message> {
     let press = act(SeqAction::Search);
     header::search_field(SEARCH, "/ to search the jingles", typed, counts, press)
 }
+
 /// A jingle's row: its ▶, its name, its marks, the dot of edits not
 /// saved.
 fn jingle_row<'a>(r: &JingleRow) -> Element<'a, Message> {

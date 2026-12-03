@@ -85,7 +85,7 @@ pub struct SeqView {
     pub keys: bool,
     /// The key the roll's rows are spelled in and the previews are heard
     /// in ([`preview::heard_key`]).
-    pub key: Option<Key>,
+    pub key: Key,
     /// Whether that key is the stand-in (no song's key known).
     pub stand_in: bool,
     /// The chosen track's settings.
@@ -172,6 +172,7 @@ impl SeqView {
         let naming = (tab.naming.as_ref())
             .filter(|(t, _)| Some(*t) == tab.track)
             .map(|(_, n)| n.clone());
+        let (key, stand_in) = preview::heard_key(state);
         let theme = preview::theme(state);
         let catalog = &state.catalog;
         let plays = (chosen.and_then(|t| t.instrument()))
@@ -185,8 +186,8 @@ impl SeqView {
             cursor: tab.cursor,
             on: tab.on,
             keys: tab.keys,
-            key: Some(preview::heard_key(state).0),
-            stand_in: preview::heard_key(state).1,
+            key,
+            stand_in,
             knobs: chosen.map_or_else(Vec::new, knobs),
             note,
             dragging: tab.dragging,

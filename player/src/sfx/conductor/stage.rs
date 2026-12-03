@@ -313,19 +313,9 @@ impl Stage {
 }
 
 /// What the game's stage was made of: the theme, the stored jingles'
-/// revision, the catalog's, and which of the catalog's patches have none
-/// to play ([`presence`]).
+/// revision, the catalog's, and the stored instruments' (which patches
+/// there are to play: [`crate::core::book::Book::stored_revision`]).
 type GameOf = (String, u64, u64, u64);
-
-/// Which of `made`'s catalog's patch instruments have no patch to play, as
-/// a number (the same for the same ones, of one catalog).
-fn presence(made: &Made<'_>) -> u64 {
-    (made.catalog.patches.iter().enumerate())
-        .filter(|(_, e)| !(made.patch)(&e.name))
-        .fold(0u64, |h, (k, _)| {
-            h.wrapping_mul(0x100_0000_01B3).wrapping_add(k as u64 + 1)
-        })
-}
 
 /// The synth's slots and every stage playing on them (see the module): the
 /// game's, and what it was made of; the sequencer's last preview; those
@@ -352,20 +342,19 @@ impl Stages {
     }
 
     /// The game's stage of `made`, from the stored jingles (`jingles`: their
-    /// revision, and them put together), made again where the theme, the
-    /// jingles, the catalog or a patch's presence changed (the one it
-    /// replaces kept ringing).
+    /// revision, the stored instruments' (`patches`), and the jingles put
+    /// together), made again where the theme, the jingles, the catalog or
+    /// the instruments stored changed (the one it replaces kept ringing).
     pub fn game(
         &mut self,
         made: Made<'_>,
-        (revision, jingles): (u64, impl FnOnce() -> JingleSet),
+        (revision, patches, jingles): (u64, u64, impl FnOnce() -> JingleSet),
     ) -> &Arc<Stage> {
-        let present = presence(&made);
         let of = (
             made.theme.name.as_str(),
             revision,
             made.catalog.revision,
-            present,
+            patches,
         );
         let fresh =
             (self.game.as_ref()).is_some_and(|(_, (t, r, c, p))| (t.as_str(), *r, *c, *p) == of);
@@ -377,7 +366,7 @@ impl Stages {
                 made.theme.name.clone(),
                 revision,
                 made.catalog.revision,
-                present,
+                patches,
             );
             self.game = Some((stage, of));
         }
@@ -512,12 +501,12 @@ mod tests {
         };
         let mut stages = Stages::default();
         let jingles = || (*crate::jingle::built_in()).clone();
-        let classic = Arc::clone(stages.game(made(&CLASSIC), (1, jingles)));
+        let classic = Arc::clone(stages.game(made(&CLASSIC), (1, 1, jingles)));
         let held: Vec<(PatchId, String)> =
             (stages.slots().held().map(|(id, n)| (id, n.to_owned()))).collect();
-        let again = stages.game(made(&CLASSIC), (1, || unreachable!("not made again")));
+        let again = stages.game(made(&CLASSIC), (1, 1, || unreachable!("not made again")));
         assert!(Arc::ptr_eq(&classic, again));
-        let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, jingles)));
+        let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, 1, jingles)));
         for (id, name) in &held {
             assert_eq!(
                 stages.slots().named(*id),
@@ -545,13 +534,14 @@ mod tests {
             stages.preview(made(&WINTER), Arc::clone(&set), zap);
         }
         assert!(Arc::ptr_eq(&stages.game_ringing[0], &classic));
-        // A patch gone (a file that no longer reads): made again, without it.
+        // A patch gone (a file that no longer reads: the instruments read
+        // again, their stored revision new): made again, without it.
         let pop = |n: &str| n != "Halloween Pop" && patch(n);
         let without = Made {
             patch: &pop,
             ..made(&HALLOWEEN)
         };
-        let again = stages.game(without, (1, jingles));
+        let again = stages.game(without, (1, 2, jingles));
         assert!(!Arc::ptr_eq(again, &halloween) && again.atom(Atom::Pop).is_empty());
     }
 }

@@ -164,7 +164,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     };
     let jingles = || (*jodeldiplom::jingle::built_in()).clone();
     let mut stages = Stages::default();
-    let classic = Arc::clone(stages.game(made(&CLASSIC), (1, jingles)));
+    let classic = Arc::clone(stages.game(made(&CLASSIC), (1, 1, jingles)));
     let mut synth = Conductor::synth(RATE, stage::bank(stages.slots(), built_in_patch, idle()));
     let mut c = Conductor::on(RATE, classic);
     let mut keys = Bench::new(RATE);
@@ -193,7 +193,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         .map(|(id, _)| (id, *synth.patch(id).unwrap()))
         .collect();
     // Halloween made ready on the same slots, before the switch.
-    let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, jingles)));
+    let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, 1, jingles)));
     let slots = stages.slots();
     let told: Vec<_> = (slots.held())
         .map(|(id, name)| (id, built_in_patch(name).unwrap()))

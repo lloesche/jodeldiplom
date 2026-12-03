@@ -9,6 +9,7 @@
 //! most (each can be played alone).
 
 use super::{Degree, Echo, Jingle, Keyless, KeylessWord, Len, Note, Notes, Scale, Time, Track};
+use crate::sfx::conductor::call::SAID;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -124,11 +125,11 @@ impl Track {
                 }
                 Ok(())
             }
-            Track::Call(c) => match crate::sfx::conductor::call::word(&c.says) {
-                Some(_) => Ok(()),
-                None => Err(format!(
+            Track::Call(c) => match SAID.contains(&c.says.as_str()) {
+                true => Ok(()),
+                false => Err(format!(
                     "says: one of the announcer's words ({})",
-                    crate::sfx::conductor::call::SAID.join(", ")
+                    SAID.join(", ")
                 )),
             },
             Track::Jingle(_) => Ok(()),

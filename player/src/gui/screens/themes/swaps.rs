@@ -10,7 +10,7 @@ use iced::{Alignment, Element, Fill, Padding, Widget as _};
 
 use super::act;
 use super::table::{self, TableRow};
-use crate::core::themes_tab::{Pick, Section, SwapRow, ThemesAction};
+use crate::core::themes_tab::{Pick, Row, Section, ThemesAction};
 use crate::gui::look::{self, size, space, Tone};
 use crate::gui::widgets;
 use crate::gui::window::Message;
@@ -104,7 +104,7 @@ fn add_row<'a>(selected: bool) -> Element<'a, Message> {
     .spacing(space::S)
     .align_y(Alignment::Center);
     let line = mouse_area(container(line.padding(Padding::from([0.0, space::M]))))
-        .on_press(act(ThemesAction::Swap(SwapRow::Add)));
+        .on_press(act(ThemesAction::Select(Row::Add)));
     container(line)
         .id(ADD)
         .height(table::ROW)
