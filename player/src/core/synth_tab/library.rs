@@ -1,25 +1,25 @@
-//! The Synth tab's header over the sound library ([`Sounds`]: the
+//! The Synth tab's header over the instrument library ([`InstrumentLibrary`]: the
 //! header's flow is [`crate::core::header`]'s), each change written by the
 //! library's writer ([`crate::store::library::LibraryStore`], in the order
 //! asked) and the tab's list read again once it is
 //! ([`crate::instruments::Shelf`]).
 //!
-//! - **Save** keeps the sound's edits: an edit of a built-in sound becomes
-//!   the user's file over it, the user's own sound is written again (a
-//!   layered sound's edited layers, each).
-//! - **Save as** keeps the sound as it is now under a new name, the user's
-//!   own. A layered sound's edited layers are copied, each a sound of its
+//! - **Save** keeps the instrument's edits: an edit of a built-in instrument becomes
+//!   the user's file over it, the user's own instrument is written again (a
+//!   layered instrument's edited layers, each).
+//! - **Save as** keeps the instrument as it is now under a new name, the user's
+//!   own. A layered instrument's edited layers are copied, each an instrument of its
 //!   own named after the new one and what is left of the layer's name past
-//!   the sound's (`Brass`'s `BrassPd` saved as `Horns`: `Horns Pd`); its
+//!   the instrument's (`Brass`'s `BrassPd` saved as `Horns`: `Horns Pd`); its
 //!   other layers are the originals, as they are. Once the writer says the
 //!   copy is written, the original's edits are dropped (they went with
 //!   the copy) and the copy is selected.
-//! - **New** makes a sound of the engine shown at its defaults.
-//! - **As built** (a built-in sound with the user's file over it, or a
-//!   layer of it) takes the user's file away: the sound as built again.
+//! - **New** makes an instrument of the engine shown at its defaults.
+//! - **As built** (a built-in instrument with the user's file over it, or a
+//!   layer of it) takes the user's file away: the instrument as built again.
 //! - **Undo edits** drops what is not saved; it writes nothing.
-//! - **Rename** and **Delete**, the user's own sounds alone, and not one a
-//!   layered sound strikes.
+//! - **Rename** and **Delete**, the user's own instruments alone, and not one a
+//!   layered instrument strikes.
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
@@ -32,9 +32,9 @@ use crate::library::Origin;
 use crate::store::library::{ItemJob, LibraryJob};
 
 /// The Synth tab's library: the instruments.
-pub(crate) struct Sounds;
+pub(crate) struct InstrumentLibrary;
 
-/// What the sound `entry` strikes, each with its patch as the book has it
+/// What the instrument `entry` strikes, each with its patch as the book has it
 /// (none: no patch).
 fn struck(state: &State, entry: &Entry) -> Vec<(String, Option<Patch>)> {
     state.patches.struck(&state.catalog.shelf, &entry.name)
@@ -48,7 +48,7 @@ fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
         .collect()
 }
 
-/// Whether the sound `name` is a built-in one with the user's file over
+/// Whether the instrument `name` is a built-in one with the user's file over
 /// it (or one kept this session, not read again yet).
 fn over_built_in(state: &State, name: &str) -> bool {
     let book = &state.patches;
@@ -57,7 +57,7 @@ fn over_built_in(state: &State, name: &str) -> bool {
 }
 
 /// The names `entry`'s As built sets back: it, or a layer of it, where it
-/// is a built-in sound with the user's file over it.
+/// is a built-in instrument with the user's file over it.
 fn set_back(state: &State, entry: &Entry) -> Vec<String> {
     let mut names = vec![entry.name.clone()];
     if entry.kind == Kind::Layered {
@@ -67,7 +67,7 @@ fn set_back(state: &State, entry: &Entry) -> Vec<String> {
     names
 }
 
-/// What is left of the layer `layer`'s name past the sound `source`'s,
+/// What is left of the layer `layer`'s name past the instrument `source`'s,
 /// where it ends at a word's edge (what is left starts with a space, a
 /// capital or a digit: `BrassPd` of `Brass` is `Pd`, `Brass 2` is `2`, but
 /// `Brassy` stays `Brassy`), else all of it: what its copy is named after,
@@ -85,7 +85,7 @@ pub(super) fn rest<'a>(source: &str, layer: &'a str) -> &'a str {
 
 /// What saving `entry` as `name` writes: each layer it strikes with the
 /// name it is saved under (a copy's, where its patch is edited, else its
-/// own: a layered sound's unedited layers stay the originals). A patch's
+/// own: a layered instrument's unedited layers stay the originals). A patch's
 /// one layer is saved under `name` itself.
 fn copies(state: &State, entry: &Entry, name: &str) -> Vec<(String, String)> {
     (struck(state, entry).into_iter())
@@ -102,7 +102,7 @@ fn copies(state: &State, entry: &Entry, name: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-impl Desk for Sounds {
+impl Desk for InstrumentLibrary {
     type Item = Instrument;
 
     fn header(state: &State) -> &Header {
@@ -118,7 +118,7 @@ impl Desk for Sounds {
     }
 
     fn named(state: &State) -> Option<&str> {
-        state.synth.sound.as_deref()
+        state.synth.instrument.as_deref()
     }
 
     fn select(state: &mut State, name: &str) {
@@ -157,8 +157,8 @@ impl Desk for Sounds {
     fn check(state: &State, name: Option<&str>, ask: Ask) -> Result<String, String> {
         let entry = name.and_then(|n| state.catalog.shelf.entry(n));
         match (ask, entry) {
-            (Ask::New, _) => Ok("New sound".to_owned()),
-            (_, None) => Err("No sound is selected".to_owned()),
+            (Ask::New, _) => Ok("New instrument".to_owned()),
+            (_, None) => Err("No instrument is selected".to_owned()),
             (Ask::Save | Ask::Undo, Some(e)) => {
                 if unsaved(state, e).is_empty() {
                     return Err(format!("{} has no edits", e.name));
@@ -183,11 +183,11 @@ impl Desk for Sounds {
             (Ask::Rename | Ask::Delete, Some(e)) => {
                 if e.origin != Origin::Own {
                     return Err(format!(
-                        "{} is built in: only your own sounds are renamed or deleted",
+                        "{} is built in: only your own instruments are renamed or deleted",
                         e.name
                     ));
                 }
-                // A layered sound's file is not rewritten: neither while one
+                // A layered instrument's file is not rewritten: neither while one
                 // plays it. The jingles and the swaps are renamed with it, so
                 // it is only not deleted while they play it.
                 let users = state.catalog.instrument_users(&e.name);
@@ -232,7 +232,7 @@ impl Desk for Sounds {
         done.err().map(|e| e.to_string())
     }
 
-    /// A new sound `name`, the shown layer's engine (none: the first
+    /// A new instrument `name`, the shown layer's engine (none: the first
     /// engine) at its defaults.
     fn make(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
         let engine = layer(state).map_or(AnyParams::ENGINES[0], |(_, p)| p.engine.engine());
@@ -245,12 +245,12 @@ impl Desk for Sounds {
             item,
             copies: Vec::new(),
         };
-        header::send::<Sounds>(job, fx);
-        header::wait::<Sounds>(state, name, Vec::new());
-        state.info(format!("{name}: a new sound on {engine}"));
+        header::send::<InstrumentLibrary>(job, fx);
+        header::wait::<InstrumentLibrary>(state, name, Vec::new());
+        state.info(format!("{name}: a new instrument on {engine}"));
     }
 
-    /// The sound `from` as it is now saved as the user's own `name`, one
+    /// The instrument `from` as it is now saved as the user's own `name`, one
     /// job written whole or not at all (a layered one's edited layers
     /// copied with it, its file naming the copies and the other layers);
     /// its edits dropped once it is written.
@@ -292,12 +292,12 @@ impl Desk for Sounds {
                 copies: copied,
             },
         };
-        header::send::<Sounds>(job, fx);
-        header::wait::<Sounds>(state, name, took);
+        header::send::<InstrumentLibrary>(job, fx);
+        header::wait::<InstrumentLibrary>(state, name, took);
         state.info(format!("{from} saved as {name}"));
     }
 
-    /// The built-in sound `name` as built: the user's file of it and of
+    /// The built-in instrument `name` as built: the user's file of it and of
     /// each built-in layer of it taken away, and their edits.
     fn as_built(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
         let Some(entry) = state.catalog.shelf.entry(name).cloned() else {
@@ -305,12 +305,12 @@ impl Desk for Sounds {
         };
         for back in set_back(state, &entry) {
             state.patches.revert(&back);
-            header::send::<Sounds>(ItemJob::Revert { name: back }, fx);
+            header::send::<InstrumentLibrary>(ItemJob::Revert { name: back }, fx);
         }
         state.info(format!("{name} as built"));
     }
 
-    /// The sound `name`'s edits saved (`keep`: each edited patch of it
+    /// The instrument `name`'s edits saved (`keep`: each edited patch of it
     /// written) or dropped (nothing written).
     fn edits(state: &mut State, name: &str, keep: bool, fx: &mut Vec<Effect>) {
         let Some(entry) = state.catalog.shelf.entry(name).cloned() else {
@@ -321,7 +321,7 @@ impl Desk for Sounds {
                 state.patches.undo(&layer);
             } else if let Ok(patch) = state.patches.keep(&layer) {
                 let item = Instrument::Patch(patch);
-                header::send::<Sounds>(ItemJob::Save { name: layer, item }, fx);
+                header::send::<InstrumentLibrary>(ItemJob::Save { name: layer, item }, fx);
             }
         }
         let done = if keep { "saved" } else { "edits undone" };

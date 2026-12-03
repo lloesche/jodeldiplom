@@ -1,4 +1,4 @@
-//! The Synth tab's header ([`crate::gui::screens::header`]): the sound
+//! The Synth tab's header ([`crate::gui::screens::header`]): the instrument
 //! selected (its name, a layered one, an edited built-in one or the user's
 //! own marked, edits not saved marked) and its actions, or the prompt in
 //! their place.
@@ -7,7 +7,7 @@ use iced::Element;
 
 use crate::core::header::Desk;
 use crate::core::keymap::Context;
-use crate::core::synth_tab::{Sounds, SynthAction};
+use crate::core::synth_tab::{InstrumentLibrary, SynthAction};
 use crate::core::Action;
 use crate::gui::screens::header::{self, Bar, Press};
 use crate::gui::window::Message;
@@ -36,7 +36,7 @@ fn press(p: Press) -> Message {
     }))
 }
 
-/// The header: the prompt while it is open, else the sound and its
+/// The header: the prompt while it is open, else the instrument and its
 /// actions.
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let bar = Bar {
@@ -45,17 +45,23 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
         prompt: m.prompt.as_ref(),
         keys: Context::Synth,
         prompt_keys: Context::SynthName,
-        op: Sounds::op,
+        op: InstrumentLibrary::op,
         press,
     };
     header::view(&bar, title(m))
 }
 
-/// The sound's name, and its marks (a layered one's too).
+/// The instrument's name, and its marks (a layered one's too).
 fn title<'a>(m: &SynthView) -> Element<'a, Message> {
-    let item = (m.sound.as_ref()).map(|s| (s.name.as_str(), s.origin, s.unsaved));
-    let layered = m.sound.as_ref().is_some_and(|s| s.kind == Kind::Layered);
+    let item = (m.instrument.as_ref()).map(|s| (s.name.as_str(), s.origin, s.unsaved));
+    let layered = m
+        .instrument
+        .as_ref()
+        .is_some_and(|s| s.kind == Kind::Layered);
     let extra: &[&'static str] = if layered { &["layered"] } else { &[] };
-    let none = m.waiting.clone().unwrap_or_else(|| "No sound".to_owned());
+    let none = m
+        .waiting
+        .clone()
+        .unwrap_or_else(|| "No instrument".to_owned());
     header::title(item, extra, none)
 }

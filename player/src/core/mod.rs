@@ -46,6 +46,8 @@ pub mod stems;
 pub mod story;
 pub mod sync;
 pub mod synth_tab;
+#[cfg(test)]
+mod test_disk;
 pub mod text;
 pub mod themes_tab;
 pub mod timeview;
@@ -792,7 +794,8 @@ pub struct State {
     /// Every theme with its tables, and the libraries' lists, as the tabs
     /// list them (read where the files are).
     pub catalog: crate::themes::catalog::Catalog,
-    /// The Themes tab: the theme selected, its section, the role.
+    /// The Themes tab: the theme selected, its section, the event or swap
+    /// selected, the list open.
     pub themes_tab: themes_tab::ThemesTab,
     /// The Shader tab: the look edited, the presets kept.
     pub shader: shader_tab::ShaderTab,
@@ -923,7 +926,7 @@ impl State {
         // The job it answers, if any: a failure said once, by the tab
         // waiting for it, else here.
         let answered = fresh.answered;
-        let said = header::answered::<synth_tab::Sounds>(self, answered.as_ref())
+        let said = header::answered::<synth_tab::InstrumentLibrary>(self, answered.as_ref())
             || header::answered::<sequencer::JingleLibrary>(self, answered.as_ref());
         if !said {
             if let Some(Err(why)) = answered.as_ref().map(|a| &a.done) {

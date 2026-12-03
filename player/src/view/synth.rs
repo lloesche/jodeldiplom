@@ -1,7 +1,7 @@
 //! The Synth tab as the window shows it ([`crate::gui::synth`]): the
-//! sound library's list (the sounds the search finds, the one selected
-//! marked, the user's own and an edited built-in one marked, one with
-//! edits not saved marked too), the sound selected (its name, where it
+//! instrument library's list (the instruments the search finds, the one
+//! selected marked, the user's own and an edited built-in one marked, one with
+//! edits not saved marked too), the instrument selected (its name, where it
 //! comes from, its layers with the one shown lit), what its header can do,
 //! the prompt while a name is written or a removal confirmed (why the name
 //! cannot be one said), the shown layer's patch (its engine, its envelope,
@@ -18,7 +18,7 @@ use jodel_synth::Patch;
 use crate::core::book::Status;
 use crate::core::header::{self, Desk};
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::synth_tab::{self, Can, Search, Sounds, KEYS, LOW};
+use crate::core::synth_tab::{self, Can, InstrumentLibrary, Search, KEYS, LOW};
 use crate::core::State;
 use crate::instruments::Kind;
 use crate::library::Origin;
@@ -27,17 +27,17 @@ pub use super::header::{origin_said, PromptView};
 
 /// The tab.
 pub struct SynthView {
-    /// The sounds listed.
-    pub rows: Vec<SoundRow>,
-    /// How many sounds the library has.
+    /// The instruments listed.
+    pub rows: Vec<InstrumentRow>,
+    /// How many instruments the library has.
     pub total: usize,
     /// The search: what is typed, and whether it is still typed.
     pub search: Option<(String, bool)>,
-    /// The sound selected (none while the one named is being written).
-    pub sound: Option<SoundHead>,
-    /// The name of the sound being written, while it is.
+    /// The instrument selected (none while the one named is being written).
+    pub instrument: Option<InstrumentHead>,
+    /// The name of the instrument being written, while it is.
     pub waiting: Option<String>,
-    /// Its layers, a layered sound's (none for a patch).
+    /// Its layers, a layered instrument's (none for a patch).
     pub layers: Vec<LayerChip>,
     /// The shown layer's patch.
     pub patch: Option<PatchView>,
@@ -49,8 +49,8 @@ pub struct SynthView {
     pub keyboard: Keyboard,
 }
 
-/// A sound in the list.
-pub struct SoundRow {
+/// An instrument in the list.
+pub struct InstrumentRow {
     /// Its name.
     pub name: String,
     /// Its kind.
@@ -63,8 +63,8 @@ pub struct SoundRow {
     pub unsaved: bool,
 }
 
-/// The sound selected, as the header says it.
-pub struct SoundHead {
+/// The instrument selected, as the header says it.
+pub struct InstrumentHead {
     /// Its name.
     pub name: String,
     /// Its kind.
@@ -75,11 +75,11 @@ pub struct SoundHead {
     pub unsaved: bool,
 }
 
-/// A layer of the selected sound.
+/// A layer of the selected instrument.
 pub struct LayerChip {
-    /// Its sound's name.
+    /// Its instrument's name.
     pub name: String,
-    /// Its place among the sound's.
+    /// Its place among the instrument's.
     pub place: usize,
     /// Whether it is the one shown.
     pub shown: bool,
@@ -105,7 +105,7 @@ impl KnobRow {
 
 /// The shown layer's patch.
 pub struct PatchView {
-    /// Whose: its sound's name.
+    /// Whose: its instrument's name.
     pub name: String,
     /// Where it stands.
     pub status: Status,
@@ -143,7 +143,7 @@ impl PatchView {
 }
 
 /// The keyboard: the keys lit (held), the labels on keys (the computer's
-/// keys', the Cs), the computer keys' octave and the sound it plays, and
+/// keys', the Cs), the computer keys' octave and the instrument it plays, and
 /// the notes held.
 pub struct Keyboard {
     /// The keys lit, from the lowest C.
@@ -152,13 +152,13 @@ pub struct Keyboard {
     pub labels: Vec<(u8, String)>,
     /// The computer keys' octave shift.
     pub octave: i32,
-    /// The sound it plays.
+    /// The instrument it plays.
     pub plays: Option<String>,
     /// The notes held.
     pub held: Vec<f32>,
 }
 
-/// Whether the sound `name`'s patch has edits not saved yet.
+/// Whether the instrument `name`'s patch has edits not saved yet.
 fn unsaved(state: &State, name: &str) -> bool {
     state.patches.status(name).is_edited()
 }
@@ -174,7 +174,7 @@ impl SynthView {
                 .any(|(n, _)| unsaved(state, n))
         };
         let rows = synth_tab::listed(state)
-            .map(|e| SoundRow {
+            .map(|e| InstrumentRow {
                 name: e.name.clone(),
                 kind: e.kind,
                 origin: e.origin,
@@ -195,13 +195,13 @@ impl SynthView {
             _ => Vec::new(),
         };
         let prompt = (tab.header.prompt.as_ref())
-            .map(|p| PromptView::of(p, "sound", Sounds::problem(state, p)));
+            .map(|p| PromptView::of(p, "instrument", InstrumentLibrary::problem(state, p)));
         SynthView {
             rows,
             total: state.catalog.shelf.entries().len(),
             search: (tab.search.as_ref())
                 .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
-            sound: selected.map(|e| SoundHead {
+            instrument: selected.map(|e| InstrumentHead {
                 name: e.name.clone(),
                 kind: e.kind,
                 origin: e.origin,
@@ -212,14 +212,14 @@ impl SynthView {
                 .filter(|_| selected.is_none()),
             layers,
             patch: shown.map(|(name, p)| patch(state, &name, p)),
-            can: header::can::<Sounds>(state),
+            can: header::can::<InstrumentLibrary>(state),
             prompt,
             keyboard: keyboard(state),
         }
     }
 }
 
-/// The sound `name`'s patch `p` as the tab shows it: each parameter off
+/// The instrument `name`'s patch `p` as the tab shows it: each parameter off
 /// the patch beneath (as built; the user's own: as saved) or not.
 fn patch(state: &State, name: &str, p: Patch) -> PatchView {
     let book = &state.patches;
@@ -294,14 +294,14 @@ fn computer_keys() -> impl Iterator<Item = (u8, char)> {
     })
 }
 
-/// The outline: the search, the sounds listed (the selected one marked,
-/// each one's marks); the sound selected, its layers, what the header can
+/// The outline: the search, the instruments listed (the selected one marked,
+/// each one's marks); the instrument selected, its layers, what the header can
 /// do, the prompt; the patch shown, each parameter that applies with its
 /// value; the keys held.
 impl fmt::Display for SynthView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let shown = self.rows.len();
-        writeln!(f, "synth: {shown} of {} sounds", self.total)?;
+        writeln!(f, "synth: {shown} of {} instruments", self.total)?;
         if let Some((text, typing)) = &self.search {
             let caret = if *typing { "▏" } else { "" };
             writeln!(f, "search: {text}{caret}")?;
@@ -323,14 +323,14 @@ impl fmt::Display for SynthView {
             };
             writeln!(f, "{mark} {}{said}", r.name)?;
         }
-        match (&self.sound, &self.waiting) {
+        match (&self.instrument, &self.waiting) {
             (Some(s), _) => {
                 let origin = origin_said(s.origin).unwrap_or("built in");
                 let unsaved = if s.unsaved { ", unsaved edits" } else { "" };
-                writeln!(f, "sound {} ({origin}{unsaved})", s.name)?;
+                writeln!(f, "instrument {} ({origin}{unsaved})", s.name)?;
             }
-            (None, Some(name)) => writeln!(f, "sound {name} (being written)")?,
-            (None, None) => writeln!(f, "no sound")?,
+            (None, Some(name)) => writeln!(f, "instrument {name} (being written)")?,
+            (None, None) => writeln!(f, "no instrument")?,
         }
         super::header::outline(f, self.can, self.prompt.as_ref())?;
         for l in &self.layers {

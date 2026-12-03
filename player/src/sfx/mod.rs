@@ -77,6 +77,7 @@ pub mod conductor;
 pub mod happenings;
 pub mod reveal;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use jodel_output::mixer::{Effects, Fader, LiveCommands, Timebase};
@@ -146,7 +147,7 @@ pub struct Sfx {
     /// The keys of the bench held, and the sound they hold (its patches
     /// told the slots again as it is edited).
     held: Vec<bench::Held>,
-    held_sound: Option<String>,
+    held_instrument: Option<String>,
     tempo: conductor::Tempo,
     /// Whether it planned on a song's frames since it was last called off,
     /// and what it was told of the song.
@@ -231,7 +232,7 @@ impl Sfx {
         self.told_of = Some((book.revision(), slots.revision()));
         self.audition = Some(bench::Audition::new(idle));
         self.held.clear();
-        self.held_sound = None;
+        self.held_instrument = None;
         desk.effects.live(Conductor::synth(rate, bank));
         self.conductor = Some(Conductor::on(rate, stage));
         self.bench = Some(bench::Bench::new(rate));
@@ -278,8 +279,8 @@ impl Sfx {
         let patch = |id: PatchId| slots.named(id).and_then(|n| book.patch(n));
         let all = tell_patches(&mut self.told, patch, |id, p| out.patch(id, p));
         // The instrument the keys hold, as edited: heard as it is edited.
-        if let (Some(sound), Some(slots)) = (&self.held_sound, self.audition.as_mut()) {
-            slots.tell(&struck(state, sound), |id, p| out.patch(id, p));
+        if let (Some(instrument), Some(slots)) = (&self.held_instrument, self.audition.as_mut()) {
+            slots.tell(&struck(state, instrument), |id, p| out.patch(id, p));
         }
         self.told_of = all.then(|| (book.revision(), slots.revision()));
     }
@@ -306,22 +307,36 @@ impl Sfx {
     /// bench's slots first) or let go of; a sound tapped (not over the one
     /// the keys hold: its notes keep its patches).
     pub fn bench(&mut self, state: &State, desk: Desk<'_>, ask: Bench) {
-        let holding = self.held_sound.clone();
+        let holding = self.held_instrument.clone();
         let Some(mut on) = self.on_bench(state, &desk) else {
             return;
         };
         match ask {
-            Bench::Down { sound, note, held } => {
-                on.strike(state, &Struck::Instrument(sound.clone()), note, Some(held));
+            Bench::Down {
+                instrument,
+                note,
+                held,
+            } => {
+                on.strike(
+                    state,
+                    &Struck::Instrument(instrument.clone()),
+                    note,
+                    Some(held),
+                );
                 drop(on);
                 if !self.held.contains(&held) {
                     self.held.push(held);
                 }
-                self.held_sound = Some(sound);
+                self.held_instrument = Some(instrument);
             }
             Bench::Tap { what, note } => {
                 if holding.is_none_or(|h| what == Struck::Instrument(h)) {
                     on.strike(state, &what, note, None);
+                }
+            }
+            Bench::Compare { first, then, note } => {
+                if holding.is_none() {
+                    on.compare(state, (&first, &then), note);
                 }
             }
             Bench::Up { held } => {
@@ -329,7 +344,7 @@ impl Sfx {
                 drop(on);
                 self.held.retain(|h| *h != held);
                 if self.held.is_empty() {
-                    self.held_sound = None;
+                    self.held_instrument = None;
                 }
             }
         }
@@ -590,25 +605,51 @@ struct OnBench<'a> {
     at: u64,
 }
 
+/// The patches `what` strikes, as the book has them (patches given:
+/// those, borrowed).
+fn patches_of<'a>(state: &State, what: &'a Struck) -> Cow<'a, [Patch]> {
+    match what {
+        Struck::Instrument(name) => Cow::Owned(struck(state, name)),
+        Struck::Patches(patches) => Cow::Borrowed(patches),
+    }
+}
+
 impl OnBench<'_> {
-    /// `what` put in the slots (told the synth where it has another there)
-    /// and `note` struck on them: held by `held` until it lets go, or (none)
-    /// tapped, held a moment.
-    fn strike(&mut self, state: &State, what: &Struck, note: f32, held: Option<bench::Held>) {
-        let named;
-        let patches = match what {
-            Struck::Instrument(name) => {
-                named = struck(state, name);
-                &named
-            }
-            Struck::Patches(patches) => patches,
-        };
+    /// `patches` put in the slots, told the synth where it has another
+    /// there: the slots they are in. A compare's second note still to come
+    /// is called off first, so it never sounds on a patch told for another
+    /// ([`bench::Bench::call_off_compare`]).
+    fn tell(&mut self, patches: &[Patch]) -> Vec<PatchId> {
         let out = &mut self.out;
-        let ids = self.slots.tell(patches, |id, p| out.patch(id, p));
+        self.bench.call_off_compare(out);
+        self.slots.tell(patches, |id, p| out.patch(id, p))
+    }
+
+    /// `what` put in the slots and `note` struck on them: held by `held`
+    /// until it lets go, or (none) tapped, held a moment.
+    fn strike(&mut self, state: &State, what: &Struck, note: f32, held: Option<bench::Held>) {
+        let ids = self.tell(&patches_of(state, what));
+        let out = &mut self.out;
         match held {
             Some(held) => self.bench.down(out, self.at, (&ids, note), held),
             None => self.bench.tap(out, self.at, (&ids, note)),
         }
+    }
+
+    /// `note` tapped on `first`, then on `then` a moment later
+    /// ([`bench::Bench::compare`]): both put in the slots at once, each in
+    /// its own (the second told later would take the first's slots before
+    /// its note is heard).
+    fn compare(&mut self, state: &State, (first, then): (&Struck, &Struck), note: f32) {
+        let first = patches_of(state, first);
+        let both: Vec<Patch> = first
+            .iter()
+            .chain(patches_of(state, then).iter())
+            .copied()
+            .collect();
+        let ids = self.tell(&both);
+        let (a, b) = ids.split_at(first.len().min(ids.len()));
+        self.bench.compare(&mut self.out, self.at, (a, b), note);
     }
 }
 

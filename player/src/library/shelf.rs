@@ -101,19 +101,6 @@ impl<T: Item> Shelf<T> {
             .collect()
     }
 
-    /// The item `name` listed as playing `names` (a test's library, without
-    /// its files).
-    #[cfg(test)]
-    pub(crate) fn with_names(&mut self, name: &str, kind: T::Kind, names: &[&str]) {
-        let names: Vec<String> = names.iter().map(|l| (*l).to_owned()).collect();
-        self.entries.push(Entry {
-            name: name.to_owned(),
-            kind,
-            origin: super::Origin::Own,
-        });
-        self.names.insert(name.to_owned(), names);
-    }
-
     /// Whether a new item may be named `name`, as the library checks it
     /// ([`Collection::check_new`]).
     pub fn check_new(&self, name: &str) -> Result<(), LibraryError> {

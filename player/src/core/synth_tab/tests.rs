@@ -1,59 +1,24 @@
 use super::*;
-use crate::core::header::Desk;
-
-fn can(state: &State) -> Can {
-    header::can::<Sounds>(state)
-}
-
-fn problem(state: &State, prompt: &Prompt) -> Option<String> {
-    Sounds::problem(state, prompt)
-}
 use crate::core::book::Status;
+use crate::core::header::Desk;
 use crate::core::keymap::{contexts, Context};
+use crate::core::test_disk::Disk;
 use crate::core::{update, Action};
 use crate::instruments::Instrument;
 use crate::library::Origin;
-use crate::store::library::{Answered, ItemJob, Libraries, LibraryJob};
-
-/// The libraries in a folder of their own, their jobs done as the writer
-/// does them.
-struct Disk {
-    _dir: jodel_testkit::TempDir,
-    libraries: Libraries,
-}
-
-impl Disk {
-    fn new(name: &str) -> Disk {
-        let dir = jodel_testkit::TempDir::new(name);
-        let data = crate::store::dirs::Data(dir.join("data"));
-        Disk {
-            libraries: Libraries::open(&data),
-            _dir: dir,
-        }
-    }
-
-    /// The library's jobs among `fx` done, each answered as the writer
-    /// answers it (the library read again, with the job and how it went).
-    fn run(&mut self, state: &mut State, fx: Vec<Effect>) {
-        for e in fx {
-            if let Effect::Library(job) = e {
-                let job = *job;
-                let done = job.clone().run(&mut self.libraries);
-                let mut fresh = self.libraries.reloaded();
-                fresh.answered = Some(Answered { job, done });
-                update(state, Action::LibraryChanged(Box::new(fresh)));
-            }
-        }
-    }
-}
+use crate::store::library::{Answered, ItemJob, LibraryJob};
 
 /// The Synth tab shown over the library on `disk`.
+fn can(state: &State) -> Can {
+    header::can::<InstrumentLibrary>(state)
+}
+
+fn problem(state: &State, prompt: &Prompt) -> Option<String> {
+    InstrumentLibrary::problem(state, prompt)
+}
+
 fn tab(disk: &Disk) -> State {
-    let mut state = State::new("/music".into(), crate::config::Config::default());
-    state.side = Side::Synth;
-    let fresh = disk.libraries.reloaded();
-    update(&mut state, Action::LibraryChanged(Box::new(fresh)));
-    state
+    disk.state(Side::Synth)
 }
 
 fn op(state: &mut State, op: Op) -> Vec<Effect> {
@@ -105,7 +70,7 @@ fn selected_name(state: &State) -> Option<&str> {
     selected(state).map(|e| e.name.as_str())
 }
 
-/// A built-in sound loaded, edited, saved (the user's file over it: an
+/// A built-in instrument loaded, edited, saved (the user's file over it: an
 /// edited built-in one), edited again and the edit undone, then set back
 /// as built after a confirmation.
 #[test]
@@ -174,9 +139,9 @@ fn a_built_in_sound_is_edited_saved_and_set_back() {
     assert!(!can(&state).does(Ask::AsBuilt));
 }
 
-/// A new sound named (a name the library refuses said, and refused), on
+/// A new instrument named (a name the library refuses said, and refused), on
 /// the shown engine's defaults, selected once the writer says it is
-/// written; then renamed and deleted, the next sound selected.
+/// written; then renamed and deleted, the next instrument selected.
 #[test]
 fn a_new_sound_is_named_renamed_and_deleted() {
     let mut disk = Disk::new("synth-new");
@@ -218,7 +183,7 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     disk.run(&mut state, fx);
     assert_eq!(selected_name(&state), Some("Glimmer"));
     assert!(state.catalog.shelf.entry("Glow").is_none());
-    // Deleted after a confirmation; the built-in sounds cannot be.
+    // Deleted after a confirmation; the built-in instruments cannot be.
     op(&mut state, Op::SynthDelete);
     assert_eq!(state.synth.header.prompt.as_ref().unwrap().ask, Ask::Delete);
     let fx = op(&mut state, Op::Accept);
@@ -231,16 +196,16 @@ fn a_new_sound_is_named_renamed_and_deleted() {
     disk.run(&mut state, fx);
     assert!(state.catalog.shelf.entry("Glimmer").is_none());
     let last = state.catalog.shelf.entries().last().unwrap().name.clone();
-    assert_eq!(state.synth.sound.as_deref(), Some(last.as_str()));
+    assert_eq!(state.synth.instrument.as_deref(), Some(last.as_str()));
     synth(&mut state, SynthAction::Pick("Chime".into()));
     synth(&mut state, SynthAction::Ask(Ask::Delete));
     assert!(state.synth.header.prompt.is_none(), "built in");
 }
 
-/// A layered sound saved as a new one: its edited layer copied as a sound
+/// A layered instrument saved as a new one: its edited layer copied as an instrument
 /// of its own named after the new one and the rest of the layer's name,
 /// the other layer the original; the original's edit dropped once the
-/// copy is written, the copy selected. A layer a layered sound strikes
+/// copy is written, the copy selected. A layer a layered instrument strikes
 /// cannot be deleted, and a layer that is no patch is not copied.
 #[test]
 fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
@@ -261,7 +226,7 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "Horns");
     let fx = synth(&mut state, SynthAction::Confirm);
-    // One job: the copy of the edited layer with the layered sound naming
+    // One job: the copy of the edited layer with the layered instrument naming
     // it and the original of the other.
     assert_eq!(
         jobs(&fx),
@@ -284,7 +249,7 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     op(&mut state, Op::SynthDelete);
     assert!(state.synth.header.prompt.is_none());
     assert!(state.message.as_ref().unwrap().text.contains("Horns"));
-    // A layered sound striking a sound that is no patch: not copied.
+    // A layered instrument striking an instrument that is no patch: not copied.
     let layers = Instrument::Layers(vec!["Pop".into(), "Brass".into()]);
     disk.libraries.instruments.save_as("Odd", &layers).unwrap();
     let fresh = disk.libraries.reloaded();
@@ -293,7 +258,7 @@ fn a_layered_sound_is_saved_as_a_copy_of_its_edited_layers() {
     assert!(!can(&state).does(Ask::SaveAs));
 }
 
-/// A write the writer says failed: the sound waited for is given up, the
+/// A write the writer says failed: the instrument waited for is given up, the
 /// original's edits kept, and it is said.
 #[test]
 fn a_failed_write_gives_up_the_wait() {
@@ -320,7 +285,7 @@ fn a_failed_write_gives_up_the_wait() {
         .text
         .contains("disk is full"));
     assert_eq!(state.patches.status("Pop"), Status::Edited);
-    assert_eq!(state.synth.sound.as_deref(), selected_name(&state));
+    assert_eq!(state.synth.instrument.as_deref(), selected_name(&state));
 }
 
 /// While the library is not written this session every action that
@@ -346,7 +311,7 @@ fn a_read_only_library_refuses_every_write() {
     assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
 }
 
-/// The search: `/` types it, the list holds the sounds whose names hold
+/// The search: `/` types it, the list holds the instruments whose names hold
 /// it (case aside), the selection on the first unless it is among them;
 /// `enter` keeps it and the arrows step through what it found; `esc`
 /// clears it.
@@ -373,17 +338,17 @@ fn the_search_lists_the_sounds_it_finds() {
     assert_eq!(listed(&state).count(), all);
 }
 
-/// The keyboard plays the sound selected: a computer key holds its note,
-/// another sound selected lets it go; `enter` taps middle C.
+/// The keyboard plays the instrument selected: a computer key holds its note,
+/// another instrument selected lets it go; `enter` taps middle C.
 #[test]
-fn the_keyboard_plays_the_selected_sound() {
+fn the_keyboard_plays_the_selected_instrument() {
     let disk = Disk::new("synth-keys");
     let mut state = tab(&disk);
     synth(&mut state, SynthAction::Pick("Chime".into()));
     let fx = op(&mut state, Op::SynthNote(4));
     let held = Held::Key(4);
     let down = Bench::Down {
-        sound: "Chime".into(),
+        instrument: "Chime".into(),
         note: 64.0,
         held,
     };
@@ -394,13 +359,21 @@ fn the_keyboard_plays_the_selected_sound() {
     let next = selected_name(&state).unwrap().to_owned();
     let fx = op(&mut state, Op::Open);
     assert!(fx.contains(&Effect::Bench(Bench::Tap {
-        what: Struck::Instrument(next),
+        what: Struck::Instrument(next.clone()),
         note: LOW
     })));
+    // A row's ▶: its instrument once, the one selected as it was.
+    let fx = synth(&mut state, SynthAction::Hear("Bell".into()));
+    let bell = Bench::Tap {
+        what: Struck::Instrument("Bell".into()),
+        note: LOW,
+    };
+    assert_eq!(fx, [Effect::Bench(bell)]);
+    assert_eq!(selected_name(&state), Some(next.as_str()));
 }
 
 /// The Synth, Sequencer and Themes tabs' keys (their prompts', searches',
-/// sound lists' and the sequencer's grid's too) hide none bound anywhere
+/// tables', lists' and the sequencer's grid's too) hide none bound anywhere
 /// (playing, skipping, the queue saved, …), but these, meant so: `←` `→`
 /// the Synth tab's layers and the grid's steps over the seek, and shift
 /// with `←` `→` the grid's notes shorter and longer over previous and next
@@ -424,7 +397,9 @@ fn the_tabs_keys_hide_none_bound_anywhere() {
         Context::SeqGrid,
         Context::SeqTrackName,
         Context::Themes,
-        Context::ThemeSounds,
+        Context::ThemeEvents,
+        Context::ThemeSwaps,
+        Context::ThemePick,
     ];
     let meant = |context: Context, key: &Key| {
         let arrow = matches!(key.code, KeyCode::Left | KeyCode::Right) && !key.ctrl && !key.alt;
@@ -447,7 +422,7 @@ fn the_tabs_keys_hide_none_bound_anywhere() {
     }
 }
 /// A copy is named after what is left of its layer's name past the
-/// sound's, only at a word's edge; a rename to the sound's own name is
+/// instrument's, only at a word's edge; a rename to the instrument's own name is
 /// refused with that said.
 #[test]
 fn copies_are_named_at_a_word_s_edge() {
@@ -488,7 +463,7 @@ fn copies_are_named_at_a_word_s_edge() {
     assert_eq!(selected_name(&state), Some("Bell"), "not taken over");
 }
 
-/// A sound of the user's a jingle plays, or a theme swaps in: not deleted
+/// An instrument of the user's a jingle plays, or a theme swaps in: not deleted
 /// (it is said what plays it), but renamed, the jingle and the swap moved
 /// to the new name in the same job, so neither names one there is none of.
 #[test]

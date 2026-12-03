@@ -1,8 +1,8 @@
 //! The Themes tab through the window, in iced's simulator: it opens from
-//! the tabs and a theme is selected from its list; what an instrument is
-//! swapped for is chosen from the instruments' list and set back, written
-//! to the user's theme in the data folder and read again; while the
-//! library is not written both are refused.
+//! the tabs and a theme is selected from its list; an event's jingle is
+//! chosen from the jingles' list and set back, a swap added and deleted,
+//! each written to the user's theme in the data folder and read again; ▶
+//! plays a row; while the library is not written both are refused.
 
 mod common;
 
@@ -13,10 +13,10 @@ use iced::widget::Id;
 use iced::{window, Size};
 use iced_test::simulator::Simulator;
 use jodeldiplom::app::App;
-use jodeldiplom::core::keymap::Op;
-use jodeldiplom::core::themes_tab::{self, ThemesAction};
+use jodeldiplom::core::themes_tab::{self, Pick, Section, SwapRow, ThemesAction};
 use jodeldiplom::core::{update, Action, Side, State};
-use jodeldiplom::gui::themes::{self as tab, sounds};
+use jodeldiplom::gui::themes::table::{self, Part};
+use jodeldiplom::gui::themes::{self as tab, picker, swaps};
 use jodeldiplom::gui::window::{Gui, Message};
 use jodeldiplom::themes::table::{Mapped, Resolved};
 use jodeldiplom::themes::Source;
@@ -42,6 +42,20 @@ fn window_with(app: App, state: State) -> Gui {
 /// A window round a player of no data folder showing `state`.
 fn window(state: State) -> Gui {
     window_with(common::window_player("themes-tab", None), state)
+}
+
+/// A window round a player of its own data folder (`name`'s) showing
+/// `state`, whose library's writer writes there.
+fn window_writing(name: &str, dir: &jodel_testkit::TempDir, state: State) -> Gui {
+    use jodeldiplom::app::{AppOptions, Output};
+    let mut options = AppOptions::new(jodel_testkit::thread_dir(name));
+    options.output = Output::Null(jodel_output::SimClock::Realtime);
+    options.devices = std::sync::Arc::new(|| Ok(Vec::new()));
+    options.mic = std::sync::Arc::new(|_| Err("no microphone".into()));
+    options.mics = std::sync::Arc::new(|| Ok(Vec::new()));
+    options.gpu = None;
+    options.data = Some(jodeldiplom::store::dirs::Data::in_parent(dir));
+    window_with(App::new(options), state)
 }
 
 /// The Themes tab shown.
@@ -88,17 +102,18 @@ fn frames_until(gui: &mut Gui, what: &str, done: impl Fn(&Gui) -> bool) {
     }
 }
 
-/// The instrument `role` of the theme selected, as the catalog has it now.
-fn role(state: &State, role: &str) -> Resolved {
-    (themes_tab::roles(state).iter())
-        .find(|r| r.key == role)
+/// The event `event` of the theme selected, as the catalog has it now.
+fn event(state: &State, event: &str) -> Resolved {
+    (themes_tab::events(state).iter())
+        .find(|r| r.key == event)
         .cloned()
         .unwrap()
 }
 
-/// The tab opens from its tab, beside the Synth tab; a theme clicked in
-/// its list is selected (its roles shown with where they come from), the
-/// game's own theme as it was.
+/// The tab opens from its tab, beside the Synth tab, on its events; a
+/// theme clicked in its list is selected (its events shown with where
+/// they come from), the game's own theme as it was; an event's ▶ plays
+/// its jingle.
 #[test]
 fn the_themes_tab_opens_and_selects_a_theme() {
     use jodeldiplom::view::themes::ThemesView;
@@ -124,138 +139,134 @@ fn the_themes_tab_opens_and_selects_a_theme() {
     assert_eq!(state.theme().name, "classic", "the game's own as it was");
     let m = ThemesView::of(state);
     assert_eq!(m.base.as_deref(), Some("plain"));
-    let chime = m.roles.iter().find(|r| r.role == "Chime").unwrap();
-    assert_eq!((chime.from.as_str(), chime.resettable), ("own", false));
+    assert_eq!(m.section, Section::Events);
     let outline = m.to_string();
     assert!(outline.contains("> Winter"), "{outline}");
-    // Its instruments are drawn, ▶ on each (the first's in view).
+    // Its events are drawn, ▶ on each (the first's in view).
     let _ = gui.update(Message::Frame(Instant::now()));
-    let k = 0;
-    let first = themes_tab::roles(shown(&gui))[k].key.clone();
-    let said = click(&mut gui, sounds::hear_id(k));
+    let first = themes_tab::events(shown(&gui))[0].key.clone();
+    let said = click(&mut gui, table::id(Section::Events, Part::Hear, 0));
     assert!(
         matches!(
             &said[..],
-            [Message::Act(Action::Themes(ThemesAction::Hear(h)))] if *h == first
+            [Message::Act(Action::Themes(ThemesAction::Hear { key: h, .. }))] if *h == first
         ),
         "{said:?}"
     );
 }
 
-/// A role's sound chosen from the sound library's list (opened by its
-/// chip, floating over the section) is the theme's own mapping of the
-/// user's once the library's store has written it and read it again; its
-/// set-back takes the user's mapping away, the inherited one standing
+/// An event's jingle chosen from the jingles' list (opened by its chip,
+/// floating over the table, searched as typed) is the theme's own line of
+/// the user's once the library's store has written it and read it again;
+/// its set-back takes the user's line away, the one beneath standing
 /// again.
 #[test]
-fn a_role_s_sound_is_chosen_and_set_back_through_the_window() {
-    use jodeldiplom::app::{AppOptions, Output};
+fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
     let _gpu = gpu();
-    let dir = jodel_testkit::TempDir::new("themes-tab-map");
-    let mut options = AppOptions::new(jodel_testkit::thread_dir("themes-tab-map"));
-    options.output = Output::Null(jodel_output::SimClock::Realtime);
-    options.devices = std::sync::Arc::new(|| Ok(Vec::new()));
-    options.mic = std::sync::Arc::new(|_| Err("no microphone".into()));
-    options.mics = std::sync::Arc::new(|| Ok(Vec::new()));
-    options.gpu = None;
-    options.data = Some(jodeldiplom::store::dirs::Data::in_parent(&dir));
+    let dir = jodel_testkit::TempDir::new("themes-tab-event");
     let mut state = themes_tab();
     update(
         &mut state,
         Action::Themes(ThemesAction::Theme("fall".into())),
     );
-    let mut gui = window_with(App::new(options), state);
-    // The first instrument, in view.
-    let k = 0;
-    let first = themes_tab::roles(shown(&gui))[k].key.clone();
-    let before = role(shown(&gui), &first);
-    click(&mut gui, sounds::sound_id(k));
-    let at = shown(&gui).themes_tab.picking.expect("the list open");
-    let choices: Vec<String> = (themes_tab::sound_choices(shown(&gui), &first).iter())
-        .map(|e| e.name.clone())
-        .collect();
-    assert_eq!(
-        choices[at], before.value,
-        "the list opens on the sound it plays"
-    );
-    let winter = choices.iter().position(|n| n == "Winter Chime").unwrap();
+    let mut gui = window_writing("themes-tab-event", &dir, state);
+    let first = themes_tab::events(shown(&gui))[0].key.clone();
+    let before = event(shown(&gui), &first);
+    click(&mut gui, table::id(Section::Events, Part::Chip, 0));
+    assert!(shown(&gui).themes_tab.picking.is_some(), "the list open");
+    for c in "rung-x32".chars() {
+        let _ = gui.update(Message::Act(Action::Type(c)));
+    }
     let _ = gui.update(Message::Frame(Instant::now()));
-    // The entry brought into view, as the keys would, and clicked.
-    click_shown(&mut gui, winter);
+    click(&mut gui, picker::pick_id(0));
     assert_eq!(shown(&gui).themes_tab.picking, None, "the list closes");
-    frames_until(&mut gui, "the mapping written and read again", |g| {
-        role(shown(g), &first).value == "Winter Chime"
+    frames_until(&mut gui, "the line written and read again", |g| {
+        event(shown(g), &first).value == "rung-x32"
     });
-    let now = role(shown(&gui), &first);
-    assert_eq!(now.from, Mapped::Own(Source::User));
+    assert_eq!(event(shown(&gui), &first).from, Mapped::Own(Source::User));
     let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, sounds::reset_id(k));
-    frames_until(&mut gui, "the mapping taken away", |g| {
-        role(shown(g), &first) == before
+    click(&mut gui, table::id(Section::Events, Part::Reset, 0));
+    frames_until(&mut gui, "the line taken away", |g| {
+        event(shown(g), &first) == before
     });
 }
 
-/// The sound list's entry `k` brought into view (the keys on it, its
-/// scrollable moved as the window's reveal moves it after a key), and
-/// clicked there.
-fn click_shown(gui: &mut Gui, k: usize) {
-    use iced::advanced::widget::operation::Outcome;
-    use iced::advanced::widget::Operation;
-    let _ = gui.update(Message::Act(Action::Op(Op::Top)));
-    for _ in 0..k {
-        let _ = gui.update(Message::Act(Action::Op(Op::Down)));
+/// A swap added from the add row (the instrument, then what for) is the
+/// theme's own once written; its ▶ plays the pair; deleted, it is gone.
+#[test]
+fn a_swap_is_added_and_deleted_through_the_window() {
+    let _gpu = gpu();
+    let dir = jodel_testkit::TempDir::new("themes-tab-swap");
+    let mut state = themes_tab();
+    update(
+        &mut state,
+        Action::Themes(ThemesAction::Section(Section::Swaps)),
+    );
+    let mut gui = window_writing("themes-tab-swap", &dir, state);
+    assert!(
+        themes_tab::swaps(shown(&gui)).is_empty(),
+        "classic swaps none"
+    );
+    click(&mut gui, swaps::ADD_BUTTON);
+    assert_eq!(themes_tab::swap_row(shown(&gui)), SwapRow::Add);
+    let open = shown(&gui)
+        .themes_tab
+        .picking
+        .as_ref()
+        .map(|p| p.pick.clone());
+    assert_eq!(open, Some(Pick::From));
+    for c in "chime".chars() {
+        let _ = gui.update(Message::Act(Action::Type(c)));
     }
-    assert_eq!(shown(gui).themes_tab.picking, Some(k));
     let _ = gui.update(Message::Frame(Instant::now()));
-    let mut sim = simulator(gui);
-    let mut reveal = gui.in_view().expect("the list's entry follows");
-    sim.operate(&mut reveal);
-    if let Outcome::Chain(mut next) = Operation::<()>::finish(&reveal) {
-        sim.operate(next.as_mut());
-    }
-    sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
-        Instant::now(),
-    ))]);
-    sim.click(Id::from(sounds::pick_id(k))).unwrap();
-    let messages: Vec<Message> = sim.into_messages().collect();
-    send(gui, messages);
+    let found = themes_tab::pick::shown(shown(&gui));
+    let k = found.iter().position(|c| c.name == "Chime").unwrap();
+    click(&mut gui, picker::pick_id(k));
+    let to = themes_tab::pick::shown(shown(&gui));
+    let k = to.iter().position(|c| c.name == "Winter Chime").unwrap();
+    let _ = gui.update(Message::Act(Action::Themes(ThemesAction::Choose(
+        to[k].name.clone(),
+    ))));
+    frames_until(&mut gui, "the swap written and read again", |g| {
+        !themes_tab::swaps(shown(g)).is_empty()
+    });
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let said = click(&mut gui, table::id(Section::Swaps, Part::Hear, 0));
+    assert!(
+        matches!(
+            &said[..],
+            [Message::Act(Action::Themes(ThemesAction::Hear { key: h, .. }))] if h == "Chime"
+        ),
+        "{said:?}"
+    );
+    click(&mut gui, table::id(Section::Swaps, Part::Reset, 0));
+    frames_until(&mut gui, "the swap deleted", |g| {
+        themes_tab::swaps(shown(g)).is_empty()
+    });
 }
 
-/// While the sound library is not written this session, choosing a
-/// role's sound and setting it back are refused up front, and said.
+/// While the library is not written this session, choosing an event's
+/// jingle or a swap and setting them back are refused up front, and said.
 #[test]
 fn a_mapping_is_refused_while_the_library_is_not_written() {
     use jodeldiplom::core::Effect;
     let mut state = themes_tab();
     state.library_read_only = true;
-    update(
-        &mut state,
-        Action::Themes(ThemesAction::Theme("fall".into())),
-    );
-    let fx = update(
-        &mut state,
-        Action::Themes(ThemesAction::Map {
-            role: "Chime".into(),
-            sound: Some("Winter Chime".into()),
-        }),
-    );
+    let swap = || {
+        Action::Themes(ThemesAction::Set {
+            section: Section::Swaps,
+            key: "Chime".into(),
+            to: Some("Winter Chime".into()),
+        })
+    };
+    let fx = update(&mut state, swap());
     assert!(
         !fx.iter().any(|e| matches!(e, Effect::Library(_))),
         "{fx:?}"
     );
-    let said = state
-        .message
-        .as_ref()
-        .map(|m| m.text.as_str())
-        .unwrap_or("");
+    let said = (state.message.as_ref()).map_or("", |m| m.text.as_str());
     assert!(said.starts_with("Not swapped"), "{said}");
     state.library_read_only = false;
-    let fx = update(
-        &mut state,
-        Action::Themes(ThemesAction::Map {
-            role: "Chime".into(),
-            sound: Some("Winter Chime".into()),
-        }),
-    );
+    let fx = update(&mut state, swap());
     assert!(fx.iter().any(|e| matches!(e, Effect::Library(_))), "{fx:?}");
 }

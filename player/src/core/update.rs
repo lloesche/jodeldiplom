@@ -48,6 +48,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             if !help::typed(state, c.encode_utf8(&mut [0; 4]))
                 && !super::shader_tab::typed(state, c)
                 && !super::synth_tab::typed(state, c)
+                && !super::themes_tab::typed(state, c)
                 && !super::sequencer::typed(state, c)
             {
                 browse::typed(state, c);

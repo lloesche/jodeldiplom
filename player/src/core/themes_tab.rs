@@ -1,53 +1,124 @@
-//! The Themes tab ([`Side::Themes`]): where a theme's instruments and the
-//! jingles come together. The themes are listed (built in and the user's,
-//! each with its base: [`crate::themes::catalog`]); the one selected (the
-//! theme in force at the start) shows one of two sections:
+//! The Themes tab ([`Side::Themes`]): the one place that knows the game.
+//! The themes are listed (built in and the user's, each with its base:
+//! [`crate::themes::catalog`]); the one selected (the theme in force at
+//! the start) shows one of its two tables ([`Section`]), each read
+//! through its bases ([`crate::themes::table`]):
 //!
-//! - **Sounds**: every instrument the game plays (and every one the theme
-//!   swaps) with what the theme swaps it for and where that line comes
-//!   from (its own, a base's, or none: itself). What it is swapped for is
-//!   chosen from the instruments' list (of its kind; the one it plays
-//!   already, chosen, is pinned as the theme's own), and the theme's own
-//!   swap of the user's is set back to the one beneath it; both are
-//!   written to the user's theme by the library's store
-//!   ([`LibraryJob::Swap`]), refused while the library is not written
-//!   ([`State::library_read_only`]). An instrument is heard as the theme
-//!   plays it, on the bench's slots.
-//! - **Moments**: the jingles and the sequencer on the one selected
-//!   ([`super::sequencer`]), heard in the theme selected.
+//! - **Events**: every event of the game ([`crate::events`]), each with
+//!   the jingle it plays in the theme and where that comes from (the
+//!   theme's own line, a base's, or the default: the jingle named like the
+//!   event, none such and it is silent). ▶ plays the jingle as the theme
+//!   plays it ([`Hear`]: its swaps applied).
+//! - **Swaps**: every instrument the theme swaps for another, its own
+//!   lines and its bases', and a row that adds one ([`Row::Add`]). ▶
+//!   plays the instrument, then what it is swapped for
+//!   ([`Bench::Compare`]).
 //!
-//! The theme selected is a name; whatever changes it (a click, a step, a
-//! reload that took it away) makes the sequencer anew for it and closes
-//! the list ([`settle`]). The instrument selected is a name too.
+//! Both tables are one model: a row is a key of its section's table
+//! ([`line`]), set ([`set`]: to a value, or back) and heard ([`hear`]) the
+//! same way, the section saying only which file and what is said.
 //!
-//! Its keys: `↑` `↓` the instruments (the jingles), `[` `]` the theme
-//! before or after, `m` the other section (neither while the sequencer has
-//! the keys), `enter` the instrument's list (the sequencer's keys), `h`
-//! hears the instrument (plays the jingle), `del` sets its swap back (in
-//! the sounds). While an instrument's list is open the keys are the
-//! list's: `↑` `↓` through it, `enter` chooses, `esc` closes it.
+//! A row's value is chosen from a list floating over the table
+//! ([`pick`]: the jingles; the instruments of the kind of the one swapped;
+//! for a new swap first the instruments the game plays that are not
+//! swapped), searched as it is typed. A value chosen, and a row set back
+//! (the user's line taken away, the one beneath it standing), is written
+//! to the user's theme by the library's store ([`LibraryJob::Event`],
+//! [`LibraryJob::Swap`]); both are refused while the library is not
+//! written ([`State::library_read_only`]).
+//!
+//! The theme selected is a name, and so is the row selected; whatever
+//! takes either away (a reload) falls back to the first ([`settle`]).
+//!
+//! Its keys: `[` `]` the theme before or after, `m` the other table, `↑`
+//! `↓` (`pgup` `pgdn`, `home` `end`) its rows, `enter` the row's list, `h`
+//! hears the row, `del` sets it back. While a list is open its keys are
+//! the list's ([`pick`]).
 
-use jodel_synth::Patch;
+pub mod pick;
+
+pub use pick::{Choice, Pick, Picking};
 
 use super::keymap::Op;
+use super::sequencer::preview::{heard_key, Hear};
 use super::{Bench, Effect, Side, State, Struck};
-use crate::instruments::{Entry, Kind};
+use crate::sfx::conductor::Filter;
 use crate::store::library::LibraryJob;
 use crate::themes::catalog::ThemeEntry;
 use crate::themes::table::{Mapped, Resolved};
 use crate::themes::Source;
 
-/// The roles `pgup` and `pgdn` step over.
+/// The rows `pgup` and `pgdn` step over.
 const PAGE: usize = 8;
 
-/// What the tab shows of the theme selected.
+/// The note an instrument is heard on (A4).
+pub const HEAR_NOTE: f32 = 69.0;
+
+/// Which of the theme's tables the tab shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
-    /// Its instruments and what it swaps them for.
+    /// Each event and the jingle it plays.
     #[default]
-    Sounds,
-    /// The jingles, the selected one's sequencer.
-    Moments,
+    Events,
+    /// Each instrument swapped and what for.
+    Swaps,
+}
+
+impl Section {
+    /// The other one.
+    pub fn other(self) -> Section {
+        match self {
+            Section::Events => Section::Swaps,
+            Section::Swaps => Section::Events,
+        }
+    }
+
+    /// What it is called.
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Events => "Events",
+            Section::Swaps => "Swaps",
+        }
+    }
+
+    /// What a refused change of it is said as.
+    fn not(self) -> &'static str {
+        match self {
+            Section::Events => "Not mapped",
+            Section::Swaps => "Not swapped",
+        }
+    }
+}
+
+/// A row of the swaps' table, as the tab keeps it selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SwapRow {
+    /// The swap of this instrument.
+    Swap(String),
+    /// The row that adds a swap, last.
+    Add,
+}
+
+/// The row selected of the table shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// This event.
+    Event(String),
+    /// The swap of this instrument.
+    Swap(String),
+    /// The row that adds a swap.
+    Add,
+}
+
+impl Row {
+    /// Its table and its key there (none: the add row, which is no line).
+    pub fn line(&self) -> Option<(Section, &str)> {
+        match self {
+            Row::Event(e) => Some((Section::Events, e)),
+            Row::Swap(i) => Some((Section::Swaps, i)),
+            Row::Add => None,
+        }
+    }
 }
 
 /// The Themes tab.
@@ -55,13 +126,14 @@ pub enum Section {
 pub struct ThemesTab {
     /// The theme selected, by its name.
     pub theme: String,
-    /// What it shows of it.
+    /// The table shown.
     pub section: Section,
-    /// The instrument selected, by its name (none yet: the first).
-    pub role: String,
-    /// The list open for the instrument selected: the instrument the keys
-    /// are on (its place among its choices: [`sound_choices`]).
-    pub picking: Option<usize>,
+    /// The event selected, by its name (none there is: the first).
+    pub event: String,
+    /// The swaps' row selected (none, or a swap there is not: the first).
+    pub swap: Option<SwapRow>,
+    /// The list open, if one is.
+    pub picking: Option<Picking>,
 }
 
 impl ThemesTab {
@@ -69,41 +141,51 @@ impl ThemesTab {
     pub fn on(theme: &str) -> ThemesTab {
         ThemesTab {
             theme: theme.to_owned(),
-            section: Section::Sounds,
-            role: String::new(),
+            section: Section::Events,
+            event: String::new(),
+            swap: None,
             picking: None,
         }
     }
 }
-
-/// The note an instrument is heard on (A4).
-pub const HEAR_NOTE: f32 = 69.0;
 
 /// The pointer and the window on the tab.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ThemesAction {
     /// A theme selected, by its name.
     Theme(String),
-    /// What it shows.
+    /// The table shown.
     Section(Section),
-    /// An instrument selected, by its name.
-    Role(String),
-    /// The list opened for this instrument (selected), or closed if it is
-    /// open for it.
-    Sounds(String),
+    /// An event selected, by its name.
+    Event(String),
+    /// A swaps' row selected.
+    Swap(SwapRow),
+    /// This list opened, its row selected (closed, if it is open
+    /// already).
+    Pick(Pick),
     /// The list closed.
     Close,
-    /// `role` (an instrument) of the theme selected swapped for `sound`
-    /// (none: the user's swap taken away, the one beneath it again); the
-    /// list closes.
-    Map {
-        /// The instrument.
-        role: String,
-        /// What it is swapped for.
-        sound: Option<String>,
+    /// The value named chosen from the list open.
+    Choose(String),
+    /// `key` of the theme selected's table `section` set to `to` (none:
+    /// the user's line taken away, the one beneath it again).
+    Set {
+        /// The table.
+        section: Section,
+        /// The event, or the instrument.
+        key: String,
+        /// Its jingle, or what it is swapped for.
+        to: Option<String>,
     },
-    /// This instrument heard as the theme plays it (selected).
-    Hear(String),
+    /// The row `key` of the table `section` heard, selected: an event's
+    /// jingle as the theme plays it; an instrument, then what the theme
+    /// swaps it for.
+    Hear {
+        /// The table.
+        section: Section,
+        /// The event, or the instrument.
+        key: String,
+    },
 }
 
 /// The name of the theme selected.
@@ -116,56 +198,160 @@ pub fn entry(state: &State) -> Option<&ThemeEntry> {
     state.catalog.theme(name(state))
 }
 
-/// The instruments of the theme selected, each with what it is swapped
-/// for there.
-pub fn roles(state: &State) -> &[Resolved] {
+/// Every event of the theme selected, in order, each with the jingle it
+/// plays there.
+pub fn events(state: &State) -> &[Resolved] {
+    entry(state).map_or(&[], |t| t.jingles.as_slice())
+}
+
+/// Every instrument the game plays or the theme selected swaps, by name,
+/// each with what it is swapped for there (itself, where nothing swaps
+/// it).
+fn instruments(state: &State) -> &[Resolved] {
     entry(state).map_or(&[], |t| t.swapped.as_slice())
 }
 
-/// The place of the role selected among the theme's, if it has roles.
-pub fn role_place(state: &State) -> Option<usize> {
-    let roles = roles(state);
-    let at = roles.iter().position(|r| r.key == state.themes_tab.role);
-    at.or((!roles.is_empty()).then_some(0))
-}
-
-/// The instrument selected (none chosen yet: the first).
-pub fn role(state: &State) -> Option<&Resolved> {
-    let roles = roles(state);
-    (roles.iter())
-        .find(|r| r.key == state.themes_tab.role)
-        .or(roles.first())
-}
-
-/// What the instrument `role` can be swapped for: the instruments of its
-/// kind, by name.
-pub fn sound_choices<'a>(state: &'a State, role: &str) -> &'a [Entry] {
-    let kind = (state.catalog.shelf.entry(role)).map_or(Kind::Patch, |e| e.kind);
-    state.catalog.instruments(kind)
-}
-
-/// The patches the instrument `name` is struck on in the theme selected,
-/// as the book has them now: what the theme swaps it for, a patch, or a
-/// layered one's each layer as the theme plays it
-/// ([`crate::themes::swaps::struck`]); nothing for an instrument there is
-/// none of.
-pub fn sound_patches(state: &State, name: &str) -> Vec<Patch> {
-    let Some(entry) = entry(state) else {
-        return Vec::new();
+/// The key `key` of the theme selected's table `section`, resolved: an
+/// event with its jingle, an instrument (swapped or not) with what it is
+/// swapped for.
+pub fn line<'a>(state: &'a State, section: Section, key: &str) -> Option<&'a Resolved> {
+    let all = match section {
+        Section::Events => events(state),
+        Section::Swaps => instruments(state),
     };
-    (crate::themes::swaps::struck(&entry.swaps, &state.catalog.shelf, name).iter())
-        .filter_map(|n| state.patches.patch(n))
-        .collect()
+    all.iter().find(|r| r.key == key)
 }
 
-/// The theme `name` selected; the sequencer made anew for it, the sound
-/// list closed ([`settle`] does the same for any change). The one
-/// selected already changes nothing (its editor stays as it is).
+/// The place of the event selected (none chosen, or one there is not: the
+/// first), if there are events.
+pub fn event_place(state: &State) -> Option<usize> {
+    let events = events(state);
+    let at = events.iter().position(|r| r.key == state.themes_tab.event);
+    at.or((!events.is_empty()).then_some(0))
+}
+
+/// The event selected.
+pub fn event(state: &State) -> Option<&Resolved> {
+    events(state).get(event_place(state)?)
+}
+
+/// Whether `r` (an instrument of a theme) is a swap in effect there: a
+/// line of its or a base's names it, or one passed over did.
+fn in_effect(r: &Resolved) -> bool {
+    r.from != Mapped::Default || !r.passed.is_empty()
+}
+
+/// The swaps of the theme selected in effect (its own and its bases'),
+/// each instrument with what it is swapped for, by the instruments'
+/// names.
+pub fn swaps(state: &State) -> Vec<&Resolved> {
+    instruments(state).iter().filter(|r| in_effect(r)).collect()
+}
+
+/// The place of the swaps' row selected: a swap's among them, or the add
+/// row's after them (none chosen, or a swap there is not: the first).
+pub fn swap_place(state: &State) -> usize {
+    let swaps = swaps(state);
+    match &state.themes_tab.swap {
+        Some(SwapRow::Add) => swaps.len(),
+        Some(SwapRow::Swap(name)) => swaps.iter().position(|r| r.key == *name).unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// The swaps' row at place `k` (past the swaps: the add row).
+fn swap_at(state: &State, k: usize) -> SwapRow {
+    match swaps(state).get(k) {
+        Some(r) => SwapRow::Swap(r.key.clone()),
+        None => SwapRow::Add,
+    }
+}
+
+/// The swaps' row selected.
+pub fn swap_row(state: &State) -> SwapRow {
+    swap_at(state, swap_place(state))
+}
+
+/// The row selected of the table shown (none: no events).
+pub fn selected(state: &State) -> Option<Row> {
+    match state.themes_tab.section {
+        Section::Events => event(state).map(|r| Row::Event(r.key.clone())),
+        Section::Swaps => Some(match swap_row(state) {
+            SwapRow::Swap(i) => Row::Swap(i),
+            SwapRow::Add => Row::Add,
+        }),
+    }
+}
+
+/// How many rows the table shown has (the swaps': the add row too).
+fn rows(state: &State) -> usize {
+    match state.themes_tab.section {
+        Section::Events => events(state).len(),
+        Section::Swaps => swaps(state).len() + 1,
+    }
+}
+
+/// The place of the row selected in the table shown.
+fn place(state: &State) -> usize {
+    match state.themes_tab.section {
+        Section::Events => event_place(state).unwrap_or(0),
+        Section::Swaps => swap_place(state),
+    }
+}
+
+/// The row at place `k` of the table shown selected (kept among its
+/// rows); the list closed where the row changes.
+fn select_at(state: &mut State, k: usize) {
+    let k = k.min(rows(state).saturating_sub(1));
+    match state.themes_tab.section {
+        Section::Events => {
+            if let Some(event) = events(state).get(k).map(|r| r.key.clone()) {
+                select(state, Section::Events, &event);
+            }
+        }
+        Section::Swaps => {
+            let row = swap_at(state, k);
+            select_swap(state, row);
+        }
+    }
+}
+
+/// The row `by` places on from the one selected, in the table shown.
+fn step(state: &mut State, by: i32) {
+    let k = (place(state) as i64 + i64::from(by)).max(0) as usize;
+    select_at(state, k);
+}
+
+/// The row `key` of the table `section` selected; the list closed if it
+/// was another's.
+fn select(state: &mut State, section: Section, key: &str) {
+    match section {
+        Section::Events => {
+            let tab = &mut state.themes_tab;
+            if tab.event != key {
+                tab.event = key.to_owned();
+                tab.picking = None;
+            }
+        }
+        Section::Swaps => select_swap(state, SwapRow::Swap(key.to_owned())),
+    }
+}
+
+/// The swaps' row `row` selected; the list closed if it was another's.
+fn select_swap(state: &mut State, row: SwapRow) {
+    let tab = &mut state.themes_tab;
+    if tab.swap.as_ref() != Some(&row) {
+        tab.swap = Some(row);
+        tab.picking = None;
+    }
+}
+
+/// The theme `name` selected; the list closed if it was another's.
 fn select_theme(state: &mut State, name: String) {
     if state.themes_tab.theme != name {
+        state.themes_tab.theme = name;
         state.themes_tab.picking = None;
     }
-    state.themes_tab.theme = name;
     settle_theme(state);
 }
 
@@ -183,245 +369,213 @@ fn step_theme(state: &mut State, by: i32) {
     select_theme(state, to);
 }
 
-/// The role `role` selected.
-fn select_role(state: &mut State, role: &str) {
-    if role != state.themes_tab.role {
-        state.themes_tab.role = role.to_owned();
-        state.themes_tab.picking = None;
-    }
+/// The table `section` shown, the list closed.
+fn show(state: &mut State, section: Section) {
+    let tab = &mut state.themes_tab;
+    tab.section = section;
+    tab.picking = None;
 }
 
-/// The role at place `k` among the theme's selected, if there is one.
-fn select_role_at(state: &mut State, k: usize) {
-    if let Some(role) = roles(state).get(k).map(|r| r.key.clone()) {
-        select_role(state, &role);
-    }
-}
-
-/// The role `by` places on from the one selected (kept among the
-/// theme's).
-fn step_role(state: &mut State, by: i32) {
-    let (Some(at), n) = (role_place(state), roles(state).len()) else {
+/// The row `key` of the table `section` heard, selected: an event's
+/// jingle as the theme plays it, in the previews' key ([`heard_key`])
+/// and the song's tempo; an
+/// instrument, then what the theme swaps it for, one note each
+/// ([`Bench::Compare`]; swapped for itself, heard once). One that plays
+/// nothing is said.
+fn hear(state: &mut State, section: Section, key: &str, fx: &mut Vec<Effect>) {
+    select(state, section, key);
+    let Some(r) = line(state, section, key).cloned() else {
         return;
     };
-    select_role_at(state, (at as i32 + by).clamp(0, n as i32 - 1) as usize);
-}
-
-/// The instrument `role` selected and heard as the theme plays it; one
-/// that plays nothing said.
-fn hear(state: &mut State, role: &str, fx: &mut Vec<Effect>) {
-    select_role(state, role);
-    let Some(name) = role_named(state, role).map(|r| r.value.clone()) else {
-        return;
-    };
-    let patches = sound_patches(state, role);
-    if patches.is_empty() {
-        state.info(format!(
-            "{role} plays nothing: {name} is not an instrument there is"
-        ));
+    if !r.found {
+        state.info(match section {
+            Section::Events => format!("{key} is silent: there is no jingle {}", r.value),
+            Section::Swaps => format!(
+                "{key} plays nothing: {} is not an instrument there is",
+                r.value
+            ),
+        });
         return;
     }
-    let what = Struck::Patches(patches);
-    fx.push(Effect::Bench(Bench::Tap {
-        what,
-        note: HEAR_NOTE,
-    }));
+    let effect = match section {
+        Section::Events => Effect::Hear(Hear {
+            jingle: r.value,
+            theme: name(state).to_owned(),
+            filter: Filter::ALL,
+            transpose: 0,
+            key: heard_key(state).0,
+            bpm: super::karaoke::song_tempo(state),
+        }),
+        Section::Swaps => {
+            let first = Struck::Instrument(r.key);
+            let note = HEAR_NOTE;
+            Effect::Bench(if r.value == *key {
+                Bench::Tap { what: first, note }
+            } else {
+                let then = Struck::Instrument(r.value);
+                Bench::Compare { first, then, note }
+            })
+        }
+    };
+    fx.push(effect);
 }
 
-/// The instrument named `role` of the theme selected.
-fn role_named<'a>(state: &'a State, role: &str) -> Option<&'a Resolved> {
-    roles(state).iter().find(|r| r.key == role)
-}
-
-/// Whether a change to the theme's swaps is refused this session (the
-/// library is not written: [`State::library_read_only`]), said.
-fn refused(state: &mut State) -> bool {
+/// Whether a change to the theme's table `section` is refused this
+/// session (the library is not written: [`State::library_read_only`]),
+/// said.
+fn refused(state: &mut State, section: Section) -> bool {
     if state.library_read_only {
-        state.error(
-            "Not swapped: your instruments are not all in their new place yet, \
+        state.error(format!(
+            "{}: your instruments are not all in their new place yet, \
              so nothing is written this session",
-        );
+            section.not()
+        ));
     }
     state.library_read_only
 }
 
-/// The list opened for `role` (selected), on what it is swapped for; in
-/// the sounds alone, refused while the library is not written.
-fn open_list(state: &mut State, role: &str) {
-    if state.themes_tab.section != Section::Sounds || refused(state) {
-        return;
-    }
-    select_role(state, role);
-    let Some(now) = role_named(state, role).map(|r| r.value.clone()) else {
-        return;
-    };
-    let at = (sound_choices(state, role).iter()).position(|e| e.name == now);
-    state.themes_tab.picking = Some(at.unwrap_or(0));
-}
-
-/// `role` (an instrument) of the theme selected swapped for `sound` (none:
-/// the user's swap taken away), written to the user's theme by the
-/// library's store. What it is swapped for already, chosen, is pinned as
-/// the theme's own of the user's (unless it is so already); nothing to set
-/// back asks nothing.
-fn map(state: &mut State, role: String, sound: Option<String>, fx: &mut Vec<Effect>) {
-    state.themes_tab.picking = None;
-    let Some(now) = role_named(state, &role).cloned() else {
-        return;
-    };
-    let same = match &sound {
-        Some(s) => {
-            *s == now.value
-                && now.found
-                && now.passed.is_empty()
-                && now.from == Mapped::Own(Source::User)
+/// Whether setting `now` (a key of a theme's table) to `to` (none: the
+/// user's line taken away) changes nothing: the value it takes already,
+/// standing in the user's line or by default; no line of the user's to
+/// take away. A value it takes by a built-in or a base's line, chosen, is
+/// pinned as the user's own.
+fn changes_nothing(now: &Resolved, to: Option<&str>) -> bool {
+    match to {
+        Some(v) => {
+            let standing = matches!(now.from, Mapped::Own(Source::User) | Mapped::Default);
+            v == now.value && now.found && now.passed.is_empty() && standing
         }
         None => !now.user_mapped(),
+    }
+}
+
+/// `key` of the theme selected's table `section` set to `to` (none: the
+/// user's line taken away), written to the user's theme by the library's
+/// store, its row selected; what changes nothing asks nothing. The list
+/// closes.
+fn set(state: &mut State, section: Section, key: String, to: Option<String>, fx: &mut Vec<Effect>) {
+    state.themes_tab.picking = None;
+    let Some(now) = line(state, section, &key) else {
+        return;
     };
-    if same || refused(state) {
+    if changes_nothing(now, to.as_deref()) || refused(state, section) {
         return;
     }
-    let theme = name(state).to_owned();
-    match &sound {
-        Some(s) => state.info(format!("{theme}'s {role} plays {s}")),
-        None => state.info(format!("{theme}'s {role}: the swap beneath it again")),
+    if to.is_some() {
+        select(state, section, &key);
     }
-    fx.push(Effect::Library(Box::new(LibraryJob::Swap {
-        theme,
-        instrument: role,
-        to: sound,
-    })));
+    let theme = name(state).to_owned();
+    let said = match (section, &to) {
+        (Section::Events, Some(j)) => format!("{theme}'s {key} plays {j}"),
+        (Section::Swaps, Some(t)) => format!("{theme} swaps {key} for {t}"),
+        (Section::Events, None) => format!("{theme}'s {key}: the jingle beneath yours again"),
+        (Section::Swaps, None) => format!("{theme}'s {key}: the swap beneath yours again"),
+    };
+    state.info(said);
+    let job = match section {
+        Section::Events => LibraryJob::Event {
+            theme,
+            event: key,
+            jingle: to,
+        },
+        Section::Swaps => LibraryJob::Swap {
+            theme,
+            instrument: key,
+            to,
+        },
+    };
+    fx.push(Effect::Library(Box::new(job)));
+}
+
+/// Whether the user's line of the swap `r` stands over nothing (no
+/// built-in or base's line beneath it): set back, the swap goes.
+pub fn nothing_beneath(state: &State, r: &Resolved) -> bool {
+    let Some(entry) = entry(state) else {
+        return true;
+    };
+    let lines = entry.swaps.mappings(&r.key);
+    (lines.iter()).all(|m| matches!(m.from, Mapped::Own(Source::User) | Mapped::Default))
 }
 
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: ThemesAction, fx: &mut Vec<Effect>) {
     match what {
         ThemesAction::Theme(name) => select_theme(state, name),
-        ThemesAction::Section(section) => {
-            let tab = &mut state.themes_tab;
-            tab.section = section;
-            tab.picking = None;
-        }
-        ThemesAction::Role(role) => select_role(state, &role),
-        ThemesAction::Sounds(role) => {
-            let open = state.themes_tab.picking.is_some() && state.themes_tab.role == role;
-            if open {
-                state.themes_tab.picking = None;
-            } else {
-                open_list(state, &role);
-            }
-        }
+        ThemesAction::Section(section) => show(state, section),
+        ThemesAction::Event(event) => select(state, Section::Events, &event),
+        ThemesAction::Swap(row) => select_swap(state, row),
+        ThemesAction::Pick(p) => pick::toggle(state, p),
         ThemesAction::Close => state.themes_tab.picking = None,
-        ThemesAction::Map { role, sound } => map(state, role, sound, fx),
-        ThemesAction::Hear(role) => hear(state, &role, fx),
+        ThemesAction::Choose(name) => pick::choose(state, name, fx),
+        ThemesAction::Set { section, key, to } => set(state, section, key, to, fx),
+        ThemesAction::Hear { section, key } => hear(state, section, &key, fx),
     }
 }
 
-/// A key while the sound list is open: `↑` `↓` through it, `enter`
-/// chooses the sound the keys are on, `esc` closes it.
-fn list_key(state: &mut State, cursor: usize, op: Op, fx: &mut Vec<Effect>) -> bool {
-    let Some(role) = role(state).map(|r| r.key.clone()) else {
-        state.themes_tab.picking = None;
-        return false;
-    };
-    let n = sound_choices(state, &role).len();
-    match op {
-        Op::Up | Op::Down => {
-            let by = if op == Op::Up { -1 } else { 1 };
-            let k = super::update::offset(cursor, by).min(n.saturating_sub(1));
-            state.themes_tab.picking = Some(k);
+/// What a key does on the tab; whether it was the tab's. While a list is
+/// open the keys are the list's ([`pick::key`]).
+pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
+    if state.themes_tab.picking.is_some() {
+        return pick::key(state, op, fx);
+    }
+    match (op, selected(state)) {
+        (Op::ThemeStep(by), _) => step_theme(state, i32::from(by)),
+        (Op::ThemesSection, _) => {
+            let other = state.themes_tab.section.other();
+            show(state, other);
         }
-        Op::Top => state.themes_tab.picking = Some(0),
-        Op::Bottom => state.themes_tab.picking = Some(n.saturating_sub(1)),
-        Op::Open => {
-            let sound = (sound_choices(state, &role).get(cursor)).map(|e| e.name.clone());
-            match sound {
-                Some(sound) => map(state, role, Some(sound), fx),
-                None => state.themes_tab.picking = None,
+        (Op::Up, _) => step(state, -1),
+        (Op::Down, _) => step(state, 1),
+        (Op::PageUp, _) => step(state, -(PAGE as i32)),
+        (Op::PageDown, _) => step(state, PAGE as i32),
+        (Op::Top, _) => select_at(state, 0),
+        (Op::Bottom, _) => select_at(state, usize::MAX),
+        (Op::Open, Some(row)) => pick::open(state, Pick::of(row)),
+        (Op::ThemesHear, Some(row)) => {
+            if let Some((section, key)) = row.line() {
+                hear(state, section, key, fx);
             }
         }
-        Op::Back => state.themes_tab.picking = None,
+        (Op::ThemesReset, Some(row)) => {
+            if let Some((section, key)) = row.line() {
+                set(state, section, key.to_owned(), None, fx);
+            }
+        }
+        (Op::Open | Op::ThemesHear | Op::ThemesReset, None) => {}
         _ => return false,
     }
     true
 }
 
-/// What a key does on the tab; whether it was the tab's. While the
-/// sequencer has the keys (or a track's name is written), the theme and
-/// the section stay: `[` `]` `m` do nothing, so its editor is never wiped.
-pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
-    if let Some(cursor) = state.themes_tab.picking {
-        return list_key(state, cursor, op, fx);
-    }
-    match op {
-        Op::ThemeStep(by) => {
-            step_theme(state, i32::from(by));
-            return true;
-        }
-        Op::ThemesSection => {
-            let next = match state.themes_tab.section {
-                Section::Sounds => Section::Moments,
-                Section::Moments => Section::Sounds,
-            };
-            act(state, ThemesAction::Section(next), fx);
-            return true;
-        }
-        _ => {}
-    }
-    if state.themes_tab.section == Section::Moments {
-        return false;
-    }
-    let Some(selected) = role(state).map(|r| r.key.clone()) else {
-        return false;
-    };
-    let last = roles(state).len().saturating_sub(1);
-    match op {
-        Op::Up => step_role(state, -1),
-        Op::Down => step_role(state, 1),
-        Op::PageUp => step_role(state, -(PAGE as i32)),
-        Op::PageDown => step_role(state, PAGE as i32),
-        Op::Top => select_role_at(state, 0),
-        Op::Bottom => select_role_at(state, last),
-        Op::Open => open_list(state, &selected),
-        Op::SeqPlay => hear(state, &selected, fx),
-        Op::ThemesReset => map(state, selected, None, fx),
-        _ => return false,
-    }
-    true
+/// A character typed: the open list's search, while the tab shows;
+/// whether it was.
+pub fn typed(state: &mut State, c: char) -> bool {
+    state.showing(Side::Themes) && pick::typed(state, c)
 }
 
 /// The theme selected kept one there is (taken away by a reload: the one
-/// in force, else the first), and the sequencer made for it: anew, the
-/// sound list closed, wherever it was made for another.
+/// in force, else the first).
 fn settle_theme(state: &mut State) {
-    if state.catalog.theme(name(state)).is_none() {
-        let fallback = (state.catalog.theme(state.theme().name))
-            .or(state.catalog.themes.first())
-            .map(|t| t.name.clone());
-        if let Some(fallback) = fallback {
-            state.themes_tab.theme = fallback;
-            state.themes_tab.picking = None;
-        }
+    if state.catalog.theme(name(state)).is_some() {
+        return;
+    }
+    let fallback = (state.catalog.theme(state.theme().name))
+        .or(state.catalog.themes.first())
+        .map(|t| t.name.clone());
+    if let Some(fallback) = fallback {
+        state.themes_tab.theme = fallback;
+        state.themes_tab.picking = None;
     }
 }
 
-/// After any action: the theme and its sequencer settled
-/// ([`settle_theme`]), the role one of the theme's, the sound list's place
-/// within it (closed out of the sounds, or with none); once the tab is
-/// left, the sound list closes and the sequencer gives the keys back (a
-/// name being written let go of, a slider too).
+/// After any action: the theme one there is ([`settle_theme`]), the list
+/// closed off the tab or where its row went ([`pick::settle`]).
 pub(crate) fn settle(state: &mut State) {
     settle_theme(state);
-    let role = role(state).map(|r| r.key.clone()).unwrap_or_default();
-    let n = sound_choices(state, &role).len();
-    let tab = &mut state.themes_tab;
-    tab.role = role;
-    tab.picking = (tab.picking)
-        .filter(|_| n > 0 && tab.section == Section::Sounds)
-        .map(|k| k.min(n - 1));
     if !state.showing(Side::Themes) {
         state.themes_tab.picking = None;
     }
+    pick::settle(state);
 }
 
 #[cfg(test)]

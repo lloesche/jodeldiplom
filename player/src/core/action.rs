@@ -693,11 +693,12 @@ pub enum Effect {
 /// own ([`crate::sfx::bench::Audition`]), told the patches first.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bench {
-    /// A key of the keyboard pressed: `note` on the sound `sound` (each of
-    /// its layers), held by `held` (told again as the sound is edited).
+    /// A key of the keyboard pressed: `note` on the instrument
+    /// `instrument` (each of its layers), held by `held` (told again as it
+    /// is edited).
     Down {
-        /// The sound, by its name.
-        sound: String,
+        /// The instrument, by its name.
+        instrument: String,
         /// The note.
         note: f32,
         /// What holds it.
@@ -713,6 +714,18 @@ pub enum Bench {
     Tap {
         /// What is struck.
         what: Struck,
+        /// The note.
+        note: f32,
+    },
+    /// Two heard one after the other, to tell them apart (a theme's swap:
+    /// the instrument, then what it is swapped for): `note` on `first`
+    /// held a moment, then on `then` a moment later
+    /// ([`crate::sfx::bench::Bench::compare`]), each in slots of its own.
+    Compare {
+        /// What is struck first.
+        first: Struck,
+        /// What is struck then.
+        then: Struck,
         /// The note.
         note: f32,
     },
