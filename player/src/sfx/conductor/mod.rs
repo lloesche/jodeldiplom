@@ -21,7 +21,7 @@
 //! the synth's as it hands them over.
 //!
 //! What the game plays at each event is a jingle, data ([`crate::jingle`]:
-//! a file each, `docs/moments.md`): its tracks, an instrument's part each,
+//! a file each, `docs/jingles.md`): its tracks, an instrument's part each,
 //! its notes on the song's grid and in its key. A game event the conductor
 //! is told ([`Event`]) fires the fine-grained events it is
 //! ([`EventId`]: a word fires its pop at the rung reached, the

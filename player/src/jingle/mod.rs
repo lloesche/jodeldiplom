@@ -1,4 +1,4 @@
-//! The jingles (`docs/moments.md`): short tunes the game plays, each a
+//! The jingles (`docs/jingles.md`): short tunes the game plays, each a
 //! file of the jingles' library ([`crate::library`]: built in
 //! `player/jingles/`, the user's in the data folder's `jingles/`), one
 //! library every theme plays from (a theme says which jingle each of the

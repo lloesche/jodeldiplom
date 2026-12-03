@@ -494,7 +494,7 @@ really found, as its workers tell it: never a progress they did not tell.
   next, previous or next in the mode mid-song), it starts a new run, the
   one place one starts: nothing of the run before is left. In the core:
   the score, the streak and its rung (the multiplier), the phrases' tiers,
-  the moments (the bubbles burst, the words rescued), the frames heard,
+  the happenings (the bubbles burst, the words rescued), the frames heard,
   the demo (no AUTO). On the stage: the glow and the rung, the tiers' and
   rungs' effects held and playing out (the marquee's bulbs, the edges on
   fire, the rainbow, the lane's glow and flames), the bursts and sparks,
@@ -844,7 +844,7 @@ really found, as its workers tell it: never a progress they did not tell.
     (`gui::stage::words`), `a_tube_cut_starts_where_it_is_cut`
     (`gui::stage::shapes::snake`)
   - `a_word_held_full_pops_as_it_ends_and_bigger`,
-    `a_rescue_across_a_rung_never_takes_the_ladder_back` (`sfx::moments`),
+    `a_rescue_across_a_rung_never_takes_the_ladder_back` (`sfx::happenings`),
     `a_word_held_full_long_pops_bigger` (`sfx::conductor`)
   - `a_word_counted_is_full_at_once_over_all_its_notes` (`core::bubbles`)
   - `a_word_is_full_exactly_when_the_scoring_counts_it` (`core::bubbles`)
@@ -1068,7 +1068,8 @@ really found, as its workers tell it: never a progress they did not tell.
   reaches ×32 about halfway); a word is worth 100 points times the multiplier. Each
   word scored, the streak up a rung (to which) or broken (from which),
   and each phrase's tier decided are kept as the
-  singing's moments, plain data for what follows them (the sounds); a
+  singing's happenings, plain data for what follows them (the game's
+  events, each playing its theme's jingle); a
   song's result has its phrases' tiers, its best tier and how many
   reached each.
   - `the_original_shines_as_itself_and_silence_not_at_all`,
@@ -1080,17 +1081,17 @@ really found, as its workers tell it: never a progress they did not tell.
     `the_singing_scores_each_phrase_as_it_ends` (`core::shine`),
     `every_earned_row_has_a_row_below` (`tiers`)
   - `short_seeks_back_in_a_row_are_as_heard_straight` (`core::singing`:
-    the moments, the phrases' shine among them, as heard straight),
+    the happenings, the phrases' shine among them, as heard straight),
     `a_streak_multiplies_the_points_and_two_misses_end_it`,
     `a_single_word_missed_is_rescued_by_the_next_word_won`
     (`core::singing`: the rungs and their points)
   - `shine_files_are_pinned` (schemas)
   - `the_game_is_heard_where_it_lands`,
-    `a_seek_calls_off_what_the_game_planned` (sfx: the moments' sounds
+    `a_seek_calls_off_what_the_game_planned` (sfx: the events' jingles
     played live by the desk's synth, on the song's grid, in its key),
     `a_note_is_heard_from_the_stream_frame_it_was_sent_on`,
     `a_late_note_starts_at_once_or_is_dropped_and_a_seek_calls_off_what_waits`
-    (output's `live`), `bubbles_bursting_together_ripple_up_the_ladder` (`sfx::moments`)
+    (output's `live`), `bubbles_bursting_together_ripple_up_the_ladder` (`sfx::happenings`)
   - `a_jump_rolls_up_to_the_score_and_never_past_it`,
     `a_word_turns_only_the_figures_that_change`,
     `its_lag_is_bounded_while_points_keep_coming`,
@@ -1326,9 +1327,10 @@ really found, as its workers tell it: never a progress they did not tell.
   strong as that one would be (Winter's frost for the fire on the line
   sung), its own shader drawn into the backdrop before its look reads it,
   where it has one (Classic's spotlights, Winter's snow, Summer's sun, Fall's leaves;
-  in the mode, never on the Shader tab), the backdrop's grade. Its sounds' patches are the synth's already (it
-  holds every theme's): no new synth, nothing told it, nothing allocated
-  on the mixer thread; the conductor plays the new theme's from then on,
+  in the mode, never on the Shader tab), the backdrop's grade. Its jingles and instruments (its events' jingles,
+  its swaps) are put on the synth's slots beside the old theme's, which
+  ring on: no new synth, nothing allocated on the mixer thread; the
+  conductor plays the new theme's from then on,
   so what rings rings on in the voice it started in without a click, a
   note held is let go of with its key, and what is planned plays in the
   new theme. The menus wear the theme in force too (every
@@ -1610,251 +1612,230 @@ really found, as its workers tell it: never a progress they did not tell.
 ## Synth
 
 - **Y1.** The Synth tab is the sixth tab, after the Mixer (`tab` goes
-  round to it), the window drawing it whole: a synth and nothing else,
-  knowing nothing of themes, moments or the game. The sound library down
-  the left (one list), the sound selected's patch in the middle, its name
-  and actions across the header, the keyboard across the foot. Its keys:
-  `↑` `↓` the sounds (`pgup` `pgdn` ten at a time, `home` `end`), `enter`
-  plays the sound once (middle C), `/` searches the sounds by name (`esc`
-  clears the search), `←` `→` a layered sound's layers, `a` to `'` the
-  keyboard (`z` `x` an octave down and up), `C` a new sound, `K` saves,
-  `A` saves as, `E` renames, `U` (or `ctrl+z`) undoes the edits, `del`
-  deletes the user's own sound or sets an edited built-in one back as
-  built. None of them hides a key bound anywhere (`N` skips, `R` goes to
-  the artist, `ctrl+s` saves the queue, as on every tab). The header's
+  round to it; the Sequencer, the Themes and the Shader tabs follow it),
+  the window drawing it whole: a synth and nothing else, knowing nothing
+  of themes, jingles or the game; it makes instruments. The instrument
+  library down the left (one list), the instrument selected's patch in
+  the middle, its name and actions across the header (the header the
+  Sequencer tab's too, one flow: `core::header`), the keyboard across the
+  foot. Its keys: `↑` `↓` the instruments (`pgup` `pgdn` ten at a time,
+  `home` `end`), `enter` plays the instrument once (middle C), `/`
+  searches them by name (`esc` clears the search), `←` `→` a layered
+  instrument's layers, `a` to `'` the keyboard (`z` `x` an octave down
+  and up), `C` a new instrument, `K` saves, `A` saves as, `E` renames,
+  `U` (or `ctrl+z`) undoes the edits, `del` deletes the user's own
+  instrument or sets an edited built-in one back as built. None of the
+  Synth, Sequencer and Themes tabs' keys hides a key bound anywhere (`N`
+  skips, `R` goes to the artist, `ctrl+s` saves the queue, as on every
+  tab) but `←` `→`, meant so (the layers; the grid's steps). The header's
   buttons say the keys the keymap binds.
   - `the_synth_tab_is_in_the_tab_cycle_and_its_keys_step`
-  - `the_synth_tab_opens_and_a_click_loads_a_sound`
+  - `the_synth_tab_opens_and_a_click_loads_a_instrument`
   - `the_tabs_keys_hide_none_bound_anywhere` (`core::synth_tab`)
-- **Y2.** The list is every sound of the library: the built-in ones in
-  their names' order, then the user's own; a layered sound, a built-in one
-  with the user's edit over it ("edited") and the user's own ("yours")
-  each marked, one with edits not saved with the accent's dot. A click or
-  the arrows select one and load it into the editor (nothing is played:
-  the keyboard plays it). The search (`/`, or a click on its field) lists
-  the sounds whose names hold what is typed, case aside, the selection on
-  the first of them unless the one selected is among them; `enter` keeps
-  it and the keys are the list's again, `esc` clears it. The library is
-  read off the window's thread, at the start and again after each change
-  is written, so the list never reads a file as it is drawn.
-  - `the_synth_tab_opens_and_a_click_loads_a_sound`
+- **Y2.** The list is every instrument of the library: the built-in ones
+  in their files' order, then the user's own; a layered instrument, a
+  built-in one with the user's edit over it ("edited") and the user's own
+  ("yours") each marked, one with edits not saved with the accent's dot,
+  each with a ▶ that plays it once (nothing selected). A click or the
+  arrows select one and load it into the editor. The search (`/`, or a
+  click on its field) lists the instruments whose names hold what is
+  typed, case aside, the selection on the first of them unless the one
+  selected is among them; `enter` keeps it and the keys are the list's
+  again, `esc` clears it. The library is read off the window's thread, at
+  the start and again after each change is written, so the list never
+  reads a file as it is drawn.
+  - `the_synth_tab_opens_and_a_click_loads_a_instrument`
   - `the_search_lists_the_sounds_it_finds` (`core::synth_tab`)
-  - `the_shelf_lists_and_checks_names_as_the_library` (`sounds::shelf`)
+  - `the_keyboard_plays_the_selected_instrument` (`core::synth_tab`)
 - **Y3.** The patch shown is edited by its sliders, choices and switches,
   each parameter's range from the patch's tables, a value off the patch
   beneath (as built; the user's own: as saved) in the accent; a layered
-  sound shows its layers, each edited on its own (an edit of a layer is an
-  edit of that sound, wherever else it plays). The edits live in the
-  state's book of sounds, by the sound's name, until they are saved or
-  undone; the game's synth is made with every theme's patches as the book
-  has them, and an edit after is told it once, the patch changed alone
+  instrument shows its layers, each edited on its own. The edits live in
+  the state's book of instruments, by name, until they are saved or
+  undone; the game's synth is told an edit once, the patch changed alone
   (with nothing edited nothing is sent: the game sounds as it is made,
   bit for bit); a patch moved to another engine fades its sounding voices
   out first.
   - `a_synth_slider_edits_the_patch_saved_then_set_back`
   - `every_engine_shows_whole_and_is_pressed`
-  - `the_synth_is_told_a_patch_once_when_it_changes` (sfx)
-  - `an_edit_is_the_synth_s_patch` (`sfx`)
-  - `every_theme_s_patches_are_in_the_synth_s_bank` (conductor)
-  - `a_patch_is_edited_kept_and_reverted_by_sound` (`core::sound_book`)
-  - `a_patch_set_anew_plays_from_then_on` (synth)
-  - `every_parameter_reads_back_what_it_is_set_to` (synth)
-  - `every_patch_is_within_its_parameters_ranges` (`theme`)
-- **Y4.** The header names the sound (its marks beside it) and holds its
-  actions, each faded where it does nothing to this sound: New (a sound
-  on the engine shown at its defaults), Save (an edit of a built-in sound
-  becomes the user's file over it; the user's own is written again; a
-  layered sound's edited layers each), Save as (the sound as it is now
-  under a new name, the user's own: a layered sound's edited layers
-  copied as sounds of their own, named after it and the rest of the
-  layer's name past the sound's, `BrassPd` of `Brass` saved as `Horns`
-  being `Horns Pd`, its other layers the originals as they are; refused
-  where a layer is no patch; written as one job, the copies and the
-  layered file whole or not at all; the original's edits are dropped once
-  the writer says the copy is written, whatever is selected then), As
-  built (a built-in sound, or a layer of it, with the user's file over
-  it: the file taken away), Undo edits (what is not saved dropped, nothing
-  written), Rename and Delete (the user's own alone; a rename waits until
-  its edits are saved or undone). A name is asked in the header's place
-  (`enter` does it, `esc` or Cancel leaves it) and checked as it is
-  written as the library checks it, case aside: why it cannot be one is
-  said and the answer takes no press; Delete and As built are asked to be
-  confirmed. A sound made, copied or renamed is selected once the
-  library's writer says it is written (one it fails is given up, and
-  said; with no data folder the app answers it with its failure); a sound selected that
-  the library no longer has gives way to the first listed. Every change is written in the user's sounds in the data
-  folder, whole or not at all, where the folder is while it moves; at the
-  start the user's sounds are read over the built-in ones
-  (`docs/themes.md`), and the instruments kept in the themes before are
-  taken in. While they are not all taken in, every action that writes is
-  refused up front with a notice (Undo edits is not).
-  - `a_synth_slider_edits_the_patch_saved_then_set_back`
+  - `the_synth_is_told_a_patch_once_when_it_changes`
+  - `a_patch_is_edited_kept_and_reverted_by_instrument` (`core::book`)
+- **Y4.** The header names the instrument (its marks beside it) and holds
+  its actions, each faded where it does nothing to it: New (an instrument
+  on the engine shown at its defaults), Save, Save as (a layered
+  instrument's edited layers copied, named after it and the rest of the
+  layer's name past its own, `BrassPd` of `Brass` saved as `Horns` being
+  `Horns Pd`; refused where a layer is no patch; one job, whole or not at
+  all; the original's edits dropped once the copy is written), As built,
+  Undo edits (nothing written), Rename and Delete (the user's own alone;
+  a rename waits until its edits are saved or undone; neither while a
+  layered instrument plays it; no delete while a jingle or a theme's swap
+  does, which a rename takes along). A name is asked in the header's
+  place (`enter` does it, `esc` or Cancel leaves it) and checked as it is
+  written as the library checks it, case aside; Delete and As built are
+  asked to be confirmed. What is made, copied or renamed is selected once
+  the library's writer says it is written (one it fails is given up, and
+  said). Every change is written in the user's instruments in the data
+  folder, whole or not at all. While the user's older data is not all
+  taken in, every action that writes is refused up front with a notice
+  (Undo edits is not).
   - `save_as_asks_a_name_and_checks_it`
   - `a_built_in_sound_is_edited_saved_and_set_back` (`core::synth_tab`)
   - `a_new_sound_is_named_renamed_and_deleted` (`core::synth_tab`)
   - `a_layered_sound_is_saved_as_a_copy_of_its_edited_layers` (`core::synth_tab`)
+  - `a_sound_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted` (`core::synth_tab`)
   - `a_read_only_library_refuses_every_write` (`core::synth_tab`)
   - `a_failed_write_gives_up_the_wait` (`core::synth_tab`)
   - `copies_are_named_at_a_word_s_edge` (`core::synth_tab`)
-  - `a_sound_saved_with_copies_is_written_whole_or_not_at_all` (`sounds`)
-  - `a_patch_reads_back_as_it_was_written` (`sounds`)
-  - `a_patch_reads_back_from_its_text` (synth)
-  - `an_edit_stands_over_the_built_in_sound` (`sounds`)
-  - `the_user_s_own_sounds_are_made_renamed_and_deleted` (`sounds`)
-  - `sounds_are_kept_and_found_while_the_data_folder_moves` (`sounds`)
-  - `the_bank_plays_every_theme_s_sounds_as_they_stand` (`themes::roles`)
-  - `the_user_s_own_sound_and_a_reload` (`core::sound_book`)
-  - `a_user_s_mappings_stand_over_the_ones_beneath` (`themes::roles`)
-  - `every_built_in_role_sounds_as_it_did` (`themes::roles`)
-  - `every_built_in_role_resolves_as_before_the_library` (`themes::roles`)
-  - `the_old_instruments_are_taken_into_the_library` (`themes::migrate`)
+  - `an_instrument_saved_with_copies_is_written_whole_or_not_at_all` (`instruments`)
+  - `an_edit_stands_over_the_built_in_instrument` (`instruments`)
+  - `the_user_s_own_instruments_are_made_renamed_and_deleted` (`instruments`)
+  - `instruments_are_kept_and_found_while_the_data_folder_moves` (`instruments`)
+  - `the_old_instruments_are_taken_into_the_instruments` (`themes::migrate`)
   - `an_interrupted_migration_ends_the_same` (`themes::migrate`)
-  - `a_plan_goes_on_where_the_data_folder_is_now` (`themes::migrate`)
-- **Y5.** The keyboard plays the sound selected, as edited (a layered
-  sound's note struck on every layer), on slots of the game's synth of
-  the tab's own, told the sound's patches as it plays them and as they
-  are edited (the game's patches and conductor are not touched): a press
-  holds the key under the pointer, sliding from key to key as it moves; a
-  computer key holds its note as long as it is held, the other notes
-  holding on (each key's note its own, the pointer's and a computer key's
-  on one pitch too); a key's row is held in the keymap, so its key let go
-  of ends it whatever is held with it; every note held is let go of as
-  another sound is selected, as the tab is left or the window loses the
-  keys.
+- **Y5.** The keyboard plays the instrument selected, as edited (a
+  layered one's note struck on every layer), on slots of the game's synth
+  of the bench's own: a press holds the key under the pointer, sliding
+  from key to key; a computer key holds its note as long as it is held;
+  every note held is let go of as another instrument is selected, as the
+  tab is left or the window loses the keys.
   - `the_synth_keyboard_plays_a_note`
   - `the_synth_tab_plays_the_sound_selected` (sfx)
-  - `the_keyboard_plays_the_selected_sound` (`core::synth_tab`)
-  - `the_synth_tab_is_in_the_tab_cycle_and_its_keys_step`
   - `a_key_holds_its_note_until_it_is_let_go_of` (`sfx::bench`)
   - `the_slots_are_told_each_patch_once` (`sfx::bench`)
-  - `a_note_is_let_go_alone` (synth)
-  - `a_point_is_on_the_key_drawn_there` (`gui::widgets::piano`)
 - **Y6.** Nothing allocates or locks on the mixer thread as the patches
   are edited and the keys played: a patch goes to the synth whole
-  through a queue of its own of fixed size, taken first as the mixer
-  takes a chunk's commands (so the commands' queue stays a note's size a
-  command), and is the synth's from that chunk on.
+  through a queue of its own of fixed size, and is the synth's from that
+  chunk on.
   - `rendering_allocates_nothing` (synth)
   - `playing_live_allocates_nothing_on_the_mixer_thread` (output)
 
-## Themes
+## Sequencer
 
-- **H1.** The Themes tab is the seventh tab, after the Synth tab (`tab`
-  goes round to it): where a theme's sounds and its moments come
-  together (the Synth tab is a synth alone). On the left the themes,
-  built in and the user's (each its title, its name and base; the one
-  selected the theme in force until one is chosen, a theme gone the one
-  in force again); across the top a switch between its Sounds and its
-  Moments and the theme's title, base and what it is. Its keys: `↑` `↓`
-  the roles (the moments), `[` `]` the theme before or after, `m` the
-  other section, `enter` the role's sound list (the sequencer's keys),
-  `h` hears the role (plays the moment; not `P`, which goes to the
-  previous track anywhere), `del` sets the role back (in the sounds
-  alone). `[` `]` `m` do nothing while the sequencer has the
-  keys or a track's name is written, so its editor is never wiped. The
-  theme selected is a name: whatever changes it (a click, a step, a
-  reload that took it away: then the one in force) makes the sequencer
-  anew for it and closes the sound list; the role is kept by its name.
-  - `the_themes_tab_opens_and_selects_a_theme`
-  - `the_theme_keys_never_wipe_the_editor` (`core::themes_tab`)
-  - `the_theme_in_force_is_selected_until_one_is_chosen` (`core::themes_tab`)
-  - `the_built_in_catalog_lists_every_theme_and_its_roles` (`themes::catalog`)
-- **H2.** The Sounds section lists every role of the theme (the atoms',
-  then the layered ones'): its name, the sound it plays on a clay chip
-  that opens the sound library's list of its kind (a patch for an atom, a
-  layered sound for a layered role; floating over the section, the sound
-  it plays lit, the keys its own while open: `↑` `↓`, `enter` chooses,
-  `esc` closes; it closes as the tab is left; while the library is not
-  written it does not open), ▶ to hear the sound itself in any theme (on
-  the bench's slots, the Synth tab's keyboard's, after every theme's
-  atoms: a patch alone, a layered sound's layers together, each as the
-  theme plays that role), and where the mapping comes from in faint words (own, own and yours, inherited from
-  a base, default), a broken one's fallback in the accent's. A sound
-  chosen is written as the theme's mapping in the user's theme by the
-  library's store and read again (the one it plays already, inherited or
-  the default, chosen: pinned as the theme's own, "own, yours"); Set back (the user's mapping alone)
-  takes it away, the one beneath standing again. While the library is not
-  written this session both are refused up front and said.
-  - `a_role_s_sound_is_chosen_and_set_back_through_the_window`
-  - `a_mapping_is_refused_while_the_library_is_not_written`
-  - `a_role_s_sound_is_chosen_from_its_list_and_set_back` (`core::themes_tab`)
-  - `a_role_is_heard_as_its_sound` (`core::themes_tab`)
-  - `the_slots_are_told_each_patch_once` (`sfx::bench`)
-  - `the_sound_list_takes_the_keys_and_goes_with_the_tab` (`core::themes_tab`)
-  - `a_user_s_mappings_stand_over_the_ones_beneath` (`themes::roles`)
-- **H3.** The Moments section lists the selected theme's moments (the
-  themes the game plays; another theme says it has none here yet) under
-  the themes, the selected moment's sequencer beside them: its tracks as rows (a track of notes on
-  the grid as steps, in steps as fine as its notes need; the other kinds,
-  and notes timed by seconds, as a row of words), each with its tiers
-  (none first) and its level (set on its step); a press on an empty step
-  adds a note at the track's pitch, on a step with a note chooses it
-  (never taking it away), a track chosen opens its piano roll (its scale's
-  rows in the song's key, a drum one row; a range over its rows, two notes
-  on one pitch at tiers apart each half its row), its bar saying the
-  sounds its instrument plays in the theme (its patch is the Synth tab's
-  to edit), the instruments offered the theme's layered roles as the bank
-  has them (a user's own among them) then every atom; or (off the grid)
-  its settings as sliders and choices.
-  In the roll a press on an empty cell adds a note, on a note chooses it
-  (the cursor there, its panel under the roll, which keeps one height
-  with a note shown or not); a note's body dragged moves it over the
-  steps and rows (where the check refuses it, it stays where it last
-  fitted), its end dragged makes it longer or shorter, back to its start
-  a one-shot again; both on the grid's finest steps. A press that does
-  not move (a few points) changes nothing. A chosen note's glow and the
-  cursor's ring keep inside the grid.
-  Every edit is a draft of the moment in the theme selected, checked as
-  its file is (one refused changes nothing and says why). As built on a moment the user's theme has alone drops its draft alone.
-  While edited, Undo edits drops the draft alone (back to what was kept,
-  or as built); As built and Keep are clay buttons, faded with nothing to
-  do.
-  Play hears the
-  draft as the game plays it (its landing rule, the song's key and tempo,
-  else no key and 120, the tier chosen); Keep writes it as the theme's moment in the user's
-  themes (whole or not at all) and the game's conductor plays it from
-  then on (at the start too); As built deletes the user's file.
-  - `the_sequencer_edits_plays_and_keeps_a_moment`
-  - `a_moment_is_edited_kept_and_reverted_by_theme` (`core::moment_book`)
-  - `a_moment_of_the_user_s_own_is_kept_as_its_own` (`core::moment_book`)
-  - `kept_moments_are_read_at_the_start` (`core::moment_book`)
-  - `the_game_plays_a_kept_moment` (`sfx`)
-  - `the_chosen_track_follows_the_tracks_taken_away` (`core::sequencer`)
+- **S1.** The Sequencer tab is the seventh tab, after the Synth tab: it
+  makes jingles (`docs/jingles.md`), one library as the instruments are
+  (built in, then the user's own, marked and searched as the Synth tab's;
+  a ▶ on each plays it), its header the Synth tab's (New: one empty track
+  of notes; Save as: the copy keeps its seed and sounds as the original;
+  Rename and Delete the user's own alone, neither while another jingle
+  plays it inside it, no delete while a theme's event plays it, a rename
+  taking the themes' lines along; a rename in case alone writes the seed
+  into the file before it is renamed). Nothing of the game is in it. Its
+  keys: `↑` `↓` the jingles, `enter` the keys to the grid, `/` the
+  search, `h` plays the jingle, `H` the track chosen alone, `m` `s` mute
+  and solo it, `[` `]` the transpose, the header's letters as the Synth
+  tab's.
+  - `the_tab_lists_the_jingles_and_gives_the_grid_its_keys` (`core::sequencer`)
+  - `the_search_lists_the_jingles_it_finds` (`core::sequencer`)
+  - `a_built_in_jingle_is_edited_saved_and_set_back` (`core::sequencer`)
+  - `a_new_jingle_is_named_copied_renamed_and_deleted` (`core::sequencer`)
+  - `a_jingle_a_jingle_or_an_event_plays_is_not_deleted` (`core::sequencer`)
+  - `a_read_only_library_refuses_every_write` (`core::sequencer`)
+  - `a_jingle_renamed_in_the_library_sounds_as_it_did` (`jingle::rename`)
+- **S2.** The jingle selected is shown as its tracks over its grid (a
+  track of notes as steps, as fine as its notes need; the other kinds as
+  words), each row with its `M` and `S`; a press on an empty step adds a
+  note at the track's pitch, on a note chooses it, a track's name chooses
+  the track: its bar (its name written by the keys, "Name this track" while
+  it has none; its instrument a step either way; "follows transpose" on a
+  pitched track; Alone; From cursor; a track added or taken away; its
+  scale and level) and its piano roll (a note's body dragged moves it,
+  its end makes it longer or shorter; a press that does not move changes
+  nothing), or off the grid its settings as sliders. Every edit is a
+  draft of the jingle, checked as its file is (one refused changes
+  nothing and says why); the game plays a jingle as kept or as built.
+  - `the_sequencer_edits_plays_and_saves_a_jingle`
+  - `choosing_a_track_by_pointer_keeps_its_row_in_view`
+  - `the_chosen_track_and_the_muted_follow_the_tracks_taken_away` (`core::sequencer`)
   - `a_setting_s_slider_drags_its_value` (`core::sequencer`)
-  - `a_kept_moment_reads_back_over_the_one_beneath_it` (`themes::moments`)
-  - `edits_keep_notes_apart` (`moment::edit`)
-  - `the_grid_spans_every_note_as_finely_as_they_need` (`moment::cursor`)
+  - `an_instrument_renamed_is_renamed_in_the_jingles_edits` (`core::sequencer`)
+  - `edits_keep_notes_apart` (`jingle::edit`)
+  - `a_note_moves_to_a_step_and_a_row` (`jingle::edit`)
+  - `the_grid_spans_every_note_as_finely_as_they_need` (`jingle::cursor`)
   - `the_roll_lays_notes_on_their_rows_and_says_what_is_pressed` (`gui::widgets::sequencer`)
   - `a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot` (`gui::widgets::sequencer`)
   - `a_note_s_body_drags_it_over_steps_and_rows` (`gui::widgets::sequencer`)
   - `the_overview_chooses_notes_and_snaps_the_level` (`gui::widgets::sequencer`)
-  - `a_note_moves_to_a_step_and_a_row` (`moment::edit`)
-  - `edits_are_undone_back_to_what_was_kept` (`core::moment_book`)
-  - `choosing_a_track_by_pointer_keeps_its_row_in_view`
-  - `the_instruments_offered_are_the_bank_s_layered_roles_and_the_atoms` (`themes::roles`)
-- **H4.** The keys are the sequencer's while it has them (`enter` on the
-  moments, or a press on its grid; its cursor ringed in the accent's
-  thread, a faint ring while it has them not, the keys said under its
-  tracks): `←` `→` a step, `↑` `↓` a track (the roll: a row), `enter` a
-  note added or taken away there, shift with `↑` `↓` the note a degree,
-  `+` `-` (shift with `→` `←`) a step longer or shorter, alt with `←`
-  `→` the note a step earlier or later (the cursor with it; refused, both
-  stay), `delete` or `backspace` the note there taken away (the overview:
-  every note at the step, as `enter` takes them; a press never takes one), `r` the roll or the overview, `esc` gives them back; `h` plays the
-  moment. Otherwise the tab's own keys are in force: `↑` `↓` the moments
-  (`pgup` `pgdn` five at a time, `home` `end`), `h` Play. A track's name is written by the keys
-  after its name is pressed (`enter` keeps it, `esc` leaves it; the tab left,
-  it is let go of and the keys are the other tab's).
-  - `the_sequencer_s_keys_are_its_own_while_it_has_them`
+- **S3.** Everything is heard where it is made, by the bench's player on
+  the game's synth, as the game plays it (its landing rule, the song's
+  tempo), all in one key: the song's, else C major (the head says "key: C
+  major (no song)"). The jingle (`h`, Play, a list row's ▶: its muted
+  tracks left out, its soloed alone), a track alone (`H`, Alone), from
+  the cursor on (`p` on the grid, From cursor), a note pressed or placed
+  (struck once on its track's instrument at its pitch) and moved to
+  another pitch (once a pitch, not a step). The tracks muted and soloed,
+  the transpose and the theme heard through ("heard in": its swaps) are
+  the tab's, never saved; the head says how many tracks are silent and
+  why.
+  - `the_previews_play_what_is_asked_with_the_tracks_heard` (`core::sequencer`)
+  - `a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch` (`core::sequencer`)
+  - `a_track_follows_the_transpose_or_not` (`jingle::edit`)
+- **S4.** The keys are the grid's while it has them (`enter` on the
+  list, or a press on the grid; its cursor ringed in the accent's thread,
+  a faint ring while it has them not): `←` `→` a step, `↑` `↓` a track
+  (the roll: a row), `enter` a note added or taken away, shift with `↑`
+  `↓` the note a degree, `+` `-` (shift with `→` `←`) a step longer or
+  shorter, alt with `←` `→` a step earlier or later, `del` the note
+  taken away, `r` the roll or the overview, `p` play from the cursor,
+  `esc` gives them back. A track's name is written by the keys after its
+  name is pressed (`enter` keeps it, `esc` leaves it; the tab left, it is
+  let go of).
   - `a_name_lands_on_the_track_it_was_begun_on` (`core::sequencer`)
   - `a_name_written_goes_with_the_tab` (`core::sequencer`)
-  - `keys_move_the_cursor_and_edit_where_it_is` (`moment::cursor`)
-  - `keys_move_and_delete_the_note_there` (`moment::cursor`)
   - `the_keys_move_and_delete_the_note_there` (`core::sequencer`)
+  - `keys_move_the_cursor_and_edit_where_it_is` (`jingle::cursor`)
+  - `keys_move_and_delete_the_note_there` (`jingle::cursor`)
 
+## Themes
+
+- **H1.** The Themes tab is the eighth tab, after the Sequencer (`tab`
+  goes round to it): the one place that knows the game. On the left the
+  themes, built in and the user's (each its title, its name and base; the
+  one selected the theme in force until one is chosen, a theme gone the
+  one in force again); across the top a switch between its Events and its
+  Swaps and the theme's title, base and what it is. Its keys: `↑` `↓`
+  the rows, `[` `]` the theme before or after, `m` the other table,
+  `enter` the row's list, `h` hears the row, `del` sets it back.
+  - `the_themes_tab_opens_and_selects_a_theme`
+  - `the_theme_in_force_is_selected_until_one_is_chosen` (`core::themes_tab`)
+  - `the_keys_follow_the_table_and_the_list_takes_them` (`core::themes_tab`)
+  - `the_built_in_catalog_lists_every_theme_its_swaps_and_events` (`themes::catalog`)
+- **H2.** Events: every event of the game with the jingle it plays in the
+  theme (by default the jingle named like the event; none such: silent),
+  where that comes from (own, own and yours, a base's, the default; a
+  broken line's fallback in the accent's); ▶ plays the jingle as the
+  theme plays it (its swaps, the previews' key). A jingle chosen from the
+  list (searched as it is typed) is written as the theme's line in the
+  user's theme and read again; Set back takes it away.
+  - `an_event_s_jingle_is_chosen_and_set_back_through_the_window`
+  - `an_event_s_jingle_is_chosen_searched_and_set_back` (`core::themes_tab`)
+  - `an_event_is_heard_as_the_theme_plays_its_jingle` (`core::themes_tab`)
+  - `every_built_in_event_plays_a_jingle_there_is` (`themes::events`)
+  - `a_user_s_line_maps_an_event_and_follows_a_rename` (`themes::events`)
+- **H3.** Swaps: every instrument the theme swaps for another, its own
+  lines and its bases', the last row adding one (the instruments the game
+  plays that it does not swap, listed first); what it is swapped for is
+  chosen from the instruments of its kind; ▶ plays the instrument, then
+  what it is swapped for (the second called off by the next compare).
+  Set back (or Delete, a swap of the user's own over none) takes the
+  user's line away. A swap's key follows its instrument renamed, and a
+  rename onto a key a theme swaps already is refused there.
+  - `a_swap_is_added_and_deleted_through_the_window`
+  - `a_swap_is_added_heard_and_deleted` (`core::themes_tab`)
+  - `two_compared_are_heard_one_after_the_other` (`sfx::bench`)
+  - `a_compare_s_second_note_is_called_off_by_the_next` (`sfx::bench`)
+  - `a_user_s_swap_plays_an_instrument_of_their_own` (`themes::swaps`)
+  - `a_rename_onto_a_key_swapped_already_is_refused` (`themes::swaps`)
+- **H4.** While the library is not written this session, choosing and
+  setting back are refused up front and said; a list open takes the keys
+  (the arrows, typing searches it, `enter` chooses, `esc` clears the
+  search or closes it) and closes as the tab is left.
+  - `a_mapping_is_refused_while_the_library_is_not_written`
+  - `nothing_is_written_while_the_library_is_not` (`core::themes_tab`)
+  - `the_keys_follow_the_table_and_the_list_takes_them` (`core::themes_tab`)
 ## Shader
 
-- **L1.** The Shader tab is the eighth tab, after the Themes tab (`tab`
+- **L1.** The Shader tab is the ninth tab, after the Themes tab (`tab`
   goes round to it). It shows the song's pictures, its stage over them:
   its story's scenes as Karaoke mode draws them wherever it has them (the
   game on or off), else its cover sharp and still, else a built-in
@@ -1977,7 +1958,7 @@ really found, as its workers tell it: never a progress they did not tell.
   on the felt; under the pointer, and while its screen is shown, a raised
   felt patch stitched in the accent comes up under it, as the shown
   tab's. A row under the pointer eases to the raised felt as a Queue
-  row does (the Shader and Synth tabs' lists are on panels as the Queue
+  row does (the Shader, Synth, Sequencer and Themes tabs' lists are on panels as the Queue
   is; on a card or the palette, already raised, a step into its shade),
   and a list keeps clear of its panel's stitches. Under the
   pointer clay rises 3 points, grows 4 % and casts a longer shade;

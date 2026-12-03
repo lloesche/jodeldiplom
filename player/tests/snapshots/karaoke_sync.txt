@@ -1,4 +1,4 @@
-[tabs] Browser │ Queue (5) │ Transition │ Karaoke │ Mixer │ Synth │ Themes │ Shader
+[tabs] Browser │ Queue (5) │ Transition │ Karaoke │ Mixer │ Synth │ Sequencer │ Themes │ Shader
 [shown] Karaoke
 [title] Morning Light
 [dim] The Ramps

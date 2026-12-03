@@ -16,14 +16,14 @@ Work agreed on but not started, roughly in the order it was raised.
   as light, and refused when its outline is box-like (straight runs
   along its edge, its box mostly filled).
 
-- **Themes as data, stages 2 to 4** (the owner, 2026-12-02): a theme is
-  a folder (built in and the user's over it), and its sounds are data
-  since stage 1 (a sound library since 2026-12-03, the themes mapping
-  roles to it). What is left is in `docs/themes.md`'s stages: the
-  moments as data played by the conductor (2), the sequencer on the
-  Themes tab (3, with the layers a tier or rung switches on shown and
-  tried out there), the rest of the theme as data (4: colours, grade,
-  effects, the story's instructions, assets, its own look settings).
+- **The rest of the theme as data** (the owner, 2026-12-02): instruments,
+  jingles, events and swaps are data since 2026-12-03 (`docs/themes.md`);
+  left are the colours, grade, effects, the story's instructions, assets
+  and a theme's own look settings.
+- **The diploma's sheet, pen and call sounds as events** (2026-12-03):
+  they are played in code on instruments of their own, with the theme's
+  swaps (`sfx/conductor/sheet.rs`, `pen.rs`, `call.rs`); make them events,
+  each playing a jingle a theme maps, as the game's are.
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
   2026-12-02 from the text's blank lines; nothing reads them yet), for
   the story's scene cuts or the karaoke: the first reader must carry the
@@ -45,14 +45,10 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Themes
 
-- **The Themes tab, next** (the owner, 2026-12-03; the tab landed with
-  its Sounds and Moments sections): making, duplicating and deleting the
-  user's own themes there (the catalog lists them already; nothing writes
-  a `theme.toml` yet); hearing a role of a theme the game does not play
-  (Plain, the user's: the synth's bank holds the game's themes alone, so
-  ▶ says so); the moments of those themes; an event-to-sound table in
-  place of the sequencer's tier controls; the key and tempo Play uses
-  chosen on the tab (the song's now, else none and 120).
+- **The Themes tab, next** (the owner, 2026-12-03; the tab has its Events
+  and Swaps tables): making, duplicating and deleting the user's own
+  themes there (the catalog lists them already; nothing writes a
+  `theme.toml` yet).
 
 - **Fall's diploma on the Mac** (2026-11-29, M4 Max, 4a91bf5): 12 of 1024
   diploma frames over 4 ms and p99 4.04 ms (Spring 3, Summer 5, Classic
@@ -67,6 +63,7 @@ Work agreed on but not started, roughly in the order it was raised.
   since 2026-11-30): embroidered text only as whole words baked once
   (32 px and up), never per glyph; the lyrics stay plain, on a soft felt
   pill where they lie over a busy picture.
+
 ## Faster inference on Apple's GPUs (jodel-gpu)
 
 Measured on the owner's M4 Max (Metal, the f32 path), 2026-11-28:

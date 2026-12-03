@@ -73,7 +73,7 @@ The player keeps two folders (`store/dirs.rs`):
 | Folder | What | Where |
 |---|---|---|
 | Settings | `config.toml`, the session and the saved queues, the karaoke recordings, the record of a data move under way | fixed: `%APPDATA%\Jodeldiplom`, `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom` (`$XDG_CONFIG_HOME`); with `--config FILE`, that file's folder |
-| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, its moments and the sounds it plays the game's roles on, `themes/<theme>/sounds.toml`; see `docs/themes.md`), `sounds` (your sounds: the built-in ones edited on the Synth tab and your own, `sounds/<sound>.txt` or `.layers`; the instruments kept in `themes/<theme>/instruments/` and `patches/` before are taken in once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
+| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt` or `.layers`), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
 
 **A song's folder.** Everything kept about a song is in one folder,
 `songs/ab/cd/abcd…`, named by the song's key: the 128-bit xxh3 of the
@@ -273,9 +273,10 @@ image model at about 100 MB/s, the text encoder's server at 4.5 MB/s). To spare 
 the downloads, put the `models` folder beside the executable.
 
 ## Screen
-One list pane with **Browser / Queue / Transition / Karaoke / Mixer**
-tabs on its top edge (click one or press `tab`, which goes round all
-five; the queue's tab carries its length); the browser shows where it
+One list pane with **Browser / Queue / Transition / Karaoke / Mixer /
+Synth / Sequencer / Themes / Shader** tabs on its top edge (click one or
+press `tab`, which goes round all nine in that order; the queue's tab
+carries its length); the browser shows where it
 is above its rows, and the filter line at their foot. The command
 palette (`:`) opens over everything, the window dimmed under it: a click
 on a command runs it, a click beside it closes it. The right column has
@@ -1198,16 +1199,17 @@ file, `"classic"`, `"halloween"`, `"winter"`, `"spring"`, `"summer"` or
 theme's name before read as it: `"spooky"` is Halloween; `theme.rs`). A
 change is in force from the
 next frame, mid-song too: the colours, the looks, the fog and the grade
-at once, and the sounds' patches the new theme's (the synth holds every
-theme's: what rings rings on in its own sound, a note held is let go of
-with its key, and nothing planned is lost). A theme overrides
-by key what the tiers and their effects look like and what the sounds
-are made of, and may hold effects throughout, draw a shader of its own
+at once, and the game's jingles and instruments the new theme's (the
+synth holds every instrument a stage plays: what rings rings on in its
+own sound, a note held is let go of with its key, and nothing planned is
+lost). A theme says which jingle each of the game's events plays and
+which instruments it swaps for others (the Themes tab, below), overrides
+by key what the tiers and their effects look like, and may hold effects
+throughout, draw a shader of its own
 over the backdrop (before its look, where it has one, which restyles it
 too; in the mode, not on the Shader tab) and grade the backdrop:
 the tiers' colours (their badge, verdict, marks and stickers), the
-count-in's colour, an effect's look, the synth's patch for one of the
-sounds' atoms. A theme picks what comes down at the top, never where it
+count-in's colour, an effect's look. A theme picks what comes down at the top, never where it
 is drawn: each figure of a flight (an angel, a ghost, a disco ball) flies
 behind the lane (under the lane, the bubbles and the lyrics, over the
 backdrop) or in front of it, kept so for its life, never more than a
@@ -1519,7 +1521,7 @@ holding HE-AAC is listed with `?` and the reason (only AAC-LC plays).
 
 ### The Mixer tab
 
-The Mixer tab (`tab` to it, the fifth of the six) shows the mixer as a desk,
+The Mixer tab (`tab` to it, the fifth of the nine) shows the mixer as a desk,
 the whole width: a channel strip for the player, a narrower one for each
 of its stems beside it (DRUMS, BASS, VOCALS, OTHER), one for the preview,
 one for the karaoke game's sound effects (EFFECTS, where the window is
@@ -1535,14 +1537,16 @@ The arrow keys go through the strips drawn.
   ladder in the song's key, the streak up a rung or lost, the rescue
   shot, a phrase's tier and the top's jackpot), played live by the
   player's own synth in the song's tempo and key, each started on the
-  frame of the song its moment is seen on (a rung's, a phrase's on the
+  frame of the song its event is seen on (a rung's, a phrase's on the
   next beat, the jackpot on a downbeat clear of the singing); and the
   result's (its paper, pen, stamps and tunes, its count-up, gems and
-  points, by the same synth). What each moment plays is data, a file a
-  moment in the theme (`player/themes/plain/moments/`, built in:
-  `docs/moments.md`), played by the sound conductor
-  (`sfx::conductor`), which keeps where a moment may land and what the
-  streak holds. With the notes hidden (no bubbles shown) the
+  points, by the same synth). Each event plays a jingle, data: the theme
+  says which (`events.toml`), the jingle is a file of the jingles'
+  library (`player/jingles/`, built in, and yours: `docs/jingles.md`,
+  made on the Sequencer tab), its instruments the instrument library's
+  (the Synth tab's) as the theme swaps them (`swaps.toml`); the sound
+  conductor (`sfx::conductor`) plays it, keeping where a jingle may land
+  and what the streak holds. With the notes hidden (no bubbles shown) the
   game's own are not played, the result's are. They follow the song's
   loudness: a loud song takes them a little higher, a quiet one a little
   lower, so they sit the same over each (below). Its fader is the user's
@@ -1660,61 +1664,170 @@ The capitals keep their commands here (`M` the beat pulse, `S` stop);
 ### The Synth tab
 
 The Synth tab (`tab` to it, after the Mixer) is a synth and nothing else:
-it knows nothing of themes or the game, it loads and saves sounds. On the
-left the sound library, one list: the built-in sounds, then your own
-(marked "yours"), a built-in one you edited marked "edited", a layered
-one marked too, one with edits not saved with a dot. `/` (or a click on
-the field over it) searches it by name. A click or the arrows load a
-sound into the editor in the middle: its engine (a segmented choice of
-the synth's ten), its envelope (its curve beside its four sliders) and
-its parameters in their groups, each a slider over its range, a choice
-or a switch, a value off the sound beneath (as built; your own: as
-saved) in the accent. A layered sound (the brass: two patches struck
-together) shows its layers, each edited on its own.
+it knows nothing of themes or the game, it makes **instruments**, each a
+single sound saved by name. On the left the instrument library, one
+list: the built-in instruments, then your own (marked "yours"), a
+built-in one you edited marked "edited", a layered one marked too, one
+with edits not saved with a dot, each with a ▶ that plays it once. `/`
+(or a click on the field over it) searches it by name. A click or the
+arrows load an instrument into the editor in the middle: its engine (a
+segmented choice of the synth's ten), its envelope (its curve beside its
+four sliders) and its parameters in their groups, each a slider over its
+range, a choice or a switch, a value off the instrument beneath (as
+built; your own: as saved) in the accent. A layered instrument (the
+brass: two patches struck together) shows its layers, each edited on its
+own.
 
-The header names the sound and holds its actions, each faded where it
-does nothing to it: **New** (a sound on the engine shown, at its
-defaults), **Save** (a built-in sound's edit is kept as your file over
-it, `sounds/<sound>.txt` in the data folder, read over the built-in one
-at every start; your own sound is written again), **Save as** (the
-sound as it is now as a new sound of your own; a layered one's edited
-layers are copied with it, named after the new sound and the rest of the
-layer's name, `BrassPd` of `Brass` saved as `Horns` being `Horns Pd`,
-the other layers staying the originals),
-**As built** (your file over a built-in sound taken away: it is as built
-again), **Undo edits** (what is not saved dropped), **Rename** and
-**Delete** (your own sounds only, and not one a layered sound strikes).
-A name is asked in the header and
-checked as you write it (a name another sound has, case aside, or one a
-file cannot have, is refused, and why is said); Delete and As built ask
-first. See `docs/themes.md` for the files.
+The header names the instrument and holds its actions, each faded where
+it does nothing to it: **New** (an instrument on the engine shown, at
+its defaults), **Save** (a built-in instrument's edit is kept as your
+file over it, `instruments/<instrument>.txt` in the data folder, read
+over the built-in one at every start; your own is written again),
+**Save as** (the instrument as it is now as a new one of your own; a
+layered one's edited layers are copied with it, named after the new
+instrument and the rest of the layer's name, `BrassPd` of `Brass` saved
+as `Horns` being `Horns Pd`, the other layers staying the originals),
+**As built** (your file over a built-in instrument taken away: it is as
+built again), **Undo edits** (what is not saved dropped), **Rename**
+(your own instruments only; the jingles and the themes' swaps naming it
+follow it) and **Delete** (your own instruments only, and not one a
+layered instrument, a jingle or a theme's swap plays). A name is asked
+in the header and checked as you write it (a name another instrument
+has, case aside, or one a file cannot have, is refused, and why is
+said); Delete and As built ask first. The Sequencer tab's header is the
+same. See `docs/themes.md` for the files.
 
-At the foot a keyboard of two octaves from C4 plays the sound selected,
-as edited (a layered one on all its layers): a press holds the key under
-the pointer (sliding from key to key), and the computer's keys play it
-too, each note held as long as its key, the letters written on the keys
-they play.
+At the foot a keyboard of two octaves from C4 plays the instrument
+selected, as edited (a layered one on all its layers): a press holds the
+key under the pointer (sliding from key to key), and the computer's keys
+play it too, each note held as long as its key, the letters written on
+the keys they play.
 
 | Key | Synth tab |
 |---|---|
-| `↑` `↓` | the sound above, below |
-| `pgup` `pgdn` | ten sounds up, down |
-| `home` `end` | the first, the last sound |
-| `enter` | play the sound once (middle C) |
-| `/` | search the sounds by name (`enter` keeps it, `esc` clears it) |
-| `←` `→` | a layered sound's layer before, after |
+| `↑` `↓` | the instrument above, below |
+| `pgup` `pgdn` | ten instruments up, down |
+| `home` `end` | the first, the last instrument |
+| `enter` | play the instrument once (middle C) |
+| `/` | search the instruments by name (`enter` keeps it, `esc` clears it) |
+| `←` `→` | a layered instrument's layer before, after |
 | `a` `s` `d` `f` `g` `h` `j` `k` `l` `;` `'` | the keyboard's white keys (held as long as the key) |
 | `w` `e` `t` `y` `u` `o` `p` | its black keys |
 | `z` `x` | the computer's keys an octave down, up |
-| `C` | a new sound (its name asked) |
-| `K` | save the sound's edits |
-| `A` | save the sound as a new one (its name asked) |
-| `E` | rename your own sound |
+| `C` | a new instrument (its name asked) |
+| `K` | save the instrument's edits |
+| `A` | save the instrument as a new one (its name asked) |
+| `E` | rename your own instrument |
 | `U` (or `ctrl+z`) | undo the edits not saved |
-| `del` (or `backspace`) | delete your own sound, or set an edited built-in one back as built (asked first) |
+| `del` (or `backspace`) | delete your own instrument, or set an edited built-in one back as built (asked first) |
+
+### The Sequencer tab
+
+The Sequencer tab (`tab` to it, after the Synth tab) makes **jingles**:
+short tunes of tracks, each track playing one instrument of the Synth
+tab's library, its notes placed on a step grid and in a piano roll. Like
+the instruments, the jingles are one library (`player/jingles/` built
+in, `jingles/` in the data folder yours, over them; `docs/jingles.md`);
+nothing of the game is in them (a theme says which jingle each event
+plays: the Themes tab).
+
+On the left the jingles' library, built in first, then yours, marked as
+the Synth tab marks instruments, each with a ▶ that plays it; `/`
+searches it. The header is the Synth tab's: New (one empty track of
+notes), Save, Save as (the copy sounds as the original did: its seed
+kept), As built, Undo edits, Rename and Delete (your own jingles only;
+not while another jingle plays it inside it, nor deleted while a theme's
+event plays it; a rename takes the themes' lines along).
+
+In the middle, across the top, what is heard and how: **Play**, the
+**transpose** an event would pass (only the tracks marked "follows
+transpose" follow it), the theme whose swaps the instruments are heard
+through ("heard in", the game's theme at first), and with no song's key
+known "key: C major (no song)": every preview, the jingle and a note,
+is heard in the song's key, else in C major. Under it the tracks'
+overview: a row a track, its instrument and name, its `M` (mute) and
+`S` (solo) for the previews (never saved; a silent track's notes faded,
+the head saying how many are silent and why), its level, its notes on
+the grid. A press on an empty step adds a note at the track's pitch, on
+a note puts the cursor there, and either takes the keys; a track's name
+chooses it, its bar and roll opening under the overview: its name (a
+click writes it), its instrument a step either way (and what it plays in
+the theme heard through), "follows transpose" (a pitched track's),
+**Alone** (the track by itself), **From cursor** (the jingle from the
+cursor's step on), a track added or taken away, its scale and level; then
+its piano roll (a note dragged moves it, its end held makes it longer)
+and the note's panel (fixed or a range, held or one-shot, its velocity).
+A track that is not a grid of notes (a coin's clink, a shower, the
+glitter, the payout's climb, the announcer, a jingle inside) shows its
+settings as sliders. A note pressed or placed sounds once on its track's
+instrument at its pitch, and again at each new pitch it is dragged to.
+
+| Key | Sequencer tab |
+|---|---|
+| `↑` `↓` | the jingle above, below |
+| `pgup` `pgdn` `home` `end` | ten jingles up, down, the first, the last |
+| `enter` | the keys to the grid |
+| `/` | search the jingles (`enter` keeps it, `esc` clears it) |
+| `h` | play the jingle (its muted tracks left out, its soloed alone) |
+| `H` | play the track chosen alone |
+| `m` `s` | mute, solo the track chosen in the previews |
+| `[` `]` | the previews' transpose a step down, up |
+| `C` `K` `A` `E` `U` (or `ctrl+z`) | new, save, save as, rename, undo edits (as on the Synth tab) |
+| `del` (or `backspace`) | delete your own jingle, or set an edited built-in one back as built (asked first) |
+
+| Key | the grid (after `enter`, or a press on it) |
+|---|---|
+| `←` `→` | the cursor a step back, on |
+| `↑` `↓` | the track above, below (the roll: the row above, below) |
+| `enter` | a note added there (heard), or taken away |
+| `shift+↑` `shift+↓` | the note a degree up, down (heard) |
+| `+` `-` (`shift+→` `shift+←`) | the note a step longer, shorter |
+| `alt+←` `alt+→` | the note a step earlier, later |
+| `del` (or `backspace`) | the note taken away |
+| `r` | the keys from the overview to the roll, or back |
+| `p` | play from the cursor on |
+| `esc` | the keys back to the list |
+
+### The Themes tab
+
+The Themes tab (`tab` to it, after the Sequencer) is the one place that
+knows the game. The themes are listed on the left (built in and yours,
+each on its base); the one selected (the game's theme at first) shows
+one of its two tables, each read through its bases, a row saying where
+its value comes from (the theme's own line, a base's, or the default)
+with **Set back** where it is a line of yours:
+
+- **Events**: every event of the game (a word, a rung reached, a
+  phrase's tier, the jackpot, the diploma's count …), each with the
+  jingle it plays in the theme (by default the jingle named like the
+  event; none such: silent). ▶ plays it as the theme plays it (its swaps
+  applied, in the previews' key).
+- **Swaps**: every instrument the theme swaps for another (Winter: the
+  Chime for the Winter Chime), so the jingles keep their notes and only
+  the timbre changes; the last row adds one. ▶ plays the instrument, then
+  what it is swapped for.
+
+A row's value is chosen from a list floating over the table (the
+jingles; the instruments of the swapped one's kind), searched as it is
+typed. What is chosen, and a row set back, is written to your theme in
+the data folder (`themes/<theme>/events.toml`, `swaps.toml`;
+`docs/themes.md`).
+
+| Key | Themes tab |
+|---|---|
+| `↑` `↓` `pgup` `pgdn` `home` `end` | the rows |
+| `[` `]` | the theme before, after |
+| `m` | the events or the swaps |
+| `enter` | the row's list (the add row: a new swap) |
+| `h` | hear the row |
+| `del` (or `backspace`) | set the row back (your line taken away) |
+
+In an open list, the arrows move, typing searches it (`backspace` a
+character back), `enter` chooses and `esc` clears the search or closes
+it.
 ### The Shader tab
 
-The Shader tab (`tab` to it, after the Themes tab, the last of the eight)
+The Shader tab (`tab` to it, after the Themes tab, the last of the nine)
 is a workbench for Karaoke mode's looks ([`jodel-looks`](../looks),
 `docs/looks.md`). On the right the playing song's pictures are drawn
 (its story's scenes as Karaoke mode draws them, whether the game is on
@@ -1776,12 +1889,13 @@ first.
 | `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), a move of the data folder (`store::mover`), the old layout taken to a folder a song at the start (`store::rekey`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
-| `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; the one way theme data is read (`themes::roles` the sounds a theme plays the game's roles on, from its `sounds.toml` through the layers, and `RoleBank` each theme's atoms' sounds for the game; `themes::migrate` the old per-theme instruments taken into the sound library once; `sounds` the sound library (the built-in sounds embedded from `player/sounds/` and the user's in `sounds/` over them, a patch as the synth writes it as text or a layered sound, read by `Sounds` and written by `Library`, the writes and the themes' mappings on one thread in `store::library`); `core::sound_book` the patches by sound as edited and kept, `core::synth_tab` the tab, `sfx::bench` its sounds by moment and its player, `view::synth` the tab's model, `gui::screens::synth` its widgets) |
+| `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
+| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Undo edits, Rename, Delete), one flow for both |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |
 | `tiers` | the phrase tiers, one table: a row a tier, all it takes and shows (its bars, colours, glow, sounds, sticker and the effects it lists) |
-| `moment` | the game's moments as data (`docs/moments.md`): a file a moment, read through serde into the one model the conductor plays and an editor shows, checked (no two notes of a track on one pitch at once, in time order), read through the theme's layers, Plain's built in (`moment::book`) |
+| `jingle` | the jingles as data (`docs/jingles.md`): a file a jingle, read through serde into the one model the conductor plays and the Sequencer tab edits (`jingle::edit`, `jingle::cursor`), checked (no two notes of a track on one pitch at once, in time order); `core::sequencer` the Sequencer tab (its grid, its previews: `core::sequencer::preview`), `view::sequencer` its model, `gui::screens::sequencer` and `gui::widgets::sequencer` its widgets; `events` the game's events, one table |
 
 The window's font is Sarasa Fixed J (Iosevka's Latin with Source Han Sans
 for Japanese, Chinese and Korean, each of those exactly two cells wide),

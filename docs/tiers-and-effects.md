@@ -38,7 +38,7 @@ first, the top last. A tier is `Tier(u8)`, its place in the table
 | `call` | the word the announcer calls a phrase reaching it out with, its name (its rung's is its multiplier's: `call::times`) |
 
 A phrase reaching a row whose `fx.on_phrase` fires the jackpot's burst
-hits the jackpot's sound too (`TierSpec::jackpot`). Where a row's moment
+hits the jackpot's sound too (`TierSpec::jackpot`). Where a row's jingle
 (`tiers::Landing`) lands is one rule (`tiers::lands`): a rung's on the
 next beat, with its stinger; a phrase's on a bar's first beat with room
 for `MOMENT_BEATS` before a sung line, with the jackpot. The slam, the
@@ -65,7 +65,7 @@ Diva on its own song and a good take reaches it a few phrases a song.
 
 `core::singing::rung(streak)` is the last row whose `streak` the words in
 a row reach (none below the first: ×1). The multiplier is ×2 at the
-first rung and doubles a rung (`Tier::multiplier`). The moments say when
+first rung and doubles a rung (`Tier::multiplier`). The singing's happenings say when
 the streak goes up a rung and when it is lost from one
 (`Cue::StreakUp(tier)`, `Cue::StreakLost(tier)`). The badge over the
 playhead reads the rung's name and the streak: "Amazing 82 in a row ×16".
@@ -80,8 +80,8 @@ row's glow it is that row's value exactly.
 ### What reads the table
 
 The meter's marks and fills, the rainbow's bands, the backdrop's light,
-the badge, the diploma's stickers and tally (which of the moments' tracks
-play at a tier is the moments' own: `docs/moments.md`). The
+the badge, the diploma's stickers and tally (what plays at a tier is the
+jingle each tier's event plays: `docs/jingles.md`). The
 shaders get the table as generated constants (`const TIERS`, the marks,
 the fills: `tiers::wgsl_array`, `gui::stage::shapes::glory`); no tier number is written
 in WGSL.
@@ -89,10 +89,10 @@ in WGSL.
 `every_row_is_in_order` holds the rows to their order: each bar, streak,
 glow, band count and backdrop light above the row before, each held look
 no less, each row looking other than the one before; the conductor's
-`every_row_sounds_more_than_the_one_before` holds the moments to it:
+`every_row_sounds_more_than_the_one_before` holds the jingles to it:
 each rung adding a layer no rung below plays, each chime other. Adding a
-row is adding a line to `TIERS` (and to the moments' `tiers` where it
-plays) and seeing those tests pass.
+row is adding a line to `TIERS` (and an event's jingle for it, generated
+from the tiers) and seeing those tests pass.
 
 ## The effects library: `player/src/gui/fx/`
 
@@ -204,7 +204,7 @@ it.
 
 Every sound is played live by our own synthesizer (`jodel-synth`) on the
 desk's effects input, on its own strip (the Effects strip). The conductor
-(`sfx::conductor`) plans them on the UI thread, where the game's moments
+(`sfx::conductor`) plans them on the UI thread, where the game's events
 are read, as timed notes on the song's stream frames; the mixer thread
 puts them on the synth's frames as it mixes, so each lands inside the
 period it falls in.
@@ -236,8 +236,8 @@ sits on fixed notes high over the song.
 
 ### What a row adds
 
-What each moment plays is data (`docs/moments.md`): a moment's tracks
-say the tiers they play at. A rung adds over the ones below a glint over
+What each event plays is data (`docs/jingles.md`): each rung's and
+tier's event plays a jingle of its own. A rung adds over the ones below a glint over
 each pop (Great), the stinger's octave and bell, the register's ka-ching,
 a coin's clink after each word and the reels running down when it is
 lost (Awesome), held brass, a riser and the shimmer pad (Amazing),
@@ -247,7 +247,7 @@ name called. A higher tier's tracks have more notes and last longer, not
 only louder.
 ### Made of atoms
 
-Every sound is notes of atoms, the moments' instruments (`sfx/conductor/palette.rs`): the pop, its
+Every sound is notes of instruments, the jingles' and the code's (`sfx/conductor/palette.rs`): the pop, its
 body and glint, three coins, the zap, ticks and pips, a pluck, bells,
 brass, a choir's "aah", pads, glitter, a riser, the register's clack and
 ching, the slam's drums, and the diploma's paper, pen and stamps. An atom
