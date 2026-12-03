@@ -26,8 +26,8 @@
 //! The widgets only draw and say what was pressed ([`Action`]); the keys
 //! go through [`Focus::press`] (the window binds them). What the jingle
 //! does not hold comes in a [`View`]: the track chosen, the cursor and
-//! whether the keys are the sequencer's (its ring in the accent, else
-//! faint), the song's key.
+//! whether the keys are the sequencer's (the cursor shown only then), the
+//! song's key.
 
 use iced::alignment::Vertical;
 use iced::widget::canvas::{Frame, Path, Stroke, Text};
@@ -36,7 +36,7 @@ use iced::{Color, Point, Rectangle, Size};
 use jodel_rhythm::key::Key;
 
 use super::plate::{Clay, Felt, Piece};
-use crate::gui::look::{self, line, radius, size};
+use crate::gui::look::{self, radius, size};
 use crate::jingle::edit::BAR;
 use crate::jingle::Jingle;
 
@@ -95,8 +95,9 @@ pub struct View {
     pub focus: Option<Focus>,
     /// The widget the cursor is on.
     pub on: On,
-    /// Whether the keys are the sequencer's: its cursor in the accent
-    /// (else a faint ring).
+    /// Whether the keys are the sequencer's: an empty cell under its
+    /// cursor is sewn round in the accent (else nothing; a note there
+    /// glows either way, the one chosen).
     pub keys: bool,
     /// The song's key the roll's rows are spelled in (none: degrees).
     pub key: Option<Key>,
@@ -224,6 +225,8 @@ mod kind {
     pub const ROLL: u32 = 7;
     /// A row's mute and solo chips.
     pub const CHIP: u32 = 8;
+    /// The keys' cursor on an empty cell.
+    pub const CURSOR: u32 = 9;
 }
 
 /// The hand of track `track`'s note from `tick` on `row`.
@@ -340,19 +343,21 @@ fn write(
     });
 }
 
-/// The keys' cursor round `cell`: the accent's thread while the keys are
-/// the sequencer's (the focus ring), else a faint one (where they go).
-fn ring(frame: &mut Frame, cell: Rectangle, keys: bool) {
-    let r = cell.expand(1.5);
-    let (color, width) = if keys {
-        (look::accent_thread(), line::FOCUS)
-    } else {
-        (look::alpha(look::thread(), 0.7), 1.0)
-    };
-    frame.stroke(
-        &Path::rounded_rectangle(r.position(), r.size(), (radius::CONTROL * 0.5).into()),
-        Stroke::default().with_color(color).with_width(width),
+/// The keys' cursor on an empty `cell` of felt `under`: a patch sunk into
+/// it and sewn round in the accent, under the notes like the beats. On a
+/// note the cursor is the note's glow instead ([`Shown::focused`]).
+fn cursor_patch(cell: Rectangle, under: Color, of: [u32; 2]) -> Piece {
+    let inset = 1.0;
+    let body = Rectangle::new(
+        Point::new(cell.x + inset, cell.y + inset),
+        Size::new(cell.width - 2.0 * inset, cell.height - 2.0 * inset),
     );
+    Felt::new(body, radius::CONTROL * 0.6, look::lit(under, -0.1))
+        .height(-0.3)
+        .stitch(look::accent())
+        .inset(2.5)
+        .seed(hand(&[kind::CURSOR, of[0], of[1]]))
+        .piece()
 }
 
 /// `text` cut to what `width` points hold at `size` (an ellipsis where it

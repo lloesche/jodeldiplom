@@ -22,8 +22,8 @@ use iced::widget::text::Alignment;
 use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::{
-    bar_numbers, beats, fitted, hand, has, kind, note_clay, note_hand, ring, tone, write, Action,
-    Columns, Focus, On, Shown, View,
+    bar_numbers, beats, cursor_patch, fitted, hand, has, kind, note_clay, note_hand, tone, write,
+    Action, Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
@@ -439,6 +439,9 @@ pub fn pieces(lanes: &Lanes, jingle: &Jingle, view: &View, cursor: Cursor) -> Ve
         };
         let focus = view.cursor(On::Steps).filter(|f| f.track == t);
         let focused = focus.and_then(|f| f.note(notes, On::Steps, view.span.res));
+        if let Some(f) = focus.filter(|_| view.keys && focused.is_none()) {
+            pieces.push(cursor_patch(lanes.cell(t, f.tick), fill, [kind::ROW, n]));
+        }
         for (k, note) in notes.notes.iter().enumerate() {
             let body = lanes.note(t, notes, note);
             let drum = note.degree.is_none();
@@ -587,13 +590,6 @@ impl<Message> Program<Message> for Overview<'_, Message> {
                     (size::LABEL, look::font::body()),
                     (Alignment::Left, Vertical::Center),
                 );
-            }
-        }
-        if let Some(f) = self.view.cursor(On::Steps) {
-            if f.track < self.jingle.tracks().len()
-                && self.jingle.tracks()[f.track].grid().is_some()
-            {
-                ring(&mut frame, lanes.cell(f.track, f.tick), self.view.keys);
             }
         }
         vec![frame.into_geometry()]

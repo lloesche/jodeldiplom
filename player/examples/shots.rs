@@ -897,6 +897,54 @@ fn main() {
                     ],
                 )
             }),
+            ("sequencer-cursor", {
+                // The keys the grid's, its cursor on an empty cell: a
+                // patch sunk into the felt and sewn round in the accent,
+                // in the roll and the overview.
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::edit::Row;
+                let focus = Focus {
+                    track: 5,
+                    tick: 960,
+                    row: Row::Degree(4),
+                };
+                sequencer_on(
+                    &state,
+                    "stinger-x32",
+                    &[
+                        SeqAction::Grid(GridAction::Track(Some(5))),
+                        SeqAction::Grid(GridAction::Press {
+                            focus,
+                            on: On::Roll,
+                            edit: None,
+                        }),
+                    ],
+                )
+            }),
+            ("sequencer-cursor-steps", {
+                // The same on the overview: the first track's empty step
+                // sewn round, its row's height.
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::jingle::cursor::{Focus, On};
+                use jodeldiplom::jingle::edit::Row;
+                let focus = Focus {
+                    track: 0,
+                    tick: 1440,
+                    row: Row::Degree(1),
+                };
+                sequencer_on(
+                    &state,
+                    "stinger-x32",
+                    &[SeqAction::Grid(GridAction::Press {
+                        focus,
+                        on: On::Steps,
+                        edit: None,
+                    })],
+                )
+            }),
             ("sequencer-drum", {
                 // The register's Thud chosen (a drum: one row, its notes
                 // the grid's height), a note added there and chosen (its

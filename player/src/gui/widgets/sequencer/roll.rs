@@ -25,7 +25,7 @@ use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::scale::Rows;
 use super::{
-    bar_numbers, beats, hand, kind, note_clay, note_hand, ring, ruler, tone, write, Action,
+    bar_numbers, beats, cursor_patch, hand, kind, note_clay, note_hand, ruler, tone, write, Action,
     Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
@@ -470,6 +470,11 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
     let over = |r: Rectangle| cursor.position().is_some_and(|p| r.contains(p));
     let focus = view.cursor(On::Roll).filter(|f| f.track == track);
     let focused = focus.and_then(|f| f.note(t, On::Roll, view.span.res));
+    if let Some(f) = focus.filter(|_| view.keys && focused.is_none()) {
+        // Inside the grid: clear of the ruler and the stitches.
+        let cell = within(roll.cell(f.tick, f.row), roll.grid(), 2.0);
+        pieces.push(cursor_patch(cell, ground, [kind::ROLL, 0]));
+    }
     for (k, note) in t.notes.iter().enumerate() {
         let body = roll.note(t, k);
         let shown = Shown {
@@ -643,13 +648,6 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
                     &Path::line(Point::new(grid.x, y), Point::new(grid.x + grid.width, y)),
                     Stroke::default().with_color(faint).with_width(1.0),
                 );
-            }
-        }
-        if let Some(f) = self.view.cursor(On::Roll) {
-            if f.track == self.track {
-                // Inside the grid: clear of the ruler and the stitches.
-                let cell = within(roll.cell(f.tick, f.row), grid, 2.0);
-                ring(&mut frame, cell, self.view.keys);
             }
         }
         vec![frame.into_geometry()]

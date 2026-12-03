@@ -1771,8 +1771,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch` (`core::sequencer`)
   - `a_track_follows_the_transpose_or_not` (`jingle::edit`)
 - **S4.** The keys are the grid's while it has them (`enter` on the
-  list, or a press on the grid; its cursor ringed in the accent's thread,
-  a faint ring while it has them not): `←` `→` a step, `↑` `↓` a track
+  list, or a press on the grid; its cursor a note's glow, or on an empty
+  cell a patch sunk into the felt and sewn round in the accent, shown
+  only while it has them): `←` `→` a step, `↑` `↓` a track
   (the roll: a row), `enter` a note added or taken away, shift with `↑`
   `↓` the note a degree, `+` `-` (shift with `→` `←`) a step longer or
   shorter, alt with `←` `→` a step earlier or later, `del` the note
