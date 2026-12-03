@@ -1,13 +1,12 @@
-//! The Synth tab's middle: the selected sound (its name, its moment, the
-//! layers its tier switches on, and Play), its atoms (one shown), and the
-//! shown atom's patch: its engine (a segmented choice), its envelope (the
-//! curve beside its four sliders), its parameters in their groups (each a
-//! slider with its range, a choice, a switch: from the patch's tables),
-//! a value off the built-in one in the accent; and where the patch stands
-//! (as built, edited, kept) with Keep and Revert.
+//! The Synth tab's middle: a layered sound's layers (the one shown lit,
+//! one with edits not saved marked), and the shown layer's patch: its
+//! engine (a segmented choice), its envelope (the curve beside its four
+//! sliders), its parameters in their groups (each a slider with its range,
+//! a choice, a switch: from the patch's tables), a value off the patch
+//! beneath (as built; the user's own: as saved) in the accent.
 
 use iced::widget::{column, container, row, scrollable, text, Column, Row, Space};
-use iced::{Alignment, Color, Element, Fill, Length, Padding, Widget as _};
+use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
 use jodel_synth::engines::AnyParams;
 use jodel_synth::params::{Kind, Spec};
 
@@ -16,9 +15,9 @@ use crate::core::synth_tab::SynthAction;
 use crate::core::Action;
 use crate::gui::look::{self, size, space};
 use crate::gui::pointer::Grab;
-use crate::gui::widgets::{self, Icon};
+use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::view::synth::{KnobRow, PatchView, Synth};
+use crate::view::synth::{KnobRow, PatchView, SynthView};
 
 /// A parameter's name, and its value, in points.
 const NAME: f32 = 92.0;
@@ -35,13 +34,56 @@ pub fn knob_id(spec: &Spec) -> String {
     format!("synth-knob-{}", spec.key().replace(' ', "-"))
 }
 
-/// The middle of the tab.
-pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
-    column![title(m), atoms(m), editor(&m.patch, Columns::Two, true)]
-        .spacing(space::M)
-        .width(Fill)
-        .height(Fill)
-        .boxed()
+/// The id of a layer's chip.
+pub fn layer_id(place: usize) -> String {
+    format!("synth-layer-{place}")
+}
+
+/// The middle of the tab: the layers (a layered sound's), the patch.
+pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
+    let Some(p) = &m.patch else {
+        let said = match (&m.waiting, &m.sound) {
+            (Some(name), _) => format!("{name} is being written to the library…"),
+            (None, Some(s)) => format!("{} plays no patch", s.name),
+            (None, None) => "No sound: make one with New".to_owned(),
+        };
+        return container(text(said).size(size::BODY).color(look::dim_ink()))
+            .center(Fill)
+            .boxed();
+    };
+    let mut middle = Column::new().spacing(space::M).width(Fill).height(Fill);
+    if !m.layers.is_empty() {
+        middle = middle.push(layers(m));
+    }
+    middle.push(editor(p, Columns::Two, false)).boxed()
+}
+
+/// A layered sound's layers, the one shown lit; one with edits not saved
+/// marked.
+fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
+    let chips = m.layers.iter().fold(
+        Row::<Element<'a, Message>>::new().spacing(space::XS),
+        |r, l| {
+            let mark = if l.unsaved { " •" } else { "" };
+            r.push(Element::from(
+                widgets::chip(format!("{}{mark}", l.name))
+                    .lit(l.shown.then_some(look::accent()))
+                    .id(layer_id(l.place))
+                    .on_press(Message::Act(Action::Synth(SynthAction::Atom(l.place)))),
+            ))
+        },
+    );
+    row![
+        label("Layers"),
+        chips.wrap(),
+        Space::new().width(Fill),
+        text("struck together; ← → the one edited")
+            .size(size::CAPTION)
+            .color(look::faint_ink()),
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center)
+    .boxed()
 }
 
 /// How many columns the patch's parameter groups take.
@@ -54,83 +96,21 @@ pub enum Columns {
     Two,
 }
 
-/// The patch `p` edited: its engine, its envelope, its parameters, where
-/// it stands with Keep and As built (the sequencer's track's instrument
-/// shows in it too), its parameters' groups in `columns`; As built's key
-/// said where `del` reverts the patch (`revert_key`: not while the
-/// sequencer has the keys, whose `delete` takes a note away).
-pub fn editor<'a>(p: &PatchView, columns: Columns, revert_key: bool) -> Element<'a, Message> {
+/// The patch `p` edited: its engine, its envelope, its parameters in
+/// `columns`, and where it stands (as built, edited, saved) under them
+/// where `status` says so.
+pub fn editor<'a>(p: &PatchView, columns: Columns, status: bool) -> Element<'a, Message> {
     let groups = scrollable(params(p, columns))
         .id("synth-params")
         .height(Fill);
-
-    column![
-        engines(p.engine),
-        envelope(p),
-        groups,
-        footer(p.status, revert_key)
-    ]
-    .spacing(space::M)
-    .width(Fill)
-    .height(Fill)
-    .boxed()
-}
-
-/// The sound's name and moment, the layers its tier switches on, Play.
-fn title<'a>(m: &Synth) -> Element<'a, Message> {
-    let sound = m.sound;
-    let name = column![
-        text(sound.moment.name())
-            .size(size::CAPTION)
-            .font(look::font::label())
-            .color(look::faint_ink()),
-        widgets::title(sound.name.clone(), size::TITLE, look::ink()),
-    ]
-    .spacing(2.0);
-    let tone = sound.tier.map_or(look::dim_ink(), |t| {
-        let [r, g, b] = m.theme.color(t);
-        Color::from_rgb(r, g, b)
-    });
-    let layers = (sound.layers.iter())
-        .fold(
-            Row::<Element<'a, Message>>::new().spacing(space::XS),
-            |r, l| r.push(widgets::tag(*l, tone)),
-        )
-        .wrap();
-    let play = widgets::primary("Play")
-        .leading(Icon::Play)
-        .key("enter")
-        .id("synth-play")
-        .on_press(Message::Act(Action::Synth(SynthAction::Pick(m.selected))));
-    row![
-        name,
-        container(layers)
-            .width(Fill)
-            .padding(Padding::from([0.0, space::M])),
-        Element::from(play)
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center)
-    .boxed()
-}
-
-/// The sound's atoms, the one shown lit; an edited one marked.
-fn atoms<'a>(m: &Synth) -> Element<'a, Message> {
-    let chips = m.atoms.iter().fold(
-        Row::<Element<'a, Message>>::new().spacing(space::XS),
-        |r, a| {
-            let mark = if a.edited { " •" } else { "" };
-            r.push(Element::from(
-                widgets::chip(format!("{}{mark}", a.atom.name()))
-                    .lit(a.shown.then_some(look::accent()))
-                    .on_press(Message::Act(Action::Synth(SynthAction::Atom(a.place)))),
-            ))
-        },
-    );
-    row![label("Plays"), chips.wrap()]
+    let mut editor = column![engines(p.engine), envelope(p), groups]
         .spacing(space::M)
-        .align_y(Alignment::Center)
-        .boxed()
+        .width(Fill)
+        .height(Fill);
+    if status {
+        editor = editor.push(footer(p));
+    }
+    editor.boxed()
 }
 
 /// The id of an engine's segment.
@@ -305,36 +285,17 @@ fn knob<'a>(r: &KnobRow, held: Option<usize>) -> Element<'a, Message> {
         .boxed()
 }
 
-/// Where the patch stands, and Keep and As built where they do something
-/// (As built's key said where it is `del`).
-fn footer<'a>(status: PatchStatus, del: bool) -> Element<'a, Message> {
-    let act = |a: SynthAction| Message::Act(Action::Synth(a));
-    let mut keep = widgets::secondary("Keep").key("K").id("synth-keep");
-    if matches!(status, PatchStatus::Edited | PatchStatus::KeptEdited) {
-        keep = keep.on_press(act(SynthAction::Keep));
-    }
-    let mut revert = widgets::secondary("As built").id("synth-revert");
-    if del {
-        revert = revert.key("del");
-    }
-    if status != PatchStatus::AsBuilt {
-        revert = revert.on_press(act(SynthAction::Revert));
-    }
-    let tone = match status {
-        PatchStatus::AsBuilt => look::faint_ink(),
-        PatchStatus::Kept => look::GOOD,
-        PatchStatus::Edited | PatchStatus::KeptEdited => look::accent(),
+/// Where the patch stands: its sound's name, as built, edited, saved.
+fn footer<'a>(p: &PatchView) -> Element<'a, Message> {
+    let (said, tone) = match p.status {
+        PatchStatus::AsBuilt => ("as built", look::faint_ink()),
+        PatchStatus::Kept => ("saved", look::GOOD),
+        PatchStatus::Edited => ("edited, not saved", look::accent()),
+        PatchStatus::KeptEdited => ("saved, edited since", look::accent()),
     };
-    row![
-        text(format!("The patch: {}", status.name()))
-            .size(size::LABEL)
-            .font(look::font::label())
-            .color(tone),
-        Space::new().width(Fill),
-        Element::from(revert),
-        Element::from(keep),
-    ]
-    .spacing(space::S)
-    .align_y(Alignment::Center)
-    .boxed()
+    text(format!("{}: {said}", p.name))
+        .size(size::LABEL)
+        .font(look::font::label())
+        .color(tone)
+        .boxed()
 }

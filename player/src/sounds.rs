@@ -42,6 +42,7 @@
 //! variant is a sound kept under a new name and mapped to the role).
 
 mod library;
+mod shelf;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -53,6 +54,7 @@ use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
 pub use library::Library;
+pub use shelf::Shelf;
 
 use crate::store::cache;
 

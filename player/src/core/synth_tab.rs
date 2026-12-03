@@ -1,24 +1,28 @@
-//! The Synth tab ([`Side::Synth`]): a workbench for the game's sounds.
-//! Every sound is listed by its moment ([`crate::sfx::bench::SOUNDS`]);
-//! a click plays it on the effects input, as the game plays it but by a
-//! player of the bench's own (the game's is never touched), in the song's
-//! key and tempo, or one chosen in the tab's header, in the theme the tab
-//! compares (chosen from a list in the header: [`State::bench_theme`]; the
-//! game's own sounds stay in the theme in force). The atoms a sound plays
-//! are its patches: the one
-//! selected is shown and edited (its engine, its envelope, its parameters,
-//! by their tables: [`jodel_synth::params`]) in the theme compared, and an
-//! edit is heard on the next play, the game's in that theme too: the
-//! patches live in the state's book of sounds ([`crate::core::sound_book`]), which
-//! the effects play every theme's from. A patch kept is written as the
-//! sound the theme plays the atom on, in the user's sounds in the data
-//! folder (`sounds/<sound>.txt`: [`crate::sounds`]), and loaded over the
-//! built-in one at the start; set back as built, the user's file goes and
-//! the built-in sound comes back. The keyboard
-//! plays the selected atom's patch: two octaves on screen, and the
-//! computer's keys (`a` to `'` the white keys, `w e t y u o p` the black
-//! ones, `z` and `x` an octave down and up), each note held as long as
-//! its key (its own: the others held hold on).
+//! The Synth tab ([`Side::Synth`]): a synth and nothing else, knowing
+//! nothing of themes or the game. On the left the sound library, one list
+//! ([`State::shelf`]: the built-in sounds, then the user's own; an edited
+//! built-in one and the user's own marked), searched by name after `/`;
+//! the sound selected is loaded into the editor in the middle: its patch
+//! (its engine, its envelope, its parameters, by their tables:
+//! [`jodel_synth::params`]), a layered sound's layers each edited on its
+//! own. An edit lives in the state's book of sounds
+//! ([`crate::core::sound_book`]) until it is saved or undone; the header's
+//! actions write the library ([`library`]: New, Save, Save as, As built,
+//! Undo edits, Rename, Delete), the name a new sound is given checked as
+//! the library checks it. The keyboard plays the sound selected, as
+//! edited: two octaves on screen, and the computer's keys (`a` to `'` the
+//! white keys, `w e t y u o p` the black ones, `z` and `x` an octave down
+//! and up), each note held as long as its key (its own: the others held
+//! hold on); a layered sound's note is struck on every layer.
+//!
+//! The tab still carries the moments' sequencer's state ([`SynthTab::mode`],
+//! [`SynthTab::seq`], [`Bench::Moment`], [`key`], [`tempo`],
+//! [`State::bench_theme`]) for it to work as it did until it moves to the
+//! Themes tab; the tab never shows it.
+
+mod library;
+
+pub use library::{can, problem, Ask, Can, Prompt};
 
 use jodel_rhythm::key::Key;
 use jodel_synth::engines::AnyParams;
@@ -27,10 +31,9 @@ use jodel_synth::Patch;
 use super::keymap::Op;
 use super::sequencer::{self, Mode, Seq, SeqAction};
 use super::{Effect, Side, State};
-use crate::sfx::bench::{self, Held, Sound, What, SOUNDS};
-use crate::sfx::conductor::Atom;
-use crate::store::library::LibraryJob;
-use crate::theme::{Theme, THEMES};
+use crate::sfx::bench::Held;
+use crate::sounds::{Entry, Kind};
+use crate::theme::Theme;
 use crate::tiers::Tier;
 
 /// The keyboard's lowest note on screen (C4).
@@ -41,82 +44,104 @@ pub const KEYS: u8 = 24;
 /// The farthest the computer's keys shift by octaves, either way.
 const OCTAVES: i32 = 2;
 
-/// The tempo the sounds play at with none chosen and no song, and the
-/// tempo's step and range in the header.
+/// The sounds `page up` and `page down` step over.
+const PAGE: isize = 10;
+
+/// The tempo the sequencer's moments play at with no song (until it moves
+/// to the Themes tab).
 pub const TEMPO: f64 = 120.0;
-const TEMPO_STEP: f64 = 5.0;
-const TEMPOS: (f64, f64) = (40.0, 240.0);
 
 /// The Synth tab.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SynthTab {
-    /// The sound selected ([`SOUNDS`]).
-    pub sound: usize,
-    /// Which of its atoms is shown.
+    /// The sound selected, by its name (none, or one the library does not
+    /// have and none waited for: the first listed).
+    pub sound: Option<String>,
+    /// Which of its layers is shown (a layered sound's; named so as the
+    /// sequencer sets it too, until it moves to the Themes tab).
     pub atom: usize,
-    /// The theme compared (none: the settings').
-    pub theme: Option<&'static Theme>,
-    /// The themes' list open in the header: the theme selected in it (its
-    /// place in [`THEMES`]).
-    pub themes: Option<usize>,
-    /// The key chosen (none: the song's).
-    pub key: Option<Key>,
-    /// The tempo chosen, beats a minute (none: the song's).
-    pub tempo: Option<f64>,
+    /// The search: what is typed, and whether it is still typed.
+    pub search: Option<Search>,
+    /// The name being written for a new sound or a rename, or a removal
+    /// asked to be confirmed.
+    pub prompt: Option<Prompt>,
+    /// A sound asked written that the library does not list yet, by its
+    /// name: it is selected once it does.
+    pub waiting: Option<String>,
+    /// The library's jobs the tab asked, not answered yet.
+    pub jobs: Jobs,
     /// The computer's keys held: each one's place on the keyboard and its
     /// note.
     pub held: Vec<(u8, f32)>,
     /// The note the pointer holds on the keyboard.
     pub mouse: Option<f32>,
-    /// The atom the notes held play on (another shown lets them go).
-    pub on: Option<Atom>,
+    /// The sound the notes held play (another selected lets them go).
+    pub on: Option<String>,
     /// The computer's keys' octave shift.
     pub octave: i32,
     /// The parameter whose slider the pointer holds.
     pub dragging: Option<usize>,
-    /// What the left column lists: the sounds, or the moments (the
-    /// sequencer in the middle).
+    /// The sequencer's: what it lists (moves to the Themes tab).
     pub mode: Mode,
-    /// The sequencer's own.
+    /// The sequencer's own (moves to the Themes tab).
     pub seq: Seq,
 }
 
-/// What the tab asks the effects to play ([`Effect::Bench`]), in the
-/// theme it compares.
+/// The search of the sounds by name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Search {
+    /// Being typed: the keys type it.
+    Typing(String),
+    /// Typed: the list stays searched, the keys are the tab's.
+    Held(String),
+}
+
+impl Search {
+    /// What is typed.
+    pub fn text(&self) -> &str {
+        match self {
+            Search::Typing(s) | Search::Held(s) => s,
+        }
+    }
+}
+
+/// The library's jobs the tab asked and the library's writer has not
+/// answered yet (each answer is a new reading of the library:
+/// [`crate::sounds::Shelf::generation`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Jobs {
+    /// How many.
+    pending: usize,
+    /// The library's reading last seen.
+    seen: u64,
+}
+
+/// What the tab asks the effects to play ([`Effect::Bench`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Bench {
-    /// A sound, in `key` (none: unpitched) at `bpm`.
-    Play {
-        /// The sound.
-        what: What,
-        /// The key.
-        key: Option<Key>,
-        /// The tempo.
-        bpm: f64,
-        /// The theme.
-        theme: &'static Theme,
-    },
-    /// A key of the keyboard pressed: `note` on `atom`'s patch, held by
-    /// `held`.
+    /// A key of the keyboard pressed: `note` on the selected sound (each
+    /// of its layers), held by `held`.
     Down {
-        /// The atom.
-        atom: Atom,
         /// The note.
         note: f32,
         /// What holds it.
         held: Held,
-        /// The theme.
-        theme: &'static Theme,
     },
-    /// Its key let go of: its note alone, whatever patch and theme it
-    /// was pressed on.
+    /// Its key let go of: its note alone, whatever sound it was pressed
+    /// on.
     Up {
         /// What held it.
         held: Held,
     },
+    /// `note` on the selected sound, held a moment (`enter`: the sound
+    /// heard once).
+    Tap {
+        /// The note.
+        note: f32,
+    },
     /// The sequencer's moment (its place among the theme's), as edited,
     /// alone at `tier`, in `key` (none: unpitched) at `bpm`, by its
-    /// landing rule.
+    /// landing rule (moves to the Themes tab).
     Moment {
         /// The moment.
         moment: usize,
@@ -134,13 +159,13 @@ pub enum Bench {
 /// The pointer and the window on the tab.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SynthAction {
-    /// The sequencer's ([`sequencer`]).
+    /// The sequencer's ([`sequencer`]; moves to the Themes tab).
     Seq(SeqAction),
-    /// A sound clicked: selected, and played.
-    Pick(usize),
-    /// One of its atoms shown.
+    /// A sound clicked in the list: selected.
+    Pick(String),
+    /// One of its layers shown.
     Atom(usize),
-    /// The atom's patch on another engine, at its default parameters.
+    /// The layer's patch on another engine, at its default parameters.
     Engine(&'static str),
     /// A parameter's slider pressed or dragged to `share` of its way.
     Slide {
@@ -159,19 +184,21 @@ pub enum SynthAction {
         /// Its value.
         value: f32,
     },
-    /// The themes' list opened in the header on the theme compared, or
-    /// closed.
-    Themes,
-    /// The theme compared (the list closes).
-    Theme(&'static Theme),
-    /// The key a step round (0: the song's again).
-    KeyStep(i32),
-    /// The tempo a step up or down (0: the song's again).
-    TempoStep(i32),
-    /// The atom's patch kept.
-    Keep,
-    /// The atom's patch back to its built-in one.
-    Revert,
+    /// The search being typed (a click on its field).
+    Search,
+    /// A header's action that asks a name or a confirmation first: its
+    /// prompt opened.
+    Ask(Ask),
+    /// The prompt's answer: done as asked, if it can be.
+    Confirm,
+    /// The prompt closed, nothing done.
+    Cancel,
+    /// The sound's edits saved.
+    Save,
+    /// The sound's edits not saved yet dropped.
+    Undo,
+    /// The sound heard once (middle C).
+    Tap,
     /// The pointer holds this note on the keyboard (none: no note).
     Press(Option<f32>),
     /// Every key let go of (the window left).
@@ -179,78 +206,95 @@ pub enum SynthAction {
 }
 
 impl State {
-    /// The theme the Synth tab plays and edits its sounds in: the one it
-    /// compares, else the one in force ([`State::theme`]). A sounds-only
-    /// override, on purpose: comparing a theme there never changes how
-    /// the game looks or sounds.
+    /// The theme the sequencer plays and edits its moments in: the one in
+    /// force ([`State::theme`]; until the sequencer moves to the Themes
+    /// tab).
     pub fn bench_theme(&self) -> &'static Theme {
-        self.synth.theme.unwrap_or_else(|| self.theme())
+        self.theme()
     }
 }
 
-/// `atom`'s patch in the tab's theme as the book has it: edited, kept, or
-/// built in.
-pub fn patch(state: &State, atom: Atom) -> Patch {
-    state.roles.patch(&state.patches, state.bench_theme(), atom)
-}
-
-/// The name of the sound `atom` is played on in the tab's theme.
-pub fn sound_of(state: &State, atom: Atom) -> String {
-    state.roles.sound(state.bench_theme(), atom).to_owned()
-}
-
-/// The sound selected.
-pub fn sound(state: &State) -> &'static Sound {
-    let sounds = &*SOUNDS;
-    &sounds[state.synth.sound.min(sounds.len() - 1)]
-}
-
-/// The atom shown: the instrument of the sequencer's track selected (the
-/// moments listed), else the selected sound's.
-pub fn atom(state: &State) -> Atom {
-    let atoms = shown_atoms(state);
-    atoms
-        .get(state.synth.atom)
-        .or(atoms.first())
-        .copied()
-        .unwrap_or(Atom::Pop)
-}
-
-/// The atoms the tab shows (one of them shown, [`SynthTab::atom`]): with
-/// the moments listed, the layers of the instrument of the sequencer's
-/// track chosen (if it has one); else the selected sound's.
-fn shown_atoms(state: &State) -> &[Atom] {
-    let track = match state.synth.mode {
-        Mode::Moments => (state.synth.seq.track)
-            .and_then(|t| sequencer::moment(state)?.tracks().get(t)?.instrument()),
-        Mode::Sounds => None,
-    };
-    match track {
-        Some(i) => &i.atoms,
-        None => &sound(state).atoms,
-    }
-}
-
-/// The key the sounds play in: the one chosen, else the song's (shifted
-/// as it is heard), else none.
+/// The key the sequencer's moments play in: the song's (shifted as it is
+/// heard), else none (moves to the Themes tab).
 pub fn key(state: &State) -> Option<Key> {
-    state.synth.key.or_else(|| {
-        let key = super::karaoke::rhythm_of(state)?.analysis.key?;
-        let tonic = (i32::from(key.tonic()) + i32::from(state.playing.key)).rem_euclid(12);
-        Some(Key::on(tonic as u8, key.minor()))
-    })
+    let key = super::karaoke::rhythm_of(state)?.analysis.key?;
+    let tonic = (i32::from(key.tonic()) + i32::from(state.playing.key)).rem_euclid(12);
+    Some(Key::on(tonic as u8, key.minor()))
 }
 
-/// The tempo they play at: the one chosen, else the song's, else
-/// [`TEMPO`].
+/// The tempo they play at: the song's, else [`TEMPO`] (moves to the
+/// Themes tab).
 pub fn tempo(state: &State) -> f64 {
-    state.synth.tempo.unwrap_or_else(|| {
-        super::karaoke::rhythm_of(state)
-            .and_then(|r| r.analysis.summary)
-            .map(|s| s.bpm)
-            .filter(|b| *b > 0.0)
-            .unwrap_or(TEMPO)
-    })
+    super::karaoke::rhythm_of(state)
+        .and_then(|r| r.analysis.summary)
+        .map(|s| s.bpm)
+        .filter(|b| *b > 0.0)
+        .unwrap_or(TEMPO)
+}
+
+/// What the search finds in, lower case (none: no search, or nothing
+/// typed).
+fn found_by(state: &State) -> Option<String> {
+    let text = state.synth.search.as_ref()?.text();
+    (!text.is_empty()).then(|| text.to_lowercase())
+}
+
+/// The sounds listed: the library's, those whose names hold the search.
+pub fn listed(state: &State) -> Vec<&Entry> {
+    let find = found_by(state);
+    (state.shelf.entries().iter())
+        .filter(|e| (find.as_ref()).is_none_or(|f| e.name.to_lowercase().contains(f)))
+        .collect()
+}
+
+/// Whether the sound `name` is waited for.
+fn waiting_for(state: &State, name: &str) -> bool {
+    state.synth.waiting.as_deref() == Some(name)
+}
+
+/// The sound selected: the one named, else (none named, or one the library
+/// does not have and none waited for) the first listed; none while the one
+/// named is waited for.
+pub fn selected(state: &State) -> Option<&Entry> {
+    let first = || (listed(state).first().copied()).or_else(|| state.shelf.entries().first());
+    match &state.synth.sound {
+        Some(name) => match state.shelf.entry(name) {
+            Some(e) => Some(e),
+            None if waiting_for(state, name) => None,
+            None => first(),
+        },
+        None => first(),
+    }
+}
+
+/// The names of the sounds whose patches `entry` plays: a patch's itself,
+/// a layered sound's layers.
+pub fn layer_names<'a>(state: &'a State, entry: &'a Entry) -> Vec<&'a str> {
+    match entry.kind {
+        Kind::Patch => vec![entry.name.as_str()],
+        Kind::Layered => (state.shelf.layers(&entry.name).unwrap_or_default().iter())
+            .map(String::as_str)
+            .collect(),
+    }
+}
+
+/// The selected sound's patches, each by its sound's name, as the book
+/// has them (edited, saved, or built in): a patch's itself, a layered
+/// sound's each layer (one that is no patch passed over).
+pub fn patches(state: &State) -> Vec<(String, Patch)> {
+    let Some(entry) = selected(state) else {
+        return Vec::new();
+    };
+    (layer_names(state, entry).into_iter())
+        .filter_map(|n| Some((n.to_owned(), state.patches.patch(n)?)))
+        .collect()
+}
+
+/// The layer shown: its sound's name and its patch.
+pub fn layer(state: &State) -> Option<(String, Patch)> {
+    let all = patches(state);
+    let k = state.synth.atom.min(all.len().saturating_sub(1));
+    all.into_iter().nth(k)
 }
 
 /// The note on the keyboard at the computer key's place `k`, the keys
@@ -259,65 +303,49 @@ pub fn key_note(octave: i32, k: u8) -> f32 {
     LOW + 12.0 * octave as f32 + f32::from(k)
 }
 
-/// The keys chosen round: no key (the song's), then C major to B major,
-/// then C minor to B minor.
-fn key_step(key: Option<Key>, by: i32) -> Option<Key> {
-    let at = key.map_or(0, |k| 1 + i32::from(k.minor()) * 12 + i32::from(k.tonic()));
-    let k = (at + by).rem_euclid(25);
-    (k > 0).then(|| Key::on(((k - 1) % 12) as u8, k > 12))
-}
-
-/// Plays the sound selected.
-fn play(state: &State, fx: &mut Vec<Effect>) {
-    fx.push(Effect::Bench(Bench::Play {
-        what: sound(state).what,
-        key: key(state),
-        bpm: tempo(state),
-        theme: state.bench_theme(),
-    }));
-}
-
-/// The atom's patch in the tab's theme changed by `change`, if that
-/// changes it.
+/// The layer shown changed by `change`, if that changes it.
 fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
-    let name = sound_of(state, atom(state));
-    state.patches.edit(&name, change);
-}
-
-/// The sound at `k` selected, its first atom shown.
-fn select(state: &mut State, k: usize) {
-    let k = k.min(SOUNDS.len() - 1);
-    if k != state.synth.sound {
-        state.synth.sound = k;
-        state.synth.atom = 0;
+    if let Some((name, _)) = layer(state) {
+        state.patches.edit(&name, change);
     }
 }
 
-/// The first sound of the moment `by` moments on from the selected one's.
-fn moment_step(state: &mut State, by: i32) {
-    let moments: Vec<_> = bench::moments().collect();
-    let now = state.synth.sound;
-    let at = (moments.iter())
-        .position(|(_, span)| span.contains(&now))
-        .unwrap_or(0) as i32;
-    let (_, to) = &moments[(at + by).clamp(0, moments.len() as i32 - 1) as usize];
-    select(state, to.start);
+/// The sound `name` selected, its first layer shown (a sound waited for
+/// no longer, if it is another).
+fn select(state: &mut State, name: &str) {
+    if state.synth.sound.as_deref() != Some(name) {
+        state.synth.sound = Some(name.to_owned());
+        state.synth.atom = 0;
+    }
+    if !waiting_for(state, name) {
+        state.synth.waiting = None;
+    }
 }
 
-/// A note of the keyboard pressed, on the atom shown, held by `held`.
+/// The sound `by` places on from the selected one in the list (from
+/// before the first, none of it selected), within it.
+fn step(state: &mut State, by: isize) {
+    let list = listed(state);
+    let Some(last) = list.len().checked_sub(1) else {
+        return;
+    };
+    let at = selected(state).and_then(|s| list.iter().position(|e| e.name == s.name));
+    let to = match at {
+        Some(k) => (k as isize).saturating_add(by).clamp(0, last as isize) as usize,
+        None if by < 0 => 0,
+        None => (by.saturating_sub(1)).clamp(0, last as isize) as usize,
+    };
+    let name = list[to].name.clone();
+    select(state, &name);
+}
+
+/// A note of the keyboard pressed, on the sound selected, held by `held`.
 fn down(state: &mut State, note: f32, held: Held, fx: &mut Vec<Effect>) {
-    let atom = atom(state);
-    state.synth.on = Some(atom);
-    let theme = state.bench_theme();
-    fx.push(Effect::Bench(Bench::Down {
-        atom,
-        note,
-        held,
-        theme,
-    }));
+    state.synth.on = selected(state).map(|e| e.name.clone());
+    fx.push(Effect::Bench(Bench::Down { note, held }));
 }
 
-/// A note held by `held` let go of; none held any more, no atom played
+/// A note held by `held` let go of; none held any more, no sound played
 /// on.
 fn up(state: &mut State, held: Held, fx: &mut Vec<Effect>) {
     fx.push(Effect::Bench(Bench::Up { held }));
@@ -354,12 +382,9 @@ pub(crate) fn key_up(state: &mut State, k: i8, fx: &mut Vec<Effect>) {
 pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     match what {
         SynthAction::Seq(a) => sequencer::act(state, a, fx),
-        SynthAction::Pick(k) => {
-            select(state, k);
-            play(state, fx);
-        }
+        SynthAction::Pick(name) => select(state, &name),
         SynthAction::Atom(k) => {
-            let n = shown_atoms(state).len();
+            let n = patches(state).len();
             state.synth.atom = k.min(n.saturating_sub(1));
         }
         SynthAction::Engine(name) => {
@@ -383,29 +408,17 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Set { knob, value } => edit(state, |p| {
             p.set(knob, value);
         }),
-        SynthAction::Themes => {
-            let open = state.synth.themes.is_none();
-            state.synth.themes = open.then(|| state.bench_theme().place());
+        SynthAction::Search => {
+            let text =
+                (state.synth.search.take()).map_or_else(String::new, |s| s.text().to_owned());
+            state.synth.search = Some(Search::Typing(text));
         }
-        SynthAction::Theme(t) => {
-            state.synth.theme = Some(t);
-            state.synth.themes = None;
-        }
-        SynthAction::KeyStep(by) => {
-            state.synth.key = if by == 0 {
-                None
-            } else {
-                key_step(state.synth.key, by)
-            };
-        }
-        SynthAction::TempoStep(by) => {
-            state.synth.tempo = (by != 0).then(|| {
-                let now = (tempo(state) / TEMPO_STEP).round() * TEMPO_STEP;
-                (now + f64::from(by) * TEMPO_STEP).clamp(TEMPOS.0, TEMPOS.1)
-            });
-        }
-        SynthAction::Keep => keep(state, fx),
-        SynthAction::Revert => revert(state, fx),
+        SynthAction::Ask(ask) => library::ask(state, ask),
+        SynthAction::Confirm => library::confirm(state, fx),
+        SynthAction::Cancel => state.synth.prompt = None,
+        SynthAction::Save => library::save(state, fx),
+        SynthAction::Undo => library::undo(state),
+        SynthAction::Tap => fx.push(Effect::Bench(Bench::Tap { note: LOW })),
         SynthAction::Press(note) => {
             if note != state.synth.mouse {
                 if std::mem::replace(&mut state.synth.mouse, note).is_some() {
@@ -420,92 +433,93 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Whether a change to the sound library is refused this session (it is
-/// not written: [`State::sounds_read_only`]), said as `what` refused.
-fn refused(state: &mut State, what: &str) -> bool {
-    if state.sounds_read_only {
-        state.error(format!(
-            "{what}: your old instruments are not all in the sound library yet, \
-             so it is not written this session"
-        ));
-    }
-    state.sounds_read_only
+/// Whether the search is being typed (the keys type it).
+pub fn searching(state: &State) -> bool {
+    state.showing(Side::Synth) && matches!(state.synth.search, Some(Search::Typing(_)))
 }
 
-/// The atom's patch kept as it is now, written as its sound in the user's
-/// sounds.
-fn keep(state: &mut State, fx: &mut Vec<Effect>) {
-    if refused(state, "Not kept") {
-        return;
-    }
-    let name = sound_of(state, atom(state));
-    match state.patches.keep(&name) {
-        Ok(patch) => {
-            state.info(format!("{name} kept"));
-            fx.push(Effect::Library(LibraryJob::Save {
-                name,
-                sound: crate::sounds::Sound::Patch(patch),
-            }));
+/// Whether a name is being written, or a removal confirmed (the keys are
+/// the prompt's).
+pub fn writing(state: &State) -> bool {
+    state.showing(Side::Synth) && state.synth.prompt.is_some()
+}
+
+/// A character typed into the prompt's name, or the search, while it is
+/// typed; whether it was. A search typed selects the first sound it finds
+/// unless the one selected is among them.
+pub fn typed(state: &mut State, c: char) -> bool {
+    if writing(state) {
+        if let Some(p) = state.synth.prompt.as_mut() {
+            p.typed(c);
         }
-        Err(super::sound_book::PatchStatus::AsBuilt) => {
-            state.info("Nothing to keep: it is as built");
-        }
-        Err(_) => state.info("Kept already"),
+        return true;
+    }
+    if !searching(state) {
+        return false;
+    }
+    if let Some(Search::Typing(text)) = &mut state.synth.search {
+        text.push(c);
+    }
+    follow_search(state);
+    true
+}
+
+/// The selection on a sound the search finds: the one selected if it is
+/// among them, else the first.
+fn follow_search(state: &mut State) {
+    let list = listed(state);
+    let chosen = selected(state).map(|e| e.name.as_str());
+    if list.iter().any(|e| Some(e.name.as_str()) == chosen) {
+        return;
+    }
+    if let Some(first) = list.first().map(|e| e.name.clone()) {
+        select(state, &first);
     }
 }
 
-/// The atom's patch back to its sound as built, the user's file of it
-/// gone (what was kept of it forgotten).
-fn revert(state: &mut State, fx: &mut Vec<Effect>) {
-    let name = sound_of(state, atom(state));
-    // Only a set-back that removes a file is a write; dropping an edit
-    // never kept is not.
-    let removes = state.patches.kept(&name).is_some() && state.patches.beneath(&name).is_some();
-    if removes && refused(state, "Not set back") {
-        return;
-    }
-    let Some(kept) = state.patches.revert(&name) else {
-        return;
-    };
-    state.info(format!("{name} as built"));
-    if kept {
-        fx.push(Effect::Library(LibraryJob::Revert { name }));
-    }
-}
-
-/// What a key does on the tab; whether it was the tab's. With the themes'
-/// list open the keys are its: `↑` `↓` through it, `enter` compares the
-/// one selected, `esc` closes it.
+/// What a key does on the tab; whether it was the tab's. While a name is
+/// written the keys are the prompt's ([`library::key`]); while the search
+/// is typed, its own (`enter` keeps it, `esc` clears it).
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
-    if let Some(cursor) = state.synth.themes {
+    if writing(state) {
+        return library::key(state, op, fx);
+    }
+    if searching(state) {
         match op {
-            Op::Up | Op::Down => {
-                let by = if op == Op::Up { -1 } else { 1 };
-                let k = super::update::offset(cursor, by).min(THEMES.len() - 1);
-                state.synth.themes = Some(k);
+            Op::Erase => {
+                if let Some(Search::Typing(text)) = &mut state.synth.search {
+                    text.pop();
+                }
+                follow_search(state);
             }
-            Op::Open => act(state, SynthAction::Theme(THEMES[cursor]), fx),
-            Op::Back => state.synth.themes = None,
+            Op::Accept | Op::Open => {
+                if let Some(Search::Typing(text)) = state.synth.search.take() {
+                    state.synth.search = (!text.is_empty()).then_some(Search::Held(text));
+                }
+            }
+            Op::Back => state.synth.search = None,
             _ => return false,
         }
         return true;
     }
+    // The sequencer's, while it is shown (it never is on this tab now: it
+    // moves to the Themes tab).
     if sequencer::apply(state, op, fx) {
         return true;
     }
-    let n = SOUNDS.len();
-    let at = state.synth.sound;
     match op {
-        Op::Up => select(state, at.saturating_sub(1)),
-        Op::Down => select(state, (at + 1).min(n - 1)),
-        Op::PageUp => moment_step(state, -1),
-        Op::PageDown => moment_step(state, 1),
-        Op::Top => select(state, 0),
-        Op::Bottom => select(state, n - 1),
-        Op::Open => play(state, fx),
+        Op::Up => step(state, -1),
+        Op::Down => step(state, 1),
+        Op::PageUp => step(state, -PAGE),
+        Op::PageDown => step(state, PAGE),
+        Op::Top => step(state, isize::MIN),
+        Op::Bottom => step(state, isize::MAX),
+        Op::Open => act(state, SynthAction::Tap, fx),
+        Op::Filter => act(state, SynthAction::Search, fx),
+        Op::Back if state.synth.search.is_some() => state.synth.search = None,
         Op::SynthAtom(by) => {
-            let atoms = shown_atoms(state).len().max(1) as i32;
-            state.synth.atom = (state.synth.atom as i32 + i32::from(by)).rem_euclid(atoms) as usize;
+            let n = patches(state).len().max(1) as i32;
+            state.synth.atom = (state.synth.atom as i32 + i32::from(by)).rem_euclid(n) as usize;
         }
         Op::SynthNote(k) => {
             let Ok(k) = u8::try_from(k) else {
@@ -520,104 +534,41 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         Op::SynthOctave(by) => {
             state.synth.octave = (state.synth.octave + i32::from(by)).clamp(-OCTAVES, OCTAVES);
         }
-        Op::SynthTheme => {
-            let at = state.bench_theme().place();
-            act(
-                state,
-                SynthAction::Theme(THEMES[(at + 1) % THEMES.len()]),
-                fx,
-            );
-        }
-        Op::SynthKey(by) => act(state, SynthAction::KeyStep(i32::from(by)), fx),
-        Op::SynthTempo(by) => act(state, SynthAction::TempoStep(i32::from(by)), fx),
-        Op::SynthKeep => act(state, SynthAction::Keep, fx),
-        Op::SynthRevert => act(state, SynthAction::Revert, fx),
+        Op::SynthNew => library::ask(state, Ask::New),
+        Op::SynthSave => library::save(state, fx),
+        Op::SynthSaveAs => library::ask(state, Ask::SaveAs),
+        Op::SynthRename => library::ask(state, Ask::Rename),
+        Op::SynthDelete => library::ask_removal(state),
+        Op::SynthUndo => library::undo(state),
         _ => return false,
     }
     true
 }
 
 /// After any action: the notes held are let go of, and a slider, once the
-/// tab is left, and the themes' list closes; the notes, once another atom
-/// shows.
+/// tab is left, and the search typed and the prompt close; the notes, once
+/// another sound is selected; a sound waited for selected once the library
+/// lists it, or given up once every job asked with it is done.
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !state.showing(Side::Synth) {
-        state.synth.themes = None;
+        state.synth.prompt = None;
+        if let Some(Search::Typing(text)) = state.synth.search.take() {
+            state.synth.search = (!text.is_empty()).then_some(Search::Held(text));
+        }
+        // The sequencer's (moves to the Themes tab).
         state.synth.seq.keys = false;
         state.synth.seq.dragging = None;
         state.synth.seq.naming = None;
     }
+    library::settle(state);
     let t = &state.synth;
     let left = !state.showing(Side::Synth)
         && (!t.held.is_empty() || t.mouse.is_some() || t.dragging.is_some());
-    if left || t.on.is_some_and(|a| a != atom(state)) {
+    let shown = selected(state).map(|e| e.name.as_str());
+    if left || t.on.as_deref().is_some_and(|on| Some(on) != shown) {
         let_go(state, fx);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::sound_book::PatchStatus;
-    use crate::store::library::LibraryJob;
-    use crate::theme::{CLASSIC, SPRING};
-
-    /// The tab on the sound that plays `atom`, that atom shown, in
-    /// `theme`.
-    fn on(state: &mut State, theme: &'static Theme, atom: Atom) {
-        let k = (SOUNDS.iter())
-            .position(|s| s.atoms.contains(&atom))
-            .unwrap();
-        state.synth.sound = k;
-        state.synth.atom = SOUNDS[k].atoms.iter().position(|a| *a == atom).unwrap();
-        state.synth.theme = Some(theme);
-        assert_eq!(super::atom(state), atom);
-    }
-
-    /// Keep and the delete key's As built act on the sound the atom is
-    /// played on, by its name: a shared one (Plain's nib, Classic's and
-    /// Spring's) changes for both, and is set back for both. While the
-    /// library is not written, both are refused up front.
-    #[test]
-    fn keep_and_delete_act_on_the_shared_sound_by_name() {
-        let mut state = State::new("/music".into(), crate::config::Config::default());
-        let mut fx = Vec::new();
-        on(&mut state, &CLASSIC, Atom::Nib);
-        assert_eq!(sound_of(&state, Atom::Nib), "Nib");
-        let built = patch(&state, Atom::Nib);
-        edit(&mut state, |p| p.level -= 3.0);
-        act(&mut state, SynthAction::Keep, &mut fx);
-        let kept = state.patches.patch("Nib").unwrap();
-        assert!(fx.contains(&Effect::Library(LibraryJob::Save {
-            name: "Nib".into(),
-            sound: crate::sounds::Sound::Patch(kept),
-        })));
-        on(&mut state, &SPRING, Atom::Nib);
-        assert_eq!(patch(&state, Atom::Nib), kept);
-        edit(&mut state, |p| p.level -= 3.0);
-        fx.clear();
-        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
-        assert!(fx.contains(&Effect::Library(LibraryJob::Revert { name: "Nib".into() })));
-        assert_eq!(state.patches.status("Nib"), PatchStatus::AsBuilt);
-        on(&mut state, &CLASSIC, Atom::Nib);
-        assert_eq!(patch(&state, Atom::Nib), built);
-        // Not written this session: a keep is refused, and a set-back that
-        // would remove a file; dropping an edit never kept is not.
-        state.sounds_read_only = true;
-        edit(&mut state, |p| p.level -= 3.0);
-        fx.clear();
-        act(&mut state, SynthAction::Keep, &mut fx);
-        assert_eq!(state.patches.status("Nib"), PatchStatus::Edited);
-        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
-        assert_eq!(state.patches.status("Nib"), PatchStatus::AsBuilt);
-        assert!(!fx.iter().any(|e| matches!(e, Effect::Library(_))));
-        state.sounds_read_only = false;
-        edit(&mut state, |p| p.level -= 3.0);
-        act(&mut state, SynthAction::Keep, &mut fx);
-        state.sounds_read_only = true;
-        fx.clear();
-        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
-        assert_eq!(state.patches.status("Nib"), PatchStatus::Kept);
-        assert!(fx.is_empty());
-    }
-}
+mod tests;

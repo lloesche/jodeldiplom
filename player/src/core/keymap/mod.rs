@@ -178,8 +178,7 @@ pub enum Context {
     NowPlaying,
     /// The settings screen.
     Settings,
-    /// A list to choose one from: the settings' device list and theme list,
-    /// the Synth tab's theme list.
+    /// A list to choose one from: the settings' device list and theme list.
     ChoiceList,
     /// The folder list the data folder is chosen in.
     FolderList,
@@ -206,6 +205,11 @@ pub enum Context {
     LyricsText,
     /// The Synth tab.
     Synth,
+    /// Typing a search of the Synth tab's sounds (after `/`).
+    SynthSearch,
+    /// Writing a sound's name on the Synth tab, or confirming a removal
+    /// (the prompt takes the keys).
+    SynthName,
     /// The Synth tab's sequencer, while it has the keys (before
     /// [`Context::Synth`]).
     Sequencer,
@@ -242,6 +246,8 @@ impl Context {
             Context::LyricsEditor => "Lyrics editor (e on the Karaoke tab)",
             Context::LyricsText => "Lyrics editor, writing (after enter)",
             Context::Synth => "Synth tab",
+            Context::SynthSearch => "Synth tab, searching the sounds (after /)",
+            Context::SynthName => "Synth tab, naming a sound (or confirming a removal)",
             Context::SeqName => "Synth tab, writing a track's name",
             Context::Sequencer => {
                 "Synth tab, the sequencer (after enter on the moments, or a click on it)"
@@ -269,6 +275,8 @@ impl Context {
                 | Context::HelpSearch
                 | Context::ShaderSearch
                 | Context::SeqName
+                | Context::SynthSearch
+                | Context::SynthName
         )
     }
 }
@@ -342,7 +350,10 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Karaoke if state.karaoke.sync.is_some() => anywhere(&[Context::Sync]),
             Side::Karaoke => anywhere(&[Context::Karaoke]),
             Side::Mixer => anywhere(&[Context::Desk]),
-            Side::Synth if state.synth.themes.is_some() => anywhere(&[Context::ChoiceList]),
+            Side::Synth if crate::core::synth_tab::writing(state) => vec![Context::SynthName],
+            Side::Synth if crate::core::synth_tab::searching(state) => {
+                vec![Context::SynthSearch]
+            }
             Side::Synth if crate::core::sequencer::naming(state) => vec![Context::SeqName],
             Side::Synth if crate::core::sequencer::has_keys(state) => {
                 anywhere(&[Context::Sequencer, Context::Synth])

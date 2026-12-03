@@ -32,10 +32,12 @@
 //! The synth plays every theme's patches ([`conductor::bank`]): the
 //! theme in force (the settings') is the patches the game's conductor
 //! plays, so another one is in force from the next frame, mid-song too,
-//! and what sounds rings on. The Synth tab's sounds and keys are played at
-//! once on the desk's frames by a player of the bench's own on the same
-//! synth ([`Sfx::bench`], [`bench::Bench`]), in the theme the tab
-//! compares: the game's conductor is not touched. The patches as the
+//! and what sounds rings on. The Synth tab's keys are played at once on
+//! the desk's frames by a player of the bench's own on the same synth
+//! ([`Sfx::bench`], [`bench::Bench`]), on slots of the bank of the tab's
+//! own ([`conductor::audition`]) told the tab's sound's patches as it plays
+//! them and as they are edited: the game's conductor and patches are not
+//! touched. The patches as the
 //! state's book has them (edited, kept, or built in:
 //! [`crate::core::sound_book`], each theme's atom on the sound its theme
 //! maps it to: [`crate::themes::roles::RoleBank`]) are what the synth is
@@ -132,6 +134,8 @@ pub struct Sfx {
     /// its tempo.
     told_patches: Vec<Patch>,
     revision: Option<u64>,
+    /// The Synth tab's slots' patches as the synth has them.
+    told_audition: Vec<Patch>,
     tempo: conductor::Tempo,
     /// Whether it planned on a song's frames since it was last called off,
     /// and what it was told of the song.
@@ -209,6 +213,8 @@ impl Sfx {
             .map(|(t, a)| roles.patch(book, t, a))
             .collect();
         self.revision = Some(book.revision());
+        let first = roles.patch(book, crate::theme::THEMES[0], Atom::ALL[0]);
+        self.told_audition = vec![first; conductor::AUDITION];
         desk.effects.live(Conductor::synth(rate, bank));
         self.conductor = Some(Conductor::planner(rate, state.theme()));
         self.bench = Some(bench::Bench::new(rate));
@@ -240,34 +246,61 @@ impl Sfx {
         let mut out = desk.effects.commands(None);
         let patch = |t: &Theme, a| state.roles.patch(book, t, a);
         let all = tell_patches(&mut self.told_patches, patch, |id, p| out.patch(id, p));
+        // The Synth tab's sound as edited, heard as it is edited while a
+        // key holds it.
+        if state.showing(crate::core::Side::Synth) {
+            self.audition(state, &mut |id, p| out.patch(id, p));
+        }
         self.revision = all.then_some(book.revision());
     }
 
+    /// The Synth tab's sound's patches as the book has them (a layered
+    /// sound's each layer) told its slots in the synth ([`conductor::audition`])
+    /// where they are not what it has: the slots its note is struck on.
+    fn audition(
+        &mut self,
+        state: &State,
+        tell: &mut dyn FnMut(jodel_synth::PatchId, Patch) -> bool,
+    ) -> Vec<jodel_synth::PatchId> {
+        let patches = crate::core::synth_tab::patches(state);
+        let mut ids = Vec::new();
+        for (k, (_, patch)) in patches.into_iter().take(conductor::AUDITION).enumerate() {
+            let id = conductor::audition(k);
+            if self.told_audition.get(k) != Some(&patch) && tell(id, patch) {
+                if let Some(has) = self.told_audition.get_mut(k) {
+                    *has = patch;
+                }
+            }
+            ids.push(id);
+        }
+        ids
+    }
+
     /// What the Synth tab asks played now, on the desk's frames, by the
-    /// bench's player: a sound in its key on a steady beat at its tempo
-    /// (the synth told it), or a key of its keyboard pressed or let go of;
-    /// the patches as the book has them first.
+    /// bench's player: a key of its keyboard pressed (the sound's patches
+    /// told the synth first) or let go of, a note tapped; the sequencer's
+    /// moment in its key on a steady beat at its tempo (the synth told
+    /// it); the patches as the book has them first.
     pub fn bench(&mut self, state: &State, desk: Desk<'_>, ask: crate::core::synth_tab::Bench) {
         use crate::core::synth_tab::Bench;
         self.conductor_at(&desk, state);
         self.in_theme(state);
         self.patches(state, &desk);
         let at = desk.timebase.frame;
+        if self.bench.is_none() {
+            return;
+        }
+        let mut out = desk.effects.commands(None);
+        let ids = match ask {
+            Bench::Down { .. } | Bench::Tap { .. } => {
+                self.audition(state, &mut |id, p| out.patch(id, p))
+            }
+            _ => Vec::new(),
+        };
         let Some(b) = self.bench.as_mut() else {
             return;
         };
-        let mut out = desk.effects.commands(None);
         match ask {
-            Bench::Play {
-                what,
-                key,
-                bpm,
-                theme,
-            } => {
-                self.tempo.tell(&mut out, bpm);
-                let book = state.moments.book(theme);
-                b.play_in(&mut out, (at, what), (theme, key.as_ref(), bpm), book);
-            }
             Bench::Moment {
                 moment,
                 tier,
@@ -285,12 +318,8 @@ impl Sfx {
                     );
                 }
             }
-            Bench::Down {
-                atom,
-                note,
-                held,
-                theme,
-            } => b.down(&mut out, (at, theme), (atom, note), held),
+            Bench::Down { note, held } => b.down(&mut out, at, (&ids, note), held),
+            Bench::Tap { note } => b.tap(&mut out, at, (&ids, note)),
             Bench::Up { held } => b.up(&mut out, at, held),
         }
     }

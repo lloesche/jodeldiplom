@@ -724,13 +724,12 @@ fn a_rows_hover_shows_and_keeps_its_panels_edge() {
     let look = listed[other].1.title().to_owned();
     let mut synth = common::playing_state(160, 42);
     synth.side = Side::Synth;
-    let sound = jodeldiplom::view::synth::Synth::of(&synth).moments[0]
-        .1
-        .iter()
+    let sound = (jodeldiplom::view::synth::SynthView::of(&synth).rows.iter())
         .find(|s| !s.selected)
         .expect("a sound not selected")
-        .name;
-    for (state, name) in [(shader, look.as_str()), (synth, sound)] {
+        .name
+        .clone();
+    for (state, name) in [(shader, look.as_str()), (synth, sound.as_str())] {
         let gui = window(state);
         let words = bounds_of(&gui, name);
         let y = words.center_y();

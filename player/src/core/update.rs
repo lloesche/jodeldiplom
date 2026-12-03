@@ -47,6 +47,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Type(c) => {
             if !help::typed(state, c.encode_utf8(&mut [0; 4]))
                 && !super::shader_tab::typed(state, c)
+                && !super::synth_tab::typed(state, c)
                 && !super::sequencer::typed(state, c)
             {
                 browse::typed(state, c);
@@ -202,6 +203,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::LibraryChanged(fresh) => {
             let fresh = *fresh;
             state.patches = state.patches.carried_onto(fresh.sounds);
+            state.shelf = fresh.shelf;
             state.moments = state.moments.relinked(&fresh.roles);
             state.roles = fresh.roles;
         }

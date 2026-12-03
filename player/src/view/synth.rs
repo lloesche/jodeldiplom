@@ -1,90 +1,109 @@
 //! The Synth tab as the window shows it ([`crate::gui::synth`]): the
-//! header (the key and the tempo the sounds play in, each chosen or the
-//! song's, and the theme compared, a value opening the themes' list), the
-//! sounds by moment (the selected
-//! one marked, one with an edited patch marked too), the selected sound's
-//! atoms (the one shown lit), the shown atom's patch (where it stands, its
-//! engine, its envelope, its parameters that apply, each off the built-in
-//! one or not) and the keyboard (the keys held lit, the computer's keys
-//! written on theirs). Its outline ([`Synth`]'s `Display`) is what the
-//! shots write.
+//! sound library's list (the sounds the search finds, the one selected
+//! marked, the user's own and an edited built-in one marked, one with
+//! edits not saved marked too), the sound selected (its name, where it
+//! comes from, its layers with the one shown lit), what its header can do,
+//! the prompt while a name is written or a removal confirmed (why the name
+//! cannot be one said), the shown layer's patch (its engine, its envelope,
+//! its parameters that apply, each off the patch beneath or not) and the
+//! keyboard (the keys held lit, the computer's keys written on theirs).
+//! Its outline ([`SynthView`]'s `Display`) is what the shots write.
 
 use std::fmt;
+use std::ops::Deref;
 
 use jodel_synth::params::Knob;
 use jodel_synth::patch::{Adsr, ENVELOPE};
+use jodel_synth::Patch;
 
 use crate::core::keymap::{self, Context, KeyCode, Op};
 use crate::core::sound_book::PatchStatus;
-use crate::core::synth_tab::{self, KEYS, LOW};
+use crate::core::synth_tab::{self, Ask, Can, Search, KEYS, LOW};
 use crate::core::State;
-use crate::sfx::bench::{self, Moment, Sound, SOUNDS};
 use crate::sfx::conductor::Atom;
+use crate::sounds::{Kind, Origin};
 use crate::theme::Theme;
-use crate::view::choices::{self, List};
 
 /// The tab.
-pub struct Synth {
-    /// The key the sounds play in (`"no key"`).
-    pub key: String,
-    /// Whether it is chosen (not the song's).
-    pub key_chosen: bool,
-    /// Their tempo, beats a minute.
-    pub tempo: f64,
-    /// Whether it is chosen.
-    pub tempo_chosen: bool,
-    /// The theme compared.
-    pub theme: &'static Theme,
-    /// The themes' list, while open: each theme, the one compared marked,
-    /// the one the keys are on selected.
-    pub themes: Option<List>,
-    /// The sounds, by moment.
-    pub moments: Vec<(Moment, Vec<SoundRow>)>,
-    /// The sound selected.
-    pub sound: &'static Sound,
-    /// Its place.
-    pub selected: usize,
-    /// Its atoms.
-    pub atoms: Vec<AtomChip>,
-    /// The shown atom's patch.
-    pub patch: PatchView,
+pub struct SynthView {
+    /// The sounds listed.
+    pub rows: Vec<SoundRow>,
+    /// How many sounds the library has.
+    pub total: usize,
+    /// The search: what is typed, and whether it is still typed.
+    pub search: Option<(String, bool)>,
+    /// The sound selected (none while the one named is being written).
+    pub sound: Option<SoundHead>,
+    /// The name of the sound being written, while it is.
+    pub waiting: Option<String>,
+    /// Its layers, a layered sound's (none for a patch).
+    pub layers: Vec<LayerChip>,
+    /// The shown layer's patch.
+    pub patch: Option<PatchView>,
+    /// What the header can do.
+    pub can: Can,
+    /// The prompt, while a name is written or a removal confirmed.
+    pub prompt: Option<PromptView>,
     /// The keyboard.
     pub keyboard: Keyboard,
-    /// The sequencer, while the moments are listed.
-    pub seq: Option<super::sequencer::SeqView>,
 }
 
 /// A sound in the list.
 pub struct SoundRow {
-    /// Its place among the sounds.
-    pub k: usize,
     /// Its name.
-    pub name: &'static str,
+    pub name: String,
+    /// Its kind.
+    pub kind: Kind,
+    /// Where it comes from.
+    pub origin: Origin,
     /// Whether it is the one selected.
     pub selected: bool,
-    /// Whether a patch of it is off the built-in one in the theme
-    /// compared.
-    pub edited: bool,
+    /// Whether it has edits not saved yet.
+    pub unsaved: bool,
 }
 
-/// An atom of the selected sound.
-pub struct AtomChip {
-    /// The atom.
-    pub atom: Atom,
+/// The sound selected, as the header says it.
+pub struct SoundHead {
+    /// Its name.
+    pub name: String,
+    /// Its kind.
+    pub kind: Kind,
+    /// Where it comes from.
+    pub origin: Origin,
+    /// Whether it has edits not saved yet.
+    pub unsaved: bool,
+}
+
+/// A layer of the selected sound.
+pub struct LayerChip {
+    /// Its sound's name.
+    pub name: String,
     /// Its place among the sound's.
     pub place: usize,
     /// Whether it is the one shown.
     pub shown: bool,
-    /// Whether its patch is off the built-in one.
-    pub edited: bool,
+    /// Whether it has edits not saved yet.
+    pub unsaved: bool,
 }
 
-/// A parameter shown: what it is now, and whether that is off the
-/// built-in patch's.
+/// The prompt.
+pub struct PromptView {
+    /// What it asks.
+    pub ask: Ask,
+    /// The sound it acts on.
+    pub sound: String,
+    /// The name as written so far.
+    pub text: String,
+    /// Why it cannot be done as written (none: it can).
+    pub problem: Option<String>,
+}
+
+/// A parameter shown: what it is now, and whether that is off the patch
+/// beneath's.
 pub struct KnobRow {
     /// It.
     pub knob: Knob,
-    /// Off the built-in one (in the accent).
+    /// Off the patch beneath (in the accent).
     pub off: bool,
 }
 
@@ -95,10 +114,10 @@ impl KnobRow {
     }
 }
 
-/// The shown atom's patch.
+/// The shown layer's patch.
 pub struct PatchView {
-    /// Whose.
-    pub atom: Atom,
+    /// Whose: its sound's name.
+    pub name: String,
     /// Where it stands.
     pub status: PatchStatus,
     /// Its engine.
@@ -135,7 +154,7 @@ impl PatchView {
 }
 
 /// The keyboard: the keys lit (held), the labels on keys (the computer's
-/// keys', the Cs), the computer keys' octave and the atom it plays, and
+/// keys', the Cs), the computer keys' octave and the sound it plays, and
 /// the notes held.
 pub struct Keyboard {
     /// The keys lit, from the lowest C.
@@ -144,69 +163,87 @@ pub struct Keyboard {
     pub labels: Vec<(u8, String)>,
     /// The computer keys' octave shift.
     pub octave: i32,
-    /// The atom it plays.
-    pub atom: Atom,
+    /// The sound it plays.
+    pub plays: Option<String>,
     /// The notes held.
     pub held: Vec<f32>,
 }
 
-impl Synth {
+/// Whether the sound `name`'s patch has edits not saved yet.
+fn unsaved(state: &State, name: &str) -> bool {
+    matches!(
+        state.patches.status(name),
+        PatchStatus::Edited | PatchStatus::KeptEdited
+    )
+}
+
+impl SynthView {
     /// The tab as `state` has it.
-    pub fn of(state: &State) -> Synth {
+    pub fn of(state: &State) -> SynthView {
         let tab = &state.synth;
-        let theme = state.bench_theme();
-        let book = &state.patches;
-        let edited = |a: Atom| book.status(state.roles.sound(theme, a)) != PatchStatus::AsBuilt;
-        let moments = (bench::moments())
-            .map(|(moment, span)| {
-                let rows = (span.map(|k| SoundRow {
-                    k,
-                    name: &SOUNDS[k].name,
-                    selected: k == tab.sound,
-                    edited: SOUNDS[k].atoms.iter().any(|&a| edited(a)),
-                }))
-                .collect();
-                (moment, rows)
+        let selected = synth_tab::selected(state);
+        let chosen = selected.map(|e| e.name.as_str());
+        let any_unsaved = |e: &crate::sounds::Entry| {
+            (synth_tab::layer_names(state, e).iter()).any(|n| unsaved(state, n))
+        };
+        let rows = (synth_tab::listed(state).into_iter())
+            .map(|e| SoundRow {
+                name: e.name.clone(),
+                kind: e.kind,
+                origin: e.origin,
+                selected: Some(e.name.as_str()) == chosen,
+                unsaved: any_unsaved(e),
             })
             .collect();
-        let sound = synth_tab::sound(state);
-        let shown = synth_tab::atom(state);
-        let atoms = (sound.atoms.iter().enumerate())
-            .map(|(place, &atom)| AtomChip {
-                atom,
-                place,
-                shown: atom == shown,
-                edited: edited(atom),
-            })
-            .collect();
-        Synth {
-            key: synth_tab::key(state).map_or_else(|| "no key".to_owned(), |k| k.name()),
-            key_chosen: tab.key.is_some(),
-            tempo: synth_tab::tempo(state),
-            tempo_chosen: tab.tempo.is_some(),
-            theme,
-            themes: tab.themes.map(|cursor| choices::themes(theme, cursor)),
-            moments,
-            sound,
-            selected: tab.sound,
-            atoms,
-            patch: patch(state, theme, shown),
-            keyboard: keyboard(state, shown),
-            seq: super::sequencer::SeqView::of(state),
+        let shown = synth_tab::layer(state);
+        let layers = match selected {
+            Some(e) if e.kind == Kind::Layered => (synth_tab::patches(state).iter().enumerate())
+                .map(|(place, (name, _))| LayerChip {
+                    name: name.clone(),
+                    place,
+                    shown: shown.as_ref().is_some_and(|(s, _)| s == name),
+                    unsaved: unsaved(state, name),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let prompt = tab.prompt.as_ref().map(|p| PromptView {
+            ask: p.ask,
+            sound: p.sound.clone(),
+            text: p.text.clone(),
+            problem: synth_tab::problem(state, p),
+        });
+        SynthView {
+            rows,
+            total: state.shelf.entries().len(),
+            search: (tab.search.as_ref())
+                .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
+            sound: selected.map(|e| SoundHead {
+                name: e.name.clone(),
+                kind: e.kind,
+                origin: e.origin,
+                unsaved: any_unsaved(e),
+            }),
+            waiting: tab.waiting.clone().filter(|_| selected.is_none()),
+            layers,
+            patch: shown.map(|(name, p)| patch(state, &name, p)),
+            can: synth_tab::can(state),
+            prompt,
+            keyboard: keyboard(state),
         }
     }
 }
 
-/// `atom`'s patch in `theme` as the tab shows it.
-fn patch(state: &State, theme: &Theme, atom: Atom) -> PatchView {
-    let name = state.roles.sound(theme, atom);
-    let p = state.roles.patch(&state.patches, theme, atom);
-    let built = state.patches.beneath(name).unwrap_or(p);
-    let same_engine = built.engine.engine() == p.engine.engine();
+/// The sound `name`'s patch `p` as the tab shows it: each parameter off
+/// the patch beneath (as built; the user's own: as saved) or not.
+fn patch(state: &State, name: &str, p: Patch) -> PatchView {
+    let book = &state.patches;
+    let beneath = (book.beneath(name)).or(book.kept(name)).unwrap_or(p);
+    let same_engine = beneath.engine.engine() == p.engine.engine();
     let knobs = (p.knobs().filter(|n| n.applies))
         .map(|knob| {
             let was = (same_engine || !knob.of_engine)
-                .then(|| built.knob(knob.k))
+                .then(|| beneath.knob(knob.k))
                 .flatten()
                 .map(|n| n.value);
             KnobRow {
@@ -216,8 +253,8 @@ fn patch(state: &State, theme: &Theme, atom: Atom) -> PatchView {
         })
         .collect();
     PatchView {
-        atom,
-        status: state.patches.status(name),
+        name: name.to_owned(),
+        status: book.status(name),
         engine: p.engine.engine(),
         adsr: p.adsr,
         knobs,
@@ -227,7 +264,7 @@ fn patch(state: &State, theme: &Theme, atom: Atom) -> PatchView {
 
 /// The keyboard: lit where held, the computer's keys written on theirs,
 /// the Cs on theirs where no computer key is.
-fn keyboard(state: &State, atom: Atom) -> Keyboard {
+fn keyboard(state: &State) -> Keyboard {
     let tab = &state.synth;
     let on_screen = |note: f32| {
         let k = (note - LOW).round();
@@ -252,7 +289,7 @@ fn keyboard(state: &State, atom: Atom) -> Keyboard {
         lit,
         labels,
         octave: tab.octave,
-        atom,
+        plays: synth_tab::selected(state).map(|e| e.name.clone()),
         held,
     }
 }
@@ -269,43 +306,117 @@ fn computer_keys() -> impl Iterator<Item = (u8, char)> {
     })
 }
 
-/// The outline: the key, the tempo and the theme; the sounds by moment,
-/// the selected one marked; the patch shown, each parameter that applies
-/// with its value; the keys held.
-impl fmt::Display for Synth {
+/// Where a sound comes from, as the list and the header mark it (none: a
+/// built-in one as built).
+pub fn origin_said(origin: Origin) -> Option<&'static str> {
+    match origin {
+        Origin::BuiltIn => None,
+        Origin::Edited => Some("edited"),
+        Origin::Own => Some("yours"),
+    }
+}
+
+/// The outline: the search, the sounds listed (the selected one marked,
+/// each one's marks); the sound selected, its layers, what the header can
+/// do, the prompt; the patch shown, each parameter that applies with its
+/// value; the keys held.
+impl fmt::Display for SynthView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(
-            f,
-            "synth: {}, {:.0} bpm, {}",
-            self.key, self.tempo, self.theme.name
-        )?;
-        if let Some(list) = &self.themes {
-            list.outline(f, "")?;
+        let shown = self.rows.len();
+        writeln!(f, "synth: {shown} of {} sounds", self.total)?;
+        if let Some((text, typing)) = &self.search {
+            let caret = if *typing { "▏" } else { "" };
+            writeln!(f, "search: {text}{caret}")?;
         }
-        if let Some(seq) = &self.seq {
-            seq.fmt(f)?;
-        }
-        for (moment, rows) in self.moments.iter().filter(|_| self.seq.is_none()) {
-            writeln!(f, "[{}]", moment.name())?;
-            for r in rows {
-                let mark = if r.selected { ">" } else { " " };
-                writeln!(f, "{mark} {}", r.name)?;
+        for r in &self.rows {
+            let mark = if r.selected { ">" } else { " " };
+            let mut said: Vec<&str> = Vec::new();
+            if r.kind == Kind::Layered {
+                said.push("layered");
             }
+            said.extend(origin_said(r.origin));
+            if r.unsaved {
+                said.push("unsaved");
+            }
+            let said = if said.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", said.join(", "))
+            };
+            writeln!(f, "{mark} {}{said}", r.name)?;
         }
-        let p = &self.patch;
-        writeln!(
-            f,
-            "patch {} ({}) on {}",
-            p.atom.name(),
-            p.status.name(),
-            p.engine
-        )?;
-        for r in &p.knobs {
-            writeln!(f, "  {} = {}", r.knob.spec.key(), r.text())?;
+        match (&self.sound, &self.waiting) {
+            (Some(s), _) => {
+                let origin = origin_said(s.origin).unwrap_or("built in");
+                let unsaved = if s.unsaved { ", unsaved edits" } else { "" };
+                writeln!(f, "sound {} ({origin}{unsaved})", s.name)?;
+            }
+            (None, Some(name)) => writeln!(f, "sound {name} (being written)")?,
+            (None, None) => writeln!(f, "no sound")?,
+        }
+        let c = &self.can;
+        let can: Vec<&str> = [
+            (c.save, "save"),
+            (c.save_as, "save as"),
+            (c.as_built, "as built"),
+            (c.undo, "undo edits"),
+            (c.own, "rename, delete"),
+        ]
+        .into_iter()
+        .filter_map(|(on, said)| on.then_some(said))
+        .collect();
+        writeln!(f, "can: new, {}", can.join(", "))?;
+        if let Some(p) = &self.prompt {
+            let problem = p.problem.as_deref().unwrap_or("ok");
+            writeln!(
+                f,
+                "prompt {} {}: {:?} ({problem})",
+                p.ask.title(),
+                p.sound,
+                p.text
+            )?;
+        }
+        for l in &self.layers {
+            let mark = if l.shown { ">" } else { " " };
+            let unsaved = if l.unsaved { " (unsaved)" } else { "" };
+            writeln!(f, "layer{mark} {}{unsaved}", l.name)?;
+        }
+        if let Some(p) = &self.patch {
+            writeln!(f, "patch {} ({}) on {}", p.name, p.status.name(), p.engine)?;
+            for r in &p.knobs {
+                writeln!(f, "  {} = {}", r.knob.spec.key(), r.text())?;
+            }
         }
         let held: Vec<String> = (self.keyboard.held.iter())
             .map(|n| format!("{n:.0}"))
             .collect();
         writeln!(f, "keys held: {}", held.join(" "))
+    }
+}
+
+/// What the sequencer's screen reads of the tab ([`crate::gui::synth::seq`]):
+/// the theme its moments are in and its track's instrument's patch (moves
+/// to the Themes tab).
+pub struct Synth {
+    /// The theme.
+    pub theme: &'static Theme,
+    /// The instrument's patch.
+    pub patch: SeqPatch,
+}
+
+/// The sequencer's track's instrument's patch: the atom it plays and the
+/// patch as the editor shows it (moves to the Themes tab).
+pub struct SeqPatch {
+    /// The atom.
+    pub atom: Atom,
+    /// The patch.
+    pub view: PatchView,
+}
+
+impl Deref for SeqPatch {
+    type Target = PatchView;
+
+    fn deref(&self) -> &PatchView {
+        &self.view
     }
 }

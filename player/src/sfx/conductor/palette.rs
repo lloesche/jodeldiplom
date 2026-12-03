@@ -130,12 +130,27 @@ pub fn every() -> impl Iterator<Item = (&'static Theme, Atom)> {
     (THEMES.into_iter()).flat_map(|theme| Atom::ALL.map(|atom| (theme, atom)))
 }
 
+/// The patches the Synth tab plays its sound on ([`audition`]): a patch's
+/// on the first, a layered sound's each layer on one of its own (layers
+/// past these are not played).
+pub const AUDITION: usize = 8;
+
+/// The Synth tab's `k`th patch in the bank, after every theme's atoms.
+pub fn audition(k: usize) -> PatchId {
+    PatchId::nth(THEMES.len() * Atom::ALL.len() + k.min(AUDITION - 1))
+}
+
 /// The bank of every theme's atoms, each as `patch` has it (the theme's
-/// own: [`Theme::patch`]; or as edited), in [`id`]'s order.
+/// own: [`Theme::patch`]; or as edited), in [`id`]'s order; then the Synth
+/// tab's patches ([`audition`]), each the first theme's first atom's until
+/// the tab tells it its sound.
 pub fn bank(patch: impl Fn(&'static Theme, Atom) -> Patch) -> Bank {
     let mut bank = Bank::new();
     for (theme, atom) in every() {
         bank.add(patch(theme, atom));
+    }
+    for _ in 0..AUDITION {
+        bank.add(patch(THEMES[0], Atom::ALL[0]));
     }
     bank
 }

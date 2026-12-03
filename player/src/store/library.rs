@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::core::sound_book::SoundBook;
 use crate::core::Action;
-use crate::sounds::{Library, Sound, SoundError, Sounds};
+use crate::sounds::{Library, Shelf, Sound, SoundError, Sounds};
 use crate::store::dirs::Data;
 use crate::store::writer::Writer;
 use crate::themes::roles::RoleBank;
@@ -112,6 +112,8 @@ impl LibraryJob {
 pub struct Reloaded {
     /// The sounds' book as on disk.
     pub sounds: SoundBook,
+    /// The library as the Synth tab lists it.
+    pub shelf: Shelf,
     /// Each theme's atom's sound, and its layered roles.
     pub roles: RoleBank,
 }
@@ -122,6 +124,7 @@ impl Reloaded {
         let themes = Themes::over(themes);
         Reloaded {
             sounds: SoundBook::load(sounds),
+            shelf: Shelf::of(sounds),
             roles: crate::themes::roles::load(&themes, sounds),
         }
     }

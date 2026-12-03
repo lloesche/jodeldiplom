@@ -986,7 +986,10 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
 #[test]
 fn every_theme_s_patches_are_in_the_synth_s_bank() {
     let bank = bank(|t, a| t.patch(a));
-    assert_eq!(bank.len(), crate::theme::THEMES.len() * Atom::ALL.len());
+    assert_eq!(
+        bank.len(),
+        crate::theme::THEMES.len() * Atom::ALL.len() + super::AUDITION
+    );
     let (_, synth) = Conductor::new(RATE, &crate::theme::CLASSIC);
     for (k, (theme, atom)) in every().enumerate() {
         let id = id(theme.place(), atom);

@@ -412,25 +412,24 @@ fn the_game_is_heard_where_it_lands() {
     assert!(view.commands > 50, "{view:?}");
 }
 
-/// The Synth tab's sounds in the theme it compares, through the effects
-/// as the window plays them on the desk (a frame drawn, then the click):
-/// a word and a phrase's chime (atoms a theme overrides) heard first in
-/// Classic, then, the tab switched to Halloween, again: each time as a synth
-/// of the theme's own makes it, not as the other's, on a memory device on
+/// The Synth tab's keyboard plays the sound selected, as the library has
+/// it, through the effects as the window plays them on the desk (a frame
+/// drawn, then the tap): a word's pop and a phrase's chime, then each
+/// one's Halloween variant, each heard as a synth with that sound's patch
+/// on the tab's slot makes it, not as the other's, on a memory device on
 /// the test's time ([`Ticks`]).
 #[test]
-fn the_synth_tab_plays_the_theme_it_compares() {
-    use jodeldiplom::core::synth_tab::Bench;
-    use jodeldiplom::sfx::bench::{self, What, SOUNDS};
-    use jodeldiplom::sfx::conductor::Atom;
-    use jodeldiplom::theme::{Theme, CLASSIC, HALLOWEEN};
+fn the_synth_tab_plays_the_sound_selected() {
+    use jodeldiplom::core::synth_tab::{Bench, SynthAction, LOW};
+    use jodeldiplom::sfx::bench;
+    use jodeldiplom::sfx::conductor::audition;
+    use jodeldiplom::theme::CLASSIC;
     let (_, idle) = Conductor::new(RATE, &CLASSIC);
     let (mixer, fader, _lead, effects, captures) = live_desk(idle, SimClock::Manual);
     let ticks = Ticks {
         mixer: &mixer,
         time: device_time(&captures),
     };
-    let key = jodel_rhythm::key::Key::on(9, true);
     let mut state = common::playing_state(120, 36);
     state.side = Side::Synth;
     state.screen = Screen::Main;
@@ -440,68 +439,44 @@ fn the_synth_tab_plays_the_theme_it_compares() {
         heads: [&fader, &fader],
         timebase: mixer.timebase(),
     };
-    // A word (its pop and its body) and a phrase's chime: each of atoms
-    // Halloween overrides alone. (A sound that mixes them with others, the
-    // payout's coins under its brass, tells the two apart less by its
-    // samples: the synth's shared hall and chorus go on from the sounds
-    // before, so no synth made anew sounds quite the same; the
-    // conductor's test holds that every atom plays its theme's patch.)
-    let overridden = |a: &Atom| jodeldiplom::themes::roles::built_in_own(&HALLOWEEN, *a);
-    let sounds: Vec<What> = ["A word", "Good"]
-        .map(|name| {
-            let s = (SOUNDS.iter()).find(|s| s.name == name && s.atoms.iter().all(overridden));
-            s.expect(name).what
-        })
-        .into();
+    // Each sound with the one it is told apart from.
+    let pairs = [
+        ("Pop", "Halloween Pop"),
+        ("Halloween Pop", "Pop"),
+        ("Chime", "Halloween Chime"),
+        ("Halloween Chime", "Chime"),
+    ];
     // Each once the last has rung out and the synth rests.
     const GAP: usize = 3 * RATE as usize;
-    let mut played: Vec<(&'static Theme, What, usize)> = Vec::new();
-    for theme in [&CLASSIC, &HALLOWEEN] {
-        state.synth.theme = Some(theme);
-        for &what in &sounds {
-            sfx.frame(&state, desk());
+    let mut played: Vec<(&str, &str, usize)> = Vec::new();
+    for (name, other) in pairs {
+        jodeldiplom::core::update(&mut state, Action::Synth(SynthAction::Pick(name.into())));
+        sfx.frame(&state, desk());
+        ticks.tick();
+        let at = mixer.timebase().frame as usize;
+        sfx.bench(&state, desk(), Bench::Tap { note: LOW });
+        for _ in 0..GAP / 480 {
             ticks.tick();
-            let at = mixer.timebase().frame as usize;
-            let ask = Bench::Play {
-                what,
-                key: Some(key),
-                bpm: 120.0,
-                theme,
-            };
-            sfx.bench(&state, desk(), ask);
-            for _ in 0..GAP / 480 {
-                ticks.tick();
-            }
-            played.push((theme, what, at));
         }
+        played.push((name, other, at));
     }
     // Played on past the last.
     for _ in 0..50 {
         ticks.tick();
     }
-    let other = |theme: &Theme| -> &'static Theme {
-        if *theme == CLASSIC {
-            &HALLOWEEN
-        } else {
-            &CLASSIC
-        }
-    };
     let latency = Conductor::new(RATE, &CLASSIC).1.latency();
-    // Sound `k` of those played as the bench plays it in `theme` (its
-    // player made anew for each sound) on a synth of its own, `phase`
-    // frames into a block of its own (the synth takes its modulation once
-    // a block, so a sound sounds a little otherwise from each place in
-    // one): its left side, its first frame the one heard as it is cued.
-    let made = |k: usize, theme: &'static Theme, phase: usize| {
-        let (_, what, at) = played[k];
+    // The sound `name` tapped at `at` on a synth of its own with its patch
+    // on the tab's slot, `phase` frames into a block of its own: its left
+    // side, its first frame the one heard as it is cued.
+    let made = |name: &str, at: usize, phase: usize| {
         let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
-        synth.command(jodel_synth::Command::Tempo { bpm: 120.0 });
+        let patch = state.patches.patch(name).unwrap();
+        assert!(synth.set_patch(audition(0), patch));
         let mut out = Shifted {
             synth: &mut synth,
             by: (at - phase) as u64,
         };
-        let play = (theme, Some(&key), 120.0);
-        bench::Bench::new(RATE).play(&mut out, at as u64, what, play);
+        bench::Bench::new(RATE).tap(&mut out, at as u64, (&[audition(0)], LOW));
         let mut both = vec![0.0f32; 2 * (phase + latency + SPAN)];
         synth.render_to(&mut both);
         both.into_iter()
@@ -511,28 +486,26 @@ fn the_synth_tab_plays_the_theme_it_compares() {
     };
     let (left, _) = sides(&captures);
     let left = &left[..];
-    for (k, &(theme, what, at)) in played.iter().enumerate() {
-        let at = at + latency;
+    for &(name, other, at) in &played {
+        let heard_at = at + latency;
         // Found with the sound from a block's start, then made from where
         // in a block it was heard to start.
-        let heard = |theme: &'static Theme| {
-            let (near, _, _) = found(left, at, &made(k, theme, 0), 0, SPAN / 8);
+        let heard = |as_name: &str| {
+            let (near, _, _) = found(left, heard_at, &made(as_name, at, 0), 0, SPAN / 8);
             let mut best = f64::MIN;
             for phase in 0..jodel_synth::BLOCK {
-                let m = made(k, theme, phase);
+                let m = made(as_name, at, phase);
                 for f in near - 1..=near + 1 {
                     best = best.max(fit(left, f, &m, 0, SPAN));
                 }
             }
             best
         };
-        let (own, others) = (heard(theme), heard(other(theme)));
-        let other = other(theme).name;
-        println!("{} {what:?}: {own:.3}, as {other}: {others:.3}", theme.name);
+        let (own, others) = (heard(name), heard(other));
+        println!("{name}: {own:.3}, as {other}: {others:.3}");
         assert!(
             own > 0.7 && others < own - 0.4,
-            "{} {what:?}: {own} as itself, {others} as {other}",
-            theme.name
+            "{name}: {own} as itself, {others} as {other}"
         );
     }
 }

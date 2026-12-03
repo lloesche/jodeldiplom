@@ -15,9 +15,9 @@ use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
 use jodel_rhythm::key::Key;
-use jodel_synth::{Command, Commands, Cue};
+use jodel_synth::{Command, Commands, Cue, NoteOn, PatchId, Tag};
 
-use super::conductor::{self, tags, Atom, Called, Clock, Conductor, Diploma, Event, Note, Sheet};
+use super::conductor::{self, tags, Atom, Called, Clock, Conductor, Diploma, Event, Sheet};
 use crate::moment::Book;
 use crate::theme::Theme;
 use crate::tiers::Tier;
@@ -309,6 +309,8 @@ const TICKS: u32 = 16;
 /// How long a key held on the keyboard holds its note at most, seconds
 /// (it is let go of with the key).
 const KEY_HOLD: f64 = 10.0;
+/// How long the tab's `enter` holds its note, seconds.
+const STRIKE: f64 = 0.4;
 
 /// How a key of the keyboard is held: by the pointer, or a computer key
 /// at its place on the keyboard.
@@ -338,6 +340,8 @@ impl Held {
 /// only times its notes ([`Conductor::time_by`]).
 pub struct Bench {
     conductor: Conductor,
+    /// The keyboard's notes' variations' seed.
+    seed: u32,
 }
 
 impl Bench {
@@ -345,6 +349,7 @@ impl Bench {
     pub fn new(rate: u32) -> Bench {
         Bench {
             conductor: Conductor::planner(rate, &crate::theme::CLASSIC),
+            seed: 0x5eed_1234,
         }
     }
 
@@ -405,24 +410,59 @@ impl Bench {
         c.time_by(Clock::steady(rate, bpm, at));
     }
 
-    /// `note` on `atom`'s patch in `theme` from `at`, held by `held` until
-    /// it lets go ([`Bench::up`], at most [`KEY_HOLD`]).
+    /// `note` struck on each of `patches` (a sound's layers, the Synth
+    /// tab's: [`conductor::audition`]) from `at`, held by `held` until it
+    /// lets go ([`Bench::up`], at most [`KEY_HOLD`]).
     pub fn down(
         &mut self,
         out: &mut impl Commands,
-        (at, theme): (u64, &Theme),
-        (atom, note): (Atom, f32),
+        at: u64,
+        (patches, note): (&[PatchId], f32),
         held: Held,
     ) {
         let hold = (KEY_HOLD * f64::from(self.rate())) as u64;
-        let c = &mut self.conductor;
-        c.set_theme(theme);
-        let n = Note::new(at, atom, note).vel(0.85).hold(hold);
-        c.score(out).play(n.tag(held.tag()));
+        self.strike(out, (at, held.tag()), (patches, note), hold);
     }
 
-    /// `held`'s note let go of on `at`, alone (whatever patch and theme it
-    /// was pressed on).
+    /// `note` struck on each of `patches` from `at`, held [`STRIKE`]
+    /// seconds (the tab's `enter`: the sound heard once, no key held).
+    pub fn tap(&mut self, out: &mut impl Commands, at: u64, (patches, note): (&[PatchId], f32)) {
+        let hold = (STRIKE * f64::from(self.rate())) as u64;
+        self.strike(out, (at, Tag::NONE), (patches, note), hold);
+    }
+
+    /// `note` on each of `patches` from `at` with `tag`, held `hold`
+    /// frames.
+    fn strike(
+        &mut self,
+        out: &mut impl Commands,
+        (at, tag): (u64, Tag),
+        (patches, note): (&[PatchId], f32),
+        hold: u64,
+    ) {
+        for &patch in patches {
+            out.send(Command::At {
+                frame: at,
+                tag,
+                cue: Cue::Note {
+                    patch,
+                    note: NoteOn {
+                        note,
+                        velocity: 0.85,
+                        seed: jodel_dsp::xorshift32(&mut self.seed),
+                        pan: 0.0,
+                        shape: 0.0,
+                        glide: None,
+                        line: 0,
+                    },
+                    length: Some(hold.max(1)),
+                },
+            });
+        }
+    }
+
+    /// `held`'s note let go of on `at`, alone (whatever patch it was
+    /// pressed on).
     pub fn up(&mut self, out: &mut impl Commands, at: u64, held: Held) {
         self.conductor.score(out).release(at, held.tag());
     }
@@ -541,35 +581,24 @@ mod tests {
         assert!(super::moments().all(|(m, span)| sounds[span].iter().all(|s| s.moment == m)));
     }
 
-    /// A key of the keyboard holds its note on the atom's patch until it
+    /// A key of the keyboard holds its note on the tab's patches until it
     /// is let go of, alone: the pointer and a computer key on the very
     /// same pitch are two notes, and the one let go of goes, the other
-    /// held on; the theme's patch plays; a key pressed in one theme and let
-    /// go of after the tab compares another is let go of all the same.
+    /// held on; a layered sound's note is one on each of its layers, let
+    /// go of together; the patch told the tab's slot plays (a Halloween
+    /// choir there); `enter`'s tap holds no key and ends by itself.
     #[test]
     fn a_key_holds_its_note_until_it_is_let_go_of() {
         use crate::theme::{CLASSIC, HALLOWEEN};
         const RATE: u32 = 48_000;
         let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
+        let choir = HALLOWEEN.patch(Atom::Choir);
+        let (one, two) = (conductor::audition(0), conductor::audition(1));
+        assert!(synth.set_patch(one, choir) && synth.set_patch(two, choir));
         let mut bench = Bench::new(RATE);
-        bench.down(
-            &mut synth,
-            (0, &HALLOWEEN),
-            (Atom::Choir, 60.0),
-            Held::Pointer,
-        );
-        bench.down(
-            &mut synth,
-            (0, &HALLOWEEN),
-            (Atom::Choir, 60.0),
-            Held::Key(4),
-        );
-        bench.down(
-            &mut synth,
-            (0, &HALLOWEEN),
-            (Atom::Choir, 64.0),
-            Held::Key(7),
-        );
+        bench.down(&mut synth, 0, (&[one], 60.0), Held::Pointer);
+        bench.down(&mut synth, 0, (&[one], 60.0), Held::Key(4));
+        bench.down(&mut synth, 0, (&[one, two], 64.0), Held::Key(7));
         let mut out = vec![0.0f32; 2 * 24_000];
         synth.render_to(&mut out);
         let held = |synth: &jodel_synth::Synth| {
@@ -577,29 +606,26 @@ mod tests {
             notes.sort_by(f32::total_cmp);
             notes
         };
-        assert_eq!(held(&synth), [60.0, 60.0, 64.0]);
-        let choir = conductor::id(HALLOWEEN.place(), Atom::Choir);
-        assert!(synth.voices().all(|v| v.patch == choir));
+        assert_eq!(held(&synth), [60.0, 60.0, 64.0, 64.0]);
+        assert!(synth.voices().all(|v| v.patch == one || v.patch == two));
+        assert_eq!(synth.patch(one), Some(&choir));
         let at = synth.frame();
         bench.up(&mut synth, at, Held::Pointer);
         synth.render_to(&mut out);
-        assert_eq!(held(&synth), [60.0, 64.0]);
+        assert_eq!(held(&synth), [60.0, 64.0, 64.0]);
         let at = synth.frame();
         bench.up(&mut synth, at, Held::Key(4));
         synth.render_to(&mut out);
-        assert_eq!(held(&synth), [64.0]);
-        // The theme switched, a sound of it played, the key still held let
-        // go of: nothing held.
-        let at = synth.frame();
-        bench.play(
-            &mut synth,
-            at,
-            What::Event(Event::Zap { pan: 0.0 }),
-            (&CLASSIC, None, 120.0),
-        );
-        synth.render_to(&mut out);
+        assert_eq!(held(&synth), [64.0, 64.0]);
         let at = synth.frame();
         bench.up(&mut synth, at, Held::Key(7));
+        synth.render_to(&mut out);
+        assert!(held(&synth).is_empty(), "{:?}", held(&synth));
+        // A tap: held a moment, then let go of by itself.
+        let at = synth.frame();
+        bench.tap(&mut synth, at, (&[one], 67.0));
+        synth.render_to(&mut out[..2 * 4_800]);
+        assert_eq!(held(&synth), [67.0]);
         synth.render_to(&mut out);
         assert!(held(&synth).is_empty(), "{:?}", held(&synth));
         assert_eq!(synth.dropped(), 0);

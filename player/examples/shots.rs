@@ -6,8 +6,9 @@
 //! models (none for Karaoke mode); the lyrics editor on a made-up song
 //! whose voice is made from its words. Each screen at 1280 × 800 at scale
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.
-//! The settings with the theme list open (`gui-settings-themes`), the
-//! Synth tab with its themes' list (`gui-synth-themes`).
+//! The settings with the theme list open (`gui-settings-themes`); the
+//! Synth tab searched (`gui-synth-search`) and asking a name for Save as
+//! (`gui-synth-save-as`).
 //! The main screen also with tags and a device name too long for any
 //! column (`gui-main-long`), with tags in Japanese (`gui-main-cjk`),
 //! narrow (`gui-main-narrow`, `gui-main-narrow-long`), and last without
@@ -159,7 +160,7 @@ fn main_outline(state: &State, size: Size) -> String {
     match state.side {
         Side::Transition => out.push_str(&transition::Tab::of(state, state.heard()).to_string()),
         Side::Karaoke => out.push_str(&karaoke::Tab::of(state).to_string()),
-        Side::Synth => out.push_str(&jodeldiplom::view::synth::Synth::of(state).to_string()),
+        Side::Synth => out.push_str(&jodeldiplom::view::synth::SynthView::of(state).to_string()),
         Side::Shader => out.push_str(&jodeldiplom::gui::shader::outline(state)),
         Side::Browser | Side::Queue | Side::Mixer => {}
     }
@@ -762,87 +763,41 @@ fn main() {
                 d
             }),
             ("synth", {
-                // The Synth tab on the top rung's stinger (its layers, its
-                // many patches), the song's key and tempo.
-                use jodeldiplom::sfx::bench::{What, SOUNDS};
+                // The Synth tab on the brass, a layered sound: its layers,
+                // the second shown.
+                use jodeldiplom::core::synth_tab::SynthAction;
                 let mut s = state.clone();
                 s.side = Side::Synth;
-                let top = jodeldiplom::tiers::Tier::TOP;
-                s.synth.sound = SOUNDS
-                    .iter()
-                    .position(|x| x.what == What::Rung(top))
-                    .unwrap_or(0);
+                for a in [SynthAction::Pick("Brass".into()), SynthAction::Atom(1)] {
+                    jodeldiplom::core::update(&mut s, Action::Synth(a));
+                }
                 s
             }),
-            ("synth-themes", {
-                // The Synth tab, the themes' list open over it.
+            ("synth-search", {
+                // The sounds searched for "pop", the search still typed.
                 let mut s = state.clone();
                 s.side = Side::Synth;
-                s.synth.themes = Some(0);
+                jodeldiplom::core::update(&mut s, Action::Op(Op::Filter));
+                for c in "pop".chars() {
+                    jodeldiplom::core::update(&mut s, Action::Type(c));
+                }
                 s
             }),
-            ("synth-seq", {
-                // The moments listed: the top rung's stinger open in the
-                // sequencer, no track chosen.
-                synth_seq(&state, "stinger", &[])
-            }),
-            ("synth-seq-roll", {
-                // Its arpeggio chosen: its roll beside the Pluck's patch,
-                // the keys the sequencer's, the cursor on a note with a chip.
-                use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::moment::cursor::{Focus, On};
-                use jodeldiplom::moment::edit::Row;
-                let focus = Focus {
-                    track: 5,
-                    tick: 720,
-                    row: Row::Degree(8),
-                };
-                synth_seq(
-                    &state,
-                    "stinger",
-                    &[SeqAction::Press {
-                        focus,
-                        on: On::Roll,
-                        edit: None,
-                    }],
-                )
-            }),
-            ("synth-seq-drum", {
-                // The register's Thud chosen (a drum: one row, its notes
-                // the grid's height), a note added there and chosen
-                // (its glow inside the grid), the moment edited (Undo
-                // edits beside As built).
-                use jodeldiplom::core::sequencer::SeqAction;
-                use jodeldiplom::moment::cursor::{Focus, On};
-                use jodeldiplom::moment::edit::{Edit, Reach, Row, TrackOp};
-                let focus = Focus {
-                    track: 9,
-                    tick: 480,
-                    row: Row::Drum,
-                };
-                let add = TrackOp::Toggle {
-                    step: 480,
-                    width: 120,
-                    row: Row::Drum,
-                    reach: Reach::Cell,
-                };
-                synth_seq(
-                    &state,
-                    "stinger",
-                    &[
-                        SeqAction::Track(Some(9)),
-                        SeqAction::Press {
-                            focus,
-                            on: On::Roll,
-                            edit: Some(Edit::track(9, add)),
-                        },
-                    ],
-                )
-            }),
-            ("synth-seq-settings", {
-                // The payout's shower chosen: off the grid, its settings.
-                use jodeldiplom::core::sequencer::SeqAction;
-                synth_seq(&state, "payout", &[SeqAction::Track(Some(2))])
+            ("synth-save-as", {
+                // Save as asked for the chime, a name the library refuses
+                // written: why said, the answer faded.
+                use jodeldiplom::core::synth_tab::SynthAction;
+                let mut s = state.clone();
+                s.side = Side::Synth;
+                jodeldiplom::core::update(&mut s, Action::Synth(SynthAction::Pick("Chime".into())));
+                jodeldiplom::core::update(&mut s, Action::Op(Op::SynthSaveAs));
+                for _ in 0.."Chime copy".len() {
+                    jodeldiplom::core::update(&mut s, Action::Op(Op::Erase));
+                }
+                for c in "pop".chars() {
+                    jodeldiplom::core::update(&mut s, Action::Type(c));
+                }
+                s
             }),
             ("shader", {
                 // The Shader tab on the night drive, its halation selected.
@@ -854,16 +809,14 @@ fn main() {
             }),
             ("synth-edited", {
                 // A word's pop edited (a longer decay, more reverb) and not
-                // kept yet, in A minor a little slower, a chord held on the
-                // keyboard.
+                // saved yet, a chord held on the keyboard.
                 use jodeldiplom::core::synth_tab::SynthAction;
                 let mut s = state.clone();
                 s.side = Side::Synth;
-                let pop = jodeldiplom::theme::CLASSIC.patch(jodeldiplom::sfx::conductor::Atom::Pop);
+                jodeldiplom::core::update(&mut s, Action::Synth(SynthAction::Pick("Pop".into())));
+                let pop = s.patches.patch("Pop").unwrap();
                 let knob = |key: &str| pop.find(key).unwrap().k;
                 for a in [
-                    SynthAction::KeyStep(22),
-                    SynthAction::TempoStep(-5),
                     SynthAction::Slide {
                         knob: knob("envelope decay"),
                         share: 0.4,
@@ -1087,26 +1040,4 @@ fn main() {
     }
     // The player stops with the window's state.
     drop(shots);
-}
-
-/// The Synth tab with the moments listed, `moment` open, then `then` done.
-fn synth_seq(
-    state: &State,
-    moment: &str,
-    then: &[jodeldiplom::core::sequencer::SeqAction],
-) -> State {
-    use jodeldiplom::core::sequencer::{Mode, SeqAction};
-    use jodeldiplom::core::synth_tab::SynthAction;
-    let mut s = state.clone();
-    s.side = Side::Synth;
-    let k = (s.moments.names(s.bench_theme()))
-        .position(|n| n == moment)
-        .unwrap_or(0);
-    let seq = |a| Action::Synth(SynthAction::Seq(a));
-    jodeldiplom::core::update(&mut s, seq(SeqAction::Mode(Mode::Moments)));
-    jodeldiplom::core::update(&mut s, seq(SeqAction::Moment(k)));
-    for a in then {
-        jodeldiplom::core::update(&mut s, seq(a.clone()));
-    }
-    s
 }

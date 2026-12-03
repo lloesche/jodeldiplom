@@ -94,9 +94,13 @@ louder), a layered one stands in its place; deleting it sets the sound
 back as built. A user's sound with a name of its own is a new sound, a
 patch read over its engine's defaults. A file that does not read is as if
 it were not there, and so is one of the other kind than the built-in sound
-of its name (a stray `Brass.txt`). The Synth tab's **Keep** writes the
-sound the theme plays the atom on to `sounds/<sound>.txt` in the data
-folder; **As built** deletes that file.
+of its name (a stray `Brass.txt`). The Synth tab is the library's own
+editor: **Save** writes the sound selected to `sounds/<sound>.txt` in the
+data folder (over a built-in sound: the user's edit of it), **Save as**
+and **New** make a sound of the user's own (a layered one's layers copied
+as sounds of their own, `<new name> <layer>`), **Rename** and **Delete**
+act on the user's own, **As built** deletes the user's file over a
+built-in sound.
 
 A sound is shared: editing one changes it wherever it is played, in every
 theme that maps a role to it (editing `Nib` changes every theme that plays

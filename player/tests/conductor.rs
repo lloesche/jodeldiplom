@@ -136,14 +136,14 @@ fn conducting_allocates_nothing() {
 /// The theme switched as its sounds ring (the settings' row mid-song):
 /// the conductor plays the new theme's patches, every theme's in the synth
 /// already, so nothing is told it and nothing allocated; a chord held on
-/// the choir (the Synth tab's keys) rings on in the voice it started in,
+/// the choir (by the Synth tab's keys' player) rings on in the voice it started in,
 /// with no step in the sound bigger than its own before, and goes with its
 /// keys (no note stuck); the next word's pop is the new theme's, and so is
 /// every atom's note.
 #[test]
 fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     use jodeldiplom::sfx::bench::{Bench, Held};
-    use jodeldiplom::sfx::conductor::{of, Atom};
+    use jodeldiplom::sfx::conductor::{id, of, Atom};
     use jodeldiplom::theme::{CLASSIC, HALLOWEEN, THEMES};
     const RATE: u32 = 48_000;
     const BLOCK: usize = 480;
@@ -173,7 +173,8 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     let whose = |v: &jodel_synth::VoiceView| of(v.patch).map(|(t, a)| (THEMES[t], a));
     COUNTING.with(|on| on.set(true));
     for (k, note) in [(0, 60.0), (2, 64.0)] {
-        keys.down(&mut synth, (0, &CLASSIC), (Atom::Choir, note), Held::Key(k));
+        let choir = id(CLASSIC.place(), Atom::Choir);
+        keys.down(&mut synth, 0, (&[choir], note), Held::Key(k));
     }
     c.event(&mut synth, 0, word);
     // The chord settled, the pop gone.
@@ -201,7 +202,8 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     let mut block = [0.0f32; 2 * jodel_synth::BLOCK];
     for atom in Atom::ALL {
         let at = synth.frame();
-        keys.down(&mut synth, (at, &HALLOWEEN), (atom, 67.0), Held::Pointer);
+        let theirs = id(HALLOWEEN.place(), atom);
+        keys.down(&mut synth, at, (&[theirs], 67.0), Held::Pointer);
         // Block by block until it sounds (past a spread's start: a choir's
         // voices come in one by one).
         let mut theirs = false;

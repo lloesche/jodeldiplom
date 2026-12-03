@@ -1,177 +1,78 @@
 //! The Synth tab in iced's widgets ([`crate::core::synth_tab`]), drawn
-//! from its model ([`crate::view::synth::Synth`]) in the side pane under
-//! the tabs: a panel, on it the header (the key and the tempo the sounds
-//! play in, each a step either way or the song's again, and the theme
-//! compared: a value opening the themes' list, floating over the tab under
-//! it, as the Mixer tab's microphones do), the game's sounds by moment on
-//! the left ([`sounds`]: a click
-//! plays one), the selected sound's patch in the middle ([`patch`]: its
-//! atoms, its engine, its envelope's curve and sliders, its parameters,
-//! keep and revert), and the keyboard across the foot (two octaves from
-//! C4, the keys held lit, the computer's keys written on theirs). A
-//! slider's press holds the pointer ([`Grab::SynthKnob`]), and so does the
-//! keyboard's ([`Grab::Piano`]): the key under it sounds while it is held.
+//! from its model ([`crate::view::synth::SynthView`]) in the side pane
+//! under the tabs: a panel, on it the header (the sound's name and marks,
+//! and its actions: [`header`]; the prompt in their place while a name is
+//! written or a removal confirmed), the sound library down the left
+//! ([`sounds`]: the search over the list, a click loads a sound), the
+//! sound's patch in the middle ([`patch`]: a layered sound's layers, the
+//! shown one's engine, its envelope's curve and sliders, its parameters),
+//! and the keyboard across the foot (two octaves from C4, the keys held
+//! lit, the computer's keys written on theirs). A slider's press holds the
+//! pointer ([`Grab::SynthKnob`]), and so does the keyboard's
+//! ([`Grab::Piano`]): the key under it sounds while it is held.
 
+mod header;
 mod patch;
+// The moments' sequencer's screen, shown on this tab no more: it moves to
+// the Themes tab.
+#[allow(dead_code)]
 pub mod seq;
 mod sounds;
 
-pub use patch::{engine_id, knob_id};
-pub use sounds::id as sound_id;
+pub use header::{action_id, PROMPT_CANCEL, PROMPT_OK};
+pub use patch::{engine_id, knob_id, layer_id};
+pub use sounds::{id as sound_id, SEARCH};
 
-use iced::widget::{column, container, mouse_area, opaque, row, stack, text, Space};
-use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
+use iced::widget::{column, container, opaque, row, stack, text};
+use iced::{Alignment, Element, Fill, Size, Widget as _};
 
 use super::list;
-use crate::core::synth_tab::{SynthAction, KEYS};
-use crate::core::{Action, State};
-use crate::gui::look::{self, height, size, space};
+use crate::core::synth_tab::{self, KEYS};
+use crate::core::State;
+use crate::gui::look::{self, size, space};
 use crate::gui::pointer::Grab;
-use crate::gui::widgets::{self, choices, Reveal};
+use crate::gui::widgets::{self, Reveal};
 use crate::gui::window::Message;
-use crate::theme::THEMES;
-use crate::view::synth::{Keyboard, Synth};
+use crate::view::synth::{Keyboard, SynthView};
 
 /// The sounds' column, in points.
 const SOUNDS_WIDTH: f32 = 280.0;
 /// The keyboard's row.
 const KEYBOARD: f32 = 104.0;
-/// The themes' list's width.
-const THEMES_WIDTH: f32 = 420.0;
 /// The id of the keyboard's area (the tests press it).
 pub const PIANO: &str = "synth-piano";
 
-/// What keeps what the keys are on in view: the sound; with the moments
-/// listed, the chosen track's row in the overview, else the moment in
-/// the list.
+/// What keeps what the keys are on in view: the sound selected in the
+/// list.
 pub fn reveal(state: &State) -> Reveal {
-    if crate::core::sequencer::shown(state) {
-        return match state.synth.seq.track {
-            Some(_) => Reveal::new(seq::TRACKS, seq::CHOSEN),
-            None => Reveal::new(seq::MOMENTS, seq::moment_id(state.synth.seq.moment)),
-        };
-    }
-    Reveal::new(sounds::SCROLLED, sounds::id(state.synth.sound))
+    let name = synth_tab::selected(state).map_or("", |e| e.name.as_str());
+    Reveal::new(sounds::SCROLLED, sounds::id(name))
 }
+
 /// The tab in a pane of `size`: its panel, and on it the header, the
 /// sounds, the patch and the keyboard.
 pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
-    let m = Synth::of(state);
-    let (left, middle) = match &m.seq {
-        Some(s) => (seq::list(s), seq::middle(&m, s)),
-        None => (sounds::view(&m), patch::view(&m)),
-    };
-    let left = column![seq::modes(state.synth.mode), left].spacing(space::S);
+    let m = SynthView::of(state);
     let body = column![
-        header(&m),
+        header::view(&m),
         row![
-            container(left).width(SOUNDS_WIDTH).height(Fill),
-            container(middle).width(Fill).height(Fill),
+            container(sounds::view(&m)).width(SOUNDS_WIDTH).height(Fill),
+            container(patch::view(&m)).width(Fill).height(Fill),
         ]
         .spacing(space::L)
         .height(Fill),
+        keyboard(&m.keyboard),
     ]
     .spacing(space::M);
-    // The keyboard across the foot with the sounds listed; with the
-    // moments, its room is the sequencer's (its computer keys still play).
-    let body = if m.seq.is_none() {
-        body.push(keyboard(&m.keyboard))
-    } else {
-        body
-    };
     let body = container(body)
         .padding(space::L)
         .width(size.width)
         .height(size.height);
-    let mut layers = stack![list::ground(), body]
-        .width(size.width)
-        .height(size.height);
-    // Over everything, under the header's theme: its list while open.
-    if let Some(list) = &m.themes {
-        let list = choices::list(list, 0.0, "synth-theme", |e| {
-            Message::Act(Action::Synth(SynthAction::Theme(THEMES[e.index])))
-        });
-        let w = THEMES_WIDTH.min(size.width);
-        layers = layers.push(
-            container(row![
-                Space::new().width(Fill),
-                opaque(choices::floating(list).width(w))
-            ])
-            .padding(Padding {
-                top: space::L + height::CONTROL + space::XS,
-                right: space::L,
-                ..Padding::ZERO
-            })
+    opaque(
+        stack![list::ground(), body]
             .width(size.width)
-            .boxed(),
-        );
-    }
-    opaque(layers).boxed()
-}
-
-/// A step either way round a value, the value between: `‹ A minor ›`.
-fn stepper<'a>(
-    name: &'static str,
-    value: String,
-    song: bool,
-    step: impl Fn(i32) -> SynthAction,
-) -> Element<'a, Message> {
-    let button = |label: &'static str, by: i32| {
-        widgets::ghost(label)
-            .small()
-            .on_press(Message::Act(Action::Synth(step(by))))
-    };
-    row![
-        text(name)
-            .size(size::LABEL)
-            .font(look::font::label())
-            .color(look::faint_ink()),
-        Element::from(button("‹", -1)),
-        Element::from(
-            widgets::ghost(value)
-                .small()
-                .lit((!song).then_some(look::accent()))
-                .on_press(Message::Act(Action::Synth(step(0)))),
-        ),
-        Element::from(button("›", 1)),
-    ]
-    .spacing(space::XS)
-    .align_y(Alignment::Center)
-    .boxed()
-}
-
-/// The header: the key and the tempo the sounds play in, and the theme
-/// compared.
-fn header<'a>(m: &Synth) -> Element<'a, Message> {
-    let key_said = if m.key_chosen {
-        m.key.clone()
-    } else {
-        format!("{} (song)", m.key)
-    };
-    let tempo_said = if m.tempo_chosen {
-        format!("{:.0} bpm", m.tempo)
-    } else {
-        format!("{:.0} bpm (song)", m.tempo)
-    };
-    let themes = mouse_area(choices::opener::<Message>(
-        m.theme.title,
-        text::Ellipsis::End,
-    ))
-    .on_press(Message::Act(Action::Synth(SynthAction::Themes)))
-    .interaction(iced::mouse::Interaction::Pointer);
-    row![
-        stepper("Key", key_said, !m.key_chosen, SynthAction::KeyStep),
-        stepper("Tempo", tempo_said, !m.tempo_chosen, SynthAction::TempoStep),
-        Space::new().width(Fill),
-        text("Theme")
-            .size(size::LABEL)
-            .font(look::font::label())
-            .color(look::faint_ink()),
-        themes,
-    ]
-    .spacing(space::L)
-    .height(height::CONTROL)
-    .align_y(Alignment::Center)
+            .height(size.height),
+    )
     .boxed()
 }
 
@@ -187,20 +88,23 @@ fn keyboard<'a>(k: &Keyboard) -> Element<'a, Message> {
     ]
     .width(Fill)
     .height(Fill);
+    let plays = k.plays.clone().unwrap_or_else(|| "nothing".to_owned());
     let said = column![
         text("Keyboard")
             .size(size::LABEL)
             .font(look::font::label())
             .color(look::dim_ink()),
-        text(format!("plays {}", k.atom.name()))
+        text(format!("plays {plays}"))
             .size(size::BODY)
-            .color(look::ink()),
+            .color(look::ink())
+            .wrapping(text::Wrapping::None),
         text(format!("keys from C{} · z x: octave", 4 + k.octave))
             .size(size::CAPTION)
             .color(look::faint_ink()),
     ]
     .spacing(space::XS)
-    .width(SOUNDS_WIDTH - space::L);
+    .width(SOUNDS_WIDTH - space::L)
+    .clip(true);
     row![said, keys]
         .spacing(space::L)
         .height(KEYBOARD)

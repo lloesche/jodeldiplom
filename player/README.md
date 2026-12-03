@@ -1659,52 +1659,56 @@ The capitals keep their commands here (`M` the beat pulse, `S` stop);
 
 ### The Synth tab
 
-The Synth tab (`tab` to it, after the Mixer) is a workbench for the
-karaoke game's sounds. On the left every sound the game makes, by moment:
-a word's pop, a run of words up to the first rung, each rung reached (its
-stinger, its call, its payout), the rescue shot, a streak lost, each
-tier's chime, the payout and the jackpot alone, the announcer's calls,
-the diploma's count-up, gems, points and best streaks, and its sheet's
-own (the paper, the pen, the stamps, the medals). A click plays one at
-once on the Effects strip, as the game plays it, in the key and at the
-tempo the header shows: chosen there (a step either way, or a click on
-the value for the song's again), else the song's, else no key and 120.
-The theme compared is the header's too: its value opens the list of the
-themes, floating over the tab, and one chosen there is compared.
+The Synth tab (`tab` to it, after the Mixer) is a synth and nothing else:
+it knows nothing of themes or the game, it loads and saves sounds. On the
+left the sound library, one list: the built-in sounds, then your own
+(marked "yours"), a built-in one you edited marked "edited", a layered
+one marked too, one with edits not saved with a dot. `/` (or a click on
+the field over it) searches it by name. A click or the arrows load a
+sound into the editor in the middle: its engine (a segmented choice of
+the synth's ten), its envelope (its curve beside its four sliders) and
+its parameters in their groups, each a slider over its range, a choice
+or a switch, a value off the sound beneath (as built; your own: as
+saved) in the accent. A layered sound (the brass: two patches struck
+together) shows its layers, each edited on its own.
 
-In the middle, the sound's patches (the atoms it is made of, one shown,
-an edited one marked) and the one shown: its engine (a segmented
-choice of the synth's ten), its envelope (its curve beside its four
-sliders) and its parameters in their groups, each a slider over its
-range, a choice or a switch, a value off the built-in one in the accent.
-The next play is heard with the edit (the game's sounds too, in that
-theme). Keep writes the patch as the sound the theme plays it on, in your
-sounds in the data folder (`sounds/<sound>.txt`), read over the built-in
-sound at every start; As built deletes that file, so the built-in one is
-back (see `docs/themes.md`). The layers a tier switches on for the
-sound (its moments' named tracks playing at that tier) are shown over it.
+The header names the sound and holds its actions, each faded where it
+does nothing to it: **New** (a sound on the engine shown, at its
+defaults), **Save** (a built-in sound's edit is kept as your file over
+it, `sounds/<sound>.txt` in the data folder, read over the built-in one
+at every start; your own sound is written again), **Save as** (the
+sound as it is now as a new sound of your own; a layered one's layers
+are copied with it, so the copy is edited apart from the original),
+**As built** (your file over a built-in sound taken away: it is as built
+again), **Undo edits** (what is not saved dropped), **Rename** and
+**Delete** (your own sounds only). A name is asked in the header and
+checked as you write it (a name another sound has, case aside, or one a
+file cannot have, is refused, and why is said); Delete and As built ask
+first. See `docs/themes.md` for the files.
 
-At the foot a keyboard of two octaves from C4 plays the patch shown: a
-press holds the key under the pointer (sliding from key to key), and the
-computer's keys play it too, each note held as long as its key, the
-letters written on the keys they play.
+At the foot a keyboard of two octaves from C4 plays the sound selected,
+as edited (a layered one on all its layers): a press holds the key under
+the pointer (sliding from key to key), and the computer's keys play it
+too, each note held as long as its key, the letters written on the keys
+they play.
 
 | Key | Synth tab |
 |---|---|
 | `↑` `↓` | the sound above, below |
-| `pgup` `pgdn` | the moment before, after |
+| `pgup` `pgdn` | ten sounds up, down |
 | `home` `end` | the first, the last sound |
-| `enter` | play the sound |
-| `←` `→` | the sound's patch before, after |
+| `enter` | play the sound once (middle C) |
+| `/` | search the sounds by name (`enter` keeps it, `esc` clears it) |
+| `←` `→` | a layered sound's layer before, after |
 | `a` `s` `d` `f` `g` `h` `j` `k` `l` `;` `'` | the keyboard's white keys (held as long as the key) |
 | `w` `e` `t` `y` `u` `o` `p` | its black keys |
 | `z` `x` | the computer's keys an octave down, up |
-| `c` | the theme compared: the next one |
-| `[` `]` `\` | the sounds' key a step down, up, the song's |
-| `-` `+` (or `=`) `0` | the sounds' tempo 5 down, up, the song's |
-| `K` | keep the patch shown |
-| `del` (or `backspace`) | the patch shown as built |
-
+| `N` | a new sound (its name asked) |
+| `K` (or `ctrl+s`) | save the sound's edits |
+| `A` | save the sound as a new one (its name asked) |
+| `R` | rename your own sound |
+| `U` (or `ctrl+z`) | undo the edits not saved |
+| `del` (or `backspace`) | delete your own sound, or set an edited built-in one back as built (asked first) |
 ### The Shader tab
 
 The Shader tab (`tab` to it, after the Synth tab, the last of the seven)

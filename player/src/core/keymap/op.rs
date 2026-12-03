@@ -252,23 +252,26 @@ pub enum Op {
     LyricsUndo,
     /// Lyrics editor: redo a change undone.
     LyricsRedo,
-    /// Synth: the selected sound's atom so many on (back, when negative).
+    /// Synth: the selected sound's layer so many on (back, when negative).
     SynthAtom(i8),
     /// Synth: the keyboard's key so many semitones over its lowest C,
     /// pressed (held while the key is).
     SynthNote(i8),
     /// Synth: the computer's keys an octave down or up.
     SynthOctave(i8),
-    /// Synth: the next theme compared.
-    SynthTheme,
-    /// Synth: the sounds' key a step round (0: the song's).
-    SynthKey(i8),
-    /// Synth: the sounds' tempo a step down or up (0: the song's).
-    SynthTempo(i8),
-    /// Synth: keep the patch shown.
-    SynthKeep,
-    /// Synth: the patch shown back to its built-in one.
-    SynthRevert,
+    /// Synth: a new sound (its name asked).
+    SynthNew,
+    /// Synth: save the sound's edits.
+    SynthSave,
+    /// Synth: save the sound as a new one (its name asked).
+    SynthSaveAs,
+    /// Synth: rename the user's own sound (its name asked).
+    SynthRename,
+    /// Synth: delete the user's own sound, or set a built-in one back as
+    /// built (asked first).
+    SynthDelete,
+    /// Synth: drop the sound's edits not saved yet.
+    SynthUndo,
     /// Sequencer: a key of its cursor's.
     Seq(crate::moment::cursor::Press),
     /// Sequencer: play the moment.
@@ -419,14 +422,15 @@ impl Op {
             Op::LyricsDelete => "Lyrics: take the word out",
             Op::LyricsUndo => "Lyrics: undo",
             Op::LyricsRedo => "Lyrics: redo",
-            Op::SynthAtom(_) => "Synth: the sound's next atom",
+            Op::SynthAtom(_) => "Synth: the sound's next layer",
             Op::SynthNote(_) => "Synth: play a key",
             Op::SynthOctave(_) => "Synth: the keys an octave down or up",
-            Op::SynthTheme => "Synth: the next theme",
-            Op::SynthKey(_) => "Synth: the sounds' key",
-            Op::SynthTempo(_) => "Synth: the sounds' tempo",
-            Op::SynthKeep => "Synth: keep the patch",
-            Op::SynthRevert => "Synth: the patch as built",
+            Op::SynthNew => "Synth: a new sound",
+            Op::SynthSave => "Synth: save the sound",
+            Op::SynthSaveAs => "Synth: save the sound as",
+            Op::SynthRename => "Synth: rename the sound",
+            Op::SynthDelete => "Synth: delete the sound, or set it back as built",
+            Op::SynthUndo => "Synth: undo the sound's edits",
             Op::Seq(_) => "Sequencer: the cursor",
             Op::SeqPlay => "Sequencer: play the moment",
             Op::SeqSwitch => "Sequencer: the overview or the roll",
@@ -559,11 +563,14 @@ impl Op {
             | Op::LyricsDelete
             | Op::LyricsUndo
             | Op::LyricsRedo => (LyricsEditor, Key),
-            Op::SynthAtom(_) | Op::SynthOctave(_) | Op::SynthKey(_) | Op::SynthTempo(_) => {
-                (Synth, Move)
-            }
+            Op::SynthAtom(_) | Op::SynthOctave(_) => (Synth, Move),
             Op::SynthNote(_) => (Synth, Key),
-            Op::SynthTheme | Op::SynthKeep | Op::SynthRevert => (Synth, Command),
+            Op::SynthNew
+            | Op::SynthSave
+            | Op::SynthSaveAs
+            | Op::SynthRename
+            | Op::SynthDelete
+            | Op::SynthUndo => (Synth, Command),
             Op::Seq(_) | Op::SeqSwitch => (Sequencer, Move),
             Op::SeqPlay => (Synth, Key),
             Op::ShaderLayer(_) | Op::ShaderMove(_) => (Shader, Move),

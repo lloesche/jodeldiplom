@@ -288,8 +288,7 @@ colour, a dress or a patch a theme may change reads it through the theme
 in force; the setting `karaoke_theme` in the settings file picks it
 (`"classic"`, the default, `"halloween"`, `"winter"`, `"spring"`, `"summer"` or `"fall"`; a name a theme had before,
 in its `formerly`, reads as it: `"spooky"` is Halloween), chosen in the
-window from the settings' list (and compared on the Synth tab from its
-header's).
+window from the settings' list.
 
 | Field of `Theme` | What it says | Read through |
 |---|---|---|

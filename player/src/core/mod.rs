@@ -753,9 +753,12 @@ pub struct State {
     pub karaoke: karaoke::KaraokeState,
     /// The Mixer tab: the desk's settings and what it shows.
     pub desk: desk::DeskState,
-    /// The Synth tab: the sound selected, its key, tempo and theme, the
-    /// keys held.
+    /// The Synth tab: the sound selected, the search, the name being
+    /// written, the keys held.
     pub synth: synth_tab::SynthTab,
+    /// The sound library as the Synth tab lists it: every sound, the
+    /// built-in ones and the user's.
+    pub shelf: crate::sounds::Shelf,
     /// The sound library's patches edited on the Synth tab and kept in the
     /// data folder: what the effects play, each theme's atoms on the sounds
     /// [`State::roles`] says.
@@ -858,6 +861,7 @@ impl State {
             karaoke: karaoke::KaraokeState::default(),
             desk,
             synth: synth_tab::SynthTab::default(),
+            shelf: crate::sounds::Shelf::default(),
             patches: sound_book::SoundBook::default(),
             roles: crate::themes::roles::RoleBank::default(),
             sounds_read_only: false,

@@ -213,6 +213,19 @@ impl SoundBook {
         Ok(patch)
     }
 
+    /// The sound `name`'s edit not kept yet dropped: it is as kept, or as
+    /// built, again; whether there was one.
+    pub fn undo(&mut self, name: &str) -> bool {
+        if self.pages.get(name).is_none_or(|p| p.edited.is_none()) {
+            return false;
+        }
+        if let Some(page) = Arc::make_mut(&mut self.pages).get_mut(name) {
+            page.edited = None;
+        }
+        self.revision = next_revision();
+        true
+    }
+
     /// The sound `name`'s patch back to as built, what was kept of it
     /// forgotten: whether something was kept (none: it was as built). The
     /// user's own sound has nothing beneath it: its edit alone goes
@@ -263,6 +276,11 @@ mod tests {
         book.edit("Pop", louder);
         assert_eq!(book.status("Pop"), PatchStatus::KeptEdited);
         assert_eq!(book.kept("Pop"), Some(edited));
+        // The edit since dropped: as kept; dropped again, nothing.
+        assert!(book.undo("Pop"));
+        assert!(!book.undo("Pop"));
+        assert_eq!(book.patch("Pop"), Some(edited));
+        book.edit("Pop", louder);
         assert_eq!(book.revert("Pop"), Some(true));
         assert_eq!(book.revert("Pop"), None);
         assert_eq!(book.patch("Pop"), Some(pop));
