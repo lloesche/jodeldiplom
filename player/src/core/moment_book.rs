@@ -13,6 +13,7 @@ use std::sync::{Arc, LazyLock};
 
 use crate::moment::edit::Edit;
 use crate::moment::{Book, Moment};
+use crate::sounds::Sounds;
 use crate::theme::{Theme, THEMES};
 use crate::themes::moments::{split, Split};
 use crate::themes::Themes;
@@ -141,7 +142,8 @@ pub struct MomentBooks {
 }
 
 /// The built-in themes' moments, read once.
-static BUILT_IN: LazyLock<MomentBooks> = LazyLock::new(|| MomentBooks::of(&Themes::built_in()));
+static BUILT_IN: LazyLock<MomentBooks> =
+    LazyLock::new(|| MomentBooks::of(&Themes::built_in(), &Sounds::built_in()));
 
 impl Default for MomentBooks {
     /// None edited or kept: each theme's as built.
@@ -152,13 +154,36 @@ impl Default for MomentBooks {
 
 impl MomentBooks {
     /// The game's themes' moments as `themes` have them: each beneath the
-    /// user's file, and the user's file over it, kept.
-    pub fn of(themes: &Themes) -> MomentBooks {
+    /// user's file, and the user's file over it, kept; their layered
+    /// instruments played on `sounds`.
+    pub fn of(themes: &Themes, sounds: &Sounds) -> MomentBooks {
         MomentBooks {
             shelves: (THEMES.iter())
-                .map(|t| Shelf::of(split(themes, t.name)))
+                .map(|t| Shelf::of(split(themes, sounds, t.name)))
                 .collect(),
         }
+    }
+
+    /// `fresh` (the books read again after the library or the themes
+    /// changed on disk) with what this one has that is not on disk yet
+    /// carried over: each draft, and a kept moment the disk does not hold
+    /// (a keep not written yet, or one that failed) as a draft, where the
+    /// moment is still there.
+    pub fn reloaded(&self, mut fresh: MomentBooks) -> MomentBooks {
+        for (old, new) in self.shelves.iter().zip(fresh.shelves.iter_mut()) {
+            for page in &mut new.pages {
+                let Some(was) = old.pages.iter().find(|p| p.name == page.name) else {
+                    continue;
+                };
+                let carried = match (&was.draft, &was.kept) {
+                    (Some(draft), _) => Some(draft.clone()),
+                    (None, Some(kept)) if page.kept.as_ref() != Some(kept) => Some(kept.clone()),
+                    _ => None,
+                };
+                page.draft = carried.filter(|m| m != page.in_force());
+            }
+        }
+        fresh
     }
 
     fn shelf(&self, theme: &Theme) -> &Shelf {
@@ -347,7 +372,7 @@ mod tests {
         let text = "lands = \"now\"\n[[track]]\nkind = \"notes\"\ninstrument = \"Pop\"\nnotes = [{ degree = 1 }]\n";
         let file = crate::themes::user_file(&user, "classic", "moments/mine.toml").unwrap();
         durable::write_atomic(&file, text.as_bytes()).unwrap();
-        let mut books = MomentBooks::of(&Themes::over(&user));
+        let mut books = MomentBooks::of(&Themes::over(&user), &Sounds::built_in());
         let mine = books.names(&CLASSIC).position(|n| n == "mine").unwrap();
         assert_eq!(books.status(&CLASSIC, mine), Status::Own);
         assert!(books.book(&CLASSIC).named("mine").is_some());
@@ -382,9 +407,38 @@ mod tests {
             .unwrap();
         let (name, kept) = books.keep(&CLASSIC, zap).unwrap();
         crate::themes::moments::save(&user, "classic", &name, Some(&kept)).unwrap();
-        let read = MomentBooks::of(&Themes::over(&user));
+        let read = MomentBooks::of(&Themes::over(&user), &Sounds::built_in());
         assert_eq!(read.status(&CLASSIC, zap), Status::Kept);
         assert_eq!(read.book(&CLASSIC).named("zap"), Some(&kept));
         assert_eq!(read.status(&HALLOWEEN, zap), Status::AsBuilt);
+    }
+
+    /// Read again (after the library changed), a draft is carried over,
+    /// and so is a keep the disk does not hold yet, as a draft; once the
+    /// disk holds it, it is kept.
+    #[test]
+    fn a_reload_carries_what_is_not_on_disk_over() {
+        let dir = jodel_testkit::TempDir::new("moments-reload");
+        let user = dir.join("themes");
+        let read = || MomentBooks::of(&Themes::over(&user), &Sounds::built_in());
+        let mut books = MomentBooks::default();
+        let zap = books.names(&CLASSIC).position(|n| n == "zap").unwrap();
+        let other = books.names(&CLASSIC).position(|n| n != "zap").unwrap();
+        for k in [zap, other] {
+            for lands in [Lands::Beat, Lands::Now] {
+                if books.status(&CLASSIC, k) == Status::AsBuilt {
+                    books.edit(&CLASSIC, k, &Edit::Lands(lands)).unwrap();
+                }
+            }
+            assert_eq!(books.status(&CLASSIC, k), Status::Edited);
+        }
+        let (name, kept) = books.keep(&CLASSIC, other).unwrap();
+        let again = books.reloaded(read());
+        assert_eq!(again.status(&CLASSIC, zap), Status::Edited);
+        assert_eq!(again.status(&CLASSIC, other), Status::Edited);
+        crate::themes::moments::save(&user, "classic", &name, Some(&kept)).unwrap();
+        let written = books.reloaded(read());
+        assert_eq!(written.status(&CLASSIC, other), Status::Kept);
+        assert_eq!(written.book(&CLASSIC).named(&name), Some(&kept));
     }
 }

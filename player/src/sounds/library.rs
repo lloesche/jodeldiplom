@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::{built_in_file, check_name, Kind, Origin, Sound, SoundError, Sounds};
 
 /// The sound library with its user's folder, written.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Library {
     /// The user's sounds' folder.
     dir: PathBuf,
@@ -76,7 +76,8 @@ impl Library {
         if built_in_file(name).is_some_and(|(kind, _)| kind != sound.kind()) {
             return Err(SoundError::Kind(name.to_owned()));
         }
-        if let Some(there) = self.sounds.clash(name).filter(|n| n != name) {
+        let other = self.sounds.clash(name).filter(|n| n != name);
+        if let Some(there) = other.or_else(|| self.sounds.user_clash(name)) {
             return Err(SoundError::Taken(there));
         }
         self.write(name, sound)
@@ -116,8 +117,11 @@ impl Library {
     /// Renames the user's own sound `from` to `to` (a name no other sound
     /// has, case aside), `between` done once the new name is there and
     /// before the old one goes (the themes' mappings moved to it), so a
-    /// crash anywhere leaves a sound under a name a theme maps. A rename in
-    /// case alone renames its file in place (`between` after it).
+    /// crash anywhere leaves a sound under every name a theme maps; one
+    /// that fails keeps the old name. A rename in case alone renames its
+    /// file in place, `between` after it: a crash between the two leaves
+    /// the themes naming the old spelling, which is then no sound (they
+    /// play the sound beneath until mapped again).
     pub fn rename(
         &mut self,
         from: &str,
@@ -135,7 +139,9 @@ impl Library {
         if from == to {
             return Ok(());
         }
-        if let Some(there) = self.sounds.clash(to).filter(|n| n != from) {
+        let other = self.sounds.clash(to).filter(|n| n != from);
+        let user = self.sounds.user_clash(to).filter(|n| n != from);
+        if let Some(there) = other.or(user) {
             return Err(SoundError::Taken(there));
         }
         let Some((kind, bytes)) = self.sounds.user_bytes(from) else {

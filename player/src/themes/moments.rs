@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Layer, Source, Themes};
 use crate::moment::{Moment, FOLDER};
+use crate::sounds::Sounds;
 use crate::store::writer::Writer;
 use crate::theme::Theme;
 use crate::work::outbox::Outbox;
@@ -37,7 +38,7 @@ pub struct Split {
 /// The moment `layer` holds, named `name`, if it reads ([`crate::moment::read`]:
 /// its layered instruments found in `theme`'s layers); one that does not
 /// is noted in the trace, the one beneath it taken.
-fn read(themes: &Themes, theme: &str, layer: &Layer, name: &str) -> Option<Moment> {
+fn read(themes: (&Themes, &Sounds), theme: &str, layer: &Layer, name: &str) -> Option<Moment> {
     let text = String::from_utf8_lossy(&layer.bytes);
     crate::moment::read(themes, theme, name, &text)
         .map_err(|e| {
@@ -52,18 +53,18 @@ fn read(themes: &Themes, theme: &str, layer: &Layer, name: &str) -> Option<Momen
 
 /// `theme`'s moments in `themes`, each split at the user's own file of
 /// it, in their files' order.
-pub fn split(themes: &Themes, theme: &str) -> Vec<Split> {
+pub fn split(themes: &Themes, sounds: &Sounds, theme: &str) -> Vec<Split> {
     let own = |l: &Layer| l.theme == theme && l.source == Source::User;
     (themes.files(theme, FOLDER).into_iter())
         .filter_map(|file| {
             let name = file.strip_suffix(".toml")?.to_owned();
             let layers = themes.layers(theme, &path(&name));
-            let under =
-                (layers.iter().filter(|l| !own(l))).find_map(|l| read(themes, theme, l, &name));
+            let under = (layers.iter().filter(|l| !own(l)))
+                .find_map(|l| read((themes, sounds), theme, l, &name));
             let mine = layers
                 .iter()
                 .find(|l| own(l))
-                .and_then(|l| read(themes, theme, l, &name));
+                .and_then(|l| read((themes, sounds), theme, l, &name));
             (under.is_some() || mine.is_some()).then_some(Split {
                 name,
                 under,
@@ -135,7 +136,7 @@ mod tests {
     fn a_kept_moment_reads_back_over_the_one_beneath_it() {
         let dir = jodel_testkit::TempDir::new("moments-kept");
         let user = dir.join("themes");
-        let built = split(&Themes::built_in(), "halloween");
+        let built = split(&Themes::built_in(), &Sounds::built_in(), "halloween");
         let zap = built.iter().find(|s| s.name == "zap").unwrap();
         assert!(zap.own.is_none());
         let mut louder = zap.under.clone().unwrap();
@@ -144,16 +145,19 @@ mod tests {
         let file = crate::themes::user_file(&user, "halloween", &path("zap")).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(!text.contains('\r'), "LF line endings");
-        let again = split(&Themes::over(&user), "halloween");
+        let again = split(&Themes::over(&user), &Sounds::built_in(), "halloween");
         let zap2 = again.iter().find(|s| s.name == "zap").unwrap();
         assert_eq!(zap2.own.as_ref(), Some(&louder));
         assert_eq!(zap2.under, zap.under);
         assert_eq!(
-            split(&Themes::over(&user), "fall"),
-            split(&Themes::built_in(), "fall")
+            split(&Themes::over(&user), &Sounds::built_in(), "fall"),
+            split(&Themes::built_in(), &Sounds::built_in(), "fall")
         );
         save(&user, "halloween", "zap", None).unwrap();
         save(&user, "halloween", "zap", None).unwrap();
-        assert_eq!(split(&Themes::over(&user), "halloween"), built);
+        assert_eq!(
+            split(&Themes::over(&user), &Sounds::built_in(), "halloween"),
+            built
+        );
     }
 }

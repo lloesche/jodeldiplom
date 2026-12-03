@@ -420,9 +420,24 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     }
 }
 
+/// Whether a change to the sound library is refused this session (it is
+/// not written: [`State::sounds_read_only`]), said.
+fn refused(state: &mut State) -> bool {
+    if state.sounds_read_only {
+        state.error(
+            "Not kept: your old instruments are not all in the sound library yet, \
+             so it is not written this session",
+        );
+    }
+    state.sounds_read_only
+}
+
 /// The atom's patch kept as it is now, written as its sound in the user's
 /// sounds.
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
+    if refused(state) {
+        return;
+    }
     let name = sound_of(state, atom(state));
     match state.patches.keep(&name) {
         Ok(patch) => {
@@ -442,6 +457,9 @@ fn keep(state: &mut State, fx: &mut Vec<Effect>) {
 /// The atom's patch back to its sound as built, the user's file of it
 /// gone (what was kept of it forgotten).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
+    if refused(state) {
+        return;
+    }
     let name = sound_of(state, atom(state));
     let Some(kept) = state.patches.revert(&name) else {
         return;

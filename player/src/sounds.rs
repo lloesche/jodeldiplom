@@ -175,8 +175,9 @@ pub enum SoundError {
     Kind(String),
     /// The file system's.
     Io(io::Error),
-    /// Something else that failed along with the change (a theme's file).
-    Other(String),
+    /// Renamed, but these themes (their files did not read or could not be
+    /// written) still map the old name.
+    Remap(Vec<String>),
 }
 
 impl fmt::Display for SoundError {
@@ -189,7 +190,13 @@ impl fmt::Display for SoundError {
             SoundError::Own(name) => write!(f, "{name} is your own: it has no built-in sound"),
             SoundError::Kind(name) => write!(f, "{name} is built in as another kind of sound"),
             SoundError::Io(e) => e.fmt(f),
-            SoundError::Other(why) => f.write_str(why),
+            SoundError::Remap(themes) => {
+                write!(
+                    f,
+                    "these themes still map its old name: {}",
+                    themes.join(", ")
+                )
+            }
         }
     }
 }
@@ -310,11 +317,12 @@ fn built_in_file(name: &str) -> Option<(Kind, &'static [u8])> {
 }
 
 /// The user's folder as last listed ([`Sounds::scan`]): each sound's name
-/// and the kinds of its files, and each name by its lower case.
+/// and the kinds of its files, and the names by their lower case (more
+/// than one on a file system that tells case apart).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Index {
     files: HashMap<String, Vec<Kind>>,
-    lower: HashMap<String, String>,
+    lower: HashMap<String, Vec<String>>,
 }
 
 impl Index {
@@ -335,7 +343,10 @@ impl Index {
             if !kinds.contains(&kind) {
                 kinds.push(kind);
             }
-            index.lower.insert(name.to_lowercase(), name.to_owned());
+            let spelled = index.lower.entry(name.to_lowercase()).or_default();
+            if !spelled.iter().any(|n| n == name) {
+                spelled.push(name.to_owned());
+            }
         }
         index
     }
@@ -458,7 +469,16 @@ impl Sounds {
         }
         let lower = name.to_lowercase();
         let built = BUILT_IN.lower.get(&lower).map(|n| (*n).to_owned());
-        built.or_else(|| self.index.lower.get(&lower).cloned())
+        built.or_else(|| self.index.lower.get(&lower)?.first().cloned())
+    }
+
+    /// The name of a user's file spelled otherwise than `name` but for
+    /// case, if there is one (`chime.txt` beside the built-in `Chime`: on
+    /// a file system that does not tell case apart, writing `Chime.txt`
+    /// would write over it).
+    pub(crate) fn user_clash(&self, name: &str) -> Option<String> {
+        let spelled = self.index.lower.get(&name.to_lowercase())?;
+        spelled.iter().find(|n| *n != name).cloned()
     }
 
     /// The sound `name` as built, if it is a built-in one.

@@ -7,10 +7,14 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::core::moment_book::MomentBooks;
+use crate::core::sound_book::SoundBook;
 use crate::core::Action;
-use crate::sounds::{Library, Sound, SoundError};
+use crate::sounds::{Library, Sound, SoundError, Sounds};
 use crate::store::dirs::Data;
 use crate::store::writer::Writer;
+use crate::themes::roles::RoleBank;
+use crate::themes::Themes;
 use crate::work::outbox::Outbox;
 
 /// A change to the library or to a theme's sounds.
@@ -87,7 +91,7 @@ impl LibraryJob {
                 // The new name written, the themes' mappings moved to it,
                 // then the old one gone: a crash anywhere leaves every
                 // mapping naming a sound there is.
-                let remap = || roles::rename_sound(themes, &from, &to).map_err(SoundError::Other);
+                let remap = || roles::rename_sound(themes, &from, &to).map_err(SoundError::Remap);
                 let done = library.rename(&from, &to, remap);
                 (done, format!("The sound {from} was not renamed"))
             }
@@ -100,11 +104,37 @@ impl LibraryJob {
     }
 }
 
+/// The library and the themes as on disk after a job, read on the
+/// store's thread for the app to take ([`Action::LibraryChanged`]): the
+/// sounds' book, each theme's atoms' sounds, and the moments (whose
+/// layered instruments the mappings resolve).
+#[derive(Clone, Debug)]
+pub struct Reloaded {
+    /// The sounds' book as on disk.
+    pub sounds: SoundBook,
+    /// Each theme's atom's sound.
+    pub roles: RoleBank,
+    /// The moments.
+    pub moments: MomentBooks,
+}
+
+impl Reloaded {
+    /// Everything read from `sounds` and the user's themes in `themes`.
+    pub fn read(sounds: &Sounds, themes: &Path) -> Reloaded {
+        let themes = Themes::over(themes);
+        Reloaded {
+            sounds: SoundBook::load(sounds),
+            roles: crate::themes::roles::load(&themes, sounds),
+            moments: MomentBooks::of(&themes, sounds),
+        }
+    }
+}
+
 /// Does the library's jobs in the data folder, on a thread of its own: in
-/// the order asked, one at a time ([`Writer`]). Each job done, the app is
-/// told ([`crate::core::Action::LibraryChanged`]: it reads the library and
-/// the themes' mappings again); a failure is said with
-/// [`crate::core::Action::Failed`].
+/// the order asked, one at a time ([`Writer`]). Each job done (or failed),
+/// what is on disk is read again there and sent to the app
+/// ([`Action::LibraryChanged`], which carries the edits not kept yet over
+/// it); a failure is said with [`Action::Failed`].
 pub struct LibraryStore {
     writer: Writer<LibraryJob>,
 }
@@ -117,7 +147,8 @@ impl LibraryStore {
         let told = outbox.clone();
         let writer = Writer::new(outbox, move |job: LibraryJob| {
             let done = job.run(&mut library, &themes);
-            told.send(Action::LibraryChanged);
+            let fresh = Reloaded::read(library.sounds(), &themes);
+            told.send(Action::LibraryChanged(Box::new(fresh)));
             done
         });
         LibraryStore { writer }

@@ -762,6 +762,10 @@ pub struct State {
     pub patches: sound_book::SoundBook,
     /// The sound each theme's atom is played on, as the themes map them.
     pub roles: crate::themes::roles::RoleBank,
+    /// Whether the sound library is not written this session (the old
+    /// instruments not all taken into it: [`crate::themes::migrate`]):
+    /// keeping and setting back are refused up front.
+    pub sounds_read_only: bool,
     /// The game's moments edited on the Synth tab's sequencer and kept in
     /// the user's themes (each theme's book in force is what the game
     /// plays).
@@ -856,6 +860,7 @@ impl State {
             synth: synth_tab::SynthTab::default(),
             patches: sound_book::SoundBook::default(),
             roles: crate::themes::roles::RoleBank::default(),
+            sounds_read_only: false,
             moments: moment_book::MomentBooks::default(),
             shader: shader_tab::ShaderTab::default(),
             mic: None,

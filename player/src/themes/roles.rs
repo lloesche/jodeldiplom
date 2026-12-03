@@ -174,13 +174,21 @@ impl Maps {
     }
 }
 
-/// The atoms the layered sound `name`'s layers are, as the game plays
-/// them, if it is one and every layer is an atom's name.
-fn layer_atoms(sounds: &Sounds, name: &str) -> Option<Vec<Atom>> {
-    let Some(Sound::Layers(names)) = sounds.sound(name) else {
-        return None;
-    };
-    let atoms: Option<Vec<Atom>> = names.iter().map(|n| Atom::named(n)).collect();
+/// What a sound plays a role with, as read once: an atom's patch, or a
+/// layered role's atoms.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "made and taken apart at once, one at a time"
+)]
+enum Played {
+    Patch(Patch),
+    Atoms(Vec<Atom>),
+}
+
+/// The atoms `sound`'s layers are, as the game plays them, if every
+/// layer is an atom's name.
+fn layer_atoms(name: &str, layers: &[String]) -> Option<Vec<Atom>> {
+    let atoms: Option<Vec<Atom>> = layers.iter().map(|n| Atom::named(n)).collect();
     if atoms.is_none() {
         crate::trace::note(format_args!(
             "themes: the layered sound {name} has a layer the game has no role of: it is not played"
@@ -189,21 +197,25 @@ fn layer_atoms(sounds: &Sounds, name: &str) -> Option<Vec<Atom>> {
     atoms
 }
 
-/// Whether the sound `sound` plays `role` in the game: an atom's, a
-/// patch; a layered role's, a layered sound of atoms ([`layer_atoms`]).
-fn plays(sounds: &Sounds, role: &str, sound: &str) -> bool {
-    match Atom::named(role) {
-        Some(_) => sounds.patch(sound).is_some(),
-        None => layer_atoms(sounds, sound).is_some(),
+/// What the sound `sound` plays `role` with in the game, read once (an
+/// atom's, a patch; a layered role's, a layered sound of atoms), if it
+/// plays it.
+fn playable(sounds: &Sounds, role: &str, sound: &str) -> Option<Played> {
+    match (Atom::named(role), sounds.sound(sound)?) {
+        (Some(_), Sound::Patch(p)) => Some(Played::Patch(p)),
+        (None, Sound::Layers(layers)) => layer_atoms(sound, &layers).map(Played::Atoms),
+        _ => None,
     }
 }
 
 /// The sound `role` plays in `maps`' theme: the first of its mappings
-/// whose sound plays it; none's does, the first.
-fn resolve_in(sounds: &Sounds, maps: &Maps, role: &str) -> RoleSound {
+/// whose sound plays it (and what it plays it with); none's does, the
+/// first.
+fn resolve_in(sounds: &Sounds, maps: &Maps, role: &str) -> (RoleSound, Option<Played>) {
     let mappings = maps.mappings(role);
-    let at = mappings.iter().position(|m| plays(sounds, role, &m.sound));
-    let k = at.unwrap_or(0);
+    let found = (mappings.iter().enumerate())
+        .find_map(|(k, m)| Some((k, playable(sounds, role, &m.sound)?)));
+    let k = found.as_ref().map_or(0, |(k, _)| *k);
     for passed in &mappings[..k] {
         crate::trace::note(format_args!(
             "themes: {} maps {role} to {}, which does not play it: passed over",
@@ -211,18 +223,20 @@ fn resolve_in(sounds: &Sounds, maps: &Maps, role: &str) -> RoleSound {
         ));
     }
     let taken = mappings[k].clone();
-    RoleSound {
+    let role = RoleSound {
         role: role.to_owned(),
         sound: taken.sound,
         from: taken.from,
-        found: at.is_some(),
+        found: found.is_some(),
         passed: mappings[..k].to_vec(),
-    }
+    };
+    (role, found.map(|(_, played)| played))
 }
 
-/// The sound `role` plays in `theme` ([`Maps`], [`resolve_in`]).
-pub fn resolve(themes: &Themes, theme: &str, role: &str) -> RoleSound {
-    resolve_in(themes.sounds(), &Maps::of(themes, theme), role)
+/// The sound `role` plays in `theme` of `themes`, from `sounds` ([`Maps`],
+/// [`resolve_in`]).
+pub fn resolve(themes: &Themes, sounds: &Sounds, theme: &str, role: &str) -> RoleSound {
+    resolve_in(sounds, &Maps::of(themes, theme), role).0
 }
 
 /// The layered roles: the built-in layered sounds' names (`Brass`), and
@@ -244,37 +258,48 @@ pub fn roles(themes: &Themes, theme: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every role in `theme` with the sound it plays ([`roles`],
+/// Every role in `theme` with the sound it plays from `sounds` ([`roles`],
 /// [`resolve`]): what the Themes tab lists.
-pub fn role_sounds(themes: &Themes, theme: &str) -> Vec<RoleSound> {
+pub fn role_sounds(themes: &Themes, sounds: &Sounds, theme: &str) -> Vec<RoleSound> {
     let maps = Maps::of(themes, theme);
     (roles(themes, theme).iter())
-        .map(|role| resolve_in(themes.sounds(), &maps, role))
+        .map(|role| resolve_in(sounds, &maps, role).0)
         .collect()
 }
 
-/// The atoms the layered role `name` strikes in `theme` (`Brass`: its
-/// saw and its phase distortion), if it has a sound that plays it.
-pub fn layered(themes: &Themes, theme: &str, name: &str) -> Option<Vec<Atom>> {
-    let role = resolve(themes, theme, name);
-    role.found
-        .then(|| layer_atoms(themes.sounds(), &role.sound))
-        .flatten()
+/// The atoms the layered role `name` strikes in `theme` from `sounds`
+/// (`Brass`: its saw and its phase distortion), if it has a sound that
+/// plays it.
+pub fn layered(themes: &Themes, sounds: &Sounds, theme: &str, name: &str) -> Option<Vec<Atom>> {
+    match resolve_in(sounds, &Maps::of(themes, theme), name).1? {
+        Played::Atoms(atoms) => Some(atoms),
+        Played::Patch(_) => None,
+    }
 }
 
-/// The sound `atom` plays in `maps`' theme and its patch as the library
-/// has it. An atom has a built-in sound named like it, a patch, so its
-/// default mapping always plays it.
+/// The built-in sound named like `atom`, as built: there is one for every
+/// atom, in the player itself (its tests read every one).
+fn built_in_sound(atom: Atom) -> Patch {
+    let sound = Sounds::built_in().as_built(atom.name());
+    match sound {
+        Some(Sound::Patch(p)) => p,
+        _ => unreachable!("the player has a built-in sound {}", atom.name()),
+    }
+}
+
+/// The sound `atom` plays in `maps`' theme and its patch as read for it;
+/// the built-in sound named like the atom where none plays it (a file
+/// gone between the listing and the read).
 fn atom_patch(sounds: &Sounds, maps: &Maps, atom: Atom) -> (String, Patch) {
-    let role = resolve_in(sounds, maps, atom.name());
-    let patch = (sounds.patch(&role.sound))
-        .unwrap_or_else(|| panic!("there is no built-in sound {}", atom.name()));
-    (role.sound, patch)
+    match resolve_in(sounds, maps, atom.name()) {
+        (role, Some(Played::Patch(p))) => (role.sound, p),
+        _ => (atom.name().to_owned(), built_in_sound(atom)),
+    }
 }
 
-/// The sound `atom` plays in `theme` and its patch as the library has it.
-pub fn patch(themes: &Themes, theme: &str, atom: Atom) -> (String, Patch) {
-    atom_patch(themes.sounds(), &Maps::of(themes, theme), atom)
+/// The sound `atom` plays in `theme` and its patch as `sounds` has it.
+pub fn patch(themes: &Themes, sounds: &Sounds, theme: &str, atom: Atom) -> (String, Patch) {
+    atom_patch(sounds, &Maps::of(themes, theme), atom)
 }
 
 /// The sound each of the game's themes' atoms is played on, in the
@@ -307,25 +332,25 @@ impl RoleBank {
     }
 }
 
-/// The game's themes' roles as `themes` have them: the sound each atom is
-/// played on ([`RoleBank`]).
-pub fn load(themes: &Themes) -> RoleBank {
+/// The game's themes' roles as `themes` map them to `sounds`: the sound
+/// each atom is played on ([`RoleBank`]).
+pub fn load(themes: &Themes, sounds: &Sounds) -> RoleBank {
     let maps: Vec<Maps> = (crate::theme::THEMES.iter())
         .map(|t| Maps::of(themes, t.name))
         .collect();
-    let sounds = (conductor::every())
-        .map(|(theme, atom)| atom_patch(themes.sounds(), &maps[theme.place()], atom).0)
+    let names = (conductor::every())
+        .map(|(theme, atom)| atom_patch(sounds, &maps[theme.place()], atom).0)
         .collect();
-    RoleBank { sounds }
+    RoleBank { sounds: names }
 }
 
 /// The built-in themes' roles, and every atom's patch in them, in the
 /// synth's bank's order.
 static BUILT_IN: LazyLock<(RoleBank, Vec<Patch>)> = LazyLock::new(|| {
-    let themes = Themes::built_in();
-    let bank = load(&themes);
+    let (themes, sounds) = (Themes::built_in(), Sounds::built_in());
+    let bank = load(&themes, &sounds);
     let patches = (conductor::every())
-        .map(|(theme, atom)| patch(&themes, theme.name, atom).1)
+        .map(|(theme, atom)| patch(&themes, &sounds, theme.name, atom).1)
         .collect();
     (bank, patches)
 });
@@ -342,7 +367,6 @@ pub fn built_in_own(theme: &Theme, atom: Atom) -> bool {
     let maps = Maps::of(&Themes::built_in(), theme.name);
     maps.mappings(atom.name())[0].from == Mapped::Own(Source::BuiltIn)
 }
-
 /// The instruments a track can be played on in the built-in theme at
 /// `place` ([`Theme::place`]), as the sequencer offers them: its layered
 /// ones first (`Brass`: one instrument, its layers' patches each edited
@@ -354,7 +378,7 @@ pub fn choices(place: usize) -> &'static [crate::moment::Instrument] {
             .map(|t| {
                 let maps = Maps::of(&themes, t.name);
                 let layered = (layered_roles(&maps).into_iter()).filter_map(|name| {
-                    let atoms = layered(&themes, t.name, &name)?;
+                    let atoms = layered(&themes, &Sounds::built_in(), t.name, &name)?;
                     Some(crate::moment::Instrument { name, atoms })
                 });
                 let atoms = Atom::ALL.map(|a| crate::moment::Instrument::named(a.name()));
@@ -433,8 +457,8 @@ pub fn set_sound(user: &Path, theme: &str, role: &str, sound: Option<&str>) -> i
 /// Every mapping to the sound `from` in the user's themes in `user` made
 /// one to `to` (the sound renamed), each theme's file whole or not at
 /// all. A theme whose file does not read or cannot be written is noted and
-/// let be; they are said at the end.
-pub fn rename_sound(user: &Path, from: &str, to: &str) -> Result<(), String> {
+/// let be; they are given at the end (each theme's name).
+pub fn rename_sound(user: &Path, from: &str, to: &str) -> Result<(), Vec<String>> {
     let mut failed = Vec::new();
     for theme in crate::store::mover::names(user) {
         let Some(file) = user_file(user, &theme, FILE) else {
@@ -458,15 +482,12 @@ pub fn rename_sound(user: &Path, from: &str, to: &str) -> Result<(), String> {
         });
         if let Err(e) = done {
             crate::trace::note(format_args!("themes: {theme}/{FILE}: {e}"));
-            failed.push(format!("{theme} ({e})"));
+            failed.push(theme);
         }
     }
     match failed.is_empty() {
         true => Ok(()),
-        false => Err(format!(
-            "these themes still map {from}: {}",
-            failed.join(", ")
-        )),
+        false => Err(failed),
     }
 }
 

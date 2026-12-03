@@ -365,6 +365,9 @@ fn patch_files_are_pinned_and_every_version_is_read() {
     let kept = pinned(&cache::PATCH, "txt", to_text(&pop).as_bytes());
     let kept = String::from_utf8(kept).unwrap();
     assert_eq!(from_text(&kept, Some(built)), Some(pop));
+    // The sample of this version reads as a sound's file.
+    let now = std::fs::read_to_string(sample(&cache::PATCH, cache::PATCH.version, "txt")).unwrap();
+    assert_eq!(from_text(&now, Some(built)), Some(pop));
     // The user's work: every version's sample is still read (version 1's
     // theme and atom read past), and so is a file without a header.
     for version in 1..=cache::PATCH.version {

@@ -109,13 +109,13 @@ fn listing(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// The old instruments taken in sound as they did; the old folders and
 /// the plan are gone; what could not be taken is kept apart.
 fn check(data: &Data) {
-    let themes = Themes::of(data);
-    let (bank, book) = (roles::load(&themes), SoundBook::load(themes.sounds()));
+    let themes = Themes::over(data.themes());
+    let sounds = Sounds::over(data.sounds());
+    let (bank, book) = (roles::load(&themes, &sounds), SoundBook::load(&sounds));
     for (theme, atom, patch) in expected() {
         let played = bank.patch(&book, theme, atom);
         assert_eq!(played, patch, "{} {atom:?}", theme.name);
     }
-    let sounds = themes.sounds();
     assert_eq!(sounds.entry("Nib").unwrap().origin, Origin::Edited);
     assert_eq!(
         sounds.entry("Halloween Chime").unwrap().origin,
@@ -124,14 +124,14 @@ fn check(data: &Data) {
     assert_eq!(sounds.entry("Halloween Nib").unwrap().origin, Origin::Own);
     assert_eq!(sounds.entry("Mine Pop").unwrap().origin, Origin::Own);
     // Mine's pop: its theme maps it, over Fall's.
-    let r = roles::resolve(&themes, "mine", "Pop");
+    let r = roles::resolve(&themes, &sounds, "mine", "Pop");
     assert_eq!(
         (r.sound.as_str(), &r.from),
         ("Mine Pop", &Mapped::Own(super::super::Source::User))
     );
     let mut mine = FALL.patch(Atom::Pop);
     mine.level = -1.0;
-    assert_eq!(roles::patch(&themes, "mine", Atom::Pop).1, mine);
+    assert_eq!(roles::patch(&themes, &sounds, "mine", Atom::Pop).1, mine);
     // Halloween's chime: the built-in theme maps it already; its nib anew,
     // in a file of the user's mappings alone.
     let halloween =
@@ -139,7 +139,7 @@ fn check(data: &Data) {
     assert_eq!(halloween, "Nib = \"Halloween Nib\"\n");
     assert!(!data.themes().join("halloween").join(MANIFEST).exists());
     assert_eq!(
-        roles::layered(&themes, "winter", "Brass"),
+        roles::layered(&themes, &sounds, "winter", "Brass"),
         Some(vec![Atom::BrassPd])
     );
     // Whole patches where they were flattened.
@@ -159,8 +159,8 @@ fn check(data: &Data) {
     assert!(apart.join("ghost").join(OLD).join("Pop.txt").exists());
     assert!(apart.join("fall").join(OLD).join("Kazoo.txt").exists());
     assert!(apart.join("broken").join(OLD).join("Pop.txt").exists());
-    assert_eq!(themes.sounds().entry("Fall Kazoo"), None);
-    assert_eq!(themes.sounds().entry("Broken Pop"), None);
+    assert_eq!(sounds.entry("Fall Kazoo"), None);
+    assert_eq!(sounds.entry("Broken Pop"), None);
 }
 
 /// The old instruments are taken into the library once: each sounds as it

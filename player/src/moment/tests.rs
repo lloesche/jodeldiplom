@@ -74,7 +74,7 @@ fn a_file_that_does_not_read_is_the_one_beneath_it() {
         "[[track]]\nkind = \"moment\"\nmoment = \"nowhere\"\n",
     );
     let themes = Themes::over(&user);
-    let book = Book::of(&themes, "fall");
+    let book = Book::of(&themes, &crate::sounds::Sounds::built_in(), "fall");
     let built = book_of(&[]).unwrap();
     assert_eq!(book.named("zap"), built.named("zap"));
     assert!(book.named("odd").is_none());

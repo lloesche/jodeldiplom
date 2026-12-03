@@ -109,17 +109,31 @@ impl SoundBook {
         }
     }
 
-    /// The book read again from `sounds` (after the library changed), the
-    /// edits not kept yet kept on where their sounds still are.
+    /// The book read again from `sounds` (after the library changed), what
+    /// this one has that is not on disk carried over ([`SoundBook::carried_onto`]).
     pub fn reloaded(&self, sounds: &Sounds) -> SoundBook {
-        let mut book = SoundBook::load(sounds);
-        let pages = Arc::make_mut(&mut book.pages);
-        for (name, page) in self.pages.iter() {
-            if let (Some(edit), Some(now)) = (page.edited, pages.get_mut(name)) {
-                now.edited = (Some(edit) != now.stored()).then_some(edit);
-            }
+        self.carried_onto(SoundBook::load(sounds))
+    }
+
+    /// `fresh` (the book as read from disk after the library changed) with
+    /// what this one has that is not on disk carried over, where its sound
+    /// is still there: each edit not kept yet, and a keep the disk does not
+    /// hold (not written yet, or failed) as an edit: a keep is a keep once
+    /// it is on disk.
+    pub fn carried_onto(&self, mut fresh: SoundBook) -> SoundBook {
+        let pages = Arc::make_mut(&mut fresh.pages);
+        for (name, was) in self.pages.iter() {
+            let Some(now) = pages.get_mut(name) else {
+                continue;
+            };
+            let carried = match (was.edited, was.kept) {
+                (Some(edit), _) => Some(edit),
+                (None, Some(kept)) if now.kept != Some(kept) => Some(kept),
+                _ => None,
+            };
+            now.edited = carried.filter(|p| Some(*p) != now.stored());
         }
-        book
+        fresh
     }
 
     /// The sound `name`'s patch: edited, kept, or as built; none if the
@@ -280,6 +294,18 @@ mod tests {
         let (mine, chime) = (book.patch("Mine"), book.patch("Chime"));
         let again = book.reloaded(library.sounds());
         assert_eq!((again.patch("Mine"), again.patch("Chime")), (mine, chime));
+        // A keep the disk does not hold (not written, or failed) is an
+        // edit again; one it holds is kept.
+        let mut kept = again.clone();
+        kept.keep("Chime").unwrap();
+        let unwritten = kept.reloaded(library.sounds());
+        assert_eq!(unwritten.status("Chime"), PatchStatus::Edited);
+        assert_eq!(unwritten.patch("Chime"), chime);
+        library
+            .save("Chime", &Sound::Patch(chime.unwrap()))
+            .unwrap();
+        let written = kept.reloaded(library.sounds());
+        assert_eq!(written.status("Chime"), PatchStatus::Kept);
         assert_eq!(book.revert("Mine"), Some(false));
         assert_eq!(book.patch("Mine"), Some(pop));
         assert_eq!(book.revert("Mine"), None);

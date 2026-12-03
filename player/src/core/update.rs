@@ -199,8 +199,12 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         }
         Action::Ready { path, job, facts } => work::ready(state, path, job, facts),
         Action::Failed(text) => state.error(text),
-        // The app read the library again before this ([crate::app::App]).
-        Action::LibraryChanged => {}
+        Action::LibraryChanged(fresh) => {
+            let fresh = *fresh;
+            state.patches = state.patches.carried_onto(fresh.sounds);
+            state.roles = fresh.roles;
+            state.moments = state.moments.reloaded(fresh.moments);
+        }
         Action::Info(text) => state.info(text),
         Action::QueueSaved(result) => queue::saved(state, result),
         Action::PlaylistRead { path, tracks, how } => {
@@ -296,7 +300,7 @@ fn is_input(action: &Action) -> bool {
         | Action::QueueSaved(_)
         | Action::PlaylistRead { .. }
         | Action::Failed(_)
-        | Action::LibraryChanged
+        | Action::LibraryChanged(_)
         | Action::Info(_) => false,
     }
 }

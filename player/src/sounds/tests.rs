@@ -109,6 +109,21 @@ fn an_edit_stands_over_the_built_in_sound() {
         library.save("chime", &Sound::Patch(built)),
         Err(SoundError::Taken(_))
     ));
+    // A file made by hand under another case is a sound of its own, never
+    // written over by an edit of the built-in one.
+    put(&user.join("pop.txt"), "engine analog\n");
+    let mut library = Library::open(&user);
+    assert_eq!(library.sounds().entry("pop").unwrap().origin, Origin::Own);
+    let pop = library.sounds().patch("Pop").unwrap();
+    assert!(matches!(
+        library.save("Pop", &Sound::Patch(pop)),
+        Err(SoundError::Taken(n)) if n == "pop"
+    ));
+    assert_eq!(
+        std::fs::read_to_string(user.join("pop.txt")).unwrap(),
+        "engine analog\n"
+    );
+    library.delete("pop").unwrap();
     // A layered one stands in the built-in one's place.
     let brass = Sound::Layers(vec!["BrassPd".into()]);
     library.save("Brass", &brass).unwrap();
@@ -185,7 +200,9 @@ fn the_user_s_own_sounds_are_made_renamed_and_deleted() {
     assert_eq!(library.sounds().sound("Soggy"), Some(wet.clone()));
     assert_eq!(library.sounds().entry("wet pop"), None);
     // A failure between keeps the old name.
-    let failed = library.rename("Soggy", "Damp", || Err(SoundError::Other("no".into())));
+    let failed = library.rename("Soggy", "Damp", || {
+        Err(SoundError::Remap(vec!["no".into()]))
+    });
     assert!(failed.is_err());
     assert!(library.sounds().entry("Soggy").is_some());
     library.delete("Damp").unwrap();

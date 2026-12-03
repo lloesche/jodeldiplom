@@ -20,10 +20,11 @@
 //! [`Themes`] is the one way theme data is read: every file at a path in a
 //! theme's layers ([`Themes::layers`]), the files of a folder there
 //! ([`Themes::files`]), where the user's copy of one is kept
-//! ([`user_file`]), and the sound library the themes play
-//! ([`Themes::sounds`]). The themes' `theme.toml`s are read once, when it
-//! is made; the user's other files are read wherever the data folder is
-//! now (it may be moving: [`crate::store::mover`]).
+//! ([`user_file`]). The themes' `theme.toml`s are read once, when it is
+//! made; the user's other files are read wherever the data folder is now
+//! (it may be moving: [`crate::store::mover`]). The sounds the themes play
+//! are read apart ([`crate::sounds::Sounds`]), and passed with the themes
+//! where both are needed ([`roles`]).
 
 pub mod migrate;
 pub mod moments;
@@ -35,8 +36,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::sounds::Sounds;
-use crate::store::dirs::Data;
 use crate::store::names::plain as plain_name;
 
 /// The built-in themes' files, as the build script embeds them.
@@ -122,7 +121,7 @@ pub fn user_file(user: &Path, theme: &str, path: &str) -> Option<PathBuf> {
 }
 
 /// The themes, built in and the user's ([`Themes::over`]): the layers a
-/// theme's files are read through, and the sound library they play.
+/// theme's files are read through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Themes {
     /// The user's themes' folder, if there is one.
@@ -132,41 +131,24 @@ pub struct Themes {
     /// a theme without a base, or one not there, or one named already: a
     /// circle ends there).
     chains: HashMap<String, Vec<String>>,
-    /// The sound library.
-    sounds: Sounds,
 }
 
 impl Themes {
-    /// The built-in themes alone, playing the built-in sounds: as built.
+    /// The built-in themes alone: as built.
     pub fn built_in() -> Themes {
-        Themes::with(None, Sounds::built_in())
+        Themes::with(None)
     }
 
-    /// The user's themes in the folder `user` over the built-in ones,
-    /// playing the built-in sounds ([`Themes::of`]: the user's too).
+    /// The user's themes in the folder `user` over the built-in ones.
     pub fn over(user: impl Into<PathBuf>) -> Themes {
-        Themes::with(Some(user.into()), Sounds::built_in())
+        Themes::with(Some(user.into()))
     }
 
-    /// The user's themes in the data folder `data` over the built-in
-    /// ones, playing the user's sounds there over the built-in ones: what
-    /// the game plays.
-    pub fn of(data: &Data) -> Themes {
-        Themes::with(Some(data.themes()), Sounds::over(data.sounds()))
-    }
-
-    /// The same themes playing `sounds`.
-    pub fn with_sounds(self, sounds: Sounds) -> Themes {
-        Themes { sounds, ..self }
-    }
-
-    /// The themes with the user's in `user`, their `theme.toml`s read,
-    /// playing `sounds`.
-    fn with(user: Option<PathBuf>, sounds: Sounds) -> Themes {
+    /// The themes with the user's in `user`, their `theme.toml`s read.
+    fn with(user: Option<PathBuf>) -> Themes {
         let mut themes = Themes {
             user,
             chains: HashMap::new(),
-            sounds,
         };
         let mut names: BTreeSet<String> = (built_in::FILES.iter())
             .filter_map(|(path, _)| path.split_once('/').map(|(t, _)| t.to_owned()))
@@ -195,11 +177,6 @@ impl Themes {
             themes.chains.insert(theme.clone(), chain);
         }
         themes
-    }
-
-    /// The sound library the themes play.
-    pub fn sounds(&self) -> &Sounds {
-        &self.sounds
     }
 
     /// The user's themes' folder, if there is one.

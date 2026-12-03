@@ -5,14 +5,20 @@
 use std::sync::{Arc, LazyLock};
 
 use super::{Moment, Track, FOLDER};
+use crate::sounds::Sounds;
 use crate::themes::Themes;
 use crate::tiers::Tier;
 
 /// The moment named `name` in `text`, read and checked, its layered
-/// instruments found in `theme`'s layers.
-pub(crate) fn read(themes: &Themes, theme: &str, name: &str, text: &str) -> Result<Moment, String> {
+/// instruments found in `theme`'s layers, played on `sounds`.
+pub(crate) fn read(
+    (themes, sounds): (&Themes, &Sounds),
+    theme: &str,
+    name: &str,
+    text: &str,
+) -> Result<Moment, String> {
     let mut m = Moment::read(name, text)?;
-    m.find_instruments(|i| crate::themes::roles::layered(themes, theme, i))?;
+    m.find_instruments(|i| crate::themes::roles::layered(themes, sounds, theme, i))?;
     Ok(m)
 }
 
@@ -28,10 +34,10 @@ impl Book {
     /// layered instruments Plain's as built, its moments inside others
     /// found; what is wrong with the first that is.
     pub fn parse<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Book, String> {
-        let themes = Themes::built_in();
+        let (themes, sounds) = (Themes::built_in(), Sounds::built_in());
         let mut moments = Vec::new();
         for (name, text) in files {
-            let m = read(&themes, crate::themes::PLAIN, name, text)
+            let m = read((&themes, &sounds), crate::themes::PLAIN, name, text)
                 .map_err(|e| format!("{FOLDER}/{name}.toml: {e}"))?;
             moments.push(m);
         }
@@ -43,9 +49,10 @@ impl Book {
     /// `theme`'s moments in `themes`: each file of its moments' folder,
     /// the first of its layers that reads (one that does not is noted in
     /// the trace, and the one beneath it read); a moment playing one that
-    /// is not there, or itself, is noted and left out.
-    pub fn of(themes: &Themes, theme: &str) -> Book {
-        let splits = crate::themes::moments::split(themes, theme);
+    /// is not there, or itself, is noted and left out; its layered
+    /// instruments played on `sounds`.
+    pub fn of(themes: &Themes, sounds: &Sounds, theme: &str) -> Book {
+        let splits = crate::themes::moments::split(themes, sounds, theme);
         Book::linked(
             (splits.into_iter())
                 .filter_map(|s| s.own.or(s.under))
@@ -136,9 +143,9 @@ impl Book {
 /// Every built-in theme's moments ([`crate::theme::THEMES`]' order: by
 /// their places), as built: Plain's, unless a theme has its own.
 static BUILT_IN: LazyLock<Vec<Arc<Book>>> = LazyLock::new(|| {
-    let themes = Themes::built_in();
+    let (themes, sounds) = (Themes::built_in(), Sounds::built_in());
     (crate::theme::THEMES.iter())
-        .map(|t| Arc::new(Book::of(&themes, t.name)))
+        .map(|t| Arc::new(Book::of(&themes, &sounds, t.name)))
         .collect()
 });
 

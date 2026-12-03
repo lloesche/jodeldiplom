@@ -522,10 +522,10 @@ pub enum Action {
     /// written, a device that could not be opened).
     Failed(String),
     /// The sound library or a theme's mappings changed on disk (a job of
-    /// [`crate::store::library::LibraryStore`] done, or failed): the app
-    /// reads them again ([`crate::app::App`]), the edits not kept yet
-    /// kept on.
-    LibraryChanged,
+    /// [`crate::store::library::LibraryStore`] done, or failed): them as
+    /// read again there, taken in place of the state's, what is not on
+    /// disk yet carried over.
+    LibraryChanged(Box<crate::store::library::Reloaded>),
     /// Something to tell from outside the core (a recording done).
     Info(String),
     /// The playback engine of this start (the app's count of engine

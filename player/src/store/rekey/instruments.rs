@@ -125,9 +125,10 @@ mod tests {
         // The sound library takes them in from there.
         let folder = crate::store::dirs::Data(data.clone());
         assert!(migrate::run(&folder));
-        let themes = Themes::of(&folder);
+        let themes = Themes::over(folder.themes());
+        let sounds = crate::sounds::Sounds::over(folder.sounds());
         let patch = |theme: &crate::theme::Theme, atom| {
-            crate::themes::roles::patch(&themes, theme.name, atom).1
+            crate::themes::roles::patch(&themes, &sounds, theme.name, atom).1
         };
         assert_eq!(patch(&CLASSIC, Atom::Pop), pop);
         assert_eq!(patch(&HALLOWEEN, Atom::Chime), chime);

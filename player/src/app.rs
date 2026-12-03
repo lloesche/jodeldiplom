@@ -486,12 +486,14 @@ impl App {
             app.state.karaoke.bests = crate::store::scores::load(&data.scores());
             // The sounds and the themes' mappings, the user's kept over the
             // built-in ones.
-            let themes = crate::themes::Themes::of(data);
-            app.state.patches = crate::core::sound_book::SoundBook::load(themes.sounds());
-            app.state.roles = crate::themes::roles::load(&themes);
+            let themes = crate::themes::Themes::over(data.themes());
+            let sounds = crate::sounds::Sounds::over(data.sounds());
+            app.state.patches = crate::core::sound_book::SoundBook::load(&sounds);
+            app.state.roles = crate::themes::roles::load(&themes, &sounds);
+            app.state.sounds_read_only = !migrated;
             // Their moments, the user's kept over the built-in ones: what the
             // game plays.
-            app.state.moments = crate::core::moment_book::MomentBooks::of(&themes);
+            app.state.moments = crate::core::moment_book::MomentBooks::of(&themes, &sounds);
             // The Shader tab's looks kept.
             app.state.shader.kept = crate::store::looks::load_all(&data.looks());
         }
@@ -609,28 +611,11 @@ impl App {
         }
     }
 
-    /// The sound library and the themes' mappings read again from the
-    /// data folder (a library job done: [`Action::LibraryChanged`]), the
-    /// edits not kept yet kept on: what plays and what the tabs show is
-    /// what is on disk, so a keep after a rename never brings back the old
-    /// name.
-    fn reload_library(&mut self) {
-        let Some(dir) = self.state.data_dir.clone() else {
-            return;
-        };
-        let themes = crate::themes::Themes::of(&crate::store::dirs::Data(dir));
-        self.state.patches = self.state.patches.reloaded(themes.sounds());
-        self.state.roles = crate::themes::roles::load(&themes);
-    }
-
     /// What the app takes from an action before the core does: a track
     /// started brings its cover and its song's key ([`App::key_of`]), the
     /// engine's news of the position when it
     /// was heard of ([`App::heard`]); and the pair of devices in use.
     fn take_in(&mut self, action: &Action) {
-        if let Action::LibraryChanged = action {
-            self.reload_library();
-        }
         if let Action::Engine(Event::TrackStarted(start)) = action {
             self.art.want(start.info.cover.as_ref());
             if let Some(playing) = &self.playing_story {

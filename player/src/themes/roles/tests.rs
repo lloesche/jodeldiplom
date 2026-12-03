@@ -15,17 +15,17 @@ fn put(path: &Path, text: &str) {
 /// and role, then FNV-1a of its patch as Rust writes it out (every field,
 /// every float exactly) and of its text ([`Patch::to_text`]); a layered
 /// role's atoms.
-fn resolved(themes: &Themes) -> String {
+fn resolved(themes: &Themes, sounds: &Sounds) -> String {
     let mut out = String::new();
     let names = [PLAIN].into_iter().chain(THEMES.iter().map(|t| t.name));
     for theme in names {
         for atom in Atom::ALL {
-            let (_, p) = patch(themes, theme, atom);
+            let (_, p) = patch(themes, sounds, theme, atom);
             let debug = jodel_dsp::fnv1a(format!("{p:?}").as_bytes());
             let text = jodel_dsp::fnv1a(p.to_text().as_bytes());
             out += &format!("{theme} {} {debug:016x} {text:016x}\n", atom.name());
         }
-        let brass = layered(themes, theme, "Brass").unwrap();
+        let brass = layered(themes, sounds, theme, "Brass").unwrap();
         let brass: Vec<&str> = brass.iter().map(|a| a.name()).collect();
         out += &format!("{theme} Brass layers {}\n", brass.join(" "));
     }
@@ -39,18 +39,18 @@ fn resolved(themes: &Themes) -> String {
 /// field for field; the game's bank holds them so.
 #[test]
 fn every_built_in_role_resolves_as_before_the_library() {
-    let themes = Themes::built_in();
+    let (themes, sounds) = (Themes::built_in(), Sounds::built_in());
     let was = include_str!("resolved.txt").replace('\r', "");
-    let now = resolved(&themes);
+    let now = resolved(&themes, &sounds);
     for (k, (a, b)) in was.lines().zip(now.lines()).enumerate() {
         assert_eq!(a, b, "line {}", k + 1);
     }
     assert_eq!(was, now);
-    let (roles, book) = (load(&themes), SoundBook::load(themes.sounds()));
+    let (roles, book) = (load(&themes, &sounds), SoundBook::load(&sounds));
     assert!(book.is_empty());
     for (theme, atom) in conductor::every() {
         let played = roles.patch(&book, theme, atom);
-        assert_eq!(played, patch(&themes, theme.name, atom).1);
+        assert_eq!(played, patch(&themes, &sounds, theme.name, atom).1);
         assert_eq!(theme.patch(atom), played);
     }
 }
@@ -141,7 +141,7 @@ const AS_CODED: [(&str, u64, u64); 6] = [
 /// sound named after the theme, built in; Plain and Classic map none.
 #[test]
 fn the_built_in_themes_map_their_own_variants() {
-    let themes = Themes::built_in();
+    let (themes, sounds) = (Themes::built_in(), Sounds::built_in());
     for theme in [PLAIN, CLASSIC.name] {
         assert!(Maps::of(&themes, theme).roles().is_empty(), "{theme}");
     }
@@ -149,7 +149,7 @@ fn the_built_in_themes_map_their_own_variants() {
         let maps = Maps::of(&themes, theme.name);
         assert!(!maps.roles().is_empty(), "{}", theme.name);
         for role in maps.roles() {
-            let r = resolve(&themes, theme.name, &role);
+            let r = resolve(&themes, &sounds, theme.name, &role);
             let mut name = theme.name.to_owned();
             name[..1].make_ascii_uppercase();
             assert_eq!(r.sound, format!("{name} {role}"));
@@ -161,17 +161,15 @@ fn the_built_in_themes_map_their_own_variants() {
     // Every sound a role plays is there; every built-in sound is played.
     let mut played = BTreeSet::new();
     for theme in [PLAIN].into_iter().chain(THEMES.iter().map(|t| t.name)) {
-        for r in role_sounds(&themes, theme) {
+        for r in role_sounds(&themes, &sounds, theme) {
             assert!(r.found, "{theme} {}", r.role);
             played.insert(r.sound.clone());
-            if let Some(Sound::Layers(names)) = themes.sounds().sound(&r.sound) {
+            if let Some(Sound::Layers(names)) = sounds.sound(&r.sound) {
                 played.extend(names);
             }
         }
     }
-    let library: BTreeSet<String> = (themes.sounds().list().into_iter())
-        .map(|e| e.name)
-        .collect();
+    let library: BTreeSet<String> = (sounds.list().into_iter()).map(|e| e.name).collect();
     assert_eq!(played, library);
     let roles = roles(&themes, FALL.name);
     assert_eq!(roles.len(), Atom::ALL.len() + 1);
@@ -196,8 +194,8 @@ fn a_user_s_mappings_stand_over_the_ones_beneath() {
         &user.join("mine").join(MANIFEST),
         "# Mine.\nname = \"mine\"\nbase = \"halloween\"\n",
     );
-    let themes = Themes::over(&user);
-    let r = resolve(&themes, "mine", "Pop");
+    let (themes, sounds) = (Themes::over(&user), Sounds::built_in());
+    let r = resolve(&themes, &sounds, "mine", "Pop");
     assert_eq!(r.sound, "Halloween Pop");
     assert_eq!(
         r.from,
@@ -206,19 +204,22 @@ fn a_user_s_mappings_stand_over_the_ones_beneath() {
             source: Source::BuiltIn
         }
     );
-    assert_eq!(resolve(&themes, "mine", "Nib").from, Mapped::Default);
+    assert_eq!(
+        resolve(&themes, &sounds, "mine", "Nib").from,
+        Mapped::Default
+    );
     // Its own.
     set_sound(&user, "mine", "Pop", Some("Winter Pop")).unwrap();
     let text = std::fs::read_to_string(file(&user, "mine")).unwrap();
     assert_eq!(text, "Pop = \"Winter Pop\"\n");
     let manifest = std::fs::read_to_string(user.join("mine").join(MANIFEST)).unwrap();
     assert!(manifest.starts_with("# Mine."), "untouched: {manifest}");
-    let r = resolve(&themes, "mine", "Pop");
+    let r = resolve(&themes, &sounds, "mine", "Pop");
     assert_eq!(
         (r.sound.as_str(), r.from),
         ("Winter Pop", Mapped::Own(Source::User))
     );
-    let (_, pop) = patch(&themes, "mine", Atom::Pop);
+    let (_, pop) = patch(&themes, &sounds, "mine", Atom::Pop);
     assert_eq!(pop, crate::theme::WINTER.patch(Atom::Pop));
     // Over a built-in theme's own: the user's file holds the user's alone.
     set_sound(&user, "halloween", "Pop", Some("Fall Pop")).unwrap();
@@ -236,7 +237,7 @@ fn a_user_s_mappings_stand_over_the_ones_beneath() {
         ]
     );
     assert_eq!(
-        patch(&themes, "halloween", Atom::Pop).1,
+        patch(&themes, &sounds, "halloween", Atom::Pop).1,
         FALL.patch(Atom::Pop)
     );
     // Taken away: the file is empty, and goes.
@@ -244,15 +245,15 @@ fn a_user_s_mappings_stand_over_the_ones_beneath() {
     assert!(!file(&user, "halloween").exists());
     // A sound there is none of: passed over.
     set_sound(&user, "mine", "Nib", Some("Nothing Here")).unwrap();
-    let r = resolve(&themes, "mine", "Nib");
+    let r = resolve(&themes, &sounds, "mine", "Nib");
     assert_eq!((r.sound.as_str(), &r.from), ("Nib", &Mapped::Default));
     assert_eq!(r.passed.len(), 1);
     assert_eq!(r.passed[0].sound, "Nothing Here");
     // A layered role on an atom's sound: passed over too.
     set_sound(&user, "mine", "Brass", Some("Pop")).unwrap();
-    assert_eq!(resolve(&themes, "mine", "Brass").sound, "Brass");
+    assert_eq!(resolve(&themes, &sounds, "mine", "Brass").sound, "Brass");
     assert_eq!(
-        layered(&themes, "mine", "Brass"),
+        layered(&themes, &sounds, "mine", "Brass"),
         Some(vec![Atom::BrassSaw, Atom::BrassPd])
     );
     // Refused: no theme, no name, a file that does not read (left as it is).
@@ -266,7 +267,10 @@ fn a_user_s_mappings_stand_over_the_ones_beneath() {
         "Pop = "
     );
     // Read, it maps nothing (noted).
-    assert_eq!(resolve(&themes, "mine", "Pop").sound, "Halloween Pop");
+    assert_eq!(
+        resolve(&themes, &sounds, "mine", "Pop").sound,
+        "Halloween Pop"
+    );
 }
 
 /// A layered role played on a sound of the user's: its layers struck as
@@ -280,20 +284,23 @@ fn a_layered_role_plays_the_theme_s_roles_of_its_layers() {
     let thin = Sound::Layers(vec!["BrassPd".into()]);
     library.save_as("Thin Brass", &thin).unwrap();
     set_sound(&data.themes(), "fall", "Brass", Some("Thin Brass")).unwrap();
-    let themes = Themes::of(&data);
-    assert_eq!(layered(&themes, "fall", "Brass"), Some(vec![Atom::BrassPd]));
+    let (themes, sounds) = (Themes::over(data.themes()), Sounds::over(data.sounds()));
     assert_eq!(
-        layered(&themes, "winter", "Brass"),
+        layered(&themes, &sounds, "fall", "Brass"),
+        Some(vec![Atom::BrassPd])
+    );
+    assert_eq!(
+        layered(&themes, &sounds, "winter", "Brass"),
         Some(vec![Atom::BrassSaw, Atom::BrassPd])
     );
     let odd = Sound::Layers(vec!["BrassPd".into(), "Winter Chime".into()]);
     library.save("Thin Brass", &odd).unwrap();
-    let themes = Themes::of(&data);
+    let (themes, sounds) = (Themes::over(data.themes()), Sounds::over(data.sounds()));
     assert_eq!(
-        layered(&themes, "fall", "Brass"),
+        layered(&themes, &sounds, "fall", "Brass"),
         Some(vec![Atom::BrassSaw, Atom::BrassPd])
     );
-    assert_eq!(layered(&themes, "fall", "Tuba"), None);
+    assert_eq!(layered(&themes, &sounds, "fall", "Tuba"), None);
 }
 
 /// The game's bank: every theme's atom on the sound its theme maps it to,
@@ -321,8 +328,8 @@ fn the_bank_plays_every_theme_s_sounds_as_they_stand() {
     mine.level += 2.0;
     library.save_as("My Pop", &Sound::Patch(mine)).unwrap();
     set_sound(&data.themes(), "classic", "Pop", Some("My Pop")).unwrap();
-    let themes = Themes::of(&data);
-    let (bank, book) = (load(&themes), SoundBook::load(themes.sounds()));
+    let (themes, sounds) = (Themes::over(data.themes()), Sounds::over(data.sounds()));
+    let (bank, book) = (load(&themes, &sounds), SoundBook::load(&sounds));
     assert_eq!(bank.sound(&HALLOWEEN, Atom::Chime), "Halloween Chime");
     assert_eq!(book.kept("Halloween Chime"), Some(chime));
     assert_eq!(book.beneath("Halloween Chime"), Some(built));
@@ -347,18 +354,18 @@ fn the_bank_plays_every_theme_s_sounds_as_they_stand() {
     }
     .run(&mut library, &data.themes())
     .unwrap();
-    let themes = Themes::of(&data);
-    let (bank, book) = (load(&themes), SoundBook::load(themes.sounds()));
+    let (themes, sounds) = (Themes::over(data.themes()), Sounds::over(data.sounds()));
+    let (bank, book) = (load(&themes, &sounds), SoundBook::load(&sounds));
     assert_eq!(bank.sound(&CLASSIC, Atom::Pop), "Our Pop");
     assert_eq!(bank.patch(&book, &CLASSIC, Atom::Pop), mine);
-    assert_eq!(themes.sounds().entry("My Pop"), None);
+    assert_eq!(sounds.entry("My Pop"), None);
     // A theme whose file does not read is let be, the others renamed, and
     // it is said.
     set_sound(&data.themes(), "winter", "Pop", Some("Our Pop")).unwrap();
     put(&file(&data.themes(), "fall"), "Pop = ");
     let said = rename_sound(&data.themes(), "Our Pop", "Pop Two").unwrap_err();
-    assert!(said.contains("fall"), "{said}");
-    let themes = Themes::of(&data);
+    assert_eq!(said, ["fall"]);
+    let themes = Themes::over(data.themes());
     let mapped = |t: &str| Maps::of(&themes, t).mappings("Pop")[0].sound.clone();
     assert_eq!(
         (mapped("classic"), mapped("winter")),

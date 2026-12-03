@@ -114,7 +114,12 @@ change the player reads the library and the mappings again, the edits not
 kept yet kept on. A rename writes the new name, moves the user's themes'
 mappings to it, then removes the old name, so a crash anywhere leaves
 every mapping naming a sound there is (a theme whose file does not read is
-let be and said).
+let be and said, and the old name kept for it). A rename in case alone
+renames the file in place, then moves the mappings: a crash between leaves
+them naming the old spelling, which plays the sound beneath until mapped
+again. While the library is not written (an unfinished migration), Keep
+and As built are refused on the tab, and a keep the disk does not hold
+after a change is read back stays an edit.
 
 The instruments kept in the user's themes before there was a library
 (`themes/<theme>/instruments/<atom>.txt`) are taken in once at the start
