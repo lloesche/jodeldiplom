@@ -114,7 +114,6 @@ fn a_role_is_heard_as_its_sound() {
     assert_eq!(
         fx,
         [Effect::Hear(Hear::Sound {
-            name: "Winter Chime".into(),
             patches: vec![chime],
         })]
     );
@@ -124,6 +123,12 @@ fn a_role_is_heard_as_its_sound() {
         panic!("{fx:?}");
     };
     assert_eq!(patches.len(), 2);
+    // A layered sound with a layer that is no atom's: nothing, as the game.
+    let mut layers = (*state.catalog.layers).clone();
+    layers.insert("Odd".into(), vec!["BrassPd".into(), "Winter Chime".into()]);
+    state.catalog.layers = std::sync::Arc::new(layers);
+    assert!(sound_patches(&state, "Odd").is_empty());
+    assert_eq!(sound_patches(&state, "Brass").len(), 2);
     // Plain, which the game does not play: heard all the same.
     themes(&mut state, ThemesAction::Theme("plain".into()));
     let fx = themes(&mut state, ThemesAction::Hear("Pop".into()));
@@ -139,6 +144,14 @@ fn a_role_is_heard_as_its_sound() {
 fn the_sound_list_takes_the_keys_and_goes_with_the_tab() {
     use crate::core::keymap::{contexts, Context};
     let mut state = tab();
+    update(&mut state, Action::Op(Op::Bottom));
+    let last = roles(&state).last().unwrap().role.clone();
+    assert_eq!(
+        (state.themes_tab.role.clone(), role_place(&state)),
+        (last, Some(roles(&state).len() - 1))
+    );
+    update(&mut state, Action::Op(Op::Top));
+    assert_eq!(role_place(&state), Some(0));
     update(&mut state, Action::Op(Op::Down));
     assert_eq!(state.themes_tab.role, "PopBody");
     update(&mut state, Action::Op(Op::Open));

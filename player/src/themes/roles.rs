@@ -414,7 +414,8 @@ impl RoleBank {
 
 /// The game's themes' roles as `themes` map them to `sounds`: the sound
 /// each atom is played on, and the atoms each layered role strikes
-/// ([`RoleBank::from_catalog`] of the themes' [`Catalog`]).
+/// ([`RoleBank::from_catalog`] of the themes' [`Catalog`]), for the tests.
+#[cfg(test)]
 pub fn load(themes: &Themes, sounds: &Sounds) -> RoleBank {
     RoleBank::from_catalog(&Catalog::read(themes, sounds))
 }

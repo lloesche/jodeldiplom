@@ -181,9 +181,7 @@ impl ThemesView {
                 .is_empty()
                 .then(|| "no sound of its kind in the library".to_owned());
             Some(Picker {
-                k: (themes_tab::roles(state).iter())
-                    .position(|r| r.role == role.role)
-                    .unwrap_or(0),
+                k: themes_tab::role_place(state).unwrap_or(0),
                 role: role.role.clone(),
                 list: List { entries, note },
             })

@@ -308,7 +308,11 @@ impl Sfx {
             Hear::Sound { patches, .. } => {
                 let n = patches.len().min(conductor::SCRATCH);
                 for (k, p) in patches.into_iter().take(n).enumerate() {
-                    on.out.patch(conductor::scratch(k), p);
+                    if !on.out.patch(conductor::scratch(k), p) {
+                        crate::trace::note(format_args!(
+                            "sfx: the scratch patch {k} was not taken (its queue full): the sound heard plays the one before"
+                        ));
+                    }
                 }
                 on.bench.scratch(&mut on.out, on.at, n);
             }

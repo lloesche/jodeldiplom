@@ -1,13 +1,13 @@
 //! The themes as the Themes tab lists them ([`Catalog`]): every theme
-//! there is, built in and the user's, each with its base, whether it is a
-//! built-in one and whether the user has a folder of it, and every role
-//! of it with the sound it plays and its layered roles' atoms
-//! ([`roles::resolve_theme`], what the game's bank is made of too:
-//! [`roles::RoleBank::from_catalog`]); beside them the sound library's
+//! there is, built in and the user's, each with its base, whether it is
+//! built in and whether the user has a folder of it, every role of it
+//! with the sound it plays, and its layered roles' atoms (one pass:
+//! [`roles::resolve_theme`]; the game's bank is made of it too,
+//! [`roles::RoleBank::from_catalog`]). Beside them the sound library's
 //! sounds by kind, which a role's sound is chosen from, and each layered
-//! sound's layers. It is read once where the themes and the sounds are (at the start, and on
-//! the library's thread after each of its jobs), so the window never
-//! reads a file to draw it.
+//! sound's layers. It is read once where the themes and the sounds are (at
+//! the start, and on the library's thread after each of its jobs), so the
+//! window never reads a file to draw it.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};

@@ -33,6 +33,7 @@ use jodel_synth::Patch;
 use super::keymap::Op;
 use super::sequencer::{self, Seq, SeqAction};
 use super::{Effect, Side, State};
+use crate::sfx::conductor::Atom;
 use crate::sounds::{Entry, Kind};
 use crate::store::library::LibraryJob;
 use crate::theme::Theme;
@@ -91,8 +92,6 @@ pub enum Hear {
     /// theme selected plays that role) struck together on the bench's
     /// scratch voices.
     Sound {
-        /// Its name.
-        name: String,
         /// Its patches.
         patches: Vec<Patch>,
     },
@@ -162,6 +161,13 @@ pub fn roles(state: &State) -> &[RoleSound] {
     entry(state).map_or(&[], |t| t.roles.as_slice())
 }
 
+/// The place of the role selected among the theme's, if it has roles.
+pub fn role_place(state: &State) -> Option<usize> {
+    let roles = roles(state);
+    let at = roles.iter().position(|r| r.role == state.themes_tab.role);
+    at.or((!roles.is_empty()).then_some(0))
+}
+
 /// The role selected (none chosen yet: the first).
 pub fn role(state: &State) -> Option<&RoleSound> {
     let roles = roles(state);
@@ -173,7 +179,7 @@ pub fn role(state: &State) -> Option<&RoleSound> {
 /// The sounds `role` can be played on: the library's of its kind (a
 /// patch for an atom, a layered sound for a layered role), by name.
 pub fn sound_choices<'a>(state: &'a State, role: &str) -> &'a [Entry] {
-    let kind = match crate::sfx::conductor::Atom::named(role) {
+    let kind = match Atom::named(role) {
         Some(_) => Kind::Patch,
         None => Kind::Layered,
     };
@@ -182,7 +188,8 @@ pub fn sound_choices<'a>(state: &'a State, role: &str) -> &'a [Entry] {
 
 /// The patches the sound `name` is struck on, as the book has them now: a
 /// patch's own, or each layer of a layered sound as the theme selected
-/// plays that role (its own name's sound where it has no such role).
+/// plays that atom's role. By the game's rule a layered sound with a layer
+/// that is no atom's is not played: nothing, as for a sound there is not.
 pub fn sound_patches(state: &State, name: &str) -> Vec<Patch> {
     if let Some(p) = state.patches.patch(name) {
         return vec![p];
@@ -190,14 +197,16 @@ pub fn sound_patches(state: &State, name: &str) -> Vec<Patch> {
     let Some(layers) = state.catalog.layers.get(name) else {
         return Vec::new();
     };
-    (layers.iter())
-        .filter_map(|layer| {
-            let sound = (roles(state).iter())
-                .find(|r| r.role == *layer)
-                .map_or(layer.as_str(), |r| r.sound.as_str());
-            state.patches.patch(sound)
-        })
-        .collect()
+    let atoms: Option<Vec<Atom>> = layers.iter().map(|l| Atom::named(l)).collect();
+    let patch = |atom: Atom| {
+        let sound = (roles(state).iter())
+            .find(|r| r.atom() == Some(atom) && r.found)
+            .map_or(atom.name(), |r| r.sound.as_str());
+        state.patches.patch(sound)
+    };
+    atoms.map_or_else(Vec::new, |atoms| {
+        atoms.into_iter().filter_map(patch).collect()
+    })
 }
 
 /// The theme `name` selected; the sequencer made anew for it, the sound
@@ -230,17 +239,20 @@ fn select_role(state: &mut State, role: &str) {
     }
 }
 
+/// The role at place `k` among the theme's selected, if there is one.
+fn select_role_at(state: &mut State, k: usize) {
+    if let Some(role) = roles(state).get(k).map(|r| r.role.clone()) {
+        select_role(state, &role);
+    }
+}
+
 /// The role `by` places on from the one selected (kept among the
 /// theme's).
 fn step_role(state: &mut State, by: i32) {
-    let roles = roles(state);
-    if roles.is_empty() {
+    let (Some(at), n) = (role_place(state), roles(state).len()) else {
         return;
-    }
-    let at = role(state).and_then(|r| roles.iter().position(|x| x.role == r.role));
-    let to = (at.unwrap_or(0) as i32 + by).clamp(0, roles.len() as i32 - 1) as usize;
-    let to = roles[to].role.clone();
-    select_role(state, &to);
+    };
+    select_role_at(state, (at as i32 + by).clamp(0, n as i32 - 1) as usize);
 }
 
 /// The role `role` selected and its sound heard; one that plays nothing
@@ -257,7 +269,7 @@ fn hear(state: &mut State, role: &str, fx: &mut Vec<Effect>) {
         ));
         return;
     }
-    fx.push(Effect::Hear(Hear::Sound { name, patches }));
+    fx.push(Effect::Hear(Hear::Sound { patches }));
 }
 
 /// The role named `role` of the theme selected.
@@ -409,14 +421,14 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     let Some(selected) = role(state).map(|r| r.role.clone()) else {
         return false;
     };
-    let last = roles(state).len() as i32;
+    let last = roles(state).len().saturating_sub(1);
     match op {
         Op::Up => step_role(state, -1),
         Op::Down => step_role(state, 1),
         Op::PageUp => step_role(state, -(PAGE as i32)),
         Op::PageDown => step_role(state, PAGE as i32),
-        Op::Top => step_role(state, -last),
-        Op::Bottom => step_role(state, last),
+        Op::Top => select_role_at(state, 0),
+        Op::Bottom => select_role_at(state, last),
         Op::Open => open_list(state, &selected),
         Op::SeqPlay => hear(state, &selected, fx),
         Op::ThemesReset => map(state, selected, None, fx),
