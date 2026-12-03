@@ -551,3 +551,60 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         let_go(state, fx);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::sound_book::PatchStatus;
+    use crate::store::library::LibraryJob;
+    use crate::theme::{CLASSIC, SPRING};
+
+    /// The tab on the sound that plays `atom`, that atom shown, in
+    /// `theme`.
+    fn on(state: &mut State, theme: &'static Theme, atom: Atom) {
+        let k = (SOUNDS.iter())
+            .position(|s| s.atoms.contains(&atom))
+            .unwrap();
+        state.synth.sound = k;
+        state.synth.atom = SOUNDS[k].atoms.iter().position(|a| *a == atom).unwrap();
+        state.synth.theme = Some(theme);
+        assert_eq!(super::atom(state), atom);
+    }
+
+    /// Keep and the delete key's As built act on the sound the atom is
+    /// played on, by its name: a shared one (Plain's nib, Classic's and
+    /// Spring's) changes for both, and is set back for both. While the
+    /// library is not written, both are refused up front.
+    #[test]
+    fn keep_and_delete_act_on_the_shared_sound_by_name() {
+        let mut state = State::new("/music".into(), crate::config::Config::default());
+        let mut fx = Vec::new();
+        on(&mut state, &CLASSIC, Atom::Nib);
+        assert_eq!(sound_of(&state, Atom::Nib), "Nib");
+        let built = patch(&state, Atom::Nib);
+        edit(&mut state, |p| p.level -= 3.0);
+        act(&mut state, SynthAction::Keep, &mut fx);
+        let kept = state.patches.patch("Nib").unwrap();
+        assert!(fx.contains(&Effect::Library(LibraryJob::Save {
+            name: "Nib".into(),
+            sound: crate::sounds::Sound::Patch(kept),
+        })));
+        on(&mut state, &SPRING, Atom::Nib);
+        assert_eq!(patch(&state, Atom::Nib), kept);
+        edit(&mut state, |p| p.level -= 3.0);
+        fx.clear();
+        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
+        assert!(fx.contains(&Effect::Library(LibraryJob::Revert { name: "Nib".into() })));
+        assert_eq!(state.patches.status("Nib"), PatchStatus::AsBuilt);
+        on(&mut state, &CLASSIC, Atom::Nib);
+        assert_eq!(patch(&state, Atom::Nib), built);
+        // Not written this session: refused, nothing asked.
+        state.sounds_read_only = true;
+        edit(&mut state, |p| p.level -= 3.0);
+        fx.clear();
+        act(&mut state, SynthAction::Keep, &mut fx);
+        assert!(apply(&mut state, Op::SynthRevert, &mut fx));
+        assert!(!fx.iter().any(|e| matches!(e, Effect::Library(_))));
+        assert_eq!(state.patches.status("Nib"), PatchStatus::Edited);
+    }
+}
