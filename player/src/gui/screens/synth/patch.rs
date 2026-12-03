@@ -37,7 +37,7 @@ pub fn knob_id(spec: &Spec) -> String {
 
 /// The middle of the tab.
 pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
-    column![title(m), atoms(m), editor(&m.patch, Columns::Two)]
+    column![title(m), atoms(m), editor(&m.patch, Columns::Two, true)]
         .spacing(space::M)
         .width(Fill)
         .height(Fill)
@@ -48,7 +48,7 @@ pub fn view<'a>(m: &Synth) -> Element<'a, Message> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Columns {
     /// One: the sequencer's narrow patch column (a row's name, slider and
-    /// value fit whole), where `delete` takes a note away.
+    /// value fit whole).
     One,
     /// Two: the middle of the tab with the sounds listed.
     Two,
@@ -56,18 +56,19 @@ pub enum Columns {
 
 /// The patch `p` edited: its engine, its envelope, its parameters, where
 /// it stands with Keep and As built (the sequencer's track's instrument
-/// shows in it too), its parameters' groups in `columns`.
-pub fn editor<'a>(p: &PatchView, columns: Columns) -> Element<'a, Message> {
+/// shows in it too), its parameters' groups in `columns`; As built's key
+/// said where `del` reverts the patch (`revert_key`: not while the
+/// sequencer has the keys, whose `delete` takes a note away).
+pub fn editor<'a>(p: &PatchView, columns: Columns, revert_key: bool) -> Element<'a, Message> {
     let groups = scrollable(params(p, columns))
         .id("synth-params")
         .height(Fill);
-    // `del` is As built's key with the sounds listed alone.
-    let del = columns == Columns::Two;
+
     column![
         engines(p.engine),
         envelope(p),
         groups,
-        footer(p.status, del)
+        footer(p.status, revert_key)
     ]
     .spacing(space::M)
     .width(Fill)

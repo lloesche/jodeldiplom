@@ -582,6 +582,8 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 let at = cursor.position_in(bounds)?;
+                // Whatever was held is let go of, off the grid too.
+                *held = Held::default();
                 let hit = roll.hit(at, t)?;
                 let focus = self.view.focus;
                 let down = down(hit, self.track, t, focus, self.view.span.res);

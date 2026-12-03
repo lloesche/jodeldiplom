@@ -218,7 +218,7 @@ pub fn middle<'a>(m: &Synth, s: &SeqView) -> Element<'a, Message> {
     .height(Fill);
     let mut under = row![left].spacing(space::L).height(Fill);
     if let Some(i) = chosen.and_then(|(_, t)| t.instrument()) {
-        under = under.push(patch_column(m, i));
+        under = under.push(patch_column(m, s, i));
     }
     column![head(m.theme, s), under]
         .spacing(space::M)
@@ -465,7 +465,7 @@ fn track_body<'a>(
 
 /// The chosen track's instrument's patch, the full height: its layers (a
 /// layered one's, the one shown edited alone) and the patch editor.
-fn patch_column<'a>(m: &Synth, i: &Instrument) -> Element<'a, Message> {
+fn patch_column<'a>(m: &Synth, s: &SeqView, i: &Instrument) -> Element<'a, Message> {
     let layers = (i.atoms.iter().enumerate()).fold(
         Row::<Element<'a, Message>>::new().spacing(space::XS),
         |r, (k, &a)| {
@@ -490,7 +490,8 @@ fn patch_column<'a>(m: &Synth, i: &Instrument) -> Element<'a, Message> {
         label(said),
         layers,
         label("shared by the theme's moments: an edit changes every one"),
-        patch::editor(&m.patch, patch::Columns::One),
+        // del reverts the patch while the keys are the tab's alone.
+        patch::editor(&m.patch, patch::Columns::One, !s.keys),
     ]
     .spacing(space::XS)
     .width(Length::Fixed(PATCH))

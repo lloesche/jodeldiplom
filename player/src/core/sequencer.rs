@@ -310,14 +310,18 @@ pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
         SeqAction::Edit(e) => {
             edit(state, &e);
         }
-        SeqAction::Press { focus, on, edit: e } => landed(state, e.as_ref(), |state| {
+        SeqAction::Press { focus, on, edit: e } => {
+            // A press always takes the keys; the cursor (and its track)
+            // goes there only where its edit lands.
             let seq = &mut state.synth.seq;
-            seq.cursor = focus;
             seq.on = on;
             seq.keys = true;
-            select_track(state, Some(focus.track));
-            settle(state);
-        }),
+            landed(state, e.as_ref(), |state| {
+                state.synth.seq.cursor = focus;
+                select_track(state, Some(focus.track));
+                settle(state);
+            });
+        }
         SeqAction::Keys(on) => state.synth.seq.keys = on,
         SeqAction::Tier(tier) => state.synth.seq.tier = tier,
         SeqAction::Play => play(state, fx),
