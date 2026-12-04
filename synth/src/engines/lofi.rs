@@ -540,7 +540,7 @@ impl Engine for Lofi {
         };
         let crush = dsp::CrushSetting::new(p.crush, p.bits, self.rate);
         let pole = if p.tone > 0.0 {
-            self.rate.pole(p.tone * m.bright.exp2())
+            self.rate.pole(p.tone * libm::exp2f(m.bright))
         } else {
             1.0
         };

@@ -291,10 +291,10 @@ impl Engine for Noise {
     fn new(rate: Rate) -> Noise {
         let at = 44_100.0 / rate.hz();
         let pink = KELLET.map(|(p, g)| {
-            let q = p.powf(at);
+            let q = libm::powf(p, at);
             (q, g * (1.0 - q) / (1.0 - p))
         });
-        let p = (-std::f32::consts::TAU * BROWN_HZ / rate.hz()).exp();
+        let p = libm::expf(-std::f32::consts::TAU * BROWN_HZ / rate.hz());
         Noise {
             rate,
             pink,
@@ -328,7 +328,7 @@ impl Engine for Noise {
         let color = (p.color + m.shape * 0.5).clamp(0.0, 1.0);
         let semis = p.key_track * (m.pitch - 60.0) + wander;
         let top = 0.45 * self.rate.hz();
-        let hz = (p.cutoff * (m.bright + semis / 12.0).exp2()).clamp(dsp::CUTOFF_MIN, top);
+        let hz = (p.cutoff * libm::exp2f(m.bright + semis / 12.0)).clamp(dsp::CUTOFF_MIN, top);
         let svf = Svf::new(hz, dsp::damping(p.res), self.rate);
         let k = svf.k();
         // Make up what the filter takes from white noise (by the share of
@@ -341,10 +341,10 @@ impl Engine for Noise {
             Filter::HighPass => nyquist - hz,
         };
         let makeup = 0.45
-            * (nyquist / band.max(1.0))
-                .sqrt()
-                .clamp(1.0, 16.0)
-                .powf(1.0 - 0.75 * color);
+            * libm::powf(
+                (nyquist / band.max(1.0)).sqrt().clamp(1.0, 16.0),
+                1.0 - 0.75 * color,
+            );
         // An impulse a sample with the density's chance.
         let dust = self.rate.inc_hz(p.density);
         let clock = self.rate.clock_inc(dsp::hz(m.pitch + p.clock + wander));

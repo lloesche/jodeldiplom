@@ -87,9 +87,9 @@ impl Envelope {
         }
         self.level = match self.stage {
             Stage::Attack => self.from + (1.0 - self.from) * self.t / a.attack,
-            Stage::Decay => a.sustain + (1.0 - a.sustain) * FLOOR.powf(self.t / a.decay),
+            Stage::Decay => a.sustain + (1.0 - a.sustain) * libm::powf(FLOOR, self.t / a.decay),
             Stage::Sustain => a.sustain,
-            Stage::Release => self.from * FLOOR.powf(self.t / a.release),
+            Stage::Release => self.from * libm::powf(FLOOR, self.t / a.release),
             Stage::Done => 0.0,
         };
         self.level

@@ -71,7 +71,7 @@ fn keep(seconds: f32, rate: f32) -> f32 {
     if seconds <= 0.0 {
         0.0
     } else {
-        (-1.0 / (seconds * rate)).exp()
+        libm::expf(-1.0 / (seconds * rate))
     }
 }
 
@@ -141,11 +141,11 @@ impl Compressor {
         let makeup = self.settings.makeup;
         let (a, r) = (self.attack, self.release);
         for (l, rr) in left.iter_mut().zip(right.iter_mut()) {
-            let level = 20.0 * l.abs().max(rr.abs()).max(1e-6).log10();
+            let level = 20.0 * libm::log10f(l.abs().max(rr.abs()).max(1e-6));
             let want = level - self.curve(level);
             self.held = want.max(r * self.held + (1.0 - r) * want);
             self.reduction = a * self.reduction + (1.0 - a) * self.held;
-            let gain = 10f32.powf((makeup - self.reduction) / 20.0);
+            let gain = libm::powf(10.0, (makeup - self.reduction) / 20.0);
             *l *= gain;
             *rr *= gain;
         }
@@ -191,7 +191,7 @@ impl Level {
     /// Glides to `db` from the next sample on.
     pub fn glide(&mut self, db: f32) {
         self.db = db;
-        self.to = 10f32.powf(db / 20.0);
+        self.to = libm::powf(10.0, db / 20.0);
         self.step = (self.to - self.gain).abs() / (LEVEL_GLIDE * self.rate);
     }
 
@@ -313,7 +313,7 @@ impl Limiter {
     /// Takes `s` from the next sample on.
     pub fn set(&mut self, s: LimiterSettings) {
         self.settings = s;
-        self.ceiling = 10f32.powf(s.ceiling.min(0.0) / 20.0);
+        self.ceiling = libm::powf(10.0, s.ceiling.min(0.0) / 20.0);
         self.release = keep(s.release, self.rate);
     }
 

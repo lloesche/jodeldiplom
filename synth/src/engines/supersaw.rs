@@ -208,16 +208,16 @@ impl Engine for Supersaw {
         let mut inc = [m.phase_inc; SAWS];
         let mut gain = [norm; SAWS];
         for i in 0..pairs {
-            let at = ((i + 1) as f32 / pairs as f32).powf(CURVE) * spread;
+            let at = libm::powf((i + 1) as f32 / pairs as f32, CURVE) * spread;
             for (k, sign) in [(1 + 2 * i, -1.0), (2 + 2 * i, 1.0)] {
-                inc[k] = (f64::from(m.phase_inc) * f64::from(sign * at).exp2())
+                inc[k] = (f64::from(m.phase_inc) * libm::exp2(f64::from(sign * at)))
                     .min(f64::from(u32::MAX)) as u32;
                 gain[k] = norm * mix;
             }
         }
         let inc_sub = m.phase_inc >> 1;
         let sub = p.sub.clamp(0.0, 1.0) * GAIN;
-        let hz = p.cutoff * (m.bright + p.key_track * (m.pitch - 60.0) / 12.0).exp2();
+        let hz = p.cutoff * libm::exp2f(m.bright + p.key_track * (m.pitch - 60.0) / 12.0);
         let svf = Svf::new(hz, dsp::damping(p.res), self.rate);
         let mut ph = v.ph;
         for o in out.iter_mut() {

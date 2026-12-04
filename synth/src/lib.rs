@@ -35,6 +35,12 @@
 //! allocates: the voices, the cues and the effects' lines are all fixed in
 //! size, so the synth can render on an audio thread. Rendering offline
 //! ([`Synth::render_to`]) is the same code.
+//!
+//! The sines, exponentials, logarithms and powers of what it renders come
+//! from the `libm` crate (Rust, the same on every platform), not from the
+//! system's maths library, whose last bits differ between Windows, Linux
+//! and macOS: the same commands render to the same samples, to the bit,
+//! everywhere (the player's tests pin them).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

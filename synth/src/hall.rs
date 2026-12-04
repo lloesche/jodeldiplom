@@ -232,8 +232,8 @@ impl Hall {
             // -60 dB over the time: each pass (its length on average, the
             // wander's middle) loses its share.
             let pass = line.len + self.wander;
-            let g0 = 10f32.powf(-3.0 * pass / (decay * self.rate));
-            let gpi = 10f32.powf(-3.0 * pass / (high * self.rate));
+            let g0 = libm::powf(10.0, -3.0 * pass / (decay * self.rate));
+            let gpi = libm::powf(10.0, -3.0 * pass / (high * self.rate));
             line.b = (g0 - gpi) / (g0 + gpi);
             line.a = g0 * (1.0 - line.b);
         }

@@ -199,8 +199,8 @@ pub struct KarplusString {
 /// The phase delay, samples, of the first-order all-pass
 /// (c + z^-1) / (1 + c z^-1) at `w` radians a sample.
 fn allpass_delay(c: f32, w: f32) -> f32 {
-    let (s, co) = w.sin_cos();
-    let phase = (-s).atan2(c + co) - (-c * s).atan2(1.0 + c * co);
+    let (s, co) = libm::sincosf(w);
+    let phase = libm::atan2f(-s, c + co) - libm::atan2f(-c * s, 1.0 + c * co);
     -phase / w
 }
 
@@ -268,15 +268,15 @@ impl Engine for KarplusString {
         // The pluck's low-pass (Jaffe and Smith's dynamics filter): a
         // harder pluck is brighter.
         let octaves = 2.0 + 6.0 * p.brightness.clamp(0.0, 1.0) * (0.6 + 0.4 * velocity);
-        let corner = (f0 * octaves.exp2()).min(0.45);
-        let a = (-TAU * corner).exp();
+        let corner = (f0 * libm::exp2f(octaves)).min(0.45);
+        let a = libm::expf(-TAU * corner);
         // The comb gives harmonic k a gain of 2 sin(pi k x): keep its mean
         // power over the harmonics the low-pass lets through at 1, and the
         // low-passed noise's RMS too ((1 - a) / (3 (1 + a)) its variance).
         let x = 0.02 + 0.48 * p.position.clamp(0.0, 1.0);
         let harmonics = ((corner / f0) as usize).clamp(1, 64);
         let power = (1..=harmonics)
-            .map(|k| (2.0 * (PI * k as f32 * x).sin()).powi(2))
+            .map(|k| (2.0 * libm::sinf(PI * k as f32 * x)).powi(2))
             .sum::<f32>()
             / harmonics as f32;
         let rms = ((1.0 - a) / (3.0 * (1.0 + a))).sqrt();
@@ -314,17 +314,17 @@ impl Engine for KarplusString {
         let period = 1.0 / f0;
 
         // The loss a period for the ring time: -60 dB over ring f0 periods.
-        let ring = 0.05 * 400f32.powf(p.decay.clamp(0.0, 1.0));
-        let per_period = 10f32.powf(-3.0 * period / (ring * self.rate.hz()));
+        let ring = 0.05 * libm::powf(400.0, p.decay.clamp(0.0, 1.0));
+        let per_period = libm::powf(10.0, -3.0 * period / (ring * self.rate.hz()));
         // The loss low-pass, y += (1 - a) (x - y). Its gain at DC is 1, so
         // the loop gain (at most LOOP) cannot make up for more loss at the
         // pitch than the ring time allows: a dark string rung long gets the
         // corner it needs, solving (1 - a)^2 = h^2 (1 - 2a cos w + a^2).
         let brightness = (p.brightness + 0.25 * m.bright).clamp(0.0, 1.0);
-        let corner = (f0 * (1.0 + 6.0 * brightness).exp2()).min(0.45);
-        let (s, c) = w.sin_cos();
+        let corner = (f0 * libm::exp2f(1.0 + 6.0 * brightness)).min(0.45);
+        let (s, c) = libm::sincosf(w);
         let gain_at = |a: f32| (1.0 - a) / (1.0 - 2.0 * a * c + a * a).sqrt();
-        let mut a = (-TAU * corner).exp();
+        let mut a = libm::expf(-TAU * corner);
         let h = (per_period / LOOP).min(1.0);
         if gain_at(a) < h {
             let (q, b) = (1.0 - h * h, 1.0 - h * h * c);
@@ -334,7 +334,7 @@ impl Engine for KarplusString {
                 0.0
             };
         }
-        let loss_delay = (a * s).atan2(1.0 - a * c) / w;
+        let loss_delay = libm::atan2f(a * s, 1.0 - a * c) / w;
         let gain = (per_period / gain_at(a)).min(LOOP);
 
         // Stiffness, fading out at high pitches where the all-passes' own

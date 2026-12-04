@@ -132,7 +132,7 @@ impl Glide {
         if self.from == 0.0 || self.time <= 0.0 {
             return 0.0;
         }
-        self.from * (1.0 - (t / self.time).min(1.0)).powf(self.curve)
+        self.from * libm::powf(1.0 - (t / self.time).min(1.0), self.curve)
     }
 }
 

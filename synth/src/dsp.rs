@@ -285,7 +285,7 @@ impl Svf {
     /// [`CUTOFF_MAX`], and under 0.45 of the rate) with damping `k`.
     pub fn new(hz: f32, k: f32, rate: Rate) -> Svf {
         let f = hz.clamp(CUTOFF_MIN, CUTOFF_MAX).min(0.45 * rate.hz());
-        let g = (std::f32::consts::PI * f / rate.hz()).tan();
+        let g = libm::tanf(std::f32::consts::PI * f / rate.hz());
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
         Svf {
@@ -423,23 +423,23 @@ impl Rate {
     /// The share a one-pole low-pass at `hz` moves towards its input a
     /// sample.
     pub fn pole(self, hz: f32) -> f32 {
-        1.0 - (-std::f32::consts::TAU * hz.max(0.0) / self.hz).exp()
+        1.0 - libm::expf(-std::f32::consts::TAU * hz.max(0.0) / self.hz)
     }
 
     /// The same a block.
     pub fn block_pole(self, hz: f32) -> f32 {
-        1.0 - (-std::f32::consts::TAU * hz.max(0.0) * BLOCK as f32 / self.hz).exp()
+        1.0 - libm::expf(-std::f32::consts::TAU * hz.max(0.0) * BLOCK as f32 / self.hz)
     }
 }
 
 /// The frequency of MIDI note `note`, Hz (A4, note 69, at 440 Hz).
 pub fn hz(note: f32) -> f32 {
-    440.0 * ((note - 69.0) / 12.0).exp2()
+    440.0 * libm::exp2f((note - 69.0) / 12.0)
 }
 
 /// The MIDI note of frequency `hz` (fractional): [`hz`]'s inverse.
 pub fn note(hz: f64) -> f32 {
-    (69.0 + 12.0 * (hz / 440.0).log2()) as f32
+    (69.0 + 12.0 * libm::log2(hz / 440.0)) as f32
 }
 
 /// Middle C, Hz: [`hz`] of note 60.
