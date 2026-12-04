@@ -515,7 +515,7 @@ fn noise_hash(seed: u32, pos: u32, row: u32) -> u32 {
 /// 32 tokens, on the q8 path and the plain one).
 #[test]
 fn a_sampled_head_draws_as_the_softmax_says_and_stays_finite() {
-    let rig = &rigs()[0];
+    let Some(rig) = rig() else { return };
     let (n, k) = (32, 768);
     let kind = Kind::Q6K;
     let mut noise = Noise(7);
