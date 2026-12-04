@@ -187,3 +187,13 @@ Refactors, roughly in the order they unblock each other.
 - **`JODEL_REQUIRE_GPU` covers the window tests only:** `fx_looks.rs`,
   `streak.rs` and jodel-gpu's `rig()` still skip quietly on the macOS
   runner; honour it there too, or narrow its name and doc.
+
+## Playback engine
+
+- **A queue whose every track is refused never ends:** with no route for
+  any track (e.g. a 16-bit-only device), the engine skips them all and
+  sends no `QueueEnded`; a frontend waiting for it waits forever.
+- **`jodel-gpu`'s `pace` test `..._starve` fails under GPU load:** it
+  failed once in a full gate while another worktree's tests used the GPU,
+  and passed three times alone; make it robust to a busy GPU, or say why
+  it must run alone.
