@@ -1,7 +1,8 @@
 # Karaoke, themes and certificate in felt and clay
 
 Status: approved by the owner (2026-12-04): "let's implement it like
-this, with these theme palettes". Being built in stages.
+this, with these theme palettes". Being built in stages. Stage 2 done
+(the certificate, see "Stage 2 as built").
 
 The decisions come from ten rounds of mockups, all in the mockups folder outside the repository (`mockups/` below)
 (README.md there lists each round). The mockup code is on the unmerged
@@ -115,6 +116,59 @@ wgpu.
    (one-note clay and multi-note strings with the dough), the HUD, the
    lettering, the lyrics pill, the theme's felt.
 4. **Themes' sprites** in felt and clay, after stage 3.
+
+## Stage 2 as built
+
+The certificate (`player/src/gui/stage/result/`) is drawn with the
+menus' felt and clay on the stage (`shapes::made`), each piece's hand
+fixed by a role of its own (`made::role::SHEET` … `LINE`):
+
+- **Sheet:** one piece of cream felt (the theme's `ui.selection`, warmed
+  5 % by the tint), floating, stitched round its edge by the felt shader.
+  It unrolls as before: the felt grows down from the top with a raised
+  felt roll across its front.
+- **Running stitches** (`result/sewn.rs`) for everything sewn on it:
+  the inner border, the five rules, the medal's place while it waits,
+  and the signature. A stitch is a short line of thread with a soft
+  shade under it, laid along a path by arc length. The signature is
+  stitched along the core's own stroke (`signature_point`), so the pen's
+  sound still follows it and what is sewn stays put while it is written.
+- **Threads:** the edge and the rules take the first thread, the inner
+  border the second. They are the theme's `diploma.border` where it has
+  one (Winter, Spring, Fall), else its `ui.panel` and `ui.accent`.
+- **Lettering B:** "Jodeldiplom" in a deep clay red (#9E4533) on the
+  stage's soft shade (`Pen::SHADED`, Fredoka Bold). "New best!" and
+  "Zzz…" are slapped on at a slant (−0.16 rad) in clay red and lilac.
+  They keep the old stamp's timing, thump, bursts and confetti. The
+  stamp's frame is gone.
+- **Clay:**
+  - two buttons in the theme's accent beside the heading;
+  - a sewn-on button per phrase in its tier's colour, with a cross of
+    the first thread at the sticker's old tilt (Diva's glowing,
+    prismatic tiers still cycling, the glint now a brief light from
+    within);
+  - beads for the tally;
+  - the medal in its metal (or the theme's wax) on two stitched felt
+    ribbons in the tint's colours, with a felt band across it bearing
+    its name;
+  - without a medal, a button in the look's light, sewn on; at a score
+    of 0 a sleepy button in the menus' muted clay saying "Zzz".
+- **Next** was already a clay button. The line naming the next song now
+  lies on a patch of the theme's ground felt.
+
+Unchanged: every word, number, beat, sound, animation and its timing;
+the layout; the trims (Winter's holly, Spring's flowers, Summer's sun,
+Fall's leaves) stay as drawn until stage 4.
+
+**Where the theme's felt plugs in** once stage 1's felt colours exist:
+`result/sheet.rs` `Inks::of` (the threads' fallback, now `ui.panel`)
+and `Stage::next` in `result.rs` (the line's patch, now `ui.ground`).
+The sheet itself stays cream in every theme, as decided.
+
+The paper, stamp, signature, star and wax shaders (`shapes/paper.rs`,
+`shapes/seal.rs`), and the paper's bake (`stage/gpu/bake.rs`), are no
+longer drawn by the certificate. Only the rays behind the sheet still
+use the seal group. Removing them is left for review.
 
 ## Verification
 

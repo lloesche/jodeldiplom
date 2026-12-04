@@ -176,10 +176,11 @@ pub(super) fn seal(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), s
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::tests::result;
+    use super::super::super::tests::{of_role, result};
     use super::super::tests::diploma;
     use crate::core::karaoke::result::{Medal, Reveal};
     use crate::gui::stage::gpu::{Shape, StageFrame};
+    use crate::gui::stage::shapes::made::role;
     use crate::theme::{CLASSIC, SUMMER};
 
     /// In Summer palm leaves grow on the sheet's four corners once it has
@@ -197,11 +198,7 @@ mod tests {
         );
         let more = segments(&summer) - segments(&classic);
         assert!(more >= 4 * 3 * (3 + 8 * 3) + 12, "{more}");
-        let paper = summer
-            .instances
-            .iter()
-            .find(|i| i.is(Shape::Paper))
-            .unwrap();
+        let paper = of_role(&summer, role::SHEET).expect("the sheet");
         let [cx, cy, hx, hy] = paper.shape;
         let leaves: Vec<_> = (summer.instances.iter())
             .filter(|i| i.is(Shape::Segment) && i.color[1] > 1.5 * i.color[0])
@@ -220,11 +217,7 @@ mod tests {
         }
         // The sun's disc: its light one, inside its deep ring.
         let sun = |f: &StageFrame| {
-            let seal = f
-                .instances
-                .iter()
-                .find(|i| i.is(Shape::Seal))
-                .expect("a seal");
+            let seal = of_role(f, role::MEDAL).expect("a medal");
             let r = 0.57 * 0.55 * seal.shape[2];
             let disc = (f.instances.iter())
                 .find(|i| i.is(Shape::Disc) && (i.shape[2] - r).abs() < 0.5)

@@ -432,8 +432,10 @@ really found, as its workers tell it: never a progress they did not tell.
   "Start" on entering the mode, "Resume" for a song paused, "Next" after a
   song. A song played to its end (the game on; sought on or not, the
   last of the queue too, nothing scored too) shows its result while the
-  next waits, a diploma headed "Jodeldiplom" filled in beat by beat, each
-  moment with its sound (heard after the song, on the device that stays
+  next waits, a diploma headed "Jodeldiplom" filled in beat by beat (a
+  sheet of cream felt, stitched, its stickers clay buttons sewn on, its
+  medal clay on felt ribbons, its big words plain bold clay-coloured
+  letters), each moment with its sound (heard after the song, on the device that stays
   open): the first Next during its reveal completes it at once
   (nothing played or sounded again), the next plays the song.
   - `holding_stops_after_a_track_and_names_the_next` (engine)
@@ -1295,7 +1297,7 @@ really found, as its workers tell it: never a progress they did not tell.
   Halloween; Winter its Christmas: snow falling over the backdrop and
   frost creeping in at its corners as the song goes, a cold fire and the
   line sung frosted in its place, Christmas lights, glass ornaments and
-  snowflakes for coins, angels coming down, a diploma in red wax trimmed
+  snowflakes for coins, angels coming down, a diploma with a red medal trimmed
   with holly and snow, sleigh bells, a celesta, carolers and a jolly deep
   voice; Spring its spring: petals and pollen drifting over a lifted
   pastel backdrop, its highlights blooming, butterflies fluttering across
@@ -1310,12 +1312,12 @@ really found, as its workers tell it: never a progress they did not tell.
   the sun's light coming off their surface; the one that may be in front
   bouncing high over the top words), seashells and starfish for
   coins, rings of neon tube pink and teal in turn with a tube along the row
-  lit as the chase runs, a sunset's fire, a sun stamped on the seal and
+  lit as the chase runs, a sunset's fire, a sun stamped on the medal and
   palm leaves on the diploma's corners, a ukulele, shells and a marimba,
   steel pans, ice in a glass, a doo-wop "ooh" and a beach radio's host;
   Fall autumn: leaves drifting down through a low sun's haze, crows
   crossing at the top, acorns, chestnuts and golden leaves for coins,
-  amber lanterns, a diploma bordered in copper with a wreath of leaves,
+  amber lanterns, a diploma stitched in copper with a wreath of leaves,
   wood, a kalimba, a handbell, a hummed chord and a warm radio DJ.
   Everything that has a
   colour, a look or a sound reads the theme in force now, so a change is

@@ -39,6 +39,24 @@ pub mod role {
     pub const COUNT: u32 = 1104;
     /// Next's clay.
     pub const NEXT: u32 = 1105;
+    /// The certificate's cream felt sheet.
+    pub const SHEET: u32 = 1201;
+    /// The roll of felt the sheet unrolls from.
+    pub const ROLL: u32 = 1202;
+    /// The clay buttons either side of the heading.
+    pub const HEADING: u32 = 1203;
+    /// A phrase's sewn-on clay button (salted by its place).
+    pub const STICKER: u32 = 1204;
+    /// The tally's clay beads (salted by their tier).
+    pub const CHIP: u32 = 1205;
+    /// The seal's clay medal, or the button standing for it.
+    pub const MEDAL: u32 = 1206;
+    /// The medal's felt ribbons (salted left and right).
+    pub const RIBBON: u32 = 1207;
+    /// The felt band across the medal.
+    pub const BAND: u32 = 1208;
+    /// The patch under the line naming the song Next plays.
+    pub const LINE: u32 = 1209;
 }
 
 /// The shader: the stage's pieces of felt and clay, unpacked for the

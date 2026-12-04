@@ -1,21 +1,32 @@
-//! The diploma's sheet: cream paper unrolling from its top (a roll lying
-//! across under its front, [`crate::gui::stage::shapes::paper::paper_at`]), its
-//! ornate border in the tint's colours; printed on it as it shows, the heading
-//! (flanked by two gold stars popping on), the lines round the song's
-//! title (which lands on its beat, a sparkle off each end), its entries'
-//! names and ruled lines to write on (a form waiting to be filled in), and
-//! under the signature's and the date's lines what they are; at the end
-//! the examiner signs it in one stroke and writes the day.
+//! The diploma's sheet: cream felt unrolling from its top (a roll of it
+//! lying across under its front), stitched round its edge in the theme's
+//! thread and again inside it in a second thread (a double border); printed
+//! on it as it shows, the heading (plain bold letters in a clay colour on
+//! a soft shade, a clay button popping on either side of it), the lines
+//! round the song's title (which lands on its beat, a sparkle off each
+//! end), its entries' names and the rules to write on, sewn as running
+//! stitches (a form waiting to be filled in), and under the signature's and
+//! the date's rules what they are; at the end the examiner signs it, the
+//! signature sewn in one running stitch, and writes the day.
 
-use super::super::{disc, rgba, segment, Face, Rgb, Stage, GOLD, GOLD_TOP};
-use super::{burst, fade, land, sat, sticker, Pen, ResultShown, Room, Tint, Written, PRINT};
-use crate::core::karaoke::result::signature::signature_point;
+use iced::Color;
+
+use super::super::palette::rgb_color;
+use super::super::{disc, rgba, Face, Rgb, Stage, GOLD_TOP};
+use super::sewn::{self, Stitch};
+use super::{burst, fade, land, sat, Pen, ResultShown, Room, Tint, Written, PRINT};
+use crate::core::karaoke::result::signature::{signature_point, PEN};
 use crate::core::karaoke::result::{signed, unrolled, Beat, Side, DATE_FROM, DATING};
+use crate::gui::look::{self, radius};
 use crate::gui::particles::Kind;
-use crate::gui::stage::gpu::{Instance, Shape, StageFrame};
+use crate::gui::stage::gpu::StageFrame;
+use crate::gui::stage::shapes::made::{self, role};
+use crate::gui::widgets::plate::Felt;
+use crate::theme::Theme;
 use crate::view::karaoke::DIPLOMA;
 use jodel_looks::math::mix3;
-/// Where the entries' lines are down the sheet, and where they run across
+
+/// Where the entries' rules are down the sheet, and where they run across
 /// (their names right of the first).
 pub(super) const ENTRIES: [f32; 3] = [0.43, 0.505, 0.575];
 pub(super) const LINE_FROM: f32 = 0.42;
@@ -27,35 +38,56 @@ pub(super) const HEADING_WIDE: f32 = 0.62;
 const SIGNED_Y: f32 = 0.87;
 const SIGNATURE_X: f32 = 0.25;
 const DATE_X: f32 = 0.56;
+/// The heading's clay: a deep clay red, bold on the cream felt.
+const HEADING: Rgb = [0.62, 0.27, 0.2];
+/// The sheet's corners, how far in its edge's stitches run, and how far in
+/// its inner border is sewn and how round its corners are (its units).
+const CORNER: f32 = 4.4;
+const EDGE_INSET: f32 = 1.5;
+pub(super) const BORDER_IN: f32 = 3.6;
+const BORDER_ROUND: f32 = 2.8;
+/// The roll's radius at its start (its units).
+const ROLL: f32 = 3.2;
+/// The running stitches (stitch, gap, half the thread's width; its
+/// units): the inner border's, the rules', the signature's.
+const BORDER_STITCH: (f32, f32, f32) = (1.0, 0.7, 0.14);
+const RULE_STITCH: (f32, f32, f32) = (1.2, 0.85, 0.17);
+const SIGNATURE_STITCH: (f32, f32, f32) = (0.85, 0.5, 0.2);
 
-/// The diploma's colours, from the tint: its paper, its printed ink, its
-/// heading's, the pen's (what is written in), the gold ink (the points),
-/// and its border's two.
+/// The diploma's colours: its felt (the theme's light felt, warmed a
+/// little by the tint), its printed ink, its heading's clay, the pen's
+/// (what is written in), the gold ink (the points), and its two threads
+/// (its edge's stitches and its rules; its inner border).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Inks {
-    pub(super) paper: Rgb,
+    pub(super) felt: Rgb,
     pub(super) ink: Rgb,
     pub(super) heading: Rgb,
     pub(super) pen: Rgb,
     pub(super) gold: Rgb,
-    pub(super) border: (Rgb, Rgb),
+    pub(super) thread: (Rgb, Rgb),
+}
+
+/// One of the menus' colours as the stage's.
+fn rgb(c: Color) -> Rgb {
+    [c.r, c.g, c.b]
 }
 
 impl Inks {
-    /// The inks in `tint`, the border's `border` where a theme gives its
-    /// own ([`crate::theme::Diploma::border`]).
-    pub(super) fn of(tint: &Tint, border: Option<(Rgb, Rgb)>) -> Inks {
+    /// The inks in `tint`, on `theme`'s light felt, its threads the
+    /// theme's diploma's where it gives its own
+    /// ([`crate::theme::Diploma::border`]), else its menus' panel felt's
+    /// and accent's.
+    pub(super) fn of(tint: &Tint, theme: &Theme) -> Inks {
         let deep = |c: Rgb, k: f32| c.map(|v| v * k);
+        let ui = &theme.ui;
         Inks {
-            paper: mix3([0.99, 0.96, 0.87], tint.glow, 0.05),
+            felt: mix3(rgb(ui.selection), tint.glow, 0.05),
             ink: tint.ink,
-            heading: mix3(deep(tint.ribbon.0, 0.7), tint.ink, 0.3),
+            heading: HEADING,
             pen: mix3(deep(tint.ribbon.1, 0.45), [0.08, 0.12, 0.42], 0.55),
             gold: [0.74, 0.44, 0.04],
-            border: border.unwrap_or((
-                mix3(deep(tint.ribbon.0, 0.75), tint.ink, 0.25),
-                mix3(deep(tint.ribbon.1, 0.75), tint.ink, 0.25),
-            )),
+            thread: (theme.diploma.border).unwrap_or((rgb(ui.panel), rgb(ui.accent))),
         }
     }
 }
@@ -68,39 +100,30 @@ pub(super) fn heading_px(stage: &mut Stage, room: &Room) -> f32 {
     (px * (room.across(HEADING_WIDE) / wide).min(1.0)).floor()
 }
 
+/// A rule to write on from `from` to `to` (pixels): a running stitch in
+/// `thread`.
+fn rule(d: &mut StageFrame, room: &Room, (from, to): ((f32, f32), (f32, f32)), thread: [f32; 4]) {
+    let stitch = Stitch::of(room.s, RULE_STITCH);
+    sewn::running(&mut d.instances, &[from, to], stitch, thread);
+}
+
 impl Stage {
     /// The sheet unrolling (its first [`UNROLL`] seconds) and what is
     /// printed on it, each line once the front has passed it; the title
     /// landing on its beat.
     pub(super) fn sheet(&mut self, d: &mut StageFrame, room: &Room, shown: &ResultShown) {
         let t = shown.t;
-        let (_, _, sw, sh) = room.sheet;
+        let (_, _, _, sh) = room.sheet;
         let s = room.s;
         let inks = room.inks;
         let open = unrolled(shown.shown.reveal.age(Beat::Paper, t).unwrap_or(0.0)) as f32;
-        let c = room.at(0.5, 0.5);
-        let half = (sw / 2.0, sh / 2.0);
-        let front = -half.1 + sh * open;
-        let reach = 4.0 * s;
-        d.instances.push(Instance {
-            quad: [
-                c.0 - half.0 - reach,
-                c.1 - half.1 - reach,
-                c.0 + half.0 + reach,
-                c.1 + half.1 + reach + 2.0 * s,
-            ],
-            shape: [c.0, c.1, half.0, half.1],
-            color: rgba(inks.paper, 1.0),
-            color2: rgba(inks.border.0, 0.85),
-            params: [Shape::Paper.code(), front, s, 0.0],
-            uv: [inks.border.1[0], inks.border.1[1], inks.border.1[2], 0.7],
-            strain: [0.0; 4],
-        });
+        felt(d, room, open);
         // What shows of something printed `fy` down the sheet.
         let printed = |fy: f32| sat((open - fy) * sh / (3.0 * s));
         let ink = |a: f32| rgba(inks.ink, a);
-        // The heading, two gold stars popping on beside it: one word, whole
-        // (smaller where the sheet is narrow, never cut short).
+        // The heading, a clay button popping on beside it: one word, whole
+        // (smaller where the sheet is narrow, never cut short), plain bold
+        // in its clay on a soft shade.
         let hp = heading_px(self, room);
         let at = room.at(0.5, 0.135);
         let head = rgba(inks.heading, printed(0.135));
@@ -111,21 +134,27 @@ impl Stage {
             (hp, 1.0),
             (at, 0.5),
             head,
-            Pen::FLAT,
+            Pen::SHADED,
         );
-        for star in [Side::Left, Side::Right] {
+        let accent = room.theme.ui.accent;
+        for (k, star) in [Side::Left, Side::Right].into_iter().enumerate() {
             let side = match star {
                 Side::Left => -1.0f32,
                 Side::Right => 1.0,
             };
             let age = shown.shown.reveal.age(Beat::Heading(star), t);
             let (scale, shows) = land(age);
-            let star_at = (at.0 + side * (hw / 2.0 + hp * 0.55), at.1);
-            let size = (hp * 0.36 * scale, side * 0.25);
-            let halo = (0.0, [0.0; 4]);
-            let glint = -1.6 + fade(age, 0.7) * 3.4;
-            d.instances
-                .push(sticker(star_at, size, rgba(GOLD, shows), halo, glint));
+            let c = (at.0 + side * (hw / 2.0 + hp * 0.55), at.1);
+            let r = hp * 0.3 * scale;
+            if r < 0.5 {
+                continue;
+            }
+            let shine = sewn::glinting(-1.6 + fade(age, 0.7) * 3.4);
+            let button = sewn::disc(room, c, r, rgb(accent), role::HEADING)
+                .salt(k as u32)
+                .glow(look::alpha(accent, 0.2))
+                .emit(0.05 + 0.35 * shine);
+            sewn::put(&mut d.instances, room, &button.piece().faded(shows));
         }
         // The lines round the title (the one under it as the verdict has
         // it: yodelled duly, or very quietly).
@@ -139,9 +168,8 @@ impl Stage {
             self.written(&mut d.instances, text, (px, 1.0), at, ink(a), Pen::FLAT);
         }
         self.title(d, room, shown);
-        // The entries' names and lines.
+        // The entries' names and rules.
         let lp = (3.1 * s).round().max(10.0);
-        let thin = (0.09 * s).max(0.6);
         for (name, fy) in DIPLOMA.entries.into_iter().zip(ENTRIES) {
             let a = printed(fy);
             let at = (room.at(LINE_FROM - 0.025, fy), 1.0);
@@ -154,11 +182,10 @@ impl Stage {
                 Pen::FLAT,
             );
             let base = fy + 2.0 * s / sh;
-            let (from, to) = (room.at(LINE_FROM, base), room.at(LINE_TO, base));
-            d.instances
-                .push(segment(from, to, thin, ink(0.42 * a), [0.0; 4], 0.0));
+            let ends = (room.at(LINE_FROM, base), room.at(LINE_TO, base));
+            rule(d, room, ends, rgba(inks.thread.0, 0.7 * a));
         }
-        // Under the signature's line and the date's, what they are.
+        // Under the signature's rule and the date's, what they are.
         let cp = (2.1 * s).round().max(8.0);
         for (text, fx, wide) in [
             (DIPLOMA.signed.0, SIGNATURE_X, 0.13),
@@ -166,9 +193,8 @@ impl Stage {
         ] {
             let a = printed(SIGNED_Y + 0.05);
             let base = SIGNED_Y + 0.03;
-            let (from, to) = (room.at(fx - wide, base), room.at(fx + wide, base));
-            d.instances
-                .push(segment(from, to, thin, ink(0.5 * a), [0.0; 4], 0.0));
+            let ends = (room.at(fx - wide, base), room.at(fx + wide, base));
+            rule(d, room, ends, rgba(inks.thread.0, 0.65 * a));
             let (text, cp) = self.fitted(PRINT, text, cp, room.across(wide * 2.0));
             let at = (room.at(fx, base + 2.4 * s / sh), 0.5);
             let text = (PRINT, &*text);
@@ -213,9 +239,10 @@ impl Stage {
         }
     }
 
-    /// At the end, the examiner's signature written in one stroke, then
-    /// the day the result was first drawn on written beside it (`words`'
-    /// date; none where the system has none).
+    /// At the end, the examiner's signature sewn in one running stitch,
+    /// as far as it is written, the needle at its front; then the day the
+    /// result was first drawn on written beside it (`words`' date; none
+    /// where the system has none).
     pub(super) fn signed(
         &mut self,
         d: &mut StageFrame,
@@ -232,23 +259,23 @@ impl Stage {
         let drawn = signed(f64::from(a)) as f32;
         let size = (12.0 * s).min(room.across(0.13));
         let c = room.at(SIGNATURE_X, SIGNED_Y - 0.004);
-        let reach = size * 1.3;
-        d.instances.push(Instance {
-            quad: [
-                c.0 - reach,
-                c.1 - size * 0.7,
-                c.0 + reach,
-                c.1 + size * 0.55,
-            ],
-            shape: [c.0, c.1, size, 0.0],
-            color: pen,
-            params: [Shape::Signature.code(), drawn, (0.2 * s).max(0.8), 0.0],
-            ..Instance::default()
-        });
+        // Through the signature's own points, as far as it is written (so
+        // what is sewn stays put as the rest follows).
+        let to = |(x, y): (f32, f32)| (c.0 + x * size, c.1 + y * size);
+        let whole = (drawn * PEN as f32).floor() as u32;
+        let mut path: Vec<(f32, f32)> = (0..=whole)
+            .map(|i| to(signature_point(i as f32 / PEN as f32)))
+            .collect();
+        let nib = to(signature_point(drawn));
+        path.push(nib);
+        sewn::running(
+            &mut d.instances,
+            &path,
+            Stitch::of(s, SIGNATURE_STITCH),
+            pen,
+        );
         if drawn < 1.0 {
-            // The pen's nib, where it is.
-            let (nx, ny) = signature_point(drawn);
-            let nib = (c.0 + nx * size, c.1 + ny * size);
+            // The needle, where it is.
             d.instances.push(disc(nib, 0.35 * s, pen, [0.0; 4], 0.0));
         }
         let Some(date) = &words.date else {
@@ -267,5 +294,52 @@ impl Stage {
             pen,
             Pen::writing(share),
         );
+    }
+}
+
+/// The sheet of cream felt `open` of the way unrolled (from its top): the
+/// felt as far as it has come, floating over the picture, stitched round
+/// its edge in the first thread and its inner border sewn in the second;
+/// while it unrolls, the roll it comes off lying across its front.
+fn felt(d: &mut StageFrame, room: &Room, open: f32) {
+    let (_, _, sw, sh) = room.sheet;
+    let (s, unit) = (room.s, room.unit);
+    let inks = room.inks;
+    let (left, top) = room.at(0.0, 0.0);
+    let down = sh * open;
+    if down >= 1.0 {
+        let c = (left + sw / 2.0, top + down / 2.0);
+        let sheet = Felt::new(
+            made::rect(c, (sw / 2.0, down / 2.0), unit),
+            CORNER * s / unit,
+            rgb_color(inks.felt, 1.0),
+        )
+        .floating(1.0)
+        .stitch(rgb_color(inks.thread.0, 0.85))
+        .inset(EDGE_INSET * s / unit)
+        .seed(role::SHEET)
+        .shade_in(Color::BLACK);
+        sewn::put(&mut d.instances, room, &sheet.piece());
+        let m = BORDER_IN * s;
+        if down > 2.0 * m + 4.0 * s {
+            let inner = [left + m, top + m, left + sw - m, top + down - m];
+            let path = sewn::round_box_path(inner, BORDER_ROUND * s);
+            let stitch = Stitch::of(s, BORDER_STITCH);
+            sewn::running(&mut d.instances, &path, stitch, rgba(inks.thread.1, 0.9));
+        }
+    }
+    let r = ROLL * s * (1.0 - open).max(0.0).sqrt();
+    if r >= 1.0 {
+        let c = (left + sw / 2.0, top + down);
+        let fill = look::lit(rgb_color(inks.felt, 1.0), -0.06);
+        let roll = Felt::new(
+            made::rect(c, (sw / 2.0 + 0.6 * s, r), unit),
+            radius::PILL,
+            fill,
+        )
+        .height(1.0)
+        .seed(role::ROLL)
+        .shade_in(Color::BLACK);
+        sewn::put(&mut d.instances, room, &roll.piece());
     }
 }

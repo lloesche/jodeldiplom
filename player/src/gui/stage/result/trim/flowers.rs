@@ -135,9 +135,11 @@ fn flower(d: &mut StageFrame, c: (f32, f32), (f, turn): (f32, f32), col: Rgb, sh
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::tests::{linear, of_role};
     use super::super::tests::diploma;
     use crate::core::karaoke::result::Medal;
     use crate::gui::stage::gpu::{Shape, StageFrame};
+    use crate::gui::stage::shapes::made::role;
     use crate::theme::{CLASSIC, SPRING};
 
     /// Spring's diploma: its border leaf green, and flowers on it (petals
@@ -149,12 +151,9 @@ mod tests {
             diploma(&CLASSIC, Some(Medal::Gold), 30.0),
             diploma(&SPRING, Some(Medal::Gold), 30.0),
         );
-        let paper = |f: &StageFrame| {
-            let i = f.instances.iter().find(|i| i.is(Shape::Paper));
-            i.expect("the sheet").color2
-        };
+        let paper = |f: &StageFrame| of_role(f, role::SHEET).expect("the sheet").color2;
         let border = SPRING.diploma.border.expect("its border").0;
-        assert_eq!(paper(&spring)[..3], border);
+        assert_eq!(paper(&spring)[..3], linear(border));
         let pink = |f: &StageFrame| {
             (f.instances.iter())
                 .filter(|i| i.is(Shape::Disc) && i.color[0] > 0.9 && i.color[1] < 0.6)
@@ -175,8 +174,7 @@ mod tests {
 
     /// Where the seal is and how large.
     fn f_seal(f: &StageFrame) -> (f32, f32, f32) {
-        let i = f.instances.iter().find(|i| i.is(Shape::Seal));
-        let s = i.expect("a seal").shape;
+        let s = of_role(f, role::MEDAL).expect("a medal").shape;
         (s[0], s[1], s[2])
     }
 }

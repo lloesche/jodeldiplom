@@ -2,10 +2,11 @@
 //! come: the points counting up in gold ink (bumping at each tick, popping
 //! as they land, sparks flying), the words hit and the best streak written
 //! by hand (sparks as the words are in, stars and notes for the streak);
-//! then a new best, a red rubber stamp slapped on at an angle (confetti
-//! raining), or the best before, calmly, its words on the points' line.
-//! The rubber stamp ([`Stage::rubber_stamp`]) goes right of the longest
-//! value where there is room for it, else by the heading's right corner.
+//! then a new best, "New best!" slapped on at a slant in plain bold clay
+//! red on a soft shade (confetti raining), or the best before, calmly, its
+//! words on the points' line. A slanted word ([`Stage::slanted`]) goes
+//! right of the longest value where there is room for it, else by the
+//! heading's right corner.
 
 use super::super::{disc, rgba, Face, Rgb, Stage, GOLD, WHITE};
 use super::sheet::{ENTRIES, LINE_FROM, LINE_TO};
@@ -13,21 +14,21 @@ use super::{bump, burst, fade, sat, Pen, ResultShown, Room, Written, PRINT};
 use crate::core::karaoke::result::{Beat, STAMP_DOWN, STREAK_WRITE, WORDS_FILL};
 use crate::gui::particles::confetti::shower;
 use crate::gui::particles::Kind;
-use crate::gui::stage::gpu::{Instance, Shape, StageFrame};
+use crate::gui::stage::gpu::{Instance, StageFrame};
 use crate::view::karaoke::points_text;
 
-/// How long a new best's words take to write, after its stamp.
+/// How long a new best's words take to write, after it lands.
 const BEST_WRITE: f32 = 0.5;
-/// A new best's stamp: its words and red.
-const NEW_BEST: (&str, Rgb) = ("NEW BEST!", [0.84, 0.12, 0.14]);
-/// How a rubber stamp is turned (radians), and its words' size and its
-/// frame's room round them (in the sheet's units).
-const STAMP_TURN: f32 = -0.2;
-const STAMP_PX: f32 = 5.2;
-const STAMP_PAD: (f32, f32) = (2.4, 4.4);
-/// The least share of its size a stamp is shrunk to beside the entries
-/// before it goes by the heading instead.
-const STAMP_LEAST: f32 = 0.62;
+/// A new best: its words and its clay red.
+const NEW_BEST: (&str, Rgb) = ("New best!", [0.86, 0.2, 0.2]);
+/// How a slanted word is turned (radians), its size and the air kept
+/// round it (in the sheet's units).
+const SLANT_TURN: f32 = -0.16;
+const SLANT_PX: f32 = 6.2;
+const SLANT_AIR: (f32, f32) = (0.8, 2.2);
+/// The least share of its size a slanted word is shrunk to beside the
+/// entries before it goes by the heading instead.
+const SLANT_LEAST: f32 = 0.62;
 
 impl Room {
     /// Where an entry's value is written: its left on the line `i`, its
@@ -192,9 +193,9 @@ impl Stage {
         d.sprays.push(spray);
     }
 
-    /// A new best: NEW BEST! in a red rubber stamp slapped on (confetti
-    /// raining), its words written on the points' line; or the best
-    /// before, calmly, there.
+    /// A new best: "New best!" slapped on at a slant (confetti raining),
+    /// its words written on the points' line; or the best before, calmly,
+    /// there.
     pub(super) fn best(
         &mut self,
         d: &mut StageFrame,
@@ -207,7 +208,7 @@ impl Stage {
         let calm = reveal.find(|b| matches!(b, Beat::Best(_)));
         match (new, calm) {
             (Some(a), _) => {
-                self.rubber_stamp(d, room, words, NEW_BEST, (t, a));
+                self.slanted(d, room, words, NEW_BEST, (t, a));
                 let share = sat((a - 0.3) / BEST_WRITE);
                 let pen = (Face::NUMBER, rgba(room.inks.pen, 0.9));
                 self.best_line(d, room, words, pen, Pen::writing(share));
@@ -265,13 +266,13 @@ impl Stage {
         );
     }
 
-    /// A rubber stamp of `text` in `ink` slapped on `age` seconds before
-    /// `t` (the reveal's time; down from large in [`STAMP_DOWN`], a
-    /// thump), turned, its frame worn and its words specked where the ink
-    /// did not take: right of the entries' longest value, shrunk to fit
-    /// there down to [`STAMP_LEAST`] of its size, else by the heading's
+    /// `text` slapped on at a slant `age` seconds before `t` (the
+    /// reveal's time; down from large in [`STAMP_DOWN`], a thump): plain
+    /// bold letters in the clay colour `ink` on a soft shade, a burst off
+    /// either end; right of the entries' longest value, shrunk to fit
+    /// there down to [`SLANT_LEAST`] of its size, else by the heading's
     /// right corner.
-    pub(super) fn rubber_stamp(
+    pub(super) fn slanted(
         &mut self,
         d: &mut StageFrame,
         room: &Room,
@@ -280,7 +281,7 @@ impl Stage {
         (t, age): (f64, f32),
     ) {
         let s = room.s;
-        let ((cx, cy), k) = self.stamp_place(room, words, text);
+        let ((cx, cy), k) = self.slant_place(room, words, text);
         let down = STAMP_DOWN as f32;
         let (scale, shows) = if age < down {
             (1.9 - 0.9 * (age / down) * (age / down), sat(age / 0.04))
@@ -288,13 +289,13 @@ impl Stage {
             let k = age - down;
             (1.0 + 0.07 * (-k * 12.0).exp() * (k * 34.0).cos(), 1.0)
         };
-        let px = (STAMP_PX * s * k).round().max(9.0);
+        let px = (SLANT_PX * s * k).round().max(9.0);
         let tw = self.measure(Face::SHOUT, text, px);
-        let color = rgba(ink, 0.9 * shows);
+        let color = rgba(ink, shows);
         let c = (cx + room.shake.0, cy + room.shake.1);
         let pen = Pen {
-            turn: STAMP_TURN,
-            ..Pen::FLAT
+            turn: SLANT_TURN,
+            ..Pen::SHADED
         };
         self.written(
             &mut d.top,
@@ -304,35 +305,24 @@ impl Stage {
             color,
             pen,
         );
-        let half = (
-            (tw / 2.0 + STAMP_PAD.0 * s * k) * scale,
-            STAMP_PAD.1 * s * k * scale,
-        );
-        let reach = half.0.hypot(half.1) + 2.0;
-        d.top.push(Instance {
-            quad: [c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach],
-            shape: [c.0, c.1, half.0, half.1],
-            color,
-            color2: rgba(room.inks.paper, 0.8 * shows),
-            params: [Shape::Stamp.code(), STAMP_TURN, s * k, 0.0],
-            ..Instance::default()
-        });
+        let half = (tw / 2.0 + SLANT_AIR.0 * s * k) * scale;
+        let (sin, cos) = SLANT_TURN.sin_cos();
         let start = t - f64::from(age);
         for (n, side) in [-1.0f32, 1.0].into_iter().enumerate() {
-            let at = (c.0 + side * half.0, c.1);
+            let at = (c.0 + side * half * cos, c.1 + side * half * sin);
             let spray = burst(at, start, px * 0.9, (51 + n as u32, WHITE), Kind::StepUp);
             d.sprays.push(spray);
         }
     }
 
-    /// Where a rubber stamp of `text` goes (its middle, not shaken) and
-    /// the share of its size it is drawn at ([`Stage::rubber_stamp`]).
-    fn stamp_place(&mut self, room: &Room, words: &Written, text: &str) -> ((f32, f32), f32) {
+    /// Where a slanted word `text` goes (its middle, not shaken) and the
+    /// share of its size it is drawn at ([`Stage::slanted`]).
+    fn slant_place(&mut self, room: &Room, words: &Written, text: &str) -> ((f32, f32), f32) {
         let s = room.s;
-        let tw = self.measure(Face::SHOUT, text, (STAMP_PX * s).round().max(9.0));
+        let tw = self.measure(Face::SHOUT, text, (SLANT_PX * s).round().max(9.0));
         // Its width turned.
-        let (sin, cos) = STAMP_TURN.abs().sin_cos();
-        let wide = (tw + 2.0 * STAMP_PAD.0 * s) * cos + 2.0 * STAMP_PAD.1 * s * sin;
+        let (sin, cos) = SLANT_TURN.abs().sin_cos();
+        let wide = (tw + 2.0 * SLANT_AIR.0 * s) * cos + 2.0 * SLANT_AIR.1 * s * sin;
         let (ep, pp) = (
             room.entry_px(),
             room.points_px(words.points.chars().count()),
@@ -348,7 +338,7 @@ impl Stage {
         let from = unshaken(LINE_FROM + 0.02, 0.0).0 + longest + 2.0 * s;
         let to = unshaken(0.94, 0.0).0;
         let k = ((to - from) / wide).min(1.0);
-        if k >= STAMP_LEAST {
+        if k >= SLANT_LEAST {
             let x = unshaken(0.79, 0.0)
                 .0
                 .min(to - wide * k / 2.0)
@@ -369,11 +359,11 @@ mod tests {
     use super::*;
     use crate::core::karaoke::result::{Medal, Shown, Verdict};
 
-    /// A new best's stamp keeps off the entries' values, however long, on
+    /// A new best's slanted words keep off the entries' values, however long, on
     /// a wide sheet and an upright one: right of the longest where there
     /// is room, else by the heading, above them; in the sheet either way.
     #[test]
-    fn the_stamp_keeps_off_the_entries() {
+    fn a_new_best_keeps_off_the_entries() {
         let mut r = result(Some(Medal::Gold), true, Some(9_850));
         (r.points, r.hit, r.words, r.streak) = (124_850, 187, 243, 112);
         let shown = Shown::new(r, 1, 0);
@@ -388,12 +378,12 @@ mod tests {
             let words = stage.words_of(&shown);
             let area = (0.0, 0.0, w, h);
             let room = super::super::tests::room_in(&mut stage, area, look);
-            let ((cx, cy), k) = stage.stamp_place(&room, &words, NEW_BEST.0);
+            let ((cx, cy), k) = stage.slant_place(&room, &words, NEW_BEST.0);
             let s = room.s;
-            let px = (STAMP_PX * s * k).round().max(9.0);
+            let px = (SLANT_PX * s * k).round().max(9.0);
             let tw = stage.measure(Face::SHOUT, NEW_BEST.0, px);
-            let (sin, cos) = STAMP_TURN.abs().sin_cos();
-            let half = (tw / 2.0 + STAMP_PAD.0 * s * k, STAMP_PAD.1 * s * k);
+            let (sin, cos) = SLANT_TURN.abs().sin_cos();
+            let half = (tw / 2.0 + SLANT_AIR.0 * s * k, SLANT_AIR.1 * s * k);
             let (wide, high) = (half.0 * cos + half.1 * sin, half.0 * sin + half.1 * cos);
             let (sx, sy, sw, _) = room.sheet;
             assert!(cx - wide > sx && cx + wide < sx + sw, "{w}×{h}");

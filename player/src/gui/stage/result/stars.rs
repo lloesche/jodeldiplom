@@ -1,20 +1,24 @@
-//! The diploma's star stickers: one a phrase, popping on in song order in
-//! a row near its foot, each a little askew, in its tier's colour (a plain
-//! grey one for a phrase that reached none) and looking as its tier's row
-//! says ([`crate::tiers::Sticker`]: glinting now and then while the screen
-//! twinkles, prismatic, glowing in a halo); once all are on, how many
-//! reached each tier under them, in a row (two, should one not fit across
-//! the sheet).
+//! The diploma's phrase stickers: one a phrase, a clay button sewn on,
+//! popping on in song order in a row near its foot, its cross of thread a
+//! little askew, in its tier's colour (a smaller grey one for a phrase
+//! that reached none) and looking as its tier's row says
+//! ([`crate::tiers::Sticker`]: catching the light now and then while the
+//! screen twinkles, prismatic, glowing in a halo); once all are on, how
+//! many reached each tier under them, each by a clay bead of its colour,
+//! in a row (two, should one not fit across the sheet).
 
 use super::super::super::shine::hue;
 use super::super::super::sparks::noise;
 use super::super::meter::tier_color;
+use super::super::palette::rgb_color;
 use super::super::{disc, rgba, Rgb, Stage, WHITE};
-use super::{burst, fade, land, sparkle, sticker, Pen, ResultShown, Room, Written, PRINT};
+use super::sewn;
+use super::{burst, fade, land, sparkle, Pen, ResultShown, Room, Written, PRINT};
 use crate::core::karaoke::result::Beat;
 use crate::core::shine::Tier;
 use crate::gui::particles::Kind;
 use crate::gui::stage::gpu::StageFrame;
+use crate::gui::stage::shapes::made::role;
 use crate::theme::Theme;
 
 /// How far down the sheet the stickers' rows are centred, how much of
@@ -27,6 +31,9 @@ const ROW_BAND: f32 = 0.075;
 const TALLY_WIDE: f32 = 0.9;
 /// A sticker for a phrase that reached no tier.
 const PLAIN: Rgb = [0.74, 0.72, 0.68];
+/// A sticker's button's radius, a share of its place's size (two stand
+/// that size and a half apart, middle to middle).
+const BUTTON: f32 = 1.0;
 
 /// Where `n` stickers go: their size, in rows (at most three, the
 /// stickers smaller the more there are, down to a third of a unit out each
@@ -131,15 +138,20 @@ impl Stage {
                 (false, false) => 9.0,
             };
             let (plain, s) = match p.tier {
-                None => (0.55, size * 0.75),
+                None => (0.75, size * 0.75),
                 Some(_) => (1.0, size),
             };
             let turn = (noise(i as u32 * 7 + 3) - 0.5) * 0.6;
             let col = star_color(theme, p.tier, t, i);
-            let glow = (s * 0.7, rgba(col, halo * shows));
-            let ink = rgba(col, plain * shows);
-            d.instances
-                .push(sticker(c, (s * scale, turn), ink, glow, glint));
+            let r = s * BUTTON * scale;
+            if r >= 0.5 {
+                let clay = sewn::disc(room, c, r, col, role::STICKER)
+                    .salt(i as u32)
+                    .glow(rgb_color(col, 0.9 * halo))
+                    .emit(0.3 * halo + 0.3 * sewn::glinting(glint));
+                let thread = (room.inks.thread.0, turn);
+                sewn::button(&mut d.instances, room, (clay, c, r), thread, plain * shows);
+            }
             if halo > 0.0 {
                 let light = rgba(col, 0.12 * shows);
                 d.lights.push(disc(c, 0.0, [0.0; 4], light, s * 1.6));
@@ -196,10 +208,11 @@ impl Stage {
             let mut left = room.at(0.5, 0.0).0 - total / 2.0;
             for (tier, text) in &words.tally[items] {
                 let col = star_color(theme, Some(*tier), t, 0);
-                let none = (0.0, [0.0; 4]);
                 let chip_at = (left + chip, cy);
-                d.instances
-                    .push(sticker(chip_at, (chip, 0.0), rgba(col, shows), none, 9.0));
+                let bead = sewn::disc(room, chip_at, chip * 0.8, col, role::CHIP)
+                    .bead()
+                    .salt(tier.index() as u32);
+                sewn::put(&mut d.instances, room, &bead.piece().faded(shows));
                 let at = ((left + chip * 2.6, cy), 0.0);
                 let tw = self.written(
                     &mut d.instances,

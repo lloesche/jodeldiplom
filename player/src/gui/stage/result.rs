@@ -2,17 +2,20 @@
 //! "Jodeldiplom") handed out for the song before, filled in beat by beat
 //! ([`crate::core::karaoke::result::Reveal`]) over the backdrop (the
 //! story's scene, moving with the music), in Karaoke mode's faces, with the stage's
-//! light and bursts. The sheet unrolls, its border tinted, its heading and
-//! the song's title (landing on its beat) certified as yodelled
-//! ([`sheet`]); the entries are written in by hand as their beats come:
-//! the points counting up (bumping at each tick, popping as they land),
-//! the words hit, the best streak ([`entries`]); each phrase's star
-//! sticker pops on, in song order, in its tier's colour (Diva's shining,
-//! [`stars`]); the grade is written in and the seal stamped down with a
-//! shake, a thump, sparkles and rays behind the sheet, or a star stands
-//! for it ([`seal`], whose [`seal::look`] is how each verdict looks);
-//! then a new best, a rubber stamp slapped on with confetti, or the best
-//! before, calmly; at the end the examiner signs and dates it. The song
+//! light and bursts, made of the menus' felt and clay ([`sewn`]). The
+//! sheet of cream felt unrolls, stitched round twice in the theme's
+//! threads, its heading (plain bold clay-red letters) and the song's
+//! title (landing on its beat) certified as yodelled ([`sheet`]); the
+//! entries are written in by hand on their stitched rules as their beats
+//! come: the points counting up (bumping at each tick, popping as they
+//! land), the words hit, the best streak ([`entries`]); each phrase's
+//! clay button is sewn on, in song order, in its tier's colour (Diva's
+//! glowing, [`stars`]); the grade is written in and the clay medal on its
+//! felt ribbons stamped down with a shake, a thump, sparkles and rays
+//! behind the sheet, or a clay button stands for it ([`seal`], whose
+//! [`seal::look`] is how each verdict looks); then a new best slapped on
+//! at a slant with confetti, or the best before, calmly; at the end the
+//! examiner's signature is sewn and the day written. The song
 //! Next plays is named under it and Next beside it throughout. It names
 //! nobody: it certifies the song.
 //!
@@ -31,10 +34,13 @@ use std::sync::Arc;
 use super::super::particles::{Kind, Spray, ALL};
 use super::gpu::{Instance, Shape, StageFrame};
 use super::next::{self, Place};
+use super::shapes::made;
 use super::{disc, pill, rgba, Face, Rgb, Stage, COVER_PAD};
 use crate::core::karaoke::result::{Beat, Shown};
 use crate::core::shine::Tier;
-use crate::theme::{Diploma, Theme, Trim};
+use crate::gui::look::radius;
+use crate::gui::widgets::plate::Felt;
+use crate::theme::{Theme, Trim};
 use crate::view::karaoke::{
     best_words, date_words, points_text, KaraokePicture, Next, ResultShown,
 };
@@ -42,6 +48,7 @@ use jodel_looks::math::sat;
 
 mod entries;
 mod seal;
+mod sewn;
 mod sheet;
 mod stars;
 mod tint;
@@ -151,7 +158,8 @@ impl Written {
 /// grown where it stands upright); the shake now (the seal stamped down);
 /// the line under it naming the song Next plays (above the controls' bar);
 /// how much it twinkles (1, calming to 0 as it goes still); its inks; how
-/// its verdict looks; and what trims it.
+/// its verdict looks; what trims it; the pixels a point its felt and clay
+/// are made at ([`made::unit`]); and the theme dressing it.
 #[derive(Clone, Copy, Debug)]
 struct Room {
     x: f32,
@@ -167,20 +175,24 @@ struct Room {
     inks: Inks,
     look: Look,
     trim: Trim,
+    unit: f32,
+    theme: &'static Theme,
 }
 
 impl Room {
     /// The room in the window's area `(x, y, w, h)`, the line naming the
     /// song Next plays at `line` and Next's button at `button`, in `tint`,
-    /// for a verdict that looks `look`, dressed as `diploma` says (its
-    /// seal's wax, its border's inks: [`Diploma`]): the sheet as large as fits over that
+    /// for a verdict that looks `look`, dressed as `theme` says (its menus'
+    /// felt and clay, and its diploma's wax, threads and trim:
+    /// [`crate::theme::Diploma`]): the sheet as large as fits over that
     /// line and left of the button (centred where it can be), landscape
     /// where the window is wide, upright where it is tall.
     fn new(
         (x, y, w, h): (f32, f32, f32, f32),
         (line, button): (Line, &Place),
-        (tint, look, diploma): (&Tint, Look, &Diploma),
+        (tint, look, theme): (&Tint, Look, &'static Theme),
     ) -> Room {
+        let diploma = &theme.diploma;
         let u = h / 100.0;
         let top = y + 3.0 * u;
         let high = (line.y - 4.4 * u - top).max(10.0);
@@ -200,9 +212,11 @@ impl Room {
             shake: (0.0, 0.0),
             line,
             calm: 1.0,
-            inks: Inks::of(tint, diploma.border),
+            inks: Inks::of(tint, theme),
             look: look.in_wax(diploma.wax),
             trim: diploma.trim,
+            unit: made::unit(h),
+            theme,
         }
     }
 
@@ -370,7 +384,7 @@ impl Stage {
             .map(|(at, _)| (t - at) as f32);
         let look = seal::look(r.verdict(), tint);
         let line = Line::of(picture, (x, y, w, h));
-        let how = (tint, look, &theme.diploma);
+        let how = (tint, look, theme);
         let mut room = Room::new((x, y, w, h), (line, button), how);
         room.shake = seal::shake(&room.look, verdict, room.s);
         room.calm = sat((reveal.still() - t) as f32 / 2.0);
@@ -478,10 +492,31 @@ impl Stage {
         let (sx, _, sw, _) = room.sheet;
         let words = shown.next_words();
         let (text, px) = self.fitted(Face::NUMBER, &words, room.line.px, sw);
+        // On a patch of the theme's ground felt, lying low over the picture.
+        let c = (sx + sw / 2.0, room.line.y);
+        let half = (
+            self.measure(Face::NUMBER, &text, px) / 2.0 + px * 1.2,
+            px * 0.95,
+        );
+        let patch = Felt::new(
+            made::rect(c, half, room.unit),
+            radius::PILL,
+            room.theme.ui.ground,
+        )
+        .height(0.4)
+        .seed(made::role::LINE)
+        .shade_in(iced::Color::BLACK);
+        sewn::put(&mut d.instances, room, &patch.piece().faded(0.88 * shows));
         let soft = rgba(tint.soft, 0.85 * shows);
-        let at = ((sx + sw / 2.0, room.line.y), 0.5);
         let named = (Face::NUMBER, &*text);
-        self.written(&mut d.instances, named, (px, 1.0), at, soft, Pen::SHADED);
+        self.written(
+            &mut d.instances,
+            named,
+            (px, 1.0),
+            (c, 0.5),
+            soft,
+            Pen::SHADED,
+        );
         Some(look)
     }
 }
@@ -497,26 +532,13 @@ fn sparkle(c: (f32, f32), size: f32, turn: f32, color: [f32; 4]) -> Instance {
     shape(Shape::Spark, c, size + 1.0, [c.0, c.1, size, turn]).colors(color, [0.0; 4])
 }
 
-/// A star sticker at `c`, `size` out to its points, turned `turn`, in
-/// `color`, glowing `glow` far in `halo`, its glint at `glint`.
-fn sticker(
-    c: (f32, f32),
-    (size, turn): (f32, f32),
-    color: [f32; 4],
-    (glow, halo): (f32, [f32; 4]),
-    glint: f32,
-) -> Instance {
-    let reach = size * 1.15 + glow + 1.0;
-    shape(Shape::Star, c, reach, [c.0, c.1, size, turn])
-        .colors(color, halo)
-        .params([glow, glint, 0.35 * color[3]])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::karaoke::result::{Medal, SongResult};
     use crate::core::shine::Shone;
+    use crate::gui::stage::shapes::made::role;
+    use crate::theme::CLASSIC;
 
     pub(super) fn result(medal: Option<Medal>, whole: bool, best: Option<u32>) -> SongResult {
         let phrase = |tier| Shone {
@@ -585,7 +607,30 @@ mod tests {
     pub(super) fn room_in(stage: &mut Stage, area: (f32, f32, f32, f32), look: Look) -> Room {
         let button = Place::of(stage, area, 0.15, "Next");
         let line = Line::above(area, area.3 * 0.9);
-        Room::new(area, (line, &button), (&Tint::STAGE, look, &Diploma::PLAIN))
+        Room::new(area, (line, &button), (&Tint::STAGE, look, &CLASSIC))
+    }
+
+    /// The piece of felt or clay of a frame made by `role`'s hand (none
+    /// salted), if there is one.
+    pub(super) fn of_role(f: &StageFrame, role: u32) -> Option<&Instance> {
+        let made = |i: &&Instance| i.is(Shape::Felt) || i.is(Shape::Clay);
+        f.instances
+            .iter()
+            .chain(&f.top)
+            .filter(made)
+            .find(|i| i.params[3] == role as f32)
+    }
+
+    /// Whether `i` is text slanted (a new best, a sleepy "Zzz…").
+    pub(super) fn slanted(i: &Instance) -> bool {
+        i.is(Shape::Text) && i.params[2] != 0.0
+    }
+
+    /// One of the stage's colours as a piece of felt or clay carries it
+    /// (linear light).
+    pub(super) fn linear(c: Rgb) -> [f32; 3] {
+        let c = super::super::palette::rgb_color(c, 1.0).into_linear();
+        [c[0], c[1], c[2]]
     }
 
     /// `picture`'s scene on `stage` in a window `size`: the result screen
@@ -643,7 +688,9 @@ mod tests {
 
     /// Everything lands inside the window, wide or tall; at first the
     /// sheet alone (unrolling), more shows as the reveal goes on; at its
-    /// end the seal, a star a phrase, the stamp and the signature.
+    /// end the medal on its ribbons and band, a button a phrase, the
+    /// tally's beads, the heading's buttons, a new best slanted over it
+    /// and the signature.
     #[test]
     fn the_diploma_fills_in_and_stays_in_the_window() {
         let r = result(Some(Medal::Gold), true, Some(9_000));
@@ -662,21 +709,24 @@ mod tests {
                 "{size:?}: {counts:?}"
             );
             let last = frame_in(&r, reveal.end() + 2.0, size);
-            assert_eq!(count(&last, Shape::Paper), 1);
-            assert_eq!(count(&last, Shape::Seal), 1);
-            assert_eq!(count(&last, Shape::Stamp), 1);
-            assert_eq!(count(&last, Shape::Signature), 1);
-            // A sticker a phrase, the tally's three and the heading's two.
-            assert_eq!(count(&last, Shape::Star), 4 + 3 + 2);
+            assert!(of_role(&last, role::SHEET).is_some_and(|i| i.is(Shape::Felt)));
+            assert!(of_role(&last, role::MEDAL).is_some_and(|i| i.is(Shape::Clay)));
+            assert!(of_role(&last, role::BAND).is_some());
+            // The sheet, the medal's two ribbons and band, the line's patch.
+            assert_eq!(count(&last, Shape::Felt), 1 + 2 + 1 + 1);
+            // A button a phrase, the tally's three, the heading's two, the
+            // medal and Next.
+            assert_eq!(count(&last, Shape::Clay), 4 + 3 + 2 + 1 + 1);
+            assert!(last.top.iter().any(slanted), "a new best");
             assert!(last.sprays.iter().any(|s| s.kind == Kind::Confetti));
         }
     }
 
-    /// The heading ("Jodeldiplom") fits between its two stars, and they on
-    /// the sheet, however wide or tall the window: the stars clear of its
-    /// words either side, inside the sheet's border.
+    /// The heading ("Jodeldiplom") fits between its two clay buttons, and
+    /// they on the sheet, however wide or tall the window: the buttons
+    /// clear of its words either side, inside the sheet's inner border.
     #[test]
-    fn the_heading_fits_between_its_stars() {
+    fn the_heading_fits_between_its_buttons() {
         let r = result(Some(Medal::Gold), true, None);
         for size in [
             (1600.0, 900.0),
@@ -686,8 +736,7 @@ mod tests {
         ] {
             let f = frame_in(&r, 3.0, size);
             let all = || f.instances.iter().chain(&f.top);
-            let paper = all().find(|i| i.is(Shape::Paper)).unwrap();
-            let [cx, cy, hx, hy] = paper.shape;
+            let [cx, cy, hx, hy] = of_role(&f, role::SHEET).expect("the sheet").shape;
             // The room the frame was drawn in, and the heading's size there.
             let area = (0.0, 0.0, size.0, size.1);
             let mut stage = stage();
@@ -695,7 +744,7 @@ mod tests {
             let line = Line::of(&shown, area);
             let button = Place::of(&mut stage, area, shown.reach, "Next");
             let look = seal::look(r.verdict(), &Tint::STAGE);
-            let room = Room::new(area, (line, &button), (&Tint::STAGE, look, &Diploma::PLAIN));
+            let room = Room::new(area, (line, &button), (&Tint::STAGE, look, &CLASSIC));
             assert_eq!(room.sheet.2, 2.0 * hx, "{size:?}: the same sheet");
             let heading = crate::view::karaoke::DIPLOMA.heading;
             assert_eq!(heading, "Jodeldiplom");
@@ -707,41 +756,47 @@ mod tests {
                 "whole"
             );
             let row = cy - hy + 0.135 * 2.0 * hy;
-            let stars: Vec<[f32; 4]> = all()
-                .filter(|i| i.is(Shape::Star) && (i.shape[1] - row).abs() < 1.0)
+            let buttons: Vec<[f32; 4]> = all()
+                .filter(|i| i.is(Shape::Clay) && (i.shape[1] - row).abs() < 1.0)
                 .map(|i| i.shape)
                 .collect();
-            assert_eq!(stars.len(), 2, "{size:?}");
-            for [x, _, reach, _] in stars {
+            assert_eq!(buttons.len(), 2, "{size:?}");
+            for [x, _, reach, _] in buttons {
                 let out = (x - cx).abs();
-                assert!(out - reach * 1.15 > half, "{size:?}: {out} {reach} {half}");
-                assert!(
-                    out + reach * 1.15 < hx * 0.93,
-                    "{size:?}: {out} {reach} {hx}"
-                );
+                assert!(out - reach > half, "{size:?}: {out} {reach} {half}");
+                // Inside the inner border.
+                let border = hx - sheet::BORDER_IN * room.s;
+                assert!(out + reach < border, "{size:?}: {out} {reach} {hx}");
             }
         }
     }
 
-    /// No medal: a star where the seal goes, no confetti without a new
-    /// best; not sung whole: no seal, no new best, however high.
+    /// No medal: a clay button where the medal goes (no ribbons, no band),
+    /// no confetti without a new best; not sung whole: no medal, no new
+    /// best, however high.
     #[test]
-    fn no_medal_and_not_whole_draw_a_star() {
+    fn no_medal_and_not_whole_draw_a_button() {
         for r in [result(None, true, Some(50_000)), result(None, false, None)] {
             let reveal = crate::core::karaoke::result::Reveal::of(&r);
             let f = frame_at(&r, reveal.end() + 2.0);
-            assert_eq!(count(&f, Shape::Seal), 0);
-            assert_eq!(count(&f, Shape::Stamp), 0);
-            assert_eq!(count(&f, Shape::Star), 4 + 3 + 2 + 1);
+            assert!(of_role(&f, role::MEDAL).is_some() && of_role(&f, role::BAND).is_none());
+            assert_eq!(
+                count(&f, Shape::Felt),
+                1 + 1,
+                "the sheet and the line's patch"
+            );
+            assert_eq!(count(&f, Shape::Clay), 4 + 3 + 2 + 1 + 1);
+            assert!(!f.top.iter().any(slanted), "no new best");
             assert!(!f.sprays.iter().any(|s| s.kind == Kind::Confetti));
         }
     }
 
     /// Nothing scored (no points, no words, no phrases): the diploma all
-    /// the same, in the window and finite throughout: a sleepy star where
-    /// the seal goes and a "Zzz" stamp, no stickers, no seal, no confetti.
+    /// the same, in the window and finite throughout: a sleepy button
+    /// where the medal goes and "Zzz…" slanted over it, no stickers, no
+    /// medal, no confetti.
     #[test]
-    fn a_silent_result_draws_a_star_and_no_gems() {
+    fn a_silent_result_draws_a_sleepy_button_and_no_stickers() {
         let r = SongResult {
             points: 0,
             hit: 0,
@@ -755,9 +810,10 @@ mod tests {
             inside(&frame_at(&r, t), (1600.0, 900.0), &format!("{t}"));
         }
         let f = frame_at(&r, reveal.end() + 2.0);
-        // The heading's two stars and the sleepy one.
-        assert_eq!((count(&f, Shape::Star), count(&f, Shape::Seal)), (2 + 1, 0));
-        assert_eq!(count(&f, Shape::Stamp), 1);
+        // The heading's two buttons, the sleepy one and Next.
+        assert_eq!(count(&f, Shape::Clay), 2 + 1 + 1);
+        assert!(of_role(&f, role::BAND).is_none());
+        assert!(f.top.iter().any(slanted), "Zzz…");
         assert!(!f.sprays.iter().any(|s| s.kind == Kind::Confetti));
     }
 
@@ -780,19 +836,18 @@ mod tests {
 
     /// Next's button stands beside the diploma, never on it, however wide
     /// or tall the window: in the window, right of the sheet and of all
-    /// that is on it (the seal, the stamp, the stickers, the signature),
+    /// that is on it (its felt and clay: the medal, the stickers),
     /// from the reveal's start to its end; its target where it is drawn.
     #[test]
     fn next_stands_beside_the_diploma() {
         let r = result(Some(Medal::Gold), true, Some(9_000));
         let reveal = crate::core::karaoke::result::Reveal::of(&r);
-        let on_it = [
-            Shape::Paper,
-            Shape::Seal,
-            Shape::Stamp,
-            Shape::Star,
-            Shape::Signature,
-        ];
+        // Felt and clay but Next's own and the patch under the line.
+        let on_it = |i: &&Instance| {
+            let made = i.is(Shape::Felt) || i.is(Shape::Clay);
+            let away = [role::NEXT, role::LINE].map(|r| r as f32);
+            made && !away.contains(&i.params[3])
+        };
         for size in [
             (1600.0, 900.0),
             (1280.0, 800.0),
@@ -812,17 +867,9 @@ mod tests {
                 };
                 assert_eq!(op, crate::core::keymap::Op::KaraokeNext);
                 assert!(x1 < size.0 && y0 > 0.0 && y1 < size.1 * 0.5, "{what}");
-                for i in f
-                    .instances
-                    .iter()
-                    .filter(|i| on_it.iter().any(|&k| i.is(k)))
-                {
-                    // The sheet itself without its shadow.
-                    let right = if i.is(Shape::Paper) {
-                        i.shape[0] + i.shape[2]
-                    } else {
-                        i.quad[2]
-                    };
+                for i in f.instances.iter().filter(on_it) {
+                    // Each piece itself, without its shade or glow.
+                    let right = i.shape[0] + i.shape[2];
                     assert!(right < x0, "{what}: {i:?}");
                 }
             }

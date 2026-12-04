@@ -79,10 +79,12 @@ pub(super) fn seal(d: &mut StageFrame, (c, radius): ((f32, f32), f32), shows: f3
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::tests::{linear, of_role};
     use super::super::tests::diploma;
     use super::*;
     use crate::core::karaoke::result::Medal;
     use crate::gui::stage::gpu::Shape;
+    use crate::gui::stage::shapes::made::role;
     use crate::theme::{CLASSIC, FALL};
 
     /// Fall's diploma: its seal the medal's metal as Classic's is, its border
@@ -92,17 +94,11 @@ mod tests {
     fn fall_s_diploma_is_copper_with_a_leaf_wreath() {
         let gold = |theme| diploma(theme, Some(Medal::Gold), 30.0);
         let (classic, fall) = (gold(&CLASSIC), gold(&FALL));
-        let seal = |f: &StageFrame| {
-            let i = f.instances.iter().find(|i| i.is(Shape::Seal));
-            i.expect("a seal").color
-        };
+        let seal = |f: &StageFrame| of_role(f, role::MEDAL).expect("a medal").color;
         assert_eq!(seal(&fall), seal(&classic), "the medal's gold");
-        let paper = |f: &StageFrame| {
-            let i = f.instances.iter().find(|i| i.is(Shape::Paper));
-            i.expect("the sheet").color2
-        };
+        let paper = |f: &StageFrame| of_role(f, role::SHEET).expect("the sheet").color2;
         let border = FALL.diploma.border.expect("its border").0;
-        assert_eq!(paper(&fall)[..3], border);
+        assert_eq!(paper(&fall)[..3], linear(border));
         let segments = |f: &StageFrame| f.instances.iter().filter(|i| i.is(Shape::Segment)).count();
         assert!(
             segments(&fall) >= segments(&classic) + 2 * NODES * 2 * 3,

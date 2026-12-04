@@ -93,13 +93,15 @@ fn sprig(d: &mut StageFrame, at: (f32, f32), (side, s): (f32, f32), shows: f32) 
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::tests::{linear, of_role};
     use super::super::tests::diploma;
     use crate::core::karaoke::result::Medal;
     use crate::gui::stage::gpu::{Shape, StageFrame};
+    use crate::gui::stage::shapes::made::role;
     use crate::theme::{CLASSIC, WINTER};
 
-    /// Winter's diploma: its seal red wax where Classic's is gold, its
-    /// border holly green, and snow and holly on it (more discs: the
+    /// Winter's diploma: its medal red where Classic's is gold, its
+    /// threads holly green, and snow and holly on it (more discs: the
     /// drift's lumps and the berries) that Classic's has none of.
     #[test]
     fn winter_s_diploma_is_red_wax_in_holly_and_snow() {
@@ -107,19 +109,16 @@ mod tests {
             diploma(&CLASSIC, Some(Medal::Gold), 30.0),
             diploma(&WINTER, Some(Medal::Gold), 30.0),
         );
-        let seal = |f: &StageFrame| {
-            let i = f.instances.iter().find(|i| i.is(Shape::Seal));
-            i.expect("a seal").color
-        };
+        let seal = |f: &StageFrame| of_role(f, role::MEDAL).expect("a medal").color;
         let (gold, red) = (seal(&classic), seal(&winter));
-        assert!(gold[1] > 0.6 && red[0] > 3.0 * red[1], "{gold:?} {red:?}");
-        let paper = |f: &StageFrame| {
-            let i = f.instances.iter().find(|i| i.is(Shape::Paper));
-            i.expect("the sheet").color2
-        };
+        assert!(
+            gold[1] > 0.4 && gold[1] > 3.0 * gold[2] && red[0] > 3.0 * red[1],
+            "{gold:?} {red:?}"
+        );
+        let paper = |f: &StageFrame| of_role(f, role::SHEET).expect("the sheet").color2;
         let border = WINTER.diploma.border.expect("its border").0;
-        assert_eq!(paper(&winter)[..3], border);
-        assert_ne!(paper(&classic)[..3], border);
+        assert_eq!(paper(&winter)[..3], linear(border));
+        assert_ne!(paper(&classic)[..3], linear(border));
         let discs = |f: &StageFrame| f.instances.iter().filter(|i| i.is(Shape::Disc)).count();
         assert!(
             discs(&winter) > discs(&classic) + 20,
