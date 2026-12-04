@@ -924,6 +924,7 @@ pub fn singable(state: &mut State) {
             SongLyrics::from_answer(Answer::Found {
                 lyrics,
                 timed: None,
+                found: None,
             }),
         );
     }

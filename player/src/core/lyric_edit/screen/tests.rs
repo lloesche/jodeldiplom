@@ -470,9 +470,9 @@ fn a_held_key_a_drag_and_a_text_written_are_a_step_each() {
 }
 
 /// There is nothing unsaved in the editor: every change is written as it
-/// is made, and so is an undo (the lyrics put back written, the edits as
-/// they were), and a redo; undone back to the lyrics as found, the editor
-/// says so ("as found"), the undo and redo buttons following the history.
+/// is made, and so is an undo and a redo; undone back to the lyrics as
+/// found, no edits are written (they are forgotten) and the editor says
+/// "as found", the undo and redo buttons following the history.
 #[test]
 fn an_undo_is_written_as_a_change_is() {
     use crate::view::lyrics::Editor;
@@ -485,39 +485,149 @@ fn an_undo_is_written_as_a_change_is() {
     let shown = Editor::of(&s).unwrap();
     assert!(shown.edited && shown.undo && !shown.redo);
     let fx = op(&mut s, Op::Undo);
-    assert_eq!(written(&fx), [Some(start.edits())]);
+    assert_eq!(written(&fx), [None], "as found: no edits");
     let shown = Editor::of(&s).unwrap();
     assert!(!shown.edited && !shown.undo && shown.redo, "{shown}");
     // The song's lyrics shown (karaoke's) are the editor's.
-    let Some(SongLyrics::Found { shown, .. }) = s.karaoke.lyrics.get(&editor(&s).path) else {
-        panic!("the song's lyrics");
-    };
-    assert_eq!(**shown, start);
+    assert_eq!(*shown_of(&s), start);
     let fx = op(&mut s, Op::Redo);
     assert_eq!(written(&fx), [Some(marked.edits())]);
 }
 
-/// Every edit of a song forgotten (Revert): its steps are forgotten with
-/// them, so no undo writes them back; the other songs' stay.
+/// The song's lyrics as karaoke shows them.
+fn shown_of(s: &State) -> Arc<Lyrics> {
+    let Some(SongLyrics::Found { shown, .. }) = s.karaoke.lyrics.get(&editor(s).path) else {
+        panic!("the song's lyrics");
+    };
+    Arc::clone(shown)
+}
+
+/// Whether the editor's header says "edited by hand".
+fn chip(s: &State) -> bool {
+    crate::view::lyrics::Editor::of(s).unwrap().edited
+}
+
+/// The answer for the song at [`state`]'s path: `edited` (none: the text
+/// as found), its text as found the first song's, `timed` as given.
+fn answer(s: &mut State, edited: Option<&Lyrics>, timed: Option<Lyrics>) {
+    let path = PathBuf::from("/m/a.flac");
+    let Some(SongLyrics::Found { lyrics, .. }) = s.karaoke.lyrics.get(&path).cloned() else {
+        panic!("the song's lyrics");
+    };
+    let answer = crate::work::lyrics::Answer::Found {
+        lyrics: edited.map_or_else(|| Lyrics::clone(&lyrics), Lyrics::clone),
+        timed,
+        found: edited.map(|_| Box::new(Lyrics::clone(&lyrics))),
+    };
+    update(s, Action::Lyrics(path, answer));
+}
+
+/// "Edited by hand" is a fact of the lyrics, not of the history: a text
+/// edited before a restart (its answer carrying the text as found) says
+/// so; an edit undone says "as found" before its answer comes and after;
+/// an edit undone by hand (a mark set, then cleared) says "as found", no
+/// edits written.
 #[test]
-fn forgetting_every_edit_forgets_the_songs_steps() {
+fn edited_by_hand_is_the_lyrics_against_the_text_found() {
+    let mut s = state();
+    let mut edited = song_of(&mut s, std::path::Path::new("/m/a.flac"));
+    edited.lines[0].words[1].text = "too".into();
+    // After a restart: the edits' answer, no history.
+    answer(&mut s, Some(&edited), None);
+    op(&mut s, Op::LyricsEditor);
+    assert!(chip(&s) && depth(&s) == (0, 0));
+    // As found again; then a text edited and undone, before and after its
+    // answer.
+    input(&mut s, LyricsEdit::AskRevert(true));
+    input(&mut s, LyricsEdit::Revert);
+    op(&mut s, Op::LyricsEditor);
+    assert!(!chip(&s));
+    op(&mut s, Op::LyricsWrite);
+    input(&mut s, LyricsEdit::Draft("won".into()));
+    op(&mut s, Op::Accept);
+    let won = editor(&s).lyrics.clone();
+    assert!(chip(&s));
+    op(&mut s, Op::Undo);
+    assert!(!chip(&s), "undone, before its answer");
+    answer(&mut s, Some(&won), Some(won.clone()));
+    assert!(!chip(&s), "undone, after its answer");
+    // A mark set, then cleared by hand.
+    op(&mut s, Op::LyricsNotSung);
+    assert!(chip(&s));
+    let fx = op(&mut s, Op::LyricsNotSung);
+    assert_eq!(written(&fx), [None]);
+    assert!(!chip(&s));
+}
+
+/// An answer for edits since undone (its timing was under way) arrives:
+/// the song goes on showing the editor's lyrics, the last written, never
+/// the undone ones; the text as found stays the found one.
+#[test]
+fn an_answer_for_an_undone_edit_is_not_shown() {
     let mut s = state();
     op(&mut s, Op::LyricsEditor);
+    let found = editor(&s).lyrics.clone();
+    op(&mut s, Op::LyricsNotSung);
+    let marked = editor(&s).lyrics.clone();
+    op(&mut s, Op::Undo);
+    answer(&mut s, Some(&marked), Some(marked.clone()));
+    assert_eq!(editor(&s).lyrics, found);
+    assert_eq!(*shown_of(&s), found);
+    let Some(SongLyrics::Found { lyrics, .. }) = s.karaoke.lyrics.get(&editor(&s).path) else {
+        panic!("the song's lyrics");
+    };
+    assert_eq!(lyrics.lines[0].text(), "one two three");
+}
+
+/// Revert (every edit of a song forgotten) is a change as any: written as
+/// no edits, the editor closed; undone in the editor, the edits come back
+/// and are written again.
+#[test]
+fn revert_is_a_step_undone_as_any() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    let found = editor(&s).lyrics.clone();
     op(&mut s, Op::LyricsNotSung);
     op(&mut s, Op::LyricsNext);
     op(&mut s, Op::LyricsDelete);
     op(&mut s, Op::Undo);
+    let marked = editor(&s).lyrics.clone();
     assert_eq!(depth(&s), (1, 1));
     input(&mut s, LyricsEdit::AskRevert(true));
     let fx = input(&mut s, LyricsEdit::Revert);
     assert_eq!(written(&fx), [None]);
-    assert_eq!(depth(&s), (0, 0));
+    assert_eq!(s.screen, Screen::Main);
+    assert_eq!(depth(&s), (2, 0), "a step; what could be redone dropped");
     op(&mut s, Op::LyricsEditor);
+    assert_eq!(editor(&s).lyrics, found);
     let fx = op(&mut s, Op::Undo);
-    assert!(written(&fx).is_empty());
-    assert_eq!(s.message.as_ref().unwrap().text, "Nothing to undo");
+    assert_eq!(editor(&s).lyrics, marked);
+    assert_eq!(written(&fx), [Some(marked.edits())]);
 }
 
+/// While a text is written the header's undo and redo are not lit, and an
+/// undo asked for anyway (the field has the keys) waits: the text stays.
+#[test]
+fn undo_waits_while_a_text_is_written() {
+    use crate::view::lyrics::Editor;
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    op(&mut s, Op::LyricsWrite);
+    input(&mut s, LyricsEdit::Draft("won".into()));
+    let shown = Editor::of(&s).unwrap();
+    assert!(!shown.undo && !shown.redo);
+    op(&mut s, Op::Undo);
+    assert!(writing(&s));
+    assert!(editor(&s).lyrics.lines[0].words[0].edit.not_sung);
+    assert!(s
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .starts_with("Keep or leave the text first"));
+    assert_eq!(depth(&s), (1, 0));
+}
 /// The editor's history is one across songs: an undo that reaches a
 /// change of another song opens the editor on that song, the word it
 /// changed selected, and writes it there. Elsewhere (the Karaoke tab) the
@@ -542,7 +652,7 @@ fn an_undo_of_another_songs_change_goes_to_that_song() {
     assert_eq!(editor(&s).path, a, "the editor went to the song");
     assert_eq!(editor(&s).selected, Some(at(0, 1)));
     assert!(!editor(&s).lyrics.lines[0].words[1].edit.not_sung);
-    let at_a = |e: &Effect| matches!(e, Effect::SaveLyricEdits(p, Some(_)) if *p == a);
+    let at_a = |e: &Effect| matches!(e, Effect::SaveLyricEdits(p, _) if *p == a);
     assert!(fx.iter().any(at_a), "{fx:?}");
     op(&mut s, Op::Redo);
     assert_eq!(editor(&s).lyrics, a_marked);
@@ -558,6 +668,31 @@ fn an_undo_of_another_songs_change_goes_to_that_song() {
     assert_eq!(depth(&s), (1, 1));
 }
 
+/// An undo reaching a song karaoke is no longer about (its lyrics not at
+/// hand, its answers dropped) passes the step over, said as an item gone
+/// is; the editor stays where it is.
+#[test]
+fn an_undo_of_a_song_no_longer_at_hand_is_passed_over() {
+    let mut s = state();
+    let (a, b) = (PathBuf::from("/m/a.flac"), PathBuf::from("/m/b.flac"));
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    s.queue.paths = vec![b.clone()];
+    let found = song_of(&mut s, &b);
+    s.karaoke.lyrics.remove(&a);
+    s.karaoke.lyrics_wanted.retain(|p| *p != a);
+    s.screen = Screen::Lyrics(Box::new(LyricEditor::open(b.clone(), &found)));
+    let fx = op(&mut s, Op::Undo);
+    assert!(written(&fx).is_empty(), "{fx:?}");
+    assert_eq!(editor(&s).path, b);
+    let said = &s.message.as_ref().unwrap().text;
+    assert!(
+        said.starts_with("the lyrics of ") && said.contains("are no longer at hand"),
+        "{said}"
+    );
+    assert_eq!(depth(&s), (0, 1));
+}
+
 /// The song at `path`'s lyrics, as [`state`]'s, found for it.
 fn song_of(s: &mut State, path: &std::path::Path) -> Lyrics {
     let a = PathBuf::from("/m/a.flac");
@@ -571,4 +706,23 @@ fn song_of(s: &mut State, path: &std::path::Path) -> Lyrics {
     };
     s.karaoke.lyrics.insert(path.to_owned(), found);
     Lyrics::clone(&lyrics)
+}
+
+/// Neighbouring steps share their lyrics: one step's end is the next one's
+/// start, one allocation, not two.
+#[test]
+fn neighbouring_steps_share_their_lyrics() {
+    use crate::core::history::Snapshot;
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    op(&mut s, Op::LyricsNext);
+    op(&mut s, Op::LyricsNotSung);
+    let lyrics = |s: &Snapshot| match s {
+        Snapshot::Lyrics { lyrics, .. } => Arc::clone(lyrics),
+        _ => panic!("{s:?}"),
+    };
+    let second = s.history.undo(Scope::Lyrics).unwrap();
+    let first = s.history.undo(Scope::Lyrics).unwrap();
+    assert!(Arc::ptr_eq(&lyrics(&second[0].to), &lyrics(&first[0].from)));
 }

@@ -2106,25 +2106,34 @@ really found, as its workers tell it: never a progress they did not tell.
   is a step: a key's (held, its repeats are one), a word's drag once let
   go of, a word's or a line's text once kept with enter (what is typed in
   the field is the field's, never a step; a run of typing is one step as
-  it is kept); selecting, the view and playing are none. An undo or a
-  redo puts the song's lyrics back (an undo reaching another song's
-  change opens the editor on that song), selects the first word whose
-  text or marks it changes (not its times alone) and brings it into
-  view, leaving a text being written. There is nothing unsaved in the
-  editor: an undo is written as a change is, the lyrics put back shown at
-  once and timed again; undone to the lyrics as found, it says "as
-  found". Forgetting every edit of a song (Revert) forgets its steps, so
-  no undo writes them back. Elsewhere (the Karaoke tab) the editor's
+  it is kept), Revert (every edit forgotten, the editor closed);
+  selecting, the view and playing are none. Neighbouring steps share
+  their lyrics. An undo or a redo puts the song's lyrics back (an undo
+  reaching another song's change opens the editor on that song; one of a
+  song karaoke is no longer about is passed over, and said), selects the
+  first word whose text or marks it changes (not its times alone) and
+  brings it into view. While a text is written they wait (the header's
+  buttons are not lit), so nothing written is lost. There is nothing
+  unsaved in the editor: an undo is written as a change is, the lyrics
+  put back shown at once and timed again, and lyrics as found are
+  written as no edits. "Edited by hand" is the lyrics against the text as
+  found (the worker delivers it with a song's edits): a word set by hand
+  or marked, or another text; an answer for edits since undone never
+  takes the song's place. Elsewhere (the Karaoke tab) the editor's
   history is not undone.
   - `every_change_is_undone_and_redone_until_a_new_one`,
     `a_held_key_a_drag_and_a_text_written_are_a_step_each`,
     `an_undo_is_written_as_a_change_is`,
-    `forgetting_every_edit_forgets_the_songs_steps`,
-    `an_undo_of_another_songs_change_goes_to_that_song`
+    `edited_by_hand_is_the_lyrics_against_the_text_found`,
+    `an_answer_for_an_undone_edit_is_not_shown`,
+    `revert_is_a_step_undone_as_any`,
+    `undo_waits_while_a_text_is_written`,
+    `an_undo_of_another_songs_change_goes_to_that_song`,
+    `an_undo_of_a_song_no_longer_at_hand_is_passed_over`,
+    `neighbouring_steps_share_their_lyrics`
     (`core::lyric_edit::screen`)
   - `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
   - `a_word_written_in_the_lyrics_editor_is_undone_and_redone`
-
 ## Menus
 
 - **U1.** What the menus are made of answers the pointer: clay is only

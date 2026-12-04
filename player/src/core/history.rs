@@ -33,12 +33,13 @@
 //!   makes passes through one function ([`super::lyric_edit`]'s
 //!   `changed`), which notes the lyrics before and after. Its snapshots are
 //!   put back by the editor on their song, written as any change
-//!   ([`super::lyric_edit::put_back`]). A song's edits all forgotten (its
-//!   lyrics as found again) forget its steps ([`History::forget`]).
+//!   ([`super::lyric_edit::put_back`]); a song karaoke is no longer about
+//!   is gone. Revert (every edit of a song forgotten) is a step too.
 //!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
 //! [`Snapshot`] variant; the rest is the same for all of them.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -47,7 +48,9 @@ use jodel_looks::Look;
 use jodel_lyrics::Lyrics;
 use jodel_synth::Patch;
 
-use super::{lyric_edit, queue, sequencer, shader_tab, synth_tab, Effect, Screen, Side, State};
+use super::{
+    lyric_edit, queue, sequencer, shader_tab, shown_title, synth_tab, Effect, Screen, Side, State,
+};
 use crate::jingle::Jingle;
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 use crate::store::looks::{LookAnswered, LookJob};
@@ -87,6 +90,16 @@ impl Scope {
             Side::Transition | Side::Karaoke | Side::Mixer | Side::Themes => None,
         }
     }
+
+    /// What is said of its items an undo or a redo finds gone.
+    fn gone(self) -> &'static str {
+        match self {
+            Scope::Lyrics => "are no longer at hand: karaoke is not about the song now",
+            Scope::Synth | Scope::Sequencer | Scope::Shader | Scope::Queue => {
+                "is no longer in the library"
+            }
+        }
+    }
 }
 
 /// Which item a snapshot is of.
@@ -116,15 +129,12 @@ impl Item {
         }
     }
 
-    /// It said, in the status line.
-    pub fn label(&self) -> String {
+    /// It said, in the status line (a song by its title in `state`).
+    pub fn label(&self, state: &State) -> Cow<'_, str> {
         match self {
-            Item::Instrument(name) | Item::Jingle(name) | Item::Look(name) => name.clone(),
-            Item::Queue => "the queue".to_owned(),
-            Item::Lyrics(path) => {
-                let song = path.file_stem().unwrap_or(path.as_os_str());
-                format!("the lyrics of {}", song.to_string_lossy())
-            }
+            Item::Instrument(name) | Item::Jingle(name) | Item::Look(name) => name.into(),
+            Item::Queue => "the queue".into(),
+            Item::Lyrics(path) => format!("the lyrics of {}", shown_title(state, path)).into(),
         }
     }
 }
@@ -460,7 +470,7 @@ impl History {
                 self.renamed(&from, to);
             }
             (_, Some(to)) => self.renamed(&from, to),
-            (_, None) => self.forget(&from),
+            (_, None) => self.forgot(&from),
         }
     }
 
@@ -480,7 +490,7 @@ impl History {
 
     /// The item `item` gone: its changes forgotten, a step left empty with
     /// them (another item made under its name is not it).
-    pub(crate) fn forget(&mut self, item: &Item) {
+    fn forgot(&mut self, item: &Item) {
         if let Some(line) = self.timelines.get_mut(&item.scope()) {
             line.retain(|c| c.after.item() != *item);
         }
@@ -513,15 +523,6 @@ impl History {
         line.done += 1;
         line.open = false;
         Some(after)
-    }
-
-    /// Whether a step done (not undone) changed `item`.
-    pub fn changed(&self, item: &Item) -> bool {
-        (self.timelines.get(&item.scope())).is_some_and(|line| {
-            (line.steps.iter().take(line.done))
-                .flat_map(|s| &s.changes)
-                .any(|c| c.after.item() == *item)
-        })
     }
 
     /// How many steps of `scope` may be undone, and how many redone.
@@ -587,49 +588,46 @@ impl Written for LookAnswered {
 /// over). The queue's is laid over the queue as it plays now and asked of
 /// the engine (`fx`: its command, [`queue::put_back`]); a song's lyrics are
 /// put back by the editor, on their song, and written
-/// ([`lyric_edit::put_back`]: never gone).
+/// ([`lyric_edit::put_back`]: gone where karaoke is no longer about the
+/// song).
 pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
-    match &turn.to {
-        Snapshot::Instrument { name, patch } => {
+    match (&turn.to, &turn.from) {
+        (Snapshot::Instrument { name, patch }, _) => {
             if state.patches.get(name).is_none() {
                 return false;
             }
             state.patches.put(name, **patch);
             synth_tab::reveal(state, name);
         }
-        Snapshot::Jingle { name, jingle } => {
+        (Snapshot::Jingle { name, jingle }, _) => {
             let Some(was) = state.jingles.get(name).cloned() else {
                 return false;
             };
             state.jingles.put(name, Jingle::clone(jingle));
             sequencer::reveal(state, name, &was);
         }
-        Snapshot::Look { id, look } => {
+        (Snapshot::Look { id, look }, _) => {
             let Some(was) = state.looks.get(id).cloned() else {
                 return false;
             };
             state.looks.put(id, Look::clone(look));
             shader_tab::reveal(state, id, &was);
         }
-        Snapshot::Queue { paths, current } => {
-            let from = match &turn.from {
+        (Snapshot::Queue { paths, current }, from) => {
+            let from = match from {
                 Snapshot::Queue { paths, current } => Some((&paths[..], *current)),
                 _ => None,
             };
             let (from, from_at) = from.unwrap_or((&[], None));
             queue::put_back(state, (paths, *current), (from, from_at), fx);
         }
-        Snapshot::Lyrics { path, lyrics } => {
-            let from = match &turn.from {
-                Snapshot::Lyrics { lyrics, .. } => lyrics,
-                _ => lyrics,
-            };
-            lyric_edit::put_back(state, path, (lyrics, from), fx);
+        (Snapshot::Lyrics { path, lyrics }, Snapshot::Lyrics { lyrics: from, .. }) => {
+            return lyric_edit::put_back(state, path, (lyrics, from), fx);
         }
+        (Snapshot::Lyrics { .. }, _) => unreachable!("a step's two ends are of one item"),
     }
     true
 }
-
 /// `Op::Undo`: the last step on the tab shown undone ([`step`]).
 pub(crate) fn undo(state: &mut State, fx: &mut Vec<Effect>) {
     step(state, true, fx);
@@ -655,6 +653,11 @@ fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
         state.info(format!("Let go first, then {what}"));
         return;
     }
+    // The lyrics editor's buttons are not lit then; nothing written is lost.
+    if lyric_edit::screen::writing(state) {
+        state.info(format!("Keep or leave the text first, then {what}"));
+        return;
+    }
     let turns = match back {
         true => state.history.undo(scope),
         false => state.history.redo(scope),
@@ -665,14 +668,14 @@ fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
     };
     let (mut done, mut gone) = (Vec::new(), Vec::new());
     for turn in &turns {
-        let label = turn.to.item().label();
+        let label = turn.to.item().label(state).into_owned();
         match restore(state, turn, fx) {
             true => done.push(label),
             false => gone.push(label),
         }
     }
     let verb = if back { "Undone" } else { "Redone" };
-    let gone_said = format!("{} is no longer in the library", gone.join(", "));
+    let gone_said = format!("{} {}", gone.join(", "), scope.gone());
     let said = match (done.is_empty(), gone.is_empty()) {
         (_, true) => format!("{verb}: {}", done.join(", ")),
         (true, false) => gone_said,

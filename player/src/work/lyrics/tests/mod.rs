@@ -118,7 +118,7 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
     // Not "none found" first: the heard lyrics, timed.
     let (path, answer) = rx.recv_timeout(wait).unwrap();
     assert_eq!(path, song);
-    let Answer::Found { lyrics, timed } = &answer else {
+    let Answer::Found { lyrics, timed, .. } = &answer else {
         panic!("{answer:?}")
     };
     assert!(matches!(lyrics.source, Source::Transcribed(_)));
@@ -130,7 +130,7 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
     worker.want(vec![song.clone()]);
     let (_, again) = rx.recv_timeout(wait).unwrap();
     assert!(
-        matches!(&again, Answer::Found { lyrics, timed: Some(_) } if matches!(lyrics.source, Source::Transcribed(_))),
+        matches!(&again, Answer::Found { lyrics, timed: Some(_), .. } if matches!(lyrics.source, Source::Transcribed(_))),
         "{again:?}"
     );
     drop(worker);
@@ -297,7 +297,7 @@ fn a_track_heard_and_kept_is_not_heard_again_after_a_restart() {
     worker.want(vec![song.clone()]);
     let (_, answer) = answers.recv_timeout(wait).unwrap();
     assert!(
-        matches!(&answer, Answer::Found { lyrics, timed: Some(_) } if matches!(lyrics.source, Source::Transcribed(_))),
+        matches!(&answer, Answer::Found { lyrics, timed: Some(_), .. } if matches!(lyrics.source, Source::Transcribed(_))),
         "{answer:?}"
     );
     assert_eq!(hearings.load(Ordering::SeqCst), 1);
@@ -443,6 +443,7 @@ fn a_song_edited_by_hand_is_timed_with_its_edits_and_found_so_again() {
         let Answer::Found {
             lyrics,
             timed: Some(timed),
+            ..
         } = answer
         else {
             panic!("not timed: {answer:?}");
@@ -466,6 +467,7 @@ fn a_song_edited_by_hand_is_timed_with_its_edits_and_found_so_again() {
     let Answer::Found {
         lyrics,
         timed: Some(plain),
+        ..
     } = rx.recv_timeout(wait).unwrap().1
     else {
         panic!("not timed");
@@ -654,6 +656,7 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
     let Answer::Found {
         lyrics,
         timed: Some(timed),
+        ..
     } = &answer
     else {
         panic!("{answer:?}");

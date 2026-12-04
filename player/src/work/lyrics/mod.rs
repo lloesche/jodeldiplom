@@ -91,6 +91,9 @@ pub enum Answer {
         /// Our times, from the cache, when they were made from a text of
         /// the same source.
         timed: Option<Lyrics>,
+        /// Where `lyrics` are the song's edits by hand: the text as found,
+        /// which they were made from (none: `lyrics` are as found).
+        found: Option<Box<Lyrics>>,
     },
     /// The track has no words.
     Instrumental,
@@ -177,7 +180,7 @@ pub fn settled(options: &Options, path: &Path) -> Result<Option<Lyrics>, String>
     let track = (options.probe)(path).ok_or("its file could not be read")?;
     let (answer, _) = finder.lookup(&track, store::now(), &|_| false, &|_| {});
     match answer {
-        Answer::Found { lyrics, timed } => Ok(Some(timed.unwrap_or(lyrics))),
+        Answer::Found { lyrics, timed, .. } => Ok(Some(timed.unwrap_or(lyrics))),
         Answer::Instrumental | Answer::NotFound => Ok(None),
         Answer::Failed(why) => Err(why),
     }

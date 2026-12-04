@@ -159,6 +159,7 @@ fn entered() -> State {
         let found = Answer::Found {
             lyrics: lyrics.clone(),
             timed: None,
+            found: None,
         };
         state
             .karaoke

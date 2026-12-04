@@ -991,9 +991,11 @@ key's change is a step (held, its repeats are one), a word's drag is one
 once let go of, and a text written is one once kept with enter (typing in
 the field is the field's own, as its `ctrl+z` is). An undo puts the song's
 lyrics back and selects the first word it changes; one that reaches another
-song's change opens the editor on that song. Nothing in the editor is ever
-unsaved: an undo is written and timed again like any change. Revert forgets
-the song's steps with its edits.
+song's change opens the editor on that song (one karaoke is no longer about
+is passed over). Nothing in the editor is ever unsaved: an undo is written
+and timed again like any change. Revert is a step too: reopen the editor
+and undo to get the edits back. "Edited by hand" compares the lyrics with
+the text as found, which the worker delivers with a song's edits.
 
 | Key | Lyrics editor |
 |---|---|

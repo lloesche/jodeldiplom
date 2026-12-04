@@ -30,7 +30,7 @@ fn the_tag_then_the_sidecar_then_the_web() {
     fs::remove_file(dir.join("song.lrc")).unwrap();
     let answer = f.lookup(&t, 1000, &no_wait, &|_| {}).0;
     assert_eq!(lines(&answer), ["Hello there", "General Kenobi"]);
-    let Answer::Found { lyrics, timed } = &answer else {
+    let Answer::Found { lyrics, timed, .. } = &answer else {
         unreachable!()
     };
     assert_eq!(lyrics.source, Source::Lrclib);
@@ -367,7 +367,8 @@ fn our_word_times_come_with_the_text_they_were_made_from() {
     let f = finder(&dir, Stub::new(|_, _| status(404)));
     let key = Songs::open(dir.join("cache")).folder(&file).unwrap();
     fs::write(dir.join("song.lrc"), "[00:01.00]Hi there\n").unwrap();
-    let Answer::Found { lyrics, timed } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
+    let Answer::Found { lyrics, timed, .. } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0
+    else {
         panic!("no sidecar");
     };
     assert_eq!(timed, None);

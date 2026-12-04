@@ -269,6 +269,7 @@ fn what_cannot_be_done_here_holds_no_song_up() {
         SongLyrics::from_answer(Answer::Found {
             lyrics: heard.clone(),
             timed: Some(heard),
+            found: None,
         }),
     );
     assert_eq!(karaoke::not_singable(&state, song), None);
@@ -485,6 +486,7 @@ fn a_prepared_song_whose_lyrics_are_not_read_in_is_as_they_were_settled() {
             Answer::Found {
                 lyrics,
                 timed: None,
+                found: None,
             },
         ),
     );

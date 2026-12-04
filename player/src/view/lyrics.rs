@@ -9,17 +9,16 @@
 use std::fmt;
 use std::sync::Arc;
 
-use jodel_lyrics::{Line, WordAt};
+use jodel_lyrics::WordAt;
 use jodel_playback::Stem;
 use jodel_rhythm::waveform::Waveform;
 
 use super::karaoke::Hint;
 use crate::core::desk::taper;
-use crate::core::karaoke::SongLyrics;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::lanes::Lane;
 use crate::core::lyric_edit::screen::{self, Draft};
-use crate::core::lyric_edit::{can_step, changed_here, editor, LyricEditor, Part};
+use crate::core::lyric_edit::{can_step, edited, editor, Part};
 use crate::core::text::{clock_exact, clock_mark};
 use crate::core::timeview::FIT_LYRICS;
 use crate::core::voice_curve::{self, VoiceLevel};
@@ -113,7 +112,7 @@ pub struct Editor {
     /// Its lyrics are edited by hand.
     pub edited: bool,
     /// There is a change to undo, one undone to redo (in the editor's
-    /// history, of any song).
+    /// history, of any song), and no text is being written.
     pub undo: bool,
     /// Redo.
     pub redo: bool,
@@ -208,27 +207,6 @@ fn level_text(level: VoiceLevel) -> String {
     }
 }
 
-/// Whether the editor's lyrics are edited by hand: a change made in it (in
-/// the history, not undone), a word set by hand or marked, or a text other
-/// than the one found.
-fn edited(state: &State, editor: &LyricEditor) -> bool {
-    let marked = editor.lyrics.words().any(|(_, w)| w.edit.is_set());
-    let found = match state.karaoke.lyrics.get(&editor.path) {
-        Some(SongLyrics::Found { lyrics, .. }) => {
-            let texts = |l: &jodel_lyrics::Lyrics| -> Vec<String> {
-                l.lines
-                    .iter()
-                    .filter(|l| !l.words.is_empty())
-                    .map(Line::text)
-                    .collect()
-            };
-            texts(lyrics) != texts(&editor.lyrics)
-        }
-        _ => false,
-    };
-    changed_here(state) || marked || found
-}
-
 /// The voice's waveform for the editor's song, where its analysis is in:
 /// its vocals' lane, else (no stems) the whole song's.
 pub fn wave(state: &State) -> Option<Wave> {
@@ -264,7 +242,9 @@ impl Editor {
         let slider = sliders::voice_db(state.config.karaoke_voice);
         let s = &editor.screen;
         let held = s.held.as_ref().map(|h| h.part);
+        // Not while a text is written: undo and redo are the field's then.
         let (undo, redo) = can_step(state);
+        let (undo, redo) = (undo && !s.writing(), redo && !s.writing());
         let mut words = Vec::new();
         for (at, w) in editor.lyrics.words() {
             let (Some(start), Some(end)) = (w.start, w.end) else {

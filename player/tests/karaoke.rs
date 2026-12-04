@@ -294,6 +294,7 @@ fn timed(state: &mut State, index: usize, starts: &[f64]) {
             Answer::Found {
                 lyrics: Lyrics::parse_text(&lrc, Source::Lrclib),
                 timed: Some(ours),
+                found: None,
             },
         ),
     );
@@ -431,6 +432,7 @@ fn the_title_shows_once_and_not_again_after_the_count_in() {
         let answer = Answer::Found {
             lyrics: text.clone(),
             timed: Some(timed.clone()),
+            found: None,
         };
         state
             .karaoke
@@ -586,6 +588,7 @@ fn lyrics_are_asked_for_on_the_tab_and_follow_the_song() {
             Answer::Found {
                 lyrics: Lyrics::parse_text(lrc, Source::Lrclib),
                 timed: Some(ours),
+                found: None,
             },
         ),
     );
@@ -1178,6 +1181,7 @@ fn no_karaoke_for_a_song_until_its_lyrics_are_ready() {
         SongLyrics::from_answer(Answer::Found {
             lyrics,
             timed: None,
+            found: None,
         }),
     );
     state.karaoke.model = ModelState::Ready;
@@ -1230,6 +1234,7 @@ fn the_tab_says_how_well_the_text_fits_the_song() {
         SongLyrics::from_answer(Answer::Found {
             lyrics,
             timed: Some(timed),
+            found: None,
         })
         .describe()
     };

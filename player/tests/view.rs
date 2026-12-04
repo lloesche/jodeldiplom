@@ -714,6 +714,7 @@ fn the_words_go_on_the_voice_lane_where_they_are_sung() {
             Answer::Found {
                 lyrics: Lyrics::parse_text("Mister sunshine", Source::Lrclib),
                 timed: Some(timed),
+                found: None,
             },
         ),
     );

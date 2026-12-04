@@ -81,6 +81,7 @@ pub(super) fn route(answer: &Answer, ready: bool, edited: bool, heard: Option<He
         Answer::Found {
             lyrics,
             timed: None,
+            ..
         } if ready && !lyrics.is_empty() => Route::Time { edited },
         Answer::NotFound if ready && heard != Some(Hearing::Heard) => Route::Hear,
         Answer::Found { timed: None, .. } => Route::Settle { hold: edited },
@@ -220,9 +221,9 @@ impl LyricsWorker {
                     let route = route(&answer, ready(), edited.is_some(), heard);
                     match route {
                         Route::Time { edited } => {
-                            if let Answer::Found { lyrics, .. } = &answer {
+                            if let Answer::Found { lyrics, found, .. } = &answer {
                                 let timing = wanted.timing.lane(lane);
-                                let to_time = (path.clone(), job(lyrics.clone()));
+                                let to_time = (path.clone(), job(lyrics.clone(), found.clone()));
                                 if edited {
                                     timing.push_front(to_time);
                                 } else {
@@ -320,6 +321,7 @@ mod tests {
         let found = |timed: Option<Lyrics>| Answer::Found {
             lyrics: text.clone(),
             timed,
+            found: None,
         };
         let untimed = found(None);
         // Found without our times: timed when the timer can, first when
@@ -348,6 +350,7 @@ mod tests {
         let empty = Answer::Found {
             lyrics: Lyrics::parse_text("", Source::Lrclib),
             timed: None,
+            found: None,
         };
         assert_eq!(
             route(&empty, true, false, None),

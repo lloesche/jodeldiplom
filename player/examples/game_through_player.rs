@@ -328,6 +328,7 @@ fn main() {
     let found = jodeldiplom::work::lyrics::Answer::Found {
         lyrics,
         timed: None,
+        found: None,
     };
     app.state
         .karaoke

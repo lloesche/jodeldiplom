@@ -91,7 +91,7 @@ impl SettledLyrics {
     pub fn of(answer: &crate::work::lyrics::Answer) -> SettledLyrics {
         use crate::work::lyrics::Answer;
         let print = match answer {
-            Answer::Found { lyrics, timed } => {
+            Answer::Found { lyrics, timed, .. } => {
                 SettledLyrics::print(timed.as_ref().unwrap_or(lyrics))
             }
             Answer::Instrumental | Answer::NotFound | Answer::Failed(_) => 0,

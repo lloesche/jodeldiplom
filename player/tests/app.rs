@@ -406,6 +406,7 @@ fn the_demo_sings_with_no_microphone() {
     let found = jodeldiplom::work::lyrics::Answer::Found {
         lyrics,
         timed: None,
+        found: None,
     };
     let found = SongLyrics::from_answer(found);
     app.state.karaoke.lyrics.insert(path.clone(), found);

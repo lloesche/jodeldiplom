@@ -36,7 +36,7 @@ fn near(a: (f64, f64), b: (f64, f64)) -> bool {
 fn the_selection_goes_over_lines_and_stops_at_the_ends() {
     let mut e = editor();
     assert_eq!(e.selected, Some(at(0, 0)));
-    assert!(!e.apply(Edit::Select(Selection::Previous)));
+    assert!(e.apply(Edit::Select(Selection::Previous)).is_none());
     assert_eq!(e.selected, Some(at(0, 0)));
     for _ in 0..3 {
         e.apply(Edit::Select(Selection::Next));
@@ -55,14 +55,14 @@ fn a_word_moved_and_nudged_is_set_by_hand_and_its_neighbours_make_room() {
     let mut e = editor();
     e.apply(Edit::Select(Selection::Word(at(0, 1))));
     // "two" moved 0.8 s later, over "three" (2.0 to 2.5).
-    assert!(e.apply(Edit::Change(Change::Move(0.8))));
+    assert!(e.apply(Edit::Change(Change::Move(0.8))).is_some());
     assert!(near(times(&e, at(0, 1)), (1.8, 2.3)));
     let two = e.word().unwrap();
     assert!(two.edit.pin.is_some() && two.confidence == jodel_lyrics::GIVEN);
     assert_eq!(times(&e, at(0, 2)), (times(&e, at(0, 1)).1, 2.5));
     // Made longer at its end, shorter at its start.
-    assert!(e.apply(Edit::Change(Change::NudgeEnd(0.1))));
-    assert!(e.apply(Edit::Change(Change::NudgeStart(0.05))));
+    assert!(e.apply(Edit::Change(Change::NudgeEnd(0.1))).is_some());
+    assert!(e.apply(Edit::Change(Change::NudgeStart(0.05))).is_some());
     assert!(near(times(&e, at(0, 1)), (1.85, 2.4)));
     // Never shorter than the shortest.
     e.apply(Edit::Change(Change::NudgeStart(5.0)));
@@ -70,7 +70,7 @@ fn a_word_moved_and_nudged_is_set_by_hand_and_its_neighbours_make_room() {
     // Never across a word set by hand: "three" set, then "two" pushed
     // into it stops at its start.
     e.apply(Edit::Select(Selection::Word(at(0, 2))));
-    assert!(e.apply(Edit::Change(Change::SetTimes(2.6, 2.9))));
+    assert!(e.apply(Edit::Change(Change::SetTimes(2.6, 2.9))).is_some());
     e.apply(Edit::Select(Selection::Word(at(0, 1))));
     e.apply(Edit::Change(Change::Move(10.0)));
     assert!(near(times(&e, at(0, 1)), (2.6 - SHORTEST, 2.6)));
@@ -83,13 +83,13 @@ fn a_word_moved_and_nudged_is_set_by_hand_and_its_neighbours_make_room() {
 fn marks_and_the_voices_level_are_set_and_cleared() {
     let mut e = editor();
     e.apply(Edit::Select(Selection::Word(at(1, 0))));
-    assert!(e.apply(Edit::Change(Change::NotSung(true))));
-    assert!(e.apply(Edit::Change(Change::Voice(Some(-3.0)))));
+    assert!(e.apply(Edit::Change(Change::NotSung(true))).is_some());
+    assert!(e.apply(Edit::Change(Change::Voice(Some(-3.0)))).is_some());
     let w = e.word().unwrap();
     assert!(w.edit.not_sung && w.edit.voice_db == Some(-3.0));
     // Setting what is already set is no change.
-    assert!(!e.apply(Edit::Change(Change::NotSung(true))));
-    assert!(e.apply(Edit::Change(Change::Voice(None))));
+    assert!(e.apply(Edit::Change(Change::NotSung(true))).is_none());
+    assert!(e.apply(Edit::Change(Change::Voice(None))).is_some());
     assert_eq!(e.word().unwrap().edit.voice_db, None);
 }
 
@@ -99,44 +99,58 @@ fn the_text_is_edited_word_by_word_and_line_by_line() {
     e.apply(Edit::Select(Selection::Word(at(0, 1))));
     // A word replaced keeps its times; by two words, the second put in
     // after it.
-    assert!(e.apply(Edit::Change(Change::ReplaceWord("too".into()))));
+    assert!(e
+        .apply(Edit::Change(Change::ReplaceWord("too".into())))
+        .is_some());
     assert_eq!(times(&e, at(0, 1)), (1.0, 1.5));
-    assert!(e.apply(Edit::Change(Change::ReplaceWord("too (oh)".into()))));
+    assert!(e
+        .apply(Edit::Change(Change::ReplaceWord("too (oh)".into())))
+        .is_some());
     assert_eq!(text(&e), ["one too (oh) three", "four five"]);
     assert!(e.lyrics.lines[0].words[2].backing);
     // Put in between its neighbours: timed between them.
     let oh = times(&e, at(0, 2));
     assert!(oh.0 >= 1.5 && oh.1 <= 2.0, "{oh:?}");
     e.apply(Edit::Select(Selection::Word(at(0, 0))));
-    assert!(e.apply(Edit::Change(Change::InsertWord {
-        after: false,
-        text: "and".into()
-    })));
+    assert!(e
+        .apply(Edit::Change(Change::InsertWord {
+            after: false,
+            text: "and".into()
+        }))
+        .is_some());
     assert_eq!(e.selected, Some(at(0, 0)));
     assert_eq!(text(&e)[0], "and one too (oh) three");
-    assert!(e.apply(Edit::Change(Change::DeleteWord)));
+    assert!(e.apply(Edit::Change(Change::DeleteWord)).is_some());
     assert_eq!(text(&e)[0], "one too (oh) three");
     // A line replaced by as many words keeps their times; by others, they
     // are spread over its time.
     e.apply(Edit::Select(Selection::Word(at(1, 1))));
-    assert!(e.apply(Edit::Change(Change::ReplaceLine("for fife".into()))));
+    assert!(e
+        .apply(Edit::Change(Change::ReplaceLine("for fife".into())))
+        .is_some());
     assert_eq!(times(&e, at(1, 1)), (4.0, 4.5));
-    assert!(e.apply(Edit::Change(Change::ReplaceLine("four five six".into()))));
+    assert!(e
+        .apply(Edit::Change(Change::ReplaceLine("four five six".into())))
+        .is_some());
     assert_eq!(times(&e, at(1, 0)).0, 3.0);
     assert_eq!(times(&e, at(1, 2)).1, 4.5);
-    assert!(e.apply(Edit::Change(Change::InsertLine {
-        after: true,
-        text: "seven".into()
-    })));
+    assert!(e
+        .apply(Edit::Change(Change::InsertLine {
+            after: true,
+            text: "seven".into()
+        }))
+        .is_some());
     assert_eq!(text(&e), ["one too (oh) three", "four five six", "seven"]);
     assert_eq!(e.selected, Some(at(2, 0)));
-    assert!(e.apply(Edit::Change(Change::DeleteLine)));
+    assert!(e.apply(Edit::Change(Change::DeleteLine)).is_some());
     assert_eq!(e.lyrics.lines.len(), 2);
     // A word replaced by nothing is taken out; the last of its line takes
     // the line with it.
     e.apply(Edit::Select(Selection::Word(at(1, 0))));
     for _ in 0..3 {
-        assert!(e.apply(Edit::Change(Change::ReplaceWord(" ".into()))));
+        assert!(e
+            .apply(Edit::Change(Change::ReplaceWord(" ".into())))
+            .is_some());
     }
     assert_eq!(text(&e), ["one too (oh) three"]);
 }
@@ -225,7 +239,7 @@ fn the_word_after_keeps_its_letters_where_they_were_sung() {
     e.lyrics[at(0, 2)].letters = vec![0.0, 0.1, 0.2, 0.3, 0.4];
     e.apply(Edit::Select(Selection::Word(at(0, 1))));
     // "two" (1.0 to 1.5) to 2.2: "three" (2.0 to 2.5) from 2.2.
-    assert!(e.apply(Edit::Change(Change::NudgeEnd(0.7))));
+    assert!(e.apply(Edit::Change(Change::NudgeEnd(0.7))).is_some());
     let three = &e.lyrics[at(0, 2)];
     assert!(near(times(&e, at(0, 2)), (2.2, 2.5)));
     let letters: Vec<f64> = three.letters.iter().map(|&t| f64::from(t)).collect();

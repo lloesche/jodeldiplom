@@ -26,7 +26,7 @@
 //!   typed in the field is the field's own, never a step of its own).
 //!   Undo and redo put a song's lyrics back ([`put_back`]), the editor on
 //!   that song, the word where they changed selected; written as any
-//!   change. Forgetting every edit of a song forgets its steps.
+//!   change. Revert (every edit forgotten) is a change too, undone as any.
 //!
 //! In the app ([`act`]): the editor opens on the song karaoke is about as
 //! its screen ([`Screen::Lyrics`], which holds it: [`screen`]), and each
@@ -41,7 +41,7 @@ use std::sync::Arc;
 
 use jodel_lyrics::{Line, Lyrics, Word, WordAt};
 
-use super::history::{Item, Scope, Snapshot};
+use super::history::{Scope, Snapshot};
 use super::karaoke::{self, SongLyrics};
 use super::{Effect, Screen, State};
 use crate::core::timeview::PanInput;
@@ -149,6 +149,9 @@ pub struct LyricEditor {
     pub selected: Option<WordAt>,
     /// What its screen shows and holds.
     pub screen: screen::EditorScreen,
+    /// Its lyrics as the history's last step left them: the next step's
+    /// start shares them while they are the same.
+    noted: Option<Arc<Lyrics>>,
 }
 
 /// The places of every word of `lyrics`, in order.
@@ -171,6 +174,7 @@ impl LyricEditor {
             selected: first.map(|(at, _)| at),
             screen: screen::EditorScreen::at(first.and_then(|(_, w)| w.start)),
             lyrics: lyrics.clone(),
+            noted: None,
         }
     }
 
@@ -190,22 +194,22 @@ impl LyricEditor {
         true
     }
 
-    /// Carries out `edit`. Whether the lyrics changed (a selection does
-    /// not change them; a change that cannot be made, or makes them as they
-    /// were, leaves them and the selection as they were).
-    pub fn apply(&mut self, edit: Edit) -> bool {
+    /// Carries out `edit`: the lyrics as they were where it changed them
+    /// (a selection does not; a change that cannot be made, or makes them
+    /// as they were, leaves them and the selection as they were).
+    pub fn apply(&mut self, edit: Edit) -> Option<Lyrics> {
         match edit {
             Edit::Select(selection) => {
                 self.select(selection);
-                false
+                None
             }
             Edit::Change(change) => {
                 let before = (self.lyrics.clone(), self.selected);
                 if self.change(change) && self.lyrics != before.0 {
-                    true
+                    Some(before.0)
                 } else {
                     (self.lyrics, self.selected) = before;
-                    false
+                    None
                 }
             }
         }
@@ -566,19 +570,11 @@ pub(crate) fn act(state: &mut State, what: LyricsEdit, fx: &mut Vec<Effect>) {
     match what {
         LyricsEdit::Close => state.screen = Screen::Main,
         LyricsEdit::AskRevert(on) => editor.screen.asking = on,
-        LyricsEdit::Revert => {
-            let path = editor.path.clone();
-            fx.push(Effect::SaveLyricEdits(path.clone(), None));
-            state.screen = Screen::Main;
-            // Its steps would write the edits forgotten back.
-            state.history.forget(&Item::Lyrics(path));
-            state.info("Every edit forgotten: the lyrics as found, timed again");
-        }
+        LyricsEdit::Revert => revert(state, fx),
         LyricsEdit::Edit(edit) => {
-            let before = editor.lyrics.clone();
-            let made = editor.apply(edit);
+            let before = editor.apply(edit);
             editor.reveal(&ctx);
-            if made {
+            if let Some(before) = before {
                 changed(state, before, fx);
             }
         }
@@ -701,65 +697,105 @@ pub(crate) fn open(state: &mut State) {
     }
 }
 
-/// The song at `path`'s lyrics as the history keeps them.
-fn snapshot(path: &Path, lyrics: Lyrics) -> Snapshot {
-    Snapshot::Lyrics {
-        path: path.to_owned(),
-        lyrics: Arc::new(lyrics),
-    }
+/// Whether `editor`'s lyrics are edited by hand: a word set by hand or
+/// marked, or a text other than the one found for its song (never the
+/// user's edits: [`SongLyrics::Found`]'s `lyrics`).
+pub fn edited(state: &State, editor: &LyricEditor) -> bool {
+    let texts = |l: &Lyrics| -> Vec<String> {
+        (l.lines.iter())
+            .filter(|l| !l.words.is_empty())
+            .map(Line::text)
+            .collect()
+    };
+    let marked = editor.lyrics.words().any(|(_, w)| w.edit.is_set());
+    marked
+        || match state.karaoke.lyrics.get(&editor.path) {
+            Some(SongLyrics::Found { lyrics, .. }) => texts(lyrics) != texts(&editor.lyrics),
+            _ => false,
+        }
 }
 
-/// The editor's lyrics changed from `before` (an edit, a drag let go of):
-/// the one place every change of them passes through. Noted in the
-/// history (the action's step, [`crate::core::history::History::note`]),
-/// shown at once as the song's, and kept.
+/// The editor's lyrics changed from `before` (an edit, a drag let go of,
+/// Revert): the one place every change of them passes through. Noted in
+/// the history (the action's step, [`crate::core::history::History::note`];
+/// its start shares the last step's end where they are the same), shown at
+/// once as the song's, and kept.
 fn changed(state: &mut State, before: Lyrics, fx: &mut Vec<Effect>) {
-    let Some(editor) = editor(state) else {
+    let Some(editor) = editor_mut(state) else {
         return;
     };
-    let after = snapshot(&editor.path, editor.lyrics.clone());
-    let before = snapshot(&editor.path, before);
-    state.history.note(before, after);
-    kept(state, fx);
+    let before = match editor.noted.take() {
+        Some(noted) if *noted == before => noted,
+        _ => Arc::new(before),
+    };
+    let after = Arc::new(editor.lyrics.clone());
+    editor.noted = Some(Arc::clone(&after));
+    let path = editor.path.clone();
+    let snapshot = |lyrics| Snapshot::Lyrics {
+        path: path.clone(),
+        lyrics,
+    };
+    state
+        .history
+        .note(snapshot(before), snapshot(Arc::clone(&after)));
+    kept(state, after, fx);
+}
+
+/// Revert: every edit of the song forgotten, its text as found in place of
+/// the editor's lyrics, a change as any other (undone, the edits come back)
+/// and written as no edits; the editor closes.
+fn revert(state: &mut State, fx: &mut Vec<Effect>) {
+    let found = editor(state).and_then(|e| match state.karaoke.lyrics.get(&e.path) {
+        Some(SongLyrics::Found { lyrics, .. }) => Some(Lyrics::clone(lyrics)),
+        _ => None,
+    });
+    let (Some(found), Some(editor)) = (found, editor_mut(state)) else {
+        return;
+    };
+    editor.screen.asking = false;
+    let before = std::mem::replace(&mut editor.lyrics, found);
+    changed(state, before, fx);
+    state.screen = Screen::Main;
+    state.info("Every edit forgotten: the lyrics as found, timed again (undo in the editor brings them back)");
 }
 
 /// An undo or a redo ([`crate::core::history::restore`]): `lyrics` put back
 /// as the song at `path`'s, in place of `from` (the step's other end), not
-/// a step of their own. The editor on that song (opened on it where it
+/// a step of their own. The editor on that song (opened on `from` where it
 /// shows another), the first word they changed selected and brought into
-/// view, a text being written or a question left; then shown and kept as
-/// any change.
+/// view; then shown and kept as any change. Not for a song whose lyrics
+/// are not at hand (karaoke no longer about it: its answers would be
+/// dropped), passed over: whether it was put back.
 pub(crate) fn put_back(
     state: &mut State,
     path: &Path,
-    (lyrics, from): (&Lyrics, &Lyrics),
+    (lyrics, from): (&Arc<Lyrics>, &Arc<Lyrics>),
     fx: &mut Vec<Effect>,
-) {
+) -> bool {
     if editor(state).is_none_or(|e| e.path != path) {
-        // From the song's lyrics as shown (else as the step left them), so
-        // the word it changes is the one selected.
-        let shown = match state.karaoke.lyrics.get(path) {
-            Some(SongLyrics::Found { shown, .. }) => Lyrics::clone(shown),
-            _ => from.clone(),
-        };
-        let editor = LyricEditor::open(path.to_owned(), &shown);
+        if !matches!(
+            state.karaoke.lyrics.get(path),
+            Some(SongLyrics::Found { .. })
+        ) {
+            return false;
+        }
+        let editor = LyricEditor::open(path.to_owned(), from);
         state.screen = Screen::Lyrics(Box::new(editor));
     }
     let ctx = Ctx::of(state);
     let Some(editor) = editor_mut(state) else {
-        return;
+        return false;
     };
+    // Undo and redo wait while a text is written ([`screen::writing`]).
+    debug_assert!(editor.screen.draft.is_none(), "a text being written");
     editor.put(lyrics);
-    (editor.screen.draft, editor.screen.asking) = (None, false);
+    editor.noted = Some(Arc::clone(lyrics));
+    editor.screen.asking = false;
     if let Some(ctx) = ctx {
         editor.reveal(&ctx);
     }
-    kept(state, fx);
-}
-
-/// Whether the history holds a change of the editor's song not undone.
-pub fn changed_here(state: &State) -> bool {
-    editor(state).is_some_and(|e| state.history.changed(&Item::Lyrics(e.path.clone())))
+    kept(state, Arc::clone(lyrics), fx);
+    true
 }
 
 /// Whether there is a change to undo, and one undone to redo, in the
@@ -769,29 +805,39 @@ pub fn can_step(state: &State) -> (bool, bool) {
     (back > 0, on > 0)
 }
 
-/// The editor's lyrics changed: shown at once as the song's, and kept.
-fn kept(state: &mut State, fx: &mut Vec<Effect>) {
+/// The editor's lyrics changed, now `lyrics`: shown at once as the song's,
+/// and kept: their edits, or none where they are as found ([`edited`]).
+fn kept(state: &mut State, lyrics: Arc<Lyrics>, fx: &mut Vec<Effect>) {
     let Some(editor) = editor(state) else {
         return;
     };
-    let (path, lyrics) = (editor.path.clone(), editor.lyrics.clone());
+    let path = editor.path.clone();
+    let edits = edited(state, editor).then(|| lyrics.edits());
     if let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get_mut(&path) {
-        *shown = Arc::new(lyrics.clone());
+        *shown = lyrics;
     }
-    fx.push(Effect::SaveLyricEdits(path, Some(lyrics.edits())));
+    fx.push(Effect::SaveLyricEdits(path, edits));
 }
 
 /// A song's lyrics arrived: the editor on it takes them when they are its
-/// edits timed again ([`LyricEditor::timed_again`]).
+/// edits timed again ([`LyricEditor::timed_again`]). Others (an answer for
+/// edits since changed or undone) are not what the song shows: the
+/// editor's lyrics are, the last written.
 pub(crate) fn arrived(state: &mut State, path: &std::path::Path) {
     let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get(path) else {
         return;
     };
     let shown = Arc::clone(shown);
-    if let Some(editor) = editor_mut(state).filter(|e| e.path == path) {
-        editor.timed_again(&shown);
+    let Some(editor) = editor_mut(state).filter(|e| e.path == path) else {
+        return;
+    };
+    if editor.timed_again(&shown) {
+        return;
+    }
+    let mine = Arc::new(editor.lyrics.clone());
+    if let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get_mut(path) {
+        *shown = mine;
     }
 }
-
 #[cfg(test)]
 mod tests;

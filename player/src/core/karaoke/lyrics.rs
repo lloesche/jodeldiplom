@@ -21,9 +21,10 @@ pub enum SongLyrics {
     /// Asked for.
     Pending,
     /// Found: the text as found (its words only), and as shown (with our
-    /// word times once the speech model has them).
+    /// word times once the speech model has them; the user's edits where
+    /// there are any).
     Found {
-        /// As found.
+        /// As found (never the user's edits of it).
         lyrics: Arc<Lyrics>,
         /// As shown.
         shown: Arc<Lyrics>,
@@ -40,10 +41,15 @@ impl SongLyrics {
     /// From a look-up's answer.
     pub fn from_answer(answer: Answer) -> SongLyrics {
         match answer {
-            Answer::Found { lyrics, timed } => {
+            Answer::Found {
+                lyrics,
+                timed,
+                found,
+            } => {
                 let shown = timed.unwrap_or_else(|| lyrics.clone());
                 SongLyrics::Found {
-                    lyrics: Arc::new(lyrics),
+                    // As found, also where they are the user's edits.
+                    lyrics: Arc::new(found.map_or(lyrics, |found| *found)),
                     shown: Arc::new(shown),
                 }
             }
