@@ -16,9 +16,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use jodel_output::{SampleFormat, SimClock};
-use jodel_playback::{
-    arranged, Captures, Command, Event, MemoryTarget, PlayState, Player, PlayerOptions,
-};
+use jodel_playback::{Captures, Command, Event, MemoryTarget, PlayState, Player, PlayerOptions};
 use jodel_testkit::TempDir;
 
 const RATE: u32 = 44_100;
@@ -242,8 +240,6 @@ fn the_track_heard_left_out_stays_where_its_index_falls() {
     let (mut r, gate) = gated("arrange-absent", "abcd", "abcd", 1);
     let seen = arrange_and_play(&r, &gate, &["dca"]);
     r.close();
-    let want = arranged(&r.files("abcd"), r.files("dca"), Some(1));
-    assert_eq!(want, (r.files("dbca"), Some(1)), "as `arranged` says");
     assert_eq!(r.queues(&seen)[1], ("dbca".into(), Some(1)));
     assert_eq!(r.started(&seen), [(1, 'b'), (2, 'c'), (3, 'a')]);
     heard_exactly(&r.captures, &r.heard("bca"));
@@ -302,6 +298,12 @@ fn wait_held(hold: &Hold, played: u64, held: u64) {
 /// a held device, "a" playing, `PLAYED` frames of it let through, and
 /// what follows it decided.
 fn held(name: &str, b_at_48: bool) -> (Run, Arc<Hold>) {
+    let (run, hold, _) = held_on(name, b_at_48);
+    (run, hold)
+}
+
+/// [`held`], and the device's [`Stall`], to hold the engine in a write.
+fn held_on(name: &str, b_at_48: bool) -> (Run, Arc<Hold>, Arc<Stall>) {
     let dir = TempDir::new(name);
     let (paths, samples) = files(&dir, "abc", RATE as usize, if b_at_48 { "b" } else { "" });
     let device = MemoryTarget::new(
@@ -309,7 +311,8 @@ fn held(name: &str, b_at_48: bool) -> (Run, Arc<Hold>) {
         SimClock::Instant,
     );
     let captures = device.captures();
-    let (target, hold) = HoldingTarget::around(Box::new(device), ROOM);
+    let (holding, hold) = HoldingTarget::around(Box::new(device), ROOM);
+    let (target, stall) = StallTarget::around(Box::new(holding));
     let (player, events) = Player::new(Box::new(target), PlayerOptions::default());
     let run = Run {
         _dir: dir,
@@ -326,7 +329,7 @@ fn held(name: &str, b_at_48: bool) -> (Run, Arc<Hold>) {
     // first eighth held after it), or waiting for the output to play out.
     let a_left = u64::from(RATE) - PLAYED;
     wait_held(&hold, PLAYED, if b_at_48 { a_left } else { ROOM });
-    (run, hold)
+    (run, hold, stall)
 }
 
 /// Gives the queue as `letters`; returns the events until it is done (a
@@ -477,5 +480,26 @@ fn a_move_that_leaves_the_next_track_keeps_what_was_decoded_ahead() {
     assert_eq!(r.queues(&seen)[1], ("cab".into(), Some(1)));
     assert_eq!(r.started(&seen), [(0, 'a'), (2, 'b')]);
     assert_eq!(ended(&seen), [(1, true), (2, true)]);
+    heard_exactly(&r.captures, &r.heard("ab"));
+}
+
+#[test]
+fn what_the_clock_has_reached_is_heard_before_the_queue_is_given_anew() {
+    // "b" decoded ahead after "a". The engine is held inside a write while
+    // the device is let play past "a"'s end and the queue is given anew:
+    // the write plays it, so "b" is heard when the arrangement is handled.
+    // It is "b" that is kept (at 2), it plays whole, and "c" never comes
+    // between: nothing heard is taken back.
+    let (mut r, hold, stall) = held_on("arrange-due", false);
+    stall.hold();
+    hold.play(u64::from(RATE) - PLAYED + 1_000);
+    r.player().arrange(r.files("acb")).unwrap();
+    stall.release();
+    // The arrangement is handled before the engine writes again.
+    hold.play_all();
+    let seen = until_queue_end(&r.events);
+    r.close();
+    assert_eq!(r.queues(&seen).last(), Some(&("acb".into(), Some(2))));
+    assert_eq!(r.started(&seen), [(0, 'a'), (1, 'b')]);
     heard_exactly(&r.captures, &r.heard("ab"));
 }

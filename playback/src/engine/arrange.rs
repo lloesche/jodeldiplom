@@ -2,17 +2,22 @@
 //! ([`crate::Command::Arrange`]): the new queue and, for every index of
 //! the old one, the index the same track has in it (none: it is gone).
 //!
-//! The rules, so that the track heard never stops:
+//! The rules, so that what is heard never stops and no track the engine
+//! plays is left with an index that names another:
 //!
 //! - **The track heard is found in the new list by its path.** A path can
 //!   be in a queue more than once: the occurrence nearest its old index is
 //!   it (of two as near, the earlier).
-//! - **One the new list leaves out stays in the queue,** where its old
-//!   index falls in the new list (clamped to its end): what follows it are
-//!   the new list's tracks from there on. The queue is then the new list
-//!   with it put back there, and is reported so.
-//! - **The track after it keeps its place** when the new list has the same
-//!   path right after the track heard (what is decoded or prepared for it
+//! - **The track heard, left out of the new list, stays in the queue,**
+//!   where its old index falls in the new list (clamped to its end): what
+//!   follows it are the new list's tracks from there on. The queue is then
+//!   the new list with it put back there, and is reported so.
+//! - **A track that will be heard after it whatever the list says** (a
+//!   transition's next track once it is handed over to, or being handed
+//!   over to) is found the same way, and, left out, is put back right after
+//!   the track before it.
+//! - **The track after the one heard keeps its place** when the new list
+//!   has the same path right after it (what is decoded or prepared for it
 //!   stays good).
 //! - **Every other track** is matched by path, in order: the first of a
 //!   path left in the old queue to the first of it left in the new list.
@@ -35,36 +40,52 @@ impl Arrangement {
     }
 }
 
-/// The queue `old` given as `new`, the track at `current` heard (the
-/// module's rules), and `after` the index of the one decoded or prepared to
-/// follow it (its successor when nothing is).
+/// The queue `old` given as `new` (the module's rules): `pinned` the old
+/// indices of the tracks kept whatever the list says, the track heard
+/// first, then those committed to follow it, in the order they are heard;
+/// `after` the index of the one decoded or prepared to follow the track
+/// heard (its successor when nothing is).
 pub(super) fn arrange(
     old: &[PathBuf],
     mut new: Vec<PathBuf>,
-    current: Option<usize>,
+    pinned: &[usize],
     after: Option<usize>,
 ) -> Arrangement {
-    let mut map = vec![None; old.len()];
-    let place = current.filter(|&c| c < old.len()).map(|c| {
+    let mut map: Vec<Option<usize>> = vec![None; old.len()];
+    let mut before: Option<usize> = None;
+    for &c in pinned.iter().filter(|&&c| c < old.len()) {
+        if map[c].is_some() {
+            continue;
+        }
         let found = new
             .iter()
             .enumerate()
-            .filter(|(_, p)| **p == old[c])
+            .filter(|(j, p)| **p == old[c] && !map.contains(&Some(*j)))
             .min_by_key(|(j, _)| j.abs_diff(c))
             .map(|(j, _)| j);
-        let j = found.unwrap_or_else(|| {
-            let at = c.min(new.len());
-            new.insert(at, old[c].clone());
-            at
-        });
-        (c, j)
-    });
-    let mut taken = vec![false; new.len()];
-    if let Some((c, j)) = place {
+        let j = match found {
+            Some(j) => j,
+            None => {
+                let at = before.map_or(c.min(new.len()), |b| b + 1);
+                new.insert(at, old[c].clone());
+                for j in map.iter_mut().flatten().filter(|j| **j >= at) {
+                    *j += 1;
+                }
+                at
+            }
+        };
         map[c] = Some(j);
+        before = Some(j);
+    }
+    let mut taken = vec![false; new.len()];
+    for &j in map.iter().flatten() {
         taken[j] = true;
-        let after = after.unwrap_or(c + 1);
-        if after != c && after < old.len() && new.get(j + 1) == Some(&old[after]) {
+    }
+    if let Some(&heard) = pinned.first().filter(|&&c| c < old.len()) {
+        let j = map[heard].expect("placed");
+        let after = after.unwrap_or(heard + 1);
+        let free = taken.get(j + 1) == Some(&false);
+        if after < old.len() && map[after].is_none() && free && new[j + 1] == old[after] {
             map[after] = Some(j + 1);
             taken[j + 1] = true;
         }
@@ -79,20 +100,6 @@ pub(super) fn arrange(
         }
     }
     Arrangement { queue: new, map }
-}
-
-/// The queue `queue` given as `paths` while track `current` is heard, as
-/// [`crate::Command::Arrange`] makes it: the queue the engine will report
-/// and where the track heard is in it. A frontend that mirrors the queue
-/// can show it at once, before the engine says so.
-pub fn arranged(
-    queue: &[PathBuf],
-    paths: Vec<PathBuf>,
-    current: Option<usize>,
-) -> (Vec<PathBuf>, Option<usize>) {
-    let a = arrange(queue, paths, current, None);
-    let current = current.and_then(|c| a.to(c));
-    (a.queue, current)
 }
 
 #[cfg(test)]
@@ -112,7 +119,7 @@ mod tests {
 
     /// The new queue (as letters) and the old indices' new ones.
     fn run(old: &str, new: &str, current: Option<usize>) -> (String, Vec<Option<usize>>) {
-        let a = arrange(&paths(old), paths(new), current, None);
+        let a = arrange(&paths(old), paths(new), current.as_slice(), None);
         (names(&a.queue), a.map)
     }
 
@@ -166,26 +173,32 @@ mod tests {
         // "b" twice: the one after the track heard (index 1) is the one
         // right after it again, the other the later one.
         let old = paths("abxb");
-        let a = arrange(&old, paths("abbx"), Some(0), Some(1));
+        let a = arrange(&old, paths("abbx"), &[0], Some(1));
         assert_eq!(a.map, [Some(0), Some(1), Some(3), Some(2)]);
         // Decoded ahead past a track that failed (index 3 after 1).
-        let a = arrange(&paths("abzc"), paths("acbz"), Some(0), Some(3));
+        let a = arrange(&paths("abzc"), paths("acbz"), &[0], Some(3));
         assert_eq!(a.to(3), Some(1));
     }
 
     #[test]
-    fn arranged_says_the_queue_and_the_track_heard() {
+    fn a_track_committed_to_follow_is_kept_after_the_one_before_it() {
+        let pinned = |old: &str, new: &str, pinned: &[usize]| {
+            let a = arrange(&paths(old), paths(new), pinned, None);
+            (names(&a.queue), a.map)
+        };
+        // "a" heard, "b" committed to follow it, both left out.
         assert_eq!(
-            arranged(&paths("abcd"), paths("dca"), Some(1)),
-            (paths("dbca"), Some(1))
+            pinned("abc", "c", &[0, 1]),
+            ("abc".into(), vec![Some(0), Some(1), Some(2)])
         );
+        // In the list, each where it is.
         assert_eq!(
-            arranged(&paths("abc"), paths("cab"), Some(0)),
-            (paths("cab"), Some(1))
+            pinned("abc", "bca", &[0, 1]),
+            ("bca".into(), vec![Some(2), Some(0), Some(1)])
         );
-        assert_eq!(
-            arranged(&paths("abc"), paths("cab"), None),
-            (paths("cab"), None)
-        );
+        // Left out after the heard one that is left out too.
+        assert_eq!(pinned("abcd", "d", &[1, 2]).0, "dbc");
+        // Not the heard one's place: "b" taken by the one committed.
+        assert_eq!(pinned("abb", "ab", &[0, 2]).1, [Some(0), None, Some(1)]);
     }
 }

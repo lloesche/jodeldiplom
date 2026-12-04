@@ -89,7 +89,6 @@ mod track;
 mod transition;
 
 pub use api::{Command, Event, PlayState, Player, PlayerOptions, Position, TrackStart};
-pub use arrange::arranged;
 pub use heads::{Head, HeadFaders};
 pub use jump::JumpAt;
 pub use lanes::MakeStems;

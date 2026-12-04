@@ -642,16 +642,22 @@ impl Engine {
             (from, Some(into)) if settling => (from.unwrap_or(t.plan.from), into),
             _ => return self.drop_transition(Some("the queue changed")),
         };
+        // Its next track, parked, has moved with the others already.
         if (from, into) != (t.plan.from, t.plan.into) {
             t.plan = Arc::new(TransitionPlan {
                 from,
                 into,
                 ..(*t.plan).clone()
             });
-            if let Some(b) = self.parked_track() {
-                b.index = into;
-                b.held.reindex(map);
-            }
         }
+    }
+
+    /// A transition's next track that is heard after the playing one
+    /// whatever the queue says: handed over to (settling), or being handed
+    /// over to (`Next` cut the mix short). Its index.
+    pub(super) fn committed(&self) -> Option<usize> {
+        let t = self.transition.as_ref()?;
+        let cut = t.prepared().is_some_and(|p| p.cut.is_some());
+        (cut || matches!(t.phase, Phase::Settling { .. })).then_some(t.plan.into)
     }
 }

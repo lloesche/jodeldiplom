@@ -208,7 +208,8 @@ anew, as an undo puts it back: the track heard plays on untouched, found by
 its path, the one nearest its old index of a path there twice, the earlier of
 two as near; left out of the list, it stays where its old index falls in it;
 what was decoded or prepared to follow it is decided again when another track
-follows it now; `arranged(queue, paths, current)` says the queue it makes), `Pause`, `Resume`, `Seek(seconds)`, `Next`, `Previous`, `Stop`,
+follows it now; the one `QueueChanged` it sends is the queue, indices in
+events before it are the old queue's), `Pause`, `Resume`, `Seek(seconds)`, `Next`, `Previous`, `Stop`,
 `SetSettings`, `Transition(plan)`, `CancelTransition`, `Jump { index, to,
 at: Now | At(seconds) }` and `JumpWindow { back, ahead }` (jumps within the
 playing track: below), `PlayIn { index, lead }` (the track from its start

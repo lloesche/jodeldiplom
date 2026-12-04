@@ -1,8 +1,9 @@
 //! Changes to the queue while it plays ([`crate::Command::Remove`],
-//! [`crate::Command::Move`], [`crate::Command::Arrange`]): every index the engine holds (the track
-//! playing and the one waiting, a switch, a transition, the cues still to
-//! be heard) is moved along with its track, so playback goes on as it
-//! was. The track being heard, removed, gives way to the one after it; a
+//! [`crate::Command::Move`], [`crate::Command::Arrange`]): every index
+//! the engine holds (the track playing and the one waiting, a switch, a
+//! transition and its next track, the cues still to be heard) is moved
+//! along with its track, so playback goes on as it was. Each first hears
+//! what the clock has reached, so it works from what is heard. The track being heard, removed, gives way to the one after it; a
 //! track decoded ahead of it and not heard yet goes without a break in it.
 
 use std::path::PathBuf;
@@ -13,16 +14,46 @@ use super::cues::CueEvent;
 use super::Engine;
 use crate::error::Error;
 
-/// What follows the track heard, decided once its last frame is written.
+/// What follows the track heard, decided once its last frame is written
+/// (its end queued) and no transition is under way.
 struct Decided {
+    /// The track heard (its index before the queue changed).
+    heard: usize,
     /// Where the cues of what follows begin in the queue of cues (none:
     /// nothing of it is queued).
     start: Option<usize>,
-    /// The track decoded ahead, waiting for the output to play out, or held
-    /// for (none: the queue ends after it).
-    next: Option<usize>,
+    follow: Follow,
 }
 
+/// What was decided to follow the track heard (indices before the queue
+/// changed).
+enum Follow {
+    /// This track, decoded ahead or waiting for the output to play out.
+    Track(usize),
+    /// This track, held for ([`crate::Command::HoldAtEnd`]).
+    Held(usize),
+    /// Nothing: the queue ends after it (`last`, its last index then).
+    End { last: usize },
+}
+
+impl Decided {
+    /// Whether it still holds once the queue changed by `map` (the track
+    /// heard at `now` in the queue of `len` tracks): the tracks from the one
+    /// heard to the one decided follow it as they did, and at the queue's
+    /// end nothing more follows them.
+    fn still_follows(&self, map: &dyn Fn(usize) -> Option<usize>, now: usize, len: usize) -> bool {
+        let heard = self.heard;
+        let last = match self.follow {
+            Follow::Track(next) | Follow::Held(next) => next,
+            Follow::End { last } => last,
+        };
+        let run = (heard + 1..=last).all(|i| map(i) == Some(now + i - heard));
+        run && match self.follow {
+            Follow::End { last } => len == now + 1 + (last - heard),
+            Follow::Track(_) | Follow::Held(_) => true,
+        }
+    }
+}
 /// What a track removed is to playback.
 enum Removed {
     /// Decoded ahead of the track heard and not heard yet: its start is
@@ -44,6 +75,7 @@ impl Engine {
             // wait for it).
             return self.emit_queue();
         }
+        self.fire_cues();
         match self.removed(index) {
             Removed::Ahead { start } => self.remove_ahead(index, start),
             Removed::Heard => {
@@ -72,6 +104,7 @@ impl Engine {
                 self.emit_queue();
             }
         }
+        debug_assert!(self.indices_name_their_tracks(), "a stale index");
     }
 
     /// What track `index` is to playback, from the timeline: ahead when a
@@ -140,59 +173,66 @@ impl Engine {
 
     /// [`crate::Command::Arrange`]: the queue given anew ([`super::arrange`]
     /// says where each track goes), every index the engine holds moved
-    /// along with its track; the track heard plays on as it was. What
-    /// follows it, decided already (its last frame written: the next track
-    /// decoded ahead or waiting, held for, or the queue's end), stays when
-    /// the same tracks still follow it, and is decided again from the new
-    /// queue otherwise. A transition follows its tracks or is called off
-    /// ([`Engine::reindex_transition`]). The queue is said once.
+    /// along with its track; the track heard plays on as it was, and so
+    /// does one committed to follow it (a transition's next track handed
+    /// over to, or being handed over to), both kept in the queue if the list
+    /// leaves them out. What follows the track heard, decided already (its
+    /// last frame written: the next track decoded ahead or waiting, held
+    /// for, or the queue's end), stays when the same tracks still follow
+    /// it, and is decided again from the new queue otherwise. A transition
+    /// follows its tracks or is called off ([`Engine::reindex_transition`]).
+    /// The queue is said once.
     pub(super) fn arrange(&mut self, paths: Vec<PathBuf>) {
-        let current = self.current_index();
+        // What the clock has reached is heard before anything is decided:
+        // the track anchored on is the one reported.
+        self.fire_cues();
+        let current = self.anchor();
         let decided = self.decided();
         let ahead = self.next.as_ref().or(self.head.playing.as_ref());
         let ahead = ahead.map(|t| t.index).filter(|&i| Some(i) != current);
-        let old_len = self.queue.len();
-        let mut a = arrange(&self.queue, paths, current, ahead);
+        let pinned: Vec<usize> = current
+            .into_iter()
+            .chain(self.committed().filter(|&i| Some(i) != current))
+            .collect();
+        let mut a = arrange(&self.queue, paths, &pinned, ahead);
         self.queue = std::mem::take(&mut a.queue);
         self.reindex(&|i| a.to(i));
         self.emit_queue();
-        self.follow_again(decided, old_len, &|i| a.to(i));
+        self.follow_again(decided, &|i| a.to(i));
+        debug_assert!(self.indices_name_their_tracks(), "a stale index");
     }
 
-    /// After the queue changed (by `map`, from `old_len` tracks), what
-    /// follows the track heard: decided already (`decided`, from before
-    /// the change), it stays when the same tracks still follow it, and is
-    /// decided again from the new queue otherwise; not decided yet, the
-    /// queue that had played out runs on when there is a track after now
-    /// ([`Engine::run_on`]).
-    fn follow_again(
-        &mut self,
-        decided: Option<(usize, Decided)>,
-        old_len: usize,
-        map: &dyn Fn(usize) -> Option<usize>,
-    ) {
-        let Some((heard, decided)) = decided else {
+    /// The track a queue given anew is anchored on: the one heard (as the
+    /// queue reports it), or, nothing heard yet, the one installed whose
+    /// start is still to be heard.
+    fn anchor(&self) -> Option<usize> {
+        let heard = self.heard.as_ref().map(|h| h.index);
+        heard.or(self.head.playing.as_ref().map(|t| t.index))
+    }
+
+    /// After the queue changed by `map`, what follows the track heard:
+    /// decided already (`decided`, from before the change), it stays when
+    /// the same tracks still follow it, and is decided again from the new
+    /// queue otherwise; not decided yet, the queue that had played out runs
+    /// on when there is a track after now ([`Engine::run_on`]).
+    fn follow_again(&mut self, decided: Option<Decided>, map: &dyn Fn(usize) -> Option<usize>) {
+        let Some(decided) = decided else {
             return self.run_on();
         };
-        let Some(now) = map(heard) else {
-            return;
+        let Some(now) = map(decided.heard) else {
+            // Both callers keep the track heard; were it gone, nothing that
+            // followed it can stay: the queue ends after it.
+            debug_assert!(false, "the track heard is always kept");
+            return self.follow_anew(decided.start, self.queue.len());
         };
-        // The tracks from the one heard to the one decided follow it as
-        // they did (to the queue's end: and nothing more after them).
-        let same = |last: usize| (heard + 1..=last).all(|i| map(i) == Some(now + i - heard));
-        let holds = match decided.next {
-            Some(next) => same(next),
-            None => same(old_len - 1) && self.queue.len() == now + old_len - heard,
-        };
-        if !holds {
+        if !decided.still_follows(map, now, self.queue.len()) {
             self.follow_anew(decided.start, now + 1);
         }
     }
 
     /// What follows the track heard, when its last frame is written (its
-    /// end is queued) and no transition is under way: the track heard, and
-    /// what was decided.
-    fn decided(&self) -> Option<(usize, Decided)> {
+    /// end is queued) and no transition is under way.
+    fn decided(&self) -> Option<Decided> {
         let heard = self.heard.as_ref()?.index;
         if self.transition_running() {
             return None;
@@ -206,10 +246,36 @@ impl Engine {
             _ => None,
         });
         let next = self.next.as_ref().or(self.head.playing.as_ref());
-        let next = next.map(|t| t.index).filter(|&i| i != heard).or(held);
-        Some((heard, Decided { start, next }))
+        let next = next.map(|t| t.index).filter(|&i| i != heard);
+        let follow = match (next, held) {
+            (Some(next), _) => Follow::Track(next),
+            (None, Some(next)) => Follow::Held(next),
+            (None, None) => Follow::End {
+                last: self.queue.len() - 1,
+            },
+        };
+        Some(Decided {
+            heard,
+            start,
+            follow,
+        })
     }
 
+    /// Whether every track the engine plays or has decoded names its own
+    /// file by its index (none kept an index that now names another).
+    fn indices_name_their_tracks(&self) -> bool {
+        let parked = self.desk.as_deref().and_then(|p| p.playing.as_ref());
+        let switch = self.head.switch.as_ref().map(|s| &s.track);
+        [
+            self.head.playing.as_ref(),
+            self.next.as_ref(),
+            parked,
+            switch,
+        ]
+        .into_iter()
+        .flatten()
+        .all(|t| self.queue.get(t.index) == Some(&t.info.path))
+    }
     /// [`crate::Command::Enqueue`], [`crate::Command::Arrange`],
     /// [`crate::Command::Move`]: when the queue had played out to its end
     /// and the last track is still playing out, playback goes on gaplessly
@@ -252,6 +318,7 @@ impl Engine {
         if from >= len || to >= len || from == to {
             return self.emit_queue();
         }
+        self.fire_cues();
         let decided = self.decided();
         let path = self.queue.remove(from);
         self.queue.insert(to, path);
@@ -268,14 +335,18 @@ impl Engine {
         };
         self.reindex(&moved);
         self.emit_queue();
-        self.follow_again(decided, len, &moved);
+        self.follow_again(decided, &moved);
+        debug_assert!(self.indices_name_their_tracks(), "a stale index");
     }
 
     /// Moves every queue index the engine holds by `map` (`None`: that
     /// track is gone; nothing it held can stay).
     fn reindex(&mut self, map: &dyn Fn(usize) -> Option<usize>) {
         let keep = |i: usize| map(i).unwrap_or(i);
-        for track in [self.head.playing.as_mut(), self.next.as_mut()]
+        // A transition's next track on the parked head too (its plan
+        // follows in eindex_transition).
+        let parked = self.desk.as_deref_mut().and_then(|p| p.playing.as_mut());
+        for track in [self.head.playing.as_mut(), self.next.as_mut(), parked]
             .into_iter()
             .flatten()
         {

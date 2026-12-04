@@ -711,6 +711,142 @@ impl Output for HoldingOutput {
     }
 }
 
+/// Where a [`StallTarget`]'s outputs are: asked to hold the engine, and
+/// holding it (inside a write).
+#[derive(Default)]
+pub struct Stall {
+    state: Mutex<(bool, bool)>,
+    changed: Condvar,
+}
+
+impl Stall {
+    /// Holds the engine in its next write, and waits until it is held
+    /// there: what the test does then happens between two of its turns.
+    pub fn hold(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.0 = true;
+        let deadline = Instant::now() + TIMEOUT;
+        while !s.1 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "the engine never wrote");
+            s = self.changed.wait_timeout(s, left).unwrap().0;
+        }
+    }
+
+    /// Lets the engine's write go on.
+    pub fn release(&self) {
+        self.state.lock().unwrap().0 = false;
+        self.changed.notify_all();
+    }
+
+    fn wait(&self) {
+        let mut s = self.state.lock().unwrap();
+        if !s.0 {
+            return;
+        }
+        s.1 = true;
+        self.changed.notify_all();
+        while s.0 {
+            s = self.changed.wait(s).unwrap();
+        }
+        s.1 = false;
+    }
+}
+
+/// A target whose outputs can hold the engine inside a write
+/// ([`Stall::hold`]) until the test lets it go: commands sent meanwhile
+/// wait for it, and are handled on its next turn.
+pub struct StallTarget {
+    inner: Box<dyn OutputTarget>,
+    pub stall: Arc<Stall>,
+}
+
+impl StallTarget {
+    pub fn around(inner: Box<dyn OutputTarget>) -> (StallTarget, Arc<Stall>) {
+        let stall = Arc::new(Stall::default());
+        let target = StallTarget {
+            inner,
+            stall: stall.clone(),
+        };
+        (target, stall)
+    }
+}
+
+impl OutputTarget for StallTarget {
+    fn name(&self) -> String {
+        "stalling memory".into()
+    }
+
+    fn capabilities(&mut self) -> Result<Capabilities, OutputError> {
+        self.inner.capabilities()
+    }
+
+    fn lanes(&mut self) -> u16 {
+        self.inner.lanes()
+    }
+
+    fn open(&mut self, request: &OpenRequest) -> Result<Box<dyn Output>, OutputError> {
+        Ok(Box::new(StallOutput {
+            inner: self.inner.open(request)?,
+            stall: self.stall.clone(),
+        }))
+    }
+}
+
+struct StallOutput {
+    inner: Box<dyn Output>,
+    stall: Arc<Stall>,
+}
+
+impl Output for StallOutput {
+    fn info(&self) -> &StreamInfo {
+        self.inner.info()
+    }
+    fn lanes(&self) -> u16 {
+        self.inner.lanes()
+    }
+    fn write(&mut self, samples: &[i32], timeout: Option<Duration>) -> Result<usize, OutputError> {
+        self.stall.wait();
+        self.inner.write(samples, timeout)
+    }
+    fn drain(&mut self, timeout: Option<Duration>) -> Result<bool, OutputError> {
+        self.inner.drain(timeout)
+    }
+    fn position(&self) -> Result<u64, OutputError> {
+        self.inner.position()
+    }
+    fn written(&self) -> u64 {
+        self.inner.written()
+    }
+    fn latency(&self) -> Duration {
+        self.inner.latency()
+    }
+    fn pause(&mut self) -> Result<(), OutputError> {
+        self.inner.pause()
+    }
+    fn resume(&mut self) -> Result<(), OutputError> {
+        self.inner.resume()
+    }
+    fn is_paused(&self) -> bool {
+        self.inner.is_paused()
+    }
+    fn flush(&mut self) -> Result<(), OutputError> {
+        self.inner.flush()
+    }
+    fn retract(&mut self, frames: u64) -> Result<u64, OutputError> {
+        self.inner.retract(frames)
+    }
+    fn stats(&self) -> Stats {
+        self.inner.stats()
+    }
+    fn clock(&self) -> Clock {
+        self.inner.clock()
+    }
+    fn close(&mut self) -> Result<(), OutputError> {
+        self.inner.close()
+    }
+}
+
 /// A 16-bit stereo WAV of a ramp (left = n, right = -n, in 24-bit terms
 /// `n << 8`), `frames` long.
 pub fn ramp_wav(path: &Path, rate: u32, frames: u32) -> Vec<i32> {
