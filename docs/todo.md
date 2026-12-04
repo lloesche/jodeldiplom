@@ -116,7 +116,9 @@ Work agreed on but not started, roughly in the order it was raised.
   confetti, not by the pushed colour. A scored pairs sheet is being made
   (F:\MQA\tmp\mockups\dough-pairs.md). The cream pairs stay. **Each
   theme allows only its own pairs** (a sheet per theme in progress:
-  F:\MQA\tmp\mockups\theme-pairs.md).
+  F:\MQA\tmp\mockups\theme-pairs.md; the base falls back to Classic's
+  pairs). **Each theme has its own felt colour** (owner: Halloween's
+  purple felt is right, the others all share one navy).
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
