@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use iced::keyboard::Key;
 use iced::mouse;
 use iced::widget::Id;
-use iced::{window, Point, Size};
+use iced::Point;
 use iced_test::simulator::{press_key, release_key, Simulator};
 use jodeldiplom::app::App;
 use jodeldiplom::core::keymap::Op;
@@ -22,18 +22,13 @@ use jodeldiplom::core::{update, Action, Bench, Effect, Side, State, Struck};
 use jodeldiplom::gui::pointer::Grab;
 use jodeldiplom::gui::synth;
 use jodeldiplom::gui::window::{Gui, Message};
+
+use common::{hear, simulator, Window, SIZE};
 use jodeldiplom::sfx::bench::Held;
 
-const SIZE: Size = Size::new(1280.0, 800.0);
-
 /// A window of [`SIZE`] round a player showing `state`, a frame drawn.
-fn window(state: State) -> Gui {
-    let mut gui = Gui::headless(common::window_player("synth-tab", None));
-    hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
-    hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
-    gui.show(state);
-    let _ = gui.update(Message::Frame(Instant::now()));
-    gui
+fn window(state: State) -> Option<Window> {
+    common::open_window(common::window_player("synth-tab", None), state, SIZE)
 }
 
 /// The Synth tab shown.
@@ -41,14 +36,6 @@ fn synth_tab() -> State {
     let mut state = common::playing_state(120, 36);
     state.side = Side::Synth;
     state
-}
-
-fn hear(gui: &mut Gui, event: iced::Event) {
-    let _ = gui.update(Message::Event(event, window::Id::unique()));
-}
-
-fn simulator(gui: &Gui) -> Simulator<'_, Message> {
-    Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
 }
 
 /// Where the widget `id` is.
@@ -125,8 +112,9 @@ fn patch_shown(state: &State) -> (String, jodel_synth::Patch) {
 /// it into the editor (nothing played: the keyboard plays it).
 #[test]
 fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(common::playing_state(120, 36));
+    let Some(mut gui) = window(common::playing_state(120, 36)) else {
+        return;
+    };
     let mut sim = simulator(&gui);
     sim.click("Synth").unwrap();
     let messages: Vec<Message> = sim.into_messages().collect();
@@ -172,8 +160,9 @@ fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
 /// one back.
 #[test]
 fn a_synth_slider_edits_the_patch_saved_then_set_back() {
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(synth_tab());
+    let Some(mut gui) = window(synth_tab()) else {
+        return;
+    };
     let (name, built) = patch_shown(shown(&gui));
     let knob = built.find("envelope decay").unwrap();
     let (decay, spec) = (knob.k, knob.spec);
@@ -222,8 +211,9 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
 /// with its failure, which ends the wait); Cancel closes the prompt.
 #[test]
 fn save_as_asks_a_name_and_checks_it() {
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(synth_tab());
+    let Some(mut gui) = window(synth_tab()) else {
+        return;
+    };
     click(&mut gui, synth::action_id("Save as"));
     assert_eq!(
         shown(&gui).synth.header.prompt.as_ref().map(|p| p.ask),
@@ -279,8 +269,9 @@ fn save_as_asks_a_name_and_checks_it() {
 /// takes them.
 #[test]
 fn the_synth_keyboard_plays_a_note() {
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(synth_tab());
+    let Some(mut gui) = window(synth_tab()) else {
+        return;
+    };
     frames_until(&mut gui, "the effects' synth live", |g| {
         g.app().and_then(App::effects).is_some_and(|v| v.live > 0)
     });
@@ -309,8 +300,9 @@ fn the_synth_keyboard_plays_a_note() {
 #[test]
 fn every_engine_shows_whole_and_is_pressed() {
     use jodel_synth::engines::AnyParams;
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(synth_tab());
+    let Some(mut gui) = window(synth_tab()) else {
+        return;
+    };
     for name in AnyParams::ENGINES {
         let shows = whole(&mut simulator(&gui), synth::engine_id(name));
         assert!(shows, "{name} cut");

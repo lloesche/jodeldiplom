@@ -9,37 +9,30 @@ mod common;
 use std::time::{Duration, Instant};
 
 use iced::widget::Id;
-use iced::{window, Size};
-use iced_test::simulator::Simulator;
 use jodeldiplom::app::App;
 use jodeldiplom::core::themes_tab::{self, Pick, Section, SwapRow, ThemesAction};
 use jodeldiplom::core::{update, Action, Side, State};
 use jodeldiplom::gui::themes::table::{self, Part};
 use jodeldiplom::gui::themes::{self as tab, picker, swaps};
 use jodeldiplom::gui::window::{Gui, Message};
+
+use common::{simulator, Window, SIZE};
 use jodeldiplom::themes::table::{Mapped, Resolved};
 use jodeldiplom::themes::Source;
 
-const SIZE: Size = Size::new(1280.0, 800.0);
-
 /// A window of [`SIZE`] round `app` showing `state`, a frame drawn.
-fn window_with(app: App, state: State) -> Gui {
-    let mut gui = Gui::headless(app);
-    hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
-    hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
-    gui.show(state);
-    let _ = gui.update(Message::Frame(Instant::now()));
-    gui
+fn window_with(app: App, state: State) -> Option<Window> {
+    common::open_window(app, state, SIZE)
 }
 
 /// A window round a player of no data folder showing `state`.
-fn window(state: State) -> Gui {
+fn window(state: State) -> Option<Window> {
     window_with(common::window_player("themes-tab", None), state)
 }
 
 /// A window round a player of its own data folder (`name`'s) showing
 /// `state`, whose library's writer writes there.
-fn window_writing(name: &str, dir: &jodel_testkit::TempDir, state: State) -> Gui {
+fn window_writing(name: &str, dir: &jodel_testkit::TempDir, state: State) -> Option<Window> {
     use jodeldiplom::app::{AppOptions, Output};
     let mut options = AppOptions::new(jodel_testkit::thread_dir(name));
     options.output = Output::Null(jodel_output::SimClock::Realtime);
@@ -56,14 +49,6 @@ fn themes_tab() -> State {
     let mut state = common::playing_state(120, 36);
     state.side = Side::Themes;
     state
-}
-
-fn hear(gui: &mut Gui, event: iced::Event) {
-    let _ = gui.update(Message::Event(event, window::Id::unique()));
-}
-
-fn simulator(gui: &Gui) -> Simulator<'_, Message> {
-    Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
 }
 
 /// The messages a click on the widget `id` sends, taken by the window.
@@ -110,8 +95,9 @@ fn event(state: &State, event: &str) -> Resolved {
 #[test]
 fn the_themes_tab_opens_and_selects_a_theme() {
     use jodeldiplom::view::themes::ThemesView;
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(common::playing_state(120, 36));
+    let Some(mut gui) = window(common::playing_state(120, 36)) else {
+        return;
+    };
     let mut sim = simulator(&gui);
     sim.click("Themes").unwrap();
     let messages: Vec<Message> = sim.into_messages().collect();
@@ -155,14 +141,15 @@ fn the_themes_tab_opens_and_selects_a_theme() {
 /// again.
 #[test]
 fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
-    let Some(_gpu) = common::gpu() else { return };
     let dir = jodel_testkit::TempDir::new("themes-tab-event");
     let mut state = themes_tab();
     update(
         &mut state,
         Action::Themes(ThemesAction::Theme("fall".into())),
     );
-    let mut gui = window_writing("themes-tab-event", &dir, state);
+    let Some(mut gui) = window_writing("themes-tab-event", &dir, state) else {
+        return;
+    };
     let first = themes_tab::events(shown(&gui))[0].key.clone();
     let before = event(shown(&gui), &first);
     click(&mut gui, table::id(Section::Events, Part::Chip, 0));
@@ -188,14 +175,15 @@ fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
 /// theme's own once written; its ▶ plays the pair; deleted, it is gone.
 #[test]
 fn a_swap_is_added_and_deleted_through_the_window() {
-    let Some(_gpu) = common::gpu() else { return };
     let dir = jodel_testkit::TempDir::new("themes-tab-swap");
     let mut state = themes_tab();
     update(
         &mut state,
         Action::Themes(ThemesAction::Section(Section::Swaps)),
     );
-    let mut gui = window_writing("themes-tab-swap", &dir, state);
+    let Some(mut gui) = window_writing("themes-tab-swap", &dir, state) else {
+        return;
+    };
     assert!(
         themes_tab::swaps(shown(&gui)).is_empty(),
         "classic swaps none"

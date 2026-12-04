@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use iced::mouse;
 use iced::widget::Id;
-use iced::{window, Point, Size};
+use iced::{window, Point};
 use iced_test::simulator::Simulator;
 use jodeldiplom::app::App;
 use jodeldiplom::core::header::Ask;
@@ -23,23 +23,18 @@ use jodeldiplom::gui::widgets::sequencer::steps::Lane;
 use jodeldiplom::gui::widgets::sequencer::View;
 use jodeldiplom::gui::window::{Gui, Message};
 
-const SIZE: Size = Size::new(1280.0, 800.0);
+use common::{simulator, Window, SIZE};
 
 /// A window of [`SIZE`] round a player of no data folder showing `state`,
 /// a frame drawn.
-fn window(state: State) -> Gui {
+fn window(state: State) -> Option<Window> {
     window_as("sequencer-tab", state)
 }
 
 /// [`window`] round a player of its own, `tag` its folder's name (two
 /// windows at once).
-fn window_as(tag: &str, state: State) -> Gui {
-    let mut gui = Gui::headless(common::window_player(tag, None));
-    hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
-    hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
-    gui.show(state);
-    let _ = gui.update(Message::Frame(Instant::now()));
-    gui
+fn window_as(tag: &str, state: State) -> Option<Window> {
+    common::open_window(common::window_player(tag, None), state, SIZE)
 }
 
 /// The Sequencer tab shown on the jingle `name`.
@@ -51,14 +46,6 @@ fn on(name: &str) -> State {
         Action::Sequencer(SeqAction::Jingle(name.into())),
     );
     state
-}
-
-fn hear(gui: &mut Gui, event: iced::Event) {
-    let _ = gui.update(Message::Event(event, window::Id::unique()));
-}
-
-fn simulator(gui: &Gui) -> Simulator<'_, Message> {
-    Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
 }
 
 /// Where the widget `id` is.
@@ -127,10 +114,11 @@ fn lane(gui: &Gui, t: usize) -> Lane {
 #[test]
 fn the_sequencer_edits_plays_and_saves_a_jingle() {
     use jodeldiplom::core::book::Status;
-    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(120, 36);
     state.side = Side::Synth;
-    let mut gui = window(state);
+    let Some(mut gui) = window(state) else {
+        return;
+    };
     let mut sim = simulator(&gui);
     sim.click("Sequencer").unwrap();
     let messages: Vec<Message> = sim.into_messages().collect();
@@ -209,8 +197,9 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
 fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     use iced::advanced::widget::operation::Outcome;
     use iced::advanced::widget::Operation;
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = window(on("stinger-x32"));
+    let Some(mut gui) = window(on("stinger-x32")) else {
+        return;
+    };
     let m = sequencer::jingle(shown(&gui)).unwrap().clone();
     let seen = bounds(&gui, tab::TRACKS);
     // The lowest row whose name shows.
@@ -290,13 +279,14 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
 /// below its whole height.
 #[test]
 fn the_rows_lie_where_the_reveal_reckons_them() {
-    let Some(_gpu) = common::gpu() else { return };
     let mut state = on("stinger-x32");
     update(
         &mut state,
         Action::Sequencer(SeqAction::Grid(GridAction::Track(Some(2)))),
     );
-    let gui = window(state);
+    let Some(gui) = window(state) else {
+        return;
+    };
     let m = sequencer::jingle(shown(&gui)).unwrap().clone();
     let start = bounds(&gui, tab::TRACKS).y;
     for t in 0..5 {
@@ -322,7 +312,6 @@ fn row_height(sim: &mut Simulator<'_, Message>, t: usize) -> f32 {
 fn taking_a_track_away_moves_no_row() {
     use jodeldiplom::gui::widgets::sequencer::steps::ROW;
     use jodeldiplom::jingle::edit::{Edit, TrackOp};
-    let Some(_gpu) = common::gpu() else { return };
     let mut unfolded = on("stinger-x32");
     update(
         &mut unfolded,
@@ -337,9 +326,12 @@ fn taking_a_track_away_moves_no_row() {
         );
         s
     };
-    let before = window_as("sequencer-tab-before", unfolded.clone());
+    let Some(before) = window_as("sequencer-tab-before", unfolded.clone()) else {
+        return;
+    };
     for (t, chosen) in [(1, Some(2)), (3, None)] {
-        let after = window_as("sequencer-tab-after", away(t));
+        let after =
+            window_as("sequencer-tab-after", away(t)).expect("a GPU, found for the first window");
         assert_eq!(shown(&after).sequencer.track, chosen);
         let m = sequencer::jingle(shown(&after)).unwrap().clone();
         let mut sim = simulator(&before);

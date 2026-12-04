@@ -9,10 +9,15 @@
 #![allow(dead_code)]
 
 use std::fs;
+use std::marker::PhantomData;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
+use iced::window;
+use iced_test::simulator::Simulator;
 use jodel_output::{SampleFormat, StreamFormat, StreamInfo};
 use jodel_playback::{
     choose_route, Codec, Container, Cover, CoverOrigin, FileFacts, PlayState, Settings, Tags,
@@ -22,6 +27,7 @@ use jodel_testkit::fixture;
 use jodeldiplom::app::App;
 use jodeldiplom::config::Config;
 use jodeldiplom::core::{NowTrack, Prepared, State};
+use jodeldiplom::gui::window::{Gui, Message};
 
 /// The 44.1 kHz, 16-bit ramp (8,193 frames).
 pub const F44: &str = "ramp-44100-16bit.flac";
@@ -163,19 +169,74 @@ pub fn fitted_app(options: jodeldiplom::app::AppOptions, cols: u16, rows: u16) -
     app
 }
 
-/// The headless renderers (iced's simulator, the shots' renderer), one
-/// test at a time: each makes a GPU device of its own, and several made
-/// and dropped at once on other threads can take the whole test process
-/// down (on Windows, with no panic to say so). None where iced has no
-/// renderer here (the player needs a GPU, and so does its simulator: CI's
-/// Linux and Windows runners have none); the test skips then, and says so.
-pub fn gpu() -> Option<MutexGuard<'static, ()>> {
+/// A window test's turn at the GPU ([`gpu`]): one thread's at a time, as
+/// many as it likes (two windows at once), until the last is dropped.
+pub struct Turn {
+    /// Dropped on the thread that took it.
+    _here: PhantomData<*const ()>,
+}
+
+/// Who has the GPU: a thread and how many turns it holds.
+static HELD: Mutex<Option<(ThreadId, usize)>> = Mutex::new(None);
+/// Told when the GPU is free again.
+static FREE: Condvar = Condvar::new();
+
+impl Turn {
+    /// Waits for the GPU to be this thread's, or takes another turn where
+    /// it already is.
+    fn take() -> Turn {
+        let me = std::thread::current().id();
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            match held.as_mut() {
+                None => *held = Some((me, 1)),
+                Some((thread, n)) if *thread == me => *n += 1,
+                Some(_) => {
+                    held = FREE.wait(held).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+            }
+            return Turn { _here: PhantomData };
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, n)) = held.as_mut() {
+            *n -= 1;
+            if *n == 0 {
+                *held = None;
+                FREE.notify_one();
+            }
+        }
+    }
+}
+
+/// A turn at the GPU for the headless renderers (iced's simulator, the
+/// shots' renderer), one test at a time: each makes a GPU device of its
+/// own, and several made and dropped at once on other threads can take
+/// the whole test process down (on Windows, with no panic to say so).
+///
+/// None where iced has no renderer here (the player needs a GPU, and so
+/// does its simulator: CI's Linux and Windows runners have none): the test
+/// skips, and says so. With `JODEL_REQUIRE_GPU=1` (set where there is a
+/// GPU: the macOS runner, a check before a landing) it panics instead, so
+/// a skip never passes for a pass there.
+///
+/// Whether iced has a renderer is asked once, as its simulator makes one:
+/// `Simulator::with_size` in iced's `test/src/simulator.rs` (at the rev
+/// `player/Cargo.toml` pins, 98bd48f) calls `Renderer::new` (the
+/// `renderer::Headless` trait) with the backend `ICED_TEST_BACKEND`
+/// names, iced's own choice otherwise, and panics on none ("Create new
+/// headless renderer"). The settings it passes (the fonts, the text's
+/// size) do not decide whether there is one. Check this against that
+/// function when iced is moved on.
+pub fn gpu() -> Option<Turn> {
     use iced_test::core::renderer::{Headless, Settings};
-    static GPU: Mutex<()> = Mutex::new(());
     static FOUND: OnceLock<bool> = OnceLock::new();
-    let turn = GPU.lock().unwrap_or_else(|e| e.into_inner());
-    // As the simulator makes its renderer: the backend iced's tests are
-    // told, its own choice otherwise.
+    let turn = Turn::take();
     let found = *FOUND.get_or_init(|| {
         let backend = std::env::var("ICED_TEST_BACKEND").ok();
         let renderer = pollster::block_on(<iced::Renderer as Headless>::new(
@@ -184,11 +245,73 @@ pub fn gpu() -> Option<MutexGuard<'static, ()>> {
         ));
         renderer.is_some()
     });
-    if !found {
-        eprintln!("no GPU for iced's renderer: skipped");
-        return None;
+    if found {
+        return Some(turn);
     }
-    Some(turn)
+    assert!(
+        std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
+        "no GPU for iced's renderer, and JODEL_REQUIRE_GPU=1 asks for one"
+    );
+    eprintln!("no GPU for iced's renderer: skipped");
+    None
+}
+
+/// The window tests' window, in points.
+pub const SIZE: iced::Size = iced::Size::new(1280.0, 800.0);
+
+/// A headless window and its turn at the GPU ([`gpu`]): a window test
+/// cannot have one without the other. It is its [`Gui`].
+pub struct Window {
+    /// Dropped before the turn.
+    gui: Gui,
+    _turn: Turn,
+}
+
+impl Deref for Window {
+    type Target = Gui;
+
+    fn deref(&self) -> &Gui {
+        &self.gui
+    }
+}
+
+impl DerefMut for Window {
+    fn deref_mut(&mut self) -> &mut Gui {
+        &mut self.gui
+    }
+}
+
+/// The window `make` makes, once the GPU is this test's (none where there
+/// is no GPU: the test skips).
+pub fn open_with(make: impl FnOnce() -> Gui) -> Option<Window> {
+    let turn = gpu()?;
+    Some(Window {
+        gui: make(),
+        _turn: turn,
+    })
+}
+
+/// A window of `size` at scale 1 round `app`, showing `state`, a frame
+/// drawn ([`open_with`]).
+pub fn open_window(app: App, state: State, size: iced::Size) -> Option<Window> {
+    open_with(|| {
+        let mut gui = Gui::headless(app);
+        hear(&mut gui, iced::Event::Window(window::Event::Resized(size)));
+        hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
+        gui.show(state);
+        let _ = gui.update(Message::Frame(Instant::now()));
+        gui
+    })
+}
+
+/// `gui` told of `event`, as the window would tell it.
+pub fn hear(gui: &mut Gui, event: iced::Event) {
+    let _ = gui.update(Message::Event(event, window::Id::unique()));
+}
+
+/// iced's simulator over `gui`'s view, at [`SIZE`].
+pub fn simulator(gui: &Gui) -> Simulator<'_, Message> {
+    Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
 }
 
 /// The player round a window test's state: no output (the null one, on

@@ -14,8 +14,7 @@ use std::time::Instant;
 
 use iced::mouse;
 use iced::widget::Id;
-use iced::{window, Point, Size};
-use iced_test::simulator::Simulator;
+use iced::{window, Point};
 use jodel_looks::{presets, Driver, Look};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::shader_tab::{self, KnobRef, Part, ShaderAction};
@@ -26,7 +25,7 @@ use jodeldiplom::gui::pointer::Grab;
 use jodeldiplom::gui::shader;
 use jodeldiplom::gui::window::{Gui, Message};
 
-const SIZE: Size = Size::new(1280.0, 800.0);
+use common::{hear, simulator, SIZE};
 
 /// The Shader tab shown.
 fn shader_tab() -> State {
@@ -229,22 +228,18 @@ fn as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one() {
     assert!(!shader_tab::revertible(&state));
 }
 
-fn hear(gui: &mut Gui, event: iced::Event) {
-    let _ = gui.update(Message::Event(event, window::Id::unique()));
-}
-
-fn simulator(gui: &Gui) -> Simulator<'_, Message> {
-    Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
-}
-
 /// A knob's slider takes a press (the knob there, held); the pointer then
 /// moves it from anywhere; let go, it is no longer held.
 #[test]
 fn a_shader_slider_moves_its_knob() {
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gui = Gui::headless(common::window_player("shader-tab", None));
-    hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
-    hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
+    let Some(mut gui) = common::open_with(|| {
+        let mut gui = Gui::headless(common::window_player("shader-tab", None));
+        hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
+        hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
+        gui
+    }) else {
+        return;
+    };
     let mut state = shader_tab();
     state.shader.look = presets::named("noir").cloned();
     state.shader.layer = 2;
