@@ -68,7 +68,13 @@ Work agreed on but not started, roughly in the order it was raised.
   every theme's sprites (classic, fall, halloween, plain, spring, summer,
   winter), and the Jodeldiplom certificate at the end. **Mockups first:**
   the Karaoke screen and each theme, shown to the owner for approval
-  before anything is built.
+  before anything is built. **Owner's verdict on the first mockups
+  (2026-12-04):** direction A (opaque felt lane, clay word bubbles),
+  everything else as mocked, except: no stitched or embroidered lettering
+  anywhere; and a word sung over several notes is ONE continuous clay
+  string bent along its notes and pressed flat (not beads plus a
+  capsule), which needs a bendable shape in the clay shader. A second
+  round of mockups shows both before the build.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
