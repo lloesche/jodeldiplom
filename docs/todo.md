@@ -83,7 +83,11 @@ Work agreed on but not started, roughly in the order it was raised.
   anywhere; and a word sung over several notes is ONE continuous clay
   string bent along its notes and pressed flat (not beads plus a
   capsule), which needs a bendable shape in the clay shader. A second
-  round of mockups shows both before the build.
+  round of mockups shows both before the build. Round 2: the big words
+  ("Awesome!", "Diva!", "Jodeldiplom", "New best!", "Zzz...") as plain
+  bold text in a clay colour with a soft shadow (lettering B); a word
+  being sung fills with its tier's colour with a soft edge, blended into
+  the cream, not a hard line.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
