@@ -290,7 +290,7 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
 /// below its whole height.
 #[test]
 fn the_rows_lie_where_the_reveal_reckons_them() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = on("stinger-x32");
     update(
         &mut state,
@@ -322,7 +322,7 @@ fn row_height(sim: &mut Simulator<'_, Message>, t: usize) -> f32 {
 fn taking_a_track_away_moves_no_row() {
     use jodeldiplom::gui::widgets::sequencer::steps::ROW;
     use jodeldiplom::jingle::edit::{Edit, TrackOp};
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut unfolded = on("stinger-x32");
     update(
         &mut unfolded,
