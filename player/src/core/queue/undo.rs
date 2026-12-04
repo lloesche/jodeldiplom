@@ -199,6 +199,12 @@ mod tests {
         assert_eq!(same(("abc", 1), ("bac", 0)), "abc");
         // A played song taken out comes back before the one heard.
         assert_eq!(same(("abc", 1), ("bc", 0)), "abc");
+        // The song heard taken out (the next heard at its row): back where
+        // it was, the next playing on after it.
+        assert_eq!(
+            back(("abc", Some(1)), ("ac", Some(1)), ("ac", Some(1))),
+            "abc"
+        );
     }
 
     /// A song taken out, songs played since past where it was: it comes

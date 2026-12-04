@@ -66,11 +66,14 @@ impl Edit {
         }
     }
 
-    /// The row heard after the change, `heard` the one before it: a queue
-    /// replaced is heard from its start.
-    pub(crate) fn heard_after(&self, heard: Option<usize>) -> Option<usize> {
-        match self {
-            Edit::Load { paths, start } => (*start < paths.len()).then_some(*start),
+    /// The row heard after the change, `heard` the one before it, `rows`
+    /// how many rows there are after it, as the engine has it: a queue
+    /// replaced is heard from its start; the song heard taken out gives way
+    /// to the one after it, at its row (none after the last).
+    pub(crate) fn heard_after(&self, heard: Option<usize>, rows: usize) -> Option<usize> {
+        match *self {
+            Edit::Load { start, .. } => (start < rows).then_some(start),
+            Edit::Remove(index) if heard == Some(index) => (index < rows).then_some(index),
             _ => heard.and_then(|row| self.row_after(row)),
         }
     }
@@ -137,11 +140,14 @@ mod tests {
             paths: rows("xyz"),
             start,
         };
-        assert_eq!(load(2).heard_after(Some(1)), Some(2));
-        assert_eq!(load(5).heard_after(Some(1)), None);
-        assert_eq!(Edit::Remove(1).heard_after(Some(1)), None);
-        assert_eq!(Edit::Remove(1).heard_after(Some(3)), Some(2));
-        assert_eq!(Edit::Enqueue(vec![]).heard_after(None), None);
+        assert_eq!(load(2).heard_after(Some(1), 3), Some(2));
+        assert_eq!(load(5).heard_after(Some(1), 3), None);
+        assert_eq!(load(2).heard_after(None, 3), Some(2), "from stopped");
+        // The song heard taken out: the next at its row, none after the last.
+        assert_eq!(Edit::Remove(1).heard_after(Some(1), 2), Some(1));
+        assert_eq!(Edit::Remove(2).heard_after(Some(2), 2), None);
+        assert_eq!(Edit::Remove(1).heard_after(Some(3), 3), Some(2));
+        assert_eq!(Edit::Enqueue(vec![]).heard_after(None, 4), None);
         assert_eq!(Edit::Remove(1).command(), Command::Remove(1));
     }
 }

@@ -255,7 +255,11 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   upcoming in the snapshot" cannot be told from one that was played then
   (a played song taken out and put back must go back among the played
   ones; an upcoming one whose place was played since must go right after
-  the song heard). A Load's "after" has the row it plays from as heard.
+  the song heard). A step's end has the row the edit hears next (as the
+  engine plays it), whether or not anything plays yet: a Load's the row it
+  plays from (also from stopped), a Remove of the song heard the next
+  song's at its row. A song the engine starts while changes are pending
+  is placed by its path, nearest the engine's row (`queue::started_row`).
   Consecutive steps share the songs where one ends and the next begins
   (`QueueState::shared`, reused while the rows are the same).
 - `History::undo` and `redo` give `Turn { to, from }`: the snapshot put
@@ -280,7 +284,8 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   a step of its own. The engine's `QueueChanged`, `TrackStarted` and the
   rest never pass through it, so they record nothing.
 - The mirror and the engine: a new engine loads the rows
-  (`queue::for_new_engine`, the load counted in `pending`), so nothing
+  (`key::for_new_engine`, which takes the load from
+  `queue::for_new_engine`, counted in `pending`), so nothing
   sent is lost; a command lost with a failed engine is not sent again
   when it changes the queue (Enqueue, Load, Remove, Move, Arrange: the
   rows hold it and the new engine loaded them; `App::engine_lost`). At

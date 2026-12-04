@@ -610,7 +610,10 @@ fn engine_event(state: &mut State, event: Event) {
         }
         Event::TrackStarted(start) => {
             let start = *start;
-            draft::track_started(state, start.index);
+            // Its row here (the engine's index may be from before changes
+            // made here and not yet answered).
+            let row = queue::started_row(state, start.index, &start.info.path);
+            draft::track_started(state, row);
             karaoke::track_started(state);
             // Another track has stems of its own (or none) to find out.
             state.desk.parts_failed.retain(|&i| i == start.index);
@@ -618,9 +621,9 @@ fn engine_event(state: &mut State, event: Event) {
             // Where it starts: 0, or the position a switch of route (or a
             // seek) took it up at.
             let at = start.from_frame as f64 / f64::from(start.info.rate.max(1));
-            state.queue.current = Some(start.index);
+            state.queue.current = Some(row);
             playing.track = Some(NowTrack {
-                index: start.index,
+                index: row,
                 info: Arc::clone(&start.info),
                 route: start.route,
                 output: start.output,

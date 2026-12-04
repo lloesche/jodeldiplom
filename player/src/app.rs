@@ -755,9 +755,8 @@ impl App {
     /// Starts the engine again on the same output after it failed, with
     /// the queue loaded and nothing playing.
     fn restart_engine(&mut self) {
-        let queue = core::queue::for_new_engine(&mut self.state);
         self.engine = None;
-        let first = core::key::for_new_engine(&mut self.state, queue);
+        let first = core::key::for_new_engine(&mut self.state);
         let output = self.output.clone();
         self.start_engine(&output);
         if let Some(engine) = &self.engine {
@@ -938,8 +937,7 @@ impl App {
             let _ = engine.player.stop();
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
-        let queue = core::queue::for_new_engine(&mut self.state);
-        let first = core::key::for_new_engine(&mut self.state, queue);
+        let first = core::key::for_new_engine(&mut self.state);
         self.start_engine(&output);
         if first.is_empty() || self.engine.is_none() {
             return;

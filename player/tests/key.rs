@@ -222,14 +222,20 @@ fn a_new_engine_is_told_the_key_after_the_queue() {
     op(&mut state, Op::KeyUp);
     op(&mut state, Op::KeyUp);
     let queue = state.queue.paths.clone();
-    let first = jodeldiplom::core::key::for_new_engine(&mut state, queue.clone());
+    state.queue.pending = 3;
+    let first = jodeldiplom::core::key::for_new_engine(&mut state);
     assert_eq!(
         first,
         [Command::Load(queue.clone()), Command::Key { semitones: 2 }]
     );
+    assert_eq!(state.queue.pending, 1, "only its load awaited");
     assert_eq!(state.playing.key, 2);
     assert!(state.playing.track.is_none(), "nothing plays on it yet");
     op(&mut state, Op::KeyReset);
-    let first = jodeldiplom::core::key::for_new_engine(&mut state, queue.clone());
+    let first = jodeldiplom::core::key::for_new_engine(&mut state);
     assert_eq!(first, [Command::Load(queue)]);
+    // An empty queue: nothing loaded, nothing awaited.
+    state.queue.paths.clear();
+    assert!(jodeldiplom::core::key::for_new_engine(&mut state).is_empty());
+    assert_eq!(state.queue.pending, 0);
 }

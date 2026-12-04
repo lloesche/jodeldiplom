@@ -714,3 +714,89 @@ fn an_undone_removal_is_to_come_after_the_song_heard() {
     assert_eq!(commands(&fx), [Command::Arrange(back)]);
     assert_eq!(state.queue.cursor, 4);
 }
+
+/// The engine says the song at its row `index` (the playing state's song
+/// of that row) started.
+fn start(state: &mut State, index: usize) {
+    let track = common::now_track(44_100, state.config.settings(), index);
+    update(
+        state,
+        Action::Engine(Event::TrackStarted(Box::new(jodel_playback::TrackStart {
+            index,
+            head: 0,
+            info: track.info.clone(),
+            route: track.route.clone(),
+            output: track.output,
+            device: "DAC".into(),
+            output_frame: 0,
+            from_frame: 0,
+        }))),
+    );
+}
+
+/// The song heard taken out: the next is heard at its row (as the
+/// engine plays it), and undone, the song taken out is back where it was,
+/// the next playing on after it.
+#[test]
+fn an_undone_removal_of_the_song_heard_puts_it_back_in_its_place() {
+    let mut state = on_queue();
+    let p = state.queue.paths.clone();
+    update(&mut state, Action::SelectRow(1));
+    key(&mut state, Op::QueueRemove);
+    assert_eq!(state.queue.current, Some(1), "the next at its row");
+    let removed = state.queue.paths.clone();
+    answer(&mut state, &removed, Some(1));
+    start(&mut state, 1);
+    let fx = key(&mut state, Op::Undo);
+    assert_eq!(commands(&fx), [Command::Arrange(p)]);
+    assert_eq!(state.queue.current, Some(2));
+}
+
+/// A folder played in place of the queue from its 5th file while nothing
+/// played: undone, the four files never heard go, the old queue to come
+/// after the 5th, which plays on.
+#[test]
+fn a_folder_played_from_stopped_is_undone_without_its_unheard_files() {
+    let mut state = on_queue();
+    let old: Vec<PathBuf> = ["/q/a.flac", "/q/b.flac"].map(PathBuf::from).into();
+    state.queue.paths.clone_from(&old);
+    state.queue.current = None;
+    state.playing.track = None;
+    update(&mut state, Action::ShowSide(Side::Browser));
+    update(&mut state, Action::SelectRow(6));
+    let fx = key(&mut state, Op::OpenReplace);
+    let folder = match &commands(&fx)[..] {
+        [Command::Load(folder), Command::Play(4)] => folder.clone(),
+        other => panic!("{other:?}"),
+    };
+    answer(&mut state, &folder, None);
+    start(&mut state, 4);
+    let fx = key(&mut state, Op::Undo);
+    let back = vec![folder[4].clone(), old[0].clone(), old[1].clone()];
+    assert_eq!(commands(&fx), [Command::Arrange(back)]);
+    assert_eq!(state.queue.current, Some(0));
+}
+
+/// A song the engine says started at a row of its queue from before
+/// changes made here and not yet answered: its row here is where its song
+/// is now, not the engine's old index.
+#[test]
+fn a_song_started_before_an_answer_is_found_by_its_path() {
+    let mut state = on_queue();
+    let p = state.queue.paths.clone();
+    update(&mut state, Action::SelectRow(0));
+    key(&mut state, Op::QueueMoveDown);
+    key(&mut state, Op::QueueMoveDown);
+    assert_eq!(state.queue.paths[2], p[0]);
+    assert!(state.queue.pending > 0);
+    // 03, at row 2 of the engine's queue as it was.
+    start(&mut state, 2);
+    assert_eq!(state.queue.current, Some(1));
+    assert_eq!(state.playing.track.as_ref().unwrap().index, 1);
+    // Answered: the engine's rows are taken as they are.
+    let now = state.queue.paths.clone();
+    answer(&mut state, &now, Some(1));
+    answer(&mut state, &now, Some(1));
+    start(&mut state, 3);
+    assert_eq!(state.queue.current, Some(3));
+}

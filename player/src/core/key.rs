@@ -74,15 +74,16 @@ pub(crate) fn set(state: &mut State, semitones: i32, fx: &mut Vec<Effect>) {
 
 /// A new engine is started (another output, the engine started again):
 /// nothing plays yet, the key asked for stays. What the new engine is told
-/// first: `queue` loaded (unless it is empty), then the key (unless it is
-/// the song's own), for the song played next.
-pub fn for_new_engine(state: &mut State, queue: Vec<std::path::PathBuf>) -> Vec<Command> {
+/// first: the queue's rows loaded (unless empty, the load counted:
+/// [`super::queue::for_new_engine`]), then the key (unless it is the song's
+/// own), for the song played next.
+pub fn for_new_engine(state: &mut State) -> Vec<Command> {
+    let load = super::queue::for_new_engine(state);
     let key = state.playing.key;
     state.playing = super::Playing {
         key,
         ..super::Playing::default()
     };
-    let load = (!queue.is_empty()).then_some(Command::Load(queue));
     let key = (key != 0).then_some(Command::Key { semitones: key });
     load.into_iter().chain(key).collect()
 }

@@ -121,11 +121,10 @@ fn heard(state: &State) -> Option<usize> {
         .filter(|_| state.playing.track.is_some())
 }
 
-/// The queue as it is now, as the history keeps it: the songs shared with
-/// the last snapshot while they are the same (a step's end is the next
-/// one's start).
-fn snapshot(state: &mut State) -> Snapshot {
-    let current = heard(state);
+/// The queue as it is now, as the history keeps it, `current` the row
+/// heard: the songs shared with the last snapshot while they are the same
+/// (a step's end is the next one's start).
+fn snapshot(state: &mut State, current: Option<usize>) -> Snapshot {
     let q = &mut state.queue;
     let paths = match &q.shared {
         Some(shared) if **shared == q.paths => Arc::clone(shared),
@@ -139,17 +138,21 @@ fn snapshot(state: &mut State) -> Snapshot {
 /// `pending`, and noted in the history (a step of the queue's with the
 /// action's other changes, or of the gesture going on: a drag, a key held).
 pub(crate) fn edit(state: &mut State, edit: Edit, fx: &mut Vec<Effect>) {
-    let before = snapshot(state);
+    let heard_before = heard(state);
+    let before = snapshot(state, heard_before);
     let q = &mut state.queue;
     edit.apply(&mut q.paths);
-    q.current = edit.heard_after(q.current);
+    let rows = q.paths.len();
+    q.current = edit.heard_after(q.current, rows);
     q.pending += 1;
     if let Some(track) = state.playing.track.as_mut() {
         if let Some(row) = edit.row_after(track.index) {
             track.index = row;
         }
     }
-    let after = snapshot(state);
+    // The row the edit has heard next, whether or not anything plays yet (a
+    // queue replaced while stopped is played from its start).
+    let after = snapshot(state, edit.heard_after(heard_before, rows));
     state.history.note(before, after);
     fx.push(Effect::Engine(edit.command()));
 }
@@ -184,13 +187,30 @@ pub(crate) fn put_back(
     fx.push(Effect::Engine(Command::Arrange(list)));
 }
 
-/// A new engine: the answers of the old one's will not come. The queue to
-/// load into it (the rows here: every edit and arrangement sent), its load
-/// counted.
-pub(crate) fn for_new_engine(state: &mut State) -> Vec<PathBuf> {
+/// A new engine: the answers of the old one's will not come. The queue
+/// loaded into it (the rows here: every edit and arrangement sent), unless
+/// it is empty, that load counted as the only answer awaited
+/// ([`crate::core::key::for_new_engine`] sends it first).
+pub(crate) fn for_new_engine(state: &mut State) -> Option<Command> {
     let q = &mut state.queue;
     q.pending = usize::from(!q.paths.is_empty());
-    q.paths.clone()
+    (!q.paths.is_empty()).then(|| Command::Load(q.paths.clone()))
+}
+
+/// The row here of a song the engine started at its row `index`: while
+/// changes made here are unanswered (`pending`), the engine's rows may be
+/// from before them, so the row of its path nearest `index` (the earlier of
+/// two as near); `index` where the rows are the engine's, or do not hold
+/// the path.
+pub(crate) fn started_row(state: &State, index: usize, path: &Path) -> usize {
+    let q = &state.queue;
+    if q.pending == 0 || q.paths.get(index).is_some_and(|p| p == path) {
+        return index;
+    }
+    (q.paths.iter().enumerate())
+        .filter(|(_, p)| *p == path)
+        .min_by_key(|&(i, _)| i.abs_diff(index))
+        .map_or(index, |(i, _)| i)
 }
 
 /// The session's queue, loaded into the engine at the start: the rows here

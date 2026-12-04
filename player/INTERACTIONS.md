@@ -2081,6 +2081,9 @@ really found, as its workers tell it: never a progress they did not tell.
   sent again), and the session's queue is the rows from the start.
   - `an_edit_changes_the_rows_and_says_where_they_went` (`core::queue::edit`)
   - `a_folder_played_in_place_of_the_queue_is_undone_and_redone`
+  - `a_folder_played_from_stopped_is_undone_without_its_unheard_files`
+  - `an_undone_removal_of_the_song_heard_puts_it_back_in_its_place`
+  - `a_song_started_before_an_answer_is_found_by_its_path`
   - `consecutive_queue_steps_share_their_songs`
   - `a_queue_change_sent_to_a_lost_engine_is_not_made_twice` (`app`)
   - `an_enqueue_before_the_session_is_loaded_starts_from_it`
