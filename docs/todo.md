@@ -108,7 +108,13 @@ Work agreed on but not started, roughly in the order it was raised.
   colour). Either, both or neither. The default theme's unsung dough is
   **classic yellow** (round 7, F:\MQA\tmp\mockups\fix; palette sampled in
   F:\MQA\tmp\mockups\dough-palette.md; of the chart's identical navy
-  sparkle doughs only one goes into the palette).
+  sparkle doughs only one goes into the palette). **Colour pairs per
+  song** (owner's idea): a curated set of background/pushed dough pairs
+  that contrast and mix cleanly; each song (maybe each section) gets one,
+  matched to its cover or story colours, else stable by the song's id;
+  themes may restrict the set. The tier then shows by glow, sparkles and
+  confetti, not by the pushed colour. A scored pairs sheet is being made
+  (F:\MQA\tmp\mockups\dough-pairs.md).
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
