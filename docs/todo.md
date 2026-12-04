@@ -63,6 +63,12 @@ Work agreed on but not started, roughly in the order it was raised.
   since 2026-11-30): embroidered text only as whole words baked once
   (32 px and up), never per glyph; the lyrics stay plain, on a soft felt
   pill where they lie over a busy picture.
+- **The rest of the UI in felt and clay** (asked 2026-12-04, after the
+  undo stages): Karaoke mode's screen (still the old style throughout),
+  every theme's sprites (classic, fall, halloween, plain, spring, summer,
+  winter), and the Jodeldiplom certificate at the end. **Mockups first:**
+  the Karaoke screen and each theme, shown to the owner for approval
+  before anything is built.
 
 ## Faster inference on Apple's GPUs (jodel-gpu)
 
