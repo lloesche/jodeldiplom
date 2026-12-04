@@ -3,7 +3,7 @@
 Status: approved by the owner (2026-12-04): "let's implement it like
 this, with these theme palettes". Being built in stages.
 
-The decisions come from ten rounds of mockups, all in `F:\MQA\tmp\mockups`
+The decisions come from ten rounds of mockups, all in the mockups folder outside the repository (`mockups/` below)
 (README.md there lists each round). The mockup code is on the unmerged
 branch `felt-mockups` (`player/examples/felt_mockups.rs`), as a reference
 for looks and maths only, never to be copied in as is.

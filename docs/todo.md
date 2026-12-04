@@ -91,7 +91,7 @@ Work agreed on but not started, roughly in the order it was raised.
   The fill is to be marbled: the singing pushes the new colour along the
   word, and the finished word keeps streaks of the old colour, **more of
   them the worse the word was sung**. No marbling look is chosen yet:
-  none of the six noise variants (F:\MQA\tmp\mockups\marble) looked like
+  none of the six noise variants (mockups/marble) looked like
   the colours really mixing, they looked like streaks painted on top; a
   round of truly mixed variants follows. Later rounds: the mixing happens
   in a band at the front where the two meet (never a pale tail), clay in
@@ -106,17 +106,17 @@ Work agreed on but not started, roughly in the order it was raised.
   (fine dense silvery specks, density by tier) and **confetti** (matte
   half-buried chips, e.g. one per word of a streak in its tier's
   colour). Either, both or neither. The default theme's unsung dough is
-  **classic yellow** (round 7, F:\MQA\tmp\mockups\fix; palette sampled in
-  F:\MQA\tmp\mockups\dough-palette.md; of the chart's identical navy
+  **classic yellow** (round 7, mockups/fix; palette sampled in
+  mockups/dough-palette.md; of the chart's identical navy
   sparkle doughs only one goes into the palette). **Colour pairs per
   song** (owner's idea): a curated set of background/pushed dough pairs
   that contrast and mix cleanly; each song (maybe each section) gets one,
   matched to its cover or story colours, else stable by the song's id;
   themes may restrict the set. The tier then shows by glow, sparkles and
   confetti, not by the pushed colour. A scored pairs sheet is being made
-  (F:\MQA\tmp\mockups\dough-pairs.md). The cream pairs stay. **Each
+  (mockups/dough-pairs.md). The cream pairs stay. **Each
   theme allows only its own pairs** (a sheet per theme in progress:
-  F:\MQA\tmp\mockups\theme-pairs.md; the base falls back to Classic's
+  mockups/theme-pairs.md; the base falls back to Classic's
   pairs). **Each theme has its own felt colour** (owner: Halloween's
   purple felt is right, the others all share one navy). **A word's label
   ink follows the dough under it, per pixel**: light on dark dough, dark
