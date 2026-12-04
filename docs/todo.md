@@ -204,6 +204,21 @@ Refactors, roughly in the order they unblock each other.
   `streak.rs` and jodel-gpu's `rig()` still skip quietly on the macOS
   runner; honour it there too, or narrow its name and doc.
 
+## Queue
+
+- **The playing track's row after an answer:** `engine_changed` never
+  sets `playing.track.index` again, so a wrong copy of a duplicate
+  picked by `queue::started_row` (or an old index landing on a row
+  holding the same path) stays until the next `TrackStarted`; when the
+  answer is taken and the engine's `current` row holds the track's
+  path, set `track.index = current`.
+- **`parts_failed` retained by the engine's index, read by the row**
+  (`update.rs` retains by `start.index`, `gui/mixer/said.rs` checks
+  `t.index`): retain by the row.
+- **Undoing `shift+enter` while the new song plays leaves the queue as
+  it is** (the songs it skipped sit before the heard one, so they count
+  as played): document it in INTERACTIONS, or record the skip so an
+  undo puts them back as upcoming.
 ## Playback engine
 
 - **A queue whose every track is refused never ends:** with no route for
