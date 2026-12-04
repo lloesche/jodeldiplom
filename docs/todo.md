@@ -87,7 +87,11 @@ Work agreed on but not started, roughly in the order it was raised.
   ("Awesome!", "Diva!", "Jodeldiplom", "New best!", "Zzz...") as plain
   bold text in a clay colour with a soft shadow (lettering B); a word
   being sung fills with its tier's colour with a soft edge, blended into
-  the cream, not a hard line.
+  the cream, not a hard line. Round 3: that fill is **marbled, variant 1
+  "broad folds"** (F:\MQA\tmp\mockups\marble, parameters in its README):
+  the singing pushes the new colour along the word behind a marbled
+  front, and the finished word keeps thin swirled streaks of the old
+  colour (seeded per word). The felt **keeps its stitches**.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
