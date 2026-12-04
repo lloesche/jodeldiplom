@@ -34,6 +34,7 @@ use jodel_synth::Patch;
 use super::{sequencer, shader_tab, synth_tab, Effect, Screen, Side, State};
 use crate::jingle::Jingle;
 use crate::store::library::{Answered, ItemJob, LibraryJob};
+use crate::store::looks::{LookAnswered, LookJob};
 
 /// The steps a timeline keeps at most: older ones are forgotten.
 pub const BOUND: usize = 200;
@@ -396,34 +397,23 @@ impl History {
         }
     }
 
-    /// The library's writer answered (`answered`, the library read again
-    /// with it): an item it renamed renamed in the history (an
-    /// instrument's in the jingles too, as the library rewrote them), one
-    /// it deleted forgotten.
-    pub(crate) fn follow(&mut self, answered: Option<&Answered>) {
-        let Some(Answered { job, done: Ok(()) }) = answered else {
+    /// A store's writer answered (`answered`: the library's, the looks';
+    /// what it holds read again with it): an item it renamed renamed in the
+    /// history (an instrument's in the jingles too, as the library rewrote
+    /// them), one it deleted forgotten.
+    pub(crate) fn follow(&mut self, answered: Option<&impl Written>) {
+        let Some((from, to)) = answered.and_then(Written::written) else {
             return;
         };
-        let (from, to) = match job {
-            LibraryJob::Instrument(ItemJob::Rename { from, to }) => {
-                self.instrument_renamed(from, to);
-                (Item::Instrument(from.clone()), Some(to))
+        match (&from, to) {
+            (Item::Instrument(name), Some(to)) => {
+                self.instrument_renamed(name, to);
+                self.renamed(&from, to);
             }
-            LibraryJob::Jingle(ItemJob::Rename { from, to }) => {
-                (Item::Jingle(from.clone()), Some(to))
-            }
-            LibraryJob::Instrument(ItemJob::Delete { name }) => {
-                (Item::Instrument(name.clone()), None)
-            }
-            LibraryJob::Jingle(ItemJob::Delete { name }) => (Item::Jingle(name.clone()), None),
-            _ => return,
-        };
-        match to {
-            Some(to) => self.renamed(&from, to),
-            None => self.forgot(&from),
+            (_, Some(to)) => self.renamed(&from, to),
+            (_, None) => self.forgot(&from),
         }
     }
-
     /// The item `from` named `to` now.
     fn renamed(&mut self, from: &Item, to: &str) {
         if let Some(line) = self.timelines.get_mut(&from.scope()) {
@@ -439,9 +429,8 @@ impl History {
     }
 
     /// The item `item` gone: its changes forgotten, a step left empty with
-    /// them (another item made under its name is not it): the library's,
-    /// or a look of the user's own deleted.
-    pub(crate) fn forgot(&mut self, item: &Item) {
+    /// them (another item made under its name is not it).
+    fn forgot(&mut self, item: &Item) {
         if let Some(line) = self.timelines.get_mut(&item.scope()) {
             line.retain(|c| c.after.item() != *item);
         }
@@ -477,6 +466,47 @@ impl History {
     /// How many steps of `scope` may be undone, and how many redone.
     pub fn depth(&self, scope: Scope) -> (usize, usize) {
         (self.timelines.get(&scope)).map_or((0, 0), |l| (l.done, l.steps.len() - l.done))
+    }
+}
+
+/// A store's writer's answer, as the history follows it: the item a job
+/// that went well renamed (to its new name) or deleted (none).
+pub(crate) trait Written {
+    /// The item renamed or deleted, and its new name (none: deleted); none
+    /// for any other job, or one that failed.
+    fn written(&self) -> Option<(Item, Option<&str>)>;
+}
+
+impl Written for Answered {
+    fn written(&self) -> Option<(Item, Option<&str>)> {
+        let Answered { job, done: Ok(()) } = self else {
+            return None;
+        };
+        Some(match job {
+            LibraryJob::Instrument(ItemJob::Rename { from, to }) => {
+                (Item::Instrument(from.clone()), Some(to))
+            }
+            LibraryJob::Jingle(ItemJob::Rename { from, to }) => {
+                (Item::Jingle(from.clone()), Some(to))
+            }
+            LibraryJob::Instrument(ItemJob::Delete { name }) => {
+                (Item::Instrument(name.clone()), None)
+            }
+            LibraryJob::Jingle(ItemJob::Delete { name }) => (Item::Jingle(name.clone()), None),
+            _ => return None,
+        })
+    }
+}
+
+impl Written for LookAnswered {
+    fn written(&self) -> Option<(Item, Option<&str>)> {
+        match self {
+            LookAnswered {
+                job: LookJob::Delete(id),
+                done: Ok(()),
+            } => Some((Item::Look(id.clone()), None)),
+            _ => None,
+        }
     }
 }
 

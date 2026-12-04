@@ -946,6 +946,18 @@ impl State {
         }
     }
 
+    /// The looks kept as read (at the start, and after each of their
+    /// writer's jobs): the book read over them (the edits not kept carried
+    /// over: a keep that did not land is an edit again), the history
+    /// following a look deleted, a failure said.
+    pub fn take_looks(&mut self, read: crate::store::looks::LooksRead) {
+        self.looks = self.looks.reloaded(read.kept);
+        self.history.follow(read.answered.as_ref());
+        if let Some(Err(why)) = read.answered.map(|a| a.done) {
+            self.error(why);
+        }
+    }
+
     /// Whether the keys act on `side`: it shows, and no palette is over it.
     pub fn keys_on(&self, side: Side) -> bool {
         self.showing(side) && self.palette.is_none()

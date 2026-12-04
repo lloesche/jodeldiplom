@@ -486,7 +486,10 @@ impl App {
             app.state.library_read_only = !migrated;
             // The Shader tab's looks kept, over the presets.
             let kept = crate::store::looks::load_all(&data.looks());
-            app.state.looks = app.state.looks.reloaded(kept);
+            (app.state).take_looks(crate::store::looks::LooksRead {
+                kept,
+                answered: None,
+            });
         }
         crate::trace::took("app: the session read", began, true);
         begins(Starting::Device);

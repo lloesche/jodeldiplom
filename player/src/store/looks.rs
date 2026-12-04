@@ -1,11 +1,11 @@
 //! The looks kept on the Shader tab ([`crate::core::shader_tab`]): the
-//! user's own presets, in `looks` in the data folder
-//! ([`crate::store::dirs::Data::looks`]), a file each named after its id
-//! (`my-noir.json`), as JSON ([`jodel_looks::Look::to_json`]), loaded at the
-//! start ([`load_all`]). Written whole or not at all ([`durable`]) and
-//! deleted for good ([`forget`]), where the data folder is now (it may be
-//! moving: [`crate::store::mover`]), on a thread of their own, one at a
-//! time and in order ([`LookStore`]).
+//! user's own presets and the presets' edits kept over them, in `looks` in
+//! the data folder ([`crate::store::dirs::Data::looks`]), a file each named
+//! after its id (`my-noir.json`, `noir.json`), as JSON ([`jodel_looks::Look::to_json`]), loaded at the
+//! start ([`load_all`]) and again after each change. Written whole or not at
+//! all ([`durable`]) and deleted for good ([`forget`]), where the data
+//! folder is now (it may be moving: [`crate::store::mover`]), on a thread of
+//! their own, one at a time and in order ([`LookStore`]).
 
 use std::fmt::Write as _;
 use std::io;
@@ -98,46 +98,96 @@ pub fn forget(dir: &Path, id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// What the store's thread does next: a look kept, or forgotten.
-enum Job {
+/// A change to the looks kept: one kept as it is (over a preset of its id,
+/// or the user's own), a preset set back as built (the file over it
+/// deleted), or one of the user's own deleted.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LookJob {
     /// [`save`].
     Keep(Look),
-    /// [`forget`].
-    Forget(String),
+    /// The file over the preset of this id deleted ([`forget`]).
+    Revert(String),
+    /// The user's own look of this id deleted ([`forget`]).
+    Delete(String),
+}
+
+impl LookJob {
+    /// Does it in `dir`; what failed, said.
+    pub fn run(self, dir: &Path) -> Result<(), String> {
+        match self {
+            LookJob::Keep(look) => {
+                save(dir, &look).map_err(|e| format!("The look {} was not kept: {e}", look.id))
+            }
+            LookJob::Revert(id) => {
+                forget(dir, &id).map_err(|e| format!("The look {id} was not set back: {e}"))
+            }
+            LookJob::Delete(id) => {
+                forget(dir, &id).map_err(|e| format!("The look {id} was not deleted: {e}"))
+            }
+        }
+    }
+}
+
+/// A job of the looks' writer answered: the job, and how it went (what
+/// failed, said).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LookAnswered {
+    /// The job.
+    pub job: LookJob,
+    /// How it went.
+    pub done: Result<(), String>,
+}
+
+/// The looks kept as on disk after a job, read on the store's thread for
+/// the app to take ([`crate::core::Action::LooksChanged`]), with the job
+/// it answers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LooksRead {
+    /// The looks kept ([`load_all`]).
+    pub kept: Vec<Look>,
+    /// The job it answers, and how it went.
+    pub answered: Option<LookAnswered>,
+}
+
+impl LooksRead {
+    /// `job` done in `dir` and answered, the looks read again there: what
+    /// the store's thread sends.
+    pub fn after(job: LookJob, dir: &Path) -> LooksRead {
+        let done = job.clone().run(dir);
+        LooksRead {
+            kept: load_all(dir),
+            answered: Some(LookAnswered { job, done }),
+        }
+    }
 }
 
 /// Keeps and forgets looks in a folder, on a thread of its own: in the
-/// order asked, one at a time ([`Writer`]). A failure is said with
-/// [`crate::core::Action::Failed`].
+/// order asked, one at a time ([`Writer`]). Each job done (or failed), the
+/// folder is read again there and sent to the app
+/// ([`crate::core::Action::LooksChanged`], which carries the edits not kept
+/// yet over it), with the job and how it went (a failure said there, once),
+/// as the library's writer does ([`crate::store::library::LibraryStore`]).
 pub struct LookStore {
-    writer: Writer<Job>,
+    writer: Writer<LookJob>,
 }
 
 impl LookStore {
-    /// A store in `dir`, saying failures to `outbox`.
+    /// A store in `dir`, saying what it did to `outbox`.
     pub fn new(dir: PathBuf, outbox: Outbox) -> LookStore {
-        let writer = Writer::new(outbox, move |job: Job| match job {
-            Job::Keep(look) => {
-                save(&dir, &look).map_err(|e| format!("The look {} was not kept: {e}", look.id))
-            }
-            Job::Forget(id) => {
-                forget(&dir, &id).map_err(|e| format!("The look {id} was not deleted: {e}"))
-            }
+        let told = outbox.clone();
+        let writer = Writer::new(outbox, move |job: LookJob| {
+            let read = LooksRead::after(job, &dir);
+            told.send(crate::core::Action::LooksChanged(Box::new(read)));
+            Ok(())
         });
         LookStore { writer }
     }
 
-    /// Keeps `look`.
-    pub fn keep(&self, look: Look) {
-        self.writer.send(Job::Keep(look));
-    }
-
-    /// Forgets the look `id`.
-    pub fn forget(&self, id: String) {
-        self.writer.send(Job::Forget(id));
+    /// Asks for `job`, done after those asked before it.
+    pub fn send(&self, job: LookJob) {
+        self.writer.send(job);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

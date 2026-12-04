@@ -132,8 +132,8 @@ fn as_built_takes_the_edits_the_file_or_both() {
 
 /// The looks: every preset and every pass beneath, the kept ones read over
 /// them (one of a preset's id over it, one of its own id its own); an edit
-/// of a preset kept as it is, set back as built; a new one of the user's
-/// own kept, then forgotten; a reload keeps the edits not kept yet.
+/// kept as it is, a preset set back as built; read again, a keep that did
+/// not land is an edit again, and a look gone from disk is gone.
 #[test]
 fn looks_load_edit_keep_and_revert() {
     let book = LookBook::default();
@@ -163,24 +163,19 @@ fn looks_load_edit_keep_and_revert() {
     // The preset under the kept one: set back as built, the file with it.
     assert_eq!(book.revert(h, "noir"), Some(true));
     assert_eq!(book.get("noir"), Some(&noir));
-    // A new one of the user's own; one there already is left.
-    let new = Look {
-        id: "my-noir-2".into(),
-        ..noir.clone()
-    };
-    assert!(book.keep_new(new.clone()));
-    assert!(!book.keep_new(Look {
-        layers: Vec::new(),
-        ..new.clone()
-    }));
-    assert_eq!(book.get("my-noir-2"), Some(&new));
-    book.edit(h, "my-noir-2", |l| l.layers.clear());
-    let again = book.reloaded(vec![edited.clone(), new.clone()]);
-    assert_eq!(again.status("my-noir-2"), Status::KeptEdited);
-    assert!(again.get("my-noir-2").unwrap().layers.is_empty());
-    // Forgotten: the user's own goes, a preset stays.
-    assert!(book.forget("my-noir-2"));
-    assert!(!book.forget("noir") && !book.forget("my-none"));
-    assert_eq!(book.get("my-noir-2"), None);
-    assert_eq!(book.get("noir"), Some(&noir));
+    // A keep that is not on disk when the book is read again is an edit
+    // again; one that is, is kept.
+    book.edit(h, "noir", |l| l.layers.clear());
+    let cleared = book.keep("noir").unwrap();
+    let unwritten = book.reloaded(vec![edited.clone()]);
+    assert_eq!(unwritten.status("noir"), Status::Edited);
+    assert_eq!(unwritten.get("noir"), Some(&cleared));
+    let written = book.reloaded(vec![edited.clone(), cleared.clone()]);
+    assert_eq!(written.status("noir"), Status::Kept);
+    // One of the user's own gone from disk is gone from the book; a
+    // preset stays (its keep not on disk an edit).
+    let gone = written.reloaded(Vec::new());
+    assert_eq!(gone.get("my-noir"), None);
+    assert_eq!(gone.beneath("noir"), Some(&noir));
+    assert_eq!(gone.status("noir"), Status::Edited, "its keep not on disk");
 }

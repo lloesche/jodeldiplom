@@ -713,7 +713,7 @@ fn a_rows_hover_shows_and_keeps_its_panels_edge() {
     shader.side = Side::Shader;
     let listed = jodeldiplom::core::shader_tab::listed(&shader);
     let other = (0..listed.len())
-        .find(|&k| k != shader.shader.preset)
+        .find(|&k| Some(k) != jodeldiplom::core::shader_tab::cursor(&shader))
         .expect("two looks");
     let look = listed[other].1.title().to_owned();
     let mut synth = common::playing_state(160, 42);

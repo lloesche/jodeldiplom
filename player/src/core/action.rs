@@ -533,6 +533,10 @@ pub enum Action {
     /// read again there, taken in place of the state's, what is not on
     /// disk yet carried over.
     LibraryChanged(Box<crate::store::library::Reloaded>),
+    /// The looks kept, after a job of their writer (`crate::store::looks::LookStore`)
+    /// done, or failed: as read again there, the state's book read over
+    /// them, what is not on disk yet carried over.
+    LooksChanged(Box<crate::store::looks::LooksRead>),
     /// Something to tell from outside the core (a recording done).
     Info(String),
     /// The playback engine of this start (the app's count of engine
@@ -657,12 +661,9 @@ pub enum Effect {
     /// kept as edited, set back as built, kept under a new name, renamed,
     /// deleted; a theme's instrument swapped or event mapped.
     Library(Box<crate::store::library::LibraryJob>),
-    /// Keep a look as a preset of the user's own, in the data folder (the
-    /// Shader tab's).
-    KeepLook(jodel_looks::Look),
-    /// Forget the look of this id kept as a preset of the user's own, its
-    /// file gone from the data folder (the Shader tab's).
-    ForgetLook(String),
+    /// A look kept in the data folder, or one forgotten (the Shader tab's;
+    /// answered with [`Action::LooksChanged`]).
+    Look(crate::store::looks::LookJob),
     /// List the output devices (answered with [`Action::Devices`]).
     ListDevices,
     /// Play on this device from now on (`None`: the system default),

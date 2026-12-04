@@ -314,11 +314,13 @@ pub enum Op {
     ShaderMove(i8),
     /// Shader: the selected pass taken out.
     ShaderRemove,
-    /// Shader: the stack kept as a preset of the user's own.
+    /// Shader: the look's edits kept under its id.
     ShaderKeep,
-    /// Shader: the stack back to its built-in preset as built (a kept
-    /// one deleted).
-    ShaderAsBuilt,
+    /// Shader: the look's edits not kept dropped.
+    ShaderDiscard,
+    /// Shader: a preset set back as built, or one of the user's own looks
+    /// deleted (asked first).
+    ShaderDelete,
 }
 
 impl Op {
@@ -489,8 +491,9 @@ impl Op {
             Op::ShaderLayer(_) => "Shader: the stack's next pass",
             Op::ShaderMove(_) => "Shader: move the pass",
             Op::ShaderRemove => "Shader: take the pass out",
-            Op::ShaderKeep => "Shader: keep the stack as a preset",
-            Op::ShaderAsBuilt => "Shader: the preset as built (a kept one deleted)",
+            Op::ShaderKeep => "Shader: keep the look's edits",
+            Op::ShaderDiscard => "Shader: discard the look's edits",
+            Op::ShaderDelete => "Shader: the preset as built, or your own look deleted",
         }
     }
 
@@ -636,7 +639,9 @@ impl Op {
             Op::ThemesHear => (Themes, Key),
             Op::ThemesReset => (Themes, Command),
             Op::ShaderLayer(_) | Op::ShaderMove(_) => (Shader, Move),
-            Op::ShaderRemove | Op::ShaderKeep | Op::ShaderAsBuilt => (Shader, Command),
+            Op::ShaderRemove | Op::ShaderKeep | Op::ShaderDiscard | Op::ShaderDelete => {
+                (Shader, Command)
+            }
         }
     }
 

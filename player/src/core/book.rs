@@ -14,6 +14,7 @@
 //! history as it is made ([`crate::core::history`]): undone, the item's
 //! value is put back as its edit ([`Book::put`]).
 
+use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
@@ -92,6 +93,24 @@ struct Page<V> {
 }
 
 impl<V> Page<V> {
+    /// A built-in item, as built.
+    fn built(value: V) -> Page<V> {
+        Page {
+            beneath: Some(value),
+            kept: None,
+            edited: None,
+        }
+    }
+
+    /// The user's own item, as its file holds it.
+    fn own(value: V) -> Page<V> {
+        Page {
+            beneath: None,
+            kept: Some(value),
+            edited: None,
+        }
+    }
+
     /// It as kept or built.
     fn stored(&self) -> Option<&V> {
         self.kept.as_ref().or(self.beneath.as_ref())
@@ -166,24 +185,14 @@ impl<V: Clone + PartialEq> Book<V> {
     /// (none: not in the book): beneath the user's file (as built), and the
     /// user's file.
     pub fn load<T: Item>(items: &Collection<T>, value: impl Fn(T) -> Option<V>) -> Book<V> {
-        let pages = (items.list().into_iter())
-            .filter_map(|entry| {
-                let (built, mine) = items.split(&entry.name);
-                let page = Page {
-                    beneath: built.and_then(&value),
-                    kept: mine.and_then(&value),
-                    edited: None,
-                };
-                page.stored().is_some().then_some((entry.name, page))
-            })
-            .collect();
-        Book {
-            pages: Arc::new(pages),
-            revision: next_revision(),
-            stored_revision: next_revision(),
+        let (mut built, mut kept) = (Vec::new(), Vec::new());
+        for entry in items.list() {
+            let (b, mine) = items.split(&entry.name);
+            built.extend(b.and_then(&value).map(|v| (entry.name.clone(), v)));
+            kept.extend(mine.and_then(&value).map(|v| (entry.name, v)));
         }
+        Book::of(built, kept)
     }
-
     /// The items `built` (each name's value as built) with `kept` (what the
     /// user's files hold) over them, or their own where nothing is built
     /// under their names: a library that is not a [`Collection`].
@@ -192,22 +201,15 @@ impl<V: Clone + PartialEq> Book<V> {
         kept: impl IntoIterator<Item = (String, V)>,
     ) -> Book<V> {
         let mut pages: BTreeMap<String, Page<V>> = (built.into_iter())
-            .map(|(name, v)| {
-                let page = Page {
-                    beneath: Some(v),
-                    kept: None,
-                    edited: None,
-                };
-                (name, page)
-            })
+            .map(|(name, v)| (name, Page::built(v)))
             .collect();
         for (name, v) in kept {
-            let page = pages.entry(name).or_insert(Page {
-                beneath: None,
-                kept: None,
-                edited: None,
-            });
-            page.kept = Some(v);
+            match pages.entry(name) {
+                Entry::Occupied(mut page) => page.get_mut().kept = Some(v),
+                Entry::Vacant(page) => {
+                    page.insert(Page::own(v));
+                }
+            }
         }
         Book {
             pages: Arc::new(pages),
@@ -518,37 +520,6 @@ impl LookBook {
         });
         let kept = kept.into_iter().map(|l| (l.id.clone(), l));
         self.carried_onto(Book::of(built, kept))
-    }
-
-    /// `look` kept as a new look of the user's own, under its id (none
-    /// there yet: a look there already is left as it is); whether it was.
-    /// Not an edit: nothing is recorded (it is written as it is kept).
-    pub(crate) fn keep_new(&mut self, look: Look) -> bool {
-        if self.pages.contains_key(&look.id) {
-            return false;
-        }
-        let page = Page {
-            beneath: None,
-            kept: Some(look.clone()),
-            edited: None,
-        };
-        Arc::make_mut(&mut self.pages).insert(look.id, page);
-        self.revision = next_revision();
-        self.stored_revision = next_revision();
-        true
-    }
-
-    /// The user's own look `id` gone, its edit with it (its file deleted:
-    /// the history forgets it); a built-in one stays (set back as built
-    /// with [`Book::revert`]). Whether it went.
-    pub(crate) fn forget(&mut self, id: &str) -> bool {
-        if self.pages.get(id).is_none_or(|p| p.beneath.is_some()) {
-            return false;
-        }
-        Arc::make_mut(&mut self.pages).remove(id);
-        self.revision = next_revision();
-        self.stored_revision = next_revision();
-        true
     }
 }
 

@@ -206,33 +206,40 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
 
 - `LookBook = Book<Look>` in `core/book.rs`, by look id: every preset
   and every pass-as-a-look beneath, the looks kept in `looks/` over them
-  (one of a preset's id) or their own. It is made with `Book::of` (built
-  and kept values), not from a `Collection`: the kept files are read as
-  they are (`store::looks::load_all`), so the data folder needs no
-  migration. `LookBook::keep_new` adds a new look of the user's own,
-  `LookBook::forget` drops one deleted.
+  (one of a preset's id: the user's edit of it) or their own. Every book
+  is made by `Book::of` (built and kept values; `Book::load` gives it a
+  `Collection`'s), so pages are assembled in one place. The kept files
+  are read as they are (`store::looks::load_all`): no migration; the
+  `my-…` copies kept before stay the user's own looks.
+- What is stored changes one way, as for the libraries: the tab asks
+  the looks' writer (`Effect::Look(LookJob)`: Keep, Revert, Delete), the
+  writer answers with the folder read again (`Action::LooksChanged`),
+  and `State::take_looks` reads the book over it (`LookBook::reloaded`,
+  `carried_onto`: a keep that did not land is an edit again) and has the
+  history follow it (`History::follow`, over a `Written` answer: the
+  library's and the looks'; a look deleted is forgotten once its file
+  is gone).
 - `ShaderTab` holds the selected id (`selected`), not a copy of the look;
-  `State::looks` is the book. Every edit is `Book::edit`; As built on a
-  preset is `Book::revert`; Keep of a kept look is `Book::keep`, of a
-  preset a new look of the user's own with the preset's edits discarded
-  (a step, as Save as). Deleting a kept look is not a step: the history
-  forgets it, as it forgets a deleted instrument.
-- An edit now stays with its look while another is picked (it is the
-  book's draft), marked `•` in the list; `enter` on a preset no longer
-  drops its edits (`del` does). The looks of the user's own are listed
-  by id, not newest first.
+  the list's cursor is that look's row (`cursor`), and a search that
+  would hide it is cleared. Every edit is `Book::edit`. As the Synth tab:
+  Keep is `Book::keep` under the look's id (a preset's as the user's edit
+  over it), Discard edits is `Book::discard` (a step), As built on a
+  preset is `Book::revert` (a step) and the file over it deleted, Delete
+  of the user's own look deletes its file. As built and Delete are asked
+  first (the shared prompt's view, `Context::ShaderConfirm`).
+- An edit stays with its look while another is picked (it is the book's
+  draft), marked `•` in the list. `enter` is no longer the tab's. The
+  user's own looks are listed by id.
 - History: `Scope::Shader`, `Item::Look`, `Snapshot::Look`, `Recorded`
   for `Look`, and `shader_tab::reveal` (the look selected, the list's
   cursor on it, the first pass that changed). Knob drags were already one
   gesture (`Gesture::Hold` from `PointerState::grab`); the pass buttons
   (↑ ↓ ✕, add) and the driver steps are clicks, one press each. There is
   no drag-and-drop of passes.
-- The header: the Shader tab keeps its own Keep and As built. The shared
-  `Desk` header is built on `Library`/`Collection` (files named by
-  item name, embedded built-in files, rename and save-as jobs on the
-  library's writer); fitting the looks into it would change their file
-  naming and need a migration, so it is left for later.
-
+- The header: the Shader tab has its own buttons, not the shared `Desk`
+  header, which is built on `Library`/`Collection` (files named by item
+  name, embedded built-in files, rename and save-as jobs); moving the
+  looks onto it is in `docs/todo.md`.
 ## Verification
 
 - **Unit:** `History` (record, merge by gesture and by time, undo, redo,

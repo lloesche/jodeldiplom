@@ -104,16 +104,23 @@ impl App {
                 }
             },
 
-            Effect::KeepLook(look) => {
-                if let Some(store) = &self.looks {
-                    store.keep(look);
+            Effect::Look(job) => match &self.looks {
+                Some(store) => store.send(job),
+                None => {
+                    // With no data folder none is kept on disk: the job
+                    // answered with its failure (a keep an edit again).
+                    let kept = Vec::new();
+                    let why = "Not kept: there is no data folder".to_owned();
+                    let read = crate::store::looks::LooksRead {
+                        kept,
+                        answered: Some(crate::store::looks::LookAnswered {
+                            job,
+                            done: Err(why),
+                        }),
+                    };
+                    self.dispatch(Action::LooksChanged(Box::new(read)));
                 }
-            }
-            Effect::ForgetLook(id) => {
-                if let Some(store) = &self.looks {
-                    store.forget(id);
-                }
-            }
+            },
             Effect::Search { id, root, query } => {
                 self.cancel_search();
                 let cancel = Arc::new(AtomicBool::new(false));

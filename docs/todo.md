@@ -69,6 +69,16 @@ Work agreed on but not started, roughly in the order it was raised.
   winter), and the Jodeldiplom certificate at the end. **Mockups first:**
   the Karaoke screen and each theme, shown to the owner for approval
   before anything is built.
+- **The Shader tab on the shared header** (2026-12-04, undo stage 2):
+  the tab has its own Keep, Discard edits, As built and Delete buttons and
+  its own confirmation, behaving as the Synth and Sequencer tabs' do, but
+  not the shared `Desk` header (`core/header.rs`). That header is built on
+  the file library (`Library`/`Collection`: files named by the item's
+  name and checked as names, built-in items embedded as files, the
+  library's writer and its Save as and Rename jobs); the looks are keyed
+  by id, their files escaped (`store::looks`), their presets compiled in
+  `jodel-looks`. Moving them onto it means a look `Item`, a naming that
+  reads the files kept so far, and New, Save as and Rename for looks.
 
 ## Faster inference on Apple's GPUs (jodel-gpu)
 

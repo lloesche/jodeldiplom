@@ -1864,10 +1864,12 @@ really found, as its workers tell it: never a progress they did not tell.
   every pass as a look of its own under its pass family), `pgup` `pgdn` the families,
   `/` searches them as it is typed (`enter` keeps the search, `esc`
   clears it), `[` `]` the stack's passes, `,` `.` move the selected one,
-  `backspace` takes it out, `K` keeps it,
-  `del` puts it back as built (L6). An edit is the look's own: it stays
-  while another look is picked (the list marks it `•`) until it is kept
-  or put back as built, and `ctrl+z` undoes it (Z1).
+  `backspace` takes it out, `K` keeps the look's edits, `U` discards
+  them, `del` sets a preset back as built or deletes one of the user's
+  own, asked first (L6). An edit is the look's own: it stays while
+  another look is picked (the list marks it `•`) until it is kept or
+  dropped, and `ctrl+z` undoes it (Z1). The list's cursor is always on
+  the look selected; a search that would hide it is cleared.
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
   - `the_shader_tab_shows_the_story_else_the_cover_else_a_picture` (`backdrop`)
   - `the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab` (`backdrop`)
@@ -1948,26 +1950,25 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_pulse_peaks_on_its_moment` (looks)
   - `the_same_time_reads_the_same` (looks)
   - `the_curves_find_what_the_song_has` (looks)
-- **L6.** `K` keeps the stack in the
-  data folder as a preset of the user's own (a preset's gets an id of
-  its own), whole or not at all, where the folder is while it moves, a
-  file an id (no two ids share one, whatever their case); the ones kept
-  are listed first, by id, and stay as they were written (no change of
-  format). A preset kept as the user's own is selected, and its edits go
-  with the copy (a step of the history: undone, they are back on the
-  preset). `del` (As built, beside Keep, on only
-  where it changes something) puts the stack back as built: a built-in
-  preset edited loses its edits; one of the user's own is deleted, from
-  the list and from the data folder (every file holding it, durably,
-  through the same store), and the stack is the built-in preset it was
-  kept from (its id without `my-` and a `-N` after), else the first
-  preset. The status line says which.
+- **L6.** The looks are kept as the Synth tab keeps instruments, a file
+  an id in the data folder, whole or not at all, where the folder is while
+  it moves (no two ids share one, whatever their case). `K` (Keep) writes
+  the look's edits under its id: a preset's as the user's edit over it,
+  listed once in its family as kept; one of the user's own (listed first,
+  by id; the `my-…` copies kept before stay so) in its file. `U` (Discard
+  edits) drops what is not kept, a step. `del` asks first (enter does it,
+  esc leaves it): on a preset that is not as built, As built deletes the
+  file over it and drops its edits, a step (undone, the edits come back,
+  the file stays gone); on one of the user's own, Delete deletes its file
+  (every file holding it, durably), the next look listed selected. The
+  writer answers each job with the looks read again: a keep that did not
+  land is said and is an edit again; a look deleted leaves the book and
+  the history (Z1). Each button is lit only where it does something.
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
-  - `as_built_drops_a_preset_s_edits_and_is_off_when_there_are_none`
-  - `as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one`
-  - `keep_takes_the_edits_and_a_deletion_is_forgotten`
-  - `looks_load_edit_keep_and_revert` (`core::book`)
-  - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
+  - `as_built_sets_a_preset_back_and_discard_drops_its_edits`
+  - `a_look_of_your_own_is_kept_and_deleted`
+  - `a_preset_kept_over_is_listed_once`
+  - `looks_load_edit_keep_and_revert` (`core::book`)  - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
   - `a_look_forgotten_is_gone_and_the_others_stay` (`store::looks`)
   - `distinct_looks_are_kept_in_distinct_files` (`store::looks`)
 
@@ -1981,7 +1982,7 @@ really found, as its workers tell it: never a progress they did not tell.
   instruments' patches), the Sequencer tab (the jingles) and the Shader
   tab (the looks) keep one. It follows the library: an item renamed is
   renamed in it (an instrument in the jingles it holds too), one deleted
-  is forgotten (a look of the user's own deleted by As built too), so
+  is forgotten (a look of the user's own deleted too, once its file is), so
   another made under its name is never touched.
   - `steps_undo_and_redo_in_order_and_an_edit_drops_the_redo` (`core::history`)
   - `a_timeline_keeps_its_last_steps` (`core::history`)

@@ -5,8 +5,8 @@
 //! picture, never the dark ground ([`crate::gui::backdrop::Shows::of`]);
 //! the tab's look in force while it shows ([`State::look`]), moved by the
 //! song exactly as in the game (nothing queued: a made-up one at 120 a
-//! minute, [`made_up_beat`]). The presets are listed by family (the ones
-//! kept here first), searched by `/`; one picked is the stack edited: its
+//! minute, [`made_up_beat`]). The presets are listed by family (the user's
+//! own first), searched by `/`; one picked is the stack edited: its
 //! passes added, taken out and moved, each pass's knobs on sliders (their
 //! ranges and meanings from the pass), each knob's driver chosen and how
 //! far it moves it. What the guards measure
@@ -14,23 +14,28 @@
 //! second, the lyrics' contrast, the frame's exposure and the strength the
 //! look draws at; the stack's cost against the budget beside them.
 //!
-//! The looks are a book ([`crate::core::book::LookBook`], [`State::looks`]):
-//! the tab holds the id of the one selected, every edit is that look's
-//! edit in the book (a preset keeps its edits while another is picked, and
-//! is marked edited), each a step of the tab's history
-//! ([`crate::core::history`]: `ctrl+z` undoes it, the look and its pass
-//! selected again). The stack can be kept in the data folder as a preset
-//! of the user's own ([`crate::store::looks`]); put back as built, a kept
-//! one deleted ([`revertible`]).
+//! The looks are a book ([`crate::core::book::LookBook`], [`State::looks`]),
+//! kept as the Synth and Sequencer tabs keep theirs: the tab holds the id
+//! of the one selected (the list's cursor is on it), every edit is that
+//! look's edit in the book (it stays while another is picked, marked
+//! edited), each a step of the tab's history ([`crate::core::history`]:
+//! `ctrl+z` undoes it, the look and its pass selected again). Keep writes
+//! the look under its id (a preset's as the user's edit over it), Discard
+//! edits drops what is not kept, As built (asked first) sets a preset
+//! back, its file over it deleted, and Delete (asked first) deletes one of
+//! the user's own. The writer ([`crate::store::looks::LookStore`]) answers
+//! each job with the looks read again ([`State::take_looks`]).
 
 use jodel_looks::presets;
 use jodel_looks::{Driver, Layer, Look, Pass};
 
 use super::book::Status;
+use super::header::{Ask, Prompt};
 use super::keymap::Op;
 use super::{Effect, Side, State};
+use crate::store::looks::LookJob;
 
-/// The family the presets kept on the tab are listed in.
+/// The family the user's own looks are listed in.
 pub const YOURS: &str = "yours";
 
 /// What the guards measured on what the tab drew lately: the most
@@ -57,10 +62,9 @@ pub struct Readout {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShaderTab {
     /// The look selected, edited, by its id in the book ([`State::looks`];
-    /// none, or one not there: the first preset).
+    /// none, or one not there: the first preset). The list's cursor is on
+    /// it ([`cursor`]).
     pub selected: Option<String>,
-    /// The preset selected in the list ([`listed`]).
-    pub preset: usize,
     /// The search (none: none).
     pub search: Option<Search>,
     /// The pass of the stack selected.
@@ -69,6 +73,8 @@ pub struct ShaderTab {
     pub dragging: Option<KnobRef>,
     /// What the guards measured.
     pub readout: Readout,
+    /// As built or Delete asked to be confirmed.
+    pub prompt: Option<Prompt>,
 }
 
 /// The search over the presets: being typed, or held (typed, then
@@ -112,7 +118,7 @@ pub enum Part {
 /// The pointer and the window on the tab.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShaderAction {
-    /// The preset at its place in [`listed`] picked: the stack is it.
+    /// The look at its place in [`listed`] picked: the stack is it.
     Pick(usize),
     /// A pass of the stack selected.
     Layer(usize),
@@ -141,10 +147,17 @@ pub enum ShaderAction {
     },
     /// The search's text.
     Search(String),
-    /// The stack kept as a preset of the user's own.
+    /// The look's edits kept, under its id.
     Keep,
-    /// The stack back to its built-in preset as built, a kept one deleted.
-    AsBuilt,
+    /// The look's edits not kept dropped.
+    Discard,
+    /// A preset set back as built, or one of the user's own deleted: asked
+    /// to be confirmed first ([`removal`]).
+    Removal,
+    /// The prompt's answer: done as asked.
+    Confirm,
+    /// The prompt closed, nothing done.
+    Cancel,
     /// What the guards measured on the frames drawn.
     Readout(Readout),
 }
@@ -161,19 +174,19 @@ pub fn made_up_beat(state: &State) -> bool {
     shows(state) && super::karaoke::song_index(state).is_none()
 }
 
-/// The looks kept as the user's own (each as the book has it), in their
-/// ids' order.
+/// The user's own looks (each as the book has it; nothing built in under
+/// their ids), in their ids' order.
 pub fn kept(state: &State) -> Vec<&Look> {
     (state.looks.names())
-        .filter(|id| state.looks.kept(id).is_some())
+        .filter(|id| state.looks.kept(id).is_some() && state.looks.beneath(id).is_none())
         .filter_map(|id| state.looks.get(id))
         .collect()
 }
 
 /// The looks the list shows: the user's own, then every preset family's,
 /// then every pass as a look of its own under its pass family's group,
-/// each with its group's name and as the book has it, as the search finds
-/// them (none: all).
+/// each with its group's name and as the book has it (a preset's edits
+/// kept over it in its own row), as the search finds them (none: all).
 pub fn listed(state: &State) -> Vec<(&str, &Look)> {
     let words: Vec<String> = (state.shader.search.as_ref())
         .map(|s| s.text().to_lowercase())
@@ -204,6 +217,13 @@ pub fn selected(state: &State) -> &str {
     }
 }
 
+/// Where the list's cursor is: the look selected's row (none: the search
+/// hides it).
+pub fn cursor(state: &State) -> Option<usize> {
+    let id = selected(state);
+    listed(state).iter().position(|(_, l)| l.id == id)
+}
+
 /// The stack edited: the look selected as the book has it.
 pub fn look(state: &State) -> &Look {
     let id = selected(state);
@@ -232,9 +252,21 @@ pub fn drive(layer: &Layer, pass: &Pass, slot: usize) -> Option<(Driver, f32)> {
         .map(|d| (d.by, d.amount))
 }
 
-/// Whether the look `id` has edits not kept yet.
+/// Whether the look `id` has edits not kept yet (what Keep writes and
+/// Discard edits drops).
 pub fn edited(state: &State, id: &str) -> bool {
     state.looks.status(id).is_edited()
+}
+
+/// What the removal key asks of the look selected: Delete for one of the
+/// user's own, As built for a preset that is not as built; none for a
+/// preset as built.
+pub fn removal(state: &State) -> Option<Ask> {
+    let id = selected(state);
+    if state.looks.beneath(id).is_none() {
+        return Some(Ask::Delete);
+    }
+    (state.looks.status(id) != Status::AsBuilt).then_some(Ask::AsBuilt)
 }
 
 /// The look selected changed by `change` in the book (a step of the
@@ -260,25 +292,24 @@ fn own_drives<'a>(layer: &'a mut Layer, pass: &Pass) -> &'a mut Vec<jodel_looks:
     layer.drive.get_or_insert_with(|| pass.natural.to_vec())
 }
 
-/// The preset at `k` in the list selected, the stack it (as the book has
-/// it), its first pass selected.
+/// The look at `k` in the list selected (as the book has it), its first
+/// pass selected.
 fn pick(state: &mut State, k: usize) {
     let listed = listed(state);
     let Some(last) = listed.len().checked_sub(1) else {
         return;
     };
     let id = listed[k.min(last)].1.id.clone();
-    state.shader.preset = k.min(last);
     state.shader.layer = 0;
     state.shader.selected = Some(id);
 }
 
-/// The look `id` selected, the list's cursor on it where the list shows
-/// it.
+/// The look `id` selected; a search that hides it cleared, so the list's
+/// cursor is on it.
 fn select(state: &mut State, id: &str) {
     state.shader.selected = Some(id.to_owned());
-    if let Some(k) = listed(state).iter().position(|(_, l)| l.id == id) {
-        state.shader.preset = k;
+    if cursor(state).is_none() {
+        state.shader.search = None;
     }
 }
 
@@ -294,13 +325,28 @@ pub(crate) fn reveal(state: &mut State, id: &str, was: &Look) {
     }
 }
 
-/// The first preset of the family `by` families on from the selected
+/// The look `by` rows on from the cursor's (from before the first, none of
+/// them on it), within the list.
+fn step(state: &mut State, by: isize) {
+    let n = listed(state).len();
+    let Some(last) = n.checked_sub(1) else {
+        return;
+    };
+    let to = match cursor(state) {
+        Some(k) => (k as isize).saturating_add(by).clamp(0, last as isize) as usize,
+        None if by < 0 => 0,
+        None => (by.saturating_sub(1)).clamp(0, last as isize) as usize,
+    };
+    pick(state, to);
+}
+
+/// The first look of the family `by` families on from the selected
 /// one's.
 fn family_step(state: &mut State, by: i32) {
     let listed = listed(state);
     let mut families: Vec<&str> = listed.iter().map(|(f, _)| *f).collect();
     families.dedup();
-    let now = listed.get(state.shader.preset).map(|(f, _)| *f);
+    let now = cursor(state).and_then(|k| listed.get(k)).map(|(f, _)| *f);
     let at = families.iter().position(|f| Some(*f) == now).unwrap_or(0) as i32;
     let to = families.get((at + by).clamp(0, families.len() as i32 - 1).max(0) as usize);
     if let Some(k) = to.and_then(|to| listed.iter().position(|(f, _)| f == to)) {
@@ -308,86 +354,89 @@ fn family_step(state: &mut State, by: i32) {
     }
 }
 
-/// The stack kept as a preset of the user's own: a kept one in its place
-/// (its edits written); any other as a new one under its own id (a
-/// preset's again gets `my-` before it, and a number where that is taken),
-/// selected, the edits it took dropped from the look it came from (a step
-/// of the history: nothing is lost if it fails to be written).
+/// The look selected's edits kept under its id (a preset's as the user's
+/// edit over it, the user's own in its file): what to write, the book read
+/// again once it is (one that is not written is an edit again).
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
     let id = selected(state).to_owned();
-    let mut look = look(state).clone();
-    if state.looks.kept(&id).is_some() {
-        let _ = state.looks.keep(&id);
-    } else {
-        let base = format!("my-{}", look.id.trim_start_matches("my-"));
-        let mut new = base.clone();
-        let mut n = 2;
-        while state.looks.get(&new).is_some() || presets::named(&new).is_some() {
-            new = format!("{base}-{n}");
-            n += 1;
+    match state.looks.keep(&id) {
+        Ok(look) => {
+            fx.push(Effect::Look(LookJob::Keep(look)));
+            state.info(format!("{id} kept"));
         }
-        look.id = new;
-        if !look.name.starts_with("My ") {
-            look.name = format!("My {}", look.name);
-        }
-        state.looks.keep_new(look.clone());
-        state.looks.discard(&mut state.history, &id);
-        select(state, &look.id);
+        Err(_) => state.info(format!("{id} has no edits to keep")),
     }
-    state.info(format!("{} kept", look.id));
-    fx.push(Effect::KeepLook(look));
 }
 
-/// The built-in preset the look `id` is of: the one of that id, else the
-/// one a kept preset's id names without its `my-` and a `-N` after
-/// (`my-noir`, `my-noir-2`: `noir`); none for one kept from a look that
-/// is no preset.
-fn built_of(id: &str) -> Option<&'static Look> {
-    let bare = id.strip_prefix("my-").unwrap_or(id);
-    let numbered = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
-    let unnumbered = (bare.rsplit_once('-'))
-        .filter(|(_, n)| numbered(n))
-        .map(|(b, _)| b);
-    [Some(id), Some(bare), unnumbered]
-        .into_iter()
-        .flatten()
-        .find_map(presets::named)
+/// The look selected's edits not kept dropped (a step of the history).
+fn discard(state: &mut State) {
+    let id = selected(state).to_owned();
+    if state.looks.discard(&mut state.history, &id) {
+        state.info(format!("{id}: edits discarded"));
+    } else {
+        state.info(format!("{id} has no edits to discard"));
+    }
 }
 
-/// Whether putting the stack back as built ([`ShaderAction::AsBuilt`])
-/// changes anything: the stack is a kept preset, or a built-in one edited.
-pub fn revertible(state: &State) -> bool {
-    state.looks.status(selected(state)) != Status::AsBuilt
+/// The removal key or button: its prompt opened ([`removal`]), or said
+/// why there is nothing to do.
+fn ask_removal(state: &mut State) {
+    let id = selected(state).to_owned();
+    match removal(state) {
+        Some(ask) => {
+            state.shader.prompt = Some(Prompt {
+                ask,
+                item: id,
+                text: String::new(),
+            });
+        }
+        None => state.info(format!("{id} is as built")),
+    }
 }
 
-/// The stack back to its built-in preset exactly as built: a built-in one
-/// loses its edits (a step of the history) and a file kept over it; one of
-/// the user's own is deleted (from the book, the history and the data
-/// folder) and the stack is the preset it was kept from, else the first.
-/// Nothing to change, nothing is done.
-fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
-    if !revertible(state) {
+/// The prompt's answer: As built (the preset's edits dropped, a step of
+/// the history, and its file over it deleted) or Delete (the user's own
+/// look's file deleted; the book and the history follow once it is gone,
+/// the next look listed selected now). A look gone meanwhile, it closes.
+fn confirm(state: &mut State, fx: &mut Vec<Effect>) {
+    let Some(p) = state.shader.prompt.take() else {
+        return;
+    };
+    let id = p.item;
+    if state.looks.get(&id).is_none() {
+        state.info(format!("{id} is no longer there"));
         return;
     }
-    let id = selected(state).to_owned();
-    let built = if state.looks.beneath(&id).is_some() {
-        if state.looks.revert(&mut state.history, &id) == Some(true) {
-            fx.push(Effect::ForgetLook(id.clone()));
+    match p.ask {
+        Ask::AsBuilt => {
+            let saved = state.looks.kept(&id).is_some();
+            state.looks.revert(&mut state.history, &id);
+            if saved {
+                fx.push(Effect::Look(LookJob::Revert(id.clone())));
+            }
+            state.info(format!("{id} as built"));
+            let n = look(state).layers.len();
+            state.shader.layer = (state.shader.layer).min(n.saturating_sub(1));
         }
-        state.info(format!("{id} as built"));
-        id
-    } else {
-        state.looks.forget(&id);
-        (state.history).forgot(&super::history::Item::Look(id.clone()));
-        fx.push(Effect::ForgetLook(id.clone()));
-        let built = built_of(&id).unwrap_or(&presets::all()[0]).id.clone();
-        state.info(format!("{id} deleted; back to {built} as built"));
-        built
-    };
-    select(state, &built);
-    let n = look(state).layers.len();
-    state.shader.layer = (state.shader.layer).min(n.saturating_sub(1));
+        Ask::Delete => {
+            let list: Vec<String> = listed(state).iter().map(|(_, l)| l.id.clone()).collect();
+            let next = (list.iter().position(|n| *n == id))
+                .and_then(|k| {
+                    list.get(k + 1)
+                        .or(k.checked_sub(1).and_then(|k| list.get(k)))
+                })
+                .cloned();
+            fx.push(Effect::Look(LookJob::Delete(id.clone())));
+            if let Some(next) = next {
+                select(state, &next);
+                state.shader.layer = 0;
+            }
+            state.info(format!("{id} deleted"));
+        }
+        _ => {}
+    }
 }
+
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: ShaderAction, fx: &mut Vec<Effect>) {
     match what {
@@ -451,12 +500,12 @@ pub fn act(state: &mut State, what: ShaderAction, fx: &mut Vec<Effect>) {
                 });
             }
         }),
-        ShaderAction::Search(text) => {
-            state.shader.search = Some(Search::Typing(text));
-            state.shader.preset = 0;
-        }
+        ShaderAction::Search(text) => state.shader.search = Some(Search::Typing(text)),
         ShaderAction::Keep => keep(state, fx),
-        ShaderAction::AsBuilt => as_built(state, fx),
+        ShaderAction::Discard => discard(state),
+        ShaderAction::Removal => ask_removal(state),
+        ShaderAction::Confirm => confirm(state, fx),
+        ShaderAction::Cancel => state.shader.prompt = None,
         ShaderAction::Readout(r) => state.shader.readout = r,
     }
 }
@@ -469,7 +518,6 @@ pub fn typed(state: &mut State, c: char) -> bool {
     match &mut state.shader.search {
         Some(Search::Typing(text)) => {
             text.push(c);
-            state.shader.preset = 0;
             true
         }
         _ => false,
@@ -481,8 +529,22 @@ pub fn searching(state: &State) -> bool {
     shows(state) && matches!(state.shader.search, Some(Search::Typing(_)))
 }
 
+/// Whether As built or Delete is asked to be confirmed (the keys are the
+/// prompt's).
+pub fn confirming(state: &State) -> bool {
+    shows(state) && state.shader.prompt.is_some()
+}
+
 /// What a key does on the tab; whether it was the tab's.
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
+    if confirming(state) {
+        match op {
+            Op::Accept => confirm(state, fx),
+            Op::Back => state.shader.prompt = None,
+            _ => return false,
+        }
+        return true;
+    }
     if searching(state) {
         match op {
             Op::Erase => {
@@ -501,16 +563,13 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         }
         return true;
     }
-    let n = listed(state).len();
-    let at = state.shader.preset;
     match op {
-        Op::Up => pick(state, at.saturating_sub(1)),
-        Op::Down => pick(state, (at + 1).min(n.saturating_sub(1))),
+        Op::Up => step(state, -1),
+        Op::Down => step(state, 1),
         Op::PageUp => family_step(state, -1),
         Op::PageDown => family_step(state, 1),
-        Op::Top => pick(state, 0),
-        Op::Bottom => pick(state, n.saturating_sub(1)),
-        Op::Open => pick(state, at),
+        Op::Top => step(state, isize::MIN),
+        Op::Bottom => step(state, isize::MAX),
         Op::Filter => state.shader.search = Some(Search::Typing(String::new())),
         Op::Back if state.shader.search.is_some() => state.shader.search = None,
         Op::ShaderLayer(by) => {
@@ -523,16 +582,19 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             fx,
         ),
         Op::ShaderRemove => act(state, ShaderAction::Remove(state.shader.layer), fx),
-        Op::ShaderKeep => act(state, ShaderAction::Keep, fx),
-        Op::ShaderAsBuilt => act(state, ShaderAction::AsBuilt, fx),
+        Op::ShaderKeep => keep(state, fx),
+        Op::ShaderDiscard => discard(state),
+        Op::ShaderDelete => ask_removal(state),
         _ => return false,
     }
     true
 }
 
-/// After any action: a slider held is let go of once the tab is left.
+/// After any action: a slider held is let go of, and the prompt closes,
+/// once the tab is left.
 pub(crate) fn settle(state: &mut State) {
     if !shows(state) {
         state.shader.dragging = None;
+        state.shader.prompt = None;
     }
 }

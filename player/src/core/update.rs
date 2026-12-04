@@ -205,6 +205,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Ready { path, job, facts } => work::ready(state, path, job, facts),
         Action::Failed(text) => state.error(text),
         Action::LibraryChanged(fresh) => state.take_library(*fresh),
+        Action::LooksChanged(read) => state.take_looks(*read),
         Action::Info(text) => state.info(text),
         Action::QueueSaved(result) => queue::saved(state, result),
         Action::PlaylistRead { path, tracks, how } => {
@@ -310,6 +311,7 @@ fn is_input(action: &Action) -> bool {
         | Action::PlaylistRead { .. }
         | Action::Failed(_)
         | Action::LibraryChanged(_)
+        | Action::LooksChanged(_)
         | Action::Info(_) => false,
     }
 }

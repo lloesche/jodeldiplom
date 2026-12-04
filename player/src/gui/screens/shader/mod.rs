@@ -6,7 +6,7 @@
 //! passes to add, by family), and on the right the song's pictures drawn
 //! through the look as Karaoke mode draws them (its stage: the backdrop,
 //! the look over it, the lyrics), what the guards measure under it
-//! ([`readout`]), Copy, As built and Keep. A look with edits not kept is
+//! ([`readout`]), Discard edits, As built or Delete (asked first) and Keep. A look with edits not kept is
 //! marked `•` in the list. A slider's press holds the
 //! pointer ([`Grab::ShaderKnob`]).
 
@@ -19,7 +19,10 @@ use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 use jodel_looks::passes::PASSES;
 use jodel_looks::{guard, Family};
 
+use super::header::{self, Press};
 use super::list;
+use crate::core::header::{Ask, Can};
+use crate::core::keymap::{self, Context, Op};
 use crate::core::shader_tab::{self, KnobRef, Part, Search, ShaderAction};
 use crate::core::{Action, State};
 use crate::gui::look::{self, size, space, Tone};
@@ -27,6 +30,7 @@ use crate::gui::pointer::Grab;
 use crate::gui::stage_view::StageView;
 use crate::gui::widgets;
 use crate::gui::window::Message;
+use crate::view::header::PromptView;
 
 /// The presets' column and the stack's, in points.
 const PRESETS_WIDTH: f32 = 260.0;
@@ -47,7 +51,7 @@ pub fn knob_id(at: KnobRef) -> String {
 
 /// What keeps the preset the keys are on in view.
 pub fn reveal(state: &State) -> widgets::Reveal {
-    widgets::Reveal::new(PRESETS, preset_id(state.shader.preset))
+    widgets::Reveal::new(PRESETS, preset_id(shader_tab::cursor(state).unwrap_or(0)))
 }
 
 /// The id of the scrollable the presets are in.
@@ -102,6 +106,7 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
     let title = format!("Looks: {} by family, and every pass", listed.len());
     let mut list = Column::<Element<'a, Message>>::new().spacing(2.0);
     let mut family = None;
+    let cursor = shader_tab::cursor(state);
     for (k, (f, l)) in listed.iter().enumerate() {
         if family != Some(*f) {
             family = Some(*f);
@@ -116,7 +121,7 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
                     .boxed(),
             );
         }
-        let selected = k == state.shader.preset;
+        let selected = Some(k) == cursor;
         let mark = if shader_tab::edited(state, &l.id) {
             " •"
         } else {
@@ -341,16 +346,48 @@ fn knobs<'a>(state: &State) -> Element<'a, Message> {
     .boxed()
 }
 
-/// The song's pictures through the look, what the guards measure, Copy,
-/// As built (where it changes something) and Keep.
+/// As built or Delete as asked, while the prompt is open.
+fn prompt(state: &State) -> Option<PromptView> {
+    let p = state.shader.prompt.as_ref()?;
+    Some(PromptView {
+        ask: p.ask,
+        what: "look",
+        item: p.item.clone(),
+        text: String::new(),
+        problem: None,
+        loss: state.looks.loss(&p.item, None),
+    })
+}
+
+/// The song's pictures through the look, what the guards measure, and
+/// Discard edits, As built (a preset that is not as built) or Delete (one
+/// of your own) and Keep, each lit where it does something; the prompt in
+/// the readout's place while one is open.
 fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
     let r = &state.shader.readout;
     let checked = shader_tab::look(state).check();
     let cost = checked.cost();
     let ok = |good: bool| if good { look::GOOD } else { look::WARN };
-    let mut revert = widgets::ghost("As built").key("del").id("shader-revert");
-    if shader_tab::revertible(state) {
-        revert = revert.on_press(act(ShaderAction::AsBuilt));
+    let id = shader_tab::selected(state);
+    let edited = shader_tab::edited(state, id);
+    let key = |op| keymap::hint(Context::Shader, op);
+    let mut discard =
+        (widgets::ghost("Discard edits").key(key(Op::ShaderDiscard))).id("shader-discard");
+    let mut keep = widgets::primary("Keep")
+        .key(key(Op::ShaderKeep))
+        .id("shader-keep");
+    if edited {
+        discard = discard.on_press(act(ShaderAction::Discard));
+        keep = keep.on_press(act(ShaderAction::Keep));
+    }
+    let removal = shader_tab::removal(state);
+    let title = match removal {
+        Some(Ask::Delete) => "Delete",
+        _ => "As built",
+    };
+    let mut revert = (widgets::ghost(title).key(key(Op::ShaderDelete))).id("shader-revert");
+    if removal.is_some() {
+        revert = revert.on_press(act(ShaderAction::Removal));
     }
     let readout = row![
         text(format!("flashes {} a second at most", r.flashes))
@@ -371,15 +408,32 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
         .size(size::LABEL)
         .color(ok(r.strength >= 1.0)),
         Space::new().width(Fill),
+        Element::from(discard),
         Element::from(revert),
-        Element::from(
-            widgets::primary("Keep")
-                .key("K")
-                .on_press(act(ShaderAction::Keep))
-        ),
+        Element::from(keep),
     ]
     .spacing(space::L)
     .align_y(Alignment::Center);
+    // As built or Delete asked to be confirmed: the prompt in the
+    // readout's place.
+    let readout: Element<'a, Message> = match prompt(state) {
+        Some(p) => header::view(
+            &header::Bar {
+                id: "shader",
+                can: Can::default(),
+                prompt: Some(&p),
+                keys: Context::Shader,
+                prompt_keys: Context::ShaderConfirm,
+                op: |_| Op::ShaderDelete,
+                press: |p| match p {
+                    Press::Confirm => act(ShaderAction::Confirm),
+                    Press::Cancel | Press::Ask(_) => act(ShaderAction::Cancel),
+                },
+            },
+            Space::new().boxed(),
+        ),
+        None => readout.boxed(),
+    };
     let dropped: Element<'a, Message> = if checked.dropped.is_empty() {
         Space::new().boxed()
     } else {
@@ -405,8 +459,9 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
 /// stack, the selected pass's knobs with their drivers, the readout.
 pub fn outline(state: &State) -> String {
     let mut out = String::new();
+    let cursor = shader_tab::cursor(state);
     for (k, (f, l)) in shader_tab::listed(state).iter().enumerate() {
-        let mark = if k == state.shader.preset { ">" } else { " " };
+        let mark = if Some(k) == cursor { ">" } else { " " };
         let _ = writeln!(out, "{mark} [{f}] {}", l.id);
     }
     let look = shader_tab::look(state);

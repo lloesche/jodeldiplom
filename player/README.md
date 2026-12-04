@@ -1870,28 +1870,30 @@ the most flashes in a second lately, the lyrics' contrast, the stack's
 cost against the budget (and what it dropped), the frame's exposure and
 the strength the look draws at to keep it. An edit is the look's own:
 it stays while you pick another (the list marks it `•`), each edit a step
-`ctrl+z` undoes (the look and the pass it changed selected again). Keep
-writes the stack to
-`looks` in the data folder as a
-preset of your own (a preset's edits go with the copy, which is then
-selected). As built (`del`, beside Keep, lit only when it would
-change something) puts the stack back: a built-in preset edited loses
-its edits; one of your own is deleted (from the list and the data
-folder) and the stack is the built-in preset it was kept from, else the
-first.
+`ctrl+z` undoes (the look and the pass it changed selected again). The
+looks are kept as the Synth tab keeps instruments. Keep writes the
+look's edits to `looks` in the data folder under its id: a preset's as
+your edit over it (the preset is then shown kept), one of your own in
+its file (the looks you kept as `my-…` copies before stay yours).
+Discard edits drops what is not kept (`ctrl+z` brings it back). `del`
+asks first: on a preset that is not as built it is As built (your edit
+over it deleted and its edits dropped; `ctrl+z` brings the edits back,
+the file stays gone until you keep it again), on one of your own it is
+Delete (its file deleted, the next look selected; it cannot be undone).
+A keep that cannot be written is said and stays an edit.
 
 | Key | Shader tab |
 |---|---|
 | `↑` `↓` | the look above, below (drawn at once) |
 | `pgup` `pgdn` | the family before, after |
 | `home` `end` | the first, the last preset |
-| `enter` | the selected preset again (its edits kept: `del` drops them) |
 | `/` | search the presets (`enter` keeps it, `esc` clears it) |
 | `[` `]` | the stack's pass before, after |
 | `,` `.` | move the pass earlier, later |
 | `backspace` | take the pass out |
-| `K` | keep the stack as a preset of your own |
-| `del` | the preset as built (one of your own deleted: its built-in one again) |
+| `K` | keep the look's edits (a preset's as your edit over it) |
+| `U` | discard the look's edits not kept |
+| `del` | a preset as built, or your own look deleted (asked first: `enter` does it, `esc` leaves it) |
 | `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the tab's last change (the look selected), redo it (`cmd` on a Mac) |
 
 ## Code

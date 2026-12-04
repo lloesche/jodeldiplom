@@ -248,6 +248,9 @@ pub enum Context {
     Shader,
     /// Typing a search of the Shader tab's presets (after `/`).
     ShaderSearch,
+    /// Confirming As built or Delete on the Shader tab (the prompt takes
+    /// the keys).
+    ShaderConfirm,
 }
 
 impl Context {
@@ -288,6 +291,7 @@ impl Context {
             Context::ThemePick => "Themes tab, a list open (type to search it)",
             Context::Shader => "Shader tab",
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
+            Context::ShaderConfirm => "Shader tab, confirming As built or Delete",
         }
     }
 
@@ -308,6 +312,7 @@ impl Context {
                 | Context::Palette
                 | Context::HelpSearch
                 | Context::ShaderSearch
+                | Context::ShaderConfirm
                 | Context::SeqTrackName
                 | Context::SequencerSearch
                 | Context::SequencerName
@@ -414,6 +419,9 @@ pub fn contexts(state: &State) -> Vec<Context> {
                     anywhere(&[Context::ThemeSwaps, Context::Themes])
                 }
             },
+            Side::Shader if crate::core::shader_tab::confirming(state) => {
+                vec![Context::ShaderConfirm]
+            }
             Side::Shader if crate::core::shader_tab::searching(state) => {
                 vec![Context::ShaderSearch]
             }
