@@ -7,16 +7,20 @@
 //! sequencer's; the game plays each kept or as built, a draft heard on its
 //! Play alone). The library writes what is kept
 //! ([`crate::store::library`]) and the book is read again once it has
-//! ([`Book::reloaded`]); its revision says when anything changed.
+//! ([`Book::reloaded`]); its revision says when anything changed. Every
+//! edit (an edit, an edit dropped, one set back as built) is noted in the
+//! history as it is made ([`crate::core::history`]): undone, the item's
+//! value is put back as its edit ([`Book::put`]).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use jodel_synth::Patch;
 
+use super::history::{History, Recorded};
 use crate::instruments::{Instrument, Instruments, Kind, Shelf};
 use crate::jingle::{Jingle, JingleSet, Jingles};
-use crate::library::{next_revision, Collection, Item};
+use crate::library::{next_revision, Collection, Item, Origin};
 
 /// Where an item stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +49,41 @@ impl Status {
     /// Whether it has an edit not kept yet.
     pub fn is_edited(self) -> bool {
         matches!(self, Status::Edited | Status::KeptEdited)
+    }
+}
+
+/// What setting a built-in item back as built takes away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Loss {
+    /// Its edits not saved yet.
+    pub unsaved: bool,
+    /// The user's file over it.
+    pub saved: bool,
+}
+
+impl Loss {
+    /// Whether it takes anything (none: as built, or the user's own).
+    pub fn any(self) -> bool {
+        self.unsaved || self.saved
+    }
+
+    /// What this and `other` take together (a layered instrument's
+    /// layers).
+    pub fn with(self, other: Loss) -> Loss {
+        Loss {
+            unsaved: self.unsaved || other.unsaved,
+            saved: self.saved || other.saved,
+        }
+    }
+
+    /// It said, after the question of the prompt.
+    pub fn said(self) -> &'static str {
+        match (self.saved, self.unsaved) {
+            (true, true) => "Your saved changes to it and your unsaved edits go.",
+            (true, false) => "Your saved changes to it go.",
+            (false, true) => "Your unsaved edits go.",
+            (false, false) => "",
+        }
     }
 }
 
@@ -226,9 +265,24 @@ impl<V: Clone + PartialEq> Book<V> {
         self.stored_revision
     }
 
+    /// What setting the item `name` back as built takes away (`origin`:
+    /// where the library's list has it from, if it lists it): nothing for
+    /// the user's own.
+    pub fn loss(&self, name: &str, origin: Option<Origin>) -> Loss {
+        let built_in = self.beneath(name).is_some() || origin.is_some_and(|o| o != Origin::Own);
+        if !built_in {
+            return Loss::default();
+        }
+        Loss {
+            unsaved: self.status(name).is_edited(),
+            saved: self.kept(name).is_some() || origin == Some(Origin::Edited),
+        }
+    }
+
     /// The item `name` edited to `value` (none made of one that is as it
-    /// is kept or built); whether it changed.
-    pub fn set(&mut self, name: &str, value: V) -> bool {
+    /// is kept or built), recorded nowhere: what an undo puts back
+    /// ([`crate::core::history::restore`]); whether it changed.
+    pub(crate) fn put(&mut self, name: &str, value: V) -> bool {
         if self.get(name) == Some(&value) {
             return false;
         }
@@ -238,16 +292,6 @@ impl<V: Clone + PartialEq> Book<V> {
         page.edited = (Some(&value) != page.stored()).then_some(value);
         self.revision = next_revision();
         true
-    }
-
-    /// The item `name` changed by `change` (none made of a change that
-    /// leaves it as kept or built).
-    pub fn edit(&mut self, name: &str, change: impl FnOnce(&mut V)) {
-        let Some(mut value) = self.get(name).cloned() else {
-            return;
-        };
-        change(&mut value);
-        self.set(name, value);
     }
 
     /// The item `name` kept as it is now: what to write, or where it stands
@@ -265,25 +309,52 @@ impl<V: Clone + PartialEq> Book<V> {
         self.stored_revision = next_revision();
         Ok(value)
     }
+}
+
+/// The edits, each noted in the history as it is made (one step an
+/// action, [`History::close`]): what can be undone.
+impl<V: Recorded> Book<V> {
+    /// The item `name` edited to `value` (none made of one that is as it
+    /// is kept or built); whether it changed.
+    pub fn set(&mut self, history: &mut History, name: &str, value: V) -> bool {
+        let before = self.get(name).cloned();
+        let changed = self.put(name, value);
+        self.noted(history, name, before);
+        changed
+    }
+
+    /// The item `name` changed by `change` (none made of a change that
+    /// leaves it as kept or built).
+    pub fn edit(&mut self, history: &mut History, name: &str, change: impl FnOnce(&mut V)) {
+        let Some(mut value) = self.get(name).cloned() else {
+            return;
+        };
+        change(&mut value);
+        self.set(history, name, value);
+    }
 
     /// The item `name`'s edit not kept yet dropped: it is as kept, or as
     /// built, again; whether there was one.
-    pub fn undo(&mut self, name: &str) -> bool {
+    pub fn discard(&mut self, history: &mut History, name: &str) -> bool {
         if self.pages.get(name).is_none_or(|p| p.edited.is_none()) {
             return false;
         }
+        let before = self.get(name).cloned();
         if let Some(page) = Arc::make_mut(&mut self.pages).get_mut(name) {
             page.edited = None;
         }
         self.revision = next_revision();
+        self.noted(history, name, before);
         true
     }
 
     /// The item `name` back to as built, what was kept of it forgotten:
     /// whether something was kept (none: it was as built). The user's own
     /// item has nothing beneath it: its edit alone goes (nothing kept is
-    /// forgotten).
-    pub fn revert(&mut self, name: &str) -> Option<bool> {
+    /// forgotten). Undone, it comes back as an edit (the file stays gone
+    /// until it is saved).
+    pub fn revert(&mut self, history: &mut History, name: &str) -> Option<bool> {
+        let before = self.get(name).cloned();
         let page = self.pages.get(name)?;
         let own = page.beneath.is_none();
         let kept = page.kept.is_some();
@@ -299,7 +370,19 @@ impl<V: Clone + PartialEq> Book<V> {
         if !own && kept {
             self.stored_revision = next_revision();
         }
+        self.noted(history, name, before);
         Some(!own && kept)
+    }
+
+    /// The item `name`'s change since it was `before`, if it changed,
+    /// noted in `history`.
+    fn noted(&self, history: &mut History, name: &str, before: Option<V>) {
+        let (Some(before), Some(after)) = (before, self.get(name)) else {
+            return;
+        };
+        if before != *after {
+            history.note(V::snapshot(name, before), V::snapshot(name, after.clone()));
+        }
     }
 }
 

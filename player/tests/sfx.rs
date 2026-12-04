@@ -554,10 +554,10 @@ fn the_synth_is_told_a_patch_once_when_it_changes() {
     let own = frame(&state);
     assert!(own > made, "another theme: its own instruments told");
     assert_eq!(frame(&state), own, "once");
-    state.patches.edit("Halloween Pop", |p| p.level += 6.0);
+    (state.patches).edit(&mut state.history, "Halloween Pop", |p| p.level += 6.0);
     assert_eq!(frame(&state), own + 1, "an edit: once");
     assert_eq!(frame(&state), own + 1);
-    state.patches.revert("Halloween Pop");
+    state.patches.revert(&mut state.history, "Halloween Pop");
     assert_eq!(frame(&state), own + 2, "set back: once again");
     assert_eq!(effects.view().missed, 0);
 }

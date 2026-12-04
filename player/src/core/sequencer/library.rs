@@ -11,15 +11,19 @@
 //!   once the writer says the copy is written, the original's edits are
 //!   dropped and the copy is selected.
 //! - **New** makes a jingle of one track of notes, none in it.
-//! - **As built** (a built-in jingle with the user's file over it) takes
-//!   the user's file away.
-//! - **Undo edits** drops what is not saved; it writes nothing.
+//! - **As built** (a built-in jingle that is not as built: edited, or the
+//!   user's file over it) drops its edits and takes the user's file away.
+//! - **Discard edits** drops what is not saved; it writes nothing.
+//!
+//! Every edit dropped (Discard edits, As built, the edits a copy took) is
+//! a step of the tab's history: undone, the edits come back.
 //! - **Rename** and **Delete**, the user's own jingles alone: neither
 //!   while another jingle plays it inside it (its file is not rewritten),
 //!   nor deleted while a theme's events play it (a rename takes the
 //!   themes' lines along).
 
 use super::{select, State};
+use crate::core::book::Loss;
 use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
 use crate::core::keymap::Op;
 use crate::core::Effect;
@@ -32,14 +36,6 @@ pub const FIRST_INSTRUMENT: &str = "Pluck";
 
 /// The Sequencer tab's library: the jingles.
 pub(crate) struct JingleLibrary;
-
-/// Whether the jingle `name` is a built-in one with the user's file over
-/// it (or one kept this session, not read again yet).
-fn over_built_in(state: &State, name: &str) -> bool {
-    let book = &state.jingles;
-    let edited = (state.catalog.jingles.entry(name)).is_some_and(|e| e.origin == Origin::Edited);
-    edited || (book.beneath(name).is_some() && book.kept(name).is_some())
-}
 
 /// Whether the jingle `name` has edits not saved yet.
 fn unsaved(state: &State, name: &str) -> bool {
@@ -65,7 +61,7 @@ fn removal(state: &State, e: &Entry<Toml>, ask: Ask) -> Result<String, String> {
     }
     match ask {
         Ask::Delete if !users.is_empty() => Err(format!("{name} is {}", users.said())),
-        Ask::Rename if unsaved(state, name) => Err(format!("Save or undo {name}'s edits first")),
+        Ask::Rename if unsaved(state, name) => Err(format!("Save or discard {name}'s edits first")),
         Ask::Rename => Ok(name.clone()),
         _ => Ok(String::new()),
     }
@@ -125,13 +121,13 @@ impl Desk for JingleLibrary {
         match (ask, entry) {
             (Ask::New, _) => Ok("New jingle".to_owned()),
             (_, None) => Err("No jingle is selected".to_owned()),
-            (Ask::Save | Ask::Undo, Some(e)) if !unsaved(state, &e.name) => {
+            (Ask::Save | Ask::Discard, Some(e)) if !unsaved(state, &e.name) => {
                 Err(format!("{} has no edits", e.name))
             }
-            (Ask::AsBuilt, Some(e)) if !over_built_in(state, &e.name) => {
+            (Ask::AsBuilt, Some(e)) if !Self::loss(state, &e.name).any() => {
                 Err(format!("{} is as built", e.name))
             }
-            (Ask::Save | Ask::Undo | Ask::AsBuilt, Some(_)) => Ok(String::new()),
+            (Ask::Save | Ask::Discard | Ask::AsBuilt, Some(_)) => Ok(String::new()),
             (Ask::SaveAs, Some(e)) => Ok(format!("{} copy", e.name)),
             (Ask::Rename | Ask::Delete, Some(e)) => removal(state, e, ask),
         }
@@ -184,11 +180,16 @@ impl Desk for JingleLibrary {
         state.info(format!("{from} saved as {name}"));
     }
 
-    /// The built-in jingle `name` as built: the user's file of it taken
-    /// away, and its edits.
+    fn loss(state: &State, name: &str) -> Loss {
+        let origin = state.catalog.jingles.entry(name).map(|e| e.origin);
+        state.jingles.loss(name, origin)
+    }
+
+    /// The built-in jingle `name` as built: its edits dropped, and the
+    /// user's file of it taken away.
     fn as_built(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
-        let written = over_built_in(state, name);
-        state.jingles.revert(name);
+        let written = Self::loss(state, name).saved;
+        state.jingles.revert(&mut state.history, name);
         if written {
             let job = ItemJob::Revert {
                 name: name.to_owned(),
@@ -202,18 +203,18 @@ impl Desk for JingleLibrary {
     /// (nothing written).
     fn edits(state: &mut State, name: &str, keep: bool, fx: &mut Vec<Effect>) {
         if !keep {
-            state.jingles.undo(name);
+            state.jingles.discard(&mut state.history, name);
         } else if let Ok(item) = state.jingles.keep(name) {
             let name = name.to_owned();
             header::send::<JingleLibrary>(ItemJob::Save { name, item }, fx);
         }
-        let done = if keep { "saved" } else { "edits undone" };
+        let done = if keep { "saved" } else { "edits discarded" };
         state.info(format!("{name}: {done}"));
     }
 
     fn drop_edits(state: &mut State, names: &[String]) {
         for name in names {
-            state.jingles.undo(name);
+            state.jingles.discard(&mut state.history, name);
         }
     }
 }

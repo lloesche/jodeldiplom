@@ -128,6 +128,17 @@ impl Key {
         }
     }
 
+    /// A character key with control and shift (the key as if alone:
+    /// `ctrl+shift+z` is not `ctrl+Z`).
+    pub const fn ctrl_shift(c: char) -> Key {
+        Key {
+            code: KeyCode::Char(c),
+            ctrl: true,
+            alt: false,
+            shift: true,
+        }
+    }
+
     /// How the help screen writes the key.
     pub fn label(self) -> String {
         let base = match self.code {
@@ -148,6 +159,7 @@ impl Key {
             KeyCode::Delete => "del".into(),
         };
         match (self.ctrl, self.alt, self.shift) {
+            (true, _, true) => format!("ctrl+shift+{base}"),
             (true, _, _) => format!("ctrl+{base}"),
             (false, true, _) => format!("alt+{base}"),
             (false, false, true) => format!("shift+{base}"),
@@ -528,8 +540,15 @@ pub fn lookup(state: &State, key: Key) -> Option<Meaning> {
         }
     }
     if typing {
+        // Anywhere's keys with control reach through, but undo and redo:
+        // a text field's are its own, the tab's history is not touched.
+        let reaches = |op: &Op| !matches!(op, Op::Undo | Op::Redo);
         if key.ctrl {
-            if let Some(op) = ANYWHERE.into_iter().find_map(|c| find(c, key)) {
+            if let Some(op) = ANYWHERE
+                .into_iter()
+                .find_map(|c| find(c, key))
+                .filter(reaches)
+            {
                 return Some(Meaning::Op(op));
             }
         }

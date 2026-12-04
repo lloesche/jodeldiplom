@@ -29,7 +29,7 @@ use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme, Widget
 
 use super::{
     bar_numbers, beats, cursor_patch, fitted, hand, has, kind, note_clay, note_hand, row_fill,
-    steps_across, tone, write, Action, Columns, Focus, On, Shown, Span, View, LABEL,
+    steps_across, tone, write, Action, By, Columns, Focus, On, Shown, Span, View, LABEL,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
@@ -333,7 +333,7 @@ pub fn lane<'a, Message: 'a>(
     track: usize,
     view: View,
     open: bool,
-    on_action: impl Fn(Action) -> Message + 'a,
+    on_action: impl Fn(Action, By) -> Message + 'a,
 ) -> Element<'a, Message> {
     let words = Canvas::new(Strip {
         jingle: Rc::clone(&jingle),
@@ -446,7 +446,7 @@ struct Strip<'a, Message> {
     track: usize,
     view: View,
     open: bool,
-    on_action: Box<dyn Fn(Action) -> Message + 'a>,
+    on_action: Box<dyn Fn(Action, By) -> Message + 'a>,
 }
 
 /// What a row keeps between events: whether its level is held (being
@@ -471,17 +471,19 @@ impl<Message> Program<Message> for Strip<'_, Message> {
         };
         let track = self.jingle.tracks().get(self.track)?;
         let lane = Lane::local(bounds.size(), &self.view);
-        let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());
+        let say =
+            |action, by| Some(canvas::Action::publish((self.on_action)(action, by)).and_capture());
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 let hit = lane.hit(cursor.position_in(bounds)?, track, self.open)?;
                 held.level = matches!(hit, Hit::Level(_));
-                say(action(hit, self.track, &self.jingle, &self.view))
+                say(action(hit, self.track, &self.jingle, &self.view), By::Press)
             }
             mouse::Event::CursorMoved { .. } if held.level => {
                 let x = cursor.position()?.x - bounds.x;
                 let level = share_across(lane.level(), x);
-                say(Action::Edit(level_edit(&self.jingle, self.track, level)?))
+                let edit = level_edit(&self.jingle, self.track, level)?;
+                say(Action::Edit(edit), By::Drag)
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
                 held.level = false;

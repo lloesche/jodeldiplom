@@ -712,7 +712,8 @@ mod tests {
             })
         };
         assert!(tell(&mut told, &book), "nothing to tell");
-        book.edit("Halloween Pop", |p| p.level += 6.0);
+        let history = &mut crate::core::history::History::default();
+        book.edit(history, "Halloween Pop", |p| p.level += 6.0);
         assert!(
             !tell_patches(&mut told.clone(), of(&book), |_, _| false),
             "not taken"
@@ -754,7 +755,7 @@ mod tests {
             .applied(&Edit::note(0, 0, NoteOp::Vel(0.5)))
             .unwrap();
         let was = Arc::clone(sfx.stages.game_stage().unwrap());
-        state.jingles.set("zap", softer);
+        state.jingles.set(&mut state.history, "zap", softer);
         sfx.in_theme(&state);
         assert!(
             Arc::ptr_eq(&was, sfx.stages.game_stage().unwrap()),

@@ -19,7 +19,7 @@ use jodel_rhythm::key::Key;
 
 use super::header::{origin_said, PromptView};
 use crate::core::book::Status;
-use crate::core::header::{self, Can, Desk, Search};
+use crate::core::header::{self, Can, Search};
 use crate::core::sequencer::{self, preview, JingleLibrary};
 use crate::core::State;
 use crate::jingle::cursor::{Focus, On, Span};
@@ -139,7 +139,7 @@ impl SequencerView {
             })
             .collect();
         let prompt = (tab.header.prompt.as_ref())
-            .map(|p| PromptView::of(p, "jingle", JingleLibrary::problem(state, p)));
+            .map(|p| PromptView::of::<JingleLibrary>(state, p, "jingle"));
         SequencerView {
             rows,
             total: state.catalog.jingles.entries().len(),

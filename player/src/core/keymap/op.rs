@@ -70,6 +70,10 @@ pub enum Op {
     QueueSave,
     /// Show the saved queues in the browser.
     QueueOpenSaved,
+    /// Undo the last change on the tab shown ([`crate::core::history`]).
+    Undo,
+    /// Redo the last change undone on the tab shown.
+    Redo,
     /// Accept the filter or run the palette's selection.
     Accept,
     /// Delete the last typed character.
@@ -273,7 +277,7 @@ pub enum Op {
     /// as built (asked first).
     SynthDelete,
     /// Synth: drop the instrument's edits not saved yet.
-    SynthUndo,
+    SynthDiscard,
     /// Sequencer: a key of its grid's cursor.
     Seq(crate::jingle::cursor::Press),
     /// Sequencer: the jingle played.
@@ -352,6 +356,8 @@ impl Op {
             Op::QueueMoveDown => "Queue: move the track down",
             Op::QueueSave => "Queue: save as a playlist",
             Op::QueueOpenSaved => "Queue: the saved queues",
+            Op::Undo => "Undo the last change on this tab",
+            Op::Redo => "Redo the last change undone on this tab",
             Op::Accept => "Accept",
             Op::Erase => "Delete a character",
             Op::Paste => "Paste",
@@ -457,7 +463,7 @@ impl Op {
             Op::SynthSaveAs => "Synth: save the instrument as",
             Op::SynthRename => "Synth: rename the instrument",
             Op::SynthDelete => "Synth: delete the instrument, or set it back as built",
-            Op::SynthUndo => "Synth: undo the instrument's edits",
+            Op::SynthDiscard => "Synth: discard the instrument's edits",
             Op::Seq(_) => "Sequencer: the cursor",
             Op::SeqPlay => "Sequencer: play the jingle",
             Op::SeqPlayTrack => "Sequencer: play the track alone",
@@ -470,7 +476,7 @@ impl Op {
                 Ask::Save => "Sequencer: save the jingle",
                 Ask::SaveAs => "Sequencer: save the jingle as",
                 Ask::Rename => "Sequencer: rename the jingle",
-                Ask::Undo => "Sequencer: undo the jingle's edits",
+                Ask::Discard => "Sequencer: discard the jingle's edits",
                 Ask::AsBuilt | Ask::Delete => {
                     "Sequencer: delete the jingle, or set it back as built"
                 }
@@ -540,6 +546,8 @@ impl Op {
             | Op::QueueMoveDown
             | Op::QueueSave
             | Op::QueueOpenSaved
+            | Op::Undo
+            | Op::Redo
             | Op::GoTrack
             | Op::GoAlbum
             | Op::GoArtist
@@ -616,7 +624,7 @@ impl Op {
             | Op::SynthSaveAs
             | Op::SynthRename
             | Op::SynthDelete
-            | Op::SynthUndo => (Synth, Command),
+            | Op::SynthDiscard => (Synth, Command),
             Op::Seq(_) | Op::SeqSwitch => (SeqGrid, Move),
             Op::SeqTranspose(_) => (Sequencer, Move),
             Op::SeqPlay | Op::SeqPlayTrack | Op::SeqPlayFrom | Op::SeqMute | Op::SeqSolo => {

@@ -7,14 +7,15 @@ use iced::keyboard::{key::Named, Key as IcedKey, Modifiers};
 use crate::core::keymap::{self, Key, KeyCode, Op};
 
 /// The keys that with Cmd on a Mac are the player's, as with ctrl
-/// elsewhere: only `v` (paste). Never `c`: ctrl+c quits, and Cmd+C is the
-/// system's copy.
-const MAC_CMD_AS_CTRL: &[char] = &['v'];
+/// elsewhere: `v` (paste), `z` and `y` (undo, redo). Never `c`: ctrl+c
+/// quits, and Cmd+C is the system's copy.
+const MAC_CMD_AS_CTRL: &[char] = &['v', 'z', 'y'];
 
 /// An iced key as the core's [`Key`], with `modifiers` held. A key with
 /// the logo key held (Cmd on a Mac, the Windows key) is the system's (its
 /// screenshots: Cmd+Shift+3 or 4, Win+Shift+S): none, but on a Mac those of
-/// [`MAC_CMD_AS_CTRL`], as with ctrl (Cmd+V pastes).
+/// [`MAC_CMD_AS_CTRL`], as with ctrl (Cmd+V pastes). With ctrl, shift is
+/// said apart (`ctrl+shift+z`).
 pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
     let code = match key {
         IcedKey::Named(named) => match named {
@@ -43,22 +44,25 @@ pub fn key(key: &IcedKey, modifiers: Modifiers) -> Option<Key> {
     if modifiers.logo() && !as_ctrl {
         return None;
     }
+    let ctrl = modifiers.control() || as_ctrl;
     Some(Key {
         code,
-        ctrl: modifiers.control() || as_ctrl,
+        ctrl,
         alt: modifiers.alt(),
-        shift: !matches!(code, KeyCode::Char(_)) && modifiers.shift(),
+        shift: modifiers.shift() && (ctrl || !matches!(code, KeyCode::Char(_))),
     })
 }
 
 /// A key press as the core's [`Key`]: `plain` is the key without the
-/// modifiers, `logical` with them (as the layout makes it). With alt the
-/// key as if alone (Option+1 on a Mac is 1); a digit with shift is that
-/// digit, shifted (whatever symbol the layout puts there).
+/// modifiers, `logical` with them (as the layout makes it). With alt, ctrl
+/// or Cmd the key as if alone (Option+1 on a Mac is 1, ctrl+shift+z is no
+/// `Z`, caps lock or not); a digit with shift is that digit, shifted
+/// (whatever symbol the layout puts there).
 pub fn pressed(plain: &IcedKey, logical: &IcedKey, modifiers: Modifiers) -> Option<Key> {
     let digit = matches!(plain, IcedKey::Character(t) if t.chars().next().is_some_and(|c| c.is_ascii_digit()));
     let shifted_digit = modifiers.shift() && digit;
-    let which = if modifiers.alt() || shifted_digit {
+    let held = modifiers.alt() || modifiers.control() || modifiers.logo();
+    let which = if held || shifted_digit {
         plain
     } else {
         logical
@@ -146,5 +150,22 @@ mod tests {
         }
         // Let go of, a key still ends what it held (the demo's `p`).
         assert!(released(&ch("p")).contains(&Op::KaraokeDemo));
+    }
+
+    /// Undo and redo: ctrl+z whatever caps lock makes of the letter,
+    /// ctrl+shift+z apart from it; Cmd for ctrl on a Mac alone.
+    #[test]
+    fn undo_and_redo_keys_are_the_letter_with_its_modifiers() {
+        let ctrl = Modifiers::CTRL;
+        assert_eq!(pressed(&ch("z"), &ch("z"), ctrl), Some(Key::ctrl('z')));
+        assert_eq!(pressed(&ch("z"), &ch("Z"), ctrl), Some(Key::ctrl('z')));
+        let redo = pressed(&ch("z"), &ch("Z"), ctrl | Modifiers::SHIFT);
+        assert_eq!(redo, Some(Key::ctrl_shift('z')));
+        let cmd = pressed(&ch("z"), &ch("Z"), Modifiers::LOGO | Modifiers::SHIFT);
+        if cfg!(target_os = "macos") {
+            assert_eq!(cmd, Some(Key::ctrl_shift('z')));
+        } else {
+            assert_eq!(cmd, None);
+        }
     }
 }

@@ -16,7 +16,7 @@ use jodel_synth::patch::{Adsr, ENVELOPE};
 use jodel_synth::Patch;
 
 use crate::core::book::Status;
-use crate::core::header::{self, Desk};
+use crate::core::header;
 use crate::core::keymap::{self, Context, KeyCode, Op};
 use crate::core::synth_tab::{self, Can, InstrumentLibrary, Search, KEYS, LOW};
 use crate::core::State;
@@ -196,7 +196,7 @@ impl SynthView {
             _ => Vec::new(),
         };
         let prompt = (tab.header.prompt.as_ref())
-            .map(|p| PromptView::of(p, "instrument", InstrumentLibrary::problem(state, p)));
+            .map(|p| PromptView::of::<InstrumentLibrary>(state, p, "instrument"));
         SynthView {
             rows,
             total: state.catalog.shelf.entries().len(),

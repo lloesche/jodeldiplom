@@ -6,9 +6,10 @@
 //! (its engine, its envelope, its parameters, by their tables:
 //! [`jodel_synth::params`]), a layered instrument's layers each edited on its
 //! own. An edit lives in the state's book of instruments
-//! ([`crate::core::book`]) until it is saved or undone; the header's
-//! actions write the library ([`library`]: New, Save, Save as, As built,
-//! Undo edits, Rename, Delete), the name a new instrument is given checked as
+//! ([`crate::core::book`]) until it is saved or discarded, each a step of
+//! the tab's history ([`crate::core::history`]: `ctrl+z` undoes it); the
+//! header's actions write the library ([`library`]: New, Save, Save as, As
+//! built, Discard edits, Rename, Delete), the name a new instrument is given checked as
 //! the library checks it. The keyboard plays the instrument selected, as
 //! edited: two octaves on screen, and the computer's keys (`a` to `'` the
 //! white keys, `w e t y u o p` the black ones, `z` and `x` an octave down
@@ -151,12 +152,12 @@ pub fn key_note(octave: i32, k: u8) -> f32 {
 /// The layer shown changed by `change`, if that changes it.
 fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
     if let Some((name, _)) = layer(state) {
-        state.patches.edit(&name, change);
+        state.patches.edit(&mut state.history, &name, change);
     }
 }
 
 /// The instrument `name` selected, its first layer shown.
-fn select(state: &mut State, name: &str) {
+pub(crate) fn select(state: &mut State, name: &str) {
     if state.synth.instrument.as_deref() != Some(name) {
         state.synth.instrument = Some(name.to_owned());
         state.synth.layer = 0;

@@ -4,7 +4,7 @@
 //! ([`crate::themes::catalog::Catalog::jingles`]: the built-in ones, then
 //! the user's own; an edited built-in one and the user's own marked),
 //! searched by name after `/`; across the top the header's actions on the
-//! jingle selected (New, Save, Save as, As built, Undo edits, Rename,
+//! jingle selected (New, Save, Save as, As built, Discard edits, Rename,
 //! Delete: [`library`], the flow [`crate::core::header`]'s, as the Synth
 //! tab's); in the middle its tracks over its grid, a row each, the track
 //! chosen unfolding into its piano roll (a track of notes on the grid) or
@@ -12,7 +12,8 @@
 //! jingle
 //! ([`crate::core::book::JingleBook`]), checked as its file is
 //! ([`crate::jingle::Jingle::applied`]): one refused changes nothing and
-//! says why.
+//! says why. Each is a step of the tab's history
+//! ([`crate::core::history`]: `ctrl+z` undoes it, the jingle selected).
 //!
 //! Everything is heard where it is made ([`preview`]): the jingle, a track
 //! of it alone, from the cursor on, a jingle of the list; a note as it is

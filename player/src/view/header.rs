@@ -5,7 +5,9 @@
 
 use std::fmt;
 
-use crate::core::header::{Ask, Can, Prompt};
+use crate::core::book::Loss;
+use crate::core::header::{Ask, Can, Desk, Prompt};
+use crate::core::State;
 use crate::library::Origin;
 
 /// The prompt.
@@ -20,23 +22,26 @@ pub struct PromptView {
     pub text: String,
     /// Why it cannot be done as written (none: it can).
     pub problem: Option<String>,
+    /// What As built would take from the item.
+    pub loss: Loss,
 }
 
 impl PromptView {
-    /// `p` as shown, one of `what`, `problem` why it cannot be done.
-    pub fn of(p: &Prompt, what: &'static str, problem: Option<String>) -> PromptView {
+    /// `p` of `D`'s tab as shown, one of `what`.
+    pub(crate) fn of<D: Desk>(state: &State, p: &Prompt, what: &'static str) -> PromptView {
         PromptView {
             ask: p.ask,
             what,
             item: p.item.clone(),
             text: p.text.clone(),
-            problem,
+            problem: D::problem(state, p),
+            loss: D::loss(state, &p.item),
         }
     }
 
     /// What it asks ([`Ask::question`]).
     pub fn question(&self) -> String {
-        self.ask.question(self.what, &self.item)
+        self.ask.question(self.what, &self.item, self.loss)
     }
 }
 

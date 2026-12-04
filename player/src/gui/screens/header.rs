@@ -1,6 +1,6 @@
 //! A library tab's header (the Synth tab's, the Sequencer tab's:
 //! [`crate::core::header`]): the item selected (the tab's own title) and
-//! its actions (New, Save, Save as, As built, Undo edits, Rename, Delete),
+//! its actions (New, Save, Save as, As built, Discard edits, Rename, Delete),
 //! each faded where it does nothing to this item; while a name is written
 //! or a removal confirmed, the prompt in their place: the name in a well as
 //! it is typed and why the library would refuse it, or what the removal

@@ -316,7 +316,7 @@ fn settings_rows_show_their_controls() {
 /// The help on a window of 120 × 50 cells: its first page.
 #[test]
 fn help() {
-    let mut state = common::playing_state(120, 50);
+    let mut state = common::playing_state(120, 53);
     state.screen = Screen::Help;
     let text = format!("{}{}", HelpPage::of(&state), bar_of(&state));
     has(

@@ -12,6 +12,7 @@ use iced::{Point, Rectangle};
 
 use crate::app::App;
 use crate::core::desk::Channel;
+use crate::core::history::Gesture;
 use crate::core::lanes::{self, Block};
 use crate::core::lyric_edit::screen;
 use crate::core::lyric_edit::{self, LyricsEdit, Part};
@@ -307,12 +308,14 @@ impl PointerState {
     }
 
     /// A widget's press at `at` holds `grab` (unless another holds the
-    /// pointer already): what it does there carried out, and held on to if
-    /// the core took it. Whether it did anything.
+    /// pointer already): its gesture begun (what it edits until it is let
+    /// go of is one step), what it does there carried out, and held on to
+    /// if the core took it. Whether it did anything.
     pub fn grab(&mut self, app: &mut App, grab: Grab, at: Point) -> bool {
         if self.grab.is_some() {
             return false;
         }
+        dispatch(app, Action::Gesture(Gesture::Press));
         if let Some(action) = grab.pressed(at, &app.state) {
             dispatch(app, action);
         }

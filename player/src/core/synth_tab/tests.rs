@@ -91,7 +91,7 @@ fn a_built_in_instrument_is_edited_saved_and_set_back() {
     );
     synth(&mut state, SynthAction::SlideEnd);
     assert_eq!(state.patches.status("Pop"), Status::Edited);
-    assert!(can(&state).does(Ask::Save) && can(&state).does(Ask::Undo));
+    assert!(can(&state).does(Ask::Save) && can(&state).does(Ask::Discard));
     let edited = layer(&state).unwrap().1;
     let fx = op(&mut state, Op::SynthSave);
     assert_eq!(
@@ -117,7 +117,7 @@ fn a_built_in_instrument_is_edited_saved_and_set_back() {
             share: 0.1,
         },
     );
-    let fx = op(&mut state, Op::SynthUndo);
+    let fx = op(&mut state, Op::SynthDiscard);
     assert!(jobs(&fx).is_empty());
     assert_eq!(layer(&state).unwrap().1, edited);
     // As built, asked first: nothing written until it is confirmed.
@@ -176,7 +176,7 @@ fn a_new_instrument_is_named_renamed_and_deleted() {
     nudge(&mut state);
     op(&mut state, Op::SynthRename);
     assert!(state.synth.header.prompt.is_none());
-    op(&mut state, Op::SynthUndo);
+    op(&mut state, Op::SynthDiscard);
     op(&mut state, Op::SynthRename);
     write(&mut state, "Glimmer");
     let fx = op(&mut state, Op::Accept);
@@ -307,7 +307,7 @@ fn a_read_only_library_refuses_every_write() {
         synth(&mut state, SynthAction::Ask(ask));
         assert!(state.synth.header.prompt.is_none(), "{ask:?}");
     }
-    op(&mut state, Op::SynthUndo);
+    op(&mut state, Op::SynthDiscard);
     assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
 }
 

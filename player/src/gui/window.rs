@@ -7,6 +7,11 @@
 //!   its moves come here from anywhere while it is held. Every button's
 //!   release comes here, whichever widget it was over, so nothing stays
 //!   held.
+//! - A press of the pointer until its release, and a key until it is let
+//!   go of, are gestures ([`crate::core::history::Gesture`]): what they
+//!   edit is one step of the history. A widget whose press edits at once
+//!   begins it itself ([`Message::Press`], a grab), as the window hears
+//!   the press only after the widget's message.
 //! - Ticks: one decision each ([`super::paint`]): every refresh of the
 //!   display while something moves smoothly (from inside each redraw,
 //!   [`super::pacer`]), 30 a second while only the spectrum and the clock
@@ -33,6 +38,7 @@ use super::wake::{Wake, Wakes};
 use super::widgets::cover::Covers;
 use crate::app::{App, AppOptions};
 use crate::core::desk::{Channel, DeskAction};
+use crate::core::history::Gesture;
 use crate::core::keymap;
 use crate::core::preview::Ctrl;
 use crate::core::synth_tab::SynthAction;
@@ -50,11 +56,15 @@ pub enum Message {
     Rest(Instant),
     /// A player's thread has news.
     Wake,
-    /// A key, a button let go of, or the window opened, resized, rescaled,
-    /// unfocused, closing.
+    /// A key, the main button pressed, a button let go of, or the window
+    /// opened, resized, rescaled, unfocused, closing.
     Event(iced::Event, window::Id),
     /// A widget's action for the core.
     Act(Action),
+    /// A widget's action for the core as the pointer presses it: the
+    /// press's gesture begun first ([`Gesture::Press`]), so what the
+    /// press and its drag edit is one step.
+    Press(Action),
     /// A widget's command for the core, and the one it is with shift held
     /// (Enter Karaoke Mode: in where the song is).
     OpShifted(keymap::Op, keymap::Op),
@@ -366,6 +376,11 @@ impl Gui {
                 self.act(action);
                 Task::none()
             }
+            Message::Press(action) => {
+                self.act(Action::Gesture(Gesture::Press));
+                self.act(action);
+                Task::none()
+            }
             Message::OpShifted(plain, shifted) => {
                 let shift = self.modifiers.shift();
                 self.act(Action::Op(if shift { shifted } else { plain }));
@@ -495,6 +510,9 @@ impl Gui {
                         {
                             self.act(Action::Synth(SynthAction::LetGo));
                         }
+                        // Nor a button or a key let go of there.
+                        self.act(Action::Gesture(Gesture::Release));
+                        self.act(Action::Gesture(Gesture::KeyUp));
                     }
                     _ => {}
                 }
@@ -533,6 +551,13 @@ impl Gui {
                 if let Phase::Running(app) = &mut self.phase {
                     self.paint.dirty |= self.pointer.up(app, button);
                 }
+                // What the press edited, and its drag, was one step.
+                self.act(Action::Gesture(Gesture::Release));
+            }
+            // A press is a gesture until it is let go of (one a widget's
+            // press began already goes on).
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                self.act(Action::Gesture(Gesture::Press));
             }
             iced::Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
                 let was = super::keys::ctrl_alone(self.modifiers);
@@ -547,10 +572,12 @@ impl Gui {
                 }
             }
             iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => {
-                // What the key held ends, where it is going on.
+                // What the key held ends, where it is going on; what it
+                // edited (its repeats) was one step.
                 for op in super::keys::released(&key) {
                     self.act(Action::Released(op));
                 }
+                self.act(Action::Gesture(Gesture::KeyUp));
             }
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
@@ -790,9 +817,10 @@ impl Gui {
 
     pub(super) fn subscription(&self) -> Subscription<Message> {
         let events = event::listen_with(|event, _status, id| match &event {
-            iced::Event::Keyboard(_) | iced::Event::Mouse(mouse::Event::ButtonReleased(_)) => {
-                Some(Message::Event(event, id))
-            }
+            iced::Event::Keyboard(_)
+            | iced::Event::Mouse(
+                mouse::Event::ButtonPressed(mouse::Button::Left) | mouse::Event::ButtonReleased(_),
+            ) => Some(Message::Event(event, id)),
             iced::Event::Window(
                 window::Event::Opened { .. }
                 | window::Event::Resized(_)

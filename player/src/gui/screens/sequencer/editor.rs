@@ -17,9 +17,10 @@ use crate::core::sequencer::grid::GridAction;
 use crate::core::sequencer::library::FIRST_INSTRUMENT;
 use crate::core::sequencer::preview::{Listen, TRANSPOSE};
 use crate::core::sequencer::SeqAction;
+use crate::core::Action;
 use crate::gui::look::{self, size, space};
 use crate::gui::widgets::sequencer::steps::{GAP, HEADER, ROW};
-use crate::gui::widgets::sequencer::{self, roll, Focus, View};
+use crate::gui::widgets::sequencer::{self, roll, By, Focus, View};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::jingle::edit::{Edit, TrackOp};
@@ -77,14 +78,22 @@ pub(super) fn widget_view(s: &SeqView) -> View {
     }
 }
 
-/// What the widgets' action is to the tab.
-pub(super) fn widget_action(a: sequencer::Action) -> Message {
-    match a {
-        sequencer::Action::Select { track } => grid(GridAction::Track(track)),
-        sequencer::Action::Edit(e) => grid(GridAction::Edit(e)),
-        sequencer::Action::Press { focus, edit } => grid(GridAction::Press { focus, edit }),
-        sequencer::Action::Mute { track } => listen(Listen::Mute(track)),
-        sequencer::Action::Solo { track } => listen(Listen::Solo(track)),
+/// What the widgets' action is to the tab, said `by` a press (its gesture
+/// begun first: [`Message::Press`]) or a drag.
+pub(super) fn widget_action(a: sequencer::Action, by: By) -> Message {
+    let said = match a {
+        sequencer::Action::Select { track } => SeqAction::Grid(GridAction::Track(track)),
+        sequencer::Action::Edit(e) => SeqAction::Grid(GridAction::Edit(e)),
+        sequencer::Action::Press { focus, edit } => {
+            SeqAction::Grid(GridAction::Press { focus, edit })
+        }
+        sequencer::Action::Mute { track } => SeqAction::Listen(Listen::Mute(track)),
+        sequencer::Action::Solo { track } => SeqAction::Listen(Listen::Solo(track)),
+    };
+    let action = Action::Sequencer(said);
+    match by {
+        By::Press => Message::Press(action),
+        By::Drag => Message::Act(action),
     }
 }
 

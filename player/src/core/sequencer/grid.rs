@@ -80,7 +80,7 @@ pub(super) fn edit(state: &mut State, e: &Edit) -> bool {
     };
     match now.applied(e) {
         Ok(next) => {
-            state.jingles.set(&name, next);
+            state.jingles.set(&mut state.history, &name, next);
         }
         Err(why) => {
             state.info(format!("Not so: {why}"));

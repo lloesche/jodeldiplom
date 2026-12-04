@@ -426,7 +426,7 @@ fn a_drag_ends_as_its_roll_folds() {
         jingle: Rc::clone(&m),
         track: 0,
         view,
-        on_action: Box::new(|a: Action| a),
+        on_action: Box::new(|a: Action, _: super::By| a),
     };
     let (open, folded) = (
         sheet(chosen),

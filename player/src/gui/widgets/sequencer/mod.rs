@@ -115,6 +115,16 @@ pub enum Action {
     },
 }
 
+/// What said an [`Action`]: the pointer's press (its gesture begins:
+/// what it and its drag edit is one step), or its drag after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    /// The press.
+    Press,
+    /// The drag.
+    Drag,
+}
+
 /// What the widgets show besides the jingle.
 #[derive(Clone, Copy, Debug)]
 pub struct View {

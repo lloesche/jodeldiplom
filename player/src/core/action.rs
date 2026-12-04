@@ -289,6 +289,9 @@ pub enum Action {
     /// [`crate::core::singing::Demo`]; a key of the Synth tab's keyboard
     /// lets its note go).
     Released(crate::core::keymap::Op),
+    /// A press of the pointer, or a key, begun or ended: what is edited in
+    /// between is one step of the history ([`crate::core::history`]).
+    Gesture(crate::core::history::Gesture),
     /// Select a list row (mouse).
     SelectRow(usize),
     /// A click on a list row: selects it, and a second click soon after

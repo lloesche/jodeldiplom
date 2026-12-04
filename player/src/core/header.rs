@@ -1,6 +1,6 @@
 //! A library tab's header: what it does to the item selected (the Synth
 //! tab's instruments, the Sequencer tab's jingles), the same seven actions
-//! ([`Ask`]: New, Save, Save as, As built, Undo edits, Rename, Delete) and
+//! ([`Ask`]: New, Save, Save as, As built, Discard edits, Rename, Delete) and
 //! the same flow for both. Each tab says what its library is ([`Desk`]:
 //! its item selected, what each action does to it, and how it is written);
 //! the rest is here, once:
@@ -18,6 +18,7 @@
 //!   the writer says it is written, the edits a copy took dropped then
 //!   ([`answered`]).
 
+use super::book::Loss;
 use super::keymap::Op;
 use super::{Effect, State};
 use crate::library::{Entry, Item, Origin, Shelf};
@@ -35,7 +36,7 @@ pub enum Ask {
     /// The built-in item set back as built (confirmed first).
     AsBuilt,
     /// The item's edits not saved dropped.
-    Undo,
+    Discard,
     /// The user's own item renamed (its new name asked).
     Rename,
     /// The user's own item deleted (confirmed first).
@@ -49,7 +50,7 @@ impl Ask {
         Ask::Save,
         Ask::SaveAs,
         Ask::AsBuilt,
-        Ask::Undo,
+        Ask::Discard,
         Ask::Rename,
         Ask::Delete,
     ];
@@ -61,7 +62,7 @@ impl Ask {
             Ask::Save => "Save",
             Ask::SaveAs => "Save as…",
             Ask::AsBuilt => "As built",
-            Ask::Undo => "Undo edits",
+            Ask::Discard => "Discard edits",
             Ask::Rename => "Rename",
             Ask::Delete => "Delete",
         }
@@ -74,21 +75,21 @@ impl Ask {
             Ask::Rename => "Rename",
             Ask::Delete => "Delete",
             Ask::AsBuilt => "Set back",
-            Ask::Save | Ask::SaveAs | Ask::Undo => "Save",
+            Ask::Save | Ask::SaveAs | Ask::Discard => "Save",
         }
     }
 
     /// What the prompt asks of the item `name` (one of what a library
     /// holds, `what`: "instrument", "jingle"): before the name written, or the
-    /// whole question of a confirmation.
-    pub fn question(self, what: &str, name: &str) -> String {
+    /// whole question of a confirmation (As built: what it takes, `loss`).
+    pub fn question(self, what: &str, name: &str, loss: Loss) -> String {
         match self {
             Ask::New => format!("A new {what} named"),
             Ask::SaveAs => format!("Save {name} as"),
             Ask::Rename => format!("Rename {name} to"),
             Ask::Delete => format!("Delete {name}? It cannot be undone."),
-            Ask::AsBuilt => format!("Set {name} back as built? Your saved changes to it go."),
-            Ask::Save | Ask::Undo => String::new(),
+            Ask::AsBuilt => format!("Set {name} back as built? {}", loss.said()),
+            Ask::Save | Ask::Discard => String::new(),
         }
     }
 
@@ -99,12 +100,12 @@ impl Ask {
 
     /// Whether it asks first (a name, or a confirmation).
     pub fn prompts(self) -> bool {
-        !matches!(self, Ask::Save | Ask::Undo)
+        !matches!(self, Ask::Save | Ask::Discard)
     }
 
     /// Whether it writes the library.
     fn writes(self) -> bool {
-        self != Ask::Undo
+        self != Ask::Discard
     }
 }
 
@@ -270,6 +271,9 @@ pub(crate) trait Desk {
     /// The item `from` as it is now saved as the user's own `name` ([`wait`]
     /// for it, its edits dropped once written).
     fn save_as(state: &mut State, from: &str, name: &str, fx: &mut Vec<Effect>);
+    /// What setting the item `name` back as built takes away (nothing:
+    /// As built does nothing to it).
+    fn loss(state: &State, name: &str) -> Loss;
     /// The built-in item `name` set back as built (the user's file of it
     /// gone, and its edits).
     fn as_built(state: &mut State, name: &str, fx: &mut Vec<Effect>);
@@ -415,7 +419,7 @@ pub(crate) fn of_op<D: Desk>(op: Op) -> Option<Ask> {
 
 /// Whether `ask` does anything to the item selected on `D`'s tab, and may
 /// be done now: the text its prompt starts with (none for one that asks
-/// nothing first: Save, Undo edits), or why not. The header's fading and
+/// nothing first: Save, Discard edits), or why not. The header's fading and
 /// every refusal come from here.
 pub(crate) fn check<D: Desk>(state: &State, ask: Ask) -> Result<Option<String>, Refusal> {
     let text = D::check(state, selected_name::<D>(state), ask).map_err(Refusal::Nothing)?;
@@ -541,7 +545,7 @@ pub(crate) fn confirm<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
         }
         Ask::Delete => delete::<D>(state, &p.item, fx),
         Ask::AsBuilt => D::as_built(state, &p.item, fx),
-        Ask::Save | Ask::Undo => {}
+        Ask::Save | Ask::Discard => {}
     }
 }
 

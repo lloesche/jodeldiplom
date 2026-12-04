@@ -28,7 +28,7 @@ use iced::{Element, Event, Fill, Point, Rectangle, Renderer, Size, Theme};
 use super::scale::Rows;
 use super::{
     bar_numbers, beats, cursor_patch, hand, kind, note_clay, note_hand, row_fill, ruler,
-    steps_across, tone, write, Action, Columns, Focus, On, Shown, View,
+    steps_across, tone, write, Action, By, Columns, Focus, On, Shown, View,
 };
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
@@ -443,7 +443,7 @@ pub fn piano_roll<'a, Message: 'a>(
     jingle: Rc<Jingle>,
     track: usize,
     view: View,
-    on_action: impl Fn(Action) -> Message + 'a,
+    on_action: impl Fn(Action, By) -> Message + 'a,
 ) -> Element<'a, Message> {
     let words = Canvas::new(Sheet {
         jingle: Rc::clone(&jingle),
@@ -527,7 +527,7 @@ pub(super) struct Sheet<'a, Message> {
     pub(super) jingle: Rc<Jingle>,
     pub(super) track: usize,
     pub(super) view: View,
-    pub(super) on_action: Box<dyn Fn(Action) -> Message + 'a>,
+    pub(super) on_action: Box<dyn Fn(Action, By) -> Message + 'a>,
 }
 
 /// What the roll keeps between events: what a press took hold of, where
@@ -598,7 +598,8 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         }
         let t = notes(&self.jingle, self.track)?;
         let roll = Roll::local(bounds.size(), t, &self.view);
-        let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());
+        let say =
+            |action, by| Some(canvas::Action::publish((self.on_action)(action, by)).and_capture());
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 let at = cursor.position_in(bounds)?;
@@ -609,7 +610,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
                 let down = down(hit, self.track, t, focus, self.view.span.res);
                 *held = Held::pressed(down.grip(), at);
                 match down.say() {
-                    Some(action) => say(action),
+                    Some(action) => say(action, By::Press),
                     None => Some(canvas::Action::capture()),
                 }
             }
@@ -618,7 +619,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
                 let p = cursor.position()?;
                 let at = Point::new(p.x - bounds.x, p.y - bounds.y);
                 match held.moved(&roll, &self.jingle, at) {
-                    Some(action) => say(action),
+                    Some(action) => say(action, By::Drag),
                     None => Some(canvas::Action::capture()),
                 }
             }

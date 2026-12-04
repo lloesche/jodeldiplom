@@ -25,6 +25,7 @@ mod fit;
 pub mod grid;
 pub mod header;
 mod help;
+pub mod history;
 pub mod karaoke;
 pub mod key;
 pub mod keymap;
@@ -788,6 +789,8 @@ pub struct State {
     /// The jingles edited on the Sequencer tab and kept in the data folder
     /// (each kept, else as built, is what the game plays).
     pub jingles: book::JingleBook,
+    /// What was edited on the tabs that keep a history ([`history`]).
+    pub history: history::History,
     /// The Sequencer tab: the jingle selected, its grid, the search, the
     /// header's prompt, the previews' own.
     pub sequencer: sequencer::SequencerTab,
@@ -889,6 +892,7 @@ impl State {
             patches: book::InstrumentBook::default(),
             library_read_only: false,
             jingles: book::JingleBook::default(),
+            history: history::History::default(),
             sequencer: sequencer::SequencerTab::default(),
             catalog: crate::themes::catalog::Catalog::default(),
             themes_tab,

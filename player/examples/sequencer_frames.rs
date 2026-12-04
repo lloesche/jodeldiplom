@@ -63,7 +63,7 @@ fn rows<'a>(moment: &Rc<Jingle>, view: View) -> Element<'a, Message> {
                 .spacing(steps::GAP)
                 .push(sequencer::header(view)),
             |rows, t| {
-                let lane = sequencer::lane(moment.clone(), t, view, false, |_| Message::Wake);
+                let lane = sequencer::lane(moment.clone(), t, view, false, |_, _| Message::Wake);
                 rows.push(container(lane).height(steps::ROW).boxed())
             },
         )
@@ -80,7 +80,7 @@ fn scene<'a>(moment: &Rc<Jingle>, view: View, roll: bool) -> Element<'a, Message
     };
     let (name, _) = moment.tracks()[track].label();
     let tall = sequencer::roll::height(notes);
-    let roll = sequencer::piano_roll(moment.clone(), track, view, |_| Message::Wake);
+    let roll = sequencer::piano_roll(moment.clone(), track, view, |_, _| Message::Wake);
     let caption = text(format!("{name}: its notes"))
         .size(size::LABEL)
         .font(look::font::label())

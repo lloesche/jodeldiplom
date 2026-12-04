@@ -157,7 +157,7 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
     assert!(
         matches!(
             &pressed[..],
-            [Message::Act(Action::Sequencer(SeqAction::Grid(
+            [Message::Press(Action::Sequencer(SeqAction::Grid(
                 GridAction::Press { .. }
             )))]
         ),
@@ -218,7 +218,7 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     assert!(
         matches!(
             &pressed[..],
-            [Message::Act(Action::Sequencer(SeqAction::Listen(Listen::Mute(t))))] if *t == track
+            [Message::Press(Action::Sequencer(SeqAction::Listen(Listen::Mute(t))))] if *t == track
         ),
         "{pressed:?}"
     );
@@ -228,7 +228,7 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     assert!(
         matches!(
             &pressed[..],
-            [Message::Act(Action::Sequencer(SeqAction::Grid(GridAction::Track(Some(t)))))] if *t == track
+            [Message::Press(Action::Sequencer(SeqAction::Grid(GridAction::Track(Some(t)))))] if *t == track
         ),
         "{pressed:?}"
     );
@@ -265,7 +265,7 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     assert!(
         matches!(
             &pressed[..],
-            [Message::Act(Action::Sequencer(SeqAction::Grid(
+            [Message::Press(Action::Sequencer(SeqAction::Grid(
                 GridAction::Track(None)
             )))]
         ),

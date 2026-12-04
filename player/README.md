@@ -501,6 +501,18 @@ pasted become spaces. `tab` always switches between Browser and Queue. `N`/`P` n
 go to the playing track, its album or its artist folder, `Q` or `ctrl+c`
 quit.
 
+`ctrl+z` undoes the last change on the tab shown, `ctrl+shift+z` (or
+`ctrl+y`) redoes it; on a Mac `cmd` in place of `ctrl`. Each tab keeps
+its own history, in order, across everything it edits: on the Synth tab
+change Bell, then Pluck, and `ctrl+z` twice undoes Pluck, then selects
+Bell and undoes it. One drag of a slider or a note, or a key held, is one
+step; selecting something is never a step, but an undo selects what it
+puts back. Saving does not clear the history, and Discard edits and As
+built are steps too (only the edits come back: a file As built took away
+stays away until it is saved again). The history is in memory, up to 200
+steps a tab. For now the Synth and Sequencer tabs keep one; elsewhere the
+keys say so. While a text is typed (a search, a name) `ctrl+z` is no undo.
+
 Holding `ctrl` in the browser previews, as tuning a radio: once it has
 been held alone for 0.3 s (so `ctrl+s`, `ctrl+l`, `ctrl+v` and `ctrl+c`
 do what they do and preview nothing) the file selected plays from a third
@@ -1687,8 +1699,10 @@ over the built-in one at every start; your own is written again),
 layered one's edited layers are copied with it, named after the new
 instrument and the rest of the layer's name, `BrassPd` of `Brass` saved
 as `Horns` being `Horns Pd`, the other layers staying the originals),
-**As built** (your file over a built-in instrument taken away: it is as
-built again), **Undo edits** (what is not saved dropped), **Rename**
+**As built** (lit whenever a built-in instrument is not as built: its
+edits not saved dropped and your file over it taken away, the question
+saying which of them goes; `ctrl+z` brings the edits back), **Discard
+edits** (what is not saved dropped; `ctrl+z` brings it back), **Rename**
 (your own instruments only; the jingles and the themes' swaps naming it
 follow it) and **Delete** (your own instruments only, and not one a
 layered instrument, a jingle or a theme's swap plays). A name is asked
@@ -1718,8 +1732,9 @@ the keys they play.
 | `K` | save the instrument's edits |
 | `A` | save the instrument as a new one (its name asked) |
 | `E` | rename your own instrument |
-| `U` (or `ctrl+z`) | undo the edits not saved |
-| `del` (or `backspace`) | delete your own instrument, or set an edited built-in one back as built (asked first) |
+| `U` | discard the edits not saved |
+| `del` (or `backspace`) | delete your own instrument, or set a built-in one that is not as built back (asked first) |
+| `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the tab's last change, redo it (`cmd` on a Mac) |
 
 ### The Sequencer tab
 
@@ -1735,7 +1750,7 @@ On the left the jingles' library, built in first, then yours, marked as
 the Synth tab marks instruments, each with a ▶ that plays it; `/`
 searches it. The header is the Synth tab's: New (one empty track of
 notes), Save, Save as (the copy sounds as the original did: its seed
-kept), As built, Undo edits, Rename and Delete (your own jingles only;
+kept), As built, Discard edits, Rename and Delete (your own jingles only;
 not while another jingle plays it inside it, nor deleted while a theme's
 event plays it; a rename takes the themes' lines along).
 
@@ -1777,8 +1792,9 @@ each new pitch it is dragged to.
 | `H` | play the track chosen alone |
 | `m` `s` | mute, solo the track chosen in the previews |
 | `[` `]` | the previews' transpose a step down, up |
-| `C` `K` `A` `E` `U` (or `ctrl+z`) | new, save, save as, rename, undo edits (as on the Synth tab) |
-| `del` (or `backspace`) | delete your own jingle, or set an edited built-in one back as built (asked first) |
+| `C` `K` `A` `E` `U` | new, save, save as, rename, discard edits (as on the Synth tab) |
+| `del` (or `backspace`) | delete your own jingle, or set a built-in one that is not as built back (asked first) |
+| `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the tab's last change (the jingle selected), redo it (`cmd` on a Mac) |
 
 | Key | the grid (after `enter`, or a press on it) |
 |---|---|
@@ -1896,7 +1912,7 @@ first.
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
-| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Undo edits, Rename, Delete), one flow for both |
+| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |

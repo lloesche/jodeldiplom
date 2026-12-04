@@ -2,7 +2,9 @@
 
 Status: approved by the owner (2026-12-04), with both open questions
 taken as proposed: the button becomes "Discard edits", and an undo
-selects the item it reaches. Being built in stages.
+selects the item it reaches. Being built in stages: stage 1 done
+(2026-12-04: `core/history.rs`, the Synth and Sequencer tabs); stages 2
+and 3 to come.
 
 ## What the owner asked for
 

@@ -15,9 +15,13 @@
 //!   copy is written, the original's edits are dropped (they went with
 //!   the copy) and the copy is selected.
 //! - **New** makes an instrument of the engine shown at its defaults.
-//! - **As built** (a built-in instrument with the user's file over it, or a
-//!   layer of it) takes the user's file away: the instrument as built again.
-//! - **Undo edits** drops what is not saved; it writes nothing.
+//! - **As built** (a built-in instrument that is not as built: edited, or
+//!   the user's file over it, or a layer of it so) drops its edits and
+//!   takes the user's file away: the instrument as built again.
+//! - **Discard edits** drops what is not saved; it writes nothing.
+//!
+//! Every edit dropped (Discard edits, As built, the edits a copy took) is
+//! a step of the tab's history: undone, the edits come back.
 //! - **Rename** and **Delete**, the user's own instruments alone, and not one a
 //!   layered instrument strikes.
 
@@ -25,6 +29,7 @@ use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
 use super::{layer, select, Op};
+use crate::core::book::Loss;
 use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
 use crate::core::{Effect, State};
 use crate::instruments::{Entry, Instrument, Kind, Shelf};
@@ -48,22 +53,21 @@ fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
         .collect()
 }
 
-/// Whether the instrument `name` is a built-in one with the user's file over
-/// it (or one kept this session, not read again yet).
-fn over_built_in(state: &State, name: &str) -> bool {
-    let book = &state.patches;
-    let edited = (state.catalog.shelf.entry(name)).is_some_and(|e| e.origin == Origin::Edited);
-    edited || (book.beneath(name).is_some() && book.kept(name).is_some())
+/// What setting the instrument `name` alone back as built takes away (a
+/// layered one's own file, not its layers').
+fn loss_of(state: &State, name: &str) -> Loss {
+    let origin = state.catalog.shelf.entry(name).map(|e| e.origin);
+    state.patches.loss(name, origin)
 }
 
 /// The names `entry`'s As built sets back: it, or a layer of it, where it
-/// is a built-in instrument with the user's file over it.
+/// is a built-in instrument that is not as built.
 fn set_back(state: &State, entry: &Entry) -> Vec<String> {
     let mut names = vec![entry.name.clone()];
     if entry.kind == Kind::Layered {
         names.extend(struck(state, entry).into_iter().map(|(n, _)| n));
     }
-    names.retain(|n| over_built_in(state, n));
+    names.retain(|n| loss_of(state, n).any());
     names
 }
 
@@ -138,7 +142,7 @@ impl Desk for InstrumentLibrary {
             Ask::New => Op::SynthNew,
             Ask::Save => Op::SynthSave,
             Ask::SaveAs => Op::SynthSaveAs,
-            Ask::Undo => Op::SynthUndo,
+            Ask::Discard => Op::SynthDiscard,
             Ask::Rename => Op::SynthRename,
             Ask::AsBuilt | Ask::Delete => Op::SynthDelete,
         }
@@ -160,7 +164,7 @@ impl Desk for InstrumentLibrary {
         match (ask, entry) {
             (Ask::New, _) => Ok("New instrument".to_owned()),
             (_, None) => Err("No instrument is selected".to_owned()),
-            (Ask::Save | Ask::Undo, Some(e)) => {
+            (Ask::Save | Ask::Discard, Some(e)) => {
                 if unsaved(state, e).is_empty() {
                     return Err(format!("{} has no edits", e.name));
                 }
@@ -176,7 +180,7 @@ impl Desk for InstrumentLibrary {
                 Ok(format!("{} copy", e.name))
             }
             (Ask::AsBuilt, Some(e)) => {
-                if set_back(state, e).is_empty() {
+                if !Self::loss(state, &e.name).any() {
                     return Err(format!("{} is as built", e.name));
                 }
                 Ok(String::new())
@@ -200,7 +204,7 @@ impl Desk for InstrumentLibrary {
                     return Err(format!("{} is {}", e.name, users.said()));
                 }
                 if ask == Ask::Rename && !unsaved(state, e).is_empty() {
-                    return Err(format!("Save or undo {}'s edits first", e.name));
+                    return Err(format!("Save or discard {}'s edits first", e.name));
                 }
                 Ok(match ask {
                     Ask::Rename => e.name.clone(),
@@ -298,15 +302,27 @@ impl Desk for InstrumentLibrary {
         state.info(format!("{from} saved as {name}"));
     }
 
-    /// The built-in instrument `name` as built: the user's file of it and of
-    /// each built-in layer of it taken away, and their edits.
+    /// What As built takes from the instrument `name` and each layer of it.
+    fn loss(state: &State, name: &str) -> Loss {
+        let Some(entry) = state.catalog.shelf.entry(name) else {
+            return Loss::default();
+        };
+        (set_back(state, entry).iter()).fold(Loss::default(), |all, n| all.with(loss_of(state, n)))
+    }
+
+    /// The built-in instrument `name` as built: the edits of it and of each
+    /// built-in layer of it dropped, and the user's files of them taken
+    /// away.
     fn as_built(state: &mut State, name: &str, fx: &mut Vec<Effect>) {
         let Some(entry) = state.catalog.shelf.entry(name).cloned() else {
             return;
         };
         for back in set_back(state, &entry) {
-            state.patches.revert(&back);
-            header::send::<InstrumentLibrary>(ItemJob::Revert { name: back }, fx);
+            let saved = loss_of(state, &back).saved;
+            state.patches.revert(&mut state.history, &back);
+            if saved {
+                header::send::<InstrumentLibrary>(ItemJob::Revert { name: back }, fx);
+            }
         }
         state.info(format!("{name} as built"));
     }
@@ -319,19 +335,19 @@ impl Desk for InstrumentLibrary {
         };
         for layer in unsaved(state, &entry) {
             if !keep {
-                state.patches.undo(&layer);
+                state.patches.discard(&mut state.history, &layer);
             } else if let Ok(patch) = state.patches.keep(&layer) {
                 let item = Instrument::Patch(patch);
                 header::send::<InstrumentLibrary>(ItemJob::Save { name: layer, item }, fx);
             }
         }
-        let done = if keep { "saved" } else { "edits undone" };
+        let done = if keep { "saved" } else { "edits discarded" };
         state.info(format!("{name}: {done}"));
     }
 
     fn drop_edits(state: &mut State, names: &[String]) {
         for name in names {
-            state.patches.undo(name);
+            state.patches.discard(&mut state.history, name);
         }
     }
 

@@ -538,7 +538,7 @@ fn a_built_in_jingle_is_edited_saved_and_set_back() {
         &mut state,
         GridAction::Edit(Edit::track(1, TrackOp::Remove)),
     );
-    let fx = op(&mut state, Op::SeqLibrary(Ask::Undo));
+    let fx = op(&mut state, Op::SeqLibrary(Ask::Discard));
     assert!(jobs(&fx).is_empty());
     assert_eq!(jingle(&state), Some(&edited));
     // As built, asked first: nothing written until it is confirmed.
@@ -600,7 +600,7 @@ fn a_new_jingle_is_named_copied_renamed_and_deleted() {
     );
     op(&mut state, Op::SeqLibrary(Ask::Rename));
     assert!(state.sequencer.header.prompt.is_none());
-    op(&mut state, Op::SeqLibrary(Ask::Undo));
+    op(&mut state, Op::SeqLibrary(Ask::Discard));
     op(&mut state, Op::SeqLibrary(Ask::Rename));
     write(&mut state, "dang");
     let fx = op(&mut state, Op::Accept);
@@ -677,7 +677,7 @@ fn a_read_only_library_refuses_every_write() {
         seq(&mut state, SeqAction::Ask(ask));
         assert!(state.sequencer.header.prompt.is_none(), "{ask:?}");
     }
-    op(&mut state, Op::SeqLibrary(Ask::Undo));
+    op(&mut state, Op::SeqLibrary(Ask::Discard));
     assert_eq!(state.jingles.status("zap"), Status::AsBuilt);
 }
 
