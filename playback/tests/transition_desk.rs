@@ -276,9 +276,10 @@ fn the_queue_given_anew_in_the_window_keeps_or_calls_off_the_mix() {
 }
 
 /// Every track started is the one its index names in the queue said
-/// last before it (no index left naming another file).
-fn started_where_the_queue_says(seen: &[Event]) {
-    let mut queue: Vec<std::path::PathBuf> = Vec::new();
+/// last before it (`queue` before any is said): no index left naming
+/// another file.
+fn started_where_the_queue_says(queue: &[std::path::PathBuf], seen: &[Event]) {
+    let mut queue = queue.to_vec();
     for e in seen {
         match e {
             Event::QueueChanged { queue: q, .. } => queue = q.clone(),
@@ -320,7 +321,7 @@ fn the_next_track_being_handed_over_to_stays_when_the_queue_leaves_it_out() {
         })
         .collect();
     assert_eq!(queues.last(), Some(&vec![file(0), file(1), file(2)]));
-    started_where_the_queue_says(&seen);
+    started_where_the_queue_says(&[file(0), file(1), file(2)], &seen);
 }
 
 /// `Next` cuts the mix short, and once it has handed over to the next
@@ -350,7 +351,7 @@ fn the_next_track_handed_over_to_stays_when_the_queue_leaves_it_out() {
     desk.player.arrange(vec![file(0), file(2)]).unwrap();
     seen.extend(step_to_end(&desk.gate, &desk.events));
     drop(desk);
-    started_where_the_queue_says(&seen);
+    started_where_the_queue_says(&[file(0), file(1), file(2)], &seen);
     assert!(
         started(&seen).iter().any(|s| s.info.path == file(1)),
         "the track handed over to is heard"
@@ -360,6 +361,72 @@ fn the_next_track_handed_over_to_stays_when_the_queue_leaves_it_out() {
         _ => None,
     });
     assert_eq!(last, Some(vec![file(0), file(1), file(2)]));
+}
+/// The ends heard: track index and whether it played to its end.
+fn ended(seen: &[Event]) -> Vec<(usize, bool)> {
+    seen.iter()
+        .filter_map(|e| match e {
+            Event::TrackEnded { index, finished } => Some((*index, *finished)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `Next` cuts the mix short and the queue is given anew at once, the
+/// playing track and its next one both in the list, the next before it:
+/// the next is taken from there to right after the playing one, which
+/// ends under its new index, and the next starts under its own.
+#[test]
+fn the_next_track_being_handed_over_to_goes_right_after_the_playing_one() {
+    let _serial = serial();
+    let (dir, _, desk) = three("desk-arranged-cut-moved", 12.0, options());
+    let file = |k: usize| dir.join(format!("{k}.wav"));
+    desk.player.transition(plan(0, 5.0, 1.0)).unwrap();
+    let mut seen = heard_at(&desk, 0, 6.0);
+    desk.player.next().unwrap();
+    desk.player
+        .arrange(vec![file(2), file(1), file(0)])
+        .unwrap();
+    seen.extend(step_to_end(&desk.gate, &desk.events));
+    drop(desk);
+    let last = seen.iter().rev().find_map(|e| match e {
+        Event::QueueChanged { queue, .. } => Some(queue.clone()),
+        _ => None,
+    });
+    assert_eq!(last, Some(vec![file(2), file(0), file(1)]));
+    started_where_the_queue_says(&[file(0), file(1), file(2)], &seen);
+    // (Said again once it is back on its own route.)
+    let mut started: Vec<_> = started(&seen)
+        .iter()
+        .map(|s| (s.index, s.info.path.clone()))
+        .collect();
+    started.dedup();
+    assert_eq!(started, [(2, file(1))]);
+    // "0" ends at 1 (cut short, as `Next` does), "1" at 2: the queue's end.
+    assert_eq!(ended(&seen).iter().map(|e| e.0).collect::<Vec<_>>(), [1, 2]);
+}
+
+/// `Next` cuts the mix short and its next track is taken out at once: it
+/// goes as the track on air would, and the one after it plays from its
+/// start under its own index.
+#[test]
+fn the_next_track_being_handed_over_to_removed_gives_way_to_the_one_after() {
+    let _serial = serial();
+    let (dir, _, desk) = three("desk-removed-cut", 12.0, options());
+    let file = |k: usize| dir.join(format!("{k}.wav"));
+    desk.player.transition(plan(0, 5.0, 1.0)).unwrap();
+    let mut seen = heard_at(&desk, 0, 6.0);
+    desk.player.next().unwrap();
+    desk.player.remove(1).unwrap();
+    seen.extend(step_to_end(&desk.gate, &desk.events));
+    drop(desk);
+    started_where_the_queue_says(&[file(0), file(1), file(2)], &seen);
+    let mut started: Vec<_> = started(&seen)
+        .iter()
+        .map(|s| (s.index, s.info.path.clone()))
+        .collect();
+    started.dedup();
+    assert_eq!(started, [(1, file(2))], "the removed one never starts");
 }
 /// The device's samples of one stream.
 fn samples_of(streams: &[(jodel_output::StreamFormat, Vec<u8>)]) -> Vec<i32> {

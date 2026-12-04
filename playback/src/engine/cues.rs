@@ -155,6 +155,11 @@ impl CueQueue {
         }
     }
 
+    /// The cues' events, in the order they are heard.
+    pub(super) fn events(&self) -> impl Iterator<Item = &CueEvent> {
+        self.0.iter().map(|c| &c.event)
+    }
+
     /// The frame of the last cue, if any.
     pub(super) fn last_at(&self) -> Option<u64> {
         self.0.back().map(|c| c.at)

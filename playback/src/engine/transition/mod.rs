@@ -652,6 +652,28 @@ impl Engine {
         }
     }
 
+    /// Whether the transition's plan names its tracks by identity: armed
+    /// or prepared, the playing track is its `from` and its next track
+    /// (parked) its `into`, the one after it; settling, the track on air
+    /// is its `into`. For `debug_assert!` only.
+    pub(super) fn plan_names_its_tracks(&self) -> bool {
+        let Some(t) = self.transition.as_ref() else {
+            return true;
+        };
+        let (from, into) = (t.plan.from, t.plan.into);
+        let playing = self.head.playing.as_ref().map(|a| a.index);
+        let parked = self.desk.as_deref().and_then(|p| p.playing.as_ref());
+        let in_queue = into < self.queue.len();
+        match &t.phase {
+            Phase::Settling { .. } => in_queue && playing.is_none_or(|b| b == into),
+            Phase::Armed | Phase::Prepared(_) => {
+                let parked_ok = !matches!(t.phase, Phase::Prepared(_))
+                    || parked.is_none_or(|b| b.index == into);
+                in_queue && into == from + 1 && playing.is_none_or(|a| a == from) && parked_ok
+            }
+        }
+    }
+
     /// A transition's next track that is heard after the playing one
     /// whatever the queue says: handed over to (settling), or being handed
     /// over to (`Next` cut the mix short). Its index.

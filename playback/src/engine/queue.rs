@@ -109,7 +109,8 @@ impl Engine {
 
     /// What track `index` is to playback, from the timeline: ahead when a
     /// track other than it is heard, no transition is under way, and its
-    /// start is queued or it is the track waiting.
+    /// start is queued or it is the track waiting; heard when it is heard,
+    /// playing, waiting or a transition's committed next track.
     fn removed(&self, index: usize) -> Removed {
         let heard = self.heard.as_ref().map(|h| h.index);
         let start = self
@@ -122,7 +123,10 @@ impl Engine {
         }
         let playing = self.head.playing.as_ref().map(|t| t.index);
         let waiting = self.next.as_ref().map(|t| t.index);
-        if [heard, playing, waiting].contains(&Some(index)) {
+        // A transition's next track handed over to, or being handed over
+        // to, is heard whatever the queue says: as the track on air.
+        let committed = self.committed();
+        if [heard, playing, waiting, committed].contains(&Some(index)) {
             Removed::Heard
         } else {
             Removed::Other
@@ -261,20 +265,56 @@ impl Engine {
         })
     }
 
-    /// Whether every track the engine plays or has decoded names its own
-    /// file by its index (none kept an index that now names another).
+    /// Whether every queue index the engine holds names its own track, by
+    /// its file and, where the engine knows which track it is, by identity
+    /// (so a stale index onto another copy of the same file is caught): the
+    /// tracks decoded, the one heard, the cues to be heard (each start by
+    /// its file; each end that of the track started last before it, or of
+    /// the one heard; a hold within the queue), the queue's last track
+    /// played, and a transition's tracks. For `debug_assert!` only.
     fn indices_name_their_tracks(&self) -> bool {
+        let names = |index: usize, path: &std::path::Path| {
+            self.queue.get(index).map(PathBuf::as_path) == Some(path)
+        };
         let parked = self.desk.as_deref().and_then(|p| p.playing.as_ref());
         let switch = self.head.switch.as_ref().map(|s| &s.track);
-        [
+        let tracks = [
             self.head.playing.as_ref(),
             self.next.as_ref(),
             parked,
             switch,
-        ]
-        .into_iter()
-        .flatten()
-        .all(|t| self.queue.get(t.index) == Some(&t.info.path))
+        ];
+        let decoded = tracks
+            .iter()
+            .flatten()
+            .all(|t| names(t.index, &t.info.path) && t.held.events().all(|e| self.cue_names(e)));
+        let heard = self.heard.as_ref();
+        let heard_ok = heard.is_none_or(|h| names(h.index, &h.info.path));
+        let mut last = heard.map(|h| h.index);
+        let cues_ok = self.cues.events().all(|e| {
+            match e {
+                CueEvent::Started(s, _) => last = Some(s.index),
+                CueEvent::Ended { index } if last.is_some_and(|l| l != *index) => return false,
+                _ => {}
+            }
+            self.cue_names(e)
+        });
+        let tail_ok = self.tail.is_none_or(|t| t < self.queue.len());
+        decoded && heard_ok && cues_ok && tail_ok && self.plan_names_its_tracks()
+    }
+
+    /// Whether a cue's index names its track: a start (and how it is
+    /// heard) by its file, an end or a hold within the queue.
+    fn cue_names(&self, event: &CueEvent) -> bool {
+        let names = |index: usize, path: &std::path::Path| {
+            self.queue.get(index).map(PathBuf::as_path) == Some(path)
+        };
+        match event {
+            CueEvent::Started(s, h) => names(s.index, &s.info.path) && names(h.index, &h.info.path),
+            CueEvent::Heard(h) => names(h.index, &h.info.path),
+            CueEvent::Ended { index } | CueEvent::Held { index } => *index < self.queue.len(),
+            _ => true,
+        }
     }
     /// [`crate::Command::Enqueue`], [`crate::Command::Arrange`],
     /// [`crate::Command::Move`]: when the queue had played out to its end

@@ -14,8 +14,9 @@
 //!   the new list with it put back there, and is reported so.
 //! - **A track that will be heard after it whatever the list says** (a
 //!   transition's next track once it is handed over to, or being handed
-//!   over to) is found the same way, and, left out, is put back right after
-//!   the track before it.
+//!   over to) always goes right after the track before it: taken from where
+//!   the list has it (the occurrence nearest its old index), or put back
+//!   there when the list leaves it out. The queue then says what plays.
 //! - **The track after the one heard keeps its place** when the new list
 //!   has the same path right after it (what is decoded or prepared for it
 //!   stays good).
@@ -52,6 +53,7 @@ pub(super) fn arrange(
     after: Option<usize>,
 ) -> Arrangement {
     let mut map: Vec<Option<usize>> = vec![None; old.len()];
+    // The old index of the track pinned last (its new one is in `map`).
     let mut before: Option<usize> = None;
     for &c in pinned.iter().filter(|&&c| c < old.len()) {
         if map[c].is_some() {
@@ -63,19 +65,32 @@ pub(super) fn arrange(
             .filter(|(j, p)| **p == old[c] && !map.contains(&Some(*j)))
             .min_by_key(|(j, _)| j.abs_diff(c))
             .map(|(j, _)| j);
-        let j = match found {
-            Some(j) => j,
-            None => {
-                let at = before.map_or(c.min(new.len()), |b| b + 1);
+        let placed_before = |map: &[Option<usize>]| before.and_then(|b| map[b]);
+        let at = match (placed_before(&map), found) {
+            // The track heard: where it is.
+            (None, Some(j)) => j,
+            // One committed to follow, there already.
+            (Some(b), Some(j)) if j == b + 1 => j,
+            (_, found) => {
+                // Elsewhere: taken from there, and put right after the
+                // track before it (the heard one, left out: where its old
+                // index falls).
+                if let Some(j) = found {
+                    new.remove(j);
+                    for k in map.iter_mut().flatten().filter(|k| **k > j) {
+                        *k -= 1;
+                    }
+                }
+                let at = placed_before(&map).map_or(c.min(new.len()), |b| b + 1);
                 new.insert(at, old[c].clone());
-                for j in map.iter_mut().flatten().filter(|j| **j >= at) {
-                    *j += 1;
+                for k in map.iter_mut().flatten().filter(|k| **k >= at) {
+                    *k += 1;
                 }
                 at
             }
         };
-        map[c] = Some(j);
-        before = Some(j);
+        map[c] = Some(at);
+        before = Some(c);
     }
     let mut taken = vec![false; new.len()];
     for &j in map.iter().flatten() {
@@ -191,11 +206,13 @@ mod tests {
             pinned("abc", "c", &[0, 1]),
             ("abc".into(), vec![Some(0), Some(1), Some(2)])
         );
-        // In the list, each where it is.
+        // In the list elsewhere: taken from there, right after "a".
         assert_eq!(
             pinned("abc", "bca", &[0, 1]),
-            ("bca".into(), vec![Some(2), Some(0), Some(1)])
+            ("cab".into(), vec![Some(1), Some(2), Some(0)])
         );
+        // There already: left where it is.
+        assert_eq!(pinned("abc", "cab", &[0, 1]).0, "cab");
         // Left out after the heard one that is left out too.
         assert_eq!(pinned("abcd", "d", &[1, 2]).0, "dbc");
         // Not the heard one's place: "b" taken by the one committed.
