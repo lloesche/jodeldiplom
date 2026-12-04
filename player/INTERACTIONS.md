@@ -1781,7 +1781,9 @@ really found, as its workers tell it: never a progress they did not tell.
   cell a patch sunk into the felt and sewn round in the accent, shown
   only while it has them; in the roll on the track unfolded, on a row
   else): `←` `→` a step, `↑` `↓` a track (the roll: a row, off its top or
-  bottom row the track above or below), `enter` a note added or taken
+  bottom row the track above or below; into the roll by the edge it comes
+  in by, so one key goes back), the reveal keeping the row unfolded in
+  view where it fits, else the cursor's line, `enter` a note added or taken
   away, shift with `↑` `↓` the note a degree, `+` `-` (shift with `→`
   `←`) a step longer or shorter, alt with `←` `→` a step earlier or
   later, `del` the note taken away, `r` the cursor's track unfolded or
@@ -1790,6 +1792,9 @@ really found, as its workers tell it: never a progress they did not tell.
   Rename is pressed (`enter` keeps it, `esc` leaves it; the tab left, it
   is let go of).
   - `a_track_unfolds_and_folds_by_its_name_and_the_keys` (`core::sequencer`)
+  - `taking_a_track_away_moves_no_row`
+  - `the_rows_lie_where_the_reveal_reckons_them`
+  - `a_place_shows_whole_where_it_fits_else_what_must` (`gui::widgets::reveal`)
   - `a_name_lands_on_the_track_it_was_begun_on` (`core::sequencer`)
   - `a_name_written_goes_with_the_tab` (`core::sequencer`)
   - `the_keys_move_and_delete_the_note_there` (`core::sequencer`)

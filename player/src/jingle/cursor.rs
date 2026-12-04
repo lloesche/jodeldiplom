@@ -176,13 +176,39 @@ impl Focus {
         }
     }
 
-    /// What `press` comes to with the keys `on` a widget of `jingle`
-    /// shown over `span`.
-    pub fn press(self, press: Press, on: On, span: Span, jingle: &Jingle) -> Answer {
+    /// Where the cursor is with track `open` unfolded (none: none): in its
+    /// roll while it is on that track, on a track's row else.
+    pub fn on(&self, open: Option<usize>) -> On {
+        match open == Some(self.track) {
+            true => On::Roll,
+            false => On::Steps,
+        }
+    }
+
+    /// The row the cursor comes onto in the track of notes `t`, unfolded
+    /// or not (`open`), from the track above (`down`) or below: in its roll
+    /// the edge it comes in by (the top row from above, the lowest from
+    /// below), so the way back is one key; on its row the note at the
+    /// cursor's step, else the track's own pitch.
+    fn row_onto(&self, t: &Notes, open: bool, down: bool, res: i32) -> Row {
+        match (open, t.drum) {
+            (true, Some(_)) => Row::Drum,
+            (true, None) => Row::Degree(if down { t.scale.top() } else { 1 }),
+            (false, _) => {
+                let there = t.at(self.tick - t.start(), res, None).next();
+                there.map_or_else(|| t.default_row(), |k| Row::of(&t.notes[k]))
+            }
+        }
+    }
+
+    /// What `press` comes to with track `open` unfolded (none: none) in
+    /// `jingle` shown over `span`.
+    pub fn press(self, press: Press, open: Option<usize>, span: Span, jingle: &Jingle) -> Answer {
         let moved = |focus: Focus| Answer { focus, edit: None };
         let Some(track) = jingle.tracks.get(self.track) else {
             return moved(self);
         };
+        let on = self.on(open);
         let res = span.res;
         let last = span.tick(span.steps() - 1);
         match (press, on) {
@@ -221,11 +247,9 @@ impl Focus {
                 if to == self.track {
                     return moved(self);
                 }
+                let down = press == Press::Down;
                 let row = match jingle.tracks[to].grid() {
-                    Some(t) => {
-                        let there = t.at(self.tick - t.start(), res, None).next();
-                        there.map_or_else(|| t.default_row(), |k| Row::of(&t.notes[k]))
-                    }
+                    Some(t) => self.row_onto(t, open == Some(to), down, res),
                     None => self.row,
                 };
                 return moved(Focus {
@@ -344,6 +368,11 @@ mod tests {
     use super::*;
     use crate::jingle::{Degree, Len};
 
+    /// The first track unfolded: the cursor on it is in its roll.
+    const ROLL: Option<usize> = Some(0);
+    /// None unfolded: the cursor on a track's row.
+    const ROWS: Option<usize> = None;
+
     fn jingle(text: &str) -> Jingle {
         Jingle::read("test", &format!("lands = \"now\"\n{text}")).unwrap()
     }
@@ -392,19 +421,13 @@ mod tests {
             row: Row::Degree(1),
         };
         for at in [480, 720, 960] {
-            let right = on(at).press(Press::Right, On::Roll, span, &m).focus.tick;
-            let left = on(at).press(Press::Left, On::Roll, span, &m).focus.tick;
+            let right = on(at).press(Press::Right, ROLL, span, &m).focus.tick;
+            let left = on(at).press(Press::Left, ROLL, span, &m).focus.tick;
             assert_eq!((right, left), (1200, 240), "from {at}");
         }
         // A note its patch holds is one step too, off it a step at a time.
-        assert_eq!(
-            on(240).press(Press::Right, On::Roll, span, &m).focus.tick,
-            480
-        );
-        assert_eq!(
-            on(0).press(Press::Right, On::Roll, span, &m).focus.tick,
-            240
-        );
+        assert_eq!(on(240).press(Press::Right, ROLL, span, &m).focus.tick, 480);
+        assert_eq!(on(0).press(Press::Right, ROLL, span, &m).focus.tick, 240);
     }
 
     /// The keys move the cursor across steps, tracks and rows, and edit
@@ -415,13 +438,13 @@ mod tests {
         let span = Span::of(&m);
         let start = Focus::start(&m, 0);
         assert_eq!(start.row, Row::Degree(3));
-        let left = start.press(Press::Left, On::Steps, span, &m);
+        let left = start.press(Press::Left, ROWS, span, &m);
         assert_eq!(left.focus, start);
-        let right = start.press(Press::Right, On::Steps, span, &m).focus;
+        let right = start.press(Press::Right, ROWS, span, &m).focus;
         assert_eq!(right.tick, 240);
-        let down = right.press(Press::Down, On::Steps, span, &m).focus;
+        let down = right.press(Press::Down, ROWS, span, &m).focus;
         assert_eq!((down.track, down.row), (1, Row::Drum));
-        let up = start.press(Press::Up, On::Roll, span, &m).focus;
+        let up = start.press(Press::Up, ROLL, span, &m).focus;
         assert_eq!(up.row, Row::Degree(4));
         // Off the roll's bottom row to the track below (the drum's one
         // row), off the drum's to the track above; over the first track
@@ -430,28 +453,52 @@ mod tests {
             row: Row::Degree(1),
             ..start
         };
-        let below = low.press(Press::Down, On::Roll, span, &m).focus;
+        let below = low.press(Press::Down, ROLL, span, &m).focus;
         assert_eq!((below.track, below.row), (1, Row::Drum));
-        let back = below.press(Press::Up, On::Roll, span, &m).focus;
+        let back = below.press(Press::Up, Some(1), span, &m).focus;
         assert_eq!((back.track, back.row), (0, Row::Degree(3)));
         let top = Focus {
             row: Row::Degree(15),
             ..start
         };
-        assert_eq!(top.press(Press::Up, On::Roll, span, &m).focus, top);
+        assert_eq!(top.press(Press::Up, ROLL, span, &m).focus, top);
+        // Into the roll unfolded by the edge it comes in by, so one key
+        // goes back: from below onto its lowest row, from above onto its
+        // top one (a drum's onto its one row).
+        let drum = Focus {
+            track: 1,
+            tick: 0,
+            row: Row::Drum,
+        };
+        let into = drum.press(Press::Up, ROLL, span, &m).focus;
+        assert_eq!((into.track, into.row), (0, Row::Degree(1)));
+        assert_eq!(into.press(Press::Down, ROLL, span, &m).focus, drum);
+        let first = Focus {
+            row: Row::Degree(15),
+            ..start
+        };
+        let onto = first.press(Press::Down, Some(1), span, &m).focus;
+        assert_eq!((onto.track, onto.row), (1, Row::Drum));
+        let unfolded = jingle("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = []\n[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ degree = 3 }]\n");
+        let both = Span::of(&unfolded);
+        let above = Focus::start(&unfolded, 0);
+        let entered = above.press(Press::Down, Some(1), both, &unfolded).focus;
+        assert_eq!((entered.track, entered.row), (1, Row::Degree(15)));
+        let left = entered.press(Press::Up, Some(1), both, &unfolded).focus;
+        assert_eq!(left, above, "back where it came from");
         // Enter in the roll adds a note there, the cursor on it.
-        let added = up.press(Press::Enter, On::Roll, span, &m);
+        let added = up.press(Press::Enter, ROLL, span, &m);
         m.apply(added.edit.as_ref().unwrap()).unwrap();
         let t = m.tracks[0].grid().unwrap();
         assert_eq!(t.notes[1].degree, Some(Degree::Of(4)));
-        let raised = added.focus.press(Press::Raise, On::Roll, span, &m);
+        let raised = added.focus.press(Press::Raise, ROLL, span, &m);
         assert_eq!(raised.focus.row, Row::Degree(5));
         m.apply(raised.edit.as_ref().unwrap()).unwrap();
-        let longer = raised.focus.press(Press::Longer, On::Roll, span, &m);
+        let longer = raised.focus.press(Press::Longer, ROLL, span, &m);
         m.apply(longer.edit.as_ref().unwrap()).unwrap();
         let t = m.tracks[0].grid().unwrap();
         assert_eq!(t.notes[1].len, Some(Len::Ticks(240)));
-        let shorter = longer.focus.press(Press::Shorter, On::Roll, span, &m);
+        let shorter = longer.focus.press(Press::Shorter, ROLL, span, &m);
         m.apply(shorter.edit.as_ref().unwrap()).unwrap();
         assert_eq!(m.tracks[0].grid().unwrap().notes[1].len, None);
         // Off a note in the roll nothing is edited; in the overview, the
@@ -460,8 +507,8 @@ mod tests {
             row: Row::Degree(9),
             ..start
         };
-        assert!(off.press(Press::Raise, On::Roll, span, &m).edit.is_none());
-        assert!(off.press(Press::Raise, On::Steps, span, &m).edit.is_some());
+        assert!(off.press(Press::Raise, ROLL, span, &m).edit.is_none());
+        assert!(off.press(Press::Raise, ROWS, span, &m).edit.is_some());
     }
 
     /// Alt with the arrows moves the note there a step, the cursor with
@@ -474,11 +521,8 @@ mod tests {
         );
         let span = Span::of(&m);
         let start = Focus::start(&m, 0);
-        assert!(start
-            .press(Press::Earlier, On::Roll, span, &m)
-            .edit
-            .is_none());
-        let later = start.press(Press::Later, On::Roll, span, &m);
+        assert!(start.press(Press::Earlier, ROLL, span, &m).edit.is_none());
+        let later = start.press(Press::Later, ROLL, span, &m);
         assert_eq!(later.focus.tick, 240);
         m.apply(later.edit.as_ref().unwrap()).unwrap();
         assert_eq!(m.tracks[0].grid().unwrap().notes[0].step, 240);
@@ -486,18 +530,15 @@ mod tests {
             later.focus.note(m.tracks[0].grid().unwrap(), On::Roll, 240),
             Some(0)
         );
-        assert!(start
-            .press(Press::Delete, On::Roll, span, &m)
-            .edit
-            .is_none());
-        let gone = later.focus.press(Press::Delete, On::Roll, span, &m);
+        assert!(start.press(Press::Delete, ROLL, span, &m).edit.is_none());
+        let gone = later.focus.press(Press::Delete, ROLL, span, &m);
         m.apply(gone.edit.as_ref().unwrap()).unwrap();
         assert!(m.tracks[0].grid().unwrap().notes.is_empty());
         // The overview: every note at the step, whatever its row.
         let mut chord = jingle("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ degree = 1 }, { degree = 3 }, { step = 240, degree = 5 }]\n");
         let span = Span::of(&chord);
         let at = Focus::start(&chord, 0);
-        let gone = at.press(Press::Delete, On::Steps, span, &chord);
+        let gone = at.press(Press::Delete, ROWS, span, &chord);
         chord.apply(gone.edit.as_ref().unwrap()).unwrap();
         let left: Vec<i32> = chord.tracks[0]
             .grid()
@@ -507,9 +548,6 @@ mod tests {
             .map(|n| n.step)
             .collect();
         assert_eq!(left, [240]);
-        assert!(at
-            .press(Press::Delete, On::Steps, span, &chord)
-            .edit
-            .is_none());
+        assert!(at.press(Press::Delete, ROWS, span, &chord).edit.is_none());
     }
 }

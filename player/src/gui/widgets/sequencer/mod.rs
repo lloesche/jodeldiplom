@@ -120,11 +120,9 @@ pub enum Action {
 pub struct View {
     /// The track chosen: its row unfolded and stitched in the accent.
     pub selected: Option<usize>,
-    /// The keys' cursor.
+    /// The keys' cursor: in the roll on the track chosen, on a track's row
+    /// else ([`View::on`]).
     pub focus: Option<Focus>,
-    /// Where the cursor is: in the roll (of the track chosen), or on a
-    /// track's row.
-    pub on: On,
     /// Whether the keys are the sequencer's: an empty cell under its
     /// cursor is sewn round in the accent (else nothing; a note there
     /// glows either way, the one chosen).
@@ -148,7 +146,6 @@ impl View {
         View {
             selected: None,
             focus: None,
-            on: On::Steps,
             keys: false,
             key: None,
             span: Span::of(jingle),
@@ -158,9 +155,15 @@ impl View {
         }
     }
 
+    /// Where the cursor is: in the roll while it is on the track chosen,
+    /// on a track's row else.
+    pub fn on(&self) -> On {
+        self.focus.map_or(On::Steps, |f| f.on(self.selected))
+    }
+
     /// The cursor on `on`, if it is there.
     fn cursor(&self, on: On) -> Option<Focus> {
-        self.focus.filter(|_| self.on == on)
+        self.focus.filter(|_| self.on() == on)
     }
 }
 

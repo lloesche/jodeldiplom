@@ -26,7 +26,7 @@ use jodeldiplom::gui::window::Message;
 use jodeldiplom::jingle::Jingle;
 use jodeldiplom::theme::{Theme, CLASSIC};
 use sequencer::steps;
-use sequencer::{Focus, On, Row, View};
+use sequencer::{Focus, Row, View};
 
 use headless::Headless;
 
@@ -119,7 +119,6 @@ fn main() {
             tick: 720,
             row: Row::Degree(8),
         }),
-        on: On::Roll,
         keys: true,
         ..plain
     };
@@ -130,7 +129,6 @@ fn main() {
             tick: 360,
             row: Row::Degree(12),
         }),
-        on: On::Roll,
         ..plain
     };
     let lead = View {

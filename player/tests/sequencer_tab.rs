@@ -35,7 +35,13 @@ fn gpu() -> MutexGuard<'static, ()> {
 /// A window of [`SIZE`] round a player of no data folder showing `state`,
 /// a frame drawn.
 fn window(state: State) -> Gui {
-    let mut gui = Gui::headless(common::window_player("sequencer-tab", None));
+    window_as("sequencer-tab", state)
+}
+
+/// [`window`] round a player of its own, `tag` its folder's name (two
+/// windows at once).
+fn window_as(tag: &str, state: State) -> Gui {
+    let mut gui = Gui::headless(common::window_player(tag, None));
     hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
     hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
     gui.show(state);
@@ -284,4 +290,83 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
         "{pressed:?}"
     );
     assert_eq!(shown(&gui).sequencer.track, None);
+}
+
+/// The rows lie where the keys' reveal reckons them (`editor::place`):
+/// each row's top and height, the third one unfolded, the rows after it
+/// below its whole height.
+#[test]
+fn the_rows_lie_where_the_reveal_reckons_them() {
+    let _gpu = gpu();
+    let mut state = on("stinger-x32");
+    update(
+        &mut state,
+        Action::Sequencer(SeqAction::Grid(GridAction::Track(Some(2)))),
+    );
+    let gui = window(state);
+    let m = sequencer::jingle(shown(&gui)).unwrap().clone();
+    let start = bounds(&gui, tab::TRACKS).y;
+    for t in 0..5 {
+        let cursor = jodeldiplom::jingle::cursor::Focus::start(&m, t);
+        let ((top, end), _) = tab::editor::place(&m, Some(2), cursor);
+        let row = bounds(&gui, tab::row_id(t));
+        assert!(
+            (row.y - start - top).abs() < 0.5 && (row.height - (end - top)).abs() < 0.5,
+            "row {t}: {row:?}, reckoned {top}..{end} from {start}"
+        );
+    }
+}
+
+/// Track `t`'s row's height as `sim` lays it out.
+fn row_height(sim: &mut Simulator<'_, Message>, t: usize) -> f32 {
+    sim.find(Id::from(tab::row_id(t))).unwrap().bounds().height
+}
+
+/// A track taken away above the one unfolded, or the one unfolded itself:
+/// the rows start at rest in their new places (none folds or unfolds a
+/// moment into the change).
+#[test]
+fn taking_a_track_away_moves_no_row() {
+    use jodeldiplom::gui::widgets::sequencer::steps::ROW;
+    use jodeldiplom::jingle::edit::{Edit, TrackOp};
+    let _gpu = gpu();
+    let mut unfolded = on("stinger-x32");
+    update(
+        &mut unfolded,
+        Action::Sequencer(SeqAction::Grid(GridAction::Track(Some(3)))),
+    );
+    let away = |t: usize| {
+        let mut s = unfolded.clone();
+        let edit = Edit::track(t, TrackOp::Remove);
+        update(
+            &mut s,
+            Action::Sequencer(SeqAction::Grid(GridAction::Edit(edit))),
+        );
+        s
+    };
+    let before = window_as("sequencer-tab-before", unfolded.clone());
+    for (t, chosen) in [(1, Some(2)), (3, None)] {
+        let after = window_as("sequencer-tab-after", away(t));
+        assert_eq!(shown(&after).sequencer.track, chosen);
+        let m = sequencer::jingle(shown(&after)).unwrap().clone();
+        let mut sim = simulator(&before);
+        let open = row_height(&mut sim, 3);
+        assert!(open > ROW + 1.0, "unfolded before: {open}");
+        let mut sim = sim.rebuild(after.view());
+        let now = Instant::now();
+        for at in [now, now + Duration::from_millis(60)] {
+            sim.simulate([iced::Event::Window(window::Event::RedrawRequested(at))]);
+        }
+        for k in 1..5 {
+            let want = match chosen.filter(|&c| c == k) {
+                Some(_) => tab::track::height(&m.tracks()[k]),
+                None => ROW,
+            };
+            let laid = row_height(&mut sim, k);
+            assert!(
+                (laid - want).abs() < 0.5,
+                "track {t} taken away: row {k} {laid} high, not {want}"
+            );
+        }
+    }
 }

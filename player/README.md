@@ -1783,7 +1783,7 @@ each new pitch it is dragged to.
 | Key | the grid (after `enter`, or a press on it) |
 |---|---|
 | `←` `→` | the cursor a step back, on |
-| `↑` `↓` | the track above, below (the roll: the row above, below; off its top or bottom row the track above, below) |
+| `↑` `↓` | the track above, below (the roll: the row above, below; off its top or bottom row the track above, below; into the roll by the edge you come in by) |
 | `enter` | a note added there (heard), or taken away |
 | `shift+↑` `shift+↓` | the note a degree up, down (heard) |
 | `+` `-` (`shift+→` `shift+←`) | the note a step longer, shorter |

@@ -77,11 +77,9 @@ pub struct SeqView {
     pub span: Span,
     /// The track chosen: its row unfolded.
     pub track: Option<usize>,
-    /// The keys' cursor.
+    /// The keys' cursor: in the roll of the track unfolded, on a track's
+    /// row else.
     pub cursor: Focus,
-    /// Where the cursor is: in the roll of the track unfolded, or on a
-    /// track's row.
-    pub on: On,
     /// Whether the keys are the grid's.
     pub keys: bool,
     /// The key the roll's rows are spelled in and the previews are heard
@@ -111,6 +109,12 @@ pub struct SeqView {
 }
 
 impl SeqView {
+    /// Where the cursor is: in the roll while it is on the track unfolded,
+    /// on a track's row else.
+    pub fn on(&self) -> On {
+        self.cursor.on(self.track)
+    }
+
     /// The tracks not heard in the previews (muted, or another soloed), a
     /// bit each.
     pub fn silent(&self) -> u64 {
@@ -185,7 +189,6 @@ impl SeqView {
             span,
             track: tab.track,
             cursor: tab.cursor,
-            on: tab.on(),
             keys: tab.keys,
             key,
             stand_in,
@@ -285,7 +288,9 @@ impl fmt::Display for SeqView {
         writeln!(
             f,
             "cursor {:?} on {:?}, keys {}",
-            self.cursor, self.on, self.keys
+            self.cursor,
+            self.on(),
+            self.keys
         )?;
         writeln!(
             f,

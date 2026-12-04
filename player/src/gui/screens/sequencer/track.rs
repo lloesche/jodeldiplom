@@ -1,7 +1,8 @@
 //! A track's row in the Sequencer tab ([`view`]): folded, its one line of
 //! steps; the track chosen unfolds it in its place (easing over
 //! [`motion::UNFOLD`], its felt stretched like clay, the rows below sliding
-//! down; the one unfolded before folding back at once). Unfolded, its head
+//! down; the one unfolded before easing shut at the same time, its roll
+//! only drawn while it folds: a press there edits nothing). Unfolded, its head
 //! keeps its name, `M`, `S` and level, and right of them its controls take
 //! its steps' place (its instrument a step either way and the patches it
 //! plays in the theme heard through; its name written by the keys; Play it
@@ -73,10 +74,12 @@ fn settings_height(n: usize) -> f32 {
 }
 
 /// Track `t`'s row: unfolded while it is the one chosen, folded else,
-/// easing from one to the other as it changes (anew for another jingle).
+/// easing from one to the other as it changes. Anew, at rest, for another
+/// jingle or a track added or taken away: the rows are told apart by their
+/// places, and a place then holds another track.
 pub fn view<'a>(s: Rc<SeqView>, t: usize) -> Element<'a, Message> {
     let open = f32::from(u8::from(s.track == Some(t)));
-    let jingle = s.jingle.name.clone();
+    let tracks = (s.jingle.name.clone(), s.jingle.tracks().len());
     iced::widget::transition(
         open,
         move || {
@@ -86,7 +89,7 @@ pub fn view<'a>(s: Rc<SeqView>, t: usize) -> Element<'a, Message> {
         },
         move |unfolded: &Animation<f32>, at| unfolding(&s, t, unfolded.interpolate(at)),
     )
-    .key(jingle)
+    .key(tracks)
     .boxed()
 }
 

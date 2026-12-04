@@ -65,16 +65,16 @@ fn press(p: Press) -> Message {
 
 /// What keeps what the keys are on in view: the cursor's track's row
 /// while the grid has the keys or a track is unfolded (laid out as it is
-/// once unfolded: [`editor::place`]), else the jingle selected in the
-/// list.
+/// once unfolded: [`editor::place`]; whole where it fits, else the
+/// cursor's line in the roll), else the jingle selected in the list.
 pub fn reveal(state: &State) -> Reveal {
     let tab = &state.sequencer;
     let grid = (tab.keys || tab.track.is_some())
         .then(|| sequencer::jingle(state))
         .flatten();
     if let Some(m) = grid {
-        let (top, height) = editor::place(m, tab.track, tab.cursor.track);
-        return Reveal::place(TRACKS, top, height);
+        let (should, must) = editor::place(m, tab.track, tab.cursor);
+        return Reveal::place(TRACKS, should, must);
     }
     let name = sequencer::name(state).unwrap_or("");
     Reveal::new(LIST, list::id(name))

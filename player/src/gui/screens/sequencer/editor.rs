@@ -19,11 +19,11 @@ use crate::core::sequencer::preview::{Listen, TRANSPOSE};
 use crate::core::sequencer::SeqAction;
 use crate::gui::look::{self, size, space};
 use crate::gui::widgets::sequencer::steps::{GAP, HEADER, ROW};
-use crate::gui::widgets::sequencer::{self, View};
+use crate::gui::widgets::sequencer::{self, roll, Focus, View};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::jingle::edit::{Edit, TrackOp};
-use crate::jingle::Jingle;
+use crate::jingle::{Jingle, Track};
 use crate::view::sequencer::SeqView;
 
 /// The ids the tests press: Play.
@@ -68,7 +68,6 @@ pub(super) fn widget_view(s: &SeqView) -> View {
     View {
         selected: s.track,
         focus: Some(s.cursor),
-        on: s.on,
         keys: s.keys,
         key: Some(s.key),
         span: s.span,
@@ -89,27 +88,38 @@ pub(super) fn widget_action(a: sequencer::Action) -> Message {
     }
 }
 
-/// Where track `t`'s row lies in the tracks' scrollable, from its start,
-/// and how high it is, laid out as it is once the row `open` is unfolded
-/// (the others folded): the keys' reveal keeps it in view.
-pub fn place(jingle: &Jingle, open: Option<usize>, t: usize) -> (f32, f32) {
-    let height = |k: usize| match jingle.tracks().get(k).filter(|_| open == Some(k)) {
-        Some(track) => track::height(track),
-        None => ROW,
-    };
+/// The tracks' column, before its rows: the bar numbers, [`HEADER`] high,
+/// then each row [`GAP`] apart ([`place`] reckons with both).
+fn rows<'a>(view: View) -> Column<Element<'a, Message>> {
+    Column::new().spacing(GAP).push(sequencer::header(view))
+}
+
+/// Where the cursor at `cursor` lies in the tracks' scrollable, laid out
+/// as it is once the row `open` is unfolded (the others folded), each span
+/// from the scrollable's start to its end: its track's whole row, which
+/// should show; and what must: in the roll its row's line, else the row's
+/// head. The keys' reveal keeps them in view.
+pub fn place(jingle: &Jingle, open: Option<usize>, cursor: Focus) -> ((f32, f32), (f32, f32)) {
+    let t = cursor.track;
+    let unfolded = |k: usize| jingle.tracks().get(k).filter(|_| open == Some(k));
+    let height = |k: usize| unfolded(k).map_or(ROW, track::height);
     let top = HEADER + GAP + (0..t).map(|k| height(k) + GAP).sum::<f32>();
-    (top, height(t))
+    let line = unfolded(t).and_then(Track::grid).map_or((0.0, ROW), |n| {
+        let (from, high) = roll::row_span(n, cursor.row);
+        (ROW + from, high)
+    });
+    (
+        (top, top + height(t)),
+        (top + line.0, top + line.0 + line.1),
+    )
 }
 
 /// The sequencer: what is heard across its top; under it the tracks, the
 /// one chosen unfolded; at the foot where the keys are.
 pub fn view<'a>(s: Rc<SeqView>) -> Element<'a, Message> {
-    let rows = (0..s.jingle.tracks().len()).fold(
-        Column::new()
-            .spacing(GAP)
-            .push(sequencer::header(widget_view(&s))),
-        |list, t| list.push(track::view(Rc::clone(&s), t)),
-    );
+    let rows = (0..s.jingle.tracks().len()).fold(rows(widget_view(&s)), |list, t| {
+        list.push(track::view(Rc::clone(&s), t))
+    });
     let tracks = scrollable(container(rows).padding(Padding {
         right: space::M,
         ..Padding::ZERO

@@ -250,7 +250,7 @@ pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
                 return true;
             };
             let tab = &state.sequencer;
-            let answer = tab.cursor.press(press, tab.on(), Span::of(m), m);
+            let answer = tab.cursor.press(press, tab.track, Span::of(m), m);
             // An edit the key asks refused: the cursor stays where it was.
             let made = landed(state, answer.edit.as_ref(), |state| {
                 state.sequencer.cursor = answer.focus;

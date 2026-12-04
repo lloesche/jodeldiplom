@@ -1,9 +1,10 @@
 //! Keeping what the keys are on in view: an operation ([`Reveal`]) that
 //! scrolls a scrollable, where it must, so the widget found by an id
 //! inside it shows whole (a little room round it), and leaves it where it
-//! is otherwise. One taller than the scrollable shows from its top. A
-//! place known beforehand ([`Reveal::place`]: a row about to unfold, laid
-//! out as it will be) is kept in view as a widget is.
+//! is otherwise. A place known beforehand ([`Reveal::place`]: a row about
+//! to unfold, laid out as it will be) is a span that should show, whole
+//! where it fits, and inside it one that must: where the whole does not
+//! fit, the view scrolls as little as shows that one.
 //!
 //! It looks first (where the scrollable is and how far it is scrolled,
 //! where the widget is in what it scrolls), then scrolls in a second pass
@@ -22,13 +23,13 @@ const ROOM: f32 = 12.0;
 enum Target {
     /// The widget of this id.
     Widget(Id),
-    /// The span of what the scrollable scrolls from `top` (from its
-    /// start), `height` high.
+    /// Spans of what the scrollable scrolls, from its start: one that
+    /// should show, whole where it fits, and inside it one that must.
     Place {
-        /// Where it starts.
-        top: f32,
-        /// How high it is.
-        height: f32,
+        /// What should show: where it starts, where it ends.
+        should: (f32, f32),
+        /// What must show.
+        must: (f32, f32),
     },
 }
 
@@ -50,10 +51,12 @@ impl Reveal {
         Reveal::of(scroller.into(), Target::Widget(target.into()))
     }
 
-    /// The operation keeping what `scroller` scrolls from `top` (from its
-    /// start) `height` high in view.
-    pub fn place(scroller: impl Into<Id>, top: f32, height: f32) -> Reveal {
-        Reveal::of(scroller.into(), Target::Place { top, height })
+    /// The operation keeping what `scroller` scrolls in view: the span
+    /// `should` (where it starts and ends, from the start of what is
+    /// scrolled) whole where it fits, else as little scrolled as shows
+    /// the span `must`.
+    pub fn place(scroller: impl Into<Id>, should: (f32, f32), must: (f32, f32)) -> Reveal {
+        Reveal::of(scroller.into(), Target::Place { should, must })
     }
 
     fn of(scroller: Id, target: Target) -> Reveal {
@@ -66,11 +69,15 @@ impl Reveal {
         }
     }
 
-    /// Where the target lies in what is scrolled, from its start and to
-    /// its end (none: not found).
-    fn span(&self) -> Option<(f32, f32)> {
+    /// What is to show of what is scrolled, from its start and to its end,
+    /// in a scrollable `high` (none: not found): the widget; the place's
+    /// span that should show where it fits, else the one that must.
+    fn span(&self, high: f32) -> Option<(f32, f32)> {
         match self.target {
-            Target::Place { top, height } => Some((top, top + height)),
+            Target::Place { should, must } => {
+                let fits = should.1 - should.0 + 2.0 * ROOM <= high;
+                Some(if fits { should } else { must })
+            }
             Target::Widget(_) => {
                 let (top, found) = (self.content?, self.found?);
                 Some((found.y - top, found.y - top + found.height))
@@ -80,9 +87,10 @@ impl Reveal {
 
     /// The offset to scroll to (none: it shows already, or was not found).
     fn offset(&self) -> Option<f32> {
-        let ((bounds, scrolled), (from, to)) = (self.seen?, self.span()?);
+        let (bounds, scrolled) = self.seen?;
+        let (from, to) = self.span(bounds.height)?;
         let (from, to) = (from - ROOM, to + ROOM);
-        if from < scrolled.y || to - from > bounds.height {
+        if from < scrolled.y {
             Some(from.max(0.0))
         } else if to > scrolled.y + bounds.height {
             Some(to - bounds.height)
@@ -130,5 +138,47 @@ impl<T: 'static> Operation<T> for Reveal {
             ))),
             None => Outcome::None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::{Point, Size};
+
+    /// A reveal that has looked: its scrollable `high` points high,
+    /// scrolled `by`.
+    fn looked(mut reveal: Reveal, high: f32, by: f32) -> Reveal {
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(400.0, high));
+        reveal.seen = Some((bounds, Vector::new(0.0, by)));
+        reveal
+    }
+
+    /// A place's whole span shows where it fits; where it does not, the
+    /// view scrolls as little as shows the span that must show, from
+    /// above or from below; a widget taller than the scrollable keeps
+    /// being scrolled as little as shows its end.
+    #[test]
+    fn a_place_shows_whole_where_it_fits_else_what_must() {
+        let place = |should, must| Reveal::place("list", should, must);
+        let fits = looked(place((100.0, 250.0), (100.0, 150.0)), 300.0, 0.0);
+        assert_eq!(fits.offset(), None);
+        let below = looked(place((200.0, 400.0), (200.0, 250.0)), 300.0, 0.0);
+        assert_eq!(below.offset(), Some(400.0 + ROOM - 300.0));
+        let tall = looked(place((100.0, 700.0), (450.0, 465.0)), 300.0, 0.0);
+        assert_eq!(tall.offset(), Some(465.0 + ROOM - 300.0));
+        let shown = looked(place((100.0, 700.0), (450.0, 465.0)), 300.0, 200.0);
+        assert_eq!(shown.offset(), None, "the line shows already");
+        let above = looked(place((100.0, 700.0), (120.0, 135.0)), 300.0, 400.0);
+        assert_eq!(above.offset(), Some(120.0 - ROOM));
+        let mut widget = looked(Reveal::new("list", "row"), 300.0, 0.0);
+        (widget.content, widget.found) = (
+            Some(0.0),
+            Some(Rectangle::new(
+                Point::new(0.0, 100.0),
+                Size::new(10.0, 500.0),
+            )),
+        );
+        assert_eq!(widget.offset(), Some(600.0 + ROOM - 300.0));
     }
 }

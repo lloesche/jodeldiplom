@@ -275,6 +275,16 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     assert_eq!(roll.len_to(0, roll.columns().x(960)), Some(960));
     assert_eq!(roll.len_to(0, roll.columns().x(res)), Some(res));
     assert_eq!(roll.len_to(0, roll.columns().x(0)), None);
+    // Laid out its own height, its rows where the reveal reckons them.
+    let laid = Roll::window(bounds(900.0, roll::height(t)), t, &v);
+    for row in [Row::Degree(1), Row::Degree(4), Row::Degree(15)] {
+        let (top, high) = roll::row_span(t, row);
+        let band = laid.row(row);
+        assert!(
+            near(band.y - 40.0, top) && near(band.height, high),
+            "{row:?}"
+        );
+    }
 }
 
 /// A track of one-shots (one on the first step, one a bar on) and a

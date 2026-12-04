@@ -426,6 +426,16 @@ pub fn height(t: &Notes) -> f32 {
     HEADER + (rows * PITCH).max(LEAST) + PAD
 }
 
+/// Where row `row` of the track of notes `t` lies down its roll laid out
+/// [`height`] high: from the roll's top, and how high (as [`Roll::row`]
+/// lays it).
+pub fn row_span(t: &Notes, row: Row) -> (f32, f32) {
+    let rows = Rows::of(t, None);
+    let high = (height(t) - HEADER - PAD) / rows.count() as f32;
+    let from_top = (rows.count() - 1 - rows.place(row)) as f32;
+    (HEADER + from_top * high, high)
+}
+
 /// The piano roll of `jingle`'s track `track` (a track of notes on the
 /// grid; else nothing), as `view` has it, filling what it is laid out in;
 /// what is pressed is said as `on_action` makes it of an [`Action`].
@@ -579,6 +589,11 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
         let Event::Mouse(event) = event else {
             return None;
         };
+        // A roll folding away (its track no longer the one chosen) is only
+        // drawn: a press there edits nothing.
+        if self.view.selected != Some(self.track) {
+            return None;
+        }
         let t = notes(&self.jingle, self.track)?;
         let roll = Roll::local(bounds.size(), t, &self.view);
         let say = |action| Some(canvas::Action::publish((self.on_action)(action)).and_capture());

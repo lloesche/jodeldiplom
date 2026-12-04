@@ -100,11 +100,7 @@ impl SequencerTab {
     /// Where the cursor is: in the roll on the track unfolded, on a
     /// track's row on any other.
     pub fn on(&self) -> On {
-        if self.track == Some(self.cursor.track) {
-            On::Roll
-        } else {
-            On::Steps
-        }
+        self.cursor.on(self.track)
     }
 }
 
