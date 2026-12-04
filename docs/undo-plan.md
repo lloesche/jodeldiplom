@@ -192,6 +192,9 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
 2. Looks onto `Book<Look>`, and undo on the Shader tab.
 3. The queue: `Command::Arrange` in the engine, recording queue edits, and
    undo on the Queue tab.
+4. The lyrics editor, which has its own undo stack (`Edit::Undo`/`Redo`),
+   moves onto the shared history as a scope, so the app has one undo
+   system. Until then its Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y stay its own.
 
 ## Verification
 
