@@ -12,6 +12,7 @@
 mod common;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use iced::keyboard::{Key, Modifiers};
@@ -19,7 +20,7 @@ use iced::widget::Id;
 use iced::{mouse, Point};
 use iced_test::simulator::{press_key, release_key};
 use jodel_playback::{Command, Event, PlayState};
-use jodeldiplom::core::history::{Gesture, Scope};
+use jodeldiplom::core::history::{Gesture, Scope, Snapshot};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::sequencer::{self, SeqAction};
 use jodeldiplom::core::synth_tab::{self, SynthAction};
@@ -349,9 +350,8 @@ fn a_shader_knob_drag_is_one_step_undone_and_redone() {
     assert_eq!(shown(&gui).shader.layer, 2);
 }
 
-/// A queue row dragged over two rows is one step: `ctrl+z` asks the engine
-/// for the queue as it was (the rows here waiting for its answer), and its
-/// answer is the queue.
+/// A queue row dragged over two rows is one step: `ctrl+z` puts the rows
+/// back at once and asks the engine for them, and its answer is the queue.
 #[test]
 fn a_queue_row_drag_is_one_step_undone() {
     let mut state = common::playing_state(160, 42);
@@ -383,23 +383,23 @@ fn a_queue_row_drag_is_one_step_undone() {
     assert_eq!(q.paths[3], was[0], "{:?}", q.paths);
     assert_eq!(depth(&gui, Scope::Queue), (1, 0), "one drag, one step");
     let dragged = q.paths.clone();
+    assert_ne!(dragged, was);
     undo(&mut gui);
     let q = &shown(&gui).queue;
-    assert!(q.arranging);
-    assert_eq!(q.paths, dragged, "nothing guessed: the engine answers");
+    assert_eq!(q.paths, was, "the rows at once");
+    assert!(q.pending > 0, "the engine's answer awaited");
     assert_eq!(q.cursor, 0, "the first row put back");
     assert_eq!(depth(&gui, Scope::Queue), (0, 1));
     // The engine's answers (to the moves, then to the arrangement): the
     // last is the queue.
     let end = Instant::now() + std::time::Duration::from_secs(10);
-    while shown(&gui).queue.arranging && Instant::now() < end {
+    while shown(&gui).queue.pending > 0 && Instant::now() < end {
         let _ = gui.update(Message::Wake);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let q = &shown(&gui).queue;
-    assert!(!q.arranging);
-    assert_eq!(q.paths, was);
     assert_eq!(q.pending, 0);
+    assert_eq!(q.paths, was);
 }
 
 /// `op` pressed (a key's gesture) and let go of.
@@ -559,10 +559,10 @@ fn playback_is_no_step() {
     assert_eq!(state.history.depth(Scope::Queue), (1, 0));
 }
 
-/// `ctrl+z` on the Queue tab asks the engine for the queue back
-/// (`Arrange`), counted as pending; the rows here wait for its answer, and
-/// edits wait with them (said); its answer is the queue, whatever it holds.
-/// `ctrl+shift+z` the same the other way; from the browser too.
+/// `ctrl+z` on the Queue tab puts the rows back at once and asks the
+/// engine for them (`Arrange`), counted as pending; its answer is the
+/// queue, whatever it holds. `ctrl+shift+z` the same the other way, from
+/// the browser too. An edit before the answer is made on the rows put back.
 #[test]
 fn undo_and_redo_ask_the_engine_and_take_its_answer() {
     let mut state = on_queue();
@@ -575,32 +575,107 @@ fn undo_and_redo_ask_the_engine_and_take_its_answer() {
     let fx = key(&mut state, Op::Undo);
     assert_eq!(commands(&fx), [Command::Arrange(was.clone())]);
     let q = &state.queue;
-    assert_eq!((q.pending, q.arranging), (1, true));
-    assert_eq!(q.paths, removed, "nothing guessed");
+    assert_eq!((&q.paths, q.current, q.pending), (&was, Some(1), 1));
     assert_eq!(q.cursor, 3, "the first row that changes");
     assert_eq!(state.playing.track.as_ref().unwrap().index, 1);
     let said = |state: &State| state.message.as_ref().unwrap().text.clone();
     assert_eq!(said(&state), "Undone: the queue");
-    // An edit while the answer is awaited: refused, said.
-    assert!(commands(&key(&mut state, Op::QueueRemove)).is_empty());
-    assert!(said(&state).contains("being put back"), "{}", said(&state));
-    assert_eq!(steps(&state), 0);
     answer(&mut state, &was, Some(1));
-    let q = &state.queue;
-    assert_eq!((&q.paths, q.pending, q.arranging), (&was, 0, false));
+    assert_eq!((&state.queue.paths, state.queue.pending), (&was, 0));
     // Redone, from the browser: the engine's answer is the queue even
     // where it differs from what was asked.
     update(&mut state, Action::ShowSide(Side::Browser));
     let fx = key(&mut state, Op::Redo);
     assert_eq!(commands(&fx), [Command::Arrange(removed.clone())]);
-    assert_eq!(state.queue.pending, 1);
+    assert_eq!((&state.queue.paths, state.queue.pending), (&removed, 1));
     let kept: Vec<PathBuf> = was[..4].to_vec();
     answer(&mut state, &kept, Some(1));
     assert_eq!(state.queue.paths, kept);
     assert_eq!(state.history.depth(Scope::Queue), (1, 0));
+    // Undone again, then a row taken out before the answer: on the rows
+    // put back, a step of its own; the answers after both are the queue.
+    update(&mut state, Action::ShowSide(Side::Queue));
+    key(&mut state, Op::Undo);
+    update(&mut state, Action::SelectRow(4));
+    let fx = key(&mut state, Op::QueueRemove);
+    assert_eq!(commands(&fx), [Command::Remove(4)]);
+    assert_eq!(state.queue.paths, was[..4]);
+    assert_eq!(state.history.depth(Scope::Queue), (1, 0));
+    answer(&mut state, &was, Some(1));
+    assert_eq!(
+        state.queue.paths,
+        was[..4],
+        "an answer from before the remove"
+    );
+    answer(&mut state, &was[..4], Some(1));
+    assert_eq!(state.queue.pending, 0);
     // Elsewhere (a tab with no history): nothing.
     update(&mut state, Action::ShowSide(Side::Mixer));
     assert!(commands(&key(&mut state, Op::Undo)).is_empty());
+}
+
+/// Consecutive steps share the songs where one ends and the next begins:
+/// the history keeps one list for both.
+#[test]
+fn consecutive_queue_steps_share_their_songs() {
+    let mut state = on_queue();
+    update(&mut state, Action::SelectRow(3));
+    key(&mut state, Op::QueueRemove);
+    key(&mut state, Op::QueueMoveUp);
+    let mut h = state.history.clone();
+    let songs = |s: &Snapshot| match s {
+        Snapshot::Queue { paths, .. } => Arc::clone(paths),
+        other => panic!("{other:?}"),
+    };
+    let second = h.undo(Scope::Queue).unwrap().remove(0);
+    let first = h.undo(Scope::Queue).unwrap().remove(0);
+    assert!(Arc::ptr_eq(&songs(&first.from), &songs(&second.to)));
+    assert!(!Arc::ptr_eq(&songs(&first.to), &songs(&second.to)));
+}
+
+/// A folder played in place of the queue from its 5th file (`alt+enter`),
+/// undone: the old queue back around the song heard, which plays on, the
+/// folder's first four files (never heard) gone; redone: the folder as it
+/// was, the 5th heard.
+#[test]
+fn a_folder_played_in_place_of_the_queue_is_undone_and_redone() {
+    let mut state = on_queue();
+    let old: Vec<PathBuf> = ["/q/a.flac", "/q/b.flac", "/q/c.flac"]
+        .map(PathBuf::from)
+        .into();
+    state.queue.paths.clone_from(&old);
+    update(&mut state, Action::ShowSide(Side::Browser));
+    // Rows: .., Bonus, then the five files: the 5th.
+    update(&mut state, Action::SelectRow(6));
+    let fx = key(&mut state, Op::OpenReplace);
+    let folder = match &commands(&fx)[..] {
+        [Command::Load(folder), Command::Play(4)] => folder.clone(),
+        other => panic!("{other:?}"),
+    };
+    answer(&mut state, &folder, None);
+    let track = common::now_track(44_100, state.config.settings(), 4);
+    update(
+        &mut state,
+        Action::Engine(Event::TrackStarted(Box::new(jodel_playback::TrackStart {
+            index: 4,
+            head: 0,
+            info: track.info.clone(),
+            route: track.route.clone(),
+            output: track.output,
+            device: "DAC".into(),
+            output_frame: 0,
+            from_frame: 0,
+        }))),
+    );
+    let fifth = folder[4].clone();
+    let fx = key(&mut state, Op::Undo);
+    let back = vec![old[0].clone(), old[1].clone(), fifth, old[2].clone()];
+    assert_eq!(commands(&fx), [Command::Arrange(back.clone())]);
+    assert_eq!(state.queue.current, Some(2));
+    answer(&mut state, &back, Some(2));
+    let fx = key(&mut state, Op::Redo);
+    assert_eq!(commands(&fx), [Command::Arrange(folder)]);
+    assert_eq!(state.queue.current, Some(4));
 }
 
 /// A song taken out while one plays, songs played since past its place:

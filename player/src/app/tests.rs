@@ -60,3 +60,41 @@ fn the_story_held_follows_the_track_heard() {
     assert!(until(&mut app, |a| heard(a) && a.story().is_none()));
     app.shutdown();
 }
+
+/// The engine's thread gone as a change of the queue is sent: the new
+/// engine loads the queue as the rows hold it (the change in it) and is not
+/// sent the change again, so nothing is queued twice.
+#[test]
+fn a_queue_change_sent_to_a_lost_engine_is_not_made_twice() {
+    use crate::core::Placing;
+    let dir = jodel_testkit::TempDir::new("app-lost-engine");
+    let mut options = AppOptions::new(dir.to_path_buf());
+    options.output = Output::Null(jodel_output::SimClock::Realtime);
+    options.devices = Arc::new(|| Ok(Vec::new()));
+    options.mic = Arc::new(|_| Err("no microphone".into()));
+    options.mics = Arc::new(|| Ok(Vec::new()));
+    let mut app = App::new(options);
+    let song = |name: &str| dir.join(format!("{name}.wav"));
+    let read = |tracks: Vec<PathBuf>| Action::PlaylistRead {
+        path: "/q.m3u8".into(),
+        tracks: Ok(tracks),
+        how: Placing::Append,
+    };
+    app.dispatch(read(vec![song("a"), song("b")]));
+    assert!(until(&mut app, |a| a.state.queue.pending == 0));
+    // The enqueue made on the rows, its command lost with the engine.
+    let fx = core::update(&mut app.state, read(vec![song("c")]));
+    let lost = fx.into_iter().find_map(|e| match e {
+        Effect::Engine(c @ Command::Enqueue(_)) => Some(c),
+        _ => None,
+    });
+    app.engine_lost(lost.expect("an enqueue"));
+    assert!(until(&mut app, |a| a.state.queue.pending == 0));
+    // Any late answer too.
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        app.pump_wait(Duration::from_millis(20));
+    }
+    assert_eq!(app.state.queue.paths, [song("a"), song("b"), song("c")]);
+    app.shutdown();
+}

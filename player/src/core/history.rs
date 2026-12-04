@@ -26,8 +26,9 @@
 //!   through one function ([`super::queue::edit`]), which notes the queue
 //!   before and after; playback's own changes (a song started or ended,
 //!   the engine's answers) are none. Its snapshots are put back by asking
-//!   the engine for a queue built from them and the queue as it plays now
-//!   ([`super::queue::put_back`]), playback never touched.
+//!   the engine for a queue built from them, the other end of the step and
+//!   the queue as it plays now ([`super::queue::put_back`]), playback never
+//!   touched.
 //!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
 //! [`Snapshot`] variant; the rest is the same for all of them.
@@ -459,26 +460,28 @@ impl History {
 
     /// The last step done in `scope` undone: what to put back, the last
     /// change first; none if there is nothing to undo.
-    pub fn undo(&mut self, scope: Scope) -> Option<Vec<Snapshot>> {
+    pub fn undo(&mut self, scope: Scope) -> Option<Vec<Turn>> {
         let line = self.timelines.get_mut(&scope)?;
         line.done = line.done.checked_sub(1)?;
         line.open = false;
         let step = &line.steps[line.done];
-        Some(
-            step.changes
-                .iter()
-                .rev()
-                .map(|c| c.before.clone())
-                .collect(),
-        )
+        let turn = |c: &Change| Turn {
+            to: c.before.clone(),
+            from: c.after.clone(),
+        };
+        Some(step.changes.iter().rev().map(turn).collect())
     }
 
     /// The first step undone in `scope` redone: what to put back; none if
     /// there is nothing to redo.
-    pub fn redo(&mut self, scope: Scope) -> Option<Vec<Snapshot>> {
+    pub fn redo(&mut self, scope: Scope) -> Option<Vec<Turn>> {
         let line = self.timelines.get_mut(&scope)?;
         let step = line.steps.get(line.done)?;
-        let after = step.changes.iter().map(|c| c.after.clone()).collect();
+        let turn = |c: &Change| Turn {
+            to: c.after.clone(),
+            from: c.before.clone(),
+        };
+        let after = step.changes.iter().map(turn).collect();
         line.done += 1;
         line.open = false;
         Some(after)
@@ -488,6 +491,17 @@ impl History {
     pub fn depth(&self, scope: Scope) -> (usize, usize) {
         (self.timelines.get(&scope)).map_or((0, 0), |l| (l.done, l.steps.len() - l.done))
     }
+}
+
+/// What an undo or a redo puts back of one item: its snapshot, and the
+/// one it takes the place of (the other end of the step: the queue's tells
+/// what was heard and played since).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Turn {
+    /// What is put back.
+    pub to: Snapshot,
+    /// What it takes the place of.
+    pub from: Snapshot,
 }
 
 /// A store's writer's answer, as the history follows it: the item a job
@@ -531,12 +545,12 @@ impl Written for LookAnswered {
     }
 }
 
-/// `snapshot` put back as its item's draft (not recorded), then shown by
-/// its tab; whether its item is still there (one gone is passed over).
-/// The queue is asked of the engine (`fx`: its command), whose answer is
-/// the queue ([`queue::put_back`]).
-pub fn restore(state: &mut State, snapshot: &Snapshot, fx: &mut Vec<Effect>) -> bool {
-    match snapshot {
+/// `turn`'s snapshot put back as its item's draft (not recorded), then
+/// shown by its tab; whether its item is still there (one gone is passed
+/// over). The queue's is laid over the queue as it plays now and asked of
+/// the engine (`fx`: its command, [`queue::put_back`]).
+pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
+    match &turn.to {
         Snapshot::Instrument { name, patch } => {
             if state.patches.get(name).is_none() {
                 return false;
@@ -558,7 +572,14 @@ pub fn restore(state: &mut State, snapshot: &Snapshot, fx: &mut Vec<Effect>) -> 
             state.looks.put(id, Look::clone(look));
             shader_tab::reveal(state, id, &was);
         }
-        Snapshot::Queue { paths, current } => queue::put_back(state, paths, *current, fx),
+        Snapshot::Queue { paths, current } => {
+            let from = match &turn.from {
+                Snapshot::Queue { paths, current } => Some((&paths[..], *current)),
+                _ => None,
+            };
+            let (from, from_at) = from.unwrap_or((&[], None));
+            queue::put_back(state, (paths, *current), (from, from_at), fx);
+        }
     }
     true
 }
@@ -587,18 +608,18 @@ fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
         state.info(format!("Let go first, then {what}"));
         return;
     }
-    let snapshots = match back {
+    let turns = match back {
         true => state.history.undo(scope),
         false => state.history.redo(scope),
     };
-    let Some(snapshots) = snapshots else {
+    let Some(turns) = turns else {
         state.info(format!("Nothing to {what}"));
         return;
     };
     let (mut done, mut gone) = (Vec::new(), Vec::new());
-    for snapshot in &snapshots {
-        let label = snapshot.item().label().to_owned();
-        match restore(state, snapshot, fx) {
+    for turn in &turns {
+        let label = turn.to.item().label().to_owned();
+        match restore(state, turn, fx) {
             true => done.push(label),
             false => gone.push(label),
         }

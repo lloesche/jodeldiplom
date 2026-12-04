@@ -2071,10 +2071,19 @@ really found, as its workers tell it: never a progress they did not tell.
   the song heard (one taken out since back at its place among them), the
   song heard stays (kept by the engine even where the old queue lacks it),
   and every song that was to come is to come, right after the song heard
-  where its place has been played since. The rows wait for the engine's
-  answer, which is the queue (counted as pending, as the edits are); edits
-  made before it comes are refused ("A moment"). The cursor goes to the
-  first row that changes.
+  where its place has been played since; songs the step put before the
+  song heard that were never heard go (undoing `alt+enter` on a folder's
+  5th file drops the first four). The rows show the list at once, and the
+  engine's answer is the queue (counted as pending, as the edits are); an
+  edit before it is made on the rows put back. The cursor goes to the
+  first row that changes. Consecutive steps share their songs. A new
+  engine loads the rows (a queue change lost with a failed engine is not
+  sent again), and the session's queue is the rows from the start.
+  - `an_edit_changes_the_rows_and_says_where_they_went` (`core::queue::edit`)
+  - `a_folder_played_in_place_of_the_queue_is_undone_and_redone`
+  - `consecutive_queue_steps_share_their_songs`
+  - `a_queue_change_sent_to_a_lost_engine_is_not_made_twice` (`app`)
+  - `an_enqueue_before_the_session_is_loaded_starts_from_it`
   - `put_back` (`core::queue::undo`): `nothing_heard_puts_the_queue_back_as_it_was`,
     `nothing_played_since_puts_the_queue_back_as_it_was`,
     `a_song_to_come_whose_place_was_played_comes_right_after_the_one_heard`,

@@ -501,7 +501,8 @@ impl App {
             restored.filter(|s| !s.queue.is_empty() && options.autoplay.is_none())
         {
             app.state.queue.cursor = session.current.unwrap_or(0);
-            app.engine_command(Command::Load(session.queue));
+            let load = core::queue::session(&mut app.state, session.queue);
+            app.engine_command(load);
         }
         for note in notes {
             app.dispatch(Action::Failed(note));
@@ -754,7 +755,7 @@ impl App {
     /// Starts the engine again on the same output after it failed, with
     /// the queue loaded and nothing playing.
     fn restart_engine(&mut self) {
-        let queue = self.state.queue.paths.clone();
+        let queue = core::queue::for_new_engine(&mut self.state);
         self.engine = None;
         let first = core::key::for_new_engine(&mut self.state, queue);
         let output = self.output.clone();
@@ -893,14 +894,7 @@ impl App {
         match &self.engine {
             Some(engine) => {
                 if engine.player.send(command.clone()).is_err() {
-                    // Its thread is gone: a new engine takes the command.
-                    let generation = self.generation.load(Ordering::SeqCst);
-                    self.dispatch(Action::EngineGone(generation));
-                    if let Some(engine) = &self.engine {
-                        if let Err(error) = engine.player.send(command) {
-                            self.dispatch(Action::Failed(format!("The engine stopped: {error}")));
-                        }
-                    }
+                    self.engine_lost(command);
                 }
             }
             None => self.dispatch(Action::Failed(
@@ -909,11 +903,32 @@ impl App {
         }
     }
 
+    /// The engine's thread gone as `command` was sent to it: a new engine
+    /// started (the queue loaded into it as the rows here hold it), and
+    /// `command` sent to it, but for a change of the queue: the rows hold it
+    /// already, and the new engine loaded them.
+    fn engine_lost(&mut self, command: Command) {
+        let generation = self.generation.load(Ordering::SeqCst);
+        self.dispatch(Action::EngineGone(generation));
+        let loaded = matches!(
+            command,
+            Command::Enqueue(_)
+                | Command::Load(_)
+                | Command::Remove(_)
+                | Command::Move { .. }
+                | Command::Arrange(_)
+        );
+        if let (Some(engine), false) = (&self.engine, loaded) {
+            if let Err(error) = engine.player.send(command) {
+                self.dispatch(Action::Failed(format!("The engine stopped: {error}")));
+            }
+        }
+    }
+
     /// Plays on `output` from now on (another device, or the same at
     /// another rate: its mixer opens it once, at the rate set), carrying
     /// the queue and the position over.
     fn restart_on(&mut self, output: Output) {
-        let queue = self.state.queue.paths.clone();
         let current = self.state.queue.current;
         let position = self.state.playing.position;
         let was = self.state.playing.state;
@@ -923,6 +938,7 @@ impl App {
             let _ = engine.player.stop();
         }
         self.generation.fetch_add(1, Ordering::SeqCst);
+        let queue = core::queue::for_new_engine(&mut self.state);
         let first = core::key::for_new_engine(&mut self.state, queue);
         self.start_engine(&output);
         if first.is_empty() || self.engine.is_none() {

@@ -2,8 +2,8 @@
 //! walked, a playlist read) and how; its rows removed and moved; the
 //! queues saved as playlists. Every change the user makes passes through
 //! [`edit`]: made here at once and in the engine, and a step of the
-//! queue's history; an undo or a redo asks the engine for a queue built
-//! from the step's ([`put_back`]).
+//! queue's history; an undo or a redo lays the step's queue over the queue
+//! as it plays now and asks the engine for it ([`put_back`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,7 +16,11 @@ use crate::core::history::Snapshot;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::{Effect, ListKind, Placing, Screen, Side, State, WalkPurpose};
 
+mod edit;
 mod undo;
+
+pub(crate) use edit::Edit;
+use undo::Order;
 
 fn tracks(n: usize) -> &'static str {
     if n == 1 {
@@ -56,9 +60,8 @@ pub(crate) fn play_browser_from(state: &mut State, row: usize, fx: &mut Vec<Effe
         Some(at) => (pool, at),
         None => (vec![first], 0),
     };
-    if edit(state, Edit::Load(paths), fx) {
-        fx.push(Effect::Engine(Command::Play(at)));
-    }
+    edit(state, Edit::Load { paths, start: at }, fx);
+    fx.push(Effect::Engine(Command::Play(at)));
 }
 
 /// Play with nothing playing or paused: the queue from its current track,
@@ -89,46 +92,25 @@ fn place(
     let n = paths.len();
     match how {
         Placing::Append => {
-            if edit(state, Edit::Enqueue(paths), fx) {
-                state.info(format!("Queued {name} ({n} {})", tracks(n)));
-            }
+            edit(state, Edit::Enqueue(paths), fx);
+            state.info(format!("Queued {name} ({n} {})", tracks(n)));
         }
         Placing::AppendPlay => {
             let at = state.queue.paths.len();
-            if edit(state, Edit::Enqueue(paths), fx) {
-                fx.push(Effect::Engine(Command::Play(at)));
-                state.info(format!("Queued and playing {name}"));
-            }
+            edit(state, Edit::Enqueue(paths), fx);
+            fx.push(Effect::Engine(Command::Play(at)));
+            state.info(format!("Queued and playing {name}"));
         }
         Placing::Replace => {
-            if edit(state, Edit::Load(paths), fx) {
-                fx.push(Effect::Engine(Command::Play(start)));
-                state.queue.cursor = start;
-                state.info(format!(
-                    "Playing {name} ({n} {}, in place of the queue)",
-                    tracks(n)
-                ));
-            }
+            edit(state, Edit::Load { paths, start }, fx);
+            fx.push(Effect::Engine(Command::Play(start)));
+            state.queue.cursor = start;
+            state.info(format!(
+                "Playing {name} ({n} {}, in place of the queue)",
+                tracks(n)
+            ));
         }
     }
-}
-
-/// A change the user makes to the queue.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Edit {
-    /// These songs after the queue.
-    Enqueue(Vec<PathBuf>),
-    /// These songs in place of the queue (playback stops).
-    Load(Vec<PathBuf>),
-    /// The song at this row taken out.
-    Remove(usize),
-    /// The song at row `from` moved to row `to`.
-    Move {
-        /// Its row now.
-        from: usize,
-        /// Its row after.
-        to: usize,
-    },
 }
 
 /// The song heard, by its row in the queue (none while nothing plays).
@@ -139,96 +121,84 @@ fn heard(state: &State) -> Option<usize> {
         .filter(|_| state.playing.track.is_some())
 }
 
-/// The queue as it is now, as the history keeps it.
-fn snapshot(state: &State) -> Snapshot {
-    Snapshot::Queue {
-        paths: Arc::new(state.queue.paths.clone()),
-        current: heard(state),
-    }
+/// The queue as it is now, as the history keeps it: the songs shared with
+/// the last snapshot while they are the same (a step's end is the next
+/// one's start).
+fn snapshot(state: &mut State) -> Snapshot {
+    let current = heard(state);
+    let q = &mut state.queue;
+    let paths = match &q.shared {
+        Some(shared) if **shared == q.paths => Arc::clone(shared),
+        _ => Arc::clone(q.shared.insert(Arc::new(q.paths.clone()))),
+    };
+    Snapshot::Queue { paths, current }
 }
 
 /// Every change the user makes to the queue: made here at once (the rows,
 /// the song heard's row) and sent to the engine, its answer counted in
 /// `pending`, and noted in the history (a step of the queue's with the
 /// action's other changes, or of the gesture going on: a drag, a key held).
-/// While an undo's arrangement is unanswered the rows here are not yet the
-/// queue: refused, said. Whether it was made.
-pub(crate) fn edit(state: &mut State, edit: Edit, fx: &mut Vec<Effect>) -> bool {
-    if state.queue.arranging {
-        state.info("A moment: the queue is being put back");
-        return false;
-    }
+pub(crate) fn edit(state: &mut State, edit: Edit, fx: &mut Vec<Effect>) {
     let before = snapshot(state);
     let q = &mut state.queue;
-    // Where a row now is after the change (none: taken out).
-    let to: Box<dyn Fn(usize) -> Option<usize>> = match &edit {
-        Edit::Enqueue(paths) => {
-            q.paths.extend(paths.iter().cloned());
-            Box::new(Some)
-        }
-        Edit::Load(paths) => {
-            q.paths.clone_from(paths);
-            Box::new(|_| None)
-        }
-        &Edit::Remove(index) => {
-            q.paths.remove(index);
-            Box::new(move |i| (i > index).then(|| i - 1).or((i < index).then_some(i)))
-        }
-        &Edit::Move { from, to } => {
-            let path = q.paths.remove(from);
-            q.paths.insert(to, path);
-            Box::new(move |i| {
-                Some(if i == from {
-                    to
-                } else if from < to && i > from && i <= to {
-                    i - 1
-                } else if to < from && i >= to && i < from {
-                    i + 1
-                } else {
-                    i
-                })
-            })
-        }
-    };
-    q.current = q.current.and_then(&to);
+    edit.apply(&mut q.paths);
+    q.current = edit.heard_after(q.current);
     q.pending += 1;
     if let Some(track) = state.playing.track.as_mut() {
-        if let Some(i) = to(track.index) {
-            track.index = i;
+        if let Some(row) = edit.row_after(track.index) {
+            track.index = row;
         }
     }
-    state.history.note(before, snapshot(state));
-    fx.push(Effect::Engine(match edit {
-        Edit::Enqueue(paths) => Command::Enqueue(paths),
-        Edit::Load(paths) => Command::Load(paths),
-        Edit::Remove(index) => Command::Remove(index),
-        Edit::Move { from, to } => Command::Move { from, to },
-    }));
-    true
+    let after = snapshot(state);
+    state.history.note(before, after);
+    fx.push(Effect::Engine(edit.command()));
 }
 
-/// A queue as the history kept it (`paths`, the song heard then at
-/// `current`) put back: the engine asked for it laid over the queue as it
-/// plays now ([`undo::put_back`]: the songs played stay before the one
-/// heard, which plays on; the songs that were to come are to come), its
-/// answer counted in `pending` and taken as the queue, nothing guessed
-/// here. The cursor goes to the first row that changes.
+/// A queue as the history kept it (`to`: its songs and the row heard then)
+/// put back over the queue as it plays now, `from` the step's other end
+/// ([`undo::put_back`]: the songs played stay before the one heard, which
+/// plays on; the songs that were to come are to come): the rows here that
+/// list at once, the engine asked for it, its answer counted in `pending`
+/// and taken as the queue when it comes. The cursor goes to the first row
+/// that changes.
 pub(crate) fn put_back(
     state: &mut State,
-    paths: &[PathBuf],
-    current: Option<usize>,
+    (to, to_heard): (&[PathBuf], Option<usize>),
+    (from, from_heard): (&[PathBuf], Option<usize>),
     fx: &mut Vec<Effect>,
 ) {
-    let now = &state.queue.paths;
-    let list = undo::put_back(paths, current, now, heard(state));
-    if let Some(first) = (0..list.len().max(now.len())).find(|&i| list.get(i) != now.get(i)) {
-        // Past the rows here (a song put back at the end): taken as the
-        // engine's queue comes ([`engine_changed`]).
-        state.queue.cursor = first.min(list.len().saturating_sub(1));
+    let order = |songs, heard| Order { songs, heard };
+    let now = order(&state.queue.paths[..], heard(state));
+    let (list, row) = undo::put_back(order(to, to_heard), order(from, from_heard), now);
+    let q = &mut state.queue;
+    let first = (0..list.len().max(q.paths.len())).find(|&i| list.get(i) != q.paths.get(i));
+    q.paths.clone_from(&list);
+    q.current = row;
+    q.pending += 1;
+    if let (Some(track), Some(row)) = (state.playing.track.as_mut(), row) {
+        track.index = row;
     }
-    state.queue.pending += 1;
-    state.queue.arranging = true;
+    if let Some(first) = first {
+        browse::set_cursor(state, Side::Queue, first);
+    }
     fx.push(Effect::Engine(Command::Arrange(list)));
+}
+
+/// A new engine: the answers of the old one's will not come. The queue to
+/// load into it (the rows here: every edit and arrangement sent), its load
+/// counted.
+pub(crate) fn for_new_engine(state: &mut State) -> Vec<PathBuf> {
+    let q = &mut state.queue;
+    q.pending = usize::from(!q.paths.is_empty());
+    q.paths.clone()
+}
+
+/// The session's queue, loaded into the engine at the start: the rows here
+/// at once, the load counted, so an edit before its answer starts from it.
+pub(crate) fn session(state: &mut State, paths: Vec<PathBuf>) -> Command {
+    state.queue.paths.clone_from(&paths);
+    state.queue.pending += 1;
+    Command::Load(paths)
 }
 
 /// Takes the selected queue row out.
@@ -237,9 +207,8 @@ pub(crate) fn remove(state: &mut State, fx: &mut Vec<Effect>) {
     if state.side != Side::Queue || index >= state.queue.paths.len() {
         return;
     }
-    if edit(state, Edit::Remove(index), fx) {
-        browse::set_cursor(state, Side::Queue, index);
-    }
+    edit(state, Edit::Remove(index), fx);
+    browse::set_cursor(state, Side::Queue, index);
 }
 
 /// Moves queue row `from` to `to`; the cursor goes with it.
@@ -248,9 +217,8 @@ fn move_row(state: &mut State, from: usize, to: usize, fx: &mut Vec<Effect>) {
     if from >= len || to >= len || from == to {
         return;
     }
-    if edit(state, Edit::Move { from, to }, fx) {
-        browse::set_cursor(state, Side::Queue, to);
-    }
+    edit(state, Edit::Move { from, to }, fx);
+    browse::set_cursor(state, Side::Queue, to);
 }
 
 /// The selected queue row `by` rows up (`-1`) or down (`1`), while the
@@ -285,7 +253,6 @@ pub(crate) fn engine_changed(state: &mut State, queue: Vec<PathBuf>, current: Op
             return;
         }
     }
-    state.queue.arranging = false;
     state.queue.paths = queue;
     state.queue.current = current;
     let cursor = state.queue.cursor;

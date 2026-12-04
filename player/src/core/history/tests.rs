@@ -27,6 +27,11 @@ fn change(h: &mut History, name: &str, (from, to): (f32, f32)) {
 
 const SYNTH: Scope = Scope::Synth;
 
+/// What an undo or a redo puts back.
+fn to(turns: Option<Vec<Turn>>) -> Vec<Snapshot> {
+    turns.expect("a step").into_iter().map(|t| t.to).collect()
+}
+
 /// Steps undone last first, redone in order; a new edit after an undo
 /// drops what could be redone; each tab its own timeline; edits in no
 /// gesture are a step each.
@@ -38,11 +43,11 @@ fn steps_undo_and_redo_in_order_and_an_edit_drops_the_redo() {
     change(&mut h, "Pluck", (0.0, 2.0));
     assert_eq!(h.depth(SYNTH), (3, 0));
     assert_eq!(h.depth(Scope::Sequencer), (0, 0));
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Pluck", 0.0)]);
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 1.0)]);
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 0.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Pluck", 0.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Bell", 1.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Bell", 0.0)]);
     assert_eq!(h.undo(SYNTH), None);
-    assert_eq!(h.redo(SYNTH).unwrap(), [at("Bell", 1.0)]);
+    assert_eq!(to(h.redo(SYNTH)), [at("Bell", 1.0)]);
     assert_eq!(h.depth(SYNTH), (1, 2));
     change(&mut h, "Chime", (0.0, 3.0));
     assert_eq!(h.depth(SYNTH), (2, 0));
@@ -63,8 +68,8 @@ fn a_gesture_is_one_step() {
     h.gesture(Gesture::Press);
     change(&mut h, "Bell", (0.0, 1.0));
     assert_eq!(h.depth(SYNTH), (1, 0));
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 0.0), at("Pop", 0.0)]);
-    assert_eq!(h.redo(SYNTH).unwrap(), [at("Pop", 5.0), at("Bell", 1.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Bell", 0.0), at("Pop", 0.0)]);
+    assert_eq!(to(h.redo(SYNTH)), [at("Pop", 5.0), at("Bell", 1.0)]);
     change(&mut h, "Bell", (1.0, 2.0));
     assert_eq!(h.depth(SYNTH), (2, 0), "a redone step takes no more");
     h.gesture(Gesture::Release);
@@ -77,8 +82,8 @@ fn a_gesture_is_one_step() {
     change(&mut h, "Pop", (8.0, 9.0));
     h.gesture(Gesture::KeyUp);
     assert_eq!(h.depth(SYNTH), (4, 0));
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 8.0)]);
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 5.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Pop", 8.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Pop", 5.0)]);
 }
 
 /// What is not the user's input (closed in no gesture) joins no gesture
@@ -92,8 +97,8 @@ fn what_is_not_input_joins_no_gesture() {
     h.close(None);
     change(&mut h, "Pop", (1.0, 2.0));
     assert_eq!(h.depth(SYNTH), (3, 0));
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 1.0)]);
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 0.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Pop", 1.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Bell", 0.0)]);
 }
 
 /// A change that ends where it began is none: a drag away and back is no
@@ -127,7 +132,7 @@ fn a_timeline_keeps_its_last_steps() {
     assert_eq!(h.depth(SYNTH), (BOUND, 0));
     let mut last = None;
     while let Some(back) = h.undo(SYNTH) {
-        last = Some(back);
+        last = Some(back.into_iter().map(|t| t.to).collect::<Vec<_>>());
     }
     assert_eq!(last.unwrap(), [at("Pop", 50.0)]);
     assert_eq!(h.depth(SYNTH), (0, BOUND));
@@ -160,7 +165,7 @@ fn the_history_follows_the_library() {
     };
     h.follow(Some(&done(LibraryJob::Instrument(delete))));
     assert_eq!(h.depth(SYNTH), (1, 0));
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Ours", 0.0)]);
+    assert_eq!(to(h.undo(SYNTH)), [at("Ours", 0.0)]);
     // A jingle playing an instrument renamed plays it under its new name.
     let zap = JingleBook::default().get("zap").unwrap().clone();
     let plays = zap.instruments()[0].to_owned();
@@ -168,8 +173,8 @@ fn the_history_follows_the_library() {
     h.note(Jingle::snapshot("zap", zap), Jingle::snapshot("zap", soft));
     h.close(None);
     h.follow(Some(&done(LibraryJob::Instrument(rename(&plays, "Other")))));
-    let back = h.undo(Scope::Sequencer);
-    let Some([Snapshot::Jingle { jingle, .. }]) = back.as_deref() else {
+    let back = to(h.undo(Scope::Sequencer));
+    let [Snapshot::Jingle { jingle, .. }] = &back[..] else {
         panic!("a jingle");
     };
     assert_eq!(jingle.instruments(), ["Other"]);

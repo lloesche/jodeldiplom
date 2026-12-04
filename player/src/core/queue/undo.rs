@@ -5,91 +5,118 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
-/// The queue that puts `was` back (a queue as it was, the song heard then
-/// at `was_at`) over `now` (the queue now, the song heard at `at`; none:
-/// nothing is heard):
+/// A queue and the row heard in it (none: nothing heard).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Order<'a> {
+    /// The songs.
+    pub songs: &'a [PathBuf],
+    /// The row heard.
+    pub heard: Option<usize>,
+}
+
+/// Each song's rows by its path, first first, as they are taken.
+struct Places<'a>(HashMap<&'a PathBuf, VecDeque<usize>>);
+
+impl<'a> Places<'a> {
+    fn of(songs: &'a [PathBuf]) -> Places<'a> {
+        let mut places: HashMap<&PathBuf, VecDeque<usize>> = HashMap::new();
+        for (i, path) in songs.iter().enumerate() {
+            places.entry(path).or_default().push_back(i);
+        }
+        Places(places)
+    }
+
+    /// A row of `path` not yet taken, taken: the first `like` says, else
+    /// the first.
+    fn take(&mut self, path: &PathBuf, like: impl Fn(usize) -> bool) -> Option<usize> {
+        let left = self.0.get_mut(path)?;
+        let at = left.iter().position(|&i| like(i)).unwrap_or(0);
+        left.remove(at)
+    }
+}
+
+/// The queue that puts `was` back over `now`, `from` being the step's other
+/// end (the queue as the step left it, when undoing; as it found it, when
+/// redoing); and the row heard in it.
 ///
-/// - Nothing heard now, or the song heard then still the one heard
-///   (nothing played since): `was` as it was. The engine finds the song
-///   heard in it and plays on.
-/// - Else the songs before the one heard stay before it, as they are now
-///   (played); a song that was played then and is no longer among them
-///   (taken out since) comes back at its place among them. The song heard
-///   stays, whether `was` holds it or not. Every other song of `was`
-///   follows it, in `was`'s order: one that was to come then is to come
-///   still, even if songs around it played since; where its place is now
-///   behind the song heard, it goes right after it, so an undone removal
-///   is heard, not skipped.
+/// - Nothing heard now: `was` as it was.
+/// - Else the songs played since the step (those before the song heard now
+///   that were not before the song heard in `from`, and that song itself
+///   once another is heard) stay just before the song heard, as they are
+///   now. The song heard stays, whether `was` holds it or not. `was`'s
+///   songs up to its song heard come before them (played then), its others
+///   after the song heard (to come, in its order), but for those played
+///   since. A song that was to come is so to come still: where its place
+///   has been played since, it goes right after the song heard, so an
+///   undone removal is heard, not skipped. A song before the song heard in
+///   `from` that `was` does not hold goes: it was the step's (the folder
+///   played in place of the queue, before the file it was played from).
+/// - Nothing played since and the song heard where `was` heard it: `was`
+///   as it was.
 ///
-/// The songs are told apart by their paths: of a path there more than
-/// once, each song now before the one heard is taken for the first of
-/// `was`'s not yet taken, and the song heard for the one heard then if it
-/// can be, else for the first that was to come then, else the first left.
-/// A song now that `was` does not hold and that is not yet played goes
-/// (that is the undo).
-pub(crate) fn put_back(
-    was: &[PathBuf],
-    was_at: Option<usize>,
-    now: &[PathBuf],
-    at: Option<usize>,
-) -> Vec<PathBuf> {
-    let Some(at) = at.filter(|&at| at < now.len()) else {
-        return was.to_vec();
+/// Songs are told apart by their paths; of a path there more than once,
+/// the songs played since are taken for `was`'s from its song heard on
+/// first, and the song heard for `was`'s song heard while it is still the
+/// one heard then, else for one to come.
+pub(crate) fn put_back(was: Order, from: Order, now: Order) -> (Vec<PathBuf>, Option<usize>) {
+    let Some(at) = now.heard.filter(|&at| at < now.songs.len()) else {
+        return (was.songs.to_vec(), None);
     };
-    // Each of `was`'s places by path, first first.
-    let mut places: HashMap<&PathBuf, VecDeque<usize>> = HashMap::new();
-    for (i, path) in was.iter().enumerate() {
-        places.entry(path).or_default().push_back(i);
-    }
-    // The row now of each of `was`'s songs played now (before the one heard).
-    let mut played = vec![None; was.len()];
-    for (k, path) in now[..at].iter().enumerate() {
-        if let Some(i) = places.get_mut(path).and_then(VecDeque::pop_front) {
-            played[i] = Some(k);
-        }
-    }
-    let heard = places.get_mut(&now[at]).and_then(|left| {
-        let then = left.iter().position(|&i| Some(i) == was_at);
-        let to_come = || left.iter().position(|&i| was_at.is_none_or(|w| i > w));
-        left.remove(then.or_else(to_come).unwrap_or(0))
-    });
-    if heard.is_some() && heard == was_at {
-        return was.to_vec();
-    }
-    // Played then: before the song heard then (and before the one heard
-    // now, where `was` holds it).
-    let played_then = |i: usize| was_at.is_some_and(|w| i <= w) && heard.is_none_or(|h| i < h);
-    // What goes before the songs played now, what after each of them, what
-    // after the song heard.
-    let mut front = Vec::new();
-    let mut after: Vec<Vec<usize>> = vec![Vec::new(); at];
-    let mut to_come = Vec::new();
-    // The row now of the last of `was`'s songs played now, so far.
-    let mut last = None;
-    for (i, &row) in played.iter().enumerate() {
-        if row.is_some() {
-            last = row;
-        } else if Some(i) == heard {
-            // The song heard: in its place below.
+    let p = &now.songs[at];
+    // The songs played since: before the song heard now, but for those
+    // before the song heard in `from`; that one too, once another is heard
+    // (unless the step itself went from it to the song heard now: a queue
+    // played in place of another, redone).
+    let heard_then = from.heard.and_then(|h| from.songs.get(h));
+    let was_heard = was.heard.and_then(|w| was.songs.get(w));
+    let stepped_to = heard_then != was_heard && was_heard == Some(p);
+    let end = from.heard.map_or(0, |h| h + usize::from(stepped_to));
+    let mut before = Places::of(&from.songs[..end.min(from.songs.len())]);
+    let mut moved_on = false;
+    let mut since = Vec::new();
+    for path in &now.songs[..at] {
+        if before.take(path, |_| true).is_some() {
             continue;
-        } else if played_then(i) {
-            match last {
-                Some(k) => after[k].push(i),
-                None => front.push(i),
-            }
-        } else {
-            to_come.push(i);
+        }
+        if !moved_on && Some(path) == heard_then {
+            moved_on = true;
+        }
+        since.push(path);
+    }
+    // Those of `was`'s songs, then the song heard.
+    let mut places = Places::of(was.songs);
+    let mut taken = vec![false; was.songs.len()];
+    let from_heard = |i: usize| was.heard.is_none_or(|w| i >= w);
+    for path in &since {
+        if let Some(i) = places.take(path, from_heard) {
+            taken[i] = true;
         }
     }
-    let song = |&i: &usize| was[i].clone();
-    let mut list: Vec<PathBuf> = front.iter().map(song).collect();
-    for (k, path) in now[..at].iter().enumerate() {
-        list.push(path.clone());
-        list.extend(after[k].iter().map(song));
+    let heard = match was.heard {
+        Some(w) if !moved_on && was.songs.get(w) == Some(p) && !taken[w] => {
+            places.take(p, |i| i == w)
+        }
+        _ => places.take(p, |i| was.heard.is_none_or(|w| i > w)),
+    };
+    if since.is_empty() && heard.is_some() && heard == was.heard {
+        return (was.songs.to_vec(), was.heard);
     }
-    list.push(now[at].clone());
-    list.extend(to_come.iter().map(song));
-    list
+    if let Some(h) = heard {
+        taken[h] = true;
+    }
+    let played_then = |i: usize| was.heard.is_some_and(|w| i <= w);
+    let taken = &taken;
+    let left = |then: bool| {
+        (was.songs.iter().enumerate())
+            .filter(move |&(i, _)| !taken[i] && played_then(i) == then)
+            .map(|(_, path)| path.clone())
+    };
+    let mut list: Vec<PathBuf> = left(true).collect();
+    list.extend(since.into_iter().cloned());
+    let row = list.len();
+    list.push(p.clone());
+    list.extend(left(false));
+    (list, Some(row))
 }
 
 #[cfg(test)]
@@ -104,41 +131,74 @@ mod tests {
             .collect()
     }
 
-    /// `put_back` of the queue `was` (the song heard then at `was_at`) over
-    /// `now` (the one heard at `at`), as letters.
-    fn back(was: &str, was_at: Option<usize>, now: &str, at: Option<usize>) -> String {
-        put_back(&q(was), was_at, &q(now), at)
-            .iter()
+    /// As letters.
+    fn letters(songs: &[PathBuf]) -> String {
+        (songs.iter())
             .map(|p| {
-                let name = p.file_stem().unwrap().to_string_lossy();
-                name.chars().next().unwrap()
+                p.file_stem()
+                    .unwrap()
+                    .to_string_lossy()
+                    .chars()
+                    .next()
+                    .unwrap()
             })
             .collect()
+    }
+
+    /// `put_back` of the queue `was` (its song heard at the row given),
+    /// `from` the step's other end, over `now`, as letters; the row heard
+    /// in it is the song heard now's.
+    fn back(
+        (was, was_at): (&str, Option<usize>),
+        (from, from_at): (&str, Option<usize>),
+        (now, at): (&str, Option<usize>),
+    ) -> String {
+        let (was, from, now) = (q(was), q(from), q(now));
+        let order = |songs, heard| Order { songs, heard };
+        let (list, row) = put_back(order(&was, was_at), order(&from, from_at), order(&now, at));
+        match at.filter(|&at| at < now.len()) {
+            Some(at) => assert_eq!(list[row.expect("a row heard")], now[at]),
+            None => assert_eq!(row, None),
+        }
+        letters(&list)
     }
 
     /// Nothing heard now (or the queue empty): the queue as it was.
     #[test]
     fn nothing_heard_puts_the_queue_back_as_it_was() {
-        assert_eq!(back("abcd", Some(1), "abd", None), "abcd");
-        assert_eq!(back("abcd", None, "", None), "abcd");
-        assert_eq!(back("", None, "", None), "");
-        assert_eq!(back("", Some(0), "ab", None), "");
+        assert_eq!(
+            back(("abcd", Some(1)), ("abd", Some(1)), ("abd", None)),
+            "abcd"
+        );
+        assert_eq!(back(("abcd", None), ("", None), ("", None)), "abcd");
+        assert_eq!(back(("", None), ("ab", None), ("", None)), "");
+        assert_eq!(back(("", Some(0)), ("ab", None), ("ab", None)), "");
         // A row heard past the queue's end is none heard.
-        assert_eq!(back("abc", Some(0), "ab", Some(5)), "abc");
+        assert_eq!(
+            back(("abc", Some(0)), ("ab", Some(0)), ("ab", Some(5))),
+            "abc"
+        );
     }
 
-    /// The song heard then still heard: the queue as it was, the song
-    /// heard where it was (a song taken out back, moves undone, songs
-    /// enqueued gone), even the song heard moved since.
+    /// Nothing played since: the queue as it was, the song heard where it
+    /// was (a song taken out back, moves undone, songs enqueued gone), even
+    /// the song heard moved by the step.
     #[test]
     fn nothing_played_since_puts_the_queue_back_as_it_was() {
-        assert_eq!(back("abcde", Some(1), "abce", Some(1)), "abcde");
-        assert_eq!(back("abcd", Some(1), "abdc", Some(1)), "abcd");
-        assert_eq!(back("abc", Some(1), "abcxy", Some(1)), "abc");
-        assert_eq!(back("abc", Some(1), "acb", Some(2)), "abc");
-        assert_eq!(back("abc", Some(1), "bac", Some(0)), "abc");
+        let same = |was: (&str, usize), now: (&str, usize)| {
+            back(
+                (was.0, Some(was.1)),
+                (now.0, Some(now.1)),
+                (now.0, Some(now.1)),
+            )
+        };
+        assert_eq!(same(("abcde", 1), ("abce", 1)), "abcde");
+        assert_eq!(same(("abcd", 1), ("abdc", 1)), "abcd");
+        assert_eq!(same(("abc", 1), ("abcxy", 1)), "abc");
+        assert_eq!(same(("abc", 1), ("acb", 2)), "abc");
+        assert_eq!(same(("abc", 1), ("bac", 0)), "abc");
         // A played song taken out comes back before the one heard.
-        assert_eq!(back("abc", Some(1), "bc", Some(0)), "abc");
+        assert_eq!(same(("abc", 1), ("bc", 0)), "abc");
     }
 
     /// A song taken out, songs played since past where it was: it comes
@@ -147,45 +207,85 @@ mod tests {
     #[test]
     fn a_song_to_come_whose_place_was_played_comes_right_after_the_one_heard() {
         // e taken out while b played; d then f played since.
-        assert_eq!(back("abdef", Some(1), "abdf", Some(3)), "abdfe");
-        assert_eq!(back("abdefg", Some(1), "abdfg", Some(3)), "abdfeg");
+        let b = Some(1);
+        assert_eq!(back(("abdef", b), ("abdf", b), ("abdf", Some(3))), "abdfe");
+        assert_eq!(
+            back(("abdefg", b), ("abdfg", b), ("abdfg", Some(3))),
+            "abdfeg"
+        );
         // Its place still to come: where it was.
-        assert_eq!(back("abcdef", Some(1), "abcdf", Some(2)), "abcdef");
+        assert_eq!(
+            back(("abcdef", b), ("abcdf", b), ("abcdf", Some(2))),
+            "abcdef"
+        );
     }
 
     /// A song played since stays before the one heard, wherever it was to
-    /// come (moved up and played); songs played then and played still stay
-    /// as they are now.
+    /// come (moved up and played); played songs moved by the step and
+    /// played on from stay as they are now.
     #[test]
     fn songs_played_since_stay_before_the_one_heard() {
         // e moved above d while b played, then e and d played: d heard.
-        assert_eq!(back("abde", Some(1), "abed", Some(3)), "abed");
-        // The played songs moved among themselves: as they are now.
-        assert_eq!(back("abcd", Some(1), "bacd", Some(2)), "bacd");
+        let b = Some(1);
+        assert_eq!(back(("abde", b), ("abed", b), ("abed", Some(3))), "abed");
+        // b moved above a, then a played: c heard.
+        assert_eq!(
+            back(("abcd", b), ("bacd", Some(0)), ("bacd", Some(2))),
+            "bacd"
+        );
     }
 
     /// A song played then and taken out since comes back among the played
-    /// songs, after the one it followed then (first, if none).
+    /// songs, in its place.
     #[test]
     fn a_played_song_taken_out_comes_back_where_it_was() {
-        assert_eq!(back("abcd", Some(2), "bcd", Some(2)), "abcd");
-        assert_eq!(back("abcde", Some(3), "abde", Some(3)), "abcde");
+        let c = Some(2);
+        assert_eq!(back(("abcd", c), ("bcd", Some(1)), ("bcd", c)), "abcd");
+        assert_eq!(
+            back(("abcde", Some(3)), ("abde", c), ("abde", Some(3))),
+            "abcde"
+        );
     }
 
-    /// The song heard now not in the queue as it was (enqueued since,
-    /// another queue played in its place): it stays heard; the songs played
-    /// then before it, those to come after it.
+    /// The song heard now not in the queue as it was (enqueued since, or a
+    /// folder played in its place): it stays heard; the songs played then
+    /// before it, those to come after it.
     #[test]
     fn the_song_heard_stays_when_the_old_queue_lacks_it() {
+        let b = Some(1);
         // z enqueued, then played to: undone, it plays on.
-        assert_eq!(back("abc", Some(1), "abcz", Some(3)), "abcz");
-        // Another queue in place of b's (x then y played): the played ones
-        // first, the old ones to come after y.
-        assert_eq!(back("abc", Some(1), "xyz", Some(1)), "abxyc");
+        assert_eq!(back(("abc", b), ("abcz", b), ("abcz", Some(3))), "abcz");
         // Nothing heard then: all of it to come.
-        assert_eq!(back("abc", None, "xyz", Some(1)), "xyabc");
-        // Nothing then: only what is played and heard.
-        assert_eq!(back("", None, "xyz", Some(1)), "xy");
+        assert_eq!(back(("abc", None), ("xyz", b), ("xyz", b)), "yabc");
+        // Nothing then: only the song heard.
+        assert_eq!(back(("", None), ("xyz", b), ("xyz", b)), "y");
+    }
+
+    /// A folder played in place of the queue from its 5th file (alt+enter),
+    /// undone: the folder's first four files, never heard, go; the song
+    /// heard plays on between the old queue's played songs and those to
+    /// come. Played on to its 7th: the 5th and 6th stay, played. Redone:
+    /// the folder as it was, the 5th heard.
+    #[test]
+    fn a_folder_played_in_place_of_the_queue_is_undone_and_redone() {
+        let (old, folder) = ("abcde", "fghijklm");
+        let b = Some(1);
+        assert_eq!(
+            back((old, b), (folder, Some(4)), (folder, Some(4))),
+            "abjcde"
+        );
+        assert_eq!(
+            back((old, b), (folder, Some(4)), (folder, Some(6))),
+            "abjklcde"
+        );
+        // Redone over the undo's queue, the 5th still heard.
+        let undone = "abjcde";
+        assert_eq!(back((folder, Some(4)), (old, b), (undone, Some(2))), folder);
+        // Played on from the 5th first.
+        assert_eq!(
+            back((old, b), (folder, Some(4)), (folder, Some(5))),
+            "abjkcde"
+        );
     }
 
     /// Songs there more than once are told apart by their order: the
@@ -193,12 +293,24 @@ mod tests {
     #[test]
     fn copies_of_a_song_are_told_apart() {
         // The second x heard, a (between them) taken out meanwhile: a after.
-        assert_eq!(back("xax", Some(0), "xx", Some(1)), "xxa");
+        assert_eq!(
+            back(("xax", Some(0)), ("xx", Some(0)), ("xx", Some(1))),
+            "xxa"
+        );
         // A copy to come taken out while the first plays: back.
-        assert_eq!(back("xbx", Some(0), "xb", Some(0)), "xbx");
+        assert_eq!(
+            back(("xbx", Some(0)), ("xb", Some(0)), ("xb", Some(0))),
+            "xbx"
+        );
         // A copy played taken out, the other heard since.
-        assert_eq!(back("xpx", Some(1), "px", Some(1)), "xpx");
+        assert_eq!(
+            back(("xpx", Some(1)), ("px", Some(0)), ("px", Some(1))),
+            "xpx"
+        );
         // The same song all along.
-        assert_eq!(back("xxx", Some(1), "xx", Some(1)), "xxx");
+        assert_eq!(
+            back(("xxx", Some(1)), ("xx", Some(1)), ("xx", Some(1))),
+            "xxx"
+        );
     }
 }

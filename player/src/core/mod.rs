@@ -36,7 +36,7 @@ pub mod mic;
 pub mod mics;
 pub mod prep;
 pub mod preview;
-mod queue;
+pub(crate) mod queue;
 pub mod sequencer;
 mod settings;
 pub mod shader_tab;
@@ -340,13 +340,13 @@ pub struct QueueState {
     /// The first row shown.
     pub scroll: usize,
     /// Changes sent to the engine whose queue has not come back yet (the
-    /// user's edits, [`queue::edit`], which the queue here has already; an
-    /// undo's or redo's arrangement, which it has not): the engine's queues
-    /// from before the last are not taken.
+    /// user's edits, [`queue::edit`], an undo's or redo's arrangement, a
+    /// load), which the queue here has already: the engine's queues from
+    /// before the last are not taken.
     pub pending: usize,
-    /// An undo's or redo's arrangement is sent and its queue not yet come
-    /// back: the rows here are not yet the queue, so edits wait for it.
-    pub arranging: bool,
+    /// The songs as the history's last snapshot of them holds them, shared
+    /// with the next while they are the same.
+    pub shared: Option<std::sync::Arc<Vec<PathBuf>>>,
     /// A row is being dragged to another place with the mouse.
     pub dragging: bool,
 }

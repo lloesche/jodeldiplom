@@ -312,8 +312,9 @@ fn an_undone_removal_is_heard_and_the_song_plays_on() {
         on
     };
     app.dispatch(Action::Op(Op::Undo));
-    assert!(app.state.queue.arranging);
-    assert!(common::wait_for(&mut app, WAIT, |a| plays_on(a) && !a.state.queue.arranging));
+    assert_eq!(app.state.queue.paths, all, "the rows at once");
+    assert!(common::wait_for(&mut app, WAIT, |a| plays_on(a)
+        && a.state.queue.pending == 0));
     assert!(plays_on(&app), "a played on");
     assert_eq!(app.state.queue.paths, all);
     assert_eq!(app.state.queue.current, Some(0));
@@ -588,6 +589,63 @@ fn the_session_and_saved_queues_come_back() {
         .track
         .is_some()));
     assert_eq!(app.state.queue.paths, queued);
+    app.shutdown();
+}
+
+/// The session's queue is the rows from the start: an enqueue before the
+/// engine answers its load starts from it (its undo puts it back, not an
+/// empty queue), and the answers after both are the queue with the song.
+#[test]
+fn an_enqueue_before_the_session_is_loaded_starts_from_it() {
+    use jodeldiplom::core::history::{Scope, Snapshot};
+    use jodeldiplom::core::Placing;
+    let _guard = jodel_testkit::real_time();
+    let tree = common::music_tree("session-race");
+    let keep = tree.album.parent().unwrap().join("kept");
+    let with_session = || {
+        let mut o = options(&tree);
+        o.session = Some(keep.join("session.m3u8"));
+        o.queues = Some(keep.join("queues"));
+        o
+    };
+    let mut app = common::fitted_app(with_session(), 120, 40);
+    assert!(common::wait_for(&mut app, WAIT, |a| !a
+        .state
+        .browser
+        .loading));
+    for _ in 0..2 {
+        press(&mut app, Key::plain(KeyCode::Down));
+        press(&mut app, Key::plain(KeyCode::Enter));
+    }
+    assert!(common::wait_for(&mut app, WAIT, |a| a
+        .state
+        .queue
+        .paths
+        .len()
+        == 2
+        && a.state.queue.pending == 0));
+    let queued = app.state.queue.paths.clone();
+    app.shutdown();
+    drop(app);
+    // At once, before any answer of the engine's is taken.
+    let mut app = common::fitted_app(with_session(), 120, 40);
+    assert_eq!(app.state.queue.paths, queued);
+    let more = tree.archive.join("Deep").join("Hidden Track.flac");
+    app.dispatch(Action::PlaylistRead {
+        path: "/q.m3u8".into(),
+        tracks: Ok(vec![more.clone()]),
+        how: Placing::Append,
+    });
+    let mut all = queued.clone();
+    all.push(more);
+    assert_eq!(app.state.queue.paths, all);
+    let undone = app.state.history.clone().undo(Scope::Queue).unwrap();
+    let Snapshot::Queue { paths, .. } = &undone[0].to else {
+        panic!("{undone:?}");
+    };
+    assert_eq!(**paths, queued, "the step starts from the session's queue");
+    assert!(common::wait_for(&mut app, WAIT, |a| a.state.queue.pending == 0));
+    assert_eq!(app.state.queue.paths, all);
     app.shutdown();
 }
 

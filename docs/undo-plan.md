@@ -161,9 +161,12 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   upcoming in the snapshot stays upcoming, even if songs around it have
   played since; it goes right after the playing song if its old place is
   now behind it. This way an undone removal is heard, not skipped.
-- The frontend does not guess the engine's result. It counts the command
-  in `pending`, as for Move and Remove, and takes the one `QueueChanged`
-  the engine answers with.
+- The frontend shows the list it asked for at once (the list always
+  holds the playing song where it is heard, so the engine keeps it as it
+  is), counts the command in `pending`, as for Move and Remove, and takes
+  the one `QueueChanged` the engine answers with: the answer is still the
+  truth. (Changed in stage 3's review: the rows first waited for the
+  answer, which needed edits to be refused meanwhile.)
 - Playback is never undone: it never pauses, seeks or skips.
 
 ### "As built" always works
@@ -252,15 +255,22 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   upcoming in the snapshot" cannot be told from one that was played then
   (a played song taken out and put back must go back among the played
   ones; an upcoming one whose place was played since must go right after
-  the song heard).
+  the song heard). A Load's "after" has the row it plays from as heard.
+  Consecutive steps share the songs where one ends and the next begins
+  (`QueueState::shared`, reused while the rows are the same).
+- `History::undo` and `redo` give `Turn { to, from }`: the snapshot put
+  back and the other end of the step, which `restore` hands on. The
+  queue needs it to tell the songs played since the step from those the
+  step put before the song heard (a folder played in place of the queue
+  from its 5th file: the first four were never heard).
 - Recording: one function, `core::queue::edit(state, Edit, fx)`, with
-  `Edit::{Enqueue, Load, Remove, Move}`. Every user path goes through it:
+  `Edit::{Enqueue, Load { paths, start }, Remove, Move}` in
+  `core/queue/edit.rs` (`apply`, `row_after`, `heard_after`, `command`). Every user path goes through it:
   remove (`del`), move (`K`/`J`, `shift+↑↓`, the row's drag), enqueue from
   the browser (right click, `enter`, `shift+enter`, a folder once walked,
   a playlist once read), and the queue replaced (`alt+enter`, a file
   played with its folder, a playlist with `alt+enter`). There is no
-  "clear" in the player. It refuses while an arrangement is unanswered,
-  makes the change on the mirror at once (Enqueue and Load too now, so the
+  "clear" in the player. It makes the change on the mirror at once (Enqueue and Load too now, so the
   rows here always hold every edit sent, and the next edit's "before" is
   right; `shift+enter` plays the row the song lands on), counts it in
   `pending`, notes the queue before and after, and sends the command.
@@ -268,25 +278,36 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   row's grab already sends `Gesture::Hold`, its release `Release`) and a
   key held are one step; a folder walked or a playlist read (not input)
   a step of its own. The engine's `QueueChanged`, `TrackStarted` and the
-  rest never pass through it, so they record nothing. A new engine resets
-  `pending` (the old one's answers will not come).
-- Restoring: `history::restore` hands the snapshot to `queue::put_back`,
+  rest never pass through it, so they record nothing.
+- The mirror and the engine: a new engine loads the rows
+  (`queue::for_new_engine`, the load counted in `pending`), so nothing
+  sent is lost; a command lost with a failed engine is not sent again
+  when it changes the queue (Enqueue, Load, Remove, Move, Arrange: the
+  rows hold it and the new engine loaded them; `App::engine_lost`). At
+  the start the session's queue is the rows at once, its load counted
+  (`queue::session`), so an edit before its answer starts from it.
+- Restoring: `history::restore` hands the turn to `queue::put_back`,
   which builds the list with the pure `core::queue::undo::put_back(was,
-  was_at, now, at)`, sends `Command::Arrange(list)`, counts it in
-  `pending` and sets `QueueState::arranging`; the rows are not changed
-  here (the answer is the truth). `arranging` holds edits by row (a stale
-  row would name the wrong song) until the answer: refused with "A
-  moment: the queue is being put back". Undo and redo themselves are not
-  held (they work from the snapshots).
-- The list rule (`put_back`): nothing heard now, or the song heard then
-  still heard (matched as the same copy), gives the snapshot as it was.
-  Else the songs before the one heard stay before it as they are now; a
-  song played then and gone from them comes back after the song it
-  followed then; the song heard stays (also when the snapshot lacks it);
-  every other song of the snapshot follows in its order: what was to come
-  is to come, right after the song heard where its place was played
-  since. Copies of a path are matched in order (the song heard: the copy
-  heard then, else the first that was to come then).
+  from, now)` (each an `Order`: songs and the row heard), puts it in the
+  rows at once (the song heard's row, the cursor on the first row that
+  changes), counts it in `pending` and sends `Command::Arrange(list)`; the
+  engine's answer is taken as the queue when `pending` comes to 0. No
+  edit is ever refused.
+- The list rule (`put_back`): nothing heard now gives the snapshot as it
+  was. Else the songs played since the step (before the song heard now
+  but not before the song heard in `from`; that one too once another is
+  heard, unless the step itself went from it to the song heard now, as a
+  queue replaced, redone) stay just before the song heard; the song heard
+  stays (also when the snapshot lacks it); the snapshot's songs up to its
+  song heard come before them, its others after the song heard in its
+  order, but for those played since. So what was to come is to come,
+  right after the song heard where its place was played since; a song
+  the step put before the song heard that the snapshot lacks goes (undoing
+  `alt+enter` on a folder's 5th file drops the first four). Nothing played
+  since and the song heard where the snapshot heard it gives the snapshot
+  as it was. Copies of a path: the songs played since are taken for the
+  snapshot's from its song heard on, the song heard for the snapshot's
+  song heard while it is still the one heard then, else one to come.
 - Scope: `Scope::shown` gives `Queue` on the Queue tab and the Browser
   (one pane, `tab` switches; the browser's enqueues are queue edits). An
   undo from the browser stays on the browser; the queue's cursor moves to
