@@ -6,7 +6,6 @@
 
 mod common;
 
-use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use iced::mouse;
@@ -25,12 +24,6 @@ use jodeldiplom::gui::widgets::sequencer::View;
 use jodeldiplom::gui::window::{Gui, Message};
 
 const SIZE: Size = Size::new(1280.0, 800.0);
-
-/// One headless renderer at a time (as the window's other tests).
-fn gpu() -> MutexGuard<'static, ()> {
-    static GPU: Mutex<()> = Mutex::new(());
-    GPU.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// A window of [`SIZE`] round a player of no data folder showing `state`,
 /// a frame drawn.
@@ -134,7 +127,7 @@ fn lane(gui: &Gui, t: usize) -> Lane {
 #[test]
 fn the_sequencer_edits_plays_and_saves_a_jingle() {
     use jodeldiplom::core::book::Status;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(120, 36);
     state.side = Side::Synth;
     let mut gui = window(state);
@@ -216,7 +209,7 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
 fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     use iced::advanced::widget::operation::Outcome;
     use iced::advanced::widget::Operation;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(on("stinger-x32"));
     let m = sequencer::jingle(shown(&gui)).unwrap().clone();
     let seen = bounds(&gui, tab::TRACKS);

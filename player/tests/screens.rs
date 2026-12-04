@@ -9,7 +9,7 @@ mod headless;
 mod setup_web;
 
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use headless::Headless;
@@ -35,15 +35,6 @@ use setup_web::{start, when, Made, Web};
 
 /// The window's size in the tests.
 const SIZE: Size = Size::new(1280.0, 800.0);
-
-/// The headless renderers (iced's simulator, the shots' renderer), one
-/// test at a time: each makes a GPU device of its own, and several made
-/// and dropped at once on other threads can take the whole test process
-/// down (on Windows, with no panic to say so).
-fn gpu() -> MutexGuard<'static, ()> {
-    static GPU: Mutex<()> = Mutex::new(());
-    GPU.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// The messages a click on what `selector` finds in `gui`'s view sends
 /// (an error where it is not shown).
@@ -103,7 +94,7 @@ fn acts(messages: &[Message]) -> Vec<Action> {
 /// too (with a GPU); a click is the whole of it, press and release.
 #[test]
 fn the_bars_buttons_are_hit() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     state.gpu = Gpu::Present("a GPU".into());
     let gui = window(state);
@@ -130,7 +121,7 @@ fn the_bars_buttons_are_hit() {
 /// starts nothing.
 #[test]
 fn dragging_the_bar_seeks_on_release() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let state = common::playing_state(160, 42);
     let length = state.playing.duration().unwrap();
     let mut gui = window(state);
@@ -197,7 +188,7 @@ fn dragging_the_bar_seeks_on_release() {
 /// The wheel over the bar scrolls the list, as over the list.
 #[test]
 fn the_wheel_over_the_bar_scrolls_the_list() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let state = common::playing_state(160, 42);
     let cursor = state.browser.cursor;
     let mut gui = window(state);
@@ -244,7 +235,7 @@ fn downloads_come_to(made: &Made, n: usize) -> bool {
 /// nothing more is tried.
 #[test]
 fn the_setup_screen_offers_try_again_and_quit_by_click_and_key() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let dir = jodel_testkit::TempDir::new("screens-setup");
 
     // Under way: Quit alone.
@@ -305,7 +296,7 @@ fn the_setup_screen_offers_try_again_and_quit_by_click_and_key() {
 fn the_first_view_comes_before_the_slow_start() {
     use jodeldiplom::app::Starting;
     use jodeldiplom::view::setup::LOOKING;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let dir = jodel_testkit::TempDir::new("slow-start");
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Null(SimClock::Realtime);
@@ -358,7 +349,7 @@ fn row_of(state: &State, title: &str) -> usize {
 /// its length.
 #[test]
 fn the_tabs_show_each_side() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let gui = window(common::playing_state(160, 42));
     for (name, side) in [
         ("Browser", Side::Browser),
@@ -382,7 +373,7 @@ fn the_tabs_show_each_side() {
 /// right press queues the row.
 #[test]
 fn a_double_click_on_a_row_is_enter_and_the_wheel_scrolls() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let state = common::playing_state(160, 42);
     let row = row_of(&state, "Undertow");
     let gui = window(state);
@@ -457,7 +448,7 @@ fn a_double_click_on_a_row_is_enter_and_the_wheel_scrolls() {
 /// the row (as a drag would): the core's double click, which plays it.
 #[test]
 fn a_double_click_on_a_queue_row_is_two_clicks_on_it() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     update(&mut state, Action::ShowSide(Side::Queue));
     let mut gui = window(state);
@@ -499,7 +490,7 @@ fn a_double_click_on_a_queue_row_is_two_clicks_on_it() {
 /// its track moves there (the selection with it); let go of, it stays.
 #[test]
 fn dragging_a_queue_row_moves_its_track() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     update(&mut state, Action::ShowSide(Side::Queue));
     let first = state.queue.paths[0].clone();
@@ -538,7 +529,7 @@ fn dragging_a_queue_row_moves_its_track() {
 /// selects it (the preview follows); without Ctrl it does not.
 #[test]
 fn ctrl_over_a_row_selects_it() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let state = common::playing_state(160, 42);
     let row = row_of(&state, "Coda");
     let mut gui = window(state);
@@ -576,7 +567,7 @@ fn ctrl_over_a_row_selects_it() {
 /// page ends on the last row.
 #[test]
 fn the_list_shows_the_page_the_keys_turn() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     let parent = state.browser.entries[0].clone();
     state.browser.entries = std::iter::once(parent)
@@ -612,7 +603,7 @@ fn the_list_shows_the_page_the_keys_turn() {
 /// list's page, the desk's width) is what shows.
 #[test]
 fn the_main_screen_is_laid_out_where_the_measures_say() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let near = |a: iced::Rectangle, b: iced::Rectangle| {
         let d = [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height];
         d.iter().all(|v| v.abs() < 0.01)
@@ -659,7 +650,7 @@ fn the_main_screen_is_laid_out_where_the_measures_say() {
 /// the press.
 #[test]
 fn the_palette_runs_a_click_and_closes_beside_it() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     update(&mut state, Action::Op(Op::Palette));
     for c in "ne".chars() {
@@ -711,7 +702,7 @@ fn bounds_of(gui: &Gui, text: &str) -> iced::Rectangle {
 /// it as it was.
 #[test]
 fn a_rows_hover_shows_and_keeps_its_panels_edge() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let Some(mut headless) = Headless::new() else {
         return;
     };
@@ -784,7 +775,7 @@ fn shows(gui: &Gui, text: &str) -> bool {
 /// artist and album are links, each going where its key goes.
 #[test]
 fn a_click_on_now_playing_returns_and_its_links_jump() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     state.screen = Screen::NowPlaying;
     let mut app = player();
@@ -820,7 +811,7 @@ fn a_click_on_now_playing_returns_and_its_links_jump() {
 /// cover, the caption under a placeholder.
 #[test]
 fn now_playing_is_the_cover_with_the_caption_over_it() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let light = image::RgbImage::from_pixel(64, 64, image::Rgb([235, 225, 210]));
     let Some(mut headless) = Headless::new() else {
         return;
@@ -889,7 +880,7 @@ fn now_playing_is_the_cover_with_the_caption_over_it() {
 /// chosen.
 #[test]
 fn settings_rows_step_values() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     use jodel_playback::Headroom;
     let mut state = common::playing_state(160, 42);
     state.screen = Screen::Settings;
@@ -947,7 +938,7 @@ fn settings_rows_step_values() {
 /// leaves.
 #[test]
 fn the_window_searches_the_help() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(common::playing_state(160, 42));
     let ch = |c: &str| Key::Character(c.into());
     press(&mut gui, ch("?"));
@@ -977,7 +968,7 @@ fn the_window_searches_the_help() {
 /// the core.
 #[test]
 fn the_wheel_scrolls_the_help() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::playing_state(160, 42);
     state.screen = Screen::Help;
     let mut gui = window(state);
@@ -1004,7 +995,7 @@ fn the_settings_keep_the_row_the_keys_are_on_in_view() {
     use iced::advanced::widget::operation::Outcome;
     use iced::advanced::widget::Operation;
     use jodeldiplom::gui::widgets::Reveal;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let small = Size::new(1000.0, 420.0);
     let mut state = common::playing_state(160, 42);
     state.screen = Screen::Settings;
@@ -1056,7 +1047,7 @@ fn titled(mut state: State, title: &str) -> State {
 /// opens its setting; the wheel over the column scrolls the list.
 #[test]
 fn clicking_the_title_artist_or_album_jumps() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let gui = window(titled(
         common::playing_state(160, 42),
         "Morning Light (Live)",
@@ -1097,7 +1088,7 @@ fn clicking_the_title_artist_or_album_jumps() {
 /// list: a click on it opens Now playing.
 #[test]
 fn the_summary_opens_now_playing() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let narrow = Size::new(512.0, 418.0);
     let state = titled(common::playing_state(64, 22), "Morning Light (Live)");
     let gui = window_sized(player(), state, narrow);
@@ -1154,7 +1145,7 @@ fn shown(gui: &Gui) -> &State {
 /// lanes zooms that block (the tab's zoom stays).
 #[test]
 fn a_click_on_a_lane_puts_the_cursor_and_a_double_click_cues_there() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     use jodeldiplom::core::transition::{tab, viewport};
     let mut gui = window(common::transition_state(160, 42));
     let lanes = transition_area(&gui, "lanes", Block::Now);
@@ -1213,7 +1204,7 @@ fn a_click_on_a_lane_puts_the_cursor_and_a_double_click_cues_there() {
 /// tremble within the beat pressed selects nothing.
 #[test]
 fn dragging_across_the_lanes_selects_bars() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     use jodeldiplom::core::transition::viewport;
     let mut gui = window(common::transition_state(160, 42));
     let lanes = transition_area(&gui, "lanes", Block::Now);
@@ -1245,7 +1236,7 @@ fn dragging_across_the_lanes_selects_bars() {
 /// shown goes with the pointer.
 #[test]
 fn the_secondary_button_drags_a_transition_view() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     use jodeldiplom::core::transition::{tab, viewport};
     let mut gui = window(common::transition_state(160, 42));
     let lanes = transition_area(&gui, "lanes", Block::Now);
@@ -1307,7 +1298,7 @@ fn the_secondary_button_drags_a_transition_view() {
 /// the span.
 #[test]
 fn a_press_on_the_whole_track_seeks_and_the_wheel_there_scrolls() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     use jodeldiplom::core::transition::{tab, viewport};
     let mut gui = window(common::transition_state(160, 42));
     let whole = transition_area(&gui, "overview", Block::Now);
@@ -1352,7 +1343,7 @@ fn a_press_on_the_whole_track_seeks_and_the_wheel_there_scrolls() {
 /// does.
 #[test]
 fn the_fit_lyrics_button_is_z() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let gui = window(common::transition_state(160, 42));
     let clicked = acts(&click(&gui, "fit lyrics").unwrap());
     assert!(
@@ -1389,7 +1380,7 @@ fn send(gui: &mut Gui, messages: Vec<Message>) {
 /// and the sync's button are their keys.
 #[test]
 fn the_sliders_and_buttons_take_clicks() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(common::karaoke_tab());
     let voice = track(&gui, Slider::Voice);
     // Pressed at the track's right end: the most, held.
@@ -1471,7 +1462,7 @@ fn the_sliders_and_buttons_take_clicks() {
 /// to the most its nudge reaches; across the voice's, every whole percent.
 #[test]
 fn a_slider_under_the_pointer_lands_on_whole_percents() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(common::karaoke_tab());
     for (slider, most, step) in [(Slider::Delay, 550, 10), (Slider::Voice, 100, 1)] {
         let t = track(&gui, slider);
@@ -1529,7 +1520,7 @@ fn a_slider_under_the_pointer_lands_on_whole_percents() {
 #[test]
 fn the_panels_buttons_take_clicks_and_nothing_else_does() {
     use jodeldiplom::core::sync::{outcome, Session, CLICKS};
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut state = common::karaoke_tab();
     state.karaoke.mic.name = Some("Headset".into());
     lag::set_pair(&mut state, "out", "headset");
@@ -1584,7 +1575,7 @@ fn the_panels_buttons_take_clicks_and_nothing_else_does() {
 fn the_microphones_name_opens_its_list_and_a_click_there_chooses_one() {
     use jodeldiplom::core::desk::Channel;
     use jodeldiplom::core::mics::{MicChoice, MicList};
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     for side in [Side::Karaoke, Side::Mixer] {
         let mut state = common::karaoke_tab();
         state.side = side;
@@ -1663,7 +1654,7 @@ fn lyric_part(
 /// back to the tab, Done as well.
 #[test]
 fn the_lyrics_editor_opens_from_the_karaoke_tab_and_closes() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(lyrics_state());
     let pressed = click(&gui, "Edit lyrics").unwrap();
     assert!(
@@ -1698,7 +1689,7 @@ fn the_lyrics_editor_opens_from_the_karaoke_tab_and_closes() {
 fn dragging_a_words_end_moves_it_and_sets_it_by_hand() {
     use jodeldiplom::core::lyric_edit::screen::window as shown_span;
     use jodeldiplom::core::lyric_edit::Part;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(lyrics_state());
     press(&mut gui, Key::Character("e".into()));
     let _ = gui.update(Message::Frame(Instant::now()));
@@ -1772,7 +1763,7 @@ fn dragging_a_words_end_moves_it_and_sets_it_by_hand() {
 fn the_lyrics_editors_keys_nudge_mark_and_undo() {
     use iced::keyboard::Modifiers;
     use jodeldiplom::core::lyric_edit::screen::NUDGE;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(lyrics_state());
     press(&mut gui, Key::Character("e".into()));
     let _ = gui.update(Message::Frame(Instant::now()));
@@ -1807,7 +1798,7 @@ fn the_lyrics_editors_keys_nudge_mark_and_undo() {
 /// do not edit.
 #[test]
 fn a_word_is_written_in_the_lyrics_editors_field() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(lyrics_state());
     press(&mut gui, Key::Character("e".into()));
     press(&mut gui, Key::Named(Named::ArrowRight));
@@ -1845,7 +1836,7 @@ fn a_word_is_written_in_the_lyrics_editors_field() {
 /// squeezed it once).
 #[test]
 fn the_lyrics_editors_field_is_not_squeezed() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(lyrics_state());
     press(&mut gui, Key::Character("e".into()));
     press(&mut gui, Key::Named(Named::ArrowRight));
@@ -1996,7 +1987,7 @@ fn heard_at(messages: &[Message]) -> Option<f32> {
 #[test]
 fn the_controls_come_up_near_the_bottom_over_the_lines_with_a_seek_bar() {
     use jodeldiplom::view::karaoke::picture;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     use jodel_playback::PlayState;
     use jodeldiplom::core::karaoke::controls::{self, FADE_MS, LINGER_MS};
     let mut state = common::karaoke_tab();

@@ -8,7 +8,6 @@
 
 mod common;
 
-use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use iced::keyboard::Key;
@@ -26,12 +25,6 @@ use jodeldiplom::gui::window::{Gui, Message};
 use jodeldiplom::sfx::bench::Held;
 
 const SIZE: Size = Size::new(1280.0, 800.0);
-
-/// One headless renderer at a time (as the window's other tests).
-fn gpu() -> MutexGuard<'static, ()> {
-    static GPU: Mutex<()> = Mutex::new(());
-    GPU.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// A window of [`SIZE`] round a player showing `state`, a frame drawn.
 fn window(state: State) -> Gui {
@@ -132,7 +125,7 @@ fn patch_shown(state: &State) -> (String, jodel_synth::Patch) {
 /// it into the editor (nothing played: the keyboard plays it).
 #[test]
 fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(common::playing_state(120, 36));
     let mut sim = simulator(&gui);
     sim.click("Synth").unwrap();
@@ -179,7 +172,7 @@ fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
 /// one back.
 #[test]
 fn a_synth_slider_edits_the_patch_saved_then_set_back() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(synth_tab());
     let (name, built) = patch_shown(shown(&gui));
     let knob = built.find("envelope decay").unwrap();
@@ -229,7 +222,7 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
 /// with its failure, which ends the wait); Cancel closes the prompt.
 #[test]
 fn save_as_asks_a_name_and_checks_it() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(synth_tab());
     click(&mut gui, synth::action_id("Save as"));
     assert_eq!(
@@ -286,7 +279,7 @@ fn save_as_asks_a_name_and_checks_it() {
 /// takes them.
 #[test]
 fn the_synth_keyboard_plays_a_note() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(synth_tab());
     frames_until(&mut gui, "the effects' synth live", |g| {
         g.app().and_then(App::effects).is_some_and(|v| v.live > 0)
@@ -316,7 +309,7 @@ fn the_synth_keyboard_plays_a_note() {
 #[test]
 fn every_engine_shows_whole_and_is_pressed() {
     use jodel_synth::engines::AnyParams;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(synth_tab());
     for name in AnyParams::ENGINES {
         let shows = whole(&mut simulator(&gui), synth::engine_id(name));

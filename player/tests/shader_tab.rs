@@ -9,7 +9,7 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Instant;
 
 use iced::mouse;
@@ -27,12 +27,6 @@ use jodeldiplom::gui::shader;
 use jodeldiplom::gui::window::{Gui, Message};
 
 const SIZE: Size = Size::new(1280.0, 800.0);
-
-/// One headless renderer at a time (as the window's other tests).
-fn gpu() -> MutexGuard<'static, ()> {
-    static GPU: Mutex<()> = Mutex::new(());
-    GPU.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// The Shader tab shown.
 fn shader_tab() -> State {
@@ -247,7 +241,7 @@ fn simulator(gui: &Gui) -> Simulator<'_, Message> {
 /// moves it from anywhere; let go, it is no longer held.
 #[test]
 fn a_shader_slider_moves_its_knob() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = Gui::headless(common::window_player("shader-tab", None));
     hear(&mut gui, iced::Event::Window(window::Event::Resized(SIZE)));
     hear(&mut gui, iced::Event::Window(window::Event::Rescaled(1.0)));
@@ -301,7 +295,7 @@ fn a_shader_slider_moves_its_knob() {
 /// without one again (the backdrop as it was, byte for byte).
 #[test]
 fn a_look_draws_over_the_backdrop_and_none_leaves_it_as_it_was() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let Ok(mut gpu) = jodeldiplom::gui::present::Offscreen::new(false) else {
         eprintln!("no GPU: skipped");
         return;

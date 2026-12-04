@@ -6,7 +6,6 @@
 
 mod common;
 
-use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use iced::widget::Id;
@@ -22,12 +21,6 @@ use jodeldiplom::themes::table::{Mapped, Resolved};
 use jodeldiplom::themes::Source;
 
 const SIZE: Size = Size::new(1280.0, 800.0);
-
-/// One headless renderer at a time (as the window's other tests).
-fn gpu() -> MutexGuard<'static, ()> {
-    static GPU: Mutex<()> = Mutex::new(());
-    GPU.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// A window of [`SIZE`] round `app` showing `state`, a frame drawn.
 fn window_with(app: App, state: State) -> Gui {
@@ -117,7 +110,7 @@ fn event(state: &State, event: &str) -> Resolved {
 #[test]
 fn the_themes_tab_opens_and_selects_a_theme() {
     use jodeldiplom::view::themes::ThemesView;
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let mut gui = window(common::playing_state(120, 36));
     let mut sim = simulator(&gui);
     sim.click("Themes").unwrap();
@@ -162,7 +155,7 @@ fn the_themes_tab_opens_and_selects_a_theme() {
 /// again.
 #[test]
 fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let dir = jodel_testkit::TempDir::new("themes-tab-event");
     let mut state = themes_tab();
     update(
@@ -195,7 +188,7 @@ fn an_event_s_jingle_is_chosen_and_set_back_through_the_window() {
 /// theme's own once written; its ▶ plays the pair; deleted, it is gone.
 #[test]
 fn a_swap_is_added_and_deleted_through_the_window() {
-    let _gpu = gpu();
+    let Some(_gpu) = common::gpu() else { return };
     let dir = jodel_testkit::TempDir::new("themes-tab-swap");
     let mut state = themes_tab();
     update(

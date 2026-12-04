@@ -10,7 +10,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use jodel_output::{SampleFormat, StreamFormat, StreamInfo};
@@ -161,6 +161,34 @@ pub fn fitted_app(options: jodeldiplom::app::AppOptions, cols: u16, rows: u16) -
     let mut app = App::new(options);
     fit(&mut app.state, cols, rows);
     app
+}
+
+/// The headless renderers (iced's simulator, the shots' renderer), one
+/// test at a time: each makes a GPU device of its own, and several made
+/// and dropped at once on other threads can take the whole test process
+/// down (on Windows, with no panic to say so). None where iced has no
+/// renderer here (the player needs a GPU, and so does its simulator: CI's
+/// Linux and Windows runners have none); the test skips then, and says so.
+pub fn gpu() -> Option<MutexGuard<'static, ()>> {
+    use iced_test::core::renderer::{Headless, Settings};
+    static GPU: Mutex<()> = Mutex::new(());
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    let turn = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    // As the simulator makes its renderer: the backend iced's tests are
+    // told, its own choice otherwise.
+    let found = *FOUND.get_or_init(|| {
+        let backend = std::env::var("ICED_TEST_BACKEND").ok();
+        let renderer = pollster::block_on(<iced::Renderer as Headless>::new(
+            Settings::default(),
+            backend.as_deref(),
+        ));
+        renderer.is_some()
+    });
+    if !found {
+        eprintln!("no GPU for iced's renderer: skipped");
+        return None;
+    }
+    Some(turn)
 }
 
 /// The player round a window test's state: no output (the null one, on
