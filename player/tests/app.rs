@@ -260,6 +260,70 @@ fn a_song_picked_while_paused_plays() {
     app.shutdown();
 }
 
+/// A song taken out of the queue while another plays, then `ctrl+z`: the
+/// engine gives the queue back with it to come, and it is heard after the
+/// song playing, which plays on throughout, never paused, sought or begun
+/// again.
+#[test]
+fn an_undone_removal_is_heard_and_the_song_plays_on() {
+    use jodeldiplom::core::Side;
+    let _guard = jodel_testkit::real_time();
+    let dir = jodel_testkit::TempDir::new("undo-queue");
+    for (name, seconds) in [("a", 3.0), ("b", 2.0), ("c", 2.0)] {
+        common::write_wav(&dir.join(format!("{name}.wav")), 44_100, seconds);
+    }
+    let mut options = AppOptions::new(dir.to_path_buf());
+    options.output = Output::Null(SimClock::Realtime);
+    options.devices = Arc::new(|| Ok(Vec::new()));
+    let mut app = common::fitted_app(options, 120, 36);
+    assert!(common::wait_for(&mut app, WAIT, |a| !a
+        .state
+        .browser
+        .loading));
+    let row = (app.state.browser.entries.iter())
+        .position(|e| e.path.ends_with("a.wav"))
+        .unwrap();
+    app.dispatch(Action::SelectRow(row));
+    press(&mut app, alt_enter());
+    let heard = |name: &'static str| {
+        move |a: &App| {
+            let path = (a.state.playing.track.as_ref()).map(|t| t.info.path.clone());
+            a.state.playing.state == PlayState::Playing
+                && path.is_some_and(|p| p.ends_with(format!("{name}.wav")))
+        }
+    };
+    assert!(common::wait_for(&mut app, WAIT, |a| heard("a")(a)
+        && a.state.playing.position > 0.3));
+    let all = app.state.queue.paths.clone();
+    assert_eq!(all.len(), 3);
+    app.dispatch(Action::ShowSide(Side::Queue));
+    app.dispatch(Action::SelectRow(1));
+    app.dispatch(Action::Op(Op::QueueRemove));
+    let settled = |a: &App| a.state.queue.pending == 0;
+    assert!(common::wait_for(&mut app, WAIT, settled));
+    assert_eq!(app.state.queue.paths, [all[0].clone(), all[2].clone()]);
+    // From here to the answer to the undo, a plays on: never another song,
+    // never back to an earlier place, never paused.
+    let mut last = app.state.playing.position;
+    let mut on = true;
+    let mut plays_on = |a: &App| {
+        on &= heard("a")(a) && a.state.playing.position + 0.05 >= last;
+        last = a.state.playing.position;
+        on
+    };
+    app.dispatch(Action::Op(Op::Undo));
+    assert!(app.state.queue.arranging);
+    assert!(common::wait_for(&mut app, WAIT, |a| plays_on(a) && !a.state.queue.arranging));
+    assert!(plays_on(&app), "a played on");
+    assert_eq!(app.state.queue.paths, all);
+    assert_eq!(app.state.queue.current, Some(0));
+    // b, back, is heard next, then c.
+    assert!(common::wait_for(&mut app, WAIT, heard("b")), "b heard");
+    assert_eq!(app.state.playing.track.as_ref().unwrap().index, 1);
+    assert!(common::wait_for(&mut app, WAIT, heard("c")), "c heard");
+    app.shutdown();
+}
+
 /// No microphone (none opens), Karaoke mode entered where the song plays,
 /// four words a second each coming up on C4: `p` held, the demo sings
 /// them as the frames are drawn, each frame up to its own time (within a

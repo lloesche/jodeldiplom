@@ -22,16 +22,24 @@
 //!   tab with no scope says so; while a widget holds the pointer's press
 //!   (a slider, a note), they wait for it to be let go of.
 //!
+//! - The queue is a scope too: every change the user makes to it passes
+//!   through one function ([`super::queue::edit`]), which notes the queue
+//!   before and after; playback's own changes (a song started or ended,
+//!   the engine's answers) are none. Its snapshots are put back by asking
+//!   the engine for a queue built from them and the queue as it plays now
+//!   ([`super::queue::put_back`]), playback never touched.
+//!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
 //! [`Snapshot`] variant; the rest is the same for all of them.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use jodel_looks::Look;
 use jodel_synth::Patch;
 
-use super::{sequencer, shader_tab, synth_tab, Effect, Screen, Side, State};
+use super::{queue, sequencer, shader_tab, synth_tab, Effect, Screen, Side, State};
 use crate::jingle::Jingle;
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 use crate::store::looks::{LookAnswered, LookJob};
@@ -48,6 +56,9 @@ pub enum Scope {
     Sequencer,
     /// The Shader tab: the looks.
     Shader,
+    /// The queue's order, from the Queue tab and the Browser alike (they
+    /// share the pane, and the browser's enqueues are queue edits).
+    Queue,
 }
 
 impl Scope {
@@ -60,12 +71,8 @@ impl Scope {
             Side::Synth => Some(Scope::Synth),
             Side::Sequencer => Some(Scope::Sequencer),
             Side::Shader => Some(Scope::Shader),
-            Side::Browser
-            | Side::Queue
-            | Side::Transition
-            | Side::Karaoke
-            | Side::Mixer
-            | Side::Themes => None,
+            Side::Browser | Side::Queue => Some(Scope::Queue),
+            Side::Transition | Side::Karaoke | Side::Mixer | Side::Themes => None,
         }
     }
 }
@@ -79,6 +86,8 @@ pub enum Item {
     Jingle(String),
     /// A look, by its id.
     Look(String),
+    /// The queue.
+    Queue,
 }
 
 impl Item {
@@ -88,6 +97,7 @@ impl Item {
             Item::Instrument(_) => Scope::Synth,
             Item::Jingle(_) => Scope::Sequencer,
             Item::Look(_) => Scope::Shader,
+            Item::Queue => Scope::Queue,
         }
     }
 
@@ -95,6 +105,7 @@ impl Item {
     pub fn label(&self) -> &str {
         match self {
             Item::Instrument(name) | Item::Jingle(name) | Item::Look(name) => name,
+            Item::Queue => "the queue",
         }
     }
 }
@@ -123,6 +134,14 @@ pub enum Snapshot {
         /// It.
         look: Arc<Look>,
     },
+    /// The queue: its songs in order, and the one heard then (none:
+    /// nothing was heard), which tells the songs that were to come.
+    Queue {
+        /// The songs.
+        paths: Arc<Vec<PathBuf>>,
+        /// The one heard then, by its place.
+        current: Option<usize>,
+    },
 }
 
 impl Snapshot {
@@ -132,6 +151,7 @@ impl Snapshot {
             Snapshot::Instrument { name, .. } => Item::Instrument(name.clone()),
             Snapshot::Jingle { name, .. } => Item::Jingle(name.clone()),
             Snapshot::Look { id, .. } => Item::Look(id.clone()),
+            Snapshot::Queue { .. } => Item::Queue,
         }
     }
 
@@ -146,6 +166,7 @@ impl Snapshot {
             | Snapshot::Look { id: name, .. } => {
                 to.clone_into(name);
             }
+            Snapshot::Queue { .. } => {}
         }
     }
 
@@ -512,9 +533,9 @@ impl Written for LookAnswered {
 
 /// `snapshot` put back as its item's draft (not recorded), then shown by
 /// its tab; whether its item is still there (one gone is passed over).
-/// `_fx`: where a restore's effects go (none yet: the queue's will send
-/// its engine command).
-pub fn restore(state: &mut State, snapshot: &Snapshot, _fx: &mut Vec<Effect>) -> bool {
+/// The queue is asked of the engine (`fx`: its command), whose answer is
+/// the queue ([`queue::put_back`]).
+pub fn restore(state: &mut State, snapshot: &Snapshot, fx: &mut Vec<Effect>) -> bool {
     match snapshot {
         Snapshot::Instrument { name, patch } => {
             if state.patches.get(name).is_none() {
@@ -537,6 +558,7 @@ pub fn restore(state: &mut State, snapshot: &Snapshot, _fx: &mut Vec<Effect>) ->
             state.looks.put(id, Look::clone(look));
             shader_tab::reveal(state, id, &was);
         }
+        Snapshot::Queue { paths, current } => queue::put_back(state, paths, *current, fx),
     }
     true
 }
@@ -557,7 +579,7 @@ pub(crate) fn redo(state: &mut State, fx: &mut Vec<Effect>) {
 fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
     let what = if back { "undo" } else { "redo" };
     let Some(scope) = Scope::shown(state) else {
-        let why = "the Synth, Sequencer and Shader tabs keep a history";
+        let why = "the Synth, Sequencer and Shader tabs and the queue keep a history";
         state.info(format!("Nothing to {what} here: {why}"));
         return;
     };

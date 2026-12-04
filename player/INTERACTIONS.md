@@ -1982,9 +1982,10 @@ really found, as its workers tell it: never a progress they did not tell.
   steps in order across every item it edits (Bell, then Pluck: the first
   undo takes Pluck's edit back, the second Bell's), linear (an edit after
   an undo drops what could be redone), at most 200 steps a tab (the
-  oldest forgotten), in memory only. For now the Synth tab (the
-  instruments' patches), the Sequencer tab (the jingles) and the Shader
-  tab (the looks) keep one. It follows the library: an item renamed is
+  oldest forgotten), in memory only. The Synth tab (the instruments'
+  patches), the Sequencer tab (the jingles), the Shader tab (the looks)
+  and the queue (its order, from the Queue tab and the Browser alike: they
+  share the pane, Z7) keep one. It follows the library: an item renamed is
   renamed in it (an instrument in the jingles it holds too), one deleted
   is forgotten (a look of the user's own deleted too, once its file is), so
   another made under its name is never touched.
@@ -2051,6 +2052,39 @@ really found, as its workers tell it: never a progress they did not tell.
   saved.
   - `as_built_sets_back_any_change_and_is_undone` (`core::history`)
   - `as_built_takes_the_edits_the_file_or_both` (`core::book`)
+- **Z7.** Every change the user makes to the queue is a step of the
+  queue's history, noted where every one passes (`core::queue::edit`): a
+  track taken out, moved (a key held or a row dragged is one step),
+  queued from the browser (a right click, `enter`, `shift+enter`; a folder
+  once it is walked, a playlist once it is read) and the queue replaced
+  (`alt+enter`, a file played with its folder). What playback does (a song
+  started or ended, the song heard moving, next and previous, a row
+  played, the engine's queues) is never a step. `ctrl+z` and
+  `ctrl+shift+z` act on it while the Queue tab or the Browser shows.
+  - `every_queue_edit_is_one_step`
+  - `playback_is_no_step`
+  - `a_queue_row_drag_is_one_step_undone`
+- **Z8.** An undo or a redo of the queue never touches playback: it asks
+  the engine for a queue (`Command::Arrange`) built from the step's and the
+  queue as it plays now (`core::queue::undo::put_back`): with nothing
+  played since, the queue as it was; else the songs played stay before
+  the song heard (one taken out since back at its place among them), the
+  song heard stays (kept by the engine even where the old queue lacks it),
+  and every song that was to come is to come, right after the song heard
+  where its place has been played since. The rows wait for the engine's
+  answer, which is the queue (counted as pending, as the edits are); edits
+  made before it comes are refused ("A moment"). The cursor goes to the
+  first row that changes.
+  - `put_back` (`core::queue::undo`): `nothing_heard_puts_the_queue_back_as_it_was`,
+    `nothing_played_since_puts_the_queue_back_as_it_was`,
+    `a_song_to_come_whose_place_was_played_comes_right_after_the_one_heard`,
+    `songs_played_since_stay_before_the_one_heard`,
+    `a_played_song_taken_out_comes_back_where_it_was`,
+    `the_song_heard_stays_when_the_old_queue_lacks_it`,
+    `copies_of_a_song_are_told_apart`
+  - `undo_and_redo_ask_the_engine_and_take_its_answer`
+  - `an_undone_removal_is_to_come_after_the_song_heard`
+  - `an_undone_removal_is_heard_and_the_song_plays_on`
 
 ## Menus
 

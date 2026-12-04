@@ -512,8 +512,8 @@ built are steps too (only the edits come back: a file As built took away
 stays away until it is saved again). The history is in memory, up to 200
 steps a tab; it follows renames, and forgets what was deleted. Save as
 drops the edits it copies at once (`ctrl+z` brings them back, should the
-copy fail to be written). For now the Synth, Sequencer and Shader tabs
-keep one; elsewhere the keys say so. While a text is typed (a search, a name)
+copy fail to be written). The Synth, Sequencer and Shader tabs keep one,
+and so does the queue (below); elsewhere the keys say so. While a text is typed (a search, a name)
 `ctrl+z` is no undo, and while a drag is held it waits until you let go.
 
 Holding `ctrl` in the browser previews, as tuning a radio: once it has
@@ -550,6 +550,15 @@ In the queue, `del` or `backspace` takes the selected track out (the one
 playing gives way to the next), and `K` / `J` (or `shift+↑` / `shift+↓`)
 move it up and down, as does dragging it with the mouse; playback goes on
 as it was, a transition whose next track changes is called off.
+`ctrl+z` undoes the last change to the queue, `ctrl+shift+z` (`ctrl+y`)
+redoes it, from the Queue tab or the browser alike (they share the pane,
+and what the browser queues is a change to the queue): a track taken out,
+moved (one drag, or a key held, is one step), queued (a file, a folder, a
+playlist) or the queue replaced. Undo never touches playback: the song
+playing plays on where it is, the songs played stay before it, and a song
+that was still to come is to come again, right after the song playing if
+its place has been played since, so a track taken out by mistake and put
+back is heard. The selection goes to the first row that changed.
 `ctrl+s` saves the queue as a playlist (M3U8, which other players read)
 among the saved queues, named after its first album and its length
 (`Evolve – 12 tracks`); `ctrl+l` shows them in the browser, where `enter`
@@ -1922,7 +1931,7 @@ A keep that cannot be written is said and stays an edit.
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
-| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it |
+| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |

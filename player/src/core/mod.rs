@@ -339,10 +339,14 @@ pub struct QueueState {
     pub cursor: usize,
     /// The first row shown.
     pub scroll: usize,
-    /// Changes sent to the engine (a remove or a move) whose queue has not
-    /// come back yet: the queue here has them already, and the engine's
-    /// queues from before them are not taken.
+    /// Changes sent to the engine whose queue has not come back yet (the
+    /// user's edits, [`queue::edit`], which the queue here has already; an
+    /// undo's or redo's arrangement, which it has not): the engine's queues
+    /// from before the last are not taken.
     pub pending: usize,
+    /// An undo's or redo's arrangement is sent and its queue not yet come
+    /// back: the rows here are not yet the queue, so edits wait for it.
+    pub arranging: bool,
     /// A row is being dragged to another place with the mouse.
     pub dragging: bool,
 }

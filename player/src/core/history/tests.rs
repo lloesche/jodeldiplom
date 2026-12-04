@@ -301,7 +301,7 @@ fn an_undo_on_the_sequencer_selects_the_jingle() {
     key(&mut state, Op::Redo);
     assert_eq!(state.jingles.get("zap"), Some(&soft));
     // Elsewhere: nothing, said.
-    state.side = Side::Browser;
+    state.side = Side::Mixer;
     key(&mut state, Op::Undo);
     assert_eq!(state.jingles.get("zap"), Some(&soft));
     assert!(state

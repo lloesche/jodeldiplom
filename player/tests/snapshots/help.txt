@@ -28,7 +28,7 @@
 [keys] Q / ctrl+c  quit
 [keys] ctrl+s  save the queue as a playlist (among the saved queues)
 [keys] ctrl+l  the saved queues, in the browser (enter queues one, alt+enter plays it instead)
-[keys] ctrl+z  undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; cmd+z on macOS; not while typing)
+[keys] ctrl+z  undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; the queue's, from the Queue or the Browser, playback untouched; cmd+z on macOS; not while typing)
 [keys] ctrl+shift+z / ctrl+y  redo the last change undone (cmd+shift+z, cmd+y on macOS)
 [gap]
 [section] Browser and queue

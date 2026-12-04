@@ -5,7 +5,8 @@ taken as proposed: the button becomes "Discard edits", and an undo
 selects the item it reaches. Being built in stages: stage 1 done
 (2026-12-04: `core/history.rs`, the Synth and Sequencer tabs); stage 2
 done (2026-12-04: looks on a `LookBook`, undo on the Shader tab, see
-"Stage 2 as built" below); stages 3 and 4 to come.
+"Stage 2 as built" below); stage 3 done (2026-12-04: undo on the queue,
+see "Stage 3 as built" below); stage 4 to come.
 
 ## What the owner asked for
 
@@ -240,6 +241,60 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   header, which is built on `Library`/`Collection` (files named by item
   name, embedded built-in files, rename and save-as jobs); moving the
   looks onto it is in `docs/todo.md`.
+## Stage 3 as built
+
+- `Command::Arrange` was already in the engine (landed before this
+  stage); `playback/` is not changed.
+- History: `Scope::Queue`, `Item::Queue` ("the queue" in the status
+  line), `Snapshot::Queue { paths: Arc<Vec<PathBuf>>, current }`.
+  **Deviation:** the snapshot keeps the row heard then (`current`, none
+  while nothing plays) beside the paths. Without it "a song that was
+  upcoming in the snapshot" cannot be told from one that was played then
+  (a played song taken out and put back must go back among the played
+  ones; an upcoming one whose place was played since must go right after
+  the song heard).
+- Recording: one function, `core::queue::edit(state, Edit, fx)`, with
+  `Edit::{Enqueue, Load, Remove, Move}`. Every user path goes through it:
+  remove (`del`), move (`K`/`J`, `shift+↑↓`, the row's drag), enqueue from
+  the browser (right click, `enter`, `shift+enter`, a folder once walked,
+  a playlist once read), and the queue replaced (`alt+enter`, a file
+  played with its folder, a playlist with `alt+enter`). There is no
+  "clear" in the player. It refuses while an arrangement is unanswered,
+  makes the change on the mirror at once (Enqueue and Load too now, so the
+  rows here always hold every edit sent, and the next edit's "before" is
+  right; `shift+enter` plays the row the song lands on), counts it in
+  `pending`, notes the queue before and after, and sends the command.
+  What closes the step is `update`'s usual `History::close`: a drag (the
+  row's grab already sends `Gesture::Hold`, its release `Release`) and a
+  key held are one step; a folder walked or a playlist read (not input)
+  a step of its own. The engine's `QueueChanged`, `TrackStarted` and the
+  rest never pass through it, so they record nothing. A new engine resets
+  `pending` (the old one's answers will not come).
+- Restoring: `history::restore` hands the snapshot to `queue::put_back`,
+  which builds the list with the pure `core::queue::undo::put_back(was,
+  was_at, now, at)`, sends `Command::Arrange(list)`, counts it in
+  `pending` and sets `QueueState::arranging`; the rows are not changed
+  here (the answer is the truth). `arranging` holds edits by row (a stale
+  row would name the wrong song) until the answer: refused with "A
+  moment: the queue is being put back". Undo and redo themselves are not
+  held (they work from the snapshots).
+- The list rule (`put_back`): nothing heard now, or the song heard then
+  still heard (matched as the same copy), gives the snapshot as it was.
+  Else the songs before the one heard stay before it as they are now; a
+  song played then and gone from them comes back after the song it
+  followed then; the song heard stays (also when the snapshot lacks it);
+  every other song of the snapshot follows in its order: what was to come
+  is to come, right after the song heard where its place was played
+  since. Copies of a path are matched in order (the song heard: the copy
+  heard then, else the first that was to come then).
+- Scope: `Scope::shown` gives `Queue` on the Queue tab and the Browser
+  (one pane, `tab` switches; the browser's enqueues are queue edits). An
+  undo from the browser stays on the browser; the queue's cursor moves to
+  the first row that changes either way.
+- Gestures: nothing new was needed: the queue row's grab sends
+  `Gesture::Hold` (undo waits while a row is held), keys their
+  `KeyDown`/`KeyUp`.
+
 ## Verification
 
 - **Unit:** `History` (record, merge by gesture and by time, undo, redo,

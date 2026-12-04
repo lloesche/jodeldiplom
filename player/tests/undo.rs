@@ -3,20 +3,27 @@
 //! `ctrl+shift+z` edits it again, and `ctrl+z` while the search is typed
 //! undoes nothing; on the Sequencer tab a note placed by a press and the
 //! level dragged are a step each, undone and redone by the keys; on the
-//! Shader tab a knob's drag is one step, the look drawn following.
+//! Shader tab a knob's drag is one step, the look drawn following; on the
+//! Queue tab a row's drag is one step, `ctrl+z` asking the engine for the
+//! queue back. And the queue's history without a window: every edit of the
+//! user's one step, playback's none, an undo an arrangement whose answer is
+//! the queue.
 
 mod common;
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::Id;
 use iced::{mouse, Point};
 use iced_test::simulator::{press_key, release_key};
-use jodeldiplom::core::history::Scope;
+use jodel_playback::{Command, Event, PlayState};
+use jodeldiplom::core::history::{Gesture, Scope};
+use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::sequencer::{self, SeqAction};
 use jodeldiplom::core::synth_tab::{self, SynthAction};
-use jodeldiplom::core::{update, Action, Side, State};
+use jodeldiplom::core::{update, Action, Effect, Placing, Side, State};
 use jodeldiplom::gui::pointer::Grab;
 use jodeldiplom::gui::widgets::sequencer::steps::Lane;
 use jodeldiplom::gui::widgets::sequencer::View;
@@ -340,4 +347,295 @@ fn a_shader_knob_drag_is_one_step_undone_and_redone() {
     redo(&mut gui);
     assert_eq!(shown(&gui).look(), Some(&edited));
     assert_eq!(shown(&gui).shader.layer, 2);
+}
+
+/// A queue row dragged over two rows is one step: `ctrl+z` asks the engine
+/// for the queue as it was (the rows here waiting for its answer), and its
+/// answer is the queue.
+#[test]
+fn a_queue_row_drag_is_one_step_undone() {
+    let mut state = common::playing_state(160, 42);
+    update(&mut state, Action::ShowSide(Side::Queue));
+    let was = state.queue.paths.clone();
+    let Some(mut gui) = window("undo-queue", state) else {
+        return;
+    };
+    let mut sim = simulator(&gui);
+    let over = |sim: &mut iced_test::Simulator<'_, Message>, title: &str| {
+        sim.find(title).unwrap().bounds().center()
+    };
+    let (undertow, glass) = (over(&mut sim, "Undertow"), over(&mut sim, "Glass Rooms"));
+    sim.click("Opening").unwrap();
+    let pressed: Vec<Message> = sim.into_messages().take(2).collect();
+    send(&mut gui, pressed);
+    assert!(shown(&gui).queue.dragging);
+    for to in [undertow, glass] {
+        hear(
+            &mut gui,
+            iced::Event::Mouse(mouse::Event::CursorMoved { position: to }),
+        );
+    }
+    hear(
+        &mut gui,
+        iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    );
+    let q = &shown(&gui).queue;
+    assert_eq!(q.paths[3], was[0], "{:?}", q.paths);
+    assert_eq!(depth(&gui, Scope::Queue), (1, 0), "one drag, one step");
+    let dragged = q.paths.clone();
+    undo(&mut gui);
+    let q = &shown(&gui).queue;
+    assert!(q.arranging);
+    assert_eq!(q.paths, dragged, "nothing guessed: the engine answers");
+    assert_eq!(q.cursor, 0, "the first row put back");
+    assert_eq!(depth(&gui, Scope::Queue), (0, 1));
+    // The engine's answers (to the moves, then to the arrangement): the
+    // last is the queue.
+    let end = Instant::now() + std::time::Duration::from_secs(10);
+    while shown(&gui).queue.arranging && Instant::now() < end {
+        let _ = gui.update(Message::Wake);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let q = &shown(&gui).queue;
+    assert!(!q.arranging);
+    assert_eq!(q.paths, was);
+    assert_eq!(q.pending, 0);
+}
+
+/// `op` pressed (a key's gesture) and let go of.
+fn key(state: &mut State, op: Op) -> Vec<Effect> {
+    update(state, Action::Gesture(Gesture::KeyDown));
+    let fx = update(state, Action::Op(op));
+    update(state, Action::Gesture(Gesture::KeyUp));
+    fx
+}
+
+/// The engine's commands among `fx`.
+fn commands(fx: &[Effect]) -> Vec<Command> {
+    (fx.iter())
+        .filter_map(|e| match e {
+            Effect::Engine(c) => Some(c.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The steps the queue can undo.
+fn steps(state: &State) -> usize {
+    state.history.depth(Scope::Queue).0
+}
+
+/// The engine says its queue is `queue`, `current` heard.
+fn answer(state: &mut State, queue: &[PathBuf], current: Option<usize>) {
+    let queue = queue.to_vec();
+    update(
+        state,
+        Action::Engine(Event::QueueChanged { queue, current }),
+    );
+}
+
+/// The playing state on the Queue tab.
+fn on_queue() -> State {
+    let mut state = common::playing_state(120, 40);
+    update(&mut state, Action::ShowSide(Side::Queue));
+    state
+}
+
+/// Every change the user makes to the queue is one step of its history,
+/// from the Queue tab and from the browser: a row taken out, a row moved
+/// by a key held (its repeats one step), a row dragged (one step), a file
+/// enqueued (right click, `enter`, `shift+enter`), the queue replaced
+/// (`alt+enter`), a folder once it is walked, a playlist once it is read.
+#[test]
+fn every_queue_edit_is_one_step() {
+    let mut state = on_queue();
+    let mut n = 0;
+    let mut stepped = |state: &State, fx: &[Effect], what: &str| {
+        n += 1;
+        assert_eq!(steps(state), n, "{what}");
+        assert!(!commands(fx).is_empty(), "{what}");
+    };
+    update(&mut state, Action::SelectRow(3));
+    let fx = key(&mut state, Op::QueueRemove);
+    assert_eq!(commands(&fx), [Command::Remove(3)]);
+    stepped(&state, &fx, "removed");
+    // A key held: its repeats one step.
+    update(&mut state, Action::Gesture(Gesture::KeyDown));
+    let mut fx = update(&mut state, Action::Op(Op::QueueMoveUp));
+    update(&mut state, Action::Gesture(Gesture::KeyDown));
+    fx.extend(update(&mut state, Action::Op(Op::QueueMoveUp)));
+    update(&mut state, Action::Gesture(Gesture::KeyUp));
+    assert_eq!(commands(&fx).len(), 2);
+    stepped(&state, &fx, "moved by a key held");
+    // A row's drag: one step.
+    update(&mut state, Action::Gesture(Gesture::Hold));
+    update(&mut state, Action::ClickRow(3));
+    let mut fx = update(&mut state, Action::QueueDrag(2));
+    fx.extend(update(&mut state, Action::QueueDrag(0)));
+    update(&mut state, Action::QueueDragEnd);
+    update(&mut state, Action::Gesture(Gesture::Release));
+    assert_eq!(commands(&fx).len(), 2);
+    stepped(&state, &fx, "dragged");
+    // From the browser (rows: .., Bonus, then the files).
+    update(&mut state, Action::ShowSide(Side::Browser));
+    let fx = update(&mut state, Action::EnqueueRow(4));
+    assert!(matches!(&commands(&fx)[..], [Command::Enqueue(_)]));
+    stepped(&state, &fx, "a right click");
+    update(&mut state, Action::SelectRow(3));
+    let fx = key(&mut state, Op::Open);
+    stepped(&state, &fx, "enter");
+    let fx = key(&mut state, Op::QueuePlay);
+    assert!(matches!(
+        &commands(&fx)[..],
+        [Command::Enqueue(_), Command::Play(_)]
+    ));
+    stepped(&state, &fx, "shift+enter");
+    let fx = key(&mut state, Op::OpenReplace);
+    assert!(matches!(
+        &commands(&fx)[..],
+        [Command::Load(_), Command::Play(_)]
+    ));
+    stepped(&state, &fx, "alt+enter");
+    // A folder: once it is walked.
+    let fx = update(&mut state, Action::EnqueueRow(1));
+    let Some(Effect::Walk { purpose, .. }) = fx.first().cloned() else {
+        panic!("{fx:?}");
+    };
+    assert_eq!(steps(&state), 7, "walked first");
+    let paths = vec!["/music/Album/Bonus/x.flac".into()];
+    let fx = update(&mut state, Action::Walked { purpose, paths });
+    stepped(&state, &fx, "a folder walked");
+    let fx = update(
+        &mut state,
+        Action::PlaylistRead {
+            path: "/music/mix.m3u8".into(),
+            tracks: Ok(vec!["/music/Album/03.flac".into()]),
+            how: Placing::Append,
+        },
+    );
+    stepped(&state, &fx, "a playlist read");
+}
+
+/// What playback does is no step: songs started and ended, the song
+/// heard moving, the engine's queues (its answers to the edits too), next,
+/// previous and a row played.
+#[test]
+fn playback_is_no_step() {
+    let mut state = on_queue();
+    let paths = state.queue.paths.clone();
+    let track = common::now_track(44_100, state.config.settings(), 2);
+    let started = |index: usize| {
+        Action::Engine(Event::TrackStarted(Box::new(jodel_playback::TrackStart {
+            index,
+            head: 0,
+            info: track.info.clone(),
+            route: track.route.clone(),
+            output: track.output,
+            device: "DAC".into(),
+            output_frame: 0,
+            from_frame: 0,
+        })))
+    };
+    let ended = |index| Event::TrackEnded {
+        index,
+        finished: true,
+    };
+    update(&mut state, Action::Engine(ended(1)));
+    update(&mut state, started(2));
+    answer(&mut state, &paths, Some(2));
+    update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
+    update(&mut state, Action::Engine(Event::QueueEnded));
+    for op in [Op::Previous, Op::Skip, Op::PlayPause] {
+        key(&mut state, op);
+    }
+    update(&mut state, Action::SelectRow(4));
+    let fx = key(&mut state, Op::Open);
+    assert_eq!(commands(&fx), [Command::Play(4)]);
+    assert_eq!(steps(&state), 0);
+    // An edit's answer: the edit's step only.
+    key(&mut state, Op::QueueRemove);
+    let now = state.queue.paths.clone();
+    answer(&mut state, &now, Some(2));
+    assert_eq!(state.history.depth(Scope::Queue), (1, 0));
+}
+
+/// `ctrl+z` on the Queue tab asks the engine for the queue back
+/// (`Arrange`), counted as pending; the rows here wait for its answer, and
+/// edits wait with them (said); its answer is the queue, whatever it holds.
+/// `ctrl+shift+z` the same the other way; from the browser too.
+#[test]
+fn undo_and_redo_ask_the_engine_and_take_its_answer() {
+    let mut state = on_queue();
+    let was = state.queue.paths.clone();
+    update(&mut state, Action::SelectRow(3));
+    key(&mut state, Op::QueueRemove);
+    let removed = state.queue.paths.clone();
+    answer(&mut state, &removed, Some(1));
+    update(&mut state, Action::SelectRow(0));
+    let fx = key(&mut state, Op::Undo);
+    assert_eq!(commands(&fx), [Command::Arrange(was.clone())]);
+    let q = &state.queue;
+    assert_eq!((q.pending, q.arranging), (1, true));
+    assert_eq!(q.paths, removed, "nothing guessed");
+    assert_eq!(q.cursor, 3, "the first row that changes");
+    assert_eq!(state.playing.track.as_ref().unwrap().index, 1);
+    let said = |state: &State| state.message.as_ref().unwrap().text.clone();
+    assert_eq!(said(&state), "Undone: the queue");
+    // An edit while the answer is awaited: refused, said.
+    assert!(commands(&key(&mut state, Op::QueueRemove)).is_empty());
+    assert!(said(&state).contains("being put back"), "{}", said(&state));
+    assert_eq!(steps(&state), 0);
+    answer(&mut state, &was, Some(1));
+    let q = &state.queue;
+    assert_eq!((&q.paths, q.pending, q.arranging), (&was, 0, false));
+    // Redone, from the browser: the engine's answer is the queue even
+    // where it differs from what was asked.
+    update(&mut state, Action::ShowSide(Side::Browser));
+    let fx = key(&mut state, Op::Redo);
+    assert_eq!(commands(&fx), [Command::Arrange(removed.clone())]);
+    assert_eq!(state.queue.pending, 1);
+    let kept: Vec<PathBuf> = was[..4].to_vec();
+    answer(&mut state, &kept, Some(1));
+    assert_eq!(state.queue.paths, kept);
+    assert_eq!(state.history.depth(Scope::Queue), (1, 0));
+    // Elsewhere (a tab with no history): nothing.
+    update(&mut state, Action::ShowSide(Side::Mixer));
+    assert!(commands(&key(&mut state, Op::Undo)).is_empty());
+}
+
+/// A song taken out while one plays, songs played since past its place:
+/// undone, it comes back right after the song heard, which plays on.
+#[test]
+fn an_undone_removal_is_to_come_after_the_song_heard() {
+    let mut state = on_queue();
+    let p = state.queue.paths.clone();
+    update(&mut state, Action::SelectRow(3));
+    key(&mut state, Op::QueueRemove);
+    let removed = state.queue.paths.clone();
+    answer(&mut state, &removed, Some(1));
+    // 03 played, then 05: heard at row 3.
+    let track = common::now_track(44_100, state.config.settings(), 3);
+    update(
+        &mut state,
+        Action::Engine(Event::TrackStarted(Box::new(jodel_playback::TrackStart {
+            index: 3,
+            head: 0,
+            info: track.info.clone(),
+            route: track.route.clone(),
+            output: track.output,
+            device: "DAC".into(),
+            output_frame: 0,
+            from_frame: 0,
+        }))),
+    );
+    let fx = key(&mut state, Op::Undo);
+    let back = vec![
+        p[0].clone(),
+        p[1].clone(),
+        p[2].clone(),
+        p[4].clone(),
+        p[3].clone(),
+    ];
+    assert_eq!(commands(&fx), [Command::Arrange(back)]);
+    assert_eq!(state.queue.cursor, 4);
 }

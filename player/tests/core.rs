@@ -81,7 +81,8 @@ fn playing_a_file_queues_its_whole_folder_and_starts_there() {
     let mut state = listed();
     update(&mut state, Action::SelectRow(3));
     // Enter only queues it; shift+enter queues and plays it, the queue
-    // kept; alt+enter puts its folder in place of the queue.
+    // kept (the first already in it here, the engine not yet answered);
+    // alt+enter puts its folder in place of the queue.
     assert_eq!(
         engine(&op(&mut state, Op::Open)),
         vec![Command::Enqueue(vec!["/m/Album/02 b.flac".into()])]
@@ -90,7 +91,7 @@ fn playing_a_file_queues_its_whole_folder_and_starts_there() {
         engine(&op(&mut state, Op::QueuePlay)),
         vec![
             Command::Enqueue(vec!["/m/Album/02 b.flac".into()]),
-            Command::Play(0)
+            Command::Play(1)
         ]
     );
     let fx = op(&mut state, Op::OpenReplace);

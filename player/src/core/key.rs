@@ -73,11 +73,15 @@ pub(crate) fn set(state: &mut State, semitones: i32, fx: &mut Vec<Effect>) {
 }
 
 /// A new engine is started (another output, the engine started again):
-/// nothing plays yet, the key asked for stays. What the new engine is told
+/// nothing plays yet, the key asked for stays, no answer of the old one's is
+/// waited for. What the new engine is told
 /// first: `queue` loaded (unless it is empty), then the key (unless it is
 /// the song's own), for the song played next.
 pub fn for_new_engine(state: &mut State, queue: Vec<std::path::PathBuf>) -> Vec<Command> {
     let key = state.playing.key;
+    // The old engine's answers to the queue's changes will not come.
+    state.queue.pending = 0;
+    state.queue.arranging = false;
     state.playing = super::Playing {
         key,
         ..super::Playing::default()
