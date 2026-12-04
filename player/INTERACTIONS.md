@@ -2122,7 +2122,9 @@ really found, as its workers tell it: never a progress they did not tell.
   edited ("edited by hand", the edits kept). An answer for other words
   than the editor last wrote (edits since undone) never takes the song's
   place, the editor open or not; once the answer for what was written
-  comes, later answers are taken as they come. Revert without the text as
+  comes, later answers are taken as they come (a word's times set by hand
+  are kept to the microsecond, as the edits file keeps them, so the edits
+  read back are the ones written). Revert without the text as
   found at hand writes no edits and closes, noting nothing and forgetting
   the song's steps (no undo puts the edits back over the lyrics found). Elsewhere (the Karaoke tab) the editor's
   history is not undone.
@@ -2138,6 +2140,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `revert_without_the_found_text_writes_no_edits_and_closes`,
     `only_answers_for_other_words_are_kept_out`,
     `a_write_landed_lets_later_answers_through`,
+    `edits_read_back_from_the_file_land`,
     `an_undo_of_another_songs_change_goes_to_that_song`,
     `an_undo_of_a_song_no_longer_at_hand_is_passed_over`,
     `neighbouring_steps_share_their_lyrics`

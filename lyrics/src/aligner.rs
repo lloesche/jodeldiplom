@@ -155,9 +155,11 @@ mod tests {
         let mut moved = free.clone();
         let two = &mut moved.lines[0].words[1];
         two.pin_to(140.0 * FS, 170.0 * FS);
+        // As set: to the microsecond.
+        let pinned = two.edit.pin.unwrap();
         for _ in 0..2 {
             let out = aligner.align(&[], &moved, &[], &[]);
-            assert_eq!(at(&out, 1), (140.0 * FS, 170.0 * FS));
+            assert_eq!(at(&out, 1), pinned);
             let two = &out.lines[0].words[1];
             assert!(two.edit.pin.is_some() && two.confidence == crate::GIVEN);
             assert_eq!(two.letters.len(), 3);

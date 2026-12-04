@@ -41,7 +41,7 @@ use std::sync::Arc;
 
 use jodel_lyrics::{Line, Lyrics, Word, WordAt};
 
-use super::history::{Scope, Snapshot};
+use super::history::{Item, Scope, Snapshot};
 use super::karaoke::{self, SongLyrics, Written};
 use super::{Effect, Screen, State};
 use crate::core::timeview::PanInput;
@@ -702,12 +702,22 @@ pub(crate) fn open(state: &mut State) {
 
 /// Whether `a` and `b` have the same words, in order: their text and what
 /// is set on each by hand, not their times (which the aligner moves) nor
-/// their lines.
+/// their lines. Times set by hand within [`jodel_lyrics::PIN_STEP`] are
+/// the same (as kept in a file; `Word::pin_to` keeps them to that step).
 pub(crate) fn same_words(a: &Lyrics, b: &Lyrics) -> bool {
-    fn word((_, w): (WordAt, &Word)) -> (&str, jodel_lyrics::WordEdit) {
-        (&w.text, w.edit)
-    }
-    a.words().map(word).eq(b.words().map(word))
+    let near = |p: f64, q: f64| (p - q).abs() <= jodel_lyrics::PIN_STEP;
+    let pins = |p: Option<(f64, f64)>, q: Option<(f64, f64)>| match (p, q) {
+        (Some(p), Some(q)) => near(p.0, q.0) && near(p.1, q.1),
+        (p, q) => p.is_none() && q.is_none(),
+    };
+    let same = |(_, v): (WordAt, &Word), (_, w): (WordAt, &Word)| {
+        let (e, f) = (v.edit, w.edit);
+        v.text == w.text
+            && pins(e.pin, f.pin)
+            && e.not_sung == f.not_sung
+            && e.voice_db == f.voice_db
+    };
+    a.words().count() == b.words().count() && a.words().zip(b.words()).all(|(v, w)| same(v, w))
 }
 
 /// The text as found of the song at `path`, where it is at hand.
@@ -789,7 +799,7 @@ fn revert(state: &mut State, fx: &mut Vec<Effect>) {
         None => {
             // Nothing to undo to: the song's steps would put the edits
             // forgotten back over the lyrics found again.
-            state.history.forget_lyrics(&path);
+            state.history.forgot(&Item::Lyrics(path.clone()));
             state.karaoke.written.insert(path.clone(), Written::AsFound);
             fx.push(Effect::SaveLyricEdits(path, None));
             "Every edit forgotten: the lyrics as found, timed again"

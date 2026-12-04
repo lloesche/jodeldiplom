@@ -890,3 +890,33 @@ fn a_write_landed_lets_later_answers_through() {
     answer_with(&mut s, None, Some(timed.clone()), Some(better));
     assert_eq!(shown(&s), timed, "after edits landed");
 }
+
+/// A word moved to an aligner-like time, its edits kept in the file and
+/// read back (as the worker does before it times the song): the answer
+/// for them lands the write, the song shows it and the editor takes it.
+#[test]
+fn edits_read_back_from_the_file_land() {
+    use crate::work::lyrics::edits;
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNext);
+    let fx = input(
+        &mut s,
+        Change::SetTimes(11.234_567_89, 11.456_789_12).into(),
+    );
+    let [Some(kept)] = &written(&fx)[..] else {
+        panic!("{fx:?}");
+    };
+    let pin = editor(&s).lyrics.lines[0].words[1].edit.pin.unwrap();
+    assert_eq!(pin, (11.234_568, 11.456_789), "kept to the microsecond");
+    let dir = jodel_testkit::TempDir::new("lyric-edit-pins");
+    edits::save(&dir.join("song"), Some(kept)).unwrap();
+    let loaded = edits::load(&dir.join("song")).unwrap();
+    assert!(crate::core::lyric_edit::same_words(&loaded, kept));
+    let mut timed = editor(&s).lyrics.clone();
+    timed.lines[1].words[0].start = Some(13.05);
+    answer(&mut s, Some(&loaded), Some(timed.clone()));
+    assert!(s.karaoke.written.is_empty(), "the write landed");
+    assert_eq!(*shown_of(&s), timed);
+    assert_eq!(editor(&s).lyrics, timed, "the editor takes it");
+}

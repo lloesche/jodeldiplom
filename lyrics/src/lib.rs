@@ -113,6 +113,10 @@ pub const CONFIDENT: f32 = 0.4;
 /// Enhanced LRC file): full.
 pub const GIVEN: f32 = 1.0;
 
+/// The step a word's times set by hand are kept to, in seconds (a
+/// microsecond: six decimals, as they are written).
+pub const PIN_STEP: f64 = 1e-6;
+
 /// One word of a line, as written (punctuation included).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Word {
@@ -185,9 +189,14 @@ impl Word {
     }
 
     /// Its times set by hand to `a` to `b` seconds ([`WordEdit::pin`]),
-    /// and its times so ([`Word::keep_pin`]).
+    /// each to the microsecond ([`PIN_STEP`]: as a player keeps them in a
+    /// file, so a pin read back is the one set), and its times so
+    /// ([`Word::keep_pin`]).
     pub fn pin_to(&mut self, a: f64, b: f64) {
-        self.edit.pin = Some((a, b));
+        // Divided, not multiplied by the step: the nearest float to the
+        // six-decimal number, as it is read back.
+        let step = |t: f64| (t * 1e6).round() / 1e6;
+        self.edit.pin = Some((step(a), step(b)));
         self.keep_pin();
     }
 
