@@ -114,7 +114,9 @@ Work agreed on but not started, roughly in the order it was raised.
   matched to its cover or story colours, else stable by the song's id;
   themes may restrict the set. The tier then shows by glow, sparkles and
   confetti, not by the pushed colour. A scored pairs sheet is being made
-  (F:\MQA\tmp\mockups\dough-pairs.md).
+  (F:\MQA\tmp\mockups\dough-pairs.md). The cream pairs stay. **Each
+  theme allows only its own pairs** (a sheet per theme in progress:
+  F:\MQA\tmp\mockups\theme-pairs.md).
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
