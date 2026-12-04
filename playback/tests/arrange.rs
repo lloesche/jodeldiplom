@@ -491,10 +491,10 @@ fn what_the_clock_has_reached_is_heard_before_the_queue_is_given_anew() {
     // It is "b" that is kept (at 2), it plays whole, and "c" never comes
     // between: nothing heard is taken back.
     let (mut r, hold, stall) = held_on("arrange-due", false);
-    stall.hold();
+    let held = stall.hold();
     hold.play(u64::from(RATE) - PLAYED + 1_000);
     r.player().arrange(r.files("acb")).unwrap();
-    stall.release();
+    drop(held);
     // The arrangement is handled before the engine writes again.
     hold.play_all();
     let seen = until_queue_end(&r.events);

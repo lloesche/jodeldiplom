@@ -313,6 +313,18 @@ fn the_next_track_being_handed_over_to_stays_when_the_queue_leaves_it_out() {
         |e| matches!(e, Event::TrackStarted(s) if s.info.path == file(1)),
     ));
     drop(desk);
+    // The next track was not heard before the arrangement (its queue is the
+    // first said after the call): kept as committed, not as the one heard.
+    let said = seen
+        .iter()
+        .position(|e| matches!(e, Event::QueueChanged { .. }))
+        .expect("the arrangement's queue");
+    assert!(
+        !seen[..said]
+            .iter()
+            .any(|e| matches!(e, Event::TrackStarted(s) if s.info.path == file(1))),
+        "the next track was heard before the arrangement"
+    );
     let queues: Vec<_> = seen
         .iter()
         .filter_map(|e| match e {

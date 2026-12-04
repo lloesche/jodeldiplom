@@ -722,7 +722,10 @@ pub struct Stall {
 impl Stall {
     /// Holds the engine in its next write, and waits until it is held
     /// there: what the test does then happens between two of its turns.
-    pub fn hold(&self) {
+    /// The engine goes on when the guard is dropped (also when the test
+    /// panics).
+    #[must_use = "the engine goes on when the guard is dropped"]
+    pub fn hold(&self) -> StallGuard<'_> {
         let mut s = self.state.lock().unwrap();
         s.0 = true;
         let deadline = Instant::now() + TIMEOUT;
@@ -731,14 +734,18 @@ impl Stall {
             assert!(!left.is_zero(), "the engine never wrote");
             s = self.changed.wait_timeout(s, left).unwrap().0;
         }
+        StallGuard(self)
     }
 
     /// Lets the engine's write go on.
-    pub fn release(&self) {
-        self.state.lock().unwrap().0 = false;
+    fn release(&self) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.0 = false;
         self.changed.notify_all();
     }
 
+    /// The engine's side: held here while the test asks, for
+    /// [`TIMEOUT`] at most (then the write panics).
     fn wait(&self) {
         let mut s = self.state.lock().unwrap();
         if !s.0 {
@@ -746,15 +753,30 @@ impl Stall {
         }
         s.1 = true;
         self.changed.notify_all();
+        let deadline = Instant::now() + TIMEOUT;
         while s.0 {
-            s = self.changed.wait(s).unwrap();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                s.1 = false;
+                panic!("the engine was held in a write for {TIMEOUT:?}");
+            }
+            s = self.changed.wait_timeout(s, left).unwrap().0;
         }
         s.1 = false;
     }
 }
 
+/// The engine held in a write ([`Stall::hold`]) until this is dropped.
+pub struct StallGuard<'a>(&'a Stall);
+
+impl Drop for StallGuard<'_> {
+    fn drop(&mut self) {
+        self.0.release();
+    }
+}
+
 /// A target whose outputs can hold the engine inside a write
-/// ([`Stall::hold`]) until the test lets it go: commands sent meanwhile
+/// ([`Stall::hold`]) until the test lets it go (drops the guard): commands sent meanwhile
 /// wait for it, and are handled on its next turn.
 pub struct StallTarget {
     inner: Box<dyn OutputTarget>,
