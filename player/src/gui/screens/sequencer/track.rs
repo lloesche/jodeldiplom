@@ -35,8 +35,9 @@ use crate::jingle::knobs::{knobs, Knob};
 use crate::jingle::{Degree, Notes, Scale, Track};
 use crate::view::sequencer::SeqView;
 
-/// A line of the foot: a segmented control's height, the tallest on it.
-const LINE: f32 = height::CHIP + 6.0;
+/// The roll's foot, one line: a segmented control's height, the tallest
+/// on it.
+const FOOT: f32 = height::CHIP + 6.0;
 /// The line saying what a track off the grid does, over its settings.
 const SUMMARY: f32 = 20.0;
 /// A setting's row, and between two.
@@ -59,19 +60,10 @@ pub const TRANSPOSES: &str = "sequencer-transposes";
 /// grid its roll and its foot, off it its settings.
 pub fn height(track: &Track) -> f32 {
     let below = match track.grid() {
-        Some(n) => roll::height(n) + space::S + foot_height(n),
+        Some(n) => roll::height(n) + space::S + FOOT,
         None => settings_height(knobs(track).len()),
     };
     ROW + below + BOTTOM
-}
-
-/// The foot's height under the roll of the track of notes `n`: its scale's
-/// line (a pitched track's) and its note's.
-fn foot_height(n: &Notes) -> f32 {
-    match n.drum {
-        Some(_) => LINE,
-        None => 2.0 * LINE + space::XS,
-    }
 }
 
 /// The settings' height for `n` of them, the line over them included.
@@ -100,7 +92,9 @@ pub fn view<'a>(s: Rc<SeqView>, t: usize) -> Element<'a, Message> {
 
 /// Track `t`'s row `share` of the way unfolded (0 folded, 1 whole): its
 /// felt and roll stretched so far; the head's controls the chosen track's
-/// all the way, its foot or its settings once it is whole.
+/// all the way, its foot or its settings once it is whole. Its widgets are
+/// the same at every share (only their sizes change): what eases between
+/// two frames swaps one for another only where its size changes too.
 fn unfolding<'a>(s: &SeqView, t: usize, share: f32) -> Element<'a, Message> {
     let Some(track) = s.jingle.tracks().get(t) else {
         return Space::new().boxed();
@@ -108,15 +102,9 @@ fn unfolding<'a>(s: &SeqView, t: usize, share: f32) -> Element<'a, Message> {
     let share = share.clamp(0.0, 1.0);
     let view = widget_view(s);
     let lane = sequencer::lane(s.jingle.clone(), t, view, share > 0.0, widget_action);
-    if share == 0.0 {
-        return container(lane)
-            .id(row_id(t))
-            .width(Fill)
-            .height(ROW)
-            .boxed();
-    }
     let chosen = s.track == Some(t);
-    let whole = chosen && share >= 1.0;
+    // The foot or the settings: their height once whole, none before.
+    let whole = |h: f32| if chosen && share >= 1.0 { h } else { 0.0 };
     let head: Element<'a, Message> = match chosen {
         true => row![Space::new().width(LABEL), controls(s, t, track)]
             .padding(Padding {
@@ -131,15 +119,23 @@ fn unfolding<'a>(s: &SeqView, t: usize, share: f32) -> Element<'a, Message> {
     let below: Element<'a, Message> = match track.grid() {
         Some(n) => {
             let roll = sequencer::piano_roll(s.jingle.clone(), t, view, widget_action);
-            let roll = container(roll).height(roll::height(n) * share);
+            let roll = container(roll).height(roll::height(n) * share).clip(true);
             let roll = if chosen { roll.id(ROLL) } else { roll };
-            match whole {
-                true => column![roll, foot(s, t, n)].spacing(space::S).boxed(),
-                false => roll.boxed(),
-            }
+            let foot = match chosen {
+                true => foot(s, t, n),
+                false => Space::new().boxed(),
+            };
+            let foot = container(foot).height(whole(FOOT)).clip(true);
+            column![roll, foot].spacing(space::S).boxed()
         }
-        None if whole => settings(s, t, track),
-        None => Space::new().boxed(),
+        None => {
+            let settings = match chosen {
+                true => settings(s, t, track),
+                false => Space::new().boxed(),
+            };
+            let tall = whole(settings_height(knobs(track).len()));
+            container(settings).height(tall).clip(true).boxed()
+        }
     };
     let tall = ROW + share * (height(track) - ROW);
     container(stack![lane, column![head, below]].height(tall))
@@ -238,12 +234,14 @@ fn instrument<'a>(
     .boxed()
 }
 
-/// The roll's foot for the chosen track `t` (its notes `n`): on a pitched
-/// track its scale and whether it follows a transpose; the note under the
-/// cursor. Each line one height, a note shown or not: nothing jumps.
+/// The roll's foot for the chosen track `t` (its notes `n`), one line: on
+/// a pitched track its scale and whether it follows a transpose; the note
+/// under the cursor (cut where the line ends). One height, a note shown or
+/// not: nothing jumps.
 fn foot<'a>(s: &SeqView, t: usize, n: &Notes) -> Element<'a, Message> {
     let edit = |op: TrackOp| grid(GridAction::Edit(Edit::track(t, op)));
-    let mut lines = Column::<Element<'a, Message>>::new().spacing(space::XS);
+    let mut line: Row<Element<'a, Message>> =
+        Row::new().spacing(space::M).align_y(Alignment::Center);
     if n.drum.is_none() {
         let scales = [
             (Scale::Diatonic, "diatonic"),
@@ -260,24 +258,19 @@ fn foot<'a>(s: &SeqView, t: usize, n: &Notes) -> Element<'a, Message> {
             .lit(n.transposes.then_some(look::accent()))
             .id(TRANSPOSES)
             .on_press(edit(TrackOp::Transposes(!n.transposes)));
-        lines = lines.push(
-            row![widgets::segmented(scales), Element::from(follows)]
-                .spacing(space::M)
-                .height(LINE)
-                .align_y(Alignment::Center)
-                .boxed(),
-        );
+        line = line
+            .push(widgets::segmented(scales))
+            .push(Element::from(follows));
     }
-    lines = lines.push(
+    line.push(
         container(note_panel(s, t, n))
-            .height(LINE)
-            .align_y(Alignment::Center)
+            .width(Fill)
             .clip(true)
             .boxed(),
-    );
-    container(lines)
-        .padding(Padding::from([0.0, space::M]))
-        .boxed()
+    )
+    .height(FOOT)
+    .padding(Padding::from([0.0, space::M]))
+    .boxed()
 }
 
 /// The note under the cursor in the roll of track `t` (its notes `n`):

@@ -247,7 +247,8 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     assert_eq!(shown(&gui).sequencer.track, Some(track));
     let _ = gui.update(Message::Frame(Instant::now()));
     let mut sim = simulator(&gui);
-    let row = sim.find(tab::row_id(track)).unwrap().bounds();
+    let id = Id::from(tab::row_id(track));
+    let row = sim.find(id.clone()).unwrap().bounds();
     assert!(
         row.y + unfolded > seen.y + seen.height,
         "it would unfold in view already"
@@ -260,10 +261,14 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
         Instant::now(),
     ))]);
-    let row = sim.find(tab::row_id(track)).unwrap().bounds();
+    // Shown whole, scrolled (unfolded: a window new to it lays it out
+    // whole at once).
+    let found = sim.find(id).unwrap();
+    let (laid, shows) = (found.bounds(), found.visible_bounds());
     assert!(
-        row.y >= seen.y && row.y + unfolded <= seen.y + seen.height,
-        "the row unfolded is out of view: {row:?} in {seen:?}"
+        (laid.height - unfolded).abs() < 0.5
+            && shows.is_some_and(|v| (v.height - laid.height).abs() < 0.5),
+        "the row unfolded is out of view: {laid:?} shows {shows:?} in {seen:?}"
     );
     drop(sim);
     // Its name again (the rows as a window new to them lays them out,

@@ -902,6 +902,15 @@ fn main() {
                 let pip = SeqAction::Grid(GridAction::Track(Some(1)));
                 sequencer_on(&quiet, "tick", &[pip])
             }),
+            ("sequencer-unfolded", {
+                // The stinger's third track unfolded mid-list, rows above
+                // it and below it, the keys still the list's (shot before
+                // the rows are scrolled further down).
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::SeqAction;
+                let third = SeqAction::Grid(GridAction::Track(Some(2)));
+                sequencer_on(&state, "stinger-x32", &[third])
+            }),
             ("sequencer-roll", {
                 // Its arpeggio unfolded: its roll and the sounds it plays,
                 // the keys the grid's, the cursor on a note with a chip;
@@ -926,14 +935,6 @@ fn main() {
                         SeqAction::Grid(GridAction::Press { focus, edit: None }),
                     ],
                 )
-            }),
-            ("sequencer-unfolded", {
-                // Its third track unfolded mid-list, rows above it and
-                // below it, the keys still the list's.
-                use jodeldiplom::core::sequencer::grid::GridAction;
-                use jodeldiplom::core::sequencer::SeqAction;
-                let third = SeqAction::Grid(GridAction::Track(Some(2)));
-                sequencer_on(&state, "stinger-x32", &[third])
             }),
             ("sequencer-cursor", {
                 // The keys the grid's, its cursor on an empty cell: a

@@ -37,11 +37,11 @@ use crate::jingle::edit::{Edit, NoteOp, Reach, Row, TrackOp};
 use crate::jingle::{Jingle, Note, Notes};
 
 /// The bar numbers' strip over the grid.
-const HEADER: f32 = 26.0;
+const HEADER: f32 = 22.0;
 /// The room under the grid.
 const PAD: f32 = 8.0;
 /// A row's height, in points.
-const PITCH: f32 = 18.0;
+const PITCH: f32 = 15.0;
 /// The grid's least height (a drum's one row).
 const LEAST: f32 = 40.0;
 /// How far left of the grid a row's label ends, in points.
@@ -294,6 +294,12 @@ impl Roll {
         }
     }
 
+    /// Whether it has room for its rows (a row folded, or just unfolding,
+    /// gives it next to none): without, it draws nothing.
+    pub fn has_room(&self) -> bool {
+        self.bounds.height > HEADER + PAD
+    }
+
     /// The steps across the grid.
     pub fn columns(&self) -> Columns {
         Columns::new(self.grid(), self.span)
@@ -452,6 +458,9 @@ fn notes(jingle: &Jingle, track: usize) -> Option<&Notes> {
 /// The roll's felt and clay over `roll` (the window's frame) for track
 /// `track` (its notes `t`), on its row's felt, the pointer at `cursor`.
 pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor) -> Vec<Piece> {
+    if !roll.has_room() {
+        return Vec::new();
+    }
     let ground = row_fill(view.selected == Some(track), true);
     let mut pieces = beats(&roll.columns(), ground, [kind::ROLL, 0]);
     let tint = look::alpha(look::tint(look::accent(), ground, 0.35), 0.32);
@@ -617,6 +626,9 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
             return vec![frame.into_geometry()];
         };
         let roll = Roll::local(bounds.size(), t, &self.view);
+        if !roll.has_room() {
+            return vec![frame.into_geometry()];
+        }
         let (grid, columns) = (roll.grid(), roll.columns());
         bar_numbers(&mut frame, &columns, HEADER - 6.0);
         // The words lie over the notes, so no line runs down through them:
