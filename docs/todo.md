@@ -93,7 +93,11 @@ Work agreed on but not started, roughly in the order it was raised.
   them the worse the word was sung**. No marbling look is chosen yet:
   none of the six noise variants (F:\MQA\tmp\mockups\marble) looked like
   the colours really mixing, they looked like streaks painted on top; a
-  round of truly mixed variants follows.
+  round of truly mixed variants follows. Later rounds: the mixing happens
+  in a band at the front where the two meet (never a pale tail), clay in
+  real modelling-dough colours (no cream), and the owner's idea of
+  **sparkle dough as a reward**: sung well, glitter flecks are kneaded in
+  with the new colour (more for higher tiers), glinting with the music.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
