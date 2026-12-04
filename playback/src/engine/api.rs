@@ -67,8 +67,11 @@ pub enum Command {
     /// [`Command::Next`]), or playback stops after the last.
     Remove(usize),
     /// Moves track `from` to `to` in the queue (the others close up
-    /// behind it). Playback goes on as it was; a transition whose next
-    /// track is no longer the one after the playing track is called off.
+    /// behind it). Playback goes on as it was; what follows the track heard,
+    /// decided already (the next track decoded ahead or waiting, held for,
+    /// the queue's end), is decided again when another track follows it now
+    /// (as for [`Command::Arrange`]); a transition whose next track is no
+    /// longer the one after the playing track is called off.
     Move {
         /// The track's index now.
         from: usize,

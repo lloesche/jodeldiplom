@@ -5,6 +5,7 @@
 //! (it stays where its old index falls), repeated paths (the nearest is
 //! it), an empty list; the next track decoded ahead or waiting for
 //! another rate kept or decided again, held at the end, and paused.
+//! [`Command::Move`] decides what follows again the same way.
 
 mod common;
 
@@ -332,7 +333,13 @@ fn held(name: &str, b_at_48: bool) -> (Run, Arc<Hold>) {
 /// move that changes nothing follows: its queue said, the arrangement is
 /// done, and the device may play on).
 fn arrange_held(r: &Run, letters: &str) -> Vec<Event> {
-    r.player().arrange(r.files(letters)).unwrap();
+    change_held(r, || r.player().arrange(r.files(letters)).unwrap())
+}
+
+/// Changes the queue by `change`; returns the events until it is done
+/// (as [`arrange_held`]).
+fn change_held(r: &Run, change: impl Fn()) -> Vec<Event> {
+    change();
     r.player().move_track(0, 0).unwrap();
     let said = std::cell::Cell::new(0);
     collect_until(&r.events, |e| {
@@ -442,4 +449,33 @@ fn paused_it_stays_paused_and_plays_the_new_order_on_resume() {
     r.close();
     assert_eq!(r.started(&all), [(0, 'a'), (1, 'c'), (2, 'b')]);
     heard_exactly(&r.captures, &r.heard("acb"));
+}
+
+#[test]
+fn a_track_moved_before_the_next_one_decoded_ahead_plays_next() {
+    // "c" moved before "b", which is decoded ahead: what was written of
+    // "b" is taken back, "c" follows "a" gaplessly, then "b".
+    let (mut r, hold) = held("move-ahead-new", false);
+    let mut seen = change_held(&r, || r.player().move_track(2, 1).unwrap());
+    hold.play_all();
+    seen.extend(until_queue_end(&r.events));
+    r.close();
+    assert_eq!(r.queues(&seen)[1], ("acb".into(), Some(0)));
+    assert_eq!(r.started(&seen), [(0, 'a'), (1, 'c'), (2, 'b')]);
+    assert_eq!(ended(&seen), [(0, true), (1, true), (2, true)]);
+    heard_exactly(&r.captures, &r.heard("acb"));
+}
+
+#[test]
+fn a_move_that_leaves_the_next_track_keeps_what_was_decoded_ahead() {
+    // "c" moved before "a": "b" still follows it, nothing taken back.
+    let (mut r, hold) = held("move-ahead-kept", false);
+    let mut seen = change_held(&r, || r.player().move_track(2, 0).unwrap());
+    hold.play_all();
+    seen.extend(until_queue_end(&r.events));
+    r.close();
+    assert_eq!(r.queues(&seen)[1], ("cab".into(), Some(1)));
+    assert_eq!(r.started(&seen), [(0, 'a'), (2, 'b')]);
+    assert_eq!(ended(&seen), [(1, true), (2, true)]);
+    heard_exactly(&r.captures, &r.heard("ab"));
 }

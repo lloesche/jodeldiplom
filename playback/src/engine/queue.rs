@@ -156,15 +156,30 @@ impl Engine {
         self.queue = std::mem::take(&mut a.queue);
         self.reindex(&|i| a.to(i));
         self.emit_queue();
+        self.follow_again(decided, old_len, &|i| a.to(i));
+    }
+
+    /// After the queue changed (by `map`, from `old_len` tracks), what
+    /// follows the track heard: decided already (`decided`, from before
+    /// the change), it stays when the same tracks still follow it, and is
+    /// decided again from the new queue otherwise; not decided yet, the
+    /// queue that had played out runs on when there is a track after now
+    /// ([`Engine::run_on`]).
+    fn follow_again(
+        &mut self,
+        decided: Option<(usize, Decided)>,
+        old_len: usize,
+        map: &dyn Fn(usize) -> Option<usize>,
+    ) {
         let Some((heard, decided)) = decided else {
             return self.run_on();
         };
-        let Some(now) = a.to(heard) else {
+        let Some(now) = map(heard) else {
             return;
         };
         // The tracks from the one heard to the one decided follow it as
         // they did (to the queue's end: and nothing more after them).
-        let same = |last: usize| (heard + 1..=last).all(|i| a.to(i) == Some(now + i - heard));
+        let same = |last: usize| (heard + 1..=last).all(|i| map(i) == Some(now + i - heard));
         let holds = match decided.next {
             Some(next) => same(next),
             None => same(old_len - 1) && self.queue.len() == now + old_len - heard,
@@ -195,10 +210,10 @@ impl Engine {
         Some((heard, Decided { start, next }))
     }
 
-    /// [`crate::Command::Enqueue`], [`crate::Command::Arrange`]: when the
-    /// queue had played out to its end and the last track is still playing
-    /// out, playback goes on gaplessly with the track after it, if there is
-    /// one now.
+    /// [`crate::Command::Enqueue`], [`crate::Command::Arrange`],
+    /// [`crate::Command::Move`]: when the queue had played out to its end
+    /// and the last track is still playing out, playback goes on gaplessly
+    /// with the track after it, if there is one now.
     pub(super) fn run_on(&mut self) {
         if !self.finishing || self.next.is_some() {
             return;
@@ -229,15 +244,18 @@ impl Engine {
         self.advance(next, end)
     }
 
-    /// [`crate::Command::Move`].
+    /// [`crate::Command::Move`]: as [`Engine::arrange`] for the one track
+    /// moved (what follows the track heard decided again if another track
+    /// follows it now).
     pub(super) fn move_track(&mut self, from: usize, to: usize) {
         let len = self.queue.len();
         if from >= len || to >= len || from == to {
             return self.emit_queue();
         }
+        let decided = self.decided();
         let path = self.queue.remove(from);
         self.queue.insert(to, path);
-        self.reindex(&|i| {
+        let moved = |i: usize| {
             Some(if i == from {
                 to
             } else if from < to && i > from && i <= to {
@@ -247,8 +265,10 @@ impl Engine {
             } else {
                 i
             })
-        });
+        };
+        self.reindex(&moved);
         self.emit_queue();
+        self.follow_again(decided, len, &moved);
     }
 
     /// Moves every queue index the engine holds by `map` (`None`: that
