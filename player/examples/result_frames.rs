@@ -54,15 +54,18 @@ fn phrases(tiers: &str) -> Vec<Shone> {
         .collect()
 }
 
-/// A made-up picture: a gradient of two colours with a disc of a third.
+/// A made-up picture: a gradient of two colours with a disc of a third,
+/// its edge smoothed over a pixel (stretched over the window, a hard edge
+/// shows as steps).
 fn cover(a: [u8; 3], b: [u8; 3], c: [u8; 3]) -> image::RgbImage {
     image::RgbImage::from_fn(256, 256, |x, y| {
         let t = (x + y) as f32 / 510.0;
-        let (dx, dy) = (x as f32 - 150.0, y as f32 - 110.0);
-        if dx * dx + dy * dy < 60.0 * 60.0 {
-            return image::Rgb(c);
-        }
-        image::Rgb([0, 1, 2].map(|k| (f32::from(a[k]) * (1.0 - t) + f32::from(b[k]) * t) as u8))
+        let (dx, dy) = (x as f32 + 0.5 - 150.0, y as f32 + 0.5 - 110.0);
+        let inside = (60.0 + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+        image::Rgb([0, 1, 2].map(|k| {
+            let ground = f32::from(a[k]) * (1.0 - t) + f32::from(b[k]) * t;
+            (ground + (f32::from(c[k]) - ground) * inside).round() as u8
+        }))
     })
 }
 

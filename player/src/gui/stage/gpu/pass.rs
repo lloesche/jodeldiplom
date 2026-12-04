@@ -1,6 +1,6 @@
 //! The stage's pass ([`StagePass`]): a pipeline a [`Group`], what they
 //! read (the window's numbers, the text's atlas, the tubes' lines, the
-//! effects' looks, the music, the diploma's paper baked, how the theme
+//! effects' looks, the music, the diploma's sheet baked, how the theme
 //! dresses the effects, and the felt's and the clay's swatches), and a
 //! frame's shapes in runs of a group.
 
@@ -77,8 +77,8 @@ pub struct StagePass {
     /// group: the shapes, those over everything, the screen passes.
     runs: [Runs; 3],
     linear: bool,
-    /// The diploma's paper baked, where it draws one ([`Group::Paper`]),
-    /// and the bake's generation the bind group reads.
+    /// The diploma's felt sheet baked, where its pieces are drawn
+    /// ([`Group::Made`]), and the bake's generation the bind group reads.
     bake: Option<Bake>,
     bound: u64,
     /// The felt's and the clay's swatches and their sampler (the stage's
@@ -235,7 +235,7 @@ impl StagePass {
         let looks = uniform("jodeldiplom stage looks", LOOKS_BYTES);
         let music = uniform("jodeldiplom stage music", MUSIC_BYTES);
         let theme = uniform("jodeldiplom stage theme", THEME_BYTES);
-        let bake = (groups.contains(&Group::Paper)).then(|| Bake::new(device, &pipeline_layout));
+        let bake = (groups.contains(&Group::Made)).then(|| Bake::new(device, &pipeline_layout));
         let swatches = swatches.clone();
         let reads = Reads {
             layout: &layout,
@@ -272,9 +272,9 @@ impl StagePass {
         }
     }
 
-    /// What it draws next (`None`: nothing, the paper's bake let go), for a
+    /// What it draws next (`None`: nothing, the sheet's bake let go), for a
     /// window of `size`: its numbers, the text put into its atlas, the
-    /// diploma's paper read from its bake where it holds still (strip by
+    /// diploma's sheet read from its bake where it holds still (strip by
     /// strip as it is baked: [`super::bake`]), its shapes sent over.
     pub fn set(
         &mut self,
@@ -357,7 +357,7 @@ impl StagePass {
         if feed.instances.is_empty() && feed.top.is_empty() && feed.screen.is_empty() {
             return;
         }
-        // The paper read from its bake in its place, what is not baked yet
+        // The sheet read from its bake in its place, what is not baked yet
         // of it drawn after.
         let mut shapes = std::borrow::Cow::Borrowed(feed.instances);
         if let Some(baked) = baked {
@@ -402,7 +402,7 @@ impl StagePass {
     }
 
     /// What the pipelines read made again where the atlas or the tubes'
-    /// lines `grown`, or the paper's bake is another.
+    /// lines `grown`, or the sheet's bake is another.
     fn rebind(&mut self, device: &wgpu::Device, grown: bool) {
         let generation = self.bake.as_ref().map_or(0, Bake::generation);
         if !grown && generation == self.bound {
@@ -454,7 +454,7 @@ impl StagePass {
     }
 }
 
-/// What the stage's pipelines read but their numbers and the paper's
+/// What the stage's pipelines read but their numbers and the sheet's
 /// bake: the atlas and the tubes' lines as they are now (made again as
 /// they grow).
 pub(super) struct Reads<'a> {
@@ -470,7 +470,7 @@ pub(super) struct Reads<'a> {
 
 impl Reads<'_> {
     /// The bind group of these with `uniforms` (the frame's numbers) and
-    /// `baked` (the paper's bake; none: the atlas stands for it).
+    /// `baked` (the sheet's bake; none: the atlas stands for it).
     pub(super) fn bind(
         &self,
         device: &wgpu::Device,

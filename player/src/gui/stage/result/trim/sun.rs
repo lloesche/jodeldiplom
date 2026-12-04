@@ -120,7 +120,7 @@ fn colours(medal: Option<Medal>) -> (Rgb, Rgb) {
 /// of it, in the colours of the medal of `room`: its rays, its disc ringed
 /// in its deep colour, its sunglasses and its smile.
 pub(super) fn seal(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), shows: f32) {
-    let (light, deep) = colours(room.look.medal);
+    let (light, deep) = colours(room.look.medal());
     let at = (c.0, c.1 - UP * r);
     let size = SUN * r;
     let p = |x: f32, y: f32| (at.0 + x * size, at.1 + y * size);

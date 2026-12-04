@@ -39,7 +39,7 @@
 //! screen-pass and top steps) and effect by effect (the frame with that
 //! effect's shapes alone, its light and its text in its treatment too: its
 //! stage, light, screen-pass and top steps); the diploma's only once its
-//! sheet has unrolled, its paper baked (the paper alone is its bake read).
+//! sheet has unrolled, its felt baked (the sheet alone is its bake read).
 //! First, how long the device and the window's pipelines take to make.
 //!
 //! `--look ID`: every scene with that look over its backdrop (a preset's
@@ -874,7 +874,7 @@ fn main() {
                 let still = shown.reveal.still();
                 for run in 0..scene.judge.runs() {
                     // Shown afresh each time, as after a song: the stage
-                    // gone (its paper's bake let go) and back, its bake's
+                    // gone (its sheet's bake let go) and back, its bake's
                     // texture made then, before the reveal.
                     gpu.set_stage(None, w, h);
                     let (_, lane, _) = rig.frame(&singing, AT, None);
@@ -894,7 +894,7 @@ fn main() {
                         let (backdrop, frame, cpu) = rig.frame(&singing, AT, Some(result));
                         // Kind by kind every tenth frame of the first run
                         // (the reveal is long), once the sheet has unrolled
-                        // and its paper is baked: the paper alone is its
+                        // and its sheet is baked: the sheet alone is its
                         // bake read.
                         let alone = run == 0 && f % 10 == 0 && t >= UNROLL + 0.1;
                         let alone = alone.then_some((&mut kinds, &mut effects));

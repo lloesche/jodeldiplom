@@ -1,19 +1,19 @@
-//! The diploma's paper baked ([`Bake`]): the dearest shape the stage draws
-//! (half the screen of procedural paper, its fibres, its aged edges and its
-//! border: [`crate::gui::stage::shapes::paper::paper_at`]), yet it does not
-//! change once it has unrolled. So once a frame's paper has been the same a few
-//! frames in a row ([`STILL`]), it is drawn into a texture of its own, and from
-//! then on read back from it, pixel for pixel ([`Shape::Baked`]), while it
-//! stays that paper (moved by whole pixels too: the sheet shaken); while it
-//! changes (unrolling, the window resized) it is drawn as it is. Nothing of
-//! it goes with time (the paper's shader has no clock), and what moves on
-//! it (the stamps, the signature, the stars, the words) are shapes of their
-//! own, drawn over it each frame.
-//!
-//! It is baked in [`STRIPS`] strips across it, top to bottom, one a frame
-//! (the whole sheet at once took the M4 Max 2.25 ms on its frame): while
+//! The diploma's felt sheet baked ([`Bake`]): the dearest piece the stage
+//! draws (half the screen of the menus' felt, its swatch read three times
+//! a pixel, and the long soft shade it casts: the piece whose hand is
+//! [`role::SHEET`]), yet it does not change once it has unrolled. So once
+//! a frame's sheet has been the same a few frames in a row ([`STILL`]), it
+//! is drawn into a texture of its own, and from then on read back from it,
+//! pixel for pixel ([`Shape::Baked`]), while it stays that sheet (moved by
+//! whole pixels too: the sheet shaken); while it changes (unrolling, the
+//! window resized) it is drawn as it is. Nothing of it goes with time (the
+//! felt's shader has no clock, its fibres are read from the piece's own
+//! corner), and what moves on it (the stitches, the buttons, the medal,
+//! the words) are shapes of their own, drawn over it each frame.
+//!//! It is baked in [`STRIPS`] strips across it, top to bottom, one a frame
+//! (the old paper sheet, as large, took the M4 Max 2.25 ms on its frame): while
 //! it is baked, the strips already in are read from the bake and the rest
-//! drawn as it is, so each of those frames draws the paper about once.
+//! drawn as it is, so each of those frames draws the sheet about once.
 //! Changed, moved or the window resized before the last strip is in, it
 //! starts over.
 //!
@@ -21,20 +21,21 @@
 //! Karaoke mode), kept while one shows and let go when none does; made
 //! again once a new size has held [`STILL`] frames. Making it costs the
 //! system a few milliseconds (its memory made resident), so the reveal
-//! pays only for drawing the paper into it. What to do with the texture
-//! and a frame's paper is decided apart from the GPU ([`Planner`]).
+//! pays only for drawing the sheet into it. What to do with the texture
+//! and a frame's sheet is decided apart from the GPU ([`Planner`]).
 
 use super::pass::{make, Reads};
 use super::{Blend, Group, Instance, Screen, Shape, SCREEN_BYTES};
+use crate::gui::stage::shapes::made::role;
 
 /// What a bake holds: half floats, as the shader gave them (premultiplied,
 /// linear where the frame takes linear light), read back pixel for pixel.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// How many frames in a row a paper (or the window's size) is the same
+/// How many frames in a row a sheet (or the window's size) is the same
 /// before it is baked (the texture made again): a window being resized
 /// changes it every frame, and is not baked each time.
 const STILL: u32 = 3;
-/// How many strips a paper is baked in, one a frame.
+/// How many strips a sheet is baked in, one a frame.
 const STRIPS: u32 = 4;
 
 /// What to do with the texture this frame.
@@ -48,9 +49,9 @@ pub(super) enum Texture {
     LetGo,
 }
 
-/// What to do with a frame's paper.
+/// What to do with a frame's sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Paper {
+pub(super) enum Sheet {
     /// Draw it as it is (or nothing, where there is none).
     Draw,
     /// Bake its `strip` (of [`STRIPS`], top to bottom: [`rows`]), then
@@ -64,16 +65,22 @@ pub(super) enum Paper {
     },
 }
 
-/// The plan for a frame: its texture, then its paper.
+/// Whether `i` is the diploma's felt sheet: the felt whose hand is
+/// [`role::SHEET`].
+fn is_sheet(i: &Instance) -> bool {
+    i.is(Shape::Felt) && i.params[3] == role::SHEET as f32
+}
+
+/// The plan for a frame: its texture, then its sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Plan {
     pub(super) texture: Texture,
-    pub(super) paper: Paper,
+    pub(super) sheet: Sheet,
 }
 
 /// What decides the plan, frame by frame: the texture's size (none
 /// without one), a new window size and how many frames in a row it held,
-/// the paper baked and how many of its strips are in, the paper last
+/// the sheet baked and how many of its strips are in, the sheet last
 /// drawn and how many frames in a row it was the same, and the largest
 /// texture the GPU takes (a side, pixels).
 #[derive(Clone, Debug)]
@@ -102,18 +109,18 @@ fn moved(then: &Instance, now: &Instance) -> Option<(f32, f32)> {
     (placed && same).then_some(whole)
 }
 
-/// The pixel `paper`'s bake starts at, in the window's pixels: its quad's
+/// The pixel `sheet`'s bake starts at, in the window's pixels: its quad's
 /// corner, on a whole pixel.
-fn corner(paper: &Instance) -> (f32, f32) {
-    (paper.quad[0].floor(), paper.quad[1].floor())
+fn corner(sheet: &Instance) -> (f32, f32) {
+    (sheet.quad[0].floor(), sheet.quad[1].floor())
 }
 
-/// The size of `paper`'s bake: its quad, out to whole pixels.
-fn extent(paper: &Instance) -> (u32, u32) {
-    let (x, y) = corner(paper);
+/// The size of `sheet`'s bake: its quad, out to whole pixels.
+fn extent(sheet: &Instance) -> (u32, u32) {
+    let (x, y) = corner(sheet);
     (
-        ((paper.quad[2].ceil() - x) as u32).max(1),
-        ((paper.quad[3].ceil() - y) as u32).max(1),
+        ((sheet.quad[2].ceil() - x) as u32).max(1),
+        ((sheet.quad[3].ceil() - y) as u32).max(1),
     )
 }
 
@@ -124,25 +131,25 @@ fn rows(height: u32, strip: u32) -> (u32, u32) {
     (at(strip), at(strip + 1))
 }
 
-/// What draws `paper` as `plan` says, where it is read from its bake: the
+/// What draws `sheet` as `plan` says, where it is read from its bake: the
 /// shape that reads it ([`Shape::Baked`]: the bake's pixels, where its
 /// corner is now; while it is baked, only the strips in), and the rest of
-/// the paper drawn as it is, the rows below them (none once all are in).
-fn read(plan: Paper, paper: &Instance) -> Option<(Instance, Option<Instance>)> {
+/// the sheet drawn as it is, the rows below them (none once all are in).
+fn read(plan: Sheet, sheet: &Instance) -> Option<(Instance, Option<Instance>)> {
     let ((x, y), (w, h)) = match plan {
-        Paper::Draw => return None,
-        Paper::Read { corner, size } => (corner, size),
-        Paper::Bake { strip } => {
-            let (w, h) = extent(paper);
-            (corner(paper), (w, rows(h, strip).1))
+        Sheet::Draw => return None,
+        Sheet::Read { corner, size } => (corner, size),
+        Sheet::Bake { strip } => {
+            let (w, h) = extent(sheet);
+            (corner(sheet), (w, rows(h, strip).1))
         }
     };
     let (w, h) = (w as f32, h as f32);
     let shape = Instance::of(Shape::Baked, [x, y, x + w, y + h], [x, y, 0.0, 0.0]);
-    let [left, top, right, bottom] = paper.quad;
-    let rest = (matches!(plan, Paper::Bake { .. }) && y + h < bottom).then(|| Instance {
+    let [left, top, right, bottom] = sheet.quad;
+    let rest = (matches!(plan, Sheet::Bake { .. }) && y + h < bottom).then(|| Instance {
         quad: [left, top.max(y + h), right, bottom],
-        ..*paper
+        ..*sheet
     });
     Some((shape, rest))
 }
@@ -160,13 +167,13 @@ impl Planner {
         }
     }
 
-    /// The plan for a frame of a stage in a window of `size`, with `paper`
+    /// The plan for a frame of a stage in a window of `size`, with `sheet`
     /// (or none).
-    pub(super) fn frame(&mut self, paper: Option<&Instance>, size: (u32, u32)) -> Plan {
+    pub(super) fn frame(&mut self, sheet: Option<&Instance>, size: (u32, u32)) -> Plan {
         let texture = self.texture(size);
         Plan {
             texture,
-            paper: paper.map_or(Paper::Draw, |paper| self.paper(paper)),
+            sheet: sheet.map_or(Sheet::Draw, |sheet| self.sheet(sheet)),
         }
     }
 
@@ -179,14 +186,14 @@ impl Planner {
         *self = Planner::new(self.largest);
         Plan {
             texture,
-            paper: Paper::Draw,
+            sheet: Sheet::Draw,
         }
     }
 
     /// The texture for a window of `size`: made where there is none (a
     /// stage showing first), made again once another size has held. A
     /// window of another size than the texture's: a bake under way starts
-    /// over, its paper to hold still again.
+    /// over, its sheet to hold still again.
     fn texture(&mut self, size: (u32, u32)) -> Texture {
         if self.held != Some(size) && self.baked.is_some_and(|(_, strips)| strips < STRIPS) {
             (self.baked, self.same) = (None, 0);
@@ -205,24 +212,24 @@ impl Planner {
         Texture::Make(size)
     }
 
-    /// What to do with `paper`: read where it is the paper baked, all its
+    /// What to do with `sheet`: read where it is the sheet baked, all its
     /// strips in (moved by whole pixels or not); its next strip baked
-    /// where it is the paper being baked, where it is; baked from its
+    /// where it is the sheet being baked, where it is; baked from its
     /// first strip where it has held still and fits the texture, else
-    /// drawn. Any other paper while one is baked: that bake starts over.
-    fn paper(&mut self, paper: &Instance) -> Paper {
+    /// drawn. Any other sheet while one is baked: that bake starts over.
+    fn sheet(&mut self, sheet: &Instance) -> Sheet {
         if let Some((baked, strips)) = self.baked {
-            match moved(&baked, paper) {
+            match moved(&baked, sheet) {
                 Some(d) if strips == STRIPS => {
                     let (x, y) = corner(&baked);
-                    return Paper::Read {
+                    return Sheet::Read {
                         corner: (x + d.0, y + d.1),
                         size: extent(&baked),
                     };
                 }
                 Some((0.0, 0.0)) => {
                     self.baked = Some((baked, strips + 1));
-                    return Paper::Bake { strip: strips };
+                    return Sheet::Bake { strip: strips };
                 }
                 _ if strips < STRIPS => self.baked = None,
                 _ => {}
@@ -230,20 +237,20 @@ impl Planner {
         }
         let held = self
             .last
-            .is_some_and(|last| moved(&last, paper) == Some((0.0, 0.0)));
+            .is_some_and(|last| moved(&last, sheet) == Some((0.0, 0.0)));
         self.same = if held { self.same + 1 } else { 1 };
-        self.last = Some(*paper);
-        let (w, h) = extent(paper);
+        self.last = Some(*sheet);
+        let (w, h) = extent(sheet);
         let fits = self.held.is_some_and(|(tw, th)| w <= tw && h <= th);
         if self.same >= STILL && fits {
-            self.baked = Some((*paper, 1));
-            return Paper::Bake { strip: 0 };
+            self.baked = Some((*sheet, 1));
+            return Sheet::Bake { strip: 0 };
         }
-        Paper::Draw
+        Sheet::Draw
     }
 }
 
-/// The paper read from its bake: its place among the frame's shapes, the
+/// The sheet read from its bake: its place among the frame's shapes, the
 /// shape that reads it and the rest of it drawn as it is ([`read`]).
 pub(super) struct Baked {
     pub(super) at: usize,
@@ -251,8 +258,8 @@ pub(super) struct Baked {
     pub(super) rest: Option<Instance>,
 }
 
-/// The paper's bake: what decides, the pipeline that draws it (the
-/// paper's, into [`FORMAT`]) with numbers and an instance of its own, the
+/// The sheet's bake: what decides, the pipeline that draws it (the
+/// sheet's, into [`FORMAT`]) with numbers and an instance of its own, the
 /// texture (none while no stage shows) and its generation (a new one for
 /// each texture made or let go: what the stage's pass reads changed).
 pub(super) struct Bake {
@@ -270,7 +277,7 @@ impl Bake {
     pub(super) fn new(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> Bake {
         let buffer = |size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("jodeldiplom paper"),
+                label: Some("jodeldiplom sheet"),
                 size,
                 usage: usage | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -279,7 +286,7 @@ impl Bake {
         let one = std::mem::size_of::<Instance>() as u64;
         Bake {
             planner: Planner::new(device.limits().max_texture_dimension_2d),
-            pipeline: make(device, layout, (FORMAT, Blend::Over), Group::Paper),
+            pipeline: make(device, layout, (FORMAT, Blend::Over), Group::Made),
             uniforms: buffer(SCREEN_BYTES, wgpu::BufferUsages::UNIFORM),
             instance: buffer(one, wgpu::BufferUsages::VERTEX),
             texture: None,
@@ -305,7 +312,7 @@ impl Bake {
 
     /// A frame's `instances` in a window of `size` (`screen` its numbers,
     /// the rest of what is read `reads`): the texture made or kept as
-    /// planned ([`Planner::frame`]), and its paper read from its bake
+    /// planned ([`Planner::frame`]), and its sheet read from its bake
     /// where it is planned so, a strip of it baked first where one is to
     /// be (in a submission of its own); none where it is drawn as it is.
     pub(super) fn frame(
@@ -314,15 +321,15 @@ impl Bake {
         (instances, screen, size): (&[Instance], &Screen, (u32, u32)),
         reads: &Reads,
     ) -> Option<Baked> {
-        let at = instances.iter().position(|i| i.is(Shape::Paper));
-        let paper = at.map(|at| &instances[at]);
-        let plan = self.planner.frame(paper, size);
+        let at = instances.iter().position(is_sheet);
+        let sheet = at.map(|at| &instances[at]);
+        let plan = self.planner.frame(sheet, size);
         self.texture_as(gpu, plan.texture);
-        let (at, paper) = (at?, paper?);
-        if let Paper::Bake { strip } = plan.paper {
-            self.draw(gpu, paper, screen, reads, strip);
+        let (at, sheet) = (at?, sheet?);
+        if let Sheet::Bake { strip } = plan.sheet {
+            self.draw(gpu, sheet, screen, reads, strip);
         }
-        let (shape, rest) = read(plan.paper, paper)?;
+        let (shape, rest) = read(plan.sheet, sheet)?;
         Some(Baked { at, shape, rest })
     }
 
@@ -335,7 +342,7 @@ impl Bake {
             Texture::LetGo => self.texture = None,
             Texture::Make((width, height)) => {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("jodeldiplom paper"),
+                    label: Some("jodeldiplom sheet"),
                     size: wgpu::Extent3d {
                         width,
                         height,
@@ -359,13 +366,13 @@ impl Bake {
         self.generation += 1;
     }
 
-    /// `paper`'s `strip` drawn into the bake (its quad's pixels from the
+    /// `sheet`'s `strip` drawn into the bake (its quad's pixels from the
     /// texture's corner, the rest cleared with the first strip, kept with
     /// the others), at the frame's `screen` numbers.
     fn draw(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
-        paper: &Instance,
+        sheet: &Instance,
         screen: &Screen,
         reads: &Reads,
         strip: u32,
@@ -374,9 +381,9 @@ impl Bake {
             return;
         };
         // The frame's numbers, but the texture's size, its corner where the
-        // bake's is, and not shaken: the paper read from it is, as it is
+        // bake's is, and not shaken: the sheet read from it is, as it is
         // drawn.
-        let (x, y) = corner(paper);
+        let (x, y) = corner(sheet);
         let numbers = Screen {
             size: [texture.width() as f32, texture.height() as f32],
             origin: [x, y],
@@ -384,14 +391,14 @@ impl Bake {
             ..*screen
         };
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&numbers));
-        queue.write_buffer(&self.instance, 0, bytemuck::bytes_of(paper));
+        queue.write_buffer(&self.instance, 0, bytemuck::bytes_of(sheet));
         // The bake itself not read while it is drawn: the atlas stands for
         // it.
         let bind = reads.bind(device, &self.uniforms, None);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("jodeldiplom paper"),
+            label: Some("jodeldiplom sheet"),
         });
-        let (w, h) = extent(paper);
+        let (w, h) = extent(sheet);
         let (from, to) = rows(h, strip);
         {
             let load = if strip == 0 {
@@ -422,7 +429,7 @@ fn pass_into<'e>(
     load: wgpu::LoadOp<wgpu::Color>,
 ) -> wgpu::RenderPass<'e> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("jodeldiplom paper"),
+        label: Some("jodeldiplom sheet"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view,
             depth_slice: None,
@@ -445,39 +452,41 @@ mod tests {
 
     /// A sheet at `(x, y)` (its quad's corner), `w` wide, unrolled to
     /// `front`.
-    fn sheet((x, y): (f32, f32), w: f32, front: f32) -> Instance {
+    fn felt_sheet((x, y): (f32, f32), w: f32, front: f32) -> Instance {
         let quad = [x, y, x + w, y + 1220.0];
+        // Its half height as far as it has unrolled.
+        let down = (front + 610.0) / 2.0;
         Instance::of(
-            Shape::Paper,
+            Shape::Felt,
             quad,
-            [x + w / 2.0, y + 610.0, w / 2.0 - 40.0, 570.0],
+            [x + w / 2.0, y + 40.0 + down, w / 2.0 - 40.0, down],
         )
-        .colors([0.99, 0.96, 0.87, 1.0], [0.0; 4])
-        .params([front, 12.0, 0.0])
+        .colors([0.95, 0.89, 0.76, 1.0], [0.0; 4])
+        .params([12.0, 4.0, role::SHEET as f32])
     }
 
     const AT: (f32, f32) = (100.25, 80.5);
     const WINDOW: (u32, u32) = (3024, 1964);
 
-    /// The paper part of `p`'s plan for `paper` in [`WINDOW`], the texture
+    /// The sheet part of `p`'s plan for `sheet` in [`WINDOW`], the texture
     /// kept.
-    fn paper_of(p: &mut Planner, paper: Option<&Instance>) -> Paper {
-        let plan = p.frame(paper, WINDOW);
+    fn sheet_of(p: &mut Planner, sheet: Option<&Instance>) -> Sheet {
+        let plan = p.frame(sheet, WINDOW);
         assert_eq!(plan.texture, Texture::Keep);
-        plan.paper
+        plan.sheet
     }
 
-    /// The papers of `p`'s plans for `n` frames of `paper` in [`WINDOW`].
-    fn papers_of(p: &mut Planner, paper: &Instance, n: u32) -> Vec<Paper> {
-        (0..n).map(|_| paper_of(p, Some(paper))).collect()
+    /// The sheets of `p`'s plans for `n` frames of `sheet` in [`WINDOW`].
+    fn sheets_of(p: &mut Planner, sheet: &Instance, n: u32) -> Vec<Sheet> {
+        (0..n).map(|_| sheet_of(p, Some(sheet))).collect()
     }
 
-    /// The plans of a paper held still from its first frame on: drawn
+    /// The plans of a sheet held still from its first frame on: drawn
     /// until it has held [`STILL`] frames, then baked strip by strip.
-    fn baking() -> Vec<Paper> {
-        let drawn = (1..STILL).map(|_| Paper::Draw);
+    fn baking() -> Vec<Sheet> {
+        let drawn = (1..STILL).map(|_| Sheet::Draw);
         drawn
-            .chain((0..STRIPS).map(|strip| Paper::Bake { strip }))
+            .chain((0..STRIPS).map(|strip| Sheet::Bake { strip }))
             .collect()
     }
 
@@ -489,16 +498,16 @@ mod tests {
         p
     }
 
-    /// A planner with `paper` baked: its texture made as the stage first
+    /// A planner with `sheet` baked: its texture made as the stage first
     /// shows, the sheet unrolled, then held still.
-    fn baked(paper: &Instance) -> Planner {
+    fn baked(sheet: &Instance) -> Planner {
         let mut p = ready();
         for front in [-500.0, 0.0, 400.0] {
-            let unrolling = sheet(AT, 1800.0, front);
-            assert_eq!(paper_of(&mut p, Some(&unrolling)), Paper::Draw);
+            let unrolling = felt_sheet(AT, 1800.0, front);
+            assert_eq!(sheet_of(&mut p, Some(&unrolling)), Sheet::Draw);
         }
         let n = STILL - 1 + STRIPS;
-        assert_eq!(papers_of(&mut p, paper, n), baking());
+        assert_eq!(sheets_of(&mut p, sheet, n), baking());
         p
     }
 
@@ -507,130 +516,130 @@ mod tests {
     /// corner is, a whole pixel.
     #[test]
     fn a_paper_held_still_is_baked_strip_by_strip_then_read() {
-        let open = sheet(AT, 1800.0, 610.0);
+        let open = felt_sheet(AT, 1800.0, 610.0);
         let mut p = baked(&open);
-        let read = Paper::Read {
+        let read = Sheet::Read {
             corner: (100.0, 80.0),
             size: (1801, 1221),
         };
-        assert_eq!(paper_of(&mut p, Some(&open)), read);
-        assert_eq!(paper_of(&mut p, None), Paper::Draw);
-        assert_eq!(paper_of(&mut p, Some(&open)), read);
+        assert_eq!(sheet_of(&mut p, Some(&open)), read);
+        assert_eq!(sheet_of(&mut p, None), Sheet::Draw);
+        assert_eq!(sheet_of(&mut p, Some(&open)), read);
     }
 
     /// The texture is made as a stage first shows, kept while one shows,
     /// let go when none does, made again when one shows again.
     #[test]
     fn the_texture_lives_while_a_stage_shows() {
-        let open = sheet(AT, 1800.0, 610.0);
+        let open = felt_sheet(AT, 1800.0, 610.0);
         let mut p = baked(&open);
         for _ in 0..100 {
-            assert_eq!(paper_of(&mut p, None), Paper::Draw);
+            assert_eq!(sheet_of(&mut p, None), Sheet::Draw);
         }
-        assert!(matches!(paper_of(&mut p, Some(&open)), Paper::Read { .. }));
+        assert!(matches!(sheet_of(&mut p, Some(&open)), Sheet::Read { .. }));
         assert_eq!(p.no_stage().texture, Texture::LetGo);
         assert_eq!(p.no_stage().texture, Texture::Keep);
         let back = p.frame(Some(&open), WINDOW);
         assert_eq!(back.texture, Texture::Make(WINDOW));
-        assert_eq!(back.paper, Paper::Draw);
+        assert_eq!(back.sheet, Sheet::Draw);
     }
 
-    /// Resized frame by frame the texture is kept and the paper drawn;
+    /// Resized frame by frame the texture is kept and the sheet drawn;
     /// once the new size has held [`STILL`] frames, the texture is made
-    /// again and the paper (held as long) baked into it, then read.
+    /// again and the sheet (held as long) baked into it, then read.
     #[test]
     fn a_resized_window_has_its_texture_made_again_once_still() {
-        let mut p = baked(&sheet(AT, 1800.0, 610.0));
+        let mut p = baked(&felt_sheet(AT, 1800.0, 610.0));
         for (w, sw) in [(3000, 1790.0), (2980, 1780.0), (2960, 1770.0)] {
-            let plan = p.frame(Some(&sheet(AT, sw, 610.0)), (w, 1964));
-            assert_eq!((plan.texture, plan.paper), (Texture::Keep, Paper::Draw));
+            let plan = p.frame(Some(&felt_sheet(AT, sw, 610.0)), (w, 1964));
+            assert_eq!((plan.texture, plan.sheet), (Texture::Keep, Sheet::Draw));
         }
-        let held = sheet(AT, 1770.0, 610.0);
+        let held = felt_sheet(AT, 1770.0, 610.0);
         let n = 2 + STRIPS as usize;
         let plans: Vec<Plan> = (0..n).map(|_| p.frame(Some(&held), (2960, 1964))).collect();
         assert_eq!(
-            (plans[0].texture, plans[0].paper),
-            (Texture::Keep, Paper::Draw)
+            (plans[0].texture, plans[0].sheet),
+            (Texture::Keep, Sheet::Draw)
         );
         assert_eq!(plans[1].texture, Texture::Make((2960, 1964)));
         for (strip, plan) in (0..).zip(&plans[1..n - 1]) {
-            assert_eq!(plan.paper, Paper::Bake { strip });
+            assert_eq!(plan.sheet, Sheet::Bake { strip });
         }
         assert_eq!(plans[n - 1].texture, Texture::Keep);
-        assert!(matches!(plans[n - 1].paper, Paper::Read { .. }));
+        assert!(matches!(plans[n - 1].sheet, Sheet::Read { .. }));
         // Too large for the GPU: no texture, never baked.
         let mut small = Planner::new(1024);
         for _ in 0..10 {
             let plan = small.frame(Some(&held), WINDOW);
-            assert_eq!((plan.texture, plan.paper), (Texture::Keep, Paper::Draw));
+            assert_eq!((plan.texture, plan.sheet), (Texture::Keep, Sheet::Draw));
         }
     }
 
     /// Shaken by whole pixels it is read moved; by part of a pixel it is
-    /// another paper, drawn, and baked again once it holds there.
+    /// another sheet, drawn, and baked again once it holds there.
     #[test]
     fn a_shaken_paper_is_read_moved_by_whole_pixels() {
-        let open = sheet(AT, 1800.0, 610.0);
+        let open = felt_sheet(AT, 1800.0, 610.0);
         let mut p = baked(&open);
-        let shaken = sheet((AT.0 + 3.0, AT.1 - 2.0), 1800.0, 610.0);
-        let read = Paper::Read {
+        let shaken = felt_sheet((AT.0 + 3.0, AT.1 - 2.0), 1800.0, 610.0);
+        let read = Sheet::Read {
             corner: (103.0, 78.0),
             size: (1801, 1221),
         };
-        assert_eq!(paper_of(&mut p, Some(&shaken)), read);
-        let part = sheet((AT.0 + 0.5, AT.1), 1800.0, 610.0);
-        assert_eq!(papers_of(&mut p, &part, STILL), baking()[..STILL as usize]);
+        assert_eq!(sheet_of(&mut p, Some(&shaken)), read);
+        let part = felt_sheet((AT.0 + 0.5, AT.1), 1800.0, 610.0);
+        assert_eq!(sheets_of(&mut p, &part, STILL), baking()[..STILL as usize]);
     }
 
     /// A new diploma of the same size: unrolling drawn; open, the same
-    /// paper as the bake is read at once; in other inks, baked again.
+    /// sheet as the bake is read at once; in other inks, baked again.
     #[test]
     fn a_new_diploma_of_the_same_size() {
-        let open = sheet(AT, 1800.0, 610.0);
+        let open = felt_sheet(AT, 1800.0, 610.0);
         let mut p = baked(&open);
         for front in [-600.0, -100.0, 300.0] {
-            let unrolling = sheet(AT, 1800.0, front);
-            assert_eq!(paper_of(&mut p, Some(&unrolling)), Paper::Draw);
+            let unrolling = felt_sheet(AT, 1800.0, front);
+            assert_eq!(sheet_of(&mut p, Some(&unrolling)), Sheet::Draw);
         }
-        assert!(matches!(paper_of(&mut p, Some(&open)), Paper::Read { .. }));
+        assert!(matches!(sheet_of(&mut p, Some(&open)), Sheet::Read { .. }));
         let inked = Instance {
             color: [0.9, 0.96, 0.87, 1.0],
             ..open
         };
-        assert_eq!(papers_of(&mut p, &inked, STILL), baking()[..STILL as usize]);
+        assert_eq!(sheets_of(&mut p, &inked, STILL), baking()[..STILL as usize]);
     }
 
-    /// Another paper, the same moved (by whole pixels even) or the window
+    /// Another sheet, the same moved (by whole pixels even) or the window
     /// resized before its last strip is in: the bake starts over, from
-    /// its first strip once the paper has held still again; never read
+    /// its first strip once the sheet has held still again; never read
     /// before all its strips are in.
     #[test]
     fn a_paper_changed_moved_or_resized_mid_bake_starts_over() {
-        let open = sheet(AT, 1800.0, 610.0);
+        let open = felt_sheet(AT, 1800.0, 610.0);
         let inked = Instance {
             color: [0.9, 0.96, 0.87, 1.0],
             ..open
         };
-        let shaken = sheet((AT.0 + 3.0, AT.1 - 2.0), 1800.0, 610.0);
+        let shaken = felt_sheet((AT.0 + 3.0, AT.1 - 2.0), 1800.0, 610.0);
         let whole = STILL - 1 + STRIPS;
         for other in [inked, shaken] {
             let mut p = ready();
             let n = STILL + 1;
-            assert_eq!(papers_of(&mut p, &open, n), baking()[..n as usize]);
-            assert_eq!(papers_of(&mut p, &other, whole), baking());
-            assert!(matches!(paper_of(&mut p, Some(&other)), Paper::Read { .. }));
+            assert_eq!(sheets_of(&mut p, &open, n), baking()[..n as usize]);
+            assert_eq!(sheets_of(&mut p, &other, whole), baking());
+            assert!(matches!(sheet_of(&mut p, Some(&other)), Sheet::Read { .. }));
         }
-        // Resized, the paper kept: the bake under way starts over, the
-        // resized frame the first of the paper held still again.
+        // Resized, the sheet kept: the bake under way starts over, the
+        // resized frame the first of the sheet held still again.
         let mut p = ready();
-        assert_eq!(papers_of(&mut p, &open, STILL), baking()[..STILL as usize]);
+        assert_eq!(sheets_of(&mut p, &open, STILL), baking()[..STILL as usize]);
         let resized = p.frame(Some(&open), (3000, 1964));
         assert_eq!(
-            (resized.texture, resized.paper),
+            (resized.texture, resized.sheet),
             (Texture::Keep, baking()[0])
         );
-        assert_eq!(papers_of(&mut p, &open, whole - 1), baking()[1..]);
-        assert!(matches!(paper_of(&mut p, Some(&open)), Paper::Read { .. }));
+        assert_eq!(sheets_of(&mut p, &open, whole - 1), baking()[1..]);
+        assert!(matches!(sheet_of(&mut p, Some(&open)), Sheet::Read { .. }));
     }
 
     /// The strips cover the bake's rows, top to bottom, each about a
@@ -645,10 +654,10 @@ mod tests {
             assert!(all.windows(2).all(|w| w[0].1 == w[1].0));
             assert!(all.iter().all(|r| (r.1 - r.0).abs_diff(h / STRIPS) <= 1));
         }
-        let open = sheet(AT, 1800.0, 610.0);
-        assert_eq!(read(Paper::Draw, &open), None);
+        let open = felt_sheet(AT, 1800.0, 610.0);
+        assert_eq!(read(Sheet::Draw, &open), None);
         for strip in 0..STRIPS {
-            let (shape, rest) = read(Paper::Bake { strip }, &open).unwrap();
+            let (shape, rest) = read(Sheet::Bake { strip }, &open).unwrap();
             assert!(shape.is(Shape::Baked));
             assert_eq!(shape.shape[..2], [100.0, 80.0]);
             let done = 80.0 + rows(1221, strip).1 as f32;
@@ -662,7 +671,7 @@ mod tests {
                 None => assert_eq!(strip, STRIPS - 1),
             }
         }
-        let read_all = Paper::Read {
+        let read_all = Sheet::Read {
             corner: (103.0, 78.0),
             size: (1801, 1221),
         };
@@ -671,31 +680,58 @@ mod tests {
         assert!(rest.is_none());
     }
 
-    /// A paper larger than the window's texture is never baked.
+    /// A sheet larger than the window's texture is never baked.
     #[test]
     fn a_paper_larger_than_the_window_is_drawn() {
         let mut p = Planner::new(16384);
-        let wide = sheet(AT, 1800.0, 610.0);
+        let wide = felt_sheet(AT, 1800.0, 610.0);
         for _ in 0..5 {
-            assert_eq!(p.frame(Some(&wide), (1600, 1300)).paper, Paper::Draw);
+            assert_eq!(p.frame(Some(&wide), (1600, 1300)).sheet, Sheet::Draw);
         }
     }
 
-    /// Moved by whole pixels it is the same paper; by part of one, grown,
+    /// Moved by whole pixels it is the same sheet; by part of one, grown,
     /// unrolled further or in another ink, another.
     #[test]
     fn a_paper_moved_by_whole_pixels_is_the_same_paper() {
-        let open = sheet(AT, 1800.0, 610.0);
+        let open = felt_sheet(AT, 1800.0, 610.0);
         assert_eq!(moved(&open, &open), Some((0.0, 0.0)));
-        let shaken = sheet((AT.0 + 4.0, AT.1 - 1.0), 1800.0, 610.0);
+        let shaken = felt_sheet((AT.0 + 4.0, AT.1 - 1.0), 1800.0, 610.0);
         assert_eq!(moved(&open, &shaken), Some((4.0, -1.0)));
         assert_eq!(
-            moved(&open, &sheet((AT.0 + 0.3, AT.1), 1800.0, 610.0)),
+            moved(&open, &felt_sheet((AT.0 + 0.3, AT.1), 1800.0, 610.0)),
             None
         );
-        assert_eq!(moved(&open, &sheet(AT, 1801.0, 610.0)), None);
-        assert_eq!(moved(&open, &sheet(AT, 1800.0, 500.0)), None);
+        assert_eq!(moved(&open, &felt_sheet(AT, 1801.0, 610.0)), None);
+        assert_eq!(moved(&open, &felt_sheet(AT, 1800.0, 500.0)), None);
         assert_eq!(corner(&open), (100.0, 80.0));
         assert_eq!(extent(&open), (1801, 1221));
+    }
+
+    /// Only the diploma's felt sheet is baked: felt of another hand (the
+    /// score's patch) or clay of the sheet's is not it.
+    #[test]
+    fn only_the_felt_sheet_is_baked() {
+        let open = felt_sheet(AT, 1800.0, 610.0);
+        assert!(is_sheet(&open));
+        let patch = Instance {
+            params: [
+                open.params[0],
+                open.params[1],
+                open.params[2],
+                role::SCORE as f32,
+            ],
+            ..open
+        };
+        let clay = Instance {
+            params: [
+                Shape::Clay.code(),
+                open.params[1],
+                open.params[2],
+                open.params[3],
+            ],
+            ..open
+        };
+        assert!(!is_sheet(&patch) && !is_sheet(&clay));
     }
 }

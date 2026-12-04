@@ -19,7 +19,7 @@ use crate::theme::Trim;
 
 /// The sheet in `room` trimmed as its theme says, as `shown` is.
 pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
-    match room.trim {
+    match room.theme.diploma.trim {
         Trim::Plain | Trim::Leaves => {}
         Trim::Holly => holly::sheet(d, room, shown),
         Trim::Flowers => flowers::sheet(d, room, shown),
@@ -30,7 +30,7 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
 /// The seal at `c` (`r` its radius as it is now), `shows` of it, trimmed
 /// as the theme of `room` says.
 pub(super) fn on_seal(d: &mut StageFrame, room: &Room, seal: ((f32, f32), f32), shows: f32) {
-    match room.trim {
+    match room.theme.diploma.trim {
         Trim::Plain => {}
         Trim::Holly => holly::seal(d, seal, shows),
         Trim::Flowers => flowers::seal(d, seal, shows),

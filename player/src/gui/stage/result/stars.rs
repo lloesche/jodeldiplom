@@ -150,7 +150,7 @@ impl Stage {
                     .glow(rgb_color(col, 0.9 * halo))
                     .emit(0.3 * halo + 0.3 * sewn::glinting(glint));
                 let thread = (room.inks.thread.0, turn);
-                sewn::button(&mut d.instances, room, (clay, c, r), thread, plain * shows);
+                sewn::button(&mut d.instances, room, clay, thread, plain * shows);
             }
             if halo > 0.0 {
                 let light = rgba(col, 0.12 * shows);

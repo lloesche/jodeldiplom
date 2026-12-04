@@ -40,7 +40,7 @@ use crate::core::karaoke::result::{Beat, Shown};
 use crate::core::shine::Tier;
 use crate::gui::look::radius;
 use crate::gui::widgets::plate::Felt;
-use crate::theme::{Theme, Trim};
+use crate::theme::Theme;
 use crate::view::karaoke::{
     best_words, date_words, points_text, KaraokePicture, Next, ResultShown,
 };
@@ -158,7 +158,7 @@ impl Written {
 /// grown where it stands upright); the shake now (the seal stamped down);
 /// the line under it naming the song Next plays (above the controls' bar);
 /// how much it twinkles (1, calming to 0 as it goes still); its inks; how
-/// its verdict looks; what trims it; the pixels a point its felt and clay
+/// its verdict looks; the pixels a point its felt and clay
 /// are made at ([`made::unit`]); and the theme dressing it.
 #[derive(Clone, Copy, Debug)]
 struct Room {
@@ -174,7 +174,6 @@ struct Room {
     calm: f32,
     inks: Inks,
     look: Look,
-    trim: Trim,
     unit: f32,
     theme: &'static Theme,
 }
@@ -183,7 +182,7 @@ impl Room {
     /// The room in the window's area `(x, y, w, h)`, the line naming the
     /// song Next plays at `line` and Next's button at `button`, in `tint`,
     /// for a verdict that looks `look`, dressed as `theme` says (its menus'
-    /// felt and clay, and its diploma's wax, threads and trim:
+    /// felt and clay, and its diploma's wax, threads and trim (read from it):
     /// [`crate::theme::Diploma`]): the sheet as large as fits over that
     /// line and left of the button (centred where it can be), landscape
     /// where the window is wide, upright where it is tall.
@@ -214,7 +213,6 @@ impl Room {
             calm: 1.0,
             inks: Inks::of(tint, theme),
             look: look.in_wax(diploma.wax),
-            trim: diploma.trim,
             unit: made::unit(h),
             theme,
         }
@@ -817,6 +815,31 @@ mod tests {
         assert!(!f.sprays.iter().any(|s| s.kind == Kind::Confetti));
     }
 
+    /// The sheet is the same cream felt in every theme (only its threads
+    /// and trims are the theme's).
+    #[test]
+    fn the_sheet_is_cream_in_every_theme() {
+        let r = result(Some(Medal::Gold), true, None);
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let fills: Vec<[f32; 4]> = (crate::theme::THEMES.iter())
+            .map(|&theme| {
+                let mut stage = stage();
+                let button = Place::of(&mut stage, area, 0.15, "Next");
+                let pic = picture(&r, 1, 30.0);
+                let (frame, _) =
+                    (stage.result(&pic, (&Tint::STAGE, theme), area, &button)).expect("a diploma");
+                of_role(&frame, role::SHEET).expect("the sheet").color
+            })
+            .collect();
+        assert!(fills.len() >= 6);
+        assert!(fills.iter().all(|f| *f == fills[0]), "{fills:?}");
+        let cream = linear(jodel_looks::math::mix3(
+            sheet::CREAM,
+            Tint::STAGE.glow,
+            0.05,
+        ));
+        assert_eq!(fills[0][..3], cream);
+    }
     /// The day is read once a result: the same however often it is drawn
     /// (even past midnight), the next result's its own.
     #[test]
@@ -836,7 +859,8 @@ mod tests {
 
     /// Next's button stands beside the diploma, never on it, however wide
     /// or tall the window: in the window, right of the sheet and of all
-    /// that is on it (its felt and clay: the medal, the stickers),
+    /// that is on it (its felt and clay: the medal, the stickers; its
+    /// stitches: the rules, the signature),
     /// from the reveal's start to its end; its target where it is drawn.
     #[test]
     fn next_stands_beside_the_diploma() {
@@ -870,6 +894,12 @@ mod tests {
                 for i in f.instances.iter().filter(on_it) {
                     // Each piece itself, without its shade or glow.
                     let right = i.shape[0] + i.shape[2];
+                    assert!(right < x0, "{what}: {i:?}");
+                }
+                // The stitches (the border, the rules, the signature, the
+                // buttons' crosses) and their shades.
+                for i in f.instances.iter().filter(|i| i.is(Shape::Segment)) {
+                    let right = i.shape[0].max(i.shape[2]) + i.params[1];
                     assert!(right < x0, "{what}: {i:?}");
                 }
             }

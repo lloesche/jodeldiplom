@@ -123,14 +123,21 @@ The certificate (`player/src/gui/stage/result/`) is drawn with the
 menus' felt and clay on the stage (`shapes::made`), each piece's hand
 fixed by a role of its own (`made::role::SHEET` … `LINE`):
 
-- **Sheet:** one piece of cream felt (the theme's `ui.selection`, warmed
-  5 % by the tint), floating, stitched round its edge by the felt shader.
-  It unrolls as before: the felt grows down from the top with a raised
-  felt roll across its front.
+- **Sheet:** one piece of cream felt (`sheet::CREAM`, #F1E2C2, warmed
+  5 % by the tint as the paper was; the same in every theme, held by a
+  test), floating, stitched round its edge by the felt shader. It unrolls
+  as before: the felt grows down from the top with a raised felt roll
+  across its front. Once still it is baked as the paper was
+  (`stage/gpu/bake.rs`, now keyed on the felt whose hand is
+  `role::SHEET`) and read back pixel for pixel.
 - **Running stitches** (`result/sewn.rs`) for everything sewn on it:
   the inner border, the five rules, the medal's place while it waits,
   and the signature. A stitch is a short line of thread with a soft
-  shade under it, laid along a path by arc length. The signature is
+  shade under it, laid along a path by arc length, its width and edge the
+  felt shader's own thread (`plate::THREAD_HALF`, `THREAD_SOFT`). Round a
+  closed path (the border, the ring) the stitches are fitted to a whole
+  number, so there is no seam; the border is laid round the whole sheet
+  and shows only above the unrolling front, so no stitch moves. The signature is
   stitched along the core's own stroke (`signature_point`), so the pen's
   sound still follows it and what is sewn stays put while it is written.
 - **Threads:** the edge and the rules take the first thread, the inner
@@ -152,11 +159,13 @@ fixed by a role of its own (`made::role::SHEET` … `LINE`):
     ribbons in the tint's colours, with a felt band across it bearing
     its name;
   - without a medal, a button in the look's light, sewn on; at a score
-    of 0 a sleepy button in the menus' muted clay saying "Zzz".
+    of 0 a plain sleepy button in the menus' muted clay (its "Zzz…"
+    slanted beside it).
 - **Next** was already a clay button. The line naming the next song now
   lies on a patch of the theme's ground felt.
 
-Unchanged: every word, number, beat, sound, animation and its timing;
+Unchanged: every word (but "NEW BEST!", now "New best!" as decided),
+number, beat, sound, animation and its timing;
 the layout; the trims (Winter's holly, Spring's flowers, Summer's sun,
 Fall's leaves) stay as drawn until stage 4.
 
@@ -165,10 +174,24 @@ Fall's leaves) stay as drawn until stage 4.
 and `Stage::next` in `result.rs` (the line's patch, now `ui.ground`).
 The sheet itself stays cream in every theme, as decided.
 
-The paper, stamp, signature, star and wax shaders (`shapes/paper.rs`,
-`shapes/seal.rs`), and the paper's bake (`stage/gpu/bake.rs`), are no
-longer drawn by the certificate. Only the rays behind the sheet still
-use the seal group. Removing them is left for review.
+The paper, stamp, signature, star and wax shaders are gone, with their
+shapes, the paper group and their shader checks; the rays behind the
+sheet have a group and a module of their own (`shapes/rays.rs`).
+
+**Frame cost** (`frame_cost`, the diploma's reveal at 3024 × 1964 on
+an RTX 5080, each frame the lesser of two runs, the stage step's median /
+p99 / worst):
+
+| | stage, ms | the sheet's kind alone, ms |
+|---|---|---|
+| main (paper, baked) | 0.203 / 0.239 / 0.343 | 0.270 (paper) |
+| felt, drawn every frame | 0.341 / 0.373 / 0.449 | 0.413 (felt) |
+| felt, baked (as built) | 0.206 / 0.325 / 0.337 | 0.282 (felt) |
+
+Drawn every frame the felt sheet costs about 0.14 ms more on the 5080:
+as much as the paper did, which cost the M4 Max 2.25 ms. So the bake
+stays, keyed on the felt sheet; baked, the certificate costs what it did.
+A Mac measurement is still to be taken.
 
 ## Verification
 

@@ -16,11 +16,9 @@ pub enum Group {
     Bubble,
     /// The meter, the ring of the time left, the phrases' marks.
     Glory,
-    /// The diploma's rays, stars and seal.
-    Seal,
-    /// The diploma's paper, stamps and signature.
-    Paper,
-    /// The diploma's paper read from its bake ([`Shape::Baked`]).
+    /// The rays behind the diploma.
+    Rays,
+    /// The diploma's sheet read from its bake ([`Shape::Baked`]).
     Baked,
     /// The stage's pieces of felt and clay ([`Shape::Felt`],
     /// [`Shape::Clay`]): their swatches read three times a pixel, kept out
@@ -51,8 +49,7 @@ impl Group {
             Group::Plain,
             Group::Bubble,
             Group::Glory,
-            Group::Seal,
-            Group::Paper,
+            Group::Rays,
             Group::Baked,
             Group::Made,
         ]
@@ -125,17 +122,16 @@ impl Group {
     }
 
     /// As the shader takes it (`GROUP`, and its `G_` constants): the
-    /// stage's own 0 to 6, an effect's shapes [`SHAPES`] on, its
+    /// stage's own 0 to 5, an effect's shapes [`SHAPES`] on, its
     /// treatment's [`LYRIC`] on.
     pub fn code(self) -> u32 {
         match self {
             Group::Plain => 0,
             Group::Bubble => 1,
             Group::Glory => 2,
-            Group::Seal => 3,
-            Group::Paper => 4,
-            Group::Baked => 5,
-            Group::Made => 6,
+            Group::Rays => 3,
+            Group::Baked => 4,
+            Group::Made => 5,
             Group::Shapes(fx) => SHAPES + fx.index() as u32,
             Group::Lyric(fx) => LYRIC + fx.index() as u32,
         }
@@ -180,7 +176,7 @@ fn kinds_wgsl() -> String {
 /// The groups as the shader takes them ([`Group`]): `G_` and its name, and
 /// where the effects' shapes' and treatments' begin.
 fn groups_wgsl() -> String {
-    let own = ["PLAIN", "BUBBLE", "GLORY", "SEAL", "PAPER", "BAKED", "MADE"]
+    let own = ["PLAIN", "BUBBLE", "GLORY", "RAYS", "BAKED", "MADE"]
         .iter()
         .enumerate()
         .map(|(g, name)| format!("const G_{name}: u32 = {g}u;\n"));
@@ -195,9 +191,8 @@ fn groups_wgsl() -> String {
 /// ([`crate::gui::stage::shapes::liquid::wgsl`]), a tube's nearest point
 /// ([`crate::gui::stage::shapes::snake::wgsl`]), the shine's clock
 /// ([`crate::gui::shine::stage_wgsl`]), the glory
-/// ([`crate::gui::stage::shapes::glory::wgsl`]), the diploma's shapes
-/// ([`crate::gui::stage::shapes::seal::wgsl`],
-/// [`crate::gui::stage::shapes::paper::wgsl`]), the effects (only the group's
+/// ([`crate::gui::stage::shapes::glory::wgsl`]), the diploma's rays
+/// ([`crate::gui::stage::shapes::rays::wgsl`]), the effects (only the group's
 /// own effect's code: [`fx::wgsl::wgsl`]), the music ([`fx::music::wgsl`])
 /// and how the theme dresses the effects ([`crate::theme::wgsl`]).
 pub fn shader(group: Group) -> String {
@@ -215,7 +210,7 @@ pub fn every_effect_shader() -> String {
 /// The stage's shader drawing `group`, with `effects`' code.
 fn compose(group: Group, effects: &[Fx]) -> String {
     format!(
-        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         group.code(),
         group.still(),
         groups_wgsl(),
@@ -227,8 +222,7 @@ fn compose(group: Group, effects: &[Fx]) -> String {
         crate::gui::stage::shapes::snake::wgsl(),
         crate::gui::shine::stage_wgsl(),
         crate::gui::stage::shapes::glory::wgsl(),
-        crate::gui::stage::shapes::seal::wgsl(),
-        crate::gui::stage::shapes::paper::wgsl(),
+        crate::gui::stage::shapes::rays::wgsl(),
         crate::gui::widgets::plate::gpu::surface(),
         crate::gui::stage::shapes::made::wgsl(),
         fx::wgsl::wgsl(effects),
@@ -321,7 +315,6 @@ mod tests {
             (Shape::Meter.code(), "meter"),
             (Shape::Badge.code(), "badge"),
             (Shape::TubeLiquid.code(), "tube liquid"),
-            (Shape::Signature.code(), "signature"),
         ];
         for (k, n) in named {
             assert_eq!(Shape::name_of(k), n);
@@ -339,7 +332,7 @@ mod tests {
         assert!(!light.contains(&Group::Shapes(Fx::Rainbow)));
         let used = Group::used();
         for g in [
-            Group::Seal,
+            Group::Rays,
             Group::Lyric(Fx::Rainbow),
             Group::Shapes(Fx::EdgeFire),
             Group::Shapes(Fx::Bulbs),

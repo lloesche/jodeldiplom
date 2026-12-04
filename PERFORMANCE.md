@@ -345,14 +345,14 @@ Diva, the diploma) to 0.28 / 0.34 / 1.85 ms. The effects library
 treatment, each with only that effect's code (and the helpers the
 effects share, `fx_heat` and the rest, once in it). The window makes the
 pipelines of the groups the tiers' rows use as it opens (`Group::used`:
-16 of the 17, the stage's own 7, the baked paper's and the felt and
+15 of the 16, the stage's own 6, the baked sheet's and the felt and
 clay's (`Group::Made`: the multiplier's disc and name, the score's and
 the count-in's patches, Next; the menus' material worked out three times a pixel
 for the normal, kept out of the plain shapes' pipeline) among them, the
 
 shapes of the rainbow, the lane's glow, its flames, the edges on fire,
 the bulbs and the word slam, the fog a theme holds, and the treatments
-of the rainbow and the lyrics on fire; and the one baking the paper,
+of the rainbow and the lyrics on fire; and the one baking the sheet,
 below), another effect's
 the first time it draws (only the lyrics frosted, which no row lists);
 the light (what blooms) only the groups light can be (the plain shapes,
@@ -679,6 +679,17 @@ three frames where part of the paper is still drawn as it is (0.58, 0.60,
 half floats rounded where the drawn rows are not); `frame_cost`'s pictures
 at 3024 × 1964 then 1600 × 1000 (a resize) are the same.
 
+**The diploma's sheet, felt since stage 2 of the felt plan.** The paper
+gave way to a sheet of the menus' cream felt (`Group::Made`, the felt's
+swatch read three times a pixel and its long shade), half the screen
+like the paper. The bake is the same, keyed now on the felt whose hand
+is `role::SHEET`. `frame_cost` on the RTX 5080 (3024 × 1964, the
+lesser of two runs, the stage step's median / p99 / worst): the paper
+baked 0.203 / 0.239 / 0.343 ms; the felt drawn every frame 0.341 /
+0.373 / 0.449; the felt baked 0.206 / 0.325 / 0.337. Kind by kind the
+felt alone took 0.413 ms drawn and 0.282 read from its bake (the paper
+read: 0.270). Drawn, the felt costs the 5080 about what the paper did,
+and the paper cost the M4 Max 2.25 ms, so it stays baked.
 **The diploma's spike.** On the RTX 5080 the worst frame is another in
 every run (frames 26, 53, 119, 190, 482, 509, 546, 761, 861, 921 and
 924 of 1016 in eleven runs), most in the still end of the reveal where

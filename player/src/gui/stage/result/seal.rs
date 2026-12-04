@@ -7,9 +7,9 @@
 //! going out, sparkles, coins for Gold), hanging on two felt ribbons, its
 //! name on a felt band across it, rays turning out from behind the sheet,
 //! catching the light now and then while the screen twinkles. Without a
-//! medal a clay button pops on where the medal would go (a sleepy one,
-//! "Zzz" on it and "Zzz…" slapped on at a slant, where nothing was
-//! scored). Until then the medal's place is marked, faintly, by a ring of
+//! medal a clay button pops on where the medal would go (a sleepy one of
+//! the muted clay, "Zzz…" slapped on at a slant beside it, where nothing
+//! was scored). Until then the medal's place is marked, faintly, by a ring of
 //! stitches.
 
 use iced::Color;
@@ -33,23 +33,29 @@ const FALL: f32 = DROP as f32;
 const SEAL_AT: (f32, f32) = (0.865, 0.8);
 const GRADE_Y: f32 = 0.765;
 const REMARK_Y: f32 = 0.815;
-/// What a sleepy button says.
-const SLEEPY: &str = "Zzz";
-/// The ring marking the medal's place while it waits, and its stitches
-/// (stitch, gap, half the thread's width; the sheet's units).
-const SLOT_STITCH: (f32, f32, f32) = (0.7, 0.5, 0.12);
+/// The stitches of the ring marking the medal's place while it waits
+/// (stitch and gap; the sheet's units).
+const SLOT_STITCH: (f32, f32) = (0.7, 0.5);
+
+/// What marks a verdict in the sheet's corner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mark {
+    /// A medal stamped down, in its metal.
+    Medal(Medal),
+    /// A clay button sewn on in the look's light.
+    Button,
+    /// A sleepy button of the menus' muted clay: nothing was scored.
+    Sleepy,
+}
 
 /// How a verdict looks on the diploma.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Look {
-    /// The medal stamped down (none: a clay button stands for it).
-    pub(super) medal: Option<Medal>,
+    /// What marks it.
+    pub(super) mark: Mark,
     /// The medal's clay or the button's colour, light and deep.
     light: Rgb,
     deep: Rgb,
-    /// The button standing for it sleepy (the menus' muted clay, its word
-    /// on it): nothing was scored.
-    sleepy: bool,
     /// How strong the rays behind the sheet are (0: none).
     rays: f32,
     /// How hard the sheet shakes as the seal is stamped down, in its units.
@@ -66,12 +72,20 @@ pub(super) struct Look {
 }
 
 impl Look {
+    /// The medal stamped down, if it is one.
+    pub(super) fn medal(&self) -> Option<Medal> {
+        match self.mark {
+            Mark::Medal(m) => Some(m),
+            Mark::Button | Mark::Sleepy => None,
+        }
+    }
+
     /// As it looks with its medal in `wax` (light and deep; none: its
     /// medal's metal), a theme's ([`crate::theme::Diploma::wax`]); a
     /// button as it is.
     pub(super) fn in_wax(self, wax: Option<(Rgb, Rgb)>) -> Look {
-        match (self.medal, wax) {
-            (Some(_), Some((light, deep))) => Look {
+        match (self.mark, wax) {
+            (Mark::Medal(_), Some((light, deep))) => Look {
                 light,
                 deep,
                 ..self
@@ -87,10 +101,9 @@ impl Look {
 /// song yodelled very quietly, where nothing was scored.
 pub(super) fn look(verdict: Verdict, tint: &Tint) -> Look {
     let medal = |m, light, deep, (rays, shake), ink| Look {
-        medal: Some(m),
+        mark: Mark::Medal(m),
         light,
         deep,
-        sleepy: false,
         rays,
         shake,
         ink: Some(ink),
@@ -99,10 +112,9 @@ pub(super) fn look(verdict: Verdict, tint: &Tint) -> Look {
         slant: None,
     };
     let star = |light: Rgb| Look {
-        medal: None,
+        mark: Mark::Button,
         light,
         deep: light.map(|k| k * 0.45),
-        sleepy: false,
         rays: 0.0,
         shake: 0.0,
         ink: None,
@@ -137,7 +149,7 @@ pub(super) fn look(verdict: Verdict, tint: &Tint) -> Look {
         Verdict::Silent => Look {
             yodelled: DIPLOMA.yodelled.1,
             slant: Some((DIPLOMA.asleep, [0.45, 0.4, 0.68])),
-            sleepy: true,
+            mark: Mark::Sleepy,
             ..star([0.72, 0.66, 0.86])
         },
     }
@@ -145,8 +157,8 @@ pub(super) fn look(verdict: Verdict, tint: &Tint) -> Look {
 
 /// The sheet's shake `hit` seconds after the verdict's beat (before it:
 /// less than none), `s` its unit: a seal stamped down, the bigger the
-/// medal the harder; a star none. In whole pixels: everything on the sheet
-/// moves with it, its paper read from its bake as it was drawn
+/// medal the harder; a button none. In whole pixels: everything on the
+/// sheet moves with it, its felt read from its bake as it was drawn
 /// (`stage_gpu::bake`).
 pub(super) fn shake(look: &Look, hit: Option<f32>, s: f32) -> (f32, f32) {
     let Some(a) = hit.filter(|a| (0.0..0.45).contains(a)) else {
@@ -191,16 +203,20 @@ impl Stage {
         let radius = (8.5 * room.s).min(room.across(0.11));
         let c = room.at(SEAL_AT.0, SEAL_AT.1);
         // A seal shows from its fall.
-        let shown_from = if look.medal.is_some() { -FALL } else { 0.0 };
+        let shown_from = match look.mark {
+            Mark::Medal(_) => -FALL,
+            Mark::Button | Mark::Sleepy => 0.0,
+        };
         let waiting = hit.map_or(1.0, |h| 1.0 - sat((h - shown_from) / 0.12));
         self.slot(d, room, (c, radius), t, waiting);
         let Some(hit) = hit.filter(|&h| h >= shown_from) else {
             return;
         };
         self.grade(d, room, shown, hit);
-        match look.medal {
-            Some(m) => self.seal(d, room, shown, tint, (c, radius), (m, hit)),
-            None => self.button(d, room, (c, radius), (t, hit)),
+        match look.mark {
+            Mark::Medal(m) => self.seal(d, room, shown, tint, (c, radius), (m, hit)),
+            Mark::Button => button(d, room, (c, radius), (t, hit)),
+            Mark::Sleepy => sleepy(d, room, (c, radius), (t, hit)),
         }
         if let Some(slant) = look.slant.filter(|_| hit >= 0.0) {
             self.slanted(d, room, words, slant, (t, hit));
@@ -223,13 +239,9 @@ impl Stage {
         }
         let ink = rgba(room.inks.ink, shows);
         let ring = sewn::circle_path(c, radius * 0.8);
-        let stitch = Stitch::of(room.s, SLOT_STITCH);
-        sewn::running(
-            &mut d.instances,
-            &ring,
-            stitch,
-            rgba(room.inks.thread.0, shows),
-        );
+        let stitch = Stitch::of(room.s, room.unit, SLOT_STITCH);
+        let thread = (rgba(room.inks.thread.0, shows), f32::INFINITY);
+        sewn::running_round(&mut d.instances, &ring, stitch, thread);
         let px = (2.6 * room.s).round().max(9.0);
         let ls = (PRINT, DIPLOMA.seal);
         self.written(&mut d.instances, ls, (px, 1.0), (c, 0.5), ink, Pen::FLAT);
@@ -260,7 +272,7 @@ impl Stage {
             let nib = (c.0 - w / 2.0 + w * share, c.1 + 0.3 * px);
             d.instances.push(disc(nib, 0.32 * s, pen, [0.0; 4], 0.0));
         }
-        if look.medal == Some(Medal::Gold) {
+        if look.mark == Mark::Medal(Medal::Gold) {
             let lit = rgba(GOLD, 0.25 * fade(Some(f64::from(hit)), 0.4));
             d.lights.push(disc(c, 0.0, [0.0; 4], lit, px * 1.6));
         }
@@ -356,60 +368,70 @@ impl Stage {
     }
 }
 
-impl Stage {
-    /// Without a medal, a clay button at `c` (smaller than a medal; in
-    /// the look's light and sewn on, or the menus' muted clay with its
-    /// sleepy word on it) popping on `hit` seconds after its beat,
-    /// catching the light, sparkles as it lands and twinkling round it.
-    fn button(
-        &mut self,
-        d: &mut StageFrame,
-        room: &Room,
-        (c, radius): ((f32, f32), f32),
-        (t, hit): (f64, f32),
-    ) {
-        let look = room.look;
-        let (scale, shows) = land(Some(f64::from(hit)));
-        let size = radius * 0.8;
-        let glint = match (hit < 1.0, room.calm > 0.5) {
-            (true, _) => -1.6 + hit * 3.4,
-            (false, true) => -1.6 + ((hit + 1.0) % 3.4) * 2.4,
-            (false, false) => 9.0,
-        };
-        let r = size * scale;
-        if r >= 0.5 {
-            let ui = &room.theme.ui;
-            let shine = 0.25 * sewn::glinting(glint);
-            if look.sleepy {
-                let clay = sewn::disc(room, c, r, [ui.clay.r, ui.clay.g, ui.clay.b], role::MEDAL)
-                    .emit(shine);
-                sewn::put(&mut d.instances, room, &clay.piece().faded(shows));
-                let px = (0.6 * size).round().max(9.0);
-                let ink = rgba([ui.clay_ink.r, ui.clay_ink.g, ui.clay_ink.b], 0.9 * shows);
-                let word = (Face::SHOUT, SLEEPY);
-                self.written(
-                    &mut d.instances,
-                    word,
-                    (px, scale),
-                    (c, 0.5),
-                    ink,
-                    Pen::FLAT,
-                );
-            } else {
-                let clay = sewn::disc(room, c, r, look.light, role::MEDAL)
-                    .glow(look::alpha(rgb_color(look.light, 1.0), 0.3))
-                    .emit(shine);
-                let thread = (room.inks.thread.0, -0.12);
-                sewn::button(&mut d.instances, room, (clay, c, r), thread, shows);
-            }
-        }
-        let at = t - f64::from(hit);
-        d.sprays
-            .push(burst(c, at, size, (301, look.light), Kind::Scored));
-        twinkle(d, room, (c, size), (t, hit));
-    }
+/// A clay button where the medal would go, `radius` its size (a button
+/// smaller), popping on `hit` seconds after the verdict's beat: how large
+/// it is now, how much shows and how much light it catches.
+fn popping(room: &Room, radius: f32, hit: f32) -> (f32, f32, f32) {
+    let (scale, shows) = land(Some(f64::from(hit)));
+    let glint = match (hit < 1.0, room.calm > 0.5) {
+        (true, _) => -1.6 + hit * 3.4,
+        (false, true) => -1.6 + ((hit + 1.0) % 3.4) * 2.4,
+        (false, false) => 9.0,
+    };
+    (radius * BUTTON * scale, shows, 0.25 * sewn::glinting(glint))
 }
 
+/// A button's size, a share of the medal's.
+const BUTTON: f32 = 0.8;
+
+/// As a button lands at `c` (`radius` the medal's size) `hit` seconds
+/// after its beat: sparkles in `light`, and twinkling round it.
+fn landed(
+    d: &mut StageFrame,
+    room: &Room,
+    (c, radius): ((f32, f32), f32),
+    light: Rgb,
+    (t, hit): (f64, f32),
+) {
+    let size = radius * BUTTON;
+    d.sprays.push(burst(
+        c,
+        t - f64::from(hit),
+        size,
+        (301, light),
+        Kind::Scored,
+    ));
+    twinkle(d, room, (c, size), (t, hit));
+}
+
+/// Without a medal, a clay button sewn on at `c` (`radius` the medal's
+/// size) in the look's light, popping on `hit` seconds after its beat,
+/// catching the light.
+fn button(d: &mut StageFrame, room: &Room, (c, radius): ((f32, f32), f32), (t, hit): (f64, f32)) {
+    let light = room.look.light;
+    let (r, shows, shine) = popping(room, radius, hit);
+    if r >= 0.5 {
+        let clay = sewn::disc(room, c, r, light, role::MEDAL)
+            .glow(look::alpha(rgb_color(light, 1.0), 0.3))
+            .emit(shine);
+        let thread = (room.inks.thread.0, -0.12);
+        sewn::button(&mut d.instances, room, clay, thread, shows);
+    }
+    landed(d, room, (c, radius), light, (t, hit));
+}
+
+/// Nothing scored: a sleepy button of the menus' muted clay at `c`
+/// (`radius` the medal's size), popping on `hit` seconds after its beat
+/// (its "Zzz…" slanted beside it: the look's).
+fn sleepy(d: &mut StageFrame, room: &Room, (c, radius): ((f32, f32), f32), (t, hit): (f64, f32)) {
+    let clay = room.theme.ui.clay;
+    let (r, shows, shine) = popping(room, radius, hit);
+    if r >= 0.5 {
+        let muted = sewn::disc(room, c, r, [clay.r, clay.g, clay.b], role::MEDAL).emit(shine);
+        sewn::put(&mut d.instances, room, &muted.piece().faded(shows));
+    }
+    landed(d, room, (c, radius), room.look.light, (t, hit));
+}
 /// A few sparkles twinkling round `c` (`r` out), light, from `hit`
 /// seconds after the verdict, while the screen twinkles.
 fn twinkle(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), (t, hit): (f64, f32)) {
@@ -524,19 +546,21 @@ mod tests {
         let of = |v| look(v, &Tint::STAGE);
         let gold = of(Verdict::Medal(Medal::Gold));
         assert_eq!(Verdict::Medal(Medal::Gold).grade(), "summa cum laude");
-        assert!(gold.medal.is_some() && gold.rays > 0.0 && gold.slant.is_none());
+        assert!(gold.mark == Mark::Medal(Medal::Gold) && gold.rays > 0.0 && gold.slant.is_none());
         assert_eq!(Verdict::Medal(Medal::Bronze).grade(), "cum laude");
         for v in [Verdict::Cheer, Verdict::Whole, Verdict::Silent] {
             let l = of(v);
             assert!(
-                l.medal.is_none() && l.rays == 0.0 && l.shake == 0.0,
+                !matches!(l.mark, Mark::Medal(_)) && l.rays == 0.0 && l.shake == 0.0,
                 "{v:?}"
             );
         }
         let silent = of(Verdict::Silent);
         assert_eq!(Verdict::Silent.grade(), "Silent night?");
         assert_eq!(silent.yodelled, DIPLOMA.yodelled.1);
-        assert!(silent.yodelled.contains("quietly") && silent.slant.is_some() && silent.sleepy);
+        assert!(silent.yodelled.contains("quietly") && silent.slant.is_some());
+        assert_eq!(silent.mark, Mark::Sleepy);
+        assert_eq!(of(Verdict::Cheer).mark, Mark::Button);
         assert_eq!(of(Verdict::Cheer).yodelled, DIPLOMA.yodelled.0);
     }
 }

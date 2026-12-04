@@ -12,7 +12,7 @@
 // The effects' looks (`fx::Spec::params`), and the music this frame.
 @group(0) @binding(4) var<uniform> looks: array<vec4<f32>, FX_COUNT>;
 @group(0) @binding(5) var<uniform> music: Music;
-// The diploma's paper, baked (`stage_gpu::bake`).
+// The diploma's felt sheet, baked (`stage_gpu::bake`).
 @group(0) @binding(6) var baked: texture_2d<f32>;
 // How the theme dresses the effects (`theme::Theme::uniform`).
 @group(0) @binding(7) var<uniform> theme: Theme;
@@ -85,14 +85,14 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     }
     let corner = vec2<f32>(f32(v & 1u), f32((v >> 1u) & 1u));
     let p = mix(quad.xy, quad.zw, corner);
-    // Text turned round its quad's middle (a stamp's words): drawn there,
+    // Text turned round its quad's middle (a slanted word): drawn there,
     // read where it was.
     var at = p;
     if k == K_TEXT && i.params.z != 0.0 {
         at = turn_about(p, (quad.xy + quad.zw) * 0.5, i.params.z);
     }
     // Shaken with the screen, but for the screen passes (the screen's own),
-    // from the frame's corner (none but on the paper's bake).
+    // from the frame's corner (none but on the sheet's bake).
     let f = at + shaken() - screen.origin;
     o.pos = vec4<f32>(f.x / screen.size.x * 2.0 - 1.0, 1.0 - f.y / screen.size.y * 2.0, 0.0, 1.0);
     o.p = p;
@@ -115,6 +115,14 @@ fn over_plus(c: vec3<f32>, a: f32, l: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(out_rgb(c) * a + out_rgb(l), a);
 }
 
+
+// `p` turned by `a` (radians, clockwise on the screen) round `c`.
+fn turn_about(p: vec2<f32>, c: vec2<f32>, a: f32) -> vec2<f32> {
+    let s = sin(a);
+    let co = cos(a);
+    let d = p - c;
+    return c + vec2<f32>(co * d.x - s * d.y, s * d.x + co * d.y);
+}
 
 fn segment(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     let pa = p - a;
@@ -259,10 +267,10 @@ fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     return over_plus(c.rgb, c.a, vec3<f32>(0.0));
 }
 
-// The diploma's paper as it was baked (`stage_gpu::bake`), `shape.xy`
+// The diploma's sheet as it was baked (`stage_gpu::bake`), `shape.xy`
 // where the bake's corner is now (a whole pixel): each pixel as it was
 // drawn, the screen's shake taken back (the bake was not shaken).
-fn baked_paper(o: Out) -> vec4<f32> {
+fn baked_sheet(o: Out) -> vec4<f32> {
     let i = vec2<i32>(floor(o.pos.xy - shaken() - o.shape.xy));
     let hi = vec2<i32>(textureDimensions(baked)) - vec2<i32>(1);
     return textureLoad(baked, clamp(i, vec2<i32>(0), hi), 0);
@@ -295,14 +303,11 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
         return made_pill(o, p, k == K_FELT);
     }
 
-    if GROUP == G_SEAL {
-        return seal_shape(o, p, k);
-    }
-    if GROUP == G_PAPER {
-        return paper_shape(o, p, k);
+    if GROUP == G_RAYS {
+        return rays_shape(o, p);
     }
     if GROUP == G_BAKED {
-        return baked_paper(o);
+        return baked_sheet(o);
     }
     if k == K_PILL || k == K_FILL {
         return pill(o, p, k, false);

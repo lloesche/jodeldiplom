@@ -16,7 +16,7 @@ use super::Room;
 use crate::gui::look::radius;
 use crate::gui::stage::gpu::Instance;
 use crate::gui::stage::shapes::made;
-use crate::gui::widgets::plate::{Clay, Piece};
+use crate::gui::widgets::plate::{Clay, Piece, THREAD_HALF, THREAD_SOFT};
 
 /// How dark a stitch's shade is, a share of its thread's alpha, and how
 /// far it drops, a share of the thread's half width.
@@ -32,15 +32,33 @@ pub(super) struct Stitch {
 }
 
 impl Stitch {
-    /// A stitch `on` long, `off` apart and `half` thick, in the sheet's
-    /// unit `s` (the thread never under a pixel and a half wide).
-    pub(super) fn of(s: f32, (on, off, half): (f32, f32, f32)) -> Stitch {
+    /// A stitch `on` long and `off` apart in the sheet's unit `s`, its
+    /// thread the felt's own at `unit` pixels a point: as wide as the
+    /// stitches the felt's shader sews round a piece ([`THREAD_HALF`]),
+    /// its edge as soft ([`THREAD_SOFT`]: a line's own half pixel).
+    pub(super) fn of(s: f32, unit: f32, (on, off): (f32, f32)) -> Stitch {
         Stitch {
             on: on * s,
             off: off * s,
-            half: (half * s).max(0.7),
+            half: THREAD_HALF * unit + THREAD_SOFT - EDGE,
         }
     }
+}
+
+/// How far a line's edge reaches past its half width on the stage
+/// (its coverage fades over a pixel round it: `stage.wgsl`'s segment).
+const EDGE: f32 = 0.5;
+
+/// A path's points and how far along it each is; its whole length.
+fn walked(path: &[(f32, f32)]) -> (Vec<f32>, f32) {
+    let mut along = Vec::with_capacity(path.len());
+    let mut walked = 0.0f32;
+    along.push(0.0);
+    for w in path.windows(2) {
+        walked += (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+        along.push(walked);
+    }
+    (along, walked)
 }
 
 /// A running stitch along `path` (pixels) sewn as `stitch` says, in
@@ -53,16 +71,54 @@ pub(super) fn running(
     stitch: Stitch,
     thread: [f32; 4],
 ) {
+    let (along, length) = walked(path);
+    let period = (stitch.on + stitch.off).max(1.0);
+    let stitches = (0..)
+        .map(|k| k as f32 * period)
+        .take_while(|&from| from < length)
+        .map(|from| (from, (from + stitch.on).min(length)));
+    lay(
+        out,
+        (path, &along),
+        stitches,
+        (stitch, thread),
+        f32::INFINITY,
+    );
+}
+
+/// A running stitch round the closed `path` (pixels: its last point its
+/// first) sewn as `stitch` says, in `thread`, only the stitches wholly
+/// above `below` (pixels down): its stitches fitted round it, a whole
+/// number of them (each a little longer or shorter than asked), so none
+/// is cut short or meets another where the path closes; each where it is
+/// however much of it shows.
+pub(super) fn running_round(
+    out: &mut Vec<Instance>,
+    path: &[(f32, f32)],
+    stitch: Stitch,
+    (thread, below): ([f32; 4], f32),
+) {
+    let (along, length) = walked(path);
+    let asked = (stitch.on + stitch.off).max(1.0);
+    let n = (length / asked).round().max(1.0) as usize;
+    let period = length / n as f32;
+    let on = stitch.on * period / asked;
+    let stitches = (0..n).map(|k| (k as f32 * period, k as f32 * period + on));
+    lay(out, (path, &along), stitches, (stitch, thread), below);
+}
+
+/// `stitches` (from and to, along the path) laid along `path` (its points
+/// `along` it), each with its shade under it, in `thread`, but those
+/// reaching down past `below`.
+fn lay(
+    out: &mut Vec<Instance>,
+    (path, along): (&[(f32, f32)], &[f32]),
+    stitches: impl Iterator<Item = (f32, f32)>,
+    (stitch, thread): (Stitch, [f32; 4]),
+    below: f32,
+) {
     if thread[3] <= 0.004 || path.len() < 2 {
         return;
-    }
-    // How far along the path each of its points is.
-    let mut along = Vec::with_capacity(path.len());
-    let mut walked = 0.0f32;
-    along.push(0.0);
-    for w in path.windows(2) {
-        walked += (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
-        along.push(walked);
     }
     let mut piece = 0;
     let mut at = |d: f32| -> (f32, f32) {
@@ -76,20 +132,18 @@ pub(super) fn running(
     };
     let shade = [0.0, 0.0, 0.0, thread[3] * STITCH_SHADE.0];
     let drop = stitch.half * STITCH_SHADE.1;
-    let period = (stitch.on + stitch.off).max(1.0);
-    let mut from = 0.0;
-    while from < walked {
+    for (from, to) in stitches {
         // The thread's round ends reach half its width past its line.
-        let to = (from + stitch.on).min(walked);
         let inset = stitch.half.min((to - from) / 2.0);
         let (a, b) = (at(from + inset), at(to - inset));
+        if a.1.max(b.1) + stitch.half > below {
+            continue;
+        }
         let (sa, sb) = ((a.0, a.1 + drop), (b.0, b.1 + drop));
         out.push(segment(sa, sb, stitch.half, shade, [0.0; 4], 0.0));
         out.push(segment(a, b, stitch.half, thread, [0.0; 4], 0.0));
-        from += period;
     }
 }
-
 /// The outline of a box (left, top, right, bottom, pixels) its corners
 /// `r` round, clockwise from the middle of its top: what a border is sewn
 /// along.
@@ -151,16 +205,21 @@ pub(super) fn put(out: &mut Vec<Instance>, room: &Room, piece: &Piece) {
     }
 }
 
-/// A clay button sewn on: `clay` round `c`, `r` out, `shows` of it, with
+/// A clay button sewn on: the disc `clay` ([`disc`]), `shows` of it, with
 /// a small cross of `thread` over its middle, turned `turn` (radians).
 pub(super) fn button(
     out: &mut Vec<Instance>,
     room: &Room,
-    (clay, c, r): (Clay, (f32, f32), f32),
+    clay: Clay,
     (thread, turn): (Rgb, f32),
     shows: f32,
 ) {
-    put(out, room, &clay.piece().faded(shows));
+    let piece = clay.piece();
+    put(out, room, &piece.faded(shows));
+    // Its middle and radius, in pixels, as it is drawn.
+    let body = piece.numbers().body;
+    let c = (body.center_x() * room.unit, body.center_y() * room.unit);
+    let r = body.width.min(body.height) / 2.0 * room.unit;
     let arm = r * 0.26;
     let half = (r * 0.07).max(0.6);
     let ink = rgba(thread, 0.85 * shows);
@@ -229,5 +288,59 @@ mod tests {
                 assert!(d.abs() < 0.6, "({x}, {y}) {d}");
             }
         }
+    }
+
+    /// A closed path round a box: a whole number of stitches round it,
+    /// each the same length and as far from the next (none doubled where
+    /// the path closes), every stitch's ends on the outline; only those
+    /// above a front shown, each where it is round the whole box.
+    #[test]
+    fn a_stitch_round_a_closed_path_has_no_seam_and_stays_put() {
+        let path = round_box_path([10.0, 20.0, 210.0, 120.0], 12.0);
+        let stitch = Stitch {
+            on: 5.0,
+            off: 3.0,
+            half: 0.8,
+        };
+        let sewn = |below: f32| {
+            let mut out = Vec::new();
+            running_round(&mut out, &path, stitch, ([1.0; 4], below));
+            let threads: Vec<[f32; 4]> = out.iter().skip(1).step_by(2).map(|i| i.shape).collect();
+            threads
+        };
+        let all = sewn(f32::INFINITY);
+        let length = 2.0 * (200.0 + 100.0) - (8.0 - TAU) * 12.0;
+        assert_eq!(all.len(), (length / 8.0).round() as usize);
+        let lengths: Vec<f32> = all
+            .iter()
+            .map(|s| (s[2] - s[0]).hypot(s[3] - s[1]))
+            .collect();
+        // The first and the last: as long as the rest, a gap between them.
+        let (first, last) = (all[0], all[all.len() - 1]);
+        assert!(
+            (lengths[0] - lengths[all.len() - 1]).abs() < 0.2,
+            "{lengths:?}"
+        );
+        assert!((last[2] - first[0]).hypot(last[3] - first[1]) > 2.0);
+        for s in &all {
+            for (x, y) in [(s[0], s[1]), (s[2], s[3])] {
+                let d = round_box(v2(x - 110.0, y - 70.0), v2(100.0, 50.0), 12.0);
+                assert!(d.abs() < 0.6, "({x}, {y}) {d}");
+            }
+        }
+        // Half of it shown: those stitches only, where they were.
+        let half = sewn(70.0);
+        assert!(!half.is_empty() && half.len() < all.len());
+        for s in &half {
+            assert!(s[1].max(s[3]) <= 70.0 && all.contains(s), "{s:?}");
+        }
+    }
+
+    /// The thread is the felt's own: as wide as its shader's stitches.
+    #[test]
+    fn the_thread_is_the_felt_s() {
+        assert_eq!(THREAD_SOFT, EDGE);
+        let s = Stitch::of(6.0, 2.0, (1.0, 0.5));
+        assert_eq!((s.on, s.off, s.half), (6.0, 3.0, THREAD_HALF * 2.0));
     }
 }

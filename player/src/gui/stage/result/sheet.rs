@@ -48,14 +48,18 @@ pub(super) const BORDER_IN: f32 = 3.6;
 const BORDER_ROUND: f32 = 2.8;
 /// The roll's radius at its start (its units).
 const ROLL: f32 = 3.2;
-/// The running stitches (stitch, gap, half the thread's width; its
-/// units): the inner border's, the rules', the signature's.
-const BORDER_STITCH: (f32, f32, f32) = (1.0, 0.7, 0.14);
-const RULE_STITCH: (f32, f32, f32) = (1.2, 0.85, 0.17);
-const SIGNATURE_STITCH: (f32, f32, f32) = (0.85, 0.5, 0.2);
+/// The running stitches (stitch and gap, its units; the thread is the
+/// felt's own, [`Stitch::of`]): the inner border's, the rules', the
+/// signature's.
+const BORDER_STITCH: (f32, f32) = (1.0, 0.7);
+const RULE_STITCH: (f32, f32) = (1.2, 0.85);
+const SIGNATURE_STITCH: (f32, f32) = (0.85, 0.5);
+/// The sheet's felt: cream, in every theme (the menus' light felt as it
+/// is made, #F1E2C2), warmed a little by the tint as the paper was.
+pub(super) const CREAM: Rgb = [0.945, 0.886, 0.761];
 
-/// The diploma's colours: its felt (the theme's light felt, warmed a
-/// little by the tint), its printed ink, its heading's clay, the pen's
+/// The diploma's colours: its felt ([`CREAM`], warmed a little by the
+/// tint), its printed ink, its heading's clay, the pen's
 /// (what is written in), the gold ink (the points), and its two threads
 /// (its edge's stitches and its rules; its inner border).
 #[derive(Clone, Copy, Debug)]
@@ -74,15 +78,15 @@ fn rgb(c: Color) -> Rgb {
 }
 
 impl Inks {
-    /// The inks in `tint`, on `theme`'s light felt, its threads the
-    /// theme's diploma's where it gives its own
+    /// The inks in `tint` on the cream felt, its threads `theme`'s
+    /// diploma's where it gives its own
     /// ([`crate::theme::Diploma::border`]), else its menus' panel felt's
     /// and accent's.
     pub(super) fn of(tint: &Tint, theme: &Theme) -> Inks {
         let deep = |c: Rgb, k: f32| c.map(|v| v * k);
         let ui = &theme.ui;
         Inks {
-            felt: mix3(rgb(ui.selection), tint.glow, 0.05),
+            felt: mix3(CREAM, tint.glow, 0.05),
             ink: tint.ink,
             heading: HEADING,
             pen: mix3(deep(tint.ribbon.1, 0.45), [0.08, 0.12, 0.42], 0.55),
@@ -103,7 +107,7 @@ pub(super) fn heading_px(stage: &mut Stage, room: &Room) -> f32 {
 /// A rule to write on from `from` to `to` (pixels): a running stitch in
 /// `thread`.
 fn rule(d: &mut StageFrame, room: &Room, (from, to): ((f32, f32), (f32, f32)), thread: [f32; 4]) {
-    let stitch = Stitch::of(room.s, RULE_STITCH);
+    let stitch = Stitch::of(room.s, room.unit, RULE_STITCH);
     sewn::running(&mut d.instances, &[from, to], stitch, thread);
 }
 
@@ -271,7 +275,7 @@ impl Stage {
         sewn::running(
             &mut d.instances,
             &path,
-            Stitch::of(s, SIGNATURE_STITCH),
+            Stitch::of(s, room.unit, SIGNATURE_STITCH),
             pen,
         );
         if drawn < 1.0 {
@@ -299,7 +303,8 @@ impl Stage {
 
 /// The sheet of cream felt `open` of the way unrolled (from its top): the
 /// felt as far as it has come, floating over the picture, stitched round
-/// its edge in the first thread and its inner border sewn in the second;
+/// its edge in the first thread and its inner border sewn in the second
+/// (as far as the front has come);
 /// while it unrolls, the roll it comes off lying across its front.
 fn felt(d: &mut StageFrame, room: &Room, open: f32) {
     let (_, _, sw, sh) = room.sheet;
@@ -320,13 +325,14 @@ fn felt(d: &mut StageFrame, room: &Room, open: f32) {
         .seed(role::SHEET)
         .shade_in(Color::BLACK);
         sewn::put(&mut d.instances, room, &sheet.piece());
+        // The inner border round the whole sheet, each stitch where it is
+        // for good: those the front has passed show.
         let m = BORDER_IN * s;
-        if down > 2.0 * m + 4.0 * s {
-            let inner = [left + m, top + m, left + sw - m, top + down - m];
-            let path = sewn::round_box_path(inner, BORDER_ROUND * s);
-            let stitch = Stitch::of(s, BORDER_STITCH);
-            sewn::running(&mut d.instances, &path, stitch, rgba(inks.thread.1, 0.9));
-        }
+        let inner = [left + m, top + m, left + sw - m, top + sh - m];
+        let path = sewn::round_box_path(inner, BORDER_ROUND * s);
+        let stitch = Stitch::of(s, unit, BORDER_STITCH);
+        let thread = (rgba(inks.thread.1, 0.9), top + down - m);
+        sewn::running_round(&mut d.instances, &path, stitch, thread);
     }
     let r = ROLL * s * (1.0 - open).max(0.0).sqrt();
     if r >= 1.0 {

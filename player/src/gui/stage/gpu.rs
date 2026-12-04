@@ -2,12 +2,12 @@
 //! trail and sparks, the lyrics, the count-in, the score and the song's
 //! progress, drawn over the backdrop each frame as instances of a few
 //! shapes, each a signed distance in the fragment shader (a pill, a
-//! capsule, a star, a disc, an arrow, a tube and its liquid) or a run of text from a glyph
+//! capsule, a disc, an arrow, a tube and its liquid) or a run of text from a glyph
 //! atlas, and the effects' shapes ([`crate::gui::fx`]). Premultiplied: a
 //! shape's light that is to add up (a glow, a spark) comes with no
 //! coverage, so it adds; the rest goes over. Each group of kinds is drawn
-//! by a pipeline of its own ([`Group`]); the diploma's paper, once it holds
-//! still, is drawn once and read back after (`bake`). The bubbles' liquid,
+//! by a pipeline of its own ([`Group`]); the diploma's felt sheet, once it
+//! holds still, is drawn once and read back after (`bake`). The bubbles' liquid,
 //! strain and overfilling are drawn here for the stage's bubbles (tubes,
 //! [`super::shapes::snake`]) and the lyrics' set in the middle
 //! alike ([`Instance::liquid`],
@@ -35,11 +35,11 @@ pub const ATLAS: u32 = 2048;
 /// (`screen`, [`SCREEN_WGSL`]): the frame's size, whether it takes linear
 /// light (1) or the colours as encoded (0), the atlas's side (the stage's
 /// text), the singing's time, where the frame's corner is in the window's
-/// pixels (none but on the diploma's paper's bake, `bake`) and how far
+/// pixels (none but on the diploma's sheet's bake, `bake`) and how far
 /// the screen is shaken (pixels across and down). Everything the two
 /// passes draw shakes with it but the screen passes that keep still
-/// ([`crate::gui::fx::Spec::still`]) and the paper's bake (its own numbers, no
-/// shake: the paper read from it shakes as it is drawn); the backdrop and
+/// ([`crate::gui::fx::Spec::still`]) and the sheet's bake (its own numbers, no
+/// shake: the sheet read from it shakes as it is drawn); the backdrop and
 /// the pixmap under the stage, drawn apart, never do.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -66,7 +66,7 @@ pub struct Screen {
 pub const SCREEN_WGSL: &str = r"
 // The window's numbers (`stage_gpu::Screen`): the frame's size, linear
 // light (1) or not, the atlas's side, the singing's time, where the
-// frame's corner is (pixels; none but on the paper's bake) and how far the
+// frame's corner is (pixels; none but on the sheet's bake) and how far the
 // screen is shaken (pixels; `STILL` pipelines keep still).
 struct Screen {
     size: vec2<f32>,
@@ -185,37 +185,16 @@ kinds! {
     TubeLiquid: "tube liquid", Bubble;
     /// A burst of rays round (`shape[0]`, `shape[1]`), `shape[2]` their
     /// reach, `shape[3]` of them, turned `params[1]`, in `color`: light
-    /// ([`super::shapes::seal::rays_at`]).
-    Rays: "rays", Seal;
-    /// A star sticker at (`shape[0]`, `shape[1]`), `shape[2]` its size,
-    /// turned `shape[3]`, in `color`, glowing `params[1]` in `color2`, its
-    /// glint at `params[2]`, its shadow `params[3]` dark
-    /// ([`super::shapes::seal::sticker_at`]).
-    Star: "star", Seal;
-    /// A wax seal at (`shape[0]`, `shape[1]`), `shape[2]` its radius: from
-    /// `color2` (deep) to `color` (light), glowing `params[1]`, its sheen
-    /// at `params[2]`, its shadow `params[3]` dark
-    /// ([`super::shapes::seal::seal_at`]).
-    Seal: "seal", Seal;
-    /// The diploma's sheet: `shape` its middle and half size, `params[2]`
-    /// its unit, unrolled down to `params[1]` from its middle; in `color`,
-    /// its border in `color2` and `uv`
-    /// ([`super::shapes::paper::paper_at`]).
-    Paper: "paper", Paper;
-    /// A rubber stamp's frame: `shape` its middle and half size, turned
-    /// `params[1]`, `params[2]` its unit; in `color`, its specks in
-    /// `color2` ([`super::shapes::paper::stamp_at`]).
-    Stamp: "stamp", Paper;
-    /// A signature at (`shape[0]`, `shape[1]`), `shape[2]` its size,
-    /// written to `params[1]` along it, `params[2]` its pen's half width;
-    /// in `color` ([`super::shapes::paper::signature_at`]).
-    Signature: "signature", Paper;
-    /// The diploma's paper read from its bake: the bake's pixels over the
+    /// ([`super::shapes::rays::rays_at`]).
+    Rays: "rays", Rays;
+    /// The diploma's sheet read from its bake: the bake's pixels over the
     /// quad, `shape[0..2]` where its corner is (whole pixels). Only the
-    /// stage's pass puts it in, for a [`Shape::Paper`] held still (`bake`).
+    /// stage's pass puts it in, for the diploma's felt sheet held still
+    /// (`bake`).
     Baked: "baked", Baked;
     /// A pill of felt ([`super::shapes::made`]): what holds words on the
-    /// stage (the multiplier's name, the score, the count-in).
+    /// stage (the multiplier's name, the score, the count-in, the
+    /// diploma's sheet).
     Felt: "felt", Made;
     /// A pill of matte clay ([`super::shapes::made`]): what is pressed or
     /// pops (the multiplier's disc, Next).

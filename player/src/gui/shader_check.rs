@@ -6,10 +6,9 @@
 //! [`crate::gui::stage::shapes::liquid`]), a tube's nearest point (how far,
 //! where along, which side, [`crate::gui::stage::shapes::snake`]), every
 //! effect's maths ([`super::fx::Spec::reference`]), the glory (the meter, the
-//! ring, the marks, [`crate::gui::stage::shapes::glory`]), the diploma's shapes
-//! (a star sticker, a wax seal, the rays, [`crate::gui::stage::shapes::seal`];
-//! its paper, a rubber stamp, a signature,
-//! [`crate::gui::stage::shapes::paper`]), the story scenes' maths
+//! ring, the marks, [`crate::gui::stage::shapes::glory`]), the rays behind
+//! the diploma ([`crate::gui::stage::shapes::rays`]) and text turned, the
+//! story scenes' maths
 //! ([`super::backdrop::scenes::look`]), every theme's shader over the
 //! backdrop ([`super::backdrop::theme_shader`]) and the backdrop's smooth
 //! read of a texture (a cubic B-spline of its texels,
@@ -26,7 +25,7 @@ use super::fx::Fx;
 use super::particles::{self, sprite, Kind, Spray, MOTIONS, QUADS};
 use super::shine::Glow;
 use super::sparks::TAU;
-use super::stage::shapes::{glory, liquid, paper, seal};
+use super::stage::shapes::{glory, liquid, rays};
 use crate::gui::stage::gpu::{Blend, Group, StagePass};
 use jodel_testkit::gpu::{gpu, near, run, run_reading};
 
@@ -536,11 +535,11 @@ fn the_stage_shader_s_glory_is_its_reference() {
     assert!(lit > 50 && shown > 10, "{lit} {shown}");
 }
 
-/// The diploma's stuck and pressed shapes at points in and round them:
-/// the shader's [`seal::sticker_at`], [`seal::seal_at`], [`seal::star`]
-/// and [`seal::rays_at`] as the processor's.
+/// The rays behind the diploma at points round them: the shader's
+/// [`rays::rays_at`] as the processor's; and text turned round its quad's
+/// middle (a slanted word): the shader's `turn_about` as the processor's.
 #[test]
-fn the_stage_shader_s_seal_and_stars_are_their_reference() {
+fn the_stage_shader_s_rays_and_turn_are_their_reference() {
     let Some(gpu) = gpu() else {
         return;
     };
@@ -548,137 +547,53 @@ fn the_stage_shader_s_seal_and_stars_are_their_reference() {
         .map(|k| {
             let f = k as f32;
             let fr = |m: f32| (f * m).fract();
-            // Off the middle, where an angle would be undefined and the
-            // sticker's facets all meet (a GPU may pick any; Apple's did).
             [
                 fr(0.613) * 2.6 - 1.3 + 0.001,
                 fr(0.377) * 2.4 - 1.2 + 0.013,
-                fr(0.291) * 3.4 - 1.7,
+                fr(0.291),
                 fr(0.733) * 12.0,
             ]
         })
         .collect();
     let body = "
     let s = ins[i];
-    outs[i * 3u] = vec4<f32>(sticker_at(s.x, s.y, s.z), star(s.x, s.y, 0.56, 0.45));
-    outs[i * 3u + 1u] = vec4<f32>(seal_at(s.x, s.y, s.z), wax_edge(s.w));
-    outs[i * 3u + 2u] = vec4<f32>(rays_at(s.x * 200.0, s.y * 200.0, 150.0, 14.0, s.w), 0.0, 0.0, 0.0);";
+    outs[i * 2u] = vec4<f32>(rays_at(s.x * 200.0, s.y * 200.0, 150.0, 14.0, s.w), 0.0, 0.0, 0.0);
+    outs[i * 2u + 1u] = vec4<f32>(turn_about(s.xy * 400.0, vec2<f32>(30.0, -20.0), s.z * 6.0), 0.0, 0.0);";
     let source = crate::gui::stage::gpu::shader(crate::gui::stage::gpu::Group::Plain);
-    let outs = run(&gpu, &source, body, &samples, (samples.len(), 3));
-    let close = |g: &[f32], c: &[f32], what: &str| {
-        for (x, y) in g.iter().zip(c) {
-            assert!(near(*x, *y, 2e-3, 2e-3), "{what}: {g:?} {c:?}");
-        }
+    let outs = run(&gpu, &source, body, &samples, (samples.len(), 2));
+    // `p` turned by `a` round `c`, as the text's vertices are.
+    let turn_about = |p: (f32, f32), c: (f32, f32), a: f32| {
+        let (s, co) = a.sin_cos();
+        let (dx, dy) = (p.0 - c.0, p.1 - c.1);
+        (c.0 + co * dx - s * dy, c.1 + s * dx + co * dy)
     };
-    let mut inside = 0;
+    let mut lit = 0;
     for (k, s) in samples.iter().enumerate() {
-        let g = &outs[k * 3..k * 3 + 3];
+        let g = &outs[k * 2..k * 2 + 2];
         let what = format!("sample {k}: {s:?}");
-        let sticker = seal::sticker_at(s[0], s[1], s[2]);
-        let star = seal::star(s[0], s[1], 0.56, 0.45);
-        close(
-            &g[0],
-            &[sticker[0], sticker[1], sticker[2], star],
-            &format!("{what}: sticker, star"),
+        let rays = rays::rays_at(s[0] * 200.0, s[1] * 200.0, 150.0, 14.0, s[3]);
+        assert!(
+            near(g[0][0], rays, 2e-3, 2e-3),
+            "{what}: rays {} {rays}",
+            g[0][0]
         );
-        let wax = seal::seal_at(s[0], s[1], s[2]);
-        let edge = seal::wax_edge(s[3]);
-        close(
-            &g[1],
-            &[wax[0], wax[1], wax[2], edge],
-            &format!("{what}: seal"),
-        );
-        let rays = seal::rays_at(s[0] * 200.0, s[1] * 200.0, 150.0, 14.0, s[3]);
-        close(&g[2][..1], &[rays], &format!("{what}: rays"));
-        inside += usize::from(sticker[0] < 0.0) + usize::from(wax[0] < 0.0);
-    }
-    assert!(inside > 300, "{inside}");
-}
-
-/// The diploma's paper at pixels over, round and off its sheet, unrolling
-/// and open: the shader's [`paper::paper_at`] (its tone or shadow and its
-/// border's inks), [`paper::stamp_at`], [`paper::signature_at`] (written
-/// part of the way and whole) and [`paper::turn_about`] as the
-/// processor's.
-#[test]
-fn the_stage_shader_s_paper_is_its_reference() {
-    let Some(gpu) = gpu() else {
-        return;
-    };
-    let (half, s) = ((480.0f32, 320.0f32), 6.5f32);
-    let samples: Vec<[f32; 4]> = (0..900)
-        .map(|k| {
-            let f = k as f32;
-            let fr = |m: f32| (f * m).fract();
-            // Most near the sheet's edges, where its border is.
-            let edge = k % 3 != 0;
-            let (x, y) = if edge {
-                let along = fr(0.613) * 2.0 - 1.0;
-                let across = fr(0.377) * 9.0 * s - 0.5 * s;
-                if k % 2 == 0 {
-                    (
-                        along * half.0,
-                        (half.1 - across) * if k % 4 == 0 { 1.0 } else { -1.0 },
-                    )
-                } else {
-                    (
-                        (half.0 - across) * if k % 5 < 2 { 1.0 } else { -1.0 },
-                        along * half.1,
-                    )
-                }
-            } else {
-                (fr(0.613) * 1100.0 - 550.0, fr(0.377) * 760.0 - 380.0)
-            };
-            let front = [-half.1 * 0.6, 0.0, half.1 * 0.7, half.1][k % 4];
-            [x, y, front, fr(0.291)]
-        })
-        .collect();
-    let body = "
-    let s = ins[i];
-    let half = vec2<f32>(480.0, 320.0);
-    outs[i * 3u] = paper_at(s.x, s.y, half, 6.5, s.z);
-    let sig = vec2<f32>(signature_at(s.x / 300.0, s.y / 300.0, s.w), signature_at(s.x / 300.0, s.y / 300.0, 1.0));
-    outs[i * 3u + 1u] = vec4<f32>(stamp_at(s.x * 0.4, s.y * 0.4, vec2<f32>(140.0, 45.0), 6.5), sig);
-    outs[i * 3u + 2u] = vec4<f32>(turn_about(s.xy, vec2<f32>(30.0, -20.0), s.w * 6.0), 0.0, 0.0);";
-    let source = crate::gui::stage::gpu::shader(crate::gui::stage::gpu::Group::Plain);
-    let outs = run(&gpu, &source, body, &samples, (samples.len(), 3));
-    let close = |g: &[f32], c: &[f32], what: &str| {
-        for (x, y) in g.iter().zip(c) {
-            assert!(near(*x, *y, 3e-3, 1e-3), "{what}: {g:?} {c:?}");
-        }
-    };
-    let (mut inked, mut rolled) = (0, 0);
-    for (k, p) in samples.iter().enumerate() {
-        let g = &outs[k * 3..k * 3 + 3];
-        let what = format!("sample {k}: {p:?}");
-        let sheet = paper::paper_at(p[0], p[1], half, s, p[2]);
-        close(&g[0], &sheet, &format!("{what}: paper"));
-        inked += usize::from(sheet[0] < 0.0 && sheet[2] + sheet[3] > 0.5);
-        rolled += usize::from(sheet[0] < 0.0 && p[1] > p[2]);
-        let stamp = paper::stamp_at(p[0] * 0.4, p[1] * 0.4, (140.0, 45.0), s);
-        let part = paper::signature_at(p[0] / 300.0, p[1] / 300.0, p[3]);
-        let whole = paper::signature_at(p[0] / 300.0, p[1] / 300.0, 1.0);
-        close(
-            &g[1],
-            &[stamp[0], stamp[1], part, whole],
-            &format!("{what}: stamp, signature"),
-        );
+        lit += usize::from(rays > 0.1);
         // A point turned is off by the sine's rounding times how far out it
         // is (on GitHub's Intel Mac, 0.008 of a pixel at 470 out).
-        let (x, y) = paper::turn_about((p[0], p[1]), (30.0, -20.0), p[3] * 6.0);
-        let out = (p[0] - 30.0).hypot(p[1] + 20.0);
-        for (gv, want) in g[2][..2].iter().zip([x, y]) {
+        let p = (s[0] * 400.0, s[1] * 400.0);
+        let (x, y) = turn_about(p, (30.0, -20.0), s[2] * 6.0);
+        let out = (p.0 - 30.0).hypot(p.1 + 20.0);
+        for (gv, want) in g[1][..2].iter().zip([x, y]) {
             assert!(
                 (gv - want).abs() <= 3e-3 + 1e-4 * out,
                 "{what}: turned: {:?} {:?}",
-                &g[2][..2],
+                &g[1][..2],
                 [x, y]
             );
         }
     }
-    assert!(inked > 50 && rolled > 10, "{inked} {rolled}");
+    assert!(lit > 30, "{lit}");
 }
-
 /// A tube's nearest points at pixels round and along it, past its ends
 /// and out of reach: the shader's `tube_near` as the processor's
 /// [`crate::gui::stage::shapes::snake::nearest`] (how far, where along, which
