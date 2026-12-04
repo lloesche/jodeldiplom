@@ -253,10 +253,6 @@ pub enum Op {
     LyricsWriteLine,
     /// Lyrics editor: take the word out.
     LyricsDelete,
-    /// Lyrics editor: undo a change.
-    LyricsUndo,
-    /// Lyrics editor: redo a change undone.
-    LyricsRedo,
     /// Synth: the selected instrument's layer so many on (back, when
     /// negative).
     SynthAtom(i8),
@@ -455,8 +451,6 @@ impl Op {
             Op::LyricsWrite => "Lyrics: write the word",
             Op::LyricsWriteLine => "Lyrics: write the line",
             Op::LyricsDelete => "Lyrics: take the word out",
-            Op::LyricsUndo => "Lyrics: undo",
-            Op::LyricsRedo => "Lyrics: redo",
             Op::SynthAtom(_) => "Synth: the instrument's next layer",
             Op::SynthNote(_) => "Synth: play a key",
             Op::SynthOctave(_) => "Synth: the keys an octave down or up",
@@ -617,9 +611,7 @@ impl Op {
             | Op::LyricsLevelReset
             | Op::LyricsWrite
             | Op::LyricsWriteLine
-            | Op::LyricsDelete
-            | Op::LyricsUndo
-            | Op::LyricsRedo => (LyricsEditor, Key),
+            | Op::LyricsDelete => (LyricsEditor, Key),
             Op::SynthAtom(_) | Op::SynthOctave(_) => (Synth, Move),
             Op::SynthNote(_) => (Synth, Key),
             Op::SynthNew

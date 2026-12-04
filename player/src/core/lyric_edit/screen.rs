@@ -23,9 +23,10 @@
 //!   below, its start, end or whole a step ([`NUDGE`]) earlier or later,
 //!   the song played from it, the view fitted to the lyrics or following
 //!   the playhead again, not to be sung, the voice's level over it, its
-//!   text, taken out, undo and redo, `esc` closing; playback, the volume
-//!   and the stems as anywhere ([`Context::Playback`]); nothing else (the
-//!   palette, the settings, the help, the tabs).
+//!   text, taken out, `esc` closing; undo and redo (the app's history's,
+//!   [`Op::Undo`], the editor its scope); playback, the volume and the
+//!   stems as anywhere ([`Context::Playback`]); nothing else (the palette,
+//!   the settings, the help, the tabs).
 
 use jodel_lyrics::{Lyrics, WordAt};
 use jodel_playback::{Command, PlayState};
@@ -395,8 +396,8 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         Op::LyricsWrite => LyricsEdit::Write { line: false },
         Op::LyricsWriteLine => LyricsEdit::Write { line: true },
         Op::LyricsDelete => Change::DeleteWord.into(),
-        Op::LyricsUndo => edit(Edit::Undo),
-        Op::LyricsRedo => edit(Edit::Redo),
+        // The app's history's, the editor its scope.
+        Op::Undo | Op::Redo => return false,
         Op::LyricsPlay => {
             play(state, &ctx, fx);
             return true;

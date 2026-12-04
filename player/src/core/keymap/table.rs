@@ -103,7 +103,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Playback, &[ch('Q'), Key::ctrl('c')], Op::Quit, "quit"),
     b(Global, &[Key::ctrl('s')], Op::QueueSave, "save the queue as a playlist (among the saved queues)"),
     b(Global, &[Key::ctrl('l')], Op::QueueOpenSaved, "the saved queues, in the browser (enter queues one, alt+enter plays it instead)"),
-    b(Global, &[Key::ctrl('z')], Op::Undo, "undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; the queue's, from the Queue or the Browser, playback untouched; cmd+z on macOS; not while typing)"),
+    b(Global, &[Key::ctrl('z')], Op::Undo, "undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; the queue's, from the Queue or the Browser, playback untouched; the lyrics editor's; cmd+z on macOS; not while typing)"),
     b(Global, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::Redo, "redo the last change undone (cmd+shift+z, cmd+y on macOS)"),
     // The list (the browser and the queue).
     b(List, &[UP], Op::Up, "up"),
@@ -267,8 +267,8 @@ pub const KEYMAP: &[Binding] = &[
     b(LyricsEditor, &[ENTER], Op::LyricsWrite, "write the word (or double-click it): two words put one in after it, none takes it out"),
     b(LyricsEditor, &[SHIFT_ENTER], Op::LyricsWriteLine, "write its whole line"),
     b(LyricsEditor, &[DELETE], Op::LyricsDelete, "take the word out"),
-    b(LyricsEditor, &[Key::ctrl('z')], Op::LyricsUndo, "undo a change"),
-    b(LyricsEditor, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::LyricsRedo, "redo it"),
+    b(LyricsEditor, &[Key::ctrl('z')], Op::Undo, "undo the last change to the lyrics, the word it changed selected (one of another song's: the editor goes to that song; cmd+z on macOS; not while writing)"),
+    b(LyricsEditor, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::Redo, "redo the last change undone (cmd+shift+z, cmd+y on macOS)"),
     b(LyricsEditor, &[ESC], Op::Back, "close the editor (every change is kept as it is made)"),
     // Writing in the lyrics editor.
     b(LyricsText, &[ENTER], Op::Accept, "keep the text"),

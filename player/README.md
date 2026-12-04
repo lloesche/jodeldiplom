@@ -513,7 +513,7 @@ stays away until it is saved again). The history is in memory, up to 200
 steps a tab; it follows renames, and forgets what was deleted. Save as
 drops the edits it copies at once (`ctrl+z` brings them back, should the
 copy fail to be written). The Synth, Sequencer and Shader tabs keep one,
-and so does the queue (below); elsewhere the keys say so. While a text is typed (a search, a name)
+and so do the queue and the lyrics editor (below); elsewhere the keys say so. While a text is typed (a search, a name)
 `ctrl+z` is no undo, and while a drag is held it waits until you let go.
 
 Holding `ctrl` in the browser previews, as tuning a radio: once it has
@@ -985,6 +985,16 @@ while it is set; the song timed again with each
 change comes back to the open editor. Revert (asked first) forgets every
 edit: the text as found, timed again.
 
+Undo in the editor is the player's one history (`ctrl+z`, `ctrl+shift+z`
+or `ctrl+y`; `cmd` on a Mac), one timeline across the songs edited: a
+key's change is a step (held, its repeats are one), a word's drag is one
+once let go of, and a text written is one once kept with enter (typing in
+the field is the field's own, as its `ctrl+z` is). An undo puts the song's
+lyrics back and selects the first word it changes; one that reaches another
+song's change opens the editor on that song. Nothing in the editor is ever
+unsaved: an undo is written and timed again like any change. Revert forgets
+the song's steps with its edits.
+
 | Key | Lyrics editor |
 |---|---|
 | `←` `→` / a click on a word | the word before, the next |
@@ -999,7 +1009,7 @@ edit: the text as found, timed again.
 | `+` `-` `0` | the voice over it in Karaoke mode 3 dB louder, quieter, as the Voice slider |
 | `enter` / a double click, `shift+enter` | write the word, its line (enter keeps it, `esc` leaves it) |
 | `del` | take the word out |
-| `ctrl+z`, `ctrl+shift+z` `ctrl+y` | undo, redo |
+| `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the last change to the lyrics (the word it changed selected), redo it (`cmd` on a Mac) |
 | the wheel, the secondary button dragged | zoom round the pointer, move the view |
 | `esc` / Done | close (every change is kept as it is made) |
 | Key | Karaoke tab |
@@ -1931,7 +1941,7 @@ A keep that cannot be written is said and stays an edit.
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
-| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`) |
+| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; the lyrics editor's where every change of a song's lyrics passes, `core::lyric_edit`, and put back by the editor on that song) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |

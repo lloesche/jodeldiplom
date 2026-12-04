@@ -1747,7 +1747,8 @@ fn dragging_a_words_end_moves_it_and_sets_it_by_hand() {
     let editor = jodeldiplom::core::lyric_edit::editor(shown(&gui)).unwrap();
     assert_eq!(editor.selected.map(|w| (w.line, w.word)), Some((0, 1)));
     assert_eq!(lyric_word(&gui, 0, 1), before);
-    assert!(!editor.can_undo());
+    let lyrics = jodeldiplom::core::history::Scope::Lyrics;
+    assert_eq!(shown(&gui).history.depth(lyrics), (0, 0));
     // Its end, 30 points on: there, set by hand, its start where it was.
     let edge = lyric_part(&gui, 0, 1, Part::End);
     press_at(&mut gui, edge.center(), mouse::Button::Left);
@@ -1759,9 +1760,11 @@ fn dragging_a_words_end_moves_it_and_sets_it_by_hand() {
     let_go(&mut gui, mouse::Button::Left);
     let after = lyric_word(&gui, 0, 1);
     assert!(after.edit.pin.is_some());
-    assert!(jodeldiplom::core::lyric_edit::editor(shown(&gui))
-        .unwrap()
-        .can_undo());
+    assert_eq!(
+        shown(&gui).history.depth(lyrics),
+        (1, 0),
+        "one drag, one step"
+    );
     // Undone with ctrl+z, as it was.
     press_held(
         &mut gui,

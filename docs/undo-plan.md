@@ -6,7 +6,9 @@ selects the item it reaches. Being built in stages: stage 1 done
 (2026-12-04: `core/history.rs`, the Synth and Sequencer tabs); stage 2
 done (2026-12-04: looks on a `LookBook`, undo on the Shader tab, see
 "Stage 2 as built" below); stage 3 done (2026-12-04: undo on the queue,
-see "Stage 3 as built" below); stage 4 to come.
+see "Stage 3 as built" below); stage 4 done (2026-12-04: the lyrics
+editor on the shared history, see "Stage 4 as built" below). All stages
+are done.
 
 ## What the owner asked for
 
@@ -204,7 +206,7 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
    undo on the Queue tab.
 4. The lyrics editor, which has its own undo stack (`Edit::Undo`/`Redo`),
    moves onto the shared history as a scope, so the app has one undo
-   system. Until then its Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y stay its own.
+   system.
 
 ## Stage 2 as built
 
@@ -321,6 +323,65 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   `Gesture::Hold` (undo waits while a row is held), keys their
   `KeyDown`/`KeyUp`.
 
+## Stage 4 as built
+
+- The editor's own stack is gone (`LyricEditor`'s `undo`/`redo`,
+  `Edit::Undo`/`Redo`, `can_undo`/`can_redo`, `dragged`, and the ops
+  `LyricsUndo`/`LyricsRedo`).
+- History: `Scope::Lyrics` (shown while the editor's screen is),
+  `Item::Lyrics(PathBuf)` by the song's path (what the editor keys its
+  song by; "the lyrics of <file>" in the status line),
+  `Snapshot::Lyrics { path, lyrics: Arc<Lyrics> }`: the whole lyrics, as
+  the old stack kept them. `Item::label` gives a `String` now.
+- The choke point: `lyric_edit::changed(state, before, fx)`, where every
+  change of the editor's lyrics already passed to be shown and kept
+  (`kept`): an `Edit::Change` that changed them, and a word's drag at
+  its drop (the drag's moves stay out of the history until then, as
+  before). It notes the song's lyrics before and after
+  (`History::note`); `update`'s `History::close` makes the step.
+- Grouping: by the gestures only, no time rule. The editor never changed
+  the lyrics per keystroke: a word's or a line's text is typed in a
+  field (a draft, the field's own, with its own `ctrl+z`) and is one
+  change when kept with enter (or a press on the lane), so a run of
+  typing is one step. A key held is one step (its repeats: the old stack
+  made a step a repeat; this follows the app's rule, Z3), a drag one
+  once let go of, any other key or click one.
+- Keys: the editor's rows bind `ctrl+z` to `Op::Undo` and
+  `ctrl+shift+z`, `ctrl+y` to `Op::Redo` in its own context (the screen
+  takes no anywhere's keys); its screen passes them on to
+  `history::undo`/`redo`. While the field has the keys
+  (`Context::LyricsText`) they are the field's, as everywhere. The
+  header's undo and redo buttons send the same ops, lit by the scope's
+  depth.
+- Restoring: `history::restore` hands the snapshot and the step's other
+  end to `lyric_edit::put_back`: the editor on the snapshot's song
+  (opened on it where it shows another: one timeline across songs, as a
+  tab's across its items), the lyrics put in (`LyricEditor::put`: the
+  first word whose text or marks differ selected, times alone are the
+  aligner's and do not count; else the selection kept), brought into
+  view, a draft and the Revert question dropped, then shown and kept as
+  any change. A lyrics snapshot is never passed over.
+- Saving: there is nothing unsaved in the editor; every change is written
+  as it is made (`Effect::SaveLyricEdits`). **Deviation** from the other
+  scopes: an undo after a save does not leave an unsaved document; it is
+  written at once and timed again, as a change is, and the header's
+  "edited by hand" follows the lyrics (a step of the song done, a mark, a
+  text other than found), so undone to the lyrics as found it says "as
+  found".
+- Deletes: Revert (every edit of the song forgotten) forgets the song's
+  steps at once with `History::forget` (the old `forgot`, made
+  `pub(crate)`), the stated equivalent of `History::follow`: the lyrics
+  worker gives no answer naming what it forgot, and nothing else
+  replaces a song's edits. The song timed again with its edits
+  (`timed_again`) changes times only and records nothing.
+- Tests: the old stack's test ported, now on the state
+  (`every_change_is_undone_and_redone_until_a_new_one`), one step per edit or text
+  kept or key held (`a_held_key_a_drag_and_a_text_written_are_a_step_each`),
+  undo written (`an_undo_is_written_as_a_change_is`), Revert
+  (`forgetting_every_edit_forgets_the_songs_steps`), across songs
+  (`an_undo_of_another_songs_change_goes_to_that_song`), the selection
+  rule (`lyrics_put_back_select_the_word_they_change`), and a window test
+  (`a_word_written_in_the_lyrics_editor_is_undone_and_redone`).
 ## Verification
 
 - **Unit:** `History` (record, merge by gesture and by time, undo, redo,

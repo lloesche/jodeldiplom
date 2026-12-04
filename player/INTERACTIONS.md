@@ -1228,7 +1228,7 @@ really found, as its workers tell it: never a progress they did not tell.
   gets no bubble and is not scored; in the mode the voice is turned up
   over it (6 dB over the slider's level, to at least -6 dB), smoothed over
   50 ms, or played at the level set over a word. Every change is undone
-  and redone.
+  and redone (the app's history, Z9).
   - `edits_are_kept_and_found_while_the_data_folder_moves` (`work::lyrics::edits`)
   - `clean_cache_forgets_every_cache_in_both_places` (`store::dirs`)
   - `a_word_set_by_hand_stays_and_its_neighbours_fit_around_it` (lyrics)
@@ -1236,7 +1236,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_word_not_sung_turns_the_voice_up_smoothly` (`core::voice_curve`)
   - `the_voice_rises_over_a_word_not_to_be_sung` (mixer)
   - `a_word_moved_and_nudged_is_set_by_hand_and_its_neighbours_make_room`,
-    `every_change_is_undone_and_redone_until_a_new_one` (`core::lyric_edit`)
+    `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
 - **K27.** The lyrics editor is a screen of its own over the bottom bar,
   opened on the song karaoke is about by `e` or the Edit lyrics button on
   the Karaoke tab (or the palette), closed by `esc` or Done back to where
@@ -1261,8 +1261,8 @@ really found, as its workers tell it: never a progress they did not tell.
   the wheel wider cutting one short; `n` not to be sung, `+` `-` the voice's
   level over it 3 dB, `0` back to the slider's; enter writes the word
   and shift+enter its line in a field that takes every key but enter
-  (kept) and `esc` (left as it was); `del` takes it out; ctrl+z ctrl+y
-  undo and redo. Revert asks first. The song timed again with the edits
+  (kept) and `esc` (left as it was); `del` takes it out; ctrl+z undoes,
+  ctrl+shift+z or ctrl+y redoes (the app's history, Z9). Revert asks first. The song timed again with the edits
   comes back to the open editor.
   - `the_lyrics_editor_opens_from_the_karaoke_tab_and_closes`,
     `dragging_a_words_end_moves_it_and_sets_it_by_hand`,
@@ -1275,7 +1275,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_click_selects_and_a_second_writes_the_word`,
     `the_keys_nudge_mark_level_write_and_undo`,
     `the_view_zooms_round_the_pointer_and_pans`,
-    `z_zooms_the_editor_to_fit_its_lyrics`
+    `z_zooms_the_editor_to_fit_its_lyrics`,
+    `every_change_is_undone_and_redone_until_a_new_one`
     (`core::lyric_edit::screen`)
   - `the_rows_go_down_the_page_and_stay_on_its_pixels` (`gui::lyrics`)
 - **K28.** The game's theme is a row of the settings (Karaoke theme: its
@@ -1984,8 +1985,9 @@ really found, as its workers tell it: never a progress they did not tell.
   an undo drops what could be redone), at most 200 steps a tab (the
   oldest forgotten), in memory only. The Synth tab (the instruments'
   patches), the Sequencer tab (the jingles), the Shader tab (the looks)
-  and the queue (its order, from the Queue tab and the Browser alike: they
-  share the pane, Z7) keep one. It follows the library: an item renamed is
+  the queue (its order, from the Queue tab and the Browser alike: they
+  share the pane, Z7) and the lyrics editor (the songs' lyrics, Z9) keep
+  one. It follows the library: an item renamed is
   renamed in it (an instrument in the jingles it holds too), one deleted
   is forgotten (a look of the user's own deleted too, once its file is), so
   another made under its name is never touched.
@@ -2038,7 +2040,8 @@ really found, as its workers tell it: never a progress they did not tell.
   the roll or a row) they wait for it to be let go of ("Let go first"),
   so a drag never goes on in what an undo put back. While a text is typed (a search,
   a name, the palette, the filter) they are the field's: nothing is
-  undone. The lyrics editor keeps its own undo, on the same keys.
+  undone. In the lyrics editor they are its history's (Z9); while its
+  field has the keys, the field's.
   - `undo_keys_hold_on_a_tab_but_not_while_typing` (`core::history`)
   - `undo_waits_for_a_drag_to_be_let_go_of` (`core::history`)
   - `undo_waits_while_a_note_is_held`
@@ -2097,6 +2100,30 @@ really found, as its workers tell it: never a progress they did not tell.
   - `undo_and_redo_ask_the_engine_and_take_its_answer`
   - `an_undone_removal_is_to_come_after_the_song_heard`
   - `an_undone_removal_is_heard_and_the_song_plays_on`
+- **Z9.** The lyrics editor's changes are a timeline of the one history
+  (no undo of its own), across the songs it edits, noted where every
+  change of the lyrics passes (`core::lyric_edit`'s `changed`). A change
+  is a step: a key's (held, its repeats are one), a word's drag once let
+  go of, a word's or a line's text once kept with enter (what is typed in
+  the field is the field's, never a step; a run of typing is one step as
+  it is kept); selecting, the view and playing are none. An undo or a
+  redo puts the song's lyrics back (an undo reaching another song's
+  change opens the editor on that song), selects the first word whose
+  text or marks it changes (not its times alone) and brings it into
+  view, leaving a text being written. There is nothing unsaved in the
+  editor: an undo is written as a change is, the lyrics put back shown at
+  once and timed again; undone to the lyrics as found, it says "as
+  found". Forgetting every edit of a song (Revert) forgets its steps, so
+  no undo writes them back. Elsewhere (the Karaoke tab) the editor's
+  history is not undone.
+  - `every_change_is_undone_and_redone_until_a_new_one`,
+    `a_held_key_a_drag_and_a_text_written_are_a_step_each`,
+    `an_undo_is_written_as_a_change_is`,
+    `forgetting_every_edit_forgets_the_songs_steps`,
+    `an_undo_of_another_songs_change_goes_to_that_song`
+    (`core::lyric_edit::screen`)
+  - `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
+  - `a_word_written_in_the_lyrics_editor_is_undone_and_redone`
 
 ## Menus
 

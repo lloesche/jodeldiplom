@@ -389,7 +389,7 @@ fn as_built_sets_back_any_change_and_is_undone() {
 /// Undo and redo are anywhere's keys (`ctrl+z`, `ctrl+shift+z`,
 /// `ctrl+y`), on the Synth tab and the Sequencer's grid alike, never a
 /// text field's (typing the search, `ctrl+z` is no undo); the lyrics
-/// editor answers the same keys with its own.
+/// editor's rows bind the same keys to the same undo and redo.
 #[test]
 fn undo_keys_hold_on_a_tab_but_not_while_typing() {
     let disk = Disk::new("history-keys");
@@ -411,15 +411,16 @@ fn undo_keys_hold_on_a_tab_but_not_while_typing() {
     key(&mut state, Op::Open);
     assert!(crate::core::sequencer::has_keys(&state));
     undo_keys(&state, Op::Undo, Op::Redo);
-    // The lyrics editor's own (its keys alone, none from anywhere).
+    // The lyrics editor's rows (its keys alone, none from anywhere) are the
+    // same undo and redo: the editor is a scope of the one history.
     let editor = |key: Key| {
         (KEYMAP.iter())
             .find(|b| b.context == Context::LyricsEditor && b.keys.contains(&key))
             .map(|b| b.op)
     };
-    assert_eq!(editor(Key::ctrl('z')), Some(Op::LyricsUndo));
+    assert_eq!(editor(Key::ctrl('z')), Some(Op::Undo));
     for k in [Key::ctrl_shift('z'), Key::ctrl('y')] {
-        assert_eq!(editor(k), Some(Op::LyricsRedo), "{k:?}");
+        assert_eq!(editor(k), Some(Op::Redo), "{k:?}");
     }
 }
 

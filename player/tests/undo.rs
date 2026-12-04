@@ -5,9 +5,10 @@
 //! level dragged are a step each, undone and redone by the keys; on the
 //! Shader tab a knob's drag is one step, the look drawn following; on the
 //! Queue tab a row's drag is one step, `ctrl+z` asking the engine for the
-//! queue back. And the queue's history without a window: every edit of the
-//! user's one step, playback's none, an undo an arrangement whose answer is
-//! the queue.
+//! queue back; in the lyrics editor a word written is one step, undone and
+//! redone by the same keys. And the queue's history without a window: every
+//! edit of the user's one step, playback's none, an undo an arrangement whose
+//! answer is the queue.
 
 mod common;
 
@@ -799,4 +800,58 @@ fn a_song_started_before_an_answer_is_found_by_its_path() {
     answer(&mut state, &now, Some(1));
     start(&mut state, 3);
     assert_eq!(state.queue.current, Some(3));
+}
+
+/// The lyrics editor's history is the app's: a word written in its field
+/// (typed, kept with enter) is one step, `ctrl+z` puts the word back, the
+/// word selected, and `ctrl+shift+z` writes it again; `ctrl+z` while the
+/// field has the keys is the field's (nothing undone).
+#[test]
+fn a_word_written_in_the_lyrics_editor_is_undone_and_redone() {
+    use iced::keyboard::key::Named;
+    use jodeldiplom::core::lyric_edit;
+    let mut state = common::karaoke_tab();
+    common::sung_every(&mut state, 1.0);
+    let Some(mut gui) = window("undo-lyrics", state) else {
+        return;
+    };
+    let named = |gui: &mut Gui, key: Named| {
+        hear(gui, press_key(Key::Named(key), None));
+        hear(gui, release_key(Key::Named(key)));
+    };
+    keys(&mut gui, "e", Modifiers::empty());
+    let _ = gui.update(Message::Frame(Instant::now()));
+    named(&mut gui, Named::ArrowRight);
+    let editor = |gui: &Gui| lyric_edit::editor(shown(gui)).expect("the editor").clone();
+    let word = |gui: &Gui| editor(gui).lyrics.lines[0].words[1].text.clone();
+    let was = word(&gui);
+    // Written: a letter typed in the field, kept with enter.
+    named(&mut gui, Named::Enter);
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let field = Id::new(jodeldiplom::gui::lyrics::FIELD);
+    let mut sim = simulator(&gui);
+    let at = sim.find(field).unwrap().bounds();
+    sim.point_at(Point::new(at.x + at.width - 4.0, at.center_y()));
+    sim.simulate(iced_test::simulator::click());
+    sim.typewrite("s");
+    let typed: Vec<Message> = sim.into_messages().collect();
+    send(&mut gui, typed);
+    assert_eq!(depth(&gui, Scope::Lyrics), (0, 0), "typing is the field's");
+    // ctrl+z while writing: the field's, not the lyrics'.
+    undo(&mut gui);
+    assert!(lyric_edit::screen::writing(shown(&gui)));
+    named(&mut gui, Named::Enter);
+    let written = word(&gui);
+    assert_eq!(written, format!("{was}s"));
+    assert_eq!(depth(&gui, Scope::Lyrics), (1, 0), "one step");
+    // Another word selected; undone, the word written is selected again.
+    named(&mut gui, Named::ArrowRight);
+    undo(&mut gui);
+    assert_eq!(word(&gui), was);
+    let selected = editor(&gui).selected.map(|w| (w.line, w.word));
+    assert_eq!(selected, Some((0, 1)));
+    assert_eq!(depth(&gui, Scope::Lyrics), (0, 1));
+    redo(&mut gui);
+    assert_eq!(word(&gui), written);
+    assert_eq!(depth(&gui, Scope::Lyrics), (1, 0));
 }

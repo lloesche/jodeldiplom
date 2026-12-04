@@ -89,12 +89,12 @@ pub(super) fn header<'a>(editor: &Editor) -> Element<'a, Message> {
     let undo = button::icon(Icon::Undo).small().id("lyrics-undo");
     let redo = button::icon(Icon::Redo).small().id("lyrics-redo");
     let undo = if editor.undo {
-        undo.on_press(op(Op::LyricsUndo))
+        undo.on_press(op(Op::Undo))
     } else {
         undo
     };
     let redo = if editor.redo {
-        redo.on_press(op(Op::LyricsRedo))
+        redo.on_press(op(Op::Redo))
     } else {
         redo
     };

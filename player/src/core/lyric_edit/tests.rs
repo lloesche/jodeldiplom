@@ -48,7 +48,6 @@ fn the_selection_goes_over_lines_and_stops_at_the_ends() {
     // A word that is not there is not selected.
     e.apply(Edit::Select(Selection::Word(at(5, 0))));
     assert_eq!(e.selected, Some(at(1, 1)));
-    assert!(!e.can_undo());
 }
 
 #[test]
@@ -142,34 +141,48 @@ fn the_text_is_edited_word_by_word_and_line_by_line() {
     assert_eq!(text(&e), ["one too (oh) three"]);
 }
 
+/// Lyrics put back (an undo or a redo) select the first word they change:
+/// its text or what is set on it by hand, not its times alone; a line put
+/// back the first word of it; one taken out the word after it (the last
+/// where there is none); nothing changed keeps the word selected.
 #[test]
-fn every_change_is_undone_and_redone_until_a_new_one() {
+fn lyrics_put_back_select_the_word_they_change() {
     let mut e = editor();
     let start = e.lyrics.clone();
-    e.apply(Edit::Select(Selection::Word(at(0, 1))));
-    e.apply(Edit::Change(Change::Move(0.25)));
-    let moved = e.lyrics.clone();
+    e.apply(Edit::Select(Selection::Word(at(1, 1))));
     e.apply(Edit::Change(Change::NotSung(true)));
     let marked = e.lyrics.clone();
-    assert!(e.apply(Edit::Undo));
-    assert_eq!(e.lyrics, moved);
-    assert!(e.apply(Edit::Undo));
-    assert_eq!(e.lyrics, start);
-    assert!(!e.apply(Edit::Undo));
-    assert!(e.apply(Edit::Redo));
-    assert_eq!(e.lyrics, moved);
-    assert!(e.apply(Edit::Redo));
-    assert_eq!(e.lyrics, marked);
-    assert!(!e.apply(Edit::Redo));
-    // A new change after an undo: nothing left to redo.
-    e.apply(Edit::Undo);
-    e.apply(Edit::Change(Change::Voice(Some(0.0))));
-    assert!(!e.can_redo() && e.can_undo());
-    // Undoing a deleted line's change keeps a word selected.
+    e.apply(Edit::Select(Selection::Word(at(0, 0))));
+    e.put(&start);
+    assert_eq!(
+        (e.lyrics.clone(), e.selected),
+        (start.clone(), Some(at(1, 1)))
+    );
+    // Times alone (the aligner's): not a change; the word selected kept.
+    let mut timed = marked.clone();
+    timed.lines[0].words[0].start = Some(0.1);
+    e.put(&marked);
+    e.apply(Edit::Select(Selection::Word(at(0, 2))));
+    e.put(&timed);
+    assert_eq!(e.selected, Some(at(0, 2)));
+    // A line taken out, then put back: the first word of it selected;
+    // taken out again (redone): the word after it.
+    e.apply(Edit::Select(Selection::Word(at(0, 1))));
+    e.apply(Edit::Change(Change::DeleteLine));
+    let deleted = e.lyrics.clone();
+    e.put(&timed);
+    assert_eq!(e.selected, Some(at(0, 0)));
+    e.put(&deleted);
+    assert_eq!(e.selected, Some(at(0, 0)));
+    // The last line: put back, its first word; taken out, the last word.
+    e.put(&timed);
     e.apply(Edit::Select(Selection::Word(at(1, 1))));
     e.apply(Edit::Change(Change::DeleteLine));
-    e.apply(Edit::Undo);
-    assert!(e.word().is_some());
+    let shorter = e.lyrics.clone();
+    e.put(&timed);
+    assert_eq!(e.selected, Some(at(1, 0)));
+    e.put(&shorter);
+    assert_eq!(e.selected, Some(at(0, 2)));
 }
 
 #[test]

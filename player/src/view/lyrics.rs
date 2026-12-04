@@ -19,7 +19,7 @@ use crate::core::karaoke::SongLyrics;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::lanes::Lane;
 use crate::core::lyric_edit::screen::{self, Draft};
-use crate::core::lyric_edit::{editor, LyricEditor, Part};
+use crate::core::lyric_edit::{can_step, changed_here, editor, LyricEditor, Part};
 use crate::core::text::{clock_exact, clock_mark};
 use crate::core::timeview::FIT_LYRICS;
 use crate::core::voice_curve::{self, VoiceLevel};
@@ -112,7 +112,8 @@ pub struct Editor {
     pub artist: String,
     /// Its lyrics are edited by hand.
     pub edited: bool,
-    /// There is a change to undo, one undone to redo.
+    /// There is a change to undo, one undone to redo (in the editor's
+    /// history, of any song).
     pub undo: bool,
     /// Redo.
     pub redo: bool,
@@ -172,7 +173,7 @@ fn keys(writing: bool) -> Vec<Hint> {
         hint(&[Op::LyricsNotSung], "not sung"),
         hint(&[Op::LyricsLevel(1), Op::LyricsLevel(-1)], "voice"),
         hint(&[Op::LyricsWrite], "text"),
-        hint(&[Op::LyricsUndo], "undo"),
+        hint(&[Op::Undo], "undo"),
         hint(&[Op::Back], "done"),
     ]
 }
@@ -207,8 +208,9 @@ fn level_text(level: VoiceLevel) -> String {
     }
 }
 
-/// Whether the editor's lyrics are edited by hand: a change made in it, a
-/// word set by hand or marked, or a text other than the one found.
+/// Whether the editor's lyrics are edited by hand: a change made in it (in
+/// the history, not undone), a word set by hand or marked, or a text other
+/// than the one found.
 fn edited(state: &State, editor: &LyricEditor) -> bool {
     let marked = editor.lyrics.words().any(|(_, w)| w.edit.is_set());
     let found = match state.karaoke.lyrics.get(&editor.path) {
@@ -224,7 +226,7 @@ fn edited(state: &State, editor: &LyricEditor) -> bool {
         }
         _ => false,
     };
-    editor.can_undo() || marked || found
+    changed_here(state) || marked || found
 }
 
 /// The voice's waveform for the editor's song, where its analysis is in:
@@ -262,6 +264,7 @@ impl Editor {
         let slider = sliders::voice_db(state.config.karaoke_voice);
         let s = &editor.screen;
         let held = s.held.as_ref().map(|h| h.part);
+        let (undo, redo) = can_step(state);
         let mut words = Vec::new();
         for (at, w) in editor.lyrics.words() {
             let (Some(start), Some(end)) = (w.start, w.end) else {
@@ -344,8 +347,8 @@ impl Editor {
                 .and_then(|d| d.artist.clone())
                 .unwrap_or_default(),
             edited: edited(state, editor),
-            undo: editor.can_undo(),
-            redo: editor.can_redo(),
+            undo,
+            redo,
             asking: s.asking,
             window,
             playhead,

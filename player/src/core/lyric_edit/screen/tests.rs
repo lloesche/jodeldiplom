@@ -122,7 +122,7 @@ fn a_word_dragged_by_its_end_is_set_by_hand_in_one_step() {
     assert!(w.edit.pin.is_some());
     assert!(editor(&s).screen.held.is_none());
     // One step back: as it was.
-    op(&mut s, Op::LyricsUndo);
+    op(&mut s, Op::Undo);
     assert_eq!(times(&s, 0, 1), (11.0, 11.5));
     assert!(!editor(&s).lyrics.lines[0].words[1].edit.pin.is_some());
     // Its middle moves all of it, its start only the start.
@@ -233,13 +233,14 @@ fn the_keys_nudge_mark_level_write_and_undo() {
     input(&mut s, LyricsEdit::Draft("one too three".into()));
     op(&mut s, Op::Accept);
     assert_eq!(editor(&s).lyrics.lines[0].text(), "one too three");
-    op(&mut s, Op::LyricsUndo);
+    op(&mut s, Op::Undo);
     assert_eq!(editor(&s).lyrics.lines[0].text(), "one two three");
-    op(&mut s, Op::LyricsRedo);
+    op(&mut s, Op::Redo);
     assert_eq!(editor(&s).lyrics.lines[0].text(), "one too three");
-    // The line written, its first word selected: taken out.
+    // Redone, the word it changed selected: taken out.
+    assert_eq!(editor(&s).selected, Some(at(0, 1)));
     op(&mut s, Op::LyricsDelete);
-    assert_eq!(editor(&s).lyrics.lines[0].text(), "too three");
+    assert_eq!(editor(&s).lyrics.lines[0].text(), "one three");
 }
 
 /// `z` zooms the view to the widest span at which no word's box cuts its
@@ -333,4 +334,241 @@ fn only_its_own_keys_and_playings_reach_the_editor() {
     assert!(!apply(&mut s, Op::ToggleVocals, &mut Vec::new()));
     assert!(apply(&mut s, Op::Settings, &mut Vec::new()));
     assert!(matches!(s.screen, Screen::Lyrics(_)));
+}
+
+// The editor's changes on the app's one history (its scope `Lyrics`).
+
+use crate::core::history::{Gesture, Scope};
+
+/// How many changes of the editor can be undone, and redone.
+fn depth(s: &State) -> (usize, usize) {
+    s.history.depth(Scope::Lyrics)
+}
+
+/// `o` pressed and its key let go of: one key's gesture.
+fn key(s: &mut State, o: Op) -> Vec<Effect> {
+    update(s, Action::Gesture(Gesture::KeyDown));
+    let fx = op(s, o);
+    update(s, Action::Gesture(Gesture::KeyUp));
+    fx
+}
+
+/// The edits written by `fx`, each as the worker is asked to keep them.
+fn written(fx: &[Effect]) -> Vec<Option<Lyrics>> {
+    (fx.iter())
+        .filter_map(|e| match e {
+            Effect::SaveLyricEdits(_, edits) => Some(edits.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every change is a step of the editor's history, undone and redone by
+/// the app's undo and redo, the word it changed selected; a new change
+/// drops what could be redone; nothing left to undo is said.
+#[test]
+fn every_change_is_undone_and_redone_until_a_new_one() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    let start = editor(&s).lyrics.clone();
+    op(&mut s, Op::LyricsNext);
+    input(&mut s, Change::Move(0.25).into());
+    let moved = editor(&s).lyrics.clone();
+    op(&mut s, Op::LyricsNext);
+    input(&mut s, Change::NotSung(true).into());
+    let marked = editor(&s).lyrics.clone();
+    assert_eq!(depth(&s), (2, 0), "a selection is no step");
+    op(&mut s, Op::LyricsPrevious);
+    op(&mut s, Op::Undo);
+    assert_eq!(editor(&s).lyrics, moved);
+    assert_eq!(editor(&s).selected, Some(at(0, 2)), "the word marked");
+    op(&mut s, Op::Undo);
+    assert_eq!(editor(&s).lyrics, start);
+    assert_eq!(editor(&s).selected, Some(at(0, 1)), "the word moved");
+    op(&mut s, Op::Undo);
+    assert_eq!(s.message.as_ref().unwrap().text, "Nothing to undo");
+    op(&mut s, Op::Redo);
+    assert_eq!(editor(&s).lyrics, moved);
+    op(&mut s, Op::Redo);
+    assert_eq!(editor(&s).lyrics, marked);
+    assert!(s
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .starts_with("Redone: the lyrics of a"));
+    assert_eq!(depth(&s), (2, 0));
+    // A new change after an undo: nothing left to redo.
+    op(&mut s, Op::Undo);
+    input(&mut s, Change::Voice(Some(0.0)).into());
+    assert_eq!(depth(&s), (2, 0));
+    // Undoing a deleted line's change keeps a word selected: the line's
+    // first, back.
+    input(
+        &mut s,
+        LyricsEdit::Edit(Edit::Select(Selection::Word(at(1, 1)))),
+    );
+    input(&mut s, Change::DeleteLine.into());
+    assert_eq!(editor(&s).lyrics.lines.len(), 1);
+    op(&mut s, Op::Undo);
+    assert_eq!(editor(&s).selected, Some(at(1, 0)));
+    assert_eq!(editor(&s).lyrics.lines.len(), 2);
+}
+
+/// One step per edit: a key held (its repeats) is one, a word's drag is
+/// one once let go of, a text written is one once kept, whatever was typed
+/// in the field (a draft is the field's, not the lyrics'); a change that
+/// changes nothing is none.
+#[test]
+fn a_held_key_a_drag_and_a_text_written_are_a_step_each() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNext);
+    update(&mut s, Action::Gesture(Gesture::KeyDown));
+    for _ in 0..3 {
+        op(&mut s, Op::LyricsNudge(Part::Middle, 1));
+    }
+    update(&mut s, Action::Gesture(Gesture::KeyUp));
+    assert!(near(
+        times(&s, 0, 1),
+        (11.0 + 3.0 * NUDGE, 11.5 + 3.0 * NUDGE)
+    ));
+    assert_eq!(depth(&s), (1, 0), "a key held");
+    update(&mut s, Action::Gesture(Gesture::Hold));
+    let hold = LyricsEdit::Hold {
+        word: at(0, 1),
+        part: Part::End,
+        time: 11.5,
+        slop: 0.01,
+    };
+    input(&mut s, hold);
+    for t in [11.6, 11.7, 11.8] {
+        input(&mut s, LyricsEdit::Drag(t));
+    }
+    input(&mut s, LyricsEdit::Drop);
+    update(&mut s, Action::Gesture(Gesture::Release));
+    assert_eq!(depth(&s), (2, 0), "a drag");
+    key(&mut s, Op::LyricsWrite);
+    for text in ["t", "tw", "two!"] {
+        input(&mut s, LyricsEdit::Draft(text.into()));
+    }
+    assert_eq!(depth(&s), (2, 0), "typing is the field's");
+    let fx = key(&mut s, Op::Accept);
+    assert_eq!(written(&fx).len(), 1);
+    assert_eq!(depth(&s), (3, 0), "a text kept");
+    assert_eq!(editor(&s).lyrics.lines[0].words[1].text, "two!");
+    // Not sung twice over the same word: the second changes nothing.
+    key(&mut s, Op::LyricsNotSung);
+    input(&mut s, Change::NotSung(true).into());
+    assert_eq!(depth(&s), (4, 0));
+    // The text undone: the word as it was, selected.
+    key(&mut s, Op::Undo);
+    key(&mut s, Op::LyricsNext);
+    key(&mut s, Op::Undo);
+    assert_eq!(editor(&s).lyrics.lines[0].words[1].text, "two");
+    assert_eq!(editor(&s).selected, Some(at(0, 1)));
+}
+
+/// There is nothing unsaved in the editor: every change is written as it
+/// is made, and so is an undo (the lyrics put back written, the edits as
+/// they were), and a redo; undone back to the lyrics as found, the editor
+/// says so ("as found"), the undo and redo buttons following the history.
+#[test]
+fn an_undo_is_written_as_a_change_is() {
+    use crate::view::lyrics::Editor;
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    let start = editor(&s).lyrics.clone();
+    let fx = op(&mut s, Op::LyricsNotSung);
+    let marked = editor(&s).lyrics.clone();
+    assert_eq!(written(&fx), [Some(marked.edits())]);
+    let shown = Editor::of(&s).unwrap();
+    assert!(shown.edited && shown.undo && !shown.redo);
+    let fx = op(&mut s, Op::Undo);
+    assert_eq!(written(&fx), [Some(start.edits())]);
+    let shown = Editor::of(&s).unwrap();
+    assert!(!shown.edited && !shown.undo && shown.redo, "{shown}");
+    // The song's lyrics shown (karaoke's) are the editor's.
+    let Some(SongLyrics::Found { shown, .. }) = s.karaoke.lyrics.get(&editor(&s).path) else {
+        panic!("the song's lyrics");
+    };
+    assert_eq!(**shown, start);
+    let fx = op(&mut s, Op::Redo);
+    assert_eq!(written(&fx), [Some(marked.edits())]);
+}
+
+/// Every edit of a song forgotten (Revert): its steps are forgotten with
+/// them, so no undo writes them back; the other songs' stay.
+#[test]
+fn forgetting_every_edit_forgets_the_songs_steps() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    op(&mut s, Op::LyricsNext);
+    op(&mut s, Op::LyricsDelete);
+    op(&mut s, Op::Undo);
+    assert_eq!(depth(&s), (1, 1));
+    input(&mut s, LyricsEdit::AskRevert(true));
+    let fx = input(&mut s, LyricsEdit::Revert);
+    assert_eq!(written(&fx), [None]);
+    assert_eq!(depth(&s), (0, 0));
+    op(&mut s, Op::LyricsEditor);
+    let fx = op(&mut s, Op::Undo);
+    assert!(written(&fx).is_empty());
+    assert_eq!(s.message.as_ref().unwrap().text, "Nothing to undo");
+}
+
+/// The editor's history is one across songs: an undo that reaches a
+/// change of another song opens the editor on that song, the word it
+/// changed selected, and writes it there. Elsewhere (the Karaoke tab) the
+/// editor's history is not the one undone.
+#[test]
+fn an_undo_of_another_songs_change_goes_to_that_song() {
+    let mut s = state();
+    let (a, b) = (PathBuf::from("/m/a.flac"), PathBuf::from("/m/b.flac"));
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNext);
+    op(&mut s, Op::LyricsNotSung);
+    let a_marked = editor(&s).lyrics.clone();
+    // The editor on another song, edited there too.
+    s.queue.paths.push(b.clone());
+    let found = song_of(&mut s, &b);
+    s.screen = Screen::Lyrics(Box::new(LyricEditor::open(b.clone(), &found)));
+    op(&mut s, Op::LyricsDelete);
+    assert_eq!(depth(&s), (2, 0));
+    op(&mut s, Op::Undo);
+    assert_eq!(editor(&s).path, b);
+    let fx = op(&mut s, Op::Undo);
+    assert_eq!(editor(&s).path, a, "the editor went to the song");
+    assert_eq!(editor(&s).selected, Some(at(0, 1)));
+    assert!(!editor(&s).lyrics.lines[0].words[1].edit.not_sung);
+    let at_a = |e: &Effect| matches!(e, Effect::SaveLyricEdits(p, Some(_)) if *p == a);
+    assert!(fx.iter().any(at_a), "{fx:?}");
+    op(&mut s, Op::Redo);
+    assert_eq!(editor(&s).lyrics, a_marked);
+    // Closed: the Karaoke tab keeps no history; nothing is undone there.
+    op(&mut s, Op::Back);
+    op(&mut s, Op::Undo);
+    assert!(s
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .starts_with("Nothing to undo here"));
+    assert_eq!(depth(&s), (1, 1));
+}
+
+/// The song at `path`'s lyrics, as [`state`]'s, found for it.
+fn song_of(s: &mut State, path: &std::path::Path) -> Lyrics {
+    let a = PathBuf::from("/m/a.flac");
+    let Some(SongLyrics::Found { lyrics, .. }) = s.karaoke.lyrics.get(&a).cloned() else {
+        panic!("the first song's lyrics");
+    };
+    s.karaoke.lyrics_wanted.push(path.to_owned());
+    let found = SongLyrics::Found {
+        lyrics: Arc::clone(&lyrics),
+        shown: Arc::clone(&lyrics),
+    };
+    s.karaoke.lyrics.insert(path.to_owned(), found);
+    Lyrics::clone(&lyrics)
 }
