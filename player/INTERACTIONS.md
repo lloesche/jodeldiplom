@@ -1963,12 +1963,16 @@ really found, as its workers tell it: never a progress they did not tell.
   (every file holding it, durably), the next look listed selected. The
   writer answers each job with the looks read again: a keep that did not
   land is said and is an edit again; a look deleted leaves the book and
-  the history (Z1). Each button is lit only where it does something.
+  the history (Z1). Each button is lit only where it does something. Off
+  the tab, the game draws its theme's preset as kept (the user's keep over
+  it), or as built; an edit not kept is the tab's alone.
+  - `the_game_draws_the_theme_s_preset_as_kept`
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
   - `as_built_sets_a_preset_back_and_discard_drops_its_edits`
   - `a_look_of_your_own_is_kept_and_deleted`
   - `a_preset_kept_over_is_listed_once`
-  - `looks_load_edit_keep_and_revert` (`core::book`)  - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
+  - `looks_load_edit_keep_and_revert` (`core::book`)
+  - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
   - `a_look_forgotten_is_gone_and_the_others_stay` (`store::looks`)
   - `distinct_looks_are_kept_in_distinct_files` (`store::looks`)
 

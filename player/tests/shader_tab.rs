@@ -573,3 +573,34 @@ fn a_pass_added_or_taken_out_is_undone() {
     update(&mut state, Action::Op(Op::Undo));
     assert_eq!(shader_tab::look(&state), &added, "as built undone");
 }
+
+/// Off the tab, the game draws its theme's preset as the user kept it (a
+/// keep over it), not as built; set back as built, as built again. An
+/// edit not kept is the tab's alone.
+#[test]
+fn the_game_draws_the_theme_s_preset_as_kept() {
+    use jodeldiplom::theme::Theme;
+    let disk = Disk::new("shader-theme-look");
+    let mut state = on_noir();
+    let theme: &'static Theme = Box::leak(Box::new(Theme {
+        look: Some("noir"),
+        ..Theme::PLAIN
+    }));
+    state.config.karaoke_theme = theme;
+    let noir = presets::named("noir").unwrap();
+    press(&mut state, ShaderAction::Remove(0));
+    let edited = shader_tab::look(&state).clone();
+    let away = |state: &mut State| update(state, Action::ShowSide(Side::Queue));
+    let back = |state: &mut State| update(state, Action::ShowSide(Side::Shader));
+    away(&mut state);
+    assert_eq!(state.look(), Some(noir), "an edit not kept is the tab's");
+    back(&mut state);
+    disk.key(&mut state, Op::ShaderKeep);
+    away(&mut state);
+    assert_eq!(state.look(), Some(&edited), "kept over the preset");
+    back(&mut state);
+    update(&mut state, Action::Op(Op::ShaderDelete));
+    disk.key(&mut state, Op::Accept);
+    away(&mut state);
+    assert_eq!(state.look(), Some(noir), "as built again");
+}

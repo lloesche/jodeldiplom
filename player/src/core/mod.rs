@@ -997,14 +997,15 @@ impl State {
     }
 
     /// The look drawn over Karaoke mode's backdrop now: the Shader tab's
-    /// while it shows, else the theme's preset
-    /// ([`crate::theme::Theme::look`]), else none. A song has no look of
-    /// its own.
+    /// while it shows (as edited), else the theme's preset as the user kept
+    /// it, or as built ([`crate::theme::Theme::look`], from the looks'
+    /// book: edits not kept are the tab's alone), else none. A song has no
+    /// look of its own.
     pub fn look(&self) -> Option<&jodel_looks::Look> {
         if shader_tab::shows(self) {
             return Some(shader_tab::look(self));
         }
-        self.theme().look.and_then(jodel_looks::presets::named)
+        self.theme().look.and_then(|id| self.looks.stored(id))
     }
 
     /// The selected settings row.
