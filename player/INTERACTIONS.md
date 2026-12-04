@@ -1761,6 +1761,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_roll_lays_notes_on_their_rows_and_says_what_is_pressed` (`gui::widgets::sequencer`)
   - `a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot` (`gui::widgets::sequencer`)
   - `a_note_s_body_drags_it_over_steps_and_rows` (`gui::widgets::sequencer`)
+  - `a_drag_ends_as_its_roll_folds` (`gui::widgets::sequencer`)
   - `the_overview_chooses_notes_and_snaps_the_level` (`gui::widgets::sequencer`)
 - **S3.** Everything is heard where it is made, by the bench's player on
   the game's synth, as the game plays it (its landing rule, the song's

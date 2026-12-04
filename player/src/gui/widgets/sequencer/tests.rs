@@ -409,6 +409,58 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
     );
 }
 
+/// A note dragged in a roll whose track stops being the one chosen (folded
+/// by a key while the button is down): the drag is let go of, the pointer
+/// moving on edits nothing, the track chosen again or not.
+#[test]
+fn a_drag_ends_as_its_roll_folds() {
+    use iced::widget::canvas::Program;
+    use iced::{mouse, Event};
+    use std::rc::Rc;
+    let m = Rc::new(shots());
+    let chosen = View {
+        selected: Some(0),
+        ..view(&m)
+    };
+    let sheet = |view: View| roll::Sheet {
+        jingle: Rc::clone(&m),
+        track: 0,
+        view,
+        on_action: Box::new(|a: Action| a),
+    };
+    let (open, folded) = (
+        sheet(chosen),
+        sheet(View {
+            selected: None,
+            ..chosen
+        }),
+    );
+    let area = Rectangle::with_size(Size::new(900.0, 600.0));
+    let t = notes(&m, 0);
+    let body = Roll::local(area.size(), t, &chosen).note(t, 0);
+    let at = Point::new(body.x + 1.0, body.center_y());
+    let mut held = Held::default();
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let moved = |p: Point| Event::Mouse(mouse::Event::CursorMoved { position: p });
+    assert!(open
+        .update(&mut held, &press, area, Cursor::Available(at))
+        .is_some());
+    let far = Point::new(at.x + 200.0, at.y - 60.0);
+    assert!(open
+        .update(&mut held, &moved(far), area, Cursor::Available(far))
+        .is_some());
+    let further = Point::new(far.x + 100.0, far.y);
+    let fold = folded.update(&mut held, &moved(further), area, Cursor::Available(further));
+    assert!(
+        fold.is_none() && held.grip().is_none(),
+        "let go of as it folds"
+    );
+    let back = Point::new(at.x + 50.0, at.y);
+    assert!(open
+        .update(&mut held, &moved(back), area, Cursor::Available(back))
+        .is_none());
+}
+
 /// A row: a press on a step with a note chooses it, taking nothing away;
 /// the level's LEDs set the level on its step.
 #[test]

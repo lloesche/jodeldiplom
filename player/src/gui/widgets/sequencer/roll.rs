@@ -523,11 +523,11 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
 
 /// The roll's words, its rows' lines and its cursor, and what a press on
 /// it says.
-struct Sheet<'a, Message> {
-    jingle: Rc<Jingle>,
-    track: usize,
-    view: View,
-    on_action: Box<dyn Fn(Action) -> Message + 'a>,
+pub(super) struct Sheet<'a, Message> {
+    pub(super) jingle: Rc<Jingle>,
+    pub(super) track: usize,
+    pub(super) view: View,
+    pub(super) on_action: Box<dyn Fn(Action) -> Message + 'a>,
 }
 
 /// What the roll keeps between events: what a press took hold of, where
@@ -590,8 +590,10 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
             return None;
         };
         // A roll folding away (its track no longer the one chosen) is only
-        // drawn: a press there edits nothing.
+        // drawn: a press there edits nothing, and what a press took hold
+        // of before (the track folded mid-drag) is let go of.
         if self.view.selected != Some(self.track) {
+            *held = Held::default();
             return None;
         }
         let t = notes(&self.jingle, self.track)?;
