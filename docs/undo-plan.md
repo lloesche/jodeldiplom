@@ -1,0 +1,200 @@
+# Undo and redo: one system, a timeline per tab
+
+Status: approved by the owner (2026-12-04), with both open questions
+taken as proposed: the button becomes "Discard edits", and an undo
+selects the item it reaches. Being built in stages.
+
+## What the owner asked for
+
+- Ctrl+Z undoes the last change, Cmd+Z on macOS; redo with Ctrl+Shift+Z or
+  Ctrl+Y (Cmd+Shift+Z on macOS).
+- Undo is **per tab**. Each tab keeps one timeline of what was done on it,
+  in order, across all the items it edits. Example: change Bell, then
+  Pluck, then press Ctrl+Z twice. The first press undoes Pluck; the second
+  selects Bell and undoes it.
+- **One implementation for the whole app.** No tab has its own undo code.
+  A tab only says what its scope covers.
+- First scopes:
+  - the Synth tab (instruments);
+  - the Sequencer tab (jingles);
+  - the Shader tab (looks);
+  - the Queue (moving, adding and removing songs).
+- "As built" lights up as soon as a built-in item differs from stock in any
+  way, unsaved or saved, and sets it back to stock.
+
+## How undo is usually built, and the choice here
+
+There are three common ways:
+
+- **Commands with an inverse.** Each change knows how to undo itself.
+  Every new kind of edit needs a hand-written inverse, and those inverses
+  are where the bugs are.
+- **Snapshots.** Keep the value before the change and put it back on undo.
+  This needs no inverses. Our values are small (a patch, a jingle and a
+  look are each a few KB; a queue is a list of paths), and `Arc` sharing
+  makes them cheaper still.
+- **Replay** of recorded actions from a checkpoint. It is more machinery
+  than undo needs, and replaying must not re-trigger sounds or writes.
+
+**Choice: snapshots**, plus the practices most editors share:
+
+- **Linear history.** A new edit after an undo drops the redo path.
+- **One gesture is one step.** A slider drag, a note drag or resize, or a
+  held arrow key each make a single step.
+- **Only what is edited is recorded.** Selection, cursor and scroll are
+  restored with a step but are never steps of their own.
+- **Saving does not clear history.** "Unsaved" is a comparison with what
+  is kept.
+- **Bounded memory:** at most 200 steps per tab.
+
+## What the code already gives us (checked 2026-12-04)
+
+The player is one `State`, changed only by `core::update(state, Action)`,
+which returns `Effect`s for everything outside it. Edits already pass
+through one place each:
+
+- **Instruments:** every patch edit goes through `state.patches.edit(..)`
+  in `core/synth_tab.rs:154` (`Book<Patch>`).
+- **Jingles:** every jingle edit goes through `state.jingles.set(..)` in
+  `core/sequencer/grid.rs:83` (`Book<Jingle>`).
+- **Undo edits / As built:** these already use `Book::undo` (which drops
+  the draft; to be renamed `discard`) and `Book::revert` in the two tabs'
+  `library.rs`.
+- **Looks:** the Shader tab edits `ShaderTab::look: Option<Look>` directly,
+  with its own kept list (`ShaderTab::kept`). Looks are **not** a `Book`
+  yet.
+- **The queue:** `QueueState::paths` mirrors the engine's queue. Edits are
+  sent to the engine (`Command::Enqueue`, `Remove`, `Move`), and the
+  engine's queue comes back. Playback moves `current`.
+- **Sound and picture already follow:** the book's revision tells the game
+  and the preview that an item changed, so a restored value is heard or
+  drawn like any edit.
+
+## The design
+
+### One history, in `core/history.rs`
+
+```rust
+/// Which timeline a step belongs to: the tab it was made on.
+enum Scope { Synth, Sequencer, Shader, Queue }
+
+/// What a step changed, before and after: a snapshot of one thing.
+enum Snapshot {
+    Instrument { name: String, value: Option<Arc<Patch>> },  // the draft
+    Jingle     { name: String, value: Option<Arc<Jingle>> },
+    Look       { name: String, value: Option<Arc<Look>> },
+    Queue      { paths: Arc<Vec<PathBuf>> },
+}
+
+struct Step { before: Snapshot, after: Snapshot, gesture: Option<GestureId>, at_ms: u64 }
+
+struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> + position
+```
+
+- `History::record(scope, before, after, gesture)` adds a step, or merges
+  it into the last step if it carries the same gesture.
+- `History::undo(scope)` and `History::redo(scope)` return the snapshot to
+  put back.
+- One function, `restore(state, snapshot, fx)`, puts a snapshot back:
+  - `Instrument`, `Jingle` and `Look` set the book's draft, select the
+    item (and its tab's cursor) so the change is visible, and let the
+    revision carry it to the sound and picture;
+  - `Queue` sends one engine command (below).
+- The snapshot kinds are the only per-tab knowledge, and they live in this
+  one file. A future tab that edits through a `Book` adds one variant and
+  needs no new mechanism.
+
+### Recording at the choke points, not in the tabs
+
+- **`Book::edit`, `Book::set`, `Book::discard` and `Book::revert` record.**
+  The book takes the history and the scope, or returns the before/after
+  that the caller hands to the history; whichever is cleaner. Saving, Undo
+  edits and As built are therefore ordinary steps and can be undone too.
+- **Looks become a `Book<Look>`** (`LookBook`), the built-in presets
+  beneath and the user's kept ones over them. The Shader tab's `look` and
+  `kept` fields become a selected name into that book. This is the one
+  real refactor: afterwards all three editing tabs share one store and
+  one recording point.
+- **Queue edits record in one function** that every queue change from the
+  user passes through (enqueue, remove, move, drag end, clear, playlist
+  load). Playback's own changes (track started, track finished, `current`)
+  never record.
+
+### Gestures
+
+- The GUI sends `Action::Gesture(Begin(id))` on pointer down on a slider,
+  knob, note or queue row, and `Gesture(End)` on pointer up. Held keys
+  already report their release (`Action::Released`), which becomes the end
+  of a key gesture.
+- Every edit inside one gesture merges into one step.
+- Fallback: edits to the same item within 400 ms, with no gesture, merge
+  too. This covers key repeat where no release arrives.
+
+### Keys
+
+- `Op::Undo` and `Op::Redo` live in `core/keymap`, bound to Ctrl+Z,
+  Ctrl+Shift+Z and Ctrl+Y, with Cmd instead of Ctrl on macOS. The keymap
+  already handles modifiers (Ctrl+S saves the queue).
+- They act on the scope of the tab shown. On a tab with no scope (Browser,
+  Karaoke, Mixer, Themes, Settings) they do nothing, with a short notice.
+- While a text field has the keys (search, a name prompt), Ctrl+Z stays
+  the field's own.
+- They go into the key-shadowing test, the help and the README.
+
+### The queue: undo without disturbing playback
+
+- A queue snapshot is the list of paths in order.
+- Undo restores the order with **one new engine command**,
+  `Command::Arrange(Vec<PathBuf>)`. It replaces the upcoming queue while
+  the song playing keeps playing at its position. The engine finds the
+  playing song in the new list, or keeps it as the current song if the
+  undo removed it.
+- Songs that finished playing since the step come back as upcoming.
+- Playback is never undone: it never pauses, seeks or skips.
+
+### "As built" always works
+
+- It is enabled for a built-in item whenever its status is not `AsBuilt`
+  (an unsaved edit, a kept copy, or both). It drops the draft and deletes
+  a kept copy if there is one.
+- The prompt says what goes: "your unsaved edits", "your saved changes",
+  or both.
+- Since it is a step in the history, Ctrl+Z brings the edits back. Only
+  the draft comes back; a deleted file stays deleted until Save.
+
+## Out of scope at first
+
+- Deleting and renaming files (the library's Delete, Rename, Save as).
+  These stay confirmed actions, not undo steps.
+- Settings, the mixer, the Themes tab's maps, and browsing. Each can
+  become a scope later through the same `Scope` and `Snapshot`.
+- Undo surviving a restart. History lives in memory only.
+
+## Open questions for the owner
+
+1. **Naming.** The header's "Undo edits" button will sit beside a Ctrl+Z
+   "undo". Rename the button "Discard edits" (key `u` unchanged)?
+2. **Switching items.** If an undo reaches an item that is not selected,
+   it selects it first, so you see what changed. Is that right, or should
+   it undo without moving you?
+
+## Stages (each reviewed until approved, full gate, signed, landed)
+
+1. `core/history.rs`, recording in `Book`, the gestures, the keys, and undo
+   on the Synth and Sequencer tabs. "As built" always enabled.
+2. Looks onto `Book<Look>`, and undo on the Shader tab.
+3. The queue: `Command::Arrange` in the engine, recording queue edits, and
+   undo on the Queue tab.
+
+## Verification
+
+- **Unit:** `History` (record, merge by gesture and by time, undo, redo,
+  dropped redo, the 200-step bound); each choke point records exactly one
+  step per edit; restoring a snapshot reselects the item.
+- **Window tests:** in each scope, an edit followed by Ctrl+Z puts it
+  back, and Ctrl+Shift+Z redoes it. A slider drag is one step. Typing in
+  the search does not undo.
+- **Engine:** `Arrange` keeps the playing song, its position and the
+  output untouched; checked with real files at the device's rates.
+- **By hand:** in the rebuilt exe, Bell then Pluck then Ctrl+Z twice; a
+  queue move undone while a song plays without a click or a gap.
