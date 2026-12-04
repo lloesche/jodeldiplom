@@ -149,7 +149,14 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   the song playing keeps playing at its position. The engine finds the
   playing song in the new list, or keeps it as the current song if the
   undo removed it.
-- Songs that finished playing since the step come back as upcoming.
+- The list sent is built by the frontend from the snapshot and the queue
+  now. Songs already played stay before the playing song. A song that was
+  upcoming in the snapshot stays upcoming, even if songs around it have
+  played since; it goes right after the playing song if its old place is
+  now behind it. This way an undone removal is heard, not skipped.
+- The frontend does not guess the engine's result. It counts the command
+  in `pending`, as for Move and Remove, and takes the one `QueueChanged`
+  the engine answers with.
 - Playback is never undone: it never pauses, seeks or skips.
 
 ### "As built" always works
