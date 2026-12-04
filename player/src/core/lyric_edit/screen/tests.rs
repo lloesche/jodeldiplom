@@ -787,7 +787,8 @@ fn edits_are_kept_where_the_kept_text_is_outdated() {
 }
 
 /// Revert while the text as found is not at hand: no edits written, the
-/// editor closed, nothing noted (nothing to put in their place).
+/// editor closed, nothing noted and the song's steps forgotten (nothing to
+/// put in their place, no undo to promise or to put edits back).
 #[test]
 fn revert_without_the_found_text_writes_no_edits_and_closes() {
     let mut s = state();
@@ -799,7 +800,18 @@ fn revert_without_the_found_text_writes_no_edits_and_closes() {
     let fx = input(&mut s, LyricsEdit::Revert);
     assert_eq!(written(&fx), [None]);
     assert_eq!(s.screen, Screen::Main);
-    assert_eq!(depth(&s), (1, 0));
+    let said = &s.message.as_ref().unwrap().text;
+    assert_eq!(
+        said,
+        "Every edit forgotten: the lyrics as found, timed again"
+    );
+    assert_eq!(depth(&s), (0, 0));
+    // The lyrics found again: no undo puts the edits back over them.
+    answer(&mut s, None, None);
+    op(&mut s, Op::LyricsEditor);
+    let fx = op(&mut s, Op::Undo);
+    assert!(written(&fx).is_empty());
+    assert_eq!(s.message.as_ref().unwrap().text, "Nothing to undo");
 }
 
 /// An answer for an undone edit arriving after the editor closed is not
@@ -835,4 +847,46 @@ fn only_answers_for_other_words_are_kept_out() {
     assert_eq!(shown(&s), timed);
     assert_eq!(editor(&s).lyrics, timed, "the editor takes it");
     assert!(editor(&s).word().is_some());
+}
+
+/// A write lands once its answer comes: after the lyrics are back as found
+/// (an undo, Revert) or edits have landed, an answer of another text (a
+/// better fitting one found) is shown, not kept out.
+#[test]
+fn a_write_landed_lets_later_answers_through() {
+    let mut s = state();
+    let path = PathBuf::from("/m/a.flac");
+    let shown = |s: &State| match s.karaoke.lyrics.get(&path) {
+        Some(SongLyrics::Found { shown, .. }) => Lyrics::clone(shown),
+        other => panic!("{other:?}"),
+    };
+    let mut better = found_of();
+    better.lines[0].words[2].text = "tree".into();
+    let mut timed = better.clone();
+    timed.lines[0].words[0].start = Some(9.9);
+    // Undone back to as found, the editor closed.
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    op(&mut s, Op::Undo);
+    op(&mut s, Op::Back);
+    answer_with(&mut s, None, Some(timed.clone()), Some(better.clone()));
+    assert_eq!(shown(&s), timed, "after an undo to as found");
+    // Revert.
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    input(&mut s, LyricsEdit::AskRevert(true));
+    input(&mut s, LyricsEdit::Revert);
+    answer_with(&mut s, None, Some(timed.clone()), Some(better.clone()));
+    assert_eq!(shown(&s), timed, "after Revert");
+    // Edits landed by their answer, then another text.
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    let marked = editor(&s).lyrics.clone();
+    op(&mut s, Op::Back);
+    answer(&mut s, Some(&marked), Some(marked.clone()));
+    assert!(s.karaoke.written.is_empty(), "landed");
+    answer_with(&mut s, None, Some(timed.clone()), Some(better));
+    assert_eq!(shown(&s), timed, "after edits landed");
 }

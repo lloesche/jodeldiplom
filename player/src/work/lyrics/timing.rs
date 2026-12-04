@@ -93,14 +93,15 @@ impl Job {
     /// song's from now on; not one that fits and was timed with the
     /// repeats heard put in ([`jodel_lyrics::prepare::text`]): it stays as
     /// found, and the repeats are put in again, as heard then, whenever it
-    /// is timed.
-    fn store(self, song: Option<&Path>, timed: &Lyrics) -> Lyrics {
+    /// is timed. With its text as found, taken as the job is used up: the
+    /// edits' from the look-up, a text found's itself ([`Job::found`]).
+    fn store(self, song: Option<&Path>, timed: &Lyrics) -> (Lyrics, Option<Box<Lyrics>>) {
         match self {
-            Job::Edited { edits, .. } => {
+            Job::Edited { edits, found } => {
                 if let Some(song) = song {
                     let _ = store::store_edited(song, &edits, timed);
                 }
-                edits
+                (edits, found)
             }
             Job::Found(text) => {
                 let swapped = timed.timing.fit.is_some_and(|f| f.swapped);
@@ -117,7 +118,8 @@ impl Job {
                     }
                     let _ = store::store_timed(song, timed);
                 }
-                text
+                let found = Some(Box::new(text.clone()));
+                (text, found)
             }
         }
     }
@@ -231,12 +233,7 @@ pub(super) fn time_words(
                 continue;
             }
         };
-        let edited_found = match &job {
-            Job::Edited { found, .. } => Some(found.clone()),
-            Job::Found(_) => None,
-        };
-        let lyrics = job.store(song, &timed);
-        let found = edited_found.unwrap_or_else(|| Some(Box::new(lyrics.clone())));
+        let (lyrics, found) = job.store(song, &timed);
         if let Some(preview) = Preview::of(&timed) {
             told(&path, Words::Timed(Arc::new(preview)));
         }

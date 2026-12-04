@@ -42,7 +42,7 @@ use std::sync::Arc;
 use jodel_lyrics::{Line, Lyrics, Word, WordAt};
 
 use super::history::{Scope, Snapshot};
-use super::karaoke::{self, SongLyrics};
+use super::karaoke::{self, SongLyrics, Written};
 use super::{Effect, Screen, State};
 use crate::core::timeview::PanInput;
 use screen::{Ctx, Draft, Held};
@@ -768,8 +768,8 @@ fn changed(state: &mut State, before: Lyrics, fx: &mut Vec<Effect>) {
 /// Revert: every edit of the song forgotten and the editor closed. Where
 /// the text as found is at hand, it takes the place of the editor's lyrics,
 /// a change as any other (undone, the edits come back), written as no
-/// edits; else no edits are written and nothing is noted (there is nothing
-/// to put in their place, nor to undo to).
+/// edits; else no edits are written, nothing is noted and the song's steps
+/// are forgotten (there is nothing to put in their place, nor to undo to).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(editor) = editor(state) else {
         return;
@@ -780,18 +780,23 @@ fn revert(state: &mut State, fx: &mut Vec<Effect>) {
         return;
     };
     editor.screen.asking = false;
-    match found {
+    let said = match found {
         Some(found) => {
             let before = std::mem::replace(&mut editor.lyrics, found);
             changed(state, before, fx);
+            "Every edit forgotten: the lyrics as found, timed again (undo in the editor brings them back)"
         }
         None => {
-            state.karaoke.written.remove(&path);
+            // Nothing to undo to: the song's steps would put the edits
+            // forgotten back over the lyrics found again.
+            state.history.forget_lyrics(&path);
+            state.karaoke.written.insert(path.clone(), Written::AsFound);
             fx.push(Effect::SaveLyricEdits(path, None));
+            "Every edit forgotten: the lyrics as found, timed again"
         }
-    }
+    };
     state.screen = Screen::Main;
-    state.info("Every edit forgotten: the lyrics as found, timed again (undo in the editor brings them back)");
+    state.info(said);
 }
 /// An undo or a redo ([`crate::core::history::restore`]): `lyrics` put back
 /// as the song at `path`'s, in place of `from` (the step's other end), not
@@ -851,7 +856,8 @@ fn kept(state: &mut State, lyrics: Arc<Lyrics>, fx: &mut Vec<Effect>) {
     let path = editor.path.clone();
     let edits = (!as_found(state, editor)).then(|| lyrics.edits());
     let k = &mut state.karaoke;
-    k.written.insert(path.clone(), lyrics.edits());
+    let written = edits.clone().map_or(Written::AsFound, Written::Edits);
+    k.written.insert(path.clone(), written);
     if let Some(SongLyrics::Found { shown, .. }) = k.lyrics.get_mut(&path) {
         *shown = lyrics;
     }

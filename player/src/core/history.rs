@@ -490,6 +490,13 @@ impl History {
         }
     }
 
+    /// Every edit of the song at `path` forgotten with nothing to undo to
+    /// (the lyrics editor's Revert without the text as found): its steps
+    /// forgotten, so none puts the edits back over the lyrics found again.
+    pub(crate) fn forget_lyrics(&mut self, path: &std::path::Path) {
+        self.forgot(&Item::Lyrics(path.to_owned()));
+    }
+
     /// The item `item` gone: its changes forgotten, a step left empty with
     /// them (another item made under its name is not it).
     fn forgot(&mut self, item: &Item) {

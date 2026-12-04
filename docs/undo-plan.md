@@ -390,9 +390,13 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   the text the edits were made from in the edits file itself
   (`docs/todo.md`).
 - An answer for edits since changed or undone (a timing under way) is not
-  shown, the editor open or not: `kept` notes the words last written of
-  each song (`KaraokeState::written`), and an answer with other words
-  (text and marks, `lyric_edit::same_words`) keeps what the song showed.
+  shown, the editor open or not: `kept` notes the write in flight of
+  each song (`KaraokeState::written`: `Written::Edits`, or
+  `Written::AsFound` for no edits), and an answer with other words (text
+  and marks, `lyric_edit::same_words`; for `AsFound`, any answer that is
+  not the user's edits) keeps what the song showed. The answer for the
+  write lands it (the entry goes), so later answers, a better fitting text
+  found among them, are taken; `want_lyrics` drops it with the song.
   The editor takes an answer of its words timed again by the same rule
   (`timed_again`), whatever its lines or source.
 - Revert is an ordinary step (`lyric_edit::revert`): the text as found in
@@ -400,9 +404,10 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   undone in the editor, the edits come back and are written again. Until
   it is timed again the song shows the text as found untimed (the step's
   end is untimed too). Without the text as found at hand it writes no
-  edits and closes, noting nothing; the question is cleared either way.
-  No step is forgotten by the editor (`History::forgot` is private
-  again).
+  edits and closes, noting nothing, says so without promising an undo, and
+  forgets the song's steps (`History::forget_lyrics`, the one entry to the
+  private `forgot`), so no undo puts the edits back over the lyrics found
+  again; the question is cleared either way.
 - The song timed again with its edits (`timed_again`) changes times only
   and records nothing.
 - Tests (`core::lyric_edit::screen` unless said):
@@ -419,7 +424,8 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   - unknown found text: `edits_are_kept_while_the_found_text_is_not_at_hand`,
     `edits_are_kept_where_the_kept_text_is_outdated`,
     `revert_without_the_found_text_writes_no_edits_and_closes`;
-  - answers: `only_answers_for_other_words_are_kept_out`;
+  - answers: `only_answers_for_other_words_are_kept_out`,
+    `a_write_landed_lets_later_answers_through`;
   - across songs: `an_undo_of_another_songs_change_goes_to_that_song`,
     `an_undo_of_a_song_no_longer_at_hand_is_passed_over`;
   - sharing: `neighbouring_steps_share_their_lyrics`;

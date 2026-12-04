@@ -134,6 +134,14 @@ pub fn mic_wanted(state: &State) -> bool {
     state.showing(Side::Karaoke) || in_mode(state) || super::desk::listens(state)
 }
 
+/// A write of the lyrics editor's in flight ([`KaraokeState::written`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    /// These words (the edits written).
+    Edits(jodel_lyrics::Lyrics),
+    /// No edits: the lyrics as found (any answer of a text found lands it).
+    AsFound,
+}
 /// The Karaoke tab's and mode's state.
 #[derive(Clone, Debug, Default)]
 pub struct KaraokeState {
@@ -147,10 +155,11 @@ pub struct KaraokeState {
     pub lyrics: HashMap<PathBuf, SongLyrics>,
     /// The files whose lyrics were last wanted, in order.
     pub lyrics_wanted: Vec<PathBuf>,
-    /// The words last written of each song the lyrics editor changed
-    /// (`crate::core::lyric_edit`): an answer with others (for edits since
-    /// changed or undone) does not take the place of what the song shows.
-    pub written: HashMap<PathBuf, jodel_lyrics::Lyrics>,
+    /// What the lyrics editor wrote last of each song, while that write is
+    /// in flight (`crate::core::lyric_edit`): an answer for other words
+    /// (edits since changed or undone) does not take the place of what the
+    /// song shows; the answer for it lands it (the entry goes).
+    pub written: HashMap<PathBuf, Written>,
     /// The slider the arrow keys move on the tab.
     pub focus: Slider,
     /// The slider being dragged with the mouse.

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use jodel_lyrics::{Detail, Lyrics, Source};
 
-use super::{in_mode, song_index, SONGS_AHEAD};
+use super::{in_mode, song_index, Written, SONGS_AHEAD};
 use crate::core::{Effect, Side, State};
 use crate::work::lyrics::Answer;
 
@@ -153,6 +153,7 @@ pub(crate) fn want_lyrics(state: &mut State, fx: &mut Vec<Effect>) {
     let k = &mut state.karaoke;
     k.lyrics
         .retain(|p, l| wanted.contains(p) && !matches!(l, SongLyrics::Failed(_)));
+    k.written.retain(|p, _| wanted.contains(p));
     let ask: Vec<PathBuf> = wanted
         .iter()
         .filter(|p| !k.lyrics.contains_key(*p))
@@ -182,21 +183,27 @@ pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
         let mut lyrics = SongLyrics::from_answer(answer);
         // An answer for words other than the editor last wrote (edits since
         // changed or undone, its timing under way): what the song shows
-        // stays, the editor open or not.
+        // stays, the editor open or not. The answer for them lands the
+        // write: later answers are taken as they come.
         let k = &mut state.karaoke;
         if let (
             SongLyrics::Found {
                 lyrics: words,
                 shown,
-                ..
+                found,
             },
             Some(written),
         ) = (&mut lyrics, k.written.get(&path))
         {
-            if !crate::core::lyric_edit::same_words(words, written) {
-                if let Some(SongLyrics::Found { shown: was, .. }) = k.lyrics.get(&path) {
-                    *shown = Arc::clone(was);
-                }
+            let landed = match written {
+                Written::Edits(edits) => crate::core::lyric_edit::same_words(words, edits),
+                // A text found (not the user's edits): its own text as found.
+                Written::AsFound => found.as_ref().is_some_and(|f| **f == **words),
+            };
+            if landed {
+                k.written.remove(&path);
+            } else if let Some(SongLyrics::Found { shown: was, .. }) = k.lyrics.get(&path) {
+                *shown = Arc::clone(was);
             }
         }
         k.lyrics.insert(path.clone(), lyrics);
