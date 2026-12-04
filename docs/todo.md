@@ -105,7 +105,9 @@ Work agreed on but not started, roughly in the order it was raised.
   independent layers each theme can switch on and tune: **sparkles**
   (fine dense silvery specks, density by tier) and **confetti** (matte
   half-buried chips, e.g. one per word of a streak in its tier's
-  colour). Either, both or neither.
+  colour). Either, both or neither. The default theme's unsung dough is
+  **classic yellow** (round 7, F:\MQA\tmp\mockups\fix; palette sampled in
+  F:\MQA\tmp\mockups\dough-palette.md).
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
