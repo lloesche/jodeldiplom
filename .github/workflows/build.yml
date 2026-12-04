@@ -68,8 +68,12 @@ jobs:
       - name: Check lints
         if: ${{ !cancelled() }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The window tests skip where iced has no GPU renderer (the Linux
+      # runners); the macOS runner has a GPU, so there a skip fails instead.
       - name: Run the tests
         if: ${{ !cancelled() }}
+        env:
+          JODEL_REQUIRE_GPU: ${{ matrix.platform == 'macos' && '1' || '' }}
         run: cargo test --workspace --locked --no-fail-fast
       - name: Build and stage the bundle
         id: bundle
