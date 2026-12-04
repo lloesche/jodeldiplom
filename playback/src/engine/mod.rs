@@ -48,7 +48,8 @@
 //! `moving` (what moves the playing track: a jump or a move onto a map,
 //! one at a time, and the second reading of it a move may need), `switch`
 //! (moving a track to a new route), `play` (opening, starting, seeking,
-//! stopping and running into the next track), `jump`, `queue`,
+//! stopping and running into the next track), `jump`, `queue`, `arrange`
+//! (where each track goes when the queue is given anew),
 //! `transition` (a transition compiled onto a desk), `heads` (a second
 //! output on the desk, for a transition's next track), `along` (a head
 //! read along a time map), `key` (the head on air in another key, on such
@@ -70,6 +71,7 @@ use crate::target::OutputTarget;
 
 mod along;
 mod api;
+mod arrange;
 mod cues;
 mod drop;
 mod heads;
@@ -87,6 +89,7 @@ mod track;
 mod transition;
 
 pub use api::{Command, Event, PlayState, Player, PlayerOptions, Position, TrackStart};
+pub use arrange::arranged;
 pub use heads::{Head, HeadFaders};
 pub use jump::JumpAt;
 pub use lanes::MakeStems;
@@ -260,19 +263,11 @@ impl Engine {
             Command::Enqueue(paths) => {
                 self.queue.extend(paths);
                 self.emit_queue();
-                if self.finishing && self.next.is_none() {
-                    if let Some(last) = self.tail.take() {
-                        self.cues.retract(0, |e| matches!(e, CueEvent::QueueEnded));
-                        self.finishing = false;
-                        let end = self.head.out.as_ref().map_or(0, |o| o.output.written());
-                        if let Err(error) = self.after_end(last + 1, end) {
-                            self.fail(None, error);
-                        }
-                    }
-                }
+                self.run_on();
             }
             Command::Remove(index) => self.remove_track(index),
             Command::Move { from, to } => self.move_track(from, to),
+            Command::Arrange(paths) => self.arrange(paths),
             Command::Pause => {
                 if self.paused || self.head.out.is_none() {
                     return;

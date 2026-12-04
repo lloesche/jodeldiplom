@@ -86,8 +86,8 @@ mod warping;
 
 pub use desk::StemDesk;
 pub use engine::{
-    Command, Event, Head, HeadFaders, JumpAt, MakeStems, PlayState, Player, PlayerOptions,
-    Position, TrackStart,
+    arranged, Command, Event, Head, HeadFaders, JumpAt, MakeStems, PlayState, Player,
+    PlayerOptions, Position, TrackStart,
 };
 pub use error::Error;
 pub use input::Input;

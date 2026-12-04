@@ -135,6 +135,11 @@ impl CueQueue {
         self.0.iter().position(|c| first(&c.event))
     }
 
+    /// What `pick` takes from the first cue it takes anything from.
+    pub(super) fn find_map<T>(&self, pick: impl Fn(&CueEvent) -> Option<T>) -> Option<T> {
+        self.0.iter().find_map(|c| pick(&c.event))
+    }
+
     /// The cues from the one at `position` on go; the output frame of that
     /// one.
     pub(super) fn cut_at(&mut self, position: usize) -> u64 {

@@ -75,6 +75,21 @@ pub enum Command {
         /// Its index after.
         to: usize,
     },
+    /// Gives the queue anew: these tracks, in this order (an undo puts a
+    /// queue back so). The track heard plays on where it is, never paused,
+    /// sought, cut or reopened: it is found in the new list by its path
+    /// (of a path there more than once, the one nearest its old index; of
+    /// two as near, the earlier), and when the list leaves it out it stays
+    /// in the queue where its old index falls in the list (clamped to its
+    /// end), the list's tracks from there on following it. What follows
+    /// it, decided already (the next track decoded ahead or waiting, a
+    /// transition prepared or mixed, held for, the queue's end), stays
+    /// when the same track still follows it, and is decided again
+    /// otherwise (as [`Command::Remove`] does for the next track taken
+    /// out); a transition whose next track no longer follows is called
+    /// off. [`Event::QueueChanged`] comes once, with the queue as it is
+    /// then ([`crate::arranged`] says what it will be).
+    Arrange(Vec<PathBuf>),
     /// Pauses the output.
     Pause,
     /// Resumes after [`Command::Pause`].
@@ -476,6 +491,11 @@ impl Player {
     /// [`Command::Move`].
     pub fn move_track(&self, from: usize, to: usize) -> Result<(), Error> {
         self.send(Command::Move { from, to })
+    }
+
+    /// [`Command::Arrange`].
+    pub fn arrange(&self, paths: Vec<PathBuf>) -> Result<(), Error> {
+        self.send(Command::Arrange(paths))
     }
 
     /// [`Command::Enqueue`].

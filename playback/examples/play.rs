@@ -5,6 +5,8 @@
 //!   --device X       the output device: default, an id or part of a name
 //!   --null           play into a null output on a real-time clock (no device)
 //!   --seconds N      stop after N seconds
+//!   --arrange S:ORDER  after S seconds give the queue anew as ORDER, the
+//!                    files' numbers from 1 (`3,1,2`; none: an empty list)
 //! ```
 //!
 //! The player plays on an input of a mixer, which opens the device once,
@@ -26,6 +28,8 @@ struct Arguments {
     device: String,
     null: bool,
     seconds: Option<f64>,
+    /// `--arrange`: when, and the files' indices in the new order.
+    arrange: Option<(f64, Vec<usize>)>,
 }
 
 fn parse() -> Result<Arguments, String> {
@@ -34,6 +38,7 @@ fn parse() -> Result<Arguments, String> {
         device: "default".into(),
         null: false,
         seconds: None,
+        arrange: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -48,6 +53,7 @@ fn parse() -> Result<Arguments, String> {
                         .map_err(|_| "--seconds takes a number")?,
                 )
             }
+            "--arrange" => arguments.arrange = Some(arrangement(&value("--arrange")?)?),
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             file => arguments.files.push(file.into()),
@@ -56,7 +62,29 @@ fn parse() -> Result<Arguments, String> {
     if arguments.files.is_empty() {
         return Err("give at least one file".into());
     }
+    let count = arguments.files.len();
+    if let Some((_, order)) = &arguments.arrange {
+        if order.iter().any(|&i| i >= count) {
+            return Err(format!("--arrange numbers the {count} files from 1"));
+        }
+    }
     Ok(arguments)
+}
+
+/// `--arrange`'s `S:ORDER`.
+fn arrangement(text: &str) -> Result<(f64, Vec<usize>), String> {
+    let bad = || "--arrange takes S:ORDER, as 5:3,1,2".to_string();
+    let (at, order) = text.split_once(':').ok_or_else(bad)?;
+    let at: f64 = at.parse().map_err(|_| bad())?;
+    let order = order
+        .split(',')
+        .filter(|n| !n.is_empty())
+        .map(|n| match n.trim().parse::<usize>() {
+            Ok(n) if n > 0 => Ok(n - 1),
+            _ => Err(bad()),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((at, order))
 }
 
 fn main() -> ExitCode {
@@ -66,7 +94,9 @@ fn main() -> ExitCode {
             if !message.is_empty() {
                 eprintln!("play: {message}");
             }
-            eprintln!("usage: play FILE... [--device X] [--null] [--seconds N]");
+            eprintln!(
+                "usage: play FILE... [--device X] [--null] [--seconds N] [--arrange S:ORDER]"
+            );
             return ExitCode::from(2);
         }
     };
@@ -92,6 +122,7 @@ fn main() -> ExitCode {
         ..PlayerOptions::default()
     };
     let (player, events) = Player::new(Box::new(input), options);
+    let files = arguments.files.clone();
     if player.load(arguments.files).is_err() || player.play(0).is_err() {
         eprintln!("play: the engine stopped");
         return ExitCode::FAILURE;
@@ -99,8 +130,20 @@ fn main() -> ExitCode {
     let deadline = arguments
         .seconds
         .map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
+    let started = Instant::now();
+    let mut arrange = arguments.arrange;
     let mut failed = false;
     loop {
+        if let Some((_, order)) = arrange.take_if(|(at, _)| started.elapsed().as_secs_f64() >= *at)
+        {
+            let numbers: Vec<String> = order.iter().map(|i| (i + 1).to_string()).collect();
+            println!("arranging: {}", numbers.join(","));
+            let paths = order.iter().map(|&i| files[i].clone()).collect();
+            if player.arrange(paths).is_err() {
+                eprintln!("play: the engine stopped");
+                return ExitCode::FAILURE;
+            }
+        }
         let wait = deadline.map_or(Duration::from_millis(200), |d| {
             d.saturating_duration_since(Instant::now())
                 .min(Duration::from_millis(200))
@@ -113,7 +156,19 @@ fn main() -> ExitCode {
             continue;
         };
         match event {
-            Event::QueueChanged { queue, .. } => println!("queue: {} tracks", queue.len()),
+            Event::QueueChanged { queue, current } => {
+                let name = |p: &PathBuf| {
+                    p.file_name()
+                        .map_or(String::new(), |n| n.to_string_lossy().into())
+                };
+                let names: Vec<String> = queue.iter().map(name).collect();
+                let heard = current.map_or("none".into(), |i| (i + 1).to_string());
+                println!(
+                    "queue: {} tracks [{}], heard: {heard}",
+                    queue.len(),
+                    names.join(", ")
+                );
+            }
             Event::State(state) => println!("state: {state:?}"),
             Event::TrackStarted(start) => {
                 let info = &start.info;

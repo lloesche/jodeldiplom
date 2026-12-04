@@ -233,6 +233,48 @@ fn the_next_track_moved_away_in_the_window_fades_out() {
     assert!(next.info.path.ends_with("2.wav"), "{:?}", next.info.path);
 }
 
+/// The queue given anew in the window ([`Command::Arrange`]): with the
+/// next track still after the playing one (the third taken out, put
+/// before them) the mix goes on and finishes, on the tracks' new indices;
+/// with another after it, it is called off as a move would, and that one
+/// follows the playing track.
+#[test]
+fn the_queue_given_anew_in_the_window_keeps_or_calls_off_the_mix() {
+    let _serial = serial();
+    let (dir, _, desk) = three("desk-arranged-kept", 12.0, options());
+    let file = |k: usize| dir.join(format!("{k}.wav"));
+    desk.player.transition(plan(0, 5.0, 1.0)).unwrap();
+    let mut seen = heard_at(&desk, 0, 6.0);
+    desk.player
+        .arrange(vec![file(2), file(0), file(1)])
+        .unwrap();
+    seen.extend(step_until(&desk.gate, &desk.events, |e| {
+        matches!(e, Event::Transition(TransitionState::Finished))
+    }));
+    drop(desk);
+    assert_eq!(cancelled(&seen), None, "{seen:?}");
+    let next = started(&seen).into_iter().find(|s| s.head == 1).unwrap();
+    assert_eq!((next.index, next.info.path.clone()), (2, file(1)));
+    // The next track taken from after the playing one.
+    let (dir, _, desk) = three("desk-arranged-off", 12.0, options());
+    let file = |k: usize| dir.join(format!("{k}.wav"));
+    desk.player.transition(plan(0, 5.0, 1.0)).unwrap();
+    let mut seen = heard_at(&desk, 0, 6.0);
+    desk.player
+        .arrange(vec![file(0), file(2), file(1)])
+        .unwrap();
+    seen.extend(step_until(
+        &desk.gate,
+        &desk.events,
+        |e| matches!(e, Event::TrackStarted(s) if s.index == 1),
+    ));
+    assert!(guest_closes(&desk), "the next track's output is still open");
+    drop(desk);
+    assert_eq!(cancelled(&seen), Some("the queue changed"), "{seen:?}");
+    let next = started(&seen).into_iter().find(|s| s.index == 1).unwrap();
+    assert_eq!(next.info.path, file(2));
+}
+
 /// The device's samples of one stream.
 fn samples_of(streams: &[(jodel_output::StreamFormat, Vec<u8>)]) -> Vec<i32> {
     assert_eq!(streams.len(), 1);

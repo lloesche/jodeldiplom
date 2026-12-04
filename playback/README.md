@@ -203,7 +203,12 @@ player.play(0)?;
 ```
 
 Commands (`Command`, or the methods of the same names): `Load`, `Play(index)`,
-`Enqueue`, `Pause`, `Resume`, `Seek(seconds)`, `Next`, `Previous`, `Stop`,
+`Enqueue`, `Remove(index)`, `Move { from, to }`, `Arrange(paths)` (the queue given
+anew, as an undo puts it back: the track heard plays on untouched, found by
+its path, the one nearest its old index of a path there twice, the earlier of
+two as near; left out of the list, it stays where its old index falls in it;
+what was decoded or prepared to follow it is decided again when another track
+follows it now; `arranged(queue, paths, current)` says the queue it makes), `Pause`, `Resume`, `Seek(seconds)`, `Next`, `Previous`, `Stop`,
 `SetSettings`, `Transition(plan)`, `CancelTransition`, `Jump { index, to,
 at: Now | At(seconds) }` and `JumpWindow { back, ahead }` (jumps within the
 playing track: below), `PlayIn { index, lead }` (the track from its start
@@ -225,7 +230,7 @@ Events (`Event`), track events in the order they are heard:
 
 | Event | When |
 |---|---|
-| `QueueChanged { queue, current }` | after `Load` and `Enqueue` |
+| `QueueChanged { queue, current }` | after `Load`, `Enqueue`, `Remove`, `Move` and `Arrange` (once each) |
 | `State(Playing \| Paused \| Stopped)` | play state changes |
 | `TrackStarted(TrackStart)` | a track starts to be heard: `info` (format, tags, cover), `route`, `output` (`StreamInfo`), `device`, `bit_perfect`, and `head`, the head it plays on (0 the first, 1 a desk's second: a transition's next track) |
 | `Position { index, head, seconds, frame, output_frame, key }` | each time the output has played `position_interval` more (by frames played, not the wall clock); `output_frame` counts that head's frames; `key` is the key heard there, in semitones |

@@ -436,3 +436,30 @@ fn a_transition_follows_its_tracks_through_the_queue() {
         transitions(&seen)
     );
 }
+
+/// Q1 for a queue given anew ([`jodel_playback::Command::Arrange`]) while
+/// the transition is prepared: the two tracks still in a row (a third put
+/// before them), it follows them and runs as planned.
+#[test]
+fn a_transition_prepared_follows_its_tracks_through_a_queue_given_anew() {
+    let _serial = serial();
+    let (dir, _b, desk) = rules_setup("rules-arrange", ALL);
+    let (c_path, _) = wav(&dir, "c.wav", 1.0, |_, _| 0.0);
+    desk.player
+        .transition(rules_plan(fade_lanes(), 1.0))
+        .unwrap();
+    // A at 2 s: the window (at 5 s) is near, its next track prepared.
+    let mut seen = step_until(
+        &desk.gate,
+        &desk.events,
+        |e| matches!(e, Event::Position(p) if p.output_frame >= 2 * u64::from(RATE)),
+    );
+    let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+    desk.player.arrange(vec![c_path, a, b]).unwrap();
+    seen.extend(step_to_end(&desk.gate, &desk.events));
+    drop(desk);
+    assert_ran_as_planned(&seen);
+    assert!(seen
+        .iter()
+        .any(|e| matches!(e, Event::TrackStarted(s) if s.index == 2)));
+}

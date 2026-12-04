@@ -1,14 +1,27 @@
 //! Changes to the queue while it plays ([`crate::Command::Remove`],
-//! [`crate::Command::Move`]): every index the engine holds (the track
+//! [`crate::Command::Move`], [`crate::Command::Arrange`]): every index the engine holds (the track
 //! playing and the one waiting, a switch, a transition, the cues still to
 //! be heard) is moved along with its track, so playback goes on as it
 //! was. The track being heard, removed, gives way to the one after it; a
 //! track decoded ahead of it and not heard yet goes without a break in it.
 
+use std::path::PathBuf;
+
 use super::api::Event;
+use super::arrange::arrange;
 use super::cues::CueEvent;
 use super::Engine;
 use crate::error::Error;
+
+/// What follows the track heard, decided once its last frame is written.
+struct Decided {
+    /// Where the cues of what follows begin in the queue of cues (none:
+    /// nothing of it is queued).
+    start: Option<usize>,
+    /// The track decoded ahead, waiting for the output to play out, or held
+    /// for (none: the queue ends after it).
+    next: Option<usize>,
+}
 
 /// What a track removed is to playback.
 enum Removed {
@@ -96,12 +109,22 @@ impl Engine {
         self.reindex(&gone(index));
         self.emit_queue();
         // Every cue from its start on is its own or a later track's.
+        self.follow_anew(start, index);
+    }
+
+    /// What follows the track heard, written to its end, is decided again:
+    /// the cues from the one at `start` on go (all are of what was to
+    /// follow it), what was written from that cue's frame on is taken back,
+    /// what was decoded or waiting for it is dropped, and track `next`
+    /// follows the track heard from there ([`Engine::after_end`]).
+    fn follow_anew(&mut self, start: Option<usize>, next: usize) {
         let from = start.map(|i| self.cues.cut_at(i));
         let mut end = 0;
         if let Some(out) = self.head.out.as_mut() {
             let written = out.output.written();
-            if let Some(from) = from {
-                if let Err(e) = out.output.retract(written.saturating_sub(from)) {
+            let back = from.map_or(0, |from| written.saturating_sub(from));
+            if back > 0 {
+                if let Err(e) = out.output.retract(back) {
                     return self.fail(None, e.into());
                 }
             }
@@ -110,7 +133,84 @@ impl Engine {
         self.drop_underway();
         self.finishing = false;
         self.tail = None;
-        if let Err(error) = self.after_end(index, end) {
+        if let Err(error) = self.after_end(next, end) {
+            self.fail(None, error);
+        }
+    }
+
+    /// [`crate::Command::Arrange`]: the queue given anew ([`super::arrange`]
+    /// says where each track goes), every index the engine holds moved
+    /// along with its track; the track heard plays on as it was. What
+    /// follows it, decided already (its last frame written: the next track
+    /// decoded ahead or waiting, held for, or the queue's end), stays when
+    /// the same tracks still follow it, and is decided again from the new
+    /// queue otherwise. A transition follows its tracks or is called off
+    /// ([`Engine::reindex_transition`]). The queue is said once.
+    pub(super) fn arrange(&mut self, paths: Vec<PathBuf>) {
+        let current = self.current_index();
+        let decided = self.decided();
+        let ahead = self.next.as_ref().or(self.head.playing.as_ref());
+        let ahead = ahead.map(|t| t.index).filter(|&i| Some(i) != current);
+        let old_len = self.queue.len();
+        let mut a = arrange(&self.queue, paths, current, ahead);
+        self.queue = std::mem::take(&mut a.queue);
+        self.reindex(&|i| a.to(i));
+        self.emit_queue();
+        let Some((heard, decided)) = decided else {
+            return self.run_on();
+        };
+        let Some(now) = a.to(heard) else {
+            return;
+        };
+        // The tracks from the one heard to the one decided follow it as
+        // they did (to the queue's end: and nothing more after them).
+        let same = |last: usize| (heard + 1..=last).all(|i| a.to(i) == Some(now + i - heard));
+        let holds = match decided.next {
+            Some(next) => same(next),
+            None => same(old_len - 1) && self.queue.len() == now + old_len - heard,
+        };
+        if !holds {
+            self.follow_anew(decided.start, now + 1);
+        }
+    }
+
+    /// What follows the track heard, when its last frame is written (its
+    /// end is queued) and no transition is under way: the track heard, and
+    /// what was decided.
+    fn decided(&self) -> Option<(usize, Decided)> {
+        let heard = self.heard.as_ref()?.index;
+        if self.transition_running() {
+            return None;
+        }
+        let ended = self
+            .cues
+            .position(|e| matches!(e, CueEvent::Ended { index } if *index == heard))?;
+        let start = (ended + 1 < self.cues.len()).then_some(ended + 1);
+        let held = self.cues.find_map(|e| match e {
+            CueEvent::Held { index } => Some(*index),
+            _ => None,
+        });
+        let next = self.next.as_ref().or(self.head.playing.as_ref());
+        let next = next.map(|t| t.index).filter(|&i| i != heard).or(held);
+        Some((heard, Decided { start, next }))
+    }
+
+    /// [`crate::Command::Enqueue`], [`crate::Command::Arrange`]: when the
+    /// queue had played out to its end and the last track is still playing
+    /// out, playback goes on gaplessly with the track after it, if there is
+    /// one now.
+    pub(super) fn run_on(&mut self) {
+        if !self.finishing || self.next.is_some() {
+            return;
+        }
+        let Some(last) = self.tail.filter(|&last| last + 1 < self.queue.len()) else {
+            return;
+        };
+        self.tail = None;
+        self.cues.retract(0, |e| matches!(e, CueEvent::QueueEnded));
+        self.finishing = false;
+        let end = self.head.out.as_ref().map_or(0, |o| o.output.written());
+        if let Err(error) = self.after_end(last + 1, end) {
             self.fail(None, error);
         }
     }
