@@ -484,8 +484,9 @@ impl App {
             // user's kept over the built-in ones: what the game plays.
             (app.state).take_library(crate::store::library::Reloaded::read(data));
             app.state.library_read_only = !migrated;
-            // The Shader tab's looks kept.
-            app.state.shader.kept = crate::store::looks::load_all(&data.looks());
+            // The Shader tab's looks kept, over the presets.
+            let kept = crate::store::looks::load_all(&data.looks());
+            app.state.looks = app.state.looks.reloaded(kept);
         }
         crate::trace::took("app: the session read", began, true);
         begins(Starting::Device);

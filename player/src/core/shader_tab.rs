@@ -12,13 +12,21 @@
 //! far it moves it. What the guards measure
 //! on what is drawn shows beside it ([`Readout`]): the most flashes in a
 //! second, the lyrics' contrast, the frame's exposure and the strength the
-//! look draws at; the stack's cost against the budget beside them. The
-//! stack can be kept in the data folder as a preset of the user's own ([`crate::store::looks`]); put back as built, a kept
+//! look draws at; the stack's cost against the budget beside them.
+//!
+//! The looks are a book ([`crate::core::book::LookBook`], [`State::looks`]):
+//! the tab holds the id of the one selected, every edit is that look's
+//! edit in the book (a preset keeps its edits while another is picked, and
+//! is marked edited), each a step of the tab's history
+//! ([`crate::core::history`]: `ctrl+z` undoes it, the look and its pass
+//! selected again). The stack can be kept in the data folder as a preset
+//! of the user's own ([`crate::store::looks`]); put back as built, a kept
 //! one deleted ([`revertible`]).
 
 use jodel_looks::presets;
 use jodel_looks::{Driver, Layer, Look, Pass};
 
+use super::book::Status;
 use super::keymap::Op;
 use super::{Effect, Side, State};
 
@@ -48,8 +56,9 @@ pub struct Readout {
 /// The Shader tab.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShaderTab {
-    /// The stack edited (none: the first preset's).
-    pub look: Option<Look>,
+    /// The look selected, edited, by its id in the book ([`State::looks`];
+    /// none, or one not there: the first preset).
+    pub selected: Option<String>,
     /// The preset selected in the list ([`listed`]).
     pub preset: usize,
     /// The search (none: none).
@@ -58,8 +67,6 @@ pub struct ShaderTab {
     pub layer: usize,
     /// The slider the pointer holds.
     pub dragging: Option<KnobRef>,
-    /// The presets kept on the tab, from the data folder.
-    pub kept: Vec<Look>,
     /// What the guards measured.
     pub readout: Readout,
 }
@@ -154,9 +161,19 @@ pub fn made_up_beat(state: &State) -> bool {
     shows(state) && super::karaoke::song_index(state).is_none()
 }
 
+/// The looks kept as the user's own (each as the book has it), in their
+/// ids' order.
+pub fn kept(state: &State) -> Vec<&Look> {
+    (state.looks.names())
+        .filter(|id| state.looks.kept(id).is_some())
+        .filter_map(|id| state.looks.get(id))
+        .collect()
+}
+
 /// The looks the list shows: the user's own, then every preset family's,
 /// then every pass as a look of its own under its pass family's group,
-/// each with its group's name, as the search finds them (none: all).
+/// each with its group's name and as the book has it, as the search finds
+/// them (none: all).
 pub fn listed(state: &State) -> Vec<(&str, &Look)> {
     let words: Vec<String> = (state.shader.search.as_ref())
         .map(|s| s.text().to_lowercase())
@@ -168,20 +185,29 @@ pub fn listed(state: &State) -> Vec<(&str, &Look)> {
         let text = format!("{family} {} {} {}", l.id, l.name, l.tags.join(" ")).to_lowercase();
         words.iter().all(|w| text.contains(w.as_str()))
     };
-    let kept = state.shader.kept.iter().map(|l| (YOURS, l));
+    let kept = kept(state).into_iter().map(|l| (YOURS, l));
     let built = (presets::families().iter())
         .chain(presets::pass_families())
-        .flat_map(|f| f.looks.iter().map(move |l| (f.family.as_str(), l)));
+        .flat_map(|f| {
+            (f.looks.iter()).map(move |l| (f.family.as_str(), state.looks.get(&l.id).unwrap_or(l)))
+        });
     kept.chain(built).filter(|(f, l)| found(f, l)).collect()
 }
 
-/// The stack edited: the tab's, else the first preset's (the built-in
-/// presets are never none: a test holds them).
-pub fn look(state: &State) -> &Look {
-    match &state.shader.look {
-        Some(l) => l,
-        None => &presets::all()[0],
+/// The id of the look selected: the tab's, where the book has it, else the
+/// first preset's (the built-in presets are never none: a test holds
+/// them).
+pub fn selected(state: &State) -> &str {
+    match state.shader.selected.as_deref() {
+        Some(id) if state.looks.get(id).is_some() => id,
+        _ => &presets::all()[0].id,
     }
+}
+
+/// The stack edited: the look selected as the book has it.
+pub fn look(state: &State) -> &Look {
+    let id = selected(state);
+    state.looks.get(id).unwrap_or(&presets::all()[0])
 }
 
 /// The pass of the stack selected, and its place.
@@ -206,14 +232,18 @@ pub fn drive(layer: &Layer, pass: &Pass, slot: usize) -> Option<(Driver, f32)> {
         .map(|d| (d.by, d.amount))
 }
 
-/// The stack changed by `change`, the selected pass kept in it; the tab's
-/// own from now on.
+/// Whether the look `id` has edits not kept yet.
+pub fn edited(state: &State, id: &str) -> bool {
+    state.looks.status(id).is_edited()
+}
+
+/// The look selected changed by `change` in the book (a step of the
+/// history), the selected pass kept in it.
 fn edit(state: &mut State, change: impl FnOnce(&mut Look, &mut usize)) {
-    let mut look = look(state).clone();
+    let id = selected(state).to_owned();
     let mut at = state.shader.layer;
-    change(&mut look, &mut at);
-    state.shader.layer = at.min(look.layers.len().saturating_sub(1));
-    state.shader.look = Some(look);
+    (state.looks).edit(&mut state.history, &id, |look| change(look, &mut at));
+    state.shader.layer = at.min(look(state).layers.len().saturating_sub(1));
 }
 
 /// The selected pass changed by `change`.
@@ -230,16 +260,38 @@ fn own_drives<'a>(layer: &'a mut Layer, pass: &Pass) -> &'a mut Vec<jodel_looks:
     layer.drive.get_or_insert_with(|| pass.natural.to_vec())
 }
 
-/// The preset at `k` in the list selected, and the stack made it.
+/// The preset at `k` in the list selected, the stack it (as the book has
+/// it), its first pass selected.
 fn pick(state: &mut State, k: usize) {
     let listed = listed(state);
-    let Some(&(_, look)) = listed.get(k.min(listed.len().saturating_sub(1))) else {
+    let Some(last) = listed.len().checked_sub(1) else {
         return;
     };
-    let look = look.clone();
-    state.shader.preset = k.min(listed.len() - 1);
+    let id = listed[k.min(last)].1.id.clone();
+    state.shader.preset = k.min(last);
     state.shader.layer = 0;
-    state.shader.look = Some(look);
+    state.shader.selected = Some(id);
+}
+
+/// The look `id` selected, the list's cursor on it where the list shows
+/// it.
+fn select(state: &mut State, id: &str) {
+    state.shader.selected = Some(id.to_owned());
+    if let Some(k) = listed(state).iter().position(|(_, l)| l.id == id) {
+        state.shader.preset = k;
+    }
+}
+
+/// The look `id` shown after an undo or a redo put it back
+/// ([`crate::core::history::restore`]; `was`: it before): selected, and
+/// the first pass that changed (none changed: the pass selected stays).
+pub(crate) fn reveal(state: &mut State, id: &str, was: &Look) {
+    select(state, id);
+    let now = &look(state).layers;
+    let n = now.len().max(was.layers.len());
+    if let Some(i) = (0..n).find(|&i| now.get(i) != was.layers.get(i)) {
+        state.shader.layer = i.min(now.len().saturating_sub(1));
+    }
 }
 
 /// The first preset of the family `by` families on from the selected
@@ -256,30 +308,33 @@ fn family_step(state: &mut State, by: i32) {
     }
 }
 
-/// The stack kept as a preset of the user's own: under its own id (a
-/// preset's again gets `my-` before it), replacing one of the same id.
+/// The stack kept as a preset of the user's own: a kept one in its place
+/// (its edits written); any other as a new one under its own id (a
+/// preset's again gets `my-` before it, and a number where that is taken),
+/// selected, the edits it took dropped from the look it came from (a step
+/// of the history: nothing is lost if it fails to be written).
 fn keep(state: &mut State, fx: &mut Vec<Effect>) {
+    let id = selected(state).to_owned();
     let mut look = look(state).clone();
-    if !state.shader.kept.iter().any(|l| l.id == look.id) {
+    if state.looks.kept(&id).is_some() {
+        let _ = state.looks.keep(&id);
+    } else {
         let base = format!("my-{}", look.id.trim_start_matches("my-"));
-        let mut id = base.clone();
+        let mut new = base.clone();
         let mut n = 2;
-        while state.shader.kept.iter().any(|l| l.id == id) || presets::named(&id).is_some() {
-            id = format!("{base}-{n}");
+        while state.looks.get(&new).is_some() || presets::named(&new).is_some() {
+            new = format!("{base}-{n}");
             n += 1;
         }
-        look.id = id;
+        look.id = new;
         if !look.name.starts_with("My ") {
             look.name = format!("My {}", look.name);
         }
-    }
-    let kept = &mut state.shader.kept;
-    match kept.iter_mut().find(|l| l.id == look.id) {
-        Some(l) => *l = look.clone(),
-        None => kept.insert(0, look.clone()),
+        state.looks.keep_new(look.clone());
+        state.looks.discard(&mut state.history, &id);
+        select(state, &look.id);
     }
     state.info(format!("{} kept", look.id));
-    state.shader.look = Some(look.clone());
     fx.push(Effect::KeepLook(look));
 }
 
@@ -299,52 +354,40 @@ fn built_of(id: &str) -> Option<&'static Look> {
         .find_map(presets::named)
 }
 
-/// What the stack is as built: the built-in preset it is of, else the
-/// first preset (as [`look`] is with none).
-fn built(id: &str) -> &'static Look {
-    built_of(id).unwrap_or(&presets::all()[0])
-}
-
-/// Whether the stack is a kept preset of the user's own.
-fn is_kept(state: &State) -> bool {
-    let id = &look(state).id;
-    state.shader.kept.iter().any(|l| &l.id == id)
-}
-
 /// Whether putting the stack back as built ([`ShaderAction::AsBuilt`])
 /// changes anything: the stack is a kept preset, or a built-in one edited.
 pub fn revertible(state: &State) -> bool {
-    let look = look(state);
-    is_kept(state) || look != built(&look.id)
+    state.looks.status(selected(state)) != Status::AsBuilt
 }
 
 /// The stack back to its built-in preset exactly as built: a built-in one
-/// edited loses its edits; a kept one is deleted (from the list and the
-/// data folder) and the stack is the preset it was kept from, else the
-/// first. Nothing to change, nothing is done.
+/// loses its edits (a step of the history) and a file kept over it; one of
+/// the user's own is deleted (from the book, the history and the data
+/// folder) and the stack is the preset it was kept from, else the first.
+/// Nothing to change, nothing is done.
 fn as_built(state: &mut State, fx: &mut Vec<Effect>) {
     if !revertible(state) {
         return;
     }
-    let id = look(state).id.clone();
-    let built = built(&id);
-    let deleted = is_kept(state);
-    if deleted {
-        state.shader.kept.retain(|l| l.id != id);
-        fx.push(Effect::ForgetLook(id.clone()));
-    }
-    state.shader.look = Some(built.clone());
-    state.shader.layer = (state.shader.layer).min(built.layers.len().saturating_sub(1));
-    state.shader.preset = (listed(state).iter())
-        .position(|(_, l)| l.id == built.id)
-        .unwrap_or(0);
-    state.info(if deleted {
-        format!("{id} deleted; back to {} as built", built.id)
+    let id = selected(state).to_owned();
+    let built = if state.looks.beneath(&id).is_some() {
+        if state.looks.revert(&mut state.history, &id) == Some(true) {
+            fx.push(Effect::ForgetLook(id.clone()));
+        }
+        state.info(format!("{id} as built"));
+        id
     } else {
-        format!("{} as built", built.id)
-    });
+        state.looks.forget(&id);
+        (state.history).forgot(&super::history::Item::Look(id.clone()));
+        fx.push(Effect::ForgetLook(id.clone()));
+        let built = built_of(&id).unwrap_or(&presets::all()[0]).id.clone();
+        state.info(format!("{id} deleted; back to {built} as built"));
+        built
+    };
+    select(state, &built);
+    let n = look(state).layers.len();
+    state.shader.layer = (state.shader.layer).min(n.saturating_sub(1));
 }
-
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: ShaderAction, fx: &mut Vec<Effect>) {
     match what {

@@ -3,8 +3,9 @@
 Status: approved by the owner (2026-12-04), with both open questions
 taken as proposed: the button becomes "Discard edits", and an undo
 selects the item it reaches. Being built in stages: stage 1 done
-(2026-12-04: `core/history.rs`, the Synth and Sequencer tabs); stages 2
-and 3 to come.
+(2026-12-04: `core/history.rs`, the Synth and Sequencer tabs); stage 2
+done (2026-12-04: looks on a `LookBook`, undo on the Shader tab, see
+"Stage 2 as built" below); stages 3 and 4 to come.
 
 ## What the owner asked for
 
@@ -200,6 +201,37 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
 4. The lyrics editor, which has its own undo stack (`Edit::Undo`/`Redo`),
    moves onto the shared history as a scope, so the app has one undo
    system. Until then its Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y stay its own.
+
+## Stage 2 as built
+
+- `LookBook = Book<Look>` in `core/book.rs`, by look id: every preset
+  and every pass-as-a-look beneath, the looks kept in `looks/` over them
+  (one of a preset's id) or their own. It is made with `Book::of` (built
+  and kept values), not from a `Collection`: the kept files are read as
+  they are (`store::looks::load_all`), so the data folder needs no
+  migration. `LookBook::keep_new` adds a new look of the user's own,
+  `LookBook::forget` drops one deleted.
+- `ShaderTab` holds the selected id (`selected`), not a copy of the look;
+  `State::looks` is the book. Every edit is `Book::edit`; As built on a
+  preset is `Book::revert`; Keep of a kept look is `Book::keep`, of a
+  preset a new look of the user's own with the preset's edits discarded
+  (a step, as Save as). Deleting a kept look is not a step: the history
+  forgets it, as it forgets a deleted instrument.
+- An edit now stays with its look while another is picked (it is the
+  book's draft), marked `•` in the list; `enter` on a preset no longer
+  drops its edits (`del` does). The looks of the user's own are listed
+  by id, not newest first.
+- History: `Scope::Shader`, `Item::Look`, `Snapshot::Look`, `Recorded`
+  for `Look`, and `shader_tab::reveal` (the look selected, the list's
+  cursor on it, the first pass that changed). Knob drags were already one
+  gesture (`Gesture::Hold` from `PointerState::grab`); the pass buttons
+  (↑ ↓ ✕, add) and the driver steps are clicks, one press each. There is
+  no drag-and-drop of passes.
+- The header: the Shader tab keeps its own Keep and As built. The shared
+  `Desk` header is built on `Library`/`Collection` (files named by
+  item name, embedded built-in files, rename and save-as jobs on the
+  library's writer); fitting the looks into it would change their file
+  naming and need a migration, so it is left for later.
 
 ## Verification
 

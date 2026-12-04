@@ -800,8 +800,11 @@ pub struct State {
     /// The Themes tab: the theme selected, its section, the event or swap
     /// selected, the list open.
     pub themes_tab: themes_tab::ThemesTab,
-    /// The Shader tab: the look edited, the presets kept.
+    /// The Shader tab: the look selected, the search, the pass selected.
     pub shader: shader_tab::ShaderTab,
+    /// The looks edited on the Shader tab, the presets beneath and the
+    /// ones kept in the data folder over them or their own.
+    pub looks: book::LookBook,
     /// The microphone as last read (once a drawn frame), while one is
     /// open.
     pub mic: Option<mic::MicReading>,
@@ -897,6 +900,7 @@ impl State {
             catalog: crate::themes::catalog::Catalog::default(),
             themes_tab,
             shader: shader_tab::ShaderTab::default(),
+            looks: book::LookBook::default(),
             mic: None,
             drawn_heard: None,
             drawn_ms: None,

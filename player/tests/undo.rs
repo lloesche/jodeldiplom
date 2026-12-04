@@ -2,7 +2,8 @@
 //! tab a slider's drag is one step, `ctrl+z` puts the patch back and
 //! `ctrl+shift+z` edits it again, and `ctrl+z` while the search is typed
 //! undoes nothing; on the Sequencer tab a note placed by a press and the
-//! level dragged are a step each, undone and redone by the keys.
+//! level dragged are a step each, undone and redone by the keys; on the
+//! Shader tab a knob's drag is one step, the look drawn following.
 
 mod common;
 
@@ -288,4 +289,55 @@ fn undo_waits_while_a_note_is_held() {
     assert_eq!(depth(&gui, Scope::Sequencer), (2, 0));
     undo(&mut gui);
     assert_eq!(jingle(&gui), softened);
+}
+
+/// On the Shader tab a knob's slider dragged across is one step: `ctrl+z`
+/// puts the look back (the look drawn with it), `ctrl+shift+z` edits it
+/// again.
+#[test]
+fn a_shader_knob_drag_is_one_step_undone_and_redone() {
+    use jodeldiplom::core::shader_tab::{self, KnobRef, Part, ShaderAction};
+    let mut state = common::playing_state(120, 36);
+    state.side = Side::Shader;
+    let noir = (shader_tab::listed(&state).iter())
+        .position(|(_, l)| l.id == "noir")
+        .unwrap();
+    update(&mut state, Action::Shader(ShaderAction::Pick(noir)));
+    update(&mut state, Action::Shader(ShaderAction::Layer(2)));
+    let Some(mut gui) = window("undo-shader", state) else {
+        return;
+    };
+    let built = shader_tab::look(shown(&gui)).clone();
+    let knob = KnobRef {
+        slot: 0,
+        part: Part::Value,
+    };
+    let track = simulator(&gui)
+        .find(Id::from(jodeldiplom::gui::shader::knob_id(knob)))
+        .unwrap()
+        .bounds();
+    let y = track.center_y();
+    let pressed = drag(
+        &mut gui,
+        Point::new(track.x + track.width - 0.5, y),
+        // Ending off the knob's own value (grain's amount is mid-way).
+        &[
+            Point::new(track.center_x(), y),
+            Point::new(track.x + track.width * 0.2, y),
+        ],
+    );
+    assert!(
+        matches!(&pressed[..], [Message::Grab(Grab::ShaderKnob(..), _)]),
+        "{pressed:?}"
+    );
+    let edited = shader_tab::look(shown(&gui)).clone();
+    assert_ne!(edited, built);
+    assert_eq!(shown(&gui).look(), Some(&edited), "the look drawn");
+    assert_eq!(depth(&gui, Scope::Shader), (1, 0), "one drag, one step");
+    undo(&mut gui);
+    assert_eq!(shown(&gui).look(), Some(&built));
+    assert_eq!(depth(&gui, Scope::Shader), (0, 1));
+    redo(&mut gui);
+    assert_eq!(shown(&gui).look(), Some(&edited));
+    assert_eq!(shown(&gui).shader.layer, 2);
 }

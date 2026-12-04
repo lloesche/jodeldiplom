@@ -16,6 +16,7 @@ use iced::mouse;
 use iced::widget::Id;
 use iced::{window, Point};
 use jodel_looks::{presets, Driver, Look};
+use jodeldiplom::core::history::{Gesture, Scope};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::shader_tab::{self, KnobRef, Part, ShaderAction};
 use jodeldiplom::core::{update, Action, Effect, Side, State};
@@ -91,7 +92,7 @@ fn the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack() {
     });
     let kept = kept.expect("kept");
     assert_eq!(kept.id, "my-noir");
-    assert_eq!(state.shader.kept, vec![kept.clone()]);
+    assert_eq!(shader_tab::kept(&state), vec![&kept]);
     assert_eq!(shader_tab::listed(&state)[0], (shader_tab::YOURS, &kept));
     // The tab left, the look in force is the theme's again (Classic has
     // none; a song has no look of its own).
@@ -188,7 +189,10 @@ fn as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one() {
     update(&mut state, Action::Op(Op::ShaderRemove));
     update(&mut state, Action::Op(Op::ShaderKeep));
     update(&mut state, Action::Op(Op::ShaderAsBuilt));
-    assert_eq!(state.shader.kept.len(), 0, "the edits kept, then deleted");
+    assert!(
+        shader_tab::kept(&state).is_empty(),
+        "the edits kept, then deleted"
+    );
     // Kept twice: my-noir, then my-noir-2.
     for _ in 0..2 {
         update(&mut state, Action::Op(Op::ShaderRemove));
@@ -198,32 +202,34 @@ fn as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one() {
             .unwrap();
         update(&mut state, Action::Shader(ShaderAction::Pick(at)));
     }
-    let ids: Vec<&str> = state.shader.kept.iter().map(|l| l.id.as_str()).collect();
-    assert_eq!(ids, ["my-noir-2", "my-noir"]);
-    for id in ["my-noir-2", "my-noir"] {
+    let ids: Vec<&str> = (shader_tab::kept(&state).iter())
+        .map(|l| l.id.as_str())
+        .collect();
+    assert_eq!(ids, ["my-noir", "my-noir-2"]);
+    for id in ["my-noir", "my-noir-2"] {
         update(&mut state, Action::Shader(ShaderAction::Pick(0)));
         assert_eq!(shader_tab::look(&state).id, id);
         assert!(shader_tab::revertible(&state), "a kept one, as kept");
         let fx = update(&mut state, Action::Op(Op::ShaderAsBuilt));
         assert_eq!(forgotten(&fx), [id]);
-        assert!(state.shader.kept.iter().all(|l| l.id != id));
+        assert!(shader_tab::kept(&state).iter().all(|l| l.id != id));
         assert_eq!(shader_tab::look(&state), presets::named("noir").unwrap());
         let listed = shader_tab::listed(&state);
         assert_eq!(listed[state.shader.preset].1.id, "noir");
         let said = state.message.as_ref().map(|m| m.text.clone());
         assert_eq!(said, Some(format!("{id} deleted; back to noir as built")));
     }
-    assert!(state.shader.kept.is_empty());
+    assert!(shader_tab::kept(&state).is_empty());
     // Kept from no preset: the first preset.
     let own = Look {
         id: "my-made-up".into(),
         ..presets::named("noir").unwrap().clone()
     };
-    state.shader.kept = vec![own.clone()];
-    state.shader.look = Some(own);
+    state.looks = state.looks.reloaded(vec![own]);
+    state.shader.selected = Some("my-made-up".into());
     let fx = update(&mut state, Action::Op(Op::ShaderAsBuilt));
     assert_eq!(forgotten(&fx), ["my-made-up"]);
-    assert!(state.shader.kept.is_empty());
+    assert!(shader_tab::kept(&state).is_empty());
     assert_eq!(shader_tab::look(&state), &presets::all()[0]);
     assert!(!shader_tab::revertible(&state));
 }
@@ -241,7 +247,7 @@ fn a_shader_slider_moves_its_knob() {
         return;
     };
     let mut state = shader_tab();
-    state.shader.look = presets::named("noir").cloned();
+    state.shader.selected = Some("noir".into());
     state.shader.layer = 2;
     gui.show(state);
     let _ = gui.update(Message::Frame(Instant::now()));
@@ -336,4 +342,152 @@ fn a_look_draws_over_the_backdrop_and_none_leaves_it_as_it_was() {
         "the same look, the same bytes"
     );
     assert_eq!(frame(None, &mut gpu), plain, "none: the backdrop as it was");
+}
+
+/// The Shader tab on noir, its grain (the third pass) selected.
+fn on_noir() -> State {
+    let mut state = shader_tab();
+    let noir = (shader_tab::listed(&state).iter())
+        .position(|(_, l)| l.id == "noir")
+        .unwrap();
+    update(&mut state, Action::Shader(ShaderAction::Pick(noir)));
+    update(&mut state, Action::Shader(ShaderAction::Layer(2)));
+    state
+}
+
+/// `what` done on the tab in a press of its own, then let go of.
+fn press(state: &mut State, what: ShaderAction) {
+    update(state, Action::Gesture(Gesture::Press));
+    update(state, Action::Shader(what));
+    update(state, Action::Gesture(Gesture::Release));
+}
+
+/// How many steps the Shader tab can undo, and redo.
+fn depth(state: &State) -> (usize, usize) {
+    state.history.depth(Scope::Shader)
+}
+
+/// Each edit of the stack is one step of the tab's history: a driver
+/// stepped, a pass added, one moved, one taken out, a slider's drag (however
+/// far it goes), a key's repeats; picking and selecting are none. An edit
+/// is the look's own in the book: it stays while another is picked, and
+/// the list marks it.
+#[test]
+fn each_shader_edit_is_one_step() {
+    let mut state = on_noir();
+    press(&mut state, ShaderAction::Driver { slot: 0, by: 1 });
+    press(&mut state, ShaderAction::Add("snow"));
+    press(&mut state, ShaderAction::Move(3, -1));
+    press(&mut state, ShaderAction::Remove(0));
+    assert_eq!(depth(&state), (4, 0));
+    update(&mut state, Action::Gesture(Gesture::Hold));
+    for share in [0.1, 0.5, 0.9] {
+        let at = KnobRef {
+            slot: 0,
+            part: Part::Value,
+        };
+        update(&mut state, Action::Shader(ShaderAction::Set { at, share }));
+    }
+    update(&mut state, Action::Shader(ShaderAction::SlideEnd));
+    update(&mut state, Action::Gesture(Gesture::Release));
+    assert_eq!(depth(&state), (5, 0), "one drag, one step");
+    for _ in 0..3 {
+        update(&mut state, Action::Gesture(Gesture::KeyDown));
+        update(&mut state, Action::Op(Op::ShaderMove(1)));
+    }
+    update(&mut state, Action::Gesture(Gesture::KeyUp));
+    assert_eq!(depth(&state), (6, 0), "a key held, one step");
+    let edited = shader_tab::look(&state).clone();
+    press(&mut state, ShaderAction::Layer(0));
+    update(&mut state, Action::Op(Op::Down));
+    assert_eq!(depth(&state), (6, 0), "picking is no step");
+    assert!(shader_tab::edited(&state, "noir"));
+    assert_eq!(state.looks.get("noir"), Some(&edited));
+    let outline = jodeldiplom::gui::shader::outline(&state);
+    assert!(outline.contains("noir"), "{outline}");
+}
+
+/// Undo puts the look back and selects it again, and the pass it
+/// changed, wherever the tab is; redo does it again. The look in force
+/// follows each.
+#[test]
+fn undo_and_redo_restore_the_look_and_select_it() {
+    let mut state = on_noir();
+    let noir = shader_tab::look(&state).clone();
+    let soft = KnobRef {
+        slot: 0,
+        part: Part::Value,
+    };
+    press(
+        &mut state,
+        ShaderAction::Set {
+            at: soft,
+            share: 0.0,
+        },
+    );
+    let softened = shader_tab::look(&state).clone();
+    assert_ne!(softened, noir);
+    // Elsewhere: the first preset, its first pass.
+    update(&mut state, Action::Op(Op::Top));
+    assert_ne!(shader_tab::look(&state).id, "noir");
+    update(&mut state, Action::Op(Op::Undo));
+    assert_eq!(shader_tab::look(&state), &noir);
+    assert_eq!(state.look(), Some(&noir));
+    assert_eq!(shader_tab::selected(&state), "noir");
+    let listed = shader_tab::listed(&state);
+    assert_eq!(listed[state.shader.preset].1.id, "noir");
+    assert_eq!(state.shader.layer, 2, "the pass it changed");
+    assert_eq!(depth(&state), (0, 1));
+    update(&mut state, Action::Op(Op::Top));
+    update(&mut state, Action::Op(Op::Redo));
+    assert_eq!(state.look(), Some(&softened));
+    assert_eq!(state.shader.layer, 2);
+    assert!(!shader_tab::edited(&state, presets::all()[0].id.as_str()));
+}
+
+/// A pass added, then one taken out: each undone, the stack as it was and
+/// the pass that came back selected; As built is a step too.
+#[test]
+fn a_pass_added_or_taken_out_is_undone() {
+    let mut state = on_noir();
+    let noir = shader_tab::look(&state).clone();
+    press(&mut state, ShaderAction::Add("snow"));
+    let added = shader_tab::look(&state).clone();
+    assert_eq!(added.layers.len(), noir.layers.len() + 1);
+    press(&mut state, ShaderAction::Remove(1));
+    assert_eq!(shader_tab::look(&state).layers.len(), noir.layers.len());
+    update(&mut state, Action::Op(Op::Undo));
+    assert_eq!(shader_tab::look(&state), &added);
+    assert_eq!(state.shader.layer, 1, "the pass taken out, back");
+    update(&mut state, Action::Op(Op::Undo));
+    assert_eq!(shader_tab::look(&state), &noir);
+    let snow = added.layers.iter().position(|l| l.pass == "snow").unwrap();
+    assert_eq!(snow, 3, "added after the grain");
+    let at = snow.min(noir.layers.len() - 1);
+    assert_eq!(state.shader.layer, at, "where the pass added was");
+    update(&mut state, Action::Op(Op::Redo));
+    press(&mut state, ShaderAction::AsBuilt);
+    assert_eq!(shader_tab::look(&state), &noir);
+    update(&mut state, Action::Op(Op::Undo));
+    assert_eq!(shader_tab::look(&state), &added, "as built undone");
+}
+
+/// Keeping a preset's edits as the user's own takes them from the preset
+/// (a step: undone, they are back on it); a kept one deleted is forgotten
+/// by the history.
+#[test]
+fn keep_takes_the_edits_and_a_deletion_is_forgotten() {
+    let mut state = on_noir();
+    press(&mut state, ShaderAction::Remove(0));
+    let edited = shader_tab::look(&state).clone();
+    update(&mut state, Action::Op(Op::ShaderKeep));
+    assert_eq!(shader_tab::selected(&state), "my-noir");
+    assert!(!shader_tab::edited(&state, "noir"));
+    press(&mut state, ShaderAction::Remove(0));
+    assert_eq!(depth(&state), (3, 0));
+    update(&mut state, Action::Op(Op::ShaderAsBuilt));
+    assert_eq!(shader_tab::selected(&state), "noir");
+    assert_eq!(depth(&state), (2, 0), "my-noir's edit forgotten");
+    update(&mut state, Action::Op(Op::Undo));
+    assert_eq!(state.looks.get("noir"), Some(&edited));
 }

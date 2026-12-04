@@ -1865,7 +1865,9 @@ really found, as its workers tell it: never a progress they did not tell.
   `/` searches them as it is typed (`enter` keeps the search, `esc`
   clears it), `[` `]` the stack's passes, `,` `.` move the selected one,
   `backspace` takes it out, `K` keeps it,
-  `del` puts it back as built (L6).
+  `del` puts it back as built (L6). An edit is the look's own: it stays
+  while another look is picked (the list marks it `•`) until it is kept
+  or put back as built, and `ctrl+z` undoes it (Z1).
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
   - `the_shader_tab_shows_the_story_else_the_cover_else_a_picture` (`backdrop`)
   - `the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab` (`backdrop`)
@@ -1950,7 +1952,10 @@ really found, as its workers tell it: never a progress they did not tell.
   data folder as a preset of the user's own (a preset's gets an id of
   its own), whole or not at all, where the folder is while it moves, a
   file an id (no two ids share one, whatever their case); the ones kept
-  are listed first at the start. `del` (As built, beside Keep, on only
+  are listed first, by id, and stay as they were written (no change of
+  format). A preset kept as the user's own is selected, and its edits go
+  with the copy (a step of the history: undone, they are back on the
+  preset). `del` (As built, beside Keep, on only
   where it changes something) puts the stack back as built: a built-in
   preset edited loses its edits; one of the user's own is deleted, from
   the list and from the data folder (every file holding it, durably,
@@ -1960,6 +1965,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_shader_tab_is_in_the_tab_cycle_and_its_keys_edit_the_stack`
   - `as_built_drops_a_preset_s_edits_and_is_off_when_there_are_none`
   - `as_built_deletes_a_kept_preset_and_goes_back_to_its_built_in_one`
+  - `keep_takes_the_edits_and_a_deletion_is_forgotten`
+  - `looks_load_edit_keep_and_revert` (`core::book`)
   - `looks_are_kept_and_found_while_the_data_folder_moves` (`store::looks`)
   - `a_look_forgotten_is_gone_and_the_others_stay` (`store::looks`)
   - `distinct_looks_are_kept_in_distinct_files` (`store::looks`)
@@ -1971,10 +1978,11 @@ really found, as its workers tell it: never a progress they did not tell.
   undo takes Pluck's edit back, the second Bell's), linear (an edit after
   an undo drops what could be redone), at most 200 steps a tab (the
   oldest forgotten), in memory only. For now the Synth tab (the
-  instruments' patches) and the Sequencer tab (the jingles) keep one. It
-  follows the library: an item renamed is renamed in it (an instrument in
-  the jingles it holds too), one deleted is forgotten, so another made
-  under its name is never touched.
+  instruments' patches), the Sequencer tab (the jingles) and the Shader
+  tab (the looks) keep one. It follows the library: an item renamed is
+  renamed in it (an instrument in the jingles it holds too), one deleted
+  is forgotten (a look of the user's own deleted by As built too), so
+  another made under its name is never touched.
   - `steps_undo_and_redo_in_order_and_an_edit_drops_the_redo` (`core::history`)
   - `a_timeline_keeps_its_last_steps` (`core::history`)
   - `the_history_follows_the_library` (`core::history`)
@@ -2001,17 +2009,23 @@ really found, as its workers tell it: never a progress they did not tell.
   - `what_is_not_input_joins_no_gesture` (`core::history`)
   - `a_synth_slider_drag_is_one_step_undone_and_redone`
   - `a_sequencer_note_and_a_level_drag_are_a_step_each`
+  - `a_shader_knob_drag_is_one_step_undone_and_redone`
+  - `each_shader_edit_is_one_step`
 - **Z4.** An undo or a redo puts each item of its step back as an edit
   not saved (heard and drawn as any edit) and selects it so the change
   shows: an instrument's patch as the layer of the instrument selected
   that it is, else as the instrument selected; a jingle selected, its
   cursor kept within it, and where its tracks are others than they were
   (one added or taken away) the tracks muted, soloed and chosen let go
-  of. The status line says what was undone or redone; an item gone
-  meanwhile is passed over, and said.
+  of; a look selected, the list's cursor on it, and the first pass that
+  changed (one added, taken out, moved or turned) selected, the look drawn
+  with it at once. The status line says what was undone or redone; an
+  item gone meanwhile is passed over, and said.
   - `an_undo_selects_what_it_puts_back` (`core::history`)
   - `an_undo_on_the_sequencer_selects_the_jingle` (`core::history`)
   - `undoing_tracks_lets_go_of_the_mutes_and_solos` (`core::history`)
+  - `undo_and_redo_restore_the_look_and_select_it`
+  - `a_pass_added_or_taken_out_is_undone`
 - **Z5.** `ctrl+z` undoes, `ctrl+shift+z` or `ctrl+y` redoes (`cmd` on a
   Mac), anywhere's keys acting on the tab shown; a tab with no history
   says so; while a widget holds the pointer's press (a slider, a note in

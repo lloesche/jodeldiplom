@@ -6,7 +6,8 @@
 //! passes to add, by family), and on the right the song's pictures drawn
 //! through the look as Karaoke mode draws them (its stage: the backdrop,
 //! the look over it, the lyrics), what the guards measure under it
-//! ([`readout`]), Copy, As built and Keep. A slider's press holds the
+//! ([`readout`]), Copy, As built and Keep. A look with edits not kept is
+//! marked `•` in the list. A slider's press holds the
 //! pointer ([`Grab::ShaderKnob`]).
 
 pub mod readout;
@@ -116,7 +117,12 @@ fn presets<'a>(state: &State) -> Element<'a, Message> {
             );
         }
         let selected = k == state.shader.preset;
-        let line = text(l.title().to_owned())
+        let mark = if shader_tab::edited(state, &l.id) {
+            " •"
+        } else {
+            ""
+        };
+        let line = text(format!("{}{mark}", l.title()))
             .size(size::BODY)
             .style(if selected { Tone::Ink } else { Tone::Dim }.text())
             .wrapping(text::Wrapping::None)

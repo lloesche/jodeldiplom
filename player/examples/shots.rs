@@ -1065,7 +1065,7 @@ fn main() {
                 // The Shader tab on the night drive, its halation selected.
                 let mut s = state.clone();
                 s.side = Side::Shader;
-                s.shader.look = jodel_looks::presets::named("35mm-night-drive").cloned();
+                s.shader.selected = Some("35mm-night-drive".into());
                 s.shader.layer = 2;
                 s
             }),

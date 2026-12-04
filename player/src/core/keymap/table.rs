@@ -103,7 +103,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Playback, &[ch('Q'), Key::ctrl('c')], Op::Quit, "quit"),
     b(Global, &[Key::ctrl('s')], Op::QueueSave, "save the queue as a playlist (among the saved queues)"),
     b(Global, &[Key::ctrl('l')], Op::QueueOpenSaved, "the saved queues, in the browser (enter queues one, alt+enter plays it instead)"),
-    b(Global, &[Key::ctrl('z')], Op::Undo, "undo the last change on this tab, the item it changed selected (the Synth and Sequencer tabs; cmd+z on macOS; not while typing)"),
+    b(Global, &[Key::ctrl('z')], Op::Undo, "undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; cmd+z on macOS; not while typing)"),
     b(Global, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::Redo, "redo the last change undone (cmd+shift+z, cmd+y on macOS)"),
     // The list (the browser and the queue).
     b(List, &[UP], Op::Up, "up"),

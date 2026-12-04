@@ -512,8 +512,8 @@ built are steps too (only the edits come back: a file As built took away
 stays away until it is saved again). The history is in memory, up to 200
 steps a tab; it follows renames, and forgets what was deleted. Save as
 drops the edits it copies at once (`ctrl+z` brings them back, should the
-copy fail to be written). For now the Synth and Sequencer tabs keep one;
-elsewhere the keys say so. While a text is typed (a search, a name)
+copy fail to be written). For now the Synth, Sequencer and Shader tabs
+keep one; elsewhere the keys say so. While a text is typed (a search, a name)
 `ctrl+z` is no undo, and while a drag is held it waits until you let go.
 
 Holding `ctrl` in the browser previews, as tuning a radio: once it has
@@ -1868,9 +1868,13 @@ ranges, units and meanings from the pass) and under each its driver
 passes to add, by family. Under the picture what the guards measure:
 the most flashes in a second lately, the lyrics' contrast, the stack's
 cost against the budget (and what it dropped), the frame's exposure and
-the strength the look draws at to keep it. Keep writes the stack to
+the strength the look draws at to keep it. An edit is the look's own:
+it stays while you pick another (the list marks it `•`), each edit a step
+`ctrl+z` undoes (the look and the pass it changed selected again). Keep
+writes the stack to
 `looks` in the data folder as a
-preset of your own. As built (`del`, beside Keep, lit only when it would
+preset of your own (a preset's edits go with the copy, which is then
+selected). As built (`del`, beside Keep, lit only when it would
 change something) puts the stack back: a built-in preset edited loses
 its edits; one of your own is deleted (from the list and the data
 folder) and the stack is the built-in preset it was kept from, else the
@@ -1881,13 +1885,14 @@ first.
 | `↑` `↓` | the look above, below (drawn at once) |
 | `pgup` `pgdn` | the family before, after |
 | `home` `end` | the first, the last preset |
-| `enter` | the selected preset again, as made |
+| `enter` | the selected preset again (its edits kept: `del` drops them) |
 | `/` | search the presets (`enter` keeps it, `esc` clears it) |
 | `[` `]` | the stack's pass before, after |
 | `,` `.` | move the pass earlier, later |
 | `backspace` | take the pass out |
 | `K` | keep the stack as a preset of your own |
 | `del` | the preset as built (one of your own deleted: its built-in one again) |
+| `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the tab's last change (the look selected), redo it (`cmd` on a Mac) |
 
 ## Code
 

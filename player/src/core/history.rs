@@ -28,9 +28,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+use jodel_looks::Look;
 use jodel_synth::Patch;
 
-use super::{sequencer, synth_tab, Effect, Screen, Side, State};
+use super::{sequencer, shader_tab, synth_tab, Effect, Screen, Side, State};
 use crate::jingle::Jingle;
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 
@@ -44,6 +45,8 @@ pub enum Scope {
     Synth,
     /// The Sequencer tab: the jingles.
     Sequencer,
+    /// The Shader tab: the looks.
+    Shader,
 }
 
 impl Scope {
@@ -55,13 +58,13 @@ impl Scope {
         match state.side {
             Side::Synth => Some(Scope::Synth),
             Side::Sequencer => Some(Scope::Sequencer),
+            Side::Shader => Some(Scope::Shader),
             Side::Browser
             | Side::Queue
             | Side::Transition
             | Side::Karaoke
             | Side::Mixer
-            | Side::Themes
-            | Side::Shader => None,
+            | Side::Themes => None,
         }
     }
 }
@@ -73,6 +76,8 @@ pub enum Item {
     Instrument(String),
     /// A jingle, by its name.
     Jingle(String),
+    /// A look, by its id.
+    Look(String),
 }
 
 impl Item {
@@ -81,13 +86,14 @@ impl Item {
         match self {
             Item::Instrument(_) => Scope::Synth,
             Item::Jingle(_) => Scope::Sequencer,
+            Item::Look(_) => Scope::Shader,
         }
     }
 
     /// It said, in the status line.
     pub fn label(&self) -> &str {
         match self {
-            Item::Instrument(name) | Item::Jingle(name) => name,
+            Item::Instrument(name) | Item::Jingle(name) | Item::Look(name) => name,
         }
     }
 }
@@ -109,6 +115,13 @@ pub enum Snapshot {
         /// It.
         jingle: Arc<Jingle>,
     },
+    /// A look, by its id.
+    Look {
+        /// The look's id.
+        id: String,
+        /// It.
+        look: Arc<Look>,
+    },
 }
 
 impl Snapshot {
@@ -117,6 +130,7 @@ impl Snapshot {
         match self {
             Snapshot::Instrument { name, .. } => Item::Instrument(name.clone()),
             Snapshot::Jingle { name, .. } => Item::Jingle(name.clone()),
+            Snapshot::Look { id, .. } => Item::Look(id.clone()),
         }
     }
 
@@ -126,7 +140,9 @@ impl Snapshot {
             return;
         }
         match self {
-            Snapshot::Instrument { name, .. } | Snapshot::Jingle { name, .. } => {
+            Snapshot::Instrument { name, .. }
+            | Snapshot::Jingle { name, .. }
+            | Snapshot::Look { id: name, .. } => {
                 to.clone_into(name);
             }
         }
@@ -164,6 +180,15 @@ impl Recorded for Jingle {
         Snapshot::Jingle {
             name: name.to_owned(),
             jingle: Arc::new(value),
+        }
+    }
+}
+
+impl Recorded for Look {
+    fn snapshot(id: &str, value: Look) -> Snapshot {
+        Snapshot::Look {
+            id: id.to_owned(),
+            look: Arc::new(value),
         }
     }
 }
@@ -414,8 +439,9 @@ impl History {
     }
 
     /// The item `item` gone: its changes forgotten, a step left empty with
-    /// them (another item made under its name is not it).
-    fn forgot(&mut self, item: &Item) {
+    /// them (another item made under its name is not it): the library's,
+    /// or a look of the user's own deleted.
+    pub(crate) fn forgot(&mut self, item: &Item) {
         if let Some(line) = self.timelines.get_mut(&item.scope()) {
             line.retain(|c| c.after.item() != *item);
         }
@@ -474,6 +500,13 @@ pub fn restore(state: &mut State, snapshot: &Snapshot, _fx: &mut Vec<Effect>) ->
             state.jingles.put(name, Jingle::clone(jingle));
             sequencer::reveal(state, name, &was);
         }
+        Snapshot::Look { id, look } => {
+            let Some(was) = state.looks.get(id).cloned() else {
+                return false;
+            };
+            state.looks.put(id, Look::clone(look));
+            shader_tab::reveal(state, id, &was);
+        }
     }
     true
 }
@@ -494,7 +527,7 @@ pub(crate) fn redo(state: &mut State, fx: &mut Vec<Effect>) {
 fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
     let what = if back { "undo" } else { "redo" };
     let Some(scope) = Scope::shown(state) else {
-        let why = "the Synth and Sequencer tabs keep a history";
+        let why = "the Synth, Sequencer and Shader tabs keep a history";
         state.info(format!("Nothing to {what} here: {why}"));
         return;
     };

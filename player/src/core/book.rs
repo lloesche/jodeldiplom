@@ -5,7 +5,9 @@
 //! keeps and reverts them, and the game plays each as the book has it,
 //! edits heard at once), the jingles another ([`JingleBook`]: the
 //! sequencer's; the game plays each kept or as built, a draft heard on its
-//! Play alone). The library writes what is kept
+//! Play alone), the looks a third ([`LookBook`]: the Shader tab's, by id;
+//! the built-in presets beneath, the user's kept presets over them or their
+//! own, written by [`crate::store::looks`]). The library writes what is kept
 //! ([`crate::store::library`]) and the book is read again once it has
 //! ([`Book::reloaded`]); its revision says when anything changed. Every
 //! edit (an edit, an edit dropped, one set back as built) is noted in the
@@ -15,6 +17,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
+use jodel_looks::{presets, Look};
 use jodel_synth::Patch;
 
 use super::history::{History, Recorded};
@@ -112,6 +115,10 @@ pub type InstrumentBook = Book<Patch>;
 /// The jingles.
 pub type JingleBook = Book<Jingle>;
 
+/// The looks, by id: the built-in presets (and every pass as a look of its
+/// own), the user's kept presets over them or their own.
+pub type LookBook = Book<Look>;
+
 /// The patch of an instrument, if it is one.
 fn patch_of(i: Instrument) -> Option<Patch> {
     i.patch().copied()
@@ -123,6 +130,22 @@ static INSTRUMENTS: LazyLock<InstrumentBook> =
 
 /// The built-in jingles' book.
 static JINGLES: LazyLock<JingleBook> = LazyLock::new(|| Book::load(&Jingles::built_in(), Some));
+
+/// The built-in looks' book.
+static LOOKS: LazyLock<LookBook> = LazyLock::new(|| {
+    let built = (presets::families().iter())
+        .chain(presets::pass_families())
+        .flat_map(|f| f.looks.iter())
+        .map(|l| (l.id.clone(), l.clone()));
+    Book::of(built, [])
+});
+
+impl Default for LookBook {
+    /// The built-in looks, as built.
+    fn default() -> LookBook {
+        LOOKS.renewed()
+    }
+}
 
 impl Default for InstrumentBook {
     /// The built-in instruments, as built.
@@ -154,6 +177,38 @@ impl<V: Clone + PartialEq> Book<V> {
                 page.stored().is_some().then_some((entry.name, page))
             })
             .collect();
+        Book {
+            pages: Arc::new(pages),
+            revision: next_revision(),
+            stored_revision: next_revision(),
+        }
+    }
+
+    /// The items `built` (each name's value as built) with `kept` (what the
+    /// user's files hold) over them, or their own where nothing is built
+    /// under their names: a library that is not a [`Collection`].
+    fn of(
+        built: impl IntoIterator<Item = (String, V)>,
+        kept: impl IntoIterator<Item = (String, V)>,
+    ) -> Book<V> {
+        let mut pages: BTreeMap<String, Page<V>> = (built.into_iter())
+            .map(|(name, v)| {
+                let page = Page {
+                    beneath: Some(v),
+                    kept: None,
+                    edited: None,
+                };
+                (name, page)
+            })
+            .collect();
+        for (name, v) in kept {
+            let page = pages.entry(name).or_insert(Page {
+                beneath: None,
+                kept: None,
+                edited: None,
+            });
+            page.kept = Some(v);
+        }
         Book {
             pages: Arc::new(pages),
             revision: next_revision(),
@@ -448,6 +503,52 @@ impl JingleBook {
             })
             .collect();
         JingleSet::linked(jingles)
+    }
+}
+
+impl LookBook {
+    /// The book with `kept` (the looks kept in the data folder, as
+    /// [`crate::store::looks::load_all`] reads them) over the built-in
+    /// ones, what this one has that is not on disk carried over
+    /// ([`Book::carried_onto`]).
+    pub fn reloaded(&self, kept: Vec<Look>) -> LookBook {
+        let built = LOOKS.pages.iter().filter_map(|(id, p)| {
+            let look = p.beneath.clone()?;
+            Some((id.clone(), look))
+        });
+        let kept = kept.into_iter().map(|l| (l.id.clone(), l));
+        self.carried_onto(Book::of(built, kept))
+    }
+
+    /// `look` kept as a new look of the user's own, under its id (none
+    /// there yet: a look there already is left as it is); whether it was.
+    /// Not an edit: nothing is recorded (it is written as it is kept).
+    pub(crate) fn keep_new(&mut self, look: Look) -> bool {
+        if self.pages.contains_key(&look.id) {
+            return false;
+        }
+        let page = Page {
+            beneath: None,
+            kept: Some(look.clone()),
+            edited: None,
+        };
+        Arc::make_mut(&mut self.pages).insert(look.id, page);
+        self.revision = next_revision();
+        self.stored_revision = next_revision();
+        true
+    }
+
+    /// The user's own look `id` gone, its edit with it (its file deleted:
+    /// the history forgets it); a built-in one stays (set back as built
+    /// with [`Book::revert`]). Whether it went.
+    pub(crate) fn forget(&mut self, id: &str) -> bool {
+        if self.pages.get(id).is_none_or(|p| p.beneath.is_some()) {
+            return false;
+        }
+        Arc::make_mut(&mut self.pages).remove(id);
+        self.revision = next_revision();
+        self.stored_revision = next_revision();
+        true
     }
 }
 
