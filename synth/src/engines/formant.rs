@@ -27,6 +27,7 @@
 //! [`crate::dsp`].
 
 use crate::dsp::{self, Rate};
+use crate::maths;
 use crate::params::{field, Param};
 use crate::{Engine, NoteOn, VoiceMod, BLOCK};
 use std::f32::consts::{PI, TAU};
@@ -180,8 +181,8 @@ impl Formant {
     fn resonator(&self, f: f32, bw: f32) -> [f32; 3] {
         let t = 1.0 / self.rate.hz();
         let f = f.min(0.45 * self.rate.hz());
-        let c = -libm::expf(-TAU * bw * t);
-        let b = 2.0 * libm::expf(-PI * bw * t) * libm::cosf(TAU * f * t);
+        let c = -maths::exp(-TAU * bw * t);
+        let b = 2.0 * maths::exp(-PI * bw * t) * maths::cos(TAU * f * t);
         [1.0 - b - c, b, c]
     }
 }
@@ -216,7 +217,7 @@ impl Engine for Formant {
 
         // The pitch: a slow random drift on it.
         v.drift += 0.02 * (dsp::white(&mut v.rng) * DRIFT - v.drift);
-        let inc = (m.phase_inc as f32 * libm::exp2f(v.drift / 1_200.0)) as u32;
+        let inc = (m.phase_inc as f32 * maths::exp2(v.drift / 1_200.0)) as u32;
 
         // The pulse: opening for 70 % of the open phase, closing for 30 %,
         // scaled so the closing slope peaks at -1.
@@ -227,7 +228,7 @@ impl Engine for Formant {
         let (open_k, close_k) = (PI / rise, PI / (2.0 * fall));
         let scale = 1.0 / close_k;
         let closure = (open * 4_294_967_296.0) as u32;
-        let tilt_hz = 5_000.0 * libm::exp2f(-2.5 * soft + m.bright);
+        let tilt_hz = 5_000.0 * maths::exp2(-2.5 * soft + m.bright);
         let tilt = self.rate.pole(tilt_hz.min(0.45 * self.rate.hz()));
 
         let breath = p.breath.clamp(0.0, 1.0);
@@ -246,10 +247,10 @@ impl Engine for Formant {
             let step = 0.5 * dsp::blep(v.phase.wrapping_sub(closure), inc);
             v.phase = v.phase.wrapping_add(inc);
             let (pulse, flow) = if phase < rise {
-                let (s, c) = libm::sincosf(open_k * phase);
+                let (s, c) = maths::sin_cos(open_k * phase);
                 (0.5 * open_k * s * scale, 0.5 * (1.0 - c))
             } else if phase < open {
-                let (s, c) = libm::sincosf(close_k * (phase - rise));
+                let (s, c) = maths::sin_cos(close_k * (phase - rise));
                 (-s, c)
             } else {
                 (0.0, 0.0)

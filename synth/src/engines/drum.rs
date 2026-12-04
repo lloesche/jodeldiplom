@@ -59,6 +59,7 @@
 //! polyBLEP pulse and the filters by Simper's SVF, as [`dsp`] cites them.
 
 use crate::dsp::{self, Rate, Svf, SvfState};
+use crate::maths;
 use crate::params::{field, options, pick, Param};
 use crate::{Engine, NoteOn, VoiceMod};
 
@@ -498,20 +499,20 @@ pub struct Drum {
 impl Drum {
     /// What an envelope keeps a sample to fall 60 dB in `seconds`.
     fn fall(&self, seconds: f32) -> f32 {
-        libm::expf(-6.907_755 / (seconds.max(1e-3) * self.rate.hz()))
+        maths::fall_60db(seconds.max(1e-3), self.rate.hz())
     }
 
     /// The body's pitch factor `t` samples into the hit.
     fn bend(&self, p: &Params, t: u32) -> f32 {
         let tau = p.bend_time.max(1e-4) * self.rate.hz();
-        libm::exp2f(p.bend * libm::expf(-(t as f32) / tau) / 12.0)
+        maths::semitones(p.bend * maths::exp(-(t as f32) / tau))
     }
 
     /// One block of `v` at unity, added to `out`.
     fn hit(&self, p: &Params, v: &mut Voice, m: &VoiceMod, out: &mut [f32]) {
         let r = recipe(p.kind);
         let n = out.len();
-        let key = p.tune.max(1.0) * libm::exp2f((m.pitch - 60.0) / 12.0);
+        let key = p.tune.max(1.0) * maths::semitones(m.pitch - 60.0);
         let tone = 2.0 * (p.tone.clamp(0.0, 1.0) - 0.5) + m.bright;
         let snappy = (p.snappy + 0.5 * m.shape).clamp(0.0, 1.0);
         let top = 0.45 * self.rate.hz();
@@ -534,14 +535,14 @@ impl Drum {
         // The metal: its squares, band and high-pass.
         let metal = r.metal > 0.0;
         let squares: [u32; 6] = std::array::from_fn(|k| self.rate.inc_hz(key * SQUARES[k]));
-        let centre = (key * r.band * libm::exp2f(tone)).min(top);
+        let centre = (key * r.band * maths::exp2(tone)).min(top);
         let band = Svf::new(centre, 1.0, self.rate);
         let high = Svf::new(centre * r.high, 1.2, self.rate);
         let metal_keep = self.fall(p.decay);
 
         // The noise: its filter and envelopes.
         let noise_level = r.noise * snappy;
-        let filter = Svf::new((key * r.at * libm::exp2f(tone)).min(top), r.k, self.rate);
+        let filter = Svf::new((key * r.at * maths::exp2(tone)).min(top), r.k, self.rate);
         let noise_keep = self.fall(p.snap_decay);
         let tail_keep = self.fall(p.decay);
         let tail_level = 1.0 - 0.6 * snappy;

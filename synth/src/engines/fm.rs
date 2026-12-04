@@ -51,6 +51,7 @@
 
 use crate::dsp::MIDDLE_C;
 use crate::dsp::{self, Rate};
+use crate::maths;
 use crate::params::{field, options, pick, units, Param, Scale, TwoUnits};
 use crate::{Engine, NoteOn, VoiceMod};
 use std::f32::consts::TAU;
@@ -534,7 +535,7 @@ impl Fm {
     /// The phase increment a sample of operator `op` on a note stepping by
     /// `note_inc`.
     fn inc(&self, op: &Operator, note_inc: u32) -> u32 {
-        let detune = libm::exp2f(op.detune / 1_200.0);
+        let detune = maths::exp2(op.detune / 1_200.0);
         match op.freq {
             Freq::Ratio(r) => (f64::from(note_inc) * f64::from(r.max(0.0) * detune))
                 .min(f64::from(u32::MAX)) as u32,
@@ -553,7 +554,7 @@ fn envelope(op: &Operator, from: f32, t: f32) -> f32 {
     if op.decay <= 0.0 {
         return sustain;
     }
-    sustain + (1.0 - sustain) * libm::powf(FLOOR, (t - op.attack) / op.decay)
+    sustain + (1.0 - sustain) * maths::pow(FLOOR, (t - op.attack) / op.decay)
 }
 
 /// A phase offset of `x` turns (either way, any size) as a u32 phase.
@@ -599,8 +600,8 @@ impl Engine for Fm {
         v.t += out.len() as f32 / self.rate.hz();
         let inc: [u32; OPERATORS] = std::array::from_fn(|k| self.inc(&p.ops[k], m.phase_inc));
         let f: [f32; OPERATORS] = inc.map(|i| i as f32 * (1.0 / 4_294_967_296.0));
-        let deepen = libm::exp2f(0.5 * m.bright + m.shape)
-            * libm::exp2f(-p.key_scale * (m.pitch - 60.0).max(0.0) / 12.0);
+        let deepen = maths::exp2(0.5 * m.bright + m.shape)
+            * maths::semitones(-p.key_scale * (m.pitch - 60.0).max(0.0));
         let total = (0..OPERATORS)
             .filter(|&k| carriers & bit(k) != 0)
             .map(|k| p.ops[k].level.max(0.0))
@@ -612,7 +613,7 @@ impl Engine for Fm {
             let e = envelope(op, v.from[k], v.t);
             v.env[k] = e;
             let touch = 1.0 - op.velocity.clamp(0.0, 1.0) * (1.0 - v.velocity);
-            let fade = libm::powf(v.note_env, op.release.max(0.0));
+            let fade = maths::pow(v.note_env, op.release.max(0.0));
             let level = if f[k] >= TOP {
                 0.0
             } else {

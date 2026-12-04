@@ -4,6 +4,11 @@
 //! leaves a sound under it as it was; the compressor's gain follows its
 //! static curve and its attack.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "references and measures by the system's maths (the synth's own is jodel_synth::maths); nothing here writes a file"
+)]
+
 mod common;
 
 use common::measure::{centroid, db, peak};
@@ -226,8 +231,7 @@ fn the_limiter_never_passes_its_ceiling() {
         let right: Vec<f32> = x.iter().map(|s| -0.7 * s).collect();
         assert!(db(peak(&x)) > 20.0);
         let (out, out_r) = limit(&mut l, &x, &right);
-        // As the limiter has its ceiling (to the bit).
-        let c = libm::powf(10.0, ceiling / 20.0);
+        let c = jodel_synth::maths::db_gain(ceiling);
         assert!(peak(&out) <= c && peak(&out_r) <= c, "{}", peak(&out));
         // It gets there by a smooth gain, not by clipping: the gain each
         // sample (the output over the input it holds back) moves by at

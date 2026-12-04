@@ -53,6 +53,7 @@ use crate::dynamics::{Compressor, CompressorSettings, Level, Limiter, LimiterSet
 use crate::engines::{AnyVoice, Engines};
 use crate::env::Envelope;
 use crate::hall::{Hall, HallSettings};
+use crate::maths;
 use crate::patch::{Glide, Patch};
 use crate::{NoteOn, VoiceMod, BLOCK};
 
@@ -461,7 +462,7 @@ impl Synth {
             },
             gate: length.map_or(p.gate, |n| n as f32 / self.rate.hz()),
             detune,
-            gain: note.velocity.clamp(0.0, 1.0) * libm::powf(10.0, level / 20.0) * HEADROOM,
+            gain: note.velocity.clamp(0.0, 1.0) * maths::db_gain(level) * HEADROOM,
             lfo,
         };
         self.queue(Waiting {
@@ -638,7 +639,7 @@ impl Synth {
         };
         let patch = &play.patches[usize::from(patch_id)];
         let angle = (cue.note.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-        let pan = [libm::cosf(angle), libm::sinf(angle)];
+        let pan = [maths::cos(angle), maths::sin(angle)];
         self.serial += 1;
         let own = if patch.mono {
             self.voices

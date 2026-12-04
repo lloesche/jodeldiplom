@@ -17,6 +17,7 @@
 //! tanh.
 
 use crate::dsp::{self, Rate, Svf, SvfState};
+use crate::maths;
 use crate::params::{field, options, pick, switch, when, Param};
 use crate::{Engine, NoteOn, VoiceMod};
 
@@ -289,7 +290,7 @@ impl Engine for Analog {
         let (m1, m2) = (1.0 - p.mix, p.mix);
         let noise = p.noise * 0.5;
         let drive = 1.0 + 7.0 * p.drive;
-        let hz = p.cutoff * libm::exp2f(m.bright + p.key_track * (m.pitch - 60.0) / 12.0);
+        let hz = p.cutoff * maths::exp2(m.bright + p.key_track * (m.pitch - 60.0) / 12.0);
         let svf = Svf::new(hz, dsp::damping(p.res), self.rate);
         for o in out.iter_mut() {
             let a = osc(p.wave, v.ph1, inc1, width);

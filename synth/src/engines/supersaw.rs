@@ -31,6 +31,7 @@
 //! curve and the mix law are our own.
 
 use crate::dsp::{self, Rate, Svf, SvfState};
+use crate::maths;
 use crate::params::{field, Param, Scale};
 use crate::{Engine, NoteOn, VoiceMod};
 
@@ -208,16 +209,16 @@ impl Engine for Supersaw {
         let mut inc = [m.phase_inc; SAWS];
         let mut gain = [norm; SAWS];
         for i in 0..pairs {
-            let at = libm::powf((i + 1) as f32 / pairs as f32, CURVE) * spread;
+            let at = maths::pow((i + 1) as f32 / pairs as f32, CURVE) * spread;
             for (k, sign) in [(1 + 2 * i, -1.0), (2 + 2 * i, 1.0)] {
-                inc[k] = (f64::from(m.phase_inc) * libm::exp2(f64::from(sign * at)))
+                inc[k] = (f64::from(m.phase_inc) * maths::exp2_f64(f64::from(sign * at)))
                     .min(f64::from(u32::MAX)) as u32;
                 gain[k] = norm * mix;
             }
         }
         let inc_sub = m.phase_inc >> 1;
         let sub = p.sub.clamp(0.0, 1.0) * GAIN;
-        let hz = p.cutoff * libm::exp2f(m.bright + p.key_track * (m.pitch - 60.0) / 12.0);
+        let hz = p.cutoff * maths::exp2(m.bright + p.key_track * (m.pitch - 60.0) / 12.0);
         let svf = Svf::new(hz, dsp::damping(p.res), self.rate);
         let mut ph = v.ph;
         for o in out.iter_mut() {

@@ -3,6 +3,11 @@
 //! their parameters, re-strikes that stay bounded, beating glass pairs, and
 //! vowels whose formants land where the table puts them.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "references and measures by the system's maths (the synth's own is jodel_synth::maths); nothing here writes a file"
+)]
+
 mod common;
 
 use common::measure::{

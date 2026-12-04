@@ -10,7 +10,8 @@ description = "A small real-time synthesizer for the karaoke game's sound effect
 # xorshift32, shared with the other audio crates.
 jodel-dsp = { path = "../dsp" }
 # Sines, exponentials, logarithms and powers the same to the bit on every
-# platform (the system's maths libraries differ in their last bits).
+# platform (the system's maths libraries differ in their last bits); named in
+# src/maths.rs alone.
 libm = "0.2.16"
 
 [dev-dependencies]

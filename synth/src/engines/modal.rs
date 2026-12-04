@@ -40,6 +40,7 @@
 //! veritas: A study of wineglass acoustics", Am. J. Phys. 51) describes.
 
 use crate::dsp::{self, Quiet, Rate};
+use crate::maths;
 use crate::params::{field, Param};
 use crate::{Engine, NoteOn, VoiceMod, BLOCK};
 use std::f32::consts::{PI, TAU};
@@ -320,7 +321,7 @@ impl Modal {
         }
         v.key = key;
         let ratio = ratios(body);
-        let ring = 0.02 * libm::powf(10.0, 4.0 * p.decay.clamp(0.0, 1.0));
+        let ring = 0.02 * maths::pow(10.0, 4.0 * p.decay.clamp(0.0, 1.0));
         let brightness = (p.brightness + 0.25 * bright).clamp(0.0, 1.0);
         let tilt = -2.0 * (1.0 - brightness);
         let split = p.split.max(0.0) / self.rate.hz();
@@ -335,10 +336,10 @@ impl Modal {
             if f >= TOP {
                 break;
             }
-            let seconds = (ring * libm::powf(ratio[j], tilt)).max(1e-3);
+            let seconds = (ring * maths::pow(ratio[j], tilt)).max(1e-3);
             // -60 dB over the ring time: ln(1000) = 6.9078.
-            let r = libm::expf(-6.907_755 / (seconds * self.rate.hz()));
-            let (s, c) = libm::sincosf(TAU * f);
+            let r = maths::fall_60db(seconds, self.rate.hz());
+            let (s, c) = maths::sin_cos(TAU * f);
             v.rc[k] = r * c;
             v.rs[k] = r * s;
             // An even spread over many high modes would sum to a click far
@@ -352,7 +353,7 @@ impl Modal {
     fn strike(&self, p: &Params, v: &mut Voice, f0: f32, bright: f32) {
         let hardness = p.hardness.clamp(0.0, 1.0);
         let seconds =
-            0.0002 * libm::exp2f(5.0 * (1.0 - hardness) - bright) * (1.0 - 0.3 * v.velocity);
+            0.0002 * maths::exp2(5.0 * (1.0 - hardness) - bright) * (1.0 - 0.3 * v.velocity);
         // Never longer than 0.6 of a period: the lowest mode is always struck.
         let samples = (seconds * self.rate.hz()).min(0.6 / f0);
         v.contact = (samples.round() as u32).clamp(1, 4096);
@@ -365,7 +366,7 @@ impl Modal {
         // against a windowed uniform noise's length / 6 a unit amplitude^2.
         v.noise = p.noise.clamp(0.0, 1.0).sqrt() * PI * 0.75f32.sqrt() / length;
         v.damp = if v.ringing {
-            libm::powf(RESTRIKE, 1.0 / length)
+            maths::pow(RESTRIKE, 1.0 / length)
         } else {
             1.0
         };
@@ -418,7 +419,7 @@ impl Engine for Modal {
     fn note_on(&self, p: &Params, v: &mut Voice, n: &NoteOn) {
         let x = 0.02 + 0.48 * p.position.clamp(0.0, 1.0);
         for (k, g) in v.gain.iter_mut().enumerate() {
-            *g = libm::sinf(PI * (k + 1) as f32 * x);
+            *g = maths::sin(PI * (k + 1) as f32 * x);
         }
         // The same energy at every position.
         let rms = (v.gain.iter().map(|g| g * g).sum::<f32>() / MODES as f32).sqrt();
@@ -456,7 +457,7 @@ impl Engine for Modal {
             if v.elapsed >= v.contact {
                 break;
             }
-            let window = libm::sinf(PI * (v.elapsed as f32 + 0.5) / length);
+            let window = maths::sin(PI * (v.elapsed as f32 + 0.5) / length);
             *f = window * (v.level + v.noise * dsp::white(&mut v.rng));
             *d = v.damp;
             v.elapsed += 1;

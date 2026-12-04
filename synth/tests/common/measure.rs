@@ -4,6 +4,10 @@
 //! envelope or a noise's spectrum peaks.
 
 #![allow(dead_code)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "measures of a sound, by the system's maths"
+)]
 
 /// The largest magnitude.
 pub fn peak(x: &[f32]) -> f32 {

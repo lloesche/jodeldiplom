@@ -34,6 +34,7 @@
 //! midpoint the four-point Lagrange (cubic) interpolation at one half.
 
 use crate::dsp::Rate;
+use crate::maths;
 use crate::BLOCK;
 
 /// The compressor's settings.
@@ -71,7 +72,7 @@ fn keep(seconds: f32, rate: f32) -> f32 {
     if seconds <= 0.0 {
         0.0
     } else {
-        libm::expf(-1.0 / (seconds * rate))
+        maths::exp(-1.0 / (seconds * rate))
     }
 }
 
@@ -141,11 +142,11 @@ impl Compressor {
         let makeup = self.settings.makeup;
         let (a, r) = (self.attack, self.release);
         for (l, rr) in left.iter_mut().zip(right.iter_mut()) {
-            let level = 20.0 * libm::log10f(l.abs().max(rr.abs()).max(1e-6));
+            let level = 20.0 * maths::log10(l.abs().max(rr.abs()).max(1e-6));
             let want = level - self.curve(level);
             self.held = want.max(r * self.held + (1.0 - r) * want);
             self.reduction = a * self.reduction + (1.0 - a) * self.held;
-            let gain = libm::powf(10.0, (makeup - self.reduction) / 20.0);
+            let gain = maths::db_gain(makeup - self.reduction);
             *l *= gain;
             *rr *= gain;
         }
@@ -191,7 +192,7 @@ impl Level {
     /// Glides to `db` from the next sample on.
     pub fn glide(&mut self, db: f32) {
         self.db = db;
-        self.to = libm::powf(10.0, db / 20.0);
+        self.to = maths::db_gain(db);
         self.step = (self.to - self.gain).abs() / (LEVEL_GLIDE * self.rate);
     }
 
@@ -313,7 +314,7 @@ impl Limiter {
     /// Takes `s` from the next sample on.
     pub fn set(&mut self, s: LimiterSettings) {
         self.settings = s;
-        self.ceiling = libm::powf(10.0, s.ceiling.min(0.0) / 20.0);
+        self.ceiling = maths::db_gain(s.ceiling.min(0.0));
         self.release = keep(s.release, self.rate);
     }
 

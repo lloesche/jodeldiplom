@@ -25,6 +25,7 @@
 //! the Vowels" (JASA, 1952); the pulse by polyBLEP (Välimäki et al.).
 
 use crate::dsp::{self, Rate};
+use crate::maths;
 use crate::params::{field, options, pick, when, Param, Scale};
 use crate::{Engine, NoteOn, VoiceMod, BLOCK};
 
@@ -540,7 +541,7 @@ impl Engine for Lofi {
         };
         let crush = dsp::CrushSetting::new(p.crush, p.bits, self.rate);
         let pole = if p.tone > 0.0 {
-            self.rate.pole(p.tone * libm::exp2f(m.bright))
+            self.rate.pole(p.tone * maths::exp2(m.bright))
         } else {
             1.0
         };

@@ -9,6 +9,11 @@
 //! voices; the bus's level comes before the limiter, gliding while a
 //! sound plays.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "references and measures by the system's maths (the synth's own is jodel_synth::maths); nothing here writes a file"
+)]
+
 mod common;
 
 use common::measure::{biggest_jump, centroid, cents, magnitude, pitch, rms};

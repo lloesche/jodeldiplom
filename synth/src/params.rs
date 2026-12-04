@@ -73,6 +73,10 @@ impl Kind {
     }
 
     /// Where `v` sits along a slider, 0 to 1.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a slider's place, not what is rendered: the value it gives is kept in the patch"
+    )]
     pub fn share(self, v: f32) -> f32 {
         let v = self.clamp(v);
         match self {
@@ -96,6 +100,10 @@ impl Kind {
     }
 
     /// The value at `share` (0 to 1) along a slider.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a slider's place, not what is rendered: the value it gives is kept in the patch"
+    )]
     pub fn at(self, share: f32) -> f32 {
         let s = if share.is_nan() {
             0.0

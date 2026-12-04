@@ -24,6 +24,7 @@
 //! [`Patch::set`]), and so is it as text ([`Patch::to_text`],
 //! [`Patch::from_text`]).
 
+use crate::maths;
 use std::fmt::Write as _;
 
 use crate::engines::AnyParams;
@@ -132,7 +133,7 @@ impl Glide {
         if self.from == 0.0 || self.time <= 0.0 {
             return 0.0;
         }
-        self.from * libm::powf(1.0 - (t / self.time).min(1.0), self.curve)
+        self.from * maths::pow(1.0 - (t / self.time).min(1.0), self.curve)
     }
 }
 
