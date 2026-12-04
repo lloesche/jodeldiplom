@@ -1666,7 +1666,7 @@ really found, as its workers tell it: never a progress they did not tell.
   instrument's edited layers copied, named after it and the rest of the
   layer's name past its own, `BrassPd` of `Brass` saved as `Horns` being
   `Horns Pd`; refused where a layer is no patch; one job, whole or not at
-  all; the original's edits dropped once the copy is written), As built
+  all; the original's edits dropped as it is asked), As built
   (lit whenever a built-in instrument is not as built: Z6), Discard edits
   (nothing written), Rename and Delete (the user's own alone;
   a rename waits until its edits are saved or discarded; neither while a
@@ -1971,39 +1971,55 @@ really found, as its workers tell it: never a progress they did not tell.
   undo takes Pluck's edit back, the second Bell's), linear (an edit after
   an undo drops what could be redone), at most 200 steps a tab (the
   oldest forgotten), in memory only. For now the Synth tab (the
-  instruments' patches) and the Sequencer tab (the jingles) keep one.
+  instruments' patches) and the Sequencer tab (the jingles) keep one. It
+  follows the library: an item renamed is renamed in it (an instrument in
+  the jingles it holds too), one deleted is forgotten, so another made
+  under its name is never touched.
   - `steps_undo_and_redo_in_order_and_an_edit_drops_the_redo` (`core::history`)
   - `a_timeline_keeps_its_last_steps` (`core::history`)
+  - `the_history_follows_the_library` (`core::history`)
+  - `undo_follows_renames_and_deletes` (`core::history`)
+  - `undo_of_a_jingle_follows_its_instrument_renamed` (`core::history`)
   - `each_tab_undoes_its_own`
 - **Z2.** What is edited is recorded where it is kept, not by the tabs:
   every edit of a book (an edit, an edit set, one discarded, one set back
   as built) notes the item before and after, and an action's changes are
-  one step. A save, and an edit that changes nothing, are no step;
-  selecting, the cursor and scrolling never are.
+  one step. A save, and a change that ends where it began (a slider
+  dragged away and back), are no step; selecting, the cursor and
+  scrolling never are. Save as drops the edits it takes as it is
+  confirmed, one step with it.
   - `each_edit_of_a_book_is_one_step` (`core::history`)
+  - `what_changes_nothing_is_no_step` (`core::history`)
+  - `save_as_drops_the_edits_as_it_is_asked` (`core::history`)
 - **Z3.** A gesture is one step: a press of the pointer until it is let
   go of (a slider's drag, a note's drag or its end, a level dragged along
   its LEDs, whatever it edits), a key until it is let go of (its
   repeats); a widget whose press edits at once begins the gesture itself,
-  ahead of what it says. Edits of the same item within 400 ms in no
-  gesture are one step too.
+  ahead of what it says. What is not the user's input (the library's
+  writer answering) is a step of its own, joining no gesture.
   - `a_gesture_is_one_step` (`core::history`)
-  - `edits_of_one_item_soon_after_are_one_step` (`core::history`)
+  - `what_is_not_input_joins_no_gesture` (`core::history`)
   - `a_synth_slider_drag_is_one_step_undone_and_redone`
   - `a_sequencer_note_and_a_level_drag_are_a_step_each`
 - **Z4.** An undo or a redo puts each item of its step back as an edit
   not saved (heard and drawn as any edit) and selects it so the change
   shows: an instrument's patch as the layer of the instrument selected
   that it is, else as the instrument selected; a jingle selected, its
-  cursor kept within it. The status line says what was undone or redone.
+  cursor kept within it, and where its tracks are others than they were
+  (one added or taken away) the tracks muted, soloed and chosen let go
+  of. The status line says what was undone or redone; an item gone
+  meanwhile is passed over, and said.
   - `an_undo_selects_what_it_puts_back` (`core::history`)
   - `an_undo_on_the_sequencer_selects_the_jingle` (`core::history`)
+  - `undoing_tracks_lets_go_of_the_mutes_and_solos` (`core::history`)
 - **Z5.** `ctrl+z` undoes, `ctrl+shift+z` or `ctrl+y` redoes (`cmd` on a
   Mac), anywhere's keys acting on the tab shown; a tab with no history
-  says so. While a text is typed (a search, a name, the palette, the
-  filter) they are the field's: nothing is undone. The lyrics editor
-  keeps its own undo.
+  says so; while the pointer's press has edited something they wait for
+  it to be let go of ("Let go first"). While a text is typed (a search,
+  a name, the palette, the filter) they are the field's: nothing is
+  undone. The lyrics editor keeps its own undo, on the same keys.
   - `undo_keys_hold_on_a_tab_but_not_while_typing` (`core::history`)
+  - `undo_waits_for_a_drag_to_be_let_go_of` (`core::history`)
   - `undo_and_redo_keys_are_the_letter_with_its_modifiers` (`gui::keys`)
   - `the_tabs_keys_hide_none_bound_anywhere` (`core::synth_tab`)
 - **Z6.** As built is lit for a built-in item whenever it is not as built

@@ -11,19 +11,19 @@
 //!   own. A layered instrument's edited layers are copied, each an instrument of its
 //!   own named after the new one and what is left of the layer's name past
 //!   the instrument's (`Brass`'s `BrassPd` saved as `Horns`: `Horns Pd`); its
-//!   other layers are the originals, as they are. Once the writer says the
-//!   copy is written, the original's edits are dropped (they went with
-//!   the copy) and the copy is selected.
+//!   other layers are the originals, as they are. The original's edits are
+//!   dropped (they go with the copy), and the copy is selected once the
+//!   writer says it is written.
 //! - **New** makes an instrument of the engine shown at its defaults.
 //! - **As built** (a built-in instrument that is not as built: edited, or
 //!   the user's file over it, or a layer of it so) drops its edits and
 //!   takes the user's file away: the instrument as built again.
 //! - **Discard edits** drops what is not saved; it writes nothing.
+//! - **Rename** and **Delete**, the user's own instruments alone, and not one a
+//!   layered instrument strikes.
 //!
 //! Every edit dropped (Discard edits, As built, the edits a copy took) is
 //! a step of the tab's history: undone, the edits come back.
-//! - **Rename** and **Delete**, the user's own instruments alone, and not one a
-//!   layered instrument strikes.
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
@@ -251,14 +251,14 @@ impl Desk for InstrumentLibrary {
             copies: Vec::new(),
         };
         header::send::<InstrumentLibrary>(job, fx);
-        header::wait::<InstrumentLibrary>(state, name, Vec::new());
+        header::wait::<InstrumentLibrary>(state, name);
         state.info(format!("{name}: a new instrument on {engine}"));
     }
 
     /// The instrument `from` as it is now saved as the user's own `name`, one
     /// job written whole or not at all (a layered one's edited layers
     /// copied with it, its file naming the copies and the other layers);
-    /// its edits dropped once it is written.
+    /// the edits it takes dropped.
     fn save_as(state: &mut State, from: &str, name: &str, fx: &mut Vec<Effect>) {
         let Some(entry) = state.catalog.shelf.entry(from).cloned() else {
             return;
@@ -298,7 +298,10 @@ impl Desk for InstrumentLibrary {
             },
         };
         header::send::<InstrumentLibrary>(job, fx);
-        header::wait::<InstrumentLibrary>(state, name, took);
+        for layer in took {
+            state.patches.discard(&mut state.history, &layer);
+        }
+        header::wait::<InstrumentLibrary>(state, name);
         state.info(format!("{from} saved as {name}"));
     }
 
@@ -343,12 +346,6 @@ impl Desk for InstrumentLibrary {
         }
         let done = if keep { "saved" } else { "edits discarded" };
         state.info(format!("{name}: {done}"));
-    }
-
-    fn drop_edits(state: &mut State, names: &[String]) {
-        for name in names {
-            state.patches.discard(&mut state.history, name);
-        }
     }
 
     fn shown(state: &mut State, _name: &str) {

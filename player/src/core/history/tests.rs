@@ -1,14 +1,14 @@
 use super::*;
 use crate::core::book::{InstrumentBook, JingleBook, Status};
 use crate::core::header::{self, Ask};
-use crate::core::keymap::{lookup, Key, Meaning, Op};
+use crate::core::keymap::{lookup, Context, Key, Meaning, Op, KEYMAP};
 use crate::core::sequencer::grid::GridAction;
 use crate::core::sequencer::{JingleLibrary, SeqAction};
 use crate::core::synth_tab::{InstrumentLibrary, SynthAction};
 use crate::core::test_disk::Disk;
 use crate::core::{update, Action, Effect};
-use crate::jingle::edit::{Edit, NoteOp};
-use crate::store::library::{ItemJob, LibraryJob};
+use crate::jingle::edit::{Edit, NoteOp, TrackOp};
+use crate::store::library::{Answered, ItemJob, LibraryJob};
 use crate::view::header::PromptView;
 
 /// The instrument `name` with Pop's patch at `level`.
@@ -18,30 +18,33 @@ fn at(name: &str, level: f32) -> Snapshot {
     Patch::snapshot(name, patch)
 }
 
-/// The instrument `name` changed from `from` to `to`, the action done at
-/// `now_ms`.
-fn change(h: &mut History, name: &str, (from, to): (f32, f32), now_ms: u64) {
+/// The instrument `name` changed from `from` to `to` by the user's input,
+/// in the gesture going on (none: a step of its own).
+fn change(h: &mut History, name: &str, (from, to): (f32, f32)) {
     h.note(at(name, from), at(name, to));
-    h.close(now_ms);
+    h.close(h.held());
 }
 
 const SYNTH: Scope = Scope::Synth;
 
 /// Steps undone last first, redone in order; a new edit after an undo
-/// drops what could be redone; each tab its own timeline.
+/// drops what could be redone; each tab its own timeline; edits in no
+/// gesture are a step each.
 #[test]
 fn steps_undo_and_redo_in_order_and_an_edit_drops_the_redo() {
     let mut h = History::default();
-    change(&mut h, "Bell", (0.0, 1.0), 0);
-    change(&mut h, "Pluck", (0.0, 2.0), 1_000);
-    assert_eq!(h.depth(SYNTH), (2, 0));
+    change(&mut h, "Bell", (0.0, 1.0));
+    change(&mut h, "Bell", (1.0, 2.0));
+    change(&mut h, "Pluck", (0.0, 2.0));
+    assert_eq!(h.depth(SYNTH), (3, 0));
     assert_eq!(h.depth(Scope::Sequencer), (0, 0));
     assert_eq!(h.undo(SYNTH).unwrap(), [at("Pluck", 0.0)]);
+    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 1.0)]);
     assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 0.0)]);
     assert_eq!(h.undo(SYNTH), None);
     assert_eq!(h.redo(SYNTH).unwrap(), [at("Bell", 1.0)]);
-    assert_eq!(h.depth(SYNTH), (1, 1));
-    change(&mut h, "Chime", (0.0, 3.0), 2_000);
+    assert_eq!(h.depth(SYNTH), (1, 2));
+    change(&mut h, "Chime", (0.0, 3.0));
     assert_eq!(h.depth(SYNTH), (2, 0));
     assert_eq!(h.redo(SYNTH), None);
     assert_eq!(h.undo(Scope::Sequencer), None);
@@ -49,67 +52,77 @@ fn steps_undo_and_redo_in_order_and_an_edit_drops_the_redo() {
 
 /// A press until it is let go of is one step, whatever it edits (the
 /// last change put back first); a key's repeats until it is let go of
-/// too, each press of it its own.
+/// too, each press of it its own; a step undone and redone takes no more.
 #[test]
 fn a_gesture_is_one_step() {
     let mut h = History::default();
     h.gesture(Gesture::Press);
     for k in 1..=5 {
-        change(&mut h, "Pop", (k as f32 - 1.0, k as f32), k * 1_000);
+        change(&mut h, "Pop", (k as f32 - 1.0, k as f32));
     }
     h.gesture(Gesture::Press);
-    change(&mut h, "Bell", (0.0, 1.0), 9_000);
-    h.gesture(Gesture::Release);
+    change(&mut h, "Bell", (0.0, 1.0));
     assert_eq!(h.depth(SYNTH), (1, 0));
     assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 0.0), at("Pop", 0.0)]);
     assert_eq!(h.redo(SYNTH).unwrap(), [at("Pop", 5.0), at("Bell", 1.0)]);
+    change(&mut h, "Bell", (1.0, 2.0));
+    assert_eq!(h.depth(SYNTH), (2, 0), "a redone step takes no more");
+    h.gesture(Gesture::Release);
     for k in 0..3 {
-        h.key_down();
-        change(
-            &mut h,
-            "Pop",
-            (5.0 + k as f32, 6.0 + k as f32),
-            20_000 + k * 1_000,
-        );
+        h.gesture(Gesture::KeyDown);
+        change(&mut h, "Pop", (5.0 + k as f32, 6.0 + k as f32));
     }
     h.gesture(Gesture::KeyUp);
-    h.key_down();
-    change(&mut h, "Pop", (8.0, 9.0), 30_000);
+    h.gesture(Gesture::KeyDown);
+    change(&mut h, "Pop", (8.0, 9.0));
     h.gesture(Gesture::KeyUp);
-    assert_eq!(h.depth(SYNTH), (3, 0));
+    assert_eq!(h.depth(SYNTH), (4, 0));
     assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 8.0)]);
     assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 5.0)]);
 }
 
-/// In no gesture, edits of the same item within [`MERGE_MS`] of the last
-/// are one step; another item, or a pause, starts the next; a step undone
-/// and redone takes no more.
+/// What is not the user's input (closed in no gesture) joins no gesture
+/// going on, and no later edit of the gesture joins it.
 #[test]
-fn edits_of_one_item_soon_after_are_one_step() {
+fn what_is_not_input_joins_no_gesture() {
     let mut h = History::default();
-    for (k, now) in [0, 300, 600].into_iter().enumerate() {
-        change(&mut h, "Pop", (k as f32, k as f32 + 1.0), now);
-    }
-    assert_eq!(h.depth(SYNTH), (1, 0));
-    change(&mut h, "Bell", (0.0, 1.0), 700);
-    change(&mut h, "Bell", (1.0, 2.0), 1_200);
+    h.gesture(Gesture::Press);
+    change(&mut h, "Pop", (0.0, 1.0));
+    h.note(at("Bell", 0.0), at("Bell", 1.0));
+    h.close(None);
+    change(&mut h, "Pop", (1.0, 2.0));
     assert_eq!(h.depth(SYNTH), (3, 0));
+    assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 1.0)]);
+    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 0.0)]);
+}
+
+/// A change that ends where it began is none: a drag away and back is no
+/// step, and a step it empties goes.
+#[test]
+fn what_changes_nothing_is_no_step() {
+    let mut h = History::default();
+    change(&mut h, "Bell", (0.0, 1.0));
+    h.gesture(Gesture::Press);
+    change(&mut h, "Pop", (0.0, 1.0));
+    assert_eq!(h.depth(SYNTH), (2, 0));
+    change(&mut h, "Pop", (1.0, 0.0));
+    assert_eq!(h.depth(SYNTH), (1, 0), "dragged back: gone");
+    h.gesture(Gesture::Release);
+    h.note(at("Pop", 0.0), at("Pop", 1.0));
+    h.note(at("Pop", 1.0), at("Pop", 0.0));
+    h.close(None);
+    assert_eq!(h.depth(SYNTH), (1, 0), "an edit and its inverse: none");
     h.undo(SYNTH);
-    h.redo(SYNTH);
-    change(&mut h, "Bell", (2.0, 3.0), 1_300);
-    assert_eq!(h.depth(SYNTH), (4, 0));
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Bell", 2.0)]);
-    h.undo(SYNTH);
-    h.undo(SYNTH);
-    assert_eq!(h.undo(SYNTH).unwrap(), [at("Pop", 0.0)]);
+    change(&mut h, "Pop", (3.0, 3.0));
+    assert_eq!(h.depth(SYNTH), (0, 1), "nothing changed: the redo kept");
 }
 
 /// A timeline keeps its last [`BOUND`] steps: the oldest are forgotten.
 #[test]
 fn a_timeline_keeps_its_last_steps() {
     let mut h = History::default();
-    for k in 0..250u64 {
-        change(&mut h, "Pop", (k as f32, k as f32 + 1.0), k * 1_000);
+    for k in 0..250 {
+        change(&mut h, "Pop", (k as f32, k as f32 + 1.0));
     }
     assert_eq!(h.depth(SYNTH), (BOUND, 0));
     let mut last = None;
@@ -120,16 +133,56 @@ fn a_timeline_keeps_its_last_steps() {
     assert_eq!(h.depth(SYNTH), (0, BOUND));
 }
 
+/// The writer's answer to `job`, done.
+fn done(job: LibraryJob) -> Answered {
+    Answered { job, done: Ok(()) }
+}
+
+/// The library's renames and deletes, followed: an item renamed is named
+/// anew in its steps (an instrument in the jingles too), one deleted is
+/// forgotten with the steps it leaves empty; a failed job changes nothing.
+#[test]
+fn the_history_follows_the_library() {
+    let mut h = History::default();
+    change(&mut h, "Mine", (0.0, 1.0));
+    change(&mut h, "Bell", (0.0, 1.0));
+    let rename = |from: &str, to: &str| ItemJob::Rename {
+        from: from.into(),
+        to: to.into(),
+    };
+    h.follow(Some(&Answered {
+        job: LibraryJob::Instrument(rename("Mine", "Ours")),
+        done: Err("full".into()),
+    }));
+    h.follow(Some(&done(LibraryJob::Instrument(rename("Mine", "Ours")))));
+    let delete = ItemJob::Delete {
+        name: "Bell".into(),
+    };
+    h.follow(Some(&done(LibraryJob::Instrument(delete))));
+    assert_eq!(h.depth(SYNTH), (1, 0));
+    assert_eq!(h.undo(SYNTH).unwrap(), [at("Ours", 0.0)]);
+    // A jingle playing an instrument renamed plays it under its new name.
+    let zap = JingleBook::default().get("zap").unwrap().clone();
+    let plays = zap.instruments()[0].to_owned();
+    let soft = zap.applied(&Edit::note(0, 0, NoteOp::Vel(0.5))).unwrap();
+    h.note(Jingle::snapshot("zap", zap), Jingle::snapshot("zap", soft));
+    h.close(None);
+    h.follow(Some(&done(LibraryJob::Instrument(rename(&plays, "Other")))));
+    let back = h.undo(Scope::Sequencer);
+    let Some([Snapshot::Jingle { jingle, .. }]) = back.as_deref() else {
+        panic!("a jingle");
+    };
+    assert_eq!(jingle.instruments(), ["Other"]);
+}
+
 /// Each of a book's edits is one step of its tab (an edit, an edit set,
 /// one dropped, one set back as built); a keep, and what changes nothing,
 /// none.
 #[test]
 fn each_edit_of_a_book_is_one_step() {
     let mut h = History::default();
-    let mut now = 0;
-    let mut steps = |h: &mut History, scope| {
-        now += 1_000;
-        h.close(now);
+    let steps = |h: &mut History, scope| {
+        h.close(None);
         h.depth(scope).0
     };
     let mut book = InstrumentBook::default();
@@ -172,15 +225,14 @@ fn synth(state: &mut State, a: SynthAction) -> Vec<Effect> {
 
 /// `op` pressed and its key let go of.
 fn key(state: &mut State, op: Op) -> Vec<Effect> {
+    update(state, Action::Gesture(Gesture::KeyDown));
     let fx = update(state, Action::Op(op));
     update(state, Action::Gesture(Gesture::KeyUp));
     fx
 }
 
-/// The layer shown's first parameter slid to `share`, one gesture, a
-/// second on.
+/// The layer shown's first parameter slid to `share`, one gesture.
 fn slide(state: &mut State, share: f32) {
-    update(state, Action::Tick(state.now_ms + 1_000));
     update(state, Action::Gesture(Gesture::Press));
     synth(state, SynthAction::Slide { knob: 0, share });
     synth(state, SynthAction::SlideEnd);
@@ -330,22 +382,248 @@ fn as_built_sets_back_any_change_and_is_undone() {
 }
 
 /// Undo and redo are anywhere's keys (`ctrl+z`, `ctrl+shift+z`,
-/// `ctrl+y`), never a text field's: typing the search, `ctrl+z` is no
-/// undo.
+/// `ctrl+y`), on the Synth tab and the Sequencer's grid alike, never a
+/// text field's (typing the search, `ctrl+z` is no undo); the lyrics
+/// editor answers the same keys with its own.
 #[test]
 fn undo_keys_hold_on_a_tab_but_not_while_typing() {
     let disk = Disk::new("history-keys");
+    let undo_keys = |state: &State, undo: Op, redo: Op| {
+        assert_eq!(lookup(state, Key::ctrl('z')), Some(Meaning::Op(undo)));
+        for k in [Key::ctrl_shift('z'), Key::ctrl('y')] {
+            assert_eq!(lookup(state, k), Some(Meaning::Op(redo)), "{k:?}");
+        }
+    };
     let mut state = synth_tab(&disk);
-    let meaning = |state: &State, key: Key| lookup(state, key);
-    assert_eq!(meaning(&state, Key::ctrl('z')), Some(Meaning::Op(Op::Undo)));
-    assert_eq!(
-        meaning(&state, Key::ctrl_shift('z')),
-        Some(Meaning::Op(Op::Redo))
-    );
-    assert_eq!(meaning(&state, Key::ctrl('y')), Some(Meaning::Op(Op::Redo)));
+    undo_keys(&state, Op::Undo, Op::Redo);
     key(&mut state, Op::Filter);
     assert!(synth_tab::searching(&state));
-    assert_eq!(meaning(&state, Key::ctrl('z')), None);
-    assert_eq!(meaning(&state, Key::ctrl('y')), None);
-    assert_eq!(meaning(&state, Key::ctrl('c')), Some(Meaning::Op(Op::Quit)));
+    for k in [Key::ctrl('z'), Key::ctrl_shift('z'), Key::ctrl('y')] {
+        assert_eq!(lookup(&state, k), None, "{k:?}");
+    }
+    assert_eq!(lookup(&state, Key::ctrl('c')), Some(Meaning::Op(Op::Quit)));
+    let mut state = disk.state(Side::Sequencer);
+    key(&mut state, Op::Open);
+    assert!(crate::core::sequencer::has_keys(&state));
+    undo_keys(&state, Op::Undo, Op::Redo);
+    // The lyrics editor's own (its keys alone, none from anywhere).
+    let editor = |key: Key| {
+        (KEYMAP.iter())
+            .find(|b| b.context == Context::LyricsEditor && b.keys.contains(&key))
+            .map(|b| b.op)
+    };
+    assert_eq!(editor(Key::ctrl('z')), Some(Op::LyricsUndo));
+    for k in [Key::ctrl_shift('z'), Key::ctrl('y')] {
+        assert_eq!(editor(k), Some(Op::LyricsRedo), "{k:?}");
+    }
+}
+
+/// While the pointer's press has edited something, undo and redo wait
+/// for it to be let go of, and say so; a press that edited nothing (a
+/// button) does not hold them.
+#[test]
+fn undo_waits_for_a_drag_to_be_let_go_of() {
+    let disk = Disk::new("history-drag");
+    let mut state = synth_tab(&disk);
+    synth(&mut state, SynthAction::Pick("Pop".into()));
+    slide(&mut state, 0.2);
+    update(&mut state, Action::Gesture(Gesture::Press));
+    synth(
+        &mut state,
+        SynthAction::Slide {
+            knob: 0,
+            share: 0.8,
+        },
+    );
+    let dragged = shown(&state).1;
+    key(&mut state, Op::Undo);
+    assert_eq!(shown(&state).1, dragged);
+    assert!(state
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("Let go first"));
+    update(&mut state, Action::Gesture(Gesture::Release));
+    update(&mut state, Action::Gesture(Gesture::Press));
+    key(&mut state, Op::Undo);
+    assert_ne!(shown(&state).1, dragged, "a press that edited nothing");
+}
+
+/// Save as drops the original's edits as it is confirmed, one step;
+/// undone, they come back.
+#[test]
+fn save_as_drops_the_edits_as_it_is_asked() {
+    let disk = Disk::new("history-save-as");
+    let mut state = synth_tab(&disk);
+    synth(&mut state, SynthAction::Pick("Pop".into()));
+    slide(&mut state, 0.3);
+    let edited = shown(&state).1;
+    synth(&mut state, SynthAction::Ask(Ask::SaveAs));
+    for c in " two".chars() {
+        update(&mut state, Action::Type(c));
+    }
+    synth(&mut state, SynthAction::Confirm);
+    assert_eq!(
+        state.patches.status("Pop"),
+        Status::AsBuilt,
+        "dropped at once"
+    );
+    assert_eq!(state.history.depth(SYNTH), (2, 0));
+    synth(&mut state, SynthAction::Pick("Chime".into()));
+    key(&mut state, Op::Undo);
+    assert_eq!(state.patches.patch("Pop"), Some(edited));
+}
+
+/// `name` written over the prompt's.
+fn write(state: &mut State, name: &str) {
+    while (state.synth.header.prompt.as_ref()).is_some_and(|p| !p.text.is_empty()) {
+        key(state, Op::Erase);
+    }
+    for c in name.chars() {
+        update(state, Action::Type(c));
+    }
+}
+
+/// The user's own instrument `name` made (on the disk), selected.
+fn make(disk: &mut Disk, state: &mut State, name: &str) {
+    key(state, Op::SynthNew);
+    write(state, name);
+    let fx = key(state, Op::Accept);
+    disk.run(state, fx);
+    assert_eq!(state.synth.instrument.as_deref(), Some(name));
+}
+
+/// An instrument renamed: its steps follow it (undone under its new
+/// name). One deleted: its steps are forgotten, so a new one under its
+/// name is not touched. One gone without the history told: passed over,
+/// and said.
+#[test]
+fn undo_follows_renames_and_deletes() {
+    let mut disk = Disk::new("history-rename");
+    let mut state = synth_tab(&disk);
+    make(&mut disk, &mut state, "Glow");
+    let made = shown(&state).1;
+    slide(&mut state, 0.7);
+    let fx = key(&mut state, Op::SynthSave);
+    disk.run(&mut state, fx);
+    key(&mut state, Op::SynthRename);
+    write(&mut state, "Glimmer");
+    let fx = key(&mut state, Op::Accept);
+    disk.run(&mut state, fx);
+    key(&mut state, Op::Undo);
+    assert_eq!(state.patches.patch("Glimmer"), Some(made));
+    assert!(state
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("Undone: Glimmer"));
+    // Deleted, then made again under its name: nothing of the old one.
+    key(&mut state, Op::Redo);
+    let fx = key(&mut state, Op::SynthSave);
+    disk.run(&mut state, fx);
+    key(&mut state, Op::SynthDelete);
+    let fx = key(&mut state, Op::Accept);
+    disk.run(&mut state, fx);
+    assert_eq!(state.history.depth(SYNTH), (0, 0));
+    make(&mut disk, &mut state, "Glimmer");
+    let again = shown(&state).1;
+    key(&mut state, Op::Undo);
+    assert_eq!(state.patches.patch("Glimmer"), Some(again));
+    assert_eq!(state.message.as_ref().unwrap().text, "Nothing to undo");
+    // Gone from the disk behind the history's back: passed over.
+    slide(&mut state, 0.4);
+    disk.libraries.instruments.delete("Glimmer").unwrap();
+    update(
+        &mut state,
+        Action::LibraryChanged(Box::new(disk.libraries.reloaded())),
+    );
+    key(&mut state, Op::Undo);
+    let said = &state.message.as_ref().unwrap().text;
+    assert_eq!(said, "Glimmer is no longer in the library");
+}
+
+/// An instrument a jingle plays renamed: undoing the jingle's edit puts
+/// it back playing the instrument under its new name.
+#[test]
+fn undo_of_a_jingle_follows_its_instrument_renamed() {
+    let mut disk = Disk::new("history-instrument-renamed");
+    let bell = disk.libraries.instruments.items().get("Chime").unwrap();
+    disk.libraries
+        .instruments
+        .save_as("My Bell", &bell)
+        .unwrap();
+    let text = "lands = \"now\"\n[[track]]\nkind = \"notes\"\ninstrument = \"My Bell\"\nnotes = [{ degree = 1 }]\n";
+    let ding = Jingle::read("ding", text).unwrap();
+    disk.libraries.jingles.save_as("ding", &ding).unwrap();
+    let mut state = disk.state(Side::Sequencer);
+    let seq = |state: &mut State, a: SeqAction| update(state, Action::Sequencer(a));
+    seq(&mut state, SeqAction::Jingle("ding".into()));
+    let soft = Edit::note(0, 0, NoteOp::Vel(0.5));
+    seq(&mut state, SeqAction::Grid(GridAction::Edit(soft)));
+    let fx = key(&mut state, Op::SeqLibrary(Ask::Save));
+    disk.run(&mut state, fx);
+    state.side = Side::Synth;
+    synth(&mut state, SynthAction::Pick("My Bell".into()));
+    key(&mut state, Op::SynthRename);
+    write(&mut state, "Our Bell");
+    let fx = key(&mut state, Op::Accept);
+    disk.run(&mut state, fx);
+    state.side = Side::Sequencer;
+    key(&mut state, Op::Undo);
+    let back = state.jingles.get("ding").unwrap();
+    assert_eq!(back.instruments(), ["Our Bell"]);
+    assert_eq!(
+        back.applied(&Edit::note(0, 0, NoteOp::Vel(0.5)))
+            .unwrap()
+            .instruments(),
+        ["Our Bell"]
+    );
+    assert_eq!(state.jingles.status("ding"), Status::KeptEdited);
+}
+
+/// A track added or taken away (a jingle's tracks are not moved), undone
+/// and redone: the tracks
+/// muted and soloed (by place) and the track chosen are let go of, never
+/// left on the wrong tracks; an edit of one track keeps them.
+#[test]
+fn undoing_tracks_lets_go_of_the_mutes_and_solos() {
+    let disk = Disk::new("history-tracks");
+    let mut state = disk.state(Side::Sequencer);
+    let seq = |state: &mut State, a: SeqAction| update(state, Action::Sequencer(a));
+    seq(&mut state, SeqAction::Jingle("stinger-x32".into()));
+    let listen = |state: &mut State| {
+        use crate::core::sequencer::preview::Listen;
+        seq(state, SeqAction::Listen(Listen::Mute(1)));
+        seq(state, SeqAction::Listen(Listen::Solo(3)));
+        seq(state, SeqAction::Grid(GridAction::Track(Some(2))));
+    };
+    let clear = |state: &State| {
+        let h = &state.sequencer.hearing;
+        (h.muted, h.soloed, state.sequencer.track) == (0, 0, None)
+    };
+    let edits = [
+        Edit::Add {
+            instrument: crate::core::sequencer::library::FIRST_INSTRUMENT.into(),
+        },
+        Edit::track(0, TrackOp::Remove),
+    ];
+    for edit in edits {
+        seq(&mut state, SeqAction::Grid(GridAction::Edit(edit.clone())));
+        for op in [Op::Undo, Op::Redo] {
+            listen(&mut state);
+            key(&mut state, op);
+            assert!(clear(&state), "{edit:?} {op:?}");
+        }
+    }
+    // One track's note: the mutes and solos stay.
+    listen(&mut state);
+    seq(
+        &mut state,
+        SeqAction::Grid(GridAction::Edit(Edit::note(2, 0, NoteOp::Vel(0.5)))),
+    );
+    key(&mut state, Op::Undo);
+    assert!(state.sequencer.hearing.muted(1));
+    assert_eq!(state.sequencer.track, Some(2));
 }

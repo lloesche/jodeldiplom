@@ -124,13 +124,16 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
 
 ### Gestures
 
-- The GUI sends `Action::Gesture(Begin(id))` on pointer down on a slider,
-  knob, note or queue row, and `Gesture(End)` on pointer up. Held keys
-  already report their release (`Action::Released`), which becomes the end
-  of a key gesture.
-- Every edit inside one gesture merges into one step.
-- Fallback: edits to the same item within 400 ms, with no gesture, merge
-  too. This covers key repeat where no release arrives.
+- As built (stage 1): the window sends `Action::Gesture(Press)` on every
+  press of the main button and `Gesture(Release)` on its release; a
+  widget whose press edits at once (a slider's grab, a sequencer canvas)
+  sends `Press` itself first, as iced delivers the widget's message before
+  the window hears the press. Keys: `Gesture(KeyDown)` on every key press
+  (repeats too), `Gesture(KeyUp)` on every release; unfocus ends both.
+- Every edit of the user's input inside one gesture merges into one step.
+  What is not input (the library's writer answering) is a step of its own
+  that nothing joins. There is no time-based merge: key repeats arrive
+  inside their key's gesture.
 
 ### Keys
 

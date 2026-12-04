@@ -189,6 +189,24 @@ pub(crate) fn select(state: &mut State, name: &str) {
     };
 }
 
+/// The jingle `name` shown after an undo or a redo put it back (it was
+/// `was`: [`crate::core::history::restore`]): selected; where its tracks
+/// are others than they were (one added, taken away or moved), the tracks
+/// muted or soloed and the track chosen let go of, as they were by place.
+pub(crate) fn reveal(state: &mut State, name: &str, was: &Jingle) {
+    select(state, name);
+    let Some(now) = state.jingles.get(name) else {
+        return;
+    };
+    let (before, after) = (was.tracks(), now.tracks());
+    let others = (before.iter().zip(after)).filter(|(b, a)| b != a).count();
+    if before.len() != after.len() || others > 1 {
+        let tab = &mut state.sequencer;
+        tab.hearing = tab.hearing.anew();
+        tab.track = None;
+    }
+}
+
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: SeqAction, fx: &mut Vec<Effect>) {
     match what {

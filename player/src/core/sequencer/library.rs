@@ -8,19 +8,19 @@
 //!   becomes the user's file over it, the user's own is written again.
 //! - **Save as** keeps the jingle as it is now under a new name, the
 //!   user's own, sounding as it did ([`Jingle::named`]: its seed kept);
-//!   once the writer says the copy is written, the original's edits are
-//!   dropped and the copy is selected.
+//!   the original's edits are dropped (they go with the copy), and the
+//!   copy is selected once the writer says it is written.
 //! - **New** makes a jingle of one track of notes, none in it.
 //! - **As built** (a built-in jingle that is not as built: edited, or the
 //!   user's file over it) drops its edits and takes the user's file away.
 //! - **Discard edits** drops what is not saved; it writes nothing.
-//!
-//! Every edit dropped (Discard edits, As built, the edits a copy took) is
-//! a step of the tab's history: undone, the edits come back.
 //! - **Rename** and **Delete**, the user's own jingles alone: neither
 //!   while another jingle plays it inside it (its file is not rewritten),
 //!   nor deleted while a theme's events play it (a rename takes the
 //!   themes' lines along).
+//!
+//! Every edit dropped (Discard edits, As built, the edits a copy took) is
+//! a step of the tab's history: undone, the edits come back.
 
 use super::{select, State};
 use crate::core::book::Loss;
@@ -155,20 +155,15 @@ impl Desk for JingleLibrary {
             copies: Vec::new(),
         };
         header::send::<JingleLibrary>(job, fx);
-        header::wait::<JingleLibrary>(state, name, Vec::new());
+        header::wait::<JingleLibrary>(state, name);
         state.info(format!("{name}: a new jingle"));
     }
 
     /// The jingle `from` as it is now (edited, kept or as built) saved as
-    /// the user's own `name`, sounding as it does; its edits dropped once
-    /// it is written.
+    /// the user's own `name`, sounding as it does; its edits dropped.
     fn save_as(state: &mut State, from: &str, name: &str, fx: &mut Vec<Effect>) {
         let Some(item) = state.jingles.get(from).map(|j| j.named(name)) else {
             return;
-        };
-        let took = match unsaved(state, from) {
-            true => vec![from.to_owned()],
-            false => Vec::new(),
         };
         let job = ItemJob::SaveAs {
             name: name.to_owned(),
@@ -176,7 +171,8 @@ impl Desk for JingleLibrary {
             copies: Vec::new(),
         };
         header::send::<JingleLibrary>(job, fx);
-        header::wait::<JingleLibrary>(state, name, took);
+        state.jingles.discard(&mut state.history, from);
+        header::wait::<JingleLibrary>(state, name);
         state.info(format!("{from} saved as {name}"));
     }
 
@@ -210,11 +206,5 @@ impl Desk for JingleLibrary {
         }
         let done = if keep { "saved" } else { "edits discarded" };
         state.info(format!("{name}: {done}"));
-    }
-
-    fn drop_edits(state: &mut State, names: &[String]) {
-        for name in names {
-            state.jingles.discard(&mut state.history, name);
-        }
     }
 }

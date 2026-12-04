@@ -510,8 +510,11 @@ step; selecting something is never a step, but an undo selects what it
 puts back. Saving does not clear the history, and Discard edits and As
 built are steps too (only the edits come back: a file As built took away
 stays away until it is saved again). The history is in memory, up to 200
-steps a tab. For now the Synth and Sequencer tabs keep one; elsewhere the
-keys say so. While a text is typed (a search, a name) `ctrl+z` is no undo.
+steps a tab; it follows renames, and forgets what was deleted. Save as
+drops the edits it copies at once (`ctrl+z` brings them back, should the
+copy fail to be written). For now the Synth and Sequencer tabs keep one;
+elsewhere the keys say so. While a text is typed (a search, a name)
+`ctrl+z` is no undo, and while a drag is held it waits until you let go.
 
 Holding `ctrl` in the browser previews, as tuning a radio: once it has
 been held alone for 0.3 s (so `ctrl+s`, `ctrl+l`, `ctrl+v` and `ctrl+c`
@@ -987,7 +990,7 @@ edit: the text as found, timed again.
 | `+` `-` `0` | the voice over it in Karaoke mode 3 dB louder, quieter, as the Voice slider |
 | `enter` / a double click, `shift+enter` | write the word, its line (enter keeps it, `esc` leaves it) |
 | `del` | take the word out |
-| `ctrl+z` `ctrl+y` | undo, redo |
+| `ctrl+z`, `ctrl+shift+z` `ctrl+y` | undo, redo |
 | the wheel, the secondary button dragged | zoom round the pointer, move the view |
 | `esc` / Done | close (every change is kept as it is made) |
 | Key | Karaoke tab |

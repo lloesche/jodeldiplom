@@ -117,22 +117,13 @@ fn as_built_takes_the_edits_the_file_or_both() {
     book.edit(h, "Pop", |p| p.level += 1.0);
     let unsaved = book.loss("Pop", built);
     assert_eq!((unsaved.unsaved, unsaved.saved), (true, false));
-    assert_eq!(unsaved.said(), "Your unsaved edits go.");
     book.keep("Pop").unwrap();
-    assert_eq!(
-        book.loss("Pop", built).said(),
-        "Your saved changes to it go."
-    );
+    let saved = book.loss("Pop", built);
+    assert_eq!((saved.unsaved, saved.saved), (false, true));
     book.edit(h, "Pop", |p| p.level += 1.0);
     let both = book.loss("Pop", Some(Origin::Edited));
-    assert_eq!(
-        both,
-        unsaved.with(Loss {
-            unsaved: false,
-            saved: true
-        })
-    );
-    assert!(both.said().contains("saved changes") && both.said().contains("unsaved edits"));
+    assert_eq!(both, unsaved.with(saved));
+    assert_eq!((both.unsaved, both.saved), (true, true));
     // A layered instrument's own file: no page here, the list says it.
     assert!(book.loss("Brass", Some(Origin::Edited)).saved);
     assert!(!book.loss("Brass", Some(Origin::BuiltIn)).any());

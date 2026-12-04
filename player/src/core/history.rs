@@ -5,34 +5,37 @@
 //! - What is edited is recorded where it is kept, not by the tabs: the
 //!   books' edits ([`crate::core::book::Book::edit`], `set`, `discard`,
 //!   `revert`) note each change, and the changes of one action become one
-//!   step once it is done ([`History::close`]).
+//!   step once it is done ([`History::close`]); a change that ends where
+//!   it began is none, a step of none is not kept.
 //! - A gesture is one step: a press of the pointer until it is let go of,
-//!   a key until it is let go of (a held key's repeats); edits of the same
-//!   item within [`MERGE_MS`] in no gesture are one too ([`Gesture`]).
+//!   a key from its press until it is let go of (its repeats), as the
+//!   window says them ([`Gesture`]). What is not the user's input (the
+//!   library's writer answering) is a step of its own that nothing joins.
 //! - Linear: an edit after an undo drops what could be redone. Saving
 //!   changes nothing recorded (what is unsaved is a comparison with what
 //!   is kept). At most [`BOUND`] steps a tab.
-//! - Undo and redo put the snapshots back ([`restore`]): the item selected
-//!   so the change shows, the book's revision carrying it to what plays
-//!   it. A tab with no scope says so.
+//! - The history follows the library: an item renamed is renamed in it, an
+//!   instrument renamed is renamed in the jingles it holds, an item deleted
+//!   is forgotten ([`History::follow`]).
+//! - Undo and redo put the snapshots back ([`restore`]), each tab then
+//!   showing its item; an item gone meanwhile is passed over, and said. A
+//!   tab with no scope says so; while the pointer's press has edited
+//!   something, they wait for it to be let go of.
 //!
-//! A tab's scope is one [`Scope`] and its items one [`Snapshot`] variant;
-//! the rest is the same for all of them.
+//! A tab's scope is one [`Scope`], its items one [`Item`] and one
+//! [`Snapshot`] variant; the rest is the same for all of them.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use jodel_synth::Patch;
 
-use super::{sequencer, synth_tab, Screen, Side, State};
+use super::{sequencer, synth_tab, Effect, Screen, Side, State};
 use crate::jingle::Jingle;
+use crate::store::library::{Answered, ItemJob, LibraryJob};
 
 /// The steps a timeline keeps at most: older ones are forgotten.
 pub const BOUND: usize = 200;
-
-/// Edits of the same item this close together (in milliseconds), in no
-/// gesture, are one step: a key's repeats where no release is heard.
-pub const MERGE_MS: u64 = 400;
 
 /// Which timeline a step belongs to: the tab it was made on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,6 +66,32 @@ impl Scope {
     }
 }
 
+/// Which item a snapshot is of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    /// An instrument, by its name.
+    Instrument(String),
+    /// A jingle, by its name.
+    Jingle(String),
+}
+
+impl Item {
+    /// The timeline it belongs to.
+    pub fn scope(&self) -> Scope {
+        match self {
+            Item::Instrument(_) => Scope::Synth,
+            Item::Jingle(_) => Scope::Sequencer,
+        }
+    }
+
+    /// It said, in the status line.
+    pub fn label(&self) -> &str {
+        match self {
+            Item::Instrument(name) | Item::Jingle(name) => name,
+        }
+    }
+}
+
 /// One item as it was or became: what a step puts back.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Snapshot {
@@ -83,24 +112,34 @@ pub enum Snapshot {
 }
 
 impl Snapshot {
-    /// The timeline it belongs to.
-    pub fn scope(&self) -> Scope {
+    /// The item it is of.
+    pub fn item(&self) -> Item {
         match self {
-            Snapshot::Instrument { .. } => Scope::Synth,
-            Snapshot::Jingle { .. } => Scope::Sequencer,
+            Snapshot::Instrument { name, .. } => Item::Instrument(name.clone()),
+            Snapshot::Jingle { name, .. } => Item::Jingle(name.clone()),
         }
     }
 
-    /// The item's name.
-    pub fn name(&self) -> &str {
+    /// The item `from` named `to` now (the library renamed it).
+    fn rename(&mut self, from: &Item, to: &str) {
+        if self.item() != *from {
+            return;
+        }
         match self {
-            Snapshot::Instrument { name, .. } | Snapshot::Jingle { name, .. } => name,
+            Snapshot::Instrument { name, .. } | Snapshot::Jingle { name, .. } => {
+                to.clone_into(name);
+            }
         }
     }
 
-    /// Whether it is of the same item as `other`.
-    fn same_item(&self, other: &Snapshot) -> bool {
-        self.scope() == other.scope() && self.name() == other.name()
+    /// A jingle playing the instrument `from` made to play `to` (the
+    /// library renamed the instrument).
+    fn rename_instrument(&mut self, from: &str, to: &str) {
+        if let Snapshot::Jingle { jingle, .. } = self {
+            if jingle.instruments().contains(&from) {
+                Arc::make_mut(jingle).rename_instrument(from, to);
+            }
+        }
     }
 }
 
@@ -133,13 +172,15 @@ impl Recorded for Jingle {
 /// them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gesture {
-    /// A button of the pointer pressed: what it edits until it is let go
-    /// of (a slider's, a knob's, a note's drag) is one step.
+    /// The pointer's main button pressed: what it edits until it is let
+    /// go of (a slider's, a knob's, a note's drag) is one step.
     Press,
-    /// The pointer's button let go of.
+    /// The pointer's main button let go of.
     Release,
-    /// A key let go of: what it edited since it was pressed (its repeats)
-    /// was one step.
+    /// A key pressed (or repeated): what it edits until a key is let go
+    /// of is one step.
+    KeyDown,
+    /// A key let go of.
     KeyUp,
 }
 
@@ -150,42 +191,29 @@ struct Change {
     after: Snapshot,
 }
 
+impl Change {
+    /// Whether it ends where it began.
+    fn none(&self) -> bool {
+        self.before == self.after
+    }
+}
+
 /// `change` taken into `changes`: one of an item changed already goes on
 /// from there (its first `before` kept).
 fn take(changes: &mut Vec<Change>, change: Change) {
-    match changes
-        .iter_mut()
-        .find(|c| c.after.same_item(&change.after))
-    {
+    let item = change.after.item();
+    match changes.iter_mut().find(|c| c.after.item() == item) {
         Some(c) => c.after = change.after,
         None => changes.push(change),
     }
 }
 
-/// A step: the items it changed, the gesture it was made in, when it was
-/// last added to.
+/// A step: the items it changed and the gesture it was made in (none: not
+/// in one, nothing joins it).
 #[derive(Clone, Debug, PartialEq)]
 struct Step {
     changes: Vec<Change>,
     gesture: Option<u64>,
-    at_ms: u64,
-}
-
-impl Step {
-    /// Whether `changes`, made in `gesture` at `now_ms`, go into it: the
-    /// same gesture, or none and the same items soon after.
-    fn takes(&self, changes: &[Change], gesture: Option<u64>, now_ms: u64) -> bool {
-        match gesture {
-            Some(_) => self.gesture == gesture,
-            None => {
-                self.gesture.is_none()
-                    && now_ms.saturating_sub(self.at_ms) <= MERGE_MS
-                    && changes.len() == self.changes.len()
-                    && (changes.iter())
-                        .all(|c| self.changes.iter().any(|s| s.after.same_item(&c.after)))
-            }
-        }
-    }
 }
 
 /// A tab's steps in order, and how many of them are done (the rest were
@@ -197,6 +225,67 @@ struct Timeline {
     /// Whether the last step done may take more edits (not once it was
     /// undone or redone).
     open: bool,
+}
+
+impl Timeline {
+    /// `changes` made in `gesture`: added to the last step where it is of
+    /// the same gesture and open, else a step of their own; what ends
+    /// where it began dropped, a step left empty with it.
+    fn record(&mut self, mut changes: Vec<Change>, gesture: Option<u64>) {
+        // Open: the last step is the last done.
+        let joins = self.open && gesture.is_some();
+        match self
+            .steps
+            .back_mut()
+            .filter(|s| joins && s.gesture == gesture)
+        {
+            Some(last) => {
+                changes.into_iter().for_each(|c| take(&mut last.changes, c));
+                last.changes.retain(|c| !c.none());
+                if last.changes.is_empty() {
+                    self.steps.pop_back();
+                }
+            }
+            None => {
+                changes.retain(|c| !c.none());
+                if changes.is_empty() {
+                    return;
+                }
+                self.steps.truncate(self.done);
+                self.steps.push_back(Step { changes, gesture });
+            }
+        }
+        if self.steps.len() > BOUND {
+            self.steps.pop_front();
+        }
+        self.done = self.steps.len();
+        self.open = true;
+    }
+
+    /// Every step's changes kept where `keep` says, the steps left empty
+    /// forgotten.
+    fn retain(&mut self, keep: impl Fn(&Change) -> bool) {
+        let mut done = self.done;
+        let mut k = 0;
+        self.steps.retain_mut(|step| {
+            step.changes.retain(&keep);
+            let kept = !step.changes.is_empty();
+            if !kept && k < self.done {
+                done -= 1;
+            }
+            k += 1;
+            kept
+        });
+        self.done = done;
+    }
+
+    /// Every snapshot changed by `change`.
+    fn each(&mut self, mut change: impl FnMut(&mut Snapshot)) {
+        for c in self.steps.iter_mut().flat_map(|s| s.changes.iter_mut()) {
+            change(&mut c.before);
+            change(&mut c.after);
+        }
+    }
 }
 
 /// The player's history: a timeline per tab, the changes of the action
@@ -231,31 +320,38 @@ impl History {
     pub fn gesture(&mut self, gesture: Gesture) {
         match gesture {
             Gesture::Press if self.pointer.is_none() => self.pointer = self.begin(),
-            Gesture::Press => {}
+            Gesture::KeyDown if self.key.is_none() => self.key = self.begin(),
+            Gesture::Press | Gesture::KeyDown => {}
             Gesture::Release => self.pointer = None,
             Gesture::KeyUp => self.key = None,
         }
     }
 
-    /// A key pressed: a gesture of its own until a key is let go of, where
-    /// none is going on.
-    pub fn key_down(&mut self) {
-        if self.pointer.is_none() && self.key.is_none() {
-            self.key = self.begin();
-        }
+    /// The gesture going on (the pointer's first), if any: what the user's
+    /// input is made in.
+    pub fn held(&self) -> Option<u64> {
+        self.pointer.or(self.key)
     }
 
-    /// The action under way done (at `now_ms`): its changes one step in
-    /// each scope they touched, or added to the last one where it is of
-    /// the same gesture (or of no gesture, the same items and soon after).
-    pub fn close(&mut self, now_ms: u64) {
-        if self.pending.is_empty() {
-            return;
-        }
-        let gesture = self.pointer.or(self.key);
+    /// Whether the pointer's press going on has edited something: undo
+    /// waits for it to be let go of (the drag would go on on what an undo
+    /// selected).
+    pub fn dragging(&self) -> bool {
+        let Some(gesture) = self.pointer else {
+            return false;
+        };
+        (self.timelines.values())
+            .filter_map(|l| l.done.checked_sub(1).and_then(|k| l.steps.get(k)))
+            .any(|s| s.gesture == Some(gesture))
+    }
+
+    /// The action under way done, made in `gesture` (none: not the user's
+    /// input, a step nothing joins): its changes one step in each scope
+    /// they touched, or added to the last one of the same gesture.
+    pub fn close(&mut self, gesture: Option<u64>) {
         let mut by_scope: Vec<(Scope, Vec<Change>)> = Vec::new();
         for change in std::mem::take(&mut self.pending) {
-            let scope = change.after.scope();
+            let scope = change.after.item().scope();
             match by_scope.iter_mut().find(|(s, _)| *s == scope) {
                 Some((_, changes)) => changes.push(change),
                 None => by_scope.push((scope, vec![change])),
@@ -263,25 +359,57 @@ impl History {
         }
         for (scope, changes) in by_scope {
             let line = self.timelines.entry(scope).or_default();
-            line.steps.truncate(line.done);
-            match line.steps.back_mut() {
-                Some(last) if line.open && last.takes(&changes, gesture, now_ms) => {
-                    for change in changes {
-                        take(&mut last.changes, change);
-                    }
-                    last.at_ms = now_ms;
-                }
-                _ => line.steps.push_back(Step {
-                    changes,
-                    gesture,
-                    at_ms: now_ms,
-                }),
+            line.record(changes, gesture);
+        }
+    }
+
+    /// The library's writer answered (`answered`, the library read again
+    /// with it): an item it renamed renamed in the history (an
+    /// instrument's in the jingles too, as the library rewrote them), one
+    /// it deleted forgotten.
+    pub(crate) fn follow(&mut self, answered: Option<&Answered>) {
+        let Some(Answered { job, done: Ok(()) }) = answered else {
+            return;
+        };
+        let (from, to) = match job {
+            LibraryJob::Instrument(ItemJob::Rename { from, to }) => {
+                self.instrument_renamed(from, to);
+                (Item::Instrument(from.clone()), Some(to))
             }
-            if line.steps.len() > BOUND {
-                line.steps.pop_front();
+            LibraryJob::Jingle(ItemJob::Rename { from, to }) => {
+                (Item::Jingle(from.clone()), Some(to))
             }
-            line.done = line.steps.len();
-            line.open = true;
+            LibraryJob::Instrument(ItemJob::Delete { name }) => {
+                (Item::Instrument(name.clone()), None)
+            }
+            LibraryJob::Jingle(ItemJob::Delete { name }) => (Item::Jingle(name.clone()), None),
+            _ => return,
+        };
+        match to {
+            Some(to) => self.renamed(&from, to),
+            None => self.forgot(&from),
+        }
+    }
+
+    /// The item `from` named `to` now.
+    fn renamed(&mut self, from: &Item, to: &str) {
+        if let Some(line) = self.timelines.get_mut(&from.scope()) {
+            line.each(|s| s.rename(from, to));
+        }
+    }
+
+    /// The instrument `from` named `to` now, in the jingles that play it.
+    fn instrument_renamed(&mut self, from: &str, to: &str) {
+        if let Some(line) = self.timelines.get_mut(&Scope::Sequencer) {
+            line.each(|s| s.rename_instrument(from, to));
+        }
+    }
+
+    /// The item `item` gone: its changes forgotten, a step left empty with
+    /// them (another item made under its name is not it).
+    fn forgot(&mut self, item: &Item) {
+        if let Some(line) = self.timelines.get_mut(&item.scope()) {
+            line.retain(|c| c.after.item() != *item);
         }
     }
 
@@ -314,54 +442,58 @@ impl History {
 
     /// How many steps of `scope` may be undone, and how many redone.
     pub fn depth(&self, scope: Scope) -> (usize, usize) {
-        self.timelines
-            .get(&scope)
-            .map_or((0, 0), |l| (l.done, l.steps.len() - l.done))
+        (self.timelines.get(&scope)).map_or((0, 0), |l| (l.done, l.steps.len() - l.done))
     }
 }
 
-/// `snapshot` put back as its item's draft (not recorded), the item
-/// selected so the change shows: an instrument's patch as the layer of
-/// the instrument selected that it is, else as the instrument selected.
-/// The book's revision carries it to what plays it.
-pub fn restore(state: &mut State, snapshot: &Snapshot) {
+/// `snapshot` put back as its item's draft (not recorded), then shown by
+/// its tab; whether its item is still there (one gone is passed over).
+/// `_fx`: where a restore's effects go (none yet: the queue's will send
+/// its engine command).
+pub fn restore(state: &mut State, snapshot: &Snapshot, _fx: &mut Vec<Effect>) -> bool {
     match snapshot {
         Snapshot::Instrument { name, patch } => {
-            state.patches.put(name, **patch);
-            let layers = synth_tab::patches(state);
-            match layers.iter().position(|(n, _)| n == name) {
-                Some(k) => state.synth.layer = k,
-                None => synth_tab::select(state, name),
+            if state.patches.get(name).is_none() {
+                return false;
             }
+            state.patches.put(name, **patch);
+            synth_tab::reveal(state, name);
         }
         Snapshot::Jingle { name, jingle } => {
+            let Some(was) = state.jingles.get(name).cloned() else {
+                return false;
+            };
             state.jingles.put(name, Jingle::clone(jingle));
-            sequencer::select(state, name);
+            sequencer::reveal(state, name, &was);
         }
     }
+    true
 }
 
 /// `Op::Undo`: the last step on the tab shown undone ([`step`]).
-pub(crate) fn undo(state: &mut State) {
-    step(state, true);
+pub(crate) fn undo(state: &mut State, fx: &mut Vec<Effect>) {
+    step(state, true, fx);
 }
 
 /// `Op::Redo`: the last step undone on the tab shown redone ([`step`]).
-pub(crate) fn redo(state: &mut State) {
-    step(state, false);
+pub(crate) fn redo(state: &mut State, fx: &mut Vec<Effect>) {
+    step(state, false, fx);
 }
 
 /// The last step on the tab shown undone (`back`), or the last one undone
-/// redone: each item it changed put back and selected ([`restore`]); said
-/// where there is nothing to, or no history.
-fn step(state: &mut State, back: bool) {
+/// redone: each item it changed put back and shown ([`restore`]); said
+/// what was, and where nothing could be.
+fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
     let what = if back { "undo" } else { "redo" };
     let Some(scope) = Scope::shown(state) else {
-        state.info(format!(
-            "Nothing to {what} here: the Synth and Sequencer tabs keep a history"
-        ));
+        let why = "the Synth and Sequencer tabs keep a history";
+        state.info(format!("Nothing to {what} here: {why}"));
         return;
     };
+    if state.history.dragging() {
+        state.info(format!("Let go first, then {what}"));
+        return;
+    }
     let snapshots = match back {
         true => state.history.undo(scope),
         false => state.history.redo(scope),
@@ -370,12 +502,22 @@ fn step(state: &mut State, back: bool) {
         state.info(format!("Nothing to {what}"));
         return;
     };
+    let (mut done, mut gone) = (Vec::new(), Vec::new());
     for snapshot in &snapshots {
-        restore(state, snapshot);
+        let label = snapshot.item().label().to_owned();
+        match restore(state, snapshot, fx) {
+            true => done.push(label),
+            false => gone.push(label),
+        }
     }
-    let names: Vec<&str> = snapshots.iter().map(Snapshot::name).collect();
-    let done = if back { "Undone" } else { "Redone" };
-    state.info(format!("{done}: {}", names.join(", ")));
+    let verb = if back { "Undone" } else { "Redone" };
+    let gone_said = format!("{} is no longer in the library", gone.join(", "));
+    let said = match (done.is_empty(), gone.is_empty()) {
+        (_, true) => format!("{verb}: {}", done.join(", ")),
+        (true, false) => gone_said,
+        (false, false) => format!("{verb}: {} ({gone_said})", done.join(", ")),
+    };
+    state.info(said);
 }
 
 #[cfg(test)]

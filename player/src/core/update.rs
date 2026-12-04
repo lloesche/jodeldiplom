@@ -44,10 +44,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Ctrl(how) => preview::ctrl(state, how, &mut fx),
         Action::Released(op) => released(state, op, &mut fx),
         Action::Gesture(gesture) => state.history.gesture(gesture),
-        Action::Op(op) => {
-            state.history.key_down();
-            apply_op(state, op, &mut fx);
-        }
+        Action::Op(op) => apply_op(state, op, &mut fx),
         Action::Type(c) => {
             if !help::typed(state, c.encode_utf8(&mut [0; 4]))
                 && !super::shader_tab::typed(state, c)
@@ -236,7 +233,10 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     if check_details {
         work::want_details(state, &mut fx);
     }
-    state.history.close(state.now_ms);
+    // The user's input is made in the gesture going on; anything else (the
+    // library's writer answering) joins none.
+    let gesture = state.history.held().filter(|_| input);
+    state.history.close(gesture);
     fx
 }
 
@@ -499,8 +499,8 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
         Op::QueueRemove => queue::remove(state, fx),
         Op::QueueSave => queue::save(state, fx),
         Op::QueueOpenSaved => queue::open_saved(state, fx),
-        Op::Undo => super::history::undo(state),
-        Op::Redo => super::history::redo(state),
+        Op::Undo => super::history::undo(state, fx),
+        Op::Redo => super::history::redo(state, fx),
         Op::QueueMoveUp => queue::move_selected(state, -1, fx),
         Op::QueueMoveDown => queue::move_selected(state, 1, fx),
         Op::Accept => {

@@ -927,6 +927,7 @@ impl State {
         {
             self.jingles.rename_instrument(from, to);
         }
+        self.history.follow(fresh.answered.as_ref());
         // The job it answers, if any: a failure said once, by the tab
         // waiting for it, else here.
         let answered = fresh.answered;

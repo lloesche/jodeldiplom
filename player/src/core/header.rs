@@ -15,8 +15,8 @@
 //! - Each job goes to the library's writer
 //!   ([`crate::store::library::LibraryStore`], in the order asked); the item
 //!   a job names (a new one, a copy, a rename) is selected and shown once
-//!   the writer says it is written, the edits a copy took dropped then
-//!   ([`answered`]).
+//!   the writer says it is written ([`answered`]); the edits a copy takes
+//!   are dropped as it is asked, a step of the tab's history.
 
 use super::book::Loss;
 use super::keymap::Op;
@@ -88,7 +88,14 @@ impl Ask {
             Ask::SaveAs => format!("Save {name} as"),
             Ask::Rename => format!("Rename {name} to"),
             Ask::Delete => format!("Delete {name}? It cannot be undone."),
-            Ask::AsBuilt => format!("Set {name} back as built? {}", loss.said()),
+            Ask::AsBuilt => {
+                let goes = match (loss.saved, loss.unsaved) {
+                    (true, true) => "Your saved changes to it and your unsaved edits go.",
+                    (true, false) => "Your saved changes to it go.",
+                    (false, _) => "Your unsaved edits go.",
+                };
+                format!("Set {name} back as built? {goes}")
+            }
             Ask::Save | Ask::Discard => String::new(),
         }
     }
@@ -121,16 +128,6 @@ pub struct Prompt {
     pub text: String,
 }
 
-/// The edits an item asked written took (Save as): dropped once the
-/// library's writer says it is written, whatever is selected then.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PendingDrop {
-    /// The item written.
-    pub name: String,
-    /// The items whose edits went into it.
-    pub took: Vec<String>,
-}
-
 /// Why an action is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -153,7 +150,7 @@ impl Can {
     }
 }
 
-/// A header's own: its prompt, the item waited for, the edits to drop.
+/// A header's own: its prompt, the item waited for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Header {
     /// The name being written for a new item, a copy or a rename, or a
@@ -162,9 +159,6 @@ pub struct Header {
     /// The item selected that is asked written and whose answer from the
     /// library's writer has not come yet (shown once it is written).
     pub waiting: Option<String>,
-    /// The edits Save as took, dropped as the writer says each copy is
-    /// written.
-    pub drops: Vec<PendingDrop>,
 }
 
 /// A library tab's search of its list by name.
@@ -269,7 +263,8 @@ pub(crate) trait Desk {
     /// A new item `name` asked written ([`wait`] for it).
     fn make(state: &mut State, name: &str, fx: &mut Vec<Effect>);
     /// The item `from` as it is now saved as the user's own `name` ([`wait`]
-    /// for it, its edits dropped once written).
+    /// for it), its edits dropped at once (they go with the copy; a step of
+    /// the history, so a copy that fails to be written loses nothing).
     fn save_as(state: &mut State, from: &str, name: &str, fx: &mut Vec<Effect>);
     /// What setting the item `name` back as built takes away (nothing:
     /// As built does nothing to it).
@@ -280,8 +275,6 @@ pub(crate) trait Desk {
     /// The item `name`'s edits saved (`keep`: written) or dropped (nothing
     /// written); whether it had any.
     fn edits(state: &mut State, name: &str, keep: bool, fx: &mut Vec<Effect>);
-    /// The edits of the items `names` dropped (a copy of them written).
-    fn drop_edits(state: &mut State, names: &[String]);
     /// The item `name` waited for is written and still selected.
     fn shown(_state: &mut State, _name: &str) {}
 }
@@ -449,19 +442,11 @@ pub(crate) fn send<D: Desk>(job: ItemJob<D::Item>, fx: &mut Vec<Effect>) {
 }
 
 /// The item `name` selected, shown once the writer says it is written (if
-/// it is still the one selected then), and the edits of `took` dropped
-/// then (whatever is selected). Every job is answered (with no writer, by
-/// the app with its failure), so the wait always ends.
-pub(crate) fn wait<D: Desk>(state: &mut State, name: &str, took: Vec<String>) {
+/// it is still the one selected then). Every job is answered (with no
+/// writer, by the app with its failure), so the wait always ends.
+pub(crate) fn wait<D: Desk>(state: &mut State, name: &str) {
     D::select(state, name);
-    let header = D::header_mut(state);
-    header.waiting = Some(name.to_owned());
-    if !took.is_empty() {
-        header.drops.push(PendingDrop {
-            name: name.to_owned(),
-            took,
-        });
-    }
+    D::header_mut(state).waiting = Some(name.to_owned());
 }
 
 /// Whether the item `name` is waited for on `D`'s tab.
@@ -540,7 +525,7 @@ pub(crate) fn confirm<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
                 to: p.text.clone(),
             };
             send::<D>(job, fx);
-            wait::<D>(state, &p.text, Vec::new());
+            wait::<D>(state, &p.text);
             state.info(format!("{} renamed {}", p.item, p.text));
         }
         Ask::Delete => delete::<D>(state, &p.item, fx),
@@ -603,27 +588,21 @@ pub(crate) fn key<D: Desk>(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> b
 }
 
 /// The library's writer answered a job (the library read again with it):
-/// where it writes an item of `D`'s whose Save as took edits, those dropped
-/// if it was written (whatever is selected now); where it writes the item
-/// waited for, the wait over: shown if it was written and is still the one
-/// selected, else said (its failure said here, once). Whether it said the
-/// job's failure.
+/// where it writes the item waited for, the wait over: shown if it was
+/// written and is still the one selected, else said (its failure said
+/// here, once; a copy's with how to get back the edits it took). Whether
+/// it said the job's failure.
 pub(crate) fn answered<D: Desk>(state: &mut State, answered: Option<&Answered>) -> bool {
     let Some(a) = answered else {
         return false;
     };
-    let target = match D::of_job(&a.job) {
-        Some(ItemJob::SaveAs { name, .. }) => name.clone(),
-        Some(ItemJob::Rename { to, .. }) => to.clone(),
+    let (target, took) = match D::of_job(&a.job) {
+        Some(ItemJob::SaveAs { name, .. }) => {
+            (name.clone(), "; ctrl+z brings back the edits it took")
+        }
+        Some(ItemJob::Rename { to, .. }) => (to.clone(), ""),
         _ => return false,
     };
-    let header = D::header_mut(state);
-    if let Some(k) = header.drops.iter().position(|d| d.name == target) {
-        let drop = header.drops.remove(k);
-        if a.done.is_ok() {
-            D::drop_edits(state, &drop.took);
-        }
-    }
     let header = D::header_mut(state);
     if header.waiting.as_ref() != Some(&target) {
         return false;
@@ -637,7 +616,7 @@ pub(crate) fn answered<D: Desk>(state: &mut State, answered: Option<&Answered>) 
             false
         }
         Err(why) => {
-            state.error(format!("{target} is not selected: {why}"));
+            state.error(format!("{target} is not selected: {why}{took}"));
             true
         }
     }

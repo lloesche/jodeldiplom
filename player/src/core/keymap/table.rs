@@ -268,7 +268,7 @@ pub const KEYMAP: &[Binding] = &[
     b(LyricsEditor, &[SHIFT_ENTER], Op::LyricsWriteLine, "write its whole line"),
     b(LyricsEditor, &[DELETE], Op::LyricsDelete, "take the word out"),
     b(LyricsEditor, &[Key::ctrl('z')], Op::LyricsUndo, "undo a change"),
-    b(LyricsEditor, &[Key::ctrl('y')], Op::LyricsRedo, "redo it"),
+    b(LyricsEditor, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::LyricsRedo, "redo it"),
     b(LyricsEditor, &[ESC], Op::Back, "close the editor (every change is kept as it is made)"),
     // Writing in the lyrics editor.
     b(LyricsText, &[ENTER], Op::Accept, "keep the text"),

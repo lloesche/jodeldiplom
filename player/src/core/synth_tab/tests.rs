@@ -236,9 +236,8 @@ fn a_layered_instrument_is_saved_as_a_copy_of_its_edited_layers() {
             copies: vec![("Horns Pd".into(), Instrument::Patch(edited))],
         })]
     );
-    assert_eq!(state.patches.status("BrassPd"), Status::Edited, "not yet");
+    assert_eq!(state.patches.status("BrassPd"), Status::AsBuilt, "at once");
     disk.run(&mut state, fx);
-    assert_eq!(state.patches.status("BrassPd"), Status::AsBuilt);
     assert_eq!(selected_name(&state), Some("Horns"));
     assert_eq!(state.patches.patch("Horns Pd"), Some(edited));
     assert!(can(&state).does(Ask::Delete));
@@ -258,8 +257,8 @@ fn a_layered_instrument_is_saved_as_a_copy_of_its_edited_layers() {
     assert!(!can(&state).does(Ask::SaveAs));
 }
 
-/// A write the writer says failed: the instrument waited for is given up, the
-/// original's edits kept, and it is said.
+/// A write the writer says failed: the instrument waited for is given up,
+/// and it is said, with how to get back the original's edits it took.
 #[test]
 fn a_failed_write_gives_up_the_wait() {
     let disk = Disk::new("synth-failed");
@@ -278,14 +277,15 @@ fn a_failed_write_gives_up_the_wait() {
     });
     update(&mut state, Action::LibraryChanged(Box::new(fresh)));
     assert_eq!(state.synth.header.waiting, None);
-    assert!(state
-        .message
-        .as_ref()
-        .unwrap()
-        .text
-        .contains("disk is full"));
-    assert_eq!(state.patches.status("Pop"), Status::Edited);
+    let said = &state.message.as_ref().unwrap().text;
+    assert!(
+        said.contains("disk is full") && said.contains("ctrl+z"),
+        "{said}"
+    );
     assert_eq!(state.synth.instrument.as_deref(), selected_name(&state));
+    // The edits the copy took, dropped as it was asked: back by an undo.
+    update(&mut state, Action::Op(Op::Undo));
+    assert_eq!(state.patches.status("Pop"), Status::Edited);
 }
 
 /// While the library is not written this session every action that
@@ -442,24 +442,23 @@ fn copies_are_named_at_a_word_s_edge() {
         problem(&state, &prompt).as_deref(),
         Some("it has that name already")
     );
-    // A second Save as before the first is answered keeps the first's
-    // edits to drop; each answered drops its own, whatever is selected.
+    // Each Save as drops its own edits as it is asked; one answered later
+    // takes over no selection.
     synth(&mut state, SynthAction::Pick("Pop".into()));
     nudge(&mut state);
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "One");
     let first = synth(&mut state, SynthAction::Confirm);
+    assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
     synth(&mut state, SynthAction::Pick("Chime".into()));
     nudge(&mut state);
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "Two");
     synth(&mut state, SynthAction::Confirm);
-    assert_eq!(state.synth.header.drops.len(), 2);
+    assert_eq!(state.patches.status("Chime"), Status::AsBuilt);
     synth(&mut state, SynthAction::Pick("Bell".into()));
     let mut disk = disk;
     disk.run(&mut state, first);
-    assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
-    assert_eq!(state.patches.status("Chime"), Status::Edited);
     assert_eq!(selected_name(&state), Some("Bell"), "not taken over");
 }
 

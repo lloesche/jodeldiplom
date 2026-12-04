@@ -552,7 +552,9 @@ impl Gui {
                     self.paint.dirty |= self.pointer.up(app, button);
                 }
                 // What the press edited, and its drag, was one step.
-                self.act(Action::Gesture(Gesture::Release));
+                if button == MouseButton::Left {
+                    self.act(Action::Gesture(Gesture::Release));
+                }
             }
             // A press is a gesture until it is let go of (one a widget's
             // press began already goes on).
@@ -596,6 +598,8 @@ impl Gui {
                     // The clock first: what a key means can depend on the
                     // time (space while a name is being typed).
                     app.dispatch(Action::Tick(app.now_ms()));
+                    // A key's gesture, until a key is let go of.
+                    app.dispatch(Action::Gesture(Gesture::KeyDown));
                     let action = super::keys::pressed(&key, &modified_key, modifiers)
                         .and_then(|k| keymap::action(&app.state, k));
                     if let Some(action) = action {

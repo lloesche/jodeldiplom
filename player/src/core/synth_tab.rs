@@ -157,10 +157,20 @@ fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
 }
 
 /// The instrument `name` selected, its first layer shown.
-pub(crate) fn select(state: &mut State, name: &str) {
+fn select(state: &mut State, name: &str) {
     if state.synth.instrument.as_deref() != Some(name) {
         state.synth.instrument = Some(name.to_owned());
         state.synth.layer = 0;
+    }
+}
+
+/// The patch `name` shown after an undo or a redo put it back
+/// ([`crate::core::history::restore`]): as the layer of the instrument
+/// selected that it is, else as the instrument selected.
+pub(crate) fn reveal(state: &mut State, name: &str) {
+    match patches(state).iter().position(|(n, _)| n == name) {
+        Some(k) => state.synth.layer = k,
+        None => select(state, name),
     }
 }
 

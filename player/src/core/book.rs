@@ -75,16 +75,6 @@ impl Loss {
             saved: self.saved || other.saved,
         }
     }
-
-    /// It said, after the question of the prompt.
-    pub fn said(self) -> &'static str {
-        match (self.saved, self.unsaved) {
-            (true, true) => "Your saved changes to it and your unsaved edits go.",
-            (true, false) => "Your saved changes to it go.",
-            (false, true) => "Your unsaved edits go.",
-            (false, false) => "",
-        }
-    }
 }
 
 /// An item: beneath the user's file, the user's file, the edit.
