@@ -62,7 +62,7 @@ pub enum Message {
     /// A widget's action for the core.
     Act(Action),
     /// A widget's action for the core as the pointer presses it: the
-    /// press's gesture begun first ([`Gesture::Press`]), so what the
+    /// press's gesture begun first, held ([`Gesture::Hold`]), so what the
     /// press and its drag edit is one step.
     Press(Action),
     /// A widget's command for the core, and the one it is with shift held
@@ -377,7 +377,7 @@ impl Gui {
                 Task::none()
             }
             Message::Press(action) => {
-                self.act(Action::Gesture(Gesture::Press));
+                self.act(Action::Gesture(Gesture::Hold));
                 self.act(action);
                 Task::none()
             }

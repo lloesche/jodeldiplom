@@ -231,3 +231,61 @@ fn each_tab_undoes_its_own() {
     update(&mut state, Action::Op(jodeldiplom::core::keymap::Op::Undo));
     assert_eq!(state.jingles.get("zap").cloned(), zap);
 }
+
+/// A note held in the roll, then `ctrl+z`, then dragged: the undo waits
+/// ("Let go first"), so the drag moves the note it pressed in the jingle
+/// as it is, never one in a jingle an undo put back; let go of, the drag
+/// is one step and the undo comes.
+#[test]
+fn undo_waits_while_a_note_is_held() {
+    use jodeldiplom::core::sequencer::grid::GridAction;
+    use jodeldiplom::gui::widgets::sequencer::roll::Roll;
+    use jodeldiplom::jingle::edit::{Edit, NoteOp};
+    let mut state = on_stinger();
+    let grid = |a| Action::Sequencer(SeqAction::Grid(a));
+    update(&mut state, grid(GridAction::Track(Some(2))));
+    let soft = Edit::note(2, 0, NoteOp::Vel(0.5));
+    update(&mut state, grid(GridAction::Edit(soft)));
+    let Some(mut gui) = window("undo-held-note", state) else {
+        return;
+    };
+    let jingle = |gui: &Gui| sequencer::jingle(shown(gui)).unwrap().clone();
+    let softened = jingle(&gui);
+    let notes = softened.tracks()[2].grid().unwrap().clone();
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let mut sim = simulator(&gui);
+    let bounds = sim.find(Id::from(seq_tab::ROLL)).unwrap().bounds();
+    let view = View {
+        selected: Some(2),
+        ..View::new(&softened)
+    };
+    let body = Roll::window(bounds, &notes, &view).note(&notes, 0);
+    let at = Point::new(body.x + 1.0, body.center_y());
+    sim.point_at(at);
+    sim.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    ))]);
+    let far = Point::new(at.x + 150.0, at.y - 40.0);
+    sim.point_at(far);
+    sim.simulate([iced::Event::Mouse(mouse::Event::CursorMoved {
+        position: far,
+    })]);
+    let mut said = sim.into_messages();
+    let press = said.next().expect("the press said");
+    assert!(matches!(press, Message::Press(_)), "{press:?}");
+    send(&mut gui, vec![press]);
+    undo(&mut gui);
+    let text = shown(&gui).message.as_ref().map(|m| m.text.clone());
+    assert!(text.is_some_and(|t| t.contains("Let go first")));
+    assert_eq!(jingle(&gui), softened, "nothing undone");
+    send(&mut gui, said.collect());
+    hear(
+        &mut gui,
+        iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    );
+    let dragged = jingle(&gui);
+    assert_ne!(dragged, softened, "the note held moved");
+    assert_eq!(depth(&gui, Scope::Sequencer), (2, 0));
+    undo(&mut gui);
+    assert_eq!(jingle(&gui), softened);
+}

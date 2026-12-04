@@ -193,6 +193,10 @@ pub(crate) fn select(state: &mut State, name: &str) {
 /// `was`: [`crate::core::history::restore`]): selected; where its tracks
 /// are others than they were (one added, taken away or moved), the tracks
 /// muted or soloed and the track chosen let go of, as they were by place.
+/// A restore knows no edit to remap them by (as [`grid::edit`] does), so
+/// any change that touches more than one track lets go of them all: at
+/// worst more than needed, never a mute or a solo on another track. Keep
+/// it so.
 pub(crate) fn reveal(state: &mut State, name: &str, was: &Jingle) {
     select(state, name);
     let Some(now) = state.jingles.get(name) else {

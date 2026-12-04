@@ -418,16 +418,25 @@ fn undo_keys_hold_on_a_tab_but_not_while_typing() {
     }
 }
 
-/// While the pointer's press has edited something, undo and redo wait
-/// for it to be let go of, and say so; a press that edited nothing (a
-/// button) does not hold them.
+/// While a widget holds the pointer's press (a slider, a note), undo and
+/// redo wait for it to be let go of, and say so: before it edited
+/// anything, and after its edits cancelled out too. A plain press (a
+/// button's click) holds nothing.
 #[test]
 fn undo_waits_for_a_drag_to_be_let_go_of() {
     let disk = Disk::new("history-drag");
     let mut state = synth_tab(&disk);
     synth(&mut state, SynthAction::Pick("Pop".into()));
     slide(&mut state, 0.2);
-    update(&mut state, Action::Gesture(Gesture::Press));
+    let slid = shown(&state).1;
+    let refused =
+        |state: &State| (state.message.as_ref()).is_some_and(|m| m.text.contains("Let go first"));
+    update(&mut state, Action::Gesture(Gesture::Hold));
+    key(&mut state, Op::Undo);
+    assert!(
+        refused(&state) && shown(&state).1 == slid,
+        "nothing edited yet"
+    );
     synth(
         &mut state,
         SynthAction::Slide {
@@ -435,19 +444,23 @@ fn undo_waits_for_a_drag_to_be_let_go_of() {
             share: 0.8,
         },
     );
-    let dragged = shown(&state).1;
+    synth(
+        &mut state,
+        SynthAction::Slide {
+            knob: 0,
+            share: 0.2,
+        },
+    );
+    state.message = None;
     key(&mut state, Op::Undo);
-    assert_eq!(shown(&state).1, dragged);
-    assert!(state
-        .message
-        .as_ref()
-        .unwrap()
-        .text
-        .contains("Let go first"));
+    assert!(
+        refused(&state) && shown(&state).1 == slid,
+        "edits cancelled out"
+    );
     update(&mut state, Action::Gesture(Gesture::Release));
     update(&mut state, Action::Gesture(Gesture::Press));
     key(&mut state, Op::Undo);
-    assert_ne!(shown(&state).1, dragged, "a press that edited nothing");
+    assert_ne!(shown(&state).1, slid, "a plain press holds nothing");
 }
 
 /// Save as drops the original's edits as it is confirmed, one step;

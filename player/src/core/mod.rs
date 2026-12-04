@@ -933,10 +933,12 @@ impl State {
         let answered = fresh.answered;
         let said = header::answered::<synth_tab::InstrumentLibrary>(self, answered.as_ref())
             || header::answered::<sequencer::JingleLibrary>(self, answered.as_ref());
-        if !said {
-            if let Some(Err(why)) = answered.as_ref().map(|a| &a.done) {
-                self.error(why.clone());
-            }
+        if let Some(Answered {
+            job,
+            done: Err(why),
+        }) = answered.as_ref().filter(|_| !said)
+        {
+            self.error(header::failure(job, why));
         }
     }
 

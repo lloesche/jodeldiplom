@@ -590,17 +590,14 @@ pub(crate) fn key<D: Desk>(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> b
 /// The library's writer answered a job (the library read again with it):
 /// where it writes the item waited for, the wait over: shown if it was
 /// written and is still the one selected, else said (its failure said
-/// here, once; a copy's with how to get back the edits it took). Whether
-/// it said the job's failure.
+/// here, once: [`failure`]). Whether it said the job's failure.
 pub(crate) fn answered<D: Desk>(state: &mut State, answered: Option<&Answered>) -> bool {
     let Some(a) = answered else {
         return false;
     };
-    let (target, took) = match D::of_job(&a.job) {
-        Some(ItemJob::SaveAs { name, .. }) => {
-            (name.clone(), "; ctrl+z brings back the edits it took")
-        }
-        Some(ItemJob::Rename { to, .. }) => (to.clone(), ""),
+    let target = match D::of_job(&a.job) {
+        Some(ItemJob::SaveAs { name, .. }) => name.clone(),
+        Some(ItemJob::Rename { to, .. }) => to.clone(),
         _ => return false,
     };
     let header = D::header_mut(state);
@@ -616,8 +613,22 @@ pub(crate) fn answered<D: Desk>(state: &mut State, answered: Option<&Answered>) 
             false
         }
         Err(why) => {
-            state.error(format!("{target} is not selected: {why}{took}"));
+            state.error(format!(
+                "{target} is not selected: {}",
+                failure(&a.job, why)
+            ));
             true
         }
     }
+}
+
+/// The library's job `job` failed, `why`, as said: a copy's with how to
+/// get back the edits it took (dropped as it was asked), on its tab.
+pub(crate) fn failure(job: &LibraryJob, why: &str) -> String {
+    let tab = match job {
+        LibraryJob::Instrument(ItemJob::SaveAs { .. }) => "Synth",
+        LibraryJob::Jingle(ItemJob::SaveAs { .. }) => "Sequencer",
+        _ => return why.to_owned(),
+    };
+    format!("{why}; ctrl+z on the {tab} tab brings back the edits it took")
 }

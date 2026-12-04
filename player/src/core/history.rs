@@ -19,8 +19,8 @@
 //!   is forgotten ([`History::follow`]).
 //! - Undo and redo put the snapshots back ([`restore`]), each tab then
 //!   showing its item; an item gone meanwhile is passed over, and said. A
-//!   tab with no scope says so; while the pointer's press has edited
-//!   something, they wait for it to be let go of.
+//!   tab with no scope says so; while a widget holds the pointer's press
+//!   (a slider, a note), they wait for it to be let go of.
 //!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
 //! [`Snapshot`] variant; the rest is the same for all of them.
@@ -175,6 +175,10 @@ pub enum Gesture {
     /// The pointer's main button pressed: what it edits until it is let
     /// go of (a slider's, a knob's, a note's drag) is one step.
     Press,
+    /// The same pressed on a widget that holds what it pressed until it is
+    /// let go of (a slider's grab, a note held in the roll or a row): undo
+    /// and redo wait, as the drag would go on on what they show.
+    Hold,
     /// The pointer's main button let go of.
     Release,
     /// A key pressed (or repeated): what it edits until a key is let go
@@ -297,6 +301,8 @@ pub struct History {
     pending: Vec<Change>,
     /// The pointer's gesture going on.
     pointer: Option<u64>,
+    /// Whether a widget holds the pointer's press ([`Gesture::Hold`]).
+    holding: bool,
     /// The key's gesture going on.
     key: Option<u64>,
     /// The gestures begun, each one's id.
@@ -319,12 +325,18 @@ impl History {
     /// What the window says of a gesture.
     pub fn gesture(&mut self, gesture: Gesture) {
         match gesture {
-            Gesture::Press if self.pointer.is_none() => self.pointer = self.begin(),
+            Gesture::Press | Gesture::Hold if self.pointer.is_none() => {
+                self.pointer = self.begin();
+            }
             Gesture::KeyDown if self.key.is_none() => self.key = self.begin(),
-            Gesture::Press | Gesture::KeyDown => {}
-            Gesture::Release => self.pointer = None,
+            Gesture::Press | Gesture::Hold | Gesture::KeyDown => {}
+            Gesture::Release => {
+                self.pointer = None;
+                self.holding = false;
+            }
             Gesture::KeyUp => self.key = None,
         }
+        self.holding |= gesture == Gesture::Hold;
     }
 
     /// The gesture going on (the pointer's first), if any: what the user's
@@ -333,16 +345,12 @@ impl History {
         self.pointer.or(self.key)
     }
 
-    /// Whether the pointer's press going on has edited something: undo
-    /// waits for it to be let go of (the drag would go on on what an undo
-    /// selected).
-    pub fn dragging(&self) -> bool {
-        let Some(gesture) = self.pointer else {
-            return false;
-        };
-        (self.timelines.values())
-            .filter_map(|l| l.done.checked_sub(1).and_then(|k| l.steps.get(k)))
-            .any(|s| s.gesture == Some(gesture))
+    /// Whether a widget holds the pointer's press going on (a slider's
+    /// grab, a note held): undo waits for it to be let go of, as the drag
+    /// would go on on what an undo shows. A plain press (a button's click,
+    /// a palette row) holds nothing.
+    pub fn holding(&self) -> bool {
+        self.holding
     }
 
     /// The action under way done, made in `gesture` (none: not the user's
@@ -490,7 +498,7 @@ fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
         state.info(format!("Nothing to {what} here: {why}"));
         return;
     };
-    if state.history.dragging() {
+    if state.history.holding() {
         state.info(format!("Let go first, then {what}"));
         return;
     }

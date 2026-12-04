@@ -2014,12 +2014,14 @@ really found, as its workers tell it: never a progress they did not tell.
   - `undoing_tracks_lets_go_of_the_mutes_and_solos` (`core::history`)
 - **Z5.** `ctrl+z` undoes, `ctrl+shift+z` or `ctrl+y` redoes (`cmd` on a
   Mac), anywhere's keys acting on the tab shown; a tab with no history
-  says so; while the pointer's press has edited something they wait for
-  it to be let go of ("Let go first"). While a text is typed (a search,
+  says so; while a widget holds the pointer's press (a slider, a note in
+  the roll or a row) they wait for it to be let go of ("Let go first"),
+  so a drag never goes on in what an undo put back. While a text is typed (a search,
   a name, the palette, the filter) they are the field's: nothing is
   undone. The lyrics editor keeps its own undo, on the same keys.
   - `undo_keys_hold_on_a_tab_but_not_while_typing` (`core::history`)
   - `undo_waits_for_a_drag_to_be_let_go_of` (`core::history`)
+  - `undo_waits_while_a_note_is_held`
   - `undo_and_redo_keys_are_the_letter_with_its_modifiers` (`gui::keys`)
   - `the_tabs_keys_hide_none_bound_anywhere` (`core::synth_tab`)
 - **Z6.** As built is lit for a built-in item whenever it is not as built

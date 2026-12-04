@@ -315,7 +315,7 @@ impl PointerState {
         if self.grab.is_some() {
             return false;
         }
-        dispatch(app, Action::Gesture(Gesture::Press));
+        dispatch(app, Action::Gesture(Gesture::Hold));
         if let Some(action) = grab.pressed(at, &app.state) {
             dispatch(app, action);
         }

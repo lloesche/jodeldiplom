@@ -288,6 +288,32 @@ fn a_failed_write_gives_up_the_wait() {
     assert_eq!(state.patches.status("Pop"), Status::Edited);
 }
 
+/// A copy whose wait another job took over, failing: said all the same,
+/// with how to get its edits back and on which tab.
+#[test]
+fn a_failed_copy_no_longer_waited_for_says_how_to_get_its_edits_back() {
+    let disk = Disk::new("synth-failed-later");
+    let mut state = tab(&disk);
+    synth(&mut state, SynthAction::Pick("Pop".into()));
+    nudge(&mut state);
+    synth(&mut state, SynthAction::Ask(Ask::SaveAs));
+    write(&mut state, "Plop");
+    let fx = synth(&mut state, SynthAction::Confirm);
+    let job = jobs(&fx)[0].clone();
+    op(&mut state, Op::SynthNew);
+    write(&mut state, "Other");
+    op(&mut state, Op::Accept);
+    let mut fresh = disk.libraries.reloaded();
+    fresh.answered = Some(Answered {
+        job,
+        done: Err("the disk is full".into()),
+    });
+    update(&mut state, Action::LibraryChanged(Box::new(fresh)));
+    let said = &state.message.as_ref().unwrap().text;
+    assert!(said.starts_with("the disk is full"), "{said}");
+    assert!(said.contains("ctrl+z on the Synth tab"), "{said}");
+}
+
 /// While the library is not written this session every action that
 /// writes is refused up front, with a notice (the header does not fade
 /// them); undoing edits writes nothing and is not.
