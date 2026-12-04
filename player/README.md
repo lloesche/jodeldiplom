@@ -995,7 +995,9 @@ song's change opens the editor on that song (one karaoke is no longer about
 is passed over). Nothing in the editor is ever unsaved: an undo is written
 and timed again like any change. Revert is a step too: reopen the editor
 and undo to get the edits back. "Edited by hand" compares the lyrics with
-the text as found, which the worker delivers with a song's edits.
+the text as found, which the worker delivers with a song's edits where it
+has it; where it does not, the lyrics count as edited and the edits are
+always kept.
 
 | Key | Lyrics editor |
 |---|---|

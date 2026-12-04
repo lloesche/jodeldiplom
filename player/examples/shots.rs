@@ -369,6 +369,7 @@ fn sung_words(state: &mut State) {
         jodeldiplom::core::karaoke::SongLyrics::Found {
             lyrics: std::sync::Arc::new(Lyrics::parse_text(text, Source::Lrclib)),
             shown: std::sync::Arc::new(timed),
+            found: None,
         },
     );
 }
@@ -523,6 +524,7 @@ fn lyrics_song(theme: &'static Theme) -> State {
         jodeldiplom::core::karaoke::SongLyrics::Found {
             lyrics: Arc::new(Lyrics::parse_text(&text, Source::Lrclib)),
             shown: Arc::new(timed),
+            found: None,
         },
     );
     state.karaoke.lyrics_wanted = jodeldiplom::core::karaoke::lyrics_wanted(&state);

@@ -207,7 +207,7 @@ impl LyricsWorker {
                 };
                 // The song's edits are timed as they are; a text found may
                 // give way to a better fitting one.
-                let (answer, job) = asked.lookup(&track, now(), &wait, &fetching);
+                let (answer, edits) = asked.lookup(&track, now(), &wait, &fetching);
                 if matches!(answer, Answer::Failed(_)) {
                     failed.insert(path.clone(), Instant::now());
                 } else if !resting {
@@ -221,9 +221,9 @@ impl LyricsWorker {
                     let route = route(&answer, ready(), edited.is_some(), heard);
                     match route {
                         Route::Time { edited } => {
-                            if let Answer::Found { lyrics, found, .. } = &answer {
+                            if let Some(job) = Job::of(edits, &answer) {
                                 let timing = wanted.timing.lane(lane);
-                                let to_time = (path.clone(), job(lyrics.clone(), found.clone()));
+                                let to_time = (path.clone(), job);
                                 if edited {
                                     timing.push_front(to_time);
                                 } else {

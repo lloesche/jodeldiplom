@@ -183,14 +183,17 @@ impl LyricEditor {
         self.lyrics.word(self.selected?)
     }
 
-    /// Takes the song as timed again with its edits (`timed`): the edits
-    /// are kept as they were, the times the aligner fitted around them in
-    /// place of those shown. Not when they are other edits (made since).
+    /// Takes the song as timed again with its words (`timed`): their text
+    /// and marks kept as they were ([`same_words`]), the times the aligner
+    /// fitted around them in place of those shown, the same word selected.
+    /// Not when they are other words (edits made since).
     pub fn timed_again(&mut self, timed: &Lyrics) -> bool {
-        if timed.edits() != self.lyrics.edits() {
+        if !same_words(timed, &self.lyrics) {
             return false;
         }
+        let k = (self.selected).and_then(|s| places(&self.lyrics).iter().position(|w| *w == s));
         self.lyrics = timed.clone();
+        self.selected = k.and_then(|k| places(&self.lyrics).get(k).copied());
         true
     }
 
@@ -697,10 +700,28 @@ pub(crate) fn open(state: &mut State) {
     }
 }
 
-/// Whether `editor`'s lyrics are edited by hand: a word set by hand or
-/// marked, or a text other than the one found for its song (never the
-/// user's edits: [`SongLyrics::Found`]'s `lyrics`).
-pub fn edited(state: &State, editor: &LyricEditor) -> bool {
+/// Whether `a` and `b` have the same words, in order: their text and what
+/// is set on each by hand, not their times (which the aligner moves) nor
+/// their lines.
+pub(crate) fn same_words(a: &Lyrics, b: &Lyrics) -> bool {
+    fn word((_, w): (WordAt, &Word)) -> (&str, jodel_lyrics::WordEdit) {
+        (&w.text, w.edit)
+    }
+    a.words().map(word).eq(b.words().map(word))
+}
+
+/// The text as found of the song at `path`, where it is at hand.
+fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {
+    match state.karaoke.lyrics.get(path) {
+        Some(SongLyrics::Found { found, .. }) => found.as_ref(),
+        _ => None,
+    }
+}
+
+/// Whether `editor`'s lyrics are known to be as found: the song's text as
+/// found is at hand, theirs is the same, and no word is set by hand or
+/// marked. Only then are no edits written: what is not known is edited.
+fn as_found(state: &State, editor: &LyricEditor) -> bool {
     let texts = |l: &Lyrics| -> Vec<String> {
         (l.lines.iter())
             .filter(|l| !l.words.is_empty())
@@ -708,13 +729,16 @@ pub fn edited(state: &State, editor: &LyricEditor) -> bool {
             .collect()
     };
     let marked = editor.lyrics.words().any(|(_, w)| w.edit.is_set());
-    marked
-        || match state.karaoke.lyrics.get(&editor.path) {
-            Some(SongLyrics::Found { lyrics, .. }) => texts(lyrics) != texts(&editor.lyrics),
-            _ => false,
-        }
+    let found = found_text(state, &editor.path);
+    !marked && found.is_some_and(|f| texts(f) == texts(&editor.lyrics))
 }
 
+/// Whether `editor`'s lyrics are edited by hand, as its header says: not
+/// known to be as found ([`as_found`]: a word set by hand or marked, a text
+/// other than the one found, or the text found not at hand).
+pub fn edited(state: &State, editor: &LyricEditor) -> bool {
+    !as_found(state, editor)
+}
 /// The editor's lyrics changed from `before` (an edit, a drag let go of,
 /// Revert): the one place every change of them passes through. Noted in
 /// the history (the action's step, [`crate::core::history::History::note`];
@@ -741,24 +765,34 @@ fn changed(state: &mut State, before: Lyrics, fx: &mut Vec<Effect>) {
     kept(state, after, fx);
 }
 
-/// Revert: every edit of the song forgotten, its text as found in place of
-/// the editor's lyrics, a change as any other (undone, the edits come back)
-/// and written as no edits; the editor closes.
+/// Revert: every edit of the song forgotten and the editor closed. Where
+/// the text as found is at hand, it takes the place of the editor's lyrics,
+/// a change as any other (undone, the edits come back), written as no
+/// edits; else no edits are written and nothing is noted (there is nothing
+/// to put in their place, nor to undo to).
 fn revert(state: &mut State, fx: &mut Vec<Effect>) {
-    let found = editor(state).and_then(|e| match state.karaoke.lyrics.get(&e.path) {
-        Some(SongLyrics::Found { lyrics, .. }) => Some(Lyrics::clone(lyrics)),
-        _ => None,
-    });
-    let (Some(found), Some(editor)) = (found, editor_mut(state)) else {
+    let Some(editor) = editor(state) else {
+        return;
+    };
+    let path = editor.path.clone();
+    let found = found_text(state, &path).map(|f| Lyrics::clone(f));
+    let Some(editor) = editor_mut(state) else {
         return;
     };
     editor.screen.asking = false;
-    let before = std::mem::replace(&mut editor.lyrics, found);
-    changed(state, before, fx);
+    match found {
+        Some(found) => {
+            let before = std::mem::replace(&mut editor.lyrics, found);
+            changed(state, before, fx);
+        }
+        None => {
+            state.karaoke.written.remove(&path);
+            fx.push(Effect::SaveLyricEdits(path, None));
+        }
+    }
     state.screen = Screen::Main;
     state.info("Every edit forgotten: the lyrics as found, timed again (undo in the editor brings them back)");
 }
-
 /// An undo or a redo ([`crate::core::history::restore`]): `lyrics` put back
 /// as the song at `path`'s, in place of `from` (the step's other end), not
 /// a step of their own. The editor on that song (opened on `from` where it
@@ -786,7 +820,8 @@ pub(crate) fn put_back(
     let Some(editor) = editor_mut(state) else {
         return false;
     };
-    // Undo and redo wait while a text is written ([`screen::writing`]).
+    // Undo and redo never come while a text is written: the field has the
+    // keys and the header's buttons are not lit.
     debug_assert!(editor.screen.draft.is_none(), "a text being written");
     editor.put(lyrics);
     editor.noted = Some(Arc::clone(lyrics));
@@ -806,37 +841,32 @@ pub fn can_step(state: &State) -> (bool, bool) {
 }
 
 /// The editor's lyrics changed, now `lyrics`: shown at once as the song's,
-/// and kept: their edits, or none where they are as found ([`edited`]).
+/// and kept: no edits only where they are known to be as found
+/// ([`as_found`]), else their edits. What is written is noted
+/// (`KaraokeState::written`), so an answer for other edits is not shown.
 fn kept(state: &mut State, lyrics: Arc<Lyrics>, fx: &mut Vec<Effect>) {
     let Some(editor) = editor(state) else {
         return;
     };
     let path = editor.path.clone();
-    let edits = edited(state, editor).then(|| lyrics.edits());
-    if let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get_mut(&path) {
+    let edits = (!as_found(state, editor)).then(|| lyrics.edits());
+    let k = &mut state.karaoke;
+    k.written.insert(path.clone(), lyrics.edits());
+    if let Some(SongLyrics::Found { shown, .. }) = k.lyrics.get_mut(&path) {
         *shown = lyrics;
     }
     fx.push(Effect::SaveLyricEdits(path, edits));
 }
 
 /// A song's lyrics arrived: the editor on it takes them when they are its
-/// edits timed again ([`LyricEditor::timed_again`]). Others (an answer for
-/// edits since changed or undone) are not what the song shows: the
-/// editor's lyrics are, the last written.
+/// lyrics timed again ([`LyricEditor::timed_again`]).
 pub(crate) fn arrived(state: &mut State, path: &std::path::Path) {
     let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get(path) else {
         return;
     };
     let shown = Arc::clone(shown);
-    let Some(editor) = editor_mut(state).filter(|e| e.path == path) else {
-        return;
-    };
-    if editor.timed_again(&shown) {
-        return;
-    }
-    let mine = Arc::new(editor.lyrics.clone());
-    if let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get_mut(path) {
-        *shown = mine;
+    if let Some(editor) = editor_mut(state).filter(|e| e.path == path) {
+        editor.timed_again(&shown);
     }
 }
 #[cfg(test)]

@@ -147,6 +147,10 @@ pub struct KaraokeState {
     pub lyrics: HashMap<PathBuf, SongLyrics>,
     /// The files whose lyrics were last wanted, in order.
     pub lyrics_wanted: Vec<PathBuf>,
+    /// The words last written of each song the lyrics editor changed
+    /// (`crate::core::lyric_edit`): an answer with others (for edits since
+    /// changed or undone) does not take the place of what the song shows.
+    pub written: HashMap<PathBuf, jodel_lyrics::Lyrics>,
     /// The slider the arrow keys move on the tab.
     pub focus: Slider,
     /// The slider being dragged with the mouse.

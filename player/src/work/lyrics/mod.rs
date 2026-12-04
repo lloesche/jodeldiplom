@@ -91,8 +91,9 @@ pub enum Answer {
         /// Our times, from the cache, when they were made from a text of
         /// the same source.
         timed: Option<Lyrics>,
-        /// Where `lyrics` are the song's edits by hand: the text as found,
-        /// which they were made from (none: `lyrics` are as found).
+        /// The text as found, where it is at hand: `lyrics` themselves for
+        /// a text found; for the song's edits by hand, the text they were made
+        /// from (none: not at hand, never guessed).
         found: Option<Box<Lyrics>>,
     },
     /// The track has no words.

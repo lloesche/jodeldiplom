@@ -504,6 +504,7 @@ fn sung(state: &mut State) {
             SongLyrics::Found {
                 lyrics: Arc::clone(&lyrics),
                 shown: Arc::clone(&lyrics),
+                found: None,
             },
         );
     }

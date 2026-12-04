@@ -94,7 +94,9 @@ impl Scope {
     /// What is said of its items an undo or a redo finds gone.
     fn gone(self) -> &'static str {
         match self {
-            Scope::Lyrics => "are no longer at hand: karaoke is not about the song now",
+            Scope::Lyrics => {
+                "are not loaded now (karaoke is not about the song, or is asking for them again)"
+            }
             Scope::Synth | Scope::Sequencer | Scope::Shader | Scope::Queue => {
                 "is no longer in the library"
             }
@@ -651,11 +653,6 @@ fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
     };
     if state.history.holding() {
         state.info(format!("Let go first, then {what}"));
-        return;
-    }
-    // The lyrics editor's buttons are not lit then; nothing written is lost.
-    if lyric_edit::screen::writing(state) {
-        state.info(format!("Keep or leave the text first, then {what}"));
         return;
     }
     let turns = match back {

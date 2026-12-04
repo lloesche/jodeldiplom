@@ -27,6 +27,7 @@ fn state() -> State {
         path,
         SongLyrics::Found {
             lyrics: Arc::clone(&l),
+            found: Some(Arc::clone(&l)),
             shown: l,
         },
     );
@@ -508,16 +509,38 @@ fn chip(s: &State) -> bool {
 }
 
 /// The answer for the song at [`state`]'s path: `edited` (none: the text
-/// as found), its text as found the first song's, `timed` as given.
+/// as found), its text as found [`state`]'s, `timed` as given.
 fn answer(s: &mut State, edited: Option<&Lyrics>, timed: Option<Lyrics>) {
-    let path = PathBuf::from("/m/a.flac");
-    let Some(SongLyrics::Found { lyrics, .. }) = s.karaoke.lyrics.get(&path).cloned() else {
+    let found = found_of();
+    answer_with(s, edited, timed, Some(found));
+}
+
+/// [`state`]'s lyrics, as found.
+fn found_of() -> Lyrics {
+    let Some(SongLyrics::Found { found, .. }) = state()
+        .karaoke
+        .lyrics
+        .get(&PathBuf::from("/m/a.flac"))
+        .cloned()
+    else {
         panic!("the song's lyrics");
     };
+    Lyrics::clone(&found.unwrap())
+}
+
+/// The answer for the song at [`state`]'s path: `edited` (none: `found`),
+/// `timed` and the text as found (`found`: none, not at hand) as given.
+fn answer_with(
+    s: &mut State,
+    edited: Option<&Lyrics>,
+    timed: Option<Lyrics>,
+    found: Option<Lyrics>,
+) {
+    let path = PathBuf::from("/m/a.flac");
     let answer = crate::work::lyrics::Answer::Found {
-        lyrics: edited.map_or_else(|| Lyrics::clone(&lyrics), Lyrics::clone),
+        lyrics: edited.or(found.as_ref()).cloned().expect("a text"),
         timed,
-        found: edited.map(|_| Box::new(Lyrics::clone(&lyrics))),
+        found: found.map(Box::new),
     };
     update(s, Action::Lyrics(path, answer));
 }
@@ -573,10 +596,10 @@ fn an_answer_for_an_undone_edit_is_not_shown() {
     answer(&mut s, Some(&marked), Some(marked.clone()));
     assert_eq!(editor(&s).lyrics, found);
     assert_eq!(*shown_of(&s), found);
-    let Some(SongLyrics::Found { lyrics, .. }) = s.karaoke.lyrics.get(&editor(&s).path) else {
+    let Some(SongLyrics::Found { found, .. }) = s.karaoke.lyrics.get(&editor(&s).path) else {
         panic!("the song's lyrics");
     };
-    assert_eq!(lyrics.lines[0].text(), "one two three");
+    assert_eq!(found.as_ref().unwrap().lines[0].text(), "one two three");
 }
 
 /// Revert (every edit of a song forgotten) is a change as any: written as
@@ -605,10 +628,10 @@ fn revert_is_a_step_undone_as_any() {
     assert_eq!(written(&fx), [Some(marked.edits())]);
 }
 
-/// While a text is written the header's undo and redo are not lit, and an
-/// undo asked for anyway (the field has the keys) waits: the text stays.
+/// While a text is written the header's undo and redo are not lit, and
+/// `ctrl+z` is the field's: no undo can drop what is written.
 #[test]
-fn undo_waits_while_a_text_is_written() {
+fn undo_is_the_fields_while_a_text_is_written() {
     use crate::view::lyrics::Editor;
     let mut s = state();
     op(&mut s, Op::LyricsEditor);
@@ -617,15 +640,10 @@ fn undo_waits_while_a_text_is_written() {
     input(&mut s, LyricsEdit::Draft("won".into()));
     let shown = Editor::of(&s).unwrap();
     assert!(!shown.undo && !shown.redo);
-    op(&mut s, Op::Undo);
+    for k in [Key::ctrl('z'), Key::ctrl_shift('z'), Key::ctrl('y')] {
+        assert_eq!(lookup(&s, k), None, "{k:?}");
+    }
     assert!(writing(&s));
-    assert!(editor(&s).lyrics.lines[0].words[0].edit.not_sung);
-    assert!(s
-        .message
-        .as_ref()
-        .unwrap()
-        .text
-        .starts_with("Keep or leave the text first"));
     assert_eq!(depth(&s), (1, 0));
 }
 /// The editor's history is one across songs: an undo that reaches a
@@ -687,7 +705,7 @@ fn an_undo_of_a_song_no_longer_at_hand_is_passed_over() {
     assert_eq!(editor(&s).path, b);
     let said = &s.message.as_ref().unwrap().text;
     assert!(
-        said.starts_with("the lyrics of ") && said.contains("are no longer at hand"),
+        said.starts_with("the lyrics of ") && said.contains("are not loaded now"),
         "{said}"
     );
     assert_eq!(depth(&s), (0, 1));
@@ -703,6 +721,7 @@ fn song_of(s: &mut State, path: &std::path::Path) -> Lyrics {
     let found = SongLyrics::Found {
         lyrics: Arc::clone(&lyrics),
         shown: Arc::clone(&lyrics),
+        found: Some(Arc::clone(&lyrics)),
     };
     s.karaoke.lyrics.insert(path.to_owned(), found);
     Lyrics::clone(&lyrics)
@@ -725,4 +744,95 @@ fn neighbouring_steps_share_their_lyrics() {
     let second = s.history.undo(Scope::Lyrics).unwrap();
     let first = s.history.undo(Scope::Lyrics).unwrap();
     assert!(Arc::ptr_eq(&lyrics(&second[0].to), &lyrics(&first[0].from)));
+}
+
+/// The text as found not at hand (the song's lyrics asked for again while
+/// the editor is open): nothing is written as no edits; each change, an
+/// undo too, keeps the edits, and the header says "edited".
+#[test]
+fn edits_are_kept_while_the_found_text_is_not_at_hand() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    let path = editor(&s).path.clone();
+    s.karaoke.lyrics.insert(path, SongLyrics::Pending);
+    op(&mut s, Op::LyricsNext);
+    op(&mut s, Op::LyricsWrite);
+    input(&mut s, LyricsEdit::Draft("too".into()));
+    let fx = op(&mut s, Op::Accept);
+    assert!(matches!(&written(&fx)[..], [Some(_)]), "{fx:?}");
+    for _ in 0..2 {
+        let fx = op(&mut s, Op::Undo);
+        assert!(matches!(&written(&fx)[..], [Some(_)]), "{fx:?}");
+    }
+    assert!(crate::core::lyric_edit::edited(&s, editor(&s)));
+}
+
+/// A song edited by hand whose kept text is outdated: its answer carries no
+/// text as found (never a guess), so the header says "edited", and a mark
+/// set and cleared writes the edits, never none.
+#[test]
+fn edits_are_kept_where_the_kept_text_is_outdated() {
+    let mut s = state();
+    let mut edited = found_of();
+    edited.lines[0].words[1].text = "too".into();
+    answer_with(&mut s, Some(&edited), None, None);
+    op(&mut s, Op::LyricsEditor);
+    assert!(chip(&s));
+    for _ in 0..2 {
+        let fx = op(&mut s, Op::LyricsNotSung);
+        assert!(matches!(&written(&fx)[..], [Some(_)]), "{fx:?}");
+    }
+    assert!(chip(&s));
+}
+
+/// Revert while the text as found is not at hand: no edits written, the
+/// editor closed, nothing noted (nothing to put in their place).
+#[test]
+fn revert_without_the_found_text_writes_no_edits_and_closes() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    op(&mut s, Op::LyricsNotSung);
+    let path = editor(&s).path.clone();
+    s.karaoke.lyrics.insert(path, SongLyrics::Pending);
+    input(&mut s, LyricsEdit::AskRevert(true));
+    let fx = input(&mut s, LyricsEdit::Revert);
+    assert_eq!(written(&fx), [None]);
+    assert_eq!(s.screen, Screen::Main);
+    assert_eq!(depth(&s), (1, 0));
+}
+
+/// An answer for an undone edit arriving after the editor closed is not
+/// shown either; an answer for the words last written is taken, the
+/// editor's and the song's, even with other lines or source (a refusal
+/// that is not about other words pins nothing).
+#[test]
+fn only_answers_for_other_words_are_kept_out() {
+    let mut s = state();
+    op(&mut s, Op::LyricsEditor);
+    let found = editor(&s).lyrics.clone();
+    op(&mut s, Op::LyricsNotSung);
+    let marked = editor(&s).lyrics.clone();
+    op(&mut s, Op::Undo);
+    op(&mut s, Op::Back);
+    answer(&mut s, Some(&marked), Some(marked.clone()));
+    let path = PathBuf::from("/m/a.flac");
+    let shown = |s: &State| match s.karaoke.lyrics.get(&path) {
+        Some(SongLyrics::Found { shown, .. }) => Lyrics::clone(shown),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(shown(&s), found, "closed: still not shown");
+    // The words as found timed again, relined and of another source: taken.
+    op(&mut s, Op::LyricsEditor);
+    let mut timed = found.clone();
+    timed.source = Source::Tag;
+    let moved = timed.lines[1].words.remove(0);
+    timed.lines[0].words.push(moved);
+    for w in timed.lines.iter_mut().flat_map(|l| &mut l.words) {
+        w.start = w.start.map(|t| t + 0.1);
+    }
+    answer(&mut s, None, Some(timed.clone()));
+    assert_eq!(shown(&s), timed);
+    assert_eq!(editor(&s).lyrics, timed, "the editor takes it");
+    assert!(editor(&s).word().is_some());
 }

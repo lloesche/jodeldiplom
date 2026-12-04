@@ -356,8 +356,8 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   `history::undo`/`redo`. While the field has the keys
   (`Context::LyricsText`) they are the field's, as everywhere. The
   header's undo and redo buttons send the same ops, lit by the scope's
-  depth and only while no text is written; `history::step` refuses while
-  one is ("Keep or leave the text first"), so a draft is never dropped.
+  depth and only while no text is written, so an undo never comes while
+  one is (`put_back` asserts it); `history::step` names no scope.
 - Restoring: `history::restore` matches the turn's two ends together and
   hands both to `lyric_edit::put_back`: the editor on the snapshot's song
   (opened on the step's other end, `from`, where it shows another song:
@@ -367,27 +367,42 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
   selection kept), brought into view, the Revert question dropped, then
   shown and kept as any change. A song whose lyrics are not at hand
   (karaoke no longer about it, so its answers would be dropped) is never
-  reopened: the step is passed over as gone, "the lyrics of … are no
-  longer at hand" (`Scope::gone`).
+  reopened: the step is passed over as gone, "the lyrics of … are not
+  loaded now" (`Scope::gone`; also while they are asked for again).
 - Saving: there is nothing unsaved in the editor; every change is written
-  as it is made (`Effect::SaveLyricEdits`), lyrics as found as no edits
-  (`None`: the edits forgotten). **Deviation** from the other scopes: an
+  as it is made (`Effect::SaveLyricEdits`). No edits (`None`: the
+  edits forgotten) are written only where the lyrics are known to be as
+  found: the text as found at hand, the same text, no word set by hand or
+  marked (`lyric_edit::as_found`). Unknown is never a guess: without the
+  text as found (no `Found` entry while the song is asked for again, or
+  a kept text outdated or missing) the edits are written, and the header
+  says "edited". **Deviation** from the other scopes: an
   undo after a save does not leave an unsaved document; it is written at
   once and timed again, as a change is.
 - "Edited by hand" (the header's chip, and whether edits are written) is
-  a fact of the lyrics (`lyric_edit::edited`): a word set by hand or
-  marked, or a text other than the one found. For that the lyrics worker
-  delivers the text as found with a song's edits (`Answer::Found`'s
-  `found`: the text found here, else the edits' own words unmarked; the
-  timing thread carries it in `Job::Edited`), and `SongLyrics::Found`'s
-  `lyrics` is always the text as found.
+  a fact of the lyrics (`lyric_edit::edited`, the opposite of
+  `as_found`). For that the lyrics worker delivers the text as found:
+  `Answer::Found`'s `found`, the text itself for a text found, the text
+  found here that a song's edits were made from, none where it has none.
+  `SongLyrics::Found` keeps it apart (`found`) from the text answered
+  (`lyrics`). The job to time is built from the answer (`Job::of`), its
+  text as found going with the edits to the timed answer. A later fix: keep
+  the text the edits were made from in the edits file itself
+  (`docs/todo.md`).
 - An answer for edits since changed or undone (a timing under way) is not
-  shown: while the editor is on the song, `lyric_edit::arrived` puts the
-  editor's lyrics, the last written, back as the song's.
+  shown, the editor open or not: `kept` notes the words last written of
+  each song (`KaraokeState::written`), and an answer with other words
+  (text and marks, `lyric_edit::same_words`) keeps what the song showed.
+  The editor takes an answer of its words timed again by the same rule
+  (`timed_again`), whatever its lines or source.
 - Revert is an ordinary step (`lyric_edit::revert`): the text as found in
   place of the editor's lyrics, written as no edits, the editor closed;
-  undone in the editor, the edits come back and are written again. No
-  step is forgotten by the editor (`History::forgot` is private again).
+  undone in the editor, the edits come back and are written again. Until
+  it is timed again the song shows the text as found untimed (the step's
+  end is untimed too). Without the text as found at hand it writes no
+  edits and closes, noting nothing; the question is cleared either way.
+  No step is forgotten by the editor (`History::forgot` is private
+  again).
 - The song timed again with its edits (`timed_again`) changes times only
   and records nothing.
 - Tests (`core::lyric_edit::screen` unless said):
@@ -400,7 +415,11 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
     hand: `edited_by_hand_is_the_lyrics_against_the_text_found`;
   - a stale answer: `an_answer_for_an_undone_edit_is_not_shown`;
   - Revert: `revert_is_a_step_undone_as_any`;
-  - a text written: `undo_waits_while_a_text_is_written`;
+  - a text written: `undo_is_the_fields_while_a_text_is_written`;
+  - unknown found text: `edits_are_kept_while_the_found_text_is_not_at_hand`,
+    `edits_are_kept_where_the_kept_text_is_outdated`,
+    `revert_without_the_found_text_writes_no_edits_and_closes`;
+  - answers: `only_answers_for_other_words_are_kept_out`;
   - across songs: `an_undo_of_another_songs_change_goes_to_that_song`,
     `an_undo_of_a_song_no_longer_at_hand_is_passed_over`;
   - sharing: `neighbouring_steps_share_their_lyrics`;

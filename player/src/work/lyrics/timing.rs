@@ -30,7 +30,8 @@ pub enum Job {
     Edited {
         /// The edits.
         edits: Lyrics,
-        /// The text as found they were made from (delivered with them).
+        /// The text as found they were made from, as the look-up's answer
+        /// had it (delivered with them; none: not at hand).
         found: Option<Box<Lyrics>>,
     },
 }
@@ -43,10 +44,28 @@ impl Job {
         }
     }
 
-    /// The text as found the edits were made from (none for a text found).
-    fn found(&self) -> Option<Box<Lyrics>> {
+    /// What times `answer`'s words: its text, as the song's `edited` by
+    /// hand (with the text as found they were made from, from the answer),
+    /// or as found; none for an answer of no text.
+    pub(super) fn of(edited: bool, answer: &Answer) -> Option<Job> {
+        let Answer::Found { lyrics, found, .. } = answer else {
+            return None;
+        };
+        Some(match edited {
+            true => Job::Edited {
+                edits: lyrics.clone(),
+                found: found.clone(),
+            },
+            false => Job::Found(lyrics.clone()),
+        })
+    }
+
+    /// The text as found of `lyrics`, the job's text as the song has it
+    /// from now on: they themselves for a text found, the one the edits
+    /// were made from for edits (none where it is not at hand).
+    fn found(&self, lyrics: &Lyrics) -> Option<Box<Lyrics>> {
         match self {
-            Job::Found(_) => None,
+            Job::Found(_) => Some(Box::new(lyrics.clone())),
             Job::Edited { found, .. } => found.clone(),
         }
     }
@@ -178,7 +197,7 @@ pub(super) fn time_words(
             let answer = Answer::Found {
                 lyrics: job.text().clone(),
                 timed: Some(timed),
-                found: job.found(),
+                found: job.found(job.text()),
             };
             sinks.settle(queue, path, answer, LyricsFacts::Timed);
             continue;
@@ -212,8 +231,12 @@ pub(super) fn time_words(
                 continue;
             }
         };
-        let found = job.found();
+        let edited_found = match &job {
+            Job::Edited { found, .. } => Some(found.clone()),
+            Job::Found(_) => None,
+        };
         let lyrics = job.store(song, &timed);
+        let found = edited_found.unwrap_or_else(|| Some(Box::new(lyrics.clone())));
         if let Some(preview) = Preview::of(&timed) {
             told(&path, Words::Timed(Arc::new(preview)));
         }
@@ -256,9 +279,9 @@ fn hear(
                 told(&path, Words::Timed(Arc::new(preview)));
             }
             Answer::Found {
+                found: Some(Box::new(text.clone())),
                 lyrics: text,
                 timed: Some(timed),
-                found: None,
             }
         }
         Err(e) if e == TOO_LITTLE_HEARD => {

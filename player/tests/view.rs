@@ -1142,6 +1142,7 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
                     SongLyrics::Found {
                         lyrics: Arc::clone(&text),
                         shown: text,
+                        found: None,
                     },
                 );
             }

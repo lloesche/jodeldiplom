@@ -608,6 +608,7 @@ pub fn sung_every(state: &mut State, gap: f64) {
             SongLyrics::Found {
                 lyrics: std::sync::Arc::clone(&lyrics),
                 shown: std::sync::Arc::clone(&lyrics),
+                found: None,
             },
         );
     }

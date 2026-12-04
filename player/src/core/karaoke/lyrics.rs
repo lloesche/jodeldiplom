@@ -20,14 +20,17 @@ pub const HEARD_WARNING: &str =
 pub enum SongLyrics {
     /// Asked for.
     Pending,
-    /// Found: the text as found (its words only), and as shown (with our
-    /// word times once the speech model has them; the user's edits where
-    /// there are any).
+    /// Found: the text as answered (as found, or the user's edits of it),
+    /// as shown (with our word times once the speech model has them), and
+    /// the text as found where it is at hand.
     Found {
-        /// As found (never the user's edits of it).
+        /// As answered.
         lyrics: Arc<Lyrics>,
         /// As shown.
         shown: Arc<Lyrics>,
+        /// As found, never the user's edits (none: not at hand, so whether
+        /// the song is edited by hand is not known).
+        found: Option<Arc<Lyrics>>,
     },
     /// The song has no words.
     Instrumental,
@@ -47,10 +50,16 @@ impl SongLyrics {
                 found,
             } => {
                 let shown = timed.unwrap_or_else(|| lyrics.clone());
+                let lyrics = Arc::new(lyrics);
+                // A text found is its own: one copy.
+                let found = found.map(|f| match *f == *lyrics {
+                    true => Arc::clone(&lyrics),
+                    false => Arc::new(*f),
+                });
                 SongLyrics::Found {
-                    // As found, also where they are the user's edits.
-                    lyrics: Arc::new(found.map_or(lyrics, |found| *found)),
+                    lyrics,
                     shown: Arc::new(shown),
+                    found,
                 }
             }
             Answer::Instrumental => SongLyrics::Instrumental,
@@ -69,7 +78,7 @@ impl SongLyrics {
     pub fn describe(&self) -> String {
         match self {
             SongLyrics::Pending => "looking…".into(),
-            SongLyrics::Found { lyrics, shown } => {
+            SongLyrics::Found { lyrics, shown, .. } => {
                 let from = match lyrics.source {
                     Source::Tag => "from its tags",
                     Source::Sidecar => "from its .lrc file",
@@ -170,10 +179,27 @@ pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
         }
     }
     if state.karaoke.lyrics_wanted.contains(&path) {
-        state
-            .karaoke
-            .lyrics
-            .insert(path.clone(), SongLyrics::from_answer(answer));
+        let mut lyrics = SongLyrics::from_answer(answer);
+        // An answer for words other than the editor last wrote (edits since
+        // changed or undone, its timing under way): what the song shows
+        // stays, the editor open or not.
+        let k = &mut state.karaoke;
+        if let (
+            SongLyrics::Found {
+                lyrics: words,
+                shown,
+                ..
+            },
+            Some(written),
+        ) = (&mut lyrics, k.written.get(&path))
+        {
+            if !crate::core::lyric_edit::same_words(words, written) {
+                if let Some(SongLyrics::Found { shown: was, .. }) = k.lyrics.get(&path) {
+                    *shown = Arc::clone(was);
+                }
+            }
+        }
+        k.lyrics.insert(path.clone(), lyrics);
         crate::core::lyric_edit::arrived(state, &path);
     }
 }

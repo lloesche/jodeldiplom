@@ -2112,14 +2112,17 @@ really found, as its workers tell it: never a progress they did not tell.
   reaching another song's change opens the editor on that song; one of a
   song karaoke is no longer about is passed over, and said), selects the
   first word whose text or marks it changes (not its times alone) and
-  brings it into view. While a text is written they wait (the header's
-  buttons are not lit), so nothing written is lost. There is nothing
-  unsaved in the editor: an undo is written as a change is, the lyrics
-  put back shown at once and timed again, and lyrics as found are
-  written as no edits. "Edited by hand" is the lyrics against the text as
-  found (the worker delivers it with a song's edits): a word set by hand
-  or marked, or another text; an answer for edits since undone never
-  takes the song's place. Elsewhere (the Karaoke tab) the editor's
+  brings it into view. While a text is written they are the field's (the
+  header's buttons are not lit), so nothing written is lost. There is
+  nothing unsaved in the editor: an undo is written as a change is, the
+  lyrics put back shown at once and timed again. No edits are written
+  only where the lyrics are known to be as found: the text as found at
+  hand (the worker delivers it with a song's edits, where it has it),
+  the same text, and no word set by hand or marked; what is not known is
+  edited ("edited by hand", the edits kept). An answer for other words
+  than the editor last wrote (edits since undone) never takes the song's
+  place, the editor open or not. Revert without the text as found at hand
+  writes no edits and closes, noting nothing. Elsewhere (the Karaoke tab) the editor's
   history is not undone.
   - `every_change_is_undone_and_redone_until_a_new_one`,
     `a_held_key_a_drag_and_a_text_written_are_a_step_each`,
@@ -2127,7 +2130,11 @@ really found, as its workers tell it: never a progress they did not tell.
     `edited_by_hand_is_the_lyrics_against_the_text_found`,
     `an_answer_for_an_undone_edit_is_not_shown`,
     `revert_is_a_step_undone_as_any`,
-    `undo_waits_while_a_text_is_written`,
+    `undo_is_the_fields_while_a_text_is_written`,
+    `edits_are_kept_while_the_found_text_is_not_at_hand`,
+    `edits_are_kept_where_the_kept_text_is_outdated`,
+    `revert_without_the_found_text_writes_no_edits_and_closes`,
+    `only_answers_for_other_words_are_kept_out`,
     `an_undo_of_another_songs_change_goes_to_that_song`,
     `an_undo_of_a_song_no_longer_at_hand_is_passed_over`,
     `neighbouring_steps_share_their_lyrics`

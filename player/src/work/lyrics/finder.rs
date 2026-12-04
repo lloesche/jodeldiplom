@@ -12,7 +12,6 @@ use jodel_lyrics::{Found, Lyrics, LyricsSource, Source, Track};
 
 use super::edits;
 use super::store::{self, Kept};
-use super::timing::Job;
 use super::web::Lrclib;
 use super::{relined, Answer, Options, WordTimer, OUTDATED};
 use crate::store::song::Songs;
@@ -40,20 +39,6 @@ pub(super) fn still_current(timed: &Lyrics, timer: Option<&dyn WordTimer>) -> bo
         Some(t) if t.ready() => timed.timing.by.as_ref() == Some(&t.maker()),
         _ => true,
     }
-}
-
-/// What times an answer's words: its text (and, for edits, the text as
-/// found they were made from) as a job of the timing thread.
-pub(super) type MakeJob = fn(Lyrics, Option<Box<Lyrics>>) -> Job;
-
-/// `edits` as the text they were made from, where that is not found here:
-/// their words, nothing set on them by hand.
-fn unmarked(edits: &Lyrics) -> Lyrics {
-    let mut text = edits.clone();
-    for word in text.lines.iter_mut().flat_map(|l| &mut l.words) {
-        word.edit = jodel_lyrics::WordEdit::default();
-    }
-    text
 }
 
 /// The text of `track` found here, never fetched: in its tags, in a file
@@ -86,35 +71,30 @@ impl Finder {
     /// `fetching` when a web request starts (`true`) and ends; `now` is the
     /// time for the cache's records, `wait` waits out a busy service (saying
     /// `false` to give up). With what its words are timed as: edits as they
-    /// are, a text found as found ([`Job`]).
+    /// are, a text found as found: whether they are the song's edits
+    /// (what the timing thread makes of them).
     pub fn lookup(
         &self,
         track: &Track,
         now: u64,
         wait: &dyn Fn(Duration) -> bool,
         fetching: &dyn Fn(bool),
-    ) -> (Answer, MakeJob) {
+    ) -> (Answer, bool) {
         // Its folder, found once (read for its key where the index does
         // not know it).
         let song = self.songs.as_ref().and_then(|s| s.folder(&track.path));
         let song = song.as_deref();
         match song.and_then(edits::load) {
-            Some(edits) => {
-                let job = |edits, found| Job::Edited { edits, found };
-                (self.edited(track, song, &edits), job)
-            }
-            None => {
-                let job = |text, _| Job::Found(text);
-                (self.found(track, song, now, wait, fetching), job)
-            }
+            Some(edits) => (self.edited(track, song, &edits), true),
+            None => (self.found(track, song, now, wait, fetching), false),
         }
     }
 
     /// The lyrics of a song edited by hand as `edits`: their text, with the
     /// line times of the text found here ([`local_text`]) as its scaffold,
     /// and our times of it when kept for these edits by the timer in use;
-    /// with the text as found they were made from (where it is not found
-    /// here, their own words with nothing set on them by hand).
+    /// with the text as found they were made from where it is found here
+    /// (none where it is not: never a guess).
     fn edited(&self, track: &Track, song: Option<&Path>, edits: &Lyrics) -> Answer {
         let mut text = edits.clone();
         let local = match local_text(track, song) {
@@ -130,7 +110,7 @@ impl Finder {
         Answer::Found {
             lyrics: text,
             timed,
-            found: Some(Box::new(local.unwrap_or_else(|| unmarked(edits)))),
+            found: local.map(Box::new),
         }
     }
 
@@ -155,15 +135,15 @@ impl Finder {
             if let (Source::Transcribed(_), Some(t)) = (&lyrics.source, &timed) {
                 let (lyrics, timed) = relined(t);
                 return Answer::Found {
+                    found: Some(Box::new(lyrics.clone())),
                     lyrics,
                     timed: Some(timed),
-                    found: None,
                 };
             }
             Answer::Found {
+                found: Some(Box::new(lyrics.clone())),
                 lyrics,
                 timed,
-                found: None,
             }
         };
         let outdated = match local_text(track, song) {

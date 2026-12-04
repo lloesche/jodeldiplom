@@ -24,6 +24,15 @@ Work agreed on but not started, roughly in the order it was raised.
   they are played in code on instruments of their own, with the theme's
   swaps (`sfx/conductor/sheet.rs`, `pen.rs`, `call.rs`); make them events,
   each playing a jingle a theme maps, as the game's are.
+- **The text the lyrics edits were made from, in the edits file**
+  (undo stage 4's re-review, 2026-12-04): whether a song's lyrics are as
+  found (no edits written, "as found" in the editor) needs the text as
+  found, which the worker takes from the cache (`lyrics.txt`, tags, a
+  sidecar). Where it is outdated or missing the editor treats the song as
+  edited and keeps writing its edits, so nothing is lost, but it cannot
+  tell. Keep the base text inside `lyric-edits.txt` (a version bump of
+  `LYRIC_EDITS` that still reads version 1) so it never depends on the
+  cache.
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
   2026-12-02 from the text's blank lines; nothing reads them yet), for
   the story's scene cuts or the karaoke: the first reader must carry the
