@@ -98,6 +98,14 @@ Work agreed on but not started, roughly in the order it was raised.
   real modelling-dough colours (no cream), and the owner's idea of
   **sparkle dough as a reward**: sung well, glitter flecks are kneaded in
   with the new colour (more for higher tiers), glinting with the music.
+  **Build it as one generic dough system** (owner, 2026-12-04): the
+  push, fold and mix of a word's clay, with the colours given by the
+  theme (the unsung dough, each tier's dough) in the theme's data like
+  its events and swaps, inherited through `base`. Mix-ins are
+  independent layers each theme can switch on and tune: **sparkles**
+  (fine dense silvery specks, density by tier) and **confetti** (matte
+  half-buried chips, e.g. one per word of a streak in its tier's
+  colour). Either, both or neither.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
