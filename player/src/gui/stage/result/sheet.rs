@@ -19,7 +19,7 @@ use crate::core::karaoke::result::signature::{signature_point, PEN};
 use crate::core::karaoke::result::{signed, unrolled, Beat, Side, DATE_FROM, DATING};
 use crate::gui::look::{self, radius};
 use crate::gui::particles::Kind;
-use crate::gui::stage::gpu::StageFrame;
+use crate::gui::stage::gpu::{Instance, StageFrame};
 use crate::gui::stage::shapes::made::{self, role};
 use crate::gui::widgets::plate::Felt;
 use crate::theme::Theme;
@@ -304,8 +304,8 @@ impl Stage {
 /// The sheet of cream felt `open` of the way unrolled (from its top): the
 /// felt as far as it has come, floating over the picture, stitched round
 /// its edge in the first thread and its inner border sewn in the second
-/// (as far as the front has come);
-/// while it unrolls, the roll it comes off lying across its front.
+/// ([`border`]); while it unrolls, the roll it comes off lying across its
+/// front.
 fn felt(d: &mut StageFrame, room: &Room, open: f32) {
     let (_, _, sw, sh) = room.sheet;
     let (s, unit) = (room.s, room.unit);
@@ -325,16 +325,9 @@ fn felt(d: &mut StageFrame, room: &Room, open: f32) {
         .seed(role::SHEET)
         .shade_in(Color::BLACK);
         sewn::put(&mut d.instances, room, &sheet.piece());
-        // The inner border round the whole sheet, each stitch where it is
-        // for good: those the front has passed show.
-        let m = BORDER_IN * s;
-        let inner = [left + m, top + m, left + sw - m, top + sh - m];
-        let path = sewn::round_box_path(inner, BORDER_ROUND * s);
-        let stitch = Stitch::of(s, unit, BORDER_STITCH);
-        let thread = (rgba(inks.thread.1, 0.9), top + down - m);
-        sewn::running_round(&mut d.instances, &path, stitch, thread);
+        border(&mut d.instances, room, open);
     }
-    let r = ROLL * s * (1.0 - open).max(0.0).sqrt();
+    let r = roll(room.s, open);
     if r >= 1.0 {
         let c = (left + sw / 2.0, top + down);
         let fill = look::lit(rgb_color(inks.felt, 1.0), -0.06);
@@ -347,5 +340,62 @@ fn felt(d: &mut StageFrame, room: &Room, open: f32) {
         .seed(role::ROLL)
         .shade_in(Color::BLACK);
         sewn::put(&mut d.instances, room, &roll.piece());
+    }
+}
+
+/// The roll's radius in the sheet's unit `s` when it is `open` of the way
+/// unrolled: none once it is open.
+fn roll(s: f32, open: f32) -> f32 {
+    ROLL * s * (1.0 - open).max(0.0).sqrt()
+}
+
+/// The sheet's inner border, `open` of the way unrolled: sewn round the
+/// whole sheet in the second thread, each stitch where it is for good,
+/// those the front has passed showing (none under the roll lying there).
+fn border(out: &mut Vec<Instance>, room: &Room, open: f32) {
+    let (_, _, sw, sh) = room.sheet;
+    let s = room.s;
+    let (left, top) = room.at(0.0, 0.0);
+    let m = BORDER_IN * s;
+    let inner = [left + m, top + m, left + sw - m, top + sh - m];
+    let path = sewn::round_box_path(inner, BORDER_ROUND * s);
+    let stitch = Stitch::of(s, room.unit, BORDER_STITCH);
+    let front = top + sh * open - roll(s, open);
+    sewn::running_round(out, &path, stitch, (rgba(room.inks.thread.1, 0.9), front));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::seal;
+    use super::super::tests::room_in;
+    use super::*;
+    use crate::core::karaoke::result::Verdict;
+
+    /// Unrolled, the inner border is whole: as many stitches as round the
+    /// whole path, uncut; half unrolled, fewer, none below the front.
+    #[test]
+    fn the_inner_border_is_whole_once_unrolled() {
+        let look = seal::look(Verdict::Cheer, &Tint::STAGE);
+        let room = room_in(&mut Stage::default(), (0.0, 0.0, 1600.0, 900.0), look);
+        let (s, (left, top), (_, _, sw, sh)) = (room.s, room.at(0.0, 0.0), room.sheet);
+        let m = BORDER_IN * s;
+        let path = sewn::round_box_path(
+            [left + m, top + m, left + sw - m, top + sh - m],
+            BORDER_ROUND * s,
+        );
+        let mut uncut = Vec::new();
+        let stitch = Stitch::of(s, room.unit, BORDER_STITCH);
+        let thread = (rgba(room.inks.thread.1, 0.9), f32::INFINITY);
+        sewn::running_round(&mut uncut, &path, stitch, thread);
+        let (mut whole, mut half) = (Vec::new(), Vec::new());
+        border(&mut whole, &room, 1.0);
+        border(&mut half, &room, 0.5);
+        assert!(!uncut.is_empty());
+        assert_eq!(whole.len(), uncut.len());
+        assert!(!half.is_empty() && half.len() < whole.len());
+        let front = top + sh * 0.5 - roll(s, 0.5);
+        assert!(half
+            .iter()
+            .all(|i| i.shape[1].max(i.shape[3]) <= front + 2.0));
     }
 }

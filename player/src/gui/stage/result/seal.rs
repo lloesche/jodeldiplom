@@ -20,10 +20,11 @@ use super::sewn::{self, Stitch};
 use super::{burst, fade, land, sat, shape, sparkle, Pen, ResultShown, Room, Tint, Written, PRINT};
 use crate::core::karaoke::result::{ease_out, verdict_words, Medal, Verdict, DROP, GRADE_WRITE};
 use crate::gui::look;
+use crate::gui::look::radius;
 use crate::gui::particles::Kind;
 use crate::gui::stage::gpu::{Shape, StageFrame};
 use crate::gui::stage::shapes::made::{self, role};
-use crate::gui::widgets::plate::Felt;
+use crate::gui::widgets::plate::{self, Felt};
 use crate::view::karaoke::DIPLOMA;
 
 /// How long a seal falls, as the scene takes it.
@@ -420,13 +421,20 @@ fn button(d: &mut StageFrame, room: &Room, (c, radius): ((f32, f32), f32), (t, h
     landed(d, room, (c, radius), light, (t, hit));
 }
 
-/// Nothing scored: a sleepy button of the menus' muted clay at `c`
+/// Nothing scored: a sleepy button of the menus' muted clay (a little
+/// deeper), sitting in a well pressed into the felt, at `c`
 /// (`radius` the medal's size), popping on `hit` seconds after its beat
 /// (its "Zzz…" slanted beside it: the look's).
 fn sleepy(d: &mut StageFrame, room: &Room, (c, radius): ((f32, f32), f32), (t, hit): (f64, f32)) {
-    let clay = room.theme.ui.clay;
     let (r, shows, shine) = popping(room, radius, hit);
     if r >= 0.5 {
+        // Sitting in a well pressed into the felt, the muted clay a little
+        // deeper, so it reads on the cream.
+        let felt = look::lit(rgb_color(room.inks.felt, 1.0), -0.16);
+        let rim = r * 1.2;
+        let well = plate::well(radius::PILL, felt).at(made::rect(c, (rim, rim), room.unit));
+        sewn::put(&mut d.instances, room, &well.piece().faded(shows));
+        let clay = look::lit(room.theme.ui.clay, -0.14);
         let muted = sewn::disc(room, c, r, [clay.r, clay.g, clay.b], role::MEDAL).emit(shine);
         sewn::put(&mut d.instances, room, &muted.piece().faded(shows));
     }

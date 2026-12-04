@@ -10,7 +10,8 @@
 //! felt's shader has no clock, its fibres are read from the piece's own
 //! corner), and what moves on it (the stitches, the buttons, the medal,
 //! the words) are shapes of their own, drawn over it each frame.
-//!//! It is baked in [`STRIPS`] strips across it, top to bottom, one a frame
+//!
+//! It is baked in [`STRIPS`] strips across it, top to bottom, one a frame
 //! (the old paper sheet, as large, took the M4 Max 2.25 ms on its frame): while
 //! it is baked, the strips already in are read from the bake and the rest
 //! drawn as it is, so each of those frames draws the sheet about once.
@@ -515,7 +516,7 @@ mod tests {
     /// strip a frame, top to bottom; read only once all are in, where its
     /// corner is, a whole pixel.
     #[test]
-    fn a_paper_held_still_is_baked_strip_by_strip_then_read() {
+    fn a_sheet_held_still_is_baked_strip_by_strip_then_read() {
         let open = felt_sheet(AT, 1800.0, 610.0);
         let mut p = baked(&open);
         let read = Sheet::Read {
@@ -578,7 +579,7 @@ mod tests {
     /// Shaken by whole pixels it is read moved; by part of a pixel it is
     /// another sheet, drawn, and baked again once it holds there.
     #[test]
-    fn a_shaken_paper_is_read_moved_by_whole_pixels() {
+    fn a_shaken_sheet_is_read_moved_by_whole_pixels() {
         let open = felt_sheet(AT, 1800.0, 610.0);
         let mut p = baked(&open);
         let shaken = felt_sheet((AT.0 + 3.0, AT.1 - 2.0), 1800.0, 610.0);
@@ -614,7 +615,7 @@ mod tests {
     /// its first strip once the sheet has held still again; never read
     /// before all its strips are in.
     #[test]
-    fn a_paper_changed_moved_or_resized_mid_bake_starts_over() {
+    fn a_sheet_changed_moved_or_resized_mid_bake_starts_over() {
         let open = felt_sheet(AT, 1800.0, 610.0);
         let inked = Instance {
             color: [0.9, 0.96, 0.87, 1.0],
@@ -646,7 +647,7 @@ mod tests {
     /// quarter; while it is baked, the strips in are read and the rows
     /// below them drawn as they are, none of a row twice, all once.
     #[test]
-    fn the_strips_cover_the_paper_once() {
+    fn the_strips_cover_the_sheet_once() {
         for h in [1, 3, 4, 7, 1221, 1964] {
             let all: Vec<(u32, u32)> = (0..STRIPS).map(|k| rows(h, k)).collect();
             assert_eq!(all[0].0, 0);
@@ -682,7 +683,7 @@ mod tests {
 
     /// A sheet larger than the window's texture is never baked.
     #[test]
-    fn a_paper_larger_than_the_window_is_drawn() {
+    fn a_sheet_larger_than_the_window_is_drawn() {
         let mut p = Planner::new(16384);
         let wide = felt_sheet(AT, 1800.0, 610.0);
         for _ in 0..5 {
@@ -693,7 +694,7 @@ mod tests {
     /// Moved by whole pixels it is the same sheet; by part of one, grown,
     /// unrolled further or in another ink, another.
     #[test]
-    fn a_paper_moved_by_whole_pixels_is_the_same_paper() {
+    fn a_sheet_moved_by_whole_pixels_is_the_same_sheet() {
         let open = felt_sheet(AT, 1800.0, 610.0);
         assert_eq!(moved(&open, &open), Some((0.0, 0.0)));
         let shaken = felt_sheet((AT.0 + 4.0, AT.1 - 1.0), 1800.0, 610.0);
