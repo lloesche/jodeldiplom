@@ -177,3 +177,13 @@ Refactors, roughly in the order they unblock each other.
   mixer's own tests in real time (`output/tests/mixer.rs`, `lanes.rs`,
   `link.rs`). A seek's flush first: it waits for the device to take what
   is mixed, which a device on the test's time does only as the test moves.
+
+## Tests on CI
+
+- **The GPU gate can still be gone round:** `common::simulator(&Gui)`
+  and about 11 `Simulator::with_size` calls in `player/tests/screens.rs`
+  take any window, one made without its turn at the GPU too; let them
+  take a `&Window` (and a sized variant for `screens.rs`).
+- **`JODEL_REQUIRE_GPU` covers the window tests only:** `fx_looks.rs`,
+  `streak.rs` and jodel-gpu's `rig()` still skip quietly on the macOS
+  runner; honour it there too, or narrow its name and doc.
