@@ -15,7 +15,7 @@
 use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
-use jodel_synth::dsp;
+use jodel_synth::{dsp, maths};
 
 use super::palette::Atom;
 use super::sounds::{Note, Score};
@@ -58,7 +58,7 @@ pub(super) fn scratch(
         }
         let fibre = f64::from(p.unit());
         let band = 1_500.0 + 4_500.0 * v + 1_000.0 * (fibre - 0.5);
-        let loud = v.powf(0.8) * (0.7 + 0.6 * fibre);
+        let loud = maths::pow_f64(v, 0.8) * (0.7 + 0.6 * fibre);
         p.play(
             Note::at_secs(start + t, Atom::Nib, dsp::note(band))
                 .vel(loud as f32)
@@ -129,7 +129,7 @@ impl<'a> Hand<'a> {
         }
         let (from, to) = self.letter;
         let u = (t - from) / (to - from);
-        0.3 + 0.7 * (TAU * u).sin().abs()
+        0.3 + 0.7 * maths::sin_f64(TAU * u).abs()
     }
 }
 

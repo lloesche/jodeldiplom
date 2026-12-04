@@ -14,6 +14,11 @@
 #   GPUs may write the whole vector back: gpu/README.md, "Rules for
 #   kernels"); the GPU probe's deliberately racy kernels are made as
 #   text in gpu/src/probe/lanes.rs;
+# - the game's conductor takes its exponentials, logarithms, powers and
+#   circle functions from jodel_synth::maths (the same to the bit on every
+#   platform), not the primitives' own, which the system's maths library
+#   rounds differently on Windows, Linux and macOS (the synth itself is
+#   held to it by its clippy.toml);
 # - big source files are reported, not failed: over 1000 lines of code is
 #   a question for review (split by concern where that helps), not a limit.
 #
@@ -88,6 +93,23 @@ case $? in
 0)
     printf '%s\n' "$hits"
     fail "the shader lines above write one lane of a vector (write f32s whole)"
+    ;;
+1) ;;
+*) fail "git grep failed" ;;
+esac
+
+echo "== Conductor maths"
+# What the conductor sends the synth is pinned to the bit on every platform
+# (player/tests/moments.rs): its maths goes through jodel_synth::maths,
+# never a primitive's own (`x.powf(y)`, `f64::sin(x)`). Its tests check
+# with whatever maths they like.
+maths='exp|exp2|exp_m1|ln|ln_1p|log|log2|log10|powf|sin|cos|tan|sin_cos|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|cbrt|hypot|mul_add'
+hits=$(g grep -n -E -e "\.($maths)\(" -e "f(32|64)::($maths)\b" -- \
+    'player/src/sfx/conductor/*.rs' ':(exclude)player/src/sfx/conductor/tests.rs')
+case $? in
+0)
+    printf '%s\n' "$hits"
+    fail "the conductor lines above use the system's maths (use jodel_synth::maths)"
     ;;
 1) ;;
 *) fail "git grep failed" ;;

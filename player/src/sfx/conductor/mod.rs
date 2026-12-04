@@ -92,6 +92,7 @@ use jodel_synth::chorus::ChorusSettings;
 use jodel_synth::delay::DelaySettings;
 use jodel_synth::dynamics::CompressorSettings;
 use jodel_synth::hall::HallSettings;
+use jodel_synth::maths;
 use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 
 pub use crate::events::EventId;
@@ -462,7 +463,7 @@ impl Conductor {
                 // Its notes' seeds its own: the same every time; its notes
                 // from `at`, at its level and gain, panned by `pan`.
                 let mut seed = sound.seed();
-                let gain = gain * 10f32.powf(sound.level().min(0.0) / 20.0);
+                let gain = gain * maths::db_gain(sound.level().min(0.0));
                 let mut s = Score {
                     seed: &mut seed,
                     origin: Origin { at, gain, pan },

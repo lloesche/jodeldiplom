@@ -52,7 +52,7 @@
 //! under every medal's); the synth's bus lifts them as it does the game's
 //! ([`super::LEVEL`]).
 
-use jodel_synth::dsp;
+use jodel_synth::{dsp, maths};
 
 use super::palette::{Atom, BRASS};
 use super::pen::{handwriting, scratch, signature_speed, tap, DATE_SAMPLE};
@@ -285,7 +285,7 @@ fn unroll(p: &mut Score) {
     );
     // Crinkles of the paper as it goes, more where it is quicker.
     for _ in 0..16 {
-        let at = UNROLL * 0.85 * f64::from(p.unit()).powf(1.6);
+        let at = UNROLL * 0.85 * maths::pow_f64(f64::from(p.unit()), 1.6);
         let f = 3_000.0 + 3_000.0 * f64::from(p.unit());
         let amp = 0.8 * front(at) + 0.15;
         let pan = p.scatter(0.4);
@@ -645,7 +645,7 @@ fn new_best(p: &mut Score) {
 
 fn signature(p: &mut Score) {
     scratch(p, (0.0, SIGNING), -0.1, |grain| {
-        signature_speed(grain).powf(0.6)
+        maths::pow_f64(signature_speed(grain), 0.6)
     });
     // A flick as the pen comes off, a glint on it.
     p.play(Note::at_secs(SIGNING - 0.02, Atom::Snap, dsp::note(3_500.0)).hold_secs(0.02));
