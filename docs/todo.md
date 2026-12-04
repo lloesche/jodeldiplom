@@ -118,7 +118,10 @@ Work agreed on but not started, roughly in the order it was raised.
   theme allows only its own pairs** (a sheet per theme in progress:
   F:\MQA\tmp\mockups\theme-pairs.md; the base falls back to Classic's
   pairs). **Each theme has its own felt colour** (owner: Halloween's
-  purple felt is right, the others all share one navy).
+  purple felt is right, the others all share one navy). **A word's label
+  ink follows the dough under it, per pixel**: light on dark dough, dark
+  on light, fading across the push front so a letter can be half and
+  half; a faint outline where neither ink reads.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
