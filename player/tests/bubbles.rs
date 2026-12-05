@@ -534,8 +534,10 @@ fn a_bubble_partly_filled_never_pops() {
         let (strings, swelling, sung) = word_pills(&frame);
         assert_eq!((strings, swelling), (2, 0), "{heard}");
         assert!(crumbs(&frame) == 0, "{heard}");
+        // (Its pill ends a little before "lo" starts, so a little under
+        // its fill's share once its round end is counted.)
         assert!(
-            sung > 0.03 && sung < 0.2,
+            sung > 0.025 && sung < 0.2,
             "{heard}: its dough pushed in: {sung}"
         );
     }

@@ -2,12 +2,14 @@
 //! notes ([`super::shapes::snake::Snake`], [`super::shapes::dough`]: a
 //! one-note word a straight piece of clay), laid out once for the whole
 //! song ([`Layout`]: only the lane moves under them as it plays), in time
-//! one after another (each starts when it is sung, or just after the one
-//! before ends where that is later, up to [`MOST_LATE`] after it is sung,
-//! and lasts as long as it is sung,
-//! or as its text, made smaller to fit before the next word down to
+//! one after another (each starts exactly when it is sung and lasts as
+//! long as it is sung, up to a little before the next word starts, or as
+//! its text, made smaller to fit before the next word down to
 //! [`SMALLEST_TEXT`] of its size, or a circle, whichever is longest), its
-//! label on its flattest stretch. With the game on each shows as its
+//! label on its flattest stretch. The lane runs at its usual speed unless
+//! the song's densest words need it faster for their pills to fit, then
+//! at that, chosen once for the song, up to [`MOST_PACE`] times the usual
+//! ([`Stage::song_lane`]). With the game on each shows as its
 //! bubble ([`super::shapes::pop`]) has it ([`Stage::shown_words`]): the
 //! singing pushing the song's pushed dough in as it fills, the playhead
 //! pushing a wave of it on ahead of the singer's bead ([`front`]: a thumb
@@ -36,11 +38,18 @@ use front::{push, voice_press};
 /// The least a word's text is made, a share of its size, to fit before
 /// the next word.
 const SMALLEST_TEXT: f32 = 0.75;
-/// The latest a word's pill starts after it is sung (seconds), pushed on by
-/// those before it: past that it starts there, over the end of the one
-/// before. Laid over the whole song, words too quick for their pills (a
-/// fast rap) would otherwise push every pill after them later and later.
-const MOST_LATE: f64 = 0.25;
+/// The air left between a pill and the next word's, a share of a pill's
+/// height.
+const GAP: f32 = 0.15;
+/// The fastest the lane runs for a dense song, times its usual speed: at
+/// twice, the [`super::AHEAD`] seconds the usual lane shows ahead of the
+/// playhead become two, about the shortest a line still reads in coming;
+/// faster, words would be gone before read. Denser songs' pills overlap
+/// where they must, still each at its word's time.
+pub(super) const MOST_PACE: f32 = 2.0;
+/// How much over the least speed a dense song's lane runs, a share of it,
+/// so that rounding never leaves the densest pill a hair too long.
+const PACE_SLACK: f32 = 1e-4;
 
 /// A word laid on the lane: its line and word, when it is sung (from, to),
 /// where it is across (its left and right), its middle line, its text's size and
@@ -98,18 +107,22 @@ struct Pill {
 }
 
 /// A song's words laid out once, all of them, for a lane's size: what
-/// they were laid from ([`fingerprint`]) and each word's pill, in order.
+/// they were laid from ([`fingerprint`]), the lane's speed for the song
+/// (pixels a second) and each word's pill, in the order they are sung.
 /// While the song plays only the lane moves under them ([`Layout::place`]).
 #[derive(Default)]
 pub(super) struct Layout {
     of: Option<u64>,
+    pps: f32,
     pills: Vec<Pill>,
     at: Arc<HashMap<(usize, usize), usize>>,
 }
 
 impl Layout {
-    /// Every pill where `lane` is now, into `out` (its buffers kept).
+    /// Every pill where `lane` (the song's: [`Stage::song_lane`]) is now,
+    /// into `out` (its buffers kept).
     fn place(&self, lane: &Lane, out: &mut Words) {
+        debug_assert!(lane.pps == self.pps, "the song's lane");
         out.at = Arc::clone(&self.at);
         out.laid.truncate(self.pills.len());
         for (k, pill) in self.pills.iter().enumerate() {
@@ -141,7 +154,8 @@ impl Layout {
 
 /// What `song`'s words are laid from on `lane`: every note (its line,
 /// word, times and height) and every word's text, and the lane's size
-/// (pixels a second, a pill's height, the band); not where the lane is.
+/// (its usual pixels a second, a pill's height, the band); not where the
+/// lane is.
 fn fingerprint(song: &Song, lane: &Lane) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -310,21 +324,45 @@ pub(super) fn missed(ui: &crate::theme::Ui) -> Pair {
         chips: Vec::new(),
     }
 }
+/// Text `px` high made `fit` of its size, in steps of two pixels (so
+/// that the atlas keeps few sizes).
+fn text_size(px: f32, fit: f32) -> f32 {
+    ((px * fit) / 2.0).floor().max(4.0) * 2.0
+}
+
 impl Stage {
-    /// `song`'s words where `lane` is now: laid out once for the whole
-    /// song ([`Stage::lay_song`]), again only when its notes, its words'
-    /// text or the lane's size change; this frame only moving them with
-    /// the lane (into the buffers the frame before gave back:
-    /// [`Stage::keep_words`]).
-    pub(super) fn lay_words(&mut self, song: &Song, lane: &Lane) -> Words {
-        let of = fingerprint(song, lane);
+    /// The lane for `song` in the window's `area` at `now` (seconds into
+    /// the song): the one every part of the stage goes by, running at the
+    /// song's own speed, chosen once with its words' layout
+    /// ([`Stage::lay_song`]), laid again only when its notes, its words'
+    /// text or the lane's size change; never as it plays or seeks.
+    pub(super) fn song_lane(&mut self, song: &Song, area: (f32, f32, f32, f32), now: f64) -> Lane {
+        let usual = Lane::new(area, now);
+        let of = fingerprint(song, &usual);
         if self.layout.of != Some(of) {
-            self.layout = self.lay_song(song, lane);
+            self.layout = self.lay_song(song, &usual);
             self.layout.of = Some(of);
         }
+        Lane {
+            pps: self.layout.pps,
+            ..usual
+        }
+    }
+
+    /// The song's words where `lane` (its own: [`Stage::song_lane`]) is
+    /// now: laid out once for the whole song, this frame only moving them
+    /// with the lane (into the buffers the frame before gave back:
+    /// [`Stage::keep_words`]).
+    pub(super) fn lay_words(&mut self, lane: &Lane) -> Words {
         let mut out = std::mem::take(&mut self.placed);
         self.layout.place(lane, &mut out);
         out
+    }
+
+    /// The least a pill of `text` is long with its text `px` high, its
+    /// ends `pad` round, `p` high: never shorter than a circle.
+    fn least(&mut self, text: &str, px: f32, pad: f32, p: f32) -> f32 {
+        (self.measure(Face::BUBBLE, text, px) + 2.0 * pad).max(p)
     }
 
     /// `words` given back once the frame is done with them: their buffers
@@ -334,14 +372,21 @@ impl Stage {
     }
 
     /// All of `song`'s words laid out on `lane`'s size, their strings `p`
-    /// thick, each word after the one before (whichever line it is in), as
-    /// long as it is sung or as its text needs, its text made smaller to
-    /// fit before the next word: the whole song in view, so no word's
-    /// place, length, bends or label ever depend on which words show.
+    /// thick, in the order they are sung (whichever line each is in), each
+    /// starting exactly when it is sung, as long as it is sung (up to
+    /// [`GAP`] before the next word) or as its text needs, its text made
+    /// smaller to fit before the next word: the whole song in view, so no
+    /// word's place, length, bends or label ever depend on which words
+    /// show. The lane runs at its usual speed where every pill fits so;
+    /// else at the least speed at which every pill, its text at its
+    /// smallest, ends [`GAP`] before the next word starts (one starting
+    /// with another never can), up to [`MOST_PACE`] times the usual.
     fn lay_song(&mut self, song: &Song, lane: &Lane) -> Layout {
         let p = lane.pill;
         let text_px = (p * 0.56).round().max(9.0);
+        let smallest = text_size(text_px, SMALLEST_TEXT);
         let pad = p * 0.34;
+        let gap = p * GAP;
         let singing = song.singing;
         // Each word with notes: its line, word and sung time.
         let mut words: Vec<(usize, usize, f64, f64)> = Vec::new();
@@ -353,29 +398,48 @@ impl Stage {
                 }
             }
         }
-        let gap = f64::from(p * 0.15 / lane.pps);
+        words.sort_by(|a, b| a.2.total_cmp(&b.2));
+        // The speed the densest words need.
+        let mut need = lane.pps;
+        for (k, &(l, w, start, _)) in words.iter().enumerate() {
+            let Some(&(.., next, _)) = words.get(k + 1) else {
+                continue;
+            };
+            if next > start {
+                let least = self.least(word_text(song, l, w), smallest, pad, p);
+                need = need.max((least + gap) / (next - start) as f32);
+            }
+        }
+        let pps = if need > lane.pps {
+            (need * (1.0 + PACE_SLACK)).min(lane.pps * MOST_PACE)
+        } else {
+            lane.pps
+        };
         let mut pills = Vec::with_capacity(words.len());
         let mut at = HashMap::with_capacity(words.len());
-        let mut last_end = f64::NEG_INFINITY;
         for (k, &(l, w, start, end)) in words.iter().enumerate() {
             let text = word_text(song, l, w);
-            let t0 = start.max((last_end + gap).min(start + MOST_LATE));
-            let room = words.get(k + 1).map_or(f32::INFINITY, |next| {
-                ((next.2 - t0) as f32) * lane.pps - p * 0.15
-            });
+            let next = words.get(k + 1).map_or(f64::INFINITY, |next| next.2);
+            let room = ((next - start) as f32) * pps - gap;
             let mut px = text_px;
             let mut width = self.measure(Face::BUBBLE, text, px);
             if width + 2.0 * pad > room {
                 let fit = ((room - 2.0 * pad) / width.max(1.0)).clamp(SMALLEST_TEXT, 1.0);
-                // In steps of two pixels, so that the atlas keeps few sizes.
-                px = ((text_px * fit) / 2.0).floor().max(4.0) * 2.0;
+                px = text_size(text_px, fit);
                 width = self.measure(Face::BUBBLE, text, px);
+                // The size's rounding may leave it a little long: smaller,
+                // in the same steps, down to the smallest.
+                while width + 2.0 * pad > room && px > smallest {
+                    px -= 2.0;
+                    width = self.measure(Face::BUBBLE, text, px);
+                }
             }
             let least = (width + 2.0 * pad).max(p);
-            let t1 = end.max(t0 + f64::from(least / lane.pps));
-            last_end = t1;
+            let t1 = end
+                .min(next - f64::from(gap / pps))
+                .max(start + f64::from(least / pps));
             // As long as its times say.
-            let long = ((t1 - t0) as f32) * lane.pps;
+            let long = ((t1 - start) as f32) * pps;
             // Through its notes, each at its own height: made from its own
             // left, its text placed on it there; each frame moves it to
             // where it is. So both come out the same every frame as it
@@ -402,7 +466,7 @@ impl Stage {
                 line: l,
                 word: w,
                 time: (start, end),
-                left: t0,
+                left: start,
                 long,
                 text_at: text_on(&shape, (long, width)),
                 shape,
@@ -411,6 +475,7 @@ impl Stage {
         }
         Layout {
             of: None,
+            pps,
             pills,
             at: Arc::new(at),
         }
@@ -736,41 +801,29 @@ mod tests {
         }
     }
 
-    /// A dense song, as a fast rap: 16 lines back to back, each 14 words
-    /// of every length from one letter to many, most short (60 to 220 ms),
-    /// some running into the next and each line's first word starting
-    /// before the line before ends; its melody a new pitch every 80 ms.
-    fn dense() -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
-        const TEXTS: [&str; 7] = ["a", "yo", "rap", "flow", "spitting", "unstoppable", "x"];
-        let mut lines = Vec::new();
-        let mut t = 1.0;
-        for l in 0..16 {
-            let mut words = Vec::new();
-            for k in 0..14 {
-                let long = 0.06 + 0.16 * f64::from(((l * 7 + k * 5) % 9) as u8) / 8.0;
-                // Every third word runs into the next.
-                let over = if k % 3 == 2 { 0.05 } else { 0.0 };
-                words.push(jodel_lyrics::Word {
-                    start: Some(t),
-                    end: Some(t + long + over),
-                    confidence: 0.9,
-                    ..jodel_lyrics::Word::new(TEXTS[(l + k * 3) % TEXTS.len()])
-                });
-                t += long + 0.01;
-            }
-            // The next line starts before this one's last word ends.
-            t -= 0.08;
-            lines.push(jodel_lyrics::Line {
-                words,
+    /// A song of `lines` of words, each its text, start and end (seconds),
+    /// its melody a new pitch every 80 ms, its singing ready.
+    fn sung(lines: Vec<Vec<(&str, f64, f64)>>) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        let last = lines.iter().flatten().map(|w| w.2).fold(0.0, f64::max);
+        let lines = (lines.into_iter())
+            .map(|words| jodel_lyrics::Line {
+                words: (words.into_iter())
+                    .map(|(text, start, end)| jodel_lyrics::Word {
+                        start: Some(start),
+                        end: Some(end),
+                        confidence: 0.9,
+                        ..jodel_lyrics::Word::new(text)
+                    })
+                    .collect(),
                 ..jodel_lyrics::Line::default()
-            });
-        }
+            })
+            .collect();
         let lyrics = std::sync::Arc::new(jodel_lyrics::Lyrics {
             lines,
             source: jodel_lyrics::Source::Unknown,
             timing: jodel_lyrics::Timing::default(),
         });
-        let frames = (t * 100.0) as usize + 200;
+        let frames = (last * 100.0) as usize + 200;
         let mut melody = jodel_rhythm::waveform::Melody {
             cents: vec![0; frames],
             sure: vec![0; frames],
@@ -785,54 +838,84 @@ mod tests {
         (singing, lyrics)
     }
 
-    /// A dense song's word pills are laid once for the whole song: every
-    /// word shown has, in every frame (and after a seek back), the same
-    /// place on the lane (where it is less the scroll), the same length,
-    /// bends, label size and label place. Only the lane moves.
-    #[test]
-    fn a_dense_song_s_pills_never_move_on_the_lane() {
+    /// Words of every length, from one letter to many.
+    const TEXTS: [&str; 7] = ["a", "yo", "rap", "flow", "spitting", "unstoppable", "x"];
+
+    /// Four lines of eight words, back to back, a word every `step`
+    /// seconds, each sung `long`, the long words most.
+    fn even(step: f64, long: f64) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        const LONG: [&str; 3] = ["unstoppable", "spitting", "flow"];
+        let lines = (0..4)
+            .map(|l| {
+                (0..8)
+                    .map(|k| {
+                        let start = 1.0 + f64::from(l * 8 + k) * step;
+                        (LONG[(l + k) as usize % LONG.len()], start, start + long)
+                    })
+                    .collect()
+            })
+            .collect();
+        sung(lines)
+    }
+
+    /// A dense song, as a fast rap: 16 lines back to back, each 14 words
+    /// of every length from one letter to many, most short (60 to 220 ms),
+    /// some running into the next and each line's first word starting
+    /// before the line before ends (some before its last word).
+    fn dense() -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        let mut lines = Vec::new();
+        let mut t = 1.0;
+        for l in 0..16 {
+            let mut words = Vec::new();
+            for k in 0..14 {
+                let long = 0.06 + 0.16 * f64::from(((l * 7 + k * 5) % 9) as u8) / 8.0;
+                // Every third word runs into the next.
+                let over = if k % 3 == 2 { 0.05 } else { 0.0 };
+                words.push((TEXTS[(l + k * 3) % TEXTS.len()], t, t + long + over));
+                t += long + 0.01;
+            }
+            // The next line starts before this one's last word ends.
+            t -= 0.08;
+            lines.push(words);
+        }
+        sung(lines)
+    }
+
+    /// The window the songs play in.
+    const AREA: (f32, f32, f32, f32) = (0.0, 0.0, 1600.0, 900.0);
+
+    /// `song` played through at 30 frames a second, then from a seek back
+    /// to a third in: the lane's speed the same in every frame, and every
+    /// word shown (all of them) at the same place on the lane each frame
+    /// (where it is less the scroll), its left exactly where it is sung,
+    /// the same length, bends, label size and label place. The lane's
+    /// speed and its usual speed.
+    fn played(stage: &mut Stage, song: &Song) -> (f32, f32) {
         use std::collections::HashMap;
         /// How far apart two frames' places may be (pixels): the scroll's
         /// own rounding.
         const SAME: f64 = 1e-2;
-        let (singing, lyrics) = dense();
-        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
-        assert!(singing.notes.lines.len() == 16, "its lines have notes");
-        let area = (0.0, 0.0, 1600.0, 900.0);
-        let mut stage = Stage::default();
-        // Every word with notes is laid; the song lasts until the last
-        // one's right end (dense, they push each other on past their times).
-        let mut sung: Vec<(usize, usize)> = (singing.notes.lines.iter().enumerate())
-            .flat_map(|(l, notes)| notes.notes.iter().map(move |n| (l, n.word)))
-            .collect();
-        sung.dedup();
-        let start = crate::gui::stage::Lane::new(area, 0.0);
-        let laid = stage.lay_words(&song, &start);
-        assert!(
-            laid.laid.len() == sung.len(),
-            "{} of {} laid",
-            laid.laid.len(),
-            sung.len()
-        );
-        let all = sung.len();
-        let last = laid.laid.last().map_or(0.0, |w| w.x.1);
-        let length = f64::from((last - start.head) / start.pps);
-        stage.keep_words(laid);
+        let usual = crate::gui::stage::Lane::new(AREA, 0.0).pps;
+        let pps = stage.song_lane(song, AREA, 0.0).pps;
+        let all = stage.layout.pills.len();
+        let length = (stage.layout.pills.iter())
+            .map(|p| p.left + f64::from(p.long / pps))
+            .fold(0.0, f64::max);
         // Each word as first shown: its left and right on the lane, its
         // label's size and place, its middle line from its left.
         type Seen = (f64, f64, f32, f32, Vec<(f32, f32)>);
         let mut seen: HashMap<(usize, usize), Seen> = HashMap::new();
         let fps = 30.0;
         let through = (0..((length + 3.0) * fps) as usize).map(|f| f as f64 / fps - 1.0);
-        // Then a seek back to a third in and on from there.
         let back = (0..(length * fps / 3.0) as usize).map(|f| length / 3.0 + f as f64 / fps);
         let mut checked = 0usize;
         for now in through.chain(back) {
-            let lane = crate::gui::stage::Lane::new(area, now);
-            let words = stage.lay_words(&song, &lane);
+            let lane = stage.song_lane(song, AREA, now);
+            assert!(lane.pps == pps, "at {now:.3}: {} px/s, not {pps}", lane.pps);
+            let words = stage.lay_words(&lane);
             let (shown, _) =
-                stage.shown_words(&song, (&lane, (area.0, area.2)), &words, (now, None));
-            let on_lane = |x: f32| f64::from(x) - f64::from(lane.head) + now * f64::from(lane.pps);
+                stage.shown_words(song, (&lane, (AREA.0, AREA.2)), &words, (now, None));
+            let on_lane = |x: f32| f64::from(x) - f64::from(lane.head) + now * f64::from(pps);
             for s in &shown {
                 let w = &words.laid[s.word];
                 let left = w.snake.points[0].0;
@@ -840,10 +923,10 @@ mod tests {
                     .map(|&(x, y)| (x - left, y))
                     .collect();
                 let now_seen = (on_lane(w.x.0), on_lane(w.x.1), w.px, w.text_at, bends);
-                let late = now_seen.0 / f64::from(lane.pps) - w.time.0;
+                let late = now_seen.0 - w.time.0 * f64::from(pps);
                 assert!(
-                    late < super::MOST_LATE + 1e-3,
-                    "line {} word {} laid {late:.3} s late",
+                    late.abs() < SAME,
+                    "line {} word {} laid {late:.3} px off its time",
                     w.line,
                     w.word
                 );
@@ -877,6 +960,118 @@ mod tests {
             "{} of {all} seen, {checked}",
             seen.len()
         );
+        (pps, usual)
+    }
+
+    /// Where `stage`'s layout's pills overlap, each pill and the next one
+    /// sung: those starting less than [`super::GAP`] after it ends.
+    fn overlaps(stage: &Stage, p: f32) -> Vec<usize> {
+        let pills = &stage.layout.pills;
+        let pps = f64::from(stage.layout.pps);
+        (0..pills.len().saturating_sub(1))
+            .filter(|&k| {
+                let end = pills[k].left * pps + f64::from(pills[k].long);
+                pills[k + 1].left * pps - end < f64::from(p * super::GAP) - 1e-3
+            })
+            .collect()
+    }
+
+    /// A song whose pills fit at the lane's usual speed scrolls at exactly
+    /// that, and each pill is as it always was: from its word's time, as
+    /// long as it is sung or as its full-size text needs.
+    #[test]
+    fn a_song_that_fits_keeps_the_usual_speed_and_layout() {
+        let (singing, lyrics) = even(1.5, 1.0);
+        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
+        let mut stage = Stage::default();
+        let (pps, usual) = played(&mut stage, &song);
+        assert!(pps == usual, "{pps} px/s, not the usual {usual}");
+        let p = crate::gui::stage::Lane::new(AREA, 0.0).pill;
+        let text_px = (p * 0.56).round().max(9.0);
+        assert!(stage.layout.pills.len() == 32 && overlaps(&stage, p).is_empty());
+        for k in 0..stage.layout.pills.len() {
+            let pill = &stage.layout.pills[k];
+            let (time, left, long, px) = (pill.time, pill.left, pill.long, pill.px);
+            let text = super::word_text(&song, pill.line, pill.word);
+            let least = stage.least(text, text_px, p * 0.34, p);
+            let t1 = time.1.max(time.0 + f64::from(least / pps));
+            assert!(
+                left == time.0 && px == text_px,
+                "pill {k}: from {left}, {px} px"
+            );
+            assert!(
+                long == ((t1 - time.0) as f32) * pps,
+                "pill {k}: {long} long"
+            );
+        }
+    }
+
+    /// A song too dense for the usual speed, below the most, runs faster:
+    /// just fast enough that every pill starts exactly at its word's time
+    /// and ends before the next starts, in every frame and after a seek.
+    #[test]
+    fn a_dense_song_runs_faster_and_its_pills_fit() {
+        let (singing, lyrics) = even(0.4, 0.3);
+        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
+        let mut stage = Stage::default();
+        let (pps, usual) = played(&mut stage, &song);
+        assert!(
+            pps > usual && pps < usual * super::MOST_PACE,
+            "{pps} px/s, the usual {usual}"
+        );
+        let p = crate::gui::stage::Lane::new(AREA, 0.0).pill;
+        let over = overlaps(&stage, p);
+        assert!(over.is_empty(), "overlapping: {over:?}");
+        // No faster than it needs: a little slower, the densest would not fit.
+        let smallest = super::text_size((p * 0.56).round().max(9.0), super::SMALLEST_TEXT);
+        let pills = &stage.layout.pills;
+        let need = (0..pills.len() - 1)
+            .map(|k| {
+                let text = super::word_text(&song, pills[k].line, pills[k].word);
+                let least = Stage::default().least(text, smallest, p * 0.34, p);
+                (least + p * super::GAP) / (pills[k + 1].left - pills[k].left) as f32
+            })
+            .fold(0.0, f32::max);
+        assert!(
+            pps >= need && pps < need * 1.001,
+            "{pps} px/s, {need} needed"
+        );
+    }
+
+    /// A dense song's word pills are laid once for the whole song: every
+    /// word shown has, in every frame (and after a seek back), the same
+    /// place on the lane, exactly at its word's time, the same length,
+    /// bends, label size and label place, the lane the same speed. Only
+    /// the lane moves. Too dense even for the fastest lane, it runs at
+    /// that, its pills overlapping only where even their smallest text
+    /// could not fit before the next word.
+    #[test]
+    fn a_dense_song_s_pills_never_move_on_the_lane() {
+        let (singing, lyrics) = dense();
+        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
+        assert!(singing.notes.lines.len() == 16, "its lines have notes");
+        let mut stage = Stage::default();
+        let (pps, usual) = played(&mut stage, &song);
+        assert!(
+            pps == usual * super::MOST_PACE,
+            "{pps} px/s, the usual {usual}"
+        );
+        let p = crate::gui::stage::Lane::new(AREA, 0.0).pill;
+        let smallest = super::text_size((p * 0.56).round().max(9.0), super::SMALLEST_TEXT);
+        let over = overlaps(&stage, p);
+        assert!(!over.is_empty(), "it is dense");
+        let mut measure = Stage::default();
+        for k in over {
+            let pills = &stage.layout.pills;
+            let text = super::word_text(&song, pills[k].line, pills[k].word);
+            let least = measure.least(text, smallest, p * 0.34, p);
+            let room = (pills[k + 1].left - pills[k].left) as f32 * pps - p * super::GAP;
+            assert!(
+                least > room - 1e-3 && (pills[k].px == smallest || least == p),
+                "pill {k} overlaps the next, {least} long at {} px in {room}",
+                pills[k].px
+            );
+        }
     }
 
     /// A song of one long word, "streeetch", sung from 1 s to 5 s over two
@@ -922,7 +1117,6 @@ mod tests {
     fn a_long_word_is_pushed_on_ahead_of_the_playhead() {
         use super::front::{push, EASE, LEAD, REST, SOFT, SURGE_AHEAD};
         use crate::dough::push::Stir;
-        use crate::gui::stage::Lane;
         let (mut singing, lyrics) = stretch();
         let area = (0.0, 0.0, 1600.0, 900.0);
         let mut stage = Stage::default();
@@ -945,8 +1139,8 @@ mod tests {
                 heard += 1;
             }
             let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(8.0));
-            let lane = Lane::new(area, now);
-            let words = stage.lay_words(&song, &lane);
+            let lane = stage.song_lane(&song, area, now);
+            let words = stage.lay_words(&lane);
             let (shown, _) = stage.shown_words(&song, (&lane, (0.0, area.2)), &words, (now, None));
             let Some(s) = shown.first() else {
                 assert!(now > 5.0, "{now:.3}: it shows until it bursts");

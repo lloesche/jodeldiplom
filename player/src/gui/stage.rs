@@ -1,7 +1,7 @@
 //! Karaoke mode's stage, made frame by frame for the GPU
 //! ([`gpu`]): the song's words as strings of dough through their notes
 //! on a lane that runs by a playhead (by time: [`AHEAD`] seconds of the
-//! song ahead of it), their text riding on them, pushed where the singer
+//! song ahead of it, fewer for a song too dense for that: [`words`]), their text riding on them, pushed where the singer
 //! hit them ([`words`]); the shots rescuing a word missed ([`shots`]); the
 //! singer as an arrow at the playhead, gliding to their pitch, its trail
 //! behind it and sparks flying off it ([`sparks`]); the streak's
@@ -405,7 +405,8 @@ pub struct Lane {
 }
 
 impl Lane {
-    /// For a window `(x, y, w, h)` at `now` seconds into the song.
+    /// For a window `(x, y, w, h)` at `now` seconds into the song, at the
+    /// usual speed (a song's own: [`Stage::song_lane`]).
     pub fn new((x, y, w, h): (f32, f32, f32, f32), now: f64) -> Lane {
         let head = x + w * HEAD;
         Lane {
@@ -644,7 +645,8 @@ impl Stage {
         let before = self.run.before.replace(now);
         let song_dt = before.map_or(0.0, |b| (now - b).clamp(0.0, 0.1)) as f32;
         let mut out: Vec<Instance> = Vec::new();
-        let lane = Lane::new(area, now);
+        // At the song's own speed, everything on it going by at that.
+        let lane = self.song_lane(song, area, now);
         let (x, _, w, _) = area;
         let singing = song.singing;
         let game = song.game;
@@ -683,7 +685,7 @@ impl Stage {
         // The words, each a string of dough through its notes in the
         // song's pair, pushed as it is sung, cut where the lane's felt
         // ends; their bursts; the shots rescuing those missed.
-        let words = self.lay_words(song, &lane);
+        let words = self.lay_words(&lane);
         let mut on_lane = self.lane_words(
             song,
             (&lane, &lane_box, (x, w)),
