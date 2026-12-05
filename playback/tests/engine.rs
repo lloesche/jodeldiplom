@@ -138,7 +138,9 @@ fn two_tracks_at_one_format_play_gaplessly_into_one_stream() {
     want.extend(read_all(&fixture(F44)));
     assert!(streams[0].1 == device_bytes(&want, S24In32Low));
 
-    // Track events in order, the second track starting at the first's end.
+    // Track events in order, the second track starting at the first's end;
+    // playing told before the first start (a listener never sees a track
+    // started with nothing playing).
     let order: Vec<String> = events
         .iter()
         .filter_map(|e| match e {
@@ -152,8 +154,8 @@ fn two_tracks_at_one_format_play_gaplessly_into_one_stream() {
     assert_eq!(
         order,
         [
-            "start 0",
             "Playing",
+            "start 0",
             "end 0 true",
             "start 1",
             "end 1 true",

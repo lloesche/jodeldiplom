@@ -182,8 +182,11 @@ impl Engine {
                     if let Err(error) = self.install(track) {
                         return self.fail(Some(index), error);
                     }
-                    self.fire_cues();
+                    // Playing first: a start already due (a mixer input's
+                    // clock is at its first frame) is told right after, so
+                    // no one sees the track started with nothing playing.
                     self.emit_play_state();
+                    self.fire_cues();
                     return;
                 }
                 Err(error) if error.is_skippable() => {
