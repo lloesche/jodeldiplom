@@ -89,12 +89,12 @@ pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, (clock, unit): (f64
                 &song.theme.ui,
             );
             // Its sparks, from where it landed (gone by with the lane since).
-            let back = lane.pps * (clock - r.lands()) as f32;
+            let back = lane.moved(clock - r.lands());
             out.sprays.push(Spray {
                 at: (b.0 + back, b.1),
                 half: (0.0, 0.0),
                 start: r.lands() as f32,
-                drift: -lane.pps,
+                drift: -lane.speed(clock - r.lands()),
                 size: p * 0.8,
                 seed: (r.lands() * 1000.0) as u32,
                 rgb: GOLD,

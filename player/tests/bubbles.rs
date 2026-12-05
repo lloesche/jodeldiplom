@@ -721,7 +721,7 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     let old = iced::Color::from_rgb(lighter(r), lighter(g), lighter(b));
     let (bx, by, br) = (bead.shape[0], bead.shape[1], bead.shape[2]);
     let (from, to) = (
-        bx - br * BEAD_LIGHT - FRONT * lane.pps,
+        bx - br * BEAD_LIGHT - lane.moved(f64::from(FRONT)),
         bx - br * BEAD_LIGHT,
     );
     let across = FRONT_ACROSS * lane.pill;
@@ -807,7 +807,7 @@ fn the_tail_s_light_widens_fades_and_is_streaked() {
     );
     // Down a column `s` of the way back: its brightest and how wide the
     // light is (rows above a fifth of that).
-    let length = 0.8 * lane.pps;
+    let length = lane.moved(0.8);
     let column = |s: f32| -> Vec<f32> {
         let x = (lane.head - s * length).round() as usize;
         (0..h).map(|y| light(x, y)).collect()

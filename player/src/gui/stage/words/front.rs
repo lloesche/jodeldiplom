@@ -6,7 +6,7 @@
 //! each frame from where the playhead is and what was heard, so a seek
 //! leaves nothing behind.
 
-use super::super::{Song, BEAD, BEAT};
+use super::super::{Lane, Song, BEAD, BEAT};
 use super::Word;
 use crate::dough::push::{Stir, BAND, EDGE};
 
@@ -100,8 +100,8 @@ pub(super) struct Push {
     pub surge: f32,
 }
 
-/// `word`'s push, the playhead at `head` across, the lane going by at
-/// `pps`, its bubble's fill reaching `fill` across (none: full, the word
+/// `word`'s push on `lane` (the song's: its playhead, and its map from the
+/// word's time to across, which the front keeps to), its bubble's fill reaching `fill` across (none: full, the word
 /// counted): the front eased after the playhead from rest ([`EASE`]) to
 /// [`REST`] ahead of it, surging now and then ([`surge`]: a run of the
 /// lane's time [`SURGE_AHEAD`] long in this word's half widths, so where
@@ -110,14 +110,14 @@ pub(super) struct Push {
 /// reached only once the playhead is there, the front easing onto that
 /// cap: [`SOFT`]) nor past the fill; along the string's bends. Past the
 /// word's end it goes on (the folds done), eased as before: no pop.
-pub(super) fn push(word: &Word, (head, pps): (f32, f32), fill: Option<f32>, seed: u32) -> Push {
+pub(super) fn push(word: &Word, lane: &Lane, fill: Option<f32>, seed: u32) -> Push {
     let snake = &word.snake;
     let r = snake.radius.max(0.5);
     let last = snake.points[snake.points.len() - 1].0;
     let length = (snake.along(last) / r).max(1e-3);
-    let x0 = word.x.0;
-    let pps = pps.max(1e-3);
-    let u = f64::from((head - x0) / pps);
+    let (head, x0) = (lane.head, word.x.0);
+    // How long since the playhead met its left.
+    let u = lane.took(head - x0);
     // Time on the lane's way: aimed ahead by the easing's lag (coming in
     // as it starts), a surge running it on a little more; then eased.
     let rise = if u > 0.0 {
@@ -126,14 +126,14 @@ pub(super) fn push(word: &Word, (head, pps): (f32, f32), fill: Option<f32>, seed
         0.0
     };
     let surge = surge(u, seed);
-    let run = f64::from(SURGE_AHEAD * r / pps).min(SURGE_MOST);
+    let run = (-lane.took(-(SURGE_AHEAD * r))).min(SURGE_MOST);
     let v = u + EASE * rise + run * surge;
     let eased = if v > 0.0 {
         v - EASE * (1.0 - (-v / EASE).exp())
     } else {
         0.0
     };
-    let to = x0 + pps * eased as f32;
+    let to = x0 + lane.map.ahead(word.time.0, eased);
     // Its lead shrinks to nothing at the word's end, and grows back past
     // it: the end is reached only once the playhead has.
     let at = snake.along(head) / r;

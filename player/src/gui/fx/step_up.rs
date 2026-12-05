@@ -26,7 +26,13 @@ pub const SPEC: Spec = Spec {
 };
 
 fn draw(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
-    let &At::Playhead { tip, pill, pps, .. } = at else {
+    let &At::Playhead {
+        tip,
+        pill,
+        lane_speed,
+        ..
+    } = at
+    else {
         return;
     };
     if !live.fired {
@@ -35,19 +41,19 @@ fn draw(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
     let clock = live.clock;
     let seed = |k: u32| (clock * 1000.0) as u32 + 7919 * k;
     let size = pill * live.strength;
-    let ups = (0..live.rose).map(|k| burst(tip, size, clock, pps, seed(k)));
+    let ups = (0..live.rose).map(|k| burst(tip, size, clock, lane_speed, seed(k)));
     out.sprays.extend(ups);
 }
 
 /// A step up's burst from `at`, `size` its pieces' scale, at `clock` (the
-/// singing's time), going by at `pps` (a lane's), its pieces scattered by
-/// `seed`.
-pub fn burst(at: (f32, f32), size: f32, clock: f64, pps: f32, seed: u32) -> Spray {
+/// singing's time), going by at `speed` (a lane's now, pixels a second),
+/// its pieces scattered by `seed`.
+pub fn burst(at: (f32, f32), size: f32, clock: f64, speed: f32, seed: u32) -> Spray {
     Spray {
         at,
         half: (0.0, 0.0),
         start: clock as f32,
-        drift: -pps,
+        drift: -speed,
         size,
         seed,
         rgb: [1.0; 3],

@@ -750,7 +750,7 @@ mod tests {
         let playhead = At::Playhead {
             tip: (400.0, 300.0),
             pill: 40.0,
-            pps: 300.0,
+            lane_speed: 300.0,
             word: None,
             area,
         };

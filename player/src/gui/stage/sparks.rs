@@ -123,12 +123,12 @@ impl Sparks {
     }
 
     /// Each spark `dt` seconds of the song on: its own way, and by with
-    /// the lane (`pps` pixels a second); those at the end of their life
-    /// gone.
-    pub(super) fn step(&mut self, dt: f32, pps: f32) {
+    /// the lane (its mean speed over those seconds, pixels a second:
+    /// [`super::Lane::speed`]); those at the end of their life gone.
+    pub(super) fn step(&mut self, dt: f32, lane_speed: f32) {
         for s in &mut self.list {
             s.age += dt;
-            s.x += (s.vx - pps) * dt;
+            s.x += (s.vx - lane_speed) * dt;
             s.y += s.vy * dt;
             let drag = (-2.4 * dt).exp();
             s.vx *= drag;

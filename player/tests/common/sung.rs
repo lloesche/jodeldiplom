@@ -264,7 +264,7 @@ pub fn with_effects(
     let playhead = At::Playhead {
         tip,
         pill: lane.pill,
-        pps: 0.0,
+        lane_speed: 0.0,
         word: Some(word),
         area,
     };
@@ -294,7 +294,7 @@ pub fn with_effects(
     let after = At::Playhead {
         tip,
         pill: lane.pill,
-        pps: 0.0,
+        lane_speed: 0.0,
         word: None,
         area,
     };

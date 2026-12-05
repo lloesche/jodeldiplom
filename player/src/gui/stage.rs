@@ -1,7 +1,8 @@
 //! Karaoke mode's stage, made frame by frame for the GPU
 //! ([`gpu`]): the song's words as strings of dough through their notes
 //! on a lane that runs by a playhead (by time: [`AHEAD`] seconds of the
-//! song ahead of it, fewer for a song too dense for that: [`words`]), their text riding on them, pushed where the singer
+//! song ahead of it, fewer through a passage too dense for that: the
+//! song's [`LaneMap`]), their text riding on them, pushed where the singer
 //! hit them ([`words`]); the shots rescuing a word missed ([`shots`]); the
 //! singer as an arrow at the playhead, gliding to their pitch, its trail
 //! behind it and sparks flying off it ([`sparks`]); the streak's
@@ -41,6 +42,7 @@ pub mod count;
 pub mod crumbs;
 mod effects;
 pub mod gpu;
+pub mod lane_map;
 pub(crate) mod lines;
 pub mod lyrics;
 mod meter;
@@ -61,6 +63,7 @@ use self::gpu::{Instance, Shape, StageFrame};
 use self::palette::{rgba, Rgb, ACTIVE, CORAL, GOLD, GOLD_TOP, WHITE};
 use self::shade::Shade;
 use self::shapes::made::{self, role};
+pub use lane_map::LaneMap;
 pub use lines::dress_line_sung;
 pub use result::Tint;
 
@@ -388,14 +391,14 @@ fn clip(out: &mut Vec<Instance>, from: usize, [l, t, r, b]: [f32; 4]) {
     }
 }
 
-/// The lane's geometry in a window: the playhead, pixels a second, the
-/// band, a pill's height.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The lane's geometry in a window: the playhead, where each moment of the
+/// song lies on it ([`LaneMap`]), the band, a pill's height.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lane {
     /// The playhead, pixels across.
     pub head: f32,
-    /// Pixels a second.
-    pub pps: f32,
+    /// Where each moment lies on it: its speed through the song.
+    pub map: LaneMap,
     /// The band's top and bottom.
     pub band: (f32, f32),
     /// A pill's height.
@@ -406,12 +409,12 @@ pub struct Lane {
 
 impl Lane {
     /// For a window `(x, y, w, h)` at `now` seconds into the song, at the
-    /// usual speed (a song's own: [`Stage::song_lane`]).
+    /// usual speed all through (a song's own: [`Stage::song_lane`]).
     pub fn new((x, y, w, h): (f32, f32, f32, f32), now: f64) -> Lane {
         let head = x + w * HEAD;
         Lane {
             head,
-            pps: (x + w * 0.975 - head) / AHEAD as f32,
+            map: LaneMap::steady((x + w * 0.975 - head) / AHEAD as f32),
             band: (y + h * BAND.0, y + h * BAND.1),
             pill: (h * PILL).clamp(16.0, 90.0),
             now,
@@ -420,7 +423,33 @@ impl Lane {
 
     /// Where `t` seconds into the song is across.
     pub fn x(&self, t: f64) -> f32 {
-        self.head + ((t - self.now) as f32) * self.pps
+        self.head + self.map.span(self.now, t)
+    }
+
+    /// The pixels the lane went by over the last `secs`.
+    pub fn moved(&self, secs: f64) -> f32 {
+        -self.map.ahead(self.now, -secs)
+    }
+
+    /// How long ago (seconds) the point now `px` behind the playhead was
+    /// at it (less than none: how long until one `px` ahead is).
+    pub fn took(&self, px: f32) -> f64 {
+        self.map.took(self.now, px)
+    }
+
+    /// How fast the lane went by over the last `secs` (pixels a second;
+    /// over none: now), what rides on it going by at that.
+    pub fn speed(&self, secs: f64) -> f32 {
+        self.map.mean(self.now, secs)
+    }
+
+    /// `sprays` (the frame's) riding the lane: each going across (its
+    /// drift not none) at the lane's speed over its age at `clock` (the
+    /// singing's time), so it has moved with the lane since it started.
+    pub fn ride(&self, sprays: &mut [super::particles::Spray], clock: f64) {
+        for s in sprays.iter_mut().filter(|s| s.drift != 0.0) {
+            s.drift = -self.speed(clock - f64::from(s.start));
+        }
     }
 
     /// Where a note `height` high (-1 to 1) is down: its middle.
@@ -432,7 +461,7 @@ impl Lane {
 
     /// The seconds of song behind the playhead that show.
     pub fn behind(&self) -> f64 {
-        f64::from((self.head / self.pps).max(0.0))
+        self.took(self.head).max(0.0)
     }
 
     /// The band over the lane the HUD keeps to in the window's `area` (the
@@ -746,18 +775,20 @@ impl Stage {
         let at = |end: f64| (lane.x(end).max(x), self.run.arrow.y);
         self.run
             .sprays
-            .extend(step.word_spray(at, (p, clock, lane.pps)));
+            .extend(step.word_spray(at, (p, clock, lane.speed(0.0))));
         let playhead = At::Playhead {
             tip,
             pill: p,
-            pps: lane.pps,
+            lane_speed: lane.speed(0.0),
             word: step.word.map(at),
             area,
         };
         let mut bursts = std::mem::take(&mut self.run.sprays);
         self.effects_at(&playhead, &effects, (&mut Vec::new(), &mut bursts));
         self.run.sprays = bursts;
-        self.run.sparks.step(song_dt, lane.pps);
+        self.run
+            .sparks
+            .step(song_dt, lane.speed(f64::from(song_dt)));
         self.run.sparks.draw(&mut out);
         if self.run.arrow.shown > 0.0 {
             let a = self.run.arrow.shown;
@@ -806,7 +837,7 @@ impl Stage {
         };
         let at = meter::Where {
             area,
-            lane,
+            lane: lane.clone(),
             now,
             clock,
             gone: picture.controls.map_or(0.0, |fade| {
@@ -835,6 +866,7 @@ impl Stage {
         self.run.lights.append(&mut frame.light_sprays);
         self.run.sprays.retain(|s| s.alive(clock));
         sprays.extend_from_slice(&self.run.sprays);
+        lane.ride(&mut sprays, clock);
         let (mut under_sprays, mut light_sprays) = (Vec::new(), self.run.lights.clone());
         let laid = (&mut under_sprays, &mut sprays, &mut light_sprays);
         self.run.flights.lay(clock, laid);
@@ -878,7 +910,7 @@ mod tests {
     fn the_lane_puts_a_second_ahead_one_second_s_pixels_right_of_the_playhead() {
         let lane = Lane::new((0.0, 0.0, 1600.0, 900.0), 10.0);
         assert_eq!(lane.head, 1600.0 * HEAD);
-        assert!((lane.x(11.0) - (lane.head + lane.pps)).abs() < 1e-3);
+        assert!((lane.x(11.0) - (lane.head + lane.map.base())).abs() < 1e-3);
         assert!((lane.x(10.0 + AHEAD) - 1600.0 * 0.975).abs() < 0.01);
         // Higher up the higher, the middle in the band's.
         assert!(lane.y(1.0) < lane.y(0.0) && lane.y(0.0) < lane.y(-1.0));

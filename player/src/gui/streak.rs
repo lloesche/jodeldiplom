@@ -49,14 +49,14 @@ pub struct Step {
 impl Step {
     /// The word's sparks, where one was just scored hit, from where it
     /// ended (`at` its end): the pills `px` high at `clock` (the singing's
-    /// time), the lane going across at `pps`.
+    /// time), the lane going across at `speed` now.
     pub fn word_spray(
         &self,
         at: impl Fn(f64) -> (f32, f32),
-        (px, clock, pps): (f32, f64, f32),
+        (px, clock, speed): (f32, f64, f32),
     ) -> Option<Spray> {
         self.word
-            .map(|end| crate::gui::stage::shapes::pop::scored(at(end), px, clock, pps, end))
+            .map(|end| crate::gui::stage::shapes::pop::scored(at(end), px, clock, speed, end))
     }
 }
 

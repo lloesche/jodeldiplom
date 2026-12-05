@@ -488,7 +488,7 @@ impl Comet {
             let bead = [color.r, color.g, color.b][k];
             GLOW_CREAM[k] + (bead - GLOW_CREAM[k]) * GLOW_TINT
         });
-        let length = lane.pps * glow_long as f32;
+        let length = lane.moved(glow_long);
         let numbers = [first as f32, count as f32, p, length];
         // The twist turns with the song's time (paused, it stands).
         let spin = spin(now);
@@ -534,19 +534,19 @@ impl Comet {
         // carried back since, slower than the lane.
         let from = born - BREAK * f64::from(r(3) * r(3));
         let y_from = self.y_at(from)?;
-        let x = lane.x(from) + (age as f32) * lane.pps * (1.0 - CARRY);
+        let x = lane.x(from) + lane.moved(age) * (1.0 - CARRY);
         // Along the path the voice took where it is now; the fan wider the
         // further back, each piece its own way across it.
         let behind = (lane.head - x).max(0.0);
-        let y_path = self.y_at(now - f64::from(behind / lane.pps.max(1.0)));
+        let y_path = self.y_at(now - lane.took(behind));
         // In one of the streaks, straying a little from it.
-        let s = behind / (lane.pps * self.glow_long() as f32);
+        let s = behind / lane.moved(self.glow_long());
         let k = (r(4) * RAYS.len() as f32) as usize % RAYS.len();
         let (ray, _, _) = twist.streak(k, s.clamp(0.0, 1.0), spin(now), self.twist);
         let across = (ray + STRAY * (r(5) - 0.5)) * self.fan(s, p);
         let at = (x, y_path.unwrap_or(y_from) + across);
         // Smaller and fainter the further back, and the older.
-        let far = (behind / (lane.pps * FAN_LONG as f32)).min(1.0);
+        let far = (behind / lane.moved(FAN_LONG)).min(1.0);
         let burn = if r(6) < BURN { 1.0 - f } else { 0.0 };
         let shrink = if burn > 0.0 { BURN_SHRINK } else { 0.9 };
         let big = r(7);
@@ -648,7 +648,7 @@ mod tests {
     fn lane(until: f64) -> Lane {
         Lane {
             head: 300.0,
-            pps: 200.0,
+            map: crate::gui::stage::LaneMap::steady(200.0),
             band: (0.0, 400.0),
             pill: 30.0,
             now: until,
@@ -767,6 +767,39 @@ mod tests {
         assert!(counts.windows(2).all(|w| w[0] == w[1]), "{counts:?}");
     }
 
+    /// On a lane slowing down after a dense stretch, the path keeps to the
+    /// lane's map: each point where the map puts its moment, the head (the
+    /// bead) at the playhead, the fan as long as the lane ran over it.
+    #[test]
+    fn the_path_keeps_to_the_lane_s_map() {
+        let now = 0.95;
+        let lane = Lane {
+            map: crate::gui::stage::LaneMap::new(200.0, &[(0.5, 0.7, 1500.0)]),
+            ..lane(now)
+        };
+        let mut c = Comet::default();
+        for k in 0..=114 {
+            c.step(Some((f64::from(k) / 120.0, 150.0)), None);
+        }
+        let look = Look {
+            color: Color::WHITE,
+            shown: 1.0,
+            pill: 30.0,
+            unit: 1.0,
+            twist: Twist::Helix,
+        };
+        let (mut out, mut paths) = (Vec::new(), Vec::new());
+        c.draw(&mut out, &mut paths, &lane, &look);
+        assert!(paths.len() > 2);
+        assert_eq!(paths[paths.len() - 1][0], lane.head);
+        for q in &paths {
+            let t = now - f64::from(q[2]) * GLOW_LONG;
+            assert!((q[0] - lane.x(t)).abs() < 0.05, "{q:?}");
+        }
+        let fan = out.iter().find(|i| is_glow(i)).expect("its light");
+        assert_eq!(fan.shape[3], lane.moved(GLOW_LONG));
+    }
+
     /// The streaks' strengths are uneven, and the shader's numbers are
     /// this file's.
     #[test]
@@ -793,7 +826,7 @@ mod tests {
         let lane = lane(0.7);
         let (mut near, mut far) = (Vec::new(), Vec::new());
         let mut burning = 0;
-        let middle = lane.head - lane.pps * FAN_LONG as f32 / 2.0;
+        let middle = lane.head - lane.moved(FAN_LONG) / 2.0;
         for k in 0..30 {
             let now = 0.6 + f64::from(k) / 60.0;
             for i in drawn(now, 60.0, |_| 150.0).iter().filter(|i| is_crumb(i)) {

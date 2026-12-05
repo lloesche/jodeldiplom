@@ -1124,11 +1124,13 @@ opaque), stitched round, its pitches' rows pressed in as grooves, the playhead a
 peg of the accent's clay. Each word is a string of dough through its
 notes, as long as it is sung (its text made smaller to fit before the
 next word; a one-note word a straight piece of clay), its label on its
-flattest stretch. Each starts exactly when its word is sung; a song too
-dense for its words to fit so runs its lane faster, just as fast as its
-densest passage needs (chosen once for the song, never changing as it
-plays or seeks), at most twice as fast (2 s ahead), past which its densest
-words overlap a little. Every word of a song is in one pair of doughs from the
+flattest stretch. Each starts exactly when its word is sung; the lane
+runs at its usual speed wherever the words fit so, and through a passage
+too dense for that just as fast as it needs, however fast, so no word
+overlaps the next (but one starting with it), speeding up over 0.3 s before the passage and
+slowing down over 0.3 s after it (worked out once for the song: the words
+never move on the lane, only the lane goes by faster or slower, the same
+after a seek). Every word of a song is in one pair of doughs from the
 theme's list, chosen by its cover's colours (else fixed by the song): the
 unsung background dough (Classic's first pair, yellow, in the default
 look), and the dough your singing pushes in from the word's start, the

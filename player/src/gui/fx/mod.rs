@@ -332,15 +332,16 @@ pub enum At {
         /// The swirl's radius.
         radius: f32,
     },
-    /// The arrow's tip, a pill's height, the lane's pixels a second, where
-    /// the word just scored hit ended (if one was), the stage's area.
+    /// The arrow's tip, a pill's height, how fast the lane goes by now,
+    /// where the word just scored hit ended (if one was), the stage's area.
     Playhead {
         /// The arrow's tip.
         tip: (f32, f32),
         /// A pill's height.
         pill: f32,
-        /// The lane's pixels a second.
-        pps: f32,
+        /// The lane's speed now (pixels a second: its map's, which keeps
+        /// what rides it on it after: [`crate::gui::stage::Lane::ride`]).
+        lane_speed: f32,
         /// Where the word just scored hit ended.
         word: Option<(f32, f32)>,
         /// The stage's area: left, top, width, height.

@@ -112,14 +112,14 @@ impl<'a> Bubbles<'a> {
 }
 
 /// A word ending at `end` scored at (`x`, `y`) at `clock`, the stage's
-/// words `px` high, the lane going across at `pps`: its sparks (scattered
-/// by its end).
-pub fn scored((x, y): (f32, f32), px: f32, clock: f64, pps: f32, end: f64) -> Spray {
+/// words `px` high, the lane going across at `speed` now (pixels a
+/// second): its sparks (scattered by its end).
+pub fn scored((x, y): (f32, f32), px: f32, clock: f64, speed: f32, end: f64) -> Spray {
     Spray {
         at: (x, y),
         half: (0.0, 0.0),
         start: clock as f32,
-        drift: -pps,
+        drift: -speed,
         size: px * 0.65,
         seed: (end * 1000.0) as u32,
         rgb: GOLD,
