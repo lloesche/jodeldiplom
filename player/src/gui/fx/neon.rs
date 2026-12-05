@@ -14,6 +14,9 @@ use super::marquee::{bulb_at, Row};
 use crate::gui::stage::shapes::bits::Outline;
 use crate::theme::Palette;
 
+/// What fixes the tubes' hands: this, salted by each tube's number.
+const SEEDS: u32 = 4700;
+
 /// How lit a tube is at least.
 const ROW_LIT: f32 = 0.25;
 
@@ -31,7 +34,7 @@ fn colours(k: i32, pal: &Palette) -> ([f32; 3], [f32; 3]) {
 /// `pal`'s colours.
 pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
     let (on, glow) = colours(b.k, pal);
-    kit.figure(b.at, b.r, 0.0, false);
+    kit.figure(b.at, b.r, 0.0);
     let board = kit
         .felt((0.0, 0.0), (0.95, 0.95), color(pal.socket))
         .height(0.5);
@@ -48,28 +51,23 @@ pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
 /// The tube along the row: from each LED to the next a thin pill of clay
 /// in the first one's colour, as lit as the brighter of the two, giving off
 /// its light.
-pub fn tubes(row: &Row, lits: &[f32], pal: &Palette, kit: &mut Kit) {
-    let n = lits.len() as i32;
+pub fn tubes(row: &Row, lit_at: &dyn Fn(i32) -> f32, pal: &Palette, kit: &mut Kit) {
+    let n = 2 * (row.gaps.0 + row.gaps.1);
     for k in 0..n {
         let next = (k + 1) % n;
         let (a, b) = (
             bulb_at(k, row.gaps, row.ring),
             bulb_at(next, row.gaps, row.ring),
         );
-        let lit = ROW_LIT + (1.0 - ROW_LIT) * lits[k as usize].max(lits[next as usize]).min(1.0);
+        let lit = ROW_LIT + (1.0 - ROW_LIT) * lit_at(k).max(lit_at(next)).min(1.0);
         let (on, glow) = colours(k, pal);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let len = dx.hypot(dy);
         if len < row.r * 2.2 {
             continue;
         }
-        kit.seed(4700 + k as u32);
-        kit.figure(
-            ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
-            1.0,
-            dx.atan2(-dy),
-            false,
-        );
+        kit.seed(SEEDS + k as u32);
+        kit.figure(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), 1.0, dx.atan2(-dy));
         let tube = kit
             .clay(
                 (0.0, 0.0),
@@ -108,12 +106,17 @@ mod tests {
             r: 20.0,
             gaps: (4, 2),
         };
-        let tubes = |lits: &[f32]| {
+        let tubes = |lits: [f32; 12]| {
             let mut out = Vec::new();
-            tubes(&row, lits, pal, &mut Kit::new(1.0, &mut out));
+            tubes(
+                &row,
+                &|k| lits[k as usize],
+                pal,
+                &mut Kit::new(1.0, &mut out),
+            );
             out
         };
-        let (lit, dim) = (tubes(&[1.0; 12]), tubes(&[0.0; 12]));
+        let (lit, dim) = (tubes([1.0; 12]), tubes([0.0; 12]));
         assert_eq!(lit.len(), 12);
         assert!(lit.iter().all(|t| t.is(Shape::ClayBit) && t.shape[2] < 5.0));
         assert!(lit[0].strain[1] > 2.0 * dim[0].strain[1], "{lit:?} {dim:?}");

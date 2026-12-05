@@ -2,9 +2,10 @@
 //! trim (Winter's [`holly`], Spring's [`flowers`], Summer's [`sun`], Fall's
 //! [`leaves`]), each with two hooks: [`sheet`], over the sheet and
 //! everything written and stuck on it (drawn after them all), and
-//! [`on_seal`], over the seal's wax as it comes down. A trim only draws over what it trims: there is no
-//! hook under the sheet, none being needed yet. A new trim is a variant of
-//! `Trim`, a module here and its arms in the two hooks; what trims share
+//! [`on_seal`], over the seal's wax as it comes down. A trim only draws
+//! over what it trims: there is no hook under the sheet, none being needed
+//! yet. A new trim is a variant of `Trim`, a module here and its arms in
+//! the two hooks; what trims share
 //! is here ([`leaf`], [`kit`]). Trims are made in felt and clay as the
 //! sheet is (`docs/felt-plan.md`, stage 4: [`crate::gui::fx::crafts`]).
 
@@ -15,7 +16,7 @@ mod sun;
 
 use super::super::Rgb;
 use super::{ResultShown, Room};
-use crate::gui::fx::crafts::{color, leaf_along, Kit};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::stage::gpu::StageFrame;
 use crate::theme::Trim;
 
@@ -45,14 +46,14 @@ pub(super) fn on_seal(d: &mut StageFrame, room: &Room, seal: ((f32, f32), f32), 
 /// `shows` of it, its hands fixed by `seed`.
 fn kit(d: &mut StageFrame, unit: f32, shows: f32, seed: u32) -> Kit<'_> {
     let mut kit = Kit::new(unit, &mut d.instances);
-    kit.alpha(shows).seed(seed);
+    kit.showing(shows).seed(seed);
     kit
 }
 
 /// A felt leaf from `from` to `to`, `wide` each way, in `color` with its
 /// `vein` stitched down it, into `kit`.
 fn leaf(kit: &mut Kit, (from, to): ((f32, f32), (f32, f32)), wide: f32, (fill, vein): (Rgb, Rgb)) {
-    leaf_along(kit, (from, to), wide, (color(fill), color(vein)));
+    kit.leaf_along((from, to), wide, (color(fill), color(vein)));
 }
 #[cfg(test)]
 mod tests {

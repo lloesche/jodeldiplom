@@ -14,8 +14,8 @@
 //! [`bodies`], the flight's body: [`super::flight::Row::body`]): each ball
 //! made in felt and clay, a ball of silver clay ([`made_ball`]) hung on a
 //! felt thread up past the screen's top ([`made_wire`]), over any picture,
-//! a bright one too; and the spots of light
-//! its mirrors cast across the screen, wandering as it turns. Its light
+//! a bright one too; and the spots of light its glints cast across the
+//! screen, wandering as it turns. Its light
 //! ([`crate::gui::particles::Kind::DiscoBalls`], [`disco`]): the facets catching the light as each
 //! ball turns, twinkling ([`DRAW_GLINT`]), and the [`RAYS`] thin rays each
 //! ball throws, each from a facet on its surface out the way that facet
@@ -24,7 +24,7 @@
 //! [`disco`] and [`bodies`] are the shader's maths on the processor
 //! ([`wgsl`]), held to it on the GPU (`crate::gui::shader_check`).
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite, QUADS};
 use crate::gui::shine::hue;
@@ -402,10 +402,9 @@ fn disco_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age
 /// ([`super::crafts`]): a ball of silver clay in its colour, its felt
 /// mount at its top where its thread is tied.
 pub fn made_ball(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, 0.0);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, 0.0) else {
         return;
-    }
+    };
     let ball = kit.clay(
         (0.0, 0.0),
         (1.0, 1.0),
@@ -420,10 +419,9 @@ pub fn made_ball(p: &Sprite, kit: &mut Kit) {
 /// `turn`), made of felt ([`super::crafts`]): a thin strip in its colour.
 pub fn made_wire(p: &Sprite, kit: &mut Kit) {
     let thick = 0.75 * kit.unit();
-    let kit = begin(kit, p, 1.0, p.turn);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, 1.0, p.turn) else {
         return;
-    }
+    };
     let thread = kit
         .felt((0.0, 0.0), (p.half.0, thick), color(p.rgb))
         .height(0.4);

@@ -463,22 +463,29 @@ bursts, spotlights) stays soft light following the music.
   `FeltBit` and `ClayBit`, a pipeline of their own (`Group::Bits`, so the
   lane's felt keeps its own cheap pipeline); the turn sits where clay's
   thumb's dent was (a bit has none), the outline's code over the seed. A
-  bit's pixel past its shade's and glow's reach returns at once, and one
-  outside its face is shaded without the normal's two extra reads. The
-  outlines' CPU twin (`bits::distance`) is held to the shader on the GPU.
-- **The kit** (`crafts::Kit`): a figure's frame (middle, size, turn,
-  mirrored), its bits laid in their own numbers, each salted by its place,
-  faded as the figure fades. Seeds: bulbs 4000+ (wire 4500+, tubes 4700+),
-  fog 5100+ (eyes 5400+), backdrop felt 6000+ (snow), 6500+ (petals),
-  7000+ (leaves), the sun 8100, trims 2300 to 2700; bursts' figures by
-  their spray's seed and quad.
+  pixel is turned into the bit's frame once; past its shade's and glow's
+  reach it returns at once, outside its face it is shaded without the
+  normal, and the normal's two neighbours take only the height
+  (`bit_height`: no colour, shade nor glow). The outlines' CPU twin
+  (`bits::distance`) is held to the shader on the GPU.
+- **The kit** (`crafts::Kit`): each figure in a frame of its own
+  (`figure`, `faded_figure`, `sprite`: middle, size, turn, mirrored,
+  faded as it fades, a whole layer by `showing`), its bits laid in their
+  own numbers. Every bit's hand is the kit's seed salted by the bits put
+  since it was seeded, figure after figure, so no two bits of one seed
+  share a hand. `strip` and `leaf_along` lay felt between two points
+  and keep the figure's frame. Each module names its seeds (a constant,
+  salted by place); a seed is only a hand, so they need no ranges.
 - **Bursts' figures** (coins, the flights' figures): their motions stay
   as they were, on the GPU and on the processor; a look made in felt and
   clay (`particles::How::Made`, every dress's look) is skipped by the
   particles' pass (`made_look`, its quad empty) and made from where its
   motion has it each frame (`crafts::sprays`, `StageFrame::craft`, from
-  `Stage::scene`): the bursts under the stage first of all its shapes,
-  the others after them. The pass never dresses a quad any more (the
+  `Stage::scene`): the bursts under the stage into the frame's `behind`
+  layer (drawn first of all in the stage's step), the others after its
+  shapes. A burst of a kind that never makes a look (`Motion::makes`) is
+  passed over whole, and a look's line is found by a `match`
+  (`Look::line`), not a search. The pass never dresses a quad any more (the
   dress stays on the processor; the packed spray carries what shows only),
   and the particles' shader check holds the motions undressed
   (`particles::moved`). The dresses' and the figures' WGSL drawings are
@@ -496,8 +503,9 @@ bursts, spotlights) stays soft light following the music.
   bobbles, eyes and mouth sunk; felt fog along the bottom (two rows of
   felt clouds from the theme's raised felt, drifting and bobbing, sizes
   and places jittered) with glowing clay eyes (their timing the fog's as
-  before) under a clay moon (`fog::puffs`, the fog's `Under` slot, so the
-  HUD and the lyrics lie over it); the fire green light.
+  before; `fog::puffs`, the fog's `Under` slot, so the HUD and the lyrics
+  lie over it); a clay moon high to the right (`backdrop::moon`, the
+  theme's own felt); the fire green light.
 - **Winter:** clay drops on felt caps for lights, on a felt wire laid
   from light to light; the near two layers of snow felt pom-poms (the far
   layer stays light in the backdrop's shader); clay ornaments under felt
@@ -509,6 +517,13 @@ bursts, spotlights) stays soft light following the music.
   each; pastel clay eggs; felt blossoms; felt butterflies (stitched wings
   as wide as they are open, a clay body, felt antennae with clay clubs);
   the near two layers of petals felt (teardrops, tumbling).
+- **The theme's things over the backdrop** (`Theme::felt`): Winter's near
+  snow, Spring's near petals, Fall's near leaves, Summer's sun disc and
+  Halloween's moon, made by the stage behind everything (`Stage::scene`,
+  into `StageFrame::behind`) before it decides whether the frame shows
+  anything, so they never vanish with the lane off; shown where the
+  backdrop's shader is drawn (`backdrop::theme_shown`, one decision for
+  both: `Song::backdrop`).
 - **Summer:** a neon line: clay LEDs on felt boards, thin clay tubes
   between them lit as the chase runs; clay scallops with paler ribs, clay
   starfish with paler beads; white clay beach balls with three felt
@@ -551,20 +566,20 @@ bulbs):
 
 | theme | scene | stage before | stage felt and clay | fx before | fx felt and clay |
 |---|---|---|---|---|---|
-| classic | normal | 0.335 / 0.567 | 0.334 / 0.485 | 0.091 / 0.146 | 0.092 / 0.474 |
-| classic | diva | 0.393 / 0.446 | 0.478 / 0.596 | 0.179 / 1.016 | 0.195 / 1.016 |
-| halloween | normal | 0.334 / 0.358 | 0.462 / 0.623 | 0.137 / 0.241 | 0.135 / 0.273 |
-| halloween | diva | 0.388 / 0.435 | 0.548 / 0.762 | 0.219 / 0.316 | 0.274 / 0.372 |
-| winter | normal | 0.334 / 0.402 | 0.383 / 0.549 | 0.091 / 0.267 | 0.093 / 0.157 |
-| winter | diva | 0.394 / 0.515 | 0.513 / 0.870 | 0.181 / 0.373 | 0.189 / 0.370 |
-| spring | normal | 0.337 / 0.467 | 0.332 / 0.434 | 0.092 / 0.175 | 0.078 / 0.131 |
-| spring | diva | 0.412 / 0.481 | 0.524 / 0.764 | 0.190 / 1.038 | 0.252 / 0.295 |
-| summer | normal | 0.312 / 0.418 | 0.336 / 0.431 | 0.071 / 0.148 | 0.091 / 0.335 |
-| summer | diva | 0.417 / 0.470 | 0.481 / 0.550 | 0.175 / 1.016 | 0.171 / 0.228 |
-| fall | normal | 0.312 / 0.394 | 0.363 / 0.406 | 0.072 / 0.142 | 0.091 / 0.148 |
-| fall | diva | 0.390 / 0.511 | 0.501 / 0.579 | 0.192 / 0.293 | 0.184 / 0.304 |
+| classic | normal | 0.335 / 0.567 | 0.332 / 0.396 | 0.091 / 0.146 | 0.091 / 0.215 |
+| classic | diva | 0.393 / 0.446 | 0.464 / 0.521 | 0.179 / 1.016 | 0.176 / 1.145 |
+| halloween | normal | 0.334 / 0.358 | 0.450 / 0.483 | 0.137 / 0.241 | 0.133 / 0.205 |
+| halloween | diva | 0.388 / 0.435 | 0.523 / 0.623 | 0.219 / 0.316 | 0.251 / 0.317 |
+| winter | normal | 0.334 / 0.402 | 0.366 / 0.414 | 0.091 / 0.267 | 0.076 / 0.191 |
+| winter | diva | 0.394 / 0.515 | 0.492 / 0.575 | 0.181 / 0.373 | 0.180 / 1.281 |
+| spring | normal | 0.337 / 0.467 | 0.332 / 0.560 | 0.092 / 0.175 | 0.071 / 0.135 |
+| spring | diva | 0.412 / 0.481 | 0.495 / 0.597 | 0.190 / 1.038 | 0.244 / 1.597 |
+| summer | normal | 0.312 / 0.418 | 0.337 / 0.607 | 0.071 / 0.148 | 0.092 / 0.174 |
+| summer | diva | 0.417 / 0.470 | 0.465 / 0.536 | 0.175 / 1.016 | 0.188 / 0.275 |
+| fall | normal | 0.312 / 0.394 | 0.361 / 0.495 | 0.072 / 0.142 | 0.091 / 0.163 |
+| fall | diva | 0.390 / 0.511 | 0.481 / 0.578 | 0.192 / 0.293 | 0.174 / 1.014 |
 
-About 0.1 ms more at the stage step a frame at the Diva peak (the coins', the flights' and the falling felt's bits; the felt fog in Halloween's normal scene too), the screen passes' step as it was (the bulbs' bits stop at once outside their reach and shade only their face in full). The Mac's to be measured.
+About 0.1 ms more at the stage step a frame at the Diva peak (the coins', the flights' and the falling felt's bits; the felt fog in Halloween's normal scene too), the screen passes' step about as it was (the bulbs' bits stop at once outside their reach, shade only their face in full and take only the height a pixel across and down). The screen passes' p99 spikes over 1 ms at the peak are in the before column too. The Mac's to be measured.
 
 **To see it**: `cargo run -p jodeldiplom --example theme_sprites -- OUT
 --scale 2` (every theme's coins, flight, bulbs and falling felt on its

@@ -114,11 +114,7 @@ pub fn distance(p: (f32, f32), half: (f32, f32), outline: Outline, radius: f32) 
             let round = r0 * 0.1;
             let r = r0 - round;
             let an = std::f32::consts::PI / n;
-            let th = if p.0.abs() + p.1.abs() < 1e-12 {
-                0.0
-            } else {
-                p.0.atan2(-p.1)
-            };
+            let th = crate::gui::widgets::plate::shape::angle(p.0, -p.1);
             let bn = th - 2.0 * an * ((th + an) / (2.0 * an)).floor();
             let l = len(p.0, p.1);
             let q = (l * bn.cos(), l * bn.sin().abs());

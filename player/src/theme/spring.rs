@@ -51,6 +51,7 @@ pub static SPRING: Theme = Theme {
     },
     flight: Flight::Butterflies,
     shader: Some(&crate::gui::backdrop::petals::SHADER),
+    felt: Some(crate::gui::backdrop::petals::felt),
     grade: Grade {
         tint: [1.0, 0.93, 0.97],
         amount: 0.25,

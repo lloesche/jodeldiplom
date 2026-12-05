@@ -16,10 +16,14 @@ use super::super::super::Rgb;
 use super::super::{ResultShown, Room};
 use super::kit;
 use crate::core::karaoke::result::{unrolled, Beat, Medal};
-use crate::gui::fx::crafts::{color, strip, Kit};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::stage::gpu::StageFrame;
 use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::{mix3, sat};
+
+/// What fixes the hands of its felt and clay: this, salted by each piece.
+const SHEET_SEED: u32 = 2500;
+const SEAL_SEED: u32 = 2600;
 
 /// The palm leaves' green, light and deep (sRGB).
 const LEAF: Rgb = [0.36, 0.76, 0.3];
@@ -63,7 +67,7 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
         );
         let sway = 0.05 * (t as f32 * 1.3 + k as f32 * 1.7).sin() * room.calm;
         let turn = k as f32 * FRAC_PI_2;
-        let mut kit = kit(d, room.unit, shows, 2500 + 40 * k as u32);
+        let mut kit = kit(d, room.unit, shows, SHEET_SEED + 40 * k as u32);
         for (j, &(angle, bend)) in FRONDS.iter().enumerate() {
             let angle = turn + angle + sway * (1.0 + 0.3 * j as f32);
             frond(&mut kit, (c, angle, bend), size);
@@ -87,12 +91,7 @@ fn frond(kit: &mut Kit, (c, angle, bend): ((f32, f32), f32, f32), size: f32) {
     let thick = size * 0.022;
     for k in 0..3 {
         let (a, b) = (at(k as f32 / 3.0), at((k + 1) as f32 / 3.0));
-        strip(
-            kit,
-            (a, b),
-            thick * (1.2 - 0.3 * k as f32),
-            color(LEAF_DEEP),
-        );
+        kit.strip((a, b), thick * (1.2 - 0.3 * k as f32), color(LEAF_DEEP));
     }
     for i in 0..LEAFLETS {
         let u = 0.18 + 0.78 * (i as f32 + 0.5) / LEAFLETS as f32;
@@ -128,12 +127,12 @@ pub(super) fn seal(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), s
     let (light, deep) = colours(room.look.medal());
     let at = (c.0, c.1 - UP * r);
     let size = SUN * r;
-    let mut kit = kit(d, room.unit, shows, 2600);
+    let mut kit = kit(d, room.unit, shows, SEAL_SEED);
     for k in 0..RAYS {
         let a = k as f32 * TAU / RAYS as f32;
         let long = if k % 2 == 0 { 1.0 } else { 0.84 };
         let mid = 0.5 * (0.55 + long);
-        kit.figure(at, size, 0.0, false);
+        kit.figure(at, size, 0.0);
         let ray = kit.clay(
             (mid * a.cos(), mid * a.sin()),
             (0.08, 0.5 * (long - 0.5)),
@@ -141,7 +140,7 @@ pub(super) fn seal(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), s
         );
         kit.put_clay(ray, Outline::Drop, a + FRAC_PI_2);
     }
-    kit.figure(at, size, 0.0, false);
+    kit.figure(at, size, 0.0);
     let ring = kit.clay((0.0, 0.0), (0.64, 0.64), color(deep));
     kit.put_clay(ring, Outline::Box, 0.0);
     let disc = kit.clay((0.0, 0.0), (0.57, 0.57), color(light));
@@ -152,19 +151,14 @@ pub(super) fn seal(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), s
         kit.put_felt(lens, Outline::Box, 0.0);
     }
     let p = |x: f32, y: f32| (at.0 + x * size, at.1 + y * size);
-    strip(&mut kit, (p(-0.06, -0.1), p(0.06, -0.1)), 0.025 * size, ink);
+    kit.strip((p(-0.06, -0.1), p(0.06, -0.1)), 0.025 * size, ink);
     // The smile: an arc below the middle, in four strokes.
     let arc = |k: f32| {
         let a = PI * (0.22 + 0.14 * k);
         p(0.3 * a.cos(), 0.3 * a.sin() - 0.02)
     };
     for k in 0..4 {
-        strip(
-            &mut kit,
-            (arc(k as f32), arc(k as f32 + 1.0)),
-            0.035 * size,
-            ink,
-        );
+        kit.strip((arc(k as f32), arc(k as f32 + 1.0)), 0.035 * size, ink);
     }
 }
 #[cfg(test)]

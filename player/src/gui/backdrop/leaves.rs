@@ -238,13 +238,17 @@ pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
                     l.hazed * 0.5,
                 );
                 let vein = mix3(face, [0.2, 0.08, 0.03], 0.55);
-                kit.figure(p, len, angle + TAU / 4.0, false)
-                    .seed(7000 + (c as u32 & 0xff) * 256 + (row as u32 & 0xff));
+                kit.figure(p, len, angle + TAU / 4.0)
+                    .seed(SEEDS + (c as u32 & 0xff) * 256 + (row as u32 & 0xff));
                 crate::gui::fx::harvest::leaf(kit, color(face), color(vein), flip.abs().max(0.3));
             }
         }
     }
 }
+
+/// What fixes the hands of its felt: this, salted by each piece's cell (the
+/// hand only: any number is a hand).
+const SEEDS: u32 = 7000;
 
 /// How large a felt leaf is, a share of the leaf the shader would draw in
 /// its cell.
@@ -458,7 +462,6 @@ fn samples() -> Vec<Sample> {
 
 /// Fall's leaves and haze.
 pub static SHADER: Shader = Shader {
-    felt: Some(felt),
     name: "leaves",
     wgsl,
     shade,

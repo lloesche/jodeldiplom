@@ -16,8 +16,9 @@
 //! effects have it), and gives premultiplied colour and cover in the
 //! stage's colours (an sRGB target takes them through `out_rgb`, as the
 //! stage's shapes do): light alone is cover 0, added to what is there.
-//! What of it is a thing, not light (snow, petals, leaves, the sun's disc),
-//! it leaves to felt and clay on the stage ([`Shader::felt`]).
+//! What over the backdrop is a thing, not light (the near snow, petals and
+//! leaves, the sun's disc), its theme makes in felt and clay on the stage
+//! ([`crate::theme::Theme::felt`]).
 
 use crate::gui::fx::music::{self, Music};
 
@@ -38,16 +39,7 @@ pub struct Shader {
     pub samples: fn() -> Vec<Sample>,
     /// How near the GPU's must be (absolute, relative).
     pub near: (f32, f32),
-    /// What of it is a thing rather than light, made in felt and clay on
-    /// the stage, behind everything of it but over the backdrop (snow,
-    /// petals, leaves, the sun's disc): into a kit, over a frame `size`
-    /// pixels at `time` seconds (the song's); none where it is all light.
-    pub felt: Option<Felt>,
 }
-
-/// What a shader leaves to felt and clay ([`Shader::felt`]): its things
-/// made into a kit, over a frame of a size (pixels) at a time (seconds).
-pub type Felt = fn(&mut crate::gui::fx::crafts::Kit<'_>, (f32, f32), f32);
 
 /// A shader's maths on the processor ([`Shader::shade`]): pixel `px` of a
 /// target `size`, at `time` seconds, with the music, to premultiplied

@@ -6,11 +6,11 @@
 //! the theme's fire's colours ([`crate::theme::Theme::fire`]), warmest at
 //! the edge and fading in, swelling and ebbing slowly, the frame showing
 //! through, with a warm light behind it. The lyric band is kept clear: the
-//! glow shrinks back as it comes to it, and anything of the fire inside it shows at
-//! [`KEEP`]'s `in_band` at most. What the singer reads ([`Clear`]: the
-//! score's corner, the multiplier's badge, the meter and its verdict) is
-//! kept wholly clear: the glow shrinks back and fades out round each, and
-//! nothing of the fire is inside one.
+//! glow shrinks back as it comes to it, and anything of the fire inside it
+//! shows at [`KEEP`]'s `in_band` at most. What the singer reads
+//! ([`Clear`]: the score's corner, the multiplier's badge, the meter and its
+//! verdict, the lane's felt) is kept wholly clear: the glow shrinks back
+//! and fades out round each, and nothing of the fire is inside one.
 //!
 //! [`edge_fire`] is the shader's reference ([`wgsl`]: `fx_edge_fire`),
 //! held to it on the GPU ([`REFERENCE`]). It is drawn only in strips along
@@ -24,7 +24,7 @@
 //! where it is really unsure, not at all), and breathes with the bass,
 //! reaching further as it is louder.
 //!
-//! Its look ([`Spec::params`], `p`): `y` how fast it flickers (1
+//! Its look ([`Spec::params`], `p`): `y` how fast its swells drift (1
 //! as made), `z` how much it surges and pulses with the beat and `w` how
 //! much it breathes with the bass (1 as made, 0 not at all).
 

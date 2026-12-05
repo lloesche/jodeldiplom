@@ -403,6 +403,11 @@ pub struct AtlasUpload {
 /// A frame of the stage.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StageFrame {
+    /// The shapes behind everything of the stage, over the backdrop, back
+    /// to front: what the theme leaves to felt and clay over its backdrop
+    /// ([`crate::theme::Theme::felt`]), then the bits of the bursts drawn
+    /// under the stage ([`StageFrame::craft`]).
+    pub behind: Vec<Instance>,
     /// The shapes, back to front.
     pub instances: Vec<Instance>,
     /// The shapes over everything, the light's bloom too (a tier's name
@@ -462,6 +467,8 @@ impl StageFrame {
 /// dressed in, the screen's shake and the singing's time.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Feed<'a> {
+    /// The shapes behind everything of the stage.
+    pub behind: &'a [Instance],
     /// The shapes.
     pub instances: &'a [Instance],
     /// The screen passes.
@@ -490,6 +497,7 @@ impl StageFrame {
     /// Its stage, as the stage pass draws it.
     pub fn feed(&self) -> Feed<'_> {
         Feed {
+            behind: &self.behind,
             instances: &self.instances,
             screen: &self.screen,
             top: &self.top,
@@ -506,17 +514,15 @@ impl StageFrame {
 
     /// Its bursts' quads made in felt and clay
     /// ([`crate::gui::particles::made`]: their figures, the coins), as bits
-    /// among its shapes where their motions have them at its clock, at
-    /// `unit` pixels a point ([`crate::gui::fx::crafts::sprays`]): those of
-    /// the bursts under the stage first of all (under the lane, over the
+    /// where their motions have them at its clock, at `unit` pixels a point
+    /// ([`crate::gui::fx::crafts::sprays`]): those of the bursts under the
+    /// stage behind it ([`StageFrame::behind`], under the lane, over the
     /// backdrop, as the pass draws those bursts), the others after its
     /// shapes (over the stage, as the bursts over it are drawn). Each frame
     /// once, as it is finished.
     pub fn craft(&mut self, unit: f32) {
         use crate::gui::fx::crafts;
-        let mut under = Vec::new();
-        crafts::sprays(&self.under_sprays, self.clock, unit, &mut under);
-        self.instances.splice(0..0, under);
+        crafts::sprays(&self.under_sprays, self.clock, unit, &mut self.behind);
         crafts::sprays(&self.sprays, self.clock, unit, &mut self.instances);
         crafts::sprays(&self.light_sprays, self.clock, unit, &mut self.instances);
     }

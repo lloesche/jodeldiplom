@@ -81,6 +81,10 @@ const FELT: [Layer; 2] = [
     },
 ];
 
+/// What fixes the hands of its felt: this, salted by each piece's cell (the
+/// hand only: any number is a hand).
+const SEEDS: u32 = 6000;
+
 /// How far a flake sits from its cell's middle at most (either way, a
 /// share of the cell), and how far it sways: together with its radius
 /// under half a cell, so it never reaches the cell's edge.
@@ -338,7 +342,6 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (1e-3, 1e-3),
-    felt: Some(felt),
 };
 
 /// The near layers' flakes over a frame `size` (pixels) at `time`
@@ -377,8 +380,8 @@ pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
                     continue;
                 }
                 let tone = 0.85 + 0.15 * hz(6);
-                kit.figure(at, r, 0.0, false)
-                    .seed(6000 + (ci as u32 & 0xff) * 256 + (cj as u32 & 0xff));
+                kit.figure(at, r, 0.0)
+                    .seed(SEEDS + (ci as u32 & 0xff) * 256 + (cj as u32 & 0xff));
                 let pom = kit.felt((0.0, 0.0), (1.0, 1.0), color(SNOW.map(|c| c * tone)));
                 kit.put_felt(pom, Outline::Box, 0.0);
             }

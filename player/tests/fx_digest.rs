@@ -106,6 +106,14 @@ impl Digest {
 
     fn frame(&mut self, f: &StageFrame) {
         self.floats(&[f.clock]);
+        // What is behind the stage, where there is any (none before it was
+        // a layer of its own).
+        if !f.behind.is_empty() {
+            self.word(9);
+            for i in &f.behind {
+                self.instance(i, f.clock);
+            }
+        }
         let lists = [
             (&f.instances, 1),
             (&f.top, 2),
@@ -186,8 +194,9 @@ fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
         let frame = frame.expect("a stage");
         d.frame(&frame);
         for i in frame
-            .instances
+            .behind
             .iter()
+            .chain(&frame.instances)
             .chain(&frame.top)
             .chain(&frame.lights)
             .chain(&frame.screen)
@@ -239,7 +248,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 13_048_057_677_654_120_509, "{counts:?}");
+    assert_eq!(digest, 14_740_256_371_495_998_517, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in

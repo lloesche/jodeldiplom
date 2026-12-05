@@ -19,7 +19,7 @@ const HEART: [f32; 3] = [1.0, 0.84, 0.3];
 /// A bud made at `b`, opening as it is lit, in `pal`'s colours.
 pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
     let open = smoothstep(0.15, 0.9, b.lit());
-    kit.figure(b.at, b.r, 0.0, false);
+    kit.figure(b.at, b.r, 0.0);
     for side in [-1.0f32, 1.0] {
         let leaf = kit.felt((side * 0.55, 0.62), (0.18, 0.42), color(pal.socket));
         kit.put_felt(leaf, Outline::Leaf, side * 1.0);
@@ -31,7 +31,7 @@ pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
         kit.put_felt(sepals, Outline::Box, 0.0);
         return;
     }
-    kit.figure(b.at, b.r * (0.75 + 0.35 * open), 0.0, false);
+    kit.figure(b.at, b.r * (0.75 + 0.35 * open), 0.0);
     petals(kit, toward(pal.off, pal.on, b.lit()), open);
     let heart = b.lamp(kit, ((0.0, 0.0), (0.26, 0.26)), color(HEART), pal.glow);
     kit.put_clay(heart, Outline::Box, 0.0);

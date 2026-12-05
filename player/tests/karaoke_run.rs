@@ -150,9 +150,13 @@ const RUN_LOOKS: [&str; 12] = [
 /// Each kind of shape and burst in `frame`, counted.
 fn kinds(frame: &StageFrame) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
-    let shapes = (frame.instances.iter().chain(&frame.top))
-        .chain(&frame.lights)
-        .chain(&frame.screen);
+    let shapes = (frame
+        .behind
+        .iter()
+        .chain(&frame.instances)
+        .chain(&frame.top))
+    .chain(&frame.lights)
+    .chain(&frame.screen);
     for i in shapes {
         *counts
             .entry(Shape::name_of(i.params[0]).to_owned())

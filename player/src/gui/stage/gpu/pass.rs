@@ -398,7 +398,11 @@ impl StagePass {
                 },
             );
         }
-        if feed.instances.is_empty() && feed.top.is_empty() && feed.screen.is_empty() {
+        if feed.behind.is_empty()
+            && feed.instances.is_empty()
+            && feed.top.is_empty()
+            && feed.screen.is_empty()
+        {
             return;
         }
         // The sheet read from its bake in its place, what is not baked yet
@@ -411,7 +415,8 @@ impl StagePass {
                 shapes.insert(baked.at + 1, rest);
             }
         }
-        let parts = [&shapes[..], feed.top, feed.screen];
+        // What is behind the stage first, drawn in the stage's own step.
+        let parts = [feed.behind, &shapes[..], feed.top, feed.screen];
         let bytes: Vec<u8> = (parts.iter())
             .flat_map(|p| bytemuck::cast_slice::<Instance, u8>(p))
             .copied()
@@ -433,8 +438,13 @@ impl StagePass {
         }
         let mut from = 0;
         for (k, part) in parts.iter().enumerate() {
-            self.runs[k] = runs(part, from);
+            let at = runs(part, from);
             from += part.len() as u32;
+            match k {
+                0 => self.runs[0] = at,
+                1 => self.runs[0].extend(at),
+                _ => self.runs[k - 1] = at,
+            }
         }
         let groups = self.runs.iter().flatten().map(|(g, _)| *g);
         for group in groups.collect::<Vec<_>>() {

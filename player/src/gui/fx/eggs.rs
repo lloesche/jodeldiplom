@@ -7,7 +7,7 @@
 //! petals of felt round a heart of yellow clay. Their stars and sparkles
 //! stay as they are.
 
-use super::crafts::{begin, color, Kit};
+use super::crafts::{color, Kit};
 use crate::gui::particles::{Dress, Sprite, Worn};
 use crate::gui::stage::palette::Rgb;
 use crate::gui::stage::shapes::bits::Outline;
@@ -50,10 +50,9 @@ pub static DRESS: Dress = Dress {
 /// An egg at coin `p` (`half.x` its size), tumbling over (a third of its
 /// spin), its width breathing as it rolls: pastel clay.
 fn egg(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, p.turn * 0.35);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, p.turn * 0.35) else {
         return;
-    }
+    };
     let roll = 0.8 + 0.2 * p.turn.cos().abs();
     let shell = kit.clay((0.0, 0.0), (0.72 * roll, 0.95), color(p.rgb));
     kit.put_clay(shell, Outline::Box, 0.0);
@@ -62,10 +61,9 @@ fn egg(p: &Sprite, kit: &mut Kit) {
 /// A blossom at coin `p`, turning (half its spin): five felt petals in its
 /// colour round a heart of clay.
 pub fn blossom(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, p.turn * 0.5);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, p.turn * 0.5) else {
         return;
-    }
+    };
     petals(kit, color(p.rgb), 1.0);
     let heart = kit.clay((0.0, 0.0), (0.3, 0.3), color(HEART));
     kit.put_clay(heart, Outline::Box, 0.0);

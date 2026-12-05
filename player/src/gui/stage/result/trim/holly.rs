@@ -21,6 +21,10 @@ const LEAF: Rgb = [0.07, 0.34, 0.13];
 const VEIN: Rgb = [0.3, 0.6, 0.32];
 const BERRY: Rgb = [0.86, 0.08, 0.1];
 
+/// What fixes the hands of its felt and clay: this, salted by each piece.
+const SHEET_SEED: u32 = 2300;
+const SEAL_SEED: u32 = 2320;
+
 /// The sheet in `room` trimmed with holly and snow as `shown` is: the snow
 /// and the sprigs at its corners as the paper unrolls.
 pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
@@ -28,7 +32,7 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
     if paper <= 0.0 {
         return;
     }
-    let mut kit = kit(d, room.unit, paper, 2300);
+    let mut kit = kit(d, room.unit, paper, SHEET_SEED);
     snow(&mut kit, room);
     let s = room.s;
     sprig(&mut kit, room.at(0.035, 0.055), (1.0, 1.6 * s));
@@ -39,7 +43,7 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
 /// of holly tucked at its rim, at `unit` pixels a point.
 pub(super) fn seal(d: &mut StageFrame, (c, r): ((f32, f32), f32), (shows, unit): (f32, f32)) {
     let at = (c.0 - 0.72 * r, c.1 - 0.72 * r);
-    sprig(&mut kit(d, unit, shows, 2320), at, (1.0, r * 0.14));
+    sprig(&mut kit(d, unit, shows, SEAL_SEED), at, (1.0, r * 0.14));
 }
 
 /// Snow lying along the sheet's top: a band of white felt with lumps
@@ -54,11 +58,11 @@ fn snow(kit: &mut Kit, room: &Room) {
     for k in 0..=lumps {
         let x = top.0 - band.0 + (2.0 * band.0) * k as f32 / lumps as f32;
         let r = s * (1.0 + 0.9 * hash2(k, 0, 71));
-        kit.figure((x, top.1 + 0.4 * s - 0.5 * r), r, 0.0, false);
+        kit.figure((x, top.1 + 0.4 * s - 0.5 * r), r, 0.0);
         let lump = kit.felt((0.0, 0.0), (1.0, 1.0), white);
         kit.put_felt(lump, Outline::Box, 0.0);
     }
-    kit.figure((top.0, top.1 + 0.3 * s), 1.0, 0.0, false);
+    kit.figure((top.0, top.1 + 0.3 * s), 1.0, 0.0);
     let drift = kit.felt((0.0, 0.0), band, white);
     kit.put_felt(drift, Outline::Box, 0.0);
 }
@@ -75,7 +79,7 @@ fn sprig(kit: &mut Kit, at: (f32, f32), (side, s): (f32, f32)) {
         leaf(kit, (at, to), 0.85 * s, (LEAF, VEIN));
     }
     for (dx, dy) in [(-0.55f32, -0.2f32), (0.5, -0.45), (0.1, 0.45)] {
-        kit.figure((at.0 + dx * s, at.1 + dy * s), 0.66 * s, 0.0, false);
+        kit.figure((at.0 + dx * s, at.1 + dy * s), 0.66 * s, 0.0);
         let berry = kit.clay((0.0, 0.0), (1.0, 1.0), color(BERRY));
         kit.put_clay(berry, Outline::Box, 0.0);
     }

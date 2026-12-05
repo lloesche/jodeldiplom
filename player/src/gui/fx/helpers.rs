@@ -2,8 +2,8 @@
 //! stage's own [`lattice`] and [`vnoise`], which the paper reads too),
 //! fire's colours (the theme's [`Ramp`]), the one fire every burning
 //! effect draws as soft light ([`fire`]: the lane's glow of fire, round
-//! the marquee's bulbs, the screen's edges), where a line's letters sit in their quad, and how
-//! fast a look moves; on the processor here, and in WGSL ([`wgsl`]:
+//! the marquee's bulbs, the screen's edges), where a line's letters sit in
+//! their quad, and how fast a look moves; on the processor here, and in WGSL ([`wgsl`]:
 //! `fx_heat`, `fx_fire`, `fx_fire_light`, `fx_letter_up`, `fx_speed`, with
 //! the screen passes' own, [`super::screen_pass::WGSL`]) once in a shader
 //! that carries any effect's code ([`crate::gui::stage::gpu::shader`]).
@@ -42,7 +42,7 @@ pub(super) fn fire(a: f32, d: f32, t: f32) -> f32 {
     let k = (1.0 - d / ((0.75 + 0.5 * n) * 1.18)).clamp(0.0, 1.0);
     warm * k * k
 }
-/// How far out [`fire`] reaches at most, in its flames' heights.
+/// How far out [`fire`] reaches at most, in the heights it glows to.
 pub(super) const TALLEST_FLAME: f32 = 1.48;
 
 /// Fire's light at heat `k` ([`fire`]): its colour ([`heat`], in `fire`'s

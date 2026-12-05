@@ -12,7 +12,7 @@ use crate::theme::Palette;
 
 /// A lantern made at `b`, in `pal`'s colours.
 pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
-    kit.figure(b.at, b.r, 0.0, false);
+    kit.figure(b.at, b.r, 0.0);
     let paper = toward(pal.off, pal.on, 0.25 + 0.75 * b.lit());
     let lantern = b.lamp(kit, ((0.0, 0.0), (0.8, 0.92)), paper, pal.glow);
     kit.put_clay(lantern, Outline::Box, 0.0);

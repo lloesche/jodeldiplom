@@ -190,10 +190,10 @@ fn crows(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32) 
 pub fn made(p: &Sprite, kit: &mut Kit) {
     let s = p.half.0.abs().max(1.0);
     let up = p.turn * 1.45;
-    let kit = kit.figure(p.at, s, 0.0, p.half.0 < 0.0).alpha(p.alpha);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, s, 0.0) else {
         return;
-    }
+    };
+    kit.mirrored(p.half.0 < 0.0);
     // A wing off the shoulder at `shoulder`, out along `out`, `wide` across.
     let wing = |kit: &mut Kit, shoulder: (f32, f32), out: (f32, f32), wide: f32, fill| {
         let len = out.0.hypot(out.1).max(1e-3);

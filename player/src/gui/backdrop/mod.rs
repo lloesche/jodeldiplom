@@ -39,6 +39,7 @@ pub mod gpu;
 pub mod ground;
 pub mod leaves;
 pub mod look;
+pub mod moon;
 pub mod music;
 pub mod petals;
 pub mod pulse;
@@ -145,15 +146,19 @@ impl Shows {
     }
 }
 
+/// Whether the theme dresses the backdrop for `state`: in Karaoke mode;
+/// not on the Shader tab, whose look is seen on its own. One decision for
+/// its shader ([`shader_for`]) and its things in felt and clay on the stage
+/// ([`crate::gui::stage::Song::backdrop`]).
+pub fn theme_shown(state: &crate::core::State) -> bool {
+    !crate::core::shader_tab::shows(state)
+}
+
 /// The theme's shader over the backdrop for `state`: the theme in force's
-/// in Karaoke mode (none where it has none); none on the Shader tab, whose
-/// look is seen on its own.
+/// where it dresses the backdrop ([`theme_shown`]; none where it has
+/// none).
 pub fn shader_for(state: &crate::core::State) -> Option<&'static theme_shader::Shader> {
-    if crate::core::shader_tab::shows(state) {
-        None
-    } else {
-        state.theme().shader
-    }
+    theme_shown(state).then(|| state.theme().shader).flatten()
 }
 
 /// What a ground is made of.

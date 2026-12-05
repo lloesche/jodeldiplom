@@ -35,6 +35,10 @@ pub struct Motion {
     /// balls, each with what it throws: none, no figure's, [`super::REST`]),
     /// and the same in WGSL (an expression of `q`); none: it has none.
     pub figure_of: Option<FigureOf>,
+    /// Whether any of its quads is of a look made in felt and clay
+    /// ([`super::made`]): a burst of a kind that never makes one is passed
+    /// over whole by [`crate::gui::fx::crafts::sprays`].
+    pub makes: bool,
 }
 
 /// Which figure a quad is of, on the processor and in WGSL.
@@ -192,6 +196,7 @@ const fn drifting(s: Spray, drift: f32) -> Spray {
 pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Burst,
+        makes: false,
         figure_of: None,
         life: BURST as f32,
         quad: burst,
@@ -207,6 +212,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Scored,
+        makes: false,
         figure_of: None,
         life: SCORED_LIFE,
         quad: scored,
@@ -219,6 +225,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::StepUp,
+        makes: false,
         figure_of: None,
         life: step_up::STEP_LIFE,
         quad: step_up::step_up,
@@ -234,6 +241,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Angels,
+        makes: true,
         figure_of: Some(angels::FIGURE_OF),
         life: angels::ANGELS_LIFE,
         quad: angels::angel,
@@ -249,6 +257,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Jackpot,
+        makes: true,
         figure_of: None,
         life: jackpot::JACKPOT_LIFE,
         quad: jackpot::coin,
@@ -258,6 +267,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Confetti,
+        makes: false,
         figure_of: None,
         life: confetti::CONFETTI_LIFE,
         quad: confetti::piece,
@@ -273,6 +283,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinFountain,
+        makes: true,
         figure_of: None,
         life: coins::FOUNTAIN_LIFE,
         quad: coins::fountain,
@@ -288,6 +299,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinRain,
+        makes: true,
         figure_of: None,
         life: coins::RAIN_LIFE,
         quad: coins::rain,
@@ -306,6 +318,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinFlick,
+        makes: true,
         figure_of: None,
         life: coins::FLICK_LIFE,
         quad: coins::flick,
@@ -318,6 +331,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::CoinBurst,
+        makes: true,
         figure_of: None,
         life: coins::BURST_LIFE,
         quad: coins::burst,
@@ -334,6 +348,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::SlamDust,
+        makes: false,
         figure_of: None,
         life: slam::DUST_LIFE,
         quad: slam::dust,
@@ -346,6 +361,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Ghosts,
+        makes: true,
         figure_of: Some(angels::FIGURE_OF),
         life: angels::ANGELS_LIFE,
         quad: angels::ghost,
@@ -361,6 +377,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::DiscoBalls,
+        makes: false,
         figure_of: Some(disco::LIGHT_FIGURE_OF),
         life: disco::DISCO_LIFE,
         quad: disco::disco,
@@ -379,6 +396,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::DiscoBodies,
+        makes: true,
         figure_of: Some(disco::BODY_FIGURE_OF),
         life: disco::DISCO_LIFE,
         quad: disco::bodies,
@@ -404,6 +422,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Glitter,
+        makes: false,
         figure_of: None,
         life: flight::GLITTER_LIFE,
         quad: flight::glitter,
@@ -416,6 +435,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Butterflies,
+        makes: true,
         figure_of: Some(butterflies::FIGURE_OF),
         life: butterflies::BUTTERFLIES_LIFE,
         quad: butterflies::butterfly,
@@ -440,6 +460,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::BeachBalls,
+        makes: false,
         figure_of: Some(beach::LIGHT_FIGURE_OF),
         life: beach::BEACH_LIFE,
         quad: beach::beach,
@@ -458,6 +479,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::BeachBodies,
+        makes: true,
         figure_of: Some(beach::BODY_FIGURE_OF),
         life: beach::BEACH_LIFE,
         quad: beach::bodies,
@@ -483,6 +505,7 @@ pub const MOTIONS: &[Motion] = &[
     },
     Motion {
         kind: Kind::Crows,
+        makes: true,
         figure_of: Some(crows::FIGURE_OF),
         life: crows::CROW_LIFE,
         quad: crows::crows,

@@ -234,6 +234,10 @@ pub struct Song<'a> {
     /// Its own id (its file's path), if it has one: its pair where its
     /// picture says nothing. With neither, the default look's pair.
     pub id: Option<&'a str>,
+    /// Whether its theme dresses the backdrop (the stage makes its things
+    /// there in felt and clay: [`crate::theme::Theme::felt`]), as the
+    /// backdrop's shader is drawn ([`super::backdrop::theme_shown`]).
+    pub backdrop: bool,
 }
 
 impl<'a> Song<'a> {
@@ -279,6 +283,7 @@ impl<'a> Song<'a> {
             revision: state.catalog.revision,
             picture,
             id,
+            backdrop: super::backdrop::theme_shown(state),
         }
     }
 
@@ -305,7 +310,14 @@ impl<'a> Song<'a> {
             revision: 0,
             picture: None,
             id: None,
+            backdrop: true,
         }
+    }
+
+    /// What its theme makes over the backdrop in felt and clay, where it
+    /// dresses the backdrop.
+    pub fn backdrop_felt(&self) -> Option<crate::theme::BackdropFelt> {
+        self.theme.felt.filter(|_| self.backdrop)
     }
 }
 

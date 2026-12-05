@@ -7,7 +7,7 @@
 //! colour under a felt cap of gold, the snowflake a six-pointed star of
 //! white felt. Their stars and sparkles stay as they are.
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use crate::gui::particles::{Dress, Sprite, Worn};
 use crate::gui::stage::shapes::bits::Outline;
 
@@ -40,10 +40,9 @@ pub static DRESS: Dress = Dress {
 /// round): a ball of clay in its colour, its felt cap over it.
 fn ornament(p: &Sprite, kit: &mut Kit) {
     let swing = 0.3 * (p.turn * 0.5).sin();
-    let kit = begin(kit, p, p.half.0, swing);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, swing) else {
         return;
-    }
+    };
     let ball = kit.clay((0.0, 0.12), (0.88, 0.88), color(p.rgb));
     kit.put_clay(ball, Outline::Box, 0.0);
     let cap = kit.felt((0.0, -0.82), (0.26, 0.16), toward(CAP, p.rgb, 0.15));
@@ -53,10 +52,9 @@ fn ornament(p: &Sprite, kit: &mut Kit) {
 /// A snowflake at coin `p`, turning slowly with `turn`: a six-pointed
 /// star of felt in its colour.
 fn snowflake(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, p.turn * 0.3);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, p.turn * 0.3) else {
         return;
-    }
+    };
     let star = kit.felt((0.0, 0.0), (1.0, 1.0), color(p.rgb));
     let points = Outline::Star {
         points: 6,

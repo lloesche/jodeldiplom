@@ -22,7 +22,7 @@ const STALK: [f32; 3] = [0.28, 0.42, 0.12];
 /// A jack-o'-lantern made at `b`, glowing in `pal`'s glow.
 pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
     let lit = b.lit();
-    kit.figure(b.at, b.r, 0.0, false);
+    kit.figure(b.at, b.r, 0.0);
     let stalk = kit.felt((0.1, -0.86), (0.12, 0.22), color(STALK));
     kit.put_felt(stalk, Outline::Box, 0.3);
     let skin = toward(SKIN_DARK, SKIN, 0.35 + 0.65 * lit);

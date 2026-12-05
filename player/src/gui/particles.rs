@@ -213,6 +213,12 @@ impl Spray {
         self.half.1
     }
 
+    /// Whether its kind makes any of its quads in felt and clay
+    /// ([`Motion::makes`]).
+    pub fn makes(&self) -> bool {
+        MOTIONS[self.kind.code() as usize].makes
+    }
+
     /// How long it lasts, in seconds.
     pub fn life(&self) -> f32 {
         MOTIONS[self.kind.code() as usize].life
@@ -276,15 +282,44 @@ pub enum Look {
 }
 
 impl Look {
+    /// Its line in [`LOOKS`] (a dress's look has none: it is a dress's,
+    /// made, [`made`]); held to the table by
+    /// `every_kind_moves_and_every_look_is_drawn_by_its_own_line`.
+    fn line(self) -> Option<usize> {
+        Some(match self {
+            Look::Sparkle => 0,
+            Look::Sheen => 1,
+            Look::Shard => 2,
+            Look::Drop => 3,
+            Look::Note => 4,
+            Look::Bit => 5,
+            Look::Angel => 6,
+            Look::Coin => 7,
+            Look::Gold => 8,
+            Look::Puff => 9,
+            Look::Ghost => 10,
+            Look::DiscoBall => 11,
+            Look::Beam => 12,
+            Look::DiscoGlint => 13,
+            Look::Wire => 14,
+            Look::Butterfly => 15,
+            Look::BeachBall => 16,
+            Look::BeachGlow => 17,
+            Look::Crow => 18,
+            Look::CrowGlow => 19,
+            Look::Dressed(..) => return None,
+        })
+    }
+
     /// As the shader takes it: its line in [`LOOKS`] (a dress's look has
     /// none: the shader never dresses a quad, every dressed look being
     /// made, [`made`]).
     pub fn code(self) -> Option<u32> {
-        LOOKS.iter().position(|l| l.look == self).map(|i| i as u32)
+        self.line().map(|i| i as u32)
     }
 }
 
-/// How a quad of look look is made in felt and clay
+/// How a quad of look `look` is made in felt and clay
 /// ([`crate::gui::fx::crafts`]), where it is made (a dress's every look; a
 /// line of [`LOOKS`] that says so); none where the particles' pass draws
 /// it.
@@ -292,15 +327,11 @@ pub fn made(look: Look) -> Option<Make> {
     if let Look::Dressed(d, i) = look {
         return Some(DRESSES[usize::from(d)].looks[usize::from(i)].made);
     }
-    LOOKS
-        .iter()
-        .find(|l| l.look == look)
-        .and_then(|l| match l.how {
-            How::Made(make) => Some(make),
-            How::Drawn { .. } => None,
-        })
+    match LOOKS[look.line()?].how {
+        How::Made(make) => Some(make),
+        How::Drawn { .. } => None,
+    }
 }
-
 /// What a quad of a burst is at a moment: its middle, half its size (a
 /// sparkle: its rays' length both; a bit of skin: half its length and half
 /// its thickness; a drop: half its length and its radius), how much it
@@ -446,7 +477,12 @@ pub fn shader() -> String {
         .filter(|l| matches!(l.how, How::Made(_)))
         .map(|l| format!("look == {}", name(l)))
         .collect();
-    let made = made.join(" || ");
+    // None made (every look drawn): none skipped.
+    let made = if made.is_empty() {
+        "false".to_owned()
+    } else {
+        made.join(" || ")
+    };
     let looks = |what: &dyn Fn(&str, &str) -> String| -> String {
         (drawn.iter())
             .map(|(name, reach, draw, _)| {
@@ -929,6 +965,7 @@ mod tests {
         for (i, d) in LOOKS.iter().enumerate() {
             let twice = LOOKS[..i].iter().any(|e| e.look == d.look);
             assert!(!twice, "{:?} has two lines", d.look);
+            assert_eq!(d.look.line(), Some(i), "{:?}", d.look);
             if let How::Drawn { draw, wgsl, .. } = d.how {
                 assert!(wgsl.contains(&format!("fn {draw}(")), "{:?}", d.look);
             }
@@ -968,6 +1005,27 @@ mod tests {
             picks.iter().all(|l| l.starts_with("if look == LOOK_")),
             "{why}: {picks:?}"
         );
+    }
+
+    /// A kind makes a look in felt and clay ([`Motion::makes`]) where, and
+    /// only where, its probes' quads come out in a made look over their
+    /// lives.
+    #[test]
+    fn a_kind_makes_a_look_where_it_says() {
+        for m in MOTIONS {
+            let mut made_any = false;
+            for p in m.probes {
+                for k in 0..200 {
+                    let t = p.start + k as f32 * 0.03;
+                    for q in 0..QUADS {
+                        if let Some(s) = sprite(p, q, t) {
+                            made_any |= made(s.look).is_some();
+                        }
+                    }
+                }
+            }
+            assert_eq!(made_any, m.makes, "{:?}", m.kind);
+        }
     }
 
     /// What of a spray shows goes to the GPU whole, in a lane of its own,

@@ -78,7 +78,7 @@ const INWARD: f32 = 2.0;
 /// How warm the glow is: the one fire's heat scaled, warm and soft once
 /// its light blooms, never washing over the lane.
 const HEAT: f32 = 0.45;
-/// How much taller and hotter the flames burn on a bar's first beat (its
+/// How much further and warmer the glow reaches on a bar's first beat (its
 /// pulse at its height, the grid sure), and on each beat.
 const FLARE: f32 = 0.55;
 const FLARE_HEAT: f32 = 0.3;

@@ -76,30 +76,31 @@ pub fn bulbs(
     let n = 2 * (nw + nh);
     let flash = sat((live.strength - FLASH_FROM) / (1.0 - FLASH_FROM));
     let time = live.clock as f32;
-    let lits: Vec<f32> = (0..n)
-        .map(|k| lit_at(k, time, flash, live.look, &live.music))
-        .collect();
+    let lit = |k: i32| lit_at(k, time, flash, live.look, &live.music);
     let shaped = shaped(live.theme.bulb);
     let pal = &live.theme.bulbs;
     let bright = 0.55 + 0.45 * live.strength.min(1.0);
     let mut kit = Kit::new(unit, out);
-    kit.alpha(marquee::shown(live.strength));
+    kit.showing(marquee::shown(live.strength));
     if let Some(lay) = shaped.row {
-        lay(&row, &lits, pal, &mut kit);
+        lay(&row, &lit, pal, &mut kit);
     }
-    for (k, &glowing) in (0..n).zip(&lits) {
+    for k in 0..n {
         let at = bulb_at(k, row.gaps, row.ring);
-        kit.seed(4000 + k as u32);
+        kit.seed(SEEDS + k as u32);
         let b = Bulb {
             at,
             r: row.r,
-            glowing,
+            glowing: lit(k),
             bright,
             k,
         };
         (shaped.one)(&b, pal, &mut kit);
     }
 }
+
+/// What fixes the bulbs' hands: this, salted by each bulb's number.
+const SEEDS: u32 = 4000;
 
 /// The chase's steps a second.
 const RATE: f32 = 12.0;
@@ -216,8 +217,9 @@ impl Bulb {
 }
 
 /// What a shape lays along the row under its bulbs (a wire, a tube), as
-/// lit as the bulbs are (`lits`, each bulb's), in the theme's colours.
-pub type LaidAlong = fn(&Row, &[f32], &Palette, &mut Kit);
+/// lit as the bulbs are (each bulb's light by its number), in the theme's
+/// colours.
+pub type LaidAlong = fn(&Row, &dyn Fn(i32) -> f32, &Palette, &mut Kit);
 
 /// How a shape of bulb is made ([`BulbShape`], the line of [`SHAPES`] its
 /// code says): a bulb of it, and what it lays along the row under the
@@ -278,7 +280,7 @@ fn shaped(shape: BulbShape) -> &'static Shaped {
 /// felt, a clay LED in it, its clay the palette's unlit colour going to its
 /// lit one as it is lit, glowing in its glow.
 fn plain(b: &Bulb, pal: &Palette, kit: &mut Kit) {
-    kit.figure(b.at, b.r, 0.0, false);
+    kit.figure(b.at, b.r, 0.0);
     let socket = kit
         .felt((0.0, 0.0), (1.22, 1.22), color(pal.rim))
         .height(0.7);

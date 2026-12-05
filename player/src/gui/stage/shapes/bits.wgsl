@@ -12,11 +12,13 @@ const BIT_BOX: u32 = 0u;
 const BIT_STAR: u32 = 1u;
 const BIT_LEAF: u32 = 2u;
 const BIT_DROP: u32 = 3u;
+const BIT_PI: f32 = 3.14159265;
+const BIT_TAU: f32 = 6.2831853;
 
 // How far `p` is outside a star pointing up, its points `r` from its
 // middle, `n` of them, its inner corners `inner` of the way out.
 fn bit_star(p: vec2<f32>, r: f32, n: f32, inner: f32) -> f32 {
-    let an = 3.14159265 / n;
+    let an = BIT_PI / n;
     let th = angle(p.x, -p.y);
     let bn = th - 2.0 * an * floor((th + an) / (2.0 * an));
     let q = length(p) * vec2<f32>(cos(bn), abs(sin(bn)));
@@ -82,24 +84,23 @@ fn bit_outline(p: vec2<f32>, half: vec2<f32>, outline: u32, form: f32) -> f32 {
     return round_box(p, half, min(form, min(half.x, half.y)));
 }
 
-// `v` turned by `-turn` (the frame's pixels into the bit's own).
-fn bit_turned(v: vec2<f32>, turn: f32) -> vec2<f32> {
-    let c = cos(turn);
-    let s = sin(turn);
-    return vec2<f32>(c * v.x + s * v.y, -s * v.x + c * v.y);
+// `v` turned back by the turn whose cosine and sine are `cs` (the frame's
+// pixels into the bit's own).
+fn bit_turned(v: vec2<f32>, cs: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(cs.x * v.x + cs.y * v.y, -cs.y * v.x + cs.x * v.y);
 }
 
-// Bit `pc` (its outline `outline`, `form`, turned `turn`) at `p`.
-fn bit_surface(pc: PieceIn, p: vec2<f32>, outline: u32, form: f32, turn: f32) -> Surf {
+// Bit `pc`'s body at `rel` (its own frame), its outline `outline` with
+// `form`, `d0` how far outside the outline (no wobble): how far outside its
+// hand-made edge, how high it stands there without its swatch, and the
+// wobble.
+fn bit_body(pc: PieceIn, rel: vec2<f32>, d0: f32, outline: u32, form: f32) -> vec3<f32> {
     let scale = pc.scale;
-    let felt = pc.kind == PLATE_FELT;
-    let rel = bit_turned(p - pc.c, turn);
-    let q = (rel + pc.half) / scale;
     var wob = 0.0;
     if pc.hand.x > 0.0 {
         wob = wobble(rel / max(pc.half, vec2<f32>(1.0)), pc.seed, pc.hand.x);
     }
-    let d = bit_outline(rel, pc.half, outline, form) + wob;
+    let d = d0 + wob;
     // Its bevel within what its outline holds (a star's arms, a leaf's
     // width).
     var room = min(pc.half.x, pc.half.y);
@@ -107,34 +108,63 @@ fn bit_surface(pc: PieceIn, p: vec2<f32>, outline: u32, form: f32, turn: f32) ->
         room = room * clamp(form - floor(form), 0.1, 0.95);
     }
     var bevel = 5.0 * scale;
-    if !felt {
+    if pc.kind != PLATE_FELT {
         bevel = min(room * 0.95, 14.0 * scale);
     }
     if pc.height < 0.0 {
         bevel = min(room, 4.0 * scale);
     }
-    let h = pc.height * profile(-d, bevel, pc.hand.y);
-    var st = vec4<f32>(0.0);
-    if pc.thread.a > 0.0 {
-        if outline == BIT_LEAF {
-            // A leaf's vein: a running stitch down its middle.
-            let span = pc.half.y * 0.78;
-            let off = max(abs(rel.y) - span, 0.0);
-            st = stitch_at(length(vec2<f32>(rel.x, off)), vec2<f32>(rel.y + span, 2.0 * span), scale);
-        } else {
-            let rho = sqrt(pc.half.x * pc.half.y);
-            let along = (angle(rel.y, rel.x) + 3.14159265) * rho;
-            st = stitch_at(d + pc.hand.w, vec2<f32>(along, 6.2831853 * rho), scale);
-        }
+    return vec3<f32>(d, pc.height * profile(-d, bevel, pc.hand.y), wob);
+}
+
+// Bit `pc`'s stitch at `rel` (its own frame), `d` outside its edge: a
+// leaf's down its middle (its vein), any other's round its outline (by its
+// angle round its middle, fitted to a whole number); none without thread.
+fn bit_stitch(pc: PieceIn, rel: vec2<f32>, d: f32, outline: u32) -> vec4<f32> {
+    if pc.thread.a <= 0.0 {
+        return vec4<f32>(0.0);
     }
+    if outline == BIT_LEAF {
+        let span = pc.half.y * 0.78;
+        let off = max(abs(rel.y) - span, 0.0);
+        return stitch_at(length(vec2<f32>(rel.x, off)), vec2<f32>(rel.y + span, 2.0 * span), pc.scale);
+    }
+    let rho = sqrt(pc.half.x * pc.half.y);
+    let along = (angle(rel.y, rel.x) + BIT_PI) * rho;
+    return stitch_at(d + pc.hand.w, vec2<f32>(along, BIT_TAU * rho), pc.scale);
+}
+
+// Bit `pc`'s height at `rel` (its own frame), its swatch and its stitches
+// in it: as `surface_made` has it, for a neighbour of a pixel whose normal
+// is worked out (no colour, no shade, no glow).
+fn bit_height(pc: PieceIn, rel: vec2<f32>, outline: u32, form: f32) -> f32 {
+    let b = bit_body(pc, rel, bit_outline(rel, pc.half, outline, form), outline, form);
+    let q = (rel + pc.half) / pc.scale;
+    var h = b.y;
+    if pc.kind == PLATE_FELT {
+        h = h + felt_detail(q, pc.seed).x * 0.55 * pc.scale;
+    } else {
+        h = clay_surface(q, pc.seed, pc.fill.rgb, h, pc.scale).h;
+    }
+    if pc.thread.a > 0.0 {
+        let st = bit_stitch(pc, rel, b.x, outline);
+        h = h + sqrt(st.y) * 0.9 * pc.scale * st.x;
+    }
+    return h;
+}
+
+// Bit `pc` at `rel` (its own frame), `d0` outside its outline, the shade's
+// drop `drop` turned into its frame.
+fn bit_surface(pc: PieceIn, rel: vec2<f32>, d0: f32, drop: vec2<f32>, outline: u32, form: f32) -> Surf {
+    let b = bit_body(pc, rel, d0, outline, form);
+    let st = bit_stitch(pc, rel, b.x, outline);
     var shaded = 0.0;
     if pc.height >= 0.0 && pc.shade.a > 0.0 {
-        let off = vec2<f32>(0.0, pc.drop);
-        let soft = bit_outline(bit_turned(p - pc.c - off, turn), pc.half, outline, form);
-        let tight = bit_outline(bit_turned(p - pc.c - off * 0.25, turn), pc.half, outline, form);
-        shaded = cast_shade(soft, tight, pc.blur, pc.height, pc.shade.a, scale);
+        let soft = bit_outline(rel - drop, pc.half, outline, form);
+        let tight = bit_outline(rel - drop * 0.25, pc.half, outline, form);
+        shaded = cast_shade(soft, tight, pc.blur, pc.height, pc.shade.a, pc.scale);
     }
-    return surface_made(pc, q, vec3<f32>(d, h, wob), st, shaded);
+    return surface_made(pc, (rel + pc.half) / pc.scale, b, st, shaded);
 }
 
 // A bit of felt (`felt`) or matte clay at `p`.
@@ -147,20 +177,24 @@ fn made_bit(o: Out, p: vec2<f32>, felt: bool) -> vec4<f32> {
     pc.hand = vec4<f32>(pc.hand.x, pc.hand.y, 0.0, pc.hand.w);
     let outline = coded / 65536u;
     let form = o.params.y;
-    let turn = o.uv.z;
+    let cs = vec2<f32>(cos(o.uv.z), sin(o.uv.z));
+    let rel = bit_turned(p - pc.c, cs);
+    let d0 = bit_outline(rel, pc.half, outline, form);
     // Nothing past its shade's and its glow's reach (a turned bit's quad
     // is mostly air at its corners).
-    let reach = max(max(2.0 * pc.blur + abs(pc.drop), 2.2 * pc.scale * pc.fuzz), select(0.0, 10.0 * pc.scale, pc.glow.a > 0.0)) + 3.0 * pc.scale + pc.hand.x * 2.0;
-    if bit_outline(bit_turned(p - pc.c, turn), pc.half, outline, form) > reach {
+    let shade_reach = max(2.0 * pc.blur + abs(pc.drop), 2.2 * pc.scale * pc.fuzz);
+    let glow_reach = select(0.0, 10.0 * pc.scale, pc.glow.a > 0.0);
+    if d0 > max(shade_reach, glow_reach) + 3.0 * pc.scale + 2.0 * pc.hand.x {
         return vec4<f32>(0.0);
     }
-    let s0 = bit_surface(pc, p, outline, form, turn);
+    let s0 = bit_surface(pc, rel, d0, bit_turned(vec2<f32>(0.0, pc.drop), cs), outline, form);
     if s0.alpha <= 0.0 {
         // Its shade and glow alone: no face to light.
         return surface_out(vec3<f32>(0.0), 0.0, s0.under, s0.add, screen.srgb > 0.5);
     }
-    let sx = bit_surface(pc, p + vec2<f32>(1.0, 0.0), outline, form, turn);
-    let sy = bit_surface(pc, p + vec2<f32>(0.0, 1.0), outline, form, turn);
-    let n = normalize(vec3<f32>(s0.h - sx.h, s0.h - sy.h, 1.0));
+    // The normal from its height a pixel across and a pixel down.
+    let hx = bit_height(pc, rel + bit_turned(vec2<f32>(1.0, 0.0), cs), outline, form);
+    let hy = bit_height(pc, rel + bit_turned(vec2<f32>(0.0, 1.0), cs), outline, form);
+    let n = normalize(vec3<f32>(s0.h - hx, s0.h - hy, 1.0));
     return surface_colour(pc, s0, n, screen.srgb > 0.5);
 }

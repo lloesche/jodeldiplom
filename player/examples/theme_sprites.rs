@@ -67,7 +67,7 @@ fn sheet(theme: &'static Theme, scale: f32) -> StageFrame {
     frame.instances.push(made::instance(&ground, unit));
     // What the theme's shader over the backdrop leaves to felt and clay,
     // over the lower part, behind the rest.
-    if let Some(felt) = theme.shader.and_then(|s| s.felt) {
+    if let Some(felt) = theme.felt {
         let mut falling = Vec::new();
         felt(&mut Kit::new(unit, &mut falling), size, 3.0);
         let low = |i: &Instance| i.shape[1] > 420.0 * scale;

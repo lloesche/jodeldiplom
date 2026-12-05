@@ -55,6 +55,7 @@ pub static HALLOWEEN: Theme = Theme {
     flight: Flight::Ghosts,
     always: &[Use::of(Fx::Fog, 0.8)],
     shader: None,
+    felt: Some(crate::gui::backdrop::moon::felt),
     grade: Grade {
         tint: [0.5, 0.66, 0.95],
         amount: 0.8,

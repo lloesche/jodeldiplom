@@ -58,6 +58,7 @@ pub static WINTER: Theme = Theme {
     },
     flight: Flight::Angels,
     shader: Some(&crate::gui::backdrop::snow::SHADER),
+    felt: Some(crate::gui::backdrop::snow::felt),
     grade: Grade {
         tint: [0.78, 0.88, 1.0],
         amount: 0.35,

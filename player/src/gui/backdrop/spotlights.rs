@@ -217,7 +217,6 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (1e-3, 1e-3),
-    felt: None,
 };
 
 #[cfg(test)]

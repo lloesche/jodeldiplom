@@ -23,7 +23,7 @@
 //! [`butterfly`] is the shader's maths on the processor ([`wgsl`]), held
 //! to it on the GPU (`crate::gui::shader_check`).
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::shine::hue;
@@ -252,10 +252,9 @@ fn butterfly(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f
 pub fn made(p: &Sprite, kit: &mut Kit) {
     let s = p.half.1.max(1.0);
     let open = (p.half.0 / s).clamp(0.05, 1.0);
-    let kit = begin(kit, p, s, p.turn);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, s, p.turn) else {
         return;
-    }
+    };
     let fore = color(p.rgb);
     let hind = toward(p.rgb, [1.0, 0.72, 0.5], 0.45);
     let thread = toward(p.rgb, [0.2, 0.12, 0.2], 0.5);

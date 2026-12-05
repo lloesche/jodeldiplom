@@ -14,7 +14,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use iced::Color;
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::shine::hue;
@@ -194,10 +194,9 @@ fn angel(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32) 
 /// shoulders, lifting and falling as they beat, a felt robe in its colour
 /// toward white, a head of clay and a halo of gold clay glowing over it.
 pub fn made_angel(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, 0.0);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, 0.0) else {
         return;
-    }
+    };
     let beat = 0.45 + 0.35 * p.turn.sin();
     let wing = toward(p.rgb, [0.92, 0.94, 1.0], 0.6);
     for side in [-1.0f32, 1.0] {
@@ -224,10 +223,9 @@ pub fn made_angel(p: &Sprite, kit: &mut Kit) {
 /// white, three felt bobbles along its hem bobbing in turn, its eyes and
 /// its mouth wailing "ooh" sunk into it in dark felt.
 pub fn made_ghost(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, 0.0);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, 0.0) else {
         return;
-    }
+    };
     let sheet = toward(p.rgb, [1.0; 3], 0.65);
     for k in 0..3 {
         let x = (k as f32 - 1.0) * 0.3;

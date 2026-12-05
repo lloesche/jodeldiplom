@@ -155,7 +155,7 @@ one or more ways:
 | LyricFrost | `lyric_frost.rs` | the line frosted (a lyric treatment; in Winter in the fire's place) |
 | Fountain, Rain, Flick | `coins.rs` | gold clay coins from the playhead, down the whole screen, out of each word hit; in Halloween wrapped candy (`candy.rs`), in Winter clay ornaments under felt caps and felt snowflakes (`ornaments.rs`), in Spring pastel clay eggs and felt blossoms (`eggs.rs`), in Summer clay shells and starfish (`shells.rs`), in Fall acorns, chestnuts and felt leaves (`harvest.rs`) |
 | Slam | `slam.rs` | the tier's name or the multiplier slammed down behind the playhead |
-| Fog | `fog.rs` | felt fog along the bottom under a clay moon, eyes of glowing clay blinking in it, and a haze at the screen's edges (a screen pass, the felt behind the HUD; held by a theme, no row lists it) |
+| Fog | `fog.rs` | felt fog along the bottom, eyes of glowing clay blinking in it, and a haze at the screen's edges (a screen pass, the felt behind the HUD; held by a theme, no row lists it) |
 
 The kinds of shape are numbered in one scheme: an effect's kinds from
 `FX_KINDS` (32), four each (`Fx::kind`). Each effect's WGSL names its
@@ -304,6 +304,7 @@ window from the settings' list.
 | `sounds` | the synth's patch for one of the sounds' atoms | `Theme::patch` |
 | `always` | effects held throughout, whatever the singing (screen passes only) | `Theme::holds` |
 | `shader` | its own shader over the backdrop, drawn into it before its look (in the mode, not on the Shader tab; none: none) | `gui::backdrop::theme_shader` |
+| `felt` | what over its backdrop is a thing, made in felt and clay on the stage behind everything of it (the near snow, petals and leaves, Summer's sun disc, Halloween's moon; where the shader is drawn: `backdrop::theme_shown`) | `Stage::scene`, `StageFrame::behind` |
 | `grade` | the backdrop's grade (`Grade`: the tint its colours take once desaturated, and how much) | the backdrop's shader |
 | `instead` | effects it draws in place of others (each as strong as the one it replaces would be, that one not drawn) | `fx::Board`, `Theme::puts_in` |
 | `diploma` | how the diploma is dressed (`Diploma`: the seal's wax, the border's inks, `Trim`: what trims the sheet) | `gui::stage::result`, its `trim` hooks |

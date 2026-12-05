@@ -31,7 +31,7 @@
 
 use iced::Color;
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use super::{At, Layer, Live, Out, Playing, Slot, Spec};
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
 use crate::gui::sparks::{rand, TAU, WHITE};
@@ -596,10 +596,9 @@ pub fn made_gold(p: &Sprite, kit: &mut Kit) {
 pub fn gold(p: &Sprite, kit: &mut Kit, emit: f32) {
     let (s, c) = p.turn.sin_cos();
     let w = c.abs().max(0.1);
-    let kit = begin(kit, p, p.half.0, 0.0);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, 0.0) else {
         return;
-    }
+    };
     // Facing round, it catches the light a moment.
     let flash = (2.0 * p.turn - 0.5).cos().max(0.0).powi(16);
     let face = if c < 0.0 {

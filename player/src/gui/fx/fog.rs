@@ -1,7 +1,7 @@
-//! Fog creeping in at the screen's edges: felt fog along the bottom under a
-//! clay moon, made in felt and clay ([`super::crafts`], behind the stage's
-//! HUD: [`puffs`]), two rows of felt clouds drifting sideways and bobbing,
-//! the moon glowing high to the right, and now and then
+//! Fog creeping in at the screen's edges: felt fog along the bottom, made
+//! in felt and clay ([`super::crafts`], behind the stage's HUD:
+//! [`puffs`]), two rows of felt clouds drifting sideways and bobbing, and
+//! now and then
 //! a pair of eyes of glowing clay opening between them, their pupils
 //! peering in, blinking, and closing again; and a screen pass over the
 //! finished frame, a cold haze drifting sideways and rising slowly, deepest
@@ -74,9 +74,9 @@ fn draw(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
 
 /// The felt fog along the bottom of a frame `size` at `time`, of felt from
 /// `felt` (the theme's raised felt, lightened), `strength` strong, `p`
-/// its look, `grow` times as deep as with no music ([`swell`]): the moon, a row of felt clouds behind (larger, darker),
-/// the eyes peering out between the rows now and then, a row in front;
-/// nothing at no strength.
+/// its look, `grow` times as deep as with no music ([`swell`]): a row of
+/// felt clouds behind (larger, darker), the eyes peering out between the
+/// rows now and then, a row in front; nothing at no strength.
 pub fn puffs(
     kit: &mut Kit,
     (size, felt): ((f32, f32), iced::Color),
@@ -89,16 +89,7 @@ pub fn puffs(
     let s = strength.min(1.0);
     let h = size.1;
     let t = time * speed(p);
-    kit.alpha(s);
-    // The moon over the night the fog is in, high to the right.
-    kit.figure((MOON.0 * size.0, MOON.1 * h), MOON_R * h, 0.0, false)
-        .seed(5100);
-    let pale = color(MOON_RGB);
-    let moon = kit
-        .clay((0.0, 0.0), (1.0, 1.0), pale)
-        .emit(0.5)
-        .glow(iced::Color { a: 0.7, ..pale });
-    kit.put_clay(moon, Outline::Box, 0.0);
+    kit.showing(s);
     let (back, front) = (
         crate::gui::look::lit(felt, BACK),
         crate::gui::look::lit(felt, FRONT),
@@ -108,8 +99,7 @@ pub fn puffs(
         .enumerate()
     {
         if row == 1 {
-            eyes(kit, size, t, sat(p[2]) * s, grow);
-            kit.alpha(s);
+            eyes(kit, size, t, sat(p[2]), grow);
         }
         let gap = h * PUFF_GAP * big;
         let n = (size.0 / gap).ceil() as i32 + 2;
@@ -121,8 +111,8 @@ pub fn puffs(
             let bob = h * 0.006 * (t * 0.7 + seed * 6.3).sin();
             let x = (k - 1.0 + 0.35 * (lattice(k, 43.0 + row as f32) - 0.5)) * gap + slide;
             let y = h - r * (rise + 0.25 * (lattice(k, 47.0 + row as f32) - 0.5)) + bob;
-            kit.figure((x, y), r, 0.0, false)
-                .seed(5200 + i as u32 + 97 * row as u32);
+            kit.figure((x, y), r, 0.0)
+                .seed(CLOUD_SEEDS + i as u32 + 97 * row as u32);
             let cloud = kit.felt((0.0, 0.0), (1.0, 0.82), fill);
             kit.put_felt(cloud, Outline::Box, 0.0);
         }
@@ -156,10 +146,9 @@ fn eyes(kit: &mut Kit, size: (f32, f32), t: f32, shows: f32, grow: f32) {
         let blink = ((t * BLINK + r * 13.0).fract() - 0.5).abs();
         let open = smoothstep(0.0, 0.04, blink).max(0.05);
         let fade = smoothstep(0.0, 0.15, phase) * (1.0 - smoothstep(0.8, 1.0, phase));
-        kit.alpha(fade * shows);
         for side in [-1.0f32, 1.0] {
-            kit.figure((ex + side * er * APART, ey), er, 0.0, false)
-                .seed(5400 + column as u32 * 2 + u32::from(side > 0.0));
+            kit.faded_figure((ex + side * er * APART, ey), er, 0.0, fade * shows)
+                .seed(EYE_SEEDS + column as u32 * 2 + u32::from(side > 0.0));
             let glow = color(EYE_GLOW);
             let eye = kit
                 .clay((0.0, 0.0), (1.0, 1.3 * open), glow)
@@ -174,11 +163,10 @@ fn eyes(kit: &mut Kit, size: (f32, f32), t: f32, shows: f32, grow: f32) {
     }
 }
 
-/// Where the moon is (shares of the width and the height), its radius (a
-/// share of the height) and its clay's colour (sRGB).
-const MOON: (f32, f32) = (0.74, 0.11);
-const MOON_R: f32 = 0.05;
-const MOON_RGB: [f32; 3] = [0.96, 0.94, 0.78];
+/// What fixes the hands of the clouds and of the eyes: these, salted by
+/// their places.
+const CLOUD_SEEDS: u32 = 5200;
+const EYE_SEEDS: u32 = 5400;
 /// How much lighter than the theme's raised felt the clouds are, behind and
 /// in front; how far apart they are and how large, shares of the frame's
 /// height (the front row's).
@@ -529,9 +517,7 @@ mod tests {
         let (mut eyes, mut clouds) = (0, 0);
         for t in 0..40 {
             let bits = made(t as f32 * 0.5, 1.0, LOOK);
-            // The moon first, high up.
-            assert!(bits[0].is(Shape::ClayBit) && bits[0].shape[1] < SIZE.1 * 0.2);
-            for i in &bits[1..] {
+            for i in &bits {
                 assert!(i.shape[1] > SIZE.1 * 0.8, "{:?}", i.shape);
                 if i.is(Shape::ClayBit) {
                     assert!(i.strain[1] > 0.5, "an eye glows");
@@ -541,7 +527,7 @@ mod tests {
                 }
             }
             let shut = made(t as f32 * 0.5, 1.0, [LOOK[0], LOOK[1], 0.0, 0.0]);
-            assert!(shut[1..].iter().all(|i| i.is(Shape::FeltBit)));
+            assert!(shut.iter().all(|i| i.is(Shape::FeltBit)));
             assert!(made(t as f32 * 0.5, 0.0, LOOK).is_empty());
         }
         assert!(eyes > 10 && clouds > 40 * 20, "{eyes} {clouds}");

@@ -67,6 +67,10 @@ const POLLEN: [(f32, (f32, f32)); 2] = [(0.045, (0.012, -0.008)), (0.065, (0.02,
 /// pale): the nearer ones are felt on the stage ([`felt`]).
 const SHADED: usize = 1;
 
+/// What fixes the hands of its felt: this, salted by each piece's cell (the
+/// hand only: any number is a hand).
+const SEEDS: u32 = 6500;
+
 /// How many of the cells hold a petal, and a mote.
 const PETAL_SHARE: f32 = 0.22;
 const MOTE_SHARE: f32 = 0.14;
@@ -433,7 +437,6 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (2e-3, 2e-3),
-    felt: Some(felt),
 };
 
 /// The nearer layers' petals over a frame `size` (pixels) at `time`
@@ -475,8 +478,8 @@ pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
                 let tumble = 0.3 + 0.7 * turn.cos().abs();
                 let tone = 0.8 + 0.22 * tumble;
                 let col = mix3(PINK, CREAM, r(6)).map(|v| v * tone);
-                kit.figure(at, len, a + std::f32::consts::FRAC_PI_2, false)
-                    .seed(6500 + (c.0 as u32 & 0xff) * 256 + (c.1 as u32 & 0xff));
+                kit.figure(at, len, a + std::f32::consts::FRAC_PI_2)
+                    .seed(SEEDS + (c.0 as u32 & 0xff) * 256 + (c.1 as u32 & 0xff));
                 let petal = kit.felt((0.0, 0.0), (0.62 * tumble, 1.0), color(col));
                 kit.put_felt(petal, Outline::Drop, 0.0);
             }

@@ -15,39 +15,58 @@ use iced::Color;
 
 use crate::gui::particles::{self, Spray, Sprite, QUADS};
 use crate::gui::stage::gpu::Instance;
-use crate::gui::stage::palette::Rgb;
+use crate::gui::stage::palette::{rgb_color, Rgb};
 use crate::gui::stage::shapes::bits::{bit, Outline};
 use crate::gui::stage::shapes::made;
 use crate::gui::widgets::plate::{Clay, Felt};
 
-/// Lays a figure's bits out: its middle, its size (pixels a unit of its
-/// own frame), its turn and whether it is mirrored (flying the other way),
-/// how much of it shows and what fixes its hand; each bit put in its own
-/// frame's numbers ([`Kit::felt`], [`Kit::clay`], then [`Kit::put_felt`],
-/// [`Kit::put_clay`]), at the stage's `unit` pixels a point.
-pub struct Kit<'a> {
-    unit: f32,
-    out: &'a mut Vec<Instance>,
+/// A piece of clay less than this many points across either way is a
+/// bead: a short shade, a light hand, no dent.
+const BEAD_BELOW: f32 = 9.0;
+
+/// A figure's frame: its middle (pixels), its size (pixels a unit of its
+/// own), its turn (radians, clockwise on the screen), whether it is
+/// mirrored, and how much of it shows.
+#[derive(Clone, Copy, Debug)]
+struct Frame {
     at: (f32, f32),
     size: f32,
     turn: f32,
     flip: bool,
     alpha: f32,
+}
+
+/// Lays figures' bits out, at the stage's `unit` pixels a point: each
+/// figure in a frame of its own ([`Kit::figure`], [`Kit::sprite`]: its
+/// middle, size and turn, mirrored or not, faded as it is), each bit in its
+/// frame's numbers ([`Kit::felt`], [`Kit::clay`], then [`Kit::put_felt`],
+/// [`Kit::put_clay`]). Every bit's hand is the kit's seed salted by the
+/// bits put since it was seeded, figure after figure, so no two bits of a
+/// seed are made by the same hand.
+pub struct Kit<'a> {
+    unit: f32,
+    out: &'a mut Vec<Instance>,
+    frame: Frame,
+    showing: f32,
     seed: u32,
     part: u32,
 }
 
 impl<'a> Kit<'a> {
-    /// A kit putting its bits into `out` at `unit` pixels a point.
+    /// A kit putting its bits into `out` at `unit` pixels a point, every
+    /// figure wholly shown.
     pub fn new(unit: f32, out: &'a mut Vec<Instance>) -> Kit<'a> {
         Kit {
             unit,
             out,
-            at: (0.0, 0.0),
-            size: 1.0,
-            turn: 0.0,
-            flip: false,
-            alpha: 1.0,
+            frame: Frame {
+                at: (0.0, 0.0),
+                size: 1.0,
+                turn: 0.0,
+                flip: false,
+                alpha: 1.0,
+            },
+            showing: 1.0,
             seed: 0,
             part: 0,
         }
@@ -58,56 +77,78 @@ impl<'a> Kit<'a> {
         self.unit
     }
 
-    /// Begins a figure at `at` (pixels), `size` pixels a unit of its own
-    /// frame, turned by `turn` (radians, clockwise on the screen), mirrored
-    /// across where `flip`, `alpha` of it showing, its hand fixed by `seed`
-    /// (each of its bits salted by its place among them).
-    pub fn figure(&mut self, at: (f32, f32), size: f32, turn: f32, flip: bool) -> &mut Self {
-        self.at = at;
-        self.size = size.max(0.0);
-        self.turn = turn;
-        self.flip = flip;
+    /// Every figure from now on showing `alpha` of itself (a whole layer
+    /// fading in: the bulbs, a trim).
+    pub fn showing(&mut self, alpha: f32) -> &mut Self {
+        self.showing = alpha.clamp(0.0, 1.0);
+        self
+    }
+
+    /// Its bits' hands from now on fixed by `seed`, salted afresh.
+    pub fn seed(&mut self, seed: u32) -> &mut Self {
+        self.seed = seed;
         self.part = 0;
         self
     }
 
-    /// Showing `alpha` of it.
-    pub fn alpha(&mut self, alpha: f32) -> &mut Self {
-        self.alpha = alpha.clamp(0.0, 1.0);
+    /// Begins a figure at `at` (pixels), `size` pixels a unit of its own
+    /// frame, turned by `turn` (radians, clockwise on the screen), shown as
+    /// the kit shows every figure.
+    pub fn figure(&mut self, at: (f32, f32), size: f32, turn: f32) -> &mut Self {
+        self.faded_figure(at, size, turn, 1.0)
+    }
+
+    /// [`Kit::figure`], `fade` (0 to 1) of it showing besides.
+    pub fn faded_figure(&mut self, at: (f32, f32), size: f32, turn: f32, fade: f32) -> &mut Self {
+        self.frame = Frame {
+            at,
+            size: size.max(0.0),
+            turn,
+            flip: false,
+            alpha: self.showing * fade.clamp(0.0, 1.0),
+        };
         self
     }
 
-    /// Its hand fixed by `seed`.
-    pub fn seed(&mut self, seed: u32) -> &mut Self {
-        self.seed = seed;
+    /// Begins a figure at sprite `p`, `size` its size, `turn` its turn,
+    /// showing as much as `p` does: none where nothing of it shows.
+    pub fn sprite(&mut self, p: &Sprite, size: f32, turn: f32) -> Option<&mut Self> {
+        self.faded_figure(p.at, size, turn, p.alpha);
+        self.shows().then_some(self)
+    }
+
+    /// The figure mirrored across (flying the other way).
+    pub fn mirrored(&mut self, flip: bool) -> &mut Self {
+        self.frame.flip = flip;
         self
     }
 
-    /// Whether anything of it shows.
+    /// Whether anything of the figure shows.
     pub fn shows(&self) -> bool {
-        self.alpha > 0.003 && self.size > 0.25
+        self.frame.alpha > 0.003 && self.frame.size > 0.25
     }
 
     /// Where `p` (in the figure's own frame) is on the screen.
     pub fn place(&self, (x, y): (f32, f32)) -> (f32, f32) {
-        let x = if self.flip { -x } else { x };
-        let (s, c) = self.turn.sin_cos();
+        let f = &self.frame;
+        let x = if f.flip { -x } else { x };
+        let (s, c) = f.turn.sin_cos();
         (
-            self.at.0 + self.size * (c * x - s * y),
-            self.at.1 + self.size * (s * x + c * y),
+            f.at.0 + f.size * (c * x - s * y),
+            f.at.1 + f.size * (s * x + c * y),
         )
     }
 
     /// A turn in the figure's own frame on the screen.
     fn turned(&self, turn: f32) -> f32 {
-        self.turn + if self.flip { -turn } else { turn }
+        self.frame.turn + if self.frame.flip { -turn } else { turn }
     }
 
     /// Felt of `fill` at `at`, `half` its half size (the figure's own
     /// numbers), its corners round, standing off what it lies on, to be
     /// told more and put ([`Kit::put_felt`]).
     pub fn felt(&self, at: (f32, f32), half: (f32, f32), fill: Color) -> Felt {
-        let (hx, hy) = (half.0 * self.size, half.1 * self.size);
+        let (hx, hy) = (half.0 * self.frame.size, half.1 * self.frame.size);
         made::felt_at(self.place(at), (hx, hy), hx.min(hy), fill, self.unit).height(1.0)
     }
 
@@ -115,10 +156,9 @@ impl<'a> Kit<'a> {
     /// numbers), round as a pill, to be told more and put
     /// ([`Kit::put_clay`]).
     pub fn clay(&self, at: (f32, f32), half: (f32, f32), fill: Color) -> Clay {
-        let (hx, hy) = (half.0 * self.size, half.1 * self.size);
+        let (hx, hy) = (half.0 * self.frame.size, half.1 * self.frame.size);
         let clay = made::clay_at(self.place(at), (hx, hy), fill, self.unit);
-        // A small one a bead: a short shade, a light hand.
-        if hx.min(hy) < 9.0 * self.unit {
+        if hx.min(hy) < BEAD_BELOW * self.unit {
             clay.bead()
         } else {
             clay
@@ -134,7 +174,7 @@ impl<'a> Kit<'a> {
     /// `felt` cut to `outline`, turned `turn` in the figure's frame, put.
     pub fn put_felt(&mut self, felt: Felt, outline: Outline, turn: f32) {
         let (seed, salt) = self.hand();
-        let piece = felt.seed(seed).salt(salt).piece().faded(self.alpha);
+        let piece = felt.seed(seed).salt(salt).piece().faded(self.frame.alpha);
         let turn = self.turned(turn);
         self.out.push(bit(&piece, outline, turn, self.unit));
     }
@@ -142,59 +182,65 @@ impl<'a> Kit<'a> {
     /// `clay` cut to `outline`, turned `turn` in the figure's frame, put.
     pub fn put_clay(&mut self, clay: Clay, outline: Outline, turn: f32) {
         let (seed, salt) = self.hand();
-        let piece = clay.seed(seed).salt(salt).piece().faded(self.alpha);
+        let piece = clay.seed(seed).salt(salt).piece().faded(self.frame.alpha);
         let turn = self.turned(turn);
         self.out.push(bit(&piece, outline, turn, self.unit));
     }
-}
 
-/// Felt laid from `a` to `b` (pixels), `thick` pixels thick either way,
-/// in `fill`, standing low: a wire, a thread, a vine, a branch, a stroke.
-pub fn strip(kit: &mut Kit, (a, b): ((f32, f32), (f32, f32)), thick: f32, fill: Color) {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = dx.hypot(dy);
-    if len < 1.0 {
-        return;
+    /// Felt along from `a` to `b` (pixels), `half` (pixels) across either
+    /// way and along at least (`half.1`), made by `felt` (given the kit in
+    /// its frame along, and the half size), cut to `outline`, as the figure
+    /// shows: the figure's own frame kept.
+    fn along(
+        &mut self,
+        (a, b): ((f32, f32), (f32, f32)),
+        half: (f32, f32),
+        felt: impl FnOnce(&Self, (f32, f32)) -> Felt,
+        outline: Outline,
+    ) {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx.hypot(dy);
+        if len < 1.0 {
+            return;
+        }
+        let kept = self.frame;
+        self.frame = Frame {
+            at: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
+            size: 1.0,
+            turn: (-dx).atan2(dy),
+            flip: false,
+            ..kept
+        };
+        let piece = felt(self, (half.0, (len / 2.0).max(half.1)));
+        self.put_felt(piece, outline, 0.0);
+        self.frame = kept;
     }
-    kit.figure(
-        ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
-        1.0,
-        (-dx).atan2(dy),
-        false,
-    );
-    let felt = kit.felt((0.0, 0.0), (thick, len / 2.0), fill).height(0.5);
-    kit.put_felt(felt, Outline::Box, 0.0);
-}
 
-/// A felt leaf from `a` to `b` (pixels: its stalk's end to its tip),
-/// `wide` pixels wide each way, of `fill`, its vein stitched down it in
-/// `vein`.
-pub fn leaf_along(
-    kit: &mut Kit,
-    (a, b): ((f32, f32), (f32, f32)),
-    wide: f32,
-    (fill, vein): (Color, Color),
-) {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = dx.hypot(dy);
-    if len < 1.0 {
-        return;
+    /// Felt laid from `a` to `b` (pixels), `thick` pixels thick either way,
+    /// in `fill`, standing low: a wire, a thread, a vine, a branch, a
+    /// stroke.
+    pub fn strip(&mut self, ends: ((f32, f32), (f32, f32)), thick: f32, fill: Color) {
+        let felt = |kit: &Self, half| kit.felt((0.0, 0.0), half, fill).height(0.5);
+        self.along(ends, (thick, 0.0), felt, Outline::Box);
     }
-    kit.figure(
-        ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
-        1.0,
-        (-dx).atan2(dy),
-        false,
-    );
-    let blade = kit
-        .felt((0.0, 0.0), (wide, (len / 2.0).max(wide)), fill)
-        .stitch(vein);
-    kit.put_felt(blade, Outline::Leaf, 0.0);
+
+    /// A felt leaf from `a` to `b` (pixels: its stalk's end to its tip),
+    /// `wide` pixels wide each way, of `fill`, its vein stitched down it in
+    /// `vein`.
+    pub fn leaf_along(
+        &mut self,
+        ends: ((f32, f32), (f32, f32)),
+        wide: f32,
+        (fill, vein): (Color, Color),
+    ) {
+        let felt = |kit: &Self, half| kit.felt((0.0, 0.0), half, fill).stitch(vein);
+        self.along(ends, (wide, wide), felt, Outline::Leaf);
+    }
 }
 
 /// `rgb` (sRGB) as a colour.
 pub fn color(rgb: Rgb) -> Color {
-    Color::from_rgb(rgb[0], rgb[1], rgb[2])
+    rgb_color(rgb, 1.0)
 }
 
 /// `rgb` taken `by` (0 to 1) towards `to`.
@@ -209,10 +255,14 @@ fn hand_of(s: &Spray, q: u32) -> u32 {
 
 /// The quads of `sprays` whose looks are made ([`particles::made`]) as
 /// they are at `clock` (the singing's), each made as its look says, into
-/// `out` at `unit` pixels a point.
+/// `out` at `unit` pixels a point; a burst of a kind that never makes a
+/// look ([`particles::Motion::makes`]) passed over whole.
 pub fn sprays(sprays: &[Spray], clock: f32, unit: f32, out: &mut Vec<Instance>) {
     let mut kit = Kit::new(unit, out);
-    for s in sprays {
+    for s in sprays
+        .iter()
+        .filter(|s| s.makes() && s.alive(f64::from(clock)))
+    {
         for q in 0..QUADS {
             let Some(p) = particles::sprite(s, q, clock) else {
                 continue;
@@ -223,10 +273,4 @@ pub fn sprays(sprays: &[Spray], clock: f32, unit: f32, out: &mut Vec<Instance>) 
             }
         }
     }
-}
-
-/// A figure begun at sprite `p`, `size` its size, `turn` its turn: the kit
-/// at its middle, showing as much as it does.
-pub fn begin<'k, 'a>(kit: &'k mut Kit<'a>, p: &Sprite, size: f32, turn: f32) -> &'k mut Kit<'a> {
-    kit.figure(p.at, size, turn, false).alpha(p.alpha)
 }

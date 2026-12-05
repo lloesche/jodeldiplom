@@ -57,6 +57,7 @@ pub static SUMMER: Theme = Theme {
     },
     flight: Flight::BeachBalls,
     shader: Some(&crate::gui::backdrop::summer::SHADER),
+    felt: Some(crate::gui::backdrop::summer::felt),
     // Warm: the desaturated colours tinted orange (the shader's wash puts
     // the teal in above).
     grade: Grade {

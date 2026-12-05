@@ -410,6 +410,10 @@ pub struct Theme {
     /// Its own shader over the backdrop, drawn into it before its look
     /// (in Karaoke mode, not on the Shader tab), if it has one.
     pub shader: Option<&'static Shader>,
+    /// What over its backdrop is a thing, not light, made in felt and clay
+    /// on the stage behind everything of it (the near snow, petals and
+    /// leaves, the sun's disc, the moon), if anything.
+    pub felt: Option<BackdropFelt>,
     /// The backdrop's grade.
     pub grade: Grade,
     /// The look over the backdrop, a preset by its id
@@ -426,6 +430,11 @@ pub struct Theme {
     /// How it dresses the menus.
     pub ui: Ui,
 }
+
+/// What a theme makes over its backdrop in felt and clay
+/// ([`Theme::felt`]): its things into a kit, over a frame of a size
+/// (pixels) at a time (seconds, the song's).
+pub type BackdropFelt = fn(&mut crate::gui::fx::crafts::Kit<'_>, (f32, f32), f32);
 
 /// The themes, the first the default.
 pub static THEMES: [&Theme; 6] = [&CLASSIC, &HALLOWEEN, &WINTER, &SPRING, &SUMMER, &FALL];
@@ -466,6 +475,7 @@ impl Theme {
         flight: Flight::DiscoBalls,
         always: &[],
         shader: Some(&crate::gui::backdrop::spotlights::SHADER),
+        felt: None,
         grade: Grade::NONE,
         look: None,
         instead: &[],

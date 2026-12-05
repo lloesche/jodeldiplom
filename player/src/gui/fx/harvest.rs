@@ -10,7 +10,7 @@
 
 use iced::Color;
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use crate::gui::particles::{Dress, Sprite, Worn};
 use crate::gui::stage::shapes::bits::Outline;
 
@@ -48,10 +48,9 @@ pub static DRESS: Dress = Dress {
 /// An acorn at coin `p` (`half.x` its size), tumbling: its nut of clay
 /// under a felt cap and its stalk.
 fn acorn(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, p.turn);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, p.turn) else {
         return;
-    }
+    };
     let nut = kit.clay((0.0, 0.2), (0.6, 0.74), color(NUT));
     kit.put_clay(nut, Outline::Box, 0.0);
     let cap = kit.felt((0.0, -0.32), (0.74, 0.36), color(CAP));
@@ -63,10 +62,9 @@ fn acorn(p: &Sprite, kit: &mut Kit) {
 /// A chestnut at coin `p`, tumbling: a fat drop of glossy clay, its pale
 /// scar across its base.
 fn chestnut(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0, p.turn);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, p.turn) else {
         return;
-    }
+    };
     let nut = kit.clay((0.0, 0.0), (0.82, 0.95), color(CHESTNUT));
     kit.put_clay(nut, Outline::Drop, 0.0);
     let scar = kit.clay((0.0, 0.62), (0.5, 0.2), color(SCAR));
@@ -75,10 +73,9 @@ fn chestnut(p: &Sprite, kit: &mut Kit) {
 
 /// A golden leaf at coin `p`, tumbling: a felt leaf in its colour.
 fn golden_leaf(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0 * 1.15, p.turn);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0 * 1.15, p.turn) else {
         return;
-    }
+    };
     leaf(
         kit,
         color(p.rgb),

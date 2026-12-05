@@ -9,7 +9,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use crate::gui::particles::{Dress, Sprite, Worn};
 use crate::gui::stage::shapes::bits::Outline;
 
@@ -45,10 +45,9 @@ fn width(p: &Sprite) -> f32 {
 /// from the hinge out, two little ears of clay at it.
 fn shell(p: &Sprite, kit: &mut Kit) {
     let w = 0.5 + 0.5 * width(p);
-    let kit = begin(kit, p, p.half.0, p.turn * 0.33);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0, p.turn * 0.33) else {
         return;
-    }
+    };
     let fan = kit.clay((0.0, -0.05), (0.98 * w, 0.92), color(p.rgb));
     kit.put_clay(fan, Outline::Drop, PI);
     let rib = toward(p.rgb, [1.0, 0.97, 0.9], 0.4);
@@ -67,10 +66,9 @@ fn shell(p: &Sprite, kit: &mut Kit) {
 /// A starfish at coin `p`: a five-armed star of clay in its colour, a
 /// paler bead along each arm.
 fn starfish(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0 * (0.6 + 0.4 * width(p)), p.turn * 0.33);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0 * (0.6 + 0.4 * width(p)), p.turn * 0.33) else {
         return;
-    }
+    };
     let star = kit.clay((0.0, 0.0), (1.05, 1.05), color(p.rgb));
     let arms = Outline::Star {
         points: 5,

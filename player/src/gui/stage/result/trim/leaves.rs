@@ -8,7 +8,7 @@
 
 use super::super::super::Rgb;
 use super::kit;
-use crate::gui::fx::crafts::{color, strip};
+use crate::gui::fx::crafts::color;
 use crate::gui::stage::gpu::StageFrame;
 use crate::gui::stage::shapes::bits::Outline;
 
@@ -33,6 +33,9 @@ const LEAVES: [Rgb; 5] = [
 const BRANCH: Rgb = [0.32, 0.2, 0.1];
 const BERRY: Rgb = [0.78, 0.42, 0.2];
 
+/// What fixes the hands of its felt and clay: this, salted by each piece.
+const SEED: u32 = 2700;
+
 /// A place on a branch: where it is, the way up the branch, the way out.
 type Branch = ((f32, f32), (f32, f32), (f32, f32));
 
@@ -52,12 +55,12 @@ pub(super) fn seal(d: &mut StageFrame, (c, radius): ((f32, f32), f32), (shows, u
         return;
     }
     let r = radius * RING;
-    let mut kit = kit(d, unit, shows, 2700);
+    let mut kit = kit(d, unit, shows, SEED);
     for side in [-1.0f32, 1.0] {
         for i in 1..NODES {
             let (a, _, _) = on_branch(c, r, side, i - 1);
             let (b, _, _) = on_branch(c, r, side, i);
-            strip(&mut kit, (a, b), 0.04 * r, color(BRANCH));
+            kit.strip((a, b), 0.04 * r, color(BRANCH));
         }
         for i in 0..NODES {
             let (at, up, out) = on_branch(c, r, side, i);
@@ -73,7 +76,7 @@ pub(super) fn seal(d: &mut StageFrame, (c, radius): ((f32, f32), f32), (shows, u
                 super::leaf(&mut kit, (along(0.25), along(0.9)), thick, (col, vein));
             }
             if i % 2 == 1 {
-                kit.figure(at, 0.06 * r, 0.0, false);
+                kit.figure(at, 0.06 * r, 0.0);
                 let berry = kit.clay((0.0, 0.0), (1.0, 1.0), color(BERRY));
                 kit.put_clay(berry, Outline::Box, 0.0);
             }

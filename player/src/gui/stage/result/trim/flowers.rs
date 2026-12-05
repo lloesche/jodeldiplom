@@ -14,7 +14,7 @@ use super::super::super::Rgb;
 use super::super::{sat, ResultShown, Room};
 use super::kit;
 use crate::core::karaoke::result::{unrolled, Beat};
-use crate::gui::fx::crafts::{color, strip, Kit};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::fx::eggs::petals;
 use crate::gui::stage::gpu::StageFrame;
 use crate::gui::stage::shapes::bits::Outline;
@@ -27,6 +27,10 @@ const HEART: Rgb = [1.0, 0.8, 0.25];
 const LEAF: Rgb = [0.24, 0.52, 0.22];
 const VINE: Rgb = [0.2, 0.42, 0.18];
 const VEIN: Rgb = [0.48, 0.74, 0.42];
+/// What fixes the hands of its felt and clay: this, salted by each piece.
+const SHEET_SEED: u32 = 2400;
+const SEAL_SEED: u32 = 2450;
+
 /// A length of a wreath along its arc, in its flowers' sizes.
 const LENGTH: f32 = 1.7;
 
@@ -50,7 +54,7 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
         let grown = sat((open - down) * 2.5);
         let at = room.at(fx, fy);
         let c = (at.0 + ix * inset, at.1 + iy * inset);
-        let mut kit = kit(d, room.unit, 1.0, 2400);
+        let mut kit = kit(d, room.unit, 1.0, SHEET_SEED);
         wreath(&mut kit, (c, r), (from, FRAC_PI_2), r * 0.3, grown);
     }
 }
@@ -61,7 +65,7 @@ pub(super) fn seal(d: &mut StageFrame, (c, r): ((f32, f32), f32), (shows, unit):
     if shows <= 0.0 {
         return;
     }
-    let mut kit = kit(d, unit, shows, 2450);
+    let mut kit = kit(d, unit, shows, SEAL_SEED);
     wreath(&mut kit, (c, r * 1.12), (-FRAC_PI_2, TAU), r * 0.32, 1.0);
 }
 
@@ -90,7 +94,7 @@ fn wreath(
         if g > 0.0 {
             let ((_, a), (_, b)) = (at(i - 1), at(i));
             let to = (a.0 + (b.0 - a.0) * g, a.1 + (b.1 - a.1) * g);
-            strip(kit, (a, to), size * 0.05, color(VINE));
+            kit.strip((a, to), size * 0.05, color(VINE));
         }
     }
     for i in 0..n {
@@ -121,7 +125,7 @@ fn leaf(kit: &mut Kit, at: (f32, f32), angle: f32, (long, wide): (f32, f32)) {
 /// A flower at `c`, `f` across each way, turned `turn`, in `col`: five felt
 /// petals round a heart of yellow clay.
 fn flower(kit: &mut Kit, c: (f32, f32), (f, turn): (f32, f32), col: Rgb) {
-    kit.figure(c, f, turn, false);
+    kit.figure(c, f, turn);
     petals(kit, color(col), 1.0);
     let heart = kit.clay((0.0, 0.0), (0.3, 0.3), color(HEART));
     kit.put_clay(heart, Outline::Box, 0.0);

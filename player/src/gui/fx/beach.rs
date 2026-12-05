@@ -28,7 +28,7 @@
 //! [`beach`] and [`bodies`] are the shader's maths on the processor
 //! ([`wgsl`]), held to it on the GPU (`crate::gui::shader_check`).
 
-use super::crafts::{begin, color, Kit};
+use super::crafts::{color, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::sparks::{rand, TAU, WHITE};
@@ -470,10 +470,9 @@ fn beach_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age
 pub fn made_ball(p: &Sprite, kit: &mut Kit) {
     let (hx, hy) = (p.half.0.max(1.0), p.half.1.max(1.0));
     let r = hx.min(hy);
-    let kit = begin(kit, p, 1.0, 0.0);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, 1.0, 0.0) else {
         return;
-    }
+    };
     let ball = kit.clay((0.0, 0.0), (hx, hy), color([1.0, 0.98, 0.93]));
     kit.put_clay(ball, Outline::Box, 0.0);
     for (k, rgb) in [p.rgb, YELLOW, TEAL].into_iter().enumerate() {

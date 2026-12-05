@@ -7,7 +7,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use super::crafts::{begin, color, toward, Kit};
+use super::crafts::{color, toward, Kit};
 use crate::gui::particles::{Dress, Sprite, Worn};
 use crate::gui::stage::shapes::bits::Outline;
 
@@ -26,10 +26,9 @@ pub static DRESS: Dress = Dress {
 /// pill of clay in its colour, the wrapper's two felt twists either side,
 /// a little paler.
 fn sweet(p: &Sprite, kit: &mut Kit) {
-    let kit = begin(kit, p, p.half.0 * 0.85, p.turn * 0.5);
-    if !kit.shows() {
+    let Some(kit) = kit.sprite(p, p.half.0 * 0.85, p.turn * 0.5) else {
         return;
-    }
+    };
     let wrapper = toward(p.rgb, [1.0; 3], 0.35);
     for side in [-1.0f32, 1.0] {
         let twist = kit.felt((side * 0.95, 0.0), (0.32, 0.42), wrapper);

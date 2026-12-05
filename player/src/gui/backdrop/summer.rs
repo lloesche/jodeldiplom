@@ -30,6 +30,9 @@ use jodel_looks::math::{fract, mix3, sat, smoothstep, v2, vnoise};
 const SUN: (f32, f32) = (0.86, 0.1);
 /// The sun's disc's radius, a share of the height.
 const DISC: f32 = 0.055;
+/// What fixes the sun's clay's hand.
+const SEED: u32 = 8100;
+
 /// The sun's clay, warm yellow, and its light (sRGB).
 const CLAY: [f32; 3] = [1.0, 0.84, 0.32];
 const LIGHT: [f32; 3] = [1.0, 0.78, 0.5];
@@ -298,7 +301,6 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (2e-3, 2e-3),
-    felt: Some(felt),
 };
 
 /// The sun's disc over a frame `size` (pixels), made in clay
@@ -307,7 +309,7 @@ pub static SHADER: Shader = Shader {
 /// light ([`shade`]).
 pub fn felt(kit: &mut Kit, (w, h): (f32, f32), _: f32) {
     let r = DISC * h;
-    kit.figure((SUN.0 * w, SUN.1 * h), r, 0.0, false).seed(8100);
+    kit.figure((SUN.0 * w, SUN.1 * h), r, 0.0).seed(SEED);
     let sun = color(CLAY);
     let disc = kit
         .clay((0.0, 0.0), (1.0, 1.0), sun)

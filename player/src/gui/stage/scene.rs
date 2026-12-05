@@ -68,27 +68,25 @@ impl Stage {
                 (frame, button, lane)
             }
         };
-        // The bursts' figures made in felt and clay where their motions have
-        // them now; behind it all, what the theme's shader over the backdrop
-        // leaves to felt and clay (its snow, petals, leaves, sun), while the
-        // song shows.
+        // Behind it all, what the theme makes over the backdrop in felt and
+        // clay (its near snow, petals, leaves, the sun, the moon) where it
+        // dresses the backdrop; then the bursts' figures made in felt and
+        // clay where their motions have them now.
         let unit = super::shapes::made::unit(area.3);
+        if let Some(felt) = song.backdrop_felt() {
+            let mut kit = crate::gui::fx::crafts::Kit::new(unit, &mut frame.behind);
+            felt(&mut kit, (area.2, area.3), heard as f32);
+        }
         frame.craft(unit);
         if let Some(look) = button {
             self.next_button(&mut frame.top, &place, look, song.theme);
         }
         frame.uploads.append(&mut self.atlas.uploads);
-        let empty = frame.instances.is_empty() && frame.top.is_empty() && frame.sprays.is_empty();
-        if !always && empty {
-            return None;
-        }
-        if let Some(felt) = song.theme.shader.and_then(|s| s.felt) {
-            let mut back = Vec::new();
-            let mut kit = crate::gui::fx::crafts::Kit::new(unit, &mut back);
-            felt(&mut kit, (area.2, area.3), heard as f32);
-            frame.instances.splice(0..0, back);
-        }
-        Some(frame)
+        let empty = frame.behind.is_empty()
+            && frame.instances.is_empty()
+            && frame.top.is_empty()
+            && frame.sprays.is_empty();
+        (always || !empty).then_some(frame)
     }
 
     /// The singing's scoring started over (its `starts`th start: a new run
@@ -199,5 +197,26 @@ mod tests {
         let area = (0.0, 0.0, 1600.0, 900.0);
         let frame = stage.scene((&song, false), &idle, area, (0.0, 0.0), &Tint::STAGE);
         assert!(frame.is_none() && stage.targets().is_empty());
+    }
+
+    /// With the lane off and nothing else to show, a theme's things over the
+    /// backdrop (Winter's near snow) still show, behind everything; not
+    /// where the backdrop is not dressed (the Shader tab), nor in a theme
+    /// with none.
+    #[test]
+    fn the_backdrop_s_felt_shows_with_nothing_else() {
+        let singing = Singing::default();
+        let mut song = Song::new(&singing, Vec::new(), None);
+        song.theme = &crate::theme::WINTER;
+        let mut idle = waiting(900.0, true);
+        idle.next = None;
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let mut stage = Stage::default();
+        let frame = stage.scene((&song, false), &idle, area, (3.0, 0.0), &Tint::STAGE);
+        let frame = frame.expect("the snow");
+        assert!(!frame.behind.is_empty() && frame.instances.is_empty());
+        song.backdrop = false;
+        let none = stage.scene((&song, false), &idle, area, (3.0, 0.0), &Tint::STAGE);
+        assert!(none.is_none());
     }
 }
