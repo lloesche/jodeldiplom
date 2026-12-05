@@ -133,7 +133,7 @@ pub(super) fn push(word: &Word, lane: &Lane, fill: Option<f32>, seed: u32) -> Pu
     } else {
         0.0
     };
-    let to = x0 + lane.map.ahead(word.time.0, eased);
+    let to = x0 + lane.map.ahead(word.left, eased);
     // Its lead shrinks to nothing at the word's end, and grows back past
     // it: the end is reached only once the playhead has.
     let at = snake.along(head) / r;
