@@ -99,8 +99,9 @@ pub mod words;
 /// near their source's synced times where those fit the recording
 /// ([`scaffold`]). 8: a file's synced lyrics tag kept as the scaffold of
 /// its plain one ([`sources::found_from`]); a text fits on one scale
-/// ([`fit::fits`]).
-pub const VERSION: u32 = 8;
+/// ([`fit::fits`]). 9: a word's end the path held on into a pause of the
+/// voice, past a plausible length, cut back (`ctc::cut_trailing_pauses`).
+pub const VERSION: u32 = 9;
 
 /// The rate the aligners take the voice at, in Hz.
 pub const VOCALS_RATE: u32 = 16_000;

@@ -183,6 +183,54 @@ fn a_word_is_held_over_singing_but_not_over_a_pause() {
     ));
 }
 
+/// A word whose last letter the path holds on into a pause of the voice
+/// ends a plausible length after its start ([`TYPICAL_TIMES`] its line's
+/// typical word); held as long while the voice sings on, it keeps its
+/// length.
+#[test]
+fn a_word_s_end_does_not_run_on_into_a_pause() {
+    let mut on = vec![WAV2VEC2_960H.blank; 300];
+    let sep = WAV2VEC2_960H.separator;
+    let mut f = 20;
+    for word in ["we", "all"] {
+        f = plant(&mut on, word, f, 2);
+        on[f + 1] = sep;
+        f += 10;
+    }
+    let go = f;
+    let held = plant(&mut on, "go", go, 2);
+    // Its O on for a second: sung a little, then into the pause.
+    let end = go + 50;
+    on[held..end].fill(WAV2VEC2_960H.id('O').unwrap());
+    on[end + 2] = sep;
+    let now = plant(&mut on, "now", end + 40, 2);
+    let e = emissions_of(&on, 0.9);
+    let text = lyrics(&["we all go now"]);
+    let go_end = |pauses: Vec<bool>| {
+        let hints = Hints {
+            pauses,
+            ..Hints::default()
+        };
+        let out = align_emissions(&e, &text, &WAV2VEC2_960H, &CtcSettings::default(), &hints);
+        let w = &out.unwrap().lines[0].words[2];
+        (w.start.unwrap(), w.end.unwrap())
+    };
+    // The lengths: 0.10, 0.16, 1.00 and 0.16 s; typical 0.16.
+    let mut pauses = vec![false; 300];
+    pauses[held + 5..end + 40].fill(true);
+    pauses[now..].fill(true);
+    let (start, cut) = go_end(pauses);
+    assert!((start - go as f64 * FS).abs() < 1e-9);
+    let plausible = TYPICAL_TIMES * 0.16;
+    assert!(
+        (cut - start - plausible).abs() <= FS + 1e-9,
+        "{start} to {cut}"
+    );
+    // Held while the voice sings: its length kept.
+    let (_, kept) = go_end(vec![false; 300]);
+    assert!((kept - end as f64 * FS).abs() < 1e-9, "{kept}");
+}
+
 /// Frame `f` of `e` with `token` at probability `p`, the blank at
 /// `blank`, the other tokens sharing the rest.
 pub(crate) fn set(e: &mut Emissions, f: usize, token: u32, p: f32, blank: f32) {

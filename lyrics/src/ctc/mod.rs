@@ -483,6 +483,9 @@ impl<'a> Job<'a> {
                 word.clip_letters();
             }
         }
+        for line in &mut out.lines {
+            cut_trailing_pauses(&mut line.words, &self.hints.pauses, clock);
+        }
         spread::interpolate(&mut out.lines, self.settings.confident);
         out.timing = Timing {
             detail: Detail::Words,
@@ -490,6 +493,57 @@ impl<'a> Job<'a> {
             fit: None,
         };
         out
+    }
+}
+
+/// The most a word plausibly lasts for each of its letters (seconds) before
+/// its end is suspect ([`cut_trailing_pauses`]): a sung syllable of three
+/// or four letters at a quarter of a second or so, with room to spare.
+pub const SECONDS_A_LETTER: f64 = 0.08;
+
+/// How many times its line's typical word (the median of their lengths) a
+/// word plausibly lasts before its end is suspect ([`cut_trailing_pauses`]).
+pub const TYPICAL_TIMES: f64 = 3.0;
+
+/// `words` (a line's, as the path timed them) with each end the path held
+/// on into a pause of the voice cut back: a word longer than both
+/// [`SECONDS_A_LETTER`] for each of its letters and [`TYPICAL_TIMES`] its
+/// line's typical word loses the frames at its end where `pauses` (of
+/// `clock`'s frames) has the voice silent, down to that plausible length
+/// (and never before its last letter starts). Its last letter's token
+/// costs nothing to stay on, so the path lets a word ending before a pause
+/// run on into it; a word held while the voice still sings keeps its
+/// length. Words set by hand, and all words when the pauses are not known,
+/// are kept as they are.
+fn cut_trailing_pauses(words: &mut [crate::Word], pauses: &[bool], clock: FrameClock) {
+    if pauses.is_empty() {
+        return;
+    }
+    let mut lengths: Vec<f64> = (words.iter())
+        .filter_map(|w| Some(w.end? - w.start?))
+        .collect();
+    if lengths.is_empty() {
+        return;
+    }
+    lengths.sort_by(f64::total_cmp);
+    let typical = lengths[lengths.len() / 2];
+    let frame = clock.time(1) - clock.time(0);
+    for w in words.iter_mut().filter(|w| w.edit.pin.is_none()) {
+        let (Some(start), Some(end)) = (w.start, w.end) else {
+            continue;
+        };
+        let letters = w.text.chars().filter(|c| c.is_alphanumeric()).count();
+        let most = (letters as f64 * SECONDS_A_LETTER).max(TYPICAL_TIMES * typical);
+        if end - start <= most {
+            continue;
+        }
+        let last_letter = w.letters.iter().copied().fold(0.0f32, f32::max);
+        let floor = (start + most).max(start + f64::from(last_letter) + frame);
+        let mut f = clock.nearest(end).min(pauses.len());
+        while f > 0 && clock.time(f - 1) >= floor && pauses[f - 1] {
+            f -= 1;
+        }
+        w.end = Some(clock.time(f).max(floor).min(end));
     }
 }
 
