@@ -27,6 +27,9 @@ use crate::gui::stage::gpu::{Instance, Shape, StageFrame};
 /// How much the string swells where it is pushed (a share of its width):
 /// part of it stays.
 pub const SWELL: f32 = 0.12;
+/// How much more the string swells where the voice presses the new dough
+/// in at most (a share of its swell there): the thumb at the playhead.
+pub const THUMB: f32 = 0.8;
 /// How strong a label's halo in the other ink is (its alpha); solid
 /// wherever the cross-over greys the ink.
 pub const HALO: f32 = 0.65;
@@ -51,7 +54,8 @@ pub const HALO_BAND: f32 = 0.05;
 /// pixels); its glow (linear) and how strong; its mix-ins (the sparkles'
 /// tint toward the dough, the share that twinkles, the share of chips
 /// under the dough, the swell); their sizes (a speck's radius and a
-/// chip's half side in pixels, how many chips).
+/// chip's half side in pixels, how many chips); how much more the string
+/// swells where the voice presses it now (its thumb: [`THUMB`]).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct DoughWord {
@@ -85,7 +89,7 @@ pub struct DoughWord {
     speck: f32,
     chip_side: f32,
     chip_count: u32,
-    pad: f32,
+    thumb: f32,
 }
 
 /// [`DoughWord`]'s fields as `struct DoughWord` declares them.
@@ -120,7 +124,7 @@ const FIELDS: [(&str, &str); 31] = [
     ("speck", "f32"),
     ("chip_side", "f32"),
     ("chip_count", "u32"),
-    ("pad", "f32"),
+    ("thumb", "f32"),
 ];
 
 /// How many bytes a record is.
@@ -251,14 +255,18 @@ pub struct Make<'a> {
     /// How far it is squashed flat (0 standing as made to 1 pressed down:
     /// a word missed), its clay lower.
     pub press: f32,
+    /// How hard the voice presses the new dough in where it is pushed now
+    /// (0 not at all to 1 its hardest: [`THUMB`]).
+    pub thumb: f32,
     /// Where its label's left lies across (pixels), as its layout keeps it
     /// from frame to frame; none: on its flattest stretch.
     pub label: Option<f32>,
 }
 
 /// The farthest a string reaches past its middle line, in half widths:
-/// its swell at most (all of the push, and the most of it kept).
-const SWOLLEN: f32 = 1.0 + SWELL * (1.0 + 0.4 * 1.4);
+/// its swell at most (all of the push pressed its hardest, and the most
+/// of it kept).
+const SWOLLEN: f32 = 1.0 + SWELL * (1.0 + THUMB + 0.4 * 1.4);
 
 /// `word`'s string: its middle line put into `paths`, its piece (the
 /// record, `at` its place among the frame's), and its instance.
@@ -318,7 +326,7 @@ pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instan
             .max(1.2 * unit)
             .min(0.9 * cell),
         chip_count: word.pair.chips.len().min(CHIPS) as u32,
-        pad: 0.0,
+        thumb: THUMB * word.thumb.clamp(0.0, 1.0),
     };
     let margin = r * SWOLLEN + 0.6 * unit + 2.0 * blur + drop + 10.0 * unit + 2.0;
     let [x0, y0, x1, y1] = snake.bounds();
@@ -554,6 +562,7 @@ mod tests {
             emit: 0.0,
             unit: 1.0,
             press: 0.0,
+            thumb: 1.0,
             label: None,
         }
     }

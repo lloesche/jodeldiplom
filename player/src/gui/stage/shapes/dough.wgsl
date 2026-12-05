@@ -155,9 +155,10 @@ fn dough_mix(a: vec3<f32>, b: vec3<f32>, share: f32) -> vec3<f32> {
 }
 
 // How much wider the string is at strip place `s` (a share of its
-// width): where the source pushes now, and part of it kept where it has
-// passed (lumpy by the word's own noise), never sprung back. Its exponent
-// held off the fast maths' huge arguments.
+// width): where the source pushes now (more as the voice presses it, its
+// thumb), and part of it kept where it has passed (lumpy by the word's own
+// noise), never sprung back. Its exponent held off the fast maths' huge
+// arguments.
 fn dough_swell(w: DoughWord, s: f32) -> f32 {
     let x = (s - w.source) / (0.5 * ZONE);
     let near = exp(max(-x * x, -60.0));
@@ -166,7 +167,7 @@ fn dough_swell(w: DoughWord, s: f32) -> f32 {
         kept = near;
     }
     let lump = 0.6 + 0.8 * plate_noise(vec2<f32>(s / 3.0, 0.5), w.seed + 17u);
-    var now = near;
+    var now = near * (1.0 + w.thumb);
     if w.progress >= 1.0 {
         now = 0.0;
     }

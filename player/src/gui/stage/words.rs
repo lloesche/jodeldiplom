@@ -7,10 +7,11 @@
 //! [`SMALLEST_TEXT`] of its size, or a circle, whichever is longest), its
 //! label on its flattest stretch. With the game on each shows as its
 //! bubble ([`super::shapes::pop`]) has it ([`Stage::shown_words`]): the
-//! singing pushing the song's pushed dough in as it fills, held full
-//! thicker and glowing, swelling as it overfills, bursting into clay
-//! beads and felt confetti ([`super::crumbs`]), grey and squashed once
-//! missed.
+//! singing pushing the song's pushed dough in as it fills, no further
+//! than the playhead ([`pushed`]: eased after it, a thumb pressing on),
+//! held full thicker and glowing, swelling as it overfills, bursting into
+//! clay beads and felt confetti ([`super::crumbs`]), grey and squashed
+//! once missed.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -142,7 +143,8 @@ pub(super) enum Dough {
 /// (the same every frame), its half width as drawn (held full, thicker;
 /// overfilling, swelling; missed, thinner), its pair, how far and how well
 /// it is sung, what it was sung at, its glow and the light it gives off,
-/// and how far it is squashed (a word missed).
+/// how far it is squashed (a word missed) and how hard the voice presses
+/// it where it is pushed now.
 pub(super) struct Shown {
     pub word: usize,
     pub key: u64,
@@ -155,6 +157,7 @@ pub(super) struct Shown {
     pub glow: Color,
     pub emit: f32,
     pub press: f32,
+    pub thumb: f32,
 }
 
 /// A word's burst under way: when it began (the singing's clock), which
@@ -193,6 +196,103 @@ fn quality(song: &Song, l: usize, (start, end): (f64, f64), clock: f64) -> f32 {
         hits += f32::from(u8::from(h.hit));
     }
     (hits + PRIOR.0 * PRIOR.1) / (all + PRIOR.0)
+}
+
+/// How slowly the push's front eases after the playhead (seconds: the time
+/// constant of its easing). It aims [`AIM`] of that ahead, so once under
+/// way it trails the playhead by the rest.
+const EASE: f64 = 0.1;
+/// How far ahead of the playhead the front's easing aims, a share of
+/// [`EASE`].
+const AIM: f64 = 0.75;
+/// How far a surge of the push runs ahead of its easing at most (seconds
+/// of the lane's way) and how long from one surge to the next (each word
+/// its own, between these).
+const SURGE: (f64, f64, f64) = (0.16, 0.7, 1.1);
+/// How far the push's front may lead the playhead (half widths of the
+/// string): a surge's squish, never more. The pushed dough, its sparkles
+/// and chips reach [`crate::dough::push::BAND`] past it at most.
+pub(super) const LEAD: f32 = 0.5;
+
+/// How far a word's push surges at `u` seconds since the playhead met its
+/// left (0 to 1): now and then a quick squish forward, then a slower
+/// settle, as a thumb pressing the dough on; each word (`seed`) its own
+/// pace, coming in over its first moments. Smooth in time, and slow
+/// enough settling that the push never goes back ([`pushed`]).
+fn surge(u: f64, seed: u32) -> f64 {
+    if u <= 0.0 {
+        return 0.0;
+    }
+    let pick = |k: i32| f64::from(jodel_looks::math::hash2(seed as i32, k, 91));
+    let period = SURGE.1 + (SURGE.2 - SURGE.1) * pick(0);
+    let f = (u / period + pick(1)).rem_euclid(1.0);
+    let ease = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let shape = if f < 0.3 {
+        ease(f / 0.3)
+    } else {
+        1.0 - ease((f - 0.3) / 0.7)
+    };
+    shape * (u / 0.3).min(1.0)
+}
+
+/// How far `word`'s dough is pushed (its [`crate::dough::push::Stir`]
+/// progress), the playhead at `head` across, the lane going by at `pps`,
+/// its bubble's fill reaching `fill` across (none: full, the word
+/// counted): the front eased after the playhead (from rest, then just
+/// behind it: [`EASE`], [`AIM`]), surging now and then ([`surge`]),
+/// never more than [`LEAD`] past the playhead (less near the word's end,
+/// reached only once the playhead is there) nor past the fill; along the
+/// string's bends. Past the word's end it goes on (the folds done), eased
+/// as before: no pop. Worked out afresh each frame from
+/// where the playhead is, so a seek leaves nothing behind.
+fn pushed(word: &Word, (head, pps): (f32, f32), fill: Option<f32>, seed: u32) -> f32 {
+    let snake = &word.snake;
+    let r = snake.radius.max(0.5);
+    let last = snake.points[snake.points.len() - 1].0;
+    let length = (snake.along(last) / r).max(1e-3);
+    let x0 = word.x.0;
+    let u = f64::from((head - x0) / pps.max(1e-3));
+    // Time on the lane's way: aimed a little ahead (coming in as it
+    // starts), a surge running it on a little more; then eased.
+    let aim = if u > 0.0 {
+        AIM * EASE * (1.0 - (-u / EASE).exp())
+    } else {
+        0.0
+    };
+    let v = u + aim + SURGE.0 * surge(u, seed);
+    let eased = if v > 0.0 {
+        v - EASE * (1.0 - (-v / EASE).exp())
+    } else {
+        0.0
+    };
+    let to = x0 + pps * eased as f32;
+    // Its lead shrinks to nothing at the word's end, and grows back past
+    // it: the end is reached only once the playhead has.
+    let at = snake.along(head) / r;
+    let lead = LEAD.min(0.5 * (length - at).abs());
+    let mut front = (snake.along(to) / r).min(at + lead);
+    if let Some(fill) = fill {
+        front = front.min(snake.along(fill) / r);
+    }
+    crate::dough::push::Stir::progress_at(length, front)
+}
+
+/// The share of line `l`'s frames heard over the last moment before
+/// `clock` that hit: how hard the voice presses its word's dough now.
+fn hit_share(song: &Song, l: usize, clock: f64) -> f32 {
+    let (mut hits, mut all) = (0.0f32, 0.0f32);
+    for h in song.singing.heard_on(l, clock - 0.15, clock) {
+        all += 1.0;
+        hits += f32::from(u8::from(h.hit));
+    }
+    if all > 0.0 {
+        hits / all
+    } else {
+        0.0
+    }
 }
 
 /// A missed word's grey pair in `ui`'s felt: the muted clay sunk toward
@@ -335,6 +435,7 @@ impl Stage {
                     emit: s.emit,
                     unit,
                     press: s.press,
+                    thumb: s.thumb,
                     label: Some(word.x.0 + word.text_at),
                 };
                 (make, word_text(song, word.line, word.word), word.px)
@@ -383,8 +484,9 @@ impl Stage {
     /// The `words` showing in the window `(x, w)` across at `clock` (the
     /// singing's time), each as it shows for its string of dough, the
     /// singing at `tier` this frame: coming (its background dough), being
-    /// sung (the pushed dough following the voice, how well it is sung
-    /// smoothed), held full (thicker, glowing more), overfilling
+    /// sung (the pushed dough following the voice as far as the playhead
+    /// and pressed in there, how well it is sung smoothed), held full
+    /// (thicker, glowing more), overfilling
     /// (swelling, giving off light), missed (grey, squashed); gone once
     /// torn, its burst under way said apart. A word shows until its right
     /// end leaves the window on the left.
@@ -437,6 +539,7 @@ impl Stage {
                 glow: Color::TRANSPARENT,
                 emit: 0.0,
                 press: 0.0,
+                thumb: 0.0,
             };
             let Some(b) = bubbles.liquid(song.game, word.line, word.word) else {
                 shown.push(s);
@@ -460,8 +563,12 @@ impl Stage {
                 ends: word.x,
                 across: &across,
             };
-            let long = (x1 - x0).max(1.0);
-            s.progress = ((pop::front(&b, &at) - x0) / long).clamp(0.0, 1.0);
+            // The bubble's fill holds the push back until the word counts
+            // (then it is full: the playhead alone leads).
+            let fill = pop::front(&b, &at);
+            let fill = (fill < x1 - 0.5).then_some(fill);
+            let u = f64::from((lane.head - x0) / lane.pps.max(1e-3));
+            s.progress = pushed(word, (lane.head, lane.pps), fill, seed);
             s.quality = quality(song, word.line, word.time, clock);
             let swell = b.swelling().unwrap_or(0.0) as f32;
             s.radius *= b.pump() as f32 * (1.0 + 0.14 * swell);
@@ -479,6 +586,12 @@ impl Stage {
                 };
                 s.glow = glow(song.theme, mix.tier, sung);
                 s.emit = (0.12 * b.glow() as f32 + 0.45 * swell).min(0.6);
+                if clock <= end {
+                    // The thumb: pressing as the voice hits, harder as
+                    // the dough surges.
+                    let hits = hit_share(song, word.line, clock);
+                    s.thumb = hits * (0.5 + 0.5 * surge(u, seed) as f32);
+                }
             }
             shown.push(s);
         }
@@ -598,6 +711,97 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A long word sung on its note from its start counts early, but its
+    /// push follows the playhead, eased: never more than [`super::LEAD`]
+    /// ahead of it, never far behind, never going back, reaching the
+    /// word's end only once the playhead has; seeking back starts it over
+    /// from where the playhead is, nothing left ahead.
+    #[test]
+    fn a_long_word_is_pushed_as_far_as_the_playhead() {
+        use crate::dough::push::Stir;
+        use crate::gui::stage::Lane;
+        let line = jodel_lyrics::Line {
+            words: vec![jodel_lyrics::Word {
+                start: Some(1.0),
+                end: Some(5.0),
+                confidence: 0.9,
+                ..jodel_lyrics::Word::new("streeetch")
+            }],
+            ..jodel_lyrics::Line::default()
+        };
+        let lyrics = std::sync::Arc::new(jodel_lyrics::Lyrics {
+            lines: vec![line],
+            source: jodel_lyrics::Source::Unknown,
+            timing: jodel_lyrics::Timing::default(),
+        });
+        let mut melody = jodel_rhythm::waveform::Melody {
+            cents: vec![0; 800],
+            sure: vec![0; 800],
+        };
+        for i in 100..500 {
+            melody.cents[i] = if i < 300 { 6000 } else { 6200 };
+            melody.sure[i] = 255;
+        }
+        let mut singing = Singing::default();
+        let notes = crate::core::singing::melodic(&melody);
+        singing.prepare(std::path::Path::new("a"), &lyrics, &notes);
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let mut stage = Stage::default();
+        let (mut heard, mut last) = (0u32, 0.0f32);
+        let (mut counted, mut middle, mut full, mut near) = (false, false, false, 0);
+        // Sung through, then from a seek back to 2.5 s on to its end.
+        let times = (30..=320).chain(150..=320).map(|f| f as f64 / 60.0);
+        for (k, now) in times.enumerate() {
+            if k == 291 {
+                // The seek back: heard again from there.
+                heard = (now * 100.0).floor() as u32;
+                last = 0.0;
+            }
+            while f64::from(heard) / 100.0 <= now {
+                let t = f64::from(heard) / 100.0;
+                singing.hear(t, singing.word_at(t).map(|(_, c)| c as f32));
+                heard += 1;
+            }
+            let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(8.0));
+            let lane = Lane::new(area, now);
+            let words = stage.lay_words(&song, &lane, (now - 10.0, now + 10.0));
+            let (shown, _) = stage.shown_words(&song, (&lane, (0.0, area.2)), &words, (now, None));
+            let Some(s) = shown.first() else {
+                assert!(now > 5.0, "{now:.3}: it shows until it bursts");
+                continue;
+            };
+            let word = &words.laid[s.word];
+            let snake = &word.snake;
+            let r = snake.radius;
+            let length = snake.along(snake.points[snake.points.len() - 1].0) / r;
+            let head = snake.along(lane.head) / r;
+            let at = |front: f32| Stir::progress_at(length, front);
+            let p = s.progress;
+            assert!(p >= last - 1e-6, "{now:.3}: it went back, {last} to {p}");
+            last = p;
+            assert!(p <= at(head + super::LEAD) + 1e-5, "{now:.3}: ahead");
+            let mut bubbles = crate::gui::stage::shapes::pop::Bubbles::new(&singing, now);
+            let b = bubbles.liquid(true, 0, 0).expect("its bubble");
+            counted |= b.pops_at.is_some() && now < 1.6;
+            if head > 0.0 && head < length {
+                // The playhead on the word: the push near it once it
+                // counts (its bubble swept full), short of the word's end.
+                let behind = (super::EASE * f64::from(lane.pps)) as f32 / r + 0.5;
+                if b.parts.iter().all(|q| q.level >= 1.0) {
+                    assert!(p >= at(head - behind) - 1e-5, "{now:.3}: too far behind");
+                    near += 1;
+                }
+                assert!(p < at(length), "{now:.3}: at its end early");
+                middle |= (head / length - 0.5).abs() < 0.05;
+            }
+            if head > length + 0.5 * (super::EASE * f64::from(lane.pps)) as f32 / r {
+                full |= p >= at(length);
+            }
+        }
+        assert!(counted && middle && full, "{counted} {middle} {full}");
+        assert!(near > 200, "the push held to the playhead {near} frames");
     }
 
     /// A word sung seven seconds, longer than the lane behind the

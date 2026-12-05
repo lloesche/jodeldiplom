@@ -384,10 +384,24 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
 - **Words** (`stage/words.rs`, `Stage::shown_words`): every word is a
   dough word (`Stage::dough_words`) in the song's pair; a one-note word is
   a straight string, the same clay piece. The game logic is the bubbles'
-  as before (`shapes::pop::Tubes`, `Liquid`): the pushed share is how far
-  the bubble is filled (`pop::front`), the quality the share of the
-  word's frames heard that hit so far, a running mean from a prior of six
-  frames at 0.6 (so it moves smoothly from the first frame). Held full the
+  as before (`shapes::pop::Bubbles`, `Liquid`; the tenth that counts a
+  word is unchanged), but the push only shows as far as the playhead
+  (`words::pushed`): its front eases after the playhead (from rest, then
+  just behind it), now and then surging a little ahead and settling, as
+  a thumb pressing the dough on (each word its own pace, smooth in time,
+  never going back), never more than `words::LEAD` (a quarter of the
+  string's width) past the playhead, and short of the word's end until
+  the playhead has passed it; along the string's bends
+  (`Snake::along`, `Stir::progress_at`). The pushed dough, its sparkles
+  and its confetti lie at most `push::BAND` past the front. A word not
+  counted yet is also held to its bubble's fill (`pop::front`); once it
+  counts the playhead alone leads, and past the word's end the push goes
+  on to its end, eased. While the voice hits, the string swells more
+  where it is pushed now (`Make::thumb`, up to `dough::THUMB`), harder as
+  the dough surges. All of it is worked out each frame from where the
+  playhead is, so a seek leaves nothing behind. The quality is the share
+  of the word's frames heard that hit so far, a running mean from a prior
+  of six frames at 0.6 (so it moves smoothly from the first frame). Held full the
   string is thicker (`Liquid::pump`) and glows more; overfilling it
   swells 14 % and gives off light; torn it is gone. A word missed (over,
   never full) is grey clay (the muted clay sunk toward the ground, what

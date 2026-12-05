@@ -100,6 +100,27 @@ impl Snake {
         a.1 + (b.1 - a.1) * t
     }
 
+    /// How far along its middle line `x` across is from its first point
+    /// (pixels, as [`Snake::put`] counts): along its bends, straight on
+    /// past its ends (before its first point, less than 0).
+    pub fn along(&self, x: f32) -> f32 {
+        let p = &self.points;
+        let mut along = 0.0;
+        if x <= p[0].0 {
+            return x - p[0].0;
+        }
+        for w in p.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let long = (b.0 - a.0).hypot(b.1 - a.1);
+            if x <= b.0 {
+                let t = (x - a.0) / (b.0 - a.0).max(1e-6);
+                return along + long * t;
+            }
+            along += long;
+        }
+        along + (x - p[p.len() - 1].0)
+    }
+
     /// Its middle: half way across, half way between its highest and its
     /// lowest; what it bulges round.
     pub fn centre(&self) -> (f32, f32) {

@@ -41,6 +41,14 @@ pub const FOLD_TO: f32 = FOLD_FROM + 0.22 + 0.18;
 /// across counts this much more: the zone a lobe round the source, its
 /// front curved), and how much its edge wavers (a share of the reach).
 pub const ROUND: (f32, f32) = (1.6, 0.35);
+/// How far ahead of the source the push's front is (half widths): where
+/// the pushed dough meets the old about half and half
+/// ([`Stir::progress_at`]).
+pub const EDGE: f32 = 1.0;
+/// How far past the front any of the pushed dough reaches at most, its
+/// sparkles and chips too (half widths: its kneading's farthest wisps
+/// lie up to 0.9 past it, a step a little more).
+pub const BAND: f32 = 1.25;
 /// How far the source goes along in a step at most: a step count follows
 /// from a word's length.
 const STEP_ALONG: f32 = 0.32;
@@ -116,6 +124,22 @@ impl Stir {
     pub fn bits(&self) -> (u32, u32) {
         let n = |per: f32, most: u32| ((per * self.length).ceil() as u32).clamp(1, most);
         (n(BITS_PER.0, MOST.0), n(BITS_PER.1, MOST.1))
+    }
+
+    /// The progress that puts the push's front `front` half widths along
+    /// a word `length` long (before its start: 0; far enough past its end
+    /// that the folds are done: 1). The front is [`EDGE`] ahead of the
+    /// source, where the pushed dough meets the old half and half.
+    pub fn progress_at(length: f32, front: f32) -> f32 {
+        let span = Stir {
+            seed: 0,
+            length,
+            quality: 0.0,
+            progress: 0.0,
+            seek: 0,
+        }
+        .span();
+        ((front - EDGE + 0.55 * ZONE) / span).clamp(0.0, 1.0)
     }
 
     /// The step the singing has reached.

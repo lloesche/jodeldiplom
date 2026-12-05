@@ -1123,8 +1123,8 @@ next word; a one-note word a straight piece of clay), its label on its
 flattest stretch. Every word of a song is in one pair of doughs from the
 theme's list, chosen by its cover's colours (else fixed by the song): the
 unsung background dough (Classic's first pair, yellow, in the default
-look), and the dough your singing pushes in from the word's start,
-kneaded in only at the front, its leftover streaks narrower the better
+look), and the dough your singing pushes in from the word's start as
+far as the playhead, kneaded in only at the front, its leftover streaks narrower the better
 you sing. The tier never shows as the pushed colour: it shows as the
 word's glow, its sparkles (none at Good, dense at Diva) and its confetti
 (more the longer the streak). Your voice is a glowing bead of clay at
@@ -1377,7 +1377,12 @@ and a smaller burst a step up.
 The notes are **bubbles** that fill as you hit them (a gap of a
 consonant under 60 ms bridged), from the note's start to a level: how
 much of it you hit. On the stage a word's bubble is its string of dough,
-the pushed dough following how far it is filled; in the lyrics set in
+the pushed dough kneaded in as far as the playhead, not ahead of it:
+its front eases after the playhead, now and then squishing a little
+ahead and settling, as if a thumb pressed the new colour in where you
+sing (the string swelling there while you hit), and reaches the word's
+end only once the playhead has (a word not counted yet no further than
+its bubble is filled); in the lyrics set in
 the middle it is a glowing liquid poured into the bar under the word,
 its front rippling. The moment a word counts all its bubbles fill, the
 part already sung and the part to come: a quick sweep to full (0.2 s).

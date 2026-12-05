@@ -1,8 +1,10 @@
 //! The words' dough on the GPU (`docs/felt-plan.md`, stage 1): the rules
 //! the kneading keeps (it mixes only at the front, a finished word has no
 //! gradient along it, the leftovers follow the singing, every cell is
-//! pushed and frozen), and the strings as the stage draws them (a word
-//! mid-push and sung through against their goldens, no seam across a
+//! pushed and frozen, the push's front is where it is put), and the
+//! strings as the stage draws them (nothing of the push ahead of its
+//! front, a word mid-push and sung through against their goldens, no
+//! seam across a
 //! bent string, the label readable at every step of the push), and what
 //! the dough costs the GPU. Skipped without a GPU, but where
 //! `JODEL_REQUIRE_GPU=1` asks for one.
@@ -11,7 +13,7 @@ use std::path::PathBuf;
 
 use iced::Color;
 use jodeldiplom::dough::colour::{self, Srgb};
-use jodeldiplom::dough::push::{Stir, ZONE};
+use jodeldiplom::dough::push::{Stir, BAND, ZONE};
 use jodeldiplom::dough::Pair;
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::gpu::knead::{Kneader, Worked, DYE_S, DYE_T};
@@ -234,6 +236,130 @@ fn the_leftovers_follow_the_singing() {
     assert!(shaky > 0.4, "shakily: {shaky}");
 }
 
+/// The push's front is where it is put ([`Stir::progress_at`]): pushed
+/// frame by frame, sung well or shakily, none of the pushed dough lies
+/// more than [`BAND`] past the front, and about half of it lies at the
+/// front itself (its mix with the old).
+#[test]
+fn the_push_s_front_is_where_it_is_put() {
+    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+        return;
+    };
+    let gpu = (&device, &queue);
+    let mut kneader = Kneader::new(&device);
+    for (key, (seed, quality, length)) in [(3, 0.9, 40.0), (8, 0.2, 40.0), (12, 0.6, 20.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut pushed_at = 0;
+        for f in 0..=60 {
+            let front = length * f as f32 / 60.0;
+            let stir = Stir {
+                seed,
+                length,
+                quality,
+                progress: Stir::progress_at(length, front),
+                seek: 0,
+            };
+            let (_, cells) = stirred(gpu, &mut kneader, (key as u64, stir));
+            let mut edge = f32::NEG_INFINITY;
+            for i in 0..DYE_S as usize {
+                let most = (0..DYE_T as usize)
+                    .map(|j| cells[j * DYE_S as usize + i])
+                    .fold(0.0f32, f32::max);
+                if most > 0.0 {
+                    edge = i as f32 / DYE_S as f32 * length;
+                }
+            }
+            assert!(
+                edge <= front + BAND,
+                "seed {seed}: pushed at {edge:.2}, its front at {front:.2}"
+            );
+            let (a, b) = (column(front - 1.5, length), column(front - 0.5, length));
+            if front > 3.0 && front < length - 1.0 && mean(&cells, (a, b.max(a + 1))) > 0.3 {
+                pushed_at += 1;
+            }
+        }
+        assert!(pushed_at > 40, "seed {seed}: pushed short of the front");
+    }
+}
+
+/// Nothing of the push lies ahead of its front, as the stage draws it: a
+/// word bent over three notes, pushed frame by frame to fronts along it
+/// with its sparkles and confetti at their thickest and the voice
+/// pressing its hardest, is past [`BAND`] beyond its front pixel for
+/// pixel the word not pushed at all (no pushed dough, no sparkle, no
+/// chip).
+#[test]
+fn nothing_of_the_push_lies_ahead_of_its_front() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    let notes = [
+        (60.0, 200.0, 70.0),
+        (200.0, 330.0, 40.0),
+        (330.0, 500.0, 72.0),
+    ];
+    let snake = Snake::through(&notes, (60.0, 500.0), 19.0);
+    let r = snake.radius;
+    let length = snake.along(snake.points[snake.points.len() - 1].0) / r;
+    let look = jodeldiplom::themes::dough::built_in("classic");
+    let draw = |gpu: &mut Offscreen, key: u64, front: Option<f32>| {
+        let make = Make {
+            key,
+            snake: &snake,
+            radius: r,
+            pair: &pair,
+            progress: front.map_or(0.0, |f| Stir::progress_at(length, f)),
+            quality: 0.6,
+            seek: 0,
+            seed: 23,
+            look,
+            sparkle: 1.0,
+            confetti: 1.0,
+            glow: Color::TRANSPARENT,
+            emit: 0.0,
+            unit: 1.0,
+            press: 0.0,
+            thumb: if front.is_some() { 1.0 } else { 0.0 },
+            label: None,
+        };
+        let mut frame = StageFrame::bare(0.0, &CLASSIC);
+        Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
+        shown(gpu, &frame)
+    };
+    let unpushed = draw(&mut gpu, 2, None);
+    let mut looked = 0;
+    for f in 0..=90 {
+        let front = -1.0 + (length + 1.0) * f as f32 / 90.0;
+        let pixels = draw(&mut gpu, 1, Some(front));
+        if f % 30 == 15 {
+            dump(&format!("front-{f}"), &pixels);
+        }
+        // Well inside the string, clear of its round ends' rims (where a
+        // tenth of a pixel of its swell shows).
+        for x in 80..478 {
+            if snake.along(x as f32) / r <= front + BAND {
+                continue;
+            }
+            for dy in [-7.0, 0.0, 7.0] {
+                let y = (snake.y_at(x as f32) + dy).round() as u32;
+                let k = (y * SIZE.0 + x) as usize;
+                let off = (0..3).map(|c| pixels[k][c].abs_diff(unpushed[k][c])).max();
+                assert!(
+                    off.unwrap_or(0) <= 24,
+                    "front {front:.2}: ({x}, {y}) {:?} against {:?}",
+                    pixels[k],
+                    unpushed[k]
+                );
+                looked += 1;
+            }
+        }
+    }
+    assert!(looked > 10_000, "{looked}");
+}
+
 /// The scene the render tests draw: one word over three notes in `pair`,
 /// sung `progress` of the way, well, with or without its sparkles and
 /// confetti and its label; on a plain dark ground.
@@ -267,6 +393,7 @@ fn scene(
         emit: 0.0,
         unit: 1.0,
         press: 0.0,
+        thumb: 0.0,
         label: None,
     };
     let mut frame = StageFrame::bare(0.0, &CLASSIC);
@@ -431,6 +558,7 @@ fn steepest(gpu: &mut Offscreen, notes: &[(f32, f32, f32)], name: &str) -> (f32,
         emit: 0.0,
         unit: 1.0,
         press: 0.0,
+        thumb: 0.0,
         label: None,
     };
     let mut frame = StageFrame::bare(0.0, &CLASSIC);

@@ -181,6 +181,7 @@ fn scene(
                 emit: 0.0,
                 unit,
                 press: 0.0,
+                thumb: 0.0,
                 label: None,
             };
             (make, word.text, 24.0 * scale)
