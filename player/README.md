@@ -1992,7 +1992,28 @@ screen's, the Mixer's strips, meters (columns of clay LEDs) and faders
 (knobs of clay) too; Karaoke mode's own pieces (the multiplier's clay
 disc and its name's felt, the score's and the count-in's felt, Next's
 clay) in the same felt and clay, by the stage's shader: the player needs
-a GPU, and without one it says so and does not start.
+a GPU, and without one it says so and does not start. Each theme has a
+felt of its own (Classic, and Plain under it, a deep warm burgundy;
+Halloween purple, Winter a frosty blue-grey, Spring a soft dark sage,
+Summer a deep teal, Fall a warm dark brown).
+
+The words of Karaoke mode are being made into strings of dough
+(`docs/felt-plan.md`; its first stage is built, the screen itself comes
+next): a word over several notes is one flattened string of clay bent
+along its notes (`gui::stage::shapes::dough`), into which the singing
+pushes a second dough from the word's start, kneaded only at the front
+where the two meet, by a compute pass on the GPU worked step by step as
+the word is sung (`gui::stage::gpu::knead`: a mass-keeping push felt only
+in a short zone at the front, at most two folds, the colours mixed as
+pigments in absorbance, the string swelling where it is pushed and
+keeping part of it, the leftover streaks of the old dough by how well the
+word is sung). Sparkles and confetti are carried in with the pushed dough
+and frozen with it; each glyph of a word's label is inked dark or light
+by the dough under it, crossing over as the front passes, on a soft halo
+in the other ink. Each song takes one pair of doughs from its
+theme's (`dough.toml`, `docs/themes.md`), by its picture's colours or its
+id. `examples/dough_words.rs` draws words in every theme, pushed part of
+the way and sung through.
 
 Karaoke mode makes it fullscreen.
 

@@ -3,9 +3,11 @@
 //! ([`crate::gui::shader_check`]): the word bubbles ([`pop`]: a tube
 //! through a word's notes, [`snake`], filled with its liquid, [`liquid`]),
 //! the score meter and the shine's other looks ([`glory`]), the rays
-//! behind the result diploma ([`rays`]), and the stage's own pieces of
-//! felt and clay ([`made`]), which the diploma is made of.
+//! behind the result diploma ([`rays`]), the stage's own pieces of
+//! felt and clay ([`made`]), which the diploma is made of, and the
+//! words' strings of dough ([`dough`]).
 
+pub mod dough;
 pub mod glory;
 pub mod liquid;
 pub mod made;

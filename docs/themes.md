@@ -22,6 +22,7 @@ themes/<name>/
   theme.toml        its name and the theme it is based on (later: colours, grade, effects)
   events.toml       the jingle each event plays, a line an event (event = "jingle")
   swaps.toml        the instruments it swaps, a line an instrument (instrument = "instrument")
+  dough.toml        the dough Karaoke mode's words are made of: its pairs and mix-ins
   looks/            (later) the theme's own look settings
   story.txt         (later) instructions for the story's language model
   assets/           (later) pictures, textures, fonts
@@ -57,6 +58,39 @@ is not a name is noted and passed over.
 - The diploma's sheet's own sounds (its paper, pen, stamps and tunes)
   are played in code on instruments of their own, with the theme's swaps.
 
+`dough.toml` says what Karaoke mode's words are made of
+(`docs/felt-plan.md`, `player/src/themes/dough.rs`): the pairs of doughs
+its songs take, and the mix-ins kneaded in with the pushed dough. Plain's
+says every key, with Classic's pairs (Halloween's, shortened):
+
+```toml
+[sparkle]                 # fine silvery specks
+on = true
+tiers = [0.0, 0.2, 0.45, 0.7, 1.0]   # how dense at each tier, Good first
+tint = 0.12               # tinted this much toward the dough
+twinkle = 0.2             # the share that twinkles on the beat
+size = 0.9                # a speck's radius, in points
+
+[confetti]                # small square chips in the pair's chip colours
+on = true
+full_at = 32              # the streak at which there are the most
+under = 0.33              # the share seen faintly under the dough
+size = 0.05               # a chip's side, a share of the string's width
+
+[[pair]]
+unsung = "#814A98"        # the background dough, before it is sung
+pushed = "#F48405"        # the dough the singing pushes in
+chips = ["#FFF6A2", "#039DA3", "#02509E", "#58C5E0", "#F084AA"]
+```
+
+A pair needs both its doughs (`#RRGGBB`) and one to five chips that read
+(more are let go; a pair without one is passed over, noted in the trace); the built-in pairs keep the chip rule
+(`player/src/dough/pairs.rs`: each chip seen against the pushed dough and
+their mix, apart from the background dough and from the others). A song
+takes the pair whose background dough is nearest a main colour of its
+cover or story picture, else one fixed by its id (`dough::choose`). The
+first pair is the default look's: Classic's and Plain's is yellow.
+
 ## Layers
 
 Every file is read by its path in a theme, through layers, one file at a
@@ -73,7 +107,14 @@ time (`player/src/themes.rs`, the one way theme data is read):
 
 `events.toml` and `swaps.toml` are read in all of a theme's layers, key by
 key: the user's line stands over the built-in theme's, which stands over
-its base's (`player/src/themes/table.rs`). The user's file holds the
+its base's (`player/src/themes/table.rs`). `dough.toml` likewise, the
+pairs whole from the first layer that lists any that read, each mix-in's
+key from the first layer where it reads (a theme says only what it
+changes: Winter its sparkles' density at each tier, besides its pairs),
+the built-in Plain's file last under every theme: it is the one place
+the defaults are written. A value that does not read, or is out of its
+range (a share outside 0 to 1, say), is noted and passed over, the layer
+beneath it standing. The user's file holds the
 user's lines alone (the Themes tab writes it, nothing of the built-in
 file copied into it) and goes once it maps nothing; **Set back** takes the
 user's line away, the one beneath standing again. Every built-in theme is
@@ -135,6 +176,7 @@ nothing is written to the libraries that session (the player says so).
 ## Later
 
 The rest of the theme as data: colours, fire, bulbs, coins, grade,
-effects, the menus' dress, the story's instructions (`story.txt`), its
+effects, the menus' dress (each theme's felt is its `Ui`'s ground, panel
+and raised colours, in code for now), the story's instructions (`story.txt`), its
 assets and its own look settings (`looks/`); the diploma's sheet's sounds
 as events of their own.

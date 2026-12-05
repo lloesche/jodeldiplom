@@ -28,6 +28,7 @@
 //! where both are needed ([`catalog`]).
 
 pub mod catalog;
+pub mod dough;
 pub mod events;
 pub mod migrate;
 pub mod swaps;

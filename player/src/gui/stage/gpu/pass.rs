@@ -1,14 +1,17 @@
 //! The stage's pass ([`StagePass`]): a pipeline a [`Group`], what they
 //! read (the window's numbers, the text's atlas, the tubes' lines, the
 //! effects' looks, the music, the diploma's sheet baked, how the theme
-//! dresses the effects, and the felt's and the clay's swatches), and a
-//! frame's shapes in runs of a group.
+//! dresses the effects, the felt's and the clay's swatches, the words'
+//! dough and their records), and a frame's shapes in runs of a group; the
+//! words' dough worked before they are drawn ([`super::knead`]).
 
 use super::bake::Bake;
 use super::groups::{runs, Runs};
+use super::knead::Kneader;
 use super::{shader, Feed, Group, Instance, Screen, ATLAS, SCREEN_BYTES};
 use crate::gui::fx::Fx;
 use crate::gui::particles::{uniform_entry, MUSIC_BYTES};
+use crate::gui::stage::shapes::dough::{DoughWord, WORD_BYTES};
 use crate::gui::widgets::plate::gpu as plates;
 use crate::theme::UNIFORM_BYTES as THEME_BYTES;
 
@@ -84,6 +87,69 @@ pub struct StagePass {
     /// The felt's and the clay's swatches and their sampler (the stage's
     /// pieces of felt and clay, [`Group::Made`]).
     swatches: plates::Swatches,
+    /// The words' dough, made with the first word drawn ([`Group::Dough`]),
+    /// a placeholder for its strips until then, and the words' records.
+    kneader: Option<Kneader>,
+    no_dye: wgpu::Buffer,
+    doughs: wgpu::Buffer,
+}
+
+impl StagePass {
+    /// The words' strips and their bits' grids, as the shaders read them
+    /// (a placeholder until the first word).
+    fn dye(&self) -> &wgpu::Buffer {
+        self.kneader.as_ref().map_or(&self.no_dye, Kneader::dye)
+    }
+}
+
+/// What the stage's pipelines read, as their layout says it: the window's
+/// numbers, the atlas and its sampler, the tubes' lines, the effects'
+/// looks, the music, the diploma's sheet baked, the theme, the felt's and
+/// the clay's swatches and their sampler, the words' dough (their strips
+/// and their bits' grids, in one buffer) and their records; the last two
+/// read in the vertex stage too (a label's glyph's dough, once a glyph).
+fn layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
+    let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    let sampler = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    };
+    let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
+    vec![
+        wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: both,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(SCREEN_BYTES),
+            },
+            count: None,
+        },
+        texture(1, true),
+        sampler(2),
+        read_entry(3, 16, wgpu::ShaderStages::FRAGMENT),
+        uniform_entry(4, LOOKS_BYTES),
+        uniform_entry(5, MUSIC_BYTES),
+        uniform_entry(7, THEME_BYTES),
+        texture(6, false),
+        texture(8, true),
+        texture(9, true),
+        sampler(10),
+        read_entry(11, 4, both),
+        read_entry(12, WORD_BYTES, both),
+    ]
 }
 
 /// A texture of the atlas's format, `side` square, and its view.
@@ -108,12 +174,36 @@ fn atlas_texture(device: &wgpu::Device, side: u32) -> (wgpu::Texture, wgpu::Text
 
 /// A buffer of tubes' points, `size` bytes.
 fn paths_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    storage_buffer(device, "jodeldiplom stage paths", size.max(16))
+}
+
+/// A storage buffer the stage's shaders read, `size` bytes.
+fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("jodeldiplom stage paths"),
-        size: size.max(16),
+        label: Some(label),
+        size,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+/// A storage entry at `binding` read in the stages `visibility`, `least`
+/// bytes at least.
+fn read_entry(
+    binding: u32,
+    least: u64,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(least),
+        },
+        count: None,
+    }
 }
 
 impl StagePass {
@@ -139,65 +229,7 @@ impl StagePass {
     ) -> StagePass {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jodeldiplom stage"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(SCREEN_BYTES),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(16),
-                    },
-                    count: None,
-                },
-                uniform_entry(4, LOOKS_BYTES),
-                uniform_entry(5, MUSIC_BYTES),
-                uniform_entry(7, THEME_BYTES),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                swatch_entry(8),
-                swatch_entry(9),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 10,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &layout_entries(),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("jodeldiplom stage"),
@@ -237,6 +269,8 @@ impl StagePass {
         let theme = uniform("jodeldiplom stage theme", THEME_BYTES);
         let bake = (groups.contains(&Group::Made)).then(|| Bake::new(device, &pipeline_layout));
         let swatches = swatches.clone();
+        let no_dye = storage_buffer(device, "jodeldiplom dough", 4);
+        let doughs = storage_buffer(device, "jodeldiplom doughs", WORD_BYTES);
         let reads = Reads {
             layout: &layout,
             looks: &looks,
@@ -246,6 +280,8 @@ impl StagePass {
             atlas: &atlas_view,
             paths: &paths,
             swatches: &swatches,
+            dye: &no_dye,
+            doughs: &doughs,
         };
         let bind = reads.bind(device, &uniforms, None);
         let bound = bake.as_ref().map_or(0, Bake::generation);
@@ -269,6 +305,9 @@ impl StagePass {
             bake,
             bound,
             swatches,
+            kneader: None,
+            no_dye,
+            doughs,
         }
     }
 
@@ -303,6 +342,7 @@ impl StagePass {
         if !paths.is_empty() {
             queue.write_buffer(&self.paths, 0, paths);
         }
+        grown |= self.knead((device, queue), feed.doughs);
         let screen = Screen {
             size: [size.0 as f32, size.1 as f32],
             srgb: if self.linear { 1.0 } else { 0.0 },
@@ -316,6 +356,8 @@ impl StagePass {
         queue.write_buffer(&self.looks, 0, bytemuck::cast_slice(&feed.looks.0));
         let theme = feed.theme.uniform();
         queue.write_buffer(&self.theme, 0, bytemuck::bytes_of(&theme));
+        // (Each field borrowed apart: the bake is worked as it reads them.)
+        let dye = self.kneader.as_ref().map_or(&self.no_dye, Kneader::dye);
         let reads = Reads {
             layout: &self.layout,
             looks: &self.looks,
@@ -325,6 +367,8 @@ impl StagePass {
             atlas: &self.atlas_view,
             paths: &self.paths,
             swatches: &self.swatches,
+            dye,
+            doughs: &self.doughs,
         };
         let baked = (self.bake.as_mut())
             .and_then(|bake| bake.frame((device, queue), (feed.instances, &screen, size), &reads));
@@ -401,14 +445,42 @@ impl StagePass {
         }
     }
 
-    /// What the pipelines read made again where the atlas or the tubes'
-    /// lines `grown`, or the sheet's bake is another.
-    fn rebind(&mut self, device: &wgpu::Device, grown: bool) {
-        let generation = self.bake.as_ref().map_or(0, Bake::generation);
-        if !grown && generation == self.bound {
-            return;
+    /// The words' dough `doughs` worked up to where each is sung (the
+    /// kneader made with the first), their records filled in (their strip
+    /// and its layer, the length it was stirred at) and sent over: whether
+    /// what the pipelines read grew.
+    fn knead(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        doughs: &[crate::gui::stage::shapes::dough::Piece],
+    ) -> bool {
+        if doughs.is_empty() {
+            return false;
         }
-        let reads = Reads {
+        let kneader = self.kneader.get_or_insert_with(|| Kneader::new(device));
+        let orders: Vec<(u64, crate::dough::push::Stir)> =
+            doughs.iter().map(|d| (d.key, d.stir)).collect();
+        let (worked, mut grown) = kneader.work((device, queue), &orders);
+        let records: Vec<DoughWord> = (doughs.iter().zip(worked))
+            .map(|(d, w)| {
+                let mut word = d.word;
+                word.worked(w, &d.stir);
+                word
+            })
+            .collect();
+        let bytes: &[u8] = bytemuck::cast_slice(&records);
+        if self.doughs.size() < bytes.len() as u64 {
+            let size = (bytes.len() as u64).next_power_of_two();
+            self.doughs = storage_buffer(device, "jodeldiplom doughs", size);
+            grown = true;
+        }
+        queue.write_buffer(&self.doughs, 0, bytes);
+        grown
+    }
+
+    /// What the pipelines read but their numbers and the sheet's bake.
+    fn reads(&self) -> Reads<'_> {
+        Reads {
             layout: &self.layout,
             looks: &self.looks,
             music: &self.music,
@@ -417,7 +489,19 @@ impl StagePass {
             atlas: &self.atlas_view,
             paths: &self.paths,
             swatches: &self.swatches,
-        };
+            dye: self.dye(),
+            doughs: &self.doughs,
+        }
+    }
+
+    /// What the pipelines read made again where the atlas, the tubes'
+    /// lines or the dough `grown`, or the sheet's bake is another.
+    fn rebind(&mut self, device: &wgpu::Device, grown: bool) {
+        let generation = self.bake.as_ref().map_or(0, Bake::generation);
+        if !grown && generation == self.bound {
+            return;
+        }
+        let reads = self.reads();
         let baked = self.bake.as_ref().and_then(Bake::view);
         self.bind = reads.bind(device, &self.uniforms, baked);
         self.bound = generation;
@@ -466,6 +550,8 @@ pub(super) struct Reads<'a> {
     atlas: &'a wgpu::TextureView,
     paths: &'a wgpu::Buffer,
     swatches: &'a plates::Swatches,
+    dye: &'a wgpu::Buffer,
+    doughs: &'a wgpu::Buffer,
 }
 
 impl Reads<'_> {
@@ -525,22 +611,16 @@ impl Reads<'_> {
                     binding: 10,
                     resource: wgpu::BindingResource::Sampler(&self.swatches.tiled),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: self.dye.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: self.doughs.as_entire_binding(),
+                },
             ],
         })
-    }
-}
-
-/// A swatch's entry at `binding`: filtered, two channels.
-fn swatch_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
     }
 }
 
@@ -592,4 +672,62 @@ pub(super) fn make(
         multiview_mask: None,
         cache: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the stage's pipelines read stays within the least limits the
+    /// player asks a device for (WebGPU's downlevel ones): no stage reads
+    /// more storage buffers, uniform buffers, textures or samplers than
+    /// they allow, the storage buffers with one to spare.
+    #[test]
+    fn the_stage_reads_within_the_least_limits() {
+        let limits = wgpu::Limits::downlevel_defaults();
+        for stage in [wgpu::ShaderStages::VERTEX, wgpu::ShaderStages::FRAGMENT] {
+            let entries: Vec<_> = (layout_entries().into_iter())
+                .filter(|e| e.visibility.contains(stage))
+                .collect();
+            let count = |f: &dyn Fn(&wgpu::BindingType) -> bool| {
+                entries.iter().filter(|e| f(&e.ty)).count() as u32
+            };
+            let storage = count(&|t| {
+                matches!(
+                    t,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { .. },
+                        ..
+                    }
+                )
+            });
+            let uniform = count(&|t| {
+                matches!(
+                    t,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        ..
+                    }
+                )
+            });
+            let textures = count(&|t| matches!(t, wgpu::BindingType::Texture { .. }));
+            let samplers = count(&|t| matches!(t, wgpu::BindingType::Sampler(_)));
+            assert!(
+                storage < limits.max_storage_buffers_per_shader_stage,
+                "{stage:?}: {storage}"
+            );
+            assert!(
+                uniform <= limits.max_uniform_buffers_per_shader_stage,
+                "{stage:?}"
+            );
+            assert!(
+                textures <= limits.max_sampled_textures_per_shader_stage,
+                "{stage:?}"
+            );
+            assert!(
+                samplers <= limits.max_samplers_per_shader_stage,
+                "{stage:?}"
+            );
+        }
+    }
 }

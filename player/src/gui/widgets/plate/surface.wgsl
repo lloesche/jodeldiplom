@@ -71,6 +71,27 @@ fn clay_detail(q: vec2<f32>, seed: u32) -> vec2<f32> {
     return vec2<f32>(t.r, (t.g - 0.5) * 2.0);
 }
 
+// Matte clay's light: a faint sheen.
+const CLAY_SPEC: f32 = 0.035;
+const CLAY_SHIN: f32 = 5.0;
+
+// Matte clay of colour `col` and height `h` at `q` (points, fixed to the
+// piece), `scale` pixels a point: its prints in its height, its colour
+// mottled a little where it was kneaded. Every piece of clay's, a plate's
+// and a word's string of dough (`dough.wgsl`).
+struct Clayed {
+    albedo: vec3<f32>,
+    h: f32,
+};
+
+fn clay_surface(q: vec2<f32>, seed: u32, col: vec3<f32>, h: f32, scale: f32) -> Clayed {
+    let cl = clay_detail(q, seed);
+    var c: Clayed;
+    c.h = h + (cl.x - 0.5) * 0.45 * 0.55 * scale;
+    c.albedo = col * (1.0 + 0.12 * cl.y) * (1.0 + 0.09 * (plate_noise(q / 16.0, seed + 21u) - 0.5));
+    return c;
+}
+
 // Piece `pc`'s surface at `p` (the frame's pixels).
 fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
     var s: Surf;
@@ -109,11 +130,11 @@ fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
         // Matte clay: a faint sheen, its prints calm, its colour mottled a
         // little where it was kneaded.
         cover = clamp(0.5 - b.x, 0.0, 1.0);
-        let cl = clay_detail(q, pc.seed);
-        h = h + (cl.x - 0.5) * 0.45 * 0.55 * scale;
-        col = col * (1.0 + 0.12 * cl.y) * (1.0 + 0.09 * (plate_noise(q / 16.0, pc.seed + 21u) - 0.5));
-        s.spec = 0.035;
-        s.shin = 5.0;
+        let c = clay_surface(q, pc.seed, col, h, scale);
+        h = c.h;
+        col = c.albedo;
+        s.spec = CLAY_SPEC;
+        s.shin = CLAY_SHIN;
     }
     if pc.thread.a > 0.0 {
         let line = stitch_line(pc.half, r, pc.hand.w);
@@ -141,10 +162,16 @@ fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
 fn surface_colour(pc: PieceIn, sf: Surf, n: vec3<f32>, linear_out: bool) -> vec4<f32> {
     var col = plate_shine(sf.albedo, n, sf.spec, sf.shin, sf.sheen);
     col = lamp(col, sf.albedo, pc.emit, sf.h / max(pc.height, 1e-3));
-    let a = sf.alpha;
-    let res = vec4<f32>(col * a, a) + sf.under * (1.0 - a);
+    return surface_out(col, sf.alpha, sf.under, sf.add, linear_out);
+}
+
+// A surface lit as `col` covering `a`, over what lies under it (`under`,
+// premultiplied), light `add` added: premultiplied, in linear light where
+// the frame takes it (`linear_out`), else encoded. Every piece's.
+fn surface_out(col: vec3<f32>, a: f32, under: vec4<f32>, add: vec3<f32>, linear_out: bool) -> vec4<f32> {
+    let res = vec4<f32>(col * a, a) + under * (1.0 - a);
     if linear_out {
-        return vec4<f32>(res.rgb + sf.add, res.a);
+        return vec4<f32>(res.rgb + add, res.a);
     }
-    return vec4<f32>(plate_encode(res.rgb / max(res.a, 1e-4)) * res.a + plate_encode(sf.add), res.a);
+    return vec4<f32>(plate_encode(res.rgb / max(res.a, 1e-4)) * res.a + plate_encode(add), res.a);
 }

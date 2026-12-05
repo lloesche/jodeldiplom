@@ -1,0 +1,80 @@
+# The dough Karaoke mode's words are made of (docs/themes.md, "dough.toml").
+# Plain is every theme's base: it says every key, and its pairs are
+# Classic's (warm, bright and cheerful), the first the default look's.
+#
+# [sparkle]: fine silvery specks kneaded in with the pushed dough.
+#   on       whether they are
+#   tiers    how dense at each tier, Good first (0 none to 1 the densest)
+#   tint     how much they are tinted toward the dough (0 to 1)
+#   twinkle  the share of them that twinkles on the beat
+#   size     a speck's radius, in points
+# [confetti]: small square chips in the pair's chip colours.
+#   on       whether they are
+#   full_at  the streak (words in a row) at which there are the most
+#   under    the share of chips seen faintly under a thin layer of dough
+#   size     a chip's side, a share of the string's width
+# [[pair]]: a background dough (unsung), the dough pushed into it as it is
+# sung (pushed), and one to five confetti chips that come in with it.
+
+[sparkle]
+on = true
+tiers = [0.0, 0.2, 0.45, 0.7, 1.0]
+tint = 0.12
+twinkle = 0.2
+size = 0.9
+
+[confetti]
+on = true
+full_at = 32
+under = 0.33
+size = 0.05
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#A398CC" # lavender
+chips = ["#FEF2C6", "#E9C7E5", "#836681", "#425573", "#635230"]
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#FEC899" # peach
+chips = ["#C6938C", "#B5F0FD", "#9F7B5C"]
+
+[[pair]]
+unsung = "#CD6E27" # caramel
+pushed = "#FEF2C6" # cream
+chips = ["#A8C1D7", "#A498B4"]
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#FBF8E8" # white
+chips = ["#DCADCE", "#CD9F7C"]
+
+[[pair]]
+unsung = "#43B04F" # green
+pushed = "#FCF8E7" # snow white
+chips = ["#039DA3", "#DCADCE", "#CD9F7C", "#A398CC", "#A1D3FF"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#CD6E27" # caramel
+chips = ["#039DA3", "#58C5E0", "#755800", "#8E4146", "#81F1FB"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#039AC7" # cerulean
+chips = ["#CD9F7C", "#FEC899", "#9FBEF8", "#425D90", "#73D0CD"]
+
+[[pair]]
+unsung = "#F48405" # orange
+pushed = "#58C5E0" # sky blue
+chips = ["#FEC899", "#6186B0", "#456991", "#ABF6E8", "#AB707C"]
+
+[[pair]]
+unsung = "#FCF8E7" # snow white
+pushed = "#F084AA" # rose
+chips = ["#037941", "#97CB82", "#039DA3", "#58C5E0", "#A55928"]
+
+[[pair]]
+unsung = "#FBF8E8" # white
+pushed = "#E81C7C" # raspberry
+chips = ["#F48405", "#43B04F", "#037941", "#039AC7", "#814A98"]

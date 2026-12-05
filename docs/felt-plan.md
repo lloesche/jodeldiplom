@@ -1,8 +1,9 @@
 # Karaoke, themes and certificate in felt and clay
 
 Status: approved by the owner (2026-12-04): "let's implement it like
-this, with these theme palettes". Being built in stages. Stage 2 done
-(the certificate, see "Stage 2 as built").
+this, with these theme palettes". Being built in stages. Stage 1 (the
+dough core, see "Stage 1 as built") and stage 2 (the certificate, see
+"Stage 2 as built") are done.
 
 The decisions come from ten rounds of mockups, all in the mockups folder outside the repository (`mockups/` below)
 (README.md there lists each round). The mockup code is on the unmerged
@@ -117,6 +118,132 @@ wgpu.
    lettering, the lyrics pill, the theme's felt.
 4. **Themes' sprites** in felt and clay, after stage 3.
 
+## Stage 1 as built
+
+- **The path piece** (`gui/stage/shapes/dough.rs`, `dough.wgsl`): a
+  stage kind of its own (`Shape::Dough`, its own pipeline
+  `Group::Dough`, so the light's slopes are taken in uniform control flow
+  as the menus' plates take them). Its middle line is the word's
+  `Snake` (each note's pitch, eased S's between), put into the path
+  buffer with its arc length (`Snake::put`); `tube_near` returns the arc
+  length too. The nearest point is refined from the polyline onto a
+  smooth cubic through its points (`dough_near`): the polyline's distance
+  creases inside every bend, a facet of light at each point (the seam
+  test catches it). A pixel's place along the word is its share of the
+  line as drawn now, laid on the strip at the length the strip was
+  stirred at (a word drawn at another size keeps its dough), mirrored
+  back into the strip past the word's ends (no column drawn out across a
+  round cap); `t` is the signed distance over the swollen half width.
+  The clay is the menus' own (`clay_surface`, `cast_shade`,
+  `surface_out` in `plate/surface.wgsl` and `plate/shape.wgsl`, shared
+  with the plates; its shade dropped along the distance's slope), with a
+  wobble along the length and the swell worked out in the shader from
+  where the source is (all of the push near it, 40 % of it kept behind
+  it, lumpy by the word's noise). A word's numbers are a record in a
+  storage buffer (`DoughWord`, named fields, `StageFrame::doughs`); its
+  instances name it.
+- **The dye** (`gui/stage/gpu/knead.rs`, `knead.wgsl`; the model, as
+  numbers, `dough::push`): each word a slot of 512 × 64 cells, the
+  pushed dough's share in each, in three layers (two ping-ponged, one for
+  the columns as the folds took them); 32 slots. **Chosen: a live
+  re-stir, no keyframes.** A word's push is a fixed run of steps (by its
+  length, 48 to 192); each frame runs the steps from where the slot is to
+  where the singing is, with how well it is sung now (the caller passes
+  the quality smoothed), so the leftovers follow the actual singing.
+  What a frame does is planned on the processor (`Slots::plan`, unit
+  tested: start, step on, length kept, rewind, eviction, crowding), then
+  dispatched. A word gets a slot only once its singing has begun (an
+  unsung word is drawn as the background dough), the least recently
+  drawn giving its slot up; past every slot a word is drawn unsung and
+  the trace says so. A word keeps the length it was first given, and is
+  started over (run at once to where it is sung: a bake) only for another
+  seed, a seek (`Stir::seek`) or a step back of more than three steps (a
+  seek back mid-line bakes each sung word showing in one frame, a spike
+  accepted). Frame by frame and at once end in the same strip (tested).
+  Each step: a fold easing in (a smooth displacement from the column as
+  the fold took it, the first fold always, the second as shakily as it
+  is sung: at most two), else inside the yield zone the push (a source of
+  new dough between the walls with its images, plus a drag along the
+  string that is the curl of the yield times a profile, a stream
+  function, felt only in a lobe round the source with a wavering edge;
+  followed back in three midpoint steps) and the kneading (inside the
+  zone, and a little past its edge ahead, where the pushed dough meets
+  the old); then the new dough pressed in whole along the source's way
+  over the step. The folds start past the push's and the kneading's
+  reach, so every column a fold takes is taken as the zone left it (no
+  seam between columns taken a step apart). Colours are mixed in
+  absorbance in the shader (`dough_mix`, the processor's
+  `dough::colour::mix`), never Mixbox. A faint crease follows the dye's
+  slope.
+- **The mix-ins**: sparkles and confetti are bits carried in the dough,
+  as many as the word is long (139 and 9.3 a half width, at most 4096 and
+  512), each coming in at the source as it passes the bit's place, then
+  moved by the same push and folds and frozen with it, in the same
+  compute dispatch as the cells. After a frame's steps each word's bits
+  are put into a grid of square cells over its strip (24 across, as many
+  along as its length takes, up to 1024; a bit a cell, packed with its
+  own number and its place in the cell, a chip above a sparkle), kept in
+  the dye buffer after the strips, so the stage reads three storage
+  buffers a stage (WebGPU's least limit is four; a test holds it). The
+  clay shader reads the grid round each pixel. Whether a bit shows, and
+  how (its turn, its size, its chip's colour, under the dough or not,
+  its twinkle), is by its own number, never by the cell it is in, so a
+  bit moving across cells keeps its look: a sparkle by the theme's
+  density at the tier, a chip by the confetti's amount at the streak.
+  Sparkles: silvery, tinted 12 % toward the dough, 20 % twinkling with
+  the beat's pulse. Chips: crisp matte squares in the pair's chip
+  colours, a third seen faintly under the dough, the others standing a
+  little proud. (Placing the bits by where their dough came in, without
+  particles, was tried first: the folds' laminations tear that map, and
+  the specks came out as scratches.)
+- **The label ink** (`Shape::DoughInk`, `Group::DoughInk`): a label is a
+  glyph an instance, each over its own stretch of the word (its arc range
+  from the processor). Its vertex stage averages the dough over that
+  stretch and the band across the label sits in (32 reads, once a
+  glyph); the glyph is inked as a whole, dark (#2A253A) on light dough
+  and light (#FBF7EE) on dark, crossing over smoothly round the split
+  where both inks read as well (`dough::colour::ink_split`, eased over
+  20 % of it either way: `ink_weight`, the shader's twin): as the front
+  sweeps under a glyph its mean moves and its ink crosses over, about a
+  glyph's width over the front's speed. A soft halo in the other ink
+  (grown about a point and a half and 0.65 strong; solid and grown to
+  2.25 points wherever the cross-over greys the ink; dark round an ink
+  lighter than the split, light round a darker one: `HALO`, `HALO_GROW`) is always there, so a glyph mid-way still
+  reads. A thin streak under a stroke no longer splits a letter.
+  `Stage::dough_words` lays out words: every string first, then every
+  label's glyphs on its word's flattest stretch.
+- **Theme data**: each theme's felt is its `Ui`'s ground, panel and
+  raised colours (and a thread darker than its ground: `Ui::felt`, a
+  `theme::Felt`). `Theme::PLAIN` (so Classic) is the burgundy felt; it is
+  the app's felt, so all of Classic's chrome turns burgundy (the menus,
+  the worn look, the lanes' default pen, the stage's own felt pieces,
+  whose frame digests moved with it). Winter's and Spring's inks are a
+  little whiter (`Ui::whiter_ink`) to keep the menus' contrast on their
+  felts. Pairs, chips and mix-ins are data (`player/themes/<t>/dough.toml`,
+  read by `themes::dough` through the layers: the pairs whole from the
+  first layer listing any that read, each mix-in key from the first
+  layer where it reads, the user's file first, the built-in Plain's
+  last). Plain's built-in file is the only place the defaults are
+  written (it says every key: tested); a value out of its range, or a
+  pair without a chip that reads, is noted and passed over, never
+  clamped. Classic has no file of its own. Every theme kneads both
+  mix-ins in; Winter's sparkles are denser at the lower tiers.
+- **Pair choice**: `dough::Look::pair_for(picture, id)` (and
+  `dough::choose` under it): the picture's main colours (the player's own
+  palette, k-means at 64 × 64), greys and slivers passed over, the pair
+  whose background dough is nearest one in OKLab (a larger share
+  counting as nearer); no colour to go by, one fixed by the song's id
+  (FNV-1a).
+- **Cost** (RTX 5080, Vulkan; the Mac's to be measured): a word's whole
+  push at once about 0.35 ms of GPU time; while three words are sung,
+  0.002 ms a frame. Memory: a slot is 384 KiB of strip, 72 KiB of bits
+  and 96 KiB of grid (552 KiB); 32 slots 17.25 MiB.
+- **To see it**: `cargo run -p jodeldiplom --example dough_words -- OUT`
+  (every theme; `--sing` for a word sung frame by frame, `--scale 2`).
+  Tests: `player/tests/dough.rs` (the dye's rules on the GPU, the
+  goldens, the seam, each glyph reading at 3:1, the cost), with the unit
+  tests of `dough::`, `themes::dough`, the kneading's plan and the
+  stage's records and limits.
 ## Stage 2 as built
 
 The certificate (`player/src/gui/stage/result/`) is drawn with the

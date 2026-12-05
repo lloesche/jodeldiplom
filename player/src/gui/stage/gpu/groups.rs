@@ -24,6 +24,11 @@ pub enum Group {
     /// [`Shape::Clay`]): their swatches read three times a pixel, kept out
     /// of the plain shapes' pipeline.
     Made,
+    /// The words' strings of dough ([`Shape::Dough`]): their dough read
+    /// from its strip, the light from the slope of their height.
+    Dough,
+    /// The words' labels inked by their dough ([`Shape::DoughInk`]).
+    DoughInk,
     /// An effect's shapes ([`fx::Spec::kinds`]).
     Shapes(Fx),
     /// Text in an effect's lyric treatment ([`fx::Spec::lyric`]).
@@ -52,6 +57,8 @@ impl Group {
             Group::Rays,
             Group::Baked,
             Group::Made,
+            Group::Dough,
+            Group::DoughInk,
         ]
         .into_iter()
         .chain(shapes.map(Group::Shapes))
@@ -122,7 +129,7 @@ impl Group {
     }
 
     /// As the shader takes it (`GROUP`, and its `G_` constants): the
-    /// stage's own 0 to 5, an effect's shapes [`SHAPES`] on, its
+    /// stage's own 0 to 7, an effect's shapes [`SHAPES`] on, its
     /// treatment's [`LYRIC`] on.
     pub fn code(self) -> u32 {
         match self {
@@ -132,6 +139,8 @@ impl Group {
             Group::Rays => 3,
             Group::Baked => 4,
             Group::Made => 5,
+            Group::Dough => 6,
+            Group::DoughInk => 7,
             Group::Shapes(fx) => SHAPES + fx.index() as u32,
             Group::Lyric(fx) => LYRIC + fx.index() as u32,
         }
@@ -176,10 +185,19 @@ fn kinds_wgsl() -> String {
 /// The groups as the shader takes them ([`Group`]): `G_` and its name, and
 /// where the effects' shapes' and treatments' begin.
 fn groups_wgsl() -> String {
-    let own = ["PLAIN", "BUBBLE", "GLORY", "RAYS", "BAKED", "MADE"]
-        .iter()
-        .enumerate()
-        .map(|(g, name)| format!("const G_{name}: u32 = {g}u;\n"));
+    let own = [
+        "PLAIN",
+        "BUBBLE",
+        "GLORY",
+        "RAYS",
+        "BAKED",
+        "MADE",
+        "DOUGH",
+        "DOUGH_INK",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(g, name)| format!("const G_{name}: u32 = {g}u;\n"));
     let parts = [("SHAPES", SHAPES), ("LYRIC", LYRIC)]
         .map(|(name, g)| format!("const G_{name}: u32 = {g}u;\n"));
     own.chain(parts).collect()
@@ -192,7 +210,8 @@ fn groups_wgsl() -> String {
 /// ([`crate::gui::stage::shapes::snake::wgsl`]), the shine's clock
 /// ([`crate::gui::shine::stage_wgsl`]), the glory
 /// ([`crate::gui::stage::shapes::glory::wgsl`]), the diploma's rays
-/// ([`crate::gui::stage::shapes::rays::wgsl`]), the effects (only the group's
+/// ([`crate::gui::stage::shapes::rays::wgsl`]), the words' dough
+/// ([`crate::gui::stage::shapes::dough::wgsl`]), the effects (only the group's
 /// own effect's code: [`fx::wgsl::wgsl`]), the music ([`fx::music::wgsl`])
 /// and how the theme dresses the effects ([`crate::theme::wgsl`]).
 pub fn shader(group: Group) -> String {
@@ -210,7 +229,7 @@ pub fn every_effect_shader() -> String {
 /// The stage's shader drawing `group`, with `effects`' code.
 fn compose(group: Group, effects: &[Fx]) -> String {
     format!(
-        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         group.code(),
         group.still(),
         groups_wgsl(),
@@ -225,6 +244,7 @@ fn compose(group: Group, effects: &[Fx]) -> String {
         crate::gui::stage::shapes::rays::wgsl(),
         crate::gui::widgets::plate::gpu::surface(),
         crate::gui::stage::shapes::made::wgsl(),
+        crate::gui::stage::shapes::dough::wgsl(),
         fx::wgsl::wgsl(effects),
         fx::music::wgsl(),
         crate::theme::wgsl(),

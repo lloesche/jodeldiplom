@@ -191,12 +191,27 @@ impl Snake {
         ]
     }
 
-    /// Its points into `paths` (the frame's path buffer): where they start
-    /// there.
+    /// Its points into `paths` (the frame's path buffer), each with how far
+    /// along its middle line it lies from its first point (what the dough's
+    /// strings are read along: `dough.wgsl`; a tube lets it be): where they
+    /// start there.
     pub fn put(&self, paths: &mut Vec<[f32; 4]>) -> u32 {
         let first = paths.len() as u32;
-        paths.extend(self.points.iter().map(|&(x, y)| [x, y, 0.0, 0.0]));
+        let mut along = 0.0;
+        let mut last = self.points.first().copied().unwrap_or_default();
+        for &(x, y) in &self.points {
+            along += (x - last.0).hypot(y - last.1);
+            last = (x, y);
+            paths.push([x, y, along, 0.0]);
+        }
         first
+    }
+
+    /// The box its middle line lies in: left, top, right, bottom.
+    pub fn bounds(&self) -> [f32; 4] {
+        let (lo, hi) = self.span_y();
+        let (a, b) = (self.points[0].0, self.points[self.points.len() - 1].0);
+        [a, lo, b, hi]
     }
 
     /// Its skin, its points at `first` in the path buffer, straining as
@@ -276,38 +291,46 @@ fn y_at(notes: &[(f32, f32, f32)], x: f32, radius: f32) -> f32 {
     first + steps.sum::<f32>()
 }
 
-/// The nearest point to `p` of the middle line `points` (sorted across),
-/// looked for within `reach` across: how far it is, where along the tube
-/// `p` is (its place across, past the ends along the end pieces), and how
-/// far it is to the side (positive below the line as it runs); a far way
+/// The nearest point to `p` of the middle line `points` (sorted across;
+/// each its place across and down, then how far along the line it lies,
+/// as [`Snake::put`] puts them), looked for within
+/// `reach` across: how far it is, where along the tube `p` is (its place
+/// across, past the ends along the end pieces), how far it is to the side
+/// (positive below the line as it runs), and how far along the line its
+/// nearest point lies (past the ends, along the end pieces); a far way
 /// off where nothing is within reach.
-pub fn nearest(points: &[(f32, f32)], p: (f32, f32), reach: f32) -> (f32, f32, f32) {
+pub fn nearest(points: &[[f32; 4]], p: (f32, f32), reach: f32) -> [f32; 4] {
     let n = points.len();
-    let mut best = (1e9f32, p.0, 1e9f32);
+    let mut best = [1e9f32, p.0, 1e9f32, 0.0];
     if n < 2 {
         return best;
     }
     // The first point not left of the reach, and the piece before it.
-    let start = points.partition_point(|q| q.0 < p.0 - reach).max(1) - 1;
+    let start = points.partition_point(|q| q[0] < p.0 - reach).max(1) - 1;
     let mut i = start;
-    while i + 1 < n && points[i].0 <= p.0 + reach {
-        let (a, b) = (points[i], points[i + 1]);
+    while i + 1 < n && points[i][0] <= p.0 + reach {
+        let (a, b) = (
+            (points[i][0], points[i][1]),
+            (points[i + 1][0], points[i + 1][1]),
+        );
         let (ba, pa) = ((b.0 - a.0, b.1 - a.1), (p.0 - a.0, p.1 - a.1));
         let h = (pa.0 * ba.0 + pa.1 * ba.1) / (ba.0 * ba.0 + ba.1 * ba.1).max(1e-6);
         let hc = h.clamp(0.0, 1.0);
         let (dx, dy) = (pa.0 - ba.0 * hc, pa.1 - ba.1 * hc);
         let d = (dx * dx + dy * dy).sqrt();
-        if d < best.0 {
+        if d < best[0] {
             // Along: within the piece, or past an end along an end piece.
             let lo = if i == 0 { f32::MIN } else { 0.0 };
             let hi = if i + 2 == n { f32::MAX } else { 1.0 };
-            let along = a.0 + ba.0 * h.clamp(lo, hi);
+            let hh = h.clamp(lo, hi);
+            let along = a.0 + ba.0 * hh;
             let side = if ba.0 * pa.1 - ba.1 * pa.0 < 0.0 {
                 -d
             } else {
                 d
             };
-            best = (d, along, side);
+            let arc = points[i][2] + (ba.0 * ba.0 + ba.1 * ba.1).sqrt() * hh;
+            best = [d, along, side, arc];
         }
         i += 1;
     }
@@ -417,15 +440,25 @@ mod tests {
     /// ends along the end pieces.
     #[test]
     fn the_nearest_point_tells_how_far_where_along_and_which_side() {
-        let pts = [(0.0, 0.0), (10.0, 0.0), (20.0, 10.0), (30.0, 10.0)];
-        let (d, u, v) = nearest(&pts, (5.0, 3.0), 50.0);
+        let snake = Snake {
+            points: vec![(0.0, 0.0), (10.0, 0.0), (20.0, 10.0), (30.0, 10.0)],
+            radius: 1.0,
+        };
+        let mut pts = Vec::new();
+        snake.put(&mut pts);
+        let length = pts.last().unwrap()[2];
+        assert_eq!(snake.bounds(), [0.0, 0.0, 30.0, 10.0]);
+        assert!((length - (20.0 + 200f32.sqrt())).abs() < 1e-4);
+        let [d, u, v, arc] = nearest(&pts, (5.0, 3.0), 50.0);
         assert!((d - 3.0).abs() < 1e-5 && (u - 5.0).abs() < 1e-5 && v > 0.0);
-        let (d, u, v) = nearest(&pts, (25.0, 6.0), 50.0);
+        assert!((arc - 5.0).abs() < 1e-5);
+        let [d, u, v, arc] = nearest(&pts, (25.0, 6.0), 50.0);
         assert!((d - 4.0).abs() < 1e-5 && (u - 25.0).abs() < 1e-5 && v < 0.0);
+        assert!((arc - (length - 5.0)).abs() < 1e-4);
         // Past the left end: along it, its distance from the end.
-        let (d, u, _) = nearest(&pts, (-4.0, 3.0), 50.0);
-        assert!((d - 5.0).abs() < 1e-5 && (u + 4.0).abs() < 1e-5);
+        let [d, u, _, arc] = nearest(&pts, (-4.0, 3.0), 50.0);
+        assert!((d - 5.0).abs() < 1e-5 && (u + 4.0).abs() < 1e-5 && (arc + 4.0).abs() < 1e-5);
         // Within the reach only.
-        assert!(nearest(&pts, (100.0, 0.0), 5.0).0 > 1e8);
+        assert!(nearest(&pts, (100.0, 0.0), 5.0)[0] > 1e8);
     }
 }

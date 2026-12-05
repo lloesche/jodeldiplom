@@ -1,0 +1,682 @@
+//! The words' dough on the GPU (`docs/felt-plan.md`, stage 1): the rules
+//! the kneading keeps (it mixes only at the front, a finished word has no
+//! gradient along it, the leftovers follow the singing, every cell is
+//! pushed and frozen), and the strings as the stage draws them (a word
+//! mid-push and sung through against their goldens, no seam across a
+//! bent string, the label readable at every step of the push), and what
+//! the dough costs the GPU. Skipped without a GPU, but where
+//! `JODEL_REQUIRE_GPU=1` asks for one.
+
+use std::path::PathBuf;
+
+use iced::Color;
+use jodeldiplom::dough::colour::{self, Srgb};
+use jodeldiplom::dough::push::{Stir, ZONE};
+use jodeldiplom::dough::Pair;
+use jodeldiplom::gui::present::Offscreen;
+use jodeldiplom::gui::stage::gpu::knead::{Kneader, Worked, DYE_S, DYE_T};
+use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
+use jodeldiplom::gui::stage::shapes::dough::{Make, HALO_GROW};
+use jodeldiplom::gui::stage::shapes::snake::Snake;
+use jodeldiplom::gui::stage::Stage;
+use jodeldiplom::theme::CLASSIC;
+
+// The fonts build.rs found: `EMBEDDED_FONTS`.
+include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
+
+/// Whether a GPU is asked for (the test fails without one).
+fn required() -> bool {
+    std::env::var_os("JODEL_REQUIRE_GPU").is_some_and(|v| v == "1")
+}
+
+/// A device on the player's GPU (none: skipped, or failed where one is
+/// required), with `features` where it has them.
+fn device(features: wgpu::Features) -> Option<(wgpu::Device, wgpu::Queue, wgpu::Features)> {
+    let _turn = jodel_gpu::setting_up();
+    let adapter = jodel_gpu::chosen().adapter.clone().ok();
+    let Some(adapter) = adapter else {
+        assert!(!required(), "no GPU, and JODEL_REQUIRE_GPU=1 asks for one");
+        eprintln!("no GPU: skipped");
+        return None;
+    };
+    let features = adapter.features() & features;
+    let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("jodeldiplom dough test"),
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    Some((device, queue, features))
+}
+
+/// The window's offscreen frames (none: skipped, or failed where a GPU is
+/// required).
+fn offscreen() -> Option<Offscreen> {
+    jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
+    match Offscreen::new(false) {
+        Ok(gpu) => Some(gpu),
+        Err(e) => {
+            assert!(
+                !required(),
+                "no GPU ({e}), and JODEL_REQUIRE_GPU=1 asks for one"
+            );
+            eprintln!("no GPU ({e}): skipped");
+            None
+        }
+    }
+}
+
+/// A word's strip stirred as `stir` (its key `key`) up to its progress,
+/// read back.
+fn stirred(
+    gpu: (&wgpu::Device, &wgpu::Queue),
+    kneader: &mut Kneader,
+    (key, stir): (u64, Stir),
+) -> (Worked, Vec<f32>) {
+    let (worked, _) = kneader.work(gpu, &[(key, stir)]);
+    let worked = worked[0].expect("a slot");
+    let cells = kneader.read(gpu, &worked);
+    assert_eq!(cells.len(), (DYE_S * DYE_T) as usize);
+    (worked, cells)
+}
+
+/// The mean share of the pushed dough over the columns `from..to`.
+fn mean(cells: &[f32], (from, to): (usize, usize)) -> f32 {
+    let mut sum = 0.0;
+    for j in 0..DYE_T as usize {
+        for i in from..to {
+            sum += cells[j * DYE_S as usize + i];
+        }
+    }
+    sum / ((to - from) * DYE_T as usize) as f32
+}
+
+/// The column of the strip at `s` half widths along a word `length` long.
+fn column(s: f32, length: f32) -> usize {
+    ((s / length * DYE_S as f32).floor().max(0.0) as usize).min(DYE_S as usize)
+}
+
+/// The dough mixes only at the front: ahead of the push's reach it is all
+/// the old dough, never touched; behind the zone (the folds done) nothing
+/// changes any more as the singing goes on; by the word's end the push has
+/// been all along it, its last stretch as much as its first.
+#[test]
+fn the_dough_mixes_only_at_the_front() {
+    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+        return;
+    };
+    let gpu = (&device, &queue);
+    let mut kneader = Kneader::new(&device);
+    let stir = Stir {
+        seed: 11,
+        length: 24.0,
+        quality: 0.5,
+        progress: 0.5,
+        seek: 0,
+    };
+    let (_, half) = stirred(gpu, &mut kneader, (1, stir));
+    let sx = stir.source(stir.step() as f32 / stir.steps() as f32)[0];
+    // Ahead of the push's reach (its kneading's edge, the yield's lobe
+    // wavering): the old dough, never worked.
+    let ahead = column(sx + 2.0 * 0.6 * ZONE, stir.length);
+    for j in 0..DYE_T as usize {
+        for i in ahead..DYE_S as usize {
+            assert_eq!(half[j * DYE_S as usize + i], 0.0, "cell {i}, {j}");
+        }
+    }
+    // Behind the folds' reach: as it was, whatever is sung after.
+    let behind = column(sx - 1.05 * ZONE - 0.2, stir.length);
+    assert!(behind > 100, "{behind}");
+    let later = Stir {
+        progress: 0.75,
+        quality: 0.1,
+        ..stir
+    };
+    let (_, on) = stirred(gpu, &mut kneader, (1, later));
+    for j in 0..DYE_T as usize {
+        for i in 0..behind {
+            let k = j * DYE_S as usize + i;
+            assert_eq!(on[k], half[k], "cell {i}, {j} changed behind the front");
+        }
+    }
+    // Worked between: the pushed dough came in there.
+    assert!(mean(&on, (behind, column(sx, stir.length))) > 0.5);
+    // Sung through: the push all along it, to its end.
+    let done = Stir {
+        progress: 1.0,
+        ..later
+    };
+    let (_, end) = stirred(gpu, &mut kneader, (1, done));
+    let tenth = DYE_S as usize / 10;
+    assert!(mean(&end, (DYE_S as usize - tenth, DYE_S as usize)) > 0.4);
+    assert!(mean(&end, (0, tenth)) > 0.4);
+}
+
+/// A finished word has no gradient along it: its first third and its last
+/// third hold as much of the pushed dough, as near as the eye can tell
+/// (their mean colours a few hundredths apart in OKLab); and the singing
+/// played frame by frame ends where the whole push run at once does.
+#[test]
+fn a_finished_word_has_no_gradient_along_it() {
+    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+        return;
+    };
+    let gpu = (&device, &queue);
+    let mut kneader = Kneader::new(&device);
+    let pair = (colour::hex(0xFFE805), colour::hex(0x039AC7));
+    for (key, quality) in [(1, 1.0), (2, 0.0), (3, 0.5)] {
+        let stir = Stir {
+            seed: 5 + key as u32,
+            length: 30.0,
+            quality,
+            progress: 1.0,
+            seek: 0,
+        };
+        let (_, cells) = stirred(gpu, &mut kneader, (key, stir));
+        let third = DYE_S as usize / 3;
+        let (a, b) = (
+            mean(&cells, (0, third)),
+            mean(&cells, (2 * third, DYE_S as usize)),
+        );
+        let (ca, cb) = (
+            colour::mix(pair.0, pair.1, a),
+            colour::mix(pair.0, pair.1, b),
+        );
+        let apart = colour::delta_e(ca, cb);
+        assert!(
+            apart < 5.0,
+            "quality {quality}: {a:.3} against {b:.3} ({apart:.1} apart)"
+        );
+        // Frame by frame, as the singing goes: the same strip.
+        let mut live = Vec::new();
+        for f in 1..=40 {
+            let at = Stir {
+                progress: f as f32 / 40.0,
+                ..stir
+            };
+            live = stirred(gpu, &mut kneader, (100 + key, at)).1;
+        }
+        assert_eq!(live, cells, "quality {quality}: played otherwise than run");
+    }
+}
+
+/// The leftovers follow the singing: a word sung well ends close to the
+/// pushed dough, a shaky one keeps more of the old; both keep some (the
+/// folds' streaks).
+#[test]
+fn the_leftovers_follow_the_singing() {
+    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+        return;
+    };
+    let gpu = (&device, &queue);
+    let mut kneader = Kneader::new(&device);
+    let mut shares = Vec::new();
+    for (key, quality) in [(1, 1.0), (2, 0.0)] {
+        let mut all = 0.0;
+        for seed in 0..4 {
+            let stir = Stir {
+                seed: 40 + seed,
+                length: 26.0,
+                quality,
+                progress: 1.0,
+                seek: 0,
+            };
+            let (_, cells) = stirred(gpu, &mut kneader, (key * 10 + u64::from(seed), stir));
+            all += mean(&cells, (0, DYE_S as usize)) / 4.0;
+        }
+        shares.push(all);
+    }
+    let (well, shaky) = (shares[0], shares[1]);
+    assert!(well > 0.8 && well < 0.995, "sung well: {well}");
+    assert!(shaky < well - 0.05, "shakily {shaky} against well {well}");
+    assert!(shaky > 0.4, "shakily: {shaky}");
+}
+
+/// The scene the render tests draw: one word over three notes in `pair`,
+/// sung `progress` of the way, well, with or without its sparkles and
+/// confetti and its label; on a plain dark ground.
+fn scene(
+    stage: &mut Stage,
+    pair: &Pair,
+    progress: f32,
+    mix_ins: bool,
+    label: bool,
+) -> (StageFrame, Snake) {
+    let notes = [
+        (60.0, 200.0, 70.0),
+        (200.0, 330.0, 40.0),
+        (330.0, 500.0, 72.0),
+    ];
+    let snake = Snake::through(&notes, (60.0, 500.0), 19.0);
+    let look = jodeldiplom::themes::dough::built_in("classic");
+    let make = Make {
+        key: 7,
+        snake: &snake,
+        pair,
+        progress,
+        quality: 0.9,
+        seek: 0,
+        seed: 23,
+        look,
+        sparkle: if mix_ins { 0.7 } else { 0.0 },
+        confetti: if mix_ins { 0.5 } else { 0.0 },
+        glow: Color::TRANSPARENT,
+        emit: 0.0,
+        unit: 1.0,
+    };
+    let mut frame = StageFrame::bare(0.0, &CLASSIC);
+    let text = if label { "tonight" } else { "" };
+    stage.dough_words(&mut frame, &[(make, text, 22.0)]);
+    (frame, snake)
+}
+
+/// The frame's size.
+const SIZE: (u32, u32) = (560, 140);
+
+/// `frame` drawn and read back, as sRGB bytes.
+fn shown(gpu: &mut Offscreen, frame: &StageFrame) -> Vec<[u8; 3]> {
+    gpu.set_backdrop(None, SIZE.0, SIZE.1);
+    gpu.set_stage(Some(frame), SIZE.0, SIZE.1);
+    (gpu.show_frame(SIZE.0, SIZE.1).expect("a frame").iter())
+        .map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
+        .collect()
+}
+
+/// `pixels` written as `NAME.png` into the folder `JODEL_DOUGH_DUMP`
+/// names, where it names one (to look at what a test saw).
+fn dump(name: &str, pixels: &[[u8; 3]]) {
+    let Some(dir) = std::env::var_os("JODEL_DOUGH_DUMP") else {
+        return;
+    };
+    let mut img = image::RgbImage::new(SIZE.0, SIZE.1);
+    for (i, p) in pixels.iter().enumerate() {
+        img.put_pixel(i as u32 % SIZE.0, i as u32 / SIZE.0, image::Rgb(*p));
+    }
+    let path = PathBuf::from(dir).join(format!("{name}.png"));
+    let mut png = durable::AtomicFile::create(&path).expect("write the picture");
+    img.write_to(&mut png, image::ImageFormat::Png)
+        .expect("a PNG");
+    png.commit().expect("write the picture");
+}
+
+/// A pixel as sRGB 0 to 1.
+fn srgb(p: [u8; 3]) -> Srgb {
+    p.map(|v| f32::from(v) / 255.0)
+}
+
+/// The golden of `name` (`tests/fixtures/dough/NAME.png`), written where
+/// `JODEL_BLESS=1` says so.
+fn golden(name: &str, pixels: &[[u8; 3]]) -> Vec<[u8; 3]> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/dough")
+        .join(format!("{name}.png"));
+    if std::env::var_os("JODEL_BLESS").is_some_and(|v| v == "1") {
+        let mut img = image::RgbImage::new(SIZE.0, SIZE.1);
+        for (i, p) in pixels.iter().enumerate() {
+            img.put_pixel(i as u32 % SIZE.0, i as u32 / SIZE.0, image::Rgb(*p));
+        }
+        let mut png = durable::AtomicFile::create(&path).expect("write the golden");
+        img.write_to(&mut png, image::ImageFormat::Png)
+            .expect("a PNG");
+        png.commit().expect("write the golden");
+    }
+    let img = image::open(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (JODEL_BLESS=1 writes it)", path.display()))
+        .to_rgb8();
+    img.pixels().map(|p| p.0).collect()
+}
+
+/// How far `got` is from `want`: the mean difference of a channel (0 to
+/// 255), and the share of pixels more than a fifth off in any channel.
+fn apart(got: &[[u8; 3]], want: &[[u8; 3]]) -> (f32, f32) {
+    let mut sum = 0u64;
+    let mut far = 0usize;
+    for (a, b) in got.iter().zip(want) {
+        let d = (0..3).map(|c| a[c].abs_diff(b[c])).collect::<Vec<u8>>();
+        sum += d.iter().map(|&v| u64::from(v)).sum::<u64>();
+        far += usize::from(d.iter().any(|&v| v > 51));
+    }
+    (
+        sum as f32 / (got.len() * 3) as f32,
+        far as f32 / got.len() as f32,
+    )
+}
+
+/// The colour along the string's middle line at `x` across.
+fn on_line(pixels: &[[u8; 3]], snake: &Snake, x: f32) -> Srgb {
+    let y = snake.y_at(x).round() as u32;
+    srgb(pixels[(y * SIZE.0 + x as u32) as usize])
+}
+
+/// A word mid-push and sung through, as their goldens (near enough for
+/// another GPU's rounding): mid-push the pushed dough behind the front,
+/// the old ahead of it, and their green mix where they meet; sung
+/// through, the pushed dough all along.
+#[test]
+fn a_word_mid_push_and_sung_through_are_their_goldens() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    // Classic's yellow into cerulean.
+    let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    assert_eq!(pair.pushed, colour::hex(0x039AC7));
+    for (name, progress) in [("mid-push", 0.6), ("sung-through", 1.0)] {
+        let mut stage = Stage::default();
+        let (frame, snake) = scene(&mut stage, &pair, progress, true, true);
+        let pixels = shown(&mut gpu, &frame);
+        dump(name, &pixels);
+        let want = golden(name, &pixels);
+        let (mean, far) = apart(&pixels, &want);
+        assert!(
+            mean < 3.0 && far < 0.02,
+            "{name}: {mean:.2} on average, {far:.3} far off"
+        );
+        let blue = |c: Srgb| c[2] > c[0] + 0.2;
+        let yellow = |c: Srgb| c[0] > c[2] + 0.3 && c[1] > c[2] + 0.3;
+        if progress < 1.0 {
+            assert!(blue(on_line(&pixels, &snake, 120.0)));
+            assert!(yellow(on_line(&pixels, &snake, 470.0)));
+            let green = (300..440).any(|x| {
+                let c = on_line(&pixels, &snake, x as f32);
+                c[1] > c[0] + 0.1 && c[1] > c[2] + 0.05
+            });
+            assert!(green, "no green where they meet");
+        } else {
+            // Clear of the folds' streak down its middle and of the bits.
+            let (bare, _) = scene(&mut stage, &pair, progress, false, false);
+            let plain = shown(&mut gpu, &bare);
+            let off = |x: u32, dy: f32| {
+                let y = (snake.y_at(x as f32) + dy).round() as u32;
+                srgb(plain[(y * SIZE.0 + x) as usize])
+            };
+            let blues = (90..470)
+                .step_by(10)
+                .filter(|&x| blue(off(x, -7.0)) || blue(off(x, 7.0)));
+            assert!(blues.count() >= 34, "not the pushed dough along it");
+        }
+    }
+}
+
+/// The largest step of light between neighbouring pixels well inside the
+/// string of `notes` (clear of its rolled edge), one dough on both sides
+/// of the push and no bits (only the clay's shape and light show), sung
+/// through; and how many pixels it looked at.
+fn steepest(gpu: &mut Offscreen, notes: &[(f32, f32, f32)], name: &str) -> (f32, usize) {
+    let one = colour::hex(0xFEC899);
+    let pair = Pair {
+        unsung: one,
+        pushed: one,
+        chips: vec![colour::hex(0x039AC7)],
+    };
+    let snake = Snake::through(notes, (60.0, 500.0), 19.0);
+    let look = jodeldiplom::themes::dough::built_in("classic");
+    let make = Make {
+        key: 3,
+        snake: &snake,
+        pair: &pair,
+        progress: 1.0,
+        quality: 0.9,
+        seek: 0,
+        seed: 23,
+        look,
+        sparkle: 0.0,
+        confetti: 0.0,
+        glow: Color::TRANSPARENT,
+        emit: 0.0,
+        unit: 1.0,
+    };
+    let mut frame = StageFrame::bare(0.0, &CLASSIC);
+    Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
+    let pixels = shown(gpu, &frame);
+    dump(name, &pixels);
+    let lum = |x: u32, y: u32| colour::luminance(srgb(pixels[(y * SIZE.0 + x) as usize]));
+    let (mut worst, mut inside) = (0.0f32, 0);
+    for x in 80..480u32 {
+        let mid = snake.y_at(x as f32);
+        for dy in -6..=6 {
+            let y = (mid + dy as f32).round() as u32;
+            inside += 1;
+            let here = lum(x, y);
+            worst = worst
+                .max((here - lum(x + 1, y)).abs())
+                .max((here - lum(x, y + 1)).abs());
+        }
+    }
+    (worst, inside)
+}
+
+/// No seam across a bent string: bent through three notes, no step of
+/// light between two pixels inside it is much larger than the largest in
+/// the same string lying straight (the clay's own prints and roll, its
+/// light's slopes taken over pairs of pixels): where it bends, no facet,
+/// no seam.
+#[test]
+fn a_bent_string_has_no_seam() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    let bent = [
+        (60.0, 200.0, 70.0),
+        (200.0, 330.0, 40.0),
+        (330.0, 500.0, 72.0),
+    ];
+    let straight = [(60.0, 500.0, 70.0)];
+    let (b, n) = steepest(&mut gpu, &bent, "seam-bent");
+    let (s, _) = steepest(&mut gpu, &straight, "seam-straight");
+    assert!(n > 4000);
+    assert!(
+        b <= 1.3 * s + 0.02,
+        "bent: a step of {b:.3}, straight: {s:.3}"
+    );
+}
+/// The label reads at every step of the push: each glyph, inked as a
+/// whole by the dough under it, stands out by 3:1 at least (WCAG's large
+/// text) from that dough (the glyph's box of it, as the frame shows it
+/// without the label), or from what is round its letter (its halo in the
+/// other ink); for a pair whose label must switch ink and for Classic's
+/// and Fall's. The letter's pixels are found by drawing it without its
+/// halo, and its halo without it.
+#[test]
+fn the_label_reads_at_every_step_of_the_push() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    let pairs = [
+        jodeldiplom::themes::dough::built_in("halloween").pairs[0].clone(),
+        jodeldiplom::themes::dough::built_in("classic").pairs[6].clone(),
+        jodeldiplom::themes::dough::built_in("fall").pairs[0].clone(),
+    ];
+    let w = SIZE.0 as usize;
+    let lum = |p: [u8; 3]| colour::luminance(srgb(p));
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    for pair in &pairs {
+        for k in 0..=10 {
+            let progress = k as f32 / 10.0;
+            let mut stage = Stage::default();
+            let (frame, _) = scene(&mut stage, pair, progress, false, true);
+            let only = |keep: &dyn Fn(&Instance) -> bool| {
+                let mut f = frame.clone();
+                f.instances.retain(|i| !i.is(Shape::DoughInk) || keep(i));
+                f
+            };
+            let with = shown(&mut gpu, &frame);
+            let without = shown(&mut gpu, &only(&|_| false));
+            let letters = shown(&mut gpu, &only(&|i| i.shape[3] == 1.0));
+            let halos = shown(&mut gpu, &only(&|i| i.shape[3] == 0.0));
+            if k == 6 {
+                dump(&format!("label-{:?}", pair.pushed), &with);
+            }
+            let diff = |a: [u8; 3], b: [u8; 3]| -> u32 {
+                (0..3).map(|c| u32::from(a[c].abs_diff(b[c]))).sum()
+            };
+            let glyphs: Vec<[f32; 4]> = (frame.instances.iter())
+                .filter(|i| i.is(Shape::DoughInk) && i.shape[3] == 1.0)
+                .map(|i| i.quad)
+                .collect();
+            assert_eq!(glyphs.len(), "tonight".len());
+            for quad in glyphs {
+                // The letter's own box: the glyph's quad less the room
+                // round it for its halo (unit 1), so a neighbour's letter
+                // in another ink is not counted as this one's.
+                let room = HALO_GROW.1 + 1.0;
+                let quad = [
+                    quad[0] + room,
+                    quad[1] + room,
+                    quad[2] - room,
+                    quad[3] - room,
+                ];
+                let (mut changed, mut dough) = (Vec::new(), 0.0);
+                let (x0, x1) = (quad[0].max(0.0) as usize, (quad[2] as usize).min(w - 1));
+                let (y0, y1) = (
+                    quad[1].max(0.0) as usize,
+                    (quad[3] as usize).min(SIZE.1 as usize - 1),
+                );
+                let n = ((x1 - x0) * (y1 - y0)) as f32;
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let i = y * w + x;
+                        dough += lum(without[i]) / n;
+                        // Where the letter is: what it changes on the bare
+                        // dough or on its halo, whichever is more.
+                        let d = diff(letters[i], without[i]).max(diff(with[i], halos[i]));
+                        changed.push((d, i));
+                    }
+                }
+                // The letter's ink: the pixels its letter changes most.
+                changed.sort_by_key(|c| std::cmp::Reverse(c.0));
+                let core = &changed[..changed.len() / 8];
+                let ink = core.iter().map(|c| lum(with[c.1])).sum::<f32>() / core.len() as f32;
+                // What is round each of them (three pixels off, the most
+                // unlike way of eight), the median over them: the halo, or
+                // the dough where there is none.
+                let mut round: Vec<f32> = (core.iter())
+                    .map(|&(_, i)| {
+                        let (x, y) = ((i % w) as i32, (i / w) as i32);
+                        (0..8)
+                            .map(|a| {
+                                let ang = a as f32 * std::f32::consts::FRAC_PI_4;
+                                let (dx, dy) =
+                                    ((3.0 * ang.cos()).round(), (3.0 * ang.sin()).round());
+                                let (px, py) = (x + dx as i32, y + dy as i32);
+                                let p = (py.clamp(0, SIZE.1 as i32 - 1) as usize) * w
+                                    + px.clamp(0, w as i32 - 1) as usize;
+                                ratio(ink, lum(with[p]))
+                            })
+                            .fold(1.0, f32::max)
+                    })
+                    .collect();
+                round.sort_by(f32::total_cmp);
+                let halo = round[round.len() / 2];
+                let reads = ratio(ink, dough).max(halo);
+                assert!(
+                    reads >= 3.0,
+                    "{:?} at {progress}: {reads:.2} (ink {ink:.3}, dough {dough:.3}, halo {halo:.2}, glyph at {:.0})",
+                    pair.pushed,
+                    quad[0]
+                );
+            }
+        }
+    }
+}
+/// What the dough costs the GPU (`docs/felt-plan.md`'s budget): a word's
+/// whole push worked at once under half a millisecond, and the frame's
+/// steps while three words are sung (two or three steps each) under five
+/// hundredths of one. Timed by the GPU's own clock where it has one
+/// (skipped where it has none, or draws in software).
+#[test]
+fn the_dough_keeps_its_budget() {
+    let Some((device, queue, features)) = device(wgpu::Features::TIMESTAMP_QUERY) else {
+        return;
+    };
+    if !features.contains(wgpu::Features::TIMESTAMP_QUERY) {
+        eprintln!("no timestamps: skipped");
+        return;
+    }
+    let gpu = (&device, &queue);
+    let period = f64::from(queue.get_timestamp_period());
+    let set = device.create_query_set(&wgpu::QuerySetDescriptor {
+        label: Some("jodeldiplom dough cost"),
+        ty: wgpu::QueryType::Timestamp,
+        count: 2,
+    });
+    let resolve = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let back = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut kneader = Kneader::new(&device);
+    let time = |kneader: &mut Kneader, words: &[(u64, Stir)]| -> f64 {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        kneader.encode(
+            gpu,
+            words,
+            &mut encoder,
+            Some(wgpu::ComputePassTimestampWrites {
+                query_set: &set,
+                beginning_of_pass_write_index: Some(0),
+                end_of_pass_write_index: Some(1),
+            }),
+        );
+        encoder.resolve_query_set(&set, 0..2, &resolve, 0);
+        encoder.copy_buffer_to_buffer(&resolve, 0, &back, 0, 16);
+        queue.submit([encoder.finish()]);
+        let slice = back.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| ());
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the GPU done");
+        let ticks: Vec<u64> =
+            bytemuck::cast_slice(&slice.get_mapped_range().expect("read")).to_vec();
+        back.unmap();
+        (ticks[1].saturating_sub(ticks[0])) as f64 * period / 1e6
+    };
+    let word = |key: u64, progress: f32| {
+        (
+            key,
+            Stir {
+                seed: key as u32,
+                length: 24.0,
+                quality: 0.7,
+                progress,
+                seek: 0,
+            },
+        )
+    };
+    // Warm: the pipelines made and the strips with them.
+    time(&mut kneader, &[word(99, 1.0)]);
+    let mut bakes: Vec<f64> = (0..5)
+        .map(|k| time(&mut kneader, &[word(k, 1.0)]))
+        .collect();
+    bakes.sort_by(f64::total_cmp);
+    let bake = bakes[2];
+    // Three words sung at 60 frames a second, each 1.5 seconds long.
+    let mut frames = Vec::new();
+    for f in 1..=60 {
+        let p = f as f32 / 90.0;
+        frames.push(time(
+            &mut kneader,
+            &[
+                word(10, p),
+                word(11, (p - 0.2).max(0.0)),
+                word(12, (p - 0.4).max(0.0)),
+            ],
+        ));
+    }
+    frames.sort_by(f64::total_cmp);
+    let frame = frames[frames.len() / 2];
+    let worst = frames[frames.len() * 9 / 10];
+    println!(
+        "a word's whole push: {bake:.3} ms; a frame's steps: {frame:.4} ms (90 %: {worst:.4})"
+    );
+    assert!(bake < 0.5, "a word's whole push: {bake:.3} ms");
+    assert!(frame < 0.05, "a frame's steps: {frame:.4} ms");
+}

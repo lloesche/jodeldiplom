@@ -1,8 +1,10 @@
 // A tube's nearest point (`snake.rs`: `nearest` is its reference on the
 // processor), over the points `path_point` gives: the stage's path
-// buffer, or the shader check's samples.
-fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec3<f32> {
-    var best = vec3<f32>(1e9, p.x, 1e9);
+// buffer, or the shader check's samples. Each point is its place across
+// and down, then how far along the line it lies (its arc length, as
+// `Snake::put` puts it).
+fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
+    var best = vec4<f32>(1e9, p.x, 1e9, 0.0);
     if n < 2u {
         return best;
     }
@@ -26,7 +28,8 @@ fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec3<f32> {
         if i + 1u >= n {
             break;
         }
-        let a = path_point(first + i).xy;
+        let pa4 = path_point(first + i);
+        let a = pa4.xy;
         if a.x > p.x + reach {
             break;
         }
@@ -45,12 +48,13 @@ fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec3<f32> {
             if i + 2u == n {
                 hi_h = 3.4e38;
             }
-            let along = a.x + ba.x * clamp(h, lo_h, hi_h);
+            let hh = clamp(h, lo_h, hi_h);
+            let along = a.x + ba.x * hh;
             var side = d;
             if ba.x * pa.y - ba.y * pa.x < 0.0 {
                 side = -d;
             }
-            best = vec3<f32>(d, along, side);
+            best = vec4<f32>(d, along, side, pa4.z + length(ba) * hh);
         }
         i = i + 1u;
     }

@@ -1,0 +1,54 @@
+# Spring's dough (docs/themes.md, "dough.toml"; the rest is Plain's): a
+# fresh new-leaf green made for it (#93C83E, light and yellowish) against
+# flower colours (tulip pink, bluebell violet, lavender, blossom white),
+# then pastel blossom pairs.
+
+[[pair]]
+unsung = "#93C83E" # new-leaf green
+pushed = "#EA3080" # hot pink
+chips = ["#F48405", "#037941", "#039AC7", "#814A98", "#ED92F0"]
+
+[[pair]]
+unsung = "#93C83E" # new-leaf green
+pushed = "#5C4392" # violet
+chips = ["#FFF6A2", "#DCADCE", "#A398CC", "#BB9D5D"]
+
+[[pair]]
+unsung = "#DCADCE" # lilac pink
+pushed = "#93C83E" # new-leaf green
+chips = ["#FFF6A2", "#037941", "#5C4392", "#90FFCD", "#1A9A6D"]
+
+[[pair]]
+unsung = "#93C83E" # new-leaf green
+pushed = "#A398CC" # lavender
+chips = ["#FEF2C6", "#E9C7E5", "#836681", "#425573", "#635230"]
+
+[[pair]]
+unsung = "#93C83E" # new-leaf green
+pushed = "#FCF8E7" # snow white
+chips = ["#039DA3", "#58C5E0", "#DCADCE", "#CD9F7C", "#A398CC"]
+
+[[pair]]
+unsung = "#FCF8E7" # snow white
+pushed = "#EA3080" # hot pink
+chips = ["#F48405", "#43B04F", "#037941", "#97CB82", "#039AC7"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#A398CC" # lavender
+chips = ["#FEF2C6", "#E9C7E5", "#836681", "#425573", "#635230"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#F084AA" # rose
+chips = ["#037941", "#039DA3", "#58C5E0", "#A55928", "#97669C"]
+
+[[pair]]
+unsung = "#F084AA" # rose
+pushed = "#FCF8E7" # snow white
+chips = ["#039DA3", "#58C5E0", "#A398CC", "#A2CF98"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#58C5E0" # sky blue
+chips = ["#CD9F7C", "#FEC899", "#6186B0", "#456991", "#ABF6E8"]

@@ -22,6 +22,11 @@
 @group(0) @binding(8) var felt_tex: texture_2d<f32>;
 @group(0) @binding(9) var clay_tex: texture_2d<f32>;
 @group(0) @binding(10) var tiled: sampler;
+// The words' dough, each word's strip as the kneading left it and each
+// word's grid of the bits carried in its dough after the strips
+// (`stage/gpu/knead.rs`), and the words' records (`shapes/dough.rs`).
+@group(0) @binding(11) var<storage, read> dye: array<u32>;
+@group(0) @binding(12) var<storage, read> doughs: array<DoughWord>;
 
 fn path_point(i: u32) -> vec4<f32> {
     return paths[i];
@@ -99,6 +104,10 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     o.uv = i.uv;
     o.quad = quad;
     o.strain = i.strain;
+    if GROUP == G_DOUGH_INK {
+        // A label's glyph: the dough under it, once a glyph.
+        o.strain = vec4<f32>(dough_glyph(u32(i.shape.x), i.shape.y, i.shape.z), 0.0, 0.0, 0.0);
+    }
     return o;
 }
 
@@ -296,6 +305,14 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
     }
     if GROUP == G_GLORY {
         return glory(o, p, k);
+    }
+    if GROUP == G_DOUGH {
+        // A word's string of dough (its only kind: the light's slopes
+        // are taken in uniform control flow).
+        return dough_string(o, p);
+    }
+    if GROUP == G_DOUGH_INK {
+        return dough_ink(o, p);
     }
     if GROUP == G_MADE {
         // A pill of felt or of matte clay: the badge, the score's and the

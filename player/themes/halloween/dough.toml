@@ -1,0 +1,50 @@
+# Halloween's dough (docs/themes.md, "dough.toml"; the rest is Plain's):
+# witch's purple against pumpkin orange, black as a strong background, a
+# slime lime made for it (#A4E03A, glowing a little as if in the dark),
+# bone only as an accent. Murky mixed bands suit it; the label switches
+# ink where it must.
+
+[[pair]]
+unsung = "#814A98" # purple
+pushed = "#F48405" # orange
+chips = ["#FFF6A2", "#039DA3", "#02509E", "#58C5E0", "#F084AA"]
+
+[[pair]]
+unsung = "#060505" # black
+pushed = "#A4E03A" # slime lime
+chips = ["#FFF6A2", "#43B04F", "#037941", "#5C4392", "#D14F9A"]
+
+[[pair]]
+unsung = "#060505" # black
+pushed = "#F48405" # orange
+chips = ["#FFF6A2", "#039DA3", "#02509E", "#58C5E0", "#F084AA"]
+
+[[pair]]
+unsung = "#F48405" # orange
+pushed = "#814A98" # purple
+chips = ["#FFF6A2", "#3FB796", "#DCADCE", "#A398CC", "#BCB76D"]
+
+[[pair]]
+unsung = "#814A98" # purple
+pushed = "#A4E03A" # slime lime
+chips = ["#FFF6A2", "#43B04F", "#037941", "#D14F9A", "#838CED"]
+
+[[pair]]
+unsung = "#060505" # black
+pushed = "#814A98" # purple
+chips = ["#FFF6A2", "#3FB796", "#DCADCE", "#A398CC", "#9D984F"]
+
+[[pair]]
+unsung = "#A4E03A" # slime lime
+pushed = "#814A98" # purple
+chips = ["#FFF6A2", "#3FB796", "#DCADCE", "#A398CC", "#BCB76D"]
+
+[[pair]]
+unsung = "#F48405" # orange
+pushed = "#060505" # black
+chips = ["#FFF6A2", "#039DA3", "#58C5E0", "#DCADCE", "#FEC899"]
+
+[[pair]]
+unsung = "#814A98" # purple
+pushed = "#FEF2C6" # cream
+chips = ["#B5C3A7"]

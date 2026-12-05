@@ -1,0 +1,52 @@
+# Summer's dough (docs/themes.md, "dough.toml"; the rest is Plain's):
+# tropical beach colours, turquoise, coral, sun, lime, hot pink and ocean.
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#FEC899" # peach
+chips = ["#C6938C", "#B5F0FD", "#9F7B5C"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#039AC7" # cerulean
+chips = ["#CD9F7C", "#FEC899", "#9FBEF8", "#425D90", "#73D0CD"]
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#F48405" # orange
+chips = ["#FFF6A2", "#02509E", "#58C5E0", "#F084AA", "#FEC899"]
+
+[[pair]]
+unsung = "#FFE805" # yellow
+pushed = "#43B04F" # green
+chips = ["#037941", "#5C4392", "#F084AA", "#5CE2CB", "#9B456A"]
+
+[[pair]]
+unsung = "#F06E68" # salmon
+pushed = "#FFE805" # yellow
+chips = ["#43B04F", "#037941", "#97CB82", "#02509E", "#A55928"]
+
+[[pair]]
+unsung = "#EA3E50" # coral red
+pushed = "#FEC899" # peach
+chips = ["#ACA275", "#8D8458", "#B5F0FD", "#72ACB8", "#548D99"]
+
+[[pair]]
+unsung = "#43B04F" # green
+pushed = "#FEC899" # peach
+chips = ["#8D8458", "#C6938C", "#B5F0FD", "#548D99", "#94A0C9"]
+
+[[pair]]
+unsung = "#039DA3" # teal
+pushed = "#E81C7C" # raspberry
+chips = ["#F48405", "#43B04F", "#037941", "#F084AA", "#9D1C00"]
+
+[[pair]]
+unsung = "#43B04F" # green
+pushed = "#F48405" # orange
+chips = ["#FFF6A2", "#039DA3", "#02509E", "#58C5E0", "#F084AA"]
+
+[[pair]]
+unsung = "#EA3080" # hot pink
+pushed = "#F48405" # orange
+chips = ["#FFF6A2", "#039DA3", "#02509E", "#58C5E0", "#F084AA"]

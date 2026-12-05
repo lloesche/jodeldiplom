@@ -1,0 +1,45 @@
+# Fall's dough (docs/themes.md, "dough.toml"; the rest is Plain's):
+# harvest colours first (plum against a mustard made for it, #C9A227,
+# forest green against rust orange, caramel and cream, tomato and
+# mustard), then the best of the rest. Earthy mixes are allowed between
+# earthy doughs.
+
+[[pair]]
+unsung = "#814A98" # purple
+pushed = "#C9A227" # mustard
+chips = ["#FFF6A2", "#039AC7", "#FEC899", "#A398CC", "#4E631D"]
+
+[[pair]]
+unsung = "#037941" # forest green
+pushed = "#F48405" # orange
+chips = ["#FFF6A2", "#039DA3", "#02509E", "#58C5E0", "#F084AA"]
+
+[[pair]]
+unsung = "#CD6E27" # caramel
+pushed = "#FEF2C6" # cream
+chips = ["#A8C1D7", "#A498B4"]
+
+[[pair]]
+unsung = "#E95336" # tomato
+pushed = "#C9A227" # mustard
+chips = ["#FFF6A2", "#039AC7", "#5C4392", "#FEC899", "#A398CC"]
+
+[[pair]]
+unsung = "#FEF2C6" # cream
+pushed = "#CD9F7C" # tan
+chips = ["#847956", "#78514E", "#36656C", "#6C7999"]
+
+[[pair]]
+unsung = "#037941" # forest green
+pushed = "#A55928" # brown
+chips = ["#FFF6A2", "#039DA3", "#58C5E0", "#CD9F7C", "#FEC899"]
+
+[[pair]]
+unsung = "#E95336" # tomato
+pushed = "#814A98" # purple
+chips = ["#FFF6A2", "#3FB796", "#DCADCE", "#A398CC", "#9D984F"]
+
+[[pair]]
+unsung = "#814A98" # purple
+pushed = "#A55928" # brown
+chips = ["#FFF6A2", "#039DA3", "#58C5E0", "#CD9F7C", "#FEC899"]

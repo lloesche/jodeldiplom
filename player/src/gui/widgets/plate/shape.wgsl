@@ -227,11 +227,19 @@ fn plate_fuzzy(d: f32, fibre_h: f32, fibre: f32, fuzz: f32, scale: f32) -> vec2<
 // `lift` high; how dark (before how much of the piece shows), `dark` at
 // most.
 fn plate_cast(rel: vec2<f32>, half: vec2<f32>, r: f32, blur: f32, drop: f32, lift: f32, dark: f32, scale: f32) -> f32 {
-    let b = max(blur, 0.5);
     let off = vec2<f32>(0.0, drop);
-    let soft = 1.0 - smoothstep(-b, b, round_box(rel - off, half, r));
-    let d2 = round_box(rel - off * 0.25, half, r);
-    let tight = (1.0 - smoothstep(-0.5 * scale, 2.0 * scale, d2)) * clamp(max(lift, 0.0) / (2.0 * scale), 0.0, 1.0);
+    return cast_shade(round_box(rel - off, half, r), round_box(rel - off * 0.25, half, r), blur, lift, dark, scale);
+}
+
+// The shade a piece casts, from how far outside it a point is with the
+// shade dropped all the way (`soft_d`) and a quarter of the way
+// (`tight_d`): soft, `blur` wide, and tight at its foot as it stands
+// `lift` high; how dark, `dark` at most. Every piece's, a plate's
+// ([`plate_cast`]) and a word's string of dough (`dough.wgsl`).
+fn cast_shade(soft_d: f32, tight_d: f32, blur: f32, lift: f32, dark: f32, scale: f32) -> f32 {
+    let b = max(blur, 0.5);
+    let soft = 1.0 - smoothstep(-b, b, soft_d);
+    let tight = (1.0 - smoothstep(-0.5 * scale, 2.0 * scale, tight_d)) * clamp(max(lift, 0.0) / (2.0 * scale), 0.0, 1.0);
     return clamp(soft * dark + tight * 0.35 * min(dark * 2.0, 1.0), 0.0, 0.9);
 }
 

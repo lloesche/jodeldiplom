@@ -1,0 +1,53 @@
+# Winter's dough (docs/themes.md, "dough.toml"; the rest is Plain's):
+# festive first (holly red into evergreen, red into snow white, a warm
+# metallic-looking gold made for it, #D9AE3A, into red), then icy blues
+# and snow whites. Winter is a natural home for sparkles: more of them at
+# the lower tiers than elsewhere.
+
+[sparkle]
+tiers = [0.0, 0.35, 0.6, 0.8, 1.0]
+
+[[pair]]
+unsung = "#037941" # forest green
+pushed = "#E90D31" # red
+chips = ["#F48405", "#039AC7", "#F084AA", "#8F2A00", "#FFAF4E"]
+
+[[pair]]
+unsung = "#FCF8E7" # snow white
+pushed = "#E90D31" # red
+chips = ["#F48405", "#037941", "#039AC7", "#8F2A00", "#FFAF4E"]
+
+[[pair]]
+unsung = "#E90D31" # red
+pushed = "#D9AE3A" # gold
+chips = ["#FFF6A2", "#039AC7", "#5C4392", "#A398CC", "#788D46"]
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#FBF8E8" # white
+chips = ["#DCADCE", "#CD9F7C"]
+
+[[pair]]
+unsung = "#FCF8E7" # snow white
+pushed = "#3FB796" # sea green
+chips = ["#DCADCE", "#207E88", "#3D5E2D", "#865F8E", "#694370"]
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#D9AE3A" # gold
+chips = ["#FFF6A2", "#5C4392", "#A55928", "#A398CC", "#5C6F28"]
+
+[[pair]]
+unsung = "#FBF8E8" # white
+pushed = "#D9AE3A" # gold
+chips = ["#039AC7", "#5C4392", "#A55928", "#A398CC", "#788D46"]
+
+[[pair]]
+unsung = "#8E9197" # grey
+pushed = "#EA3E50" # coral red
+chips = ["#F48405", "#037941", "#3FB796", "#58C5E0", "#FB90CE"]
+
+[[pair]]
+unsung = "#039AC7" # cerulean
+pushed = "#037941" # forest green
+chips = ["#FFF6A2", "#97CB82", "#A398CC", "#C47C8E", "#E59AAC"]

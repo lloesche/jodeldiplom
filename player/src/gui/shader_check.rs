@@ -610,7 +610,9 @@ fn the_stage_shader_s_tube_is_its_reference() {
         (330.0, 520.0, 180.0),
     ];
     let snake = crate::gui::stage::shapes::snake::Snake::through(&notes, (100.0, 520.0), 22.0);
-    let points = snake.points.iter().map(|&(x, y)| [x, y, 0.0, 0.0]);
+    let mut measured = Vec::new();
+    snake.put(&mut measured);
+    let points = measured.iter().copied();
     let n = snake.points.len();
     let samples: Vec<[f32; 4]> = (0..400)
         .map(|k| {
@@ -628,14 +630,14 @@ fn the_stage_shader_s_tube_is_its_reference() {
     let body = format!(
         "
     let s = ins[{n}u + i];
-    outs[i] = vec4<f32>(tube_near(s.xy, 0u, {n}u, s.z), 0.0);"
+    outs[i] = tube_near(s.xy, 0u, {n}u, s.z);"
     );
     let outs = run(&gpu, &source, &body, &ins, (samples.len(), 1));
     let mut close_by = 0;
     for (s, g) in samples.iter().zip(&outs) {
-        let (d, along, side) =
-            crate::gui::stage::shapes::snake::nearest(&snake.points, (s[0], s[1]), s[2]);
-        let what = format!("{s:?}: {g:?} against {:?}", (d, along, side));
+        let [d, along, side, arc] =
+            crate::gui::stage::shapes::snake::nearest(&measured, (s[0], s[1]), s[2]);
+        let what = format!("{s:?}: {g:?} against {:?}", (d, along, side, arc));
         if d > 1e8 {
             assert!(g[0] > 1e8, "{what}");
             continue;
@@ -644,6 +646,7 @@ fn the_stage_shader_s_tube_is_its_reference() {
         assert!(near(g[0], d, 2e-3, 1e-4), "{what}: distance");
         assert!(near(g[1], along, 2e-3, 1e-4), "{what}: along");
         assert!(near(g[2], side, 2e-3, 1e-4), "{what}: side");
+        assert!(near(g[3], arc, 2e-3, 1e-4), "{what}: arc");
     }
     assert!(close_by > 60, "{close_by}");
 }

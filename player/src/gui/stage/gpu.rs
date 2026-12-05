@@ -19,6 +19,7 @@
 
 mod bake;
 mod groups;
+pub mod knead;
 mod pass;
 
 #[cfg(test)]
@@ -199,6 +200,12 @@ kinds! {
     /// A pill of matte clay ([`super::shapes::made`]): what is pressed or
     /// pops (the multiplier's disc, Next).
     Clay: "clay", Made;
+    /// A word's string of dough ([`super::shapes::dough`]): `shape[0]` its
+    /// record among the frame's [`StageFrame::doughs`].
+    Dough: "dough", Dough;
+    /// A glyph of a word's label inked by its dough
+    /// ([`super::shapes::dough::Glyph`]): its halo or its letter.
+    DoughInk: "dough ink", DoughInk;
 }
 
 impl Shape {
@@ -445,8 +452,13 @@ pub struct StageFrame {
     pub top: Vec<Instance>,
     /// Text to put into the atlas first.
     pub uploads: Vec<AtlasUpload>,
-    /// The tubes' middle lines, point by point (`x, y`, two unused).
+    /// The tubes' and the dough strings' middle lines, point by point
+    /// (`x, y`, how far along a string's line, one unused).
     pub paths: Vec<[f32; 4]>,
+    /// The words' dough strings, each its record and how its dough is
+    /// stirred ([`super::shapes::dough::Piece`]); their instances name
+    /// them by their place here.
+    pub doughs: Vec<super::shapes::dough::Piece>,
     /// The bursts showing ([`crate::gui::particles`]).
     pub sprays: Vec<crate::gui::particles::Spray>,
     /// The bursts drawn under the stage, over the backdrop: the flights
@@ -502,6 +514,8 @@ pub struct Feed<'a> {
     pub uploads: &'a [AtlasUpload],
     /// The tubes' middle lines.
     pub paths: &'a [[f32; 4]],
+    /// The words' dough strings.
+    pub doughs: &'a [super::shapes::dough::Piece],
     /// The music.
     pub music: crate::gui::fx::Music,
     /// The effects' looks.
@@ -523,6 +537,7 @@ impl StageFrame {
             top: &self.top,
             uploads: &self.uploads,
             paths: &self.paths,
+            doughs: &self.doughs,
             music: self.music,
             looks: self.looks,
             theme: self.theme,
@@ -536,8 +551,18 @@ impl StageFrame {
     /// an atlas of its own, as the stage's, for the effects' big words'
     /// light ([`crate::gui::fx::Letters::glow`]).
     pub fn light_feed(&self) -> Feed<'_> {
-        // Nor tubes: their points are not sent with the light.
-        let tube = |i: &Instance| i.is(Shape::Tube) || i.is(Shape::TubeLiquid);
+        // Nor tubes nor dough: their points and records are not sent with
+        // the light.
+        let tube = |i: &Instance| {
+            [
+                Shape::Tube,
+                Shape::TubeLiquid,
+                Shape::Dough,
+                Shape::DoughInk,
+            ]
+            .iter()
+            .any(|&k| i.is(k))
+        };
         debug_assert!(!self.lights.iter().any(tube), "a tube among the lights");
         Feed {
             instances: &self.lights,
