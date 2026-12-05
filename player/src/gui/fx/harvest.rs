@@ -2,13 +2,23 @@
 //! [`crate::gui::particles::Dress`]): wherever a gold coin would fly (the
 //! fountain, the rain, the flicks, a jackpot), an acorn, a chestnut or a
 //! golden leaf, a third of each, tumbling as the coin would spin (its
-//! `turn`), each drawn solid with a dark outline so it reads on any cover
-//! ([`DRAW_ACORN`], [`DRAW_CHESTNUT`], [`DRAW_LEAF`]; the leaf in the
-//! coins' colour, Fall's golds and ambers). Their stars and sparkles stay
+//! `turn`). Made in felt and clay ([`crate::gui::fx::crafts`]): an acorn of
+//! clay under a felt cap, a chestnut a drop of glossy clay with its pale
+//! base, a leaf of felt in the coins' colour (Fall's golds and ambers), its
+//! vein stitched down its middle ([`leaf`]). Their stars and sparkles stay
 //! as they are.
 
-use crate::gui::backdrop::leaves::leaf_outline_wgsl;
-use crate::gui::particles::{Dress, Worn};
+use iced::Color;
+
+use super::crafts::{begin, color, toward, Kit};
+use crate::gui::particles::{Dress, Sprite, Worn};
+use crate::gui::stage::shapes::bits::Outline;
+
+/// An acorn's nut, its cap, a chestnut's mahogany and its scar (sRGB).
+const NUT: [f32; 3] = [0.66, 0.42, 0.16];
+const CAP: [f32; 3] = [0.36, 0.25, 0.13];
+const CHESTNUT: [f32; 3] = [0.42, 0.2, 0.1];
+const SCAR: [f32; 3] = [0.78, 0.64, 0.45];
 
 /// Acorns, chestnuts and golden leaves, a third each.
 pub static DRESS: Dress = Dress {
@@ -18,140 +28,76 @@ pub static DRESS: Dress = Dress {
             name: "acorn",
             share: 0.34,
             rgb: None,
-            reach: "half * 1.05 + vec2<f32>(3.0)",
-            draw: "draw_acorn",
-            wgsl: DRAW_ACORN,
+            made: acorn,
         },
         Worn {
             name: "chestnut",
             share: 0.33,
             rgb: None,
-            reach: "half * 1.05 + vec2<f32>(3.0)",
-            draw: "draw_chestnut",
-            wgsl: DRAW_CHESTNUT,
+            made: chestnut,
         },
         Worn {
             name: "leaf",
             share: 0.33,
             rgb: None,
-            // Its stalk reaches past its blade.
-            reach: "half * 1.6 + vec2<f32>(3.0)",
-            draw: "draw_goldleaf",
-            wgsl: DRAW_LEAF,
+            made: golden_leaf,
         },
     ],
 };
 
-/// How an acorn is drawn, in WGSL (its look in [`DRESS`]), with what the
-/// chestnut and the leaf share (`harvest_turn`, `harvest_out`).
-pub const DRAW_ACORN: &str = r"
-// `p` from `c` in units of `s`, turned back by `turn`.
-fn harvest_turn(p: vec2<f32>, c: vec2<f32>, s: f32, turn: f32) -> vec2<f32> {
-    let q = (p - c) / s;
-    let sn = sin(turn);
-    let cs = cos(turn);
-    return vec2<f32>(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);
+/// An acorn at coin `p` (`half.x` its size), tumbling: its nut of clay
+/// under a felt cap and its stalk.
+fn acorn(p: &Sprite, kit: &mut Kit) {
+    let kit = begin(kit, p, p.half.0, p.turn);
+    if !kit.shows() {
+        return;
+    }
+    let nut = kit.clay((0.0, 0.2), (0.6, 0.74), color(NUT));
+    kit.put_clay(nut, Outline::Box, 0.0);
+    let cap = kit.felt((0.0, -0.32), (0.74, 0.36), color(CAP));
+    kit.put_felt(cap, Outline::Box, 0.0);
+    let stalk = kit.felt((0.05, -0.78), (0.08, 0.16), color(CAP));
+    kit.put_felt(stalk, Outline::Box, 0.12);
 }
 
-// `col` over what is under it where a shape `d` outside (in units of `s`)
-// covers, `look.a` of it, darkened towards its edge so it reads on any
-// cover.
-fn harvest_out(col: vec3<f32>, d: f32, s: f32, look: vec4<f32>) -> vec4<f32> {
-    let cover = clamp(0.5 - d * s, 0.0, 1.0) * look.a;
-    let c = col * (1.0 - 0.5 * smoothstep(-2.2, 0.0, d * s));
-    return vec4<f32>(out_rgb(c) * cover, cover);
+/// A chestnut at coin `p`, tumbling: a fat drop of glossy clay, its pale
+/// scar across its base.
+fn chestnut(p: &Sprite, kit: &mut Kit) {
+    let kit = begin(kit, p, p.half.0, p.turn);
+    if !kit.shows() {
+        return;
+    }
+    let nut = kit.clay((0.0, 0.0), (0.82, 0.95), color(CHESTNUT));
+    kit.put_clay(nut, Outline::Drop, 0.0);
+    let scar = kit.clay((0.0, 0.62), (0.5, 0.2), color(SCAR));
+    kit.put_clay(scar, Outline::Box, 0.0);
 }
 
-// An acorn tumbling (`turn`): its nut smooth and glossy, lit from the top
-// left, under a scaly cap and its stalk; over.
-fn draw_acorn(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let l = harvest_turn(p, c, s, turn);
-    let nut = length((l - vec2<f32>(0.0, 0.18)) / vec2<f32>(0.62, 0.78)) - 1.0;
-    let cap = max(length((l - vec2<f32>(0.0, -0.28)) / vec2<f32>(0.78, 0.5)) - 1.0, l.y - 0.02);
-    let stalk = max(abs(l.x - 0.04) - 0.07, abs(l.y + 0.86) - 0.14);
-    let d = min(min(nut * 0.6, cap * 0.45), stalk);
-    if d * s > 1.0 {
-        return vec4<f32>(0.0);
+/// A golden leaf at coin `p`, tumbling: a felt leaf in its colour.
+fn golden_leaf(p: &Sprite, kit: &mut Kit) {
+    let kit = begin(kit, p, p.half.0 * 1.15, p.turn);
+    if !kit.shows() {
+        return;
     }
-    let lit = clamp(0.75 - 0.35 * (l.x + l.y), 0.4, 1.2);
-    var col = vec3<f32>(0.66, 0.42, 0.16) * lit;
-    let gl = l - vec2<f32>(-0.22, 0.05);
-    let gloss = exp(max(-dot(gl, gl) * 14.0, -40.0)) * 0.35;
-    col = col + vec3<f32>(gloss);
-    let tip = smoothstep(0.75, 0.95, l.y);
-    col = mix(col, vec3<f32>(0.35, 0.2, 0.08), tip);
-    if cap * 0.45 <= nut * 0.6 && cap * 0.45 <= stalk {
-        let scale = 0.5 + 0.5 * sin(l.x * 26.0 + sin(l.y * 22.0) * 1.5) * sin(l.y * 24.0);
-        col = vec3<f32>(0.36, 0.25, 0.13) * (0.75 + 0.3 * scale) * lit;
-    }
-    if stalk < cap * 0.45 && stalk < nut * 0.6 {
-        col = vec3<f32>(0.3, 0.2, 0.1);
-    }
-    return harvest_out(col, d, s, look);
+    leaf(
+        kit,
+        color(p.rgb),
+        toward(p.rgb, [0.25, 0.12, 0.04], 0.55),
+        1.0,
+    );
 }
-";
 
-/// How a chestnut is drawn, in WGSL (its look in [`DRESS`]; its helpers
-/// [`DRAW_ACORN`]'s).
-pub const DRAW_CHESTNUT: &str = r"
-// A chestnut tumbling (`turn`): a fat drop of glossy mahogany, its
-// streaks, a pale scar across its base and a little tuft at its tip;
-// over.
-fn draw_chestnut(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let l = harvest_turn(p, c, s, turn);
-    let w = 0.86 - 0.22 * clamp(-l.y, 0.0, 1.0);
-    let body = length(vec2<f32>(l.x / w, (l.y - 0.05) / 0.86)) - 1.0;
-    let tuft = max(abs(l.x) - 0.06, abs(l.y + 0.92) - 0.1);
-    let d = min(body * 0.75, tuft);
-    if d * s > 1.0 {
-        return vec4<f32>(0.0);
-    }
-    let lit = clamp(0.8 - 0.3 * (l.x + l.y), 0.45, 1.2);
-    let streak = 0.9 + 0.1 * sin(l.x * 18.0 + l.y * 4.0);
-    var col = vec3<f32>(0.42, 0.16, 0.07) * lit * streak;
-    let g = l - vec2<f32>(-0.3, -0.25);
-    col = col + vec3<f32>(1.0, 0.85, 0.7) * exp(max(-dot(g, g) * 18.0, -40.0)) * 0.45;
-    let scar = smoothstep(0.55, 0.65, l.y);
-    col = mix(col, vec3<f32>(0.78, 0.64, 0.44), scar);
-    if tuft < body * 0.75 {
-        col = vec3<f32>(0.6, 0.5, 0.34);
-    }
-    return harvest_out(col, d, s, look);
+/// A leaf in the figure's frame (a unit long each way, its stalk down
+/// `+y`, `across` of its width as it turns edge on): felt of `fill`,
+/// its vein stitched down its middle in `thread`, its stalk of felt.
+pub fn leaf(kit: &mut Kit, fill: Color, thread: Color, across: f32) {
+    let stalk = kit.felt((0.0, 0.92), (0.05, 0.16), thread);
+    kit.put_felt(stalk, Outline::Box, 0.0);
+    let blade = kit
+        .felt((0.0, 0.0), (0.46 * across.clamp(0.25, 1.0), 0.86), fill)
+        .stitch(thread);
+    kit.put_felt(blade, Outline::Leaf, 0.0);
 }
-";
-
-/// How a golden leaf is drawn, in WGSL (its look in [`DRESS`]; its helpers
-/// [`DRAW_ACORN`]'s), its outline the backdrop's leaves'
-/// (`fall_leaf_outline`: [`crate::gui::backdrop::leaves`]).
-pub const DRAW_LEAF: &str = concat!(
-    leaf_outline_wgsl!(),
-    r"
-// A golden leaf (in `look.rgb`) tumbling (`turn`: turning round and
-// flipping over, its back paler): pointed at both ends, its midrib and
-// veins darker, its stalk; over.
-fn draw_goldleaf(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0) * 1.2;
-    var l = harvest_turn(p, c, s, turn * 0.6);
-    let flip = cos(turn * 0.9);
-    l = vec2<f32>(l.x / max(abs(flip), 0.3), l.y);
-    let d = fall_leaf_outline(l).x * max(abs(flip), 0.3);
-    if d * s > 1.0 {
-        return vec4<f32>(0.0);
-    }
-    var col = look.rgb;
-    if flip < 0.0 {
-        col = mix(col, vec3<f32>(0.85, 0.72, 0.48), 0.4);
-    }
-    let rib = (1.0 - smoothstep(0.0, 0.04, abs(l.y))) * 0.35;
-    let veins = (1.0 - smoothstep(0.0, 0.05, abs(fract(l.x * 2.5 + abs(l.y) * 2.0) - 0.5) * 0.4)) * 0.15;
-    col = col * (0.8 + 0.2 * abs(flip)) * (1.0 - rib - veins);
-    return harvest_out(col, d, s, look);
-}
-"
-);
-
 #[cfg(test)]
 mod tests {
     use super::*;

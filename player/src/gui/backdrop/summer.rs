@@ -6,7 +6,8 @@
 //!   sun, warm orange near it and low down, a darker teal in the corners
 //!   (with the theme's warm [`crate::theme::Grade`] over the story's
 //!   scenes, the picture's shadows go teal and its light orange).
-//! - **The sun:** its white-hot disc in the corner, a halo round it near
+//! - **The sun:** its disc of warm clay in the corner (on the stage,
+//!   [`felt`]), a halo round it near
 //!   and far, two sets of soft rays turning slowly the opposite ways, and
 //!   three ghosts of the lens's flare (orange, teal and pink rings of
 //!   light) on the line from it through the picture's middle; a little
@@ -20,15 +21,17 @@
 //! `theme_shade`), held to it on the GPU ([`SHADER`]'s samples).
 
 use super::theme_shader::{Sample, Shader};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::fx::Music;
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::{fract, mix3, sat, smoothstep, v2, vnoise};
 
 /// Where the sun is: shares of the width and the height.
 const SUN: (f32, f32) = (0.86, 0.1);
 /// The sun's disc's radius, a share of the height.
 const DISC: f32 = 0.055;
-/// The disc's white heat and the sun's light (sRGB).
-const CORE: [f32; 3] = [1.0, 0.96, 0.84];
+/// The sun's clay, warm yellow, and its light (sRGB).
+const CLAY: [f32; 3] = [1.0, 0.84, 0.32];
 const LIGHT: [f32; 3] = [1.0, 0.78, 0.5];
 /// How bright the halo is near the sun, and how far (heights) it falls to
 /// a third; the same of its far halo.
@@ -114,7 +117,6 @@ pub fn shade(px: (f32, f32), size: (f32, f32), time: f32, m: &Music) -> [f32; 4]
     let heat = zone * HEAT_LIGHT * ripple.max(0.0);
     // The sun.
     let lift = 1.0 + m.kick(ON_BEAT, ON_ONE);
-    let disc = 1.0 - smoothstep(DISC * 0.85, DISC, d);
     let halo = HALO * glow(d, NEAR) + FAR_LIGHT * glow(d, FAR);
     let angle = dy.atan2(dx);
     let r1 = 0.5 + 0.5 * (RAYS * angle + time * 0.12).cos();
@@ -125,9 +127,8 @@ pub fn shade(px: (f32, f32), size: (f32, f32), time: f32, m: &Music) -> [f32; 4]
         * (r1 * r1 + 0.6 * r2)
         * glow(d, RAY_REACH)
         * smoothstep(DISC * 0.5, DISC * 1.6, d);
-    let mut light: [f32; 3] = std::array::from_fn(|i| {
-        (CORE[i] * disc + LIGHT[i] * (halo + rays)) * lift + LIGHT[i] * heat
-    });
+    let mut light: [f32; 3] =
+        std::array::from_fn(|i| LIGHT[i] * (halo + rays) * lift + LIGHT[i] * heat);
     let axis = ((0.5 * w - sx) / h, (0.5 * h - sy) / h);
     for (along, radius, rgb) in GHOSTS {
         let (gx, gy) = (dx - axis.0 * along, dy - axis.1 * along);
@@ -164,7 +165,6 @@ struct SummerGhost {{
 
 const SUMMER_SUN: vec2<f32> = vec2<f32>({:?}, {:?});
 const SUMMER_DISC: f32 = {DISC:?};
-const SUMMER_CORE: vec3<f32> = {};
 const SUMMER_LIGHT: vec3<f32> = {};
 const SUMMER_HALO: f32 = {HALO:?};
 const SUMMER_NEAR: f32 = {NEAR:?};
@@ -222,7 +222,6 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
     let heat = zone * SUMMER_HEAT_LIGHT * max(ripple, 0.0);
     // The sun.
     let lift = 1.0 + m.tempo.y * (SUMMER_ON_BEAT * m.beat.z + SUMMER_ON_ONE * m.beat.w);
-    let disc = 1.0 - smoothstep(SUMMER_DISC * 0.85, SUMMER_DISC, d);
     let halo = SUMMER_HALO * summer_glow(d, SUMMER_NEAR) + SUMMER_FAR_LIGHT * summer_glow(d, SUMMER_FAR);
     let angle = atan2(q.y, q.x);
     var r1 = 0.5 + 0.5 * cos(SUMMER_RAYS * angle + time * 0.12);
@@ -235,7 +234,7 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
         * (r1 * r1 + 0.6 * r2)
         * summer_glow(d, SUMMER_RAY_REACH)
         * smoothstep(SUMMER_DISC * 0.5, SUMMER_DISC * 1.6, d);
-    var light = (SUMMER_CORE * disc + SUMMER_LIGHT * (halo + rays)) * lift + SUMMER_LIGHT * heat;
+    var light = SUMMER_LIGHT * (halo + rays) * lift + SUMMER_LIGHT * heat;
     let axis = (vec2<f32>(0.5 * w, 0.5 * h) - sun) / h;
     for (var i = 0u; i < SUMMER_GHOSTS; i = i + 1u) {{
         let ghost = ghosts[i];
@@ -249,7 +248,6 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
 ",
         SUN.0,
         SUN.1,
-        v3(CORE),
         v3(LIGHT),
         v3(TEAL),
         v3(ORANGE),
@@ -300,7 +298,26 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (2e-3, 2e-3),
+    felt: Some(felt),
 };
+
+/// The sun's disc over a frame `size` (pixels), made in clay
+/// ([`crate::gui::fx::crafts`]): a disc of warm yellow clay in the corner,
+/// glowing from within and round itself; its halo, rays and flare stay
+/// light ([`shade`]).
+pub fn felt(kit: &mut Kit, (w, h): (f32, f32), _: f32) {
+    let r = DISC * h;
+    kit.figure((SUN.0 * w, SUN.1 * h), r, 0.0, false).seed(8100);
+    let sun = color(CLAY);
+    let disc = kit
+        .clay((0.0, 0.0), (1.0, 1.0), sun)
+        .emit(0.55)
+        .glow(iced::Color {
+            a: 0.85,
+            ..color(LIGHT)
+        });
+    kit.put_clay(disc, Outline::Box, 0.0);
+}
 
 #[cfg(test)]
 mod tests {
@@ -316,15 +333,16 @@ mod tests {
         c[0] + c[1] + c[2]
     }
 
-    /// The sun flares in the top right corner: there the light is bright,
-    /// far brighter than in the top left; the picture everywhere covered a
-    /// little (the grade), never much.
+    /// The sun flares in the top right corner: round its disc (clay on the
+    /// stage, [`felt`]) the light is bright, far brighter than in the top
+    /// left; the picture everywhere covered a little (the grade), never
+    /// much.
     #[test]
     fn the_sun_flares_in_the_top_right_corner() {
         let sun = at((SUN.0 * SIZE.0, SUN.1 * SIZE.1), 3.0);
-        assert!(sun[0] > 1.0 && sun[1] > 0.8, "{sun:?}");
+        assert!(sun[0] > 0.6 && sun[1] > 0.45, "{sun:?}");
         let left = at((SIZE.0 * 0.1, SIZE.1 * 0.1), 3.0);
-        assert!(sum(sun) > 6.0 * sum(left), "{sun:?} {left:?}");
+        assert!(sum(sun) > 4.0 * sum(left), "{sun:?} {left:?}");
         for k in 0..2000 {
             let f = k as f32;
             let px = (fract(f * 0.613) * SIZE.0, fract(f * 0.377) * SIZE.1);

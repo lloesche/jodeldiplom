@@ -3,10 +3,14 @@
 //! with it, two branches curving up either side from below, open at the
 //! top, their leaves in pairs (one out, one in; rust, gold, olive, crimson
 //! and mustard in turn, smaller towards the top), a copper berry here and
-//! there ([`seal`]). Drawn over the seal's wax at its rim.
+//! there ([`seal`]). Made in felt and clay over the seal's wax at its rim:
+//! felt branches, felt leaves with their veins stitched, clay berries.
 
-use super::super::super::{disc, rgba, segment, Rgb};
+use super::super::super::Rgb;
+use super::kit;
+use crate::gui::fx::crafts::{color, strip};
 use crate::gui::stage::gpu::StageFrame;
+use crate::gui::stage::shapes::bits::Outline;
 
 /// The places up each side a pair of leaves grows from.
 const NODES: usize = 7;
@@ -42,19 +46,18 @@ fn on_branch(c: (f32, f32), r: f32, side: f32, i: usize) -> Branch {
 }
 
 /// The seal at `c` (`radius` its radius as it is now), `shows` of it, a
-/// wreath of leaves round its rim.
-pub(super) fn seal(d: &mut StageFrame, (c, radius): ((f32, f32), f32), shows: f32) {
+/// wreath of leaves round its rim, at `unit` pixels a point.
+pub(super) fn seal(d: &mut StageFrame, (c, radius): ((f32, f32), f32), (shows, unit): (f32, f32)) {
     if shows <= 0.0 {
         return;
     }
     let r = radius * RING;
-    let branch = rgba(BRANCH, shows);
+    let mut kit = kit(d, unit, shows, 2700);
     for side in [-1.0f32, 1.0] {
         for i in 1..NODES {
             let (a, _, _) = on_branch(c, r, side, i - 1);
             let (b, _, _) = on_branch(c, r, side, i);
-            d.instances
-                .push(segment(a, b, 0.04 * r, branch, [0.0; 4], 0.0));
+            strip(&mut kit, (a, b), 0.04 * r, color(BRANCH));
         }
         for i in 0..NODES {
             let (at, up, out) = on_branch(c, r, side, i);
@@ -67,11 +70,12 @@ pub(super) fn seal(d: &mut StageFrame, (c, radius): ((f32, f32), f32), shows: f3
                 let along = |f: f32| (at.0 + dir.0 / n * len * f, at.1 + dir.1 / n * len * f);
                 let col = LEAVES[(2 * i + k + usize::from(side > 0.0) * 2) % LEAVES.len()];
                 let vein = col.map(|v| v * 0.55);
-                super::leaf(d, (along(0.25), along(0.9)), thick, (col, vein), shows);
+                super::leaf(&mut kit, (along(0.25), along(0.9)), thick, (col, vein));
             }
             if i % 2 == 1 {
-                d.instances
-                    .push(disc(at, 0.06 * r, rgba(BERRY, shows), [0.0; 4], 0.0));
+                kit.figure(at, 0.06 * r, 0.0, false);
+                let berry = kit.clay((0.0, 0.0), (1.0, 1.0), color(BERRY));
+                kit.put_clay(berry, Outline::Box, 0.0);
             }
         }
     }
@@ -88,8 +92,8 @@ mod tests {
     use crate::theme::{CLASSIC, FALL};
 
     /// Fall's diploma: its seal the medal's metal as Classic's is, its border
-    /// copper, a wreath of leaves round the seal (its leaves' and branches'
-    /// segments) that Classic's has none of.
+    /// copper, a wreath of leaves round the seal (its felt leaves and
+    /// branches) that Classic's has none of.
     #[test]
     fn fall_s_diploma_is_copper_with_a_leaf_wreath() {
         let gold = |theme| diploma(theme, Some(Medal::Gold), 30.0);
@@ -99,22 +103,23 @@ mod tests {
         let paper = |f: &StageFrame| of_role(f, role::SHEET).expect("the sheet").color2;
         let border = FALL.diploma.border.expect("its border").0;
         assert_eq!(paper(&fall)[..3], linear(border));
-        let segments = |f: &StageFrame| f.instances.iter().filter(|i| i.is(Shape::Segment)).count();
+        let felt = |f: &StageFrame| f.instances.iter().filter(|i| i.is(Shape::FeltBit)).count();
         assert!(
-            segments(&fall) >= segments(&classic) + 2 * NODES * 2 * 3,
+            felt(&fall) >= felt(&classic) + 2 * NODES * 2,
             "{} {}",
-            segments(&fall),
-            segments(&classic)
+            felt(&fall),
+            felt(&classic)
         );
     }
 
-    /// The wreath's segments (branches, leaves, their outlines and ribs)
-    /// round a seal at (500, 400) of radius 54, `shows` of it.
+    /// The wreath's felt (its branches and its leaves: each one's middle
+    /// and half size) round a seal at (500, 400) of radius 54, `shows` of
+    /// it.
     fn wreath(shows: f32) -> Vec<[f32; 4]> {
         let mut d = StageFrame::bare(0.0, &crate::theme::FALL);
-        seal(&mut d, ((500.0, 400.0), 54.0), shows);
+        seal(&mut d, ((500.0, 400.0), 54.0), (shows, 1.0));
         (d.instances.iter())
-            .filter(|i| i.is(Shape::Segment))
+            .filter(|i| i.is(Shape::FeltBit))
             .map(|i| i.shape)
             .collect()
     }
@@ -126,13 +131,12 @@ mod tests {
     fn a_wreath_of_leaves_rings_the_seal_open_at_the_top() {
         assert!(wreath(0.0).is_empty());
         let all = wreath(1.0);
-        assert_eq!(all.len(), 2 * (NODES - 1) + 2 * NODES * 2 * 3);
+        assert_eq!(all.len(), 2 * (NODES - 1) + 2 * NODES * 2);
         for s in &all {
-            for (x, y) in [(s[0], s[1]), (s[2], s[3])] {
-                let r = (x - 500.0).hypot(y - 400.0);
-                assert!(r > 30.0 && r < 100.0, "{s:?}");
-                assert!(y > 400.0 - 60.0 * 0.95 || (x - 500.0).abs() > 15.0, "{s:?}");
-            }
+            let (x, y) = (s[0], s[1]);
+            let r = (x - 500.0).hypot(y - 400.0);
+            assert!(r > 30.0 && r < 100.0, "{s:?}");
+            assert!(y > 400.0 - 60.0 * 0.95 || (x - 500.0).abs() > 15.0, "{s:?}");
         }
     }
 }

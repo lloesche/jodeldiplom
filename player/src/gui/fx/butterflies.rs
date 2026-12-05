@@ -15,19 +15,20 @@
 //! lane's top words, never across its middle or the lyrics (`path`). A
 //! butterfly's quad is as wide as
 //! its wings are open (its half width the half height times how open they
-//! are) and turned as it banks ([`Look::Butterfly`], [`DRAW_BUTTERFLY`]):
-//! solid, drawn over what is under it, two pairs of pastel wings, their
-//! edges and veins darker, white spots near the tips, shaded as they fold,
-//! a dark body and antennae; only a soft halo off the wings' edges is
-//! light. The pollen is light ([`Look::Sparkle`]).
+//! are) and turned as it banks ([`Look::Butterfly`], made in felt and
+//! clay: [`made`]): two pairs of felt wings stitched round, as wide as
+//! they are open, a body of clay, felt threads for antennae. The pollen is
+//! light ([`Look::Sparkle`]).
 //!
 //! [`butterfly`] is the shader's maths on the processor ([`wgsl`]), held
 //! to it on the GPU (`crate::gui::shader_check`).
 
+use super::crafts::{begin, color, toward, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::mix3;
 
 /// How long a flight of butterflies lasts, in seconds.
@@ -243,71 +244,48 @@ fn butterfly(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f
     return o;
 }
 ";
-/// How a butterfly is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]).
-pub const DRAW_BUTTERFLY: &str = r"
-// An ellipse's distance at `q` (radii `ab`), roughly, in the units of `q`.
-fn butterfly_oval(q: vec2<f32>, ab: vec2<f32>) -> f32 {
-    return (length(q / ab) - 1.0) * min(ab.x, ab.y);
+/// A butterfly at quad `p` (`half.y` its size, its wings `half.x` of that
+/// open, banked by `turn`), made in felt and clay ([`super::crafts`]): two
+/// pairs of felt wings in its colour (the hind ones warmer), stitched round
+/// in a deeper shade, as wide as they are open; a body of dark clay; two
+/// felt threads for antennae, clubbed with beads of clay.
+pub fn made(p: &Sprite, kit: &mut Kit) {
+    let s = p.half.1.max(1.0);
+    let open = (p.half.0 / s).clamp(0.05, 1.0);
+    let kit = begin(kit, p, s, p.turn);
+    if !kit.shows() {
+        return;
+    }
+    let fore = color(p.rgb);
+    let hind = toward(p.rgb, [1.0, 0.72, 0.5], 0.45);
+    let thread = toward(p.rgb, [0.2, 0.12, 0.2], 0.5);
+    for side in [-1.0f32, 1.0] {
+        let wing = kit
+            .felt((side * 0.3 * open, 0.25), (0.3 * open, 0.24), hind)
+            .stitch(thread)
+            .inset(1.0);
+        kit.put_felt(wing, Outline::Box, 0.0);
+        let wing = kit
+            .felt((side * 0.44 * open, -0.2), (0.42 * open, 0.3), fore)
+            .stitch(thread)
+            .inset(1.0);
+        kit.put_felt(wing, Outline::Box, 0.0);
+    }
+    let brown = color(BODY);
+    for side in [-1.0f32, 1.0] {
+        let feeler = kit
+            .felt((side * 0.11, -0.6), (0.02, 0.17), brown)
+            .height(0.4);
+        kit.put_felt(feeler, Outline::Box, side * 0.5);
+        let club = kit.clay((side * 0.19, -0.75), (0.045, 0.045), brown);
+        kit.put_clay(club, Outline::Box, 0.0);
+    }
+    let body = kit.clay((0.0, 0.0), (0.075, 0.44), brown);
+    kit.put_clay(body, Outline::Box, 0.0);
 }
 
-// A butterfly seen from above, its head up, banked by `turn`: its wings
-// as open as `half.x` of `half.y` (folding up narrows them), two pairs of
-// them in its colour, each darker at its edge and along its veins, white
-// spots by the forewings' tips, an eye on each hind wing, white dots along
-// the edges, shaded as they fold away from the light; a dark body and two
-// antennae, clubbed at their ends. Solid: premultiplied colour and cover,
-// a soft halo off the wings' edges added as light.
-fn draw_butterfly(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.y, 1.0);
-    let open = clamp(half.x / s, 0.05, 1.0);
-    let sn = sin(turn);
-    let cs = cos(turn);
-    let d0 = p - c;
-    let l = vec2<f32>(cs * d0.x + sn * d0.y, -sn * d0.x + cs * d0.y) / s;
-    // The wings, folded: across them as far out as they are open.
-    let w = vec2<f32>(abs(l.x) / open, l.y);
-    let fore_q = w - vec2<f32>(0.5, -0.26);
-    let fa = -0.55;
-    let fore = butterfly_oval(vec2<f32>(cos(fa) * fore_q.x + sin(fa) * fore_q.y, -sin(fa) * fore_q.x + cos(fa) * fore_q.y), vec2<f32>(0.5, 0.3));
-    let hind = butterfly_oval(w - vec2<f32>(0.34, 0.28), vec2<f32>(0.33, 0.29));
-    let wing = min(fore, hind) * open;
-    let cover_w = clamp(0.5 - wing * s, 0.0, 1.0);
-    let edge = smoothstep(-0.09, -0.02, wing);
-    let vein = 0.5 + 0.5 * cos(atan2(w.y, max(w.x, 1e-3)) * 9.0);
-    let spot = 1.0 - smoothstep(0.045, 0.07, length(w - vec2<f32>(0.78, -0.4)));
-    let spot2 = 1.0 - smoothstep(0.03, 0.05, length(w - vec2<f32>(0.62, -0.5)));
-    let shade = (0.6 + 0.4 * open) * (0.92 + 0.12 * (-l.y));
-    // Deeper near the body, a ring of an eye on each hind wing, white dots
-    // along the dark edge band.
-    let root = 1.0 - smoothstep(0.05, 0.45, length(w));
-    var col = look.rgb * shade * (1.0 - 0.12 * vein * smoothstep(0.1, 0.4, w.x));
-    col = mix(col, look.rgb * look.rgb * 0.75, root * 0.6);
-    let eye = length(w - vec2<f32>(0.42, 0.32));
-    col = mix(col, look.rgb * 0.3, 1.0 - smoothstep(0.075, 0.095, abs(eye - 0.1)));
-    col = mix(col, vec3<f32>(1.0, 0.92, 0.55), 1.0 - smoothstep(0.04, 0.06, eye));
-    col = mix(col, look.rgb * 0.3, edge * 0.85);
-    let dots = 1.0 - smoothstep(0.35, 0.45, abs(fract(atan2(w.y, max(w.x, 1e-3)) * 4.0) - 0.5) * 2.0);
-    col = mix(col, vec3<f32>(1.0), edge * smoothstep(-0.06, -0.045, wing) * (1.0 - smoothstep(-0.03, -0.015, wing)) * dots * 0.8);
-    col = mix(col, vec3<f32>(1.0), max(spot, spot2) * 0.85);
-    // The body and the antennae.
-    let body = (length(vec2<f32>(l.x / 0.07, (l.y - 0.02) / 0.42)) - 1.0) * 0.07;
-    let head = length(l - vec2<f32>(0.0, -0.42)) - 0.07;
-    let ax = abs(l.x);
-    let along = clamp((-l.y - 0.45) / 0.3, 0.0, 1.0);
-    let feeler = length(vec2<f32>(ax - along * 0.2, -l.y - 0.45 - along * 0.3)) - 0.015;
-    let club = length(vec2<f32>(ax - 0.2, -l.y - 0.75)) - 0.035;
-    let dark = min(min(body, head), min(feeler, club));
-    let cover_b = clamp(0.5 - dark * s, 0.0, 1.0);
-    let brown = vec3<f32>(0.16, 0.11, 0.1);
-    let a = max(cover_w, cover_b) * look.a;
-    let rgb = mix(col, brown, cover_b);
-    // A soft halo off the wings' edges, light.
-    let halo = 0.25 * exp(-min(max(wing, 0.0) / 0.07, 40.0)) * (1.0 - a);
-    return vec4<f32>(out_rgb(rgb) * a + out_rgb(look.rgb) * (halo * look.a), a);
-}
-";
-
+/// A butterfly's body (sRGB).
+const BODY: [f32; 3] = [0.2, 0.13, 0.12];
 #[cfg(test)]
 mod tests {
     use super::*;

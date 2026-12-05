@@ -25,7 +25,7 @@ mod motions;
 pub mod shards;
 
 pub use dresses::{Dress, Worn, DRESSES};
-pub use motions::{Drawing, FigureOf, Motion, LOOKS, MOTIONS};
+pub use motions::{Drawing, FigureOf, How, Make, Motion, LOOKS, MOTIONS};
 
 use super::fx::Music;
 use super::sparks::{rand, TAU, WHITE};
@@ -164,8 +164,9 @@ pub struct Packed {
     at: [f32; 4],
     motion: [f32; 4],
     color: [f32; 4],
-    /// Whole numbers: `x` its dress, `y` what of it shows; `z` and `w`
-    /// free (0).
+    /// Whole numbers: `x` what of it shows; `y`, `z` and `w` free (0).
+    /// Its dress stays here: the pass never dresses a quad (a dressed one
+    /// is made, [`made`]).
     whole: [u32; 4],
 }
 
@@ -181,7 +182,7 @@ impl Spray {
                 self.rgb[2],
                 self.kind.code() as f32,
             ],
-            whole: [u32::from(self.dress), self.shows, 0, 0],
+            whole: [self.shows, 0, 0, 0],
         }
     }
 
@@ -270,19 +271,34 @@ pub enum Look {
     /// The low sun's glow round a crow: light.
     CrowGlow,
     /// A look of a dress ([`DRESSES`]): the dress's line, the look's place
-    /// among its looks; drawn as the dress says ([`Worn`]).
+    /// among its looks; made as the dress says ([`Worn`]).
     Dressed(u8, u8),
 }
 
 impl Look {
-    /// As the shader takes it: its line in [`LOOKS`], a dress's look's
-    /// after them ([`dresses::look_code`]).
-    pub fn code(self) -> u32 {
-        match self {
-            Look::Dressed(d, i) => dresses::look_code(d, i),
-            look => (LOOKS.iter().position(|l| l.look == look)).expect("a line of LOOKS") as u32,
-        }
+    /// As the shader takes it: its line in [`LOOKS`] (a dress's look has
+    /// none: the shader never dresses a quad, every dressed look being
+    /// made, [`made`]).
+    pub fn code(self) -> Option<u32> {
+        LOOKS.iter().position(|l| l.look == self).map(|i| i as u32)
     }
+}
+
+/// How a quad of look look is made in felt and clay
+/// ([`crate::gui::fx::crafts`]), where it is made (a dress's every look; a
+/// line of [`LOOKS`] that says so); none where the particles' pass draws
+/// it.
+pub fn made(look: Look) -> Option<Make> {
+    if let Look::Dressed(d, i) = look {
+        return Some(DRESSES[usize::from(d)].looks[usize::from(i)].made);
+    }
+    LOOKS
+        .iter()
+        .find(|l| l.look == look)
+        .and_then(|l| match l.how {
+            How::Made(make) => Some(make),
+            How::Drawn { .. } => None,
+        })
 }
 
 /// What a quad of a burst is at a moment: its middle, half its size (a
@@ -305,15 +321,22 @@ pub struct Sprite {
     pub turn: f32,
 }
 
-/// Quad `q` of `s` at `time` (the singing's clock), none where it does not
-/// show: the shader's maths ([`shader`]) on the processor.
+/// Quad `q` of `s` at `time` (the singing's clock), in its dress, none
+/// where it does not show.
 pub fn sprite(s: &Spray, q: u32, time: f32) -> Option<Sprite> {
+    let sprite = moved(s, q, time)?;
+    Some(dresses::dress(s.dress, sprite, s.seed, q))
+}
+
+/// Quad `q` of `s` at `time` as it moves, before its dress: the
+/// shader's maths ([`shader`]) on the processor (the shader never dresses
+/// a quad: a dressed one is made, [`made`]).
+pub fn moved(s: &Spray, q: u32, time: f32) -> Option<Sprite> {
     let age = time - s.start;
     if age < 0.0 || age >= s.life() || q >= QUADS || !s.draws(q) {
         return None;
     }
-    let sprite = (MOTIONS[s.kind.code() as usize].quad)(s, q, age)?;
-    Some(dresses::dress(s.dress, sprite, s.seed, q))
+    (MOTIONS[s.kind.code() as usize].quad)(s, q, age)
 }
 
 /// The sparks of a word scored (and a quad none).
@@ -406,22 +429,27 @@ pub fn shader() -> String {
     let calls = each(&|m| m.call.to_owned());
     let figures = each(&|m| m.figure_of.map_or("REST", |f| f.1).to_owned());
     let motions: String = MOTIONS.iter().filter_map(|m| m.wgsl).map(|w| w()).collect();
-    // Every look: the lines of LOOKS, then every dress's own (their codes
-    // after them): its code's name, its code, its reach, its function and
-    // its function's WGSL.
-    let lines: Vec<(String, u32, &str, &str, &str)> = (LOOKS.iter())
-        .map(|d| {
-            let name = format!("LOOK_{}", format!("{:?}", d.look).to_uppercase());
-            (name, d.look.code(), d.reach, d.draw, d.wgsl)
+    // Every look's code (the motions name them), and the drawn ones' reach,
+    // drawing and its WGSL; the made ones' codes, which the pass skips.
+    let name = |l: &Drawing| format!("LOOK_{}", format!("{:?}", l.look).to_uppercase());
+    let code = |l: &Drawing| l.look.code().expect("a line of LOOKS");
+    let codes: String = (LOOKS.iter())
+        .map(|l| format!("const {}: u32 = {}u;\n", name(l), code(l)))
+        .collect();
+    let drawn: Vec<(String, &str, &str, &str)> = (LOOKS.iter())
+        .filter_map(|l| match l.how {
+            How::Drawn { reach, draw, wgsl } => Some((name(l), reach, draw, wgsl)),
+            How::Made(_) => None,
         })
-        .chain(dresses::worn().map(|(code, name, w)| (name, code, w.reach, w.draw, w.wgsl)))
         .collect();
-    let codes: String = (lines.iter())
-        .map(|(name, code, ..)| format!("const {name}: u32 = {code}u;\n"))
+    let made: Vec<String> = (LOOKS.iter())
+        .filter(|l| matches!(l.how, How::Made(_)))
+        .map(|l| format!("look == {}", name(l)))
         .collect();
+    let made = made.join(" || ");
     let looks = |what: &dyn Fn(&str, &str) -> String| -> String {
-        (lines.iter())
-            .map(|(name, _, reach, draw, _)| {
+        (drawn.iter())
+            .map(|(name, reach, draw, _)| {
                 format!(
                     "    if look == {name} {{\n        return {};\n    }}\n",
                     what(reach, draw)
@@ -431,7 +459,7 @@ pub fn shader() -> String {
     };
     let reaches = looks(&|reach, _| reach.to_owned());
     let draws = looks(&|_, draw| format!("{draw}(p, c, half, turn, color)"));
-    let drawings: String = lines.iter().map(|l| l.4).collect();
+    let drawings: String = drawn.iter().map(|l| l.3).collect();
     format!(
         "const QUADS: u32 = {QUADS}u;
 const BUBBLE_SPARKS: u32 = {BUBBLE_SPARKS}u;
@@ -439,7 +467,13 @@ const DROPS: u32 = {DROPS}u;
 const SCORED_SPARKS: u32 = {SCORED_SPARKS}u;
 const SPREAD: f32 = {SPREAD:?};
 const REST: u32 = {REST}u;
-{codes}{}{}{}{SHADER}{}
+{codes}{}{}{}{SHADER}
+// Whether a quad of `look` is made in felt and clay on the stage (not
+// drawn here).
+fn made_look(look: u32) -> bool {{
+    return {made};
+}}
+
 // How long a burst of kind `k` lasts.
 fn life_of(k: u32) -> f32 {{
 {lives}    return 0.0;
@@ -471,7 +505,6 @@ fn draw_of(look: u32, p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, co
         crate::gui::stage::gpu::SCREEN_WGSL,
         super::fx::music::wgsl(),
         super::shine::HUE,
-        dresses::wgsl(),
     )
 }
 
@@ -486,7 +519,7 @@ struct In {
     @location(0) at: vec4<f32>,
     @location(1) motion: vec4<f32>,
     @location(2) color: vec4<f32>,
-    // Whole numbers: `x` its dress, `y` what of it shows; the rest free.
+    // Whole numbers: `x` what of it shows; the rest free.
     @location(3) whole: vec4<u32>,
 };
 
@@ -598,18 +631,16 @@ fn scored(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32,
     return o;
 }
 
-// Quad `q` of a burst (as `In`, `shows` what of it shows) at `time`:
-// `sprite`.
-fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, dress: u32, shows: u32, q: u32, time: f32) -> Sp {
+// Quad `q` of a burst (as `In`, `shows` what of it shows) at `time`,
+// as it moves (never dressed: a dressed quad is made): `moved`.
+fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, shows: u32, q: u32, time: f32) -> Sp {
     var o: Sp;
     let k = u32(color.w);
     let age = time - motion.x;
     if age < 0.0 || age >= life_of(k) || q >= QUADS || ((shows >> figure_of(k, q)) & 1u) == 0u {
         return o;
     }
-    let seed = u32(motion.w);
-    let moved = motion_of(k, at, color.rgb, motion.z, seed, q, age, motion.y * age);
-    return dress_of(dress, moved, seed, q);
+    return motion_of(k, at, color.rgb, motion.z, u32(motion.w), q, age, motion.y * age);
 }
 @vertex
 fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
@@ -620,8 +651,9 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
     let c = corners[v % 6u];
     let corner = vec2<f32>(f32(c & 1u), f32(c >> 1u)) * 2.0 - vec2<f32>(1.0);
-    let sp = sprite_of(i.at, i.motion, i.color, i.whole.x, i.whole.y, q, screen.time);
-    if sp.shows == 0u {
+    let sp = sprite_of(i.at, i.motion, i.color, i.whole.x, q, screen.time);
+    // Nothing of a quad made in felt and clay on the stage.
+    if sp.shows == 0u || made_look(sp.look) {
         return o;
     }
     // The quad: the sprite and its glow.
@@ -897,7 +929,9 @@ mod tests {
         for (i, d) in LOOKS.iter().enumerate() {
             let twice = LOOKS[..i].iter().any(|e| e.look == d.look);
             assert!(!twice, "{:?} has two lines", d.look);
-            assert!(d.wgsl.contains(&format!("fn {}(", d.draw)), "{:?}", d.look);
+            if let How::Drawn { draw, wgsl, .. } = d.how {
+                assert!(wgsl.contains(&format!("fn {draw}(")), "{:?}", d.look);
+            }
         }
     }
 
@@ -928,24 +962,25 @@ mod tests {
         let picks: Vec<&str> = (draw_of.lines().map(str::trim))
             .filter(|l| l.starts_with("if "))
             .collect();
-        assert_eq!(picks.len(), LOOKS.len() + dresses::worn().count(), "{why}");
+        let drawn = LOOKS.iter().filter(|l| made(l.look).is_none()).count();
+        assert_eq!(picks.len(), drawn, "{why}");
         assert!(
             picks.iter().all(|l| l.starts_with("if look == LOOK_")),
             "{why}: {picks:?}"
         );
     }
 
-    /// A spray's dress and what of it shows go to the GPU whole, each in a
-    /// lane of its own, the other whole lanes free (0); its kind where it
-    /// was.
+    /// What of a spray shows goes to the GPU whole, in a lane of its own,
+    /// the other whole lanes free (0; its dress stays on the processor,
+    /// where a dressed quad is made); its kind where it was.
     #[test]
-    fn a_spray_s_dress_is_packed_whole() {
+    fn what_of_a_spray_shows_is_packed_whole() {
         let s = Spray {
             dress: 1,
             shows: 0b101,
             ..bubble(Kind::CoinRain)
         };
-        assert_eq!(s.packed().whole, [1, 0b101, 0, 0]);
+        assert_eq!(s.packed().whole, [0b101, 0, 0, 0]);
         assert_eq!(s.packed().color[3], Kind::CoinRain.code() as f32);
     }
     fn bubble(kind: Kind) -> Spray {

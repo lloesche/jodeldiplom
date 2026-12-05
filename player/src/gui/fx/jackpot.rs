@@ -1,15 +1,16 @@
 //! The jackpot: a phrase at the top throws a fountain of spinning gold
 //! coins and stars up from the meter, arcing and raining down, and a
 //! little one from its mark on the song's progress ([`Kind::Jackpot`], one
-//! record each, worked out in the particles' vertex shader, drawn into
-//! the light that blooms: [`crate::gui::bloom`]). The diploma throws them
-//! too.
+//! record each, worked out in the particles' vertex shader, its stars
+//! drawn into the light that blooms, [`crate::gui::bloom`], its coins made
+//! in felt and clay, glowing: [`made_coin`]). The diploma throws them too.
 //!
 //! Its coins are the theme's ([`super::coins::dressed`]).
 //!
 //! [`coin`] is the shader's maths on the processor ([`wgsl`]), held to it
 //! on the GPU (`crate::gui::shader_check`).
 
+use super::crafts::Kit;
 use super::{At, Layer, Live, Out, Slot, Spec};
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
 use crate::gui::sparks::{rand, TAU};
@@ -136,26 +137,9 @@ fn coin(at: vec4<f32>, rgb: vec3<f32>, size0: f32, seed: u32, q: u32, age: f32) 
 
 ";
 
-/// How a coin of light is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]).
-pub const DRAW_COIN: &str = r"
-// A coin, spinning (`turn`): its width the spin's cosine, gold with a
-// bright rim and a star struck on it, its face lit as it turns; light.
-fn draw_coin(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let squash = max(abs(cos(turn)), 0.08);
-    let l = (p - c) / s;
-    let e = vec2<f32>(l.x / squash, l.y);
-    let d = (length(e) - 1.0) * s * squash;
-    let cover = clamp(0.5 - d, 0.0, 1.0);
-    let rim = clamp(1.0 - abs(length(e) - 0.82) * 8.0, 0.0, 1.0);
-    // A five-pointed star on its face.
-    let an = atan2(e.y, e.x);
-    let star_r = 0.38 + 0.18 * cos(5.0 * an);
-    let star = clamp((star_r - length(e)) * 10.0, 0.0, 1.0);
-    let face = 0.75 + 0.5 * sin(turn * 2.0);
-    let col = look.rgb * (face + 0.6 * rim + 0.5 * star) * vec3<f32>(1.0, 0.92, 0.7);
-    let glow = exp(-max(d, 0.0) / (s * 0.3)) * 0.15;
-    return vec4<f32>(out_rgb(col * (cover * 0.9 + glow)) * look.a, 0.0);
+/// A coin of light at quad `p` (`half.x` its radius, spinning by `turn`),
+/// made in felt and clay as a gold coin is ([`super::coins::gold`]), its
+/// clay glowing from within.
+pub fn made_coin(p: &Sprite, kit: &mut Kit) {
+    super::coins::gold(p, kit, 0.45);
 }
-";

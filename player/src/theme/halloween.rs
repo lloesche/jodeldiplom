@@ -50,7 +50,7 @@ pub static HALLOWEEN: Theme = Theme {
     bulb: BulbShape::Jack,
     coins: Coins {
         colors: Some(&CANDY),
-        ..Coins::GOLD
+        dress: &crate::gui::fx::candy::DRESS,
     },
     flight: Flight::Ghosts,
     always: &[Use::of(Fx::Fog, 0.8)],

@@ -12,20 +12,21 @@
 //!
 //! A flight is one burst of one record ([`crate::gui::particles::Kind::Crows`],
 //! [`crows`]), worked out in the particles' vertex shader, its quads drawn
-//! in their order: first each crow, a black silhouette (its head and beak,
-//! its fan of a tail, its two wings fingered at their tips, a glint of an
-//! eye), a warm rim along its edges where the low sun catches it
-//! ([`DRAW_CROW`]): it reads over any picture; then the sun's glow round
-//! each, outside it alone, light ([`DRAW_CROW_GLOW`]). A crow's `half.x` is
+//! in their order: first each crow, made in felt and clay (its head, its
+//! body and its fan of a tail, its two wings in black felt, a beak and a
+//! glint of an eye in clay: [`made`]); then the sun's glow round each,
+//! outside it, light ([`DRAW_CROW_GLOW`]). A crow's `half.x` is
 //! negative where it flies to the left (it is drawn turned round), and its
 //! `turn` is where its wings are (1 up, -1 down).
 //!
 //! [`crows`] is the shader's maths on the processor ([`wgsl`]), held to it
 //! on the GPU (`crate::gui::shader_check`).
 
+use super::crafts::{color, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::sparks::{rand, TAU};
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::{fract, smoothstep};
 
 /// The crows in a flight (its first quads their bodies, the next their
@@ -181,94 +182,76 @@ fn crows(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32) 
 }
 ";
 
-/// How a crow is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]), with what its glow shares
-/// ([`DRAW_CROW_GLOW`]): `crow_at`.
-pub const DRAW_CROW: &str = r"
-// How far a tapered blade from `a` to `b` is from `p`, `wa` thick at `a`
-// and `wb` at `b`, bowed `bow` to its left along the way, its last third
-// fingered (`fingers`: how deep); and how far along it `p` is.
-fn crow_blade(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, wa: f32, wb: f32, bow: f32, fingers: f32) -> vec2<f32> {
-    let ba = b - a;
-    let len = max(length(ba), 1e-4);
-    let d = ba / len;
-    let n = vec2<f32>(-d.y, d.x);
-    let pa = p - a;
-    let t = clamp(dot(pa, d) / len, 0.0, 1.0);
-    let across = dot(pa, n) - bow * sin(t * 3.1415927);
-    let along = dot(pa, d) - t * len;
-    let notch = fingers * smoothstep(0.7, 0.85, t) * (0.5 + 0.5 * cos(t * 32.0));
-    let w = mix(wa, wb, t) * (1.0 - notch);
-    return vec2<f32>(length(vec2<f32>(along, across)) - w, t);
+/// A crow at quad `p` (`half.x` its size, negative flying left: turned
+/// round; `turn` where its wings are, 1 up, -1 down), made in felt and clay
+/// ([`super::crafts`]): its far wing, a fat drop of a body, its fan of a
+/// tail and its head in black felt, its near wing over them, a beak and a
+/// glint of an eye in clay.
+pub fn made(p: &Sprite, kit: &mut Kit) {
+    let s = p.half.0.abs().max(1.0);
+    let up = p.turn * 1.45;
+    let kit = kit.figure(p.at, s, 0.0, p.half.0 < 0.0).alpha(p.alpha);
+    if !kit.shows() {
+        return;
+    }
+    // A wing off the shoulder at `shoulder`, out along `out`, `wide` across.
+    let wing = |kit: &mut Kit, shoulder: (f32, f32), out: (f32, f32), wide: f32, fill| {
+        let len = out.0.hypot(out.1).max(1e-3);
+        let at = (shoulder.0 + out.0 * 0.5, shoulder.1 + out.1 * 0.5);
+        let blade = kit.felt(at, (wide, len * 0.5 + 0.04), fill);
+        kit.put_felt(blade, Outline::Leaf, (-out.0).atan2(out.1));
+    };
+    let far = (
+        -0.4 * (up * 0.85 + 0.15).cos() - 0.08,
+        -(up * 0.85 + 0.15).sin(),
+    );
+    wing(
+        kit,
+        (-0.01, -0.1),
+        (far.0 * 0.75, far.1 * 0.75),
+        0.13,
+        color(FAR),
+    );
+    let tail = kit.felt((-0.52, 0.08), (0.11, 0.22), color(BLACK));
+    kit.put_felt(tail, Outline::Leaf, -1.45);
+    let body = kit.felt((0.0, 0.02), (0.21, 0.46), color(BLACK));
+    kit.put_felt(body, Outline::Drop, (-0.99f32).atan2(-0.12));
+    let head = kit.felt((0.42, -0.1), (0.15, 0.15), color(BLACK));
+    kit.put_felt(head, Outline::Box, 0.0);
+    let beak = kit.clay((0.6, -0.08), (0.05, 0.12), color(BEAK));
+    kit.put_clay(beak, Outline::Drop, std::f32::consts::FRAC_PI_2);
+    let eye = kit.clay((0.47, -0.13), (0.032, 0.032), color(EYE));
+    kit.put_clay(eye, Outline::Box, 0.0);
+    let near = (-0.35 * up.cos() - 0.12, -up.sin());
+    wing(
+        kit,
+        (0.04, -0.08),
+        (near.0 * 0.95, near.1 * 0.95),
+        0.16,
+        color(BLACK),
+    );
 }
 
-// A crow at `l` (in its half-size, facing `+x`), its wings at `wings` (1
-// up, -1 down): how far outside its silhouette (negative inside, about in
-// half-sizes).
-fn crow_at(l: vec2<f32>, wings: f32) -> f32 {
-    // The body: a stout ellipse leaning a little down to the tail.
-    let b = vec2<f32>(l.x * 0.99 + l.y * 0.12, -l.x * 0.12 + l.y * 0.99);
-    let body = (length(b / vec2<f32>(0.42, 0.2)) - 1.0) * 0.2;
-    let head = length(l - vec2<f32>(0.43, -0.1)) - 0.15;
-    let beak = crow_blade(l, vec2<f32>(0.52, -0.1), vec2<f32>(0.8, -0.04), 0.06, 0.01, 0.0, 0.0).x;
-    // The tail: a fan widening out behind.
-    let tt = clamp((-l.x - 0.3) / 0.38, 0.0, 1.0);
-    let tail = max(max(-l.x - 0.7, 0.28 + l.x), abs(l.y - 0.06 - 0.03 * tt) - (0.05 + 0.12 * tt));
-    // The wings, broad off the shoulder, fingered at their tips: the near
-    // one, and the far one a little behind, shorter.
-    let s = vec2<f32>(0.04, -0.08);
-    let up = wings * 1.45;
-    let near = vec2<f32>(-0.35 * cos(up) - 0.12, -sin(up)) * 0.95;
-    let far = vec2<f32>(-0.4 * cos(up * 0.85 + 0.15) - 0.08, -sin(up * 0.85 + 0.15)) * 0.75;
-    let wing = crow_blade(l, s, s + near, 0.21, 0.07, 0.07 * sign(wings + 0.01), 0.3).x;
-    let o = s + vec2<f32>(-0.05, -0.02);
-    let back = crow_blade(l, o, o + far, 0.17, 0.06, 0.06, 0.3).x;
-    return min(min(min(body, head), min(beak, tail)), min(wing, back));
-}
-
-// A crow (`half.x` negative: flying left, drawn turned round; `turn` its
-// wings): its black silhouette, a blue-black sheen up its back, an eye's
-// glint, and a rim of the low sun's light (`look.rgb`) along its edges;
-// over.
-fn draw_crow(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(abs(half.x), 1.0);
-    var l = (p - c) / s;
-    if half.x < 0.0 {
-        l = vec2<f32>(-l.x, l.y);
-    }
-    let d = crow_at(l, turn);
-    let cover = clamp(0.5 - d * s, 0.0, 1.0) * look.a;
-    if cover <= 0.0 {
-        return vec4<f32>(0.0);
-    }
-    let sheen = (1.0 - smoothstep(-0.25, 0.1, l.y)) * 0.08;
-    var col = vec3<f32>(0.02, 0.02, 0.03) + vec3<f32>(0.5, 0.55, 0.8) * sheen;
-    let rim = (1.0 - smoothstep(0.0, 0.06, -d)) * (1.0 - smoothstep(-0.3, 0.2, l.y));
-    col = mix(col, look.rgb * 0.75, rim * 0.6);
-    let eye = 1.0 - smoothstep(0.018, 0.035, length(l - vec2<f32>(0.5, -0.13)));
-    col = mix(col, vec3<f32>(0.75, 0.6, 0.35), eye * 0.8);
-    return vec4<f32>(out_rgb(col) * cover, cover);
-}
-";
+/// A crow's felt, its far wing in shade, its beak and its eye (sRGB).
+const BLACK: [f32; 3] = [0.07, 0.07, 0.09];
+const FAR: [f32; 3] = [0.04, 0.04, 0.05];
+const BEAK: [f32; 3] = [0.3, 0.27, 0.24];
+const EYE: [f32; 3] = [0.85, 0.66, 0.3];
 
 /// How a crow's glow is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]; its silhouette [`DRAW_CROW`]'s).
+/// [`crate::gui::particles::LOOKS`]).
 pub const DRAW_CROW_GLOW: &str = r"
-// The low sun's glow round a crow (as `draw_crow` turned and its wings
-// placed): warm light fading out from its edge, none over it; light.
+// The low sun's glow round a crow: warm light fading out from round its
+// body and wings, none over it; light.
 fn draw_crowglow(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
     let s = max(abs(half.x), 1.0);
-    var l = (p - c) / s;
-    if half.x < 0.0 {
-        l = vec2<f32>(-l.x, l.y);
-    }
-    let d = crow_at(l, turn);
-    let outside = clamp(d * s + 0.5, 0.0, 1.0);
-    let glow = exp(max(-max(d, 0.0) * 14.0, -40.0)) * 0.15 * outside;
+    let l = (p - c) / s;
+    let d = length(l / vec2<f32>(0.7, 0.42 + 0.25 * abs(turn))) - 1.0;
+    let outside = smoothstep(-0.15, 0.1, d);
+    let glow = exp(max(-max(d, 0.0) * 5.0, -40.0)) * 0.15 * outside;
     return vec4<f32>(out_rgb(look.rgb) * (glow * look.a), 0.0);
 }
 ";
-
 #[cfg(test)]
 mod tests {
     use super::*;

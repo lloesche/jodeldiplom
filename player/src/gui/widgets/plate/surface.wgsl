@@ -109,10 +109,35 @@ fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
         s.sheen = 0.3;
         return s;
     }
-    let felt = pc.kind == PLATE_FELT;
     let rel = p - pc.c;
     let r = min(pc.r, min(pc.half.x, pc.half.y));
-    let b = plate_body(rel, pc.half, r, pc.seed, pc.hand, pc.height, felt, scale);
+    let b = plate_body(rel, pc.half, r, pc.seed, pc.hand, pc.height, pc.kind == PLATE_FELT, scale);
+    var st = vec4<f32>(0.0);
+    if pc.thread.a > 0.0 {
+        let line = stitch_line(pc.half, r, pc.hand.w);
+        st = stitch(rel, line.xy, line.z, b.z, scale);
+    }
+    var shaded = 0.0;
+    if pc.height >= 0.0 && pc.shade.a > 0.0 {
+        shaded = plate_cast(rel, pc.half, r, pc.blur, pc.drop, pc.height, pc.shade.a, scale);
+    }
+    return surface_made(pc, q, b, st, shaded);
+}
+
+// Piece `pc`'s felt or clay at `q` (points, fixed to the piece), its body
+// `b` there (how far outside its outline, how high, its wobble), its
+// stitch `st` there (as `stitch` gives it; none where it has no thread)
+// and how dark the shade it casts is there (`plate_cast`'s): whatever its
+// outline, a plate's rounded box ([`surface`]) or a stage bit's shape
+// (`stage/shapes/bits.wgsl`).
+fn surface_made(pc: PieceIn, q: vec2<f32>, b: vec3<f32>, st: vec4<f32>, shaded: f32) -> Surf {
+    var s: Surf;
+    let scale = pc.scale;
+    s.under = vec4<f32>(0.0);
+    s.add = vec3<f32>(0.0);
+    s.spec = 0.0;
+    s.shin = 8.0;
+    let felt = pc.kind == PLATE_FELT;
     var col = pc.fill.rgb;
     var cover = 0.0;
     var stray = 0.0;
@@ -137,8 +162,6 @@ fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
         s.shin = CLAY_SHIN;
     }
     if pc.thread.a > 0.0 {
-        let line = stitch_line(pc.half, r, pc.hand.w);
-        let st = stitch(rel, line.xy, line.z, b.z, scale);
         col = col * (1.0 - 0.45 * st.z * pc.thread.a);
         col = mix(col, pc.thread.rgb * st.w, st.x * pc.thread.a);
         h = h + sqrt(st.y) * 0.9 * scale * st.x;
@@ -146,8 +169,8 @@ fn surface(pc: PieceIn, p: vec2<f32>) -> Surf {
     s.albedo = col;
     s.alpha = max(cover, stray) * pc.fill.a;
     s.h = h;
-    if pc.height >= 0.0 && pc.shade.a > 0.0 {
-        let a = plate_cast(rel, pc.half, r, pc.blur, pc.drop, pc.height, pc.shade.a, scale) * pc.fill.a;
+    if shaded > 0.0 {
+        let a = shaded * pc.fill.a;
         s.under = vec4<f32>(pc.shade.rgb * a, a);
     }
     if pc.glow.a > 0.0 {

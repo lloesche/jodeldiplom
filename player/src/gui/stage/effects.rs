@@ -17,12 +17,14 @@ use super::{lines, Lane, Stage};
 impl Stage {
     /// What the effects keep clear on a stage in the window's `area` round
     /// `lane` ([`Clear`]): the score's corner, the multiplier's badge, the
-    /// meter and its verdict, each where it is placed.
+    /// meter and its verdict, each where it is placed, and the lane's felt
+    /// (its words never washed out by the light or the fog).
     pub fn clear(&mut self, area: (f32, f32, f32, f32), lane: &Lane) -> Clear {
         Clear {
             score: super::score::corner(area),
             badge: self.badge_box(lane, area),
             meter: self.meter_spot(area, lane).rect,
+            lane: lane.glass(area).rect(),
         }
     }
 
@@ -354,6 +356,7 @@ mod tests {
                 score,
                 badge,
                 meter,
+                ..
             } = stage.clear(area, &lane);
             for (name, b) in [("badge", badge), ("meter", meter)] {
                 assert!(b[0] >= 0.0 && b[2] <= w, "{w}x{h}: the {name} {b:?}");
@@ -385,13 +388,15 @@ mod tests {
 
     /// Every screen pass at full strength, flaring on a bar's first beat
     /// with the bass loud, lights nothing at all in what the singer reads
-    /// (the badge, the meter and its verdict, the score's corner) at every
-    /// size: the bulbs by where they are, the fire by keeping them clear
-    /// (each worked out as its shader works it out: a screen pass this
-    /// does not know fails here until it is added).
+    /// (the badge, the meter and its verdict, the score's corner) nor on
+    /// the lane's felt at every size: the fire and the fog by keeping them
+    /// clear (each worked out as its shader works it out: a screen pass
+    /// this does not know fails here until it is added), the bulbs' felt
+    /// and clay by where they are (no bit over the HUD's boxes).
     #[test]
-    fn the_screen_passes_keep_the_hud_clear() {
-        use crate::gui::fx::{bulbs, edge_fire, fog};
+    fn the_screen_passes_keep_the_hud_and_the_lane_clear() {
+        use crate::gui::fx::{edge_fire, fog};
+        use crate::gui::stage::gpu::Shape;
         let music = Music {
             stems: [1.0; 4],
             ..Music::steady(8.0, 120.0, 4, 1.0, 0.0)
@@ -429,13 +434,15 @@ mod tests {
                 let look = fx.spec().params;
                 let theme = &crate::theme::CLASSIC;
                 for i in &shapes {
+                    if i.is(Shape::FeltBit) || i.is(Shape::ClayBit) {
+                        for b in [clear.score, clear.badge, clear.meter] {
+                            assert!(apart(i.quad, b), "{fx:?} {w}x{h}: {:?} over {b:?}", i.quad);
+                        }
+                        continue;
+                    }
                     let light = |px: (f32, f32), time: f32| -> [f32; 4] {
                         let s = i.params[1];
                         match i.params[0] {
-                            k if k == bulbs::BULBS => {
-                                let dress = (look, &theme.bulbs, theme.bulb);
-                                bulbs::bulbs(px, (w, h), time, s, i.shape, dress, &music)
-                            }
                             k if k == edge_fire::EDGE_FIRE => edge_fire::edge_fire(
                                 px,
                                 (w, h),
@@ -473,7 +480,6 @@ mod tests {
             }
         }
     }
-
     /// The light round the lane at full strength (its glow, its flames
     /// setting the marquee's bulbs on fire, the bulbs `bulbs` strong), to
     /// `music`, on a stage the window's `size`: its shapes, the HUD's

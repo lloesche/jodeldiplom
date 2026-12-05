@@ -56,7 +56,7 @@ pub const SPEC: Spec = Spec {
 fn draw(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
     let (glow, s) = ((live.glow, live.listed), live.clock);
     let shape = match *at {
-        At::Under { head, lane } => bands_of(head, lane, glow, s),
+        At::Under { head, lane, .. } => bands_of(head, lane, glow, s),
         At::Arrow { at, radius } => swirl_of(at, radius, glow, s),
         _ => None,
     };
@@ -115,8 +115,13 @@ pub fn bands(p: (f32, f32), origin: (f32, f32), size: (f32, f32), s: &Glow, time
     let glow = hue(p.0 * 0.0015 - time * 0.2);
     let fade = 1.0 - c * c;
     let light = scale(col, ray * fall * (0.1 + 0.48 * k));
-    [0, 1, 2].map(|i| (light[i] + glow[i] * lane) * fade)
+    [0, 1, 2].map(|i| (light[i] + glow[i] * lane) * fade * ON_FELT)
 }
+
+/// How much of the bands' light the lane's felt takes: they lie on it
+/// behind the words, so they are held to a share of it and never wash the
+/// words out.
+const ON_FELT: f32 = 0.45;
 
 /// The swirl's light at `p` round the singer's arrow at `centre`, `radius`
 /// out, `s` at `time`: three arms turning, faster as it is higher.
@@ -269,6 +274,7 @@ pub fn wgsl() -> String {
     format!(
         "
 const NO_BANDS: f32 = {NO_BANDS:?};
+const RAINBOW_ON_FELT: f32 = {ON_FELT:?};
 const BANDS: array<f32, TIERS> = {};
 const LANE_LIGHTS: array<f32, TIERS> = {};
 {SHADER}",
@@ -321,7 +327,7 @@ fn bands(p: vec2<f32>, origin: vec2<f32>, size: vec2<f32>, s: vec3<f32>, time: f
     let lane = 0.16 * held(k, LANE_LIGHTS);
     let glow = hue(p.x * 0.0015 - time * 0.2);
     let fade = 1.0 - c * c;
-    return (col * ray * fall * (0.1 + 0.48 * k) + glow * lane) * fade;
+    return (col * ray * fall * (0.1 + 0.48 * k) + glow * lane) * fade * RAINBOW_ON_FELT;
 }
 
 fn swirl(p: vec2<f32>, centre: vec2<f32>, radius0: f32, s: vec3<f32>, time: f32) -> vec3<f32> {
@@ -511,7 +517,7 @@ mod tests {
         assert!(reach(0.75) > reach(0.25));
         // The top lights the whole lane; the first not.
         let far = (origin.0 + 700.0, origin.1 + 50.0);
-        assert!(light(0.75, far, 1.0) > 0.1 && light(0.25, far, 1.0) < 0.02);
+        assert!(light(0.75, far, 1.0) > 0.1 * ON_FELT && light(0.25, far, 1.0) < 0.02 * ON_FELT);
         // They turn: the light at a point changes, faster at the top.
         let p = (origin.0 + 60.0, origin.1);
         let change = |level: f32| (light(level, p, 1.0) - light(level, p, 1.03)).abs();

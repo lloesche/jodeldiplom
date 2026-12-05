@@ -275,6 +275,11 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
         // count-in's felt, Next's clay.
         return made_pill(o, p, k == K_FELT);
     }
+    if GROUP == G_BITS {
+        // A bit of felt or of matte clay, shaped and turned: the themes'
+        // sprites.
+        return made_bit(o, p, k == K_FELT_BIT);
+    }
 
     if GROUP == G_RAYS {
         return rays_shape(o, p);

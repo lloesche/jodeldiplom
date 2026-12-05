@@ -1,103 +1,44 @@
 //! The marquee's bulbs as jack-o'-lanterns ([`crate::theme::BulbShape::Jack`],
-//! Halloween's): each a pumpkin in the bulb's socket, its skin ribbed and
-//! darker to its rim, its face carved (two eyes and a nose, triangles
-//! pointing up, and a grin) glowing as its candle burns with the chase,
-//! a short stalk leaning out of its top.
-//!
-//! [`one`] is the bulbs' shader's maths for it on the processor (`jack_one`),
-//! held to it with the bulbs' ([`super::bulbs::REFERENCE`], whose samples
-//! are in every theme's dress).
+//! Halloween's), made in felt and clay ([`super::crafts`]): each a pumpkin
+//! of clay (a wide lobe behind, a tall one in front), its skin going from
+//! dark to the pumpkin's orange as its candle burns with the chase, glowing
+//! from within and round itself; its face cut in felt (two eyes, triangles
+//! pointing up, and a grin), from embers to candle light as it is lit; a
+//! felt stalk leaning out of its top.
 
-use super::bulbs::{capped, socketed, spec, BulbAt, Light};
-use super::helpers::{mix3, smoothstep};
+use super::bulbs::Bulb;
+use super::crafts::{color, toward, Kit};
+use crate::gui::stage::shapes::bits::Outline;
 use crate::theme::Palette;
-use jodel_looks::math::{round_box, v2};
 
-/// A jack-o'-lantern's skin, its candle lit and out, unlit and lit, and
-/// its stalk.
+/// A jack-o'-lantern's skin dark and lit, its face with its candle out
+/// and burning, and its stalk (sRGB).
 const SKIN_DARK: [f32; 3] = [0.36, 0.13, 0.02];
 const SKIN: [f32; 3] = [1.0, 0.5, 0.06];
-const EMBERS: [f32; 3] = [0.12, 0.04, 0.0];
-const CANDLE: [f32; 3] = [1.0, 0.92, 0.5];
+const EMBERS: [f32; 3] = [0.16, 0.06, 0.02];
+const CANDLE: [f32; 3] = [1.0, 0.86, 0.35];
 const STALK: [f32; 3] = [0.28, 0.42, 0.12];
 
-/// A jack-o'-lantern of radius `r` at `q` from its middle, its candle
-/// `lit` (0 to 1): its skin and its face carved, glowing as its candle
-/// burns.
-pub fn face(q: (f32, f32), r: f32, lit: f32) -> [f32; 3] {
-    let u = (q.0 / r, q.1 / r);
-    let rib = 0.5 + 0.5 * (u.0 * 5.5).cos();
-    let shade = (0.72 + 0.28 * rib) * (1.0 - 0.35 * smoothstep(0.3, 1.0, u.0.hypot(u.1)));
-    let skin = mix3(SKIN_DARK, SKIN, 0.35 + 0.65 * lit).map(|c| c * shade);
-    let tri = |cx: f32, cy: f32, k: f32| {
-        let (x, y) = (u.0 - cx, u.1 - cy);
-        y.max(0.866 * x.abs() - 0.5 * y) - k
+/// A jack-o'-lantern made at `b`, glowing in `pal`'s glow.
+pub fn one(b: &Bulb, pal: &Palette, kit: &mut Kit) {
+    let lit = b.lit();
+    kit.figure(b.at, b.r, 0.0, false);
+    let stalk = kit.felt((0.1, -0.86), (0.12, 0.22), color(STALK));
+    kit.put_felt(stalk, Outline::Box, 0.3);
+    let skin = toward(SKIN_DARK, SKIN, 0.35 + 0.65 * lit);
+    let wide = b.lamp(kit, ((0.0, 0.06), (1.12, 0.8)), skin, pal.glow);
+    kit.put_clay(wide, Outline::Box, 0.0);
+    let tall = b.lamp(kit, ((0.0, 0.0), (0.62, 0.9)), skin, pal.glow);
+    kit.put_clay(tall, Outline::Box, 0.0);
+    let face = toward(EMBERS, CANDLE, lit);
+    let eye = Outline::Star {
+        points: 3,
+        inner: 0.5,
     };
-    let grin = ((u.0.hypot(u.1 + 0.55) - 0.85).abs() - 0.12).max(u.0.abs() - 0.6);
-    let face = (tri(-0.36, -0.18, 0.1).min(tri(0.36, -0.18, 0.1)))
-        .min(tri(0.0, 0.08, 0.055))
-        .min(grin);
-    let carved = (0.5 - face * r).clamp(0.0, 1.0);
-    mix3(skin, mix3(EMBERS, CANDLE, lit), carved)
+    for side in [-1.0f32, 1.0] {
+        let e = kit.felt((side * 0.36, -0.12), (0.2, 0.2), face).height(0.4);
+        kit.put_felt(e, eye, 0.0);
+    }
+    let grin = kit.felt((0.0, 0.4), (0.44, 0.11), face).height(0.4);
+    kit.put_felt(grin, Outline::Box, 0.0);
 }
-
-/// How much of a jack-o'-lantern's stalk (radius `r`) covers `q` from its
-/// middle: a short stub leaning out of its top.
-fn stalk(q: (f32, f32), r: f32) -> f32 {
-    let (at, half) = (v2(q.0 / r - 0.06, q.1 / r + 1.18), v2(0.1, 0.17));
-    let d = round_box(at, half, 0.05);
-    (0.5 - d * r).clamp(0.0, 1.0)
-}
-
-/// A jack-o'-lantern drawn at `b`, in `pal`'s socket and glow, its stalk
-/// over it.
-pub fn one(b: &BulbAt, pal: &Palette) -> Light {
-    let (q, r, glowing) = (b.q, b.r, b.glowing);
-    let lit = glowing.min(1.0);
-    let sp = spec(q, r) * 0.6;
-    let col = face(q, r, lit).map(|c| c + sp);
-    capped(socketed(q, r, glowing, pal, col), stalk(q, r), STALK)
-}
-
-/// [`one`] in WGSL (`jack_one`), for the bulbs' shader (which gives it
-/// `BulbAt`, `BulbsLight`, `bulbs_spec`, `bulbs_socketed`, `bulbs_capped` and
-/// `round_box`).
-pub fn wgsl() -> String {
-    let colors = [SKIN_DARK, SKIN, EMBERS, CANDLE, STALK]
-        .map(|c| format!("vec3<f32>({:?}, {:?}, {:?})", c[0], c[1], c[2]))
-        .join(", ");
-    format!("\nconst JACK_COLORS = array<vec3<f32>, 5>({colors});\n{SHADER}")
-}
-
-const SHADER: &str = r"
-fn jack_tri(u: vec2<f32>, c: vec2<f32>, k: f32) -> f32 {
-    let v = u - c;
-    return max(v.y, 0.866 * abs(v.x) - 0.5 * v.y) - k;
-}
-
-fn jack_face(q: vec2<f32>, r: f32, lit: f32) -> vec3<f32> {
-    let u = q / r;
-    let rib = 0.5 + 0.5 * cos(u.x * 5.5);
-    let shade = (0.72 + 0.28 * rib) * (1.0 - 0.35 * smoothstep(0.3, 1.0, length(u)));
-    let skin = mix(JACK_COLORS[0], JACK_COLORS[1], 0.35 + 0.65 * lit) * shade;
-    let grin = max(abs(length(vec2<f32>(u.x, u.y + 0.55)) - 0.85) - 0.12, abs(u.x) - 0.6);
-    let face = min(
-        min(min(jack_tri(u, vec2<f32>(-0.36, -0.18), 0.1), jack_tri(u, vec2<f32>(0.36, -0.18), 0.1)), jack_tri(u, vec2<f32>(0.0, 0.08), 0.055)),
-        grin,
-    );
-    let carved = clamp(0.5 - face * r, 0.0, 1.0);
-    return mix(skin, mix(JACK_COLORS[2], JACK_COLORS[3], lit), carved);
-}
-
-fn jack_stalk(q: vec2<f32>, r: f32) -> f32 {
-    let d = round_box(q / r - vec2<f32>(0.06, -1.18), vec2<f32>(0.1, 0.17), 0.05);
-    return clamp(0.5 - d * r, 0.0, 1.0);
-}
-
-fn jack_one(b: BulbAt, pal: array<vec4<f32>, BULB_COLORS>) -> BulbsLight {
-    let q = b.q;
-    let r = b.r;
-    let col = jack_face(q, r, min(b.glowing, 1.0)) + vec3<f32>(bulbs_spec(q, r) * 0.6);
-    return bulbs_capped(bulbs_socketed(q, r, b.glowing, pal, col), jack_stalk(q, r), JACK_COLORS[4]);
-}
-";

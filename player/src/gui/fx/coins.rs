@@ -5,10 +5,10 @@
 //! ([`coin_flick`], while a high rung is held). Each is one record
 //! ([`Spray`]) on the particles' pass ([`crate::gui::particles`]); every
 //! coin is worked out in its vertex shader in closed form from the seed
-//! and the age, and drawn solid ([`Look::Gold`]: a coin spinning on its
-//! edge, its rim and thickness showing as it turns, a star struck on its
-//! face, a glint as it faces round), over the frame rather than into the
-//! light, so it reads as metal on any cover.
+//! and the age, on the processor too, where each coin is made in felt and
+//! clay ([`Look::Gold`], [`made_gold`]: a disc of gold clay spinning on
+//! its edge, a star struck on its face), over the frame rather than into
+//! the light, so it reads as a thing on any cover.
 //!
 //! The lyric line stays readable: a fountain's coins fall back only as
 //! far as the playhead and fade there (the lyrics are under the lane), a
@@ -29,9 +29,13 @@
 //! processor, held to it on the GPU (`crate::gui::shader_check`, from their
 //! motions' probes: [`crate::gui::particles::MOTIONS`]).
 
+use iced::Color;
+
+use super::crafts::{begin, color, toward, Kit};
 use super::{At, Layer, Live, Out, Playing, Slot, Spec};
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
 use crate::gui::sparks::{rand, TAU, WHITE};
+use crate::gui::stage::shapes::bits::Outline;
 use crate::theme::Theme;
 use jodel_looks::math::mix3;
 use jodel_rhythm::grid::When;
@@ -577,67 +581,54 @@ fn coin_flick(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: 
 
 ";
 
-/// How a gold coin is drawn, in WGSL (its look's line, with how far its
-/// quad reaches past its radius for its glint:
-/// [`crate::gui::particles::LOOKS`]).
-pub const DRAW_GOLD: &str = r"
-// A solid gold coin spinning about its upright (`turn`): its face an
-// ellipse its width the spin's cosine, its milled edge showing beside it
-// as it turns, a raised rim and a star struck on the face lit from the
-// top left, a sheen sweeping over it, a dark outline so it reads on any
-// cover, and a glint flashing off it as it faces round. Over, the glint
-// added.
-fn draw_gold(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let ct = cos(turn);
-    let st = sin(turn);
-    let w = max(abs(ct), 0.06);
-    let l = (p - c) / s;
-    let th = 0.16 * abs(st);
-    var side = 1.0;
-    if st * ct < 0.0 {
-        side = -1.0;
-    }
-    let ef = vec2<f32>((l.x + side * th * 0.5) / w, l.y);
-    let eb = vec2<f32>((l.x - side * th * 0.5) / w, l.y);
-    let rf = length(ef);
-    let df = (rf - 1.0) * s * w;
-    let db = (length(eb) - 1.0) * s * w;
-    let band = max(abs(l.y) - 1.0, abs(l.x) - th * 0.5) * s;
-    let dc = min(df, min(db, band));
-    let cover = clamp(0.5 - dc, 0.0, 1.0);
-    let face = clamp(0.5 - df, 0.0, 1.0);
-    // The face: lit from the top left, its rim raised, its star struck.
-    let n = ef / max(rf, 1e-3);
-    let shade = 0.8 + 0.32 * (-ef.y * 0.75 - ef.x * 0.4);
-    let ring = smoothstep(0.72, 0.78, rf) * (1.0 - smoothstep(0.86, 0.92, rf));
-    let bevel = dot(n, vec2<f32>(-0.45, -0.89));
-    let an = atan2(ef.y, ef.x);
-    let star_r = 0.4 + 0.15 * cos(5.0 * an + 1.5708);
-    let star = clamp((star_r - rf) * 14.0, 0.0, 1.0);
-    let sheen = exp(-pow((ef.x * 0.6 + ef.y * 0.8) + 1.6 * sin(turn * 0.5), 2.0) * 6.0) * 0.3;
-    var face_col = look.rgb * shade * (1.0 + 0.5 * ring * bevel + 0.22 * star - 0.12 * smoothstep(0.92, 1.0, rf));
-    face_col = face_col * (0.7 + 0.4 * abs(ct)) + vec3<f32>(1.0, 0.92, 0.7) * sheen;
-    if ct < 0.0 {
-        face_col = face_col * vec3<f32>(1.0, 0.92, 0.82);
-    }
-    // The edge: darker, milled.
-    let edge_col = look.rgb * vec3<f32>(0.62, 0.48, 0.28) * (0.85 + 0.15 * sin(l.y * s * 1.3));
-    var col = mix(edge_col, face_col, face);
-    col = col * (1.0 - 0.45 * smoothstep(-2.2, 0.0, dc));
-    // The glint, as it faces round.
-    let flash = pow(max(cos(2.0 * turn - 0.5), 0.0), 24.0);
-    let g = p - c - vec2<f32>(-0.32 * w, -0.38) * s;
-    let thin = max(s * 0.06, 0.8);
-    let ray = exp(-g.y * g.y / (thin * thin)) * clamp(1.0 - abs(g.x) / (s * 1.7), 0.0, 1.0)
-        + exp(-g.x * g.x / (thin * thin)) * clamp(1.0 - abs(g.y) / (s * 1.7), 0.0, 1.0);
-    let glint = flash * (ray * 0.9 + exp(-dot(g, g) / (s * s * 0.04)));
-    let light = vec3<f32>(1.0, 0.95, 0.8) * glint;
-    let a = cover * look.a;
-    return vec4<f32>(out_rgb(col) * a + out_rgb(light) * look.a, a);
+/// A gold coin at quad `p` (`half.x` its radius) spinning about its
+/// upright (`turn`), made in felt and clay ([`super::crafts`]): a disc of
+/// clay in its colour as wide as the spin's cosine (a sliver edge on), a
+/// little warmer on its back, a star of paler clay struck on its face
+/// while it faces round, `emit` of its light given off (a coin of light's,
+/// [`super::jackpot::made_coin`]).
+pub fn made_gold(p: &Sprite, kit: &mut Kit) {
+    gold(p, kit, 0.0);
 }
-";
 
+/// [`made_gold`], giving off `emit` (0 to 1) of its light and glowing as
+/// much.
+pub fn gold(p: &Sprite, kit: &mut Kit, emit: f32) {
+    let (s, c) = p.turn.sin_cos();
+    let w = c.abs().max(0.1);
+    let kit = begin(kit, p, p.half.0, 0.0);
+    if !kit.shows() {
+        return;
+    }
+    // Facing round, it catches the light a moment.
+    let flash = (2.0 * p.turn - 0.5).cos().max(0.0).powi(16);
+    let face = if c < 0.0 {
+        toward(p.rgb, [0.8, 0.45, 0.15], 0.25)
+    } else {
+        color(p.rgb)
+    };
+    let glow = Color {
+        a: 0.6 * emit,
+        ..color(p.rgb)
+    };
+    let disc = kit
+        .clay((0.0, 0.0), (w, 1.0), face)
+        .emit(emit + 0.3 * flash)
+        .glow(glow);
+    kit.put_clay(disc, Outline::Box, 0.0);
+    if w > 0.55 {
+        let star = kit.clay(
+            (0.08 * s.signum() * (1.0 - w), 0.0),
+            (0.42 * w, 0.42 * w),
+            toward(p.rgb, [1.0, 0.95, 0.75], 0.45),
+        );
+        let five = Outline::Star {
+            points: 5,
+            inner: 0.45,
+        };
+        kit.put_clay(star.emit(emit), five, 0.0);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

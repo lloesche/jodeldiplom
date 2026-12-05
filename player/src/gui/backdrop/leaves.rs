@@ -1,6 +1,7 @@
 //! Fall's shader over the backdrop ([`super::theme_shader`]): autumn
 //! leaves drifting down in three layers (far ones small, faint and slow,
-//! near ones large, soft and few), each tumbling as it falls (turning
+//! drawn here; the nearer ones larger and few, felt leaves on the stage
+//! with their veins stitched: [`felt`]), each tumbling as it falls (turning
 //! round and flipping over, its paler back showing as it does), swaying in
 //! a light wind; and a warm haze of a low sun in the lower right, drifting
 //! a little and a little brighter on the beat, the leaves near it lit
@@ -17,25 +18,19 @@
 //! `theme_shade`), held to it on the GPU ([`SHADER`]'s samples).
 
 use super::theme_shader::{Sample, Shader};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::fx::Music;
 use jodel_looks::math::{fract, hash2, mix3, sat, smoothstep, v2, vnoise, TAU};
 
-/// A leaf's outline in WGSL, `fall_leaf_outline(q)`: as [`leaf_shape`]. The one
-/// outline Fall's leaves are drawn by, over the backdrop and among the coins
-/// ([`crate::gui::fx::harvest`]).
-macro_rules! leaf_outline_wgsl {
-    () => {
-        r"
+/// A leaf's outline in WGSL, `fall_leaf_outline(q)`: as [`leaf_shape`].
+const LEAF_OUTLINE: &str = r"
 fn fall_leaf_outline(q: vec2<f32>) -> vec2<f32> {
     let w = 0.42 * max(1.0 - q.x * q.x, 0.0) * (1.0 - 0.2 * q.x);
     let blade = max(abs(q.x) - 1.0, (abs(q.y) - w) * 1.3);
     let stalk = max(abs(q.x + 1.12) - 0.14, abs(q.y) - 0.035);
     return vec2<f32>(min(blade, stalk), abs(q.y));
 }
-"
-    };
-}
-pub(crate) use leaf_outline_wgsl;
+";
 
 /// A layer of leaves: its cells' size (a share of the height), how fast
 /// its columns fall (cells a second, each column between half again and
@@ -54,17 +49,20 @@ struct Layer {
     seed: u32,
 }
 
-/// The layers, far to near.
-const LAYERS: [Layer; 3] = [
-    Layer {
-        cell: 0.09,
-        fall: 0.32,
-        held: 0.4,
-        cover: 0.42,
-        hazed: 0.45,
-        soft: 0.0012,
-        seed: 11,
-    },
+/// The far layer, small, faint and slow, drawn here; the two nearer ones
+/// are felt on the stage ([`FELT`], [`felt`]).
+const LAYERS: [Layer; 1] = [Layer {
+    cell: 0.09,
+    fall: 0.32,
+    held: 0.4,
+    cover: 0.42,
+    hazed: 0.45,
+    soft: 0.0012,
+    seed: 11,
+}];
+
+/// The nearer layers, nearer last: their leaves felt on the stage.
+const FELT: [Layer; 2] = [
     Layer {
         cell: 0.16,
         fall: 0.3,
@@ -130,7 +128,7 @@ const ON_ONE: f32 = 0.18;
 /// A leaf's outline at `q` (in its half-lengths, its tip along `x`, its
 /// stalk at `-x`): how far outside it (negative inside, about in
 /// half-lengths), and how far from its midrib's line (for the vein); the
-/// WGSL's `fall_leaf_outline` ([`leaf_outline_wgsl`]).
+/// WGSL's `fall_leaf_outline` ([`LEAF_OUTLINE`]).
 fn leaf_shape(q: (f32, f32)) -> (f32, f32) {
     let w = 0.42 * (1.0 - q.0 * q.0).max(0.0) * (1.0 - 0.2 * q.0);
     let blade = (q.0.abs() - 1.0).max((q.1.abs() - w) * 1.3);
@@ -189,6 +187,68 @@ fn leaf(l: &Layer, px: (f32, f32), (w, h): (f32, f32), time: f32) -> Option<([f3
     let through = mix3(shown, HAZE, LIT_THROUGH * sun);
     Some((mix3(through, HAZE, l.hazed * 0.5), edge * l.cover))
 }
+
+/// The nearer layers' leaves over a frame `size` (pixels) at `time`
+/// seconds, made in felt ([`crate::gui::fx::crafts`]): each where its cell
+/// holds one, falling, swaying, turning round and flipping over as the far
+/// ones do (its paler back showing as it flips; narrowing across as it
+/// turns edge on, where the far ones shorten, so a felt leaf never reads as
+/// a disc), a felt leaf, its vein
+/// stitched down its middle ([`crate::gui::fx::harvest::leaf`]).
+pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
+    let h = h.max(1.0);
+    for l in &FELT {
+        let cs = l.cell * h;
+        let slide = time * WIND / l.cell;
+        for col in (slide.floor() as i32 - 1)..=((w / cs + slide).ceil() as i32) {
+            let c = col;
+            let pace = 0.75 + 0.5 * hash2(c, 0, l.seed);
+            let down = time * l.fall * pace + hash2(c, 1, l.seed);
+            for row in (-down.floor() as i32 - 2)..=((h / cs - down).ceil() as i32 + 1) {
+                let at = |k: u32| hash2(c, row, l.seed + k * 101);
+                if at(0) >= l.held {
+                    continue;
+                }
+                let sway = SWAY * (time * (0.6 + 0.5 * at(1)) + at(2) * TAU).sin();
+                let mid = (
+                    col as f32 + 0.5 + OFF_X * (2.0 * at(3) - 1.0) + sway - slide,
+                    row as f32 + 0.5 + OFF_Y * (2.0 * at(4) - 1.0) + down,
+                );
+                let p = (mid.0 * cs, mid.1 * cs);
+                let len = LEAF * cs * FELT_SIZE;
+                if p.0 < -2.0 * len
+                    || p.0 > w + 2.0 * len
+                    || p.1 < -2.0 * len
+                    || p.1 > h + 2.0 * len
+                {
+                    continue;
+                }
+                let spin = (0.08 + 0.2 * at(5)) * if at(6) < 0.5 { 1.0 } else { -1.0 };
+                let angle = TAU * fract(time * spin + at(7));
+                let flip = (TAU * fract(time * (0.1 + 0.15 * at(8)) + at(9))).cos();
+                let base = COLORS[(at(10) * COLORS.len() as f32) as usize % COLORS.len()];
+                let face = if flip < 0.0 {
+                    mix3(base, BUFF, BACK)
+                } else {
+                    base
+                };
+                let face = mix3(
+                    face.map(|v| v * (0.8 + 0.2 * flip.abs())),
+                    HAZE,
+                    l.hazed * 0.5,
+                );
+                let vein = mix3(face, [0.2, 0.08, 0.03], 0.55);
+                kit.figure(p, len, angle + TAU / 4.0, false)
+                    .seed(7000 + (c as u32 & 0xff) * 256 + (row as u32 & 0xff));
+                crate::gui::fx::harvest::leaf(kit, color(face), color(vein), flip.abs().max(0.3));
+            }
+        }
+    }
+}
+
+/// How large a felt leaf is, a share of the leaf the shader would draw in
+/// its cell.
+const FELT_SIZE: f32 = 0.8;
 
 /// How near pixel `px` is to the sun (1 on it, fading over its near
 /// glow's reach).
@@ -367,7 +427,7 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
         buff = v3(BUFF),
         haze = v3(HAZE),
         colors = colors.join(", "),
-        outline = leaf_outline_wgsl!(),
+        outline = LEAF_OUTLINE,
     )
 }
 
@@ -398,6 +458,7 @@ fn samples() -> Vec<Sample> {
 
 /// Fall's leaves and haze.
 pub static SHADER: Shader = Shader {
+    felt: Some(felt),
     name: "leaves",
     wgsl,
     shade,
@@ -439,8 +500,8 @@ mod tests {
     fn leaves_are_scattered_over_the_screen() {
         let all = grid(12.0, 200);
         let covered = all.iter().filter(|c| c[3] > 0.05).count();
-        assert!(covered > 400 && covered < all.len() / 4, "{covered}");
-        assert!(all.iter().any(|c| c[3] > 0.7));
+        assert!(covered > 100 && covered < all.len() / 4, "{covered}");
+        assert!(all.iter().any(|c| c[3] > 0.35));
         for c in &all {
             assert!(
                 c.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)),
@@ -524,6 +585,6 @@ mod tests {
             .iter()
             .filter(|s| shade(s.px, s.size, s.time, &s.music)[3] > 0.05)
             .count();
-        assert!(on > 150, "{on}");
+        assert!(on > 60, "{on}");
     }
 }

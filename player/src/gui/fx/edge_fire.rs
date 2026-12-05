@@ -1,22 +1,21 @@
-//! The screen's edges on fire: a pass over the whole finished frame.
-//! Tongues of flame lick in from the edges, tallest at the bottom, shorter
-//! up the sides (drifting up as they lick in), short along the top: the
-//! one fire the lane's flames burn too ([`super::helpers::fire`]), its
-//! light over the frame in the theme's fire's colours
-//! ([`crate::theme::Theme::fire`]), white-hot at their roots and orange to
-//! red at their tips as made, the tips letting the frame show through,
-//! rising and flickering, with a warm glow behind them and embers drifting
-//! up out of them. The lyric band is kept clear: the flames shrink back as
-//! they come to it, and anything of the fire inside it shows at
+//! The screen's edges on fire, as soft light (`docs/felt-plan.md`: fire is
+//! light, no flames drawn): a pass over the finished frame. A glow comes in
+//! from the edges, deepest at the bottom, shallower up the sides (its
+//! swells drifting up), shallow along the top: the one fire the lane's glow
+//! of fire is too ([`super::helpers::fire`]), its light over the frame in
+//! the theme's fire's colours ([`crate::theme::Theme::fire`]), warmest at
+//! the edge and fading in, swelling and ebbing slowly, the frame showing
+//! through, with a warm light behind it. The lyric band is kept clear: the
+//! glow shrinks back as it comes to it, and anything of the fire inside it shows at
 //! [`KEEP`]'s `in_band` at most. What the singer reads ([`Clear`]: the
 //! score's corner, the multiplier's badge, the meter and its verdict) is
-//! kept wholly clear: the flames shrink back and fade out round each, and
+//! kept wholly clear: the glow shrinks back and fades out round each, and
 //! nothing of the fire is inside one.
 //!
 //! [`edge_fire`] is the shader's reference ([`wgsl`]: `fx_edge_fire`),
 //! held to it on the GPU ([`REFERENCE`]). It is drawn only in strips along
 //! the edges, as far in as the fire can reach at its strength
-//! ([`deepest`]), and everything past the flames' reach in them returns at
+//! ([`deepest`]), and everything past the glow's reach in them returns at
 //! once.
 //!
 //! It moves with the music ([`swell`], the shader reading the music's
@@ -31,7 +30,7 @@
 
 use jodel_rhythm::stems::Stem;
 
-use super::helpers::{fire, fire_light, heat, lattice, mix3, smoothstep, speed, TALLEST_FLAME};
+use super::helpers::{fire, fire_light, heat, smoothstep, speed, TALLEST_FLAME};
 use super::screen_pass::{draw_strips, Edges, KeepClear};
 use super::{At, Clear, Fx, Layer, Live, Music, Out, Reference, Slot, Spec};
 use crate::theme::{Ramp, THEMES};
@@ -71,9 +70,9 @@ pub fn deepest(h: f32, strength: f32, grow: f32) -> f32 {
     h * HIGH * reach(strength.min(1.0)) * grow * OUT
 }
 
-/// How high the flames are at the bottom at full strength, a share of the
-/// frame's height (the one fire's height, [`fire`]: their tongues' tips
-/// about half as high on average, the tallest half as high again).
+/// How high the glow reaches at the bottom at full strength, a share of
+/// the frame's height (the one fire's height, [`fire`]: its light about
+/// half way gone by then, all of it gone half as far again).
 const HIGH: f32 = 0.2;
 /// How high they are up the sides and along the top, a share of how high
 /// at the bottom.
@@ -88,8 +87,8 @@ fn reach(s: f32) -> f32 {
 }
 const REACH_LEAST: f32 = 0.3;
 const REACH_GROWN: f32 = 0.7;
-/// How deep (in heights) anything of the fire goes: past the tallest
-/// flames, its embers.
+/// How deep (in heights) anything of the fire goes: its warm light past
+/// the glow.
 const OUT: f32 = 1.6;
 /// How the fire keeps what the singer reads: shrinking back from the lyric
 /// band and what is kept clear a share of the frame's height round them,
@@ -98,12 +97,14 @@ const KEEP: KeepClear = KeepClear {
     feather: 0.06,
     in_band: 0.12,
 };
-/// How much the flames shrink back inside the band or a box kept clear.
+/// How much the glow shrinks back inside the band or a box kept clear.
 const SHRINK: f32 = 0.6;
-/// The embers' cells, a share of the frame's height: one in a few has an
-/// ember.
-const EMBER: f32 = 0.028;
-/// How much higher the flames reach at a bar's first beat (its pulse at
+/// How much of the frame its light covers where it is warmest, and how
+/// bright its light is (a share of the fire's): soft light, the frame
+/// showing through.
+const COVER: f32 = 0.16;
+const SOFT: f32 = 0.55;
+/// How much further the glow reaches at a bar's first beat (its pulse at
 /// its height, the grid sure), and on each beat, a share of their height.
 const FLARE: f32 = 0.5;
 const PULSE: f32 = 0.2;
@@ -126,7 +127,7 @@ pub fn swell(m: &Music, p: [f32; 4]) -> (f32, f32) {
 }
 
 /// The fire at pixel `px` of a frame `size` (pixels) at `time` (seconds),
-/// `strength` 0 (none) to 1 (the flames a fifth of the frame high at the
+/// `strength` 0 (none) to 1 (the glow a fifth of the frame deep at the
 /// bottom), `band` the lyric band's top and bottom (pixels; none
 /// where the bottom is not below the top), what it keeps `clear` (each
 /// box none where it is not wider than nothing), `p` its look (`y` how
@@ -134,8 +135,7 @@ pub fn swell(m: &Music, p: [f32; 4]) -> (f32, f32) {
 /// surges and breathes with the music `m`, [`swell`]) and `fire` its
 /// colours. Premultiplied colour and coverage, in the stage's colours (the
 /// frame's bytes; an sRGB frame takes them through its `out_rgb`): the
-/// flames' light added over the frame, which shows through their tips and
-/// less through their roots.
+/// glow's light added over the frame, which shows through it.
 pub fn edge_fire(
     px: (f32, f32),
     size: (f32, f32),
@@ -164,9 +164,9 @@ pub fn edge_fire(
         return [0.0; 4];
     }
     let t = time * speed(p);
-    // The flames from each edge near (the one fire, its tongues as wide as
-    // the flames at full strength are high, those up the sides drifting up
-    // as they lick in): the hottest of them.
+    // The glow from each edge near (the one fire, its swells as wide as it
+    // reaches at full strength, those up the sides drifting up): the
+    // warmest of them.
     let (l, Edges { side, top: over }) = (h * HIGH, EDGES);
     let up = |from: f32, d: f32| burn(px.1 / (l * side) + t * 0.7 + from, d, high * side, t);
     let k = burn(px.0 / l, bottom, high, t)
@@ -174,33 +174,14 @@ pub fn edge_fire(
         .max(up(57.0, left))
         .max(up(83.0, right))
         * (1.0 + hot);
+    // Soft light: a little cover where it is warmest, the light added; a
+    // warm light behind it, close to the edge, gone by the fire's depth
+    // (nothing of it cut off there).
     let light = fire_light(k, fire);
-    let flame_a = smoothstep(0.35, 1.0, k) * 0.85;
-    // A warm light behind them, close to the edge, gone by the fire's
-    // depth (nothing of it cut off there).
-    let glow_a = (-u * 3.0).exp() * 0.2 * (1.0 - smoothstep(0.8, OUT, u));
+    let glow_a = (-u * 3.0).exp() * 0.12 * (1.0 - smoothstep(0.8, OUT, u));
     let glow = heat(0.45, fire);
-    let mut a = flame_a + glow_a * (1.0 - flame_a);
-    let mut rgb = [0, 1, 2].map(|i| (light[i] + glow[i] * glow_a * (1.0 - flame_a)).min(1.0));
-    // The embers: one in a few cells of a grid rising (each column at its
-    // own speed), swaying, twinkling, fading as they rise.
-    let c = h * EMBER;
-    let column = (px.0 / c).floor();
-    let rise = c * (2.0 + 2.5 * lattice(column, 7.0)) * t;
-    let row = ((px.1 + rise) / c).floor();
-    let r = lattice(column, row);
-    if r > 0.8 {
-        let drift = (t * 2.3 + r * 40.0).sin() * 0.15;
-        let ex = (column + 0.2 + 0.6 * lattice(column + 31.0, row) + drift) * c;
-        let ey = (row + 0.5) * c - rise;
-        let d2 = (px.0 - ex).powi(2) + (px.1 - ey).powi(2);
-        let big = c * (0.06 + 0.08 * lattice(column, row + 17.0));
-        let twinkle = 0.65 + 0.35 * (t * 9.0 + r * 70.0).sin();
-        let e = (-d2 / (big * big)).exp() * twinkle * (1.0 - smoothstep(0.6, OUT, u));
-        let ember = mix3(heat(0.7, fire), [1.0; 3], (-d2 / (big * big * 0.15)).exp());
-        rgb = [0, 1, 2].map(|i| ember[i] * e + rgb[i] * (1.0 - e));
-        a = e + a * (1.0 - e);
-    }
+    let a = (COVER * smoothstep(0.15, 1.0, k)).max(glow_a);
+    let rgb = [0, 1, 2].map(|i| (light[i] * SOFT + glow[i] * glow_a).min(1.0));
     // Coming in with the strength.
     let keep = kept.keep * smoothstep(0.0, 0.15, s);
     [rgb[0] * keep, rgb[1] * keep, rgb[2] * keep, a * keep]
@@ -222,13 +203,13 @@ fn burn(along: f32, d: f32, high: f32, t: f32) -> f32 {
 pub fn wgsl() -> String {
     let (side, top, feather, in_band) = (EDGES.side, EDGES.top, KEEP.feather, KEEP.in_band);
     format!(
-        "const EDGE_FIRE_HIGH: f32 = {HIGH:?};\nconst EDGE_FIRE_SIDE: f32 = {side:?};\nconst EDGE_FIRE_TOP: f32 = {top:?};\nconst EDGE_FIRE_REACH_LEAST: f32 = {REACH_LEAST:?};\nconst EDGE_FIRE_REACH_GROWN: f32 = {REACH_GROWN:?};\nconst EDGE_FIRE_OUT: f32 = {OUT:?};\nconst EDGE_FIRE_IN_BAND: f32 = {in_band:?};\nconst EDGE_FIRE_FEATHER: f32 = {feather:?};\nconst EDGE_FIRE_SHRINK: f32 = {SHRINK:?};\nconst EDGE_FIRE_EMBER: f32 = {EMBER:?};\nconst EDGE_FIRE_FLARE: f32 = {FLARE:?};\nconst EDGE_FIRE_PULSE: f32 = {PULSE:?};\nconst EDGE_FIRE_FLARE_HEAT: f32 = {FLARE_HEAT:?};\nconst EDGE_FIRE_PULSE_HEAT: f32 = {PULSE_HEAT:?};\nconst EDGE_FIRE_BREATH: f32 = {BREATH:?};\n{SHADER}"
+        "const EDGE_FIRE_HIGH: f32 = {HIGH:?};\nconst EDGE_FIRE_SIDE: f32 = {side:?};\nconst EDGE_FIRE_TOP: f32 = {top:?};\nconst EDGE_FIRE_REACH_LEAST: f32 = {REACH_LEAST:?};\nconst EDGE_FIRE_REACH_GROWN: f32 = {REACH_GROWN:?};\nconst EDGE_FIRE_OUT: f32 = {OUT:?};\nconst EDGE_FIRE_IN_BAND: f32 = {in_band:?};\nconst EDGE_FIRE_FEATHER: f32 = {feather:?};\nconst EDGE_FIRE_SHRINK: f32 = {SHRINK:?};\nconst EDGE_FIRE_COVER: f32 = {COVER:?};\nconst EDGE_FIRE_SOFT: f32 = {SOFT:?};\nconst EDGE_FIRE_FLARE: f32 = {FLARE:?};\nconst EDGE_FIRE_PULSE: f32 = {PULSE:?};\nconst EDGE_FIRE_FLARE_HEAT: f32 = {FLARE_HEAT:?};\nconst EDGE_FIRE_PULSE_HEAT: f32 = {PULSE_HEAT:?};\nconst EDGE_FIRE_BREATH: f32 = {BREATH:?};\n{SHADER}"
     )
 }
 
 const SHADER: &str = r"
 fn edge_fire_shape(o: Out, p: vec2<f32>, k: u32) -> vec4<f32> {
-    let c = fx_edge_fire(p, screen.size, screen.time, vec3<f32>(o.params.y, o.shape.xy), mat3x4<f32>(o.color2, o.color, o.uv), looks[FX_EDGE_FIRE], theme.fire, music);
+    let c = fx_edge_fire(p, screen.size, screen.time, vec3<f32>(o.params.y, o.shape.xy), mat4x4<f32>(o.color2, o.color, o.uv, o.strain), looks[FX_EDGE_FIRE], theme.fire, music);
     return vec4<f32>(out_rgb(c.rgb), c.a);
 }
 
@@ -249,7 +230,7 @@ fn edge_fire_burn(along: f32, d: f32, high: f32, t: f32) -> f32 {
     return fx_fire(along, d / high, t);
 }
 
-fn fx_edge_fire(px: vec2<f32>, size: vec2<f32>, time: f32, sb: vec3<f32>, clear: mat3x4<f32>, p: vec4<f32>, fire: array<vec4<f32>, FIRE_STOPS>, m: Music) -> vec4<f32> {
+fn fx_edge_fire(px: vec2<f32>, size: vec2<f32>, time: f32, sb: vec3<f32>, clear: mat4x4<f32>, p: vec4<f32>, fire: array<vec4<f32>, FIRE_STOPS>, m: Music) -> vec4<f32> {
     let strength = sb.x;
     let band = sb.yz;
     if strength <= 0.0 {
@@ -279,32 +260,18 @@ fn fx_edge_fire(px: vec2<f32>, size: vec2<f32>, time: f32, sb: vec3<f32>, clear:
         ),
     ) * (1.0 + swell.y);
     let light = fx_fire_light(k, fire);
-    let flame_a = smoothstep(0.35, 1.0, k) * 0.85;
-    let glow_a = exp(-u * 3.0) * 0.2 * (1.0 - smoothstep(0.8, EDGE_FIRE_OUT, u));
+    let glow_a = exp(-u * 3.0) * 0.12 * (1.0 - smoothstep(0.8, EDGE_FIRE_OUT, u));
     let glow = fx_heat(0.45, fire);
-    var a = flame_a + glow_a * (1.0 - flame_a);
-    var rgb = min(light + glow * glow_a * (1.0 - flame_a), vec3<f32>(1.0));
-    let c = h * EDGE_FIRE_EMBER;
-    let column = floor(px.x / c);
-    let rise = c * (2.0 + 2.5 * lattice(column, 7.0)) * t;
-    let row = floor((px.y + rise) / c);
-    let r = lattice(column, row);
-    if r > 0.8 {
-        let drift = sin(t * 2.3 + r * 40.0) * 0.15;
-        let ex = (column + 0.2 + 0.6 * lattice(column + 31.0, row) + drift) * c;
-        let ey = (row + 0.5) * c - rise;
-        let d2 = (px.x - ex) * (px.x - ex) + (px.y - ey) * (px.y - ey);
-        let big = c * (0.06 + 0.08 * lattice(column, row + 17.0));
-        let twinkle = 0.65 + 0.35 * sin(t * 9.0 + r * 70.0);
-        let e = exp(-d2 / (big * big)) * twinkle * (1.0 - smoothstep(0.6, EDGE_FIRE_OUT, u));
-        let ember = mix(fx_heat(0.7, fire), vec3<f32>(1.0), exp(-d2 / (big * big * 0.15)));
-        rgb = ember * e + rgb * (1.0 - e);
-        a = e + a * (1.0 - e);
-    }
+    let a = max(EDGE_FIRE_COVER * smoothstep(0.15, 1.0, k), glow_a);
+    let rgb = min(light * EDGE_FIRE_SOFT + glow * glow_a, vec3<f32>(1.0));
     let keep = kept.y * smoothstep(0.0, 0.15, s);
     return vec4<f32>(rgb * keep, a * keep);
 }
 ";
+
+/// A lane on a 3024 × 1964 frame, as the screen passes' samples keep it
+/// clear.
+pub(super) const LANE: [f32; 4] = [76.0, 284.0, 2948.0, 1130.0];
 
 /// The fire at pixels near every edge, in and round the lyric band and
 /// what is kept clear (the score's corner, the badge and the meter: each
@@ -348,20 +315,22 @@ pub const REFERENCE: Reference = Reference {
                 let badge = if k % 11 == 0 { [0.0; 4] } else { badge };
                 let meter = if k % 13 == 0 { [0.0; 4] } else { meter };
                 let fire = THEMES[k % THEMES.len()].fire.uniform();
+                let lane = if k % 3 == 0 { [0.0; 4] } else { LANE };
                 (ins.into_iter().chain(music.uniform()))
                     .chain([badge, meter])
                     .chain(fire)
+                    .chain([lane])
             })
             .collect()
     },
-    ins: 16,
+    ins: 17,
     outs: 1,
     body: "
-    let j = i * 16u;
+    let j = i * 17u;
     let a = ins[j];
     let b = ins[j + 1u];
     let m = Music(ins[j + 4u], ins[j + 5u], ins[j + 6u], ins[j + 7u], ins[j + 8u]);
-    let clear = mat3x4<f32>(ins[j + 3u], ins[j + 9u], ins[j + 10u]);
+    let clear = mat4x4<f32>(ins[j + 3u], ins[j + 9u], ins[j + 10u], ins[j + 16u]);
     let fire = array<vec4<f32>, FIRE_STOPS>(ins[j + 11u], ins[j + 12u], ins[j + 13u], ins[j + 14u], ins[j + 15u]);
     outs[i] = fx_edge_fire(a.xy, b.xy, a.z, vec3<f32>(a.w, b.zw), clear, ins[j + 2u], fire, m);",
     cpu: |s| {
@@ -373,13 +342,14 @@ pub const REFERENCE: Reference = Reference {
             score: s[3],
             badge: s[9],
             meter: s[10],
+            lane: s[16],
         };
-        let fire = Ramp::of_uniform(&s[11..]);
+        let fire = Ramp::of_uniform(&s[11..16]);
         let look = (s[2], &fire);
         vec![edge_fire(px, size, s[0][2], (s[0][3], band), &clear, look, &m)]
     },
     near: (4e-3, 0.0),
-    shows: |o| o[0][3] > 0.05,
+    shows: |o| o[0][0] + o[0][1] + o[0][2] > 0.05,
     least: 500,
 };
 
@@ -397,6 +367,7 @@ mod tests {
         score: SCORE,
         badge: BADGE,
         meter: METER,
+        lane: LANE,
     };
     /// Its look as made.
     const LOOK: [f32; 4] = SPEC.params;
@@ -527,12 +498,12 @@ mod tests {
         }
     }
 
-    /// Light over the frame, every number within 0 to 1: the flames' tips
-    /// brighter than they cover (the frame shows through them), their
-    /// roots covering most of it.
+    /// Soft light over the frame, every number within 0 to 1: brighter than
+    /// it covers where it is lit (the frame shows through it), covering a
+    /// little at most.
     #[test]
     fn it_is_light_over_the_frame_and_bounded() {
-        let (mut tips, mut roots) = (0, 0);
+        let mut lit = 0;
         for (k, px) in grid(13).enumerate() {
             let s = [0.3, 0.6, 1.0, 1.7][k % 4];
             let theme = THEMES[k % THEMES.len()];
@@ -540,10 +511,10 @@ mod tests {
             for v in c {
                 assert!((0.0..=1.0).contains(&v), "{px:?}: {c:?}");
             }
-            tips += usize::from(c[0] > 0.05 && c[3] < 0.5 * c[0]);
-            roots += usize::from(c[3] > 0.8);
+            assert!(c[3] <= COVER + 1e-6, "{px:?}: {c:?}");
+            lit += usize::from(c[0].max(c[1]) > 0.05 && c[3] < c[0].max(c[1]));
         }
-        assert!(tips > 50 && roots > 50, "{tips} {roots}");
+        assert!(lit > 50, "{lit}");
     }
 
     #[test]
@@ -595,8 +566,8 @@ mod tests {
             let below = fire((x as f32, 1955.0), SIZE, 4.2, 1.0, BAND, [0.0; 4]);
             outside = outside.max(below[3]);
         }
-        assert!(most <= KEEP.in_band + 1e-6, "{most}");
-        assert!(outside > 0.8, "{outside}");
+        assert!(most <= KEEP.in_band * COVER + 1e-6, "{most}");
+        assert!(outside > 0.5 * COVER, "{outside}");
     }
 
     /// The score's corner is kept wholly clear, the flames flaring at their
@@ -617,7 +588,7 @@ mod tests {
             beside = beside.max(c[3]);
         }
         assert_eq!(most, 0.0);
-        assert!(beside > 0.8, "{beside}");
+        assert!(beside > 0.5 * COVER, "{beside}");
     }
 
     /// The badge and the meter are kept wholly clear, the flames flaring at
@@ -639,16 +610,18 @@ mod tests {
             .step_by(7)
             .map(|x| full((x as f32, 2.0), 4.2, &m)[3])
             .fold(0.0, f32::max);
-        assert!(beside > 0.8, "{beside}");
+        assert!(beside > 0.5 * COVER, "{beside}");
     }
 
+    /// It swells and ebbs: over a few seconds its light changes along the
+    /// edges.
     #[test]
     fn it_moves() {
         let changed = grid(29)
             .filter(|&px| {
                 let a = fire(px, SIZE, 1.0, 1.0, BAND, [0.0; 4]);
-                let b = fire(px, SIZE, 1.25, 1.0, BAND, [0.0; 4]);
-                (a[3] - b[3]).abs() > 0.05
+                let b = fire(px, SIZE, 3.0, 1.0, BAND, [0.0; 4]);
+                (a[0] - b[0]).abs() > 0.01
             })
             .count();
         assert!(changed > 200, "{changed}");

@@ -149,8 +149,15 @@ fn stitch_line(half: vec2<f32>, r: f32, inset: f32) -> vec3<f32> {
 // pixels a point: (how much thread covers it, how high the thread is
 // there 0 to 1, how much of a hole is there, the thread's twist).
 fn stitch(rel: vec2<f32>, hh: vec2<f32>, rr: f32, wob: f32, scale: f32) -> vec4<f32> {
-    let din = round_box(rel, hh, rr) + wob;
-    let per = perimeter(rel, hh, rr);
+    return stitch_at(round_box(rel, hh, rr) + wob, perimeter(rel, hh, rr), scale);
+}
+
+// A running stitch along a line, at `din` from it (signed), `per.x` along
+// it of its whole length `per.y` (a closed line's: its stitches fitted to
+// a whole number), `scale` pixels a point: as `stitch`. Every stitch's, a
+// plate's edge and a stage bit's outline or midrib
+// (`stage/shapes/bits.wgsl`).
+fn stitch_at(din: f32, per: vec2<f32>, scale: f32) -> vec4<f32> {
     let want = 7.0 * scale;
     let n = max(round(per.y / want), 1.0);
     let period = per.y / n;

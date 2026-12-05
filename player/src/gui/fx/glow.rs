@@ -30,6 +30,9 @@ const ONE: f32 = 1.5;
 /// Where out to its reach the glow begins to fade out, and where it is
 /// gone (shares of its reach).
 const GONE: (f32, f32) = (0.4, 0.95);
+/// How far into the lane's felt it reaches (its fall to 1/e), a share of
+/// its reach: a little, so it never washes the words out.
+const INSIDE: f32 = 0.2;
 
 /// The glow round the lane.
 pub const SPEC: Spec = Spec {
@@ -98,7 +101,7 @@ pub fn pulse(m: &Music, p: [f32; 4]) -> [f32; 4] {
 /// a little before its reach ([`GONE`]), so nothing of it is cut off.
 pub fn glow_at(d: f32, wide: f32, time: f32, k: f32, (sure, kick): (f32, f32)) -> f32 {
     let t = d.max(0.0) / wide.max(1.0);
-    let inside = (d.min(0.0) / (wide * 0.5).max(1.0)).exp();
+    let inside = (d.min(0.0) / (wide * INSIDE).max(1.0)).max(-40.0).exp();
     let breath = 0.78 + 0.22 * (time * 2.6).sin();
     let bright = breath + (REST - breath) * sure + kick;
     let fade = 1.0 - smoothstep(GONE.0, GONE.1, t);
@@ -109,7 +112,7 @@ pub fn glow_at(d: f32, wide: f32, time: f32, k: f32, (sure, kick): (f32, f32)) -
 /// shader.
 pub fn wgsl() -> String {
     format!(
-        "const GLOW_REST: f32 = {REST:?};\nconst GLOW_GONE: vec2<f32> = vec2<f32>({:?}, {:?});\n{SHADER}",
+        "const GLOW_REST: f32 = {REST:?};\nconst GLOW_INSIDE: f32 = {INSIDE:?};\nconst GLOW_GONE: vec2<f32> = vec2<f32>({:?}, {:?});\n{SHADER}",
         GONE.0, GONE.1
     )
 }
@@ -117,7 +120,7 @@ pub fn wgsl() -> String {
 const SHADER: &str = r"
 fn glow_at(d: f32, wide: f32, time: f32, k: f32, beat: vec2<f32>) -> f32 {
     let t = max(d, 0.0) / max(wide, 1.0);
-    let inside = exp(min(d, 0.0) / max(wide * 0.5, 1.0));
+    let inside = exp(max(min(d, 0.0) / max(wide * GLOW_INSIDE, 1.0), -40.0));
     let breath = 0.78 + 0.22 * sin(time * 2.6);
     let bright = breath + (GLOW_REST - breath) * beat.x + beat.y;
     let fade = 1.0 - smoothstep(GLOW_GONE.x, GLOW_GONE.y, t);

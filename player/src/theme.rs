@@ -8,10 +8,12 @@
 //! ([`Theme::accent`]), an instrument it plays in another's place (its
 //! swaps: [`crate::themes::swaps`]); whatever it
 //! leaves out is as the tier's row or the palette has it. How it dresses
-//! the effects it always says: the fire's colours ([`Ramp`]), the marquee's
-//! bulbs ([`Palette`], [`BulbShape`]), the coins ([`Theme::coins`]), what
-//! comes down at the top ([`Flight`]); the shaders read those from one
-//! uniform ([`Theme::uniform`], [`wgsl`]). It holds effects throughout (the
+//! the effects it always says: the fire's colours ([`Ramp`], which the
+//! shaders read from one uniform: [`Theme::uniform`], [`wgsl`]), the
+//! marquee's bulbs ([`Palette`], [`BulbShape`]), the coins
+//! ([`Theme::coins`]), what comes down at the top ([`Flight`]), its
+//! sprites made in felt and clay in those colours
+//! ([`crate::gui::fx::crafts`]). It holds effects throughout (the
 //! fog at the edges: [`Theme::always`]), may draw a shader of its own over
 //! the backdrop ([`Theme::shader`]: Classic's spotlights) and a look over
 //! that ([`Theme::look`]: neither has one), and grades the backdrop
@@ -72,8 +74,6 @@ pub use winter::WINTER;
 
 /// How many colours fire runs through ([`Ramp`]).
 pub const FIRE_STOPS: usize = 5;
-/// How many colours a marquee's bulbs have ([`Palette`]).
-pub const BULB_COLORS: usize = 5;
 
 /// Fire's colours, the one fire every burning effect draws
 /// ([`crate::gui::fx`]: the screen's edges, the lane's flames, the line
@@ -118,28 +118,8 @@ pub struct Palette {
     pub rim: Rgb,
 }
 
-impl Palette {
-    /// As the shaders read it ([`Uniform::bulbs`]): its colours in their
-    /// order here, a vec4 each.
-    pub fn uniform(&self) -> [[f32; 4]; BULB_COLORS] {
-        [self.on, self.glow, self.off, self.socket, self.rim].map(vec4)
-    }
-
-    /// The palette in the vec4s `v` as the shaders read it (the first
-    /// [`BULB_COLORS`]).
-    pub fn of_uniform(v: &[[f32; 4]]) -> Palette {
-        let c = |i: usize| [v[i][0], v[i][1], v[i][2]];
-        Palette {
-            on: c(0),
-            glow: c(1),
-            off: c(2),
-            socket: c(3),
-            rim: c(4),
-        }
-    }
-}
-
-/// What a marquee's bulb is.
+/// What a marquee's bulb is, made in felt and clay (its line of
+/// [`crate::gui::fx::bulbs::SHAPES`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BulbShape {
     /// A round light bulb.
@@ -159,24 +139,6 @@ pub enum BulbShape {
     /// An amber paper lantern under a bronze cap
     /// ([`crate::gui::fx::lanterns`]).
     Lantern,
-}
-
-impl BulbShape {
-    /// As the shaders read it ([`Uniform::bulb`]): `x` its code, its line
-    /// in the bulbs' shapes ([`crate::gui::fx::bulbs::SHAPES`]).
-    pub fn uniform(self) -> [f32; 4] {
-        [self as u32 as f32, 0.0, 0.0, 0.0]
-    }
-
-    /// The shape in the vec4 `v` as the shaders read it (its code, as
-    /// near as it is; one not known: a bulb).
-    pub fn of_uniform(v: [f32; 4]) -> BulbShape {
-        let code = v[0].round();
-        (crate::gui::fx::bulbs::SHAPES.iter())
-            .map(|s| s.shape)
-            .find(|s| *s as u32 as f32 == code)
-            .unwrap_or(BulbShape::Bulb)
-    }
 }
 
 /// A theme's coins ([`crate::gui::fx::coins::dressed`]): the colours they
@@ -549,41 +511,32 @@ impl Theme {
     pub fn uniform(&self) -> Uniform {
         Uniform {
             fire: self.fire.uniform(),
-            bulbs: self.bulbs.uniform(),
-            bulb: self.bulb.uniform(),
         }
     }
 }
 
 /// How a theme dresses the effects, as the shaders read it (`theme`): the
-/// fire's colours, the bulbs' and what a bulb is (`x` its shape's code,
-/// [`BulbShape::uniform`]; the rest unused), each colour a vec4 (its last
-/// unused).
+/// fire's colours, each a vec4 (its last unused). The bulbs and the rest
+/// of its sprites are made in felt and clay on the processor
+/// ([`crate::gui::fx::crafts`]).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Uniform {
     /// The fire's colours.
     pub fire: [[f32; 4]; FIRE_STOPS],
-    /// The bulbs' colours.
-    pub bulbs: [[f32; 4]; BULB_COLORS],
-    /// What a bulb is.
-    pub bulb: [f32; 4],
 }
 
 /// How many bytes [`Uniform`] is.
 pub const UNIFORM_BYTES: u64 = std::mem::size_of::<Uniform>() as u64;
 
 /// [`Uniform`] as the shaders declare it (`struct Theme`; the stage's
-/// shader binds one as `theme`), with how many colours its arrays have
-/// (`FIRE_STOPS`, `BULB_COLORS`).
+/// shader binds one as `theme`), with how many colours its array has
+/// (`FIRE_STOPS`).
 pub fn wgsl() -> String {
     format!(
         "const FIRE_STOPS: u32 = {FIRE_STOPS}u;
-const BULB_COLORS: u32 = {BULB_COLORS}u;
 struct Theme {{
     fire: array<vec4<f32>, FIRE_STOPS>,
-    bulbs: array<vec4<f32>, BULB_COLORS>,
-    bulb: vec4<f32>,
 }};
 "
     )
@@ -957,10 +910,6 @@ mod tests {
                 assert_ne!(sound(&FALL, a), sound(other, a), "{} {a}", other.name);
             }
         }
-        assert_eq!(
-            BulbShape::of_uniform(FALL.uniform().bulb),
-            BulbShape::Lantern
-        );
     }
 
     /// The uniform lies where the shaders read it: every field a whole
@@ -968,16 +917,7 @@ mod tests {
     #[test]
     fn the_uniform_lies_where_the_shaders_read_it() {
         use std::mem::offset_of;
-        let fields = [
-            ("fire", offset_of!(Uniform, fire), "FIRE_STOPS", FIRE_STOPS),
-            (
-                "bulbs",
-                offset_of!(Uniform, bulbs),
-                "BULB_COLORS",
-                BULB_COLORS,
-            ),
-            ("bulb", offset_of!(Uniform, bulb), "", 1),
-        ];
+        let fields = [("fire", offset_of!(Uniform, fire), "FIRE_STOPS", FIRE_STOPS)];
         let declared = wgsl();
         let mut at = 0;
         for (name, offset, count, vec4s) in fields {
@@ -995,8 +935,5 @@ mod tests {
         assert_eq!(UNIFORM_BYTES, at as u64);
         let u = HALLOWEEN.uniform();
         assert_eq!(u.fire[0][..3], HALLOWEEN.fire.0[0]);
-        assert_eq!(u.bulbs[4][..3], HALLOWEEN.bulbs.rim);
-        assert_eq!(u.bulb[0], 1.0);
-        assert_eq!(CLASSIC.uniform().bulb[0], 0.0);
     }
 }

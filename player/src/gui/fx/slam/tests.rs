@@ -345,7 +345,10 @@ fn it_lands_clear_of_what_is_sung_and_what_is_read() {
             "{area:?} {room:?}"
         );
         assert!(room[3] < band.0, "{area:?}: over the lyric band");
-        for b in stage.clear(area, &lane).boxes() {
+        // Clear of the HUD's boxes (it lands on the lane's felt, behind the
+        // playhead: what has been sung).
+        let clear = stage.clear(area, &lane);
+        for b in [clear.score, clear.badge, clear.meter] {
             assert!(apart(room, b), "{area:?}: {room:?} {b:?}");
         }
         let ((x, _), px) = place(area, room);

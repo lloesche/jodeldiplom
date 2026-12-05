@@ -6,6 +6,7 @@
 use super::confetti;
 use super::shards;
 use super::{burst, scored, Kind, Look, Spray, Sprite, ALL, DRAW_SPARKLE, SCORED_LIFE};
+use crate::gui::fx::crafts::Kit;
 use crate::gui::fx::{
     angels, beach, butterflies, coins, crows, disco, flight, jackpot, slam, step_up,
 };
@@ -38,157 +39,133 @@ pub struct Motion {
 
 /// Which figure a quad is of, on the processor and in WGSL.
 pub type FigureOf = (fn(u32) -> Option<u32>, &'static str);
-/// How a quad of a look is drawn: how far its quad reaches each way from
-/// its middle (WGSL, from `half`, half its size, and `turn`: room for its
-/// glow, and for a long one turned), the
-/// function that draws it (called with the pixel, its middle, `half`, its
-/// turn and its colour and how much it shows) and that function's WGSL.
+/// How a quad of a look is drawn ([`How`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Drawing {
     /// The look.
     pub look: Look,
-    /// How far its quad reaches.
-    pub reach: &'static str,
-    /// Its function's name.
-    pub draw: &'static str,
-    /// Its function.
-    pub wgsl: &'static str,
+    /// How it is drawn.
+    pub how: How,
+}
+
+/// How a look is drawn: by the particles' pass (how far its quad reaches
+/// each way from its middle, in WGSL from `half`, half its size, and
+/// `turn`: room for its glow, and for a long one turned; the function that
+/// draws it, called with the pixel, its middle, `half`, its turn and its
+/// colour and how much it shows; and that function's WGSL), or made in
+/// felt and clay on the stage ([`crate::gui::fx::crafts`]), its quad not
+/// drawn by the pass at all.
+#[derive(Clone, Copy, Debug)]
+pub enum How {
+    /// Drawn by the particles' pass.
+    Drawn {
+        /// How far its quad reaches.
+        reach: &'static str,
+        /// Its function's name.
+        draw: &'static str,
+        /// Its function.
+        wgsl: &'static str,
+    },
+    /// Made in felt and clay.
+    Made(Make),
+}
+
+/// How a made look's figure is made from its quad, into a kit.
+pub type Make = fn(&Sprite, &mut Kit<'_>);
+
+/// A look drawn by the particles' pass.
+const fn drawn(look: Look, reach: &'static str, draw: &'static str, wgsl: &'static str) -> Drawing {
+    Drawing {
+        look,
+        how: How::Drawn { reach, draw, wgsl },
+    }
+}
+
+/// A look made in felt and clay.
+const fn made(look: Look, make: Make) -> Drawing {
+    Drawing {
+        look,
+        how: How::Made(make),
+    }
 }
 
 /// Every look's drawing, by its code: a new look is a line here and its
 /// function, both selected in the particles' shader by its code
-/// ([`super::shader`]: `reach_of`, `draw_of`).
+/// ([`super::shader`]: `reach_of`, `draw_of`), or made in felt and clay.
 pub const LOOKS: &[Drawing] = &[
-    Drawing {
-        look: Look::Sparkle,
-        reach: "half + vec2<f32>(1.0)",
-        draw: "draw_sparkle",
-        wgsl: DRAW_SPARKLE,
-    },
-    Drawing {
-        look: Look::Sheen,
-        reach: "half + vec2<f32>(half.y + 2.0)",
-        draw: "draw_sheen",
-        wgsl: shards::DRAW_SHEEN,
-    },
-    Drawing {
-        look: Look::Shard,
-        reach: "vec2<f32>(half.x + half.y * 3.0 + 2.0)",
-        draw: "draw_shard",
-        wgsl: shards::DRAW_SHARD,
-    },
-    Drawing {
-        look: Look::Drop,
-        reach: "vec2<f32>(half.x + 2.0)",
-        draw: "draw_drop",
-        wgsl: shards::DRAW_DROP,
-    },
-    Drawing {
-        look: Look::Note,
-        reach: "vec2<f32>(length(half) * 1.5 + 2.0)",
-        draw: "draw_note",
-        wgsl: step_up::DRAW_NOTE,
-    },
-    Drawing {
-        look: Look::Bit,
-        reach: "vec2<f32>(length(half) * 1.5 + 2.0)",
-        draw: "draw_bit",
-        wgsl: step_up::DRAW_BIT,
-    },
-    Drawing {
-        look: Look::Angel,
-        // Its glow reaches past it.
-        reach: "half * 2.2 + vec2<f32>(4.0)",
-        draw: "draw_angel",
-        wgsl: angels::DRAW_ANGEL,
-    },
-    Drawing {
-        look: Look::Coin,
-        reach: "half * 1.5 + vec2<f32>(2.0)",
-        draw: "draw_coin",
-        wgsl: jackpot::DRAW_COIN,
-    },
-    Drawing {
-        look: Look::Gold,
-        // Its glint reaches past its radius.
-        reach: "half * 1.9 + vec2<f32>(3.0)",
-        draw: "draw_gold",
-        wgsl: coins::DRAW_GOLD,
-    },
-    Drawing {
-        look: Look::Puff,
-        reach: "half * 1.5 + vec2<f32>(1.0)",
-        draw: "draw_puff",
-        wgsl: slam::DRAW_PUFF,
-    },
-    Drawing {
-        look: Look::Ghost,
-        // Its glow reaches past it.
-        reach: "half * 2.0 + vec2<f32>(3.0)",
-        draw: "draw_ghost",
-        wgsl: angels::DRAW_GHOST,
-    },
-    Drawing {
-        look: Look::DiscoBall,
-        reach: "half + vec2<f32>(2.0)",
-        draw: "draw_discoball",
-        wgsl: disco::DRAW_BALL,
-    },
-    Drawing {
-        look: Look::Beam,
+    drawn(Look::Sparkle, "half + vec2<f32>(1.0)", "draw_sparkle", DRAW_SPARKLE),
+    drawn(
+        Look::Sheen,
+        "half + vec2<f32>(half.y + 2.0)",
+        "draw_sheen",
+        shards::DRAW_SHEEN,
+    ),
+    drawn(
+        Look::Shard,
+        "vec2<f32>(half.x + half.y * 3.0 + 2.0)",
+        "draw_shard",
+        shards::DRAW_SHARD,
+    ),
+    drawn(
+        Look::Drop,
+        "vec2<f32>(half.x + 2.0)",
+        "draw_drop",
+        shards::DRAW_DROP,
+    ),
+    drawn(
+        Look::Note,
+        "vec2<f32>(length(half) * 1.5 + 2.0)",
+        "draw_note",
+        step_up::DRAW_NOTE,
+    ),
+    drawn(
+        Look::Bit,
+        "vec2<f32>(length(half) * 1.5 + 2.0)",
+        "draw_bit",
+        step_up::DRAW_BIT,
+    ),
+    made(Look::Angel, angels::made_angel),
+    made(Look::Coin, jackpot::made_coin),
+    made(Look::Gold, coins::made_gold),
+    drawn(
+        Look::Puff,
+        "half * 1.5 + vec2<f32>(1.0)",
+        "draw_puff",
+        slam::DRAW_PUFF,
+    ),
+    made(Look::Ghost, angels::made_ghost),
+    made(Look::DiscoBall, disco::made_ball),
+    drawn(
+        Look::Beam,
         // Its length and its width, turned.
-        reach: "abs(vec2<f32>(cos(turn), sin(turn))) * half.x + abs(vec2<f32>(sin(turn), cos(turn))) * half.y + vec2<f32>(2.0)",
-        draw: "draw_beam",
-        wgsl: disco::DRAW_BEAM,
-    },
-    Drawing {
-        look: Look::DiscoGlint,
-        reach: "half + vec2<f32>(2.0)",
-        draw: "draw_discoglint",
-        wgsl: disco::DRAW_GLINT,
-    },
-    Drawing {
-        look: Look::Wire,
-        // Its length and its width, turned.
-        reach: "abs(vec2<f32>(cos(turn), sin(turn))) * half.x + abs(vec2<f32>(sin(turn), cos(turn))) * half.y + vec2<f32>(2.0)",
-        draw: "draw_wire",
-        wgsl: disco::DRAW_WIRE,
-    },
-    Drawing {
-        look: Look::Butterfly,
-        // Its wings at their widest, turned, and their halo.
-        reach: "vec2<f32>(half.y * 1.25 + 3.0)",
-        draw: "draw_butterfly",
-        wgsl: butterflies::DRAW_BUTTERFLY,
-    },
-    Drawing {
-        look: Look::BeachBall,
-        // Squashed wider than it is round.
-        reach: "vec2<f32>(max(half.x, half.y)) + vec2<f32>(2.0)",
-        draw: "draw_beachball",
-        wgsl: beach::DRAW_BALL,
-    },
-    Drawing {
-        look: Look::BeachGlow,
-        reach: "vec2<f32>(max(half.x, half.y) * 2.4) + vec2<f32>(3.0)",
-        draw: "draw_beachglow",
-        wgsl: beach::DRAW_GLOW,
-    },
-    Drawing {
-        look: Look::Crow,
-        reach: "abs(half) * 1.2 + vec2<f32>(3.0)",
-        draw: "draw_crow",
-        wgsl: crows::DRAW_CROW,
-    },
-    Drawing {
-        look: Look::CrowGlow,
+        "abs(vec2<f32>(cos(turn), sin(turn))) * half.x + abs(vec2<f32>(sin(turn), cos(turn))) * half.y + vec2<f32>(2.0)",
+        "draw_beam",
+        disco::DRAW_BEAM,
+    ),
+    drawn(
+        Look::DiscoGlint,
+        "half + vec2<f32>(2.0)",
+        "draw_discoglint",
+        disco::DRAW_GLINT,
+    ),
+    made(Look::Wire, disco::made_wire),
+    made(Look::Butterfly, butterflies::made),
+    made(Look::BeachBall, beach::made_ball),
+    drawn(
+        Look::BeachGlow,
+        "vec2<f32>(max(half.x, half.y) * 2.4) + vec2<f32>(3.0)",
+        "draw_beachglow",
+        beach::DRAW_GLOW,
+    ),
+    made(Look::Crow, crows::made),
+    drawn(
+        Look::CrowGlow,
         // Its glow reaches past its wings.
-        reach: "abs(half) * 1.45 + vec2<f32>(3.0)",
-        draw: "draw_crowglow",
-        wgsl: crows::DRAW_CROW_GLOW,
-    },
+        "abs(half) * 1.45 + vec2<f32>(3.0)",
+        "draw_crowglow",
+        crows::DRAW_CROW_GLOW,
+    ),
 ];
-
 /// A probe: a burst of `kind` from `at` (`half` its size), `size` large,
 /// scattered by `seed`, going across at `drift`, from 10 s.
 const fn probe(kind: Kind, at: (f32, f32), half: (f32, f32), size: f32, seed: u32) -> Spray {

@@ -1,19 +1,22 @@
 //! The diploma trimmed with holly and snow ([`crate::theme::Trim::Holly`],
-//! Winter's): snow lying along the sheet's top as it unrolls, a drift of
-//! it with soft lumps; a sprig of holly at each top corner, two glossy
-//! leaves and three red berries ([`sheet`]); and a sprig tucked at the
-//! seal's rim, coming down with it ([`seal`]). Each drawn over what it
-//! trims: the sheet and its entries, the seal's wax.
+//! Winter's), made in felt and clay: a drift of white felt lying along the
+//! sheet's top as it unrolls, with soft felt lumps; a sprig of holly at
+//! each top corner, two felt leaves (their veins stitched) and three red
+//! clay berries ([`sheet`]); and a sprig tucked at the seal's rim, coming
+//! down with it ([`seal`]). Each made over what it trims: the sheet and
+//! its entries, the seal's wax.
 
-use super::super::super::{disc, pill, rgba, Rgb};
+use super::super::super::Rgb;
 use super::super::{fade, ResultShown, Room};
+use super::{kit, leaf};
 use crate::core::karaoke::result::Beat;
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::stage::gpu::StageFrame;
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::hash2;
 
-/// The snow's white, its shade, the holly's greens and its berries' red.
+/// The snow's white, the holly's greens and its berries' red.
 const SNOW: Rgb = [0.97, 0.98, 1.0];
-const SNOW_SHADE: Rgb = [0.72, 0.8, 0.92];
 const LEAF: Rgb = [0.07, 0.34, 0.13];
 const VEIN: Rgb = [0.3, 0.6, 0.32];
 const BERRY: Rgb = [0.86, 0.08, 0.1];
@@ -25,69 +28,56 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
     if paper <= 0.0 {
         return;
     }
-    snow(d, room, paper);
+    let mut kit = kit(d, room.unit, paper, 2300);
+    snow(&mut kit, room);
     let s = room.s;
-    sprig(d, room.at(0.035, 0.055), (1.0, 1.6 * s), paper);
-    sprig(d, room.at(0.965, 0.055), (-1.0, 1.6 * s), paper);
+    sprig(&mut kit, room.at(0.035, 0.055), (1.0, 1.6 * s));
+    sprig(&mut kit, room.at(0.965, 0.055), (-1.0, 1.6 * s));
 }
 
 /// The seal at `c` (`r` its radius as it is now), `shows` of it, a sprig
-/// of holly tucked at its rim.
-pub(super) fn seal(d: &mut StageFrame, (c, r): ((f32, f32), f32), shows: f32) {
+/// of holly tucked at its rim, at `unit` pixels a point.
+pub(super) fn seal(d: &mut StageFrame, (c, r): ((f32, f32), f32), (shows, unit): (f32, f32)) {
     let at = (c.0 - 0.72 * r, c.1 - 0.72 * r);
-    sprig(d, at, (1.0, r * 0.14), shows);
+    sprig(&mut kit(d, unit, shows, 2320), at, (1.0, r * 0.14));
 }
-/// Snow lying along the sheet's top: a band of it with lumps along it,
-/// each a little apart in size, `shows` of it.
-fn snow(d: &mut StageFrame, room: &Room, shows: f32) {
+
+/// Snow lying along the sheet's top: a band of white felt with lumps
+/// along it, each a little apart in size.
+fn snow(kit: &mut Kit, room: &Room) {
     let (_, _, sw, _) = room.sheet;
     let s = room.s;
     let top = room.at(0.5, 0.0);
     let band = (sw / 2.0 - 1.5 * s, 0.8 * s);
-    d.instances.push(pill(
-        (top.0, top.1 + 0.3 * s),
-        band,
-        rgba(SNOW, shows),
-        rgba(SNOW_SHADE, 0.6 * shows),
-        0.0,
-        0.8,
-        band.1,
-    ));
+    let white = color(SNOW);
     let lumps = ((sw - 3.0 * s) / (3.2 * s)).floor().max(1.0) as i32;
     for k in 0..=lumps {
         let x = top.0 - band.0 + (2.0 * band.0) * k as f32 / lumps as f32;
         let r = s * (1.0 + 0.9 * hash2(k, 0, 71));
-        let y = top.1 + 0.4 * s - 0.5 * r;
-        d.instances
-            .push(disc((x, y), r, rgba(SNOW, shows), [0.0; 4], 0.0));
+        kit.figure((x, top.1 + 0.4 * s - 0.5 * r), r, 0.0, false);
+        let lump = kit.felt((0.0, 0.0), (1.0, 1.0), white);
+        kit.put_felt(lump, Outline::Box, 0.0);
     }
+    kit.figure((top.0, top.1 + 0.3 * s), 1.0, 0.0, false);
+    let drift = kit.felt((0.0, 0.0), band, white);
+    kit.put_felt(drift, Outline::Box, 0.0);
 }
 
 /// A sprig of holly at `at`, its leaves reaching to the `side` (1 right,
-/// -1 left) and down, `s` its unit, `shows` of it: two leaves, a vein down
-/// each, and three berries where they meet, a glint on each.
-fn sprig(d: &mut StageFrame, at: (f32, f32), (side, s): (f32, f32), shows: f32) {
+/// -1 left) and down, `s` its unit: two felt leaves, a vein stitched down
+/// each, and three clay berries where they meet.
+fn sprig(kit: &mut Kit, at: (f32, f32), (side, s): (f32, f32)) {
     for (angle, long) in [(0.35f32, 4.2f32), (1.15, 3.6)] {
         let to = (
             at.0 + side * angle.cos() * long * s,
             at.1 + angle.sin() * long * s,
         );
-        super::leaf(d, (at, to), 0.85 * s, (LEAF, VEIN), shows);
+        leaf(kit, (at, to), 0.85 * s, (LEAF, VEIN));
     }
     for (dx, dy) in [(-0.55f32, -0.2f32), (0.5, -0.45), (0.1, 0.45)] {
-        let c = (at.0 + dx * s, at.1 + dy * s);
-        let rim = rgba(BERRY.map(|v| v * 0.55), shows);
-        d.instances.push(disc(c, 0.72 * s, rim, [0.0; 4], 0.0));
-        d.instances
-            .push(disc(c, 0.6 * s, rgba(BERRY, shows), [0.0; 4], 0.0));
-        let glint = (c.0 - 0.2 * s, c.1 - 0.2 * s);
-        d.instances.push(disc(
-            glint,
-            0.16 * s,
-            rgba([1.0; 3], 0.8 * shows),
-            [0.0; 4],
-            0.0,
-        ));
+        kit.figure((at.0 + dx * s, at.1 + dy * s), 0.66 * s, 0.0, false);
+        let berry = kit.clay((0.0, 0.0), (1.0, 1.0), color(BERRY));
+        kit.put_clay(berry, Outline::Box, 0.0);
     }
 }
 
@@ -101,8 +91,9 @@ mod tests {
     use crate::theme::{CLASSIC, WINTER};
 
     /// Winter's diploma: its medal red where Classic's is gold, its
-    /// threads holly green, and snow and holly on it (more discs: the
-    /// drift's lumps and the berries) that Classic's has none of.
+    /// threads holly green, and snow and holly on it (felt and clay bits:
+    /// the drift and its lumps, the leaves, the berries) that Classic's has
+    /// none of.
     #[test]
     fn winter_s_diploma_is_red_wax_in_holly_and_snow() {
         let (classic, winter) = (
@@ -119,12 +110,20 @@ mod tests {
         let border = WINTER.diploma.border.expect("its border").0;
         assert_eq!(paper(&winter)[..3], linear(border));
         assert_ne!(paper(&classic)[..3], linear(border));
-        let discs = |f: &StageFrame| f.instances.iter().filter(|i| i.is(Shape::Disc)).count();
+        let bits = |f: &StageFrame| {
+            (f.instances.iter())
+                .filter(|i| i.is(Shape::FeltBit) || i.is(Shape::ClayBit))
+                .count()
+        };
         assert!(
-            discs(&winter) > discs(&classic) + 20,
+            bits(&winter) > bits(&classic) + 20,
             "{} {}",
-            discs(&winter),
-            discs(&classic)
+            bits(&winter),
+            bits(&classic)
         );
+        let berries = (winter.instances.iter())
+            .filter(|i| i.is(Shape::ClayBit) && i.color[0] > 3.0 * i.color[1])
+            .count();
+        assert!(berries >= 9, "{berries}");
     }
 }

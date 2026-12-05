@@ -22,6 +22,10 @@ pub enum Group {
     /// [`Shape::Clay`]): their swatches read three times a pixel, kept out
     /// of the plain shapes' pipeline.
     Made,
+    /// The stage's bits of felt and clay, shaped and turned
+    /// ([`Shape::FeltBit`], [`Shape::ClayBit`]): the themes' sprites, their
+    /// outlines kept out of the lane's felt's pipeline.
+    Bits,
     /// The words' strings of dough ([`Shape::Dough`]): their dough read
     /// from its strip, the light from the slope of their height.
     Dough,
@@ -56,6 +60,7 @@ impl Group {
             Group::Made,
             Group::Dough,
             Group::DoughInk,
+            Group::Bits,
         ]
         .into_iter()
         .chain(shapes.map(Group::Shapes))
@@ -126,7 +131,7 @@ impl Group {
     }
 
     /// As the shader takes it (`GROUP`, and its `G_` constants): the
-    /// stage's own 0 to 6, an effect's shapes [`SHAPES`] on, its
+    /// stage's own 0 to 7, an effect's shapes [`SHAPES`] on, its
     /// treatment's [`LYRIC`] on.
     pub fn code(self) -> u32 {
         match self {
@@ -137,6 +142,7 @@ impl Group {
             Group::Made => 4,
             Group::Dough => 5,
             Group::DoughInk => 6,
+            Group::Bits => 7,
             Group::Shapes(fx) => SHAPES + fx.index() as u32,
             Group::Lyric(fx) => LYRIC + fx.index() as u32,
         }
@@ -189,6 +195,7 @@ fn groups_wgsl() -> String {
         "MADE",
         "DOUGH",
         "DOUGH_INK",
+        "BITS",
     ]
     .iter()
     .enumerate()
@@ -224,7 +231,7 @@ pub fn every_effect_shader() -> String {
 /// The stage's shader drawing `group`, with `effects`' code.
 fn compose(group: Group, effects: &[Fx]) -> String {
     format!(
-        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         group.code(),
         group.still(),
         groups_wgsl(),
@@ -239,6 +246,7 @@ fn compose(group: Group, effects: &[Fx]) -> String {
         crate::gui::stage::shapes::rays::wgsl(),
         crate::gui::widgets::plate::gpu::surface(),
         crate::gui::stage::shapes::made::wgsl(),
+        crate::gui::stage::shapes::bits::wgsl(),
         crate::gui::stage::shapes::dough::wgsl(),
         fx::wgsl::wgsl(effects),
         fx::music::wgsl(),
@@ -288,8 +296,8 @@ mod tests {
 
     /// A pipeline keeps still as the screen shakes (its `STILL`, a
     /// constant of its own) only where its effect says so: the edges on
-    /// fire do, the marquee bulbs, the slam and the stage's own shapes
-    /// shake with the screen.
+    /// fire do, the bits (the marquee bulbs among them), the slam and the
+    /// stage's own shapes shake with the screen.
     #[test]
     fn only_an_effect_that_says_so_keeps_still() {
         for g in Group::all() {
@@ -302,11 +310,7 @@ mod tests {
             );
         }
         assert!(Group::Shapes(Fx::EdgeFire).still());
-        for g in [
-            Group::Shapes(Fx::Bulbs),
-            Group::Shapes(Fx::Slam),
-            Group::Plain,
-        ] {
+        for g in [Group::Bits, Group::Shapes(Fx::Slam), Group::Plain] {
             assert!(!g.still(), "{g:?}");
         }
         assert!(include_str!("../../stage.wgsl")
@@ -349,7 +353,8 @@ mod tests {
             Group::Rays,
             Group::Lyric(Fx::Rainbow),
             Group::Shapes(Fx::EdgeFire),
-            Group::Shapes(Fx::Bulbs),
+            Group::Shapes(Fx::Fog),
+            Group::Bits,
             Group::Shapes(Fx::Slam),
             Group::Lyric(Fx::LyricFire),
             // Winter's line frosted in the fire's place.
@@ -403,9 +408,11 @@ mod tests {
     }
 
     /// The screen passes draw only strips (round the screen's edges, round
-    /// the lane: each no more than half the screen one way, none over
-    /// another), never the whole screen: a pass over every pixel is what a
-    /// frame cannot afford on a 3024 × 1964 screen (PERFORMANCE.md).
+    /// the lane: each no more than half the screen one way, none of an
+    /// effect's own kinds over another) or small bits of felt and clay (the
+    /// bulbs: each a few hundredths of the screen), never the whole screen:
+    /// a pass over every pixel is what a frame cannot afford on a 3024 ×
+    /// 1964 screen (PERFORMANCE.md).
     #[test]
     fn the_screen_passes_draw_only_strips() {
         let area = (0.0, 0.0, 3024.0, 1964.0);
@@ -438,11 +445,20 @@ mod tests {
             board.draw(&at, &frame, &mut out);
             let why = "a screen pass draws only strips (PERFORMANCE.md, the stage's pipelines)";
             assert!(!shapes.is_empty(), "{fx:?} draws");
+            let bit = |i: &Instance| i.is(Shape::FeltBit) || i.is(Shape::ClayBit);
             for (n, a) in shapes.iter().enumerate() {
                 let (w, h) = (a.quad[2] - a.quad[0], a.quad[3] - a.quad[1]);
+                if bit(a) {
+                    assert!(
+                        w * h <= area.2 * area.3 * 0.01,
+                        "{fx:?}: {:?} {why}",
+                        a.quad
+                    );
+                    continue;
+                }
                 let strip = w <= area.2 / 2.0 || h <= area.3 / 2.0;
                 assert!(strip, "{fx:?}: {:?} {why}", a.quad);
-                for b in &shapes[n + 1..] {
+                for b in shapes[n + 1..].iter().filter(|b| !bit(b)) {
                     let apart = a.quad[2] <= b.quad[0]
                         || b.quad[2] <= a.quad[0]
                         || a.quad[3] <= b.quad[1]

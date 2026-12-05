@@ -1207,18 +1207,19 @@ adds a glow round the lane, and from there it grows like a jackpot, each
 tier keeping what the one below has:
 
 - **Awesome** lights half the lane in the rainbow and sets the screen's
-  edges smouldering (low flames along the bottom, shorter up the sides,
-  flaring on each bar's first beat and breathing with the bass). Its
+  edges glowing with fire (soft light, no flames drawn: deepest along the
+  bottom, shallower up the sides, swelling on each bar's first beat and
+  breathing with the bass). Its
   rung (×8) pays out: a fountain of gold coins shot up from the playhead
   as it is reached, and a coin flicked up out of each word hit while it
   holds.
-- **Amazing** lights all of the lane, flames blazing off its edges, the
-  edges' fire higher and the line being sung warmed by low flames at its
+- **Amazing** lights all of the lane, a glow of fire off its edges, the
+  edges' glow deeper and the line being sung warmed by low flames at its
   letters' feet; at its rung (×16) marquee bulbs light up round the
   lane, chasing a bulb a beat.
 - **Diva** has the theme's flight coming down, mostly behind the lane
   (Classic's disco balls),
-  the edges ablaze and the sung line
+  the edges glowing their warmest and the sung line
   burning hotter. A phrase reaching it fires a jackpot of coins and
   stars from the meter and slams "DIVA!" down onto the top of the lane
   (on a bar's first beat, with a squash, a shake of the screen and a
@@ -1229,9 +1230,10 @@ tier keeping what the one below has:
   with it: "di-VA!", "times thir-ty-TWO!" (softer while a line is sung).
 
 The lyrics and the score stay readable through all of it: the edges'
-fire shrinks back from the lyric band and the score's corner and shows
-only faintly inside them, the bulbs' glow ends well before the
-line, the slammed word lands between the top of the screen and the lane
+fire and the fog shrink back from the lyric band and the score's corner
+and show only faintly inside them, never on the lane's felt, the
+rainbow and the lane's glow are held to a share on the felt, the bulbs'
+glow ends well before the line, the slammed word lands between the top of the screen and the lane
 (never over the notes or the lyrics), the coins cross the line in a few
 hundredths of a second, and the line on fire keeps its letters' shapes
 and brightness. Each of these is an effect the tier's row lists in the
@@ -1267,13 +1269,19 @@ is drawn: each figure of a flight (an angel, a ghost, a disco ball) flies
 behind the lane (under the lane, the bubbles and the lyrics, over the
 backdrop) or in front of it, kept so for its life, never more than a
 third of those on the screen in front at once; over the words besides
-fall only a few small, faint sparkles of its glitter. **Classic** is the game as made, a
+fall only a few small, faint sparkles of its glitter. Every theme's
+sprites (its bulbs, coins, flight, fog and what falls over its backdrop)
+are felt and clay like the menus (`docs/felt-plan.md`, stage 4), shaped
+pieces cut and turned (a star, a leaf, a teardrop as well as rounded
+ones); light (fire, the sun's halo, glints, bursts) stays soft light
+following the music. **Classic** is the game as made, a
 karaoke night: stage
 spotlights hung above the screen sweep their beams slowly to and fro
 over the backdrop, a faint haze drifting in them, brighter on a bar's
-first beat; at the top three mirror balls are let down on their wires,
-one hanging high in front of the top words at most, the others behind
-the lane, their square mirrors glinting as they spin, throwing thin rays
+first beat; gold felt sockets hold its bulbs' warm clay LEDs, its coins
+gold clay (a star struck on each); at the top three balls of silver clay
+are let down on felt threads, one hanging high in front of the top words
+at most, the others behind the lane, glinting as they spin, throwing thin rays
 of coloured light out from their surface that turn with them and spots
 across the screen, then pulled up again; a bright pop, gold
 coins, a bell, the cash register's ka-ching, a gospel choir's "ahh", a
@@ -1281,47 +1289,52 @@ sad trombone's "waaah" for a streak lost, and a game show's MC calling
 the tiers. **Halloween** is its
 Halloween: the tiers in slime green, pumpkin, witch's purple, a ghostly
 mint and moonlight; the fire green (the screen's edges, the lane's
-flames, the line sung); the marquee's bulbs jack-o'-lanterns grinning,
-their candles lit as the chase runs; the coins candy, each shower a
-sweet's colour; ghosts drifting down where the angels would; the
-backdrop graded cold, and fog creeping in at the edges, where now and
-then a pair of eyes opens and blinks. The pops bubble like a cauldron
+glow, the line sung); the marquee's bulbs clay jack-o'-lanterns with felt
+stalks and grinning felt faces, their candles lit as the chase runs; the
+coins wrapped candy (clay sweets in felt twists), each shower a sweet's
+colour; felt ghosts drifting down where the angels would; the backdrop
+graded cold under a clay moon, felt fog lying along the bottom and a haze
+at the edges, where now and then a pair of glowing clay eyes opens and
+blinks. The pops bubble like a cauldron
 over a skeleton's xylophone, the clinks are sweets in a jar, the chimes
 toll as bells, the choir wails a ghost's "ooh", and a streak lost slides
 down like a theremin. **Winter** is its Christmas: the tiers in ice,
 pine, holly red, gold and snow white; snow falling over the backdrop in
-layers, the near flakes big and soft, swaying as they fall, and frost
+layers, the near flakes felt pom-poms, swaying as they fall, and frost
 creeping in at its corners as the song goes, under a cool grade; the fire
 cold, violet through aurora green to ice blue, and the line sung frosted
-where it would burn; the marquee a string of coloured Christmas lights
-on their wire; the coins glass ornaments in silver and red with
-snowflakes among them; angels drifting down at the top; the diploma's
+where it would burn; the marquee a string of coloured clay Christmas
+lights on a felt wire; the coins clay ornaments in silver and red under
+felt caps with felt snowflakes among them; felt angels with clay haloes
+drifting down at the top; the diploma's
 medal red clay, its stitches holly green and red, snow along its top and
 holly at its corners and on the medal. The pops tick and jingle like
 sleigh bells, the clinks are glass ornaments, the chimes a celesta, the
 register rings sleigh bells, carolers sing "ahh", a streak lost howls
 like the wind, and a jolly deep voice calls the tiers. **Spring** is its
 spring: the tiers in mint, lilac, peach, sky and buttercup; blossom
-petals drifting over the backdrop on a breeze, turning and tumbling,
+petals drifting over the backdrop on a breeze (the near ones felt), turning and tumbling,
 pollen motes floating and twinkling, the highlights blooming softly, the
 whole picture lifted a little towards a pale pastel; the fire from fresh
-green to gold; the marquee's bulbs flower buds, closed in their sepals
-until the chase lights them and they open into flowers; the coins pastel
-eggs and blossoms; butterflies fluttering across at the top, wandering,
-their wings beating; the diploma's stitches leaf green and pink, a wreath
+green to gold; the marquee's bulbs felt flower buds, closed in their
+sepals until the chase lights them and they open into felt flowers round
+clay hearts; the coins pastel clay eggs and felt blossoms; felt
+butterflies (stitched wings, clay bodies) fluttering across at the top,
+wandering, their wings beating; the diploma's stitches leaf green and pink, a wreath
 of flowers round the medal and sprays of them in its corners. A word's pop
 is a little bird's chirp, the clinks wind chimes, the chimes a harp, the
 register a bicycle bell, the choir children singing "la", a streak lost
 a balloon deflating, and the announcer bright and chirpy. **Summer** is a
 beach party: the backdrop graded orange-teal (teal above and in the
-corners, warm near the sun and low down), the sun flaring in its top
-right corner (its halo, slow rays and the lens's ghosts across the
+corners, warm near the sun and low down), the sun a disc of warm clay
+flaring in its top right corner (its halo, slow rays and the lens's ghosts across the
 picture, brighter on a bar's first beat) and the heat shimmering along
 its bottom; the tiers in coral, turquoise, sun-yellow, lime and hot
-pink; the fire from a sunset's orange into hot pink; the marquee rings
-of neon tube, pink and teal in turn, joined by a thin tube along the row
-that lights up as the chase runs; the coins seashells and starfish
-tumbling; beach balls bouncing in at the top, spinning as they roll
+pink; the fire from a sunset's orange into hot pink; the marquee a neon
+line of clay LEDs, pink and teal in turn, joined by thin clay tubes along
+the row that light up as the chase runs; the coins clay shells and
+starfish with paler clay beads, tumbling; clay beach balls with felt
+panels bouncing in at the top, spinning as they roll
 along, squashing as they land and kicking up sparkles, the sun's light
 coming off them, one at most in front, bouncing high over the top
 words; on the diploma a sun in sunglasses stamped on the medal and palm
@@ -1331,12 +1344,14 @@ pan, the register ice cubes into a glass and a steel pan rolled, the
 choir a doo-wop "ooh", a streak lost a steel pan sliding down, and the
 announcer a laid-back beach radio's host. **Fall** is
 autumn: the tiers in rust, mustard, burgundy, olive and copper; leaves
-drifting and tumbling down over the backdrop in three layers, their
+drifting and tumbling down over the backdrop in three layers (the near
+ones felt, their veins stitched), their
 paler backs flipping round, through a low sun's warm haze, under a warm,
-faded grade; the fire crimson to deep amber; the marquee's bulbs amber
-paper lanterns glowing round their candles; the coins a harvest of
-acorns, chestnuts and golden leaves tumbling; crows crossing at the top,
-flapping a while and then gliding, a warm rim of the low sun on them;
+faded grade; the fire crimson to deep amber; the marquee's bulbs clay
+lanterns under felt caps glowing round their candles; the coins a
+harvest of clay acorns under felt caps, clay chestnuts and felt leaves
+tumbling; felt crows crossing at the top, flapping a while and then
+gliding, the low sun's glow round them;
 the diploma's stitches copper, a wreath of autumn leaves round a
 medal. The pops are a wooden knock and a crunch of
 leaves, the clinks acorns dropping on wood, the chimes a kalimba, the

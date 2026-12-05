@@ -11,10 +11,10 @@
 //!
 //! A flight is two bursts of one record each, worked out in the particles'
 //! vertex shader, drawn in this order. Its bodies ([`crate::gui::particles::Kind::DiscoBodies`],
-//! [`bodies`], the flight's body: [`super::flight::Row::body`]): each ball a sphere of square
-//! mirrors, lit from above on the left, dark seams between them
-//! ([`DRAW_BALL`]), on a thin wire up past the screen's top ([`DRAW_WIRE`]):
-//! a mirror ball over any picture, a bright one too; and the spots of light
+//! [`bodies`], the flight's body: [`super::flight::Row::body`]): each ball
+//! made in felt and clay, a ball of silver clay ([`made_ball`]) hung on a
+//! felt thread up past the screen's top ([`made_wire`]), over any picture,
+//! a bright one too; and the spots of light
 //! its mirrors cast across the screen, wandering as it turns. Its light
 //! ([`crate::gui::particles::Kind::DiscoBalls`], [`disco`]): the facets catching the light as each
 //! ball turns, twinkling ([`DRAW_GLINT`]), and the [`RAYS`] thin rays each
@@ -24,10 +24,12 @@
 //! [`disco`] and [`bodies`] are the shader's maths on the processor
 //! ([`wgsl`]), held to it on the GPU (`crate::gui::shader_check`).
 
+use super::crafts::{begin, color, toward, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite, QUADS};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::mix3;
 
 /// How long a flight of disco balls lasts, in seconds.
@@ -396,10 +398,42 @@ fn disco_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age
 }
 ";
 
-/// How a disco ball's mirrors are drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]), with what its glints share
-/// ([`DRAW_GLINT`]): `disco_facet`.
-pub const DRAW_BALL: &str = r"
+/// A disco ball at quad `p` (`half.x` its radius), made in felt and clay
+/// ([`super::crafts`]): a ball of silver clay in its colour, its felt
+/// mount at its top where its thread is tied.
+pub fn made_ball(p: &Sprite, kit: &mut Kit) {
+    let kit = begin(kit, p, p.half.0, 0.0);
+    if !kit.shows() {
+        return;
+    }
+    let ball = kit.clay(
+        (0.0, 0.0),
+        (1.0, 1.0),
+        toward(p.rgb, [0.62, 0.65, 0.74], 0.55),
+    );
+    kit.put_clay(ball, Outline::Box, 0.0);
+    let mount = kit.felt((0.0, -0.98), (0.16, 0.1), color(WIRE));
+    kit.put_felt(mount, Outline::Box, 0.0);
+}
+
+/// A ball's thread at quad `p` (`half.x` each way from its middle along
+/// `turn`), made of felt ([`super::crafts`]): a thin strip in its colour.
+pub fn made_wire(p: &Sprite, kit: &mut Kit) {
+    let thick = 0.75 * kit.unit();
+    let kit = begin(kit, p, 1.0, p.turn);
+    if !kit.shows() {
+        return;
+    }
+    let thread = kit
+        .felt((0.0, 0.0), (p.half.0, thick), color(p.rgb))
+        .height(0.4);
+    kit.put_felt(thread, Outline::Box, 0.0);
+}
+
+/// How a disco ball's glints are drawn, in WGSL (its look's line,
+/// [`crate::gui::particles::LOOKS`]), with where a pixel is on its mirrors
+/// (`disco_facet`).
+pub const DRAW_GLINT: &str = r"
 // Where pixel `l` (from the middle, in radii) of a ball spun by `turn` is
 // on its mirrors: the sphere's nearness to the eye (0 at its rim), the
 // facet's number (0 to 1, the same over a facet), how far into its facet
@@ -420,30 +454,6 @@ fn disco_facet(l: vec2<f32>, turn: f32) -> vec4<f32> {
     return vec4<f32>(z, tile, inner, lit);
 }
 
-// A mirror ball (`turn` its spin): its square mirrors in rows over the
-// sphere, each a silver as it catches the room, lit from above on the
-// left and darker towards the rim, dark seams between them; over what is
-// under it.
-fn draw_discoball(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let l = (p - c) / s;
-    let edge = length(l);
-    let cover = clamp((1.0 - edge) * s + 0.5, 0.0, 1.0) * look.a;
-    if cover <= 0.0 {
-        return vec4<f32>(0.0);
-    }
-    let f = disco_facet(l, turn);
-    let seam = smoothstep(0.08, 0.22, f.z);
-    let mirror = look.rgb * (0.18 + 0.5 * f.w + 0.3 * f.y) * (0.45 + 0.55 * f.x);
-    let tint = mix(mirror, mirror * hue(f.y), 0.12);
-    let col = mix(vec3<f32>(0.05, 0.05, 0.07), tint, seam);
-    return vec4<f32>(out_rgb(col) * cover, cover);
-}
-";
-
-/// How a disco ball's glints are drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]; its facets [`DRAW_BALL`]'s).
-pub const DRAW_GLINT: &str = r"
 // A disco ball's glints (`turn` its spin): a few of its mirrors at a time
 // catching the light as they turn past, bright, a star of light on the
 // brightest; light.
@@ -458,7 +468,7 @@ fn draw_discoglint(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look:
     let g2 = g * g;
     let g8 = g2 * g2 * g2 * g2;
     let seam = smoothstep(0.15, 0.35, f.z);
-    let glint = g8 * seam * (0.3 + 0.7 * f.w) * f.x * 2.2;
+    let glint = g8 * seam * (0.3 + 0.7 * f.w) * f.x * 0.9;
     return vec4<f32>(out_rgb(look.rgb) * (glint * look.a), 0.0);
 }
 ";
@@ -483,23 +493,6 @@ fn draw_beam(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<
     let side = 1.0 - smoothstep(0.3, 1.0, across / wide);
     let fade = (1.0 - along) * (1.0 - along) * clamp(along * 10.0, 0.0, 1.0);
     return vec4<f32>(out_rgb(look.rgb) * (side * fade * look.a), 0.0);
-}
-";
-
-/// How a wire is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]): a straight line along `turn`,
-/// `half.x` each way from its middle, `half.y` thick each way; over what is
-/// under it.
-pub const DRAW_WIRE: &str = r"
-// A wire: a straight line along `turn`, its ends and sides antialiased;
-// over what is under it.
-fn draw_wire(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let d = vec2<f32>(cos(turn), sin(turn));
-    let q = p - c;
-    let along = abs(dot(q, d)) - half.x;
-    let across = abs(q.x * d.y - q.y * d.x) - half.y;
-    let cover = clamp(0.5 - max(along, across), 0.0, 1.0) * look.a;
-    return vec4<f32>(out_rgb(look.rgb) * cover, cover);
 }
 ";
 

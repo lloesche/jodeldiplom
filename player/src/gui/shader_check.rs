@@ -1,7 +1,7 @@
 //! The shaders held to their processor's references, on the GPU: the
 //! particles' (every quad of every kind of burst, from its motion's
 //! probes: where, how large, how turned, its colour and how much it shows,
-//! [`sprite`]), the stage's liquid (its bulge and wobble, its overfilling,
+//! as it moves: [`moved`]), the stage's liquid (its bulge and wobble, its overfilling,
 //! the front's waves and slosh, the shimmer,
 //! [`crate::gui::stage::shapes::liquid`]), a string's nearest point (how far,
 //! where along, which side, [`crate::gui::stage::shapes::snake`]), every
@@ -22,7 +22,7 @@
 //! bursts make, made. Skipped (with a note) without a GPU.
 
 use super::fx::Fx;
-use super::particles::{self, sprite, Kind, Spray, MOTIONS, QUADS};
+use super::particles::{self, moved, Spray, MOTIONS, QUADS};
 use super::sparks::TAU;
 use super::stage::shapes::{glory, liquid, rays};
 use crate::gui::stage::gpu::{Blend, Group, StagePass};
@@ -235,10 +235,11 @@ fn the_slam_s_taps_are_their_reference() {
 
 /// Every quad of every kind's probes ([`particles::Motion::probes`]: a
 /// bubble's, small and large, drifting or not; a word scored's, a step
-/// up's, the angels', a jackpot's, confetti, the coins', the coins in every
-/// dress; a flight's also showing each of its figures alone and all but
-/// each) at times through their lives and past them: the shader's
-/// [`sprite`] as the processor's.
+/// up's, the angels', a jackpot's, confetti, the coins'; a flight's also
+/// showing each of its figures alone and all but each) at times through
+/// their lives and past them: the shader's quads as they move as the
+/// processor's ([`moved`]; the shader never dresses a quad, every dressed
+/// look made in felt and clay).
 #[test]
 fn the_particles_shader_draws_what_sprite_says() {
     let Some(gpu) = gpu() else {
@@ -246,7 +247,7 @@ fn the_particles_shader_draws_what_sprite_says() {
     };
     // Each probe whole and, where its kind has figures, showing each one
     // alone and all but each one.
-    let mut sprays: Vec<Spray> = MOTIONS
+    let sprays: Vec<Spray> = MOTIONS
         .iter()
         .flat_map(|m| {
             let of = m.figure_of.map(|(of, _)| of);
@@ -263,17 +264,6 @@ fn the_particles_shader_draws_what_sprite_says() {
             })
         })
         .collect();
-    // Every dress but the plain one over coins of both looks (a fountain's
-    // solid ones and their sparkles, a jackpot's of light and its stars).
-    let coins = |k: Kind| MOTIONS[k.code() as usize].probes[0];
-    for dress in 1..particles::DRESSES.len() as u8 {
-        for kind in [Kind::CoinFountain, Kind::Jackpot] {
-            sprays.push(Spray {
-                dress,
-                ..coins(kind)
-            });
-        }
-    }
     let ages = [
         -0.01, 0.0, 0.02, 0.03, 0.05, 0.079, 0.081, 0.1, 0.12, 0.21, 0.25, 0.35, 0.4, 0.44, 0.49,
         0.59, 0.6, 0.8, 0.9, 1.1, 1.2, 1.45, 1.7, 2.0, 2.3, 2.5, 3.1, 3.39, 4.4, 5.9,
@@ -295,9 +285,9 @@ fn the_particles_shader_draws_what_sprite_says() {
                 [raw[0], raw[1], raw[2], raw[3]],
                 [raw[4], raw[5], raw[6], raw[7]],
                 [raw[8], raw[9], raw[10], raw[11]],
-                // Its dress and what of it shows (in halves: a float holds
-                // each exactly), as the instance's whole numbers carry them.
-                [*q as f32, *t, f32::from(s.dress), 0.0],
+                // Its quad and the time; what of it shows (in halves: a float
+                // holds each exactly), as the instance's whole numbers carry it.
+                [*q as f32, *t, 0.0, 0.0],
                 [(s.shows & 0xFFFF) as f32, (s.shows >> 16) as f32, 0.0, 0.0],
             ]
         })
@@ -306,7 +296,7 @@ fn the_particles_shader_draws_what_sprite_says() {
     let e = ins[i * 5u + 3u];
     let w = ins[i * 5u + 4u];
     let shows = u32(w.x) | (u32(w.y) << 16u);
-    let sp = sprite_of(ins[i * 5u], ins[i * 5u + 1u], ins[i * 5u + 2u], u32(e.z), shows, u32(e.x), e.y);
+    let sp = sprite_of(ins[i * 5u], ins[i * 5u + 1u], ins[i * 5u + 2u], shows, u32(e.x), e.y);
     outs[i * 3u] = vec4<f32>(sp.at, sp.half);
     outs[i * 3u + 1u] = vec4<f32>(sp.rgb, sp.alpha);
     outs[i * 3u + 2u] = vec4<f32>(f32(sp.look), sp.turn, f32(sp.shows), 0.0);";
@@ -320,7 +310,7 @@ fn the_particles_shader_draws_what_sprite_says() {
     for (k, (s, q, t)) in samples.iter().enumerate() {
         let (a, c, w) = (outs[k * 3], outs[k * 3 + 1], outs[k * 3 + 2]);
         let what = format!("{:?} quad {q} at {t}", s.kind);
-        let cpu = sprite(s, *q, *t);
+        let cpu = moved(s, *q, *t);
         assert_eq!(cpu.is_some(), w[2] > 0.5, "{what}: shows");
         let Some(p) = cpu else { continue };
         shown += 1;
@@ -340,7 +330,7 @@ fn the_particles_shader_draws_what_sprite_says() {
             );
         }
         assert!(near(c[3], p.alpha, 3e-3, 2e-3), "{what}: alpha {c:?} {p:?}");
-        assert_eq!(w[0] as u32, p.look.code(), "{what}: look");
+        assert_eq!(Some(w[0] as u32), p.look.code(), "{what}: look");
         let (dt, ds) = ((w[1] - p.turn).cos(), (w[1] - p.turn).sin());
         assert!(
             dt > 0.0 && ds.abs() < 3e-3,
@@ -587,6 +577,70 @@ fn the_stage_shader_s_tube_is_its_reference() {
         assert!(near(g[3], arc, 2e-3, 1e-4), "{what}: arc");
     }
     assert!(close_by > 60, "{close_by}");
+}
+
+/// The stage's bits' outlines (a box, a star, a leaf, a teardrop) as the
+/// stage's shader works them out (`bits.wgsl`'s `bit_outline`), as the
+/// processor's ([`crate::gui::stage::shapes::bits::distance`]), round and
+/// in pieces of every outline and a few sizes.
+#[test]
+fn the_stage_shader_s_bit_outlines_are_their_reference() {
+    use crate::gui::stage::shapes::bits::{distance, Outline};
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let outlines = [
+        (Outline::Box, 0.0, 6.0),
+        (
+            Outline::Star {
+                points: 5,
+                inner: 0.45,
+            },
+            1.0,
+            5.45,
+        ),
+        (
+            Outline::Star {
+                points: 6,
+                inner: 0.38,
+            },
+            1.0,
+            6.38,
+        ),
+        (Outline::Leaf, 2.0, 0.0),
+        (Outline::Drop, 3.0, 0.0),
+    ];
+    let halves = [(20.0, 30.0), (12.0, 12.0), (40.0, 18.0)];
+    let mut cases = Vec::new();
+    let mut ins = Vec::new();
+    for k in 0..3000 {
+        let f = k as f32;
+        let (o, code, form) = outlines[k % outlines.len()];
+        let half = halves[(k / 7) % halves.len()];
+        let p = (
+            ((f * 0.613).fract() - 0.5) * 100.0,
+            ((f * 0.377).fract() - 0.5) * 100.0,
+        );
+        ins.push([p.0, p.1, half.0, half.1]);
+        ins.push([code, form, 0.0, 0.0]);
+        cases.push((p, half, o, form));
+    }
+    let body = "
+    let a = ins[i * 2u];
+    let b = ins[i * 2u + 1u];
+    outs[i] = vec4<f32>(bit_outline(a.xy, a.zw, u32(b.x), b.y), 0.0, 0.0, 0.0);";
+    let source = crate::gui::stage::gpu::every_effect_shader();
+    let outs = run(&gpu, &source, body, &ins, (cases.len(), 1));
+    let mut inside = 0;
+    for ((p, half, o, form), g) in cases.iter().zip(&outs) {
+        let want = distance(*p, *half, *o, *form);
+        assert!(
+            near(g[0], want, 2e-3, 1e-4),
+            "{o:?} {p:?} {half:?}: {g:?} {want}"
+        );
+        inside += usize::from(want < 0.0);
+    }
+    assert!(inside > 300, "{inside}");
 }
 
 /// The story scenes' shader's maths, worked out by the shader as the

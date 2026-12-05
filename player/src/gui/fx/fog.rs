@@ -1,16 +1,20 @@
-//! Fog creeping in at the screen's edges, a screen pass over the finished
-//! frame: a cold haze drifting sideways and rising slowly, deepest at the
-//! bottom, shallower up the sides and along the top, its inner edge
+//! Fog creeping in at the screen's edges: felt fog along the bottom under a
+//! clay moon, made in felt and clay ([`super::crafts`], behind the stage's
+//! HUD: [`puffs`]), two rows of felt clouds drifting sideways and bobbing,
+//! the moon glowing high to the right, and now and then
+//! a pair of eyes of glowing clay opening between them, their pupils
+//! peering in, blinking, and closing again; and a screen pass over the
+//! finished frame, a cold haze drifting sideways and rising slowly, deepest
+//! at the bottom, shallower up the sides and along the top, its inner edge
 //! ragged in wisps, over a cold darkening towards the edges (the grade's
-//! vignette, dusk purple). Now and then a pair of eyes opens in it along
-//! the bottom, glowing, their pupils peering in, blinking, and closes
-//! again. It breathes with the bass and
-//! swells on a bar's first beat (as sure as the beat grid is).
+//! vignette, dusk purple). It breathes with the bass and swells on a bar's
+//! first beat (as sure as the beat grid is).
 //!
 //! It keeps what the singer reads as the fire does
 //! ([`super::edge_fire`]): only a little of it inside the lyric band
-//! ([`KEEP`]'s `in_band`), nothing in the score's corner, the badge or the
-//! meter ([`Clear`]), each edge feathered.
+//! ([`KEEP`]'s `in_band`), nothing in the score's corner, the badge, the
+//! meter or the lane's felt ([`Clear`]: the haze never washes its words
+//! out), each edge feathered.
 //!
 //! A theme holds it throughout ([`crate::theme::Theme::always`]); no row
 //! lists it. [`fog`] is the shader's reference ([`wgsl`]: `fx_fog`), held
@@ -24,9 +28,12 @@
 
 use jodel_rhythm::stems::Stem;
 
+use super::crafts::{color, Kit};
 use super::helpers::{lattice, sat, smoothstep, speed, vnoise};
 use super::screen_pass::{draw_strips, Edges, KeepClear};
 use super::{At, Clear, Fx, Layer, Live, Music, Out, Reference, Slot, Spec};
+use crate::gui::stage::shapes::bits::Outline;
+use crate::gui::stage::shapes::made;
 
 /// The fog: a strip along an edge (`quad`), the lyric band's top and
 /// bottom in `shape[0..2]`, what it keeps clear as [`Clear::on`] puts it,
@@ -37,7 +44,7 @@ pub const FOG: f32 = Fx::Fog.kind(0);
 pub const SPEC: Spec = Spec {
     name: "fog",
     ident: "fog",
-    at: &[Layer::Screen],
+    at: &[Layer::Under, Layer::Screen],
     draw,
     kinds: &["fog"],
     wgsl: Some(wgsl),
@@ -50,8 +57,135 @@ pub const SPEC: Spec = Spec {
 
 fn draw(at: &At, live: &Live, _: &mut Slot, out: &mut Out) {
     let grow = swell(&live.music, live.look);
+    if let &At::Under { area, .. } = at {
+        let size = super::far_corner(area);
+        let mut kit = Kit::new(made::unit(area.3), out.shapes);
+        let felt = live.theme.ui.raised;
+        puffs(
+            &mut kit,
+            (size, felt),
+            live.clock as f32,
+            (live.strength, live.look, grow),
+        );
+        return;
+    }
     draw_strips(FOG, EDGES, (at, live, out), |h| deepest(h, grow));
 }
+
+/// The felt fog along the bottom of a frame `size` at `time`, of felt from
+/// `felt` (the theme's raised felt, lightened), `strength` strong, `p`
+/// its look, `grow` times as deep as with no music ([`swell`]): the moon, a row of felt clouds behind (larger, darker),
+/// the eyes peering out between the rows now and then, a row in front;
+/// nothing at no strength.
+pub fn puffs(
+    kit: &mut Kit,
+    (size, felt): ((f32, f32), iced::Color),
+    time: f32,
+    (strength, p, grow): (f32, [f32; 4], f32),
+) {
+    if strength <= 0.0 {
+        return;
+    }
+    let s = strength.min(1.0);
+    let h = size.1;
+    let t = time * speed(p);
+    kit.alpha(s);
+    // The moon over the night the fog is in, high to the right.
+    kit.figure((MOON.0 * size.0, MOON.1 * h), MOON_R * h, 0.0, false)
+        .seed(5100);
+    let pale = color(MOON_RGB);
+    let moon = kit
+        .clay((0.0, 0.0), (1.0, 1.0), pale)
+        .emit(0.5)
+        .glow(iced::Color { a: 0.7, ..pale });
+    kit.put_clay(moon, Outline::Box, 0.0);
+    let (back, front) = (
+        crate::gui::look::lit(felt, BACK),
+        crate::gui::look::lit(felt, FRONT),
+    );
+    for (row, (fill, big, drift, rise)) in [(back, 1.25, 0.012, 0.72), (front, 1.0, -0.02, 0.3)]
+        .into_iter()
+        .enumerate()
+    {
+        if row == 1 {
+            eyes(kit, size, t, sat(p[2]) * s, grow);
+            kit.alpha(s);
+        }
+        let gap = h * PUFF_GAP * big;
+        let n = (size.0 / gap).ceil() as i32 + 2;
+        let slide = (t * drift * h).rem_euclid(gap);
+        for i in 0..n {
+            let k = i as f32;
+            let seed = lattice(k, 41.0 + row as f32);
+            let r = h * PUFF * big * (0.8 + 0.4 * seed) * grow;
+            let bob = h * 0.006 * (t * 0.7 + seed * 6.3).sin();
+            let x = (k - 1.0 + 0.35 * (lattice(k, 43.0 + row as f32) - 0.5)) * gap + slide;
+            let y = h - r * (rise + 0.25 * (lattice(k, 47.0 + row as f32) - 0.5)) + bob;
+            kit.figure((x, y), r, 0.0, false)
+                .seed(5200 + i as u32 + 97 * row as u32);
+            let cloud = kit.felt((0.0, 0.0), (1.0, 0.82), fill);
+            kit.put_felt(cloud, Outline::Box, 0.0);
+        }
+    }
+}
+
+/// The eyes opening in the fog along the bottom of a frame `size` at `t`
+/// (the look's own time), `shows` how much of them shows, the fog
+/// `grow` times as deep: a pair now and then in a cell along the bottom,
+/// staying a while (fading in and out), blinking; each a bead of glowing
+/// clay, its pupil a slit of dark felt peering in towards the other.
+fn eyes(kit: &mut Kit, size: (f32, f32), t: f32, shows: f32, grow: f32) {
+    if shows <= 0.0 {
+        return;
+    }
+    let h = size.1;
+    let c = h * EYE_CELL;
+    let deep = deepest(h, grow);
+    for column in 0..(size.0 / c).ceil() as i32 {
+        let column = column as f32;
+        let stay = t / EYE_STAY + lattice(column, 3.0);
+        let epoch = stay.floor();
+        let r = lattice(column, epoch);
+        if r <= 0.82 {
+            continue;
+        }
+        let phase = stay - epoch;
+        let er = h * EYE;
+        let ex = (column + 0.5) * c;
+        let ey = size.1 - deep * (0.3 + 0.35 * lattice(column + 11.0, epoch));
+        let blink = ((t * BLINK + r * 13.0).fract() - 0.5).abs();
+        let open = smoothstep(0.0, 0.04, blink).max(0.05);
+        let fade = smoothstep(0.0, 0.15, phase) * (1.0 - smoothstep(0.8, 1.0, phase));
+        kit.alpha(fade * shows);
+        for side in [-1.0f32, 1.0] {
+            kit.figure((ex + side * er * APART, ey), er, 0.0, false)
+                .seed(5400 + column as u32 * 2 + u32::from(side > 0.0));
+            let glow = color(EYE_GLOW);
+            let eye = kit
+                .clay((0.0, 0.0), (1.0, 1.3 * open), glow)
+                .emit(0.85)
+                .glow(iced::Color { a: 0.8, ..glow });
+            kit.put_clay(eye, Outline::Box, 0.0);
+            let pupil = kit
+                .felt((-side * 0.3, 0.0), (0.3, 0.85 * open), color(PUPIL))
+                .height(-1.0);
+            kit.put_felt(pupil, Outline::Box, 0.0);
+        }
+    }
+}
+
+/// Where the moon is (shares of the width and the height), its radius (a
+/// share of the height) and its clay's colour (sRGB).
+const MOON: (f32, f32) = (0.74, 0.11);
+const MOON_R: f32 = 0.05;
+const MOON_RGB: [f32; 3] = [0.96, 0.94, 0.78];
+/// How much lighter than the theme's raised felt the clouds are, behind and
+/// in front; how far apart they are and how large, shares of the frame's
+/// height (the front row's).
+const BACK: f32 = 0.06;
+const FRONT: f32 = 0.18;
+const PUFF_GAP: f32 = 0.085;
+const PUFF: f32 = 0.06;
 
 /// How deep the fog is (pixels) at the bottom of a frame `h` high, `grow`
 /// times as deep as with no music ([`swell`]): how deep its strips are
@@ -97,13 +231,8 @@ const EYE: f32 = 0.011;
 const EYE_GLOW: [f32; 3] = [0.85, 1.0, 0.4];
 const PUPIL: [f32; 3] = [0.06, 0.1, 0.0];
 const BLINK: f32 = 0.35;
-/// How far apart an eye is from the pair's middle, how soft the glow's
-/// ridge between them is, and how far an eye's glow reaches (each in eye
-/// sizes): it fades smoothly to nothing there, inside the pair's cell and
-/// below the fog's inner edge, so nothing cuts it off.
+/// How far apart an eye is from the pair's middle, in eye sizes.
 const APART: f32 = 1.4;
-const RIDGE: f32 = 0.7;
-const HALO: f32 = 3.4;
 
 /// How many times as deep the music `m` makes the fog (1 with no music),
 /// `p` its look (`x` how much).
@@ -117,8 +246,7 @@ pub fn swell(m: &Music, p: [f32; 4]) -> f32 {
 /// top and bottom (none where the bottom is not below the top), what it
 /// keeps `clear` (each box none where it is not wider than nothing), `p`
 /// its look, with the music `m`: premultiplied colour and coverage, in the
-/// stage's colours (an sRGB frame takes them through its `out_rgb`), the
-/// eyes' glow added.
+/// stage's colours (an sRGB frame takes them through its `out_rgb`).
 pub fn fog(
     px: (f32, f32),
     size: (f32, f32),
@@ -152,42 +280,8 @@ pub fn fog(
     let haze = density * THICK * s;
     let vignette = 1.0 - smoothstep(0.0, 1.0, u);
     let dark = vignette * vignette * DARK * s;
-    let mut rgb = [0, 1, 2].map(|i| HAZE[i] * haze + COLD[i] * dark * (1.0 - haze));
-    let mut a = haze + dark * (1.0 - haze);
-    // The eyes: a pair now and then in a cell along the bottom, staying a
-    // while (fading in and out), blinking.
-    let c = h * EYE_CELL;
-    let column = (px.0 / c).floor();
-    let stay = t / EYE_STAY + lattice(column, 3.0);
-    let epoch = stay.floor();
-    let r = lattice(column, epoch);
-    if r > 0.82 {
-        let phase = stay - epoch;
-        let er = h * EYE;
-        let ex = (column + 0.5) * c;
-        let ey = size.1 - deep * (0.3 + 0.35 * lattice(column + 11.0, epoch));
-        let blink = ((t * BLINK + r * 13.0).fract() - 0.5).abs();
-        let open = smoothstep(0.0, 0.04, blink).max(0.05);
-        let fade = smoothstep(0.0, 0.15, phase) * (1.0 - smoothstep(0.8, 1.0, phase));
-        let shows = fade * sat(p[2]) * s;
-        let dx = (px.0 - ex).abs() - er * APART;
-        let dy = px.1 - ey;
-        let d = (dx / er).hypot(dy / (er * 1.3 * open)) - 1.0;
-        let lit = sat(0.5 - d * er) * shows;
-        // The glow: a bell round each eye, nothing from `HALO` out, the
-        // two joined smoothly between them.
-        let hx = (px.0 - ex).hypot(er * RIDGE) - er * APART.hypot(RIDGE);
-        let bell = (1.0 - (hx * hx + dy * dy) / (er * er * HALO * HALO)).max(0.0);
-        let halo = bell * bell * 0.35 * shows;
-        // A slit of a pupil each, peering in towards the other eye.
-        let dp = ((dx + er * 0.3) / (er * 0.3)).hypot(dy / (er * 0.85 * open)) - 1.0;
-        let pupil = sat(0.5 - dp * er * 0.3) * lit;
-        rgb = [0, 1, 2].map(|i| {
-            let eye = EYE_GLOW[i] + (PUPIL[i] - EYE_GLOW[i]) * pupil;
-            eye * lit + EYE_GLOW[i] * halo + rgb[i] * (1.0 - lit)
-        });
-        a = lit + a * (1.0 - lit);
-    }
+    let rgb = [0, 1, 2].map(|i| HAZE[i] * haze + COLD[i] * dark * (1.0 - haze));
+    let a = haze + dark * (1.0 - haze);
     let keep = kept.keep;
     [
         rgb[0].min(1.0) * keep,
@@ -204,17 +298,15 @@ pub fn wgsl() -> String {
     let v = |c: [f32; 3]| format!("vec3<f32>({:?}, {:?}, {:?})", c[0], c[1], c[2]);
     let (side, top, feather, in_band) = (EDGES.side, EDGES.top, KEEP.feather, KEEP.in_band);
     format!(
-        "const FOG_HIGH: f32 = {HIGH:?};\nconst FOG_SIDE: f32 = {side:?};\nconst FOG_TOP: f32 = {top:?};\nconst FOG_BREATH: f32 = {BREATH:?};\nconst FOG_PULSE: f32 = {PULSE:?};\nconst FOG_SURGE: f32 = {SURGE:?};\nconst FOG_THICK: f32 = {THICK:?};\nconst FOG_DARK: f32 = {DARK:?};\nconst FOG_IN_BAND: f32 = {in_band:?};\nconst FOG_FEATHER: f32 = {feather:?};\nconst FOG_HAZE: vec3<f32> = {};\nconst FOG_COLD: vec3<f32> = {};\nconst FOG_EYE_CELL: f32 = {EYE_CELL:?};\nconst FOG_EYE_STAY: f32 = {EYE_STAY:?};\nconst FOG_EYE: f32 = {EYE:?};\nconst FOG_EYE_GLOW: vec3<f32> = {};\nconst FOG_PUPIL: vec3<f32> = {};\nconst FOG_BLINK: f32 = {BLINK:?};\nconst FOG_APART: f32 = {APART:?};\nconst FOG_RIDGE: f32 = {RIDGE:?};\nconst FOG_HALO: f32 = {HALO:?};\n{SHADER}",
+        "const FOG_HIGH: f32 = {HIGH:?};\nconst FOG_SIDE: f32 = {side:?};\nconst FOG_TOP: f32 = {top:?};\nconst FOG_BREATH: f32 = {BREATH:?};\nconst FOG_PULSE: f32 = {PULSE:?};\nconst FOG_SURGE: f32 = {SURGE:?};\nconst FOG_THICK: f32 = {THICK:?};\nconst FOG_DARK: f32 = {DARK:?};\nconst FOG_IN_BAND: f32 = {in_band:?};\nconst FOG_FEATHER: f32 = {feather:?};\nconst FOG_HAZE: vec3<f32> = {};\nconst FOG_COLD: vec3<f32> = {};\n{SHADER}",
         v(HAZE),
-        v(COLD),
-        v(EYE_GLOW),
-        v(PUPIL)
+        v(COLD)
     )
 }
 
 const SHADER: &str = r"
 fn fog_shape(o: Out, p: vec2<f32>, k: u32) -> vec4<f32> {
-    let c = fx_fog(p, screen.size, screen.time, vec3<f32>(o.params.y, o.shape.xy), mat3x4<f32>(o.color2, o.color, o.uv), looks[FX_FOG], music);
+    let c = fx_fog(p, screen.size, screen.time, vec3<f32>(o.params.y, o.shape.xy), mat4x4<f32>(o.color2, o.color, o.uv, o.strain), looks[FX_FOG], music);
     return vec4<f32>(out_rgb(c.rgb), c.a);
 }
 
@@ -223,7 +315,7 @@ fn fog_swell(m: Music, p: vec4<f32>) -> f32 {
     return 1.0 + max(p.x, 0.0) * (FOG_BREATH * m.stems[STEM_BASS] + kick);
 }
 
-fn fx_fog(px: vec2<f32>, size: vec2<f32>, time: f32, sb: vec3<f32>, clear: mat3x4<f32>, p: vec4<f32>, m: Music) -> vec4<f32> {
+fn fx_fog(px: vec2<f32>, size: vec2<f32>, time: f32, sb: vec3<f32>, clear: mat4x4<f32>, p: vec4<f32>, m: Music) -> vec4<f32> {
     let strength = sb.x;
     let band = sb.yz;
     if strength <= 0.0 {
@@ -244,35 +336,8 @@ fn fx_fog(px: vec2<f32>, size: vec2<f32>, time: f32, sb: vec3<f32>, clear: mat3x
     let haze = density * FOG_THICK * s;
     let vignette = 1.0 - smoothstep(0.0, 1.0, u);
     let dark = vignette * vignette * FOG_DARK * s;
-    var rgb = FOG_HAZE * haze + FOG_COLD * dark * (1.0 - haze);
-    var a = haze + dark * (1.0 - haze);
-    let c = h * FOG_EYE_CELL;
-    let column = floor(px.x / c);
-    let stay = t / FOG_EYE_STAY + lattice(column, 3.0);
-    let epoch = floor(stay);
-    let r = lattice(column, epoch);
-    if r > 0.82 {
-        let phase = stay - epoch;
-        let er = h * FOG_EYE;
-        let ex = (column + 0.5) * c;
-        let ey = size.y - deep * (0.3 + 0.35 * lattice(column + 11.0, epoch));
-        let blink = abs(fract(t * FOG_BLINK + r * 13.0) - 0.5);
-        let open = max(smoothstep(0.0, 0.04, blink), 0.05);
-        let fade = smoothstep(0.0, 0.15, phase) * (1.0 - smoothstep(0.8, 1.0, phase));
-        let shows = fade * clamp(p.z, 0.0, 1.0) * s;
-        let dx = abs(px.x - ex) - er * FOG_APART;
-        let dy = px.y - ey;
-        let d = length(vec2<f32>(dx / er, dy / (er * 1.3 * open))) - 1.0;
-        let lit = clamp(0.5 - d * er, 0.0, 1.0) * shows;
-        let hx = length(vec2<f32>(px.x - ex, er * FOG_RIDGE)) - er * length(vec2<f32>(FOG_APART, FOG_RIDGE));
-        let bell = max(1.0 - (hx * hx + dy * dy) / (er * er * FOG_HALO * FOG_HALO), 0.0);
-        let halo = bell * bell * 0.35 * shows;
-        let dp = length(vec2<f32>((dx + er * 0.3) / (er * 0.3), dy / (er * 0.85 * open))) - 1.0;
-        let pupil = clamp(0.5 - dp * er * 0.3, 0.0, 1.0) * lit;
-        let eye = mix(FOG_EYE_GLOW, FOG_PUPIL, pupil);
-        rgb = eye * lit + FOG_EYE_GLOW * halo + rgb * (1.0 - lit);
-        a = lit + a * (1.0 - lit);
-    }
+    let rgb = FOG_HAZE * haze + FOG_COLD * dark * (1.0 - haze);
+    let a = haze + dark * (1.0 - haze);
     let keep = kept.y;
     return vec4<f32>(min(rgb, vec3<f32>(1.0)) * keep, a * keep);
 }
@@ -320,18 +385,19 @@ pub const REFERENCE: Reference = Reference {
                 ];
                 let badge = if k % 11 == 0 { [0.0; 4] } else { badge };
                 let meter = if k % 13 == 0 { [0.0; 4] } else { meter };
-                ins.into_iter().chain(music.uniform()).chain([badge, meter])
+                let lane = if k % 3 == 0 { [0.0; 4] } else { super::edge_fire::LANE };
+                ins.into_iter().chain(music.uniform()).chain([badge, meter, lane])
             })
             .collect()
     },
-    ins: 11,
+    ins: 12,
     outs: 1,
     body: "
-    let a = ins[i * 11u];
-    let b = ins[i * 11u + 1u];
-    let m = Music(ins[i * 11u + 4u], ins[i * 11u + 5u], ins[i * 11u + 6u], ins[i * 11u + 7u], ins[i * 11u + 8u]);
-    let clear = mat3x4<f32>(ins[i * 11u + 3u], ins[i * 11u + 9u], ins[i * 11u + 10u]);
-    outs[i] = fx_fog(a.xy, b.xy, a.z, vec3<f32>(a.w, b.zw), clear, ins[i * 11u + 2u], m);",
+    let a = ins[i * 12u];
+    let b = ins[i * 12u + 1u];
+    let m = Music(ins[i * 12u + 4u], ins[i * 12u + 5u], ins[i * 12u + 6u], ins[i * 12u + 7u], ins[i * 12u + 8u]);
+    let clear = mat4x4<f32>(ins[i * 12u + 3u], ins[i * 12u + 9u], ins[i * 12u + 10u], ins[i * 12u + 11u]);
+    outs[i] = fx_fog(a.xy, b.xy, a.z, vec3<f32>(a.w, b.zw), clear, ins[i * 12u + 2u], m);",
     cpu: |s| {
         let px = (s[0][0], s[0][1]);
         let size = (s[1][0], s[1][1]);
@@ -341,6 +407,7 @@ pub const REFERENCE: Reference = Reference {
             score: s[3],
             badge: s[9],
             meter: s[10],
+            lane: s[11],
         };
         vec![fog(px, size, s[0][2], (s[0][3], band), &clear, s[2], &m)]
     },
@@ -360,6 +427,7 @@ mod tests {
         score: SCORE,
         badge: [300.0, 40.0, 1000.0, 150.0],
         meter: [1100.0, 30.0, 1900.0, 160.0],
+        lane: super::super::edge_fire::LANE,
     };
     const LOOK: [f32; 4] = SPEC.params;
 
@@ -440,85 +508,42 @@ mod tests {
         }
     }
 
-    /// Eyes open in it along the bottom now and then: somewhere along it,
-    /// over some seconds, a pixel glows brighter than any haze; none with
-    /// the eyes turned off.
+    /// The felt fog along the bottom over some seconds: felt clouds in two
+    /// rows, all low (none above the bottom fifth); eyes of glowing clay
+    /// opening in it now and then, each a glowing bead with its felt pupil;
+    /// none with the eyes turned off; nothing at no strength.
     #[test]
-    fn eyes_open_in_it_now_and_then() {
-        let bright = |p: [f32; 4]| {
-            let (mut most, mut sum) = (0.0f32, 0.0);
-            for t in 0..40 {
-                for x in 0..600 {
-                    for y in 0..26 {
-                        let px = (x as f32 * 5.0 + 2.5, SIZE.1 - 70.0 - y as f32 * 10.0);
-                        let c = fog(
-                            px,
-                            SIZE,
-                            t as f32 * 0.5,
-                            (1.0, (0.0, 0.0)),
-                            &Clear::NONE,
-                            p,
-                            &Music::NEUTRAL,
-                        );
-                        most = most.max(c[1]);
-                        sum += c[1];
-                    }
-                }
-            }
-            (most, sum)
+    fn felt_fog_lies_low_and_eyes_open_in_it_now_and_then() {
+        use crate::gui::stage::gpu::Shape;
+        let made = |t: f32, s: f32, p: [f32; 4]| {
+            let mut out = Vec::new();
+            let mut kit = Kit::new(2.0, &mut out);
+            puffs(
+                &mut kit,
+                (SIZE, crate::theme::HALLOWEEN.ui.raised),
+                t,
+                (s, p, 1.0),
+            );
+            out
         };
-        let (eyes, _) = bright(LOOK);
-        let (none, _) = bright([LOOK[0], LOOK[1], 0.0, 0.0]);
-        assert!(eyes > 0.8, "{eyes}");
-        assert!(none < 0.6, "{none}");
-    }
-
-    /// The eyes' glow fades out before anything can cut it off: at their
-    /// cell's sides and at the fog's inner edge above them it is nothing
-    /// (the fog there as it is with the eyes turned off), in windows of a
-    /// few sizes, while in the cells' middles the eyes do show.
-    #[test]
-    fn the_eyes_glow_fades_out_inside_their_cell() {
-        let off = [LOOK[0], LOOK[1], 0.0, 0.0];
-        let mut shown = 0;
-        for size in [SIZE, (1600.0, 1000.0), (1280.0, 720.0)] {
-            let fog_at = |px: (f32, f32), t: f32, p: [f32; 4]| {
-                fog(
-                    px,
-                    size,
-                    t,
-                    (1.0, (0.0, 0.0)),
-                    &Clear::NONE,
-                    p,
-                    &Music::NEUTRAL,
-                )
-            };
-            let cell = size.1 * EYE_CELL;
-            let deep = size.1 * HIGH;
-            let columns = (size.0 / cell).ceil() as usize;
-            for t in 0..60 {
-                let t = t as f32;
-                for k in 0..columns {
-                    let x0 = k as f32 * cell;
-                    let middle = (x0 + cell / 2.0, size.1 - deep / 2.0);
-                    shown += usize::from(fog_at(middle, t, LOOK) != fog_at(middle, t, off));
-                    for y in 0..60 {
-                        let y = size.1 - deep * (y as f32 + 0.5) / 60.0;
-                        for x in [x0 + 0.25, x0 + cell - 0.25] {
-                            assert_eq!(
-                                fog_at((x, y), t, LOOK),
-                                fog_at((x, y), t, off),
-                                "{x} {y} {t}"
-                            );
-                        }
-                    }
-                    for x in 0..40 {
-                        let px = (x0 + cell * (x as f32 + 0.5) / 40.0, size.1 - deep + 0.25);
-                        assert_eq!(fog_at(px, t, LOOK), fog_at(px, t, off), "{px:?} {t}");
-                    }
+        let (mut eyes, mut clouds) = (0, 0);
+        for t in 0..40 {
+            let bits = made(t as f32 * 0.5, 1.0, LOOK);
+            // The moon first, high up.
+            assert!(bits[0].is(Shape::ClayBit) && bits[0].shape[1] < SIZE.1 * 0.2);
+            for i in &bits[1..] {
+                assert!(i.shape[1] > SIZE.1 * 0.8, "{:?}", i.shape);
+                if i.is(Shape::ClayBit) {
+                    assert!(i.strain[1] > 0.5, "an eye glows");
+                    eyes += 1;
+                } else {
+                    clouds += 1;
                 }
             }
+            let shut = made(t as f32 * 0.5, 1.0, [LOOK[0], LOOK[1], 0.0, 0.0]);
+            assert!(shut[1..].iter().all(|i| i.is(Shape::FeltBit)));
+            assert!(made(t as f32 * 0.5, 0.0, LOOK).is_empty());
         }
-        assert!(shown > 50, "{shown}");
+        assert!(eyes > 10 && clouds > 40 * 20, "{eyes} {clouds}");
     }
 }

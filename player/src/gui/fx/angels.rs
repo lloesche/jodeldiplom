@@ -1,19 +1,25 @@
 //! The angels and the ghosts a flight brings down ([`super::flight`]):
 //! each angel drifting down the screen, swaying, its wings beating, star
 //! dust trailing ([`crate::gui::particles::Kind::Angels`], one record a
-//! flight, worked out in the particles' vertex shader, light added behind
-//! the stage or in front of it, angel by angel, as
-//! [`super::flight::Flights`] has every flight's figures); each ghost the
-//! same, a little sheet ghost
-//! wailing "ooh", its hem waving (`Kind::Ghosts`, [`DRAW_GHOST`]).
+//! flight, worked out in the particles' vertex shader and on the
+//! processor, each angel made in felt and clay behind the stage or in
+//! front of it, angel by angel, as [`super::flight::Flights`] has every
+//! flight's figures: [`made_angel`]); each ghost the same, a little felt
+//! ghost wailing "ooh", its hem bobbing (`Kind::Ghosts`, [`made_ghost`]).
 //!
 //! [`angel`] is the shader's maths on the processor ([`wgsl`]), held to it
 //! on the GPU (`crate::gui::shader_check`).
 
+use std::f32::consts::FRAC_PI_2;
+
+use iced::Color;
+
+use super::crafts::{begin, color, toward, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::mix3;
 
 /// How long a flight of angels (or ghosts) takes to come down, in seconds.
@@ -183,69 +189,66 @@ fn angel(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32) 
 
 ";
 
-/// How an angel is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]).
-pub const DRAW_ANGEL: &str = r"
-// An angel: a halo over its head, a robe below, two wings beating
-// (`turn` their phase), glowing; light, added onto the frame.
-fn draw_angel(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let l = (p - c) / s;
-    let head = length(l - vec2<f32>(0.0, -0.35)) - 0.16;
-    let halo = abs(length((l - vec2<f32>(0.0, -0.62)) * vec2<f32>(1.0, 3.2)) - 0.2) - 0.035;
-    // The robe: a rounded triangle from the shoulders to the hem.
-    let rb = l - vec2<f32>(0.0, 0.25);
-    let robe = max(abs(rb.x) - (0.1 + 0.32 * clamp(rb.y + 0.45, 0.0, 1.0)), abs(rb.y) - 0.42);
-    // The wings: ellipses off the shoulders, lifting and falling.
-    let beat = 0.45 + 0.35 * sin(turn);
-    let wx = abs(l.x) - 0.38;
-    let wy = l.y + 0.05;
-    let ca = cos(beat);
-    let sa = sin(beat);
-    let w = vec2<f32>(ca * wx + sa * wy, -sa * wx + ca * wy);
-    let wing = length(w / vec2<f32>(0.42, 0.17)) - 1.0;
-    // Each part its own brightness, so the figure reads through the bloom:
-    // the head brightest, the robe, the wings softer and feathered at
-    // their tips.
-    let feather = 0.75 + 0.25 * sin(atan2(w.y, w.x) * 9.0);
-    let parts = clamp(0.5 - head * s, 0.0, 1.0) * 0.9
-        + clamp(0.5 - robe * s, 0.0, 1.0) * 0.6
-        + clamp(0.5 - wing * 0.16 * s, 0.0, 1.0) * 0.38 * feather;
-    let body = min(min(head, robe), wing * 0.16);
-    let ring = clamp(0.5 - halo * s, 0.0, 1.0);
-    // Its glow: close round it, and wide and soft in place of a bloom.
-    let d = max(min(body, halo), 0.0);
-    let glow = exp(-d * 7.0) * 0.18 + exp(-d * 3.0) * 0.07 * (1.0 - smoothstep(1.0, 1.7, d));
-    let gold = vec3<f32>(1.0, 0.8, 0.32);
-    let light = pow(look.rgb, vec3<f32>(2.2)) * (min(parts, 0.9) + glow) + pow(gold, vec3<f32>(2.2)) * ring * 1.3;
-    return vec4<f32>(onto_frame(light * look.a), 0.0);
+/// An angel at quad `p` (`half.x` its size, `turn` its wings' phase),
+/// made in felt and clay ([`super::crafts`]): two felt wings off its
+/// shoulders, lifting and falling as they beat, a felt robe in its colour
+/// toward white, a head of clay and a halo of gold clay glowing over it.
+pub fn made_angel(p: &Sprite, kit: &mut Kit) {
+    let kit = begin(kit, p, p.half.0, 0.0);
+    if !kit.shows() {
+        return;
+    }
+    let beat = 0.45 + 0.35 * p.turn.sin();
+    let wing = toward(p.rgb, [0.92, 0.94, 1.0], 0.6);
+    for side in [-1.0f32, 1.0] {
+        let w = kit
+            .felt((side * 0.36, -0.08), (0.17, 0.4), wing)
+            .stitch(toward(p.rgb, [0.7, 0.72, 0.8], 0.7))
+            .inset(1.2);
+        kit.put_felt(w, Outline::Leaf, side * (FRAC_PI_2 - beat));
+    }
+    let robe = kit.felt((0.0, 0.22), (0.36, 0.46), toward(p.rgb, [1.0; 3], 0.7));
+    kit.put_felt(robe, Outline::Drop, 0.0);
+    let head = kit.clay((0.0, -0.36), (0.17, 0.17), color(SKIN));
+    kit.put_clay(head, Outline::Box, 0.0);
+    let gold = color(HALO);
+    let halo = kit
+        .clay((0.0, -0.64), (0.24, 0.065), gold)
+        .emit(0.6)
+        .glow(Color { a: 0.7, ..gold });
+    kit.put_clay(halo, Outline::Box, 0.0);
 }
-";
 
-/// How a ghost is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]).
-pub const DRAW_GHOST: &str = r"
-// A little sheet ghost: a round head over a skirt whose hem waves (`turn`
-// its phase), two dark eyes and a mouth wailing 'ooh' cut out of it,
-// fading towards its hem, glowing; light, added onto the frame.
-fn draw_ghost(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let s = max(half.x, 1.0);
-    let l = (p - c) / s;
-    let head = length(l - vec2<f32>(0.0, -0.15)) - 0.45;
-    let hem = 0.55 + 0.08 * sin(l.x * 14.0 + turn * 0.6);
-    let skirt = max(abs(l.x) - 0.45, max(-0.15 - l.y, l.y - hem));
-    let body = min(head, skirt);
-    let eye = min(
-        length((l - vec2<f32>(-0.17, -0.18)) / vec2<f32>(0.08, 0.12)) - 1.0,
-        length((l - vec2<f32>(0.17, -0.18)) / vec2<f32>(0.08, 0.12)) - 1.0,
-    ) * 0.08;
-    let mouth = (length((l - vec2<f32>(0.0, 0.07)) / vec2<f32>(0.07, 0.1)) - 1.0) * 0.07;
-    let holes = clamp(0.5 - min(eye, mouth) * s, 0.0, 1.0);
-    let fill = clamp(0.5 - body * s, 0.0, 1.0) * (1.0 - holes) * (1.0 - 0.5 * smoothstep(0.1, 0.6, l.y));
-    // Its glow: close round it, and wide and soft in place of a bloom.
-    let d = max(body, 0.0);
-    let glow = exp(-d * 6.0) * 0.22 + exp(-d * 3.0) * 0.08 * (1.0 - smoothstep(0.9, 1.5, d));
-    let light = pow(look.rgb, vec3<f32>(2.2)) * (fill * 0.85 + glow);
-    return vec4<f32>(onto_frame(light * look.a), 0.0);
+/// A little ghost at quad `p` (`half.x` its size, `turn` its hem's phase),
+/// made in felt ([`super::crafts`]): a body of felt in its colour toward
+/// white, three felt bobbles along its hem bobbing in turn, its eyes and
+/// its mouth wailing "ooh" sunk into it in dark felt.
+pub fn made_ghost(p: &Sprite, kit: &mut Kit) {
+    let kit = begin(kit, p, p.half.0, 0.0);
+    if !kit.shows() {
+        return;
+    }
+    let sheet = toward(p.rgb, [1.0; 3], 0.65);
+    for k in 0..3 {
+        let x = (k as f32 - 1.0) * 0.3;
+        let bob = 0.04 * (p.turn * 0.6 + k as f32 * 2.1).sin();
+        let hem = kit.felt((x, 0.56 + bob), (0.17, 0.17), sheet);
+        kit.put_felt(hem, Outline::Box, 0.0);
+    }
+    let body = kit.felt((0.0, 0.05), (0.45, 0.55), sheet);
+    kit.put_felt(body, Outline::Box, 0.0);
+    let dark = color(FACE);
+    for side in [-1.0f32, 1.0] {
+        let eye = kit
+            .felt((side * 0.16, -0.12), (0.075, 0.09), dark)
+            .height(-1.0);
+        kit.put_felt(eye, Outline::Box, 0.0);
+    }
+    let mouth = kit.felt((0.0, 0.12), (0.075, 0.11), dark).height(-1.0);
+    kit.put_felt(mouth, Outline::Box, 0.0);
 }
-";
+
+/// An angel's head, its halo's gold and a ghost's face (sRGB).
+const SKIN: [f32; 3] = [1.0, 0.82, 0.68];
+const HALO: [f32; 3] = [1.0, 0.8, 0.32];
+const FACE: [f32; 3] = [0.12, 0.1, 0.16];

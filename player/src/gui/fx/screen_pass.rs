@@ -151,10 +151,10 @@ fn fx_in_box(r: vec4<f32>, px: vec2<f32>, f: f32) -> f32 {
 // lyric band `band` and the boxes `clear` kept clear, thinning `feather`
 // of the height round them, `in_band` of it showing in the band at most:
 // how far inside them it is, and how much of the pass shows.
-fn fx_keep_clear(px: vec2<f32>, high: f32, band: vec2<f32>, clear: mat3x4<f32>, feather: f32, in_band: f32) -> vec2<f32> {
+fn fx_keep_clear(px: vec2<f32>, high: f32, band: vec2<f32>, clear: mat4x4<f32>, feather: f32, in_band: f32) -> vec2<f32> {
     let f = high * feather;
     let banded = fx_across(band.x, band.y, px.y, f) * select(0.0, 1.0, band.y > band.x);
-    let kept = max(max(fx_in_box(clear[0], px, f), fx_in_box(clear[1], px, f)), fx_in_box(clear[2], px, f));
+    let kept = max(max(fx_in_box(clear[0], px, f), fx_in_box(clear[1], px, f)), max(fx_in_box(clear[2], px, f), fx_in_box(clear[3], px, f)));
     let inside = max(banded, kept);
     return vec2<f32>(inside, (1.0 - (1.0 - in_band) * inside) * (1.0 - kept));
 }

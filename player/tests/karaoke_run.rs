@@ -158,6 +158,13 @@ fn kinds(frame: &StageFrame) -> BTreeMap<String, usize> {
             .entry(Shape::name_of(i.params[0]).to_owned())
             .or_insert(0) += 1;
     }
+    // The screen passes' bits of felt and clay are the marquee's bulbs.
+    let bulbs = (frame.screen.iter())
+        .filter(|i| i.is(Shape::FeltBit) || i.is(Shape::ClayBit))
+        .count();
+    if bulbs > 0 {
+        *counts.entry("bulbs".to_owned()).or_insert(0) += bulbs;
+    }
     let sprays = (frame.sprays.iter().chain(&frame.light_sprays)).chain(&frame.under_sprays);
     for s in sprays {
         *counts.entry(format!("{:?}", s.kind)).or_insert(0) += 1;

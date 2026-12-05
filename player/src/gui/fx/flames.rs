@@ -1,16 +1,17 @@
-//! Flames burning along the lane's top and bottom, licking out and
-//! flickering, white at their roots to red at their tips as made (the
-//! theme's fire's colours, [`crate::theme::Theme::fire`]): the one fire
-//! ([`fire`]), light, drawn where it blooms ([`crate::gui::bloom`]), as
-//! strong as the rows hold them (Amazing's first).
+//! The lane's fire along its top and bottom, as soft light
+//! (`docs/felt-plan.md`: fire is light, no flames drawn): a glow out from
+//! the lane's edges, swelling and ebbing slowly along them, warmest at its
+//! root as made (the theme's fire's colours,
+//! [`crate::theme::Theme::fire`]): the one fire ([`fire`]), light, drawn
+//! where it blooms ([`crate::gui::bloom`]), as strong as the rows hold it
+//! (Amazing's first).
 //!
-//! Round the marquee's bulbs ([`super::marquee`]) they set the bulbs on
-//! fire, as the bulbs show (their effect's strength, read in the frame:
-//! [`Live::of`]): the flames burn from round each bulb instead of the
-//! lane's edge, wrapping its outer side and licking up taller between the
-//! bulbs, dying away on the lane's side of the row; drawn as light, under
-//! the bulbs (a screen pass over it), which stay crisp on top, framed by
-//! the fire. Marquee and flames read as one marquee on fire.
+//! Round the marquee's bulbs ([`super::marquee`]) it glows round the
+//! bulbs, as they show (their effect's strength, read in the frame:
+//! [`Live::of`]): from round each bulb instead of the lane's edge, up
+//! further between them, dying away on the lane's side of the row; drawn as
+//! light, under the bulbs' felt and clay (a screen pass over it), framed by
+//! the glow.
 //!
 //! They never reach what is round the lane: over it, no higher than the
 //! bulbs light ([`super::marquee::lit_top`], the HUD's band over it);
@@ -74,9 +75,9 @@ const BETWEEN: f32 = 0.45;
 /// How fast round a marquee the fire dies away on the lane's side of the
 /// bulbs' row (as many times as it goes out from a bulb).
 const INWARD: f32 = 2.0;
-/// How hot the flames burn: the one fire's heat scaled, orange more than
-/// white once their light blooms.
-const HEAT: f32 = 0.7;
+/// How warm the glow is: the one fire's heat scaled, warm and soft once
+/// its light blooms, never washing over the lane.
+const HEAT: f32 = 0.45;
 /// How much taller and hotter the flames burn on a bar's first beat (its
 /// pulse at its height, the grid sure), and on each beat.
 const FLARE: f32 = 0.55;

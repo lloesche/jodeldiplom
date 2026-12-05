@@ -1,8 +1,9 @@
 //! Spring's shader over the backdrop ([`super::theme_shader`]): blossom
 //! petals drifting down on a light breeze in three layers (the far ones
-//! smaller, slower and paler, the near ones larger), each petal turning
-//! slowly and tumbling over as it falls (squashed as it turns edge on, a
-//! notch at its tip, deeper at its root), and pollen motes floating in two
+//! smaller, slower and paler, drawn here; the nearer ones larger, felt
+//! petals on the stage: [`felt`]), each petal turning slowly and tumbling
+//! over as it falls (squashed as it turns edge on, a notch at its tip,
+//! deeper at its root), and pollen motes floating in two
 //! layers of their own, twinkling, a little brighter on the beat and more
 //! on a bar's first (as sure as the beat grid is). The highlights bloom:
 //! a petal turned full to the light glows softly round itself, each mote
@@ -20,7 +21,9 @@
 use std::f32::consts::TAU;
 
 use super::theme_shader::{Sample, Shader};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::fx::Music;
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::{cell, hash2, mix3, sat, smoothstep};
 
 /// A layer of petals: its cells' size (a share of the height), how fast
@@ -59,6 +62,10 @@ const PETALS: [Layer; 3] = [
 /// The pollen's layers: their cells' size and how fast they drift (the
 /// first rising a little).
 const POLLEN: [(f32, (f32, f32)); 2] = [(0.045, (0.012, -0.008)), (0.065, (0.02, 0.004))];
+
+/// How many of the petals' layers are drawn here (the far ones, soft and
+/// pale): the nearer ones are felt on the stage ([`felt`]).
+const SHADED: usize = 1;
 
 /// How many of the cells hold a petal, and a mote.
 const PETAL_SHARE: f32 = 0.22;
@@ -196,7 +203,7 @@ pub fn shade(px: (f32, f32), size: (f32, f32), time: f32, m: &Music) -> [f32; 4]
     let mut rgb = LIFT_RGB.map(|c| c * LIFT);
     let mut cover = LIFT;
     let mut light = [0.0f32; 3];
-    for k in 0..PETALS.len() {
+    for k in 0..SHADED {
         let (col, a, glow) = petal(px, h, time, k);
         for i in 0..3 {
             rgb[i] = col[i] * a + rgb[i] * (1.0 - a);
@@ -232,7 +239,7 @@ pub fn wgsl() -> String {
     format!(
         "
 const PETALS_TAU: f32 = {TAU:?};
-const PETALS_LAYERS: u32 = {n}u;
+const PETALS_LAYERS: u32 = {SHADED}u;
 const PETALS_POLLEN: u32 = {np}u;
 const PETALS_SHARE: f32 = {PETAL_SHARE:?};
 const PETALS_MOTE_SHARE: f32 = {MOTE_SHARE:?};
@@ -280,7 +287,6 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
     return vec4<f32>(rgb + light + dust + PETALS_SUN_RGB * sun, cover);
 }}
 ",
-        n = PETALS.len(),
         n2 = 2 * PETALS.len(),
         np = POLLEN.len(),
         pink = v3(PINK),
@@ -427,7 +433,56 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (2e-3, 2e-3),
+    felt: Some(felt),
 };
+
+/// The nearer layers' petals over a frame `size` (pixels) at `time`
+/// seconds, made in felt ([`crate::gui::fx::crafts`]): each where its cell
+/// holds one, drifting on the breeze as the far ones do, turning slowly
+/// and tumbling (narrowing as it turns edge on), a felt petal, its round
+/// end out and its point at its root, pink to cream.
+pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
+    let h = h.max(1.0);
+    for (k, l) in PETALS.iter().enumerate().skip(SHADED) {
+        let size = l.cell * h;
+        let shift = (l.wind.0 * h * time, l.wind.1 * h * time);
+        let (i0, i1) = (
+            (-shift.0 / size).floor() as i32 - 1,
+            ((w - shift.0) / size).ceil() as i32,
+        );
+        let (j0, j1) = (
+            (-shift.1 / size).floor() as i32 - 1,
+            ((h - shift.1) / size).ceil() as i32,
+        );
+        for i in i0..=i1 {
+            for j in j0..=j1 {
+                let c = (cell(i as f32), cell(j as f32));
+                let r = |n: u32| rnd(c, k as u32, n);
+                if r(0) >= PETAL_SHARE {
+                    continue;
+                }
+                let sway = SWAY * size * (time * (0.5 + 0.6 * r(3)) + r(6) * TAU).sin();
+                let at = (
+                    shift.0 + (i as f32 + 0.5) * size + (r(1) - 0.5) * 2.0 * OFF * size + sway,
+                    shift.1 + (j as f32 + 0.5) * size + (r(2) - 0.5) * 2.0 * OFF * size,
+                );
+                let len = PETAL_SIZE * size * (0.75 + 0.25 * r(3));
+                if at.0 < -len || at.0 > w + len || at.1 < -len || at.1 > h + len {
+                    continue;
+                }
+                let a = r(4) * TAU + (r(4) - 0.5) * 1.6 * time;
+                let turn = time * (0.6 + r(5)) + r(1) * TAU + r(2);
+                let tumble = 0.3 + 0.7 * turn.cos().abs();
+                let tone = 0.8 + 0.22 * tumble;
+                let col = mix3(PINK, CREAM, r(6)).map(|v| v * tone);
+                kit.figure(at, len, a + std::f32::consts::FRAC_PI_2, false)
+                    .seed(6500 + (c.0 as u32 & 0xff) * 256 + (c.1 as u32 & 0xff));
+                let petal = kit.felt((0.0, 0.0), (0.62 * tumble, 1.0), color(col));
+                kit.put_felt(petal, Outline::Drop, 0.0);
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -457,7 +512,7 @@ mod tests {
                 bare += 1;
             }
         }
-        assert!(petals > 40 && bare > 2000, "{petals} {bare}");
+        assert!(petals > 10 && bare > 2000, "{petals} {bare}");
     }
 
     /// The petals drift: over a few seconds the covered pixels move, a
@@ -513,6 +568,6 @@ mod tests {
         let petals = (s.iter())
             .filter(|s| shade(s.px, s.size, s.time, &s.music)[3] > LIFT + 0.3)
             .count();
-        assert!(petals > 40, "{petals}");
+        assert!(petals > 15, "{petals}");
     }
 }

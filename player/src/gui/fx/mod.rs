@@ -46,7 +46,9 @@ pub mod board;
 pub mod buds;
 pub mod bulbs;
 pub mod butterflies;
+pub mod candy;
 pub mod coins;
+pub mod crafts;
 pub mod crows;
 pub mod disco;
 pub mod edge_fire;
@@ -313,12 +315,14 @@ pub enum Layer {
 /// A slot of the stage's draw order with its geometry (pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum At {
-    /// The playhead's middle on the lane, and the lane.
+    /// The playhead's middle on the lane, the lane and the stage's area.
     Under {
         /// The playhead's middle.
         head: (f32, f32),
         /// The lane.
         lane: LaneBox,
+        /// The area: left, top, width, height.
+        area: (f32, f32, f32, f32),
     },
     /// The arrow's middle and its swirl's radius.
     Arrow {
@@ -403,7 +407,8 @@ pub enum At {
 /// right, bottom; none where it is not wider than nothing): the score's
 /// corner ([`crate::gui::stage::score::corner`]), the multiplier's badge
 /// and the meter with its verdict, where the stage places them
-/// ([`crate::gui::stage::Stage::clear`]). A screen pass's shape carries
+/// ([`crate::gui::stage::Stage::clear`]), and the lane's felt, so their
+/// light and fog never wash its words out. A screen pass's shape carries
 /// them as [`Clear::on`] puts them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Clear {
@@ -413,6 +418,8 @@ pub struct Clear {
     pub badge: [f32; 4],
     /// The meter and its verdict.
     pub meter: [f32; 4],
+    /// The lane.
+    pub lane: [f32; 4],
 }
 
 impl Clear {
@@ -421,21 +428,24 @@ impl Clear {
         score: [0.0; 4],
         badge: [0.0; 4],
         meter: [0.0; 4],
+        lane: [0.0; 4],
     };
 
     /// The boxes.
-    pub fn boxes(&self) -> [[f32; 4]; 3] {
-        [self.score, self.badge, self.meter]
+    pub fn boxes(&self) -> [[f32; 4]; 4] {
+        [self.score, self.badge, self.meter, self.lane]
     }
 
     /// `shape` carrying them, as a screen pass's shaders read them: the
-    /// score's corner in `color2`, the badge in `color`, the meter in `uv`
-    /// (each effect's WGSL reading them there).
+    /// score's corner in `color2`, the badge in `color`, the meter in `uv`,
+    /// the lane in `strain` (each effect's WGSL reading them there, as
+    /// `mat4x4<f32>(color2, color, uv, strain)`).
     pub fn on(&self, shape: Instance) -> Instance {
         Instance {
             color: self.badge,
             color2: self.score,
             uv: self.meter,
+            strain: self.lane,
             ..shape
         }
     }
@@ -758,8 +768,10 @@ mod tests {
             } else {
                 assert_eq!(Fx::of_treatment(fx.treatment_code()), None);
             }
-            if s.is_screen() {
-                assert!(!s.kinds.is_empty(), "{fx:?}");
+            if s.is_screen() && s.kinds.is_empty() {
+                // A screen pass of no kinds of its own draws bits of felt
+                // and clay (the bulbs).
+                assert!(s.wgsl.is_none() && s.reference.is_none(), "{fx:?}");
             }
         }
         assert_eq!(Fx::of_kind(Shape::Pill.code()), None);

@@ -15,11 +15,10 @@
 //! A flight is two bursts of one record each, worked out in the particles'
 //! vertex shader, its bodies drawn first. Its bodies
 //! ([`crate::gui::particles::Kind::BeachBodies`], [`bodies`], the flight's
-//! body: [`super::flight::Row::body`]), over what is under them: each ball
-//! six gores round its pole (its own colour, sun-yellow and turquoise,
-//! white between), white caps at its poles, the pole tipped towards the
-//! eye so the stripes are seen to turn as it rolls, lit from the top left
-//! with a highlight, a dark rim so it reads on any picture ([`DRAW_BALL`]).
+//! body: [`super::flight::Row::body`]), made in felt and clay, over what is
+//! under them: each ball of white clay, three felt panels across it from
+//! pole to pole (its own colour, sun-yellow and turquoise) turning as it
+//! rolls ([`made_ball`]).
 //! Its light ([`crate::gui::particles::Kind::BeachBalls`], [`beach`], into
 //! the light that blooms: [`crate::gui::bloom`]): the sun's warm light off
 //! each ball, starting at its surface and going out, strongest on its
@@ -29,9 +28,11 @@
 //! [`beach`] and [`bodies`] are the shader's maths on the processor
 //! ([`wgsl`]), held to it on the GPU (`crate::gui::shader_check`).
 
+use super::crafts::{begin, color, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::sparks::{rand, TAU, WHITE};
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::mix3;
 
 /// How long a flight of beach balls lasts, in seconds.
@@ -286,12 +287,8 @@ const BEACH_SHINE: f32 = {SHINE:?};
 const BEACH_SUN: vec3<f32> = {};
 const BEACH_KEYS_N: u32 = {keys_n}u;
 const BEACH_KEYS = array<vec3<f32>, BEACH_KEYS_N>({keys});
-const BEACH_YELLOW: vec3<f32> = {};
-const BEACH_TEAL: vec3<f32> = {};
 {MOTION}",
         v3(SUN),
-        v3(YELLOW),
-        v3(TEAL),
         keys_n = KEYS.len(),
         keys = KEYS.map(v3).join(", "),
     )
@@ -465,61 +462,29 @@ fn beach_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age
 }
 ";
 
-/// How a beach ball is drawn, in WGSL (its look's line,
-/// [`crate::gui::particles::LOOKS`]): `half` its half size (squashed),
-/// `turn` how far it has rolled, `look.rgb` its own colour.
-pub const DRAW_BALL: &str = r"
-// A beach ball rolled by `turn`: six gores round its pole (its own colour,
-// sun-yellow, turquoise, white between them), white caps at its poles and a
-// button in its own colour on the near one, the pole tipped towards the
-// eye so the stripes turn as it rolls; lit from the top left, a highlight,
-// seams a little darker, a dark rim so it reads on any picture; over what
-// is under it.
-fn draw_beachball(p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, look: vec4<f32>) -> vec4<f32> {
-    let hm = max(half, vec2<f32>(1.0));
-    let l = (p - c) / hm;
-    let e = length(l);
-    let s = min(hm.x, hm.y);
-    let dc = (e - 1.0) * s;
-    let cover = clamp(0.5 - dc, 0.0, 1.0) * look.a;
-    if cover <= 0.0 {
-        return vec4<f32>(0.0);
+/// A beach ball at quad `p` (`half` its half size, squashed as it lands,
+/// `turn` how far it has rolled), made in felt and clay
+/// ([`super::crafts`]): a ball of white clay, three felt panels across it
+/// from pole to pole (its own colour, sun-yellow and turquoise) turning as
+/// it rolls, a button of clay in its own colour where they meet.
+pub fn made_ball(p: &Sprite, kit: &mut Kit) {
+    let (hx, hy) = (p.half.0.max(1.0), p.half.1.max(1.0));
+    let r = hx.min(hy);
+    let kit = begin(kit, p, 1.0, 0.0);
+    if !kit.shows() {
+        return;
     }
-    let n = vec3<f32>(l, sqrt(max(1.0 - dot(l, l), 0.0)));
-    let ct = cos(turn);
-    let st = sin(turn);
-    let m = vec3<f32>(ct * n.x + st * n.y, ct * n.y - st * n.x, n.z);
-    let pole = dot(m, vec3<f32>(0.0, -0.8, 0.6));
-    let u = dot(m, vec3<f32>(0.0, 0.6, 0.8));
-    let g6 = (atan2(u, m.x) / TAU + 0.5) * 6.0;
-    let gore = u32(clamp(floor(g6), 0.0, 5.0));
-    let f = fract(g6);
-    let around = sqrt(max(1.0 - pole * pole, 0.0));
-    let seam = smoothstep(0.6, 1.6, min(f, 1.0 - f) * (TAU / 6.0) * around * s);
-    let white = vec3<f32>(1.0, 0.98, 0.93);
-    var col = white;
-    if gore == 0u || gore == 3u {
-        col = look.rgb;
+    let ball = kit.clay((0.0, 0.0), (hx, hy), color([1.0, 0.98, 0.93]));
+    kit.put_clay(ball, Outline::Box, 0.0);
+    for (k, rgb) in [p.rgb, YELLOW, TEAL].into_iter().enumerate() {
+        let panel = kit
+            .felt((0.0, 0.0), (0.27 * r, 0.9 * r), color(rgb))
+            .height(0.6);
+        kit.put_felt(panel, Outline::Leaf, p.turn + k as f32 * TAU / 6.0);
     }
-    if gore == 1u || gore == 4u {
-        col = BEACH_YELLOW;
-    }
-    if gore == 2u || gore == 5u {
-        col = BEACH_TEAL;
-    }
-    col = mix(col * 0.72, col, seam);
-    col = mix(col, white, smoothstep(0.86, 0.89, abs(pole)));
-    col = mix(col, look.rgb, smoothstep(0.972, 0.978, pole));
-    let sun = normalize(vec3<f32>(-0.45, -0.6, 0.66));
-    let lit = 0.42 + 0.58 * max(dot(n, sun), 0.0);
-    let hl = n - sun;
-    let spec = exp(-min(dot(hl, hl) * 14.0, 40.0)) * 0.55;
-    col = col * lit + vec3<f32>(spec);
-    col = col * (1.0 - 0.4 * smoothstep(-2.2, 0.0, dc));
-    return vec4<f32>(out_rgb(min(col, vec3<f32>(1.0))) * cover, cover);
+    let button = kit.clay((0.0, 0.0), (0.16 * r, 0.16 * r), color(p.rgb));
+    kit.put_clay(button, Outline::Box, 0.0);
 }
-";
-
 /// How the sun's light off a beach ball is drawn, in WGSL (its look's
 /// line, [`crate::gui::particles::LOOKS`]): `half` the ball's half size.
 pub const DRAW_GLOW: &str = r"

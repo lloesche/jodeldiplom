@@ -165,6 +165,13 @@ kinds! {
     /// A pill of matte clay ([`super::shapes::made`]): what is pressed or
     /// pops (the multiplier's disc, Next).
     Clay: "clay", Made;
+    /// A bit of felt cut to a shape and turned ([`super::shapes::bits`]):
+    /// the themes' sprites (a ghost, a leaf, a bulb's socket).
+    FeltBit: "felt bit", Bits;
+    /// A bit of matte clay cut to a shape and turned
+    /// ([`super::shapes::bits`]): the themes' sprites (a coin, a lantern,
+    /// a pumpkin).
+    ClayBit: "clay bit", Bits;
     /// A word's string of dough ([`super::shapes::dough`]): `shape[0]` its
     /// record among the frame's [`StageFrame::doughs`].
     Dough: "dough", Dough;
@@ -495,6 +502,23 @@ impl StageFrame {
             shake: self.shake,
             clock: self.clock,
         }
+    }
+
+    /// Its bursts' quads made in felt and clay
+    /// ([`crate::gui::particles::made`]: their figures, the coins), as bits
+    /// among its shapes where their motions have them at its clock, at
+    /// `unit` pixels a point ([`crate::gui::fx::crafts::sprays`]): those of
+    /// the bursts under the stage first of all (under the lane, over the
+    /// backdrop, as the pass draws those bursts), the others after its
+    /// shapes (over the stage, as the bursts over it are drawn). Each frame
+    /// once, as it is finished.
+    pub fn craft(&mut self, unit: f32) {
+        use crate::gui::fx::crafts;
+        let mut under = Vec::new();
+        crafts::sprays(&self.under_sprays, self.clock, unit, &mut under);
+        self.instances.splice(0..0, under);
+        crafts::sprays(&self.sprays, self.clock, unit, &mut self.instances);
+        crafts::sprays(&self.light_sprays, self.clock, unit, &mut self.instances);
     }
 
     /// Its light, as the light's pass draws it (no screen passes: the

@@ -5,15 +5,17 @@
 //! [`on_seal`], over the seal's wax as it comes down. A trim only draws over what it trims: there is no
 //! hook under the sheet, none being needed yet. A new trim is a variant of
 //! `Trim`, a module here and its arms in the two hooks; what trims share
-//! is here ([`leaf`]).
+//! is here ([`leaf`], [`kit`]). Trims are made in felt and clay as the
+//! sheet is (`docs/felt-plan.md`, stage 4: [`crate::gui::fx::crafts`]).
 
 mod flowers;
 mod holly;
 mod leaves;
 mod sun;
 
-use super::super::{rgba, segment, Rgb};
+use super::super::Rgb;
 use super::{ResultShown, Room};
+use crate::gui::fx::crafts::{color, leaf_along, Kit};
 use crate::gui::stage::gpu::StageFrame;
 use crate::theme::Trim;
 
@@ -32,32 +34,26 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
 pub(super) fn on_seal(d: &mut StageFrame, room: &Room, seal: ((f32, f32), f32), shows: f32) {
     match room.theme.diploma.trim {
         Trim::Plain => {}
-        Trim::Holly => holly::seal(d, seal, shows),
-        Trim::Flowers => flowers::seal(d, seal, shows),
+        Trim::Holly => holly::seal(d, seal, (shows, room.unit)),
+        Trim::Flowers => flowers::seal(d, seal, (shows, room.unit)),
         Trim::Sun => sun::seal(d, room, seal, shows),
-        Trim::Leaves => leaves::seal(d, seal, shows),
+        Trim::Leaves => leaves::seal(d, seal, (shows, room.unit)),
     }
 }
 
-/// A leaf from `from` to `to`, `wide` each way, in `color` with its `vein`
-/// down it, `shows` of it: a darker edge round it, the leaf, the vein.
-fn leaf(
-    d: &mut StageFrame,
-    (from, to): ((f32, f32), (f32, f32)),
-    wide: f32,
-    (color, vein): (Rgb, Rgb),
-    shows: f32,
-) {
-    let edge = rgba(color.map(|c| c * 0.6), shows);
-    d.instances
-        .push(segment(from, to, wide * 1.24, edge, [0.0; 4], 0.0));
-    d.instances
-        .push(segment(from, to, wide, rgba(color, shows), [0.0; 4], 0.0));
-    let vein = rgba(vein, 0.8 * shows);
-    d.instances
-        .push(segment(from, to, wide * 0.14, vein, [0.0; 4], 0.0));
+/// A kit making a trim's felt and clay into `d`, at `unit` pixels a point,
+/// `shows` of it, its hands fixed by `seed`.
+fn kit(d: &mut StageFrame, unit: f32, shows: f32, seed: u32) -> Kit<'_> {
+    let mut kit = Kit::new(unit, &mut d.instances);
+    kit.alpha(shows).seed(seed);
+    kit
 }
 
+/// A felt leaf from `from` to `to`, `wide` each way, in `color` with its
+/// `vein` stitched down it, into `kit`.
+fn leaf(kit: &mut Kit, (from, to): ((f32, f32), (f32, f32)), wide: f32, (fill, vein): (Rgb, Rgb)) {
+    leaf_along(kit, (from, to), wide, (color(fill), color(vein)));
+}
 #[cfg(test)]
 mod tests {
     use super::super::tests::{picture, result, stage};

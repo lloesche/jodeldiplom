@@ -68,12 +68,27 @@ impl Stage {
                 (frame, button, lane)
             }
         };
+        // The bursts' figures made in felt and clay where their motions have
+        // them now; behind it all, what the theme's shader over the backdrop
+        // leaves to felt and clay (its snow, petals, leaves, sun), while the
+        // song shows.
+        let unit = super::shapes::made::unit(area.3);
+        frame.craft(unit);
         if let Some(look) = button {
             self.next_button(&mut frame.top, &place, look, song.theme);
         }
         frame.uploads.append(&mut self.atlas.uploads);
         let empty = frame.instances.is_empty() && frame.top.is_empty() && frame.sprays.is_empty();
-        (always || !empty).then_some(frame)
+        if !always && empty {
+            return None;
+        }
+        if let Some(felt) = song.theme.shader.and_then(|s| s.felt) {
+            let mut back = Vec::new();
+            let mut kit = crate::gui::fx::crafts::Kit::new(unit, &mut back);
+            felt(&mut kit, (area.2, area.3), heard as f32);
+            frame.instances.splice(0..0, back);
+        }
+        Some(frame)
     }
 
     /// The singing's scoring started over (its `starts`th start: a new run

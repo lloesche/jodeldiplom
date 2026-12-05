@@ -1,10 +1,10 @@
 # Karaoke, themes and certificate in felt and clay
 
 Status: approved by the owner (2026-12-04): "let's implement it like
-this, with these theme palettes". Being built in stages. Stage 1 (the
-dough core, see "Stage 1 as built"), stage 2 (the certificate, see
-"Stage 2 as built") and stage 3 (the Karaoke screen, see "Stage 3 as
-built") are done.
+this, with these theme palettes". Built in stages, all four done: stage 1
+(the dough core, see "Stage 1 as built"), stage 2 (the certificate, see
+"Stage 2 as built"), stage 3 (the Karaoke screen, see "Stage 3 as
+built") and stage 4 (the themes' sprites, see "Stage 4 as built").
 
 The decisions come from ten rounds of mockups, all in the mockups folder outside the repository (`mockups/` below)
 (README.md there lists each round). The mockup code is on the unmerged
@@ -295,7 +295,8 @@ fixed by a role of its own (`made::role::SHEET` … `LINE`):
 Unchanged: every word (but "NEW BEST!", now "New best!" as decided),
 number, beat, sound, animation and its timing;
 the layout; the trims (Winter's holly, Spring's flowers, Summer's sun,
-Fall's leaves) stay as drawn until stage 4.
+Fall's leaves) stayed as drawn until stage 4, which made them in felt and
+clay.
 
 **Where the theme's felt plugs in** once stage 1's felt colours exist:
 `result/sheet.rs` `Inks::of` (the threads' fallback, now `ui.panel`)
@@ -441,6 +442,133 @@ the pill can be baked as the certificate's sheet is (they hold still).
 
 **Shots**: `frame_cost --png` in every theme (mid-song, each tier's peak),
 `shots --only karaoke` (paused, the count-in, the controls).
+## Stage 4 as built
+
+The themes' sprites are made in felt and clay (`gui/fx/crafts.rs`), as
+round 1 dressed them; light (the fire, the sun's halo and rays, glints,
+bursts, spotlights) stays soft light following the music.
+
+- **Shaped pieces** (`gui/stage/shapes/bits.rs`, `bits.wgsl`; round 1's
+  question 3, decided for shapes): a bit is a felt or clay piece made by
+  the menus' builders (`made::felt_at`, `made::clay_at`) cut to an
+  `Outline` and turned: the rounded box, a star (points and inner corners:
+  a snowflake, a starfish, a struck star, a jack-o'-lantern's eyes), a
+  leaf (two arcs: a leaf, a wing, a beach ball's panel) and a teardrop (a
+  petal, a Christmas light, a crow's body, a flame-shaped ray). A felt
+  bit's stitches run round its outline (by angle round its middle, fitted
+  to a whole number); a leaf's run down its middle: its vein. The
+  material is the plates' own (`surface_made`, split out of `surface` in
+  `plate/surface.wgsl`, which the menus still take unchanged), only the
+  outline, the stitches and the shade cast come from the shape. Kinds
+  `FeltBit` and `ClayBit`, a pipeline of their own (`Group::Bits`, so the
+  lane's felt keeps its own cheap pipeline); the turn sits where clay's
+  thumb's dent was (a bit has none), the outline's code over the seed. A
+  bit's pixel past its shade's and glow's reach returns at once, and one
+  outside its face is shaded without the normal's two extra reads. The
+  outlines' CPU twin (`bits::distance`) is held to the shader on the GPU.
+- **The kit** (`crafts::Kit`): a figure's frame (middle, size, turn,
+  mirrored), its bits laid in their own numbers, each salted by its place,
+  faded as the figure fades. Seeds: bulbs 4000+ (wire 4500+, tubes 4700+),
+  fog 5100+ (eyes 5400+), backdrop felt 6000+ (snow), 6500+ (petals),
+  7000+ (leaves), the sun 8100, trims 2300 to 2700; bursts' figures by
+  their spray's seed and quad.
+- **Bursts' figures** (coins, the flights' figures): their motions stay
+  as they were, on the GPU and on the processor; a look made in felt and
+  clay (`particles::How::Made`, every dress's look) is skipped by the
+  particles' pass (`made_look`, its quad empty) and made from where its
+  motion has it each frame (`crafts::sprays`, `StageFrame::craft`, from
+  `Stage::scene`): the bursts under the stage first of all its shapes,
+  the others after them. The pass never dresses a quad any more (the
+  dress stays on the processor; the packed spray carries what shows only),
+  and the particles' shader check holds the motions undressed
+  (`particles::moved`). The dresses' and the figures' WGSL drawings are
+  gone; the glints, rays, beams, sparkles, the beach balls' and crows'
+  glow stay light.
+- **Classic:** bulbs a clay LED in a gold felt socket (`bulbs::plain`),
+  gold clay coins as wide as their spin (a sliver edge on), a paler clay
+  star struck on the face, a coin of light glowing (`coins::gold`); disco
+  balls of silver clay on felt threads (their glints dimmed to 0.4 of
+  before, so the clay reads).
+- **Halloween:** clay jack-o'-lanterns (two lobes) with a felt stalk,
+  felt eyes (three-pointed stars) and grin from embers to candle light;
+  wrapped candy (`fx/candy.rs`, a new dress: a clay sweet in two felt
+  twists, in the candy's colours); felt ghosts, three bobbing hem
+  bobbles, eyes and mouth sunk; felt fog along the bottom (two rows of
+  felt clouds from the theme's raised felt, drifting and bobbing, sizes
+  and places jittered) with glowing clay eyes (their timing the fog's as
+  before) under a clay moon (`fog::puffs`, the fog's `Under` slot, so the
+  HUD and the lyrics lie over it); the fire green light.
+- **Winter:** clay drops on felt caps for lights, on a felt wire laid
+  from light to light; the near two layers of snow felt pom-poms (the far
+  layer stays light in the backdrop's shader); clay ornaments under felt
+  caps, felt snowflakes (six-pointed stars); felt angels (stitched leaf
+  wings, a robe as a teardrop) with a clay head and a glowing clay halo;
+  frost in the corners as before.
+- **Spring:** buds of felt in felt sepals, opening into five felt petals
+  (teardrops) round a clay heart as they are lit, two felt leaves under
+  each; pastel clay eggs; felt blossoms; felt butterflies (stitched wings
+  as wide as they are open, a clay body, felt antennae with clay clubs);
+  the near two layers of petals felt (teardrops, tumbling).
+- **Summer:** a neon line: clay LEDs on felt boards, thin clay tubes
+  between them lit as the chase runs; clay scallops with paler ribs, clay
+  starfish with paler beads; white clay beach balls with three felt
+  panels turning as they roll; the sun's disc warm clay (its halo, rays
+  and flare stay light in the shader).
+- **Fall:** clay lanterns under bronze felt caps and bases; clay acorns
+  under felt caps, clay chestnuts, felt leaves with stitched veins (also
+  the near two layers falling over the backdrop: they narrow across as
+  they turn edge on, where the far ones shorten, so none reads as a disc);
+  felt crows (far wing, teardrop body, tail, head, near wing; clay beak and
+  eye; their glow a soft oval of light).
+- **Diploma trims** (`stage/result/trim/`): holly sprigs of felt leaves
+  and clay berries under a felt drift of snow; wreaths of felt leaves and
+  felt flowers round clay hearts on a felt vine; palm fronds of felt and a
+  clay sun with clay rays, felt sunglasses and smile; a wreath of felt
+  autumn leaves on felt branches with clay berries.
+- **Fire as light:** the one fire (`helpers::fire`) is a soft glow
+  swelling and ebbing slowly along its line, no tongues: the screen's
+  edges (16 % cover at most, its light 0.55 of the fire's, no embers) and
+  the lane's glow of fire (0.45 hot, round the bulbs as before).
+- **Lane readability:** what the screen passes keep clear (`fx::Clear`)
+  now holds the lane's felt too, so the edges' fire and the fog's haze
+  never lie on it (the fog's felt lies along the bottom only); the
+  rainbow's bands on the felt are held to 0.45 of their light
+  (`ON_FELT`); the lane's glow reaches only a fifth of its reach into the
+  felt (`INSIDE`).
+- **Gone:** the bulbs' screen-pass shader and its five shapes' WGSL
+  (`fx_bulbs`, `jack_one`, `lights_one`, `buds_one`, `neon_one`,
+  `lantern_one`, `BulbAt`, `RowAt`, the strips), the theme's uniform's
+  `bulbs` and `bulb` (it holds the fire alone), the particles' drawings of
+  the coins, angels, ghosts, disco balls and wires, butterflies, beach
+  balls and crows, every dress's WGSL and `dress_of`, the fog's eyes in
+  its shader, the edge fire's embers and flame tongues, the backdrop's
+  near snow, petals and leaves and the sun's disc in their shaders, the
+  shared leaf outline WGSL macro.
+
+**Frame cost** (`frame_cost`, 3024 × 1964 on an RTX 5080, median / p99,
+ms; `stage` the stage's step, `fx` the screen passes' step, now with the
+bulbs):
+
+| theme | scene | stage before | stage felt and clay | fx before | fx felt and clay |
+|---|---|---|---|---|---|
+| classic | normal | 0.335 / 0.567 | 0.334 / 0.485 | 0.091 / 0.146 | 0.092 / 0.474 |
+| classic | diva | 0.393 / 0.446 | 0.478 / 0.596 | 0.179 / 1.016 | 0.195 / 1.016 |
+| halloween | normal | 0.334 / 0.358 | 0.462 / 0.623 | 0.137 / 0.241 | 0.135 / 0.273 |
+| halloween | diva | 0.388 / 0.435 | 0.548 / 0.762 | 0.219 / 0.316 | 0.274 / 0.372 |
+| winter | normal | 0.334 / 0.402 | 0.383 / 0.549 | 0.091 / 0.267 | 0.093 / 0.157 |
+| winter | diva | 0.394 / 0.515 | 0.513 / 0.870 | 0.181 / 0.373 | 0.189 / 0.370 |
+| spring | normal | 0.337 / 0.467 | 0.332 / 0.434 | 0.092 / 0.175 | 0.078 / 0.131 |
+| spring | diva | 0.412 / 0.481 | 0.524 / 0.764 | 0.190 / 1.038 | 0.252 / 0.295 |
+| summer | normal | 0.312 / 0.418 | 0.336 / 0.431 | 0.071 / 0.148 | 0.091 / 0.335 |
+| summer | diva | 0.417 / 0.470 | 0.481 / 0.550 | 0.175 / 1.016 | 0.171 / 0.228 |
+| fall | normal | 0.312 / 0.394 | 0.363 / 0.406 | 0.072 / 0.142 | 0.091 / 0.148 |
+| fall | diva | 0.390 / 0.511 | 0.501 / 0.579 | 0.192 / 0.293 | 0.184 / 0.304 |
+
+About 0.1 ms more at the stage step a frame at the Diva peak (the coins', the flights' and the falling felt's bits; the felt fog in Halloween's normal scene too), the screen passes' step as it was (the bulbs' bits stop at once outside their reach and shade only their face in full). The Mac's to be measured.
+
+**To see it**: `cargo run -p jodeldiplom --example theme_sprites -- OUT
+--scale 2` (every theme's coins, flight, bulbs and falling felt on its
+ground felt); `frame_cost --png` in every theme.
 ## Verification
 
 - **Unit tests:** pair choice, chip-set rule, ink choice, the dye rules

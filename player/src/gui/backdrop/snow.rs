@@ -5,11 +5,11 @@
 //! the left at its own pace, some cells holding a flake (by a hash of the
 //! cell), placed in it, swaying to and fro on its own, a little apart in
 //! size and brightness. The far layer's flakes are small, many and slow,
-//! the near layer's few, big and soft and fast; a flake stays inside its
-//! cell, so a pixel looks at one cell a layer. Flakes are white light
-//! with a little cover (so they read over a bright picture too), a little
-//! brighter on the beat and on a bar's first (as sure as the beat grid
-//! is).
+//! drawn here as specks of white light with a little cover (so they read
+//! over a bright picture too), a little brighter on the beat and on a
+//! bar's first (as sure as the beat grid is); a flake stays inside its
+//! cell, so a pixel looks at one cell. The two near layers, larger, fewer
+//! and faster, are felt pom-poms on the stage ([`felt`]).
 //!
 //! The frost: in from every corner, as far as a share of the height that
 //! grows as the song goes (its progress), its edge ragged with value
@@ -23,7 +23,9 @@
 use std::f32::consts::TAU;
 
 use super::theme_shader::{Sample, Shader};
+use crate::gui::fx::crafts::{color, Kit};
 use crate::gui::fx::Music;
+use crate::gui::stage::shapes::bits::Outline;
 use jodel_looks::math::{cell, hash2, smoothstep, v2, vnoise};
 
 /// A layer of snow: its cells' size (a share of the height), how fast
@@ -42,18 +44,21 @@ struct Layer {
     seed: u32,
 }
 
-/// The layers, far to near.
-const LAYERS: [Layer; 3] = [
-    Layer {
-        cell: 0.035,
-        fall: 0.05,
-        drift: 0.012,
-        size: 0.1,
-        soft: 0.45,
-        light: 0.45,
-        many: 0.6,
-        seed: 11,
-    },
+/// The far layer, small, many and slow, drawn here as soft specks of
+/// light; then the two near ones, made in felt ([`felt`]).
+const LAYERS: [Layer; 1] = [Layer {
+    cell: 0.035,
+    fall: 0.05,
+    drift: 0.012,
+    size: 0.1,
+    soft: 0.45,
+    light: 0.45,
+    many: 0.6,
+    seed: 11,
+}];
+
+/// The near layers, nearer last: their flakes felt pom-poms on the stage.
+const FELT: [Layer; 2] = [
     Layer {
         cell: 0.075,
         fall: 0.09,
@@ -333,7 +338,53 @@ pub static SHADER: Shader = Shader {
     shade,
     samples,
     near: (1e-3, 1e-3),
+    felt: Some(felt),
 };
+
+/// The near layers' flakes over a frame `size` (pixels) at `time`
+/// seconds, made in felt ([`crate::gui::fx::crafts`]): each where its cell
+/// holds one, as the far layer's are placed (drifting down and left at its
+/// layer's pace, swaying), a pom-pom of white felt its solid part's size,
+/// a little apart in tone.
+pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
+    let h = h.max(1.0);
+    for l in &FELT {
+        let (u0, v0) = (l.drift * time / l.cell, -l.fall * time / l.cell);
+        let (i0, i1) = (
+            (u0 - 1.0).floor() as i32,
+            (w / h / l.cell + u0 + 1.0).ceil() as i32,
+        );
+        let (j0, j1) = (
+            (v0 - 1.0).floor() as i32,
+            (1.0 / l.cell + v0 + 1.0).ceil() as i32,
+        );
+        for i in i0..=i1 {
+            for j in j0..=j1 {
+                let (ci, cj) = (cell(i as f32), cell(j as f32));
+                let hz = |k: u32| hash2(ci, cj, l.seed + k);
+                if hz(0) >= l.many {
+                    continue;
+                }
+                let sway = (time * (0.5 + 0.7 * hz(2)) + TAU * hz(3)).sin();
+                let cx = i as f32 + 0.5 + (hz(1) - 0.5) * SCATTER + SWAY * sway;
+                let cy = j as f32 + 0.5 + (hz(4) - 0.5) * SCATTER;
+                let at = (
+                    (cx * l.cell - l.drift * time) * h,
+                    (cy * l.cell + l.fall * time) * h,
+                );
+                let r = l.size * (0.55 + 0.45 * hz(5)) * (1.0 - 0.5 * l.soft) * l.cell * h;
+                if at.0 < -r || at.0 > w + r || at.1 < -r || at.1 > h + r {
+                    continue;
+                }
+                let tone = 0.85 + 0.15 * hz(6);
+                kit.figure(at, r, 0.0, false)
+                    .seed(6000 + (ci as u32 & 0xff) * 256 + (cj as u32 & 0xff));
+                let pom = kit.felt((0.0, 0.0), (1.0, 1.0), color(SNOW.map(|c| c * tone)));
+                kit.put_felt(pom, Outline::Box, 0.0);
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -365,7 +416,7 @@ mod tests {
             assert!(c[..3].iter().all(|v| (0.0..=1.3).contains(v)), "{c:?}");
             lit += usize::from(c[3] > 0.05);
         }
-        assert!(lit > 40 && lit < 1500, "{lit}");
+        assert!(lit > 20 && lit < 1500, "{lit}");
         for corner in [(4.0, 4.0), (SIZE.0 - 4.0, 4.0), (4.0, SIZE.1 - 4.0)] {
             let c = at(corner, 7.0, 0.0);
             assert!(c[3] > 0.25, "{corner:?}: {c:?}");
@@ -414,9 +465,29 @@ mod tests {
             }
             assert!(seen > 3, "{l:?}: {seen}");
         }
-        // The near flakes are the biggest.
+        // The near flakes (felt) are the biggest.
         let r = |l: &Layer| l.cell * l.size;
-        assert!(r(&LAYERS[2]) > 2.0 * r(&LAYERS[1]) && r(&LAYERS[1]) > r(&LAYERS[0]));
+        assert!(r(&FELT[1]) > 2.0 * r(&FELT[0]) && r(&FELT[0]) > r(&LAYERS[0]));
+    }
+
+    /// The near layers' felt flakes fall as the far ones are placed: over
+    /// the frame, each a felt pom-pom, moving down from one moment to the
+    /// next.
+    #[test]
+    fn the_near_flakes_are_felt_falling() {
+        use crate::gui::stage::gpu::Shape;
+        let made = |t: f32| {
+            let mut out = Vec::new();
+            felt(&mut Kit::new(2.0, &mut out), SIZE, t);
+            out
+        };
+        let (a, b) = (made(5.0), made(5.1));
+        assert!(a.len() > 30, "{}", a.len());
+        assert!(a.iter().all(|i| i.is(Shape::FeltBit)));
+        let low = |v: &[crate::gui::stage::gpu::Instance]| {
+            v.iter().map(|i| i.shape[1]).sum::<f32>() / v.len() as f32
+        };
+        assert_ne!(low(&a), low(&b));
     }
 
     /// A bar's first beat brightens the flakes; the frost stays as it is.

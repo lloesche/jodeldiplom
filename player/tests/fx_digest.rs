@@ -196,6 +196,11 @@ fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
                 .entry(Shape::name_of(i.params[0]).to_owned())
                 .or_insert(0) += 1;
         }
+        // The screen passes' bits of felt and clay are the bulbs'.
+        let bits = (frame.screen.iter())
+            .filter(|i| i.is(Shape::FeltBit) || i.is(Shape::ClayBit))
+            .count();
+        *counts.entry("bulbs".to_owned()).or_insert(0) += bits;
         for s in (frame.sprays.iter().chain(&frame.light_sprays)).chain(&frame.under_sprays) {
             *counts.entry(format!("{:?}", s.kind)).or_insert(0) += 1;
         }
@@ -234,7 +239,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 18_083_300_504_300_230_066, "{counts:?}");
+    assert_eq!(digest, 13_048_057_677_654_120_509, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in

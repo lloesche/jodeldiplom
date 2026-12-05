@@ -654,6 +654,7 @@ impl Stage {
         let under = At::Under {
             head: (lane.head, lane_box.middle.1),
             lane: lane_box,
+            area,
         };
         self.effects_at(&under, &effects, (&mut out, &mut Vec::new()));
 

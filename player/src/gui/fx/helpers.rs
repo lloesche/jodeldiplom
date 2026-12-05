@@ -1,8 +1,8 @@
 //! What the effects' maths share: the noise their looks move by (the
 //! stage's own [`lattice`] and [`vnoise`], which the paper reads too),
 //! fire's colours (the theme's [`Ramp`]), the one fire every burning
-//! effect draws ([`fire`]: the lane's flames, the marquee's bulbs on fire,
-//! the screen's edges), where a line's letters sit in their quad, and how
+//! effect draws as soft light ([`fire`]: the lane's glow of fire, round
+//! the marquee's bulbs, the screen's edges), where a line's letters sit in their quad, and how
 //! fast a look moves; on the processor here, and in WGSL ([`wgsl`]:
 //! `fx_heat`, `fx_fire`, `fx_fire_light`, `fx_letter_up`, `fx_speed`, with
 //! the screen passes' own, [`super::screen_pass::WGSL`]) once in a shader
@@ -24,32 +24,24 @@ pub(super) fn heat(k: f32, fire: &Ramp) -> [f32; 3] {
     mix3(c, c4, smoothstep(0.8, 1.0, k))
 }
 
-/// Fire's heat at `a` along the line it burns from and `d` out from it
-/// (both in its flames' heights; `d` negative behind the line) at `t`
-/// seconds: tongues of flame licking out from the line, rising and
-/// flickering, swaying more towards their tips, ragged at their edges;
-/// about 1 at their roots (more in the hottest), falling to none at their
-/// tips, the tallest some 1.45 heights out; behind the line a little of
-/// it, gone a few tenths of a height back. Its light: [`fire_light`]. An
-/// effect chooses only where its line is, how high its flames are (taller
-/// on a beat: the height `d` is in grown, `a`'s kept, so the tongues stay
-/// where they are) and how strong.
+/// Fire's heat at `a` along the line it glows from and `d` out from it
+/// (both in its heights; `d` negative behind the line) at `t` seconds, as
+/// soft light (`docs/felt-plan.md`: fire is light, no flames drawn): a
+/// glow along the line, brightest at it and falling off smoothly, its
+/// reach and warmth swelling and ebbing slowly along the line; gone by
+/// [`TALLEST_FLAME`] heights out, and behind the line a few hundredths of
+/// a height back. Its light: [`fire_light`]. An effect chooses only where
+/// its line is, how far it glows (further on a beat: the height `d` is in
+/// grown, `a`'s kept, so the swells stay where they are) and how strong.
 pub(super) fn fire(a: f32, d: f32, t: f32) -> f32 {
-    let rise = t * 2.4;
-    let sway = (vnoise(a * 1.1 + 3.3, d * 0.7 - t * 0.9) - 0.5) * (0.2 + d.max(0.0)) * 0.9;
-    let x = a + sway;
-    let n = 0.55 * vnoise(x * 4.0, d * 1.4 - rise)
-        + 0.3 * vnoise(x * 8.5 + 7.0, d * 2.8 - rise * 1.6)
-        + 0.15 * vnoise(x * 17.0 + 3.0, d * 5.6 - rise * 2.5);
-    let reach = 0.08 + 1.4 * n * n;
-    let flame = if d >= 0.0 {
-        (1.0 - d / reach).clamp(0.0, 1.0).powf(1.3)
-    } else {
-        0.5 * (d / 0.06).exp()
-    };
-    flame * (0.45 + 0.85 * n)
+    let n = vnoise(a * 0.9 + t * 0.35, t * 0.22 + 3.1);
+    let warm = 0.5 + 0.3 * n;
+    if d < 0.0 {
+        return warm * (d / 0.06).max(-40.0).exp();
+    }
+    let k = (1.0 - d / ((0.75 + 0.5 * n) * 1.18)).clamp(0.0, 1.0);
+    warm * k * k
 }
-
 /// How far out [`fire`] reaches at most, in its flames' heights.
 pub(super) const TALLEST_FLAME: f32 = 1.48;
 
@@ -109,18 +101,13 @@ fn fx_heat(k: f32, fire: array<vec4<f32>, FIRE_STOPS>) -> vec3<f32> {
 }
 
 fn fx_fire(a: f32, d: f32, t: f32) -> f32 {
-    let rise = t * 2.4;
-    let sway = (vnoise(a * 1.1 + 3.3, d * 0.7 - t * 0.9) - 0.5) * (0.2 + max(d, 0.0)) * 0.9;
-    let x = a + sway;
-    let n = 0.55 * vnoise(x * 4.0, d * 1.4 - rise)
-        + 0.3 * vnoise(x * 8.5 + 7.0, d * 2.8 - rise * 1.6)
-        + 0.15 * vnoise(x * 17.0 + 3.0, d * 5.6 - rise * 2.5);
-    let reach = 0.08 + 1.4 * n * n;
-    var flame = 0.5 * exp(min(d, 0.0) / 0.06);
-    if d >= 0.0 {
-        flame = pow(clamp(1.0 - d / reach, 0.0, 1.0), 1.3);
+    let n = vnoise(a * 0.9 + t * 0.35, t * 0.22 + 3.1);
+    let warm = 0.5 + 0.3 * n;
+    if d < 0.0 {
+        return warm * exp(max(d / 0.06, -40.0));
     }
-    return flame * (0.45 + 0.85 * n);
+    let k = clamp(1.0 - d / ((0.75 + 0.5 * n) * 1.18), 0.0, 1.0);
+    return warm * k * k;
 }
 
 fn fx_fire_light(k: f32, fire: array<vec4<f32>, FIRE_STOPS>) -> vec3<f32> {

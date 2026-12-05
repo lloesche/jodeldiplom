@@ -1389,7 +1389,7 @@ really found, as its workers tell it: never a progress they did not tell.
     (`gui::fx::butterflies`)
   - `the_coins_are_eggs_and_blossoms` (`gui::fx::eggs`)
   - `a_bud_opens_when_lit` (`gui::fx::buds`),
-    `every_theme_s_shape_shows_in_the_samples` (`gui::fx::bulbs`)
+    `they_are_dressed_as_the_theme_has_them` (`gui::fx::bulbs`)
   - `spring_s_diploma_is_wreathed_in_flowers` (`gui::stage::result::trim`)
   - `summer_is_its_own` (`theme`)
   - `the_sun_flares_in_the_top_right_corner`,
