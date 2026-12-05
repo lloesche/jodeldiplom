@@ -478,8 +478,11 @@ impl Stage {
             let pushed = push(word, (lane.head, lane.pps), fill, seed);
             s.progress = pushed.progress;
             s.quality = quality(song, word.line, word.time, clock);
+            // Overfilling, it swells and squashes onto the lane (wider,
+            // its clay pressed lower), as its burst's splat starts.
             let swell = b.swelling().unwrap_or(0.0) as f32;
-            s.radius *= b.pump() as f32 * (1.0 + 0.14 * swell);
+            s.radius *= b.pump() as f32 * (1.0 + super::crumbs::SQUASH.0 * swell);
+            s.press = super::crumbs::SQUASH.1 * swell;
             if b.pops_at.is_none() && end <= clock {
                 // Missed: grey, squashed clay.
                 s.dough = Dough::Missed;

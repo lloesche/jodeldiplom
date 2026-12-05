@@ -21,6 +21,7 @@
 
 pub mod confetti;
 pub mod dresses;
+pub mod flight;
 mod motions;
 pub mod shards;
 

@@ -20,5 +20,9 @@ pub fn noise(i: u32) -> f32 {
 /// Number `j` of quad `q` of a burst of `seed` (24 bits): [`noise`], as
 /// the particles' shader has it (`r`).
 pub fn rand(seed: u32, q: u32, j: u32) -> f32 {
-    noise((seed & 0xFF_FFFF).wrapping_mul(31).wrapping_add(q * 7 + j))
+    noise(
+        (seed & 0xFF_FFFF)
+            .wrapping_mul(31)
+            .wrapping_add(q.wrapping_mul(7).wrapping_add(j)),
+    )
 }

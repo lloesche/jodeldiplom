@@ -1134,19 +1134,20 @@ the playhead, gliding to your pitch (a spring that settles in about
 its clay breaking off its back (it keeps its size) and drifting away
 along the path your voice took, of all sizes and shapes, big and close
 by the bead, a few tiny bits at the end, shrinking and fading as they
-go; sparks off it on the note. A word missed turns grey and is squashed flat. The
-line sung (filling word by word, the part sung in the accent) and the
-next are plain at the bottom on a soft felt pill; a lyric treatment (the
-line on fire, frosted) goes on the part sung alone, in strong colours to
-its letters' feet, and the part still to sing steps back (dimmer) while
-it is on, so where you are reads at a glance (`gui::stage::lines`' test
-holds the two at least 0.15 apart in OKLab in every theme); and along the bottom
-edge the song's progress, its sung stretches apart from the breaks and
-instrumental parts (4 s or more without singing). All of it is drawn by
-the GPU each frame (shapes as signed distances, the felt and clay by the
-menus' own material, the dough kneaded in a compute pass, the text from
-an atlas), over the song's story's scenes (the blurred cover with the
-game off); nothing of it is painted by the processor frame by frame.
+go; sparks off it on the note. A word missed turns grey and is squashed
+flat. The line sung (filling word by word, the part sung in the accent)
+and the next are plain at the bottom on a soft felt pill; a lyric
+treatment (the line on fire, frosted) goes on the part sung alone, in
+strong colours to its letters' feet, and the part still to sing steps
+back (dimmer) while it is on, so where you are reads at a glance
+(`gui::stage::lines`' test holds the two at least 0.15 apart in OKLab in
+every theme); and along the bottom edge the song's progress, its sung
+stretches apart from the breaks and instrumental parts (4 s or more
+without singing). All of it is drawn by the GPU each frame (shapes as
+signed distances, the felt and clay by the menus' own material, the
+dough kneaded in a compute pass, the text from an atlas), over the
+song's story's scenes (the blurred cover with the game off); nothing of
+it is painted by the processor frame by frame.
 
 As you sing, the microphone's pitch (YIN, 100 frames a second, at the
 time in the song it was sung: the output frame playing as it was caught,
@@ -1392,14 +1393,14 @@ is a glowing liquid poured into the bar under the word, its front
 rippling. The moment a word counts all its bubbles fill, the
 part already sung and the part to come: a quick sweep to full (0.2 s).
 Full, the whole of it bursts (0.5 s) once its word is over, its end past
-the playhead: on the stage the string swells and glows in 80 ms, its end
-squashing onto the lane, then pops with a flash and flies apart into
-beads of its clay (small crumbs and a few big chunks) and chips of felt
-(the accent, its tier's colour, its pair's chips; more beads and chips,
-thrown harder, the higher the tier), which shoot out stretched, slow,
-fall (some bouncing once on the lane and settling) and fade; in the
-middle the liquid overfills and tears,
-splashing out in drops. A word you hold on after it counts (a long note)
+the playhead: on the stage the string swells, glows and squashes onto
+the lane in 80 ms, then tears: its end splats flat, a flash runs along
+it and it flies apart into beads of its clay (small crumbs and a few big
+chunks) and chips of felt (the accent, its tier's colour, its pair's
+chips; more beads and chips, thrown harder, the higher the tier), which
+shoot out stretched along their flight, slow, fall (some bouncing once
+on the lane and settling) and fade; in the middle the liquid overfills
+and tears, splashing out in drops. A word you hold on after it counts (a long note)
 keeps its bubble full to its end: it grows a little thicker and glows
 more, then bursts the bigger the longer you held it (up to twice the
 crumbs or drops, flying further, and a louder pop). A bubble only partly

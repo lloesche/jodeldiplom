@@ -12,6 +12,7 @@
 
 use super::crafts::Kit;
 use super::{At, Layer, Live, Out, Slot, Spec};
+use crate::gui::particles::flight::dragged;
 use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
 use crate::gui::sparks::{rand, TAU};
 use jodel_looks::math::mix3;
@@ -72,7 +73,7 @@ pub fn coin(s: &Spray, q: u32, age: f32) -> Option<Sprite> {
     let a = -TAU / 4.0 + (r(2) - 0.5) * TAU * 0.55;
     let speed = s.size * (9.0 + 9.0 * r(3));
     let g = s.size * 22.0;
-    let drag = (1.0 - (-0.8 * t).exp()) / 0.8;
+    let drag = dragged(0.8, t);
     let star = q % 4 == 3;
     let size = s.size
         * if star {

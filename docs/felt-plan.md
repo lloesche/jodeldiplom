@@ -427,23 +427,27 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   in the tier's colour, 0.18 strong at Good to 0.82 at Diva
   (`words::tier_glow`), full while sung or held, 0.45 of it after. The
   pushed colour is the pair's whatever the tier.
-- **Bursts** (`stage/crumbs.rs`): a word bursting flies apart along its
-  line into beads of its pushed clay and felt chips (the accent, its
+- **Bursts** (`stage/crumbs.rs`): as a word overfills (80 ms) it swells
+  and squashes onto the lane (`crumbs::SQUASH`: 14 % wider, its clay
+  pressed 30 % down, drawn by `shown_words`); then it tears, and from
+  the tear (as the middle's splash, `particles/shards.rs`) its end splats
+  flat (a clay piece spreading and flattening out over 0.1 s), a flash of
+  light runs along it for 0.16 s (at every tier, brighter at a higher
+  one, the beads glowing with it, then the tier's soft glow) and it flies
+  apart into beads of its pushed clay and felt chips (the accent, its
   tier's colour lightened, its pair's chips): (8 + 2 a width) beads,
-  more held full and 10 % more a tier up (up to 28; every seventh a
-  chunk about twice a crumb's size), chips 2 a tier up plus 8 at full
-  confetti (up to 16). Thrown hard (10 to 18 half widths a second, more
-  held full and at a tier), mostly up, stretched along their way as they
-  leave and round again within a tenth of a second, slowing across,
-  falling; a third bounce once on the lane under the word (squashed as
-  they land) and settle. As it overfills its end at the playhead
-  squashes onto the lane (a clay piece wider and lower), flattening out
-  0.1 s after it tears; a flash of light along the word for 0.16 s at
-  the pop (at every tier, brighter at a higher one), the beads glowing
-  with it, then the tier's soft glow. All over with the burst (0.5 s).
-  Worked out afresh each frame from the burst's start and the word's
-  own number: no state, nothing left after a seek back. The old gold
-  drops and skin bits of the lane's words are gone.
+  more held full and 10 % more a tier up (up to 28; a seventh of them,
+  by their numbers, chunks about twice a crumb's size), chips 2 a tier up
+  plus 8 at full confetti (up to 16). Each is thrown (`crumbs::Throw`)
+  hard (10 to 18 half widths a second, more held full and at a tier),
+  mostly up, a turned bit stretched along its way as it leaves and round
+  again within a tenth of a second, slowing across (`flight::dragged`),
+  falling; a third are lobbed low and bounce once on the lane under the
+  word (`flight::fall`, squashed as they land, unturned) and settle
+  before the burst ends; the chips spin. All over with the burst
+  (0.5 s). Worked out afresh each frame from the burst's start and the
+  word's own number: no state, nothing left after a seek back. The old
+  gold drops and skin bits of the lane's words are gone.
 - **Singer, tail, rescue shot:** the singer a glowing bead of clay (the
   accent on the note, coral off it, beating on the note), its size fixed
   (`comet::HEAD`); its tail a comet's (`comet.rs`): crumbs of its clay
@@ -454,9 +458,9 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   life of its own (0.11 to 0.45 s), shrinking and fading: dense and big
   by the head, sparse and tiny at the end. Worked out from the path's
   ring and the song's time, each crumb by its own number; the sparks
-  and stardust off it stay (light). A rescue shot is a glowing clay bead with a dotted arc of
-  ten beads behind it, its landing a ring of light and its bead shrinking
-  in (`shots.rs`).
+  and stardust off it stay (light). A rescue shot is a glowing clay bead
+  with a dotted arc of ten beads behind it, its landing a ring of light
+  and its bead shrinking in (`shots.rs`).
 - **HUD:** the multiplier's disc, its rung's patch, the score's patch and
   the count-in's patch were felt and clay already. The meter
   (`meter.rs`) is a stitched felt strip, a groove sunk in it, clay pressed

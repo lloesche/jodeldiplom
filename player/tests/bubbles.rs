@@ -470,8 +470,11 @@ fn the_stage_bursts_a_word_counted() {
     assert_eq!((pills.0, pills.1, thrown), (2, 0, 0), "full");
     assert!(pills.2 > 0.95, "full: {}", pills.2);
     let (bulge, pills, thrown, _) = frame_at(0.15, popped + SWELL * 0.9);
-    assert_eq!((pills.0, pills.1), (2, 1), "overfilling");
-    assert!(thrown > 0, "its crumbs flying");
+    assert_eq!(
+        (pills.0, pills.1, thrown),
+        (2, 1, 0),
+        "overfilling, not yet torn"
+    );
     let (splash, pills, thrown, lit) = frame_at(0.15, popped + 0.29);
     assert_eq!((pills.0, pills.1), (1, 0), "splashing");
     assert!(thrown > 0, "its crumbs flying");
@@ -486,14 +489,15 @@ fn the_stage_bursts_a_word_counted() {
     save_frame("stage_splash.png", &splash, w as usize);
     save_frame("stage_after.png", &after, w as usize);
     save_frame("stage_calm.png", &calm, w as usize);
-    // Overfilling: the word larger and brighter than held full.
-    let bright = |v: &[u32]| {
-        v.iter()
-            .filter(|&&p| (p >> 16) & 255 > 200 && (p >> 8) & 255 > 150)
+    // Overfilling (before it tears: nothing thrown yet): the word larger
+    // than held full, its pale clay covering more.
+    let pale = |v: &[u32]| {
+        (v.iter())
+            .filter(|&&p| (p >> 16) & 255 > 140 && p & 255 > 140)
             .count()
     };
-    let (b, s) = (bright(&bulge), bright(&strain));
-    assert!(b > s + 300, "overfilling: {b} against {s}");
+    let (b, s) = (pale(&bulge), pale(&strain));
+    assert!(b > s + s / 10, "overfilling: {b} against {s}");
 }
 
 /// A bubble filled about 6 % (its note sung for 0.06 s of its second,
@@ -603,7 +607,8 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
         shown.push((t, arrow.is_some()));
         // Its tail's crumbs break off it without taking from it: each
         // smaller than the bead, the bead its full size however many
-        // there are (beating no more than 8 % on the note).
+        // there are, as far as its beat on the note takes it (8 % either
+        // way: at most 1.08 / 0.92 of the size it first showed at).
         let tail: Vec<&Instance> = (frame.instances.iter())
             .filter(|i| comet::is_crumb(i))
             .collect();
@@ -611,7 +616,12 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
             let full = bead.shape[2].max(bead.shape[3]);
             head = head.or(Some(full));
             let first = head.unwrap();
-            assert!((full - first).abs() <= 0.18 * first, "{full} {first}");
+            let beat = 0.08;
+            let swing = (1.0 + beat) / (1.0 - beat) - 1.0;
+            assert!(
+                (full - first).abs() <= swing * first + 1e-3,
+                "{full} {first}"
+            );
             assert!(tail.iter().all(|c| c.shape[2].max(c.shape[3]) < full));
             most = most.max(tail.len());
         }

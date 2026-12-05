@@ -17,26 +17,29 @@ use std::collections::VecDeque;
 
 use iced::Color;
 
+use super::gpu::Shape;
 use super::shapes::made::{self, role};
 use super::{Instance, Lane};
 use crate::gui::sparks::rand;
 use crate::gui::widgets::plate::Clay;
 
 /// The singer's bead's half size, a share of the pills' height.
-pub const HEAD: f32 = 0.32;
+pub(crate) const HEAD: f32 = 0.32;
 /// How long a trail it keeps: the singer's places this far back.
 const LONG: f64 = 0.45;
 /// How often a crumb may break off, in seconds of the song.
 const GAP: f64 = 1.0 / 90.0;
-/// How many crumbs have numbers of their own (their hands, by [`role::TAIL`]).
-pub const NUMBERS: u32 = 64;
+/// How many crumbs have numbers of their own (their hands, by [`role::TAIL`]):
+/// more than live at once, so no two alive share a hand.
+const NUMBERS: u32 = 64;
+const _: () = assert!(NUMBERS as f64 * GAP > LONG);
 /// Stardust off the arrow a second.
 pub const DUST: f32 = 90.0;
 
 /// Whether `i` is a crumb of the singer's tail (for the tests).
 pub fn is_crumb(i: &Instance) -> bool {
     let seed = i.params[3] as u32;
-    (role::TAIL..role::TAIL + NUMBERS).contains(&seed)
+    i.is(Shape::Clay) && (role::TAIL..role::TAIL + NUMBERS).contains(&seed)
 }
 
 /// The arrow's places lately: when (the song's time on the lane) and how
@@ -88,12 +91,11 @@ impl Comet {
         Some(a.1 + (b.1 - a.1) * f)
     }
 
-    /// Crumb `n` (broken off on the `n`th step of [`GAP`]) at `now`, the
-    /// singer's bead `head` across (pixels from the lane's `x` of a time),
-    /// the pills `p` high; none where it never breaks off, has not yet or
-    /// is gone, or the path does not reach back to it.
-    fn crumb(&self, n: i64, now: f64, (x_of, p): (&dyn Fn(f64) -> f32, f32)) -> Option<Crumb> {
-        let seed = n as u32;
+    /// Crumb `n` (broken off on the `n`th step of [`GAP`] of the song) at
+    /// `now` on `lane`, the pills `p` high; none where it never breaks off,
+    /// has not yet or is gone, or the path does not reach back to it.
+    fn crumb(&self, n: i64, now: f64, (lane, p): (&Lane, f32)) -> Option<Crumb> {
+        let seed = u32::try_from(n).ok()?;
         let r = |k: u32| rand(0x7a11, seed, k);
         // Some steps break nothing off: not a dotted line.
         if r(0) < 0.2 {
@@ -115,7 +117,7 @@ impl Comet {
         let back = head * (0.25 + 0.35 * r(4));
         let apart = side * head + (r(5) - 0.5) * p * 0.9 * f.powf(0.8);
         let behind = p * 0.4 * r(6) * f;
-        let at = (x_of(born) - back - behind, y + apart);
+        let at = (lane.x(born) - back - behind, y + apart);
         // Most small, a few chunks; smaller the older, all the way down.
         let big = r(7);
         let size = head * (0.28 + 0.28 * big * big * big + 0.1 * r(8));
@@ -144,11 +146,10 @@ impl Comet {
             return;
         };
         let tone = crate::gui::style::mix(color, Color::WHITE, 0.2);
-        let x_of = |t: f64| lane.x(t);
         let last = (now / GAP).floor() as i64;
         // Oldest first: the newest, biggest, over them, by the bead.
-        for n in (last - (LONG / GAP).ceil() as i64 - 1)..=last {
-            let Some(c) = self.crumb(n, now, (&x_of, p)) else {
+        for n in (last - (LONG / GAP).ceil() as i64 - 1).max(0)..=last {
+            let Some(c) = self.crumb(n, now, (lane, p)) else {
                 continue;
             };
             let corner = c.round * c.half.0.min(c.half.1) / unit;
@@ -183,27 +184,40 @@ mod tests {
         assert!(c.path.is_empty());
     }
 
-    /// A lane 30 pixels a pill, its playhead at 300, 200 pixels a second;
-    /// the arrow on it a second at 120 frames a second, at 100 down for
-    /// half of it, then at 200; drawn at `shown`.
-    fn drawn(until: f64) -> (Vec<Instance>, Lane) {
-        let mut c = Comet::default();
-        let mut k = 0;
-        while f64::from(k) / 120.0 <= until + 1e-9 {
-            let t = f64::from(k) / 120.0;
-            c.step(Some((t, if t < 0.5 { 100.0 } else { 200.0 })));
-            k += 1;
-        }
-        let lane = Lane {
+    /// A lane 30 pixels a pill, its playhead at 300, 200 pixels a second,
+    /// at `until`.
+    fn lane(until: f64) -> Lane {
+        Lane {
             head: 300.0,
             pps: 200.0,
             band: (0.0, 400.0),
             pill: 30.0,
             now: until,
-        };
+        }
+    }
+
+    /// The arrow on [`lane`] from the song's start at `fps` frames a
+    /// second up to `until`, `y` down at each moment, its tail drawn then.
+    fn drawn(until: f64, fps: f64, y: impl Fn(f64) -> f32) -> Vec<Instance> {
+        let mut c = Comet::default();
+        let mut k = 0;
+        while f64::from(k) / fps <= until + 1e-9 {
+            let t = f64::from(k) / fps;
+            c.step(Some((t, y(t))));
+            k += 1;
+        }
         let mut out = Vec::new();
-        c.draw(&mut out, &lane, (Color::WHITE, 30.0), (1.0, 1.0));
-        (out, lane)
+        c.draw(&mut out, &lane(until), (Color::WHITE, 30.0), (1.0, 1.0));
+        out
+    }
+
+    /// At 100 down for half a second, then at 200.
+    fn jump(t: f64) -> f32 {
+        if t < 0.5 {
+            100.0
+        } else {
+            200.0
+        }
     }
 
     /// Crumbs break off the singer's bead and fall behind it: every one
@@ -213,7 +227,7 @@ mod tests {
     /// many sizes and never evenly spaced.
     #[test]
     fn crumbs_break_off_the_singer_and_follow_its_path() {
-        let (out, lane) = drawn(0.7);
+        let (out, lane) = (drawn(0.7, 120.0, jump), lane(0.7));
         assert!(out.len() >= 8 && out.iter().all(is_crumb), "{}", out.len());
         let head = lane.pill * HEAD;
         for i in &out {
@@ -248,17 +262,16 @@ mod tests {
         assert!(spread > 0.3 * mean, "{mean} {spread}");
     }
 
-    /// A crumb shrinks and fades as it ages, and is the same at the same
-    /// moment whatever frames came before.
+    /// A crumb shrinks and fades as it ages, keeping its hand.
     #[test]
     fn a_crumb_shrinks_and_fades_as_it_ages() {
         let mut c = Comet::default();
         for k in 0..=120 {
             c.step(Some((f64::from(k) / 120.0, 100.0)));
         }
-        let x_of = |t: f64| 300.0 + ((t - 1.0) as f32) * 200.0;
+        let lane = lane(1.0);
         // Crumbs alive now, then the same crumbs a little later.
-        let at = |now: f64, n: i64| c.crumb(n, now, (&x_of, 30.0));
+        let at = |now: f64, n: i64| c.crumb(n, now, (&lane, 30.0));
         let mut seen = 0;
         for n in 45..81 {
             let (Some(a), Some(b)) = (at(0.9, n), at(0.95, n)) else {
@@ -270,6 +283,33 @@ mod tests {
             assert_eq!(a.number, b.number);
         }
         assert!(seen >= 3, "{seen}");
-        assert_eq!(drawn(0.7).0, drawn(0.7).0);
+    }
+
+    /// The same tail at the same moment at 60 frames a second and at 144:
+    /// the same crumbs, of the same sizes and hands, in the same places.
+    #[test]
+    fn the_tail_is_the_same_at_any_frame_rate() {
+        let (a, b) = (drawn(0.75, 60.0, |_| 150.0), drawn(0.75, 144.0, |_| 150.0));
+        assert!(
+            a.len() >= 8 && a.len() == b.len(),
+            "{} {}",
+            a.len(),
+            b.len()
+        );
+        for (x, y) in a.iter().zip(&b) {
+            assert_eq!((x.params, &x.shape[2..]), (y.params, &y.shape[2..]));
+            assert!(
+                (x.shape[0] - y.shape[0]).abs() < 1e-3 && (x.shape[1] - y.shape[1]).abs() < 1e-3
+            );
+        }
+    }
+
+    /// Sung from the song's very start: a tail of its own already, none of
+    /// it from before the start.
+    #[test]
+    fn the_tail_starts_with_the_song() {
+        let out = drawn(0.1, 60.0, |_| 150.0);
+        assert!(!out.is_empty() && out.iter().all(is_crumb));
+        assert!(out.iter().all(|i| i.shape[0] > lane(0.1).x(0.0) - 30.0));
     }
 }
