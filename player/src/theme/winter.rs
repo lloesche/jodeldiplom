@@ -16,7 +16,7 @@
 //! carolers' "ahh", a streak lost the wind howling, and the announcer a
 //! jolly deep voice.
 
-use super::{BulbShape, Coins, Diploma, Flight, Grade, Palette, Ramp, Theme, Trim};
+use super::{BulbShape, Coins, Diploma, Felt, Flight, Grade, Palette, Ramp, Theme, Trim, Ui};
 use crate::gui::fx::Fx;
 use crate::gui::stage::palette::Rgb;
 
@@ -68,6 +68,15 @@ pub static WINTER: Theme = Theme {
         border: Some(([0.1, 0.42, 0.18], [0.7, 0.1, 0.12])),
         trim: Trim::Holly,
     },
+    // A frosty blue-grey felt (docs/felt-plan.md), its inks a little whiter to read on it.
+    ui: Ui::PLAIN
+        .felt(Felt {
+            ground: 0x1b2430,
+            panel: 0x34404f,
+            raised: 0x445264,
+            thread: 0x121820,
+        })
+        .whiter_ink(),
     ..Theme::PLAIN
 };
 

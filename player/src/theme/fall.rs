@@ -12,7 +12,7 @@
 //! chord, a streak lost a branch creaking, and the announcer a warm radio
 //! DJ.
 
-use super::{BulbShape, Coins, Diploma, Flight, Grade, Palette, Ramp, Theme, Trim};
+use super::{BulbShape, Coins, Diploma, Felt, Flight, Grade, Palette, Ramp, Theme, Trim, Ui};
 use crate::gui::stage::palette::Rgb;
 
 /// The Fall theme.
@@ -60,6 +60,13 @@ pub static FALL: Theme = Theme {
         border: Some(([0.6, 0.3, 0.14], [0.78, 0.42, 0.2])),
         trim: Trim::Leaves,
     },
+    // A warm dark brown felt (docs/felt-plan.md).
+    ui: Ui::PLAIN.felt(Felt {
+        ground: 0x241812,
+        panel: 0x3e2a1f,
+        raised: 0x51382a,
+        thread: 0x170f0b,
+    }),
     ..Theme::PLAIN
 };
 

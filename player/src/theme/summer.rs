@@ -15,7 +15,7 @@
 //! "ooh", the streak lost a steel pan sliding down, and the announcer a
 //! laid-back beach radio's voice.
 
-use super::{BulbShape, Coins, Diploma, Flight, Grade, Palette, Ramp, Theme, Trim};
+use super::{BulbShape, Coins, Diploma, Felt, Flight, Grade, Palette, Ramp, Theme, Trim, Ui};
 use crate::gui::stage::palette::Rgb;
 
 /// The Summer theme.
@@ -67,6 +67,13 @@ pub static SUMMER: Theme = Theme {
         trim: Trim::Sun,
         ..Diploma::PLAIN
     },
+    // A deep teal felt, the sea at dusk (docs/felt-plan.md).
+    ui: Ui::PLAIN.felt(Felt {
+        ground: 0x0c2428,
+        panel: 0x15393f,
+        raised: 0x1f4950,
+        thread: 0x071719,
+    }),
     ..Theme::PLAIN
 };
 

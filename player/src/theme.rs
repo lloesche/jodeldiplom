@@ -286,14 +286,19 @@ pub struct Ui {
 }
 
 impl Ui {
-    /// As made: navy felt, cream ink, the accent's yellow as clay.
+    /// As made (Classic's): deep warm burgundy felt, a stage curtain
+    /// (`docs/felt-plan.md`), cream ink, the accent's yellow as clay. It is
+    /// the app's felt, not the menus' alone: the worn look's
+    /// (`gui::look`), the lanes' default pen (`gui::lanes`) and the
+    /// karaoke stage's own felt pieces all take it, so all of Classic's
+    /// chrome is burgundy.
     pub const PLAIN: Ui = Ui {
-        ground: Color::from_rgb8(0x24, 0x27, 0x3d),
-        panel: Color::from_rgb8(0x38, 0x3c, 0x58),
-        raised: Color::from_rgb8(0x46, 0x4b, 0x6c),
+        ground: Color::from_rgb8(0x2a, 0x12, 0x19),
+        panel: Color::from_rgb8(0x4a, 0x20, 0x30),
+        raised: Color::from_rgb8(0x5c, 0x2a, 0x3c),
         selection: Color::from_rgb8(0xf1, 0xe2, 0xc2),
         selection_ink: Color::from_rgb8(0x2a, 0x25, 0x3a),
-        thread: Color::from_rgb8(0x1c, 0x1e, 0x30),
+        thread: Color::from_rgb8(0x1a, 0x0a, 0x10),
         accent_thread: Color::from_rgb8(0xff, 0xe7, 0x8a),
         stitch: Color::from_rgb8(0xd9, 0xcf, 0xb6),
         accent: Color::from_rgb8(0xf2, 0xc4, 0x3c),
@@ -306,6 +311,45 @@ impl Ui {
         faint_ink: Color::from_rgb8(0x9a, 0x9b, 0xb5),
         glow: Color::from_rgb8(0xff, 0xd8, 0x70),
     };
+
+    /// It on `felt`, a felt of its own.
+    pub const fn felt(self, felt: Felt) -> Ui {
+        const fn rgb(c: u32) -> Color {
+            Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)
+        }
+        Ui {
+            ground: rgb(felt.ground),
+            panel: rgb(felt.panel),
+            raised: rgb(felt.raised),
+            thread: rgb(felt.thread),
+            ..self
+        }
+    }
+
+    /// It with its inks a little whiter: to keep the menus' contrast on a
+    /// lighter felt (Winter's blue-grey, Spring's sage).
+    pub const fn whiter_ink(self) -> Ui {
+        Ui {
+            ink: Color::from_rgb8(0xfb, 0xf8, 0xf0),
+            dim_ink: Color::from_rgb8(0xcf, 0xce, 0xdf),
+            faint_ink: Color::from_rgb8(0xa9, 0xaa, 0xbf),
+            ..self
+        }
+    }
+}
+
+/// A theme's felt, each colour `0xRRGGBB`: the ground, the panels, what is
+/// raised on them, and the thread (darker than the ground).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Felt {
+    /// The window's ground.
+    pub ground: u32,
+    /// Panels.
+    pub panel: u32,
+    /// Raised on a panel.
+    pub raised: u32,
+    /// The thread.
+    pub thread: u32,
 }
 
 /// What comes down while the singing is at the top: how it is drawn is

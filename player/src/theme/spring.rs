@@ -12,7 +12,7 @@
 //! "la", the streak lost a balloon flying off deflating, and the announcer
 //! bright and chirpy.
 
-use super::{BulbShape, Coins, Diploma, Flight, Grade, Palette, Ramp, Theme, Trim};
+use super::{BulbShape, Coins, Diploma, Felt, Flight, Grade, Palette, Ramp, Theme, Trim, Ui};
 
 /// The Spring theme.
 pub static SPRING: Theme = Theme {
@@ -61,5 +61,14 @@ pub static SPRING: Theme = Theme {
         border: Some(([0.3, 0.55, 0.28], [0.86, 0.45, 0.62])),
         trim: Trim::Flowers,
     },
+    // A soft dark sage felt (docs/felt-plan.md), its inks a little whiter to read on it.
+    ui: Ui::PLAIN
+        .felt(Felt {
+            ground: 0x1e2a22,
+            panel: 0x34463a,
+            raised: 0x43594a,
+            thread: 0x141c17,
+        })
+        .whiter_ink(),
     ..Theme::PLAIN
 };
