@@ -284,6 +284,10 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
     if GROUP == G_DOUGH_INK {
         return dough_ink(o, p);
     }
+    if GROUP == G_COMET {
+        // The singer's comet tail's light (its only kind).
+        return comet_fan(o, p);
+    }
     if GROUP == G_MADE {
         // A pill of felt or of matte clay: the badge, the score's and the
         // count-in's felt, Next's clay.

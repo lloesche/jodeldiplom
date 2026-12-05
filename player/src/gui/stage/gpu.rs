@@ -180,6 +180,13 @@ kinds! {
     /// A glyph of a word's label inked by its dough
     /// ([`super::shapes::dough::Glyph`]): its halo or its letter.
     DoughInk: "dough ink", DoughInk;
+    /// The singer's comet tail's light, one quad over its whole fan
+    /// ([`super::comet`]): `shape` its path's first point among the
+    /// frame's [`StageFrame::paths`], how many, a pill's height and the
+    /// fan's length (pixels); `uv[0..2]` the head; its warm light in
+    /// `color` (alpha: how much shows), the cool tail's in `color2`. Light
+    /// only, added.
+    Comet: "comet", Comet;
 }
 
 impl Shape {

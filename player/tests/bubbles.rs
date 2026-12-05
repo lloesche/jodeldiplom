@@ -752,6 +752,96 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     );
     assert!(median >= TAIL_CONTRAST, "{median}");
 }
+
+/// The singer on "la"'s note most of a second, the GPU drawing the tail's
+/// light alone (its one quad) over the stage without it: light added
+/// (nothing darker anywhere), brightest by the head and fading back, the
+/// fan widening as it goes, and across it, half way back, streaks with
+/// gaps between them. Skipped (with a note) without a GPU.
+#[test]
+fn the_tail_s_light_widens_fades_and_is_streaked() {
+    use jodeldiplom::gui::present::Offscreen;
+    use jodeldiplom::gui::stage::Lane;
+    let mut gpu = match Offscreen::new(false) {
+        Ok(gpu) => gpu,
+        Err(e) => {
+            eprintln!("no GPU ({e}): skipped");
+            return;
+        }
+    };
+    let (w, h) = (800usize, 450usize);
+    let area = (0.0, 0.0, w as f32, h as f32);
+    let (mut singing, lyrics) = common::bubble_song();
+    let at = 0.95;
+    hear_until(&mut singing, (0.0, at), 1.0);
+    let mut stage = Stage::default();
+    let mut frame = StageFrame::default();
+    let picture = common::bubble_picture(&singing, &lyrics, (at, 0.0));
+    let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
+    for k in 0..=57 {
+        frame = stage.frame(&song, &picture, area, at * f64::from(k) / 57.0, 1.0 / 60.0);
+    }
+    let lane = Lane::new(area, at);
+    let by = arrow_y(&frame).expect("the bead");
+    let fans: Vec<Instance> = (frame.instances.iter())
+        .filter(|i| comet::is_glow(i))
+        .copied()
+        .collect();
+    assert_eq!(fans.len(), 1, "one draw");
+    let mut lit = frame.clone();
+    lit.instances = fans;
+    let mut bare = frame;
+    bare.instances.clear();
+    let mut show = |f: &StageFrame| {
+        gpu.set_stage(Some(f), w as u32, h as u32);
+        gpu.show_frame(w as u32, h as u32).expect("a frame")
+    };
+    let (with, without) = (show(&lit), show(&bare));
+    let sum = |p: u32| ((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255);
+    let light = |x: usize, y: usize| sum(with[y * w + x]) as f32 - sum(without[y * w + x]) as f32;
+    assert!(
+        (0..w * h).all(|i| sum(with[i]) >= sum(without[i])),
+        "added only"
+    );
+    // Down a column `s` of the way back: its brightest and how wide the
+    // light is (rows above a fifth of that).
+    let length = 0.8 * lane.pps;
+    let column = |s: f32| -> Vec<f32> {
+        let x = (lane.head - s * length).round() as usize;
+        (0..h).map(|y| light(x, y)).collect()
+    };
+    let top = column(0.1).into_iter().fold(0.0, f32::max);
+    assert!(top > 30.0, "{top}");
+    let mut last = (f32::MAX, 0usize);
+    for s in [0.1, 0.25, 0.4, 0.55, 0.7] {
+        let c = column(s);
+        let most = c.iter().copied().fold(0.0, f32::max);
+        let wide = c.iter().filter(|&&v| v > 0.2 * most).count();
+        assert!(
+            most < last.0 && wide > last.1,
+            "{s}: {most} {wide} {last:?}"
+        );
+        last = (most, wide);
+    }
+    // Half way back: across the warm fan, bright streaks with dimmer gaps
+    // between (each gap below four fifths of the streaks either side).
+    let c = column(0.45);
+    let fan = lane.pill * (0.18 + 1.42 * 0.45);
+    let rows = (by - fan) as usize..(by + fan) as usize;
+    let profile: Vec<f32> = rows.map(|y| c[y]).collect();
+    let peaks: Vec<usize> = (1..profile.len() - 1)
+        .filter(|&i| profile[i] > profile[i - 1] && profile[i] >= profile[i + 1])
+        .collect();
+    let gaps = peaks
+        .windows(2)
+        .filter(|p| {
+            let dip = profile[p[0]..p[1]].iter().copied().fold(f32::MAX, f32::min);
+            dip < 0.8 * profile[p[0]].min(profile[p[1]])
+        })
+        .count();
+    assert!(gaps >= 3, "{peaks:?} {profile:?}");
+}
+
 /// Whether `i` is the singer's bead of clay.
 fn singer(i: &Instance) -> bool {
     i.is(Shape::Clay) && i.params[3] == role::SINGER as f32

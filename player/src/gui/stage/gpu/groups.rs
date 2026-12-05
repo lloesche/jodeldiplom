@@ -31,6 +31,9 @@ pub enum Group {
     Dough,
     /// The words' labels inked by their dough ([`Shape::DoughInk`]).
     DoughInk,
+    /// The singer's comet tail's light ([`Shape::Comet`]): its path's
+    /// nearest point found pixel by pixel, kept out of the other pipelines.
+    Comet,
     /// An effect's shapes ([`fx::Spec::kinds`]).
     Shapes(Fx),
     /// Text in an effect's lyric treatment ([`fx::Spec::lyric`]).
@@ -61,6 +64,7 @@ impl Group {
             Group::Dough,
             Group::DoughInk,
             Group::Bits,
+            Group::Comet,
         ]
         .into_iter()
         .chain(shapes.map(Group::Shapes))
@@ -131,7 +135,7 @@ impl Group {
     }
 
     /// As the shader takes it (`GROUP`, and its `G_` constants): the
-    /// stage's own 0 to 7, an effect's shapes [`SHAPES`] on, its
+    /// stage's own 0 to 8, an effect's shapes [`SHAPES`] on, its
     /// treatment's [`LYRIC`] on.
     pub fn code(self) -> u32 {
         match self {
@@ -143,6 +147,7 @@ impl Group {
             Group::Dough => 5,
             Group::DoughInk => 6,
             Group::Bits => 7,
+            Group::Comet => 8,
             Group::Shapes(fx) => SHAPES + fx.index() as u32,
             Group::Lyric(fx) => LYRIC + fx.index() as u32,
         }
@@ -196,6 +201,7 @@ fn groups_wgsl() -> String {
         "DOUGH",
         "DOUGH_INK",
         "BITS",
+        "COMET",
     ]
     .iter()
     .enumerate()
@@ -231,7 +237,7 @@ pub fn every_effect_shader() -> String {
 /// The stage's shader drawing `group`, with `effects`' code.
 fn compose(group: Group, effects: &[Fx]) -> String {
     format!(
-        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "const GROUP: u32 = {}u;\n// An effect's that keeps still as the screen shakes.\nconst STILL: bool = {};\n{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         group.code(),
         group.still(),
         groups_wgsl(),
@@ -248,6 +254,7 @@ fn compose(group: Group, effects: &[Fx]) -> String {
         crate::gui::stage::shapes::made::wgsl(),
         crate::gui::stage::shapes::bits::wgsl(),
         crate::gui::stage::shapes::dough::wgsl(),
+        crate::gui::stage::comet::wgsl(),
         fx::wgsl::wgsl(effects),
         fx::music::wgsl(),
         crate::theme::wgsl(),

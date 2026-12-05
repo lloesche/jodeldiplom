@@ -1,12 +1,17 @@
 //! The singer's bead's tail, as a comet's: no solid body, light and
-//! broken clay. Behind the bead a short, soft glowing neck; from it a
-//! broad, warm, translucent glow fans back along the path the singer took
-//! (its places as the lane carries them away, so it curves as the voice
-//! went), widening and fading to nothing; beside it a fainter, narrower,
-//! cooler streak runs straight back, as a comet's second tail. The glow is
-//! light, added over what is under it (soft discs of glow, no cover, at
-//! fixed moments of the song: [`GLOW_STEP`]), and it is what carries the
-//! tail over a word.
+//! broken clay. Its light is one quad over the whole fan ([`Shape::Comet`],
+//! `comet.wgsl`), worked out pixel by pixel: the path the singer took (its
+//! places as the lane carries them away, so it curves as the voice went)
+//! is laid into the frame's paths as a short polyline, a point at each
+//! fixed moment of the song ([`PATH_STEP`], so it is the same at any frame
+//! rate), and each pixel finds its nearest point on it (a halving search
+//! across, then the segments round it: bounded), how far back along it
+//! that is and how far across. From those: a short, soft glowing neck
+//! behind the bead; a broad, warm, translucent fan of light widening back
+//! like a spearhead and fading to nothing, six uneven streaks down it with
+//! gaps between; beside it a fainter, cooler tail running straight back,
+//! as a comet's second tail. The light is added over what is under it (no
+//! cover, no outline), and it is what carries the tail over a word.
 //!
 //! In the warm fan, fine pieces of clay break off the head and stream
 //! back, each at a moment of its own (on a grid of [`GAP`], jittered,
@@ -38,43 +43,56 @@ const LONG: f64 = 1.0;
 /// How far back the warm glow reaches, seconds of the path.
 const GLOW_LONG: f64 = 0.8;
 const _: () = assert!(GLOW_LONG < LONG);
-/// How often along the path a disc of glow is laid, in seconds of the
-/// song: at fixed moments, so it is the same at any frame rate.
-const GLOW_STEP: f64 = 1.0 / 60.0;
-/// The warm glow's reach (a disc's), a share of a pill's height: by the
-/// head and at its far end (the fan widening).
-const GLOW_NEAR: f32 = 0.35;
-const GLOW_FAR: f32 = 2.2;
-/// How strong a disc of the warm glow is by the head (many overlap), and
-/// how fast that fades back (to this power of the share left).
-const GLOW_ALPHA: f32 = 0.08;
-const GLOW_FADE: f32 = 1.6;
+/// How often along the path a point of its polyline is laid, in seconds
+/// of the song: at fixed moments, so it is the same at any frame rate.
+const PATH_STEP: f64 = 1.0 / 60.0;
+/// The most points the polyline has (its moments and the head), and how
+/// many halvings find a pixel's place among them: the shader's loops are
+/// bounded by these.
+const POINTS: usize = 64;
+const _: () = assert!((GLOW_LONG / PATH_STEP) as usize + 2 <= POINTS);
+const SEARCH: u32 = 7;
+const _: () = assert!(1 << (SEARCH - 1) >= POINTS);
+/// How many segments either side of a pixel's place it looks at for the
+/// nearest point.
+const WINDOW: i32 = 8;
+/// How close to a moment of [`PATH_STEP`] the head may be and still be
+/// that point, seconds.
+const HEAD_APART: f64 = 1e-6;
+/// The warm fan's soft body: how strong by the head, how far it reaches
+/// (a share of the fan's half width) and how fast it fades back (to this
+/// power of the share left).
+const BODY: f32 = 0.2;
+const SPREAD: f32 = 1.3;
+const FADE: f32 = 1.6;
+/// The most light any of it adds (a share of its colour).
+const MOST: f32 = 1.2;
 /// The warm glow's colour: a creamy, warm light, and how much of the
 /// bead's colour is in it.
 const GLOW_CREAM: Rgb = [1.0, 0.88, 0.62];
 const GLOW_TINT: f32 = 0.3;
-/// The neck: how far back it reaches (seconds), a disc's reach there (a
-/// share of a pill) and how strong it is.
+/// The neck: how far back it reaches (seconds), its reach (a share of a
+/// pill) and how strong it is.
 const NECK: f64 = 0.07;
 const NECK_REACH: f32 = 0.42;
-const NECK_ALPHA: f32 = 0.22;
+const NECK_LIGHT: f32 = 0.4;
 /// The second, cooler tail: its colour, how far back (seconds), its reach
-/// by the head and at its end (shares of a pill), how strong beside the
-/// warm glow, and how far below the head it has drifted at its end (a
-/// share of a pill).
+/// by the head and at its end (shares of a pill), how strong, and how far
+/// below the head it has drifted at its end (a share of a pill).
 const COOL: Rgb = [0.45, 0.82, 0.95];
 const COOL_LONG: f64 = 0.6;
 const COOL_NEAR: f32 = 0.25;
 const COOL_FAR: f32 = 0.7;
-const COOL_ALPHA: f32 = 0.5;
+const COOL_LIGHT: f32 = 0.16;
 const COOL_DROP: f32 = 0.55;
 
 /// The streaks inside the warm fan: where each runs across it (a share
-/// of its half width, -1 to 1: uneven, gaps between), their reach (a
-/// share of a pill) and how strong each is at most beside the fan's glow.
+/// of its half width, -1 to 1: uneven, gaps between), how wide (the same
+/// share; at least [`RAY_LEAST`] of a pill), and how strong at most.
 const RAYS: [f32; 6] = [-0.92, -0.58, -0.21, 0.12, 0.47, 0.83];
-const RAY_REACH: f32 = 0.22;
-const RAY_ALPHA: f32 = 1.6;
+const RAY_WIDTH: f32 = 0.08;
+const RAY_LEAST: f32 = 0.04;
+const RAY_LIGHT: f32 = 0.45;
 /// The fan's half width, a share of a pill: by the head, and at its far
 /// end ([`GLOW_LONG`] back): a long spearhead, opening steadily.
 const FAN_NEAR: f32 = 0.18;
@@ -141,10 +159,52 @@ pub fn is_crumb(i: &Instance) -> bool {
     i.is(Shape::Clay) && (role::TAIL..role::TAIL + NUMBERS).contains(&seed)
 }
 
-/// Whether `i` is a disc of the singer's tail's glow (for the tests): its
-/// mark in the disc's unused number.
+/// Whether `i` is the singer's tail's light (for the tests).
 pub fn is_glow(i: &Instance) -> bool {
-    i.is(Shape::Disc) && i.params[3] == role::TAIL as f32
+    i.is(Shape::Comet)
+}
+
+/// Each streak's strength (0.4 to 1: uneven).
+fn ray_strengths() -> [f32; RAYS.len()] {
+    std::array::from_fn(|k| 0.4 + 0.6 * rand(0x5a75, k as u32, 0))
+}
+
+/// The tail's light's numbers as its shader takes them (`COMET_*`), and
+/// the shader (`comet.wgsl`).
+pub fn wgsl() -> String {
+    let list = |v: &[f32]| {
+        let v: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
+        format!("array<f32, {}>({})", v.len(), v.join(", "))
+    };
+    let f = [
+        ("FADE", FADE),
+        ("BODY", BODY),
+        ("SPREAD", SPREAD),
+        ("MOST", MOST),
+        ("FAN_NEAR", FAN_NEAR),
+        ("FAN_FAR", FAN_FAR),
+        ("RAY_WIDTH", RAY_WIDTH),
+        ("RAY_LEAST", RAY_LEAST),
+        ("RAY_LIGHT", RAY_LIGHT),
+        ("NECK", (NECK / GLOW_LONG) as f32),
+        ("NECK_REACH", NECK_REACH),
+        ("NECK_LIGHT", NECK_LIGHT),
+        ("COOL", (COOL_LONG / GLOW_LONG) as f32),
+        ("COOL_NEAR", COOL_NEAR),
+        ("COOL_FAR", COOL_FAR),
+        ("COOL_LIGHT", COOL_LIGHT),
+        ("COOL_DROP", COOL_DROP),
+    ];
+    let mut s: String = (f.iter())
+        .map(|(n, v)| format!("const COMET_{n}: f32 = {v:?};\n"))
+        .collect();
+    s += &format!("const COMET_POINTS: u32 = {POINTS}u;\n");
+    s += &format!("const COMET_SEARCH: u32 = {SEARCH}u;\n");
+    s += &format!("const COMET_WINDOW: i32 = {WINDOW};\n");
+    s += &format!("const COMET_RAY_COUNT: u32 = {}u;\n", RAYS.len());
+    s += &format!("const COMET_RAYS = {};\n", list(&RAYS));
+    s += &format!("const COMET_RAY_STRONG = {};\n", list(&ray_strengths()));
+    s + include_str!("comet.wgsl")
 }
 
 /// The arrow's places lately: when (the song's time on the lane) and how
@@ -179,15 +239,6 @@ pub(super) struct Look {
     pub pill: f32,
     /// Pixels a point.
     pub unit: f32,
-}
-
-/// A soft disc of glow at `at`, reaching `reach`, of `color` at `alpha`:
-/// light added, no cover, marked as the tail's.
-fn glow_disc(at: (f32, f32), reach: f32, color: Rgb, alpha: f32) -> Instance {
-    let quad = [at.0 - reach, at.1 - reach, at.0 + reach, at.1 + reach];
-    Instance::of(Shape::Disc, quad, [at.0, at.1, 0.0, reach])
-        .colors([0.0; 4], rgba(color, alpha))
-        .params([0.0, 0.0, role::TAIL as f32])
 }
 
 impl Comet {
@@ -225,62 +276,64 @@ impl Comet {
         Some(a.1 + (b.1 - a.1) * f)
     }
 
-    /// The glow into `out` on `lane`, the bead `color`, `shown` of it:
-    /// the warm fan along the path (oldest first), the cool streak
-    /// straight back, the neck by the head; at the moments of
-    /// [`GLOW_STEP`] the path reaches back to.
-    fn glow(&self, out: &mut Vec<Instance>, lane: &Lane, color: Color, shown: f32) {
+    /// The light into `out` on `lane`, drawn as `look` says: one quad over
+    /// the whole fan, its path laid into `paths` (oldest first, at the
+    /// moments of [`PATH_STEP`] it reaches back to, then the head); none
+    /// while the path has less than a segment.
+    fn light(&self, out: &mut Vec<Instance>, paths: &mut Vec<[f32; 4]>, lane: &Lane, look: &Look) {
         let Some(&(now, y_now)) = self.path.back() else {
             return;
         };
+        if look.shown <= 0.0 {
+            return;
+        }
         let p = lane.pill;
-        let cream: Rgb = std::array::from_fn(|k| {
-            let bead = [color.r, color.g, color.b][k];
-            GLOW_CREAM[k] + (bead - GLOW_CREAM[k]) * GLOW_TINT
-        });
-        let last = (now / GLOW_STEP).floor() as i64;
-        let back = (GLOW_LONG / GLOW_STEP).ceil() as i64;
+        let first = paths.len();
+        let last = (now / PATH_STEP).floor() as i64;
+        let back = (GLOW_LONG / PATH_STEP).ceil() as i64;
+        let (mut top, mut bottom) = (y_now, y_now);
         for n in (last - back).max(0)..=last {
-            let t = n as f64 * GLOW_STEP;
+            let t = n as f64 * PATH_STEP;
             let s = ((now - t) / GLOW_LONG) as f32;
-            if !(0.0..1.0).contains(&s) {
+            if !(0.0..1.0).contains(&s) || now - t < HEAD_APART {
                 continue;
             }
             let Some(y) = self.y_at(t) else {
                 continue;
             };
-            let x = lane.x(t);
-            let left = (1.0 - s).powf(GLOW_FADE) * shown;
-            let reach = p * (GLOW_NEAR + (GLOW_FAR - GLOW_NEAR) * s);
-            out.push(glow_disc((x, y), reach, cream, GLOW_ALPHA * left));
-            // The streaks down the fan, each its own strength.
-            let half = Comet::fan(s, p);
-            for (k, ray) in (0u32..).zip(RAYS) {
-                let strong = RAY_ALPHA * GLOW_ALPHA * (0.4 + 0.6 * rand(0x5a75, k, 0));
-                let at = (x, y + ray * half);
-                out.push(glow_disc(
-                    at,
-                    p * RAY_REACH * (1.0 + s),
-                    cream,
-                    strong * left,
-                ));
-            }
-            // The cool streak: straight back from where the head is now,
-            // drifting a little below, narrower and fainter.
-            let c = ((now - t) / COOL_LONG) as f32;
-            if c < 1.0 {
-                let reach = p * (COOL_NEAR + (COOL_FAR - COOL_NEAR) * c);
-                let at = (x, y_now + COOL_DROP * p * c * c);
-                let alpha = GLOW_ALPHA * COOL_ALPHA * (1.0 - c).powf(GLOW_FADE) * shown;
-                out.push(glow_disc(at, reach, COOL, alpha));
-            }
-            // The neck: brighter, small, by the head.
-            if now - t < NECK {
-                let k = ((now - t) / NECK) as f32;
-                let alpha = NECK_ALPHA * (1.0 - k) * shown;
-                out.push(glow_disc((x, y), p * NECK_REACH, cream, alpha));
-            }
+            (top, bottom) = (top.min(y), bottom.max(y));
+            paths.push([lane.x(t), y, s, 0.0]);
         }
+        let head = lane.x(now);
+        paths.push([head, y_now, 0.0, 0.0]);
+        let count = paths.len() - first;
+        if count < 2 {
+            paths.truncate(first);
+            return;
+        }
+        // Its box: from the oldest point (none of it before the song's
+        // start) to the neck round the head, as wide as the fan and the
+        // cool tail reach.
+        let wide = p * FAN_FAR * SPREAD;
+        let ahead = p * NECK_REACH.max(FAN_NEAR * SPREAD).max(COOL_NEAR);
+        let quad = [
+            paths[first][0],
+            top - wide,
+            head + ahead,
+            (bottom + wide).max(y_now + p * (COOL_DROP + COOL_FAR)),
+        ];
+        let color = look.color;
+        let cream: Rgb = std::array::from_fn(|k| {
+            let bead = [color.r, color.g, color.b][k];
+            GLOW_CREAM[k] + (bead - GLOW_CREAM[k]) * GLOW_TINT
+        });
+        let length = lane.pps * GLOW_LONG as f32;
+        let numbers = [first as f32, count as f32, p, length];
+        out.push(
+            Instance::of(Shape::Comet, quad, numbers)
+                .colors(rgba(cream, look.shown), rgba(COOL, 0.0))
+                .uv([head, y_now, 0.0, 0.0]),
+        );
     }
 
     /// The warm fan's half width `s` of the way to its far end, for pills
@@ -346,14 +399,21 @@ impl Comet {
         })
     }
 
-    /// The tail into `out` on `lane`, drawn as `look` says: its glow, then
-    /// the pieces breaking off in it.
-    pub(super) fn draw(&self, out: &mut Vec<Instance>, lane: &Lane, look: &Look) {
+    /// The tail into `out` on `lane`, drawn as `look` says: its light (its
+    /// path laid into `paths`, the frame's), then the pieces breaking off
+    /// in it.
+    pub(super) fn draw(
+        &self,
+        out: &mut Vec<Instance>,
+        paths: &mut Vec<[f32; 4]>,
+        lane: &Lane,
+        look: &Look,
+    ) {
         let Some(&(now, _)) = self.path.back() else {
             return;
         };
         let (p, unit) = (look.pill, look.unit);
-        self.glow(out, lane, look.color, look.shown);
+        self.light(out, paths, lane, look);
         let tone = crate::gui::style::mix(look.color, Color::WHITE, PIECE_LIGHTER);
         let last = (now / GAP).floor() as i64;
         // Oldest first: the newest, biggest, over them, by the bead.
@@ -390,6 +450,7 @@ impl Comet {
 }
 #[cfg(test)]
 mod tests {
+    use super::super::gpu::Group;
     use super::*;
 
     /// The tail keeps the arrow's last places, no older than its length,
@@ -429,8 +490,9 @@ mod tests {
     }
 
     /// The arrow on [`lane`] from the song's start at `fps` frames a
-    /// second up to `until`, `y` down at each moment, its tail drawn then.
-    fn drawn(until: f64, fps: f64, y: impl Fn(f64) -> f32) -> Vec<Instance> {
+    /// second up to `until`, `y` down at each moment, its tail drawn then:
+    /// its instances and the paths it laid.
+    fn traced(until: f64, fps: f64, y: impl Fn(f64) -> f32) -> (Vec<Instance>, Vec<[f32; 4]>) {
         let mut c = Comet::default();
         let mut k = 0;
         while f64::from(k) / fps <= until + 1e-9 {
@@ -438,15 +500,20 @@ mod tests {
             c.step(Some((t, y(t))));
             k += 1;
         }
-        let mut out = Vec::new();
+        let (mut out, mut paths) = (Vec::new(), vec![[0.0; 4]; 3]);
         let look = Look {
             color: Color::WHITE,
             shown: 1.0,
             pill: 30.0,
             unit: 1.0,
         };
-        c.draw(&mut out, &lane(until), &look);
-        out
+        c.draw(&mut out, &mut paths, &lane(until), &look);
+        (out, paths)
+    }
+
+    /// [`traced`]'s instances.
+    fn drawn(until: f64, fps: f64, y: impl Fn(f64) -> f32) -> Vec<Instance> {
+        traced(until, fps, y).0
     }
 
     /// At 100 down for half a second, then at 200.
@@ -458,66 +525,85 @@ mod tests {
         }
     }
 
-    /// The glow: light only (no cover, nothing solid), along the path the
-    /// voice took (where it was before the jump, where it went after),
-    /// strongest by the head and fading back, the warm fan widening as it
-    /// goes; a cooler, narrower streak beside it.
+    /// The light is one draw: a single quad of its own kind (its own
+    /// pipeline) over the whole fan, light only (its shader adds, covers
+    /// nothing), its path laid after what was in the paths already: a
+    /// bounded polyline running left to right, oldest first, along the
+    /// path the voice took (where it was before the jump, where it went
+    /// after), back [`GLOW_LONG`] at points [`PATH_STEP`] apart, the head
+    /// last.
     #[test]
-    fn the_glow_fans_back_along_the_path_and_fades() {
-        let out = drawn(0.7, 120.0, jump);
-        let glow: Vec<&Instance> = out.iter().filter(|i| is_glow(i)).collect();
-        assert!(glow.len() >= 20, "{}", glow.len());
-        assert!(glow.iter().all(|i| i.color[3] == 0.0 && i.shape[2] == 0.0));
-        let warm = |i: &&&Instance| i.color2[2] < 0.8;
-        let fan: Vec<&&Instance> = glow.iter().filter(warm).collect();
-        let cool = glow.len() - fan.len();
-        assert!(cool >= 5, "{cool}");
-        let lane = lane(0.7);
-        let (before, after) = (lane.x(0.49), lane.x(0.51));
-        // The fan's own discs (wider than a streak's or the neck's).
-        let wide = RAY_REACH.max(NECK_REACH) * 2.0 * lane.pill;
-        for i in fan.iter().filter(|i| i.shape[3] > wide) {
-            if i.shape[0] < before {
-                assert_eq!(i.shape[1], 100.0);
-            } else if i.shape[0] > after {
-                assert_eq!(i.shape[1], 200.0);
+    fn the_light_is_one_quad_over_a_polyline_of_the_path() {
+        let (out, paths) = traced(0.95, 120.0, jump);
+        let light: Vec<&Instance> = out.iter().filter(|i| is_glow(i)).collect();
+        assert_eq!(light.len(), 1);
+        let fan = light[0];
+        assert_eq!(Group::of(fan), Group::Comet);
+        let src = wgsl();
+        assert!(src.contains("return vec4<f32>(light * shown, 0.0);"));
+        assert!(!src.contains("while"));
+        let (first, n) = (fan.shape[0] as usize, fan.shape[1] as usize);
+        assert_eq!((first, first + n), (3, paths.len()));
+        assert!(n <= POINTS && n >= (GLOW_LONG / PATH_STEP) as usize, "{n}");
+        let line = &paths[first..];
+        assert!(line
+            .windows(2)
+            .all(|w| w[1][0] > w[0][0] && w[1][2] < w[0][2]));
+        let lane = lane(0.95);
+        assert_eq!(line[n - 1], [lane.x(0.95), 200.0, 0.0, 0.0]);
+        for w in line.windows(2) {
+            assert!((w[0][2] - w[1][2] - (PATH_STEP / GLOW_LONG) as f32).abs() < 0.03);
+        }
+        for q in line {
+            if q[0] < lane.x(0.49) {
+                assert_eq!(q[1], 100.0);
+            } else if q[0] > lane.x(0.51) {
+                assert_eq!(q[1], 200.0);
             }
         }
-        // On one pitch: the fan's own discs (on the path, not the neck's)
-        // wider and fainter going back; streaks either side of it.
-        let flat = drawn(0.9, 120.0, |_| 150.0);
-        let lane = super::tests::lane(0.9);
-        let neck = |i: &&Instance| i.shape[3] == lane.pill * NECK_REACH;
-        let warm = |i: &&Instance| is_glow(i) && i.color2[2] < 0.8 && !neck(i);
-        let mut body: Vec<&Instance> = flat
+        // Its box holds the fan at its widest either side of the path and
+        // the cool tail below; from the oldest point to past the head.
+        let wide = lane.pill * FAN_FAR;
+        assert!(fan.quad[1] <= 100.0 - wide && fan.quad[3] >= 200.0 + wide);
+        assert_eq!(fan.quad[0], line[0][0]);
+        assert!(fan.quad[2] > lane.x(0.95));
+        assert_eq!(fan.uv[..2], [lane.x(0.95), 200.0]);
+        // Paused: the same frame again adds no points.
+        let mut c = Comet::default();
+        for k in 0..=42 {
+            c.step(Some((f64::from(k) / 60.0, 150.0)));
+        }
+        let look = Look {
+            color: Color::WHITE,
+            shown: 1.0,
+            pill: 30.0,
+            unit: 1.0,
+        };
+        let mut counts = Vec::new();
+        for _ in 0..3 {
+            c.step(Some((0.7, 150.0)));
+            let (mut out, mut paths) = (Vec::new(), Vec::new());
+            c.draw(&mut out, &mut paths, &lane, &look);
+            counts.push(paths.len());
+        }
+        assert!(counts.windows(2).all(|w| w[0] == w[1]), "{counts:?}");
+    }
+
+    /// The streaks' strengths are uneven, and the shader's numbers are
+    /// this file's.
+    #[test]
+    fn the_streaks_are_uneven() {
+        let strong = ray_strengths();
+        let (least, most) = strong
             .iter()
-            .filter(warm)
-            .filter(|i| i.shape[1] == 150.0)
-            .collect();
-        body.retain(|i| i.shape[3] >= lane.pill * GLOW_NEAR);
-        body.sort_by(|a, b| b.shape[0].total_cmp(&a.shape[0]));
-        assert!(body.len() >= 20, "{}", body.len());
-        assert!(body.windows(2).all(|w| w[1].shape[3] > w[0].shape[3]));
-        assert!(body.windows(2).all(|w| w[1].color2[3] < w[0].color2[3]));
-        let streaks = flat.iter().filter(warm).filter(|i| i.shape[1] != 150.0);
-        let (above, below) = streaks.fold((0, 0), |(a, b), i| {
-            if i.shape[1] < 150.0 {
-                (a + 1, b)
-            } else {
-                (a, b + 1)
-            }
-        });
-        assert!(above >= 20 && below >= 20, "{above} {below}");
-        // Opening steadily: the streaks' spread far back several times the
-        // head's.
-        let far = flat
-            .iter()
-            .filter(warm)
-            .filter(|i| i.shape[0] < lane.x(0.9 - 0.7));
-        let wide = far.map(|i| (i.shape[1] - 150.0).abs()).fold(0.0, f32::max);
-        assert!(wide > 4.0 * lane.pill * FAN_NEAR, "{wide}");
-        let neck = |i: &&&Instance| i.shape[3] == lane.pill * NECK_REACH;
-        assert!(fan.iter().any(neck));
+            .fold((1.0f32, 0.0f32), |(a, b), &s| (a.min(s), b.max(s)));
+        assert!(
+            least >= 0.4 && most <= 1.0 && most - least > 0.2,
+            "{strong:?}"
+        );
+        let src = wgsl();
+        assert!(src.contains(&format!("const COMET_FAN_FAR: f32 = {FAN_FAR:?};")));
+        assert!(src.contains(&format!("const COMET_POINTS: u32 = {POINTS}u;")));
     }
 
     /// Pieces break off the head and stream back in a fan: each smaller
@@ -594,11 +680,18 @@ mod tests {
     }
 
     /// The same tail at the same moment at 60 frames a second and at 144:
-    /// the same glow and the same pieces, of the same sizes and hands, in
-    /// the same places.
+    /// the same light over the same polyline and the same pieces, of the
+    /// same sizes and hands, in the same places.
     #[test]
     fn the_tail_is_the_same_at_any_frame_rate() {
-        let (a, b) = (drawn(0.75, 60.0, |_| 150.0), drawn(0.75, 144.0, |_| 150.0));
+        let ((a, pa), (b, pb)) = (
+            traced(0.75, 60.0, |_| 150.0),
+            traced(0.75, 144.0, |_| 150.0),
+        );
+        assert_eq!(pa.len(), pb.len());
+        for (p, q) in pa.iter().zip(&pb) {
+            assert!(p.iter().zip(q).all(|(p, q)| (p - q).abs() < 1e-4));
+        }
         assert!(
             a.len() >= 8 && a.len() == b.len(),
             "{} {}",
@@ -634,6 +727,6 @@ mod tests {
         assert!(out
             .iter()
             .filter(|i| is_glow(i))
-            .all(|i| i.shape[0] >= start - 1e-3));
+            .all(|i| i.quad[0] >= start - 1e-3));
     }
 }

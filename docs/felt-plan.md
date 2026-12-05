@@ -452,8 +452,9 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   accent on the note, coral off it, beating on the note), its size fixed
   (`comet::HEAD`); its tail a comet's (`comet.rs`), light
   and broken clay, nothing solid: a short glowing neck; a warm, creamy
-  fan of glow (soft discs of added light, no cover, one each 60th of a
-  second of the song) 0.8 s back along the path, opening from 0.18 to
+  fan of glow (one quad of added light, no cover, worked out per pixel
+  from the path laid as a polyline, a point each 60th of a second of the
+  song) 0.8 s back along the path, opening from 0.18 to
   1.6 pills either side like a spearhead and fading, with six uneven
   streaks down it; a fainter, cooler streak straight back beside it. The
   glow carries the tail over a word (0.127 in OKLab over a word of the

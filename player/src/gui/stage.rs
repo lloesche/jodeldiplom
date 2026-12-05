@@ -729,7 +729,9 @@ impl Stage {
             pill: p,
             unit,
         };
-        self.run.comet.draw(&mut out, &lane, &tail);
+        self.run
+            .comet
+            .draw(&mut out, &mut on_lane.paths, &lane, &tail);
 
         // Stardust along the tail, and sparks off the arrow on the note: owed
         // by the time gone by.
