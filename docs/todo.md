@@ -73,55 +73,13 @@ Work agreed on but not started, roughly in the order it was raised.
   (32 px and up), never per glyph; the lyrics stay plain, on a soft felt
   pill where they lie over a busy picture.
 - **The rest of the UI in felt and clay** (asked 2026-12-04, after the
-  undo stages): Karaoke mode's screen (still the old style throughout),
-  every theme's sprites (classic, fall, halloween, plain, spring, summer,
-  winter), and the Jodeldiplom certificate at the end. **Mockups first:**
-  the Karaoke screen and each theme, shown to the owner for approval
-  before anything is built. **Owner's verdict on the first mockups
-  (2026-12-04):** direction A (opaque felt lane, clay word bubbles),
-  everything else as mocked, except: no stitched or embroidered lettering
-  anywhere; and a word sung over several notes is ONE continuous clay
-  string bent along its notes and pressed flat (not beads plus a
-  capsule), which needs a bendable shape in the clay shader. A second
-  round of mockups shows both before the build. Round 2: the big words
-  ("Awesome!", "Diva!", "Jodeldiplom", "New best!", "Zzz...") as plain
-  bold text in a clay colour with a soft shadow (lettering B); a word
-  being sung fills with its tier's colour with a soft edge, blended into
-  the cream, not a hard line. Round 3: the felt **keeps its stitches**.
-  The fill is to be marbled: the singing pushes the new colour along the
-  word, and the finished word keeps streaks of the old colour, **more of
-  them the worse the word was sung**. No marbling look is chosen yet:
-  none of the six noise variants (mockups/marble) looked like
-  the colours really mixing, they looked like streaks painted on top; a
-  round of truly mixed variants follows. Later rounds: the mixing happens
-  in a band at the front where the two meet (never a pale tail), clay in
-  real modelling-dough colours (no cream), and the owner's idea of
-  **sparkle dough as a reward**: sung well, glitter flecks are kneaded in
-  with the new colour (more for higher tiers), glinting with the music.
-  **Build it as one generic dough system** (owner, 2026-12-04): the
-  push, fold and mix of a word's clay, with the colours given by the
-  theme (the unsung dough, each tier's dough) in the theme's data like
-  its events and swaps, inherited through `base`. Mix-ins are
-  independent layers each theme can switch on and tune: **sparkles**
-  (fine dense silvery specks, density by tier) and **confetti** (matte
-  half-buried chips, e.g. one per word of a streak in its tier's
-  colour). Either, both or neither. The default theme's unsung dough is
-  **classic yellow** (round 7, mockups/fix; palette sampled in
-  mockups/dough-palette.md; of the chart's identical navy
-  sparkle doughs only one goes into the palette). **Colour pairs per
-  song** (owner's idea): a curated set of background/pushed dough pairs
-  that contrast and mix cleanly; each song (maybe each section) gets one,
-  matched to its cover or story colours, else stable by the song's id;
-  themes may restrict the set. The tier then shows by glow, sparkles and
-  confetti, not by the pushed colour. A scored pairs sheet is being made
-  (mockups/dough-pairs.md). The cream pairs stay. **Each
-  theme allows only its own pairs** (a sheet per theme in progress:
-  mockups/theme-pairs.md; the base falls back to Classic's
-  pairs). **Each theme has its own felt colour** (owner: Halloween's
-  purple felt is right, the others all share one navy). **A word's label
-  ink follows the dough under it, per pixel**: light on dark dough, dark
-  on light, fading across the push front so a letter can be half and
-  half; a faint outline where neither ink reads.
+- **Felt and clay on the Mac** (2026-12-05, after the four stages of
+  docs/felt-plan.md landed): run the dough tests, the `dough_words` and
+  `theme_sprites` examples and `frame_cost` (every theme, normal and Diva
+  peak) on the M4 Max. Check that the dye buffer bound twice in one bind
+  group (strips plain, grids atomic, two ranges) holds on Metal. If the
+  felt drawn every frame costs there what the paper did (2.25 ms), bake
+  the lane and the lyrics pill like the certificate sheet.
 - **The Shader tab on the shared header** (2026-12-04, undo stage 2):
   the tab has its own Keep, Discard edits, As built and Delete buttons and
   its own confirmation, behaving as the Synth and Sequencer tabs' do, but
