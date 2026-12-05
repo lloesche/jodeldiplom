@@ -1,14 +1,13 @@
 //! Fog creeping in at the screen's edges: felt fog along the bottom, made
 //! in felt and clay ([`super::crafts`], behind the stage's HUD:
 //! [`puffs`]), two rows of felt clouds drifting sideways and bobbing, and
-//! now and then
-//! a pair of eyes of glowing clay opening between them, their pupils
-//! peering in, blinking, and closing again; and a screen pass over the
-//! finished frame, a cold haze drifting sideways and rising slowly, deepest
-//! at the bottom, shallower up the sides and along the top, its inner edge
-//! ragged in wisps, over a cold darkening towards the edges (the grade's
-//! vignette, dusk purple). It breathes with the bass and swells on a bar's
-//! first beat (as sure as the beat grid is).
+//! now and then a pair of eyes of glowing clay opening between them, their
+//! pupils peering in, blinking, and closing again; and a screen pass over
+//! the finished frame, a cold haze drifting sideways and rising slowly,
+//! deepest at the bottom, shallower up the sides and along the top, its
+//! inner edge ragged in wisps, over a cold darkening towards the edges (the
+//! grade's vignette, dusk purple). It breathes with the bass and swells on
+//! a bar's first beat (as sure as the beat grid is).
 //!
 //! It keeps what the singer reads as the fire does
 //! ([`super::edge_fire`]): only a little of it inside the lyric band

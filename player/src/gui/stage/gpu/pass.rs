@@ -436,14 +436,16 @@ impl StagePass {
         if let Some(buffer) = &self.instances {
             queue.write_buffer(buffer, 0, &bytes);
         }
+        // The draw steps and the parts each draws: behind the stage and the
+        // stage's shapes in its own step, then those over everything, then
+        // the screen passes.
+        let steps: [&[&[Instance]]; 3] = [&parts[..2], &parts[2..3], &parts[3..]];
         let mut from = 0;
-        for (k, part) in parts.iter().enumerate() {
-            let at = runs(part, from);
-            from += part.len() as u32;
-            match k {
-                0 => self.runs[0] = at,
-                1 => self.runs[0].extend(at),
-                _ => self.runs[k - 1] = at,
+        for (step, drawn) in steps.into_iter().enumerate() {
+            self.runs[step].clear();
+            for part in drawn {
+                self.runs[step].extend(runs(part, from));
+                from += part.len() as u32;
             }
         }
         let groups = self.runs.iter().flatten().map(|(g, _)| *g);

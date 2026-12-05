@@ -10,16 +10,17 @@
 //! low. The spots of light are no ball's: always behind.
 //!
 //! A flight is two bursts of one record each, worked out in the particles'
-//! vertex shader, drawn in this order. Its bodies ([`crate::gui::particles::Kind::DiscoBodies`],
-//! [`bodies`], the flight's body: [`super::flight::Row::body`]): each ball
-//! made in felt and clay, a ball of silver clay ([`made_ball`]) hung on a
-//! felt thread up past the screen's top ([`made_wire`]), over any picture,
-//! a bright one too; and the spots of light its glints cast across the
-//! screen, wandering as it turns. Its light
-//! ([`crate::gui::particles::Kind::DiscoBalls`], [`disco`]): the facets catching the light as each
-//! ball turns, twinkling ([`DRAW_GLINT`]), and the [`RAYS`] thin rays each
-//! ball throws, each from a facet on its surface out the way that facet
-//! faces, turning with it, flashing as the facets pass ([`DRAW_BEAM`]).
+//! vertex shader, drawn in this order. Its bodies
+//! ([`crate::gui::particles::Kind::DiscoBodies`], [`bodies`], the flight's
+//! body: [`super::flight::Row::body`]): each ball made in felt and clay, a
+//! ball of silver clay ([`made_ball`]) hung on a felt thread up past the
+//! screen's top ([`made_wire`]), over any picture, a bright one too; and the
+//! spots of light its glints cast across the screen, wandering as it turns.
+//! Its light ([`crate::gui::particles::Kind::DiscoBalls`], [`disco`]): the
+//! facets catching the light as each ball turns, twinkling
+//! ([`DRAW_GLINT`]), and the [`RAYS`] thin rays each ball throws, each from
+//! a facet on its surface out the way that facet faces, turning with it,
+//! flashing as the facets pass ([`DRAW_BEAM`]).
 //!
 //! [`disco`] and [`bodies`] are the shader's maths on the processor
 //! ([`wgsl`]), held to it on the GPU (`crate::gui::shader_check`).

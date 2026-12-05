@@ -30,6 +30,8 @@ const VEIN: Rgb = [0.48, 0.74, 0.42];
 /// What fixes the hands of its felt and clay: this, salted by each piece.
 const SHEET_SEED: u32 = 2400;
 const SEAL_SEED: u32 = 2450;
+/// How far apart the corners' seeds are (room for a wreath's lengths).
+const CORNER_SEEDS: u32 = 64;
 
 /// A length of a wreath along its arc, in its flowers' sizes.
 const LENGTH: f32 = 1.7;
@@ -50,12 +52,13 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
         ((1.0, 1.0), (-1.0, -1.0), 0.6, PI),
         ((0.0, 1.0), (1.0, -1.0), 0.6, PI + FRAC_PI_2),
     ];
-    for ((fx, fy), (ix, iy), down, from) in each {
+    for (k, ((fx, fy), (ix, iy), down, from)) in each.into_iter().enumerate() {
         let grown = sat((open - down) * 2.5);
         let at = room.at(fx, fy);
         let c = (at.0 + ix * inset, at.1 + iy * inset);
-        let mut kit = kit(d, room.unit, 1.0, SHEET_SEED);
-        wreath(&mut kit, (c, r), (from, FRAC_PI_2), r * 0.3, grown);
+        let seed = SHEET_SEED + CORNER_SEEDS * k as u32;
+        let mut kit = kit(d, room.unit, 1.0, seed);
+        wreath(&mut kit, (c, r), (from, FRAC_PI_2), r * 0.3, (grown, seed));
     }
 }
 
@@ -66,18 +69,26 @@ pub(super) fn seal(d: &mut StageFrame, (c, r): ((f32, f32), f32), (shows, unit):
         return;
     }
     let mut kit = kit(d, unit, shows, SEAL_SEED);
-    wreath(&mut kit, (c, r * 1.12), (-FRAC_PI_2, TAU), r * 0.32, 1.0);
+    wreath(
+        &mut kit,
+        (c, r * 1.12),
+        (-FRAC_PI_2, TAU),
+        r * 0.32,
+        (1.0, SEAL_SEED),
+    );
 }
 
 /// A wreath round `c`, `radius` round, along the arc from the angle `from`
 /// (radians, clockwise from the right) for `span`, its flowers `size`
-/// across, `grown` of it grown in along the arc, into `kit`.
+/// across, `grown` of it grown in along the arc, into `kit`, each length
+/// of its vine and each flower with its leaves by a hand of its own from
+/// `seed` (put as they grow in, so each is seeded by its place).
 fn wreath(
     kit: &mut Kit,
     (c, radius): ((f32, f32), f32),
     (from, span): (f32, f32),
     size: f32,
-    grown: f32,
+    (grown, seed): (f32, u32),
 ) {
     if grown <= 0.0 {
         return;
@@ -94,6 +105,7 @@ fn wreath(
         if g > 0.0 {
             let ((_, a), (_, b)) = (at(i - 1), at(i));
             let to = (a.0 + (b.0 - a.0) * g, a.1 + (b.1 - a.1) * g);
+            kit.seed(seed + 2 * i as u32);
             kit.strip((a, to), size * 0.05, color(VINE));
         }
     }
@@ -104,6 +116,7 @@ fn wreath(
         }
         let (a, p) = at(i);
         let along = a + FRAC_PI_2;
+        kit.seed(seed + 2 * i as u32 + 1);
         leaf(kit, p, along + 0.5, (size * 0.85 * g, size * 0.2 * g));
         leaf(kit, p, along + PI - 0.5, (size * 0.85 * g, size * 0.2 * g));
         if i % 2 == 0 {

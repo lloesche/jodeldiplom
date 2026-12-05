@@ -40,9 +40,13 @@ struct Frame {
 /// figure in a frame of its own ([`Kit::figure`], [`Kit::sprite`]: its
 /// middle, size and turn, mirrored or not, faded as it is), each bit in its
 /// frame's numbers ([`Kit::felt`], [`Kit::clay`], then [`Kit::put_felt`],
-/// [`Kit::put_clay`]). Every bit's hand is the kit's seed salted by the
-/// bits put since it was seeded, figure after figure, so no two bits of a
-/// seed are made by the same hand.
+/// [`Kit::put_clay`]; a strip or a leaf between two points is a figure of
+/// its own: [`Kit::strip`], [`Kit::leaf_along`]). Every bit's hand is the
+/// kit's seed salted by the bits put since it was seeded, figure after
+/// figure, so no two bits of a seed are made by the same hand. A bit put
+/// only now and then (as something grows in) shifts the hands of every bit
+/// after it: whatever is put conditionally is seeded on its own
+/// ([`Kit::seed`], by its place), so each keeps its hand.
 pub struct Kit<'a> {
     unit: f32,
     out: &'a mut Vec<Instance>,
@@ -189,8 +193,8 @@ impl<'a> Kit<'a> {
 
     /// Felt along from `a` to `b` (pixels), `half` (pixels) across either
     /// way and along at least (`half.1`), made by `felt` (given the kit in
-    /// its frame along, and the half size), cut to `outline`, as the figure
-    /// shows: the figure's own frame kept.
+    /// its frame along, and the half size), cut to `outline`: a figure of its
+    /// own, shown as the kit shows every figure.
     fn along(
         &mut self,
         (a, b): ((f32, f32), (f32, f32)),
@@ -203,17 +207,9 @@ impl<'a> Kit<'a> {
         if len < 1.0 {
             return;
         }
-        let kept = self.frame;
-        self.frame = Frame {
-            at: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
-            size: 1.0,
-            turn: (-dx).atan2(dy),
-            flip: false,
-            ..kept
-        };
+        self.figure(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), 1.0, (-dx).atan2(dy));
         let piece = felt(self, (half.0, (len / 2.0).max(half.1)));
         self.put_felt(piece, outline, 0.0);
-        self.frame = kept;
     }
 
     /// Felt laid from `a` to `b` (pixels), `thick` pixels thick either way,
@@ -259,10 +255,7 @@ fn hand_of(s: &Spray, q: u32) -> u32 {
 /// look ([`particles::Motion::makes`]) passed over whole.
 pub fn sprays(sprays: &[Spray], clock: f32, unit: f32, out: &mut Vec<Instance>) {
     let mut kit = Kit::new(unit, out);
-    for s in sprays
-        .iter()
-        .filter(|s| s.makes() && s.alive(f64::from(clock)))
-    {
+    for s in sprays.iter().filter(|s| s.makes()) {
         for q in 0..QUADS {
             let Some(p) = particles::sprite(s, q, clock) else {
                 continue;
@@ -271,6 +264,30 @@ pub fn sprays(sprays: &[Spray], clock: f32, unit: f32, out: &mut Vec<Instance>) 
                 kit.seed(hand_of(s, q));
                 make(&p, &mut kit);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A strip and a leaf laid by a kit shown at 0.3 come out at 0.3, as
+    /// its figures do, whether or not a figure came before them.
+    #[test]
+    fn a_strip_from_a_faded_kit_is_faded() {
+        let mut out = Vec::new();
+        let mut kit = Kit::new(1.0, &mut out);
+        kit.showing(0.3);
+        let white = Color::WHITE;
+        kit.strip(((0.0, 0.0), (40.0, 0.0)), 2.0, white);
+        kit.leaf_along(((0.0, 10.0), (40.0, 10.0)), 6.0, (white, white));
+        kit.figure((20.0, 30.0), 5.0, 0.0);
+        let disc = kit.felt((0.0, 0.0), (1.0, 1.0), white);
+        kit.put_felt(disc, Outline::Box, 0.0);
+        assert_eq!(out.len(), 3);
+        for i in &out {
+            assert!((i.color[3] - 0.3).abs() < 1e-6, "{:?}", i.color);
         }
     }
 }

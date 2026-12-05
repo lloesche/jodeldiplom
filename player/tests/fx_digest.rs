@@ -106,15 +106,8 @@ impl Digest {
 
     fn frame(&mut self, f: &StageFrame) {
         self.floats(&[f.clock]);
-        // What is behind the stage, where there is any (none before it was
-        // a layer of its own).
-        if !f.behind.is_empty() {
-            self.word(9);
-            for i in &f.behind {
-                self.instance(i, f.clock);
-            }
-        }
         let lists = [
+            (&f.behind, 9),
             (&f.instances, 1),
             (&f.top, 2),
             (&f.lights, 3),
@@ -248,7 +241,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 14_740_256_371_495_998_517, "{counts:?}");
+    assert_eq!(digest, 9_758_676_681_813_394_153, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in
@@ -259,5 +252,5 @@ fn the_lyrics_set_in_the_middle_draw_the_same_frames() {
     let (digest, counts) = digest(false);
     assert!(counts.get("text").is_some_and(|&n| n > 0), "{counts:?}");
     assert!(counts.get("felt").is_some_and(|&n| n > 0), "{counts:?}");
-    assert_eq!(digest, 7_970_004_020_153_120_498, "{counts:?}");
+    assert_eq!(digest, 6_967_277_062_640_364_586, "{counts:?}");
 }

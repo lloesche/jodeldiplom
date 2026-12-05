@@ -5,9 +5,9 @@
 //! [`on_seal`], over the seal's wax as it comes down. A trim only draws
 //! over what it trims: there is no hook under the sheet, none being needed
 //! yet. A new trim is a variant of `Trim`, a module here and its arms in
-//! the two hooks; what trims share
-//! is here ([`leaf`], [`kit`]). Trims are made in felt and clay as the
-//! sheet is (`docs/felt-plan.md`, stage 4: [`crate::gui::fx::crafts`]).
+//! the two hooks; what trims share is here ([`leaf`], [`kit`]). Trims are
+//! made in felt and clay as the sheet is (`docs/felt-plan.md`, stage 4:
+//! [`crate::gui::fx::crafts`]).
 
 mod flowers;
 mod holly;
