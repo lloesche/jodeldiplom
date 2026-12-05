@@ -649,7 +649,12 @@ bursts, spotlights) stays soft light following the music.
 - **Fire as light:** the one fire (`helpers::fire`) is a soft glow
   swelling and ebbing slowly along its line, no tongues: the screen's
   edges (16 % cover at most, its light 0.55 of the fire's, no embers) and
-  the lane's glow of fire (0.45 hot, round the bulbs as before).
+  the lane's glow of fire (0.45 hot, round the bulbs as before). Since
+  restored (the owner): the screen's edges burn with their tongues of
+  flame and embers again, as before stage 4, in each theme's fire's
+  colours (`edge_fire::tongues`, the edges' own); the lane's and the
+  marquee's fire stay the soft glow, and the edges' fire still keeps
+  clear of the lane's felt.
 - **Lane readability:** what the screen passes keep clear (`fx::Clear`)
   now holds the lane's felt too, so the edges' fire and the fog's haze
   never lie on it (the fog's felt lies along the bottom only); the

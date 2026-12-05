@@ -2,7 +2,8 @@
 //! stage's own [`lattice`] and [`vnoise`], which the paper reads too),
 //! fire's colours (the theme's [`Ramp`]), the one fire every burning effect
 //! draws as soft light ([`fire`]: the lane's glow of fire, round the
-//! marquee's bulbs, the screen's edges), where a line's letters sit in
+//! marquee's bulbs; the screen's edges burn with flames of their own,
+//! [`super::edge_fire`]), where a line's letters sit in
 //! their quad, and how fast a look moves; on the processor here, and in
 //! WGSL ([`wgsl`]: `fx_heat`, `fx_fire`, `fx_fire_light`, `fx_letter_up`,
 //! `fx_speed`, with the screen passes' own, [`super::screen_pass::WGSL`])
