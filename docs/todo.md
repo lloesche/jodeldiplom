@@ -272,6 +272,15 @@ Refactors, roughly in the order they unblock each other.
   it is** (the songs it skipped sit before the heard one, so they count
   as played): document it in INTERACTIONS, or record the skip so an
   undo puts them back as upcoming.
+## Mixer
+
+- **`Msg::refuse` has a catch-all arm:** list the message types that carry
+  no reply, so a new one with a reply fails to compile until it is told
+  how to be refused at the end of `run`.
+- **`first_wait` has no test:** a mixer busy from its first turn until a
+  first idle wait mid-run, its allocations counted.
+- **`App::meters` takes the peaks** as the Mixer tab's look does: say so
+  in its doc, or put it behind the `test-support` feature.
 ## Playback engine
 
 - **A queue whose every track is refused never ends:** with no route for
