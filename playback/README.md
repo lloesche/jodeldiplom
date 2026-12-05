@@ -233,7 +233,7 @@ Events (`Event`), track events in the order they are heard:
 |---|---|
 | `QueueChanged { queue, current }` | after `Load`, `Enqueue`, `Remove`, `Move` and `Arrange` (once each) |
 | `State(Playing \| Paused \| Stopped)` | play state changes |
-| `TrackStarted(TrackStart)` | a track starts to be heard: `info` (format, tags, cover), `route`, `output` (`StreamInfo`), `device`, `bit_perfect`, and `head`, the head it plays on (0 the first, 1 a desk's second: a transition's next track) |
+| `TrackStarted(TrackStart)` | a track starts to be heard: `info` (format, tags, cover), `route`, `output` (`StreamInfo`), `device`, `bit_perfect`, and `head`, the head it plays on (0 the first, 1 a desk's second: a transition's next track); after the `State` of the command that started it (`Playing`, or `Paused` when played or sought while paused), even when due at once, so it never comes with nothing playing; a track that follows by itself has no `State` of its own |
 | `Position { index, head, seconds, frame, output_frame, key }` | each time the output has played `position_interval` more (by frames played, not the wall clock); `output_frame` counts that head's frames; `key` is the key heard there, in semitones |
 | `Seeked { index, seconds }` | a seek took effect |
 | `Clipped { index, samples, output_frame }` | the resampler or the source's requantization clipped (the count since the track or the seek started; at most four a second of output) |

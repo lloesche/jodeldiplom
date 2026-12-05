@@ -281,7 +281,12 @@ pub enum Event {
     },
     /// The play state changed.
     State(PlayState),
-    /// A track started to be heard.
+    /// A track started to be heard. It comes after the [`Event::State`] of
+    /// the command that started it (`Playing`, or `Paused` for one played
+    /// or sought while paused), even when its start is due at once (an
+    /// output whose clock is at its first frame): a listener never sees a
+    /// track started with nothing playing. A track that follows by itself
+    /// (the next one, gapless or by a transition) has no `State` of its own.
     TrackStarted(Box<TrackStart>),
     /// The position, as heard.
     Position(Position),
