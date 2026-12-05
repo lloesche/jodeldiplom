@@ -130,13 +130,15 @@ one or more ways:
   and clay, `fx::crafts`);
 - **lyric treatments:** a function of a letter's colour and coverage, a
   pipeline each (`stage::gpu::Group::Lyric`), on the shouts or the line
-  sung: the rainbow, the lyrics on fire, frosted. On the line sung a
-  treatment goes on the part sung alone (`fx::Treat::apply` marks the
-  text, the stage's shader leaves the part still to sing plain); the
+  sung: the rainbow, the lyrics on fire, frosted. A treatment goes on
+  text's filled side alone (left of its split; a shout is all filled),
+  the stage's shader leaving the rest plain: on the line sung, the part
+  sung (`stage::dress_line_sung`, the stage's one way to dress it); the
   letters keep strong colours down to their feet (the fire short of white
   hot, the frost a strong ice blue), and the part still to sing steps
-  back to the dim ink and towards the pill's ground as the treatment grows
-  (fully by 0.3, Amazing's fire: `stage::lines::still_to_sing`). A test
+  back to the dim ink and towards the pill's ground as the treatment
+  shows (fully by 0.3, the least a tier holds one at, Amazing's fire; a
+  test holds that to the tier table). A test
   holds the two sides at least 0.15 apart in OKLab, row by row of the
   letters, in every theme, every treatment and none (plain, the accent on
   Classic's cream is 0.16);

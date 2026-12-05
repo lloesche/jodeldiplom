@@ -241,7 +241,7 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 5_261_200_251_994_060_477, "{counts:?}");
+    assert_eq!(digest, 10_041_074_014_739_385_533, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in

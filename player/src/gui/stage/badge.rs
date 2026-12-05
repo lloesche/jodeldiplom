@@ -393,7 +393,8 @@ impl Stage {
             &label,
             (px, pop),
             at,
-            f32::NEG_INFINITY,
+            // All of it the filled side: the side a treatment goes on.
+            f32::INFINITY,
             (ink, ink),
         );
         if let (Some(n), Some(t)) = (number, fx::treatment(Text::Shout, effects)) {

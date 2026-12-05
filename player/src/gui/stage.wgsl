@@ -221,10 +221,10 @@ fn pill(o: Out, p: vec2<f32>, bubble: bool) -> vec4<f32> {
     return shade_skin(o, d, down, s.w);
 }
 
-// Text: its coverage from the atlas, filled left of the split, in its
-// pipeline's lyric treatment (`treat`; plain text as it is): on all of it,
-// or (`strain.w` set: the line sung, `fx::Treat::apply`) on the part sung
-// alone, the part still to sing plain.
+// Text: its coverage from the atlas, filled (`color2`) left of the split
+// and the rest (`color`) right of it; the filled side in its pipeline's
+// lyric treatment (`treat`; plain text as it is), the rest always plain
+// (a shout is all filled: its split past its right end).
 fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     let t = (p - o.quad.xy) / max(o.quad.zw - o.quad.xy, vec2<f32>(1.0));
     // Kept inside its own texels (their centres): never a column of the
@@ -232,18 +232,12 @@ fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     let texel = clamp(mix(o.uv.xy, o.uv.zw, t), o.uv.xy + vec2<f32>(0.5), o.uv.zw - vec2<f32>(0.5));
     let uv = texel / screen.atlas;
     let a = textureSampleLevel(atlas, soft, uv, 0.0).r;
-    let filled = smoothstep(o.params.y - 0.75, o.params.y + 0.75, p.x);
-    if o.strain.w > 0.5 {
-        let sung = treat(o.color2.rgb, o.color2.a * a, o, p);
-        let rest = o.color.a * a;
-        let alpha = mix(sung.a, rest, filled);
-        let premul = mix(sung.rgb * sung.a, o.color.rgb * rest, filled);
-        return over_plus(premul / max(alpha, 1e-6), alpha, vec3<f32>(0.0));
-    }
-    let col = mix(o.color2.rgb, o.color.rgb, filled);
-    let alpha = mix(o.color2.a, o.color.a, filled) * a;
-    let c = treat(col, alpha, o, p);
-    return over_plus(c.rgb, c.a, vec3<f32>(0.0));
+    let rest = smoothstep(o.params.y - 0.75, o.params.y + 0.75, p.x);
+    let filled = treat(o.color2.rgb, o.color2.a * a, o, p);
+    let rest_a = o.color.a * a;
+    let alpha = mix(filled.a, rest_a, rest);
+    let premul = mix(filled.rgb * filled.a, o.color.rgb * rest_a, rest);
+    return over_plus(premul / max(alpha, 1e-6), alpha, vec3<f32>(0.0));
 }
 
 // The diploma's sheet as it was baked (`stage_gpu::bake`), `shape.xy`

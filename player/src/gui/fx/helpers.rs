@@ -59,8 +59,8 @@ pub(super) fn fire_light(k: f32, fire: &Ramp) -> [f32; 3] {
 /// of the way down. A face's size is its ascent and descent together, and
 /// the quad is 1.3 sizes high: for the game's line face, the baseline
 /// about 0.57 of the way down, the capitals' tops about 0.18.
-const CAPS: f32 = 0.18;
-const FEET: f32 = 0.57;
+pub(super) const CAPS: f32 = 0.18;
+pub(super) const FEET: f32 = 0.57;
 
 /// How far up a line's letters `y` (pixels) is in its text's quad `bx`
 /// (left, top, right, bottom): 0 at their feet, 1 at their capitals' tops,

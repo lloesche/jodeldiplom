@@ -13,7 +13,9 @@ use iced::Color;
 
 use super::gpu::Instance;
 use super::{Face, Stage};
-use crate::gui::fx::{self, Frame, Text};
+use crate::gui::fx::{self, Frame, Text, Treat};
+use crate::gui::style::mix;
+use crate::theme::Ui;
 use crate::view::karaoke::{KaraokePicture, LineKind, LyricLine};
 
 /// The line sung and the next: their tops, shares of the height.
@@ -26,27 +28,34 @@ fn big(h: f32) -> f32 {
 
 /// How far the part still to sing steps back at most (towards the pill's
 /// ground, from the dim ink), and the treatment's strength it has stepped
-/// all the way back by (the least a tier holds a treatment at, Amazing's
-/// fire: [`crate::tiers`]).
+/// all the way back by: the least any tier holds a treatment of the line
+/// sung at (Amazing's fire; a test holds it to the tier table).
 const STEP_BACK: f32 = 0.45;
 const STEPPED_BY: f32 = 0.3;
 
 /// The colour of the line sung's part still to sing in `ui`, under a
-/// lyric treatment as strong as `level` (0: none): the ink, stepping back
-/// as the treatment grows (to the dim ink, then towards the ground), so
-/// the part sung, in its treatment's strong colours, stands out the more
-/// the hotter it burns.
-pub fn still_to_sing(ui: &crate::theme::Ui, level: f32) -> Color {
-    let s = (level / STEPPED_BY).clamp(0.0, 1.0);
-    let mix = |a: Color, b: Color, t: f32| Color {
-        r: a.r + (b.r - a.r) * t,
-        g: a.g + (b.g - a.g) * t,
-        b: a.b + (b.b - a.b) * t,
-        a: 1.0,
-    };
+/// lyric treatment showing as strong as `strength` (0: none): the ink,
+/// stepping back as the treatment grows (to the dim ink, then towards the
+/// ground), so the part sung, in its treatment's strong colours, stands
+/// out the more the hotter it burns.
+pub(crate) fn still_to_sing(ui: &Ui, strength: f32) -> Color {
+    let s = (strength / STEPPED_BY).clamp(0.0, 1.0);
     mix(mix(ui.ink, ui.dim_ink, s), ui.ground, STEP_BACK * s)
 }
 
+/// The line sung's `run` of text (drawn with its part sung, left of its
+/// split, in the accent) dressed in `ui` at `clock` (the singing's time)
+/// for the lyric treatment on it, if any: its part sung in the treatment,
+/// its part still to sing ([`still_to_sing`], as strong as the treatment
+/// shows now) keeping how much it shows. The stage's one way to dress the
+/// line sung, which the effects' digests and frames go through too.
+pub fn dress_line_sung(run: &mut Instance, treat: Option<Treat>, ui: &Ui, clock: f32) {
+    let rest = still_to_sing(ui, treat.map_or(0.0, |t| t.strength_at(clock)));
+    run.color = [rest.r, rest.g, rest.b, run.color[3]];
+    if let Some(t) = treat {
+        t.apply(run);
+    }
+}
 /// The lyric band in the window's `area`: from the line sung's top to the
 /// next's bottom (the next a little smaller: [`LINES`]).
 pub(crate) fn band((_, y, _, h): (f32, f32, f32, f32)) -> (f32, f32) {
@@ -177,13 +186,9 @@ impl Stage {
                 f32::NEG_INFINITY
             };
             // Plain on its pill: the line coming dimmer, the part sung in
-            // the accent (and its treatment), the part still to sing
-            // stepping back as the treatment grows.
+            // the accent; the line sung then dressed for its treatment.
             let rest = if line.kind == LineKind::Current {
-                ink(
-                    still_to_sing(ui, treat.map_or(0.0, |t| t.level())),
-                    0.97 * alpha,
-                )
+                ink(ui.ink, 0.97 * alpha)
             } else {
                 ink(ui.dim_ink, alpha)
             };
@@ -196,9 +201,8 @@ impl Stage {
                 split,
                 (rest, ink(ui.accent, alpha)),
             );
-            let sung = run.filter(|_| line.kind == LineKind::Current);
-            if let (Some(run), Some(t)) = (sung, treat) {
-                t.apply(run);
+            if let Some(run) = run.filter(|_| line.kind == LineKind::Current) {
+                dress_line_sung(run, treat, ui, effects.clock as f32);
             }
         }
     }
@@ -208,17 +212,24 @@ impl Stage {
 mod tests {
     use super::*;
     use crate::dough::colour::{contrast, linear, oklab, srgb};
-    use crate::gui::fx::lyric_fire::QUAD;
-    use crate::gui::fx::Fx;
-    use crate::theme::THEMES;
+    use crate::gui::fx::lyric_fire::{letters_in_quad, treated, QUAD};
+    use crate::gui::fx::{Board, Effects, Fx, Music, Use};
+    use crate::gui::stage::gpu::Shape;
+    use crate::theme::{Theme, THEMES};
 
     /// The least OKLab distance (ΔE, 0 to about 1) between the part sung
     /// and the part still to sing, on the pill. A just noticeable
     /// difference is about 0.02; the plain accent on Classic's cream ink
     /// (yellow on cream, the closest pair of any theme, which reads at a
-    /// glance) is 0.16 on the pill. So every treatment at every strength must keep the
-    /// split at least about as clear as that: seven and more steps apart.
+    /// glance) is 0.16 on the pill. So every treatment at every strength
+    /// must keep the split at least about as clear as that: seven and more
+    /// steps apart.
     const CLEAR: f32 = 0.15;
+
+    /// The treatments of the line sung.
+    fn sung_treatments() -> impl Iterator<Item = Fx> {
+        (Fx::ALL.into_iter()).filter(|f| f.spec().lyric.is_some_and(|l| l.on == Text::Sung))
+    }
 
     /// `c` (sRGB) covering `a` of the pill's `ground`, blended in linear
     /// light as the frame blends: the colour seen (sRGB).
@@ -231,58 +242,82 @@ mod tests {
         [c.r, c.g, c.b]
     }
 
+    /// The part sung of a letter fully covering pixel `px` of the
+    /// references' quad at `time`, in `theme`'s accent and `treatment` as
+    /// strong as `strength`: its colour (straight sRGB) and coverage.
+    fn sung(
+        theme: &Theme,
+        treatment: Option<Fx>,
+        px: (f32, f32),
+        (time, strength): (f32, f32),
+    ) -> [f32; 4] {
+        let a = theme.ui.accent;
+        match treatment {
+            None => [a.r, a.g, a.b, 1.0],
+            Some(fx) => treated(fx, rgb(a), px, (time, strength), theme),
+        }
+    }
+
+    /// The mean OKLab distance from `rest` of the part sung along the row
+    /// of the references' quad at `y` (across most of it, at a few
+    /// times), seen on the pill.
+    fn row_distance(
+        theme: &Theme,
+        treatment: Option<Fx>,
+        y: f32,
+        strength: f32,
+        rest: [f32; 3],
+    ) -> f32 {
+        let (mut sum, mut n) = (0.0f32, 0.0f32);
+        for i in 0..64 {
+            let x = QUAD[0] + 60.0 + i as f32 * (QUAD[2] - QUAD[0] - 120.0) / 63.0;
+            for time in [0.0, 0.7, 1.9] {
+                let c = sung(theme, treatment, (x, y), (time, strength));
+                let lab = oklab(over([c[0], c[1], c[2]], c[3], theme.ui.ground));
+                sum += (0..3)
+                    .map(|j| (lab[j] - rest[j]).powi(2))
+                    .sum::<f32>()
+                    .sqrt();
+                n += 1.0;
+            }
+        }
+        sum / n
+    }
+
     /// For every theme and every treatment of the line sung (and none), at
     /// every strength: the part sung (the accent, through the treatment's
     /// processor reference, the shader's own maths) differs from the part
     /// still to sing by [`CLEAR`] at least on average over each row of its
-    /// pixels, row by row from the capitals' tops to the letters' feet (where the fire's heat was white hot and
-    /// matched the cream ink). And the part still to sing, stepped back,
-    /// still reads on the pill.
+    /// pixels, row by row from the capitals' tops to the letters' feet
+    /// (where the fire's heat was white hot and matched the cream ink).
+    /// And the part still to sing, stepped back, still reads on the pill.
     #[test]
     fn the_part_sung_stands_out_from_the_part_still_to_sing() {
-        let treated = Fx::ALL
-            .into_iter()
-            .filter(|f| f.spec().lyric.is_some_and(|l| l.on == fx::Text::Sung));
-        let treatments: Vec<Option<Fx>> = std::iter::once(None).chain(treated.map(Some)).collect();
+        let treatments: Vec<Option<Fx>> = std::iter::once(None)
+            .chain(sung_treatments().map(Some))
+            .collect();
         assert!(treatments.len() >= 3, "{treatments:?}");
+        let (top, feet) = letters_in_quad();
         let mut least = (f32::MAX, String::new());
         for theme in THEMES {
             let ui = &theme.ui;
             for &treatment in &treatments {
-                let levels: &[f32] = if treatment.is_some() {
+                let strengths: &[f32] = if treatment.is_some() {
                     &[0.3, 0.6, 1.0]
                 } else {
                     &[0.0]
                 };
-                for &level in levels {
-                    let rest = still_to_sing(ui, level);
-                    let seen = over(rgb(rest), 0.97, ui.ground);
+                for &strength in strengths {
+                    let seen = over(rgb(still_to_sing(ui, strength)), 0.97, ui.ground);
                     let on_pill = contrast(seen, rgb(ui.ground));
-                    assert!(on_pill >= 3.0, "{}: {level}: {on_pill}", theme.name);
+                    assert!(on_pill >= 3.0, "{}: {strength}: {on_pill}", theme.name);
                     let rest = oklab(seen);
-                    let mut worst = f32::MAX;
-                    for row in 0..12 {
-                        let up = 0.18 + 0.39 * (row as f32 + 0.5) / 12.0;
-                        let y = QUAD[1] + (QUAD[3] - QUAD[1]) * up;
-                        let (mut sum, mut n) = (0.0f32, 0.0f32);
-                        for i in 0..64 {
-                            let x = QUAD[0] + 60.0 + i as f32 * (QUAD[2] - QUAD[0] - 120.0) / 63.0;
-                            for time in [0.0, 0.7, 1.9] {
-                                let c = sung(theme, treatment, (x, y), time, level);
-                                let lab = oklab(over([c[0], c[1], c[2]], c[3], ui.ground));
-                                sum += (0..3)
-                                    .map(|j| (lab[j] - rest[j]).powi(2))
-                                    .sum::<f32>()
-                                    .sqrt();
-                                n += 1.0;
-                            }
-                        }
-                        worst = worst.min(sum / n);
-                    }
-                    let name = format!("{} {treatment:?} {level}", theme.name);
-                    eprintln!("{name}: ΔE {worst:.3}");
+                    let worst = (0..12)
+                        .map(|row| top + (feet - top) * (row as f32 + 0.5) / 12.0)
+                        .map(|y| row_distance(theme, treatment, y, strength, rest))
+                        .fold(f32::MAX, f32::min);
                     if worst < least.0 {
-                        least = (worst, name);
+                        least = (worst, format!("{} {treatment:?} {strength}", theme.name));
                     }
                 }
             }
@@ -290,30 +325,106 @@ mod tests {
         assert!(least.0 >= CLEAR, "{least:?}");
     }
 
-    /// The part sung of a letter fully covering pixel `px` of the
-    /// references' quad at `time`, in `theme`'s accent and `treatment` as
-    /// strong as `level`: its colour (straight sRGB) and coverage.
-    fn sung(
-        theme: &crate::theme::Theme,
-        treatment: Option<Fx>,
-        px: (f32, f32),
-        time: f32,
-        level: f32,
-    ) -> [f32; 4] {
-        let a = theme.ui.accent;
-        let Some(fx) = treatment else {
-            return [a.r, a.g, a.b, 1.0];
+    /// The part still to sing has stepped all the way back by the least
+    /// strength any tier holds, fires or reaches a treatment of the line
+    /// sung at: no tier shows one with the split less than fully clear.
+    #[test]
+    fn it_steps_back_fully_by_the_least_a_tier_treats_the_line_at() {
+        let least = (crate::tiers::TIERS.iter())
+            .flat_map(|t| [t.fx.held, t.fx.on_phrase, t.fx.on_rung, t.fx.at_rung])
+            .flatten()
+            .filter(|u| sung_treatments().any(|f| f == u.fx))
+            .map(|u| u.strength)
+            .fold(f32::MAX, f32::min);
+        assert_eq!(STEPPED_BY, least);
+    }
+
+    static FIRE: [Use; 1] = [Use::of(Fx::LyricFire, 0.6)];
+
+    /// A line of `text` of `kind`, `fill` of it sung.
+    fn line(text: &str, kind: LineKind, fill: f64, id: usize) -> LyricLine {
+        LyricLine {
+            text: text.into(),
+            fill,
+            kind,
+            id: Some(id),
+            alpha: 1.0,
+            notes: Vec::new(),
+            hits: Vec::new(),
+            liquid: Vec::new(),
+            trail: Vec::new(),
+            voice: None,
+        }
+    }
+
+    /// Through the stage's own drawing of the lines, half of the line sung
+    /// sung, with the fire held on it and with nothing: the line sung's
+    /// run has the accent on its filled side (where the treatment goes)
+    /// and the part still to sing stepped back as far as the fire shows
+    /// ([`still_to_sing`]), in the fire's treatment (none without it),
+    /// split inside the line; the line coming is all on its plain side,
+    /// in the dim ink, never treated.
+    #[test]
+    fn the_stage_dresses_the_part_sung_alone() {
+        use crate::gui::shine::Glow;
+        use crate::gui::streak::Step;
+        let row = Effects {
+            held: &FIRE,
+            ..Effects::NONE
         };
-        let r = fx.spec().reference.expect("a treatment's reference");
-        let mut ins = vec![
-            [a.r, a.g, a.b, 1.0],
-            [px.0, px.1, time, level],
-            fx.spec().params,
-        ];
-        ins.extend(theme.fire.uniform());
-        ins.truncate(r.ins);
-        let o = (r.cpu)(&ins)[0];
-        let k = o[3].max(1e-6);
-        [o[0] / k, o[1] / k, o[2] / k, o[3]]
+        let glow = Glow {
+            level: 1.0,
+            from: 1.0,
+            since: 0.0,
+        };
+        let step = Step {
+            tier: Some(crate::tiers::Tier::ALL[0]),
+            glow,
+            ..Step::default()
+        };
+        let on = Board::default().frame_of([(1.0, &row)].into_iter(), &step, &Music::NEUTRAL, 2.0);
+        let off = Board::default().frame_of(
+            [(1.0, &row)].into_iter(),
+            &Step::default(),
+            &Music::NEUTRAL,
+            2.0,
+        );
+        let picture = KaraokePicture {
+            bar: 0.2,
+            reach: 0.0,
+            lines: vec![
+                line("Shine on tonight", LineKind::Current, 0.5, 0),
+                line("we sing along", LineKind::Next, 0.0, 1),
+            ],
+            count: None,
+            cue: None,
+            controls: None,
+            next: None,
+            before: Vec::new(),
+            moved: 1.0,
+            score: None,
+            result: None,
+        };
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        for (frame, strength) in [(&on, 0.6), (&off, 0.0)] {
+            let mut stage = Stage::default();
+            let mut out = Vec::new();
+            stage.lines(&mut out, &picture, area, frame);
+            let runs: Vec<&Instance> = out.iter().filter(|i| i.is(Shape::Text)).collect();
+            let [sung, coming] = runs[..] else {
+                panic!("{runs:?}")
+            };
+            let ui = &frame.theme.ui;
+            let ink = |c: Color, a: f32| [c.r, c.g, c.b, a];
+            let (left, right) = (sung.quad[0], sung.quad[2]);
+            assert!(sung.params[1] > left && sung.params[1] < right, "{sung:?}");
+            assert_eq!(sung.color2, ink(ui.accent, 1.0));
+            assert_eq!(sung.color, ink(still_to_sing(ui, strength), 0.97));
+            let treated = fx::Treat::of(sung).map(|(fx, _)| fx);
+            assert_eq!(treated, (strength > 0.0).then_some(Fx::LyricFire));
+            assert_eq!(coming.params[1], f32::NEG_INFINITY);
+            assert_eq!(coming.color, ink(ui.dim_ink, 0.75));
+            assert_eq!(fx::Treat::of(coming), None);
+        }
     }
 }

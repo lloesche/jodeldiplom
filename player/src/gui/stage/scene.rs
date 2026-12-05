@@ -21,7 +21,7 @@ impl Stage {
     /// where it does not; the score under it, kept above the controls' bar
     /// while it shows; Next's button over it all while the mode waits for
     /// it; and the count-in (or the cue) over everything, drawn last, kept
-    /// above the controls' bar too. None where there is nothing to draw.
+    /// above the controls' bar too (never over the result screen). None where there is nothing to draw.
     pub fn scene(
         &mut self,
         (song, lane): (&Song, bool),
@@ -37,24 +37,24 @@ impl Stage {
         self.targets.clear();
         // What lies under the lane (as the pixmap did): the lines set in
         // the middle, the score; over it, the bubbles of the lines set in
-        // the middle. The count-in (and the cue after a break) over it all.
+        // the middle. The count-in (and the cue after a break) over it all,
+        // last.
         let (mut under, mut over, mut sprays) = (Vec::new(), Vec::new(), Vec::new());
-        let mut count = Vec::new();
         let which = if lane { Which::Info } else { Which::All };
         let into = (&mut under, &mut over, &mut sprays);
         let rim = self.lyrics(into, picture, (area, which));
-        self.count(&mut count, picture, area, song.theme);
         self.score(&mut under, picture, area, dt, song.theme);
+        let (x, y, w, h) = area;
+        let above = [x, y, x + w, y + h * (1.0 - picture.bar)];
         if picture.controls.is_some() {
-            let (x, y, w, h) = area;
-            let above = [x, y, x + w, y + h * (1.0 - picture.bar)];
             clip(&mut under, 0, above);
-            clip(&mut count, 0, above);
         }
         let word = picture.next.map_or("Next", |n| n.word.text());
         let place = Place::of(self, area, picture.reach, word);
         let dress = (tint, song.theme);
-        let (mut frame, button, always) = match self.result(picture, dress, area, &place) {
+        let result = self.result(picture, dress, area, &place);
+        let shows_result = result.is_some();
+        let (mut frame, button, always) = match result {
             Some((frame, button)) => (frame, button, true),
             None => {
                 let mut frame = if lane {
@@ -86,8 +86,15 @@ impl Stage {
             self.next_button(&mut frame.top, &place, look, song.theme);
         }
         // The count-in last of all: over the lane, the effects and the
-        // shapes over everything, at the start and on resuming alike.
-        frame.top.append(&mut count);
+        // shapes over everything, at the start and on resuming alike;
+        // never over the result screen (its certificate stands alone).
+        if !shows_result {
+            let from = frame.top.len();
+            self.count(&mut frame.top, picture, area, song.theme);
+            if picture.controls.is_some() {
+                clip(&mut frame.top, from, above);
+            }
+        }
         frame.uploads.append(&mut self.atlas.uploads);
         let empty = frame.behind.is_empty()
             && frame.instances.is_empty()

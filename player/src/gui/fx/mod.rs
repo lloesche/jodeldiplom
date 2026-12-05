@@ -595,25 +595,21 @@ pub struct Treat {
 }
 
 impl Treat {
-    /// `text` (an instance of text) in this treatment: the line sung's
-    /// on its part sung alone (`strain.w` 1: the stage's shader leaves the
-    /// part still to sing plain, so where the singing is reads at a
-    /// glance), a shout's on all of it.
+    /// `text` (an instance of text) in this treatment: its filled side
+    /// (left of its split; a shout is all filled), the stage's shader
+    /// leaving the rest plain.
     pub fn apply(&self, text: &mut Instance) {
         let [a, b, c] = self.strain;
         text.params[3] = self.code;
-        let sung_only = self.on() == Some(Text::Sung);
-        text.strain = [a, b, c, if sung_only { 1.0 } else { 0.0 }];
+        text.strain = [a, b, c, 0.0];
     }
 
-    /// The text it goes on.
-    pub fn on(&self) -> Option<Text> {
-        Fx::of_treatment(self.code)?.spec().lyric.map(|l| l.on)
-    }
-
-    /// How strong it is held (its level, 0 to 1).
-    pub fn level(&self) -> f32 {
-        self.strain[0].clamp(0.0, 1.0)
+    /// How strong it shows at `clock` (the singing's time), as the shader
+    /// eases it (`crate::gui::shine::shine_at`), 0 to 1.
+    pub fn strength_at(&self, clock: f32) -> f32 {
+        let [level, from, since] = self.strain;
+        let glow = crate::gui::shine::Glow { level, from, since };
+        crate::gui::shine::shine_at(&glow, clock).0.clamp(0.0, 1.0)
     }
 
     /// The treatment of `text`, if it is in one.
@@ -867,14 +863,16 @@ mod tests {
         let shout = treatment(Text::Shout, &frame).expect("the rainbow");
         assert_eq!(shout.code, Fx::Rainbow.treatment_code());
         assert_eq!(shout.strain, glow.triple());
-        // The line sung's treatment marks its text sung-only (the part
-        // still to sing stays plain); a shout's all of it.
-        let mut text = Instance::default();
-        sung.apply(&mut text);
-        assert_eq!((sung.on(), text.strain[3]), (Some(Text::Sung), 1.0));
-        shout.apply(&mut text);
-        assert_eq!((shout.on(), text.strain[3]), (Some(Text::Shout), 0.0));
-        assert_eq!(sung.level(), 0.6);
+        // Held, it shows as strong as it is held at any time.
+        assert_eq!((sung.strength_at(0.0), sung.strength_at(9.0)), (0.6, 0.6));
+        // Rising, it shows as the shader eases it: none at first, all of
+        // it once risen.
+        let rising = Treat {
+            strain: [1.0, 0.0, 5.0],
+            ..sung
+        };
+        let at = |t: f32| rising.strength_at(t);
+        assert!(at(5.0) < 0.01 && (0.1..0.9).contains(&at(5.12)) && at(6.0) > 0.99);
         let none =
             Board::default().frame_of(rows.into_iter(), &Step::default(), &Music::NEUTRAL, 2.0);
         assert_eq!(treatment(Text::Sung, &none), None);

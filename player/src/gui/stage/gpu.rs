@@ -137,10 +137,12 @@ kinds! {
     /// `color`, glowing `shape[3]` in `color2`.
     Disc: "disc", Plain;
     /// Text from the atlas: `uv` its texels there, drawn over the quad;
-    /// left of `params[1]` (pixels across the window) in `color2`, right of
-    /// it in `color`; turned by `params[2]`; in a lyric treatment where
-    /// `params[3]` says (its code, its strength's easing in `strain[0..3]`:
-    /// [`crate::gui::fx::Treat`]). Where `shape[3]` is set, it pops round
+    /// left of `params[1]` (pixels across the window) in `color2` (its
+    /// filled side; text all of one colour is all filled, its split at
+    /// +infinity), right of it in `color`; turned by `params[2]`; its filled
+    /// side in a lyric treatment where `params[3]` says (its code, its
+    /// strength's easing in `strain[0..3]`: [`crate::gui::fx::Treat`]), the
+    /// rest always plain. Where `shape[3]` is set, it pops round
     /// (`shape[0]`, `shape[1]`) from `shape[2]` and shows `shape[3]`
     /// seconds ([`super::shapes::glory::label_pop`]).
     Text: "text", Plain;
@@ -231,7 +233,9 @@ pub struct Instance {
     /// Atlas texels, or a fill's span.
     pub uv: [f32; 4],
     /// A bubble's strain (and its liquid's): its pressure, when it bursts,
-    /// its wobble's phase, its [`flags`].
+    /// its wobble's phase, its [`flags`]; text's lyric treatment's easing
+    /// ([`Shape::Text`]); a piece of felt or clay's own numbers
+    /// ([`super::shapes::made`]).
     pub strain: [f32; 4],
 }
 

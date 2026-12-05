@@ -61,7 +61,7 @@ use self::gpu::{Instance, Shape, StageFrame};
 use self::palette::{rgba, Rgb, ACTIVE, CORAL, GOLD, GOLD_TOP, WHITE};
 use self::shade::Shade;
 use self::shapes::made::{self, role};
-pub use lines::still_to_sing;
+pub use lines::dress_line_sung;
 pub use result::Tint;
 
 use crate::core::State;

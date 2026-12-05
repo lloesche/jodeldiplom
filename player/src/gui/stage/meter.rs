@@ -381,7 +381,8 @@ impl Stage {
             &label,
             (px, 1.0),
             (mx - tw / 2.0, ty),
-            f32::NEG_INFINITY,
+            // All of it the filled side: the side a treatment goes on.
+            f32::INFINITY,
             (rgba(c, 1.0), rgba(c, 1.0)),
         );
         // Each copy and the letters popping round their middle and fading

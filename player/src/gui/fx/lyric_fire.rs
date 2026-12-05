@@ -201,6 +201,38 @@ pub(super) fn samples() -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// Where the letters stand in [`QUAD`]: their capitals' tops and their
+/// feet (pixels down), as the stage lays a line out in its quad.
+#[cfg(test)]
+pub(crate) fn letters_in_quad() -> (f32, f32) {
+    use super::helpers::{CAPS, FEET};
+    let high = QUAD[3] - QUAD[1];
+    (QUAD[1] + high * CAPS, QUAD[1] + high * FEET)
+}
+
+/// What the lyric treatment `fx` makes of a letter of colour `col`
+/// (straight sRGB) fully covering pixel `px` of [`QUAD`] at `time`, as
+/// strong as `strength`, in `theme`: through its reference
+/// ([`Spec::reference`]), one sample laid out as [`samples`] lays them
+/// (colour and coverage; where, when, how strong; its look; the theme's
+/// fire, for those that read it). Its colour (straight) and coverage.
+#[cfg(test)]
+pub(crate) fn treated(
+    fx: super::Fx,
+    col: [f32; 3],
+    px: (f32, f32),
+    (time, strength): (f32, f32),
+    theme: &crate::theme::Theme,
+) -> [f32; 4] {
+    let r = fx.spec().reference.expect("a treatment's reference");
+    let mut ins = vec![[col[0], col[1], col[2], 1.0], [px.0, px.1, time, strength]];
+    ins.push(fx.spec().params);
+    ins.extend(theme.fire.uniform());
+    ins.truncate(r.ins);
+    let o = (r.cpu)(&ins)[0];
+    let k = o[3].max(1e-6);
+    [o[0] / k, o[1] / k, o[2] / k, o[3]]
+}
 /// A treatment's colour and coverage, premultiplied: a colour where
 /// nothing covers (as little as a GPU flushes to none) is no colour.
 pub(super) fn premultiplied(c: [f32; 4]) -> [f32; 4] {

@@ -1243,7 +1243,7 @@ glow ends well before the line, the slammed word lands between the top of the sc
 hundredths of a second, and the line on fire keeps its letters' shapes
 and brightness, on the part sung only. The count-in is drawn last, over
 everything (the lane, the effects, the shapes over everything), at the
-start and on resuming alike. Each of these is an effect the tier's row lists in the
+start and on resuming alike, and never over the result screen. Each of these is an effect the tier's row lists in the
 tier table (`tiers.rs`, a row a tier: its bars, its rung, its colours,
 glow, sounds and sticker; the effects are `gui::fx`): held while the
 singing is at the tier (eased between the rows as the glow eases),

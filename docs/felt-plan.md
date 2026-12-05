@@ -653,18 +653,22 @@ ground felt); `frame_cost --png` in every theme.
   bake keeps its alpha.
 - **Count-in on top** (`stage/scene.rs`): the count-in (and the cue after
   a break) goes last into the shapes over everything, after Next's
-  button, kept above the controls' bar as before; it was in the shapes
+  button, kept above the controls' bar as before, and never over the
+  result screen; it was in the shapes
   under the lane, hidden by its felt once the lane was opaque.
   `tests/count_in.rs` holds it, at the start and on resuming mid-song
   over a song with notes; `patch_frames count` also shoots it on
   resuming (`resumeN`).
-- **The line sung's split** (`stage/lines.rs`, `fx::Treat::apply`,
-  `stage.wgsl`'s `text`): a lyric treatment goes on the part sung alone,
-  the part still to sing plain and stepping back while one is on (the dim
-  ink, then 0.45 towards the ground, fully by 0.3); the fire heats the
+- **The line sung's split** (`stage/lines.rs`'s `dress_line_sung`,
+  `stage.wgsl`'s `text`): a lyric treatment goes on text's filled side
+  alone (the shouts are all filled), so on the line sung on the part sung;
+  the part still to sing stays plain and steps back as the treatment shows
+  (eased as the shader eases it: the dim ink, then 0.45 towards the
+  ground, fully by 0.3); the fire heats the
   letters to the ramp's fourth stop at most (short of white hot), the
   frost turns them a strong ice blue. A test holds the two sides 0.15 apart
   in OKLab in every theme, treatment and strength.
+
 ## Verification
 
 - **Unit tests:** pair choice, chip-set rule, ink choice, the dye rules

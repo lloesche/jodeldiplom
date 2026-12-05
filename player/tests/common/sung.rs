@@ -16,7 +16,7 @@ use jodeldiplom::gui::fx::{self, At, Board, By, Effects, Music, Out, Text};
 use jodeldiplom::gui::particles::Spray;
 use jodeldiplom::gui::shine::Glow;
 use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
-use jodeldiplom::gui::stage::{Lane, Stage};
+use jodeldiplom::gui::stage::{dress_line_sung, Lane, Stage};
 use jodeldiplom::gui::streak::Step;
 use jodeldiplom::tiers::TIERS;
 use jodeldiplom::view::karaoke::{timed_lines, KaraokePicture, Score};
@@ -250,16 +250,13 @@ pub fn with_effects(
     );
     if let (Some(t), At::Screen { band, .. }) = (fx::treatment(Text::Sung, &drawn), screen) {
         // The line sung: the text in the lyric band with a split along it,
-        // its part still to sing stepping back as the stage has it.
-        let rest = jodeldiplom::gui::stage::still_to_sing(&f.theme.ui, t.level());
+        // dressed as the stage dresses it.
+        let (theme, clock) = (f.theme, f.clock);
         let sung = f
             .instances
             .iter_mut()
             .filter(|i| i.is(Shape::Text) && i.params[1].is_finite() && i.quad[3] > band.0);
-        sung.for_each(|i| {
-            t.apply(i);
-            i.color = [rest.r, rest.g, rest.b, i.color[3]];
-        });
+        sung.for_each(|i| dress_line_sung(i, Some(t), &theme.ui, clock));
     }
     let y = glass.middle.1;
     let tip = (lane.head + lane.pill * 0.42, y);
