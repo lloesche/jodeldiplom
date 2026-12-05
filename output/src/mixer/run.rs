@@ -839,6 +839,7 @@ impl Run {
             rate: device.map_or(0, |d| d.format.rate),
             frame: device.map_or(0, |d| d.frame),
             heard,
+            full: device.is_some_and(|d| !d.written()),
         });
         // What its helper had no room for yet goes now.
         self.aside.flush();

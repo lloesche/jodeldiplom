@@ -230,24 +230,35 @@ pub struct Timebase {
     pub frame: u64,
     /// The frame being heard.
     pub heard: u64,
+    /// Frames mixed wait for room on the device: the mixer mixes nothing
+    /// more until the device has played some.
+    pub full: bool,
 }
 
 impl Timebase {
     /// Whether the mixer that told it waits for `device`, the
     /// [`crate::SimClock::Manual`] device it plays on: it has told all the
-    /// device played and is the device's ring ahead of it, so it mixes no
-    /// more until the device's time passes. A test that lets the time pass
-    /// only then has the mixer's frames where it read them.
+    /// device played and has mixed past what the device's ring holds, so it
+    /// mixes no more until the device's time passes. A test that lets the
+    /// time pass only then has the mixer's frames where it read them. (A
+    /// ring filled to the brim by the frames mixed is not enough: the mixer
+    /// mixes the next ones at once, and its frame told is then behind.)
     pub fn waits_for(&self, device: &crate::SimTime) -> bool {
-        self.heard == device.position() && self.frame >= self.heard + device.capacity()
+        self.heard == device.position() && self.full
     }
 }
 
 impl Packed for Timebase {
-    const WORDS: usize = 4;
+    const WORDS: usize = 5;
 
     fn pack(&self, words: &mut [u64]) {
-        words.copy_from_slice(&[self.epoch, u64::from(self.rate), self.frame, self.heard]);
+        words.copy_from_slice(&[
+            self.epoch,
+            u64::from(self.rate),
+            self.frame,
+            self.heard,
+            u64::from(self.full),
+        ]);
     }
 
     fn unpack(words: &[u64]) -> Timebase {
@@ -256,6 +267,7 @@ impl Packed for Timebase {
             rate: words[1] as u32,
             frame: words[2],
             heard: words[3],
+            full: words[4] != 0,
         }
     }
 }

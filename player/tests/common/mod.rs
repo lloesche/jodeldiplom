@@ -733,6 +733,7 @@ pub fn fill_desk(state: &mut State, rate: u32) {
                 rate,
                 frame: u64::from(rate) * 724,
                 heard: u64::from(rate) * 7243 / 10,
+                full: false,
             },
             passthrough: false,
             clipped: 0,
