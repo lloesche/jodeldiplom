@@ -602,11 +602,6 @@ fn a_preview_right_after_start_reaches_the_mixer() {
     use jodeldiplom::core::Action;
     let _guard = jodel_testkit::real_time();
     let tree = common::music_tree("preview-at-start");
-    // A file that plays for seconds: the tree's ramps play out a tenth of
-    // a second after a third in, and a mixer input is heard only while it
-    // gives frames (a slow machine can look too late, the player gone).
-    let long = tree.album.join("04 Long chord.wav");
-    common::write_wav(&long, 48_000, 20.0);
     let mut options = AppOptions::new(tree.album.clone());
     options.output = Output::Null(SimClock::Realtime);
     options.devices = Arc::new(|| Ok(Vec::new()));
@@ -616,24 +611,33 @@ fn a_preview_right_after_start_reaches_the_mixer() {
         .state
         .browser
         .loading));
-    let row = (app.state.browser.entries.iter())
-        .position(|e| e.path == long)
-        .expect("the long file listed");
-    app.dispatch(Action::SelectRow(row));
+    // The first file: a ramp that plays out a tenth of a second after a
+    // third in.
+    app.dispatch(Action::SelectRow(1));
     let now = app.now_ms();
     app.dispatch(Action::Tick(now));
     app.dispatch(Action::Ctrl(Ctrl::Pressed));
     app.dispatch(Action::Tick(now + HOLD_MS));
     assert!(jodeldiplom::core::preview::active(&app.state), "no preview");
-    let heard = |a: &App| {
-        a.desk().is_some_and(|d| {
-            d.strips
-                .iter()
-                .any(|s| s.name == "Preview" && s.inputs.iter().any(|i| i.heard))
-        })
-    };
+    // Heard on the Preview strip: its peak, which the desk keeps until it
+    // is looked at, so however short the file and however late the look
+    // (a mixer input is heard only while it gives frames).
+    let preview = (app.desk().unwrap().strips.iter())
+        .find(|s| s.name == "Preview")
+        .map(|s| s.id)
+        .expect("a Preview strip");
+    let mut heard = false;
+    let reached = common::wait_for(&mut app, wait, |a| {
+        let meters = a.meters().unwrap();
+        let peak = (meters.strips.iter())
+            .filter(|(id, _)| *id == preview)
+            .flat_map(|(_, peaks)| peaks)
+            .fold(0.0f32, |m, &p| m.max(p));
+        heard |= peak > 0.0;
+        heard
+    });
     assert!(
-        common::wait_for(&mut app, wait, heard),
+        reached,
         "the preview never reached the mixer: {:?}",
         app.desk()
     );

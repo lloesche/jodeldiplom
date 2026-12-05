@@ -723,6 +723,14 @@ impl App {
         self.engine.as_ref().map(|e| e.mixer.desk())
     }
 
+    /// The desk's peaks since the last look, taking them as the Mixer
+    /// tab's look does (none without an engine), for tests: a peak stays
+    /// until it is looked at, so a strip heard for a moment is seen
+    /// however late.
+    pub fn meters(&self) -> Option<jodel_output::mixer::Meters> {
+        self.engine.as_ref().map(|e| e.mixer.meters())
+    }
+
     /// What the desk's effects input took and dropped (none without an
     /// engine), for tests to see the game's sounds and the Synth tab's
     /// reach it.
