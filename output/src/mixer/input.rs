@@ -7,9 +7,10 @@
 //! chunk, so the mixer thread takes it in, mixes it and lets it go
 //! without allocating.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender, SyncSender};
+use std::sync::mpsc::{self, SendError, SyncSender};
 use std::sync::Arc;
 
 use super::follow::Follow;
@@ -242,10 +243,25 @@ impl Feed {
 /// Asks the mixer thread and waits for its answer (`Closed` when it is
 /// gone). The answer's way is made here, room for it and all, so the
 /// mixer thread's answer allocates nothing.
-pub(crate) fn ask<T>(tx: &Sender<Msg>, msg: impl FnOnce(Reply<T>) -> Msg) -> Result<T, Error> {
+pub(crate) fn ask<T>(tx: &SyncSender<Msg>, msg: impl FnOnce(Reply<T>) -> Msg) -> Result<T, Error> {
     let (reply, answer) = mpsc::sync_channel(1);
-    tx.send(msg(Reply(reply))).map_err(|_| Error::Closed)?;
+    if let Err(SendError(msg)) = tx.send(msg(Reply(Some(reply)))) {
+        // The mixer is gone: answered here, as it would.
+        msg.refuse();
+        return Err(Error::Closed);
+    }
     answer.recv().map(|a| a.value).map_err(|_| Error::Closed)
+}
+
+thread_local! {
+    /// This thread is a mixer thread past its loop: what it drops of the
+    /// messages it never took needs no answer.
+    static ENDED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The mixer thread past its loop ([`ENDED`]).
+pub(crate) fn mixer_ended() {
+    ENDED.with(|e| e.set(true));
 }
 
 /// The way the mixer thread's answer to [`ask`] goes back. The answer
@@ -253,8 +269,9 @@ pub(crate) fn ask<T>(tx: &Sender<Msg>, msg: impl FnOnce(Reply<T>) -> Msg) -> Res
 /// asker, not by the mixer thread: dropping the last sender locks the
 /// channel's waker, a lock some systems make at its first use (macOS: a
 /// pthread one, boxed), and an asker that found the answer already there
-/// never took it.
-pub(crate) struct Reply<T>(SyncSender<Answer<T>>);
+/// never took it. So a reply is always sent: one dropped unsent (but by a
+/// mixer thread at its end, or in a panic) is a bug, told in debug builds.
+pub(crate) struct Reply<T>(Option<SyncSender<Answer<T>>>);
 
 /// An answer, and its way's sender.
 pub(crate) struct Answer<T> {
@@ -263,13 +280,24 @@ pub(crate) struct Answer<T> {
 }
 
 impl<T> Reply<T> {
-    /// Sends `value` back (to no one when the asker is gone).
-    pub(crate) fn send(self, value: T) {
-        let way = self.0.clone();
-        let _ = way.send(Answer {
-            value,
-            _way: self.0,
-        });
+    /// Sends `value` back. From [`ask`] it always arrives: the asker holds
+    /// the way's receiver until the answer comes. (Were the asker gone, the
+    /// answer, its sender and the channel would be dropped here, on the
+    /// mixer thread.)
+    pub(crate) fn send(mut self, value: T) {
+        let Some(way) = self.0.take() else {
+            return;
+        };
+        let _ = way.clone().send(Answer { value, _way: way });
+    }
+}
+
+impl<T> Drop for Reply<T> {
+    fn drop(&mut self) {
+        debug_assert!(
+            self.0.is_none() || std::thread::panicking() || ENDED.with(Cell::get),
+            "a mixer answer dropped unsent"
+        );
     }
 }
 
@@ -291,7 +319,7 @@ pub(crate) enum Opened {
 /// when the desk has changed since); the mixer thread takes it in, the
 /// output on the input before it closing only then.
 pub(crate) fn open(
-    tx: &Sender<Msg>,
+    tx: &SyncSender<Msg>,
     shared: &MixShared,
     slot: u64,
     lanes: u16,
@@ -359,7 +387,7 @@ pub(crate) fn open(
 /// The "device" of a stream: the mixer.
 pub(crate) struct InputDriver {
     pub(crate) link: Arc<Link>,
-    pub(crate) tx: Sender<Msg>,
+    pub(crate) tx: SyncSender<Msg>,
 }
 
 impl Driver for InputDriver {

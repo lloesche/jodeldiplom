@@ -3,7 +3,7 @@
 //! and, for an input with parts ([`Mixer::input_lanes`]), one per part.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -255,7 +255,7 @@ impl Mixer {
 /// What an input's target and faders share.
 struct SlotHandle {
     id: u64,
-    tx: Sender<Msg>,
+    tx: SyncSender<Msg>,
     state: Arc<SlotState>,
     /// Ramps set on each fader.
     ramps: Box<[AtomicU64]>,

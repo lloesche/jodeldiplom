@@ -10,11 +10,13 @@
 //!   twenty rounds of outputs opened and closed on its inputs, flushed,
 //!   their roles swapped (the microphone's tap set on each new Lead) and
 //!   the microphone replaced; nothing it hands its helper thread has to
-//!   wait past the room kept for it.
+//!   wait past the room kept for it; and then a burst of messages that hold
+//!   nothing on the heap, taken freeing nothing (no unbounded channel's
+//!   receiver: see the mixer's rule in `mixer/mod.rs`).
 //!
-//! What the mixer thread takes in a message is freed there (the channel's
-//! blocks): frees are counted apart, and only the device thread's must be
-//! none.
+//! What a message holds on the heap may be freed on the mixer thread (a
+//! set of curves replaced): the rounds' frees are counted apart, and only
+//! the device thread's must be none.
 
 mod common;
 
@@ -255,4 +257,15 @@ fn the_mixer_thread_allocates_nothing_for_outputs_and_the_microphone() {
     assert_eq!([device, device_frees], [0, 0], "the device thread's");
     assert_eq!(mixer.helper_overflows(), 0);
     assert_eq!(mixer.mic().refused, 0);
+    // Messages that hold nothing on the heap, many more than an unbounded
+    // channel's block (whose receiver frees each it empties): the mixer
+    // thread takes them freeing nothing, and making nothing.
+    let quiet = counted(|| {
+        for k in 0..2_000 {
+            guest_fader.set(jodel_output::mixer::Ramp::set(f64::from(k % 2)));
+        }
+        let to = mixer.timebase().frame + 4_800;
+        wait_until("taken", || mixer.timebase().frame > to);
+    });
+    assert_eq!(quiet[2..], [0, 0], "the mixer thread's, taking messages");
 }

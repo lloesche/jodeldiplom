@@ -281,8 +281,8 @@ its `StreamInfo` carries the device's backend.
   raises them with `fetch_max` in atomics and a look takes them with
   `swap`, so it is for the one who shows them.
 - **The clock:** `Mixer::timebase()` gives `Timebase { epoch, rate,
-  frame, heard, full }` (`full`: mixed frames wait for room on the
-  device): the device's opening is an epoch with its own frames
+  frame, heard, full }` (`full`: the last write was partial, the
+  device has no room): the device's opening is an epoch with its own frames
   (another one only where the device failed and was opened again). `Fader::set(Ramp { start, to, over, curve })` changes the gain
   without blocking, in place of a ramp still waiting: from `Start::Now`
   (the next frame mixed), `Start::At { epoch, time }` (a time of an epoch;

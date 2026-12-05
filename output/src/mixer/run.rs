@@ -36,6 +36,8 @@ use crate::output::{OpenRequest, OutputTarget};
 /// How long the thread waits for its inputs, with outputs running on a
 /// device that plays only what it is given.
 const INPUT_WAIT: Duration = Duration::from_millis(1);
+/// How long the thread's first wait on its messages lasts, at most.
+const FIRST_WAIT: Duration = Duration::from_millis(2);
 
 /// The inputs, as the mixer thread runs them.
 #[derive(Default)]
@@ -213,8 +215,9 @@ impl Run {
         // cannot be opened now, the first output opened tries again, and
         // says why it cannot).
         let _ = self.open_desk();
+        let mut quit = self.first_wait(&rx);
         let mut busy = false;
-        loop {
+        while !quit {
             // Nothing to play (no device, or one that plays only what it is
             // given, with no output running): nothing to do until word
             // comes.
@@ -225,7 +228,6 @@ impl Run {
             } else {
                 rx.recv_timeout(INPUT_WAIT)
             };
-            let mut quit = false;
             match got {
                 Ok(msg) => {
                     quit = !self.handle(msg);
@@ -245,10 +247,36 @@ impl Run {
             busy = self.turn();
             self.report();
         }
+        // What was sent and never taken is answered: closed. (What comes
+        // after, the receiver's end drops unanswered: past the loop, that
+        // is no bug.)
+        super::input::mixer_ended();
+        while let Ok(msg) = rx.try_recv() {
+            msg.refuse();
+        }
         self.close_feeds(Error::Closed);
         self.close_device();
         // The microphone goes too; the helper is joined as the run ends.
         self.ports.mic.set(&mut self.aside, None);
+    }
+
+    /// The thread's first wait on its messages, made as it starts (see the
+    /// module's rule in `mod.rs`): what is there already is taken in, as
+    /// the loop would, up to a queue's worth, until a wait times out.
+    /// Returns whether it is told to quit.
+    fn first_wait(&mut self, rx: &Receiver<Msg>) -> bool {
+        for _ in 0..super::MESSAGES {
+            match rx.recv_timeout(FIRST_WAIT) {
+                Ok(msg) => {
+                    if !self.handle(msg) {
+                        return true;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => return false,
+                Err(RecvTimeoutError::Disconnected) => return true,
+            }
+        }
+        false
     }
 
     /// The desk's format: as decided, or (none yet: the device was not

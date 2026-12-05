@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -169,7 +169,7 @@ pub(crate) struct Entry {
 /// What a strip's clones, its children and its inputs share.
 pub(crate) struct StripHandle {
     pub(crate) id: u64,
-    tx: Sender<Msg>,
+    tx: SyncSender<Msg>,
     pub(crate) shared: Arc<MixShared>,
     state: Arc<StripState>,
     /// Its group, kept while it lives (so it goes after its children).
@@ -198,7 +198,7 @@ pub struct Strip {
 impl Strip {
     pub(crate) fn new(
         id: u64,
-        tx: Sender<Msg>,
+        tx: SyncSender<Msg>,
         shared: Arc<MixShared>,
         name: &str,
         parent: Option<Strip>,

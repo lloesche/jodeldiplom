@@ -134,6 +134,29 @@
 //!   as everything summed is.
 //! - **Monitor:** a [`Monitor`] sees every frame as it goes to the device
 //!   (a spectrum of what is heard).
+//!
+//! **The mixer thread's rule: no allocator call after its start.** What it
+//! needs is made by the handles, on their threads, before it is sent, and
+//! what it lets go of goes to its helper (`aside.rs`). For every channel it
+//! touches that means:
+//!
+//! - **No unbounded channel's receiver.** A list-flavoured std channel
+//!   (`mpsc::channel`) has its receiver free each block of messages it
+//!   empties. The handles' messages come over a bounded one
+//!   (`mpsc::sync_channel` of [`MESSAGES`]), whose slots are made with it;
+//!   the commands for the effects' synth come over a ring of the crate's
+//!   own (`spsc.rs`).
+//! - **No last sender dropped there.** Dropping a channel's last sender
+//!   locks its waker, a lock some systems make at its first use (macOS: a
+//!   pthread one, boxed). An answer takes its way's sender along to the
+//!   asker (`input::Reply`), and the helper's queue lives as long as the
+//!   thread.
+//! - **Its first wait made at its start.** A thread's first wait on a
+//!   channel makes its waiting context (and, on macOS, the waker's lock):
+//!   the thread waits once on its messages as it starts (`run.rs`).
+//!
+//! The test `output/tests/device_alloc.rs` counts what the thread calls the
+//! allocator for, and that it frees nothing as it takes messages.
 
 mod aside;
 mod automation;
@@ -170,7 +193,7 @@ pub use strip::{Strip, METER_CHANNELS, STRIP_RAMP};
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -230,8 +253,10 @@ pub struct Timebase {
     pub frame: u64,
     /// The frame being heard.
     pub heard: u64,
-    /// Frames mixed wait for room on the device: the mixer mixes nothing
-    /// more until the device has played some.
+    /// The last write was partial: the device has no room, and the frames
+    /// mixed past it wait; the mixer mixes nothing more until the device
+    /// has played some. (What [`Timebase::waits_for`] asks; the player
+    /// itself has no use for it.)
     pub full: bool,
 }
 
@@ -295,6 +320,16 @@ pub trait Monitor: Send {
     /// The device closed.
     fn closed(&mut self);
 }
+
+/// The messages the handles' queue to the mixer thread holds, its slots
+/// made with it. The mixer thread empties it every turn (a device period
+/// at most). Measured over the player's tests (2026-12-05): at most 47 as
+/// a desk is set up at the start, 13 in a turn as a song plays, 188 in one
+/// turn of a window test; this is five times that (some 210 KB, a message
+/// 208 bytes on x86-64). Were it full (the mixer
+/// thread held up), a handle's send would wait for a slot, only as long as
+/// the mixer thread takes to come round: no message is ever dropped.
+pub const MESSAGES: usize = 1_024;
 
 /// What the handles ask of the mixer thread.
 pub(crate) enum Msg {
@@ -398,6 +433,25 @@ pub(crate) enum Msg {
     Quit,
 }
 
+impl Msg {
+    /// Answers what asks as the mixer would when it is gone: closed (a
+    /// withdrawal: the input is gone). For the messages the mixer thread
+    /// finds as it ends, and one a handle could not send.
+    pub(crate) fn refuse(self) {
+        match self {
+            Msg::Withdraw { done, .. } => done.send(true),
+            Msg::Capabilities { done, .. } => done.send(Err(Error::Closed)),
+            Msg::Open { done, .. } => done.send(Err(Error::Closed)),
+            Msg::Flush { done, .. } | Msg::Role { done, .. } => done.send(Err(Error::Closed)),
+            Msg::Follow {
+                done: Some(done), ..
+            } => done.send(Err(Error::Closed)),
+            Msg::EffectsGone { done, .. } => done.send(None),
+            _ => {}
+        }
+    }
+}
+
 /// What the mixer thread publishes, and what the handles keep for a look
 /// at the desk. The clock, written every turn, is read without a lock;
 /// what the device runs at behind a lock taken when it opens or closes,
@@ -470,7 +524,7 @@ impl MixShared {
 /// The mixer: owns a device, mixes its inputs into it. Dropping it closes
 /// the device and every input's output ([`Error::Closed`]).
 pub struct Mixer {
-    tx: Sender<Msg>,
+    tx: SyncSender<Msg>,
     shared: Arc<MixShared>,
     name: String,
     thread: Option<JoinHandle<()>>,
@@ -480,7 +534,7 @@ impl Mixer {
     /// Starts the mixer on `target`, the device opened at once at the
     /// desk's format, for as long as the mixer runs.
     pub fn open(mut target: Box<dyn OutputTarget>, options: MixerOptions) -> Mixer {
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(MESSAGES);
         let shared = Arc::new(MixShared {
             period: options.period,
             buffer: options.buffer,
@@ -590,6 +644,16 @@ mod tests {
             let out = FileOutput::open(std::io::sink(), &caps, request, SimClock::Realtime)?;
             Ok(Box::new(out.into_stream()))
         }
+    }
+
+    /// The handles' queue, its slots made with it, stays small: a message is
+    /// a few hundred bytes at most (what it holds on the heap is made by
+    /// the handle).
+    #[test]
+    fn the_queue_of_messages_is_small() {
+        let bytes = MESSAGES * std::mem::size_of::<Msg>();
+        println!("a message: {} bytes", std::mem::size_of::<Msg>());
+        assert!(bytes <= 512 * 1024, "{bytes} bytes");
     }
 
     /// An input plays one output at a time, and a request it refuses

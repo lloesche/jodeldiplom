@@ -23,7 +23,7 @@
 //! the device is as it was without it, bit for bit.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -69,7 +69,7 @@ impl Counts {
 /// The desk's effects input, on its strip ([`Mixer::effects`]). Dropping
 /// it takes the input off the desk (what sounds stops).
 pub struct Effects {
-    tx: Sender<Msg>,
+    tx: SyncSender<Msg>,
     counts: Arc<Counts>,
     /// The commands' and the patches' ways to the live synth (one sender
     /// at a time).
