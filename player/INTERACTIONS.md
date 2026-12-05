@@ -841,10 +841,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_long_word_won_early_bursts_only_at_its_end` (`core::singing`)
   - `a_bubble_held_full_pumps_then_bursts_the_bigger_the_longer`
     (`view::bubbles`)
-  - `a_tube_held_full_long_pumps_and_bursts_bigger` (`gui::stage::shapes::pop`)
+  - `a_word_bursts_into_beads_and_felt_confetti` (`gui::stage::crumbs`)
   - `a_word_longer_than_the_lane_behind_is_seen_to_its_end`
-    (`gui::stage::words`), `a_tube_cut_starts_where_it_is_cut`
-    (`gui::stage::shapes::snake`)
+    (`gui::stage::words`)
   - `a_word_held_full_pops_as_it_ends_and_bigger`,
     `a_rescue_across_a_rung_never_takes_the_ladder_back` (`sfx::happenings`),
     `a_word_held_full_long_pops_bigger` (`sfx::conductor`)
@@ -1009,7 +1008,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `every_kind_moves_and_every_look_is_drawn_by_its_own_line`,
     `the_particles_pick_a_drawing_by_its_look_alone` (`gui::particles`)
   - `every_effect_s_shader_is_its_reference`, `every_group_compiles`,
-    `the_stage_shader_s_glory_is_its_reference`,
+    `the_stage_shader_s_label_pop_is_its_reference`,
     `the_particles_shader_draws_what_sprite_says` (`gui::shader_check`)
   - `the_stage_draws_the_same_frames` (fx_digest),
     `a_look_moved_by_the_music_reaches_the_lyric_treatment`,

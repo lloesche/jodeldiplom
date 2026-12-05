@@ -181,7 +181,7 @@ fn draw(stage: &mut Stage, state: &State, (from, to): (f64, f64)) -> BTreeMap<St
     let mut t = from;
     while t <= to {
         let picture = jodeldiplom::view::karaoke::picture(state, 0.1, t);
-        let song = Song::of(state, None, jodel_looks::Signals::QUIET);
+        let song = Song::of(state, None, jodel_looks::Signals::QUIET, None);
         let lane = jodeldiplom::gui::stage::wanted(state);
         let area = (0.0, 0.0, 1600.0, 900.0);
         let frame = stage.scene((&song, lane), &picture, area, (t, 1.0 / 60.0), &Tint::STAGE);

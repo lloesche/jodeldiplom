@@ -382,17 +382,30 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
 - **Lettering B:** the tier's shout ("Good!" … "Diva!") is plain Fredoka
   Bold in the tier's colour deepened as clay (`meter::shout_clay`) on a
   soft drop shade (`Shade::DROP`), tilted 0.07 rad, under the meter's
-  strip (it sat on a badge on the meter), popping and fading as before.
+  strip (it sat on a badge on the meter), popping and fading as before;
+  its letters keep the shouts' lyric treatment (the rainbow's while the
+  singing shines), as the multiplier's do. Where it goes and how large is
+  the meter's place's (`meter::Spot::shout`: from the strip's foot down
+  to the lane's felt, as wide as the room across); the box the effects
+  keep clear stays the strip's, the shout being drawn over everything.
 - **Lyrics** (`lines.rs`): plain (no outline), the line coming in the dim
   ink, the part sung in the accent, on a soft pill of the ground felt
   (84 %) as wide as the widest line shown.
 - **Pair per song** (`Stage::pair`): `Look::pair_for(cover, path)` once
-  while the theme's pairs, the cover and the song stay the same; the
-  cover comes from the window (`StageView::frame`'s art). The theme's
+  while the theme, the catalog's revision, the cover and the song stay
+  the same, kept as a shared `Arc` (a missed word's grey pair once a
+  theme); the cover comes from the window (`Song::of`'s picture). The theme's
   dough comes through its layers, the user's files too: the catalog reads
   every theme's (`Catalog::doughs`, read where the catalog is). A stage
   made outside the player (`Song::new`: no cover, no id) takes the
   default look's pair, Classic's yellow.
+
+**What the old lane drew is gone**: the shader kinds Fill, Arrow, Tube,
+Tube liquid, Meter, Ring, Mark and Badge with their WGSL and checks, the
+Glory pipeline (`shapes/glory.rs` keeps the marks, the fill's spring,
+the text's pop and the shared noise), the tubes' skin, liquid and cut,
+the bubbles' sprays on the stage, and the lane's glass colours. The
+lyrics set in the middle keep their liquid (`Liquid`, the Bubble group).
 
 Unchanged: timing, scoring, sounds, the game's rules, the layout's
 places (the lane's glass, the HUD band, the meter's box, the ring's and

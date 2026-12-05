@@ -168,6 +168,7 @@ fn scene(
             let make = Make {
                 key: (row as u64) << 8 | k as u64,
                 snake,
+                radius: snake.radius,
                 pair: &look.pairs[(row * 3) % n],
                 progress,
                 quality: word.quality,

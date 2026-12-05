@@ -5,8 +5,8 @@
 //! the front's waves and slosh, the shimmer,
 //! [`crate::gui::stage::shapes::liquid`]), a tube's nearest point (how far,
 //! where along, which side, [`crate::gui::stage::shapes::snake`]), every
-//! effect's maths ([`super::fx::Spec::reference`]), the glory (the meter, the
-//! ring, the marks, [`crate::gui::stage::shapes::glory`]), the rays behind
+//! effect's maths ([`super::fx::Spec::reference`]), a shout's pop
+//! ([`crate::gui::stage::shapes::glory::label_pop`]), the rays behind
 //! the diploma ([`crate::gui::stage::shapes::rays`]) and text turned, the
 //! story scenes' maths
 //! ([`super::backdrop::scenes::look`]), every theme's shader over the
@@ -23,7 +23,6 @@
 
 use super::fx::Fx;
 use super::particles::{self, sprite, Kind, Spray, MOTIONS, QUADS};
-use super::shine::Glow;
 use super::sparks::TAU;
 use super::stage::shapes::{glory, liquid, rays};
 use crate::gui::stage::gpu::{Blend, Group, StagePass};
@@ -442,99 +441,38 @@ fn the_bloom_s_tone_map_is_its_reference() {
     }
 }
 
-/// The shine's looks at points across their ranges: the shader's
-/// [`glory::meter_fill`], [`glory::fill_color`], [`glory::meter_at`],
-/// [`glory::ring_at`], [`glory::mark_pop`] and [`glory::label_pop`] as the
-/// processor's.
+/// A tier's shout (and any text popping) at points across its life: the
+/// shader's [`glory::label_pop`] as the processor's.
 #[test]
-fn the_stage_shader_s_glory_is_its_reference() {
+fn the_stage_shader_s_label_pop_is_its_reference() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let mut samples = Vec::new();
-    for k in 0..360 {
-        let f = k as f32;
-        let fr = |m: f32| (f * m).fract();
-        let time = 3.0 + fr(0.37) * 4.0;
-        samples.push([
-            [
-                fr(0.61) * 1.2 - 0.1,
-                fr(0.29) * 2.0 - 1.0,
-                fr(0.43) * 1.1,
-                time,
-            ],
-            [fr(0.17), fr(0.53), time - fr(0.71) * 1.5, fr(0.23) * 0.75],
-            // Off the ring's centre and its level line, whose angles (atan2
-            // of 0, 0, and ±π, where the fill's edge may be) a GPU may give
-            // either way (Apple's did).
-            [
-                200.0 + fr(0.19) * 80.0 - 40.5,
-                300.0 + fr(0.83) * 80.0 - 40.3,
-                fr(0.31) * 60.0 - 20.0,
-                fr(0.47) * 4.0,
-            ],
-        ]);
-    }
-    let ins: Vec<[f32; 4]> = samples.iter().flatten().copied().collect();
+    let ins: Vec<[f32; 4]> = (0..360)
+        .map(|k| {
+            let f = k as f32;
+            [(f * 0.37).fract() * 2.4 - 0.3, 1.8, 0.0, 0.0]
+        })
+        .collect();
     let body = "
-    let a = ins[i * 3u];
-    let b = ins[i * 3u + 1u];
-    let c = ins[i * 3u + 2u];
-    let s = vec3<f32>(b.w, 0.25, 3.0);
-    outs[i * 5u] = vec4<f32>(meter_fill(b.x, b.y, b.z, a.w), mark_pop(a.w - b.z), 0.0);
-    outs[i * 5u + 1u] = vec4<f32>(fill_color(a.z, a.x, a.w), 0.0);
-    outs[i * 5u + 2u] = meter_at(a.x, a.y, a.z, a.w);
-    outs[i * 5u + 3u] = ring_at(c.xy, vec2<f32>(200.0, 300.0), vec2<f32>(30.0, 6.0), b.x, s, a.w);
-    outs[i * 5u + 4u] = vec4<f32>(label_pop(a.w - b.z, 1.8), 0.0, 0.0);";
+    let a = ins[i];
+    outs[i] = vec4<f32>(label_pop(a.x, a.y), 0.0, 0.0);";
     let source = crate::gui::stage::gpu::shader(crate::gui::stage::gpu::Group::Plain);
-    let outs = run(&gpu, &source, body, &ins, (samples.len(), 5));
-    let close = |g: &[f32], c: &[f32], what: &str| {
-        for (x, y) in g.iter().zip(c) {
-            assert!(near(*x, *y, 3e-3, 3e-3), "{what}: {g:?} {c:?}");
+    let outs = run(&gpu, &source, body, &ins, (ins.len(), 1));
+    let mut shown = 0;
+    for (k, a) in ins.iter().enumerate() {
+        let label = glory::label_pop(a[0], a[1]);
+        for (x, y) in outs[k][..2].iter().zip([label.0, label.1]) {
+            assert!(
+                near(*x, y, 3e-3, 3e-3),
+                "sample {k}: {a:?} {:?} {label:?}",
+                outs[k]
+            );
         }
-    };
-    let (mut lit, mut shown) = (0, 0);
-    for (k, [a, b, c]) in samples.iter().enumerate() {
-        let g = &outs[k * 5..k * 5 + 5];
-        let what = format!("sample {k}: {a:?} {b:?} {c:?}");
-        let shine = Glow {
-            level: b[3],
-            from: 0.25,
-            since: 3.0,
-        };
-        let pop = glory::mark_pop(a[3] - b[2]);
-        close(
-            &g[0],
-            &[glory::meter_fill(b[0], b[1], b[2], a[3]), pop.0, pop.1, 0.0],
-            &format!("{what}: fill, pop"),
-        );
-        close(
-            &g[1][..3],
-            &glory::fill_color(a[2], a[0], a[3]),
-            &format!("{what}: fill colour"),
-        );
-        close(
-            &g[2],
-            &glory::meter_at(a[0], a[1], a[2], a[3]),
-            &format!("{what}: meter"),
-        );
-        let ring = glory::ring_at(
-            (c[0], c[1]),
-            (200.0, 300.0),
-            (30.0, 6.0),
-            b[0],
-            &shine,
-            a[3],
-        );
-        close(&g[3], &ring, &format!("{what}: ring"));
-        lit += usize::from(ring[3] > 0.05);
-        let label = glory::label_pop(a[3] - b[2], 1.8);
-        close(&g[4][..2], &[label.0, label.1], &format!("{what}: label"));
         shown += usize::from(label.1 > 0.0 && label.1 < 1.0);
     }
-    assert!(lit > 50 && shown > 10, "{lit} {shown}");
+    assert!(shown > 10, "{shown}");
 }
-
 /// The rays behind the diploma at points round them: the shader's
 /// [`rays::rays_at`] as the processor's; and text turned round its quad's
 /// middle (a slanted word): the shader's `turn_about` as the processor's.

@@ -27,12 +27,11 @@ first, the top last. A tier is `Tier(u8)`, its place in the table
 | `bar`, `pitch_bar` | the shine it takes, as a share of what the original singer reaches; a pitch share too, where the row asks for one |
 | `earned` | it must be earned in a row: it counts only right after a phrase that counted at least the row below (`Tier::counted`) |
 | `streak` | words hit in a row for its rung of the multiplier |
-| `color`, `fill` | its colour (badge, progress mark, sticker) and how it fills the meter (a colour, or the rainbow) |
+| `color` | its colour (its name, its shout, the meter's clay, its phrases' clay on the progress, the words' glow, its sticker) |
 | `glow` | how strongly the singing glows while at it, 0 to 1 (the top's 1) |
 | `bands`, `lane_light` | the rainbow's bands from the playhead, and how much it lights the lane |
 | `fx` | the effects it lists ([below](#the-effects-library-playersrcguifx)) |
 | `backdrop_glow`, `backdrop_beat` | how much the singer's glow lifts the backdrop's light, and how hard its scene moves with the beat |
-| `mark` | the size of its phrases' marks on the song's progress |
 | `sticker` | its sticker on the diploma (glints, a halo) |
 | `prismatic` | it shines in the rainbow: its sticker's colour runs through it, its slammed word's face is it |
 | `call` | the word the announcer calls a phrase reaching it out with, its name (its rung's is its multiplier's: `call::times`) |
@@ -79,11 +78,12 @@ row's glow it is that row's value exactly.
 
 ### What reads the table
 
-The meter's marks and fills, the rainbow's bands, the backdrop's light,
+The rainbow's bands, the backdrop's light,
 the badge, the diploma's stickers and tally (what plays at a tier is the
 jingle each tier's event plays: `docs/jingles.md`). The
-shaders get the table as generated constants (`const TIERS`, the marks,
-the fills: `tiers::wgsl_array`, `gui::stage::shapes::glory`); no tier number is written
+shaders get the table as generated constants (`const TIERS`:
+`tiers::wgsl_array`; the meter's marks are worked out on the processor,
+`gui::stage::shapes::glory::MARKS`); no tier number is written
 in WGSL.
 
 `every_row_is_in_order` holds the rows to their order: each bar, streak,

@@ -16,7 +16,7 @@
 use iced::Color;
 
 use super::snake::Snake;
-use crate::dough::colour::{self, Ink};
+use crate::dough::colour;
 use crate::dough::push::Stir;
 use crate::dough::{Look, Pair, Srgb, CHIPS};
 use crate::gui::big_text::{Face, COVER_PAD};
@@ -187,8 +187,8 @@ struct DoughWord {{
 {}",
         knead::constants(),
         colour::LEAST_LIGHT,
-        lin(Ink::DARK),
-        lin(Ink::LIGHT),
+        lin(colour::INK_DARK),
+        lin(colour::INK_LIGHT),
         colour::ink_split(),
         colour::INK_EASE,
         HALO_GROW.0,
@@ -221,8 +221,11 @@ pub struct Piece {
 pub struct Make<'a> {
     /// Its key.
     pub key: u64,
-    /// Its middle line and half width (pixels).
+    /// Its middle line (pixels).
     pub snake: &'a Snake,
+    /// Its half width (pixels; its line's own, or as the word is drawn
+    /// now: held full, thicker).
+    pub radius: f32,
     /// Its doughs and chips.
     pub pair: &'a Pair,
     /// How far it is sung (0 to 1).
@@ -261,7 +264,7 @@ const SWOLLEN: f32 = 1.0 + SWELL * (1.0 + 0.4 * 1.4);
 /// record, `at` its place among the frame's), and its instance.
 pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instance) {
     let snake = word.snake;
-    let r = snake.radius.max(0.5);
+    let r = word.radius.max(0.5);
     let unit = word.unit.max(0.5);
     let first = snake.put(paths);
     let length = (paths.last().map_or(0.0, |p| p[2]) / r).max(1e-3);
@@ -385,6 +388,11 @@ fn arc_at(points: &[[f32; 4]], x: f32) -> f32 {
 /// place in the text, its advance), then the run's end.
 pub type Edges = std::sync::Arc<[(usize, f32)]>;
 
+/// Labels' glyph edges, by face and size (its bits: measured at the size
+/// it is drawn at), then by text ([`crate::gui::stage::Stage::glyph_edges`]).
+pub type EdgesKept =
+    std::collections::HashMap<(Face, u32), std::collections::HashMap<Box<str>, Edges>>;
+
 /// The most labels' glyph edges kept ([`crate::gui::stage::Stage::glyph_edges`]):
 /// past it they are measured afresh.
 const EDGES_KEPT: usize = 2048;
@@ -394,19 +402,20 @@ impl crate::gui::stage::Stage {
     /// left (its byte's place in `text` and its advance there), then the
     /// run's end: measured once a text and size, kept after.
     fn glyph_edges(&mut self, face: Face, text: &str, px: f32) -> Edges {
-        let key = (face, text.to_owned(), (px * 4.0).round() as u32);
-        if let Some(e) = self.edges.get(&key) {
+        let size = (face, px.to_bits());
+        if let Some(e) = self.edges.get(&size).and_then(|by| by.get(text)) {
             return e.clone();
         }
         let mut edges: Vec<(usize, f32)> = (text.char_indices())
             .map(|(i, _)| (i, self.measure(face, &text[..i], px)))
             .collect();
         edges.push((text.len(), self.measure(face, text, px)));
-        if self.edges.len() >= EDGES_KEPT {
+        let kept: usize = self.edges.values().map(|by| by.len()).sum();
+        if kept >= EDGES_KEPT {
             self.edges.clear();
         }
         let edges: Edges = edges.into();
-        self.edges.insert(key, edges.clone());
+        (self.edges.entry(size).or_default()).insert(text.into(), edges.clone());
         edges
     }
 
@@ -437,7 +446,7 @@ impl crate::gui::stage::Stage {
             };
             let edges = self.glyph_edges(face, text, *px);
             let wide = edges.last().map_or(0.0, |e| e.1);
-            let r = snake.radius.max(0.5);
+            let r = word.radius.max(0.5);
             let x = word
                 .label
                 .unwrap_or_else(|| snake.flattest(wide, (a.0 - 0.4 * r, b.0 + 0.4 * r)));
@@ -453,7 +462,6 @@ impl crate::gui::stage::Stage {
             let (x1, y1) = (x0 + w as f32 * scale, y0 + h as f32 * scale);
             // Each glyph between its advances (the first from the run's
             // left edge, the last to its right).
-            let edges: Vec<(usize, f32)> = edges.iter().map(|&(i, e)| (i, x + e)).collect();
             let points = &frame.paths[lines[k].clone()];
             let n = edges.len() - 1;
             // The room round a letter for its halo.
@@ -461,8 +469,8 @@ impl crate::gui::stage::Stage {
             let tex = |px: f32| u as f32 + (px - x0) / scale;
             let run = [u as f32, v as f32, (u + w) as f32, (v + h) as f32];
             for g in 0..n {
-                let (i, left) = edges[g];
-                let (next, right) = edges[g + 1];
+                let (i, left) = (edges[g].0, x + edges[g].1);
+                let (next, right) = (edges[g + 1].0, x + edges[g + 1].1);
                 if text[i..next].trim().is_empty() {
                     continue;
                 }
@@ -533,6 +541,7 @@ mod tests {
         Make {
             key: 9,
             snake,
+            radius: snake.radius,
             pair: look.default_pair(),
             progress: 0.4,
             quality: 0.8,

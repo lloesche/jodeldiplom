@@ -1,17 +1,16 @@
-//! Karaoke mode's stage on the GPU: the note lane, the singer's arrow, its
-//! trail and sparks, the lyrics, the count-in, the score and the song's
-//! progress, drawn over the backdrop each frame as instances of a few
-//! shapes, each a signed distance in the fragment shader (a pill, a
-//! capsule, a disc, an arrow, a tube and its liquid) or a run of text from a glyph
-//! atlas, and the effects' shapes ([`crate::gui::fx`]). Premultiplied: a
-//! shape's light that is to add up (a glow, a spark) comes with no
-//! coverage, so it adds; the rest goes over. Each group of kinds is drawn
-//! by a pipeline of its own ([`Group`]); the diploma's felt sheet, once it
-//! holds still, is drawn once and read back after (`bake`). The bubbles' liquid,
-//! strain and overfilling are drawn here for the stage's bubbles (tubes,
-//! [`super::shapes::snake`]) and the lyrics' set in the middle
-//! alike ([`Instance::liquid`],
-//! [`super::shapes::liquid`]).
+//! Karaoke mode's stage on the GPU: the note lane, its words, the singer,
+//! the lyrics, the count-in, the score and the song's progress, drawn over
+//! the backdrop each frame as instances of a few shapes, each a signed
+//! distance in the fragment shader (a pill, a capsule, a disc, a spark,
+//! the liquid of the lyrics' bubbles, the menus' felt and clay, the words'
+//! dough) or a run of text from a glyph atlas, and the effects' shapes
+//! ([`crate::gui::fx`]). Premultiplied: a shape's light that is to add up
+//! (a glow, a spark) comes with no coverage, so it adds; the rest goes
+//! over. Each group of kinds is drawn by a pipeline of its own
+//! ([`Group`]); the diploma's felt sheet, once it holds still, is drawn
+//! once and read back after (`bake`). The liquid of the bubbles of the
+//! lyrics set in the middle, its strain and overfilling, are drawn here
+//! ([`Instance::liquid`], [`super::shapes::liquid`]).
 //!
 //! [`StageFrame`] is what the window gets each frame: the instances, the
 //! screen passes, the music, and the text the atlas did not hold yet
@@ -127,10 +126,6 @@ kinds! {
     /// corner radius (0: round ends), `params[1]` its glow, `params[2]` its
     /// outline. Over in `color`, outlined and glowing in `color2`.
     Pill: "pill", Plain;
-    /// The part of a rounded box (as [`Shape::Pill`], round ends) between
-    /// `uv[0]` and `uv[1]` across: `color` at its top, `color2` at its
-    /// bottom, glowing in `color2` by `params[1]`.
-    Fill: "fill", Plain;
     /// A capsule from (`shape[0]`, `shape[1]`) to (`shape[2]`,
     /// `shape[3]`), `params[1]` thick each way, glowing `params[2]` in
     /// `color2`; its core in `color`.
@@ -141,49 +136,19 @@ kinds! {
     /// A disc at (`shape[0]`, `shape[1]`), `shape[2]` across each way, in
     /// `color`, glowing `shape[3]` in `color2`.
     Disc: "disc", Plain;
-    /// An arrow pointing right, its tip at (`shape[0]`, `shape[1]`),
-    /// `shape[2]` long: in `color`, glowing `params[1]` in `color2`.
-    Arrow: "arrow", Plain;
     /// Text from the atlas: `uv` its texels there, drawn over the quad;
     /// left of `params[1]` (pixels across the window) in `color2`, right of
     /// it in `color`; turned by `params[2]`; in a lyric treatment where
     /// `params[3]` says (its code, its strength's easing in `strain[0..3]`:
     /// [`crate::gui::fx::Treat`]). Where `shape[3]` is set, it pops round
     /// (`shape[0]`, `shape[1]`) from `shape[2]` and shows `shape[3]`
-    /// seconds, as a [`Shape::Badge`] does.
+    /// seconds ([`super::shapes::glory::label_pop`]).
     Text: "text", Plain;
-    /// A word's bubble, a tube ([`super::shapes::snake`]): round
-    /// its middle line (`params[3]` points from `shape[3]` in the path buffer),
-    /// `shape[2]` thick each way, bulging round `shape[0..2]`; straining and
-    /// bursting as its [`Instance::strain`] says; in `color`, outlined
-    /// `params[2]` and glowing `params[1]` in `color2`.
-    Tube: "tube", Bubble;
-    /// A picture's bubble's liquid: a [`Shape::Fill`] (its ends `params[2]`
+    /// A picture's bubble's liquid: the part of a rounded box between `uv[0]` and `uv[1]` across (its ends `params[2]`
     /// round, 0: round) straining with its bubble, its front living where
     /// [`flags::FRONT`] (its fill jumped at `uv[2]`)
     /// ([`Instance::liquid`]).
     Liquid: "liquid", Bubble;
-    /// The shine meter ([`super::shapes::glory::meter_at`]):
-    /// `shape` its middle and half size, `params[1..]` its fill from, to and
-    /// since.
-    Meter: "meter", Glory;
-    /// The ring of the time left
-    /// ([`super::shapes::glory::ring_at`]): `shape` its middle,
-    /// radius and thickness, `params[1]` the share left, `strain[0..3]` the
-    /// shine.
-    Ring: "ring", Glory;
-    /// A phrase's mark on the progress bar: a disc at (`shape[0]`,
-    /// `shape[1]`), `shape[2]` across, in `color`, popping from `params[1]`
-    /// ([`super::shapes::glory::mark_pop`]).
-    Mark: "mark", Glory;
-    /// A badge: a round [`Shape::Pill`] (`shape` its middle and half size)
-    /// in `color`, ringed `params[3]` wide in `color2`, popping round its
-    /// middle from `params[1]` (the singing's time) and showing
-    /// `params[2]` seconds ([`super::shapes::glory::label_pop`]).
-    Badge: "badge", Plain;
-    /// A tube's liquid ([`Shape::Tube`]'s shape) along it from `uv[0]` to
-    /// `uv[1]` across, as [`Shape::Liquid`]'s.
-    TubeLiquid: "tube liquid", Bubble;
     /// A burst of rays round (`shape[0]`, `shape[1]`), `shape[2]` their
     /// reach, `shape[3]` of them, turned `params[1]`, in `color`: light
     /// ([`super::shapes::rays::rays_at`]).
@@ -274,20 +239,6 @@ pub struct Strain {
     pub phase: f32,
     /// When it burst, while it overfills.
     pub popping: Option<f32>,
-}
-
-/// A bubble's skin: its body, its edge (outline and glow), how far its
-/// glow reaches and how wide its outline is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Skin {
-    /// Its body.
-    pub body: [f32; 4],
-    /// Its edge.
-    pub edge: [f32; 4],
-    /// Its glow's reach, pixels.
-    pub glow: f32,
-    /// Its outline's width, pixels.
-    pub outline: f32,
 }
 
 /// A liquid's colours: at its top, at its bottom, and how far it glows.
@@ -428,7 +379,7 @@ impl Instance {
 
     /// Whether this is a liquid whose front is living.
     pub fn living(&self) -> bool {
-        let liquid = self.is(Shape::Liquid) || self.is(Shape::TubeLiquid);
+        let liquid = self.is(Shape::Liquid);
         liquid && self.strain[3] as u32 & flags::FRONT != 0
     }
 }
@@ -452,7 +403,7 @@ pub struct StageFrame {
     pub top: Vec<Instance>,
     /// Text to put into the atlas first.
     pub uploads: Vec<AtlasUpload>,
-    /// The tubes' and the dough strings' middle lines, point by point
+    /// The dough strings' middle lines, point by point
     /// (`x, y`, how far along a string's line, one unused).
     pub paths: Vec<[f32; 4]>,
     /// The words' dough strings, each its record and how its dough is
@@ -512,7 +463,7 @@ pub struct Feed<'a> {
     pub top: &'a [Instance],
     /// The text.
     pub uploads: &'a [AtlasUpload],
-    /// The tubes' middle lines.
+    /// The dough strings' middle lines.
     pub paths: &'a [[f32; 4]],
     /// The words' dough strings.
     pub doughs: &'a [super::shapes::dough::Piece],
@@ -551,19 +502,9 @@ impl StageFrame {
     /// an atlas of its own, as the stage's, for the effects' big words'
     /// light ([`crate::gui::fx::Letters::glow`]).
     pub fn light_feed(&self) -> Feed<'_> {
-        // Nor tubes nor dough: their points and records are not sent with
-        // the light.
-        let tube = |i: &Instance| {
-            [
-                Shape::Tube,
-                Shape::TubeLiquid,
-                Shape::Dough,
-                Shape::DoughInk,
-            ]
-            .iter()
-            .any(|&k| i.is(k))
-        };
-        debug_assert!(!self.lights.iter().any(tube), "a tube among the lights");
+        // No dough: its points and records are not sent with the light.
+        let dough = |i: &Instance| i.is(Shape::Dough) || i.is(Shape::DoughInk);
+        debug_assert!(!self.lights.iter().any(dough), "dough among the lights");
         Feed {
             instances: &self.lights,
             uploads: &self.uploads,

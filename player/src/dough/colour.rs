@@ -3,7 +3,7 @@
 //! pigments' mixing in absorbance ([`mix`]: written here from the
 //! Beer-Lambert idea, a colour's absorbance being minus the log of its
 //! linear light, mixed by share), WCAG's contrast and the label's two inks
-//! ([`Ink`], crossing over round [`ink_split`]). The clay shader has twins
+//! ([`INK_DARK`], [`INK_LIGHT`], crossing over round [`ink_split`]). The clay shader has twins
 //! of [`mix`] (`dough_mix`) and of the inks' cross-over (`dough_ink`, over
 //! [`ink_split`] and [`INK_EASE`]); the unit tests hold the split to the
 //! ink that reads better, the render tests each glyph to 3:1.
@@ -111,16 +111,10 @@ pub fn contrast(a: Srgb, b: Srgb) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// A word's label's two inks: dark on light dough, light on dark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ink;
-
-impl Ink {
-    /// The dark ink's colour.
-    pub const DARK: Srgb = hex(0x2A253A);
-    /// The light ink's colour.
-    pub const LIGHT: Srgb = hex(0xFBF7EE);
-}
+/// A word's label's dark ink (on light dough).
+pub const INK_DARK: Srgb = hex(0x2A253A);
+/// A word's label's light ink (on dark dough).
+pub const INK_LIGHT: Srgb = hex(0xFBF7EE);
 
 /// How far either side of [`ink_split`] the ink crosses over from light to
 /// dark, a share of the split.
@@ -130,7 +124,7 @@ pub const INK_EASE: f32 = 0.2;
 /// light below (the geometric mean of the two inks' luminances, each
 /// with WCAG's flare added). The shader's `INK_SPLIT`.
 pub fn ink_split() -> f32 {
-    ((luminance(Ink::DARK) + 0.05) * (luminance(Ink::LIGHT) + 0.05)).sqrt() - 0.05
+    ((luminance(INK_DARK) + 0.05) * (luminance(INK_LIGHT) + 0.05)).sqrt() - 0.05
 }
 #[cfg(test)]
 mod tests {
@@ -146,9 +140,9 @@ mod tests {
     /// The dark ink (`true`) or the light one.
     fn ink(dark: bool) -> Srgb {
         if dark {
-            Ink::DARK
+            INK_DARK
         } else {
-            Ink::LIGHT
+            INK_LIGHT
         }
     }
 
@@ -198,7 +192,7 @@ mod tests {
         }
         // A mid grey reads at about 4.5 either way; nothing reads below
         // the split's.
-        let worst = contrast(Ink::DARK, [1.0; 3]).min(contrast(Ink::LIGHT, [0.0; 3]));
+        let worst = contrast(INK_DARK, [1.0; 3]).min(contrast(INK_LIGHT, [0.0; 3]));
         assert!(worst > 10.0);
         // The weight crosses half way at the split, the side `ink_on` picks.
         assert!((ink_weight(ink_split()) - 0.5).abs() < 1e-5);

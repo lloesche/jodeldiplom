@@ -27,6 +27,7 @@
 //! rate.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::big_text::{Face, Faces, COVER_PAD};
 use super::fx::{self, At};
@@ -132,7 +133,7 @@ pub struct Stage {
     caps: HashMap<(Face, u32), f32>,
     /// Where each glyph of a word's label starts, by its text and size
     /// ([`shapes::dough`]).
-    edges: HashMap<(Face, String, u32), shapes::dough::Edges>,
+    edges: shapes::dough::EdgesKept,
     /// The widths the multiplier's badge is laid out by, measured at a
     /// size ([`badge`]).
     badge_laid: Option<badge::Widths>,
@@ -145,7 +146,10 @@ pub struct Stage {
     run: RunLooks,
     /// The pair of doughs the song shown takes, and what it was chosen
     /// by ([`Stage::pair`]).
-    pair: Option<(PairKey, crate::dough::Pair)>,
+    pair: Option<(PairKey, Arc<crate::dough::Pair>)>,
+    /// A missed word's grey pair, and the theme it is in
+    /// ([`words::missed`]).
+    missed: Option<(&'static str, Arc<crate::dough::Pair>)>,
     /// The singing's start it shows ([`crate::core::singing::Singing::starts`]).
     starts: u64,
     /// How far the effects shake the screen this frame, all of them.
@@ -191,9 +195,10 @@ struct RunLooks {
     mixes: HashMap<(usize, usize), words::Mix>,
 }
 
-/// What a song's pair of doughs is chosen by: its theme's pairs, its
-/// picture (by its id) and its own id.
-type PairKey = (Vec<crate::dough::Pair>, Option<u64>, Option<String>);
+/// What a song's pair of doughs is chosen by: its theme, the catalog its
+/// dough was read in (by its revision), its picture (by its id) and its
+/// own id.
+type PairKey = (&'static str, u64, Option<u64>, Option<Box<str>>);
 
 /// What the stage is made from, besides the picture.
 pub struct Song<'a> {
@@ -220,6 +225,9 @@ pub struct Song<'a> {
     pub theme: &'static crate::theme::Theme,
     /// Its theme's dough, through its layers ([`crate::themes::dough`]).
     pub look: &'a crate::dough::Look,
+    /// The revision of the catalog its dough was read in
+    /// ([`crate::themes::catalog::Catalog::revision`]; 0: the built-in).
+    pub revision: u64,
     /// Its picture (its cover), if it has one: what its pair of doughs is
     /// chosen by ([`crate::dough::Look::pair_for`]).
     pub picture: Option<&'a crate::work::art::Art>,
@@ -231,11 +239,12 @@ pub struct Song<'a> {
 impl<'a> Song<'a> {
     /// The song in Karaoke mode in `state`, `heard` as it is heard (once
     /// analysed), moved by `signals` (every driver this frame, as the
-    /// backdrop read them).
+    /// backdrop read them), `picture` its cover (none: its pair by its id).
     pub fn of(
         state: &'a State,
         heard: Option<&'a super::backdrop::music::Song>,
         signals: jodel_looks::Signals,
+        picture: Option<&'a crate::work::art::Art>,
     ) -> Song<'a> {
         let sung = crate::core::karaoke::song_index(state)
             .and_then(|i| crate::core::karaoke::lyrics_of(state, i))
@@ -267,7 +276,8 @@ impl<'a> Song<'a> {
             signals,
             theme,
             look: state.catalog.doughs.of(theme.name),
-            picture: None,
+            revision: state.catalog.revision,
+            picture,
             id,
         }
     }
@@ -292,6 +302,7 @@ impl<'a> Song<'a> {
             signals: jodel_looks::Signals::QUIET,
             theme: &crate::theme::CLASSIC,
             look: crate::themes::dough::built_in(crate::theme::CLASSIC.name),
+            revision: 0,
             picture: None,
             id: None,
         }
@@ -568,25 +579,32 @@ impl Stage {
 
     /// The pair of doughs `song` takes ([`Song::look`]): by its picture,
     /// else by its id ([`crate::dough::Look::pair_for`]); with neither, the
-    /// default look's. Chosen once while its theme's pairs, its picture and
-    /// its id stay the same.
-    fn pair(&mut self, song: &Song) -> &crate::dough::Pair {
+    /// default look's. Chosen once while its theme, the catalog its dough
+    /// was read in, its picture and its id stay the same.
+    fn pair(&mut self, song: &Song) -> Arc<crate::dough::Pair> {
         let (art, id) = (song.picture.map(|a| a.id), song.id);
-        let same =
-            |(pairs, a, i): &PairKey| *pairs == song.look.pairs && *a == art && i.as_deref() == id;
-        if !self.pair.as_ref().is_some_and(|(k, _)| same(k)) {
-            let pair = match (song.picture, id) {
-                (None, None) => song.look.default_pair(),
-                (picture, id) => song
-                    .look
-                    .pair_for(picture.map(|a| &*a.image), id.unwrap_or("")),
-            };
-            let key = (song.look.pairs.clone(), art, id.map(str::to_owned));
-            self.pair = Some((key, pair.clone()));
+        let same = |(theme, revision, a, i): &PairKey| {
+            *theme == song.theme.name
+                && *revision == song.revision
+                && *a == art
+                && i.as_deref() == id
+        };
+        match &self.pair {
+            Some((key, pair)) if same(key) => pair.clone(),
+            _ => {
+                let pair = match (song.picture, id) {
+                    (None, None) => song.look.default_pair(),
+                    (picture, id) => song
+                        .look
+                        .pair_for(picture.map(|a| &*a.image), id.unwrap_or("")),
+                };
+                let pair = Arc::new(pair.clone());
+                let key = (song.theme.name, song.revision, art, id.map(Box::from));
+                self.pair = Some((key, pair.clone()));
+                pair
+            }
         }
-        &self.pair.as_ref().expect("a pair chosen").1
     }
-
     /// The stage for `picture` (all its lines, as the view made it) in the
     /// window's `area` (pixels), at `now` seconds into the song, `dt`
     /// seconds after the last frame.
@@ -615,8 +633,9 @@ impl Stage {
         // any cover), its pitches' grooves, the playhead's peg across it.
         let lane_box = lane.glass(area);
         let unit = made::unit(area.3);
-        Stage::lane_felt(&mut out, (&lane, &lane_box), &song.theme.ui, unit); // The effects as strong as the singing and the music hold them;
-                                                                              // those behind the tubes (the streak's rainbow bands).
+        Stage::lane_felt(&mut out, (&lane, &lane_box), &song.theme.ui, unit);
+        // The effects as strong as the singing and the music hold them;
+        // those behind the words (the streak's rainbow bands).
         let since = singing.happenings_since(&mut self.run.cursor);
         let step = self.run.streak.step(singing, game, &since, clock);
         let music = fx::music::read(&fx::music::Heard {
@@ -641,55 +660,15 @@ impl Stage {
         // The words, each a string of dough through its notes in the
         // song's pair, pushed as it is sung, cut where the lane's felt
         // ends; their bursts; the shots rescuing those missed.
-        let mut paths = Vec::new();
         let words = self.lay_words(song, &lane, (from, to));
-        let pair = self.pair(song).clone();
-        let (shown, bursts) =
-            self.shown_words(song, (&lane, (x, w)), &words, clock, (&pair, step.tier));
-        let mut doughs = StageFrame {
-            paths: std::mem::take(&mut paths),
-            ..StageFrame::default()
-        };
-        let makes: Vec<(shapes::dough::Make, &str, f32)> = (shown.iter())
-            .map(|s| {
-                let word = &words.laid[s.word];
-                let make = shapes::dough::Make {
-                    key: s.key,
-                    snake: &s.snake,
-                    pair: &s.pair,
-                    progress: s.progress,
-                    quality: s.quality,
-                    seek: singing.starts() as u32,
-                    seed: s.seed,
-                    look: song.look,
-                    sparkle: s.mix.sparkle,
-                    confetti: s.mix.confetti,
-                    glow: s.glow,
-                    emit: s.emit,
-                    unit,
-                    press: s.press,
-                    label: Some(word.x.0 + word.text_at),
-                };
-                (make, words::word_text(song, word.line, word.word), word.px)
-            })
-            .collect();
-        self.dough_words(&mut doughs, &makes);
-        let (left, right) = Stage::lane_inside(&lane, &lane_box);
-        let laid = out.len();
-        out.append(&mut doughs.instances);
-        clip(
-            &mut out,
-            laid,
-            [left, f32::NEG_INFINITY, right, f32::INFINITY],
+        let mut on_lane = self.lane_words(
+            song,
+            (&lane, &lane_box, (x, w)),
+            &words,
+            (clock, step.tier, unit),
         );
-        paths = doughs.paths;
-        let dough_pieces = std::mem::take(&mut doughs.doughs);
-        self.atlas.uploads.append(&mut doughs.uploads);
+        out.append(&mut on_lane.instances);
         let mut sprays = Vec::new();
-        let mut burst_light = Vec::new();
-        for b in &bursts {
-            crumbs::burst(&mut out, &mut burst_light, b, clock, unit);
-        }
         let mut shots = shots::shots(song, &lane, &words, (clock, unit));
         out.append(&mut shots.out);
         sprays.append(&mut shots.sprays);
@@ -817,7 +796,7 @@ impl Stage {
         let at = self.screen_at(area, &lane);
         self.effects_at(&at, &effects, (&mut frame.screen, &mut Vec::new()));
         frame.lights.append(&mut shots.lights);
-        frame.lights.append(&mut burst_light);
+        frame.lights.append(&mut on_lane.light);
         // The bursts that are light, kept until they are over; the flights
         // laid behind the stage and in front of it, their glitter in the
         // light.
@@ -830,8 +809,8 @@ impl Stage {
         self.run.flights.lay(clock, laid);
         StageFrame {
             uploads: std::mem::take(&mut self.atlas.uploads),
-            paths,
-            doughs: dough_pieces,
+            paths: on_lane.paths,
+            doughs: on_lane.doughs,
             sprays,
             light_sprays,
             under_sprays,

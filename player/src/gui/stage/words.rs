@@ -14,12 +14,16 @@
 
 use std::collections::HashMap;
 
+use std::sync::Arc;
+
 use iced::Color;
 
 use super::super::big_text::Face;
+use super::gpu::{Instance, StageFrame};
+use super::shapes::dough::{Make, Piece};
 use super::shapes::pop::{self, Laid};
 use super::shapes::snake::Snake;
-use super::{Lane, Song, Stage};
+use super::{clip, Lane, LaneBox, Song, Stage};
 use crate::core::singing::Heard;
 use crate::dough::Pair;
 use crate::tiers::Tier;
@@ -117,18 +121,35 @@ pub(super) fn tier_glow(tier: Option<Tier>) -> f32 {
     tier.map_or(0.0, |t| 0.18 + 0.16 * t.index() as f32)
 }
 
+/// A word's glow in `theme`, sung at `tier`, `strength` of its tier's
+/// (none at no tier): the tier's colour.
+fn glow(theme: &crate::theme::Theme, tier: Option<Tier>, strength: f32) -> Color {
+    tier.map_or(Color::TRANSPARENT, |t| {
+        let [r, g, b] = theme.color(t);
+        Color::from_rgba(r, g, b, (strength * tier_glow(Some(t))).clamp(0.0, 1.0))
+    })
+}
+
+/// Which pair of doughs a word shows in: the song's, or a missed word's
+/// grey ([`missed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dough {
+    Song,
+    Missed,
+}
+
 /// A word laid as it shows this frame, for its string of dough
 /// ([`Stage::dough_words`]): which word of the layout, its key and seed
-/// (the same every frame), its middle line as drawn (held full, thicker;
-/// overfilling, swelling), its pair (a missed word's grey), how far and
-/// how well it is sung, what it was sung at, its glow and the light it
-/// gives off, and how far it is squashed (a word missed).
+/// (the same every frame), its half width as drawn (held full, thicker;
+/// overfilling, swelling; missed, thinner), its pair, how far and how well
+/// it is sung, what it was sung at, its glow and the light it gives off,
+/// and how far it is squashed (a word missed).
 pub(super) struct Shown {
     pub word: usize,
     pub key: u64,
     pub seed: u32,
-    pub snake: Snake,
-    pub pair: Pair,
+    pub radius: f32,
+    pub dough: Dough,
     pub progress: f32,
     pub quality: f32,
     pub mix: Mix,
@@ -137,19 +158,25 @@ pub(super) struct Shown {
     pub press: f32,
 }
 
-/// A word's burst under way: when it began (the singing's clock), the
-/// word's middle line where it is now, how big it bursts (0 to 1), what it
-/// was sung at, its pair, its felt confetti's colours (the theme's accent,
-/// its tier's colour lightened, its pair's chips) and its own number
-/// ([`super::crumbs`]).
+/// A word's burst under way: when it began (the singing's clock), which
+/// word of the layout (its middle line where it is now), how big it bursts
+/// (0 to 1), what it was sung at and its own number ([`super::crumbs`]).
 pub(super) struct Burst {
     pub start: f64,
-    pub snake: Snake,
+    pub word: usize,
     pub size: f32,
     pub mix: Mix,
-    pub pair: Pair,
-    pub confetti: Vec<Color>,
     pub seed: u32,
+}
+
+/// The words on the lane as a frame draws them ([`Stage::lane_words`]):
+/// their strings, labels and crumbs, the strings' middle lines and records,
+/// and the light their bursts give.
+pub(super) struct LaneWords {
+    pub instances: Vec<Instance>,
+    pub paths: Vec<[f32; 4]>,
+    pub doughs: Vec<Piece>,
+    pub light: Vec<Instance>,
 }
 
 /// How many of a word's frames heard so far are counted before any is
@@ -169,9 +196,9 @@ fn quality(song: &Song, l: usize, (start, end): (f64, f64), clock: f64) -> f32 {
     (hits + PRIOR.0 * PRIOR.1) / (all + PRIOR.0)
 }
 
-/// A missed word's grey pair: the muted clay sunk toward the felt it
-/// lies on, what was sung of it a little lighter; no chips.
-fn missed(ui: &crate::theme::Ui) -> Pair {
+/// A missed word's grey pair in `ui`'s felt: the muted clay sunk toward
+/// the felt it lies on, what was sung of it a little lighter; no chips.
+pub(super) fn missed(ui: &crate::theme::Ui) -> Pair {
     let srgb = |c: Color| [c.r, c.g, c.b];
     let grey = crate::gui::style::mix(ui.clay, ui.ground, 0.55);
     let sung = crate::gui::style::mix(ui.clay, ui.ground, 0.35);
@@ -181,7 +208,6 @@ fn missed(ui: &crate::theme::Ui) -> Pair {
         chips: Vec::new(),
     }
 }
-
 impl Stage {
     /// The words of `song`'s lines about now (`from` to `to`, seconds into
     /// the song) laid out on `lane`, their tubes `p` thick.
@@ -272,26 +298,107 @@ impl Stage {
         out
     }
 
+    /// The words of `words` on `lane` (its felt over `glass`, the window
+    /// `(x, w)` across) at `clock` (the singing's time), the singing at
+    /// `tier`, at `unit` pixels a point: each word's string of dough and
+    /// its label in the song's pair ([`Stage::pair`]; a missed word's
+    /// grey), cut where the lane's felt ends, and the crumbs of the words
+    /// bursting.
+    pub(super) fn lane_words(
+        &mut self,
+        song: &Song,
+        (lane, glass, window): (&Lane, &LaneBox, (f32, f32)),
+        words: &Words,
+        (clock, tier, unit): (f64, Option<Tier>, f32),
+    ) -> LaneWords {
+        let pair = self.pair(song);
+        let grey = self.missed_pair(song.theme);
+        let (shown, bursts) = self.shown_words(song, (lane, window), words, (clock, tier));
+        let makes: Vec<(Make, &str, f32)> = (shown.iter())
+            .map(|s| {
+                let word = &words.laid[s.word];
+                let make = Make {
+                    key: s.key,
+                    snake: &word.snake,
+                    radius: s.radius,
+                    pair: match s.dough {
+                        Dough::Song => &pair,
+                        Dough::Missed => &grey,
+                    },
+                    progress: s.progress,
+                    quality: s.quality,
+                    seek: song.singing.starts() as u32,
+                    seed: s.seed,
+                    look: song.look,
+                    sparkle: s.mix.sparkle,
+                    confetti: s.mix.confetti,
+                    glow: s.glow,
+                    emit: s.emit,
+                    unit,
+                    press: s.press,
+                    label: Some(word.x.0 + word.text_at),
+                };
+                (make, word_text(song, word.line, word.word), word.px)
+            })
+            .collect();
+        let mut frame = StageFrame::default();
+        self.dough_words(&mut frame, &makes);
+        let (left, right) = Stage::lane_inside(lane, glass);
+        clip(
+            &mut frame.instances,
+            0,
+            [left, f32::NEG_INFINITY, right, f32::INFINITY],
+        );
+        self.atlas.uploads.append(&mut frame.uploads);
+        let mut light = Vec::new();
+        for b in &bursts {
+            let snake = &words.laid[b.word].snake;
+            super::crumbs::burst(
+                (&mut frame.instances, &mut light),
+                b,
+                (snake, &pair, song.theme),
+                (clock, unit),
+            );
+        }
+        LaneWords {
+            instances: frame.instances,
+            paths: frame.paths,
+            doughs: frame.doughs,
+            light,
+        }
+    }
+
+    /// A missed word's grey pair in `theme`'s felt ([`missed`]): made once
+    /// a theme.
+    fn missed_pair(&mut self, theme: &'static crate::theme::Theme) -> Arc<Pair> {
+        match &self.missed {
+            Some((name, pair)) if *name == theme.name => pair.clone(),
+            _ => {
+                let pair = Arc::new(missed(&theme.ui));
+                self.missed = Some((theme.name, pair.clone()));
+                pair
+            }
+        }
+    }
+
     /// The `words` showing in the window `(x, w)` across at `clock` (the
-    /// singing's time), each as it shows for its
-    /// string of dough in `pair`, the singing at `tier` this frame: coming
-    /// (its background dough), being sung (the pushed dough following the
-    /// voice, how well it is sung smoothed), held full (thicker, glowing
-    /// more), overfilling (swelling, giving off light), missed (grey,
-    /// squashed); gone once torn, its burst under way said apart. A word
-    /// shows until its right end leaves the window on the left.
-    pub(super) fn shown_words(
+    /// singing's time), each as it shows for its string of dough, the
+    /// singing at `tier` this frame: coming (its background dough), being
+    /// sung (the pushed dough following the voice, how well it is sung
+    /// smoothed), held full (thicker, glowing more), overfilling
+    /// (swelling, giving off light), missed (grey, squashed); gone once
+    /// torn, its burst under way said apart. A word shows until its right
+    /// end leaves the window on the left.
+    fn shown_words(
         &mut self,
         song: &Song,
         (lane, (x, w)): (&Lane, (f32, f32)),
         words: &Words,
-        clock: f64,
-        (pair, tier): (&Pair, Option<Tier>),
+        (clock, tier): (f64, Option<Tier>),
     ) -> (Vec<Shown>, Vec<Burst>) {
         let p = lane.pill;
-        let mut tubes = pop::Tubes::new(song.singing, clock);
+        let mut bubbles = pop::Tubes::new(song.singing, clock);
         let (mut shown, mut bursts) = (Vec::new(), Vec::new());
-        let theme = song.theme;
         let streak = if song.game {
             song.singing.tally.streak
         } else {
@@ -319,25 +426,12 @@ impl Stage {
                 Mix::default()
             };
             let seed = crate::view::bubbles::seed(word.line, word.word);
-            let key = (word.line as u64) << 24 | word.word as u64;
-            let liquid = tubes.liquid(song.game, word.line, word.word);
-            let across = |t: f64| word.across(t);
-            let at = Laid {
-                snake: &word.snake,
-                ends: word.x,
-                across: &across,
-            };
-            let tone = theme.color(mix.tier.unwrap_or(Tier::ALL[0]));
-            let glow = |strength: f32| Color {
-                a: (strength * tier_glow(mix.tier)).clamp(0.0, 1.0),
-                ..Color::from_rgb(tone[0], tone[1], tone[2])
-            };
             let mut s = Shown {
                 word: k,
-                key,
+                key: (word.line as u64) << 24 | word.word as u64,
                 seed,
-                snake: word.snake.clone(),
-                pair: pair.clone(),
+                radius: word.snake.radius,
+                dough: Dough::Song,
                 progress: 0.0,
                 quality: PRIOR.1,
                 mix,
@@ -345,51 +439,46 @@ impl Stage {
                 emit: 0.0,
                 press: 0.0,
             };
-            let Some(b) = liquid else {
+            let Some(b) = bubbles.liquid(song.game, word.line, word.word) else {
                 shown.push(s);
                 continue;
             };
-            if b.bursting().is_some() {
-                if let Some(start) = b.pops_at {
-                    let lit = crate::gui::style::mix(
-                        Color::from_rgb(tone[0], tone[1], tone[2]),
-                        Color::WHITE,
-                        0.4,
-                    );
-                    let chips = pair.chips.iter().map(|c| Color::from_rgb(c[0], c[1], c[2]));
-                    let confetti = [theme.ui.accent, lit].into_iter().chain(chips).collect();
-                    bursts.push(Burst {
-                        start,
-                        snake: word.snake.clone(),
-                        size: b.size() as f32,
-                        mix,
-                        pair: pair.clone(),
-                        confetti,
-                        seed,
-                    });
-                }
+            if let Some(start) = b.pops_at.filter(|_| b.bursting().is_some()) {
+                bursts.push(Burst {
+                    start,
+                    word: k,
+                    size: b.size() as f32,
+                    mix,
+                    seed,
+                });
             }
             if b.torn() {
                 continue;
             }
+            let across = |t: f64| word.across(t);
+            let at = Laid {
+                snake: &word.snake,
+                ends: word.x,
+                across: &across,
+            };
             let long = (x1 - x0).max(1.0);
             s.progress = ((pop::front(&b, &at) - x0) / long).clamp(0.0, 1.0);
             s.quality = quality(song, word.line, word.time, clock);
             let swell = b.swelling().unwrap_or(0.0) as f32;
-            s.snake.radius *= b.pump() as f32 * (1.0 + 0.14 * swell);
+            s.radius *= b.pump() as f32 * (1.0 + 0.14 * swell);
             if b.pops_at.is_none() && end <= clock {
                 // Missed: grey, squashed clay.
-                s.pair = missed(&theme.ui);
+                s.dough = Dough::Missed;
                 s.mix = Mix::default();
                 s.press = 1.0;
-                s.snake.radius *= 0.9;
+                s.radius *= 0.9;
             } else if start <= clock {
                 let sung = if clock <= end || b.pumped.is_some() || b.swelling().is_some() {
                     1.0 + b.glow() as f32 + swell
                 } else {
                     0.45
                 };
-                s.glow = glow(sung);
+                s.glow = glow(song.theme, mix.tier, sung);
                 s.emit = (0.12 * b.glow() as f32 + 0.45 * swell).min(0.6);
             }
             shown.push(s);
@@ -397,6 +486,7 @@ impl Stage {
         (shown, bursts)
     }
 }
+
 /// Where text `width` across sits in a word's tube `shape` (made from its
 /// left, at 0, `long` across): its left, on the flattest stretch
 /// ([`Snake::flattest`], half a radius in from the ends).
@@ -404,6 +494,7 @@ fn text_on(shape: &Snake, (long, width): (f32, f32)) -> f32 {
     let inset = shape.radius * 0.5;
     shape.flattest(width, (inset, long - inset))
 }
+
 /// Line `l`'s word `w`'s text in `song` (none where it has none).
 pub(super) fn word_text<'a>(song: &Song<'a>, l: usize, w: usize) -> &'a str {
     song.sung

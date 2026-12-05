@@ -4,9 +4,9 @@
 //! there ([`Tier`]). A phrase reaches the highest row whose bars its shine
 //! clears ([`Tier::of`], with the scoring in [`crate::core::shine`]);
 //! everything a tier looks and sounds like is read from its row: its
-//! colour on the stage and the diploma, the meter's fill, how strongly the
+//! colour on the stage and the diploma, how strongly the
 //! singing glows while at it and what that lights (the streak's rainbow,
-//! the lane, the backdrop), its mark on the song's progress, its sticker,
+//! the lane, the backdrop), its phrases on the song's progress, its sticker,
 //! the game's events of its rung or its tier (each its jingle:
 //! [`crate::events`]). Each row is a rung of the multiplier too, named
 //! after it: reached at so many words hit in a row ([`TierSpec::streak`]),
@@ -37,15 +37,6 @@ use jodel_rhythm::grid::When;
 
 use crate::gui::fx::{By, Effects, Fx, Use};
 use crate::sfx::conductor::call::{self, Word};
-
-/// How a tier fills the meter.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Paint {
-    /// A colour.
-    Rgb([f32; 3]),
-    /// The rainbow, running along it.
-    Rainbow,
-}
 
 /// How a tier's sticker looks on the diploma (its colour running through
 /// the rainbow where its row is prismatic: [`TierSpec::prismatic`]).
@@ -78,11 +69,9 @@ pub struct TierSpec {
     /// The words hit in a row its rung of the multiplier takes (the rung,
     /// named after it: [`Tier::multiplier`]).
     pub streak: u32,
-    /// Its colour (sRGB): its name's badge, its stretch on the song's
-    /// progress and its mark there, its sticker on the diploma.
+    /// Its colour (sRGB): its name and its shout, its phrases' clay on the
+    /// song's progress, its glow round the words, its sticker on the diploma.
     pub color: [f32; 3],
-    /// How the meter fills from its mark up.
-    pub fill: Paint,
     /// How strongly the singing glows while at it, 0 to 1 (the top's 1):
     /// the streak's rainbow, the ring of the time left and the text in
     /// rainbow ([`crate::gui::shine::Glow`]), and where its held looks
@@ -102,9 +91,6 @@ pub struct TierSpec {
     /// camera's push, its layers' edges' light, a phrase landing's flare),
     /// 0 to 1 over none (held: [`crate::gui::backdrop::pulse`]).
     pub backdrop_beat: f32,
-    /// How large its phrases' marks on the song's progress are, in the
-    /// bar's heights.
-    pub mark: f32,
     /// How its sticker looks on the diploma.
     pub sticker: Sticker,
     /// Whether it shines in the rainbow: its sticker's colour running a
@@ -133,7 +119,6 @@ pub static TIERS: [TierSpec; 5] = [
         earned: false,
         streak: 8,
         color: [0.35, 0.92, 0.62],
-        fill: Paint::Rainbow,
         glow: 0.25,
         bands: 10,
         lane_light: 0.0,
@@ -144,7 +129,6 @@ pub static TIERS: [TierSpec; 5] = [
         },
         backdrop_glow: 0.0,
         backdrop_beat: 0.1,
-        mark: 1.8,
         sticker: Sticker {
             glints: false,
             halo: 0.0,
@@ -160,7 +144,6 @@ pub static TIERS: [TierSpec; 5] = [
         earned: false,
         streak: 20,
         color: [1.0, 0.78, 0.22],
-        fill: Paint::Rgb([1.0, 0.72, 0.16]),
         glow: 0.5,
         bands: 14,
         lane_light: 0.0,
@@ -171,7 +154,6 @@ pub static TIERS: [TierSpec; 5] = [
         },
         backdrop_glow: 0.35,
         backdrop_beat: 0.25,
-        mark: 1.8,
         sticker: Sticker {
             glints: false,
             halo: 0.0,
@@ -187,7 +169,6 @@ pub static TIERS: [TierSpec; 5] = [
         earned: false,
         streak: 40,
         color: [1.0, 0.56, 0.3],
-        fill: Paint::Rgb([1.0, 0.5, 0.22]),
         glow: 0.625,
         bands: 16,
         lane_light: 0.5,
@@ -199,7 +180,6 @@ pub static TIERS: [TierSpec; 5] = [
         },
         backdrop_glow: 0.5,
         backdrop_beat: 0.45,
-        mark: 1.8,
         sticker: Sticker {
             glints: true,
             halo: 0.0,
@@ -215,7 +195,6 @@ pub static TIERS: [TierSpec; 5] = [
         earned: false,
         streak: 75,
         color: [1.0, 0.35, 0.6],
-        fill: Paint::Rgb([1.0, 0.3, 0.58]),
         glow: 0.75,
         bands: 18,
         lane_light: 1.0,
@@ -235,7 +214,6 @@ pub static TIERS: [TierSpec; 5] = [
         },
         backdrop_glow: 0.65,
         backdrop_beat: 0.7,
-        mark: 1.8,
         sticker: Sticker {
             glints: true,
             halo: 0.0,
@@ -251,7 +229,6 @@ pub static TIERS: [TierSpec; 5] = [
         earned: true,
         streak: 120,
         color: [0.96, 0.93, 1.0],
-        fill: Paint::Rgb([1.0, 0.95, 0.85]),
         glow: 1.0,
         bands: 22,
         lane_light: 1.0,
@@ -281,7 +258,6 @@ pub static TIERS: [TierSpec; 5] = [
         },
         backdrop_glow: 1.0,
         backdrop_beat: 1.0,
-        mark: 2.4,
         sticker: Sticker {
             glints: true,
             halo: 0.5,
@@ -435,7 +411,6 @@ mod tests {
             t.lane_light,
             t.backdrop_glow,
             t.backdrop_beat,
-            t.mark,
             s.halo,
         ]
         .map(f64::from)

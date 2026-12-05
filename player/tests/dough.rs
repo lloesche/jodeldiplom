@@ -254,6 +254,7 @@ fn scene(
     let make = Make {
         key: 7,
         snake: &snake,
+        radius: snake.radius,
         pair,
         progress,
         quality: 0.9,
@@ -417,6 +418,7 @@ fn steepest(gpu: &mut Offscreen, notes: &[(f32, f32, f32)], name: &str) -> (f32,
     let make = Make {
         key: 3,
         snake: &snake,
+        radius: snake.radius,
         pair: &pair,
         progress: 1.0,
         quality: 0.9,

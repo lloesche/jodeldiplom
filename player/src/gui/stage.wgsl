@@ -1,13 +1,14 @@
 // Karaoke mode's stage on the GPU (`stage/gpu.rs`): its shapes, each a
 // signed distance, and its text from the atlas. Its kinds and the menus'
 // plates' shapes (`round_box` among them) come before it; the liquid's
-// maths, the tubes, the shine's clock, the glory, the diploma's shapes,
+// maths, a string's nearest point, the shine's clock, the text's pop and
+// the shared noise, the diploma's shapes,
 // the felt and the clay, the effects and the music after it
 // (`stage_gpu::shader`); the window's numbers (`Screen`) before it.
 @group(0) @binding(0) var<uniform> screen: Screen;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var soft: sampler;
-// The tubes' middle lines, point by point (`snake.rs`).
+// The dough strings' middle lines, point by point (`snake.rs`).
 @group(0) @binding(3) var<storage, read> paths: array<vec4<f32>>;
 // The effects' looks (`fx::Spec::params`), and the music this frame.
 @group(0) @binding(4) var<uniform> looks: array<vec4<f32>, FX_COUNT>;
@@ -68,25 +69,14 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     o.color = i.color;
     o.color2 = i.color2;
     o.params = i.params;
-    // Text or a badge popping (round where, from when, how long), the
-    // badge drawn as a pill.
+    // Text popping (round where, from when, how long).
     let k = u32(round(i.params.x));
-    var pop = vec4<f32>(0.0);
     if k == K_TEXT && i.shape.w > 0.0 {
-        pop = i.shape;
-    }
-    if k == K_BADGE {
-        pop = vec4<f32>(i.shape.xy, i.params.yz);
-        o.params = vec4<f32>(f32(K_PILL), 0.0, i.params.w, 0.0);
-    }
-    if pop.w > 0.0 {
+        let pop = i.shape;
         let s = label_pop(screen.time - pop.z, pop.w);
         quad = pop.xyxy + (quad - pop.xyxy) * s.x;
         o.color.a = o.color.a * s.y;
         o.color2.a = o.color2.a * s.y;
-        if k == K_BADGE {
-            o.shape = vec4<f32>(i.shape.xy, i.shape.zw * s.x);
-        }
     }
     let corner = vec2<f32>(f32(v & 1u), f32((v >> 1u) & 1u));
     let p = mix(quad.xy, quad.zw, corner);
@@ -198,9 +188,9 @@ fn shade_skin(o: Out, d: f32, down: f32, flash: f32) -> vec4<f32> {
     return over_plus(col, a, o.color2.rgb * g);
 }
 
-// A pill, a fill, or (`bubble`) a picture's bubble's liquid (straining
-// with it), at `p`.
-fn pill(o: Out, p: vec2<f32>, k: u32, bubble: bool) -> vec4<f32> {
+// A pill, or (`bubble`) a picture's bubble's liquid (straining with it),
+// at `p`.
+fn pill(o: Out, p: vec2<f32>, bubble: bool) -> vec4<f32> {
     var s = vec4<f32>(1.0, 1.0, 1.0, 0.0);
     if bubble {
         s = bulged(o);
@@ -214,48 +204,19 @@ fn pill(o: Out, p: vec2<f32>, k: u32, bubble: bool) -> vec4<f32> {
     if bubble {
         r = o.params.z;
     }
-    if k == K_FILL || r <= 0.0 {
+    if r <= 0.0 {
         r = min(half.x, half.y);
     }
     let d = round_box(p - c, half, r);
     let down = clamp((p.y - (c.y - half.y)) / max(2.0 * half.y, 1.0), 0.0, 1.0);
-    if k == K_FILL || bubble {
+    if bubble {
         // Between its span (bulging with its bubble); its front (where it
         // is filling) a living surface.
         var span = vec2<f32>(c.x) + (o.uv.xy - vec2<f32>(c.x)) * s.x;
-        if bubble && (u32(o.strain.w) & FRONT) != 0u {
+        if (u32(o.strain.w) & FRONT) != 0u {
             span.y = span.y + front((p.y - c.y) / max(half.y, 0.5), screen.time, amplitude(o.shape.w), o.uv.z);
         }
         return shade_liquid(o, p, d, p.x, span, down, s.w, bubble);
-    }
-    return shade_skin(o, d, down, s.w);
-}
-
-// A word's tube or its liquid at `p` (`snake.rs`): its middle line
-// bulging a little with its strain (`PATH_GROW`), its thickness all of it;
-// its liquid along the line, its front square to it.
-fn tube(o: Out, p: vec2<f32>, k: u32) -> vec4<f32> {
-    let s = bulged(o);
-    if s.z <= 0.0 {
-        return vec4<f32>(0.0);
-    }
-    let c = o.shape.xy;
-    let sp = vec2<f32>(1.0) + (s.xy - vec2<f32>(1.0)) * PATH_GROW;
-    let q = c + (p - c) / sp;
-    let r0 = o.shape.z;
-    let r = r0 * s.y;
-    let reach = r0 * (1.0 + GROW) + o.params.y + 2.0;
-    let n = tube_near(q, u32(o.shape.w), u32(o.params.w), reach);
-    let d = n.x * sp.y - r;
-    // Across it: -1 at its top side, 1 at its bottom.
-    let v = clamp(n.z * sp.y / max(r, 0.5), -1.0, 1.0);
-    let down = (v + 1.0) * 0.5;
-    if k == K_TUBE_LIQUID {
-        var span = o.uv.xy;
-        if (u32(o.strain.w) & FRONT) != 0u {
-            span.y = span.y + front(v, screen.time, amplitude(r0), o.uv.z);
-        }
-        return shade_liquid(o, p, d, n.y, span, down, s.w, true);
     }
     return shade_skin(o, d, down, s.w);
 }
@@ -298,13 +259,8 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
         return fx_shape(o, p, k);
     }
     if GROUP == G_BUBBLE {
-        if k == K_LIQUID {
-            return pill(o, p, k, true);
-        }
-        return tube(o, p, k);
-    }
-    if GROUP == G_GLORY {
-        return glory(o, p, k);
+        // A picture's bubble's liquid (its only kind).
+        return pill(o, p, true);
     }
     if GROUP == G_DOUGH {
         // A word's string of dough (its only kind: the light's slopes
@@ -326,8 +282,8 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
     if GROUP == G_BAKED {
         return baked_sheet(o);
     }
-    if k == K_PILL || k == K_FILL {
-        return pill(o, p, k, false);
+    if k == K_PILL {
+        return pill(o, p, false);
     }
     if k == K_SEGMENT {
         let d = segment(p, o.shape.xy, o.shape.zw) - o.params.y;
@@ -355,23 +311,6 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
         let cover = clamp(0.5 - d, 0.0, 1.0);
         let g = glow(d, o.shape.w) * o.color2.a;
         return over_plus(o.color.rgb, cover * o.color.a, o.color2.rgb * g);
-    }
-    if k == K_ARROW {
-        // An arrow pointing right: a rounded triangle, its tip at shape.xy.
-        let len = o.shape.z;
-        let q = p - (o.shape.xy - vec2<f32>(len * 0.5, 0.0));
-        // The triangle's three edges, as distances (negative inside).
-        let h = len * 0.5;
-        let w = len * 0.3;
-        let n1 = normalize(vec2<f32>(w, h));
-        let e1 = dot(vec2<f32>(q.x, abs(q.y)) - vec2<f32>(h, 0.0), n1);
-        let e2 = -q.x - h * 0.55;
-        let d = max(e1, e2) - len * 0.06;
-        let cover = clamp(0.5 - d, 0.0, 1.0);
-        let inner = clamp(-d / (len * 0.25), 0.0, 1.0);
-        let col = mix(o.color.rgb, vec3<f32>(1.0), inner * 0.55);
-        let g = glow(d, o.params.y) * o.color2.a;
-        return over_plus(col, cover * o.color.a, o.color2.rgb * g);
     }
     return text(o, p);
 }

@@ -28,7 +28,7 @@ use super::shapes::made;
 use super::{rgba, Face, Lane, Stage, BREAK, PROGRESS};
 use crate::core::shine::{Shone, Tier};
 use crate::core::singing::{Cue, Singing};
-use crate::gui::fx::{At, Frame};
+use crate::gui::fx::{self, At, Frame, Text};
 use crate::gui::shine::Glow;
 use crate::gui::streak::Step;
 use crate::gui::widgets::plate;
@@ -77,19 +77,26 @@ pub struct Meter {
     shouted: bool,
 }
 
-/// Where the meter stands on a stage: its middle, half its capsule's
-/// size, the room round the capsule (its glow), its verdict's size, and
-/// the box it all keeps to (left, top, right, bottom: the capsule and the
-/// room round it, the widest tier's verdict on its pill at rest).
+/// Where the meter stands on a stage: its middle, half its groove's size,
+/// the room round the groove (its felt strip), the box its strip keeps to
+/// in the HUD's band (left, top, right, bottom: what the effects keep
+/// clear), and its shout: where its middle is down, how large it is, and
+/// the box the widest tier's shout keeps to at rest, under the strip and
+/// over the lane's felt (over the bulbs' light: it is drawn over
+/// everything, so nothing need keep clear of it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Spot {
     at: (f32, f32),
     half: (f32, f32),
     pad: f32,
-    px: f32,
-    /// The box.
+    /// The strip's box.
     pub(super) rect: [f32; 4],
+    shout: (f32, f32),
+    shout_box: [f32; 4],
 }
+
+/// How much of the room round the groove its felt strip takes.
+const STRIP: f32 = 0.8;
 
 /// The room round the meter's capsule (its glow), in its half heights.
 const PAD: f32 = 1.6;
@@ -97,11 +104,6 @@ const PAD: f32 = 1.6;
 /// The verdict a phrase at `tier` shows.
 fn verdict(tier: Tier) -> String {
     format!("{}!", tier.name())
-}
-
-/// Half the verdict's pill at rest, its text `tw` wide at `px`.
-fn verdict_half(tw: f32, px: f32) -> (f32, f32) {
-    (tw / 2.0 + px * 0.45, px * 0.62)
 }
 
 impl Meter {
@@ -164,8 +166,9 @@ impl Stage {
     /// `lane` ([`Spot`]): across its middle (or, where the multiplier's
     /// badge and the score's corner leave too little room there, in the
     /// middle of what they leave), in the middle of the HUD's band
-    /// ([`Lane::hud`]); its capsule a third of the width long, its verdict
-    /// 7 % of the height, each smaller where the band is lower than it or
+    /// ([`Lane::hud`]), its groove a third of the width long; its shout
+    /// under its strip, over the lane's top, 7 % of the height, smaller
+    /// where the room between the strip and the lane's felt is lower or
     /// the room between the badge and the score's corner narrower. Worked
     /// out once an area.
     pub(super) fn meter_spot(&mut self, area: (f32, f32, f32, f32), lane: &Lane) -> Spot {
@@ -180,18 +183,16 @@ impl Stage {
         let air = h * super::AIR;
         let hy = (h * 0.016).max(5.0).min(tall / (2.0 * (1.0 + PAD)));
         let pad = hy * PAD;
-        let mut px = (h * 0.07).clamp(18.0, 140.0).min(tall / 1.24).floor();
         let widest = |stage: &mut Stage, px: f32| {
             (Tier::ALL.into_iter())
                 .map(|t| stage.measure(Face::SHOUT, &verdict(t), px))
                 .fold(0.0, f32::max)
         };
-        let mut v = verdict_half(widest(self, px), px);
         // Across the middle where it has the room, else in the middle of
         // what the badge and the score's corner leave; half that room
         // across, short of them.
         let (from, to) = (badge[2] + air, score[0] - air);
-        let want = (w * 0.17 + pad).max(v.0).min((to - from) / 2.0);
+        let want = (w * 0.17 + pad).min((to - from) / 2.0);
         let mx = if from + want <= to - want {
             (x + w * 0.5).clamp(from + want, to - want)
         } else {
@@ -200,17 +201,29 @@ impl Stage {
         let my = (top + bottom) / 2.0;
         let room = (mx - from).min(to - mx).max(1.0);
         let hx = (w * 0.17).min(room - pad).max(hy);
-        while v.0 > room && px > 1.0 {
-            px = (px * room / v.0).floor().min(px - 1.0).max(1.0);
-            v = verdict_half(widest(self, px), px);
+        // The shout: from the strip's foot down to the lane's felt, as wide
+        // as the room across.
+        let foot = my + hy + pad * STRIP;
+        let below = (lane.glass(area).rect()[1] - foot).max(air);
+        let mut px = (h * 0.07)
+            .clamp(12.0, 140.0)
+            .min(below / 1.1)
+            .floor()
+            .max(1.0);
+        let mut wide = widest(self, px);
+        while wide / 2.0 > room && px > 1.0 {
+            px = (px * 2.0 * room / wide).floor().min(px - 1.0).max(1.0);
+            wide = widest(self, px);
         }
-        let (rx, ry) = ((hx + pad).max(v.0), (hy + pad).max(v.1));
+        let cy = foot + px * 0.5;
+        let (rx, ry) = (hx + pad, hy + pad);
         let spot = Spot {
             at: (mx, my),
             half: (hx, hy),
             pad,
-            px,
             rect: [mx - rx, my - ry, mx + rx, my + ry],
+            shout: (cy, px),
+            shout_box: [mx - wide / 2.0, foot, mx + wide / 2.0, cy + px * 0.6],
         };
         self.meter_placed = Some((area, spot));
         spot
@@ -254,7 +267,7 @@ impl Stage {
             at: (mx, my),
             half,
             pad,
-            px,
+            shout: (cy, px),
             ..
         } = self.meter_spot(at.area, &at.lane);
         if let Some(p) = step.phrase {
@@ -292,7 +305,7 @@ impl Stage {
         let unit = made::unit(at.area.3);
         let strip = made::felt_at(
             (mx, my),
-            (half.0 + pad * 0.8, half.1 + pad * 0.8),
+            (half.0 + pad * STRIP, half.1 + pad * STRIP),
             pad + half.1,
             ui.panel,
             unit,
@@ -313,15 +326,14 @@ impl Stage {
         let long = (2.0 * half.0 * fill).max(2.0 * inner);
         if fill > 0.002 {
             let c = (mx - half.0 + long / 2.0, my);
-            let tone = reached.map_or(ui.clay, |t| colour(theme.color(t), 1.0));
-            let mut clay = made::clay_at(c, (long / 2.0, inner), tone, unit)
-                .height(0.6)
-                .seed(made::role::METER_FILL);
-            if reached.is_some() {
-                clay = clay
-                    .glow(colour(theme.color(reached.unwrap_or(Tier::TOP)), 0.6))
-                    .emit(0.3);
+            let clay = match reached {
+                Some(t) => made::clay_at(c, (long / 2.0, inner), colour(theme.color(t), 1.0), unit)
+                    .glow(colour(theme.color(t), 0.6))
+                    .emit(0.3),
+                None => made::clay_at(c, (long / 2.0, inner), ui.clay, unit),
             }
+            .height(0.6)
+            .seed(made::role::METER_FILL);
             d.top.push(made::instance(&clay.piece(), unit));
         }
         for (i, &mk) in MARKS.iter().enumerate() {
@@ -353,8 +365,7 @@ impl Stage {
         };
         let label = verdict(tier);
         let tw = self.measure(Face::SHOUT, &label, px);
-        // Under the meter's strip, over the lane's top.
-        let cy = my + half.1 + pad * 0.8 + px * 0.5;
+        // Under the meter's strip, over the lane's top ([`Spot::shout`]).
         let ty = cy - self.cap_middle(Face::SHOUT, px) + super::COVER_PAD as f32;
         let c = shout_clay(tier_color(theme, Some(tier)));
         let from = d.top.len();
@@ -366,6 +377,7 @@ impl Stage {
             at,
             (Shade::DROP, 1.0),
         );
+        let letters = d.top.len();
         self.text(
             &mut d.top,
             Face::SHOUT,
@@ -380,6 +392,13 @@ impl Stage {
         for i in &mut d.top[from..] {
             i.shape = [mx, cy, t, VERDICT];
             i.params[2] = TILT;
+        }
+        // The letters (not their shade) in the shouts' lyric treatment
+        // where the effects have one (the rainbow's), as before.
+        if let (Some(text), Some(treat)) =
+            (d.top.get_mut(letters), fx::treatment(Text::Shout, effects))
+        {
+            treat.apply(text);
         }
     }
     /// The song's progress along the bottom: a felt ribbon, stitched, a
@@ -723,6 +742,77 @@ mod tests {
         }
     }
 
+    /// The tier's shout keeps the effects' treatment of the shouts (the
+    /// rainbow's, while the singing shines) on its letters, as before it
+    /// was lettered in clay: its soft shade stays dark.
+    #[test]
+    fn the_shout_takes_the_rainbow_while_the_singing_shines() {
+        use crate::gui::fx::{Effects, Fx, Music, Use};
+        static RAINBOW: [Use; 1] = [Use::of(Fx::Rainbow, 1.0)];
+        let (singing, _) = singing();
+        let row = Effects {
+            held: &RAINBOW,
+            ..Effects::NONE
+        };
+        let tier = Tier::ALL[2];
+        let phrase = Shone {
+            line: 0,
+            end: 1.0,
+            value: 1.0,
+            top: 0.85,
+            tier: Some(tier),
+        };
+        let step = Step {
+            phrase: Some(phrase),
+            tier: Some(tier),
+            glow: crate::gui::shine::Glow {
+                level: 1.0,
+                from: 1.0,
+                since: -10.0,
+            },
+            ..Step::default()
+        };
+        let mut stage = Stage::default();
+        let frame =
+            (stage.run.board).frame_of([(1.0, &row)].into_iter(), &step, &Music::NEUTRAL, 1.2);
+        assert!(fx::treatment(Text::Shout, &frame).is_some());
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let at = Where {
+            area,
+            lane: Lane::new(area, 1.2),
+            now: 1.2,
+            clock: 1.2,
+            gone: 0.0,
+        };
+        let mut d = StageFrame::default();
+        stage.meter_and_verdict(&mut d, &singing, &at, (&step, &frame));
+        let shout: Vec<&Instance> = (d.top.iter())
+            .filter(|i| i.is(Shape::Text) && i.shape[3] == VERDICT)
+            .collect();
+        let (copies, letters): (Vec<&Instance>, Vec<&Instance>) =
+            shout.iter().partition(|i| i.color == [0.0; 4]);
+        let rainbow = Fx::Rainbow.treatment_code();
+        assert!(letters.len() == 1 && letters[0].params[3] == rainbow);
+        assert!(!copies.is_empty() && copies.iter().all(|i| i.params[3] != rainbow));
+    }
+
+    /// The tier's shout sits under the meter's strip, within the room
+    /// across the meter has, over the lane's felt.
+    #[test]
+    fn the_shout_sits_under_the_strip_over_the_lane() {
+        for (w, h) in crate::gui::stage::SIZES {
+            let area = (0.0, 0.0, w, h);
+            let lane = Lane::new(area, 1.0);
+            let spot = Stage::default().meter_spot(area, &lane);
+            let (cy, _) = spot.shout;
+            let [l, t, r, b] = spot.shout_box;
+            let under = cy > spot.at.1 + spot.half.1 && t >= spot.at.1;
+            assert!(under, "{w}x{h}: under the strip");
+            assert!(l >= 0.0 && r <= w && l < r, "{w}x{h}: {l} {r}");
+            let felt = lane.glass(area).rect()[1];
+            assert!(b <= felt + 1.0, "{w}x{h}: over the lane {b} {felt}");
+        }
+    }
     /// In a tall, narrow window the ring of the time left stays inside it,
     /// the bar ending short of the ring.
     #[test]

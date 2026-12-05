@@ -113,10 +113,7 @@ impl StageView {
         shared.backdrop = backdrop;
         let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
         let song = (
-            &super::stage::Song {
-                picture: art,
-                ..super::stage::Song::of(state, song, signals)
-            },
+            &super::stage::Song::of(state, song, signals, art),
             super::stage::wanted(state),
         );
         let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);

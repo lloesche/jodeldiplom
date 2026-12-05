@@ -10,12 +10,10 @@ use crate::gui::fx::{self, Fx};
 /// A group of shapes drawn by one pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    /// Pills, fills, capsules, sparks, discs, arrows, text and badges.
+    /// Pills, capsules, sparks, discs and text.
     Plain,
-    /// The words' bubbles and the liquid in them.
+    /// The liquid in the bubbles of the lyrics set in the middle.
     Bubble,
-    /// The meter, the ring of the time left, the phrases' marks.
-    Glory,
     /// The rays behind the diploma.
     Rays,
     /// The diploma's sheet read from its bake ([`Shape::Baked`]).
@@ -53,7 +51,6 @@ impl Group {
         [
             Group::Plain,
             Group::Bubble,
-            Group::Glory,
             Group::Rays,
             Group::Baked,
             Group::Made,
@@ -129,18 +126,17 @@ impl Group {
     }
 
     /// As the shader takes it (`GROUP`, and its `G_` constants): the
-    /// stage's own 0 to 7, an effect's shapes [`SHAPES`] on, its
+    /// stage's own 0 to 6, an effect's shapes [`SHAPES`] on, its
     /// treatment's [`LYRIC`] on.
     pub fn code(self) -> u32 {
         match self {
             Group::Plain => 0,
             Group::Bubble => 1,
-            Group::Glory => 2,
-            Group::Rays => 3,
-            Group::Baked => 4,
-            Group::Made => 5,
-            Group::Dough => 6,
-            Group::DoughInk => 7,
+            Group::Rays => 2,
+            Group::Baked => 3,
+            Group::Made => 4,
+            Group::Dough => 5,
+            Group::DoughInk => 6,
             Group::Shapes(fx) => SHAPES + fx.index() as u32,
             Group::Lyric(fx) => LYRIC + fx.index() as u32,
         }
@@ -188,7 +184,6 @@ fn groups_wgsl() -> String {
     let own = [
         "PLAIN",
         "BUBBLE",
-        "GLORY",
         "RAYS",
         "BAKED",
         "MADE",
@@ -206,10 +201,10 @@ fn groups_wgsl() -> String {
 /// The stage's shader drawing `group`: the menus' plates' shapes
 /// ([`crate::gui::widgets::plate::gpu::shape`]), `stage.wgsl`, its kinds
 /// ([`kind`]), the liquid's maths
-/// ([`crate::gui::stage::shapes::liquid::wgsl`]), a tube's nearest point
+/// ([`crate::gui::stage::shapes::liquid::wgsl`]), a string's nearest point
 /// ([`crate::gui::stage::shapes::snake::wgsl`]), the shine's clock
-/// ([`crate::gui::shine::stage_wgsl`]), the glory
-/// ([`crate::gui::stage::shapes::glory::wgsl`]), the diploma's rays
+/// ([`crate::gui::shine::stage_wgsl`]), the text's pop and the shared
+/// noise ([`crate::gui::stage::shapes::glory::wgsl`]), the diploma's rays
 /// ([`crate::gui::stage::shapes::rays::wgsl`]), the words' dough
 /// ([`crate::gui::stage::shapes::dough::wgsl`]), the effects (only the group's
 /// own effect's code: [`fx::wgsl::wgsl`]), the music ([`fx::music::wgsl`])
@@ -332,9 +327,8 @@ mod tests {
             (Shape::Pill.code(), "pill"),
             (Shape::Text.code(), "text"),
             (Shape::Liquid.code(), "liquid"),
-            (Shape::Meter.code(), "meter"),
-            (Shape::Badge.code(), "badge"),
-            (Shape::TubeLiquid.code(), "tube liquid"),
+            (Shape::Dough.code(), "dough"),
+            (Shape::DoughInk.code(), "dough ink"),
         ];
         for (k, n) in named {
             assert_eq!(Shape::name_of(k), n);
