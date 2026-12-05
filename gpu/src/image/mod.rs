@@ -24,7 +24,11 @@
 //! NVIDIA, for one) or of 8 × 8 × 8 (Metal on Apple's GPUs), the large
 //! matrix multiplies and the transformer's attention run on them
 //! ([`crate::Precision::Fast`]), their inputs rounded to f16; else, and
-//! with [`crate::Precision::Full`], on f32 multiply-adds.
+//! with [`crate::Precision::Full`], on f32 multiply-adds. The tensor-core
+//! attention is checked on the device first (`check.rs`: once a process, a
+//! few milliseconds); where a driver computes it wrongly, the attention runs
+//! on f32 multiply-adds and the multiplies stay on the tensor cores
+//! ([`attention_fault`] says why).
 //!
 //! The kernels (the constants they share with the plan, `prelude.wgsl`,
 //! `../common.wgsl`, then `tail.wgsl`, `gemm.wgsl`, `ops.wgsl`,
@@ -48,6 +52,7 @@
 #[cfg(test)]
 mod band_tests;
 mod bands;
+mod check;
 mod drawer;
 mod encoder;
 mod gpu;
@@ -64,6 +69,7 @@ mod weights;
 use crate::engine::{self, Access, After, Kernels};
 use gpu::Tiles;
 
+pub use check::attention_fault;
 pub use drawer::{Drawer, Part, Picture, PIPELINE_FILES, STEPS, TRANSFORMER_FILES};
 pub use encoder::{Embeds, TextEncoder, ENCODER_FILES};
 pub use sampling::{noise, schedule};

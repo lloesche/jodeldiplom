@@ -15,7 +15,7 @@ use std::sync::{Mutex, PoisonError};
 use jodel_tensors::half::bf16_to_f32;
 use jodel_tensors::{DType, Shards};
 
-use super::gpu::{Loaded, Made, Tiles};
+use super::gpu::{Loaded, Made};
 use super::plan::{At, Buf, Mat, Plan, Rope, Tail};
 use super::text::{Tokenizer, TOKENS};
 use super::weights::{Fp8, Packing, Source};
@@ -135,7 +135,7 @@ impl TextEncoder {
         let (layers, rope) = pack(Source::Shapes, &mut packing).expect("shapes alone do not fail");
         Footprint {
             resident: packing.bytes(),
-            working: plan(&layers, rope, None, TOKENS).0.bytes(),
+            working: plan(&layers, rope, Plan::new(None), TOKENS).0.bytes(),
         }
     }
 
@@ -207,8 +207,8 @@ impl TextEncoder {
         let slot = self.made.get_mut().unwrap_or_else(PoisonError::into_inner);
         if slot.as_ref().is_none_or(|(n, _, _)| *n != real) {
             *slot = None;
-            let coop = self.loaded.fast(self.precision);
-            let (p, slots) = plan(&self.layers, self.rope, coop, real);
+            let p = self.loaded.plan(self.precision);
+            let (p, slots) = plan(&self.layers, self.rope, p, real);
             *slot = Some((real, slots, Made::new(&self.loaded, &p, TOKENS * WIDTH)?));
         }
         let (_, slots, made) = slot.as_mut().expect("made");
@@ -238,7 +238,9 @@ impl Resident for TextEncoder {
     fn footprint(&self) -> Footprint {
         Footprint {
             resident: self.loaded.bytes(),
-            working: plan(&self.layers, self.rope, None, TOKENS).0.bytes(),
+            working: plan(&self.layers, self.rope, Plan::new(None), TOKENS)
+                .0
+                .bytes(),
         }
     }
 
@@ -274,9 +276,8 @@ fn rope_table() -> Vec<f32> {
 }
 
 /// The encoder's plan over 512 tokens, the first `valid` the prompt's (the
-/// padding's keys left out), and its slots.
-fn plan(layers: &[Layer], rope: usize, coop: Option<Tiles>, valid: usize) -> (Plan, Slots) {
-    let mut p = Plan::new(coop);
+/// padding's keys left out), and its slots, added to `p` (a new plan).
+fn plan(layers: &[Layer], rope: usize, mut p: Plan, valid: usize) -> (Plan, Slots) {
     let n = TOKENS;
     let s = Slots {
         x: p.slot(n * DIM),
@@ -328,7 +329,8 @@ fn plan(layers: &[Layer], rope: usize, coop: Option<Tiles>, valid: usize) -> (Pl
 
 #[cfg(test)]
 mod tests {
-    use super::{pack, plan, Packing, Source, Tiles, TOKENS};
+    use super::{pack, plan, Packing, Plan, Source, TOKENS};
+    use crate::image::gpu::Tiles;
     use crate::image::Kernel;
 
     /// The encoder's plan, on f32 and on either tiles, for a prompt of
@@ -341,7 +343,7 @@ mod tests {
         let (layers, rope) = pack(Source::Shapes, &mut packing).expect("shapes alone");
         for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
             for valid in [TOKENS, 7] {
-                let (p, _) = plan(&layers, rope, coop, valid);
+                let (p, _) = plan(&layers, rope, Plan::new(coop), valid);
                 assert_eq!(p.check(), None, "{valid} on {coop:?}");
                 let kernels = Kernel::on(coop);
                 assert!(

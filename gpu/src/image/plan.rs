@@ -356,6 +356,10 @@ pub(crate) struct Plan {
     pub(crate) slots: Vec<usize>,
     pub(crate) ops: Vec<Op>,
     pub(crate) coop: Option<Tiles>,
+    /// The attention on f32 multiply-adds although the multiplies run on
+    /// `coop`'s tiles: the device's tensor-core attention failed its check
+    /// ([`super::check`]).
+    slow_attention: bool,
     /// In seconds ([`piece`]): a matrix multiply or an attention that would
     /// take longer is cut into slices of about it ([`cut`]).
     pub(crate) piece: f64,
@@ -372,6 +376,26 @@ impl Plan {
             coop,
             piece: piece(coop),
             ..Plan::default()
+        }
+    }
+
+    /// [`Plan::new`], its attention on `coop`'s tiles only where
+    /// `attention_right` (the device's tensor-core attention passed its
+    /// check, [`super::check`]), else on f32 multiply-adds; the multiplies
+    /// stay on the tiles either way.
+    pub(crate) fn checked(coop: Option<Tiles>, attention_right: bool) -> Plan {
+        Plan {
+            slow_attention: !attention_right,
+            ..Plan::new(coop)
+        }
+    }
+
+    /// The tiles `family`'s kernels run on: the plan's, but none for the
+    /// attention where it runs on f32 multiply-adds.
+    fn tiles(&self, family: Family) -> Option<Tiles> {
+        match family {
+            Family::Attention if self.slow_attention => None,
+            _ => self.coop,
         }
     }
 
@@ -421,7 +445,7 @@ impl Plan {
     /// The most work a dispatch cut as `cut` takes, in FLOPs: its
     /// family's rate here times [`Plan::piece`].
     pub(crate) fn budget(&self, cut: Cut) -> f64 {
-        rate(cut.family, self.coop) * self.piece
+        rate(cut.family, self.tiles(cut.family)) * self.piece
     }
 
     /// `kernel`'s dispatch of `groups` workgroups (with `values` as its
@@ -493,7 +517,7 @@ impl Plan {
         for first in (0..all).step_by(per as usize) {
             op.params[c.first] = first as usize;
             op.groups[c.axis] = per.min(all - first);
-            op.cost = Cost::work(flops(&op), rate(c.family, self.coop));
+            op.cost = Cost::work(flops(&op), rate(c.family, self.tiles(c.family)));
             self.ops.push(op.clone());
         }
         start..self.ops.len()
@@ -778,7 +802,7 @@ impl Plan {
     ) {
         assert!(q.slot == k.slot && k.slot == v.slot);
         let scale = 1.0f32 / 128f32.sqrt();
-        let kernel = self.coop.map_or(Kernel::Attention, Tiles::attention);
+        let kernel = (self.tiles(Family::Attention)).map_or(Kernel::Attention, Tiles::attention);
         let per = cut(kernel).expect("an attention is cut").rows;
         self.push_cut(
             kernel,

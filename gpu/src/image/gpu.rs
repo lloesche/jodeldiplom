@@ -202,6 +202,16 @@ impl Loaded {
     pub(crate) fn fast(&self, precision: Precision) -> Option<Tiles> {
         self.gpu.coop.filter(|_| precision == Precision::Fast)
     }
+
+    /// A plan for its device with `precision`'s kernels: on [`Loaded::fast`]'s
+    /// tiles, the attention too where the device's tensor-core attention
+    /// passes its check (made the first time a plan asks for it, once a
+    /// process: [`super::check`]).
+    pub(crate) fn plan(&self, precision: Precision) -> Plan {
+        let coop = self.fast(precision);
+        let right = coop.is_none_or(|tiles| super::check::attention_right(&self.gpu, tiles));
+        Plan::checked(coop, right)
+    }
 }
 
 /// A plan made on the device: its buffers, its dispatches recorded, and

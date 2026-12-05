@@ -1017,7 +1017,16 @@ take on those tiles (47 KB on 16 × 16, 29 KB on 8 × 8), the matrix
 multiplies and the transformer's attention run on them
 (`Precision::Fast`; wgpu's experimental cooperative matrices), their
 inputs rounded to f16; elsewhere, and with `Precision::Full`, on f32
-multiply-adds. The kernels (`src/image/*.wgsl`):
+multiply-adds. The tensor-core attention is checked on the device before
+it is trusted (`src/image/check.rs`): the first plan that would run it
+runs one attention of 150 tokens and two heads on the tensor cores and on
+f32 multiply-adds, a few milliseconds once a process, held to its tests'
+tolerance. NVIDIA's driver 610.88 on an RTX 4070 computed it wrongly
+(every picture noise; 621.47 fixed it) while every other kernel was
+right; where the check fails, the attention runs on f32 multiply-adds for
+the rest of the process, the multiplies stay on the tensor cores, and
+`image::attention_fault()` says why, naming the GPU and its driver. The
+kernels (`src/image/*.wgsl`):
 
 - the matrix multiply (`gemm.wgsl`, `gemm_coop.wgsl`, the shared tail in
   `tail.wgsl`): tiles of 128 × 128, the next step of k read while this one

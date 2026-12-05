@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use jodel_tensors::SafeTensors;
 
+use super::check::{worst, ATTENTION_TOLERANCE, F16_TOLERANCE};
 use super::gpu::{Gpu, Loaded, Made, Tiles};
 use super::plan::{At, Buf, Conv, Mat, Norm, Plan, Rope, Tail, FA_X0, MM_Y0};
 use super::style::e4m3;
@@ -406,20 +407,6 @@ fn written(got: &[f32], what: &str) {
 fn coop() -> Option<Tiles> {
     Gpu::shared().ok().and_then(|g| g.coop)
 }
-
-/// The largest difference of `got` from `want`, against `want`'s largest
-/// magnitude.
-fn worst(got: &[f32], want: &[f32]) -> f32 {
-    assert_eq!(got.len(), want.len());
-    let scale = want.iter().fold(0f32, |m, v| m.max(v.abs())).max(1e-6);
-    got.iter()
-        .zip(want)
-        .fold(0f32, |m, (g, w)| m.max((g - w).abs()))
-        / scale
-}
-
-/// The tolerance of the tensor-core kernels, their inputs rounded to f16.
-const F16_TOLERANCE: f32 = 4e-3;
 
 /// The tolerances of the f32 kernels and of the f16 inputs.
 fn tolerance(fast: bool) -> f32 {
@@ -901,7 +888,7 @@ fn the_apple_attention_matches_the_processor() {
     let Some(loaded) = emulated_eight() else {
         return;
     };
-    let tolerance = 3.0 * F16_TOLERANCE;
+    let tolerance = ATTENTION_TOLERANCE;
     attention_cases(
         "8 x 8 written out",
         tolerance,

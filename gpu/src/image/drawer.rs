@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use jodel_tensors::SafeTensors;
 
 use super::encoder::{Embeds, WIDTH};
-use super::gpu::{Loaded, Made, Tiles};
+use super::gpu::{Loaded, Made};
 use super::plan::{At, Plan};
 use super::sampling::{embedded_time, noise, schedule};
 use super::style::Style;
@@ -305,8 +305,8 @@ impl Drawer {
         let slot = self.made.get_mut().unwrap_or_else(PoisonError::into_inner);
         if slot.as_ref().is_none_or(|(k, _, _)| *k != key) {
             *slot = None;
-            let coop = self.loaded.fast(self.precision);
-            let (p, io) = plan(&self.transformer, &self.vae, &key, coop);
+            let p = self.loaded.plan(self.precision);
+            let (p, io) = plan(&self.transformer, &self.vae, &key, p);
             let made = Made::new(&self.loaded, &p, io.read(&key).count)?;
             self.working = self.working.max(made.bytes());
             *slot = Some((key.clone(), io, made));
@@ -375,7 +375,7 @@ fn working(transformer: &Transformer, vae: &Vae, (width, height): (usize, usize)
         part: Part::Picture,
         fit,
     };
-    plan(transformer, vae, &key, None).0.bytes()
+    plan(transformer, vae, &key, Plan::new(None)).0.bytes()
 }
 
 /// How a picture of `size` is planned by a drawer whose weights take
@@ -398,9 +398,9 @@ fn fit(
 /// The plan for `key`, and its slots for what goes in and comes out: the
 /// transformer's steps where `key`'s part runs them, then the decoder
 /// where it runs. In its least memory ([`Fit::Bands`]) the transformer
-/// makes its queries, keys and values [`tr::QKV_ROWS`] rows at a time.
-fn plan(transformer: &Transformer, vae: &Vae, key: &Key, coop: Option<Tiles>) -> (Plan, Io) {
-    let mut p = Plan::new(coop);
+/// makes its queries, keys and values [`tr::QKV_ROWS`] rows at a time;
+/// all added to `p` (a new plan: its tiles, its attention's).
+fn plan(transformer: &Transformer, vae: &Vae, key: &Key, mut p: Plan) -> (Plan, Io) {
     let io = slots(&mut p, key);
     if matches!(key.part, Part::Picture | Part::FirstStep) {
         plan_transformer(transformer, &mut p, &io.tr, key);
@@ -469,7 +469,7 @@ pub(super) fn decoder_plan(
     vae: &Vae,
     (width, height): (usize, usize),
     fit: Fit,
-    coop: Option<Tiles>,
+    coop: Option<super::gpu::Tiles>,
 ) -> (Plan, u8, u8) {
     let key = Key {
         width,
@@ -485,7 +485,8 @@ pub(super) fn decoder_plan(
 
 #[cfg(test)]
 mod tests {
-    use super::{pack, plan, Fit, Key, Packing, Part, Source, Style, Tiles};
+    use super::{pack, plan, Fit, Key, Packing, Part, Plan, Source, Style};
+    use crate::image::gpu::Tiles;
 
     use crate::image::plan::{cut, flops, Op};
     use crate::image::Kernel;
@@ -515,7 +516,7 @@ mod tests {
                 part: Part::Picture,
                 fit,
             };
-            let (p, _) = plan(&transformer, &vae, &key, None);
+            let (p, _) = plan(&transformer, &vae, &key, Plan::new(None));
             assert_eq!(p.slots.len(), SLOTS.len());
             let each: Vec<String> = (SLOTS.iter().zip(&p.slots))
                 .map(|(name, &n)| format!("{name} {:.1}", mib(n)))
@@ -526,6 +527,39 @@ mod tests {
                 p.bytes() as f64 / GIB,
                 (packing.bytes() + p.bytes()) as f64 / GIB,
                 each.join(", ")
+            );
+        }
+    }
+
+    /// A picture's plan after a failed attention check (an injected
+    /// comparison: noise) runs every attention on f32 multiply-adds and
+    /// keeps its multiplies on the tensor cores; after a passed one, both
+    /// on the tensor cores (no GPU).
+    #[test]
+    fn a_failed_attention_check_draws_on_the_f32_attention() {
+        let (none, mut packing) = (Style::default(), Packing::new());
+        let (transformer, vae) =
+            pack((Source::Shapes, Source::Shapes), &none, &mut packing).expect("shapes alone");
+        let key = Key {
+            width: 512,
+            height: 512,
+            part: Part::Picture,
+            fit: Fit::Whole,
+        };
+        let failed = crate::image::check::verdict(Ok(0.9), "a GPU").is_ok();
+        for (right, attention) in [(failed, Kernel::Attention), (true, Kernel::AttentionCoop)] {
+            let (p, _) = plan(
+                &transformer,
+                &vae,
+                &key,
+                Plan::checked(Some(Tiles::Sixteen), right),
+            );
+            let used = |k: Kernel| p.ops.iter().any(|o| o.kernel == k);
+            assert!(used(attention) && used(Kernel::GemmCoop), "right {right}");
+            let other = [Kernel::Attention, Kernel::AttentionCoop].into_iter();
+            assert!(
+                !other.filter(|&k| k != attention).any(used),
+                "right {right}"
             );
         }
     }
@@ -589,7 +623,7 @@ mod tests {
                     && b.params[c.first] == a.params[c.first] + a.groups[c.axis] as usize
             };
             for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-                let (p, _) = plan(&transformer, &vae, &key, coop);
+                let (p, _) = plan(&transformer, &vae, &key, Plan::new(coop));
                 let mut largest: Option<(f64, Kernel, [u32; 3])> = None;
                 for slices in p.ops.chunk_by(continues) {
                     let first = &slices[0];
@@ -660,7 +694,7 @@ mod tests {
                 fit,
             };
             for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-                let (p, _) = plan(&transformer, &vae, &key, coop);
+                let (p, _) = plan(&transformer, &vae, &key, Plan::new(coop));
                 let costs: Vec<_> = p.ops.iter().map(|op| op.cost).collect();
                 let mut longest: Vec<(f64, usize)> =
                     costs.iter().map(|c| c.seconds).zip(0..).collect();
@@ -700,7 +734,7 @@ mod tests {
                     fit,
                 };
                 for coop in [None, Some(Tiles::Sixteen), Some(Tiles::Eight)] {
-                    let (p, _) = plan(&transformer, &vae, &key, coop);
+                    let (p, _) = plan(&transformer, &vae, &key, Plan::new(coop));
                     assert_eq!(p.check(), None, "{key:?}");
                     let kernels = Kernel::on(coop);
                     assert!(

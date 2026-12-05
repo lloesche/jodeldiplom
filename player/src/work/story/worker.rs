@@ -63,6 +63,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -744,6 +745,7 @@ fn draw(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option
         }),
         None => Ok(Drawn::All),
     };
+    tell_driver_fault(ask.outbox, jodel_gpu::image::attention_fault());
     let kept = match drawn {
         Ok(Drawn::All) => drawing.keep(),
         Ok(Drawn::GivenUp) => return None,
@@ -755,6 +757,29 @@ fn draw(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option
             not_now(ask, tried, song, why);
             None
         }
+    }
+}
+
+/// What the status line says where the graphics driver computes the
+/// pictures' fast attention wrongly.
+const DRIVER_NOTE: &str = "The graphics driver gets part of the fast picture drawing wrong, \
+     so pictures are drawn the slower way. Updating the graphics driver fixes it.";
+
+/// Whether [`DRIVER_NOTE`] was said (once a process, as the check is made).
+static DRIVER_TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Where the picture models' check found their fast attention wrong
+/// (`fault`: why, naming the GPU and its driver), the first time: why noted
+/// in the trace, and [`DRIVER_NOTE`] said on the status line.
+fn tell_driver_fault(outbox: &Outbox, fault: Option<&str>) {
+    let Some(fault) = fault else {
+        return;
+    };
+    if !DRIVER_TOLD.swap(true, Ordering::Relaxed) {
+        crate::trace::note(format_args!(
+            "story: {fault}; pictures use the f32 attention"
+        ));
+        outbox.send(Action::Info(DRIVER_NOTE.to_owned()));
     }
 }
 

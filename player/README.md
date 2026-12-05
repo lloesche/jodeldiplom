@@ -1505,7 +1505,10 @@ FLUX.2 [klein] draws them (`work::story::draw`) in the house style (the
 felt-and-clay LoRA, merged into its transformer as it loads), then Depth
 Anything 3 Small and BEN2 take the scenes apart; a song no longer wanted
 (out of the queue) is given up before its turns and between its
-pictures.
+pictures. Before its first picture the picture model checks its fast
+attention on the graphics card; where the driver computes it wrongly,
+pictures use the slower attention and the status line says once that
+updating the graphics driver fixes it.
 
 The plan is two plain steps, each a chat of its own with Gemma 4 E4B,
 thinking first (`core::story::ask`, in the owner's words): the song's
