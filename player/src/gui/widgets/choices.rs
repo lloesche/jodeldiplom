@@ -6,16 +6,18 @@
 //! the value or floating over what is under it on a card of raised felt
 //! ([`floating`]). The settings' device, karaoke
 //! theme and data folder, the microphone on the Karaoke tab and the Mixer
-//! tab, a role's sound on the Themes tab.
+//! tab, a role's sound on the Themes tab. A list searched as it is typed
+//! floats over its tab whole ([picker]): the Themes tab's, the Synth
+//! tab's list of layers.
 
 use iced::mouse::Cursor;
-use iced::widget::{container, row, text, Column, Space};
+use iced::widget::{container, row, scrollable, text, Column, Space};
 use iced::Rectangle;
-use iced::{Alignment, Color, Element, Padding, Widget as _};
+use iced::{Alignment, Background, Color, Element, Fill, Length, Padding, Widget as _};
 
 use super::felt::{plated, Felt};
 use super::plate::{self, Clay};
-use super::{badge, icon, item, led, Icon};
+use super::{badge, ghost, icon, item, led, search_well, Icon};
 use crate::gui::look::{self, radius, size, space, Tone};
 use crate::view::choices::{Entry, List, Mark};
 
@@ -149,4 +151,89 @@ fn entry<'a, Message: Clone + 'a>(e: &Entry, id: String, press: Message) -> Elem
         .id(id)
         .on_press(press)
         .boxed()
+}
+
+/// The ids of a [`picker`]'s parts: its scrollable, its entries' prefix
+/// (`<pick>-<k>`), its Close.
+#[derive(Clone, Copy, Debug)]
+pub struct PickerIds {
+    /// The scrollable of its entries.
+    pub list: &'static str,
+    /// The prefix of its entries' ids.
+    pub pick: &'static str,
+    /// Its Close.
+    pub close: &'static str,
+}
+
+/// A list searched as it is typed, floating on a card of raised felt
+/// ([`floating`]), `height` points high at most: what it chooses (`title`)
+/// and Close (`on_close`), the search in a well (the keys type it, its
+/// caret after it), then what it finds (`list`), each sending what
+/// `on_choose` makes of it, scrolled.
+pub fn picker<'a, Message: Clone + 'a>(
+    title: String,
+    search: &str,
+    list: &List,
+    ids: PickerIds,
+    on_choose: impl Fn(&Entry) -> Message,
+    on_close: Message,
+    height: f32,
+) -> Element<'a, Message> {
+    let entries = self::list(list, 0.0, ids.pick, on_choose);
+    let head = row![
+        text(title)
+            .size(size::LABEL)
+            .font(look::font::label())
+            .color(look::dim_ink())
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+            .width(Fill),
+        Element::from(ghost("Close").small().id(ids.close).on_press(on_close)),
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center)
+    .padding(Padding::from([0.0, space::M]));
+    let body = Column::<Element<'a, Message>>::new()
+        .push(head.boxed())
+        .push(search_field(search))
+        .push(
+            scrollable(entries)
+                .id(ids.list)
+                .height(Length::Fill)
+                .boxed(),
+        )
+        .spacing(space::XS)
+        .height(height);
+    floating(body.boxed()).boxed()
+}
+
+/// A picker's search in a well ringed in the accent: what is typed, the
+/// caret after it; nothing typed, the caret and what typing does.
+fn search_field<'a, Message: 'a>(typed: &str) -> Element<'a, Message> {
+    let caret = container(Space::new())
+        .width(2.0)
+        .height(size::BODY + 4.0)
+        .style(|_| container::Style {
+            background: Some(Background::Color(look::accent())),
+            ..container::Style::default()
+        });
+    let glass = icon(Icon::Search).size(14.0).color(look::accent());
+    let words = if typed.is_empty() {
+        let hint = text("type to search")
+            .size(size::LABEL)
+            .color(look::faint_ink());
+        row![glass, caret, hint]
+    } else {
+        let typed = text(typed.to_owned()).size(size::BODY).color(look::ink());
+        row![glass, typed, caret]
+    };
+    let words = words.spacing(space::S).align_y(Alignment::Center);
+    container(
+        search_well(words, true)
+            .width(Fill)
+            .center_y(super::field::HEIGHT)
+            .padding(Padding::from([0.0, space::M])),
+    )
+    .padding(Padding::from([0.0, space::M]))
+    .boxed()
 }

@@ -34,6 +34,7 @@ pub mod lanes;
 pub mod lyric_edit;
 pub mod mic;
 pub mod mics;
+pub mod pick;
 pub mod prep;
 pub mod preview;
 pub(crate) mod queue;
@@ -786,9 +787,8 @@ pub struct State {
     /// data folder: what the effects play, each as the theme in force swaps
     /// it.
     pub patches: book::InstrumentBook,
-    /// The instruments' layers edited on the Synth tab and kept in the
-    /// data folder: what the keyboard strikes (the game plays them as
-    /// kept, from the catalog).
+    /// The instruments' layers edited on the Synth tab and kept (the
+    /// keyboard strikes them as edited, the game as kept).
     pub layers: book::LayerBook,
     /// Whether the libraries are not written this session (the user's data
     /// not all taken into their layout: [`crate::themes::migrate`]):

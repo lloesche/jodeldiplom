@@ -50,7 +50,7 @@ const PICKER_HEIGHT: f32 = 520.0;
 /// list.
 pub fn reveal(state: &State) -> Reveal {
     if let Some(p) = &state.synth.picking {
-        let k = synth_tab::layers::cursor(p, synth_tab::layers::shown_options(state).len());
+        let k = p.list.at(synth_tab::layers::shown_options(state).len());
         return Reveal::new(picker::LIST, picker::pick_id(k));
     }
     let name = synth_tab::selected(state).map_or("", |e| e.name.as_str());

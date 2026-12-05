@@ -32,7 +32,7 @@ use jodel_synth::Patch;
 use super::header::{self, Header};
 use super::keymap::Op;
 use super::{Bench, Effect, Side, State, Struck};
-use crate::instruments::Entry;
+use crate::instruments::{Entry, Kind};
 use crate::sfx::bench::Held;
 
 /// The keyboard's lowest note on screen (C4).
@@ -146,6 +146,31 @@ pub fn patches(state: &State) -> Vec<(String, Patch)> {
     (state.patches.struck(&state.layers, &entry.name).into_iter())
         .filter_map(|(n, p)| Some((n, p?)))
         .collect()
+}
+
+/// The instrument `entry`'s kind as edited: layered where its layers are
+/// (a patch made layered, not saved yet, too). The list, the header and
+/// the library's actions all go by it.
+pub fn kind(state: &State, entry: &Entry) -> Kind {
+    match state.layers.layered(&entry.name) {
+        Some(_) => Kind::Layered,
+        None => entry.kind,
+    }
+}
+
+/// The names of `entry`'s patches with edits not saved yet (a new layer
+/// among them), its layers as edited.
+pub(crate) fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
+    (state.patches.struck(&state.layers, &entry.name).into_iter())
+        .map(|(n, _)| n)
+        .filter(|n| state.patches.status(n).is_edited())
+        .collect()
+}
+
+/// Whether `entry` has edits not saved yet: of its patches, or of its
+/// layers (what the list's dot, the header and Save go by).
+pub fn has_edits(state: &State, entry: &Entry) -> bool {
+    state.layers.status(&entry.name).is_edited() || !unsaved(state, entry).is_empty()
 }
 
 /// The layer shown: its instrument's name and its patch.

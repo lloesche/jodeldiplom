@@ -338,6 +338,12 @@ impl App {
         // them. Not all taken, the libraries are not written this session (a
         // plan left half done would replay over what was written since).
         let mut notes = options.notes.clone();
+        // A change of the libraries a crash cut short made whole first,
+        // before anything reads them (the migration too), written this
+        // session or not.
+        if let Some(data) = options.data.as_ref() {
+            notes.extend(crate::library::recover(data));
+        }
         let migrated = (options.data.as_ref()).is_none_or(crate::themes::migrate::run);
         if !migrated {
             notes.push(

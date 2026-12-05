@@ -19,9 +19,12 @@
 //!
 //! A book may hold a **draft**: an item the library does not have yet,
 //! nothing beneath it and nothing kept ([`Book::draft`]: a layer made new
-//! on the Synth tab, an instrument of the user's own once it is saved). It
-//! is never dropped (there is nothing to drop it to), and it is carried
-//! over every reload until an item of its name is read.
+//! on the Synth tab, an instrument of the user's own once it is saved). Its
+//! making is a step of the history ([`InstrumentBook::draft`]); it belongs
+//! to the layers that name it, taken out (a step too) once none does
+//! ([`InstrumentBook::drop_drafts`]); an edit of it is never dropped
+//! (there is nothing beneath it to drop it to). It is carried over every
+//! reload, the library not having it, until an item of its name is read.
 
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
@@ -30,7 +33,7 @@ use std::sync::{Arc, LazyLock};
 use jodel_looks::{presets, Look};
 use jodel_synth::Patch;
 
-use super::history::{History, Recorded};
+use super::history::{History, Recorded, Snapshot};
 use crate::instruments::{Instrument, Instruments};
 use crate::jingle::{Jingle, JingleSet, Jingles};
 use crate::library::{next_revision, Collection, Item, Origin};
@@ -146,7 +149,12 @@ pub struct Book<V> {
 pub type InstrumentBook = Book<Patch>;
 
 /// The instruments' layers, by their instruments' names, in order: every
-/// instrument's, a patch's none (made layered, an edit gives it some).
+/// instrument has a page, a layered one's its layers' names. An empty list
+/// means **a patch alone** (never a layered instrument of no layers: the
+/// tab keeps one layer at least, and the library refuses to write a layered
+/// file of none, [`crate::library::Item::whole`]); a patch's page is there
+/// so that making it layered is an edit like any other.
+/// [`LayerBook::layered`] reads it so.
 pub type LayerBook = Book<Vec<String>>;
 
 /// The jingles.
@@ -379,9 +387,9 @@ impl<V: Clone + PartialEq> Book<V> {
 
     /// A new item `name`, `value`, the library does not have yet: a draft
     /// (an edit with nothing beneath it, nothing kept), recorded nowhere
-    /// (what is made of it is: a layer naming it); none made where the book
-    /// has an item of that name. Whether it was made.
-    pub(crate) fn draft(&mut self, name: &str, value: V) -> bool {
+    /// (what an undo puts back: [`InstrumentBook::draft`] records it); none
+    /// made where the book has an item of that name. Whether it was made.
+    pub(crate) fn put_draft(&mut self, name: &str, value: V) -> bool {
         if self.get(name).is_some() {
             return false;
         }
@@ -395,9 +403,28 @@ impl<V: Clone + PartialEq> Book<V> {
         true
     }
 
-    /// Whether the item `name` is a draft ([`Book::draft`]).
+    /// Whether the item `name` is a draft ([`Book::put_draft`]).
     pub fn is_draft(&self, name: &str) -> bool {
         self.pages.get(name).is_some_and(Page::is_draft)
+    }
+
+    /// The draft `name` taken out of the book, recorded nowhere: its value,
+    /// if it was one (an item of the library is never taken out).
+    pub(crate) fn take_draft(&mut self, name: &str) -> Option<V> {
+        if !self.is_draft(name) {
+            return None;
+        }
+        let page = Arc::make_mut(&mut self.pages).remove(name)?;
+        self.revision = next_revision();
+        page.edited
+    }
+
+    /// The names of its drafts.
+    pub fn drafts(&self) -> Vec<String> {
+        (self.pages.iter())
+            .filter(|(_, p)| p.is_draft())
+            .map(|(n, _)| n.clone())
+            .collect()
     }
 
     /// The item `name` kept as it is now: what to write, or where it stands
@@ -511,6 +538,41 @@ impl InstrumentBook {
         self.get(name).copied()
     }
 
+    /// A new layer's patch `patch` made a draft named `name` (none made
+    /// where the book has that name), noted in `history`: undone, it is
+    /// gone again; whether it was made.
+    pub(crate) fn draft(&mut self, history: &mut History, name: &str, patch: Patch) -> bool {
+        let made = self.put_draft(name, patch);
+        if made {
+            history.note(
+                Snapshot::Instrument {
+                    name: name.to_owned(),
+                    patch: None,
+                },
+                Patch::snapshot(name, patch),
+            );
+        }
+        made
+    }
+
+    /// Every draft no layers name (`named` says which are) taken out,
+    /// each noted in `history`: undone, it is back. A new layer belongs to
+    /// the layers that name it, so none outlives them (nor holds its name).
+    pub(crate) fn drop_drafts(&mut self, history: &mut History, named: impl Fn(&str) -> bool) {
+        for name in self.drafts() {
+            if named(&name) {
+                continue;
+            }
+            if let Some(patch) = self.take_draft(&name) {
+                let gone = Snapshot::Instrument {
+                    name: name.clone(),
+                    patch: None,
+                };
+                history.note(Patch::snapshot(&name, patch), gone);
+            }
+        }
+    }
+
     /// What the instrument `name` strikes, each by its instrument's name,
     /// with its patch as the book has it: a layered one's each layer as
     /// `layers` has them, edited or not (one that is no patch here: none);
@@ -559,6 +621,12 @@ impl LayerBook {
     /// as built), if it is layered (a patch alone: none).
     pub fn layered(&self, name: &str) -> Option<&[String]> {
         self.get(name).filter(|l| !l.is_empty()).map(Vec::as_slice)
+    }
+
+    /// Whether any instrument's layers (as the book has them, edits too)
+    /// hold `name`.
+    pub fn names_it(&self, name: &str) -> bool {
+        (self.names()).any(|n| self.layered(n).is_some_and(|l| l.iter().any(|m| m == name)))
     }
 
     /// The instruments whose layers (as the book has them, edits too) hold

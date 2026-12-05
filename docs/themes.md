@@ -149,10 +149,17 @@ Instruments and jingles follow one set of rules (`player/src/library/`):
 - An instrument's layers are edited on the Synth tab (added, taken out,
   moved, swapped; a new layer a patch of the user's once saved). Saved,
   the layers are written with the patches they name that have edits as
-  one change, through a journal in the folder (`change.journal`: every
-  file's new and old bytes written down first, the files made, the
-  journal gone; a crash leaves it and the next start finishes the
-  change), so a `.layers` never names a patch that is not there. A patch
+  one change, so a `.layers` never names a patch that is not there.
+  Every change of more than one file of a library goes through a journal
+  in its folder (`change.journal`: every file's new and old bytes written
+  down first, every write made before every removal, each made durable,
+  then the journal gone durably). A failure puts back what was made; a
+  put-back that fails leaves the journal of the put-back. A crash leaves
+  the journal, and the next start finishes it before anything reads the
+  library (in a session the libraries are not written in too: it only
+  finishes what an earlier one wrote); a new change never starts over
+  one not finished. A journal that does not read is kept aside as
+  `change.journal.unread`, nothing of it done, and said. A patch
   of the user's own made layered becomes its `.layers` in the same
   change, its patch kept as its first layer (`Glow 1.txt`) and its `.txt`
   gone. A layered file never stands over a built-in patch (a built-in

@@ -151,8 +151,9 @@ pub enum Snapshot {
     Instrument {
         /// The instrument.
         name: String,
-        /// Its patch.
-        patch: Arc<Patch>,
+        /// Its patch (none: a new layer's draft not made yet, or taken out:
+        /// [`crate::core::book::InstrumentBook::draft`]).
+        patch: Option<Arc<Patch>>,
     },
     /// An instrument's layers, by the instrument's name (none: a patch
     /// alone).
@@ -251,7 +252,7 @@ impl Recorded for Patch {
     fn snapshot(name: &str, value: Patch) -> Snapshot {
         Snapshot::Instrument {
             name: name.to_owned(),
-            patch: Arc::new(value),
+            patch: Some(Arc::new(value)),
         }
     }
 }
@@ -632,7 +633,26 @@ impl Written for LookAnswered {
 /// song).
 pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
     match (&turn.to, &turn.from) {
-        (Snapshot::Instrument { name, patch }, _) => {
+        // A new layer's draft taken out again, or made again.
+        (Snapshot::Instrument { name, patch: None }, _) => {
+            state.patches.take_draft(name);
+        }
+        (
+            Snapshot::Instrument {
+                name,
+                patch: Some(patch),
+            },
+            Snapshot::Instrument { patch: None, .. },
+        ) => {
+            state.patches.put_draft(name, **patch);
+        }
+        (
+            Snapshot::Instrument {
+                name,
+                patch: Some(patch),
+            },
+            _,
+        ) => {
             if state.patches.get(name).is_none() {
                 return false;
             }

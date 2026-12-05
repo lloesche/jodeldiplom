@@ -50,8 +50,8 @@ pub enum ItemJob<T> {
     SaveWith {
         /// Its name.
         name: String,
-        /// It.
-        item: T,
+        /// It (none: as it is, not written).
+        item: Option<T>,
         /// The items it names, each its name and the item.
         with: Vec<(String, T)>,
     },
@@ -124,7 +124,7 @@ impl<T: Item> ItemJob<T> {
                 format!("The {what} {name} was not kept"),
             ),
             ItemJob::SaveWith { name, item, with } => (
-                library.save_all(&name, &item, &with),
+                library.save_all(&name, item.as_ref(), &with),
                 format!("The {what} {name} was not kept"),
             ),
             ItemJob::Revert { name } => (

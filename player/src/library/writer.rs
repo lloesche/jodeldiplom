@@ -1,5 +1,7 @@
 //! A library's user's folder written ([`Library`]): each change whole or
-//! not at all ([`durable`]), where the data folder is now
+//! not at all, through one journal ([`journal`]: every file of it written
+//! or removed durably, every write before every removal, a crash finished
+//! at the next start), where the data folder is now
 //! ([`crate::store::mover`]), the folder listed again after it.
 
 use std::path::{Path, PathBuf};
@@ -21,17 +23,11 @@ fn checked(name: &str) -> Result<(), LibraryError> {
 }
 
 impl<T: Item> Library<T> {
-    /// The library over the user's items in the folder `dir`, a change a
-    /// crash cut short made whole first ([`journal::finish`]).
+    /// The library over the user's items in the folder `dir` (a change a
+    /// crash cut short there is finished at the start, before anything
+    /// reads the folder: [`super::recover`]).
     pub fn open(dir: impl Into<PathBuf>) -> Library<T> {
         let dir = dir.into();
-        if let Err(e) = journal::finish(&dir) {
-            crate::trace::note(format_args!(
-                "{}s: the journal in {} was not finished: {e}",
-                T::WHAT,
-                dir.display()
-            ));
-        }
         Library {
             items: Collection::over(&dir),
             dir,
@@ -48,36 +44,67 @@ impl<T: Item> Library<T> {
         &self.dir
     }
 
+    /// The name of the user's file of kind `kind` for `name`.
+    pub(super) fn file_name(name: &str, kind: T::Kind) -> String {
+        format!("{name}.{}", T::extension(kind))
+    }
+
     /// Where the user's file of kind `kind` for `name` is (there or not).
     fn file(&self, name: &str, kind: T::Kind) -> PathBuf {
-        self.dir.join(format!("{name}.{}", T::extension(kind)))
+        self.dir.join(Self::file_name(name, kind))
     }
 
-    /// Writes `item` as the user's file of `name`, and removes the user's
-    /// files of its other kinds if there are any.
-    fn write(&mut self, name: &str, item: &T) -> Result<(), LibraryError> {
-        self.write_bytes(name, item.kind(), item.to_text().as_bytes())
+    /// The steps that make the user's files of `name` hold `bytes` as its
+    /// file of `kind` (none: no file of it), its files of every other kind
+    /// gone.
+    fn steps(&self, name: &str, kind: T::Kind, bytes: Option<&[u8]>) -> Vec<journal::Step> {
+        (T::kinds().iter())
+            .filter_map(|k| {
+                let new = bytes.filter(|_| *k == kind).map(<[u8]>::to_vec);
+                journal::Step::of(&self.dir, Self::file_name(name, *k), new)
+            })
+            .collect()
     }
 
-    /// Writes `bytes` as the user's file of `name` of `kind`, and removes
-    /// the user's files of its other kinds if there are any.
-    fn write_bytes(&mut self, name: &str, kind: T::Kind, bytes: &[u8]) -> Result<(), LibraryError> {
-        let file = crate::store::mover::current(&self.file(name, kind));
-        let done = durable::write_atomic(&file, bytes);
-        let done = done.and_then(|()| {
-            (T::kinds().iter().filter(|k| **k != kind))
-                .try_for_each(|other| crate::store::mover::remove(&self.file(name, *other)))
-        });
+    /// The steps that write `item` as the user's file of `name` (its files
+    /// of other kinds gone).
+    fn write_steps(&self, name: &str, item: &T) -> Vec<journal::Step> {
+        self.steps(name, item.kind(), Some(item.to_text().as_bytes()))
+    }
+
+    /// `steps` made, all or none ([`journal::run`]), the folder listed
+    /// again.
+    fn run(&mut self, steps: Vec<journal::Step>) -> Result<(), LibraryError> {
+        let done = journal::run(&self.dir, steps);
         self.items.scan();
         Ok(done?)
     }
 
     /// Removes the user's files of `name`, of every kind.
     fn remove(&mut self, name: &str) -> Result<(), LibraryError> {
-        let done = (T::kinds().iter())
-            .try_for_each(|kind| crate::store::mover::remove(&self.file(name, *kind)));
-        self.items.scan();
-        Ok(done?)
+        let steps = self.steps(name, T::kinds()[0], None);
+        self.run(steps)
+    }
+
+    /// Whether `item` may be kept as the item `name` ([`Library::save`]): a
+    /// name a file can have, of the built-in item's kind if there is one,
+    /// not another item's but for case, and whole ([`Item::whole`]).
+    fn check_save(&self, name: &str, item: &T) -> Result<(), LibraryError> {
+        checked(name)?;
+        if T::built_in()
+            .file(name)
+            .is_some_and(|(kind, _)| kind != item.kind())
+        {
+            return Err(LibraryError::Kind(name.to_owned()));
+        }
+        let other = self.items.clash(name).filter(|n| n != name);
+        if let Some(there) = other.or_else(|| self.items.user_clash(name)) {
+            return Err(LibraryError::Taken(there));
+        }
+        if !item.whole() {
+            return Err(LibraryError::Empty(name.to_owned()));
+        }
+        Ok(())
     }
 
     /// Keeps `item` as the item `name`: an edit of the built-in one of that
@@ -90,18 +117,9 @@ impl<T: Item> Library<T> {
     /// The same, `item` written as `bytes` (its file as it was, changed
     /// where it changed: its remarks kept), which must read as `item`.
     pub fn save_text(&mut self, name: &str, item: &T, bytes: &[u8]) -> Result<(), LibraryError> {
-        checked(name)?;
-        if T::built_in()
-            .file(name)
-            .is_some_and(|(kind, _)| kind != item.kind())
-        {
-            return Err(LibraryError::Kind(name.to_owned()));
-        }
-        let other = self.items.clash(name).filter(|n| n != name);
-        if let Some(there) = other.or_else(|| self.items.user_clash(name)) {
-            return Err(LibraryError::Taken(there));
-        }
-        self.write_bytes(name, item.kind(), bytes)
+        self.check_save(name, item)?;
+        let steps = self.steps(name, item.kind(), Some(bytes));
+        self.run(steps)
     }
 
     /// Keeps `item` as a new item of the user's named `name`: refused if an
@@ -110,11 +128,10 @@ impl<T: Item> Library<T> {
         self.save_with_copies(name, item, &[])
     }
 
-    /// Keeps `item` as a new item of the user's named `name`, after the
+    /// Keeps `item` as a new item of the user's named `name`, with the
     /// items it copies (`copies`: each its new name and the item, a new one
-    /// of the user's too): all of it written, or none (the copies written
-    /// before a failure removed again). Each name is refused as
-    /// [`Library::save_as`] refuses it, and a name given twice.
+    /// of the user's too): all of it written, or none. Each name is refused
+    /// as [`Library::save_as`] refuses it, and a name given twice.
     pub fn save_with_copies(
         &mut self,
         name: &str,
@@ -125,78 +142,41 @@ impl<T: Item> Library<T> {
             .chain([name])
             .collect();
         self.items.check_new_all(&names)?;
-        let mut written = Vec::new();
-        let mut done = Ok(());
-        for (copy, copied) in copies {
-            done = self.write(copy, copied);
-            if done.is_err() {
-                break;
-            }
-            written.push(copy.as_str());
+        let all = (copies.iter().map(|(n, i)| (n.as_str(), i))).chain([(name, item)]);
+        if let Some((n, _)) = (all.clone()).find(|(_, i)| !i.whole()) {
+            return Err(LibraryError::Empty(n.to_owned()));
         }
-        if done.is_ok() {
-            done = self.write(name, item);
-        }
-        if done.is_err() {
-            for copy in written {
-                // A copy that does not go stays an item of its own: the
-                // failure said is the write's.
-                let _ = self.remove(copy);
-            }
-        }
-        done
+        let steps = all.flat_map(|(n, i)| self.write_steps(n, i)).collect();
+        self.run(steps)
     }
 
-    /// Keeps `item` as the item `name` with the items it names (`with`:
-    /// each its name and the item), each as [`Library::save`] keeps it
-    /// (an edit of a built-in one, the user's own, new or kept again) and
-    /// refused as it refuses it, and a name given twice: all of it written
-    /// or none, through a journal ([`journal::run`]). Each item's files of
+    /// Keeps the items `with` (each its name and the item) with `item`, the
+    /// item `name` naming them (none: it is as it is, `with` alone kept),
+    /// each as [`Library::save`] keeps it (an edit of a built-in one, the
+    /// user's own, new or kept again) and refused as it refuses it, and a
+    /// name given twice: all of it written or none. Each item's files of
     /// its other kinds go with it (an instrument made layered: its patch's
-    /// file).
+    /// file, removed once its layers' file is written).
     pub fn save_all(
         &mut self,
         name: &str,
-        item: &T,
+        item: Option<&T>,
         with: &[(String, T)],
     ) -> Result<(), LibraryError> {
         let all: Vec<(&str, &T)> = (with.iter().map(|(n, i)| (n.as_str(), i)))
-            .chain([(name, item)])
+            .chain(item.map(|i| (name, i)))
             .collect();
         for (k, (n, i)) in all.iter().enumerate() {
-            checked(n)?;
-            if T::built_in()
-                .file(n)
-                .is_some_and(|(kind, _)| kind != i.kind())
-            {
-                return Err(LibraryError::Kind((*n).to_owned()));
-            }
-            let other = self.items.clash(n).filter(|there| there != n);
-            if let Some(there) = other.or_else(|| self.items.user_clash(n)) {
-                return Err(LibraryError::Taken(there));
-            }
+            self.check_save(n, i)?;
             let lower = n.to_lowercase();
             if all[..k].iter().any(|(m, _)| m.to_lowercase() == lower) {
                 return Err(LibraryError::Twice((*n).to_owned()));
             }
         }
-        let mut steps = Vec::new();
-        for (n, i) in &all {
-            for kind in T::kinds() {
-                let old = crate::store::mover::read(&self.file(n, *kind)).ok();
-                let new = (*kind == i.kind()).then(|| i.to_text().into_bytes());
-                if new.is_some() || old.is_some() {
-                    steps.push(journal::Step {
-                        file: format!("{n}.{}", T::extension(*kind)),
-                        new,
-                        old,
-                    });
-                }
-            }
-        }
-        let done = journal::run(&self.dir, &steps);
-        self.items.scan();
-        Ok(done?)
+        let steps = (all.iter())
+            .flat_map(|(n, i)| self.write_steps(n, i))
+            .collect();
+        self.run(steps)
     }
 
     /// The built-in item `name` as built again: the user's file of it gone

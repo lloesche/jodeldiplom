@@ -23,21 +23,24 @@
 //!   takes a patch made layered back to one patch).
 //! - **Move the layer** shown before or after its neighbour.
 //!
-//! The list is searched as it is typed (case aside), in the order names are
-//! read; its keys: `↑` `↓` (`pgup` `pgdn`, `home` `end`), `backspace`,
-//! `enter` chooses, `esc` clears the search (none: closes it).
+//! A new layer's draft belongs to the layers that name it: its making is a
+//! step of the history, and a draft no layers name any more (a layer taken
+//! out, swapped, the edits discarded, set back or copied away) is taken
+//! out in the same step ([`drop_drafts`]), so none outlives its layers nor
+//! holds its name; an undo puts it back with them.
+//!
+//! The list is in the order names are read, a new layer first; its search
+//! and keys are the lists' own ([`SearchList`]).
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
 use super::{layer, selected, LOW};
 use crate::core::keymap::Op;
+use crate::core::pick::{Picked, SearchList};
 use crate::core::{Bench, Effect, State, Struck};
 use crate::instruments::Kind;
 use crate::library::Origin;
-
-/// The entries `page up` and `page down` step over in the list.
-const PAGE: usize = 10;
 
 /// What the list chooses for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,10 +67,8 @@ pub struct Picking {
     pub mode: PickFor,
     /// The instrument whose layers it chooses (another selected closes it).
     pub of: String,
-    /// The entry the keys are on, among those the search finds.
-    pub cursor: usize,
-    /// The search, as typed.
-    pub search: String,
+    /// Its search and the entry the keys are on.
+    pub list: SearchList,
 }
 
 /// An entry of the list.
@@ -255,15 +256,9 @@ pub fn shown_options(state: &State) -> Vec<LayerOption> {
     let Some(p) = &state.synth.picking else {
         return Vec::new();
     };
-    let search = p.search.to_lowercase();
     let mut all = options(state, p.mode);
-    all.retain(|o| o.said.to_lowercase().contains(&search));
+    all.retain(|o| p.list.finds(&o.said));
     all
-}
-
-/// The place the keys are on among `n` entries found.
-pub fn cursor(p: &Picking, n: usize) -> usize {
-    p.cursor.min(n.saturating_sub(1))
 }
 
 /// The list opened for `mode` (or closed, if it is the one open), the keys
@@ -292,8 +287,7 @@ pub(super) fn open(state: &mut State, mode: PickFor) {
     state.synth.picking = Some(Picking {
         mode,
         of,
-        cursor,
-        search: String::new(),
+        list: SearchList::on(cursor),
     });
 }
 
@@ -315,9 +309,12 @@ fn layer_of(
                 state.info(format!("No name is free for a new layer of {instrument}"));
                 return None;
             };
-            // Made at once, an edit with nothing beneath it: struck,
-            // shown and edited as any layer, kept when it is saved.
-            state.patches.draft(&n, Patch::new(params));
+            // Made at once, an edit with nothing beneath it (a step of
+            // the history): struck, shown and edited as any layer, kept
+            // when it is saved.
+            state
+                .patches
+                .draft(&mut state.history, &n, Patch::new(params));
             n
         }
     };
@@ -367,28 +364,40 @@ fn add(state: &mut State, choice: LayerChoice) {
             state.synth.layer = at;
             state.info(format!("{instrument}: {n} added as a layer"));
         }
-        None => {
-            let Some(patch) = state.patches.patch(&instrument) else {
-                return;
-            };
-            let Some(kept) = fresh_name(state, &instrument, &named) else {
-                state.info(format!("No name is free for {instrument}'s patch"));
-                return;
-            };
-            named.push(kept.clone());
-            let Some(n) = layer_of(state, &instrument, choice, &mut named) else {
-                return;
-            };
-            state.patches.draft(&kept, patch);
-            state.patches.discard(&mut state.history, &instrument);
-            let list = vec![kept.clone(), n.clone()];
-            state.layers.set(&mut state.history, &instrument, list);
-            state.synth.layer = 1;
-            state.info(format!(
-                "{instrument} layered: its patch is {kept} (saved with it), {n} added"
-            ));
-        }
+        None => make_layered(state, &instrument, choice),
     }
+}
+
+/// The patch `instrument` made layered, one step: its patch (as edited)
+/// kept as a draft named as a new layer is, its edit going with it (the
+/// patch is as kept again), the layer `choice` after it, shown.
+fn make_layered(state: &mut State, instrument: &str, choice: LayerChoice) {
+    let Some(patch) = state.patches.patch(instrument) else {
+        return;
+    };
+    let Some(kept) = fresh_name(state, instrument, &[]) else {
+        state.info(format!("No name is free for {instrument}'s patch"));
+        return;
+    };
+    let Some(n) = layer_of(state, instrument, choice, &mut vec![kept.clone()]) else {
+        return;
+    };
+    let history = &mut state.history;
+    state.patches.draft(history, &kept, patch);
+    state.patches.discard(history, instrument);
+    let list = vec![kept.clone(), n.clone()];
+    state.layers.set(history, instrument, list);
+    state.synth.layer = 1;
+    state.info(format!(
+        "{instrument} layered: its patch is {kept} (saved with it), {n} added"
+    ));
+}
+
+/// Every new layer's draft no layers name any more taken out, each in the
+/// step of the action under way (an undo puts it back with its layers).
+pub(super) fn drop_drafts(state: &mut State) {
+    let layers = &state.layers;
+    (state.patches).drop_drafts(&mut state.history, |n| layers.names_it(n));
 }
 
 /// The layer shown swapped for `choice`.
@@ -406,6 +415,7 @@ fn replace(state: &mut State, choice: LayerChoice) {
     };
     let was = std::mem::replace(&mut list[k], n.clone());
     state.layers.set(&mut state.history, &instrument, list);
+    drop_drafts(state);
     state.info(format!("{instrument}: {was} swapped for {n}"));
 }
 
@@ -423,6 +433,7 @@ fn remove(state: &mut State) {
     let gone = list.remove(k);
     let n = list.len();
     state.layers.set(&mut state.history, &instrument, list);
+    drop_drafts(state);
     state.synth.layer = k.min(n - 1);
     state.info(format!("{instrument}: {gone} taken out"));
 }
@@ -476,46 +487,15 @@ pub(super) fn of_op(op: Op) -> Option<LayerAsk> {
 
 /// A key while the list is open; whether it was the list's.
 pub(super) fn key(state: &mut State, op: Op) -> bool {
-    let Some(open) = state.synth.picking.clone() else {
+    let Some(mut open) = state.synth.picking.clone() else {
         return false;
     };
-    let found = shown_options(state);
-    let at = cursor(&open, found.len());
-    match op {
-        Op::Open | Op::Accept => {
-            match found.into_iter().nth(at) {
-                Some(o) => choose(state, o.choice),
-                None => state.synth.picking = None,
-            }
-            return true;
-        }
-        Op::Back if open.search.is_empty() => {
-            state.synth.picking = None;
-            return true;
-        }
-        _ => {}
-    }
-    let Some(p) = state.synth.picking.as_mut() else {
-        return false;
-    };
-    let last = found.len().saturating_sub(1);
-    let by = |by: isize| at.saturating_add_signed(by).min(last);
-    match op {
-        Op::Up => p.cursor = by(-1),
-        Op::Down => p.cursor = by(1),
-        Op::PageUp => p.cursor = by(-(PAGE as isize)),
-        Op::PageDown => p.cursor = by(PAGE as isize),
-        Op::Top => p.cursor = 0,
-        Op::Bottom => p.cursor = last,
-        Op::Erase => {
-            p.search.pop();
-            p.cursor = 0;
-        }
-        Op::Back => {
-            p.search.clear();
-            p.cursor = 0;
-        }
-        _ => return false,
+    let mut found = shown_options(state);
+    match open.list.key(op, found.len()) {
+        Picked::Choose(at) => choose(state, found.swap_remove(at).choice),
+        Picked::Close => state.synth.picking = None,
+        Picked::Handled => state.synth.picking = Some(open),
+        Picked::NotMine => return false,
     }
     true
 }
@@ -526,8 +506,7 @@ pub(super) fn typed(state: &mut State, c: char) -> bool {
     let Some(p) = state.synth.picking.as_mut() else {
         return false;
     };
-    p.search.push(c);
-    p.cursor = 0;
+    p.list.typed(c);
     true
 }
 

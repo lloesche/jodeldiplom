@@ -228,6 +228,21 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.commit()
 }
 
+/// Removes the file `path` and makes its folder durable, so the removal
+/// is not undone by a power cut (as [`fs::remove_file`] alone may be).
+/// Not there at all is no error (its folder is made durable all the same:
+/// a removal of it a moment ago is).
+pub fn remove_durable(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    match parent(path) {
+        Some(dir) if dir.is_dir() => sync_dir(dir),
+        _ => Ok(()),
+    }
+}
+
 /// Renames `from` to `to` and makes both folders durable.
 pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)?;
@@ -485,6 +500,17 @@ mod tests {
         assert_eq!(left.len(), 1, "no temporary left: {left:?}");
         rename_durable(&path, &dir.join("moved.toml")).unwrap();
         assert_eq!(fs::read(dir.join("moved.toml")).unwrap(), b"two, longer");
+    }
+
+    #[test]
+    fn a_file_is_removed_durably_and_one_not_there_is_no_error() {
+        let dir = temp("remove");
+        let path = dir.join("deep/gone.txt");
+        write_atomic(&path, b"x").unwrap();
+        remove_durable(&path).unwrap();
+        assert!(!path.exists());
+        remove_durable(&path).unwrap();
+        remove_durable(&dir.join("nowhere/at-all.txt")).unwrap();
     }
 
     #[test]

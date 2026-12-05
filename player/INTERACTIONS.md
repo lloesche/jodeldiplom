@@ -1721,7 +1721,8 @@ really found, as its workers tell it: never a progress they did not tell.
   Add layer (`+`) opens a list over the patch (its keys alone: typed, it
   searches; `enter` chooses, `esc` clears the search, then closes it):
   New layer (a patch on the engine shown at its defaults, named after the
-  instrument and a number, `Brass 1`, a draft until saved, never dropped)
+  instrument and a number, `Brass 1`, a draft until saved: its making a
+  step, gone in the same step once no layers name it, back by an undo)
   and the library's instruments that are one patch, not the instrument,
   not one of its layers; a layered instrument is never a choice, so no
   instrument is a layer of itself. The one chosen goes after the layer
@@ -1735,9 +1736,15 @@ really found, as its workers tell it: never a progress they did not tell.
   the layers as built; a new layer stays the user's) and dropped (Discard
   edits) with the instrument's other edits; Save writes the layers with
   every patch of theirs that has edits, a new layer among them, as one
-  change through a journal, whole or not at all (a patch made layered: its
-  `.layers`, its patch the first layer's file, its `.txt` gone); a change
-  a crash cut short is finished as the library opens; Save as copies a
+  job, whole or not at all (a patch made layered: its `.layers`, its patch
+  the first layer's file, its `.txt` gone once the `.layers` is there).
+  Every change of several of a library's files goes through one journal:
+  every write before every removal, each durable; a failure put back (a
+  put-back that fails is finished at the next start); a change a crash cut
+  short is finished at the start before anything reads the library; a new
+  change never starts over one not finished; one that does not read is set
+  aside and said. A layered instrument of no layers is never written. The
+  list shows a patch made layered as layered. Save as copies a
   new layer as an edited one (`Brass 1` of `Brass` saved as `Horns`:
   `Horns 1`). The keyboard plays the layers as edited, the game as saved.
   The list closes as another instrument is selected or the tab is left.
@@ -1748,9 +1755,18 @@ really found, as its workers tell it: never a progress they did not tell.
   - `an_instrument_an_edit_layers_is_in_use_and_choices_are_checked` (`core::synth_tab::layers`)
   - `a_new_layer_stays_over_a_reload_and_an_undo` (`core::synth_tab::layers`)
   - `a_new_layer_is_copied_with_save_as` (`core::synth_tab::layers`)
+  - `a_new_layer_s_draft_goes_with_its_layers_and_comes_back_by_undo` (`core::synth_tab::layers`)
+  - `a_patch_made_layered_is_listed_as_layered` (`core::synth_tab::layers`)
+  - `the_keys_move_search_choose_and_close` (`core::pick`)
+  - `a_layered_instrument_of_no_layers_is_refused_and_one_made_layered_is_one_change` (`instruments`)
   - `a_journal_reads_back_whole_or_not_at_all` (`library::journal`)
   - `a_change_cut_short_is_finished` (`library::journal`)
-  - `a_change_that_fails_puts_back_what_it_made` (`library::journal`)
+  - `an_unfinished_journal_is_finished_before_a_new_change` (`library::journal`)
+  - `writes_come_before_removals_and_a_failure_puts_back` (`library::journal`)
+  - `a_failed_put_back_is_finished_at_the_next_start` (`library::journal`)
+  - `a_journal_that_does_not_read_is_set_aside` (`library::journal`)
+  - `a_change_cut_short_is_finished_before_the_library_is_read` (`app`)
+  - `a_file_is_removed_durably_and_one_not_there_is_no_error` (durable)
 
 ## Sequencer
 

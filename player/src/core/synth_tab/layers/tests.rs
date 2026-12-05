@@ -135,7 +135,7 @@ fn a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one() {
         jobs(&fx),
         [&LibraryJob::Instrument(ItemJob::SaveWith {
             name: "Brass".into(),
-            item: Instrument::Layers(layers.clone()),
+            item: Some(Instrument::Layers(layers.clone())),
             with: vec![("Brass 1".into(), Instrument::Patch(edited))],
         })]
     );
@@ -196,8 +196,8 @@ fn layers_are_taken_out_moved_and_swapped_one_undo_step_each() {
     op(&mut state, Op::SynthReplaceLayer);
     let p = state.synth.picking.clone().unwrap();
     let found = shown_options(&state);
-    assert!(found[cursor(&p, found.len())].current);
-    assert_eq!(found[cursor(&p, found.len())].said, "BrassPd");
+    assert!(found[p.list.at(found.len())].current);
+    assert_eq!(found[p.list.at(found.len())].said, "BrassPd");
     synth(
         &mut state,
         SynthAction::LayerChoose(LayerChoice::Instrument("Bell".into())),
@@ -270,7 +270,7 @@ fn a_patch_of_the_user_s_is_made_layered_and_saved_as_one_change() {
         jobs(&fx),
         [&LibraryJob::Instrument(ItemJob::SaveWith {
             name: "Glow".into(),
-            item: Instrument::Layers(list(&["Glow 1", "Glow 2"])),
+            item: Some(Instrument::Layers(list(&["Glow 1", "Glow 2"]))),
             with: vec![
                 ("Glow 1".into(), Instrument::Patch(edited)),
                 ("Glow 2".into(), Instrument::Patch(new)),
@@ -415,4 +415,67 @@ fn a_new_layer_is_copied_with_save_as() {
         })]
     );
     assert_eq!(state.layers.status("Brass"), Status::AsBuilt);
+}
+
+/// A new layer's draft belongs to its layers: undone, it is gone; taken
+/// out, swapped away or its edits discarded, it goes in the same step (its
+/// name free again for the next new layer); undone, it is back with its
+/// edit.
+#[test]
+fn a_new_layer_s_draft_goes_with_its_layers_and_comes_back_by_undo() {
+    let disk = Disk::new("layers-drafts");
+    let mut state = tab(&disk);
+    pick(&mut state, "Brass");
+    op(&mut state, Op::SynthAddLayer);
+    op(&mut state, Op::Accept);
+    assert!(state.patches.is_draft("Brass 1"));
+    op(&mut state, Op::Undo);
+    assert_eq!(state.patches.get("Brass 1"), None, "undone: gone");
+    op(&mut state, Op::Redo);
+    assert!(state.patches.is_draft("Brass 1"));
+    nudge(&mut state);
+    let edited = layer(&state).unwrap().1;
+    // Taken out: gone, one step; the next new layer has its name.
+    let at = undos(&state);
+    op(&mut state, Op::SynthRemoveLayer);
+    assert_eq!(undos(&state), at + 1);
+    assert_eq!(state.patches.get("Brass 1"), None);
+    op(&mut state, Op::Undo);
+    assert_eq!(names(&state), ["BrassSaw", "Brass 1", "BrassPd"]);
+    assert_eq!(state.patches.patch("Brass 1"), Some(edited));
+    // The edits discarded: gone with them; undone, back.
+    op(&mut state, Op::SynthDiscard);
+    assert_eq!(state.patches.get("Brass 1"), None);
+    assert!(state.patches.drafts().is_empty());
+    op(&mut state, Op::Undo);
+    assert_eq!(state.patches.patch("Brass 1"), Some(edited));
+    // Swapped away: gone; a new layer then is `Brass 1` again.
+    synth(&mut state, SynthAction::Layer(1));
+    op(&mut state, Op::SynthReplaceLayer);
+    synth(
+        &mut state,
+        SynthAction::LayerChoose(LayerChoice::Instrument("Bell".into())),
+    );
+    assert_eq!(state.patches.get("Brass 1"), None);
+    op(&mut state, Op::SynthAddLayer);
+    op(&mut state, Op::Accept);
+    assert!(names(&state).contains(&"Brass 1".to_owned()));
+}
+
+/// A patch made layered and not saved is listed as layered, with the dot
+/// of edits not saved, as the header names it.
+#[test]
+fn a_patch_made_layered_is_listed_as_layered() {
+    let mut disk = Disk::new("layers-row");
+    let chime = disk.libraries.instruments.items().get("Chime").unwrap();
+    disk.libraries.instruments.save_as("Glow", &chime).unwrap();
+    let mut state = tab(&disk);
+    pick(&mut state, "Glow");
+    op(&mut state, Op::SynthAddLayer);
+    op(&mut state, Op::Accept);
+    let view = crate::view::synth::SynthView::of(&state);
+    let row = view.rows.iter().find(|r| r.name == "Glow").unwrap();
+    assert_eq!(row.kind, Kind::Layered);
+    assert!(row.unsaved);
+    assert_eq!(view.instrument.unwrap().kind, Kind::Layered);
 }

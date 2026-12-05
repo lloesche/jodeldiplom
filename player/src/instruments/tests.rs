@@ -341,3 +341,40 @@ fn an_instrument_saved_with_copies_is_written_whole_or_not_at_all() {
     assert_eq!(library.items().get("Mine"), Some(layers));
     assert_eq!(library.items().patch("Mine Pd"), Some(pop));
 }
+
+/// A layered instrument of no layers is never written (its file would not
+/// read), alone or with others; a patch made layered with the patch it
+/// names is one change: its layers' file written, its patch's gone.
+#[test]
+fn a_layered_instrument_of_no_layers_is_refused_and_one_made_layered_is_one_change() {
+    let dir = jodel_testkit::TempDir::new("instruments-layers-write");
+    let (mut lib, user) = library(&dir);
+    let empty = Instrument::Layers(Vec::new());
+    assert!(matches!(
+        lib.save("Hollow", &empty),
+        Err(LibraryError::Empty(_))
+    ));
+    assert!(matches!(
+        lib.save_all("Hollow", Some(&empty), &[]),
+        Err(LibraryError::Empty(_))
+    ));
+    let chime = lib.items().get("Chime").unwrap();
+    lib.save_as("Glow", &chime).unwrap();
+    let layers = Instrument::Layers(vec!["Glow 1".into()]);
+    lib.save_all("Glow", Some(&layers), &[("Glow 1".into(), chime.clone())])
+        .unwrap();
+    assert!(user.join("Glow.layers").exists() && user.join("Glow 1.txt").exists());
+    assert!(!user.join("Glow.txt").exists());
+    assert_eq!(lib.items().get("Glow"), Some(layers));
+    // With none to name, only the items named are kept.
+    let mut louder = chime.patch().copied().unwrap();
+    louder.level += 1.0;
+    lib.save_all(
+        "Glow",
+        None,
+        &[("Glow 1".into(), Instrument::Patch(louder))],
+    )
+    .unwrap();
+    assert_eq!(lib.items().get("Glow 1"), Some(Instrument::Patch(louder)));
+    assert!(user.join("Glow.layers").exists());
+}

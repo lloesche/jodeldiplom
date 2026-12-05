@@ -98,3 +98,39 @@ fn a_queue_change_sent_to_a_lost_engine_is_not_made_twice() {
     assert_eq!(app.state.queue.paths, [song("a"), song("b"), song("c")]);
     app.shutdown();
 }
+
+/// A change of the library a crash cut short (its journal left in the
+/// instruments' folder) is made whole as the app starts, before the
+/// library is first read: the instrument it made layered is read layered.
+#[test]
+fn a_change_cut_short_is_finished_before_the_library_is_read() {
+    let dir = jodel_testkit::TempDir::new("app-recover");
+    let data = Data(dir.join("data"));
+    let patch = crate::instruments::built_in_patch("Chime").unwrap();
+    let text = crate::instruments::to_text(&patch);
+    let layers = "Glow 1\n";
+    let mut journal = format!(
+        "jodeldiplom-journal 1\n2\nGlow 1.txt\t{}\t-\nGlow.layers\t{}\t-\n",
+        text.len(),
+        layers.len()
+    )
+    .into_bytes();
+    journal.extend(text.bytes().chain(layers.bytes()));
+    durable::write_atomic(&data.instruments().join("change.journal"), &journal).unwrap();
+    let mut options = AppOptions::new(dir.to_path_buf());
+    options.output = Output::Null(jodel_output::SimClock::Realtime);
+    options.devices = Arc::new(|| Ok(Vec::new()));
+    options.mic = Arc::new(|_| Err("no microphone".into()));
+    options.mics = Arc::new(|| Ok(Vec::new()));
+    options.data = Some(data.clone());
+    let app = App::new(options);
+    assert!(!data.instruments().join("change.journal").exists());
+    let shelf = &app.state.catalog.shelf;
+    assert_eq!(
+        shelf.entry("Glow").map(|e| e.kind),
+        Some(crate::instruments::Kind::Layered)
+    );
+    assert_eq!(shelf.names("Glow"), Some(&["Glow 1".to_owned()][..]));
+    let mut app = app;
+    app.shutdown();
+}

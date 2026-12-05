@@ -5,13 +5,13 @@
 //! ([`crate::instruments::Shelf`]).
 //!
 //! - **Save** keeps the instrument's edits: an edit of a built-in instrument becomes
-//!   the user's file over it, the user's own instrument is written again (a
-//!   layered instrument's edited layers, each). Its layers edited (added,
-//!   taken out, moved, swapped: [`super::layers`]), they are written with
-//!   every patch of theirs that has edits, a new layer among them, in one
-//!   job through a journal, whole or not at all: `Brass.layers` over the
-//!   built-in one; a patch of the user's made layered becomes its
-//!   `.layers`, its patch kept as its first layer and its `.txt` gone.
+//!   the user's file over it, the user's own instrument is written again. A
+//!   layered one is always saved in one job, whole or not at all: its
+//!   layers where they are edited (added, taken out, moved, swapped:
+//!   [`super::layers`]; `Brass.layers` over the built-in one; a patch of the
+//!   user's made layered becomes its `.layers`, its patch kept as its first
+//!   layer and its `.txt` gone), with every patch of theirs that has edits,
+//!   a new layer among them.
 //! - **Save as** keeps the instrument as it is now under a new name, the user's
 //!   own. A layered instrument's edited layers are copied, each an instrument of its
 //!   own named after the new one and what is left of the layer's name past
@@ -36,7 +36,7 @@
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
-use super::{layer, select, Op};
+use super::{has_edits, kind, layer, select, unsaved, Op};
 use crate::core::book::Loss;
 use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
 use crate::core::{Effect, State};
@@ -51,30 +51,6 @@ pub(crate) struct InstrumentLibrary;
 /// (none: no patch), its layers as edited.
 fn struck(state: &State, entry: &Entry) -> Vec<(String, Option<Patch>)> {
     state.patches.struck(&state.layers, &entry.name)
-}
-
-/// The instrument `entry`'s kind as edited: layered where its layers are
-/// (a patch made layered too).
-fn kind(state: &State, entry: &Entry) -> Kind {
-    match state.layers.layered(&entry.name) {
-        Some(_) => Kind::Layered,
-        None => entry.kind,
-    }
-}
-
-/// The names of `entry`'s patches with edits not saved yet (a new layer
-/// among them).
-fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
-    (struck(state, entry).into_iter())
-        .map(|(n, _)| n)
-        .filter(|n| state.patches.status(n).is_edited())
-        .collect()
-}
-
-/// Whether `entry` has edits not saved yet: of its patches, or of its
-/// layers.
-fn has_edits(state: &State, entry: &Entry) -> bool {
-    state.layers.status(&entry.name).is_edited() || !unsaved(state, entry).is_empty()
 }
 
 /// What setting the instrument `name` alone back as built takes away (a
@@ -137,28 +113,30 @@ fn copies(state: &State, entry: &Entry, name: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The instrument `entry`'s layers as edited saved with each of their
-/// patches that has edits (a new layer: an instrument of the user's own
-/// now), one job, whole or not at all: a built-in instrument's as the
-/// user's file over it, the user's own written again (made layered: its
-/// patch's file goes, the patch kept as its layer).
+/// The layered instrument `entry`'s edits saved, one job, whole or not at
+/// all: its layers where they are edited (a built-in instrument's as the
+/// user's file over it, the user's own written again; made layered: its
+/// patch's file goes, the patch kept as its layer), with each patch of
+/// theirs that has edits (a new layer: an instrument of the user's own
+/// now). The layers are kept first; a list of none is never written.
 fn save_layers(state: &mut State, entry: &Entry, fx: &mut Vec<Effect>) {
     let name = &entry.name;
-    let mut with = Vec::new();
-    for (layer, _) in struck(state, entry) {
-        if !state.patches.status(&layer).is_edited() {
-            continue;
-        }
-        if let Ok(patch) = state.patches.keep(&layer) {
-            with.push((layer, Instrument::Patch(patch)));
-        }
-    }
-    let Ok(layers) = state.layers.keep(name) else {
-        return;
+    let item = match state.layers.status(name).is_edited() {
+        true => match state.layers.keep(name) {
+            Ok(layers) if !layers.is_empty() => Some(Instrument::Layers(layers)),
+            _ => return,
+        },
+        false => None,
     };
+    let with: Vec<(String, Instrument)> = (unsaved(state, entry).into_iter())
+        .filter_map(|layer| {
+            let patch = state.patches.keep(&layer).ok()?;
+            Some((layer, Instrument::Patch(patch)))
+        })
+        .collect();
     let job = ItemJob::SaveWith {
         name: name.clone(),
-        item: Instrument::Layers(layers),
+        item,
         with,
     };
     header::send::<InstrumentLibrary>(job, fx);
@@ -362,9 +340,10 @@ impl Desk for InstrumentLibrary {
         for layer in took {
             state.patches.discard(&mut state.history, &layer);
         }
-        // Its layers as edited go with the copy too (a new layer among
-        // them is left as it is: a draft is never dropped).
+        // Its layers as edited go with the copy too, and a new layer they
+        // named with them.
         state.layers.discard(&mut state.history, from);
+        super::layers::drop_drafts(state);
         header::wait::<InstrumentLibrary>(state, name);
         state.info(format!("{from} saved as {name}"));
     }
@@ -392,29 +371,36 @@ impl Desk for InstrumentLibrary {
                 header::send::<InstrumentLibrary>(ItemJob::Revert { name: back }, fx);
             }
         }
+        super::layers::drop_drafts(state);
         state.info(format!("{name} as built"));
     }
 
-    /// The instrument `name`'s edits saved (`keep`: each edited patch of it
-    /// written) or dropped (nothing written).
+    /// The instrument `name`'s edits saved (`keep`: a layered one in one
+    /// job, its layers and its patches; a patch's its own) or dropped
+    /// (nothing written: its layers' edits first, then those of the patches
+    /// its layers are then, and a new layer no layers name any more).
     fn edits(state: &mut State, name: &str, keep: bool, fx: &mut Vec<Effect>) {
         let Some(entry) = state.catalog.shelf.entry(name).cloned() else {
             return;
         };
-        if keep && state.layers.status(name).is_edited() {
-            save_layers(state, &entry, fx);
-        } else {
-            // Its layers as saved first: the edits dropped are theirs.
-            if !keep {
-                state.layers.discard(&mut state.history, name);
-            }
-            for layer in unsaved(state, &entry) {
-                if !keep {
-                    state.patches.discard(&mut state.history, &layer);
-                } else if let Ok(patch) = state.patches.keep(&layer) {
+        match (keep, kind(state, &entry)) {
+            (true, Kind::Layered) => save_layers(state, &entry, fx),
+            (true, Kind::Patch) => {
+                if let Ok(patch) = state.patches.keep(name) {
                     let item = Instrument::Patch(patch);
-                    header::send::<InstrumentLibrary>(ItemJob::Save { name: layer, item }, fx);
+                    let job = ItemJob::Save {
+                        name: name.to_owned(),
+                        item,
+                    };
+                    header::send::<InstrumentLibrary>(job, fx);
                 }
+            }
+            (false, _) => {
+                state.layers.discard(&mut state.history, name);
+                for layer in unsaved(state, &entry) {
+                    state.patches.discard(&mut state.history, &layer);
+                }
+                super::layers::drop_drafts(state);
             }
         }
         let done = if keep { "saved" } else { "edits discarded" };

@@ -55,7 +55,7 @@ fn act(a: ThemesAction) -> Message {
 pub fn reveal(state: &State) -> Reveal {
     let tab = &state.themes_tab;
     if let Some(p) = &tab.picking {
-        let k = themes_tab::pick::cursor(p, themes_tab::pick::shown(state).len());
+        let k = p.list.at(themes_tab::pick::shown(state).len());
         return Reveal::new(picker::LIST, picker::pick_id(k));
     }
     let row = |section, k| table::id(section, table::Part::Row, k);

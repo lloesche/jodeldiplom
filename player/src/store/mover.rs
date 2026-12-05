@@ -153,6 +153,18 @@ pub fn remove(path: &Path) -> io::Result<()> {
     result
 }
 
+/// [`remove`], each removal made durable ([`durable::remove_durable`]):
+/// gone for good once it returns.
+pub fn remove_durable(path: &Path) -> io::Result<()> {
+    let mut result = Ok(());
+    for file in std::iter::once(current(path)).chain(old_places(path)) {
+        if let Err(e) = durable::remove_durable(&file) {
+            result = Err(e);
+        }
+    }
+    result
+}
+
 /// The names of what is in the folder `dir` names, wherever it is now:
 /// where it goes and where it was (each name once, in order).
 pub fn names(dir: &Path) -> Vec<String> {

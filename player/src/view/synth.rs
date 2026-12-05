@@ -193,18 +193,13 @@ impl SynthView {
         let tab = &state.synth;
         let selected = synth_tab::selected(state);
         let chosen = selected.map(|e| e.name.as_str());
-        let any_unsaved = |e: &crate::instruments::Entry| {
-            state.layers.status(&e.name).is_edited()
-                || (state.patches.struck(&state.layers, &e.name).iter())
-                    .any(|(n, _)| unsaved(state, n))
-        };
         let rows = synth_tab::listed(state)
             .map(|e| InstrumentRow {
                 name: e.name.clone(),
-                kind: e.kind,
+                kind: synth_tab::kind(state, e),
                 origin: e.origin,
                 selected: Some(e.name.as_str()) == chosen,
-                unsaved: any_unsaved(e),
+                unsaved: synth_tab::has_edits(state, e),
             })
             .collect();
         let shown = synth_tab::layer(state);
@@ -216,7 +211,6 @@ impl SynthView {
                 unsaved: unsaved(state, name),
             })
             .collect();
-        let layered = selected.is_some_and(|e| state.layers.layered(&e.name).is_some());
         let prompt = (tab.header.prompt.as_ref())
             .map(|p| PromptView::of::<InstrumentLibrary>(state, p, "instrument"));
         SynthView {
@@ -226,9 +220,9 @@ impl SynthView {
                 .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
             instrument: selected.map(|e| InstrumentHead {
                 name: e.name.clone(),
-                kind: if layered { Kind::Layered } else { e.kind },
+                kind: synth_tab::kind(state, e),
                 origin: e.origin,
-                unsaved: any_unsaved(e),
+                unsaved: synth_tab::has_edits(state, e),
             }),
             waiting: (tab.header.waiting.as_ref())
                 .cloned()
@@ -249,7 +243,7 @@ impl SynthView {
 fn picker(state: &State) -> Option<LayerPicker> {
     let open = state.synth.picking.as_ref()?;
     let found = layers::shown_options(state);
-    let at = layers::cursor(open, found.len());
+    let at = open.list.at(found.len());
     let entries = (found.iter().enumerate())
         .map(|(index, o)| Entry {
             index,
@@ -269,11 +263,11 @@ fn picker(state: &State) -> Option<LayerPicker> {
     };
     let note = found
         .is_empty()
-        .then(|| format!("no name holds \u{201c}{}\u{201d}", open.search));
+        .then(|| format!("no name holds \u{201c}{}\u{201d}", open.list.search));
     Some(LayerPicker {
         mode: open.mode,
         title,
-        search: open.search.clone(),
+        search: open.list.search.clone(),
         list: List { entries, note },
         choices: found.into_iter().map(|o| o.choice).collect(),
     })

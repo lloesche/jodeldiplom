@@ -137,6 +137,12 @@ impl Item for Instrument {
             Instrument::Layers(names) => names.clone(),
         }
     }
+
+    /// A layered instrument strikes one layer at least (a file of none
+    /// would not read).
+    fn whole(&self) -> bool {
+        !matches!(self, Instrument::Layers(names) if names.is_empty())
+    }
 }
 
 /// The instruments as read: the built-in ones and the user's over them.

@@ -21,8 +21,10 @@
 //! case than the built-in item's is an item of its own, not an edit.
 //!
 //! [`Collection`] reads a library (the user's folder listed once:
-//! [`Collection::scan`]); [`Library`] writes the user's folder, whole or
-//! not at all ([`durable`]), where the data folder is now
+//! [`Collection::scan`]); [`Library`] writes the user's folder, each
+//! change whole or not at all through one journal ([`journal`]; a change a
+//! crash cut short is finished at the start, before anything reads the
+//! folders: [`recover`]), where the data folder is now
 //! ([`crate::store::mover`]); [`Shelf`] is the library as last read, for
 //! the window to list and check names by without reading a file.
 
@@ -73,6 +75,12 @@ pub trait Item: Clone + PartialEq + fmt::Debug + Send + 'static {
     /// layers, a jingle's jingles inside it): it cannot be named away from
     /// under them ([`Shelf::used_by`]).
     fn names(&self) -> Vec<String>;
+
+    /// Whether it may be written: an item that names nothing where it
+    /// must name something (a layered instrument of no layers) may not.
+    fn whole(&self) -> bool {
+        true
+    }
 
     /// Its file's `bytes` as the item renamed from `from` to `to` keeps
     /// them (its remarks kept): as they are, unless renaming changes what
@@ -130,6 +138,8 @@ pub enum LibraryError {
     Own(String),
     /// An edit of a built-in item is of another kind than it.
     Kind(String),
+    /// It names nothing where it must name something ([Item::whole]).
+    Empty(String),
     /// The file system's.
     Io(io::Error),
     /// Renamed, but these files naming it (they did not read or could not
@@ -149,6 +159,7 @@ impl fmt::Display for LibraryError {
                 write!(f, "{name} is your own: nothing is built in under it")
             }
             LibraryError::Kind(name) => write!(f, "{name} is built in as another kind"),
+            LibraryError::Empty(name) => write!(f, "{name} names nothing"),
             LibraryError::Io(e) => e.fmt(f),
             LibraryError::Remap(files) => {
                 write!(f, "these still name its old name: {}", files.join(", "))
@@ -163,6 +174,38 @@ impl From<io::Error> for LibraryError {
     fn from(e: io::Error) -> LibraryError {
         LibraryError::Io(e)
     }
+}
+
+/// The changes of the libraries a crash cut short made whole, in the user's
+/// instruments' and jingles' folders in the data folder `data`
+/// ([`journal::finish`]): once, at the start, before anything reads them
+/// (the older layout's migration among them), whether the libraries are
+/// written this session or not (finishing a change of an earlier session
+/// writes only what it wrote then). What there is to tell the user: a
+/// journal that did not read and was set aside, one that could not be
+/// finished.
+pub fn recover(data: &crate::store::dirs::Data) -> Vec<String> {
+    let mut notes = Vec::new();
+    for dir in [data.instruments(), data.jingles()] {
+        match journal::finish(&dir) {
+            Ok(journal::Finished::Nothing) => {}
+            Ok(journal::Finished::Done) => crate::trace::note(format_args!(
+                "library: a change in {} cut short was finished",
+                dir.display()
+            )),
+            Ok(journal::Finished::SetAside) => notes.push(format!(
+                "A change of your library in {} could not be read: it is kept as {} \
+                 and nothing of it was done",
+                dir.display(),
+                journal::SET_ASIDE
+            )),
+            Err(e) => notes.push(format!(
+                "A change of your library in {} was not finished: {e}",
+                dir.display()
+            )),
+        }
+    }
+    notes
 }
 
 /// A revision nothing has had before (a book's, a catalog's: what is made

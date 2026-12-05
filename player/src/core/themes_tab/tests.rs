@@ -80,7 +80,7 @@ fn an_event_s_jingle_is_chosen_searched_and_set_back() {
     let open = state.themes_tab.picking.clone().expect("the list open");
     assert_eq!(open.pick, Pick::Jingle("zap".into()));
     assert_eq!(
-        pick::shown(&state)[open.cursor].name,
+        pick::shown(&state)[open.list.cursor].name,
         "zap",
         "on its jingle"
     );
@@ -165,7 +165,7 @@ fn a_swap_is_added_heard_and_deleted() {
         .expect("what it is swapped for");
     assert_eq!(open.pick, Pick::To("Chime".into()));
     let to = pick::shown(&state);
-    assert_eq!(to[open.cursor].name, "Chime", "on itself");
+    assert_eq!(to[open.list.cursor].name, "Chime", "on itself");
     assert!(to.iter().all(|c| !c.layered));
     // Itself chosen: nothing to swap.
     assert!(themes(&mut state, ThemesAction::Choose("Chime".into())).is_empty());
@@ -346,7 +346,7 @@ fn the_keys_follow_the_table_and_the_list_takes_them() {
     let esc = K::plain(KeyCode::Esc);
     assert_eq!(meaning(&state, esc), Some(Meaning::Op(Op::Back)));
     op(&mut state, Op::Back);
-    assert_eq!(state.themes_tab.picking.as_ref().unwrap().search, "");
+    assert_eq!(state.themes_tab.picking.as_ref().unwrap().list.search, "");
     op(&mut state, Op::Back);
     assert_eq!(state.themes_tab.picking, None);
     // The swaps: their own context; the list goes with the table.

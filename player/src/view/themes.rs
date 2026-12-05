@@ -251,7 +251,7 @@ fn picker(state: &State) -> Option<Picker> {
     let open = state.themes_tab.picking.as_ref()?;
     let now = themes_tab::pick::now(state, &open.pick);
     let shown = themes_tab::pick::shown(state);
-    let at = themes_tab::pick::cursor(open, shown.len());
+    let at = open.list.at(shown.len());
     let entries: Vec<Entry> = (shown.iter().enumerate())
         .map(|(index, c)| Entry {
             index,
@@ -277,16 +277,16 @@ fn picker(state: &State) -> Option<Picker> {
         ),
     };
     let note = entries.is_empty().then(|| {
-        if open.search.is_empty() {
+        if open.list.search.is_empty() {
             none.to_owned()
         } else {
-            format!("no name holds \u{201c}{}\u{201d}", open.search)
+            format!("no name holds \u{201c}{}\u{201d}", open.list.search)
         }
     });
     Some(Picker {
         title,
         section: open.pick.section(),
-        search: open.search.clone(),
+        search: open.list.search.clone(),
         list: List { entries, note },
     })
 }

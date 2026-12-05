@@ -1,19 +1,30 @@
-//! A change of several of a library's files at once, whole or not at all
-//! ([`run`]): written down first in a journal in the user's folder
-//! ([`FILE`], whole or not at all itself: [`durable`]), each file's new
-//! bytes (none: it goes) and its old ones, then made file by file, the
-//! journal gone once all of it is. A failure on the way puts back what was
-//! made (the old bytes) and the journal goes; a crash, or a failure that
-//! cannot be put back, leaves the journal, and the library opened next
-//! makes the change whole from it ([`finish`]). A layered instrument saved
-//! with the patches it names is one ([`super::Library::save_all`]): its
-//! layers never name a patch that is not there, and an instrument made
-//! layered never has its patch's file beside its layers' file.
+//! A change of a library's files, whole or not at all ([`run`]): written
+//! down first in a journal in the user's folder ([`FILE`], whole or not at
+//! all itself: [`durable`]), each file's new bytes (none: it goes) and its
+//! old ones, then made file by file, every write before every removal (so
+//! each moment between holds all that was there or is to be: an instrument
+//! made layered has its `.layers` before its `.txt` goes), the folder made
+//! durable, the journal removed durably. Every change of more than one file
+//! goes through here ([`super::Library`]: an item with its copies, an item
+//! with the items it names, an item written over its file of another kind).
 //!
-//! The journal is the line `jodeldiplom-journal 1`, then a line a file:
-//! its name, the new bytes' length and the old ones' (`-`: none), split by
-//! tabs; then each file's new bytes and old bytes, in that order. Its name
-//! has an extension no item's file has, so the library never lists it.
+//! - A failure on the way puts back what was made (the old bytes) and the
+//!   journal goes. A put-back that fails too leaves a journal of the
+//!   put-back (each step's bytes swapped), so what is finished later is
+//!   what the user was told: not kept.
+//! - A crash leaves the journal: the next start makes the change whole
+//!   from it ([`finish`], through [`super::recover`], before anything reads
+//!   the libraries). A change never starts over a journal not finished: it
+//!   is finished first, or the change refused.
+//! - A journal that does not read (a later player's, or damaged: never
+//!   torn, it is written whole) is set aside as [`SET_ASIDE`], the files
+//!   left as they are, and said.
+//!
+//! The journal is the line `jodeldiplom-journal 1`, the number of files,
+//! then a line a file: its name, the new bytes' length and the old ones'
+//! (`-`: none), split by tabs; then each file's new bytes and old bytes, in
+//! that order. Its name has an extension no item's file has, so the library
+//! never lists it.
 
 use std::io;
 use std::path::Path;
@@ -22,6 +33,9 @@ use crate::store::mover;
 
 /// The journal's file in a library's user's folder.
 pub const FILE: &str = "change.journal";
+
+/// Where a journal that does not read is set aside.
+pub const SET_ASIDE: &str = "change.journal.unread";
 
 /// Its first line.
 const HEADER: &str = "jodeldiplom-journal 1";
@@ -38,6 +52,45 @@ pub struct Step {
     pub old: Option<Vec<u8>>,
 }
 
+impl Step {
+    /// The file `file` in `dir` made `new` (none: gone), its bytes now
+    /// read for the put-back; none if it is so already.
+    pub fn of(dir: &Path, file: String, new: Option<Vec<u8>>) -> Option<Step> {
+        let old = mover::read(&dir.join(&file)).ok();
+        (new != old).then_some(Step { file, new, old })
+    }
+
+    /// The step undone: its bytes swapped.
+    fn undone(&self) -> Step {
+        Step {
+            file: self.file.clone(),
+            new: self.old.clone(),
+            old: self.new.clone(),
+        }
+    }
+}
+
+/// What [`finish`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finished {
+    /// No journal.
+    Nothing,
+    /// A change made whole.
+    Done,
+    /// A journal that does not read, set aside.
+    SetAside,
+}
+
+/// Whether `file` may be a file of a library's folder: a name an item may
+/// have, an extension of letters and digits; nothing that leads elsewhere.
+fn sound(file: &str) -> bool {
+    file.rsplit_once('.').is_some_and(|(stem, ext)| {
+        super::check_name(stem).is_ok()
+            && !ext.is_empty()
+            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
 /// The journal of `steps`.
 fn encode(steps: &[Step]) -> Vec<u8> {
     let len = |b: &Option<Vec<u8>>| b.as_ref().map_or("-".to_owned(), |b| b.len().to_string());
@@ -52,7 +105,8 @@ fn encode(steps: &[Step]) -> Vec<u8> {
     out
 }
 
-/// The steps in a journal's `bytes`, if they read whole.
+/// The steps in a journal's `bytes`, if they read whole, every file's name
+/// one of a library's folder ([`sound`]).
 fn decode(bytes: &[u8]) -> Option<Vec<Step>> {
     let mut rest = bytes;
     let mut line = || {
@@ -69,7 +123,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Step>> {
     for _ in 0..n {
         let l = line()?;
         let mut parts = l.split('\t');
-        let file = parts.next()?.to_owned();
+        let file = parts.next().filter(|f| sound(f))?.to_owned();
         let len = |p: Option<&str>| -> Option<Option<usize>> {
             match p? {
                 "-" => Some(None),
@@ -96,136 +150,106 @@ fn decode(bytes: &[u8]) -> Option<Vec<Step>> {
     rest.is_empty().then_some(steps)
 }
 
-/// The file `file` in `dir` made `bytes` (none: gone), wherever the data
-/// folder is now.
+/// The file `file` in `dir` made `bytes` (none: gone), durably, wherever
+/// the data folder is now.
 fn put(dir: &Path, file: &str, bytes: Option<&[u8]>) -> io::Result<()> {
     let path = dir.join(file);
     match bytes {
         Some(b) => durable::write_atomic(&mover::current(&path), b),
-        None => mover::remove(&path),
+        None => mover::remove_durable(&path),
     }
 }
 
-/// `steps` made in the folder `dir`, all of them or none: the journal
-/// written first, the files made, the journal gone. A failure puts back
-/// the files made before it as they were and is said; one
-/// that cannot be put back leaves the journal for [`finish`].
-pub(super) fn run(dir: &Path, steps: &[Step]) -> io::Result<()> {
+/// `steps` in the order they are made: every write before every removal.
+fn ordered(mut steps: Vec<Step>) -> Vec<Step> {
+    steps.sort_by_key(|s| s.new.is_none());
+    steps
+}
+
+/// How a step's file is made: [`put`] (the tests fail some).
+type Put<'a> = &'a mut dyn FnMut(&Path, &str, Option<&[u8]>) -> io::Result<()>;
+
+/// The steps made by `put`, the folder made durable, the journal `journal`
+/// gone durably.
+fn make(dir: &Path, journal: &Path, steps: &[Step], put: Put<'_>) -> io::Result<()> {
+    for s in steps {
+        put(dir, &s.file, s.new.as_deref())?;
+    }
+    durable::sync_dir(&mover::current(dir))?;
+    mover::remove_durable(journal)
+}
+
+/// `steps` made in the folder `dir`, all of them or none: a journal not
+/// finished there finished first ([`finish`]: one that cannot be refuses
+/// the change), the journal written, the files made (every write first),
+/// the journal gone. A failure puts back the files made before it as they
+/// were and is said; a put-back that fails too leaves the journal of the
+/// put-back for [`finish`].
+pub(super) fn run(dir: &Path, steps: Vec<Step>) -> io::Result<()> {
+    run_by(dir, steps, &mut put)
+}
+
+/// [`run`], each file made by `put`.
+fn run_by(dir: &Path, steps: Vec<Step>, put: Put<'_>) -> io::Result<()> {
+    if finish(dir)? == Finished::SetAside {
+        crate::trace::note(format_args!(
+            "library: a journal in {} did not read: set aside as {SET_ASIDE}",
+            dir.display()
+        ));
+    }
+    let steps = ordered(steps);
+    if steps.is_empty() {
+        return Ok(());
+    }
     let journal = mover::current(&dir.join(FILE));
-    durable::write_atomic(&journal, &encode(steps))?;
+    durable::write_atomic(&journal, &encode(&steps))?;
     let mut made = 0;
     let done = steps.iter().try_for_each(|s| {
         put(dir, &s.file, s.new.as_deref())?;
         made += 1;
         Ok(())
     });
-    let Err(failed) = done else {
-        return mover::remove(&journal);
+    let failed = match done {
+        Ok(()) => {
+            durable::sync_dir(&mover::current(dir))?;
+            return mover::remove_durable(&journal);
+        }
+        Err(failed) => failed,
     };
     // The one that failed is as it was: each file is written whole or not
     // at all.
-    let back = (steps[..made].iter().rev()).try_for_each(|s| put(dir, &s.file, s.old.as_deref()));
-    if back.is_ok() {
-        mover::remove(&journal)?;
+    let undone = ordered(steps[..made].iter().rev().map(Step::undone).collect());
+    if make(dir, &journal, &undone, put).is_err() {
+        // What is finished later is the put-back the user is told of.
+        let all = ordered(steps.iter().map(Step::undone).collect());
+        if let Err(e) = durable::write_atomic(&journal, &encode(&all)) {
+            crate::trace::note(format_args!(
+                "library: the put-back's journal in {} was not written: {e}",
+                dir.display()
+            ));
+        }
     }
     Err(failed)
 }
 
 /// A change the journal in the folder `dir` holds (a crash cut it short)
-/// made whole, the journal gone; whether there was one. A journal that
-/// does not read (never whole: it is written whole or not at all) goes.
-pub(super) fn finish(dir: &Path) -> io::Result<bool> {
+/// made whole, the journal gone; one that does not read set aside as
+/// [`SET_ASIDE`], the files left as they are. What it found.
+pub(super) fn finish(dir: &Path) -> io::Result<Finished> {
     let journal = dir.join(FILE);
-    let Ok(bytes) = mover::read(&journal) else {
-        return Ok(false);
+    let bytes = match mover::read(&journal) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Finished::Nothing),
+        Err(e) => return Err(e),
     };
-    match decode(&bytes) {
-        Some(steps) => {
-            for s in &steps {
-                put(dir, &s.file, s.new.as_deref())?;
-            }
-        }
-        None => crate::trace::note(format_args!(
-            "library: a journal in {} does not read: dropped",
-            dir.display()
-        )),
-    }
-    mover::remove(&journal)?;
-    Ok(true)
+    let Some(steps) = decode(&bytes) else {
+        let at = mover::locate(&journal);
+        durable::rename_durable(&at, &at.with_file_name(SET_ASIDE))?;
+        return Ok(Finished::SetAside);
+    };
+    make(dir, &mover::current(&journal), &steps, &mut put)?;
+    Ok(Finished::Done)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn step(file: &str, new: Option<&str>, old: Option<&str>) -> Step {
-        Step {
-            file: file.to_owned(),
-            new: new.map(|s| s.as_bytes().to_vec()),
-            old: old.map(|s| s.as_bytes().to_vec()),
-        }
-    }
-
-    /// A journal reads back as written, every step's bytes (a line break,
-    /// a tab, none) as they were; one cut short reads as none.
-    #[test]
-    fn a_journal_reads_back_whole_or_not_at_all() {
-        let steps = vec![
-            step("Horns 1.txt", Some("engine saw\nlevel = 1\n"), None),
-            step("Horns.txt", None, Some("engine pd\n\tx\n")),
-            step("Horns.layers", Some("Horns 1\n"), Some("")),
-        ];
-        let bytes = encode(&steps);
-        assert_eq!(decode(&bytes), Some(steps));
-        assert_eq!(decode(&bytes[..bytes.len() - 1]), None);
-        let mut longer = bytes.clone();
-        longer.push(b'x');
-        assert_eq!(decode(&longer), None);
-    }
-
-    /// A change cut short by a crash (its journal left) is made whole by
-    /// the next look, the journal gone; with none there, nothing is done.
-    #[test]
-    fn a_change_cut_short_is_finished() {
-        let dir = jodel_testkit::TempDir::new("journal-finish");
-        let dir = dir.join("instruments");
-        durable::create_dir_all(&dir).unwrap();
-        durable::write_atomic(&dir.join("Foo.txt"), b"engine saw\n").unwrap();
-        let steps = vec![
-            step("Foo 1.txt", Some("engine saw\n"), None),
-            step("Foo.layers", Some("Foo 1\n"), None),
-            step("Foo.txt", None, Some("engine saw\n")),
-        ];
-        durable::write_atomic(&dir.join(FILE), &encode(&steps)).unwrap();
-        // The first file made before the crash.
-        durable::write_atomic(&dir.join("Foo 1.txt"), b"engine saw\n").unwrap();
-        assert!(finish(&dir).unwrap());
-        assert!(!dir.join(FILE).exists());
-        assert!(!dir.join("Foo.txt").exists());
-        let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
-        assert_eq!(read("Foo.layers"), "Foo 1\n");
-        assert_eq!(read("Foo 1.txt"), "engine saw\n");
-        assert!(!finish(&dir).unwrap());
-    }
-
-    /// A change that fails on the way puts back what it made, the journal
-    /// gone with it.
-    #[test]
-    fn a_change_that_fails_puts_back_what_it_made() {
-        let dir = jodel_testkit::TempDir::new("journal-fail");
-        let dir = dir.join("instruments");
-        durable::create_dir_all(&dir).unwrap();
-        durable::write_atomic(&dir.join("Foo.txt"), b"engine saw\n").unwrap();
-        // A folder where the second file is to be written: it fails.
-        durable::create_dir_all(&dir.join("Bad.txt")).unwrap();
-        durable::write_atomic(&dir.join("Bad.txt").join("x"), b"x").unwrap();
-        let steps = vec![
-            step("Foo.txt", Some("engine pd\n"), Some("engine saw\n")),
-            step("Bad.txt", Some("engine pd\n"), None),
-        ];
-        assert!(run(&dir, &steps).is_err());
-        let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
-        assert_eq!(read("Foo.txt"), "engine saw\n");
-        assert!(!dir.join(FILE).exists());
-    }
-}
+mod tests;

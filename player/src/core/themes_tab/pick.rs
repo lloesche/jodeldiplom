@@ -7,13 +7,13 @@
 //! it is typed (case aside), in the order names are read
 //! ([`crate::browser::natural_cmp`]: `rung-x4` before `rung-x16`).
 //!
-//! Its keys: `↑` `↓` (`pgup` `pgdn`, `home` `end`) through it, letters
-//! search it, `backspace` takes one back, `enter` chooses, `esc` clears
-//! the search (none: closes it). The keys' place is kept within what the
-//! search finds where it is used ([`cursor`]), not after every action.
+//! Its keys and its search are the lists' own ([`SearchList`]). The keys'
+//! place is kept within what the search finds where it is used
+//! ([`SearchList::at`]), not after every action.
 
-use super::{line, refused, set, Row, Section, SwapRow, PAGE};
+use super::{line, refused, set, Row, Section, SwapRow};
 use crate::core::keymap::Op;
+use crate::core::pick::{Picked, SearchList};
 use crate::core::{Effect, State};
 use crate::instruments::Kind;
 use crate::library::Origin;
@@ -61,11 +61,8 @@ impl Pick {
 pub struct Picking {
     /// What it chooses.
     pub pick: Pick,
-    /// The entry the keys are on: its place among those the search finds
-    /// (past them, after a reload: the last, [`cursor`]).
-    pub cursor: usize,
-    /// The search, as typed.
-    pub search: String,
+    /// Its search and the entry the keys are on.
+    pub list: SearchList,
 }
 
 /// An entry of a list.
@@ -109,25 +106,17 @@ pub fn choices(state: &State, pick: &Pick) -> Vec<Choice> {
     }
 }
 
-/// `pick`'s choices whose names hold `search` (case aside), in the order
-/// names are read.
-fn found(state: &State, pick: &Pick, search: &str) -> Vec<Choice> {
-    let search = search.to_lowercase();
+/// `pick`'s choices `list`'s search finds, in the order names are read.
+fn found(state: &State, pick: &Pick, list: &SearchList) -> Vec<Choice> {
     let mut all = choices(state, pick);
-    all.retain(|c| c.name.to_lowercase().contains(&search));
+    all.retain(|c| list.finds(&c.name));
     all.sort_by(|a, b| crate::browser::natural_cmp(&a.name, &b.name));
     all
 }
 
 /// The open list's entries the search finds, in order.
 pub fn shown(state: &State) -> Vec<Choice> {
-    (state.themes_tab.picking.as_ref()).map_or_else(Vec::new, |p| found(state, &p.pick, &p.search))
-}
-
-/// The place the keys are on among `n` entries found: the list's, kept
-/// within them.
-pub fn cursor(open: &Picking, n: usize) -> usize {
-    open.cursor.min(n.saturating_sub(1))
+    (state.themes_tab.picking.as_ref()).map_or_else(Vec::new, |p| found(state, &p.pick, &p.list))
 }
 
 /// The value `pick`'s row has now (none for the add row).
@@ -151,13 +140,12 @@ pub(super) fn open(state: &mut State, pick: Pick) {
         Pick::From => tab.swap = Some(SwapRow::Add),
     }
     let now = now(state, &pick);
-    let cursor = (found(state, &pick, "").iter())
+    let cursor = (found(state, &pick, &SearchList::default()).iter())
         .position(|c| Some(&c.name) == now.as_ref())
         .unwrap_or(0);
     state.themes_tab.picking = Some(Picking {
         pick,
-        cursor,
-        search: String::new(),
+        list: SearchList::on(cursor),
     });
 }
 
@@ -186,46 +174,15 @@ pub(super) fn choose(state: &mut State, name: String, fx: &mut Vec<Effect>) {
 
 /// A key while the list is open; whether it was the list's.
 pub(super) fn key(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
-    let Some(open) = state.themes_tab.picking.clone() else {
+    let Some(mut open) = state.themes_tab.picking.clone() else {
         return false;
     };
-    let found = found(state, &open.pick, &open.search);
-    let at = cursor(&open, found.len());
-    match op {
-        Op::Open | Op::Accept => {
-            match found.into_iter().nth(at) {
-                Some(c) => choose(state, c.name, fx),
-                None => state.themes_tab.picking = None,
-            }
-            return true;
-        }
-        Op::Back if open.search.is_empty() => {
-            state.themes_tab.picking = None;
-            return true;
-        }
-        _ => {}
-    }
-    let Some(p) = state.themes_tab.picking.as_mut() else {
-        return false;
-    };
-    let last = found.len().saturating_sub(1);
-    let by = |by: isize| at.saturating_add_signed(by).min(last);
-    match op {
-        Op::Up => p.cursor = by(-1),
-        Op::Down => p.cursor = by(1),
-        Op::PageUp => p.cursor = by(-(PAGE as isize)),
-        Op::PageDown => p.cursor = by(PAGE as isize),
-        Op::Top => p.cursor = 0,
-        Op::Bottom => p.cursor = last,
-        Op::Erase => {
-            p.search.pop();
-            p.cursor = 0;
-        }
-        Op::Back => {
-            p.search.clear();
-            p.cursor = 0;
-        }
-        _ => return false,
+    let found = found(state, &open.pick, &open.list);
+    match open.list.key(op, found.len()) {
+        Picked::Choose(at) => choose(state, found[at].name.clone(), fx),
+        Picked::Close => state.themes_tab.picking = None,
+        Picked::Handled => state.themes_tab.picking = Some(open),
+        Picked::NotMine => return false,
     }
     true
 }
@@ -236,8 +193,7 @@ pub(super) fn typed(state: &mut State, c: char) -> bool {
     let Some(p) = state.themes_tab.picking.as_mut() else {
         return false;
     };
-    p.search.push(c);
-    p.cursor = 0;
+    p.list.typed(c);
     true
 }
 
