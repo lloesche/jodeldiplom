@@ -466,6 +466,8 @@ impl<Message> Program<Message> for Strip<'_, Message> {
         bounds: Rectangle,
         cursor: Cursor,
     ) -> Option<canvas::Action<Message>> {
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         let Event::Mouse(event) = event else {
             return None;
         };

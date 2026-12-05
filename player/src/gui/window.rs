@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use iced::mouse::ScrollDelta;
 use iced::window;
-use iced::{event, keyboard, mouse, Element, Point, Size, Subscription, Task};
+use iced::{event, keyboard, mouse, touch, Element, Point, Size, Subscription, Task};
 
 use super::lanes::Lanes;
 use super::mixer;
@@ -476,6 +476,8 @@ impl Gui {
     }
 
     fn event(&mut self, event: iced::Event, id: window::Id) -> Task<Message> {
+        // A finger as the mouse ([`super::touch`]).
+        let event = super::touch::as_mouse(&event).into_owned();
         match event {
             iced::Event::Window(event) => {
                 self.window = Some(id);
@@ -820,7 +822,13 @@ impl Gui {
     }
 
     pub(super) fn subscription(&self) -> Subscription<Message> {
+        // A finger's too: the window takes it as the mouse's.
         let events = event::listen_with(|event, _status, id| match &event {
+            iced::Event::Touch(
+                touch::Event::FingerPressed { .. }
+                | touch::Event::FingerLifted { .. }
+                | touch::Event::FingerLost { .. },
+            ) => Some(Message::Event(event, id)),
             iced::Event::Keyboard(_)
             | iced::Event::Mouse(
                 mouse::Event::ButtonPressed(mouse::Button::Left) | mouse::Event::ButtonReleased(_),
@@ -839,7 +847,8 @@ impl Gui {
         // While a press holds the pointer, its moves anywhere.
         let moves = if self.pointer.grabbed() {
             event::listen_with(|event, _status, id| match event {
-                iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                iced::Event::Mouse(mouse::Event::CursorMoved { .. })
+                | iced::Event::Touch(touch::Event::FingerMoved { .. }) => {
                     Some(Message::Event(event, id))
                 }
                 _ => None,

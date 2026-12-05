@@ -111,6 +111,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Area<'_, Message> {
         let Some(at) = cursor.position_over(bounds) else {
             return;
         };
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         let message = match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 self.on_press.as_ref().map(|said| said(bounds, at))

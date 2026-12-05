@@ -209,6 +209,8 @@ impl shader::Program<Message> for Input {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<shader::Action<Message>> {
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event else {
             return None;
         };

@@ -146,6 +146,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
     ) {
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let (Some(grab), Some(at)) = (&self.on_press, cursor.position_over(bounds)) {

@@ -17,7 +17,7 @@ use iced::keyboard::key::Named;
 use iced::keyboard::Key;
 use iced::mouse::{self, ScrollDelta};
 use iced::widget::Id;
-use iced::{window, Point, Size};
+use iced::{touch, window, Point, Size};
 use iced_test::selector::{Bounded, Selector};
 use iced_test::simulator::{press_key, Simulator};
 use jodel_output::SimClock;
@@ -1386,6 +1386,70 @@ fn send(gui: &mut Gui, messages: Vec<Message>) {
     for message in messages {
         let _ = gui.update(message);
     }
+}
+
+/// A finger is the mouse's main button ([`jodeldiplom::gui::touch`]): a tap
+/// on the setup screen's Try again takes it, and a finger pressed on a
+/// Karaoke slider's track, moved and lifted drags it as the mouse does.
+#[test]
+fn a_finger_taps_buttons_and_drags_sliders() {
+    let finger = touch::Finger(0);
+    let dir = jodel_testkit::TempDir::new("screens-touch");
+    let (setup, _made) = start(Web::Offline, &dir.join("offline"));
+    when(&setup, |s| s.failure.is_some());
+    let Some(gui) = common::open_with(|| Gui::headless_setup(setup, &jodeldiplom::theme::CLASSIC))
+    else {
+        return;
+    };
+    let mut sim = simulator(&gui);
+    let at = sim.find("Try again").unwrap().bounds().center();
+    sim.point_at(at);
+    sim.simulate([
+        iced::Event::Touch(touch::Event::FingerPressed {
+            id: finger,
+            position: at,
+        }),
+        iced::Event::Touch(touch::Event::FingerLifted {
+            id: finger,
+            position: at,
+        }),
+    ]);
+    let tapped: Vec<Message> = sim.into_messages().collect();
+    assert_eq!(chosen(&tapped), Some(Choice::Retry), "{tapped:?}");
+
+    let mut gui = window(common::karaoke_tab()).expect("a GPU, found for the first window");
+    let voice = track(&gui, Slider::Voice);
+    let at = Point::new(voice.x + voice.width - 0.5, voice.center_y());
+    let mut sim = simulator(&gui);
+    sim.point_at(at);
+    sim.simulate([iced::Event::Touch(touch::Event::FingerPressed {
+        id: finger,
+        position: at,
+    })]);
+    let pressed: Vec<Message> = sim.into_messages().collect();
+    assert!(
+        matches!(pressed[..], [Message::Grab(Grab::Slider(Slider::Voice, b), _)] if b == voice),
+        "{pressed:?}"
+    );
+    send(&mut gui, pressed);
+    assert_eq!(shown(&gui).config.karaoke_voice, 100);
+    let to = Point::new(4.0, 300.0);
+    hear(
+        &mut gui,
+        iced::Event::Touch(touch::Event::FingerMoved {
+            id: finger,
+            position: to,
+        }),
+    );
+    assert_eq!(shown(&gui).config.karaoke_voice, 0);
+    hear(
+        &mut gui,
+        iced::Event::Touch(touch::Event::FingerLifted {
+            id: finger,
+            position: to,
+        }),
+    );
+    assert_eq!(shown(&gui).karaoke.dragging, None);
 }
 
 /// A Karaoke slider's track takes a press (the slider there, held); the

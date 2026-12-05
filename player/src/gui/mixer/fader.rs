@@ -382,6 +382,8 @@ impl Program<Message> for Fader {
         cursor: Cursor,
     ) -> Option<canvas::Action<Message>> {
         let g = self.geo(bounds.size());
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         let Event::Mouse(event) = event else {
             return None;
         };

@@ -641,6 +641,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         }
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if self.on_press.is_some() && cursor.is_over(bounds) =>

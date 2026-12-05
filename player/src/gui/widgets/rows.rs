@@ -208,6 +208,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ListRow<'a, M
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
         let over = cursor.position_over(bounds);
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(at) = over {

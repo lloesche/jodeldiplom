@@ -32,6 +32,7 @@ pub mod stage;
 pub mod stage_view;
 pub mod streak;
 pub(crate) mod style;
+pub mod touch;
 mod wake;
 pub mod widgets;
 pub mod window;

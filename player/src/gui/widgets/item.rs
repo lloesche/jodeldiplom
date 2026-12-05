@@ -307,6 +307,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Item<'a, Mess
         }
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
+        let event = crate::gui::touch::as_mouse(event);
+        let event = &*event;
         if let Event::Window(window::Event::RedrawRequested(at)) = event {
             state.now = *at;
             if state.hover.is_animating(*at) {
