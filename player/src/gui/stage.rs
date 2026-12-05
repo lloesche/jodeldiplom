@@ -71,6 +71,11 @@ use crate::view::karaoke::KaraokePicture;
 pub const HEAD: f32 = 0.28;
 /// The seconds of song shown ahead of the playhead.
 pub const AHEAD: f64 = 4.0;
+/// The singer's bead's radius, a share of a pill's height.
+pub const BEAD: f32 = 0.32;
+/// How much bigger the singer's bead beats while on the note at most (a
+/// share of its radius).
+pub const BEAT: f32 = 0.08;
 /// Karaoke mode's picture of `lines` (moving on from `before`, `moved` of
 /// the way), with nothing else in it: for the stage's tests.
 #[cfg(test)]
@@ -746,11 +751,11 @@ impl Stage {
             let a = self.run.arrow.shown;
             // A glowing bead of clay, beating gently while on the note.
             let beat = if hitting {
-                1.0 + 0.08 * (clock as f32 * 14.0).sin()
+                1.0 + BEAT * (clock as f32 * 14.0).sin()
             } else {
                 1.0
             };
-            let r = p * 0.32 * beat;
+            let r = p * BEAD * beat;
             let ui = &song.theme.ui;
             let bead = made::clay_at((lane.head, self.run.arrow.y), (r, r), bead_color, unit)
                 .emit(if hitting { 0.75 } else { 0.45 })

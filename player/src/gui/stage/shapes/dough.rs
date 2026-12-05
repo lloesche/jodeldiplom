@@ -200,6 +200,7 @@ const DOUGH_HALO: f32 = {HALO:?};
 const DOUGH_HALO_BAND: f32 = {HALO_BAND:?};
 const DOUGH_HALO_GROW: vec2<f32> = vec2<f32>({:?}, {:?});
 const DOUGH_LEAN: f32 = {LEAN:?};
+const DOUGH_SWOLLEN: f32 = {SWOLLEN:?};
 struct DoughWord {{
 {fields}}};
 {}",
@@ -344,7 +345,7 @@ pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instan
             .min(0.9 * cell),
         chip_count: word.pair.chips.len().min(CHIPS) as u32,
         thumb: THUMB * word.thumb.clamp(0.0, 1.0),
-        lean: word.lean.clamp(-1.0, 1.0),
+        lean: word.lean,
         pad: [0.0; 3],
     };
     let margin = r * SWOLLEN + 0.6 * unit + 2.0 * blur + drop + 10.0 * unit + 2.0;

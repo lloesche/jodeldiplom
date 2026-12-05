@@ -455,6 +455,217 @@ fn the_press_leans_to_the_side_the_voice_is_off() {
     }
 }
 
+/// The press's lean has no step on a round end: a straight word pushed so
+/// its source is at its left end, pressed its hardest leaning all the way
+/// up and all the way down, has a left end whose outline moves a pixel at
+/// most from one row to the next, through the end's axis too.
+#[test]
+fn a_leaning_press_leaves_no_step_on_a_round_end() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    let snake = Snake::through(&[(60.0, 500.0, 70.0)], (60.0, 500.0), 19.0);
+    let r = snake.radius;
+    let edge = jodeldiplom::dough::push::EDGE;
+    for (key, lean) in [(1, 1.0), (2, -1.0)] {
+        let pixels = pushed_word(&mut gpu, (&snake, &pair, key), Some(edge), (0.0, 1.0, lean));
+        dump(&format!("end-{lean}"), &pixels);
+        let lit = |x: u32, y: u32| {
+            let p = pixels[(y * SIZE.0 + x) as usize];
+            u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) > 240
+        };
+        // The leftmost lit pixel of each row through the end's middle.
+        let rows = (70 - (0.6 * r) as u32)..=(70 + (0.6 * r) as u32);
+        let left: Vec<u32> = rows
+            .map(|y| (0..SIZE.0).find(|&x| lit(x, y)).expect("the string"))
+            .collect();
+        for pair in left.windows(2) {
+            assert!(pair[0].abs_diff(pair[1]) <= 1, "leaning {lean}: {left:?}");
+        }
+    }
+}
+
+/// A word held on its note and sung on it, as the stage draws it: the
+/// playhead pushes a wave of the new dough on ahead of the singer's bead.
+/// Along the string's middle, the pushed colour fades to half well past
+/// the bead's leading edge, the whole band where the two doughs mix lies
+/// past it, and behind the bead the new dough has taken over; the
+/// string's bulge is highest past the bead too.
+#[test]
+fn the_push_leads_the_singer_s_bead() {
+    use jodeldiplom::core::singing::Singing;
+    use jodeldiplom::gui::stage::{Lane, Song};
+    use jodeldiplom::view::karaoke::KaraokePicture;
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    let line = jodel_lyrics::Line {
+        words: vec![jodel_lyrics::Word {
+            start: Some(1.0),
+            end: Some(5.0),
+            confidence: 0.9,
+            ..jodel_lyrics::Word::new("caaa")
+        }],
+        ..jodel_lyrics::Line::default()
+    };
+    let lyrics = std::sync::Arc::new(jodel_lyrics::Lyrics {
+        lines: vec![line],
+        source: jodel_lyrics::Source::Unknown,
+        timing: jodel_lyrics::Timing::default(),
+    });
+    let mut melody = jodel_rhythm::waveform::Melody {
+        cents: vec![0; 800],
+        sure: vec![0; 800],
+    };
+    // Two notes (a line has two at least), the second a semitone up from
+    // 3.5 s; looked at on the first.
+    for i in 100..500 {
+        melody.cents[i] = if i < 350 { 6000 } else { 6100 };
+        melody.sure[i] = 255;
+    }
+    let mut singing = Singing::default();
+    let notes = jodeldiplom::core::singing::melodic(&melody);
+    singing.prepare(std::path::Path::new("a"), &lyrics, &notes);
+    let picture = KaraokePicture {
+        bar: 5.0 / 24.0,
+        reach: 0.0,
+        lines: Vec::new(),
+        count: None,
+        cue: None,
+        controls: None,
+        next: None,
+        before: Vec::new(),
+        moved: 1.0,
+        score: None,
+        result: None,
+    };
+    let (w, h) = (1600u32, 900u32);
+    let area = (0.0, 0.0, w as f32, h as f32);
+    let mut stage = Stage::default();
+    let (mut heard, mut frame) = (0u32, None);
+    let now = 2.5;
+    for f in 30..=150 {
+        let t = f64::from(f) / 60.0;
+        while f64::from(heard) / 100.0 <= t {
+            let at = f64::from(heard) / 100.0;
+            singing.hear(at, singing.word_at(at).map(|(_, c)| c as f32));
+            heard += 1;
+        }
+        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(8.0));
+        frame = Some(stage.frame(&song, &picture, area, t, 1.0 / 60.0));
+    }
+    let frame = frame.expect("a frame");
+    let pair = Song::new(&singing, Vec::new(), None)
+        .look
+        .default_pair()
+        .clone();
+    gpu.set_stage(Some(&frame), w, h);
+    let shown: Vec<[u8; 3]> = (gpu.show_frame(w, h).expect("a frame").iter())
+        .map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
+        .collect();
+    if let Some(dir) = std::env::var_os("JODEL_DOUGH_DUMP") {
+        let mut img = image::RgbImage::new(w, h);
+        for (i, p) in shown.iter().enumerate() {
+            img.put_pixel(i as u32 % w, i as u32 / w, image::Rgb(*p));
+        }
+        let path = PathBuf::from(dir).join("bead.png");
+        let mut png = durable::AtomicFile::create(&path).expect("write the picture");
+        img.write_to(&mut png, image::ImageFormat::Png)
+            .expect("a PNG");
+        png.commit().expect("write the picture");
+    }
+    let lane = Lane::new(area, now);
+    let r = lane.pill / 2.0;
+    let bead = (frame.instances.iter())
+        .find(|i| {
+            i.is(Shape::Clay)
+                && i.params[3] == jodeldiplom::gui::stage::shapes::made::role::SINGER as f32
+        })
+        .expect("the singer's bead");
+    let (bx, by, br) = (bead.shape[0], bead.shape[1], bead.shape[2]);
+    assert!((bx - lane.head).abs() < 1.0, "the bead at the playhead");
+    let leading = bx + br;
+    let pixel = |x: f32, y: f32| shown[(y.round() as u32 * w + x.round() as u32) as usize];
+    // How far a pixel is from the old dough to the new (0 to 1).
+    let (u, p) = (
+        pair.unsung.map(|c| c * 255.0),
+        pair.pushed.map(|c| c * 255.0),
+    );
+    let d = [p[0] - u[0], p[1] - u[1], p[2] - u[2]];
+    let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let share = |c: [u8; 3]| {
+        let v = [0, 1, 2].map(|i| f32::from(c[i]) - u[i]);
+        (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd
+    };
+    // Each column's share along the middle of the string.
+    let column = |x: f32| {
+        let rows = -6..=6;
+        let n = rows.clone().count() as f32;
+        rows.map(|k| share(pixel(x, by + k as f32 * 0.05 * r)))
+            .sum::<f32>()
+            / n
+    };
+    let xs: Vec<f32> = (0..((14.0 * r) as u32))
+        .map(|k| bx - 4.0 * r + k as f32)
+        .collect();
+    let shares: Vec<f32> = xs.iter().map(|&x| column(x)).collect();
+    // Where the new dough fades to half, coming from far ahead.
+    let half = (0..xs.len())
+        .rev()
+        .find(|&k| shares[k] >= 0.5)
+        .expect("pushed dough");
+    assert!(
+        xs[half] - leading >= 1.0 * r,
+        "half the new dough {:.1} px past the bead's edge (r {r:.1})",
+        xs[half] - leading
+    );
+    // The band where the doughs mix, round where it fades to half.
+    let mixing = |k: usize| (0.15..0.85).contains(&shares[k]);
+    let mut from = half;
+    while from > 0 && mixing(from - 1) {
+        from -= 1;
+    }
+    assert!(
+        xs[from] > leading,
+        "the mixing starts {:.1} px from the bead's edge",
+        xs[from] - leading
+    );
+    // Behind the bead: the new dough has taken over.
+    let behind: Vec<f32> = (0..xs.len())
+        .filter(|&k| xs[k] < bx - br - 2.0 && xs[k] > bx - br - 2.0 * r)
+        .map(|k| shares[k])
+        .collect();
+    let behind = behind.iter().sum::<f32>() / behind.len() as f32;
+    assert!(behind > 0.6, "behind the bead: {behind:.2}");
+    // The string's top edge in each column: the first of four dough
+    // coloured pixels down from above it.
+    let doughy = |c: [u8; 3]| {
+        let s = share(c);
+        let (hi, lo) = (c.iter().max().unwrap(), c.iter().min().unwrap());
+        (-0.3..1.3).contains(&s) && hi - lo > 60 && u32::from(*hi) > 150
+    };
+    let top = |x: f32| {
+        let y0 = (by - 2.0 * r) as u32;
+        (y0..by as u32)
+            .find(|&y| (0..4).all(|k| doughy(pixel(x, (y + k) as f32))))
+            .unwrap_or(by as u32)
+    };
+    // Clear of the playhead's peg (its clay standing over the string) and
+    // short of the next note's bend.
+    let peg = |x: f32| doughy(pixel(x, by - 1.8 * r));
+    let tops: Vec<u32> = xs.iter().map(|&x| top(x)).collect();
+    let highest = (0..xs.len())
+        .filter(|&k| !peg(xs[k]) && xs[k] < bx + 6.0 * r)
+        .min_by_key(|&k| (tops[k], k))
+        .expect("columns");
+    assert!(
+        xs[highest] > leading,
+        "the bulge highest {:.1} px from the bead's edge: {tops:?}",
+        xs[highest] - leading
+    );
+}
+
 /// The scene the render tests draw: one word over three notes in `pair`,
 /// sung `progress` of the way, well, with or without its sparkles and
 /// confetti and its label; on a plain dark ground.

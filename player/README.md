@@ -1123,11 +1123,12 @@ next word; a one-note word a straight piece of clay), its label on its
 flattest stretch. Every word of a song is in one pair of doughs from the
 theme's list, chosen by its cover's colours (else fixed by the song): the
 unsung background dough (Classic's first pair, yellow, in the default
-look), and the dough your singing pushes in from the word's start to
-just ahead of the playhead, kneaded in only at the front, its leftover
-streaks narrower the better you sing. The tier never shows as the pushed colour: it shows as the
-word's glow, its sparkles (none at Good, dense at Diva) and its confetti
-(more the longer the streak). Your voice is a glowing bead of clay at
+look), and the dough your singing pushes in from the word's start, the
+playhead pushing a wave of it on ahead of your bead, kneaded in only at
+that front, its leftover streaks narrower the better you sing. The tier
+never shows as the pushed colour: it shows as the word's glow, its
+sparkles (none at Good, dense at Diva) and its confetti (more the
+longer the streak). Your voice is a glowing bead of clay at
 the playhead, gliding to your pitch (a spring that settles in about
 40 ms, at any frame rate), a trail of smaller beads behind it, sparks
 off it on the note. A word missed turns grey and is squashed flat. The
@@ -1377,15 +1378,15 @@ and a smaller burst a step up.
 The notes are **bubbles** that fill as you hit them (a gap of a
 consonant under 60 ms bridged), from the note's start to a level: how
 much of it you hit. On the stage a word's bubble is its string of dough,
-the pushed dough kneaded in by the playhead, its front resting just
-ahead of it as if the playhead pushed it on, now and then squishing a
-little further and settling, as if a thumb pressed the new colour in
-where you sing (the string swelling there while you hit, bulging up
+the playhead pushing a wave of the new dough on ahead of your bead: the
+colours mixing and the string bulging in front of it, now and then
+squishing a little further and settling, as if a thumb pressed the new
+colour in where you sing (the bulge growing while you hit, leaning up
 when you sing above the note and down below it), and reaching the
 word's end only once the playhead has (a word not counted yet no
 further than its bubble is filled); in the lyrics set in the middle it
-is a glowing liquid poured into the bar under the word,
-its front rippling. The moment a word counts all its bubbles fill, the
+is a glowing liquid poured into the bar under the word, its front
+rippling. The moment a word counts all its bubbles fill, the
 part already sung and the part to come: a quick sweep to full (0.2 s).
 Full, the whole of it bursts (0.5 s) once its word is over, its end past
 the playhead: on the stage the string swells and glows in 80 ms, then

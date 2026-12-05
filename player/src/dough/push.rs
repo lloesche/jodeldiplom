@@ -264,10 +264,6 @@ mod tests {
         }
     }
 
-    /// A word's push: the source starts before the word and ends past it
-    /// with time for the last folds; longer words take more steps (within
-    /// their bounds); the singing's place picks the step; the source
-    /// wanders across within the string.
     /// The progress a front asks for puts the source [`EDGE`] behind it,
     /// all along a word.
     #[test]
@@ -281,6 +277,10 @@ mod tests {
         }
     }
 
+    /// A word's push: the source starts before the word and ends past it
+    /// with time for the last folds; longer words take more steps (within
+    /// their bounds); the singing's place picks the step; the source
+    /// wanders across within the string.
     #[test]
     fn a_word_s_push_runs_from_before_it_to_past_it() {
         let stir = stir();

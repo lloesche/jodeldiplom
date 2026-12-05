@@ -168,7 +168,7 @@ this order (`gui::present::Painter::PARTS`):
    or with the game its story's scenes moving with the music, a
    triangle over the window reading it;
 2. **stage:** the stage's shapes (`gui::stage`, `gui::stage::gpu`): the lane,
-   the bubbles as tubes with their liquid, the arrow, the lyrics, the
+   the words as strings of dough, the singer's bead, the lyrics, the
    count-in, the score, the meter, the badge, Next, the result's
    diploma;
 3. **bursts:** the particles (`gui::particles`);

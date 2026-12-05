@@ -169,7 +169,7 @@ fn dough_swell(w: DoughWord, s: f32, side: f32) -> f32 {
         kept = near;
     }
     let lump = 0.6 + 0.8 * plate_noise(vec2<f32>(s / 3.0, 0.5), w.seed + 17u);
-    let lean = 1.0 + DOUGH_LEAN * clamp(w.lean, -1.0, 1.0) * side;
+    let lean = 1.0 + DOUGH_LEAN * w.lean * side;
     var now = near * (1.0 + w.thumb) * lean;
     if w.progress >= 1.0 {
         now = 0.0;
@@ -273,15 +273,20 @@ fn dough_string(o: Out, p: vec2<f32>) -> vec4<f32> {
     let w = doughs[u32(o.shape.x)];
     let r = max(w.radius, 0.5);
     let unit = max(w.unit, 0.5);
-    let reach = r * 1.3 + 2.0 * w.blur + abs(w.drop) + 12.0 * unit;
+    let reach = r * DOUGH_SWOLLEN + 2.0 * w.blur + abs(w.drop) + 12.0 * unit;
     let n = dough_near(p, w.first, w.count, reach);
     let s = dough_along(w, n.w);
     // The strip's half widths to the pixels: along (as the word is drawn
     // now) and across.
     let along = r * w.length / max(w.strip, 1e-3);
-    // The side the pixel is on: the middle line's normal points below it
-    // as it runs (across, so on a bend too), so up is the other way.
-    let swell = dough_swell(w, s, -sign(n.z));
+    // How far up the pixel is, 1 a half width or more above the middle
+    // line to -1 as far below it: its offset across the line (the line's
+    // normal points below it as it runs, so on a bend too), on a round end
+    // across the end piece's axis; through 0 on the line, so the press's
+    // lean has no step there nor on an end.
+    let beyond = max(max(-n.w, n.w - w.length * r), 0.0);
+    let across = sign(n.z) * sqrt(max(n.x * n.x - beyond * beyond, 0.0));
+    let swell = dough_swell(w, s, -clamp(across / r, -1.0, 1.0));
     let half = r * (1.0 + swell);
     // Hand-made: the edge wobbles a little along the length.
     let wob = (sin(n.w * 0.021 / unit + f32(w.seed % 97u)) * 0.6 + sin(n.w * 0.047 / unit + f32(w.seed % 89u) * 1.7) * 0.4) * 0.6 * unit;

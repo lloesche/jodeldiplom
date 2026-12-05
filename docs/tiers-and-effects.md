@@ -116,7 +116,7 @@ bar's first beat).
 ### How an effect draws
 
 The stage asks the effects to draw at fixed points of its draw order (a
-`Layer`, with its geometry as an `At`): under the tubes, round the arrow,
+`Layer`, with its geometry as an `At`): behind the words, round the arrow,
 from the playhead, from the meter, round the lane, over the screen, from a
 phrase's mark, as a screen pass, and over everything. An effect draws in
 one or more ways:
