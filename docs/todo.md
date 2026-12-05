@@ -72,7 +72,6 @@ Work agreed on but not started, roughly in the order it was raised.
   since 2026-11-30): embroidered text only as whole words baked once
   (32 px and up), never per glyph; the lyrics stay plain, on a soft felt
   pill where they lie over a busy picture.
-- **The rest of the UI in felt and clay** (asked 2026-12-04, after the
 - **Felt and clay on the Mac** (2026-12-05, after the four stages of
   docs/felt-plan.md landed): run the dough tests, the `dough_words` and
   `theme_sprites` examples and `frame_cost` (every theme, normal and Diva
