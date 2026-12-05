@@ -541,6 +541,46 @@ fn a_failure_during_the_count_in_leaves_next_on_the_stage() {
     tick(&mut state);
     assert_eq!(state.karaoke.countdown, None);
     assert!(karaoke::waiting(&state) && next_shown(&state));
+    // Next's file fails and is skipped, and the one after fails to open:
+    // that failure names the next file, and still gives the count-in up.
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnter);
+    update(&mut state, Action::Engine(Event::Held { index: 2 }));
+    stopped(&mut state);
+    op(&mut state, Op::KaraokeNext);
+    update(
+        &mut state,
+        Action::Engine(Event::Error {
+            index: Some(2),
+            error: jodel_playback::Error::NoRoute(jodel_playback::NoRoute {
+                reason: "unreadable".into(),
+            }),
+            skipped: true,
+        }),
+    );
+    assert!(state.karaoke.countdown.is_some(), "a skipped file goes on");
+    update(&mut state, failure(Some(3)));
+    tick(&mut state);
+    assert_eq!(state.karaoke.countdown, None);
+    assert_eq!(state.karaoke.held, Some(2));
+    assert!(karaoke::waiting(&state) && next_shown(&state));
+}
+
+/// Another track started while a count-in waits (a skipped file went on
+/// to the next, a mix ran on) ends the count-in: no number for a song not
+/// heard, and the song heard plays on.
+#[test]
+fn another_track_started_ends_the_count_in() {
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnter);
+    update(&mut state, Action::Engine(Event::Held { index: 2 }));
+    stopped(&mut state);
+    op(&mut state, Op::KaraokeNext);
+    assert!(state.karaoke.countdown.is_some());
+    started(&mut state, 3);
+    heard(&mut state, 3, 0.5);
+    assert_eq!(state.karaoke.countdown, None);
+    assert!(!karaoke::waiting(&state), "the song heard plays on");
 }
 
 /// Track `index`'s words timed by us, lines starting at `starts` seconds.
@@ -721,8 +761,7 @@ fn the_title_shows_once_and_not_again_after_the_count_in() {
     stopped(&mut state);
     op(&mut state, Op::KaraokeNext);
     let lead = state.karaoke.countdown.unwrap().lead();
-    state.playing.track = Some(common::now_track(44_100, state.config.settings(), 2));
-    state.playing.state = PlayState::Playing;
+    started(&mut state, 2);
     // Heard from the lead's start to 10 s in, a tick every quarter second.
     let mut titled_after_count = Vec::new();
     let mut warned = false;

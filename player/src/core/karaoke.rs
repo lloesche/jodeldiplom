@@ -666,8 +666,12 @@ pub(crate) fn held(state: &mut State, index: usize) {
 /// for the microphone, and a count-in for it has started.
 pub(crate) fn track_started(state: &mut State, index: usize) {
     state.karaoke.held = None;
-    if let Some(countdown) = state.karaoke.countdown.as_mut() {
-        countdown.started |= countdown.index == index;
+    // Its count-in has started; another track's start (a mix ran on, a
+    // file that failed went on to the next) ends a count-in.
+    match state.karaoke.countdown.as_mut() {
+        Some(countdown) if countdown.index == index => countdown.started = true,
+        Some(_) => state.karaoke.countdown = None,
+        None => {}
     }
     // Not a reset: the engine says a track started also where it goes on
     // mid-song (a switch of route), and the demo key held then stays held.
@@ -687,16 +691,12 @@ pub(crate) fn paused_or_stopped(state: &mut State) {
     }
 }
 
-/// The engine failed (`index`: the track, if one) and stops: a count-in
-/// for that track (or under way when the failure is no track's) is given
-/// up and its song held at its start, so Next shows on the stage again,
-/// whether its track had started or never opened.
-pub(crate) fn failed(state: &mut State, index: Option<usize>) {
-    let Some(countdown) = state.karaoke.countdown else {
-        return;
-    };
-    if index.is_none_or(|i| i == countdown.index) {
-        state.karaoke.countdown = None;
+/// The engine failed and stopped (whatever track it was at: one a file
+/// that failed went on to included): a count-in is given up and its song
+/// held at its start, so Next shows on the stage again, whether its track
+/// had started or never opened.
+pub(crate) fn failed(state: &mut State) {
+    if let Some(countdown) = state.karaoke.countdown.take() {
         state.karaoke.held = Some(countdown.index);
     }
 }
@@ -714,11 +714,11 @@ pub(crate) fn tick(state: &mut State, fx: &mut Vec<Effect>) {
         }
     }
     if let Some(countdown) = state.karaoke.countdown {
-        // Another track heard (a mix ran on), or this one past the count.
-        // A stop is the engine's word ([`paused_or_stopped`], [`failed`]).
-        let over = (state.playing.track.as_ref())
-            .is_some_and(|t| t.index != countdown.index || countdown.over(state.playing.position));
-        if over {
+        // Heard past the count, once its track started (before, the
+        // position is of what played before Next). Another track, a stop
+        // or a failure is the engine's word ([`track_started`],
+        // [`paused_or_stopped`], [`failed`]).
+        if countdown.started && countdown.over(state.playing.position) {
             state.karaoke.countdown = None;
         }
     }

@@ -433,7 +433,7 @@ fn started(index: usize) -> State {
     assert!(engine(&fx)
         .iter()
         .any(|c| matches!(c, Command::PlayIn { index: i, .. } if *i == index)));
-    state.playing.track = Some(common::now_track(44_100, state.config.settings(), index));
+    track_started(&mut state, index);
     update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
     state.playing.position = 0.0;
     let now = state.now_ms + 1_000;

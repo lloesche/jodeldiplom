@@ -550,13 +550,15 @@ really found, as its workers tell it: never a progress they did not tell.
   first word only where it fits whole after where it went on (K5b). Only
   the engine's word that it paused or stopped counts, and only once it
   has started Next's track: a pause told late, for what played before
-  Next, leaves Next's count-in as it is.
+  Next, leaves Next's count-in as it is. Another track started meanwhile
+  (a file that failed went on to the next, a mix ran on) ends it.
   - `start_counts_in_three_seconds_whatever_the_song`
   - `a_pause_in_the_intro_during_the_count_in_shows_resume`
   - `an_engine_pause_in_the_intro_shows_resume`
   - `next_while_still_seen_paused_keeps_its_count_in`
   - `a_late_pause_keeps_the_count_in_next_gave`
   - `a_failure_during_the_count_in_leaves_next_on_the_stage`
+  - `another_track_started_ends_the_count_in`
   - `the_count_in_ends_as_the_first_word_is_sung`
   - `the_title_fades_before_the_count_and_the_music_waits_for_it`
   - `lyrics_are_asked_for_on_the_tab_and_follow_the_song`

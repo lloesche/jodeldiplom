@@ -677,7 +677,7 @@ fn engine_event(state: &mut State, event: Event) {
             state.error(format!("{name}{error}{tail}"));
             // Not skipped: playback stops.
             if !skipped {
-                karaoke::failed(state, index);
+                karaoke::failed(state);
             }
         }
         Event::Notice { message, .. } => state.info(message),
