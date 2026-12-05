@@ -704,8 +704,8 @@ impl Stage {
             .iter()
             .find_map(|h| y_of(h).map(|y| ((lane.x(h.t), y), h.hit, h.t)));
 
-        // The singer: where they are now, a comet's tail of their clay
-        // pulled back behind them.
+        // The singer: where they are now, a comet's tail of glow and
+        // breaking clay behind them.
         let fresh = last_point.filter(|(_, _, t)| clock - t < ARROW_HOLD);
         self.run.arrow.step(fresh.map(|(p, _, _)| p.1), dt);
         let hitting = game && fresh.is_some_and(|f| f.1);
@@ -720,12 +720,11 @@ impl Stage {
         self.run.comet.step(at);
         let tail = comet::Look {
             color: bead_color,
-            glow: song.theme.ui.glow,
             shown: self.run.arrow.shown,
             pill: p,
             unit,
         };
-        (self.run.comet).draw(&mut out, &mut on_lane.paths, &lane, &tail);
+        self.run.comet.draw(&mut out, &lane, &tail);
 
         // Stardust along the tail, and sparks off the arrow on the note: owed
         // by the time gone by.

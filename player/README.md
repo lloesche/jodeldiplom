@@ -1134,14 +1134,14 @@ never shows as the pushed colour: it shows as the word's glow, its
 sparkles (none at Good, dense at Diva) and its confetti (more the
 longer the streak). Your voice is a glowing bead of clay at
 the playhead, gliding to your pitch (a spring that settles in about
-40 ms, at any frame rate), a comet's tail behind it: a strand of its
-clay pulled back along the path your voice took (the bead keeps its
-size), widest by the bead and tapering to a frayed point half a second
-back, deeper than the bead with a light, warm core, a dark rim and a
-shade, so it shows over a word of any colour, glowing by the head; fine
-crumbs peel off its edges and its end, most and biggest by the bead,
-scattering back and shrinking as they go; faint stardust rides along
-it, sparks fly off it on the note. A word missed turns grey and is squashed
+40 ms, at any frame rate), a comet's tail behind it (the bead keeps its size): a short glowing
+neck, then a long, warm, translucent fan of light opening back along the
+path your voice took like a spearhead, streaked lengthwise, with a
+fainter, cooler streak running straight back beside it; fine pieces of
+clay break off the head and stream back in the streaks, see-through,
+sparser, smaller and fainter further back, with real gaps between them,
+some burning warm as they shrink away; faint stardust rides along it,
+sparks fly off it on the note. A word missed turns grey and is squashed
 flat. The line sung (filling word by word, the part sung in the accent)
 and the next are plain at the bottom on a soft felt pill; a lyric
 treatment (the line on fire, frosted) goes on the part sung alone, in

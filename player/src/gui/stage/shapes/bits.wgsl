@@ -9,8 +9,7 @@
 // outline's own number in `params.y` (a box's corners, a star's points and
 // inner corners, a seal's shape, a button's holes). An outline is shape
 // and relief only (`bit_relief`); the sheen is the piece's material (satin
-// clay: sealing wax). One outline is a line, the singer's tail's strand
-// (`BIT_STRAND`, `strand.wgsl`).
+// clay: sealing wax).
 
 const BIT_BOX: u32 = 0u;
 const BIT_STAR: u32 = 1u;
@@ -354,10 +353,6 @@ fn made_bit(o: Out, p: vec2<f32>, felt: bool) -> vec4<f32> {
     // Metal wants it).
     pc.hand = vec4<f32>(pc.hand.x, pc.hand.y, 0.0, pc.hand.w);
     let outline = (coded / 65536u) % 8u;
-    if outline == BIT_STRAND {
-        // The singer's tail's strand: its outline a line (`strand.wgsl`).
-        return made_strand(o, p, pc);
-    }
     let satin = coded / 65536u >= 8u;
     let form = o.params.y;
     let cs = vec2<f32>(cos(o.uv.z), sin(o.uv.z));

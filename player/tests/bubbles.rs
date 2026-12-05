@@ -635,12 +635,18 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
     assert!(at(LATE + 0.45, LATE + 0.5).all(|s| !s.1));
 }
 
-/// The least median contrast (OKLab distance) the tail's strand keeps
-/// with a word under it of the colour the tail used to be: its warm
-/// light core, its dark rim and its shade, whatever the word's colour
-/// (measured 0.105 at 800 x 450; 0.02 is about the least the eye tells).
+/// The least median contrast (OKLab distance) the tail's front keeps
+/// with a word under it of the colour the tail used to be: its glow and
+/// the pieces in it (no solid body), whatever the word's colour (measured 0.127 at 800 x 450;
+/// 0.02 is about the least the eye tells).
 const TAIL_CONTRAST: f32 = 0.08;
 
+/// How far back of the bead the tail's front is measured (seconds of the
+/// lane), how far either side of the path (a share of a pill), and how
+/// far round the bead its own light is left out (a share of its radius).
+const FRONT: f32 = 0.15;
+const FRONT_ACROSS: f32 = 0.35;
+const BEAD_LIGHT: f32 = 1.4;
 /// sRGB (0 to 255 each) in OKLab.
 fn oklab(p: u32) -> [f32; 3] {
     let lin = |c: u32| {
@@ -663,15 +669,16 @@ fn oklab(p: u32) -> [f32; 3] {
 }
 
 /// The singer on "la"'s note half a second, the GPU drawing the stage:
-/// over a word of the colour the tail used to be (its clay lightened a
-/// fifth of the way to white) laid under it, the strand's first part
-/// (its pixels well inside it) stands out from the word by [`TAIL_CONTRAST`] in OKLab (the median
-/// over its pixels, the bead's own left out). Skipped (with a note)
-/// without a GPU.
+/// over a word of the colour the tail used to be (the bead's clay
+/// lightened a fifth of the way to white) laid under it, the tail's front
+/// (its glow and pieces, behind the bead's own light) stands out from the
+/// word by [`TAIL_CONTRAST`] in OKLab (the median over its pixels).
+/// Skipped (with a note) without a GPU.
 #[test]
 fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     use jodeldiplom::gui::present::Offscreen;
-    use jodeldiplom::gui::stage::shapes::{bits, made};
+    use jodeldiplom::gui::stage::shapes::made;
+    use jodeldiplom::gui::stage::Lane;
     let mut gpu = match Offscreen::new(false) {
         Ok(gpu) => gpu,
         Err(e) => {
@@ -680,6 +687,7 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
         }
     };
     let (w, h) = (800usize, 450usize);
+    let area = (0.0, 0.0, w as f32, h as f32);
     let (mut singing, lyrics) = common::bubble_song();
     let at = 0.5;
     hear_until(&mut singing, (0.0, at), 0.6);
@@ -688,22 +696,17 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     let picture = common::bubble_picture(&singing, &lyrics, (at, 0.0));
     let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
     for k in 0..=30 {
-        let now = at * f64::from(k) / 30.0;
-        frame = stage.frame(
-            &song,
-            &picture,
-            (0.0, 0.0, w as f32, h as f32),
-            now,
-            1.0 / 60.0,
-        );
+        frame = stage.frame(&song, &picture, area, at * f64::from(k) / 30.0, 1.0 / 60.0);
     }
-    let k = (frame.instances.iter())
-        .position(comet::is_strand)
-        .expect("a strand");
-    let strand = frame.instances[k];
-    let points = frame.paths[bits::strand_points(&strand)].to_vec();
-    // The word under it: clay of the old tail's colour over the strand's
-    // bounds.
+    let lane = Lane::new(area, at);
+    let bead = *frame
+        .instances
+        .iter()
+        .find(|i| singer(i))
+        .expect("the bead");
+    let tail = |i: &Instance| comet::is_glow(i) || comet::is_crumb(i);
+    let k = frame.instances.iter().position(tail).expect("a tail");
+    // The word under it: clay of the old tail's colour over the front.
     let srgb = |c: f32| {
         if c <= 0.003_130_8 {
             c * 12.92
@@ -711,14 +714,19 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
             1.055 * c.powf(1.0 / 2.4) - 0.055
         }
     };
-    let [r, g, b, _] = strand.color;
     let lighter = |c: f32| srgb(c) + (1.0 - srgb(c)) * 0.2;
+    let [r, g, b, _] = bead.color;
     let old = iced::Color::from_rgb(lighter(r), lighter(g), lighter(b));
-    let [cx, cy, hx, hy] = strand.shape;
-    let unit = strand.strain[0];
-    let word = made::clay_at((cx, cy), (hx + 8.0, hy + 8.0), old, unit).piece();
+    let (bx, by, br) = (bead.shape[0], bead.shape[1], bead.shape[2]);
+    let (from, to) = (
+        bx - br * BEAD_LIGHT - FRONT * lane.pps,
+        bx - br * BEAD_LIGHT,
+    );
+    let across = FRONT_ACROSS * lane.pill;
+    let unit = bead.strain[0];
+    let half = ((to - from) / 2.0 + across, across * 1.5);
+    let word = made::clay_at(((from + to) / 2.0, by), half, old, unit).piece();
     frame.instances.insert(k, made::instance(&word, unit));
-    let tail = |i: &Instance| comet::is_strand(i) || comet::is_crumb(i);
     let mut bare = frame.clone();
     bare.instances.retain(|i| !tail(i));
     let mut show = |f: &StageFrame| {
@@ -727,33 +735,12 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     };
     let (with, without) = (show(&frame), show(&bare));
     save_frame("tail_over_word.png", &with, w);
-    let bead = frame
-        .instances
-        .iter()
-        .find(|i| singer(i))
-        .expect("the bead");
-    let near_bead =
-        |x: f32, y: f32| (x - bead.shape[0]).hypot(y - bead.shape[1]) < bead.shape[2] * 1.4;
-    let mut seen = std::collections::HashSet::new();
     let mut contrast = Vec::new();
-    for q in points.iter().filter(|q| q[2] < 0.6) {
-        let reach = q[3] * 0.85;
-        let span = reach.ceil() as i32;
-        for dy in -span..=span {
-            for dx in -span..=span {
-                let (x, y) = (q[0] + dx as f32, q[1] + dy as f32);
-                if (dx as f32).hypot(dy as f32) > reach || near_bead(x, y) {
-                    continue;
-                }
-                let (px, py) = (x as usize, y as usize);
-                if px >= w || py >= h || !seen.insert((px, py)) {
-                    continue;
-                }
-                let (a, b) = (oklab(with[py * w + px]), oklab(without[py * w + px]));
-                contrast.push(
-                    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt(),
-                );
-            }
+    for y in (by - across).max(0.0) as usize..((by + across) as usize).min(h) {
+        for x in from.max(0.0) as usize..(to.max(0.0) as usize).min(w) {
+            let (a, b) = (oklab(with[y * w + x]), oklab(without[y * w + x]));
+            let d = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
+            contrast.push(d.sqrt());
         }
     }
     assert!(contrast.len() > 50, "{}", contrast.len());

@@ -20,10 +20,6 @@
 //! it is where it sinks) is the outline's own (`bits.wgsl`'s
 //! `bit_relief`), the sheen is the piece's material (a satin clay,
 //! [`crate::gui::widgets::plate::Clay::satin`]: sealing wax).
-//!
-//! One bit's outline is not a shape but a line: the singer's tail's
-//! strand ([`strand`], `strand.wgsl`), a string of clay tapering along a
-//! middle line in the frame's path buffer.
 
 use crate::gui::stage::gpu::{Instance, Shape};
 use crate::gui::widgets::plate::{Kind, Piece};
@@ -152,56 +148,9 @@ pub fn holes(r: f32, holes: Holes) -> [(f32, f32); 4] {
 const SEEDS: u32 = 65_536;
 const SATIN: u32 = 8;
 
-/// The code of the singer's tail's strand among the outlines'
-/// (`strand.wgsl`'s `BIT_STRAND`): a bit of its own, its outline not a
-/// shape but a middle line in the frame's path buffer ([`strand`]).
-const STRAND: u32 = 6;
-const _: () = assert!(STRAND < SATIN);
-
-/// The shader: the stage's bits, and the singer's tail's strand
-/// (`strand.wgsl`).
+/// The shader: the stage's bits.
 pub fn wgsl() -> &'static str {
-    concat!(include_str!("bits.wgsl"), include_str!("strand.wgsl"))
-}
-
-/// `piece` (clay, as the menus' builders make it, in points, over the
-/// strand's bounds) as the singer's tail's strand at `unit` pixels a
-/// point: a clay bit whose outline is the middle line of `count` points
-/// from `first` in the frame's path buffer (each its place across and
-/// down, its share of the way from the head to the tip, its half width
-/// there; sorted across, the head the widest and last), never turned:
-/// where it starts in the outline's own number, how many where a bit's
-/// turn is (`strand.wgsl`'s `made_strand`).
-pub fn strand(piece: &Piece, (first, count): (usize, usize), unit: f32) -> Instance {
-    debug_assert!(piece.numbers().kind == Kind::Clay, "a strand of felt");
-    debug_assert!(
-        first + count < 1 << f32::MANTISSA_DIGITS,
-        "a point past f32"
-    );
-    let mut i = super::made::instance(piece, unit);
-    i.params[0] = Shape::ClayBit.code();
-    i.params[1] = first as f32;
-    let seed = (i.params[3] as u32) % SEEDS;
-    i.params[3] = (seed + SEEDS * STRAND) as f32;
-    i.uv[2] = count as f32;
-    i
-}
-
-/// Whether `i` is a strand ([`strand`]).
-pub fn is_strand(i: &Instance) -> bool {
-    i.is(Shape::ClayBit) && outline_code(i) == STRAND
-}
-
-/// A bit's seed (its hand), without its outline's code and finish.
-pub fn seed_of(i: &Instance) -> u32 {
-    (i.params[3] as u32) % SEEDS
-}
-
-/// Where a strand's middle line lies in the frame's path buffer: where it
-/// starts and how many points ([`strand`]).
-pub fn strand_points(i: &Instance) -> std::ops::Range<usize> {
-    let first = i.params[1] as usize;
-    first..first + i.uv[2] as usize
+    include_str!("bits.wgsl")
 }
 
 /// `piece` (as the menus' builders make it, in points) cut to `outline`,
