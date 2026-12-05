@@ -724,12 +724,13 @@ impl Stage {
         };
         let tip = (lane.head + p * 0.42, self.run.arrow.y);
         let at = (self.run.arrow.shown > 0.0).then_some((now, self.run.arrow.y));
-        self.run.comet.step(at);
+        self.run.comet.step(at, step.at_rung);
         let tail = comet::Look {
             color: bead_color,
             shown: self.run.arrow.shown,
             pill: p,
             unit,
+            twist: comet::Twist::chosen(),
         };
         self.run
             .comet

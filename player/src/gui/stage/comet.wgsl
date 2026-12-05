@@ -12,9 +12,28 @@ fn comet_soft(t: f32) -> f32 {
     return exp(-min(3.0 * t * t, 40.0)) * (1.0 - smoothstep(0.85, 1.0, t));
 }
 
+// Streak `k` fully twisted, `s` of the way back, the twist turned `spin`:
+// where across (a share of the fan's half width) and how far in front (1)
+// or behind (-1); a helix, or (`braid`) a three-way braid of plied pairs.
+// As `Twist::strand`.
+fn comet_strand(k: u32, s: f32, spin: f32, braid: bool) -> vec2<f32> {
+    let along = COMET_TAU * COMET_TURNS * s - spin;
+    if braid {
+        let a = COMET_TAU * f32(k / 2u) / COMET_BRAID_STRANDS + along;
+        let ply = select(-1.0, 1.0, k % 2u == 0u);
+        let plied = ply * COMET_BRAID_PLY * cos(COMET_BRAID_PLY_TURNS * a);
+        return vec2<f32>(COMET_BRAID_RADIUS * sin(a) + plied, sin(2.0 * a));
+    }
+    let a = COMET_TAU * f32(k) / f32(COMET_RAY_COUNT) + along;
+    return vec2<f32>(COMET_HELIX_RADIUS * sin(a), cos(a));
+}
+
 // The fan at `p`: `shape` its first point among `paths`, how many, a
-// pill's height and the fan's length (pixels); `uv.xy` the head; `color`
-// its warm light (alpha: how much of it shows), `color2` the cool tail's.
+// pill's height and the fan's length (pixels); `uv.xy` the head, `uv.z`
+// the twist's kind (1: the braid); `strain` how many times as wide and as
+// long as at no rung, how much it twists and how far the twist has turned;
+// `color` its warm light (alpha: how much of it shows), `color2` the cool
+// tail's.
 fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     let first = u32(o.shape.x);
     let n = min(u32(o.shape.y), COMET_POINTS);
@@ -66,20 +85,35 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     let fade = pow(1.0 - s1, COMET_FADE);
     // The warm fan: a soft body and the streaks down it, as wide as the
     // spearhead is there.
-    let wide = pill * (COMET_FAN_NEAR + (COMET_FAN_FAR - COMET_FAN_NEAR) * s1);
+    let widen = o.strain.x;
+    let wide = pill * widen * (COMET_FAN_NEAR + (COMET_FAN_FAR - COMET_FAN_NEAR) * s1);
     let body = COMET_BODY * comet_soft(dist / (wide * COMET_SPREAD));
     let u = across / wide;
     let width = max(COMET_RAY_WIDTH, COMET_RAY_LEAST * pill / wide);
+    let twist = o.strain.z;
+    let braid = o.uv.z > 0.5;
     var rays = COMET_RAYS;
     var strong = COMET_RAY_STRONG;
     var streaks = 0.0;
     for (var k = 0u; k < COMET_RAY_COUNT; k = k + 1u) {
-        let e = (u - rays[k]) / width;
-        streaks = streaks + strong[k] * exp(-min(e * e, 40.0));
+        // Straight below the top rung; at it, twisted round the middle,
+        // brighter and thicker in front, dimmer and thinner behind.
+        var place = rays[k];
+        var bright = 1.0;
+        var thick = 1.0;
+        if twist > 0.0 {
+            let strand = comet_strand(k, s1, o.strain.w, braid);
+            place = mix(rays[k], strand.x, twist);
+            bright = 1.0 + COMET_DEPTH_LIGHT * strand.y * twist;
+            thick = 1.0 + COMET_DEPTH_WIDTH * strand.y * twist;
+        }
+        let e = (u - place) / (width * thick);
+        streaks = streaks + strong[k] * bright * exp(-min(e * e, 40.0));
     }
     var warm = (body + COMET_RAY_LIGHT * streaks) * fade;
-    // The neck: brighter, small, round the head.
-    let neck = s1 / COMET_NECK;
+    // The neck: brighter, small, round the head (as long however long
+    // the tail).
+    let neck = s1 * o.strain.y / COMET_NECK;
     if neck < 1.0 {
         warm = warm + COMET_NECK_LIGHT * (1.0 - neck) * comet_soft(dist / (COMET_NECK_REACH * pill));
     }
