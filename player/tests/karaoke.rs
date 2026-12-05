@@ -204,9 +204,7 @@ fn space_never_plays_a_song_without_its_count_in() {
         "{fx:?}"
     );
     // Counted in and playing: space pauses.
-    state.karaoke.countdown = None;
-    state.karaoke.held = None;
-    state.playing.state = PlayState::Playing;
+    counted_in(&mut state);
     let fx = op(&mut state, Op::PlayPause);
     assert_eq!(engine(&fx), [&Command::Pause]);
     update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
@@ -241,9 +239,7 @@ fn a_paused_song_goes_on_while_it_is_prepared_again() {
     let mut state = tab();
     op(&mut state, Op::KaraokeEnter);
     op(&mut state, Op::PlayPause);
-    state.karaoke.countdown = None;
-    state.karaoke.held = None;
-    state.playing.state = PlayState::Playing;
+    counted_in(&mut state);
     op(&mut state, Op::PlayPause);
     update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
     let path = state.queue.paths[state.queue.cursor].clone();
@@ -264,6 +260,165 @@ fn a_paused_song_goes_on_while_it_is_prepared_again() {
         state.karaoke.resume_at.is_some(),
         "its count-in, not refused"
     );
+}
+
+/// Track `index` heard playing at `at` seconds, the clock a quarter second
+/// on.
+fn heard(state: &mut State, index: usize, at: f64) {
+    state.playing.track = Some(common::now_track(44_100, state.config.settings(), index));
+    state.playing.state = PlayState::Playing;
+    state.playing.position = at;
+    let now = state.now_ms + 250;
+    update(state, Action::Tick(now));
+}
+
+/// Track 2 heard on from `from` to `to` seconds without a jump, a tick
+/// every quarter second.
+fn heard_on(state: &mut State, from: f64, to: f64) {
+    let mut t = from;
+    while t < to - 1e-9 {
+        t = (t + 0.25).min(to);
+        heard(state, 2, t);
+    }
+}
+
+/// The song Next started heard playing just past its count-in: the tick
+/// ends the count-in.
+fn counted_in(state: &mut State) {
+    let countdown = state.karaoke.countdown.expect("Next's count-in");
+    heard(state, countdown.index, countdown.on + 0.5);
+    assert_eq!(state.karaoke.countdown, None, "over once heard past it");
+    assert_eq!(state.karaoke.held, None);
+}
+
+/// Karaoke mode after Next on track 2, its words timed from 20 s: its
+/// intro plays at once, heard at `at` seconds, the count-in still to come
+/// or under way.
+fn in_the_intro(at: f64) -> State {
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnter);
+    update(&mut state, Action::Engine(Event::Held { index: 2 }));
+    stopped(&mut state);
+    timed(&mut state, 2, &[20.0, 24.0]);
+    let fx = op(&mut state, Op::KaraokeNext);
+    assert!(
+        engine(&fx).iter().any(|c| matches!(
+            c,
+            Command::PlayIn { index: 2, lead } if lead.abs() < 1e-9
+        )),
+        "{fx:?}"
+    );
+    heard(&mut state, 2, at);
+    assert!(state.karaoke.countdown.is_some(), "its count-in to come");
+    assert!(!karaoke::waiting(&state));
+    state
+}
+
+/// The engine says it paused, and the clock ticks.
+fn paused(state: &mut State) {
+    update(state, Action::Engine(Event::State(PlayState::Paused)));
+    let now = state.now_ms + 250;
+    update(state, Action::Tick(now));
+}
+
+/// A pause in the intro, before the count-in or during it, gives the
+/// song's count-in up: the stage shows Resume (space and enter work), no
+/// number stays on the screen, and Resume brings its own count-in. The
+/// song's count comes again before its first word where it fits whole.
+#[test]
+fn a_pause_in_the_intro_during_the_count_in_shows_resume() {
+    use jodeldiplom::view::karaoke::{picture, Next, Word};
+    let resume = Some(Next {
+        ready: true,
+        word: Word::Resume,
+    });
+    let count = |state: &State, heard: f64| picture(state, 0.1, heard).count.map(|(n, _)| n);
+    // In the intro at 11 s, before the count: space pauses.
+    let mut state = in_the_intro(11.0);
+    let fx = op(&mut state, Op::PlayPause);
+    assert_eq!(engine(&fx), [&Command::Pause]);
+    paused(&mut state);
+    assert_eq!(state.karaoke.countdown, None, "its count-in given up");
+    assert!(karaoke::waiting(&state));
+    assert_eq!(picture(&state, 0.1, 11.0).next, resume);
+    assert_eq!(count(&state, 11.0), None);
+    assert_eq!(karaoke::title_shown(&state, 2, 11.0), 0.0, "no title again");
+    // Space: Resume's own count-in, then the song goes on.
+    let fx = op(&mut state, Op::PlayPause);
+    assert!(engine(&fx).is_empty(), "{fx:?}");
+    let at = state.karaoke.resume_at.expect("Resume's count-in");
+    assert_eq!(count(&state, 11.0), Some(3));
+    let fx = update(&mut state, Action::Tick(at));
+    assert_eq!(engine(&fx), [&Command::Resume]);
+    // Gone on from 11 s: room for the song's count before its first word.
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    heard_on(&mut state, 11.0, 17.5);
+    assert_eq!(count(&state, 17.5), Some(3), "the song's count again");
+    assert_eq!(picture(&state, 0.1, 17.5).next, None);
+
+    // During the count, "2" showing at 18.5 s: space pauses, and the "2"
+    // does not stay.
+    let mut state = in_the_intro(17.0);
+    heard_on(&mut state, 17.0, 18.5);
+    assert_eq!(count(&state, 18.5), Some(2), "the count shows");
+    let fx = op(&mut state, Op::PlayPause);
+    assert_eq!(engine(&fx), [&Command::Pause]);
+    paused(&mut state);
+    assert!(karaoke::waiting(&state));
+    assert_eq!(picture(&state, 0.1, 18.5).next, resume);
+    for heard in [18.5, 18.6, 19.0] {
+        assert_eq!(count(&state, heard), None, "a number left at {heard}");
+    }
+    assert_eq!(karaoke::title_shown(&state, 2, 18.5), 0.0);
+    // Enter: Resume's own count-in; the song goes on once it is over.
+    op(&mut state, Op::KaraokeNext);
+    let at = state.karaoke.resume_at.expect("Resume's count-in");
+    let fx = update(&mut state, Action::Tick(at - 1));
+    assert!(engine(&fx).is_empty(), "{fx:?}");
+    let fx = update(&mut state, Action::Tick(at));
+    assert_eq!(engine(&fx), [&Command::Resume]);
+    // Gone on from 18.5 s: no room for the song's count, none (Resume's
+    // was the count).
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    heard_on(&mut state, 18.5, 19.5);
+    assert_eq!(count(&state, 19.5), None);
+}
+
+/// The engine pausing on its own in the intro (no key pressed) gives the count-in up as space does: Resume shows, and
+/// goes on after its own count-in.
+#[test]
+fn an_engine_pause_in_the_intro_shows_resume() {
+    use jodeldiplom::view::karaoke::{picture, Next, Word};
+    let mut state = in_the_intro(11.0);
+    paused(&mut state);
+    assert_eq!(state.karaoke.countdown, None);
+    assert!(karaoke::waiting(&state));
+    assert_eq!(
+        picture(&state, 0.1, 11.0).next,
+        Some(Next {
+            ready: true,
+            word: Word::Resume
+        })
+    );
+    let fx = op(&mut state, Op::PlayPause);
+    assert!(engine(&fx).is_empty(), "{fx:?}");
+    let at = state.karaoke.resume_at.expect("Resume's count-in");
+    let fx = update(&mut state, Action::Tick(at));
+    assert_eq!(engine(&fx), [&Command::Resume]);
+    // Only the engine's word gives a count-in up: a song still seen paused
+    // just after Next (entered paused, the engine not at it yet) keeps it.
+    let mut state = tab();
+    let index = state.queue.cursor;
+    state.playing.track = Some(common::now_track(44_100, state.config.settings(), index));
+    state.playing.state = PlayState::Paused;
+    state.playing.position = 5.0;
+    op(&mut state, Op::KaraokeEnter);
+    timed(&mut state, index, &[20.0, 24.0]);
+    op(&mut state, Op::KaraokeNext);
+    assert_eq!(state.karaoke.countdown.map(|c| c.index), Some(index));
+    let now = state.now_ms + 250;
+    update(&mut state, Action::Tick(now));
+    assert!(state.karaoke.countdown.is_some(), "Next's count-in kept");
 }
 
 /// Track `index`'s words timed by us, lines starting at `starts` seconds.

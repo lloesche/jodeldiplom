@@ -672,6 +672,23 @@ pub(crate) fn track_started(state: &mut State) {
     result::track_started(state);
 }
 
+/// The engine paused (space, the controls' pause, or the engine on its
+/// own): the start count-in of the song heard is given up, from its
+/// intro or its 3-2-1 alike, so the stage shows Resume and Resume brings
+/// a count-in of its own ([`start`]). On the engine's word, not on the
+/// state seen at a tick: a song still seen paused just after Next (the
+/// engine not yet at it) keeps the count-in Next gave it.
+pub(crate) fn paused(state: &mut State) {
+    let heard = state.playing.track.as_ref().map(|t| t.index);
+    if state
+        .karaoke
+        .countdown
+        .is_some_and(|c| Some(c.index) == heard)
+    {
+        state.karaoke.countdown = None;
+    }
+}
+
 /// The clock moved: a count-in heard to its end is over; a paused song's
 /// goes on once its count-in is.
 pub(crate) fn tick(state: &mut State, fx: &mut Vec<Effect>) {

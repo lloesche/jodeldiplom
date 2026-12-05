@@ -450,6 +450,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_song_played_out_with_nothing_scored_shows_its_result`
   - `a_paused_song_goes_on_while_it_is_prepared_again`
   - `space_never_plays_a_song_without_its_count_in`
+  - `a_pause_in_the_intro_during_the_count_in_shows_resume`
 - **K3b.** The mode's lines never move for its controls: those come up
   over the picture's bottom (a translucent bar: previous, pause, next, the
   time heard, the seek bar and the length, the voice slider, the way out,
@@ -540,8 +541,15 @@ really found, as its workers tell it: never a progress they did not tell.
   It follows the audio clock, drawn from the positions heard. The lines
   stay readable under the numbers. `esc` in the silence before the song
   calls the start off, and the song is held at its start again; in its
-  intro the song plays on, and `space` pauses it there.
+  intro the song plays on, and `space` pauses it there. A pause before
+  the first word (`space` in the intro or during its "3", "2", "1", or the
+  engine pausing on its own) gives the song's count-in up: no number stays
+  on the screen, the stage shows "Resume", and Resume brings a count-in of
+  its own; the song's count comes again before its first word only where
+  it fits whole after where it went on (K5b).
   - `start_counts_in_three_seconds_whatever_the_song`
+  - `a_pause_in_the_intro_during_the_count_in_shows_resume`
+  - `an_engine_pause_in_the_intro_shows_resume`
   - `the_count_in_ends_as_the_first_word_is_sung`
   - `the_title_fades_before_the_count_and_the_music_waits_for_it`
   - `lyrics_are_asked_for_on_the_tab_and_follow_the_song`

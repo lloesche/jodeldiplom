@@ -607,6 +607,9 @@ fn engine_event(state: &mut State, event: Event) {
                 playing.position = 0.0;
                 playing.clipped = 0;
             }
+            if new == PlayState::Paused {
+                karaoke::paused(state);
+            }
         }
         Event::TrackStarted(start) => {
             let start = *start;
