@@ -1,5 +1,5 @@
 //! The word bubbles (the note targets) as the stage reads them: each word's
-//! bubble as the singing filled it ([`Tubes`], [`Liquid`], as every
+//! bubble as the singing filled it ([`Bubbles`], [`Liquid`], as every
 //! frontend has it), how far along its word its fill reaches unbroken
 //! ([`front`]), its strain for the GPU ([`strain`], the lyrics set in the
 //! middle) and the sparks of a word scored ([`scored`]). The stage's words
@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use super::snake::Snake;
-use crate::core::bubbles::{self, Bubbles};
+use crate::core::bubbles;
 use crate::core::singing::Singing;
 use crate::gui::particles::{Kind, Spray, ALL};
 use crate::gui::stage::gpu::Strain;
@@ -29,11 +29,11 @@ pub fn strain(b: &Liquid) -> Strain {
     }
 }
 
-/// Where a word's tube is on the stage: the tube, its ends across (its
+/// Where a word is on the stage: its middle line, its ends across (its
 /// round ends included), and where across a time of its singing is.
 #[derive(Clone, Copy)]
 pub struct Laid<'a> {
-    /// The tube.
+    /// Its middle line.
     pub snake: &'a Snake,
     /// Its left and right.
     pub ends: (f32, f32),
@@ -41,8 +41,8 @@ pub struct Laid<'a> {
     pub across: &'a dyn Fn(f64) -> f32,
 }
 
-/// Where part `i` of bubble `b` is across its tube laid as `at`: from its
-/// note's start to its end, the first from the tube's left, the last to
+/// Where part `i` of bubble `b` is across its word laid as `at`: from its
+/// note's start to its end, the first from the word's left, the last to
 /// its right.
 fn span(b: &Liquid, i: usize, at: &Laid) -> (f32, f32) {
     let p = &b.parts[i];
@@ -81,16 +81,16 @@ pub const BIGGER: f32 = 0.6;
 
 /// The bubbles of the stage's words in a frame: each line's bubbles made
 /// once.
-pub struct Tubes<'a> {
+pub struct Bubbles<'a> {
     singing: &'a Singing,
     clock: f64,
-    lines: HashMap<usize, Bubbles>,
+    lines: HashMap<usize, bubbles::Bubbles>,
 }
 
-impl<'a> Tubes<'a> {
+impl<'a> Bubbles<'a> {
     /// For `singing` at `clock` (the singing's time).
-    pub fn new(singing: &'a Singing, clock: f64) -> Tubes<'a> {
-        Tubes {
+    pub fn new(singing: &'a Singing, clock: f64) -> Bubbles<'a> {
+        Bubbles {
             singing,
             clock,
             lines: HashMap::new(),
@@ -112,7 +112,7 @@ impl<'a> Tubes<'a> {
 }
 
 /// A word ending at `end` scored at (`x`, `y`) at `clock`, the stage's
-/// tubes `px` high, the lane going across at `pps`: its sparks (scattered
+/// words `px` high, the lane going across at `pps`: its sparks (scattered
 /// by its end).
 pub fn scored((x, y): (f32, f32), px: f32, clock: f64, pps: f32, end: f64) -> Spray {
     Spray {

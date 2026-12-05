@@ -3,7 +3,7 @@
 //! probes: where, how large, how turned, its colour and how much it shows,
 //! [`sprite`]), the stage's liquid (its bulge and wobble, its overfilling,
 //! the front's waves and slosh, the shimmer,
-//! [`crate::gui::stage::shapes::liquid`]), a tube's nearest point (how far,
+//! [`crate::gui::stage::shapes::liquid`]), a string's nearest point (how far,
 //! where along, which side, [`crate::gui::stage::shapes::snake`]), every
 //! effect's maths ([`super::fx::Spec::reference`]), a shout's pop
 //! ([`crate::gui::stage::shapes::glory::label_pop`]), the rays behind
@@ -532,7 +532,7 @@ fn the_stage_shader_s_rays_and_turn_are_their_reference() {
     }
     assert!(lit > 30, "{lit}");
 }
-/// A tube's nearest points at pixels round and along it, past its ends
+/// A string's nearest points at pixels round and along it, past its ends
 /// and out of reach: the shader's `tube_near` as the processor's
 /// [`crate::gui::stage::shapes::snake::nearest`] (how far, where along, which
 /// side).

@@ -10,12 +10,12 @@
 //! (held to it on the GPU, `crate::gui::shader_check`).
 
 /// How far apart the points of an S from one pitch to the next are along
-/// it, in pixels: close enough that the tube's edge reads as a curve.
+/// it, in pixels: close enough that the string's edge reads as a curve.
 const S_SPACING: f32 = 3.0;
 /// The fewest and the most points of an S, between its ends.
 const S_POINTS: (usize, usize) = (12, 96);
-/// How gently the middle line bends at its tightest, in tube radii: over
-/// one, or the tube's inner edge folds into a corner.
+/// How gently the middle line bends at its tightest, in half widths: over
+/// one, or the string's inner edge folds into a corner.
 const BEND: f32 = 1.5;
 
 /// A word's middle line (points sorted across), and its half width.
@@ -117,7 +117,7 @@ impl Snake {
     /// where one is long enough), of those as flat the nearest the middle,
     /// and of those the leftmost. A tie (a glide's two ends, as flat and as
     /// near) goes by how its numbers round: the same each frame only for a
-    /// tube made in the same place each frame (the stage's words are made
+    /// line made in the same place each frame (the stage's words are made
     /// from their own left, then moved: [`Snake::moved`]).
     pub fn flattest(&self, wide: f32, (from, to): (f32, f32)) -> f32 {
         let middle = (from + to - wide) / 2.0;
@@ -167,7 +167,7 @@ impl Snake {
 }
 
 /// The S from note `a` to note `b` (each from, to across and how far down;
-/// `b` right after `a`) of a tube `radius` thick: where they meet, and how
+/// `b` right after `a`) of a string `radius` thick: where they meet, and how
 /// far it reaches each way. As wide as it must be for its tightest bend
 /// to be [`BEND`] radii round ([`ease`] bends most, 5.77 times the jump
 /// over its width squared, a fifth of the way in), a radius at least.
@@ -177,7 +177,7 @@ fn ess(a: (f32, f32, f32), b: (f32, f32, f32), radius: f32) -> (f32, f32) {
     ((a.1 + b.0) / 2.0, wide.max(radius).max(0.5))
 }
 
-/// How far down the middle of a tube through `notes` is at `x`: the first
+/// How far down the middle of a string through `notes` is at `x`: the first
 /// note's height, plus each step to the next note's as an S ([`ease`])
 /// round their meeting ([`ess`]). The S's add up where they overlap (a
 /// short note between two wide ones), so the line stays as smooth as
@@ -197,7 +197,7 @@ fn y_at(notes: &[(f32, f32, f32)], x: f32, radius: f32) -> f32 {
 /// The nearest point to `p` of the middle line `points` (sorted across;
 /// each its place across and down, then how far along the line it lies,
 /// as [`Snake::put`] puts them), looked for within
-/// `reach` across: how far it is, where along the tube `p` is (its place
+/// `reach` across: how far it is, where along the string `p` is (its place
 /// across, past the ends along the end pieces), how far it is to the side
 /// (positive below the line as it runs), and how far along the line its
 /// nearest point lies (past the ends, along the end pieces); a far way
@@ -280,7 +280,7 @@ mod tests {
             assert!((s.y_at(x) - y).abs() < 1e-3, "{x}: {}", s.y_at(x));
         }
         // Between: within, smooth, and never bending tighter than BEND
-        // radii (the tube's inner edge round too).
+        // radii (the string's inner edge round too).
         let bend = |x: f32| {
             y_at(&notes, x + 1.0, 20.0) - 2.0 * y_at(&notes, x, 20.0) + y_at(&notes, x - 1.0, 20.0)
         };

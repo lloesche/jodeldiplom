@@ -13,7 +13,6 @@
 //! missed.
 
 use std::collections::HashMap;
-
 use std::sync::Arc;
 
 use iced::Color;
@@ -33,7 +32,7 @@ use crate::tiers::Tier;
 const SMALLEST_TEXT: f32 = 0.75;
 
 /// A word laid on the lane: its line and word, when it is sung (from, to),
-/// where it is across (its left and right), its tube, its text's size and
+/// where it is across (its left and right), its middle line, its text's size and
 /// width, and where its text sits along it (from its left: [`text_on`]).
 pub(super) struct Word {
     pub line: usize,
@@ -70,7 +69,7 @@ pub(super) struct Words {
     pub at: HashMap<(usize, usize), usize>,
 }
 
-/// How far the singer's arrow is drawn towards the note's tube when the
+/// How far the singer is drawn towards the note's string when the
 /// voice is right on it.
 const PULL: f32 = 0.5;
 /// How far off the note (hundredths of a semitone) the pull is gone.
@@ -83,7 +82,7 @@ impl Words {
     }
 
     /// Where the singer's frame `h` is drawn down the lane: at the voice's
-    /// own pitch, drawn towards its word's tube the nearer it is to the
+    /// own pitch, drawn towards its word's string the nearer it is to the
     /// note ([`PULL`] of the way when right on it, none [`PULL_REACH`] off
     /// or more); none off the notes or the words laid.
     pub fn y_of(&self, song: &Song, lane: &Lane, h: &Heard) -> Option<f32> {
@@ -210,7 +209,7 @@ pub(super) fn missed(ui: &crate::theme::Ui) -> Pair {
 }
 impl Stage {
     /// The words of `song`'s lines about now (`from` to `to`, seconds into
-    /// the song) laid out on `lane`, their tubes `p` thick.
+    /// the song) laid out on `lane`, their strings `p` thick.
     pub(super) fn lay_words(&mut self, song: &Song, lane: &Lane, (from, to): (f64, f64)) -> Words {
         let p = lane.pill;
         let text_px = (p * 0.56).round().max(9.0);
@@ -397,7 +396,7 @@ impl Stage {
         (clock, tier): (f64, Option<Tier>),
     ) -> (Vec<Shown>, Vec<Burst>) {
         let p = lane.pill;
-        let mut bubbles = pop::Tubes::new(song.singing, clock);
+        let mut bubbles = pop::Bubbles::new(song.singing, clock);
         let (mut shown, mut bursts) = (Vec::new(), Vec::new());
         let streak = if song.game {
             song.singing.tally.streak
@@ -487,7 +486,7 @@ impl Stage {
     }
 }
 
-/// Where text `width` across sits in a word's tube `shape` (made from its
+/// Where text `width` across sits on a word's middle line `shape` (made from its
 /// left, at 0, `long` across): its left, on the flattest stretch
 /// ([`Snake::flattest`], half a radius in from the ends).
 fn text_on(shape: &Snake, (long, width): (f32, f32)) -> f32 {

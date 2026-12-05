@@ -80,10 +80,9 @@ pub struct Meter {
 /// Where the meter stands on a stage: its middle, half its groove's size,
 /// the room round the groove (its felt strip), the box its strip keeps to
 /// in the HUD's band (left, top, right, bottom: what the effects keep
-/// clear), and its shout: where its middle is down, how large it is, and
-/// the box the widest tier's shout keeps to at rest, under the strip and
-/// over the lane's felt (over the bulbs' light: it is drawn over
-/// everything, so nothing need keep clear of it).
+/// clear), and its shout: where its middle is down and how large it is,
+/// under the strip and over the lane's felt (over the bulbs' light: it is
+/// drawn over everything, so nothing need keep clear of it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Spot {
     at: (f32, f32),
@@ -92,7 +91,6 @@ pub(super) struct Spot {
     /// The strip's box.
     pub(super) rect: [f32; 4],
     shout: (f32, f32),
-    shout_box: [f32; 4],
 }
 
 /// How much of the room round the groove its felt strip takes.
@@ -223,7 +221,6 @@ impl Stage {
             pad,
             rect: [mx - rx, my - ry, mx + rx, my + ry],
             shout: (cy, px),
-            shout_box: [mx - wide / 2.0, foot, mx + wide / 2.0, cy + px * 0.6],
         };
         self.meter_placed = Some((area, spot));
         spot
@@ -803,9 +800,19 @@ mod tests {
         for (w, h) in crate::gui::stage::SIZES {
             let area = (0.0, 0.0, w, h);
             let lane = Lane::new(area, 1.0);
-            let spot = Stage::default().meter_spot(area, &lane);
-            let (cy, _) = spot.shout;
-            let [l, t, r, b] = spot.shout_box;
+            let mut stage = Stage::default();
+            let spot = stage.meter_spot(area, &lane);
+            let (cy, px) = spot.shout;
+            let wide = (Tier::ALL.into_iter())
+                .map(|t| stage.measure(Face::SHOUT, &verdict(t), px))
+                .fold(0.0, f32::max);
+            let mx = spot.at.0;
+            let [l, t, r, b] = [
+                mx - wide / 2.0,
+                cy - px * 0.5,
+                mx + wide / 2.0,
+                cy + px * 0.6,
+            ];
             let under = cy > spot.at.1 + spot.half.1 && t >= spot.at.1;
             assert!(under, "{w}x{h}: under the strip");
             assert!(l >= 0.0 && r <= w && l < r, "{w}x{h}: {l} {r}");

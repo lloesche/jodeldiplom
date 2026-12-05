@@ -3,8 +3,9 @@
 //! word flies apart into beads of its pushed clay and chips of felt (the
 //! theme's accent, its tier's colour, its pair's chips), all along it,
 //! each its own way, falling and fading over the burst, going by with the
-//! lane (the word's line is where it is now). A word sung at a higher tier glows as it bursts and throws
-//! more confetti; one held full long bursts the bigger. All of it is
+//! lane (the word's line is where it is now). A word sung at a higher
+//! tier glows as it bursts and throws more confetti; one held full long
+//! bursts the bigger. All of it is
 //! worked out afresh each frame from when the burst began, by the
 //! singing's clock, each crumb by the word's own number: the same at any
 //! frame rate, none left over after a seek back.
