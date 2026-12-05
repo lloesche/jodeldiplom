@@ -51,6 +51,12 @@ Work agreed on but not started, roughly in the order it was raised.
   stay on demand, with a size limit and eviction over the songs' folders
   (today only the stems are kept under 30 GB), and the index of the songs
   (`songs/index.txt`, written whole) kept small enough.
+- **A stray copy left by a failed rename** (layers review, 2026-12-05):
+  `Library::rename` writes the new name's file, then moves the themes'
+  tables and the jingles to it; when that fails it returns before the new
+  file goes, so the item keeps its old name but a copy stays under the
+  new one. Remove the new file when the move fails (or put the rename
+  through the library's journal where it can be).
 
 ## Themes
 

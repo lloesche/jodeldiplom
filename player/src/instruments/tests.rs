@@ -378,3 +378,30 @@ fn a_layered_instrument_of_no_layers_is_refused_and_one_made_layered_is_one_chan
     assert_eq!(lib.items().get("Glow 1"), Some(Instrument::Patch(louder)));
     assert!(user.join("Glow.layers").exists());
 }
+
+/// A file of an item's that is there but cannot be read (here a folder
+/// where its file would be) is never taken for none: a save or a delete
+/// of the item is refused, every file left as it was, the journal never
+/// written.
+#[test]
+fn a_file_that_cannot_be_read_refuses_the_change() {
+    let dir = jodel_testkit::TempDir::new("instruments-unreadable");
+    let (mut lib, user) = library(&dir);
+    let chime = lib.items().get("Chime").unwrap();
+    lib.save_as("Foo", &chime).unwrap();
+    durable::create_dir_all(&user.join("Foo.layers")).unwrap();
+    durable::write_atomic(&user.join("Foo.layers").join("x"), b"x").unwrap();
+    let mut louder = chime.patch().copied().unwrap();
+    louder.level += 1.0;
+    assert!(matches!(
+        lib.save("Foo", &Instrument::Patch(louder)),
+        Err(LibraryError::Io(_))
+    ));
+    assert!(lib.delete("Foo").is_err());
+    let kept = crate::instruments::from_text(
+        &std::fs::read_to_string(user.join("Foo.txt")).unwrap(),
+        None,
+    );
+    assert_eq!(kept.map(Instrument::Patch), Some(chime));
+    assert!(!user.join("change.journal").exists());
+}

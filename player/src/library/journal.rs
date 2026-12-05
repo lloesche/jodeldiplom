@@ -54,10 +54,16 @@ pub struct Step {
 
 impl Step {
     /// The file `file` in `dir` made `new` (none: gone), its bytes now
-    /// read for the put-back; none if it is so already.
-    pub fn of(dir: &Path, file: String, new: Option<Vec<u8>>) -> Option<Step> {
-        let old = mover::read(&dir.join(&file)).ok();
-        (new != old).then_some(Step { file, new, old })
+    /// read for the put-back; none if it is so already. A file there that
+    /// cannot be read is an error, never taken for none: its removal would
+    /// be passed over, and a put-back would remove it.
+    pub fn of(dir: &Path, file: String, new: Option<Vec<u8>>) -> io::Result<Option<Step>> {
+        let old = match mover::read(&dir.join(&file)) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        Ok((new != old).then_some(Step { file, new, old }))
     }
 
     /// The step undone: its bytes swapped.
@@ -179,6 +185,22 @@ fn make(dir: &Path, journal: &Path, steps: &[Step], put: Put<'_>) -> io::Result<
     mover::remove_durable(journal)
 }
 
+/// Every file of a change written: the folder made durable and the journal
+/// `journal` removed durably. A failure here is noted, not said: the change
+/// is made, so telling the user it was not kept would be wrong, and a
+/// journal left behind only makes the same change again at the next start
+/// (every step's new bytes are what the files hold already).
+fn settle(dir: &Path, journal: &Path) {
+    let done =
+        durable::sync_dir(&mover::current(dir)).and_then(|()| mover::remove_durable(journal));
+    if let Err(e) = done {
+        crate::trace::note(format_args!(
+            "library: a change in {} was made, its journal not cleared: {e}",
+            dir.display()
+        ));
+    }
+}
+
 /// `steps` made in the folder `dir`, all of them or none: a journal not
 /// finished there finished first ([`finish`]: one that cannot be refuses
 /// the change), the journal written, the files made (every write first),
@@ -211,8 +233,8 @@ fn run_by(dir: &Path, steps: Vec<Step>, put: Put<'_>) -> io::Result<()> {
     });
     let failed = match done {
         Ok(()) => {
-            durable::sync_dir(&mover::current(dir))?;
-            return mover::remove_durable(&journal);
+            settle(dir, &journal);
+            return Ok(());
         }
         Err(failed) => failed,
     };

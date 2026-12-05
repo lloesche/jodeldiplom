@@ -510,8 +510,22 @@ pub(super) fn typed(state: &mut State, c: char) -> bool {
     true
 }
 
-/// The list closed once another instrument is selected.
+/// A draft whose layers are gone from the library (the user's layered
+/// instrument deleted with a new layer not saved) taken out, as its layers
+/// went: not a step (no input made it), its changes forgotten with them.
+fn drop_orphans(state: &mut State) {
+    for name in state.patches.drafts() {
+        if !state.layers.names_it(&name) {
+            state.patches.take_draft(&name);
+            (state.history).forgot(&crate::core::history::Item::Instrument(name));
+        }
+    }
+}
+
+/// The list closed once another instrument is selected; a draft whose
+/// layers are gone taken out.
 pub(super) fn settle(state: &mut State) {
+    drop_orphans(state);
     let of = state.synth.picking.as_ref().map(|p| p.of.as_str());
     if of.is_some() && of != selected(state).map(|e| e.name.as_str()) {
         state.synth.picking = None;

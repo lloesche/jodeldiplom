@@ -479,3 +479,27 @@ fn a_patch_made_layered_is_listed_as_layered() {
     assert!(row.unsaved);
     assert_eq!(view.instrument.unwrap().kind, Kind::Layered);
 }
+
+/// The user's layered instrument deleted with a new layer not saved: the
+/// new layer goes with it, its name free again.
+#[test]
+fn a_deleted_instrument_s_new_layer_goes_with_it() {
+    let mut disk = Disk::new("layers-delete");
+    let duo = Instrument::Layers(vec!["Bell".into()]);
+    disk.libraries.instruments.save_as("Duo", &duo).unwrap();
+    let mut state = tab(&disk);
+    pick(&mut state, "Duo");
+    op(&mut state, Op::SynthAddLayer);
+    op(&mut state, Op::Accept);
+    assert!(state.patches.is_draft("Duo 1"));
+    op(&mut state, Op::SynthDelete);
+    assert_eq!(
+        state.synth.header.prompt.as_ref().map(|p| p.ask),
+        Some(crate::core::header::Ask::Delete)
+    );
+    let fx = op(&mut state, Op::Accept);
+    disk.run(&mut state, fx);
+    assert!(state.catalog.shelf.entry("Duo").is_none());
+    assert_eq!(state.patches.get("Duo 1"), None);
+    assert!(state.patches.drafts().is_empty());
+}

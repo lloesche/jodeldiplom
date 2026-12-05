@@ -4,6 +4,7 @@
 //! at the next start), where the data folder is now
 //! ([`crate::store::mover`]), the folder listed again after it.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{check_name, journal, Collection, Item, LibraryError, Origin};
@@ -54,22 +55,27 @@ impl<T: Item> Library<T> {
         self.dir.join(Self::file_name(name, kind))
     }
 
-    /// The steps that make the user's files of `name` hold `bytes` as its
-    /// file of `kind` (none: no file of it), its files of every other kind
-    /// gone.
-    fn steps(&self, name: &str, kind: T::Kind, bytes: Option<&[u8]>) -> Vec<journal::Step> {
-        (T::kinds().iter())
-            .filter_map(|k| {
-                let new = bytes.filter(|_| *k == kind).map(<[u8]>::to_vec);
-                journal::Step::of(&self.dir, Self::file_name(name, *k), new)
-            })
-            .collect()
+    /// The steps that make the user's files of `name` hold `file` (a kind
+    /// and its bytes; none: no file of it), its files of every other kind
+    /// gone. A file there that cannot be read refuses the change
+    /// ([`journal::Step::of`]).
+    fn steps(&self, name: &str, file: Option<(T::Kind, &[u8])>) -> io::Result<Vec<journal::Step>> {
+        let mut steps = Vec::new();
+        for k in T::kinds() {
+            let new = file.filter(|(kind, _)| kind == k).map(|(_, b)| b.to_vec());
+            steps.extend(journal::Step::of(
+                &self.dir,
+                Self::file_name(name, *k),
+                new,
+            )?);
+        }
+        Ok(steps)
     }
 
     /// The steps that write `item` as the user's file of `name` (its files
     /// of other kinds gone).
-    fn write_steps(&self, name: &str, item: &T) -> Vec<journal::Step> {
-        self.steps(name, item.kind(), Some(item.to_text().as_bytes()))
+    fn write_steps(&self, name: &str, item: &T) -> io::Result<Vec<journal::Step>> {
+        self.steps(name, Some((item.kind(), item.to_text().as_bytes())))
     }
 
     /// `steps` made, all or none ([`journal::run`]), the folder listed
@@ -82,7 +88,7 @@ impl<T: Item> Library<T> {
 
     /// Removes the user's files of `name`, of every kind.
     fn remove(&mut self, name: &str) -> Result<(), LibraryError> {
-        let steps = self.steps(name, T::kinds()[0], None);
+        let steps = self.steps(name, None)?;
         self.run(steps)
     }
 
@@ -118,7 +124,7 @@ impl<T: Item> Library<T> {
     /// where it changed: its remarks kept), which must read as `item`.
     pub fn save_text(&mut self, name: &str, item: &T, bytes: &[u8]) -> Result<(), LibraryError> {
         self.check_save(name, item)?;
-        let steps = self.steps(name, item.kind(), Some(bytes));
+        let steps = self.steps(name, Some((item.kind(), bytes)))?;
         self.run(steps)
     }
 
@@ -146,7 +152,10 @@ impl<T: Item> Library<T> {
         if let Some((n, _)) = (all.clone()).find(|(_, i)| !i.whole()) {
             return Err(LibraryError::Empty(n.to_owned()));
         }
-        let steps = all.flat_map(|(n, i)| self.write_steps(n, i)).collect();
+        let mut steps = Vec::new();
+        for (n, i) in all {
+            steps.extend(self.write_steps(n, i)?);
+        }
         self.run(steps)
     }
 
@@ -173,9 +182,10 @@ impl<T: Item> Library<T> {
                 return Err(LibraryError::Twice((*n).to_owned()));
             }
         }
-        let steps = (all.iter())
-            .flat_map(|(n, i)| self.write_steps(n, i))
-            .collect();
+        let mut steps = Vec::new();
+        for (n, i) in &all {
+            steps.extend(self.write_steps(n, i)?);
+        }
         self.run(steps)
     }
 
@@ -229,7 +239,7 @@ impl<T: Item> Library<T> {
         let renamed = T::renamed(&bytes, from, to);
         if from.to_lowercase() == to.to_lowercase() {
             let old = crate::store::mover::locate(&self.file(from, kind));
-            let new = old.with_file_name(format!("{to}.{}", T::extension(kind)));
+            let new = old.with_file_name(Self::file_name(to, kind));
             let done = match renamed == bytes {
                 true => Ok(()),
                 false => durable::write_atomic(&old, &renamed),
