@@ -16,6 +16,9 @@ use super::palette::{rgba, Rgb};
 const MOST: usize = 700;
 /// Sparks a second off the arrow on the note.
 const ON_NOTE: f32 = 40.0;
+/// How bright stardust is beside a spark: it rides along the comet's tail
+/// and must not drown it.
+const DUST_LIGHT: f32 = 0.4;
 
 /// A spark flying off the arrow.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,6 +34,8 @@ struct Spark {
     spin: f32,
     color: Rgb,
     phase: f32,
+    /// How bright it is at most (0 to 1).
+    light: f32,
 }
 
 /// The sparks flying, and what is owed of them.
@@ -60,7 +65,7 @@ impl Sparks {
         color: Rgb,
         size: f32,
         spread: f32,
-        reach: f32,
+        (reach, light): (f32, f32),
     ) {
         for _ in 0..n {
             if self.list.len() >= MOST {
@@ -87,6 +92,7 @@ impl Sparks {
                 spin: (i - 0.5) * 6.0,
                 color: if white { [1.0, 0.97, 0.88] } else { color },
                 phase: j * std::f32::consts::TAU,
+                light,
             });
         }
     }
@@ -109,11 +115,11 @@ impl Sparks {
         self.dust += DUST * dt;
         let n = self.dust.floor() as usize;
         self.dust -= n as f32;
-        self.emit(n, at, color, p * 0.26, 0.12, p);
+        self.emit(n, at, color, p * 0.26, 0.12, (p, DUST_LIGHT));
         self.owed += if hitting { ON_NOTE } else { 0.0 } * dt;
         let n = self.owed.floor() as usize;
         self.owed -= n as f32;
-        self.emit(n, at, color, p * 0.5, 1.0, p);
+        self.emit(n, at, color, p * 0.5, 1.0, (p, 1.0));
     }
 
     /// Each spark `dt` seconds of the song on: its own way, and by with
@@ -141,7 +147,7 @@ impl Sparks {
             let m = size + 1.0;
             let quad = [s.x - m, s.y - m, s.x + m, s.y + m];
             let spark = Instance::of(Shape::Spark, quad, [s.x, s.y, size, s.turn]);
-            out.push(spark.colors(rgba(s.color, left.powf(1.2) * twinkle), [0.0; 4]));
+            out.push(spark.colors(rgba(s.color, s.light * left.powf(1.2) * twinkle), [0.0; 4]));
         }
     }
 }
@@ -154,7 +160,7 @@ mod tests {
     #[test]
     fn sparks_fly_and_go() {
         let mut sparks = Sparks::default();
-        sparks.emit(10, (100.0, 100.0), GOLD, 20.0, 1.0, 40.0);
+        sparks.emit(10, (100.0, 100.0), GOLD, 20.0, 1.0, (40.0, 1.0));
         assert_eq!(sparks.list.len(), 10);
         // Most fly back, and all go by with the lane.
         assert!(sparks.list.iter().filter(|s| s.vx < 0.0).count() >= 5);

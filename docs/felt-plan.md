@@ -450,17 +450,26 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   gold drops and skin bits of the lane's words are gone.
 - **Singer, tail, rescue shot:** the singer a glowing bead of clay (the
   accent on the note, coral off it, beating on the note), its size fixed
-  (`comet::HEAD`); its tail a comet's (`comet.rs`): crumbs of its clay
-  breaking off its back, one a 90th of a second at most (jittered, a
-  fifth skipped), each from its own place on the bead's back, of its
-  own size (mostly small, a few chunks) and shape (squashed, corners of
-  its own), drifting back and apart along the path the voice took over a
-  life of its own (0.11 to 0.45 s), shrinking and fading: dense and big
-  by the head, sparse and tiny at the end. Worked out from the path's
+  (`comet::HEAD`); its tail a comet's (`comet.rs`): a strand of its clay
+  pulled back along the path the voice took, its middle line a point
+  each 120th of a second of the song in the frame's path buffer (its
+  share of the way to the tip, its half width), drawn as a clay bit
+  whose outline is that line (`bits::strand`, `strand.wgsl`: tapered
+  capsules between the points): 0.9 of the bead's width at the head,
+  tapering over 0.5 s to a point, fraying in lumps fixed to their moment
+  past 0.4 of the way; its body deeper than the bead, a warm light core
+  by the head, a dark rim, a shade, the bead's glow fading back along it
+  (it held 0.105 in OKLab over a word of the old tail's colour, at least
+  0.08 asked: `tests/bubbles.rs`). Fine crumbs peel off its edges and a
+  tenth off its tip, one a 360th of a second at most (jittered, a fifth
+  skipped), most by the head and the biggest there, carried back at 0.45
+  of the lane's speed, scattering out and back over a life of their own
+  (up to 0.28 s), shrinking and fading. Worked out from the path's
   ring and the song's time, each crumb by its own number; the sparks
-  and stardust off it stay (light). A rescue shot is a glowing clay bead
-  with a dotted arc of ten beads behind it, its landing a ring of light
-  and its bead shrinking in (`shots.rs`).
+  and stardust off it stay (light; the stardust at 0.4 of a spark's
+  light so it rides along the tail without drowning it). A rescue shot is a glowing clay bead with a dotted arc of
+  ten beads behind it, its landing a ring of light and its bead shrinking
+  in (`shots.rs`).
 - **HUD:** the multiplier's disc, its rung's patch, the score's patch and
   the count-in's patch were felt and clay already. The meter
   (`meter.rs`) is a stitched felt strip, a groove sunk in it, clay pressed

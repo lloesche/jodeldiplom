@@ -75,6 +75,9 @@ pub mod role {
     pub const CLOCK_LED: u32 = 1123;
     /// The lyrics' soft pill of felt.
     pub const LYRICS: u32 = 1124;
+    /// The strand of clay pulled back from the singer's bead
+    /// ([`crate::gui::stage::comet`]).
+    pub const STRAND: u32 = 1125;
     /// The certificate's cream felt sheet.
     pub const SHEET: u32 = 1201;
     /// The roll of felt the sheet unrolls from.
@@ -96,7 +99,7 @@ pub mod role {
     /// A word's burst: its beads, its felt chips, then its splat, each
     /// its own number from here on ([`crate::gui::stage::crumbs`]).
     pub const CRUMB: u32 = 1300;
-    /// The crumbs breaking off the singer's bead, each its own number from
+    /// The crumbs peeling off the singer's tail, each its own number from
     /// here on ([`crate::gui::stage::comet`]).
     pub const TAIL: u32 = 1400;
 }
