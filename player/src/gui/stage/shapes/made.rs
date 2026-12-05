@@ -47,8 +47,6 @@ pub mod role {
     pub const PEG: u32 = 1108;
     /// The singer's bead of clay.
     pub const SINGER: u32 = 1109;
-    /// The beads trailing the singer (salted by their place).
-    pub const TRAIL: u32 = 1110;
     /// A rescuing shot's glowing bead.
     pub const SHOT: u32 = 1111;
     /// The beads of a shot's dotted arc (salted by their place).
@@ -80,6 +78,9 @@ pub mod role {
     /// A word's burst: its beads, then its felt chips, each its own
     /// number from here on ([`crate::gui::stage::crumbs`]).
     pub const CRUMB: u32 = 1300;
+    /// The crumbs breaking off the singer's bead, each its own number from
+    /// here on ([`crate::gui::stage::comet`]).
+    pub const TAIL: u32 = 1400;
     /// The certificate's cream felt sheet.
     pub const SHEET: u32 = 1201;
     /// The roll of felt the sheet unrolls from.

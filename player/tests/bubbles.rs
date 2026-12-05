@@ -16,7 +16,7 @@ use jodeldiplom::core::singing::Singing;
 use jodeldiplom::gui::particles::{Kind, Spray, ALL};
 use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
 use jodeldiplom::gui::stage::shapes::made::role;
-use jodeldiplom::gui::stage::{crumbs, Song, Stage};
+use jodeldiplom::gui::stage::{comet, crumbs, Song, Stage};
 use jodeldiplom::view::bubbles::{BURST, SWELL};
 use jodeldiplom::view::karaoke::KaraokePicture;
 
@@ -584,7 +584,8 @@ fn a_bubble_unpopped_by_a_seek_back_shows_again() {
 }
 
 /// The stage, the voice 264 ms late: the singer's arrow shows at the
-/// playhead while they sing (by the singing's time, as the picture's dot).
+/// playhead while they sing (by the singing's time, as the picture's dot),
+/// its comet's tail of crumbs behind it, the bead keeping its size.
 #[test]
 fn the_arrow_shows_while_singing_however_late_the_voice() {
     let (mut singing, lyrics) = common::bubble_song();
@@ -592,15 +593,31 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
     let area = (0.0, 0.0, 800.0, 450.0);
     let picture = common::bubble_picture(&singing, &lyrics, (0.0, LATE));
     let (mut t, mut next, mut shown) = (0.0, 0.0, Vec::new());
+    let (mut head, mut most) = (None, 0);
     while t <= LATE + 0.4 {
         next = hear_to(&mut singing, next, t, LATE);
         let mut song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
         song.late = LATE;
         let frame = stage.frame(&song, &picture, area, t, 1.0 / 60.0);
-        let arrow = frame.instances.iter().any(singer);
-        shown.push((t, arrow));
+        let arrow = frame.instances.iter().find(|i| singer(i));
+        shown.push((t, arrow.is_some()));
+        // Its tail's crumbs break off it without taking from it: each
+        // smaller than the bead, the bead its full size however many
+        // there are (beating no more than 8 % on the note).
+        let tail: Vec<&Instance> = (frame.instances.iter())
+            .filter(|i| comet::is_crumb(i))
+            .collect();
+        if let Some(bead) = arrow {
+            let full = bead.shape[2].max(bead.shape[3]);
+            head = head.or(Some(full));
+            let first = head.unwrap();
+            assert!((full - first).abs() <= 0.18 * first, "{full} {first}");
+            assert!(tail.iter().all(|c| c.shape[2].max(c.shape[3]) < full));
+            most = most.max(tail.len());
+        }
         t += 1.0 / 60.0;
     }
+    assert!(most >= 6, "a tail of crumbs behind the singer: {most}");
     // "la" sung from the start for 0.15 s: the arrow from a frame or two
     // after that is heard, for as long as it is sung.
     let at = |from: f64, to: f64| shown.iter().filter(move |s| s.0 >= from && s.0 <= to);

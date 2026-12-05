@@ -1130,8 +1130,11 @@ never shows as the pushed colour: it shows as the word's glow, its
 sparkles (none at Good, dense at Diva) and its confetti (more the
 longer the streak). Your voice is a glowing bead of clay at
 the playhead, gliding to your pitch (a spring that settles in about
-40 ms, at any frame rate), a trail of smaller beads behind it, sparks
-off it on the note. A word missed turns grey and is squashed flat. The
+40 ms, at any frame rate), a comet's tail behind it: little crumbs of
+its clay breaking off its back (it keeps its size) and drifting away
+along the path your voice took, of all sizes and shapes, big and close
+by the bead, a few tiny bits at the end, shrinking and fading as they
+go; sparks off it on the note. A word missed turns grey and is squashed flat. The
 line sung (filling word by word, the part sung in the accent) and the
 next are plain at the bottom on a soft felt pill; a lyric treatment (the
 line on fire, frosted) goes on the part sung alone, in strong colours to
@@ -1389,10 +1392,13 @@ is a glowing liquid poured into the bar under the word, its front
 rippling. The moment a word counts all its bubbles fill, the
 part already sung and the part to come: a quick sweep to full (0.2 s).
 Full, the whole of it bursts (0.5 s) once its word is over, its end past
-the playhead: on the stage the string swells and glows in 80 ms, then
-flies apart into beads of its clay and chips of felt (the accent, its
-tier's colour, its pair's chips; more chips the higher the tier), which
-arc out, fall and fade; in the middle the liquid overfills and tears,
+the playhead: on the stage the string swells and glows in 80 ms, its end
+squashing onto the lane, then pops with a flash and flies apart into
+beads of its clay (small crumbs and a few big chunks) and chips of felt
+(the accent, its tier's colour, its pair's chips; more beads and chips,
+thrown harder, the higher the tier), which shoot out stretched, slow,
+fall (some bouncing once on the lane and settling) and fade; in the
+middle the liquid overfills and tears,
 splashing out in drops. A word you hold on after it counts (a long note)
 keeps its bubble full to its end: it grows a little thicker and glows
 more, then bursts the bigger the longer you held it (up to twice the

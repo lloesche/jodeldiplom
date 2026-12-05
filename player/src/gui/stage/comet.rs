@@ -1,8 +1,17 @@
-//! The singer's bead's trail: beads of clay shrinking back along the path
-//! the singer took (its places as the lane carries them away), so it
-//! curves as the voice went, with stardust sprinkled along it (sparks
-//! thrown off the singer slowly, [`DUST`] a second, carried away with the
-//! lane).
+//! The singer's bead's tail, as a comet's: little crumbs of its clay
+//! breaking off its back and drifting away behind it, back along the path
+//! the singer took (its places as the lane carries them away), so the
+//! tail curves as the voice went. Each crumb breaks off at a moment of its
+//! own (on a grid of [`GAP`], jittered, some skipped), from somewhere on
+//! the bead's back, of a size and a shape of its own (most small, a few
+//! bigger chunks, squashed one way or the other), and drifts a little
+//! apart from the path as it goes, shrinking and fading over a life of its
+//! own: dense and large by the head, a few tiny bits at the end. The bead
+//! itself keeps its size ([`HEAD`]): the crumbs come off it, never out of
+//! it. All of it is worked out afresh each frame from the path and the
+//! song's time, each crumb by its own number: the same at any frame rate.
+//! Stardust is sprinkled along it as before (sparks thrown off the singer
+//! slowly, [`DUST`] a second, carried away with the lane).
 
 use std::collections::VecDeque;
 
@@ -10,19 +19,43 @@ use iced::Color;
 
 use super::shapes::made::{self, role};
 use super::{Instance, Lane};
+use crate::gui::sparks::rand;
+use crate::gui::widgets::plate::Clay;
 
-/// How long a trail it has: the singer's places this far back.
-const LONG: f64 = 0.4;
-/// How many beads trail the singer.
-const BEADS: usize = 9;
+/// The singer's bead's half size, a share of the pills' height.
+pub const HEAD: f32 = 0.32;
+/// How long a trail it keeps: the singer's places this far back.
+const LONG: f64 = 0.45;
+/// How often a crumb may break off, in seconds of the song.
+const GAP: f64 = 1.0 / 90.0;
+/// How many crumbs have numbers of their own (their hands, by [`role::TAIL`]).
+pub const NUMBERS: u32 = 64;
 /// Stardust off the arrow a second.
 pub const DUST: f32 = 90.0;
+
+/// Whether `i` is a crumb of the singer's tail (for the tests).
+pub fn is_crumb(i: &Instance) -> bool {
+    let seed = i.params[3] as u32;
+    (role::TAIL..role::TAIL + NUMBERS).contains(&seed)
+}
 
 /// The arrow's places lately: when (the song's time on the lane) and how
 /// far down.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comet {
     path: VecDeque<(f64, f32)>,
+}
+
+/// A crumb of the tail as it is drawn: its middle, half its size, how
+/// round its corners are (a share of its smaller half), how much of it
+/// shows, and its number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Crumb {
+    at: (f32, f32),
+    half: (f32, f32),
+    round: f32,
+    shown: f32,
+    number: u32,
 }
 
 impl Comet {
@@ -55,11 +88,52 @@ impl Comet {
         Some(a.1 + (b.1 - a.1) * f)
     }
 
-    /// The trail into `out` on `lane`: [`BEADS`] beads of `color`'s clay
-    /// (a little lighter) back along its path, evenly in time, smaller and
-    /// fainter the further back, for pills `p` high, as much as the singer
-    /// shows (`shown`), at `unit` pixels a point.
-    pub fn draw(
+    /// Crumb `n` (broken off on the `n`th step of [`GAP`]) at `now`, the
+    /// singer's bead `head` across (pixels from the lane's `x` of a time),
+    /// the pills `p` high; none where it never breaks off, has not yet or
+    /// is gone, or the path does not reach back to it.
+    fn crumb(&self, n: i64, now: f64, (x_of, p): (&dyn Fn(f64) -> f32, f32)) -> Option<Crumb> {
+        let seed = n as u32;
+        let r = |k: u32| rand(0x7a11, seed, k);
+        // Some steps break nothing off: not a dotted line.
+        if r(0) < 0.2 {
+            return None;
+        }
+        let born = (n as f64 + 0.85 * f64::from(r(1))) * GAP;
+        // Most go soon, a few last to the tail's end.
+        let life = LONG * f64::from(0.25 + 0.75 * r(2) * r(2));
+        let age = now - born;
+        if !(0.0..life).contains(&age) {
+            return None;
+        }
+        let y = self.y_at(born)?;
+        let f = (age / life) as f32;
+        let head = p * HEAD;
+        // Where on the bead's back it comes off, and how it drifts apart
+        // from the path: further the older, its own way up or down.
+        let side = (r(3) - 0.5) * 1.1;
+        let back = head * (0.25 + 0.35 * r(4));
+        let apart = side * head + (r(5) - 0.5) * p * 0.9 * f.powf(0.8);
+        let behind = p * 0.4 * r(6) * f;
+        let at = (x_of(born) - back - behind, y + apart);
+        // Most small, a few chunks; smaller the older, all the way down.
+        let big = r(7);
+        let size = head * (0.28 + 0.28 * big * big * big + 0.1 * r(8));
+        let size = size * (1.0 - f).powf(0.9);
+        let squash = (r(9) - 0.5) * 0.6;
+        Some(Crumb {
+            at,
+            half: (size * (1.0 + squash), size * (1.0 - 0.6 * squash)),
+            round: 0.7 + 0.3 * r(10),
+            shown: (1.0 - f).powf(1.3),
+            number: seed % NUMBERS,
+        })
+    }
+
+    /// The tail into `out` on `lane`: crumbs of `color`'s clay (a little
+    /// lighter) breaking off the singer's bead, for pills `p` high, as much
+    /// as the singer shows (`shown`), at `unit` pixels a point.
+    pub(super) fn draw(
         &self,
         out: &mut Vec<Instance>,
         lane: &Lane,
@@ -69,24 +143,22 @@ impl Comet {
         let Some(&(now, _)) = self.path.back() else {
             return;
         };
-        let tone = crate::gui::style::mix(color, Color::WHITE, 0.25);
-        for i in 1..=BEADS {
-            let back = LONG * i as f64 / (BEADS + 1) as f64;
-            let Some(y) = self.y_at(now - back) else {
-                break;
+        let tone = crate::gui::style::mix(color, Color::WHITE, 0.2);
+        let x_of = |t: f64| lane.x(t);
+        let last = (now / GAP).floor() as i64;
+        // Oldest first: the newest, biggest, over them, by the bead.
+        for n in (last - (LONG / GAP).ceil() as i64 - 1)..=last {
+            let Some(c) = self.crumb(n, now, (&x_of, p)) else {
+                continue;
             };
-            let left = 1.0 - (back / LONG) as f32;
-            let r = p * 0.15 * left.powf(0.6);
-            let bead = made::clay_at((lane.x(now - back), y), (r, r), tone, unit)
+            let corner = c.round * c.half.0.min(c.half.1) / unit;
+            let crumb = Clay::new(made::rect(c.at, c.half, unit), corner, tone)
                 .bead()
-                .height(0.4)
-                .emit(0.6)
-                .seed(role::TRAIL)
-                .salt(i as u32);
-            out.push(made::instance(
-                &bead.piece().faded(shown * left.sqrt()),
-                unit,
-            ));
+                .height(0.45)
+                .emit(0.5)
+                .seed(role::TAIL + c.number)
+                .shade_in(Color::BLACK);
+            out.push(made::instance(&crumb.piece().faded(shown * c.shown), unit));
         }
     }
 }
@@ -109,5 +181,95 @@ mod tests {
         assert_eq!(c.path.len(), 1);
         c.step(None);
         assert!(c.path.is_empty());
+    }
+
+    /// A lane 30 pixels a pill, its playhead at 300, 200 pixels a second;
+    /// the arrow on it a second at 120 frames a second, at 100 down for
+    /// half of it, then at 200; drawn at `shown`.
+    fn drawn(until: f64) -> (Vec<Instance>, Lane) {
+        let mut c = Comet::default();
+        let mut k = 0;
+        while f64::from(k) / 120.0 <= until + 1e-9 {
+            let t = f64::from(k) / 120.0;
+            c.step(Some((t, if t < 0.5 { 100.0 } else { 200.0 })));
+            k += 1;
+        }
+        let lane = Lane {
+            head: 300.0,
+            pps: 200.0,
+            band: (0.0, 400.0),
+            pill: 30.0,
+            now: until,
+        };
+        let mut out = Vec::new();
+        c.draw(&mut out, &lane, (Color::WHITE, 30.0), (1.0, 1.0));
+        (out, lane)
+    }
+
+    /// Crumbs break off the singer's bead and fall behind it: every one
+    /// smaller than the bead (which keeps its size: the crumbs are drawn
+    /// apart from it), behind the playhead, along the path the voice took
+    /// (the older ones where it was, the newer ones where it went), of
+    /// many sizes and never evenly spaced.
+    #[test]
+    fn crumbs_break_off_the_singer_and_follow_its_path() {
+        let (out, lane) = drawn(0.7);
+        assert!(out.len() >= 8 && out.iter().all(is_crumb), "{}", out.len());
+        let head = lane.pill * HEAD;
+        for i in &out {
+            assert!(i.shape[2] < head && i.shape[3] < head, "{:?}", i.shape);
+            assert!(i.shape[0] < lane.head, "{:?}", i.shape);
+        }
+        // Broken off before the jump (0.2 s back: 40 pixels, and as far as a
+        // crumb drifts behind and breaks off behind the playhead), where it
+        // was; since well after it, where it went.
+        let old: Vec<_> = out
+            .iter()
+            .filter(|i| i.shape[0] < lane.head - 66.0)
+            .collect();
+        let new: Vec<_> = out
+            .iter()
+            .filter(|i| i.shape[0] > lane.head - 30.0)
+            .collect();
+        assert!(!old.is_empty() && !new.is_empty());
+        assert!(old.iter().all(|i| (i.shape[1] - 100.0).abs() < 30.0));
+        assert!(new.iter().all(|i| (i.shape[1] - 200.0).abs() < 30.0));
+        // Of many sizes, and not a dotted line.
+        let sizes: Vec<f32> = out.iter().map(|i| i.shape[2]).collect();
+        let (lo, hi) = sizes
+            .iter()
+            .fold((f32::MAX, 0.0f32), |(a, b), &s| (a.min(s), b.max(s)));
+        assert!(hi > 2.0 * lo, "{lo} {hi}");
+        let mut xs: Vec<f32> = out.iter().map(|i| i.shape[0]).collect();
+        xs.sort_by(f32::total_cmp);
+        let gaps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+        let mean = gaps.iter().sum::<f32>() / gaps.len() as f32;
+        let spread = gaps.iter().map(|g| (g - mean).abs()).sum::<f32>() / gaps.len() as f32;
+        assert!(spread > 0.3 * mean, "{mean} {spread}");
+    }
+
+    /// A crumb shrinks and fades as it ages, and is the same at the same
+    /// moment whatever frames came before.
+    #[test]
+    fn a_crumb_shrinks_and_fades_as_it_ages() {
+        let mut c = Comet::default();
+        for k in 0..=120 {
+            c.step(Some((f64::from(k) / 120.0, 100.0)));
+        }
+        let x_of = |t: f64| 300.0 + ((t - 1.0) as f32) * 200.0;
+        // Crumbs alive now, then the same crumbs a little later.
+        let at = |now: f64, n: i64| c.crumb(n, now, (&x_of, 30.0));
+        let mut seen = 0;
+        for n in 45..81 {
+            let (Some(a), Some(b)) = (at(0.9, n), at(0.95, n)) else {
+                continue;
+            };
+            seen += 1;
+            assert!(b.half.0 < a.half.0 && b.half.1 < a.half.1, "{n}");
+            assert!(b.shown < a.shown, "{n}");
+            assert_eq!(a.number, b.number);
+        }
+        assert!(seen >= 3, "{seen}");
+        assert_eq!(drawn(0.7).0, drawn(0.7).0);
     }
 }

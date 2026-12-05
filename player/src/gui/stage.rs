@@ -36,7 +36,7 @@ mod arrow;
 mod atlas;
 mod badge;
 mod band;
-mod comet;
+pub mod comet;
 pub mod count;
 pub mod crumbs;
 mod effects;
@@ -704,7 +704,7 @@ impl Stage {
             .iter()
             .find_map(|h| y_of(h).map(|y| ((lane.x(h.t), y), h.hit, h.t)));
 
-        // The singer: where they are now, a trail of beads behind them.
+        // The singer: where they are now, crumbs breaking off behind them.
         let fresh = last_point.filter(|(_, _, t)| clock - t < ARROW_HOLD);
         self.run.arrow.step(fresh.map(|(p, _, _)| p.1), dt);
         let hitting = game && fresh.is_some_and(|f| f.1);

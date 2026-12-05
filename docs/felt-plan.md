@@ -429,16 +429,32 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   pushed colour is the pair's whatever the tier.
 - **Bursts** (`stage/crumbs.rs`): a word bursting flies apart along its
   line into beads of its pushed clay and felt chips (the accent, its
-  tier's colour lightened, its pair's chips): 5 + 1.5 a width beads (up
-  to 16), chips 1.6 a tier up plus 8 at full confetti (up to 14), arcing
-  out, falling and fading over the burst (0.5 s), a soft glow in the
-  light at a tier. Worked out afresh each frame from the burst's start
-  and the word's own number: no state, nothing left after a seek back.
-  The old gold drops and skin bits of the lane's words are gone.
-- **Singer, trail, rescue shot:** the singer a glowing bead of clay (the
-  accent on the note, coral off it, beating on the note); its trail nine
-  beads back along its path, shrinking (`comet.rs`); the sparks off it
-  stay (light). A rescue shot is a glowing clay bead with a dotted arc of
+  tier's colour lightened, its pair's chips): (8 + 2 a width) beads,
+  more held full and 10 % more a tier up (up to 28; every seventh a
+  chunk about twice a crumb's size), chips 2 a tier up plus 8 at full
+  confetti (up to 16). Thrown hard (10 to 18 half widths a second, more
+  held full and at a tier), mostly up, stretched along their way as they
+  leave and round again within a tenth of a second, slowing across,
+  falling; a third bounce once on the lane under the word (squashed as
+  they land) and settle. As it overfills its end at the playhead
+  squashes onto the lane (a clay piece wider and lower), flattening out
+  0.1 s after it tears; a flash of light along the word for 0.16 s at
+  the pop (at every tier, brighter at a higher one), the beads glowing
+  with it, then the tier's soft glow. All over with the burst (0.5 s).
+  Worked out afresh each frame from the burst's start and the word's
+  own number: no state, nothing left after a seek back. The old gold
+  drops and skin bits of the lane's words are gone.
+- **Singer, tail, rescue shot:** the singer a glowing bead of clay (the
+  accent on the note, coral off it, beating on the note), its size fixed
+  (`comet::HEAD`); its tail a comet's (`comet.rs`): crumbs of its clay
+  breaking off its back, one a 90th of a second at most (jittered, a
+  fifth skipped), each from its own place on the bead's back, of its
+  own size (mostly small, a few chunks) and shape (squashed, corners of
+  its own), drifting back and apart along the path the voice took over a
+  life of its own (0.11 to 0.45 s), shrinking and fading: dense and big
+  by the head, sparse and tiny at the end. Worked out from the path's
+  ring and the song's time, each crumb by its own number; the sparks
+  and stardust off it stay (light). A rescue shot is a glowing clay bead with a dotted arc of
   ten beads behind it, its landing a ring of light and its bead shrinking
   in (`shots.rs`).
 - **HUD:** the multiplier's disc, its rung's patch, the score's patch and
