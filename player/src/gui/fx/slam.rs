@@ -473,15 +473,20 @@ pub fn ink(
 /// The word's coverage at `at` (atlas pixels), as the shader reads it
 /// (`slam_cover`): `texel(x, y)` the atlas's coverage at a texel (0 to
 /// 1), read between texels as the GPU's linear filter does (each texel's
-/// middle at its halves, the atlas's edge held); none read outside the
-/// word's own texels `rect` (left, top, right, bottom: never another
-/// word's beside it); and the most of it round `at` as far as `r` (its
-/// outline: [`TAPS`] taps), all of it inside a letter.
+/// middle at its halves, the atlas's edge held); none outside the word's
+/// own texels `rect` (left, top, right, bottom), and inside them read
+/// between their middles only (held at the outermost's): the filter never
+/// weighs in a texel beside them (another word's, or what an atlas started
+/// again left there: lines along the word's box as it moves); and the most
+/// of it round `at` as far as `r` (its outline: [`TAPS`] taps), all of it
+/// inside a letter.
 pub fn cover(texel: &dyn Fn(i32, i32) -> f32, at: (f32, f32), rect: [f32; 4], r: f32) -> [f32; 2] {
     let tap = |(x, y): (f32, f32)| -> f32 {
         if x < rect[0] || y < rect[1] || x > rect[2] || y > rect[3] {
             return 0.0;
         }
+        let x = x.clamp(rect[0] + 0.5, rect[2] - 0.5);
+        let y = y.clamp(rect[1] + 0.5, rect[3] - 0.5);
         let (u, v) = (x - 0.5, y - 0.5);
         let (i, j) = (u.floor(), v.floor());
         let (fx, fy) = (u - i, v - j);
@@ -514,12 +519,15 @@ pub fn cover_wgsl() -> String {
 
 const COVER: &str = r"
 // The word's coverage at `at` (atlas pixels) in an atlas `side` square,
-// none outside its own texels `rect`.
+// none outside its own texels `rect`; read between their middles only, so
+// the filter never weighs in a texel beside them (another word's, or
+// what an atlas started again left there).
 fn slam_tap(at: vec2<f32>, rect: vec4<f32>, side: f32) -> f32 {
     if at.x < rect.x || at.y < rect.y || at.x > rect.z || at.y > rect.w {
         return 0.0;
     }
-    return textureSampleLevel(atlas, soft, at / side, 0.0).r;
+    let inside = clamp(at, rect.xy + vec2<f32>(0.5), rect.zw - vec2<f32>(0.5));
+    return textureSampleLevel(atlas, soft, inside / side, 0.0).r;
 }
 
 // Its coverage at `at`, and the most of it as far round as `r`: all of it

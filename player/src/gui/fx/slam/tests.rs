@@ -461,13 +461,15 @@ fn a_prismatic_row_shouts_in_the_rainbow() {
 
 /// The taps: a texel's own coverage at its middle, between texels the
 /// straight line; nothing read outside the word's own texels (another
-/// word beside it in the atlas); the outline the most within its reach;
-/// inside a letter, all of it.
+/// word beside it in the atlas, under it on the next shelf), not even
+/// weighed in by the filter within half a texel of their edge, from there
+/// or from as far as the outline reaches; the outline the most within its
+/// reach; inside a letter, all of it.
 #[test]
 fn the_taps_read_only_the_word_s_own_texels() {
     let texel = |x: i32, y: i32| -> f32 {
-        let (x, y) = (x.clamp(0, 31), y.clamp(0, 15));
-        if x >= 24 {
+        let (x, y) = (x.clamp(0, 31), y.clamp(0, 31));
+        if x >= 24 || y >= 16 {
             0.8 // Another word.
         } else if (8..12).contains(&x) {
             1.0
@@ -483,4 +485,24 @@ fn the_taps_read_only_the_word_s_own_texels() {
     assert_eq!(cover(&texel, (26.0, 4.5), rect, 2.0)[0], 0.0, "outside");
     let near = cover(&texel, (6.5, 4.5), rect, 2.0);
     assert!(near[1] >= 0.99 && near[0] < 0.2, "{near:?}");
+    // Within half a texel of its edges: its outermost texels' own.
+    assert_eq!(cover(&texel, (23.8, 4.5), rect, 0.5)[0], 27.0 / 64.0);
+    assert_eq!(cover(&texel, (24.0, 4.5), rect, 0.5)[0], 27.0 / 64.0);
+    assert_eq!(cover(&texel, (3.5, 15.9), rect, 0.5)[0], 18.0 / 64.0);
+    assert_eq!(cover(&texel, (23.9, 16.0), rect, 0.5)[0], 38.0 / 64.0);
+    // Its texels empty along an edge (as its pad is): nothing anywhere
+    // past it, for any reach of the outline, at any fraction of a texel.
+    let padded = |x: i32, y: i32| -> f32 {
+        // Whatever lies round it.
+        f32::from(u8::from(!((0..24).contains(&x) && (0..16).contains(&y))))
+    };
+    for i in 0..400 {
+        let f = i as f32 / 400.0;
+        for at in [(24.0 + f * 3.0, f * 16.0), (f * 24.0, 16.0 + f * 3.0)] {
+            for r in [0.6, 1.3, 2.7] {
+                let at = (at.0 - r * f, at.1 - r * (1.0 - f));
+                assert_eq!(cover(&padded, at, rect, r), [0.0; 2], "{at:?} {r}");
+            }
+        }
+    }
 }
