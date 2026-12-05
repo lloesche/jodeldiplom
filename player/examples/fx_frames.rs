@@ -19,11 +19,12 @@
 //! top tier's name or the multiplier). Its GPU time is what
 //! it adds to the window pass's step it draws in (`fx`, `stage`, `bursts`
 //! or `top`; the flight's `flights`), the median over a few frames. `--png OUT_DIR`: each frame
-//! whole as a PNG (`<effect>-<what>.png`).
+//! whole as a PNG (`<effect>-<what>.png`). `--theme NAME`: the game in
+//! that theme (its colours and dough; classic by default).
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example fx_frames --
-//!     PICTURE [--size WxH] [--density D] [--png OUT_DIR]
+//!     PICTURE [--size WxH] [--density D] [--png OUT_DIR] [--theme NAME]
 //! ```
 
 use std::path::Path;
@@ -38,6 +39,7 @@ use jodeldiplom::gui::fx::{By, Effects, Fx, Layer, Music, Use};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::gpu::StageFrame;
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
+use jodeldiplom::theme::Theme;
 
 #[path = "../tests/common/sung.rs"]
 mod sung;
@@ -60,6 +62,7 @@ fn frame_at(
     gpu: &mut Offscreen,
     story: &Arc<Showing>,
     (w, h): (u32, u32),
+    theme: &'static Theme,
 ) -> (BackdropFrame, StageFrame, Stage) {
     let (lyrics, melody) = song();
     let sung: Vec<&jodel_lyrics::Line> = lyrics.lines.iter().collect();
@@ -98,7 +101,11 @@ fn frame_at(
         };
         let backdrop = visualiser.step(&cue, (w, h), (1.0 / FPS) as f32);
         let picture = picture_at(&sung, now, &singing);
-        let song = Song::new(&singing, sung.clone(), Some(LENGTH));
+        let song = Song {
+            theme,
+            look: jodeldiplom::themes::dough::built_in(theme.name),
+            ..Song::new(&singing, sung.clone(), Some(LENGTH))
+        };
         let area = (0.0, 0.0, w as f32, h as f32);
         let frame = stage
             .scene(
@@ -365,12 +372,15 @@ fn main() {
         (w.parse().expect("W"), h.parse().expect("H"))
     });
     let png = after("--png").map(std::path::PathBuf::from);
+    let theme = after("--theme").map_or(&jodeldiplom::theme::CLASSIC, |name| {
+        Theme::named(name).unwrap_or_else(|| panic!("no theme named {name:?}"))
+    });
     let density: f32 = after("--density").map_or(2.0, |d| d.parse().expect("D"));
     let story = one_scene(&image::open(picture).expect("the picture").to_rgb8());
     let mut gpu = Offscreen::timed().expect("a GPU that times");
     gpu.set_density(density);
     println!("{}, {w}x{h}, {density} pixels to a point", gpu.name);
-    let (backdrop, base, mut stage) = frame_at(&mut gpu, &story, (w, h));
+    let (backdrop, base, mut stage) = frame_at(&mut gpu, &story, (w, h), theme);
     let area = (0.0, 0.0, w as f32, h as f32);
     println!("GPU ms, median: the window pass's step the effect draws in (what it adds)");
     for shot in &shots() {

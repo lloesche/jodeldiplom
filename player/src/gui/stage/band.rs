@@ -1,7 +1,10 @@
-//! The lane on the stage in felt ([`Stage::lane_felt`]): an opaque band of
-//! the theme's panel felt over the lane's glass ([`Lane::glass`], what the
-//! effects round the lane are placed by), standing a little and stitched
-//! round in the theme's thread, the pitches' rows pressed into it as
+//! The lane on the stage in felt ([`Stage::lane_felt`]): a see-through
+//! band of the theme's panel felt ([`SHOWS`]: the story's picture shows
+//! through it, as under the lyrics' pill) over the lane's glass
+//! ([`Lane::glass`], what the effects round the lane are placed by),
+//! standing a little and stitched
+//! round in the theme's thread (whole: the stitches, the grooves and the
+//! words on it stay opaque), the pitches' rows pressed into it as
 //! grooves, and the playhead a peg of the accent's clay across it. The
 //! words lie on it, cut where its edges are ([`Stage::lane_inside`]).
 
@@ -16,6 +19,11 @@ use crate::theme::Ui;
 /// The pitches' rows pressed into the lane: their heights (-1 to 1, as
 /// [`Lane::y`] takes them).
 const ROWS: [f32; 4] = [-0.75, -0.25, 0.25, 0.75];
+/// How much of the lane's felt shows over the picture behind it: very
+/// see-through, lighter than the lyrics' pill (0.84 of the ground), so the
+/// story's scenes read through the lane.
+pub(crate) const SHOWS: f32 = 0.55;
+
 /// How far in from the lane's ends its grooves and the words keep, in
 /// pills.
 const INSIDE: f32 = 0.55;
@@ -39,7 +47,11 @@ impl Stage {
         unit: f32,
     ) {
         let p = lane.pill;
-        let felt = made::felt_at(glass.middle, glass.half, p * 0.7, ui.panel, unit)
+        let fill = Color {
+            a: SHOWS,
+            ..ui.panel
+        };
+        let felt = made::felt_at(glass.middle, glass.half, p * 0.7, fill, unit)
             .height(0.9)
             .stitch(ui.stitch)
             .seed(role::LANE);

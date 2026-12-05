@@ -1,9 +1,10 @@
 //! The lyrics on fire: a lyric treatment. Flames lick up from the bottom
-//! of the line, heating its letters from their feet (orange, yellow, white
-//! hot where the flames are tallest) and burning low behind them, between
-//! the letters and over the small ones, sparks rising off them. The
-//! letters keep their shapes and stay bright, so the line reads as well
-//! as ever.
+//! of the line, heating its letters from their feet (orange to yellow
+//! where the flames are tallest, never white hot) and burning low behind
+//! them, between the letters and over the small ones, sparks rising off
+//! them. The letters keep their shapes and stay bright and strongly
+//! coloured, so the line reads as well as ever and the part sung (the
+//! stage treats it alone) stands out from the part still to sing.
 //!
 //! Its colours are the theme's fire's ([`crate::theme::Theme::fire`]).
 //!
@@ -34,6 +35,11 @@ pub(super) fn held(live: &Live) -> Option<[f32; 3]> {
     let s = live.strength;
     (s > 0.0).then_some([s, s, 0.0])
 }
+
+/// The heats the letters take ([`crate::theme::Ramp`]): from the first
+/// (over the flames' tips) by the second (at their roots), so at most
+/// the ramp's fourth stop (its yellow, as made), short of white hot.
+const HOT: (f32, f32) = (0.45, 0.35);
 
 /// How opaque the flames behind the letters are at most.
 const BED: f32 = 0.55;
@@ -68,8 +74,10 @@ pub fn lyric_fire(
     // height) and how hot they are this far up them.
     let tip = s * (0.4 + 1.1 * n);
     let k = sat(1.0 - z.max(0.0) / tip.max(1e-3));
-    // The letters heated from their feet: never darker than orange.
-    let hot = heat(0.55 + 0.45 * k, fire);
+    // The letters heated from their feet: never darker than orange, never
+    // white hot (the fire's strong colours to their feet, never the pale
+    // of the ink still to sing).
+    let hot = heat(HOT.0 + HOT.1 * k, fire);
     let tint = smoothstep(0.0, 0.35, k) * (0.6 + 0.35 * s);
     let letter = mix3(col, hot, tint);
     // The flames behind them: ragged tongues, deep red to orange (darker
@@ -117,7 +125,10 @@ pub fn lyric_fire(
 /// [`lyric_fire`] in WGSL: `lyric_fire` and its helpers (each named
 /// `lyric_fire_...`).
 pub fn wgsl() -> String {
-    format!("const LYRIC_FIRE_BED: f32 = {BED:?};\n{SHADER}")
+    format!(
+        "const LYRIC_FIRE_BED: f32 = {BED:?};\nconst LYRIC_FIRE_HOT: vec2<f32> = vec2<f32>({:?}, {:?});\n{SHADER}",
+        HOT.0, HOT.1
+    )
 }
 
 const SHADER: &str = r"
@@ -135,7 +146,7 @@ fn lyric_fire(col: vec3<f32>, a: f32, px: vec2<f32>, box: vec4<f32>, time: f32, 
         + 0.4 * vnoise(px.x / (l * 0.45) + 3.1, px.y / (l * 1.3) + t * 4.3);
     let tip = s * (0.4 + 1.1 * n);
     let k = clamp(1.0 - max(z, 0.0) / max(tip, 1e-3), 0.0, 1.0);
-    let hot = fx_heat(0.55 + 0.45 * k, fire);
+    let hot = fx_heat(LYRIC_FIRE_HOT.x + LYRIC_FIRE_HOT.y * k, fire);
     let tint = smoothstep(0.0, 0.35, k) * (0.6 + 0.35 * s);
     let letter = mix(col, hot, tint);
     let along = smoothstep(box.x, box.x + high * 0.4, px.x)
@@ -166,7 +177,7 @@ fn lyric_fire(col: vec3<f32>, a: f32, px: vec2<f32>, box: vec4<f32>, time: f32, 
 ";
 
 /// The quad of the line the treatments' references are drawn over.
-pub(super) const QUAD: [f32; 4] = [800.0, 1300.0, 2200.0, 1440.0];
+pub(crate) const QUAD: [f32; 4] = [800.0, 1300.0, 2200.0, 1440.0];
 
 /// Pixels over a line's quad (and just past its ends), its letters'
 /// colours and coverage, strengths, times and looks: a treatment's

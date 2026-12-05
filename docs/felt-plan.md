@@ -13,10 +13,17 @@ for looks and maths only, never to be copied in as is.
 
 ## What was decided
 
-- **Karaoke screen, direction A.** An opaque felt lane with pitch
-  grooves, its felt stitched. Words are clay pieces, the lyrics plain on
+- **Karaoke screen, direction A.** A felt lane with pitch grooves, its
+  felt stitched (opaque at first; see-through since 2026-12-05, below). Words are clay pieces, the lyrics plain on
   a soft felt pill. The mockups: `after/karaoke-a.png` and
   `fix/karaoke-dough-yellow.png`.
+- **See-through lane (2026-12-05, the owner).** The lane's felt is very
+  see-through, like the lyrics' pill or lighter, so the story's generated
+  scenes show through it; its stitches, grooves, the playhead's peg and
+  the words stay opaque. This overrides direction A's opaque lane.
+- **Count-in on top (2026-12-05, the owner).** The 3-2-1 count-in (and
+  the cue after a break) is drawn last, over the lane and everything, at
+  the start and on resuming after a pause.
 - **HUD.** The multiplier sits on a clay disc, its rung on a felt patch.
   The meter is clay pressed into a felt groove, with clay LEDs for the
   tier marks. The score sits on a felt patch. Progress is phrases as clay
@@ -366,8 +373,10 @@ The Karaoke screen (`player/src/gui/stage/`) is drawn in the menus' felt
 and clay (`shapes::made`, each piece's hand fixed by a role of its own,
 `made::role::LANE` … `CRUMB`), on stage 1's dough:
 
-- **Lane** (`stage/band.rs`): an opaque band of the theme's panel felt
-  over the lane's glass (the box the effects round the lane are placed
+- **Lane** (`stage/band.rs`): a see-through band of the theme's panel
+  felt (`band::SHOWS`, 0.55 of it over the picture; the material keeps a
+  stitch as opaque as its thread whatever the felt's own, so the
+  stitches stay whole) over the lane's glass (the box the effects round the lane are placed
   by, unchanged), standing a little, stitched in the theme's thread; four
   pitch grooves pressed in in the ground felt; the playhead a peg of the
   accent's clay. The words are cut where its felt ends
@@ -429,7 +438,11 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   keep clear stays the strip's, the shout being drawn over everything.
 - **Lyrics** (`lines.rs`): plain (no outline), the line coming in the dim
   ink, the part sung in the accent, on a soft pill of the ground felt
-  (84 %) as wide as the widest line shown.
+  (84 %) as wide as the widest line shown. A lyric treatment (on fire,
+  frosted) goes on the part sung alone; the part still to sing steps back
+  while one is on (`still_to_sing`), so the split reads at a glance.
+- **Count-in** (`scene.rs`): drawn last, in the shapes over everything,
+  after Next's button, kept above the controls' bar as before.
 - **Pair per song** (`Stage::pair`): `Look::pair_for(cover, path)` once
   while the theme, the catalog's revision, the cover and the song stay
   the same, kept as a shared `Arc` (a missed word's grey pair once a
@@ -622,6 +635,36 @@ About 0.1 ms more at the stage step a frame at the Diva peak (the coins', the fl
 **To see it**: `cargo run -p jodeldiplom --example theme_sprites -- OUT
 --scale 2` (every theme's coins, flight, bulbs and falling felt on its
 ground felt); `frame_cost --png` in every theme.
+## The owner's fixes of 2026-12-05 as built
+
+- **See-through lane** (`stage/band.rs`, `band::SHOWS`): the lane's felt
+  covers 0.55 of the picture behind it (the panel felt; the lyrics' pill
+  is the darker ground at 0.84), so the story's scenes read through it.
+  The material (`widgets/plate/surface.wgsl`, `surface_made`) keeps a
+  stitch as opaque as its thread whatever its felt's own, so the
+  stitches stay whole; the grooves, the playhead's peg and the words are
+  pieces of their own and stay opaque. Over a bright, busy beach scene
+  the words, the grooves and the stitches read in every theme
+  (`frame_cost --png`). The felt is as dear as before: the stage step's
+  median on the RTX 5080, 3024 × 1964, normal 0.319 ms before, 0.320
+  after; Diva 0.480 / 0.475; the felt kind alone 0.439 / 0.432 (the
+  frames' other steps moved with the GPU's clock alike, untouched code
+  included). Baking the lane, should the Mac need it, still works: the
+  bake keeps its alpha.
+- **Count-in on top** (`stage/scene.rs`): the count-in (and the cue after
+  a break) goes last into the shapes over everything, after Next's
+  button, kept above the controls' bar as before; it was in the shapes
+  under the lane, hidden by its felt once the lane was opaque.
+  `tests/count_in.rs` holds it, at the start and on resuming mid-song
+  over a song with notes; `patch_frames count` also shoots it on
+  resuming (`resumeN`).
+- **The line sung's split** (`stage/lines.rs`, `fx::Treat::apply`,
+  `stage.wgsl`'s `text`): a lyric treatment goes on the part sung alone,
+  the part still to sing plain and stepping back while one is on (the dim
+  ink, then 0.45 towards the ground, fully by 0.3); the fire heats the
+  letters to the ramp's fourth stop at most (short of white hot), the
+  frost turns them a strong ice blue. A test holds the two sides 0.15 apart
+  in OKLab in every theme, treatment and strength.
 ## Verification
 
 - **Unit tests:** pair choice, chip-set rule, ink choice, the dye rules

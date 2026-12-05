@@ -12,7 +12,8 @@
 //!   of a second in: glowing in full), `OUT_DIR/score-WxH-POINTS-swollen.png`;
 //! - `count`: the count-in's round patch at each number, as it starts and
 //!   halfway through its beat, and the cue after a break, before the
-//!   singing, `OUT_DIR/count-WxH-WHAT.png`.
+//!   singing, and on resuming after a pause well into the song (over the
+//!   lane and its words: `resumeN`), `OUT_DIR/count-WxH-WHAT.png`.
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example patch_frames -- badge|score|count OUT_DIR
@@ -153,7 +154,7 @@ fn cases(piece: &str) -> Vec<Case> {
                     }),
                 ));
             }
-            (all.into_iter())
+            let mut cases: Vec<Case> = (all.into_iter())
                 .map(|(name, make)| Case {
                     name,
                     streak: (0, 0),
@@ -163,7 +164,24 @@ fn cases(piece: &str) -> Vec<Case> {
                     make,
                     crop: count_box,
                 })
-                .collect()
+                .collect();
+            // Resuming after a pause, well into the song: the lane full of
+            // words, the controls' bar still showing.
+            for n in [1usize, 2, 3] {
+                cases.push(Case {
+                    name: format!("resume{n}"),
+                    streak: (0, 0),
+                    at: 12.0,
+                    after: 0,
+                    make: Box::new(move |p, _| KaraokePicture {
+                        count: Some((n, 0.2)),
+                        controls: Some(1.0),
+                        ..p
+                    }),
+                    crop: count_box,
+                });
+            }
+            cases
         }
         _ => panic!("badge, score or count"),
     }

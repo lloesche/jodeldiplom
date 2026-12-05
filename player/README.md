@@ -1114,8 +1114,9 @@ a pitch of its own between its neighbours').
 **In the window** (where it draws with the GPU) they run along a lane
 across the upper half of the screen towards a playhead a little left of
 the middle, 4 s of the song ahead of it. The stage is felt and clay
-(`docs/felt-plan.md`): the lane an opaque band of the theme's felt,
-stitched round, its pitches' rows pressed in as grooves, the playhead a
+(`docs/felt-plan.md`): the lane a see-through band of the theme's felt
+(the story's scenes show through it; its stitches, grooves and words stay
+opaque), stitched round, its pitches' rows pressed in as grooves, the playhead a
 peg of the accent's clay. Each word is a string of dough through its
 notes, as long as it is sung (its text made smaller to fit before the
 next word; a one-note word a straight piece of clay), its label on its
@@ -1131,7 +1132,11 @@ the playhead, gliding to your pitch (a spring that settles in about
 40 ms, at any frame rate), a trail of smaller beads behind it, sparks
 off it on the note. A word missed turns grey and is squashed flat. The
 line sung (filling word by word, the part sung in the accent) and the
-next are plain at the bottom on a soft felt pill, and along the bottom
+next are plain at the bottom on a soft felt pill; a lyric treatment (the
+line on fire, frosted) goes on the part sung alone, in strong colours to
+its letters' feet, and the part still to sing steps back (dimmer) while
+it is on, so where you are reads at a glance (`gui::stage::lines`' test
+holds the two at least 0.15 apart in OKLab in every theme); and along the bottom
 edge the song's progress, its sung stretches apart from the breaks and
 instrumental parts (4 s or more without singing). All of it is drawn by
 the GPU each frame (shapes as signed distances, the felt and clay by the
@@ -1236,7 +1241,9 @@ rainbow and the lane's glow are held to a share on the felt, the bulbs'
 glow ends well before the line, the slammed word lands between the top of the screen and the lane
 (never over the notes or the lyrics), the coins cross the line in a few
 hundredths of a second, and the line on fire keeps its letters' shapes
-and brightness. Each of these is an effect the tier's row lists in the
+and brightness, on the part sung only. The count-in is drawn last, over
+everything (the lane, the effects, the shapes over everything), at the
+start and on resuming alike. Each of these is an effect the tier's row lists in the
 tier table (`tiers.rs`, a row a tier: its bars, its rung, its colours,
 glow, sounds and sticker; the effects are `gui::fx`): held while the
 singing is at the tier (eased between the rows as the glow eases),

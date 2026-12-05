@@ -249,12 +249,17 @@ pub fn with_effects(
         &mut Vec::new(),
     );
     if let (Some(t), At::Screen { band, .. }) = (fx::treatment(Text::Sung, &drawn), screen) {
-        // The line sung: the text in the lyric band with a split along it.
+        // The line sung: the text in the lyric band with a split along it,
+        // its part still to sing stepping back as the stage has it.
+        let rest = jodeldiplom::gui::stage::still_to_sing(&f.theme.ui, t.level());
         let sung = f
             .instances
             .iter_mut()
             .filter(|i| i.is(Shape::Text) && i.params[1].is_finite() && i.quad[3] > band.0);
-        sung.for_each(|i| t.apply(i));
+        sung.for_each(|i| {
+            t.apply(i);
+            i.color = [rest.r, rest.g, rest.b, i.color[3]];
+        });
     }
     let y = glass.middle.1;
     let tip = (lane.head + lane.pill * 0.42, y);

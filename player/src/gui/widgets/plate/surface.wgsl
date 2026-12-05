@@ -167,7 +167,13 @@ fn surface_made(pc: PieceIn, q: vec2<f32>, b: vec3<f32>, st: vec4<f32>, shaded: 
         h = h + sqrt(st.y) * 0.9 * scale * st.x;
     }
     s.albedo = col;
-    s.alpha = max(cover, stray) * pc.fill.a;
+    // See-through felt (the stage's lane) keeps its stitches whole: a
+    // stitch covers as much as its thread shows, whatever the felt's own.
+    var thread_a = 0.0;
+    if pc.thread.a > 0.0 {
+        thread_a = st.x * pc.thread.a;
+    }
+    s.alpha = max(cover, stray) * max(pc.fill.a, thread_a);
     s.h = h;
     if shaded > 0.0 {
         let a = shaded * pc.fill.a;

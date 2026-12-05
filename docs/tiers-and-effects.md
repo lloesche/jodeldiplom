@@ -130,7 +130,16 @@ one or more ways:
   and clay, `fx::crafts`);
 - **lyric treatments:** a function of a letter's colour and coverage, a
   pipeline each (`stage::gpu::Group::Lyric`), on the shouts or the line
-  sung: the rainbow, the lyrics on fire, frosted;
+  sung: the rainbow, the lyrics on fire, frosted. On the line sung a
+  treatment goes on the part sung alone (`fx::Treat::apply` marks the
+  text, the stage's shader leaves the part still to sing plain); the
+  letters keep strong colours down to their feet (the fire short of white
+  hot, the frost a strong ice blue), and the part still to sing steps
+  back to the dim ink and towards the pill's ground as the treatment grows
+  (fully by 0.3, Amazing's fire: `stage::lines::still_to_sing`). A test
+  holds the two sides at least 0.15 apart in OKLab, row by row of the
+  letters, in every theme, every treatment and none (plain, the accent on
+  Classic's cream is 0.16);
 - **bursts:** a record for the particles' pass, worked out in its vertex
   shader: the step-up, the jackpot, the flight at the top (angels,
   ghosts, disco balls, beach balls, crows: figure by figure behind the

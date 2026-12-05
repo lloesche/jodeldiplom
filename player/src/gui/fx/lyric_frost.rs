@@ -1,9 +1,11 @@
 //! The lyrics frosted: a lyric treatment. Frost creeps over the line's
 //! letters from their edges (their tops and feet first, then the line's
-//! ends) as the strength grows: the letters turn pale and cold, keeping a
-//! little of their colour (gold sung, white to come), veined with blue
-//! ice crystals, glints twinkling on and round them. The letters keep
-//! their shapes and stay light, so the line reads as well as ever.
+//! ends) as the strength grows: the letters turn a strong ice blue,
+//! keeping a little of their colour, veined with paler ice crystals,
+//! glints twinkling on and round them. The letters keep their shapes and
+//! stay light and strongly coloured, so the line reads as well as ever
+//! and the part sung (the stage treats it alone) stands out from the part
+//! still to sing.
 //!
 //! [`lyric_frost`] is the shader's reference ([`wgsl`]: `lyric_frost`),
 //! held to it on the GPU ([`REFERENCE`]). Its look ([`Spec::params`]): `y`
@@ -27,12 +29,12 @@ pub const SPEC: Spec = Spec {
     ..Spec::NONE
 };
 
-/// The letters' cold: how much they pale towards white, and the blue they
-/// are lit with.
-const PALE: f32 = 0.6;
-const COLD: [f32; 3] = [0.88, 0.95, 1.0];
+/// The letters' cold: how much of their colour gives way to ice, and the
+/// ice: a strong blue, never the pale of the ink still to sing.
+const ICED: f32 = 0.85;
+const COLD: [f32; 3] = [0.2, 0.72, 1.0];
 /// The ice crystals' colour, and the glints'.
-const VEIN: [f32; 3] = [0.55, 0.78, 1.0];
+const VEIN: [f32; 3] = [0.72, 0.9, 1.0];
 const GLINT: [f32; 3] = [0.92, 0.97, 1.0];
 
 /// A lyric's colour `col` (straight, 0 to 1) and coverage `a` at pixel
@@ -76,8 +78,8 @@ pub fn lyric_frost(
     let r1 = 1.0 - (2.0 * n1 - 1.0).abs();
     let r2 = 1.0 - (2.0 * n2 - 1.0).abs();
     let crystal = smoothstep(0.8, 0.97, r1).max(smoothstep(0.82, 0.98, r2) * 0.8) * frost;
-    // The letters paled and lit cold, veined.
-    let cold = [0, 1, 2].map(|i| (col[i] + (1.0 - col[i]) * PALE) * COLD[i]);
+    // The letters turned to ice, veined.
+    let cold = mix3(col, COLD, ICED);
     let letter = mix3(col, cold, frost * (0.7 + 0.3 * s));
     let letter = mix3(letter, VEIN, crystal * 0.55);
     // The glints: one in some cells of a grid, each twinkling in its own
@@ -120,7 +122,7 @@ pub fn lyric_frost(
 pub fn wgsl() -> String {
     let v = |c: [f32; 3]| format!("vec3<f32>({:?}, {:?}, {:?})", c[0], c[1], c[2]);
     format!(
-        "const LYRIC_FROST_PALE: f32 = {PALE:?};\nconst LYRIC_FROST_COLD: vec3<f32> = {};\nconst LYRIC_FROST_VEIN: vec3<f32> = {};\nconst LYRIC_FROST_GLINT: vec3<f32> = {};\n{SHADER}",
+        "const LYRIC_FROST_ICED: f32 = {ICED:?};\nconst LYRIC_FROST_COLD: vec3<f32> = {};\nconst LYRIC_FROST_VEIN: vec3<f32> = {};\nconst LYRIC_FROST_GLINT: vec3<f32> = {};\n{SHADER}",
         v(COLD),
         v(VEIN),
         v(GLINT),
@@ -146,7 +148,7 @@ fn lyric_frost(col: vec3<f32>, a: f32, px: vec2<f32>, box: vec4<f32>, time: f32,
     let r1 = 1.0 - abs(2.0 * n1 - 1.0);
     let r2 = 1.0 - abs(2.0 * n2 - 1.0);
     let crystal = max(smoothstep(0.8, 0.97, r1), smoothstep(0.82, 0.98, r2) * 0.8) * frost;
-    let cold = (col + (vec3<f32>(1.0) - col) * LYRIC_FROST_PALE) * LYRIC_FROST_COLD;
+    let cold = mix(col, LYRIC_FROST_COLD, LYRIC_FROST_ICED);
     var letter = mix(col, cold, frost * (0.7 + 0.3 * s));
     letter = mix(letter, LYRIC_FROST_VEIN, crystal * 0.55);
     let v = clamp((px.y - box.y) / high, 0.0, 1.0);

@@ -222,7 +222,9 @@ fn pill(o: Out, p: vec2<f32>, bubble: bool) -> vec4<f32> {
 }
 
 // Text: its coverage from the atlas, filled left of the split, in its
-// pipeline's lyric treatment (`treat`; plain text as it is).
+// pipeline's lyric treatment (`treat`; plain text as it is): on all of it,
+// or (`strain.w` set: the line sung, `fx::Treat::apply`) on the part sung
+// alone, the part still to sing plain.
 fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     let t = (p - o.quad.xy) / max(o.quad.zw - o.quad.xy, vec2<f32>(1.0));
     // Kept inside its own texels (their centres): never a column of the
@@ -231,6 +233,13 @@ fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     let uv = texel / screen.atlas;
     let a = textureSampleLevel(atlas, soft, uv, 0.0).r;
     let filled = smoothstep(o.params.y - 0.75, o.params.y + 0.75, p.x);
+    if o.strain.w > 0.5 {
+        let sung = treat(o.color2.rgb, o.color2.a * a, o, p);
+        let rest = o.color.a * a;
+        let alpha = mix(sung.a, rest, filled);
+        let premul = mix(sung.rgb * sung.a, o.color.rgb * rest, filled);
+        return over_plus(premul / max(alpha, 1e-6), alpha, vec3<f32>(0.0));
+    }
     let col = mix(o.color2.rgb, o.color.rgb, filled);
     let alpha = mix(o.color2.a, o.color.a, filled) * a;
     let c = treat(col, alpha, o, p);

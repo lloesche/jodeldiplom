@@ -1,10 +1,10 @@
 //! The stage's scene as the window draws it ([`Stage::scene`]): the result
 //! screen while one shows; else the song's lane where the stage draws it
-//! or the lyrics set in the middle where it does not, the count-in and the
-//! score under either (where the window's pixmap had them); and Next's
-//! button over it all while Karaoke mode waits for it ([`super::next`]);
-//! nothing where none of those shows. What takes clicks in it is kept as
-//! drawn ([`Stage::targets`]).
+//! or the lyrics set in the middle where it does not, the score under
+//! either (where the window's pixmap had it); Next's button over it all
+//! while Karaoke mode waits for it ([`super::next`]); and the count-in
+//! over everything, last; nothing where none of those shows. What takes
+//! clicks in it is kept as drawn ([`Stage::targets`]).
 
 use super::gpu::StageFrame;
 use super::lyrics::Which;
@@ -18,9 +18,10 @@ impl Stage {
     /// screen (in `tint`) while one shows; else `song`'s lane where the
     /// stage draws it (`lane`: [`super::wanted`]) at `heard` seconds into
     /// it, `dt` after the frame before, or the lyrics set in the middle
-    /// where it does not; the count-in and the score under it, kept above
-    /// the controls' bar while it shows; and Next's button over it all
-    /// while the mode waits for it. None where there is nothing to draw.
+    /// where it does not; the score under it, kept above the controls' bar
+    /// while it shows; Next's button over it all while the mode waits for
+    /// it; and the count-in (or the cue) over everything, drawn last, kept
+    /// above the controls' bar too. None where there is nothing to draw.
     pub fn scene(
         &mut self,
         (song, lane): (&Song, bool),
@@ -35,17 +36,20 @@ impl Stage {
         }
         self.targets.clear();
         // What lies under the lane (as the pixmap did): the lines set in
-        // the middle, the count-in, the score; over it, the bubbles of
-        // the lines set in the middle.
+        // the middle, the score; over it, the bubbles of the lines set in
+        // the middle. The count-in (and the cue after a break) over it all.
         let (mut under, mut over, mut sprays) = (Vec::new(), Vec::new(), Vec::new());
+        let mut count = Vec::new();
         let which = if lane { Which::Info } else { Which::All };
         let into = (&mut under, &mut over, &mut sprays);
         let rim = self.lyrics(into, picture, (area, which));
-        self.count(&mut under, picture, area, song.theme);
+        self.count(&mut count, picture, area, song.theme);
         self.score(&mut under, picture, area, dt, song.theme);
         if picture.controls.is_some() {
             let (x, y, w, h) = area;
-            clip(&mut under, 0, [x, y, x + w, y + h * (1.0 - picture.bar)]);
+            let above = [x, y, x + w, y + h * (1.0 - picture.bar)];
+            clip(&mut under, 0, above);
+            clip(&mut count, 0, above);
         }
         let word = picture.next.map_or("Next", |n| n.word.text());
         let place = Place::of(self, area, picture.reach, word);
@@ -81,6 +85,9 @@ impl Stage {
         if let Some(look) = button {
             self.next_button(&mut frame.top, &place, look, song.theme);
         }
+        // The count-in last of all: over the lane, the effects and the
+        // shapes over everything, at the start and on resuming alike.
+        frame.top.append(&mut count);
         frame.uploads.append(&mut self.atlas.uploads);
         let empty = frame.behind.is_empty()
             && frame.instances.is_empty()
