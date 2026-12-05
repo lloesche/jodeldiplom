@@ -12,11 +12,11 @@
 //!   `include_bytes!` as `EMBEDDED_FONTS`; the binary includes that file
 //!   and hands the fonts to the library. Without them the window uses the
 //!   embedded Cascadia Mono.
-//! - Its icon on Windows (GNU and GNU-LLVM targets): `windres` compiles
-//!   `assets/jodeldiplom.rc` into an object linked into the executable.
-//!   `WINDRES` names another resource compiler; without one the
-//!   executable builds without its icon (the window still sets it at run
-//!   time).
+//! - Its icon on Windows: `assets/jodeldiplom.rc` compiled and linked into
+//!   the executable, by `windres` on GNU and GNU-LLVM targets (`WINDRES`
+//!   names another) and by the Windows SDK's `rc.exe` on MSVC (`RC` names
+//!   another). No resource compiler is a build error, never an executable
+//!   without its icon.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -142,8 +142,10 @@ fn windows_icon() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let rc = manifest.join("assets/jodeldiplom.rc");
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        println!("cargo:warning=no icon in jodeldiplom.exe: MSVC targets are not set up for it");
+        msvc_icon(&rc);
         return;
     }
     let windres = env::var("WINDRES").unwrap_or_else(|_| {
@@ -158,11 +160,10 @@ fn windows_icon() {
             format!("{arch}-w64-mingw32-windres")
         }
     });
-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("jodeldiplom-icon.o");
     let status = Command::new(&windres)
         .arg("--input")
-        .arg(manifest.join("assets/jodeldiplom.rc"))
+        .arg(&rc)
         .arg("--include-dir")
         .arg(manifest.join("assets"))
         .arg("--output-format=coff")
@@ -173,7 +174,59 @@ fn windows_icon() {
         Ok(s) if s.success() => {
             println!("cargo:rustc-link-arg-bin=jodeldiplom={}", out.display());
         }
-        Ok(s) => println!("cargo:warning=no icon in jodeldiplom.exe: {windres} failed ({s})"),
-        Err(e) => println!("cargo:warning=no icon in jodeldiplom.exe: {windres}: {e}"),
+        Ok(s) => panic!("the icon: {windres} failed ({s})"),
+        Err(e) => panic!(
+            "the icon: {windres} not found ({e}); install mingw-w64's binutils or set WINDRES"
+        ),
     }
+}
+
+/// The icon on an MSVC target: the Windows SDK's `rc.exe` (`RC` if set, else
+/// the newest SDK's for the host) compiles the script into a `.res` the
+/// linker takes as it is. No SDK is an error, never an exe without its icon.
+fn msvc_icon(rc_file: &Path) {
+    println!("cargo:rerun-if-env-changed=RC");
+    let rc = env::var("RC")
+        .map(PathBuf::from)
+        .ok()
+        .or_else(sdk_rc)
+        .unwrap_or_else(|| {
+            panic!(
+                "the icon: no rc.exe; install the Windows SDK (Visual Studio Installer, \
+             \"Windows 11 SDK\") or set RC to its rc.exe"
+            )
+        });
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("jodeldiplom-icon.res");
+    let status = Command::new(&rc)
+        .arg("/nologo")
+        .arg("/fo")
+        .arg(&out)
+        .arg(rc_file)
+        .current_dir(rc_file.parent().unwrap())
+        .status();
+    match status {
+        Ok(s) if s.success() => {
+            println!("cargo:rustc-link-arg-bin=jodeldiplom={}", out.display());
+        }
+        Ok(s) => panic!("the icon: {} failed ({s})", rc.display()),
+        Err(e) => panic!("the icon: {}: {e}", rc.display()),
+    }
+}
+
+/// The newest Windows 10/11 SDK's `rc.exe` for this host, if one is installed.
+fn sdk_rc() -> Option<PathBuf> {
+    let root = env::var_os("ProgramFiles(x86)").map(PathBuf::from)?;
+    let bin = root.join("Windows Kits").join("10").join("bin");
+    let host = match env::var("HOST").unwrap_or_default().split('-').next() {
+        Some("aarch64") => "arm64",
+        Some("x86_64") => "x64",
+        _ => "x86",
+    };
+    let mut versions: Vec<PathBuf> = std::fs::read_dir(&bin)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join(host).join("rc.exe").is_file())
+        .collect();
+    versions.sort();
+    versions.pop().map(|v| v.join(host).join("rc.exe"))
 }
