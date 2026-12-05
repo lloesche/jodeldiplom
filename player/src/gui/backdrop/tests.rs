@@ -225,6 +225,7 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
             beat: 1.0,
             on: 3.0,
             title: 0.0,
+            started: false,
         });
         let next = waiting_for(&state, Some(&before), covers);
         assert!(matches!(next, Shows::Waiting(Some(_))), "{next:?}");

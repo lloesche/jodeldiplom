@@ -37,6 +37,11 @@ pub struct Countdown {
     /// Seconds from when the song starts to be heard (its lead's start)
     /// before the count may begin: the title's time, or none.
     pub title: f64,
+    /// Whether the engine has started its track (told as a track started,
+    /// after Next sent it): a pause or a stop from then on is of this
+    /// playback and gives the count-in up (`karaoke::paused_or_stopped`);
+    /// one before is of what played before Next.
+    pub started: bool,
 }
 
 impl Countdown {
@@ -54,6 +59,7 @@ impl Countdown {
             beat: COUNT_STEP,
             on: on.max(0.0),
             title: 0.0,
+            started: false,
         }
     }
 

@@ -1228,6 +1228,7 @@ fn main() {
                             beat: 0.5,
                             on: 0.75,
                             title: 0.0,
+                            started: false,
                         });
                 k
             }),

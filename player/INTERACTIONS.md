@@ -541,15 +541,22 @@ really found, as its workers tell it: never a progress they did not tell.
   It follows the audio clock, drawn from the positions heard. The lines
   stay readable under the numbers. `esc` in the silence before the song
   calls the start off, and the song is held at its start again; in its
-  intro the song plays on, and `space` pauses it there. A pause before
-  the first word (`space` in the intro or during its "3", "2", "1", or the
-  engine pausing on its own) gives the song's count-in up: no number stays
-  on the screen, the stage shows "Resume", and Resume brings a count-in of
-  its own; the song's count comes again before its first word only where
-  it fits whole after where it went on (K5b).
+  intro the song plays on, and `space` pauses it there. A pause or a stop
+  of the song heard before its first word (`space` or the stage's pause in
+  the intro or during its "3", "2", "1", a playback failure) gives the
+  song's count-in up: no number stays on the screen, and the stage shows
+  "Resume" (after a failure "Next", the song held at its start). Resume
+  brings a count-in of its own; the song's count comes again before its
+  first word only where it fits whole after where it went on (K5b). Only
+  the engine's word that it paused or stopped counts, and only once it
+  has started Next's track: a pause told late, for what played before
+  Next, leaves Next's count-in as it is.
   - `start_counts_in_three_seconds_whatever_the_song`
   - `a_pause_in_the_intro_during_the_count_in_shows_resume`
   - `an_engine_pause_in_the_intro_shows_resume`
+  - `next_while_still_seen_paused_keeps_its_count_in`
+  - `a_late_pause_keeps_the_count_in_next_gave`
+  - `a_failure_during_the_count_in_leaves_next_on_the_stage`
   - `the_count_in_ends_as_the_first_word_is_sung`
   - `the_title_fades_before_the_count_and_the_music_waits_for_it`
   - `lyrics_are_asked_for_on_the_tab_and_follow_the_song`

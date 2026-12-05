@@ -607,8 +607,8 @@ fn engine_event(state: &mut State, event: Event) {
                 playing.position = 0.0;
                 playing.clipped = 0;
             }
-            if new == PlayState::Paused {
-                karaoke::paused(state);
+            if matches!(new, PlayState::Paused | PlayState::Stopped) {
+                karaoke::paused_or_stopped(state);
             }
         }
         Event::TrackStarted(start) => {
@@ -617,7 +617,7 @@ fn engine_event(state: &mut State, event: Event) {
             // made here and not yet answered).
             let row = queue::started_row(state, start.index, &start.info.path);
             draft::track_started(state, row);
-            karaoke::track_started(state);
+            karaoke::track_started(state, row);
             // Another track has stems of its own (or none) to find out.
             state.desk.parts_failed.retain(|&i| i == start.index);
             let playing = &mut state.playing;
@@ -675,6 +675,10 @@ fn engine_event(state: &mut State, event: Event) {
                 .unwrap_or_default();
             let tail = if skipped { " (skipped)" } else { "" };
             state.error(format!("{name}{error}{tail}"));
+            // Not skipped: playback stops.
+            if !skipped {
+                karaoke::failed(state, index);
+            }
         }
         Event::Notice { message, .. } => state.info(message),
         Event::Transition(t) => draft::transition_event(state, t),
