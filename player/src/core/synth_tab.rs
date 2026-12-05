@@ -5,9 +5,11 @@
 //! the instrument selected is loaded into the editor in the middle: its patch
 //! (its engine, its envelope, its parameters, by their tables:
 //! [`jodel_synth::params`]), a layered instrument's layers each edited on its
-//! own. An edit lives in the state's book of instruments
-//! ([`crate::core::book`]) until it is saved or discarded, each a step of
-//! the tab's history ([`crate::core::history`]: `ctrl+z` undoes it); the
+//! own, added, taken out, moved and swapped ([`layers`]: a patch made
+//! layered too). An edit lives in the state's books of instruments and
+//! their layers ([`crate::core::book`]) until it is saved or discarded,
+//! each a step of the tab's history ([`crate::core::history`]: `ctrl+z`
+//! undoes it); the
 //! header's actions write the library ([`library`]: New, Save, Save as, As
 //! built, Discard edits, Rename, Delete), the name a new instrument is given checked as
 //! the library checks it. The keyboard plays the instrument selected, as
@@ -16,8 +18,10 @@
 //! and up), each note held as long as its key (its own: the others held
 //! hold on); a layered instrument's note is struck on every layer.
 
+pub mod layers;
 mod library;
 
+pub use layers::{LayerAsk, LayerChoice, LayerOption, PickFor, Picking};
 pub(crate) use library::InstrumentLibrary;
 
 pub use crate::core::header::{Ask, Can, Prompt, Refusal, Search};
@@ -62,6 +66,8 @@ pub struct SynthTab {
     pub octave: i32,
     /// The parameter whose slider the pointer holds.
     pub dragging: Option<usize>,
+    /// The list a layer is chosen from, while it is open ([`layers`]).
+    pub picking: Option<Picking>,
 }
 
 /// The pointer and the window on the tab.
@@ -107,6 +113,15 @@ pub enum SynthAction {
     Press(Option<f32>),
     /// Every key let go of (the window left).
     LetGo,
+    /// A layer action ([`layers`]): the list opened to add or swap one,
+    /// the layer shown taken out or moved.
+    Layers(LayerAsk),
+    /// A layer chosen from the list open.
+    LayerChoose(LayerChoice),
+    /// The list closed, nothing chosen.
+    LayerClose,
+    /// The layer shown heard alone, once (middle C).
+    LayerSolo,
 }
 
 /// The instruments listed: the library's, those whose names hold the search
@@ -122,18 +137,15 @@ pub fn selected(state: &State) -> Option<&Entry> {
 }
 
 /// The selected instrument's patches, each by its instrument's name, as the
-/// book has them (edited, saved, or built in): a patch's itself, a layered
-/// instrument's each layer (one that is no patch passed over).
+/// books have them (edited, saved, or built in): a patch's itself, a layered
+/// instrument's each layer, as edited (one that is no patch passed over).
 pub fn patches(state: &State) -> Vec<(String, Patch)> {
     let Some(entry) = selected(state) else {
         return Vec::new();
     };
-    (state
-        .patches
-        .struck(&state.catalog.shelf, &entry.name)
-        .into_iter())
-    .filter_map(|(n, p)| Some((n, p?)))
-    .collect()
+    (state.patches.struck(&state.layers, &entry.name).into_iter())
+        .filter_map(|(n, p)| Some((n, p?)))
+        .collect()
 }
 
 /// The layer shown: its instrument's name and its patch.
@@ -166,11 +178,34 @@ fn select(state: &mut State, name: &str) {
 
 /// The patch `name` shown after an undo or a redo put it back
 /// ([`crate::core::history::restore`]): as the layer of the instrument
-/// selected that it is, else as the instrument selected.
+/// selected that it is, else as a layer of an instrument it is one of
+/// (a new layer, not in the library yet), else as the instrument selected.
 pub(crate) fn reveal(state: &mut State, name: &str) {
-    match patches(state).iter().position(|(n, _)| n == name) {
-        Some(k) => state.synth.layer = k,
+    if let Some(k) = patches(state).iter().position(|(n, _)| n == name) {
+        state.synth.layer = k;
+        return;
+    }
+    let of = state.layers.users(name).into_iter().next();
+    match of.filter(|_| state.catalog.shelf.entry(name).is_none()) {
+        Some(instrument) => {
+            select(state, &instrument);
+            if let Some(k) = patches(state).iter().position(|(n, _)| n == name) {
+                state.synth.layer = k;
+            }
+        }
         None => select(state, name),
+    }
+}
+
+/// The instrument `name`'s layers shown after an undo or a redo put them
+/// back (`was`: before): it selected, the first layer that changed shown
+/// (none changed: the one shown stays).
+pub(crate) fn reveal_layers(state: &mut State, name: &str, was: &[String]) {
+    select(state, name);
+    let now = patches(state);
+    let n = now.len().max(was.len());
+    if let Some(k) = (0..n).find(|&k| now.get(k).map(|(l, _)| l) != was.get(k)) {
+        state.synth.layer = k.min(now.len().saturating_sub(1));
     }
 }
 
@@ -249,8 +284,14 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
         SynthAction::Set { knob, value } => edit(state, |p| {
             p.set(knob, value);
         }),
-        SynthAction::Search => Search::begin(&mut state.synth.search),
-        SynthAction::Ask(ask) => header::ask::<InstrumentLibrary>(state, ask, fx),
+        SynthAction::Search => {
+            state.synth.picking = None;
+            Search::begin(&mut state.synth.search);
+        }
+        SynthAction::Ask(ask) => {
+            state.synth.picking = None;
+            header::ask::<InstrumentLibrary>(state, ask, fx);
+        }
         SynthAction::Confirm => header::confirm::<InstrumentLibrary>(state, fx),
         SynthAction::Cancel => state.synth.header.prompt = None,
         SynthAction::Tap => {
@@ -273,7 +314,16 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
             }
         }
         SynthAction::LetGo => let_go(state, fx),
+        SynthAction::Layers(ask) => layers::ask(state, ask),
+        SynthAction::LayerChoose(choice) => layers::choose(state, choice),
+        SynthAction::LayerClose => state.synth.picking = None,
+        SynthAction::LayerSolo => layers::solo(state, fx),
     }
+}
+
+/// Whether the list a layer is chosen from is open (the keys are its).
+pub fn picking(state: &State) -> bool {
+    state.showing(Side::Synth) && state.synth.picking.is_some()
 }
 
 /// Whether the search is being typed (the keys type it).
@@ -295,6 +345,9 @@ pub fn typed(state: &mut State, c: char) -> bool {
         header::typed::<InstrumentLibrary>(state, c);
         return true;
     }
+    if picking(state) {
+        return layers::typed(state, c);
+    }
     if !searching(state) {
         return false;
     }
@@ -309,10 +362,17 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if writing(state) {
         return header::key::<InstrumentLibrary>(state, op, fx);
     }
+    if picking(state) {
+        return layers::key(state, op);
+    }
     if searching(state) {
         return header::search_key::<InstrumentLibrary>(state, op);
     }
     if header::list_key::<InstrumentLibrary>(state, op) {
+        return true;
+    }
+    if let Some(ask) = layers::of_op(op) {
+        layers::ask(state, ask);
         return true;
     }
     match op {
@@ -346,9 +406,11 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !state.showing(Side::Synth) {
         state.synth.header.prompt = None;
+        state.synth.picking = None;
         Search::settle(&mut state.synth.search);
     }
     header::settle::<InstrumentLibrary>(state);
+    layers::settle(state);
     let t = &state.synth;
     let left = !state.showing(Side::Synth)
         && (!t.held.is_empty() || t.mouse.is_some() || t.dragging.is_some());

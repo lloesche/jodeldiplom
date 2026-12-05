@@ -61,7 +61,7 @@ pub const BOUND: usize = 200;
 /// Which timeline a step belongs to: the tab it was made on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
-    /// The Synth tab: the instruments' patches.
+    /// The Synth tab: the instruments' patches and their layers.
     Synth,
     /// The Sequencer tab: the jingles.
     Sequencer,
@@ -107,8 +107,10 @@ impl Scope {
 /// Which item a snapshot is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
-    /// An instrument, by its name.
+    /// An instrument's patch, by its name.
     Instrument(String),
+    /// An instrument's layers, by its name.
+    Layers(String),
     /// A jingle, by its name.
     Jingle(String),
     /// A look, by its id.
@@ -123,7 +125,7 @@ impl Item {
     /// The timeline it belongs to.
     pub fn scope(&self) -> Scope {
         match self {
-            Item::Instrument(_) => Scope::Synth,
+            Item::Instrument(_) | Item::Layers(_) => Scope::Synth,
             Item::Jingle(_) => Scope::Sequencer,
             Item::Look(_) => Scope::Shader,
             Item::Queue => Scope::Queue,
@@ -135,6 +137,7 @@ impl Item {
     pub fn label(&self, state: &State) -> Cow<'_, str> {
         match self {
             Item::Instrument(name) | Item::Jingle(name) | Item::Look(name) => name.into(),
+            Item::Layers(name) => format!("{name}'s layers").into(),
             Item::Queue => "the queue".into(),
             Item::Lyrics(path) => format!("the lyrics of {}", shown_title(state, path)).into(),
         }
@@ -150,6 +153,14 @@ pub enum Snapshot {
         name: String,
         /// Its patch.
         patch: Arc<Patch>,
+    },
+    /// An instrument's layers, by the instrument's name (none: a patch
+    /// alone).
+    Layers {
+        /// The instrument.
+        name: String,
+        /// Its layers' names, in order.
+        layers: Arc<Vec<String>>,
     },
     /// A jingle, by its name.
     Jingle {
@@ -188,6 +199,7 @@ impl Snapshot {
     pub fn item(&self) -> Item {
         match self {
             Snapshot::Instrument { name, .. } => Item::Instrument(name.clone()),
+            Snapshot::Layers { name, .. } => Item::Layers(name.clone()),
             Snapshot::Jingle { name, .. } => Item::Jingle(name.clone()),
             Snapshot::Look { id, .. } => Item::Look(id.clone()),
             Snapshot::Queue { .. } => Item::Queue,
@@ -202,6 +214,7 @@ impl Snapshot {
         }
         match self {
             Snapshot::Instrument { name, .. }
+            | Snapshot::Layers { name, .. }
             | Snapshot::Jingle { name, .. }
             | Snapshot::Look { id: name, .. } => {
                 to.clone_into(name);
@@ -210,13 +223,19 @@ impl Snapshot {
         }
     }
 
-    /// A jingle playing the instrument `from` made to play `to` (the
-    /// library renamed the instrument).
+    /// A jingle playing the instrument `from` made to play `to`, layers
+    /// naming it made to name `to` (the library renamed the instrument).
     fn rename_instrument(&mut self, from: &str, to: &str) {
-        if let Snapshot::Jingle { jingle, .. } = self {
-            if jingle.instruments().contains(&from) {
+        match self {
+            Snapshot::Jingle { jingle, .. } if jingle.instruments().contains(&from) => {
                 Arc::make_mut(jingle).rename_instrument(from, to);
             }
+            Snapshot::Layers { layers, .. } if layers.iter().any(|l| l == from) => {
+                for l in Arc::make_mut(layers).iter_mut().filter(|l| *l == from) {
+                    to.clone_into(l);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -233,6 +252,15 @@ impl Recorded for Patch {
         Snapshot::Instrument {
             name: name.to_owned(),
             patch: Arc::new(value),
+        }
+    }
+}
+
+impl Recorded for Vec<String> {
+    fn snapshot(name: &str, value: Vec<String>) -> Snapshot {
+        Snapshot::Layers {
+            name: name.to_owned(),
+            layers: Arc::new(value),
         }
     }
 }
@@ -470,6 +498,11 @@ impl History {
             (Item::Instrument(name), Some(to)) => {
                 self.instrument_renamed(name, to);
                 self.renamed(&from, to);
+                self.renamed(&Item::Layers(name.clone()), to);
+            }
+            (Item::Instrument(name), None) => {
+                self.forgot(&from);
+                self.forgot(&Item::Layers(name.clone()));
             }
             (_, Some(to)) => self.renamed(&from, to),
             (_, None) => self.forgot(&from),
@@ -483,10 +516,13 @@ impl History {
         }
     }
 
-    /// The instrument `from` named `to` now, in the jingles that play it.
+    /// The instrument `from` named `to` now, in the jingles that play it
+    /// and the layers that name it.
     fn instrument_renamed(&mut self, from: &str, to: &str) {
-        if let Some(line) = self.timelines.get_mut(&Scope::Sequencer) {
-            line.each(|s| s.rename_instrument(from, to));
+        for scope in [Scope::Sequencer, Scope::Synth] {
+            if let Some(line) = self.timelines.get_mut(&scope) {
+                line.each(|s| s.rename_instrument(from, to));
+            }
         }
     }
 
@@ -602,6 +638,13 @@ pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
             }
             state.patches.put(name, **patch);
             synth_tab::reveal(state, name);
+        }
+        (Snapshot::Layers { name, layers }, _) => {
+            let Some(was) = state.layers.get(name).cloned() else {
+                return false;
+            };
+            state.layers.put(name, Vec::clone(layers));
+            synth_tab::reveal_layers(state, name, &was);
         }
         (Snapshot::Jingle { name, jingle }, _) => {
             let Some(was) = state.jingles.get(name).cloned() else {

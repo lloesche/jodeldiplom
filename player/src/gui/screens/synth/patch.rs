@@ -1,5 +1,8 @@
-//! The Synth tab's middle: a layered instrument's layers (the one shown lit,
-//! one with edits not saved marked), and the shown layer's patch: its
+//! The Synth tab's middle: the instrument's layers (the one shown lit,
+//! one with edits not saved marked; a patch's itself alone) and under them
+//! the layer actions (add, swap, take out, move; each faded where it does
+//! nothing, its key beside it) and a ▶ for the layer shown alone, and the
+//! shown layer's patch: its
 //! engine (a segmented choice), its envelope (the curve beside its four
 //! sliders), its parameters in their groups (each a slider with its range,
 //! a choice, a switch: from the patch's tables), a value off the patch
@@ -10,13 +13,14 @@ use iced::{Alignment, Element, Fill, Length, Padding, Widget as _};
 use jodel_synth::engines::AnyParams;
 use jodel_synth::params::{Kind, Spec};
 
-use crate::core::synth_tab::SynthAction;
+use crate::core::keymap::{self, Context};
+use crate::core::synth_tab::{LayerAsk, PickFor, SynthAction};
 use crate::core::Action;
 use crate::gui::look::{self, size, space};
 use crate::gui::pointer::Grab;
 use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::view::synth::{KnobRow, PatchView, SynthView};
+use crate::view::synth::{layer_ask_said, KnobRow, PatchView, SynthView};
 
 /// A parameter's name, and its value, in points.
 const NAME: f32 = 92.0;
@@ -57,8 +61,24 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     middle.push(editor(p)).boxed()
 }
 
-/// A layered instrument's layers, the one shown lit; one with edits not saved
-/// marked.
+/// The id of a layer action's button (`synth-layer-add`).
+pub fn layer_ask_id(ask: LayerAsk) -> &'static str {
+    match ask {
+        LayerAsk::Add => "synth-layer-add",
+        LayerAsk::Replace => "synth-layer-replace",
+        LayerAsk::Remove => "synth-layer-remove",
+        LayerAsk::Before => "synth-layer-before",
+        LayerAsk::After => "synth-layer-after",
+    }
+}
+
+/// The id of the ▶ that plays the layer shown alone.
+pub const LAYER_SOLO: &str = "synth-layer-solo";
+
+/// The instrument's layers (a patch's itself alone), the one shown lit;
+/// one with edits not saved marked; under them the layer actions, each
+/// faded where it does nothing, its key beside it, and the ▶ that plays the
+/// layer shown alone.
 fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
     let chips = m.layers.iter().fold(
         Row::<Element<'a, Message>>::new().spacing(space::XS),
@@ -72,16 +92,59 @@ fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
             ))
         },
     );
-    row![
-        label("Layers"),
-        chips.wrap(),
-        Space::new().width(Fill),
-        text("struck together; ← → the one edited")
-            .size(size::CAPTION)
-            .color(look::faint_ink()),
+    let open = m.picker.as_ref().map(|p| p.mode == PickFor::Replace);
+    let actions = (LayerAsk::ALL.iter().zip(m.layer_can)).fold(
+        Row::<Element<'a, Message>>::new()
+            .spacing(space::XS)
+            .align_y(Alignment::Center),
+        |r, (ask, can)| {
+            let key = keymap::keys_for(Context::Synth, ask.op())
+                .first()
+                .map(|k| k.label())
+                .unwrap_or_default();
+            let active = match ask {
+                LayerAsk::Add => open == Some(false),
+                LayerAsk::Replace => open == Some(true),
+                _ => false,
+            };
+            let mut b = widgets::ghost(layer_ask_said(*ask))
+                .small()
+                .key(key)
+                .active(active)
+                .id(layer_ask_id(*ask));
+            if can {
+                b = b.on_press(Message::Act(Action::Synth(SynthAction::Layers(*ask))));
+            }
+            r.push(Element::from(b))
+        },
+    );
+    let solo = widgets::button::icon(widgets::Icon::Play)
+        .small()
+        .id(LAYER_SOLO)
+        .on_press(Message::Act(Action::Synth(SynthAction::LayerSolo)));
+    let caption = if m.layers.len() > 1 {
+        "struck together; ← → the one edited"
+    } else {
+        "one patch: add a layer to strike more together"
+    };
+    column![
+        row![label("Layers"), chips.wrap()]
+            .spacing(space::M)
+            .align_y(Alignment::Center),
+        row![
+            Space::new().width(NAME - space::M),
+            Element::from(solo),
+            actions.wrap(),
+            Space::new().width(Fill),
+            text(caption)
+                .size(size::CAPTION)
+                .color(look::faint_ink())
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(space::M)
+        .align_y(Alignment::Center),
     ]
-    .spacing(space::M)
-    .align_y(Alignment::Center)
+    .spacing(space::XS)
     .boxed()
 }
 

@@ -138,10 +138,10 @@ pub struct Sfx {
     /// on them (the game's, the sequencer's preview).
     stages: Stages,
     /// What each slot was told (none: nothing yet), and what that was made
-    /// of: the patches' book's revision and the slots' (none: not all told
-    /// yet).
+    /// of: the patches' book's revision, the layers' and the slots' (none:
+    /// not all told yet).
     told: Vec<Option<Patch>>,
-    told_of: Option<(u64, u64)>,
+    told_of: Option<(u64, u64, u64)>,
     /// The bench's slots in the synth, and the patches it has in them.
     audition: Option<bench::Audition>,
     /// The keys of the bench held, and the sound they hold (its patches
@@ -229,7 +229,7 @@ impl Sfx {
         self.told = (0..conductor::stage::SLOTS)
             .map(|k| slots.named(PatchId::nth(k)).and_then(|n| book.patch(n)))
             .collect();
-        self.told_of = Some((book.revision(), slots.revision()));
+        self.told_of = Some((book.revision(), state.layers.revision(), slots.revision()));
         self.audition = Some(bench::Audition::new(idle));
         self.held.clear();
         self.held_instrument = None;
@@ -273,7 +273,8 @@ impl Sfx {
         }
         let book = &state.patches;
         let slots = self.stages.slots();
-        if self.told_of == Some((book.revision(), slots.revision())) {
+        let now = (book.revision(), state.layers.revision(), slots.revision());
+        if self.told_of == Some(now) {
             return;
         }
         let mut out = desk.effects.commands(None);
@@ -283,7 +284,7 @@ impl Sfx {
         if let (Some(instrument), Some(slots)) = (&self.held_instrument, self.audition.as_mut()) {
             slots.tell(&struck(state, instrument), |id, p| out.patch(id, p));
         }
-        self.told_of = all.then(|| (book.revision(), slots.revision()));
+        self.told_of = all.then_some(now);
     }
 
     /// The bench ready on the desk's frames: the conductor and the synth
@@ -589,10 +590,11 @@ impl Sfx {
     }
 }
 
-/// The patches the instrument `name` strikes as the state's book has them
-/// (a layered one's each layer; one that is no patch passed over).
+/// The patches the instrument `name` strikes as the state's books have them
+/// (a layered one's each layer, as edited; one that is no patch passed
+/// over).
 fn struck(state: &State, name: &str) -> Vec<Patch> {
-    (state.patches.struck(&state.catalog.shelf, name).into_iter())
+    (state.patches.struck(&state.layers, name).into_iter())
         .filter_map(|(_, p)| p)
         .collect()
 }

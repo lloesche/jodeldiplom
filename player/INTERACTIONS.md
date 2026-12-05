@@ -1626,7 +1626,9 @@ really found, as its workers tell it: never a progress they did not tell.
   instrument's layers, `a` to `'` the keyboard (`z` `x` an octave down
   and up), `C` a new instrument, `K` saves, `A` saves as, `E` renames,
   `U` (or `ctrl+z`) undoes the edits, `del` deletes the user's own
-  instrument or sets an edited built-in one back as built. None of the
+  instrument or sets an edited built-in one back as built, `+` adds a
+  layer, `L` swaps the layer shown, `-` takes it out, `<` `>` move it
+  (Y7). None of the
   Synth, Sequencer and Themes tabs' keys hides a key bound anywhere (`N`
   skips, `R` goes to the artist, `ctrl+s` saves the queue, as on every
   tab) but `←` `→`, meant so (the layers; the grid's steps). The header's
@@ -1681,7 +1683,8 @@ really found, as its workers tell it: never a progress they did not tell.
   said). Every change is written in the user's instruments in the data
   folder, whole or not at all. While the user's older data is not all
   taken in, every action that writes is refused up front with a notice
-  (Discard edits is not).
+  (Discard edits is not). An instrument a layered instrument's edited
+  layers name is in use as a saved one's is: neither renamed nor deleted.
   - `save_as_asks_a_name_and_checks_it`
   - `a_built_in_instrument_is_edited_saved_and_set_back` (`core::synth_tab`)
   - `a_new_instrument_is_named_renamed_and_deleted` (`core::synth_tab`)
@@ -1712,6 +1715,42 @@ really found, as its workers tell it: never a progress they did not tell.
   chunk on.
   - `rendering_allocates_nothing` (synth)
   - `playing_live_allocates_nothing_on_the_mixer_thread` (output)
+- **Y7.** The instrument selected's layers (a patch's itself alone) show
+  in the editor, under them their actions, each faded where it does
+  nothing, its key beside it, and a ▶ that plays the layer shown alone.
+  Add layer (`+`) opens a list over the patch (its keys alone: typed, it
+  searches; `enter` chooses, `esc` clears the search, then closes it):
+  New layer (a patch on the engine shown at its defaults, named after the
+  instrument and a number, `Brass 1`, a draft until saved, never dropped)
+  and the library's instruments that are one patch, not the instrument,
+  not one of its layers; a layered instrument is never a choice, so no
+  instrument is a layer of itself. The one chosen goes after the layer
+  shown, shown then. On a patch of the user's own it makes it layered:
+  its patch kept as a new layer named the same way, its edits with it,
+  the new one after it; a built-in patch is not made layered (Save as
+  first), nor one that is a layer of another. Swap (`L`) swaps the layer
+  shown from the same list, its own marked; Take out (`-`) takes it out
+  (its instrument stays; the last layer stays); Move (`<` `>`) moves it.
+  Each is one step of the tab's history (Z1), saved, set back (As built:
+  the layers as built; a new layer stays the user's) and dropped (Discard
+  edits) with the instrument's other edits; Save writes the layers with
+  every patch of theirs that has edits, a new layer among them, as one
+  change through a journal, whole or not at all (a patch made layered: its
+  `.layers`, its patch the first layer's file, its `.txt` gone); a change
+  a crash cut short is finished as the library opens; Save as copies a
+  new layer as an edited one (`Brass 1` of `Brass` saved as `Horns`:
+  `Horns 1`). The keyboard plays the layers as edited, the game as saved.
+  The list closes as another instrument is selected or the tab is left.
+  - `the_layer_strip_adds_moves_takes_out_and_swaps_layers`
+  - `a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one` (`core::synth_tab::layers`)
+  - `layers_are_taken_out_moved_and_swapped_one_undo_step_each` (`core::synth_tab::layers`)
+  - `a_patch_of_the_user_s_is_made_layered_and_saved_as_one_change` (`core::synth_tab::layers`)
+  - `an_instrument_an_edit_layers_is_in_use_and_choices_are_checked` (`core::synth_tab::layers`)
+  - `a_new_layer_stays_over_a_reload_and_an_undo` (`core::synth_tab::layers`)
+  - `a_new_layer_is_copied_with_save_as` (`core::synth_tab::layers`)
+  - `a_journal_reads_back_whole_or_not_at_all` (`library::journal`)
+  - `a_change_cut_short_is_finished` (`library::journal`)
+  - `a_change_that_fails_puts_back_what_it_made` (`library::journal`)
 
 ## Sequencer
 
@@ -1985,7 +2024,7 @@ really found, as its workers tell it: never a progress they did not tell.
   undo takes Pluck's edit back, the second Bell's), linear (an edit after
   an undo drops what could be redone), at most 200 steps a tab (the
   oldest forgotten), in memory only. The Synth tab (the instruments'
-  patches), the Sequencer tab (the jingles), the Shader tab (the looks)
+  patches and their layers), the Sequencer tab (the jingles), the Shader tab (the looks)
   the queue (its order, from the Queue tab and the Browser alike: they
   share the pane, Z7) and the lyrics editor (the songs' lyrics, Z9) keep
   one. It follows the library: an item renamed is
@@ -2023,7 +2062,9 @@ really found, as its workers tell it: never a progress they did not tell.
 - **Z4.** An undo or a redo puts each item of its step back as an edit
   not saved (heard and drawn as any edit) and selects it so the change
   shows: an instrument's patch as the layer of the instrument selected
-  that it is, else as the instrument selected; a jingle selected, its
+  that it is, else as a layer of the instrument it is one of (a new
+  layer), else as the instrument selected; an instrument's layers with it
+  selected, the first layer that changed shown; a jingle selected, its
   cursor kept within it, and where its tracks are others than they were
   (one added or taken away) the tracks muted, soloed and chosen let go
   of; a look selected, the list's cursor on it, and the first pass that

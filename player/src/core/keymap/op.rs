@@ -274,6 +274,16 @@ pub enum Op {
     SynthDelete,
     /// Synth: drop the instrument's edits not saved yet.
     SynthDiscard,
+    /// Synth: a layer added after the one shown (the list to choose it
+    /// from opened; a patch of the user's made layered).
+    SynthAddLayer,
+    /// Synth: the layer shown swapped for another (the list opened).
+    SynthReplaceLayer,
+    /// Synth: the layer shown taken out.
+    SynthRemoveLayer,
+    /// Synth: the layer shown moved so many places on (back, when
+    /// negative).
+    SynthMoveLayer(i8),
     /// Sequencer: a key of its grid's cursor.
     Seq(crate::jingle::cursor::Press),
     /// Sequencer: the jingle played.
@@ -460,6 +470,10 @@ impl Op {
             Op::SynthRename => "Synth: rename the instrument",
             Op::SynthDelete => "Synth: delete the instrument, or set it back as built",
             Op::SynthDiscard => "Synth: discard the instrument's edits",
+            Op::SynthAddLayer => "Synth: add a layer to the instrument",
+            Op::SynthReplaceLayer => "Synth: swap the layer shown for another",
+            Op::SynthRemoveLayer => "Synth: take the layer shown out",
+            Op::SynthMoveLayer(_) => "Synth: move the layer shown",
             Op::Seq(_) => "Sequencer: the cursor",
             Op::SeqPlay => "Sequencer: play the jingle",
             Op::SeqPlayTrack => "Sequencer: play the track alone",
@@ -612,14 +626,17 @@ impl Op {
             | Op::LyricsWrite
             | Op::LyricsWriteLine
             | Op::LyricsDelete => (LyricsEditor, Key),
-            Op::SynthAtom(_) | Op::SynthOctave(_) => (Synth, Move),
+            Op::SynthAtom(_) | Op::SynthOctave(_) | Op::SynthMoveLayer(_) => (Synth, Move),
             Op::SynthNote(_) => (Synth, Key),
             Op::SynthNew
             | Op::SynthSave
             | Op::SynthSaveAs
             | Op::SynthRename
             | Op::SynthDelete
-            | Op::SynthDiscard => (Synth, Command),
+            | Op::SynthDiscard
+            | Op::SynthAddLayer
+            | Op::SynthReplaceLayer
+            | Op::SynthRemoveLayer => (Synth, Command),
             Op::Seq(_) | Op::SeqSwitch => (SeqGrid, Move),
             Op::SeqTranspose(_) => (Sequencer, Move),
             Op::SeqPlay | Op::SeqPlayTrack | Op::SeqPlayFrom | Op::SeqMute | Op::SeqSolo => {

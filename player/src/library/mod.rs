@@ -26,6 +26,7 @@
 //! ([`crate::store::mover`]); [`Shelf`] is the library as last read, for
 //! the window to list and check names by without reading a file.
 
+mod journal;
 mod shelf;
 mod writer;
 

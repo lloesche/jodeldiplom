@@ -417,6 +417,7 @@ fn the_tabs_keys_hide_none_bound_anywhere() {
         Context::Synth,
         Context::SynthName,
         Context::SynthSearch,
+        Context::SynthPick,
         Context::Sequencer,
         Context::SequencerName,
         Context::SequencerSearch,

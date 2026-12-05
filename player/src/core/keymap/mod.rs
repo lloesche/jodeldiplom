@@ -223,6 +223,9 @@ pub enum Context {
     /// Writing an instrument's name on the Synth tab, or confirming a
     /// removal (the prompt takes the keys).
     SynthName,
+    /// The Synth tab's list a layer is chosen from, open (searched as it
+    /// is typed: its keys alone).
+    SynthPick,
     /// The Themes tab.
     Themes,
     /// The Themes tab's events (before [`Context::Themes`]).
@@ -280,6 +283,7 @@ impl Context {
             Context::Synth => "Synth tab",
             Context::SynthSearch => "Synth tab, searching the instruments (after /)",
             Context::SynthName => "Synth tab, naming an instrument (or confirming a removal)",
+            Context::SynthPick => "Synth tab, choosing a layer (type to search the list)",
             Context::Themes => "Themes tab",
             Context::Sequencer => "Sequencer tab",
             Context::SeqGrid => "Sequencer tab, the grid (after enter, or a click on it)",
@@ -318,6 +322,7 @@ impl Context {
                 | Context::SequencerName
                 | Context::SynthSearch
                 | Context::SynthName
+                | Context::SynthPick
                 | Context::ThemePick
         )
     }
@@ -393,6 +398,7 @@ pub fn contexts(state: &State) -> Vec<Context> {
             Side::Karaoke => anywhere(&[Context::Karaoke]),
             Side::Mixer => anywhere(&[Context::Desk]),
             Side::Synth if crate::core::synth_tab::writing(state) => vec![Context::SynthName],
+            Side::Synth if crate::core::synth_tab::picking(state) => vec![Context::SynthPick],
             Side::Synth if crate::core::synth_tab::searching(state) => {
                 vec![Context::SynthSearch]
             }

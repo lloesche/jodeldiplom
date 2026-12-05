@@ -58,8 +58,9 @@ pub fn view<'a>(p: &Picker, height: f32) -> Element<'a, Message> {
 }
 
 /// The search in a well ringed in the accent: what is typed, the caret
-/// after it; nothing typed, the caret and what typing does.
-fn search<'a>(typed: &str) -> Element<'a, Message> {
+/// after it; nothing typed, the caret and what typing does (the Synth
+/// tab's list of layers has it too).
+pub(crate) fn search<'a>(typed: &str) -> Element<'a, Message> {
     let caret = container(Space::new())
         .width(2.0)
         .height(size::BODY + 4.0)

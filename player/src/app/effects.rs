@@ -93,6 +93,7 @@ impl App {
                     let s = &self.state;
                     let answer = Reloaded {
                         instruments: s.patches.clone(),
+                        layers: s.layers.clone(),
                         jingles: s.jingles.clone(),
                         catalog: s.catalog.clone(),
                         answered: Some(Answered {

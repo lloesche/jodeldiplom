@@ -154,6 +154,83 @@ fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
     assert_eq!(patch_shown(shown(&gui)).0, "BrassPd");
 }
 
+/// The layer strip's buttons: Add layer opens the list over the patch, an
+/// entry clicked is the layer added after the one shown; Move and Take out
+/// change the layers, each faded where it does nothing (the first layer
+/// moved before, the last one taken out); the ▶ plays the layer shown
+/// alone; Swap opens the list, Close closes it.
+#[test]
+fn the_layer_strip_adds_moves_takes_out_and_swaps_layers() {
+    use jodeldiplom::core::synth_tab::{LayerAsk, LayerChoice};
+    let mut state = synth_tab();
+    update(&mut state, Action::Synth(SynthAction::Pick("Brass".into())));
+    let Some(mut gui) = window(state) else {
+        return;
+    };
+    let names = |gui: &Gui| -> Vec<String> {
+        (synth_tab::patches(shown(gui)).into_iter())
+            .map(|(n, _)| n)
+            .collect()
+    };
+    assert_eq!(names(&gui), ["BrassSaw", "BrassPd"]);
+    // Faded: the first layer moved before.
+    let none = click(&mut gui, synth::layer_ask_id(LayerAsk::Before));
+    assert!(none.is_empty(), "{none:?}");
+    let opened = click(&mut gui, synth::layer_ask_id(LayerAsk::Add));
+    assert!(
+        matches!(
+            &opened[..],
+            [Message::Act(Action::Synth(SynthAction::Layers(
+                LayerAsk::Add
+            )))]
+        ),
+        "{opened:?}"
+    );
+    assert!(shown(&gui).synth.picking.is_some());
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let view = jodeldiplom::view::synth::SynthView::of(shown(&gui));
+    let picker = view.picker.unwrap();
+    let bell = (picker.choices.iter())
+        .position(|c| *c == LayerChoice::Instrument("Bell".into()))
+        .unwrap();
+    let chosen = click(&mut gui, synth::pick_id(bell));
+    assert!(
+        matches!(
+            &chosen[..],
+            [Message::Act(Action::Synth(SynthAction::LayerChoose(LayerChoice::Instrument(n))))] if n == "Bell"
+        ),
+        "{chosen:?}"
+    );
+    assert_eq!(names(&gui), ["BrassSaw", "Bell", "BrassPd"]);
+    assert_eq!(patch_shown(shown(&gui)).0, "Bell");
+    // Moved after, taken out.
+    let _ = gui.update(Message::Frame(Instant::now()));
+    click(&mut gui, synth::layer_ask_id(LayerAsk::After));
+    assert_eq!(names(&gui), ["BrassSaw", "BrassPd", "Bell"]);
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let none = click(&mut gui, synth::layer_ask_id(LayerAsk::After));
+    assert!(none.is_empty(), "the last layer: {none:?}");
+    click(&mut gui, synth::layer_ask_id(LayerAsk::Remove));
+    assert_eq!(names(&gui), ["BrassSaw", "BrassPd"]);
+    // The ▶ of the layer shown.
+    let _ = gui.update(Message::Frame(Instant::now()));
+    let solo = click(&mut gui, synth::LAYER_SOLO);
+    assert!(
+        matches!(
+            &solo[..],
+            [Message::Act(Action::Synth(SynthAction::LayerSolo))]
+        ),
+        "{solo:?}"
+    );
+    // Swap opens the list; Close closes it.
+    let _ = gui.update(Message::Frame(Instant::now()));
+    click(&mut gui, synth::layer_ask_id(LayerAsk::Replace));
+    assert!(shown(&gui).synth.picking.is_some());
+    let _ = gui.update(Message::Frame(Instant::now()));
+    click(&mut gui, synth::picker::CLOSE);
+    assert!(shown(&gui).synth.picking.is_none());
+}
+
 /// A parameter's slider takes a press (the parameter there, held); the
 /// pointer then moves it from anywhere, the patch shown edited; Save
 /// keeps it, As built (asked first, then confirmed) brings the built-in

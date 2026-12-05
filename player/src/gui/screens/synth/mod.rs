@@ -14,13 +14,15 @@
 mod header;
 mod instruments;
 mod patch;
+pub mod picker;
 
 pub use header::{action_id, PROMPT_CANCEL, PROMPT_OK};
 pub use instruments::{hear_id, id as instrument_id, SEARCH};
-pub use patch::{engine_id, knob_id, layer_id};
+pub use patch::{engine_id, knob_id, layer_ask_id, layer_id, LAYER_SOLO};
+pub use picker::pick_id;
 
-use iced::widget::{column, container, opaque, row, stack, text};
-use iced::{Alignment, Element, Fill, Size, Widget as _};
+use iced::widget::{column, container, opaque, row, stack, text, Space};
+use iced::{Alignment, Element, Fill, Padding, Size, Widget as _};
 
 use super::list;
 use crate::core::synth_tab::{self, KEYS};
@@ -38,9 +40,19 @@ const KEYBOARD: f32 = 104.0;
 /// The id of the keyboard's area (the tests press it).
 pub const PIANO: &str = "synth-piano";
 
-/// What keeps what the keys are on in view: the instrument selected in the
+/// The list a layer is chosen from: its width, and the most of the tab's
+/// height it takes.
+const PICKER_WIDTH: f32 = 400.0;
+const PICKER_HEIGHT: f32 = 520.0;
+
+/// What keeps what the keys are on in view: the entry of the list a layer
+/// is chosen from while it is open, else the instrument selected in the
 /// list.
 pub fn reveal(state: &State) -> Reveal {
+    if let Some(p) = &state.synth.picking {
+        let k = synth_tab::layers::cursor(p, synth_tab::layers::shown_options(state).len());
+        return Reveal::new(picker::LIST, picker::pick_id(k));
+    }
     let name = synth_tab::selected(state).map_or("", |e| e.name.as_str());
     Reveal::new(instruments::SCROLLED, instruments::id(name))
 }
@@ -66,12 +78,30 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
         .padding(space::L)
         .width(size.width)
         .height(size.height);
-    opaque(
-        stack![list::ground(), body]
+    let mut layers = stack![list::ground(), body]
+        .width(size.width)
+        .height(size.height);
+    // Over the patch's right, under the header: the list while open.
+    if let Some(p) = &m.picker {
+        let top = space::L + look::height::CONTROL + space::M;
+        let room = size.height - top - space::L - KEYBOARD - 2.0 * space::S;
+        let h = PICKER_HEIGHT.min(room).max(160.0);
+        let w = PICKER_WIDTH.min(size.width);
+        layers = layers.push(
+            container(row![
+                Space::new().width(Fill),
+                opaque(container(picker::view(p, h)).width(w))
+            ])
+            .padding(Padding {
+                top,
+                right: space::L,
+                ..Padding::ZERO
+            })
             .width(size.width)
-            .height(size.height),
-    )
-    .boxed()
+            .boxed(),
+        );
+    }
+    opaque(layers).boxed()
 }
 
 /// The keyboard across the foot: two octaves from C4, the keys held lit,

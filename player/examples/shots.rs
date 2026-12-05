@@ -7,7 +7,8 @@
 //! whose voice is made from its words. Each screen at 1280 × 800 at scale
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.
 //! The settings with the theme list open (`gui-settings-themes`); the
-//! Synth tab searched (`gui-synth-search`) and asking a name for Save as
+//! Synth tab with a layer added to the brass and the list of layers open
+//! (`gui-synth-layers`), searched (`gui-synth-search`) and asking a name for Save as
 //! (`gui-synth-save-as`); the Sequencer tab on a jingle (`gui-sequencer`),
 //! a track unfolded into its roll (`gui-sequencer-roll`, a track muted,
 //! one soloed; `gui-sequencer-unfolded` mid-list), a moment into one
@@ -820,6 +821,23 @@ fn main() {
                 s.side = Side::Synth;
                 for a in [SynthAction::Pick("Brass".into()), SynthAction::Layer(1)] {
                     jodeldiplom::core::update(&mut s, Action::Synth(a));
+                }
+                s
+            }),
+            ("synth-layers", {
+                // The brass with a layer added from the library after its
+                // first (unsaved), then the list open to add another,
+                // searched for "ch".
+                use jodeldiplom::core::synth_tab::{LayerChoice, SynthAction};
+                let mut s = state.clone();
+                s.side = Side::Synth;
+                jodeldiplom::core::update(&mut s, Action::Synth(SynthAction::Pick("Brass".into())));
+                jodeldiplom::core::update(&mut s, Action::Op(Op::SynthAddLayer));
+                let bell = LayerChoice::Instrument("Bell".into());
+                jodeldiplom::core::update(&mut s, Action::Synth(SynthAction::LayerChoose(bell)));
+                jodeldiplom::core::update(&mut s, Action::Op(Op::SynthAddLayer));
+                for c in "ch".chars() {
+                    jodeldiplom::core::update(&mut s, Action::Type(c));
                 }
                 s
             }),

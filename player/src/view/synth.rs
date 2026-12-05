@@ -2,7 +2,8 @@
 //! instrument library's list (the instruments the search finds, the one
 //! selected marked, the user's own and an edited built-in one marked, one with
 //! edits not saved marked too), the instrument selected (its name, where it
-//! comes from, its layers with the one shown lit), what its header can do,
+//! comes from, its layers as edited with the one shown lit, what each layer
+//! action does, the list a layer is chosen from), what its header can do,
 //! the prompt while a name is written or a removal confirmed (why the name
 //! cannot be one said), the shown layer's patch (its engine, its envelope,
 //! its parameters that apply, each off the patch beneath or not) and the
@@ -18,11 +19,13 @@ use jodel_synth::Patch;
 use crate::core::book::Status;
 use crate::core::header;
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::synth_tab::{self, Can, InstrumentLibrary, Search, KEYS, LOW};
+use crate::core::synth_tab::{self, layers, Can, InstrumentLibrary, Search, KEYS, LOW};
+use crate::core::synth_tab::{LayerAsk, LayerChoice, PickFor};
 use crate::core::State;
 use crate::instruments::Kind;
 use crate::library::Origin;
 
+use super::choices::{Entry, List, Mark};
 use super::header::origin_said;
 pub use super::header::PromptView;
 
@@ -38,8 +41,13 @@ pub struct SynthView {
     pub instrument: Option<InstrumentHead>,
     /// The name of the instrument being written, while it is.
     pub waiting: Option<String>,
-    /// Its layers, a layered instrument's (none for a patch).
+    /// Its layers as edited: a layered instrument's, a patch's itself
+    /// alone.
     pub layers: Vec<LayerChip>,
+    /// What each layer action does now, in [`LayerAsk::ALL`]'s order.
+    pub layer_can: [bool; LayerAsk::ALL.len()],
+    /// The list a layer is chosen from, while it is open.
+    pub picker: Option<LayerPicker>,
     /// The shown layer's patch.
     pub patch: Option<PatchView>,
     /// What the header can do.
@@ -86,6 +94,21 @@ pub struct LayerChip {
     pub shown: bool,
     /// Whether it has edits not saved yet.
     pub unsaved: bool,
+}
+
+/// The list a layer is chosen from, open.
+pub struct LayerPicker {
+    /// What it chooses for.
+    pub mode: PickFor,
+    /// What it chooses, said.
+    pub title: String,
+    /// Its search as typed.
+    pub search: String,
+    /// What it finds, the layer shown's own marked (a swap's), the keys'
+    /// entry lit.
+    pub list: List,
+    /// What each entry chooses, by its place in the list.
+    pub choices: Vec<LayerChoice>,
 }
 
 /// A parameter shown: what it is now, and whether that is off the patch
@@ -171,8 +194,9 @@ impl SynthView {
         let selected = synth_tab::selected(state);
         let chosen = selected.map(|e| e.name.as_str());
         let any_unsaved = |e: &crate::instruments::Entry| {
-            (state.patches.struck(&state.catalog.shelf, &e.name).iter())
-                .any(|(n, _)| unsaved(state, n))
+            state.layers.status(&e.name).is_edited()
+                || (state.patches.struck(&state.layers, &e.name).iter())
+                    .any(|(n, _)| unsaved(state, n))
         };
         let rows = synth_tab::listed(state)
             .map(|e| InstrumentRow {
@@ -184,17 +208,15 @@ impl SynthView {
             })
             .collect();
         let shown = synth_tab::layer(state);
-        let layers = match selected {
-            Some(e) if e.kind == Kind::Layered => (synth_tab::patches(state).iter().enumerate())
-                .map(|(place, (name, _))| LayerChip {
-                    name: name.clone(),
-                    place,
-                    shown: shown.as_ref().is_some_and(|(s, _)| s == name),
-                    unsaved: unsaved(state, name),
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let layers = (synth_tab::patches(state).iter().enumerate())
+            .map(|(place, (name, _))| LayerChip {
+                name: name.clone(),
+                place,
+                shown: shown.as_ref().is_some_and(|(s, _)| s == name),
+                unsaved: unsaved(state, name),
+            })
+            .collect();
+        let layered = selected.is_some_and(|e| state.layers.layered(&e.name).is_some());
         let prompt = (tab.header.prompt.as_ref())
             .map(|p| PromptView::of::<InstrumentLibrary>(state, p, "instrument"));
         SynthView {
@@ -204,7 +226,7 @@ impl SynthView {
                 .map(|s| (s.text().to_owned(), matches!(s, Search::Typing(_)))),
             instrument: selected.map(|e| InstrumentHead {
                 name: e.name.clone(),
-                kind: e.kind,
+                kind: if layered { Kind::Layered } else { e.kind },
                 origin: e.origin,
                 unsaved: any_unsaved(e),
             }),
@@ -212,12 +234,49 @@ impl SynthView {
                 .cloned()
                 .filter(|_| selected.is_none()),
             layers,
+            layer_can: layers::can(state),
+            picker: picker(state),
             patch: shown.map(|(name, p)| patch(state, &name, p)),
             can: header::can::<InstrumentLibrary>(state),
             prompt,
             keyboard: keyboard(state),
         }
     }
+}
+
+/// The list a layer is chosen from, if it is open: what the search finds,
+/// a swap's layer shown marked, the keys' entry lit.
+fn picker(state: &State) -> Option<LayerPicker> {
+    let open = state.synth.picking.as_ref()?;
+    let found = layers::shown_options(state);
+    let at = layers::cursor(open, found.len());
+    let entries = (found.iter().enumerate())
+        .map(|(index, o)| Entry {
+            index,
+            mark: if o.current { Mark::Chosen } else { Mark::Other },
+            name: o.said.clone(),
+            detail: match (&o.choice, o.origin) {
+                (LayerChoice::New, _) => "a patch at its defaults".to_owned(),
+                (_, Some(origin)) => origin_said(origin).unwrap_or_default().to_owned(),
+                (_, None) => String::new(),
+            },
+            selected: index == at,
+        })
+        .collect();
+    let title = match open.mode {
+        PickFor::Add => format!("A layer for {}", open.of),
+        PickFor::Replace => format!("Swap {}'s layer for", open.of),
+    };
+    let note = found
+        .is_empty()
+        .then(|| format!("no name holds \u{201c}{}\u{201d}", open.search));
+    Some(LayerPicker {
+        mode: open.mode,
+        title,
+        search: open.search.clone(),
+        list: List { entries, note },
+        choices: found.into_iter().map(|o| o.choice).collect(),
+    })
 }
 
 /// The instrument `name`'s patch `p` as the tab shows it: each parameter off
@@ -283,6 +342,17 @@ fn keyboard(state: &State) -> Keyboard {
     }
 }
 
+/// A layer action as the strip's button and the outline say it.
+pub fn layer_ask_said(ask: LayerAsk) -> &'static str {
+    match ask {
+        LayerAsk::Add => "Add layer",
+        LayerAsk::Replace => "Swap",
+        LayerAsk::Remove => "Take out",
+        LayerAsk::Before => "Move ‹",
+        LayerAsk::After => "Move ›",
+    }
+}
+
 /// The computer's keys of the keyboard, each its place over the lowest C
 /// and its letter: the keys of the Synth tab's rows ([`Op::SynthNote`]).
 fn computer_keys() -> impl Iterator<Item = (u8, char)> {
@@ -338,6 +408,15 @@ impl fmt::Display for SynthView {
             let mark = if l.shown { ">" } else { " " };
             let unsaved = if l.unsaved { " (unsaved)" } else { "" };
             writeln!(f, "layer{mark} {}{unsaved}", l.name)?;
+        }
+        let can: Vec<&str> = (LayerAsk::ALL.iter().zip(self.layer_can))
+            .filter(|(_, can)| *can)
+            .map(|(a, _)| layer_ask_said(*a))
+            .collect();
+        writeln!(f, "layer actions: {}", can.join(", "))?;
+        if let Some(p) = &self.picker {
+            writeln!(f, "list: {} (search: {:?})", p.title, p.search)?;
+            p.list.outline(f, "   ")?;
         }
         if let Some(p) = &self.patch {
             writeln!(f, "patch {} ({}) on {}", p.name, p.status.name(), p.engine)?;

@@ -786,6 +786,10 @@ pub struct State {
     /// data folder: what the effects play, each as the theme in force swaps
     /// it.
     pub patches: book::InstrumentBook,
+    /// The instruments' layers edited on the Synth tab and kept in the
+    /// data folder: what the keyboard strikes (the game plays them as
+    /// kept, from the catalog).
+    pub layers: book::LayerBook,
     /// Whether the libraries are not written this session (the user's data
     /// not all taken into their layout: [`crate::themes::migrate`]):
     /// keeping and setting back are refused up front.
@@ -897,6 +901,7 @@ impl State {
             desk,
             synth: synth_tab::SynthTab::default(),
             patches: book::InstrumentBook::default(),
+            layers: book::LayerBook::default(),
             library_read_only: false,
             jingles: book::JingleBook::default(),
             history: history::History::default(),
@@ -924,6 +929,7 @@ impl State {
     /// list of them), and the job it answers.
     pub fn take_library(&mut self, fresh: crate::store::library::Reloaded) {
         self.patches = self.patches.carried_onto(fresh.instruments);
+        self.layers = self.layers.carried_onto(fresh.layers);
         self.jingles = self.jingles.carried_onto(fresh.jingles);
         self.catalog = fresh.catalog;
         // An instrument renamed: the jingles' edits not kept yet play it

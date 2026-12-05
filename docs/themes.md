@@ -146,6 +146,18 @@ Instruments and jingles follow one set of rules (`player/src/library/`):
   takes them along); a jingle not while another plays it inside it, nor
   deleted while a theme's event does (a rename takes the events' lines
   along).
+- An instrument's layers are edited on the Synth tab (added, taken out,
+  moved, swapped; a new layer a patch of the user's once saved). Saved,
+  the layers are written with the patches they name that have edits as
+  one change, through a journal in the folder (`change.journal`: every
+  file's new and old bytes written down first, the files made, the
+  journal gone; a crash leaves it and the next start finishes the
+  change), so a `.layers` never names a patch that is not there. A patch
+  of the user's own made layered becomes its `.layers` in the same
+  change, its patch kept as its first layer (`Glow 1.txt`) and its `.txt`
+  gone. A layered file never stands over a built-in patch (a built-in
+  patch is layered as a copy of the user's own), and a layer is always a
+  patch.
 
 An item is shared: editing one changes it wherever it is played, in
 every theme. A theme's own variant is a copy under a new name (Save as),

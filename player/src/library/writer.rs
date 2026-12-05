@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{check_name, Collection, Item, LibraryError, Origin};
+use super::{check_name, journal, Collection, Item, LibraryError, Origin};
 
 /// A library with its user's folder, written.
 #[derive(Debug)]
@@ -21,9 +21,17 @@ fn checked(name: &str) -> Result<(), LibraryError> {
 }
 
 impl<T: Item> Library<T> {
-    /// The library over the user's items in the folder `dir`.
+    /// The library over the user's items in the folder `dir`, a change a
+    /// crash cut short made whole first ([`journal::finish`]).
     pub fn open(dir: impl Into<PathBuf>) -> Library<T> {
         let dir = dir.into();
+        if let Err(e) = journal::finish(&dir) {
+            crate::trace::note(format_args!(
+                "{}s: the journal in {} was not finished: {e}",
+                T::WHAT,
+                dir.display()
+            ));
+        }
         Library {
             items: Collection::over(&dir),
             dir,
@@ -137,6 +145,58 @@ impl<T: Item> Library<T> {
             }
         }
         done
+    }
+
+    /// Keeps `item` as the item `name` with the items it names (`with`:
+    /// each its name and the item), each as [`Library::save`] keeps it
+    /// (an edit of a built-in one, the user's own, new or kept again) and
+    /// refused as it refuses it, and a name given twice: all of it written
+    /// or none, through a journal ([`journal::run`]). Each item's files of
+    /// its other kinds go with it (an instrument made layered: its patch's
+    /// file).
+    pub fn save_all(
+        &mut self,
+        name: &str,
+        item: &T,
+        with: &[(String, T)],
+    ) -> Result<(), LibraryError> {
+        let all: Vec<(&str, &T)> = (with.iter().map(|(n, i)| (n.as_str(), i)))
+            .chain([(name, item)])
+            .collect();
+        for (k, (n, i)) in all.iter().enumerate() {
+            checked(n)?;
+            if T::built_in()
+                .file(n)
+                .is_some_and(|(kind, _)| kind != i.kind())
+            {
+                return Err(LibraryError::Kind((*n).to_owned()));
+            }
+            let other = self.items.clash(n).filter(|there| there != n);
+            if let Some(there) = other.or_else(|| self.items.user_clash(n)) {
+                return Err(LibraryError::Taken(there));
+            }
+            let lower = n.to_lowercase();
+            if all[..k].iter().any(|(m, _)| m.to_lowercase() == lower) {
+                return Err(LibraryError::Twice((*n).to_owned()));
+            }
+        }
+        let mut steps = Vec::new();
+        for (n, i) in &all {
+            for kind in T::kinds() {
+                let old = crate::store::mover::read(&self.file(n, *kind)).ok();
+                let new = (*kind == i.kind()).then(|| i.to_text().into_bytes());
+                if new.is_some() || old.is_some() {
+                    steps.push(journal::Step {
+                        file: format!("{n}.{}", T::extension(*kind)),
+                        new,
+                        old,
+                    });
+                }
+            }
+        }
+        let done = journal::run(&self.dir, &steps);
+        self.items.scan();
+        Ok(done?)
     }
 
     /// The built-in item `name` as built again: the user's file of it gone
