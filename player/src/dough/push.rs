@@ -107,12 +107,25 @@ pub struct At {
     pub quality: f32,
 }
 
+/// How far before a word's start the stir's front starts (a share of the
+/// zone).
+const BEFORE: f32 = 0.2;
+/// How far behind the stir's front its source is (a share of the zone).
+const BEHIND: f32 = 0.35;
+/// How far before a word's start its source starts (a share of the zone).
+const START: f32 = BEFORE + BEHIND;
+
+/// How far the source of a word `length` long travels: from before the
+/// word's start to past its end, so every cell is pushed and its folds
+/// done by the last step.
+fn span(length: f32) -> f32 {
+    length.max(0.5) + (START + FOLD_TO + 0.1) * ZONE
+}
+
 impl Stir {
-    /// How far the source travels: from before the word's start to past
-    /// its end, so every cell is pushed and its folds done by the last
-    /// step.
+    /// How far its source travels ([`span`]).
     fn span(&self) -> f32 {
-        self.length.max(0.5) + (0.55 + FOLD_TO + 0.1) * ZONE
+        span(self.length)
     }
 
     /// How many steps its whole push is.
@@ -131,15 +144,7 @@ impl Stir {
     /// that the folds are done: 1). The front is [`EDGE`] ahead of the
     /// source, where the pushed dough meets the old half and half.
     pub fn progress_at(length: f32, front: f32) -> f32 {
-        let span = Stir {
-            seed: 0,
-            length,
-            quality: 0.0,
-            progress: 0.0,
-            seek: 0,
-        }
-        .span();
-        ((front - EDGE + 0.55 * ZONE) / span).clamp(0.0, 1.0)
+        ((front - EDGE + START * ZONE) / span(length)).clamp(0.0, 1.0)
     }
 
     /// The step the singing has reached.
@@ -152,8 +157,8 @@ impl Stir {
     /// across from its middle): a little behind the front, wandering
     /// across.
     pub fn source(&self, progress: f32) -> [f32; 2] {
-        let front = -0.2 * ZONE + progress * self.span();
-        let sx = front - 0.35 * ZONE;
+        let front = -BEFORE * ZONE + progress * self.span();
+        let sx = front - BEHIND * ZONE;
         let cycles = (0.8 + 0.6 * 1.4) * front / 8.0;
         let ph = phases(self.seed);
         let tau = std::f32::consts::TAU;
@@ -263,6 +268,19 @@ mod tests {
     /// with time for the last folds; longer words take more steps (within
     /// their bounds); the singing's place picks the step; the source
     /// wanders across within the string.
+    /// The progress a front asks for puts the source [`EDGE`] behind it,
+    /// all along a word.
+    #[test]
+    fn the_progress_at_a_front_puts_the_source_behind_it() {
+        let stir = stir();
+        for k in 0..=40 {
+            let front = stir.length * k as f32 / 40.0;
+            let p = Stir::progress_at(stir.length, front);
+            let sx = stir.source(p)[0];
+            assert!((sx - (front - EDGE)).abs() < 1e-4, "{front}: {sx}");
+        }
+    }
+
     #[test]
     fn a_word_s_push_runs_from_before_it_to_past_it() {
         let stir = stir();

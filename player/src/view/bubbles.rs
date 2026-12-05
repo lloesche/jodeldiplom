@@ -188,6 +188,11 @@ impl Liquid {
         }
     }
 
+    /// Whether every part of it is full (its word counted and swept full).
+    pub fn full(&self) -> bool {
+        self.parts.iter().all(|p| p.level >= 1.0)
+    }
+
     /// How much of its word is filled, in seconds of it.
     pub fn filled(&self) -> f64 {
         let each = |p: &Part| p.level * (p.time.1 - p.time.0);

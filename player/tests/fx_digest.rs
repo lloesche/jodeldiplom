@@ -2,12 +2,11 @@
 //! its lane, and without it: the lyrics set in the middle): every
 //! tier in turn, Good to Diva, the streak lost, Diva again, a seek back
 //! (the scoring started over, and the stage with it: nothing of the run
-//! before kept) and Diva once more, at 60 frames a second
-//! for half a minute, the streak climbing through every rung of the
-//! multiplier and starting over, again and again. Every
-//! frame's shapes (over the stage, over everything, the light, the screen
-//! passes), its tubes'
-//! lines and its bursts go into the digest; a shape's kind by its name and
+//! before kept) and Diva once more, at 60 frames a second for half a
+//! minute, the streak climbing through every rung of the multiplier and
+//! starting over, again and again. Every frame's shapes (over the stage,
+//! over everything, the light, the screen passes), its words' lines and
+//! its bursts go into the digest; a shape's kind by its name and
 //! text by the rainbow it shows in ([`shine_of`], only while it shows), so
 //! moving an effect's code or renumbering its kinds changes nothing here
 //! unless what is drawn changes. The song is the one the GPU's timings

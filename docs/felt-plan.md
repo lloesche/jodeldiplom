@@ -386,23 +386,31 @@ and clay (`shapes::made`, each piece's hand fixed by a role of its own,
   a straight string, the same clay piece. The game logic is the bubbles'
   as before (`shapes::pop::Bubbles`, `Liquid`; the tenth that counts a
   word is unchanged), but the push only shows as far as the playhead
-  (`words::pushed`): its front eases after the playhead (from rest, then
-  just behind it), now and then surging a little ahead and settling, as
-  a thumb pressing the dough on (each word its own pace, smooth in time,
-  never going back), never more than `words::LEAD` (a quarter of the
-  string's width) past the playhead, and short of the word's end until
-  the playhead has passed it; along the string's bends
+  pushes it (`words::push`): its front eases from a standstill to rest
+  `words::REST` (about a third of the string's width) ahead of the
+  playhead, as if the playhead pushed the dough on, now and then surging a
+  little further and settling, as a thumb pressing the dough on (each
+  word its own pace, smooth in time, never going back: the surge runs
+  the lane's time on before the easing, sized in the string's widths),
+  never more than `words::LEAD` (a little over half the string's width)
+  past the playhead, a cap that holds only near the word's end, which is reached
+  only once the playhead has passed it; along the string's bends
   (`Snake::along`, `Stir::progress_at`). The pushed dough, its sparkles
   and its confetti lie at most `push::BAND` past the front. A word not
   counted yet is also held to its bubble's fill (`pop::front`); once it
-  counts the playhead alone leads, and past the word's end the push goes
-  on to its end, eased. While the voice hits, the string swells more
-  where it is pushed now (`Make::thumb`, up to `dough::THUMB`), harder as
-  the dough surges. All of it is worked out each frame from where the
-  playhead is, so a seek leaves nothing behind. The quality is the share
-  of the word's frames heard that hit so far, a running mean from a prior
-  of six frames at 0.6 (so it moves smoothly from the first frame). Held full the
-  string is thicker (`Liquid::pump`) and glows more; overfilling it
+  counts (`Liquid::full`) the playhead alone leads, and past the word's
+  end the push goes on to its end, eased. While the voice hits, the
+  string swells more where it is pushed now (`Make::thumb`, up to
+  `dough::THUMB`), harder as the dough surges, and the swell leans to
+  the side the voice is off its note (`Make::lean`, `dough::LEAN`: up
+  above it, down below it, even on it; a semitone and a half off leans
+  all the way), over the last fifth of a second of the voice, weighed
+  most at its middle; silent, neither. The finished dough behind keeps
+  its shape. All of it is worked out each frame from where the playhead
+  is, so a seek leaves nothing behind. The quality is the share of the
+  word's frames heard that hit so far, a running mean from a prior of
+  six frames at 0.6 (so it moves smoothly from the first frame). Held
+  full the string is thicker (`Liquid::pump`) and glows more; overfilling it
   swells 14 % and gives off light; torn it is gone. A word missed (over,
   never full) is grey clay (the muted clay sunk toward the ground, what
   was sung of it lighter), squashed (`Make::press`: its clay 60 % lower)

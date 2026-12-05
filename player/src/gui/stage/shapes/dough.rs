@@ -30,6 +30,11 @@ pub const SWELL: f32 = 0.12;
 /// How much more the string swells where the voice presses the new dough
 /// in at most (a share of its swell there): the thumb at the playhead.
 pub const THUMB: f32 = 0.8;
+/// How far the press leans to one side at most (a share of its swell
+/// there): the upper side swells this much more and the lower this much
+/// less where the voice is all the way above its note, and the other way
+/// below it; as much on both on the note.
+pub const LEAN: f32 = 0.8;
 /// How strong a label's halo in the other ink is (its alpha); solid
 /// wherever the cross-over greys the ink.
 pub const HALO: f32 = 0.65;
@@ -55,7 +60,9 @@ pub const HALO_BAND: f32 = 0.05;
 /// tint toward the dough, the share that twinkles, the share of chips
 /// under the dough, the swell); their sizes (a speck's radius and a
 /// chip's half side in pixels, how many chips); how much more the string
-/// swells where the voice presses it now (its thumb: [`THUMB`]).
+/// swells where the voice presses it now (its thumb: [`THUMB`]) and to
+/// which side (-1 the lower to 1 the upper: [`LEAN`]); room to a whole
+/// sixteen bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct DoughWord {
@@ -90,10 +97,12 @@ pub struct DoughWord {
     chip_side: f32,
     chip_count: u32,
     thumb: f32,
+    lean: f32,
+    pad: [f32; 3],
 }
 
 /// [`DoughWord`]'s fields as `struct DoughWord` declares them.
-const FIELDS: [(&str, &str); 31] = [
+const FIELDS: [(&str, &str); 35] = [
     ("unsung", "vec3<f32>"),
     ("emit", "f32"),
     ("pushed", "vec3<f32>"),
@@ -125,6 +134,10 @@ const FIELDS: [(&str, &str); 31] = [
     ("chip_side", "f32"),
     ("chip_count", "u32"),
     ("thumb", "f32"),
+    ("lean", "f32"),
+    ("pad0", "f32"),
+    ("pad1", "f32"),
+    ("pad2", "f32"),
 ];
 
 /// How many bytes a record is.
@@ -186,6 +199,7 @@ const DOUGH_INK_EASE: f32 = {:?};
 const DOUGH_HALO: f32 = {HALO:?};
 const DOUGH_HALO_BAND: f32 = {HALO_BAND:?};
 const DOUGH_HALO_GROW: vec2<f32> = vec2<f32>({:?}, {:?});
+const DOUGH_LEAN: f32 = {LEAN:?};
 struct DoughWord {{
 {fields}}};
 {}",
@@ -258,15 +272,18 @@ pub struct Make<'a> {
     /// How hard the voice presses the new dough in where it is pushed now
     /// (0 not at all to 1 its hardest: [`THUMB`]).
     pub thumb: f32,
+    /// To which side the voice presses it (-1 the lower to 1 the upper:
+    /// how far above its note the voice is; [`LEAN`]).
+    pub lean: f32,
     /// Where its label's left lies across (pixels), as its layout keeps it
     /// from frame to frame; none: on its flattest stretch.
     pub label: Option<f32>,
 }
 
 /// The farthest a string reaches past its middle line, in half widths:
-/// its swell at most (all of the push pressed its hardest, and the most
-/// of it kept).
-const SWOLLEN: f32 = 1.0 + SWELL * (1.0 + THUMB + 0.4 * 1.4);
+/// its swell at most (all of the push pressed its hardest, leaning all
+/// the way, and the most of it kept).
+const SWOLLEN: f32 = 1.0 + SWELL * ((1.0 + THUMB) * (1.0 + LEAN) + 0.4 * 1.4);
 
 /// `word`'s string: its middle line put into `paths`, its piece (the
 /// record, `at` its place among the frame's), and its instance.
@@ -327,6 +344,8 @@ pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instan
             .min(0.9 * cell),
         chip_count: word.pair.chips.len().min(CHIPS) as u32,
         thumb: THUMB * word.thumb.clamp(0.0, 1.0),
+        lean: word.lean.clamp(-1.0, 1.0),
+        pad: [0.0; 3],
     };
     let margin = r * SWOLLEN + 0.6 * unit + 2.0 * blur + drop + 10.0 * unit + 2.0;
     let [x0, y0, x1, y1] = snake.bounds();
@@ -563,6 +582,7 @@ mod tests {
             unit: 1.0,
             press: 0.0,
             thumb: 1.0,
+            lean: 1.0,
             label: None,
         }
     }

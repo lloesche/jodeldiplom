@@ -9,7 +9,7 @@
 //! PNGs (`OUT` with the frame's time before `.png`).
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example snake_frames -- OUT.png [W H] [--at SECONDS ...]
+//! cargo run --release -p jodeldiplom --example snake_frames -- OUT.png [W H] [--wander] [--at SECONDS ...]
 //! ```
 
 use std::path::Path;
@@ -111,7 +111,7 @@ fn missed(t: f64) -> bool {
 }
 
 /// The frames looked at when none are asked for: a word on one pitch, a
-/// melisma's tube sweeping full, held full and bursting as it ends, a shot
+/// melisma's string pushed full, held full and bursting as it ends, a shot
 /// onto a word missed on the lane, one off its edge, a shout, the
 /// Japanese line, a word held three seconds pumping and bursting big.
 const LOOKS: [f64; 23] = [
@@ -139,6 +139,7 @@ fn main() {
     if wanted.is_empty() {
         wanted = LOOKS.to_vec();
     }
+    let wanders = args.iter().any(|a| a == "--wander");
     let (lyrics, melody) = song();
     let mut singing = Singing::default();
     singing.prepare(
@@ -158,10 +159,17 @@ fn main() {
             break;
         }
         f += 1;
-        // The singer on the notes, the words missed a fourth and more off.
+        // The singer on the notes (with `--wander`, wandering a semitone
+        // and a half above and below them and back), the words missed a
+        // fourth and more off.
         while (heard as f64) / 100.0 <= now {
             let t = heard as f64 / 100.0;
-            let off = if missed(t) { 450.0 } else { 0.0 };
+            let wander = if wanders {
+                150.0 * (std::f64::consts::TAU * t / 1.7).sin()
+            } else {
+                0.0
+            };
+            let off = if missed(t) { 450.0 } else { wander };
             let c = singing.word_at(t).map(|(_, c)| (c + off) as f32);
             singing.hear(t, c);
             heard += 1;

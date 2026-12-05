@@ -3,11 +3,11 @@
 //! gradient along it, the leftovers follow the singing, every cell is
 //! pushed and frozen, the push's front is where it is put), and the
 //! strings as the stage draws them (nothing of the push ahead of its
-//! front, a word mid-push and sung through against their goldens, no
-//! seam across a
-//! bent string, the label readable at every step of the push), and what
-//! the dough costs the GPU. Skipped without a GPU, but where
-//! `JODEL_REQUIRE_GPU=1` asks for one.
+//! front, the press leaning to the side the voice is off, a word mid-push
+//! and sung through against their goldens, no seam across a bent string,
+//! the label readable at every step of the push), and what the dough
+//! costs the GPU. Skipped without a GPU, but where `JODEL_REQUIRE_GPU=1`
+//! asks for one.
 
 use std::path::PathBuf;
 
@@ -284,18 +284,63 @@ fn the_push_s_front_is_where_it_is_put() {
     }
 }
 
+/// A word of the push tests: `snake` in `pair`, its front at `front` (half
+/// widths along; none: not pushed), with sparkles and confetti as thick as
+/// `mix_ins` says, pressed `thumb` hard leaning `lean`; drawn and read back.
+fn pushed_word(
+    gpu: &mut Offscreen,
+    (snake, pair, key): (&Snake, &Pair, u64),
+    front: Option<f32>,
+    (mix_ins, thumb, lean): (f32, f32, f32),
+) -> Vec<[u8; 3]> {
+    let r = snake.radius;
+    let length = snake.along(snake.points[snake.points.len() - 1].0) / r;
+    let make = Make {
+        key,
+        snake,
+        radius: r,
+        pair,
+        progress: front.map_or(0.0, |f| Stir::progress_at(length, f)),
+        quality: 0.6,
+        seek: 0,
+        seed: 23,
+        look: jodeldiplom::themes::dough::built_in("classic"),
+        sparkle: mix_ins,
+        confetti: mix_ins,
+        glow: Color::TRANSPARENT,
+        emit: 0.0,
+        unit: 1.0,
+        press: 0.0,
+        thumb,
+        lean,
+        label: None,
+    };
+    let mut frame = StageFrame::bare(0.0, &CLASSIC);
+    Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
+    shown(gpu, &frame)
+}
+
 /// Nothing of the push lies ahead of its front, as the stage draws it: a
 /// word bent over three notes, pushed frame by frame to fronts along it
 /// with its sparkles and confetti at their thickest and the voice
-/// pressing its hardest, is past [`BAND`] beyond its front pixel for
-/// pixel the word not pushed at all (no pushed dough, no sparkle, no
-/// chip).
+/// pressing its hardest, leaning up, is past [`BAND`] beyond its front
+/// the same, pixel for pixel, as its twin pushed alike in a pair whose
+/// two doughs are one and with no bits. The two share their clay's shape
+/// (the same swell, press and lean), so all that can differ is the pushed
+/// dough's colour, a sparkle or a chip: past the band nothing may differ
+/// but by a step of rounding. Behind the front they differ plainly (the
+/// test sees the push at all).
 #[test]
 fn nothing_of_the_push_lies_ahead_of_its_front() {
     let Some(mut gpu) = offscreen() else {
         return;
     };
     let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    let plain = Pair {
+        unsung: pair.unsung,
+        pushed: pair.unsung,
+        chips: Vec::new(),
+    };
     let notes = [
         (60.0, 200.0, 70.0),
         (200.0, 330.0, 40.0),
@@ -304,60 +349,110 @@ fn nothing_of_the_push_lies_ahead_of_its_front() {
     let snake = Snake::through(&notes, (60.0, 500.0), 19.0);
     let r = snake.radius;
     let length = snake.along(snake.points[snake.points.len() - 1].0) / r;
-    let look = jodeldiplom::themes::dough::built_in("classic");
-    let draw = |gpu: &mut Offscreen, key: u64, front: Option<f32>| {
-        let make = Make {
-            key,
-            snake: &snake,
-            radius: r,
-            pair: &pair,
-            progress: front.map_or(0.0, |f| Stir::progress_at(length, f)),
-            quality: 0.6,
-            seek: 0,
-            seed: 23,
-            look,
-            sparkle: 1.0,
-            confetti: 1.0,
-            glow: Color::TRANSPARENT,
-            emit: 0.0,
-            unit: 1.0,
-            press: 0.0,
-            thumb: if front.is_some() { 1.0 } else { 0.0 },
-            label: None,
-        };
-        let mut frame = StageFrame::bare(0.0, &CLASSIC);
-        Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
-        shown(gpu, &frame)
-    };
-    let unpushed = draw(&mut gpu, 2, None);
-    let mut looked = 0;
+    let mut paths = Vec::new();
+    snake.put(&mut paths);
+    // Where along the string each pixel near it lies (half widths).
+    let along: Vec<Option<f32>> = (0..SIZE.0 * SIZE.1)
+        .map(|k| {
+            let p = ((k % SIZE.0) as f32 + 0.5, (k / SIZE.0) as f32 + 0.5);
+            let n = jodeldiplom::gui::stage::shapes::snake::nearest(&paths, p, 2.0 * r);
+            (n[0] < 1.6 * r).then_some(n[3] / r)
+        })
+        .collect();
+    let (mut looked, mut seen) = (0, 0);
     for f in 0..=90 {
         let front = -1.0 + (length + 1.0) * f as f32 / 90.0;
-        let pixels = draw(&mut gpu, 1, Some(front));
+        let press = (1.0, 1.0, 1.0);
+        let pixels = pushed_word(&mut gpu, (&snake, &pair, 1), Some(front), press);
+        let twin = pushed_word(&mut gpu, (&snake, &plain, 2), Some(front), (0.0, 1.0, 1.0));
         if f % 30 == 15 {
             dump(&format!("front-{f}"), &pixels);
         }
-        // Well inside the string, clear of its round ends' rims (where a
-        // tenth of a pixel of its swell shows).
-        for x in 80..478 {
-            if snake.along(x as f32) / r <= front + BAND {
-                continue;
-            }
-            for dy in [-7.0, 0.0, 7.0] {
-                let y = (snake.y_at(x as f32) + dy).round() as u32;
-                let k = (y * SIZE.0 + x) as usize;
-                let off = (0..3).map(|c| pixels[k][c].abs_diff(unpushed[k][c])).max();
+        for (k, a) in along.iter().enumerate() {
+            let Some(a) = *a else { continue };
+            let off = (0..3).map(|c| pixels[k][c].abs_diff(twin[k][c])).max();
+            let off = off.unwrap_or(0);
+            // Past its last point the round end shows the dough at its
+            // end.
+            if a.min(length) > front + BAND {
                 assert!(
-                    off.unwrap_or(0) <= 24,
-                    "front {front:.2}: ({x}, {y}) {:?} against {:?}",
+                    off <= 2,
+                    "front {front:.2}: pixel {k} ({a:.2} along) {:?} against {:?}",
                     pixels[k],
-                    unpushed[k]
+                    twin[k]
                 );
                 looked += 1;
+            } else if a < front - 2.0 && off > 60 {
+                seen += 1;
             }
         }
     }
-    assert!(looked > 10_000, "{looked}");
+    assert!(looked > 100_000, "{looked}");
+    assert!(seen > 50_000, "the push not seen behind its front: {seen}");
+}
+
+/// The press leans to the side the voice is off its note: on a straight
+/// word pushed half way, pressed its hardest, the string's top edge over
+/// the source stands higher leaning up (the voice above its note) than
+/// not leaning, and lower leaning down; its bottom edge the other way.
+/// Well behind the front, where the dough is finished, the lean changes
+/// nothing.
+#[test]
+fn the_press_leans_to_the_side_the_voice_is_off() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    let snake = Snake::through(&[(60.0, 500.0, 70.0)], (60.0, 500.0), 19.0);
+    let r = snake.radius;
+    let front = 12.0;
+    // Over the source, where the press swells the string most.
+    let x = (snake.points[0].0 + (front - jodeldiplom::dough::push::EDGE) * r) as u32;
+    let mut edges = Vec::new();
+    let mut shots = Vec::new();
+    for (key, lean) in [(1, 1.0), (2, 0.0), (3, -1.0)] {
+        let pixels = pushed_word(
+            &mut gpu,
+            (&snake, &pair, key),
+            Some(front),
+            (0.0, 1.0, lean),
+        );
+        dump(&format!("lean-{lean}"), &pixels);
+        // The string's top and bottom rows in column `x` (lit clay over
+        // the dark ground, the shade under it left out).
+        let lit = |y: u32| {
+            let p = pixels[(y * SIZE.0 + x) as usize];
+            u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) > 240
+        };
+        let top = (0..SIZE.1).find(|&y| lit(y)).expect("the string");
+        let bottom = (0..SIZE.1).rev().find(|&y| lit(y)).expect("the string");
+        edges.push((top, bottom));
+        shots.push(pixels);
+    }
+    let [(up_top, up_bottom), (top, bottom), (down_top, down_bottom)] = edges[..] else {
+        unreachable!()
+    };
+    assert!(
+        up_top < top && top < down_top,
+        "tops {up_top} {top} {down_top}"
+    );
+    assert!(
+        up_bottom < bottom && bottom < down_bottom,
+        "bottoms {up_bottom} {bottom} {down_bottom}"
+    );
+    // Behind the front: the finished dough as it was.
+    let behind = (snake.points[0].0 + (front - 6.0) * r) as u32;
+    for x in snake.points[0].0 as u32 + 4..behind {
+        for y in 40..100 {
+            let k = (y * SIZE.0 + x) as usize;
+            for lean in [0, 2] {
+                let off = (0..3)
+                    .map(|c| shots[lean][k][c].abs_diff(shots[1][k][c]))
+                    .max();
+                assert!(off.unwrap_or(0) <= 2, "({x}, {y}) leaning {lean}");
+            }
+        }
+    }
 }
 
 /// The scene the render tests draw: one word over three notes in `pair`,
@@ -394,6 +489,7 @@ fn scene(
         unit: 1.0,
         press: 0.0,
         thumb: 0.0,
+        lean: 0.0,
         label: None,
     };
     let mut frame = StageFrame::bare(0.0, &CLASSIC);
@@ -559,6 +655,7 @@ fn steepest(gpu: &mut Offscreen, notes: &[(f32, f32, f32)], name: &str) -> (f32,
         unit: 1.0,
         press: 0.0,
         thumb: 0.0,
+        lean: 0.0,
         label: None,
     };
     let mut frame = StageFrame::bare(0.0, &CLASSIC);

@@ -36,7 +36,7 @@ pub const RIM: f32 = Fx::Rainbow.kind(2);
 /// How many bands fan out with no tier (as the shine collapses).
 const NO_BANDS: f32 = 6.0;
 
-/// The rainbow: its bands under the tubes and its swirl round the arrow
+/// The rainbow: its bands under the words and its swirl round the arrow
 /// while the singing shines, the shouts in it.
 pub const SPEC: Spec = Spec {
     name: "rainbow",

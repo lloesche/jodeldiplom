@@ -153,7 +153,7 @@ fn bulged(o: Out) -> vec4<f32> {
 }
 
 // A liquid at `p`, `d` outside its shape, `u` along it (across, for a
-// pill; along its middle line, for a tube) within `span` (its front's
+// pill; along its middle line, for a string) within `span` (its front's
 // waves in), `down` its depth there (0 its top, 1 its bottom), `flash`
 // its bubble's overfilling: its top light to its bottom, a shine along its
 // top and (a bubble's, `shimmering`) the light moving through it.

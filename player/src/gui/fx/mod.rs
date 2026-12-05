@@ -290,7 +290,7 @@ pub fn far_corner((x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32) {
 /// Where the stage asks the effects to draw: a point of its draw order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
-    /// Behind the tubes, over the lane's glass and the playhead: shapes.
+    /// Behind the words, over the lane's glass and the playhead: shapes.
     Under,
     /// Round the singer's arrow, while it shows: shapes.
     Arrow,

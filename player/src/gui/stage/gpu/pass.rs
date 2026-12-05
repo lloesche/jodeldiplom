@@ -1,5 +1,5 @@
 //! The stage's pass ([`StagePass`]): a pipeline a [`Group`], what they
-//! read (the window's numbers, the text's atlas, the tubes' lines, the
+//! read (the window's numbers, the text's atlas, the words' lines, the
 //! effects' looks, the music, the diploma's sheet baked, how the theme
 //! dresses the effects, the felt's and the clay's swatches, the words'
 //! dough and their records), and a frame's shapes in runs of a group; the
@@ -73,7 +73,7 @@ pub struct StagePass {
     /// never given any has a texel of it), and its view.
     atlas: Option<wgpu::Texture>,
     atlas_view: wgpu::TextureView,
-    /// The tubes' middle lines (a point at least).
+    /// The words' middle lines (a point at least).
     paths: wgpu::Buffer,
     instances: Option<wgpu::Buffer>,
     /// The instances in the buffer for the next frame, in runs of a
@@ -103,7 +103,7 @@ impl StagePass {
 }
 
 /// What the stage's pipelines read, as their layout says it: the window's
-/// numbers, the atlas and its sampler, the tubes' lines, the effects'
+/// numbers, the atlas and its sampler, the words' lines, the effects'
 /// looks, the music, the diploma's sheet baked, the theme, the felt's and
 /// the clay's swatches and their sampler, the words' dough (their strips
 /// and their bits' grids, in one buffer) and their records; the last two
@@ -172,7 +172,7 @@ fn atlas_texture(device: &wgpu::Device, side: u32) -> (wgpu::Texture, wgpu::Text
     (atlas, view)
 }
 
-/// A buffer of tubes' points, `size` bytes.
+/// A buffer of the words' points, `size` bytes.
 fn paths_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     storage_buffer(device, "jodeldiplom stage paths", size.max(16))
 }
@@ -506,7 +506,7 @@ impl StagePass {
         }
     }
 
-    /// What the pipelines read made again where the atlas, the tubes'
+    /// What the pipelines read made again where the atlas, the words'
     /// lines or the dough `grown`, or the sheet's bake is another.
     fn rebind(&mut self, device: &wgpu::Device, grown: bool) {
         let generation = self.bake.as_ref().map_or(0, Bake::generation);
@@ -551,7 +551,7 @@ impl StagePass {
 }
 
 /// What the stage's pipelines read but their numbers and the sheet's
-/// bake: the atlas and the tubes' lines as they are now (made again as
+/// bake: the atlas and the words' lines as they are now (made again as
 /// they grow).
 pub(super) struct Reads<'a> {
     layout: &'a wgpu::BindGroupLayout,

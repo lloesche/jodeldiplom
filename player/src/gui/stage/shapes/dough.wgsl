@@ -154,12 +154,14 @@ fn dough_mix(a: vec3<f32>, b: vec3<f32>, share: f32) -> vec3<f32> {
     return exp(-mix(la, lb, clamp(share, 0.0, 1.0)));
 }
 
-// How much wider the string is at strip place `s` (a share of its
-// width): where the source pushes now (more as the voice presses it, its
-// thumb), and part of it kept where it has passed (lumpy by the word's own
-// noise), never sprung back. Its exponent held off the fast maths' huge
+// How much wider the string is at strip place `s` on its `side` (1 the
+// upper, -1 the lower, 0 its middle line; a share of its width): where
+// the source pushes now (more as the voice presses it, its thumb, leaning
+// to the side the voice is off its note), and part of it kept where it
+// has passed (lumpy by the word's own noise, the same on both sides),
+// never sprung back. Its exponent held off the fast maths' huge
 // arguments.
-fn dough_swell(w: DoughWord, s: f32) -> f32 {
+fn dough_swell(w: DoughWord, s: f32, side: f32) -> f32 {
     let x = (s - w.source) / (0.5 * ZONE);
     let near = exp(max(-x * x, -60.0));
     var kept = 1.0;
@@ -167,7 +169,8 @@ fn dough_swell(w: DoughWord, s: f32) -> f32 {
         kept = near;
     }
     let lump = 0.6 + 0.8 * plate_noise(vec2<f32>(s / 3.0, 0.5), w.seed + 17u);
-    var now = near * (1.0 + w.thumb);
+    let lean = 1.0 + DOUGH_LEAN * clamp(w.lean, -1.0, 1.0) * side;
+    var now = near * (1.0 + w.thumb) * lean;
     if w.progress >= 1.0 {
         now = 0.0;
     }
@@ -276,7 +279,9 @@ fn dough_string(o: Out, p: vec2<f32>) -> vec4<f32> {
     // The strip's half widths to the pixels: along (as the word is drawn
     // now) and across.
     let along = r * w.length / max(w.strip, 1e-3);
-    let swell = dough_swell(w, s);
+    // The side the pixel is on: the middle line's normal points below it
+    // as it runs (across, so on a bend too), so up is the other way.
+    let swell = dough_swell(w, s, -sign(n.z));
     let half = r * (1.0 + swell);
     // Hand-made: the edge wobbles a little along the length.
     let wob = (sin(n.w * 0.021 / unit + f32(w.seed % 97u)) * 0.6 + sin(n.w * 0.047 / unit + f32(w.seed % 89u) * 1.7) * 0.4) * 0.6 * unit;

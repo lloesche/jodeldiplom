@@ -1,7 +1,7 @@
 //! Karaoke mode's stage, made frame by frame for the GPU
-//! ([`gpu`]): the song's words as tubes through their notes
+//! ([`gpu`]): the song's words as strings of dough through their notes
 //! on a lane that runs by a playhead (by time: [`AHEAD`] seconds of the
-//! song ahead of it), their text riding in them, filled where the singer
+//! song ahead of it), their text riding on them, pushed where the singer
 //! hit them ([`words`]); the shots rescuing a word missed ([`shots`]); the
 //! singer as an arrow at the playhead, gliding to their pitch, its trail
 //! behind it and sparks flying off it ([`sparks`]); the streak's
@@ -9,7 +9,7 @@
 //! and the song's progress, its breaks apart, along the bottom edge;
 //! "AUTO" in a corner while the demo sings ([`tag`]). The tiers' effects
 //! draw at their points of it ([`super::fx`]: the rainbow behind the
-//! tubes, the bursts from the playhead, the light round the lane, the
+//! words, the bursts from the playhead, the light round the lane, the
 //! screen passes over it all, a word slammed down over everything, the
 //! screen shaken with it), as strong as the board eases them from the
 //! singing and the music. Its text is in Karaoke mode's own faces

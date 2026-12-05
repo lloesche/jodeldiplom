@@ -278,7 +278,7 @@ mod tests {
     /// line holds each note's pitch along it and goes smoothly between
     /// them, never past either, through round ends its radius in.
     #[test]
-    fn a_tube_runs_through_its_notes_pitches() {
+    fn a_string_runs_through_its_notes_pitches() {
         let flat = Snake::through(
             &[(100.0, 200.0, 50.0), (200.0, 300.0, 50.0)],
             (100.0, 300.0),
