@@ -8,7 +8,7 @@
 
 use super::super::{Song, BEAD, BEAT};
 use super::Word;
-use crate::dough::push::{Stir, EDGE};
+use crate::dough::push::{Stir, BAND, EDGE};
 
 /// How slowly the push's front eases after the playhead (seconds: the time
 /// constant of its easing, from rest at the word's start).
@@ -17,10 +17,10 @@ pub(super) const EASE: f64 = 0.1;
 /// string: its radius at its biggest beat, and its clay's rim and glow).
 const BEAD_REACH: f32 = 2.0 * BEAD * (1.0 + BEAT) + 0.25;
 /// How far past the bead's reach the push's source rests (half widths):
-/// as far as the push's kneading reaches ahead of it, so the whole band
-/// where the old dough and the new mix, and the bulge round the source,
-/// lie in front of the bead.
-const CLEAR: f32 = 1.25;
+/// as far as the pushed dough reaches ahead of the front ([`BAND`]), so
+/// the whole band where the old dough and the new mix, and the bulge round
+/// the source, lie in front of the bead.
+const CLEAR: f32 = BAND;
 /// Where the push's front (the new dough half the mix: [`EDGE`] past its
 /// source) rests once under way: this far ahead of the playhead (half
 /// widths), the bead pushing a wave of dough on in front of it.
@@ -44,7 +44,7 @@ pub(super) const SOFT: f32 = 0.25;
 /// How far the push's front may lead the playhead (half widths of the
 /// string): where it rests and a surge's squish on top, with room to
 /// spare, so it holds only near the word's end. The pushed dough, its
-/// sparkles and chips reach [`crate::dough::push::BAND`] past it at most.
+/// sparkles and chips reach [`BAND`] past it at most.
 pub(super) const LEAD: f32 = REST + 2.0 * SURGE_AHEAD + SOFT + 0.15;
 
 // A surge runs the lane's time on before the front is eased after it, so
@@ -183,7 +183,10 @@ pub(super) fn voice_press(song: &Song, l: usize, (start, end): (f64, f64), clock
         let w = (1.0 - (2.0 * age - 1.0).abs()).max(0.0);
         hits += w * f64::from(u8::from(h.hit));
         if let Some(off) = h.off {
-            lean += w * off / LEAN_REACH;
+            // Each frame's share held to a side's worth, so one frame
+            // heard far off (an octave folded, up to six semitones) moves
+            // the mean no more than its weight.
+            lean += w * (off / LEAN_REACH).clamp(-1.0, 1.0);
         }
     }
     // The weights of a whole moment's frames: the triangle's area over
@@ -191,6 +194,8 @@ pub(super) fn voice_press(song: &Song, l: usize, (start, end): (f64, f64), clock
     let all = PRESS / (2.0 * jodel_rhythm::yin::HOP);
     Press {
         hits: (hits / all).min(1.0) as f32,
+        // Each frame within ±1, the mean is too, but for the triangle's
+        // sum over whole frames coming out a little over its area.
         lean: (lean / all).clamp(-1.0, 1.0) as f32,
     }
 }

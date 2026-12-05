@@ -366,7 +366,7 @@ fn nothing_of_the_push_lies_ahead_of_its_front() {
         let pixels = pushed_word(&mut gpu, (&snake, &pair, 1), Some(front), press);
         let twin = pushed_word(&mut gpu, (&snake, &plain, 2), Some(front), (0.0, 1.0, 1.0));
         if f % 30 == 15 {
-            dump(&format!("front-{f}"), &pixels);
+            dump(&format!("front-{f}"), &pixels, SIZE);
         }
         for (k, a) in along.iter().enumerate() {
             let Some(a) = *a else { continue };
@@ -417,7 +417,7 @@ fn the_press_leans_to_the_side_the_voice_is_off() {
             Some(front),
             (0.0, 1.0, lean),
         );
-        dump(&format!("lean-{lean}"), &pixels);
+        dump(&format!("lean-{lean}"), &pixels, SIZE);
         // The string's top and bottom rows in column `x` (lit clay over
         // the dark ground, the shade under it left out).
         let lit = |y: u32| {
@@ -458,7 +458,8 @@ fn the_press_leans_to_the_side_the_voice_is_off() {
 /// The press's lean has no step on a round end: a straight word pushed so
 /// its source is at its left end, pressed its hardest leaning all the way
 /// up and all the way down, has a left end whose outline moves a pixel at
-/// most from one row to the next, through the end's axis too.
+/// most from one row to the next, through the end's axis too; and the end
+/// leans, reaching further round on the side the voice is on.
 #[test]
 fn a_leaning_press_leaves_no_step_on_a_round_end() {
     let Some(mut gpu) = offscreen() else {
@@ -470,7 +471,7 @@ fn a_leaning_press_leaves_no_step_on_a_round_end() {
     let edge = jodeldiplom::dough::push::EDGE;
     for (key, lean) in [(1, 1.0), (2, -1.0)] {
         let pixels = pushed_word(&mut gpu, (&snake, &pair, key), Some(edge), (0.0, 1.0, lean));
-        dump(&format!("end-{lean}"), &pixels);
+        dump(&format!("end-{lean}"), &pixels, SIZE);
         let lit = |x: u32, y: u32| {
             let p = pixels[(y * SIZE.0 + x) as usize];
             u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) > 240
@@ -483,6 +484,17 @@ fn a_leaning_press_leaves_no_step_on_a_round_end() {
         for pair in left.windows(2) {
             assert!(pair[0].abs_diff(pair[1]) <= 1, "leaning {lean}: {left:?}");
         }
+        // And it leans: the side the voice is on reaches further round.
+        let (up, down) = (left[0], left[left.len() - 1]);
+        let leans = if lean > 0.0 {
+            up + 2 <= down
+        } else {
+            down + 2 <= up
+        };
+        assert!(
+            leans,
+            "leaning {lean}: top row from {up}, bottom row from {down}"
+        );
     }
 }
 
@@ -564,17 +576,7 @@ fn the_push_leads_the_singer_s_bead() {
     let shown: Vec<[u8; 3]> = (gpu.show_frame(w, h).expect("a frame").iter())
         .map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
         .collect();
-    if let Some(dir) = std::env::var_os("JODEL_DOUGH_DUMP") {
-        let mut img = image::RgbImage::new(w, h);
-        for (i, p) in shown.iter().enumerate() {
-            img.put_pixel(i as u32 % w, i as u32 / w, image::Rgb(*p));
-        }
-        let path = PathBuf::from(dir).join("bead.png");
-        let mut png = durable::AtomicFile::create(&path).expect("write the picture");
-        img.write_to(&mut png, image::ImageFormat::Png)
-            .expect("a PNG");
-        png.commit().expect("write the picture");
-    }
+    dump("bead", &shown, (w, h));
     let lane = Lane::new(area, now);
     let r = lane.pill / 2.0;
     let bead = (frame.instances.iter())
@@ -655,14 +657,19 @@ fn the_push_leads_the_singer_s_bead() {
     // short of the next note's bend.
     let peg = |x: f32| doughy(pixel(x, by - 1.8 * r));
     let tops: Vec<u32> = xs.iter().map(|&x| top(x)).collect();
-    let highest = (0..xs.len())
-        .filter(|&k| !peg(xs[k]) && xs[k] < bx + 6.0 * r)
-        .min_by_key(|&k| (tops[k], k))
-        .expect("columns");
+    let best = |ahead: bool| {
+        (0..xs.len())
+            .filter(|&k| !peg(xs[k]) && xs[k] < bx + 6.0 * r && (xs[k] > leading) == ahead)
+            .map(|k| tops[k])
+            .min()
+            .expect("columns")
+    };
+    // At least a pixel higher in front of the bead than anywhere at it or
+    // behind it.
+    let (ahead, behind) = (best(true), best(false));
     assert!(
-        xs[highest] > leading,
-        "the bulge highest {:.1} px from the bead's edge: {tops:?}",
-        xs[highest] - leading
+        ahead < behind,
+        "the string's top: {ahead} in front of the bead, {behind} at or behind it"
     );
 }
 
@@ -721,15 +728,16 @@ fn shown(gpu: &mut Offscreen, frame: &StageFrame) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// `pixels` written as `NAME.png` into the folder `JODEL_DOUGH_DUMP`
-/// names, where it names one (to look at what a test saw).
-fn dump(name: &str, pixels: &[[u8; 3]]) {
+/// `pixels` (`w` by `h`) written as `NAME.png` into the folder
+/// `JODEL_DOUGH_DUMP` names, where it names one (to look at what a test
+/// saw).
+fn dump(name: &str, pixels: &[[u8; 3]], (w, h): (u32, u32)) {
     let Some(dir) = std::env::var_os("JODEL_DOUGH_DUMP") else {
         return;
     };
-    let mut img = image::RgbImage::new(SIZE.0, SIZE.1);
+    let mut img = image::RgbImage::new(w, h);
     for (i, p) in pixels.iter().enumerate() {
-        img.put_pixel(i as u32 % SIZE.0, i as u32 / SIZE.0, image::Rgb(*p));
+        img.put_pixel(i as u32 % w, i as u32 / w, image::Rgb(*p));
     }
     let path = PathBuf::from(dir).join(format!("{name}.png"));
     let mut png = durable::AtomicFile::create(&path).expect("write the picture");
@@ -803,7 +811,7 @@ fn a_word_mid_push_and_sung_through_are_their_goldens() {
         let mut stage = Stage::default();
         let (frame, snake) = scene(&mut stage, &pair, progress, true, true);
         let pixels = shown(&mut gpu, &frame);
-        dump(name, &pixels);
+        dump(name, &pixels, SIZE);
         let want = golden(name, &pixels);
         let (mean, far) = apart(&pixels, &want);
         assert!(
@@ -872,7 +880,7 @@ fn steepest(gpu: &mut Offscreen, notes: &[(f32, f32, f32)], name: &str) -> (f32,
     let mut frame = StageFrame::bare(0.0, &CLASSIC);
     Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
     let pixels = shown(gpu, &frame);
-    dump(name, &pixels);
+    dump(name, &pixels, SIZE);
     let lum = |x: u32, y: u32| colour::luminance(srgb(pixels[(y * SIZE.0 + x) as usize]));
     let (mut worst, mut inside) = (0.0f32, 0);
     for x in 80..480u32 {
@@ -948,7 +956,7 @@ fn the_label_reads_at_every_step_of_the_push() {
             let letters = shown(&mut gpu, &only(&|i| i.shape[3] == 1.0));
             let halos = shown(&mut gpu, &only(&|i| i.shape[3] == 0.0));
             if k == 6 {
-                dump(&format!("label-{:?}", pair.pushed), &with);
+                dump(&format!("label-{:?}", pair.pushed), &with, SIZE);
             }
             let diff = |a: [u8; 3], b: [u8; 3]| -> u32 {
                 (0..3).map(|c| u32::from(a[c].abs_diff(b[c]))).sum()

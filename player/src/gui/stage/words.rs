@@ -653,12 +653,13 @@ mod tests {
     }
 
     /// A long word sung on its note from its start counts early, but its
-    /// push follows the playhead, eased: never more than [`front::LEAD`]
-    /// ahead of it and never going back; once it counts and is under way,
-    /// resting [`front::REST`] ahead of the playhead (past the bead) with a surge's squish
-    /// on top, the cap hardly ever holding it; reaching the word's end only
-    /// once the playhead has; seeking back starts it over from where the
-    /// playhead is, nothing left ahead.
+    /// push follows the playhead, eased: never more than
+    /// [`super::front::LEAD`] ahead of it and never going back; once it
+    /// counts and is under way, resting [`super::front::REST`] ahead of the
+    /// playhead (past the bead) with a surge's squish on top, the cap never
+    /// holding it; reaching the word's end only once the playhead has;
+    /// seeking back starts it over from where the playhead is, nothing left
+    /// ahead.
     #[test]
     fn a_long_word_is_pushed_on_ahead_of_the_playhead() {
         use super::front::{push, EASE, LEAD, REST, SOFT, SURGE_AHEAD};
@@ -768,6 +769,17 @@ mod tests {
         assert!((-0.7..-0.2).contains(&down), "below: {down}");
         let far = pressed(Some(250.0)).lean;
         assert!((0.95..=1.0).contains(&far), "far above: {far}");
+        // On the note but for one frame heard six semitones off at the
+        // moment's middle: it moves the lean no more than its weight.
+        let (mut singing, _) = stretch();
+        for f in 100..=200 {
+            let t = f64::from(f) / 100.0;
+            let c = singing.word_at(t).map(|(_, c)| c as f32);
+            singing.hear(t, c.map(|c| if f == 190 { c + 600.0 } else { c }));
+        }
+        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(8.0));
+        let once = super::front::voice_press(&song, 0, (1.0, 5.0), 2.0).lean;
+        assert!(once.abs() <= 0.11, "one frame far off: {once}");
         let silent = pressed(None);
         assert!(
             silent.hits == 0.0 && silent.lean == 0.0,

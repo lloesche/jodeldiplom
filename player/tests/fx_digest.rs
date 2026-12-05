@@ -5,11 +5,12 @@
 //! before kept) and Diva once more, at 60 frames a second for half a
 //! minute, the streak climbing through every rung of the multiplier and
 //! starting over, again and again. Every frame's shapes (over the stage,
-//! over everything, the light, the screen passes), its words' lines and
-//! its bursts go into the digest; a shape's kind by its name and
-//! text by the rainbow it shows in ([`shine_of`], only while it shows), so
-//! moving an effect's code or renumbering its kinds changes nothing here
-//! unless what is drawn changes. The song is the one the GPU's timings
+//! over everything, the light, the screen passes), its words' lines, their
+//! dough (how far it is pushed, pressed and leaning) and its bursts go
+//! into the digest; a shape's kind by its name and text by the rainbow it
+//! shows in ([`shine_of`], only while it shows), so moving an effect's
+//! code or renumbering its kinds changes nothing here unless what is
+//! drawn changes. The song is the one the GPU's timings
 //! sing (`common/sung.rs`).
 //!
 //! On Windows x86_64 only: the digest takes every float drawn to its last
@@ -121,6 +122,20 @@ impl Digest {
         self.word(4);
         for p in &f.paths {
             self.floats(p);
+        }
+        // The words' dough: each string's key, how it is stirred and its
+        // record (how far it is pushed, its press and lean, its looks).
+        self.word(10);
+        for p in &f.doughs {
+            self.word(p.key as u32);
+            self.word((p.key >> 32) as u32);
+            let s = &p.stir;
+            self.word(s.seed);
+            self.floats(&[s.length, s.quality, s.progress]);
+            self.word(s.seek);
+            for &w in bytemuck::cast_slice::<_, u32>(std::slice::from_ref(&p.word)) {
+                self.word(w);
+            }
         }
         let sprays = [(&f.sprays, 5), (&f.light_sprays, 6), (&f.under_sprays, 8)];
         for (list, mark) in sprays {
@@ -251,5 +266,5 @@ fn the_lyrics_set_in_the_middle_draw_the_same_frames() {
     let (digest, counts) = digest(false);
     assert!(counts.get("text").is_some_and(|&n| n > 0), "{counts:?}");
     assert!(counts.get("felt").is_some_and(|&n| n > 0), "{counts:?}");
-    assert_eq!(digest, 6_967_277_062_640_364_586, "{counts:?}");
+    assert_eq!(digest, 7_894_500_442_323_251_026, "{counts:?}");
 }

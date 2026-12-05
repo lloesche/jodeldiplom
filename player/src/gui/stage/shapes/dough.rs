@@ -345,7 +345,7 @@ pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instan
             .min(0.9 * cell),
         chip_count: word.pair.chips.len().min(CHIPS) as u32,
         thumb: THUMB * word.thumb.clamp(0.0, 1.0),
-        lean: word.lean,
+        lean: word.lean.clamp(-1.0, 1.0),
         pad: [0.0; 3],
     };
     let margin = r * SWOLLEN + 0.6 * unit + 2.0 * blur + drop + 10.0 * unit + 2.0;
