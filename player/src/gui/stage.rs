@@ -156,6 +156,11 @@ pub struct Stage {
     /// A missed word's grey pair, and the theme it is in
     /// ([`words::missed`]).
     missed: Option<(&'static str, Arc<crate::dough::Pair>)>,
+    /// The song's words laid out once, all of them ([`words::Layout`]).
+    layout: words::Layout,
+    /// The words as the last frame placed them, given back for their
+    /// buffers ([`Stage::keep_words`]).
+    placed: words::Words,
     /// The singing's start it shows ([`crate::core::singing::Singing::starts`]).
     starts: u64,
     /// How far the effects shake the screen this frame, all of them.
@@ -645,7 +650,6 @@ impl Stage {
         let game = song.game;
         let p = lane.pill;
         let behind = lane.behind();
-        let (from, to) = (now - behind - 0.5, now + AHEAD + 0.5);
 
         // The lane: a band of the theme's felt (the words read on it over
         // any cover), its pitches' grooves, the playhead's peg across it.
@@ -679,7 +683,7 @@ impl Stage {
         // The words, each a string of dough through its notes in the
         // song's pair, pushed as it is sung, cut where the lane's felt
         // ends; their bursts; the shots rescuing those missed.
-        let words = self.lay_words(song, &lane, (from, to));
+        let words = self.lay_words(song, &lane);
         let mut on_lane = self.lane_words(
             song,
             (&lane, &lane_box, (x, w)),
@@ -703,6 +707,7 @@ impl Stage {
         let last_point = recent
             .iter()
             .find_map(|h| y_of(h).map(|y| ((lane.x(h.t), y), h.hit, h.t)));
+        self.keep_words(words);
 
         // The singer: where they are now, a comet's tail of glow and
         // breaking clay behind them.
