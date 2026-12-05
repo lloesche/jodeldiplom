@@ -99,12 +99,16 @@ pub struct Felt<'a, W> {
     under: Under<'a>,
 }
 
+/// A panel's and a card's padding: what lies on them stays this far in
+/// from their edge, clear of the stitches.
+pub const PADDING: f32 = space::L;
+
 impl<'a, W> Felt<'a, W> {
     /// `content` on `sheet`, padded as the sheet is (a panel's and a
     /// card's padding; none on the ground and a bar).
     pub fn new(content: W, sheet: Sheet) -> Self {
         let padding = match sheet {
-            Sheet::Panel | Sheet::Card => space::L,
+            Sheet::Panel | Sheet::Card => PADDING,
             Sheet::Ground | Sheet::Bar => 0.0,
         };
         Felt {

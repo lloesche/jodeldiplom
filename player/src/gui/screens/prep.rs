@@ -11,7 +11,7 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, rich_text, row, span, stack, text, Column, Space};
-use iced::{Alignment, Element, Fill, Padding, Rectangle, Size, Widget as _};
+use iced::{Alignment, Element, Fill, Padding, Point, Rectangle, Size, Widget as _};
 
 use crate::core::State;
 use crate::gui::look::{self, size, space};
@@ -50,6 +50,20 @@ pub fn card_place(m: &metrics::Main) -> Option<Rectangle> {
     (height >= LEAST_CARD).then(|| Rectangle::new(cover.position(), Size::new(cover.width, height)))
 }
 
+/// Where the cover lies on the card in `card` (its place): inside its
+/// stitches, the card's padding in from each edge. The cover is fitted to
+/// it.
+pub fn cover_place(card: Rectangle) -> Rectangle {
+    let pad = widgets::felt::PADDING;
+    Rectangle::new(
+        Point::new(card.x + pad, card.y + pad),
+        Size::new(
+            (card.width - 2.0 * pad).max(0.0),
+            (card.height - 2.0 * pad).max(0.0),
+        ),
+    )
+}
+
 /// The column for `view`, the card in its `place` (where the column has
 /// room for one), `width` points wide.
 pub fn view<'a>(
@@ -63,7 +77,7 @@ pub fn view<'a>(
     if let Some(place) = place {
         parts = parts
             .push(
-                container(card(hero(view, covers, place.width.min(place.height))))
+                container(card(hero(view, covers, place)))
                     .width(place.width)
                     .height(place.height)
                     .boxed(),
@@ -110,15 +124,24 @@ fn card<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
         .into()
 }
 
-/// What the card shows: the hero, `side` points across.
-fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Message> {
+/// What the card in `place` shows: the hero, inside its stitches (the
+/// cover and the story on it in [`cover_place`]).
+fn hero<'a>(view: &PrepView, covers: &'a Covers, place: Rectangle) -> Element<'a, Message> {
+    let side = place.width.min(place.height);
     let inner = (side - 2.0 * space::L).max(0.0);
-    let padded =
-        |content: Element<'a, Message>| container(content).padding(space::L).center(Fill).boxed();
+    let padded = |content: Element<'a, Message>| {
+        container(content)
+            .padding(widgets::felt::PADDING)
+            .center(Fill)
+            .boxed()
+    };
+    let room = cover_place(place);
+    let room = room.width.min(room.height);
     match &view.hero {
-        Hero::Cover => covers.card().map_or_else(
-            || super::karaoke::tab::placeholder(side, side),
-            |cover| container(cover).center(Fill).boxed(),
+        Hero::Cover => padded(
+            covers
+                .card()
+                .unwrap_or_else(|| super::karaoke::tab::placeholder(room, room)),
         ),
         Hero::Beat(b) => {
             let (lit, bar) = b.pulse;
@@ -226,7 +249,7 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, side: f32) -> Element<'a, Messa
             );
             padded(lines.boxed())
         }
-        Hero::Story(story) => story_slot(story, covers, side),
+        Hero::Story(story) => padded(story_slot(story, covers, room)),
     }
 }
 
@@ -323,7 +346,48 @@ fn tail(text: &str, most: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::tail;
+    use super::{card_place, cover_place, tail};
+    use crate::core::Side;
+    use crate::gui::metrics;
+    use crate::gui::widgets::{cover, felt};
+    use iced::Size;
+
+    /// The cover on the preparation view's card, fitted as the window
+    /// fits it (wide, tall and square art, at one and two pixels a point)
+    /// and centred, lies inside the card's stitches: the card less its
+    /// padding on every side.
+    #[test]
+    fn the_card_s_cover_lies_inside_its_stitches() {
+        let mut checked = 0;
+        for window in [Size::new(1280.0, 800.0), Size::new(1920.0, 1080.0)] {
+            let Some(card) = card_place(&metrics::main(window, Side::Browser)) else {
+                continue;
+            };
+            let place = cover_place(card);
+            for scale in [1.0, 2.0] {
+                let (pw, ph) = cover::pixels(place.size(), scale);
+                for (w, h) in [(600, 400), (400, 600), (500, 500)] {
+                    let art = image::RgbImage::new(w, h);
+                    let (fitted, _, _) = crate::work::art::fit(&art, pw, ph);
+                    let (fw, fh) = (
+                        fitted.width() as f32 / scale,
+                        fitted.height() as f32 / scale,
+                    );
+                    let x = place.x + (place.width - fw) / 2.0;
+                    let y = place.y + (place.height - fh) / 2.0;
+                    let pad = felt::PADDING;
+                    let eps = 1.0 / scale;
+                    assert!(x >= card.x + pad - eps, "{window:?} {scale} {w}x{h}");
+                    assert!(y >= card.y + pad - eps, "{window:?} {scale} {w}x{h}");
+                    assert!(x + fw <= card.x + card.width - pad + eps);
+                    assert!(y + fh <= card.y + card.height - pad + eps);
+                    assert!(fw.min(fh) > 0.0);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "no window showed the card");
+    }
 
     /// The story's last words shown over the cover: a text shorter than
     /// the most whole; a longer one from a word's start within its last

@@ -343,8 +343,8 @@ pub(super) fn covers(state: &State, size: Size, scale: f32) -> Vec<(u32, u32)> {
 
 /// The place of the preparation view's card in a window of `size`, in
 /// pixels at `scale` pixels a point: the cover's own place while the queue's
-/// selected song shows its cover alone; the cover of its song is fitted to
-/// it.
+/// selected song shows its cover alone, else inside the card's stitches;
+/// the cover of its song is fitted to it.
 pub(super) fn prep_card(state: &State, size: Size, scale: f32) -> Option<(u32, u32)> {
     if state.screen != Screen::Main {
         return None;
@@ -353,7 +353,7 @@ pub(super) fn prep_card(state: &State, size: Size, scale: f32) -> Option<(u32, u
     let card = if crate::view::prep::cover_alone(state).is_some() {
         m.cover?
     } else {
-        prep::card_place(&m)?
+        prep::cover_place(prep::card_place(&m)?)
     };
     Some(cover::pixels(card.size(), scale))
 }
