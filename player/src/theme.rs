@@ -29,8 +29,8 @@
 //! xylophone. [`WINTER`] is its Christmas: snow falling over the backdrop
 //! and frost creeping in at its corners, ice fire and the line sung
 //! frosted, a string of Christmas lights, glass ornaments and snowflakes
-//! for coins, angels coming down, a diploma in holly and snow under red
-//! wax, and sleigh bells, a celesta, carolers and a jolly deep voice.
+//! for coins, angels coming down, a diploma in holly and snow, and
+//! sleigh bells, a celesta, carolers and a jolly deep voice.
 //! [`SPRING`] is its spring: petals and pollen drifting over a pastel
 //! backdrop, butterflies, buds opening for bulbs, eggs and blossoms for
 //! coins, fire from fresh green to gold, flowers round the diploma's seal,
@@ -160,13 +160,11 @@ impl Coins {
         dress: &crate::gui::particles::dresses::PLAIN,
     };
 }
-/// How a theme dresses the diploma: its seal's wax (light and deep; none:
-/// the medal's metal), its border's two inks (none: the tint's) and what
-/// trims the sheet.
+/// How a theme dresses the diploma: its border's two inks (none: the
+/// tint's) and what trims the sheet. The seal's wax is the verdict's in
+/// every theme: its colour carries the meaning.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Diploma {
-    /// The seal's wax.
-    pub wax: Option<(Rgb, Rgb)>,
     /// The border's inks.
     pub border: Option<(Rgb, Rgb)>,
     /// What trims the sheet.
@@ -174,9 +172,8 @@ pub struct Diploma {
 }
 
 impl Diploma {
-    /// As made: the medal's metal, the tint's border, nothing trimming it.
+    /// As made: the tint's border, nothing trimming it.
     pub const PLAIN: Diploma = Diploma {
-        wax: None,
         border: None,
         trim: Trim::Plain,
     };
@@ -780,8 +777,8 @@ mod tests {
     /// colour, the fire cold (blue or violet over red throughout), the line
     /// sung frosted in the fire's place, Christmas lights, glass ornaments
     /// in silver and red, angels coming down, a cool grade a little
-    /// desaturated, its snow shader over the backdrop, a diploma in red wax
-    /// trimmed with holly, and its own sounds.
+    /// desaturated, its snow shader over the backdrop, a diploma trimmed with
+    /// holly, and its own sounds.
     #[test]
     fn winter_is_its_own() {
         for t in Tier::ALL {
@@ -804,8 +801,6 @@ mod tests {
         assert!(WINTER
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::snow::SHADER));
-        let wax = WINTER.diploma.wax.expect("red wax");
-        assert!(wax.0[0] > 2.0 * wax.0[1] && wax.1[0] > 2.0 * wax.1[2]);
         assert_eq!(WINTER.diploma.trim, Trim::Holly);
         for a in ["Pop", "CoinA", "Chime", "Ching", "Choir"] {
             assert_ne!(sound(&WINTER, a), sound(&CLASSIC, a), "{a}");
@@ -909,7 +904,6 @@ mod tests {
             .is_some_and(|s| *s == crate::gui::backdrop::leaves::SHADER));
         assert!(FALL.always.is_empty() && FALL.look.is_none() && FALL.instead.is_empty());
         let copper = |c: (Rgb, Rgb)| c.0[0] > c.0[1] && c.0[1] > c.0[2];
-        assert!(FALL.diploma.wax.is_none(), "the medal's metal");
         assert!(FALL.diploma.border.is_some_and(copper));
         assert_eq!(FALL.diploma.trim, Trim::Leaves);
         for a in [

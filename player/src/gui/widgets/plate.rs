@@ -111,6 +111,9 @@ pub struct Piece {
     /// How much light it gives off from within (0 to 1): a clay LED lit
     /// ([`led`]), its colour glowing through the clay, brightest on its dome.
     emit: f32,
+    /// Clay with a soft satin sheen ([`Clay::satin`]: sealing wax), not
+    /// matte.
+    satin: bool,
 }
 
 /// What a piece is made of, read: its numbers as [`Piece`] holds them
@@ -152,6 +155,8 @@ pub struct Numbers {
     pub fuzz: f32,
     /// The light it gives off.
     pub emit: f32,
+    /// Satin, not matte.
+    pub satin: bool,
 }
 
 impl Piece {
@@ -175,6 +180,7 @@ impl Piece {
             dent: self.dent,
             fuzz: self.fuzz,
             emit: self.emit,
+            satin: self.satin,
         }
     }
 
@@ -241,6 +247,7 @@ pub fn ground(bounds: Rectangle) -> Piece {
         dent: 0.0,
         fuzz: 0.0,
         emit: 0.0,
+        satin: false,
     }
 }
 
@@ -407,6 +414,7 @@ impl Felt {
             dent: 0.0,
             fuzz: (side / 20.0).clamp(0.2, 1.0),
             emit: 0.0,
+            satin: false,
         }
         .salted(self.salt)
     }
@@ -432,6 +440,8 @@ pub struct Clay {
     emit: f32,
     /// A small bead (an LED): a short shade, a light hand, no dent.
     bead: bool,
+    /// A soft satin sheen, not matte ([`Clay::satin`]).
+    satin: bool,
     /// What makes its hand its own ([`Piece::salted`]).
     salt: u32,
     /// Its hand fixed, whatever its bounds (none: from where it rests).
@@ -454,6 +464,7 @@ impl Clay {
             glow: Color::TRANSPARENT,
             emit: 0.0,
             bead: false,
+            satin: false,
             salt: 0,
             seed: None,
             shade_in: None,
@@ -511,6 +522,16 @@ impl Clay {
     /// A small bead: a short shade, a light hand, no thumb's dent.
     pub fn bead(self) -> Clay {
         Clay { bead: true, ..self }
+    }
+
+    /// With a soft satin sheen, a touch more than the matte clay's: sealing
+    /// wax. Only the karaoke stage's bits draw it
+    /// ([`crate::gui::stage::shapes::bits`]).
+    pub fn satin(self) -> Clay {
+        Clay {
+            satin: true,
+            ..self
+        }
     }
 
     /// Made by a hand of its own among others alike ([`Piece::salted`]).
@@ -615,6 +636,7 @@ impl Clay {
             dent,
             fuzz: 0.0,
             emit: self.emit,
+            satin: self.satin,
         }
         .salted(self.salt)
     }

@@ -1307,7 +1307,7 @@ where it would burn; the marquee a string of coloured clay Christmas
 lights on a felt wire; the coins clay ornaments in silver and red under
 felt caps with felt snowflakes among them; felt angels with clay haloes
 drifting down at the top; the diploma's
-medal's seal red wax, its stitches holly green and red, snow along its top and
+stitches holly green and red, snow along its top and
 holly at its corners and on the seal. The pops tick and jingle like
 sleigh bells, the clinks are glass ornaments, the chimes a celesta, the
 register rings sleigh bells, carolers sing "ahh", a streak lost howls

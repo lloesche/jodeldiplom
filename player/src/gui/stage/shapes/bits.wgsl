@@ -4,9 +4,12 @@
 // plates' own (`surface_made`, `plate/surface.wgsl`); only the outline,
 // where its stitches run and the shade it casts come from the shape. A
 // bit's instance is a felt or clay piece's (`made_piece`) with its turn in
-// `uv.z` (no thumb's dent) and its outline's code over its seed
-// (`params.w`: seed + 65536 × code), its outline's own number in
-// `params.y` (a box's corners, a star's points and inner corners).
+// `uv.z` (no thumb's dent) and its outline's code over its seed, its
+// finish over that (`params.w`: seed + 65536 × (code + 8 × satin)), its
+// outline's own number in `params.y` (a box's corners, a star's points and
+// inner corners, a seal's shape, a button's holes). An outline is shape
+// and relief only (`bit_relief`); the sheen is the piece's material (satin
+// clay: sealing wax).
 
 const BIT_BOX: u32 = 0u;
 const BIT_STAR: u32 = 1u;
@@ -20,9 +23,28 @@ const BIT_TAU: f32 = 6.2831853;
 // and its stamp's radius out of that round.
 const SEAL_CORE: f32 = 0.84;
 const SEAL_STAMP: f32 = 0.74;
-// Sealing wax's light: soft satin, a touch more than matte clay's.
-const SEAL_SPEC: f32 = 0.07;
-const SEAL_SHIN: f32 = 9.0;
+// A sewing button's holes, shares of its radius: how far out two across
+// and four on the diagonals are, each hole's radius and its soft edge
+// (`bits.rs`'s `HOLES_TWO`, `HOLES_FOUR`, `HOLE`, `HOLE_SOFT`).
+const BUTTON_TWO: f32 = 0.26;
+const BUTTON_FOUR: f32 = 0.32;
+const BUTTON_HOLE: f32 = 0.115;
+const BUTTON_HOLE_SOFT: f32 = 0.015;
+// Satin clay's light (sealing wax): soft, a touch more than matte clay's.
+const SATIN_SPEC: f32 = 0.07;
+const SATIN_SHIN: f32 = 9.0;
+
+// What an outline presses into a piece at a point: how high it stands
+// there (a share of the piece's height), how deep in its design it is (0
+// to 1), its bevel (a share of the room its outline holds, flat on top
+// with no rolled edge; under 0: the piece's own) and how much darker its
+// deepest is.
+struct BitRelief {
+    h: f32,
+    deep: f32,
+    bevel: f32,
+    darken: f32,
+};
 
 // Number `i` (0 to 1) of a shape fixed by `k` (a small whole number): a
 // seal's lumps and drips.
@@ -55,7 +77,8 @@ fn bit_seal(p: vec2<f32>, r0: f32, k: f32) -> f32 {
 }
 
 // How far `p` is outside a pointed leaf along y, `half` its half width and
-// half length (the length the greater), at any scale.
+// half length (the length the greater), at any scale: a leaf's outline
+// (`bit_leaf`) and a stamp's bracts.
 fn bit_vesica(p: vec2<f32>, half: vec2<f32>) -> f32 {
     let w = half.x;
     let h = half.y;
@@ -112,37 +135,42 @@ fn bit_seal_relief(p: vec2<f32>, r0: f32) -> vec2<f32> {
     return vec2<f32>(h - 0.24 * sunk, sunk);
 }
 
-// A sewing button's relief at `p` (`r0` its radius), `holes` (2 or 4) of
-// them: how high it stands, a share of its height, and how far into a
-// hole (0 to 1): a raised rim, a dished middle, its holes through it.
+// A sewing button's relief at `p` (`r0` its radius), `holes` (its count,
+// 2 or 4): how high it stands, a share of its height, and how far into a
+// hole (0 to 1): a raised rim, a dished middle, its holes through it (two
+// across, or four on its diagonals).
 fn bit_button_relief(p: vec2<f32>, r0: f32, holes: f32) -> vec2<f32> {
     let r = length(p) / r0;
     let bowl = -0.3 + 0.12 * min(r * r / 0.4356, 1.0);
-    var h = mix(bowl, 0.0, smoothstep(0.6, 0.76, r));
+    let h = mix(bowl, 0.0, smoothstep(0.6, 0.76, r));
+    let n = u32(holes + 0.5);
     var hole = 0.0;
-    let n = select(4u, 2u, holes < 3.0);
     for (var i = 0u; i < n; i = i + 1u) {
-        var at = vec2<f32>(select(-0.26, 0.26, i == 1u), 0.0);
-        if n == 4u {
-            let a = BIT_TAU * (f32(i) + 0.5) / 4.0;
-            at = vec2<f32>(cos(a), sin(a)) * 0.32;
+        let a = BIT_TAU * (f32(i) + 0.5) / 4.0;
+        var at = vec2<f32>(cos(a), sin(a)) * BUTTON_FOUR;
+        if n == 2u {
+            at = vec2<f32>(select(-BUTTON_TWO, BUTTON_TWO, i == 1u), 0.0);
         }
         let e = length(p / r0 - at);
-        hole = max(hole, 1.0 - smoothstep(0.1, 0.13, e));
+        hole = max(hole, 1.0 - smoothstep(BUTTON_HOLE - BUTTON_HOLE_SOFT, BUTTON_HOLE + BUTTON_HOLE_SOFT, e));
     }
     return vec2<f32>(h - 0.55 * hole, hole);
 }
 
-// Bit `pc`'s relief at `rel` (its own frame) for its outline: a seal's or a
-// sewing button's (as their own say), none for the rest.
-fn bit_relief(rel: vec2<f32>, half: vec2<f32>, outline: u32, form: f32) -> vec2<f32> {
+// What bit `outline` (with its own number `form`, `half` its size)
+// presses into its piece at `rel` (its own frame): a seal's stamp (a broad
+// soft shoulder, its design a little darker), a sewing button's rim, dish
+// and holes (a crisp edge, its holes dark through); nothing for the rest.
+fn bit_relief(rel: vec2<f32>, half: vec2<f32>, outline: u32, form: f32) -> BitRelief {
     if outline == BIT_SEAL {
-        return bit_seal_relief(rel, min(half.x, half.y) * SEAL_CORE);
+        let s = bit_seal_relief(rel, min(half.x, half.y) * SEAL_CORE);
+        return BitRelief(s.x, s.y, 0.3, 0.3);
     }
     if outline == BIT_BUTTON {
-        return bit_button_relief(rel, min(half.x, half.y), form);
+        let b = bit_button_relief(rel, min(half.x, half.y), form);
+        return BitRelief(b.x, b.y, 0.18, 0.85);
     }
-    return vec2<f32>(0.0);
+    return BitRelief(0.0, 0.0, -1.0, 0.0);
 }
 
 // How far `p` is outside a star pointing up, its points `r` from its
@@ -164,14 +192,7 @@ fn bit_star(p: vec2<f32>, r: f32, n: f32, inner: f32) -> f32 {
 // along y, `half` its half width and half length.
 fn bit_leaf(p: vec2<f32>, half: vec2<f32>) -> f32 {
     let w = max(half.x, 0.5);
-    let h = max(half.y, w);
-    let r = (h * h + w * w) / (2.0 * w);
-    let d = r - w;
-    let q = abs(p);
-    if (q.y - h) * d > q.x * h {
-        return length(q - vec2<f32>(0.0, h));
-    }
-    return length(q + vec2<f32>(d, 0.0)) - r;
+    return bit_vesica(p, vec2<f32>(w, max(half.y, w)));
 }
 
 // How far `p` is outside a teardrop: round at the bottom, `half` its half
@@ -226,11 +247,18 @@ fn bit_turned(v: vec2<f32>, cs: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(cs.x * v.x + cs.y * v.y, -cs.y * v.x + cs.x * v.y);
 }
 
+// A bit's body at a point: how far outside its hand-made edge, how high it
+// stands there without its swatch and the wobble (`b`, as `surface_made`
+// takes it), and how much darker its relief makes it there (`dark`).
+struct BitBody {
+    b: vec3<f32>,
+    dark: f32,
+};
+
 // Bit `pc`'s body at `rel` (its own frame), its outline `outline` with
-// `form`, `d0` how far outside the outline (no wobble): how far outside its
-// hand-made edge, how high it stands there without its swatch, and the
-// wobble.
-fn bit_body(pc: PieceIn, rel: vec2<f32>, d0: f32, outline: u32, form: f32) -> vec3<f32> {
+// `form`, `d0` how far outside the outline (no wobble), its relief in it
+// (none outside its edge, where it would not show).
+fn bit_body(pc: PieceIn, rel: vec2<f32>, d0: f32, outline: u32, form: f32) -> BitBody {
     let scale = pc.scale;
     var wob = 0.0;
     if pc.hand.x > 0.0 {
@@ -251,14 +279,16 @@ fn bit_body(pc: PieceIn, rel: vec2<f32>, d0: f32, outline: u32, form: f32) -> ve
         bevel = min(room, 4.0 * scale);
     }
     var roll = pc.hand.y;
-    if outline == BIT_SEAL || outline == BIT_BUTTON {
-        // Wax pressed flat: a broad soft shoulder; a button's crisp edge.
-        // No rolled edge: the relief stands on a flat top.
-        bevel = room * select(0.18, 0.3, outline == BIT_SEAL);
+    var r = BitRelief(0.0, 0.0, -1.0, 0.0);
+    if d <= 0.0 {
+        r = bit_relief(rel, pc.half, outline, form);
+    }
+    if r.bevel >= 0.0 {
+        // The relief stands on a flat top: its own bevel, no rolled edge.
+        bevel = room * r.bevel;
         roll = 0.0;
     }
-    let relief = bit_relief(rel, pc.half, outline, form).x;
-    return vec3<f32>(d, pc.height * (profile(-d, bevel, roll) + relief), wob);
+    return BitBody(vec3<f32>(d, pc.height * (profile(-d, bevel, roll) + r.h), wob), r.darken * r.deep);
 }
 
 // Bit `pc`'s stitch at `rel` (its own frame), `d` outside its edge: a
@@ -282,7 +312,7 @@ fn bit_stitch(pc: PieceIn, rel: vec2<f32>, d: f32, outline: u32) -> vec4<f32> {
 // in it: as `surface_made` has it, for a neighbour of a pixel whose normal
 // is worked out (no colour, no shade, no glow).
 fn bit_height(pc: PieceIn, rel: vec2<f32>, outline: u32, form: f32) -> f32 {
-    let b = bit_body(pc, rel, bit_outline(rel, pc.half, outline, form), outline, form);
+    let b = bit_body(pc, rel, bit_outline(rel, pc.half, outline, form), outline, form).b;
     let q = (rel + pc.half) / pc.scale;
     var h = b.y;
     if pc.kind == PLATE_FELT {
@@ -298,9 +328,10 @@ fn bit_height(pc: PieceIn, rel: vec2<f32>, outline: u32, form: f32) -> f32 {
 }
 
 // Bit `pc` at `rel` (its own frame), `d0` outside its outline, the shade's
-// drop `drop` turned into its frame.
+// drop `drop` turned into its frame: darker where its relief sinks.
 fn bit_surface(pc: PieceIn, rel: vec2<f32>, d0: f32, drop: vec2<f32>, outline: u32, form: f32) -> Surf {
-    let b = bit_body(pc, rel, d0, outline, form);
+    let body = bit_body(pc, rel, d0, outline, form);
+    let b = body.b;
     let st = bit_stitch(pc, rel, b.x, outline);
     var shaded = 0.0;
     if pc.height >= 0.0 && pc.shade.a > 0.0 {
@@ -308,10 +339,12 @@ fn bit_surface(pc: PieceIn, rel: vec2<f32>, d0: f32, drop: vec2<f32>, outline: u
         let tight = bit_outline(rel - drop * 0.25, pc.half, outline, form);
         shaded = cast_shade(soft, tight, pc.blur, pc.height, pc.shade.a, pc.scale);
     }
-    return surface_made(pc, (rel + pc.half) / pc.scale, b, st, shaded);
+    var s = surface_made(pc, (rel + pc.half) / pc.scale, b, st, shaded);
+    s.albedo = s.albedo * (1.0 - body.dark);
+    return s;
 }
 
-// A bit of felt (`felt`) or matte clay at `p`.
+// A bit of felt (`felt`) or clay (matte, or satin: `satin`) at `p`.
 fn made_bit(o: Out, p: vec2<f32>, felt: bool) -> vec4<f32> {
     var pc = made_piece(o, felt);
     let coded = u32(o.params.w + 0.5);
@@ -319,7 +352,8 @@ fn made_bit(o: Out, p: vec2<f32>, felt: bool) -> vec4<f32> {
     // No thumb's dent: its lane holds the turn (the whole vector set, as
     // Metal wants it).
     pc.hand = vec4<f32>(pc.hand.x, pc.hand.y, 0.0, pc.hand.w);
-    let outline = coded / 65536u;
+    let outline = (coded / 65536u) % 8u;
+    let satin = coded / 65536u >= 8u;
     let form = o.params.y;
     let cs = vec2<f32>(cos(o.uv.z), sin(o.uv.z));
     let rel = bit_turned(p - pc.c, cs);
@@ -332,15 +366,9 @@ fn made_bit(o: Out, p: vec2<f32>, felt: bool) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     var s0 = bit_surface(pc, rel, d0, bit_turned(vec2<f32>(0.0, pc.drop), cs), outline, form);
-    if outline == BIT_SEAL || outline == BIT_BUTTON {
-        // Deeper in its relief, darker (a button's holes dark through);
-        // wax a soft satin, a little more sheen than clay.
-        let deep = bit_relief(rel, pc.half, outline, form).y;
-        s0.albedo = s0.albedo * (1.0 - select(0.85, 0.3, outline == BIT_SEAL) * deep);
-        if outline == BIT_SEAL {
-            s0.spec = SEAL_SPEC;
-            s0.shin = SEAL_SHIN;
-        }
+    if satin {
+        s0.spec = SATIN_SPEC;
+        s0.shin = SATIN_SHIN;
     }
     if s0.alpha <= 0.0 {
         // Its shade and glow alone: no face to light.

@@ -20,6 +20,7 @@ use crate::core::karaoke::result::Beat;
 use crate::core::shine::Tier;
 use crate::gui::particles::Kind;
 use crate::gui::stage::gpu::StageFrame;
+use crate::gui::stage::shapes::bits::Holes;
 use crate::gui::stage::shapes::made::role;
 use crate::theme::Theme;
 
@@ -126,7 +127,11 @@ fn sewing(i: usize, col: Rgb) -> sewn::Sewing {
     };
     let pick = (noise(k * 11 + 5) * threads.len() as f32) as usize;
     sewn::Sewing {
-        holes: if noise(k * 13 + 1) < 0.22 { 2 } else { 4 },
+        holes: if noise(k * 13 + 1) < 0.22 {
+            Holes::Two
+        } else {
+            Holes::Four
+        },
         crossed: noise(k * 17 + 9) < 0.6,
         thread: threads[pick.min(threads.len() - 1)],
         turn: (noise(k * 7 + 3) - 0.5) * 1.2,
@@ -354,8 +359,10 @@ mod tests {
         let light = [0.95, 0.9, 0.5];
         let dark = [0.3, 0.1, 0.4];
         let row: Vec<sewn::Sewing> = (0..16).map(|i| sewing(i, light)).collect();
-        assert!(row.iter().any(|s| s.holes == 2) && row.iter().any(|s| s.holes == 4));
-        let four = || row.iter().filter(|s| s.holes == 4);
+        assert!(
+            row.iter().any(|s| s.holes == Holes::Two) && row.iter().any(|s| s.holes == Holes::Four)
+        );
+        let four = || row.iter().filter(|s| s.holes == Holes::Four);
         assert!(four().any(|s| s.crossed) && four().any(|s| !s.crossed));
         assert!(row.windows(2).all(|w| w[0].turn != w[1].turn));
         assert!(row.iter().all(|s| DARK_THREADS.contains(&s.thread)));
@@ -376,7 +383,9 @@ mod tests {
         let reveal = crate::core::karaoke::result::Reveal::of(&r);
         let f = frame_at(&r, reveal.end() + 2.0);
         let buttons: Vec<_> = (f.instances.iter())
-            .filter(|i| i.is(Shape::ClayBit) && i.params[3] as u32 / 65_536 == 5)
+            .filter(|i| {
+                i.is(Shape::ClayBit) && crate::gui::stage::shapes::bits::outline_code(i) == 5
+            })
             .collect();
         assert_eq!(buttons.len(), r.phrases.len());
         for b in buttons {

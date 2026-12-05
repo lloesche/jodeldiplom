@@ -44,13 +44,14 @@ const SLOT_STITCH: (f32, f32) = (0.7, 0.5);
 
 /// The seal's wax, light and deep, by verdict (sRGB): gold, silver and
 /// bronze for the medals; red for a cheer; blue for a song not sung from
-/// its start; a dull grey-lilac where nothing was scored.
+/// its start; a dull grey-lilac where nothing was scored. The same in
+/// every theme, each pair clearly apart (OKLab ΔE over 15 as pressed).
 pub(super) const GOLD_WAX: (Rgb, Rgb) = ([1.0, 0.86, 0.36], [0.62, 0.36, 0.03]);
-pub(super) const SILVER_WAX: (Rgb, Rgb) = ([0.86, 0.88, 0.93], [0.36, 0.4, 0.5]);
-pub(super) const BRONZE_WAX: (Rgb, Rgb) = ([0.92, 0.62, 0.38], [0.42, 0.18, 0.06]);
-pub(super) const RED_WAX: (Rgb, Rgb) = ([0.96, 0.34, 0.27], [0.5, 0.05, 0.06]);
-pub(super) const BLUE_WAX: (Rgb, Rgb) = ([0.52, 0.68, 1.0], [0.13, 0.22, 0.55]);
-pub(super) const SLEEPY_WAX: (Rgb, Rgb) = ([0.75, 0.71, 0.82], [0.4, 0.37, 0.48]);
+pub(super) const SILVER_WAX: (Rgb, Rgb) = ([0.92, 0.93, 0.96], [0.46, 0.49, 0.56]);
+pub(super) const BRONZE_WAX: (Rgb, Rgb) = ([0.823, 0.58, 0.258], [0.329, 0.232, 0.103]);
+pub(super) const RED_WAX: (Rgb, Rgb) = ([0.95, 0.24, 0.28], [0.52, 0.02, 0.1]);
+pub(super) const BLUE_WAX: (Rgb, Rgb) = ([0.48, 0.64, 1.0], [0.1, 0.2, 0.56]);
+pub(super) const SLEEPY_WAX: (Rgb, Rgb) = ([0.544, 0.468, 0.582], [0.218, 0.187, 0.233]);
 
 /// The seal's half size, a share of its radius (its round of wax a little
 /// less; its drips reach the rest), and how far it is turned (radians):
@@ -61,26 +62,18 @@ const WAX_TURN: f32 = -0.12;
 /// ([`Outline::Seal`]'s `shape`).
 const WAX_SHAPE: u8 = 5;
 
-/// What marks a verdict in the sheet's corner: always a wax seal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mark {
-    /// A medal's seal stamped down, in its metal's wax.
-    Medal(Medal),
-    /// A seal popping on, calm: a cheer's red, or the blue of a song not
-    /// sung from its start.
-    Seal,
-    /// A sleepy seal of dull grey-lilac wax: nothing was scored.
-    Sleepy,
-}
-
 /// How a verdict looks on the diploma.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Look {
-    /// What marks it.
-    pub(super) mark: Mark,
+    /// The medal its seal is stamped down for, if it has one (none: the
+    /// seal pops on).
+    pub(super) medal: Option<Medal>,
     /// The seal's wax, light and deep.
     light: Rgb,
     deep: Rgb,
+    /// How far the seal's ribbons are dulled towards its wax (0: the
+    /// tint's own colours).
+    ribbon_dull: f32,
     /// How strong the rays behind the sheet are (0: none).
     rays: f32,
     /// How hard the sheet shakes as the seal is stamped down, in its units.
@@ -97,43 +90,31 @@ pub(super) struct Look {
 }
 
 impl Look {
-    /// The medal stamped down, if it is one.
-    pub(super) fn medal(&self) -> Option<Medal> {
-        match self.mark {
-            Mark::Medal(m) => Some(m),
-            Mark::Seal | Mark::Sleepy => None,
-        }
-    }
-
     /// The seal's wax as it is pressed: its light and deep mixed.
     pub(super) fn wax(&self) -> Rgb {
         jodel_looks::math::mix3(self.light, self.deep, 0.35)
     }
 
-    /// As it looks with its medal in `wax` (light and deep; none: its
-    /// medal's metal), a theme's ([`crate::theme::Diploma::wax`]); any
-    /// other seal as it is.
-    pub(super) fn in_wax(self, wax: Option<(Rgb, Rgb)>) -> Look {
-        match (self.mark, wax) {
-            (Mark::Medal(_), Some((light, deep))) => Look {
-                light,
-                deep,
-                ..self
-            },
-            _ => self,
-        }
+    /// The seal's two ribbons, from the tint's two `colours`: dulled
+    /// towards its wax as far as the look says.
+    fn ribbons(&self, (a, b): (Rgb, Rgb)) -> (Rgb, Rgb) {
+        let dull = |c: Rgb| jodel_looks::math::mix3(c, self.light, self.ribbon_dull);
+        (dull(a), dull(b))
     }
 }
 
 /// How `verdict` looks: a medal's seal in its metal's wax, rays and
 /// Latin; a cheer's seal in red wax; a calm blue one for a song not sung
-/// from its start; a sleepy grey-lilac one, "Zzz…" slapped on beside it
-/// and the song yodelled very quietly, where nothing was scored.
+/// from its start; a sleepy grey-lilac one, its ribbons dulled, "Zzz…"
+/// slapped on beside it and the song yodelled very quietly, where nothing
+/// was scored. The wax is the verdict's in every theme: its colour carries
+/// the meaning.
 pub(super) fn look(verdict: Verdict) -> Look {
     let medal = |m, (light, deep), (rays, shake), ink| Look {
-        mark: Mark::Medal(m),
+        medal: Some(m),
         light,
         deep,
+        ribbon_dull: 0.0,
         rays,
         shake,
         ink: Some(ink),
@@ -142,9 +123,10 @@ pub(super) fn look(verdict: Verdict) -> Look {
         slant: None,
     };
     let calm = |(light, deep)| Look {
-        mark: Mark::Seal,
+        medal: None,
         light,
         deep,
+        ribbon_dull: 0.0,
         rays: 0.0,
         shake: 0.0,
         ink: None,
@@ -165,7 +147,7 @@ pub(super) fn look(verdict: Verdict) -> Look {
         Verdict::Silent => Look {
             yodelled: DIPLOMA.yodelled.1,
             slant: Some((DIPLOMA.asleep, [0.45, 0.4, 0.68])),
-            mark: Mark::Sleepy,
+            ribbon_dull: 0.6,
             ..calm(SLEEPY_WAX)
         },
     }
@@ -219,20 +201,14 @@ impl Stage {
         let radius = (8.5 * room.s).min(room.across(0.11));
         let c = room.at(SEAL_AT.0, SEAL_AT.1);
         // A seal shows from its fall.
-        let shown_from = match look.mark {
-            Mark::Medal(_) => -FALL,
-            Mark::Seal | Mark::Sleepy => 0.0,
-        };
+        let shown_from = if look.medal.is_some() { -FALL } else { 0.0 };
         let waiting = hit.map_or(1.0, |h| 1.0 - sat((h - shown_from) / 0.12));
         self.slot(d, room, (c, radius), t, waiting);
         let Some(hit) = hit.filter(|&h| h >= shown_from) else {
             return;
         };
         self.grade(d, room, shown, hit);
-        match look.mark {
-            Mark::Medal(m) => self.seal(d, room, shown, tint, (c, radius), (m, hit)),
-            Mark::Seal | Mark::Sleepy => popped(d, room, tint, (c, radius), (t, hit)),
-        }
+        self.seal(d, room, shown, tint, (c, radius), hit);
         if let Some(slant) = look.slant.filter(|_| hit >= 0.0) {
             self.slanted(d, room, words, slant, (t, hit));
         }
@@ -287,7 +263,7 @@ impl Stage {
             let nib = (c.0 - w / 2.0 + w * share, c.1 + 0.3 * px);
             d.instances.push(disc(nib, 0.32 * s, pen, [0.0; 4], 0.0));
         }
-        if look.mark == Mark::Medal(Medal::Gold) {
+        if look.medal == Some(Medal::Gold) {
             let lit = rgba(GOLD, 0.25 * fade(Some(f64::from(hit)), 0.4));
             d.lights.push(disc(c, 0.0, [0.0; 4], lit, px * 1.6));
         }
@@ -306,11 +282,14 @@ impl Stage {
         );
     }
 
-    /// Medal `m`'s seal at `c` (`radius` its size), `hit` seconds after
-    /// its beat (falling for the last [`FALL`] before it, stamped down on
-    /// it): its felt ribbons, its wax (catching the light as it lands and
-    /// now and then after), its name on a felt band across its foot,
-    /// sparkles as it lands and twinkling round its rim.
+    /// The seal at `c` (`radius` a medal's size), `hit` seconds after its
+    /// beat, on its felt ribbons, its wax catching the light as it lands
+    /// and now and then after ([`glint`]), sparkles as it lands and
+    /// twinkling round its rim. A medal's falls for the last [`FALL`]
+    /// before its beat and is stamped down on it ([`arriving`]): a light
+    /// round it, its name on a felt band across its foot, its dust, coins
+    /// and stars, and the theme's trim over it; any other pops on, a
+    /// little smaller.
     fn seal(
         &mut self,
         d: &mut StageFrame,
@@ -318,44 +297,50 @@ impl Stage {
         shown: &ResultShown,
         tint: &Tint,
         (c, radius): ((f32, f32), f32),
-        (m, hit): (Medal, f32),
+        hit: f32,
     ) {
-        let t = shown.t;
-        let light = room.look.light;
-        let scale = if hit < 0.0 {
-            let falling = sat((hit + FALL) / FALL);
-            2.2 - 1.2 * falling * falling
-        } else {
-            1.0 + 0.1 * (-hit * 10.0).exp() * (hit * 28.0).cos()
-        };
-        let shows = sat((hit + FALL) / 0.08);
+        let (t, look) = (shown.t, room.look);
+        let light = look.light;
+        let (scale, shows) = arriving(&look, hit);
         let r_now = radius * scale;
-        ribbons(d, room, (c, r_now), tint.ribbon, shows);
-        // The light catching it as it lands, then every few seconds while
-        // the screen twinkles.
-        let sheen = match (hit < 1.0, room.calm > 0.5) {
-            (true, _) => -1.6 + hit.max(0.0) * 3.2,
-            (false, true) => -1.6 + ((hit + 1.0) % 3.4) * 2.4,
-            (false, false) => 9.0,
+        ribbons(d, room, (c, r_now), look.ribbons(tint.ribbon), shows);
+        let glint = glint(room, hit);
+        let (glow, emit) = match look.medal {
+            Some(_) => (rgb_color(light, 0.55), 0.06 + 0.3 * glint),
+            None => (rgb_color(light, 0.3), 0.25 * glint),
         };
-        let glow = rgb_color(light, 0.55);
-        wax(
-            d,
-            room,
-            (c, r_now),
-            (glow, 0.06 + 0.3 * sewn::glinting(sheen)),
-            shows,
-        );
-        d.lights.push(disc(
-            c,
-            0.0,
-            [0.0; 4],
-            rgba(light, 0.2 * shows),
-            r_now * 1.8,
-        ));
-        // Its name on a felt band across its foot, over the ribbons, clear
-        // of the stamp's edelweiss (fitted at its size, drawn at its
-        // scale).
+        wax(d, room, (c, r_now), (glow, emit), shows);
+        if look.medal.is_some() {
+            let lit = rgba(light, 0.2 * shows);
+            d.lights.push(disc(c, 0.0, [0.0; 4], lit, r_now * 1.8));
+            self.band(d, room, shown, tint, (c, radius), (scale, shows));
+        }
+        let stamp = t - f64::from(hit);
+        let spread = radius * if look.medal.is_some() { 0.7 } else { CALM };
+        d.sprays
+            .push(burst(c, stamp, spread, (301, light), Kind::Scored));
+        if let Some(m) = look.medal {
+            stamped(d, room, (c, radius), m, (stamp, hit));
+        }
+        twinkle(d, room, (c, r_now), (t, hit));
+        if look.medal.is_some() {
+            super::trim::on_seal(d, room, (c, r_now), shows);
+        }
+    }
+
+    /// A medal's name on a felt band across its seal's foot at `c`
+    /// (`radius` its size, drawn at `scale`, `shows` of it), over the
+    /// ribbons, clear of the stamp's edelweiss.
+    fn band(
+        &mut self,
+        d: &mut StageFrame,
+        room: &Room,
+        shown: &ResultShown,
+        tint: &Tint,
+        (c, radius): ((f32, f32), f32),
+        (scale, shows): (f32, f32),
+    ) {
+        let r_now = radius * scale;
         let band = (c.0, c.1 + BAND_DOWN * r_now);
         let half = (0.82 * r_now, 0.24 * r_now);
         let cloth = rgb_color(tint.ribbon.0.map(|k| k * 0.8), 1.0);
@@ -378,12 +363,6 @@ impl Stage {
         };
         let text = (Face::SHOUT, &*name);
         self.written(&mut d.instances, text, (px, scale), (band, 0.5), white, pen);
-        let stamp = t - f64::from(hit);
-        d.sprays
-            .push(burst(c, stamp, radius * 0.7, (301, light), Kind::Scored));
-        stamped(d, room, (c, radius), m, (stamp, hit));
-        twinkle(d, room, (c, r_now), (t, hit));
-        super::trim::on_seal(d, room, (c, r_now), shows);
     }
 }
 
@@ -393,10 +372,40 @@ const BAND_DOWN: f32 = 0.92;
 /// sleepy one), a share of a medal's.
 const CALM: f32 = 0.9;
 
+/// How large the seal of `look` is `hit` seconds after its beat (a share
+/// of a medal's size) and how much of it shows: a medal's falling from
+/// large for the last [`FALL`] before it and stamped down on it, bouncing
+/// a little; any other popping on, a little smaller.
+fn arriving(look: &Look, hit: f32) -> (f32, f32) {
+    if look.medal.is_none() {
+        let (scale, shows) = land(Some(f64::from(hit)));
+        return (CALM * scale, shows);
+    }
+    let scale = if hit < 0.0 {
+        let falling = sat((hit + FALL) / FALL);
+        2.2 - 1.2 * falling * falling
+    } else {
+        1.0 + 0.1 * (-hit * 10.0).exp() * (hit * 28.0).cos()
+    };
+    (scale, sat((hit + FALL) / 0.08))
+}
+
+/// How much light the seal catches `hit` seconds after its beat: a glint
+/// passing over it as it lands, then every few seconds while the screen
+/// twinkles.
+fn glint(room: &Room, hit: f32) -> f32 {
+    let at = match (hit < 1.0, room.calm > 0.5) {
+        (true, _) => -1.6 + hit.max(0.0) * 3.2,
+        (false, true) => -1.6 + ((hit + 1.0) % 3.4) * 2.4,
+        (false, false) => 9.0,
+    };
+    sewn::glinting(at)
+}
+
 /// The seal's wax at `c` (`r` its radius as it is now) in the look's
 /// colour, turned a little as pressed by hand, `glow` round it and giving
-/// off `emit` of its light, `shows` of it: the stage's seal bit, an
-/// edelweiss stamped into it.
+/// off `emit` of its light, `shows` of it: the stage's seal bit (an
+/// edelweiss stamped into it) in satin clay, as sealing wax is.
 fn wax(
     d: &mut StageFrame,
     room: &Room,
@@ -407,60 +416,18 @@ fn wax(
     if r < 0.5 {
         return;
     }
-    let clay = made::clay_at(
-        c,
-        (r * WAX_HALF, r * WAX_HALF),
-        rgb_color(room.look.wax(), 1.0),
-        room.unit,
-    )
-    .seed(role::MEDAL)
-    .glow(glow)
-    .emit(emit);
+    let fill = rgb_color(room.look.wax(), 1.0);
+    let clay = made::clay_at(c, (r * WAX_HALF, r * WAX_HALF), fill, room.unit)
+        .seed(role::MEDAL)
+        .satin()
+        .glow(glow)
+        .emit(emit);
     let outline = Outline::Seal { shape: WAX_SHAPE };
     let piece = clay.piece().faded(shows);
     if piece.numbers().fill.a > 0.004 {
         d.instances
             .push(bits::bit(&piece, outline, WAX_TURN, room.unit));
     }
-}
-
-/// Without a medal, a calm seal at `c` (`radius` a medal's size) in the
-/// look's wax on its ribbons, popping on `hit` seconds after its beat,
-/// catching the light: sparkles as it lands, twinkling round it. A
-/// sleepy one's ribbons dulled.
-fn popped(
-    d: &mut StageFrame,
-    room: &Room,
-    tint: &Tint,
-    (c, radius): ((f32, f32), f32),
-    (t, hit): (f64, f32),
-) {
-    let (scale, shows) = land(Some(f64::from(hit)));
-    let glint = match (hit < 1.0, room.calm > 0.5) {
-        (true, _) => -1.6 + hit * 3.4,
-        (false, true) => -1.6 + ((hit + 1.0) % 3.4) * 2.4,
-        (false, false) => 9.0,
-    };
-    let size = radius * CALM;
-    let r = size * scale;
-    let light = room.look.light;
-    let ribbon = if room.look.mark == Mark::Sleepy {
-        let dull = |c: Rgb| jodel_looks::math::mix3(c, SLEEPY_WAX.0, 0.6);
-        (dull(tint.ribbon.0), dull(tint.ribbon.1))
-    } else {
-        tint.ribbon
-    };
-    ribbons(d, room, (c, r), ribbon, shows);
-    let glow = look::alpha(rgb_color(light, 1.0), 0.3);
-    wax(d, room, (c, r), (glow, 0.25 * sewn::glinting(glint)), shows);
-    d.sprays.push(burst(
-        c,
-        t - f64::from(hit),
-        size,
-        (301, light),
-        Kind::Scored,
-    ));
-    twinkle(d, room, (c, size), (t, hit));
 }
 
 /// A few sparkles twinkling round `c` (`r` out), light, from `hit`
@@ -584,12 +551,12 @@ mod tests {
         let of = look;
         let gold = of(Verdict::Medal(Medal::Gold));
         assert_eq!(Verdict::Medal(Medal::Gold).grade(), "summa cum laude");
-        assert!(gold.mark == Mark::Medal(Medal::Gold) && gold.rays > 0.0 && gold.slant.is_none());
+        assert!(gold.medal == Some(Medal::Gold) && gold.rays > 0.0 && gold.slant.is_none());
         assert_eq!(Verdict::Medal(Medal::Bronze).grade(), "cum laude");
         for v in [Verdict::Cheer, Verdict::Whole, Verdict::Silent] {
             let l = of(v);
             assert!(
-                !matches!(l.mark, Mark::Medal(_)) && l.rays == 0.0 && l.shake == 0.0,
+                l.medal.is_none() && l.rays == 0.0 && l.shake == 0.0,
                 "{v:?}"
             );
         }
@@ -597,9 +564,11 @@ mod tests {
         assert_eq!(Verdict::Silent.grade(), "Silent night?");
         assert_eq!(silent.yodelled, DIPLOMA.yodelled.1);
         assert!(silent.yodelled.contains("quietly") && silent.slant.is_some());
-        assert_eq!(silent.mark, Mark::Sleepy);
-        assert_eq!(of(Verdict::Cheer).mark, Mark::Seal);
-        assert_eq!(of(Verdict::Whole).mark, Mark::Seal);
+        // Its ribbons dulled; the others' the tint's own.
+        let tint = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        assert_ne!(silent.ribbons(tint), tint);
+        assert_eq!(of(Verdict::Cheer).ribbons(tint), tint);
+        assert_eq!(of(Verdict::Medal(Medal::Gold)).ribbons(tint), tint);
         assert_eq!(of(Verdict::Cheer).yodelled, DIPLOMA.yodelled.0);
     }
 
@@ -633,19 +602,56 @@ mod tests {
             sleepy[2] > sleepy[1] && sleepy[0] > sleepy[1] && spread(sleepy) < 0.15,
             "{sleepy:?}"
         );
-        let all = [gold, silver, bronze, red, blue, sleepy];
-        for (i, a) in all.iter().enumerate() {
-            for b in &all[i + 1..] {
-                assert!(a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>() > 0.15);
+    }
+
+    /// In every shipped theme the six verdicts' seals are pressed in six
+    /// waxes clearly apart (OKLab ΔE over 15 between any two, as the
+    /// diploma draws them): the colour carries the meaning, no theme
+    /// makes a medal look like a cheer.
+    #[test]
+    fn every_theme_keeps_the_verdicts_waxes_apart() {
+        use super::super::tests::{picture, stage};
+        use super::super::Place;
+        use crate::dough::colour::{delta_e, srgb};
+        let silent = SongResult {
+            points: 0,
+            hit: 0,
+            words: 0,
+            streak: 0,
+            phrases: Vec::new(),
+            ..result(None, false, None)
+        };
+        let all = [
+            result(Some(Medal::Gold), true, None),
+            result(Some(Medal::Silver), true, None),
+            result(Some(Medal::Bronze), true, None),
+            result(None, true, None),
+            result(None, false, None),
+            silent,
+        ];
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        for theme in crate::theme::THEMES.iter().copied() {
+            let waxes: Vec<(Verdict, Rgb)> = (all.iter())
+                .map(|r| {
+                    let mut stage = stage();
+                    let button = Place::of(&mut stage, area, 0.15, "Next");
+                    let pic = picture(r, 1, 30.0);
+                    let (f, _) = (stage.result(&pic, (&Tint::STAGE, theme), area, &button))
+                        .expect("a diploma");
+                    let seal = of_role(&f, role::MEDAL).expect("a seal");
+                    (
+                        r.verdict(),
+                        srgb([seal.color[0], seal.color[1], seal.color[2]]),
+                    )
+                })
+                .collect();
+            for (i, (va, a)) in waxes.iter().enumerate() {
+                for (vb, b) in &waxes[i + 1..] {
+                    let apart = delta_e(*a, *b);
+                    assert!(apart > 15.0, "{}: {va:?} {vb:?} {apart}", theme.name);
+                }
             }
         }
-        // A theme's wax for a medal only.
-        let winter = (RED_WAX.0, RED_WAX.1);
-        assert_eq!(
-            look(Verdict::Medal(Medal::Gold)).in_wax(Some(winter)).wax(),
-            red
-        );
-        assert_eq!(look(Verdict::Whole).in_wax(Some(GOLD_WAX)).wax(), blue);
     }
 
     /// Every verdict ends as a wax seal (the stage's seal bit, its role's
@@ -675,7 +681,8 @@ mod tests {
             let f = frame_at(&r, reveal.end() + 2.0);
             let seal = of_role(&f, role::MEDAL).expect("a seal");
             assert!(seal.is(Shape::ClayBit), "{v:?}");
-            assert_eq!(seal.params[3] as u32 / 65_536, 4, "{v:?}: the seal outline");
+            assert_eq!(bits::outline_code(seal), 4, "{v:?}: the seal outline");
+            assert!(bits::is_satin(seal), "{v:?}: satin wax");
             assert_eq!(seal.color[..3], linear(look(v).wax()), "{v:?}");
             let [cx, cy, half, _] = seal.shape;
             let over = (f.instances.iter().chain(&f.top))

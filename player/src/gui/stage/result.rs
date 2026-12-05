@@ -182,7 +182,7 @@ impl Room {
     /// The room in the window's area `(x, y, w, h)`, the line naming the
     /// song Next plays at `line` and Next's button at `button`, in `tint`,
     /// for a verdict that looks `look`, dressed as `theme` says (its menus'
-    /// felt and clay, and its diploma's wax, threads and trim (read from it):
+    /// felt and clay, and its diploma's threads and trim (read from it):
     /// [`crate::theme::Diploma`]): the sheet as large as fits over that
     /// line and left of the button (centred where it can be), landscape
     /// where the window is wide, upright where it is tall.
@@ -191,7 +191,6 @@ impl Room {
         (line, button): (Line, &Place),
         (tint, look, theme): (&Tint, Look, &'static Theme),
     ) -> Room {
-        let diploma = &theme.diploma;
         let u = h / 100.0;
         let top = y + 3.0 * u;
         let high = (line.y - 4.4 * u - top).max(10.0);
@@ -212,7 +211,7 @@ impl Room {
             line,
             calm: 1.0,
             inks: Inks::of(tint, theme),
-            look: look.in_wax(diploma.wax),
+            look,
             unit: made::unit(h),
             theme,
         }

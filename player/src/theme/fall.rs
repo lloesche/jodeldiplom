@@ -6,7 +6,7 @@
 //! gliding across. Leaves drift and tumble down over the backdrop through
 //! a low sun's warm haze ([`crate::gui::backdrop::leaves`]), the backdrop
 //! graded warm and faded; the diploma's border is copper, a wreath of
-//! leaves round its seal (its wax the medal's metal). The pops are a
+//! leaves round its seal. The pops are a
 //! wooden knock and a crunch of leaves, the coins acorns dropping on wood,
 //! the chimes a kalimba, the register a handbell, the choir a warm hummed
 //! chord, a streak lost a branch creaking, and the announcer a warm radio
@@ -57,7 +57,6 @@ pub static FALL: Theme = Theme {
         amount: 0.4,
     },
     diploma: Diploma {
-        wax: None,
         border: Some(([0.6, 0.3, 0.14], [0.78, 0.42, 0.2])),
         trim: Trim::Leaves,
     },

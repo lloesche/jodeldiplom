@@ -124,7 +124,7 @@ pub(super) fn seal(d: &mut StageFrame, room: &Room, (c, r): ((f32, f32), f32), s
     if shows <= 0.0 {
         return;
     }
-    let (light, deep) = colours(room.look.medal());
+    let (light, deep) = colours(room.look.medal);
     let at = (c.0, c.1 - UP * r);
     let size = SUN * r;
     let mut kit = kit(d, room.unit, shows, SEAL_SEED);

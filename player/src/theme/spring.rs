@@ -56,9 +56,8 @@ pub static SPRING: Theme = Theme {
         tint: [1.0, 0.93, 0.97],
         amount: 0.25,
     },
-    // The border in leaf green and blossom pink, the wax the medal's.
+    // The border in leaf green and blossom pink.
     diploma: Diploma {
-        wax: None,
         border: Some(([0.3, 0.55, 0.28], [0.86, 0.45, 0.62])),
         trim: Trim::Flowers,
     },

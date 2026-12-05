@@ -303,10 +303,13 @@ fixed by a role of its own (`made::role::SHEET` … `LINE`):
     standing in its middle). One stamp for all verdicts, so the colour
     carries the meaning: gold, silver, bronze for the medals, red for a
     cheer, blue for a song not sung from its start, a dull grey-lilac
-    where nothing was scored ("Zzz…" beside it). A theme's `wax` still
-    colours a medal's. It hangs on the two felt ribbons (a sleepy seal's
+    where nothing was scored ("Zzz…" beside it). The wax is the verdict's in
+    every theme (the theme `wax` override is gone, owner's decision
+    2026-12-05: in Winter it made every medal the cheer's red); a theme
+    keeps its ribbons and trim. It hangs on the two felt ribbons (a sleepy seal's
     dulled), turned a little as if pressed by hand. Its wax is a soft
-    satin, a touch more sheen than the matte clay. The medal's name band
+    satin, a touch more sheen than the matte clay (the clay's satin
+    finish, `Clay::satin`: the piece's material, not its outline). The medal's name band
     moved to the seal's foot, over the ribbons, so the stamp shows. The
     timing is unchanged: a medal is stamped down on its beat with its
     shake, dust, sparkles, coins, rays; the rest pop on. No thread or
@@ -320,10 +323,12 @@ fixed by a role of its own (`made::role::SHEET` … `LINE`):
     turn, holes, stitch and thread are its own, so the row is not
     stamped out. Tier colours, Diva's glow, the counts and the legend
     are as before.
-  - Both are general shapes of the stage's bits (`shapes/bits.rs`,
-    `Outline::Seal` and `Outline::Button`): an outline plus a relief
-    pressed into the clay's height, darkened where it sinks, held to a
-    processor reference in `shader_check`.
+  - Both are shapes of the stage's bits (`shapes/bits.rs`): the button a
+    general one (`Outline::Button`, two or four holes), the seal the
+    certificate's stamped-wax mark (`Outline::Seal`). Each is an outline
+    plus a relief pressed into the clay's height (one `BitRelief` a
+    point: height, depth, bevel, darkening), held to a processor
+    reference in `shader_check`.
 
 Unchanged: every word (but "NEW BEST!", now "New best!" as decided),
 number, beat, sound, animation and its timing;

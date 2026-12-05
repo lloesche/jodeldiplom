@@ -16,7 +16,7 @@ use super::super::{rgba, segment, Rgb};
 use super::Room;
 use crate::gui::look::radius;
 use crate::gui::stage::gpu::Instance;
-use crate::gui::stage::shapes::bits::{self, Outline};
+use crate::gui::stage::shapes::bits::{self, Holes, Outline};
 use crate::gui::stage::shapes::made;
 use crate::gui::widgets::plate::{Clay, Piece, THREAD_HALF, THREAD_SOFT};
 
@@ -207,13 +207,13 @@ pub(super) fn put(out: &mut Vec<Instance>, room: &Room, piece: &Piece) {
     }
 }
 
-/// How a sewing button is sewn on: how many holes it has (2 or 4), its
+/// How a sewing button is sewn on: how many holes it has, its
 /// thread through them crossed (four holes: corner to corner) or in two
 /// stitches side by side (two holes: one stitch), the thread's colour, and
 /// how far the button is turned (radians, clockwise).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Sewing {
-    pub holes: u8,
+    pub holes: Holes,
     pub crossed: bool,
     pub thread: Rgb,
     pub turn: f32,
@@ -223,10 +223,10 @@ impl Sewing {
     /// The pairs of holes its thread runs between (by their place in
     /// [`bits::holes`]).
     fn stitches(&self) -> &'static [(usize, usize)] {
-        match (self.holes < 3, self.crossed) {
-            (true, _) => &[(0, 1)],
-            (false, true) => &[(0, 2), (1, 3)],
-            (false, false) => &[(0, 3), (1, 2)],
+        match (self.holes, self.crossed) {
+            (Holes::Two, _) => &[(0, 1)],
+            (Holes::Four, true) => &[(0, 2), (1, 3)],
+            (Holes::Four, false) => &[(0, 3), (1, 2)],
         }
     }
 }
@@ -252,7 +252,7 @@ pub(super) fn button(out: &mut Vec<Instance>, room: &Room, clay: Clay, sewing: S
     if r < 3.0 || ink[3] <= 0.004 {
         return;
     }
-    let (holes, _) = bits::holes(r, sewing.holes);
+    let holes = bits::holes(r, sewing.holes);
     let (sin, cos) = sewing.turn.sin_cos();
     let at = |i: usize| {
         let (x, y) = holes[i];

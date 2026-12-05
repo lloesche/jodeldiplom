@@ -1378,7 +1378,7 @@ really found, as its workers tell it: never a progress they did not tell.
     (`gui::fx::ornaments`), `every_dress_is_its_own_line`,
     `every_theme_s_coins_are_a_dress_of_the_table` (`gui::particles`),
     `every_shape_is_the_line_of_its_code` (`gui::fx::bulbs`)
-  - `winter_s_diploma_is_red_wax_in_holly_and_snow`
+  - `winter_s_diploma_is_gold_wax_in_holly_and_snow`
     (`gui::stage::result::trim`)
   - `spring_is_its_own` (`theme`)
   - `a_pastel_lift_under_the_petals`, `the_petals_drift_slowly`,

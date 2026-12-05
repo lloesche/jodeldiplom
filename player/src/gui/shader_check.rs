@@ -585,7 +585,7 @@ fn the_stage_shader_s_tube_is_its_reference() {
 /// in pieces of every outline and a few sizes.
 #[test]
 fn the_stage_shader_s_bit_outlines_are_their_reference() {
-    use crate::gui::stage::shapes::bits::{distance, Outline};
+    use crate::gui::stage::shapes::bits::{distance, Holes, Outline};
     let Some(gpu) = gpu() else {
         return;
     };
@@ -611,7 +611,7 @@ fn the_stage_shader_s_bit_outlines_are_their_reference() {
         (Outline::Drop, 3.0, 0.0),
         (Outline::Seal { shape: 5 }, 4.0, 5.0),
         (Outline::Seal { shape: 23 }, 4.0, 23.0),
-        (Outline::Button { holes: 4 }, 5.0, 4.0),
+        (Outline::Button { holes: Holes::Four }, 5.0, 4.0),
     ];
     let halves = [(20.0, 30.0), (12.0, 12.0), (40.0, 18.0)];
     let mut cases = Vec::new();
@@ -654,14 +654,14 @@ fn the_stage_shader_s_bit_outlines_are_their_reference() {
 /// and a few sizes; each with some of its design sunk.
 #[test]
 fn the_stage_shader_s_bit_reliefs_are_their_reference() {
-    use crate::gui::stage::shapes::bits::{relief, Outline};
+    use crate::gui::stage::shapes::bits::{relief, Holes, Outline};
     let Some(gpu) = gpu() else {
         return;
     };
     let kinds = [
         (Outline::Seal { shape: 5 }, 4.0, 5.0),
-        (Outline::Button { holes: 4 }, 5.0, 4.0),
-        (Outline::Button { holes: 2 }, 5.0, 2.0),
+        (Outline::Button { holes: Holes::Four }, 5.0, 4.0),
+        (Outline::Button { holes: Holes::Two }, 5.0, 2.0),
     ];
     let halves = [(60.0, 60.0), (25.0, 25.0), (14.0, 14.0)];
     let mut cases = Vec::new();
@@ -681,7 +681,8 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
     let body = "
     let a = ins[i * 2u];
     let b = ins[i * 2u + 1u];
-    outs[i] = vec4<f32>(bit_relief(a.xy, a.zw, u32(b.x), b.y), 0.0, 0.0);";
+    let r = bit_relief(a.xy, a.zw, u32(b.x), b.y);
+    outs[i] = vec4<f32>(r.h, r.deep, 0.0, 0.0);";
     let source = crate::gui::stage::gpu::every_effect_shader();
     let outs = run(&gpu, &source, body, &ins, (cases.len(), 1));
     let mut deep = [0; 3];

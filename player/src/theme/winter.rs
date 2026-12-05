@@ -8,9 +8,8 @@
 //! place of [`crate::gui::fx::lyric_fire`]). The marquee is a string of
 //! coloured Christmas lights ([`crate::gui::fx::lights`]), the coins glass
 //! ornaments in silver and red with snowflakes among them
-//! ([`crate::gui::fx::ornaments`]), the flight angels. The diploma's seal
-//! is red wax, its border holly green and red, snow lying along its top
-//! and holly at its corners and on the seal. The pops tick like sleigh
+//! ([`crate::gui::fx::ornaments`]), the flight angels. The diploma's border
+//! is holly green and red, snow lying along its top and holly at its corners and on the seal. The pops tick like sleigh
 //! bells, the coins ring as glass ornaments, the chimes are a celesta,
 //! the register's jackpot a ring of sleigh bells shaken, the choir
 //! carolers' "ahh", a streak lost the wind howling, and the announcer a
@@ -65,7 +64,6 @@ pub static WINTER: Theme = Theme {
     },
     instead: &[(Fx::LyricFire, Fx::LyricFrost)],
     diploma: Diploma {
-        wax: Some(([0.86, 0.14, 0.14], [0.42, 0.03, 0.05])),
         border: Some(([0.1, 0.42, 0.18], [0.7, 0.1, 0.12])),
         trim: Trim::Holly,
     },

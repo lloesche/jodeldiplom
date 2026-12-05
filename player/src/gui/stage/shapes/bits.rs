@@ -9,14 +9,17 @@
 //! the shade it casts come from the shape (`bits.wgsl`), drawn by a
 //! pipeline of its own ([`crate::gui::stage::gpu::Group::Bits`]).
 //!
-//! The shapes are few and general, any theme's: a rounded box (a disc, a
-//! pill, a cap), a star (a snowflake, a starfish, a flower's petals), a
-//! leaf (a leaf, a wing, a petal) and a teardrop (a flame, a crow's body, a
-//! drop of candle light); and two that carry a relief pressed into their
-//! height (`bits.wgsl`'s `bit_relief`): a seal (a blob of wax pressed flat, a stamp's
-//! design sunk in its middle; the diploma's seal) and a sewing button (a
-//! raised rim, a dished middle, its holes; the diploma's phrases). Their
-//! relief darkens where it sinks, a seal's wax a soft satin.
+//! The shapes are general, any theme's: a rounded box (a disc, a pill, a
+//! cap), a star (a snowflake, a starfish, a flower's petals), a leaf (a
+//! leaf, a wing, a petal), a teardrop (a flame, a crow's body, a drop of
+//! candle light) and a sewing button (a raised rim, a dished middle, its
+//! holes pressed into its height). One is not general: [`Outline::Seal`]
+//! is the certificate's stamped-wax mark, a blob of wax with the diploma's
+//! edelweiss stamped into it. An outline is shape and relief only; what
+//! a bit's relief adds (its height, how its bevel goes, how much darker
+//! it is where it sinks) is the outline's own (`bits.wgsl`'s
+//! `bit_relief`), the sheen is the piece's material (a satin clay,
+//! [`crate::gui::widgets::plate::Clay::satin`]: sealing wax).
 
 use crate::gui::stage::gpu::{Instance, Shape};
 use crate::gui::widgets::plate::{Kind, Piece};
@@ -39,21 +42,41 @@ pub enum Outline {
     Leaf,
     /// A teardrop: round at its foot, coming to a rounded point at its top.
     Drop,
-    /// A seal: a blob of wax pressed flat (a lumpy round, a few soft drips
-    /// spread past its rim, `shape` fixing where), a stamp pressed into its
-    /// middle: the rim it pushed out, its face sunk, and in that, sunk
-    /// further, a ring and an edelweiss, florets standing in its middle
-    /// (`bits.wgsl`'s `bit_relief`).
+    /// The certificate's stamped-wax mark: a blob of wax pressed flat (a
+    /// lumpy round, a few soft drips spread past its rim, `shape` fixing
+    /// where), a stamp pressed into its middle: the rim it pushed out, its
+    /// face sunk, and in that, sunk further, a ring and an edelweiss,
+    /// florets standing in its middle.
     Seal {
-        /// Which lumps and drips (a small number: each its own).
+        /// Which lumps and drips: any number, each its own (exact as the
+        /// shader reads it).
         shape: u8,
     },
-    /// A sewing button: round, a raised rim, a dished middle, `holes` (2
-    /// or 4) through it (`bits.wgsl`'s `bit_relief`, [`holes`]).
+    /// A sewing button: round, a raised rim, a dished middle, its holes
+    /// through it ([`holes`]).
     Button {
-        /// How many holes: 2 or 4.
-        holes: u8,
+        /// How many holes.
+        holes: Holes,
     },
+}
+
+/// How many holes a sewing button has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holes {
+    /// Two, across.
+    Two,
+    /// Four, on its diagonals.
+    Four,
+}
+
+impl Holes {
+    /// How many.
+    pub fn count(self) -> usize {
+        match self {
+            Holes::Two => 2,
+            Holes::Four => 4,
+        }
+    }
 }
 
 impl Outline {
@@ -77,8 +100,8 @@ impl Outline {
             Outline::Box => radius,
             Outline::Star { points, inner } => f32::from(points.max(3)) + inner.clamp(0.1, 0.95),
             Outline::Leaf | Outline::Drop => 0.0,
-            Outline::Seal { shape } => f32::from(shape % 64),
-            Outline::Button { holes } => f32::from(button_holes(holes)),
+            Outline::Seal { shape } => f32::from(shape),
+            Outline::Button { holes } => holes.count() as f32,
         }
     }
 }
@@ -91,34 +114,39 @@ const SEAL_CORE: f32 = 0.84;
 #[cfg(test)]
 const SEAL_STAMP: f32 = 0.74;
 
-/// A button's holes: 2 or 4.
-fn button_holes(holes: u8) -> u8 {
-    if holes < 3 {
-        2
-    } else {
-        4
+/// A sewing button's holes, shares of its radius: how far out two across
+/// and four on the diagonals are, each hole's radius and how soft its
+/// edge is (`bits.wgsl`'s `BUTTON_TWO`, `BUTTON_FOUR`, `BUTTON_HOLE`,
+/// `BUTTON_HOLE_SOFT`).
+const HOLES_TWO: f32 = 0.26;
+const HOLES_FOUR: f32 = 0.32;
+/// A hole's radius, a share of the button's.
+pub const HOLE: f32 = 0.115;
+#[cfg(test)]
+const HOLE_SOFT: f32 = 0.015;
+
+/// Where a sewing button `r` in radius has its `holes`, from its middle
+/// unturned: two across, or four on its diagonals (the first
+/// [`Holes::count`] of them; the rest at its middle).
+pub fn holes(r: f32, holes: Holes) -> [(f32, f32); 4] {
+    match holes {
+        Holes::Two => [
+            (-HOLES_TWO * r, 0.0),
+            (HOLES_TWO * r, 0.0),
+            (0.0, 0.0),
+            (0.0, 0.0),
+        ],
+        Holes::Four => std::array::from_fn(|i| {
+            let a = std::f32::consts::TAU * (i as f32 + 0.5) / 4.0;
+            (a.cos() * HOLES_FOUR * r, a.sin() * HOLES_FOUR * r)
+        }),
     }
 }
 
-/// Where a sewing button `r` in radius with `holes` (2 or 4) has them,
-/// from its middle unturned, and how large each is: two across, or four
-/// on its diagonals (`bits.wgsl`'s `bit_button_relief`).
-pub fn holes(r: f32, holes: u8) -> (Vec<(f32, f32)>, f32) {
-    let at = if button_holes(holes) == 2 {
-        vec![(-0.26 * r, 0.0), (0.26 * r, 0.0)]
-    } else {
-        (0..4)
-            .map(|i| {
-                let a = std::f32::consts::TAU * (i as f32 + 0.5) / 4.0;
-                (a.cos() * 0.32 * r, a.sin() * 0.32 * r)
-            })
-            .collect()
-    };
-    (at, 0.115 * r)
-}
-
-/// The seeds a bit may have: its outline's code is packed over them.
+/// The seeds a bit may have: its outline's code is packed over them, and
+/// over that whether its clay is satin (`SATIN` codes up).
 const SEEDS: u32 = 65_536;
+const SATIN: u32 = 8;
 
 /// The shader: the stage's bits.
 pub fn wgsl() -> &'static str {
@@ -129,10 +157,11 @@ pub fn wgsl() -> &'static str {
 /// turned by `turn` (radians, clockwise on the screen) about its middle,
 /// as the stage draws it at `unit` pixels a point: a felt or clay piece's
 /// instance ([`super::made::instance`]) whose quad holds it however it is
-/// turned. A clay bit has no thumb's dent.
+/// turned, satin clay as satin. A clay bit has no thumb's dent.
 pub fn bit(piece: &Piece, outline: Outline, turn: f32, unit: f32) -> Instance {
     let mut i = super::made::instance(piece, unit);
-    let felt = piece.numbers().kind == Kind::Felt;
+    let n = piece.numbers();
+    let felt = n.kind == Kind::Felt;
     i.params[0] = if felt {
         Shape::FeltBit.code()
     } else {
@@ -140,7 +169,8 @@ pub fn bit(piece: &Piece, outline: Outline, turn: f32, unit: f32) -> Instance {
     };
     i.params[1] = outline.form(i.params[1]);
     let seed = (i.params[3] as u32) % SEEDS;
-    i.params[3] = (seed + SEEDS * outline.code()) as f32;
+    let finish = if n.satin && !felt { SATIN } else { 0 };
+    i.params[3] = (seed + SEEDS * (outline.code() + finish)) as f32;
     i.uv[2] = turn;
     if turn != 0.0 {
         let [cx, cy, hx, hy] = i.shape;
@@ -149,6 +179,17 @@ pub fn bit(piece: &Piece, outline: Outline, turn: f32, unit: f32) -> Instance {
         i.quad = [cx - r, cy - r, cx + r, cy + r];
     }
     i
+}
+
+/// The outline a bit's instance is cut to, by its code (as [`bit`] packs
+/// it over its seed, its finish over that).
+pub fn outline_code(i: &Instance) -> u32 {
+    (i.params[3] as u32 / SEEDS) % SATIN
+}
+
+/// Whether a bit's instance is satin clay.
+pub fn is_satin(i: &Instance) -> bool {
+    i.params[3] as u32 / SEEDS >= SATIN
 }
 
 /// How far `p` (from a bit's middle, unturned) is outside a bit `half`
@@ -185,15 +226,7 @@ pub fn distance(p: (f32, f32), half: (f32, f32), outline: Outline, radius: f32) 
             let round = half.0.min(half.1) * 0.12;
             let w = (half.0 - round).max(0.5);
             let h = (half.1 - round).max(w);
-            let r = (h * h + w * w) / (2.0 * w);
-            let d = r - w;
-            let q = (p.0.abs(), p.1.abs());
-            let out = if (q.1 - h) * d > q.0 * h {
-                len(q.0, q.1 - h)
-            } else {
-                len(q.0 + d, q.1) - r
-            };
-            out - round
+            vesica(p, (w, h)) - round
         }
         Outline::Drop => {
             let r1 = half.0.min(half.1);
@@ -254,14 +287,11 @@ fn seal(p: (f32, f32), r0: f32, k: f32) -> f32 {
 /// A bit's relief at `p` (from its middle, unturned; `half` its size) cut
 /// to `outline`: how high it stands, a share of its height, and how deep
 /// in its design or a hole it is (0 to 1); none but a seal's and a
-/// button's. `bits.wgsl`'s `bit_relief` on the processor, held to it on
-/// the GPU (`crate::gui::shader_check`).
+/// button's. `bits.wgsl`'s `bit_relief` (its height and depth) on the
+/// processor, held to it on the GPU (`crate::gui::shader_check`).
 #[cfg(test)]
 pub fn relief(p: (f32, f32), half: (f32, f32), outline: Outline) -> (f32, f32) {
-    let smooth = |a: f32, b: f32, x: f32| {
-        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
+    use jodel_looks::math::smoothstep;
     match outline {
         Outline::Seal { .. } => {
             let r0 = half.0.min(half.1) * SEAL_CORE;
@@ -270,24 +300,26 @@ pub fn relief(p: (f32, f32), half: (f32, f32), outline: Outline) -> (f32, f32) {
             let soft = r0 * 0.035;
             let ring = (r - rs * 1.06) / (r0 * 0.085);
             let mut h = 0.32 * (-(ring * ring).min(40.0)).exp();
-            let face = 1.0 - smooth(rs - soft, rs + soft, r);
+            let face = 1.0 - smoothstep(rs - soft, rs + soft, r);
             h -= 0.42 * face;
             let edge = soft * 0.6 / rs;
             let border = (r / rs - 0.86).abs() - 0.03;
             let (flower, floret) = edelweiss((p.0 / rs, p.1 / rs));
             let sunk =
-                (1.0 - smooth(-edge, edge, border.min(flower))) * (1.0 - 0.8 * floret) * face;
+                (1.0 - smoothstep(-edge, edge, border.min(flower))) * (1.0 - 0.8 * floret) * face;
             (h - 0.24 * sunk, sunk)
         }
         Outline::Button { holes: n } => {
             let r0 = half.0.min(half.1);
             let r = p.0.hypot(p.1) / r0;
             let bowl = -0.3 + 0.12 * (r * r / 0.4356).min(1.0);
-            let h = bowl + (0.0 - bowl) * smooth(0.6, 0.76, r);
-            let (at, _) = holes(1.0, n);
-            let hole = at
+            let h = bowl + (0.0 - bowl) * smoothstep(0.6, 0.76, r);
+            let hole = holes(1.0, n)[..n.count()]
                 .iter()
-                .map(|a| 1.0 - smooth(0.1, 0.13, (p.0 / r0 - a.0).hypot(p.1 / r0 - a.1)))
+                .map(|a| {
+                    let e = (p.0 / r0 - a.0).hypot(p.1 / r0 - a.1);
+                    1.0 - smoothstep(HOLE - HOLE_SOFT, HOLE + HOLE_SOFT, e)
+                })
                 .fold(0.0, f32::max);
             (h - 0.55 * hole, hole)
         }
@@ -300,11 +332,8 @@ pub fn relief(p: (f32, f32), half: (f32, f32), outline: Outline) -> (f32, f32) {
 /// `bit_edelweiss`.
 #[cfg(test)]
 fn edelweiss(q: (f32, f32)) -> (f32, f32) {
+    use jodel_looks::math::smoothstep;
     use std::f32::consts::TAU;
-    let smooth = |a: f32, b: f32, x: f32| {
-        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
     let n = 7.0f32;
     let sector = TAU / n;
     let th = crate::gui::widgets::plate::shape::angle(q.0, -q.1);
@@ -315,18 +344,18 @@ fn edelweiss(q: (f32, f32)) -> (f32, f32) {
     let long = 0.27 * (1.0 + 0.07 * (which * 2.3).sin());
     let bract = vesica((l * a.sin(), l * a.cos() - 0.15 - long), (0.115, long));
     let middle = l - 0.17;
-    let mut floret = 1.0 - smooth(0.03, 0.05, l);
+    let mut floret = 1.0 - smoothstep(0.03, 0.05, l);
     for i in 0..6 {
         let b = TAU * i as f32 / 6.0 + 0.3;
         let e = (q.0 - b.cos() * 0.1).hypot(q.1 - b.sin() * 0.1);
-        floret = floret.max(1.0 - smooth(0.022, 0.042, e));
+        floret = floret.max(1.0 - smoothstep(0.022, 0.042, e));
     }
     (bract.min(middle), floret)
 }
 
 /// How far `p` is outside a pointed leaf along y, `half` its half width
-/// and half length (the length the greater), at any scale: `bits.wgsl`'s
-/// `bit_vesica`.
+/// and half length (the length the greater): `bits.wgsl`'s `bit_vesica`,
+/// a leaf's outline and a stamp's bracts.
 #[cfg(test)]
 fn vesica(p: (f32, f32), (w, h): (f32, f32)) -> f32 {
     let r = (h * h + w * w) / (2.0 * w);

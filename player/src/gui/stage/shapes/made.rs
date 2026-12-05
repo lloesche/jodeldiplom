@@ -138,7 +138,8 @@ pub fn felt_at(c: (f32, f32), half: (f32, f32), corner: f32, fill: Color, unit: 
 /// it, at `unit` pixels a point. What the stage's instance has no room for
 /// a piece never brings: felt with a glow or light of its own, clay with
 /// stitches, a shade of a colour (the stage's is black), the window's
-/// ground.
+/// ground. Satin clay is drawn matte here: only a bit carries its finish
+/// ([super::bits::bit]).
 pub fn instance(piece: &Piece, unit: f32) -> Instance {
     let n = piece.numbers();
     debug_assert!(n.kind != Kind::Ground, "the ground on the stage");
