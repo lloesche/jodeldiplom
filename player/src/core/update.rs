@@ -415,13 +415,15 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
         Op::SkipMix => settings::cycle_skip_mix(state, fx),
         Op::Previous => fx.push(Effect::Engine(Command::Previous)),
         Op::Stop => fx.push(Effect::Engine(Command::Stop)),
-        Op::ToggleSide => {
+        Op::ToggleSide | Op::PreviousSide => {
             // Typing a filter ends; the filter itself stays.
             if let Some(filter) = state.browser.filter.as_mut() {
                 filter.editing = false;
             }
+            let n = Side::ALL.len();
             let at = Side::ALL.iter().position(|&s| s == state.side).unwrap_or(0);
-            state.side = Side::ALL[(at + 1) % Side::ALL.len()];
+            let step = if op == Op::ToggleSide { 1 } else { n - 1 };
+            state.side = Side::ALL[(at + step) % n];
             state.screen = Screen::Main;
             fix_scroll(state, state.side);
         }

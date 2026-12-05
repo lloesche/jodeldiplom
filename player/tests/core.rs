@@ -2109,6 +2109,30 @@ fn tab_cycles_through_every_tab_in_order() {
 }
 
 #[test]
+fn shift_tab_walks_the_tabs_backwards_and_wraps() {
+    let mut state = common::transition_state(120, 40);
+    state.side = Side::Browser;
+    assert_eq!(
+        keymap::lookup(&state, Key::shift(KeyCode::Tab)),
+        Some(Meaning::Op(Op::PreviousSide))
+    );
+    for want in [
+        Side::Shader,
+        Side::Themes,
+        Side::Sequencer,
+        Side::Synth,
+        Side::Mixer,
+        Side::Karaoke,
+        Side::Transition,
+        Side::Queue,
+        Side::Browser,
+    ] {
+        op(&mut state, Op::PreviousSide);
+        assert_eq!(state.side, want);
+    }
+}
+
+#[test]
 fn the_transition_cursor_moves_by_bars_and_cues_one() {
     use jodeldiplom::core::lanes::Block;
     use jodeldiplom::core::transition::{tab, viewport};

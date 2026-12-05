@@ -52,6 +52,7 @@ const END: Key = Key::plain(K::End);
 const ENTER: Key = Key::plain(K::Enter);
 const ESC: Key = Key::plain(K::Esc);
 const TAB: Key = Key::plain(K::Tab);
+const SHIFT_TAB: Key = Key::shift(K::Tab);
 const BACKSPACE: Key = Key::plain(K::Backspace);
 const DELETE: Key = Key::plain(K::Delete);
 const SHIFT_UP: Key = Key::shift(K::Up);
@@ -84,6 +85,7 @@ pub const KEYMAP: &[Binding] = &[
     b(Global, &[ch('X')], Op::SkipMix, "what N does: cut, or mix in (by the Transition tab's preset, or the one set in the settings)"),
     b(Playback, &[ch('S')], Op::Stop, "stop"),
     b(Global, &[TAB], Op::ToggleSide, "browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader"),
+    b(Global, &[SHIFT_TAB], Op::PreviousSide, "the tab before, the other way round"),
     b(Global, &[ch('F')], Op::NowPlaying, "now playing, full screen"),
     b(Global, &[ch('T')], Op::GoTrack, "go to the playing track"),
     b(Global, &[ch('B')], Op::GoAlbum, "go to its album folder"),
@@ -124,6 +126,7 @@ pub const KEYMAP: &[Binding] = &[
     // Typing a filter.
     b(Filter, &[ENTER], Op::Accept, "go to the path typed, if it exists; else search all subfolders for it"),
     b(Filter, &[TAB], Op::ToggleSide, "browser / queue (the filter stays)"),
+    b(Filter, &[SHIFT_TAB], Op::PreviousSide, "the tab before (the filter stays)"),
     b(Filter, &[UP], Op::Up, "up"),
     b(Filter, &[DOWN], Op::Down, "down"),
     b(Filter, &[BACKSPACE], Op::Erase, "delete a character"),

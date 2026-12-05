@@ -279,7 +279,7 @@ the downloads, put the `models` folder beside the executable.
 ## Screen
 One list pane with **Browser / Queue / Transition / Karaoke / Mixer /
 Synth / Sequencer / Themes / Shader** tabs on its top edge (click one or
-press `tab`, which goes round all nine in that order; the queue's tab
+press `tab`, which goes round all nine in that order, `shift+tab` the other way round; the queue's tab
 carries its length); the browser shows where it
 is above its rows, and the filter line at their foot. The command
 palette (`:`) opens over everything, the window dimmed under it: a click
@@ -500,7 +500,7 @@ type; `enter` then goes to the folder, file or drive typed (`D:`,
 subfolder for it. `ctrl+v` (`cmd+v` on a Mac) pastes the clipboard's
 text into the filter or the palette; on the list it opens the filter with
 it, so a copied path is one `enter` away. Line breaks and tabs in what is
-pasted become spaces. `tab` always switches between Browser and Queue. `N`/`P` next/previous (`X`: whether
+pasted become spaces. `tab` always goes to the next tab, `shift+tab` to the one before. `N`/`P` next/previous (`X`: whether
 `N` cuts or mixes into the next track, below), `T`/`B`/`R`
 go to the playing track, its album or its artist folder, `Q` or `ctrl+c`
 quit.

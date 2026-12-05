@@ -137,7 +137,7 @@ stem keys are their mutes.
   - `g_arms_a_transition_from_the_cue_into_the_cue`
   - `the_transition_cursor_moves_by_bars_and_cues_one`
   - `an_engine_restart_leaves_no_transition_behind` (player)
-- **T6.** `esc` never leaves the Transition tab: only `tab` and the tab buttons
+- **T6.** `esc` never leaves the Transition tab: only `tab`, `shift+tab` and the tab buttons
   do.
   - `the_transition_cursor_moves_by_bars_and_cues_one`
 - **T7.** The pointer on the Transition tab: a press on a lane puts the

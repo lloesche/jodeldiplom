@@ -26,6 +26,8 @@ pub enum Op {
     /// Switch the list pane: browser, queue, transition, karaoke, mixer,
     /// synth, sequencer, themes, shader.
     ToggleSide,
+    /// Switch the list pane the other way round: the tab before this one.
+    PreviousSide,
     /// Open or close Now playing.
     NowPlaying,
     /// Open the settings.
@@ -342,6 +344,7 @@ impl Op {
             Op::ToggleSide => {
                 "Browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader"
             }
+            Op::PreviousSide => "Previous tab",
             Op::NowPlaying => "Now playing",
             Op::Settings => "Settings",
             Op::Help => "Help",
@@ -544,6 +547,7 @@ impl Op {
             | Op::Stop
             | Op::SkipMix
             | Op::ToggleSide
+            | Op::PreviousSide
             | Op::NowPlaying
             | Op::Settings
             | Op::Help
