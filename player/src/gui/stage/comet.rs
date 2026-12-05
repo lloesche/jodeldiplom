@@ -164,7 +164,12 @@ impl Comet {
         if self.path.back().is_some_and(|&(t, _)| t > now) {
             self.path.clear();
         }
-        self.path.push_back((now, y));
+        // The clock holding still (paused): the same place moved, not one
+        // more, so the path never grows while time stands.
+        match self.path.back_mut() {
+            Some(last) if last.0 == now => last.1 = y,
+            _ => self.path.push_back((now, y)),
+        }
         while self.path.front().is_some_and(|&(t, _)| now - t > LONG) {
             self.path.pop_front();
         }
