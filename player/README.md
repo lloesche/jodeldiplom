@@ -1400,14 +1400,15 @@ chunks) and chips of felt (the accent, its tier's colour, its pair's
 chips; more beads and chips, thrown harder, the higher the tier), which
 shoot out stretched along their flight, slow, fall (some bouncing once
 on the lane and settling) and fade; in the middle the liquid overfills
-and tears, splashing out in drops. A word you hold on after it counts (a long note)
-keeps its bubble full to its end: it grows a little thicker and glows
-more, then bursts the bigger the longer you held it (up to twice the
-crumbs or drops, flying further, and a louder pop). A bubble only partly
-filled never bursts: it keeps its level. Each bubble bursts by your
-singing's own time (the song's less the delay, so you see the whole sweep
-and burst; a paused song holds them); sought back before what filled it,
-it shows again as it is. In the window the GPU draws all of it.
+and tears, splashing out in drops. A word you hold on after it counts
+(a long note) keeps its bubble full to its end: it grows a little
+thicker and glows more, then bursts the bigger the longer you held it
+(up to twice the crumbs or drops, flying further, and a louder pop). A
+bubble only partly filled never bursts: it keeps its level. Each bubble
+bursts by your singing's own time (the song's less the delay, so you see
+the whole sweep and burst; a paused song holds them); sought back before
+what filled it, it shows again as it is. In the window the GPU draws all
+of it.
 When a song ends its result is revealed, beat by beat over a few seconds,
 each beat with a sound: the title drops in, the points count up (faster
 and faster), the words hit fill their bar, the longest streak pops up,

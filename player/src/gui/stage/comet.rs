@@ -7,11 +7,12 @@
 //! bigger chunks, squashed one way or the other), and drifts a little
 //! apart from the path as it goes, shrinking and fading over a life of its
 //! own: dense and large by the head, a few tiny bits at the end. The bead
-//! itself keeps its size ([`HEAD`]): the crumbs come off it, never out of
-//! it. All of it is worked out afresh each frame from the path and the
-//! song's time, each crumb by its own number: the same at any frame rate.
-//! Stardust is sprinkled along it as before (sparks thrown off the singer
-//! slowly, [`DUST`] a second, carried away with the lane).
+//! itself keeps its size ([`super::BEAD`]): the crumbs come off it,
+//! never out of it. All of it is worked out afresh each frame from the
+//! path and the song's time, each crumb by its own number: the same at
+//! any frame rate. Stardust is sprinkled along it as before (sparks
+//! thrown off the singer slowly, [`DUST`] a second, carried away with the
+//! lane).
 
 use std::collections::VecDeque;
 
@@ -19,12 +20,10 @@ use iced::Color;
 
 use super::gpu::Shape;
 use super::shapes::made::{self, role};
-use super::{Instance, Lane};
+use super::{Instance, Lane, BEAD};
 use crate::gui::sparks::rand;
 use crate::gui::widgets::plate::Clay;
 
-/// The singer's bead's half size, a share of the pills' height.
-pub(crate) const HEAD: f32 = 0.32;
 /// How long a trail it keeps: the singer's places this far back.
 const LONG: f64 = 0.45;
 /// How often a crumb may break off, in seconds of the song.
@@ -36,7 +35,10 @@ const _: () = assert!(NUMBERS as f64 * GAP > LONG);
 /// Stardust off the arrow a second.
 pub const DUST: f32 = 90.0;
 
-/// Whether `i` is a crumb of the singer's tail (for the tests).
+/// Whether `i` is a crumb of the singer's tail (for the tests), by its
+/// shape and its hand's role. A theme's sprayed figure's clay takes its
+/// hands from its spray (`fx::crafts`' `hand_of`, up to 60 000): one may
+/// fall among the tail's numbers.
 pub fn is_crumb(i: &Instance) -> bool {
     let seed = i.params[3] as u32;
     i.is(Shape::Clay) && (role::TAIL..role::TAIL + NUMBERS).contains(&seed)
@@ -110,7 +112,7 @@ impl Comet {
         }
         let y = self.y_at(born)?;
         let f = (age / life) as f32;
-        let head = p * HEAD;
+        let head = p * BEAD;
         // Where on the bead's back it comes off, and how it drifts apart
         // from the path: further the older, its own way up or down.
         let side = (r(3) - 0.5) * 1.1;
@@ -229,7 +231,7 @@ mod tests {
     fn crumbs_break_off_the_singer_and_follow_its_path() {
         let (out, lane) = (drawn(0.7, 120.0, jump), lane(0.7));
         assert!(out.len() >= 8 && out.iter().all(is_crumb), "{}", out.len());
-        let head = lane.pill * HEAD;
+        let head = lane.pill * BEAD;
         for i in &out {
             assert!(i.shape[2] < head && i.shape[3] < head, "{:?}", i.shape);
             assert!(i.shape[0] < lane.head, "{:?}", i.shape);

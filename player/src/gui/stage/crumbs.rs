@@ -84,6 +84,7 @@ const CHUNKS: f32 = 1.0 / 7.0;
 const SPIN: f32 = 9.0;
 /// Where the chips' numbers start (their draws apart from the beads').
 const CHIP_KEYS: u32 = 100;
+const _: () = assert!((MOST.0 as u32) < CHIP_KEYS && (MOST.1 as u32) < CHIP_KEYS);
 
 /// A crumb's draws, by the number `j` given to [`rand`].
 mod key {
@@ -99,7 +100,10 @@ mod key {
 }
 
 /// Whether `i` is a crumb of a burst (for the tests): a bead or a chip
-/// (turned bits) or the splat, by its hand's role.
+/// (turned bits) or the splat, by its hand's role. A theme's sprayed
+/// figure is made of bits too, its hands from its spray
+/// (`fx::crafts`' `hand_of`, up to 60 000): one may fall among the crumbs'
+/// numbers and be counted with them.
 pub fn is_crumb(i: &Instance) -> bool {
     let seed = i.params[3] as u32;
     let shaped = i.is(Shape::ClayBit) || i.is(Shape::FeltBit) || i.is(Shape::Clay);
@@ -461,7 +465,9 @@ mod tests {
                 Throw::new(&diva, (k, 10), word, false),
             );
             let speed = |t: &Throw| t.v.0.hypot(t.v.1);
-            assert!(speed(&d) > 1.4 * speed(&g), "{k}");
+            let ratio = energy(&diva) / energy(&good);
+            assert!((speed(&d) / speed(&g) - ratio).abs() < 1e-4, "{k}");
+            assert!(ratio > 1.4, "{ratio}");
             assert!((g.flight(0.0).turn - d.flight(0.0).turn).abs() < 1e-5);
         }
         // Out of the word within a tenth of a second.

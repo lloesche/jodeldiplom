@@ -16,7 +16,7 @@ use jodeldiplom::core::singing::Singing;
 use jodeldiplom::gui::particles::{Kind, Spray, ALL};
 use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
 use jodeldiplom::gui::stage::shapes::made::role;
-use jodeldiplom::gui::stage::{comet, crumbs, Song, Stage};
+use jodeldiplom::gui::stage::{comet, crumbs, Song, Stage, BEAT};
 use jodeldiplom::view::bubbles::{BURST, SWELL};
 use jodeldiplom::view::karaoke::KaraokePicture;
 
@@ -607,8 +607,9 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
         shown.push((t, arrow.is_some()));
         // Its tail's crumbs break off it without taking from it: each
         // smaller than the bead, the bead its full size however many
-        // there are, as far as its beat on the note takes it (8 % either
-        // way: at most 1.08 / 0.92 of the size it first showed at).
+        // there are, as far as its beat on the note takes it (BEAT either
+        // way: at most (1 + BEAT) / (1 - BEAT) of the size it first showed
+        // at).
         let tail: Vec<&Instance> = (frame.instances.iter())
             .filter(|i| comet::is_crumb(i))
             .collect();
@@ -616,8 +617,7 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
             let full = bead.shape[2].max(bead.shape[3]);
             head = head.or(Some(full));
             let first = head.unwrap();
-            let beat = 0.08;
-            let swing = (1.0 + beat) / (1.0 - beat) - 1.0;
+            let swing = (1.0 + BEAT) / (1.0 - BEAT) - 1.0;
             assert!(
                 (full - first).abs() <= swing * first + 1e-3,
                 "{full} {first}"
