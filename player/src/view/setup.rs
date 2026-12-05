@@ -16,8 +16,8 @@ pub const TITLE: &str = "Getting the player ready";
 
 /// What setup is, under the title, when it gets files.
 pub const INTRO: &str = "This happens once. The player needs these files and checks each \
-                         against a checksum built into it. Once they are here it never needs \
-                         the network for them again.";
+                         download against a checksum built into it. Once they are here it \
+                         never needs the network for them again.";
 
 /// What shows under the title when only the player's own start is to come.
 pub const STARTING: &str = "A moment while the player starts.";

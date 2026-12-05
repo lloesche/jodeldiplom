@@ -6,8 +6,9 @@
 //! runs, a model that cannot be read (its file gone, or not read as its
 //! format) is told to the repair ([`Unreadable`]); one worker, on a thread
 //! of its own, takes the models told one at a time (so the stamps and the
-//! disk's room are one writer's): it hashes the model's files against
-//! their built-in checksums, and gets again only those wrong or missing,
+//! disk's room are one writer's): it hashes the model's downloaded files
+//! against their built-in checksums (a packed file: reads it back sound),
+//! and gets again only those wrong or missing,
 //! as setup gets them, into the data folder where it is now (a move under
 //! way followed: [`crate::store::mover::current`]). The user is told in a
 //! line as that begins and as it ends (a download's progress is not shown
@@ -335,7 +336,7 @@ impl Shared {
             forget(&places.store, &every)?;
             let whole = match look(need, places) {
                 Lookup::Unchecked(at) | Lookup::Checked(at) => {
-                    check_need(need, &at, places, &mut teller)?
+                    check_need(need, &at, places, &*self.work, &mut teller)?
                 }
                 Lookup::Missing => false,
             };

@@ -62,7 +62,7 @@ fn byte_of_char() -> std::collections::HashMap<char, u8> {
 
 /// The vocabulary: each token's bytes, and whether it is special (left out
 /// of text).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vocab {
     pieces: Pieces,
 }
@@ -130,6 +130,16 @@ impl Vocab {
             (at, id) = (at + 3 + len, id + 1);
         }
         Ok(Vocab { pieces })
+    }
+
+    /// How many ids it has tokens for.
+    pub fn len(&self) -> usize {
+        self.pieces.len()
+    }
+
+    /// Whether it has none.
+    pub fn is_empty(&self) -> bool {
+        self.pieces.is_empty()
     }
 
     /// The text of `ids`, special tokens left out.

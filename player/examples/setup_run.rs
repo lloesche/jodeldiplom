@@ -1,8 +1,8 @@
 //! Runs the player's setup ([`jodeldiplom::setup`]) without a screen: the
 //! files the player needs got into the data folder in PARENT (downloaded,
-//! packed, checked against their built-in checksums), the steps and their
-//! progress printed. For checking setup from a clean start, and that
-//! packing here gives the file the checksum was made from.
+//! packed; the downloads checked against their built-in checksums, the
+//! packed file read back whole), the steps and their progress printed.
+//! For checking setup from a clean start.
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example setup_run -- PARENT

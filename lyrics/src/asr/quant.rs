@@ -391,9 +391,9 @@ pub fn round_groups(values: &mut [f32], bits: u32, group: usize, symmetric: bool
 mod tests {
     use super::*;
 
-    /// The packed file is the same on every machine (the player checks it
-    /// against a checksum built in): each group is fitted on its own, so
-    /// however the threads share the groups out, the words are the same.
+    /// The packed file is the same on every machine, however many threads
+    /// pack it: each group is fitted on its own, so however the threads
+    /// share the groups out, the words are the same.
     #[test]
     fn packing_does_not_depend_on_how_the_threads_share_it() {
         let (rows, cols) = (96, 256);
@@ -414,6 +414,70 @@ mod tests {
                 assert_eq!(split, whole, "split every {per_groups} groups");
             }
             assert_eq!(quantize_with(&values, cols, false, imp), whole);
+        }
+    }
+
+    /// Known matrices (even, with outliers, flat, tiny) quantised and read
+    /// back group by group: each group's error within the 4-bit bound (its
+    /// root mean square at most half the range's step, with the halves'
+    /// rounding), and the fitted words, plain or weighted, never further off
+    /// than the range's own fit under the same weights.
+    #[test]
+    fn quantised_groups_come_back_within_the_bound_and_no_worse_than_the_range() {
+        let (rows, cols) = (16, 128);
+        let mut state = 0x6d2b_79f5u32;
+        let mut next = || (jodel_dsp::xorshift32(&mut state) >> 8) as f32 / 16_777_216.0;
+        let even: Vec<f32> = (0..rows * cols).map(|_| next() - 0.5).collect();
+        let spiky: Vec<f32> = (0..rows * cols)
+            .map(|i| {
+                let v = (next() + next() + next() - 1.5) * 0.02;
+                if i % 37 == 0 {
+                    v * 60.0
+                } else {
+                    v
+                }
+            })
+            .collect();
+        let flat: Vec<f32> = (0..rows * cols)
+            .map(|i| if i % 64 < 32 { 0.25 } else { -1e-3 })
+            .collect();
+        let tiny: Vec<f32> = (0..rows * cols).map(|_| (next() - 0.5) * 1e-4).collect();
+        let importance: Vec<f32> = (0..cols).map(|_| 1e-3 + next() * next() * 10.0).collect();
+        let half = |x: f32| f16_to_f32(f32_to_f16(x));
+        for values in [&even, &spiky, &flat, &tiny] {
+            for weights in [None, Some(&importance)] {
+                let q = match weights {
+                    None => quantize(values, rows, cols, false),
+                    Some(imp) => quantize_weighted(values, rows, cols, imp),
+                };
+                let mut back = vec![0.0f32; cols];
+                for row in 0..rows {
+                    dequantize_row(&q, cols, row, &mut back);
+                    for start in (0..cols).step_by(GROUP) {
+                        let g = &values[row * cols + start..][..GROUP];
+                        let b = &back[start..start + GROUP];
+                        let w =
+                            weights.map_or(&[1.0f32; GROUP][..], |imp| &imp[start..start + GROUP]);
+                        let lo = g.iter().copied().fold(f32::MAX, f32::min);
+                        let hi = g.iter().copied().fold(f32::MIN, f32::max);
+                        let (offset, step) = (half(lo), half((hi - half(lo)) / 15.0));
+                        let range = error_of(g, w, step, offset);
+                        let got: f64 = (g.iter().zip(b).zip(w))
+                            .map(|((&v, &r), &w)| f64::from(w) * f64::from(r - v).powi(2))
+                            .sum();
+                        assert!(got <= range * (1.0 + 1e-6) + 1e-18, "{got} > {range}");
+                        let plain: f64 = (g.iter().zip(b))
+                            .map(|(&v, &r)| f64::from(r - v).powi(2))
+                            .sum();
+                        let rms = (plain / GROUP as f64).sqrt();
+                        let bound =
+                            f64::from(step) * 0.5 * 1.01 + f64::from((lo - offset).abs()) + 1e-7;
+                        if weights.is_none() {
+                            assert!(rms <= bound, "{rms} > {bound}");
+                        }
+                    }
+                }
+            }
         }
     }
 

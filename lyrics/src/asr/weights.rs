@@ -30,6 +30,20 @@ pub(super) enum Read {
 pub(super) type Shaped = (Vec<f32>, Option<(usize, usize)>);
 
 impl Read {
+    /// How many values the tensor has, and its shape when it is a matrix
+    /// (`(rows, columns)`), as [`Read::from`] gives it.
+    pub(super) fn shape(&self) -> (usize, Option<(usize, usize)>) {
+        match self {
+            Read::Values(parts) => (parts.iter().map(|(_, len)| len).sum(), None),
+            Read::Rows(parts, columns) => {
+                let rows: usize = parts.iter().map(|(_, rows)| rows).sum();
+                (rows * columns, Some((rows, *columns)))
+            }
+            Read::Taps(_, inputs, outputs) => (outputs * 9 * inputs, Some((*outputs, 9 * inputs))),
+            Read::Bands(_) => (ENC_DIM * CONV * BANDS, Some((ENC_DIM, CONV * BANDS))),
+        }
+    }
+
     /// The tensor from `t`.
     pub(super) fn from(&self, t: &SafeTensors) -> Result<Shaped, String> {
         Ok(match self {

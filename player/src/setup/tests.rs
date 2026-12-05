@@ -53,6 +53,10 @@ struct Fake {
     changed: std::sync::atomic::AtomicBool,
     /// A download panics.
     panics: std::sync::atomic::AtomicBool,
+    /// Packing makes a file that does not read back sound.
+    packs_wrong: std::sync::atomic::AtomicBool,
+    /// Packed files read through to see they are sound.
+    sound_checks: AtomicUsize,
     /// Downloads asked for (offline too).
     downloads: AtomicUsize,
     free: Option<u64>,
@@ -102,7 +106,19 @@ impl Work for Fake {
             out.extend(fs::read(parts.join(name)).map_err(|e| e.to_string())?);
         }
         progress(2, 2);
+        if self.packs_wrong.load(Ordering::SeqCst) {
+            out.reverse();
+        }
         fs::write(to, out).map_err(|e| e.to_string())
+    }
+
+    /// Sound: the parts one after the other.
+    fn sound(&self, path: &Path) -> Result<(), String> {
+        self.sound_checks.fetch_add(1, Ordering::SeqCst);
+        let data = fs::read(path).map_err(|e| e.to_string())?;
+        (data == FAKE_PACKED)
+            .then_some(())
+            .ok_or_else(|| "not a packed file".to_owned())
     }
 
     fn free_space(&self, _dir: &Path) -> Option<u64> {
@@ -114,10 +130,15 @@ impl Work for Fake {
     }
 }
 
+/// What the fake packs its parts to: sound.
+const FAKE_PACKED: &[u8] = b"part a, part b";
+
+/// The fake packed file's format, as its stamp records it.
+const FAKE_MARK: &str = "fake-v2";
+
 fn fake() -> (Vec<Need>, Fake) {
     let speech = b"the speech model".to_vec();
     let (a, b) = (b"part a, ".to_vec(), b"part b".to_vec());
-    let packed: Vec<u8> = a.iter().chain(&b).copied().collect();
     let part = |name: &str, data: &[u8]| {
         let part = Part {
             url: format!("https://example.test/{name}"),
@@ -142,7 +163,8 @@ fn fake() -> (Vec<Need>, Fake) {
             credit: "us".into(),
             why: "checking".into(),
             source: Source::Pack {
-                packed: sum(&packed),
+                about: FAKE_PACKED.len() as u64,
+                mark: FAKE_MARK.into(),
                 parts: vec![part("a", &a), part("b", &b)],
                 why: "smaller".into(),
             },
@@ -161,6 +183,8 @@ fn fake() -> (Vec<Need>, Fake) {
             disk_full: false.into(),
             changed: false.into(),
             panics: false.into(),
+            packs_wrong: false.into(),
+            sound_checks: AtomicUsize::new(0),
             downloads: AtomicUsize::new(0),
             free: Some(1 << 40),
             memory: Some(16 << 30),
@@ -516,6 +540,86 @@ fn a_file_beside_the_executable_is_checked_once_and_a_wrong_one_replaced() {
     assert_eq!(work.downloads.load(Ordering::SeqCst), 2);
     // The next start passes over the wrong one for the checked one.
     assert_eq!(ready(&manifest, &places), Some(paths));
+}
+
+/// An earlier player's packed file, stamped against the checksum it was
+/// checked with then: read through once, kept where it is sound (nothing
+/// downloaded), stamped as sound; one of an older format is packed again
+/// from a fresh download.
+#[test]
+fn an_earlier_players_packed_file_is_kept_if_sound_else_packed_again() {
+    for (name, kept) in [("sound", FAKE_PACKED), ("older", &b"JDLASR\x01 old"[..])] {
+        let dir = temp(&format!("earlier-pack-{name}"));
+        let (manifest, work) = fake();
+        let places = places(&dir);
+        fs::create_dir_all(&places.store).unwrap();
+        fs::write(places.store.join("speech.bin"), b"the speech model").unwrap();
+        let asr = places.store.join("asr.bin");
+        fs::write(&asr, kept).unwrap();
+        stamp::stamp(
+            &places.store,
+            &sha(b"the speech model"),
+            &places.store.join("speech.bin"),
+        )
+        .unwrap();
+        stamp::stamp(&places.store, &sha(kept), &asr).unwrap();
+        assert_eq!(look(&manifest[1], &places), Lookup::Unchecked(asr.clone()));
+        let work = Arc::new(work);
+        let (setup, told) = start(manifest.clone(), places.clone(), work.clone());
+        let s = settle(&setup, &told);
+        assert_eq!(s.failure, None);
+        assert_eq!(got(s.finished.unwrap())[1], asr);
+        assert_eq!(fs::read(&asr).unwrap(), FAKE_PACKED);
+        let titles: Vec<&str> = s.steps.iter().map(|st| st.title.as_str()).collect();
+        assert_eq!(
+            titles[0], "Checking that the recogniser (1 KB) reads back whole",
+            "{titles:?}"
+        );
+        if kept == FAKE_PACKED {
+            assert_eq!(titles.len(), 1, "{titles:?}");
+            assert_eq!(work.downloads.load(Ordering::SeqCst), 0);
+            assert_eq!(work.sound_checks.load(Ordering::SeqCst), 1);
+        } else {
+            // The checkpoint, the packing (read back), the cleaning.
+            assert_eq!(titles.len(), 4, "{titles:?}");
+            assert_eq!(work.downloads.load(Ordering::SeqCst), 2);
+            assert_eq!(work.sound_checks.load(Ordering::SeqCst), 2);
+        }
+        // The next start: stamped as sound, not read through again.
+        assert!(ready(&manifest, &places).is_some());
+        let stamps = fs::read_to_string(places.store.join(stamp::STAMP)).unwrap();
+        assert!(stamps.contains(FAKE_MARK), "{stamps}");
+    }
+}
+
+/// A packed file that does not read back sound never takes its name: the
+/// failure says so, the download goes (fetched afresh), and trying again
+/// once packing is right finishes.
+#[test]
+fn a_pack_that_does_not_read_back_whole_is_refused_and_fetched_afresh() {
+    let dir = temp("pack-unsound");
+    let (manifest, work) = fake();
+    work.packs_wrong.store(true, Ordering::SeqCst);
+    let work = Arc::new(work);
+    let places = places(&dir);
+    let (setup, told) = start(manifest.clone(), places.clone(), work.clone());
+    let s = settle(&setup, &told);
+    let f = s.failure.expect("a failure");
+    assert!(f.what.contains("did not read back whole"), "{f:?}");
+    assert!(f.lasting, "{f:?}");
+    assert!(!places.store.join("asr.bin").exists());
+    assert!(!places.store.join("asr.bin.download").exists());
+    work.packs_wrong.store(false, Ordering::SeqCst);
+    let tried = work.downloads.load(Ordering::SeqCst);
+    setup.retry();
+    let s = told.until("setup settles again", || {
+        let s = setup.status();
+        s.finished.is_some().then_some(s)
+    });
+    assert_eq!(s.failure, None);
+    assert_eq!(work.downloads.load(Ordering::SeqCst), tried + 2);
+    assert_eq!(fs::read(places.store.join("asr.bin")).unwrap(), FAKE_PACKED);
+    assert!(ready(&manifest, &places).is_some());
 }
 
 #[test]
@@ -929,7 +1033,7 @@ fn set_up_in_data(name: &str, manifest: &[Need], work: Fake) -> (jodel_testkit::
 fn all_known(manifest: &[Need], store: &Path) -> bool {
     (manifest.iter())
         .flat_map(|need| need.expected(&need.at(store)))
-        .all(|(path, sum)| known(store, &path, sum))
+        .all(|(path, check)| known(store, &path, &check))
 }
 
 /// A move of the data folder carries the stamps of the models in it over
@@ -959,7 +1063,11 @@ fn the_models_moved_with_the_data_folder_stay_checked_without_hashing() {
             store: to.join("models"),
         };
         assert!(all_known(&manifest, &now.store), "copied {copied}");
-        assert!(known(&now.store, &beside, &sum(b"the speech model")));
+        assert!(known(
+            &now.store,
+            &beside,
+            &Check::Sum(sum(b"the speech model"))
+        ));
         assert!(ready(&manifest, &now).is_some());
         let stamps = fs::read_to_string(now.store.join(stamp::STAMP)).unwrap();
         assert_eq!(stamps.lines().count(), 3, "{stamps}");

@@ -1,5 +1,5 @@
 //! The models that time the words: their files, where they are looked
-//! for, and their checksums.
+//! for, and the checksums of what is downloaded.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,14 +54,18 @@ fn file_in(name: &str, exe_dir: Option<&Path>, data_dir: Option<&Path>) -> Optio
 /// The speech recogniser's file: Qwen3-ASR-0.6B (Apache 2.0, by Alibaba's
 /// Qwen team) packed at 4 bits ([`jodel_lyrics::asr::packed`]), about 0.5 GB.
 pub const ASR_FILE: &str = "qwen3-asr-0.6b-q4.jdlasr";
-/// The packed file's length in bytes. Packing is the same on every machine
-/// (each group of weights is fitted on its own, in a fixed order), so the
-/// file is too: setup checks it against [`ASR_SHA256`]. A change to how it
-/// is packed ([`jodel_lyrics::asr::packed::VERSION`], the calibration) makes
-/// another file: these two are then measured again.
-pub const ASR_BYTES: u64 = 588_661_472;
-/// The packed file's SHA-256.
-pub const ASR_SHA256: &str = "4a480c989e5d47e225a31fd798ec258c65e4c6c8f1bef51ca6f65df1396df151";
+/// About how long the packed file is, in bytes: for the setup screen and
+/// the disk's room only. The file is made here, so no sum pins it: it is
+/// checked sound in its own terms when it is read
+/// ([`jodel_lyrics::asr::packed::PackedModel::open`]); its download is
+/// what is checked against SHA-256s ([`ASR_PARTS`]).
+pub const ASR_ABOUT: u64 = 589_000_000;
+
+/// What setup's stamp records for a packed file found sound: its format's
+/// version, so a file of another one is checked again (and packed afresh).
+pub fn asr_mark() -> String {
+    format!("jdlasr-v{}", jodel_lyrics::asr::packed::VERSION)
+}
 /// The checkpoint it is packed from, at a fixed revision.
 pub(crate) const ASR_BASE: &str =
     "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0";
@@ -100,7 +104,8 @@ pub fn asr_model_in(exe_dir: Option<&Path>, data_dir: Option<&Path>) -> Option<P
 pub const MODEL_DIR: &str = "models";
 
 /// The speech model and the speech recogniser, as setup found them
-/// ([`crate::setup`]): there, and checked against their built-in checksums.
+/// ([`crate::setup`]): there and checked (a download against its built-in
+/// checksum, the packed recogniser sound in its own terms).
 /// Read through [`crate::store::mover::locate`]: while the data folder moves,
 /// one not yet moved is read where it was.
 pub struct Models {

@@ -56,6 +56,10 @@ impl Work for Made {
         Err("nothing to pack".into())
     }
 
+    fn sound(&self, _path: &Path) -> Result<(), String> {
+        Err("nothing packed".into())
+    }
+
     fn free_space(&self, _dir: &Path) -> Option<u64> {
         Some(1 << 40)
     }

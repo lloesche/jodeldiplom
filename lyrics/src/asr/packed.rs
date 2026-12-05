@@ -10,6 +10,11 @@
 //! each, 0 for values), the count of its 4-byte words or bytes (u64), and
 //! those. Little-endian throughout. It ends with the FNV-1a hash (u64) of
 //! all before it.
+//!
+//! The file is made here, not downloaded, so nothing pins its bytes: it is
+//! checked in its own terms when it is read ([`PackedModel::open`]): its
+//! magic, version and hash, every tensor the recogniser takes there at its
+//! kind and shape ([`PackedModel::check`]), and its vocabulary.
 
 use std::path::Path;
 
@@ -57,6 +62,47 @@ pub enum Tensor {
         /// Two halves a word.
         data: Vec<u32>,
     },
+}
+
+/// What a tensor holds: `len` values, or a matrix of `rows × cols` (at
+/// whichever bits).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// f32 values, this many.
+    Values(usize),
+    /// A matrix: rows, columns.
+    Matrix(usize, usize),
+}
+
+impl Tensor {
+    /// Its shape, where its words are as many as its kind holds for it.
+    pub fn shape(&self) -> Option<Shape> {
+        let (rows, cols, data, words_per_group) = match self {
+            Tensor::Values(v) => return Some(Shape::Values(v.len())),
+            Tensor::Q4 { rows, cols, data } => (*rows, *cols, data, quant::GROUP_WORDS),
+            Tensor::Q8 { rows, cols, data } => (*rows, *cols, data, quant::GROUP_WORDS_8),
+            Tensor::F16 { rows, cols, data } => (*rows, *cols, data, quant::GROUP_WORDS_16),
+        };
+        let words = (rows * cols / quant::GROUP).checked_mul(words_per_group)?;
+        (cols % quant::GROUP == 0 && data.len() == words).then_some(Shape::Matrix(rows, cols))
+    }
+}
+
+/// The recogniser's tensors as [`PackedModel::from_checkpoint`] gives them,
+/// in order, each with its shape: the first convolution as values, every
+/// other matrix as a matrix.
+pub fn recogniser_shapes() -> Vec<(String, Shape)> {
+    weights::checkpoint_tensors()
+        .into_iter()
+        .map(|(name, read)| {
+            let shape = match read.shape() {
+                (len, None) => Shape::Values(len),
+                (len, Some(_)) if name == "conv1.w" => Shape::Values(len),
+                (_, Some((rows, cols))) => Shape::Matrix(rows, cols),
+            };
+            (name, shape)
+        })
+        .collect()
 }
 
 /// The recogniser's tensors, named and in the order
@@ -212,15 +258,66 @@ impl PackedModel {
             && head[6] == VERSION
     }
 
-    /// Reads the file at `path`, mapped while its tensors are copied out
-    /// ([`jodel_tensors::Bytes::model`]: the file is replaced only whole).
+    /// Reads the recogniser in the file at `path`, mapped while its tensors
+    /// are copied out ([`jodel_tensors::Bytes::model`]: the file is replaced
+    /// only whole): refused unless it is sound ([`PackedModel::from_bytes`],
+    /// then [`PackedModel::check`]).
     pub fn open(path: &Path) -> Result<PackedModel, String> {
         let data =
             jodel_tensors::Bytes::model(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        PackedModel::from_bytes(&data)
+        let model = PackedModel::from_bytes(&data)?;
+        model.check()?;
+        Ok(model)
     }
 
-    /// From the file's bytes.
+    /// Whether it holds the recogniser: [`PackedModel::check_shapes`]
+    /// against [`recogniser_shapes`], and a vocabulary with the tokens it
+    /// writes and ends on.
+    pub fn check(&self) -> Result<(), String> {
+        self.check_shapes(&recogniser_shapes())?;
+        let needed = [text::END_OF_TEXT, text::IM_END, text::ASR_TEXT];
+        if needed.iter().any(|&id| id as usize >= self.vocab.len()) {
+            return Err(format!(
+                "the packed recogniser's vocabulary has {} tokens",
+                self.vocab.len()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether its tensors are `expected`'s, by name and in any order, each
+    /// at its shape ([`Tensor::shape`]: its words as many as its kind holds
+    /// for it), none more; a `head` may be left out (tied to the
+    /// embeddings).
+    pub fn check_shapes(&self, expected: &[(String, Shape)]) -> Result<(), String> {
+        let mut found = 0;
+        for (name, shape) in expected {
+            let mut of = self.tensors.iter().filter(|(n, _)| n == name);
+            match (of.next(), of.next()) {
+                (None, _) if name == "head" => continue,
+                (None, _) => return Err(format!("the packed recogniser has no {name}")),
+                (Some(_), Some(_)) => return Err(format!("the packed recogniser has two {name}")),
+                (Some((_, t)), None) if t.shape() != Some(*shape) => {
+                    return Err(format!(
+                        "the packed recogniser's {name} is {:?}, not {shape:?}",
+                        t.shape()
+                    ))
+                }
+                (Some(_), None) => found += 1,
+            }
+        }
+        if found != self.tensors.len() {
+            return Err(format!(
+                "the packed recogniser has {} tensors it should not",
+                self.tensors.len() - found
+            ));
+        }
+        Ok(())
+    }
+
+    /// From the file's bytes: its magic, version and hash checked, each
+    /// entry read whole and the vocabulary parsed; what the tensors are is
+    /// [`PackedModel::check`]'s.
     pub fn from_bytes(data: &[u8]) -> Result<PackedModel, String> {
         let broken = || "not a packed recogniser, or a broken one".to_owned();
         if data.len() < 16 || &data[..6] != MAGIC {
@@ -327,5 +424,149 @@ mod tests {
         let mut bad = bytes.clone();
         bad[20] ^= 1;
         assert!(PackedModel::from_bytes(&bad).is_err());
+        let mut older = bytes.clone();
+        older[6] = VERSION - 1;
+        assert!(PackedModel::from_bytes(&older)
+            .is_err_and(|e| e.contains(&format!("version {}", VERSION - 1))));
+    }
+
+    /// A small checkpoint's tensors packed as the recogniser's are (values,
+    /// a weighted and a plain 4-bit matrix, an 8-bit and a half one),
+    /// written to a file and read back: the same tensors and vocabulary.
+    #[test]
+    fn a_packed_checkpoint_reads_back_from_its_file_as_packed() {
+        let mut state = 0x9e37_79b9u32;
+        let mut values = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|_| (jodel_dsp::xorshift32(&mut state) >> 8) as f32 / 16_777_216.0 - 0.5)
+                .collect()
+        };
+        let statistics = quant::Statistics {
+            matrices: vec![("a.w".into(), 4, (0..64).map(|c| 1.0 + c as f32).collect())],
+        };
+        let bits = |name: &str| match name {
+            "c.w" => 8,
+            "d.w" => 16,
+            _ => 4,
+        };
+        let shaped = [
+            ("conv1.w", values(27), Some((3, 9))),
+            ("a.b", values(3), None),
+            ("a.w", values(8 * 64), Some((8, 64))),
+            ("b.w", values(4 * 32), Some((4, 32))),
+            ("c.w", values(2 * 64), Some((2, 64))),
+            ("d.w", values(2 * 32), Some((2, 32))),
+        ];
+        let tensors: Vec<(String, Tensor)> = (shaped.iter())
+            .map(|(name, v, shape)| {
+                let t = packed(name, v, *shape, &bits, Some(&statistics));
+                ((*name).to_owned(), t)
+            })
+            .collect();
+        let kinds: Vec<Option<Shape>> = tensors.iter().map(|(_, t)| t.shape()).collect();
+        assert_eq!(
+            kinds,
+            [
+                Some(Shape::Values(27)),
+                Some(Shape::Values(3)),
+                Some(Shape::Matrix(8, 64)),
+                Some(Shape::Matrix(4, 32)),
+                Some(Shape::Matrix(2, 64)),
+                Some(Shape::Matrix(2, 32)),
+            ]
+        );
+        assert!(matches!(tensors[2].1, Tensor::Q4 { .. }));
+        assert!(matches!(tensors[4].1, Tensor::Q8 { .. }));
+        assert!(matches!(tensors[5].1, Tensor::F16 { .. }));
+        // Weighted by its statistics: not the plain fit.
+        let Tensor::Q4 { data, .. } = &tensors[2].1 else {
+            unreachable!()
+        };
+        assert_ne!(data, &quant::quantize(&shaped[2].1, 8, 64, false));
+        let vocab = text::Vocab::parse(
+            r#"{"h": 0, "Ġi": 1}"#,
+            r#"{"added_tokens_decoder": {"2": {"content": "<|im_end|>", "special": true}}}"#,
+        )
+        .unwrap();
+        let model = PackedModel {
+            tensors,
+            vocab: vocab.clone(),
+        };
+        let dir = std::env::temp_dir().join(format!("jodel-packed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("small.jdlasr");
+        model.write(&file).unwrap();
+        let back = PackedModel::from_bytes(&std::fs::read(&file).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+        let back = back.unwrap();
+        assert_eq!(back.tensors, model.tensors);
+        assert_eq!(back.vocab, vocab);
+        assert_eq!(back.vocab.decode(&[0, 1, 2]), "h i");
+        let expected: Vec<(String, Shape)> = (shaped.iter())
+            .zip(&kinds)
+            .map(|((name, ..), k)| ((*name).to_owned(), k.unwrap()))
+            .collect();
+        assert_eq!(back.check_shapes(&expected), Ok(()));
+    }
+
+    /// What the recogniser's tensors must be: one missing, one more, one of
+    /// another shape or with words missing are refused; a head left out
+    /// (tied) is not. The real list is the recogniser's.
+    #[test]
+    fn tensors_not_the_recognisers_are_refused() {
+        let q = |rows: usize| Tensor::Q4 {
+            rows,
+            cols: 32,
+            data: vec![0; rows * quant::GROUP_WORDS],
+        };
+        let expected = vec![
+            ("embed".to_owned(), Shape::Matrix(2, 32)),
+            ("head".to_owned(), Shape::Matrix(2, 32)),
+            ("norm".to_owned(), Shape::Values(4)),
+        ];
+        let model = |tensors: Vec<(&str, Tensor)>| PackedModel {
+            tensors: tensors
+                .into_iter()
+                .map(|(n, t)| (n.to_owned(), t))
+                .collect(),
+            vocab: text::Vocab::from_bytes(&[]).unwrap(),
+        };
+        let norm = || Tensor::Values(vec![0.0; 4]);
+        assert!(model(vec![("embed", q(2)), ("norm", norm())])
+            .check_shapes(&expected)
+            .is_ok());
+        assert!(
+            model(vec![("embed", q(2)), ("head", q(2)), ("norm", norm())])
+                .check_shapes(&expected)
+                .is_ok()
+        );
+        for bad in [
+            vec![("embed", q(2))],
+            vec![("embed", q(2)), ("norm", norm()), ("more", norm())],
+            vec![("embed", q(3)), ("norm", norm())],
+            vec![("embed", q(2)), ("norm", Tensor::Values(vec![0.0; 3]))],
+            vec![
+                (
+                    "embed",
+                    Tensor::Q4 {
+                        rows: 2,
+                        cols: 32,
+                        data: vec![0; 9],
+                    },
+                ),
+                ("norm", norm()),
+            ],
+            vec![("embed", q(2)), ("embed", q(2)), ("norm", norm())],
+        ] {
+            assert!(model(bad).check_shapes(&expected).is_err());
+        }
+        // Without the recogniser's tensors and vocabulary: not it.
+        assert!(model(vec![("embed", q(2)), ("norm", norm())])
+            .check()
+            .is_err());
+        let shapes = recogniser_shapes();
+        assert_eq!(shapes.len(), weights::checkpoint_tensors().len());
+        assert!(shapes.contains(&("conv1.w".to_owned(), Shape::Values(480 * 9))));
+        assert!(shapes.contains(&("embed".to_owned(), Shape::Matrix(151_936, 1024))));
     }
 }

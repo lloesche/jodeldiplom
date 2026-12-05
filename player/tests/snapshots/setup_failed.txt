@@ -1,5 +1,5 @@
 [title] Getting the player ready
-[dim] This happens once. The player needs these files and checks each against a checksum built into it. Once they are here it never needs the network for them again.
+[dim] This happens once. The player needs these files and checks each download against a checksum built into it. Once they are here it never needs the network for them again.
 [done] Downloading the word-timing model (wav2vec2 by Meta, 378 MB)
 [failed] Downloading the speech recogniser (Qwen3-ASR 0.6B by Alibaba's Qwen team, 1.88 GB)
 [to do] Packing the speech recogniser at 4 bits, then checking it

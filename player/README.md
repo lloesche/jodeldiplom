@@ -225,7 +225,10 @@ story/qwen3-4b-fp8/                  Qwen/Qwen3-4B-FP8: config.json, model.safet
 At every start the player looks for them in `models` beside its executable
 (or a macOS app's `Contents/Resources/models`), then in the data folder's
 `models` (a model's folder whole in one of them); a file is taken once it
-matched its checksum (hashed the first time, a stamp of its length and
+passed its check: a download matched its built-in checksum, the packed
+recogniser (made here, so no checksum pins it) read back whole as the
+player reads it (its format's version and hash, every tensor at its kind
+and shape, its vocabulary); hashed or read the first time, a stamp of its length and
 date in `checked.txt` sparing later starts the hashing: a start only stats
 each file, a few milliseconds for all of them; a move of the data folder
 carries the stamps over with the models). A file missing, or of
@@ -237,7 +240,7 @@ that is safe because the whole is checked against the built-in checksum,
 and a file that is not it starts afresh. A source that sends another file
 than the one built in is said so. With all of them there, it never goes
 online for them. While the player runs, a model that cannot be read (gone,
-or not read as its format) is hashed against its checksums in the
+or not read as its format) is checked again (hashed, or read back) in the
 background, one model at a time; one missing or damaged is got again
 alone, into the data folder where it is now (a move under way followed),
 the status line saying so as it begins and ends (its progress is not
@@ -252,8 +255,9 @@ has started. When files are missing, getting them comes first on that
 screen, and cannot be skipped: each step says what it does and why
 (downloading the word-timing model; downloading the recogniser's 1.9 GB
 checkpoint with its vocabulary and tokenizer; packing it at 4 bits with the
-calibration built in, then checking the packed file against its checksum:
-packing gives the same bytes on every machine; removing the download; with
+calibration built in, then reading the packed file back to check it is
+whole (one of an older player's format, or not whole, is packed again from
+a fresh download); removing the download; with
 a GPU, downloading the depth and cut-out models, the story's language
 model, each of the image model's folders and its house style in a step
 of its own; of a

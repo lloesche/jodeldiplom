@@ -81,7 +81,9 @@ Next, and Karaoke mode's Nunito, Fredoka and M PLUS Rounded 1c) are built
 in from [player/fonts](player/fonts), or from
 the folder `JODELDIPLOM_FONTS` names. The speech models are not part of a
 build: the player gets them on its first start (its setup screen) and
-checks them against the checksums built into it.
+checks each download against the checksum built into it (the recogniser,
+packed here from its checked download, is checked by reading it back
+whole).
 
 `bash scripts/bundle.sh BUILD_DIRECTORY [linux|macos|windows-x64]`
 builds the bundle for one platform in `BUILD_DIRECTORY/jodeldiplom-PLATFORM`:

@@ -10,15 +10,21 @@
 //! ([`crate::work::story_models`]) and the depth and cut-out models that
 //! take its scenes apart ([`crate::work::scenes::DEPTH_FILE`],
 //! [`crate::work::scenes::MATTE_FILE`]). A model is one file,
-//! or a folder of files as its repository has them; every file's name,
-//! length and SHA-256 is built in.
+//! or a folder of files as its repository has them; every downloaded
+//! file's name, length and SHA-256 is built in. The recogniser is packed
+//! here from its checked download; nothing outside pins what it packs to,
+//! so the packed file is checked sound in its own terms instead
+//! ([`Work::sound`]: its format's version and hash, every tensor at its
+//! shape, its vocabulary).
 //!
 //! At every start [`Setup`], on a thread of its own, chooses the graphics
 //! card (the manifest depends on it) and looks for them ([`look`]) in
 //! `models` beside the executable, in a macOS app's `Resources/models`,
 //! and in `models` beside the settings ([`Places`]). A file is taken once
-//! it has matched its checksum: the first time it is hashed, and a stamp
-//! (its length and when it was written) spares later starts the hashing.
+//! it has passed its check: the first time it is hashed (or read through),
+//! and a stamp (its length and when it was written) spares later starts
+//! that. A packed file of an older format, or one not sound, is packed
+//! again from a fresh download.
 //! When every file is there and stamped, nothing is got and the player
 //! never goes online for them. A file missing or of another length is got
 //! again alone; while the player runs, one that cannot be read is checked
@@ -55,10 +61,10 @@ mod system;
 mod tests;
 
 pub use crate::work::download::Fault;
-pub use manifest::{manifest, manifest_for, under, Found, Need, Part, Source, Sum};
+pub use manifest::{manifest, manifest_for, under, Check, Found, Need, Part, Source, Sum};
 pub use repair::{Repair, Unreadable};
 pub(crate) use stamp::Carry;
-use stamp::{forget, hashes_to, known, present, stamp, verified, STORE};
+use stamp::{forget, known, present, stamp, verified, STORE};
 use status::{failure, lasting};
 pub use status::{size, Failure, Paths, Status, Step, StepState, Unit};
 
@@ -121,7 +127,7 @@ pub fn look(need: &Need, places: &Places) -> Lookup {
                 .then(|| {
                     let checked = expected
                         .iter()
-                        .all(|(path, sum)| known(&places.store, path, sum));
+                        .all(|(path, check)| known(&places.store, path, check));
                     (crate::store::mover::locate(&at), checked)
                 })
         })
@@ -150,6 +156,9 @@ pub trait Work: Send + Sync {
         to: &Path,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), String>;
+    /// Whether the packed file at `path` is sound in its own terms (read
+    /// as the player reads it); why not.
+    fn sound(&self, path: &Path) -> Result<(), String>;
     /// The bytes free on the disk `dir` is on, where it can be told.
     fn free_space(&self, dir: &Path) -> Option<u64>;
     /// The computer's memory in bytes, where it can be told.
@@ -192,6 +201,10 @@ impl Work for Real {
             |done, all| progress(done as u64, all as u64),
         )?;
         durable::write_atomic(to, &packed.to_bytes()).map_err(|e| format!("{}: {e}", to.display()))
+    }
+
+    fn sound(&self, path: &Path) -> Result<(), String> {
+        jodel_lyrics::asr::packed::PackedModel::open(path).map(drop)
     }
 
     fn free_space(&self, dir: &Path) -> Option<u64> {
@@ -283,16 +296,24 @@ fn step_of(task: &Task, manifest: &[Need]) -> Step {
     let need = |i: usize| &manifest[i];
     let (title, why, weight) = match task {
         Task::Check(i, at) => (
-            format!(
-                "Checking {} ({}) against its built-in {}",
-                need(*i).title,
-                size(need(*i).bytes()),
-                if need(*i).expected(at).len() > 1 {
-                    "checksums"
-                } else {
-                    "checksum"
-                }
-            ),
+            if need(*i).packed().is_some() {
+                format!(
+                    "Checking that {} ({}) reads back whole",
+                    need(*i).title,
+                    size(need(*i).bytes())
+                )
+            } else {
+                format!(
+                    "Checking {} ({}) against its built-in {}",
+                    need(*i).title,
+                    size(need(*i).bytes()),
+                    if need(*i).expected(at).len() > 1 {
+                        "checksums"
+                    } else {
+                        "checksum"
+                    }
+                )
+            },
             need(*i).why.clone(),
             need(*i).bytes() as f64 * HASH_WEIGHT,
         ),
@@ -343,7 +364,7 @@ fn obtain(i: usize, need: &Need, places: &Places) -> Vec<Task> {
         .files(&fetched_at(places, need))
         .iter()
         .enumerate()
-        .filter(|(_, (path, part))| !known(&places.store, path, &part.sum))
+        .filter(|(_, (path, part))| !known(&places.store, path, &Check::Sum(part.sum.clone())))
         .map(|(f, _)| f)
         .collect();
     let mut tasks = Vec::new();
@@ -591,7 +612,7 @@ fn attempt(
         teller.set(true, |s| s.begin(Some(k)));
         match &task {
             Task::Check(i, at) => {
-                if !check_need(&manifest[*i], at, places, teller)? {
+                if !check_need(&manifest[*i], at, places, work, teller)? {
                     // Not the files: got afresh into the store.
                     paths[*i] = manifest[*i].at(&places.store);
                     let more = obtain(*i, &manifest[*i], places);
@@ -659,6 +680,7 @@ fn check_need(
     need: &Need,
     at: &Path,
     places: &Places,
+    work: &dyn Work,
     teller: &mut Teller<'_, Status>,
 ) -> Result<bool, Failure> {
     teller.set(true, |s| {
@@ -667,15 +689,15 @@ fn check_need(
     });
     let mut before = 0;
     let mut right = true;
-    for (path, sum) in need.expected(at) {
-        if !verified(&places.store, &path, sum, before, teller)? {
+    for (path, check) in need.expected(at) {
+        if !verified(&places.store, &path, &check, work, before, teller)? {
             right = false;
             // One of the store's (where it goes, or not moved there yet).
             if crate::store::mover::current(&path).starts_with(&places.store) {
                 remove(&path);
             }
         }
-        before += sum.bytes;
+        before += check.bytes();
     }
     Ok(right)
 }
@@ -698,7 +720,8 @@ fn fetch_need(
     let mut before = 0;
     for &f in missing {
         let (to, part) = &files[f];
-        if !verified(&places.store, to, &part.sum, before, teller)? {
+        let check = Check::Sum(part.sum.clone());
+        if !verified(&places.store, to, &check, work, before, teller)? {
             let started = Instant::now();
             work.download(part, to, &mut |done| {
                 let seconds = started.elapsed().as_secs_f64();
@@ -723,7 +746,7 @@ fn fetch_need(
 }
 
 /// Packs `need`'s checkpoint, downloaded beside the store's file, into
-/// the file, checked against its SHA-256 before it takes the name.
+/// the file, found sound ([`Work::sound`]) before it takes the name.
 fn pack_need(
     need: &Need,
     places: &Places,
@@ -731,10 +754,9 @@ fn pack_need(
     teller: &mut Teller<'_, Status>,
 ) -> Result<(), Failure> {
     // A model downloaded as it is has nothing to pack.
-    let Some((packed, _)) = need.packed() else {
+    let Some((mark, _)) = need.packed() else {
         return Ok(());
     };
-    let sha256 = &packed.sha256;
     if let Some(memory) = work.memory() {
         if memory < PACK_MEMORY {
             return Err(failure(
@@ -772,25 +794,17 @@ fn pack_need(
             ),
         )
     })?;
-    teller.set(true, |s| {
-        s.done = 0;
-        s.total = need.bytes();
-        s.unit = Some(Unit::Bytes);
-    });
-    if let Some(digest) = hashes_to(&partial, sha256, 0, teller)? {
+    if let Err(e) = work.sound(&partial) {
         let _ = fs::remove_file(&partial);
         let _ = fs::remove_dir_all(&dir);
         // Its download checked, so packing again gives the same.
         return Err(lasting(
-            format!(
-                "{} came out different from what it should be (SHA-256 {digest}).",
-                capital(&need.title)
-            ),
-            "Try again: the download is fetched afresh. If it comes out different again, this build of the player packs differently from the one its checksum was made with.",
+            format!("{} did not read back whole: {e}.", capital(&need.title)),
+            "Try again: the download is fetched afresh. If it fails again, this build of the player packs it wrongly; a newer player may mend it.",
         ));
     }
     durable::make_replaceable(&to);
     durable::rename_durable(&partial, &to)
         .map_err(|e| failure(format!("{}: {e}", to.display()), "Try again."))?;
-    stamp(&places.store, sha256, &to)
+    stamp(&places.store, mark, &to)
 }

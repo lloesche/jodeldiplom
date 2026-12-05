@@ -1,6 +1,7 @@
 //! Whether a file is the one expected: at its length, then stamped as it
-//! is (a line in [`STAMP`] in the store), else hashed and stamped where it
-//! matches. Every path here is read through [`crate::store::mover::locate`]
+//! is (a line in [`STAMP`] in the store), else hashed (a download) or read
+//! through (a file made here, [`super::Work::sound`]) and stamped where it
+//! passes. Every path here is read through [`crate::store::mover::locate`]
 //! (while the data folder moves, a file not yet moved is where it was):
 //! the callers pass paths as setup puts them, and never locate before
 //! calling these. The stamps themselves are read wherever they are and
@@ -15,12 +16,13 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
 use super::status::{failure, Failure, Status};
-use super::Sum;
+use super::{Check, Work};
 use crate::work::download::Sha256;
 use crate::work::Teller;
 
-/// The stamp's file in the store: a line a file checked, `SHA-256 length
-/// written-at path` (written-at in ns since 1970).
+/// The stamp's file in the store: a line a file checked, `mark length
+/// written-at path` (the mark its SHA-256, or for a file made here its
+/// format, [`Check::mark`]; written-at in ns since 1970).
 pub(super) const STAMP: &str = "checked.txt";
 
 /// What to do when the disk let a step down.
@@ -124,16 +126,23 @@ pub(super) fn forget(store: &Path, paths: &[PathBuf]) -> Result<(), Failure> {
     write_stamps(store, &kept)
 }
 
-/// Whether a file is at `path` at `sum`'s length.
-pub(super) fn present(path: &Path, sum: &Sum) -> bool {
-    fs::metadata(located(path)).is_ok_and(|m| m.is_file() && m.len() == sum.bytes)
+/// Whether a file is at `path` at `check`'s length (one made here: not
+/// empty, its length not pinned).
+pub(super) fn present(path: &Path, check: &Check) -> bool {
+    fs::metadata(located(path)).is_ok_and(|m| {
+        m.is_file()
+            && match check {
+                Check::Sum(sum) => m.len() == sum.bytes,
+                Check::Sound { .. } => m.len() > 0,
+            }
+    })
 }
 
-/// Whether the file at `path` is known to be `sum`'s without hashing it:
-/// at its length, and stamped as it is.
-pub(super) fn known(store: &Path, path: &Path, sum: &Sum) -> bool {
-    present(path, sum)
-        && stamp_line(&sum.sha256, &located(path))
+/// Whether the file at `path` is known to pass `check` without reading
+/// it: [`present`], and stamped as it is.
+pub(super) fn known(store: &Path, path: &Path, check: &Check) -> bool {
+    present(path, check)
+        && stamp_line(check.mark(), &located(path))
             .is_some_and(|line| stamp_lines(store).contains(&line))
 }
 
@@ -226,33 +235,45 @@ impl Carry {
     }
 }
 
-/// Whether the file at `path` is `sum`'s: [`known`], else hashed (its
-/// step's bytes before it `before`) and stamped where it matches. A file
-/// that cannot be read stops setup: the disk is at fault, and downloading
-/// again would not mend it.
+/// Whether the file at `path` passes `check`: [`known`], else hashed (its
+/// step's bytes before it `before`) or found sound by `work`, and stamped
+/// where it passes. A download that cannot be read stops setup: the disk is
+/// at fault, and downloading again would not mend it. A file made here
+/// that does not read back sound is not it (it is made again).
 pub(super) fn verified(
     store: &Path,
     path: &Path,
-    sum: &Sum,
+    check: &Check,
+    work: &dyn Work,
     before: u64,
     teller: &mut Teller<'_, Status>,
 ) -> Result<bool, Failure> {
-    if known(store, path, sum) {
+    if known(store, path, check) {
         return Ok(true);
     }
-    if !present(path, sum) {
+    if !present(path, check) {
         return Ok(false);
     }
-    if hashes_to(path, &sum.sha256, before, teller)?.is_some() {
-        return Ok(false);
+    match check {
+        Check::Sum(sum) => {
+            if hashes_to(path, &sum.sha256, before, teller)?.is_some() {
+                return Ok(false);
+            }
+        }
+        Check::Sound { .. } => {
+            if let Err(e) = work.sound(&located(path)) {
+                crate::trace::note(format_args!("setup: {} is not sound: {e}", path.display()));
+                return Ok(false);
+            }
+        }
     }
-    stamp(store, &sum.sha256, path)?;
+    stamp(store, check.mark(), path)?;
     Ok(true)
 }
 
 /// Hashes the file at `path` (its step's bytes before it `before`): `None`
 /// where it is `sha256`, else its SHA-256.
-pub(super) fn hashes_to(
+fn hashes_to(
     path: &Path,
     sha256: &str,
     before: u64,

@@ -16,6 +16,43 @@ pub struct Sum {
     pub sha256: String,
 }
 
+/// What a file setup keeps is checked against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// A download from outside: its pinned length and SHA-256.
+    Sum(Sum),
+    /// A file made here (nothing outside pins its bytes): sound in its own
+    /// terms ([`super::Work::sound`]). About `about` bytes long (for the
+    /// screen and the disk's room, not checked); its stamp records `mark`,
+    /// its format's version, so a file of an older format is checked
+    /// again (and refused).
+    Sound {
+        /// About how long it is, in bytes.
+        about: u64,
+        /// What its stamp records.
+        mark: String,
+    },
+}
+
+impl Check {
+    /// Its length in bytes, or about it.
+    pub fn bytes(&self) -> u64 {
+        match self {
+            Check::Sum(sum) => sum.bytes,
+            Check::Sound { about, .. } => *about,
+        }
+    }
+
+    /// What a stamp records for a file that passed it: its SHA-256, or
+    /// its mark.
+    pub fn mark(&self) -> &str {
+        match self {
+            Check::Sum(sum) => &sum.sha256,
+            Check::Sound { mark, .. } => mark,
+        }
+    }
+}
+
 /// A file downloaded as it is, checked against its [`Sum`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
@@ -35,10 +72,13 @@ pub enum Source {
     /// repository).
     Folder(Vec<(String, Part)>),
     /// One file made here from a checkpoint's files, downloaded as a
-    /// folder beside it, then packed at [`super::PACK_BITS`] bits.
+    /// folder beside it, then packed at [`super::PACK_BITS`] bits; checked
+    /// sound ([`Check::Sound`]), not against a sum.
     Pack {
-        /// What the packed file is checked against.
-        packed: Sum,
+        /// About how long the packed file is, in bytes.
+        about: u64,
+        /// What a sound packed file's stamp records (its format's version).
+        mark: String,
         /// The checkpoint's files, each at its path in its folder.
         parts: Vec<(String, Part)>,
         /// Why it is packed, as the screen says it.
@@ -91,13 +131,19 @@ impl Need {
 
     /// The files it keeps, with it at `at` (its file, or its folder), each
     /// with what it is checked against.
-    pub fn expected(&self, at: &Path) -> Vec<(PathBuf, &Sum)> {
+    pub fn expected(&self, at: &Path) -> Vec<(PathBuf, Check)> {
         match &self.source {
-            Source::Pack { packed, .. } => vec![(at.to_path_buf(), packed)],
+            Source::Pack { about, mark, .. } => vec![(
+                at.to_path_buf(),
+                Check::Sound {
+                    about: *about,
+                    mark: mark.clone(),
+                },
+            )],
             _ => self
                 .files(at)
                 .into_iter()
-                .map(|(path, part)| (path, &part.sum))
+                .map(|(path, part)| (path, Check::Sum(part.sum.clone())))
                 .collect(),
         }
     }
@@ -106,7 +152,7 @@ impl Need {
     pub fn bytes(&self) -> u64 {
         self.expected(Path::new(""))
             .iter()
-            .map(|(_, sum)| sum.bytes)
+            .map(|(_, check)| check.bytes())
             .sum()
     }
 
@@ -118,11 +164,11 @@ impl Need {
             .sum()
     }
 
-    /// Where it is made here from what is downloaded: what the packed
-    /// file is checked against, and why it is packed.
-    pub fn packed(&self) -> Option<(&Sum, &str)> {
+    /// Where it is made here from what is downloaded: what a sound packed
+    /// file's stamp records, and why it is packed.
+    pub fn packed(&self) -> Option<(&str, &str)> {
         match &self.source {
-            Source::Pack { packed, why, .. } => Some((packed, why)),
+            Source::Pack { mark, why, .. } => Some((mark, why)),
             Source::Download(_) | Source::Folder(_) => None,
         }
     }
@@ -239,7 +285,8 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
             "Qwen3-ASR 0.6B by Alibaba's Qwen team",
             "It listens to the singing to check that lyrics found online belong to the song.",
             Source::Pack {
-                packed: sum(models::ASR_BYTES, models::ASR_SHA256),
+                about: models::ASR_ABOUT,
+                mark: models::asr_mark(),
                 parts: parts(models::ASR_BASE, &models::ASR_PARTS),
                 why: format!(
                     "Packed at {} bits, with our calibration from 1,000 songs, it keeps its \
