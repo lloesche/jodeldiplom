@@ -242,10 +242,35 @@ impl Feed {
 /// Asks the mixer thread and waits for its answer (`Closed` when it is
 /// gone). The answer's way is made here, room for it and all, so the
 /// mixer thread's answer allocates nothing.
-pub(crate) fn ask<T>(tx: &Sender<Msg>, msg: impl FnOnce(SyncSender<T>) -> Msg) -> Result<T, Error> {
+pub(crate) fn ask<T>(tx: &Sender<Msg>, msg: impl FnOnce(Reply<T>) -> Msg) -> Result<T, Error> {
     let (reply, answer) = mpsc::sync_channel(1);
-    tx.send(msg(reply)).map_err(|_| Error::Closed)?;
-    answer.recv().map_err(|_| Error::Closed)
+    tx.send(msg(Reply(reply))).map_err(|_| Error::Closed)?;
+    answer.recv().map(|a| a.value).map_err(|_| Error::Closed)
+}
+
+/// The way the mixer thread's answer to [`ask`] goes back. The answer
+/// takes the way's sender along, so its last sender is dropped by the
+/// asker, not by the mixer thread: dropping the last sender locks the
+/// channel's waker, a lock some systems make at its first use (macOS: a
+/// pthread one, boxed), and an asker that found the answer already there
+/// never took it.
+pub(crate) struct Reply<T>(SyncSender<Answer<T>>);
+
+/// An answer, and its way's sender.
+pub(crate) struct Answer<T> {
+    value: T,
+    _way: SyncSender<Answer<T>>,
+}
+
+impl<T> Reply<T> {
+    /// Sends `value` back (to no one when the asker is gone).
+    pub(crate) fn send(self, value: T) {
+        let way = self.0.clone();
+        let _ = way.send(Answer {
+            value,
+            _way: self.0,
+        });
+    }
 }
 
 /// The mixer's answer to an output made for it ([`Msg::Open`]).

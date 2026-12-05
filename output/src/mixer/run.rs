@@ -300,22 +300,22 @@ impl Run {
                 if silent {
                     self.forget(gain.slot);
                 }
-                let _ = done.send(silent);
+                done.send(silent);
             }
             Msg::Capabilities { slot, done } => {
-                let _ = done.send(self.capabilities(slot));
+                done.send(self.capabilities(slot));
             }
             Msg::Open { slot, feed, done } => {
-                let _ = done.send(self.open(slot, feed));
+                done.send(self.open(slot, feed));
             }
             Msg::Closed(feed) => self.closed(feed),
             Msg::Flush { feed, done } => {
-                let _ = done.send(self.flush(feed));
+                done.send(self.flush(feed));
             }
             Msg::Follow { slot, leader, done } => {
                 let followed = self.inputs.follow(slot, leader);
                 if let Some(done) = done {
-                    let _ = done.send(followed);
+                    done.send(followed);
                 }
             }
             Msg::Ramp { gain, ramp } => {
@@ -331,7 +331,7 @@ impl Run {
                 }
             }
             Msg::Role { slot, role, done } => {
-                let _ = done.send(self.set_role(slot, role));
+                done.send(self.set_role(slot, role));
             }
             Msg::Crossfade {
                 into,
@@ -375,7 +375,7 @@ impl Run {
                     .as_ref()
                     .is_some_and(|fx| Arc::ptr_eq(&fx.live.counts, &counts));
                 let run = if ours { effects.take() } else { None };
-                let _ = done.send(run.map(Box::new));
+                done.send(run.map(Box::new));
             }
             Msg::EffectsLive(synth) => {
                 let old = match &mut self.ports.effects {

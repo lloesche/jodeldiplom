@@ -170,7 +170,7 @@ pub use strip::{Strip, METER_CHANNELS, STRIP_RAMP};
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender, SyncSender};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -328,22 +328,22 @@ pub(crate) enum Msg {
     /// to start; says whether it was.
     Withdraw {
         gain: GainId,
-        done: SyncSender<bool>,
+        done: input::Reply<bool>,
     },
     Capabilities {
         slot: u64,
-        done: SyncSender<Result<Capabilities, Error>>,
+        done: input::Reply<Result<Capabilities, Error>>,
     },
     /// An output on input `slot`, made by its opener ([`input::open`]).
     Open {
         slot: u64,
         feed: input::Feed,
-        done: SyncSender<Result<input::Opened, Error>>,
+        done: input::Reply<Result<input::Opened, Error>>,
     },
     Closed(u64),
     Flush {
         feed: u64,
-        done: SyncSender<Result<(), Error>>,
+        done: input::Reply<Result<(), Error>>,
     },
     /// The output on input `slot` follows the one on input `leader.0` from
     /// its frame `leader.1` (`None`: no one); `done` hears whether it
@@ -351,7 +351,7 @@ pub(crate) enum Msg {
     Follow {
         slot: u64,
         leader: Option<(u64, u64)>,
-        done: Option<SyncSender<Result<(), Error>>>,
+        done: Option<input::Reply<Result<(), Error>>>,
     },
     Ramp {
         gain: GainId,
@@ -366,7 +366,7 @@ pub(crate) enum Msg {
     Role {
         slot: u64,
         role: Role,
-        done: SyncSender<Result<(), Error>>,
+        done: input::Reply<Result<(), Error>>,
     },
     Crossfade {
         into: GainId,
@@ -388,7 +388,7 @@ pub(crate) enum Msg {
     /// goes back in `done` (`None`: another one runs now).
     EffectsGone {
         counts: Arc<effects::Counts>,
-        done: SyncSender<Option<Box<effects_run::EffectsRun>>>,
+        done: input::Reply<Option<Box<effects_run::EffectsRun>>>,
     },
     /// The effects input's live synth from now on.
     EffectsLive(Box<jodel_synth::Synth>),
