@@ -33,6 +33,11 @@ pub const HALO: f32 = 0.65;
 /// How far a label's halo grows round its letter (points): `.0` as a
 /// rule, `.1` wherever the cross-over greys the ink.
 pub const HALO_GROW: (f32, f32) = (1.5, 2.25);
+/// The band of a letter's grey round the ink's split (a share of the
+/// split either way) over which its halo's ink crosses from dark to
+/// light: narrow, so the halo stands apart from the letter, but never a
+/// flip from one frame to the next.
+pub const HALO_BAND: f32 = 0.05;
 /// A word's dough string as the shaders read it (`struct DoughWord`, field
 /// by field, in this order): its two doughs (linear light) with the light
 /// the pushed dough gives off and the clay's height in pixels; its
@@ -122,6 +127,21 @@ const FIELDS: [(&str, &str); 31] = [
 pub const WORD_BYTES: u64 = std::mem::size_of::<DoughWord>() as u64;
 
 impl DoughWord {
+    /// How far it is sung (0 to 1).
+    pub fn progress(&self) -> f32 {
+        self.progress
+    }
+
+    /// The light its pushed dough gives off (0 to 1).
+    pub fn emit(&self) -> f32 {
+        self.emit
+    }
+
+    /// Its half width, pixels.
+    pub fn radius(&self) -> f32 {
+        self.radius
+    }
+
     /// Its dough as the kneading left it for this frame (`worked`; none:
     /// drawn all the background dough), the word stirred as `stir`: where
     /// its strip is, and the source's place along it, at the length the
@@ -160,6 +180,7 @@ const DOUGH_INK_LIGHT: vec3<f32> = {};
 const DOUGH_INK_SPLIT: f32 = {:?};
 const DOUGH_INK_EASE: f32 = {:?};
 const DOUGH_HALO: f32 = {HALO:?};
+const DOUGH_HALO_BAND: f32 = {HALO_BAND:?};
 const DOUGH_HALO_GROW: vec2<f32> = vec2<f32>({:?}, {:?});
 struct DoughWord {{
 {fields}}};
@@ -224,6 +245,12 @@ pub struct Make<'a> {
     pub emit: f32,
     /// Pixels a point.
     pub unit: f32,
+    /// How far it is squashed flat (0 standing as made to 1 pressed down:
+    /// a word missed), its clay lower.
+    pub press: f32,
+    /// Where its label's left lies across (pixels), as its layout keeps it
+    /// from frame to frame; none: on its flattest stretch.
+    pub label: Option<f32>,
 }
 
 /// The farthest a string reaches past its middle line, in half widths:
@@ -259,7 +286,7 @@ pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instan
         unsung: colour::linear(word.pair.unsung),
         emit: word.emit.clamp(0.0, 1.0),
         pushed: colour::linear(word.pair.pushed),
-        height: depth::CLAY * unit,
+        height: depth::CLAY * unit * (1.0 - 0.6 * word.press.clamp(0.0, 1.0)),
         chips,
         first,
         count: snake.points.len() as u32,
@@ -354,7 +381,35 @@ fn arc_at(points: &[[f32; 4]], x: f32) -> f32 {
     }
 }
 
+/// Where each glyph of a label starts from the run's left (its byte's
+/// place in the text, its advance), then the run's end.
+pub type Edges = std::sync::Arc<[(usize, f32)]>;
+
+/// The most labels' glyph edges kept ([`crate::gui::stage::Stage::glyph_edges`]):
+/// past it they are measured afresh.
+const EDGES_KEPT: usize = 2048;
+
 impl crate::gui::stage::Stage {
+    /// Where each glyph of `text` in `face` at `px` starts from the run's
+    /// left (its byte's place in `text` and its advance there), then the
+    /// run's end: measured once a text and size, kept after.
+    fn glyph_edges(&mut self, face: Face, text: &str, px: f32) -> Edges {
+        let key = (face, text.to_owned(), (px * 4.0).round() as u32);
+        if let Some(e) = self.edges.get(&key) {
+            return e.clone();
+        }
+        let mut edges: Vec<(usize, f32)> = (text.char_indices())
+            .map(|(i, _)| (i, self.measure(face, &text[..i], px)))
+            .collect();
+        edges.push((text.len(), self.measure(face, text, px)));
+        if self.edges.len() >= EDGES_KEPT {
+            self.edges.clear();
+        }
+        let edges: Edges = edges.into();
+        self.edges.insert(key, edges.clone());
+        edges
+    }
+
     /// `words` put into `frame`, each its string made as it says and its
     /// label (its text at its size in pixels) over its flattest stretch,
     /// a glyph at a time, each glyph inked by the dough under it: every
@@ -380,9 +435,12 @@ impl crate::gui::stage::Stage {
             let (Some(a), Some(b)) = (snake.points.first(), snake.points.last()) else {
                 continue;
             };
-            let wide = self.measure(face, text, *px);
+            let edges = self.glyph_edges(face, text, *px);
+            let wide = edges.last().map_or(0.0, |e| e.1);
             let r = snake.radius.max(0.5);
-            let x = snake.flattest(wide, (a.0 - 0.4 * r, b.0 + 0.4 * r));
+            let x = word
+                .label
+                .unwrap_or_else(|| snake.flattest(wide, (a.0 - 0.4 * r, b.0 + 0.4 * r)));
             let cap = self.cap_middle(face, *px) - COVER_PAD as f32;
             let y = snake.y_at(x + wide / 2.0) - cap;
             let Some(placed) = self.atlas.place(self.faces.get(face), text, *px) else {
@@ -395,10 +453,7 @@ impl crate::gui::stage::Stage {
             let (x1, y1) = (x0 + w as f32 * scale, y0 + h as f32 * scale);
             // Each glyph between its advances (the first from the run's
             // left edge, the last to its right).
-            let mut edges: Vec<(usize, f32)> = (text.char_indices())
-                .map(|(i, _)| (i, x + self.measure(face, &text[..i], *px)))
-                .collect();
-            edges.push((text.len(), x + wide));
+            let edges: Vec<(usize, f32)> = edges.iter().map(|&(i, e)| (i, x + e)).collect();
             let points = &frame.paths[lines[k].clone()];
             let n = edges.len() - 1;
             // The room round a letter for its halo.
@@ -489,6 +544,8 @@ mod tests {
             glow: Color::TRANSPARENT,
             emit: 0.0,
             unit: 1.0,
+            press: 0.0,
+            label: None,
         }
     }
 

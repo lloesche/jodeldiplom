@@ -34,8 +34,10 @@ use super::fx::{self, At};
 mod arrow;
 mod atlas;
 mod badge;
+mod band;
 mod comet;
 pub mod count;
+pub mod crumbs;
 mod effects;
 pub mod gpu;
 pub(crate) mod lines;
@@ -55,8 +57,9 @@ mod words;
 use self::arrow::Arrow;
 use self::atlas::Atlas;
 use self::gpu::{Instance, Shape, StageFrame};
-use self::palette::{rgba, Rgb, ACTIVE, CORAL, GOLD, GOLD_DEEP, GOLD_TOP, SMOKE, WHITE};
+use self::palette::{rgba, Rgb, ACTIVE, CORAL, GOLD, GOLD_TOP, WHITE};
 use self::shade::Shade;
+use self::shapes::made::{self, role};
 pub use result::Tint;
 
 use crate::core::State;
@@ -127,6 +130,9 @@ pub struct Stage {
     /// Where the capitals' middle is in text of a face and size
     /// ([`Stage::cap_middle`]).
     caps: HashMap<(Face, u32), f32>,
+    /// Where each glyph of a word's label starts, by its text and size
+    /// ([`shapes::dough`]).
+    edges: HashMap<(Face, String, u32), shapes::dough::Edges>,
     /// The widths the multiplier's badge is laid out by, measured at a
     /// size ([`badge`]).
     badge_laid: Option<badge::Widths>,
@@ -137,6 +143,9 @@ pub struct Stage {
     kept: result::Kept,
     /// What it keeps of the run shown.
     run: RunLooks,
+    /// The pair of doughs the song shown takes, and what it was chosen
+    /// by ([`Stage::pair`]).
+    pair: Option<(PairKey, crate::dough::Pair)>,
     /// The singing's start it shows ([`crate::core::singing::Singing::starts`]).
     starts: u64,
     /// How far the effects shake the screen this frame, all of them.
@@ -178,7 +187,13 @@ struct RunLooks {
     /// The bursts a step up throws from the bar under the word sung,
     /// while the lyrics are set without the lane ([`lyrics`]).
     ups: Vec<super::particles::Spray>,
+    /// What each word was sung at, by its line and word ([`words::Mix`]).
+    mixes: HashMap<(usize, usize), words::Mix>,
 }
+
+/// What a song's pair of doughs is chosen by: its theme's pairs, its
+/// picture (by its id) and its own id.
+type PairKey = (Vec<crate::dough::Pair>, Option<u64>, Option<String>);
 
 /// What the stage is made from, besides the picture.
 pub struct Song<'a> {
@@ -203,6 +218,14 @@ pub struct Song<'a> {
     pub signals: jodel_looks::Signals,
     /// The game's theme ([`crate::theme`]).
     pub theme: &'static crate::theme::Theme,
+    /// Its theme's dough, through its layers ([`crate::themes::dough`]).
+    pub look: &'a crate::dough::Look,
+    /// Its picture (its cover), if it has one: what its pair of doughs is
+    /// chosen by ([`crate::dough::Look::pair_for`]).
+    pub picture: Option<&'a crate::work::art::Art>,
+    /// Its own id (its file's path), if it has one: its pair where its
+    /// picture says nothing. With neither, the default look's pair.
+    pub id: Option<&'a str>,
 }
 
 impl<'a> Song<'a> {
@@ -223,6 +246,10 @@ impl<'a> Song<'a> {
                 _ => None,
             })
             .unwrap_or_default();
+        let theme = state.theme();
+        let id = crate::core::karaoke::song_index(state)
+            .and_then(|i| state.queue.paths.get(i))
+            .and_then(|p| p.to_str());
         Song {
             singing: &state.karaoke.singing,
             sung,
@@ -238,7 +265,10 @@ impl<'a> Song<'a> {
             demo: state.karaoke.demo.held(),
             heard,
             signals,
-            theme: state.theme(),
+            theme,
+            look: state.catalog.doughs.of(theme.name),
+            picture: None,
+            id,
         }
     }
 
@@ -261,6 +291,9 @@ impl<'a> Song<'a> {
             heard: None,
             signals: jodel_looks::Signals::QUIET,
             theme: &crate::theme::CLASSIC,
+            look: crate::themes::dough::built_in(crate::theme::CLASSIC.name),
+            picture: None,
+            id: None,
         }
     }
 }
@@ -292,7 +325,7 @@ pub fn wanted(state: &State) -> bool {
 
 /// The shapes of `out` from `from` on kept to `rect` (left, top, right,
 /// bottom): their quads cut to it, a run of text's atlas texels with its
-/// quad; those left with nothing gone.
+/// quad (a word's label's glyph's too); those left with nothing gone.
 fn clip(out: &mut Vec<Instance>, from: usize, [l, t, r, b]: [f32; 4]) {
     let mut k = from;
     while k < out.len() {
@@ -303,7 +336,7 @@ fn clip(out: &mut Vec<Instance>, from: usize, [l, t, r, b]: [f32; 4]) {
             out.remove(k);
             continue;
         }
-        if i.is(Shape::Text) {
+        if i.is(Shape::Text) || i.is(Shape::DoughInk) {
             let along = |v: f32, (a, b): (f32, f32), (ua, ub): (f32, f32)| {
                 ua + (v - a) / (b - a).max(1e-6) * (ub - ua)
             };
@@ -433,45 +466,6 @@ fn pill(
         .params([glow, outline, radius])
 }
 
-/// The part of the pill at `c`, `half` between `span` (pixels across),
-/// filled: cut square at the span's ends, its glow fading past them; none
-/// where they do not meet.
-fn fill(
-    c: (f32, f32),
-    half: (f32, f32),
-    span: (f32, f32),
-    top: [f32; 4],
-    bottom: [f32; 4],
-    glow: f32,
-) -> Option<Instance> {
-    let x0 = (c.0 - half.0).max(span.0);
-    let x1 = (c.0 + half.0).min(span.1);
-    if x1 - x0 < 0.5 {
-        return None;
-    }
-    let m = glow + 1.0;
-    let quad = [x0 - m, c.1 - half.1 - m, x1 + m, c.1 + half.1 + m];
-    let fill = Instance::of(Shape::Fill, quad, [c.0, c.1, half.0, half.1]);
-    Some(
-        fill.colors(top, bottom)
-            .params([glow, 0.0, 0.0])
-            .uv([x0, x1, 0.0, 0.0]),
-    )
-}
-
-/// How far in from each edge of the window nothing shows, a share of its
-/// width ([`edge_fade`]).
-const EDGE: f32 = 0.012;
-
-/// How much shows at `x` across the window `(x0, w)`: fading out at its
-/// edges.
-fn edge_fade(x: f32, (x0, w): (f32, f32)) -> f32 {
-    let fade = w * 0.05;
-    let left = ((x - (x0 + w * EDGE)) / fade).clamp(0.0, 1.0);
-    let right = ((x0 + w * (1.0 - EDGE) - x) / fade).clamp(0.0, 1.0);
-    left.min(right)
-}
-
 fn segment(
     a: (f32, f32),
     b: (f32, f32),
@@ -572,6 +566,27 @@ impl Stage {
         m
     }
 
+    /// The pair of doughs `song` takes ([`Song::look`]): by its picture,
+    /// else by its id ([`crate::dough::Look::pair_for`]); with neither, the
+    /// default look's. Chosen once while its theme's pairs, its picture and
+    /// its id stay the same.
+    fn pair(&mut self, song: &Song) -> &crate::dough::Pair {
+        let (art, id) = (song.picture.map(|a| a.id), song.id);
+        let same =
+            |(pairs, a, i): &PairKey| *pairs == song.look.pairs && *a == art && i.as_deref() == id;
+        if !self.pair.as_ref().is_some_and(|(k, _)| same(k)) {
+            let pair = match (song.picture, id) {
+                (None, None) => song.look.default_pair(),
+                (picture, id) => song
+                    .look
+                    .pair_for(picture.map(|a| &*a.image), id.unwrap_or("")),
+            };
+            let key = (song.look.pairs.clone(), art, id.map(str::to_owned));
+            self.pair = Some((key, pair.clone()));
+        }
+        &self.pair.as_ref().expect("a pair chosen").1
+    }
+
     /// The stage for `picture` (all its lines, as the view made it) in the
     /// window's `area` (pixels), at `now` seconds into the song, `dt`
     /// seconds after the last frame.
@@ -596,29 +611,12 @@ impl Stage {
         let behind = lane.behind();
         let (from, to) = (now - behind - 0.5, now + AHEAD + 0.5);
 
-        // The lane: a band of smoked glass (the bubbles read over any
-        // cover), the playhead across it.
+        // The lane: a band of the theme's felt (the words read on it over
+        // any cover), its pitches' grooves, the playhead's peg across it.
         let lane_box = lane.glass(area);
-        out.push(pill(
-            lane_box.middle,
-            lane_box.half,
-            rgba(SMOKE, 0.34),
-            rgba(WHITE, 0.09),
-            0.0,
-            1.0,
-            p * 0.7,
-        ));
-        let (top, bottom) = (lane.band.0 - p * 0.45, lane.band.1 + p * 0.45);
-        out.push(segment(
-            (lane.head, top),
-            (lane.head, bottom),
-            1.0,
-            rgba(WHITE, 0.55),
-            rgba(WHITE, 0.18),
-            p * 0.25,
-        ));
-        // The effects as strong as the singing and the music hold them;
-        // those behind the tubes (the streak's rainbow bands).
+        let unit = made::unit(area.3);
+        Stage::lane_felt(&mut out, (&lane, &lane_box), &song.theme.ui, unit); // The effects as strong as the singing and the music hold them;
+                                                                              // those behind the tubes (the streak's rainbow bands).
         let since = singing.happenings_since(&mut self.run.cursor);
         let step = self.run.streak.step(singing, game, &since, clock);
         let music = fx::music::read(&fx::music::Heard {
@@ -640,20 +638,59 @@ impl Stage {
         };
         self.effects_at(&under, &effects, (&mut out, &mut Vec::new()));
 
-        // The words, each a tube through its notes, its bubble filling as it
-        // was hit; the shots rescuing those missed.
+        // The words, each a string of dough through its notes in the
+        // song's pair, pushed as it is sung, cut where the lane's felt
+        // ends; their bursts; the shots rescuing those missed.
         let mut paths = Vec::new();
         let words = self.lay_words(song, &lane, (from, to));
-        let mut sprays = Vec::new();
-        let labels = self.draw_words(
-            song,
-            (&lane, (x, w)),
-            &words,
-            (&mut out, &mut paths),
-            &mut sprays,
-            (now, clock),
+        let pair = self.pair(song).clone();
+        let (shown, bursts) =
+            self.shown_words(song, (&lane, (x, w)), &words, clock, (&pair, step.tier));
+        let mut doughs = StageFrame {
+            paths: std::mem::take(&mut paths),
+            ..StageFrame::default()
+        };
+        let makes: Vec<(shapes::dough::Make, &str, f32)> = (shown.iter())
+            .map(|s| {
+                let word = &words.laid[s.word];
+                let make = shapes::dough::Make {
+                    key: s.key,
+                    snake: &s.snake,
+                    pair: &s.pair,
+                    progress: s.progress,
+                    quality: s.quality,
+                    seek: singing.starts() as u32,
+                    seed: s.seed,
+                    look: song.look,
+                    sparkle: s.mix.sparkle,
+                    confetti: s.mix.confetti,
+                    glow: s.glow,
+                    emit: s.emit,
+                    unit,
+                    press: s.press,
+                    label: Some(word.x.0 + word.text_at),
+                };
+                (make, words::word_text(song, word.line, word.word), word.px)
+            })
+            .collect();
+        self.dough_words(&mut doughs, &makes);
+        let (left, right) = Stage::lane_inside(&lane, &lane_box);
+        let laid = out.len();
+        out.append(&mut doughs.instances);
+        clip(
+            &mut out,
+            laid,
+            [left, f32::NEG_INFINITY, right, f32::INFINITY],
         );
-        let mut shots = shots::shots(song, &lane, &words, clock);
+        paths = doughs.paths;
+        let dough_pieces = std::mem::take(&mut doughs.doughs);
+        self.atlas.uploads.append(&mut doughs.uploads);
+        let mut sprays = Vec::new();
+        let mut burst_light = Vec::new();
+        for b in &bursts {
+            crumbs::burst(&mut out, &mut burst_light, b, clock, unit);
+        }
+        let mut shots = shots::shots(song, &lane, &words, (clock, unit));
         out.append(&mut shots.out);
         sprays.append(&mut shots.sprays);
         let y_of = |h: &crate::core::singing::Heard| words.y_of(song, &lane, h);
@@ -668,19 +705,26 @@ impl Stage {
         let last_point = recent
             .iter()
             .find_map(|h| y_of(h).map(|y| ((lane.x(h.t), y), h.hit, h.t)));
-        self.draw_labels(&mut out, &words, labels, now);
 
-        // The singer: where they are now, a comet's tail behind them.
+        // The singer: where they are now, a trail of beads behind them.
         let fresh = last_point.filter(|(_, _, t)| clock - t < ARROW_HOLD);
         self.run.arrow.step(fresh.map(|(p, _, _)| p.1), dt);
         let hitting = game && fresh.is_some_and(|f| f.1);
         let arrow_color = if hitting { GOLD } else { CORAL };
+        let bead_color = if hitting {
+            song.theme.ui.accent
+        } else {
+            iced::Color::from_rgb(CORAL[0], CORAL[1], CORAL[2])
+        };
         let tip = (lane.head + p * 0.42, self.run.arrow.y);
         let at = (self.run.arrow.shown > 0.0).then_some((now, self.run.arrow.y));
         self.run.comet.step(at);
-        self.run
-            .comet
-            .draw(&mut out, &lane, (arrow_color, p), self.run.arrow.shown);
+        self.run.comet.draw(
+            &mut out,
+            &lane,
+            (bead_color, p),
+            (self.run.arrow.shown, unit),
+        );
 
         // Stardust along the tail, and sparks off the arrow on the note: owed
         // by the time gone by.
@@ -707,36 +751,25 @@ impl Stage {
         self.run.sparks.draw(&mut out);
         if self.run.arrow.shown > 0.0 {
             let a = self.run.arrow.shown;
-            out.push(disc(
-                (lane.head, self.run.arrow.y),
-                p * 0.11,
-                rgba([1.0, 0.98, 0.92], a),
-                rgba(arrow_color, 0.4 * a),
-                p * 0.45,
-            ));
-            // Slim, and beating gently while on the note.
+            // A glowing bead of clay, beating gently while on the note.
             let beat = if hitting {
                 1.0 + 0.08 * (clock as f32 * 14.0).sin()
             } else {
                 1.0
             };
-            let len = p * 0.9 * beat;
-            let quad = [
-                tip.0 - len * 1.6,
-                tip.1 - len * 1.2,
-                tip.0 + len * 0.6,
-                tip.1 + len * 1.2,
-            ];
-            let arrow = Instance::of(Shape::Arrow, quad, [tip.0, tip.1, len, 0.0]);
-            let arrow = arrow.colors(rgba(arrow_color, a), rgba(arrow_color, 0.6 * a));
-            out.push(arrow.params([p * 0.35, 0.0, 0.0]));
+            let r = p * 0.32 * beat;
+            let ui = &song.theme.ui;
+            let bead = made::clay_at((lane.head, self.run.arrow.y), (r, r), bead_color, unit)
+                .emit(if hitting { 0.75 } else { 0.45 })
+                .glow(iced::Color { a: 0.9, ..ui.glow })
+                .seed(role::SINGER);
+            out.push(made::instance(&bead.piece().faded(a), unit));
             let arrow = At::Arrow {
                 at: (lane.head, self.run.arrow.y),
                 radius: p * 0.9,
             };
             self.effects_at(&arrow, &effects, (&mut out, &mut Vec::new()));
         }
-
         // The multiplier, over the playhead ([`badge`]): over everything.
         let mut top = Vec::new();
         if song.demo {
@@ -784,6 +817,7 @@ impl Stage {
         let at = self.screen_at(area, &lane);
         self.effects_at(&at, &effects, (&mut frame.screen, &mut Vec::new()));
         frame.lights.append(&mut shots.lights);
+        frame.lights.append(&mut burst_light);
         // The bursts that are light, kept until they are over; the flights
         // laid behind the stage and in front of it, their glitter in the
         // light.
@@ -797,6 +831,7 @@ impl Stage {
         StageFrame {
             uploads: std::mem::take(&mut self.atlas.uploads),
             paths,
+            doughs: dough_pieces,
             sprays,
             light_sprays,
             under_sprays,

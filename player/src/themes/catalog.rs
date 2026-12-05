@@ -62,6 +62,9 @@ pub struct Catalog {
     /// The jingles (as the game plays them) that play each instrument, by
     /// its name.
     pub played_by: Arc<BTreeMap<String, Vec<String>>>,
+    /// Every theme's dough, through its layers ([`super::dough::look`]):
+    /// what Karaoke mode's words are made of.
+    pub doughs: Doughs,
     /// Its revision: new at every read, never one another catalog had
     /// (what is made of it is made again when it moves).
     pub revision: u64,
@@ -157,6 +160,24 @@ impl JingleUsers {
     }
 }
 
+/// Every theme's dough by its name ([`Catalog::doughs`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Doughs(pub Arc<BTreeMap<String, crate::dough::Look>>);
+
+// A dough's numbers are read in their ranges (never NaN): equal to
+// themselves.
+impl Eq for Doughs {}
+
+impl Doughs {
+    /// `theme`'s dough (one not there: the built-in one, Plain's if it is
+    /// not built in either).
+    pub fn of(&self, theme: &str) -> &crate::dough::Look {
+        self.0
+            .get(theme)
+            .unwrap_or_else(|| super::dough::built_in(theme))
+    }
+}
+
 impl Catalog {
     /// Every theme of `themes`, its tables resolved over `instruments` and
     /// `jingles` (the library, and its jingles as read already: as the
@@ -201,6 +222,12 @@ impl Catalog {
                 }
             })
             .collect();
+        let doughs = (themes.names().into_iter())
+            .map(|name| {
+                let look = super::dough::look(themes, &name);
+                (name, look)
+            })
+            .collect();
         let mut list = shelf.entries().to_vec();
         list.sort_by(|a, b| a.name.cmp(&b.name));
         let (patches, layered): (Vec<Entry>, Vec<Entry>) =
@@ -212,6 +239,7 @@ impl Catalog {
             shelf,
             jingles: jingle_shelf,
             played_by: Arc::new(played_by),
+            doughs: Doughs(Arc::new(doughs)),
             revision: crate::library::next_revision(),
         }
     }

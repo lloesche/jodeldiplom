@@ -2,8 +2,9 @@
 
 Status: approved by the owner (2026-12-04): "let's implement it like
 this, with these theme palettes". Being built in stages. Stage 1 (the
-dough core, see "Stage 1 as built") and stage 2 (the certificate, see
-"Stage 2 as built") are done.
+dough core, see "Stage 1 as built"), stage 2 (the certificate, see
+"Stage 2 as built") and stage 3 (the Karaoke screen, see "Stage 3 as
+built") are done.
 
 The decisions come from ten rounds of mockups, all in the mockups folder outside the repository (`mockups/` below)
 (README.md there lists each round). The mockup code is on the unmerged
@@ -320,6 +321,113 @@ as much as the paper did, which cost the M4 Max 2.25 ms. So the bake
 stays, keyed on the felt sheet; baked, the certificate costs what it did.
 A Mac measurement is still to be taken.
 
+## Stage 3 as built
+
+The Karaoke screen (`player/src/gui/stage/`) is drawn in the menus' felt
+and clay (`shapes::made`, each piece's hand fixed by a role of its own,
+`made::role::LANE` … `CRUMB`), on stage 1's dough:
+
+- **Lane** (`stage/band.rs`): an opaque band of the theme's panel felt
+  over the lane's glass (the box the effects round the lane are placed
+  by, unchanged), standing a little, stitched in the theme's thread; four
+  pitch grooves pressed in in the ground felt; the playhead a peg of the
+  accent's clay. The words are cut where its felt ends
+  (`Stage::lane_inside`; the glyphs' atlas texels cut with them).
+- **Words** (`stage/words.rs`, `Stage::shown_words`): every word is a
+  dough word (`Stage::dough_words`) in the song's pair; a one-note word is
+  a straight string, the same clay piece. The game logic is the bubbles'
+  as before (`shapes::pop::Tubes`, `Liquid`): the pushed share is how far
+  the bubble is filled (`pop::front`), the quality the share of the
+  word's frames heard that hit so far, a running mean from a prior of six
+  frames at 0.6 (so it moves smoothly from the first frame). Held full the
+  string is thicker (`Liquid::pump`) and glows more; overfilling it
+  swells 14 % and gives off light; torn it is gone. A word missed (over,
+  never full) is grey clay (the muted clay sunk toward the ground, what
+  was sung of it lighter), squashed (`Make::press`: its clay 60 % lower)
+  and a tenth thinner. The label keeps the layout's place
+  (`Make::label`), so it never jumps between two flat stretches as the
+  word scrolls.
+- **Tier display:** what a word is sung at is taken while it is sung and
+  kept (`words::Mix`): the sparkles' density by the theme's tiers
+  (`Sparkle::at`), the confetti by the streak (`Confetti::at`), the glow
+  in the tier's colour, 0.18 strong at Good to 0.82 at Diva
+  (`words::tier_glow`), full while sung or held, 0.45 of it after. The
+  pushed colour is the pair's whatever the tier.
+- **Bursts** (`stage/crumbs.rs`): a word bursting flies apart along its
+  line into beads of its pushed clay and felt chips (the accent, its
+  tier's colour lightened, its pair's chips): 5 + 1.5 a width beads (up
+  to 16), chips 1.6 a tier up plus 8 at full confetti (up to 14), arcing
+  out, falling and fading over the burst (0.5 s), a soft glow in the
+  light at a tier. Worked out afresh each frame from the burst's start
+  and the word's own number: no state, nothing left after a seek back.
+  The old gold drops and skin bits of the lane's words are gone.
+- **Singer, trail, rescue shot:** the singer a glowing bead of clay (the
+  accent on the note, coral off it, beating on the note); its trail nine
+  beads back along its path, shrinking (`comet.rs`); the sparks off it
+  stay (light). A rescue shot is a glowing clay bead with a dotted arc of
+  ten beads behind it, its landing a ring of light and its bead shrinking
+  in (`shots.rs`).
+- **HUD:** the multiplier's disc, its rung's patch, the score's patch and
+  the count-in's patch were felt and clay already. The meter
+  (`meter.rs`) is a stitched felt strip, a groove sunk in it, clay pressed
+  into the groove to the fill (the spring as before, worked on the
+  processor), in the colour of the tier the fill has reached (the muted
+  clay before), with the five tiers' marks as clay LEDs that light as the
+  fill passes them. The progress is a stitched felt ribbon with a groove,
+  the sung stretches a little raised in it, each phrase decided pressed in
+  as clay in its tier's colour, the thumb a bead of pale clay; the time
+  left a stitched felt patch ringed by 24 clay LEDs that drain, in the
+  tiers' colours round the ring while the singing shines. The controls'
+  bar was felt and clay already.
+- **Lettering B:** the tier's shout ("Good!" … "Diva!") is plain Fredoka
+  Bold in the tier's colour deepened as clay (`meter::shout_clay`) on a
+  soft drop shade (`Shade::DROP`), tilted 0.07 rad, under the meter's
+  strip (it sat on a badge on the meter), popping and fading as before.
+- **Lyrics** (`lines.rs`): plain (no outline), the line coming in the dim
+  ink, the part sung in the accent, on a soft pill of the ground felt
+  (84 %) as wide as the widest line shown.
+- **Pair per song** (`Stage::pair`): `Look::pair_for(cover, path)` once
+  while the theme's pairs, the cover and the song stay the same; the
+  cover comes from the window (`StageView::frame`'s art). The theme's
+  dough comes through its layers, the user's files too: the catalog reads
+  every theme's (`Catalog::doughs`, read where the catalog is). A stage
+  made outside the player (`Song::new`: no cover, no id) takes the
+  default look's pair, Classic's yellow.
+
+Unchanged: timing, scoring, sounds, the game's rules, the layout's
+places (the lane's glass, the HUD band, the meter's box, the ring's and
+the bar's places), the themes' sprites (bulbs, coins, flights, fire) and
+the effects (the slam's word keeps its own look), and the lyrics set in
+the middle (no lane: their bars and liquid as before).
+
+**Stage 1 follow-ups:** the halo's ink crosses over in a band of 5 % of
+the split either way (`HALO_BAND`); the kneading binds the strips
+(plain `f32`) and the grids (atomic) as two ranges of the dye buffer
+(the grids' offset held to 256 bytes at compile time), so only the
+splat is atomic; `colour.rs` keeps only what the shader uses (the inks'
+colours, the split, the ease), the ink choice and weight now test
+helpers; a label's glyph edges are measured once a text and size
+(`Stage::glyph_edges`, up to 2048 kept).
+
+**Frame cost** (`frame_cost`, classic, 3024 × 1964 on an RTX 5080, the
+stage step's median / p99, ms):
+
+| scene | before | felt and clay |
+|---|---|---|
+| normal | 0.124 / 0.296 | 0.313 / 0.420 |
+| lyrics in the middle | 0.135 / 1.146 | 0.110 / 0.174 |
+| awesome | 0.173 / 0.266 | 0.395 / 0.468 |
+| diva | 0.166 / 0.537 | 0.416 / 0.470 |
+| all | 0.169 / 0.322 | 0.412 / 0.479 |
+
+About 0.2 ms more a frame, nearly all the felt drawn every frame (the
+felt kind alone 0.42 ms against about 0.22 for the others: the lane, the
+lyrics' pill and the ribbon are 0.8 of a screen). The Mac's to be
+measured; if it costs there what the paper did (2.25 ms), the lane and
+the pill can be baked as the certificate's sheet is (they hold still).
+
+**Shots**: `frame_cost --png` in every theme (mid-song, each tier's peak),
+`shots --only karaoke` (paused, the count-in, the controls).
 ## Verification
 
 - **Unit tests:** pair choice, chip-set rule, ink choice, the dye rules

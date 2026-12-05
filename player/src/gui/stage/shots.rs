@@ -1,23 +1,27 @@
 //! The rescuing shots on the stage ([`crate::core::singing::Rescue`]): a
-//! glowing star flying from the bubble that fired it to the word missed
-//! before it, in an arc, a tail of light behind it and sparkles off it;
+//! glowing bead of clay flying from the word that fired it to the word
+//! missed before it, in an arc, a dotted arc of clay beads behind it;
 //! where it lands, a flash and a burst of sparks (the word then fills and
-//! bursts as any bubble, [`super::shapes::pop`]). A word missed
+//! bursts as any word, [`super::words`]). A word missed
 //! long gone off the lane's left: the shot flies off the edge after it. Both
 //! words go by with the lane, the shot's way with them. Made afresh each frame
 //! from the singing's rescues, by the singing's clock.
 
+use iced::Color;
+
 use super::super::particles::{Kind, Spray, ALL};
-use super::gpu::{Instance, Shape};
+use super::gpu::Instance;
+use super::shapes::made::{self, role};
 use super::words::Words;
-use super::{disc, rgba, segment, Lane, Song, GOLD, GOLD_TOP};
+use super::{disc, rgba, Lane, Song, GOLD, GOLD_TOP};
 use crate::core::bubbles::FLIGHT;
 use crate::core::singing::Rescue;
+use crate::theme::Ui;
 
 /// How long after it lands a shot's flash shows, in seconds.
 const FLASH: f64 = 0.18;
-/// The pieces of a shot's tail.
-const TAIL: usize = 7;
+/// The beads of a shot's dotted arc.
+const ARC: usize = 10;
 
 /// What a frame of shots draws: over the stage, as light, and the bursts
 /// where they land.
@@ -54,8 +58,8 @@ fn along(from: (f32, f32), to: (f32, f32), f: f32, px: f32) -> (f32, f32) {
 }
 
 /// The shots of `song` in flight (or just landed) at `clock`, the words
-/// `words` laid on `lane`.
-pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, clock: f64) -> Shots {
+/// `words` laid on `lane`, the stage `unit` pixels a point.
+pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, (clock, unit): (f64, f32)) -> Shots {
     let mut out = Shots::default();
     if !song.game {
         return out;
@@ -75,9 +79,15 @@ pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, clock: f64) -> Shot
         };
         let f = ((clock - r.fired) / FLIGHT) as f32;
         if f < 1.0 {
-            flying(&mut out, (a, b), f, (p, clock as f32));
+            flying(&mut out, (a, b), f, (p, unit), &song.theme.ui);
         } else {
-            landed(&mut out, b, ((clock - r.lands()) / FLASH) as f32, p);
+            landed(
+                &mut out,
+                b,
+                ((clock - r.lands()) / FLASH) as f32,
+                (p, unit),
+                &song.theme.ui,
+            );
             // Its sparks, from where it landed (gone by with the lane since).
             let back = lane.pps * (clock - r.lands()) as f32;
             out.sprays.push(Spray {
@@ -97,52 +107,45 @@ pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, clock: f64) -> Shot
     out
 }
 
-/// A shot `f` of its way from `ends.0` to `ends.1`, the tubes `p` thick,
-/// at `time`: its tail, a glowing head and a sparkle turning on it.
-fn flying(out: &mut Shots, ends: ((f32, f32), (f32, f32)), f: f32, (p, time): (f32, f32)) {
+/// A shot `f` of its way from `ends.0` to `ends.1`, the words `p` thick,
+/// in `ui`'s accent and glow at `unit` pixels a point: a dotted arc of
+/// clay beads behind it, growing toward its head, a glowing bead of clay,
+/// soft light round it.
+fn flying(out: &mut Shots, ends: ((f32, f32), (f32, f32)), f: f32, (p, unit): (f32, f32), ui: &Ui) {
     let (a, b) = ends;
     let head = along(a, b, f, p);
-    // The tail: pieces back along its way, thinner and fainter.
-    for k in 0..TAIL {
-        let (f0, f1) = (f - 0.045 * (k + 1) as f32, f - 0.045 * k as f32);
-        if f0 < 0.0 {
-            break;
-        }
-        let left = 1.0 - k as f32 / TAIL as f32;
-        out.out.push(segment(
-            along(a, b, f0, p),
-            along(a, b, f1, p),
-            p * 0.11 * left,
-            rgba(GOLD_TOP, 0.9 * left),
-            rgba(GOLD, 0.45 * left),
-            p * 0.35,
-        ));
+    let dots = crate::gui::style::mix(ui.accent, Color::WHITE, 0.5);
+    for k in 0..ARC {
+        let share = k as f32 / ARC as f32;
+        let at = along(a, b, f * share, p);
+        let r = p * (0.05 + 0.08 * share);
+        let bead = made::clay_at(at, (r, r), dots, unit)
+            .bead()
+            .emit(0.8)
+            .seed(role::ARC)
+            .salt(k as u32);
+        out.out.push(made::instance(&bead.piece(), unit));
     }
-    let core = disc(
-        head,
-        p * 0.22,
-        rgba([1.0, 0.98, 0.9], 1.0),
-        rgba(GOLD, 0.8),
-        p * 1.2,
-    );
-    out.out.push(core);
+    let r = p * 0.3;
+    let tone = crate::gui::style::mix(ui.accent, Color::WHITE, 0.35);
+    let bead = made::clay_at(head, (r, r), tone, unit)
+        .emit(1.0)
+        .glow(ui.glow)
+        .seed(role::SHOT);
+    out.out.push(made::instance(&bead.piece(), unit));
     out.lights.push(disc(
         head,
         p * 0.12,
-        rgba(GOLD_TOP, 0.9),
-        rgba(GOLD, 0.5),
-        p * 0.6,
+        rgba(GOLD_TOP, 0.0),
+        rgba(GOLD, 0.6),
+        p * 0.9,
     ));
-    let size = p * 0.85;
-    let quad = [head.0 - size, head.1 - size, head.0 + size, head.1 + size];
-    let spark = Instance::of(Shape::Spark, quad, [head.0, head.1, size, time * 9.0]);
-    out.lights
-        .push(spark.colors(rgba([1.0, 0.97, 0.85], 0.9), [0.0; 4]));
 }
 
-/// A shot landed at `at`, `g` (0 to 1) through its flash, the tubes `p`
-/// thick: a ring of light opening and fading.
-fn landed(out: &mut Shots, at: (f32, f32), g: f32, p: f32) {
+/// A shot landed at `at`, `g` (0 to 1) through its flash, the words `p`
+/// thick, in `ui`'s accent at `unit` pixels a point: a ring of light
+/// opening and fading, its bead shrinking into the word.
+fn landed(out: &mut Shots, at: (f32, f32), g: f32, (p, unit): (f32, f32), ui: &Ui) {
     let g = g.clamp(0.0, 1.0);
     let fade = (1.0 - g) * (1.0 - g);
     let r = p * (0.3 + 1.1 * g);
@@ -153,15 +156,16 @@ fn landed(out: &mut Shots, at: (f32, f32), g: f32, p: f32) {
         rgba(GOLD_TOP, 0.9 * fade),
         p * 0.8,
     ));
-    out.out.push(disc(
-        at,
-        p * 0.25 * (1.0 - g),
-        rgba([1.0; 3], fade),
-        rgba(GOLD, 0.6 * fade),
-        p,
-    ));
+    let r = p * 0.3 * (1.0 - g);
+    if r > 0.5 {
+        let tone = crate::gui::style::mix(ui.accent, Color::WHITE, 0.35);
+        let bead = made::clay_at(at, (r, r), tone, unit)
+            .emit(fade)
+            .seed(role::SHOT);
+        out.out
+            .push(made::instance(&bead.piece().faded(fade), unit));
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

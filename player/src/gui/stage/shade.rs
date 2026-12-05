@@ -1,7 +1,6 @@
 //! Dark copies of the stage's text under it ([`Shade`]), so it reads over
-//! whatever is behind: a soft shadow dropped under the result's words, a
-//! dark outline round the lyrics and a soft rim round a lit bubble's
-//! letters.
+//! whatever is behind: a soft shadow dropped under the result's words and
+//! the shouts, and a dark outline round the lyrics set over the picture.
 
 use super::gpu::Instance;
 use super::{Face, Stage};
@@ -30,12 +29,6 @@ impl Shade {
     pub(super) const DROP: Shade = Shade {
         at: &[(0.0, 0.05)],
         dark: 0.55,
-    };
-    /// A soft dark rim round it (text over the cover): copies to either side
-    /// a little down, and one up.
-    pub(super) const RIM: Shade = Shade {
-        at: &[(-0.03, 0.02), (0.03, 0.02), (0.0, -0.03)],
-        dark: 0.3,
     };
     /// A dark outline all round it and a soft shadow under it (the lyrics
     /// scrolling over a busy cover): copies on a ring, overlapping into a

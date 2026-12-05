@@ -1,44 +1,44 @@
-//! The words on the stage's lane: each a tube through its notes
-//! ([`super::shapes::snake::Snake`], its bubble with the game on:
-//! [`super::shapes::pop`]), laid out in time one after another (no
-//! two meet: each starts when it is sung, or just after the one before ends
-//! where that is later, and lasts as long as it is sung, or as its text,
-//! made smaller to fit before the next word down to [`SMALLEST_TEXT`] of
-//! its size, or a circle, whichever is longest), its text inside it on
-//! its flattest stretch, letter by letter at the tube's height there.
+//! The words on the stage's lane: each a string of dough through its
+//! notes ([`super::shapes::snake::Snake`], [`super::shapes::dough`]: a
+//! one-note word a straight piece of clay), laid out in time one after
+//! another (no two meet: each starts when it is sung, or just after the
+//! one before ends where that is later, and lasts as long as it is sung,
+//! or as its text, made smaller to fit before the next word down to
+//! [`SMALLEST_TEXT`] of its size, or a circle, whichever is longest), its
+//! label on its flattest stretch. With the game on each shows as its
+//! bubble ([`super::shapes::pop`]) has it ([`Stage::shown_words`]): the
+//! singing pushing the song's pushed dough in as it fills, held full
+//! thicker and glowing, swelling as it overfills, bursting into clay
+//! beads and felt confetti ([`super::crumbs`]), grey and squashed once
+//! missed.
 
 use std::collections::HashMap;
 
+use iced::Color;
+
 use super::super::big_text::Face;
-use super::gpu::{Instance, Skin, Tint};
 use super::shapes::pop::{self, Laid};
 use super::shapes::snake::Snake;
-use super::{
-    edge_fade, rgba, Lane, Song, Stage, ACTIVE, EDGE, GOLD, GOLD_DEEP, GOLD_TOP, SMOKE, WHITE,
-};
+use super::{Lane, Song, Stage};
 use crate::core::singing::Heard;
-use crate::view::bubbles::Liquid;
+use crate::dough::Pair;
+use crate::tiers::Tier;
 
 /// The least a word's text is made, a share of its size, to fit before
 /// the next word.
 const SMALLEST_TEXT: f32 = 0.75;
-/// How much of what is behind a word's bubble its dark body hides.
-const BODY: f32 = 0.88;
 
 /// A word laid on the lane: its line and word, when it is sung (from, to),
 /// where it is across (its left and right), its tube, its text's size and
-/// width, where its text sits along it (from its left) and whether on one
-/// pitch there ([`text_on`]).
+/// width, and where its text sits along it (from its left: [`text_on`]).
 pub(super) struct Word {
     pub line: usize,
     pub word: usize,
     pub time: (f64, f64),
     pub x: (f32, f32),
     pub snake: Snake,
-    px: f32,
-    width: f32,
-    text_at: f32,
-    level: bool,
+    pub px: f32,
+    pub text_at: f32,
 }
 
 impl Word {
@@ -99,16 +99,87 @@ impl Words {
     }
 }
 
-/// A word's text to draw over the trail: it, its word, and when it ends,
-/// whether it was hit, how much shows, how far across its liquid reaches
-/// unbroken from its left ([`pop::front`]).
-pub(super) struct Label {
-    text: String,
-    word: usize,
-    end: f64,
-    hit: bool,
-    fade: f32,
-    poured: f32,
+/// What a word was sung at, kept once its singing is over: how dense its
+/// sparkles are and how much confetti (by the tier and the streak as it
+/// was sung: the theme's mix-ins, [`crate::dough::Look`]) and the tier
+/// (its glow's colour and strength).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Mix {
+    pub sparkle: f32,
+    pub confetti: f32,
+    pub tier: Option<Tier>,
+}
+
+/// How strongly a word sung at `tier` glows (none: not at all): the tier
+/// shows by its glow, its sparkles and its confetti, never by the pushed
+/// dough's colour.
+pub(super) fn tier_glow(tier: Option<Tier>) -> f32 {
+    tier.map_or(0.0, |t| 0.18 + 0.16 * t.index() as f32)
+}
+
+/// A word laid as it shows this frame, for its string of dough
+/// ([`Stage::dough_words`]): which word of the layout, its key and seed
+/// (the same every frame), its middle line as drawn (held full, thicker;
+/// overfilling, swelling), its pair (a missed word's grey), how far and
+/// how well it is sung, what it was sung at, its glow and the light it
+/// gives off, and how far it is squashed (a word missed).
+pub(super) struct Shown {
+    pub word: usize,
+    pub key: u64,
+    pub seed: u32,
+    pub snake: Snake,
+    pub pair: Pair,
+    pub progress: f32,
+    pub quality: f32,
+    pub mix: Mix,
+    pub glow: Color,
+    pub emit: f32,
+    pub press: f32,
+}
+
+/// A word's burst under way: when it began (the singing's clock), the
+/// word's middle line where it is now, how big it bursts (0 to 1), what it
+/// was sung at, its pair, its felt confetti's colours (the theme's accent,
+/// its tier's colour lightened, its pair's chips) and its own number
+/// ([`super::crumbs`]).
+pub(super) struct Burst {
+    pub start: f64,
+    pub snake: Snake,
+    pub size: f32,
+    pub mix: Mix,
+    pub pair: Pair,
+    pub confetti: Vec<Color>,
+    pub seed: u32,
+}
+
+/// How many of a word's frames heard so far are counted before any is
+/// ([`quality`]), and as how well sung.
+const PRIOR: (f32, f32) = (6.0, 0.6);
+
+/// How well line `l`'s word sung over `time` is sung up to `clock`: the
+/// share of its frames heard that hit, a running mean over the word so far
+/// (starting from [`PRIOR`], so it moves smoothly from its first frame:
+/// the kneading's folds take it column by column).
+fn quality(song: &Song, l: usize, (start, end): (f64, f64), clock: f64) -> f32 {
+    let (mut hits, mut all) = (0.0f32, 0.0f32);
+    for h in song.singing.heard_on(l, start, end.min(clock)) {
+        all += 1.0;
+        hits += f32::from(u8::from(h.hit));
+    }
+    (hits + PRIOR.0 * PRIOR.1) / (all + PRIOR.0)
+}
+
+/// A missed word's grey pair: the muted clay sunk toward the felt it
+/// lies on, what was sung of it a little lighter; no chips.
+fn missed(ui: &crate::theme::Ui) -> Pair {
+    let srgb = |c: Color| [c.r, c.g, c.b];
+    let grey = crate::gui::style::mix(ui.clay, ui.ground, 0.55);
+    let sung = crate::gui::style::mix(ui.clay, ui.ground, 0.35);
+    Pair {
+        unsung: srgb(grey),
+        pushed: srgb(sung),
+        chips: Vec::new(),
+    }
 }
 
 impl Stage {
@@ -171,9 +242,7 @@ impl Stage {
                     radius: p / 2.0,
                 },
                 px,
-                width,
                 text_at: 0.0,
-                level: true,
             };
             // Through its notes, each at its own height: made from its own
             // left, its text placed on it there, then moved to where it
@@ -195,7 +264,7 @@ impl Stage {
                 last.1 = long;
             }
             let shape = Snake::through(&through, (0.0, long), p / 2.0);
-            (word.text_at, word.level) = text_on(&shape, (long, width));
+            word.text_at = text_on(&shape, (long, width));
             word.snake = shape.moved(x.0);
             out.at.insert((l, w), out.laid.len());
             out.laid.push(word);
@@ -203,182 +272,140 @@ impl Stage {
         out
     }
 
-    /// Draws the `words` showing in the window `(x, w)` across at `now`
-    /// (the song's time; `clock` the singing's) into `out` (their points
-    /// into `paths`): each tube, its bubble (the game on) with its liquid,
-    /// straining, held full to its word's end, bursting and gone after,
-    /// its bursts into `sprays`. A word shows until its right end leaves
-    /// the window on the left: one sung longer than the lane behind the
-    /// playhead is cut where the window ends, so it is seen to its end.
-    /// Their texts, to draw over the trail.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_words(
+    /// The `words` showing in the window `(x, w)` across at `clock` (the
+    /// singing's time), each as it shows for its
+    /// string of dough in `pair`, the singing at `tier` this frame: coming
+    /// (its background dough), being sung (the pushed dough following the
+    /// voice, how well it is sung smoothed), held full (thicker, glowing
+    /// more), overfilling (swelling, giving off light), missed (grey,
+    /// squashed); gone once torn, its burst under way said apart. A word
+    /// shows until its right end leaves the window on the left.
+    pub(super) fn shown_words(
         &mut self,
         song: &Song,
         (lane, (x, w)): (&Lane, (f32, f32)),
         words: &Words,
-        (out, paths): (&mut Vec<Instance>, &mut Vec<[f32; 4]>),
-        sprays: &mut Vec<super::super::particles::Spray>,
-        (now, clock): (f64, f64),
-    ) -> Vec<Label> {
+        clock: f64,
+        (pair, tier): (&Pair, Option<Tier>),
+    ) -> (Vec<Shown>, Vec<Burst>) {
         let p = lane.pill;
         let mut tubes = pop::Tubes::new(song.singing, clock);
-        let mut labels = Vec::new();
+        let (mut shown, mut bursts) = (Vec::new(), Vec::new());
+        let theme = song.theme;
+        let streak = if song.game {
+            song.singing.tally.streak
+        } else {
+            0
+        };
         for (k, word) in words.laid.iter().enumerate() {
             let (x0, x1) = word.x;
             if x1 < x - p || x0 > x + w + p {
                 continue;
             }
-            let fade = edge_fade(x1, (x, w));
-            if fade <= 0.0 {
-                continue;
-            }
             let (start, end) = word.time;
+            let id = (word.line, word.word);
+            // What it is sung at, taken while it is sung, kept after.
+            if song.game && start <= clock && clock <= end {
+                let mix = Mix {
+                    sparkle: song.look.sparkle.at(tier),
+                    confetti: song.look.confetti.at(streak),
+                    tier,
+                };
+                self.run.mixes.insert(id, mix);
+            }
+            let mix = if start <= clock {
+                self.run.mixes.get(&id).copied().unwrap_or_default()
+            } else {
+                Mix::default()
+            };
+            let seed = crate::view::bubbles::seed(word.line, word.word);
+            let key = (word.line as u64) << 24 | word.word as u64;
+            let liquid = tubes.liquid(song.game, word.line, word.word);
             let across = |t: f64| word.across(t);
             let at = Laid {
                 snake: &word.snake,
                 ends: word.x,
                 across: &across,
             };
-            let left = x + w * EDGE;
-            let cut;
-            let shown = if x0 < left {
-                cut = word.snake.cut(left);
-                Laid {
-                    snake: &cut,
-                    ends: (left, x1),
-                    across: &across,
+            let tone = theme.color(mix.tier.unwrap_or(Tier::ALL[0]));
+            let glow = |strength: f32| Color {
+                a: (strength * tier_glow(mix.tier)).clamp(0.0, 1.0),
+                ..Color::from_rgb(tone[0], tone[1], tone[2])
+            };
+            let mut s = Shown {
+                word: k,
+                key,
+                seed,
+                snake: word.snake.clone(),
+                pair: pair.clone(),
+                progress: 0.0,
+                quality: PRIOR.1,
+                mix,
+                glow: Color::TRANSPARENT,
+                emit: 0.0,
+                press: 0.0,
+            };
+            let Some(b) = liquid else {
+                shown.push(s);
+                continue;
+            };
+            if b.bursting().is_some() {
+                if let Some(start) = b.pops_at {
+                    let lit = crate::gui::style::mix(
+                        Color::from_rgb(tone[0], tone[1], tone[2]),
+                        Color::WHITE,
+                        0.4,
+                    );
+                    let chips = pair.chips.iter().map(|c| Color::from_rgb(c[0], c[1], c[2]));
+                    let confetti = [theme.ui.accent, lit].into_iter().chain(chips).collect();
+                    bursts.push(Burst {
+                        start,
+                        snake: word.snake.clone(),
+                        size: b.size() as f32,
+                        mix,
+                        pair: pair.clone(),
+                        confetti,
+                        seed,
+                    });
                 }
-            } else {
-                at
-            };
-            let liquid = tubes.liquid(song.game, word.line, word.word);
-            if let Some(b) = &liquid {
-                // From where it was as it burst, as far as the window
-                // showed it.
-                let burst = pop::sprays(b, &at, p, (clock, lane.pps));
-                sprays.extend(burst.into_iter().filter(|s| s.at.0 >= left));
             }
-            // Dark inside, so their words read over any cover; outlined in
-            // gold with a soft halo behind, brightest while sung.
-            let (body, edge, glow) = if end <= now {
-                (rgba(SMOKE, 0.8), rgba(GOLD, 0.4), p * 0.2)
-            } else if start <= now {
-                (rgba(SMOKE, BODY), rgba(ACTIVE, 1.0), p * 0.5)
-            } else {
-                (rgba(SMOKE, BODY), rgba(GOLD, 0.9), p * 0.3)
-            };
-            let faded = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * fade];
-            let skin = Skin {
-                body: faded(body),
-                edge: faded(edge),
-                glow,
-                outline: (p * 0.05).max(1.2),
-            };
-            // Their liquid, as the time went by under the playhead.
-            let tint = Tint {
-                top: rgba(GOLD_TOP, fade),
-                bottom: rgba(GOLD_DEEP, 0.8 * fade),
-                glow: p * 0.35,
-            };
-            pop::draw(liquid.as_ref(), (out, paths), &shown, (&skin, &tint), p);
-            let filled = liquid.as_ref().map_or(0.0, Liquid::filled);
-            let text = word_text(song, word.line, word.word);
-            // Burst, its words go with it; they fade out at the window's
-            // edges themselves.
-            let text_x = x0 + word.text_at;
-            let text_fade = edge_fade(text_x, (x, w)).min(edge_fade(text_x + word.width, (x, w)));
-            if !text.is_empty() && !liquid.as_ref().is_some_and(Liquid::torn) {
-                labels.push(Label {
-                    text: text.to_owned(),
-                    word: k,
-                    end,
-                    hit: filled > 0.5 * (end - start),
-                    fade: fade.min(text_fade),
-                    poured: liquid
-                        .as_ref()
-                        .map_or(f32::NEG_INFINITY, |b| pop::front(b, &shown)),
-                });
-            }
-        }
-        labels
-    }
-
-    /// Draws the words' `labels` (of `words`) into `out`, each on the
-    /// flattest stretch of its tube, its letters riding the tube's middle
-    /// there at `now`: dark on the gold as far as it is poured unbroken;
-    /// faint once over and missed.
-    pub(super) fn draw_labels(
-        &mut self,
-        out: &mut Vec<Instance>,
-        words: &Words,
-        labels: Vec<Label>,
-        now: f64,
-    ) {
-        for label in labels {
-            let word = &words.laid[label.word];
-            let fade = label.fade;
-            let alpha = if label.end <= now && !label.hit {
-                0.45
-            } else {
-                0.95
-            } * fade;
-            let (split, done) = (label.poured, [0.27, 0.15, 0.03, 0.95 * fade]);
-            let (px, colors) = (word.px, (rgba(WHITE, alpha), done));
-            // Lit, its letters get a soft dark rim: the gold of a note further
-            // on, poured after one missed, is bright.
-            let rim = label.hit.then_some((super::Shade::RIM, alpha));
-            let cap = self.cap_middle(Face::BUBBLE, px) - super::COVER_PAD as f32;
-            // Where its layout put it ([`text_on`]): a run on its pitch
-            // where the tube is flat there, else each letter at the tube's
-            // height under it.
-            let mut pen = word.x.0 + word.text_at;
-            if word.level {
-                let at = (pen, word.snake.y_at(pen + word.width / 2.0) - cap);
-                if let Some(rim) = rim {
-                    let whole = (at, f32::INFINITY);
-                    self.shade(out, (Face::BUBBLE, &label.text), (px, 1.0), whole, rim);
-                }
-                self.text(out, Face::BUBBLE, &label.text, (px, 1.0), at, split, colors);
+            if b.torn() {
                 continue;
             }
-            let mut buf = [0u8; 4];
-            for c in label.text.chars() {
-                let letter = c.encode_utf8(&mut buf);
-                let wide = self.measure(Face::BUBBLE, letter, px);
-                let y = word.snake.y_at(pen + wide / 2.0) - cap;
-                if let Some(rim) = rim {
-                    let whole = ((pen, y), f32::INFINITY);
-                    self.shade(out, (Face::BUBBLE, letter), (px, 1.0), whole, rim);
-                }
-                self.text(
-                    out,
-                    Face::BUBBLE,
-                    letter,
-                    (px, 1.0),
-                    (pen, y),
-                    split,
-                    colors,
-                );
-                pen += wide;
+            let long = (x1 - x0).max(1.0);
+            s.progress = ((pop::front(&b, &at) - x0) / long).clamp(0.0, 1.0);
+            s.quality = quality(song, word.line, word.time, clock);
+            let swell = b.swelling().unwrap_or(0.0) as f32;
+            s.snake.radius *= b.pump() as f32 * (1.0 + 0.14 * swell);
+            if b.pops_at.is_none() && end <= clock {
+                // Missed: grey, squashed clay.
+                s.pair = missed(&theme.ui);
+                s.mix = Mix::default();
+                s.press = 1.0;
+                s.snake.radius *= 0.9;
+            } else if start <= clock {
+                let sung = if clock <= end || b.pumped.is_some() || b.swelling().is_some() {
+                    1.0 + b.glow() as f32 + swell
+                } else {
+                    0.45
+                };
+                s.glow = glow(sung);
+                s.emit = (0.12 * b.glow() as f32 + 0.45 * swell).min(0.6);
             }
+            shown.push(s);
         }
+        (shown, bursts)
     }
 }
-
 /// Where text `width` across sits in a word's tube `shape` (made from its
 /// left, at 0, `long` across): its left, on the flattest stretch
-/// ([`Snake::flattest`], half a radius in from the ends), and whether the
-/// tube is on one pitch all under it.
-fn text_on(shape: &Snake, (long, width): (f32, f32)) -> (f32, bool) {
+/// ([`Snake::flattest`], half a radius in from the ends).
+fn text_on(shape: &Snake, (long, width): (f32, f32)) -> f32 {
     let inset = shape.radius * 0.5;
-    let pen = shape.flattest(width, (inset, long - inset));
-    let ys = [pen, pen + width, pen + width / 2.0].map(|x| shape.y_at(x));
-    (pen, ys[0] == ys[1] && ys[0] == ys[2])
+    shape.flattest(width, (inset, long - inset))
 }
-
 /// Line `l`'s word `w`'s text in `song` (none where it has none).
-fn word_text<'a>(song: &Song<'a>, l: usize, w: usize) -> &'a str {
+pub(super) fn word_text<'a>(song: &Song<'a>, l: usize, w: usize) -> &'a str {
     song.sung
         .get(l)
         .and_then(|line| line.words.get(w))
@@ -423,27 +450,21 @@ mod tests {
         (singing, lyrics)
     }
 
-    /// The word's text in `frame`, each piece where it is from the tube's
-    /// left (across) and down.
+    /// The word's label in `frame`, each glyph where it is from its
+    /// string's left (across) and down.
     fn text_in_tube(frame: &StageFrame) -> Vec<(f32, f32)> {
-        let tubes: Vec<_> = (frame.instances.iter())
-            .filter(|i| i.is(Shape::Tube))
+        let strings: Vec<_> = (frame.instances.iter())
+            .filter(|i| i.is(Shape::Dough))
             .collect();
-        let [tube] = tubes[..] else {
-            panic!("one tube: {}", tubes.len());
+        let [string] = strings[..] else {
+            panic!("one string: {}", strings.len());
         };
-        let left = frame.paths[tube.shape[3] as usize][0];
-        let q = tube.quad;
+        let left = string.quad[0];
         (frame.instances.iter())
-            .filter(|i| i.is(Shape::Text))
-            .filter(|i| {
-                let (x, y) = ((i.quad[0] + i.quad[2]) / 2.0, (i.quad[1] + i.quad[3]) / 2.0);
-                x > q[0] && x < q[2] && y > q[1] && y < q[3]
-            })
+            .filter(|i| i.is(Shape::DoughInk) && i.shape[3] == 1.0)
             .map(|i| (i.quad[0] - left, i.quad[1]))
             .collect()
     }
-
     /// A word's text sits in the same place in its tube every frame as the
     /// tube scrolls across the window, at any frame rate: a glide (the
     /// word's two notes as long) is as flat at its two ends, and where its
@@ -490,9 +511,9 @@ mod tests {
     }
 
     /// A word sung seven seconds, longer than the lane behind the
-    /// playhead: its tube is seen to its end, cut where the window ends
-    /// on the left (its left long gone past it), until its right end too
-    /// has gone off the window.
+    /// playhead: its string is seen to its end, cut where the lane's felt
+    /// ends on the left (its left long gone past it), until its right end
+    /// too has gone off the window.
     #[test]
     fn a_word_longer_than_the_lane_behind_is_seen_to_its_end() {
         let line = jodel_lyrics::Line {
@@ -539,14 +560,14 @@ mod tests {
             let area = (0.0, 0.0, 1600.0, 900.0);
             let frame = Stage::default().frame(&song, &picture, area, now, 1.0 / 60.0);
             (frame.instances.iter())
-                .filter(|i| i.is(Shape::Tube))
-                .map(|t| frame.paths[t.shape[3] as usize][0] - t.shape[2])
+                .filter(|i| i.is(Shape::Dough))
+                .map(|t| t.quad[0])
                 .collect::<Vec<f32>>()
         };
         let [left] = tubes(7.9)[..] else {
-            panic!("its tube near its end: {:?}", tubes(7.9));
+            panic!("its string near its end: {:?}", tubes(7.9));
         };
-        assert!((0.0..40.0).contains(&left), "cut at its left: {left}");
+        assert!((20.0..80.0).contains(&left), "cut at its left: {left}");
         assert!(tubes(20.0).is_empty(), "gone once its end is");
     }
 }

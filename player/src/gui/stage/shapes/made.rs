@@ -22,7 +22,7 @@ use iced::{Color, Point, Rectangle, Size};
 use crate::gui::look::radius;
 use crate::gui::stage::gpu::{Instance, Shape};
 use crate::gui::widgets::plate::{
-    Felt, Kind, Piece, STANDING_WOBBLE, THREAD_HALF, THREAD_SOFT, WOBBLE_PEAK,
+    Clay, Felt, Kind, Piece, STANDING_WOBBLE, THREAD_HALF, THREAD_SOFT, WOBBLE_PEAK,
 };
 
 /// Each stage piece's hand, fixed by its role ([`crate::gui::widgets::plate::Felt::seed`]):
@@ -39,6 +39,47 @@ pub mod role {
     pub const COUNT: u32 = 1104;
     /// Next's clay.
     pub const NEXT: u32 = 1105;
+    /// The lane's felt.
+    pub const LANE: u32 = 1106;
+    /// A pitch's groove pressed into the lane (salted by its row).
+    pub const GROOVE: u32 = 1107;
+    /// The playhead's peg of clay.
+    pub const PEG: u32 = 1108;
+    /// The singer's bead of clay.
+    pub const SINGER: u32 = 1109;
+    /// The beads trailing the singer (salted by their place).
+    pub const TRAIL: u32 = 1110;
+    /// A rescuing shot's glowing bead.
+    pub const SHOT: u32 = 1111;
+    /// The beads of a shot's dotted arc (salted by their place).
+    pub const ARC: u32 = 1112;
+    /// The meter's strip of felt.
+    pub const METER: u32 = 1113;
+    /// The meter's groove.
+    pub const METER_GROOVE: u32 = 1114;
+    /// The clay pressed into the meter's groove.
+    pub const METER_FILL: u32 = 1115;
+    /// The meter's clay LEDs for the tiers' marks (salted by their tier).
+    pub const MARK: u32 = 1116;
+    /// The progress's felt ribbon.
+    pub const RIBBON_STRIP: u32 = 1117;
+    /// The progress's groove.
+    pub const PROGRESS_GROOVE: u32 = 1118;
+    /// A phrase's clay pressed into the progress (salted by its line).
+    pub const PHRASE: u32 = 1119;
+    /// A stretch of singing's felt in the progress (salted by its place).
+    pub const STRETCH: u32 = 1120;
+    /// The progress's thumb of pale clay.
+    pub const THUMB: u32 = 1121;
+    /// The time left's patch.
+    pub const CLOCK: u32 = 1122;
+    /// The LEDs ringing the time left (salted by their place).
+    pub const CLOCK_LED: u32 = 1123;
+    /// The lyrics' soft pill of felt.
+    pub const LYRICS: u32 = 1124;
+    /// A word's burst: its beads, then its felt chips, each its own
+    /// number from here on ([`crate::gui::stage::crumbs`]).
+    pub const CRUMB: u32 = 1300;
     /// The certificate's cream felt sheet.
     pub const SHEET: u32 = 1201;
     /// The roll of felt the sheet unrolls from.
@@ -78,6 +119,19 @@ pub fn rect(c: (f32, f32), half: (f32, f32), unit: f32) -> Rectangle {
         Point::new((c.0 - half.0) / unit, (c.1 - half.1) / unit),
         Size::new(2.0 * half.0 / unit, 2.0 * half.1 / unit),
     )
+}
+
+/// Clay of `fill` round `c`, `half` its size (pixels, at `unit` pixels a
+/// point), round as a pill, casting its shade in black: the stage's clay
+/// before it is told more.
+pub fn clay_at(c: (f32, f32), half: (f32, f32), fill: Color, unit: f32) -> Clay {
+    Clay::new(rect(c, half, unit), radius::PILL, fill).shade_in(Color::BLACK)
+}
+
+/// Felt of `fill` round `c`, `half` its size, its corners `corner` round
+/// (pixels, at `unit` pixels a point), casting its shade in black.
+pub fn felt_at(c: (f32, f32), half: (f32, f32), corner: f32, fill: Color, unit: f32) -> Felt {
+    Felt::new(rect(c, half, unit), corner / unit, fill).shade_in(Color::BLACK)
 }
 
 /// `piece` (in points, as the menus' builders make it) as the stage draws
@@ -236,7 +290,7 @@ pub fn clear_of_stitches(felt: &Instance, text: [f32; 4]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gui::widgets::plate::{Clay, Felt};
+
     use iced::Color;
 
     /// A piece packed for the stage is the menus' piece at the stage's

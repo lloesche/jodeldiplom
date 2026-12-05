@@ -458,7 +458,7 @@ really found, as its workers tell it: never a progress they did not tell.
   slider or the seek bar is held; no key brings them up. They fade in and
   out over 0.2 s, and out 1.5 s after the pointer leaves the bottom (or
   the window); they take clicks exactly while they show at all. The
-  stage's progress (its bar, marks and ring) and the bar never show at
+  stage's progress (its felt ribbon, its phrases' clay and the time left's patch and LEDs) and the bar never show at
   once: the progress sinks and fades in the fade's first half, the bar
   comes in its second (and the other way round as they go). The pointer
   has its own rule, as in a video player: while the mode shows it hides

@@ -1111,22 +1111,33 @@ The song's notes show (`p` hides them): from the voice's melody, each
 lead word on its own (backing words in parentheses none; a word without
 a pitch of its own between its neighbours').
 
-**In the window** (where it draws with the GPU) they run as a lane
+**In the window** (where it draws with the GPU) they run along a lane
 across the upper half of the screen towards a playhead a little left of
-the middle: each word a pill as high as its longest note, as long as it
-is sung (its text made smaller to fit before the next word), 4 s of the
-song ahead of the playhead. Your voice is an arrow at the playhead,
-gliding to your pitch (a spring that settles in about 40 ms, at any frame
-rate); behind it the words you hit fill gold (a paler gold where close),
-your line runs where you did not, and sparks fly off the arrow and drift
-by with the lane, more on the note, a burst on a word hit and a bigger one
-as the multiplier goes up. The line sung (filling word by word) and the
-next are at the bottom, and along the bottom edge the song's progress,
-its sung stretches apart from the breaks and instrumental parts (4 s or
-more without singing). All of it is drawn by the GPU each frame (shapes
-as signed distances in one shader, the text from an atlas), over the
-song's story's scenes (the blurred cover with the game off); nothing of it
-is painted by the processor frame by frame.
+the middle, 4 s of the song ahead of it. The stage is felt and clay
+(`docs/felt-plan.md`): the lane an opaque band of the theme's felt,
+stitched round, its pitches' rows pressed in as grooves, the playhead a
+peg of the accent's clay. Each word is a string of dough through its
+notes, as long as it is sung (its text made smaller to fit before the
+next word; a one-note word a straight piece of clay), its label on its
+flattest stretch. Every word of a song is in one pair of doughs from the
+theme's list, chosen by its cover's colours (else fixed by the song): the
+unsung background dough (Classic's first pair, yellow, in the default
+look), and the dough your singing pushes in from the word's start,
+kneaded in only at the front, its leftover streaks narrower the better
+you sing. The tier never shows as the pushed colour: it shows as the
+word's glow, its sparkles (none at Good, dense at Diva) and its confetti
+(more the longer the streak). Your voice is a glowing bead of clay at
+the playhead, gliding to your pitch (a spring that settles in about
+40 ms, at any frame rate), a trail of smaller beads behind it, sparks
+off it on the note. A word missed turns grey and is squashed flat. The
+line sung (filling word by word, the part sung in the accent) and the
+next are plain at the bottom on a soft felt pill, and along the bottom
+edge the song's progress, its sung stretches apart from the breaks and
+instrumental parts (4 s or more without singing). All of it is drawn by
+the GPU each frame (shapes as signed distances, the felt and clay by the
+menus' own material, the dough kneaded in a compute pass, the text from
+an atlas), over the song's story's scenes (the blurred cover with the
+game off); nothing of it is painted by the processor frame by frame.
 
 As you sing, the microphone's pitch (YIN, 100 frames a second, at the
 time in the song it was sung: the output frame playing as it was caught,
@@ -1146,8 +1157,9 @@ score (a seek back, another song) shows at once.
 Words hit in a row are a streak, climbing the multiplier's rungs, each
 named after a tier: 8 make it ×2 (Good), 20 ×4 (Great), 40 ×8 (Awesome),
 75 ×16 (Amazing), 120 ×32 (Diva). It shows over the playhead as
-"×16", popping as it goes up a rung, and left of it a dark pill with the
-rung's name in its tier's colour over the streak ("Amazing" over "82 in
+"×16" pressed into a disc of the accent's clay, popping as it goes up a
+rung, and left of it a patch of dark felt stitched in the tier's colour
+with the rung's name in its tier's colour over the streak ("Amazing" over "82 in
 a row"; the meter is right of the playhead); the points
 top right have the rung under them ("Amazing ×16"). A word missed ends
 it. Your
@@ -1162,9 +1174,12 @@ sang while it is sung (half as much as the original is heard on it is
 all of it), times how near the notes your
 pitch was, your timing, how steady your held notes, how long you held
 the long ones and whether you reached its top and bottom, each against
-the original's. The **shine meter** at the top fills as you sing a
-phrase and springs to its shine as it ends, its tier popping over it
-on a badge (drawn over the light, so the bloom never washes it out):
+the original's. The **shine meter** at the top (clay pressed into a
+groove in a stitched felt strip, the five tiers' marks clay LEDs that
+light as the clay passes them) fills as you sing a phrase and springs to
+its shine as it ends, its tier popping under it in plain bold letters in
+the tier's clay colour with a soft shade, tilted a little (drawn over the
+light, so the bloom never washes it out):
 **Good** (60 % of the original), **Great** (72 %), **Awesome** (80 %),
 **Amazing** (87 %), **Diva** (94 %, the pitch at 92 % of the original's
 too: the original from its second phrase on, a good take on a few
@@ -1328,35 +1343,35 @@ leaves, the clinks acorns dropping on wood, the chimes a kalimba, the
 register a handbell, the choir a warm hummed chord, a streak lost a
 branch creaking, and a warm radio DJ calls the tiers.
 The light blooms (the GPU draws it
-apart, at high range, blurs it and tone maps it over the frame). Along the bottom the song's progress shows
-each phrase sung in its tier's colour, a mark a phrase popping as its
-tier is decided (a little jackpot on Diva), and the time left in a ring
-that drains as the song goes, in the rainbow while you shine. In the
+apart, at high range, blurs it and tone maps it over the frame). Along the bottom the song's progress is a
+stitched felt ribbon, each phrase pressed into its groove as clay in its
+tier's colour as its tier is decided (a little jackpot on Diva), a bead
+of pale clay where the song is, and the time left on a felt patch
+ringed by 24 clay LEDs that drain as the song goes, in the tiers'
+colours while you shine. In the
 picture (no stage) the bar under the word you sing gets a rainbow edge,
 and a smaller burst a step up.
 
-The notes are **bubbles** that fill with a glowing liquid as you hit them
-(a gap of a consonant under 60 ms bridged), poured in from the note's
-start to a level: how much of it you hit. The liquid's front ripples and
-sloshes, and a light shimmers through it. The moment a word counts all
-its bubbles fill, the part already sung and the part to come: a quick
-sweep to full (0.2 s). In the last stretch the bubble strains, bulging a
-little and wobbling; full, the whole of it bursts (0.5 s) once its word
-is over, its end past the playhead: it overfills,
-bulging to about 1.3 times in 80 ms, then tears, its liquid splashing
-out in drops that arc out and fall, torn bits of its skin and a few
-sparkles flying with them, and it is gone: a faint wet sheen fades where
-it was, then the spot is empty (the word keeps its sung colour). A word
-you hold on after it counts (a long note) keeps its bubble full to its
-end: it pumps, slowly growing a little thicker and breathing, glowing
+The notes are **bubbles** that fill as you hit them (a gap of a
+consonant under 60 ms bridged), from the note's start to a level: how
+much of it you hit. On the stage a word's bubble is its string of dough,
+the pushed dough following how far it is filled; in the lyrics set in
+the middle it is a glowing liquid poured into the bar under the word,
+its front rippling. The moment a word counts all its bubbles fill, the
+part already sung and the part to come: a quick sweep to full (0.2 s).
+Full, the whole of it bursts (0.5 s) once its word is over, its end past
+the playhead: on the stage the string swells and glows in 80 ms, then
+flies apart into beads of its clay and chips of felt (the accent, its
+tier's colour, its pair's chips; more chips the higher the tier), which
+arc out, fall and fade; in the middle the liquid overfills and tears,
+splashing out in drops. A word you hold on after it counts (a long note)
+keeps its bubble full to its end: it grows a little thicker and glows
 more, then bursts the bigger the longer you held it (up to twice the
-drops, flying further, and a louder pop). A
-bubble only partly filled never bursts: it keeps its liquid at the level
-you sang. Each bubble bursts by your singing's own time
-(the song's less the delay, so you see the whole sweep and burst; a paused song holds them); sought back before what
-filled it, it shows again as it is. In the window the GPU draws the
-liquid and the bursts (a record a bubble, its surface, wobble, drops and
-bits worked out in its shaders), so they cost the processor nothing.
+crumbs or drops, flying further, and a louder pop). A bubble only partly
+filled never bursts: it keeps its level. Each bubble bursts by your
+singing's own time (the song's less the delay, so you see the whole sweep
+and burst; a paused song holds them); sought back before what filled it,
+it shows again as it is. In the window the GPU draws all of it.
 When a song ends its result is revealed, beat by beat over a few seconds,
 each beat with a sound: the title drops in, the points count up (faster
 and faster), the words hit fill their bar, the longest streak pops up,

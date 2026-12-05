@@ -528,7 +528,7 @@ impl Paint {
             // showing.
             let tint = Tint::of(backdrop.as_ref().map_or(&[][..], BackdropFrame::palette));
             stage.frame(
-                (&app.state, song),
+                (&app.state, song, app.art()),
                 &picture,
                 (size, place.scale),
                 (heard, dt),

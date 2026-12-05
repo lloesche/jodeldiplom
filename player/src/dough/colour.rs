@@ -3,10 +3,10 @@
 //! pigments' mixing in absorbance ([`mix`]: written here from the
 //! Beer-Lambert idea, a colour's absorbance being minus the log of its
 //! linear light, mixed by share), WCAG's contrast and the label's two inks
-//! ([`Ink`], [`ink_on`], [`ink_weight`]). The clay shader has twins of
-//! [`mix`] (`dough_mix`) and of [`ink_weight`] (`dough_ink`, over
-//! [`ink_split`] and [`INK_EASE`]); the render tests hold each label's
-//! glyphs to the ink these choose.
+//! ([`Ink`], crossing over round [`ink_split`]). The clay shader has twins
+//! of [`mix`] (`dough_mix`) and of the inks' cross-over (`dough_ink`, over
+//! [`ink_split`] and [`INK_EASE`]); the unit tests hold the split to the
+//! ink that reads better, the render tests each glyph to 3:1.
 
 /// A colour in sRGB, each channel 0 to 1.
 pub type Srgb = [f32; 3];
@@ -111,36 +111,15 @@ pub fn contrast(a: Srgb, b: Srgb) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// A word's label's ink: dark on light dough, light on dark.
+/// A word's label's two inks: dark on light dough, light on dark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ink {
-    /// The dark ink.
-    Dark,
-    /// The light ink.
-    Light,
-}
+pub struct Ink;
 
 impl Ink {
     /// The dark ink's colour.
     pub const DARK: Srgb = hex(0x2A253A);
     /// The light ink's colour.
     pub const LIGHT: Srgb = hex(0xFBF7EE);
-
-    /// Its colour.
-    pub fn colour(self) -> Srgb {
-        match self {
-            Ink::Dark => Ink::DARK,
-            Ink::Light => Ink::LIGHT,
-        }
-    }
-
-    /// The other ink.
-    pub fn other(self) -> Ink {
-        match self {
-            Ink::Dark => Ink::Light,
-            Ink::Light => Ink::Dark,
-        }
-    }
 }
 
 /// How far either side of [`ink_split`] the ink crosses over from light to
@@ -153,32 +132,36 @@ pub const INK_EASE: f32 = 0.2;
 pub fn ink_split() -> f32 {
     ((luminance(Ink::DARK) + 0.05) * (luminance(Ink::LIGHT) + 0.05)).sqrt() - 0.05
 }
-
-/// The ink a label takes on dough of `c`, and its contrast there.
-pub fn ink_on(c: Srgb) -> (Ink, f32) {
-    let ink = if luminance(c) >= ink_split() {
-        Ink::Dark
-    } else {
-        Ink::Light
-    };
-    (ink, contrast(ink.colour(), c))
-}
-
-/// How much of the dark ink a glyph on dough of luminance `lum` takes (0
-/// all light, 1 all dark): crossing over smoothly round [`ink_split`],
-/// half and half at it. The shader's `dough_ink`.
-pub fn ink_weight(lum: f32) -> f32 {
-    let (lo, hi) = (
-        ink_split() * (1.0 - INK_EASE),
-        ink_split() * (1.0 + INK_EASE),
-    );
-    let t = ((lum - lo) / (hi - lo)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ink a label takes on dough of `c` (dark: `true`), and its
+    /// contrast there.
+    fn ink_on(c: Srgb) -> (bool, f32) {
+        let dark = luminance(c) >= ink_split();
+        (dark, contrast(ink(dark), c))
+    }
+
+    /// The dark ink (`true`) or the light one.
+    fn ink(dark: bool) -> Srgb {
+        if dark {
+            Ink::DARK
+        } else {
+            Ink::LIGHT
+        }
+    }
+
+    /// How much of the dark ink a glyph on dough of luminance `lum` takes,
+    /// as the shader's `dough_ink` works it out.
+    fn ink_weight(lum: f32) -> f32 {
+        let (lo, hi) = (
+            ink_split() * (1.0 - INK_EASE),
+            ink_split() * (1.0 + INK_EASE),
+        );
+        let t = ((lum - lo) / (hi - lo)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
 
     /// Blue pushed into yellow mixes to green, not to a grey: the pigments'
     /// mixing (the round's own numbers: rgb(94, 186, 88)).
@@ -202,15 +185,15 @@ mod tests {
     /// in one of them (the outline is for the dough's shaded parts).
     #[test]
     fn the_ink_is_the_one_that_reads_better() {
-        assert_eq!(ink_on(hex(0xFFE805)).0, Ink::Dark);
-        assert_eq!(ink_on(hex(0x02509E)).0, Ink::Light);
-        assert_eq!(ink_on(hex(0x060505)).0, Ink::Light);
+        assert!(ink_on(hex(0xFFE805)).0);
+        assert!(!ink_on(hex(0x02509E)).0);
+        assert!(!ink_on(hex(0x060505)).0);
         for k in 0..=64 {
             let g = k as f32 / 64.0;
             for c in [[g, g, g], [g, 0.5 * g, 0.2], [0.1, g, 1.0 - g]] {
-                let (ink, reads) = ink_on(c);
-                let other = contrast(ink.other().colour(), c);
-                assert!(reads + 1e-4 >= other, "{c:?}: {ink:?} {reads} < {other}");
+                let (dark, reads) = ink_on(c);
+                let other = contrast(ink(!dark), c);
+                assert!(reads + 1e-4 >= other, "{c:?}: {dark} {reads} < {other}");
             }
         }
         // A mid grey reads at about 4.5 either way; nothing reads below
@@ -223,7 +206,7 @@ mod tests {
         assert_eq!(ink_weight(1.0), 1.0);
         for c in [hex(0xFFE805), hex(0x02509E), hex(0x814A98), hex(0xF48405)] {
             let dark = ink_weight(luminance(c)) >= 0.5;
-            assert_eq!(dark, ink_on(c).0 == Ink::Dark, "{c:?}");
+            assert_eq!(dark, ink_on(c).0, "{c:?}");
         }
         assert!(parse_hex("#a4e03a") == Some(hex(0xA4E03A)) && parse_hex("a4e03a").is_none());
     }

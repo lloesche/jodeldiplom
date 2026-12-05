@@ -179,6 +179,8 @@ fn scene(
                 glow: Color::TRANSPARENT,
                 emit: 0.0,
                 unit,
+                press: 0.0,
+                label: None,
             };
             (make, word.text, 24.0 * scale)
         })

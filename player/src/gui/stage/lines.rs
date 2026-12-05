@@ -3,11 +3,15 @@
 //! sung, the next smaller and dimmer under it, both moving up as the
 //! lines change (the one sung leaving upwards as it fades); the line sung
 //! in its lyric treatment, if the effects have one on it
-//! ([`crate::gui::fx::Text::Sung`]). Where they are is the lyric band
-//! ([`band`]), which the screen passes keep mostly clear.
+//! ([`crate::gui::fx::Text::Sung`]). They are plain, the part sung in the
+//! theme's accent, on a soft pill of the theme's ground felt as wide as
+//! the widest line shown. Where they are is the lyric band ([`band`]),
+//! which the screen passes keep mostly clear.
+
+use iced::Color;
 
 use super::gpu::Instance;
-use super::{rgba, Face, Stage, GOLD, WHITE};
+use super::{Face, Stage};
 use crate::gui::fx::{self, Frame, Text};
 use crate::view::karaoke::{KaraokePicture, LineKind, LyricLine};
 
@@ -91,6 +95,10 @@ impl Stage {
                 ));
             }
         }
+        // Each line's size and place, then the soft pill of felt they lie
+        // on, as wide as the widest shown (as far as it shows).
+        let mut runs = Vec::new();
+        let mut widest = 0.0f32;
         for (line, ty, scale, alpha) in drawn {
             let alpha = alpha * line.alpha as f32;
             if alpha <= 0.01 {
@@ -98,7 +106,36 @@ impl Stage {
             }
             // Smaller where it would not fit.
             let width = self.measure(Face::LINE, &line.text, big);
-            let scale = scale * (w * 0.92 / width.max(1.0)).min(1.0);
+            let scale = scale * (w * 0.84 / width.max(1.0)).min(1.0);
+            widest = widest.max(width * scale * alpha.min(1.0).sqrt());
+            runs.push((line, ty, scale, alpha, width));
+        }
+        if runs.is_empty() {
+            return;
+        }
+        let ui = &effects.theme.ui;
+        let unit = super::shapes::made::unit(h);
+        let (top, bottom) = band((x, y, w, h));
+        let pad = big * 0.5;
+        let half = (
+            (widest / 2.0 + big * 1.3).min(w * 0.48),
+            (bottom - top) / 2.0 + pad,
+        );
+        let pill = super::shapes::made::felt_at(
+            (x + w / 2.0, (top + bottom) / 2.0),
+            half,
+            half.1,
+            Color {
+                a: 0.84,
+                ..ui.ground
+            },
+            unit,
+        )
+        .height(0.35)
+        .seed(super::shapes::made::role::LYRICS);
+        out.push(super::shapes::made::instance(&pill.piece(), unit));
+        let ink = |c: Color, a: f32| [c.r, c.g, c.b, a];
+        for (line, ty, scale, alpha, width) in runs {
             let lw = width * scale;
             let lx = x + (w - lw) / 2.0;
             let split = if line.kind == LineKind::Current {
@@ -115,15 +152,21 @@ impl Stage {
             } else {
                 f32::NEG_INFINITY
             };
-            // A dark outline, so it reads over any cover as it scrolls.
-            let run = self.outlined_text(
+            // Plain on its pill: the line coming dimmer, the part sung in
+            // the accent.
+            let rest = if line.kind == LineKind::Current {
+                ink(ui.ink, 0.97 * alpha)
+            } else {
+                ink(ui.dim_ink, alpha)
+            };
+            let run = self.text(
                 out,
                 Face::LINE,
                 &line.text,
                 (big, scale),
                 (lx, ty),
                 split,
-                (rgba(WHITE, 0.95 * alpha), rgba(GOLD, alpha)),
+                (rest, ink(ui.accent, alpha)),
             );
             let sung = run.filter(|_| line.kind == LineKind::Current);
             if let (Some(run), Some(t)) = (sung, treat) {

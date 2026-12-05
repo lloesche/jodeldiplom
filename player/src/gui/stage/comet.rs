@@ -1,15 +1,20 @@
-//! The singer's arrow's comet tail: a glow tapering back along the path
-//! the arrow took (its places as the lane carries them away), so it curves
-//! as the voice went, with stardust sprinkled along it (sparks thrown off
-//! the arrow slowly, [`DUST`] a second, carried away with the lane).
+//! The singer's bead's trail: beads of clay shrinking back along the path
+//! the singer took (its places as the lane carries them away), so it
+//! curves as the voice went, with stardust sprinkled along it (sparks
+//! thrown off the singer slowly, [`DUST`] a second, carried away with the
+//! lane).
 
 use std::collections::VecDeque;
 
-use super::{disc, rgba, Instance, Lane, Rgb, WHITE};
-use jodel_looks::math::mix3;
+use iced::Color;
 
-/// How long a tail the comet has: the arrow's places this far back.
+use super::shapes::made::{self, role};
+use super::{Instance, Lane};
+
+/// How long a trail it has: the singer's places this far back.
 const LONG: f64 = 0.4;
+/// How many beads trail the singer.
+const BEADS: usize = 9;
 /// Stardust off the arrow a second.
 pub const DUST: f32 = 90.0;
 
@@ -38,31 +43,53 @@ impl Comet {
         }
     }
 
-    /// The tail into `out` on `lane`: in `color`, for pills `p` high, as
-    /// much as the arrow shows (`shown`). Thickest at the arrow, thinning
-    /// and fading back along its path.
-    pub fn draw(&self, out: &mut Vec<Instance>, lane: &Lane, (color, p): (Rgb, f32), shown: f32) {
+    /// Where it was down at `t` (the song's time), between its places;
+    /// none before its first.
+    fn y_at(&self, t: f64) -> Option<f32> {
+        let i = self.path.partition_point(|&(at, _)| at < t);
+        let b = *self.path.get(i)?;
+        let Some(&a) = i.checked_sub(1).and_then(|k| self.path.get(k)) else {
+            return (b.0 - t < 1e-9).then_some(b.1);
+        };
+        let f = ((t - a.0) / (b.0 - a.0).max(1e-9)) as f32;
+        Some(a.1 + (b.1 - a.1) * f)
+    }
+
+    /// The trail into `out` on `lane`: [`BEADS`] beads of `color`'s clay
+    /// (a little lighter) back along its path, evenly in time, smaller and
+    /// fainter the further back, for pills `p` high, as much as the singer
+    /// shows (`shown`), at `unit` pixels a point.
+    pub fn draw(
+        &self,
+        out: &mut Vec<Instance>,
+        lane: &Lane,
+        (color, p): (Color, f32),
+        (shown, unit): (f32, f32),
+    ) {
         let Some(&(now, _)) = self.path.back() else {
             return;
         };
-        for &(t, y) in &self.path {
-            let left = 1.0 - ((now - t) / LONG) as f32;
-            if left <= 0.0 {
-                continue;
-            }
-            let r = p * 0.1 * left.powf(0.7);
-            let core = mix3(WHITE, color, 1.0 - left);
-            out.push(disc(
-                (lane.x(t), y),
-                r,
-                rgba(core, 0.55 * shown * left.powf(1.4)),
-                rgba(color, 0.22 * shown * left),
-                p * 0.25 * left,
+        let tone = crate::gui::style::mix(color, Color::WHITE, 0.25);
+        for i in 1..=BEADS {
+            let back = LONG * i as f64 / (BEADS + 1) as f64;
+            let Some(y) = self.y_at(now - back) else {
+                break;
+            };
+            let left = 1.0 - (back / LONG) as f32;
+            let r = p * 0.15 * left.powf(0.6);
+            let bead = made::clay_at((lane.x(now - back), y), (r, r), tone, unit)
+                .bead()
+                .height(0.4)
+                .emit(0.6)
+                .seed(role::TRAIL)
+                .salt(i as u32);
+            out.push(made::instance(
+                &bead.piece().faded(shown * left.sqrt()),
+                unit,
             ));
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

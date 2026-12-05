@@ -389,13 +389,13 @@ fn dough_ink(o: Out, p: vec2<f32>) -> vec4<f32> {
         }
     }
     // The halo's ink: whichever stands further from the letter's ink as
-    // it is (mid-way over, a grey: dark round it until the grey is darker
-    // than the split, light after).
+    // it is (mid-way over, a grey: dark round it while the grey is lighter
+    // than the split, light once darker), crossing over between the two in
+    // a narrow band of the grey round the split, never in one frame.
     let ink = mix(DOUGH_INK_LIGHT, DOUGH_INK_DARK, dark);
-    var halo_ink = DOUGH_INK_DARK;
-    if dot(ink, vec3<f32>(0.2126, 0.7152, 0.0722)) < DOUGH_INK_SPLIT {
-        halo_ink = DOUGH_INK_LIGHT;
-    }
-    let halo =ring * (1.0 - a) * mix(DOUGH_HALO, 1.0, crossing);
+    let grey = dot(ink, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let to_dark = smoothstep(DOUGH_INK_SPLIT * (1.0 - DOUGH_HALO_BAND), DOUGH_INK_SPLIT * (1.0 + DOUGH_HALO_BAND), grey);
+    let halo_ink = mix(DOUGH_INK_LIGHT, DOUGH_INK_DARK, to_dark);
+    let halo = ring * (1.0 - a) * mix(DOUGH_HALO, 1.0, crossing);
     return surface_out(halo_ink, halo, vec4<f32>(0.0), vec3<f32>(0.0), screen.srgb > 0.5);
 }

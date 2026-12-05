@@ -82,6 +82,9 @@ const GRID_BASE: u32 = SLOTS * STRIP_CELLS;
 const CELL: u64 = 4;
 /// The dye buffer's bytes: the strips, then the grids.
 const DYE_BYTES: u64 = (GRID_BASE as u64 + (SLOTS * GRID_CELLS) as u64) * CELL;
+// The kneading binds the grids as a range of their own: its offset must
+// keep the storage offsets' alignment (256 bytes, WebGPU's most).
+const _: () = assert!((GRID_BASE as u64 * CELL).is_multiple_of(256));
 
 /// A step of a word as the shader takes it (`struct Step`; the names
 /// [`crate::dough::push::At`]'s and `knead.wgsl`'s).
@@ -463,6 +466,7 @@ impl Kneader {
             entries: &[
                 storage_entry(0, CELL),
                 storage_entry(2, 16),
+                storage_entry(3, CELL),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::COMPUTE,
@@ -621,9 +625,23 @@ impl Kneader {
                 label: Some("jodeldiplom dough"),
                 layout: &self.layout,
                 entries: &[
+                    // The strips and the grids: the same buffer in two
+                    // ranges that never meet.
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: self.dye.as_entire_binding(),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.dye,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(GRID_BASE as u64 * CELL),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.dye,
+                            offset: GRID_BASE as u64 * CELL,
+                            size: wgpu::BufferSize::new(DYE_BYTES - GRID_BASE as u64 * CELL),
+                        }),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,

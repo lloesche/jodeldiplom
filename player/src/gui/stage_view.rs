@@ -87,13 +87,14 @@ impl StageView {
 
     /// A frame of the mode: `picture` in a window of `size` pixels at
     /// `scale` (its points), `heard` seconds into the song (as `song` has
-    /// it heard, once analysed), `dt` seconds after the last; the result
+    /// it heard, once analysed; `art` its cover, what its words' doughs are
+    /// chosen by), `dt` seconds after the last; the result
     /// screen in `tint` while one shows: the stage is stepped and waits for
     /// the next frame on screen, over `backdrop`. The mode just come, its
     /// score shows at once.
     pub fn frame(
         &self,
-        (state, song): (&State, Option<&Song>),
+        (state, song, art): (&State, Option<&Song>, Option<&crate::work::art::Art>),
         picture: &KaraokePicture,
         (size, scale): ((u32, u32), f32),
         (heard, dt): (f64, f32),
@@ -112,7 +113,10 @@ impl StageView {
         shared.backdrop = backdrop;
         let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
         let song = (
-            &super::stage::Song::of(state, song, signals),
+            &super::stage::Song {
+                picture: art,
+                ..super::stage::Song::of(state, song, signals)
+            },
             super::stage::wanted(state),
         );
         let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);
@@ -347,7 +351,7 @@ mod tests {
         let size = ((640, 384), 1.0);
         let at = (0.0, 1.0 / 60.0);
         view.frame(
-            (&state, None),
+            (&state, None, None),
             &scored(points),
             size,
             at,

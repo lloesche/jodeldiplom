@@ -17,7 +17,9 @@
 // put into a grid of square cells over its strip (`knead_clear`,
 // `knead_splat`), each cell holding the one bit it has, which the clay
 // shader reads round each pixel. The grids lie in the dye buffer after the
-// strips (`GRID_BASE`).
+// strips (`GRID_BASE`), bound here as a range of their own (`grids`), so
+// the strips' cells are loaded and stored plainly and only the grids'
+// splat is atomic.
 //
 // The constants come before it (`knead.rs`: `DYE_S`, `DYE_T`, the zone's
 // shape, the grid's, `BITS_MAX`, `KNEAD_WORDS`), and the plates' maths
@@ -70,10 +72,11 @@ struct Round {
     steps: array<Step, KNEAD_WORDS>,
 };
 
-// Each cell its share of the new dough (an f32's bits), the strips first,
-// then each slot's grid of bits (packed: a chip or not, the bit's own
-// number, where in the cell; 0 none).
-@group(0) @binding(0) var<storage, read_write> dye: array<atomic<u32>>;
+// The strips: each cell its share of the new dough.
+@group(0) @binding(0) var<storage, read_write> dye: array<f32>;
+// Each slot's grid of bits (packed: a chip or not, the bit's own number,
+// where in the cell; 0 none): the same buffer from `GRID_BASE` on.
+@group(0) @binding(3) var<storage, read_write> grids: array<atomic<u32>>;
 @group(0) @binding(1) var<uniform> rounds_in: Round;
 // Each word's bits: where along and across, where across it was when the
 // fold moving it reached it, which fold that is (-1 none); not come in
@@ -88,11 +91,11 @@ fn cell_at(slot: u32, layer: u32, i: u32, j: u32) -> u32 {
 }
 
 fn load(slot: u32, layer: u32, i: u32, j: u32) -> f32 {
-    return bitcast<f32>(atomicLoad(&dye[cell_at(slot, layer, i, j)]));
+    return dye[cell_at(slot, layer, i, j)];
 }
 
 fn store(slot: u32, layer: u32, i: u32, j: u32, v: f32) {
-    atomicStore(&dye[cell_at(slot, layer, i, j)], bitcast<u32>(clamp(v, 0.0, 1.0)));
+    dye[cell_at(slot, layer, i, j)] = clamp(v, 0.0, 1.0);
 }
 
 // The layer read between its cells at (`fi`, `fj`) cells, linearly, its
@@ -404,7 +407,7 @@ fn knead_clear(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= GRID_CELLS {
         return;
     }
-    atomicStore(&dye[GRID_BASE + st.slot * GRID_CELLS + id.x], 0u);
+    atomicStore(&grids[st.slot * GRID_CELLS + id.x], 0u);
 }
 
 // A word's bits put into its grid of square cells (`grid_along` of them
@@ -434,5 +437,5 @@ fn knead_splat(@builtin(global_invocation_id) id: vec3<u32>) {
         chip = 1u;
     }
     let v = (chip << 31u) | (k << 18u) | (sf << 9u) | tf;
-    atomicMax(&dye[GRID_BASE + st.slot * GRID_CELLS + cj * BITS_ALONG + ci], v);
+    atomicMax(&grids[st.slot * GRID_CELLS + cj * BITS_ALONG + ci], v);
 }

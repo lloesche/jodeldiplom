@@ -883,8 +883,9 @@ fn after_a_track_change_the_next_block_is_blank_until_its_analysis_is_in() {
 }
 
 /// Karaoke mode's stage on the GPU: a word ahead of the playhead shows as
-/// its pill, one sung and hit as gold, the singer's arrow at the playhead,
-/// over its ground (black, without a backdrop). Skipped (with a note)
+/// its string of unsung dough, one counted with the pushed dough along
+/// it, the singer's bead at the playhead, over its ground (black,
+/// without a backdrop). Skipped (with a note)
 /// without a GPU.
 #[test]
 fn the_stage_draws_the_lane_over_its_ground() {
@@ -929,10 +930,10 @@ fn the_stage_draws_the_lane_over_its_ground() {
         &lyrics,
         &jodeldiplom::core::singing::melodic(&melody),
     );
-    // Sung on the note for its first 0.06 s (too little to count: "la"
-    // keeps its liquid there), then heard up to 0.5 s.
+    // Sung on the note for its first 0.2 s (it counts: "la" swept full),
+    // then heard up to 0.5 s.
     for i in 0..=50 {
-        singing.hear(f64::from(i) / 100.0, (i <= 5).then_some(6000.0));
+        singing.hear(f64::from(i) / 100.0, (i <= 20).then_some(6000.0));
     }
     let (w, h) = (800u32, 450u32);
     let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
@@ -959,15 +960,15 @@ fn the_stage_draws_the_lane_over_its_ground() {
     let rgb = |c: u32| ((c >> 16) & 255, (c >> 8) & 255, c & 255);
     let lane = Lane::new(area, now);
     let height = |cents: f64| singing.notes.lines[0].height(cents);
-    // "lo" ahead: its pill's glass, grey.
+    // "lo" ahead: its string of the unsung dough, Classic's yellow.
     let (r, g, b) = rgb(at(lane.x(1.5), lane.y(height(6700.0)) + 2.0));
     assert!(
-        r > 15 && (r as i32 - b as i32).abs() < 12,
-        "the pill ahead: {r} {g} {b}"
+        r > 180 && g > 150 && b < r - 40,
+        "the string ahead: {r} {g} {b}"
     );
-    // "la" sung on its note: gold behind the playhead.
-    let (r, g, b) = rgb(at(lane.x(0.03), lane.y(height(6000.0)) + 4.0));
-    assert!(r > 180 && g > 100 && b < 120, "the hit: {r} {g} {b}");
+    // "la" counted: the pushed dough (lavender) along it.
+    let (r, g, b) = rgb(at(lane.x(0.3), lane.y(height(6000.0)) + 4.0));
+    assert!(b > g + 15, "the push: {r} {g} {b}");
     // Nothing far above the lane.
     assert_eq!(at(w as f32 / 2.0, 2.0), 0);
 }

@@ -19,25 +19,44 @@
 //! processor gives the GPU only where each is and when it changed
 //! ([`super::shapes::glory`], [`crate::gui::fx`]).
 
-use super::gpu::{Instance, Shape, StageFrame};
+use iced::Color;
+
+use super::gpu::StageFrame;
+use super::shade::Shade;
 use super::shapes::glory::{meter_fill, position, MARKS};
-use super::{rgba, Face, Lane, Stage, BREAK, GOLD, PROGRESS, WHITE};
+use super::shapes::made;
+use super::{rgba, Face, Lane, Stage, BREAK, PROGRESS};
 use crate::core::shine::{Shone, Tier};
 use crate::core::singing::{Cue, Singing};
-use crate::gui::fx::{self, At, Frame, Text};
+use crate::gui::fx::{At, Frame};
 use crate::gui::shine::Glow;
 use crate::gui::streak::Step;
+use crate::gui::widgets::plate;
 use crate::theme::Theme;
 
 /// How long a tier's name shows under the meter, in seconds.
 const VERDICT: f32 = 1.8;
+/// How far a tier's name over the meter is tilted (radians, a little
+/// up to the right).
+const TILT: f32 = -0.07;
 /// How far the progress sinks as the controls come up, a share of the
 /// height.
 const SINK: f32 = 0.03;
 /// A phrase with no tier's colour: a cool grey.
 const NONE: [f32; 3] = [0.55, 0.6, 0.7];
-/// How large the mark of a phrase with no tier is, in the bar's heights.
-const NONE_MARK: f32 = 1.8;
+/// How many clay LEDs ring the time left.
+const CLOCK_LEDS: usize = 24;
+
+/// `c` (sRGB) as a colour `a` opaque.
+fn colour(c: [f32; 3], a: f32) -> Color {
+    Color::from_rgba(c[0], c[1], c[2], a)
+}
+
+/// The clay colour a shout in `tier`'s colour `c` is lettered in: a little
+/// deeper and richer than the light, as clay is.
+pub(super) fn shout_clay(c: [f32; 3]) -> [f32; 3] {
+    c.map(|v| (v * 0.92).powf(1.08))
+}
 
 /// A tier's colour in `theme` (sRGB; [`crate::theme::Theme::color`]);
 /// none's a cool grey.
@@ -138,13 +157,6 @@ pub struct Where {
     pub now: f64,
     pub clock: f64,
     pub gone: f32,
-}
-
-/// A shape of `k` over `quad` with its numbers.
-fn shape(k: Shape, quad: [f32; 4], shape: [f32; 4], color: [f32; 4], params: [f32; 3]) -> Instance {
-    Instance::of(k, quad, shape)
-        .colors(color, [0.0; 4])
-        .params(params)
 }
 
 impl Stage {
@@ -270,21 +282,65 @@ impl Stage {
             }
         }
         // Over everything (the bursts falling through it, the light's bloom),
-        // so it always reads.
+        // so it always reads: a strip of felt, a groove sunk into it, the
+        // clay pressed into the groove as far as the fill, the tiers' marks
+        // as clay LEDs lit as the fill passes them.
         let m = &self.run.meter;
-        d.top.push(shape(
-            Shape::Meter,
-            [
-                mx - half.0 - pad,
-                my - half.1 - pad,
-                mx + half.0 + pad,
-                my + half.1 + pad,
-            ],
-            [mx, my, half.0, half.1],
-            [1.0; 4],
-            [m.from, m.to, m.since],
-        ));
-        // The tier's name, popping and fading (unless shouted).
+        let fill = meter_fill(m.from, m.to, m.since, clock).clamp(0.0, 1.0);
+        let theme = effects.theme;
+        let ui = &theme.ui;
+        let unit = made::unit(at.area.3);
+        let strip = made::felt_at(
+            (mx, my),
+            (half.0 + pad * 0.8, half.1 + pad * 0.8),
+            pad + half.1,
+            ui.panel,
+            unit,
+        )
+        .height(0.8)
+        .stitch(ui.stitch)
+        .seed(made::role::METER);
+        d.top.push(made::instance(&strip.piece(), unit));
+        let groove = made::felt_at((mx, my), half, half.1, ui.ground, unit)
+            .height(-0.8)
+            .seed(made::role::METER_GROOVE);
+        d.top.push(made::instance(&groove.piece(), unit));
+        let reached = MARKS
+            .iter()
+            .rposition(|&mk| fill + 1e-4 >= mk)
+            .map(|i| Tier::ALL[i]);
+        let inner = half.1 * 0.8;
+        let long = (2.0 * half.0 * fill).max(2.0 * inner);
+        if fill > 0.002 {
+            let c = (mx - half.0 + long / 2.0, my);
+            let tone = reached.map_or(ui.clay, |t| colour(theme.color(t), 1.0));
+            let mut clay = made::clay_at(c, (long / 2.0, inner), tone, unit)
+                .height(0.6)
+                .seed(made::role::METER_FILL);
+            if reached.is_some() {
+                clay = clay
+                    .glow(colour(theme.color(reached.unwrap_or(Tier::TOP)), 0.6))
+                    .emit(0.3);
+            }
+            d.top.push(made::instance(&clay.piece(), unit));
+        }
+        for (i, &mk) in MARKS.iter().enumerate() {
+            let c = (mx - half.0 + 2.0 * half.0 * mk, my);
+            let r = (half.1 * 0.42).max(1.5);
+            let lit = if fill + 1e-4 >= mk { 1.0 } else { 0.0 };
+            let led = plate::led_clay(
+                made::rect(c, (r, r), unit),
+                colour(theme.color(Tier::ALL[i]), 1.0),
+                lit,
+            )
+            .seed(made::role::MARK + i as u32)
+            .shade_in(Color::BLACK)
+            .piece();
+            d.top.push(made::instance(&led, unit));
+        }
+        // The tier's name, popping and fading (unless shouted): plain bold
+        // letters in the tier's clay colour, a soft shade under them,
+        // tilted a little (lettering B).
         let Some((p, t)) = self.run.meter.shown.filter(|_| !self.run.meter.shouted) else {
             return;
         };
@@ -297,20 +353,20 @@ impl Stage {
         };
         let label = verdict(tier);
         let tw = self.measure(Face::SHOUT, &label, px);
-        // Over the meter, its middle on the meter's.
-        let ty = my - self.cap_middle(Face::SHOUT, px) + super::COVER_PAD as f32;
-        let c = tier_color(effects.theme, Some(tier));
-        // On a badge of its own over the meter, ringed in the tier's colour,
-        // over the light (its bloom would wash it out); both popping round
-        // the meter's middle and fading as the shader times them
-        // ([`super::shapes::glory::label_pop`]).
-        let half = verdict_half(tw, px);
-        let m = half.0.max(half.1) * 2.0;
-        let quad = [mx - m, my - m, mx + m, my + m];
-        let badge = Instance::of(Shape::Badge, quad, [mx, my, half.0, half.1]);
-        let badge = badge.colors([0.04, 0.03, 0.09, 0.82], rgba(c, 0.9));
-        d.top.push(badge.params([t, VERDICT, (px * 0.06).max(1.5)]));
-        let text = self.text(
+        // Under the meter's strip, over the lane's top.
+        let cy = my + half.1 + pad * 0.8 + px * 0.5;
+        let ty = cy - self.cap_middle(Face::SHOUT, px) + super::COVER_PAD as f32;
+        let c = shout_clay(tier_color(theme, Some(tier)));
+        let from = d.top.len();
+        let at = ((mx - tw / 2.0, ty), f32::INFINITY);
+        self.shade(
+            &mut d.top,
+            (Face::SHOUT, &label),
+            (px, 1.0),
+            at,
+            (Shade::DROP, 1.0),
+        );
+        self.text(
             &mut d.top,
             Face::SHOUT,
             &label,
@@ -319,19 +375,22 @@ impl Stage {
             f32::NEG_INFINITY,
             (rgba(c, 1.0), rgba(c, 1.0)),
         );
-        if let Some(text) = text {
-            text.shape = [mx, my, t, VERDICT];
-            if let Some(treat) = fx::treatment(Text::Shout, effects) {
-                treat.apply(text);
-            }
+        // Each copy and the letters popping round their middle and fading
+        // as the shader times them ([`super::shapes::glory::label_pop`]).
+        for i in &mut d.top[from..] {
+            i.shape = [mx, cy, t, VERDICT];
+            i.params[2] = TILT;
         }
     }
-
-    /// The song's progress along the bottom: its sung stretches, the part
-    /// sung coloured by the tiers its phrases reached, a mark a phrase, the
-    /// time left in its ring; sunk and faded as far as it has gone for the
-    /// controls (none once gone); the effects' bursts from a phrase's mark
-    /// the moment it is decided (a little jackpot at the top).
+    /// The song's progress along the bottom: a felt ribbon, stitched, a
+    /// groove sunk along it, the song's sung stretches a little raised in
+    /// it, each phrase decided pressed in as clay in its tier's colour,
+    /// the thumb a bead of pale clay where the song is; the time left on a
+    /// felt patch ringed by clay LEDs that drain as the song goes (in the
+    /// tiers' colours round the ring while the singing shines); sunk and
+    /// faded as far as it has gone for the controls (none once gone); the
+    /// effects' bursts from a phrase the moment it is decided (a little
+    /// jackpot at the top).
     fn progress(
         &mut self,
         d: &mut StageFrame,
@@ -345,25 +404,39 @@ impl Stage {
         };
         let (x, y, w, h) = at.area;
         let now = at.now;
+        let theme = effects.theme;
+        let ui = &theme.ui;
+        let unit = made::unit(h);
+        let shows = 1.0 - at.gone;
         // The ring at the right, inside the window however narrow (the bar
         // ends short of it).
         let px = (h * 0.024).round().clamp(10.0, 44.0);
         let (radius, thick) = (px * 1.75, (px * 0.22).max(2.5));
         let ring_x = (x + w * 0.905 + radius).min(x + w - radius - thick * 3.0);
+        let bh = (h * 0.0045).max(2.5);
+        // The ribbon, its felt round the groove, ends short of the time
+        // left's patch.
         let (bx0, bx1) = (
             x + w * 0.06,
-            (x + w * 0.88).min(ring_x - radius - w * 0.025),
+            (x + w * 0.88).min(ring_x - radius - thick * 1.6 - bh * 2.6 - w * 0.015),
         );
         let by = y + h * (PROGRESS + SINK * at.gone);
-        let first = d.instances.len();
-        let bh = (h * 0.0045).max(2.5);
         let bx = |t: f64| bx0 + (bx1 - bx0) * (t / length).clamp(0.0, 1.0) as f32;
-        let bar = |c, half, color| super::pill(c, half, color, [0.0; 4], 0.0, 0.0, 0.0);
-        d.instances.push(bar(
-            ((bx0 + bx1) / 2.0, by),
-            ((bx1 - bx0) / 2.0, bh * 0.6),
-            rgba(WHITE, 0.12),
-        ));
+        let put = |d: &mut StageFrame, piece: plate::Piece| {
+            d.instances.push(made::instance(&piece.faded(shows), unit));
+        };
+        let mid = ((bx0 + bx1) / 2.0, by);
+        let half = ((bx1 - bx0) / 2.0, bh);
+        let ribbon = made::felt_at(mid, (half.0 + bh * 2.6, bh * 3.4), bh * 3.4, ui.panel, unit)
+            .height(0.7)
+            .stitch(ui.stitch)
+            .inset(plate::inset::CLOSE)
+            .seed(made::role::RIBBON_STRIP);
+        put(d, ribbon.piece());
+        let groove = made::felt_at(mid, half, bh, ui.ground, unit)
+            .height(-0.8)
+            .seed(made::role::PROGRESS_GROOVE);
+        put(d, groove.piece());
         let mut stretches: Vec<(f64, f64)> = Vec::new();
         for n in singing.notes.lines.iter().flat_map(|l| l.notes.iter()) {
             match stretches.last_mut() {
@@ -372,25 +445,20 @@ impl Stage {
             }
         }
         stretches.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (a, b) in &stretches {
+        for (k, (a, b)) in stretches.iter().enumerate() {
             let (xa, xb) = (bx(*a), bx(*b));
-            d.instances.push(bar(
+            let stretch = made::felt_at(
                 ((xa + xb) / 2.0, by),
-                (((xb - xa) / 2.0).max(bh), bh),
-                rgba(WHITE, 0.3),
-            ));
+                (((xb - xa) / 2.0).max(bh * 0.7), bh * 0.7),
+                bh * 0.7,
+                ui.raised,
+                unit,
+            )
+            .height(-0.3)
+            .seed(made::role::STRETCH)
+            .salt(k as u32);
+            put(d, stretch.piece());
         }
-        // The part sung: gold up to now, each phrase that shone in its
-        // tier's colour over it.
-        let at_now = bx(now);
-        d.instances.extend(super::fill(
-            ((bx0 + bx1) / 2.0, by),
-            ((bx1 - bx0) / 2.0, bh),
-            (bx0, at_now),
-            rgba(super::GOLD_TOP, 0.95),
-            rgba(super::GOLD_DEEP, 0.8),
-            bh * 3.0,
-        ));
         let decided: Vec<(Shone, f64)> = singing
             .happenings()
             .iter()
@@ -403,28 +471,26 @@ impl Stage {
             let (Some(first), Some(last)) = (line.notes.first(), line.notes.last()) else {
                 continue;
             };
-            let Some((p, when)) = decided.iter().find(|(p, _)| p.line == l) else {
+            let Some((p, _)) = decided.iter().find(|(p, _)| p.line == l) else {
                 continue;
             };
             let (xa, xb) = (bx(first.start), bx(last.end));
-            let c = tier_color(effects.theme, p.tier);
-            d.instances.push(bar(
+            let tone = match p.tier {
+                Some(t) => colour(theme.color(t), 1.0),
+                None => colour(NONE, 1.0),
+            };
+            let phrase = made::clay_at(
                 ((xa + xb) / 2.0, by),
-                (((xb - xa) / 2.0).max(bh), bh * 1.15),
-                rgba(c, 0.95),
-            ));
-            let r = bh * p.tier.map_or(NONE_MARK, |t| t.spec().mark);
-            let m = r * 6.0;
-            d.instances.push(shape(
-                Shape::Mark,
-                [xb - m, by - m, xb + m, by + m],
-                [xb, by, r, 0.0],
-                rgba(c, 1.0),
-                [*when as f32, 0.0, 0.0],
-            ));
+                (((xb - xa) / 2.0 - bh * 0.3).max(bh * 0.8), bh * 0.8),
+                tone,
+                unit,
+            )
+            .height(0.5)
+            .seed(made::role::PHRASE)
+            .salt(l as u32);
+            put(d, phrase.piece());
         }
-        // The effects' bursts from a phrase's mark the moment it is
-        // decided.
+        // The effects' bursts from a phrase the moment it is decided.
         if let Some(p) = fresh.filter(|_| at.gone < 0.5) {
             let mark = At::Mark {
                 at: (bx(p.end), by),
@@ -433,35 +499,49 @@ impl Stage {
             };
             self.effects_at(&mark, effects, (&mut Vec::new(), &mut d.light_sprays));
         }
-        // The playhead's point on it.
-        d.instances.push(super::disc(
-            (at_now, by),
-            bh * 1.7,
-            rgba([1.0, 0.98, 0.9], 1.0),
-            rgba(GOLD, 0.6),
-            bh * 5.0,
-        ));
-        // The time left, in its ring.
+        // The thumb where the song is.
+        let r = bh * 2.4;
+        let thumb = made::clay_at((bx(now), by), (r, r), ui.thumb, unit).seed(made::role::THUMB);
+        put(d, thumb.piece());
+        // The time left: a felt patch ringed by LEDs draining.
         let left = (length - now.max(0.0)).max(0.0);
+        let share = (left / length).clamp(0.0, 1.0) as f32;
+        let rc = (ring_x, by);
+        let patch = made::felt_at(
+            rc,
+            (radius + thick * 1.6, radius + thick * 1.6),
+            radius * 2.0,
+            ui.raised,
+            unit,
+        )
+        .height(0.9)
+        .stitch(ui.stitch)
+        .inset(plate::inset::CLOSE)
+        .seed(made::role::CLOCK);
+        put(d, patch.piece());
+        let shining = shine.level > 0.0;
+        for i in 0..CLOCK_LEDS {
+            let ang =
+                i as f32 / CLOCK_LEDS as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+            let c = (rc.0 + ang.cos() * radius, rc.1 + ang.sin() * radius);
+            let lit = ((share * CLOCK_LEDS as f32) - i as f32).clamp(0.0, 1.0);
+            let tone = if shining {
+                colour(theme.color(Tier::ALL[i % Tier::COUNT]), 1.0)
+            } else {
+                ui.accent
+            };
+            let r = (thick * 0.62).max(1.2);
+            let led = plate::led_clay(made::rect(c, (r, r), unit), tone, lit)
+                .seed(made::role::CLOCK_LED + i as u32)
+                .shade_in(Color::BLACK)
+                .piece();
+            put(d, led);
+        }
         let secs = left.ceil() as u64;
         let label = format!("{}:{:02}", secs / 60, secs % 60);
-        let rc = (ring_x, by);
-        let mut ring = shape(
-            Shape::Ring,
-            [
-                rc.0 - radius - thick * 3.0,
-                rc.1 - radius - thick * 3.0,
-                rc.0 + radius + thick * 3.0,
-                rc.1 + radius + thick * 3.0,
-            ],
-            [rc.0, rc.1, radius, thick],
-            [1.0; 4],
-            [(left / length).clamp(0.0, 1.0) as f32, 0.0, 0.0],
-        );
-        ring.strain = [shine.level, shine.from, shine.since, 0.0];
-        d.instances.push(ring);
         let tw = self.measure(Face::NUMBER, &label, px);
         let ty = rc.1 - self.cap_middle(Face::NUMBER, px) + super::COVER_PAD as f32;
+        let ink = ui.ink;
         self.text(
             &mut d.instances,
             Face::NUMBER,
@@ -469,22 +549,19 @@ impl Stage {
             (px, 1.0),
             (rc.0 - tw / 2.0, ty),
             f32::NEG_INFINITY,
-            (rgba(WHITE, 0.9), rgba(WHITE, 0.9)),
+            (
+                [ink.r, ink.g, ink.b, 0.95 * shows],
+                [ink.r, ink.g, ink.b, 0.95 * shows],
+            ),
         );
-        let shows = 1.0 - at.gone;
-        for i in &mut d.instances[first..] {
-            i.color[3] *= shows;
-            i.color2[3] *= shows;
-        }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::karaoke::controls::handover;
     use crate::core::singing::Singing;
-    use crate::gui::stage::gpu::StageFrame;
+    use crate::gui::stage::gpu::{Instance, Shape, StageFrame};
     use crate::gui::stage::Song;
     use crate::view::karaoke::KaraokePicture;
 
@@ -638,9 +715,11 @@ mod tests {
             };
             let mut d = StageFrame::default();
             stage.meter_and_verdict(&mut d, &singing, &at, (&step, &frame));
-            let verdict = d.top.iter().any(|i| i.is(Shape::Badge));
+            // Its letters (and their shade) popping over the meter.
+            let verdict = (d.top.iter()).any(|i| i.is(Shape::Text) && i.shape[3] == VERDICT);
             assert_eq!(verdict, shown);
-            assert!(d.top.iter().any(|i| i.is(Shape::Meter)));
+            let made = |role: u32| (d.top.iter()).any(|i| i.params[3] == role as f32);
+            assert!(made(made::role::METER) && made(made::role::METER_GROOVE));
         }
     }
 
@@ -652,16 +731,19 @@ mod tests {
         let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
         let (w, h) = (900.0, 1400.0);
         let f = frame(&song, (w, h), None);
-        let ring = f.iter().find(|i| i.is(Shape::Ring)).expect("the ring");
-        let [cx, _, radius, thick] = ring.shape;
-        assert!(cx + radius + thick <= w, "{cx} {radius} {thick}");
+        let clock = (f.iter())
+            .find(|i| i.is(Shape::Felt) && i.params[3] == made::role::CLOCK as f32)
+            .expect("the time left's patch");
+        let [cx, _, half, _] = clock.shape;
+        assert!(cx + half <= w, "{cx} {half}");
         // The bar's track: what starts at its left, low down.
-        let track = |i: &&Instance| i.quad[1] > h * 0.85 && i.quad[0] < w * 0.1;
+        let track = |i: &&Instance| i.shape[1] > h * 0.85 && i.shape[0] - i.shape[2] < w * 0.1;
         let bar_end = f
             .iter()
+            .filter(|i| i.is(Shape::Felt))
             .filter(track)
-            .map(|i| i.quad[2])
+            .map(|i| i.shape[0] + i.shape[2])
             .fold(0.0, f32::max);
-        assert!(bar_end < cx - radius, "{bar_end} {cx}");
+        assert!(bar_end < cx - half, "{bar_end} {cx}");
     }
 }

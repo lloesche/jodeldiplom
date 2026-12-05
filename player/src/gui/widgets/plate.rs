@@ -638,8 +638,9 @@ pub fn led_flat(bounds: Rectangle, tone: Color, lit: f32, salt: u32) -> Piece {
         .piece()
 }
 
-/// A clay LED's clay ([`led`]).
-fn led_clay(bounds: Rectangle, tone: Color, lit: f32) -> Clay {
+/// A clay LED's clay ([`led`]), to be told more before it is made (the
+/// karaoke stage's, its shade cast in black).
+pub fn led_clay(bounds: Rectangle, tone: Color, lit: f32) -> Clay {
     let lit = lit.clamp(0.0, 1.0);
     let off = look::tint(tone, look::lit(look::ground(), -0.15), 0.32);
     let on = look::lit(tone, 0.08);

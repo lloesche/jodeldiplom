@@ -15,7 +15,8 @@ mod common;
 use jodeldiplom::core::singing::Singing;
 use jodeldiplom::gui::particles::{Kind, Spray, ALL};
 use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
-use jodeldiplom::gui::stage::{Song, Stage};
+use jodeldiplom::gui::stage::shapes::made::role;
+use jodeldiplom::gui::stage::{crumbs, Song, Stage};
 use jodeldiplom::view::bubbles::{BURST, SWELL};
 use jodeldiplom::view::karaoke::KaraokePicture;
 
@@ -135,31 +136,29 @@ fn stage_at(singing: &Singing, lyrics: &jodel_lyrics::Lyrics, now: f64, late: f6
     Stage::default().frame(&song, &picture, (0.0, 0.0, 800.0, 450.0), now, 1.0 / 60.0)
 }
 
-/// The words' bubbles on a stage, those overfilling, and the most any
-/// strains.
+/// The words' strings on a stage, those overfilling (giving off light as
+/// they swell), and the most any is sung (0 to 1).
 fn word_pills(frame: &StageFrame) -> (usize, usize, f32) {
-    let bubbles: Vec<_> = frame
+    let strings = (frame.instances.iter())
+        .filter(|i| i.is(Shape::Dough))
+        .count();
+    let swelling = (frame.doughs.iter())
+        .filter(|d| d.word.emit() > 0.15)
+        .count();
+    let sung = (frame.doughs.iter())
+        .map(|d| d.word.progress())
+        .fold(0.0, f32::max);
+    (strings, swelling, sung)
+}
+
+/// The crumbs of a stage's words bursting (clay beads, felt chips).
+fn crumbs(frame: &StageFrame) -> usize {
+    frame
         .instances
         .iter()
-        .filter(|i| i.is(Shape::Tube))
-        .map(|i| i.strained())
-        .collect();
-    let swelling = bubbles.iter().filter(|s| s.popping.is_some()).count();
-    let strain = bubbles.iter().map(|s| s.pressure).fold(0.0, f32::max);
-    (bubbles.len(), swelling, strain)
+        .filter(|i| crumbs::is_crumb(i))
+        .count()
 }
-
-/// The liquids on a stage (or over a picture) whose front is living.
-fn fronts(instances: &[Instance]) -> usize {
-    instances.iter().filter(|i| i.living()).count()
-}
-
-/// A stage's bursts of bubbles (not words scored).
-fn bubble_sprays(frame: &StageFrame) -> Vec<&Spray> {
-    let scored = |s: &&Spray| matches!(s.kind, Kind::Scored | Kind::StepUp);
-    frame.sprays.iter().filter(|s| !scored(s)).collect()
-}
-
 /// A word counted in the window's picture, the voice 264 ms late: the
 /// bubble's bar fills (seen part way: the stage's lyrics set in the
 /// middle, its liquid over the bar drawn empty); from its burst on it is
@@ -417,10 +416,10 @@ fn liquid_drawn(b: &Instance, lit: &[u32], plain: &[u32], w: usize, what: &str) 
 }
 
 /// The stage on the GPU, the voice 264 ms late: "la" sung too little to
-/// count keeps its liquid at its level, its pill whole; counted, its
-/// bubble (its word's one) strains just before full, overfills, then is
-/// gone, its drops, bits and sparks flying (one burst); after, only "lo"'s
-/// pill. Skipped (with a note) without a GPU.
+/// count keeps its dough pushed in as far as sung, its string whole;
+/// counted, its string (its word's one) is pushed full, swells as it
+/// overfills, then is gone, its clay beads and felt chips flying (one
+/// burst); after, only "lo"'s string. Skipped (with a note) without a GPU.
 #[test]
 fn the_stage_bursts_a_word_counted() {
     use jodeldiplom::gui::present::Offscreen;
@@ -452,58 +451,42 @@ fn the_stage_bursts_a_word_counted() {
         let mut frame = frame.expect("a frame");
         gpu.set_stage(Some(&frame), w, h);
         let shown = gpu.show_frame(w, h).expect("a frame");
-        // A burst throws a spray a stretch of its tube, all at once.
-        let mut bubbles: Vec<Kind> = bubble_sprays(&frame).iter().map(|s| s.kind).collect();
-        bubbles.dedup();
-        // The pixels its bursts light.
-        let fills = fronts(&frame.instances);
-        frame.sprays.clear();
+        // A burst throws its crumbs all along the word, all at once.
+        let thrown = crumbs(&frame);
+        // The pixels its crumbs light.
+        frame.instances.retain(|i| !crumbs::is_crumb(i));
         gpu.set_stage(Some(&frame), w, h);
         let bare = gpu.show_frame(w, h).expect("a frame");
         let lum = |p: u32| ((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255);
         let lit = shown.iter().zip(&bare);
         let lit = lit.filter(|(a, b)| lum(**a) > lum(**b) + 60).count();
-        (shown, word_pills(&frame), bubbles, lit, fills)
+        (shown, word_pills(&frame), thrown, lit)
     };
     let popped = LATE + POPPED;
-    let (partial, pills, sprays, _, fronts) = frame_at(PARTLY, LATE + 0.8);
-    assert_eq!(
-        (pills.0, pills.1, pills.2, sprays),
-        (2, 0, 0.0, vec![]),
-        "partly"
-    );
-    assert_eq!(fronts, 1, "its liquid's front");
-    let (strain, pills, sprays, _, _) = frame_at(0.15, popped - 0.012);
-    assert_eq!((pills.0, pills.1, sprays), (2, 0, vec![]), "straining");
-    assert!(pills.2 > 0.5, "straining: {}", pills.2);
-    let (bulge, pills, sprays, _, _) = frame_at(0.15, popped + SWELL * 0.9);
-    assert_eq!(
-        (pills.0, pills.1, sprays),
-        (2, 1, vec![Kind::Burst]),
-        "overfilling"
-    );
-    let (splash, pills, sprays, lit, _) = frame_at(0.15, popped + 0.29);
-    assert_eq!(
-        (pills.0, pills.1, sprays),
-        (1, 0, vec![Kind::Burst]),
-        "splashing"
-    );
-    assert!(lit > 400, "its drops, bits and sparks: {lit}");
-    let (after, pills, sprays, _, _) = frame_at(0.15, popped + BURST + 0.1);
-    assert_eq!((pills.0, pills.1, sprays), (1, 0, vec![]), "gone");
-    let (calm, pills, sprays, lit, _) = frame_at(PARTLY, popped + 0.29);
-    assert_eq!(
-        (pills.0, pills.1, sprays, lit),
-        (2, 0, vec![], 0),
-        "no burst"
-    );
+    let (partial, pills, thrown, _) = frame_at(PARTLY, LATE + 0.8);
+    assert_eq!((pills.0, pills.1, thrown), (2, 0, 0), "partly");
+    assert!(pills.2 > 0.02 && pills.2 < 0.2, "sung partly: {}", pills.2);
+    let (strain, pills, thrown, _) = frame_at(0.15, popped - 0.012);
+    assert_eq!((pills.0, pills.1, thrown), (2, 0, 0), "full");
+    assert!(pills.2 > 0.95, "full: {}", pills.2);
+    let (bulge, pills, thrown, _) = frame_at(0.15, popped + SWELL * 0.9);
+    assert_eq!((pills.0, pills.1), (2, 1), "overfilling");
+    assert!(thrown > 0, "its crumbs flying");
+    let (splash, pills, thrown, lit) = frame_at(0.15, popped + 0.29);
+    assert_eq!((pills.0, pills.1), (1, 0), "splashing");
+    assert!(thrown > 0, "its crumbs flying");
+    assert!(lit > 400, "its beads and chips: {lit}");
+    let (after, pills, thrown, _) = frame_at(0.15, popped + BURST + 0.1);
+    assert_eq!((pills.0, pills.1, thrown), (1, 0, 0), "gone");
+    let (calm, pills, thrown, lit) = frame_at(PARTLY, popped + 0.29);
+    assert_eq!((pills.0, pills.1, thrown, lit), (2, 0, 0, 0), "no burst");
     save_frame("stage_partial.png", &partial, w as usize);
     save_frame("stage_pressure.png", &strain, w as usize);
     save_frame("stage_bulge.png", &bulge, w as usize);
     save_frame("stage_splash.png", &splash, w as usize);
     save_frame("stage_after.png", &after, w as usize);
     save_frame("stage_calm.png", &calm, w as usize);
-    // Overfilling: the pill larger and brighter than straining.
+    // Overfilling: the word larger and brighter than held full.
     let bright = |v: &[u32]| {
         v.iter()
             .filter(|&&p| (p >> 16) & 255 > 200 && (p >> 8) & 255 > 150)
@@ -544,10 +527,13 @@ fn a_bubble_partly_filled_never_pops() {
         // The stage: both pills, "la"'s liquid in it, nothing straining or
         // bursting.
         let frame = stage_at(&singing, &lyrics, heard, 0.0);
-        assert_eq!(word_pills(&frame), (2, 0, 0.0), "{heard}");
-        assert!(bubble_sprays(&frame).is_empty(), "{heard}");
-        let liquids = frame.instances.iter().filter(|i| i.is(Shape::TubeLiquid));
-        assert!(liquids.count() >= 1, "{heard}");
+        let (strings, swelling, sung) = word_pills(&frame);
+        assert_eq!((strings, swelling), (2, 0), "{heard}");
+        assert!(crumbs(&frame) == 0, "{heard}");
+        assert!(
+            sung > 0.03 && sung < 0.2,
+            "{heard}: its dough pushed in: {sung}"
+        );
     }
 }
 
@@ -569,18 +555,14 @@ fn a_bubble_unpopped_by_a_seek_back_shows_again() {
         let picture = common::bubble_picture(singing, &lyrics, (now, 0.0));
         let over = staged(&picture, (640, 360), now);
         let frame = stage_at(singing, &lyrics, now, 0.0);
-        let mut starts: Vec<u32> = bubble_sprays(&frame)
-            .iter()
-            .map(|s| s.start.to_bits())
-            .collect();
-        starts.dedup();
+        let thrown = crumbs(&frame);
         let liquid = picture.lines[0].liquid.first();
         (
             liquid.map(|b| (b.level * 100.0).round() as u32),
             la_bar(&picture),
             over.sprays.len(),
             word_pills(&frame).0,
-            starts,
+            thrown,
             liquid.filter(|b| b.begun()).and_then(|b| b.pops_at),
         )
     };
@@ -595,7 +577,7 @@ fn a_bubble_unpopped_by_a_seek_back_shows_again() {
     let back = shows(&singing);
     assert_eq!(back.0, Some(9), "its liquid as sung, 9 % of it");
     assert!(back.1, "its bar again");
-    assert_eq!((back.2, back.3, back.4.len(), back.5), (0, 2, 0, None));
+    assert_eq!((back.2, back.3, back.4, back.5), (0, 2, 0, None));
     // Back again and sung as before: it bursts again, as it did.
     hear_until(&mut singing, (0.09, now), 0.15);
     assert_eq!(shows(&singing), popped);
@@ -615,7 +597,7 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
         let mut song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
         song.late = LATE;
         let frame = stage.frame(&song, &picture, area, t, 1.0 / 60.0);
-        let arrow = frame.instances.iter().any(|i| i.is(Shape::Arrow));
+        let arrow = frame.instances.iter().any(singer);
         shown.push((t, arrow));
         t += 1.0 / 60.0;
     }
@@ -626,10 +608,15 @@ fn the_arrow_shows_while_singing_however_late_the_voice() {
     assert!(at(LATE + 0.45, LATE + 0.5).all(|s| !s.1));
 }
 
-/// Where the singer's arrow is down the stage in `frame`, if it shows.
+/// Whether `i` is the singer's bead of clay.
+fn singer(i: &Instance) -> bool {
+    i.is(Shape::Clay) && i.params[3] == role::SINGER as f32
+}
+
+/// Where the singer's bead is down the stage in `frame`, if it shows.
 fn arrow_y(frame: &StageFrame) -> Option<f32> {
-    let arrow = frame.instances.iter().find(|i| i.is(Shape::Arrow))?;
-    Some((arrow.quad[1] + arrow.quad[3]) / 2.0)
+    let bead = frame.instances.iter().find(|i| singer(i))?;
+    Some(bead.shape[1])
 }
 
 /// The demo key held, the voice's delay at its default (150 ms) for a
@@ -698,7 +685,8 @@ fn a_seek_back_brings_no_ghost_bursts_on_the_stage() {
     let picture = common::bubble_picture(&singing, &lyrics, (0.0, 0.0));
     // On to 1.6 s ("la" scored at 1.3 s), back to 1.0 s, on to 2.2 s.
     let times = (0..=96).chain(60..=132).map(|f| f as f64 / 60.0);
-    let (mut next, mut bubble, mut scored) = (0.0, Vec::new(), Vec::new());
+    let (mut next, mut scored) = (0.0, Vec::new());
+    let mut shown: Vec<(f64, bool)> = Vec::new();
     for t in times {
         if next > t + 0.02 {
             next = (t * 100.0).floor() / 100.0;
@@ -716,16 +704,28 @@ fn a_seek_back_brings_no_ghost_bursts_on_the_stage() {
         unique.dedup();
         assert_eq!(unique.len(), keys.len(), "twice in a frame at {t}");
         for s in &frame.sprays {
-            // A bubble's sprays (a stretch of its tube each) by when.
-            let (seen, key) = match s.kind {
-                Kind::Scored | Kind::StepUp => (&mut scored, (s.start.to_bits(), s.seed)),
-                _ => (&mut bubble, (s.start.to_bits(), 0)),
-            };
-            if !seen.contains(&key) {
-                seen.push(key);
+            if matches!(s.kind, Kind::Scored | Kind::StepUp) {
+                let key = (s.start.to_bits(), s.seed);
+                if !scored.contains(&key) {
+                    scored.push(key);
+                }
+            }
+        }
+        shown.push((t, crumbs(&frame) > 0));
+    }
+    // The word's crumbs show at the same moments of the song each time it
+    // is gone through, over one stretch of it: its bubble bursts once.
+    for &(t, c) in &shown {
+        for &(u, d) in &shown {
+            if (t - u).abs() < 1e-9 {
+                assert_eq!(c, d, "the same at {t}");
             }
         }
     }
-    assert_eq!(bubble.len(), 1, "its bubble bursts once: {bubble:?}");
+    let mut by_time = shown.clone();
+    by_time.sort_by(|a, b| a.0.total_cmp(&b.0));
+    by_time.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-9);
+    let bursts = by_time.windows(2).filter(|w| !w[0].1 && w[1].1).count();
+    assert_eq!(bursts, 1, "its bubble bursts once: {by_time:?}");
     assert_eq!(scored.len(), 1, "the word scored once: {scored:?}");
 }

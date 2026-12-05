@@ -450,6 +450,7 @@ impl Rig<'_> {
         };
         let song = Song {
             theme: self.theme,
+            look: jodeldiplom::themes::dough::built_in(self.theme.name),
             ..Song::new(singing, self.sung.to_vec(), Some(LENGTH))
         };
         let area = (0.0, 0.0, w as f32, h as f32);

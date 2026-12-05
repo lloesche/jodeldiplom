@@ -265,6 +265,8 @@ fn scene(
         glow: Color::TRANSPARENT,
         emit: 0.0,
         unit: 1.0,
+        press: 0.0,
+        label: None,
     };
     let mut frame = StageFrame::bare(0.0, &CLASSIC);
     let text = if label { "tonight" } else { "" };
@@ -426,6 +428,8 @@ fn steepest(gpu: &mut Offscreen, notes: &[(f32, f32, f32)], name: &str) -> (f32,
         glow: Color::TRANSPARENT,
         emit: 0.0,
         unit: 1.0,
+        press: 0.0,
+        label: None,
     };
     let mut frame = StageFrame::bare(0.0, &CLASSIC);
     Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
