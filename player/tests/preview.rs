@@ -602,6 +602,11 @@ fn a_preview_right_after_start_reaches_the_mixer() {
     use jodeldiplom::core::Action;
     let _guard = jodel_testkit::real_time();
     let tree = common::music_tree("preview-at-start");
+    // A file that plays for seconds: the tree's ramps play out a tenth of
+    // a second after a third in, and a mixer input is heard only while it
+    // gives frames (a slow machine can look too late, the player gone).
+    let long = tree.album.join("04 Long chord.wav");
+    common::write_wav(&long, 48_000, 20.0);
     let mut options = AppOptions::new(tree.album.clone());
     options.output = Output::Null(SimClock::Realtime);
     options.devices = Arc::new(|| Ok(Vec::new()));
@@ -611,7 +616,10 @@ fn a_preview_right_after_start_reaches_the_mixer() {
         .state
         .browser
         .loading));
-    app.dispatch(Action::SelectRow(1));
+    let row = (app.state.browser.entries.iter())
+        .position(|e| e.path == long)
+        .expect("the long file listed");
+    app.dispatch(Action::SelectRow(row));
     let now = app.now_ms();
     app.dispatch(Action::Tick(now));
     app.dispatch(Action::Ctrl(Ctrl::Pressed));
