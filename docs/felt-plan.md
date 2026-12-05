@@ -654,20 +654,21 @@ ground felt); `frame_cost --png` in every theme.
 - **Count-in on top** (`stage/scene.rs`): the count-in (and the cue after
   a break) goes last into the shapes over everything, after Next's
   button, kept above the controls' bar as before, and never over the
-  result screen; it was in the shapes
-  under the lane, hidden by its felt once the lane was opaque.
-  `tests/count_in.rs` holds it, at the start and on resuming mid-song
-  over a song with notes; `patch_frames count` also shoots it on
-  resuming (`resumeN`).
+  result screen; it was in the shapes under the lane, hidden by its felt
+  once the lane was opaque. `tests/count_in.rs` holds it, at the start
+  and on resuming mid-song over a song with notes, and off the result
+  screen; `patch_frames count` also shoots it on resuming (`resumeN`).
 - **The line sung's split** (`stage/lines.rs`'s `dress_line_sung`,
   `stage.wgsl`'s `text`): a lyric treatment goes on text's filled side
   alone (the shouts are all filled), so on the line sung on the part sung;
   the part still to sing stays plain and steps back as the treatment shows
   (eased as the shader eases it: the dim ink, then 0.45 towards the
-  ground, fully by 0.3); the fire heats the
-  letters to the ramp's fourth stop at most (short of white hot), the
-  frost turns them a strong ice blue. A test holds the two sides 0.15 apart
-  in OKLab in every theme, treatment and strength.
+  ground, fully by 0.3); the fire heats the letters to the ramp's fourth
+  stop at most (short of white hot), the frost turns them a strong ice
+  blue. A test holds the two sides 0.15 apart in OKLab in every theme,
+  treatment and strength. The split is kept within its quad in the shader
+  (`text_rest`): a shout's +infinity would make the seam's maths NaN.
+  `shader_check` holds it against the processor's on the GPU.
 
 ## Verification
 

@@ -12,7 +12,8 @@
 //! how fast its glints twinkle.
 
 use super::helpers::{lattice, letter_up, mix3, sat, smoothstep, speed, vnoise};
-use super::lyric_fire::{held, premultiplied, samples, QUAD};
+use super::lyric::{premultiplied, samples, QUAD};
+use super::lyric_fire::held;
 use super::{Lyric, Reference, Spec, Text};
 
 /// The line sung frosted.

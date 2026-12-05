@@ -56,6 +56,7 @@ pub fn dress_line_sung(run: &mut Instance, treat: Option<Treat>, ui: &Ui, clock:
         t.apply(run);
     }
 }
+
 /// The lyric band in the window's `area`: from the line sung's top to the
 /// next's bottom (the next a little smaller: [`LINES`]).
 pub(crate) fn band((_, y, _, h): (f32, f32, f32, f32)) -> (f32, f32) {
@@ -212,7 +213,7 @@ impl Stage {
 mod tests {
     use super::*;
     use crate::dough::colour::{contrast, linear, oklab, srgb};
-    use crate::gui::fx::lyric_fire::{letters_in_quad, treated, QUAD};
+    use crate::gui::fx::lyric::{letters_in_quad, treated, QUAD};
     use crate::gui::fx::{Board, Effects, Fx, Music, Use};
     use crate::gui::stage::gpu::Shape;
     use crate::theme::{Theme, THEMES};

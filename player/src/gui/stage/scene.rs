@@ -21,7 +21,8 @@ impl Stage {
     /// where it does not; the score under it, kept above the controls' bar
     /// while it shows; Next's button over it all while the mode waits for
     /// it; and the count-in (or the cue) over everything, drawn last, kept
-    /// above the controls' bar too (never over the result screen). None where there is nothing to draw.
+    /// above the controls' bar too (never over the result screen). None
+    /// where there is nothing to draw.
     pub fn scene(
         &mut self,
         (song, lane): (&Song, bool),

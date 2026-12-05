@@ -844,6 +844,15 @@ fn runs(out: &[Instance]) -> Vec<Instance> {
     out.iter().filter(|i| !Shade::is_copy(i)).copied().collect()
 }
 
+/// How much of text at `x` is its rest (0: its filled side, 1: the rest),
+/// its `split` kept within a little of its quad's `left` and `right`
+/// first, over a seam a pixel and a half wide: the stage shader's
+/// `text_rest` (an infinite split in the seam's maths would be NaN).
+#[cfg(test)]
+pub(crate) fn text_rest(split: f32, (left, right): (f32, f32), x: f32) -> f32 {
+    let s = split.clamp(left - 2.0, right + 2.0);
+    jodel_looks::math::smoothstep(s - 0.75, s + 0.75, x)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -463,6 +463,41 @@ fn the_stage_shader_s_label_pop_is_its_reference() {
     }
     assert!(shown > 10, "{shown}");
 }
+/// Text's split at points across a run, in plain text's pipeline and in a
+/// shout's treatment's (the rainbow's): the shader's `text_rest` as the
+/// processor's [`crate::gui::stage::text_rest`]. A split at +infinity (a
+/// shout, all filled: the side its treatment goes on) leaves none of the
+/// run to the plain rest, one at -infinity (the line coming) all of it,
+/// on the GPU as on the processor: never the NaN an infinite seam gives.
+#[test]
+fn the_stage_shader_s_text_split_is_its_reference() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let (left, right) = (100.0f32, 500.0f32);
+    let splits = [f32::INFINITY, f32::NEG_INFINITY, 300.0, 300.4, 99.0, 501.0];
+    let ins: Vec<[f32; 4]> = (splits.iter())
+        .flat_map(|&s| (0..=200).map(move |k| [s, left, right, left + k as f32 * 2.0]))
+        .collect();
+    let body = "
+    let a = ins[i];
+    outs[i] = vec4<f32>(text_rest(a.x, a.y, a.z, a.w), 0.0, 0.0, 0.0);";
+    for group in [Group::Plain, Group::Lyric(Fx::Rainbow)] {
+        let source = crate::gui::stage::gpu::shader(group);
+        let outs = run(&gpu, &source, body, &ins, (ins.len(), 1));
+        for (k, a) in ins.iter().enumerate() {
+            let rest = outs[k][0];
+            let want = crate::gui::stage::text_rest(a[0], (a[1], a[2]), a[3]);
+            assert!(near(rest, want, 1e-4, 0.0), "{group:?} {k}: {a:?} {rest}");
+            if a[0] == f32::INFINITY {
+                assert_eq!(rest, 0.0, "{group:?}: all filled");
+            } else if a[0] == f32::NEG_INFINITY {
+                assert_eq!(rest, 1.0, "{group:?}: all rest");
+            }
+        }
+    }
+}
+
 /// The rays behind the diploma at points round them: the shader's
 /// [`rays::rays_at`] as the processor's; and text turned round its quad's
 /// middle (a slanted word): the shader's `turn_about` as the processor's.

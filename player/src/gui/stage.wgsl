@@ -221,6 +221,17 @@ fn pill(o: Out, p: vec2<f32>, bubble: bool) -> vec4<f32> {
     return shade_skin(o, d, down, s.w);
 }
 
+// How much of text at `x` is its rest (0: its filled side, 1: the rest),
+// over a seam a pixel and a half wide at its `split` (the stage's
+// `text_rest`). The split is kept within a little of the text's quad
+// (`left`, `right`) first: text all filled has it at +infinity, all rest
+// at -infinity, and an infinity in the seam's maths is NaN (Metal's fast
+// maths may assume there are none).
+fn text_rest(split: f32, left: f32, right: f32, x: f32) -> f32 {
+    let s = clamp(split, left - 2.0, right + 2.0);
+    return smoothstep(s - 0.75, s + 0.75, x);
+}
+
 // Text: its coverage from the atlas, filled (`color2`) left of the split
 // and the rest (`color`) right of it; the filled side in its pipeline's
 // lyric treatment (`treat`; plain text as it is), the rest always plain
@@ -232,7 +243,7 @@ fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     let texel = clamp(mix(o.uv.xy, o.uv.zw, t), o.uv.xy + vec2<f32>(0.5), o.uv.zw - vec2<f32>(0.5));
     let uv = texel / screen.atlas;
     let a = textureSampleLevel(atlas, soft, uv, 0.0).r;
-    let rest = smoothstep(o.params.y - 0.75, o.params.y + 0.75, p.x);
+    let rest = text_rest(o.params.y, o.quad.x, o.quad.z, p.x);
     let filled = treat(o.color2.rgb, o.color2.a * a, o, p);
     let rest_a = o.color.a * a;
     let alpha = mix(filled.a, rest_a, rest);

@@ -63,6 +63,7 @@ pub mod jack;
 pub mod jackpot;
 pub mod lanterns;
 pub mod lights;
+pub mod lyric;
 pub mod lyric_fire;
 pub mod lyric_frost;
 pub mod marquee;

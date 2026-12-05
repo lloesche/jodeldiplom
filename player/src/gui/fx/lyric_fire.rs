@@ -13,6 +13,7 @@
 //! `y` how fast it flickers.
 
 use super::helpers::{heat, lattice, letter_up, mix3, sat, smoothstep, speed, vnoise};
+use super::lyric::{premultiplied, samples, QUAD};
 use super::{Live, Lyric, Reference, Spec, Text};
 use crate::theme::{Ramp, THEMES};
 
@@ -175,69 +176,6 @@ fn lyric_fire(col: vec3<f32>, a: f32, px: vec2<f32>, box: vec4<f32>, time: f32, 
     return vec4<f32>(rgb, out_a);
 }
 ";
-
-/// The quad of the line the treatments' references are drawn over.
-pub(crate) const QUAD: [f32; 4] = [800.0, 1300.0, 2200.0, 1440.0];
-
-/// Pixels over a line's quad (and just past its ends), its letters'
-/// colours and coverage, strengths, times and looks: a treatment's
-/// reference's samples (its colour and coverage; where, when, how strong;
-/// its look).
-pub(super) fn samples() -> Vec<[f32; 4]> {
-    let bx = QUAD;
-    (0..3000)
-        .flat_map(|k| {
-            let f = k as f32;
-            let fr = |m: f32| jodel_looks::math::fract(f * m);
-            let x = bx[0] - 10.0 + fr(0.613) * (bx[2] - bx[0] + 20.0);
-            let y = bx[1] + fr(0.377) * (bx[3] - bx[1]);
-            let strength = [0.0, 0.3, 0.6, 1.0][k % 4];
-            [
-                [fr(0.11), fr(0.23), fr(0.31), [0.0, 0.4, 1.0][k % 3]],
-                [x, y, fr(0.291) * 30.0, strength],
-                [fr(0.733), fr(0.417) * 2.0, 0.0, 0.0],
-            ]
-        })
-        .collect()
-}
-
-/// Where the letters stand in [`QUAD`]: their capitals' tops and their
-/// feet (pixels down), as the stage lays a line out in its quad.
-#[cfg(test)]
-pub(crate) fn letters_in_quad() -> (f32, f32) {
-    use super::helpers::{CAPS, FEET};
-    let high = QUAD[3] - QUAD[1];
-    (QUAD[1] + high * CAPS, QUAD[1] + high * FEET)
-}
-
-/// What the lyric treatment `fx` makes of a letter of colour `col`
-/// (straight sRGB) fully covering pixel `px` of [`QUAD`] at `time`, as
-/// strong as `strength`, in `theme`: through its reference
-/// ([`Spec::reference`]), one sample laid out as [`samples`] lays them
-/// (colour and coverage; where, when, how strong; its look; the theme's
-/// fire, for those that read it). Its colour (straight) and coverage.
-#[cfg(test)]
-pub(crate) fn treated(
-    fx: super::Fx,
-    col: [f32; 3],
-    px: (f32, f32),
-    (time, strength): (f32, f32),
-    theme: &crate::theme::Theme,
-) -> [f32; 4] {
-    let r = fx.spec().reference.expect("a treatment's reference");
-    let mut ins = vec![[col[0], col[1], col[2], 1.0], [px.0, px.1, time, strength]];
-    ins.push(fx.spec().params);
-    ins.extend(theme.fire.uniform());
-    ins.truncate(r.ins);
-    let o = (r.cpu)(&ins)[0];
-    let k = o[3].max(1e-6);
-    [o[0] / k, o[1] / k, o[2] / k, o[3]]
-}
-/// A treatment's colour and coverage, premultiplied: a colour where
-/// nothing covers (as little as a GPU flushes to none) is no colour.
-pub(super) fn premultiplied(c: [f32; 4]) -> [f32; 4] {
-    [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]
-}
 
 /// The line on fire at its quad's pixels, in every theme's fire's
 /// colours: the shader's `lyric_fire` as [`lyric_fire`] (premultiplied).
