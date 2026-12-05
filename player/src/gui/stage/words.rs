@@ -542,7 +542,7 @@ mod tests {
 
     /// The word's label in `frame`, each glyph where it is from its
     /// string's left (across) and down.
-    fn text_in_tube(frame: &StageFrame) -> Vec<(f32, f32)> {
+    fn text_in_string(frame: &StageFrame) -> Vec<(f32, f32)> {
         let strings: Vec<_> = (frame.instances.iter())
             .filter(|i| i.is(Shape::Dough))
             .collect();
@@ -555,13 +555,13 @@ mod tests {
             .map(|i| (i.quad[0] - left, i.quad[1]))
             .collect()
     }
-    /// A word's text sits in the same place in its tube every frame as the
-    /// tube scrolls across the window, at any frame rate: a glide (the
+    /// A word's text sits in the same place in its string every frame as
+    /// the string scrolls across the window, at any frame rate: a glide (the
     /// word's two notes as long) is as flat at its two ends, and where its
     /// text goes is not left to how the window's pixels round, frame by
     /// frame (it jumped from one end to the other and back).
     #[test]
-    fn a_word_s_text_stays_put_in_its_tube_as_it_scrolls() {
+    fn a_word_s_text_stays_put_in_its_string_as_it_scrolls() {
         let (singing, lyrics) = glide();
         let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
         let picture = KaraokePicture {
@@ -585,7 +585,7 @@ mod tests {
             for f in 0..frames {
                 let now = -2.0 + f as f64 / fps;
                 let frame = stage.frame(&song, &picture, (0.0, 0.0, w, h), now, 1.0 / fps as f32);
-                let text = text_in_tube(&frame);
+                let text = text_in_string(&frame);
                 assert!(!text.is_empty(), "{w}x{h} at {now:.3}: its text");
                 let first = first.get_or_insert_with(|| text.clone());
                 let moved = (first.iter().zip(&text))
@@ -593,7 +593,7 @@ mod tests {
                     .fold(0.0, f32::max);
                 assert!(
                     text.len() == first.len() && moved < 0.01,
-                    "{w}x{h} at {now:.3}: its text moved {moved} px in its tube, \
+                    "{w}x{h} at {now:.3}: its text moved {moved} px in its string, \
                      {first:?} then {text:?}"
                 );
             }
@@ -646,7 +646,7 @@ mod tests {
             score: None,
             result: None,
         };
-        let tubes = |now: f64| {
+        let strings = |now: f64| {
             let area = (0.0, 0.0, 1600.0, 900.0);
             let frame = Stage::default().frame(&song, &picture, area, now, 1.0 / 60.0);
             (frame.instances.iter())
@@ -654,10 +654,10 @@ mod tests {
                 .map(|t| t.quad[0])
                 .collect::<Vec<f32>>()
         };
-        let [left] = tubes(7.9)[..] else {
-            panic!("its string near its end: {:?}", tubes(7.9));
+        let [left] = strings(7.9)[..] else {
+            panic!("its string near its end: {:?}", strings(7.9));
         };
         assert!((20.0..80.0).contains(&left), "cut at its left: {left}");
-        assert!(tubes(20.0).is_empty(), "gone once its end is");
+        assert!(strings(20.0).is_empty(), "gone once its end is");
     }
 }

@@ -29,9 +29,10 @@ const VINE: Rgb = [0.2, 0.42, 0.18];
 const VEIN: Rgb = [0.48, 0.74, 0.42];
 /// What fixes the hands of its felt and clay: this, salted by each piece.
 const SHEET_SEED: u32 = 2400;
-const SEAL_SEED: u32 = 2450;
 /// How far apart the corners' seeds are (room for a wreath's lengths).
 const CORNER_SEEDS: u32 = 64;
+/// The seal's, past the four corners', so no two pieces share a hand.
+const SEAL_SEED: u32 = SHEET_SEED + 4 * CORNER_SEEDS;
 
 /// A length of a wreath along its arc, in its flowers' sizes.
 const LENGTH: f32 = 1.7;
@@ -94,6 +95,10 @@ fn wreath(
         return;
     }
     let n = (span * radius / (size * LENGTH)).round().max(1.0) as usize;
+    debug_assert!(
+        2 * n < CORNER_SEEDS as usize,
+        "{n} lengths outgrow their seeds"
+    );
     let at = |i: usize| {
         let a = from + span * (i as f32 + 0.5) / n as f32;
         (a, (c.0 + radius * a.cos(), c.1 + radius * a.sin()))
@@ -180,6 +185,32 @@ mod tests {
             .filter(|i| (i.shape[0] - seal.0).hypot(i.shape[1] - seal.1) < seal.2 * 1.6)
             .count();
         assert!(near > 40, "a wreath round the seal: {near}");
+    }
+
+    /// A wreath's first length keeps its hands as the rest grows in: what
+    /// it is made of alone (grown just as far as it) is there, unchanged,
+    /// in a corner half grown and in one nearly grown.
+    #[test]
+    fn a_wreath_s_lengths_keep_their_hands_as_it_grows() {
+        // A quarter wreath 100 round, flowers 30 across: three lengths.
+        let corner = |grown: f32| {
+            let mut d = StageFrame::default();
+            let seed = super::SHEET_SEED;
+            let mut kit = super::super::kit(&mut d, 1.0, 1.0, seed);
+            let arc = (0.0, std::f32::consts::FRAC_PI_2);
+            super::wreath(&mut kit, ((400.0, 400.0), 100.0), arc, 30.0, (grown, seed));
+            d.instances
+        };
+        let first = corner(1.0 / 3.0);
+        assert!(!first.is_empty());
+        for grown in [0.5, 0.9] {
+            let all = corner(grown);
+            assert!(all.len() > first.len(), "{grown}: more has grown in");
+            assert!(
+                all.windows(first.len()).any(|w| w == first.as_slice()),
+                "{grown}: the first length moved its hands"
+            );
+        }
     }
 
     /// Where the seal is and how large.

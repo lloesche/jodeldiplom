@@ -181,11 +181,6 @@ impl Stage {
         let air = h * super::AIR;
         let hy = (h * 0.016).max(5.0).min(tall / (2.0 * (1.0 + PAD)));
         let pad = hy * PAD;
-        let widest = |stage: &mut Stage, px: f32| {
-            (Tier::ALL.into_iter())
-                .map(|t| stage.measure(Face::SHOUT, &verdict(t), px))
-                .fold(0.0, f32::max)
-        };
         // Across the middle where it has the room, else in the middle of
         // what the badge and the score's corner leave; half that room
         // across, short of them.
@@ -208,10 +203,10 @@ impl Stage {
             .min(below / 1.1)
             .floor()
             .max(1.0);
-        let mut wide = widest(self, px);
+        let mut wide = self.widest_shout(px);
         while wide / 2.0 > room && px > 1.0 {
             px = (px * 2.0 * room / wide).floor().min(px - 1.0).max(1.0);
-            wide = widest(self, px);
+            wide = self.widest_shout(px);
         }
         let cy = foot + px * 0.5;
         let (rx, ry) = (hx + pad, hy + pad);
@@ -224,6 +219,13 @@ impl Stage {
         };
         self.meter_placed = Some((area, spot));
         spot
+    }
+
+    /// How wide the widest of the tiers' shouts is at `px`.
+    fn widest_shout(&mut self, px: f32) -> f32 {
+        (Tier::ALL.into_iter())
+            .map(|t| self.measure(Face::SHOUT, &verdict(t), px))
+            .fold(0.0, f32::max)
     }
 
     /// The shine for `singing` (the game on: `game`) at `at`, its streak's
@@ -804,9 +806,7 @@ mod tests {
             let mut stage = Stage::default();
             let spot = stage.meter_spot(area, &lane);
             let (cy, px) = spot.shout;
-            let wide = (Tier::ALL.into_iter())
-                .map(|t| stage.measure(Face::SHOUT, &verdict(t), px))
-                .fold(0.0, f32::max);
+            let wide = stage.widest_shout(px);
             let mx = spot.at.0;
             let [l, t, r, b] = [
                 mx - wide / 2.0,

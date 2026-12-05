@@ -42,6 +42,9 @@ pub(super) fn sheet(d: &mut StageFrame, room: &Room, shown: &ResultShown) {
 /// The seal at `c` (`r` its radius as it is now), `shows` of it, a sprig
 /// of holly tucked at its rim, at `unit` pixels a point.
 pub(super) fn seal(d: &mut StageFrame, (c, r): ((f32, f32), f32), (shows, unit): (f32, f32)) {
+    if shows <= 0.0 {
+        return;
+    }
     let at = (c.0 - 0.72 * r, c.1 - 0.72 * r);
     sprig(&mut kit(d, unit, shows, SEAL_SEED), at, (1.0, r * 0.14));
 }

@@ -562,7 +562,7 @@ fn the_stage_shader_s_rays_and_turn_are_their_reference() {
 /// [`crate::gui::stage::shapes::snake::nearest`] (how far, where along, which
 /// side).
 #[test]
-fn the_stage_shader_s_tube_is_its_reference() {
+fn the_stage_shader_s_nearest_point_is_its_reference() {
     let Some(gpu) = gpu() else {
         return;
     };

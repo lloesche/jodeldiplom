@@ -32,7 +32,7 @@ pub(super) struct Shots {
     pub sprays: Vec<Spray>,
 }
 
-/// Where line `l`'s word `w` is on the lane: its tube's middle where it is
+/// Where line `l`'s word `w` is on the lane: its bubble's middle where it is
 /// laid, else where its sung time and height put it (off the lane, gone
 /// by or to come).
 fn place(song: &Song, lane: &Lane, words: &Words, (l, w): (usize, usize)) -> Option<(f32, f32)> {
