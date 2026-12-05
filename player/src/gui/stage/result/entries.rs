@@ -355,7 +355,6 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{result, stage};
-    use super::super::Tint;
     use super::*;
     use crate::core::karaoke::result::{Medal, Shown, Verdict};
 
@@ -367,7 +366,7 @@ mod tests {
         let mut r = result(Some(Medal::Gold), true, Some(9_850));
         (r.points, r.hit, r.words, r.streak) = (124_850, 187, 243, 112);
         let shown = Shown::new(r, 1, 0);
-        let look = super::super::seal::look(Verdict::Medal(Medal::Gold), &Tint::STAGE);
+        let look = super::super::seal::look(Verdict::Medal(Medal::Gold));
         for (w, h) in [
             (1600.0, 900.0),
             (1024.0, 768.0),

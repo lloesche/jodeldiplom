@@ -1,6 +1,8 @@
-//! The diploma's phrase stickers: one a phrase, a clay button sewn on,
-//! popping on in song order in a row near its foot, its cross of thread a
-//! little askew, in its tier's colour (a smaller grey one for a phrase
+//! The diploma's phrase stickers: one a phrase, a sewing button of clay
+//! sewn on ([`sewn::button`]: a raised rim, a dished middle, four holes or
+//! two, its thread crossed or in two stitches side by side, each button
+//! turned and threaded its own way), popping on in song order in a row
+//! near its foot, in its tier's colour (a smaller grey one for a phrase
 //! that reached none) and looking as its tier's row says
 //! ([`crate::tiers::Sticker`]: catching the light now and then while the
 //! screen twinkles, prismatic, glowing in a halo); once all are on, how
@@ -104,6 +106,33 @@ fn star_color(theme: &Theme, tier: Option<Tier>, t: f64, i: usize) -> Rgb {
     base
 }
 
+/// Threads a light button is sewn on with, and a dark one (sRGB): navy,
+/// brown, plum; cream, white, pale gold.
+const DARK_THREADS: [Rgb; 3] = [[0.16, 0.16, 0.32], [0.34, 0.2, 0.12], [0.38, 0.12, 0.26]];
+const LIGHT_THREADS: [Rgb; 3] = [[0.99, 0.95, 0.84], [1.0, 1.0, 1.0], [0.98, 0.86, 0.58]];
+
+/// How the button of phrase `i`, of `col`, is sewn on, each its own (so
+/// the row is not stamped out): mostly four holes, now and then two; its
+/// thread crossed or in two stitches side by side, in a thread that stands
+/// out on it (dark on a light button, light on a dark one), turned a
+/// little.
+fn sewing(i: usize, col: Rgb) -> sewn::Sewing {
+    let k = i as u32;
+    let luma = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2];
+    let threads = if luma > 0.55 {
+        DARK_THREADS
+    } else {
+        LIGHT_THREADS
+    };
+    let pick = (noise(k * 11 + 5) * threads.len() as f32) as usize;
+    sewn::Sewing {
+        holes: if noise(k * 13 + 1) < 0.22 { 2 } else { 4 },
+        crossed: noise(k * 17 + 9) < 0.6,
+        thread: threads[pick.min(threads.len() - 1)],
+        turn: (noise(k * 7 + 3) - 0.5) * 1.2,
+    }
+}
+
 impl Stage {
     /// The phrases' stickers, popping on one by one in song order (each
     /// glinting as it lands, and as its tier's row says: glinting now and
@@ -141,7 +170,6 @@ impl Stage {
                 None => (0.75, size * 0.75),
                 Some(_) => (1.0, size),
             };
-            let turn = (noise(i as u32 * 7 + 3) - 0.5) * 0.6;
             let col = star_color(theme, p.tier, t, i);
             let r = s * BUTTON * scale;
             if r >= 0.5 {
@@ -149,8 +177,8 @@ impl Stage {
                     .salt(i as u32)
                     .glow(rgb_color(col, 0.9 * halo))
                     .emit(0.3 * halo + 0.3 * sewn::glinting(glint));
-                let thread = (room.inks.thread.0, turn);
-                sewn::button(&mut d.instances, room, clay, thread, plain * shows);
+                let sewing = sewing(i, star_color(theme, p.tier, 0.0, i));
+                sewn::button(&mut d.instances, room, clay, sewing, plain * shows);
             }
             if halo > 0.0 {
                 let light = rgba(col, 0.12 * shows);
@@ -243,8 +271,7 @@ mod tests {
     use super::*;
 
     fn room(w: f32, h: f32) -> Room {
-        let tint = &super::super::Tint::STAGE;
-        let look = super::super::seal::look(crate::core::karaoke::result::Verdict::Cheer, tint);
+        let look = super::super::seal::look(crate::core::karaoke::result::Verdict::Cheer);
         let area = (0.0, 0.0, w, h);
         super::super::tests::room_in(&mut Stage::default(), area, look)
     }
@@ -315,6 +342,62 @@ mod tests {
                 if n <= most {
                     assert!(p.rows <= 3, "{w}: {n}");
                 }
+            }
+        }
+    }
+
+    /// Each phrase's button is sewn on its own way: across a row, four
+    /// holes and two, crossed and side by side, turned this way and that,
+    /// in threads that stand out on it (dark on light, light on dark).
+    #[test]
+    fn each_button_is_sewn_its_own_way() {
+        let light = [0.95, 0.9, 0.5];
+        let dark = [0.3, 0.1, 0.4];
+        let row: Vec<sewn::Sewing> = (0..16).map(|i| sewing(i, light)).collect();
+        assert!(row.iter().any(|s| s.holes == 2) && row.iter().any(|s| s.holes == 4));
+        let four = || row.iter().filter(|s| s.holes == 4);
+        assert!(four().any(|s| s.crossed) && four().any(|s| !s.crossed));
+        assert!(row.windows(2).all(|w| w[0].turn != w[1].turn));
+        assert!(row.iter().all(|s| DARK_THREADS.contains(&s.thread)));
+        assert!((0..16).all(|i| LIGHT_THREADS.contains(&sewing(i, dark).thread)));
+        let threads: std::collections::HashSet<[u32; 3]> =
+            row.iter().map(|s| s.thread.map(f32::to_bits)).collect();
+        assert!(threads.len() >= 2, "{threads:?}");
+    }
+
+    /// Every phrase's button is a sewing button (the stage's button bit,
+    /// its holes through it) with thread pulled through its holes: two
+    /// strands a stitch, each with its shade, from hole to hole.
+    #[test]
+    fn the_buttons_have_holes_and_thread() {
+        use super::super::tests::{frame_at, result};
+        use crate::gui::stage::gpu::Shape;
+        let r = result(None, true, None);
+        let reveal = crate::core::karaoke::result::Reveal::of(&r);
+        let f = frame_at(&r, reveal.end() + 2.0);
+        let buttons: Vec<_> = (f.instances.iter())
+            .filter(|i| i.is(Shape::ClayBit) && i.params[3] as u32 / 65_536 == 5)
+            .collect();
+        assert_eq!(buttons.len(), r.phrases.len());
+        for b in buttons {
+            let [cx, cy, half, _] = b.shape;
+            let holes = b.params[1];
+            assert!(holes == 2.0 || holes == 4.0, "{holes}");
+            let ends: Vec<(f32, f32)> = (f.instances.iter())
+                .filter(|i| i.is(Shape::Segment) && i.color[0] + i.color[1] + i.color[2] > 0.0)
+                .filter(|i| (i.shape[0] - cx).hypot(i.shape[1] - cy) < half * 0.5)
+                .flat_map(|i| [(i.shape[0], i.shape[1]), (i.shape[2], i.shape[3])])
+                .collect();
+            let stitches = if holes == 2.0 { 1 } else { 2 };
+            assert_eq!(
+                ends.len(),
+                2 * 2 * stitches,
+                "{holes}: two strands a stitch"
+            );
+            // Each end at a hole, a little in from the rim.
+            for (x, y) in ends {
+                let out = (x - cx).hypot(y - cy) / half;
+                assert!((0.2..0.4).contains(&out), "{out}");
             }
         }
     }

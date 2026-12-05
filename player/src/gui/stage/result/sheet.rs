@@ -375,7 +375,7 @@ mod tests {
     /// whole path, uncut; half unrolled, fewer, none below the front.
     #[test]
     fn the_inner_border_is_whole_once_unrolled() {
-        let look = seal::look(Verdict::Cheer, &Tint::STAGE);
+        let look = seal::look(Verdict::Cheer);
         let room = room_in(&mut Stage::default(), (0.0, 0.0, 1600.0, 900.0), look);
         let (s, (left, top), (_, _, sw, sh)) = (room.s, room.at(0.0, 0.0), room.sheet);
         let m = BORDER_IN * s;

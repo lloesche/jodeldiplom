@@ -609,6 +609,9 @@ fn the_stage_shader_s_bit_outlines_are_their_reference() {
         ),
         (Outline::Leaf, 2.0, 0.0),
         (Outline::Drop, 3.0, 0.0),
+        (Outline::Seal { shape: 5 }, 4.0, 5.0),
+        (Outline::Seal { shape: 23 }, 4.0, 23.0),
+        (Outline::Button { holes: 4 }, 5.0, 4.0),
     ];
     let halves = [(20.0, 30.0), (12.0, 12.0), (40.0, 18.0)];
     let mut cases = Vec::new();
@@ -641,6 +644,55 @@ fn the_stage_shader_s_bit_outlines_are_their_reference() {
         inside += usize::from(want < 0.0);
     }
     assert!(inside > 300, "{inside}");
+}
+
+/// The relief pressed into the stage's seal and sewing button bits (the
+/// seal's rim, its stamp's face, the ring and edelweiss sunk in it; the
+/// button's rim, its dish and its holes) as the stage's shader works it
+/// out (`bits.wgsl`'s `bit_relief`), as the processor's
+/// ([`crate::gui::stage::shapes::bits::relief`]), over the whole of each
+/// and a few sizes; each with some of its design sunk.
+#[test]
+fn the_stage_shader_s_bit_reliefs_are_their_reference() {
+    use crate::gui::stage::shapes::bits::{relief, Outline};
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let kinds = [
+        (Outline::Seal { shape: 5 }, 4.0, 5.0),
+        (Outline::Button { holes: 4 }, 5.0, 4.0),
+        (Outline::Button { holes: 2 }, 5.0, 2.0),
+    ];
+    let halves = [(60.0, 60.0), (25.0, 25.0), (14.0, 14.0)];
+    let mut cases = Vec::new();
+    let mut ins = Vec::new();
+    for k in 0..3000 {
+        let f = k as f32;
+        let (o, code, form) = kinds[k % kinds.len()];
+        let half = halves[(k / 7) % halves.len()];
+        let p = (
+            ((f * 0.613).fract() - 0.5) * 2.0 * half.0,
+            ((f * 0.377).fract() - 0.5) * 2.0 * half.1,
+        );
+        ins.push([p.0, p.1, half.0, half.1]);
+        ins.push([code, form, 0.0, 0.0]);
+        cases.push((p, half, o));
+    }
+    let body = "
+    let a = ins[i * 2u];
+    let b = ins[i * 2u + 1u];
+    outs[i] = vec4<f32>(bit_relief(a.xy, a.zw, u32(b.x), b.y), 0.0, 0.0);";
+    let source = crate::gui::stage::gpu::every_effect_shader();
+    let outs = run(&gpu, &source, body, &ins, (cases.len(), 1));
+    let mut deep = [0; 3];
+    for (n, ((p, half, o), g)) in cases.iter().zip(&outs).enumerate() {
+        let (h, sunk) = relief(*p, *half, *o);
+        let what = format!("{o:?} {p:?} {half:?}: {g:?} {:?}", (h, sunk));
+        assert!(near(g[0], h, 2e-3, 1e-4), "{what}: height");
+        assert!(near(g[1], sunk, 2e-3, 1e-4), "{what}: sunk");
+        deep[n % 3] += usize::from(sunk > 0.5);
+    }
+    assert!(deep.iter().all(|&d| d > 10), "{deep:?}");
 }
 
 /// The story scenes' shader's maths, worked out by the shader as the

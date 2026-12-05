@@ -380,7 +380,7 @@ impl Stage {
         let verdict = reveal
             .find(|b| matches!(b, Beat::Verdict(_)))
             .map(|(at, _)| (t - at) as f32);
-        let look = seal::look(r.verdict(), tint);
+        let look = seal::look(r.verdict());
         let line = Line::of(picture, (x, y, w, h));
         let how = (tint, look, theme);
         let mut room = Room::new((x, y, w, h), (line, button), how);
@@ -609,14 +609,15 @@ mod tests {
     }
 
     /// The piece of felt or clay of a frame made by `role`'s hand (none
-    /// salted), if there is one.
+    /// salted), if there is one: a plain piece, or a bit cut to a shape
+    /// (its outline's code over its seed: the seal's wax).
     pub(super) fn of_role(f: &StageFrame, role: u32) -> Option<&Instance> {
         let made = |i: &&Instance| i.is(Shape::Felt) || i.is(Shape::Clay);
-        f.instances
-            .iter()
-            .chain(&f.top)
-            .filter(made)
-            .find(|i| i.params[3] == role as f32)
+        let bit = |i: &&Instance| i.is(Shape::FeltBit) || i.is(Shape::ClayBit);
+        f.instances.iter().chain(&f.top).find(|i| {
+            (made(i) && i.params[3] == role as f32)
+                || (bit(i) && i.params[3] as u32 % 65_536 == role)
+        })
     }
 
     /// Whether `i` is text slanted (a new best, a sleepy "Zzz…").
@@ -708,13 +709,14 @@ mod tests {
             );
             let last = frame_in(&r, reveal.end() + 2.0, size);
             assert!(of_role(&last, role::SHEET).is_some_and(|i| i.is(Shape::Felt)));
-            assert!(of_role(&last, role::MEDAL).is_some_and(|i| i.is(Shape::Clay)));
+            assert!(of_role(&last, role::MEDAL).is_some_and(|i| i.is(Shape::ClayBit)));
             assert!(of_role(&last, role::BAND).is_some());
-            // The sheet, the medal's two ribbons and band, the line's patch.
+            // The sheet, the seal's two ribbons and band, the line's patch.
             assert_eq!(count(&last, Shape::Felt), 1 + 2 + 1 + 1);
-            // A button a phrase, the tally's three, the heading's two, the
-            // medal and Next.
-            assert_eq!(count(&last, Shape::Clay), 4 + 3 + 2 + 1 + 1);
+            // The tally's three, the heading's two and Next.
+            assert_eq!(count(&last, Shape::Clay), 3 + 2 + 1);
+            // A sewing button a phrase, and the seal's wax.
+            assert_eq!(count(&last, Shape::ClayBit), 4 + 1);
             assert!(last.top.iter().any(slanted), "a new best");
             assert!(last.sprays.iter().any(|s| s.kind == Kind::Confetti));
         }
@@ -741,7 +743,7 @@ mod tests {
             let shown = picture(&r, 1, 3.0);
             let line = Line::of(&shown, area);
             let button = Place::of(&mut stage, area, shown.reach, "Next");
-            let look = seal::look(r.verdict(), &Tint::STAGE);
+            let look = seal::look(r.verdict());
             let room = Room::new(area, (line, &button), (&Tint::STAGE, look, &CLASSIC));
             assert_eq!(room.sheet.2, 2.0 * hx, "{size:?}: the same sheet");
             let heading = crate::view::karaoke::DIPLOMA.heading;
@@ -769,32 +771,33 @@ mod tests {
         }
     }
 
-    /// No medal: a clay button where the medal goes (no ribbons, no band),
-    /// no confetti without a new best; not sung whole: no medal, no new
-    /// best, however high.
+    /// No medal: a calm wax seal where the medal goes, on its ribbons (no
+    /// band), no confetti without a new best; not sung whole: no medal, no
+    /// new best, however high.
     #[test]
-    fn no_medal_and_not_whole_draw_a_button() {
+    fn no_medal_and_not_whole_draw_a_calm_seal() {
         for r in [result(None, true, Some(50_000)), result(None, false, None)] {
             let reveal = crate::core::karaoke::result::Reveal::of(&r);
             let f = frame_at(&r, reveal.end() + 2.0);
             assert!(of_role(&f, role::MEDAL).is_some() && of_role(&f, role::BAND).is_none());
             assert_eq!(
                 count(&f, Shape::Felt),
-                1 + 1,
-                "the sheet and the line's patch"
+                1 + 2 + 1,
+                "the sheet, the seal's ribbons and the line's patch"
             );
-            assert_eq!(count(&f, Shape::Clay), 4 + 3 + 2 + 1 + 1);
+            assert_eq!(count(&f, Shape::Clay), 3 + 2 + 1);
+            assert_eq!(count(&f, Shape::ClayBit), 4 + 1);
             assert!(!f.top.iter().any(slanted), "no new best");
             assert!(!f.sprays.iter().any(|s| s.kind == Kind::Confetti));
         }
     }
 
     /// Nothing scored (no points, no words, no phrases): the diploma all
-    /// the same, in the window and finite throughout: a sleepy button
+    /// the same, in the window and finite throughout: a sleepy wax seal
     /// where the medal goes and "Zzz…" slanted over it, no stickers, no
     /// medal, no confetti.
     #[test]
-    fn a_silent_result_draws_a_sleepy_button_and_no_stickers() {
+    fn a_silent_result_draws_a_sleepy_seal_and_no_stickers() {
         let r = SongResult {
             points: 0,
             hit: 0,
@@ -808,8 +811,9 @@ mod tests {
             inside(&frame_at(&r, t), (1600.0, 900.0), &format!("{t}"));
         }
         let f = frame_at(&r, reveal.end() + 2.0);
-        // The heading's two buttons, the sleepy one and Next.
-        assert_eq!(count(&f, Shape::Clay), 2 + 1 + 1);
+        // The heading's two buttons and Next; the sleepy seal, no buttons.
+        assert_eq!(count(&f, Shape::Clay), 2 + 1);
+        assert_eq!(count(&f, Shape::ClayBit), 1);
         assert!(of_role(&f, role::BAND).is_none());
         assert!(f.top.iter().any(slanted), "Zzz…");
         assert!(!f.sprays.iter().any(|s| s.kind == Kind::Confetti));
@@ -868,7 +872,7 @@ mod tests {
         let reveal = crate::core::karaoke::result::Reveal::of(&r);
         // Felt and clay but Next's own and the patch under the line.
         let on_it = |i: &&Instance| {
-            let made = i.is(Shape::Felt) || i.is(Shape::Clay);
+            let made = i.is(Shape::Felt) || i.is(Shape::Clay) || i.is(Shape::ClayBit);
             let away = [role::NEXT, role::LINE].map(|r| r as f32);
             made && !away.contains(&i.params[3])
         };

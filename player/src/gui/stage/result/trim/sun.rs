@@ -209,7 +209,9 @@ mod tests {
         // The sun's disc: its light one, inside its deep ring.
         let sun = |f: &StageFrame| {
             let seal = of_role(f, role::MEDAL).expect("a medal");
-            let r = 0.57 * 0.55 * seal.shape[2];
+            // The seal's radius as the trim was given it: its wax's half
+            // size over the share its blob reaches past it.
+            let r = 0.57 * 0.55 * seal.shape[2] / super::super::super::seal::WAX_HALF;
             let disc = (f.instances.iter())
                 .find(|i| i.is(Shape::ClayBit) && (i.shape[2] - r).abs() < 0.5)
                 .expect("the sun's disc");

@@ -2,9 +2,10 @@
 //! and clay ([`crate::gui::stage::shapes::made`]) at the room's scale, and
 //! running stitches of thread sewn through the felt ([`running`]: its
 //! inner border, its rules, the signature, the seal's place), each stitch
-//! a short line of thread with a soft shade under it. A sewn-on clay
-//! button ([`button`]) is a disc of clay with a small cross of thread
-//! over its middle.
+//! a short line of thread with a soft shade under it. A sewing button
+//! ([`button`]) is clay cut as one (a raised rim, a dished middle, two or
+//! four holes: the stage's button bit), its thread pulled through its
+//! holes, crossed or in two stitches side by side ([`Sewing`]).
 
 use std::f32::consts::TAU;
 
@@ -15,6 +16,7 @@ use super::super::{rgba, segment, Rgb};
 use super::Room;
 use crate::gui::look::radius;
 use crate::gui::stage::gpu::Instance;
+use crate::gui::stage::shapes::bits::{self, Outline};
 use crate::gui::stage::shapes::made;
 use crate::gui::widgets::plate::{Clay, Piece, THREAD_HALF, THREAD_SOFT};
 
@@ -205,32 +207,72 @@ pub(super) fn put(out: &mut Vec<Instance>, room: &Room, piece: &Piece) {
     }
 }
 
-/// A clay button sewn on: the disc `clay` ([`disc`]), `shows` of it, with
-/// a small cross of `thread` over its middle, turned `turn` (radians).
-pub(super) fn button(
-    out: &mut Vec<Instance>,
-    room: &Room,
-    clay: Clay,
-    (thread, turn): (Rgb, f32),
-    shows: f32,
-) {
-    let piece = clay.piece();
-    put(out, room, &piece.faded(shows));
+/// How a sewing button is sewn on: how many holes it has (2 or 4), its
+/// thread through them crossed (four holes: corner to corner) or in two
+/// stitches side by side (two holes: one stitch), the thread's colour, and
+/// how far the button is turned (radians, clockwise).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Sewing {
+    pub holes: u8,
+    pub crossed: bool,
+    pub thread: Rgb,
+    pub turn: f32,
+}
+
+impl Sewing {
+    /// The pairs of holes its thread runs between (by their place in
+    /// [`bits::holes`]).
+    fn stitches(&self) -> &'static [(usize, usize)] {
+        match (self.holes < 3, self.crossed) {
+            (true, _) => &[(0, 1)],
+            (false, true) => &[(0, 2), (1, 3)],
+            (false, false) => &[(0, 3), (1, 2)],
+        }
+    }
+}
+
+/// A sewing button sewn on: `clay` ([`disc`]) cut as a sewing button (its
+/// rim raised, its middle dished, its holes through it: the stage's
+/// button bit) and turned as `sewing` says, `shows` of it, its thread
+/// pulled through its holes in two strands, each with its shade.
+pub(super) fn button(out: &mut Vec<Instance>, room: &Room, clay: Clay, sewing: Sewing, shows: f32) {
+    let piece = clay.piece().faded(shows);
+    if piece.numbers().fill.a <= 0.004 {
+        return;
+    }
+    let outline = Outline::Button {
+        holes: sewing.holes,
+    };
+    out.push(bits::bit(&piece, outline, sewing.turn, room.unit));
     // Its middle and radius, in pixels, as it is drawn.
     let body = piece.numbers().body;
     let c = (body.center_x() * room.unit, body.center_y() * room.unit);
     let r = body.width.min(body.height) / 2.0 * room.unit;
-    let arm = r * 0.26;
-    let half = (r * 0.07).max(0.6);
-    let ink = rgba(thread, 0.85 * shows);
+    let ink = rgba(sewing.thread, 0.95 * shows);
     if r < 3.0 || ink[3] <= 0.004 {
         return;
     }
-    for k in [0.125f32, 0.375] {
-        let (sin, cos) = (k * TAU + turn).sin_cos();
-        let (dx, dy) = (cos * arm, sin * arm);
-        let (a, b) = ((c.0 - dx, c.1 - dy), (c.0 + dx, c.1 + dy));
-        out.push(segment(a, b, half, ink, [0.0; 4], 0.0));
+    let (holes, _) = bits::holes(r, sewing.holes);
+    let (sin, cos) = sewing.turn.sin_cos();
+    let at = |i: usize| {
+        let (x, y) = holes[i];
+        (c.0 + cos * x - sin * y, c.1 + sin * x + cos * y)
+    };
+    let half = (r * 0.03).max(0.45);
+    let shade = [0.0, 0.0, 0.0, 0.35 * ink[3]];
+    for &(i, j) in sewing.stitches() {
+        let (a, b) = (at(i), at(j));
+        let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-3);
+        let side = ((a.1 - b.1) / len, (b.0 - a.0) / len);
+        // Two strands, a little apart, as sewn through twice.
+        for k in [-1.0f32, 1.0] {
+            let o = (side.0 * k * half * 0.9, side.1 * k * half * 0.9);
+            let (sa, sb) = ((a.0 + o.0, a.1 + o.1), (b.0 + o.0, b.1 + o.1));
+            let drop = half * 0.8;
+            let (da, db) = ((sa.0, sa.1 + drop), (sb.0, sb.1 + drop));
+            out.push(segment(da, db, half, shade, [0.0; 4], 0.0));
+            out.push(segment(sa, sb, half, ink, [0.0; 4], 0.0));
+        }
     }
 }
 

@@ -89,8 +89,10 @@ for looks and maths only, never to be copied in as is.
   that follows the music.
 - **The certificate** is on cream felt (`after-v2/certificate-a-plain-text.png`):
   - lettering B;
-  - phrase stickers as sewn-on clay buttons;
-  - the seal a clay medal on felt ribbons;
+  - phrase stickers as sewn-on clay buttons (since 2026-12-05 real
+    sewing buttons, below);
+  - the seal a clay medal on felt ribbons (since 2026-12-05 a wax seal,
+    below);
   - stitched rules and signature;
   - Next a clay button.
 
@@ -291,6 +293,37 @@ fixed by a role of its own (`made::role::SHEET` … `LINE`):
     slanted beside it).
 - **Next** was already a clay button. The line naming the next song now
   lies on a patch of the theme's ground felt.
+- **Seal and sewing buttons** (owner, 2026-12-05). A song not sung from
+  its start showed a big blue clay button with a sewn cross where the
+  medal goes, which read as a close button. Now:
+  - The big mark is a **wax seal** for every verdict: a blob of sealing
+    wax pressed flat (a lumpy round with a few soft drips spread past
+    its rim), the rim the stamp pushed out, the stamp's face sunk and in
+    it, sunk further, a ring and an **edelweiss** (seven bracts, florets
+    standing in its middle). One stamp for all verdicts, so the colour
+    carries the meaning: gold, silver, bronze for the medals, red for a
+    cheer, blue for a song not sung from its start, a dull grey-lilac
+    where nothing was scored ("Zzz…" beside it). A theme's `wax` still
+    colours a medal's. It hangs on the two felt ribbons (a sleepy seal's
+    dulled), turned a little as if pressed by hand. Its wax is a soft
+    satin, a touch more sheen than the matte clay. The medal's name band
+    moved to the seal's foot, over the ribbons, so the stamp shows. The
+    timing is unchanged: a medal is stamped down on its beat with its
+    shake, dust, sparkles, coins, rays; the rest pop on. No thread or
+    cross on any seal. The edelweiss was chosen over a "J" monogram: it
+    reads as a seal at a glance, belongs to yodelling and needs no
+    lettering.
+  - The phrase stickers are **sewing buttons**: a raised rim, a dished
+    middle, four holes (now and then two), the thread pulled through
+    them crossed or as two stitches side by side, in two strands, dark
+    thread on a light button and light on a dark one. Each button's
+    turn, holes, stitch and thread are its own, so the row is not
+    stamped out. Tier colours, Diva's glow, the counts and the legend
+    are as before.
+  - Both are general shapes of the stage's bits (`shapes/bits.rs`,
+    `Outline::Seal` and `Outline::Button`): an outline plus a relief
+    pressed into the clay's height, darkened where it sinks, held to a
+    processor reference in `shader_check`.
 
 Unchanged: every word (but "NEW BEST!", now "New best!" as decided),
 number, beat, sound, animation and its timing;

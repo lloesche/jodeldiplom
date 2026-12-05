@@ -1307,8 +1307,8 @@ where it would burn; the marquee a string of coloured clay Christmas
 lights on a felt wire; the coins clay ornaments in silver and red under
 felt caps with felt snowflakes among them; felt angels with clay haloes
 drifting down at the top; the diploma's
-medal red clay, its stitches holly green and red, snow along its top and
-holly at its corners and on the medal. The pops tick and jingle like
+medal's seal red wax, its stitches holly green and red, snow along its top and
+holly at its corners and on the seal. The pops tick and jingle like
 sleigh bells, the clinks are glass ornaments, the chimes a celesta, the
 register rings sleigh bells, carolers sing "ahh", a streak lost howls
 like the wind, and a jolly deep voice calls the tiers. **Spring** is its
@@ -1321,7 +1321,7 @@ sepals until the chase lights them and they open into felt flowers round
 clay hearts; the coins pastel clay eggs and felt blossoms; felt
 butterflies (stitched wings, clay bodies) fluttering across at the top,
 wandering, their wings beating; the diploma's stitches leaf green and pink, a wreath
-of flowers round the medal and sprays of them in its corners. A word's pop
+of flowers round the seal and sprays of them in its corners. A word's pop
 is a little bird's chirp, the clinks wind chimes, the chimes a harp, the
 register a bicycle bell, the choir children singing "la", a streak lost
 a balloon deflating, and the announcer bright and chirpy. **Summer** is a
@@ -1337,7 +1337,7 @@ starfish with paler clay beads, tumbling; clay beach balls with felt
 panels bouncing in at the top, spinning as they roll
 along, squashing as they land and kicking up sparkles, the sun's light
 coming off them, one at most in front, bouncing high over the top
-words; on the diploma a sun in sunglasses stamped on the medal and palm
+words; on the diploma a sun in sunglasses stamped on the seal and palm
 leaves growing in at the sheet's corners. The pops are a
 ukulele plucked, the clinks shells and a marimba, the chimes a steel
 pan, the register ice cubes into a glass and a steel pan rolled, the
@@ -1353,7 +1353,7 @@ harvest of clay acorns under felt caps, clay chestnuts and felt leaves
 tumbling; felt crows crossing at the top, flapping a while and then
 gliding, the low sun's glow round them;
 the diploma's stitches copper, a wreath of autumn leaves round a
-medal. The pops are a wooden knock and a crunch of
+medal's seal. The pops are a wooden knock and a crunch of
 leaves, the clinks acorns dropping on wood, the chimes a kalimba, the
 register a handbell, the choir a warm hummed chord, a streak lost a
 branch creaking, and a warm radio DJ calls the tiers.
@@ -1390,10 +1390,12 @@ it shows again as it is. In the window the GPU draws all of it.
 When a song ends its result is revealed, beat by beat over a few seconds,
 each beat with a sound: the title drops in, the points count up (faster
 and faster), the words hit fill their bar, the longest streak pops up,
-each phrase pops in as a clay button sewn on in its tier's colour (Diva's
-glowing), then a clay medal on felt ribbons by the words (bronze for half
-of them, silver 70 %, gold 85 %) is stamped down, or a clay button cheers
-you on; a new best is slapped on at a slant and rains confetti, else the
+each phrase pops in as a sewing button of clay in its tier's colour,
+threaded through its holes (Diva's glowing), then a wax seal on felt
+ribbons, an edelweiss pressed into it, by the words (gold, silver or bronze
+wax for 85 %, 70 % or half of them) is stamped down, or a calm seal pops on
+(red wax for a cheer, blue for a song not sung from its start, grey-lilac
+where nothing was scored); a new best is slapped on at a slant and rains confetti, else the
 best before shows. The diploma is a sheet of cream felt unrolling, stitched
 round twice, its rules and the examiner's signature sewn as running
 stitches; its big words ("Jodeldiplom", "New best!", "Zzz…") plain bold in
