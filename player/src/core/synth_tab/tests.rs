@@ -391,6 +391,30 @@ fn the_keyboard_plays_the_selected_instrument() {
     assert_eq!(selected_name(&state), Some(next.as_str()));
 }
 
+/// The keyboard on screen shifts with the computer's keys' octave: `a` is
+/// always its first key, lit where it is held.
+#[test]
+fn the_keyboard_on_screen_follows_the_octave() {
+    let disk = Disk::new("synth-octave");
+    let mut state = tab(&disk);
+    synth(&mut state, SynthAction::Pick("Chime".into()));
+    for by in [-1i8, 1, 2] {
+        state.synth.octave = 0;
+        op(&mut state, Op::SynthOctave(by));
+        let fx = op(&mut state, Op::SynthNote(0));
+        let note = LOW + 12.0 * f32::from(by);
+        assert!(
+            fx.iter()
+                .any(|e| matches!(e, Effect::Bench(Bench::Down { note: n, .. }) if *n == note)),
+            "{fx:?}"
+        );
+        let k = crate::view::synth::SynthView::of(&state).keyboard;
+        assert!(k.labels.contains(&(0, "a".to_owned())), "{:?}", k.labels);
+        assert_eq!(k.lit, [0], "the key held is lit at octave {by}");
+        op(&mut state, Op::Down);
+    }
+}
+
 /// The Synth, Sequencer and Themes tabs' keys (their prompts', searches',
 /// tables', lists' and the sequencer's grid's too) hide none bound anywhere
 /// (playing, skipping, the queue saved, …), but these, meant so: `←` `→`

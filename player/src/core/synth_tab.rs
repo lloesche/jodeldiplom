@@ -12,7 +12,8 @@
 //! header's actions write the library ([`library`]: New, Save, Save as, As
 //! built, Discard edits, Rename, Delete), the name a new instrument is given checked as
 //! the library checks it. The keyboard plays the instrument selected, as
-//! edited: two octaves on screen, and the computer's keys (`a` to `'` the
+//! edited: two octaves on screen, and the computer's keys (the screen shifts
+//! with them) (`a` to `'` the
 //! white keys, `w e t y u o p` the black ones, `z` and `x` an octave down
 //! and up), each note held as long as its key (its own: the others held
 //! hold on); a note is struck on every layer.
@@ -35,7 +36,7 @@ use super::{Bench, Effect, Side, State, Struck};
 use crate::instruments::{Entry, Instrument, Layer};
 use crate::sfx::bench::Held;
 
-/// The keyboard's lowest note on screen (C4).
+/// The keyboard's lowest note on screen, its octave not shifted (C4).
 pub const LOW: f32 = 60.0;
 /// The keys it has on screen: two octaves.
 pub const KEYS: u8 = 24;

@@ -250,7 +250,11 @@ fn search_field<'a, Message: 'a>(typed: &str) -> Element<'a, Message> {
         row![glass, caret, hint]
     } else {
         let typed = text(typed.to_owned()).size(size::BODY).color(look::ink());
-        row![glass, typed, caret]
+        // The caret right after the last letter, not spaced like the icon.
+        row![
+            glass,
+            row![typed, caret].spacing(2.0).align_y(Alignment::Center)
+        ]
     };
     let words = words.spacing(space::S).align_y(Alignment::Center);
     container(

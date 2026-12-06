@@ -233,17 +233,20 @@ pub fn search_field<'a>(
     let said = said
         .wrapping(text::Wrapping::None)
         .ellipsis(text::Ellipsis::End);
-    let mut words = row![
+    // The caret sits right after the last letter, as in the name field: it
+    // is the typed text's own, not spaced like the icon.
+    let mut typed = row![said].spacing(2.0).align_y(Alignment::Center);
+    if editing {
+        typed = typed.push(caret());
+    }
+    let words = row![
         widgets::icon(widgets::Icon::Search)
             .size(14.0)
             .color(look::accent()),
-        said,
+        typed,
     ]
     .spacing(space::S)
     .align_y(Alignment::Center);
-    if editing {
-        words = words.push(caret());
-    }
     // What is typed takes the room the count leaves, cut where it ends.
     let field = row![
         container(words).width(Fill).clip(true),

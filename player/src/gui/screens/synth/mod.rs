@@ -6,8 +6,8 @@
 //! ([`instruments`]: the search over the list, a click loads an instrument), the
 //! instrument's patch in the middle ([`patch`]: the instrument's layers,
 //! the shown one's engine, its envelope's curve and sliders, its parameters),
-//! and the keyboard across the foot (two octaves from C4, the keys held
-//! lit, the computer's keys written on theirs). A slider's press holds the
+//! and the keyboard across the foot (two octaves from C4, shifted with the
+//! computer's keys' octave, the keys held lit, the computer's keys written on theirs). A slider's press holds the
 //! pointer ([`Grab::SynthKnob`]), and so does the keyboard's
 //! ([`Grab::Piano`]): the key under it instruments while it is held.
 
@@ -104,8 +104,9 @@ pub fn view<'a>(state: &State, size: Size) -> Element<'a, Message> {
     opaque(layers).boxed()
 }
 
-/// The keyboard across the foot: two octaves from C4, the keys held lit,
-/// the computer's keys written on theirs; what it plays beside it.
+/// The keyboard across the foot: two octaves from C4 (shifted with the
+/// computer's keys' octave), the keys held lit, the computer's keys written
+/// on theirs; what it plays beside it.
 fn keyboard<'a>(k: &Keyboard) -> Element<'a, Message> {
     let keys = stack![
         widgets::piano(KEYS / 12, k.lit.clone(), k.labels.clone()),

@@ -20,7 +20,7 @@ use jodel_synth::patch::{Adsr, ENVELOPE};
 use crate::core::book::Status;
 use crate::core::header;
 use crate::core::keymap::{self, Context, KeyCode, Op};
-use crate::core::synth_tab::{self, layers, Can, InstrumentLibrary, Search, KEYS, LOW};
+use crate::core::synth_tab::{self, layers, Can, InstrumentLibrary, Search, KEYS};
 use crate::core::synth_tab::{LayerAsk, LayerChoice, LayerOption, PickFor};
 use crate::core::State;
 use crate::instruments::{links, Layer};
@@ -348,11 +348,14 @@ fn patch(state: &State, name: &str, l: &Layer) -> PatchView {
 }
 
 /// The keyboard: lit where held, the computer's keys written on theirs,
-/// the Cs on theirs where no computer key is.
+/// the Cs on theirs where no computer key is. It shows the octaves the
+/// computer's keys play (shifted with them), so a key typed is always on
+/// screen.
 fn keyboard(state: &State) -> Keyboard {
     let tab = &state.synth;
+    let low = synth_tab::key_note(tab.octave, 0);
     let on_screen = |note: f32| {
-        let k = (note - LOW).round();
+        let k = (note - low).round();
         (0.0..f32::from(KEYS)).contains(&k).then_some(k as u8)
     };
     let held: Vec<f32> = (tab.held.iter().map(|h| h.1)).chain(tab.mouse).collect();
@@ -367,7 +370,7 @@ fn keyboard(state: &State) -> Keyboard {
         .collect();
     for c in [0u8, 12] {
         if !labels.iter().any(|(k, _)| *k == c) {
-            labels.push((c, format!("C{}", 4 + c / 12)));
+            labels.push((c, format!("C{}", 4 + tab.octave + i32::from(c / 12))));
         }
     }
     Keyboard {
