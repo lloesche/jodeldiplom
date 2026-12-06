@@ -973,3 +973,44 @@ fn the_stage_draws_the_lane_over_its_ground() {
     // Nothing far above the lane.
     assert_eq!(at(w as f32 / 2.0, 2.0), 0);
 }
+
+/// Every way out of the player, in Karaoke mode's full screen too (the
+/// quit key, Q and ctrl+c as `Op::Quit`; the close button and Alt+F4 as the
+/// window's close request), ends through the one exit: the window is
+/// hidden first and the app kept until it is, then the player ends.
+#[test]
+fn every_way_out_hides_the_window_first_in_karaoke_mode_too() {
+    use jodeldiplom::core::keymap::Op;
+    use jodeldiplom::core::Action;
+    let routes = || {
+        [
+            ("the quit key", Message::Act(Action::Op(Op::Quit))),
+            (
+                "the close request",
+                Message::Event(
+                    iced::Event::Window(iced::window::Event::CloseRequested),
+                    iced::window::Id::unique(),
+                ),
+            ),
+        ]
+    };
+    for screen in [Screen::Main, Screen::Karaoke] {
+        for (route, message) in routes() {
+            let mut state = common::transition_state(200, 52);
+            state.screen = screen.clone();
+            let mut gui = window(state, None, Size::new(1280.0, 720.0));
+            let _ = gui.update(Message::Frame(Instant::now()));
+            let _ = gui.update(message);
+            assert!(gui.leaving(), "{route} on {screen:?}: not leaving");
+            assert!(
+                gui.app().is_some(),
+                "{route} on {screen:?}: ended before the window hid"
+            );
+            let _ = gui.update(Message::Hidden);
+            assert!(
+                gui.app().is_none(),
+                "{route} on {screen:?}: not ended once hidden"
+            );
+        }
+    }
+}

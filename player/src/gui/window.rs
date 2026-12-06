@@ -789,14 +789,18 @@ impl Gui {
     /// itself only when the process does (winit destroys it through a
     /// message its loop, ended by then, never reads), so a window still
     /// shown would close on an empty, white surface and Windows would fade
-    /// that out. Hidden, the app's stopping is not seen either.
+    /// that out. Hidden, the app's stopping is not seen either. Every way
+    /// out comes here ([`Gui::leave`]), Karaoke mode's full screen too.
     fn quit(&mut self) -> Task<Message> {
         match self.window {
-            Some(id) => {
-                window::set_mode(id, window::Mode::Hidden).chain(Task::done(Message::Hidden))
-            }
+            Some(id) => hide(id).chain(Task::done(Message::Hidden)),
             None => self.end(),
         }
+    }
+
+    /// Whether the player is ending: the window hidden or being hidden.
+    pub fn leaving(&self) -> bool {
+        matches!(self.phase, Phase::Leaving(_))
     }
 
     /// The app stops (the session and the singing kept saved, the engine
@@ -904,6 +908,35 @@ fn scrolled(state: &State, up: bool) -> Option<Action> {
         Screen::Main if state.palette.is_none() => Some(Action::Scroll(step)),
         _ => None,
     }
+}
+
+/// Hides the window as it is, full screen or not ([`Gui::quit`]).
+///
+/// Windows: not as iced's `Mode::Hidden`, which leaves full screen as well,
+/// after hiding: winit, leaving full screen, puts the window back where it
+/// was before Karaoke mode, and that shows it again, windowed, to go white
+/// as the surface goes. Hidden here, the window keeps its place and mode.
+#[cfg(windows)]
+fn hide(id: window::Id) -> Task<Message> {
+    window::run(id, |w| {
+        use iced::window::raw_window_handle::RawWindowHandle;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        let raw = w.window_handle().map(|handle| handle.as_raw());
+        if let Ok(RawWindowHandle::Win32(handle)) = raw {
+            // SAFETY: the window iced holds, on its own (the main) thread.
+            let _ = unsafe { ShowWindow(HWND(handle.hwnd.get() as *mut _), SW_HIDE) };
+        }
+    })
+    .discard()
+}
+
+/// Hides the window ([`Gui::quit`]) as iced does: on macOS Karaoke mode
+/// covers the screen without a fullscreen mode ([`super::cover`]), so
+/// nothing is put back as it hides.
+#[cfg(not(windows))]
+fn hide(id: window::Id) -> Task<Message> {
+    window::set_mode(id, window::Mode::Hidden)
 }
 
 /// A screenshot of the window as a PNG file.
