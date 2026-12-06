@@ -685,7 +685,11 @@ really found, as its workers tell it: never a progress they did not tell.
   found and fill word by word once timed. A song no longer wanted is not
   delivered. A player built without it shows the words untimed and says
   so on the tab. Lyrics kept by an older player (with times that came with
-  them) are deleted when read and looked up again.
+  them) are not read, left as they are until looked up again; nothing is
+  deleted when read. A timing made by an older aligner stays where it is,
+  and the story waits on it (nothing planned or drawn again) until the
+  words are timed again; then only the scenes' spans follow.
+  - `aligner_bump_end_to_end`
   - `a_line_lasts_until_its_words_are_sung`
   - `the_speech_model_is_found_where_the_build_put_it`
 - **K9.** In the mode, lines that change move: for 0.3 s each goes from
