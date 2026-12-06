@@ -449,22 +449,12 @@ fn mic_lines(state: &State) -> Vec<Line> {
     lines
 }
 
-/// The desk's clock: minutes, seconds and tenths.
-fn desk_clock(seconds: f64) -> String {
-    let tenths = (seconds.max(0.0) * 10.0).floor() as u64;
-    format!("{}.{}", core_text::clock((tenths / 10) as f64), tenths % 10)
-}
-
-/// The master's lines: the device's backend and format, the LIMIT lamp,
-/// the clips and the desk's clock.
+/// The master's lines: the device's backend and format, the LIMIT lamp
+/// and the clips.
 fn master_lines(state: &State) -> Vec<Line> {
     let master = state.desk.master.as_ref();
     let stream = master.and_then(|m| m.stream.as_ref());
     let clips = master.map_or(0, |m| m.clipped);
-    let clock = master.filter(|m| m.timebase.rate > 0).map_or_else(
-        || "—".to_owned(),
-        |m| desk_clock(m.timebase.heard as f64 / f64::from(m.timebase.rate)),
-    );
     vec![
         match stream {
             Some(s) => vec![t(s.backend, Tone::Text)],
@@ -492,8 +482,6 @@ fn master_lines(state: &State) -> Vec<Line> {
                 clips.to_string(),
                 if clips > 0 { Tone::Fail } else { Tone::Text },
             ),
-            t("·", Tone::Dim),
-            Piece::Digits(clock, Tone::Text),
         ],
     ]
 }

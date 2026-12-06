@@ -1206,7 +1206,7 @@ fn the_mixer_tab_is_a_desk() {
             "WASAPI",
             "96 kHz · 24 bit · 2 ch",
             "LIMIT",
-            "12:04.3",
+            "clips 0",
             "VOLUME ▮▮▮▮▮▮ 0.0 dB",
         ],
     );
