@@ -23,9 +23,11 @@ use super::finder::still_current;
 use super::WordTimer;
 use crate::store::cache;
 use crate::store::pieces::commit;
-use crate::store::pieces::registry::{piece, EDITED, LYRICS_TEXT, TIMED, WORD_TIMING};
+use crate::store::pieces::registry::{
+    piece, EDITED, EDITED_TIMING, LYRICS_TEXT, TIMED, WORD_TIMING,
+};
 use crate::store::pieces::views::{SongWorld, TEXT_SCAFFOLD};
-use crate::store::pieces::{check, single, Digest, Output, State, Why};
+use crate::store::pieces::{check, single, Digest, Output, PieceId, State, Why};
 
 /// How long "nothing found" is believed before LRCLIB is asked again.
 pub const ASK_AGAIN: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -175,17 +177,17 @@ pub fn store_none(song: &Path, found: &Found, now: u64) -> io::Result<()> {
 
 /// The word timing's file and the file it was kept in before manifests: of
 /// the edits by hand where `edited`, else of a text found.
-fn timing_file(edited: bool) -> (Output, &'static str) {
+fn timing_file(edited: bool) -> (PieceId, Output, &'static str) {
     match edited {
-        true => (EDITED, EDITED_BEFORE),
-        false => (TIMED, TIMED_BEFORE),
+        true => (EDITED_TIMING, EDITED, EDITED_BEFORE),
+        false => (WORD_TIMING, TIMED, TIMED_BEFORE),
     }
 }
 
 /// The fingerprints of the word timing's inputs for the text `text` of the
 /// song's folder `song`.
-fn timing_digests(song: &Path, text: &Lyrics) -> io::Result<Vec<Option<Digest>>> {
-    check::digests(piece(WORD_TIMING), &SongWorld::of(song).text(text))
+fn timing_digests(song: &Path, text: &Lyrics, id: PieceId) -> io::Result<Vec<Option<Digest>>> {
+    check::digests(piece(id), &SongWorld::of(song).text(text))
 }
 
 /// Our word times kept of the text `text` of the song's folder `song` (the
@@ -202,8 +204,8 @@ pub fn timing(
     edited: bool,
     timer: Option<&dyn WordTimer>,
 ) -> io::Result<Option<(Lyrics, bool)>> {
-    let (output, before) = timing_file(edited);
-    let Some(kept) = single::read(song, WORD_TIMING, &output, before)? else {
+    let (id, output, before) = timing_file(edited);
+    let Some(kept) = single::read(song, id, &output, before)? else {
         return Ok(None);
     };
     let body = read_text(&kept.bytes);
@@ -215,7 +217,7 @@ pub fn timing(
         return Ok(None);
     };
     let (of_this_text, made_so) = match &kept.manifest {
-        Some(m) => match check::judge(piece(WORD_TIMING), Some(m), &timing_digests(song, text)?) {
+        Some(m) => match check::judge(piece(id), Some(m), &timing_digests(song, text, id)?) {
             State::Current => (true, true),
             State::Stale(why) => {
                 // Of another text: timed again, not given. Made in another
@@ -252,7 +254,7 @@ pub fn timed(song: &Path) -> Option<Lyrics> {
 /// `song`, when kept in this player's version and made with these edits
 /// (read only).
 pub fn edited(song: &Path, edits: &Lyrics) -> Option<Lyrics> {
-    let kept = single::read(song, WORD_TIMING, &EDITED, EDITED_BEFORE).ok()??;
+    let kept = single::read(song, EDITED_TIMING, &EDITED, EDITED_BEFORE).ok()??;
     edited_in(&read_text(&kept.bytes), edits)
 }
 
@@ -281,9 +283,9 @@ fn commit_timing(
     bytes: &[u8],
     adopted: Option<&str>,
 ) -> io::Result<()> {
-    let (output, before) = timing_file(edited);
-    let digests = timing_digests(song, text)?;
-    let piece = piece(WORD_TIMING);
+    let (id, output, before) = timing_file(edited);
+    let digests = timing_digests(song, text, id)?;
+    let piece = piece(id);
     single::write(song, piece, &output, &digests, bytes, (before, adopted))
 }
 
@@ -348,8 +350,8 @@ pub fn adopt(
     let Some((text, edited)) = text else {
         return Ok(());
     };
-    if commit::absent(song, WORD_TIMING)? {
-        let (_, name) = timing_file(edited);
+    let (id, _, name) = timing_file(edited);
+    if commit::absent(song, id)? {
         let stands = timing(song, text, edited, timer)?.is_some_and(|(_, stands)| stands);
         if let (true, Some(bytes)) = (stands, single::file(song, name)?) {
             let how = format!("{name} kept before manifests");

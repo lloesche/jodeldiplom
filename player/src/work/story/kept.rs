@@ -241,6 +241,16 @@ fn output(folder: &Path, manifest: &Manifest) -> io::Result<Option<(Vec<String>,
     Ok(String::from_utf8(bytes).ok().and_then(|t| from_text(&t)))
 }
 
+/// The lines the plan kept in `folder` was made from (or carried onto), as
+/// its file holds them: what its scenes' first lines are numbered in. None
+/// where no plan is committed; an error where it cannot be read now.
+pub fn plan_lines(folder: &Path) -> io::Result<Option<Vec<String>>> {
+    let Some(manifest) = commit::read(folder, STORY_PLAN)? else {
+        return Ok(None);
+    };
+    Ok(output(folder, &manifest)?.map(|(lines, _)| lines))
+}
+
 /// Commits `kept`, made for `song`, as the song's plan in `folder` (taken
 /// over as `adopted` says, if it was); the plan kept before manifests goes
 /// once it is.

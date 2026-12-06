@@ -25,6 +25,9 @@ pub const STEM_OUTLINES: PieceId = PieceId("stem-outlines");
 pub const LYRICS_TEXT: PieceId = PieceId("lyrics-text");
 /// Our word timing of them.
 pub const WORD_TIMING: PieceId = PieceId("word-timing");
+/// Our word timing of the song's edits by hand: a piece of its own, so
+/// that timing the edits never lets the timing of the text found go.
+pub const EDITED_TIMING: PieceId = PieceId("edited-timing");
 /// The story's plan.
 pub const STORY_PLAN: PieceId = PieceId("story-plan");
 /// The story's pictures.
@@ -103,7 +106,7 @@ fn speech_params() -> Vec<u8> {
 }
 
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 12] = [
+pub static PIECES: [Piece; 13] = [
     Piece {
         id: STEMS,
         format: Format {
@@ -205,20 +208,44 @@ pub static PIECES: [Piece; 12] = [
             version: jodel_lyrics::VERSION,
             params: speech_params,
         },
-        // The text timed: as found, or the song's edits by hand (their
-        // words set by hand held).
         inputs: &[
             input(Source::Piece(LYRICS_TEXT), TEXT_SCAFFOLD),
             input(Source::Song, AUDIO_KEY),
             model("speech"),
             model("recogniser"),
         ],
-        outputs: Outputs::Files(&[TIMED, EDITED]),
+        outputs: Outputs::Files(&[TIMED]),
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
-        before: &["lyrics.timed.lrc", "lyrics.edited.lrc"],
+        before: &["lyrics.timed.lrc"],
         committed: true,
-        about: "every word's time, and the text as sung (of the text found, or edited)",
+        about: "every word's time of the text found, and the text as sung",
+    },
+    Piece {
+        id: EDITED_TIMING,
+        format: Format::of(cache::LYRICS_EDITED),
+        maker: Maker {
+            name: "jodel-lyrics",
+            version: jodel_lyrics::VERSION,
+            params: speech_params,
+        },
+        // The edits, with the text found's line times laid on them; the
+        // words set by hand held.
+        inputs: &[
+            input(
+                Source::UserFile(crate::store::song::LYRIC_EDITS),
+                TEXT_SCAFFOLD,
+            ),
+            input(Source::Song, AUDIO_KEY),
+            model("speech"),
+            model("recogniser"),
+        ],
+        outputs: Outputs::Files(&[EDITED]),
+        kind: Kind::Derived(Cost::Gpu),
+        sides: &[],
+        before: &["lyrics.edited.lrc"],
+        committed: true,
+        about: "every word's time of the lyrics as edited by hand",
     },
     Piece {
         id: STORY_PLAN,
@@ -282,7 +309,9 @@ pub static PIECES: [Piece; 12] = [
         },
         inputs: &[
             input(Source::Piece(STORY_PLAN), FIRST_LINES),
+            // The lines as timed: of the text found, or of the edits.
             input(Source::Piece(WORD_TIMING), LINE_STARTS),
+            optional(Source::Piece(EDITED_TIMING), LINE_STARTS),
             input(Source::Song, LENGTH),
             input(Source::Piece(PICTURES), NAMES),
         ],
@@ -334,6 +363,7 @@ pub static PIECES: [Piece; 12] = [
         // measured for is also in its file.
         inputs: &[
             optional(Source::Piece(WORD_TIMING), SUNG_WORDS),
+            optional(Source::Piece(EDITED_TIMING), SUNG_WORDS),
             optional(Source::Piece(WAVEFORMS), MELODY),
             optional(Source::Piece(STEMS), VOCAL_BYTES),
         ],

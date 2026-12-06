@@ -21,7 +21,8 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
         Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
         None => return Ok(Stands::Plan(job)),
     };
-    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder())
+    let then = plan_lines(&job).map_err(StoryFact::NotNow)?;
+    let drawing = Drawing::new(song.path.clone(), (job.song(), &plan, &then), job.folder())
         .map_err(|e| StoryFact::NotNow(format!("its pictures' seeds could not be read: {e}")))?;
     // What was drawn for it before manifests, taken over (nothing drawn
     // again for that).
@@ -58,6 +59,15 @@ fn job_of(path: &Path, lyrics: &Lyrics, places: &Places) -> Result<StoryJob, Sto
     Ok(StoryJob::new(path.to_owned(), song, folder))
 }
 
+/// The lines `job`'s plan was made from (or carried onto), as kept; those
+/// of its song now where none is kept yet; why not where they cannot be
+/// read now.
+pub(super) fn plan_lines(job: &StoryJob) -> Result<Vec<String>, String> {
+    let kept = crate::work::story::kept::plan_lines(job.folder())
+        .map_err(|e| format!("its plan could not be read: {e}"))?;
+    Ok(kept.unwrap_or_else(|| crate::store::pieces::views::lines(job.song())))
+}
+
 /// The most characters a scene's words take in [`said_of`].
 const SCENE_CHARS: usize = 110;
 /// The most characters [`said_of`] says in all.
@@ -86,7 +96,8 @@ pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
         }
         said.push_str(&line);
     }
-    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder()).ok()?;
+    let then = plan_lines(&job).ok()?;
+    let drawing = Drawing::new(song.path.clone(), (job.song(), &plan, &then), job.folder()).ok()?;
     let thumbs = (drawing.scenes().ok()?.scenes.iter())
         .filter_map(|s| {
             let bytes = std::fs::read(crate::store::mover::locate(&s.picture)).ok()?;

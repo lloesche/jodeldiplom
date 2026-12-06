@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::store::pieces::commit::{self, manifest_path};
-use crate::store::pieces::registry::{LYRICS_TEXT, WORD_TIMING};
+use crate::store::pieces::registry::{EDITED_TIMING, LYRICS_TEXT, WORD_TIMING};
 use crate::store::pieces::views::{self, TEXT_SCAFFOLD};
 use crate::store::pieces::PieceId;
 
@@ -152,4 +152,45 @@ fn lyrics_kept_before_manifests_are_taken_over() {
         kept.map(|(t, s)| (t.timing.by, s)),
         Some((older.timing.by, false))
     );
+}
+
+/// The edits timed beside the text found's timing: both kept, each its own
+/// piece; timing the edits never lets the found timing go (the edits reset,
+/// nothing is timed again). Kept before manifests, both stay reachable,
+/// each taken over on its own.
+#[test]
+fn timing_the_edits_keeps_the_found_timing() {
+    let (_dir, song) = folder("lyrics-both");
+    let text = Lyrics::parse_text(LRC, Source::Lrclib);
+    let mut edits = text.edits();
+    jodel_lyrics::scaffold::attach(&mut edits, &text);
+    store::store_timed(&song, &text, &timed_by(&text, "marker")).unwrap();
+    store::store_edited(&song, &edits, &timed_by(&edits, "marker")).unwrap();
+    let stands = |t: &Lyrics, edited| {
+        store::timing(&song, t, edited, Some(&Marker))
+            .unwrap()
+            .map(|(_, s)| s)
+    };
+    assert_eq!(stands(&text, false), Some(true), "the found timing kept");
+    assert_eq!(stands(&edits, true), Some(true));
+    // Both as an older player kept them: each reachable, taken over alone.
+    for (id, name) in [
+        (WORD_TIMING, "lyrics.timed.lrc"),
+        (EDITED_TIMING, "lyrics.edited.lrc"),
+    ] {
+        let m = commit::read(&song, id).unwrap().unwrap();
+        fs::rename(song.join(&m.outputs[0].name), song.join(name)).unwrap();
+        fs::remove_file(manifest_path(&song, id)).unwrap();
+    }
+    store::adopt(&song, Some((&edits, true)), Some(&Marker)).unwrap();
+    assert!(manifest_path(&song, EDITED_TIMING).exists());
+    assert!(!manifest_path(&song, WORD_TIMING).exists());
+    assert_eq!(
+        stands(&text, false),
+        Some(true),
+        "still read as kept before"
+    );
+    store::adopt(&song, Some((&text, false)), Some(&Marker)).unwrap();
+    assert!(manifest_path(&song, WORD_TIMING).exists());
+    assert_eq!(stands(&edits, true), Some(true));
 }

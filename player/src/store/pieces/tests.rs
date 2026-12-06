@@ -227,6 +227,7 @@ fn each_input_rebuilds_what_reads_it() {
     let story = ["pictures", "scene-layers", "scene-spans", "story-plan"];
     let audio = [
         "analysis",
+        "edited-timing",
         "loudness",
         "scene-spans",
         "shine",
@@ -244,7 +245,18 @@ fn each_input_rebuilds_what_reads_it() {
         "waveforms",
     ];
     let drawn = ["pictures", "scene-layers", "scene-spans"];
-    let cases: [(&str, &str, &[&str]); 16] = [
+    let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
+    let cases: [(&str, &str, &[&str]); 17] = [
+        // The edits by hand (their words, or only a word's times set by
+        // hand): their timing and what reads it; never the story, the text
+        // found's timing nor the pictures.
+        (
+            "file:lyric-edits.txt",
+            "text-scaffold/1",
+            &["edited-timing", "scene-spans", "shine"],
+        ),
+        // For the sets (pictures, parts): re-committed, each member made
+        // again only where its name or stamp then differs.
         ("model:text-encoder", "weights/1", &drawn),
         ("model:matte", "weights/1", &["scene-layers"]),
         ("model:faces", "weights/1", &["scene-layers"]),
@@ -258,16 +270,8 @@ fn each_input_rebuilds_what_reads_it() {
         ),
         ("model:separator", "weights/1", &separated),
         ("setting:rhythm-recipe", "rhythm-recipe/1", &["analysis"]),
-        (
-            "model:speech",
-            "weights/1",
-            &["scene-spans", "shine", "word-timing"],
-        ),
-        (
-            "model:recogniser",
-            "weights/1",
-            &["scene-spans", "shine", "word-timing"],
-        ),
+        ("model:speech", "weights/1", &timed),
+        ("model:recogniser", "weights/1", &timed),
         ("model:gemma", "weights/1", &story),
         (
             "model:image",

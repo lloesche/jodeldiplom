@@ -404,3 +404,36 @@ fn the_model_s_log_is_kept_beside_the_plan_with_its_result() {
     assert!(read(log::EXTENSION).contains("second"));
     assert!(read(log::PREVIOUS).contains("first"));
 }
+
+/// A story's manifest as the first player with manifests (stage 1) wrote
+/// it: its inputs' labels and fingerprints, pinned. Today's registry judges
+/// it current, so the upgrade plans no story again (a relabelled input, or
+/// a view's bytes changed, would plan every story again and let its
+/// pictures go).
+#[test]
+fn a_stage_one_story_manifest_still_stands() {
+    use crate::store::pieces::{check, commit, manifest::Manifest, State};
+    let dir = jodel_testkit::TempDir::new("story-stage-one");
+    let folder = dir.to_path_buf();
+    let song = song();
+    let plan = crate::core::story::plan(&[0, 4], vec!["a quay".into(), "a boat".into()]);
+    kept::keep(&folder, &song, &Kept::Plan(Box::new(plan)), None).unwrap();
+    let text = std::fs::read_to_string(commit::manifest_path(
+        &folder,
+        crate::store::pieces::registry::STORY_PLAN,
+    ))
+    .unwrap();
+    let inputs: Vec<&str> = text.lines().filter(|l| l.starts_with("input ")).collect();
+    assert_eq!(inputs, STAGE_ONE_INPUTS, "{text}");
+    let m = Manifest::from_text(&text).unwrap();
+    let now = kept::digests(&folder, &song).unwrap();
+    assert_eq!(check::judge(kept::piece(), Some(&m), &now), State::Current);
+}
+
+/// The input lines of [`a_stage_one_story_manifest_still_stands`]'s manifest
+/// as stage 1 wrote them.
+const STAGE_ONE_INPUTS: [&str; 3] = [
+    "input song title-artist/1 xxh3=42ff10e5e3c9d5f0522a4b50c3e4492c",
+    "input lyrics-text sung-lines/1 xxh3=95f72211405c37ba8a1e0a4112729c12",
+    "input model:gemma weights/1 sha256=85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+];

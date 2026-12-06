@@ -167,12 +167,18 @@ pub struct Drawing {
 }
 
 impl Drawing {
-    /// The drawing of `plan`, of `song` (the file at `path`, its scenes'
-    /// spans from its lines as they are now), kept in its folder `folder`.
+    /// The drawing of `plan` (made from the lines `then`), of `song` (the
+    /// file at `path`, its scenes' spans from its lines as they are timed
+    /// now: each scene's first line found among them by its words,
+    /// [`story::spans_onto`]), kept in its folder `folder`.
     ///
     /// An error where what its pictures' seeds are drawn from cannot be
     /// read now: never named otherwise (the plan's own pictures would go).
-    pub fn new(path: PathBuf, song: &Song, plan: &Plan, folder: &Path) -> std::io::Result<Drawing> {
+    pub fn new(
+        path: PathBuf,
+        (song, plan, then): (&Song, &Plan, &[String]),
+        folder: &Path,
+    ) -> std::io::Result<Drawing> {
         let song_folder = folder.to_path_buf();
         let key = crate::work::scenes::seed_key_now(folder)?;
         let folder = folder.join(crate::store::song::SCENES);
@@ -192,7 +198,7 @@ impl Drawing {
             .collect();
         Ok(Drawing {
             path,
-            spans: story::spans(song, plan),
+            spans: story::spans_onto(song, plan, then),
             folder,
             pictures,
             song_folder,

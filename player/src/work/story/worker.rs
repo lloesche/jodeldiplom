@@ -683,7 +683,15 @@ fn plan(
         ask.models.plan(&job, tell)
     });
     match made {
-        Ok(plan) => match Drawing::new(song.path.clone(), job.song(), &plan, job.folder()) {
+        Ok(plan) => match Drawing::new(
+            song.path.clone(),
+            (
+                job.song(),
+                &plan,
+                &crate::store::pieces::views::lines(job.song()),
+            ),
+            job.folder(),
+        ) {
             Ok(drawing) => {
                 *planned += drawing.to_encode() * PROMPT_BYTES;
                 Some(Stands::Encode(drawing))

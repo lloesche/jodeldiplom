@@ -507,8 +507,8 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
 ## Stage 3 as built
 
 - `lyrics-text` (fetched: `lyrics.<hash>.lrc`) and `word-timing`
-  (`lyrics.timed.<hash>.lrc` of a text found, or `lyrics.edited.<hash>.lrc`
-  of the edits: one piece, whichever text is timed) are committed pieces,
+  (`lyrics.timed.<hash>.lrc` of a text found; the edits' timing,
+  `lyrics.edited.<hash>.lrc`, is `edited-timing` since review 3) are committed pieces,
   read and written through `pieces::single` (one file of those declared;
   where there is no manifest yet, the file under its old name, read only).
   `lyrics.none` stays a record of its own.
@@ -593,6 +593,39 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
   `shine_kept_before_manifests_is_taken_over`,
   `clean_cache_forgets_derived_outputs_only`; the first-start sweep test
   covers every piece's old files.
+
+### After review 3 (2026-12-06)
+
+- Stems: checked against their inputs before their rename, marked new
+  before they take the piece's name; a whole stems file no manifest names
+  is taken over again (a taking over or separation cut short); each
+  separation writes under a name of its own (`stems::writing`).
+- A drawing reads `seeds.txt` once (`seed_key_now`), for its pictures'
+  names and the `seed-key` view alike; not read now, the song is not now.
+- An optional input gone (stems pruned for room) is no change: the
+  analysis, waveforms and loudness stand. A view is `Some`, absent or not
+  now (`io::Result<Option<Digest>>`); not now makes its reader wait.
+- `Found::Newer` (hands off, never removed) and `Found::Damaged` (taken as
+  none, set aside as `<piece>.txt.damaged` by the next commit).
+- `stems::is_kept` only reads. `.parts` not read now are not left out of
+  their manifest; a picture's commit is tried once more.
+- `edited-timing` is a piece of its own: timing the edits never lets the
+  found timing go; before manifests, both files stay reachable.
+- Spans are set by `spans_onto` from the plan's own lines
+  (`kept::plan_lines`).
+- The story's inputs keep their labels; `a_stage_one_story_manifest_still_stands`
+  pins a stage-1 manifest as current.
+- A set's members are made again by their names and stamps, its inputs
+  re-commit it (said in the table and at `Outputs::Set`).
+- `LAYOUT` 10 reads a mover's plan written under 9.
+- Shared helpers: `commit::absent`, `single::adopt`, `single::standing`,
+  one output view producer, `registry::piece`; `rhythm/feeding.rs`.
+- Tests: `a_taking_over_cut_short_keeps_the_stems`,
+  `unreadable_seeds_draw_nothing_and_lose_nothing`,
+  `pruned_stems_keep_the_analysis_waveforms_and_loudness`,
+  `a_damaged_manifest_is_set_aside_and_its_stems_taken_over`,
+  `timing_the_edits_keeps_the_found_timing`,
+  `a_stage_one_story_manifest_still_stands`.
 
 ## 6. Decisions (the owner, 2026-12-06)
 

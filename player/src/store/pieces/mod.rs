@@ -200,7 +200,10 @@ pub enum Outputs {
     /// Fixed outputs, each named by its hash ([`Output`]).
     Files(&'static [Output]),
     /// A set the build decides, each named in the manifest, in a folder of
-    /// the song's.
+    /// the song's. Each member is made again by its own name and stamps (a
+    /// picture's name says what drew it, a part's file what took it apart);
+    /// the set's inputs changing re-commits it, and makes again only the
+    /// members whose names or stamps then differ.
     Set {
         /// The folder.
         dir: &'static str,
@@ -272,7 +275,10 @@ pub fn table() -> String {
          Generated from `player/src/store/pieces/registry.rs` (`pieces::table`);\n\
          a test fails when this file is not its output. Every piece of a song\n\
          is made again only when its format, its maker or the view it reads of\n\
-         an input changed. See `player/src/store/pieces/mod.rs`.\n\n\
+         an input changed. A set's members (the pictures, their parts) are each\n\
+         made again by their own names and stamps: the set's inputs changing\n\
+         re-commits it, and makes again only the members whose names or stamps\n\
+         differ then. See `player/src/store/pieces/mod.rs`.\n\n\
          | Piece | Kind | Format | Maker | Inputs (view) | Outputs | Kept before manifests |\n\
          |---|---|---|---|---|---|---|\n",
     );

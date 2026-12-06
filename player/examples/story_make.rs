@@ -112,8 +112,7 @@ fn main() {
         .map(|(file, song, plan)| {
             Drawing::new(
                 file.clone(),
-                song,
-                plan,
+                (song, plan, &jodeldiplom::store::pieces::views::lines(song)),
                 &store.songs().folder(file).expect("the song read"),
             )
             .expect("its pictures' seeds read")

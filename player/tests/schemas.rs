@@ -23,7 +23,7 @@ use jodeldiplom::core::grid::Grid;
 use jodeldiplom::store::cache::{self, Schema};
 use jodeldiplom::store::grids;
 use jodeldiplom::store::pieces::commit;
-use jodeldiplom::store::pieces::registry::{LYRICS_TEXT, WORD_TIMING};
+use jodeldiplom::store::pieces::registry::{EDITED_TIMING, LYRICS_TEXT, WORD_TIMING};
 use jodeldiplom::store::pieces::PieceId;
 use jodeldiplom::work::lyrics::edits::{from_text, to_text};
 use jodeldiplom::work::lyrics::store::{self, Kept};
@@ -347,7 +347,7 @@ fn edited_lyrics_timed_are_pinned() {
     timed.timing.detail = jodel_lyrics::Detail::Words;
     store::store_edited(&c.join("e"), &edits, &timed).unwrap();
     let file = dir.join("e/lyrics.edited.lrc");
-    let written = committed(&c.join("e"), WORD_TIMING);
+    let written = committed(&c.join("e"), EDITED_TIMING);
     let kept = pinned(&cache::LYRICS_EDITED, "lrc", &written);
     std::fs::write(&file, &kept).unwrap();
     let back = store::edited(&c.join("e"), &edits).unwrap();
