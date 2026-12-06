@@ -422,20 +422,28 @@ track playing to the end and then from the start: each track analysed
 looked up and, with the speech model there, timed word by word, all into
 the caches, so the Transition and Karaoke tabs have them at once when it comes
 up, and playing it on stems separates nothing. In the queue, left of
-each track's format, five icons are grey until the track has that thing
+each track's format, six icons are grey until the track has that thing
 and light up once it has, in the order the work finds them, so they
 light one after the other as the queue is got ready: `♯` its key (found
 as soon as the file is decoded), `▥` its stems (separated alongside, on
 the GPU), `♩` its tempo (decided last, from the beats and the stems),
 `¶` its lyrics (looked up and timed alongside, by another worker; a song
 no source has lyrics for is heard from its voice instead, once a run, and
-the icon lights once it is; under the pointer it says what is known of
-them: where they came from, how their words were timed and how well they
-fit the song) and `§`, an open book, its karaoke story (its
-scenes planned, drawn and taken apart in the background, by the GPU's
-models in turn; the game's backdrop). A step's last icon (the tempo, the
-lyrics, the story) lights only once that step is done, so with every icon
-lit nothing is left
+the icon lights once it is), `§`, an open book, its karaoke story (the
+plan of its scenes the language model writes) and `▣`, a framed
+landscape, its pictures (each scene drawn and taken apart in the
+background, by the GPU's models in turn; the game's backdrop). Under the
+pointer each icon shows what is known: the key (`Key 10B (Camelot)`) and
+the tempo (`124.4 BPM`) in a line; the rough outlines of the four stems,
+a row each (vocals, drums, bass, other: each stem's loudness at 300
+points, made once from the levels its waveform keeps and kept in the
+song's folder as `stems.outlines.txt`, about 2.5 kB; `…` until they are
+read); where the lyrics came from, how their words were timed and how
+well they fit the song; the story's scenes in its plan's words, each cut
+short; its pictures small, four a row (read once, when the story is
+made, and sent to the GPU once). A step's last icon (the tempo, the
+lyrics, the pictures) lights only once that step is done, so with every
+icon lit nothing is left
 to do for the track. They show where the row has room for its title too. Left of its number, a
 spinner turns while work on the track is on (its analysis, its lyrics
 looked up or timed) and a dot shows while some is still to come. What is in the cache is handed over at once
@@ -1553,7 +1561,8 @@ depth, heads and layers are derived once and kept
 forgotten with the others, while the songs' scenes never are). The queue's caption, the
 preparation view (the story built on the cover, each try's end and the
 prompts told as they come) and the Karaoke tab and mode say each step as
-it goes; the story icon lights once the scenes are taken apart. A round
+it goes; the story icon lights once its plan is written, the pictures
+icon once the scenes are taken apart. A round
 plans no more songs than it can draw before the next (the song wanted
 first is made first); a model that fails, or a file not read now, leaves
 the song's story "not made now", said why, and tried again a minute

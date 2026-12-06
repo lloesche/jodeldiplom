@@ -2358,6 +2358,63 @@ fn the_queue_lyrics_icon_shows_the_lyrics_on_hover() {
     assert!(sim.find(said).is_ok(), "the tip under the pointer");
 }
 
+/// Every icon of a queue row shows what is known under the pointer, and
+/// not before: the key and the tempo in a line, the stems' outlines and
+/// the story's pictures (beside the icon's tip), the story's scenes in
+/// words. The pictures are made ready for the GPU once: shown again, the
+/// same images, none made anew.
+#[test]
+fn every_queue_icon_shows_its_tip_on_hover() {
+    const TIP_ID: &str = "queue-tip";
+    use jodeldiplom::view::list::{fact_id, Fact};
+    let state = common::queue_with_facts();
+    let Some(gui) = window(state.clone()) else {
+        return;
+    };
+    let shown = [
+        (Fact::Key, Some("Key 10B (Camelot)")),
+        (Fact::Tempo, Some("124.4 BPM")),
+        (Fact::Story, Some(common::STORY_SAID)),
+        (Fact::Stems, None),
+        (Fact::Pictures, None),
+    ];
+    for (fact, said) in shown {
+        let mut sim = simulator(&gui);
+        let before = match said {
+            Some(said) => sim.find(said).is_ok(),
+            None => sim.find(Id::new(TIP_ID)).is_ok(),
+        };
+        assert!(!before, "{fact:?}: no tip before the pointer comes");
+        let at = sim
+            .find(Id::from(fact_id(fact, 0)))
+            .unwrap()
+            .bounds()
+            .center();
+        sim.point_at(at);
+        sim.simulate([iced::Event::Mouse(mouse::Event::CursorMoved {
+            position: at,
+        })]);
+        match said {
+            Some(said) => assert!(sim.find(said).is_ok(), "{fact:?}: {said}"),
+            None => assert!(sim.find(Id::new(TIP_ID)).is_ok(), "{fact:?}"),
+        }
+        if fact == Fact::Stems {
+            assert!(sim.find("vocals").is_ok() && sim.find("other").is_ok());
+        }
+    }
+    let path = state.queue.paths[0].clone();
+    let told = state.facts[&path].told.clone().unwrap();
+    let ids = || -> Vec<_> {
+        (told.thumbs.iter())
+            .map(|t| jodeldiplom::gui::widgets::thumbs::handle(t).id())
+            .collect()
+    };
+    let first = ids();
+    let again = window(state).unwrap();
+    drop(simulator(&again));
+    assert_eq!(ids(), first, "not made again");
+}
+
 /// The Karaoke tab's card of what is known starts with the microphone:
 /// no Lyrics or Next rows above it, no key hints under it.
 #[test]

@@ -545,6 +545,25 @@ fn loudness_files_are_pinned() {
     assert_eq!(loudness::from_text(&kept), Some(measured));
 }
 
+/// A song's stems' rough outlines: pinned, read back the same for the
+/// stems they were made of.
+#[test]
+fn stem_outline_files_are_pinned() {
+    use jodeldiplom::core::{StemOutlines, OUTLINE_POINTS};
+    use jodeldiplom::work::outlines;
+    let outlines = StemOutlines {
+        levels: std::array::from_fn(|s| {
+            (0..OUTLINE_POINTS)
+                .map(|k| ((k * (s + 1)) % 256) as u8)
+                .collect()
+        }),
+    };
+    let text = outlines::to_text(&outlines, 147_789_479);
+    let kept = pinned(&cache::STEM_OUTLINES, "txt", text.as_bytes());
+    let kept = String::from_utf8(kept).unwrap();
+    assert_eq!(outlines::from_text(&kept, 147_789_479), Some(outlines));
+}
+
 /// A song's story planned, and a song with none: pinned, read back the
 /// same.
 #[test]

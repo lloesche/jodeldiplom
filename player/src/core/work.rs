@@ -4,6 +4,7 @@
 //! each file is.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::browser::EntryKind;
 use crate::core::browse::{browser_rows, list_cursor, list_height, row_entry};
@@ -217,6 +218,8 @@ pub(crate) fn heard(state: &mut State, path: PathBuf, part: &Heard) {
     match part {
         Heard::Key(found) => state.facts.entry(path).or_default().key = Some(found.is_some()),
         Heard::Stems => state.facts.entry(path).or_default().stems = Some(true),
+        Heard::Outlines(o) => state.facts.entry(path).or_default().outlines = Some(Arc::clone(o)),
+        Heard::Told(t) => state.facts.entry(path).or_default().told = Some(Arc::clone(t)),
         Heard::Separating(_) | Heard::Beats(_) | Heard::Lyrics(_) | Heard::Story(_) => {}
     }
 }

@@ -10,6 +10,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jodel_playback::PlayState;
 
@@ -20,7 +21,7 @@ use crate::core::prep::StoryStand;
 use crate::core::text::{self, clock};
 use crate::core::{
     browser_rows, list_cursor, list_height, readiness, row_entry, Job, ListKind, LyricsFacts,
-    QueueFacts, Readiness, Rhythm, RhythmFacts, Row, SettledLyrics, Side, State,
+    QueueFacts, Readiness, Rhythm, RhythmFacts, Row, SettledLyrics, Side, State, StemOutlines,
 };
 
 /// What the empty queue says, and how to fill it.
@@ -215,8 +216,10 @@ pub enum Fact {
     Tempo,
     /// Its lyrics (looked up and timed alongside).
     Lyrics,
-    /// Its story, its scenes drawn.
+    /// Its story: the plan of its scenes, written by the language model.
     Story,
+    /// Its story's pictures: its scenes drawn (and taken apart).
+    Pictures,
 }
 
 impl Fact {
@@ -228,8 +231,32 @@ impl Fact {
             Fact::Tempo => "♩",
             Fact::Lyrics => "¶",
             Fact::Story => "§",
+            Fact::Pictures => "▣",
         }
     }
+
+    /// Its name in its icon's id ([`fact_id`]).
+    fn name(self) -> &'static str {
+        match self {
+            Fact::Key => "key",
+            Fact::Stems => "stems",
+            Fact::Tempo => "tempo",
+            Fact::Lyrics => "lyrics",
+            Fact::Story => "story",
+            Fact::Pictures => "pictures",
+        }
+    }
+}
+
+/// What a fact's icon shows under the pointer ([`Status::tip`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tip {
+    /// A few words.
+    Words(String),
+    /// The stems' rough outlines (none: still being read, "…").
+    Outlines(Option<Arc<StemOutlines>>),
+    /// The story's pictures, small, in order.
+    Pictures(Vec<Arc<image::RgbaImage>>),
 }
 
 /// A fact as a queue row shows it: lit once it is known; the lyrics
@@ -243,16 +270,23 @@ pub struct Status {
     pub lit: bool,
     /// Heard by machine learning.
     pub heard: bool,
-    /// What its icon says under the pointer: for the lyrics, where they
-    /// came from, how their words were timed and how well they fit the
-    /// song ([`lyrics_tip`]), once anything is known of them.
-    pub tip: Option<String>,
+    /// What its icon shows under the pointer, once anything is known: the
+    /// key and the tempo in a line; the stems' outlines; for the lyrics,
+    /// where they came from, how their words were timed and how well they
+    /// fit the song ([`lyrics_tip`]); the story's scenes in words; its
+    /// pictures small.
+    pub tip: Option<Tip>,
 }
 
-/// The id of the lyrics' icon on queue row `index`, which says what is
-/// known of them under the pointer ([`Status::tip`]).
+/// The id of `fact`'s icon on queue row `index`, which shows what is known
+/// of it under the pointer ([`Status::tip`]).
+pub fn fact_id(fact: Fact, index: usize) -> String {
+    format!("queue-{}-{index}", fact.name())
+}
+
+/// The id of the lyrics' icon on queue row `index` ([`fact_id`]).
 pub fn lyrics_id(index: usize) -> String {
-    format!("queue-lyrics-{index}")
+    fact_id(Fact::Lyrics, index)
 }
 
 /// What the lyrics' icon says under the pointer: what is known of them
@@ -496,6 +530,19 @@ fn crumbs(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// Whether `path`'s story is planned while it is made: its pictures'
+/// prompts read, drawn or taken apart, or a scene of it drawn.
+fn planned(state: &State, path: &Path) -> bool {
+    use crate::core::prep::Step;
+    state.prep.song(path).is_some_and(|s| {
+        s.story.of > 0
+            || matches!(
+                s.story.step,
+                Some(Step::Reading | Step::Drawing(..) | Step::Cutting)
+            )
+    })
+}
+
 /// The facts of `path` as its queue row shows them, for the jobs the
 /// queue is got ready by, in the order they come.
 fn facts(state: &State, path: &Path) -> Vec<Status> {
@@ -510,9 +557,25 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         key,
         stems,
         tempo,
+        bpm,
+        camelot,
         lyrics,
+        outlines,
+        told,
         ..
     } = facts;
+    let key_tip = key.map(|found| match (found, &camelot) {
+        (true, Some(c)) => Tip::Words(format!("Key {c} (Camelot)")),
+        _ => Tip::Words("No key found".into()),
+    });
+    let tempo_tip = tempo.map(|found| match (found, bpm) {
+        (true, Some(bpm)) => Tip::Words(format!("{bpm:.1} BPM")),
+        _ => Tip::Words("No clear beat".into()),
+    });
+    let stems_tip = stems.map(|kept| match kept {
+        true => Tip::Outlines(outlines),
+        false => Tip::Words("No stems kept".into()),
+    });
     let settled = lyrics;
     let lyrics = settled.as_ref().map(|l| l.how);
     let known = state.karaoke.lyrics.get(path);
@@ -520,11 +583,11 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
     let lyrics = heard
         || matches!(lyrics, Some(LyricsFacts::Timed | LyricsFacts::Untimed))
         || matches!(known, Some(SongLyrics::Found { .. }));
-    let status = |fact, lit: Option<bool>| Status {
+    let status = |fact, lit: Option<bool>, tip| Status {
         fact,
         lit: lit == Some(true),
         heard: false,
-        tip: None,
+        tip,
     };
     // A job's last icon lights only once it is done (none of its work to
     // come, none under way): all lit, nothing is left for the track.
@@ -536,19 +599,25 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         }
         match job {
             Job::Rhythm => out.extend([
-                status(Fact::Key, key),
-                status(Fact::Stems, stems),
-                status(Fact::Tempo, tempo.filter(|_| done(job))),
+                status(Fact::Key, key, key_tip.clone()),
+                status(Fact::Stems, stems, stems_tip.clone()),
+                status(Fact::Tempo, tempo.filter(|_| done(job)), tempo_tip.clone()),
             ]),
             Job::Lyrics => out.push(Status {
                 fact: Fact::Lyrics,
                 lit: lyrics && done(job),
                 heard,
-                tip: lyrics_tip(known, settled.as_ref(), heard),
+                tip: lyrics_tip(known, settled.as_ref(), heard).map(Tip::Words),
             }),
             Job::Story => {
                 let made = StoryStand::of(state, path) == StoryStand::Made;
-                out.push(status(Fact::Story, Some(made)));
+                let told = told.as_ref().filter(|_| made);
+                let said = told.map(|t| Tip::Words(t.said.clone()));
+                let small = told.map(|t| Tip::Pictures(t.thumbs.clone()));
+                out.extend([
+                    status(Fact::Story, Some(made || planned(state, path)), said),
+                    status(Fact::Pictures, Some(made), small),
+                ]);
             }
         }
     }

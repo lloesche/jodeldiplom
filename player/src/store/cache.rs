@@ -16,6 +16,7 @@
 //! | [`SCORES`] | the best scores sung, a song each by its key (`scores.txt`) |
 //! | [`SHINE`] | the original singer's phrases measured, the shine's yardstick (`<song>/shine.txt`) |
 //! | [`LOUDNESS`] | a song's loudness as the karaoke plays it (`<song>/loudness.txt`) |
+//! | [`STEM_OUTLINES`] | a song's stems' rough outlines for the queue (`<song>/stems.outlines.txt`) |
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
 //! | [`PATCH`] | an instrument kept on the Synth tab (`instruments/<instrument>.txt`) |
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.txt`) |
@@ -121,7 +122,8 @@ pub struct Schema {
 /// [`crate::themes::migrate`]). A jingle's file has no version of its own:
 /// its format is version 7's; the next change to it needs a schema of its
 /// own (a `JINGLE` beside [`PATCH`]), its old files read or taken over.
-pub const LAYOUT: Schema = Schema::cache("layout", 7);
+/// Version 8 adds each song's `stems.outlines.txt` ([`STEM_OUTLINES`]).
+pub const LAYOUT: Schema = Schema::cache("layout", 8);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its
@@ -191,6 +193,11 @@ pub const SHINE: Schema = Schema::cache("shine", 2);
 /// voice's level, or the file).
 pub const LOUDNESS: Schema = Schema::cache("loudness", 1);
 
+/// A song's stems' rough outlines for the queue's stems icon
+/// ([`crate::work::outlines`]): what made them (their version and the
+/// stems file's size), then a line a stem, its levels in hex.
+pub const STEM_OUTLINES: Schema = Schema::cache("stem-outlines", 1);
+
 /// The singer's delays measured and nudged ([`crate::store::delays`]).
 pub const DELAYS: Schema = Schema::user("delays", 2);
 
@@ -222,7 +229,7 @@ pub const STORY_SCENES: Schema = Schema::cache("story-scenes", 3);
 pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 1);
 
 /// Every schema.
-pub const ALL: [Schema; 18] = [
+pub const ALL: [Schema; 19] = [
     LAYOUT,
     SONG_INDEX,
     ANALYSIS,
@@ -236,6 +243,7 @@ pub const ALL: [Schema; 18] = [
     SCORES,
     SHINE,
     LOUDNESS,
+    STEM_OUTLINES,
     DELAYS,
     PATCH,
     STORY_PLAN,

@@ -75,7 +75,7 @@ use super::draw::{Drawing, Drawn, Encoded, PROMPT_BYTES};
 use super::{Failure, Kept, StoryJob, StoryModel};
 use crate::core::prep::Story;
 use crate::core::story::{Plan, Song};
-use crate::core::{Action, Facts, Heard, Job, StoryFact, StorySong};
+use crate::core::{Action, Facts, Heard, Job, StoryFact, StorySong, StoryTold, STORY_THUMB_WIDTH};
 use crate::setup::Unreadable;
 use crate::store::mover::locate;
 use crate::work::outbox::Outbox;
@@ -906,8 +906,17 @@ fn not_now(ask: &Ask, tried: &mut Tried, song: &StorySong, why: String) {
     told(ask, song, StoryFact::NotNow(why));
 }
 
-/// `song`'s story told ready with `fact`.
+/// `song`'s story told ready with `fact`; made, its scenes in a few words
+/// and small before it, for the queue's icons ([`said_of`]).
 fn told(ask: &Ask, song: &StorySong, fact: StoryFact) {
+    if fact == StoryFact::Made {
+        if let Some(said) = said_of(song, ask) {
+            ask.outbox.send(Action::Heard {
+                path: song.path.clone(),
+                part: Heard::Told(Arc::new(said)),
+            });
+        }
+    }
     ask.outbox.send(Action::Ready {
         path: song.path.clone(),
         job: Job::Story,
@@ -916,6 +925,59 @@ fn told(ask: &Ask, song: &StorySong, fact: StoryFact) {
             fact,
         }),
     });
+}
+
+/// The most characters a scene's words take in [`said_of`].
+const SCENE_CHARS: usize = 110;
+/// The most characters [`said_of`] says in all.
+const SAID_CHARS: usize = 900;
+
+/// `song`'s story made as the queue's icons show it, read once: its
+/// scenes' words as its plan has them (each cut short, all of them too),
+/// and its pictures made [`STORY_THUMB_WIDTH`] across; none where they
+/// are not read.
+fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
+    let places = ask.places;
+    let lyrics = (places.lyrics)(&song.path).ok()??;
+    let job = job_of(&song.path, &lyrics, places).ok()?;
+    let Some(Kept::Plan(plan)) = job.kept() else {
+        return None;
+    };
+    let mut said = String::new();
+    for (k, scene) in plan.scenes.iter().enumerate() {
+        let line = format!("{}. {}", k + 1, cut_short(scene.prompt.trim(), SCENE_CHARS));
+        if said.chars().count() + line.chars().count() > SAID_CHARS {
+            said.push('…');
+            break;
+        }
+        if !said.is_empty() {
+            said.push('\n');
+        }
+        said.push_str(&line);
+    }
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
+    let thumbs = (drawing.scenes().ok()?.scenes.iter())
+        .filter_map(|s| {
+            let bytes = std::fs::read(crate::store::mover::locate(&s.picture)).ok()?;
+            let picture = image::load_from_memory(&bytes).ok()?;
+            let (w, h) = (picture.width().max(1), picture.height());
+            let high = (u64::from(STORY_THUMB_WIDTH) * u64::from(h) / u64::from(w)).max(1);
+            Some(Arc::new(
+                picture
+                    .thumbnail_exact(STORY_THUMB_WIDTH, high as u32)
+                    .to_rgba8(),
+            ))
+        })
+        .collect();
+    Some(StoryTold { said, thumbs })
+}
+
+/// `text` cut to `most` characters, an ellipsis at its end where it was.
+fn cut_short(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.to_owned(),
+    }
 }
 
 /// What tells the story of the song at `path` on `outbox`.

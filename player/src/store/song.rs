@@ -38,6 +38,8 @@ pub const BEATS: &str = "beats.txt";
 pub const WAVE: &str = "beats.wave";
 /// Its stems kept ([`crate::store::stems`]).
 pub const STEMS: &str = "stems.bin";
+/// Its stems' rough outlines ([`cache::STEM_OUTLINES`]).
+pub const OUTLINES: &str = "stems.outlines.txt";
 /// Its lyrics: as found `lyrics.lrc`, none found `lyrics.none`, timed by
 /// us `lyrics.timed.lrc`, timed as edited `lyrics.edited.lrc`
 /// ([`crate::work::lyrics::store`]).
@@ -63,11 +65,12 @@ pub const INFO: &str = "info.txt";
 
 /// What every per-song file and folder is named, in its song's folder (the
 /// layout [`cache::LAYOUT`] pins).
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 18] = [
     INFO,
     BEATS,
     WAVE,
     STEMS,
+    OUTLINES,
     "lyrics.lrc",
     "lyrics.none",
     "lyrics.timed.lrc",

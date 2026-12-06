@@ -25,6 +25,7 @@ pub mod download;
 pub mod loudness;
 pub mod lyrics;
 pub mod outbox;
+pub mod outlines;
 pub mod picture;
 pub mod rhythm;
 pub mod scenes;

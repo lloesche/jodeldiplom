@@ -1101,7 +1101,7 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
             panic!("the queue");
         };
         let row = q.rows.iter().find(|r| r.index == current + 1).unwrap();
-        assert_eq!(row.facts.len(), 5);
+        assert_eq!(row.facts.len(), 6);
         row.facts.iter().all(|s| s.lit)
     };
     let state = done(None);
@@ -1356,7 +1356,14 @@ fn the_queue_lyrics_icon_says_what_is_known_of_them() {
             .iter()
             .map(|r| {
                 let lyrics = r.facts.iter().find(|s| s.fact == Fact::Lyrics);
-                lyrics.expect("the lyrics' icon").tip.clone()
+                lyrics
+                    .expect("the lyrics' icon")
+                    .tip
+                    .clone()
+                    .map(|t| match t {
+                        jodeldiplom::view::list::Tip::Words(said) => said,
+                        other => panic!("not words: {other:?}"),
+                    })
             })
             .collect()
     };
@@ -1384,4 +1391,62 @@ fn the_queue_lyrics_icon_says_what_is_known_of_them() {
         "{heard}"
     );
     assert!(tips[2..].iter().all(Option::is_none), "{tips:?}");
+}
+
+/// A queue row's story and pictures are icons of their own, and every
+/// icon shows what is known under the pointer: the key and the tempo in a
+/// line, the stems' outlines ("…" while they are read), the story's scenes
+/// in words, its pictures small.
+#[test]
+fn every_queue_icon_shows_what_is_known() {
+    use jodeldiplom::view::list::{Body, Fact, Tip};
+    let fact_tips = |state: &State, row: usize| -> Vec<(Fact, Option<Tip>)> {
+        let Body::Queue(q) = Pane::of(state, 960.0).body else {
+            panic!("the queue");
+        };
+        q.rows[row]
+            .facts
+            .iter()
+            .map(|s| (s.fact, s.tip.clone()))
+            .collect()
+    };
+    let state = common::queue_with_facts();
+    let tips = fact_tips(&state, 0);
+    let facts: Vec<Fact> = tips.iter().map(|(f, _)| *f).collect();
+    assert_eq!(
+        facts,
+        [
+            Fact::Key,
+            Fact::Stems,
+            Fact::Tempo,
+            Fact::Lyrics,
+            Fact::Story,
+            Fact::Pictures
+        ]
+    );
+    let tip = |fact| tips.iter().find(|(f, _)| *f == fact).unwrap().1.clone();
+    assert_eq!(tip(Fact::Key), Some(Tip::Words("Key 10B (Camelot)".into())));
+    assert_eq!(tip(Fact::Tempo), Some(Tip::Words("124.4 BPM".into())));
+    let Some(Tip::Outlines(Some(outlines))) = tip(Fact::Stems) else {
+        panic!("the outlines");
+    };
+    assert!(outlines
+        .levels
+        .iter()
+        .all(|l| l.len() == jodeldiplom::core::OUTLINE_POINTS));
+    assert_eq!(
+        tip(Fact::Story),
+        Some(Tip::Words(common::STORY_SAID.into()))
+    );
+    let Some(Tip::Pictures(small)) = tip(Fact::Pictures) else {
+        panic!("the pictures");
+    };
+    assert_eq!(small.len(), 3);
+    // Stems kept, their outlines not read yet: "…".
+    let mut state = state;
+    let path = state.queue.paths[0].clone();
+    state.facts.get_mut(&path).unwrap().outlines = None;
+    let tips = fact_tips(&state, 0);
+    let stems = tips.iter().find(|(f, _)| *f == Fact::Stems).unwrap();
+    assert_eq!(stems.1, Some(Tip::Outlines(None)));
 }

@@ -635,8 +635,25 @@ impl RhythmWorker {
 
 /// Tells the app that the analysis of `path` is in the cache (or failed):
 /// nothing is left to do for it; with what it found (`analysis`), for the
-/// queue's icons. False when the app is gone.
-fn tell_ready(path: &Path, analysis: Option<&Analysis>, outbox: &Outbox) -> bool {
+/// queue's icons, and before it its stems' rough outlines where its
+/// stems are kept in its folder `song` (read, else made once and kept:
+/// [`crate::work::outlines`]). False when the app is gone.
+fn tell_ready(
+    path: &Path,
+    analysis: Option<&Analysis>,
+    song: Option<&Path>,
+    outbox: &Outbox,
+) -> bool {
+    let stems = song.filter(|_| analysis.is_some_and(|a| a.stems));
+    if let Some(outlines) = stems.and_then(crate::work::outlines::of) {
+        let part = Heard::Outlines(Arc::new(outlines));
+        if !outbox.send(Action::Heard {
+            path: path.to_owned(),
+            part,
+        }) {
+            return false;
+        }
+    }
     outbox.send(Action::Ready {
         path: path.to_owned(),
         job: Job::Rhythm,
@@ -687,7 +704,7 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
                 let facts = analysis.clone();
                 let found = rhythmed(analysis, waveform, song);
                 if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
-                    || (whole && !tell_ready(&path, Some(&facts), outbox))
+                    || (whole && !tell_ready(&path, Some(&facts), song, outbox))
                 {
                     return;
                 }
@@ -695,7 +712,7 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
             }
             to_analyse(path);
         } else if let Some(analysis) = song.and_then(|s| stored(s, &recipe)) {
-            if !tell_ready(&path, Some(&analysis), outbox) {
+            if !tell_ready(&path, Some(&analysis), song, outbox) {
                 return;
             }
         } else if cache.is_some() {
@@ -786,7 +803,7 @@ fn analyse(
     };
     // In the cache now (or it failed): ready, as far as it goes.
     let analysis = result.as_ref().ok().map(|(a, _)| a);
-    (working(false) && tell_ready(path, analysis, outbox)).then_some(result)
+    (working(false) && tell_ready(path, analysis, song, outbox)).then_some(result)
 }
 
 /// The analysing thread's loop: the next file wanted that the cache did
@@ -813,7 +830,7 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
             match song.and_then(|s| stored(s, &recipe)) {
                 Some(analysis) => {
                     drop(input);
-                    tell_ready(&path, Some(&analysis), outbox).then_some(None)
+                    tell_ready(&path, Some(&analysis), song, outbox).then_some(None)
                 }
                 None => analyse((&path, input), &recipe, outbox, cache, song).map(|_| None),
             }
@@ -821,7 +838,7 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
             match song.and_then(|s| load(s, &recipe)) {
                 Some(found) => {
                     drop(input);
-                    tell_ready(&path, Some(&found.0), outbox).then_some(Some(Ok(found)))
+                    tell_ready(&path, Some(&found.0), song, outbox).then_some(Some(Ok(found)))
                 }
                 None => analyse((&path, input), &recipe, outbox, cache, song).map(Some),
             }

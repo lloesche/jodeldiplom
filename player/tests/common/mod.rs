@@ -908,6 +908,59 @@ pub fn karaoke_tab() -> State {
     state
 }
 
+/// What the first song's story says of its scenes in [`queue_with_facts`].
+pub const STORY_SAID: &str = "1. A harbour in the rain\n2. Two friends on a ferry";
+
+/// The Karaoke tab's queue shown, got ready by every job, each song's
+/// every job done; the first song's facts all known: its key (10B), its
+/// stems and their outlines, its tempo (124.4 BPM), its story made, its
+/// scenes in words ([`STORY_SAID`]) and three pictures small.
+pub fn queue_with_facts() -> State {
+    use jodeldiplom::core::{Job, QueueFacts, StemOutlines, StoryFact, StoryTold, OUTLINE_POINTS};
+    use std::sync::Arc;
+    let mut state = karaoke_tab();
+    for job in [Job::Rhythm, Job::Lyrics, Job::Story] {
+        if !state.preparing.contains(&job) {
+            state.preparing.push(job);
+        }
+    }
+    singable(&mut state);
+    state.side = jodeldiplom::core::Side::Queue;
+    let path = state.queue.paths[0].clone();
+    let level = |k: usize| {
+        (0..OUTLINE_POINTS)
+            .map(|i| ((i * (k + 3)) % 256) as u8)
+            .collect()
+    };
+    let thumb = |shade: u8| {
+        Arc::new(image::RgbaImage::from_pixel(
+            96,
+            54,
+            image::Rgba([shade, 90, 40, 255]),
+        ))
+    };
+    state.facts.insert(
+        path,
+        QueueFacts {
+            key: Some(true),
+            stems: Some(true),
+            tempo: Some(true),
+            bpm: Some(124.4),
+            camelot: Some("10B".into()),
+            story: Some(StoryFact::Made),
+            outlines: Some(Arc::new(StemOutlines {
+                levels: std::array::from_fn(level),
+            })),
+            told: Some(Arc::new(StoryTold {
+                said: STORY_SAID.into(),
+                thumbs: vec![thumb(10), thumb(120), thumb(240)],
+            })),
+            ..QueueFacts::default()
+        },
+    );
+    state
+}
+
 /// Every song in the queue can be sung: there is a GPU, each song is
 /// fully prepared (every job it is got ready by done) and has its lyrics:
 /// found, as they are (kept for whichever karaoke comes to want).

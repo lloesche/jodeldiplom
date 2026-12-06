@@ -33,8 +33,8 @@ use crate::gui::pointer::Grab;
 use crate::gui::widgets::{self, list_row, Icon, Tab};
 use crate::gui::window::Message;
 use crate::view::list::{
-    lyrics_id, queue_hint, Body, Browser, BrowserRow, Fact, FilterLine, Kind, Known, Note, Pane,
-    Place, Queue, QueueRow, QUEUE_EMPTY,
+    fact_id, queue_hint, Body, Browser, BrowserRow, Fact, FilterLine, Kind, Known, Note, Pane,
+    Place, Queue, QueueRow, Tip, QUEUE_EMPTY,
 };
 
 /// The line at the panel's top saying where the browser is, in points.
@@ -552,6 +552,7 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             Fact::Tempo => Icon::Tempo,
             Fact::Lyrics => Icon::Lyrics,
             Fact::Story => Icon::Story,
+            Fact::Pictures => Icon::Pictures,
         };
         let color = match (s.lit, s.heard) {
             (true, true) => Tone::Warn,
@@ -560,7 +561,10 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
         };
         let glyph = widgets::icon(icon).size(FACT).color(color);
         facts = facts.push(match &s.tip {
-            Some(tip) => widgets::tip(container(glyph).id(lyrics_id(r.index)).boxed(), tip.clone()),
+            Some(tip) => {
+                let id = fact_id(s.fact, r.index);
+                widgets::tip::tip_with(container(glyph).id(id).boxed(), tip_shown(tip))
+            }
             None => glyph.into(),
         });
     }
@@ -604,6 +608,61 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
         })
         .on_right_press(Message::Act(Action::EnqueueRow(r.index)))
         .into()
+}
+
+/// The id of what a queue icon's tip shows beside its words: the stems'
+/// outlines, the story's pictures.
+pub const TIP_ID: &str = "queue-tip";
+
+/// How wide a stem's outline is drawn in its tip, and how high.
+const OUTLINE: (f32, f32) = (240.0, 16.0);
+/// How wide a story's picture is drawn in its tip, and how many a row.
+const THUMB: (f32, usize) = (72.0, 4);
+
+/// What a queue icon's `tip` shows: its words; the stems' outlines, a row
+/// each (vocals, drums, bass, other), "…" while they are read; the story's
+/// pictures small, [`THUMB`] a row, each made ready for the GPU once
+/// ([`widgets::thumbs`]).
+fn tip_shown<'a>(tip: &Tip) -> Element<'a, Message> {
+    match tip {
+        Tip::Words(said) => widgets::tip::words(said.clone()),
+        Tip::Outlines(None) => widgets::tip::words("…".to_owned()),
+        Tip::Outlines(Some(outlines)) => {
+            let rows = [(3, "vocals"), (1, "drums"), (0, "bass"), (2, "other")].map(|(k, name)| {
+                let peaks = outlines.levels[k].iter().map(|&l| f32::from(l) / 255.0);
+                let wave = widgets::wave(peaks.collect(), look::accent()).view(OUTLINE.1);
+                row![
+                    text(name)
+                        .size(size::CAPTION)
+                        .font(look::font::body())
+                        .color(look::ink())
+                        .width(48.0),
+                    container(wave).width(OUTLINE.0),
+                ]
+                .spacing(space::S)
+                .align_y(Alignment::Center)
+                .boxed()
+            });
+            container(Column::with_children(rows).spacing(space::XS))
+                .id(TIP_ID)
+                .boxed()
+        }
+        Tip::Pictures(thumbs) => {
+            let rows = thumbs.chunks(THUMB.1).map(|some| {
+                let small = some.iter().map(|t| -> Element<'a, Message> {
+                    iced::widget::Image::new(widgets::thumbs::handle(t))
+                        .width(THUMB.0)
+                        .boxed()
+                });
+                Row::<Element<'a, Message>>::with_children(small)
+                    .spacing(space::XS)
+                    .boxed()
+            });
+            container(Column::<Element<'a, Message>>::with_children(rows).spacing(space::XS))
+                .id(TIP_ID)
+                .boxed()
+        }
+    }
 }
 
 #[cfg(test)]

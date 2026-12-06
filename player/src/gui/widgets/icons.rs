@@ -68,6 +68,8 @@ pub enum Icon {
     Lyrics,
     /// A song's story: an open book.
     Story,
+    /// A song's story's pictures: a framed landscape.
+    Pictures,
     /// The microphone.
     Mic,
     /// Set by hand, to stay where it is (a pushpin).
@@ -82,7 +84,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, for the look sheet.
-    pub const ALL: [Icon; 30] = [
+    pub const ALL: [Icon; 31] = [
         Icon::Check,
         Icon::Cross,
         Icon::Retry,
@@ -108,6 +110,7 @@ impl Icon {
         Icon::Tempo,
         Icon::Lyrics,
         Icon::Story,
+        Icon::Pictures,
         Icon::Mic,
         Icon::Pin,
         Icon::Undo,
@@ -143,6 +146,7 @@ impl Icon {
             Icon::Tempo => "tempo",
             Icon::Lyrics => "lyrics",
             Icon::Story => "story",
+            Icon::Pictures => "pictures",
             Icon::Mic => "mic",
             Icon::Pin => "pin",
             Icon::Undo => "undo",
@@ -469,6 +473,21 @@ fn paint(frame: &mut Frame, icon: Icon, size: f32, color: Color, turn: f32) {
             );
             frame.stroke(&lines(&[(6.5, 9.5), (9.5, 10.2)]), stroke);
             frame.stroke(&lines(&[(17.5, 9.5), (14.5, 10.2)]), stroke);
+        }
+        Icon::Pictures => {
+            // A frame, a hill and a mountain in it, the sun over them.
+            frame.stroke(&bar(3.5, 5.0, 17.0, 14.0, 2.0), stroke);
+            frame.stroke(
+                &lines(&[
+                    (3.5, 16.5),
+                    (9.0, 10.5),
+                    (12.5, 14.0),
+                    (15.0, 11.5),
+                    (20.5, 17.0),
+                ]),
+                stroke,
+            );
+            frame.stroke(&bar(14.5, 7.0, 3.0, 3.0, 1.5), stroke);
         }
         Icon::Mic => {
             // A capsule on a stand, a cradle round its lower half.

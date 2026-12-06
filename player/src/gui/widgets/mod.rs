@@ -36,6 +36,7 @@ pub mod sequencer;
 pub mod spectrum;
 pub mod switch;
 pub mod tabs;
+pub mod thumbs;
 pub mod tip;
 pub mod track;
 pub mod wave;

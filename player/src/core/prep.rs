@@ -687,6 +687,8 @@ pub(crate) fn heard(state: &mut State, path: &Path, part: &Heard) {
                 found(prep, path, now, scene);
             }
         }
+        // For the queue's icons alone (`crate::core::work::heard`).
+        Heard::Outlines(_) | Heard::Told(_) => {}
     }
 }
 

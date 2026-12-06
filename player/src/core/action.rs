@@ -177,6 +177,10 @@ pub struct QueueFacts {
     pub lyrics: Option<SettledLyrics>,
     /// Its story, as its worker last told it.
     pub story: Option<StoryFact>,
+    /// Its stems' rough outlines, once read or made.
+    pub outlines: Option<Arc<StemOutlines>>,
+    /// Its story made, as the queue's icons show it.
+    pub told: Option<Arc<StoryTold>>,
 }
 
 impl QueueFacts {
@@ -227,9 +231,12 @@ impl QueueFacts {
     /// What `job` found, forgotten: it is to be done again.
     pub fn forget(&mut self, job: Job) {
         match job {
-            Job::Rhythm => (self.key, self.stems, self.tempo) = (None, None, None),
+            Job::Rhythm => {
+                (self.key, self.stems, self.tempo) = (None, None, None);
+                self.outlines = None;
+            }
             Job::Lyrics => self.lyrics = None,
-            Job::Story => self.story = None,
+            Job::Story => (self.story, self.told) = (None, None),
         }
     }
 }
@@ -253,7 +260,39 @@ pub enum Heard {
     Lyrics(crate::core::prep::Words),
     /// The song's story, as it is planned, written and drawn.
     Story(crate::core::prep::Story),
+    /// Its stems' rough outlines, once its stems are kept.
+    Outlines(Arc<StemOutlines>),
+    /// Its story made: its scenes in a few words and small.
+    Told(Arc<StoryTold>),
 }
+
+/// The points of a stem's outline ([`StemOutlines`]).
+pub const OUTLINE_POINTS: usize = 300;
+
+/// A song's stems' rough outlines, as the queue's stems icon shows them:
+/// each stem's loudness (RMS) at [`OUTLINE_POINTS`] points through the song,
+/// `0..=255` on the dB scale from -60 dBFS to full scale, in the stems'
+/// order (`jodel_rhythm::stems::Stem::ALL`: bass, drums, other, vocals).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StemOutlines {
+    /// Each stem's.
+    pub levels: [Vec<u8>; 4],
+}
+
+/// A song's story as the queue's story and pictures icons show it, read
+/// once when it is made: its scenes' descriptions in a few words, and
+/// their pictures small ([`STORY_THUMB_WIDTH`] across).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoryTold {
+    /// Its scenes in words, a line each, cut short.
+    pub said: String,
+    /// Its pictures, small, in order.
+    pub thumbs: Vec<Arc<image::RgbaImage>>,
+}
+
+/// How wide a story's picture is kept for the queue's pictures icon
+/// ([`StoryTold::thumbs`]), in pixels.
+pub const STORY_THUMB_WIDTH: u32 = 96;
 
 /// What a finished job found ([`Action::Ready`]).
 #[derive(Clone, Debug, PartialEq)]

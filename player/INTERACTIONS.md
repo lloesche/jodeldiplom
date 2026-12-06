@@ -200,17 +200,26 @@ stem keys are their mutes.
   - `a_double_click_on_a_queue_row_is_two_clicks_on_it` (the window)
   - `another_track_played_while_paused_plays` (engine)
 - **Q5.** A queue row's icons are all lit only when nothing is left to do
-  for its track: a step's last icon (the tempo, the lyrics, the story, an
-  open book: lit only once its scenes are drawn and taken apart) lights
-  once that step is done and no worker is at it. A song no source
-  has lyrics for is heard from its voice once a run, however often the
-  queue is got ready again, and its lyrics icon lights once it is. Under
-  the pointer the lyrics icon says what is known of the song's lyrics:
-  where they came from, how their words were timed, how well they fit
-  the song (and the warning, for lyrics machine learning heard).
+  for its track: a step's last icon (the tempo, the lyrics, the
+  pictures, a framed landscape: lit only once its scenes are drawn and
+  taken apart) lights once that step is done and no worker is at it; the
+  story, an open book, lights once its plan is written, and stays lit
+  while the story is looked at again for lyrics timed anew. A song no
+  source has lyrics for is heard from its voice once a run, however often
+  the queue is got ready again, and its lyrics icon lights once it is.
+  Under the pointer every icon shows what is known: the key and the tempo
+  in a line; the rough outlines of the four stems, a row each (vocals,
+  drums, bass, other; `…` while they are read, made once and kept in the
+  song's folder); what is known of the song's lyrics: where they came
+  from, how their words were timed, how well they fit the song (and the
+  warning, for lyrics machine learning heard); the story's scenes in its
+  plan's words; its pictures small (read once, sent to the GPU once).
   - `a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it`
   - `the_queue_lyrics_icon_says_what_is_known_of_them`
   - `the_queue_lyrics_icon_shows_the_lyrics_on_hover`
+  - `every_queue_icon_shows_what_is_known`
+  - `every_queue_icon_shows_its_tip_on_hover`
+  - `outlines_are_made_once_and_read_back`
   - `the_queue_is_got_ready_ahead_and_its_icons_light_up_in_turn`
   - `a_track_with_no_lyrics_found_is_heard_once_a_run`
 
