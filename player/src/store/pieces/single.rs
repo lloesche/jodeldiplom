@@ -44,7 +44,7 @@ fn names(output: &Output, name: &str) -> bool {
 /// the manifest is a newer player's.
 pub fn read(song: &Path, id: PieceId, output: &Output, legacy: &str) -> io::Result<Option<Kept>> {
     if commit::absent(song, id)? {
-        return Ok(file(song, legacy)?.map(|bytes| Kept {
+        return Ok(before(song, id, output, legacy)?.map(|bytes| Kept {
             bytes,
             manifest: None,
         }));
@@ -59,6 +59,52 @@ pub fn read(song: &Path, id: PieceId, output: &Output, legacy: &str) -> io::Resu
         bytes,
         manifest: Some(m),
     }))
+}
+
+/// What the piece `id` of the song's folder `song`, with no manifest to
+/// keep to, is read from: where its manifest is damaged, the newest file of
+/// `output`'s shape (what that manifest named, most likely: never made
+/// again, fetched again nor timed again for a damaged manifest); else the
+/// file `legacy` kept before manifests. Its bytes; none where there is
+/// none.
+pub fn before(
+    song: &Path,
+    id: PieceId,
+    output: &Output,
+    legacy: &str,
+) -> io::Result<Option<Vec<u8>>> {
+    if matches!(commit::found(song, id), commit::Found::Damaged) {
+        if let Some(name) = newest(song, output)? {
+            return file(song, &name);
+        }
+    }
+    file(song, legacy)
+}
+
+/// The newest file of `output`'s shape in the song's folder `song`, as a
+/// manifest names it; none where there is none.
+pub fn newest(song: &Path, output: &Output) -> io::Result<Option<String>> {
+    let dir = mover::locate(&song.join(output.dir));
+    let entries = match std::fs::read_dir(&dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        entries => entries?,
+    };
+    let mut found: Option<(std::time::SystemTime, String)> = None;
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if !output.names(&file) {
+            continue;
+        }
+        let time = entry.metadata()?.modified()?;
+        if found.as_ref().is_none_or(|(t, _)| time > *t) {
+            let name = match output.dir {
+                "" => file,
+                dir => format!("{dir}/{file}"),
+            };
+            found = Some((time, name));
+        }
+    }
+    Ok(found.map(|(_, name)| name))
 }
 
 /// The bytes of the file `name` of the song's folder `song` (wherever it is
@@ -107,7 +153,7 @@ pub fn adopt(
     if !commit::absent(song, piece.id)? {
         return Ok(false);
     }
-    let Some(bytes) = file(song, legacy)?.filter(|b| accept(b)) else {
+    let Some(bytes) = before(song, piece.id, output, legacy)?.filter(|b| accept(b)) else {
         return Ok(false);
     };
     let digests = check::digests(piece, world)?;

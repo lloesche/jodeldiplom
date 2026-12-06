@@ -17,7 +17,7 @@ use jodel_playback::stem_file::{StemFile, StemStore};
 use crate::store::pieces::commit::{self, Found};
 use crate::store::pieces::registry::{self, STEMS, STEMS_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{check, Hash, Piece, State};
+use crate::store::pieces::{check, Hash, State};
 use crate::store::song::Songs;
 
 /// How much the stems may take on disk, at most (a four-minute song takes
@@ -44,6 +44,10 @@ pub fn writing(song: &Path) -> PathBuf {
     song.join(STEMS_FILE.name(Hash::of(seed.as_bytes())))
 }
 
+/// How long a stems file no manifest names must lie untouched before it is
+/// taken over ([`adopt`]): a separation commits its own within a moment.
+pub const ORPHAN_SETTLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
 #[cfg(test)]
 thread_local! {
     /// A crash between a stems file's rename and its manifest, for a test.
@@ -55,11 +59,6 @@ thread_local! {
 #[cfg(test)]
 pub fn crash_after_rename(on: bool) {
     CRASH_AFTER_RENAME.set(on);
-}
-
-/// The stems' piece.
-fn piece() -> &'static Piece {
-    registry::piece(STEMS)
 }
 
 /// The stems file in the song's folder `song` (whether or not it is
@@ -102,8 +101,8 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
         }
         Found::Failed(e) => return Err(e),
     };
-    let digests = check::digests(piece(), &SongWorld::of(song))?;
-    if check::judge(piece(), Some(&m), &digests) != State::Current {
+    let digests = check::digests(registry::piece(STEMS), &SongWorld::of(song))?;
+    if check::judge(registry::piece(STEMS), Some(&m), &digests) != State::Current {
         return Ok(None);
     }
     let Some(o) = m.outputs.first() else {
@@ -130,8 +129,8 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
 /// manifests goes once they are.
 fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Result<()> {
     // Its inputs first: nothing renamed where it is not to be committed.
-    let digests = check::digests(piece(), &SongWorld::of(song))?;
-    if let Some(what) = check::wanting(piece(), &digests) {
+    let digests = check::digests(registry::piece(STEMS), &SongWorld::of(song))?;
+    if let Some(what) = check::wanting(registry::piece(STEMS), &digests) {
         return Err(io::Error::other(format!("its {what} is not to be had now")));
     }
     let (_, hash) = Hash::of_file(written)?;
@@ -148,7 +147,7 @@ fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Res
     if CRASH_AFTER_RENAME.get() {
         return Err(io::Error::other("a crash, for a test"));
     }
-    let mut staging = commit::begin(song, piece(), &digests);
+    let mut staging = commit::begin(song, registry::piece(STEMS), &digests);
     staging.take_hashed(&name, hash)?;
     if let Some(how) = adopted {
         staging.adopted(how);
@@ -177,11 +176,15 @@ pub fn adopt(song: &Path) -> io::Result<()> {
         return commit_written(song, &legacy, Some("stems.bin kept before manifests"));
     }
     let folder = crate::store::mover::locate(song);
+    // Settled a while: never one a separation just finishing is renaming
+    // to its hash's name and committing.
+    let now = SystemTime::now();
+    let settled = |t: &SystemTime| now.duration_since(*t).unwrap_or_default() >= ORPHAN_SETTLE;
     let mut orphans: Vec<(SystemTime, PathBuf)> =
         (fs::read_dir(&folder).into_iter().flatten().flatten())
             .filter(|e| STEMS_FILE.names(&e.file_name().to_string_lossy()))
             .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-            .filter(|(_, at)| whole(at))
+            .filter(|(t, at)| settled(t) && whole(at))
             .collect();
     orphans.sort();
     match orphans.pop() {

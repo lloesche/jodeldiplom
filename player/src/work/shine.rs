@@ -25,7 +25,7 @@ use crate::core::singing::Notes;
 use crate::store::cache::SHINE as SCHEMA;
 use crate::store::pieces::registry::{self, SHINE, SHINE_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{check, single, Piece};
+use crate::store::pieces::{check, single};
 use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
@@ -86,11 +86,6 @@ pub fn key(lyrics: &Lyrics, waveform: &Waveform) -> String {
     crate::store::cache::name(&text)
 }
 
-/// The yardstick's piece.
-fn piece() -> &'static Piece {
-    registry::piece(SHINE)
-}
-
 /// The reference measured for `key` kept in the song's folder `song` (its
 /// piece's file, else the one kept before manifests), where there is one
 /// of this version; and whether it was kept before manifests (to be taken
@@ -112,12 +107,12 @@ pub fn load(song: &Path, key: &str) -> Option<Reference> {
 /// `reference`, measured for `key`, kept in the song's folder `song`,
 /// durably: committed as the song's piece.
 pub fn store(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
-    let digests = check::digests(piece(), &SongWorld::of(song))?;
+    let digests = check::digests(registry::piece(SHINE), &SongWorld::of(song))?;
     let text = to_text(key, reference);
     let before = (crate::store::song::SHINE, None);
     single::write(
         song,
-        piece(),
+        registry::piece(SHINE),
         &SHINE_FILE,
         &digests,
         text.as_bytes(),
@@ -132,7 +127,14 @@ fn adopt(song: &Path, key: &str) -> io::Result<bool> {
     let file = (&SHINE_FILE, crate::store::song::SHINE);
     let stands = |b: &[u8]| from_text(key, &String::from_utf8_lossy(b)).is_some();
     let how = "shine.txt kept before manifests";
-    single::adopt(song, piece(), file, &SongWorld::of(song), stands, how)
+    single::adopt(
+        song,
+        registry::piece(SHINE),
+        file,
+        &SongWorld::of(song),
+        stands,
+        how,
+    )
 }
 
 /// The voice of `path`, mono ([`crate::work::voice::voice`]):

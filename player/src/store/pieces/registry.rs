@@ -309,7 +309,10 @@ pub static PIECES: [Piece; 13] = [
         },
         inputs: &[
             input(Source::Piece(STORY_PLAN), FIRST_LINES),
-            // The lines as timed: of the text found, or of the edits.
+            // The lines as timed: of the text found, or of the edits. Both
+            // read the lines as settled (one fingerprint); the edits' is
+            // declared so that their timing made again says the spans are
+            // set again (the registry's walk), as they are at run time.
             input(Source::Piece(WORD_TIMING), LINE_STARTS),
             optional(Source::Piece(EDITED_TIMING), LINE_STARTS),
             input(Source::Song, LENGTH),

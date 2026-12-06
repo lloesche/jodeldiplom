@@ -28,21 +28,17 @@ use crate::store::pieces::registry::{
     LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, STORY_PLAN,
 };
 use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
-use crate::store::pieces::{
-    self, check, commit, view, Digest, Manifest, Piece, Source, State, Why,
-};
+use crate::store::pieces::{self, check, commit, view, Digest, Manifest, Source, State, Why};
 
 use super::Kept;
-
-/// The story's plan's piece.
-pub fn piece() -> &'static Piece {
-    pieces::registry::piece(STORY_PLAN)
-}
 
 /// The fingerprints of the plan's inputs for `song` in its folder
 /// `folder`, in the piece's order ([`check::digests`]).
 pub fn digests(folder: &Path, song: &Song) -> io::Result<Vec<Option<Digest>>> {
-    check::digests(piece(), &SongWorld::of(folder).song(song))
+    check::digests(
+        crate::store::pieces::registry::piece(STORY_PLAN),
+        &SongWorld::of(folder).song(song),
+    )
 }
 
 /// What starts the line of the lines a plan was made from.
@@ -105,8 +101,14 @@ pub enum Judged {
         /// How alike the lines are.
         likeness: f64,
     },
-    /// A plan kept before manifests that stands: to be taken over.
-    TakeOver(Kept),
+    /// A plan kept without a manifest that stands: to be taken over (how it
+    /// was kept, said).
+    TakeOver {
+        /// The plan.
+        kept: Kept,
+        /// How it was kept.
+        how: &'static str,
+    },
     /// To be planned; where no plan was kept at all, the pictures on disk
     /// that go once it is drawn again.
     Plan {
@@ -127,42 +129,56 @@ pub fn judge(folder: &Path, song: &Song) -> io::Result<Judged> {
         return Ok(Judged::Plan { orphans: 0 });
     };
     let lines_only = [Why::Input(Source::Piece(LYRICS_TEXT), SUNG_LINES)];
-    Ok(match check::judge(piece(), Some(&manifest), &digests) {
-        State::Current => Judged::Current(kept),
-        State::Stale(why) if why == lines_only => {
-            let now = lines(song);
-            let likeness = same::likeness(&then, &now);
-            if !same::same_song(&then, &now) {
-                Judged::Purge { likeness }
-            } else {
-                let kept = match kept {
-                    Kept::Plan(plan) => match same::carry(&plan, &then, &now) {
-                        Some(carried) => Kept::Plan(Box::new(carried)),
-                        None => return Ok(Judged::Plan { orphans: 0 }),
-                    },
-                    none => none,
-                };
-                Judged::Carry { kept, likeness }
+    Ok(
+        match check::judge(
+            crate::store::pieces::registry::piece(STORY_PLAN),
+            Some(&manifest),
+            &digests,
+        ) {
+            State::Current => Judged::Current(kept),
+            State::Stale(why) if why == lines_only => {
+                let now = lines(song);
+                let likeness = same::likeness(&then, &now);
+                if !same::same_song(&then, &now) {
+                    Judged::Purge { likeness }
+                } else {
+                    let kept = match kept {
+                        Kept::Plan(plan) => match same::carry(&plan, &then, &now) {
+                            Some(carried) => Kept::Plan(Box::new(carried)),
+                            None => return Ok(Judged::Plan { orphans: 0 }),
+                        },
+                        none => none,
+                    };
+                    Judged::Carry { kept, likeness }
+                }
             }
-        }
-        State::Waiting(input) => {
-            return Err(io::Error::other(format!(
-                "its {input} is not to be had now"
-            )))
-        }
-        State::Stale(_) | State::Missing => Judged::Plan { orphans: 0 },
-    })
+            State::Waiting(input) => {
+                return Err(io::Error::other(format!(
+                    "its {input} is not to be had now"
+                )))
+            }
+            State::Stale(_) | State::Missing => Judged::Plan { orphans: 0 },
+        },
+    )
 }
 
 /// Where a plan with no manifest stands: a `story.txt` that stands by the
 /// rule it was kept by is taken over; else it is planned, the pictures on
 /// disk counted.
 fn without_manifest(folder: &Path, song: &Song) -> io::Result<Judged> {
+    // Its manifest damaged: the plan it named (the newest plan file) taken
+    // over where it is still the song's, never planned again for that.
+    if matches!(commit::found(folder, STORY_PLAN), commit::Found::Damaged) {
+        if let Some(judged) = named_by_the_damaged(folder, song)? {
+            return Ok(judged);
+        }
+    }
     match mover::read(&folder.join(crate::store::song::STORY)) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
             if let Some(kept) = legacy_from_text(&text, &legacy_asked(song)) {
-                return Ok(Judged::TakeOver(kept));
+                let how = "story.txt, made story 9";
+                return Ok(Judged::TakeOver { kept, how });
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -173,6 +189,42 @@ fn without_manifest(folder: &Path, song: &Song) -> io::Result<Judged> {
         .filter(|n| n.ends_with(".png"))
         .count();
     Ok(Judged::Plan { orphans })
+}
+
+/// The newest plan file in `folder` (what a damaged manifest named, most
+/// likely), to be taken over where its lines are the song's (carried onto
+/// them where only the same song's); none where there is none, or it is
+/// another song's.
+fn named_by_the_damaged(folder: &Path, song: &Song) -> io::Result<Option<Judged>> {
+    let pieces::Outputs::Files([output]) =
+        crate::store::pieces::registry::piece(STORY_PLAN).outputs
+    else {
+        unreachable!("the story's plan is one file");
+    };
+    let Some(name) = crate::store::pieces::single::newest(folder, output)? else {
+        return Ok(None);
+    };
+    let Some(bytes) = crate::store::pieces::single::file(folder, &name)? else {
+        return Ok(None);
+    };
+    let Some((then, kept)) = String::from_utf8(bytes).ok().and_then(|t| from_text(&t)) else {
+        return Ok(None);
+    };
+    let how = "the plan its damaged manifest named";
+    let now = lines(song);
+    if then == now {
+        return Ok(Some(Judged::TakeOver { kept, how }));
+    }
+    if !same::same_song(&then, &now) {
+        return Ok(None);
+    }
+    Ok(match kept {
+        Kept::Plan(plan) => same::carry(&plan, &then, &now).map(|carried| Judged::TakeOver {
+            kept: Kept::Plan(Box::new(carried)),
+            how,
+        }),
+        none => Some(Judged::TakeOver { kept: none, how }),
+    })
 }
 
 /// Does what `judged` says for the plan of `song` in its folder `folder`
@@ -199,8 +251,8 @@ pub fn apply(folder: &Path, song: &Song, judged: Judged, name: &str) -> io::Resu
             ));
             Ok(Some(kept))
         }
-        Judged::TakeOver(kept) => {
-            keep(folder, song, &kept, Some("story.txt, made story 9"))?;
+        Judged::TakeOver { kept, how } => {
+            keep(folder, song, &kept, Some(how))?;
             crate::trace::note(format_args!("story: {name}: its plan taken over"));
             Ok(Some(kept))
         }
@@ -255,7 +307,7 @@ pub fn plan_lines(folder: &Path) -> io::Result<Option<Vec<String>>> {
 /// over as `adopted` says, if it was); the plan kept before manifests goes
 /// once it is.
 pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> io::Result<()> {
-    let piece = piece();
+    let piece = crate::store::pieces::registry::piece(STORY_PLAN);
     let mut staging = commit::begin(folder, piece, &digests(folder, song)?);
     let pieces::Outputs::Files([output]) = piece.outputs else {
         unreachable!("the story's plan is one file");

@@ -384,13 +384,19 @@ impl StoryJob {
         }
         let kept = match &planned {
             Ok(plan) => {
-                // For the log alone: what the pictures will be drawn with.
-                let key = crate::work::scenes::seed_key_now(&self.folder)
-                    .unwrap_or_else(|e| format!("(seeds not read now: {e})"));
-                let seeds: Vec<u64> = (0..plan.scenes.len())
-                    .map(|k| draw::seed(&key, k))
-                    .collect();
-                log.pictures(plan, &story::spans(&self.song, plan), &seeds);
+                // For the log alone: what the pictures will be drawn with
+                // (nothing said of them where their seeds are not read now).
+                match crate::work::scenes::seed_key_now(&self.folder) {
+                    Ok(key) => {
+                        let seeds: Vec<u64> = (0..plan.scenes.len())
+                            .map(|k| draw::seed(&key, k))
+                            .collect();
+                        log.pictures(plan, &story::spans(&self.song, plan), &seeds);
+                    }
+                    Err(e) => crate::trace::note(format_args!(
+                        "story: {name}: its pictures' seeds not read now: {e}"
+                    )),
+                }
                 Kept::Plan(Box::new(plan.clone()))
             }
             Err(failure) if failure.for_good() => {

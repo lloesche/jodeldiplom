@@ -91,6 +91,32 @@ fn unreadable_seeds_draw_nothing_and_lose_nothing() {
     assert_eq!(manifest(&song, PICTURES), pictures);
 }
 
+/// The story's manifest damaged (cut in half): the plan it named is taken
+/// over as it is, nothing planned nor drawn again; the damaged manifest is
+/// set aside.
+#[test]
+fn a_damaged_story_manifest_plans_nothing_again() {
+    let (_dir, places, path, song, _, fakes) = made("story-damaged");
+    let (out, rx) = outbox();
+    let file = manifest_path(&song, STORY_PLAN);
+    let text = manifest(&song, STORY_PLAN);
+    let plan = commit::read(&song, STORY_PLAN).unwrap().unwrap().outputs[0].clone();
+    durable::write_atomic(&file, &text.as_bytes()[..text.len() / 2]).unwrap();
+    round_of(&[wanted(&path)], &fakes, &places, &out);
+    assert_eq!(
+        fakes.took(),
+        Vec::<String>::new(),
+        "nothing planned nor drawn"
+    );
+    assert_eq!(of(&told(&rx), &path), ["story"]);
+    let m = commit::read(&song, STORY_PLAN).unwrap().unwrap();
+    assert_eq!(m.outputs[0], plan, "the same plan");
+    assert!(m.adopted.is_some());
+    let mut aside = file.into_os_string();
+    aside.push(commit::DAMAGED);
+    assert!(Path::new(&aside).is_file());
+}
+
 /// Lyrics timed anew: the spans committed anew, the plan, the pictures and
 /// their parts byte for byte as they were, no model asked.
 #[test]

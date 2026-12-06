@@ -114,6 +114,15 @@ fn rhythm_bump_keeps_stems_and_outlines() {
     );
 }
 
+/// The file at `path` made old enough to be taken over as an orphan, not
+/// to be swept.
+fn settle(path: &Path) {
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    let then = crate::store::stems::ORPHAN_SETTLE * 2;
+    file.set_modified(std::time::SystemTime::now() - then)
+        .unwrap();
+}
+
 /// The song's analysis and waveform where they stand.
 fn kept_now(song: &Path) -> Option<(Analysis, Waveform)> {
     kept(song, &recipe()).unwrap()
@@ -255,6 +264,10 @@ fn a_taking_over_cut_short_keeps_the_stems() {
     assert!(song.join(&name).is_file() && !legacy.exists());
     assert_eq!(commit::sweep(&song, &crate::store::pieces::PIECES, DAY), 0);
     assert!(song.join(&name).is_file(), "not swept");
+    // Fresh: not taken over yet (it may be a separation just finishing).
+    crate::store::stems::adopt(&song).unwrap();
+    assert!(!manifest_path(&song, STEMS).exists());
+    settle(&song.join(&name));
     crate::store::stems::adopt(&song).unwrap();
     let m = commit::read(&song, STEMS).unwrap().unwrap();
     assert_eq!(m.outputs[0].name, name);
@@ -306,6 +319,7 @@ fn a_damaged_manifest_is_set_aside_and_its_stems_taken_over() {
     ));
     assert!(crate::store::stems::standing(&song).unwrap().is_none());
     assert!(commit::absent(&song, STEMS).unwrap());
+    settle(&song.join(&name));
     adopt(&song, &recipe()).unwrap();
     let m = commit::read(&song, STEMS).unwrap().unwrap();
     assert_eq!(m.outputs[0].name, name, "the same stems, taken over");

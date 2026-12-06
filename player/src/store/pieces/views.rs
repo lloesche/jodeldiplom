@@ -246,6 +246,8 @@ fn output_of(w: &SongWorld, from: Source) -> Now {
     let Source::Piece(id) = from else {
         return Ok(None);
     };
+    // The stems alone are read by a recipe: an analysis (and its waveforms)
+    // made without stems reads none, whatever stems are kept beside it.
     if id == STEMS && w.recipe.is_some_and(|r| !r.stems) {
         return Ok(None);
     }

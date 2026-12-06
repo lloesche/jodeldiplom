@@ -194,3 +194,28 @@ fn timing_the_edits_keeps_the_found_timing() {
     assert!(manifest_path(&song, WORD_TIMING).exists());
     assert_eq!(stands(&edits, true), Some(true));
 }
+
+/// The text's and the timing's manifests damaged (cut in half): both read
+/// from the files they named, the timing standing (never fetched again nor
+/// timed again for that), and taken over again.
+#[test]
+fn damaged_lyrics_manifests_fetch_and_time_nothing_again() {
+    let (_dir, song) = folder("lyrics-damaged");
+    let text = Lyrics::parse_text(LRC, Source::Lrclib);
+    store::store_text(&song, &text).unwrap();
+    store::store_timed(&song, &text, &timed_by(&text, "marker")).unwrap();
+    for id in [LYRICS_TEXT, WORD_TIMING] {
+        let whole = manifest(&song, id);
+        fs::write(manifest_path(&song, id), &whole[..whole.len() / 2]).unwrap();
+    }
+    let Kept::Current(found) = store::text(&song) else {
+        panic!("read from the file it named");
+    };
+    let stands = |t: &Lyrics| store::timing(&song, t, false, Some(&Marker)).unwrap();
+    assert_eq!(stands(&found).map(|(_, s)| s), Some(true));
+    store::adopt(&song, Some((&found, false)), Some(&Marker)).unwrap();
+    for id in [LYRICS_TEXT, WORD_TIMING] {
+        assert!(manifest(&song, id).contains("\nadopted "), "{}", id.0);
+    }
+    assert_eq!(stands(&found).map(|(_, s)| s), Some(true));
+}

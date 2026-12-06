@@ -256,7 +256,10 @@ fn planted(dir: &Path) -> (StoryJob, Plan) {
 fn a_story_stays_for_its_song_and_goes_for_another() {
     let dir = jodel_testkit::TempDir::new("story-same");
     let (job, plan) = planted(&dir);
-    let manifest = crate::store::pieces::commit::manifest_path(&dir, kept::piece().id);
+    let manifest = crate::store::pieces::commit::manifest_path(
+        &dir,
+        crate::store::pieces::registry::piece(crate::store::pieces::registry::STORY_PLAN).id,
+    );
     let before = std::fs::read(&manifest).unwrap();
     let mut timed = song();
     for line in &mut timed.lines {
@@ -312,7 +315,10 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
 fn judging_reads_only_and_a_leftover_old_plan_goes() {
     let dir = jodel_testkit::TempDir::new("story-judge");
     let (job, _) = planted(&dir);
-    let manifest = crate::store::pieces::commit::manifest_path(&dir, kept::piece().id);
+    let manifest = crate::store::pieces::commit::manifest_path(
+        &dir,
+        crate::store::pieces::registry::piece(crate::store::pieces::registry::STORY_PLAN).id,
+    );
     let before = std::fs::read(&manifest).unwrap();
     let mut respelt = song();
     respelt.lines[0].text = "We walked down to the harbour".into();
@@ -339,7 +345,10 @@ fn judging_reads_only_and_a_leftover_old_plan_goes() {
 fn a_plan_not_read_now_is_not_planned_again() {
     let dir = jodel_testkit::TempDir::new("story-held");
     let (job, _) = planted(&dir);
-    let manifest = crate::store::pieces::commit::manifest_path(&dir, kept::piece().id);
+    let manifest = crate::store::pieces::commit::manifest_path(
+        &dir,
+        crate::store::pieces::registry::piece(crate::store::pieces::registry::STORY_PLAN).id,
+    );
     std::fs::remove_file(&manifest).unwrap();
     durable::create_dir_all(&manifest).unwrap();
     assert!(job.judge().is_err());
@@ -373,9 +382,12 @@ fn stale_story_is_adopted_not_planned_again() {
         Some(Kept::Plan(Box::new(plan.clone())))
     );
     assert!(!old.exists(), "taken over");
-    let m = crate::store::pieces::commit::read(&dir, kept::piece().id)
-        .unwrap()
-        .unwrap();
+    let m = crate::store::pieces::commit::read(
+        &dir,
+        crate::store::pieces::registry::piece(crate::store::pieces::registry::STORY_PLAN).id,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(m.adopted.as_deref(), Some("story.txt, made story 9"));
     assert_eq!(job.kept().unwrap(), Some(Kept::Plan(Box::new(plan))));
 }
@@ -406,34 +418,40 @@ fn the_model_s_log_is_kept_beside_the_plan_with_its_result() {
 }
 
 /// A story's manifest as the first player with manifests (stage 1) wrote
-/// it: its inputs' labels and fingerprints, pinned. Today's registry judges
-/// it current, so the upgrade plans no story again (a relabelled input, or
-/// a view's bytes changed, would plan every story again and let its
-/// pictures go).
+/// it, whole. Today's registry reads it and judges it current, so the
+/// upgrade plans no story again (a relabelled input, a view's bytes
+/// changed, would plan every story again and let its pictures go); and
+/// today's player writes the very same manifest for the same plan.
 #[test]
 fn a_stage_one_story_manifest_still_stands() {
+    use crate::store::pieces::registry::{piece, STORY_PLAN};
     use crate::store::pieces::{check, commit, manifest::Manifest, State};
     let dir = jodel_testkit::TempDir::new("story-stage-one");
     let folder = dir.to_path_buf();
     let song = song();
+    let m = Manifest::from_text(STAGE_ONE).expect("read by today's player");
+    let now = kept::digests(&folder, &song).unwrap();
+    assert_eq!(
+        check::judge(piece(STORY_PLAN), Some(&m), &now),
+        State::Current
+    );
     let plan = crate::core::story::plan(&[0, 4], vec!["a quay".into(), "a boat".into()]);
     kept::keep(&folder, &song, &Kept::Plan(Box::new(plan)), None).unwrap();
-    let text = std::fs::read_to_string(commit::manifest_path(
-        &folder,
-        crate::store::pieces::registry::STORY_PLAN,
-    ))
-    .unwrap();
-    let inputs: Vec<&str> = text.lines().filter(|l| l.starts_with("input ")).collect();
-    assert_eq!(inputs, STAGE_ONE_INPUTS, "{text}");
-    let m = Manifest::from_text(&text).unwrap();
-    let now = kept::digests(&folder, &song).unwrap();
-    assert_eq!(check::judge(kept::piece(), Some(&m), &now), State::Current);
+    let text = std::fs::read_to_string(commit::manifest_path(&folder, STORY_PLAN)).unwrap();
+    assert_eq!(text, STAGE_ONE);
 }
 
-/// The input lines of [`a_stage_one_story_manifest_still_stands`]'s manifest
-/// as stage 1 wrote them.
-const STAGE_ONE_INPUTS: [&str; 3] = [
-    "input song title-artist/1 xxh3=42ff10e5e3c9d5f0522a4b50c3e4492c",
-    "input lyrics-text sung-lines/1 xxh3=95f72211405c37ba8a1e0a4112729c12",
-    "input model:gemma weights/1 sha256=85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
-];
+/// [`a_stage_one_story_manifest_still_stands`]'s manifest, as stage 1 wrote
+/// it for [`song`] and a plan of two scenes.
+const STAGE_ONE: &str = "jodeldiplom-piece 1\n\
+piece story-plan\n\
+format story-plan 10\n\
+maker story 9 xxh3=7db473dced38475c55058db6afc28aee\n\
+input song title-artist/1 xxh3=42ff10e5e3c9d5f0522a4b50c3e4492c\n\
+input lyrics-text sung-lines/1 xxh3=95f72211405c37ba8a1e0a4112729c12\n\
+input model:gemma weights/1 sha256=85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87\n\
+output story.dac25fc7be057162.txt xxh3=dac25fc7be057162b7ac056ea2e36856 bytes=608\n\
+side story.model.txt\n\
+side story.model-previous.txt\n\
+side story.model-unfinished.txt\n\
+end xxh3=e87dcfddc4d4ce46c0ff116017866dab\n";

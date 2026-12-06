@@ -350,10 +350,10 @@ pub fn adopt(
     let Some((text, edited)) = text else {
         return Ok(());
     };
-    let (id, _, name) = timing_file(edited);
+    let (id, output, name) = timing_file(edited);
     if commit::absent(song, id)? {
         let stands = timing(song, text, edited, timer)?.is_some_and(|(_, stands)| stands);
-        if let (true, Some(bytes)) = (stands, single::file(song, name)?) {
+        if let (true, Some(bytes)) = (stands, single::before(song, id, &output, name)?) {
             let how = format!("{name} kept before manifests");
             commit_timing(song, text, edited, &bytes, Some(&how))?;
         }

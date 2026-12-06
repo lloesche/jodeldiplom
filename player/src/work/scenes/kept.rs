@@ -15,12 +15,7 @@ use super::{parts_file, parts_read, picture_hash, Scenes};
 use crate::store::mover;
 use crate::store::pieces::registry::SCENE_LAYERS;
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{check, commit, Piece};
-
-/// The pictures' parts' piece.
-pub fn piece() -> &'static Piece {
-    crate::store::pieces::registry::piece(SCENE_LAYERS)
-}
+use crate::store::pieces::{check, commit};
 
 /// The folder of the song whose scenes are `scenes`: their pictures' folder's.
 pub fn song_folder(scenes: &Scenes) -> Option<PathBuf> {
@@ -45,7 +40,7 @@ fn relative(folder: &Path, file: &Path) -> Option<String> {
 /// manifest) not to be had now, nothing committed; an error where a file
 /// cannot be read now.
 pub fn commit(folder: &Path, pictures: &[PathBuf], adopted: Option<&str>) -> io::Result<bool> {
-    let piece = piece();
+    let piece = crate::store::pieces::registry::piece(SCENE_LAYERS);
     let digests = check::digests(piece, &SongWorld::of(folder))?;
     if check::wanting(piece, &digests).is_some() {
         return Ok(false);
