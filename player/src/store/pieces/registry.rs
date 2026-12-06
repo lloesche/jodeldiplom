@@ -4,8 +4,9 @@
 //! (`docs/song-parts-plan.md`).
 
 use super::views::{
-    AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, NAMES, PICTURE_HASHES, PROMPTS, SEED_KEY,
-    STEMS_BYTES, SUNG_LINES, TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY, WEIGHTS,
+    AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, NAMES, PICTURE_HASHES, PROMPTS, RHYTHM_RECIPE,
+    SEED_KEY, STEMS_BYTES, STEM_LEVELS, SUNG_LINES, TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY,
+    WEIGHTS,
 };
 use super::{
     no_params, Cost, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source, View,
@@ -37,6 +38,14 @@ pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
 pub const LOUDNESS: PieceId = PieceId("loudness");
 
+/// The stems' file.
+pub const STEMS_FILE: Output = Output::file("stems", "bin");
+/// The beat analysis's file.
+pub const BEATS_FILE: Output = Output::file("beats", "txt");
+/// The waveforms' file.
+pub const WAVE_FILE: Output = Output::file("beats", "wave");
+/// The stems' outlines' file.
+pub const OUTLINES_FILE: Output = Output::file("stems.outlines", "txt");
 /// The word timing of a text found.
 pub const TIMED: Output = Output::file("lyrics.timed", "lrc");
 /// The word timing of the song's edits by hand.
@@ -106,10 +115,10 @@ pub static PIECES: [Piece; 12] = [
             params: no_params,
         },
         inputs: &[input(Source::Song, AUDIO_KEY), model("separator")],
-        outputs: Outputs::Files(&[Output::file("stems", "bin")]),
+        outputs: Outputs::Files(&[STEMS_FILE]),
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "the four stems' audio",
     },
     Piece {
@@ -123,12 +132,12 @@ pub static PIECES: [Piece; 12] = [
         inputs: &[
             input(Source::Song, AUDIO_KEY),
             optional(Source::Piece(STEMS), STEMS_BYTES),
-            input(Source::Setting("rhythm-recipe"), view("rhythm-recipe")),
+            input(Source::Setting("rhythm-recipe"), RHYTHM_RECIPE),
         ],
-        outputs: Outputs::Files(&[Output::file("beats", "txt")]),
+        outputs: Outputs::Files(&[BEATS_FILE]),
         kind: Kind::Derived(Cost::Cpu),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "beats, bars, tempo and key",
     },
     Piece {
@@ -143,10 +152,10 @@ pub static PIECES: [Piece; 12] = [
             input(Source::Song, AUDIO_KEY),
             optional(Source::Piece(STEMS), STEMS_BYTES),
         ],
-        outputs: Outputs::Files(&[Output::file("beats", "wave")]),
+        outputs: Outputs::Files(&[WAVE_FILE]),
         kind: Kind::Derived(Cost::Cpu),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "the mix's and the stems' lanes and the melody",
     },
     Piece {
@@ -157,11 +166,12 @@ pub static PIECES: [Piece; 12] = [
             version: 1,
             params: no_params,
         },
-        inputs: &[input(Source::Piece(WAVEFORMS), view("stem-levels"))],
-        outputs: Outputs::Files(&[Output::file("stems.outlines", "txt")]),
+        // From the stems themselves where the waveforms keep no levels.
+        inputs: &[optional(Source::Piece(WAVEFORMS), STEM_LEVELS)],
+        outputs: Outputs::Files(&[OUTLINES_FILE]),
         kind: Kind::Derived(Cost::Cheap),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "the stems' rough outlines for the queue",
     },
     Piece {

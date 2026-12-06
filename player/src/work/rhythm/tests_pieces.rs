@@ -1,0 +1,227 @@
+//! The analysis's pieces (`stems`, `analysis`, `waveforms`,
+//! `stem-outlines`) on a short song and stems written for it (no GPU): a
+//! new beat analysis reads the stems kept, never separates them again, and
+//! leaves the waveforms and outlines as they are; new stems make the rest
+//! again; what was kept before manifests is taken over whole.
+#![expect(
+    clippy::disallowed_methods,
+    reason = "tests: a song and its files as an older player kept them"
+)]
+
+use std::path::{Path, PathBuf};
+
+use jodel_rhythm::Method;
+
+use super::*;
+use crate::store::pieces::commit::{self, manifest_path};
+use crate::store::pieces::manifest::Manifest;
+use crate::store::pieces::registry::{ANALYSIS, STEMS, STEM_OUTLINES, WAVEFORMS};
+use crate::store::pieces::PieceId;
+
+/// The song's length, seconds.
+const SECONDS: usize = 6;
+/// Its rate.
+const RATE: u32 = 22_050;
+
+/// A song of clicks twice a second in a folder of its own, and its folder
+/// in the songs' folders.
+fn a_song(tag: &str) -> (jodel_testkit::TempDir, PathBuf, PathBuf) {
+    let dir = jodel_testkit::TempDir::new(tag);
+    let track = dir.join("clicks.wav");
+    let samples: Vec<i16> = (0..SECONDS * RATE as usize)
+        .map(|i| {
+            if i % (RATE as usize / 2) < 40 {
+                20_000
+            } else {
+                0
+            }
+        })
+        .collect();
+    durable::write_atomic(&track, &jodel_dsp::wav::pcm16(RATE, 1, &samples)).unwrap();
+    let folder = crate::store::song::Songs::open(dir.join("songs"))
+        .folder(&track)
+        .unwrap();
+    (dir, track, folder)
+}
+
+/// Stems for the song at `track` (each stem its own level of the clicks'
+/// beat) written into `to` as an analysis keeps them.
+fn stems(to: &Path, track: &Path, level: f32) {
+    let frames = SECONDS * jodel_playback::stems::RATE as usize;
+    let beat = jodel_playback::stems::RATE as usize / 2;
+    let wave: Vec<f32> = (0..frames)
+        .map(|i| if i % beat < 80 { level } else { 0.0 })
+        .collect();
+    let mut keeping = crate::store::stems::Keeping::create(to, track, RATE, "a test").unwrap();
+    let stem = [&wave[..], &wave[..]];
+    keeping
+        .push(jodel_playback::stems::PerStem([stem; 4]))
+        .unwrap();
+    keeping.finish().unwrap();
+}
+
+fn recipe() -> RhythmRecipe {
+    RhythmRecipe {
+        methods: vec![Method::Flux],
+        stems: true,
+    }
+}
+
+/// The manifest of `id` in the song's folder `song`, as its text.
+fn manifest(song: &Path, id: PieceId) -> String {
+    std::fs::read_to_string(manifest_path(song, id)).unwrap()
+}
+
+/// The song analysed and kept as the analysing thread does, its stems
+/// those kept (read, not separated: the separator named in what it took is
+/// none); its outlines made.
+fn analysed(track: &Path, song: &Path) {
+    let keep = song.join(crate::store::stems::WRITING);
+    let listened = listen_keeping(track, &recipe(), Some(keep)).unwrap();
+    assert_eq!(listened.timings.separator, None, "never separated");
+    assert!(
+        listened.waveform.stems.is_some(),
+        "the stems' lanes, from the stems kept"
+    );
+    let analysis = listened.analysis();
+    assert!(analysis.stems);
+    store(song, &analysis, &listened.waveform).unwrap();
+    assert!(crate::work::outlines::of(song).is_some());
+}
+
+/// A new beat analysis (its maker a version on): the analysis made again
+/// from the stems kept, never separated again; the stems, waveforms and
+/// outlines as they were, byte for byte.
+#[test]
+fn rhythm_bump_keeps_stems_and_outlines() {
+    let (_dir, track, song) = a_song("pieces-rhythm-bump");
+    stems(&song.join(crate::store::stems::WRITING), &track, 0.5);
+    analysed(&track, &song);
+    let kept = [STEMS, WAVEFORMS, STEM_OUTLINES].map(|id| manifest(&song, id));
+    assert!(kept_now(&song).is_some());
+    // As a newer analysis would find it: made by an older one.
+    let file = manifest_path(&song, ANALYSIS);
+    let mut older = Manifest::from_text(&manifest(&song, ANALYSIS)).unwrap();
+    older.maker.1 -= 1;
+    durable::write_atomic(&file, older.to_text().as_bytes()).unwrap();
+    assert!(kept_now(&song).is_none(), "to be analysed again");
+    assert!(crate::store::stems::standing(&song).unwrap().is_some());
+    analysed(&track, &song);
+    assert!(kept_now(&song).is_some());
+    assert_eq!(
+        [STEMS, WAVEFORMS, STEM_OUTLINES].map(|id| manifest(&song, id)),
+        kept
+    );
+}
+
+/// The song's analysis and waveform where they stand.
+fn kept_now(song: &Path) -> Option<(Analysis, Waveform)> {
+    kept(song, &recipe()).unwrap()
+}
+
+/// Another separator (its weights other than those the stems were made
+/// by): the stems no longer stand (to be separated again); separated again,
+/// the analysis, the waveforms and the outlines of the old ones stand no
+/// more, and are made again.
+#[test]
+fn separator_change_rebuilds_stems_analysis_outlines() {
+    let (_dir, track, song) = a_song("pieces-separator");
+    stems(&song.join(crate::store::stems::WRITING), &track, 0.5);
+    analysed(&track, &song);
+    let outlines = manifest(&song, STEM_OUTLINES);
+    let file = manifest_path(&song, STEMS);
+    let mut other = Manifest::from_text(&manifest(&song, STEMS)).unwrap();
+    let weights = other
+        .inputs
+        .iter_mut()
+        .find(|i| i.from == "model:separator")
+        .unwrap();
+    weights.digest = crate::store::pieces::Digest::Xxh3(crate::store::pieces::Hash::of(b"other"));
+    durable::write_atomic(&file, other.to_text().as_bytes()).unwrap();
+    assert!(
+        crate::store::stems::standing(&song).unwrap().is_none(),
+        "separated again"
+    );
+    // Separated again: other stems.
+    stems(&song.join(crate::store::stems::WRITING), &track, 0.25);
+    assert!(crate::store::stems::standing(&song).unwrap().is_some());
+    assert!(
+        kept_now(&song).is_none(),
+        "the analysis and waveforms made again"
+    );
+    analysed(&track, &song);
+    assert!(kept_now(&song).is_some());
+    assert_ne!(
+        manifest(&song, STEM_OUTLINES),
+        outlines,
+        "the outlines made again"
+    );
+}
+
+/// A song analysed before manifests (`stems.bin` whole, `beats.txt`,
+/// `beats.wave`, `stems.outlines.txt`): the first start's sweep leaves it;
+/// taken over whole, named by their hashes, nothing analysed nor separated
+/// again. Stems not whole are not taken over (made again, as before).
+#[test]
+fn stems_adopted_whole() {
+    let (_dir, track, song) = a_song("pieces-stems-before");
+    stems(&song.join(crate::store::stems::WRITING), &track, 0.5);
+    analysed(&track, &song);
+    let before = [STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES].map(|id| {
+        let m = commit::read(&song, id).unwrap().unwrap();
+        (m.outputs[0].name.clone(), m.outputs[0].hash)
+    });
+    let legacy = [
+        crate::store::song::STEMS,
+        crate::store::song::WAVE,
+        crate::store::song::BEATS,
+        crate::store::song::OUTLINES,
+    ];
+    for ((name, _), old) in before.iter().zip(legacy) {
+        std::fs::rename(song.join(name), song.join(old)).unwrap();
+    }
+    std::fs::remove_dir_all(song.join(crate::store::song::PIECES)).unwrap();
+    assert_eq!(
+        commit::sweep(
+            &song,
+            &crate::store::pieces::PIECES,
+            std::time::Duration::ZERO
+        ),
+        0
+    );
+    assert!(
+        legacy.iter().all(|n| song.join(n).is_file()),
+        "nothing swept"
+    );
+    // Read as kept before manifests, nothing taken over by reading.
+    assert!(kept_now(&song).is_some());
+    assert!(!manifest_path(&song, STEMS).exists());
+    adopt(&song, &recipe()).unwrap();
+    assert!(crate::work::outlines::of(&song).is_some());
+    for ((name, hash), id) in before
+        .iter()
+        .zip([STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES])
+    {
+        let m = commit::read(&song, id).unwrap().unwrap();
+        assert!(m.adopted.is_some(), "{}", id.0);
+        assert_eq!((&m.outputs[0].name, m.outputs[0].hash), (name, *hash));
+    }
+    assert!(
+        legacy.iter().all(|n| !song.join(n).exists()),
+        "the old names gone"
+    );
+    assert!(crate::store::stems::standing(&song).unwrap().is_some());
+    assert!(kept_now(&song).is_some());
+    // Stems cut off: not taken over.
+    let (_dir2, track2, cut) = a_song("pieces-stems-cut");
+    stems(&cut.join(crate::store::stems::WRITING), &track2, 0.5);
+    let m = commit::read(&cut, STEMS).unwrap().unwrap();
+    let bytes = std::fs::read(cut.join(&m.outputs[0].name)).unwrap();
+    std::fs::remove_dir_all(cut.join(crate::store::song::PIECES)).unwrap();
+    std::fs::remove_file(cut.join(&m.outputs[0].name)).unwrap();
+    let legacy = cut.join(crate::store::song::STEMS);
+    std::fs::write(&legacy, &bytes[..bytes.len() / 2]).unwrap();
+    adopt(&cut, &recipe()).unwrap();
+    assert!(!manifest_path(&cut, STEMS).exists());
+    assert!(legacy.is_file(), "left as it was");
+}

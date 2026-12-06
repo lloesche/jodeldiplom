@@ -29,6 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jodel_dsp::FULL_SCALE;
 use jodel_gpu::GpuSeparator;
+use jodel_playback::stem_file::StemFile;
 use jodel_playback::{Input, Resampler, Source, StereoFeed};
 use jodel_rhythm::parts::Parts;
 use jodel_rhythm::stems::{PartsBuilder, Separator, Splitter};
@@ -44,8 +45,10 @@ use crate::work::{Lane as Ask, Lanes, Queue};
 mod report;
 pub use report::{describe, recent, remember, Timings, RECENT_KEPT};
 mod kept;
+#[cfg(test)]
+mod tests_pieces;
+pub use kept::{adopt, cache_key, from_text, kept, load, store, stored, stored_now, to_text};
 pub(crate) use kept::{beats_text, parse_beats};
-pub use kept::{cache_key, from_text, load, store, stored, to_text};
 
 /// The seconds of a track the key is found from (a long mix is not held
 /// whole: ten minutes is about 100 MB).
@@ -143,6 +146,9 @@ impl VoiceFeed {
 /// longer track's decoding waits (about 100 MB at most).
 const STEMS_BEHIND: usize = 300;
 
+/// How many frames of the stems kept are read at a time: a second.
+const KEPT_CHUNK: usize = jodel_playback::stems::RATE as usize;
+
 /// What the analysis's stems thread is sent: a second of stereo, or that
 /// the file was decoded whole.
 enum Fed {
@@ -231,6 +237,55 @@ impl Feeding {
         });
         Feeding {
             tx: Some(tx),
+            worker: Some(worker),
+            stop,
+        }
+    }
+
+    /// The stems thread on the stems kept: `file` read through as the
+    /// separator would have given it, for the parts and the voice's melody
+    /// (each chunk told to `report` with the stems' waveforms so far): no
+    /// GPU, nothing kept anew, never separated again. It is sent nothing.
+    fn kept(mut file: StemFile, (report, lane_frames): (Option<Report>, Option<usize>)) -> Feeding {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let worker = thread::spawn(move || -> Separated {
+            let began = Instant::now();
+            let mut parts = PartsBuilder::new();
+            let mut voice = VoiceFeed::new();
+            let mut at = 0u64;
+            while at < file.frames() {
+                if stopped.load(Ordering::Acquire) {
+                    return Err("told to stop".into());
+                }
+                let stems = file
+                    .read(at, KEPT_CHUNK)
+                    .map_err(|e| format!("the stems kept: {e}"))?;
+                let n = stems.0[0][0].len();
+                if n == 0 {
+                    return Err("the stems kept end early".into());
+                }
+                let block = jodel_rhythm::stems::StemBlock {
+                    start: at as usize,
+                    stems: jodel_playback::stems::PerStem(std::array::from_fn(|s| {
+                        [stems.0[s][0].as_slice(), stems.0[s][1].as_slice()]
+                    })),
+                };
+                parts.take(&block);
+                voice.take(&block);
+                if let (Some(report), Some(frames)) = (&report, lane_frames) {
+                    let so_far = crate::core::prep::Separating::of(parts.lanes(), frames);
+                    report(Heard::Separating(Arc::new(so_far)));
+                }
+                at += n as u64;
+            }
+            if let Some(report) = &report {
+                report(Heard::Stems);
+            }
+            Ok((parts.finish(), voice.melody(), began.elapsed()))
+        });
+        Feeding {
+            tx: None,
             worker: Some(worker),
             stop,
         }
@@ -380,9 +435,14 @@ fn listen_now(
         analyzer.run_network_on(network.for_job());
     }
     let mut mix = LaneBuilder::new(SAMPLE_RATE);
-    // The stems in a thread of their own, fed a second of stereo at a
+    // The stems kept for the song where they stand (its folder: where they
+    // are kept): read, never separated again.
+    let kept = (keep.as_deref().filter(|_| recipe.stems))
+        .and_then(Path::parent)
+        .and_then(|song| crate::store::stems::standing(song).ok().flatten());
+    // Else the stems in a thread of their own, fed a second of stereo at a
     // time, so the GPU works while the file decodes and the network runs.
-    let gpu = separator(recipe);
+    let gpu = kept.is_none().then(|| separator(recipe)).flatten();
     let separator_name = gpu.map(|g| g.name());
     let stems_before = gpu.map(|g| (g, g.tally()));
     if jodel_gpu::pace::is_background() && gpu.is_some_and(GpuSeparator::plays) {
@@ -401,7 +461,13 @@ fn listen_now(
         let feeding = Feeding::start(gpu, writer, (report.clone(), lane_frames));
         (StereoFeed::new(rate), feeding)
     });
-    let (mut feed, feeding) = stems.unzip();
+    let (mut feed, feeding) = match kept {
+        Some(file) => (
+            None,
+            Some(Feeding::kept(file, (report.clone(), lane_frames))),
+        ),
+        None => stems.unzip(),
+    };
     let mut put = |left, right| {
         if let Some(feeding) = &feeding {
             feeding.send(left, right);
@@ -672,6 +738,17 @@ fn rhythmed(analysis: Analysis, waveform: Waveform, song: Option<&Path>) -> Arc<
     })
 }
 
+/// What the song's folder `song` kept of its analysis before manifests
+/// taken over ([`adopt`]); an error where it cannot be read now.
+fn take_over(song: &Path, recipe: &RhythmRecipe) -> std::io::Result<()> {
+    adopt(song, recipe).inspect_err(|e| {
+        crate::trace::note(format_args!(
+            "beats: {}: what was kept not taken over now: {e}",
+            song.display()
+        ));
+    })
+}
+
 /// The loading thread's loop: each file wanted from the cache, at once
 /// (one not there goes to be analysed), and each file to get ready looked
 /// for there (one not there goes to be analysed ahead).
@@ -696,8 +773,19 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
         // for its key by the analysing thread, not here).
         let song = cache.and_then(|songs| Some(songs.folder_of(songs.lookup(&path)?)));
         let song = song.as_deref();
+        // What was kept before manifests taken over; what is not read now
+        // is not analysed now either.
+        let read = song.map(|s| take_over(s, &recipe).and_then(|()| kept(s, &recipe)));
+        if let Some(Err(why)) = &read {
+            let not_now = Err(format!("its analysis could not be read now: {why}"));
+            if lane == Ask::Now && !outbox.send(Action::Rhythm(path.clone(), recipe, not_now)) {
+                return;
+            }
+            continue;
+        }
+        let read = read.and_then(Result::ok).flatten();
         if lane == Ask::Now {
-            if let Some((analysis, waveform)) = song.and_then(|s| load(s, &recipe)) {
+            if let Some((analysis, waveform)) = read {
                 // Ready once its stems are kept too (else getting it ready
                 // ahead separates them).
                 let whole = !recipe.stems || song.is_some_and(crate::store::stems::is_kept);
@@ -744,9 +832,15 @@ fn analyse(
         return None;
     }
     let started = Instant::now();
-    // With stems: their audio kept, in the song's folder.
-    let keep = (song.filter(|_| recipe.stems))
-        .map(|s| crate::store::mover::current(&crate::store::stems::file_in(s)));
+    // With stems: those kept read where they stand (never separated again),
+    // else separated and kept, in the song's folder. Their manifest not read
+    // now: not analysed now (nothing separated again for that).
+    let stems = song.filter(|_| recipe.stems);
+    if let Some(Err(e)) = stems.map(crate::store::stems::standing) {
+        let why = format!("its stems could not be read now: {e}");
+        return working(false).then_some(Err(why));
+    }
+    let keep = stems.map(|s| crate::store::mover::current(&s.join(crate::store::stems::WRITING)));
     let report: Report = {
         let (outbox, path) = (outbox.clone(), path.to_owned());
         Arc::new(move |part| {
@@ -825,6 +919,18 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
         let found = cache.and_then(|songs| songs.find_for_work(&path));
         let (song, input) = found.unzip();
         let (song, input) = (song.as_deref(), input.unwrap_or_default());
+        // What was kept before manifests taken over; what is not read now
+        // is not analysed now either (nothing separated again for that).
+        if let Some(Err(why)) =
+            song.map(|s| take_over(s, &recipe).and_then(|()| stored_now(s, &recipe)))
+        {
+            drop(input);
+            let not_now = Err(format!("its analysis could not be read now: {why}"));
+            if !outbox.send(Action::Rhythm(path, recipe, not_now)) {
+                return;
+            }
+            continue;
+        }
         let outcome = if lane == Ask::Ahead {
             // Kept and read; else (not kept, or damaged) analysed again.
             match song.and_then(|s| stored(s, &recipe)) {

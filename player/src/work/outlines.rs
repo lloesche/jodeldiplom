@@ -15,6 +15,11 @@ use jodel_rhythm::waveform::{Waveform, FLOOR_DB};
 
 use crate::core::{StemOutlines, OUTLINE_POINTS};
 use crate::store::cache::STEM_OUTLINES;
+use crate::store::pieces::registry::{
+    OUTLINES_FILE, STEM_OUTLINES as STEM_OUTLINES_PIECE, WAVEFORMS, WAVE_FILE,
+};
+use crate::store::pieces::views::SongWorld;
+use crate::store::pieces::{self, check, single};
 
 /// How the outlines are made: another way raises it, and every song's are
 /// made again.
@@ -58,24 +63,50 @@ pub fn from_text(text: &str, stems: u64) -> Option<StemOutlines> {
 pub fn of(song: &Path) -> Option<StemOutlines> {
     let stems = crate::store::mover::locate(&crate::store::stems::file_in(song));
     let size = std::fs::metadata(&stems).ok()?.len();
-    let file = song.join(crate::store::song::OUTLINES);
-    let kept = std::fs::read_to_string(crate::store::mover::locate(&file)).ok();
-    if let Some(outlines) = kept.and_then(|t| from_text(&t, size)) {
-        return Some(outlines);
+    let piece = pieces::find(&pieces::PIECES, STEM_OUTLINES_PIECE)?;
+    let outlines = crate::store::song::OUTLINES;
+    // Not read now: not made again for that.
+    let kept = single::read(song, STEM_OUTLINES_PIECE, &OUTLINES_FILE, outlines).ok()?;
+    let digests = check::digests(piece, &SongWorld::of(song));
+    // Kept: where they stand (made for these stems, of the waveforms as
+    // they are now).
+    let stand = |m: &Option<pieces::Manifest>| {
+        m.as_ref()
+            .is_none_or(|m| check::judge(piece, Some(m), &digests) == pieces::State::Current)
+    };
+    if let Some(kept) = kept.filter(|k| stand(&k.manifest)) {
+        if let Some(found) = from_text(&String::from_utf8_lossy(&kept.bytes), size) {
+            // Kept before manifests: taken over as they are.
+            if kept.manifest.is_none() {
+                let how = Some("stems.outlines.txt kept before manifests");
+                let to = (outlines, how);
+                if let Err(e) =
+                    single::write(song, piece, &OUTLINES_FILE, &digests, &kept.bytes, to)
+                {
+                    crate::trace::note(format_args!("outlines: {}: {e}", song.display()));
+                }
+            }
+            return Some(found);
+        }
     }
-    let wave = std::fs::read(crate::store::mover::locate(
-        &song.join(crate::store::song::WAVE),
-    ));
-    let from_wave = wave.ok().and_then(|b| Waveform::from_bytes(&b));
-    let outlines = match from_wave.as_ref().and_then(of_waveform) {
+    let wave = single::read(song, WAVEFORMS, &WAVE_FILE, crate::store::song::WAVE).ok()?;
+    let from_wave = wave.and_then(|k| Waveform::from_bytes(&k.bytes));
+    let made = match from_wave.as_ref().and_then(of_waveform) {
         Some(outlines) => outlines,
         None => of_stems(&mut StemFile::open(&stems).ok()?)?,
     };
-    let at = crate::store::mover::current(&file);
-    if let Err(e) = durable::write_atomic(&at, to_text(&outlines, size).as_bytes()) {
-        crate::trace::note(format_args!("outlines: {}: {e}", at.display()));
+    let bytes = to_text(&made, size);
+    if let Err(e) = single::write(
+        song,
+        piece,
+        &OUTLINES_FILE,
+        &digests,
+        bytes.as_bytes(),
+        (outlines, None),
+    ) {
+        crate::trace::note(format_args!("outlines: {}: {e}", song.display()));
     }
-    Some(outlines)
+    Some(made)
 }
 
 /// The outlines of the stems' levels `wave` keeps (none: it keeps none).
@@ -185,8 +216,8 @@ mod tests {
         let wave_file = song.join(crate::store::song::WAVE);
         durable::write_atomic(&wave_file, &wave().to_bytes()).unwrap();
         let made = of(&song).unwrap();
-        let file = song.join(crate::store::song::OUTLINES);
-        assert!(file.is_file());
+        let committed = crate::store::pieces::commit::read(&song, STEM_OUTLINES_PIECE).unwrap();
+        assert!(committed.is_some_and(|m| song.join(&m.outputs[0].name).is_file()));
         std::fs::remove_file(&wave_file).unwrap();
         assert_eq!(of(&song), Some(made), "read back, nothing made");
         // Other stems (another size): made again, here from nothing.

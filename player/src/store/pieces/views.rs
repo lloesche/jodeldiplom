@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::check::World;
 use super::manifest::Manifest;
-use super::registry::PICTURES;
+use super::registry::{PICTURES, STEMS, WAVEFORMS};
 use super::view::{Digest, Hash};
 use super::{commit, Input, Piece, PieceId, Source, View, ViewBytes};
 use crate::core::story::{Plan, Song};
@@ -34,6 +34,8 @@ pub struct SongWorld<'a> {
     pub text: Option<&'a jodel_lyrics::Lyrics>,
     /// The track as the lyrics were asked for, where it is known.
     pub track: Option<&'a jodel_lyrics::Track>,
+    /// The beat analysis's recipe, where it is read.
+    pub recipe: Option<&'a crate::core::RhythmRecipe>,
 }
 
 impl<'a> SongWorld<'a> {
@@ -45,6 +47,15 @@ impl<'a> SongWorld<'a> {
             plan: None,
             text: None,
             track: None,
+            recipe: None,
+        }
+    }
+
+    /// With the beat analysis's recipe.
+    pub fn recipe(self, recipe: &'a crate::core::RhythmRecipe) -> SongWorld<'a> {
+        SongWorld {
+            recipe: Some(recipe),
+            ..self
         }
     }
 
@@ -123,6 +134,12 @@ fn pins(name: &str) -> Option<Vec<&'static str>> {
 /// pins them.
 fn weights(name: &str) -> Option<Digest> {
     match name {
+        // Built into the player: its bytes (some 70 MB, hashed once a run).
+        "separator" => {
+            static SEPARATOR: std::sync::OnceLock<Hash> = std::sync::OnceLock::new();
+            let hash = SEPARATOR.get_or_init(|| Hash::of(jodel_rhythm::stems::weights()));
+            return Some(Digest::Xxh3(*hash));
+        }
         // Built into the player: its bytes.
         "faces" => return Some(Digest::Xxh3(Hash::of(crate::work::scenes::FACES_WEIGHTS))),
         // Packed here from its checkpoint: the checkpoint's sums and the
@@ -191,11 +208,62 @@ pub const SUNG_LINES: View = View {
     of: |w, _| Some(sung_lines(w.song?).digest()),
 };
 
-/// A stems file's bytes, by its manifest's output hash.
+/// The hash of the one output of the committed piece `id` of the song in
+/// `folder`, as its manifest has it (never read again: a stems file is
+/// some 100 MB); none where it has none, or none read now.
+fn output_hash(folder: &Path, id: PieceId) -> Option<Hash> {
+    match commit::found(folder, id) {
+        commit::Found::Parsed(m) => m.outputs.first().map(|o| o.hash),
+        _ => None,
+    }
+}
+
+/// A stems file's bytes, by its manifest's output hash; none where the
+/// recipe read asks for no stems.
 pub const STEMS_BYTES: View = View {
     name: "stems-bytes",
     version: 1,
-    of: unbuilt,
+    of: |w, _| {
+        if w.recipe.is_some_and(|r| !r.stems) {
+            return None;
+        }
+        let hash = output_hash(w.folder, STEMS)?;
+        Some(
+            ViewBytes::new(&STEMS_BYTES)
+                .text("xxh3", &hash.to_string())
+                .digest(),
+        )
+    },
+};
+
+/// The beat analysis's recipe: what it was asked to listen with
+/// ([`crate::work::rhythm::cache_key`], its version aside: the maker's).
+pub const RHYTHM_RECIPE: View = View {
+    name: "rhythm-recipe",
+    version: 1,
+    of: |w, _| {
+        let r = w.recipe?;
+        let ids: Vec<&str> = r.methods.iter().map(|m| m.id()).collect();
+        let bytes = ViewBytes::new(&RHYTHM_RECIPE)
+            .texts("methods", &ids)
+            .number("stems", i64::from(r.stems));
+        Some(bytes.digest())
+    },
+};
+
+/// The stems' levels the waveforms keep, by the waveforms' manifest's
+/// output hash (the file is small, and read whole by what reads them).
+pub const STEM_LEVELS: View = View {
+    name: "stem-levels",
+    version: 1,
+    of: |w, _| {
+        let hash = output_hash(w.folder, WAVEFORMS)?;
+        Some(
+            ViewBytes::new(&STEM_LEVELS)
+                .text("xxh3", &hash.to_string())
+                .digest(),
+        )
+    },
 };
 
 /// What the pictures' seeds are drawn from ([`crate::work::scenes::seed_key`]);

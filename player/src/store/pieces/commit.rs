@@ -240,6 +240,28 @@ impl Staging {
         Ok(true)
     }
 
+    /// Takes the file `name` (relative to the song's folder) as an output,
+    /// its hash `hash` taken by the caller as it wrote it ([`Hash::of_file`]:
+    /// a stems file is not read again); marked new. False where it is not
+    /// there.
+    pub fn take_hashed(&mut self, name: &str, hash: Hash) -> io::Result<bool> {
+        let path = self.song.join(name);
+        let at = mover::locate(&path);
+        let meta = match std::fs::metadata(&at) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            meta => meta?,
+        };
+        remember(at, meta.len(), meta.modified()?, hash);
+        touch(&path)?;
+        self.outputs.retain(|o| o.name != name);
+        self.outputs.push(OutputStamp {
+            name: name.to_owned(),
+            hash,
+            bytes: meta.len(),
+        });
+        Ok(true)
+    }
+
     /// Whether it holds no output yet.
     pub fn is_empty(&self) -> bool {
         self.outputs.is_empty()

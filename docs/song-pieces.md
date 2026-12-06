@@ -7,10 +7,10 @@ an input changed. See `player/src/store/pieces/mod.rs`.
 
 | Piece | Kind | Format | Maker | Inputs (view) | Outputs | Manifest |
 |---|---|---|---|---|---|---|
-| `stems`: the four stems' audio | derived, GPU | stems 1 | separator 1 | `song` (audio-key/1); `model:separator` (weights/1) | `stems.<hash>.bin` | not yet |
-| `analysis`: beats, bars, tempo and key | derived, processor | analysis 2 | jodel-rhythm 6 | `song` (audio-key/1); `stems` (stems-bytes/1, optional); `setting:rhythm-recipe` (rhythm-recipe/1) | `beats.<hash>.txt` | not yet |
-| `waveforms`: the mix's and the stems' lanes and the melody | derived, processor | waveform 2 | waveform 1 | `song` (audio-key/1); `stems` (stems-bytes/1, optional) | `beats.<hash>.wave` | not yet |
-| `stem-outlines`: the stems' rough outlines for the queue | derived, cheap | stem-outlines 1 | stem-outlines 1 | `waveforms` (stem-levels/1) | `stems.outlines.<hash>.txt` | not yet |
+| `stems`: the four stems' audio | derived, GPU | stems 1 | separator 1 | `song` (audio-key/1); `model:separator` (weights/1) | `stems.<hash>.bin` | yes |
+| `analysis`: beats, bars, tempo and key | derived, processor | analysis 2 | jodel-rhythm 6 | `song` (audio-key/1); `stems` (stems-bytes/1, optional); `setting:rhythm-recipe` (rhythm-recipe/1) | `beats.<hash>.txt` | yes |
+| `waveforms`: the mix's and the stems' lanes and the melody | derived, processor | waveform 2 | waveform 1 | `song` (audio-key/1); `stems` (stems-bytes/1, optional) | `beats.<hash>.wave` | yes |
+| `stem-outlines`: the stems' rough outlines for the queue | derived, cheap | stem-outlines 1 | stem-outlines 1 | `waveforms` (stem-levels/1, optional) | `stems.outlines.<hash>.txt` | yes |
 | `lyrics-text`: the lyrics' text as found (fetched, heard, or the fit's choice) | fetched | lyrics 4 | lrclib 1 | `song` (track-query/1, optional) | `lyrics.<hash>.lrc` | yes |
 | `word-timing`: every word's time, and the text as sung (of the text found, or edited) | derived, GPU | lyrics-timed 6 | jodel-lyrics 9 | `lyrics-text` (text-scaffold/1); `song` (audio-key/1); `model:speech` (weights/1); `model:recogniser` (weights/1) | `lyrics.timed.<hash>.lrc`, `lyrics.edited.<hash>.lrc` | yes |
 | `story-plan`: the story's scenes: each one's first line and picture prompt | derived, GPU | story-plan 10 | story 9 | `song` (title-artist/1); `lyrics-text` (sung-lines/1); `model:gemma` (weights/1) | `story.<hash>.txt` | yes |

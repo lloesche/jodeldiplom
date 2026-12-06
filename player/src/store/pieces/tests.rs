@@ -164,6 +164,10 @@ fn the_registry_reads_upstream_only() {
     assert_eq!(
         committed,
         [
+            "stems",
+            "analysis",
+            "waveforms",
+            "stem-outlines",
             "lyrics-text",
             "word-timing",
             "story-plan",

@@ -7,23 +7,47 @@
 //! least recently used go first (a file read for playing counts as used).
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
 use jodel_playback::stem_file::{StemFile, StemStore};
 
+use crate::store::pieces::commit::{self, Found};
+use crate::store::pieces::registry::{STEMS, STEMS_FILE};
+use crate::store::pieces::views::SongWorld;
+use crate::store::pieces::{self, check, Hash, Piece, State};
 use crate::store::song::Songs;
 
 /// How much the stems may take on disk, at most (a four-minute song takes
 /// about 60 to 120 MB).
 pub const BUDGET: u64 = 30 * 1024 * 1024 * 1024;
 
-/// The stems file in the song's folder `song` (whether or not it is
-/// there).
-pub fn file_in(song: &Path) -> PathBuf {
-    song.join(crate::store::song::STEMS)
+/// What the stems are written under until they are whole and named by
+/// their hash: a name of the stems' piece's shape, so that one a crash
+/// leaves is swept as a leftover.
+pub const WRITING: &str = "stems.0000000000000000.bin";
+
+/// The stems' piece.
+fn piece() -> &'static Piece {
+    pieces::find(&pieces::PIECES, STEMS).expect("the stems are a piece")
 }
+
+/// The stems file in the song's folder `song` (whether or not it is
+/// there): as their manifest names it (the manifest read, the file not:
+/// it is checked whole as it is opened); where there is none, the file
+/// they were kept in before manifests ([`crate::store::song::STEMS`]).
+pub fn file_in(song: &Path) -> PathBuf {
+    match commit::found(song, STEMS) {
+        Found::Parsed(m) => m.outputs.first().map_or_else(
+            || song.join(crate::store::song::STEMS),
+            |o| song.join(&o.name),
+        ),
+        _ => song.join(crate::store::song::STEMS),
+    }
+}
+
 /// Whether the stems are kept in the song's folder `song` (whole: opened,
 /// its head, end and index read). A file under their name that is not a
 /// whole stems file (damaged: they are written under another name until
@@ -44,11 +68,99 @@ pub fn is_kept(song: &Path) -> bool {
                     "stems: {} is not whole ({e}): removed, made again",
                     at.display()
                 ));
-                let _ = crate::store::mover::remove(&file);
+                match commit::found(song, STEMS) {
+                    Found::Parsed(_) => drop(commit::remove(song, STEMS)),
+                    _ => drop(crate::store::mover::remove(&file)),
+                }
             }
             false
         }
     }
+}
+
+/// The stems kept in the song's folder `song` where they stand (made from
+/// this song by this separator, in this format: never separated again
+/// then), opened; none where they do not (or none are committed: those
+/// kept before manifests are taken over first, [`adopt`]); an error where
+/// their manifest cannot be read now or is a newer player's (nothing is
+/// separated again for that).
+pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
+    let m = match commit::found(song, STEMS) {
+        Found::Parsed(m) => m,
+        Found::NotFound => return Ok(None),
+        Found::Unknown => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the stems' manifest is a newer player's: left as it is",
+            ))
+        }
+        Found::Failed(e) => return Err(e),
+    };
+    let digests = check::digests(piece(), &SongWorld::of(song));
+    if check::judge(piece(), Some(&m), &digests) != State::Current {
+        return Ok(None);
+    }
+    let Some(o) = m.outputs.first() else {
+        return Ok(None);
+    };
+    match StemFile::open(&crate::store::mover::locate(&song.join(&o.name))) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Commits the stems written whole at `written` (in the song's folder
+/// `song`) as the song's stems: named by their hash, then their manifest
+/// (taken over as `adopted` says, if they were); the file kept before
+/// manifests goes once they are.
+fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Result<()> {
+    let (_, hash) = Hash::of_file(written)?;
+    let name = STEMS_FILE.name(hash);
+    let to = crate::store::mover::current(&song.join(&name));
+    if written != to {
+        durable::rename_durable(written, &to)?;
+    }
+    let digests = check::digests(piece(), &SongWorld::of(song));
+    if let Some(what) = check::wanting(piece(), &digests) {
+        return Err(io::Error::other(format!("its {what} is not to be had now")));
+    }
+    let mut staging = commit::begin(song, piece(), &digests);
+    staging.take_hashed(&name, hash)?;
+    if let Some(how) = adopted {
+        staging.adopted(how);
+    }
+    staging.commit()?;
+    let legacy = song.join(crate::store::song::STEMS);
+    if crate::store::mover::locate(&legacy) != crate::store::mover::locate(&song.join(&name)) {
+        let _ = crate::store::mover::remove(&legacy);
+    }
+    Ok(())
+}
+
+/// Takes over the stems the song's folder `song` kept before manifests
+/// (`stems.bin`), whole, where they have no manifest yet: named by their
+/// hash and committed (one rename, one read for the hash), never separated
+/// again. Left alone where their manifest is there (read or not).
+pub fn adopt(song: &Path) -> io::Result<()> {
+    match commit::found(song, STEMS) {
+        Found::NotFound => {}
+        Found::Failed(e) => return Err(e),
+        Found::Parsed(_) | Found::Unknown => return Ok(()),
+    }
+    let legacy = crate::store::mover::locate(&song.join(crate::store::song::STEMS));
+    if !legacy.is_file() || StemFile::open(&legacy).is_err() {
+        return Ok(());
+    }
+    commit_written(song, &legacy, Some("stems.bin kept before manifests"))
 }
 
 /// The tracks whose stems are being written into their files now
@@ -63,17 +175,20 @@ static SEPARATING: (Mutex<Vec<PathBuf>>, Condvar) = (Mutex::new(Vec::new()), Con
 /// come.
 pub struct Keeping {
     writer: jodel_playback::StemWriter,
+    to: PathBuf,
     _separating: Separating,
 }
 
 impl Keeping {
     /// The stems of `path` (at `rate`, separated by `separator`) to be
-    /// written into the file `to`; `None` when it cannot be made (they are
-    /// separated live then).
+    /// written into the file `to` (in the song's folder: [`WRITING`]) and
+    /// committed as the song's once whole; `None` when it cannot be made
+    /// (they are separated live then).
     pub fn create(to: &Path, path: &Path, rate: u32, separator: &str) -> Option<Keeping> {
         let writer = jodel_playback::StemWriter::create(to, rate, separator).ok()?;
         Some(Keeping {
             writer,
+            to: to.to_path_buf(),
             _separating: Separating::new(path),
         })
     }
@@ -86,9 +201,15 @@ impl Keeping {
         self.writer.push(stems)
     }
 
-    /// The file made whole: kept, and those waiting for it told.
+    /// The file made whole and committed as the song's stems (named by
+    /// their hash: [`commit_written`]), then those waiting for it told.
     pub fn finish(self) -> std::io::Result<()> {
-        self.writer.finish()
+        self.writer.finish()?;
+        let song = self
+            .to
+            .parent()
+            .ok_or_else(|| io::Error::other("no song's folder"))?;
+        commit_written(song, &self.to, None)
     }
 }
 
@@ -159,19 +280,25 @@ pub fn prune(songs: &Path, budget: u64) {
     let songs = &crate::store::mover::current(songs);
     let mut files: Vec<(SystemTime, u64, PathBuf)> = crate::store::song::folders(songs)
         .into_iter()
-        .map(|song| file_in(&song))
-        .filter_map(|file| {
-            let meta = fs::metadata(&file).ok()?;
-            Some((meta.modified().ok()?, meta.len(), file))
+        .filter_map(|song| {
+            let meta = fs::metadata(file_in(&song)).ok()?;
+            Some((meta.modified().ok()?, meta.len(), song))
         })
         .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     files.sort_by_key(|f| f.0);
-    for (_, len, path) in files {
+    for (_, len, song) in files {
         if total <= budget {
             break;
         }
-        if fs::remove_file(&path).is_ok() {
+        // Committed: their manifest first, then their file; kept before
+        // manifests: the file.
+        let gone = match commit::found(&song, STEMS) {
+            Found::Parsed(_) => commit::remove(&song, STEMS).is_ok(),
+            Found::NotFound => fs::remove_file(file_in(&song)).is_ok(),
+            Found::Unknown | Found::Failed(_) => false,
+        };
+        if gone {
             total -= len;
         }
     }
@@ -249,10 +376,15 @@ mod tests {
             .unwrap();
         keeping.finish().unwrap();
         assert!(is_kept(&song));
+        // Committed under their hash's name; cut off there, not kept, and
+        // forgotten (their manifest, then their file).
+        let file = file_in(&song);
+        assert_ne!(file, song.join(crate::store::song::STEMS));
         let whole = fs::read(&file).unwrap();
         fs::write(&file, &whole[..whole.len() / 2]).unwrap();
         assert!(!is_kept(&song));
         assert!(!file.exists(), "cut off removed");
+        assert_eq!(file_in(&song), song.join(crate::store::song::STEMS));
     }
     /// What wants a track's stems waits while its analysis separates them
     /// into their file, and for nothing else.

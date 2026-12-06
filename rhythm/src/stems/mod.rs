@@ -43,6 +43,12 @@ pub const STEP: usize = CHUNK * 4 / 5;
 /// The built-in weights.
 static WEIGHTS: &[u8] = include_bytes!("../../models/mini_bs_roformer.bin");
 
+/// The separator's built-in weights, as built in: what the stems it makes
+/// are made by (a player keeps a fingerprint of them with its stems).
+pub fn weights() -> &'static [u8] {
+    WEIGHTS
+}
+
 /// A stem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stem {

@@ -23,6 +23,24 @@ impl Hash {
         Hash(xxhash_rust::xxh3::xxh3_128(bytes))
     }
 
+    /// The hash of the file at `path` and its length, read through once in
+    /// pieces (a stems file is some 100 MB).
+    pub fn of_file(path: &std::path::Path) -> std::io::Result<(u64, Hash)> {
+        use std::io::Read;
+        const PIECE: usize = 1 << 20;
+        let mut file = std::fs::File::open(path)?;
+        let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+        let (mut buf, mut len) = (vec![0u8; PIECE], 0u64);
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                return Ok((len, Hash(hasher.digest128())));
+            }
+            hasher.update(&buf[..n]);
+            len += n as u64;
+        }
+    }
+
     /// Read from its 32 hex figures.
     pub fn parse(hex: &str) -> Option<Hash> {
         (hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()))

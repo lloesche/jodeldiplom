@@ -1,7 +1,7 @@
 # Song pieces: one system that knows when to make things again
 
 Status: being built in stages; the owner's decisions taken in (2026-12-06,
-"Decisions" below); stages 1 to 3 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
+"Decisions" below); stages 1 to 4 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
 built" section when it lands, as in `undo-plan.md`.
 The lasting description of the pieces is generated from the code
 (`docs/song-pieces.md`, below), not this file.
@@ -537,6 +537,38 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
   `edit_pin_retimes_without_replanning`,
   `lyrics_kept_before_manifests_are_taken_over`; the schema tests read the
   committed files and the old names.
+
+## Stage 4 as built
+
+- `stems` (`stems.<hash>.bin`), `analysis` (`beats.<hash>.txt`),
+  `waveforms` (`beats.<hash>.wave`) and `stem-outlines`
+  (`stems.outlines.<hash>.txt`) are committed pieces. The stems are
+  written under `stems.0000000000000000.bin` (the piece's shape: a crash's
+  is a leftover), hashed once as they are committed and renamed to their
+  hash's name; their manifest is read for their name (`stems::file_in`),
+  never their 100 MB hashed again: a stems file is checked whole as it
+  opens.
+- The decode pass reads the stems kept where they stand
+  (`stems::standing`: song, separator weights, format) through
+  `Feeding::kept`, no GPU, nothing written; else it separates and keeps
+  them. A beat analysis made again never separates again, and the
+  waveforms are committed only where they do not stand already. A stems
+  manifest not read now is not analysed now.
+- Views: `stems-bytes` (the stems' manifest's output hash; none for a
+  recipe without stems), `rhythm-recipe` (methods, stems), `stem-levels`
+  (the waveforms' output hash), `weights` of the separator (its built-in
+  weights, hashed once a run: `jodel_rhythm::stems::weights`).
+  `stem-outlines` reads `stem-levels` optionally (from the stems
+  themselves where the waveforms keep no levels).
+- Taken over by the analysis's threads (`rhythm::adopt`, before each
+  read): `stems.bin` whole (one rename, one hash), `beats.wave` that
+  reads, `beats.txt` made by the recipe; `stems.outlines.txt` as
+  `outlines::of` reads it. Stems not whole are left as they were.
+- `stems::prune` (the disk budget) forgets committed stems through their
+  manifest.
+- Tests: `rhythm_bump_keeps_stems_and_outlines`,
+  `separator_change_rebuilds_stems_analysis_outlines`, `stems_adopted_whole`
+  (all on stems written for a short song: no GPU).
 
 ## 6. Decisions (the owner, 2026-12-06)
 
