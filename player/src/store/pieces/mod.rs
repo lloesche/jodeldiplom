@@ -248,6 +248,10 @@ pub struct Piece {
     /// Files beside it that belong to it but are not checked (a model's
     /// log), in the song's folder.
     pub sides: &'static [&'static str],
+    /// The files it was kept in before manifests (relative to the song's
+    /// folder): read only until its worker takes them over or makes it
+    /// again, never swept.
+    pub before: &'static [&'static str],
     /// Whether it is kept through manifests yet (else its own files and
     /// stamps still decide, until its stage moves it here).
     pub committed: bool,
@@ -269,7 +273,7 @@ pub fn table() -> String {
          a test fails when this file is not its output. Every piece of a song\n\
          is made again only when its format, its maker or the view it reads of\n\
          an input changed. See `player/src/store/pieces/mod.rs`.\n\n\
-         | Piece | Kind | Format | Maker | Inputs (view) | Outputs | Manifest |\n\
+         | Piece | Kind | Format | Maker | Inputs (view) | Outputs | Kept before manifests |\n\
          |---|---|---|---|---|---|---|\n",
     );
     for p in PIECES.iter() {
@@ -295,9 +299,15 @@ pub fn table() -> String {
                 .join(", "),
             Outputs::Set { dir, ext } => format!("`{dir}/*.{ext}`"),
         };
-        let manifest = if p.committed { "yes" } else { "not yet" };
+        let before = match p.before {
+            [] => "none".to_owned(),
+            files => (files.iter())
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
         out += &format!(
-            "| `{}`: {} | {kind} | {} {} | {} {} | {} | {outputs} | {manifest} |\n",
+            "| `{}`: {} | {kind} | {} {} | {} {} | {} | {outputs} | {before} |\n",
             p.id.0,
             p.about,
             p.format.name,

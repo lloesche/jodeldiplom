@@ -1,7 +1,7 @@
 # Song pieces: one system that knows when to make things again
 
 Status: being built in stages; the owner's decisions taken in (2026-12-06,
-"Decisions" below); stages 1 to 4 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
+"Decisions" below); stages 1 to 5 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
 built" section when it lands, as in `undo-plan.md`.
 The lasting description of the pieces is generated from the code
 (`docs/song-pieces.md`, below), not this file.
@@ -569,6 +569,30 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
 - Tests: `rhythm_bump_keeps_stems_and_outlines`,
   `separator_change_rebuilds_stems_analysis_outlines`, `stems_adopted_whole`
   (all on stems written for a short song: no GPU).
+
+## Stage 5 as built
+
+- `shine` (`shine.<hash>.txt`) and `loudness` (`loudness.<hash>.txt`) are
+  committed pieces; every piece of the registry now is. The yardstick's
+  inputs are optional views of the upstream manifests' output hashes
+  (`sung-words`, `melody`, `vocal-bytes`: words timed elsewhere have no
+  word timing of ours); what it was measured for stays in its file and is
+  its rule. The loudness reads `voice-db` (the karaoke's default voice
+  level) and stands by its manifest and its own stamp. A file not read
+  now is not measured again. Taken over where it stands, by the thread
+  that reads it.
+- `Piece::before` names the files each piece was kept in before
+  manifests; the generated table shows them. `song::is_cache` (and so
+  `--clean-cache`) takes its list from the registry: each derived piece's
+  outputs, manifest, side files and old files. The user's own files, the
+  lyrics found, the pictures (and their manifest), `info.txt` and
+  `lyrics.none` stay; `scenes.txt` now goes with the spans.
+- `cache::LAYOUT` 10: every piece under its hash; its sample pinned.
+- Tests: `voice_level_remeasures_only_loudness`,
+  `loudness_kept_before_manifests_is_taken_over`,
+  `shine_kept_before_manifests_is_taken_over`,
+  `clean_cache_forgets_derived_outputs_only`; the first-start sweep test
+  covers every piece's old files.
 
 ## 6. Decisions (the owner, 2026-12-06)
 

@@ -127,7 +127,12 @@ pub struct Schema {
 /// [`crate::store::pieces`]) and keeps the story's plan under its hash
 /// (`story.<hash>.txt`); a `story.txt` that still stands is taken over
 /// when it is next read (`crate::work::story::kept`).
-pub const LAYOUT: Schema = Schema::cache("layout", 9);
+/// Version 10 keeps every piece of a song under its hash
+/// (`<stem>.<hash>.<ext>`: the stems, the analysis, the waveforms, the
+/// stems' outlines, the lyrics found and timed, the scenes' spans, the
+/// yardstick, the loudness), each named by its manifest; the files kept
+/// under the old names are read until each piece's worker takes them over.
+pub const LAYOUT: Schema = Schema::cache("layout", 10);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its

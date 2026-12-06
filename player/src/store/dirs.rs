@@ -224,8 +224,10 @@ impl Folders {
 const RECENT: &str = "recent-analyses.txt";
 
 /// Forgets what the player made and can make again (`--clean-cache`): in
-/// every song's folder, all but the lyrics edited and the beat grid fixed
-/// by hand and the scenes drawn (long to make again; their parts go); in the data folder, and in
+/// every song's folder, what its pieces' registry says is made again
+/// ([`crate::store::song::is_cache`]: not the lyrics edited, the beat grid
+/// fixed by hand, the lyrics found nor the scenes drawn, long to make
+/// again; their parts go); in the data folder, and in
 /// the one a move is still taking it from (left there, it would come
 /// over); the index of the songs too (it only saves reading a song again
 /// for its key). The models and the record `--diag`

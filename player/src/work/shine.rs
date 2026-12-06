@@ -12,6 +12,7 @@
 //! song without kept stems is separated for it (on the GPU, its voice at
 //! 16 kHz), as its words were timed.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,7 +22,10 @@ use jodel_rhythm::waveform::Waveform;
 use crate::core::shine::reference::Original;
 use crate::core::shine::Reference;
 use crate::core::singing::Notes;
-use crate::store::cache::SHINE;
+use crate::store::cache::SHINE as SCHEMA;
+use crate::store::pieces::registry::{SHINE, SHINE_FILE};
+use crate::store::pieces::views::SongWorld;
+use crate::store::pieces::{self, check, single, Piece};
 use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
@@ -32,14 +36,14 @@ const FOR: &str = "for";
 /// A reference measured for `key` as the file holds it, its header in
 /// front.
 pub fn to_text(key: &str, reference: &Reference) -> String {
-    SHINE.wrap(&format!("{FOR} {key}\n{}", reference.to_text()))
+    SCHEMA.wrap(&format!("{FOR} {key}\n{}", reference.to_text()))
 }
 
 /// The reference in a file's `text`, when measured for `key`: none for
 /// another key or schema version, one measured another way, or one not
 /// read.
 pub fn from_text(key: &str, text: &str) -> Option<Reference> {
-    let (first, rest) = SHINE.body(text)?.split_once('\n')?;
+    let (first, rest) = SCHEMA.body(text)?.split_once('\n')?;
     (first == format!("{FOR} {key}"))
         .then(|| Reference::from_text(rest))
         .flatten()
@@ -82,18 +86,59 @@ pub fn key(lyrics: &Lyrics, waveform: &Waveform) -> String {
     crate::store::cache::name(&text)
 }
 
+/// The yardstick's piece.
+fn piece() -> &'static Piece {
+    pieces::find(&pieces::PIECES, SHINE).expect("the yardstick is a piece")
+}
+
+/// The reference measured for `key` kept in the song's folder `song` (its
+/// piece's file, else the one kept before manifests), where there is one
+/// of this version; and whether it was kept before manifests (to be taken
+/// over). An error where it cannot be read now.
+fn kept(song: &Path, key: &str) -> io::Result<Option<(Reference, bool)>> {
+    let Some(kept) = single::read(song, SHINE, &SHINE_FILE, crate::store::song::SHINE)? else {
+        return Ok(None);
+    };
+    let reference = from_text(key, &String::from_utf8_lossy(&kept.bytes));
+    Ok(reference.map(|r| (r, kept.manifest.is_none())))
+}
+
 /// The reference measured for `key` kept in the song's folder `song`, where
 /// there is one of this version.
 pub fn load(song: &Path, key: &str) -> Option<Reference> {
-    let file = crate::store::mover::locate(&song.join(crate::store::song::SHINE));
-    from_text(key, &std::fs::read_to_string(file).ok()?)
+    kept(song, key).ok().flatten().map(|(r, _)| r)
 }
 
 /// `reference`, measured for `key`, kept in the song's folder `song`,
-/// durably.
-pub fn store(song: &Path, key: &str, reference: &Reference) -> std::io::Result<()> {
-    let file = crate::store::mover::current(&song.join(crate::store::song::SHINE));
-    durable::write_atomic(&file, to_text(key, reference).as_bytes())
+/// durably: committed as the song's piece.
+pub fn store(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
+    let digests = check::digests(piece(), &SongWorld::of(song));
+    let text = to_text(key, reference);
+    let before = (crate::store::song::SHINE, None);
+    single::write(
+        song,
+        piece(),
+        &SHINE_FILE,
+        &digests,
+        text.as_bytes(),
+        before,
+    )
+}
+
+/// The reference kept before manifests in the song's folder `song`, as it
+/// is (it stands: measured for these words and this melody), taken over.
+fn adopt(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
+    let digests = check::digests(piece(), &SongWorld::of(song));
+    let text = to_text(key, reference);
+    let how = Some("shine.txt kept before manifests");
+    single::write(
+        song,
+        piece(),
+        &SHINE_FILE,
+        &digests,
+        text.as_bytes(),
+        (crate::store::song::SHINE, how),
+    )
 }
 
 /// The voice of `path`, mono ([`crate::work::voice::voice`]):
@@ -133,9 +178,20 @@ pub fn reference_of(
 ) -> Result<Reference, String> {
     let key = key(lyrics, waveform);
     let song = songs.and_then(|s| s.folder(path));
-    if let Some(kept) = song.as_deref().and_then(|s| load(s, &key)) {
-        if kept.phrases.len() == notes.lines.len() {
-            return Ok(kept);
+    // Not read now: not measured again for that.
+    let found = (song.as_deref().map(|s| kept(s, &key)).transpose())
+        .map_err(|e| format!("its yardstick could not be read now: {e}"))?;
+    if let (Some((reference, before)), Some(song)) = (found.flatten(), &song) {
+        if reference.phrases.len() == notes.lines.len() {
+            if before {
+                if let Err(e) = adopt(song, &key, &reference) {
+                    crate::trace::note(format!(
+                        "shine: not taken over for {}: {e}",
+                        path.display()
+                    ));
+                }
+            }
+            return Ok(reference);
         }
     }
     let (voice, rate) = voice_of(song.as_deref(), path)?;
@@ -252,4 +308,36 @@ fn work(songs: Option<&Songs>, made: Made) -> Found {
         }
     };
     Found { made, reference }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::pieces::commit;
+
+    /// A yardstick kept before manifests (`shine.txt`, measured for these
+    /// words and melody) is read as it is, taken over under its hash's
+    /// name, never measured again; one measured for others is not read.
+    #[test]
+    fn shine_kept_before_manifests_is_taken_over() {
+        let dir = jodel_testkit::TempDir::new("shine-before");
+        let song = dir.to_path_buf();
+        let reference = Reference {
+            phrases: vec![None],
+        };
+        let legacy = song.join(crate::store::song::SHINE);
+        durable::write_atomic(&legacy, to_text("k", &reference).as_bytes()).unwrap();
+        assert_eq!(kept(&song, "other").unwrap(), None);
+        let (found, before) = kept(&song, "k").unwrap().unwrap();
+        assert!(before);
+        assert!(
+            !commit::found(&song, SHINE).is_parsed(),
+            "reading took nothing over"
+        );
+        adopt(&song, "k", &found).unwrap();
+        let m = commit::read(&song, SHINE).unwrap().unwrap();
+        assert!(m.adopted.is_some());
+        assert!(!legacy.exists());
+        assert_eq!(kept(&song, "k").unwrap().map(|(_, b)| b), Some(false));
+    }
 }

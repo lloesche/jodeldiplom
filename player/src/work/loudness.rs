@@ -20,7 +20,10 @@ use std::path::{Path, PathBuf};
 use jodel_playback::stems::{Stem, RATE};
 use jodel_rhythm::loudness::Meter;
 
-use crate::store::cache::LOUDNESS;
+use crate::store::cache::LOUDNESS as SCHEMA;
+use crate::store::pieces::registry::{LOUDNESS, LOUDNESS_FILE};
+use crate::store::pieces::views::SongWorld;
+use crate::store::pieces::{self, check, single, Piece, State};
 use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
@@ -61,13 +64,13 @@ pub fn to_text(measured: &Measured) -> String {
         Played::Stems { voice_db } => format!("stems voice {voice_db}"),
         Played::File => "file".to_owned(),
     };
-    LOUDNESS.wrap(&format!("lufs {lufs}\nfrom {from}\n"))
+    SCHEMA.wrap(&format!("lufs {lufs}\nfrom {from}\n"))
 }
 
 /// The loudness in a file's `text`: none for another schema version, or
 /// one not read.
 pub fn from_text(text: &str) -> Option<Measured> {
-    let mut lines = LOUDNESS.body(text)?.lines();
+    let mut lines = SCHEMA.body(text)?.lines();
     let lufs = match lines.next()?.strip_prefix("lufs ")? {
         "none" => None,
         l => Some(l.parse().ok().filter(|l: &f64| l.is_finite())?),
@@ -81,17 +84,53 @@ pub fn from_text(text: &str) -> Option<Measured> {
     Some(Measured { lufs, from })
 }
 
+/// The loudness's piece.
+fn piece() -> &'static Piece {
+    pieces::find(&pieces::PIECES, LOUDNESS).expect("the loudness is a piece")
+}
+
+/// The loudness kept in the song's folder `song` where it stands by its
+/// manifest (its stems and voice level as now; one kept before manifests:
+/// by its own stamps, [`current`]), with whether it was kept before
+/// manifests (to be taken over); an error where it cannot be read now.
+fn kept(song: &Path) -> std::io::Result<Option<(Measured, bool)>> {
+    let before = crate::store::song::LOUDNESS;
+    let Some(kept) = single::read(song, LOUDNESS, &LOUDNESS_FILE, before)? else {
+        return Ok(None);
+    };
+    let stands = kept.manifest.as_ref().is_none_or(|m| {
+        let digests = check::digests(piece(), &SongWorld::of(song));
+        check::judge(piece(), Some(m), &digests) == State::Current
+    });
+    let measured = from_text(&String::from_utf8_lossy(&kept.bytes)).filter(|_| stands);
+    Ok(measured.map(|m| (m, kept.manifest.is_none())))
+}
+
 /// The loudness kept in the song's folder `song`, where there is one of
-/// this version.
+/// this version that stands.
 pub fn load(song: &Path) -> Option<Measured> {
-    let file = crate::store::mover::locate(&song.join(crate::store::song::LOUDNESS));
-    from_text(&std::fs::read_to_string(file).ok()?)
+    kept(song).ok().flatten().map(|(m, _)| m)
+}
+
+/// `measured` kept in the song's folder `song`, durably: committed as the
+/// song's piece (taken over as `adopted` says, if it was).
+fn commit(song: &Path, measured: &Measured, adopted: Option<&str>) -> std::io::Result<()> {
+    let digests = check::digests(piece(), &SongWorld::of(song));
+    let text = to_text(measured);
+    let before = (crate::store::song::LOUDNESS, adopted);
+    single::write(
+        song,
+        piece(),
+        &LOUDNESS_FILE,
+        &digests,
+        text.as_bytes(),
+        before,
+    )
 }
 
 /// `measured` kept in the song's folder `song`, durably.
 pub fn store(song: &Path, measured: &Measured) -> std::io::Result<()> {
-    let file = crate::store::mover::current(&song.join(crate::store::song::LOUDNESS));
-    durable::write_atomic(&file, to_text(measured).as_bytes())
+    commit(song, measured, None)
 }
 /// Whether `kept` still says what the karaoke plays of the song: measured
 /// from its stems at the voice's default level, or from the file while no
@@ -181,9 +220,21 @@ pub fn loudness_of(songs: Option<&Songs>, path: &Path) -> Result<Measured, Strin
     let (song, input) = found.unzip();
     let song = song.as_deref();
     let stems_kept = song.is_some_and(crate::store::stems::is_kept);
-    if let Some(kept) = song.and_then(load) {
-        if current(&kept, stems_kept) {
-            return Ok(kept);
+    // Not read now: not measured again for that.
+    let found = (song.map(kept).transpose())
+        .map_err(|e| format!("its loudness could not be read now: {e}"))?;
+    if let (Some((measured, before)), Some(song)) = (found.flatten(), song) {
+        if current(&measured, stems_kept) {
+            if before {
+                if let Err(e) = commit(song, &measured, Some("loudness.txt kept before manifests"))
+                {
+                    crate::trace::note(format!(
+                        "loudness: not taken over for {}: {e}",
+                        path.display()
+                    ));
+                }
+            }
+            return Ok(measured);
         }
     }
     let kept_stems = song.and_then(|s| crate::store::stems::open_waiting(s, path));
@@ -332,5 +383,76 @@ mod tests {
             (kept.lufs.unwrap() - m.lufs.unwrap()).abs() < 1e-3,
             "{kept:?}"
         );
+    }
+    /// The karaoke's voice level other than the loudness was measured at:
+    /// the loudness alone is measured again; the yardstick beside it stays
+    /// as it was, byte for byte.
+    #[test]
+    fn voice_level_remeasures_only_loudness() {
+        use crate::store::pieces::commit::manifest_path;
+        use crate::store::pieces::registry::{LOUDNESS as PIECE, SHINE};
+        let dir = jodel_testkit::TempDir::new("loudness-voice");
+        let song = dir.join("noise.wav");
+        let samples: Vec<i16> = (0..48_000)
+            .map(|i| ((i * 7919) % 2001 - 1000) as i16)
+            .collect();
+        durable::write_atomic(&song, &jodel_dsp::wav::pcm16(48_000, 1, &samples)).unwrap();
+        let songs = Songs::open(dir.join("songs"));
+        let m = loudness_of(Some(&songs), &song).unwrap();
+        let folder = songs.folder(&song).unwrap();
+        let reference = crate::core::shine::Reference {
+            phrases: vec![None],
+        };
+        crate::work::shine::store(&folder, "k", &reference).unwrap();
+        let shine = std::fs::read_to_string(manifest_path(&folder, SHINE)).unwrap();
+        assert!(load(&folder).is_some());
+        // As the setting changed would leave it: measured at another level.
+        let file = manifest_path(&folder, PIECE);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let mut other = crate::store::pieces::Manifest::from_text(&text).unwrap();
+        let level = other
+            .inputs
+            .iter_mut()
+            .find(|i| i.view == "voice-db/1")
+            .unwrap();
+        level.digest = crate::store::pieces::Digest::Xxh3(crate::store::pieces::Hash::of(b"-6"));
+        durable::write_atomic(&file, other.to_text().as_bytes()).unwrap();
+        assert!(load(&folder).is_none(), "to be measured again");
+        let again = loudness_of(Some(&songs), &song).unwrap();
+        assert_eq!(again.lufs.map(f64::to_bits), m.lufs.map(f64::to_bits));
+        assert!(load(&folder).is_some());
+        assert_eq!(
+            std::fs::read_to_string(manifest_path(&folder, SHINE)).unwrap(),
+            shine
+        );
+        assert!(crate::work::shine::load(&folder, "k").is_some());
+    }
+
+    /// A loudness kept before manifests that still says what plays is
+    /// taken over as it is (not measured again), under its hash's name.
+    #[test]
+    fn loudness_kept_before_manifests_is_taken_over() {
+        use crate::store::pieces::commit;
+        use crate::store::pieces::registry::LOUDNESS as PIECE;
+        let dir = jodel_testkit::TempDir::new("loudness-before");
+        let song = dir.join("noise.wav");
+        let samples: Vec<i16> = (0..48_000)
+            .map(|i| ((i * 7919) % 2001 - 1000) as i16)
+            .collect();
+        durable::write_atomic(&song, &jodel_dsp::wav::pcm16(48_000, 1, &samples)).unwrap();
+        let songs = Songs::open(dir.join("songs"));
+        let folder = songs.folder(&song).unwrap();
+        let before = Measured {
+            lufs: Some(-10.0),
+            from: Played::File,
+        };
+        let legacy = folder.join(crate::store::song::LOUDNESS);
+        durable::write_atomic(&legacy, to_text(&before).as_bytes()).unwrap();
+        let m = loudness_of(Some(&songs), &song).unwrap();
+        assert_eq!(m.lufs, Some(-10.0), "not measured again");
+        let kept = commit::read(&folder, PIECE).unwrap().unwrap();
+        assert!(kept.adopted.is_some());
+        assert!(!legacy.exists());
+        assert_eq!(load(&folder).map(|m| m.lufs), Some(Some(-10.0)));
     }
 }

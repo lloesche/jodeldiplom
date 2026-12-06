@@ -50,6 +50,13 @@ pub enum Found {
     Failed(io::Error),
 }
 
+impl Found {
+    /// Whether it is there and read.
+    pub fn is_parsed(&self) -> bool {
+        matches!(self, Found::Parsed(_))
+    }
+}
+
 /// The manifest of `id` in `song` as found on disk.
 pub fn found(song: &Path, id: PieceId) -> Found {
     match mover::read(&manifest_path(song, id)) {

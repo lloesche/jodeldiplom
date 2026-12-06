@@ -70,18 +70,18 @@ pub const INFO: &str = "info.txt";
 /// layout [`cache::LAYOUT`] pins).
 pub const NAMES: [&str; 19] = [
     INFO,
-    BEATS,
-    WAVE,
-    STEMS,
-    OUTLINES,
-    "lyrics.lrc",
+    "beats.<hash>.txt",
+    "beats.<hash>.wave",
+    "stems.<hash>.bin",
+    "stems.outlines.<hash>.txt",
+    "lyrics.<hash>.lrc",
     "lyrics.none",
-    "lyrics.timed.lrc",
-    "lyrics.edited.lrc",
+    "lyrics.timed.<hash>.lrc",
+    "lyrics.edited.<hash>.lrc",
     LYRIC_EDITS,
     GRID,
-    LOUDNESS,
-    SHINE,
+    "loudness.<hash>.txt",
+    "shine.<hash>.txt",
     "story.<hash>.txt",
     "story.model.txt",
     "story.model-previous.txt",
@@ -571,15 +571,34 @@ pub fn folders(songs: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Whether the file `name` in a song's folder (or its scenes') is what the
-/// player made and can make again: all but the lyrics edited and the beat
-/// grid fixed by hand and the scenes drawn (their parts are).
-pub fn is_cache(name: &str, in_scenes: bool) -> bool {
-    if in_scenes {
-        name.ends_with(".parts")
-    } else {
-        name != LYRIC_EDITS && name != GRID
-    }
+/// Whether the file `name` in a song's folder (`dir`: `""` the song's
+/// own, [`SCENES`], [`PIECES`]) is what the player made and makes again,
+/// as the registry of its pieces says ([`crate::store::pieces::registry`]):
+/// an output or the manifest of a derived piece, or a file one was kept in
+/// before manifests (and a side file of one: a model's log). Never the
+/// user's own (edits, grid), the lyrics found (fetched, not made), the
+/// pictures drawn (long to make again), nor a file no piece names.
+pub fn is_cache(name: &str, dir: &str) -> bool {
+    use crate::store::pieces::registry::PICTURES;
+    use crate::store::pieces::{Kind, Outputs, PIECES as ALL};
+    let path = match dir {
+        "" => name.to_owned(),
+        dir => format!("{dir}/{name}"),
+    };
+    let derived = ALL
+        .iter()
+        .filter(|p| matches!(p.kind, Kind::Derived(_)) && p.id != PICTURES);
+    derived.into_iter().any(|p| {
+        let output = match p.outputs {
+            Outputs::Files(files) => files.iter().any(|o| o.dir == dir && o.names(name)),
+            Outputs::Set { dir: set, ext } => {
+                set == dir && name.strip_suffix(ext).is_some_and(|s| s.ends_with('.'))
+            }
+        };
+        let manifest = dir == PIECES && name == format!("{}.txt", p.id.0);
+        let side = dir.is_empty() && p.sides.contains(&name);
+        output || manifest || side || p.before.contains(&path.as_str())
+    })
 }
 
 /// Writes [`INFO`] in the song's folder `folder` once, from the tags of its
@@ -632,11 +651,15 @@ fn info_text(tags: &jodel_playback::Tags) -> String {
 /// `songs` ([`is_cache`]): how many files went.
 pub fn forget_caches(songs: &Path) -> usize {
     let mut count = 0;
-    let mut forget = |dir: &Path, in_scenes: bool| {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    let mut forget = |song: &Path, dir: &str| {
+        for entry in std::fs::read_dir(song.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let name = entry.file_name().to_string_lossy().into_owned();
             if entry.file_type().is_ok_and(|t| t.is_file())
-                && is_cache(&name, in_scenes)
+                && is_cache(&name, dir)
                 && std::fs::remove_file(entry.path()).is_ok()
             {
                 count += 1;
@@ -644,9 +667,10 @@ pub fn forget_caches(songs: &Path) -> usize {
         }
     };
     for song in folders(songs) {
-        forget(&song, false);
-        forget(&song.join(SCENES), true);
-        forget(&song.join(PIECES), false);
+        // The manifests first: no reader trusts a piece after.
+        forget(&song, PIECES);
+        forget(&song, "");
+        forget(&song, SCENES);
     }
     count
 }
@@ -944,20 +968,48 @@ mod tests {
         assert!(!input.in_memory(), "read for its key alone: nothing kept");
     }
 
+    /// `--clean-cache` forgets what the registry says is made again: each
+    /// derived piece's outputs and manifest, and the files they were kept
+    /// in before manifests; the user's own, the lyrics found, the pictures
+    /// drawn (with their manifest) and what no piece names stay.
     #[test]
-    fn only_the_users_own_and_the_scenes_drawn_are_not_caches() {
+    fn clean_cache_forgets_derived_outputs_only() {
         let dir = jodel_testkit::TempDir::new("song-forget");
         let folder = SongKey(7).folder(&dir);
-        for name in [BEATS, STEMS, LYRIC_EDITS, GRID, STORY, "story.model.txt"] {
+        let derived = [
+            BEATS,
+            STEMS,
+            STORY,
+            "story.model.txt",
+            "beats.0123456789abcdef.wave",
+            "stems.0000000000000000.bin",
+            "lyrics.timed.0123456789abcdef.lrc",
+            "loudness.txt",
+            "pieces/analysis.txt",
+            "pieces/story-plan.txt",
+            "scenes/scenes.txt",
+            "scenes/scenes.0123456789abcdef.txt",
+            "scenes/scene-01.parts",
+        ];
+        let kept = [
+            LYRIC_EDITS,
+            GRID,
+            INFO,
+            "lyrics.lrc",
+            "lyrics.0123456789abcdef.lrc",
+            "lyrics.none",
+            "pieces/lyrics-text.txt",
+            "pieces/pictures.txt",
+            "scenes/scene-01.png",
+            "scenes/seeds.txt",
+        ];
+        for name in derived.iter().chain(&kept) {
             durable::write_atomic(&folder.join(name), b"x").unwrap();
         }
-        for name in ["scene-01.png", "scenes.txt", "scene-01.parts"] {
-            durable::write_atomic(&folder.join(SCENES).join(name), b"x").unwrap();
+        assert_eq!(forget_caches(&dir), derived.len());
+        for name in kept {
+            assert!(folder.join(name).is_file(), "{name}");
         }
-        assert_eq!(forget_caches(&dir), 5);
-        assert!(folder.join(LYRIC_EDITS).is_file() && folder.join(GRID).is_file());
-        assert!(folder.join(SCENES).join("scene-01.png").is_file());
-        assert!(folder.join(SCENES).join("scenes.txt").is_file());
         assert_eq!(folders(&dir), vec![folder]);
     }
 }

@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::check::World;
 use super::manifest::Manifest;
-use super::registry::{PICTURES, STEMS, WAVEFORMS};
+use super::registry::{PICTURES, STEMS, WAVEFORMS, WORD_TIMING};
 use super::view::{Digest, Hash};
 use super::{commit, Input, Piece, PieceId, Source, View, ViewBytes};
 use crate::core::story::{Plan, Song};
@@ -233,6 +233,62 @@ pub const STEMS_BYTES: View = View {
                 .text("xxh3", &hash.to_string())
                 .digest(),
         )
+    },
+};
+
+/// The words as timed: by the word timing's manifest's output hash (the
+/// yardstick's own file says which words it was measured for).
+pub const SUNG_WORDS: View = View {
+    name: "sung-words",
+    version: 1,
+    of: |w, _| {
+        let hash = output_hash(w.folder, WORD_TIMING)?;
+        Some(
+            ViewBytes::new(&SUNG_WORDS)
+                .text("xxh3", &hash.to_string())
+                .digest(),
+        )
+    },
+};
+
+/// The voice's melody: by the waveforms' manifest's output hash (they keep
+/// it).
+pub const MELODY: View = View {
+    name: "melody",
+    version: 1,
+    of: |w, _| {
+        let hash = output_hash(w.folder, WAVEFORMS)?;
+        Some(
+            ViewBytes::new(&MELODY)
+                .text("xxh3", &hash.to_string())
+                .digest(),
+        )
+    },
+};
+
+/// The vocal stem: by the stems' manifest's output hash.
+pub const VOCAL_BYTES: View = View {
+    name: "vocal-bytes",
+    version: 1,
+    of: |w, _| {
+        let hash = output_hash(w.folder, STEMS)?;
+        Some(
+            ViewBytes::new(&VOCAL_BYTES)
+                .text("xxh3", &hash.to_string())
+                .digest(),
+        )
+    },
+};
+
+/// The karaoke's voice level the loudness is measured at, in hundredths
+/// of a dB.
+pub const VOICE_DB: View = View {
+    name: "voice-db",
+    version: 1,
+    of: |_, _| {
+        let db = crate::work::loudness::default_voice_db();
+        let bytes = ViewBytes::new(&VOICE_DB).number("centi-db", (db * 100.0).round() as i64);
+        Some(bytes.digest())
     },
 };
 

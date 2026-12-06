@@ -143,8 +143,8 @@ fn ids(pieces: &[PieceId]) -> Vec<&'static str> {
     sorted(pieces.iter().map(|p| p.0).collect())
 }
 
-/// Every piece declared after what it reads, under a name of its own; the
-/// pieces kept through manifests yet named; a fetched piece never due.
+/// Every piece declared after what it reads, under a name of its own;
+/// every one kept through manifests; a fetched piece never due.
 #[test]
 fn the_registry_reads_upstream_only() {
     let mut seen = HashSet::new();
@@ -156,25 +156,9 @@ fn the_registry_reads_upstream_only() {
         }
         assert!(seen.insert(p.id), "{} twice", p.id.0);
     }
-    let committed: Vec<_> = PIECES
-        .iter()
-        .filter(|p| p.committed)
-        .map(|p| p.id.0)
-        .collect();
-    assert_eq!(
-        committed,
-        [
-            "stems",
-            "analysis",
-            "waveforms",
-            "stem-outlines",
-            "lyrics-text",
-            "word-timing",
-            "story-plan",
-            "pictures",
-            "scene-spans",
-            "scene-layers"
-        ]
+    assert!(
+        PIECES.iter().all(|p| p.committed),
+        "every piece kept through manifests"
     );
     let fetched: Vec<_> = (PIECES.iter())
         .filter(|p| p.kind == Kind::Fetched)

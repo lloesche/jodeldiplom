@@ -107,6 +107,8 @@ fn the_layout_is_pinned() {
     for name in song::NAMES {
         text += &format!("{folder}/{name}\n");
     }
+    text += &format!("{folder}/{}/<picture>\n", song::SCENES);
+    text += &format!("{folder}/{}/scenes.<hash>.txt\n", song::SCENES);
     text += &format!("{folder}/{}/<picture>.parts\n", song::SCENES);
     let seeds = jodeldiplom::work::scenes::SEEDS;
     text += &format!("{folder}/{}/{seeds}\n", song::SCENES);

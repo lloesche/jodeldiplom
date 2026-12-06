@@ -1,12 +1,12 @@
 //! Every piece of a song, upstream first: the one place that says what each
-//! is made from. A piece not yet [`Piece::committed`] is declared here with
-//! its true inputs, and moved onto manifests in its own stage
-//! (`docs/song-parts-plan.md`).
+//! is made from, what it is kept in (and was kept in before manifests:
+//! [`Piece::before`]), and so what `--clean-cache` forgets
+//! ([`crate::store::song::is_cache`]).
 
 use super::views::{
-    AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, NAMES, PICTURE_HASHES, PROMPTS, RHYTHM_RECIPE,
-    SEED_KEY, STEMS_BYTES, STEM_LEVELS, SUNG_LINES, TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY,
-    WEIGHTS,
+    AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, MELODY, NAMES, PICTURE_HASHES, PROMPTS,
+    RHYTHM_RECIPE, SEED_KEY, STEMS_BYTES, STEM_LEVELS, SUNG_LINES, SUNG_WORDS, TEXT_SCAFFOLD,
+    TITLE_ARTIST, TRACK_QUERY, VOCAL_BYTES, VOICE_DB, WEIGHTS,
 };
 use super::{
     no_params, Cost, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source, View,
@@ -44,6 +44,10 @@ pub const STEMS_FILE: Output = Output::file("stems", "bin");
 pub const BEATS_FILE: Output = Output::file("beats", "txt");
 /// The waveforms' file.
 pub const WAVE_FILE: Output = Output::file("beats", "wave");
+/// The original singer's phrases' file.
+pub const SHINE_FILE: Output = Output::file("shine", "txt");
+/// The loudness's file.
+pub const LOUDNESS_FILE: Output = Output::file("loudness", "txt");
 /// The stems' outlines' file.
 pub const OUTLINES_FILE: Output = Output::file("stems.outlines", "txt");
 /// The word timing of a text found.
@@ -51,14 +55,6 @@ pub const TIMED: Output = Output::file("lyrics.timed", "lrc");
 /// The word timing of the song's edits by hand.
 pub const EDITED: Output = Output::file("lyrics.edited", "lrc");
 
-/// A view of a piece not kept through manifests yet ([`super::views::unbuilt`]).
-const fn view(name: &'static str) -> View {
-    View {
-        name,
-        version: 1,
-        of: super::views::unbuilt,
-    }
-}
 const fn input(from: Source, view: View) -> Input {
     Input {
         from,
@@ -118,6 +114,7 @@ pub static PIECES: [Piece; 12] = [
         outputs: Outputs::Files(&[STEMS_FILE]),
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
+        before: &["stems.bin"],
         committed: true,
         about: "the four stems' audio",
     },
@@ -137,6 +134,7 @@ pub static PIECES: [Piece; 12] = [
         outputs: Outputs::Files(&[BEATS_FILE]),
         kind: Kind::Derived(Cost::Cpu),
         sides: &[],
+        before: &["beats.txt"],
         committed: true,
         about: "beats, bars, tempo and key",
     },
@@ -155,6 +153,7 @@ pub static PIECES: [Piece; 12] = [
         outputs: Outputs::Files(&[WAVE_FILE]),
         kind: Kind::Derived(Cost::Cpu),
         sides: &[],
+        before: &["beats.wave"],
         committed: true,
         about: "the mix's and the stems' lanes and the melody",
     },
@@ -171,6 +170,7 @@ pub static PIECES: [Piece; 12] = [
         outputs: Outputs::Files(&[OUTLINES_FILE]),
         kind: Kind::Derived(Cost::Cheap),
         sides: &[],
+        before: &["stems.outlines.txt"],
         committed: true,
         about: "the stems' rough outlines for the queue",
     },
@@ -188,6 +188,7 @@ pub static PIECES: [Piece; 12] = [
         outputs: Outputs::Files(&[Output::file("lyrics", "lrc")]),
         kind: Kind::Fetched,
         sides: &[],
+        before: &["lyrics.lrc"],
         committed: true,
         about: "the lyrics' text as found (fetched, heard, or the fit's choice)",
     },
@@ -210,6 +211,7 @@ pub static PIECES: [Piece; 12] = [
         outputs: Outputs::Files(&[TIMED, EDITED]),
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
+        before: &["lyrics.timed.lrc", "lyrics.edited.lrc"],
         committed: true,
         about: "every word's time, and the text as sung (of the text found, or edited)",
     },
@@ -233,6 +235,7 @@ pub static PIECES: [Piece; 12] = [
             "story.model-previous.txt",
             "story.model-unfinished.txt",
         ],
+        before: &["story.txt"],
         committed: true,
         about: "the story's scenes: each one's first line and picture prompt",
     },
@@ -260,6 +263,7 @@ pub static PIECES: [Piece; 12] = [
         },
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
+        before: &[],
         committed: true,
         about: "a picture a scene, each from its prompt alone",
     },
@@ -284,6 +288,7 @@ pub static PIECES: [Piece; 12] = [
         }]),
         kind: Kind::Derived(Cost::Cheap),
         sides: &[],
+        before: &["scenes/scenes.txt"],
         committed: true,
         about: "each scene's span in the song and its picture",
     },
@@ -307,6 +312,7 @@ pub static PIECES: [Piece; 12] = [
         },
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
+        before: &[],
         committed: true,
         about: "each picture taken apart: depth, layers, heads",
     },
@@ -318,15 +324,19 @@ pub static PIECES: [Piece; 12] = [
             version: crate::core::shine::reference::VERSION,
             params: no_params,
         },
+        // Each where there is one: words timed elsewhere (an Enhanced LRC
+        // file's) have no word timing of ours; what the yardstick was
+        // measured for is also in its file.
         inputs: &[
-            input(Source::Piece(WORD_TIMING), view("sung-words")),
-            input(Source::Piece(WAVEFORMS), view("melody")),
-            optional(Source::Piece(STEMS), view("vocal-bytes")),
+            optional(Source::Piece(WORD_TIMING), SUNG_WORDS),
+            optional(Source::Piece(WAVEFORMS), MELODY),
+            optional(Source::Piece(STEMS), VOCAL_BYTES),
         ],
-        outputs: Outputs::Files(&[Output::file("shine", "txt")]),
+        outputs: Outputs::Files(&[SHINE_FILE]),
         kind: Kind::Derived(Cost::Cpu),
         sides: &[],
-        committed: false,
+        before: &["shine.txt"],
+        committed: true,
         about: "the original singer's phrases, the shine's yardstick",
     },
     Piece {
@@ -340,12 +350,13 @@ pub static PIECES: [Piece; 12] = [
         inputs: &[
             input(Source::Song, AUDIO_KEY),
             optional(Source::Piece(STEMS), STEMS_BYTES),
-            input(Source::Setting("karaoke-voice-db"), view("voice-db")),
+            input(Source::Setting("karaoke-voice-db"), VOICE_DB),
         ],
-        outputs: Outputs::Files(&[Output::file("loudness", "txt")]),
+        outputs: Outputs::Files(&[LOUDNESS_FILE]),
         kind: Kind::Derived(Cost::Cpu),
         sides: &[],
-        committed: false,
+        before: &["loudness.txt"],
+        committed: true,
         about: "the loudness as the karaoke plays it",
     },
 ];
