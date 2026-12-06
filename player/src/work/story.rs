@@ -48,7 +48,6 @@ pub use talk::StoryModel;
 
 use crate::core::prep::Story;
 use crate::core::story::{self, ask, Plan, Song};
-use crate::store::pieces::Digest;
 use crate::work::stages::plan::{room, MARGIN};
 use log::ModelLog;
 
@@ -301,27 +300,20 @@ pub enum Kept {
 }
 
 /// The language model's unit of work for a song: its file (the news it
-/// tells is of it), the song as the plan is made from it, the song's folder
-/// its plan is kept in, and the fingerprints of what it is made from
-/// ([`kept::digests`]).
+/// tells is of it), the song as the plan is made from it, and the song's
+/// folder its plan is kept in.
 #[derive(Clone, Debug)]
 pub struct StoryJob {
     path: PathBuf,
     song: Song,
     folder: PathBuf,
-    digests: Vec<Option<Digest>>,
 }
 
 impl StoryJob {
     /// The job of planning `song`, of the file `path`, kept in its folder
     /// `folder`.
     pub fn new(path: PathBuf, song: Song, folder: PathBuf) -> StoryJob {
-        StoryJob {
-            digests: kept::digests(&song),
-            path,
-            song,
-            folder,
-        }
+        StoryJob { path, song, folder }
     }
 
     /// The song's file.
@@ -334,12 +326,22 @@ impl StoryJob {
         &self.folder
     }
 
-    /// What is kept for the song, standing for what it is made from now
-    /// ([`kept::read`]: carried onto lyrics settled anew that are the same
-    /// song's); `None`: it is to be planned.
-    pub fn kept(&self) -> Option<Kept> {
+    /// Where the song's plan stands, only read ([`kept::judge`]); why not
+    /// where it could not be read now.
+    pub fn judge(&self) -> Result<kept::Judged, String> {
+        kept::judge(&self.folder, &self.song)
+            .map_err(|e| format!("its story could not be read: {e}"))
+    }
+
+    /// What is kept for the song, standing for what it is made from now:
+    /// judged, and what that says done ([`kept::apply`]: carried onto
+    /// lyrics settled anew that are the same song's, taken over, or purged
+    /// for another song's); `None`: it is to be planned. Why not where it
+    /// could not be read or written now (nothing planned for that).
+    pub fn kept(&self) -> Result<Option<Kept>, String> {
         let name = crate::work::song_name(&self.path);
-        kept::read(&self.folder, &self.song, &self.digests, &name)
+        kept::apply(&self.folder, &self.song, self.judge()?, &name)
+            .map_err(|e| format!("its story could not be kept: {e}"))
     }
 
     /// The song as the plan is made from it.
@@ -399,7 +401,7 @@ impl StoryJob {
                 return planned;
             }
         };
-        if let Err(e) = kept::keep(&self.folder, &self.song, &self.digests, &kept, None) {
+        if let Err(e) = kept::keep(&self.folder, &self.song, &kept, None) {
             crate::trace::note(format_args!("story: {name}: not kept: {e}"));
         }
         log.keep();

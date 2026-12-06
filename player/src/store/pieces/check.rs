@@ -9,10 +9,11 @@
 //! after it again: its dependants' recorded views still match.
 
 use std::collections::HashMap;
+use std::io;
 
 use super::manifest::Manifest;
 use super::view::Digest;
-use super::{Input, Kind, Piece, PieceId, Source};
+use super::{Input, Kind, Piece, PieceId, Source, View};
 
 /// Where a piece of a song stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,15 +36,18 @@ pub enum Why {
     Format,
     /// Its maker's version or parameters changed.
     Maker,
-    /// An input's view changed (or came, or went): its source and view.
-    Input(String, String),
+    /// The view of a declared input changed (or came, or went).
+    Input(Source, View),
+    /// Its manifest names an input the registry no longer declares: its
+    /// source's label and its view's.
+    Dropped(String, String),
 }
 
 /// What the checker reads of a song.
 pub trait World {
     /// The committed manifest of `piece`, its outputs verified; none where
-    /// there is none.
-    fn manifest(&self, piece: PieceId) -> Option<Manifest>;
+    /// there is none (or none whole); an error where it cannot be read now.
+    fn manifest(&self, piece: PieceId) -> io::Result<Option<Manifest>>;
 
     /// The fingerprint of `input`'s view of `piece` as it is now; none
     /// where it is not to be had (an optional input: absent).
@@ -53,6 +57,7 @@ pub trait World {
 /// Where `piece` stands, made as `manifest` says, its inputs' views now
 /// `now` (each input's, in its order: none where it is not to be had).
 pub fn judge(piece: &Piece, manifest: Option<&Manifest>, now: &[Option<Digest>]) -> State {
+    assert_eq!(now.len(), piece.inputs.len(), "{}", piece.id.0);
     for (input, digest) in piece.inputs.iter().zip(now) {
         if digest.is_none() && !input.optional {
             return State::Waiting(input.from.label());
@@ -72,16 +77,15 @@ pub fn judge(piece: &Piece, manifest: Option<&Manifest>, now: &[Option<Digest>])
         why.push(Why::Maker);
     }
     for (input, digest) in piece.inputs.iter().zip(now) {
-        let (from, view) = (input.from.label(), input.view.label());
-        if m.input(&from, &view) != digest.as_ref() {
-            why.push(Why::Input(from, view));
+        if m.input(&input.from.label(), &input.view.label()) != digest.as_ref() {
+            why.push(Why::Input(input.from, input.view));
         }
     }
     let declared = |from: &str, view: &str| {
         (piece.inputs.iter()).any(|i| i.from.label() == from && i.view.label() == view)
     };
     for gone in m.inputs.iter().filter(|i| !declared(&i.from, &i.view)) {
-        why.push(Why::Input(gone.from.clone(), gone.view.clone()));
+        why.push(Why::Dropped(gone.from.clone(), gone.view.clone()));
     }
     if why.is_empty() {
         State::Current
@@ -90,7 +94,8 @@ pub fn judge(piece: &Piece, manifest: Option<&Manifest>, now: &[Option<Digest>])
     }
 }
 
-/// The fingerprints of `piece`'s inputs now, as `world` has them.
+/// The fingerprints of `piece`'s inputs now, as `world` has them, in the
+/// piece's order.
 pub fn digests(piece: &Piece, world: &dyn World) -> Vec<Option<Digest>> {
     (piece.inputs.iter())
         .map(|input| world.digest(piece, input))
@@ -99,8 +104,9 @@ pub fn digests(piece: &Piece, world: &dyn World) -> Vec<Option<Digest>> {
 
 /// Every piece of `pieces` (upstream first) for a song, as `world` has
 /// it: a piece one of whose input pieces does not stand waits for it
-/// (an optional one not made is taken as absent).
-pub fn check(pieces: &[Piece], world: &dyn World) -> Vec<(PieceId, State)> {
+/// (an optional one not made is taken as absent). An error where a
+/// manifest cannot be read now.
+pub fn check(pieces: &[Piece], world: &dyn World) -> io::Result<Vec<(PieceId, State)>> {
     let mut states: HashMap<PieceId, State> = HashMap::new();
     let mut out = Vec::new();
     for piece in pieces {
@@ -122,14 +128,14 @@ pub fn check(pieces: &[Piece], world: &dyn World) -> Vec<(PieceId, State)> {
             Some(up) => State::Waiting(up),
             None => judge(
                 piece,
-                world.manifest(piece.id).as_ref(),
+                world.manifest(piece.id)?.as_ref(),
                 &digests(piece, world),
             ),
         };
         states.insert(piece.id, state.clone());
         out.push((piece.id, state));
     }
-    out
+    Ok(out)
 }
 
 /// The pieces to make now, in order: derived ones (never a fetched one)

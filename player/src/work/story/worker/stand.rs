@@ -1,0 +1,108 @@
+//! Where a song's story stands as the worker looks at it ([`stands_of`]),
+//! the plan's job for it ([`job_of`]), and its story made as the queue's
+//! icons show it ([`said_of`]).
+
+use super::*;
+use crate::work::story::kept::Judged;
+
+/// Where `song`'s story stands, looking at what is kept in the places
+/// `ask` has alone: to plan, to draw, to take apart; or how it ends
+/// (`Err`): made, none for good (no lyrics, no timed sung lines, or every
+/// try of a step failed), or not now (its lyrics, its file, its plan or
+/// its scenes not read now: never planned again for that). The one place
+/// a plan judged is acted on ([`StoryJob::kept`]).
+pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
+    let places = ask.places;
+    let lyrics = (places.lyrics)(&song.path).map_err(StoryFact::NotNow)?;
+    let lyrics = lyrics.ok_or(StoryFact::NoStory)?;
+    let job = job_of(&song.path, &lyrics, places)?;
+    let plan = match job.kept().map_err(StoryFact::NotNow)? {
+        Some(Kept::Plan(plan)) => *plan,
+        Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
+        None => return Ok(Stands::Plan(job)),
+    };
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
+    if !drawing.drawn() {
+        if drawing.to_encode() > 0 {
+            return Ok(Stands::Encode(drawing));
+        }
+        // Every picture there, described for other spans (its words timed
+        // anew): described again, no model asked.
+        drawing.keep().map_err(StoryFact::NotNow)?;
+    }
+    let scenes = drawing.scenes().map_err(StoryFact::NotNow)?;
+    match scenes::taken_apart(&scenes, &places.scenes) {
+        Ok(true) => Err(StoryFact::Made),
+        Ok(false) | Err(_) => Ok(Stands::Cut(scenes)),
+    }
+}
+
+/// The plan's job for the song at `path` with `lyrics`, kept in `places`;
+/// none for good for a song with no timed sung lines, not now for one
+/// that cannot be read now.
+fn job_of(path: &Path, lyrics: &Lyrics, places: &Places) -> Result<StoryJob, StoryFact> {
+    let info = jodel_playback::source::probe(path)
+        .map_err(|e| StoryFact::NotNow(format!("its file could not be read: {e}")))?;
+    let song = Song::of(&info, lyrics);
+    if song.lines.is_empty() {
+        return Err(StoryFact::NoStory);
+    }
+    // Its folder, found once for the job (read for its key where it is not
+    // known yet).
+    let folder = (places.songs.folder(path))
+        .ok_or_else(|| StoryFact::NotNow("its file could not be read".into()))?;
+    Ok(StoryJob::new(path.to_owned(), song, folder))
+}
+
+/// The most characters a scene's words take in [`said_of`].
+const SCENE_CHARS: usize = 110;
+/// The most characters [`said_of`] says in all.
+const SAID_CHARS: usize = 900;
+
+/// `song`'s story made as the queue's icons show it, read once (nothing
+/// done: only a plan that stands is shown): its scenes' words as its plan
+/// has them (each cut short, all of them too), and its pictures made
+/// [`STORY_THUMB_WIDTH`] across; none where they are not read.
+pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
+    let places = ask.places;
+    let lyrics = (places.lyrics)(&song.path).ok()??;
+    let job = job_of(&song.path, &lyrics, places).ok()?;
+    let Ok(Judged::Current(Kept::Plan(plan))) = job.judge() else {
+        return None;
+    };
+    let mut said = String::new();
+    for (k, scene) in plan.scenes.iter().enumerate() {
+        let line = format!("{}. {}", k + 1, cut_short(scene.prompt.trim(), SCENE_CHARS));
+        if said.chars().count() + line.chars().count() > SAID_CHARS {
+            said.push('…');
+            break;
+        }
+        if !said.is_empty() {
+            said.push('\n');
+        }
+        said.push_str(&line);
+    }
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
+    let thumbs = (drawing.scenes().ok()?.scenes.iter())
+        .filter_map(|s| {
+            let bytes = std::fs::read(crate::store::mover::locate(&s.picture)).ok()?;
+            let picture = image::load_from_memory(&bytes).ok()?;
+            let (w, h) = (picture.width().max(1), picture.height());
+            let high = (u64::from(STORY_THUMB_WIDTH) * u64::from(h) / u64::from(w)).max(1);
+            Some(Arc::new(
+                picture
+                    .thumbnail_exact(STORY_THUMB_WIDTH, high as u32)
+                    .to_rgba8(),
+            ))
+        })
+        .collect();
+    Some(StoryTold { said, thumbs })
+}
+
+/// `text` cut to `most` characters, an ellipsis at its end where it was.
+fn cut_short(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.to_owned(),
+    }
+}

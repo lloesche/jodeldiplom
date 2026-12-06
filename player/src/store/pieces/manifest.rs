@@ -22,6 +22,7 @@
 //! is not there.
 
 use super::view::{Digest, Hash};
+use super::Piece;
 
 /// The first word of a manifest.
 pub const MARK: &str = "jodeldiplom-piece";
@@ -80,6 +81,45 @@ fn plain(name: &str) -> bool {
 }
 
 impl Manifest {
+    /// The manifest of `piece` made from its inputs' views `digests` (each
+    /// input's, in its order; none: an optional one absent), holding
+    /// `outputs`, taken over as `adopted` says if it was.
+    pub fn of(
+        piece: &Piece,
+        digests: &[Option<Digest>],
+        outputs: Vec<OutputStamp>,
+        adopted: Option<String>,
+    ) -> Manifest {
+        assert_eq!(
+            digests.len(),
+            piece.inputs.len(),
+            "{}: a fingerprint for each input",
+            piece.id.0
+        );
+        let inputs = (piece.inputs.iter().zip(digests))
+            .filter_map(|(input, digest)| {
+                Some(InputStamp {
+                    from: input.from.label(),
+                    view: input.view.label(),
+                    digest: digest.clone()?,
+                })
+            })
+            .collect();
+        Manifest {
+            piece: piece.id.0.to_owned(),
+            format: (piece.format.name.to_owned(), piece.format.version),
+            maker: (
+                piece.maker.name.to_owned(),
+                piece.maker.version,
+                piece.maker.params_hash(),
+            ),
+            inputs,
+            outputs,
+            sides: piece.sides.iter().map(|s| (*s).to_owned()).collect(),
+            adopted,
+        }
+    }
+
     /// Its text, its end line last.
     pub fn to_text(&self) -> String {
         let mut s = format!("{MARK} {VERSION}\npiece {}\n", self.piece);

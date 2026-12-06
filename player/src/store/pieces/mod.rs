@@ -27,6 +27,7 @@ pub mod commit;
 pub mod manifest;
 pub mod registry;
 pub mod view;
+pub mod views;
 
 #[cfg(test)]
 mod tests;
@@ -114,14 +115,27 @@ impl Source {
 }
 
 /// A view: the slice of an input a piece reads, by name and the version of
-/// its bytes ([`ViewBytes`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// its bytes ([`ViewBytes`]), and what makes its fingerprint of a song
+/// ([`views`]: none where it is not to be had now, or not made yet).
+#[derive(Clone, Copy, Debug)]
 pub struct View {
     /// Its name.
     pub name: &'static str,
     /// The version of its bytes.
     pub version: u32,
+    /// Its fingerprint of the input from a source, for a song.
+    pub of: fn(&views::SongWorld, Source) -> Option<Digest>,
 }
+
+impl PartialEq for View {
+    /// The same view: the same name and version (what it is made by
+    /// follows from them).
+    fn eq(&self, other: &View) -> bool {
+        (self.name, self.version) == (other.name, other.version)
+    }
+}
+
+impl Eq for View {}
 
 impl View {
     /// `name/version`, as a manifest names it.
@@ -129,12 +143,6 @@ impl View {
         format!("{}/{}", self.name, self.version)
     }
 }
-
-/// A model's view: its pinned SHA-256.
-pub const WEIGHTS: View = View {
-    name: "weights",
-    version: 1,
-};
 
 /// An input of a piece: where from, and the view read of it.
 #[derive(Clone, Copy, Debug)]
@@ -148,12 +156,48 @@ pub struct Input {
     pub optional: bool,
 }
 
+/// A fixed output of a piece: named `<stem>.<hash>.<ext>` in a folder of
+/// the song's (`""`: the song's folder itself).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Output {
+    /// Its folder in the song's.
+    pub dir: &'static str,
+    /// Its name's stem.
+    pub stem: &'static str,
+    /// Its extension.
+    pub ext: &'static str,
+}
+
+impl Output {
+    /// An output in the song's folder.
+    pub const fn file(stem: &'static str, ext: &'static str) -> Output {
+        Output { dir: "", stem, ext }
+    }
+
+    /// Its name for bytes of `hash`, relative to the song's folder.
+    pub fn name(&self, hash: Hash) -> String {
+        let file = format!("{}.{}.{}", self.stem, hash.short(), self.ext);
+        match self.dir {
+            "" => file,
+            dir => format!("{dir}/{file}"),
+        }
+    }
+
+    /// Whether `file` (a name in its folder) is one of its names.
+    pub fn names(&self, file: &str) -> bool {
+        (file
+            .strip_prefix(self.stem)
+            .and_then(|r| r.strip_prefix('.')))
+        .and_then(|r| r.strip_suffix(self.ext).and_then(|r| r.strip_suffix('.')))
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+}
+
 /// What a piece's outputs are.
 #[derive(Clone, Copy, Debug)]
 pub enum Outputs {
-    /// Fixed outputs, each a stem and an extension, named
-    /// `<stem>.<hash>.<ext>` in the song's folder.
-    Files(&'static [(&'static str, &'static str)]),
+    /// Fixed outputs, each named by its hash ([`Output`]).
+    Files(&'static [Output]),
     /// A set the build decides, each named in the manifest, in a folder of
     /// the song's.
     Set {
@@ -185,7 +229,7 @@ pub enum Kind {
     Fetched,
 }
 
-/// A derived piece of a song.
+/// A piece of a song: made from its inputs, or fetched.
 #[derive(Clone, Copy, Debug)]
 pub struct Piece {
     /// Its name.
@@ -242,7 +286,10 @@ pub fn table() -> String {
             .collect();
         let outputs = match p.outputs {
             Outputs::Files(files) => (files.iter())
-                .map(|(stem, ext)| format!("`{stem}.<hash>.{ext}`"))
+                .map(|o| match o.dir {
+                    "" => format!("`{}.<hash>.{}`", o.stem, o.ext),
+                    dir => format!("`{dir}/{}.<hash>.{}`", o.stem, o.ext),
+                })
                 .collect::<Vec<_>>()
                 .join(", "),
             Outputs::Set { dir, ext } => format!("`{dir}/*.{ext}`"),

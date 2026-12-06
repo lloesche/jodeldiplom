@@ -215,10 +215,19 @@ fn plan_ignores_times_and_untimed_lines() {
     for line in &mut now.lines {
         (line.start, line.end) = (line.start + 0.25, line.end + 1.0);
     }
-    assert_eq!(kept::digests(&then), kept::digests(&now));
+    assert_eq!(
+        kept::digests(Path::new("a"), &then),
+        kept::digests(Path::new("a"), &now)
+    );
     now.lines.remove(3);
-    assert_ne!(kept::digests(&then)[1], kept::digests(&now)[1]);
-    assert_eq!(kept::digests(&then)[0], kept::digests(&now)[0]);
+    assert_ne!(
+        kept::digests(Path::new("a"), &then)[1],
+        kept::digests(Path::new("a"), &now)[1]
+    );
+    assert_eq!(
+        kept::digests(Path::new("a"), &then)[0],
+        kept::digests(Path::new("a"), &now)[0]
+    );
 }
 
 /// A plan in the song's folder, its scenes' pictures and parts beside it.
@@ -226,7 +235,7 @@ fn planted(dir: &Path) -> (StoryJob, Plan) {
     let job = StoryJob::new(dir.join("a.flac"), song(), dir.to_path_buf());
     let plan = crate::core::story::plan(&[0, 4, 10], vec!["a".into(), "b".into(), "c".into()]);
     let kept = Kept::Plan(Box::new(plan.clone()));
-    kept::keep(job.folder(), job.song(), &job.digests, &kept, None).unwrap();
+    kept::keep(job.folder(), job.song(), &kept, None).unwrap();
     let scenes = dir.join(crate::store::song::SCENES);
     for name in [
         "scene-00-x.png",
@@ -254,7 +263,10 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
         line.start += 0.5;
     }
     let again = StoryJob::new(job.path().to_owned(), timed, dir.to_path_buf());
-    assert_eq!(again.kept(), Some(Kept::Plan(Box::new(plan.clone()))));
+    assert_eq!(
+        again.kept().unwrap(),
+        Some(Kept::Plan(Box::new(plan.clone())))
+    );
     assert_eq!(std::fs::read(&manifest).unwrap(), before, "nothing written");
     let mut respelt = song();
     respelt.lines.insert(
@@ -267,13 +279,17 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
     );
     respelt.lines[5].text = "Carry me ova the water".into();
     let again = StoryJob::new(job.path().to_owned(), respelt, dir.to_path_buf());
-    let Some(Kept::Plan(carried)) = again.kept() else {
+    let Some(Kept::Plan(carried)) = again.kept().unwrap() else {
         panic!("kept");
     };
     let firsts: Vec<usize> = carried.scenes.iter().map(|s| s.first_line).collect();
     assert_eq!(firsts, [0, 5, 11]);
     assert_ne!(std::fs::read(&manifest).unwrap(), before, "kept again");
-    assert_eq!(again.kept(), Some(Kept::Plan(carried)), "and stands");
+    assert_eq!(
+        again.kept().unwrap(),
+        Some(Kept::Plan(carried)),
+        "and stands"
+    );
     let scenes = dir.join(crate::store::song::SCENES);
     assert!(scenes.join("scene-00-x.png").is_file());
     let mut other = song();
@@ -281,7 +297,7 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
         line.text = format!("Red dust rising number {k} on a highway far from here");
     }
     let another = StoryJob::new(job.path().to_owned(), other, dir.to_path_buf());
-    assert_eq!(another.kept(), None, "planned again");
+    assert_eq!(another.kept().unwrap(), None, "planned again");
     assert!(!manifest.exists());
     for gone in ["scene-00-x.png", "scene-00-x.parts", "scenes.txt"] {
         assert!(!scenes.join(gone).exists(), "{gone}");
@@ -289,6 +305,48 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
     assert!(scenes.join("seeds.txt").is_file());
 }
 
+/// Judging only reads: lyrics respelt are judged to be carried, another
+/// song's to be purged, and nothing is written or removed until it is
+/// applied; a plan kept before manifests left beside one goes once it is.
+#[test]
+fn judging_reads_only_and_a_leftover_old_plan_goes() {
+    let dir = jodel_testkit::TempDir::new("story-judge");
+    let (job, _) = planted(&dir);
+    let manifest = crate::store::pieces::commit::manifest_path(&dir, kept::piece().id);
+    let before = std::fs::read(&manifest).unwrap();
+    let mut respelt = song();
+    respelt.lines[0].text = "We walked down to the harbour".into();
+    let again = StoryJob::new(job.path().to_owned(), respelt, dir.to_path_buf());
+    assert!(matches!(again.judge(), Ok(kept::Judged::Carry { .. })));
+    let mut other = song();
+    for line in &mut other.lines {
+        line.text = "Neon cactus by the motel pool".into();
+    }
+    let another = StoryJob::new(job.path().to_owned(), other, dir.to_path_buf());
+    assert!(matches!(another.judge(), Ok(kept::Judged::Purge { .. })));
+    assert_eq!(std::fs::read(&manifest).unwrap(), before, "nothing written");
+    let scenes = dir.join(crate::store::song::SCENES);
+    assert!(scenes.join("scene-00-x.png").is_file(), "nothing purged");
+    let old = dir.join(crate::store::song::STORY);
+    durable::write_atomic(&old, b"an older plan").unwrap();
+    assert!(job.kept().unwrap().is_some());
+    assert!(!old.exists(), "the old plan beside a manifest goes");
+}
+
+/// A plan that cannot be read now (its manifest held, here a folder) is
+/// an error, not a song to plan again: nothing is planned nor purged.
+#[test]
+fn a_plan_not_read_now_is_not_planned_again() {
+    let dir = jodel_testkit::TempDir::new("story-held");
+    let (job, _) = planted(&dir);
+    let manifest = crate::store::pieces::commit::manifest_path(&dir, kept::piece().id);
+    std::fs::remove_file(&manifest).unwrap();
+    durable::create_dir_all(&manifest).unwrap();
+    assert!(job.judge().is_err());
+    assert!(job.kept().is_err());
+    let scenes = dir.join(crate::store::song::SCENES);
+    assert!(scenes.join("scene-00-x.png").is_file());
+}
 /// A plan kept before manifests (`story.txt`) that still stands by the rule
 /// it was kept by is taken over, not planned again: committed with a
 /// manifest saying so, its old file gone. One of another ask is not.
@@ -305,15 +363,20 @@ fn stale_story_is_adopted_not_planned_again() {
     };
     let old = dir.join(crate::store::song::STORY);
     durable::write_atomic(&old, legacy("0123456789abcdef").as_bytes()).unwrap();
-    assert_eq!(job.kept(), None, "another ask: planned again");
+    assert_eq!(job.kept().unwrap(), None, "another ask: planned again");
     assert!(old.is_file());
     let asked = kept::legacy_asked(job.song());
     durable::write_atomic(&old, legacy(&asked).as_bytes()).unwrap();
-    assert_eq!(job.kept(), Some(Kept::Plan(Box::new(plan.clone()))));
+    assert_eq!(
+        job.kept().unwrap(),
+        Some(Kept::Plan(Box::new(plan.clone())))
+    );
     assert!(!old.exists(), "taken over");
-    let m = crate::store::pieces::commit::read(&dir, kept::piece().id).unwrap();
+    let m = crate::store::pieces::commit::read(&dir, kept::piece().id)
+        .unwrap()
+        .unwrap();
     assert_eq!(m.adopted.as_deref(), Some("story.txt, made story 9"));
-    assert_eq!(job.kept(), Some(Kept::Plan(Box::new(plan))));
+    assert_eq!(job.kept().unwrap(), Some(Kept::Plan(Box::new(plan))));
 }
 
 /// The model's log is written as it goes as the plan's unfinished one;

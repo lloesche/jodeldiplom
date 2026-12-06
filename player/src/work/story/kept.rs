@@ -2,16 +2,21 @@
 //! `story-plan`), its file `story.<hash>.txt` named by its manifest.
 //!
 //! It is made from the song's title and artist and its sung lines' text
-//! (never their times: [`sung_lines`]) by the language model and the
-//! prompts ([`super::params`]). It stands while those stand. Lyrics
-//! settled anew with other lines keep it where they are roughly the same
-//! song's ([`crate::core::story::same`]): its scenes carried onto the new
-//! lines, kept again, no model asked. Another song's lyrics purge it, its
-//! pictures and their parts with it, and it is planned again.
+//! (never their times: [`crate::store::pieces::views::sung_lines`]) by the
+//! language model and the prompts ([`super::params`]). It stands while
+//! those stand. Lyrics settled anew with other lines keep it unless they
+//! are plainly another song's ([`crate::core::story::same`]): its scenes
+//! carried onto the new lines, kept again, no model asked. Another song's
+//! lyrics purge it, its pictures and their parts with it, and it is planned
+//! again.
+//!
+//! Reading is apart from doing: [`judge`] only reads and says what is to
+//! be done ([`Judged`]); [`apply`] does it (the story's worker alone). A
+//! file that cannot be read now is an error, never a reason to plan again.
 //!
 //! A plan kept before manifests (`story.txt`) is taken over as it is where
-//! it still stands by the rule it was kept by (what it was asked, hashed),
-//! once ([`take_over`]).
+//! it still stands by the rule it was kept by (what it was asked, hashed);
+//! one left beside a manifest goes.
 
 use std::io;
 use std::path::Path;
@@ -19,9 +24,10 @@ use std::path::Path;
 use crate::core::story::{same, Song};
 use crate::store::cache::{self, STORY_PLAN as SCHEMA};
 use crate::store::mover;
-use crate::store::pieces::registry::{LYRICS_TEXT, STORY_PLAN, SUNG_LINES, TITLE_ARTIST};
+use crate::store::pieces::registry::{LYRICS_TEXT, STORY_PLAN};
+use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
 use crate::store::pieces::{
-    self, check, commit, view, Digest, Manifest, Piece, State, ViewBytes, Why,
+    self, check, commit, view, Digest, Manifest, Piece, Source, State, Why,
 };
 
 use super::Kept;
@@ -31,32 +37,14 @@ pub fn piece() -> &'static Piece {
     pieces::find(&pieces::PIECES, STORY_PLAN).expect("the story's plan is a piece")
 }
 
-/// The song's sung lines' text, in order: what a plan is made from and
-/// kept with.
-pub fn lines(song: &Song) -> Vec<String> {
-    song.lines.iter().map(|l| l.text.clone()).collect()
-}
-
-/// The view of the song's title and artist.
-pub fn title_artist(song: &Song) -> ViewBytes {
-    ViewBytes::new(&TITLE_ARTIST)
-        .text("title", &song.title)
-        .text("artist", &song.artist)
-}
-
-/// The view of the song's sung lines: their text and order, no times.
-pub fn sung_lines(song: &Song) -> ViewBytes {
-    ViewBytes::new(&SUNG_LINES).texts("lines", &lines(song))
-}
-
-/// The fingerprints of the plan's inputs for `song`, in the piece's order:
-/// its title and artist, its sung lines, the language model.
-pub fn digests(song: &Song) -> Vec<Option<Digest>> {
-    vec![
-        Some(title_artist(song).digest()),
-        Some(sung_lines(song).digest()),
-        Digest::sha256(crate::work::story_models::LANGUAGE_SHA256),
-    ]
+/// The fingerprints of the plan's inputs for `song` in its folder
+/// `folder`, in the piece's order ([`check::digests`]).
+pub fn digests(folder: &Path, song: &Song) -> Vec<Option<Digest>> {
+    let world = SongWorld {
+        folder,
+        song: Some(song),
+    };
+    check::digests(piece(), &world)
 }
 
 /// What starts the line of the lines a plan was made from.
@@ -101,61 +89,160 @@ pub fn from_text(text: &str) -> Option<(Vec<String>, Kept)> {
     Some((lines, Kept::NoStory(why.trim_end_matches('\n').to_owned())))
 }
 
-/// The plan of the song's folder `folder` committed for `song` with its
-/// inputs' views `digests`: as it is where it stands; carried onto the
-/// lines now where only they changed and are the same song's (kept again);
-/// none where it is to be planned (another song's lines purge it first).
-pub fn read(folder: &Path, song: &Song, digests: &[Option<Digest>], name: &str) -> Option<Kept> {
-    let manifest = commit::read(folder, STORY_PLAN).or_else(|| take_over(folder, song, digests))?;
-    let (then, kept) = output(folder, &manifest)?;
-    let lines_only = [Why::Input(LYRICS_TEXT.0.to_owned(), SUNG_LINES.label())];
-    match check::judge(piece(), Some(&manifest), digests) {
-        State::Current => Some(kept),
+/// Where a song's plan stands, read and not yet acted on ([`apply`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Judged {
+    /// It stands: kept as it is.
+    Current(Kept),
+    /// Its lyrics' lines changed and are still the song's: to be kept again
+    /// carried onto them (how alike they are, said).
+    Carry {
+        /// The plan carried.
+        kept: Kept,
+        /// How alike the lines are ([`same::likeness`]).
+        likeness: f64,
+    },
+    /// Its lyrics are another song's now: the story to be purged.
+    Purge {
+        /// How alike the lines are.
+        likeness: f64,
+    },
+    /// A plan kept before manifests that stands: to be taken over.
+    TakeOver(Kept),
+    /// To be planned; where no plan was kept at all, the pictures on disk
+    /// that go once it is drawn again.
+    Plan {
+        /// Those pictures.
+        orphans: usize,
+    },
+}
+
+/// Where the plan of `song` in its folder `folder` stands, only read. An
+/// error where a file could not be read now.
+pub fn judge(folder: &Path, song: &Song) -> io::Result<Judged> {
+    let digests = digests(folder, song);
+    let Some(manifest) = commit::read(folder, STORY_PLAN)? else {
+        return without_manifest(folder, song);
+    };
+    let Some((then, kept)) = output(folder, &manifest)? else {
+        return Ok(Judged::Plan { orphans: 0 });
+    };
+    let lines_only = [Why::Input(Source::Piece(LYRICS_TEXT), SUNG_LINES)];
+    Ok(match check::judge(piece(), Some(&manifest), &digests) {
+        State::Current => Judged::Current(kept),
         State::Stale(why) if why == lines_only => {
             let now = lines(song);
+            let likeness = same::likeness(&then, &now);
             if !same::same_song(&then, &now) {
-                crate::trace::note(format_args!(
-                    "story: {name}: its lyrics are another song's now ({:.2} alike): \
-                     its story and pictures purged, planned again",
-                    same::likeness(&then, &now)
-                ));
-                purge(folder);
-                return None;
+                Judged::Purge { likeness }
+            } else {
+                let kept = match kept {
+                    Kept::Plan(plan) => match same::carry(&plan, &then, &now) {
+                        Some(carried) => Kept::Plan(Box::new(carried)),
+                        None => return Ok(Judged::Plan { orphans: 0 }),
+                    },
+                    none => none,
+                };
+                Judged::Carry { kept, likeness }
             }
-            let kept = match kept {
-                Kept::Plan(plan) => Kept::Plan(Box::new(same::carry(&plan, &then, &now)?)),
-                none => none,
-            };
-            match keep(folder, song, digests, &kept, None) {
-                Ok(()) => crate::trace::note(format_args!(
-                    "story: {name}: its plan carried onto its lyrics settled anew"
-                )),
-                Err(e) => crate::trace::note(format_args!("story: {name}: not kept: {e}")),
-            }
-            Some(kept)
         }
-        _ => None,
+        _ => Judged::Plan { orphans: 0 },
+    })
+}
+
+/// Where a plan with no manifest stands: a `story.txt` that stands by the
+/// rule it was kept by is taken over; else it is planned, the pictures on
+/// disk counted.
+fn without_manifest(folder: &Path, song: &Song) -> io::Result<Judged> {
+    match mover::read(&folder.join(crate::store::song::STORY)) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            if let Some(kept) = legacy_from_text(&text, &legacy_asked(song)) {
+                return Ok(Judged::TakeOver(kept));
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let scenes = folder.join(crate::store::song::SCENES);
+    let orphans = (mover::names(&scenes).iter())
+        .filter(|n| n.ends_with(".png"))
+        .count();
+    Ok(Judged::Plan { orphans })
+}
+
+/// Does what `judged` says for the plan of `song` in its folder `folder`
+/// (the song's `name` for the trace): what is kept for it now; none where
+/// it is to be planned.
+pub fn apply(folder: &Path, song: &Song, judged: Judged, name: &str) -> io::Result<Option<Kept>> {
+    match judged {
+        Judged::Current(kept) => {
+            // A plan kept before manifests, left beside one: it goes, so
+            // nothing ever takes it over again.
+            let _ = mover::remove(&folder.join(crate::store::song::STORY));
+            Ok(Some(kept))
+        }
+        Judged::Carry { kept, likeness } => {
+            keep(folder, song, &kept, None)?;
+            let doubt = if likeness < same::DOUBTFUL {
+                " (few of its words as before: kept all the same)"
+            } else {
+                ""
+            };
+            crate::trace::note(format_args!(
+                "story: {name}: its plan carried onto its lyrics settled anew, \
+                 {likeness:.2} alike{doubt}"
+            ));
+            Ok(Some(kept))
+        }
+        Judged::TakeOver(kept) => {
+            keep(folder, song, &kept, Some("story.txt, made story 9"))?;
+            crate::trace::note(format_args!("story: {name}: its plan taken over"));
+            Ok(Some(kept))
+        }
+        Judged::Purge { likeness } => {
+            crate::trace::note(format_args!(
+                "story: {name}: its lyrics are another song's now ({likeness:.2} alike): \
+                 its story and pictures purged, planned again"
+            ));
+            purge(folder)?;
+            Ok(None)
+        }
+        Judged::Plan { orphans } => {
+            if orphans > 0 {
+                crate::trace::note(format_args!(
+                    "story: {name}: no plan kept: its {orphans} pictures go once it is \
+                     planned and drawn again"
+                ));
+            }
+            Ok(None)
+        }
     }
 }
 
-/// The lines and plan of `manifest`'s output, in `folder`.
-fn output(folder: &Path, manifest: &Manifest) -> Option<(Vec<String>, Kept)> {
-    let file = folder.join(&manifest.outputs.first()?.name);
-    from_text(&String::from_utf8(mover::read(&file).ok()?).ok()?)
+/// The lines and plan of `manifest`'s output, in `folder`: none where it
+/// is not one this player reads; an error where it could not be read now.
+fn output(folder: &Path, manifest: &Manifest) -> io::Result<Option<(Vec<String>, Kept)>> {
+    let Some(first) = manifest.outputs.first() else {
+        return Ok(None);
+    };
+    let bytes = match mover::read(&folder.join(&first.name)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        bytes => bytes?,
+    };
+    Ok(String::from_utf8(bytes).ok().and_then(|t| from_text(&t)))
 }
 
-/// Commits `kept`, made for `song` from `digests`, as the song's plan in
-/// `folder` (taken over as `adopted` says, if it was); the plan kept
-/// before manifests goes once it is.
-pub fn keep(
-    folder: &Path,
-    song: &Song,
-    digests: &[Option<Digest>],
-    kept: &Kept,
-    adopted: Option<&str>,
-) -> io::Result<()> {
-    let mut staging = commit::begin(folder, piece(), digests);
-    staging.write("story", "txt", to_text(&lines(song), kept).as_bytes())?;
+/// Commits `kept`, made for `song`, as the song's plan in `folder` (taken
+/// over as `adopted` says, if it was); the plan kept before manifests goes
+/// once it is.
+pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> io::Result<()> {
+    let piece = piece();
+    let mut staging = commit::begin(folder, piece, &digests(folder, song));
+    let pieces::Outputs::Files([output]) = piece.outputs else {
+        unreachable!("the story's plan is one file");
+    };
+    staging.write(output, to_text(&lines(song), kept).as_bytes())?;
     if let Some(how) = adopted {
         staging.adopted(how);
     }
@@ -166,8 +253,8 @@ pub fn keep(
 
 /// The story of the song's folder `folder` forgotten: its plan, and its
 /// pictures, their parts and their description (the pictures' seeds stay).
-pub fn purge(folder: &Path) {
-    let _ = commit::remove(folder, STORY_PLAN);
+pub fn purge(folder: &Path) -> io::Result<()> {
+    commit::remove(folder, STORY_PLAN)?;
     let _ = mover::remove(&folder.join(crate::store::song::STORY));
     let scenes = folder.join(crate::store::song::SCENES);
     for name in mover::names(&scenes) {
@@ -176,6 +263,7 @@ pub fn purge(folder: &Path) {
             let _ = mover::remove(&scenes.join(name));
         }
     }
+    Ok(())
 }
 
 /// What a plan kept before manifests (`story.txt`, made by [`super::VERSION`]
@@ -210,27 +298,4 @@ pub fn legacy_asked(song: &Song) -> String {
         ask::split(song),
         ask::BOARD,
     ))
-}
-
-/// The plan of the song's folder `folder` kept before manifests
-/// (`story.txt`) taken over, where it stands for `song` by the rule it was
-/// kept by: committed as it is, with its lines now; its manifest. None
-/// where there is none, or it does not stand (it is planned again).
-pub fn take_over(folder: &Path, song: &Song, digests: &[Option<Digest>]) -> Option<Manifest> {
-    let file = folder.join(crate::store::song::STORY);
-    let text = String::from_utf8(mover::read(&file).ok()?).ok()?;
-    let kept = legacy_from_text(&text, &legacy_asked(song))?;
-    keep(
-        folder,
-        song,
-        digests,
-        &kept,
-        Some("story.txt, made story 9"),
-    )
-    .ok()?;
-    crate::trace::note(format_args!(
-        "story: {}: its plan taken over",
-        folder.display()
-    ));
-    commit::read(folder, STORY_PLAN)
 }

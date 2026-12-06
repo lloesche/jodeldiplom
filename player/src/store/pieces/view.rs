@@ -1,5 +1,5 @@
 //! A view's canonical bytes ([`ViewBytes`]) and the fingerprints kept of
-//! them ([`Hash`], [`Digest`]).
+//! them ([`struct@Hash`], [`Digest`]).
 //!
 //! The bytes of a view: the line `view <name> <version>`, then a field a
 //! line, `<field> <value>`, in the order the view writes them. Text is
@@ -167,6 +167,7 @@ mod tests {
     const LINES: View = View {
         name: "sung-lines",
         version: 1,
+        of: super::super::views::unbuilt,
     };
 
     /// The bytes are the view's line, then its fields in order, text

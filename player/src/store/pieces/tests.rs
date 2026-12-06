@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::check::{self, State, World};
-use super::manifest::{InputStamp, Manifest};
+use super::manifest::Manifest;
 use super::registry::*;
 use super::view::{Digest, Hash};
 use super::{Input, Kind, Piece, PieceId, Source, PIECES};
@@ -28,8 +28,8 @@ fn key(input: &Input) -> String {
 }
 
 impl World for Sim {
-    fn manifest(&self, piece: PieceId) -> Option<Manifest> {
-        self.made.get(&piece).map(|(m, _)| m.clone())
+    fn manifest(&self, piece: PieceId) -> std::io::Result<Option<Manifest>> {
+        Ok(self.made.get(&piece).map(|(m, _)| m.clone()))
     }
 
     fn digest(&self, _: &Piece, input: &Input) -> Option<Digest> {
@@ -78,28 +78,7 @@ impl Sim {
         self.runs += 1;
         let piece = *super::find(&self.pieces, id).unwrap();
         let now = check::digests(&piece, self);
-        let inputs = (piece.inputs.iter().zip(&now))
-            .filter_map(|(i, d)| {
-                Some(InputStamp {
-                    from: i.from.label(),
-                    view: i.view.label(),
-                    digest: d.clone()?,
-                })
-            })
-            .collect();
-        let manifest = Manifest {
-            piece: id.0.to_owned(),
-            format: (piece.format.name.to_owned(), piece.format.version),
-            maker: (
-                piece.maker.name.to_owned(),
-                piece.maker.version,
-                piece.maker.params_hash(),
-            ),
-            inputs,
-            outputs: Vec::new(),
-            sides: Vec::new(),
-            adopted: None,
-        };
+        let manifest = Manifest::of(&piece, &now, Vec::new(), None);
         let old = self.made.remove(&id).map(|(_, v)| v).unwrap_or_default();
         let views = (self.views_of(id).into_iter())
             .map(|v| {
@@ -116,7 +95,7 @@ impl Sim {
     fn settle(&mut self) -> Vec<&'static str> {
         self.built.clear();
         for _ in 0..PIECES.len() + 1 {
-            let states = check::check(&self.pieces, self);
+            let states = check::check(&self.pieces, self).unwrap();
             let due = check::due(&self.pieces, &states);
             if due.is_empty() {
                 return self.built.iter().map(|id| id.0).collect();
@@ -189,7 +168,7 @@ fn the_registry_reads_upstream_only() {
         .collect();
     assert_eq!(fetched, ["lyrics-text"]);
     let sim = Sim::new();
-    let states = check::check(&sim.pieces, &sim);
+    let states = check::check(&sim.pieces, &sim).unwrap();
     assert!(
         states.iter().all(|(_, s)| *s == State::Current),
         "{states:?}"
@@ -230,12 +209,15 @@ fn unchanged_output_stops_downstream() {
 fn downstream_waits_for_a_stale_input() {
     let mut sim = Sim::new();
     sim.bump(WORD_TIMING);
-    let states: HashMap<PieceId, State> = check::check(&sim.pieces, &sim).into_iter().collect();
+    let states: HashMap<PieceId, State> = check::check(&sim.pieces, &sim)
+        .unwrap()
+        .into_iter()
+        .collect();
     assert!(matches!(states[&WORD_TIMING], State::Stale(_)));
     assert_eq!(states[&SCENE_SPANS], State::Waiting("word-timing".into()));
     assert_eq!(states[&SHINE], State::Waiting("word-timing".into()));
     assert_eq!(states[&STORY_PLAN], State::Current);
-    let due = check::due(&sim.pieces, &check::check(&sim.pieces, &sim));
+    let due = check::due(&sim.pieces, &check::check(&sim.pieces, &sim).unwrap());
     assert_eq!(ids(&due), ["word-timing"]);
 }
 

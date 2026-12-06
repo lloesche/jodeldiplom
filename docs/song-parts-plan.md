@@ -437,6 +437,39 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
   `stale_story_is_adopted_not_planned_again`, `pieces_table_is_current`;
   the worker's tests now give another song's lyrics where they meant a
   new plan.
+### After the first review (2026-12-06)
+
+- Reading never loses data: `commit::found` tells a manifest not there,
+  read, not read by this player (newer, not whole) and not read now
+  (`Failed`) apart. `commit::read` and the plan's output read return
+  `io::Result`; an error is the worker's `StoryFact::NotNow`, never a
+  reason to plan again or purge.
+- The sweep leaves every file of a piece whose manifest it does not read,
+  reads the manifest again before each removal, and looks in each
+  output's folder (`Output { dir, stem, ext }`, and `Outputs::Set`). An
+  output taken again by a commit is marked new (its time), so it is no
+  leftover.
+- The same-song rule: the share of the shorter text's distinct word pairs
+  found in the other; purged only below `OTHER_SONG` (0.2), a note in the
+  trace below `DOUBTFUL` (0.5). A chorus written once or six times, one
+  text holding the other, ad-libs and a short song respelt stay the same
+  song; two songs sharing stock phrases stay apart. Lines are matched for
+  carrying by their own pairs' likeness.
+- Reading is apart from doing: `kept::judge` only reads (`Judged`:
+  current, carry, purge, take over, plan), `kept::apply` acts; the
+  worker's `stands_of` alone applies, the queue's icons (`said_of`) show
+  only a plan that stands. Applying removes a `story.txt` left beside a
+  manifest, and says in the trace how many pictures go for a song with
+  pictures and no plan kept.
+- Each view carries what makes its fingerprint (`View::of`, in
+  `pieces/views.rs`); `views::SongWorld` is the checker's `World` in the
+  player, and the story takes its digests from `check::digests`.
+  `Manifest::of` builds a manifest for staging and the tests alike;
+  `begin`, `judge` and `Manifest::of` check a digest is given for each
+  input. `Why::Input(Source, View)` is typed, `Why::Dropped` names an
+  input the registry no longer declares.
+- `work/story/worker.rs` split: where a song's story stands, its job and
+  its icons' words moved to `worker/stand.rs`.
 ## 6. Decisions (the owner, 2026-12-06)
 
 1. **No recovery from the model logs.** Stories that do not stand by
