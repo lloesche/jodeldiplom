@@ -1,7 +1,8 @@
 # Song pieces: one system that knows when to make things again
 
-Status: plan, not built (2026-12-06). A temporary build plan: each stage
-gets a "Stage N as built" section when it lands, as in `undo-plan.md`.
+Status: plan, the owner's decisions on its questions taken in (2026-12-06,
+"Decisions" below). A temporary build plan: each stage gets a "Stage N as
+built" section when it lands, as in `undo-plan.md`.
 The lasting description of the pieces is generated from the code
 (`docs/song-pieces.md`, below), not this file.
 
@@ -77,10 +78,13 @@ outputs.
   timing. Layers read one picture's bytes. Today spans and picture names
   share one `made` hash, and the plan's input passes through the timing.
 - **Lyrics text / word timing.** The text found (or edited) is the source;
-  the timing is times only. The text the aligner settles on (fit swap,
-  repeats) is part of the timing's output and never an input of the plan.
-  Where it differs from the text, spans map plan lines to timed lines
-  (stage 2).
+  the timing is times only. The plan reads the sung lines' text, never
+  their times. Lyrics swapped (another LRCLIB text, a new timing) keep the
+  story and its pictures while they are roughly the same song's: the
+  share of their word pairs in common at least `SAME_SONG` (0.5, in
+  `core/story/same.rs`); the plan's scenes are then carried onto the new
+  lines. Another song's lyrics purge the story, its pictures and their
+  parts, and it is planned again.
 - **Stems / analysis / outlines.** A beat-analysis bump must not
   re-separate stems (minutes of GPU) nor redraw the outlines. The decode
   pass reads kept stems when the stems piece is current, and commits each
@@ -299,22 +303,11 @@ today's reader and today's rule.
 - Stems: a whole `stems.bin` is adopted whatever the analysis says
   (today's rule for stems is "whole").
 
-**Stories the re-timing marked stale (still on disk).** Before giving up
-on `story.txt`, `adopt` for `story-plan` rescues:
-
-1. `story.txt` holds a plan made by `story::VERSION` 9 whose only fault is
-   the `asked` hash: adopted when every scene's first line is within the
-   new `sung-lines` view and every picture its prompts name is on disk.
-2. `story.txt` says none (or holds a newer plan whose pictures are not all
-   drawn): the newest of `story.model.txt` and `story.model-previous.txt`
-   whose `=== the pictures ===` block names pictures all on disk gives the
-   plan back (first line and prompt per scene, the style word taken off).
-   Adopted as in 1, the "none" replaced.
-3. Adopted plans are marked `adopted … rescued` in the manifest and listed
-   in the trace with the song's name.
-4. Pictures named by no plan are moved to `scenes/unused/` (not deleted)
-   and listed in the trace.
-
+**Stories the re-timing marked stale (still on disk).** No rescue: a
+`story.txt` that does not stand by today's rule is planned again, and
+nothing is read back from the model logs (`StoryJob::kept_before`, landed
+on main in e3828f2, goes in stage 1). Pictures no plan names are deleted,
+as `Drawing::keep` does now.
 `cache::LAYOUT` goes to 8 (`pieces/`, hash-named outputs). `--clean-cache`
 and `song::is_cache` take their list from the registry (every output and
 manifest of a Derived piece; pictures stay, as now).
@@ -327,9 +320,8 @@ Each lands alone, with the full gate, `check-rules.sh` and real songs.
 declared, views, manifest read/write, checker, commit, sweep; generated
 `docs/song-pieces.md` and its staleness test (in `player/tests/pieces.rs`,
 as `interactions.rs` does for INTERACTIONS.md); `story-plan` committed
-through it with the `sung-lines` view (no time filter) and its adoption
-and rescue; the story worker plans from the text, not from `settled`'s
-timed lyrics. Tests:
+through it with the `sung-lines` view (no time filter), its adoption by
+today's rule and the same-song rule; the log rescue removed. Tests:
 - `manifest_reads_back_as_written` and `manifest_of_another_version_is_not_read`;
 - `view_bytes_are_canonical` (escapes, ms, order; same value, same bytes);
 - `commit_crash_at_each_step_leaves_old_or_new` (a fault injected after
@@ -346,8 +338,9 @@ timed lyrics. Tests:
 - one test per input (the table below), on the real table with stubs;
 - `plan_ignores_times_and_untimed_lines` (`sung-lines` of a plain text and
   of its timed version are equal);
-- `stale_story_is_adopted_not_planned_again` and
-  `story_rescued_from_its_model_log`;
+- `stale_story_is_adopted_not_planned_again`;
+- `a_retimed_or_respelt_song_is_the_same_another_is_not` and
+  `a_story_stays_for_its_song_and_goes_for_another` (the same-song rule);
 - `pieces_table_is_current`.
 
 **Stage 2: pictures, spans, layers.** `pictures`, `scene-spans`,
@@ -394,14 +387,14 @@ only in the `adopt` readers. Tests: `voice_level_remeasures_only_loudness`,
 | depth, matte or face models | scene-layers | pictures |
 | voice level setting | loudness | all else |
 
-## 6. Open questions for the owner
+## 6. Decisions (the owner, 2026-12-06)
 
-1. **Rescued stories.** Adopt the plans the re-timing marked stale and
-   rebuild lost ones from the model logs (recommended), or plan them
-   again?
-2. **Unused pictures.** Pictures named by no plan go to `scenes/unused/`
-   (recommended), or are deleted?
-3. **A swapped text.** When the timer's fit check takes another LRCLIB
-   text, the story keeps its plan and the spans map onto the new lines
-   (recommended); or the swap is written back as the song's text and
-   plans again?
+1. **No recovery from the model logs.** Stories that do not stand by
+   today's rule are planned again; the log-based rescue on main goes.
+2. **Pictures no plan names are deleted**, not moved aside.
+3. **Lyrics swapped** (another LRCLIB text, a new timing): the story and
+   its pictures stay while the lyrics are roughly the same song's
+   (`same_song`: word-pair likeness at least `SAME_SONG`), its scenes
+   carried onto the new lines; another song's lyrics purge the story, its
+   pictures and everything after them. Tested: the same song re-timed or
+   lightly respelt is kept, another song is purged.
