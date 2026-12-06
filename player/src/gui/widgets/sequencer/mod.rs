@@ -15,17 +15,19 @@
 //! its rows, a drum's a round bead), at their height in the row; its level
 //! a run of clay LEDs. A track off the grid (a clink, a shower, the
 //! glitter's trail, the payout's climb, the announcer's call, a jingle
-//! inside, notes timed by seconds) is a row of words saying what it does:
-//! its settings are edited in its row unfolded, not on the grid. A row
-//! unfolded is one felt strip grown tall, the roll lying on it under its
-//! head: its tonic rows tinted strips, its notes clay bars. Every piece by
-//! a hand of its own
-//! ([`hand`]), a note's from what it is (its track, step and row), so it
-//! keeps its hand while others come and go.
+//! inside, notes timed by seconds) is, folded, a row of words saying what
+//! it does. A row unfolded is one felt strip grown tall, a track of notes'
+//! roll lying on it under its head (timed by seconds, its columns its own
+//! seconds: [`Span::secs`]): its tonic rows tinted strips, its notes clay
+//! bars. Every piece by a hand of its own ([`hand`]), a note's from what
+//! it is (its track, step and row), so it keeps its hand while others come
+//! and go.
 //!
 //! The steps are as fine as the jingle's notes need (a sixteenth, or a
 //! thirty-second, or a sixty-fourth: [`Span::of`]), from the earliest
-//! lead-in to the bar after the last note.
+//! lead-in to the bar after the last note; a roll timed by seconds steps
+//! in milliseconds ([`crate::jingle::cursor::SNAP_MS`]), its ruler in
+//! tenths of a second.
 //!
 //! The widgets only draw and say what was pressed ([`Action`]); the keys
 //! go through [`Focus::press`] (the window binds them). What the jingle
@@ -43,8 +45,8 @@ use jodel_rhythm::key::Key;
 
 use super::plate::{Clay, Felt, Piece};
 use crate::gui::look::{self, radius, size};
-use crate::jingle::edit::BAR;
-use crate::jingle::Jingle;
+use crate::jingle::edit::MS;
+use crate::jingle::{Jingle, Time};
 
 pub mod roll;
 pub mod scale;
@@ -231,7 +233,9 @@ impl Columns {
         let gap = (w * 0.12).clamp(1.0, 2.5);
         let width = match len {
             Some(l) => (l as f32 / self.span.res as f32 * w - gap).max(2.0),
-            None => (w * 0.8).clamp(4.0, 12.0),
+            // Wide enough to take where the steps are a few points (a
+            // roll timed by seconds).
+            None => (w * 0.8).clamp(6.0, 12.0),
         };
         (self.x(tick) + gap / 2.0, width)
     }
@@ -353,7 +357,7 @@ fn beats(columns: &Columns, under: Color, of: [u32; 2]) -> Vec<Piece> {
                 Point::new(x + gap / 2.0, area.y),
                 Size::new(end - x - gap, area.height),
             );
-            let fill = if from.rem_euclid(BAR) == 0 {
+            let fill = if from.rem_euclid(span.bar()) == 0 {
                 look::tint(look::stitch(), look::lit(under, -0.16), 0.1)
             } else {
                 look::lit(under, -0.2)
@@ -424,22 +428,42 @@ fn fitted(text: &str, width: f32, size: f32) -> String {
     }
 }
 
+/// What a beat of `span` from `t` is called on a ruler, and whether it
+/// starts a bar: on the grid its bar's number ("1"), or its bar and beat
+/// ("1.2"; a lead-in's beats before the first bar "0.4"); by seconds its
+/// seconds ("0.5 s" each half second, "0.1" each tenth).
+fn beat_name(span: Span, t: i32) -> (String, bool) {
+    let (bar, beat) = (span.bar(), span.beat());
+    let first = t.rem_euclid(bar) == 0;
+    let word = match (span.time, first) {
+        (Time::Grid, true) => (t.div_euclid(bar) + 1).to_string(),
+        (Time::Grid, false) => {
+            let of = t.rem_euclid(bar) / beat + 1;
+            format!("{}.{of}", t.div_euclid(bar) + 1)
+        }
+        (Time::Secs, true) => format!("{:.1} s", f64::from(t) / MS),
+        (Time::Secs, false) => format!("{:.1}", f64::from(t) / MS),
+    };
+    (word, first)
+}
+
 /// The bars' numbers over `columns`, each over its bar's first step, and
-/// the other beats' faint where there is room ("1.2"; a lead-in's beats
-/// before the first bar "0.4"): written in `frame`, their feet at `y`.
+/// the other beats' faint where there is room ([`beat_name`]; by seconds
+/// the half seconds, the tenths between): written in `frame`, their feet
+/// at `y`.
 fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
     let span = columns.span;
     let beat = span.per_beat().max(1);
     let roomy = columns.width() * f32::from(beat) >= 34.0;
     for b in 0..columns.steps().div_ceil(beat) {
         let t = span.tick(b * beat);
-        let (bar, of) = (t.div_euclid(BAR) + 1, t.rem_euclid(BAR) / (BAR / 4) + 1);
-        let (word, color, font) = if of == 1 {
-            (bar.to_string(), look::dim_ink(), look::font::numbers())
+        let (word, first) = beat_name(span, t);
+        let (color, font) = if first {
+            (look::dim_ink(), look::font::numbers())
         } else {
-            (format!("{bar}.{of}"), look::faint_ink(), look::font::body())
+            (look::faint_ink(), look::font::body())
         };
-        if of == 1 || roomy {
+        if first || roomy {
             write(
                 frame,
                 word,
@@ -452,16 +476,17 @@ fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
     }
 }
 
-/// A ruler's ticks over `columns`, their feet at `y`: a step each, a
-/// beat's longer.
+/// A ruler's ticks over `columns`, their feet at `y`: a step each (where
+/// they are a few points apart at least), a beat's longer.
 fn ruler(frame: &mut Frame, columns: &Columns, y: f32) {
     let beat = columns.span.per_beat().max(1);
+    let steps = columns.width() >= 3.0;
     for step in 0..=columns.steps() {
         let x = columns.x(columns.span.tick(step));
-        let (tall, ink) = if step.is_multiple_of(beat) {
-            (5.0, look::dim_ink())
-        } else {
-            (2.5, look::faint_ink())
+        let (tall, ink) = match step.is_multiple_of(beat) {
+            true => (5.0, look::dim_ink()),
+            false if steps => (2.5, look::faint_ink()),
+            false => continue,
         };
         frame.stroke(
             &Path::line(Point::new(x, y - tall), Point::new(x, y)),

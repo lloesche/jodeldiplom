@@ -6,7 +6,8 @@
 //!   a row's ▶ in the list, any): its tracks muted or soloed left out.
 //! - **The track chosen alone** ([`Listen::Track`], `H`), muted or not.
 //! - **From the cursor on** ([`Listen::FromCursor`]): what starts at the
-//!   cursor's tick or after it, the tracks muted or soloed left out.
+//!   cursor's tick or after it (in a track timed by seconds, its seconds:
+//!   [`from_cursor`]), the tracks muted or soloed left out.
 //! - **A note** ([`audition`]): pressed or placed on the grid, or moved
 //!   to another pitch, struck once on its track's instrument at its pitch.
 //!
@@ -21,9 +22,9 @@ use jodel_rhythm::key::Key;
 use super::{jingle, name, State};
 use crate::core::keymap::Op;
 use crate::core::{Bench, Effect, Struck};
-use crate::jingle::cursor::Span;
-use crate::jingle::edit::{Edit, TrackOp};
-use crate::jingle::{Notes, Track};
+use crate::jingle::cursor::{Focus, Span};
+use crate::jingle::edit::{Edit, TrackOp, MS};
+use crate::jingle::{Jingle, Notes, Time, Track};
 use crate::sfx::conductor::{note_pitch, Filter, TrackMask};
 
 /// How far the transpose goes either way, in scale steps.
@@ -187,7 +188,7 @@ fn play(state: &State, named: &str, fx: &mut Vec<Effect>) {
     };
     let filter = Filter {
         tracks,
-        from: Filter::ALL.from,
+        ..Filter::ALL
     };
     fx.push(hear(state, named, filter));
 }
@@ -202,19 +203,37 @@ fn play_track(state: &State, t: usize, fx: &mut Vec<Effect>) {
     }
     let filter = Filter {
         tracks: TrackMask::only(t),
-        from: Filter::ALL.from,
+        ..Filter::ALL
     };
     fx.push(hear(state, name, filter));
 }
 
-/// The jingle selected played from the cursor's tick on.
+/// What a preview from the cursor `f` on lets through of `jingle` (every
+/// track): from its tick; on a track timed by seconds, every track from
+/// the tick that track starts on, and what is timed by seconds from as
+/// many milliseconds into its track as the cursor is into its own.
+pub fn from_cursor(jingle: &Jingle, f: Focus) -> Filter {
+    match jingle.tracks().get(f.track).and_then(Track::notes) {
+        Some(t) if t.time == Time::Secs => Filter {
+            from: t.start(),
+            secs: (t.at_secs * MS).round() as i32 + f.tick,
+            ..Filter::ALL
+        },
+        _ => Filter {
+            from: f.tick,
+            ..Filter::ALL
+        },
+    }
+}
+
+/// The jingle selected played from the cursor on ([`from_cursor`]).
 fn play_from(state: &State, fx: &mut Vec<Effect>) {
-    let Some(name) = name(state) else {
+    let (Some(name), Some(j)) = (name(state), jingle(state)) else {
         return;
     };
     let filter = Filter {
         tracks: mask(state),
-        from: state.sequencer.cursor.tick,
+        ..from_cursor(j, state.sequencer.cursor)
     };
     fx.push(hear(state, name, filter));
 }
@@ -298,10 +317,10 @@ pub(super) fn audition(state: &State, fx: &mut Vec<Effect>) {
     let Some(j) = jingle(state) else {
         return;
     };
-    let Some(t) = j.tracks().get(f.track).and_then(Track::grid) else {
+    let Some(t) = j.tracks().get(f.track).and_then(Track::notes) else {
         return;
     };
-    let Some(k) = f.note(t, tab.on(), Span::of(j).res) else {
+    let Some(k) = f.note(t, tab.on(), Span::of(j).on(t).res) else {
         return;
     };
     let Some(note) = pitch(state, t, k) else {

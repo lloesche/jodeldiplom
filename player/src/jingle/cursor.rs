@@ -1,27 +1,40 @@
 //! Where an editor of a jingle looks and the keys' cursor in it: the
 //! grid it shows ([`Span`]: from the earliest lead-in to the bar after its
 //! last note, in steps fine enough for every note, a sixteenth, a
-//! thirty-second or a sixty-fourth) and the cursor ([`Focus`]) with what a
+//! thirty-second or a sixty-fourth; a track timed by seconds shows its own,
+//! in milliseconds: [`Span::secs`]) and the cursor ([`Focus`]) with what a
 //! key asks there ([`Focus::press`]: it moves, or an [`Edit`] is made
 //! where it is). The window binds the keys (arrows, `enter`, `+`/`-`,
 //! shift with the arrows) to a [`Press`].
 
 use super::edit::{Edit, NoteOp, Reach, Row, TrackOp, BAR};
-use super::{Jingle, Notes, Track, TICKS};
+use super::{Jingle, Notes, Time, Track, TICKS};
 
 /// A beat's ticks.
 const BEAT: i32 = 4 * TICKS;
 
-/// The grid an editor shows of a jingle: ticks from its hit, `from` (a
-/// lead-in's, under 0) to `to`, in steps of `res` ticks.
+/// The step a track timed by seconds snaps to, milliseconds.
+pub const SNAP_MS: i32 = 5;
+/// A track timed by seconds' "beat" and "bar", milliseconds: its roll's
+/// patches a tenth of a second wide, the warmer one and the numbers each
+/// half second.
+const TENTH: i32 = 100;
+const HALF: i32 = 500;
+
+/// The grid an editor shows: positions on an axis (`time`'s: ticks from
+/// the jingle's hit on the grid, milliseconds from a track's start timed
+/// by seconds), `from` (a lead-in's, under 0) to `to`, in steps of `res`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
-    /// Its first tick (0, or a lead-in's beat before the hit).
+    /// Its first position (0, or a lead-in's beat before the hit).
     pub from: i32,
-    /// The tick after its last.
+    /// The position after its last.
     pub to: i32,
-    /// A step's ticks: a sixteenth, or less where notes need it.
+    /// A step's length: a sixteenth, or less where notes need it; by
+    /// seconds [`SNAP_MS`].
     pub res: i32,
+    /// What its positions count: ticks, or milliseconds.
+    pub time: Time,
 }
 
 impl Span {
@@ -37,9 +50,10 @@ impl Span {
             let start = t.start();
             for n in &t.notes {
                 let at = start + n.step;
+                let held = t.time.held(n);
                 from = from.min(at.div_euclid(BEAT) * BEAT);
-                to = to.max(at + Notes::held(n).unwrap_or(TICKS).max(1));
-                for v in [at, Notes::held(n).unwrap_or(0)] {
+                to = to.max(at + held.unwrap_or(TICKS).max(1));
+                for v in [at, held.unwrap_or(0)] {
                     while res > TICKS / 4 && v % res != 0 {
                         res /= 2;
                     }
@@ -50,6 +64,33 @@ impl Span {
             from,
             to: (to + BAR - 1).div_euclid(BAR).max(1) * BAR,
             res,
+            time: Time::Grid,
+        }
+    }
+
+    /// The seconds' grid of the track timed by seconds `t`, in
+    /// milliseconds from its start: to the half second after its latest
+    /// note's end (a tenth of a second past it at least; half a second at
+    /// least), in steps of [`SNAP_MS`].
+    pub fn secs(t: &Notes) -> Span {
+        let end = (t.notes.iter())
+            .map(|n| t.time.when(n) + t.time.held(n).unwrap_or(0).max(1))
+            .max()
+            .unwrap_or(0);
+        Span {
+            from: 0,
+            to: (end + TENTH).div_euclid(HALF).max(0) * HALF + HALF,
+            res: SNAP_MS,
+            time: Time::Secs,
+        }
+    }
+
+    /// The grid track `t`'s roll shows, this the jingle's: this on the
+    /// grid, its own timed by seconds ([`Span::secs`]).
+    pub fn on(self, t: &Notes) -> Span {
+        match t.time {
+            Time::Grid => self,
+            Time::Secs => Span::secs(t),
         }
     }
 
@@ -58,29 +99,47 @@ impl Span {
         ((self.to - self.from) / self.res).max(1) as u16
     }
 
-    /// The tick step `k` starts on.
+    /// The position step `k` starts on.
     pub fn tick(&self, k: u16) -> i32 {
         self.from + i32::from(k) * self.res
     }
 
-    /// The step tick `t` is on.
+    /// The step position `t` is on.
     pub fn step(&self, t: i32) -> u16 {
         ((t - self.from).div_euclid(self.res)).clamp(0, i32::from(self.steps()) - 1) as u16
     }
 
+    /// A beat's length on its axis (by seconds a tenth of a second).
+    pub fn beat(&self) -> i32 {
+        match self.time {
+            Time::Grid => BEAT,
+            Time::Secs => TENTH,
+        }
+    }
+
+    /// A bar's length on its axis (by seconds half a second).
+    pub fn bar(&self) -> i32 {
+        match self.time {
+            Time::Grid => BAR,
+            Time::Secs => HALF,
+        }
+    }
+
     /// The steps a beat.
     pub fn per_beat(&self) -> u16 {
-        (BEAT / self.res) as u16
+        (self.beat() / self.res).max(1) as u16
     }
 }
 
-/// Where the keys' cursor is: a track, a step (its tick from the hit), a
-/// row (the roll's; in the overview, the row of the note it is on).
+/// Where the keys' cursor is: a track, a step (on the track's axis: its
+/// tick from the hit on the grid, its milliseconds from its start timed by
+/// seconds), a row (the roll's; in the overview, the row of the note it is
+/// on).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Focus {
     /// The track.
     pub track: usize,
-    /// The tick from the hit.
+    /// Where on the track's axis.
     pub tick: i32,
     /// The row.
     pub row: Row,
@@ -144,7 +203,7 @@ impl Focus {
     /// first note (or the tonic, or its drum).
     pub fn start(jingle: &Jingle, track: usize) -> Focus {
         let row = (jingle.tracks.get(track))
-            .and_then(Track::grid)
+            .and_then(Track::notes)
             .map_or(Row::Degree(1), Notes::default_row);
         Focus {
             track,
@@ -156,18 +215,31 @@ impl Focus {
     /// The note of `t` the cursor is on: on its row; in the overview, else
     /// any there.
     pub fn note(&self, t: &Notes, on: On, res: i32) -> Option<usize> {
-        let step = self.tick - t.start();
+        let step = self.tick - t.origin();
         t.at(step, res, Some(self.row)).next().or_else(|| match on {
             On::Steps => t.at(step, res, None).next(),
             On::Roll => None,
         })
     }
 
+    /// Where the cursor at `self.tick` on the track `from` comes onto the
+    /// track `to`: where it was, both on the same axis; else onto a track
+    /// timed by seconds its start, onto one on the grid the tick the track
+    /// timed by seconds starts on.
+    fn tick_onto(&self, from: &Track, to: &Track) -> i32 {
+        let time = |t: &Track| t.notes().map_or(Time::Grid, |n| n.time);
+        match (time(from), time(to), from.notes()) {
+            (a, b, _) if a == b => self.tick,
+            (_, Time::Secs, _) => 0,
+            (_, Time::Grid, n) => n.map_or(0, Notes::start),
+        }
+    }
+
     /// Whether `press` (up or down) in `track`'s roll leaves its rows: off
     /// its top or bottom row, a drum's one row, a track off the grid's
     /// none.
     fn leaves(&self, track: &Track, press: Press) -> bool {
-        match (track.grid(), self.row) {
+        match (track.notes(), self.row) {
             (Some(t), Row::Degree(d)) if t.drum.is_none() => match press {
                 Press::Up => d >= t.scale.top(),
                 _ => d <= 1,
@@ -195,19 +267,21 @@ impl Focus {
             (true, Some(_)) => Row::Drum,
             (true, None) => Row::Degree(if down { t.scale.top() } else { 1 }),
             (false, _) => {
-                let there = t.at(self.tick - t.start(), res, None).next();
+                let there = t.at(self.tick - t.origin(), res, None).next();
                 there.map_or_else(|| t.default_row(), |k| Row::of(&t.notes[k]))
             }
         }
     }
 
     /// What `press` comes to with track `open` unfolded (none: none) in
-    /// `jingle` shown over `span`.
-    pub fn press(self, press: Press, open: Option<usize>, span: Span, jingle: &Jingle) -> Answer {
+    /// `jingle` shown over `span` (a track timed by seconds over its own:
+    /// [`Span::on`]).
+    pub fn press(self, press: Press, open: Option<usize>, grid: Span, jingle: &Jingle) -> Answer {
         let moved = |focus: Focus| Answer { focus, edit: None };
         let Some(track) = jingle.tracks.get(self.track) else {
             return moved(self);
         };
+        let span = track.notes().map_or(grid, |t| grid.on(t));
         let on = self.on(open);
         let res = span.res;
         let last = span.tick(span.steps() - 1);
@@ -215,9 +289,9 @@ impl Focus {
             (Press::Left | Press::Right, _) => {
                 // A held note under the cursor is one step: off its start
                 // to the left, past its end to the right.
-                let held = track.grid().and_then(|t| {
+                let held = track.notes().and_then(|t| {
                     let n = &t.notes[self.note(t, on, res)?];
-                    Some((t.start() + n.step, Notes::held(n)?))
+                    Some((t.origin() + t.time.when(n), t.time.held(n)?))
                 });
                 let tick = match (press, held) {
                     (Press::Left, Some((start, _))) => start - res,
@@ -248,22 +322,29 @@ impl Focus {
                     return moved(self);
                 }
                 let down = press == Press::Down;
-                let row = match jingle.tracks[to].grid() {
-                    Some(t) => self.row_onto(t, open == Some(to), down, res),
+                let onto = &jingle.tracks[to];
+                let at = Focus {
+                    track: to,
+                    tick: self.tick_onto(track, onto),
+                    ..self
+                };
+                let row = match onto.notes() {
+                    Some(t) => at.row_onto(t, open == Some(to), down, grid.on(t).res),
                     None => self.row,
                 };
-                return moved(Focus {
-                    track: to,
-                    row,
-                    ..self
-                });
+                return moved(Focus { row, ..at });
             }
             _ => {}
         }
-        let Some(t) = track.grid() else {
+        // The overview edits the notes on the grid; a roll any track's.
+        let notes = match on {
+            On::Steps => track.grid(),
+            On::Roll => track.notes(),
+        };
+        let Some(t) = notes else {
             return moved(self);
         };
-        let step = self.tick - t.start();
+        let step = self.tick - t.origin();
         let note = self.note(t, on, res);
         let edit = |edit: Edit, row: Row| Answer {
             focus: Focus { row, ..self },
@@ -315,7 +396,7 @@ impl Focus {
             }),
             (Press::Longer | Press::Shorter, _) => note.map_or(moved(self), |k| {
                 let n = &t.notes[k];
-                let len = match (press, Notes::held(n)) {
+                let len = match (press, t.time.held(n)) {
                     (Press::Longer, None) => Some(res),
                     (Press::Longer, Some(l)) => Some(l + res),
                     (_, Some(l)) if l > res => Some(l - res),
@@ -330,7 +411,7 @@ impl Focus {
                 if to == self.tick {
                     return moved(self);
                 }
-                let step = n.step + to - self.tick;
+                let step = t.time.when(n) + to - self.tick;
                 let row = Row::of(n);
                 Answer {
                     focus: Focus { tick: to, ..self },
@@ -388,7 +469,8 @@ mod tests {
             Span {
                 from: -960,
                 to: 2 * BAR,
-                res: 120
+                res: 120,
+                time: Time::Grid,
             }
         );
         assert_eq!(span.step(-960), 0);
@@ -401,7 +483,8 @@ mod tests {
             Span {
                 from: 0,
                 to: BAR,
-                res: 240
+                res: 240,
+                time: Time::Grid,
             }
         );
         let fine = jingle("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ step = 60, degree = 1 }]\n");

@@ -15,7 +15,8 @@
 //! folding and the next unfolding (`gui-sequencer-between`), a drum's
 //! (`gui-sequencer-drum`), with no song's key (`gui-sequencer-nosong`), a
 //! track off the grid unfolded into its settings
-//! (`gui-sequencer-settings`) and asking a name for Save as
+//! (`gui-sequencer-settings`), a track timed by seconds unfolded into its
+//! seconds' roll (`gui-sequencer-seconds`) and asking a name for Save as
 //! (`gui-sequencer-save-as`); the Themes tab with an event's jingle list
 //! searched (`gui-themes-picker`), its swaps (`gui-themes-swaps`), lines of
 //! the user's set back, deleted and broken (`gui-themes-mine`,
@@ -1036,6 +1037,28 @@ fn main() {
                 use jodeldiplom::core::sequencer::SeqAction;
                 let shower = SeqAction::Grid(GridAction::Track(Some(2)));
                 sequencer_on(&state, "payout", &[shower])
+            }),
+            ("sequencer-seconds", {
+                // The reels' pips (a track timed by seconds) unfolded: its
+                // roll on its own seconds, the cursor on a pip, its foot
+                // and its settings under it.
+                use jodeldiplom::core::sequencer::grid::GridAction;
+                use jodeldiplom::core::sequencer::SeqAction;
+                use jodeldiplom::jingle::cursor::Focus;
+                use jodeldiplom::jingle::edit::Row;
+                let focus = Focus {
+                    track: 1,
+                    tick: 130,
+                    row: Row::Degree(9),
+                };
+                sequencer_on(
+                    &state,
+                    "lost-x32",
+                    &[
+                        SeqAction::Grid(GridAction::Track(Some(1))),
+                        SeqAction::Grid(GridAction::Press { focus, edit: None }),
+                    ],
+                )
             }),
             ("sequencer-save-as", {
                 // The tick asked to be saved as a jingle of its own.

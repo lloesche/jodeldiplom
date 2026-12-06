@@ -75,7 +75,20 @@ pub(super) fn settle(state: &mut State) {
 /// tracks muted or soloed following the tracks ([`remap_track`]; a track
 /// added chosen); one refused said. Whether it was made.
 pub(super) fn edit(state: &mut State, e: &Edit) -> bool {
-    let Some((name, now)) = name(state).map(str::to_owned).zip(jingle(state)) else {
+    let Some(name) = name(state).map(str::to_owned) else {
+        return false;
+    };
+    if let Edit::Track {
+        op: TrackOp::Jingle(inside),
+        ..
+    } = e
+    {
+        if !may_play_inside(state, &name, inside) {
+            state.info(format!("Not so: {inside} cannot play inside {name}"));
+            return false;
+        }
+    }
+    let Some(now) = jingle(state) else {
         return false;
     };
     match now.applied(e) {
@@ -96,6 +109,28 @@ pub(super) fn edit(state: &mut State, e: &Edit) -> bool {
     tab.hearing.follow(e);
     select_track(state, chosen);
     settle(state);
+    true
+}
+
+/// Whether the jingle `inside` may be played inside the jingle `name`:
+/// the library has it, and it is not `name`, nor plays `name` inside it
+/// (through others too), so no jingle comes to play itself.
+pub fn may_play_inside(state: &State, name: &str, inside: &str) -> bool {
+    use crate::library::Item;
+    if state.jingles.get(inside).is_none() {
+        return false;
+    }
+    let mut seen: Vec<String> = Vec::new();
+    let mut next = vec![inside.to_owned()];
+    while let Some(n) = next.pop() {
+        if n == name {
+            return false;
+        }
+        if !seen.contains(&n) {
+            next.extend(state.jingles.get(&n).map(Item::names).unwrap_or_default());
+            seen.push(n);
+        }
+    }
     true
 }
 

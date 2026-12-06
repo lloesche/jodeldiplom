@@ -6,10 +6,11 @@
 //! or a removal confirmed, and the jingle in its sequencer ([`SeqView`]):
 //! its tracks over its grid (the track chosen, the keys' cursor and
 //! whether the keys are the grid's, the song's key, the tracks muted or
-//! soloed), and for the track chosen its settings ([`Knob`]: off the grid
-//! all of them, on it its level), the instruments it can be played on and
-//! the patches it plays in the theme heard through; on the grid, the note
-//! under the cursor in its roll; the previews' transpose and theme. Its
+//! soloed), and for the track chosen its settings ([`Knob`]), the
+//! instruments it can be played on (a jingle inside: the jingles it may
+//! play) and the patches it plays in the theme heard through; on a track
+//! of notes, the note under the cursor in its roll; the previews'
+//! transpose and theme. Its
 //! outline ([`SequencerView`]'s `Display`) is what the shots write.
 
 use std::fmt;
@@ -20,11 +21,11 @@ use jodel_rhythm::key::Key;
 use super::header::{origin_said, PromptView};
 use crate::core::book::Status;
 use crate::core::header::{self, Can, Search};
-use crate::core::sequencer::{self, preview, JingleLibrary};
+use crate::core::sequencer::{self, grid, preview, JingleLibrary};
 use crate::core::State;
 use crate::jingle::cursor::{Focus, On, Span};
 use crate::jingle::knobs::{knobs, Knob};
-use crate::jingle::{Jingle, Note};
+use crate::jingle::{Jingle, Note, Track};
 use crate::library::Origin;
 
 /// The tab.
@@ -99,6 +100,10 @@ pub struct SeqView {
     /// The instruments a track can be played on: every one of the
     /// library's, by name.
     pub instruments: Vec<String>,
+    /// The jingles the chosen jingle inside may play (none playing the
+    /// jingle selected: [`grid::may_play_inside`]), by name; none for any
+    /// other track.
+    pub inside: Vec<String>,
     /// The patches the chosen track's instrument plays in the theme heard
     /// through, by name (a layered one's each layer's, swaps and all).
     pub plays: Vec<String>,
@@ -167,13 +172,20 @@ impl SeqView {
         let jingle = sequencer::jingle(state)?.clone();
         let span = Span::of(&jingle);
         let chosen = tab.track.and_then(|t| jingle.tracks().get(t));
-        let note = chosen.and_then(|t| t.grid()).and_then(|t| {
+        let note = chosen.and_then(Track::notes).and_then(|t| {
             if Some(tab.cursor.track) != tab.track {
                 return None;
             }
-            let k = tab.cursor.note(t, On::Roll, span.res)?;
+            let k = tab.cursor.note(t, On::Roll, span.on(t).res)?;
             Some((k, t.notes[k]))
         });
+        let inside = match chosen {
+            Some(Track::Jingle(_)) => (catalog_names(state))
+                .filter(|n| grid::may_play_inside(state, &jingle.name, n))
+                .map(str::to_owned)
+                .collect(),
+            _ => Vec::new(),
+        };
         let naming = (tab.naming.as_ref())
             .filter(|(t, _)| Some(*t) == tab.track)
             .map(|(_, n)| n.clone());
@@ -199,12 +211,18 @@ impl SeqView {
             instruments: (catalog.shelf.entries().iter())
                 .map(|e| e.name.clone())
                 .collect(),
+            inside,
             plays,
             hearing: tab.hearing.clone(),
             theme: theme.to_owned(),
             jingle: Rc::new(jingle),
         })
     }
+}
+
+/// The jingles' names, in the library's order.
+fn catalog_names(state: &State) -> impl Iterator<Item = &str> + '_ {
+    (state.catalog.jingles.entries().iter()).map(|e| e.name.as_str())
 }
 
 /// The outline: the search, the jingles listed (the selected one marked,
@@ -266,7 +284,7 @@ impl fmt::Display for SeqView {
         for (k, t) in m.tracks().iter().enumerate() {
             let mark = if Some(k) == self.track { ">" } else { " " };
             let (what, layer) = t.label();
-            let notes = t.grid().map_or(0, |n| n.notes.len());
+            let notes = t.notes().map_or(0, |n| n.notes.len());
             let heard = if self.hearing.heard(k) {
                 ""
             } else {

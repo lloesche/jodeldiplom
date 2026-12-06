@@ -113,7 +113,7 @@ pub fn place(jingle: &Jingle, open: Option<usize>, cursor: Focus) -> ((f32, f32)
     let unfolded = |k: usize| jingle.tracks().get(k).filter(|_| open == Some(k));
     let height = |k: usize| unfolded(k).map_or(ROW, track::height);
     let top = HEADER + GAP + (0..t).map(|k| height(k) + GAP).sum::<f32>();
-    let line = unfolded(t).and_then(Track::grid).map_or((0.0, ROW), |n| {
+    let line = unfolded(t).and_then(Track::notes).map_or((0.0, ROW), |n| {
         let (from, high) = roll::row_span(n, cursor.row);
         (ROW + from, high)
     });

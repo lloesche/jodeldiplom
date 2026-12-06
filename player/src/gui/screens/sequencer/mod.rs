@@ -7,11 +7,14 @@
 //! click loads a jingle, its ▶ plays it), and the jingle in its sequencer
 //! beside it ([`editor`]: what is heard and how across its top, its
 //! tracks a row each, the track chosen unfolded in its place into its
-//! roll or settings: [`track`]). A setting's slider holds the pointer
+//! roll and its foot ([`foot`]) and its settings ([`settings`]):
+//! [`track`]). A setting's slider holds the pointer
 //! ([`Grab::SeqKnob`](crate::gui::pointer::Grab::SeqKnob)).
 
 pub mod editor;
+pub mod foot;
 pub mod list;
+pub mod settings;
 pub mod track;
 
 pub use editor::{row_id, PLAY, PLAY_FROM, ROLL, TRACKS};

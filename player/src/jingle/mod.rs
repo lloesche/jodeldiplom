@@ -32,6 +32,8 @@ mod check;
 pub mod cursor;
 pub mod edit;
 pub mod knobs;
+#[cfg(test)]
+mod reach;
 mod rename;
 mod set;
 #[cfg(test)]

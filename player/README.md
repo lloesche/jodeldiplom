@@ -1944,11 +1944,22 @@ itself) and **From cursor** (the jingle from the cursor's step on);
 under it its piano roll on the same columns as the other rows (a note
 dragged moves it, its end held makes it longer), its scale and "follows
 transpose" (a pitched track's), and the note's panel (fixed or a range,
-held or one-shot, its velocity). A track that is not a grid of notes (a
-coin's clink, a shower, the glitter, the payout's climb, the announcer,
-a jingle inside) unfolds into its settings as sliders. A note pressed or
-placed sounds once on its track's instrument at its pitch, and again at
-each new pitch it is dragged to.
+held or one-shot, in ticks or bars, its velocity, pan, detune and
+voice). A track of notes timed by seconds (the reels running down, a
+register's mechanism) unfolds into a piano roll on its own columns: its
+seconds from its start in steps of 5 ms, a ruler in tenths of a second,
+everything else as on the grid (From cursor plays from its seconds).
+Then every track's settings, two a line: whatever its file can say is
+set there (a track's timing, when it plays, its start, register, drum,
+spread, echo, level by size, brightness, what calls it off, whether the
+jingle lasts to it; a coin's clink, a shower, the glitter, the payout's
+climb, the announcer and a jingle inside each their own), with lines of
+their own for a coin's instruments and degrees, keyless notes, a scale
+off the grid and the jingle a jingle inside plays (never one that plays
+this one). A track changed from the grid to seconds, or back, is
+retimed at 120 beats a minute. A note pressed or placed sounds once on
+its track's instrument at its pitch, and again at each new pitch it is
+dragged to.
 
 | Key | Sequencer tab |
 |---|---|

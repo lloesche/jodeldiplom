@@ -509,6 +509,77 @@ fn a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch() {
     assert_eq!(struck(&fx).len(), 1, "{fx:?}");
 }
 
+/// A track timed by seconds (the reels' ticks) edited in its roll: a note
+/// placed at so many milliseconds is heard; the keys move it a few
+/// milliseconds later and hold it; From cursor plays from its
+/// milliseconds (every track from where it starts); delete takes it away,
+/// and an undo puts it back.
+#[test]
+fn a_track_timed_by_seconds_is_edited_in_its_roll() {
+    use crate::jingle::cursor::SNAP_MS;
+    let mut state = on("lost-x32");
+    grid(&mut state, GridAction::Track(Some(0)));
+    let ticks = |s: &State| jingle(s).unwrap().tracks()[0].notes().unwrap().clone();
+    let before = ticks(&state).notes.len();
+    assert_eq!(ticks(&state).time, crate::jingle::Time::Secs);
+    let at = Focus {
+        track: 0,
+        tick: 700,
+        row: Row::Drum,
+    };
+    let place = Edit::track(
+        0,
+        TrackOp::Toggle {
+            step: 700,
+            width: SNAP_MS,
+            row: Row::Drum,
+            reach: Reach::Cell,
+        },
+    );
+    let fx = grid(
+        &mut state,
+        GridAction::Press {
+            focus: at,
+            edit: Some(place),
+        },
+    );
+    let placed = ticks(&state);
+    assert_eq!(placed.notes.len(), before + 1);
+    assert_eq!(placed.notes.last().unwrap().secs, 0.7);
+    assert_eq!(struck(&fx).len(), 1, "heard: {fx:?}");
+    op(&mut state, Op::Seq(Press::Later));
+    op(&mut state, Op::Seq(Press::Longer));
+    let n = *ticks(&state).notes.last().unwrap();
+    assert_eq!((n.secs, n.hold), (0.705, Some(0.005)));
+    assert_eq!(state.sequencer.cursor.tick, 705);
+    let from = heard(&listen(&mut state, Listen::FromCursor))[0].filter;
+    assert_eq!((from.from, from.secs), (0, 705));
+    op(&mut state, Op::Seq(Press::Delete));
+    assert_eq!(ticks(&state).notes.len(), before);
+    op(&mut state, Op::Undo);
+    assert_eq!(ticks(&state).notes.len(), before + 1);
+}
+/// A jingle inside steps to another of the library, never to one that
+/// plays the jingle it is in (itself, or through others): offered none
+/// such, and refused with a notice.
+#[test]
+fn a_jingle_inside_never_plays_itself() {
+    let mut state = on("phrase-diva");
+    grid(&mut state, GridAction::Track(Some(1)));
+    let inside = crate::view::sequencer::SeqView::of(&state).unwrap().inside;
+    assert!(inside.iter().any(|n| n == "zap"), "{inside:?}");
+    assert!(!inside.iter().any(|n| n == "phrase-diva"));
+    let to = |name: &str| GridAction::Edit(Edit::track(1, TrackOp::Jingle(name.into())));
+    grid(&mut state, to("zap"));
+    let crate::jingle::Track::Jingle(sub) = &jingle(&state).unwrap().tracks()[1] else {
+        panic!("a jingle inside");
+    };
+    assert_eq!(sub.jingle, "zap");
+    let before = jingle(&state).unwrap().clone();
+    grid(&mut state, to("phrase-diva"));
+    assert_eq!(jingle(&state), Some(&before));
+    assert!(state.message.is_some(), "said why");
+}
 /// A built-in jingle edited, saved (the user's file over it), edited
 /// again and the edit undone, then set back as built after a
 /// confirmation.

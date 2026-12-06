@@ -1844,8 +1844,8 @@ really found, as its workers tell it: never a progress they did not tell.
   the rows' columns (a note's body dragged moves it, its end makes it
   longer or shorter; a press that does not move changes nothing; a press
   on or just beside a note never takes it away), its
-  scale and "follows transpose" on a pitched track, the note's panel; off
-  the grid its settings as sliders. A track added and the one chosen
+  scale and "follows transpose" on a pitched track, the note's panel; then
+  every track's settings (S5). A track added and the one chosen
   taken away are the head's. Every edit is a
   draft of the jingle, checked as its file is (one refused changes
   nothing and says why); the game plays a jingle as kept or as built.
@@ -1906,6 +1906,37 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_keys_move_and_delete_the_note_there` (`core::sequencer`)
   - `keys_move_the_cursor_and_edit_where_it_is` (`jingle::cursor`)
   - `keys_move_and_delete_the_note_there` (`jingle::cursor`)
+- **S5.** Every key a track's file holds is edited in its row unfolded,
+  whatever its kind. A track of notes timed by seconds (the reels'
+  ticks) unfolds into a piano roll as one on the grid does, on columns of
+  its own: its seconds from its start in steps of 5 ms, a ruler in
+  tenths of a second; a press on an empty cell adds a note at its
+  milliseconds (heard), a note's body dragged moves it, its end holds it
+  longer or shorter, the keys as on the grid (a step 5 ms), `del` takes
+  it away, From cursor plays from its milliseconds (every other track
+  from where it starts), each edit undone as any. Under a roll the note's
+  pitch, length (in ticks or bars on the grid, milliseconds by seconds),
+  velocity, pan, detune and voice; then the track's settings, two a line
+  (a number a slider, a choice its segments; what a file may leave out
+  "off" or "on" first, its own settings shown while it is on): a track of
+  notes' timing (changed between the grid and seconds, its notes retimed
+  at 120 beats a minute), when it plays, what its start counts from, its
+  start in bars, ticks and seconds, register, degrees or a drum and its
+  note, spread, echo, level by size, brightness, what calls it off and
+  whether the jingle lasts to its last note; each other kind's numbers
+  and choices. Lines of their own for what is not a number: a coin's
+  instruments and degrees (a step either way, one added, the last taken
+  away), keyless notes (nothing, the chord, a note, notes in turn), a
+  scale off the grid, the jingle a jingle inside plays (none that plays
+  this one). A track's kind is what it is, and a climb's scale and
+  keyless notes are the chord's.
+  - `every_key_of_every_track_is_edited_by_the_sequencer` (`jingle::reach`)
+  - `every_key_s_tracks_write_every_field` (`jingle::reach`)
+  - `a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds` (`gui::widgets::sequencer`)
+  - `a_track_timed_by_seconds_is_edited_in_its_roll` (`core::sequencer`)
+  - `a_preview_plays_a_track_timed_by_seconds_from_its_milliseconds` (`sfx::conductor`)
+  - `a_track_retimes_and_takes_every_list` (`jingle::edit`)
+  - `a_jingle_inside_never_plays_itself` (`core::sequencer`)
 
 ## Themes
 

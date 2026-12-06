@@ -5,7 +5,12 @@
 //! names' column, the tonics' rows tinted; a drum's track one row. Its
 //! columns the steps (as fine as the notes need), across as every row's
 //! ([`super::steps_across`]), the beats sunk into the felt as in a folded
-//! row, a ruler's ticks over them. The notes are clay bars over their
+//! row, a ruler's ticks over them. A track timed by seconds lies on its
+//! own columns ([`super::Span::on`]): its seconds from its start in steps
+//! of a few milliseconds, a patch and a ruler's number each tenth of a
+//! second, every press and drag on them as on the grid's (its notes'
+//! `secs` and `hold` what a move and a stretch set). The notes are clay
+//! bars over their
 //! steps on their rows (a range over all its rows; one played as its patch
 //! holds it a short pill; two ranges over one row at once each half of
 //! it). A press on an empty cell adds a note
@@ -64,7 +69,7 @@ pub struct Roll {
     bounds: Rectangle,
     span: super::Span,
     rows: Rows,
-    /// The track's start from the hit, ticks.
+    /// Where the track's axis's naught lies ([Notes::origin]).
     start: i32,
 }
 
@@ -139,7 +144,7 @@ impl Move {
         (rows, span): (Rows, super::Span),
         (steps, up): (i32, i32),
     ) -> Option<Action> {
-        let t = jingle.tracks().get(self.track)?.grid()?;
+        let t = jingle.tracks().get(self.track)?.notes()?;
         let k = t.notes.iter().position(|n| *n == self.note)?;
         let last = span.tick(span.steps() - 1);
         let tick = (self.tick + steps * span.res).clamp(span.from, last);
@@ -147,11 +152,11 @@ impl Move {
             Row::Drum => Row::Drum,
             Row::Degree(_) => rows.at((rows.place(self.row) + up).clamp(0, rows.count() - 1)),
         };
-        let step = tick - t.start();
-        if (step, row) == (self.note.step, Row::of(&self.note)) {
+        let step = tick - t.origin();
+        if (step, row) == (t.time.when(&self.note), Row::of(&self.note)) {
             return None;
         }
-        let next = self.note.moved_to(step, row).ok()?;
+        let next = t.moved(&self.note, step, row).ok()?;
         let edit = Edit::note(self.track, k, NoteOp::Move { step, row });
         jingle.applied(&edit).ok()?;
         self.note = next;
@@ -222,13 +227,13 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
             Down::End(Drag {
                 track,
                 note,
-                tick: t.start() + n.step,
-                len: Notes::held(n),
+                tick: t.origin() + t.time.when(n),
+                len: t.time.held(n),
             })
         }
         Hit::Note(k) => {
             let n = t.notes[k];
-            let tick = t.start() + n.step;
+            let tick = t.origin() + t.time.when(&n);
             // The cursor keeps the row it is on where the note holds it (a
             // range's other rows); the move goes from the note's lowest.
             let row = focus
@@ -252,7 +257,7 @@ pub fn down(hit: Hit, track: usize, t: &Notes, focus: Option<Focus>, res: i32) -
             edit: Some(Edit::track(
                 track,
                 TrackOp::Toggle {
-                    step: tick - t.start(),
+                    step: tick - t.origin(),
                     width: res,
                     row,
                     reach: Reach::Cell,
@@ -268,9 +273,9 @@ impl Roll {
     pub fn window(bounds: Rectangle, t: &Notes, view: &View) -> Roll {
         Roll {
             bounds,
-            span: view.span,
+            span: view.span.on(t),
             rows: Rows::of(t, view.key),
-            start: t.start(),
+            start: t.origin(),
         }
     }
 
@@ -282,6 +287,11 @@ impl Roll {
     /// Its rows.
     pub fn rows(&self) -> Rows {
         self.rows
+    }
+
+    /// Its columns' grid: the jingle's, or a track timed by seconds' own.
+    pub fn span(&self) -> super::Span {
+        self.span
     }
 
     /// The steps' grid: the rows and the columns.
@@ -349,7 +359,7 @@ impl Roll {
         let band = self.row(high).union(&self.row(low));
         let gap = (self.row_height() * 0.14).clamp(1.5, 4.0);
         let h = (band.height - gap) / lanes as f32;
-        let (x, width) = self.columns().bar(self.start + n.step, Notes::held(n));
+        let (x, width) = (self.columns()).bar(self.start + t.time.when(n), t.time.held(n));
         Rectangle::new(
             Point::new(x, band.y + gap / 2.0 + lane as f32 * h),
             Size::new(width, h - if lanes > 1 { 1.0 } else { 0.0 }),
@@ -412,11 +422,12 @@ fn within(r: Rectangle, grid: Rectangle, room: f32) -> Rectangle {
 /// drawn over one row), and how many there are.
 fn lane(t: &Notes, k: usize) -> (usize, usize) {
     let n = &t.notes[k];
-    let end = |n: &Note| n.step + Notes::held(n).unwrap_or(1).max(1);
+    let end = |n: &Note| t.time.when(n) + t.time.held(n).unwrap_or(1).max(1);
     let with: Vec<usize> = (0..t.notes.len())
         .filter(|&j| {
             let m = &t.notes[j];
-            m.degree == n.degree && m.detune == n.detune && m.step < end(n) && n.step < end(m)
+            let (a, b) = (t.time.when(m), t.time.when(n));
+            m.degree == n.degree && m.detune == n.detune && a < end(n) && b < end(m)
         })
         .collect();
     let lane = with.iter().position(|&j| j == k).unwrap_or(0);
@@ -441,8 +452,8 @@ pub fn row_span(t: &Notes, row: Row) -> (f32, f32) {
     (HEADER + from_top * high, high)
 }
 
-/// The piano roll of `jingle`'s track `track` (a track of notes on the
-/// grid; else nothing), as `view` has it, filling what it is laid out in;
+/// The piano roll of `jingle`'s track `track` (a track of notes; else
+/// nothing), as `view` has it, filling what it is laid out in;
 /// what is pressed is said as `on_action` makes it of an [`Action`].
 pub fn piano_roll<'a, Message: 'a>(
     jingle: Rc<Jingle>,
@@ -465,9 +476,9 @@ pub fn piano_roll<'a, Message: 'a>(
     plated(words, recipe).width(Fill).height(Fill).into()
 }
 
-/// `jingle`'s track `track`'s notes, if it is a track of notes on the grid.
+/// `jingle`'s track `track`'s notes, if it is a track of notes.
 fn notes(jingle: &Jingle, track: usize) -> Option<&Notes> {
-    jingle.tracks().get(track)?.grid()
+    jingle.tracks().get(track)?.notes()
 }
 
 /// The roll's felt and clay over `roll` (the window's frame) for track
@@ -501,7 +512,7 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
     let hit = cursor.position().and_then(|p| roll.hit(p, t));
     let over = |k: usize| matches!(hit, Some(Hit::Note(j) | Hit::End(j)) if j == k);
     let focus = view.cursor(On::Roll).filter(|f| f.track == track);
-    let focused = focus.and_then(|f| f.note(t, On::Roll, view.span.res));
+    let focused = focus.and_then(|f| f.note(t, On::Roll, roll.span.res));
     if let Some(f) = focus.filter(|_| view.keys && focused.is_none()) {
         // Inside the grid: clear of the ruler and the stitches.
         let cell = within(roll.cell(f.tick, f.row), roll.grid(), 2.0);
@@ -520,7 +531,7 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
         } else {
             body
         };
-        let by = note_hand(track, t.start() + note.step, Row::of(note));
+        let by = note_hand(track, t.origin() + t.time.when(note), Row::of(note));
         let r = (radius::CONTROL * 0.7)
             .min(body.height / 2.0)
             .min(body.width / 2.0);
@@ -617,7 +628,7 @@ impl<Message> Program<Message> for Sheet<'_, Message> {
                 *held = Held::default();
                 let hit = roll.hit(at, t)?;
                 let focus = self.view.focus;
-                let down = down(hit, self.track, t, focus, self.view.span.res);
+                let down = down(hit, self.track, t, focus, roll.span.res);
                 *held = Held::pressed(down.grip(), at);
                 match down.say() {
                     Some(action) => say(action, By::Press),

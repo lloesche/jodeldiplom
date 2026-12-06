@@ -191,8 +191,9 @@ fn the_sequencer_edits_plays_and_saves_a_jingle() {
 
 /// A track chosen by a press on its name (low in the rows, in view while
 /// none is unfolded): what the window runs then scrolls the rows so its
-/// row shows whole as it will be unfolded; its name pressed again folds
-/// it; its `M` mutes it.
+/// row shows as it will be unfolded (whole where it fits, else the
+/// cursor's line in its roll); its name pressed again folds it; its `M`
+/// mutes it.
 #[test]
 fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     use iced::advanced::widget::operation::Outcome;
@@ -249,13 +250,20 @@ fn choosing_a_track_by_pointer_keeps_its_row_in_view() {
     sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
         Instant::now(),
     ))]);
-    // Shown whole, scrolled (unfolded: a window new to it lays it out
-    // whole at once).
+    // Scrolled (unfolded: a window new to it lays it out whole at once):
+    // shown whole where it fits, else the cursor's line in its roll.
     let found = sim.find(id).unwrap();
     let (laid, shows) = (found.bounds(), found.visible_bounds());
+    assert!((laid.height - unfolded).abs() < 0.5, "{laid:?}");
+    // Its top in view, as far down as it must be.
+    let cursor = shown(&gui).sequencer.cursor;
+    let ((top, _), (_, line)) = tab::editor::place(&m, Some(track), cursor);
+    let need = match unfolded <= seen.height {
+        true => laid.height,
+        false => line - top,
+    };
     assert!(
-        (laid.height - unfolded).abs() < 0.5
-            && shows.is_some_and(|v| (v.height - laid.height).abs() < 0.5),
+        shows.is_some_and(|v| v.y >= seen.y - 0.5 && v.height >= need - 0.5),
         "the row unfolded is out of view: {laid:?} shows {shows:?} in {seen:?}"
     );
     drop(sim);

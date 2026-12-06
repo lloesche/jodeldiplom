@@ -7,7 +7,7 @@ use super::scale::Rows;
 use super::steps::{self, Hit, Lane};
 use super::{note_hand, Action, Columns, Focus, Row, Span, View};
 use crate::jingle::edit::{Edit, NoteOp, Reach, TrackOp};
-use crate::jingle::{Degree, Jingle, Notes, Scale};
+use crate::jingle::{Degree, Jingle, Notes, Scale, Time};
 
 /// A jingle of a melody (a chord on its first step, a held note, a range,
 /// two drawn on one row at once), a drum, and a clink off the grid.
@@ -58,7 +58,7 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 fn notes(m: &Jingle, t: usize) -> &Notes {
-    m.tracks()[t].grid().unwrap()
+    m.tracks()[t].notes().unwrap()
 }
 
 /// Steps across an area: where each tick lies, which step a point is on,
@@ -70,6 +70,7 @@ fn columns_place_steps_across() {
         from: -960,
         to: 3840,
         res: 240,
+        time: Time::Grid,
     };
     let c = Columns::new(bounds(200.0, 10.0), span);
     assert_eq!(c.steps(), 20);
@@ -633,4 +634,118 @@ fn the_pieces_are_the_jingle_s() {
         ),
         before
     );
+}
+
+/// The reels running down (a track timed by seconds: a tick at once, one
+/// 25 ms on) and a "wah" at 0.54 s held 0.27 s.
+fn reels() -> Jingle {
+    Jingle::read(
+        "test",
+        "lands = \"now\"
+[[track]]
+kind = \"notes\"
+instrument = \"Tick\"
+time = \"secs\"
+drum = 60
+notes = [{ vel = 0.6 }, { secs = 0.025, vel = 0.6 }]
+[[track]]
+kind = \"notes\"
+instrument = \"Wah\"
+time = \"secs\"
+scale = \"pentatonic\"
+notes = [{ secs = 0.54, degree = 1, hold = 0.27 }]
+",
+    )
+    .unwrap()
+}
+
+/// A track timed by seconds lies on its own columns (its seconds, in
+/// steps of a few milliseconds, not the jingle's grid): a note's bar from
+/// its seconds over its hold; a press on an empty cell adds a note at its
+/// milliseconds; its end dragged holds it longer, its body dragged moves
+/// it on the milliseconds' steps and rows: each edit sets its seconds and
+/// hold.
+#[test]
+fn a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds() {
+    use crate::jingle::cursor::SNAP_MS;
+    let mut m = reels();
+    let v = view(&m);
+    let t = notes(&m, 1).clone();
+    let roll = Roll::local(Size::new(900.0, 600.0), &t, &v);
+    assert_eq!(roll.span(), Span::secs(&t));
+    assert_eq!((roll.span().from, roll.span().to), (0, 1000));
+    assert_eq!((roll.span().res, roll.span().time), (SNAP_MS, Time::Secs));
+    let c = roll.columns();
+    let wah = roll.note(&t, 0);
+    assert!(wah.x > c.x(540) && wah.x < c.x(545), "{wah:?}");
+    assert!((wah.x + wah.width - c.x(810)).abs() < 3.0, "{wah:?}");
+    // A press on an empty cell: a note added there, at its milliseconds.
+    let cell = roll.cell(100, Row::Degree(3));
+    let hit = roll.hit(cell.center(), &t).unwrap();
+    assert_eq!(
+        hit,
+        roll::Hit::Cell {
+            tick: 100,
+            row: Row::Degree(3)
+        }
+    );
+    let Some(Action::Press {
+        edit: Some(add), ..
+    }) = roll::down(hit, 1, &t, None, SNAP_MS).say()
+    else {
+        panic!("a note added");
+    };
+    let mut added = m.clone();
+    added.apply(&add).unwrap();
+    let n = &notes(&added, 1).notes[0];
+    assert_eq!(
+        (n.secs, n.degree, n.hold),
+        (0.1, Some(Degree::Of(3)), Some(0.005))
+    );
+    // Its end dragged: held to 0.9 s, in milliseconds.
+    let end = Point::new(wah.x + wah.width - 1.0, wah.center_y());
+    assert_eq!(roll.hit(end, &t), Some(roll::Hit::End(0)));
+    let grip = roll::down(roll::Hit::End(0), 1, &t, None, SNAP_MS).grip();
+    let mut held = Held::pressed(grip, end);
+    let out = Point::new(c.x(900) + 1.0, end.y);
+    let stretch = Edit::note(1, 0, NoteOp::Stretch(Some(360)));
+    assert_eq!(
+        held.moved(&roll, &m, out),
+        Some(Action::Edit(stretch.clone()))
+    );
+    m.apply(&stretch).unwrap();
+    assert_eq!(notes(&m, 1).notes[0].hold, Some(0.36));
+    // Its body dragged four steps on and a row up.
+    let t = notes(&m, 1).clone();
+    let roll = Roll::local(Size::new(900.0, 600.0), &t, &v);
+    let body = roll.note(&t, 0);
+    let at = Point::new(body.x + 2.0, body.center_y());
+    let grip = roll::down(roll::Hit::Note(0), 1, &t, None, SNAP_MS).grip();
+    let mut held = Held::pressed(grip, at);
+    let (w, h) = (roll.columns().width(), roll.row_height());
+    let there = Point::new(at.x + 4.0 * w, at.y - h);
+    let moved = Edit::note(
+        1,
+        0,
+        NoteOp::Move {
+            step: 560,
+            row: Row::Degree(2),
+        },
+    );
+    let said = held.moved(&roll, &m, there);
+    assert!(
+        matches!(&said, Some(Action::Press { focus, edit: Some(e) }) if focus.tick == 560 && *e == moved),
+        "{said:?}"
+    );
+    m.apply(&moved).unwrap();
+    let n = &notes(&m, 1).notes[0];
+    assert_eq!(
+        (n.secs, n.degree, n.hold),
+        (0.56, Some(Degree::Of(2)), Some(0.36))
+    );
+    // A drum's track timed by seconds: its one row.
+    let ticks = notes(&m, 0);
+    let roll = Roll::local(Size::new(900.0, 600.0), ticks, &v);
+    let second = roll.note(ticks, 1);
+    assert!(second.x > roll.columns().x(25) - 1.0 && second.x < roll.columns().x(30));
 }

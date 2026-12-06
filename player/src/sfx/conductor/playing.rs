@@ -26,6 +26,7 @@ use jodel_synth::{Commands, Tag};
 use super::key::Pentatonic;
 use super::sounds::{self, On, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::Conductor;
+use crate::jingle::edit::MS;
 use crate::jingle::{
     beats, hash, Anchor, Climb, Clink, Degree, Echo, From, Jingle, Keyless, KeylessWord, Lands,
     Len, Note, Notes, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
@@ -96,14 +97,19 @@ const _: () = assert!(TrackMask::SOLOS <= u64::BITS as usize);
 /// What of a jingle a preview plays: some of its tracks (or all), and
 /// what starts at or after a tick from its hit (`from`: a note on the grid
 /// by its track's start and its step, any other track by its start; the
-/// jingles played inside it each from the same tick of its own). The game
-/// plays all of it ([`Filter::ALL`], lead-ins before the hit too).
+/// jingles played inside it each from the same tick of its own), a note
+/// timed by seconds at or after so many milliseconds into its track
+/// (`secs`). The game plays all of it ([`Filter::ALL`], lead-ins before
+/// the hit too).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Filter {
     /// The tracks played.
     pub tracks: TrackMask,
     /// The tick from the hit before which nothing plays.
     pub from: i32,
+    /// The milliseconds into a track timed by seconds (its own seconds'
+    /// start and its note's) before which none of its notes plays.
+    pub secs: i32,
 }
 
 impl Default for Filter {
@@ -117,6 +123,7 @@ impl Filter {
     pub const ALL: Filter = Filter {
         tracks: TrackMask::ALL,
         from: i32::MIN,
+        secs: i32::MIN,
     };
 
     /// Whether track `k` plays.
@@ -127,6 +134,16 @@ impl Filter {
     /// Whether what starts `tick` ticks from the hit plays.
     fn from(self, tick: i32) -> bool {
         tick >= self.from
+    }
+
+    /// Whether note `n` of the track of notes `t` (its track let through)
+    /// plays: on the grid from its tick, timed by seconds from its
+    /// milliseconds into the track.
+    fn note(self, t: &Notes, n: &Note) -> bool {
+        match t.time {
+            Time::Grid => self.from(t.start() + n.step),
+            Time::Secs => ((t.at_secs + n.secs) * MS).round() >= f64::from(self.secs),
+        }
     }
 }
 
@@ -614,8 +631,7 @@ impl Conductor {
             match track {
                 Track::Notes(t) => {
                     let mut s = self.score(out);
-                    let notes = (t.notes.iter().enumerate())
-                        .filter(|(_, n)| !grid || filter.from(starts + n.step));
+                    let notes = (t.notes.iter().enumerate()).filter(|(_, n)| filter.note(t, n));
                     for kn in notes {
                         let struck = note(&mut s, (t, w, slots(0)), kn, &cue, (from, bar));
                         if let Some(at) = struck.filter(|_| t.lasts) {
@@ -758,6 +774,7 @@ mod tests {
             Filter {
                 tracks: TrackMask::only(arpeggio),
                 from: notes.notes[2].step,
+                ..Filter::ALL
             },
         );
         assert_eq!(later.len(), notes.notes.len() - 2);
@@ -769,6 +786,7 @@ mod tests {
             Filter {
                 tracks: TrackMask::ALL,
                 from: 1,
+                ..Filter::ALL
             },
         );
         assert!(on.len() < all.len() && on.iter().any(|&(p, _)| p == chime));
@@ -803,5 +821,37 @@ mod tests {
         );
         let pickup = alone("stinger-x2", &|n| n.anchor == Anchor::Event);
         assert!(!pickup.is_empty() && pickup.iter().all(|&(_, f)| f < 48_000));
+    }
+
+    /// A track timed by seconds previewed from so many milliseconds into
+    /// it (the Sequencer tab's From cursor in its seconds' roll): its notes
+    /// from there on, each on the frame it has played whole.
+    #[test]
+    fn a_preview_plays_a_track_timed_by_seconds_from_its_milliseconds() {
+        let (stage, _) = super::super::stage::Stage::built_in(&crate::theme::CLASSIC);
+        let set = stage.jingles();
+        let place = set.find("lost-x32").unwrap();
+        let reels = &set.at(place).tracks()[0];
+        let Track::Notes(ticks) = reels else {
+            unreachable!()
+        };
+        assert_eq!(ticks.time, Time::Secs);
+        let alone = Filter {
+            tracks: TrackMask::only(0),
+            ..Filter::ALL
+        };
+        let whole = heard(place, alone);
+        assert_eq!(whole.len(), ticks.notes.len());
+        // From 0.13 s in: its notes from the fifth on.
+        let later = heard(place, Filter { secs: 130, ..alone });
+        assert_eq!(later, whole[4..]);
+        let none = heard(
+            place,
+            Filter {
+                secs: 2_000,
+                ..alone
+            },
+        );
+        assert!(none.is_empty(), "{none:?}");
     }
 }

@@ -210,7 +210,7 @@ impl Lane {
         let top = (t.scale.top() - 1).max(1) as f32;
         let y_of = |d: i32| g.y + g.height - bar - (d - 1) as f32 / top * (g.height - bar);
         let (low, high) = degree.span();
-        let (x, width) = c.bar(tick, Notes::held(note));
+        let (x, width) = c.bar(tick, t.time.held(note));
         let (y0, y1) = (y_of(high), y_of(low) + bar);
         Rectangle::new(Point::new(x, y0), Size::new(width, y1 - y0))
     }
@@ -282,12 +282,13 @@ pub fn summary(track: &Track) -> String {
     let names = |i: &[String]| i.join(", ");
     match track {
         Track::Notes(n) if n.time == Time::Secs => {
-            let at: Vec<String> = n.notes.iter().map(|n| format!("{:.3}", n.secs)).collect();
-            format!(
-                "timed by seconds: {} at {} s (not on the song's grid)",
-                n.instrument,
-                at.join(", ")
-            )
+            let notes = match n.notes.len() {
+                1 => "1 note".to_owned(),
+                k => format!("{k} notes"),
+            };
+            let till = n.notes.iter().map(|m| n.time.when(m)).max().unwrap_or(0);
+            let till = f64::from(till) / crate::jingle::edit::MS;
+            format!("timed by seconds: {notes} within {till:.2} s (its roll in seconds)")
         }
         Track::Notes(_) => String::new(),
         Track::Clink(c) => format!(

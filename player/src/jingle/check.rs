@@ -132,9 +132,20 @@ impl Track {
                     SAID.join(", ")
                 )),
             },
+            Track::Jingle(s) if s.jingle.trim().is_empty() => Err("jingle: a jingle's name".into()),
             Track::Jingle(_) => Ok(()),
         }
     }
+}
+
+/// Where a note of a track timed by `time` is, to order them by: its step
+/// (or seconds), then its degree (the drum's first).
+pub(super) fn place(time: Time, n: &Note) -> (f64, i32) {
+    let at = match time {
+        Time::Grid => f64::from(n.step),
+        Time::Secs => n.secs,
+    };
+    (at, n.degree.map_or(i32::MIN, |d| d.span().0))
 }
 
 /// Whether a clink's or a shower's coins can be taken.
@@ -223,14 +234,9 @@ impl Notes {
         }
     }
 
-    /// Where a note is, to order them by: its step (or seconds), then its
-    /// degree (the drum's first).
+    /// Where a note of it is, to order them by ([`place`]).
     fn place(&self, n: &Note) -> (f64, i32) {
-        let at = match self.time {
-            Time::Grid => f64::from(n.step),
-            Time::Secs => n.secs,
-        };
-        (at, n.degree.map_or(i32::MIN, |d| d.span().0))
+        place(self.time, n)
     }
 
     /// Whether its notes are in time order: by step (or seconds), then

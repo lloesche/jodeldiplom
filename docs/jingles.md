@@ -22,7 +22,8 @@ there. Names differing in case alone are one jingle's.
 The file is the model (`player/src/jingle/`, `Jingle`: serde derived on
 it), played by the sound conductor (`player/src/sfx/conductor/`) and
 edited on the Sequencer tab (`core::sequencer`, its edits `jingle::edit`,
-each checked as a file is). Save writes it through its writer
+each checked as a file is; every key of a track there, a test holding it
+so: `jingle::reach`). Save writes it through its writer
 (`Jingle::to_toml`); a rename keeps the file's remarks.
 
 ## A jingle, as a person writes one
