@@ -1,7 +1,8 @@
 //! The two steps on a stand-in writer (no GPU): each try with a seed of its
 //! own, a failed try asked again up to [`TRIES`], every try kept in the
 //! model's log, no story once a step's tries all fail, a model's failure
-//! at once; what is kept for a song read back only for its version and ask.
+//! at once; what is kept for a song read back, kept for its song and taken
+//! over from before manifests.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -189,62 +190,130 @@ fn plan_of(writer: &Answers, song: &Song) -> Result<Plan, Failure> {
     .plan(song)
 }
 
-/// What is kept reads back for its version and its ask only.
+/// What is kept reads back with the lines it was made from.
 #[test]
-fn what_is_kept_reads_back_for_its_ask() {
+fn what_is_kept_reads_back_with_its_lines() {
     let plan = crate::core::story::plan(&[0, 6], vec!["a".into(), "b".into()]);
+    let lines = vec!["One \\ line".to_owned(), "Two\nlines".to_owned()];
     for kept in [
         Kept::Plan(Box::new(plan)),
         Kept::NoStory("the scenes: 3 tries failed".into()),
     ] {
-        let text = to_text("abc", &kept);
-        assert_eq!(from_text(&text, "abc"), Some(kept));
-        assert_eq!(from_text(&text, "abd"), None, "another ask");
-        let older = text.replace(&format!("{MADE} {VERSION}"), &format!("{MADE} 8"));
-        assert_eq!(from_text(&older, "abc"), None, "another version");
+        let text = kept::to_text(&lines, &kept);
+        assert_eq!(kept::from_text(&text), Some((lines.clone(), kept)));
+        let older = text.replace("story-plan 10", "story-plan 9");
+        assert_eq!(kept::from_text(&older), None, "another version");
     }
 }
 
-/// A plan kept for the song's lines as another timing had them (a line
-/// left out that its words had no time for) is kept for its lines now:
-/// what it was asked read back from its model log and checked against
-/// its hash, its scenes' first lines found among the lines now, and kept
-/// again for the ask now; no model asked. A log of another ask keeps
-/// nothing.
+/// The plan's input is its lines' text: other times for them (the words
+/// timed anew) give the same view; another line does not.
 #[test]
-fn a_plan_kept_for_lines_timed_otherwise_is_kept() {
-    let dir = jodel_testkit::TempDir::new("story-before");
-    let now = song();
-    let mut then = now.clone();
-    then.lines.remove(3);
-    let path = dir.join("a.flac");
-    let old = StoryJob::new(path.clone(), then.clone(), dir.to_path_buf());
-    let plan = crate::core::story::plan(&[0, 6], vec!["a".into(), "b".into()]);
-    let write = |words: &str| {
-        durable::write_atomic(
-            &old.file(),
-            to_text(&old.hash, &Kept::Plan(Box::new(plan.clone()))).as_bytes(),
-        )
-        .unwrap();
-        let mut log = old.log();
-        log.tried("scenes", 1, 7, words, &Written::default(), None);
-        log.keep();
-    };
-    let job = StoryJob::new(path, now, dir.to_path_buf());
-    write("other words");
-    assert_eq!(job.kept(), None, "a log of another ask");
-    write(&ask::split(&then));
-    let Some(Kept::Plan(kept)) = job.kept() else {
+fn plan_ignores_times_and_untimed_lines() {
+    let then = song();
+    let mut now = song();
+    for line in &mut now.lines {
+        (line.start, line.end) = (line.start + 0.25, line.end + 1.0);
+    }
+    assert_eq!(kept::digests(&then), kept::digests(&now));
+    now.lines.remove(3);
+    assert_ne!(kept::digests(&then)[1], kept::digests(&now)[1]);
+    assert_eq!(kept::digests(&then)[0], kept::digests(&now)[0]);
+}
+
+/// A plan in the song's folder, its scenes' pictures and parts beside it.
+fn planted(dir: &Path) -> (StoryJob, Plan) {
+    let job = StoryJob::new(dir.join("a.flac"), song(), dir.to_path_buf());
+    let plan = crate::core::story::plan(&[0, 4, 10], vec!["a".into(), "b".into(), "c".into()]);
+    let kept = Kept::Plan(Box::new(plan.clone()));
+    kept::keep(job.folder(), job.song(), &job.digests, &kept, None).unwrap();
+    let scenes = dir.join(crate::store::song::SCENES);
+    for name in [
+        "scene-00-x.png",
+        "scene-00-x.parts",
+        "scenes.txt",
+        "seeds.txt",
+    ] {
+        durable::write_atomic(&scenes.join(name), b"x").unwrap();
+    }
+    (job, plan)
+}
+
+/// A song timed anew keeps its plan as it is, nothing written; lyrics
+/// respelt keep it too, its scenes carried onto the new lines and kept
+/// again; another song's lyrics purge it, its pictures and parts with it
+/// (the pictures' seeds stay), to be planned again.
+#[test]
+fn a_story_stays_for_its_song_and_goes_for_another() {
+    let dir = jodel_testkit::TempDir::new("story-same");
+    let (job, plan) = planted(&dir);
+    let manifest = crate::store::pieces::commit::manifest_path(&dir, kept::piece().id);
+    let before = std::fs::read(&manifest).unwrap();
+    let mut timed = song();
+    for line in &mut timed.lines {
+        line.start += 0.5;
+    }
+    let again = StoryJob::new(job.path().to_owned(), timed, dir.to_path_buf());
+    assert_eq!(again.kept(), Some(Kept::Plan(Box::new(plan.clone()))));
+    assert_eq!(std::fs::read(&manifest).unwrap(), before, "nothing written");
+    let mut respelt = song();
+    respelt.lines.insert(
+        1,
+        crate::core::story::Line {
+            start: 10.0,
+            end: 11.0,
+            text: "Oh oh".into(),
+        },
+    );
+    respelt.lines[5].text = "Carry me ova the water".into();
+    let again = StoryJob::new(job.path().to_owned(), respelt, dir.to_path_buf());
+    let Some(Kept::Plan(carried)) = again.kept() else {
         panic!("kept");
     };
-    let firsts: Vec<usize> = kept.scenes.iter().map(|s| s.first_line).collect();
-    assert_eq!(firsts, [0, 7]);
-    let text = std::fs::read_to_string(job.file()).unwrap();
-    assert_eq!(
-        from_text(&text, &job.hash),
-        Some(Kept::Plan(kept)),
-        "kept for now"
-    );
+    let firsts: Vec<usize> = carried.scenes.iter().map(|s| s.first_line).collect();
+    assert_eq!(firsts, [0, 5, 11]);
+    assert_ne!(std::fs::read(&manifest).unwrap(), before, "kept again");
+    assert_eq!(again.kept(), Some(Kept::Plan(carried)), "and stands");
+    let scenes = dir.join(crate::store::song::SCENES);
+    assert!(scenes.join("scene-00-x.png").is_file());
+    let mut other = song();
+    for (k, line) in other.lines.iter_mut().enumerate() {
+        line.text = format!("Red dust rising number {k} on a highway far from here");
+    }
+    let another = StoryJob::new(job.path().to_owned(), other, dir.to_path_buf());
+    assert_eq!(another.kept(), None, "planned again");
+    assert!(!manifest.exists());
+    for gone in ["scene-00-x.png", "scene-00-x.parts", "scenes.txt"] {
+        assert!(!scenes.join(gone).exists(), "{gone}");
+    }
+    assert!(scenes.join("seeds.txt").is_file());
+}
+
+/// A plan kept before manifests (`story.txt`) that still stands by the rule
+/// it was kept by is taken over, not planned again: committed with a
+/// manifest saying so, its old file gone. One of another ask is not.
+#[test]
+fn stale_story_is_adopted_not_planned_again() {
+    let dir = jodel_testkit::TempDir::new("story-adopt");
+    let job = StoryJob::new(dir.join("a.flac"), song(), dir.to_path_buf());
+    let plan = crate::core::story::plan(&[0, 6], vec!["a".into(), "b".into()]);
+    let legacy = |asked: &str| {
+        crate::store::cache::Schema::cache("story-plan", 9).wrap(&format!(
+            "made story 9\nasked {asked}\nplan\n{}\n",
+            plan.to_json()
+        ))
+    };
+    let old = dir.join(crate::store::song::STORY);
+    durable::write_atomic(&old, legacy("0123456789abcdef").as_bytes()).unwrap();
+    assert_eq!(job.kept(), None, "another ask: planned again");
+    assert!(old.is_file());
+    let asked = kept::legacy_asked(job.song());
+    durable::write_atomic(&old, legacy(&asked).as_bytes()).unwrap();
+    assert_eq!(job.kept(), Some(Kept::Plan(Box::new(plan.clone()))));
+    assert!(!old.exists(), "taken over");
+    let m = crate::store::pieces::commit::read(&dir, kept::piece().id).unwrap();
+    assert_eq!(m.adopted.as_deref(), Some("story.txt, made story 9"));
+    assert_eq!(job.kept(), Some(Kept::Plan(Box::new(plan))));
 }
 
 /// The model's log is written as it goes as the plan's unfinished one;

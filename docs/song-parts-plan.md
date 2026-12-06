@@ -1,7 +1,7 @@
 # Song pieces: one system that knows when to make things again
 
-Status: plan, the owner's decisions on its questions taken in (2026-12-06,
-"Decisions" below). A temporary build plan: each stage gets a "Stage N as
+Status: being built in stages; the owner's decisions taken in (2026-12-06,
+"Decisions" below); stage 1 done (see "Stage 1 as built"). A temporary build plan: each stage gets a "Stage N as
 built" section when it lands, as in `undo-plan.md`.
 The lasting description of the pieces is generated from the code
 (`docs/song-pieces.md`, below), not this file.
@@ -372,21 +372,71 @@ only in the `adopt` readers. Tests: `voice_level_remeasures_only_loudness`,
 
 | Input changed | Rebuilt | Never |
 |---|---|---|
-| audio bytes | everything (a new song key, a new folder) | |
-| title or artist | story-plan; then pictures whose prompt changed, their layers; spans | stems, analysis, outlines, timing, shine, loudness |
+| audio bytes | a new song key, so a new folder: everything. Within one folder (the key's view): stems, analysis, waveforms, stem-outlines, word-timing, scene-spans, shine, loudness | story-plan, pictures, layers |
+| title or artist | story-plan, pictures, scene-layers, scene-spans | stems, analysis, waveforms, timing, shine, loudness |
 | song length | scene-spans | all else |
-| lyrics found (other words) | word-timing; story-plan if `sung-lines` changed; downstream as cut off | stems, analysis, outlines, loudness |
+| seed key | pictures, scene-layers, scene-spans | story-plan |
+| lyrics found or edited (other words) | word-timing, story-plan (carried where the same song's), pictures, scene-layers, scene-spans, shine | stems, analysis, waveforms, loudness |
 | lyrics found, same words | nothing | |
-| lyric edits, words | word-timing, story-plan, downstream as cut off | stems, analysis, outlines, loudness |
-| lyric edits, pins only | word-timing, scene-spans, shine | story-plan, pictures, layers |
-| aligner or speech model | word-timing, scene-spans, shine if its view changed | story-plan, pictures, layers, stems, analysis, outlines |
-| separator model | stems, analysis (with stems), outlines, loudness; shine if melody or vocals changed | timing, story, pictures |
-| rhythm version or recipe | analysis | stems, outlines, shine, story |
-| Gemma or the story's prompts | story-plan; pictures whose prompt changed; their layers; spans | timing, stems |
-| image models or draw version | pictures, layers, spans | story-plan |
-| depth, matte or face models | scene-layers | pictures |
-| voice level setting | loudness | all else |
+| lyric edits, pins only (same sung lines) | word-timing, scene-spans, shine | story-plan, pictures, layers |
+| aligner, speech model or recogniser | word-timing, scene-spans, shine | story-plan, pictures, layers, stems, analysis, waveforms |
+| separator model | stems, analysis, waveforms, stem-outlines, loudness, shine | timing, story, pictures |
+| rhythm version or recipe | analysis | stems, waveforms, shine, story |
+| Gemma or the story's prompts | story-plan, pictures, scene-layers, scene-spans | timing, stems |
+| image or style models, draw version | pictures, scene-layers, scene-spans | story-plan |
+| depth, matte or face models, layers' version | scene-layers | pictures |
+| voice level setting, loudness version | loudness | all else |
+## Stage 1 as built
 
+Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
+
+- `player/src/store/pieces/`: `mod.rs` (types, `table()`), `registry.rs`
+  (the table), `view.rs` (`ViewBytes`, `Hash`, `Digest`), `manifest.rs`,
+  `check.rs` (`judge`, `check`, `due`, the `World` trait), `commit.rs`
+  (`begin`, `Staging::{write, publish, commit}`, `tidy`, `remove`,
+  `sweep`, `read`), `tests.rs` (the registry on a stand-in song).
+- A `Piece` has no `adopt` function: taking a legacy file over lives with
+  the piece's own code (`work/story/kept.rs::take_over`). It carries
+  `committed` (kept through manifests yet: only `story-plan`), `sides`
+  and `about` (for the table). A `View` is a name and a version; each
+  piece's code writes its bytes with `ViewBytes`.
+- The registry has `waveforms` (`beats.wave`) and `stem-outlines` (main's
+  `stems.outlines.txt`, landed meanwhile) where section 3 said
+  "outlines". `lyrics-text` has no edits input: an edit commits it anew,
+  as a fetch does.
+- No input re-check at commit: the manifest records the views as read at
+  `begin`, so a change meanwhile shows as stale at the next check.
+- The story's plan: `story.<hash>.txt` (`story-plan` 10: its sung lines,
+  then the plan or why none), manifest `pieces/story-plan.txt`; maker
+  `story` 9 with the tries, temperature, the most scenes, prompt, thought
+  and answer, and both steps' words as its parameters. `kept::read`
+  judges it; where only `sung-lines` changed it is carried
+  (`same::carry`: each scene's first line at the first new line at least
+  `SAME_LINE` alike, else at its share of the way) or, for another
+  song's lyrics, purged (`kept::purge`: manifest, plan, pictures, parts,
+  `scenes.txt`; `seeds.txt` stays). `kept_before`, `lines_among` and
+  `lines_of_split` are gone.
+- `cache::LAYOUT` 9; `--clean-cache` forgets `pieces/` too; the start-up
+  sweep also runs `pieces::commit::sweep` over every song's folder.
+- At run time only the story's plan is judged; the whole-song walk
+  (`check::check`, `due`) is exercised by the registry tests until stages
+  2 to 5 move the other pieces onto it.
+- Tests: `view_bytes_are_canonical`, `digests_read_back`,
+  `manifest_reads_back_as_written`, `manifest_of_another_version_is_not_read`,
+  `commit_crash_at_each_step_leaves_old_or_new`,
+  `output_hash_mismatch_makes_the_piece_missing`,
+  `sweep_removes_only_unnamed_leftovers`, `the_registry_reads_upstream_only`,
+  `aligner_bump_rebuilds_only_timing_and_spans`,
+  `unchanged_output_stops_downstream`, `downstream_waits_for_a_stale_input`,
+  `each_input_rebuilds_what_reads_it` (every row of the table below),
+  `a_retimed_or_respelt_song_is_the_same_another_is_not`,
+  `a_plan_s_scenes_are_carried_onto_the_new_lines`,
+  `what_is_kept_reads_back_with_its_lines`,
+  `plan_ignores_times_and_untimed_lines`,
+  `a_story_stays_for_its_song_and_goes_for_another`,
+  `stale_story_is_adopted_not_planned_again`, `pieces_table_is_current`;
+  the worker's tests now give another song's lyrics where they meant a
+  new plan.
 ## 6. Decisions (the owner, 2026-12-06)
 
 1. **No recovery from the model logs.** Stories that do not stand by

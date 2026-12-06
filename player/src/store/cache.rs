@@ -19,7 +19,7 @@
 //! | [`STEM_OUTLINES`] | a song's stems' rough outlines for the queue (`<song>/stems.outlines.txt`) |
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
 //! | [`PATCH`] | an instrument kept on the Synth tab (`instruments/<instrument>.txt`) |
-//! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.txt`) |
+//! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.<hash>.txt`, its manifest `<song>/pieces/story-plan.txt`) |
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
 //!
@@ -64,8 +64,8 @@
 //! is read), timed lyrics on their aligner (named in the file, and a
 //! timing by another than the one the player times with now is timed
 //! again: `crate::work::lyrics::WordTimer::maker`), a story's plan on its
-//! language model and what it was asked (`crate::work::story::VERSION` and
-//! the prompt's hash, in the file, compared when it is read), a song's
+//! language model, its prompts and its inputs' views (in its manifest:
+//! [`crate::store::pieces`], checked when it is read), a song's
 //! scenes' parts on theirs (`crate::work::scenes::VERSION`, in the file,
 //! compared when it is read, and each picture's hash). That is apart from
 //! the schema: a
@@ -123,7 +123,11 @@ pub struct Schema {
 /// its format is version 7's; the next change to it needs a schema of its
 /// own (a `JINGLE` beside [`PATCH`]), its old files read or taken over.
 /// Version 8 adds each song's `stems.outlines.txt` ([`STEM_OUTLINES`]).
-pub const LAYOUT: Schema = Schema::cache("layout", 8);
+/// Version 9 adds each song's pieces' manifests (`pieces/<piece>.txt`:
+/// [`crate::store::pieces`]) and keeps the story's plan under its hash
+/// (`story.<hash>.txt`); a `story.txt` that still stands is taken over
+/// when it is next read (`crate::work::story::kept`).
+pub const LAYOUT: Schema = Schema::cache("layout", 9);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its
@@ -207,14 +211,16 @@ pub const DELAYS: Schema = Schema::user("delays", 2);
 /// themes' folders) named its theme and atom first.
 pub const PATCH: Schema = Schema::user("patch", 2);
 
-/// A song's story planned for the karaoke ([`crate::work::story`]): what
-/// made it and what it was asked (compared when it is read), then the
-/// plan as JSON (each scene's first line and prompt; its span is the
-/// song's), or why the song has none. Versions 1 to 8 kept the plans of
+/// A song's story planned for the karaoke ([`crate::work::story::kept`]):
+/// the sung lines it was made from, then the plan as JSON (each scene's
+/// first line and prompt; its span is the song's), or why the song has
+/// none; what made it is in its manifest. Version 9 had what made it and
+/// a hash of what it was asked in place of the lines (taken over where it
+/// stands). Versions 1 to 8 kept the plans of
 /// the planner before the two steps: a reading of the song, its cast and
 /// their looks, each scene's span, focal element, motifs, shot and cast,
 /// and (from version 2) a line for a context short of room.
-pub const STORY_PLAN: Schema = Schema::cache("story-plan", 9);
+pub const STORY_PLAN: Schema = Schema::cache("story-plan", 10);
 
 /// A song's story scenes as the story's drawing step leaves them: what
 /// made them (a hash of what they hold), then a line a scene, its span and

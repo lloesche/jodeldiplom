@@ -19,19 +19,6 @@ pub fn split(song: &Song) -> String {
     format!("{SPLIT}\n\n{}", pretty(&lines(song)))
 }
 
-/// The lines step 1's `words` gave ([`split`]), in order, where they were
-/// of `song`'s title and artist.
-pub fn lines_of_split(words: &str, song: &Song) -> Option<Vec<String>> {
-    let json = words.strip_prefix(SPLIT)?.trim_start();
-    let given: Value = serde_json::from_str(json).ok()?;
-    if given["title"] != song.title.as_str() || given["artist"] != song.artist.as_str() {
-        return None;
-    }
-    (given["lines"].as_array()?.iter())
-        .map(|l| l["text"].as_str().map(str::to_owned))
-        .collect()
-}
-
 /// The song as step 1 gives it: `{"title", "artist", "lines": [{"n",
 /// "text"}]}`.
 pub fn lines(song: &Song) -> Value {

@@ -21,12 +21,12 @@
 //! game off, on the blurred cover, not in the game
 //! ([`crate::core::karaoke::NO_STORY`]).
 //!
-//! A plan is kept in the song's folder ([`crate::store::song::STORY`],
-//! [`crate::store::cache::STORY_PLAN`]), with what made it
-//! ([`VERSION`]) and a hash of what it was asked ([`StoryJob::new`]), both
-//! compared when it is read: new lyrics, another prompt or another room,
-//! and it is planned again. A song whose steps all failed is kept as
-//! having none until then. A model that failed is not kept (the song is
+//! A plan is kept in the song's folder as a piece of the song ([`kept`]:
+//! `story-plan`, [`crate::store::cache::STORY_PLAN`]), made from its title,
+//! artist and sung lines' text by [`VERSION`] and the prompts ([`params`]):
+//! another of them, and it is planned again; lyrics settled anew keep it
+//! while they are the same song's. A song whose steps all failed is kept
+//! as having none until then. A model that failed is not kept (the song is
 //! not to blame: it is tried again).
 //!
 //! The plan's pictures are drawn by the image model's two jobs
@@ -35,6 +35,7 @@
 //! the models taking turns ([`worker`]).
 
 pub mod draw;
+pub mod kept;
 pub mod log;
 mod talk;
 pub mod worker;
@@ -47,7 +48,7 @@ pub use talk::StoryModel;
 
 use crate::core::prep::Story;
 use crate::core::story::{self, ask, Plan, Song};
-use crate::store::cache::{self, STORY_PLAN};
+use crate::store::pieces::Digest;
 use crate::work::stages::plan::{room, MARGIN};
 use log::ModelLog;
 
@@ -301,28 +302,25 @@ pub enum Kept {
 
 /// The language model's unit of work for a song: its file (the news it
 /// tells is of it), the song as the plan is made from it, the song's folder
-/// its plan is kept in, and what it is asked (its hash).
+/// its plan is kept in, and the fingerprints of what it is made from
+/// ([`kept::digests`]).
 #[derive(Clone, Debug)]
 pub struct StoryJob {
     path: PathBuf,
     song: Song,
     folder: PathBuf,
-    hash: String,
+    digests: Vec<Option<Digest>>,
 }
 
 impl StoryJob {
     /// The job of planning `song`, of the file `path`, kept in its folder
-    /// `folder`; what
-    /// it is asked named by the hash of step 1's words, step 2's (its words
-    /// before the scenes), the tries, the temperature, the most scenes and
-    /// the rooms.
+    /// `folder`.
     pub fn new(path: PathBuf, song: Song, folder: PathBuf) -> StoryJob {
-        let hash = asked(&ask::split(&song));
         StoryJob {
+            digests: kept::digests(&song),
             path,
             song,
             folder,
-            hash,
         }
     }
 
@@ -336,59 +334,12 @@ impl StoryJob {
         &self.folder
     }
 
-    /// What is kept for the song by this [`VERSION`] for what it is asked
-    /// now; `None`: it is to be planned.
+    /// What is kept for the song, standing for what it is made from now
+    /// ([`kept::read`]: carried onto lyrics settled anew that are the same
+    /// song's); `None`: it is to be planned.
     pub fn kept(&self) -> Option<Kept> {
-        let file = crate::store::mover::locate(&self.file());
-        let text = std::fs::read_to_string(file).ok()?;
-        from_text(&text, &self.hash).or_else(|| self.kept_before(&text))
-    }
-
-    /// A plan kept in `text` for the song's lines as another timing of
-    /// its words had them (before a song's lines were the text's alone,
-    /// [`story::lines_of`], a line its words had no time for was left
-    /// out): what it was asked read back from its model log (the kept one,
-    /// else the one before), checked against the hash it was kept by, and
-    /// its scenes' first lines found among the song's lines now, in order;
-    /// kept again for what it is asked now. None where the log does not
-    /// say what it was asked, or its lines are not the song's.
-    fn kept_before(&self, text: &str) -> Option<Kept> {
-        let body = STORY_PLAN.body(text)?;
-        let mut lines = body.lines();
-        if lines.next()? != format!("{MADE} {VERSION}") {
-            return None;
-        }
-        let was = lines.next()?.strip_prefix(&format!("{ASKED} "))?.to_owned();
-        let plan = crate::store::mover::locate(&self.file());
-        let words = [log::EXTENSION, log::PREVIOUS]
-            .into_iter()
-            .filter_map(|ext| std::fs::read_to_string(plan.with_extension(ext)).ok())
-            .find_map(|log| split_asked(&log).filter(|w| asked(w) == was))?;
-        let then = ask::lines_of_split(&words, &self.song)?;
-        let kept = match from_text(text, &was)? {
-            Kept::Plan(mut plan) => {
-                let now: Vec<&str> = self.song.lines.iter().map(|l| l.text.as_str()).collect();
-                let at = story::lines_among(&then, &now)?;
-                for (k, scene) in plan.scenes.iter_mut().enumerate() {
-                    scene.first_line = if k == 0 {
-                        0
-                    } else {
-                        *at.get(scene.first_line)?
-                    };
-                }
-                Kept::Plan(plan)
-            }
-            none => none,
-        };
-        let file = crate::store::mover::current(&self.file());
-        match durable::write_atomic(&file, to_text(&self.hash, &kept).as_bytes()) {
-            Ok(()) => crate::trace::note(format_args!(
-                "story: {}: its plan kept for its lines as they are now",
-                crate::work::song_name(&self.path)
-            )),
-            Err(e) => crate::trace::note(format_args!("story: {}: {e}", file.display())),
-        }
-        Some(kept)
+        let name = crate::work::song_name(&self.path);
+        kept::read(&self.folder, &self.song, &self.digests, &name)
     }
 
     /// The song as the plan is made from it.
@@ -398,7 +349,7 @@ impl StoryJob {
 
     /// The song's model log, beside its plan in its folder.
     pub fn log(&self) -> ModelLog {
-        ModelLog::new(Some(crate::store::mover::current(&self.file())))
+        ModelLog::new(Some(crate::store::mover::current(&self.log_base())))
     }
 
     /// Plans the song with `writer` ([`Asked::plan`]) in a context of
@@ -448,77 +399,30 @@ impl StoryJob {
                 return planned;
             }
         };
-        let text = to_text(&self.hash, &kept);
-        let file = crate::store::mover::current(&self.file());
-        if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
+        if let Err(e) = kept::keep(&self.folder, &self.song, &self.digests, &kept, None) {
             crate::trace::note(format_args!("story: {name}: not kept: {e}"));
         }
         log.keep();
         planned
     }
 
-    /// The file of the song's plan in its folder (whether or not it is
-    /// there).
-    fn file(&self) -> PathBuf {
+    /// What the song's model logs are named after (`story.txt`: its logs
+    /// `story.model.txt` and the rest, whether or not it is there).
+    fn log_base(&self) -> PathBuf {
         self.folder.join(crate::store::song::STORY)
     }
 }
 
-/// What starts the line of what made a kept plan's file.
-const MADE: &str = "made story";
-/// What starts the line of what it was asked.
-const ASKED: &str = "asked";
-/// The line before its plan.
-const PLAN: &str = "plan";
-/// What starts the line of why there is none.
-const NONE: &str = "none";
-
-/// What is kept for a song as its file holds it: its header, what made
-/// it, the hash of what was `asked`, then `plan` and the plan as JSON, or
-/// `none` and why.
-pub fn to_text(asked: &str, kept: &Kept) -> String {
-    let what = match kept {
-        Kept::Plan(plan) => format!("{PLAN}\n{}\n", plan.to_json()),
-        Kept::NoStory(why) => format!("{NONE} {}\n", why.replace('\n', " ")),
-    };
-    STORY_PLAN.wrap(&format!("{MADE} {VERSION}\n{ASKED} {asked}\n{what}"))
-}
-
-/// What is kept in a file's `text`, where it was made by this [`VERSION`]
-/// for what is `asked`, in this version of the schema; else (another
-/// schema, another maker, another ask, a file not read) none.
-pub fn from_text(text: &str, asked: &str) -> Option<Kept> {
-    let body = STORY_PLAN.body(text)?;
-    let (made, rest) = body.split_once('\n')?;
-    let (was, rest) = rest.split_once('\n')?;
-    if made != format!("{MADE} {VERSION}") || was != format!("{ASKED} {asked}") {
-        return None;
-    }
-    if let Some(json) = rest.strip_prefix(&format!("{PLAN}\n")) {
-        return Plan::from_json(json).ok().map(|p| Kept::Plan(Box::new(p)));
-    }
-    let why = rest.strip_prefix(&format!("{NONE} "))?;
-    Some(Kept::NoStory(why.trim_end_matches('\n').to_owned()))
-}
-
-/// What a plan is kept by for step 1's `words` ([`ask::split`]): the
-/// hash of them, step 2's words before the scenes ([`ask::BOARD`]), the
-/// tries, the temperature, the most scenes and the rooms.
-fn asked(words: &str) -> String {
-    cache::name(&format!(
-        "{TRIES} {TEMPERATURE} {} {MOST_THOUGHT} {MOST_ANSWER}\n{}\n{}",
+/// What makes a plan besides [`VERSION`], as its manifest hashes it: the
+/// tries, the temperature, the most scenes, the rooms, and both steps'
+/// words before the song.
+pub fn params() -> String {
+    format!(
+        "{TRIES} {TEMPERATURE} {} {MOST_PROMPT} {MOST_THOUGHT} {MOST_ANSWER}\n{}\n{}",
         story::MOST_SCENES,
-        words,
+        ask::SPLIT,
         ask::BOARD,
-    ))
-}
-
-/// Step 1's words as a model `log` has them (its first try's).
-fn split_asked(log: &str) -> Option<String> {
-    let from = log.find("--- words ---\n")? + "--- words ---\n".len();
-    let rest = &log[from..];
-    let to = rest.find("\n--- ")?;
-    Some(rest[..to].to_owned())
+    )
 }
 
 #[cfg(test)]

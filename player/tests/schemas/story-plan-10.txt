@@ -1,0 +1,17 @@
+jodeldiplom-cache story-plan 10 by jodeldiplom x
+lines 2
+- The boats are sleeping in the rain
+- We laughed at the grey sky \\ the sea
+plan
+{
+  "scenes": [
+    {
+      "first_line": 0,
+      "prompt": "A rainy quay at dusk, boats moored in front, hills behind"
+    },
+    {
+      "first_line": 1,
+      "prompt": "Two friends on a ferry deck, the town shrinking behind"
+    }
+  ]
+}

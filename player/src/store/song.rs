@@ -53,9 +53,12 @@ pub const GRID: &str = "grid.txt";
 pub const LOUDNESS: &str = "loudness.txt";
 /// The original singer's phrases ([`crate::work::shine`]).
 pub const SHINE: &str = "shine.txt";
-/// Its story's plan ([`crate::work::story`]), its model log beside it
+/// Its story's plan as kept before its manifest (`story.<hash>.txt` now:
+/// [`crate::work::story::kept`]), and what its model logs are named after
 /// (`story.model.txt`, and the one before and the one being written).
 pub const STORY: &str = "story.txt";
+/// Its pieces' manifests, a folder ([`crate::store::pieces`]).
+pub const PIECES: &str = crate::store::pieces::manifest::DIR;
 /// Its story's scenes, a folder: the pictures, their description and each
 /// picture's parts (`<picture>.parts`) ([`crate::work::scenes`]).
 pub const SCENES: &str = "scenes";
@@ -65,7 +68,7 @@ pub const INFO: &str = "info.txt";
 
 /// What every per-song file and folder is named, in its song's folder (the
 /// layout [`cache::LAYOUT`] pins).
-pub const NAMES: [&str; 18] = [
+pub const NAMES: [&str; 19] = [
     INFO,
     BEATS,
     WAVE,
@@ -79,11 +82,12 @@ pub const NAMES: [&str; 18] = [
     GRID,
     LOUDNESS,
     SHINE,
-    STORY,
+    "story.<hash>.txt",
     "story.model.txt",
     "story.model-previous.txt",
     "story.model-unfinished.txt",
     SCENES,
+    "pieces/<piece>.txt",
 ];
 
 /// A song's identity: the 128-bit xxh3 of its file's bytes.
@@ -642,6 +646,7 @@ pub fn forget_caches(songs: &Path) -> usize {
     for song in folders(songs) {
         forget(&song, false);
         forget(&song.join(SCENES), true);
+        forget(&song.join(PIECES), false);
     }
     count
 }

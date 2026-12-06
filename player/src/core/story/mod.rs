@@ -19,6 +19,7 @@
 
 pub mod ask;
 pub mod repair;
+pub mod same;
 
 use serde_json::Value;
 
@@ -123,19 +124,6 @@ pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
         });
     }
     lines
-}
-
-/// Where each of the lines `then` is among the lines `now`, in order
-/// (each after the one before); none where one of them is not there.
-pub fn lines_among(then: &[String], now: &[&str]) -> Option<Vec<usize>> {
-    let mut from = 0;
-    then.iter()
-        .map(|line| {
-            let at = from + now[from..].iter().position(|l| l == line)?;
-            from = at + 1;
-            Some(at)
-        })
-        .collect()
 }
 
 /// A song's plan: its scenes in order, together taking every line once.

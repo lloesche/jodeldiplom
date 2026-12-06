@@ -246,6 +246,19 @@ impl Models for Fakes {
 
 /// The lyrics of [`song`], every word of a line between its start and
 /// its end; `timed` false: none timed at all; `first` the first word.
+/// Another song's lyrics, timed: as many lines, none of their words.
+fn another() -> Lyrics {
+    let mut other = lyrics(true, "Red");
+    for (k, line) in other.lines.iter_mut().enumerate() {
+        let text = format!("Red dust rising number {k} far from here");
+        let (start, end) = (line.words[0].start, line.words.last().and_then(|w| w.end));
+        line.words = text.split(' ').map(Word::new).collect();
+        line.words[0].start = start;
+        line.words.last_mut().expect("a word").end = end;
+    }
+    other
+}
+
 fn lyrics(timed: bool, first: &str) -> Lyrics {
     let mut lines: Vec<Sung> = (song().lines.iter())
         .map(|l| {
@@ -537,17 +550,29 @@ fn a_song_made_is_not_made_again() {
     );
     assert_eq!(told(&rx).iter().filter(|(_, n)| n.contains('/')).count(), 1);
     assert!(second.is_file());
-    // New lyrics, a new plan: one scene's prompt is another, so that
-    // picture alone is drawn again, the old one let go.
+    // Lyrics respelt (the same song's): the plan kept, no model asked.
     let before = std::fs::read_dir(&folder).unwrap().count();
     *fakes.board.lock().unwrap() = BOARD.replace("A lighthouse", "A tall lighthouse");
     *settled.lock().unwrap() = Ok(Some(lyrics(true, "We")));
-    let again = StorySong {
+    let respelt = StorySong {
         lyrics: 2,
         ..song[0].clone()
     };
+    round_with(&[respelt], ask, &always, &mut tried);
+    assert_eq!(fakes.took(), Vec::<String>::new(), "the same song's");
+    // Another song's lyrics: its story purged and planned again, every
+    // picture drawn again, the old ones gone.
+    *settled.lock().unwrap() = Ok(Some(another()));
+    let again = StorySong {
+        lyrics: 3,
+        ..song[0].clone()
+    };
     round_with(&[again], ask, &always, &mut tried);
-    let want = ["plan".to_owned(), "encode".into(), paint(SCENE), cut];
+    let scenes = Scenes::read(&folder).unwrap().scenes.len();
+    let mut want = vec!["plan".to_owned()];
+    want.extend(std::iter::repeat_n("encode".to_owned(), scenes));
+    want.extend(std::iter::repeat_n(paint(SCENE), scenes));
+    want.push(cut);
     assert_eq!(fakes.took(), want);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), before);
     let kept = Scenes::read(&folder).unwrap();
@@ -964,9 +989,9 @@ fn a_song_is_still_wanted_with_its_very_lyrics() {
 }
 
 /// The thread takes up the songs wanted in their order (the first planned
-/// first), each made once; asked again with a song's lyrics settled anew,
-/// it plans that song again (and draws what its new plan changed), the
-/// other not looked at again.
+/// first), each made once; asked again with a song's lyrics settled anew
+/// as another song's, it plans and draws that song again, the other not
+/// looked at again.
 #[test]
 fn the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics() {
     let (_dir, places, paths, settled) = setting("thread", 2);
@@ -983,7 +1008,7 @@ fn the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics() {
         .map(|(p, _)| p)
         .collect();
     assert_eq!(planning, [paths[1].clone(), paths[0].clone()], "in order");
-    *settled.lock().unwrap() = Ok(Some(lyrics(true, "We")));
+    *settled.lock().unwrap() = Ok(Some(another()));
     *fakes.board.lock().unwrap() = BOARD.replace("A lighthouse", "A tall lighthouse");
     let again = StorySong {
         lyrics: 2,

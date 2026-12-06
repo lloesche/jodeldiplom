@@ -564,12 +564,13 @@ fn stem_outline_files_are_pinned() {
     assert_eq!(outlines::from_text(&kept, 147_789_479), Some(outlines));
 }
 
-/// A song's story planned, and a song with none: pinned, read back the
-/// same.
+/// A song's story planned, and a song with none, each with the lines it
+/// was made from: pinned, read back the same.
 #[test]
 fn story_plan_files_are_pinned() {
     use jodeldiplom::core::story::{Plan, Scene};
-    use jodeldiplom::work::story::{from_text, to_text, Kept, VERSION};
+    use jodeldiplom::work::story::kept::{from_text, to_text};
+    use jodeldiplom::work::story::Kept;
     let plan = Plan {
         scenes: vec![
             Scene {
@@ -577,25 +578,26 @@ fn story_plan_files_are_pinned() {
                 prompt: "A rainy quay at dusk, boats moored in front, hills behind".into(),
             },
             Scene {
-                first_line: 4,
+                first_line: 1,
                 prompt: "Two friends on a ferry deck, the town shrinking behind".into(),
             },
         ],
     };
-    let asked = "0123456789abcdef";
-    // What made it is versioned apart: the sample says "x".
-    let made = format!("\nmade story {VERSION}\n");
-    let text =
-        to_text(asked, &Kept::Plan(Box::new(plan.clone()))).replace(&made, "\nmade story x\n");
+    let lines = vec![
+        "The boats are sleeping in the rain".to_owned(),
+        "We laughed at the grey sky \\ the sea".to_owned(),
+    ];
+    let text = to_text(&lines, &Kept::Plan(Box::new(plan.clone())));
     let kept = pinned(&cache::STORY_PLAN, "txt", text.as_bytes());
-    let kept = String::from_utf8(kept)
-        .unwrap()
-        .replace("\nmade story x\n", &made);
-    assert_eq!(from_text(&kept, asked), Some(Kept::Plan(Box::new(plan))));
+    let kept = String::from_utf8(kept).unwrap();
+    assert_eq!(
+        from_text(&kept),
+        Some((lines.clone(), Kept::Plan(Box::new(plan))))
+    );
     let why = "the scenes: 3 tries failed, the last: no scenes";
-    let none = to_text(asked, &Kept::NoStory(why.into()));
+    let none = to_text(&lines, &Kept::NoStory(why.into()));
     assert!(none.ends_with(&format!("\nnone {why}\n")));
-    assert_eq!(from_text(&none, asked), Some(Kept::NoStory(why.into())));
+    assert_eq!(from_text(&none), Some((lines, Kept::NoStory(why.into()))));
 }
 /// A song's story scenes as the drawing step leaves them, and the parts
 /// derived from a picture: pinned, read back the same. Scenes of version 2,

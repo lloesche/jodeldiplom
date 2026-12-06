@@ -231,11 +231,18 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
 
     // What a crash left half written (never under a file's name, so never
     // read) goes, in the background, once a day old.
+    // So do the songs' pieces' outputs no manifest names (a commit cut
+    // short: [`crate::store::pieces::commit`]).
     let mut swept = folders.data.swept();
     swept.push(folders.settings.clone());
+    let songs_dir = folders.data.songs();
     std::thread::spawn(move || {
         for dir in swept {
             durable::sweep(&dir, durable::STALE);
+        }
+        for song in crate::store::song::folders(&songs_dir) {
+            let pieces = &crate::store::pieces::PIECES;
+            crate::store::pieces::commit::sweep(&song, pieces, durable::STALE);
         }
     });
     let data = folders.data.clone();

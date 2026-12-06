@@ -147,8 +147,8 @@ impl Data {
     /// The folders a crash may have left a file half written in (never
     /// under a file's name, so never read): the models', the looks', the
     /// user's instruments' and jingles', every folder in the user's themes,
-    /// the songs' (the index), each song's folder and its scenes', as they
-    /// are now.
+    /// the songs' (the index), each song's folder, its scenes' and its
+    /// pieces' manifests', as they are now.
     pub fn swept(&self) -> Vec<PathBuf> {
         let mut dirs = vec![
             self.models(),
@@ -167,6 +167,7 @@ impl Data {
         }
         for song in crate::store::song::folders(&self.songs()) {
             dirs.push(song.join(crate::store::song::SCENES));
+            dirs.push(song.join(crate::store::song::PIECES));
             dirs.push(song);
         }
         dirs
