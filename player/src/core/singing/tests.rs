@@ -40,8 +40,8 @@ fn line(words: Vec<jodel_lyrics::Word>) -> jodel_lyrics::Line {
 #[test]
 fn a_line_s_notes_go_under_their_letters_as_high_as_they_are_sung() {
     // "go" on C4; "up" (its "p" from 0.4 to 0.75 s) on C4, then a
-    // fifth up, then an octave and a third up (heard an octave wrong:
-    // a third up, between).
+    // fifth up, then an octave and a third up (not folded back by an
+    // octave: the highest, at the top).
     let m = melody(
         200,
         &[
@@ -64,23 +64,62 @@ fn a_line_s_notes_go_under_their_letters_as_high_as_they_are_sung() {
         .map(|n| (r(n.from), r(n.to), r(n.height)))
         .collect();
     // The middle is C4 (half the singing); spread over 4 semitones
-    // each way at least (here 7: the fifth at the top).
+    // each way at least (here 7: the fifth at the top), the note past an
+    // octave left out of the spread and pinned to the top too.
     assert_eq!(
         got,
         [
             (0.0, 2.0, 0.0),
             (3.0, 4.14, 0.0),
             (4.14, 4.57, 1.0),
-            (4.57, 5.0, 0.57)
+            (4.57, 5.0, 1.0)
         ]
     );
-    // Over the words' whole time, the octave folded back.
+    // Over the words' whole time, the pitch as sung.
     assert_eq!((notes.notes[1].start, notes.notes[3].end), (0.3, 0.75));
-    assert_eq!(notes.notes[3].cents, 6400.0);
+    assert_eq!(notes.notes[3].cents, 7600.0);
     // A backing word gets none: here that leaves one note, too few.
     let mut backing = l.clone();
     backing.words[1].backing = true;
     assert!(notes_of(&backing, &m).notes.is_empty());
+}
+
+#[test]
+fn a_note_far_below_its_neighbours_stays_below_them() {
+    // "when" on A3, "I" an octave and a fourth below, "knew" and "should"
+    // a tone and a third up: "I" lowest, never folded up over the others.
+    let m = melody(
+        400,
+        &[
+            (0, 50, 5700),
+            (100, 150, 4000),
+            (200, 250, 5900),
+            (300, 350, 6100),
+        ],
+    );
+    let l = line(vec![
+        word("when", 0.0, 0.5),
+        word("I", 1.0, 1.5),
+        word("knew", 2.0, 2.5),
+        word("should", 3.0, 3.5),
+    ]);
+    let notes = notes_of(&l, &m);
+    let h: Vec<f32> = (0..4).map(|k| notes.word_height(k..k + 1)).collect();
+    assert!(
+        h[1] < h[0] && h[1] < h[2],
+        "\"I\" below its neighbours: {h:?}"
+    );
+    assert_eq!(h[1], -1.0, "at the bottom edge");
+    // The rest keep their own spread (4 semitones each way from A3), not
+    // squeezed by "I".
+    assert_eq!([h[0], h[2], h[3]], [0.0, 0.5, 1.0]);
+    // The heights in the order of the pitches.
+    let mut by_pitch: Vec<usize> = (0..4).collect();
+    by_pitch.sort_by(|&a, &b| notes.notes[a].cents.total_cmp(&notes.notes[b].cents));
+    let mut by_height: Vec<usize> = (0..4).collect();
+    by_height.sort_by(|&a, &b| h[a].total_cmp(&h[b]));
+    assert_eq!(by_pitch, by_height);
+    assert_eq!(by_height, [1, 0, 2, 3]);
 }
 
 #[test]

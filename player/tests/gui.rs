@@ -959,15 +959,16 @@ fn the_stage_draws_the_lane_over_its_ground() {
     let at = |x: f32, y: f32| shown[y as usize * w as usize + x as usize];
     let rgb = |c: u32| ((c >> 16) & 255, (c >> 8) & 255, c & 255);
     let lane = Lane::new(area, now);
-    let height = |cents: f64| singing.notes.lines[0].height(cents);
+    // Note `k`'s height on the lane (its section's scale).
+    let height = |k: usize, cents: f64| singing.notes.lane_height(0, k, cents).expect("a note");
     // "lo" ahead: its string of the unsung dough, Classic's yellow.
-    let (r, g, b) = rgb(at(lane.x(1.5), lane.y(height(6700.0)) + 2.0));
+    let (r, g, b) = rgb(at(lane.x(1.5), lane.y(height(1, 6700.0)) + 2.0));
     assert!(
         r > 180 && g > 150 && b < r - 40,
         "the string ahead: {r} {g} {b}"
     );
     // "la" counted: the pushed dough (lavender) along it.
-    let (r, g, b) = rgb(at(lane.x(0.3), lane.y(height(6000.0)) + 4.0));
+    let (r, g, b) = rgb(at(lane.x(0.3), lane.y(height(0, 6000.0)) + 4.0));
     assert!(b > g + 15, "the push: {r} {g} {b}");
     // Nothing far above the lane.
     assert_eq!(at(w as f32 / 2.0, 2.0), 0);

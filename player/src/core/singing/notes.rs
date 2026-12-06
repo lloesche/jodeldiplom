@@ -3,10 +3,12 @@
 
 use jodel_rhythm::waveform::Melody;
 
+use super::scale::{scales, Scale};
+
 /// A note sung in a line: under which of its characters (from `from` to
 /// `to`, fractions of a character where a letter is sung through it), when
 /// (`start` to `end`, seconds into the song), its pitch (hundredths of a
-/// MIDI note, an octave heard wrong folded back), and how high that is
+/// MIDI note, as the melody has it), and how high that is
 /// against the line's middle, from -1 (its lowest) to 1 (its highest).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Note {
@@ -95,9 +97,9 @@ fn char_at(w: &jodel_lyrics::Word, t: f64) -> f32 {
 /// lead word, not a backing one nor one marked as not to be sung
 /// ([`jodel_lyrics::Word::not_sung`]), what is not a note taken out), each under
 /// the letters sung then; its height its pitch against the line's middle
-/// (the median over its notes' length), an octave off folded back (the
-/// pitch heard an octave wrong), spread over the line's own range
-/// ([`NOTE_RANGE`] to [`NOTE_RANGE_MOST`]). A word's notes go under all of
+/// (the median over its notes' length), spread over the line's own range
+/// ([`NOTE_RANGE`] to [`NOTE_RANGE_MOST`]), one further out at its edge:
+/// never folded by an octave, so the line keeps the melody's shape. A word's notes go under all of
 /// it, end to end, and over all its time. Every lead word gets a note: one
 /// without a pitch of its own one between its neighbours', under all of
 /// it. None with fewer than two notes heard.
@@ -182,27 +184,17 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         }
         by.last().map_or(0.0, |n| n.0)
     };
-    let mid = middle(&heard);
-    for w in &mut words {
-        for (n, _) in &mut w.4 {
-            while n.cents - mid > 900.0 {
-                n.cents -= 1200.0;
-            }
-            while mid - n.cents > 900.0 {
-                n.cents += 1200.0;
-            }
-        }
-    }
-    let heard: Vec<(f64, f64)> = words
-        .iter()
-        .flat_map(|w| w.4.iter().map(|(n, d)| (n.cents, *d)))
-        .collect();
+    // No note is folded by an octave towards the middle: one far below its
+    // neighbours stays below them, as the melody runs (the judging is
+    // octaves aside anyway). The range is the typical notes' spread, one
+    // further out than [`NOTE_RANGE_MOST`] left out of it and pinned to
+    // the edge, so it does not squeeze the rest together.
     let mid = middle(&heard);
     let range = heard
         .iter()
         .map(|n| (n.0 - mid).abs())
-        .fold(NOTE_RANGE, f64::max)
-        .min(NOTE_RANGE_MOST);
+        .filter(|&d| d <= NOTE_RANGE_MOST)
+        .fold(NOTE_RANGE, f64::max);
     // Every lead word gets a note: one without a pitch of its own, one
     // under all of it between the word before's last note and the next's
     // first (or the one there is).
@@ -272,6 +264,9 @@ pub struct Notes {
     phrases: Vec<(usize, f64)>,
     /// The key they are in, in semitones from the song's own.
     shift: i8,
+    /// Each note's scale on the game's lane (that of its section), by its
+    /// line and index there.
+    scales: Vec<Vec<Scale>>,
 }
 
 impl Notes {
@@ -312,6 +307,7 @@ impl Notes {
         let word_order = (words.iter().enumerate())
             .map(|(k, &(l, w, _))| ((l, w), k))
             .collect();
+        let scales = scales(&lines, &order);
         Notes {
             lines,
             order,
@@ -319,6 +315,7 @@ impl Notes {
             word_order,
             phrases,
             shift: 0,
+            scales,
         }
     }
 
@@ -334,7 +331,18 @@ impl Notes {
                 note.cents += by;
             }
         }
+        for s in self.scales.iter_mut().flatten() {
+            s.low += by;
+            s.high += by;
+        }
         by
+    }
+
+    /// How high `cents` is on the game's lane by line `l`'s note `k`'s
+    /// scale (its section's, drifting with the singing around it); none
+    /// for no such note.
+    pub fn lane_height(&self, l: usize, k: usize, cents: f64) -> Option<f32> {
+        Some(self.scales.get(l)?.get(k)?.height(cents))
     }
 
     /// The key they are in, in semitones from the song's own.

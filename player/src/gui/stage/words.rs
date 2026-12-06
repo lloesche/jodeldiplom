@@ -207,13 +207,14 @@ impl Words {
     pub fn y_of(&self, song: &Song, lane: &Lane, h: &Heard) -> Option<f32> {
         let l = h.line?;
         let notes = song.singing.notes.lines.get(l)?;
-        let n = notes.notes.iter().find(|n| h.t >= n.start && h.t < n.end)?;
+        let k = (notes.notes.iter()).position(|n| h.t >= n.start && h.t < n.end)?;
+        let n = &notes.notes[k];
         let word = self.get(l, n.word)?;
         // A hit's pitch is drawn on its note: the voice is the note and how
         // far off it was.
         let off = h.off.unwrap_or(0.0);
         let voice = if h.hit { h.cents + off } else { h.cents };
-        let own = lane.y(notes.height(voice));
+        let own = lane.y(song.singing.notes.lane_height(l, k, voice)?);
         let string = word.snake.y_at(word.across(lane, h.t));
         let near = (1.0 - off.abs() / PULL_REACH).clamp(0.0, 1.0) as f32;
         let near = if h.off.is_some() { near } else { 0.0 };
@@ -464,10 +465,13 @@ impl Stage {
             // text jump from one to the other and back.
             let share = |t: f64| map.share((start, end), t);
             let notes = &singing.notes.lines[l].notes;
-            let mut through: Vec<(f32, f32, f32)> = (notes.iter().filter(|n| n.word == w))
-                .map(|n| {
+            // Each at its section's scale ([`Notes::lane_height`]).
+            let height = |k: usize, c: f64| singing.notes.lane_height(l, k, c).unwrap_or(0.0);
+            let mut through: Vec<(f32, f32, f32)> = (notes.iter().enumerate())
+                .filter(|(_, n)| n.word == w)
+                .map(|(k, n)| {
                     let (a, b) = (share(n.start), share(n.end));
-                    (a * long, b * long, lane.y(n.height))
+                    (a * long, b * long, lane.y(height(k, n.cents)))
                 })
                 .collect();
             if let Some(first) = through.first_mut() {

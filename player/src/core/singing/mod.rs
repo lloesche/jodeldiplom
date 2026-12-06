@@ -45,6 +45,7 @@ mod demo;
 mod happenings;
 pub mod judge;
 mod notes;
+mod scale;
 mod tally;
 mod undo;
 
