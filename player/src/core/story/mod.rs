@@ -88,21 +88,29 @@ impl Song {
 
 /// The sung lines of `lyrics` with their times: neither breaks nor lines
 /// wholly in parentheses (backing vocals echo or answer the lead's line),
-/// nor lines with no time at all. Each starts when it starts
-/// ([`jodel_lyrics::Line::start`], else when its source synced it) and
-/// ends with its last word, else when its source has it over
-/// ([`jodel_lyrics::scaffold::line_end`]), else at the next line's start,
-/// else [`UNTIMED_LINE_SECONDS`] after it starts.
+/// none at all where not one of them has a time. Which lines they are is
+/// the text's alone, never its timing's: the story is planned from them
+/// ([`ask::split`]), so the words timed anew keep it. Each starts when it
+/// starts ([`jodel_lyrics::Line::start`], else when its source synced it;
+/// a line with no time where the line before ended, never after the next
+/// timed one) and ends with its last word, else when its source has it
+/// over ([`jodel_lyrics::scaffold::line_end`]), else at the next line's
+/// start, else [`UNTIMED_LINE_SECONDS`] after it starts.
 pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
     let all = &lyrics.lines;
     let start = |l: &jodel_lyrics::Line| l.start().or(l.synced.map(|s| s.start));
     let sung = |l: &jodel_lyrics::Line| !l.is_break && !l.backing && !l.words.is_empty();
-    let mut lines = Vec::new();
+    if !all.iter().any(|l| sung(l) && start(l).is_some()) {
+        return Vec::new();
+    }
+    let mut lines: Vec<Line> = Vec::new();
     for (k, line) in all.iter().enumerate() {
-        let Some(at) = start(line).filter(|_| sung(line)) else {
+        if !sung(line) {
             continue;
-        };
+        }
         let next = all[k + 1..].iter().filter(|l| sung(l)).find_map(start);
+        let before = lines.last().map_or(0.0, |l| l.end);
+        let at = start(line).unwrap_or_else(|| next.map_or(before, |n| before.min(n)));
         let end = (line.words.last().and_then(|w| w.end))
             .or_else(|| jodel_lyrics::scaffold::line_end(all, k))
             .or(next)
@@ -115,6 +123,19 @@ pub fn lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<Line> {
         });
     }
     lines
+}
+
+/// Where each of the lines `then` is among the lines `now`, in order
+/// (each after the one before); none where one of them is not there.
+pub fn lines_among(then: &[String], now: &[&str]) -> Option<Vec<usize>> {
+    let mut from = 0;
+    then.iter()
+        .map(|line| {
+            let at = from + now[from..].iter().position(|l| l == line)?;
+            from = at + 1;
+            Some(at)
+        })
+        .collect()
 }
 
 /// A song's plan: its scenes in order, together taking every line once.

@@ -317,12 +317,7 @@ impl StoryJob {
     /// before the scenes), the tries, the temperature, the most scenes and
     /// the rooms.
     pub fn new(path: PathBuf, song: Song, folder: PathBuf) -> StoryJob {
-        let hash = cache::name(&format!(
-            "{TRIES} {TEMPERATURE} {} {MOST_THOUGHT} {MOST_ANSWER}\n{}\n{}",
-            story::MOST_SCENES,
-            ask::split(&song),
-            ask::BOARD,
-        ));
+        let hash = asked(&ask::split(&song));
         StoryJob {
             path,
             song,
@@ -345,7 +340,55 @@ impl StoryJob {
     /// now; `None`: it is to be planned.
     pub fn kept(&self) -> Option<Kept> {
         let file = crate::store::mover::locate(&self.file());
-        from_text(&std::fs::read_to_string(file).ok()?, &self.hash)
+        let text = std::fs::read_to_string(file).ok()?;
+        from_text(&text, &self.hash).or_else(|| self.kept_before(&text))
+    }
+
+    /// A plan kept in `text` for the song's lines as another timing of
+    /// its words had them (before a song's lines were the text's alone,
+    /// [`story::lines_of`], a line its words had no time for was left
+    /// out): what it was asked read back from its model log (the kept one,
+    /// else the one before), checked against the hash it was kept by, and
+    /// its scenes' first lines found among the song's lines now, in order;
+    /// kept again for what it is asked now. None where the log does not
+    /// say what it was asked, or its lines are not the song's.
+    fn kept_before(&self, text: &str) -> Option<Kept> {
+        let body = STORY_PLAN.body(text)?;
+        let mut lines = body.lines();
+        if lines.next()? != format!("{MADE} {VERSION}") {
+            return None;
+        }
+        let was = lines.next()?.strip_prefix(&format!("{ASKED} "))?.to_owned();
+        let plan = crate::store::mover::locate(&self.file());
+        let words = [log::EXTENSION, log::PREVIOUS]
+            .into_iter()
+            .filter_map(|ext| std::fs::read_to_string(plan.with_extension(ext)).ok())
+            .find_map(|log| split_asked(&log).filter(|w| asked(w) == was))?;
+        let then = ask::lines_of_split(&words, &self.song)?;
+        let kept = match from_text(text, &was)? {
+            Kept::Plan(mut plan) => {
+                let now: Vec<&str> = self.song.lines.iter().map(|l| l.text.as_str()).collect();
+                let at = story::lines_among(&then, &now)?;
+                for (k, scene) in plan.scenes.iter_mut().enumerate() {
+                    scene.first_line = if k == 0 {
+                        0
+                    } else {
+                        *at.get(scene.first_line)?
+                    };
+                }
+                Kept::Plan(plan)
+            }
+            none => none,
+        };
+        let file = crate::store::mover::current(&self.file());
+        match durable::write_atomic(&file, to_text(&self.hash, &kept).as_bytes()) {
+            Ok(()) => crate::trace::note(format_args!(
+                "story: {}: its plan kept for its lines as they are now",
+                crate::work::song_name(&self.path)
+            )),
+            Err(e) => crate::trace::note(format_args!("story: {}: {e}", file.display())),
+        }
+        Some(kept)
     }
 
     /// The song as the plan is made from it.
@@ -456,6 +499,26 @@ pub fn from_text(text: &str, asked: &str) -> Option<Kept> {
     }
     let why = rest.strip_prefix(&format!("{NONE} "))?;
     Some(Kept::NoStory(why.trim_end_matches('\n').to_owned()))
+}
+
+/// What a plan is kept by for step 1's `words` ([`ask::split`]): the
+/// hash of them, step 2's words before the scenes ([`ask::BOARD`]), the
+/// tries, the temperature, the most scenes and the rooms.
+fn asked(words: &str) -> String {
+    cache::name(&format!(
+        "{TRIES} {TEMPERATURE} {} {MOST_THOUGHT} {MOST_ANSWER}\n{}\n{}",
+        story::MOST_SCENES,
+        words,
+        ask::BOARD,
+    ))
+}
+
+/// Step 1's words as a model `log` has them (its first try's).
+fn split_asked(log: &str) -> Option<String> {
+    let from = log.find("--- words ---\n")? + "--- words ---\n".len();
+    let rest = &log[from..];
+    let to = rest.find("\n--- ")?;
+    Some(rest[..to].to_owned())
 }
 
 #[cfg(test)]

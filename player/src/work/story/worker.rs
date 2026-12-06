@@ -870,7 +870,12 @@ fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
     };
     let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
     if !drawing.drawn() {
-        return Ok(Stands::Encode(drawing));
+        if drawing.to_encode() > 0 {
+            return Ok(Stands::Encode(drawing));
+        }
+        // Every picture there, described for other spans (its words timed
+        // anew): described again, no model asked.
+        drawing.keep().map_err(StoryFact::NotNow)?;
     }
     let scenes = drawing.scenes().map_err(StoryFact::NotNow)?;
     match scenes::taken_apart(&scenes, &places.scenes) {

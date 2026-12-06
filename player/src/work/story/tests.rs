@@ -205,6 +205,48 @@ fn what_is_kept_reads_back_for_its_ask() {
     }
 }
 
+/// A plan kept for the song's lines as another timing had them (a line
+/// left out that its words had no time for) is kept for its lines now:
+/// what it was asked read back from its model log and checked against
+/// its hash, its scenes' first lines found among the lines now, and kept
+/// again for the ask now; no model asked. A log of another ask keeps
+/// nothing.
+#[test]
+fn a_plan_kept_for_lines_timed_otherwise_is_kept() {
+    let dir = jodel_testkit::TempDir::new("story-before");
+    let now = song();
+    let mut then = now.clone();
+    then.lines.remove(3);
+    let path = dir.join("a.flac");
+    let old = StoryJob::new(path.clone(), then.clone(), dir.to_path_buf());
+    let plan = crate::core::story::plan(&[0, 6], vec!["a".into(), "b".into()]);
+    let write = |words: &str| {
+        durable::write_atomic(
+            &old.file(),
+            to_text(&old.hash, &Kept::Plan(Box::new(plan.clone()))).as_bytes(),
+        )
+        .unwrap();
+        let mut log = old.log();
+        log.tried("scenes", 1, 7, words, &Written::default(), None);
+        log.keep();
+    };
+    let job = StoryJob::new(path, now, dir.to_path_buf());
+    write("other words");
+    assert_eq!(job.kept(), None, "a log of another ask");
+    write(&ask::split(&then));
+    let Some(Kept::Plan(kept)) = job.kept() else {
+        panic!("kept");
+    };
+    let firsts: Vec<usize> = kept.scenes.iter().map(|s| s.first_line).collect();
+    assert_eq!(firsts, [0, 7]);
+    let text = std::fs::read_to_string(job.file()).unwrap();
+    assert_eq!(
+        from_text(&text, &job.hash),
+        Some(Kept::Plan(kept)),
+        "kept for now"
+    );
+}
+
 /// The model's log is written as it goes as the plan's unfinished one;
 /// kept with a result, it becomes the song's, the one before set aside
 /// once; a run that keeps nothing leaves the kept logs as they were.

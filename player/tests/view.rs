@@ -1164,6 +1164,26 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
         assert!(!lit(&state), "{job:?} under way");
         assert_eq!(readiness(&state, &path), Readiness::Working, "{job:?}");
     }
+    // Its lyrics timed anew: the story is looked at again (asked for the
+    // new lyrics), and stays shown as made meanwhile.
+    let mut state = done(None);
+    update(
+        &mut state,
+        Action::Ready {
+            path: path.clone(),
+            job: Job::Lyrics,
+            facts: Some(Facts::Lyrics(SettledLyrics {
+                how: LyricsFacts::Timed,
+                print: 2,
+                said: String::new(),
+            })),
+        },
+    );
+    let stand = jodeldiplom::core::prep::StoryStand::of(&state, &path);
+    assert_eq!(stand, jodeldiplom::core::prep::StoryStand::Made);
+    assert!(!jodeldiplom::core::job_done(&state, &path, Job::Story));
+    let asked = state.prepared.stories.iter().find(|s| s.path == path);
+    assert_eq!(asked.map(|s| s.lyrics), Some(2), "asked again");
 }
 
 /// The Mixer tab: the window's desk, which lays itself out in points with

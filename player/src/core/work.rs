@@ -232,10 +232,11 @@ pub(crate) fn ready(state: &mut State, path: PathBuf, job: Job, facts: Option<Fa
         return;
     }
     let jobs = state.ready.entry(path).or_default();
+    // What it found is kept meanwhile: a story stays shown while it is
+    // looked at again (lyrics timed anew keep it, its spans set again).
     if took == Took::Changed {
         for dependant in Job::ALL.into_iter().filter(|d| d.needs() == Some(job)) {
             jobs.retain(|j| *j != dependant);
-            known.forget(dependant);
         }
     }
     if took != Took::StillToCome && !jobs.contains(&job) {

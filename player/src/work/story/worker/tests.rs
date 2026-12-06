@@ -554,6 +554,78 @@ fn a_song_made_is_not_made_again() {
     assert!(kept.scenes.iter().all(|s| s.picture.is_file()));
 }
 
+/// Lyrics timed anew (other times for its words, a line's words with none
+/// at all) keep a song's story: told ready, no model asked, its plan and
+/// pictures as they were, only its scenes' spans set again from the lines'
+/// new times.
+#[test]
+fn a_song_timed_anew_keeps_its_story() {
+    let (_dir, places, paths, settled) = setting("timed-anew", 1);
+    let fakes = Fakes::new();
+    let (out, rx) = outbox();
+    let mut tried = Tried::default();
+    let always = |_: &StorySong| true;
+    let ask = (&fakes, &places, &out);
+    round_with(&[wanted(&paths[0])], ask, &always, &mut tried);
+    fakes.took();
+    told(&rx);
+    let folder = places.songs.folder(&paths[0]).unwrap();
+    let files = |folder: &Path| -> Vec<(PathBuf, Vec<u8>)> {
+        let mut all: Vec<(PathBuf, Vec<u8>)> = (std::fs::read_dir(folder).unwrap().flatten())
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .map(|p| (p.clone(), std::fs::read(&p).unwrap()))
+            .collect();
+        all.sort();
+        all
+    };
+    let (plan, pictures) = (
+        files(&folder),
+        files(&folder.join(crate::store::song::SCENES)),
+    );
+    let spans = |folder: &Path| -> Vec<f64> {
+        let kept = Scenes::read(&folder.join(crate::store::song::SCENES)).unwrap();
+        kept.scenes.iter().map(|s| s.start).collect()
+    };
+    let before = spans(&folder);
+    let mut timed = lyrics(true, "I");
+    for line in &mut timed.lines {
+        for word in &mut line.words {
+            word.start = word.start.map(|t| t + 0.25);
+            word.end = word.end.map(|t| t + 0.25);
+        }
+    }
+    for word in &mut timed.lines[2].words {
+        (word.start, word.end) = (None, None);
+    }
+    *settled.lock().unwrap() = Ok(Some(timed));
+    let again = StorySong {
+        lyrics: 2,
+        ..wanted(&paths[0])
+    };
+    round_with(&[again], ask, &always, &mut tried);
+    assert_eq!(fakes.took(), Vec::<String>::new(), "no model asked");
+    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
+    assert_eq!(files(&folder), plan, "its plan as it was");
+    let now = files(&folder.join(crate::store::song::SCENES));
+    let png = |all: &[(PathBuf, Vec<u8>)]| -> Vec<(PathBuf, Vec<u8>)> {
+        (all.iter())
+            .filter(|(p, _)| p.extension().is_some_and(|x| x == "png"))
+            .cloned()
+            .collect()
+    };
+    assert!(
+        !png(&now).is_empty() && png(&now) == png(&pictures),
+        "its pictures"
+    );
+    let after = spans(&folder);
+    assert_eq!(after[0], before[0]);
+    assert!(
+        (after[1..].iter().zip(&before[1..])).all(|(a, b)| (a - b - 0.25).abs() < 1e-3),
+        "{before:?} → {after:?}"
+    );
+}
+
 /// A picture damaged (cut off: not a picture any more) is let go when it
 /// is read, the song not made now; the next time that picture alone is
 /// drawn again, and the song is made: never left without its story.
