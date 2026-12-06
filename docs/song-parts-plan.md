@@ -1,0 +1,407 @@
+# Song pieces: one system that knows when to make things again
+
+Status: plan, not built (2026-12-06). A temporary build plan: each stage
+gets a "Stage N as built" section when it lands, as in `undo-plan.md`.
+The lasting description of the pieces is generated from the code
+(`docs/song-pieces.md`, below), not this file.
+
+## What the owner asked for
+
+- One generic system that knows, for every derived piece of a song, when
+  to make it again and when not to. A re-timing of the lyrics must never
+  throw away a story or its pictures: impossible by construction.
+- Every write atomic.
+- The registry of pieces lives in code, one declarative table; any table
+  for people is generated from it and a test fails when the checked-in one
+  is stale.
+- Manifests and headers plain, documented and versioned, so they could
+  later be published as a format spec for outside tools (not now).
+
+## 1. Inventory: what a song has today
+
+All in the song's folder `songs/ab/cd/<key>/`, the key being the XXH3-128
+of the file's bytes (`store/song.rs`). Schemas in `store/cache.rs`; each
+text file starts `jodeldiplom-cache <schema> <version> by <player>`.
+
+| Piece today | Files | Stale today when | True inputs (the slice read) |
+|---|---|---|---|
+| Stems | `stems.bin` (written under a temp name, `StemWriter`) | not whole; else never checked (the separator's name is in its header, never compared). **Also rewritten whenever the analysis is made again** (`work/rhythm.rs`: the decode pass always separates when the recipe asks for stems) | audio bytes; separator model weights; rate |
+| Analysis | `beats.txt` (`ANALYSIS` 2) | schema; `jodel_rhythm::VERSION`; recipe (`cache_key`: methods, `+stems`) | audio; stems (when `+stems`); recipe |
+| Outlines (waveforms, melody) | `beats.wave` (`JDLW`, `waveform::FORMAT`) | made with the analysis, never alone: any analysis change makes it again | audio; stems; the vocal stem's pitch for the melody |
+| Lyrics found | `lyrics.lrc` (`LYRICS_TEXT` 4, reads 3), `lyrics.none` (`LYRICS_NONE` 1, with a date) | schema (outdated: fetched again); "none" after 30 days | LRCLIB's answer, the tags asked with (a download, not made here) |
+| Word timing | `lyrics.timed.lrc` (`LYRICS_TIMED` 6, reads 5) | schema (an old one is **deleted** on read); its `source` differs from the text found; its maker (`jodel_lyrics::VERSION` 9 and the speech model's `maker()` 2) differs from the timer's while the timer is ready | text found (words, lines, stanzas, synced line times as scaffold); audio (its own voice separation); aligner and speech model. Its output also carries the **text as sung**, which the fit check may swap for another LRCLIB text and the recogniser may add repeats to |
+| Word timing of edits | `lyrics.edited.lrc` (`LYRICS_EDITED` 1) | schema; the edits' stamp; maker as above | `lyric-edits.txt` (text, pins); scaffold of the text found; audio; aligner |
+| Story plan | `story.txt` (`STORY_PLAN` 9) and its model logs `story.model.txt`, `-previous`, `-unfinished` | schema; `story::VERSION` 9; the "asked" hash: FNV of TRIES, TEMPERATURE, MOST_SCENES, MOST_THOUGHT, MOST_ANSWER, **step 1's words with the song's lines** and step 2's words | title, artist; the sung lines' text and line breaks. Not times. |
+| Pictures | `scenes/scene-NN-<fnv>.png`, named by draw `VERSION` 3, seed, size, prompt | missing file; a picture not named by the current plan is **deleted** by `Drawing::keep` | the scene's prompt; seed key (folder name or `scenes/seeds.txt`); size; image models |
+| Scene spans | `scenes/scenes.txt` (`STORY_SCENES` 3): `made` hash, then `scene START END PICTURE` | `made` = FNV of draw VERSION, each span and picture name | plan's first lines; the sung lines' start times; song length; picture names |
+| Scene layers | `scenes/<picture>.parts` (`JDLS`, `SCENE_PARTS` 1) | `scenes::VERSION` string or the picture's FNV differ | picture bytes; depth, matte and face models |
+| Shine | `shine.txt` (`SHINE` 2) | schema; `for` line: FNV of the sung words as timed (text, times, letters, backing) and the melody; `reference::VERSION` | word timing (sung words); melody from the outlines; vocal stem |
+| Loudness | `loudness.txt` (`LOUDNESS` 1) | schema; measured from the file but stems now kept; voice level differs | stems (or audio when none); the Karaoke tab's default voice level |
+| Not pieces | `info.txt` (read by nothing), `songs/index.txt` (global), `lyric-edits.txt`, `grid.txt` (the user's own: inputs, never made) | | |
+
+Writes: every file goes through `durable::write_atomic` one by one. No
+multi-file piece has a commit point: the analysis writes `beats.wave`
+then `beats.txt`; the drawing writes pictures, then `scenes.txt`, then
+deletes the pictures no longer named.
+
+### How the re-timing threw the stories away
+
+1. The aligner went to version 9. `finder::still_current` now rejects every
+   kept `lyrics.timed.lrc` (maker differs, timer ready), so
+   `lyrics::settled` hands the story worker the **text as found** instead
+   (`timed.unwrap_or(lyrics)`).
+2. `core::story::lines_of` keeps only lines **with a time**. A plain
+   (unsynced) text has none: zero lines. A synced one has lines, but not
+   the timed text's (the fit check's chosen text, the repeats the
+   recogniser put in).
+3. The plan's "asked" hash covers `ask::split(&song)`, those lines. It
+   differs, so `StoryJob::kept` returns `None` and the song is planned
+   again: with zero lines `Failure::NoStory(NO_LINES)` is **written over
+   `story.txt`** as a song with no story "for good"; else a new plan with
+   new random seeds is written over it.
+4. Once re-timed, the lines differ from the step-3 plan's again: planned a
+   third time. Gemma's new prompts give new picture names, and
+   `Drawing::keep` **deletes every picture not named** by the new plan
+   (and its `.parts`).
+
+The root faults: the plan's input is derived through the timing (its time
+filter, its text), not from the text; a stale upstream is replaced by a
+provisional one and built on; and one piece's rebuild deletes another's
+outputs.
+
+## 2. Pieces that must split
+
+- **Story plan / pictures / scene spans / scene layers.** The plan reads
+  only title, artist and sung-line text. Pictures read only their own
+  prompt (not the first lines). Spans read the plan's first lines and the
+  timing. Layers read one picture's bytes. Today spans and picture names
+  share one `made` hash, and the plan's input passes through the timing.
+- **Lyrics text / word timing.** The text found (or edited) is the source;
+  the timing is times only. The text the aligner settles on (fit swap,
+  repeats) is part of the timing's output and never an input of the plan.
+  Where it differs from the text, spans map plan lines to timed lines
+  (stage 2).
+- **Stems / analysis / outlines.** A beat-analysis bump must not
+  re-separate stems (minutes of GPU) nor redraw the outlines. The decode
+  pass reads kept stems when the stems piece is current, and commits each
+  of the three on its own.
+- **Melody** is read from the outlines by a view of its own, so shine is
+  not made again for a change to the mix lanes.
+
+## 3. The design
+
+### The registry (`player/src/store/pieces/`)
+
+`mod.rs` holds the table, `view.rs` the views, `manifest.rs` the format,
+`check.rs` the checker, `commit.rs` the protocol and the sweep. Signatures
+only:
+
+```rust
+/// A piece's name: lower-case, `-`-joined; its manifest's file name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct PieceId(pub &'static str);
+
+/// What made a piece: its name and version, and a fingerprint of the
+/// maker's fixed parameters (prompts, tries, temperatures, recipes).
+pub struct Maker {
+    pub name: &'static str,
+    pub version: u32,
+    pub params: fn() -> Vec<u8>, // canonical bytes, hashed into the manifest
+}
+
+/// Where an input comes from.
+pub enum Source {
+    Piece(PieceId),        // a committed piece's outputs
+    Song,                  // its key, tags, length (read from the file)
+    UserFile(&'static str),// lyric-edits.txt, grid.txt (no manifest)
+    Setting(&'static str), // e.g. "karaoke_voice_db"
+    Model(&'static str),   // a downloaded model, by its pinned SHA-256
+}
+
+/// The slice of an input a piece reads, as canonical bytes.
+pub struct View {
+    pub name: &'static str, // e.g. "sung-lines"
+    pub version: u32,       // raised when the encoding changes
+    pub encode: fn(&Loaded) -> Result<Vec<u8>, ViewError>,
+}
+
+pub struct Input { pub from: Source, pub view: &'static View, pub optional: bool }
+
+pub enum Outputs {
+    /// Fixed outputs, by stem and extension: `story` + `txt`.
+    Files(&'static [(&'static str, &'static str)]),
+    /// A set decided by the build (pictures, layers): listed in the manifest.
+    Set { dir: &'static str, ext: &'static str },
+}
+
+pub enum Kind {
+    /// Made by a builder from its inputs.
+    Derived { cost: Cost },
+    /// Fetched (lyrics found): never made again by the checker, only
+    /// verified; its inputs are what it was asked with.
+    Fetched,
+}
+pub enum Cost { Cheap, Cpu, Gpu }
+
+pub struct Piece {
+    pub id: PieceId,
+    pub format: crate::store::cache::Schema, // the existing schema version
+    pub maker: Maker,
+    pub inputs: &'static [Input],
+    pub outputs: Outputs,
+    pub kind: Kind,
+    /// Takes a legacy file on disk into a manifest (migration), else none.
+    pub adopt: Option<fn(&SongDir, &Loaded) -> Adopted>,
+}
+
+/// Every piece, upstream first (the order the checker walks).
+pub static PIECES: &[Piece] = &[ /* stems, analysis, outlines, lyrics-text,
+    word-timing, story-plan, pictures, scene-spans, scene-layers, shine,
+    loudness */ ];
+
+/// The Markdown table of the pieces (docs/song-pieces.md is its output).
+pub fn table() -> String;
+```
+
+The table, with views (each `name/version`):
+
+| Piece | Inputs (view) | Maker |
+|---|---|---|
+| `stems` | Song (`audio-key/1`: the key); Model separator (`sha256`) | separator name, 1 |
+| `analysis` | Song (`audio-key/1`); `stems` (`stems-bytes/1`, optional: recipe without stems); Setting recipe (`rhythm-recipe/1`) | `jodel-rhythm` `VERSION` |
+| `outlines` | Song (`audio-key/1`); `stems` (`stems-bytes/1`, optional) | `waveform` `FORMAT` + a new `LANES` version |
+| `lyrics-text` (Fetched) | Song (`track-query/1`: title, artist, album, length as asked) | `lrclib`, 1 |
+| `word-timing` | `lyrics-text` (`text-scaffold/1`: words, line and stanza breaks, synced line times) or UserFile edits (`edits/1`: text, pins); Song (`audio-key/1`); Models speech, recogniser | `jodel_lyrics::VERSION` + speech `maker()` |
+| `story-plan` | Song (`title-artist/1`); `lyrics-text` or edits (`sung-lines/1`: the sung lines' text and line breaks, no times); Model Gemma | `story::VERSION`; params: SPLIT, BOARD, TRIES, TEMPERATURE, MOST_* |
+| `pictures` | `story-plan` (`prompts/1`: the prompts in order); Song (`seed-key/1`); Models encoder, image, LoRA | `draw::VERSION`; params: size, steps |
+| `scene-spans` | `story-plan` (`first-lines/1`); `word-timing` (`line-starts/1`: each sung line's start, ms, and its source line); Song (`length/1`); `pictures` (`names/1`) | spans, 1 |
+| `scene-layers` | `pictures` (`picture-hashes/1`); Models depth, matte, faces | `scenes::VERSION` |
+| `shine` | `word-timing` (`sung-words/1`: text, times, letters, backing); `outlines` (`melody/1`); `stems` (`vocal-bytes/1`, optional) | `reference::VERSION` |
+| `loudness` | `stems` (`stems-bytes/1`, optional) or Song (`audio-key/1`); Setting voice level (`voice-db/1`) | loudness, 1 |
+
+A view's canonical bytes: the line `view <name> <version>` first, then
+one field a line, `<field> <value>`, in a fixed order; text as UTF-8 NFC
+with `\` and newline escaped (`\\`, `\n`); times as whole milliseconds;
+numbers in decimal, no float formatting; lists as a count line then an
+item a line. A view never reads a field it does not declare: `sung-lines`
+reads `Line::text()` and the break and backing flags, never a time. A
+big binary input (`stems-bytes`) is viewed by its manifest's recorded
+output hash, not re-read. A model is viewed by its pinned SHA-256 from
+the setup manifest. Each view is hashed with XXH3-128.
+
+### The manifest
+
+One per piece per song: `<song>/pieces/<piece>.txt`, written last.
+
+```
+jodeldiplom-piece 1
+piece story-plan
+format story-plan 9
+maker story 9 params=<xxh3 hex>
+input song title-artist/1 xxh3=<32 hex>
+input lyrics-text sung-lines/1 xxh3=<32 hex>
+model gemma-4-e4b sha256=<64 hex>
+output story.3f9c…e1.txt xxh3=<32 hex> bytes=2817
+side story.model.txt
+adopted 2026-12-07 from story.txt
+end xxh3=<hash of every line above>
+```
+
+- Lines in this order; unknown line kinds are an error (a newer manifest
+  version is not read, as with schemas). `side` files (model logs) belong
+  to the piece but are not verified. `adopted` only on a migrated piece.
+- **Outputs are named by their hash** (`<stem>.<first 16 hex>.<ext>`,
+  pictures as today plus the hash), so a new version never overwrites the
+  committed one. Each output keeps its own schema header as today.
+- Trust: a reader reads the manifest, then each output, checking size and
+  XXH3-128; hashes checked once per run per (file, size, mtime). Any
+  mismatch: the piece is Missing.
+
+### The checker
+
+```rust
+pub enum State { Current, Stale(Vec<Why>), Missing, Waiting(PieceId) }
+pub enum Why { Format, Maker, Input(PieceId, &'static str), Model(&'static str) }
+
+/// Every piece's state for a song, upstream first. A piece whose input
+/// is not Current is `Waiting` on it (never built on a provisional one).
+pub fn check(song: &SongDir, at: &Context) -> Vec<(PieceId, State)>;
+
+/// The pieces to build now, in order: Stale or Missing, all inputs Current.
+pub fn due(states: &[(PieceId, State)]) -> Vec<PieceId>;
+
+/// What a reader may show: the committed outputs of a piece, Current or
+/// Stale (old spans until the timing is made again), never Missing.
+pub fn committed(song: &SongDir, piece: PieceId) -> Option<Manifest>;
+```
+
+The check recomputes each input view from the committed upstream (and the
+song, settings, models) and compares with the manifest: equal views,
+format and maker mean Current. Early cutoff falls out: an upstream rebuilt
+to the same view bytes changes nothing downstream. A Fetched piece is only
+verified. The checker decides; the existing workers (rhythm, lyrics,
+story, shine, loudness) still build, each asking `due` for its pieces and
+committing through `commit`.
+
+### The commit protocol
+
+```rust
+pub struct Staging { /* the piece, its song, the inputs' view hashes read at start */ }
+pub fn begin(song: &SongDir, piece: PieceId, inputs: &Inputs) -> io::Result<Staging>;
+impl Staging {
+    pub fn write(&mut self, stem: &str, ext: &str, bytes: &[u8]) -> io::Result<PathBuf>;
+    pub fn adopt(&mut self, existing: &Path) -> io::Result<()>; // keep a member (a picture drawn before)
+    pub fn commit(self) -> io::Result<Manifest>;
+}
+pub fn sweep(song: &SongDir) -> usize;
+```
+
+1. `begin` reads the inputs from committed manifests only and records
+   their view hashes. *Crash:* nothing written.
+2. `write` writes each output through `durable::write_atomic` (stems:
+   streamed under a temporary name, then renamed to their hash name; the
+   threads that wait for them wait for the commit) under its hash name. *Crash:* new files exist, no
+   manifest names them; readers see the old manifest and its old files.
+3. `commit` re-checks that the inputs' views are unchanged (else drops the
+   staging: built from what is no longer current), then writes the
+   manifest through `durable::write_atomic` (temp, fsync, rename, folder
+   fsync). This rename is the commit point. *Crash before it:* old piece;
+   *after:* new piece, its files already durable.
+4. Then the outputs the old manifest named and the new one does not are
+   removed. *Crash:* they are leftovers.
+5. `sweep` (at start, and before a build) removes from the song's folder
+   every file of a piece's naming pattern that no committed manifest
+   names and that is older than `durable::STALE`, plus durable's
+   temporaries. Never user files, never `side` files of a committed piece.
+
+One build per piece per song at a time (a lock in the checker's process
+table). The data-folder mover moves `pieces/` last per song; readers go
+through `mover::locate` as now. No piece's build ever deletes another
+piece's files: `Drawing::keep`'s deletion goes.
+
+## 4. Migration
+
+Lazy, per piece, the first time the checker meets a song folder with no
+manifest for it: the piece's `adopt` runs, reading the legacy file with
+today's reader and today's rule.
+
+- **Still valid by today's rule:** the manifest is derived without making
+  anything: format from the file's header; maker from its stamps
+  (`jodel-rhythm`/recipe line, timing's `by`, `made story` and `asked`,
+  `scenes::VERSION` in `.parts`, separator name in the stems' header);
+  input views computed from the current inputs (they matched, by today's
+  rule); output hash from the bytes. The file is renamed to its hash name
+  and the manifest committed. One rename and one hash per file.
+- **Not valid:** no manifest; the checker makes it as Missing.
+- Pictures: every `.png` named by the adopted plan's prompts is adopted
+  into `pictures`; spans adopted from `scenes.txt` when its `made`
+  matches; layers from `.parts` whose picture hash and version match.
+- Stems: a whole `stems.bin` is adopted whatever the analysis says
+  (today's rule for stems is "whole").
+
+**Stories the re-timing marked stale (still on disk).** Before giving up
+on `story.txt`, `adopt` for `story-plan` rescues:
+
+1. `story.txt` holds a plan made by `story::VERSION` 9 whose only fault is
+   the `asked` hash: adopted when every scene's first line is within the
+   new `sung-lines` view and every picture its prompts name is on disk.
+2. `story.txt` says none (or holds a newer plan whose pictures are not all
+   drawn): the newest of `story.model.txt` and `story.model-previous.txt`
+   whose `=== the pictures ===` block names pictures all on disk gives the
+   plan back (first line and prompt per scene, the style word taken off).
+   Adopted as in 1, the "none" replaced.
+3. Adopted plans are marked `adopted … rescued` in the manifest and listed
+   in the trace with the song's name.
+4. Pictures named by no plan are moved to `scenes/unused/` (not deleted)
+   and listed in the trace.
+
+`cache::LAYOUT` goes to 8 (`pieces/`, hash-named outputs). `--clean-cache`
+and `song::is_cache` take their list from the registry (every output and
+manifest of a Derived piece; pictures stay, as now).
+
+## 5. Stages
+
+Each lands alone, with the full gate, `check-rules.sh` and real songs.
+
+**Stage 1: core and the story plan.** `store/pieces/` with the whole table
+declared, views, manifest read/write, checker, commit, sweep; generated
+`docs/song-pieces.md` and its staleness test (in `player/tests/pieces.rs`,
+as `interactions.rs` does for INTERACTIONS.md); `story-plan` committed
+through it with the `sung-lines` view (no time filter) and its adoption
+and rescue; the story worker plans from the text, not from `settled`'s
+timed lyrics. Tests:
+- `manifest_reads_back_as_written` and `manifest_of_another_version_is_not_read`;
+- `view_bytes_are_canonical` (escapes, ms, order; same value, same bytes);
+- `commit_crash_at_each_step_leaves_old_or_new` (a fault injected after
+  each step; the reader sees the old piece or the new one, never a mix);
+- `output_hash_mismatch_makes_the_piece_missing`;
+- `sweep_removes_only_unnamed_leftovers`;
+- `aligner_bump_rebuilds_only_timing_and_spans` (required): the real
+  table, stub builders recording what they build, every piece committed;
+  raise the `word-timing` maker: built are `word-timing`, `scene-spans`,
+  and `shine` only where the sung-words view changed; never `story-plan`,
+  `pictures`, `scene-layers`;
+- `unchanged_output_stops_downstream` (early cutoff);
+- `downstream_waits_for_a_stale_input` (no build on provisional input);
+- one test per input (the table below), on the real table with stubs;
+- `plan_ignores_times_and_untimed_lines` (`sung-lines` of a plain text and
+  of its timed version are equal);
+- `stale_story_is_adopted_not_planned_again` and
+  `story_rescued_from_its_model_log`;
+- `pieces_table_is_current`.
+
+**Stage 2: pictures, spans, layers.** `pictures`, `scene-spans`,
+`scene-layers` as pieces; `Drawing::keep`'s deletion removed; spans map
+plan lines to timed lines by their source line (in order where the timer
+changed the text). Tests: `prompt_change_redraws_only_its_picture`,
+`retiming_rewrites_spans_keeps_pictures`,
+`spans_follow_inserted_repeats`, adoption of pictures and `.parts`.
+
+**Stage 3: lyrics.** `lyrics-text` (Fetched) and `word-timing` (found and
+edited); `LYRICS_TIMED`'s delete-on-read goes; an outdated timing stays
+committed (Stale, shown) until made again. Tests:
+`aligner_bump_end_to_end` on a real short song (word timing and spans
+remade, plan and pictures byte-identical), `refetch_same_text_changes_nothing`,
+`edit_pin_retimes_without_replanning`.
+
+**Stage 4: stems, analysis, outlines.** Three pieces; the decode pass
+reads kept stems when `stems` is Current and commits each piece apart.
+Tests: `rhythm_bump_keeps_stems_and_outlines`,
+`separator_change_rebuilds_stems_analysis_outlines_loudness`,
+`stems_adopted_whole`.
+
+**Stage 5: shine, loudness, clean-up.** Both as pieces; `--clean-cache`
+and `is_cache` from the registry; `LAYOUT` 8 sample; old stamp lines kept
+only in the `adopt` readers. Tests: `voice_level_remeasures_only_loudness`,
+`clean_cache_forgets_derived_outputs_only`.
+
+### What rebuilds when an input changes (one test each)
+
+| Input changed | Rebuilt | Never |
+|---|---|---|
+| audio bytes | everything (a new song key, a new folder) | |
+| title or artist | story-plan; then pictures whose prompt changed, their layers; spans | stems, analysis, outlines, timing, shine, loudness |
+| song length | scene-spans | all else |
+| lyrics found (other words) | word-timing; story-plan if `sung-lines` changed; downstream as cut off | stems, analysis, outlines, loudness |
+| lyrics found, same words | nothing | |
+| lyric edits, words | word-timing, story-plan, downstream as cut off | stems, analysis, outlines, loudness |
+| lyric edits, pins only | word-timing, scene-spans, shine | story-plan, pictures, layers |
+| aligner or speech model | word-timing, scene-spans, shine if its view changed | story-plan, pictures, layers, stems, analysis, outlines |
+| separator model | stems, analysis (with stems), outlines, loudness; shine if melody or vocals changed | timing, story, pictures |
+| rhythm version or recipe | analysis | stems, outlines, shine, story |
+| Gemma or the story's prompts | story-plan; pictures whose prompt changed; their layers; spans | timing, stems |
+| image models or draw version | pictures, layers, spans | story-plan |
+| depth, matte or face models | scene-layers | pictures |
+| voice level setting | loudness | all else |
+
+## 6. Open questions for the owner
+
+1. **Rescued stories.** Adopt the plans the re-timing marked stale and
+   rebuild lost ones from the model logs (recommended), or plan them
+   again?
+2. **Unused pictures.** Pictures named by no plan go to `scenes/unused/`
+   (recommended), or are deleted?
+3. **A swapped text.** When the timer's fit check takes another LRCLIB
+   text, the story keeps its plan and the spans map onto the new lines
+   (recommended); or the swap is written back as the song's text and
+   plans again?
