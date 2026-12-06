@@ -366,6 +366,10 @@ fn shown_takes(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     if state.palette.is_some() {
         return false;
     }
+    // The microphones' list open over the Karaoke or Mixer tab first.
+    if state.screen == Screen::Main && super::mics::key(state, op, fx) {
+        return true;
+    }
     match state.screen {
         Screen::Lyrics(_) => super::lyric_edit::screen::apply(state, op, fx),
         Screen::Karaoke => karaoke::apply_mode(state, op, fx),

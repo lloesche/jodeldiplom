@@ -6,8 +6,8 @@
 //! then the controls (the sliders,
 //! the sync's row under the delay; the game's switches) and what is known
 //! (the lyrics of the song and the next two, the microphone and its
-//! meter, its name the value that opens the microphones' list under it
-//! ([`widgets::choices`], as the settings' device), the echo canceller,
+//! meter, its name the value that opens the microphones' list floating
+//! beside it ([`choices::dropdown`]), the echo canceller,
 //! the word timing; a few notes on the mode),
 //! side by side where there is room, the keys at the pane's foot. Under
 //! the pane, where the voice's lane goes, what it says while it has
@@ -37,6 +37,7 @@ use crate::gui::look::{self, height, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::widgets::{self, choices, Icon};
 use crate::gui::window::Message;
+use crate::view::choices::List;
 use crate::view::karaoke::{
     track_id, Control, Hint, LyricsRow, Mic, SliderRow, Switch, Tab, EDIT, ENTER, MEASURE,
 };
@@ -54,6 +55,8 @@ const VALUE: f32 = 64.0;
 const SWITCH: f32 = 104.0;
 /// The microphone's meter.
 const METER: f32 = 96.0;
+/// The microphones' list at least this wide.
+const MIC_LIST: f32 = 320.0;
 /// The line of keys at the pane's foot.
 const KEYS: f32 = 28.0;
 /// The sync's panel's widest.
@@ -412,12 +415,12 @@ fn known<'a>(tab: &Tab, turn: f32) -> Element<'a, Message> {
     if !tab.lyrics.is_empty() {
         rows = rows.push(Space::new().height(space::XS).boxed());
     }
-    rows = rows.push(mic(&tab.mic, tab.mic_opener.as_deref(), turn));
-    if let Some(list) = &tab.mics {
-        rows = rows.push(choices::list(list, NAME, "mic", |e| {
-            Message::Act(Action::ChooseMic(e.index))
-        }));
-    }
+    rows = rows.push(mic(
+        &tab.mic,
+        tab.mic_opener.as_deref(),
+        tab.mics.as_ref(),
+        turn,
+    ));
     if let Some(echo) = &tab.echo {
         rows = rows.push(
             row![
@@ -499,8 +502,9 @@ fn hints<'a>(keys: &[Hint]) -> Element<'a, Message> {
 }
 
 /// The microphone: its meter and name, opening, silent or not open; the
-/// value that opens the microphones' list (its name, or "another").
-fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
+/// value that opens the microphones' list (its name, or "another"), the
+/// list list floating beside it while open.
+fn mic<'a>(m: &Mic, opener: Option<&str>, list: Option<&List>, turn: f32) -> Element<'a, Message> {
     let mut line = Row::<Element<'a, Message>>::new()
         .spacing(space::S)
         .align_y(Alignment::Center)
@@ -558,11 +562,16 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, turn: f32) -> Element<'a, Message> {
     // under it.
     if let Some(value) = opener {
         line = line.push(
-            container(
+            container(choices::dropdown(
                 mouse_area(choices::opener::<Message>(value, text::Ellipsis::End))
                     .on_press(Message::Act(Action::MicList))
-                    .interaction(iced::mouse::Interaction::Pointer),
-            )
+                    .interaction(iced::mouse::Interaction::Pointer)
+                    .boxed(),
+                list,
+                MIC_LIST,
+                "mic",
+                |e| Message::Act(Action::ChooseMic(e.index)),
+            ))
             .width(Fill)
             .boxed(),
         );

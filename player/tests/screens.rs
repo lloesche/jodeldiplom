@@ -1681,6 +1681,7 @@ fn the_microphones_name_opens_its_list_and_a_click_there_chooses_one() {
         state.karaoke.mic_list = Some(MicList {
             on: side,
             mics: Some(mics),
+            cursor: 0,
         });
         let gui = window(state).expect("a GPU, found for the first window");
         assert!(shows(&gui, "Mic B"), "{side:?}");
@@ -1690,6 +1691,85 @@ fn the_microphones_name_opens_its_list_and_a_click_there_chooses_one() {
             "{side:?}: {chosen:?}"
         );
     }
+}
+
+/// The microphones' list floats over everything, whole inside the window
+/// however many there are: the wheel scrolls it to the last, which a
+/// click chooses; the keys move through it, the one they are on kept in
+/// view.
+#[test]
+fn the_microphones_list_stays_in_the_window_and_scrolls_to_its_last() {
+    use jodeldiplom::core::mics::{MicChoice, MicList};
+    const N: usize = 40;
+    let mut state = common::karaoke_tab();
+    state.karaoke.mic.id = Some("m0".into());
+    state.karaoke.mic.name = Some("Mic 0".into());
+    let mics = (0..N)
+        .map(|k| MicChoice {
+            id: format!("m{k}"),
+            name: format!("Mic {k}"),
+        })
+        .collect();
+    state.karaoke.mic_list = Some(MicList {
+        on: Side::Karaoke,
+        mics: Some(mics),
+        cursor: 0,
+    });
+    let Some(gui) = window(state.clone()) else {
+        return;
+    };
+    let last = || Id::from(format!("mic-{}", N - 1));
+    let mut sim = simulator(&gui);
+    let list = sim.find(Id::new("mic-list")).expect("the list").bounds();
+    let inside = |r: iced::Rectangle| {
+        r.x >= 0.0 && r.y >= 0.0 && r.x + r.width <= SIZE.width && r.y + r.height <= SIZE.height
+    };
+    assert!(inside(list), "{list:?} in {SIZE:?}");
+    assert!(sim.find(last()).unwrap().visible_bounds().is_none());
+    sim.point_at(list.center());
+    let shown = |sim: &mut Simulator<'_, Message>| {
+        let seen = sim.find(last()).unwrap().visible_bounds();
+        seen.is_some_and(|b| b.y >= list.y && b.y + b.height <= list.y + list.height)
+    };
+    for _ in 0..200 {
+        if shown(&mut sim) {
+            break;
+        }
+        let _ = sim.scroll(ScrollDelta::Lines { x: 0.0, y: -1.0 });
+        // Its smooth scroll, run to its end.
+        let later = Instant::now() + Duration::from_secs(1);
+        let _ = sim.simulate([iced::Event::Window(window::Event::RedrawRequested(later))]);
+    }
+    assert!(shown(&mut sim), "the wheel reaches the last");
+    sim.click(last()).expect("the last, shown");
+    let chosen: Vec<_> = sim.into_messages().collect();
+    assert!(
+        matches!(acts(&chosen)[..], [Action::ChooseMic(k)] if k == N - 1),
+        "{chosen:?}"
+    );
+    // The keys: down a row, then to the last kept in view; enter chooses.
+    let mut keyed = state;
+    update(&mut keyed, Action::Op(Op::Down));
+    assert_eq!(keyed.karaoke.mic_list.as_ref().unwrap().cursor, 1);
+    keyed.karaoke.mic_list.as_mut().unwrap().cursor = N - 1;
+    let gui = window(keyed.clone()).expect("a GPU, found above");
+    let mut sim = simulator(&gui);
+    // A frame drawn: the scroll set takes effect.
+    let _ = sim.simulate([iced::Event::Window(window::Event::RedrawRequested(
+        Instant::now(),
+    ))]);
+    let b = sim.find(last()).unwrap().visible_bounds();
+    let list = sim.find(Id::new("mic-list")).unwrap().bounds();
+    assert!(
+        b.is_some_and(|b| b.y >= list.y && b.y + b.height <= list.y + list.height),
+        "{b:?} in {list:?}"
+    );
+    let fx = update(&mut keyed, Action::Op(Op::Open));
+    assert!(keyed.karaoke.mic_list.is_none());
+    assert!(
+        fx.iter().any(|e| matches!(e, Effect::ChooseMic(_))),
+        "{fx:?}"
+    );
 }
 
 /// The Karaoke tab, every song's words timed: one every second from 5 s,

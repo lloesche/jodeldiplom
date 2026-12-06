@@ -5,8 +5,9 @@
 //! a lit LED), name and detail, taking a click ([`list`]), set in under
 //! the value or floating over what is under it on a card of raised felt
 //! ([`floating`]). The settings' device, karaoke
-//! theme and data folder, the microphone on the Karaoke tab and the Mixer
-//! tab, a role's sound on the Themes tab. A list searched as it is typed
+//! theme and data folder set in; the microphone on the Karaoke tab and the
+//! Mixer tab floating over everything beside its value ([`dropdown`]); a
+//! role's sound on the Themes tab. A list searched as it is typed
 //! floats over its tab whole ([picker]): the Themes tab's, the Synth
 //! tab's list of layers.
 
@@ -100,6 +101,30 @@ pub fn list<'a, Message: Clone + 'a>(
         );
     }
     all.boxed()
+}
+
+/// `anchor` (an [`opener`]) and `list` (while open) floating over
+/// everything beside it on a card of raised felt ([`floating`]), at least
+/// `min_width` wide, scrolled where it does not all fit (its scrollable
+/// `<id>-list`, its entries `<id>-<index>`), the entry the keys are on
+/// kept in view; each sends what `on` makes of it.
+pub fn dropdown<'a, Message: Clone + 'a>(
+    anchor: impl Into<Element<'a, Message>>,
+    list: Option<&List>,
+    min_width: f32,
+    id: &str,
+    on: impl Fn(&Entry) -> Message,
+) -> Element<'a, Message> {
+    let open = list.map(|l| {
+        let entries = scrollable(self::list(l, -space::L, id, on))
+            .id(format!("{id}-list"))
+            .height(Length::Shrink);
+        floating(entries.boxed()).boxed()
+    });
+    let keep = list
+        .and_then(|l| l.entries.iter().find(|e| e.selected))
+        .map(|e| iced::widget::Id::from(format!("{id}-{}", e.index)));
+    super::dropdown::dropdown(anchor, open, min_width, keep)
 }
 
 /// An entry of a list: its mark, name and detail, sending `press`.

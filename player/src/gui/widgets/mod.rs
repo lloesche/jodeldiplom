@@ -16,6 +16,7 @@ pub mod area;
 pub mod button;
 pub mod choices;
 pub mod cover;
+pub mod dropdown;
 pub mod envelope;
 pub mod felt;
 pub mod field;

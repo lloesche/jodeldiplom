@@ -268,7 +268,7 @@ impl Context {
             Context::Palette => "Command palette (after :)",
             Context::NowPlaying => "Now playing",
             Context::Settings => "Settings",
-            Context::ChoiceList => "A list to choose from (a device, a theme)",
+            Context::ChoiceList => "A list to choose from (a device, a theme, a microphone)",
             Context::FolderList => "Data folder list",
             Context::Help => "Help",
             Context::HelpSearch => "Searching the help (after /)",
@@ -395,7 +395,13 @@ pub fn contexts(state: &State) -> Vec<Context> {
             }
             Side::Transition => anywhere(&[Context::Transition]),
             Side::Karaoke if state.karaoke.sync.is_some() => anywhere(&[Context::Sync]),
+            Side::Karaoke if crate::core::mics::listing(state) => {
+                anywhere(&[Context::ChoiceList, Context::Karaoke])
+            }
             Side::Karaoke => anywhere(&[Context::Karaoke]),
+            Side::Mixer if crate::core::mics::listing(state) => {
+                anywhere(&[Context::ChoiceList, Context::Desk])
+            }
             Side::Mixer => anywhere(&[Context::Desk]),
             Side::Synth if crate::core::synth_tab::writing(state) => vec![Context::SynthName],
             Side::Synth if crate::core::synth_tab::picking(state) => vec![Context::SynthPick],

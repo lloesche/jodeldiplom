@@ -340,6 +340,7 @@ fn shot_mics(side: Side) -> jodeldiplom::core::mics::MicList {
                 })
                 .collect(),
         ),
+        cursor: 0,
     }
 }
 

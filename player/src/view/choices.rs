@@ -63,7 +63,7 @@ pub struct List {
 }
 
 /// The microphones' list, where it is open and shows: the one in use (or
-/// the settings name) marked and selected.
+/// the settings name) marked, the one the keys are on selected.
 pub fn mics(state: &State) -> Option<List> {
     let open = state
         .karaoke
@@ -93,7 +93,7 @@ pub fn mics(state: &State) -> Option<List> {
                 mark: if chosen { Mark::Chosen } else { Mark::Other },
                 name: mic.name.clone(),
                 detail: String::new(),
-                selected: chosen,
+                selected: index == open.cursor,
             }
         })
         .collect();

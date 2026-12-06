@@ -19,11 +19,13 @@ use super::said::{self, Line, Piece, Push, Said, Tone};
 use crate::core::desk::{Channel, DeskAction, Pair, StripKind};
 use crate::core::{Action, State};
 use crate::gui::look::{self, height, radius, size};
-use crate::gui::widgets::{button, plate, plated};
+use crate::gui::widgets::{button, choices, plate, plated};
 use crate::gui::window::Message;
 
 /// A line's height under a strip's name.
 const LINE: f32 = 16.0;
+/// The microphones' list at least this wide.
+const MIC_LIST: f32 = 320.0;
 /// The lines every strip's tall section sits under where there is room
 /// (the microphone has the most), so the sections line up as on a desk.
 const LINES: usize = 6;
@@ -139,12 +141,6 @@ fn line_view(line: Line) -> Element<'static, Message> {
 /// many whole lines as it has room for, up to [`LINES`].
 pub(super) fn info_height(h: f32) -> f32 {
     ((h - OTHER_PARTS) / LINE).floor().clamp(0.0, LINES as f32) * LINE
-}
-
-/// Where a strip's first line under its name ends, in points from the
-/// strip's top: the microphones' list opens under it.
-pub(super) fn under_first_line() -> f32 {
-    PAD_Y + PILL + PARTS_GAP + LINE
 }
 
 /// The lines under a name that fit `h` points, `h` high whatever their
@@ -303,10 +299,14 @@ fn mic_strip(state: &State, said: Said, (w, lines): (f32, f32)) -> Column<Elemen
     let head = name(&said);
     let lines = info(said.lines, lines);
     let lines = if crate::core::mics::choosable(state) {
-        mouse_area(lines)
+        let opener = mouse_area(lines)
             .on_press(Message::Act(Action::MicList))
             .interaction(iced::mouse::Interaction::Pointer)
-            .boxed()
+            .boxed();
+        let list = crate::view::choices::mics(state);
+        choices::dropdown(opener, list.as_ref(), MIC_LIST, "mic", |e| {
+            Message::Act(Action::ChooseMic(e.index))
+        })
     } else {
         lines
     };
