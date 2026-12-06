@@ -140,3 +140,126 @@ fn pictures_and_parts_drawn_before_manifests_are_taken_over() {
     assert!(kept.scenes.iter().all(|s| s.picture.is_file()));
     assert!((kept.scenes.iter()).all(|s| s.picture.with_extension("parts").is_file()));
 }
+
+/// A stand-in aligner: its maker as the test sets it, timing nothing (the
+/// test keeps the timings it makes).
+struct Aligner(Mutex<u32>);
+
+impl crate::work::lyrics::WordTimer for Aligner {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn maker(&self) -> jodel_lyrics::Maker {
+        jodel_lyrics::Maker::new("aligner", *self.0.lock().unwrap())
+    }
+
+    fn time(
+        &self,
+        _: &Path,
+        _: &Lyrics,
+        _: &jodel_lyrics::prepare::Text,
+    ) -> Result<Lyrics, String> {
+        Err("timed by the test".into())
+    }
+}
+
+/// [`song`]'s text as LRCLIB gives it: each line with when it synced it.
+fn found_text() -> Lyrics {
+    let lrc: String = (song().lines.iter())
+        .map(|l| {
+            let (m, s) = ((l.start / 60.0).floor(), l.start % 60.0);
+            format!("[{m:02}:{s:05.2}]{}\n", l.text)
+        })
+        .collect();
+    Lyrics::parse_text(&lrc, Source::Lrclib)
+}
+
+/// `text` timed by the aligner of `version`, each line's words from its
+/// synced start, `shift` seconds later.
+fn timed_by(text: &Lyrics, version: u32, shift: f64) -> Lyrics {
+    let mut timed = text.clone();
+    for line in &mut timed.lines {
+        let start = line.synced.map_or(0.0, |s| s.start) + shift;
+        let n = line.words.len();
+        for (k, word) in line.words.iter_mut().enumerate() {
+            word.start = Some(start + k as f64 * 0.5);
+            word.end = Some(start + k as f64 * 0.5 + 0.4);
+        }
+        assert!(n > 0);
+    }
+    timed.timing.by = Some(jodel_lyrics::Maker::new("aligner", version));
+    timed
+}
+
+/// The aligner's new version, the whole way: the lyrics as the lyrics
+/// worker keeps and settles them (`lyrics::settled`), the story on stand-in
+/// models. While the words wait to be timed again, the story waits on the
+/// timing kept (never the text as found): nothing is made. Timed anew, the
+/// word timing and the spans are committed again; the plan, the pictures
+/// and their parts stay byte for byte, no model asked.
+#[test]
+fn aligner_bump_end_to_end() {
+    let (_dir, mut places, paths, _) = setting("aligner-bump", 1);
+    let path = paths[0].clone();
+    let song = places.songs.folder(&path).unwrap();
+    let text = found_text();
+    crate::work::lyrics::store::store_text(&song, &text).unwrap();
+    crate::work::lyrics::store::store_timed(&song, &text, &timed_by(&text, 1, 0.0)).unwrap();
+    let aligner = Arc::new(Aligner(Mutex::new(1)));
+    let mut options = crate::work::lyrics::Options::new(false);
+    options.songs = Some(places.songs.clone());
+    options.timer = Some(aligner.clone());
+    places.lyrics = Arc::new(move |p| crate::work::lyrics::settled(&options, p));
+    let fakes = Fakes::new();
+    let (out, rx) = outbox();
+    let made = round_of(&[wanted(&path)], &fakes, &places, &out);
+    assert_eq!(made, std::slice::from_ref(&path));
+    assert!(!fakes.took().is_empty());
+    told(&rx);
+    let drawn = [STORY_PLAN, PICTURES, SCENE_LAYERS];
+    let kept = drawn.map(|id| manifest(&song, id));
+    let files = |id| {
+        let m = commit::read(&song, id).unwrap().unwrap();
+        (m.outputs.iter())
+            .map(|o| std::fs::read(song.join(&o.name)).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let bytes = drawn.map(files);
+    let (spans, timing) = (
+        manifest(&song, SCENE_SPANS),
+        manifest(&song, crate::store::pieces::registry::WORD_TIMING),
+    );
+    // The aligner a version on: the timing kept no longer stands, and
+    // waits to be made again; the story waits on it.
+    *aligner.0.lock().unwrap() = 2;
+    let again = |n| StorySong {
+        lyrics: n,
+        ..wanted(&path)
+    };
+    round_of(&[again(2)], &fakes, &places, &out);
+    assert_eq!(
+        fakes.took(),
+        Vec::<String>::new(),
+        "nothing made while it waits"
+    );
+    assert_eq!(of(&told(&rx), &path), ["story"]);
+    assert_eq!(drawn.map(|id| manifest(&song, id)), kept);
+    assert_eq!(manifest(&song, SCENE_SPANS), spans);
+    // Timed anew (the words a little later).
+    crate::work::lyrics::store::store_timed(&song, &text, &timed_by(&text, 2, 0.5)).unwrap();
+    assert_ne!(
+        manifest(&song, crate::store::pieces::registry::WORD_TIMING),
+        timing
+    );
+    round_of(&[again(3)], &fakes, &places, &out);
+    assert_eq!(fakes.took(), Vec::<String>::new(), "no model asked");
+    assert_eq!(of(&told(&rx), &path), ["story"]);
+    assert_eq!(
+        drawn.map(|id| manifest(&song, id)),
+        kept,
+        "plan, pictures, parts"
+    );
+    assert_eq!(drawn.map(files), bytes, "byte for byte");
+    assert_ne!(manifest(&song, SCENE_SPANS), spans, "the spans set anew");
+}

@@ -5,7 +5,7 @@
 
 use super::views::{
     AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, NAMES, PICTURE_HASHES, PROMPTS, SEED_KEY,
-    STEMS_BYTES, SUNG_LINES, TITLE_ARTIST, WEIGHTS,
+    STEMS_BYTES, SUNG_LINES, TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY, WEIGHTS,
 };
 use super::{
     no_params, Cost, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source, View,
@@ -36,6 +36,11 @@ pub const SCENE_LAYERS: PieceId = PieceId("scene-layers");
 pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
 pub const LOUDNESS: PieceId = PieceId("loudness");
+
+/// The word timing of a text found.
+pub const TIMED: Output = Output::file("lyrics.timed", "lrc");
+/// The word timing of the song's edits by hand.
+pub const EDITED: Output = Output::file("lyrics.edited", "lrc");
 
 /// A view of a piece not kept through manifests yet ([`super::views::unbuilt`]).
 const fn view(name: &'static str) -> View {
@@ -167,13 +172,14 @@ pub static PIECES: [Piece; 12] = [
             version: 1,
             params: no_params,
         },
-        // An edit by hand commits it anew, as a fetch does.
-        inputs: &[input(Source::Song, view("track-query"))],
+        // What it was asked with, where known (a text heard, or swapped by
+        // the fit, is kept without).
+        inputs: &[optional(Source::Song, TRACK_QUERY)],
         outputs: Outputs::Files(&[Output::file("lyrics", "lrc")]),
         kind: Kind::Fetched,
         sides: &[],
-        committed: false,
-        about: "the lyrics' text: edited by hand, else as found",
+        committed: true,
+        about: "the lyrics' text as found (fetched, heard, or the fit's choice)",
     },
     Piece {
         id: WORD_TIMING,
@@ -183,17 +189,19 @@ pub static PIECES: [Piece; 12] = [
             version: jodel_lyrics::VERSION,
             params: speech_params,
         },
+        // The text timed: as found, or the song's edits by hand (their
+        // words set by hand held).
         inputs: &[
-            input(Source::Piece(LYRICS_TEXT), view("text-scaffold")),
+            input(Source::Piece(LYRICS_TEXT), TEXT_SCAFFOLD),
             input(Source::Song, AUDIO_KEY),
             model("speech"),
             model("recogniser"),
         ],
-        outputs: Outputs::Files(&[Output::file("lyrics.timed", "lrc")]),
+        outputs: Outputs::Files(&[TIMED, EDITED]),
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
-        committed: false,
-        about: "every word's time, and the text as sung",
+        committed: true,
+        about: "every word's time, and the text as sung (of the text found, or edited)",
     },
     Piece {
         id: STORY_PLAN,

@@ -163,7 +163,14 @@ fn the_registry_reads_upstream_only() {
         .collect();
     assert_eq!(
         committed,
-        ["story-plan", "pictures", "scene-spans", "scene-layers"]
+        [
+            "lyrics-text",
+            "word-timing",
+            "story-plan",
+            "pictures",
+            "scene-spans",
+            "scene-layers"
+        ]
     );
     let fetched: Vec<_> = (PIECES.iter())
         .filter(|p| p.kind == Kind::Fetched)

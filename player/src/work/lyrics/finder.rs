@@ -100,13 +100,17 @@ impl Finder {
         let local = match local_text(track, song) {
             Kept::Current(found) => Some(found),
             Kept::Outdated | Kept::Missing => None,
+            // Never timed against a scaffold it lacks for now.
+            Kept::NotNow(why) => return Answer::Failed(why),
         };
         if let Some(found) = &local {
             jodel_lyrics::scaffold::attach(&mut text, found);
         }
-        let timed = song
-            .and_then(|s| store::edited(s, edits))
-            .filter(|t| still_current(t, self.timer.as_deref()));
+        let timed = match song.map(|s| store::timing(s, &text, true, self.timer.as_deref())) {
+            Some(Err(e)) => return Answer::Failed(format!("its timing could not be read: {e}")),
+            Some(Ok(kept)) => kept.filter(|(_, stands)| *stands).map(|(t, _)| t),
+            None => None,
+        };
         Answer::Found {
             lyrics: text,
             timed,
@@ -126,10 +130,14 @@ impl Finder {
         fetching: &dyn Fn(bool),
     ) -> Answer {
         let found = |lyrics: Lyrics| {
-            let timed = song
-                .and_then(store::timed)
-                .filter(|t| t.source == lyrics.source)
-                .filter(|t| still_current(t, self.timer.as_deref()));
+            let timed = match song.map(|s| store::timing(s, &lyrics, false, self.timer.as_deref()))
+            {
+                Some(Err(e)) => {
+                    return Answer::Failed(format!("its timing could not be read: {e}"))
+                }
+                Some(Ok(kept)) => kept.filter(|(_, stands)| *stands).map(|(t, _)| t),
+                None => None,
+            };
             // Heard lyrics: lines from their words' timing (also those kept
             // before lines were made so).
             if let (Source::Transcribed(_), Some(t)) = (&lyrics.source, &timed) {
@@ -150,6 +158,8 @@ impl Finder {
             Kept::Current(lyrics) => return found(lyrics),
             Kept::Outdated => true,
             Kept::Missing => false,
+            // Never fetched again for a text not read now.
+            Kept::NotNow(why) => return Answer::Failed(why),
         };
         if let Some(song) = song {
             match store::none(song, now) {
@@ -177,7 +187,7 @@ impl Finder {
                 if let Some(song) = song {
                     // The words, and when LRCLIB synced the lines.
                     let _ = match &answer {
-                        Found::Lyrics(lyrics) => store::store_text(song, lyrics),
+                        Found::Lyrics(lyrics) => store::store_text_asked(song, lyrics, Some(track)),
                         _ => store::store_none(song, &answer, now),
                     };
                 }

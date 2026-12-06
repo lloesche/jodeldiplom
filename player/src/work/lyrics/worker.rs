@@ -208,6 +208,20 @@ impl LyricsWorker {
                 // The song's edits are timed as they are; a text found may
                 // give way to a better fitting one.
                 let (answer, edits) = asked.lookup(&track, now(), &wait, &fetching);
+                // What was kept of its lyrics before manifests, taken over
+                // where it stands (nothing fetched nor timed again for it).
+                if let Some(song) = finder.songs.as_ref().and_then(|s| s.folder(&path)) {
+                    let text = match &answer {
+                        Answer::Found { lyrics, .. } => Some((lyrics, edits)),
+                        _ => None,
+                    };
+                    if let Err(e) = super::store::adopt(&song, text, finder.timer.as_deref()) {
+                        crate::trace::note(format_args!(
+                            "lyrics: {}: what was kept not taken over now: {e}",
+                            path.display()
+                        ));
+                    }
+                }
                 if matches!(answer, Answer::Failed(_)) {
                     failed.insert(path.clone(), Instant::now());
                 } else if !resting {

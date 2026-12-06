@@ -1,6 +1,7 @@
 //! The look-ups: the sources in order, the cache, and LRCLIB over the web.
 
 use super::*;
+use crate::store::pieces::registry::LYRICS_TEXT;
 use std::time::Instant;
 
 #[test]
@@ -43,8 +44,10 @@ fn the_tag_then_the_sidecar_then_the_web() {
     );
     // Kept, its words and when LRCLIB synced its lines: asked again, the
     // web is not.
-    let kept_at = (Songs::open(dir.join("cache")).folder(&file).unwrap()).join("lyrics.lrc");
-    let kept = fs::read_to_string(&kept_at).unwrap();
+    let key = Songs::open(dir.join("cache")).folder(&file).unwrap();
+    let kept_at = key.join("lyrics.lrc");
+    let committed = crate::store::pieces::commit::read(&key, LYRICS_TEXT).unwrap();
+    let kept = fs::read_to_string(key.join(&committed.unwrap().outputs[0].name)).unwrap();
     assert_eq!(
         crate::store::cache::LYRICS_TEXT
             .body(&kept)
@@ -57,15 +60,16 @@ fn the_tag_then_the_sidecar_then_the_web() {
     assert_eq!(f.lookup(&t, 2000, &no_wait, &|_| {}).0, answer);
     assert_eq!(web.asked().len(), 1);
     // A text kept by an older player (with the times it came with as its
-    // lines' own, or without LRCLIB's synced times) is not read but kept
-    // until fetched again; a timing kept in another version goes.
-    let key = Songs::open(dir.join("cache")).folder(&file).unwrap();
+    // lines' own, or without LRCLIB's synced times; before manifests) is
+    // not read but kept until fetched again; so is a timing kept in another
+    // version (reading never deletes).
     let older = [
         "[source:lrclib]\n[00:12.00]Hello there\n",
         "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\n[re:jodel-lyrics]\n[source:lrclib]\n\
          Hello there\nGeneral Kenobi\n",
     ];
     for (n, text) in older.into_iter().enumerate() {
+        let _ = fs::remove_dir_all(key.join(crate::store::song::PIECES));
         fs::write(&kept_at, text).unwrap();
         fs::write(
             kept_at.with_extension("timed.lrc"),
@@ -75,7 +79,7 @@ fn the_tag_then_the_sidecar_then_the_web() {
         assert_eq!(store::text(&key), Kept::Outdated);
         assert!(kept_at.exists());
         assert_eq!(store::timed(&key), None);
-        assert!(!kept_at.with_extension("timed.lrc").exists());
+        assert!(kept_at.with_extension("timed.lrc").exists());
         assert_eq!(f.lookup(&t, 3000, &no_wait, &|_| {}).0, answer);
         assert_eq!(web.asked().len(), 2 + n);
         assert!(matches!(store::text(&key), Kept::Current(_)));
@@ -373,7 +377,7 @@ fn our_word_times_come_with_the_text_they_were_made_from() {
     };
     assert_eq!(timed, None);
     let mut ours = timed_by(&lyrics, "test");
-    store::store_timed(&key, &ours).unwrap();
+    store::store_timed(&key, &lyrics, &ours).unwrap();
     let Answer::Found { timed, .. } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
         panic!("no sidecar");
     };
@@ -382,7 +386,9 @@ fn our_word_times_come_with_the_text_they_were_made_from() {
     assert_eq!(timed.lines[0].words[1].start, ours.lines[0].words[1].start);
     // Made from another source's text: not given.
     ours.source = Source::Lrclib;
-    store::store_timed(&key, &ours).unwrap();
+    let mut other = lyrics.clone();
+    other.source = Source::Lrclib;
+    store::store_timed(&key, &other, &ours).unwrap();
     let Answer::Found { timed, .. } = f.lookup(&track(&file), 1, &no_wait, &|_| {}).0 else {
         panic!("no sidecar");
     };

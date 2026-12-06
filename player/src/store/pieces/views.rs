@@ -29,6 +29,11 @@ pub struct SongWorld<'a> {
     pub song: Option<&'a Song>,
     /// The story's plan, where it is read.
     pub plan: Option<&'a Plan>,
+    /// The lyrics' text the words are timed from (found, or edited by
+    /// hand), where it is read.
+    pub text: Option<&'a jodel_lyrics::Lyrics>,
+    /// The track as the lyrics were asked for, where it is known.
+    pub track: Option<&'a jodel_lyrics::Track>,
 }
 
 impl<'a> SongWorld<'a> {
@@ -38,6 +43,24 @@ impl<'a> SongWorld<'a> {
             folder,
             song: None,
             plan: None,
+            text: None,
+            track: None,
+        }
+    }
+
+    /// With the lyrics' text the words are timed from.
+    pub fn text(self, text: &'a jodel_lyrics::Lyrics) -> SongWorld<'a> {
+        SongWorld {
+            text: Some(text),
+            ..self
+        }
+    }
+
+    /// With the track as the lyrics were asked for.
+    pub fn track(self, track: &'a jodel_lyrics::Track) -> SongWorld<'a> {
+        SongWorld {
+            track: Some(track),
+            ..self
         }
     }
 
@@ -261,6 +284,45 @@ pub const PICTURE_HASHES: View = View {
         )
     },
 };
+
+/// The track as its lyrics were asked for: its title, artist, album and
+/// length (milliseconds), each as its tags have it.
+pub const TRACK_QUERY: View = View {
+    name: "track-query",
+    version: 1,
+    of: |w, _| {
+        let t = w.track?;
+        let or_none = |s: &Option<String>| s.clone().unwrap_or_default();
+        let bytes = ViewBytes::new(&TRACK_QUERY)
+            .text("title", &or_none(&t.title))
+            .text("artist", &or_none(&t.artist))
+            .text("album", &or_none(&t.album))
+            .number(
+                "length",
+                t.duration.map_or(-1, |d| (d * 1000.0).round() as i64),
+            );
+        Some(bytes.digest())
+    },
+};
+
+/// The text the words are timed from ([`text_scaffold`]).
+pub const TEXT_SCAFFOLD: View = View {
+    name: "text-scaffold",
+    version: 1,
+    of: |w, _| Some(text_scaffold(w.text?).digest()),
+};
+
+/// The bytes of the text `text` as the words are timed from it: its words,
+/// lines, stanzas and source as its text writes them, with when its source
+/// synced each line (the scaffold), and its edits' stamp (the words set by
+/// hand and where), none of its words' times.
+pub fn text_scaffold(text: &jodel_lyrics::Lyrics) -> ViewBytes {
+    let mut words = text.clone();
+    words.drop_times();
+    ViewBytes::new(&TEXT_SCAFFOLD)
+        .text("text", &words.to_lrc())
+        .text("edits", &format!("{:016x}", text.edits_stamp()))
+}
 
 /// The song's sung lines' text, in order.
 pub fn lines(song: &Song) -> Vec<String> {

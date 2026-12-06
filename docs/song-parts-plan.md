@@ -1,7 +1,7 @@
 # Song pieces: one system that knows when to make things again
 
 Status: being built in stages; the owner's decisions taken in (2026-12-06,
-"Decisions" below); stages 1 and 2 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
+"Decisions" below); stages 1 to 3 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
 built" section when it lands, as in `undo-plan.md`.
 The lasting description of the pieces is generated from the code
 (`docs/song-pieces.md`, below), not this file.
@@ -503,6 +503,40 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
   `pictures_and_parts_drawn_before_manifests_are_taken_over`,
   `pre_manifest_files_survive_the_first_sweep`, rows for the text encoder,
   matte and faces in `each_input_rebuilds_what_reads_it`.
+
+## Stage 3 as built
+
+- `lyrics-text` (fetched: `lyrics.<hash>.lrc`) and `word-timing`
+  (`lyrics.timed.<hash>.lrc` of a text found, or `lyrics.edited.<hash>.lrc`
+  of the edits: one piece, whichever text is timed) are committed pieces,
+  read and written through `pieces::single` (one file of those declared;
+  where there is no manifest yet, the file under its old name, read only).
+  `lyrics.none` stays a record of its own.
+- Views: `text-scaffold` (the text timed as its file writes it, scaffold
+  included, and the edits' stamp; never word times) and `track-query`
+  (optional: a text heard or swapped by the fit is kept without).
+- No delete-on-read: `store::timing` gives a timing kept of this very text
+  and whether it stands for the timer (format, inputs, and its `by` stamp
+  as before); made by another aligner it is given, not standing.
+  `lyrics::settled` (the story's lyrics) then takes the timing kept, never
+  the text as found: the story waits on the words timed again. A timing
+  of other words is not given (timed again), and stays on disk.
+- A read error is not now: `Kept::NotNow`, `Answer::Failed`, the timing
+  thread skips the job; nothing is fetched or timed again for it.
+- Taken over by the lyrics worker after each look-up (`store::adopt`):
+  `lyrics.lrc` of this version, and the timing of the text looked up where
+  it stands by the rule it was kept by. One by another aligner stays as it
+  is until timed again.
+- The story still reads its sung lines from the lyrics as settled (the
+  timing's text as sung); with the timing kept while it waits, an aligner
+  bump keeps its lines.
+- Tests: `aligner_bump_end_to_end` (the lyrics store and `settled` with a
+  stand-in aligner, the story on stand-in models: nothing made while the
+  timing waits; timed anew, timing and spans committed again, plan,
+  pictures and parts byte for byte), `refetch_same_text_changes_nothing`,
+  `edit_pin_retimes_without_replanning`,
+  `lyrics_kept_before_manifests_are_taken_over`; the schema tests read the
+  committed files and the old names.
 
 ## 6. Decisions (the owner, 2026-12-06)
 

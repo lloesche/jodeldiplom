@@ -179,9 +179,23 @@ pub fn settled(options: &Options, path: &Path) -> Result<Option<Lyrics>, String>
         ..Finder::of(options, lrclib)
     };
     let track = (options.probe)(path).ok_or("its file could not be read")?;
-    let (answer, _) = finder.lookup(&track, store::now(), &|_| false, &|_| {});
+    let (answer, edited) = finder.lookup(&track, store::now(), &|_| false, &|_| {});
     match answer {
-        Answer::Found { lyrics, timed, .. } => Ok(Some(timed.unwrap_or(lyrics))),
+        Answer::Found {
+            timed: Some(timed), ..
+        } => Ok(Some(timed)),
+        // A timing kept of this very text but made otherwise (an older
+        // aligner's): what is made from the lyrics waits on the words
+        // timed again, never takes the text as found meanwhile.
+        Answer::Found { lyrics, .. } => {
+            let song = options.songs.as_ref().and_then(|s| s.folder(path));
+            let kept = match song {
+                Some(song) => store::timing(&song, &lyrics, edited, None)
+                    .map_err(|e| format!("its timing could not be read: {e}"))?,
+                None => None,
+            };
+            Ok(Some(kept.map_or(lyrics, |(timed, _)| timed)))
+        }
         Answer::Instrumental | Answer::NotFound => Ok(None),
         Answer::Failed(why) => Err(why),
     }

@@ -351,7 +351,10 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
     let key = Songs::open(dir.join("cache")).folder(&song).unwrap();
     let mut older = store::timed(&key).unwrap();
     older.timing.by = Some(Maker::new("marker", 0));
-    store::store_timed(&key, &older).unwrap();
+    let Answer::Found { lyrics: text, .. } = &first else {
+        panic!("its text found");
+    };
+    store::store_timed(&key, text, &older).unwrap();
     worker.want(vec![song.clone()]);
     let (_, stale) = rx.recv_timeout(wait).unwrap();
     assert_eq!(timed(&stale), None);
@@ -824,3 +827,5 @@ fn lines(answer: &Answer) -> Vec<String> {
 }
 
 mod lookup;
+/// The lyrics' pieces: kept through manifests, taken over, never deleted on read.
+mod pieces;

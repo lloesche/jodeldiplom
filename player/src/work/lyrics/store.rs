@@ -1,15 +1,31 @@
 //! The lyrics kept on disk, in each song's folder
 //! ([`crate::store::song::LYRICS`]): the text as found, "nothing found",
 //! and our word times.
+//!
+//! The text found and our word times are pieces of the song
+//! ([`crate::store::pieces`]: `lyrics-text`, fetched; `word-timing`, of the
+//! text found or of the edits), each kept in a file named by its hash and
+//! committed by its manifest. A piece with no manifest yet is read from
+//! the file it was kept in before manifests (`lyrics.lrc`,
+//! `lyrics.timed.lrc`, `lyrics.edited.lrc`), read only, and taken over by
+//! the worker ([`adopt`]) where it stands by today's rule. Reading never
+//! deletes: a timing of another version stays until the words are timed
+//! again.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jodel_lyrics::sources::read_text;
-use jodel_lyrics::{Found, Lyrics, Source};
+use jodel_lyrics::{Found, Lyrics, Source, Track};
 
+use super::finder::still_current;
+use super::WordTimer;
 use crate::store::cache;
+use crate::store::pieces::commit::{self, Found as Manifest};
+use crate::store::pieces::registry::{EDITED, LYRICS_TEXT, TIMED, WORD_TIMING};
+use crate::store::pieces::views::{SongWorld, TEXT_SCAFFOLD};
+use crate::store::pieces::{self, check, single, Digest, Output, Piece, PieceId, State, Why};
 
 /// How long "nothing found" is believed before LRCLIB is asked again.
 pub const ASK_AGAIN: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -24,6 +40,13 @@ pub fn now() -> u64 {
 /// The first line of a "nothing found" record.
 const NONE_HEADER: &str = "jodel-lyrics none";
 
+/// The text found's file kept before manifests.
+const TEXT_BEFORE: &str = "lyrics.lrc";
+/// The timing of a text found's file kept before manifests.
+const TIMED_BEFORE: &str = "lyrics.timed.lrc";
+/// The timing of the edits' file kept before manifests.
+const EDITED_BEFORE: &str = "lyrics.edited.lrc";
+
 /// A fetched text as kept ([`text`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kept {
@@ -35,6 +58,14 @@ pub enum Kept {
     Outdated,
     /// Not kept.
     Missing,
+    /// Kept, but not to be read now (its file held, or its manifest a
+    /// newer player's): why. Never fetched again for that.
+    NotNow(String),
+}
+
+/// The piece `id`.
+fn piece(id: PieceId) -> &'static Piece {
+    pieces::find(&pieces::PIECES, id).expect("a piece of the lyrics")
 }
 
 /// The file of the song's folder `song` that keeps its lyrics with
@@ -56,32 +87,54 @@ fn read(song: &Path, extension: &str) -> Option<String> {
     ))
 }
 
+/// The lyrics of a text found's file `text`, where it is of this version
+/// and holds any.
+fn found_in(text: &str) -> Option<Lyrics> {
+    let body = cache::LYRICS_TEXT.body(text)?;
+    let lyrics = Lyrics::parse_text(body, Source::Unknown);
+    (!lyrics.is_empty()).then_some(lyrics)
+}
+
 /// The fetched text kept of the song's folder `song`: its words, and when its source
 /// synced its lines. One kept in another version is
 /// [`Kept::Outdated`], and left where it is.
 pub fn text(song: &Path) -> Kept {
-    let Some(text) = read(song, "lrc") else {
-        return Kept::Missing;
+    let output = Output::file("lyrics", "lrc");
+    let kept = match single::read(song, LYRICS_TEXT, &output, TEXT_BEFORE) {
+        Ok(Some(kept)) => kept,
+        Ok(None) => return Kept::Missing,
+        Err(e) => return Kept::NotNow(format!("its lyrics kept could not be read: {e}")),
     };
-    let Some(body) = cache::LYRICS_TEXT.body(&text) else {
+    let text = read_text(&kept.bytes);
+    if cache::LYRICS_TEXT.body(&text).is_none() {
         return Kept::Outdated;
-    };
-    let lyrics = Lyrics::parse_text(body, Source::Unknown);
-    if lyrics.is_empty() {
-        Kept::Missing
-    } else {
-        Kept::Current(lyrics)
     }
+    found_in(&text).map_or(Kept::Missing, Kept::Current)
 }
 
 /// Keeps the words of `lyrics` (and where they came from) of the song's folder `song`,
 /// without any times; a "nothing found" record there goes.
 pub fn store_text(song: &Path, lyrics: &Lyrics) -> io::Result<()> {
+    store_text_asked(song, lyrics, None)
+}
+
+/// [`store_text`] of a text fetched for `track` as it was asked for.
+pub fn store_text_asked(song: &Path, lyrics: &Lyrics, track: Option<&Track>) -> io::Result<()> {
     let mut words = lyrics.clone();
     words.drop_times();
-    write(
-        &file(song, "lrc"),
-        &cache::LYRICS_TEXT.wrap(&words.to_lrc()),
+    let world = SongWorld::of(song);
+    let world = track.map_or(world, |t| world.track(t));
+    let piece = piece(LYRICS_TEXT);
+    let text = cache::LYRICS_TEXT.wrap(&words.to_lrc());
+    let output = Output::file("lyrics", "lrc");
+    let digests = check::digests(piece, &world);
+    single::write(
+        song,
+        piece,
+        &output,
+        &digests,
+        text.as_bytes(),
+        (TEXT_BEFORE, None),
     )?;
     let _ = crate::store::mover::remove(&file(song, "none"));
     Ok(())
@@ -120,42 +173,129 @@ pub fn store_none(song: &Path, found: &Found, now: u64) -> io::Result<()> {
         &file(song, "none"),
         &cache::LYRICS_NONE.wrap(&format!("{NONE_HEADER}\n{kind} {now}\n")),
     )?;
+    commit::remove(song, LYRICS_TEXT)?;
     let _ = crate::store::mover::remove(&file(song, "lrc"));
     Ok(())
 }
 
-/// Our word times kept of the song's folder `song`, when kept in this player's version;
-/// one of another version is deleted (it is timed again).
-pub fn timed(song: &Path) -> Option<Lyrics> {
-    let text = read(song, "timed.lrc")?;
-    let Some(body) = cache::LYRICS_TIMED.body(&text) else {
-        let _ = crate::store::mover::remove(&file(song, "timed.lrc"));
-        return None;
+/// The word timing's file and the file it was kept in before manifests: of
+/// the edits by hand where `edited`, else of a text found.
+fn timing_file(edited: bool) -> (Output, &'static str) {
+    match edited {
+        true => (EDITED, EDITED_BEFORE),
+        false => (TIMED, TIMED_BEFORE),
+    }
+}
+
+/// The fingerprints of the word timing's inputs for the text `text` of the
+/// song's folder `song`.
+fn timing_digests(song: &Path, text: &Lyrics) -> Vec<Option<Digest>> {
+    check::digests(piece(WORD_TIMING), &SongWorld::of(song).text(text))
+}
+
+/// Our word times kept of the text `text` of the song's folder `song` (the
+/// song's edits by hand, where `edited`), and whether they stand for
+/// `timer`: made from this very text, in this format, by it (by anything
+/// while it cannot run). Made otherwise (an older aligner's), they are kept
+/// and given as they are, standing not: what reads them waits for the
+/// words timed again, never takes the text as found for them. None where
+/// none is kept of this text (or none this player reads); an error where
+/// they cannot be read now. Nothing is deleted.
+pub fn timing(
+    song: &Path,
+    text: &Lyrics,
+    edited: bool,
+    timer: Option<&dyn WordTimer>,
+) -> io::Result<Option<(Lyrics, bool)>> {
+    let (output, before) = timing_file(edited);
+    let Some(kept) = single::read(song, WORD_TIMING, &output, before)? else {
+        return Ok(None);
     };
+    let body = read_text(&kept.bytes);
+    let timed = match edited {
+        true => edited_in(&body, text),
+        false => timed_in(&body),
+    };
+    let Some(timed) = timed else {
+        return Ok(None);
+    };
+    let (of_this_text, made_so) = match &kept.manifest {
+        Some(m) => match check::judge(piece(WORD_TIMING), Some(m), &timing_digests(song, text)) {
+            State::Current => (true, true),
+            State::Stale(why) => {
+                let other_text = why.iter().any(|w| match w {
+                    Why::Input(_, view) => *view == TEXT_SCAFFOLD,
+                    Why::Format | Why::Dropped(..) => true,
+                    Why::Maker => false,
+                });
+                (!other_text, why.iter().all(|w| *w == Why::Maker))
+            }
+            State::Missing | State::Waiting(_) => (false, false),
+        },
+        // The rule it was kept by: made from a text of the same source (the
+        // edits' timing: named by the edits, [`edited_in`]).
+        None => (edited || timed.source == text.source, true),
+    };
+    if !of_this_text {
+        return Ok(None);
+    }
+    let stands = made_so && still_current(&timed, timer);
+    Ok(Some((timed, stands)))
+}
+
+/// Our word times of a text found kept of the song's folder `song`, of
+/// whatever text, where kept in this player's version (read only: one of
+/// another version stays until timed again).
+pub fn timed(song: &Path) -> Option<Lyrics> {
+    let kept = single::read(song, WORD_TIMING, &TIMED, TIMED_BEFORE).ok()??;
+    timed_in(&read_text(&kept.bytes))
+}
+
+/// Our word times of the song edited as `edits` kept of the song's folder
+/// `song`, when kept in this player's version and made with these edits
+/// (read only).
+pub fn edited(song: &Path, edits: &Lyrics) -> Option<Lyrics> {
+    let kept = single::read(song, WORD_TIMING, &EDITED, EDITED_BEFORE).ok()??;
+    edited_in(&read_text(&kept.bytes), edits)
+}
+
+/// The timing of a text found in its file's text `text`, where of this
+/// version.
+fn timed_in(text: &str) -> Option<Lyrics> {
+    let body = cache::LYRICS_TIMED.body(text)?;
     let lyrics = Lyrics::parse(body, Source::Unknown);
     (!lyrics.is_empty()).then_some(lyrics)
 }
 
-/// Keeps `lyrics` (timed by us) of the song's folder `song`, as Enhanced LRC: the
+/// Keeps `timed` (the text `text`, timed by us) of the song's folder `song`, as Enhanced LRC: the
 /// words' times only, not when their source synced the lines (the
 /// text keeps that).
-pub fn store_timed(song: &Path, lyrics: &Lyrics) -> io::Result<()> {
-    write(
-        &file(song, "timed.lrc"),
-        &cache::LYRICS_TIMED.wrap(&unsynced(lyrics).to_lrc()),
-    )
+pub fn store_timed(song: &Path, text: &Lyrics, timed: &Lyrics) -> io::Result<()> {
+    let body = cache::LYRICS_TIMED.wrap(&unsynced(timed).to_lrc());
+    commit_timing(song, text, false, body.as_bytes(), None)
 }
 
-/// Our word times of the song edited as `edits` of the song's folder `song`, when kept
-/// in this player's version and made with these edits (their
-/// [`stamp`]), the edits' marks on its words ([`Lyrics::with_edits`]); one of
-/// another version is deleted (it is timed again).
-pub fn edited(song: &Path, edits: &Lyrics) -> Option<Lyrics> {
-    let text = read(song, "edited.lrc")?;
-    let Some(body) = cache::LYRICS_EDITED.body(&text) else {
-        let _ = crate::store::mover::remove(&file(song, "edited.lrc"));
-        return None;
-    };
+/// Commits `bytes` as the word timing of `text` of the song's folder `song`
+/// (of the edits where `edited`), taken over as `adopted` says if it was.
+fn commit_timing(
+    song: &Path,
+    text: &Lyrics,
+    edited: bool,
+    bytes: &[u8],
+    adopted: Option<&str>,
+) -> io::Result<()> {
+    let (output, before) = timing_file(edited);
+    let digests = timing_digests(song, text);
+    let piece = piece(WORD_TIMING);
+    single::write(song, piece, &output, &digests, bytes, (before, adopted))
+}
+
+/// Our word times of the song edited as `edits`, in its timing's file's
+/// text `text`, when kept in this player's version and made with these
+/// edits (their [`stamp`]), the edits' marks on its words
+/// ([`Lyrics::with_edits`]).
+fn edited_in(text: &str, edits: &Lyrics) -> Option<Lyrics> {
+    let body = cache::LYRICS_EDITED.body(text)?;
     let (first, lrc) = body.split_once('\n')?;
     if first.strip_prefix("edits ")? != stamp(edits) {
         return None;
@@ -181,7 +321,57 @@ pub fn edited(song: &Path, edits: &Lyrics) -> Option<Lyrics> {
 /// named by the edits ([`stamp`]).
 pub fn store_edited(song: &Path, edits: &Lyrics, timed: &Lyrics) -> io::Result<()> {
     let body = format!("edits {}\n{}", stamp(edits), unsynced(timed).to_lrc());
-    write(&file(song, "edited.lrc"), &cache::LYRICS_EDITED.wrap(&body))
+    let text = cache::LYRICS_EDITED.wrap(&body);
+    commit_timing(song, edits, true, text.as_bytes(), None)
+}
+
+/// Takes over what the song's folder `song` kept of its lyrics before
+/// manifests, piece by piece where one has no manifest yet, as it is: the
+/// text found where it is of this version; the timing of `text` (the
+/// song's edits by hand where the flag says) where it stands by the rule
+/// it was kept by for `timer`. Nothing is fetched nor timed again for it;
+/// what does not stand stays where it is, read as it is until made again.
+/// The lyrics worker's alone.
+pub fn adopt(
+    song: &Path,
+    text: Option<(&Lyrics, bool)>,
+    timer: Option<&dyn WordTimer>,
+) -> io::Result<()> {
+    let before = |name: &str| match crate::store::mover::read(&song.join(name)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        bytes => bytes.map(Some),
+    };
+    match commit::found(song, LYRICS_TEXT) {
+        Manifest::NotFound => {
+            if let Some(bytes) = before(TEXT_BEFORE)? {
+                if found_in(&read_text(&bytes)).is_some() {
+                    let piece = piece(LYRICS_TEXT);
+                    let digests = check::digests(piece, &SongWorld::of(song));
+                    let output = Output::file("lyrics", "lrc");
+                    let how = Some("lyrics.lrc kept before manifests");
+                    single::write(song, piece, &output, &digests, &bytes, (TEXT_BEFORE, how))?;
+                }
+            }
+        }
+        Manifest::Failed(e) => return Err(e),
+        Manifest::Parsed(_) | Manifest::Unknown => {}
+    }
+    let Some((text, edited)) = text else {
+        return Ok(());
+    };
+    match commit::found(song, WORD_TIMING) {
+        Manifest::NotFound => {
+            let (_, name) = timing_file(edited);
+            let stands = timing(song, text, edited, timer)?.is_some_and(|(_, stands)| stands);
+            if let (true, Some(bytes)) = (stands, before(name)?) {
+                let how = format!("{name} kept before manifests");
+                commit_timing(song, text, edited, &bytes, Some(&how))?;
+            }
+            Ok(())
+        }
+        Manifest::Failed(e) => Err(e),
+        Manifest::Parsed(_) | Manifest::Unknown => Ok(()),
+    }
 }
 
 /// What names the timing made with `edits` in the cache: their stamp

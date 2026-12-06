@@ -26,6 +26,7 @@ pub mod check;
 pub mod commit;
 pub mod manifest;
 pub mod registry;
+pub mod single;
 pub mod view;
 pub mod views;
 

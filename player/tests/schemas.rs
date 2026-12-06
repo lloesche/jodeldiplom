@@ -22,6 +22,9 @@ use jodel_rhythm::{Analysis, CandidateReport, Method, Region};
 use jodeldiplom::core::grid::Grid;
 use jodeldiplom::store::cache::{self, Schema};
 use jodeldiplom::store::grids;
+use jodeldiplom::store::pieces::commit;
+use jodeldiplom::store::pieces::registry::{LYRICS_TEXT, WORD_TIMING};
+use jodeldiplom::store::pieces::PieceId;
 use jodeldiplom::work::lyrics::edits::{from_text, to_text};
 use jodeldiplom::work::lyrics::store::{self, Kept};
 use jodeldiplom::work::rhythm;
@@ -43,6 +46,16 @@ fn any_player(bytes: &[u8]) -> Vec<u8> {
 
 /// `written` (a file of `schema` as this player writes it) against the
 /// sample of its version; returns the sample.
+/// The bytes of the file the piece `id` of the song's folder `song` is
+/// committed in, its manifest then gone: the song reads what is kept under
+/// the piece's old name, as before manifests.
+fn committed(song: &Path, id: PieceId) -> Vec<u8> {
+    let m = commit::read(song, id).unwrap().expect("committed");
+    let bytes = std::fs::read(song.join(&m.outputs[0].name)).unwrap();
+    std::fs::remove_file(commit::manifest_path(song, id)).unwrap();
+    bytes
+}
+
 fn pinned(schema: &Schema, extension: &str, written: &[u8]) -> Vec<u8> {
     let file = sample(schema, schema.version, extension);
     let written = any_player(written);
@@ -203,7 +216,11 @@ fn lyrics_files_are_pinned() {
     );
     assert!(found.lines[1].stanza);
     store::store_text(&c.join("k"), &found).unwrap();
-    let kept = pinned(&cache::LYRICS_TEXT, "lrc", &read("k/lyrics.lrc"));
+    let kept = pinned(
+        &cache::LYRICS_TEXT,
+        "lrc",
+        &committed(&c.join("k"), LYRICS_TEXT),
+    );
     let lines = |l: &Lyrics| -> Vec<String> { l.lines.iter().map(|l| l.text()).collect() };
     std::fs::write(dir.join("k/lyrics.lrc"), &kept).unwrap();
     let back = match store::text(&c.join("k")) {
@@ -233,8 +250,12 @@ fn lyrics_files_are_pinned() {
     timed.lines[0].synced = found.lines[0].synced;
     timed.lines[0].words[0].letters = vec![0.0, 0.1, 0.3];
     timed.lines[0].words[1].letters = vec![0.0, 0.04, 0.2, 0.5];
-    store::store_timed(&c.join("t"), &timed).unwrap();
-    let kept = pinned(&cache::LYRICS_TIMED, "lrc", &read("t/lyrics.timed.lrc"));
+    store::store_timed(&c.join("t"), &found, &timed).unwrap();
+    let kept = pinned(
+        &cache::LYRICS_TIMED,
+        "lrc",
+        &committed(&c.join("t"), WORD_TIMING),
+    );
     std::fs::write(dir.join("t/lyrics.timed.lrc"), &kept).unwrap();
     let back = store::timed(&c.join("t")).unwrap();
     timed.lines[0].synced = None;
@@ -271,12 +292,13 @@ fn lyrics_files_from_before_the_stanzas_are_still_read() {
     assert!(!back.lines.is_empty());
     assert!(back.lines.iter().all(|l| !l.stanza));
     assert!(timed.exists(), "kept, not deleted to be timed again");
-    // One older still is made again.
+    // One older still is made again: not read, and left where it is until
+    // it is (reading never deletes).
     copy(&cache::LYRICS_TEXT, 2, "lyrics.lrc");
     assert!(matches!(store::text(&song), Kept::Outdated));
     copy(&cache::LYRICS_TIMED, 4, "lyrics.timed.lrc");
     assert!(store::timed(&song).is_none());
-    assert!(!timed.exists());
+    assert!(timed.exists());
 }
 
 /// A song's lyrics as edited by hand: a word moved, one not to be sung,
@@ -323,7 +345,8 @@ fn edited_lyrics_timed_are_pinned() {
     timed.timing.detail = jodel_lyrics::Detail::Words;
     store::store_edited(&c.join("e"), &edits, &timed).unwrap();
     let file = dir.join("e/lyrics.edited.lrc");
-    let kept = pinned(&cache::LYRICS_EDITED, "lrc", &std::fs::read(&file).unwrap());
+    let written = committed(&c.join("e"), WORD_TIMING);
+    let kept = pinned(&cache::LYRICS_EDITED, "lrc", &written);
     std::fs::write(&file, &kept).unwrap();
     let back = store::edited(&c.join("e"), &edits).unwrap();
     assert_eq!(back.to_lrc(), timed.to_lrc());
@@ -471,11 +494,13 @@ fn a_file_without_a_header_is_the_users_first_version_or_no_cache() {
     let c = dir.path();
     let found = Lyrics::parse_text("One line\n", Source::Lrclib);
     store::store_text(&c.join("k"), &found).unwrap();
-    store::store_timed(&c.join("k"), &found).unwrap();
-    for name in ["k/lyrics.lrc", "k/lyrics.timed.lrc"] {
-        let file = dir.join(name);
-        let text = headerless(&std::fs::read(&file).unwrap());
-        durable::write_atomic(&file, text.as_bytes()).unwrap();
+    store::store_timed(&c.join("k"), &found, &found).unwrap();
+    for (id, name) in [
+        (LYRICS_TEXT, "k/lyrics.lrc"),
+        (WORD_TIMING, "k/lyrics.timed.lrc"),
+    ] {
+        let text = headerless(&committed(&c.join("k"), id));
+        durable::write_atomic(&dir.join(name), text.as_bytes()).unwrap();
     }
     let text = store::text(&c.join("k"));
     assert!(matches!(text, Kept::Outdated), "{text:?}");

@@ -10,7 +10,6 @@ use std::time::Duration;
 use jodel_lyrics::prepare::{Others, Text};
 use jodel_lyrics::{Found, Lyrics, Source};
 
-use super::finder::still_current;
 use super::store::{self, now};
 use super::web::Lrclib;
 use super::worker::{Hearing, Wanted};
@@ -70,12 +69,16 @@ impl Job {
         }
     }
 
-    /// Its timing as kept in the song's folder `song`, where it is.
-    fn cached(&self, song: &Path) -> Option<Lyrics> {
-        match self {
-            Job::Found(text) => store::timed(song).filter(|t| t.source == text.source),
-            Job::Edited { edits, .. } => store::edited(song, edits),
-        }
+    /// Its timing as kept in the song's folder `song`, where it is, and
+    /// whether it stands for `timer` ([`store::timing`]); an error where it
+    /// cannot be read now.
+    fn cached(
+        &self,
+        song: &Path,
+        timer: &dyn WordTimer,
+    ) -> std::io::Result<Option<(Lyrics, bool)>> {
+        let edited = matches!(self, Job::Edited { .. });
+        store::timing(song, self.text(), edited, Some(timer))
     }
 
     /// Its words timed by `timer` against the voice of `path`; `others`
@@ -116,7 +119,7 @@ impl Job {
                     if swapped {
                         let _ = store::store_text(song, &text);
                     }
-                    let _ = store::store_timed(song, timed);
+                    let _ = store::store_timed(song, &text, timed);
                 }
                 let found = Some(Box::new(text.clone()));
                 (text, found)
@@ -192,9 +195,18 @@ pub(super) fn time_words(
         // not again.
         let song = songs.and_then(|s| s.folder(&path));
         let song = song.as_deref();
-        let kept = song
-            .and_then(|s| job.cached(s))
-            .filter(|t| still_current(t, Some(timer)));
+        let kept = match song.map(|s| job.cached(s, timer)) {
+            Some(Err(e)) => {
+                // Not timed again for a file not read now.
+                crate::trace::note(format_args!(
+                    "lyrics: {}: its timing not read now: {e}",
+                    path.display()
+                ));
+                continue;
+            }
+            Some(Ok(kept)) => kept.filter(|(_, stands)| *stands).map(|(t, _)| t),
+            None => None,
+        };
         if let Some(timed) = kept {
             let answer = Answer::Found {
                 lyrics: job.text().clone(),
@@ -270,7 +282,7 @@ fn hear(
         Ok((text, timed)) => {
             if let Some(song) = &song {
                 let _ = store::store_text(song, &text);
-                let _ = store::store_timed(song, &timed);
+                let _ = store::store_timed(song, &text, &timed);
             }
             told(&path, Words::Found(Origin::Heard));
             if let Some(preview) = Preview::of(&timed) {
