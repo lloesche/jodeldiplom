@@ -1764,13 +1764,14 @@ really found, as its workers tell it: never a progress they did not tell.
   step, gone in the same step once no layers name it, back by an undo)
   and the library's instruments that are one patch, not the instrument,
   not one of its layers; a layered instrument is never a choice, so no
-  instrument is a layer of itself. The one chosen goes after the layer
-  shown, shown then. On a patch of the user's own it makes it layered:
-  its patch kept as a new layer named the same way, its edits with it,
-  the new one after it; a built-in patch is not made layered (Save as
+  instrument is a layer of itself. The one chosen is shown then; the
+  layers all sound together, so they are kept in order by name; an
+  instrument has 8 layers at most (Add layer refused there, and why
+  said). On a patch of the user's own it makes it layered: its patch kept
+  as a new layer named the same way, its edits with it, and the new one; a built-in patch is not made layered (Save as
   first), nor one that is a layer of another. Swap (`L`) swaps the layer
   shown from the same list, its own marked; Take out (`-`) takes it out
-  (its instrument stays; the last layer stays); Move (`<` `>`) moves it.
+  (its instrument stays; the last layer stays).
   Each is one step of the tab's history (Z1), saved, set back (As built:
   the layers as built; a new layer stays the user's) and dropped (Discard
   edits) with the instrument's other edits; Save writes the layers with
@@ -1787,9 +1788,10 @@ really found, as its workers tell it: never a progress they did not tell.
   new layer as an edited one (`Brass 1` of `Brass` saved as `Horns`:
   `Horns 1`). The keyboard plays the layers as edited, the game as saved.
   The list closes as another instrument is selected or the tab is left.
-  - `the_layer_strip_adds_moves_takes_out_and_swaps_layers`
+  - `the_layer_strip_adds_takes_out_and_swaps_layers`
   - `a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one` (`core::synth_tab::layers`)
-  - `layers_are_taken_out_moved_and_swapped_one_undo_step_each` (`core::synth_tab::layers`)
+  - `layers_are_taken_out_and_swapped_one_undo_step_each` (`core::synth_tab::layers`)
+  - `an_instrument_has_eight_layers_at_most_kept_in_order_by_name` (`core::synth_tab::layers`)
   - `a_patch_of_the_user_s_is_made_layered_and_saved_as_one_change` (`core::synth_tab::layers`)
   - `an_instrument_an_edit_layers_is_in_use_and_choices_are_checked` (`core::synth_tab::layers`)
   - `a_new_layer_stays_over_a_reload_and_an_undo` (`core::synth_tab::layers`)

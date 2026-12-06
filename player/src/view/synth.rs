@@ -342,8 +342,6 @@ pub fn layer_ask_said(ask: LayerAsk) -> &'static str {
         LayerAsk::Add => "Add layer",
         LayerAsk::Replace => "Swap",
         LayerAsk::Remove => "Take out",
-        LayerAsk::Before => "Move ‹",
-        LayerAsk::After => "Move ›",
     }
 }
 

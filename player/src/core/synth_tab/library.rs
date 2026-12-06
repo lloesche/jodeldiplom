@@ -7,7 +7,7 @@
 //! - **Save** keeps the instrument's edits: an edit of a built-in instrument becomes
 //!   the user's file over it, the user's own instrument is written again. A
 //!   layered one is always saved in one job, whole or not at all: its
-//!   layers where they are edited (added, taken out, moved, swapped:
+//!   layers where they are edited (added, taken out, swapped:
 //!   [`super::layers`]; `Brass.layers` over the built-in one; a patch of the
 //!   user's made layered becomes its `.layers`, its patch kept as its first
 //!   layer and its `.txt` gone), with every patch of theirs that has edits,
@@ -332,7 +332,10 @@ impl Desk for InstrumentLibrary {
             }
             Kind::Layered => ItemJob::SaveAs {
                 name: name.to_owned(),
-                item: Instrument::Layers(layers),
+                item: Instrument::Layers({
+                    crate::instruments::sort_layers(&mut layers);
+                    layers
+                }),
                 copies: copied,
             },
         };

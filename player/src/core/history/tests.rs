@@ -275,9 +275,9 @@ fn an_undo_selects_what_it_puts_back() {
     assert_eq!(shown(&state), ("Bell".into(), bell));
     // A layer of the instrument selected: shown.
     synth(&mut state, SynthAction::Pick("Brass".into()));
-    synth(&mut state, SynthAction::Layer(1));
-    slide(&mut state, 0.4);
     synth(&mut state, SynthAction::Layer(0));
+    slide(&mut state, 0.4);
+    synth(&mut state, SynthAction::Layer(1));
     key(&mut state, Op::Undo);
     assert_eq!(state.synth.instrument.as_deref(), Some("Brass"));
     assert_eq!(

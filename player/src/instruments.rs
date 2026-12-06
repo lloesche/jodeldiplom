@@ -249,13 +249,22 @@ pub fn from_v1_text(text: &str, under: Option<Patch>) -> Option<Patch> {
 }
 
 /// The names in a layered instrument's file's `text`: a line each, `#` a
-/// remark; none if it names none.
+/// remark; none if it names none. In their order by name ([`sort_layers`]),
+/// whatever the file's.
 pub fn layers_from_text(text: &str) -> Option<Vec<String>> {
-    let names: Vec<String> = (text.lines().map(str::trim))
+    let mut names: Vec<String> = (text.lines().map(str::trim))
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(str::to_owned)
         .collect();
+    sort_layers(&mut names);
     (!names.is_empty()).then_some(names)
+}
+
+/// A layered instrument's layers in their order by name, the way names are
+/// read ([`crate::browser::natural_cmp`]): its layers all sound together,
+/// so their order says nothing but where to find one.
+pub fn sort_layers(names: &mut [String]) {
+    names.sort_by(|a, b| crate::browser::natural_cmp(a, b));
 }
 
 #[cfg(test)]

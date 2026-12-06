@@ -446,7 +446,7 @@ mod tests {
                 Some(classic.strikes(k, t, 0).to_vec())
             })
             .unwrap();
-        let layers = ["BrassSaw", "BrassPd"].map(|n| slots.slot(n).unwrap());
+        let layers = ["BrassPd", "BrassSaw"].map(|n| slots.slot(n).unwrap());
         assert_eq!(brass, layers);
     }
 

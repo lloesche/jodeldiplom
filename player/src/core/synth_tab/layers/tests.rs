@@ -80,7 +80,7 @@ fn list(items: &[&str]) -> Vec<String> {
 /// `+` opens the list (its keys alone: typed, it searches): a new layer
 /// first, then the library's patches that may be layers (not the
 /// instrument, not a layered one, not one of its layers); a layer chosen
-/// goes after the one shown, which it is then. A new layer is a patch on
+/// is shown, the layers in their order by name. A new layer is a patch on
 /// the engine shown at its defaults, named after the instrument, struck,
 /// shown and edited as any. Saved: one job, the layers with the new
 /// patch, written over the built-in instrument; the keyboard strikes every
@@ -90,7 +90,7 @@ fn a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one() {
     let mut disk = Disk::new("layers-add");
     let mut state = tab(&disk);
     pick(&mut state, "Brass");
-    assert_eq!(names(&state), ["BrassSaw", "BrassPd"]);
+    assert_eq!(names(&state), ["BrassPd", "BrassSaw"]);
     op(&mut state, Op::SynthAddLayer);
     assert_eq!(contexts(&state)[0], Context::SynthPick);
     let all = options(&state, PickFor::Add);
@@ -105,14 +105,14 @@ fn a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one() {
     assert!(found.iter().all(|o| o.said.to_lowercase().contains("bell")));
     op(&mut state, Op::Accept);
     assert_eq!(state.synth.picking, None);
-    assert_eq!(names(&state), ["BrassSaw", "Bell", "BrassPd"]);
+    assert_eq!(names(&state), ["Bell", "BrassPd", "BrassSaw"]);
     assert_eq!(shown_name(&state), "Bell");
     assert_eq!(state.layers.status("Brass"), Status::Edited);
-    // A new layer, after the one shown: on its engine, at its defaults.
+    // A new layer: on the engine shown, at its defaults.
     let engine = layer(&state).unwrap().1.engine.engine();
     op(&mut state, Op::SynthAddLayer);
     op(&mut state, Op::Accept);
-    assert_eq!(names(&state), ["BrassSaw", "Bell", "Brass 1", "BrassPd"]);
+    assert_eq!(names(&state), ["Bell", "Brass 1", "BrassPd", "BrassSaw"]);
     let (name, new) = layer(&state).unwrap();
     assert_eq!(name, "Brass 1");
     assert_eq!(new, Patch::new(AnyParams::of_engine(engine).unwrap()));
@@ -130,7 +130,7 @@ fn a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one() {
     assert_eq!(struck.len(), 4);
     // Saved: one job, over the built-in instrument.
     let fx = op(&mut state, Op::SynthSave);
-    let layers = list(&["BrassSaw", "Bell", "Brass 1", "BrassPd"]);
+    let layers = list(&["Bell", "Brass 1", "BrassPd", "BrassSaw"]);
     assert_eq!(
         jobs(&fx),
         [&LibraryJob::Instrument(ItemJob::SaveWith {
@@ -159,31 +159,27 @@ fn a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one() {
     });
     assert_eq!(jobs(&fx), [&revert]);
     disk.run(&mut state, fx);
-    assert_eq!(names(&state), ["BrassSaw", "BrassPd"]);
+    assert_eq!(names(&state), ["BrassPd", "BrassSaw"]);
     assert!(state.catalog.shelf.entry("Brass 1").is_some());
     op(&mut state, Op::Undo);
     assert_eq!(names(&state), layers);
     assert_eq!(state.layers.status("Brass"), Status::Edited);
 }
 
-/// Taken out, moved and swapped, each one step of the tab's history, the
+/// Taken out and swapped, each one step of the tab's history, the
 /// layer it changed shown; the last layer stays; Discard edits drops them
 /// all, one step too.
 #[test]
-fn layers_are_taken_out_moved_and_swapped_one_undo_step_each() {
+fn layers_are_taken_out_and_swapped_one_undo_step_each() {
     let disk = Disk::new("layers-edit");
     let mut state = tab(&disk);
     pick(&mut state, "Brass");
     let at = undos(&state);
-    op(&mut state, Op::SynthMoveLayer(-1));
-    assert!(said(&state).contains("first layer"), "{}", said(&state));
-    op(&mut state, Op::SynthMoveLayer(1));
-    assert_eq!(names(&state), ["BrassPd", "BrassSaw"]);
+    op(&mut state, Op::SynthAtom(1));
     assert_eq!(shown_name(&state), "BrassSaw");
-    assert_eq!(undos(&state), at + 1);
     op(&mut state, Op::SynthRemoveLayer);
     assert_eq!(names(&state), ["BrassPd"]);
-    assert_eq!(undos(&state), at + 2);
+    assert_eq!(undos(&state), at + 1);
     assert!(!can(&state)[2], "the last layer stays");
     op(&mut state, Op::SynthRemoveLayer);
     assert!(
@@ -191,7 +187,7 @@ fn layers_are_taken_out_moved_and_swapped_one_undo_step_each() {
         "{}",
         said(&state)
     );
-    assert_eq!(undos(&state), at + 2);
+    assert_eq!(undos(&state), at + 1);
     // Swapped: the list on the layer's own, marked.
     op(&mut state, Op::SynthReplaceLayer);
     let p = state.synth.picking.clone().unwrap();
@@ -203,31 +199,28 @@ fn layers_are_taken_out_moved_and_swapped_one_undo_step_each() {
         SynthAction::LayerChoose(LayerChoice::Instrument("Bell".into())),
     );
     assert_eq!(names(&state), ["Bell"]);
-    assert_eq!(undos(&state), at + 3);
+    assert_eq!(undos(&state), at + 2);
     // Each undone in turn, the layer it changed shown; redone.
     op(&mut state, Op::Undo);
     assert_eq!(names(&state), ["BrassPd"]);
     op(&mut state, Op::Undo);
     assert_eq!(names(&state), ["BrassPd", "BrassSaw"]);
     assert_eq!(shown_name(&state), "BrassSaw");
-    op(&mut state, Op::Undo);
-    assert_eq!(names(&state), ["BrassSaw", "BrassPd"]);
     assert_eq!(state.layers.status("Brass"), Status::AsBuilt);
-    op(&mut state, Op::Redo);
     op(&mut state, Op::Redo);
     op(&mut state, Op::Redo);
     assert_eq!(names(&state), ["Bell"]);
     // Discard edits: as built, one step.
     let fx = op(&mut state, Op::SynthDiscard);
     assert!(jobs(&fx).is_empty());
-    assert_eq!(names(&state), ["BrassSaw", "BrassPd"]);
+    assert_eq!(names(&state), ["BrassPd", "BrassSaw"]);
     op(&mut state, Op::Undo);
     assert_eq!(names(&state), ["Bell"]);
 }
 
 /// A patch of the user's own made layered by a layer added: its patch kept
-/// as a new layer named after it (its edit going with it), the new layer
-/// after it, one step undone back to the patch with its edit. Saved: one
+/// as a new layer named after it (its edit going with it), with the new
+/// layer, one step undone back to the patch with its edit. Saved: one
 /// change through the journal, its `.layers` written, its patch the first
 /// layer's file, its `.txt` gone. A built-in patch is never made layered,
 /// nor a patch that is a layer of another.
@@ -316,7 +309,7 @@ fn an_instrument_an_edit_layers_is_in_use_and_choices_are_checked() {
         &mut state,
         SynthAction::LayerChoose(LayerChoice::Instrument("Glow".into())),
     );
-    assert_eq!(names(&state), ["BrassSaw", "Glow", "BrassPd"]);
+    assert_eq!(names(&state), ["BrassPd", "BrassSaw", "Glow"]);
     pick(&mut state, "Glow");
     for ask in [Op::SynthDelete, Op::SynthRename] {
         op(&mut state, ask);
@@ -340,7 +333,7 @@ fn an_instrument_an_edit_layers_is_in_use_and_choices_are_checked() {
         "{}",
         said(&state)
     );
-    assert_eq!(names(&state), ["BrassSaw", "Glow", "BrassPd"]);
+    assert_eq!(names(&state), ["BrassPd", "BrassSaw", "Glow"]);
     // The list closes with another selected, and as the tab is left.
     op(&mut state, Op::SynthAddLayer);
     pick(&mut state, "Bell");
@@ -374,14 +367,14 @@ fn a_new_layer_stays_over_a_reload_and_an_undo() {
     assert!(state.catalog.shelf.entry("Other").is_some());
     assert_eq!(state.patches.patch("Brass 1"), Some(edited));
     pick(&mut state, "Brass");
-    assert_eq!(names(&state), ["BrassSaw", "Brass 1", "BrassPd"]);
+    assert_eq!(names(&state), ["Brass 1", "BrassPd", "BrassSaw"]);
     // The edit and the layer undone, then redone.
     op(&mut state, Op::Undo);
     op(&mut state, Op::Undo);
-    assert_eq!(names(&state), ["BrassSaw", "BrassPd"]);
+    assert_eq!(names(&state), ["BrassPd", "BrassSaw"]);
     op(&mut state, Op::Redo);
     op(&mut state, Op::Redo);
-    assert_eq!(names(&state), ["BrassSaw", "Brass 1", "BrassPd"]);
+    assert_eq!(names(&state), ["Brass 1", "BrassPd", "BrassSaw"]);
     assert_eq!(state.patches.patch("Brass 1"), Some(edited));
 }
 
@@ -410,7 +403,7 @@ fn a_new_layer_is_copied_with_save_as() {
         jobs(&fx),
         [&LibraryJob::Instrument(ItemJob::SaveAs {
             name: "Horns".into(),
-            item: Instrument::Layers(list(&["BrassSaw", "Horns 1", "BrassPd"])),
+            item: Instrument::Layers(list(&["BrassPd", "BrassSaw", "Horns 1"])),
             copies: vec![("Horns 1".into(), Instrument::Patch(new))],
         })]
     );
@@ -441,7 +434,7 @@ fn a_new_layer_s_draft_goes_with_its_layers_and_comes_back_by_undo() {
     assert_eq!(undos(&state), at + 1);
     assert_eq!(state.patches.get("Brass 1"), None);
     op(&mut state, Op::Undo);
-    assert_eq!(names(&state), ["BrassSaw", "Brass 1", "BrassPd"]);
+    assert_eq!(names(&state), ["Brass 1", "BrassPd", "BrassSaw"]);
     assert_eq!(state.patches.patch("Brass 1"), Some(edited));
     // The edits discarded: gone with them; undone, back.
     op(&mut state, Op::SynthDiscard);
@@ -450,7 +443,7 @@ fn a_new_layer_s_draft_goes_with_its_layers_and_comes_back_by_undo() {
     op(&mut state, Op::Undo);
     assert_eq!(state.patches.patch("Brass 1"), Some(edited));
     // Swapped away: gone; a new layer then is `Brass 1` again.
-    synth(&mut state, SynthAction::Layer(1));
+    synth(&mut state, SynthAction::Layer(0));
     op(&mut state, Op::SynthReplaceLayer);
     synth(
         &mut state,
@@ -502,4 +495,27 @@ fn a_deleted_instrument_s_new_layer_goes_with_it() {
     assert!(state.catalog.shelf.entry("Duo").is_none());
     assert_eq!(state.patches.get("Duo 1"), None);
     assert!(state.patches.drafts().is_empty());
+}
+
+/// An instrument has [`super::MOST_LAYERS`] layers at most, as many as the
+/// bench plays at once: Add layer is refused there, and why said; and the
+/// layers stay in their order by name however they are added.
+#[test]
+fn an_instrument_has_eight_layers_at_most_kept_in_order_by_name() {
+    let disk = Disk::new("layers-most");
+    let mut state = tab(&disk);
+    pick(&mut state, "Brass");
+    while names(&state).len() < super::MOST_LAYERS {
+        assert!(can(&state)[0]);
+        op(&mut state, Op::SynthAddLayer);
+        op(&mut state, Op::Accept);
+    }
+    let all = names(&state);
+    let mut sorted = all.clone();
+    crate::instruments::sort_layers(&mut sorted);
+    assert_eq!(all, sorted);
+    assert!(!can(&state)[0], "{all:?}");
+    op(&mut state, Op::SynthAddLayer);
+    assert_eq!(state.synth.picking, None);
+    assert!(said(&state).contains("the most"), "{}", said(&state));
 }

@@ -67,8 +67,6 @@ pub fn layer_ask_id(ask: LayerAsk) -> &'static str {
         LayerAsk::Add => "synth-layer-add",
         LayerAsk::Replace => "synth-layer-replace",
         LayerAsk::Remove => "synth-layer-remove",
-        LayerAsk::Before => "synth-layer-before",
-        LayerAsk::After => "synth-layer-after",
     }
 }
 

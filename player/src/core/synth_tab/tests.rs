@@ -217,9 +217,9 @@ fn a_layered_instrument_is_saved_as_a_copy_of_its_edited_layers() {
             .iter()
             .map(|(n, _)| n.as_str())
             .collect::<Vec<_>>(),
-        ["BrassSaw", "BrassPd"]
+        ["BrassPd", "BrassSaw"]
     );
-    synth(&mut state, SynthAction::Layer(1));
+    synth(&mut state, SynthAction::Layer(0));
     assert_eq!(layer(&state).unwrap().0, "BrassPd");
     nudge(&mut state);
     let edited = layer(&state).unwrap().1;

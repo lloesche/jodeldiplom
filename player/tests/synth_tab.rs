@@ -140,7 +140,7 @@ fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
     click(&mut gui, synth::instrument_id("Brass"));
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::layer_id(1));
-    assert_eq!(patch_shown(shown(&gui)).0, "BrassPd");
+    assert_eq!(patch_shown(shown(&gui)).0, "BrassSaw");
     // A row's ▶ plays its instrument, the one selected as it was.
     let _ = gui.update(Message::Frame(Instant::now()));
     let heard = click(&mut gui, synth::hear_id("Chime"));
@@ -151,16 +151,15 @@ fn the_synth_tab_opens_and_a_click_loads_an_instrument() {
         ),
         "{heard:?}"
     );
-    assert_eq!(patch_shown(shown(&gui)).0, "BrassPd");
+    assert_eq!(patch_shown(shown(&gui)).0, "BrassSaw");
 }
 
 /// The layer strip's buttons: Add layer opens the list over the patch, an
-/// entry clicked is the layer added after the one shown; Move and Take out
-/// change the layers, each faded where it does nothing (the first layer
-/// moved before, the last one taken out); the ▶ plays the layer shown
+/// entry clicked is the layer added (shown, the layers in their order by
+/// name); Take out takes the layer shown out; the ▶ plays the layer shown
 /// alone; Swap opens the list, Close closes it.
 #[test]
-fn the_layer_strip_adds_moves_takes_out_and_swaps_layers() {
+fn the_layer_strip_adds_takes_out_and_swaps_layers() {
     use jodeldiplom::core::synth_tab::{LayerAsk, LayerChoice};
     let mut state = synth_tab();
     update(&mut state, Action::Synth(SynthAction::Pick("Brass".into())));
@@ -172,10 +171,7 @@ fn the_layer_strip_adds_moves_takes_out_and_swaps_layers() {
             .map(|(n, _)| n)
             .collect()
     };
-    assert_eq!(names(&gui), ["BrassSaw", "BrassPd"]);
-    // Faded: the first layer moved before.
-    let none = click(&mut gui, synth::layer_ask_id(LayerAsk::Before));
-    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(names(&gui), ["BrassPd", "BrassSaw"]);
     let opened = click(&mut gui, synth::layer_ask_id(LayerAsk::Add));
     assert!(
         matches!(
@@ -201,17 +197,12 @@ fn the_layer_strip_adds_moves_takes_out_and_swaps_layers() {
         ),
         "{chosen:?}"
     );
-    assert_eq!(names(&gui), ["BrassSaw", "Bell", "BrassPd"]);
+    assert_eq!(names(&gui), ["Bell", "BrassPd", "BrassSaw"]);
     assert_eq!(patch_shown(shown(&gui)).0, "Bell");
-    // Moved after, taken out.
+    // Taken out.
     let _ = gui.update(Message::Frame(Instant::now()));
-    click(&mut gui, synth::layer_ask_id(LayerAsk::After));
-    assert_eq!(names(&gui), ["BrassSaw", "BrassPd", "Bell"]);
-    let _ = gui.update(Message::Frame(Instant::now()));
-    let none = click(&mut gui, synth::layer_ask_id(LayerAsk::After));
-    assert!(none.is_empty(), "the last layer: {none:?}");
     click(&mut gui, synth::layer_ask_id(LayerAsk::Remove));
-    assert_eq!(names(&gui), ["BrassSaw", "BrassPd"]);
+    assert_eq!(names(&gui), ["BrassPd", "BrassSaw"]);
     // The ▶ of the layer shown.
     let _ = gui.update(Message::Frame(Instant::now()));
     let solo = click(&mut gui, synth::LAYER_SOLO);

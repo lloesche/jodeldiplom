@@ -1831,20 +1831,20 @@ Under the layers their actions, each faded where it does nothing, and a
   the instrument and a number, `Brass 1`; it is yours once saved) and the
   library's instruments that are one patch, not the instrument itself and
   not one of its layers already (a layer is never layered, so no
-  instrument is ever a layer of itself). The one chosen goes after the
-  layer shown. On a patch of your own, Add layer makes it layered: its
-  patch is kept as a new layer named the same way (`Glow 1`, its edits
-  with it), the new one after it. A built-in patch is not made layered
+  instrument is ever a layer of itself). The one chosen is shown. On a
+  patch of your own, Add layer makes it layered: its patch is kept as a
+  new layer named the same way (`Glow 1`, its edits with it), with the
+  new one. An instrument has 8 layers at most (as many as the keyboard
+  plays at once). A built-in patch is not made layered
   (save it as your own first), nor a patch that is a layer of another.
 - **Swap** (`L`) swaps the layer shown for another, from the same list
   (renaming the instrument itself stays the header's Rename).
 - **Take out** (`-`) takes the layer shown out (its instrument stays in
   the library); the last layer stays, so a layered instrument strikes one
   at least (`ctrl+z` takes a patch made layered back to one patch).
-- **Move ‹** **Move ›** (`<` `>`) move the layer shown before or after
-  its neighbour.
 
-Each is an edit of the instrument's layers, one step of the tab's history,
+The layers all sound together, so they are kept in order by name, easy
+to find. Each is an edit of the instrument's layers, one step of the tab's history,
 saved, set back and dropped with its other edits: Save writes the layers
 with every patch of theirs that has edits (a new layer among them) as one
 change through a journal, whole or not at all (`instruments/Brass.layers`
@@ -1890,10 +1890,9 @@ the keys they play.
 | `enter` | play the instrument once (middle C) |
 | `/` | search the instruments by name (`enter` keeps it, `esc` clears it) |
 | `←` `→` | a layered instrument's layer before, after |
-| `+` (or `=`) | add a layer after the one shown (a list opens: type to search it, `enter` chooses, `esc` clears the search, then closes it) |
+| `+` (or `=`) | add a layer (a list opens: type to search it, `enter` chooses, `esc` clears the search, then closes it) |
 | `L` | swap the layer shown for another (the list opens) |
 | `-` | take the layer shown out |
-| `<` `>` | move the layer shown before, after its neighbour |
 | `a` `s` `d` `f` `g` `h` `j` `k` `l` `;` `'` | the keyboard's white keys (held as long as the key) |
 | `w` `e` `t` `y` `u` `o` `p` | its black keys |
 | `z` `x` | the computer's keys an octave down, up |

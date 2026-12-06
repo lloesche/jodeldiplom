@@ -20,7 +20,7 @@ fn a_built_in_theme_swaps_in_its_own_variants() {
     assert!(classic.keys().is_empty());
     let pop = resolve(&classic, &shelf, "Pop");
     assert_eq!((pop.value.as_str(), &pop.from), ("Pop", &Mapped::Default));
-    assert_eq!(struck(&winter, &shelf, "Brass"), ["BrassSaw", "BrassPd"]);
+    assert_eq!(struck(&winter, &shelf, "Brass"), ["BrassPd", "BrassSaw"]);
     assert!(struck(&winter, &shelf, "Kazoo").is_empty());
     let pop = Instruments::built_in().patch("Winter Pop").unwrap();
     assert_eq!(
@@ -64,7 +64,7 @@ fn a_user_s_swap_plays_an_instrument_of_their_own() {
     set(&data.themes(), "winter", "Lean Brass", None).unwrap();
     set(&data.themes(), "winter", "Brass", None).unwrap();
     let m = maps(&Themes::over(data.themes()), "winter");
-    assert_eq!(struck(&m, &shelf, "Brass"), ["BrassSaw", "BrassPd"]);
+    assert_eq!(struck(&m, &shelf, "Brass"), ["BrassPd", "BrassSaw"]);
 }
 
 /// A rename whose new name a theme's swaps already have a line of is

@@ -1,10 +1,13 @@
 //! The Synth tab's layers ([`crate::core::book::LayerBook`]): the
-//! instrument selected's layers added, taken out, moved and swapped, each
-//! an edit of its layers (one step of the tab's history), saved, set back
-//! and dropped with the instrument's other edits ([`super::library`]).
+//! instrument selected's layers added, taken out and swapped, each an edit
+//! of its layers (one step of the tab's history), saved, set back and
+//! dropped with the instrument's other edits ([`super::library`]). Its
+//! layers all sound together, so they are kept in their order by name
+//! ([`sort_layers`]), easy to find; an instrument has [`MOST_LAYERS`] at
+//! most.
 //!
-//! - **Add a layer** puts one after the layer shown, chosen from a list
-//!   ([`Picking`]): **New layer** (a patch made new on the engine shown, at
+//! - **Add a layer**, chosen from a list ([`Picking`]), the new one shown:
+//!   **New layer** (a patch made new on the engine shown, at
 //!   its defaults, named after the instrument and a number, `Brass 1`: a
 //!   draft until it is saved, an instrument of the user's own then), or an
 //!   instrument of the library that is one patch (never a layered one: a
@@ -12,8 +15,8 @@
 //!   of its layers already, not the instrument itself.
 //! - **Add a layer to a patch** makes it layered (the user's own alone, and
 //!   not one that is a layer of another): its patch kept as a draft named
-//!   as a new layer is (`Glow 1`, its edits going with it), the new layer
-//!   after it. Saved, the user's `Glow.layers` names both, `Glow 1.txt`
+//!   as a new layer is (`Glow 1`, its edits going with it), and the new
+//!   layer. Saved, the user's `Glow.layers` names both, `Glow 1.txt`
 //!   holds the patch, and `Glow.txt` goes: one change, whole or not at all.
 //!   A built-in patch is never made layered (save it as your own first):
 //!   a layered file never stands over a built-in patch.
@@ -21,7 +24,6 @@
 //! - **Take out the layer** shown: its instrument stays in the library; the
 //!   last layer stays (a layered instrument strikes one at least; undo
 //!   takes a patch made layered back to one patch).
-//! - **Move the layer** shown before or after its neighbour.
 //!
 //! A new layer's draft belongs to the layers that name it: its making is a
 //! step of the history, and a draft no layers name any more (a layer taken
@@ -39,13 +41,19 @@ use super::{layer, selected, LOW};
 use crate::core::keymap::Op;
 use crate::core::pick::{Picked, SearchList};
 use crate::core::{Bench, Effect, State, Struck};
-use crate::instruments::Kind;
+use crate::instruments::{sort_layers, Kind};
 use crate::library::Origin;
+
+/// The most layers an instrument has: as many as the Synth tab's bench
+/// plays at once ([`crate::sfx::conductor::AUDITION`]), so it always plays
+/// every one, as the game does; and a six-note chord of them is half the
+/// synth's voices.
+pub const MOST_LAYERS: usize = crate::sfx::conductor::AUDITION;
 
 /// What the list chooses for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickFor {
-    /// A layer added after the one shown.
+    /// A layer added.
     Add,
     /// The layer shown swapped.
     Replace,
@@ -93,21 +101,11 @@ pub enum LayerAsk {
     Replace,
     /// The layer shown taken out.
     Remove,
-    /// The layer shown moved before its neighbour.
-    Before,
-    /// The layer shown moved after it.
-    After,
 }
 
 impl LayerAsk {
     /// Every one, in the strip's order.
-    pub const ALL: [LayerAsk; 5] = [
-        LayerAsk::Add,
-        LayerAsk::Replace,
-        LayerAsk::Remove,
-        LayerAsk::Before,
-        LayerAsk::After,
-    ];
+    pub const ALL: [LayerAsk; 3] = [LayerAsk::Add, LayerAsk::Replace, LayerAsk::Remove];
 
     /// The key's operation that asks it.
     pub fn op(self) -> Op {
@@ -115,8 +113,6 @@ impl LayerAsk {
             LayerAsk::Add => Op::SynthAddLayer,
             LayerAsk::Replace => Op::SynthReplaceLayer,
             LayerAsk::Remove => Op::SynthRemoveLayer,
-            LayerAsk::Before => Op::SynthMoveLayer(-1),
-            LayerAsk::After => Op::SynthMoveLayer(1),
         }
     }
 }
@@ -160,17 +156,15 @@ pub fn check(state: &State, ask: LayerAsk) -> Result<(), String> {
             )),
         };
     };
-    let k = shown(state, list.len());
     match ask {
-        LayerAsk::Add | LayerAsk::Replace => Ok(()),
+        LayerAsk::Add if list.len() >= MOST_LAYERS => Err(format!(
+            "{name} has {MOST_LAYERS} layers, the most an instrument has: \
+             take one out or swap one first"
+        )),
         LayerAsk::Remove if list.len() < 2 => Err(format!(
             "{name}'s last layer stays: a layered instrument strikes one at least"
         )),
-        LayerAsk::Before if k == 0 => Err(format!("{} is {name}'s first layer", list[k])),
-        LayerAsk::After if k + 1 >= list.len() => {
-            Err(format!("{} is {name}'s last layer", list[k]))
-        }
-        LayerAsk::Remove | LayerAsk::Before | LayerAsk::After => Ok(()),
+        LayerAsk::Add | LayerAsk::Replace | LayerAsk::Remove => Ok(()),
     }
 }
 
@@ -193,6 +187,15 @@ fn may_layer(state: &State, name: &str, origin: Origin) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// `list` set as `instrument`'s layers, in their order by name
+/// ([`sort_layers`]); where `shown` (a name) is among them then.
+fn set_layers(state: &mut State, instrument: &str, mut list: Vec<String>, shown: &str) -> usize {
+    sort_layers(&mut list);
+    let at = list.iter().position(|n| n == shown).unwrap_or(0);
+    state.layers.set(&mut state.history, instrument, list);
+    at
 }
 
 /// What each layer action does now, in [`LayerAsk::ALL`]'s order.
@@ -322,7 +325,7 @@ fn layer_of(
     Some(name)
 }
 
-/// `choice` chosen from the list open: a layer added after the one shown,
+/// `choice` chosen from the list open: a layer added,
 /// or the one shown swapped for it; the list closes. One that is no longer
 /// a choice (the library changed) is refused, and said.
 pub(super) fn choose(state: &mut State, choice: LayerChoice) {
@@ -341,9 +344,9 @@ pub(super) fn choose(state: &mut State, choice: LayerChoice) {
     }
 }
 
-/// A layer `choice` added after the one shown, which it is then; a patch
+/// A layer `choice` added, which is shown then; a patch
 /// made layered, its patch kept as a draft named as a new layer is (its
-/// edits taken along), the new layer after it. One step.
+/// edits taken along), and the new layer. One step.
 fn add(state: &mut State, choice: LayerChoice) {
     if let Err(why) = check(state, LayerAsk::Add) {
         state.info(why);
@@ -358,10 +361,8 @@ fn add(state: &mut State, choice: LayerChoice) {
             let Some(n) = layer_of(state, &instrument, choice, &mut named) else {
                 return;
             };
-            let at = shown(state, list.len()) + 1;
-            list.insert(at, n.clone());
-            state.layers.set(&mut state.history, &instrument, list);
-            state.synth.layer = at;
+            list.push(n.clone());
+            state.synth.layer = set_layers(state, &instrument, list, &n);
             state.info(format!("{instrument}: {n} added as a layer"));
         }
         None => make_layered(state, &instrument, choice),
@@ -370,7 +371,7 @@ fn add(state: &mut State, choice: LayerChoice) {
 
 /// The patch `instrument` made layered, one step: its patch (as edited)
 /// kept as a draft named as a new layer is, its edit going with it (the
-/// patch is as kept again), the layer `choice` after it, shown.
+/// patch is as kept again), and the layer `choice`, shown.
 fn make_layered(state: &mut State, instrument: &str, choice: LayerChoice) {
     let Some(patch) = state.patches.patch(instrument) else {
         return;
@@ -386,8 +387,7 @@ fn make_layered(state: &mut State, instrument: &str, choice: LayerChoice) {
     state.patches.draft(history, &kept, patch);
     state.patches.discard(history, instrument);
     let list = vec![kept.clone(), n.clone()];
-    state.layers.set(history, instrument, list);
-    state.synth.layer = 1;
+    state.synth.layer = set_layers(state, instrument, list, &n);
     state.info(format!(
         "{instrument} layered: its patch is {kept} (saved with it), {n} added"
     ));
@@ -414,7 +414,7 @@ fn replace(state: &mut State, choice: LayerChoice) {
         return;
     };
     let was = std::mem::replace(&mut list[k], n.clone());
-    state.layers.set(&mut state.history, &instrument, list);
+    state.synth.layer = set_layers(state, &instrument, list, &n);
     drop_drafts(state);
     state.info(format!("{instrument}: {was} swapped for {n}"));
 }
@@ -438,37 +438,13 @@ fn remove(state: &mut State) {
     state.info(format!("{instrument}: {gone} taken out"));
 }
 
-/// The layer shown moved `by` places (back, when negative), still shown.
-fn move_by(state: &mut State, by: i32) {
-    let ask = if by < 0 {
-        LayerAsk::Before
-    } else {
-        LayerAsk::After
-    };
-    if let Err(why) = check(state, ask) {
-        state.info(why);
-        return;
-    }
-    let Some((instrument, mut list)) = layered(state) else {
-        return;
-    };
-    let k = shown(state, list.len());
-    let to = (k as i64 + i64::from(by)).clamp(0, list.len() as i64 - 1) as usize;
-    let l = list.remove(k);
-    list.insert(to, l);
-    state.layers.set(&mut state.history, &instrument, list);
-    state.synth.layer = to;
-}
-
 /// What a layer action does: the list opened, or the layer shown taken
-/// out or moved.
+/// out.
 pub(super) fn ask(state: &mut State, ask: LayerAsk) {
     match ask {
         LayerAsk::Add => open(state, PickFor::Add),
         LayerAsk::Replace => open(state, PickFor::Replace),
         LayerAsk::Remove => remove(state),
-        LayerAsk::Before => move_by(state, -1),
-        LayerAsk::After => move_by(state, 1),
     }
 }
 

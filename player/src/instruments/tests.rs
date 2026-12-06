@@ -28,8 +28,8 @@ fn the_built_in_instruments_are_the_game_s() {
     assert_eq!(
         instruments.get("Brass"),
         Some(Instrument::Layers(vec![
-            "BrassSaw".into(),
-            "BrassPd".into()
+            "BrassPd".into(),
+            "BrassSaw".into()
         ]))
     );
     assert!(instruments.patch("Winter Chime").is_some());
@@ -305,7 +305,7 @@ fn a_patch_reads_back_as_it_was_written() {
     assert_eq!(layers_from_text("# none\n\n"), None);
     assert_eq!(
         layers_from_text("# two\n BrassSaw \nBrassPd\n"),
-        Some(vec!["BrassSaw".into(), "BrassPd".into()])
+        Some(vec!["BrassPd".into(), "BrassSaw".into()])
     );
 }
 
@@ -317,7 +317,7 @@ fn an_instrument_saved_with_copies_is_written_whole_or_not_at_all() {
     let dir = jodel_testkit::TempDir::new("instruments-copies");
     let (mut library, user) = library(&dir);
     let pop = library.items().patch("Pop").unwrap();
-    let layers = Instrument::Layers(vec!["Pop".into(), "Mine Pd".into()]);
+    let layers = Instrument::Layers(vec!["Mine Pd".into(), "Pop".into()]);
     let copies = vec![("Mine Pd".to_owned(), Instrument::Patch(pop))];
     let twice = vec![
         ("Mine Pd".to_owned(), Instrument::Patch(pop)),

@@ -337,7 +337,7 @@ mod tests {
         assert!(c.patches.iter().any(|e| e.name == "Chime"));
         assert!(c.patches.windows(2).all(|w| w[0].name <= w[1].name));
         assert!(c.layered.iter().all(|e| e.kind == Kind::Layered));
-        assert_eq!(c.layers("Brass").unwrap(), ["BrassSaw", "BrassPd"]);
+        assert_eq!(c.layers("Brass").unwrap(), ["BrassPd", "BrassSaw"]);
         assert!(c.jingles.entry("rung-x32").is_some());
     }
 }
