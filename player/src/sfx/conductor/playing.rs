@@ -8,7 +8,8 @@
 //! instrument ([`strike`]). A track starting before the hit (a lead-in)
 //! plays only where it starts at or after the event and the landing rule
 //! found room for it; one counted from the event only where the hit comes
-//! [`LEAD_MIN`] after it.
+//! [`LEAD_MIN`] after it. A preview ([`Conductor::preview`]) cues its
+//! event early enough for both, with room.
 //!
 //! Each note's variations (its seed on the synth, what it draws at
 //! random: a degree, a pan, a coin) come from a seed of its own, a hash of
@@ -26,8 +27,8 @@ use super::key::Pentatonic;
 use super::sounds::{self, On, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::Conductor;
 use crate::jingle::{
-    beats, hash, Anchor, Climb, Clink, Degree, Echo, From, Keyless, KeylessWord, Lands, Len, Note,
-    Notes, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN,
+    beats, hash, Anchor, Climb, Clink, Degree, Echo, From, Jingle, Keyless, KeylessWord, Lands,
+    Len, Note, Notes, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
 };
 use crate::tiers::Landing;
 use jodel_synth::PatchId;
@@ -467,6 +468,23 @@ fn tick(t: &Track) -> i32 {
     bars * crate::jingle::edit::BAR + at
 }
 
+/// How far before the hit a preview cues the event, ticks (none where
+/// nothing it plays leads in): back to the earliest lead-in `filter` lets
+/// through, a beat back at least where it lets a track counted from the
+/// event through. A preview from a tick at or past the hit cues none.
+pub fn preview_lead(m: &Jingle, filter: Filter) -> i32 {
+    if filter.from >= 0 {
+        return 0;
+    }
+    (m.tracks().iter().enumerate())
+        .filter(|&(k, _)| filter.plays(k))
+        .map(|(_, t)| match offset(t).0 {
+            Anchor::Event => 4 * TICKS,
+            Anchor::Hit => -tick(t),
+        })
+        .fold(0, i32::max)
+}
+
 /// Where a jingle lands by its rule: its hit, whether there is room for
 /// its lead-ins, and the bar it counts (beats).
 #[derive(Clone, Copy, Debug)]
@@ -502,6 +520,34 @@ impl Conductor {
                 }
             }
         }
+    }
+
+    /// The jingle at `place` previewed (the sequencer's), what `filter`
+    /// lets through, its hit on `hit` (a downbeat of the clock, where
+    /// every landing rule lands it), the tracks that follow a transpose
+    /// `transpose` up: its event cued [`preview_lead`] before the hit, with
+    /// room for its lead-ins (a preview has no singing to keep clear of),
+    /// so a lead-in and a track counted from the event are heard as the
+    /// game plays them where it has room. Where it landed and where it
+    /// ends.
+    pub(crate) fn preview(
+        &mut self,
+        out: &mut dyn Commands,
+        (hit, transpose): (u64, i32),
+        (place, filter): (usize, Filter),
+    ) -> Played {
+        let m = self.stage.jingles().at(place);
+        let (lead, lands) = (beats(preview_lead(m, filter)), m.lands);
+        let landed = Landed {
+            room: true,
+            ..self.landing(hit, lands)
+        };
+        let early = (lead * self.clock.beat_len()).round().max(0.0) as u64;
+        let cue = Cue {
+            transpose,
+            ..Cue::at(landed.hit.saturating_sub(early))
+        };
+        self.play_landed(out, (place, filter), cue, landed)
     }
 
     /// The jingle at `place` in the stage played for `cue`, what `filter`
@@ -656,13 +702,14 @@ mod tests {
     use crate::sfx::conductor::{Clock, Command};
 
     /// The notes of the jingle at `place` played (as a preview) through
-    /// `filter`, in A minor at 120: each note's slot and frame.
+    /// `filter`, in A minor at 120, its hit a second in: each note's slot
+    /// and frame.
     fn heard(place: usize, filter: Filter) -> Vec<(PatchId, u64)> {
         let mut c = Conductor::planner(48_000, &crate::theme::CLASSIC);
         c.set_key(Some(&jodel_rhythm::key::Key::on(9, true)), 0);
-        c.time_by(Clock::steady(48_000, 120.0, 0));
+        c.time_by(Clock::steady(48_000, 120.0, 48_000));
         let mut out: Vec<Command> = Vec::new();
-        c.play_jingle(&mut out, 0, place, filter);
+        c.play_jingle(&mut out, 48_000, place, filter);
         (out.into_iter())
             .filter_map(|c| match c {
                 Command::At {
@@ -727,5 +774,34 @@ mod tests {
         assert!(on.len() < all.len() && on.iter().any(|&(p, _)| p == chime));
         assert!(TrackMask::only(3).has(3) && !TrackMask::only(3).has(2));
         assert!(TrackMask::ALL.has(70) && !TrackMask::only(3).has(70));
+    }
+
+    /// The payout's whoosh heard alone (the Sequencer tab's "▶ Alone"):
+    /// its note a beat before the hit, leading into it as in the game; and
+    /// a stinger's pickup counted from the event, before the hit too.
+    #[test]
+    fn a_lead_in_heard_alone_leads_into_the_hit() {
+        let (stage, slots) = super::super::stage::Stage::built_in(&crate::theme::CLASSIC);
+        let set = stage.jingles();
+        let alone = |name: &str, which: &dyn Fn(&Notes) -> bool| {
+            let place = set.find(name).unwrap();
+            let t = (set.at(place).tracks().iter())
+                .position(|t| matches!(t, Track::Notes(n) if which(n)))
+                .unwrap();
+            let filter = Filter {
+                tracks: TrackMask::only(t),
+                ..Filter::ALL
+            };
+            heard(place, filter)
+        };
+        let whoosh = alone("payout", &|n| n.instrument == "Whoosh");
+        let slot = slots.slot("Whoosh").unwrap();
+        assert!(!whoosh.is_empty(), "silent alone");
+        assert!(
+            whoosh.iter().all(|&n| n == (slot, 48_000 - 24_000)),
+            "{whoosh:?}"
+        );
+        let pickup = alone("stinger-x2", &|n| n.anchor == Anchor::Event);
+        assert!(!pickup.is_empty() && pickup.iter().all(|&(_, f)| f < 48_000));
     }
 }

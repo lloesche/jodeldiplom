@@ -407,8 +407,9 @@ impl Bench {
 
     /// The jingle `preview` names on `stage` alone, in `key` on a steady
     /// beat at `bpm`, what it lets through (the sequencer's previews: as
-    /// the game plays it, by its landing rule), its tick played from heard
-    /// at `at`.
+    /// the game plays it, by its landing rule, its lead-ins given room),
+    /// the first tick it plays (the one played from, or its earliest
+    /// lead-in) heard at `at`.
     pub fn jingle(
         &mut self,
         out: &mut impl Commands,
@@ -416,12 +417,18 @@ impl Bench {
         (stage, key, bpm): (&Arc<Stage>, Option<&Key>, f64),
         preview: Preview,
     ) {
-        let beats = crate::jingle::beats(preview.filter.from.max(0));
-        let early = (beats * 60.0 / bpm * f64::from(self.rate())).round() as u64;
-        let start = at.saturating_sub(early);
-        self.fresh(start, (stage, key, bpm));
         let (place, filter) = (preview.place, preview.filter);
-        (self.conductor).play_transposed(out, (start, preview.transpose), place, filter);
+        let lead = conductor::preview_lead(stage.jingles().at(place), filter);
+        let first = filter.from.max(-lead);
+        let beats = crate::jingle::beats(first.abs());
+        let frames = (beats * 60.0 / bpm * f64::from(self.rate())).round() as u64;
+        // The hit (on the clock's downbeat): `first` ticks from it on `at`.
+        let hit = match first < 0 {
+            true => at + frames,
+            false => at.saturating_sub(frames),
+        };
+        self.fresh(hit, (stage, key, bpm));
+        (self.conductor).play_transposed(out, (hit, preview.transpose), place, filter);
     }
 
     /// A conductor of its own made anew from `at`: on `stage`, in `key`, on
@@ -681,6 +688,50 @@ mod tests {
         let spans: Vec<Group> = super::groups().map(|(m, _)| m).collect();
         assert_eq!(spans, groups);
         assert!(super::groups().all(|(m, span)| sounds[span].iter().all(|s| s.group == m)));
+    }
+
+    /// Every track of every built-in jingle heard alone (the Sequencer
+    /// tab's `H`, its "▶ Alone") strikes a note, as the bench plays it: a
+    /// lead-in before the hit (the payout's whoosh, a stinger's pickup)
+    /// and a track counted from the event too. Left out: a track that
+    /// plays only with no key known (a preview always has one), and one
+    /// silent on the smallest word (its level by the word's size from
+    /// none: a preview is heard at none).
+    #[test]
+    fn every_built_in_track_heard_alone_strikes_a_note() {
+        use crate::jingle::{Track, When};
+        const RATE: u32 = 48_000;
+        let (stage, _) = Stage::built_in(&crate::theme::CLASSIC);
+        let key = Key::on(9, true);
+        let mut silent = Vec::new();
+        for (place, j) in stage.jingles().jingles.iter().enumerate() {
+            for (t, track) in j.tracks().iter().enumerate() {
+                let quiet = |n: &crate::jingle::Notes| {
+                    n.when != When::Always || n.size_level.is_some_and(|[none, _]| none <= 0.0)
+                };
+                if matches!(track, Track::Notes(n) if quiet(n)) {
+                    continue;
+                }
+                let mut out: Vec<Command> = Vec::new();
+                let preview = Preview {
+                    place,
+                    filter: Filter {
+                        tracks: conductor::TrackMask::only(t),
+                        ..Filter::ALL
+                    },
+                    transpose: 0,
+                };
+                let at = 4 * RATE as u64;
+                Bench::new(RATE).jingle(&mut out, at, (&stage, Some(&key), 120.0), preview);
+                let struck = out.iter().any(|c| {
+                    matches!(c, Command::At { frame, cue: Cue::Note { .. }, .. } if *frame >= at)
+                });
+                if !struck {
+                    silent.push(format!("{} track {t}", j.name));
+                }
+            }
+        }
+        assert!(silent.is_empty(), "silent alone: {silent:?}");
     }
 
     /// The slots take a sound's patches, the first in the first, each told

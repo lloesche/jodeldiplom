@@ -98,7 +98,7 @@ use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 pub use crate::events::EventId;
 pub use clock::Clock;
 pub use palette::Atom;
-pub use playing::{note_pitch, Filter, TrackMask};
+pub use playing::{note_pitch, preview_lead, Filter, TrackMask};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::Score;
 pub use stage::{audition, Made, Slots, Stage, Stages, AUDITION};
@@ -341,17 +341,19 @@ impl Conductor {
         &self.stage
     }
 
-    /// The jingle at `place` of its stage played alone from `at`, what
-    /// `filter` lets through (the sequencer's previews), at no transpose:
-    /// the frame its hit lands on.
+    /// The jingle at `place` of its stage played alone, its hit on `hit`
+    /// (a downbeat of its clock), what `filter` lets through (the
+    /// sequencer's previews), at no transpose: its event cued early enough
+    /// for its lead-ins ([`Conductor::preview`]). The frame its hit lands
+    /// on.
     pub fn play_jingle(
         &mut self,
         out: &mut impl Commands,
-        at: u64,
+        hit: u64,
         place: usize,
         filter: Filter,
     ) -> u64 {
-        self.play_transposed(out, (at, 0), place, filter)
+        self.play_transposed(out, (hit, 0), place, filter)
     }
 
     /// The same, the tracks that follow a transpose `transpose` up (an
@@ -359,16 +361,12 @@ impl Conductor {
     pub fn play_transposed(
         &mut self,
         out: &mut impl Commands,
-        (at, transpose): (u64, i32),
+        (hit, transpose): (u64, i32),
         place: usize,
         filter: Filter,
     ) -> u64 {
         self.events = self.events.wrapping_add(1);
-        let cue = Cue {
-            transpose,
-            ..Cue::at(at)
-        };
-        self.play(out, (place, filter), cue).hit
+        self.preview(out, (hit, transpose), (place, filter)).hit
     }
 
     /// The rate it plans at, Hz.

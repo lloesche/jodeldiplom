@@ -1874,8 +1874,12 @@ really found, as its workers tell it: never a progress they did not tell.
   another pitch (once a pitch, not a step). The tracks muted and soloed,
   the transpose and the theme heard through ("heard in": its swaps) are
   the tab's, never saved; the head says how many tracks are silent and
-  why.
+  why. A preview cues the event early enough for the lead-ins it plays
+  (a track before the hit, one counted from the event), so every track
+  heard alone sounds (the payout's whoosh too).
   - `the_previews_play_what_is_asked_with_the_tracks_heard` (`core::sequencer`)
+  - `every_built_in_track_heard_alone_strikes_a_note` (`sfx::bench`)
+  - `a_lead_in_heard_alone_leads_into_the_hit` (`sfx::conductor`)
   - `a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch` (`core::sequencer`)
   - `a_track_follows_the_transpose_or_not` (`jingle::edit`)
 - **S4.** The keys are the grid's while it has them (`enter` on the
