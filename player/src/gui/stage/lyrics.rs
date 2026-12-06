@@ -51,6 +51,9 @@ const SPARKLE_SHARE: f32 = 0.4;
 /// wider than that goes in word by word, so a long line on a large screen
 /// is drawn at its own size.
 const RUN: f32 = (ATLAS / 2) as f32;
+/// The right-to-left mark: a run of a line running right to left starts
+/// with it, so the run is laid right to left whatever its first word.
+const RLM: char = '\u{200F}';
 
 /// The line sung's size in a picture `height` pixels high.
 pub fn big_of(height: f32) -> f32 {
@@ -185,13 +188,17 @@ struct Set<'a> {
     pub colors: ([u8; 3], [u8; 3]),
     /// How much of it shows.
     pub alpha: f32,
+    /// Its width where it runs right to left (its characters from its
+    /// right), none where it runs left to right.
+    pub rtl_width: Option<f32>,
 }
 
 impl Set<'_> {
     /// How far into its text character `at` is (a fraction through one),
     /// in pixels, its glyphs in `text` (the lines' face).
     pub fn x_of(&self, text: &mut BigText, at: f32) -> f32 {
-        x_of_char(text, &self.line.text, self.base, self.px, at)
+        let x = x_of_char(text, &self.line.text, self.base, self.px, at);
+        self.rtl_width.map_or(x, |w| w - x)
     }
 }
 
@@ -237,7 +244,10 @@ fn set<'a>(
         // are not all as wide).
         let chars = line.text.chars().count() as f32;
         let sung = chars * line.fill.clamp(0.0, 1.0) as f32;
-        let fill_x = left + x_of_char(text, &line.text, base, slot.px, sung);
+        let sung_x = x_of_char(text, &line.text, base, slot.px, sung);
+        // From its right where it runs right to left.
+        let rtl_width = crate::gui::bidi::rtl_line(&line.text).then_some(width);
+        let fill_x = left + rtl_width.map_or(sung_x, |w| w - sung_x);
         let sung_color = match line.kind {
             LineKind::Current => palette::ACCENT,
             _ => rest,
@@ -250,6 +260,7 @@ fn set<'a>(
             fill_x,
             colors: (sung_color, rest),
             alpha,
+            rtl_width,
         });
     };
     let (was, gone) = moved(&lines, &before);
@@ -332,6 +343,10 @@ impl Stage {
         let whole = (scale - 1.0).abs() < 1e-3;
         let snap = |v: f32| if whole { v.floor() } else { v };
         let big = self.faces.get(face);
+        // A line running right to left: its runs from its right, each
+        // laid right to left (a right-to-left mark first), filled from
+        // its right.
+        let rtl = crate::gui::bidi::rtl_line(text);
         let mut runs: Vec<(String, f32)> = Vec::new();
         let (mut run, mut from, mut pen) = (String::new(), 0.0, 0.0);
         for word in text.split_inclusive(' ') {
@@ -340,14 +355,25 @@ impl Stage {
                 runs.push((std::mem::take(&mut run), from));
                 from = pen;
             }
+            if rtl && run.is_empty() {
+                run.push(RLM);
+            }
             run.push_str(word);
             pen += wide;
         }
         runs.push((run, from));
+        let line = pen;
         for (run, from) in runs {
+            let from = match rtl {
+                true => line - from - self.faces.get(face).measure(&run, base),
+                false => from,
+            };
             let at = (snap(at.0 + from * scale), snap(at.1));
             let colors = (rest, filled);
-            self.outlined_text(out, face, &run, (base, scale), at, split, colors);
+            let text = self.outlined_text(out, face, &run, (base, scale), at, split, colors);
+            if let Some(text) = text.filter(|_| rtl) {
+                text.strain[3] = super::gpu::flags::FROM_RIGHT as f32;
+            }
         }
     }
 
@@ -418,12 +444,19 @@ impl Stage {
         // Each bar square, the part sung in the notes' colour, the rest
         // darker.
         for (_, n) in line.notes.iter().enumerate().filter(|&(k, _)| !begun(k)) {
-            let (x0, x1) = span(px, (s.x_of(face, n.from), s.x_of(face, n.to)));
+            let (a, b) = (s.x_of(face, n.from), s.x_of(face, n.to));
+            let (x0, x1) = span(px, (a.min(b), a.max(b)));
             let (x0, x1) = ((at.0 + x0).round(), (at.0 + x1).round());
             let y = y_of(n.height);
             let (y0, y1) = (y.round(), (y + thick).round());
             let split = s.fill_x.ceil().clamp(x0, x1);
-            for ((a, b), color) in [((x0, split), sung_c), ((split, x1), ahead)] {
+            // Sung from the line's start: its right where it runs right to
+            // left.
+            let (left, right) = match s.rtl_width {
+                Some(_) => (ahead, sung_c),
+                None => (sung_c, ahead),
+            };
+            for ((a, b), color) in [((x0, split), left), ((split, x1), right)] {
                 if b - a >= 0.5 {
                     let c = ((a + b) / 2.0, (y0 + y1) / 2.0);
                     let half = ((b - a) / 2.0, (y1 - y0) / 2.0);
@@ -502,8 +535,8 @@ impl Stage {
             // Each part over its note's bar: where, and how thick.
             let bars: Vec<((f32, f32), (f32, f32))> = (b.parts.iter())
                 .map(|p| {
-                    let (x0, x1) = (s.x_of(face, p.from), s.x_of(face, p.to));
-                    let (x0, x1) = span(px, (at.0 + x0, at.0 + x1));
+                    let (a, b) = (s.x_of(face, p.from), s.x_of(face, p.to));
+                    let (x0, x1) = span(px, (at.0 + a.min(b), at.0 + a.max(b)));
                     ((x0, x1), bar(px, at.1, p.height))
                 })
                 .collect();

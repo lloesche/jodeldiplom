@@ -116,8 +116,8 @@ pub(super) fn push(word: &Word, lane: &Lane, fill: Option<f32>, seed: u32) -> Pu
     let last = snake.points[snake.points.len() - 1].0;
     let length = (snake.along(last) / r).max(1e-3);
     let (head, x0) = (lane.head, word.x.0);
-    // How long since the playhead met its left.
-    let u = lane.took(head - x0);
+    // How long since the playhead met its start.
+    let u = lane.took(lane.behind_by(x0));
     // Time on the lane's way: aimed ahead by the easing's lag (coming in
     // as it starts), a surge running it on a little more; then eased.
     let rise = if u > 0.0 {
@@ -133,7 +133,7 @@ pub(super) fn push(word: &Word, lane: &Lane, fill: Option<f32>, seed: u32) -> Pu
     } else {
         0.0
     };
-    let to = x0 + lane.map.ahead(word.left, eased);
+    let to = lane.on(x0, lane.map.ahead(word.left, eased));
     // Its lead shrinks to nothing at the word's end, and grows back past
     // it: the end is reached only once the playhead has.
     let at = snake.along(head) / r;

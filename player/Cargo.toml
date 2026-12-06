@@ -22,6 +22,10 @@ durable = { path = "../durable" }
 xxhash-rust = { version = "0.8.15", features = ["xxh3"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 ab_glyph = "0.2.32"
+# Right-to-left text: the bidirectional algorithm's runs, and their glyphs
+# shaped (Arabic joined); both already in the tree under iced's text.
+unicode-bidi = "0.3.18"
+harfrust = "0.12.0"
 # The window: iced's development version, pinned to a commit on the same
 # wgpu as ours (30), so the app has one GPU stack. Its wgpu renderer
 # without wgpu's own backends (ours, below, pick them): the player needs a

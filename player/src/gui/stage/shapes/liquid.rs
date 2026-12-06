@@ -97,10 +97,12 @@ const WOBBLE: f32 = {WOBBLE:?};
 const WOBBLE_RATE: f32 = {WOBBLE_RATE:?};
 const POPPING: u32 = {}u;
 const FRONT: u32 = {}u;
+const FROM_RIGHT: u32 = {}u;
 {SHADER}",
         crate::view::bubbles::SWELL as f32,
         crate::gui::stage::gpu::flags::POPPING,
         crate::gui::stage::gpu::flags::FRONT,
+        crate::gui::stage::gpu::flags::FROM_RIGHT,
     )
 }
 

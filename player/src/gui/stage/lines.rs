@@ -172,6 +172,8 @@ impl Stage {
         for (line, ty, scale, alpha, width) in runs {
             let lw = width * scale;
             let lx = x + (w - lw) / 2.0;
+            // A line running right to left is sung from its right.
+            let rtl = crate::gui::bidi::rtl_line(&line.text);
             let split = if line.kind == LineKind::Current {
                 let n = line.text.chars().count();
                 let at = line.fill.clamp(0.0, 1.0) * n as f64;
@@ -182,7 +184,7 @@ impl Stage {
                     let wide = self.measure(Face::LINE, &c.to_string(), big);
                     sx += (at - whole as f64) as f32 * wide;
                 }
-                lx + sx * scale
+                lx + if rtl { lw - sx * scale } else { sx * scale }
             } else {
                 f32::NEG_INFINITY
             };
@@ -202,8 +204,13 @@ impl Stage {
                 split,
                 (rest, ink(ui.accent, alpha)),
             );
-            if let Some(run) = run.filter(|_| line.kind == LineKind::Current) {
-                dress_line_sung(run, treat, ui, effects.clock as f32);
+            if let Some(run) = run {
+                if line.kind == LineKind::Current {
+                    dress_line_sung(run, treat, ui, effects.clock as f32);
+                }
+                if rtl {
+                    run.strain[3] = super::gpu::flags::FROM_RIGHT as f32;
+                }
             }
         }
     }
@@ -426,6 +433,47 @@ mod tests {
             assert_eq!(coming.params[1], f32::NEG_INFINITY);
             assert_eq!(coming.color, ink(ui.dim_ink, 0.75));
             assert_eq!(fx::Treat::of(coming), None);
+        }
+    }
+    /// A line running right to left is sung from its right: a quarter of
+    /// it sung, its split lies in its right half and its run is filled
+    /// from its right; a line running left to right, the other way.
+    #[test]
+    fn a_right_to_left_line_fills_from_its_right() {
+        let frame = Board::default().frame_of(
+            std::iter::empty(),
+            &crate::gui::streak::Step::default(),
+            &Music::NEUTRAL,
+            2.0,
+        );
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        for (text, rtl) in [("שלום עולם ומלואו", true), ("Shine on tonight", false)] {
+            let picture = KaraokePicture {
+                bar: 0.2,
+                reach: 0.0,
+                lines: vec![line(text, LineKind::Current, 0.25, 0)],
+                count: None,
+                cue: None,
+                controls: None,
+                next: None,
+                before: Vec::new(),
+                moved: 1.0,
+                score: None,
+                result: None,
+            };
+            let mut stage = Stage::default();
+            let mut out = Vec::new();
+            stage.lines(&mut out, &picture, area, &frame);
+            let run = out.iter().find(|i| i.is(Shape::Text)).expect("the line");
+            let (left, right) = (run.quad[0], run.quad[2]);
+            let middle = (left + right) / 2.0;
+            let split = run.params[1];
+            let from_right = run.strain[3] as u32 & super::super::gpu::flags::FROM_RIGHT != 0;
+            assert_eq!(from_right, rtl, "{text}");
+            match rtl {
+                true => assert!(split > middle && split < right, "{text}: {split}"),
+                false => assert!(split < middle && split > left, "{text}: {split}"),
+            }
         }
     }
 }

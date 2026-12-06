@@ -49,8 +49,9 @@ const GAP: f32 = 0.15;
 /// its fill, notes and scoring keep to these), when its left is on the
 /// lane (its pill's start, at most [`room::SHIFT_MOST`] off its singing:
 /// the playhead meets it then, the push runs on from it), where it is
-/// across (its left and right), its middle line, its text's size and
-/// width, and where its text sits along it (from its left: [`text_on`]).
+/// across (its start and end: its left and right, its right and left on a
+/// lane running right to left), its middle line, its text's size and
+/// width, and where its text sits along it (from its start: [`text_on`]).
 pub(super) struct Word {
     pub line: usize,
     pub word: usize,
@@ -60,6 +61,7 @@ pub(super) struct Word {
     pub snake: Snake,
     pub px: f32,
     pub text_at: f32,
+    pub text_wide: f32,
 }
 
 impl Word {
@@ -67,6 +69,16 @@ impl Word {
     /// song's): its share of its sung time on the lane over all of it.
     pub fn across(&self, lane: &Lane, t: f64) -> f32 {
         self.x.0 + lane.map.share(self.time, t) * (self.x.1 - self.x.0)
+    }
+
+    /// Where its label's left is across: [`Word::text_at`] on from its
+    /// start, the way the lane runs.
+    pub fn label_left(&self) -> f32 {
+        if self.x.1 < self.x.0 {
+            self.x.0 - self.text_at - self.text_wide
+        } else {
+            self.x.0 + self.text_at
+        }
     }
 
     /// Its middle line's middle.
@@ -96,6 +108,7 @@ struct Pill {
     shape: Snake,
     px: f32,
     text_at: f32,
+    text_wide: f32,
 }
 
 /// A song's words laid out once, all of them, for a lane's size: what
@@ -106,6 +119,8 @@ struct Pill {
 pub(super) struct Layout {
     of: Option<u64>,
     map: LaneMap,
+    /// Whether the song runs right to left ([`crate::gui::bidi::rtl_song`]).
+    rtl: bool,
     pills: Vec<Pill>,
     at: Arc<HashMap<(usize, usize), usize>>,
 }
@@ -115,6 +130,7 @@ impl Default for Layout {
         Layout {
             of: None,
             map: LaneMap::steady(1.0),
+            rtl: false,
             pills: Vec::new(),
             at: Arc::default(),
         }
@@ -122,6 +138,11 @@ impl Default for Layout {
 }
 
 impl Layout {
+    /// Whether its song runs right to left.
+    pub(super) fn rtl(&self) -> bool {
+        self.rtl
+    }
+
     /// Every pill where `lane` (the song's: [`Stage::song_lane`]) is now,
     /// into `out` (its buffers kept).
     fn place(&self, lane: &Lane, out: &mut Words) {
@@ -143,16 +164,17 @@ impl Layout {
                     },
                     px: 0.0,
                     text_at: 0.0,
+                    text_wide: 0.0,
                 });
             }
             let word = &mut out.laid[k];
             (word.line, word.word, word.time, word.left) =
                 (pill.line, pill.word, pill.time, pill.left);
-            word.x = (x0, x0 + pill.long);
+            word.x = (x0, lane.on(x0, pill.long));
             word.snake.points.clear();
-            (word.snake.points).extend(pill.shape.points.iter().map(|&(x, y)| (x + x0, y)));
+            (word.snake.points).extend(pill.shape.points.iter().map(|&(x, y)| (lane.on(x0, x), y)));
             word.snake.radius = pill.shape.radius;
-            (word.px, word.text_at) = (pill.px, pill.text_at);
+            (word.px, word.text_at, word.text_wide) = (pill.px, pill.text_at, pill.text_wide);
         }
     }
 }
@@ -353,6 +375,7 @@ impl Stage {
             map: self.layout.map.clone(),
             ..usual
         }
+        .facing(self.layout.rtl, area)
     }
 
     /// The song's words where `lane` (its own: [`Stage::song_lane`]) is
@@ -489,6 +512,7 @@ impl Stage {
                 left,
                 long,
                 text_at: text_on(&shape, (long, width)),
+                text_wide: width,
                 shape,
                 px,
             });
@@ -496,6 +520,12 @@ impl Stage {
         Layout {
             of: None,
             map,
+            rtl: crate::gui::bidi::rtl_song(
+                song.sung
+                    .iter()
+                    .flat_map(|l| &l.words)
+                    .map(|w| w.text.as_str()),
+            ),
             pills,
             at: Arc::new(at),
         }
@@ -541,7 +571,7 @@ impl Stage {
                     press: s.press,
                     thumb: s.thumb,
                     lean: s.lean,
-                    label: Some(word.x.0 + word.text_at),
+                    label: Some(word.label_left()),
                 };
                 (make, pill_text(song, word.line, word.word), word.px)
             })
@@ -611,7 +641,7 @@ impl Stage {
             0
         };
         for (k, word) in words.laid.iter().enumerate() {
-            let (x0, x1) = word.x;
+            let (x0, x1) = (word.x.0.min(word.x.1), word.x.0.max(word.x.1));
             if x1 < x - p || x0 > x + w + p {
                 continue;
             }
@@ -1138,12 +1168,13 @@ mod tests {
             let words = stage.lay_words(&lane);
             let (shown, _) =
                 stage.shown_words(song, (&lane, (AREA.0, AREA.2)), &words, (now, None));
-            let on_lane = |x: f32| f64::from(x) - f64::from(lane.head) + map.at(now);
+            // Where across is on the lane, the way it runs.
+            let on_lane = |x: f32| map.at(now) - f64::from(lane.behind_by(x));
             for s in &shown {
                 let w = &words.laid[s.word];
                 let left = w.snake.points[0].0;
                 let bends: Vec<(f32, f32)> = (w.snake.points.iter())
-                    .map(|&(x, y)| (x - left, y))
+                    .map(|&(x, y)| (lane.dir * (x - left), y))
                     .collect();
                 let now_seen = (on_lane(w.x.0), on_lane(w.x.1), w.px, w.text_at, bends);
                 let late = now_seen.0 - map.at(w.left);
@@ -1377,6 +1408,7 @@ mod tests {
                 snake,
                 px: 12.0,
                 text_at: 0.0,
+                text_wide: 0.0,
             };
             assert!((lane.took(lane.head - x0) - (now - start)).abs() < 1e-6);
             let pushed = push(&word, &lane, None, 7);
@@ -1399,12 +1431,17 @@ mod tests {
     /// A song of one long word, "streeetch", sung from 1 s to 5 s over two
     /// notes (C4 then D4), its singing ready.
     fn stretch() -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        stretch_as("streeetch")
+    }
+
+    /// [`stretch`] with its word `text`.
+    fn stretch_as(text: &str) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
         let line = jodel_lyrics::Line {
             words: vec![jodel_lyrics::Word {
                 start: Some(1.0),
                 end: Some(5.0),
                 confidence: 0.9,
-                ..jodel_lyrics::Word::new("streeetch")
+                ..jodel_lyrics::Word::new(text)
             }],
             ..jodel_lyrics::Line::default()
         };
@@ -1437,9 +1474,23 @@ mod tests {
     /// ahead.
     #[test]
     fn a_long_word_is_pushed_on_ahead_of_the_playhead() {
+        pushed_on_ahead("streeetch", false);
+    }
+
+    /// On a lane running right to left (a Hebrew song's) the word runs from
+    /// its right, and its push goes on ahead of the playhead the same way:
+    /// leftwards.
+    #[test]
+    fn a_right_to_left_word_is_pushed_on_leftwards() {
+        pushed_on_ahead("מתמתחחח", true);
+    }
+
+    /// [`a_long_word_is_pushed_on_ahead_of_the_playhead`] for a word of
+    /// `text`, its lane running right to left if `rtl`.
+    fn pushed_on_ahead(text: &str, rtl: bool) {
         use super::front::{push, EASE, LEAD, REST, SOFT, SURGE_AHEAD};
         use crate::dough::push::Stir;
-        let (mut singing, lyrics) = stretch();
+        let (mut singing, lyrics) = stretch_as(text);
         let area = (0.0, 0.0, 1600.0, 900.0);
         let mut stage = Stage::default();
         let (mut heard, mut last) = (0u32, 0.0f32);
@@ -1470,6 +1521,12 @@ mod tests {
             };
             let word = &words.laid[s.word];
             let snake = &word.snake;
+            // The way the lane runs: the word from its start, along it
+            // the way the song goes.
+            assert_eq!(lane.dir, if rtl { -1.0 } else { 1.0 });
+            assert_eq!(snake.dir(), lane.dir, "{now:.3}");
+            assert!(lane.dir * (word.x.1 - word.x.0) > 0.0);
+            assert!(snake.along(lane.on(lane.head, 10.0)) > snake.along(lane.head));
             let r = snake.radius;
             let length = snake.along(snake.points[snake.points.len() - 1].0) / r;
             let head = snake.along(lane.head) / r;
@@ -1487,7 +1544,7 @@ mod tests {
             }
             // Counted, under way and clear of the word's end: where it
             // rests, give or take a surge.
-            let u = lane.took(lane.head - word.x.0);
+            let u = lane.took(lane.behind_by(word.x.0));
             if b.full() && u > 6.0 * EASE && head < length - 2.0 * LEAD - 1.0 {
                 let seed = crate::view::bubbles::seed(0, 0);
                 let pushed = push(word, &lane, None, seed);
@@ -1561,8 +1618,45 @@ mod tests {
         );
     }
 
-    /// A word sung seven seconds, longer than the lane behind the
-    /// playhead: its string is seen to its end, cut where the lane's felt
+    /// A right-to-left song's lane is mirrored: its playhead as far from
+    /// the window's right as a left-to-right song's is from its left, the
+    /// moments to come left of it; each pill runs from its start on the
+    /// right, its label within it; and none ever moves on the lane as the
+    /// song plays and seeks ([`played`]).
+    #[test]
+    fn a_right_to_left_song_s_lane_is_mirrored_and_its_pills_never_move() {
+        const HEBREW: [&str; 3] = ["שלום", "עולם", "אהבה"];
+        let lines = (0..4)
+            .map(|l| {
+                (0..8)
+                    .map(|k| {
+                        let start = 1.0 + f64::from(l * 8 + k) * 1.5;
+                        (HEBREW[(l + k) as usize % HEBREW.len()], start, start + 1.0)
+                    })
+                    .collect()
+            })
+            .collect();
+        let (singing, lyrics) = sung(lines);
+        let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
+        let mut stage = Stage::default();
+        played(&mut stage, &song);
+        let ltr = crate::gui::stage::Lane::new(AREA, 7.0);
+        let lane = stage.song_lane(&song, AREA, 7.0);
+        assert_eq!(lane.dir, -1.0);
+        assert!((lane.head - (AREA.0 + AREA.2 - (ltr.head - AREA.0))).abs() < 1e-3);
+        assert!(lane.x(8.0) < lane.head && lane.x(6.0) > lane.head);
+        assert!((lane.x(8.0) - lane.head + (ltr.x(8.0) - ltr.head)).abs() < 1e-3);
+        let words = stage.lay_words(&lane);
+        assert_eq!(words.laid.len(), 32);
+        for w in &words.laid {
+            assert!(w.x.1 < w.x.0, "from its right: {:?}", w.x);
+            assert!((w.x.0 - lane.x(w.left)).abs() < 1e-3);
+            let label = w.label_left();
+            assert!(label >= w.x.1 - 1e-3 && label + w.text_wide <= w.x.0 + 1e-3);
+        }
+    }
+
+    /// A word sung seven seconds, longer than the lane behind the    /// playhead: its string is seen to its end, cut where the lane's felt
     /// ends on the left (its left long gone past it), until its right end
     /// too has gone off the window.
     #[test]

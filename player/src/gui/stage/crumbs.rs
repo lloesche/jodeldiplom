@@ -350,8 +350,9 @@ fn splat(
     let u = t / SPLAT;
     let swollen = r * (1.0 + SQUASH.0);
     let half = (swollen * (1.0 + SPREAD * u), (swollen * (1.0 - u)).max(0.5));
-    let [_, _, x1, _] = snake.bounds();
-    let x = x1 - half.0;
+    // At its end (its left on a lane running right to left).
+    let end = snake.points[snake.points.len() - 1].0;
+    let x = end - snake.dir() * half.0;
     // Flattened onto its foot: its middle comes down by what it lost.
     let y = snake.y_at(x) + swollen - half.1;
     let end = Clay::new(made::rect((x, y), half, unit), half.1 / unit, pushed)

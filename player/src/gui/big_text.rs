@@ -14,10 +14,16 @@ use std::sync::Arc;
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, VariableFont};
 
 use super::fonts;
+
+mod shaped;
 use super::pixels::{over, union, PixelRect, Target};
 
 /// The pixels round text made for the atlas ([`BigText::coverage`]).
 pub const COVER_PAD: usize = 2;
+/// The most glyphs kept by character (and by shaped glyph) before they
+/// are made again: sizes change with the screen.
+const GLYPHS_KEPT: usize = 4096;
+
 /// How tall a line of text is in the atlas, in its sizes (its coverage's
 /// rows, [`BigText::coverage`], less its pad).
 pub const LINE: f32 = 1.3;
@@ -111,13 +117,19 @@ struct Glyph {
 }
 
 /// Text at any size, glyphs kept per character and size, in its face
-/// ([`Face`]).
+/// ([`Face`]); text with letters running right to left laid out by the
+/// bidirectional algorithm and shaped ([`shaped`]), its glyphs kept by
+/// font, glyph and size.
 #[derive(Default)]
 pub struct BigText {
     glyphs: HashMap<(char, u32), Option<Arc<Glyph>>>,
     face: Face,
     /// Its own font and the one it falls back on first, read once.
     fonts: Option<(Option<FontRef<'static>>, Option<FontRef<'static>>)>,
+    /// Shaped text's glyphs: by font (its data's address), glyph and size.
+    by_id: HashMap<(usize, u16, u32), Option<Arc<Glyph>>>,
+    /// Shaped text laid out, by text and size ([`shaped::Kept`]).
+    shaped: shaped::Kept,
 }
 
 impl BigText {
@@ -187,61 +199,77 @@ impl BigText {
             // The face's tracking, half on either side of the letter.
             let track = self.face.tracking() * px;
             let (advance, shift) = (advance + track, shift + (track / 2.0).round() as i32);
-            let ascent = scaled.ascent();
-            let g = id.with_scale_and_position(scale, ab_glyph::point(0.0, ascent));
-            match font.outline_glyph(g) {
-                Some(outline) => {
-                    let bounds = outline.px_bounds();
-                    let (width, height) = (bounds.width() as usize, bounds.height() as usize);
-                    let mut coverage = vec![0u8; width * height];
-                    outline.draw(|x, y, v| {
-                        let (x, y) = (x as usize, y as usize);
-                        if x < width && y < height {
-                            coverage[y * width + x] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                        }
-                    });
-                    Arc::new(Glyph {
-                        left: bounds.min.x as i32 + shift,
-                        top: bounds.min.y as i32,
-                        width,
-                        height,
-                        coverage,
-                        advance,
-                    })
-                }
-                // A space: nothing to draw, only its advance.
-                None => Arc::new(Glyph {
-                    left: 0,
-                    top: 0,
-                    width: 0,
-                    height: 0,
-                    coverage: Vec::new(),
-                    advance,
-                }),
-            }
+            Arc::new(raster(&font, id, px, shift, advance))
         });
         self.glyphs.insert(key, glyph.clone());
         // Sizes change with the screen: keep the cache from growing.
-        if self.glyphs.len() > 4096 {
+        if self.glyphs.len() > GLYPHS_KEPT {
             self.glyphs.clear();
         }
         glyph
+    }
+
+    /// Glyph `id` of `font` at `px`, as shaping chose it (its advance the
+    /// shaping's: none here).
+    fn glyph_of(&mut self, font: &FontRef<'static>, id: u16, px: f32) -> Option<Arc<Glyph>> {
+        let key = (font.font_data().as_ptr() as usize, id, px.round() as u32);
+        if let Some(g) = self.by_id.get(&key) {
+            return g.clone();
+        }
+        let glyph = Some(Arc::new(raster(font, ab_glyph::GlyphId(id), px, 0, 0.0)));
+        self.by_id.insert(key, glyph.clone());
+        if self.by_id.len() > GLYPHS_KEPT {
+            self.by_id.clear();
+        }
+        glyph
+    }
+
+    /// Each glyph of `text` at `px` with where its pen is across (from
+    /// `start`, the glyphs' advances taken `scale` times) and how far
+    /// down it is moved (at `px`), in the order they lie left to right,
+    /// into `each`; where the pen ends. Text with no letter
+    /// running right to left goes a character at a time (nothing kept but
+    /// the glyphs); other text as the bidirectional algorithm lays it and
+    /// shaping joins it ([`shaped`]), kept.
+    fn walk(
+        &mut self,
+        text: &str,
+        px: f32,
+        (start, scale): (f32, f32),
+        mut each: impl FnMut(&Glyph, f32, f32),
+    ) -> f32 {
+        if !super::bidi::has_rtl(text) {
+            let mut pen = start;
+            for c in text.chars() {
+                if let Some(g) = self.glyph(c, px) {
+                    each(&g, pen, 0.0);
+                    pen += g.advance * scale;
+                }
+            }
+            return pen;
+        }
+        let (laid, width) = self.shape(text, px);
+        for l in laid.iter() {
+            each(&l.glyph, start + l.x * scale, l.y);
+        }
+        start + width * scale
     }
 
     /// The rows the ink of `chars` at `px` covers, from its glyphs as
     /// made: its top and bottom, down from the line's top (no ink: the
     /// line's, 0 to `px`).
     pub fn ink_band(&mut self, chars: &str, px: f32) -> (f32, f32) {
-        let inked: Vec<Arc<Glyph>> = chars
-            .chars()
-            .filter_map(|c| self.glyph(c, px))
-            .filter(|g| g.height > 0)
-            .collect();
-        let top = inked.iter().map(|g| g.top).min();
-        let bottom = inked.iter().map(|g| g.top + g.height as i32).max();
-        match (top, bottom) {
-            (Some(top), Some(bottom)) => (top as f32, bottom as f32),
-            _ => (0.0, px),
+        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+        self.walk(chars, px, (0.0, 1.0), |g, _, dy| {
+            if g.height > 0 {
+                top = top.min(g.top as f32 + dy);
+                bottom = bottom.max((g.top + g.height as i32) as f32 + dy);
+            }
+        });
+        if top <= bottom {
+            (top, bottom)
+        } else {
+            (0.0, px)
         }
     }
 
@@ -257,13 +285,10 @@ impl BigText {
         let w = self.measure(text, px).ceil().max(0.0) as usize + 2 * COVER_PAD;
         let h = (px * LINE).ceil().max(1.0) as usize + 2 * COVER_PAD;
         let mut out = vec![0u8; w * h];
-        let mut pen = COVER_PAD as f32;
-        for c in text.chars() {
-            let Some(g) = self.glyph(c, px) else {
-                continue;
-            };
+        self.walk(text, px, (COVER_PAD as f32, 1.0), |g, pen, dy| {
+            let down = COVER_PAD as i32 + g.top + dy.round() as i32;
             for gy in 0..g.height {
-                let ty = COVER_PAD as i32 + g.top + gy as i32;
+                let ty = down + gy as i32;
                 if ty < 0 || ty >= h as i32 {
                     continue;
                 }
@@ -276,19 +301,14 @@ impl BigText {
                     out[at] = out[at].max(g.coverage[gy * g.width + gx]);
                 }
             }
-            pen += g.advance;
-        }
+        });
         (w, h, out)
     }
 
     /// The width of `text` at `px`, its glyphs made at `base`.
     pub fn measure_from(&mut self, text: &str, base: f32, px: f32) -> f32 {
         let scale = px / base.max(1.0);
-        let sum: f32 = text
-            .chars()
-            .map(|c| self.glyph(c, base).map_or(0.0, |g| g.advance))
-            .sum();
-        sum * scale
+        self.walk(text, base, (0.0, 1.0), |_, _, _| {}) * scale
     }
 
     /// Draws `text` at `px` with its top-left at `x`, `y`: left of `fill_x`
@@ -315,10 +335,12 @@ impl BigText {
         let cy1 = (clip.1 + clip.3).min(target.height);
         let scale = px / base.max(1.0);
         let exact = (scale - 1.0).abs() < 1e-3;
-        let mut pen = x;
         let mut covered: Option<PixelRect> = None;
+        // Sung from the side the line starts on: from the right for a
+        // line running right to left.
+        let from_right = super::bidi::rtl_line(text);
         let mut put = |target: &mut Target, tx: usize, ty: usize, a: f32| {
-            let color = if (tx as f32) < fill_x {
+            let color = if ((tx as f32) < fill_x) != from_right {
                 colors.0
             } else {
                 colors.1
@@ -327,10 +349,8 @@ impl BigText {
             target.pixels[i] = over(target.pixels[i], color, alpha * a);
             covered = Some(union(covered, (tx, ty, 1, 1)));
         };
-        for c in text.chars() {
-            let Some(g) = self.glyph(c, base) else {
-                continue;
-            };
+        self.walk(text, base, (x, scale), |g, pen, dy| {
+            let y = y + dy * scale;
             if exact {
                 for gy in 0..g.height {
                     let ty = y.floor() as i32 + g.top + gy as i32;
@@ -366,12 +386,54 @@ impl BigText {
                     }
                 }
             }
-            pen += g.advance * scale;
-        }
+        });
         covered
     }
 }
 
+/// Glyph `id` of `font` at `px` rasterised: its coverage, where it sits
+/// from the pen (moved `shift` across) and its `advance`.
+fn raster(
+    font: &FontRef<'static>,
+    id: ab_glyph::GlyphId,
+    px: f32,
+    shift: i32,
+    advance: f32,
+) -> Glyph {
+    let scale = PxScale::from(px);
+    let ascent = font.as_scaled(scale).ascent();
+    let g = id.with_scale_and_position(scale, ab_glyph::point(0.0, ascent));
+    match font.outline_glyph(g) {
+        Some(outline) => {
+            let bounds = outline.px_bounds();
+            let (width, height) = (bounds.width() as usize, bounds.height() as usize);
+            let mut coverage = vec![0u8; width * height];
+            outline.draw(|x, y, v| {
+                let (x, y) = (x as usize, y as usize);
+                if x < width && y < height {
+                    coverage[y * width + x] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            });
+            Glyph {
+                left: bounds.min.x as i32 + shift,
+                top: bounds.min.y as i32,
+                width,
+                height,
+                coverage,
+                advance,
+            }
+        }
+        // A space: nothing to draw, only its advance.
+        None => Glyph {
+            left: 0,
+            top: 0,
+            width: 0,
+            height: 0,
+            coverage: Vec::new(),
+            advance,
+        },
+    }
+}
 impl Glyph {
     /// The coverage at (`u`, `v`) in the glyph's pixels, 0 to 255, between
     /// the four nearest; nothing outside.

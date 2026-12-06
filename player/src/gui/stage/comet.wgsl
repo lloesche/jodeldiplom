@@ -1,6 +1,7 @@
 // The singer's comet tail's light (`stage/comet.rs`), one quad over the
 // whole fan: each pixel finds the nearest point of the path the voice took
-// (a short polyline among `paths`, oldest first, its x rising), how far
+// (a short polyline among `paths`, oldest first, its x rising; falling
+// on a lane running right to left), how far
 // back along it that is (`s`, 0 at the head, 1 at the fan's far end) and
 // how far across; from those the warm fan (a spearhead widening as it
 // goes, streaked lengthwise, fading back), the short neck by the head and
@@ -22,8 +23,9 @@ fn comet_strand(k: u32, s: f32, spin: f32) -> vec2<f32> {
 }
 
 // The fan at `p`: `shape` its first point among `paths`, how many, a
-// pill's height and the fan's length (pixels); `uv.xy` the head (`uv.zw`
-// unused); `strain` how many times as wide and as
+// pill's height and the fan's length (pixels); `uv.xy` the head, `uv.z` 1
+// where the lane runs right to left (the path's x falling, the tails
+// streaming right), `uv.w` unused; `strain` how many times as wide and as
 // long as at no rung, how much it twists and how far the twist has turned;
 // `color` its warm light (alpha: how much of it shows), `color2` the cool
 // tail's.
@@ -35,8 +37,10 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     }
     let pill = o.shape.z;
     let fan_len = max(o.shape.w, 1.0);
-    // The segment under `p` across: the last point at or left of it, by
-    // halving (the path runs left to right).
+    // The way the lane runs: 1 left to right, -1 right to left.
+    let dir = 1.0 - 2.0 * o.uv.z;
+    // The segment under `p` across: the last point at or before it the
+    // way the path runs (oldest first), by halving.
     var lo = 0u;
     var hi = n - 1u;
     for (var k = 0u; k < COMET_SEARCH; k = k + 1u) {
@@ -44,7 +48,7 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
             break;
         }
         let mid = (lo + hi) / 2u;
-        if path_point(first + mid).x <= p.x {
+        if dir * path_point(first + mid).x <= dir * p.x {
             lo = mid;
         } else {
             hi = mid;
@@ -69,7 +73,7 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
         if d < best {
             best = d;
             s = mix(a.z, b.z, h);
-            side = select(-1.0, 1.0, ab.x * ap.y - ab.y * ap.x >= 0.0);
+            side = dir * select(-1.0, 1.0, ab.x * ap.y - ab.y * ap.x >= 0.0);
         }
     }
     let dist = sqrt(best);
@@ -111,8 +115,9 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     }
     // The cool tail: straight back from the head, drifting below.
     let head = o.uv.xy;
-    let c = clamp((head.x - p.x) / (fan_len * COMET_COOL), 0.0, 1.0);
-    let core = vec2<f32>(min(p.x, head.x), head.y + COMET_COOL_DROP * pill * c * c);
+    let c = clamp(dir * (head.x - p.x) / (fan_len * COMET_COOL), 0.0, 1.0);
+    let back = select(max(p.x, head.x), min(p.x, head.x), dir > 0.0);
+    let core = vec2<f32>(back, head.y + COMET_COOL_DROP * pill * c * c);
     let reach = pill * (COMET_COOL_NEAR + (COMET_COOL_FAR - COMET_COOL_NEAR) * c);
     let cool = COMET_COOL_LIGHT * pow(1.0 - c, COMET_FADE) * comet_soft(length(p - core) / reach);
     let shown = o.color.a;

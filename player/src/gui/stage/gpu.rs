@@ -142,7 +142,8 @@ kinds! {
     /// +infinity), right of it in `color`; turned by `params[2]`; its filled
     /// side in a lyric treatment where `params[3]` says (its code, its
     /// strength's easing in `strain[0..3]`: [`crate::gui::fx::Treat`]), the
-    /// rest always plain. Where `shape[3]` is set, it pops round
+    /// rest always plain; filled from its right where `strain[3]` has
+    /// [`flags::FROM_RIGHT`]. Where `shape[3]` is set, it pops round
     /// (`shape[0]`, `shape[1]`) from `shape[2]` and shows `shape[3]`
     /// seconds ([`super::shapes::glory::label_pop`]).
     Text: "text", Plain;
@@ -213,12 +214,15 @@ impl Shape {
     }
 }
 
-/// The flags of a bubble or its liquid ([`Instance::strain`]`[3]`).
+/// The flags of a bubble or its liquid, or text ([`Instance::strain`]`[3]`).
 pub mod flags {
     /// It is bursting: overfilling from `strain[1]`, gone once it tears.
     pub const POPPING: u32 = 1;
     /// Its liquid's front is a living surface (it is not full).
     pub const FRONT: u32 = 2;
+    /// Text filled from its right (a line running right to left): its
+    /// filled side right of its split ([`Shape::Text`]).
+    pub const FROM_RIGHT: u32 = 4;
 }
 
 /// One shape, as the shader takes it: the quad it covers (`x0, y0, x1,

@@ -6,6 +6,7 @@
 //! ([`stage_view`]), its controls iced's widgets over it.
 
 pub mod backdrop;
+pub mod bidi;
 pub mod big_text;
 pub mod bloom;
 #[cfg(target_os = "macos")]

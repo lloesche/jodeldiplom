@@ -216,6 +216,16 @@ fn streak(k: usize, s: f32, spin: f32, w: f32) -> (f32, f32, f32) {
     )
 }
 
+/// Whether the tail streams to the right of the bead as the shader reads
+/// it (`uv.z`): 1 on a lane running right to left, else none.
+fn mirrored(lane: &Lane) -> f32 {
+    if lane.dir < 0.0 {
+        1.0
+    } else {
+        0.0
+    }
+}
+
 /// How far the twist has turned at `now` (the song's time), radians: it
 /// stands while the song does.
 fn spin(now: f64) -> f32 {
@@ -414,10 +424,11 @@ impl Comet {
         // cool tail reach.
         let wide = p * FAN_FAR * SPREAD * widen;
         let ahead = p * NECK_REACH.max(FAN_NEAR * SPREAD * widen).max(COOL_NEAR);
+        let (tail, front) = (paths[first][0], lane.on(head, ahead));
         let quad = [
-            paths[first][0],
+            tail.min(front),
             top - wide,
-            head + ahead,
+            tail.max(front),
             (bottom + wide).max(y_now + p * (COOL_DROP + COOL_FAR)),
         ];
         let color = look.color;
@@ -432,7 +443,7 @@ impl Comet {
         out.push(
             Instance::of(Shape::Comet, quad, numbers)
                 .colors(rgba(cream, look.shown), rgba(COOL, 0.0))
-                .uv([head, y_now, 0.0, 0.0])
+                .uv([head, y_now, mirrored(lane), 0.0])
                 .strain([widen, lengthen, self.twist, spin]),
         );
     }
@@ -471,10 +482,10 @@ impl Comet {
         // carried back since, slower than the lane.
         let from = born - BREAK * f64::from(r(3) * r(3));
         let y_from = self.y_at(from)?;
-        let x = lane.x(from) + lane.moved(age) * (1.0 - CARRY);
+        let x = lane.on(lane.x(from), lane.moved(age) * (1.0 - CARRY));
         // Along the path the voice took where it is now; the fan wider the
         // further back, each piece its own way across it.
-        let behind = (lane.head - x).max(0.0);
+        let behind = lane.behind_by(x).max(0.0);
         let y_path = self.y_at(now - lane.took(behind));
         // In one of the streaks, straying a little from it.
         let s = behind / lane.moved(self.glow_long());
@@ -589,6 +600,8 @@ mod tests {
             band: (0.0, 400.0),
             pill: 30.0,
             now: until,
+            dir: 1.0,
+            back: 300.0,
         }
     }
 
@@ -638,8 +651,46 @@ mod tests {
         }
     }
 
-    /// The light is one draw: a single quad of its own kind (its own
-    /// pipeline) over the whole fan, light only (its shader adds, covers
+    /// On a lane running right to left the tail streams behind the bead
+    /// the other way: its path falling across from its oldest point (on
+    /// the right) to the head, its box from just past the head to that
+    /// point, the shader told it runs mirrored, its pieces right of the
+    /// playhead.
+    #[test]
+    fn on_a_mirrored_lane_the_tail_streams_to_the_right() {
+        let mirrored = Lane {
+            head: 1300.0,
+            dir: -1.0,
+            ..lane(0.95)
+        };
+        let mut c = Comet::default();
+        for k in 0..=114 {
+            let t = f64::from(k) / 120.0;
+            c.step(Some((t, jump(t))), None);
+        }
+        let (mut out, mut paths) = (Vec::new(), Vec::new());
+        let look = Look {
+            color: Color::WHITE,
+            shown: 1.0,
+            pill: 30.0,
+            unit: 1.0,
+        };
+        c.draw(&mut out, &mut paths, &mirrored, &look);
+        let fan = out.iter().find(|i| is_glow(i)).expect("its light");
+        let line = &paths[fan.shape[0] as usize..];
+        assert!(line.windows(2).all(|w| w[1][0] < w[0][0]), "falling across");
+        assert_eq!(line[line.len() - 1][0], mirrored.head);
+        assert!(line[0][0] > mirrored.head + 100.0, "back on the right");
+        assert_eq!(fan.uv[2], 1.0);
+        assert!(fan.quad[0] < mirrored.head && fan.quad[2] == line[0][0]);
+        let pieces: Vec<f32> = (0..2000)
+            .filter_map(|n| c.crumb(n, 0.95, (&mirrored, 30.0)))
+            .map(|p| p.at.0)
+            .collect();
+        assert!(!pieces.is_empty() && pieces.iter().all(|&x| x >= mirrored.head - 1e-3));
+    }
+
+    /// The light is one draw: a single quad of its own kind (its own    /// pipeline) over the whole fan, light only (its shader adds, covers
     /// nothing), its path laid after what was in the paths already: a
     /// bounded polyline running left to right, oldest first, along the
     /// path the voice took (where it was before the jump, where it went

@@ -85,7 +85,9 @@ fn dough_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
     if near.x > 1e8 || n < 3u {
         return near;
     }
-    // The piece the polyline's nearest point is on.
+    // The piece the polyline's nearest point is on, its points taken the
+    // way they run across (falling on a lane running right to left).
+    let dir = select(1.0, -1.0, path_point(first + n - 1u).x < path_point(first).x);
     var lo = 0u;
     var hi = n - 1u;
     loop {
@@ -93,7 +95,7 @@ fn dough_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
             break;
         }
         let m = (lo + hi) / 2u;
-        if path_point(first + m).x <= near.y {
+        if dir * path_point(first + m).x <= dir * near.y {
             lo = m;
         } else {
             hi = m;
@@ -139,7 +141,7 @@ fn dough_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
     let q = p - c;
     let d = length(q);
     var side = d;
-    if d1.x * q.y - d1.y * q.x < 0.0 {
+    if dir * (d1.x * q.y - d1.y * q.x) < 0.0 {
         side = -d;
     }
     return vec4<f32>(d, c.x, side, pa.z + len * u);

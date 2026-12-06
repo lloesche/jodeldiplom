@@ -35,15 +35,16 @@ pub fn strain(b: &Liquid) -> Strain {
 pub struct Laid<'a> {
     /// Its middle line.
     pub snake: &'a Snake,
-    /// Its left and right.
+    /// Its start and end across (its left and right; its right and left
+    /// on a lane running right to left).
     pub ends: (f32, f32),
     /// Where across a time of the song is along it.
     pub across: &'a dyn Fn(f64) -> f32,
 }
 
 /// Where part `i` of bubble `b` is across its word laid as `at`: from its
-/// note's start to its end, the first from the word's left, the last to
-/// its right.
+/// note's start to its end, the first from the word's start, the last to
+/// its end.
 fn span(b: &Liquid, i: usize, at: &Laid) -> (f32, f32) {
     let p = &b.parts[i];
     let x0 = if i == 0 {
@@ -57,12 +58,15 @@ fn span(b: &Liquid, i: usize, at: &Laid) -> (f32, f32) {
     } else {
         (at.across)(p.time.1)
     };
-    (x0, x1.max(x0 + 1.0))
+    // At least a pixel long, the way the word runs.
+    let d = if at.ends.1 < at.ends.0 { -1.0 } else { 1.0 };
+    (x0, d * (d * x1).max(d * x0 + 1.0))
 }
 
 /// How far across bubble `b`, laid as `at`, its liquid reaches unbroken
 /// from its left: its parts full one after another, up to the first that
-/// is not, as far as that one is filled.
+/// is not, as far as that one is filled (from its start: its right on a
+/// lane running right to left).
 pub fn front(b: &Liquid, at: &Laid) -> f32 {
     let mut to = at.ends.0;
     for (i, p) in b.parts.iter().enumerate() {

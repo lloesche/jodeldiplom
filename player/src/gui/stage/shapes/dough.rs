@@ -400,14 +400,21 @@ impl Glyph {
 /// How far along the line `points` (its points with how far along each
 /// lies, as [`Snake::put`] puts them) the place `x` across lies.
 fn arc_at(points: &[[f32; 4]], x: f32) -> f32 {
-    let i = points.partition_point(|p| p[0] < x);
+    // Across the way the line runs (falling on a lane running right to
+    // left).
+    let d = match (points.first(), points.last()) {
+        (Some(a), Some(b)) if b[0] < a[0] => -1.0,
+        _ => 1.0,
+    };
+    let x = d * x;
+    let i = points.partition_point(|p| d * p[0] < x);
     match (i.checked_sub(1).and_then(|k| points.get(k)), points.get(i)) {
         (Some(a), Some(b)) => {
-            let f = ((x - a[0]) / (b[0] - a[0]).max(1e-6)).clamp(0.0, 1.0);
+            let f = ((x - d * a[0]) / (d * (b[0] - a[0])).max(1e-6)).clamp(0.0, 1.0);
             a[2] + (b[2] - a[2]) * f
         }
-        (None, Some(b)) => b[2] - (b[0] - x),
-        (Some(a), None) => a[2] + (x - a[0]),
+        (None, Some(b)) => b[2] - (d * b[0] - x),
+        (Some(a), None) => a[2] + (x - d * a[0]),
         (None, None) => 0.0,
     }
 }
@@ -434,9 +441,14 @@ impl crate::gui::stage::Stage {
         if let Some(e) = self.edges.get(&size).and_then(|by| by.get(text)) {
             return e.clone();
         }
-        let mut edges: Vec<(usize, f32)> = (text.char_indices())
-            .map(|(i, _)| (i, self.measure(face, &text[..i], px)))
-            .collect();
+        // Right-to-left text is one piece: its glyphs, shaped and joined,
+        // lie in another order than its characters.
+        let mut edges: Vec<(usize, f32)> = match crate::gui::bidi::has_rtl(text) {
+            true => vec![(0, 0.0)],
+            false => (text.char_indices())
+                .map(|(i, _)| (i, self.measure(face, &text[..i], px)))
+                .collect(),
+        };
         edges.push((text.len(), self.measure(face, text, px)));
         let kept: usize = self.edges.values().map(|by| by.len()).sum();
         if kept >= EDGES_KEPT {
@@ -475,9 +487,9 @@ impl crate::gui::stage::Stage {
             let edges = self.glyph_edges(face, text, *px);
             let wide = edges.last().map_or(0.0, |e| e.1);
             let r = word.radius.max(0.5);
-            let x = word
-                .label
-                .unwrap_or_else(|| snake.flattest(wide, (a.0 - 0.4 * r, b.0 + 0.4 * r)));
+            let x = word.label.unwrap_or_else(|| {
+                snake.flattest(wide, (a.0.min(b.0) - 0.4 * r, a.0.max(b.0) + 0.4 * r))
+            });
             let cap = self.cap_middle(face, *px) - COVER_PAD as f32;
             let y = snake.y_at(x + wide / 2.0) - cap;
             let Some(placed) = self.atlas.place(self.faces.get(face), text, *px) else {

@@ -47,16 +47,19 @@ struct Count {
 /// `picture`'s count-in (or its cue), none without one, in the window's
 /// `area` (left, top, width, height), its glyphs in `text` (the shouts'
 /// face) made once at the largest it is drawn at (the atlas holds a number
-/// a size).
+/// a size); behind the playhead of a lane running right to left if `rtl`.
 fn placed(
     text: &mut BigText,
     picture: &KaraokePicture,
     (x, y, w, h): (f32, f32, f32, f32),
+    rtl: bool,
 ) -> Option<Count> {
     let count = picture.count.map(|c| (c, COUNT));
     let ((n, through), size) = count.or(picture.cue.map(|c| ((c.number, c.through), CUE)))?;
-    let lane = Lane::new((x, y, w, h), 0.0);
-    let behind = lane.head - x;
+    // Behind the playhead: right of it on a lane running right to left.
+    let lane = Lane::new((x, y, w, h), 0.0).facing(rtl, (x, y, w, h));
+    let behind = lane.behind_by(if rtl { x + w } else { x });
+    let back = if rtl { lane.head } else { x };
     // Smaller at once (ease-out), fading late, so it reads through most of
     // its beat.
     let t = through.clamp(0.0, 1.0) as f32;
@@ -71,7 +74,7 @@ fn placed(
         base,
         px,
         at: (
-            x + (behind - wide) / 2.0,
+            back + (behind - wide) / 2.0,
             (lane.band.0 + lane.band.1 - px) / 2.0,
         ),
         alpha: 1.0 - t * t * t,
@@ -89,7 +92,7 @@ impl Stage {
         theme: &Theme,
     ) {
         let shout = self.faces.get(Face::SHOUT);
-        let Some(c) = placed(shout, picture, area) else {
+        let Some(c) = placed(shout, picture, area, self.layout.rtl()) else {
             return;
         };
         let accent = rgba(theme.accent(), c.alpha);
@@ -157,7 +160,7 @@ mod tests {
                         stage.count(&mut out, &p, area, &crate::theme::CLASSIC);
                         let felt = out.iter().find(|i| i.is(Shape::Felt)).unwrap();
                         let shout = stage.faces.get(Face::SHOUT);
-                        let c = placed(shout, &p, area).unwrap();
+                        let c = placed(shout, &p, area, false).unwrap();
                         let (ink_top, ink_bottom) = shout.ink_band(&c.text, c.px);
                         let wide = shout.measure_from(&c.text, c.base, c.px);
                         let text = [c.at.0, c.at.1 + ink_top, c.at.0 + wide, c.at.1 + ink_bottom];

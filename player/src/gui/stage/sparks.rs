@@ -57,7 +57,8 @@ impl Sparks {
     }
 
     /// `n` sparks off (`x`, `y`): `color`, `size` across, `spread` how
-    /// far they fly from there, `reach` pixels a second at 1.
+    /// far they fly from there, `reach` pixels a second at 1, mostly back
+    /// the way the lane runs (`dir`: [`super::Lane::dir`]).
     fn emit(
         &mut self,
         n: usize,
@@ -65,7 +66,7 @@ impl Sparks {
         color: Rgb,
         size: f32,
         spread: f32,
-        (reach, light): (f32, f32),
+        (reach, light, dir): (f32, f32, f32),
     ) {
         for _ in 0..n {
             if self.list.len() >= MOST {
@@ -83,7 +84,7 @@ impl Sparks {
             self.list.push_back(Spark {
                 x: x + (a - 0.5) * size * 0.6,
                 y: y + (b - 0.5) * size * 0.6,
-                vx: (c - 0.65) * reach * 4.0 * spread,
+                vx: (c - 0.65) * reach * 4.0 * spread * dir,
                 vy: (d - 0.5) * reach * 4.0 * spread,
                 age: 0.0,
                 life: 0.4 + 0.7 * e,
@@ -98,13 +99,13 @@ impl Sparks {
     }
 
     /// What `dt` seconds of the song owe off the arrow `at` (none where it
-    /// hardly shows: nothing is owed then) in `color`, the pills `p` high:
-    /// its stardust, and its sparks where it is `hitting` the note.
+    /// hardly shows: nothing is owed then) in `color`, the pills `p` high on a
+    /// lane running `dir`: its stardust, and its sparks where it is `hitting` the note.
     pub(super) fn fly(
         &mut self,
         at: Option<(f32, f32)>,
         color: Rgb,
-        p: f32,
+        (p, dir): (f32, f32),
         hitting: bool,
         dt: f32,
     ) {
@@ -115,11 +116,11 @@ impl Sparks {
         self.dust += DUST * dt;
         let n = self.dust.floor() as usize;
         self.dust -= n as f32;
-        self.emit(n, at, color, p * 0.26, 0.12, (p, DUST_LIGHT));
+        self.emit(n, at, color, p * 0.26, 0.12, (p, DUST_LIGHT, dir));
         self.owed += if hitting { ON_NOTE } else { 0.0 } * dt;
         let n = self.owed.floor() as usize;
         self.owed -= n as f32;
-        self.emit(n, at, color, p * 0.5, 1.0, (p, 1.0));
+        self.emit(n, at, color, p * 0.5, 1.0, (p, 1.0, dir));
     }
 
     /// Each spark `dt` seconds of the song on: its own way, and by with
@@ -160,7 +161,7 @@ mod tests {
     #[test]
     fn sparks_fly_and_go() {
         let mut sparks = Sparks::default();
-        sparks.emit(10, (100.0, 100.0), GOLD, 20.0, 1.0, (40.0, 1.0));
+        sparks.emit(10, (100.0, 100.0), GOLD, 20.0, 1.0, (40.0, 1.0, 1.0));
         assert_eq!(sparks.list.len(), 10);
         // Most fly back, and all go by with the lane.
         assert!(sparks.list.iter().filter(|s| s.vx < 0.0).count() >= 5);

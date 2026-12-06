@@ -18,7 +18,8 @@ const S_POINTS: (usize, usize) = (12, 96);
 /// one, or the string's inner edge folds into a corner.
 const BEND: f32 = 1.5;
 
-/// A word's middle line (points sorted across), and its half width.
+/// A word's middle line (points sorted across from its start: rising, or
+/// falling on a lane running right to left), and its half width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snake {
     /// Its middle line.
@@ -85,10 +86,23 @@ impl Snake {
         self
     }
 
+    /// Which way its points run across: 1 rising (left to right), -1
+    /// falling (a word on a lane running right to left, its first point
+    /// its start, rightmost).
+    pub fn dir(&self) -> f32 {
+        let p = &self.points;
+        if p.len() > 1 && p[p.len() - 1].0 < p[0].0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
+
     /// How far down its middle line is at `x` (its ends' height past them).
     pub fn y_at(&self, x: f32) -> f32 {
         let p = &self.points;
-        let i = p.partition_point(|q| q.0 < x);
+        let d = self.dir();
+        let i = p.partition_point(|q| d * q.0 < d * x);
         if i == 0 {
             return p[0].1;
         }
@@ -100,25 +114,29 @@ impl Snake {
         a.1 + (b.1 - a.1) * t
     }
 
-    /// How far along its middle line `x` across is from its first point
+    /// How far along its middle line `x` across is from its first point,
+    /// the way it runs ([`Snake::dir`])
     /// (pixels, as [`Snake::put`] counts): along its bends, straight on
     /// past its ends (before its first point, less than 0).
     pub fn along(&self, x: f32) -> f32 {
         let p = &self.points;
+        // Across the way it runs.
+        let d = self.dir();
+        let x = d * x;
         let mut along = 0.0;
-        if x <= p[0].0 {
-            return x - p[0].0;
+        if x <= d * p[0].0 {
+            return x - d * p[0].0;
         }
         for w in p.windows(2) {
             let (a, b) = (w[0], w[1]);
             let long = (b.0 - a.0).hypot(b.1 - a.1);
-            if x <= b.0 {
-                let t = (x - a.0) / (b.0 - a.0).max(1e-6);
+            if x <= d * b.0 {
+                let t = (x - d * a.0) / (d * (b.0 - a.0)).max(1e-6);
                 return along + long * t;
             }
             along += long;
         }
-        along + (x - p[p.len() - 1].0)
+        along + (x - d * p[p.len() - 1].0)
     }
 
     /// Its middle: half way across, half way between its highest and its
@@ -183,7 +201,7 @@ impl Snake {
     pub fn bounds(&self) -> [f32; 4] {
         let (lo, hi) = self.span_y();
         let (a, b) = (self.points[0].0, self.points[self.points.len() - 1].0);
-        [a, lo, b, hi]
+        [a.min(b), lo, a.max(b), hi]
     }
 }
 
@@ -215,7 +233,8 @@ fn y_at(notes: &[(f32, f32, f32)], x: f32, radius: f32) -> f32 {
     first + steps.sum::<f32>()
 }
 
-/// The nearest point to `p` of the middle line `points` (sorted across;
+/// The nearest point to `p` of the middle line `points` (sorted across, either
+/// way: [`Snake::dir`];
 /// each its place across and down, then how far along the line it lies,
 /// as [`Snake::put`] puts them), looked for within
 /// `reach` across: how far it is, where along the string `p` is (its place
@@ -229,10 +248,18 @@ pub fn nearest(points: &[[f32; 4]], p: (f32, f32), reach: f32) -> [f32; 4] {
     if n < 2 {
         return best;
     }
-    // The first point not left of the reach, and the piece before it.
-    let start = points.partition_point(|q| q[0] < p.0 - reach).max(1) - 1;
+    // Which way they run across (falling on a lane running right to
+    // left), their places taken that way.
+    let dir = if points[n - 1][0] < points[0][0] {
+        -1.0
+    } else {
+        1.0
+    };
+    let x = dir * p.0;
+    // The first point not before the reach, and the piece before it.
+    let start = points.partition_point(|q| dir * q[0] < x - reach).max(1) - 1;
     let mut i = start;
-    while i + 1 < n && points[i][0] <= p.0 + reach {
+    while i + 1 < n && dir * points[i][0] <= x + reach {
         let (a, b) = (
             (points[i][0], points[i][1]),
             (points[i + 1][0], points[i + 1][1]),
@@ -248,7 +275,8 @@ pub fn nearest(points: &[[f32; 4]], p: (f32, f32), reach: f32) -> [f32; 4] {
             let hi = if i + 2 == n { f32::MAX } else { 1.0 };
             let hh = h.clamp(lo, hi);
             let along = a.0 + ba.0 * hh;
-            let side = if ba.0 * pa.1 - ba.1 * pa.0 < 0.0 {
+            // Below the line positive, whichever way it runs.
+            let side = if dir * (ba.0 * pa.1 - ba.1 * pa.0) < 0.0 {
                 -d
             } else {
                 d

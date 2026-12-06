@@ -233,7 +233,8 @@ fn text_rest(split: f32, left: f32, right: f32, x: f32) -> f32 {
 }
 
 // Text: its coverage from the atlas, filled (`color2`) left of the split
-// and the rest (`color`) right of it; the filled side in its pipeline's
+// and the rest (`color`) right of it (the other way round where it is
+// filled from its right: `FROM_RIGHT`); the filled side in its pipeline's
 // lyric treatment (`treat`; plain text as it is), the rest always plain
 // (a shout is all filled: its split past its right end).
 fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
@@ -243,7 +244,10 @@ fn text(o: Out, p: vec2<f32>) -> vec4<f32> {
     let texel = clamp(mix(o.uv.xy, o.uv.zw, t), o.uv.xy + vec2<f32>(0.5), o.uv.zw - vec2<f32>(0.5));
     let uv = texel / screen.atlas;
     let a = textureSampleLevel(atlas, soft, uv, 0.0).r;
-    let rest = text_rest(o.params.y, o.quad.x, o.quad.z, p.x);
+    // Filled from its right (a line running right to left): the rest left
+    // of the split.
+    let split = text_rest(o.params.y, o.quad.x, o.quad.z, p.x);
+    let rest = select(split, 1.0 - split, (u32(o.strain.w) & FROM_RIGHT) != 0u);
     let filled = treat(o.color2.rgb, o.color2.a * a, o, p);
     let rest_a = o.color.a * a;
     let alpha = mix(filled.a, rest_a, rest);

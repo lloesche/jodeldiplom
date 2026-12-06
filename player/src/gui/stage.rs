@@ -405,11 +405,18 @@ pub struct Lane {
     pub pill: f32,
     /// The time at the playhead.
     pub now: f64,
+    /// Which way the song runs across: 1 (later to the right, the
+    /// playhead on the left) or -1 (a right-to-left song's: later to the
+    /// left, the playhead mirrored to the right). Set once per song.
+    pub dir: f32,
+    /// The pixels of the lane that show behind the playhead.
+    pub back: f32,
 }
 
 impl Lane {
     /// For a window `(x, y, w, h)` at `now` seconds into the song, at the
-    /// usual speed all through (a song's own: [`Stage::song_lane`]).
+    /// usual speed all through, left to right (a song's own:
+    /// [`Stage::song_lane`]).
     pub fn new((x, y, w, h): (f32, f32, f32, f32), now: f64) -> Lane {
         let head = x + w * HEAD;
         Lane {
@@ -418,12 +425,39 @@ impl Lane {
             band: (y + h * BAND.0, y + h * BAND.1),
             pill: (h * PILL).clamp(16.0, 90.0),
             now,
+            dir: 1.0,
+            back: head,
+        }
+    }
+
+    /// It running right to left if `rtl` in the window `(x, _, w, _)`:
+    /// its playhead mirrored about the window's middle, all else as it is.
+    pub fn facing(self, rtl: bool, (x, _, w, _): (f32, f32, f32, f32)) -> Lane {
+        if !rtl {
+            return self;
+        }
+        Lane {
+            head: 2.0 * x + w - self.head,
+            dir: -1.0,
+            ..self
         }
     }
 
     /// Where `t` seconds into the song is across.
     pub fn x(&self, t: f64) -> f32 {
-        self.head + self.map.span(self.now, t)
+        self.head + self.dir * self.map.span(self.now, t)
+    }
+
+    /// `px` on from `x` the way the song runs (back from it, for `px`
+    /// less than none).
+    pub fn on(&self, x: f32, px: f32) -> f32 {
+        x + self.dir * px
+    }
+
+    /// How far behind the playhead `x` is, the way the song runs (pixels;
+    /// ahead of it, less than none).
+    pub fn behind_by(&self, x: f32) -> f32 {
+        self.dir * (self.head - x)
     }
 
     /// The pixels the lane went by over the last `secs`.
@@ -448,8 +482,15 @@ impl Lane {
     /// singing's time), so it has moved with the lane since it started.
     pub fn ride(&self, sprays: &mut [super::particles::Spray], clock: f64) {
         for s in sprays.iter_mut().filter(|s| s.drift != 0.0) {
-            s.drift = -self.speed(clock - f64::from(s.start));
+            s.drift = self.drift(clock - f64::from(s.start));
         }
+    }
+
+    /// How fast what rides the lane goes across over the last `secs`, as
+    /// a spray's drift (pixels a second, less than none going left):
+    /// [`Lane::speed`] the way the song runs, back against it.
+    pub fn drift(&self, secs: f64) -> f32 {
+        -self.dir * self.speed(secs)
     }
 
     /// Where a note `height` high (-1 to 1) is down: its middle.
@@ -461,7 +502,7 @@ impl Lane {
 
     /// The seconds of song behind the playhead that show.
     pub fn behind(&self) -> f64 {
-        self.took(self.head).max(0.0)
+        self.took(self.back).max(0.0)
     }
 
     /// The band over the lane the HUD keeps to in the window's `area` (the
@@ -751,7 +792,7 @@ impl Stage {
         } else {
             iced::Color::from_rgb(CORAL[0], CORAL[1], CORAL[2])
         };
-        let tip = (lane.head + p * 0.42, self.run.arrow.y);
+        let tip = (lane.on(lane.head, p * 0.42), self.run.arrow.y);
         let at = (self.run.arrow.shown > 0.0).then_some((now, self.run.arrow.y));
         self.run.comet.step(at, step.at_rung);
         let tail = comet::Look {
@@ -767,18 +808,20 @@ impl Stage {
         // Stardust along the tail, and sparks off the arrow on the note: owed
         // by the time gone by.
         let off = (self.run.arrow.shown > 0.5).then_some((lane.head, self.run.arrow.y));
-        self.run.sparks.fly(off, arrow_color, p, hitting, song_dt);
+        self.run
+            .sparks
+            .fly(off, arrow_color, (p, lane.dir), hitting, song_dt);
         // A word scored (once): a burst where it hit; then the effects'
         // bursts from the playhead (each tier the streak went up, a rainbow
         // burst), the multiplier popping.
-        let at = |end: f64| (lane.x(end).max(x), self.run.arrow.y);
+        let at = |end: f64| (lane.x(end).clamp(x, x + w), self.run.arrow.y);
         self.run
             .sprays
-            .extend(step.word_spray(at, (p, clock, lane.speed(0.0))));
+            .extend(step.word_spray(at, (p, clock, -lane.drift(0.0))));
         let playhead = At::Playhead {
             tip,
             pill: p,
-            lane_speed: lane.speed(0.0),
+            lane_speed: -lane.drift(0.0),
             word: step.word.map(at),
             area,
         };
@@ -787,7 +830,7 @@ impl Stage {
         self.run.sprays = bursts;
         self.run
             .sparks
-            .step(song_dt, lane.speed(f64::from(song_dt)));
+            .step(song_dt, -lane.drift(f64::from(song_dt)));
         self.run.sparks.draw(&mut out);
         if self.run.arrow.shown > 0.0 {
             let a = self.run.arrow.shown;

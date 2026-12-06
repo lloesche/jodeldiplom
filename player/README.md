@@ -1175,6 +1175,22 @@ dough kneaded in a compute pass, the text from an atlas), over the
 song's story's scenes (the blurred cover with the game off); nothing of
 it is painted by the processor frame by frame.
 
+A song whose lyrics are mostly in a script written right to left
+(Hebrew, Arabic, Persian, Urdu and the like: more of its strong letters
+run right to left than left to right) has its lane mirrored, decided once
+from its lyrics: the playhead stands as far from the right as it usually
+does from the left, the words come in from the left and run by to the
+right, each pill starts at its right, its dough pushed leftwards, the
+comet's tail, the sparks and bursts stream to the right, and the count-in
+and the effects' big words sit right of the playhead. A song mixing two
+scripts that both run left to right (Korean and English) or with only a
+word or two of Hebrew keeps the usual way. Every text keeps its own
+direction: the stage lays out text with letters running right to left
+by the Unicode bidirectional algorithm and shapes it (HarfRust: Arabic in
+its joined forms), so a pill's word reads right to left, and the line at
+the bottom (numbers and English inside it in their own order) fills from
+its right.
+
 As you sing, the microphone's pitch (YIN, 100 frames a second, at the
 time in the song it was sung: the output frame playing as it was caught,
 less the delay) is held against the notes, and with the game on (`g`)

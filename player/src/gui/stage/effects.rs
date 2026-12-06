@@ -60,17 +60,27 @@ impl Stage {
     /// a little air; under the HUD's band (the badge, the meter), over
     /// the lyric band, never over what is coming to be sung.
     pub fn over_at(&self, area: (f32, f32, f32, f32), lane: &Lane) -> At {
-        let [left, top, _, bottom] = lane.glass(area).rect();
+        let [left, top, right, bottom] = lane.glass(area).rect();
         let air = area.3 * super::AIR;
         At::Over {
             area,
             band: lines::band(area),
-            room: [
-                left + air,
-                top + air,
-                (lane.head - lane.pill).max(left + air),
-                bottom - air,
-            ],
+            // Behind the playhead: left of it, right of it on a lane
+            // running right to left.
+            room: match lane.dir < 0.0 {
+                false => [
+                    left + air,
+                    top + air,
+                    (lane.head - lane.pill).max(left + air),
+                    bottom - air,
+                ],
+                true => [
+                    (lane.head + lane.pill).min(right - air),
+                    top + air,
+                    right - air,
+                    bottom - air,
+                ],
+            },
         }
     }
 

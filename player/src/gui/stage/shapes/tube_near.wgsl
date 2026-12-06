@@ -8,7 +8,11 @@ fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
     if n < 2u {
         return best;
     }
-    // The first point not left of the reach (a binary search), and the
+    // Which way its points run across: 1 rising, -1 falling (a word on a
+    // lane running right to left); its places taken that way.
+    let dir = select(1.0, -1.0, path_point(first + n - 1u).x < path_point(first).x);
+    let x = dir * p.x;
+    // The first point not before the reach (a binary search), and the
     // piece before it.
     var lo = 0u;
     var hi = n;
@@ -17,7 +21,7 @@ fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
             break;
         }
         let m = (lo + hi) / 2u;
-        if path_point(first + m).x < p.x - reach {
+        if dir * path_point(first + m).x < x - reach {
             lo = m + 1u;
         } else {
             hi = m;
@@ -30,7 +34,7 @@ fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
         }
         let pa4 = path_point(first + i);
         let a = pa4.xy;
-        if a.x > p.x + reach {
+        if dir * a.x > x + reach {
             break;
         }
         let b = path_point(first + i + 1u).xy;
@@ -50,8 +54,9 @@ fn tube_near(p: vec2<f32>, first: u32, n: u32, reach: f32) -> vec4<f32> {
             }
             let hh = clamp(h, lo_h, hi_h);
             let along = a.x + ba.x * hh;
+            // Below the line positive, whichever way it runs.
             var side = d;
-            if ba.x * pa.y - ba.y * pa.x < 0.0 {
+            if dir * (ba.x * pa.y - ba.y * pa.x) < 0.0 {
                 side = -d;
             }
             best = vec4<f32>(d, along, side, pa4.z + length(ba) * hh);
