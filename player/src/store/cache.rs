@@ -444,7 +444,11 @@ mod tests {
             .filter(|s| s.reads_from < s.version)
             .map(|s| (s.name, s.reads_from, s.version))
             .collect();
-        assert_eq!(older, [("lyrics", 3, 4), ("lyrics-timed", 5, 6)]);
+        // The layout: a mover's plan written under 9 reads as it is.
+        assert_eq!(
+            older,
+            [("layout", 9, 10), ("lyrics", 3, 4), ("lyrics-timed", 5, 6)]
+        );
         let old = "jodeldiplom-cache lyrics 3 by jodeldiplom 0.1.0\nOne\n";
         assert_eq!(LYRICS_TEXT.body(old), Some("One\n"));
         let older = "jodeldiplom-cache lyrics 2 by jodeldiplom 0.1.0\nOne\n";
