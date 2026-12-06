@@ -35,12 +35,9 @@ pub const SEEDS: &str = "seeds.txt";
 /// What the pictures' seeds of the song whose folder is `song` are drawn
 /// from: [`SEEDS`] in its scenes' folder where there is one, else its key
 /// (its folder's name).
-pub fn seed_key(song: &Path) -> String {
-    seed_key_now(song).unwrap_or_else(|_| key_of(song))
-}
-
-/// [`seed_key`], an error where [`SEEDS`] is there but cannot be read now
-/// (never taken for the key then: the pictures would be others).
+/// An error where [`SEEDS`] is there but cannot be read now: never taken
+/// for the key then (the pictures would be others, and the plan's own
+/// would go once one of those was committed).
 pub fn seed_key_now(song: &Path) -> std::io::Result<String> {
     let seeds = song.join(crate::store::song::SCENES).join(SEEDS);
     match std::fs::read_to_string(crate::store::mover::locate(&seeds)) {

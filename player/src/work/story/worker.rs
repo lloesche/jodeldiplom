@@ -683,11 +683,21 @@ fn plan(
         ask.models.plan(&job, tell)
     });
     match made {
-        Ok(plan) => {
-            let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
-            *planned += drawing.to_encode() * PROMPT_BYTES;
-            Some(Stands::Encode(drawing))
-        }
+        Ok(plan) => match Drawing::new(song.path.clone(), job.song(), &plan, job.folder()) {
+            Ok(drawing) => {
+                *planned += drawing.to_encode() * PROMPT_BYTES;
+                Some(Stands::Encode(drawing))
+            }
+            Err(e) => {
+                not_now(
+                    ask,
+                    tried,
+                    song,
+                    format!("its pictures' seeds could not be read: {e}"),
+                );
+                None
+            }
+        },
         Err(failure) if failure.for_good() => {
             finish(ask, tried, song, StoryFact::NoStory);
             None

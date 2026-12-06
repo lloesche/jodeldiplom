@@ -840,7 +840,7 @@ fn analyse(
         let why = format!("its stems could not be read now: {e}");
         return working(false).then_some(Err(why));
     }
-    let keep = stems.map(|s| crate::store::mover::current(&s.join(crate::store::stems::WRITING)));
+    let keep = stems.map(|s| crate::store::mover::current(&crate::store::stems::writing(s)));
     let report: Report = {
         let (outbox, path) = (outbox.clone(), path.to_owned());
         Arc::new(move |part| {

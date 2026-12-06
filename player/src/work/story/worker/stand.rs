@@ -21,7 +21,8 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
         Some(Kept::NoStory(_)) => return Err(StoryFact::NoStory),
         None => return Ok(Stands::Plan(job)),
     };
-    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder())
+        .map_err(|e| StoryFact::NotNow(format!("its pictures' seeds could not be read: {e}")))?;
     // What was drawn for it before manifests, taken over (nothing drawn
     // again for that).
     drawing.adopt().map_err(StoryFact::NotNow)?;
@@ -85,7 +86,7 @@ pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
         }
         said.push_str(&line);
     }
-    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
+    let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder()).ok()?;
     let thumbs = (drawing.scenes().ok()?.scenes.iter())
         .filter_map(|s| {
             let bytes = std::fs::read(crate::store::mover::locate(&s.picture)).ok()?;

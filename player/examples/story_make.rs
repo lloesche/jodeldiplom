@@ -116,6 +116,7 @@ fn main() {
                 plan,
                 &store.songs().folder(file).expect("the song read"),
             )
+            .expect("its pictures' seeds read")
         })
         .collect();
     let started = Instant::now();

@@ -78,6 +78,18 @@ fn not_ours() -> io::Error {
     )
 }
 
+/// Whether the piece `id` of the song's folder `song` has no manifest to
+/// keep to (none there): what may be taken over or made anew. A manifest
+/// this player does not read keeps its piece as it is; one not read now is
+/// an error.
+pub fn absent(song: &Path, id: PieceId) -> io::Result<bool> {
+    match found(song, id) {
+        Found::NotFound => Ok(true),
+        Found::Parsed(_) | Found::Unknown => Ok(false),
+        Found::Failed(e) => Err(e),
+    }
+}
+
 /// The committed piece `id` of the song's folder `song`: its manifest,
 /// where every output it names is there whole (its length and hash). None
 /// where there is none, or an output is not whole; an error where a file
@@ -170,6 +182,13 @@ fn touch(path: &Path) -> io::Result<()> {
         remember(at, len, time, h);
     }
     Ok(())
+}
+
+/// Marks the file at `path` (wherever it is now) as written now: a file
+/// about to take a piece's name (a stems file kept before manifests,
+/// renamed to its hash's) is never an old leftover of the sweep's.
+pub fn mark_new(path: &Path) -> io::Result<()> {
+    touch(path)
 }
 
 /// A piece being written: its song's folder, the piece, the inputs' views

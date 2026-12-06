@@ -491,7 +491,7 @@ mod tests {
             .folder(&track)
             .unwrap();
         // The stems first, as an analysis keeps them, then the analysis.
-        let stems = song.join(crate::store::stems::WRITING);
+        let stems = crate::store::stems::writing(&song);
         let keeping = crate::store::stems::Keeping::create(&stems, &track, 44_100, "a test");
         keeping.expect("made").finish().unwrap();
         store(&song, &a, &wave).unwrap();

@@ -36,6 +36,9 @@ pub struct SongWorld<'a> {
     pub track: Option<&'a jodel_lyrics::Track>,
     /// The beat analysis's recipe, where it is read.
     pub recipe: Option<&'a crate::core::RhythmRecipe>,
+    /// What the pictures' seeds are drawn from, as read once for them
+    /// (their names and their view from one read).
+    pub seed_key: Option<&'a str>,
 }
 
 impl<'a> SongWorld<'a> {
@@ -48,6 +51,15 @@ impl<'a> SongWorld<'a> {
             text: None,
             track: None,
             recipe: None,
+            seed_key: None,
+        }
+    }
+
+    /// With what the pictures' seeds are drawn from, as read for them.
+    pub fn seed_key(self, key: &'a str) -> SongWorld<'a> {
+        SongWorld {
+            seed_key: Some(key),
+            ..self
         }
     }
 
@@ -328,7 +340,10 @@ pub const SEED_KEY: View = View {
     name: "seed-key",
     version: 1,
     of: |w, _| {
-        let key = crate::work::scenes::seed_key_now(w.folder).ok()?;
+        let key = match w.seed_key {
+            Some(key) => key.to_owned(),
+            None => crate::work::scenes::seed_key_now(w.folder).ok()?,
+        };
         Some(ViewBytes::new(&SEED_KEY).text("key", &key).digest())
     },
 };

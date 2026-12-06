@@ -24,10 +24,38 @@ use crate::store::song::Songs;
 /// about 60 to 120 MB).
 pub const BUDGET: u64 = 30 * 1024 * 1024 * 1024;
 
-/// What the stems are written under until they are whole and named by
-/// their hash: a name of the stems' piece's shape, so that one a crash
-/// leaves is swept as a leftover.
-pub const WRITING: &str = "stems.0000000000000000.bin";
+/// What the stems of the song in `song` are written under until they are
+/// whole and named by their hash: a name of the stems' piece's shape (one a
+/// crash leaves is swept as a leftover, or taken over where whole:
+/// [`adopt`]), new for each separation, so that no leftover of an earlier
+/// one is ever written into while the sweep lets it go.
+pub fn writing(song: &Path) -> PathBuf {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let seed = format!(
+        "{} {} {n} {}",
+        now.as_nanos(),
+        std::process::id(),
+        song.display()
+    );
+    song.join(STEMS_FILE.name(Hash::of(seed.as_bytes())))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A crash between a stems file's rename and its manifest, for a test.
+    static CRASH_AFTER_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the stems committed on this thread crash between their rename
+/// and their manifest (a test's).
+#[cfg(test)]
+pub fn crash_after_rename(on: bool) {
+    CRASH_AFTER_RENAME.set(on);
+}
 
 /// The stems' piece.
 fn piece() -> &'static Piece {
@@ -123,15 +151,24 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
 /// (taken over as `adopted` says, if they were); the file kept before
 /// manifests goes once they are.
 fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Result<()> {
+    // Its inputs first: nothing renamed where it is not to be committed.
+    let digests = check::digests(piece(), &SongWorld::of(song));
+    if let Some(what) = check::wanting(piece(), &digests) {
+        return Err(io::Error::other(format!("its {what} is not to be had now")));
+    }
     let (_, hash) = Hash::of_file(written)?;
     let name = STEMS_FILE.name(hash);
     let to = crate::store::mover::current(&song.join(&name));
     if written != to {
+        // New before it takes the piece's shape: a crash before its
+        // manifest leaves no old leftover for the sweep, but a whole file
+        // taken over again ([`adopt`]).
+        commit::mark_new(written)?;
         durable::rename_durable(written, &to)?;
     }
-    let digests = check::digests(piece(), &SongWorld::of(song));
-    if let Some(what) = check::wanting(piece(), &digests) {
-        return Err(io::Error::other(format!("its {what} is not to be had now")));
+    #[cfg(test)]
+    if CRASH_AFTER_RENAME.get() {
+        return Err(io::Error::other("a crash, for a test"));
     }
     let mut staging = commit::begin(song, piece(), &digests);
     staging.take_hashed(&name, hash)?;
@@ -146,21 +183,33 @@ fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Res
     Ok(())
 }
 
-/// Takes over the stems the song's folder `song` kept before manifests
-/// (`stems.bin`), whole, where they have no manifest yet: named by their
-/// hash and committed (one rename, one read for the hash), never separated
-/// again. Left alone where their manifest is there (read or not).
+/// Takes over whole stems the song's folder `song` holds where they have no
+/// manifest: those kept before manifests (`stems.bin`), else a file of the
+/// piece's shape no manifest names (a separation or a taking over cut
+/// short before its manifest), the newest; named by their hash and
+/// committed (one rename, one read for the hash), never separated again.
+/// Left alone where their manifest is there (read or not).
 pub fn adopt(song: &Path) -> io::Result<()> {
-    match commit::found(song, STEMS) {
-        Found::NotFound => {}
-        Found::Failed(e) => return Err(e),
-        Found::Parsed(_) | Found::Unknown => return Ok(()),
-    }
-    let legacy = crate::store::mover::locate(&song.join(crate::store::song::STEMS));
-    if !legacy.is_file() || StemFile::open(&legacy).is_err() {
+    if !commit::absent(song, STEMS)? {
         return Ok(());
     }
-    commit_written(song, &legacy, Some("stems.bin kept before manifests"))
+    let whole = |at: &Path| at.is_file() && StemFile::open(at).is_ok();
+    let legacy = crate::store::mover::locate(&song.join(crate::store::song::STEMS));
+    if whole(&legacy) {
+        return commit_written(song, &legacy, Some("stems.bin kept before manifests"));
+    }
+    let folder = crate::store::mover::locate(song);
+    let mut orphans: Vec<(SystemTime, PathBuf)> =
+        (fs::read_dir(&folder).into_iter().flatten().flatten())
+            .filter(|e| STEMS_FILE.names(&e.file_name().to_string_lossy()))
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .filter(|(_, at)| whole(at))
+            .collect();
+    orphans.sort();
+    match orphans.pop() {
+        Some((_, at)) => commit_written(song, &at, Some("stems no manifest named, whole")),
+        None => Ok(()),
+    }
 }
 
 /// The tracks whose stems are being written into their files now
@@ -181,7 +230,7 @@ pub struct Keeping {
 
 impl Keeping {
     /// The stems of `path` (at `rate`, separated by `separator`) to be
-    /// written into the file `to` (in the song's folder: [`WRITING`]) and
+    /// written into the file `to` (in the song's folder: [`writing`]) and
     /// committed as the song's once whole; `None` when it cannot be made
     /// (they are separated live then).
     pub fn create(to: &Path, path: &Path, rate: u32, separator: &str) -> Option<Keeping> {

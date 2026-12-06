@@ -65,6 +65,32 @@ fn prompt_change_redraws_only_its_picture() {
     assert!(after.scenes.iter().all(|s| s.picture.is_file()));
 }
 
+/// What the pictures' seeds are drawn from not read now (`seeds.txt` held):
+/// the song is not now, nothing drawn, no picture let go; read again, it
+/// is made as it was.
+#[test]
+fn unreadable_seeds_draw_nothing_and_lose_nothing() {
+    let (_dir, places, path, song, _, fakes) = made("seeds");
+    let (out, rx) = outbox();
+    let scenes = song.join(crate::store::song::SCENES);
+    let kept = Scenes::read(&scenes).unwrap();
+    let pictures = manifest(&song, PICTURES);
+    let seeds = scenes.join(crate::work::scenes::SEEDS);
+    std::fs::create_dir_all(&seeds).unwrap();
+    round_of(&[wanted(&path)], &fakes, &places, &out);
+    assert_eq!(fakes.took(), Vec::<String>::new(), "nothing drawn");
+    assert!(of(&told(&rx), &path)
+        .iter()
+        .any(|n| n.starts_with("not now")));
+    assert_eq!(manifest(&song, PICTURES), pictures);
+    assert!(kept.scenes.iter().all(|s| s.picture.is_file()));
+    std::fs::remove_dir(&seeds).unwrap();
+    round_of(&[wanted(&path)], &fakes, &places, &out);
+    assert_eq!(fakes.took(), Vec::<String>::new());
+    assert_eq!(of(&told(&rx), &path), ["story"]);
+    assert_eq!(manifest(&song, PICTURES), pictures);
+}
+
 /// Lyrics timed anew: the spans committed anew, the plan, the pictures and
 /// their parts byte for byte as they were, no model asked.
 #[test]

@@ -36,6 +36,7 @@ impl Drawing {
         SongWorld::of(&self.song_folder)
             .song(&self.song)
             .plan(&self.plan)
+            .seed_key(&self.seed_key)
     }
 
     /// The fingerprints of `piece`'s inputs now; an error where one it

@@ -163,14 +163,18 @@ pub struct Drawing {
     song_folder: PathBuf,
     song: Song,
     plan: Plan,
+    seed_key: String,
 }
 
 impl Drawing {
     /// The drawing of `plan`, of `song` (the file at `path`, its scenes'
     /// spans from its lines as they are now), kept in its folder `folder`.
-    pub fn new(path: PathBuf, song: &Song, plan: &Plan, folder: &Path) -> Drawing {
+    ///
+    /// An error where what its pictures' seeds are drawn from cannot be
+    /// read now: never named otherwise (the plan's own pictures would go).
+    pub fn new(path: PathBuf, song: &Song, plan: &Plan, folder: &Path) -> std::io::Result<Drawing> {
         let song_folder = folder.to_path_buf();
-        let key = crate::work::scenes::seed_key(folder);
+        let key = crate::work::scenes::seed_key_now(folder)?;
         let folder = folder.join(crate::store::song::SCENES);
         let pictures = (plan.scenes.iter().enumerate())
             .map(|(index, scene)| {
@@ -186,7 +190,7 @@ impl Drawing {
                 }
             })
             .collect();
-        Drawing {
+        Ok(Drawing {
             path,
             spans: story::spans(song, plan),
             folder,
@@ -194,7 +198,8 @@ impl Drawing {
             song_folder,
             song: song.clone(),
             plan: plan.clone(),
-        }
+            seed_key: key,
+        })
     }
 
     /// The song's file.

@@ -37,9 +37,7 @@ pub use models::{
 };
 pub use playing::PlayingStory;
 pub use split::{alphas, derive, half, Cuts, Derived, Head, Split};
-pub use store::{
-    from_bytes, parts_file, parts_kept, seed_key, seed_key_now, to_bytes, SceneStore, SEEDS,
-};
+pub use store::{from_bytes, parts_file, parts_kept, seed_key_now, to_bytes, SceneStore, SEEDS};
 
 #[cfg(test)]
 pub(crate) use job::tests::{drawn, ByRed};

@@ -384,7 +384,9 @@ impl StoryJob {
         }
         let kept = match &planned {
             Ok(plan) => {
-                let key = crate::work::scenes::seed_key(&self.folder);
+                // For the log alone: what the pictures will be drawn with.
+                let key = crate::work::scenes::seed_key_now(&self.folder)
+                    .unwrap_or_else(|e| format!("(seeds not read now: {e})"));
                 let seeds: Vec<u64> = (0..plan.scenes.len())
                     .map(|k| draw::seed(&key, k))
                     .collect();
