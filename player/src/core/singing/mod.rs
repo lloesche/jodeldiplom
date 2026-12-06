@@ -54,6 +54,7 @@ pub use demo::Demo;
 pub use happenings::{Burst, Cue, Cursor, Happening, Since};
 pub use judge::{KeyStep, SungKey, KEY_FRAMES, SHARE, TOLERANCE};
 pub use notes::{notes_of, LineNotes, Note, Notes};
+pub use scale::SECTION_BREAK;
 pub use tally::{Run, Tally};
 
 /// What a word hit scores.

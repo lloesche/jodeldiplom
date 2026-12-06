@@ -1137,11 +1137,14 @@ opaque), stitched round, its pitches' rows pressed in as grooves, the playhead a
 peg of the accent's clay. Each word is a string of dough through its
 notes, as long as it is sung (its text made smaller to fit before the
 next word; a one-note word a straight piece of clay), its label on its
-flattest stretch. Each starts exactly when its word is sung; the lane
-runs at its usual speed wherever the words fit so, and through a passage
-too dense for that just as fast as it needs, however fast, so no word
-overlaps the next (but one starting with it), speeding up over 0.3 s before the passage and
-slowing down over 0.3 s after it (worked out once for the song: the words
+flattest stretch. Each starts when its word is sung, a tiny word's a
+little earlier or later (0.1 s at most) to share room with its
+neighbours, whichever line each is in; the lane runs at its usual speed
+wherever the words fit so, and through a passage too dense for that at
+the one speed it needs, never more than twice the usual (a passage denser
+still keeps that speed, its words then as near their singing as they can
+be), so no word overlaps the next, speeding up over 0.3 s before the
+passage and slowing down over 0.3 s after it (worked out once for the song: the words
 never move on the lane, only the lane goes by faster or slower, the same
 after a seek). Every word of a song is in one pair of doughs from the
 theme's list, chosen by its cover's colours (else fixed by the song): the
