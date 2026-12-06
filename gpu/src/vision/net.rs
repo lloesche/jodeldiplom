@@ -1,25 +1,23 @@
-//! The vision networks on the device: one GPU for all ([`Gpu`]: the
-//! device and the program of their kernels, an `engine::SharedDevice` set
-//! up when first needed and again once its device is lost), and each
-//! network's own part ([`Net`]: its weights uploaded once, and the buffers,
-//! bind groups and dispatches of its plan for one input size, made when it
-//! runs and let go when asked), behind a lock with the size it is planned
-//! for ([`SizedNet`]: what every network shares, each keeping only its
-//! layout and its plan).
+//! The vision network on the device: its GPU ([`Gpu`]: the device and the
+//! program of the kernels, an `engine::SharedDevice` set up when first
+//! needed and again once its device is lost), and the network's own part
+//! ([`Net`]: its weights uploaded once, and the buffers, bind groups and
+//! dispatches of its plan for one input size, made when it runs and let go
+//! when asked), behind a lock with the size it is planned for
+//! ([`SizedNet`]).
 //!
 //! A network's weight buffer ends in a tail kept for its size-dependent
 //! constants (positions and their like), as large as the largest size
 //! needs: planning another size rewrites the tail and makes the plan's
 //! buffers again, nothing more (no new device, no weights uploaded again).
 
-use std::borrow::Borrow;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::{source, Kernel, Packer, Plan};
 use crate::engine::{bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice};
 use crate::Turned;
 
-/// The vision networks' GPU.
+/// The vision network's GPU.
 pub(crate) struct Gpu {
     program: Program<Kernel>,
     /// The GPU's name.
@@ -37,8 +35,8 @@ impl OnDevice for Gpu {
 }
 
 impl Gpu {
-    /// The vision networks' GPU, set up when first asked for (and again
-    /// once its device is lost: the networks on the lost one say so,
+    /// The vision network's GPU, set up when first asked for (and again
+    /// once its device is lost: a network on the lost one says so,
     /// [`Net::lost`]); why not where it cannot be (a failed setup stands
     /// for a while).
     pub(crate) fn shared() -> Result<Arc<Turned<Gpu>>, String> {
@@ -211,8 +209,8 @@ pub(crate) struct Io {
 }
 
 /// A network's part on the GPU behind a lock, planned for one input (its
-/// `K`: a size, or `()` for a network of one size) at a time: planned again
-/// when another comes, run one use at a time.
+/// `K`: a size) at a time: planned again when another comes, run one use
+/// at a time.
 pub(crate) struct SizedNet<K> {
     /// What it is, as its errors say it.
     what: &'static str,
@@ -270,10 +268,10 @@ impl<K: Copy + PartialEq> SizedNet<K> {
     /// `input` through the network planned for `key`: planned first where it
     /// is not (or was let go), `plan` making the plan and its [`Io`] with its
     /// constants packed into the tail it is given; its output read back.
-    pub(crate) fn run<P: Borrow<Plan>>(
+    pub(crate) fn run(
         &self,
         key: K,
-        plan: impl FnOnce(&mut Packer) -> (P, Io),
+        plan: impl FnOnce(&mut Packer) -> (Plan, Io),
         input: &[f32],
     ) -> Result<Vec<f32>, String> {
         let mut on = self.lock()?;
@@ -283,7 +281,7 @@ impl<K: Copy + PartialEq> SizedNet<K> {
                 on.planned = None;
                 let mut tail = Packer::at(on.net.tail_origin());
                 let (p, io) = plan(&mut tail);
-                on.net.plan(p.borrow(), &tail.data, io.count)?;
+                on.net.plan(&p, &tail.data, io.count)?;
                 on.planned = Some((key, io));
                 io
             }

@@ -5,14 +5,13 @@
 //! named by the song's key: `SONG` is only read), each picture taken apart
 //! as the story's last step does ([`take_apart`], its parts kept beside it
 //! with its bytes' hash; run again, read back), then made ready as the backdrop
-//! takes it ([`prepare`]). For each scene it prints how it moves (the
-//! warp, or its layers and their cuts), its heads, where its subject is,
-//! and how long each step took (the depth and the matte on the GPU, the
-//! faces and the split on the processor). Then the song is asked of the
-//! song playing's story as the player asks it when the song plays, and
-//! the story it holds for the app is shown to be that one. The models are
-//! the scenes' depth and cut-out, from the data folder's `models` (or
-//! `--models DIR`); `--data DIR` for another data folder than the usual.
+//! takes it ([`prepare`]). For each scene it prints its heads, where its
+//! subject is, and how long each step took (the depth on the GPU, the
+//! faces on the processor). Then the song is asked of the song playing's
+//! story as the player asks it when the song plays, and the story it holds
+//! for the app is shown to be that one. The model is the scenes' depth,
+//! from the data folder's `models` (or `--models DIR`); `--data DIR` for
+//! another data folder than the usual.
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example story_scenes -- SONG FOLDER [--data DIR] [--models DIR]
@@ -25,7 +24,7 @@ use std::time::{Duration, Instant};
 use jodeldiplom::store::dirs::Data;
 use jodeldiplom::work::scenes::{
     picture_hash, prepare, take_apart, GpuNets, PlayingStory, Scene, SceneModels, SceneStore,
-    Scenes, Split, TakenApart, DEPTH_FILE, MATTE_FILE,
+    Scenes, TakenApart, DEPTH_FILE,
 };
 use jodeldiplom::work::stages::{self, Stage};
 
@@ -69,7 +68,6 @@ fn main() {
     let nets = GpuNets::new(
         SceneModels {
             depth: models.join(DEPTH_FILE),
-            matte: models.join(MATTE_FILE),
         },
         jodeldiplom::setup::Unreadable::none(),
     );
@@ -94,13 +92,9 @@ fn main() {
         let ready = &story.scenes[i];
         let bytes = std::fs::read(&scene.picture).expect("the picture");
         let parts = (store().load(&scene.picture, &picture_hash(&bytes))).expect("kept");
-        let split = match parts.split {
-            Split::Warp => "warp".to_owned(),
-            Split::Layers { cuts, .. } => format!("{cuts:?}"),
-        };
         let took = t.map_or("kept".to_owned(), |t| t.to_string());
         println!(
-            "{i:2} {}: {split}, {} heads, subject at ({:.2}, {:.2}): {took}",
+            "{i:2} {}: {} heads, subject at ({:.2}, {:.2}): {took}",
             name(&scene.picture),
             parts.heads.len(),
             ready.focus[0],

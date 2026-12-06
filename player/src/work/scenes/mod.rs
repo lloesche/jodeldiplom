@@ -6,15 +6,16 @@
 //! their description ([`Scenes`], [`FILE`]),
 //! `crate::work::story::draw`'s. The story's last step in the song's
 //! preparation takes each picture apart once ([`take_apart`], on the GPU
-//! by [`GpuNets`], `split.rs`: its depth and the matte of its subject, its
-//! heads held flat by the faces found ([`FaceNet`], on the processor), two
-//! or three layers or a warp, the plate behind the layers filled) and
-//! keeps it beside the picture, with the picture's bytes' hash
-//! ([`SceneStore`], made again where [`VERSION`] changes). As the song plays, its scenes'
+//! by [`GpuNets`], `derive.rs`: its depth as nearness, smoothed, its heads
+//! held flat by the faces found ([`FaceNet`], on the processor)) and keeps
+//! it beside the picture, with the picture's bytes' hash ([`SceneStore`],
+//! made again where what made it is not [`VERSION`] nor one it reads as
+//! its own, [`READS`]). As the song plays, its scenes'
 //! texels are made ready for the GPU from what is kept ([`Ready`], on a
 //! thread of their own: [`PlayingStory`]), so a scene showing costs the
 //! window no more than sending them over.
 
+mod derive;
 mod describe;
 mod faces;
 mod job;
@@ -22,7 +23,6 @@ pub mod kept;
 mod layers;
 mod models;
 mod playing;
-mod split;
 mod store;
 
 use image::RgbImage;
@@ -31,12 +31,10 @@ pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
 pub use job::{prepare, take_apart, taken_apart, SceneNets, TakenApart, Took};
-pub use models::{
-    GpuNets, SceneModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL, MATTE_BYTES,
-    MATTE_FILE, MATTE_SHA256, MATTE_URL,
-};
+pub use models::{GpuNets, SceneModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL};
+
+pub use derive::{derive, half, Derived, Head};
 pub use playing::PlayingStory;
-pub use split::{alphas, derive, half, Cuts, Derived, Head, Split};
 pub use store::{
     from_bytes, parts_file, parts_kept, parts_read, seed_key_now, to_bytes, SceneStore, SEEDS,
 };
@@ -47,41 +45,22 @@ pub(crate) use job::tests::{drawn, ByRed};
 use crate::work::picture::{resize, rgba, Planes, Swatch};
 
 /// What the parts kept are made by: the models and the way the pictures
-/// are taken apart. Parts made otherwise are made again.
-pub const VERSION: &str = "da3-small ben2-base yunet scenes-3";
+/// are taken apart. Parts made otherwise are made again, but for those of
+/// [`READS`].
+pub const VERSION: &str = "da3-small yunet scenes-4";
+
+/// What made parts this player reads as its own: [`VERSION`], and the
+/// pictures taken apart into layers before (their nearness made as it is
+/// made now; their layers and plate not read).
+pub const READS: [&str; 2] = [VERSION, "da3-small ben2-base yunet scenes-3"];
 
 /// A picture's file's hash (of its `bytes`): what its parts are kept by.
 pub fn picture_hash(bytes: &[u8]) -> String {
     format!("{:016x}", jodel_dsp::fnv1a(bytes))
 }
 
-/// How a scene moves, as its textures have it.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Moved {
-    /// By a warp of its nearness.
-    Warp,
-    /// In layers.
-    Layers {
-        /// Where it is cut.
-        cuts: Cuts,
-        /// The plate behind them, four bytes a pixel, the picture's size.
-        plate: Vec<u8>,
-    },
-}
-
-impl Moved {
-    /// How many layers (1: the warp).
-    pub fn count(&self) -> u32 {
-        match self {
-            Moved::Warp => 1,
-            Moved::Layers { cuts, .. } => cuts.layers(),
-        }
-    }
-}
-
 /// A scene ready for the backdrop: its span in the song, its picture and
-/// shape as their textures take them, how it moves, where its subject is,
-/// its palette.
+/// shape as their textures take them, where its subject is, its palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ready {
     /// Its span, in the song's seconds.
@@ -92,12 +71,9 @@ pub struct Ready {
     pub picture: Vec<u8>,
     /// The shape's size: half the picture's.
     pub shape_size: (u32, u32),
-    /// Four bytes a texel: the nearness the warp and the haze go by (its
-    /// heads held flat, smoothed), the middle layer's share, the
-    /// nearest's, and 255.
+    /// Four bytes a texel: the nearness its parallax goes by (its heads
+    /// held flat, smoothed), then 0, 0 and 255.
     pub shape: Vec<u8>,
-    /// How it moves (its plate with it, in layers).
-    pub moved: Moved,
     /// Where its subject is (the picture's shares): the camera drifts
     /// towards it.
     pub focus: [f32; 2],
@@ -109,32 +85,17 @@ impl Ready {
     /// The scene spanning `span` of `picture`, from its `parts`.
     pub fn new(span: (f64, f64), picture: &RgbImage, parts: &Derived) -> Ready {
         let size = picture.dimensions();
-        let alphas = match &parts.split {
-            Split::Layers { alphas, .. } => Some(alphas),
-            Split::Warp => None,
-        };
-        let (sw, sh) = alphas.map_or(split::half(size), |a| {
-            (a.width() as usize, a.height() as usize)
-        });
+        let (sw, sh) = derive::half(size);
         let near = resize(&Planes::from(&parts.near), sw, sh);
-        let layer = |i: usize, k: usize| alphas.map_or(0, |a| a.as_raw()[i * 2 + k]);
         let shape = (0..sw * sh)
-            .flat_map(|i| [split::byte(near.data[i]), layer(i, 0), layer(i, 1), 255])
+            .flat_map(|i| [derive::byte(near.data[i]), 0, 0, 255])
             .collect();
-        let moved = match &parts.split {
-            Split::Warp => Moved::Warp,
-            Split::Layers { cuts, plate, .. } => Moved::Layers {
-                cuts: *cuts,
-                plate: rgba(plate),
-            },
-        };
         Ready {
             span,
             size,
             picture: rgba(picture),
             shape_size: (sw as u32, sh as u32),
             shape,
-            moved,
             focus: focus(parts),
             palette: parts.palette.clone(),
         }
@@ -142,27 +103,9 @@ impl Ready {
 }
 
 /// Where a scene's subject is (the picture's shares): the middle of its
-/// nearest layer; else of its faces, the larger counting more; else of its
-/// nearest fifth; else its middle.
+/// faces, the larger counting more; else of its nearest fifth; else its
+/// middle.
 fn focus(parts: &Derived) -> [f32; 2] {
-    let centroid = |(w, h): (usize, usize), weight: &dyn Fn(usize) -> f32| {
-        let (mut sx, mut sy, mut sum) = (0.0f64, 0.0f64, 0.0f64);
-        for i in 0..w * h {
-            let k = f64::from(weight(i));
-            sx += k * ((i % w) as f64 + 0.5);
-            sy += k * ((i / w) as f64 + 0.5);
-            sum += k;
-        }
-        (sum > 1e-3 * (w * h) as f64)
-            .then(|| [(sx / sum / w as f64) as f32, (sy / sum / h as f64) as f32])
-    };
-    if let Split::Layers { alphas, .. } = &parts.split {
-        let size = (alphas.width() as usize, alphas.height() as usize);
-        let raw = alphas.as_raw();
-        if let Some(c) = centroid(size, &|i| f32::from(raw[i * 2 + 1]) / 255.0) {
-            return c;
-        }
-    }
     if !parts.heads.is_empty() {
         let (mut x, mut y, mut sum) = (0.0, 0.0, 0.0);
         for head in &parts.heads {
@@ -178,10 +121,19 @@ fn focus(parts: &Derived) -> [f32; 2] {
     let mut sorted = near.near.clone();
     sorted.sort_unstable();
     let fifth = sorted[sorted.len() * 4 / 5].max(1);
-    let size = (near.width as usize, near.height as usize);
-    centroid(size, &|i| f32::from(u8::from(near.near[i] >= fifth))).unwrap_or([0.5, 0.5])
+    let (w, h) = (near.width as usize, near.height as usize);
+    let (mut sx, mut sy, mut sum) = (0.0f64, 0.0f64, 0.0f64);
+    for i in (0..w * h).filter(|&i| near.near[i] >= fifth) {
+        sx += (i % w) as f64 + 0.5;
+        sy += (i / w) as f64 + 0.5;
+        sum += 1.0;
+    }
+    if sum > 1e-3 * (w * h) as f64 {
+        [(sx / sum / w as f64) as f32, (sy / sum / h as f64) as f32]
+    } else {
+        [0.5, 0.5]
+    }
 }
-
 /// A song's scenes ready for the backdrop: which they are (a hash of
 /// their pictures' and their spans), and each scene, in the song's order.
 #[derive(Clone, Debug, PartialEq)]

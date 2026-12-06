@@ -1,8 +1,8 @@
-// The prelude of the vision networks' kernels (the cover's depth and its
-// subject's matte). Every one reads `src` (and `src2`) and the weights and
-// constants in `aux`, and writes `dst`; `p` holds its numbers, named per
-// kernel. Buffers hold f32 images as views × rows × columns × channels (a
-// pixel's channels side by side), and tokens as rows of features.
+// The prelude of the vision network's kernels (a picture's depth). Every
+// one reads `src` (and `src2`) and the weights and constants in `aux`,
+// and writes `dst`; `p` holds its numbers, named per kernel. Buffers
+// hold f32 images as views × rows × columns × channels (a pixel's
+// channels side by side), and tokens as rows of features.
 
 struct Params {
     f0: u32, f1: u32, f2: u32, f3: u32,

@@ -316,7 +316,7 @@ window from the settings' list.
 | `always` | effects held throughout, whatever the singing (screen passes only) | `Theme::holds` |
 | `shader` | its own shader over the backdrop, drawn into it before its look (in the mode, not on the Shader tab; none: none) | `gui::backdrop::theme_shader` |
 | `felt` | what over its backdrop is a thing, made in felt and clay on the stage behind everything of it (the near snow, petals and leaves, Summer's sun disc, Halloween's moon; where the shader is drawn: `backdrop::theme_shown`) | `Stage::scene`, `StageFrame::behind` |
-| `grade` | the backdrop's grade (`Grade`: the tint its colours take once desaturated, and how much) | the backdrop's shader |
+| `grade` | the backdrop's colour grade over the story's scenes (`Grade`: how much colour a pixel keeps, a tint that keeps its brightness, the contrast, the light; never lowering the picture's contrast) | the backdrop's shader |
 | `instead` | effects it draws in place of others (each as strong as the one it replaces would be, that one not drawn) | `fx::Board`, `Theme::puts_in` |
 | `diploma` | how the diploma is dressed (`Diploma`: the border's inks, `Trim`: what trims the sheet; the seal's wax is the verdict's in every theme) | `gui::stage::result`, its `trim` hooks |
 
@@ -362,7 +362,7 @@ turned), in its colours.
   of flakes falling and drifting at their own paces, each flake swaying
   in its cell, the far ones light, a little brighter on the beat, the
   near two felt pom-poms; and frost creeping in from the corners as the song goes, its edge
-  ragged, crystals in it. The grade is cool, a little desaturated. The
+  ragged, crystals in it. The grade is icy: a little less colour, cooler, the contrast a little up. The
   fire burns cold, deep violet through aurora green to ice blue and white
   (the screen's edges, the lane's flames), and the line sung frosts where
   it would burn (`instead`: `LyricFrost` for `LyricFire`). The marquee is
@@ -384,9 +384,8 @@ turned), in its colours.
   notch at each tip, deeper at the root), pollen motes floating in two
   more, brighter on the beat; the highlights bloom (a petal turned to the
   light glows round itself, each mote has a halo, a soft morning glow lies
-  in the top left corner), all over a light pastel lift (a tenth of the
-  picture covered in pale pink, its shadows lifted) and a light pink
-  grade. The fire runs from fresh green to gold. The marquee's bulbs are
+  in the top left corner); between them the picture as it is, under a
+  light pink grade. The fire runs from fresh green to gold. The marquee's bulbs are
   felt flower buds (`fx::buds`: closed in their sepals unlit, opening
   into five felt petals round a clay heart as the chase lights them, two
   felt leaves under each, glowing softly). The coins are pastel clay eggs
@@ -405,9 +404,9 @@ turned), in its colours.
   flying off deflating, and the announcer bright and chirpy.
 - **Summer** (`theme/summer.rs`) is a beach party. The tiers are coral,
   turquoise, sun-yellow, lime and hot pink, the count-in turquoise. Its
-  shader over the backdrop (`gui::backdrop::summer`) washes the picture
-  teal above and in the corners and orange near the sun and low down (the
-  "Miami" grade, with a warm `Grade` over the story's scenes), flares the
+  shader over the backdrop (`gui::backdrop::summer`) shades the corners
+  lightly teal, warmer near the sun and low down (the "Miami" look, with a
+  warm `Grade` making the story's scenes more orange), flares the
   sun in the top right corner (its disc of clay on the stage, a near and a
   far halo, two sets
   of rays turning slowly, three ghosts of the lens on the line through the
@@ -439,7 +438,7 @@ turned), in its colours.
   drifting down, turning and flipping as they fall (their backs paler),
   swaying in a light wind, the far ones small and hazy, the near two felt
   leaves with their veins stitched; a low sun's warm haze in the lower right lights them
-  through, a little brighter on the beat. The grade is warm and faded.
+  through, a little brighter on the beat. The grade is warm, a little muted.
   The fire burns crimson to deep amber. The marquee's bulbs are clay
   lanterns under bronze felt caps (`fx::lanterns`, a line of the bulbs'
   shapes), the coins the harvest, clay acorns under felt caps, clay

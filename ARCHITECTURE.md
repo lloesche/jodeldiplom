@@ -66,7 +66,7 @@ are no cycles.
 | `jodel-looks` | `looks/` | Karaoke mode's looks (a theme's, the Shader tab's): shader passes as data (each its WGSL and its maths on the processor), the presets, their catalogue, the music's curves that move them, the guards (ranges, flashes, the lyric band, the budget) | `jodel-rhythm` |
 | `jodel-rhythm-tools` | `rhythm/tools/` | the tools that pack and measure the pitch network's built-in weights | `jodel-rhythm`, `jodel-tensors`, `jodel-dsp`, `durable` |
 | `jodel-lyrics` | `lyrics/` | lyrics as data, LRC in and out, the speech model and the recogniser on the CPU, forced alignment, whether a text fits a recording | `durable`, `jodel-tensors`, `jodel-dsp` |
-| `jodel-gpu` | `gpu/` | every network on the GPU through `wgpu`: stems, beats, speech, the recogniser, the story scenes' depth and cut-out, the story's language and picture models; the GPU shared with the window in short submissions | `jodel-rhythm`, `jodel-lyrics`, `jodel-tensors` |
+| `jodel-gpu` | `gpu/` | every network on the GPU through `wgpu`: stems, beats, speech, the recogniser, the story scenes' depth, the story's language and picture models; the GPU shared with the window in short submissions | `jodel-rhythm`, `jodel-lyrics`, `jodel-tensors` |
 | `jodel-output` | `output/` | the device, shared through the system's mixer (WASAPI, Core Audio HAL, ALSA); the mixer (the desk); microphone capture, the echo canceller and the singer's isolation | `durable`, `jodel-synth`, `jodel-tensors`, `jodel-dsp` |
 | `jodel-playback` | `playback/` | the engine: files decoded, routed, resampled, gapless; seeks, bar jumps, stems as parts of the output, transitions on two heads, the key shift | `durable`, `jodel-output`, `jodel-rhythm`, `jodel-dsp` |
 | `jodeldiplom` | `player/` | the application: the pure core, the window, the workers, the stores, the game | all of the above |
@@ -168,8 +168,8 @@ its lyrics are settled, in the same order:
                  writes a picture's prompt a scene ─► <song>/story.txt (and its model log)
               ─► Qwen3-4B encodes the pictures' prompts ─► FLUX.2 [klein] draws
                  a picture a scene ─► <song>/scenes/
-              ─► depth and cut-out on the GPU, faces found on the CPU
-                 ─► each scene's layers and plate ─► <song>/scenes/*.parts
+              ─► depth on the GPU, faces found on the CPU
+                 ─► each scene's nearness and heads ─► <song>/scenes/*.parts
 ```
 
 Each answers with `Action::Rhythm`, `Action::Lyrics` or a job's state, and

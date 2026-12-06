@@ -1,8 +1,10 @@
 //! A story's scene moving with the beat, from the music's clock (the shared
 //! grid, [`Music`]): a small push inwards of the camera on each beat, like
-//! a speaker's cone, and a stronger kick on each bar's first with a soft
-//! light on the layers' edges ([`Beat`], shaped here from where the music
-//! is in the beat and the bar). The singer's
+//! a speaker's cone, a stronger one on each bar's first, and a quick little
+//! thump on top as the kick drum hits (each beat, a bar's first hardest, as
+//! loud as the drums are where the song has its stems), falling away fast,
+//! never more than [`THUMP_MOST`] ([`Beat`], shaped here from where the
+//! music is in the beat and the bar). The singer's
 //! tier makes it all stronger (its row's [`crate::tiers::TierSpec::backdrop_beat`],
 //! held through the rows), and a phrase landing flares it for a moment
 //! ([`Pulse::of`]). The beat fades only where the grid is really unsure
@@ -13,55 +15,78 @@
 
 use crate::gui::fx::Music;
 use jodel_looks::math::smoothstep;
+use jodel_rhythm::stems::Stem;
 
 /// How far the camera pushes in on each beat, a share of the picture.
 pub const BEAT: f32 = 0.009;
 /// How much further on a bar's first beat.
 pub const DOWNBEAT: f32 = 0.006;
 /// How much more the top tier's row moves it all (the row's `backdrop_beat`
-/// of 1: twice as far, the edges twice as bright).
+/// of 1: twice as far).
 pub const TIER: f32 = 1.0;
-/// How bright the edges light on a bar's first beat.
-pub const RIM: f32 = 0.9;
-/// The share of the edges' light without a tier (the row's adds the rest).
-pub const RIM_BASE: f32 = 0.35;
-/// A phrase landing: how far the camera pushes in more, and how much the
-/// edges light more, at the flare's height.
-pub const FLARE: (f32, f32) = (0.012, 0.8);
+/// A phrase landing: how far the camera pushes in more at the flare's
+/// height.
+pub const FLARE: f32 = 0.012;
+/// How far a kick drum's thump pushes the camera in, a share of the
+/// picture, on a bar's first beat at its height (another beat's a share of
+/// it, [`THUMP_BEAT`]).
+pub const THUMP: f32 = 0.01;
+/// The most a thump ever pushes the camera in, whatever the tier.
+pub const THUMP_MOST: f32 = 0.018;
+/// A beat's thump, a share of a bar's first's.
+pub const THUMP_BEAT: f32 = 0.6;
+/// How fast a thump falls back: to about a third in this many seconds.
+pub const THUMP_FALL: f32 = 0.06;
+/// How much of a thump the drums give where the song has its stems: this
+/// much at the least, all of it as loud as they get.
+pub const THUMP_QUIET: f32 = 0.35;
 /// How long a push takes to rise, in seconds: quick, but not a jump.
 pub const ATTACK: f32 = 0.02;
 /// How fast a beat's push falls back, then a bar's: to about a third in
 /// this many seconds.
 pub const FALL: (f32, f32) = (0.11, 0.28);
 
-/// The beat's pushes now, each 0 to 1: a beat's and a bar's first's, as
-/// sure as the grid lets them be.
+/// The beat's pushes now, each 0 to 1: a beat's, a bar's first's and the
+/// kick drum's thump, as sure as the grid lets them be.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Beat {
     /// The push of the beat just passed.
     pub beat: f32,
     /// The push of the bar's first beat just passed.
     pub downbeat: f32,
+    /// The thump of the beat just passed: quick, a bar's first's hardest,
+    /// as loud as the drums are.
+    pub thump: f32,
 }
 
 impl Beat {
     /// The pushes in `music`: each a cone's push ([`cone`]) from the beat
     /// (and the bar's first) just passed, faded where the grid is unsure
-    /// ([`Music::sure`]).
+    /// ([`Music::sure`]); the thump falling fast ([`THUMP_FALL`]), as loud
+    /// as the drums' stem where there is one ([`THUMP_QUIET`]).
     pub fn of(music: &Music) -> Beat {
         let sure = music.sure;
         let len = music.beat_length();
         let since_beat = music.beat_phase * len;
         let since_bar = music.bar_phase * music.bar_beats.max(1.0) * len;
+        let stems = music.stems.iter().any(|&s| s > 0.0);
+        let drums = music.stems[Stem::Drums as usize].clamp(0.0, 1.0);
+        let loud = if stems {
+            THUMP_QUIET + (1.0 - THUMP_QUIET) * drums
+        } else {
+            1.0
+        };
+        let thump = (THUMP_BEAT * cone(since_beat, THUMP_FALL)).max(cone(since_bar, THUMP_FALL));
         Beat {
             beat: sure * cone(since_beat, FALL.0),
             downbeat: sure * cone(since_bar, FALL.1),
+            thump: sure * loud * thump,
         }
     }
 
-    /// Whether either push still shows.
+    /// Whether any push still shows.
     pub fn moving(self) -> bool {
-        self.beat > 0.003 || self.downbeat > 0.003
+        self.beat > 0.003 || self.downbeat > 0.003 || self.thump > 0.003
     }
 }
 
@@ -76,13 +101,14 @@ pub fn cone(since: f32, fall: f32) -> f32 {
 }
 
 /// What the beat does to a scene in a frame: how far the camera pushes in
-/// (a share of the picture) and how bright the layers' edges light.
+/// with the beat, and how far the kick drum thumps it in (each a share of
+/// the picture; the thump never past [`THUMP_MOST`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pulse {
     /// How far the camera pushes in.
     pub grow: f32,
-    /// How bright the edges light.
-    pub rim: f32,
+    /// How far the thump pushes it in.
+    pub thump: f32,
 }
 
 impl Pulse {
@@ -92,8 +118,8 @@ impl Pulse {
         let k = 1.0 + TIER * tier;
         let flare = flare * (0.35 + 0.65 * tier);
         Pulse {
-            grow: (BEAT * beat.beat + DOWNBEAT * beat.downbeat) * k + FLARE.0 * flare,
-            rim: RIM * beat.downbeat * (RIM_BASE + (1.0 - RIM_BASE) * tier) + FLARE.1 * flare,
+            grow: (BEAT * beat.beat + DOWNBEAT * beat.downbeat) * k + FLARE * flare,
+            thump: (THUMP * beat.thump * k).clamp(0.0, THUMP_MOST),
         }
     }
 }
@@ -134,7 +160,7 @@ mod tests {
         assert!(second.beat > 0.8 && second.downbeat < 0.2, "{second:?}");
         let g = |b: Beat| BEAT * b.beat + DOWNBEAT * b.downbeat;
         let (on, second) = (Pulse::of(on, 0.0, 0.0), Pulse::of(second, 0.0, 0.0));
-        assert!(on.grow > second.grow * 1.4 && on.rim > 3.0 * second.rim);
+        assert!(on.grow > second.grow * 1.4 && on.thump > second.thump * 1.4);
         assert!((on.grow - g(at(8.06, 0.9))).abs() < 1e-6);
         // About 1 to 3 % at most.
         let top = Pulse::of(at(8.04, 0.9), 1.0, 0.0);
@@ -164,16 +190,43 @@ mod tests {
         let rows: Vec<Pulse> = Tier::ALL.into_iter().map(of).collect();
         assert!(rows[0].grow > none.grow && rows[0].grow < 1.3 * none.grow);
         for w in rows.windows(2) {
-            assert!(w[1].grow > w[0].grow && w[1].rim > w[0].rim, "{w:?}");
+            assert!(w[1].grow > w[0].grow && w[1].thump >= w[0].thump, "{w:?}");
         }
         let top = rows[Tier::TOP.index()];
-        assert!(
-            top.grow > 1.9 * none.grow && top.rim > 2.5 * none.rim,
-            "{top:?}"
-        );
+        assert!(top.grow > 1.9 * none.grow, "{top:?}");
         let quiet = Beat::default();
         let flared = |tier: f32| Pulse::of(quiet, tier, 1.0);
         assert!(flared(0.0).grow > 0.0 && flared(1.0).grow > 2.0 * flared(0.0).grow);
-        assert!(flared(1.0).rim > 0.5 && Pulse::of(quiet, 1.0, 0.0).rim == 0.0);
+        assert_eq!(Pulse::of(quiet, 1.0, 1.0).thump, 0.0);
+    }
+
+    /// The kick drum thumps on every beat, hardest on a bar's first, gone
+    /// fast; as loud as the drums where the song has its stems; never past
+    /// its most, at the top tier on the hardest beat with the loudest drums.
+    #[test]
+    fn the_kick_drum_thumps_quickly_and_never_past_its_most() {
+        let music = |beats: f64, drums: f32| {
+            let mut m = Music::steady(beats, 120.0, 4, 0.9, 0.0);
+            m.stems = [0.4; 4];
+            m.stems[Stem::Drums as usize] = drums;
+            m
+        };
+        let one = Beat::of(&music(8.04, 1.0)).thump;
+        let two = Beat::of(&music(9.04, 1.0)).thump;
+        assert!(one > 0.8 && two > 0.45 && two < one, "{one} {two}");
+        // 0.15 s on: almost gone (the beat's push still there).
+        let later = Beat::of(&music(8.3, 1.0));
+        assert!(later.thump < 0.15 && later.beat > later.thump, "{later:?}");
+        // Quiet drums thump less; no stems at all, as hard as loud drums.
+        let quiet = Beat::of(&music(8.04, 0.0)).thump;
+        assert!((quiet - THUMP_QUIET * one).abs() < 0.02, "{quiet} {one}");
+        let plain = Beat::of(&Music::steady(8.04, 120.0, 4, 0.9, 0.0)).thump;
+        assert!((plain - one).abs() < 1e-5);
+        let mut most = 0.0f32;
+        for k in 0..400 {
+            let beat = Beat::of(&music(8.0 + f64::from(k) * 0.01, 1.0));
+            most = most.max(Pulse::of(beat, 1.0, 1.0).thump);
+        }
+        assert!(most <= THUMP_MOST && most > 0.5 * THUMP_MOST, "{most}");
     }
 }

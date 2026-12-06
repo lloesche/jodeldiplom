@@ -3,18 +3,17 @@
 //! leaves them (its pictures and their [`super::FILE`]), and beside each
 //! picture the parts derived from it (`<picture>.parts`), a cache: kept
 //! with the picture's file's hash ([`super::picture_hash`]), so a picture
-//! drawn again is taken apart again; parts made otherwise
-//! ([`super::VERSION`], in the file) are made again.
+//! drawn again is taken apart again; parts made otherwise (what made them
+//! is in the file: [`super::VERSION`], or one of [`super::READS`]) are made
+//! again.
 
 use std::path::{Path, PathBuf};
 
-use image::ImageFormat;
-
-use super::split::{Cuts, Derived, Head, Split};
-use super::{Scenes, VERSION};
+use super::derive::{Derived, Head};
+use super::{Scenes, READS, VERSION};
 use crate::store::cache;
 use crate::store::song::Songs;
-use crate::work::picture::codec::{near_from, near_png, palette_from, palette_text, png};
+use crate::work::picture::codec::{near_from, near_png, palette_from, palette_text};
 
 /// A data folder's story scenes and their parts kept, in the songs'
 /// folders: while the data folder moves, each file read where it is and
@@ -112,38 +111,31 @@ pub fn parts_read(picture: &Path, hash: &str) -> std::io::Result<Option<Derived>
         bytes => bytes?,
     };
     let parts = from_bytes(&bytes);
-    Ok(parts.and_then(|(made, parts)| (made == VERSION && parts.picture == hash).then_some(parts)))
+    let ours = |made: &str| READS.contains(&made);
+    Ok(parts.and_then(|(made, parts)| (ours(&made) && parts.picture == hash).then_some(parts)))
 }
 
 /// Parts as kept ([`cache::frame`]d, `JDLS`): a text of what made them,
-/// the picture's hash, its split and heads (each number as it reads back
-/// exactly) and palette; then its nearness (16 bits), and where in layers
-/// its layers' shares and plate, as PNGs.
+/// the picture's hash, its heads (each number as it reads back exactly)
+/// and palette; then its nearness (16 bits) as a PNG.
 pub fn to_bytes(made: &str, p: &Derived) -> Vec<u8> {
-    let split = match &p.split {
-        Split::Warp => "warp".to_owned(),
-        Split::Layers { cuts, .. } => match cuts {
-            Cuts::Two(c) => format!("two {c}"),
-            Cuts::Three(a, b) => format!("three {a} {b}"),
-        },
-    };
-    let mut meta = format!("made {made}\npicture {}\nsplit {split}\n", p.picture);
+    let mut meta = format!("made {made}\npicture {}\n", p.picture);
     for head in &p.heads {
         let [x, y, w, h] = head.face;
         meta += &format!("head {x} {y} {w} {h} {}\n", head.near);
     }
     meta += &format!("palette {}\n", palette_text(&p.palette));
-    let mut parts = vec![meta.into_bytes(), near_png(&p.near)];
-    if let Split::Layers { alphas, plate, .. } = &p.split {
-        parts.push(png(|c| alphas.write_to(c, ImageFormat::Png)));
-        parts.push(png(|c| plate.write_to(c, ImageFormat::Png)));
-    }
-    let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
-    cache::frame(MAGIC, &cache::SCENE_PARTS, &parts)
+    cache::frame(
+        MAGIC,
+        &cache::SCENE_PARTS,
+        &[meta.as_bytes(), &near_png(&p.near)],
+    )
 }
 
-/// What made parts and the parts, from [`to_bytes`]'s bytes, when of this
-/// layout.
+/// What made parts and the parts, from [`to_bytes`]'s bytes, when of a
+/// layout this player reads: its own, or the first's
+/// ([`cache::SCENE_PARTS`]), whose split line and, for a picture in layers,
+/// its layers' shares and plate after the nearness are not read.
 pub fn from_bytes(bytes: &[u8]) -> Option<(String, Derived)> {
     let parts = cache::unframe(bytes, MAGIC, &cache::SCENE_PARTS)?;
     let (meta, rest) = parts.split_first()?;
@@ -170,30 +162,12 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Derived)> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let decode = |b: &[u8]| image::load_from_memory_with_format(b, ImageFormat::Png).ok();
-    let (kind, cuts) = field("split")?.split_once(' ').unwrap_or(("warp", ""));
-    let cuts = match (kind, &numbers(cuts)?[..]) {
-        ("warp", []) => None,
-        ("two", &[c]) => Some(Cuts::Two(c)),
-        ("three", &[a, b]) => Some(Cuts::Three(a, b)),
-        _ => return None,
-    };
-    let split = match (cuts, rest) {
-        (None, [_]) => Split::Warp,
-        (Some(cuts), [_, alphas, plate]) => Split::Layers {
-            cuts,
-            alphas: decode(alphas)?.to_luma_alpha8(),
-            plate: decode(plate)?.to_rgb8(),
-        },
-        _ => return None,
-    };
     Some((
         made,
         Derived {
             picture,
             near: near_from(rest.first()?)?,
             heads,
-            split,
             palette: palette_from(field("palette")?),
         },
     ))

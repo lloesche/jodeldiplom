@@ -465,9 +465,8 @@ impl StoryStand {
         match self {
             StoryStand::Off | StoryStand::Waiting { of: 0, .. } => None,
             StoryStand::Making(step) => Some(step.caption()),
-            // Every scene drawn: only their taking apart (depth and
-            // cut-outs, for the parallax) is left, in the scenes' models'
-            // turn.
+            // Every scene drawn: only their taking apart (their depth, for
+            // the parallax) is left, in the scenes' model's turn.
             StoryStand::Waiting { drawn, of } if drawn == of => {
                 Some(format!("{of} scenes drawn; the parallax waits its turn"))
             }

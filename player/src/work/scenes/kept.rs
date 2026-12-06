@@ -2,7 +2,7 @@
 //! ([`crate::store::pieces`], `scene-layers`): a set, each member the parts
 //! kept beside a picture (`<picture>.parts`), named in the piece's manifest.
 //!
-//! Which parts stand is each file's own to say (made by [`super::VERSION`]
+//! Which parts stand is each file's own to say (made by a version [`super::READS`] reads,
 //! from the picture of the hash it holds: [`super::parts_kept`]); the
 //! manifest says which files are the piece's, so that the sweep leaves
 //! them and lets the others go. A picture drawn again is taken apart again

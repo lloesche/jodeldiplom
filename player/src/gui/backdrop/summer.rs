@@ -1,11 +1,11 @@
 //! Summer's shader over the backdrop ([`super::theme_shader`]): the
-//! orange-teal "Miami" film grade, the sun flaring in the top right
-//! corner and the heat shimmering along the bottom.
+//! orange-teal "Miami" look's teal corners, the sun flaring in the top
+//! right corner and the heat shimmering along the bottom.
 //!
-//! - **The grade:** a wash over the picture, teal above and away from the
-//!   sun, warm orange near it and low down, a darker teal in the corners
-//!   (with the theme's warm [`crate::theme::Grade`] over the story's
-//!   scenes, the picture's shadows go teal and its light orange).
+//! - **The corners:** a light shade of teal in from the corners, darker
+//!   teal away from the sun, warmer near it and low down; the middle of
+//!   the picture left as it is (the theme's warm [`crate::theme::Grade`]
+//!   makes the story's scenes more orange, their contrast kept).
 //! - **The sun:** its disc of warm clay in the corner (on the stage,
 //!   [`felt`]), a halo round it near
 //!   and far, two sets of soft rays turning slowly the opposite ways, and
@@ -57,12 +57,11 @@ const GHOSTS: [(f32, f32, [f32; 3]); 3] = [
     (1.65, 0.035, [1.0, 0.4, 0.72]),
 ];
 const GHOST_LIGHT: f32 = 0.07;
-/// The grade's teal and orange (sRGB), how much of them the picture takes
-/// (all over, and more in the corners).
+/// The corners' teal and orange (sRGB), and how much of them the picture
+/// takes in its corners (none in its middle).
 const TEAL: [f32; 3] = [0.0, 0.36, 0.44];
 const ORANGE: [f32; 3] = [1.0, 0.55, 0.22];
-const WASH: f32 = 0.12;
-const VIGNETTE: f32 = 0.18;
+const VIGNETTE: f32 = 0.15;
 /// Where the heat starts down the picture (a share of the height), how
 /// much lighter and darker its bands make it, and its haze.
 const HEAT_FROM: f32 = 0.76;
@@ -89,7 +88,7 @@ pub fn shade(px: (f32, f32), size: (f32, f32), time: f32, m: &Music) -> [f32; 4]
     let (dx, dy) = ((px.0 - sx) / h, (px.1 - sy) / h);
     let d = (dx * dx + dy * dy).sqrt();
     let v = px.1 / h;
-    // The wash.
+    // The corners.
     let warm = sat(1.0 - d / 1.1);
     let toward = sat(warm * 0.9 + 0.45 * smoothstep(0.55, 1.0, v));
     let (ex, ey) = (px.0 / w - 0.5, v - 0.5);
@@ -99,7 +98,7 @@ pub fn shade(px: (f32, f32), size: (f32, f32), time: f32, m: &Music) -> [f32; 4]
         TEAL.map(|c| c * 0.3),
         corner * 0.6,
     );
-    let a = WASH + VIGNETTE * corner;
+    let a = VIGNETTE * corner;
     let c = [tint[0] * a, tint[1] * a, tint[2] * a, a];
     // The heat.
     let zone = smoothstep(HEAT_FROM, 1.0, v);
@@ -181,7 +180,6 @@ const SUMMER_GHOSTS: u32 = {n}u;
 const SUMMER_GHOST_LIGHT: f32 = {GHOST_LIGHT:?};
 const SUMMER_TEAL: vec3<f32> = {};
 const SUMMER_ORANGE: vec3<f32> = {};
-const SUMMER_WASH: f32 = {WASH:?};
 const SUMMER_VIGNETTE: f32 = {VIGNETTE:?};
 const SUMMER_HEAT_FROM: f32 = {HEAT_FROM:?};
 const SUMMER_HEAT_LIGHT: f32 = {HEAT_LIGHT:?};
@@ -204,13 +202,13 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
     let q = (px - sun) / h;
     let d = sqrt(q.x * q.x + q.y * q.y);
     let v = px.y / h;
-    // The wash.
+    // The corners.
     let warm = clamp(1.0 - d / 1.1, 0.0, 1.0);
     let toward = clamp(warm * 0.9 + 0.45 * smoothstep(0.55, 1.0, v), 0.0, 1.0);
     let e = vec2<f32>(px.x / w - 0.5, v - 0.5);
     let corner = smoothstep(0.3, 0.75, sqrt(e.x * e.x + e.y * e.y));
     let tint = mix(mix(SUMMER_TEAL, SUMMER_ORANGE, toward), SUMMER_TEAL * 0.3, corner * 0.6);
-    let a = SUMMER_WASH + SUMMER_VIGNETTE * corner;
+    let a = SUMMER_VIGNETTE * corner;
     var c = vec4<f32>(tint * a, a);
     // The heat.
     let zone = smoothstep(SUMMER_HEAT_FROM, 1.0, v);
@@ -337,8 +335,8 @@ mod tests {
 
     /// The sun flares in the top right corner: round its disc (clay on the
     /// stage, [`felt`]) the light is bright, far brighter than in the top
-    /// left; the picture everywhere covered a little (the grade), never
-    /// much.
+    /// left; the picture covered only towards its corners and in the heat,
+    /// never much, its middle not at all (no veil over the whole of it).
     #[test]
     fn the_sun_flares_in_the_top_right_corner() {
         let sun = at((SUN.0 * SIZE.0, SUN.1 * SIZE.1), 3.0);
@@ -350,17 +348,18 @@ mod tests {
             let px = (fract(f * 0.613) * SIZE.0, fract(f * 0.377) * SIZE.1);
             let c = at(px, f * 0.1);
             assert!(c.iter().all(|v| v.is_finite() && *v >= 0.0), "{px:?} {c:?}");
-            assert!((0.1..0.45).contains(&c[3]), "{px:?} {c:?}");
+            assert!((0.0..0.3).contains(&c[3]), "{px:?} {c:?}");
         }
+        let middle = at((SIZE.0 * 0.5, SIZE.1 * 0.45), 3.0);
+        assert_eq!(middle[3], 0.0, "{middle:?}");
     }
 
-    /// The grade is teal above, away from the sun, and warm low down: its
-    /// colour bluer than red at the top left, redder than blue at the
-    /// bottom's middle.
+    /// The corners are teal away from the sun, and warm low down: bluer
+    /// than red at the top left, redder than blue at the bottom.
     #[test]
-    fn the_wash_is_teal_above_and_warm_low_down() {
-        let top = at((SIZE.0 * 0.15, SIZE.1 * 0.2), 0.0);
-        assert!(top[2] > top[0] * 2.0, "{top:?}");
+    fn the_corners_are_teal_above_and_warm_low_down() {
+        let top = at((SIZE.0 * 0.03, SIZE.1 * 0.04), 0.0);
+        assert!(top[2] > top[0] * 2.0 && top[3] > 0.05, "{top:?}");
         let low = at((SIZE.0 * 0.5, SIZE.1 * 0.97), 0.0);
         assert!(low[0] > low[2] * 1.5, "{low:?}");
     }

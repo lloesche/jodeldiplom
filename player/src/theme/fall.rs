@@ -52,9 +52,12 @@ pub static FALL: Theme = Theme {
     flight: Flight::Crows,
     shader: Some(&crate::gui::backdrop::leaves::SHADER),
     felt: Some(crate::gui::backdrop::leaves::felt),
+    // Warm and a little muted, the contrast a little up.
     grade: Grade {
-        tint: [1.0, 0.8, 0.55],
-        amount: 0.4,
+        saturation: 0.92,
+        tint: [1.1, 0.99, 0.82],
+        contrast: 1.06,
+        light: 1.0,
     },
     diploma: Diploma {
         border: Some(([0.6, 0.3, 0.14], [0.78, 0.42, 0.2])),

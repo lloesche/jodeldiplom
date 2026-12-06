@@ -4,9 +4,9 @@
 //! window ([`ground`]); with it the song's story, its scenes
 //! ([`crate::work::scenes`]) each filling the window in turn, cut in on the
 //! song's bars through the whole song ([`scenes`]), moving with the music:
-//! the camera pushing slowly at the song's tempo and kicked by the beat, a
-//! cut landing with a punch, the layers' edges lit on a bar's first beat
-//! harder as the singer climbs the tiers, a phrase landing flaring it, a
+//! a slow Ken Burns at the song's tempo, the camera kicked by the beat and
+//! thumped by the kick drum, harder as the singer climbs the tiers, a cut
+//! landing with a punch, a phrase landing flaring it, a
 //! section begun and the singer's glow lifting its light ([`music`],
 //! [`pulse`]). The theme's own shader draws over either, in the mode and
 //! not on the Shader tab ([`theme_shader`]: Classic's spotlights,
@@ -197,9 +197,9 @@ pub struct Cue {
     /// [`crate::tiers::TierSpec::glow`]), a section begun or a phrase
     /// landed since the last frame, the music's clock.
     pub heard: Hearing,
-    /// The theme's grade ([`crate::theme::Theme::grade`]; all 0, the
-    /// default: none), the scenes graded by it this frame.
-    pub grade: [f32; 4],
+    /// The theme's grade ([`crate::theme::Theme::grade`]; the default:
+    /// none), the scenes graded by it this frame.
+    pub grade: crate::theme::Grade,
     /// The theme's shader over the backdrop (none: none).
     pub shader: Option<&'static theme_shader::Shader>,
     /// The look and its music this frame (none: no look).
@@ -385,7 +385,7 @@ impl Visualiser {
                 phrase,
                 music,
             },
-            grade: state.theme().grade.uniform(),
+            grade: state.theme().grade,
             shader: shader_for(state),
             look,
             at: heard,
@@ -476,3 +476,5 @@ impl Visualiser {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_picture;

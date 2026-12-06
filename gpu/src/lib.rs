@@ -8,7 +8,7 @@
 //! - the speech model of [`jodel_lyrics::speech`] ([`GpuSpeech`],
 //!   `speech.rs`) and the speech recogniser of [`jodel_lyrics::asr`]
 //!   ([`GpuAsr`], `asr/`);
-//! - the story scenes' depth and cut-out ([`GpuDepth`], [`GpuMatte`], `vision/`);
+//! - the story scenes' depth ([`GpuDepth`], `vision/`);
 //! - the karaoke story mode's language model, Gemma 4 E4B's text decoder
 //!   ([`Gemma`], `llm/`);
 //! - the karaoke story's pictures, FLUX.2 [klein] 4B ([`image`]: its text
@@ -27,9 +27,9 @@
 //! separators ([`GpuSeparator::shared`] and [`GpuSeparator::background`])
 //! and the beat network ([`GpuNetwork::shared`]) so; the caller keeps the
 //! others, each saying when its device is lost ([`OnDevice`]:
-//! [`GpuSpeech`], [`GpuAsr`], [`GpuDepth`], [`GpuMatte`], [`Gemma`], the
-//! picture model's parts). The devices the vision networks and the
-//! picture model's parts share are set up again the same way.
+//! [`GpuSpeech`], [`GpuAsr`], [`GpuDepth`], [`Gemma`], the picture
+//! model's parts). The vision network's device and the one the picture
+//! model's parts share are set up again the same way.
 //!
 //! The GPU is chosen once a process ([`chosen`], `device.rs`): one `wgpu`
 //! instance, the adapters listed once, the best one kept, and every
@@ -84,4 +84,4 @@ pub use precision::Precision;
 pub use resident::{Footprint, Resident};
 pub use separator::GpuSeparator;
 pub use speech::GpuSpeech;
-pub use vision::{GpuDepth, GpuMatte};
+pub use vision::GpuDepth;

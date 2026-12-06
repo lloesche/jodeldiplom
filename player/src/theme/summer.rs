@@ -3,9 +3,9 @@
 //! orange into hot pink (the screen's edges, the lane's flames, the line
 //! sung), the marquee is rings of neon tube, pink and teal in turn, the
 //! coins seashells and starfish, the flight beach balls bouncing in. The
-//! backdrop is graded orange-teal, and its shader
-//! ([`crate::gui::backdrop::summer`]) washes it teal above and warm low
-//! down, flares the sun in its top right corner and lets the heat shimmer
+//! backdrop is graded more orange, and its shader
+//! ([`crate::gui::backdrop::summer`]) shades its corners lightly teal,
+//! flares the sun in its top right corner and lets the heat shimmer
 //! along its bottom. The diploma has a sun stamped on it for its seal and
 //! palm leaves on its corners.
 //!
@@ -58,11 +58,13 @@ pub static SUMMER: Theme = Theme {
     flight: Flight::BeachBalls,
     shader: Some(&crate::gui::backdrop::summer::SHADER),
     felt: Some(crate::gui::backdrop::summer::felt),
-    // Warm: the desaturated colours tinted orange (the shader's wash puts
-    // the teal in above).
+    // Warm: everything more orange, the colour and the contrast a little up
+    // (the shader's corners put the teal in).
     grade: Grade {
-        tint: [1.08, 0.86, 0.7],
-        amount: 0.35,
+        saturation: 1.06,
+        tint: [1.14, 1.0, 0.8],
+        contrast: 1.08,
+        light: 1.0,
     },
     diploma: Diploma {
         trim: Trim::Sun,

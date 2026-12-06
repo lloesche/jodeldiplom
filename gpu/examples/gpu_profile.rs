@@ -2,23 +2,23 @@
 //! whole track, the beat network over its spectrogram, the speech
 //! recogniser over the separated voice (its transcript and its glimpses,
 //! as the player hears them), the speech model over the voice, and the
-//! cover's depth and cut-out (on a generated picture: they run at fixed
-//! sizes). For each, the wall time of a run (after a first one that sets
-//! its plans up) with the GPU's submissions and waits, then a second run
-//! profiled ([`jodel_gpu::profile`]): the GPU time of each kernel.
+//! cover's depth (on a generated picture: it runs at a fixed size). For
+//! each, the wall time of a run (after a first one that sets its plans up)
+//! with the GPU's submissions and waits, then a second run profiled
+//! ([`jodel_gpu::profile`]): the GPU time of each kernel.
 //!
 //! ```text
 //! cargo run --release -p jodel-gpu --example gpu_profile -- SONG MODELS [NETWORK...]
 //! ```
 //!
 //! `MODELS` is the player's models folder (the packed recogniser, the
-//! speech model, the depth and cut-out checkpoints); `NETWORK`s pick some
+//! speech model, the depth checkpoint); `NETWORK`s pick some
 //! of `stems`, `beats`, `asr`, `speech`, `vision` (all by default).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use jodel_gpu::{profile, GpuAsr, GpuDepth, GpuMatte, GpuNetwork, GpuSeparator, GpuSpeech};
+use jodel_gpu::{profile, GpuAsr, GpuDepth, GpuNetwork, GpuSeparator, GpuSpeech};
 use jodel_lyrics::aligner::Acoustic;
 use jodel_playback::{Resampler, Source, Stem, StereoFeed};
 use jodel_rhythm::stems::{Splitter, StemBlock};
@@ -240,11 +240,9 @@ fn main() {
     }
     if wanted("vision") {
         let image = cover();
-        let open = |name: &str| jodel_tensors::SafeTensors::open(&models.join(name)).unwrap();
-        let depth = GpuDepth::new(&open("da3-small.safetensors")).unwrap();
+        let checkpoint =
+            jodel_tensors::SafeTensors::open(&models.join("da3-small.safetensors")).unwrap();
+        let depth = GpuDepth::new(&checkpoint).unwrap();
         measure("depth", || (), none, || depth.depth(&image).unwrap());
-        depth.release();
-        let matte = GpuMatte::new(&open("ben2-base.safetensors")).unwrap();
-        measure("matte", || (), none, || matte.matte(&image).unwrap());
     }
 }

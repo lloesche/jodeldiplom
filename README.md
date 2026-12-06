@@ -126,10 +126,10 @@ its `make.py` with FFmpeg) and two PCM FLAC files (`pcm`, made by its
 | `jodel-output` | [output](output) | shared PCM output through the system's mixer (WASAPI, Core Audio HAL, ALSA default), the mixer, microphone input with echo cancellation and singer isolation |
 | `jodel-playback` | [playback](playback) | the playback engine: files to the device, the rate policy, the resampler, gapless track changes, seeks, jumps, stems, transitions, events timed to what is heard |
 | `jodel-rhythm` | [rhythm](rhythm) | beat, downbeat, tempo, key and pitch analysis, and the stem separator on the CPU, in plain Rust |
-| `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth, cut-out and picture models), a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
+| `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth and picture models), a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
 | `jodel-dsp` | [dsp](dsp) | the signal tools the audio crates share: the FFTs, the windows, the mel scale, xorshift, FNV-1a, WAV files and the 24-bit full scale |
 | `jodel-testkit` | [testkit](testkit) | what the tests share (a dev-dependency only): one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts |
-| `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth and cut-out models, the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
+| `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth model, the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
 | `jodel-lyrics` | [lyrics](lyrics) | lyrics for karaoke: LRC in and out, tokens for a speech model, forced alignment of words, the speech recogniser and its 4-bit packing |
 | `jodel-synth` | [synth](synth) | a small real-time synthesizer for the karaoke game's sound effects: engines of our own, a voice host, a bus of chorus, delay, hall and dynamics |
 | `jodeldiplom` | [player](player) | the player: the window on its UI core and widgets, the browser, queue, Transition tab, karaoke, setup |
@@ -161,11 +161,10 @@ Two speech models are not in the repository; the player's setup downloads
 them from Hugging Face and checks their SHA-256s: `facebook/wav2vec2-base-960h`
 (Apache 2.0) for the word timing, and `Qwen/Qwen3-ASR-0.6B` (at a fixed
 revision) for the speech recogniser, which setup packs at 4 bits into
-`qwen3-asr-0.6b-q4.jdlasr` in the data folder. Nor are the two models that
-take a karaoke story's scenes apart for the game's background, downloaded
-the same way at fixed revisions: `depth-anything/DA3-SMALL` (Depth Anything 3 Small, Apache 2.0)
-as `da3-small.safetensors` and `PramaLLC/BEN2` (BEN2 Base, MIT) as
-`ben2-base.safetensors`. Nor are karaoke story mode's models, downloaded the
+`qwen3-asr-0.6b-q4.jdlasr` in the data folder. Nor is the model that
+finds the depth of a karaoke story's scenes for the game's background,
+downloaded the same way at a fixed revision: `depth-anything/DA3-SMALL`
+(Depth Anything 3 Small, Apache 2.0) as `da3-small.safetensors`. Nor are karaoke story mode's models, downloaded the
 same way at fixed revisions, as published, into `story/` in the data
 folder's `models`: its language model Gemma 4 E4B-it (Google DeepMind,
 Apache 2.0) as Unsloth's 4-bit `gemma-4-E4B-it-Q4_K_M.gguf`

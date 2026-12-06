@@ -25,7 +25,7 @@
 //! 3. then every song's pictures, by the image model ([`Stage::StoryDraw`],
 //!    [`Drawing::draw`]), and its scenes described ([`Drawing::keep`]);
 //! 4. then every song's scenes taken apart for the backdrop by the depth
-//!    and cut-out models ([`Stage::Scenes`], [`scenes::take_apart`]), the
+//!    model ([`Stage::Scenes`], [`scenes::take_apart`]), the
 //!    song told ready and the song playing's story told of it
 //!    ([`OnDrawn`]).
 //!

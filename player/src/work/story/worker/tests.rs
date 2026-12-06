@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use jodel_gpu::image::{Embeds, Picture};
 use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::vision::{Depth, Matte};
+use jodel_gpu::vision::Depth;
 use jodel_lyrics::{Line as Sung, Source, Word};
 use jodel_testkit::TempDir;
 
@@ -169,7 +169,7 @@ impl Painter for Paints<'_> {
 /// How much smaller the stand-in painter paints than asked.
 const SMALL: usize = 16;
 
-/// The scenes' stand-in nets ([`ByRed`]'s depth and matte) finding no
+/// The scenes' stand-in nets ([`ByRed`]'s depth) finding no
 /// faces: the built-in face detector is the scenes' own to test, and on
 /// every scene of a round it was most of these tests' time (a debug
 /// build's network on the processor, slower still on a loaded machine).
@@ -178,10 +178,6 @@ struct Faceless(ByRed);
 impl scenes::SceneNets for Faceless {
     fn depth(&self, picture: &Rgb) -> Result<Depth, String> {
         self.0.depth(picture)
-    }
-
-    fn matte(&self, picture: &Rgb) -> Result<Matte, String> {
-        self.0.matte(picture)
     }
 
     fn faces(&self, _: &image::RgbImage) -> Vec<scenes::Face> {

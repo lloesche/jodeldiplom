@@ -7,9 +7,8 @@
 //! speech recogniser that checks fetched lyrics belong to the song
 //! ([`crate::work::lyrics::models::ASR_FILE`]), and where the machine has a
 //! usable GPU karaoke story mode's language and image models
-//! ([`crate::work::story_models`]) and the depth and cut-out models that
-//! take its scenes apart ([`crate::work::scenes::DEPTH_FILE`],
-//! [`crate::work::scenes::MATTE_FILE`]). A model is one file,
+//! ([`crate::work::story_models`]) and the depth model its scenes move by
+//! ([`crate::work::scenes::DEPTH_FILE`]). A model is one file,
 //! or a folder of files as its repository has them; every downloaded
 //! file's name, length and SHA-256 is built in. The recogniser is packed
 //! here from its checked download; nothing outside pins what it packs to,

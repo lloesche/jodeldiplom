@@ -8,8 +8,7 @@
 //! on a bar's first (as sure as the beat grid is). The highlights bloom:
 //! a petal turned full to the light glows softly round itself, each mote
 //! has a soft halo, and a soft morning glow lies in the top left corner.
-//! Under it all a light pastel lift: the picture taken a little towards a
-//! pale blossom pink, its shadows lifted.
+//! Between them the picture is left as it is.
 //!
 //! Each layer is a grid of cells moving with the breeze, a petal or a mote
 //! in some of them, each wholly inside its cell (its glow gone before the
@@ -80,15 +79,13 @@ const PETAL_SIZE: f32 = 0.17;
 /// most (shares of its cell).
 const OFF: f32 = 0.15;
 const SWAY: f32 = 0.07;
-/// The colours (sRGB): a blossom's pink, a petal's cream white, the lift,
-/// the pollen and the morning glow.
+/// The colours (sRGB): a blossom's pink, a petal's cream white, the pale
+/// pink the far petals fade towards, the pollen and the morning glow.
 const PINK: [f32; 3] = [1.0, 0.72, 0.84];
 const CREAM: [f32; 3] = [1.0, 0.9, 0.94];
-const LIFT_RGB: [f32; 3] = [1.0, 0.92, 0.95];
+const PALE: [f32; 3] = [1.0, 0.92, 0.95];
 const POLLEN_RGB: [f32; 3] = [1.0, 0.93, 0.6];
 const SUN_RGB: [f32; 3] = [1.0, 0.94, 0.82];
-/// How much of the picture the lift covers.
-const LIFT: f32 = 0.1;
 /// How bright a petal's glow is, turned full to the light; a mote's core
 /// and halo; the morning glow.
 const PETAL_BLOOM: f32 = 0.16;
@@ -159,7 +156,7 @@ fn petal(px: (f32, f32), h: f32, time: f32, k: usize) -> ([f32; 3], f32, [f32; 3
     let root = 0.86 + 0.14 * smoothstep(-1.0, 0.0, u);
     let tone = (0.8 + 0.22 * tumble) * root;
     let col = mix3(PINK, CREAM, r(6)).map(|v| v * tone);
-    let col = mix3(col, LIFT_RGB, 0.35 * l.far);
+    let col = mix3(col, PALE, 0.35 * l.far);
     let lit = tumble * tumble * tumble * tumble;
     let glow = PETAL_BLOOM * lit * fall(d.max(0.0) / (0.4 * len)) * edged(q, size);
     (col, cover, col.map(|v| v * glow))
@@ -199,13 +196,13 @@ fn pollen(px: (f32, f32), h: f32, time: f32, lift: f32) -> [f32; 3] {
     light
 }
 
-/// The petals, the pollen, the glow and the lift at pixel `px` of a target
+/// The petals, the pollen and the glow at pixel `px` of a target
 /// `size` (pixels) at `time` seconds (the song's), with the music `m`:
 /// premultiplied colour and cover, in the stage's colours.
 pub fn shade(px: (f32, f32), size: (f32, f32), time: f32, m: &Music) -> [f32; 4] {
     let h = size.1.max(1.0);
-    let mut rgb = LIFT_RGB.map(|c| c * LIFT);
-    let mut cover = LIFT;
+    let mut rgb = [0.0f32; 3];
+    let mut cover = 0.0f32;
     let mut light = [0.0f32; 3];
     for k in 0..SHADED {
         let (col, a, glow) = petal(px, h, time, k);
@@ -252,10 +249,9 @@ const PETALS_OFF: f32 = {OFF:?};
 const PETALS_SWAY: f32 = {SWAY:?};
 const PETALS_PINK: vec3<f32> = {pink};
 const PETALS_CREAM: vec3<f32> = {cream};
-const PETALS_LIFT_RGB: vec3<f32> = {lift_rgb};
+const PETALS_PALE: vec3<f32> = {pale};
 const PETALS_POLLEN_RGB: vec3<f32> = {pollen_rgb};
 const PETALS_SUN_RGB: vec3<f32> = {sun_rgb};
-const PETALS_LIFT: f32 = {LIFT:?};
 const PETALS_BLOOM: f32 = {PETAL_BLOOM:?};
 const PETALS_MOTE_CORE: f32 = {MOTE_CORE:?};
 const PETALS_MOTE_HALO: f32 = {MOTE_HALO:?};
@@ -273,8 +269,8 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
 {pollen}
     );
     let h = max(size.y, 1.0);
-    var rgb = PETALS_LIFT_RGB * PETALS_LIFT;
-    var cover = PETALS_LIFT;
+    var rgb = vec3<f32>(0.0);
+    var cover = 0.0;
     var light = vec3<f32>(0.0);
     for (var k = 0u; k < PETALS_LAYERS; k = k + 1u) {{
         let p = petals_petal(px, h, time, k, layers[2u * k], layers[2u * k + 1u].x);
@@ -295,7 +291,7 @@ fn theme_shade(px: vec2<f32>, size: vec2<f32>, time: f32, m: Music) -> vec4<f32>
         np = POLLEN.len(),
         pink = v3(PINK),
         cream = v3(CREAM),
-        lift_rgb = v3(LIFT_RGB),
+        pale = v3(PALE),
         pollen_rgb = v3(POLLEN_RGB),
         sun_rgb = v3(SUN_RGB),
         layers = layers.join(",\n"),
@@ -363,7 +359,7 @@ fn petals_petal(px: vec2<f32>, h: f32, time: f32, k: u32, l: vec4<f32>, far: f32
     let root = 0.86 + 0.14 * smoothstep(-1.0, 0.0, u);
     let tone = (0.8 + 0.22 * tumble) * root;
     var col = mix(PETALS_PINK, PETALS_CREAM, r6) * tone;
-    col = mix(col, PETALS_LIFT_RGB, 0.35 * far);
+    col = mix(col, PETALS_PALE, 0.35 * far);
     let lit = tumble * tumble * tumble * tumble;
     let glow = PETALS_BLOOM * lit * petals_fall(max(d, 0.0) / (0.4 * len)) * petals_edged(q, size);
     o.col = col;
@@ -497,21 +493,22 @@ mod tests {
         shade(px, SIZE, t, &Music::NEUTRAL)
     }
 
-    /// Everywhere at least the lift (a pale pink over a little of the
-    /// picture); petals cover more in some places; their light within bounds.
+    /// Petals cover the picture in some places; between them it is not
+    /// covered at all (no veil over the whole of it); their light within
+    /// bounds.
     #[test]
-    fn a_pastel_lift_under_the_petals() {
+    fn the_picture_is_bare_between_the_petals() {
         let (mut petals, mut bare) = (0, 0);
         for k in 0..4000 {
             let f = k as f32;
             let px = ((f * 0.613).fract() * SIZE.0, (f * 0.377).fract() * SIZE.1);
             let c = at(px, 7.0);
-            assert!(c[3] >= LIFT - 1e-6 && c[3] <= 1.0, "{c:?}");
+            assert!((0.0..=1.0).contains(&c[3]), "{c:?}");
             assert!(c[..3].iter().all(|v| (0.0..2.5).contains(v)), "{c:?}");
-            if c[3] > LIFT + 0.3 {
+            if c[3] > 0.3 {
                 petals += 1;
                 assert!(c[0] >= c[2] * 0.9, "pink, not blue: {c:?}");
-            } else if c[3] < LIFT + 1e-4 {
+            } else if c[3] == 0.0 {
                 bare += 1;
             }
         }
@@ -527,7 +524,7 @@ mod tests {
                 .map(|k| {
                     let f = k as f32;
                     let px = ((f * 0.613).fract() * SIZE.0, (f * 0.377).fract() * SIZE.1);
-                    at(px, t)[3] > LIFT + 0.2
+                    at(px, t)[3] > 0.2
                 })
                 .collect()
         };
@@ -537,8 +534,8 @@ mod tests {
         assert!(differ(&a, &b) * 4 < differ(&a, &c), "slowly");
     }
 
-    /// The pollen and the petals' glow are light: brighter than the lift
-    /// alone somewhere bare, and the motes brighter on a bar's first beat.
+    /// The pollen and the petals' glow are light: some light somewhere
+    /// bare, and the motes brighter on a bar's first beat.
     #[test]
     fn the_highlights_bloom_and_the_motes_kick() {
         let one = Music {
@@ -556,7 +553,7 @@ mod tests {
             );
             let (still, beat) = (at(px, 3.0), shade(px, SIZE, 3.0, &one));
             assert!(beat[1] >= still[1] - 1e-6);
-            if still[3] < LIFT + 1e-4 && still[1] > LIFT * LIFT_RGB[1] + 0.01 {
+            if still[3] == 0.0 && still[1] > 0.01 {
                 glowing += 1;
             }
             kicked += usize::from(beat[1] > still[1] + 0.01);
@@ -569,7 +566,7 @@ mod tests {
     fn its_samples_reach_the_petals() {
         let s = samples();
         let petals = (s.iter())
-            .filter(|s| shade(s.px, s.size, s.time, &s.music)[3] > LIFT + 0.3)
+            .filter(|s| shade(s.px, s.size, s.time, &s.music)[3] > 0.3)
             .count();
         assert!(petals > 15, "{petals}");
     }

@@ -1,10 +1,10 @@
-//! Masks on a picture, as the taking apart of a story's scene works them:
-//! a picture's size and its lengths at a 1024's ([`Size`]), a face's box
+//! Masks on a picture, as a story's scene's heads are held with them: a
+//! picture's size and its lengths at a 1024's ([`Size`]), a face's box
 //! grown ([`face_rect`]), the median nearness in a box ([`median_in`]),
 //! the parts of a mask and the part joined to a point ([`parts`],
-//! [`joined`]), masks grown, shrunk and blurred.
+//! [`joined`]), masks grown and blurred.
 
-use super::fill::{box_blur, dilate, Planes};
+use super::planes::{box_blur, dilate, Planes};
 
 /// A box on a picture: left, top, right, bottom (the last two past it).
 pub type Rect = (usize, usize, usize, usize);
@@ -74,12 +74,6 @@ pub fn grow(mask: &[bool], size: Size, r: usize) -> Vec<bool> {
         .into_iter()
         .map(|v| v > 0.5)
         .collect()
-}
-
-/// `mask` shrunk by `r` pixels each way (its outside grown).
-pub fn shrink(mask: &[bool], size: Size, r: usize) -> Vec<bool> {
-    let outside: Vec<bool> = mask.iter().map(|&m| !m).collect();
-    grow(&outside, size, r).iter().map(|&o| !o).collect()
 }
 
 /// `mask` blurred over `r` pixels: 0 to 1.

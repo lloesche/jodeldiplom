@@ -521,7 +521,7 @@ budget in each run (the bright run's Diva scene once, 6.8 ms in its
 `composite` step, a step Spring draws nothing new in; the dark run's
 `all` scene once, 4.7 ms in all), the machine's. The Mac's numbers are
 to be measured. Summer's shader over
-the backdrop (`gui::backdrop::summer`) is a wash, one value noise a
+the backdrop (`gui::backdrop::summer`) is its corners' shade, one value noise a
 pixel for the heat, the sun's halo and rays and three lens ghosts; its
 neon rings and the tube along the row a shape of the bulbs' pass (its
 row hook), its seashells and starfish a dress of the coins, its beach
@@ -565,11 +565,11 @@ over it where there is one (a theme's); until the story is there, the plain grad
 stretched over it (one pass). A scene shows all through the song (the
 first from its start, each on till the next), so the cover's card is
 gone (November 2026); without the game the backdrop is the blurred
-cover's small ground alone, stretched, as it always was. A warp reads the
-shape once and the picture once; three layers read the shape six
-times (three of them a blurred level), the plate three and the picture
-twice. A scene is sent over ahead of its cut, a texture a frame (the
-picture, the plate, the shape, each with its levels made on the GPU),
+cover's small ground alone, stretched, as it always was. A scene reads
+its shape once (at a blurred level) and its picture once (December 2026:
+the layers, which read the shape six times and a plate besides, are
+gone). A scene is sent over ahead of its cut, a texture a frame (the
+picture, then the shape, each with its levels made on the GPU),
 so no frame sends a whole one; only the scene the story starts on (the
 story come while its song plays) is sent whole on its frame. Before the
 cover went, `frame_cost`'s `story` scene (the normal one over three
@@ -814,8 +814,7 @@ never run while Karaoke mode holds the card, not even for the song sung,
 and only the song's light jobs do there.
 What going back costs after the mode, the models loaded again from the
 file cache on the 5080: the text encoder 2.2 to 2.4 s, klein's drawer
-2.4 to 2.6 s, Gemma 3.1 to 4.3 s, the depth model 0.3 to 0.9 s, the
-cut-out 1.0 to 2.2 s.
+2.4 to 2.6 s, Gemma 3.1 to 4.3 s, the depth model 0.3 to 0.9 s.
 
 ## The menus' felt and clay (stage 2, November 2026)
 

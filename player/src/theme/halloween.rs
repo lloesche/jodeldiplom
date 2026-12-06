@@ -56,9 +56,12 @@ pub static HALLOWEEN: Theme = Theme {
     always: &[Use::of(Fx::Fog, 0.8)],
     shader: None,
     felt: Some(crate::gui::backdrop::moon::felt),
+    // Moonlit: much of the colour gone, cold blue, darker, its blacks deep.
     grade: Grade {
-        tint: [0.5, 0.66, 0.95],
-        amount: 0.8,
+        saturation: 0.5,
+        tint: [0.84, 0.97, 1.22],
+        contrast: 1.14,
+        light: 0.92,
     },
     ui: Ui {
         ground: Color::from_rgb8(0x20, 0x16, 0x29),

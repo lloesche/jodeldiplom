@@ -1,34 +1,27 @@
-//! The pictures' vision networks on the GPU (a karaoke story's scenes taken
-//! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`) and
-//! BEN2 Base (its subject's matte, [`GpuMatte`], `matte.rs` with the Swin
-//! backbone in `swin.rs`).
+//! The pictures' vision network on the GPU (a karaoke story's scenes taken
+//! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`).
 //!
-//! All run on one small set of kernels (`prelude.wgsl` and
+//! It runs on one small set of kernels (`prelude.wgsl` and
 //! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`): a
 //! convolution as a matrix multiply that reads its patches where they lie
 //! (a linear layer is a 1 × 1 one, a transposed one with its stride as its
-//! size writes its pixels spread out; a band of output rows at a time where
-//! asked), LayerNorm, attention as two batched matrix multiplies around a
-//! softmax (Swin's relative positions and shifted windows' mask added in
-//! it), an instance norm from chunks' means and spreads, resizing as
-//! PyTorch's interpolate does, adaptive pooling, strided copies, Swin's
-//! windows in and out, 2-D rotary positions, tables, GELU (with the error
-//! function, as PyTorch's), ReLU and the sigmoid. Images lie as views ×
-//! rows × columns × channels; everything is f32, the weights as the
-//! checkpoints hold them.
+//! size writes its pixels spread out), LayerNorm, attention as two batched
+//! matrix multiplies around a softmax, resizing as PyTorch's bilinear
+//! interpolate with the corners aligned does, strided copies, 2-D rotary
+//! positions, tables, GELU (with the error function, as PyTorch's) and
+//! ReLU. Images lie as views × rows × columns × channels; everything is
+//! f32, the weights as the checkpoint holds them.
 //!
 //! A network is planned for its input's size ([`Plan`]: its buffers and
-//! dispatches), made on the device ([`net::Net`], on the one GPU both share,
+//! dispatches), made on the device ([`net::Net`], on the vision GPU,
 //! [`net::Gpu`]) and run in short submissions that give way to the window
 //! ([`crate::pace`]).
 
 pub mod check;
 mod depth;
-mod matte;
 mod net;
 mod ops;
 pub mod prep;
-mod swin;
 #[cfg(test)]
 mod tests;
 
@@ -37,7 +30,6 @@ use jodel_tensors::SafeTensors;
 use crate::engine::{Access, Kernels};
 
 pub use depth::{Depth, GpuDepth};
-pub use matte::{GpuMatte, Matte};
 pub(crate) use ops::Plan;
 
 pub(crate) use crate::packer::{Named, Packer};
@@ -47,18 +39,10 @@ pub(crate) use crate::packer::{Named, Packer};
 pub(crate) enum Kernel {
     Conv,
     LayerNorm,
-    Act,
-    ChanSums,
-    ChanReduce,
-    ChanApply,
     Resize,
-    Pool,
     Copy,
-    WinPart,
-    WinBack,
     Rope,
     Table,
-    MulMap,
     Bmm,
     Softmax,
 }
@@ -67,18 +51,10 @@ impl Kernels for Kernel {
     const ALL: &'static [Kernel] = &[
         Kernel::Conv,
         Kernel::LayerNorm,
-        Kernel::Act,
-        Kernel::ChanSums,
-        Kernel::ChanReduce,
-        Kernel::ChanApply,
         Kernel::Resize,
-        Kernel::Pool,
         Kernel::Copy,
-        Kernel::WinPart,
-        Kernel::WinBack,
         Kernel::Rope,
         Kernel::Table,
-        Kernel::MulMap,
         Kernel::Bmm,
         Kernel::Softmax,
     ];
@@ -90,18 +66,10 @@ impl Kernels for Kernel {
         match self {
             Kernel::Conv => "conv",
             Kernel::LayerNorm => "layernorm",
-            Kernel::Act => "act",
-            Kernel::ChanSums => "chan_sums",
-            Kernel::ChanReduce => "chan_reduce",
-            Kernel::ChanApply => "chan_apply",
             Kernel::Resize => "resize",
-            Kernel::Pool => "pool",
             Kernel::Copy => "copy",
-            Kernel::WinPart => "win_part",
-            Kernel::WinBack => "win_back",
             Kernel::Rope => "rope",
             Kernel::Table => "table",
-            Kernel::MulMap => "mulmap",
             Kernel::Bmm => "bmm",
             Kernel::Softmax => "softmax",
         }
@@ -127,17 +95,6 @@ impl Named {
         let v = t.get(name, &[len])?;
         self.put(name, &v);
         Ok(())
-    }
-
-    /// A convolution's weight (`[out][in][k][k]`) under `name`.
-    pub(crate) fn put_conv(
-        &mut self,
-        name: &str,
-        w: &[f32],
-        (ins, outs, k): (usize, usize, usize),
-    ) {
-        let at = self.packer.conv(w, outs, ins, k);
-        self.name(name, at);
     }
 
     /// A linear layer's weight (`[out][in]`) under `name`, as `[in][out]`.

@@ -106,10 +106,10 @@ pub fn recent_lines(entries: &[String], now: u64) -> Vec<String> {
     lines
 }
 
-/// Whether the story's scenes are taken apart on this machine: the two
-/// models' weights, whether they set up on the GPU, how long a picture of
-/// 1024 × 1024 takes (set up and the first, then one), the GPU memory
-/// they hold.
+/// Whether the story's scenes are taken apart on this machine: the depth
+/// model's weights, whether it sets up on the GPU, how long a picture of
+/// 1024 × 1024 takes (set up and the first, then one), the GPU memory it
+/// holds.
 fn scenes(data: &crate::store::dirs::Data) -> Vec<String> {
     use crate::setup::Lookup;
     use crate::work::scenes::{self, GpuNets};
@@ -124,15 +124,11 @@ fn scenes(data: &crate::store::dirs::Data) -> Vec<String> {
         .collect();
     let Some(models) = crate::setup::Found::of(&found).and_then(|f| f.scenes) else {
         return vec![format!(
-            "the models are not here ({} and {}; setup gets them where there is a usable GPU): no stories are made",
-            scenes::DEPTH_FILE,
-            scenes::MATTE_FILE
+            "the model is not here ({}; setup gets it where there is a usable GPU): no stories are made",
+            scenes::DEPTH_FILE
         )];
     };
-    let mut lines = vec![
-        format!("found: {}", models.depth.display()),
-        format!("found: {}", models.matte.display()),
-    ];
+    let mut lines = vec![format!("found: {}", models.depth.display())];
     let nets = GpuNets::new(models, crate::setup::Unreadable::none());
     let picture = crate::work::art::sample_cover(1024);
     let derive = || {

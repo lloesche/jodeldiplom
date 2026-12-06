@@ -242,7 +242,6 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             models::MODEL_FILE,
             models::ASR_FILE,
             crate::work::scenes::DEPTH_FILE,
-            crate::work::scenes::MATTE_FILE,
             story::LANGUAGE_FILE,
             story::TRANSFORMER_DIR,
             story::STYLE_FILE,
@@ -292,10 +291,10 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     assert_eq!(paths.len(), all.len());
     // The story's models under `story/`, each folder's files at the paths
     // its repository has them.
-    for need in &m[4..] {
+    for need in &m[3..] {
         assert!(need.file.starts_with("story/"), "{}", need.file);
     }
-    let Source::Folder(files) = &m[7].source else {
+    let Source::Folder(files) = &m[6].source else {
         panic!("the pipeline's folder")
     };
     assert!(files.iter().any(
@@ -1203,7 +1202,7 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
 }
 
 /// A file an earlier player got and this one no longer reads (the story's
-/// vision tower) is removed from the store after setup, read-only or not.
+/// vision tower, the scenes' matte model) is removed from the store after setup, read-only or not.
 #[test]
 fn a_retired_model_s_file_is_removed() {
     let (manifest, work) = fake();

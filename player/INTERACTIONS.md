@@ -651,8 +651,8 @@ really found, as its workers tell it: never a progress they did not tell.
   recogniser's checkpoint downloaded and checked, packed at 4 bits, the
   packed file checked, the checkpoint removed); with both there and
   checked, the player starts at once and never goes online for them. With
-  a usable GPU, karaoke story mode's models (and its scenes' depth and
-  cut-out) are got the same way; a model kept as a folder (the story's
+  a usable GPU, karaoke story mode's models (and its scenes' depth) are
+  got the same way; a model kept as a folder (the story's
   image model, its
   decoder, its text encoder) is got in one step, each file at its path in
   the folder and checked, a file left whole by a run that stopped kept.
@@ -1337,8 +1337,8 @@ really found, as its workers tell it: never a progress they did not tell.
   line sung frosted in its place, Christmas lights, glass ornaments and
   snowflakes for coins, angels coming down, a diploma with a red medal trimmed
   with holly and snow, sleigh bells, a celesta, carolers and a jolly deep
-  voice; Spring its spring: petals and pollen drifting over a lifted
-  pastel backdrop, its highlights blooming, butterflies fluttering across
+  voice; Spring its spring: petals and pollen drifting over the backdrop,
+  its highlights blooming, butterflies fluttering across
   (solid wings beating, behind the lane; only the first may be in front,
   flying a high band over the lane's top words), buds opening as the
   bulbs are lit, eggs and blossoms for coins, a diploma wreathed in
@@ -1420,7 +1420,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `winter_s_diploma_is_gold_wax_in_holly_and_snow`
     (`gui::stage::result::trim`)
   - `spring_is_its_own` (`theme`)
-  - `a_pastel_lift_under_the_petals`, `the_petals_drift_slowly`,
+  - `the_picture_is_bare_between_the_petals`, `the_petals_drift_slowly`,
     `the_highlights_bloom_and_the_motes_kick` (`gui::backdrop::petals`)
   - `the_butterflies_flutter_across_wandering`,
     `the_butterfly_that_may_be_in_front_flies_high_inside_the_others_time`,
@@ -1456,7 +1456,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing`
     (conductor)
 - **K29.** Where the GPU has the story's models and the scenes' depth
-  and cut-out models, every song of the queue (and the song playing) gets
+  model, every song of the queue (and the song playing) gets
   its story made in the background as a step of its preparation, like
   its analysis and its lyrics, wherever the player is (never tied to the
   Karaoke tab or mode, which only read whether a song's story is made):
@@ -1477,7 +1477,7 @@ really found, as its workers tell it: never a progress they did not tell.
   encoder encodes their prompts (while those held are less), then the
   image model draws them (a picture of each scene), each picture kept in
   the song's folder as it lands and the scenes described last, then the
-  depth and cut-out models take its scenes apart; the songs left wait for
+  depth model takes its scenes apart; the songs left wait for
   the next round, at once, so the song wanted first is made first. Each
   song is told working in each of its turns, with the step it is at (Q5,
   P2), and ready once its scenes are taken apart. A song no longer wanted

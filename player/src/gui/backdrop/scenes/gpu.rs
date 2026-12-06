@@ -1,7 +1,7 @@
 //! The story scenes on the GPU ([`super`]): the scene drawn and the next
-//! (sent over ahead of its cut, a texture a frame), each its picture,
-//! plate (in layers) and shape in textures with their smaller levels (the
-//! light behind a layer's edge and its blurred share read them), made from
+//! (sent over ahead of its cut, a texture a frame), each its picture and
+//! shape in textures with their smaller levels (the picture read smaller
+//! where the window shows it so, the nearness read blurred), made from
 //! the texels the scenes' job made ([`crate::work::scenes::Ready`]); the
 //! rest dropped. A frame's scene is drawn by its shader (`scenes.wgsl`, its
 //! maths in [`super::look`]) over the whole of the backdrop's texture, in
@@ -11,23 +11,21 @@ use super::super::gpu::{
     full_screen, levels, sampler_entry, texture, texture_entry, Stretch, Upload,
 };
 use super::{SceneFrame, SceneLook};
-use crate::work::scenes::{Moved, Ready, Story};
+use crate::work::scenes::{Ready, Story};
 
 /// The bytes of a scene's numbers.
 const LOOK_BYTES: u64 = std::mem::size_of::<SceneLook>() as u64;
 
 /// The scenes' shader for a target that takes linear light (`linear`) or
 /// not: the backdrop's full-screen triangle, the scenes' maths and how
-/// their light is shown ([`super::look`]), the light's tone and
-/// `scenes.wgsl`.
+/// their picture is shown ([`super::look`]), and `scenes.wgsl`.
 pub fn shader(linear: bool) -> String {
     format!(
-        "const LINEAR: f32 = {};\n{}{}{}{}{}",
+        "const LINEAR: f32 = {};\n{}{}{}{}",
         if linear { "1.0" } else { "0.0" },
         super::super::look::SCREEN,
         super::look::wgsl(),
         super::look::FINISH,
-        crate::gui::bloom::TONE,
         include_str!("scenes.wgsl")
     )
 }
@@ -36,7 +34,6 @@ pub fn shader(linear: bool) -> String {
 #[derive(Default)]
 struct Textures {
     picture: Option<wgpu::Texture>,
-    plate: Option<wgpu::Texture>,
     shape: Option<wgpu::Texture>,
 }
 
@@ -100,8 +97,7 @@ impl ScenePass {
                 },
                 texture_entry(1),
                 texture_entry(2),
-                texture_entry(3),
-                sampler_entry(4),
+                sampler_entry(3),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -171,7 +167,7 @@ impl ScenePass {
             let scene = &story.scenes[index];
             let held = &mut self.held[at];
             while held.bind.is_none() {
-                if let Some(bind) = bind(device, (&self.layout, &self.sampler), held, scene) {
+                if let Some(bind) = bind(device, (&self.layout, &self.sampler), held) {
                     held.bind = Some(bind);
                     break;
                 }
@@ -210,28 +206,22 @@ impl ScenePass {
     }
 }
 
-/// `scene`'s next texture not yet sent over (`textures`): its picture, its
-/// plate (in layers), its shape; each with its levels.
+/// `scene`'s next texture not yet sent over (`textures`): its picture, then
+/// its shape; each with its levels.
 fn send(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     (encoder, stretch): (&mut wgpu::CommandEncoder, &mut Stretch),
     textures: &mut Textures,
     scene: &Ready,
 ) {
-    let srgb = |bytes| Upload {
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        texel: 4,
-        size: scene.size,
-        bytes,
-    };
-    let plate = match &scene.moved {
-        Moved::Layers { plate, .. } => Some(plate),
-        Moved::Warp => None,
-    };
     let (slot, upload) = if textures.picture.is_none() {
-        (&mut textures.picture, srgb(&scene.picture))
-    } else if let (None, Some(plate)) = (&textures.plate, plate) {
-        (&mut textures.plate, srgb(plate))
+        let picture = Upload {
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            texel: 4,
+            size: scene.size,
+            bytes: &scene.picture,
+        };
+        (&mut textures.picture, picture)
     } else {
         let shape = Upload {
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -251,22 +241,16 @@ fn send(
 }
 
 /// What `held`'s shader reads (by `layout`, with `sampler`): its numbers,
-/// its picture, its plate (the picture again for a warp), its shape; none
-/// until all of `scene`'s are sent over.
+/// its picture, its shape; none until both are sent over.
 fn bind(
     device: &wgpu::Device,
     (layout, sampler): (&wgpu::BindGroupLayout, &wgpu::Sampler),
     held: &Held,
-    scene: &Ready,
 ) -> Option<wgpu::BindGroup> {
     let t = &held.textures;
     let (picture, shape) = (t.picture.as_ref()?, t.shape.as_ref()?);
-    let plate = match scene.moved {
-        Moved::Layers { .. } => t.plate.as_ref()?,
-        Moved::Warp => picture,
-    };
     let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-    let (picture, plate, shape) = (view(picture), view(plate), view(shape));
+    let (picture, shape) = (view(picture), view(shape));
     fn entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
         wgpu::BindGroupEntry {
             binding,
@@ -282,10 +266,9 @@ fn bind(
                 resource: held.uniforms.as_entire_binding(),
             },
             entry(1, &picture),
-            entry(2, &plate),
-            entry(3, &shape),
+            entry(2, &shape),
             wgpu::BindGroupEntry {
-                binding: 4,
+                binding: 3,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
         ],

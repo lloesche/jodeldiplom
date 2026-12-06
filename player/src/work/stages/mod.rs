@@ -4,8 +4,8 @@
 //! [`Stage`]): the separator of the stems in the background, the beat
 //! network, the speech recogniser, the speech model that times the
 //! words, and the karaoke story's four (its language model, its image
-//! model's text encoder, the image model itself, and the depth and
-//! cut-out models taking its scenes apart). A job waits in the queues of
+//! model's text encoder, the image model itself, and the depth model
+//! taking its scenes apart). A job waits in the queues of
 //! the models it needs, first in first out (the song playing next goes
 //! before no other), one job a model at a time, and runs on the thread
 //! that queued it once its turn comes ([`run`]).
@@ -105,7 +105,7 @@ pub enum Stage {
     StoryEncode,
     /// The story's image model drawing a song's pictures.
     StoryDraw,
-    /// The depth and cut-out models taking a song's story scenes apart.
+    /// The depth model taking a song's story scenes apart.
     Scenes,
 }
 

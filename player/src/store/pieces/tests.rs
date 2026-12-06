@@ -246,7 +246,7 @@ fn each_input_rebuilds_what_reads_it() {
     ];
     let drawn = ["pictures", "scene-layers", "scene-spans"];
     let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
-    let cases: [(&str, &str, &[&str]); 17] = [
+    let cases: [(&str, &str, &[&str]); 16] = [
         // The edits by hand (their words, or only a word's times set by
         // hand): their timing and what reads it; never the story, the text
         // found's timing nor the pictures.
@@ -258,7 +258,6 @@ fn each_input_rebuilds_what_reads_it() {
         // For the sets (pictures, parts): re-committed, each member made
         // again only where its name or stamp then differs.
         ("model:text-encoder", "weights/1", &drawn),
-        ("model:matte", "weights/1", &["scene-layers"]),
         ("model:faces", "weights/1", &["scene-layers"]),
         ("song", "audio-key/1", &audio),
         ("song", "title-artist/1", &story),

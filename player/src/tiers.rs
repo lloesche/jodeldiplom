@@ -88,7 +88,7 @@ pub struct TierSpec {
     /// (held: [`crate::gui::backdrop::music::Felt::lift`]).
     pub backdrop_glow: f32,
     /// How much harder the backdrop's scene moves with the beat (the
-    /// camera's push, its layers' edges' light, a phrase landing's flare),
+    /// camera's push, the kick drum's thump, a phrase landing's flare),
     /// 0 to 1 over none (held: [`crate::gui::backdrop::pulse`]).
     pub backdrop_beat: f32,
     /// How its sticker looks on the diploma.

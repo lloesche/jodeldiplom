@@ -1,7 +1,7 @@
 //! Each network's footprint, worked out from its shapes before it is set
 //! up, against what the card's budget says it took once set up: the
 //! background separator and the beat network (their weights built in),
-//! and the speech model, the speech recogniser and the cover's two where
+//! and the speech model, the speech recogniser and the cover's depth where
 //! their files are in the folder `JODEL_MODELS` names. One test, so
 //! nothing else in the process holds or frees memory meanwhile; skipped
 //! where there is no usable GPU, or no budget is told. The bounds are a
@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use jodel_gpu::memory::budget;
-use jodel_gpu::{Footprint, GpuAsr, GpuDepth, GpuMatte, GpuNetwork, GpuSeparator, GpuSpeech};
+use jodel_gpu::{Footprint, GpuAsr, GpuDepth, GpuNetwork, GpuSeparator, GpuSpeech};
 use jodel_tensors::SafeTensors;
 
 const MB: u64 = 1 << 20;
@@ -99,21 +99,11 @@ fn each_network_takes_about_what_its_shapes_say() {
     holds("speech recogniser", GpuAsr::footprint(bytes(&asr)), || {
         GpuAsr::new(&jodel_lyrics::asr::packed::PackedModel::open(&asr)?)
     });
-    let (depth, matte) = (
-        models.join("da3-small.safetensors"),
-        models.join("ben2-base.safetensors"),
-    );
-    if let (Ok(d), Ok(m)) = (SafeTensors::open(&depth), SafeTensors::open(&matte)) {
-        let (fd, fm) = (
+    if let Ok(d) = SafeTensors::open(&models.join("da3-small.safetensors")) {
+        holds(
+            "the cover's depth",
             GpuDepth::footprint(&d).unwrap(),
-            GpuMatte::footprint(&m).unwrap(),
+            || GpuDepth::new(&d),
         );
-        let both = Footprint {
-            resident: fd.resident + fm.resident,
-            working: fd.working.max(fm.working),
-        };
-        holds("the cover's two", both, || {
-            Ok((GpuDepth::new(&d)?, GpuMatte::new(&m)?))
-        });
     }
 }

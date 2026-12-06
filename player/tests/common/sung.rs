@@ -21,7 +21,7 @@ use jodeldiplom::gui::streak::Step;
 use jodeldiplom::tiers::TIERS;
 use jodeldiplom::view::karaoke::{timed_lines, KaraokePicture, Score};
 use jodeldiplom::work::picture::{palette, rgba};
-use jodeldiplom::work::scenes::{Moved, Ready, Story};
+use jodeldiplom::work::scenes::{Ready, Story};
 
 /// Frames a second.
 pub const FPS: f64 = 60.0;
@@ -117,7 +117,6 @@ pub fn one_scene(picture: &image::RgbImage) -> Arc<Showing> {
         picture: rgba(picture),
         shape_size,
         shape: vec![128; (shape_size.0 * shape_size.1 * 4) as usize],
-        moved: Moved::Warp,
         focus: [0.5, 0.5],
         palette: palette(picture),
     };

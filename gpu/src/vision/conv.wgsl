@@ -1,4 +1,4 @@
-// The vision networks' convolution (and linear layers), compiled after
+// The vision network's convolution (and linear layers), compiled after
 // `prelude.wgsl` and `../common.wgsl`.
 
 // ---- A convolution as a matrix multiply, its patches read where they lie:
@@ -12,12 +12,9 @@
 // convolution sees them), f13 out_w, f14 out_h, f15 size | stride << 8 |
 // pad << 16 | up << 24 (up: the output's pixels spread over up × up, each
 // column (dy·up + dx)·n/up² + c; a transposed convolution with its stride
-// as its size), f16 the first output row (a band of the output: its rows
-// counted from there, stored from c_off), f17 the input's first row (a band
-// of the input: rows above and below it read as 0, as the picture's edge).
+// as its size).
 // Flags: 1 add the bias, 2 add to dst, 4 ReLU on the input, 8 GELU on the
-// output, 16 ReLU on the output, 32 the input at half its size (each pixel
-// read for two by two: nearest upsampling on the way in).
+// output, 16 ReLU on the output.
 // Tiles of 64 × 64 through k in steps of 16; each invocation keeps 4 rows ×
 // 4 columns in four vectors (`common.wgsl`'s tiles).
 
@@ -37,17 +34,11 @@ fn row_at(r: u32) -> RowAt {
     let per = p.f13 * p.f14;
     let view = r / per;
     let rem = r % per;
-    let oy = rem / p.f13 + p.f16;
+    let oy = rem / p.f13;
     let ox = rem % p.f13;
     let stride = i32((p.f15 >> 8u) & 255u);
     let pad = i32((p.f15 >> 16u) & 255u);
-    var real_h = p.f12;
-    var real_w = p.f11;
-    if ((p.f8 & 32u) != 0u) {
-        real_h = p.f12 / 2u;
-        real_w = p.f11 / 2u;
-    }
-    return RowAt(true, i32(view * real_h * real_w), i32(oy) * stride - pad - i32(p.f17), i32(ox) * stride - pad);
+    return RowAt(true, i32(view * p.f12 * p.f11), i32(oy) * stride - pad, i32(ox) * stride - pad);
 }
 
 // A at row `at`, k (ky, kx, ci).
@@ -60,15 +51,7 @@ fn a_at(at: RowAt, ky: u32, kx: u32, ci: u32, valid: bool) -> f32 {
     if (y < 0 || x < 0 || y >= i32(p.f12) || x >= i32(p.f11)) {
         return 0.0;
     }
-    var yy = u32(y);
-    var xx = u32(x);
-    var w = p.f11;
-    if ((p.f8 & 32u) != 0u) {
-        yy = yy / 2u;
-        xx = xx / 2u;
-        w = p.f11 / 2u;
-    }
-    let pixel = u32(at.base) + yy * w + xx;
+    let pixel = u32(at.base) + u32(y) * p.f11 + u32(x);
     var v = src[p.f3 + pixel * p.f10 + ci];
     if ((p.f8 & 4u) != 0u) {
         v = max(v, 0.0);

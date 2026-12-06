@@ -35,7 +35,7 @@ text file starts `jodeldiplom-cache <schema> <version> by <player>`.
 | Story plan | `story.txt` (`STORY_PLAN` 9) and its model logs `story.model.txt`, `-previous`, `-unfinished` | schema; `story::VERSION` 9; the "asked" hash: FNV of TRIES, TEMPERATURE, MOST_SCENES, MOST_THOUGHT, MOST_ANSWER, **step 1's words with the song's lines** and step 2's words | title, artist; the sung lines' text and line breaks. Not times. |
 | Pictures | `scenes/scene-NN-<fnv>.png`, named by draw `VERSION` 3, seed, size, prompt | missing file; a picture not named by the current plan is **deleted** by `Drawing::keep` | the scene's prompt; seed key (folder name or `scenes/seeds.txt`); size; image models |
 | Scene spans | `scenes/scenes.txt` (`STORY_SCENES` 3): `made` hash, then `scene START END PICTURE` | `made` = FNV of draw VERSION, each span and picture name | plan's first lines; the sung lines' start times; song length; picture names |
-| Scene layers | `scenes/<picture>.parts` (`JDLS`, `SCENE_PARTS` 1) | `scenes::VERSION` string or the picture's FNV differ | picture bytes; depth, matte and face models |
+| Scene layers | `scenes/<picture>.parts` (`JDLS`, `SCENE_PARTS` 1) | `scenes::VERSION` string or the picture's FNV differ | picture bytes; depth and face models |
 | Shine | `shine.txt` (`SHINE` 2) | schema; `for` line: FNV of the sung words as timed (text, times, letters, backing) and the melody; `reference::VERSION` | word timing (sung words); melody from the outlines; vocal stem |
 | Loudness | `loudness.txt` (`LOUDNESS` 1) | schema; measured from the file but stems now kept; voice level differs | stems (or audio when none); the Karaoke tab's default voice level |
 | Not pieces | `info.txt` (read by nothing), `songs/index.txt` (global), `lyric-edits.txt`, `grid.txt` (the user's own: inputs, never made) | | |
@@ -179,7 +179,7 @@ The table, with views (each `name/version`):
 | `story-plan` | Song (`title-artist/1`); `lyrics-text` or edits (`sung-lines/1`: the sung lines' text and line breaks, no times); Model Gemma | `story::VERSION`; params: SPLIT, BOARD, TRIES, TEMPERATURE, MOST_* |
 | `pictures` | `story-plan` (`prompts/1`: the prompts in order); Song (`seed-key/1`); Models encoder, image, LoRA | `draw::VERSION`; params: size, steps |
 | `scene-spans` | `story-plan` (`first-lines/1`); `word-timing` (`line-starts/1`: each sung line's start, ms, and its source line); Song (`length/1`); `pictures` (`names/1`) | spans, 1 |
-| `scene-layers` | `pictures` (`picture-hashes/1`); Models depth, matte, faces | `scenes::VERSION` |
+| `scene-layers` | `pictures` (`picture-hashes/1`); Models depth, faces | `scenes::VERSION` |
 | `shine` | `word-timing` (`sung-words/1`: text, times, letters, backing); `outlines` (`melody/1`); `stems` (`vocal-bytes/1`, optional) | `reference::VERSION` |
 | `loudness` | `stems` (`stems-bytes/1`, optional) or Song (`audio-key/1`); Setting voice level (`voice-db/1`) | loudness, 1 |
 
@@ -384,7 +384,7 @@ only in the `adopt` readers. Tests: `voice_level_remeasures_only_loudness`,
 | rhythm version or recipe | analysis | stems, waveforms, shine, story |
 | Gemma or the story's prompts | story-plan, pictures, scene-layers, scene-spans | timing, stems |
 | image or style models, draw version | pictures, scene-layers, scene-spans | story-plan |
-| depth, matte or face models, layers' version | scene-layers | pictures |
+| depth or face models, layers' version | scene-layers | pictures |
 | voice level setting, loudness version | loudness | all else |
 ## Stage 1 as built
 
@@ -501,8 +501,8 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
 - Tests: `spans_follow_inserted_repeats`, `prompt_change_redraws_only_its_picture`,
   `retiming_rewrites_spans_keeps_pictures`,
   `pictures_and_parts_drawn_before_manifests_are_taken_over`,
-  `pre_manifest_files_survive_the_first_sweep`, rows for the text encoder,
-  matte and faces in `each_input_rebuilds_what_reads_it`.
+  `pre_manifest_files_survive_the_first_sweep`, rows for the text encoder
+  and faces in `each_input_rebuilds_what_reads_it`.
 
 ## Stage 3 as built
 

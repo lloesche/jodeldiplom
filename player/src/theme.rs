@@ -346,27 +346,58 @@ impl Flight {
     ];
 }
 
-/// The backdrop's grade: what its colours are tinted to once desaturated
-/// (sRGB), and how much (0: none, to 1).
+/// The backdrop's colour grade over the story's scenes, in sRGB's encoding
+/// (`crate::gui::backdrop::scenes::look::grade`): each pixel's colour taken
+/// towards its grey or away from it ([`Grade::saturation`]), tinted with
+/// its brightness kept ([`Grade::tint`]), its contrast spread about the
+/// middle grey ([`Grade::contrast`]) and made brighter or darker
+/// ([`Grade::light`]). The picture is otherwise shown as it is: a grade
+/// changes its colour, never washes it out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grade {
-    /// The tint.
+    /// How much of its colour a pixel keeps: 1 as it is, less greyer,
+    /// more more vivid.
+    pub saturation: f32,
+    /// Each channel's gain, the pixel's brightness kept after: 1, 1, 1
+    /// none; more red than blue warmer, more blue colder.
     pub tint: Rgb,
-    /// How much.
-    pub amount: f32,
+    /// The contrast about the middle grey: 1 as it is, more deeper blacks
+    /// and brighter whites.
+    pub contrast: f32,
+    /// How bright after: 1 as it is.
+    pub light: f32,
+}
+
+impl Default for Grade {
+    fn default() -> Grade {
+        Grade::NONE
+    }
 }
 
 impl Grade {
-    /// No grade at all.
+    /// No grade at all: every colour as it is.
     pub const NONE: Grade = Grade {
+        saturation: 1.0,
         tint: [1.0; 3],
-        amount: 0.0,
+        contrast: 1.0,
+        light: 1.0,
     };
 
-    /// As the backdrop's shaders read it: the tint, then the amount.
-    pub fn uniform(self) -> [f32; 4] {
+    /// As the backdrop's shader reads it: the tint and the saturation,
+    /// then the contrast and the light (the rest the shader's own).
+    pub fn uniform(self) -> [[f32; 4]; 2] {
         let [r, g, b] = self.tint;
-        [r, g, b, self.amount]
+        [
+            [r, g, b, self.saturation],
+            [self.contrast, self.light, 0.0, 0.0],
+        ]
+    }
+
+    /// The contrast it leaves a picture with, against the picture's own:
+    /// its contrast and its light together (its tint and saturation keep
+    /// each pixel's brightness).
+    pub fn spread(self) -> f32 {
+        self.contrast * self.light
     }
 }
 
@@ -578,8 +609,10 @@ mod tests {
 
     /// Every theme named apart (its names before too, and each read as
     /// it), every patch it overrides an atom's once, every effect it holds
-    /// throughout once and a screen pass; its grade's amount 0 to 1, its
-    /// coins' colours some, its look a preset.
+    /// throughout once and a screen pass; its grade a grade, never washing
+    /// the picture out (its contrast never less than the picture's, its
+    /// colour kept at least half, its tint and light gentle), its coins'
+    /// colours some, its look a preset.
     #[test]
     fn every_theme_overrides_what_there_is_once() {
         let all = THEMES
@@ -608,7 +641,11 @@ mod tests {
                 assert!(t.instead[i + 1..].iter().all(|v| v.0 != from), "{from:?}");
                 assert!(!t.holds(from), "{}: {from:?} held and put aside", t.name);
             }
-            assert!((0.0..=1.0).contains(&t.grade.amount), "{}", t.name);
+            let g = t.grade;
+            assert!(g.contrast >= 1.0 && g.spread() >= 1.0, "{}: {g:?}", t.name);
+            assert!((0.5..=1.3).contains(&g.saturation), "{}: {g:?}", t.name);
+            assert!(g.tint.iter().all(|c| (0.7..=1.4).contains(c)), "{}", t.name);
+            assert!((0.85..=1.15).contains(&g.light), "{}: {g:?}", t.name);
             assert!(t.coins.colors.is_none_or(|c| !c.is_empty()), "{}", t.name);
             if let Some(id) = t.look {
                 assert!(
@@ -767,7 +804,7 @@ mod tests {
         );
         assert_eq!(dressed, (BulbShape::Jack, true, Flight::Ghosts));
         let g = HALLOWEEN.grade;
-        assert!(g.amount > 0.0 && g.tint[2] > g.tint[0]);
+        assert!(g.tint[2] > g.tint[0] && g.saturation < 0.8 && g.contrast > 1.05);
         assert!(HALLOWEEN.holds(Fx::Fog) && HALLOWEEN.shader.is_none());
         assert_ne!(HALLOWEEN.ui, CLASSIC.ui);
         assert_eq!(Theme::named("spooky"), Some(&HALLOWEEN));
@@ -798,7 +835,8 @@ mod tests {
             "silver"
         );
         let g = WINTER.grade;
-        assert!(g.amount > 0.0 && g.amount < HALLOWEEN.grade.amount && g.tint[2] > g.tint[0]);
+        assert!(g.saturation < 1.0 && g.saturation > HALLOWEEN.grade.saturation);
+        assert!(g.tint[2] > g.tint[0]);
         assert!(WINTER
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::snow::SHADER));
@@ -833,7 +871,7 @@ mod tests {
         assert!(SPRING
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::petals::SHADER));
-        assert!(SPRING.grade.amount > 0.0 && SPRING.always.is_empty());
+        assert!(SPRING.grade != Grade::NONE && SPRING.always.is_empty());
         for a in ["Pop", "CoinA", "Chime", "Ching", "Choir", "Wah", "Singer"] {
             for other in THEMES.iter().filter(|t| t.name != SPRING.name) {
                 assert_ne!(sound(&SPRING, a), sound(other, a), "{} {a}", other.name);
@@ -866,7 +904,7 @@ mod tests {
         assert_eq!(dressed, summer);
         assert!(SUMMER.coins.colors.is_some() && SUMMER.always.is_empty());
         let g = SUMMER.grade;
-        assert!(g.amount > 0.0 && g.tint[0] > g.tint[2]);
+        assert!(g.tint[0] > g.tint[2] && g.saturation >= 1.0);
         assert!(SUMMER
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::summer::SHADER));
@@ -882,7 +920,7 @@ mod tests {
     /// Fall looks and sounds its own: every tier its own colour, its own
     /// accent, the fire crimson to amber (never green or blue), amber
     /// lanterns, the harvest for coins (its leaves in golds), crows, a warm
-    /// faded grade, its leaves over the backdrop, nothing held, a copper
+    /// grade a little muted, its leaves over the backdrop, nothing held, a copper
     /// border and a leaf wreath on the diploma (the seal the medal's own),
     /// and its own sounds for every moment the table names, none another
     /// theme's.
@@ -899,7 +937,7 @@ mod tests {
         let golds = FALL.coins.colors.expect("its leaves' golds");
         assert!(golds.iter().all(|c| c[0] > c[2] && c[1] > c[2]));
         let g = FALL.grade;
-        assert!(g.amount > 0.0 && g.amount < 0.7 && g.tint[0] > g.tint[2]);
+        assert!(g.tint[0] > g.tint[2] && g.saturation < 1.0);
         assert!(FALL
             .shader
             .is_some_and(|s| *s == crate::gui::backdrop::leaves::SHADER));

@@ -3,8 +3,8 @@
 //! screen's edges, the lane's flames, the line sung), the marquee's bulbs
 //! are flower buds opening as they are lit, the coins pastel eggs and
 //! blossoms, the flight butterflies. Petals and pollen drift over the
-//! backdrop, its highlights blooming softly, the picture lifted towards a
-//! light pastel ([`crate::gui::backdrop::petals`], and a light grade). The
+//! backdrop, its highlights blooming softly, the picture between them as
+//! it is ([`crate::gui::backdrop::petals`]) under a light grade. The
 //! diploma's seal sits in a wreath of flowers, sprays of them in its
 //! corners, its border leaf green and blossom pink. A word's pop is a
 //! little bird's chirp, the coins ring as wind chimes, the chimes as a
@@ -52,9 +52,12 @@ pub static SPRING: Theme = Theme {
     flight: Flight::Butterflies,
     shader: Some(&crate::gui::backdrop::petals::SHADER),
     felt: Some(crate::gui::backdrop::petals::felt),
+    // Fresh: a touch of blossom pink, a little brighter.
     grade: Grade {
-        tint: [1.0, 0.93, 0.97],
-        amount: 0.25,
+        saturation: 1.02,
+        tint: [1.05, 0.97, 1.03],
+        contrast: 1.03,
+        light: 1.02,
     },
     // The border in leaf green and blossom pink.
     diploma: Diploma {

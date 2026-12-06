@@ -1,5 +1,5 @@
 //! A song's scenes taken apart ([`take_apart`]): each picture's parts
-//! derived ([`SceneNets`]: the two models on the GPU and the face
+//! derived ([`SceneNets`]: the depth model on the GPU and the face
 //! detector, [`super::GpuNets`]'s) and kept, as the last step of the song's story
 //! in its preparation (`crate::work::story::worker`); then, as the song
 //! plays, made ready for the backdrop from what is kept ([`prepare`],
@@ -11,18 +11,16 @@ use std::time::Duration;
 
 use image::RgbImage;
 use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::vision::{Depth, Matte};
+use jodel_gpu::vision::Depth;
 
-use super::split::{derive, Derived};
+use super::derive::{derive, Derived};
 use super::{picture_hash, Face, Ready, Scene, SceneStore, Scenes, Story};
 
-/// What derives a scene's parts: the depth and matte models on the GPU
-/// (or a stand-in), each as the caller holds it, and the face detector.
+/// What derives a scene's parts: the depth model on the GPU (or a
+/// stand-in), as the caller holds it, and the face detector.
 pub trait SceneNets {
     /// The depth of `picture`.
     fn depth(&self, picture: &Rgb) -> Result<Depth, String>;
-    /// The matte of `picture`'s subject.
-    fn matte(&self, picture: &Rgb) -> Result<Matte, String>;
     /// The faces on `picture`, the surest first.
     fn faces(&self, picture: &RgbImage) -> Vec<Face>;
 }
@@ -32,18 +30,14 @@ pub trait SceneNets {
 pub struct Took {
     /// Its depth, on the GPU.
     pub depth: Duration,
-    /// Its faces, heads, split and the warp's nearness.
+    /// Its faces, heads and the nearness smoothed.
     pub faces: Duration,
-    /// Its subject's matte, on the GPU (none for a warp).
-    pub matte: Duration,
-    /// Its layers and the plate filled (none for a warp).
-    pub split: Duration,
 }
 
 impl Took {
     /// All of it.
     pub fn total(&self) -> Duration {
-        self.depth + self.faces + self.matte + self.split
+        self.depth + self.faces
     }
 }
 
@@ -52,12 +46,10 @@ impl fmt::Display for Took {
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         write!(
             f,
-            "{:.0} ms (depth {:.0}, faces {:.0}, matte {:.0}, split {:.0})",
+            "{:.0} ms (depth {:.0}, faces {:.0})",
             ms(self.total()),
             ms(self.depth),
-            ms(self.faces),
-            ms(self.matte),
-            ms(self.split)
+            ms(self.faces)
         )
     }
 }
@@ -167,13 +159,13 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
 )]
 pub(crate) mod tests {
     use super::*;
-    use crate::work::scenes::{Moved, Scene};
+    use crate::work::scenes::Scene;
     use image::RgbImage;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Depth and a matte from the picture's red: a red disc nearer (and
-    /// the subject), the rest far; the depth's calls counted.
+    /// Depth from the picture's red: a red disc nearer, the rest far; the
+    /// depth's calls counted.
     #[derive(Default)]
     pub(crate) struct ByRed {
         pub(crate) calls: AtomicUsize,
@@ -189,18 +181,6 @@ pub(crate) mod tests {
                     .data
                     .chunks(3)
                     .map(|c| if c[0] > 128 { 1.0 } else { 5.0 })
-                    .collect(),
-            })
-        }
-
-        fn matte(&self, p: &Rgb) -> Result<Matte, String> {
-            Ok(Matte {
-                width: p.width,
-                height: p.height,
-                values: p
-                    .data
-                    .chunks(3)
-                    .map(|c| if c[0] > 128 { 1.0 } else { 0.0 })
                     .collect(),
             })
         }
@@ -265,6 +245,60 @@ pub(crate) mod tests {
         }
     }
 
+    /// Parts kept by a player that took pictures apart into layers (their
+    /// file's first layout, its split, layers' shares and plate after the
+    /// nearness, made by the older maker): read as they are, so nothing is
+    /// taken apart again (the model never asked), and the scenes play with
+    /// their depth.
+    #[test]
+    fn parts_kept_in_layers_before_still_play_with_their_depth() {
+        use crate::store::cache;
+        use crate::work::picture::codec::{near_png, png};
+        let dir = jodel_testkit::TempDir::new("scenes-before");
+        let song = dir.join("a song.wav");
+        durable::write_atomic(&song, b"a song").unwrap();
+        let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
+        let paths = drawn(&store, &song);
+        let scenes = store.scenes_of(&song).unwrap();
+        let first = cache::Schema::cache(cache::SCENE_PARTS.name, 1);
+        assert!(cache::SCENE_PARTS.reads(first.version));
+        let older = super::super::READS[1];
+        assert_ne!(older, super::super::VERSION);
+        for (k, path) in paths.iter().enumerate() {
+            let hash = picture_hash(&std::fs::read(path).unwrap());
+            // Nearer to the right: the depth it plays with.
+            let near = crate::work::picture::NearMap {
+                width: 16,
+                height: 9,
+                near: (0..16 * 9).map(|i| (i % 16) as u16 * 4000).collect(),
+            };
+            let meta = format!(
+                "made {older}\npicture {hash}\nsplit three 0.3 0.6\nhead 0.4 0.3 0.1 0.2 0.8\npalette 200,10,20,0.6000\n"
+            );
+            let alphas = image::GrayAlphaImage::from_pixel(8, 4, image::LumaA([0, 255]));
+            let plate = image::RgbImage::from_pixel(16, 9, image::Rgb([9, 9, 9]));
+            let alphas = png(|c| alphas.write_to(c, image::ImageFormat::Png));
+            let plate = png(|c| plate.write_to(c, image::ImageFormat::Png));
+            let parts: [&[u8]; 4] = [meta.as_bytes(), &near_png(&near), &alphas, &plate];
+            let bytes = cache::frame(b"JDLS", &first, &parts);
+            let file = crate::work::scenes::parts_file(path);
+            durable::write_atomic(&file, &bytes).unwrap();
+            assert!(store.load(path, &hash).is_some(), "scene {k}");
+        }
+        let nets = ByRed::default();
+        assert_eq!(taken_apart(&scenes, &store), Ok(true));
+        let took = take_apart(&scenes, &store, &nets, &|| true).unwrap();
+        assert_eq!(took, TakenApart::All(vec![None, None]));
+        assert_eq!(nets.calls.load(Ordering::SeqCst), 0, "the model not asked");
+        let story = prepare(&scenes, &store).unwrap();
+        for ready in &story.scenes {
+            let near = |x: usize| ready.shape[(4 * ready.shape_size.0 as usize + x) * 4];
+            assert!(near(70) > near(10) + 150, "{} {}", near(70), near(10));
+            // The camera drifts to the head the parts name.
+            assert!((ready.focus[0] - 0.45).abs() < 1e-6 && (ready.focus[1] - 0.4).abs() < 1e-6);
+        }
+    }
+
     #[test]
     fn a_song_s_scenes_are_taken_apart_once_and_made_ready_from_what_is_kept() {
         let dir = jodel_testkit::TempDir::new("scenes");
@@ -292,27 +326,17 @@ pub(crate) mod tests {
         let [disc, plain] = &story.scenes[..] else {
             panic!("two scenes");
         };
-        // The disc in front: two layers, the nearest the disc, the camera
-        // drifting to it; the plate grey where the disc was.
-        let Moved::Layers { cuts, plate } = &disc.moved else {
-            panic!("layers");
-        };
-        assert_eq!(cuts.layers(), 2);
+        // The disc in front: nearer than the grey round it (smoothed), the
+        // camera drifting to it; the slope of light flat, all far.
         assert_eq!(disc.shape_size, (80, 45));
-        let texel = |r: &Ready, x: usize, y: usize| {
-            let i = (y * r.shape_size.0 as usize + x) * 4;
-            [r.shape[i], r.shape[i + 1], r.shape[i + 2]]
-        };
-        assert!(texel(disc, 30, 22)[2] > 250 && texel(disc, 70, 10)[2] < 5);
+        let near = |r: &Ready, x: usize, y: usize| r.shape[(y * r.shape_size.0 as usize + x) * 4];
+        assert!(near(disc, 30, 22) > 200 && near(disc, 70, 10) < 60);
         assert!(
-            (disc.focus[0] - 60.0 / 160.0).abs() < 0.03,
+            (disc.focus[0] - 60.0 / 160.0).abs() < 0.05,
             "{:?}",
             disc.focus
         );
-        let at = (45 * 160 + 60) * 4;
-        assert!(plate[at] < 130, "{:?}", &plate[at..at + 4]);
-        // The slope of light alone: the warp.
-        assert_eq!(plain.moved, Moved::Warp);
+        assert!(near(plain, 40, 22).abs_diff(near(plain, 10, 5)) < 3);
         assert_eq!(disc.span, (0.0, 8.0));
         // Kept beside each picture: taken apart again, the models are not
         // asked again.
@@ -323,7 +347,7 @@ pub(crate) mod tests {
         let ready = prepare(&scenes, &store).unwrap();
         assert_eq!(ready.id, story.id);
         for (a, b) in ready.scenes.iter().zip(&story.scenes) {
-            assert!(a.shape == b.shape && a.moved == b.moved && a.picture == b.picture);
+            assert!(a.shape == b.shape && a.picture == b.picture);
         }
         // A picture drawn again: that scene alone is taken apart again.
         picture(Some(100.0)).save(&paths[1]).unwrap();

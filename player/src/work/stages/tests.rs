@@ -670,7 +670,7 @@ fn a_job_that_panicked_lets_the_next_go() {
 /// The models that run today register themselves where they are made: the
 /// background separator and the beat network with the analyses' worker,
 /// the speech recogniser and the speech model with the word timer, the
-/// story's four (its three, and the scenes' depth and cut-out) with its
+/// story's four (its three, and the scenes' depth) with its
 /// models; their footprints said before loading.
 #[test]
 fn the_models_register_themselves_where_they_are_made() {
@@ -690,7 +690,6 @@ fn the_models_register_themselves_where_they_are_made() {
     };
     let scenes = crate::work::scenes::SceneModels {
         depth: "depth".into(),
-        matte: "matte".into(),
     };
     let _story = crate::work::story::worker::GpuModels::new(
         &story,

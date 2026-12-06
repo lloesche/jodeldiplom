@@ -188,8 +188,7 @@ pub struct Found {
     pub speech: PathBuf,
     /// The speech recogniser ([`models::ASR_FILE`]).
     pub asr: PathBuf,
-    /// The story scenes' depth and cut-out models, where the machine needs
-    /// them.
+    /// The story scenes' depth model, where the machine needs it.
     pub scenes: Option<crate::work::scenes::SceneModels>,
     /// Karaoke story mode's models, where the machine needs them.
     pub story: Option<story::StoryModels>,
@@ -209,7 +208,6 @@ impl Found {
         let scenes = (|| {
             Some(crate::work::scenes::SceneModels {
                 depth: named(crate::work::scenes::DEPTH_FILE)?,
-                matte: named(crate::work::scenes::MATTE_FILE)?,
             })
         })();
         let story = (|| {
@@ -311,18 +309,6 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
                 crate::work::scenes::DEPTH_URL,
                 crate::work::scenes::DEPTH_BYTES,
                 crate::work::scenes::DEPTH_SHA256,
-            ),
-        ),
-        need(
-            crate::work::scenes::MATTE_FILE,
-            "the scenes' cut-out model",
-            "BEN2 by Prama",
-            "It cuts what stands out off a story's scene, so the game's background can move \
-             it on its own.",
-            download(
-                crate::work::scenes::MATTE_URL,
-                crate::work::scenes::MATTE_BYTES,
-                crate::work::scenes::MATTE_SHA256,
             ),
         ),
         need(

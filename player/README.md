@@ -73,7 +73,7 @@ The player keeps two folders (`store/dirs.rs`):
 | Folder | What | Where |
 |---|---|---|
 | Settings | `config.toml`, the session and the saved queues, the karaoke recordings, the record of a data move under way | fixed: `%APPDATA%\Jodeldiplom`, `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom` (`$XDG_CONFIG_HOME`); with `--config FILE`, that file's folder |
-| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt`, its layers in it), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
+| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt`, its layers in it), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
 
 **A song's folder.** Everything kept about a song is in one folder,
 `songs/ab/cd/abcd…`, named by the song's key: the 128-bit xxh3 of the
@@ -198,7 +198,7 @@ big for that: the speech model that times karaoke's words
 (`wav2vec2-base-960h`, 378 MB) and the speech recogniser that checks
 fetched lyrics belong to the song (Qwen3-ASR-0.6B, packed at 4 bits to
 589 MB); and where the machine has a usable GPU (they run nowhere else)
-karaoke story mode's depth and cut-out models for its scenes (518 MB) and its
+karaoke story mode's depth model for its scenes (137 MB) and its
 models (14.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
 Q4_K_M GGUF, 4.98 GB), and its image model, FLUX.2 [klein] 4B at 8 bits
 (4.07 GB) with its house style (Jodeldiplom's felt-and-clay LoRA, 46 MB),
@@ -258,7 +258,7 @@ checkpoint with its vocabulary and tokenizer; packing it at 4 bits with the
 calibration built in, then reading the packed file back to check it is
 whole (one of an older player's format, or not whole, is packed again from
 a fresh download); removing the download; with
-a GPU, downloading the depth and cut-out models, the story's language
+a GPU, downloading the depth model, the story's language
 model, each of the image model's folders and its house style in a step
 of its own; of a
 folder only the files not there and right yet), with a bar for the step
@@ -1372,7 +1372,7 @@ like the wind, and a jolly deep voice calls the tiers. **Spring** is its
 spring: the tiers in mint, lilac, peach, sky and buttercup; blossom
 petals drifting over the backdrop on a breeze (the near ones felt), turning and tumbling,
 pollen motes floating and twinkling, the highlights blooming softly, the
-whole picture lifted a little towards a pale pastel; the fire from fresh
+picture between them as it is; the fire from fresh
 green to gold; the marquee's bulbs felt flower buds, closed in their
 sepals until the chase lights them and they open into felt flowers round
 clay hearts; the coins pastel clay eggs and felt blossoms; felt
@@ -1522,10 +1522,17 @@ quarter second down, a quarter second up, eased.
 The game's backdrop is the song's story (`work::scenes`): a picture a
 scene, each with its span in the song, cut in on the bars, each filling
 the window, the first from the song's start and each held until the
-next one's cut: a slow camera push and either a gentle warp by its depth
-or, where its depth splits cleanly, two or three layers in parallax,
-every head held flat so it moves as one piece; the theme's shader over
-it (Classic's spotlights) and the theme's look, where it has one
+next one's cut: a slow Ken Burns, a push in or a pull out and a pan
+across (each scene its own way, eased, at the song's tempo, never showing
+the picture's edge), over a little parallax by its depth (every head held
+flat so it moves as one piece, the depth read blurred so it bends the
+picture, never tears it), the camera pushed in a little on the beat and
+thumped on the kick drum, a cut landing with a punch. The picture shows
+as it is in its file: only the theme's colour grade changes it (Winter
+icier and a little less colourful, Summer more orange, the contrast
+never lowered), the light a section adds rolls off softly towards white,
+and the far corners are shaded faintly. Over it the theme's shader
+(Classic's spotlights) and the theme's look, where it has one
 (neither does): a story has no look of its own. A song's scenes are where the story's drawing step leaves them:
 `scenes/` in the song's folder in the data folder, its
 pictures and their `scenes.txt` (what made it, `made HASH`, then a line
@@ -1541,7 +1548,7 @@ with the others): Gemma plans every song wanted (`story.txt` in its folder, a pl
 is not asked again), then Qwen3-4B encodes their pictures' prompts, then
 FLUX.2 [klein] draws them (`work::story::draw`) in the house style (the
 felt-and-clay LoRA, merged into its transformer as it loads), then Depth
-Anything 3 Small and BEN2 take the scenes apart; a song no longer wanted
+Anything 3 Small finds the scenes' depth; a song no longer wanted
 (out of the queue) is given up before its turns and between its
 pictures. Before its first picture the picture model checks its fast
 attention on the graphics card; where the driver computes it wrongly,
@@ -2115,8 +2122,8 @@ A keep that cannot be written is said and stays an edit.
 | `work` | the background workers and what they are built of (a queue their threads wait on, the lanes of what is wanted now and ahead, a job with a retry), their results coming back to the app through `work::outbox` |
 | `work::rhythm` | the beat analysis in the background (decode, mono, resample to 22.05 kHz, [`jodel-rhythm`](../rhythm)), the waveforms, and their cache |
 | `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics.*` in the song's folder; the edits by hand in `lyric-edits.txt` beside them) |
-| `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/` in the song's folder), each picture's depth and cut-out on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small and BEN2 Base, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), layers and plate derived once and kept (`<picture>.parts` beside each picture); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
-| `work::picture` | the picture tools the story scenes are taken apart with: float planes, the fill and the plate, masks, depth as nearness, the palette, and their codecs |
+| `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/` in the song's folder), each picture's depth on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), its nearness derived once and kept (`<picture>.parts` beside each picture; those an older player kept with layers read as they are); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
+| `work::picture` | the picture tools the story scenes are taken apart with: float planes, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness.txt` in the song's folder), for the game's sounds to follow (`sfx::conductor::calibration`) |
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine.txt` in the song's folder) |

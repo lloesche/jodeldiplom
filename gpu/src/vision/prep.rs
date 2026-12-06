@@ -1,7 +1,6 @@
-//! The networks' inputs made from a picture as their authors' code makes
-//! them: OpenCV's area resampling (Depth Anything 3's input processor),
-//! Pillow's Lanczos (BEN2's), each to 8 bits as those libraries round, then
-//! ImageNet's normalisation.
+//! The network's input made from a picture as its authors' code makes it:
+//! OpenCV's area and bicubic resampling (Depth Anything 3's input
+//! processor), to 8 bits as OpenCV rounds, then ImageNet's normalisation.
 
 /// ImageNet's means and deviations, red, green, blue.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -71,74 +70,15 @@ fn area_taps(from: usize, to: usize) -> Taps {
         .collect()
 }
 
-/// Pillow's Lanczos filter (support 3).
-fn lanczos3(x: f64) -> f64 {
-    fn sinc(x: f64) -> f64 {
-        if x == 0.0 {
-            1.0
-        } else {
-            let x = x * std::f64::consts::PI;
-            x.sin() / x
-        }
-    }
-    if x.abs() < 3.0 {
-        sinc(x) * sinc(x / 3.0)
-    } else {
-        0.0
-    }
+/// A sum to a byte: to nearest, halves to even (OpenCV's `saturate_cast`).
+fn to_byte(v: f64) -> u8 {
+    v.round_ties_even().clamp(0.0, 255.0) as u8
 }
 
-/// Pillow's taps for `filter` of `support` (widened when shrinking), its
-/// weights in fixed point of 22 bits as Pillow's 8-bit resampling keeps
-/// them.
-fn pillow_taps(from: usize, to: usize, (filter, support): (fn(f64) -> f64, f64)) -> Taps {
-    let scale = from as f64 / to as f64;
-    let filterscale = scale.max(1.0);
-    let support = support * filterscale;
-    (0..to)
-        .map(|xx| {
-            let center = (xx as f64 + 0.5) * scale;
-            let xmin = ((center - support + 0.5) as i64).max(0) as usize;
-            let xmax = ((center + support + 0.5) as i64).min(from as i64) as usize;
-            let mut w: Vec<f64> = (xmin..xmax)
-                .map(|x| filter((x as f64 - center + 0.5) / filterscale))
-                .collect();
-            let total: f64 = w.iter().sum();
-            for v in &mut w {
-                *v /= total;
-                // Fixed point, rounded away from zero.
-                let k = *v * f64::from(1 << 22);
-                *v = if k < 0.0 {
-                    (k - 0.5).trunc()
-                } else {
-                    (k + 0.5).trunc()
-                };
-            }
-            (xmin, w)
-        })
-        .collect()
-}
-
-/// How an axis's sums become bytes.
-#[derive(Clone, Copy)]
-enum Round {
-    /// To nearest, halves to even (OpenCV's `saturate_cast`).
-    Even,
-    /// Pillow's fixed point: (sum + 2²¹) >> 22.
-    Fixed,
-}
-
-fn to_byte(v: f64, round: Round) -> u8 {
-    match round {
-        Round::Even => v.round_ties_even().clamp(0.0, 255.0) as u8,
-        Round::Fixed => ((v as i64 + (1 << 21)) >> 22).clamp(0, 255) as u8,
-    }
-}
-
-/// `image` resampled along x by `xs` then along y by `ys` (each pass to
-/// bytes, as Pillow does; OpenCV's area pass sums both axes before it
-/// rounds, `both` at once).
-fn resample(image: &Rgb, xs: &Taps, ys: &Taps, round: Round, both: bool) -> Rgb {
+/// `image` resampled along x by `xs` then along y by `ys`, rounded to
+/// bytes once at the end (as OpenCV's area pass sums both axes before it
+/// rounds).
+fn resample(image: &Rgb, xs: &Taps, ys: &Taps) -> Rgb {
     let (w, h) = (xs.len(), ys.len());
     let mut wide = vec![0f64; image.height * w * 3];
     for y in 0..image.height {
@@ -148,11 +88,7 @@ fn resample(image: &Rgb, xs: &Taps, ys: &Taps, round: Round, both: bool) -> Rgb 
                 for (i, k) in taps.iter().enumerate() {
                     sum += k * f64::from(image.data[(y * image.width + first + i) * 3 + c]);
                 }
-                wide[(y * w + x) * 3 + c] = if both {
-                    sum
-                } else {
-                    f64::from(to_byte(sum, round))
-                };
+                wide[(y * w + x) * 3 + c] = sum;
             }
         }
     }
@@ -164,7 +100,7 @@ fn resample(image: &Rgb, xs: &Taps, ys: &Taps, round: Round, both: bool) -> Rgb 
                 for (i, k) in taps.iter().enumerate() {
                     sum += k * wide[((first + i) * w + x) * 3 + c];
                 }
-                out[(y * w + x) * 3 + c] = to_byte(sum, round);
+                out[(y * w + x) * 3 + c] = to_byte(sum);
             }
         }
     }
@@ -185,8 +121,6 @@ pub fn area(image: &Rgb, width: usize, height: usize) -> Rgb {
         image,
         &axis(image.width, width),
         &axis(image.height, height),
-        Round::Even,
-        true,
     )
 }
 
@@ -224,8 +158,6 @@ pub fn cubic(image: &Rgb, width: usize, height: usize) -> Rgb {
         image,
         &cubic_taps(image.width, width),
         &cubic_taps(image.height, height),
-        Round::Even,
-        true,
     )
 }
 
@@ -237,18 +169,6 @@ fn depth_resize(image: &Rgb, width: usize, height: usize) -> Rgb {
     } else {
         area(image, width, height)
     }
-}
-
-/// `image` at `width × height` by Pillow's `filter` of `support`.
-fn pillow(image: &Rgb, (width, height): (usize, usize), filter: (fn(f64) -> f64, f64)) -> Rgb {
-    let xs = pillow_taps(image.width, width, filter);
-    let ys = pillow_taps(image.height, height, filter);
-    resample(image, &xs, &ys, Round::Fixed, false)
-}
-
-/// `image` at `width × height` by Pillow's Lanczos.
-pub fn lanczos(image: &Rgb, width: usize, height: usize) -> Rgb {
-    pillow(image, (width, height), (lanczos3, 3.0))
 }
 
 /// The size Depth Anything 3 takes `width × height` at: its longest side
@@ -287,11 +207,6 @@ pub fn depth_input(image: &Rgb) -> (Vec<f32>, usize, usize) {
     (normalise(&last), tw, th)
 }
 
-/// BEN2's input from `image`: 1024 × 1024 by Lanczos, normalised.
-pub fn matte_input(image: &Rgb) -> Vec<f32> {
-    normalise(&lanczos(image, 1024, 1024))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,13 +235,6 @@ mod tests {
         assert!(reds.windows(2).all(|w| w[0] <= w[1]), "{reds:?}");
         assert_eq!(reds[0], 0);
         assert!((240..=250).contains(&reds[7]), "{reds:?}");
-    }
-
-    #[test]
-    fn a_flat_picture_stays_flat_through_lanczos() {
-        let image = Rgb::new(37, 23, vec![77; 37 * 23 * 3]);
-        let out = lanczos(&image, 16, 16);
-        assert!(out.data.iter().all(|&v| v == 77));
     }
 
     #[test]

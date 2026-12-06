@@ -243,10 +243,12 @@ pub const STORY_PLAN: Schema = Schema::cache("story-plan", 10);
 pub const STORY_SCENES: Schema = Schema::cache("story-scenes", 3);
 
 /// What is derived from a story scene's picture: what made it, the
-/// picture's hash, its split, heads and palette, then its nearness and (in
-/// layers) its layers' shares and plate as PNGs (binary, versioned by its
-/// own byte).
-pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 1);
+/// picture's hash, its heads and palette, then its nearness as a PNG
+/// (binary, versioned by its own byte). Version 1 had a split line too
+/// and, for a picture in layers, its layers' shares and plate after the
+/// nearness; it is still read as it is, those not read
+/// ([`Schema::reads_as_is_from`]: the scenes are not taken apart again).
+pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 2).reads_as_is_from(1);
 
 /// Every schema.
 pub const ALL: [Schema; 19] = [
@@ -434,7 +436,8 @@ mod tests {
     }
 
     /// Every schema reads its own version; only the lyrics' read an older
-    /// one too (from before the stanza breaks), and only back to it. Each
+    /// one too (from before the stanza breaks), the layout's and the
+    /// scenes' parts', and only back to it. Each
     /// exception is pinned with the version it was made for: a bump fails
     /// here until it is decided on again.
     #[test]
@@ -454,7 +457,12 @@ mod tests {
         // The layout: a mover's plan written under 9 reads as it is.
         assert_eq!(
             older,
-            [("layout", 9, 10), ("lyrics", 3, 4), ("lyrics-timed", 5, 6)]
+            [
+                ("layout", 9, 10),
+                ("lyrics", 3, 4),
+                ("lyrics-timed", 5, 6),
+                ("scene-parts", 1, 2)
+            ]
         );
         let old = "jodeldiplom-cache lyrics 3 by jodeldiplom 0.1.0\nOne\n";
         assert_eq!(LYRICS_TEXT.body(old), Some("One\n"));

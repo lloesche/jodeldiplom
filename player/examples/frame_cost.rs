@@ -85,8 +85,8 @@ use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
 use jodeldiplom::theme::Theme;
 use jodeldiplom::view::karaoke::{KaraokePicture, ResultShown};
-use jodeldiplom::work::picture::{palette, NearMap, Planes};
-use jodeldiplom::work::scenes::{alphas, half, Cuts, Derived, Head, Ready, Split, Story};
+use jodeldiplom::work::picture::{palette, NearMap};
+use jodeldiplom::work::scenes::{Derived, Head, Ready, Story};
 
 #[path = "../tests/common/sung.rs"]
 mod sung;
@@ -428,7 +428,7 @@ impl Rig<'_> {
                 phrase,
                 music: steady(now),
             },
-            grade: self.theme.grade.uniform(),
+            grade: self.theme.grade,
             shader: self.theme.shader,
             look: self.look.as_ref().map(|(look, curves)| LookCue {
                 look: Arc::clone(look),
@@ -471,9 +471,9 @@ impl Rig<'_> {
     }
 }
 
-/// The story's scenes every scene shows: `picture` three times, each cut
-/// in three layers by a made-up depth (nearer towards its middle) with a
-/// head held flat in the middle, the picture itself behind; the second
+/// The story's scenes every scene shows: `picture` three times, each moved
+/// by a made-up depth (nearer towards its middle) with a head held flat in
+/// the middle; the second
 /// cut in 9.4 s into the song, the third sent over just after (within the
 /// second timed).
 fn story_of(picture: &image::RgbImage) -> Arc<Story> {
@@ -489,8 +489,6 @@ fn story_of(picture: &image::RgbImage) -> Arc<Story> {
             })
             .collect(),
     };
-    let near = Planes::from(&depth);
-    let cuts = Cuts::Three(0.35, 0.65);
     let parts = Derived {
         picture: "picture".into(),
         near: depth,
@@ -498,11 +496,7 @@ fn story_of(picture: &image::RgbImage) -> Arc<Story> {
             face: [0.42, 0.3, 0.16, 0.2],
             near: 0.8,
         }],
-        split: Split::Layers {
-            cuts,
-            alphas: alphas(&near, &cuts, half(picture.dimensions()), None),
-            plate: picture.clone(),
-        },
+
         palette: palette(picture),
     };
     let scenes = [(0.0, 9.4), (9.4, 12.3), (12.3, LENGTH)]

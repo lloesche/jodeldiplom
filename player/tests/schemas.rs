@@ -662,12 +662,12 @@ fn story_plan_files_are_pinned() {
 /// A song's story scenes as the drawing step leaves them, and the parts
 /// derived from a picture: pinned, read back the same. Scenes of version 2,
 /// which kept the song's look over them, are not read (described again).
+/// Parts of version 1, of a picture taken apart into layers, are read as
+/// they are: their nearness, heads and palette, not their layers.
 #[test]
 fn story_scene_files_are_pinned() {
     use jodeldiplom::work::picture::{NearMap, Swatch};
-    use jodeldiplom::work::scenes::{
-        from_bytes, to_bytes, Cuts, Derived, Head, Scene, Scenes, Split,
-    };
+    use jodeldiplom::work::scenes::{from_bytes, to_bytes, Derived, Head, Scene, Scenes};
     let dir = Path::new("story");
     let scenes = Scenes {
         made: "0123456789abcdef".into(),
@@ -694,8 +694,6 @@ fn story_scene_files_are_pinned() {
         height: 2,
         near: vec![0, v, 30_000, 65_535],
     };
-    // A picture's parts in layers (a warp's have no layers' shares nor
-    // plate, and read back as well).
     let parts = Derived {
         picture: "fedcba9876543210".into(),
         near: near(500),
@@ -703,13 +701,6 @@ fn story_scene_files_are_pinned() {
             face: [0.25, 0.125, 0.3, 0.4],
             near: 0.8125,
         }],
-        split: Split::Layers {
-            cuts: Cuts::Three(0.35, 0.7),
-            alphas: image::GrayAlphaImage::from_fn(1, 1, |_, _| image::LumaA([10, 250])),
-            plate: image::RgbImage::from_fn(2, 2, |x, y| {
-                image::Rgb([x as u8 * 60, y as u8 * 60, 9])
-            }),
-        },
         palette: vec![Swatch {
             rgb: [200, 10, 20],
             share: 0.6,
@@ -717,18 +708,23 @@ fn story_scene_files_are_pinned() {
     };
     // The layout pinned, whatever made it: a fixed maker here.
     let kept = pinned(&cache::SCENE_PARTS, "bin", &to_bytes("a-maker", &parts));
-    assert_eq!(from_bytes(&kept), Some(("a-maker".to_owned(), parts)));
-    let warp = Derived {
+    assert_eq!(
+        from_bytes(&kept),
+        Some(("a-maker".to_owned(), parts.clone()))
+    );
+    // Version 1's: the same picture's parts in three layers, read as they
+    // are, their layers' shares and plate left.
+    let one = std::fs::read(sample(&cache::SCENE_PARTS, 1, "bin")).unwrap();
+    assert_eq!(from_bytes(&one), Some(("a-maker".to_owned(), parts)));
+    let plain = Derived {
         picture: "0123456789abcdef".into(),
         near: near(1_000),
         heads: Vec::new(),
-        split: Split::Warp,
         palette: Vec::new(),
     };
-    let bytes = to_bytes("a-maker", &warp);
-    assert_eq!(from_bytes(&bytes), Some(("a-maker".to_owned(), warp)));
+    let bytes = to_bytes("a-maker", &plain);
+    assert_eq!(from_bytes(&bytes), Some(("a-maker".to_owned(), plain)));
 }
-
 /// Every version of every schema keeps its sample.
 #[test]
 fn every_version_keeps_its_sample() {

@@ -41,7 +41,11 @@ use std::path::PathBuf;
 /// one no longer reads (Gemma 4 E4B's vision tower, which looked at the
 /// songs' covers): setup removes them from the store
 /// ([`crate::setup`]'s `forget_retired`).
-pub const RETIRED: &[&str] = &["story/mmproj-BF16.gguf"];
+pub const RETIRED: &[&str] = &[
+    "story/mmproj-BF16.gguf",
+    // The matte model of the scenes' cut-out, no longer made.
+    "ben2-base.safetensors",
+];
 
 /// The language model: Gemma 4 E4B-it by Google DeepMind (Apache-2.0),
 /// quantised by Unsloth to Q4_K_M (`unsloth/gemma-4-E4B-it-GGUF`), as

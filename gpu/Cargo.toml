@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version.workspace = true
 license = "MIT"
-description = "The player's networks on the GPU, through wgpu: the stem separator, the beat network, the speech models, the cover's depth and cut-out, and the story's picture model"
+description = "The player's networks on the GPU, through wgpu: the stem separator, the beat network, the speech models, the cover's depth, and the story's picture model"
 
 [dependencies]
 # The packed language model's file: whole or not at all, made durable.

@@ -1,7 +1,7 @@
 //! A picture's depth as nearness: from a depth model's ([`nearness`]),
 //! kept in 16 bits ([`NearMap`]).
 
-use jodel_gpu::vision::{Depth, Matte};
+use jodel_gpu::vision::Depth;
 
 use super::Planes;
 
@@ -40,18 +40,6 @@ impl From<&NearMap> for Planes {
             height: n.height as usize,
             channels: 1,
             data: n.near.iter().map(|&v| f32::from(v) / 65535.0).collect(),
-        }
-    }
-}
-
-impl From<Matte> for Planes {
-    /// The matte's values, one channel.
-    fn from(m: Matte) -> Planes {
-        Planes {
-            width: m.width,
-            height: m.height,
-            channels: 1,
-            data: m.values,
         }
     }
 }

@@ -340,7 +340,6 @@ pub static PIECES: [Piece; 13] = [
         inputs: &[
             input(Source::Piece(PICTURES), PICTURE_HASHES),
             model("depth"),
-            model("matte"),
             model("faces"),
         ],
         outputs: Outputs::Set {
@@ -351,7 +350,7 @@ pub static PIECES: [Piece; 13] = [
         sides: &[],
         before: &[],
         committed: true,
-        about: "each picture taken apart: depth, layers, heads",
+        about: "each picture's depth and heads",
     },
     Piece {
         id: SHINE,

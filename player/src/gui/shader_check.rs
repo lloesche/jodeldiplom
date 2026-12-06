@@ -733,63 +733,84 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
 
 /// The story scenes' shader's maths, worked out by the shader as the
 /// backdrop composes it (`scenes.wgsl` with it, so the whole shader is
-/// made too): [`scenes::look::shift`], [`scenes::look::vignette`],
-/// [`scenes::look::view`], [`scenes::look::seat`] and
-/// [`scenes::look::haze`], as the processor's.
+/// made too): [`scenes::look::view`], [`scenes::look::shift`],
+/// [`scenes::look::vignette`], sRGB's encoding
+/// both ways ([`scenes::look::encode`], [`scenes::look::decode`]), the
+/// theme's grade ([`scenes::look::grade`], at every theme's) and the light
+/// added ([`scenes::look::shine`]), as the processor's.
 ///
+/// [`scenes::look::view`]: super::backdrop::scenes::look::view
 /// [`scenes::look::shift`]: super::backdrop::scenes::look::shift
 /// [`scenes::look::vignette`]: super::backdrop::scenes::look::vignette
-/// [`scenes::look::view`]: super::backdrop::scenes::look::view
-/// [`scenes::look::seat`]: super::backdrop::scenes::look::seat
-/// [`scenes::look::haze`]: super::backdrop::scenes::look::haze
+/// [`scenes::look::encode`]: super::backdrop::scenes::look::encode
+/// [`scenes::look::decode`]: super::backdrop::scenes::look::decode
+/// [`scenes::look::grade`]: super::backdrop::scenes::look::grade
+/// [`scenes::look::shine`]: super::backdrop::scenes::look::shine
 #[test]
 fn the_scene_shader_s_maths_is_its_reference() {
     use super::backdrop::scenes::look;
     let Some(gpu) = gpu() else {
         return;
     };
-    let samples: Vec<[f32; 4]> = (0..400)
+    let grades: Vec<[[f32; 4]; 2]> = (crate::theme::THEMES.iter())
+        .map(|t| t.grade.uniform())
+        .chain([[[1.3, 0.8, 0.7, 1.25], [1.2, 0.9, 0.0, 0.0]]])
+        .collect();
+    // A sample: a point and a nearness (or a colour), its zoom; the
+    // grade's two vec4s.
+    let samples: Vec<[[f32; 4]; 3]> = (0..600)
         .map(|k| {
             let f = k as f32;
             let fr = |m: f32| (f * m).fract();
-            [fr(0.613), fr(0.377), fr(0.291), 1.0 + fr(0.733) * 0.2]
+            let [tint, curve] = grades[k % grades.len()];
+            [
+                [fr(0.613), fr(0.377), fr(0.291), 1.0 + fr(0.733) * 0.2],
+                tint,
+                curve,
+            ]
         })
         .collect();
+    let ins: Vec<[f32; 4]> = samples.iter().flatten().copied().collect();
     let body = "
-    let s = ins[i];
+    let s = ins[i * 3u];
+    let tint = ins[i * 3u + 1u];
+    let curve = ins[i * 3u + 2u];
     let v = scene_view(s.xy, vec2<f32>(0.8, 1.0), vec2<f32>(0.45, 0.55), s.w);
-    let c = seat(vec3<f32>(s.x, s.y, s.z), vec3<f32>(s.z, 0.2, s.x), s.y, vec4<f32>(0.9, 0.6, 0.3, s.x));
-    let sh = shift(s.xy, s.z, vec2<f32>(0.01, -0.006));
-    outs[i * 3u] = vec4<f32>(v, sh);
-    outs[i * 3u + 1u] = vec4<f32>(c, vignette(s.x, s.y));
-    outs[i * 3u + 2u] = vec4<f32>(haze(vec3<f32>(s.x, s.y, s.z), vec3<f32>(0.1, 0.2, 0.3), 0.4, s.z), 0.0);";
+    let sh = shift(s.xy, s.z * 1.4 - 0.2, vec2<f32>(0.01, -0.006));
+    outs[i * 4u] = vec4<f32>(v, sh);
+    outs[i * 4u + 1u] = vec4<f32>(vignette(s.x, s.y), vignette(s.z, s.w - 1.0), 0.0, 0.0);
+    outs[i * 4u + 2u] = vec4<f32>(grade(s.xyz, tint, curve), shine(s.x, s.y * 0.5));
+    outs[i * 4u + 3u] = vec4<f32>(encode(s.x), decode(s.y), encode(decode(s.z)), 0.0);";
     let source = super::backdrop::scenes::gpu::shader(false);
-    let outs = run(&gpu, &source, body, &samples, (samples.len(), 3));
+    let outs = run(&gpu, &source, body, &ins, (samples.len(), 4));
     let close = |g: &[f32], c: &[f32], what: &str| {
         for (x, y) in g.iter().zip(c) {
             assert!(near(*x, *y, 1e-4, 1e-4), "{what}: {g:?} {c:?}");
         }
     };
-    for (k, s) in samples.iter().enumerate() {
-        let g = &outs[k * 3..k * 3 + 3];
-        let what = format!("sample {k}: {s:?}");
+    for (k, [s, tint, curve]) in samples.iter().enumerate() {
+        let g = &outs[k * 4..k * 4 + 4];
+        let what = format!("sample {k}: {s:?} {tint:?} {curve:?}");
         let v = look::view([s[0], s[1]], [0.8, 1.0], [0.45, 0.55], s[3]);
-        let sh = look::shift([s[0], s[1]], s[2], [0.01, -0.006]);
-        let at = [v[0], v[1], sh[0], sh[1]];
-        close(&g[0], &at, &format!("{what}: view, shift"));
-        let c = look::seat(
-            [s[0], s[1], s[2]],
-            [s[2], 0.2, s[0]],
-            s[1],
-            [0.9, 0.6, 0.3, s[0]],
+        let sh = look::shift([s[0], s[1]], s[2] * 1.4 - 0.2, [0.01, -0.006]);
+        close(
+            &g[0],
+            &[v[0], v[1], sh[0], sh[1]],
+            &format!("{what}: view, shift"),
         );
-        let lit = [c[0], c[1], c[2], look::vignette(s[0], s[1])];
-        close(&g[1], &lit, &format!("{what}: seat, vignette"));
-        let h = look::haze([s[0], s[1], s[2]], [0.1, 0.2, 0.3], 0.4, s[2]);
-        close(&g[2][..3], &h, &format!("{what}: haze"));
+        let shade = [look::vignette(s[0], s[1]), look::vignette(s[2], s[3] - 1.0)];
+        close(&g[1][..2], &shade, &format!("{what}: vignette"));
+        let gr = look::grade([s[0], s[1], s[2]], *tint, *curve);
+        let shone = [gr[0], gr[1], gr[2], look::shine(s[0], s[1] * 0.5)];
+        close(&g[2], &shone, &format!("{what}: grade, shine"));
+        let coded = [
+            look::encode(s[0]),
+            look::decode(s[1]),
+            look::encode(look::decode(s[2])),
+        ];
+        close(&g[3][..3], &coded, &format!("{what}: the encoding"));
     }
 }
-
 /// Every theme's shader over the backdrop as its processor's
 /// ([`super::backdrop::theme_shader::Shader::shade`]) at its samples, in
 /// its functions as its pass composes them; and its pass's whole module

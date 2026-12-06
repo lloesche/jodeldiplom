@@ -12,7 +12,7 @@
 use jodel_tensors::SafeTensors;
 
 use super::net::{Io, Net, SizedNet};
-use super::ops::{Grid, Img, Plan, Resize, ADD, GELU, RELU, RELU_IN};
+use super::ops::{Grid, Img, Plan, ADD, GELU, RELU, RELU_IN};
 use super::prep::{self, Rgb};
 use super::{Named, Packer};
 use crate::engine::{rotary, Angles, Freqs, OnDevice};
@@ -321,13 +321,11 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
                 ..rows(qkv, 3 * C)
             },
             out: rows(att, C),
-            groups: 1,
             nq: n,
             nk: n,
             heads: HEADS,
             d: 64,
             scale: 64f32.powf(-0.5),
-            swin: None,
         });
         p.linear(
             rows(att, C),
@@ -491,7 +489,7 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
             (levels[k - 1].h, levels[k - 1].w)
         };
         let up_img = Img::new(ya, 1, th, tw, FEATURES);
-        p.resize(y2, up_img, Resize::Corners, false);
+        p.resize(y2, up_img);
         let out = p.buffer(th * tw * FEATURES);
         let oi = Img::new(out, 1, th, tw, FEATURES);
         p.conv(
@@ -518,7 +516,7 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
     );
     let full = p.buffer(height * width * 32);
     let fi = Img::new(full, 1, height, width, 32);
-    p.resize(oc1, fi, Resize::Corners, false);
+    p.resize(oc1, fi);
     let table = tail.push(&uv_positions(height, width, 32, aspect));
     p.table(
         full,

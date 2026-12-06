@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use super::scenes::Showing;
 use super::*;
-use crate::work::scenes::{Moved, Ready, Story};
+use crate::work::scenes::{Ready, Story};
 
 const DT: f32 = 1.0 / 60.0;
 const WINDOW: (u32, u32) = (320, 180);
@@ -29,7 +29,6 @@ fn story(colours: [[u8; 3]; 2]) -> Arc<Showing> {
             .collect(),
         shape_size: (w / 2, h / 2),
         shape: vec![128; (w / 2 * h / 2 * 4) as usize],
-        moved: Moved::Warp,
         focus: [0.5, 0.5],
         palette: vec![Swatch { rgb, share: 1.0 }],
     };
@@ -532,19 +531,14 @@ fn a_scene_is_graded_by_the_theme_of_its_frame() {
         ..cue(Some(&s), 15.0)
     };
     let mut v = Visualiser::default();
-    let grade = |f: BackdropFrame| f.scene.expect("a scene").drawn.1.grade;
-    assert_eq!(
-        grade(v.step(&graded(CLASSIC.grade.uniform()), WINDOW, DT)),
-        CLASSIC.grade.uniform()
-    );
-    assert_eq!(
-        grade(v.step(&graded(HALLOWEEN.grade.uniform()), WINDOW, DT)),
-        HALLOWEEN.grade.uniform()
-    );
-    assert_eq!(
-        grade(v.step(&graded(CLASSIC.grade.uniform()), WINDOW, DT)),
-        CLASSIC.grade.uniform()
-    );
+    let grade = |f: BackdropFrame| {
+        let look = f.scene.expect("a scene").drawn.1;
+        [look.tint, [look.curve[0], look.curve[1], 0.0, 0.0]]
+    };
+    for theme in [&CLASSIC, &HALLOWEEN, &CLASSIC] {
+        let drawn = grade(v.step(&graded(theme.grade), WINDOW, DT));
+        assert_eq!(drawn, theme.grade.uniform(), "{}", theme.name);
+    }
 }
 
 /// The theme's shader is the theme in force's in the mode (Classic's

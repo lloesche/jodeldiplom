@@ -6,8 +6,8 @@ its CPU version gives to within rounding: the stem separator and the
 beat network of
 [`jodel-rhythm`](../rhythm) (`GpuSeparator`, `GpuNetwork`), the speech
 model and the speech recogniser of [`jodel-lyrics`](../lyrics)
-(`GpuSpeech`, `GpuAsr`), the story scenes' depth and cut-out
-(`GpuDepth`, `GpuMatte`), karaoke story mode's language model (`Gemma`,
+(`GpuSpeech`, `GpuAsr`), the story scenes' depth (`GpuDepth`),
+karaoke story mode's language model (`Gemma`,
 Gemma 4 E4B's text decoder) and the story's pictures (FLUX.2 [klein] 4B:
 `image::TextEncoder`, `image::Drawer`). Gemma 4 E4B's vision tower, which
 once looked at the songs' covers, is retired: setup removes its file
@@ -26,10 +26,10 @@ that failed tried again a while later (30 s, doubled after each failure
 in a row up to half an hour). The process keeps the separators
 (`GpuSeparator::shared()` and `background()`) and the beat network
 (`GpuNetwork::shared()`) so; the player keeps the others (`GpuSpeech`,
-`GpuAsr`, `GpuDepth`, `GpuMatte`, `Gemma`, the picture model's parts),
-each saying when its device is lost (`OnDevice::lost`). The devices the
-vision networks and the picture model's parts share are set up again the
-same way (`engine::SharedDevice`).
+`GpuAsr`, `GpuDepth`, `Gemma`, the picture model's parts), each saying
+when its device is lost (`OnDevice::lost`). The vision network's device
+and the one the picture model's parts share are set up again the same way
+(`engine::SharedDevice`).
 
 ## Rules for kernels: they must hold on Apple's GPUs too
 
@@ -429,10 +429,10 @@ model loads. Only what is laid out anew on the processor takes fresh
 memory: Gemma's gates and ups in pairs and its tables cut in slices (a
 tensor at a time), klein's convolutions padded, the matrices its house
 style changes (each merged as it goes up, its bytes let go once written:
-one at a time), the vision networks' weights packed as f32s. The price: a disk read error under a load's
+one at a time), the depth network's weights packed as f32s. The price: a disk read error under a load's
 mapping ends the process (`jodel_tensors::Bytes`' docs).
 Every model's weights go so: Gemma's, klein's transformer, text encoder
-and autoencoder, the recogniser's, the depth and cut-out networks', the
+and autoencoder, the recogniser's, the depth network's, the
 separator's, the beat network's and the speech model's (no tensor is
 written to the GPU another way, and none is converted there at load).
 And the buffers a plan, a context or a network's room is made with are
@@ -595,51 +595,38 @@ On an RTX 5080:
   time, and the GPU's submissions and waits; `gpu_asr_songs` prints it for
   each file on stderr (`--glimpses`: the glimpses' too).
 
-## The scenes' depth and cut-out
+## The scenes' depth
 
 `GpuDepth` runs Depth Anything 3 Small (Apache-2.0, `depth-anything/DA3-SMALL`)
-and `GpuMatte` BEN2 Base (MIT, `PramaLLC/BEN2`) on their checkpoints as
-published (read through `jodel-tensors`), in full precision, for the player
-to take the story's scenes apart (`jodeldiplom::work::scenes`: its
-`layers` and `split`). Both run on one small set of
-kernels (`src/vision/*.wgsl` after the shared `src/common.wgsl`): a
-convolution as a matrix multiply that reads its patches where they lie (a
-linear layer is a 1 × 1 one; a transposed one with its stride as its size
-writes its pixels spread out; a band of rows at a time where asked),
-attention as two batched matrix multiplies around a softmax (Swin's
-relative positions and shifted windows' mask added there), LayerNorm, an
-instance norm merged from chunks' means and spreads, resizing as PyTorch's
-interpolate, adaptive pooling, strided copies, Swin's windows, 2-D rotary
-positions, tables and activations.
+on its checkpoint as published (read through `jodel-tensors`), in full
+precision, for the player's story scenes (`jodeldiplom::work::scenes`). It
+runs on one small set of kernels (`src/vision/*.wgsl` after the shared
+`src/common.wgsl`): a convolution as a matrix multiply that reads its
+patches where they lie (a linear layer is a 1 × 1 one; a transposed one with
+its stride as its size writes its pixels spread out), attention as two
+batched matrix multiplies around a softmax, LayerNorm, resizing as
+PyTorch's bilinear interpolate with the corners aligned, strided copies,
+2-D rotary positions and tables.
 
-The two share one device (`vision::net::Gpu`, an `engine::SharedDevice`:
-set up when first needed, and again once it is lost). Each network keeps its weights on it, with a tail for its size's
-constants, and makes its plan's buffers when it runs: another input size
-rewrites the tail and makes the plan again, nothing more; `release` lets the
-plan's buffers go (the player does after each run, so one network's are
-held at a time).
+Its device (`vision::net::Gpu`, an `engine::SharedDevice`) is set up when
+first needed, and again once it is lost. The network keeps its weights on
+it, with a tail for its size's constants, and makes its plan's buffers when
+it runs: another input size rewrites the tail and makes the plan again,
+nothing more; `release` lets the plan's buffers go (the player does after
+each run).
 
-- **Depth Anything 3 Small** at 504 × 504 (the longest side 504, as its
-  processor makes it, by area where it shrinks and bicubic where it grows):
-  the ViT-S/14 with its later layers' per-head norms, 2-D rotary positions
-  and camera token, then the DPT head's depth branch.
-- **BEN2 Base** at 1024 × 1024: the quarters and the half-size whole through
-  Swin-B together, then its decoder. Its shallow features are only used
-  halved by bilinear interpolation, so a 3 × 3 convolution and that halving
-  run as one 4 × 4 convolution; its last stage (1024 × 1024 × 128) is made
-  128 rows at a time, twice (first for its instance norm's statistics), so
-  neither of those 512 MB maps is ever held.
+The picture goes in at 504 × 504 (the longest side 504, as its processor
+makes it, by area where it shrinks and bicubic where it grows): the ViT-S/14
+with its later layers' per-head norms, 2-D rotary positions and camera
+token, then the DPT head's depth branch.
 
-On an RTX 5080: a picture's depth takes 21 ms (PyTorch's own: 36 ms) and its
-matte 270 ms (PyTorch in full precision: 149 ms, in its default half
-precision 113 ms). On the GPU the depth holds 129 MB of weights and 247 MB
-while it runs, the matte 359 MB and 808 MB. On 42 covers, against the
-authors' code in full precision on the same inputs, the depth correlates to
-0.999998 or better and is at most 0.27 % of its range off; the matte at
-most 0.011 off (the official half-precision run is up to 0.99 off its own
-full-precision one). `cargo test -p jodel-gpu --test vision` holds both to
-the reference on a generated scene (`tests/fixtures`);
-`examples/vision_check.rs` runs the comparison on reference dumps.
+On an RTX 5080 a picture's depth takes 21 ms (PyTorch's own: 36 ms). On the
+GPU it holds 129 MB of weights and 247 MB while it runs. On 42 covers,
+against the authors' code in full precision on the same inputs, it
+correlates to 0.999998 or better and is at most 0.27 % of its range off.
+`cargo test -p jodel-gpu --test vision` holds it to the reference on a
+generated scene (`tests/fixtures`); `examples/vision_check.rs` runs the
+comparison on reference dumps.
 
 ## The language model
 

@@ -1,4 +1,4 @@
-//! Pictures and their parts as kept in the caches: PNGs ([`png`]), a depth
+//! A scene's parts as kept in the caches: PNGs ([`png`]), a depth
 //! map in 16 bits ([`near_png`], [`near_from`]) and a palette as text
 //! ([`palette_text`], [`palette_from`]).
 

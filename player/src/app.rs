@@ -116,7 +116,7 @@ pub struct AppOptions {
     /// real one: [`jodel_gpu::gpu_name`]); `None`: not looked for, the
     /// state's GPU left as it is (tests that set it, on any machine).
     pub gpu: Option<GpuLookup>,
-    /// The story scenes' depth and cut-out models, as setup found them
+    /// The story scenes' depth model, as setup found it
     /// ([`crate::setup::Found`]); `None`: no stories are made.
     pub scenes: Option<crate::work::scenes::SceneModels>,
     /// Karaoke story mode's models, as setup found them

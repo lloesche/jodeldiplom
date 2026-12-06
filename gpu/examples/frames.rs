@@ -4,8 +4,8 @@
 //! submission until the GPU has done it; meanwhile background work (as the
 //! player's story makes it: [`jodel_gpu::pace::background`]) paints a
 //! picture with klein, then writes with Gemma, each model's weights put up
-//! first (some 13 GB in all), then puts up the scenes' depth and cut-out
-//! networks. It prints each model's load's time, and for each part (each
+//! first (some 13 GB in all), then puts up the scenes' depth network.
+//! It prints each model's load's time, and for each part (each
 //! model's load on its own) the frames' latencies (median, 95th and 99th
 //! percentile, the longest), and the work's own speed (the picture's
 //! seconds, Gemma's prompt of some 3,000 tokens and its tokens a second).
@@ -17,7 +17,7 @@
 //! `MODELS` is the player's models folder (its `story/`: klein's
 //! transformer, its house style (merged as it loads, as the player loads
 //! it), autoencoder and text encoder, and Gemma's GGUF; the depth
-//! and cut-out checkpoints beside it).
+//! checkpoint beside it).
 //! The window draws as the player's would, and tells the pace of each
 //! frame as the player's window tells it of its ticks
 //! ([`jodel_gpu::pace::tick`]):
@@ -36,7 +36,7 @@
 //!   to do (it was not there for its refresh), where the player times the
 //!   gaps between its ticks (`gui::paint`'s `Lateness`).
 //!
-//! `--klein` stops after klein's pictures (no Gemma, depth or cut-out).
+//! `--klein` stops after klein's pictures (no Gemma or depth).
 //!
 //! Each part's lines say how many frames missed their refresh (the most in
 //! a row, and the five longest frames) and in how many background work was
@@ -53,7 +53,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jodel_gpu::image::{Drawer, TextEncoder};
-use jodel_gpu::{Gemma, GpuDepth, GpuMatte, Precision};
+use jodel_gpu::{Gemma, GpuDepth, Precision};
 use jodel_tensors::SafeTensors;
 
 /// The picture a frame writes: 2560 × 1440.
@@ -63,10 +63,10 @@ const PIXELS: u32 = 2560 * 1440;
 /// encoding), klein's picture, Gemma's prompt, Gemma's steps, each model's
 /// load (its weights going up, its first plan's or context's room made:
 /// klein's text encoder and drawer, some 8 GB; Gemma, some 5 GB; the
-/// scenes' depth and cut-out), and each model's first use after its load
+/// scenes' depth), and each model's first use after its load
 /// (klein's first picture and Gemma's first words, which set the plans up
 /// and are the first work on the weights put up).
-const PARTS: [&str; 11] = [
+const PARTS: [&str; 10] = [
     "the rest",
     "klein",
     "gemma's prompt",
@@ -75,7 +75,6 @@ const PARTS: [&str; 11] = [
     "drawer loading",
     "gemma loading",
     "depth loading",
-    "cut-out loading",
     "klein's first picture",
     "gemma's first words",
 ];
@@ -386,8 +385,7 @@ fn timed<T>(lines: &mut Vec<String>, what: &str, load: impl FnOnce() -> T) -> T 
 }
 
 /// The rest after klein: Gemma writes after a long prompt (`tokens` of
-/// its steps), then the scenes' depth and cut-out networks go up and are
-/// let go; each part told through `part`, each time in `lines`.
+/// its steps), then the scenes' depth network goes up and is let go; each part told through `part`, each time in `lines`.
 fn the_rest(
     (root, models): (&Path, &Path),
     tokens: usize,
@@ -408,7 +406,7 @@ fn the_rest(
         verse.repeat(64)
     ));
     gemma.reserve(prompt.len() + tokens + 64).unwrap();
-    part.store(10, Ordering::Release);
+    part.store(9, Ordering::Release);
     gemma
         .generate(&prompt, 16, |_| std::ops::ControlFlow::Continue(()))
         .unwrap();
@@ -428,15 +426,11 @@ fn the_rest(
         made.tokens.len(),
         made.tokens.len() as f64 / made.step_time.as_secs_f64().max(1e-9)
     ));
-    // The scenes' depth and cut-out: their weights up, then let go.
-    let open = |name: &str| SafeTensors::open(&root.join(name)).unwrap();
+    // The scenes' depth: its weights up, then let go.
     part.store(7, Ordering::Release);
     drop(timed(lines, "depth", || {
-        GpuDepth::new(&open("da3-small.safetensors")).unwrap()
-    }));
-    part.store(8, Ordering::Release);
-    drop(timed(lines, "cut-out", || {
-        GpuMatte::new(&open("ben2-base.safetensors")).unwrap()
+        let checkpoint = SafeTensors::open(&root.join("da3-small.safetensors")).unwrap();
+        GpuDepth::new(&checkpoint).unwrap()
     }));
     part.store(0, Ordering::Release);
 }
@@ -478,7 +472,7 @@ fn main() {
             .unwrap()
         });
         // A first picture sets the plans up.
-        part.store(9, Ordering::Release);
+        part.store(8, Ordering::Release);
         drawer.paint(&embeds, 1, (1344, 768)).unwrap();
         part.store(1, Ordering::Release);
         let started = Instant::now();

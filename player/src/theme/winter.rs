@@ -58,9 +58,12 @@ pub static WINTER: Theme = Theme {
     flight: Flight::Angels,
     shader: Some(&crate::gui::backdrop::snow::SHADER),
     felt: Some(crate::gui::backdrop::snow::felt),
+    // Icy: a little less colour, cooler, the contrast a little up.
     grade: Grade {
-        tint: [0.78, 0.88, 1.0],
-        amount: 0.35,
+        saturation: 0.74,
+        tint: [0.93, 0.99, 1.09],
+        contrast: 1.08,
+        light: 1.0,
     },
     instead: &[(Fx::LyricFire, Fx::LyricFrost)],
     diploma: Diploma {
