@@ -118,7 +118,8 @@ pub enum Judged {
 }
 
 /// Where the plan of `song` in its folder `folder` stands, only read. An
-/// error where a file could not be read now.
+/// error where a file could not be read now, or an input of the plan is not
+/// to be had now (waiting: never planned again for that).
 pub fn judge(folder: &Path, song: &Song) -> io::Result<Judged> {
     let digests = digests(folder, song);
     let Some(manifest) = commit::read(folder, STORY_PLAN)? else {
@@ -146,7 +147,12 @@ pub fn judge(folder: &Path, song: &Song) -> io::Result<Judged> {
                 Judged::Carry { kept, likeness }
             }
         }
-        _ => Judged::Plan { orphans: 0 },
+        State::Waiting(input) => {
+            return Err(io::Error::other(format!(
+                "its {input} is not to be had now"
+            )))
+        }
+        State::Stale(_) | State::Missing => Judged::Plan { orphans: 0 },
     })
 }
 
@@ -201,9 +207,13 @@ pub fn apply(folder: &Path, song: &Song, judged: Judged, name: &str) -> io::Resu
             Ok(Some(kept))
         }
         Judged::Purge { likeness } => {
+            let scenes = folder.join(crate::store::song::SCENES);
+            let pictures = (mover::names(&scenes).iter())
+                .filter(|n| n.ends_with(".png"))
+                .count();
             crate::trace::note(format_args!(
                 "story: {name}: its lyrics are another song's now ({likeness:.2} alike): \
-                 its story and pictures purged, planned again"
+                 its story and its {pictures} pictures purged, planned again"
             ));
             purge(folder)?;
             Ok(None)

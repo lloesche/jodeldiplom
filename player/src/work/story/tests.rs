@@ -347,6 +347,7 @@ fn a_plan_not_read_now_is_not_planned_again() {
     let scenes = dir.join(crate::store::song::SCENES);
     assert!(scenes.join("scene-00-x.png").is_file());
 }
+
 /// A plan kept before manifests (`story.txt`) that still stands by the rule
 /// it was kept by is taken over, not planned again: committed with a
 /// manifest saying so, its old file gone. One of another ask is not.

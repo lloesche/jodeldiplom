@@ -61,6 +61,8 @@
 //! try. A picture that is not one
 //! any more (damaged) is let go as it is read, and drawn again alone.
 
+mod stand;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -83,6 +85,7 @@ use crate::work::scenes::{self, GpuNets, SceneModels, SceneStore, Scenes, TakenA
 use crate::work::stages::{Stage, Stages};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
+use stand::{said_of, stands_of};
 
 /// What is told when a song's story is finished (its scenes drawn and
 /// taken apart): the song playing's story, which takes it up if it is
@@ -905,10 +908,6 @@ fn teller<'a>(outbox: &'a Outbox, path: &'a Path) -> impl FnMut(Story) + 'a {
         });
     }
 }
-
-mod stand;
-
-use stand::{said_of, stands_of};
 
 #[cfg(test)]
 mod tests;

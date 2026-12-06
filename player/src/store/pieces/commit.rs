@@ -246,11 +246,13 @@ pub fn remove(song: &Path, id: PieceId) -> io::Result<()> {
 type Names = Box<dyn Fn(&str) -> bool>;
 
 /// Whether the manifest of `id` in `song`, as found now, lets the file
-/// `name` (relative to the song's folder) go: there is none, or it does
-/// not name it. A manifest not read (newer, not whole, held) lets nothing go.
-fn unnamed(song: &Path, id: PieceId, name: &str) -> bool {
+/// `name` (relative to the song's folder) go: there is none (and its names
+/// are a fixed output's, hash-shaped: not a `set`'s, whose files may be
+/// another's, kept before manifests), or it does not name it. A manifest
+/// not read (newer, not whole, held) lets nothing go.
+fn unnamed(song: &Path, id: PieceId, name: &str, set: bool) -> bool {
     match found(song, id) {
-        Found::NotFound => true,
+        Found::NotFound => !set,
         Found::Parsed(m) => m.outputs.iter().all(|o| o.name != name),
         Found::Unknown | Found::Failed(_) => false,
     }
@@ -260,7 +262,7 @@ fn unnamed(song: &Path, id: PieceId, name: &str) -> bool {
 /// of `pieces` that no manifest names and that is older than `older_than`
 /// (a crash's leftovers: none is ever read), its manifest read again just
 /// before each; a piece whose manifest is not read leaves all its files
-/// alone. How many went.
+/// alone, and so does a set with no manifest. How many went.
 pub fn sweep(song: &Path, pieces: &[Piece], older_than: Duration) -> usize {
     let mut count = 0;
     let now = SystemTime::now();
@@ -282,6 +284,9 @@ pub fn sweep(song: &Path, pieces: &[Piece], older_than: Duration) -> usize {
                 ));
                 continue;
             }
+            // A set's files are no leftovers until its manifest says
+            // which are its own (pictures drawn before manifests stay).
+            Found::NotFound if matches!(piece.outputs, Outputs::Set { .. }) => continue,
             Found::NotFound | Found::Parsed(_) => {}
         }
         // Each folder its outputs are in, and whether a name there is one.
@@ -298,6 +303,7 @@ pub fn sweep(song: &Path, pieces: &[Piece], older_than: Duration) -> usize {
                 vec![(dir, Box::new(move |n: &str| n.ends_with(&suffix)))]
             }
         };
+        let set = matches!(piece.outputs, Outputs::Set { .. });
         for (dir, ours) in places {
             let entries = std::fs::read_dir(song.join(dir))
                 .into_iter()
@@ -314,7 +320,7 @@ pub fn sweep(song: &Path, pieces: &[Piece], older_than: Duration) -> usize {
                 if ours(&file)
                     && old
                     && entry.file_type().is_ok_and(|t| t.is_file())
-                    && unnamed(song, piece.id, &name)
+                    && unnamed(song, piece.id, &name, set)
                     && std::fs::remove_file(entry.path()).is_ok()
                 {
                     count += 1;
@@ -497,7 +503,8 @@ mod tests {
         assert!(path.is_file());
     }
 
-    /// Outputs in a folder of the song's, and a set's, are swept there.
+    /// Outputs in a folder of the song's, and a set's (once its manifest is
+    /// read), are swept there.
     #[test]
     fn sweep_looks_in_the_outputs_folders() {
         let dir = jodel_testkit::TempDir::new("pieces-sweep-dirs");
@@ -527,8 +534,32 @@ mod tests {
         for name in ["scenes.0123456789abcdef.txt", "scene-00-x.png", "seeds.txt"] {
             durable::write_atomic(&scenes.join(name), b"x").unwrap();
         }
-        assert_eq!(sweep(&song, &pieces, Duration::ZERO), 2);
+        // No manifest for the set: its folder's pictures are not its
+        // leftovers (drawn before manifests); the fixed output's are.
+        assert_eq!(sweep(&song, &pieces, Duration::ZERO), 1);
         assert!(kept.is_file() && scenes.join("seeds.txt").is_file());
+        assert!(scenes.join("scene-00-x.png").is_file());
+        assert!(!scenes.join("scenes.0123456789abcdef.txt").exists());
+        // The set's manifest read: what it does not name goes.
+        let named = OutputStamp {
+            name: "scenes/scene-01-y.png".into(),
+            hash: Hash::of(b"y"),
+            bytes: 1,
+        };
+        durable::write_atomic(&scenes.join("scene-01-y.png"), b"y").unwrap();
+        let m = Manifest::of(&pieces[1], &digests(1), vec![named], None);
+        let file = manifest_path(&song, pieces[1].id);
+        durable::write_atomic(&file, m.to_text().as_bytes()).unwrap();
+        assert_eq!(sweep(&song, &pieces, Duration::ZERO), 1);
         assert!(!scenes.join("scene-00-x.png").exists());
+        assert!(scenes.join("scene-01-y.png").is_file());
+        // With no manifest at all, a fixed output's hash-shaped name is a
+        // leftover; other names are not.
+        let bare = jodel_testkit::TempDir::new("pieces-sweep-bare");
+        for name in ["story.0123456789abcdef.txt", "story.txt"] {
+            durable::write_atomic(&bare.join(name), b"x").unwrap();
+        }
+        assert_eq!(sweep(&bare, &PIECES, Duration::ZERO), 1);
+        assert!(bare.join("story.txt").is_file());
     }
 }
