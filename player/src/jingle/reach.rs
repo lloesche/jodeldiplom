@@ -1,29 +1,36 @@
 //! Every key a track's file may hold is one the Sequencer tab edits: for
-//! each kind of track and each of its keys (and each key of a note), an
-//! edit the tab offers ([`Edit`]: a setting of its table, [`knobs`], or an
-//! edit of its own, [`edits_of`] and [`note_edits`]) that changes what the
-//! file says there. Walked over every built-in jingle's tracks and over a
-//! track of each kind with every key it can hold written ([`every_key`]:
-//! a field added to a kind of track is written there, its literal will not
-//! build without it), so a key no edit reaches fails.
+//! each kind of track and each of its keys, one of the edits its controls
+//! make changes what the file says there. The edits are the ones the tab
+//! draws its controls from: its table's settings ([`knobs`]) and its
+//! lines ([`Track::lines`]: their choices, items and lists, each the edit
+//! its control makes), alone or one after another (a setting the key
+//! depends on let go of first); its head's name and its roll's notes
+//! ([`ELSEWHERE`]); a key no editor changes is one its kind says why
+//! ([`Track::fixed`]). Every key written must be in the editor's key map
+//! (a setting's or a line's keys, or [`ELSEWHERE`]'s). A note's keys are
+//! held to the edits the roll and the foot make ([`note_edits`]). Walked
+//! over every built-in jingle's tracks and over a track of each kind with
+//! every key it can hold written ([`every_key`]: a field serde reads that
+//! it does not write fails [`every_key_s_tracks_write_every_field`]).
 
 use super::edit::{Edit, NoteOp, Row, TrackOp};
 use super::knobs::knobs;
+use super::lines::Choices;
 use super::*;
 
-/// The keys no edit changes (of a kind, or of any: `*`), and why: a
-/// track's kind is what it is (a track of another kind is another track:
-/// taken away, and one added); a climb goes up the chord, its scale and
-/// keyless notes the chord's (the check holds it so: the tab shows
-/// neither).
-const FIXED: &[(&str, &str)] = &[("*", "kind"), ("climb", "scale"), ("climb", "keyless")];
-
-/// One way to a change: edits made in turn (a setting a key depends on let
-/// go of first, then the key's own).
-type Way = Vec<Edit>;
+/// The keys of a track edited outside its settings and lines: its name
+/// (its head's Rename, the keys writing it) and its notes (its roll), each
+/// with an edit that changes it.
+const ELSEWHERE: [&str; 2] = ["name", "notes"];
 
 /// The shares a setting is tried at: its ends, its middle, between.
 const SHARES: [f64; 5] = [0.0, 1.0, 0.5, 0.25, 0.75];
+
+/// What a list of instruments and a jingle inside step through here.
+fn choices() -> (Vec<String>, Vec<String>) {
+    let names = |n: &[&str]| n.iter().map(|&n| n.to_owned()).collect();
+    (names(&["Pop", "Pluck", "CoinA"]), names(&["zap", "tick"]))
+}
 
 /// What the file of track `t` says at `key` (none: it leaves it out).
 fn said(t: &Track, key: &str) -> Option<toml::Value> {
@@ -44,68 +51,55 @@ fn notes_said(t: &Track, key: &str) -> Vec<String> {
     at
 }
 
-/// The edits of their own the tab offers for `key` of track `k` (`t`):
-/// its name (written in its head), its instruments (a step either way, one
-/// added to a list), its scale and transpose (its foot, or its settings'
-/// line), a coin's degrees, its keyless notes, the jingle a jingle inside
-/// plays (their lines), its notes (its roll).
-fn edits_of(t: &Track, k: usize, key: &str) -> Vec<Way> {
-    let op = |op| Edit::track(k, op);
-
-    if key == "transposes" {
-        // Brightness is a track following the transpose's: let go of
-        // first, where the track has it.
-        let on = t.notes().is_some_and(|n| n.transposes);
-        let mut dark: Way = settings_of(t, k, "bright").into_iter().take(1).collect();
-        dark.push(op(TrackOp::Transposes(!on)));
-        return vec![vec![op(TrackOp::Transposes(!on))], dark];
-    }
-    if key == "scale" {
-        // Keyless on the chord is the chord's or the diatonic scale's:
-        // let go of first, for the pentatonic.
-        let scales = [Scale::Diatonic, Scale::Pentatonic, Scale::Chord];
-        let keyless = op(TrackOp::Keyless(Keyless::NONE));
-        return (scales.iter())
-            .flat_map(|&s| {
-                [
-                    vec![op(TrackOp::Scale(s))],
-                    vec![keyless.clone(), op(TrackOp::Scale(s))],
-                ]
-            })
-            .collect();
-    }
-    each(match key {
-        "name" => vec![op(TrackOp::Rename(Some("renamed".into())))],
-        "instrument" => ["Pop", "Pluck"]
-            .map(|i| op(TrackOp::Instruments(vec![i.into()])))
-            .into(),
-        "instruments" => {
-            let more = [t.instruments(), &["Pop".to_owned()]].concat();
-            vec![op(TrackOp::Instruments(more))]
+/// Every edit the tab's controls make on track `k` (`t`), each with the
+/// keys it is mapped to: each setting at each of [`SHARES`] it is not at
+/// already, each line's choices, items' steps and a list's `+` and `−`,
+/// its head's rename and its roll's delete.
+fn offered(t: &Track, k: usize) -> Vec<(&'static [&'static str], Edit)> {
+    let mut edits = Vec::new();
+    for knob in knobs(t) {
+        for value in SHARES.map(|s| knob.at(s)) {
+            if value != knob.value {
+                let op = TrackOp::Param {
+                    param: knob.param,
+                    value,
+                };
+                edits.push((knob.keys(), Edit::track(k, op)));
+            }
         }
-
-        "degrees" => {
-            let more = [t.degrees().unwrap_or_default(), &[1]].concat();
-            vec![op(TrackOp::Degrees(more))]
-        }
-        "keyless" => [
-            Keyless::NONE,
-            Keyless::Word(KeylessWord::Chord),
-            Keyless::Midi(100.0),
-            Keyless::Cycle(vec![96.0, 103.0]),
-        ]
-        .map(|k| op(TrackOp::Keyless(k)))
-        .into(),
-        "jingle" => vec![op(TrackOp::Jingle("another".into()))],
-        "notes" => vec![Edit::note(k, 0, NoteOp::Delete)],
-        _ => Vec::new(),
-    })
+    }
+    let (instruments, jingles) = choices();
+    let choices = Choices {
+        instruments: &instruments,
+        jingles: &jingles,
+    };
+    for line in t.lines() {
+        let items = line.items(choices).into_iter().flat_map(|i| [i.back, i.on]);
+        let grown = line
+            .grow()
+            .into_iter()
+            .flat_map(|(more, less)| [more, less]);
+        let ops = (line.choices().into_iter().map(|c| Some(c.op)))
+            .chain(items)
+            .chain(grown)
+            .flatten();
+        edits.extend(ops.map(|op| (line.keys(), Edit::track(k, op))));
+    }
+    edits.push((
+        &ELSEWHERE[..1],
+        Edit::track(k, TrackOp::Rename(Some("renamed".into()))),
+    ));
+    edits.push((&ELSEWHERE[1..], Edit::note(k, 0, NoteOp::Delete)));
+    edits
 }
-
-/// The edits the roll and the foot offer for `key` of note `i` of the
-/// track of notes `k` (`t`): moved on its axis (its step, or its seconds),
-/// its degree shifted or made a range, its velocity, pan, detune and voice
-/// stepped, held longer, shorter, as its patch holds it, in bars.
+/// The edits the roll and the foot make for `key` of note `i` of the
+/// track of notes `k` (`t`), as their own tests have them made (the roll's
+/// presses and drags: `gui::widgets::sequencer`; the foot builds these
+/// note edits itself): moved in its time (its step, or its seconds), its
+/// degree shifted, dragged or made a range, its velocity, pan, detune and
+/// voice stepped, held longer, shorter, as its patch holds it, in bars.
+/// Here the test proves each changes its key, not that a control makes
+/// it.
 fn note_edits(t: &Notes, k: usize, i: usize, key: &str) -> Vec<Edit> {
     let n = &t.notes[i];
     let at = t.time.when(n);
@@ -114,7 +108,7 @@ fn note_edits(t: &Notes, k: usize, i: usize, key: &str) -> Vec<Edit> {
         "step" | "secs" => [5, 60, 240, -5, -60, -240]
             .map(|by| {
                 note(NoteOp::Move {
-                    step: at + by,
+                    at: at + by,
                     row: Row::of(n),
                 })
             })
@@ -125,7 +119,7 @@ fn note_edits(t: &Notes, k: usize, i: usize, key: &str) -> Vec<Edit> {
             let (low, _) = n.degree.map_or((1, 1), Degree::span);
             let dragged = [2, -2, 7, -7].map(|by| {
                 note(NoteOp::Move {
-                    step: at,
+                    at,
                     row: Row::Degree(low + by),
                 })
             });
@@ -153,54 +147,36 @@ fn note_edits(t: &Notes, k: usize, i: usize, key: &str) -> Vec<Edit> {
     }
 }
 
-/// Every setting of track `k` (`t`) writing `key`, set at each of
-/// [`SHARES`] it is not at already.
-fn settings_of(t: &Track, k: usize, key: &str) -> Vec<Edit> {
-    (knobs(t).into_iter())
-        .filter(|knob| knob.keys().contains(&key))
-        .flat_map(|knob| {
-            SHARES
-                .map(|s| knob.at(s))
-                .into_iter()
-                .filter(move |&v| v != knob.value)
-                .map(move |value| {
-                    let param = knob.param;
-                    Edit::track(k, TrackOp::Param { param, value })
-                })
-        })
-        .collect()
-}
-
-/// Whether one of `ways` the check takes all the way changes what `read`
-/// reads of track `k` of `j`, compared to what it read before.
-fn one_changes<T: PartialEq>(
-    j: &Jingle,
-    k: usize,
-    ways: &[Way],
-    read: impl Fn(&Track) -> T,
-) -> bool {
+/// Whether `way` (edits made in turn), the check taking each, changes
+/// what `read` reads of track `k` of `j`.
+fn changes<T: PartialEq>(j: &Jingle, k: usize, way: &[Edit], read: impl Fn(&Track) -> T) -> bool {
     let before = read(&j.tracks()[k]);
-    let made = |way: &Way| (way.iter()).try_fold(j.clone(), |j, e| j.applied(e).ok());
-    (ways.iter())
-        .filter_map(made)
-        .any(|after| after.tracks().get(k).is_some_and(|t| read(t) != before))
-}
-
-/// Each of `edits` a way of its own.
-fn each(edits: Vec<Edit>) -> Vec<Way> {
-    edits.into_iter().map(|e| vec![e]).collect()
+    (way.iter())
+        .try_fold(j.clone(), |j, e| j.applied(e).ok())
+        .is_some_and(|after| after.tracks().get(k).is_some_and(|t| read(t) != before))
 }
 
 /// Every key of every track of `j` (each of its notes' keys too) changed
-/// by an edit the tab offers; the keys none does, each once.
+/// by an edit the tab offers, alone or after another; every key it
+/// writes in the editor's key map. The keys none does, each once.
 fn unreached(j: &Jingle) -> Vec<String> {
     let mut missed = Vec::new();
     for (k, t) in j.tracks().iter().enumerate() {
+        let offered = offered(t, k);
+        let fixed: Vec<&str> = t.fixed().into_iter().map(|(key, _)| key).collect();
         let table = toml::Table::try_from(t).unwrap();
-        let fixed = |key: &str| FIXED.contains(&("*", key)) || FIXED.contains(&(t.kind(), key));
-        for key in table.keys().filter(|key| !fixed(key)) {
-            let edits = [each(settings_of(t, k, key)), edits_of(t, k, key)].concat();
-            if !one_changes(j, k, &edits, |t| said(t, key)) {
+        for key in table.keys().filter(|key| !fixed.contains(&key.as_str())) {
+            let mapped: Vec<Edit> = (offered.iter())
+                .filter(|(keys, _)| keys.contains(&key.as_str()))
+                .map(|(_, e)| e.clone())
+                .collect();
+            // One alone; else after any other the tab offers.
+            let ways =
+                (mapped.iter().map(|e| vec![e.clone()])).chain(offered.iter().flat_map(
+                    |(_, first)| mapped.iter().map(move |e| vec![first.clone(), e.clone()]),
+                ));
+            let read = |t: &Track| said(t, key);
+            if mapped.is_empty() || !ways.into_iter().any(|w| changes(j, k, &w, read)) {
                 missed.push(format!("{}: track {k} ({}): {key}", j.name, t.kind()));
             }
         }
@@ -209,8 +185,9 @@ fn unreached(j: &Jingle) -> Vec<String> {
         };
         for (i, note) in n.notes.iter().enumerate() {
             for key in toml::Table::try_from(note).unwrap().keys() {
-                let edits = each(note_edits(n, k, i, key));
-                if !one_changes(j, k, &edits, |t| notes_said(t, key)) {
+                let read = |t: &Track| notes_said(t, key);
+                let edits = note_edits(n, k, i, key);
+                if !edits.into_iter().any(|e| changes(j, k, &[e], read)) {
                     missed.push(format!("{}: track {k}, note {i}: {key}", j.name));
                 }
             }
@@ -220,7 +197,6 @@ fn unreached(j: &Jingle) -> Vec<String> {
     missed.dedup();
     missed
 }
-
 /// A track of each kind with every key it can hold written (every
 /// field set off its default, every one a file may leave out there): a
 /// track of notes on the grid and one timed by seconds (a note holds one
@@ -445,7 +421,9 @@ fn fields<T: serde::de::DeserializeOwned>() -> &'static [&'static str] {
     fields
 }
 
-/// A deserializer that reads nothing, only the fields a struct asks for.
+/// A deserializer that reads nothing, only the fields a struct asks for:
+/// its declared ones (a `flatten`ed struct's and aliases are not among
+/// them; none of the jingle's structs has either).
 struct Fields<'a>(&'a mut &'static [&'static str]);
 
 impl<'de> serde::Deserializer<'de> for Fields<'_> {

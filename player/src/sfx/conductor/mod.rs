@@ -98,7 +98,7 @@ use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
 pub use crate::events::EventId;
 pub use clock::Clock;
 pub use palette::Atom;
-pub use playing::{note_pitch, preview_lead, Filter, TrackMask};
+pub use playing::{note_pitch, preview_first, preview_lead, Filter, Since, TrackMask};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::Score;
 pub use stage::{audition, Made, Slots, Stage, Stages, AUDITION};

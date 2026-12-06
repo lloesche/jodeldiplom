@@ -1,10 +1,10 @@
 //! A track of notes' foot under its roll in the Sequencer tab ([`view`]):
-//! one line of the track's own (its scale and whether it follows a
-//! transpose, on a pitched track), then the note under the cursor on two
-//! (its pitch, fixed or a range, and its length: held or as its patch
-//! holds it, on the grid in ticks or bars, timed by seconds in
-//! milliseconds; then how hard, where across, its detune and its mono
-//! patch's voice). One height, a note shown or not: nothing jumps.
+//! the note under the cursor on two lines (its pitch, fixed or a range,
+//! and its length: held or as its patch holds it, on the grid in ticks or
+//! bars, timed by seconds in milliseconds; then how hard, where across,
+//! its detune and its mono patch's voice). One height, a note shown or
+//! not: nothing jumps. The track's own lines (its timing, scale,
+//! transpose …) are its settings' ([`super::settings`]).
 
 use iced::widget::{column, container, text, Row, Space};
 use iced::{Alignment, Element, Fill, Padding, Widget as _};
@@ -14,36 +14,23 @@ use crate::core::sequencer::grid::GridAction;
 use crate::gui::look::{self, height, size, space};
 use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::jingle::edit::{Edit, NoteOp, TrackOp};
-use crate::jingle::{Degree, Len, Notes, Scale, Time};
+use crate::jingle::axis::Axis;
+use crate::jingle::edit::{Edit, NoteOp};
+use crate::jingle::{Degree, Len, Notes, Time};
 use crate::view::sequencer::SeqView;
 
 /// A line of the foot: a segmented control's height, the tallest on it.
 pub const LINE: f32 = height::CHIP + 6.0;
 
-/// The id of the chosen track's transposes switch.
-pub const TRANSPOSES: &str = "sequencer-transposes";
-
-/// The foot's height: its three lines, a little apart.
+/// The foot's height: its two lines, a little apart.
 pub fn height() -> f32 {
-    3.0 * LINE + 2.0 * space::XS
+    2.0 * LINE + space::XS
 }
 
 /// The foot of the chosen track `t` (its notes `n`).
 pub fn view<'a>(s: &SeqView, t: usize, n: &Notes) -> Element<'a, Message> {
-    let edit = |op: TrackOp| grid(GridAction::Edit(Edit::track(t, op)));
-    let mut own: Row<Element<'a, Message>> =
-        Row::new().spacing(space::M).align_y(Alignment::Center);
-    if n.drum.is_none() {
-        let follows = widgets::chip("follows transpose")
-            .small()
-            .lit(n.transposes.then_some(look::accent()))
-            .id(TRANSPOSES)
-            .on_press(edit(TrackOp::Transposes(!n.transposes)));
-        own = own.push(scales(t, n.scale)).push(Element::from(follows));
-    }
     let [pitch, how] = note_lines(s, t, n);
-    column![line(own.boxed()), line(pitch), line(how)]
+    column![line(pitch), line(how)]
         .spacing(space::XS)
         .padding(Padding::from([0.0, space::M]))
         .boxed()
@@ -58,25 +45,6 @@ fn line<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
         .clip(true)
         .boxed()
 }
-
-/// Track `t`'s scale `now` among the three: one pressed is its scale.
-pub fn scales<'a>(t: usize, now: Scale) -> Element<'a, Message> {
-    let scales = [
-        (Scale::Diatonic, "diatonic"),
-        (Scale::Pentatonic, "pentatonic"),
-        (Scale::Chord, "chord"),
-    ]
-    .map(|(scale, name)| {
-        widgets::segment(name)
-            .selected(now == scale)
-            .on_press(grid(GridAction::Edit(Edit::track(
-                t,
-                TrackOp::Scale(scale),
-            ))))
-    });
-    widgets::segmented(scales)
-}
-
 /// The note under the cursor in the roll of track `t` (its notes `n`), on
 /// two lines: its pitch (fixed or a range, its lowest and highest a step
 /// either way within its scale's rows) and its length; how hard, where
@@ -125,11 +93,13 @@ fn note_lines<'a>(s: &SeqView, t: usize, n: &Notes) -> [Element<'a, Message>; 2]
                 ));
         }
     }
-    let span = s.span.on(n);
-    let held = n.time.held(&note);
+    let axis = Axis::of(s.span, n);
+    let held = axis.held(&note);
+    // Held as long as a step on the grid; by seconds a tenth of a second
+    // (a step, a few milliseconds, is too short to hear).
     let first = match n.time {
-        Time::Grid => span.res,
-        Time::Secs => span.beat(),
+        Time::Grid => axis.res(),
+        Time::Secs => axis.span.beat(),
     };
     let said = match (held, n.time) {
         (Some(l), Time::Grid) => format!("held {l}"),

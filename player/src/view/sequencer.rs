@@ -23,6 +23,7 @@ use crate::core::book::Status;
 use crate::core::header::{self, Can, Search};
 use crate::core::sequencer::{self, grid, preview, JingleLibrary};
 use crate::core::State;
+use crate::jingle::axis::Axis;
 use crate::jingle::cursor::{Focus, On, Span};
 use crate::jingle::knobs::{knobs, Knob};
 use crate::jingle::{Jingle, Note, Track};
@@ -176,7 +177,7 @@ impl SeqView {
             if Some(tab.cursor.track) != tab.track {
                 return None;
             }
-            let k = tab.cursor.note(t, On::Roll, span.on(t).res)?;
+            let k = tab.cursor.note(t, Axis::of(span, t), On::Roll)?;
             Some((k, t.notes[k]))
         });
         let inside = match chosen {

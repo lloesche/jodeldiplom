@@ -9,7 +9,7 @@ use crate::jingle::cursor::{Focus, On, Press, Span};
 use crate::jingle::edit::{Edit, NoteOp, Reach, Row, TrackOp};
 use crate::jingle::knobs::knobs;
 use crate::library::Origin;
-use crate::sfx::conductor::{Filter, TrackMask};
+use crate::sfx::conductor::{Filter, Since, TrackMask};
 use crate::store::library::{Answered, ItemJob, Libraries, LibraryJob};
 use jodel_rhythm::key::Key as SongKey;
 
@@ -247,7 +247,7 @@ fn the_keys_move_and_delete_the_note_there() {
     let res = Span::of(jingle(&state).unwrap()).res;
     for step in [0, res] {
         let toggle = TrackOp::Toggle {
-            step,
+            at: step,
             width: res,
             row,
             reach: Reach::Cell,
@@ -261,7 +261,7 @@ fn the_keys_move_and_delete_the_note_there() {
     assert_eq!(steps(&state), [0, res]);
     let focus = Focus {
         track: t,
-        tick: 0,
+        at: 0,
         row,
     };
     let press = |focus| GridAction::Press { focus, edit: None };
@@ -276,10 +276,10 @@ fn the_keys_move_and_delete_the_note_there() {
     assert_eq!(steps(&state), [res]);
     op(&mut state, Op::Seq(Press::Later));
     assert_eq!(steps(&state), [res], "no note there");
-    grid(&mut state, press(Focus { tick: res, ..focus }));
+    grid(&mut state, press(Focus { at: res, ..focus }));
     op(&mut state, Op::Seq(Press::Later));
     assert_eq!(steps(&state), [2 * res]);
-    assert_eq!(state.sequencer.cursor.tick, 2 * res);
+    assert_eq!(state.sequencer.cursor.at, 2 * res);
 }
 
 /// One track unfolded at a time: one chosen unfolds (the cursor in its
@@ -297,7 +297,7 @@ fn a_track_unfolds_and_folds_by_its_name_and_the_keys() {
     assert_eq!(tab(&state), (Some(5), On::Roll));
     let at = Focus {
         track: 0,
-        tick: 0,
+        at: 0,
         row: Row::Degree(1),
     };
     grid(
@@ -413,7 +413,7 @@ fn the_previews_play_what_is_asked_with_the_tracks_heard() {
     // From the cursor on: its tick, the tracks heard.
     let at = Focus {
         track: 0,
-        tick: 480,
+        at: 480,
         row: Row::Drum,
     };
     grid(
@@ -424,7 +424,10 @@ fn the_previews_play_what_is_asked_with_the_tracks_heard() {
         },
     );
     let from = heard(&listen(&mut state, Listen::FromCursor))[0].filter;
-    assert_eq!((from.from, from.tracks), (480, TrackMask::of([0])));
+    assert_eq!(
+        (from.from, from.tracks),
+        (Since::Tick(480), TrackMask::of([0]))
+    );
     // The transpose (within its reach) and the theme heard through.
     for _ in 0..30 {
         op(&mut state, Op::SeqTranspose(1));
@@ -450,7 +453,7 @@ fn a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch() {
     let res = Span::of(jingle(&state).unwrap()).res;
     let at = |tick, degree| Focus {
         track: 1,
-        tick,
+        at: tick,
         row: Row::Degree(degree),
     };
     let press = |focus, edit| GridAction::Press { focus, edit };
@@ -465,7 +468,7 @@ fn a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch() {
         Some(Edit::track(
             1,
             TrackOp::Toggle {
-                step: tick,
+                at: tick,
                 width: res,
                 row: Row::Degree(degree),
                 reach: Reach::Cell,
@@ -483,7 +486,7 @@ fn a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch() {
             1,
             1,
             NoteOp::Move {
-                step,
+                at: step,
                 row: Row::Degree(degree),
             },
         ))
@@ -516,7 +519,7 @@ fn a_note_is_heard_as_it_is_pressed_placed_or_moved_to_a_pitch() {
 /// and an undo puts it back.
 #[test]
 fn a_track_timed_by_seconds_is_edited_in_its_roll() {
-    use crate::jingle::cursor::SNAP_MS;
+    use crate::jingle::axis::SNAP_MS;
     let mut state = on("lost-x32");
     grid(&mut state, GridAction::Track(Some(0)));
     let ticks = |s: &State| jingle(s).unwrap().tracks()[0].notes().unwrap().clone();
@@ -524,13 +527,13 @@ fn a_track_timed_by_seconds_is_edited_in_its_roll() {
     assert_eq!(ticks(&state).time, crate::jingle::Time::Secs);
     let at = Focus {
         track: 0,
-        tick: 700,
+        at: 700,
         row: Row::Drum,
     };
     let place = Edit::track(
         0,
         TrackOp::Toggle {
-            step: 700,
+            at: 700,
             width: SNAP_MS,
             row: Row::Drum,
             reach: Reach::Cell,
@@ -551,9 +554,9 @@ fn a_track_timed_by_seconds_is_edited_in_its_roll() {
     op(&mut state, Op::Seq(Press::Longer));
     let n = *ticks(&state).notes.last().unwrap();
     assert_eq!((n.secs, n.hold), (0.705, Some(0.005)));
-    assert_eq!(state.sequencer.cursor.tick, 705);
+    assert_eq!(state.sequencer.cursor.at, 705);
     let from = heard(&listen(&mut state, Listen::FromCursor))[0].filter;
-    assert_eq!((from.from, from.secs), (0, 705));
+    assert_eq!(from.from, Since::Track { track: 0, ms: 705 });
     op(&mut state, Op::Seq(Press::Delete));
     assert_eq!(ticks(&state).notes.len(), before);
     op(&mut state, Op::Undo);

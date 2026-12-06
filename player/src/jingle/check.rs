@@ -138,16 +138,6 @@ impl Track {
     }
 }
 
-/// Where a note of a track timed by `time` is, to order them by: its step
-/// (or seconds), then its degree (the drum's first).
-pub(super) fn place(time: Time, n: &Note) -> (f64, i32) {
-    let at = match time {
-        Time::Grid => f64::from(n.step),
-        Time::Secs => n.secs,
-    };
-    (at, n.degree.map_or(i32::MIN, |d| d.span().0))
-}
-
 /// Whether a clink's or a shower's coins can be taken.
 fn coins(instruments: &[String], degrees: &[i32], scale: Scale) -> Result<()> {
     if instruments.is_empty() || degrees.is_empty() {
@@ -234,9 +224,9 @@ impl Notes {
         }
     }
 
-    /// Where a note of it is, to order them by ([`place`]).
+    /// Where a note of it is, to order them by ([`Time::place`]).
     fn place(&self, n: &Note) -> (f64, i32) {
-        place(self.time, n)
+        self.time.place(n)
     }
 
     /// Whether its notes are in time order: by step (or seconds), then

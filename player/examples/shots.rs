@@ -944,7 +944,7 @@ fn main() {
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 5,
-                    tick: 720,
+                    at: 720,
                     row: Row::Degree(8),
                 };
                 sequencer_on(
@@ -968,7 +968,7 @@ fn main() {
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 5,
-                    tick: 960,
+                    at: 960,
                     row: Row::Degree(4),
                 };
                 sequencer_on(
@@ -989,7 +989,7 @@ fn main() {
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 0,
-                    tick: 1440,
+                    at: 1440,
                     row: Row::Degree(1),
                 };
                 sequencer_on(
@@ -1009,11 +1009,11 @@ fn main() {
                 use jodeldiplom::jingle::edit::{Edit, Reach, Row, TrackOp};
                 let focus = Focus {
                     track: 9,
-                    tick: 480,
+                    at: 480,
                     row: Row::Drum,
                 };
                 let add = TrackOp::Toggle {
-                    step: 480,
+                    at: 480,
                     width: 120,
                     row: Row::Drum,
                     reach: Reach::Cell,
@@ -1048,7 +1048,7 @@ fn main() {
                 use jodeldiplom::jingle::edit::Row;
                 let focus = Focus {
                     track: 1,
-                    tick: 130,
+                    at: 130,
                     row: Row::Degree(9),
                 };
                 sequencer_on(

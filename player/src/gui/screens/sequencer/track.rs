@@ -9,9 +9,8 @@
 //! alone, and from the cursor); under its head, on a track of notes (on
 //! the grid, or timed by seconds), its piano roll
 //! ([`sequencer::piano_roll`]: its columns the other rows', or its own
-//! seconds) and its foot ([`foot`]: its scale, whether it follows a
-//! transpose, the note under the cursor); then every track's settings
-//! ([`settings`]). An instrument's patch is the Synth tab's to edit.
+//! seconds) and its foot ([`foot`]: the note under the cursor); then
+//! every track's lines and settings ([`settings`]). An instrument's patch is the Synth tab's to edit.
 
 use std::rc::Rc;
 
@@ -32,6 +31,7 @@ use crate::gui::widgets::sequencer::{self, roll, LABEL, PAD};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
 use crate::jingle::edit::{Edit, TrackOp};
+use crate::jingle::lines::Line;
 use crate::jingle::Track;
 use crate::view::sequencer::SeqView;
 
@@ -134,10 +134,12 @@ fn unfolding<'a>(s: &SeqView, t: usize, share: f32) -> Element<'a, Message> {
 fn controls<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let mut line: Row<Element<'a, Message>> =
         Row::new().spacing(space::S).align_y(Alignment::Center);
-    let now = track.instrument().filter(|_| !track.plays_many());
-    if let Some(now) = now {
-        line = line.push(instrument(s, t, now));
+    let lines = track.lines();
+    let one = lines.iter().find(|l| matches!(l, Line::Instrument(_)));
+    if let Some(one) = one {
+        line = line.push(instrument(s, t, one));
     }
+    let now = track.instrument().filter(|_| one.is_some());
     let plays = now
         .filter(|now| !s.plays.is_empty() && !(s.plays.len() == 1 && s.plays[0] == *now))
         .map(|_| format!("plays {}", s.plays.join(" + ")))
@@ -177,25 +179,24 @@ fn controls<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
         .boxed()
 }
 
-/// Track `t`'s one instrument `now` a step either way among the library's
-/// (one not among them, a file's own, steps to the first or the last).
-fn instrument<'a>(s: &SeqView, t: usize, now: &str) -> Element<'a, Message> {
-    let to = |by: i32| {
-        let next = settings::stepped(&s.instruments, now, by)?;
-        let op = TrackOp::Instruments(vec![next.clone()]);
-        Some(grid(GridAction::Edit(Edit::track(t, op))))
+/// Track `t`'s instrument line (a track of one instrument's): its
+/// instrument a step either way among the library's (one not among them,
+/// a file's own, steps to the first or the last), the line's own edits.
+fn instrument<'a>(s: &SeqView, t: usize, line: &Line<'_>) -> Element<'a, Message> {
+    let Some(item) = line.items(settings::choices(s)).into_iter().next() else {
+        return Space::new().boxed();
     };
-    let step = |said: &'static str, id: &'static str, by: i32| {
+    let step = |said: &'static str, id: &'static str, op: Option<TrackOp>| {
         let mut b = widgets::ghost(said).small().id(id);
-        if let Some(m) = to(by) {
-            b = b.on_press(m);
+        if let Some(op) = op {
+            b = b.on_press(grid(GridAction::Edit(Edit::track(t, op))));
         }
         Element::from(b)
     };
     row![
-        step("‹", "sequencer-instrument-back", -1),
-        text(now.to_owned()).size(size::BODY).color(look::ink()),
-        step("›", "sequencer-instrument-on", 1),
+        step("‹", "sequencer-instrument-back", item.back),
+        text(item.said).size(size::BODY).color(look::ink()),
+        step("›", "sequencer-instrument-on", item.on),
     ]
     .spacing(space::S)
     .align_y(Alignment::Center)

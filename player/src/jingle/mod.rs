@@ -28,10 +28,12 @@
 //! jingles a jingle plays inside it are found as the library's are put
 //! together ([`JingleSet`]).
 
+pub mod axis;
 mod check;
 pub mod cursor;
 pub mod edit;
 pub mod knobs;
+pub mod lines;
 #[cfg(test)]
 mod reach;
 mod rename;
@@ -45,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use crate::library::{BuiltIn, Collection, Item};
 
 pub use rename::rename_instrument;
-pub use set::{built_in, JingleSet};
+pub use set::{built_in, played_inside, JingleSet};
 
 /// The built-in jingles' files, as the build script embeds them.
 mod built_in {

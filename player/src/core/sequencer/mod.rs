@@ -84,7 +84,7 @@ impl Default for SequencerTab {
             track: None,
             cursor: Focus {
                 track: 0,
-                tick: 0,
+                at: 0,
                 row: Row::Degree(1),
             },
             keys: false,

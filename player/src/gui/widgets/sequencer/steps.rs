@@ -34,6 +34,7 @@ use super::{
 use crate::gui::look::{self, radius, size};
 use crate::gui::widgets::felt::plated;
 use crate::gui::widgets::plate::{self, Axis, Clay, Felt, LedRun, Piece};
+use crate::jingle::axis;
 use crate::jingle::edit::{Edit, Reach, Row, TrackOp};
 use crate::jingle::knobs;
 use crate::jingle::{From, Jingle, Note, Notes, Time, Track};
@@ -95,15 +96,15 @@ pub fn action(hit: Hit, track: usize, jingle: &Jingle, view: &View) -> Action {
         Hit::Level(level) => level_edit(jingle, track, level).map_or(select, Action::Edit),
         Hit::Step(tick) => match jingle.tracks().get(track).and_then(Track::grid) {
             Some(t) => {
-                let step = tick - t.start();
-                let res = view.span.res;
+                let axis = axis::Axis::of(view.span, t);
+                let (step, res) = (axis.step(tick), axis.res());
                 // On a note: the cursor there, nothing taken away (the
                 // `delete` key does).
                 if let Some(k) = t.at(step, res, None).next() {
                     return Action::Press {
                         focus: Focus {
                             track,
-                            tick,
+                            at: tick,
                             row: Row::of(&t.notes[k]),
                         },
                         edit: None,
@@ -111,13 +112,17 @@ pub fn action(hit: Hit, track: usize, jingle: &Jingle, view: &View) -> Action {
                 }
                 let row = t.default_row();
                 let toggle = TrackOp::Toggle {
-                    step,
+                    at: step,
                     width: res,
                     row,
                     reach: Reach::Step,
                 };
                 Action::Press {
-                    focus: Focus { track, tick, row },
+                    focus: Focus {
+                        track,
+                        at: tick,
+                        row,
+                    },
                     edit: Some(Edit::track(track, toggle)),
                 }
             }
@@ -196,7 +201,7 @@ impl Lane {
     /// degrees' heights.
     pub fn note(&self, t: &Notes, note: &Note) -> Rectangle {
         let (g, c) = (self.grid(), self.columns());
-        let tick = t.start() + note.step;
+        let tick = axis::Axis::of(self.span, t).at(note);
         let bar = BAR.min(g.height / 3.0);
         let Some(degree) = note.degree else {
             let v = note.vel.clamp(0.0, 1.0) as f32;
@@ -287,7 +292,7 @@ pub fn summary(track: &Track) -> String {
                 k => format!("{k} notes"),
             };
             let till = n.notes.iter().map(|m| n.time.when(m)).max().unwrap_or(0);
-            let till = f64::from(till) / crate::jingle::edit::MS;
+            let till = f64::from(till) / crate::jingle::axis::MS;
             format!("timed by seconds: {notes} within {till:.2} s (its roll in seconds)")
         }
         Track::Notes(_) => String::new(),
@@ -413,9 +418,10 @@ pub fn pieces(
     };
     pieces.extend(beats(&lane.columns(), fill, [kind::ROW, n]));
     let focus = view.cursor(On::Steps).filter(|f| f.track == t);
-    let focused = focus.and_then(|f| f.note(notes, On::Steps, view.span.res));
+    let axis = axis::Axis::of(view.span, notes);
+    let focused = focus.and_then(|f| f.note(notes, axis, On::Steps));
     if let Some(f) = focus.filter(|_| view.keys && focused.is_none()) {
-        pieces.push(cursor_patch(lane.cell(f.tick), fill, [kind::ROW, n]));
+        pieces.push(cursor_patch(lane.cell(f.at), fill, [kind::ROW, n]));
     }
     for (k, note) in notes.notes.iter().enumerate() {
         let body = lane.note(notes, note);
@@ -430,8 +436,7 @@ pub fn pieces(
         } else {
             (body.height / 2.0).min(body.width / 2.0)
         };
-        let tick = notes.start() + note.step;
-        let hand = note_hand(t, tick, Row::of(note));
+        let hand = note_hand(t, axis.at(note), Row::of(note));
         let vel = match has(view.silent, t) {
             true => note.vel * FADED,
             false => note.vel,

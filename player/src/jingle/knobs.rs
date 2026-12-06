@@ -10,11 +10,13 @@
 //! what it sets (an echo's delay while it has an echo): what a file may
 //! leave out is a choice of "off" and "on" first.
 //!
-//! What is not a number or a choice is an edit of its own
-//! ([`super::edit::TrackOp`]): its name, its instruments, its scale, a
-//! coin's degrees, its keyless notes, the jingle a jingle inside plays.
+//! A setting sets its own field and nothing else. What changes more (a
+//! track retimed, made a drum, a shower poured for beats), and what is
+//! not a number or a choice, is a line of its own ([`super::lines`]). The
+//! keys a row writes, with its lines', are the editor's key map: what a
+//! test holds against every key a file may hold (`jingle::reach`).
 
-use super::{Anchor, Echo, From, TagName, Time, Track, When};
+use super::{Anchor, Echo, From, TagName, Track, When};
 use crate::sfx::conductor::call::SAID;
 
 /// A setting's place in its track's table ([`knobs`]).
@@ -246,43 +248,8 @@ const ECHO: Echo = Echo {
     vel: 0.3,
 };
 
-/// What a track of notes is timed by: changed, its notes retimed
-/// ([`super::Notes::retime`]).
-const TIME: Def = Def::new(
-    ("timed by", UNIT, 1.0),
-    &["time"],
-    |t| match t {
-        Track::Notes(n) => Some(f64::from(u8::from(n.time == Time::Secs))),
-        _ => None,
-    },
-    |t, v| {
-        if let Track::Notes(n) = t {
-            n.retime(if v >= 0.5 { Time::Secs } else { Time::Grid });
-        }
-    },
-)
-.choice(&["the grid", "seconds"]);
-
-/// Whether a track of notes plays degrees or a drum (its notes on its one
-/// row: [`super::Notes::set_drum`]).
-const DRUM: Def = Def::new(
-    ("plays", UNIT, 1.0),
-    &["drum"],
-    |t| match t {
-        Track::Notes(n) => Some(f64::from(u8::from(n.drum.is_some()))),
-        _ => None,
-    },
-    |t, v| {
-        if let Track::Notes(n) = t {
-            let drum = n.drum.unwrap_or(60.0);
-            n.set_drum((v >= 0.5).then_some(drum));
-        }
-    },
-)
-.choice(&["degrees", "a drum"]);
-
 /// A drum's MIDI note, while it has one.
-const DRUM_NOTE: Def = Def::new(
+const DRUM: Def = Def::new(
     ("drum note", (0.0, 127.0), 1.0),
     &["drum"],
     |t| match t {
@@ -300,11 +267,10 @@ const DRUM_NOTE: Def = Def::new(
 
 /// A track of notes (on the grid, or timed by seconds; its notes are its
 /// roll's).
-static NOTES: [Def; 24] = {
+static NOTES: [Def; 22] = {
     let [echo, echo_secs, echo_semitones, echo_vel] = echo!(Notes);
     [
         field!(Notes, "level", UNIT, 0.01, level),
-        TIME,
         pick!(Notes, "plays when", when, [
             When::Always => "always",
             When::Keyless => "no key known",
@@ -318,7 +284,6 @@ static NOTES: [Def; 24] = {
         field!(Notes, "start (s)", (0.0, 2.0), 0.005, at_secs),
         register!(Notes),
         DRUM,
-        DRUM_NOTE,
         field!(Notes, "spread", UNIT, 0.01, spread),
         echo,
         echo_secs,
@@ -377,33 +342,13 @@ const POURS: Def = Def::new(
     _ => (1.0, 4.0),
 });
 
-/// Whether a shower pours for bars or beats (as long as it poured, four
-/// beats a bar).
-const POURS_FOR: Def = Def::new(
-    ("pours for", UNIT, 1.0),
-    &["bars", "beats"],
-    |t| match t {
-        Track::Shower(s) => Some(f64::from(u8::from(s.bars == 0))),
-        _ => None,
-    },
-    |t, v| match t {
-        Track::Shower(s) if v >= 0.5 && s.bars > 0 => (s.beats, s.bars) = (s.bars * 4, 0),
-        Track::Shower(s) if v < 0.5 && s.bars == 0 => {
-            (s.bars, s.beats) = (s.beats.div_ceil(4).max(1), 0);
-        }
-        _ => {}
-    },
-)
-.choice(&["bars", "beats"]);
-
-static SHOWER: [Def; 11] = [
+static SHOWER: [Def; 10] = [
     whole!(Shower, "a beat", (1.0, 16.0), 1.0, per_beat: u32),
     POURS,
     field!(Shower, "vel", UNIT, 0.01, vel),
     field!(Shower, "thin", UNIT, 0.01, thin),
     field!(Shower, "jitter", UNIT, 0.01, jitter),
     field!(Shower, "spread", UNIT, 0.01, spread),
-    POURS_FOR,
     register!(Shower),
     whole!(Shower, "start (bars)", (-4.0, 4.0), 1.0, at_bars: i32),
     whole!(Shower, "start (ticks)", (-3840.0, 3840.0), 60.0, at: i32),

@@ -418,12 +418,10 @@ impl Bench {
         preview: Preview,
     ) {
         let (place, filter) = (preview.place, preview.filter);
-        let lead = conductor::preview_lead(stage.jingles().at(place), filter);
-        let first = filter.from.max(-lead);
-        let beats = crate::jingle::beats(first.abs());
-        let frames = (beats * 60.0 / bpm * f64::from(self.rate())).round() as u64;
-        // The hit (on the clock's downbeat): `first` ticks from it on `at`.
-        let hit = match first < 0 {
+        let first = conductor::preview_first(stage.jingles().at(place), filter, bpm);
+        let frames = (first.abs() * 60.0 / bpm * f64::from(self.rate())).round() as u64;
+        // The hit (on the clock's downbeat): `first` beats from it on `at`.
+        let hit = match first < 0.0 {
             true => at + frames,
             false => at.saturating_sub(frames),
         };

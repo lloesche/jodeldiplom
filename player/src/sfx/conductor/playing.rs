@@ -26,7 +26,7 @@ use jodel_synth::{Commands, Tag};
 use super::key::Pentatonic;
 use super::sounds::{self, On, Score, HIGH_NOTES, PAYOUT_MIN_BAR};
 use super::Conductor;
-use crate::jingle::edit::MS;
+use crate::jingle::axis::MS;
 use crate::jingle::{
     beats, hash, Anchor, Climb, Clink, Degree, Echo, From, Jingle, Keyless, KeylessWord, Lands,
     Len, Note, Notes, Scale, Shower, TagName, Time, Track, Trail, When, LEAD_MIN, TICKS,
@@ -94,22 +94,39 @@ impl TrackMask {
 // A track's bit in a mask's word.
 const _: () = assert!(TrackMask::SOLOS <= u64::BITS as usize);
 
+/// From what instant of a jingle a preview plays ([`Filter`]): found as a
+/// frame where the jingle lands, every note and track then held to it by
+/// its own frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Since {
+    /// From the earliest lead-in: all of it.
+    All,
+    /// From so many ticks from its hit (an editor's bars, of four beats).
+    Tick(i32),
+    /// From so many milliseconds into track `track`'s own time (from its
+    /// start: a track timed by seconds').
+    Track {
+        /// The track.
+        track: usize,
+        /// Milliseconds from its start.
+        ms: i32,
+    },
+    /// From this frame: the instant found already (what a jingle played
+    /// inside one is played from).
+    Frame(u64),
+}
+
 /// What of a jingle a preview plays: some of its tracks (or all), and
-/// what starts at or after a tick from its hit (`from`: a note on the grid
-/// by its track's start and its step, any other track by its start; the
-/// jingles played inside it each from the same tick of its own), a note
-/// timed by seconds at or after so many milliseconds into its track
-/// (`secs`). The game plays all of it ([`Filter::ALL`], lead-ins before
-/// the hit too).
+/// what starts at or after an instant ([`Since`]): a note by its own
+/// frame, any other track by the frame it starts on; the jingles played
+/// inside it from the same instant. The game plays all of it
+/// ([`Filter::ALL`], lead-ins before the hit too).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Filter {
     /// The tracks played.
     pub tracks: TrackMask,
-    /// The tick from the hit before which nothing plays.
-    pub from: i32,
-    /// The milliseconds into a track timed by seconds (its own seconds'
-    /// start and its note's) before which none of its notes plays.
-    pub secs: i32,
+    /// The instant before which nothing plays.
+    pub from: Since,
 }
 
 impl Default for Filter {
@@ -122,28 +139,12 @@ impl Filter {
     /// All of it: every track, from the earliest lead-in.
     pub const ALL: Filter = Filter {
         tracks: TrackMask::ALL,
-        from: i32::MIN,
-        secs: i32::MIN,
+        from: Since::All,
     };
 
     /// Whether track `k` plays.
     fn plays(self, k: usize) -> bool {
         self.tracks.has(k)
-    }
-
-    /// Whether what starts `tick` ticks from the hit plays.
-    fn from(self, tick: i32) -> bool {
-        tick >= self.from
-    }
-
-    /// Whether note `n` of the track of notes `t` (its track let through)
-    /// plays: on the grid from its tick, timed by seconds from its
-    /// milliseconds into the track.
-    fn note(self, t: &Notes, n: &Note) -> bool {
-        match t.time {
-            Time::Grid => self.from(t.start() + n.step),
-            Time::Secs => ((t.at_secs + n.secs) * MS).round() >= f64::from(self.secs),
-        }
     }
 }
 
@@ -373,10 +374,7 @@ fn note(
     if vel <= 0.0 {
         return None;
     }
-    let at = match t.time {
-        Time::Grid => shift(s, from, beats(n.step)),
-        Time::Secs => from + s.secs(n.secs),
-    };
+    let at = note_at(s, (t, n), from);
     let len = match (n.len, n.hold) {
         (Some(Len::Ticks(l)), _) => Some(s.beats(beats(l))),
         (Some(Len::Bars { bars }), _) => Some(s.beats(bars * f64::from(bar))),
@@ -391,6 +389,14 @@ fn note(
         t.echo,
     );
     Some(at)
+}
+
+/// The frame note `n` of `t` falls on, its track starting on `from`.
+fn note_at(s: &Score, (t, n): (&Notes, &Note), from: u64) -> u64 {
+    match t.time {
+        Time::Grid => shift(s, from, beats(n.step)),
+        Time::Secs => from + s.secs(n.secs),
+    }
 }
 
 /// Coins pouring from `from`, bars of `bar` beats, each on its
@@ -478,8 +484,8 @@ fn keyed(t: &Track, key: bool) -> bool {
 }
 
 /// Where a track starts, ticks from the hit, as an editor draws it (its
-/// bars of four beats and ticks; seconds and the anchor left out): what a
-/// preview's tick ([`Filter::from`]) is counted on.
+/// bars of four beats and ticks; seconds and the anchor left out): how far
+/// a preview cues its lead-in ([`preview_lead`]).
 fn tick(t: &Track) -> i32 {
     let (_, (bars, at, _)) = offset(t);
     bars * crate::jingle::edit::BAR + at
@@ -488,10 +494,16 @@ fn tick(t: &Track) -> i32 {
 /// How far before the hit a preview cues the event, ticks (none where
 /// nothing it plays leads in): back to the earliest lead-in `filter` lets
 /// through, a beat back at least where it lets a track counted from the
-/// event through. A preview from a tick at or past the hit cues none.
+/// event through. A preview from an instant at or past the hit cues none;
+/// one from a track's own time, back to that track's start.
 pub fn preview_lead(m: &Jingle, filter: Filter) -> i32 {
-    if filter.from >= 0 {
-        return 0;
+    match filter.from {
+        Since::All => {}
+        Since::Tick(t) if t < 0 => {}
+        Since::Track { track, .. } => {
+            return m.tracks().get(track).map_or(0, |t| (-tick(t)).max(0))
+        }
+        Since::Tick(_) | Since::Frame(_) => return 0,
     }
     (m.tracks().iter().enumerate())
         .filter(|&(k, _)| filter.plays(k))
@@ -500,6 +512,22 @@ pub fn preview_lead(m: &Jingle, filter: Filter) -> i32 {
             Anchor::Hit => -tick(t),
         })
         .fold(0, i32::max)
+}
+
+/// The first instant a preview through `filter` plays of `m`, beats from
+/// its hit at `bpm` (under 0: before it): the instant it plays from, its
+/// earliest lead-in at the earliest; a track's milliseconds counted from
+/// where that track starts.
+pub fn preview_first(m: &Jingle, filter: Filter, bpm: f64) -> f64 {
+    let lead = -preview_lead(m, filter);
+    match filter.from {
+        Since::All | Since::Frame(_) => beats(lead),
+        Since::Tick(t) => beats(t.max(lead)),
+        Since::Track { track, ms } => {
+            let start = m.tracks().get(track).map_or(0, tick);
+            beats(start.max(lead)) + f64::from(ms) / MS * bpm / 60.0
+        }
+    }
 }
 
 /// Where a jingle lands by its rule: its hit, whether there is room for
@@ -597,16 +625,16 @@ impl Conductor {
             let own = last + frames(c, m.tail);
             subs.map_or(own, |s| s.max(own))
         };
-        let lead_min = (LEAD_MIN * f64::from(self.rate)).round() as u64;
         debug_assert_eq!(m.tracks().len(), m.keys().tracks.len(), "a key a track");
         let jingle = m.key();
+        // The instant a preview plays from, a frame: what starts at it (a
+        // millisecond short, each rounded from its own beats and seconds)
+        // or after it plays.
+        let cut = self.cut(out, m, filter.from, (hit, cue.at, bar));
+        let once = u64::from(self.rate) / 1000;
+        let after = |at: u64| cut.is_none_or(|c| at + once >= c);
         for (k, (track, &key)) in m.tracks().iter().zip(&m.keys().tracks).enumerate() {
             if !filter.plays(k) || !keyed(track, self.key.is_some()) {
-                continue;
-            }
-            let starts = tick(track);
-            let grid = matches!(track, Track::Notes(n) if n.time == Time::Grid);
-            if !grid && !filter.from(starts) {
                 continue;
             }
             let w = Whose {
@@ -615,24 +643,26 @@ impl Conductor {
                 track: key,
             };
             let slots = |i: usize| stage.strikes(place, k, i);
-            // Where it starts: from the hit, or (leading in) the event
-            // where the hit is far enough; a lead-in only where there is
-            // room.
-            let (anchor, (bars, at, secs)) = offset(track);
-            let origin = match anchor {
-                Anchor::Hit => hit,
-                Anchor::Event if hit >= cue.at + lead_min => cue.at,
-                Anchor::Event => continue,
+            // Where it starts; a lead-in only where there is room.
+            let Some(from) = self.track_from(out, track, (hit, cue.at, bar)) else {
+                continue;
             };
-            let from = start(&self.score(out), origin, (bars, at, secs), bar);
+            let (_, (bars, at, _)) = offset(track);
             if (bars < 0 || at < 0) && !(room && from >= cue.at) {
+                continue;
+            }
+            // A track of notes is held to the instant by each note's frame,
+            // any other by its start's.
+            if !matches!(track, Track::Notes(_)) && !after(from) {
                 continue;
             }
             match track {
                 Track::Notes(t) => {
                     let mut s = self.score(out);
-                    let notes = (t.notes.iter().enumerate()).filter(|(_, n)| filter.note(t, n));
-                    for kn in notes {
+                    for kn in t.notes.iter().enumerate() {
+                        if !after(note_at(&s, (t, kn.1), from)) {
+                            continue;
+                        }
                         let struck = note(&mut s, (t, w, slots(0)), kn, &cue, (from, bar));
                         if let Some(at) = struck.filter(|_| t.lasts) {
                             last = last.max(at);
@@ -661,7 +691,7 @@ impl Conductor {
                     };
                     let inside = Filter {
                         tracks: TrackMask::ALL,
-                        ..filter
+                        from: cut.map_or(Since::All, Since::Frame),
                     };
                     let played = self.play(out, (sub.index, inside), Cue { at, ..cue });
                     if sub.from == From::Now {
@@ -673,6 +703,50 @@ impl Conductor {
         Played {
             hit,
             end: end(self, last, subs),
+        }
+    }
+
+    /// The frame track `t` starts on, its jingle landed on `hit` for the
+    /// event at `cue`, bars of `bar` beats: from the hit, or (counted from
+    /// the event) the event where the hit comes [`LEAD_MIN`] after it at
+    /// least (else none: it does not play).
+    fn track_from(
+        &mut self,
+        out: &mut dyn Commands,
+        t: &Track,
+        (hit, cue, bar): (u64, u64, u32),
+    ) -> Option<u64> {
+        let lead_min = (LEAD_MIN * f64::from(self.rate)).round() as u64;
+        let (anchor, place) = offset(t);
+        let origin = match anchor {
+            Anchor::Hit => hit,
+            Anchor::Event if hit >= cue + lead_min => cue,
+            Anchor::Event => return None,
+        };
+        Some(start(&self.score(out), origin, place, bar))
+    }
+
+    /// The frame the instant `since` of `m` falls on, it landed on `hit`
+    /// for the event at `cue`, bars of `bar` beats (none: from the start):
+    /// a tick from the hit; milliseconds from where a track starts (one
+    /// that does not play: from the hit).
+    fn cut(
+        &mut self,
+        out: &mut dyn Commands,
+        m: &Jingle,
+        since: Since,
+        (hit, cue, bar): (u64, u64, u32),
+    ) -> Option<u64> {
+        match since {
+            Since::All => None,
+            Since::Frame(f) => Some(f),
+            Since::Tick(t) => Some(shift(&self.score(out), hit, beats(t))),
+            Since::Track { track, ms } => {
+                let from = (m.tracks().get(track))
+                    .and_then(|t| self.track_from(out, t, (hit, cue, bar)))
+                    .unwrap_or(hit);
+                Some(from + self.score(out).secs(f64::from(ms) / MS))
+            }
         }
     }
 
@@ -741,7 +815,7 @@ mod tests {
     /// A preview plays the tracks it asks for alone, and nothing that
     /// starts before its tick: the stinger's octave track alone plays its
     /// two instruments' notes not, the pluck's arpeggio from its third
-    /// note on (the jingles inside one from their own same tick).
+    /// note on (the jingles inside one from the same instant).
     #[test]
     fn a_preview_plays_its_tracks_from_its_tick() {
         let (stage, slots) = super::super::stage::Stage::built_in(&crate::theme::CLASSIC);
@@ -773,8 +847,7 @@ mod tests {
             place,
             Filter {
                 tracks: TrackMask::only(arpeggio),
-                from: notes.notes[2].step,
-                ..Filter::ALL
+                from: Since::Tick(notes.notes[2].step),
             },
         );
         assert_eq!(later.len(), notes.notes.len() - 2);
@@ -785,8 +858,7 @@ mod tests {
             place,
             Filter {
                 tracks: TrackMask::ALL,
-                from: 1,
-                ..Filter::ALL
+                from: Since::Tick(1),
             },
         );
         assert!(on.len() < all.len() && on.iter().any(|&(p, _)| p == chime));
@@ -843,15 +915,27 @@ mod tests {
         let whole = heard(place, alone);
         assert_eq!(whole.len(), ticks.notes.len());
         // From 0.13 s in: its notes from the fifth on.
-        let later = heard(place, Filter { secs: 130, ..alone });
+        let at = |ms| Filter {
+            from: Since::Track { track: 0, ms },
+            ..alone
+        };
+        let later = heard(place, at(130));
         assert_eq!(later, whole[4..]);
-        let none = heard(
-            place,
-            Filter {
-                secs: 2_000,
-                ..alone
-            },
-        );
+        let none = heard(place, at(2_000));
         assert!(none.is_empty(), "{none:?}");
+        // Every track from half a second into the ticks: what starts then
+        // or after, on any track (the pips' last, the tick's last, the
+        // "wah"; not the whirr, struck at once).
+        let all = |ms| Filter {
+            tracks: TrackMask::ALL,
+            from: Since::Track { track: 0, ms },
+        };
+        let late = heard(place, all(500));
+        let half = 48_000 + 24_000;
+        let want: Vec<_> = (heard(place, Filter::ALL).into_iter())
+            .filter(|&(_, f)| f + 48 >= half)
+            .collect();
+        assert!(!want.is_empty());
+        assert_eq!(late, want);
     }
 }

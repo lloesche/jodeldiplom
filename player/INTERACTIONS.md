@@ -1843,8 +1843,7 @@ really found, as its workers tell it: never a progress they did not tell.
   keys writing its name; Alone; From cursor), under it its piano roll on
   the rows' columns (a note's body dragged moves it, its end makes it
   longer or shorter; a press that does not move changes nothing; a press
-  on or just beside a note never takes it away), its
-  scale and "follows transpose" on a pitched track, the note's panel; then
+  on or just beside a note never takes it away), the note's panel; then
   every track's settings (S5). A track added and the one chosen
   taken away are the head's. Every edit is a
   draft of the jingle, checked as its file is (one refused changes
@@ -1913,24 +1912,27 @@ really found, as its workers tell it: never a progress they did not tell.
   tenths of a second; a press on an empty cell adds a note at its
   milliseconds (heard), a note's body dragged moves it, its end holds it
   longer or shorter, the keys as on the grid (a step 5 ms), `del` takes
-  it away, From cursor plays from its milliseconds (every other track
-  from where it starts), each edit undone as any. Under a roll the note's
-  pitch, length (in ticks or bars on the grid, milliseconds by seconds),
-  velocity, pan, detune and voice; then the track's settings, two a line
-  (a number a slider, a choice its segments; what a file may leave out
-  "off" or "on" first, its own settings shown while it is on): a track of
-  notes' timing (changed between the grid and seconds, its notes retimed
-  at 120 beats a minute), when it plays, what its start counts from, its
-  start in bars, ticks and seconds, register, degrees or a drum and its
-  note, spread, echo, level by size, brightness, what calls it off and
-  whether the jingle lasts to its last note; each other kind's numbers
-  and choices. Lines of their own for what is not a number: a coin's
-  instruments and degrees (a step either way, one added, the last taken
-  away), keyless notes (nothing, the chord, a note, notes in turn), a
-  scale off the grid, the jingle a jingle inside plays (none that plays
-  this one). A track's kind is what it is, and a climb's scale and
-  keyless notes are the chord's.
-  - `every_key_of_every_track_is_edited_by_the_sequencer` (`jingle::reach`)
+  it away, each edit undone as any. From cursor plays what starts at the
+  cursor's instant or after, on every track: on the grid its tick, in a
+  seconds' roll its milliseconds into that track, each note held to it by
+  its own frame. Under a roll the note's pitch, length (in ticks or bars
+  on the grid, milliseconds by seconds), velocity, pan, detune and voice.
+  Then the track's lines, each its choices, items a step either way and
+  a list's `+` and `−`: a track of notes' timing (the grid or seconds:
+  changed, its notes retimed as at 120 beats a minute, so it sounds as
+  before at that tempo only, and a length in bars comes back in ticks),
+  degrees or a drum, scale, whether it follows the transpose, a shower's
+  bars or beats, a coin's instruments and degrees, keyless notes
+  (nothing, the chord, a note, notes in turn), the jingle a jingle inside
+  plays (none that plays this one). Then its settings, two a line (a
+  number a slider, a choice its segments; what a file may leave out "off"
+  or "on" first, its own settings shown while it is on): when a track of
+  notes plays, what its start counts from, its start in bars, ticks and
+  seconds, register, its drum's note, spread, echo, level by size,
+  brightness, what calls it off and whether the jingle lasts to its last
+  note; each other kind's numbers and choices. A track's kind is what it
+  is; a drum plays its one note (no scale, no keyless notes); a climb's
+  scale and keyless notes are the chord's.  - `every_key_of_every_track_is_edited_by_the_sequencer` (`jingle::reach`)
   - `every_key_s_tracks_write_every_field` (`jingle::reach`)
   - `a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds` (`gui::widgets::sequencer`)
   - `a_track_timed_by_seconds_is_edited_in_its_roll` (`core::sequencer`)

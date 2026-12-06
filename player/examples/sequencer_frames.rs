@@ -116,7 +116,7 @@ fn main() {
         selected: Some(5),
         focus: Some(Focus {
             track: 5,
-            tick: 720,
+            at: 720,
             row: Row::Degree(8),
         }),
         keys: true,
@@ -126,7 +126,7 @@ fn main() {
         selected: Some(6),
         focus: Some(Focus {
             track: 6,
-            tick: 360,
+            at: 360,
             row: Row::Degree(12),
         }),
         ..plain

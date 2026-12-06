@@ -9,14 +9,18 @@
 //! may say.
 //!
 //! A note is named by its track and its place among the track's notes;
-//! a step and a length lie on its track's axis ([`Time::when`]): ticks on
+//! a step and a length are its track's time ([`Time::when`]): ticks on
 //! the grid ([`TICKS`] a sixteenth), milliseconds on a track timed by
-//! seconds ([`MS`] a second). A track's start is its bars ([`BAR`] ticks
-//! each, as the editor draws them), ticks and seconds. A track's settings
-//! are its table's ([`super::knobs`]); its lists (its instruments, a
-//! coin's degrees, its keyless notes), its scale and the jingle a jingle
-//! inside plays are edits of their own ([`TrackOp`]).
+//! seconds ([`super::axis::MS`] a second). A track's start is its bars
+//! ([`BAR`] ticks each, as the editor draws them), ticks and seconds. A
+//! track's numbers and plain choices are its table's ([`super::knobs`]: a
+//! setting sets a field); what changes more than its own field (a track
+//! retimed, made a drum, a shower poured for beats), its lists (its
+//! instruments, a coin's degrees, its keyless notes), its scale and the
+//! jingle a jingle inside plays are edits of their own ([`TrackOp`], as
+//! its lines show them: [`super::lines`]).
 
+use super::axis::MS;
 use super::knobs::{self, Param};
 use super::{
     Anchor, Degree, Jingle, Keyless, Lands, Len, Note, Notes, Scale, Time, Track, When, TICKS,
@@ -25,63 +29,12 @@ use super::{
 /// Ticks a bar, as the editor draws the grid (four beats).
 pub const BAR: i32 = 16 * TICKS;
 
-/// Milliseconds a second: a track timed by seconds lays its notes on an
-/// editor's axis in them.
-pub const MS: f64 = 1000.0;
-
 /// Ticks a second at the tempo a track changed from the grid to seconds,
-/// or back, is retimed at ([`Notes::retime`]): 120 beats a minute.
+/// or back, is retimed at ([Notes::retime]): 120 beats a minute.
 const TICKS_A_SECOND: f64 = 8.0 * TICKS as f64;
 
-/// `secs` in whole milliseconds.
-fn millis(secs: f64) -> i32 {
-    (secs * MS).round() as i32
-}
-
-/// `ms` in seconds.
-fn secs(ms: i32) -> f64 {
-    f64::from(ms) / MS
-}
-
-impl Time {
-    /// Where `n` lies on a track's axis timed so: its step (ticks) on the
-    /// grid, its seconds in milliseconds timed by seconds.
-    pub fn when(self, n: &Note) -> i32 {
-        match self {
-            Time::Grid => n.step,
-            Time::Secs => millis(n.secs),
-        }
-    }
-
-    /// How long `n` is held on that axis (none: as its patch holds it):
-    /// its ticks on the grid (bars [`BAR`] each), its hold in
-    /// milliseconds timed by seconds.
-    pub fn held(self, n: &Note) -> Option<i32> {
-        match (self, n.len) {
-            (Time::Grid, Some(Len::Ticks(t))) => Some(t),
-            (Time::Grid, Some(Len::Bars { bars })) => Some((bars * f64::from(BAR)).round() as i32),
-            (Time::Grid, None) => None,
-            (Time::Secs, _) => n.hold.map(millis),
-        }
-    }
-
-    /// `n` put at `at` on that axis.
-    fn put(self, n: &mut Note, at: i32) {
-        match self {
-            Time::Grid => n.step = at,
-            Time::Secs => n.secs = secs(at),
-        }
-    }
-
-    /// `n` held `len` on that axis (none: as its patch holds it).
-    fn hold(self, n: &mut Note, len: Option<i32>) {
-        match self {
-            Time::Grid => n.len = len.map(Len::Ticks),
-            Time::Secs => n.hold = len.map(secs),
-        }
-    }
-}
-
+/// The MIDI note a track made a drum plays, where it had none before.
+pub const DRUM_NOTE: f64 = 60.0;
 /// A row of a track of notes: a degree of its scale, or its drum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Row {
@@ -149,14 +102,14 @@ pub enum TrackOp {
         /// What.
         op: NoteOp,
     },
-    /// The notes there (starting within `width` from `step` on the
-    /// track's axis, or held over `step`; as far as `reach` goes: on
-    /// `row`, or on any) taken away; where there are none, one added on
-    /// `row` at `step`: held `width` where the track's notes are held, else
-    /// as its patch holds it.
+    /// The notes there (starting within `width` from `at` in the track's
+    /// time, or held over `at`; as far as `reach` goes: on `row`, or on
+    /// any) taken away; where there are none, one added on `row` at `at`:
+    /// held `width` where the track's notes are held, else as its patch
+    /// holds it.
     Toggle {
-        /// From the track's start, on its axis.
-        step: i32,
+        /// From the track's start, in its time.
+        at: i32,
         /// The cell's width, on the track's axis.
         width: i32,
         /// The row.
@@ -170,6 +123,16 @@ pub enum TrackOp {
     /// Its scale (its degrees kept where its rows hold them; a climb's is
     /// the chord's).
     Scale(Scale),
+    /// What a track of notes is timed by: changed, its notes retimed
+    /// ([`Notes::retime`]: as at 120 beats a minute, so it sounds as it
+    /// did at that tempo only).
+    Time(Time),
+    /// A track of notes' drum (its notes on its one row, their degrees let
+    /// go of), or (none) its notes on degrees ([`Notes::set_drum`]).
+    Drum(Option<f64>),
+    /// Whether a shower pours for bars or beats (as long as it poured,
+    /// four beats a bar).
+    Pours(Pour),
     /// Its instruments, by their names: one (a track of notes', a
     /// trail's, a climb's), or one at least (a clink's or a shower's,
     /// taken in turn or drawn).
@@ -207,13 +170,13 @@ pub enum NoteOp {
     /// Moved so many rows up (under 0: down; a range as a whole), within
     /// its scale's rows.
     Shift(i32),
-    /// Moved to `step` (from its track's start, on its axis), its lowest
+    /// Moved to `at` (from its track's start, in its time), its lowest
     /// degree onto `row` (a range as a whole; a drum's stays on its row):
     /// one the check refuses (onto a note on its pitch, off its scale's
     /// rows) changes nothing.
     Move {
-        /// Its step.
-        step: i32,
+        /// Where, from its track's start.
+        at: i32,
         /// Its (lowest) row.
         row: Row,
     },
@@ -227,6 +190,15 @@ pub enum NoteOp {
     Detune(f64),
     /// Its mono patch's voice.
     Line(u8),
+}
+
+/// What a shower pours for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pour {
+    /// Bars of the song's.
+    Bars,
+    /// Beats.
+    Beats,
 }
 
 impl Edit {
@@ -289,54 +261,31 @@ impl Track {
         }
     }
 
-    /// Its scale, if it has one.
-    pub fn scale(&self) -> Option<Scale> {
-        match self {
-            Track::Notes(t) => Some(t.scale),
-            Track::Clink(t) => Some(t.scale),
-            Track::Trail(t) => Some(t.scale),
-            Track::Shower(t) => Some(t.scale),
-            Track::Climb(t) => Some(t.scale),
-            Track::Call(_) | Track::Jingle(_) => None,
-        }
-    }
-
-    /// Its scale, to change.
-    fn scale_mut(&mut self) -> Option<&mut Scale> {
-        match self {
-            Track::Notes(t) => Some(&mut t.scale),
-            Track::Clink(t) => Some(&mut t.scale),
-            Track::Trail(t) => Some(&mut t.scale),
-            Track::Shower(t) => Some(&mut t.scale),
-            Track::Climb(t) => Some(&mut t.scale),
-            Track::Call(_) | Track::Jingle(_) => None,
-        }
-    }
-
-    /// What its notes play with no key known, if it plays notes.
-    pub fn keyless(&self) -> Option<&Keyless> {
-        match self {
-            Track::Notes(t) => Some(&t.keyless),
-            Track::Clink(t) => Some(&t.keyless),
-            Track::Trail(t) => Some(&t.keyless),
-            Track::Shower(t) => Some(&t.keyless),
-            Track::Climb(t) => Some(&t.keyless),
-            Track::Call(_) | Track::Jingle(_) => None,
-        }
+    /// Its scale and what its notes play with no key known, if it plays
+    /// notes in a key.
+    pub fn tone(&self) -> Option<(Scale, &Keyless)> {
+        let (scale, keyless) = match self {
+            Track::Notes(t) => (t.scale, &t.keyless),
+            Track::Clink(t) => (t.scale, &t.keyless),
+            Track::Trail(t) => (t.scale, &t.keyless),
+            Track::Shower(t) => (t.scale, &t.keyless),
+            Track::Climb(t) => (t.scale, &t.keyless),
+            Track::Call(_) | Track::Jingle(_) => return None,
+        };
+        Some((scale, keyless))
     }
 
     /// The same, to change.
-    fn keyless_mut(&mut self) -> Option<&mut Keyless> {
+    fn tone_mut(&mut self) -> Option<(&mut Scale, &mut Keyless)> {
         match self {
-            Track::Notes(t) => Some(&mut t.keyless),
-            Track::Clink(t) => Some(&mut t.keyless),
-            Track::Trail(t) => Some(&mut t.keyless),
-            Track::Shower(t) => Some(&mut t.keyless),
-            Track::Climb(t) => Some(&mut t.keyless),
+            Track::Notes(t) => Some((&mut t.scale, &mut t.keyless)),
+            Track::Clink(t) => Some((&mut t.scale, &mut t.keyless)),
+            Track::Trail(t) => Some((&mut t.scale, &mut t.keyless)),
+            Track::Shower(t) => Some((&mut t.scale, &mut t.keyless)),
+            Track::Climb(t) => Some((&mut t.scale, &mut t.keyless)),
             Track::Call(_) | Track::Jingle(_) => None,
         }
     }
-
     /// A clink's or a shower's degrees, taken in turn or drawn.
     pub fn degrees(&self) -> Option<&[i32]> {
         match self {
@@ -406,17 +355,7 @@ impl Notes {
         self.at_bars * BAR + self.at
     }
 
-    /// Where its axis's naught lies, ticks from the hit: its start on the
-    /// grid (its roll's columns the jingle's); a track timed by seconds
-    /// counts from its own start (its roll's columns its own).
-    pub fn origin(&self) -> i32 {
-        match self.time {
-            Time::Grid => self.start(),
-            Time::Secs => 0,
-        }
-    }
-
-    /// The notes there: starting within `width` from `step` on its axis,
+    /// The notes there: starting within `width` from `step` in its time,
     /// or held over `step`; on `row` (none: on any).
     pub fn at(&self, step: i32, width: i32, row: Option<Row>) -> impl Iterator<Item = usize> + '_ {
         let time = self.time;
@@ -430,24 +369,13 @@ impl Notes {
             .map(|(k, _)| k)
     }
 
-    /// `n` moved to `at` on its axis, its lowest degree onto `row` (a
-    /// range as a whole); a drum's stays on its row, and neither goes onto
-    /// the other's.
-    pub fn moved(&self, n: &Note, at: i32, row: Row) -> Result<Note, String> {
-        let degree = match (n.degree, row) {
-            (None, Row::Drum) => None,
-            (Some(d), Row::Degree(to)) => Some(d.shifted(to - d.span().0)),
-            _ => return Err("a drum's note has one row".into()),
-        };
-        let mut moved = Note { degree, ..*n };
-        self.time.put(&mut moved, at);
-        Ok(moved)
-    }
-
     /// It timed by `to`: changed from the grid to seconds (or back), its
-    /// notes and lengths retimed as 120 beats a minute has them (a step
-    /// on the grid's finest, a sixty-fourth; a length in bars held as many
-    /// ticks); its start kept.
+    /// notes and lengths retimed as 120 beats a minute has them, a step on
+    /// the grid's finest (a sixty-fourth, 31.25 ms); its start kept. So it
+    /// sounds as it did only at that tempo: on the grid a note follows the
+    /// song's tempo, by seconds it never does. A length in bars is held as
+    /// many ticks (four beats a bar) and comes back in ticks: back on the
+    /// grid it no longer follows a bar of the song's of another length.
     pub fn retime(&mut self, to: Time) {
         if self.time == to {
             return;
@@ -505,11 +433,11 @@ impl Notes {
     }
 
     /// Its notes in time order (by step or seconds, then degree), as the
-    /// check has them ([`super::check::place`]).
+    /// check has them ([`Time::place`]).
     fn sort(&mut self) {
         let time = self.time;
         self.notes.sort_by(|a, b| {
-            let (a, b) = (super::check::place(time, a), super::check::place(time, b));
+            let (a, b) = (time.place(a), time.place(b));
             a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
         });
     }
@@ -564,14 +492,14 @@ fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), S
         }
         TrackOp::Note { note, op } => note_op(notes_of(t)?, *note, op)?,
         &TrackOp::Toggle {
-            step,
+            at,
             width,
             row,
             reach,
         } => {
             let n = notes_of(t)?;
             let on = (reach == Reach::Cell).then_some(row);
-            let there: Vec<usize> = n.at(step, width, on).collect();
+            let there: Vec<usize> = n.at(at, width, on).collect();
             if there.is_empty() {
                 let held = n.notes.iter().any(|m| n.time.held(m).is_some());
                 let mut note = Note {
@@ -588,7 +516,7 @@ fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), S
                     hold: None,
                     line: 0,
                 };
-                n.time.put(&mut note, step);
+                n.time.put(&mut note, at);
                 n.time.hold(&mut note, held.then_some(width.max(1)));
                 n.notes.push(note);
             } else {
@@ -599,7 +527,17 @@ fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), S
             n.sort();
         }
         &TrackOp::Transposes(on) => notes_of(t)?.transposes = on,
-        &TrackOp::Scale(scale) => *t.scale_mut().ok_or("it has no scale")? = scale,
+        &TrackOp::Scale(scale) => *t.tone_mut().ok_or("it has no scale")?.0 = scale,
+        &TrackOp::Time(time) => notes_of(t)?.retime(time),
+        &TrackOp::Drum(drum) => notes_of(t)?.set_drum(drum),
+        &TrackOp::Pours(pour) => match t {
+            Track::Shower(s) => match (pour, s.bars) {
+                (Pour::Beats, b) if b > 0 => (s.beats, s.bars) = (b * 4, 0),
+                (Pour::Bars, 0) => (s.bars, s.beats) = (s.beats.div_ceil(4).max(1), 0),
+                _ => {}
+            },
+            _ => return Err("only a shower pours".into()),
+        },
         TrackOp::Instruments(names) => match t {
             Track::Clink(c) => c.instruments.clone_from(names),
             Track::Shower(s) => s.instruments.clone_from(names),
@@ -615,7 +553,7 @@ fn track_op(tracks: &mut Vec<Track>, track: usize, op: &TrackOp) -> Result<(), S
             _ => return Err("its degrees are not a list".into()),
         },
         TrackOp::Keyless(keyless) => {
-            *t.keyless_mut().ok_or("it plays no notes")? = keyless.clone();
+            *t.tone_mut().ok_or("it plays no notes")?.1 = keyless.clone();
         }
         TrackOp::Jingle(name) => match t {
             Track::Jingle(sub) => name.clone_into(&mut sub.jingle),
@@ -674,8 +612,8 @@ fn note_op(t: &mut Notes, note: usize, op: &NoteOp) -> Result<(), String> {
             t.notes[note].degree = Some(d.shifted(by));
             t.sort();
         }
-        NoteOp::Move { step, row } => {
-            t.notes[note] = t.moved(&n, step, row)?;
+        NoteOp::Move { at, row } => {
+            t.notes[note] = time.moved(&n, at, row)?;
             t.sort();
         }
         NoteOp::Degree(degree) => {
@@ -715,11 +653,11 @@ mod tests {
         m.tracks()[0].grid().unwrap()
     }
 
-    fn toggle(step: i32, row: Row, reach: Reach) -> Edit {
+    fn toggle(at: i32, row: Row, reach: Reach) -> Edit {
         Edit::track(
             0,
             TrackOp::Toggle {
-                step,
+                at,
                 width: 240,
                 row,
                 reach,
@@ -760,7 +698,7 @@ mod tests {
         let half = Edit::track(
             0,
             TrackOp::Toggle {
-                step: 120,
+                at: 120,
                 width: 120,
                 row: Row::Degree(1),
                 reach: Reach::Cell,
@@ -792,7 +730,7 @@ mod tests {
     #[test]
     fn a_note_moves_to_a_step_and_a_row() {
         let mut m = pluck("{ degree = 1, len = 240 }, { step = 480, degree = [2, 4] }, { step = 960, degree = 5 }");
-        let to = |note, step, row| Edit::note(0, note, NoteOp::Move { step, row });
+        let to = |note, at, row| Edit::note(0, note, NoteOp::Move { at, row });
         assert_eq!(m.apply(&to(0, 720, Row::Degree(3))), Ok(true));
         let n = notes(&m);
         assert_eq!(
@@ -926,6 +864,12 @@ mod tests {
         assert_eq!(at, [(0.0, Some(0.25)), (0.5, None)]);
         t.retime(Time::Grid);
         assert_eq!(t, *notes(&m), "back as it was");
+        // A length in bars comes back in ticks (four beats a bar).
+        let mut bars = notes(&pluck("{ degree = 1, len = { bars = 1 } }")).clone();
+        bars.retime(Time::Secs);
+        assert_eq!(bars.notes[0].hold, Some(2.0));
+        bars.retime(Time::Grid);
+        assert_eq!(bars.notes[0].len, Some(Len::Ticks(BAR)));
         t.set_drum(Some(43.0));
         assert!(t.notes.iter().all(|n| n.degree.is_none()));
         t.set_drum(None);
@@ -960,7 +904,10 @@ mod tests {
         assert!(clink.apply(&off).is_err(), "off the scale's rows");
         let penta = Edit::track(0, TrackOp::Scale(Scale::Pentatonic));
         assert_eq!(clink.apply(&penta), Ok(true));
-        assert_eq!(clink.tracks()[0].scale(), Some(Scale::Pentatonic));
+        assert_eq!(
+            clink.tracks()[0].tone().map(|t| t.0),
+            Some(Scale::Pentatonic)
+        );
         let mut sub = jingle("[[track]]\nkind = \"jingle\"\njingle = \"zap\"\n");
         let other = Edit::track(0, TrackOp::Jingle("tick".into()));
         assert_eq!(sub.apply(&other), Ok(true));

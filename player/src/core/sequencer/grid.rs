@@ -14,6 +14,8 @@ use crate::core::Effect;
 use crate::jingle::cursor::{Focus, On, Press, Span};
 use crate::jingle::edit::{remap_track, Edit, NoteOp, TrackOp};
 use crate::jingle::knobs::knobs;
+use crate::jingle::played_inside;
+use crate::library::Item;
 
 /// The pointer and the window on the grid.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,20 +80,14 @@ pub(super) fn edit(state: &mut State, e: &Edit) -> bool {
     let Some(name) = name(state).map(str::to_owned) else {
         return false;
     };
-    if let Edit::Track {
-        op: TrackOp::Jingle(inside),
-        ..
-    } = e
-    {
-        if !may_play_inside(state, &name, inside) {
-            state.info(format!("Not so: {inside} cannot play inside {name}"));
-            return false;
-        }
-    }
     let Some(now) = jingle(state) else {
         return false;
     };
-    match now.applied(e) {
+    let next = match refused(state, &name, e) {
+        Some(why) => Err(why),
+        None => now.applied(e),
+    };
+    match next {
         Ok(next) => {
             state.jingles.set(&mut state.history, &name, next);
         }
@@ -112,28 +108,31 @@ pub(super) fn edit(state: &mut State, e: &Edit) -> bool {
     true
 }
 
-/// Whether the jingle `inside` may be played inside the jingle `name`:
-/// the library has it, and it is not `name`, nor plays `name` inside it
-/// (through others too), so no jingle comes to play itself.
-pub fn may_play_inside(state: &State, name: &str, inside: &str) -> bool {
-    use crate::library::Item;
-    if state.jingles.get(inside).is_none() {
-        return false;
-    }
-    let mut seen: Vec<String> = Vec::new();
-    let mut next = vec![inside.to_owned()];
-    while let Some(n) = next.pop() {
-        if n == name {
-            return false;
+/// Why the library refuses `e` on the jingle `name`, if it does: what the
+/// jingle's own check cannot know ([`Jingle::applied`] holds it to what
+/// its file may say), a jingle inside never one that plays `name`.
+fn refused(state: &State, name: &str, e: &Edit) -> Option<String> {
+    match e {
+        Edit::Track {
+            op: TrackOp::Jingle(inside),
+            ..
+        } if !may_play_inside(state, name, inside) => {
+            Some(format!("{inside} cannot play inside {name}"))
         }
-        if !seen.contains(&n) {
-            next.extend(state.jingles.get(&n).map(Item::names).unwrap_or_default());
-            seen.push(n);
-        }
+        _ => None,
     }
-    true
 }
 
+/// Whether the jingle `inside` may be played inside the jingle `name`:
+/// the library has it, and it is not `name`, nor plays `name` inside it
+/// (through others too: [`played_inside`]), so no jingle comes to play
+/// itself.
+pub fn may_play_inside(state: &State, name: &str, inside: &str) -> bool {
+    let subs = |n: &str| state.jingles.get(n).map(Item::names).unwrap_or_default();
+    state.jingles.get(inside).is_some()
+        && inside != name
+        && !played_inside(inside, subs).iter().any(|n| n == name)
+}
 /// `e` (if any) made, then `moved` (the cursor put where the press or
 /// the key asks) only where it landed: an edit refused moves nothing.
 /// Whether it landed.

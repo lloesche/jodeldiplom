@@ -5,6 +5,7 @@
 use std::sync::{Arc, LazyLock};
 
 use super::{Jingle, Jingles, Track};
+use crate::library::Item;
 
 /// Jingles to play, by name, the ones inside others found.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,8 +50,8 @@ impl JingleSet {
     }
 
     /// The jingles inside others found by their names, none playing itself
-    /// (even through others); else the place of the first that does not,
-    /// and what is wrong.
+    /// (even through others: [`played_inside`]); else the place of the
+    /// first that does not, and what is wrong.
     fn link(&mut self) -> Result<(), (usize, String)> {
         let names: Vec<String> = self.jingles.iter().map(|j| j.name.clone()).collect();
         for (k, j) in self.jingles.iter_mut().enumerate() {
@@ -64,27 +65,19 @@ impl JingleSet {
                 }
             }
         }
-        for start in 0..self.jingles.len() {
-            let mut seen = vec![start];
-            let mut next = vec![start];
-            while let Some(k) = next.pop() {
-                for t in &self.jingles[k].tracks {
-                    if let Track::Jingle(sub) = t {
-                        if sub.index == start {
-                            let name = &self.jingles[start].name;
-                            return Err((start, format!("{name}.toml: it plays itself")));
-                        }
-                        if !seen.contains(&sub.index) {
-                            seen.push(sub.index);
-                            next.push(sub.index);
-                        }
-                    }
-                }
+        for (k, name) in names.iter().enumerate() {
+            if played_inside(name, |n| self.inside(n)).contains(name) {
+                return Err((k, format!("{name}.toml: it plays itself")));
             }
         }
         Ok(())
     }
 
+    /// The jingles the one named `name` plays inside it, by their names
+    /// (none: there is no such jingle).
+    fn inside(&self, name: &str) -> Vec<String> {
+        self.named(name).map(Item::names).unwrap_or_default()
+    }
     /// The jingle at `place`.
     pub fn at(&self, place: usize) -> &Jingle {
         &self.jingles[place]
@@ -103,22 +96,37 @@ impl JingleSet {
     /// The places of the jingle at `place` and of every one it plays
     /// inside it (and they inside them), each once, it first.
     pub fn played_from(&self, place: usize) -> Vec<usize> {
-        let mut seen = vec![place];
-        let mut k = 0;
-        while k < seen.len() {
-            for t in &self.jingles[seen[k]].tracks {
-                if let Track::Jingle(sub) = t {
-                    if !seen.contains(&sub.index) {
-                        seen.push(sub.index);
-                    }
-                }
-            }
-            k += 1;
-        }
-        seen
+        let name = &self.jingles[place].name;
+        let inside = played_inside(name, |n| self.inside(n));
+        let found = inside.iter().filter_map(|n| self.find(n));
+        std::iter::once(place)
+            .chain(found.filter(|&k| k != place))
+            .collect()
     }
 }
 
+/// The jingles the one named `from` plays inside it, through others too,
+/// by their names, each once in the order found (`from` itself only where
+/// it plays itself), `inside` naming those a jingle plays inside it
+/// itself. The one walk every question of jingles inside jingles asks: a
+/// set put together, what a jingle plays, which may go inside another.
+pub fn played_inside<S: AsRef<str>>(from: &str, inside: impl Fn(&str) -> Vec<S>) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut of = from.to_owned();
+    for k in 0.. {
+        for sub in inside(&of) {
+            let sub = sub.as_ref();
+            if !seen.iter().any(|s| s == sub) {
+                seen.push(sub.to_owned());
+            }
+        }
+        match seen.get(k) {
+            Some(n) => n.clone_into(&mut of),
+            None => break,
+        }
+    }
+    seen
+}
 /// The built-in jingles as built, put together once.
 static BUILT_IN: LazyLock<Arc<JingleSet>> =
     LazyLock::new(|| Arc::new(JingleSet::of(&Jingles::built_in())));

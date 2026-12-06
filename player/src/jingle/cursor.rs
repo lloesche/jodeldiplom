@@ -2,24 +2,17 @@
 //! grid it shows ([`Span`]: from the earliest lead-in to the bar after its
 //! last note, in steps fine enough for every note, a sixteenth, a
 //! thirty-second or a sixty-fourth; a track timed by seconds shows its own,
-//! in milliseconds: [`Span::secs`]) and the cursor ([`Focus`]) with what a
+//! in milliseconds: its [`Axis`]) and the cursor ([`Focus`]) with what a
 //! key asks there ([`Focus::press`]: it moves, or an [`Edit`] is made
 //! where it is). The window binds the keys (arrows, `enter`, `+`/`-`,
 //! shift with the arrows) to a [`Press`].
 
+use super::axis::{Axis, HALF, TENTH};
 use super::edit::{Edit, NoteOp, Reach, Row, TrackOp, BAR};
 use super::{Jingle, Notes, Time, Track, TICKS};
 
 /// A beat's ticks.
 const BEAT: i32 = 4 * TICKS;
-
-/// The step a track timed by seconds snaps to, milliseconds.
-pub const SNAP_MS: i32 = 5;
-/// A track timed by seconds' "beat" and "bar", milliseconds: its roll's
-/// patches a tenth of a second wide, the warmer one and the numbers each
-/// half second.
-const TENTH: i32 = 100;
-const HALF: i32 = 500;
 
 /// The grid an editor shows: positions on an axis (`time`'s: ticks from
 /// the jingle's hit on the grid, milliseconds from a track's start timed
@@ -31,7 +24,7 @@ pub struct Span {
     /// The position after its last.
     pub to: i32,
     /// A step's length: a sixteenth, or less where notes need it; by
-    /// seconds [`SNAP_MS`].
+    /// seconds [`super::axis::SNAP_MS`].
     pub res: i32,
     /// What its positions count: ticks, or milliseconds.
     pub time: Time,
@@ -68,39 +61,13 @@ impl Span {
         }
     }
 
-    /// The seconds' grid of the track timed by seconds `t`, in
-    /// milliseconds from its start: to the half second after its latest
-    /// note's end (a tenth of a second past it at least; half a second at
-    /// least), in steps of [`SNAP_MS`].
-    pub fn secs(t: &Notes) -> Span {
-        let end = (t.notes.iter())
-            .map(|n| t.time.when(n) + t.time.held(n).unwrap_or(0).max(1))
-            .max()
-            .unwrap_or(0);
-        Span {
-            from: 0,
-            to: (end + TENTH).div_euclid(HALF).max(0) * HALF + HALF,
-            res: SNAP_MS,
-            time: Time::Secs,
-        }
-    }
-
-    /// The grid track `t`'s roll shows, this the jingle's: this on the
-    /// grid, its own timed by seconds ([`Span::secs`]).
-    pub fn on(self, t: &Notes) -> Span {
-        match t.time {
-            Time::Grid => self,
-            Time::Secs => Span::secs(t),
-        }
-    }
-
     /// Its steps.
     pub fn steps(&self) -> u16 {
         ((self.to - self.from) / self.res).max(1) as u16
     }
 
     /// The position step `k` starts on.
-    pub fn tick(&self, k: u16) -> i32 {
+    pub fn at(&self, k: u16) -> i32 {
         self.from + i32::from(k) * self.res
     }
 
@@ -131,16 +98,16 @@ impl Span {
     }
 }
 
-/// Where the keys' cursor is: a track, a step (on the track's axis: its
-/// tick from the hit on the grid, its milliseconds from its start timed by
-/// seconds), a row (the roll's; in the overview, the row of the note it is
-/// on).
+/// Where the keys' cursor is: a track, a position on its axis (ticks from
+/// the hit on the grid, milliseconds from its start timed by seconds: its
+/// [`Axis`]), a row (the roll's; in the overview, the row of the note it
+/// is on).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Focus {
     /// The track.
     pub track: usize,
     /// Where on the track's axis.
-    pub tick: i32,
+    pub at: i32,
     /// The row.
     pub row: Row,
 }
@@ -198,6 +165,14 @@ pub struct Answer {
     pub edit: Option<Edit>,
 }
 
+/// The axis of `track` in a jingle shown over `grid`: a track of notes'
+/// own ([`Axis::of`]), else the jingle's grid.
+pub fn axis_of(grid: Span, track: &Track) -> Axis {
+    track
+        .notes()
+        .map_or(Axis::grid(grid), |t| Axis::of(grid, t))
+}
+
 impl Focus {
     /// The cursor on `track` of `jingle` at the hit, on the row of its
     /// first note (or the tonic, or its drum).
@@ -205,33 +180,28 @@ impl Focus {
         let row = (jingle.tracks.get(track))
             .and_then(Track::notes)
             .map_or(Row::Degree(1), Notes::default_row);
-        Focus {
-            track,
-            tick: 0,
-            row,
-        }
+        Focus { track, at: 0, row }
     }
 
-    /// The note of `t` the cursor is on: on its row; in the overview, else
-    /// any there.
-    pub fn note(&self, t: &Notes, on: On, res: i32) -> Option<usize> {
-        let step = self.tick - t.origin();
+    /// The note of `t` (on `axis`) the cursor is on: on its row; in the
+    /// overview, else any there.
+    pub fn note(&self, t: &Notes, axis: Axis, on: On) -> Option<usize> {
+        let (step, res) = (axis.step(self.at), axis.res());
         t.at(step, res, Some(self.row)).next().or_else(|| match on {
             On::Steps => t.at(step, res, None).next(),
             On::Roll => None,
         })
     }
 
-    /// Where the cursor at `self.tick` on the track `from` comes onto the
-    /// track `to`: where it was, both on the same axis; else onto a track
-    /// timed by seconds its start, onto one on the grid the tick the track
-    /// timed by seconds starts on.
-    fn tick_onto(&self, from: &Track, to: &Track) -> i32 {
-        let time = |t: &Track| t.notes().map_or(Time::Grid, |n| n.time);
-        match (time(from), time(to), from.notes()) {
-            (a, b, _) if a == b => self.tick,
-            (_, Time::Secs, _) => 0,
-            (_, Time::Grid, n) => n.map_or(0, Notes::start),
+    /// Where the cursor at `self.at` on axis `from` (its track starting
+    /// on the tick `start`) comes onto axis `to`: where it was, both
+    /// counting the same; else onto a track timed by seconds its start,
+    /// onto one on the grid the tick the track timed by seconds starts on.
+    fn at_onto(&self, from: Axis, to: Axis, start: i32) -> i32 {
+        match (from.time(), to.time()) {
+            (a, b) if a == b => self.at,
+            (_, Time::Secs) => 0,
+            (_, Time::Grid) => start,
         }
     }
 
@@ -257,59 +227,51 @@ impl Focus {
         }
     }
 
-    /// The row the cursor comes onto in the track of notes `t`, unfolded
-    /// or not (`open`), from the track above (`down`) or below: in its roll
-    /// the edge it comes in by (the top row from above, the lowest from
-    /// below), so the way back is one key; on its row the note at the
-    /// cursor's step, else the track's own pitch.
-    fn row_onto(&self, t: &Notes, open: bool, down: bool, res: i32) -> Row {
+    /// The row the cursor comes onto in the track of notes `t` (on
+    /// `axis`), unfolded or not (`open`), from the track above (`down`) or
+    /// below: in its roll the edge it comes in by (the top row from above,
+    /// the lowest from below), so the way back is one key; on its row the
+    /// note at the cursor's step, else the track's own pitch.
+    fn row_onto(&self, t: &Notes, axis: Axis, open: bool, down: bool) -> Row {
         match (open, t.drum) {
             (true, Some(_)) => Row::Drum,
             (true, None) => Row::Degree(if down { t.scale.top() } else { 1 }),
             (false, _) => {
-                let there = t.at(self.tick - t.origin(), res, None).next();
+                let there = t.at(axis.step(self.at), axis.res(), None).next();
                 there.map_or_else(|| t.default_row(), |k| Row::of(&t.notes[k]))
             }
         }
     }
 
     /// What `press` comes to with track `open` unfolded (none: none) in
-    /// `jingle` shown over `span` (a track timed by seconds over its own:
-    /// [`Span::on`]).
+    /// `jingle` shown over `grid` (each track on its axis: [`axis_of`]).
     pub fn press(self, press: Press, open: Option<usize>, grid: Span, jingle: &Jingle) -> Answer {
         let moved = |focus: Focus| Answer { focus, edit: None };
         let Some(track) = jingle.tracks.get(self.track) else {
             return moved(self);
         };
-        let span = track.notes().map_or(grid, |t| grid.on(t));
+        let axis = axis_of(grid, track);
         let on = self.on(open);
-        let res = span.res;
-        let last = span.tick(span.steps() - 1);
+        let (res, span, last) = (axis.res(), axis.span, axis.last());
         match (press, on) {
             (Press::Left | Press::Right, _) => {
                 // A held note under the cursor is one step: off its start
                 // to the left, past its end to the right.
                 let held = track.notes().and_then(|t| {
-                    let n = &t.notes[self.note(t, on, res)?];
-                    Some((t.origin() + t.time.when(n), t.time.held(n)?))
+                    let n = &t.notes[self.note(t, axis, on)?];
+                    Some((axis.at(n), axis.held(n)?))
                 });
-                let tick = match (press, held) {
+                let at = match (press, held) {
                     (Press::Left, Some((start, _))) => start - res,
-                    (Press::Left, None) => self.tick - res,
+                    (Press::Left, None) => self.at - res,
                     (_, Some((start, len))) => {
                         let end = start + len.max(res);
-                        span.from
-                            + (end - span.from).div_euclid(res) * res
-                            + if (end - span.from).rem_euclid(res) > 0 {
-                                res
-                            } else {
-                                0
-                            }
+                        span.from + (end - span.from + res - 1).div_euclid(res) * res
                     }
-                    (_, None) => self.tick + res,
+                    (_, None) => self.at + res,
                 };
                 return moved(Focus {
-                    tick: tick.clamp(span.from, last),
+                    at: at.clamp(span.from, last),
                     ..self
                 });
             }
@@ -321,15 +283,16 @@ impl Focus {
                 if to == self.track {
                     return moved(self);
                 }
-                let down = press == Press::Down;
                 let onto = &jingle.tracks[to];
+                let onto_axis = axis_of(grid, onto);
                 let at = Focus {
                     track: to,
-                    tick: self.tick_onto(track, onto),
+                    at: self.at_onto(axis, onto_axis, track.notes().map_or(0, Notes::start)),
                     ..self
                 };
+                let down = press == Press::Down;
                 let row = match onto.notes() {
-                    Some(t) => at.row_onto(t, open == Some(to), down, grid.on(t).res),
+                    Some(t) => at.row_onto(t, onto_axis, open == Some(to), down),
                     None => self.row,
                 };
                 return moved(Focus { row, ..at });
@@ -344,13 +307,22 @@ impl Focus {
         let Some(t) = notes else {
             return moved(self);
         };
-        let step = self.tick - t.origin();
-        let note = self.note(t, on, res);
+        let step = axis.step(self.at);
+        let note = self.note(t, axis, on);
         let edit = |edit: Edit, row: Row| Answer {
             focus: Focus { row, ..self },
             edit: Some(edit),
         };
         let track = self.track;
+        let toggle = |row: Row, reach: Reach| {
+            let op = TrackOp::Toggle {
+                at: step,
+                width: res,
+                row,
+                reach,
+            };
+            edit(Edit::track(track, op), row)
+        };
         match (press, on) {
             (Press::Up | Press::Down, _) => {
                 let row = match self.row {
@@ -362,30 +334,8 @@ impl Focus {
                 };
                 moved(Focus { row, ..self })
             }
-            (Press::Enter, On::Steps) => edit(
-                Edit::track(
-                    track,
-                    TrackOp::Toggle {
-                        step,
-                        width: res,
-                        row: t.default_row(),
-                        reach: Reach::Step,
-                    },
-                ),
-                t.default_row(),
-            ),
-            (Press::Enter, On::Roll) => edit(
-                Edit::track(
-                    track,
-                    TrackOp::Toggle {
-                        step,
-                        width: res,
-                        row: self.row,
-                        reach: Reach::Cell,
-                    },
-                ),
-                self.row,
-            ),
+            (Press::Enter, On::Steps) => toggle(t.default_row(), Reach::Step),
+            (Press::Enter, On::Roll) => toggle(self.row, Reach::Cell),
             (Press::Raise | Press::Lower, _) => note.map_or(moved(self), |k| {
                 let by = if press == Press::Raise { 1 } else { -1 };
                 let row = match Row::of(&t.notes[k]) {
@@ -396,7 +346,7 @@ impl Focus {
             }),
             (Press::Longer | Press::Shorter, _) => note.map_or(moved(self), |k| {
                 let n = &t.notes[k];
-                let len = match (press, t.time.held(n)) {
+                let len = match (press, axis.held(n)) {
                     (Press::Longer, None) => Some(res),
                     (Press::Longer, Some(l)) => Some(l + res),
                     (_, Some(l)) if l > res => Some(l - res),
@@ -407,32 +357,21 @@ impl Focus {
             (Press::Earlier | Press::Later, _) => note.map_or(moved(self), |k| {
                 let n = &t.notes[k];
                 let by = if press == Press::Later { res } else { -res };
-                let to = (self.tick + by).clamp(span.from, last);
-                if to == self.tick {
+                let to = (self.at + by).clamp(span.from, last);
+                if to == self.at {
                     return moved(self);
                 }
-                let step = t.time.when(n) + to - self.tick;
+                let at = axis.step(axis.at(n) + to - self.at);
                 let row = Row::of(n);
                 Answer {
-                    focus: Focus { tick: to, ..self },
-                    edit: Some(Edit::note(track, k, NoteOp::Move { step, row })),
+                    focus: Focus { at: to, ..self },
+                    edit: Some(Edit::note(track, k, NoteOp::Move { at, row })),
                 }
             }),
             // The overview: every note at the step (as `enter` takes them
             // there); the roll: the note there.
             (Press::Delete, On::Steps) => match t.at(step, res, None).next() {
-                Some(_) => edit(
-                    Edit::track(
-                        track,
-                        TrackOp::Toggle {
-                            step,
-                            width: res,
-                            row: self.row,
-                            reach: Reach::Step,
-                        },
-                    ),
-                    self.row,
-                ),
+                Some(_) => toggle(self.row, Reach::Step),
                 None => moved(self),
             },
             (Press::Delete, On::Roll) => note.map_or(moved(self), |k| Answer {
@@ -474,7 +413,7 @@ mod tests {
             }
         );
         assert_eq!(span.step(-960), 0);
-        assert_eq!(span.tick(span.step(0)), 0);
+        assert_eq!(span.at(span.step(0)), 0);
         let plain = jingle(
             "[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ degree = 1 }]\n",
         );
@@ -498,19 +437,19 @@ mod tests {
         let m = jingle("[[track]]\nkind = \"notes\"\ninstrument = \"Pluck\"\nnotes = [{ step = 240, degree = 1 }, { step = 480, degree = 1, len = 720 }]\n");
         let span = Span::of(&m);
         assert_eq!(span.res, 240);
-        let on = |tick| Focus {
+        let on = |at| Focus {
             track: 0,
-            tick,
+            at,
             row: Row::Degree(1),
         };
         for at in [480, 720, 960] {
-            let right = on(at).press(Press::Right, ROLL, span, &m).focus.tick;
-            let left = on(at).press(Press::Left, ROLL, span, &m).focus.tick;
+            let right = on(at).press(Press::Right, ROLL, span, &m).focus.at;
+            let left = on(at).press(Press::Left, ROLL, span, &m).focus.at;
             assert_eq!((right, left), (1200, 240), "from {at}");
         }
         // A note its patch holds is one step too, off it a step at a time.
-        assert_eq!(on(240).press(Press::Right, ROLL, span, &m).focus.tick, 480);
-        assert_eq!(on(0).press(Press::Right, ROLL, span, &m).focus.tick, 240);
+        assert_eq!(on(240).press(Press::Right, ROLL, span, &m).focus.at, 480);
+        assert_eq!(on(0).press(Press::Right, ROLL, span, &m).focus.at, 240);
     }
 
     /// The keys move the cursor across steps, tracks and rows, and edit
@@ -524,7 +463,7 @@ mod tests {
         let left = start.press(Press::Left, ROWS, span, &m);
         assert_eq!(left.focus, start);
         let right = start.press(Press::Right, ROWS, span, &m).focus;
-        assert_eq!(right.tick, 240);
+        assert_eq!(right.at, 240);
         let down = right.press(Press::Down, ROWS, span, &m).focus;
         assert_eq!((down.track, down.row), (1, Row::Drum));
         let up = start.press(Press::Up, ROLL, span, &m).focus;
@@ -550,7 +489,7 @@ mod tests {
         // top one (a drum's onto its one row).
         let drum = Focus {
             track: 1,
-            tick: 0,
+            at: 0,
             row: Row::Drum,
         };
         let into = drum.press(Press::Up, ROLL, span, &m).focus;
@@ -606,11 +545,13 @@ mod tests {
         let start = Focus::start(&m, 0);
         assert!(start.press(Press::Earlier, ROLL, span, &m).edit.is_none());
         let later = start.press(Press::Later, ROLL, span, &m);
-        assert_eq!(later.focus.tick, 240);
+        assert_eq!(later.focus.at, 240);
         m.apply(later.edit.as_ref().unwrap()).unwrap();
         assert_eq!(m.tracks[0].grid().unwrap().notes[0].step, 240);
         assert_eq!(
-            later.focus.note(m.tracks[0].grid().unwrap(), On::Roll, 240),
+            later
+                .focus
+                .note(m.tracks[0].grid().unwrap(), Axis::grid(span), On::Roll),
             Some(0)
         );
         assert!(start.press(Press::Delete, ROLL, span, &m).edit.is_none());

@@ -118,13 +118,13 @@ fn a_row_lays_notes_and_says_what_is_pressed() {
     let want = Action::Press {
         focus: Focus {
             track: 0,
-            tick: 2640,
+            at: 2640,
             row: Row::Degree(1),
         },
         edit: Some(Edit::track(
             0,
             TrackOp::Toggle {
-                step: 2640,
+                at: 2640,
                 width: v.span.res,
                 row: Row::Degree(1),
                 reach: Reach::Step,
@@ -227,19 +227,19 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     assert_eq!(
         roll.hit(cell.center(), t),
         Some(roll::Hit::Cell {
-            tick: 240,
+            at: 240,
             row: Row::Degree(12)
         })
     );
     let res = v.span.res;
-    match roll::down(roll::Hit::End(0), 0, t, None, res) {
+    match roll::down(roll::Hit::End(0), 0, (t, roll.axis()), None) {
         Down::End(mut d) => {
             assert_eq!(
                 d,
                 Drag {
                     track: 0,
                     note: 0,
-                    tick: 0,
+                    at: 0,
                     len: Some(480)
                 }
             );
@@ -252,7 +252,7 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     }
     // A press on a note chooses it, the one under the cursor too: it is
     // never taken away.
-    let on = |focus| roll::down(roll::Hit::Note(1), 0, t, focus, res);
+    let on = |focus| roll::down(roll::Hit::Note(1), 0, (t, roll.axis()), focus);
     assert!(matches!(
         on(None),
         Down::Note {
@@ -263,7 +263,7 @@ fn the_roll_lays_notes_on_their_rows_and_says_what_is_pressed() {
     assert!(matches!(on(None).grip(), Some(Grip::Body(_))));
     v.focus = Some(Focus {
         track: 0,
-        tick: 0,
+        at: 0,
         row: Row::Degree(3),
     });
     assert_eq!(
@@ -317,7 +317,7 @@ fn a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot() {
     let pill = roll.note(t, 0);
     let end = Point::new(pill.x + pill.width - 1.0, pill.center_y());
     assert_eq!(roll.hit(end, t), Some(roll::Hit::End(0)));
-    let grip = roll::down(roll::Hit::End(0), 0, t, None, v.span.res).grip();
+    let grip = roll::down(roll::Hit::End(0), 0, (t, roll.axis()), None).grip();
     let mut held = Held::pressed(grip, end);
     let nudge = Point::new(end.x + 2.0, end.y + 1.0);
     assert_eq!(held.moved(&roll, &m, nudge), None, "a press that stays");
@@ -336,13 +336,12 @@ fn a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot() {
     // A press on an empty cell lets go of what was held.
     let cell = roll::down(
         roll::Hit::Cell {
-            tick: 240,
+            at: 240,
             row: Row::Degree(3),
         },
         0,
-        t,
+        (t, roll.axis()),
         None,
-        60,
     );
     held = Held::pressed(cell.grip(), back);
     assert_eq!(held.grip(), None);
@@ -360,7 +359,7 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
     let body = roll.note(&t, 0);
     let at = Point::new(body.x + 1.0, body.center_y());
     assert_eq!(roll.hit(at, &t), Some(roll::Hit::Note(0)));
-    let grip = roll::down(roll::Hit::Note(0), 0, &t, None, v.span.res).grip();
+    let grip = roll::down(roll::Hit::Note(0), 0, (&t, roll.axis()), None).grip();
     let mut held = Held::pressed(grip, at);
     assert_eq!(held.moved(&roll, &m, Point::new(at.x + 1.0, at.y)), None);
     let (w, h) = (roll.columns().width(), roll.row_height());
@@ -371,7 +370,7 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
         0,
         0,
         NoteOp::Move {
-            step: 480,
+            at: 480,
             row: Row::Degree(3),
         },
     );
@@ -380,7 +379,7 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
         Some(Action::Press {
             focus: Focus {
                 track: 0,
-                tick: 480,
+                at: 480,
                 row: Row::Degree(3)
             },
             edit: Some(edit.clone()),
@@ -402,7 +401,7 @@ fn a_note_s_body_drags_it_over_steps_and_rows() {
         matches!(
             said,
             Some(Action::Press {
-                focus: Focus { tick: 1200, .. },
+                focus: Focus { at: 1200, .. },
                 ..
             })
         ),
@@ -581,7 +580,7 @@ fn the_overview_chooses_notes_and_snaps_the_level() {
         Action::Press {
             focus: Focus {
                 track: 0,
-                tick: 0,
+                at: 0,
                 row: Row::Degree(1)
             },
             edit: None,
@@ -667,14 +666,15 @@ notes = [{ secs = 0.54, degree = 1, hold = 0.27 }]
 /// hold.
 #[test]
 fn a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds() {
-    use crate::jingle::cursor::SNAP_MS;
+    use crate::jingle::axis::{Axis, SNAP_MS};
     let mut m = reels();
     let v = view(&m);
     let t = notes(&m, 1).clone();
     let roll = Roll::local(Size::new(900.0, 600.0), &t, &v);
-    assert_eq!(roll.span(), Span::secs(&t));
-    assert_eq!((roll.span().from, roll.span().to), (0, 1000));
-    assert_eq!((roll.span().res, roll.span().time), (SNAP_MS, Time::Secs));
+    let span = roll.axis().span;
+    assert_eq!(roll.axis(), Axis::of(v.span, &t));
+    assert_eq!((span.from, span.to, roll.axis().origin), (0, 1000, 0));
+    assert_eq!((span.res, span.time), (SNAP_MS, Time::Secs));
     let c = roll.columns();
     let wah = roll.note(&t, 0);
     assert!(wah.x > c.x(540) && wah.x < c.x(545), "{wah:?}");
@@ -685,13 +685,13 @@ fn a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds() {
     assert_eq!(
         hit,
         roll::Hit::Cell {
-            tick: 100,
+            at: 100,
             row: Row::Degree(3)
         }
     );
     let Some(Action::Press {
         edit: Some(add), ..
-    }) = roll::down(hit, 1, &t, None, SNAP_MS).say()
+    }) = roll::down(hit, 1, (&t, roll.axis()), None).say()
     else {
         panic!("a note added");
     };
@@ -705,7 +705,7 @@ fn a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds() {
     // Its end dragged: held to 0.9 s, in milliseconds.
     let end = Point::new(wah.x + wah.width - 1.0, wah.center_y());
     assert_eq!(roll.hit(end, &t), Some(roll::Hit::End(0)));
-    let grip = roll::down(roll::Hit::End(0), 1, &t, None, SNAP_MS).grip();
+    let grip = roll::down(roll::Hit::End(0), 1, (&t, roll.axis()), None).grip();
     let mut held = Held::pressed(grip, end);
     let out = Point::new(c.x(900) + 1.0, end.y);
     let stretch = Edit::note(1, 0, NoteOp::Stretch(Some(360)));
@@ -720,7 +720,7 @@ fn a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds() {
     let roll = Roll::local(Size::new(900.0, 600.0), &t, &v);
     let body = roll.note(&t, 0);
     let at = Point::new(body.x + 2.0, body.center_y());
-    let grip = roll::down(roll::Hit::Note(0), 1, &t, None, SNAP_MS).grip();
+    let grip = roll::down(roll::Hit::Note(0), 1, (&t, roll.axis()), None).grip();
     let mut held = Held::pressed(grip, at);
     let (w, h) = (roll.columns().width(), roll.row_height());
     let there = Point::new(at.x + 4.0 * w, at.y - h);
@@ -728,13 +728,13 @@ fn a_roll_timed_by_seconds_edits_its_notes_on_its_own_seconds() {
         1,
         0,
         NoteOp::Move {
-            step: 560,
+            at: 560,
             row: Row::Degree(2),
         },
     );
     let said = held.moved(&roll, &m, there);
     assert!(
-        matches!(&said, Some(Action::Press { focus, edit: Some(e) }) if focus.tick == 560 && *e == moved),
+        matches!(&said, Some(Action::Press { focus, edit: Some(e) }) if focus.at == 560 && *e == moved),
         "{said:?}"
     );
     m.apply(&moved).unwrap();

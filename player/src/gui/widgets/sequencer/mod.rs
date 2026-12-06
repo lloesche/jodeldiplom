@@ -18,7 +18,7 @@
 //! inside, notes timed by seconds) is, folded, a row of words saying what
 //! it does. A row unfolded is one felt strip grown tall, a track of notes'
 //! roll lying on it under its head (timed by seconds, its columns its own
-//! seconds: [`Span::secs`]): its tonic rows tinted strips, its notes clay
+//! seconds: [`crate::jingle::axis::Axis`]): its tonic rows tinted strips, its notes clay
 //! bars. Every piece by a hand of its own ([`hand`]), a note's from what
 //! it is (its track, step and row), so it keeps its hand while others come
 //! and go.
@@ -45,7 +45,7 @@ use jodel_rhythm::key::Key;
 
 use super::plate::{Clay, Felt, Piece};
 use crate::gui::look::{self, radius, size};
-use crate::jingle::edit::MS;
+use crate::jingle::axis::MS;
 use crate::jingle::{Jingle, Time};
 
 pub mod roll;
@@ -214,7 +214,7 @@ impl Columns {
         let step = ((x - self.area.x) / self.width()).floor();
         (0.0..f32::from(self.steps()))
             .contains(&step)
-            .then(|| self.span.tick(step as u16))
+            .then(|| self.span.at(step as u16))
     }
 
     /// The step boundary nearest `x`, its tick.
@@ -350,8 +350,8 @@ fn beats(columns: &Columns, under: Color, of: [u32; 2]) -> Vec<Piece> {
     let gap = (columns.width() * f32::from(beat) * 0.05).clamp(1.0, 3.0);
     (0..columns.steps().div_ceil(beat))
         .map(|b| {
-            let from = span.tick(b * beat);
-            let to = span.tick(((b + 1) * beat).min(columns.steps()));
+            let from = span.at(b * beat);
+            let to = span.at(((b + 1) * beat).min(columns.steps()));
             let (x, end) = (columns.x(from), columns.x(to));
             let body = Rectangle::new(
                 Point::new(x + gap / 2.0, area.y),
@@ -456,7 +456,7 @@ fn bar_numbers(frame: &mut Frame, columns: &Columns, y: f32) {
     let beat = span.per_beat().max(1);
     let roomy = columns.width() * f32::from(beat) >= 34.0;
     for b in 0..columns.steps().div_ceil(beat) {
-        let t = span.tick(b * beat);
+        let t = span.at(b * beat);
         let (word, first) = beat_name(span, t);
         let (color, font) = if first {
             (look::dim_ink(), look::font::numbers())
@@ -482,7 +482,7 @@ fn ruler(frame: &mut Frame, columns: &Columns, y: f32) {
     let beat = columns.span.per_beat().max(1);
     let steps = columns.width() >= 3.0;
     for step in 0..=columns.steps() {
-        let x = columns.x(columns.span.tick(step));
+        let x = columns.x(columns.span.at(step));
         let (tall, ink) = match step.is_multiple_of(beat) {
             true => (5.0, look::dim_ink()),
             false if steps => (2.5, look::faint_ink()),
