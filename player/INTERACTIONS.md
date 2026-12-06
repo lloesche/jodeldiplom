@@ -1529,7 +1529,7 @@ really found, as its workers tell it: never a progress they did not tell.
     (`work::story::worker`)
   - `two_steps_make_a_plan`, `a_failed_try_is_asked_again_with_another_seed`,
     `three_failed_tries_are_no_story`, `a_model_s_failure_is_not_the_song_s`,
-    `what_is_kept_reads_back_for_its_ask`,
+    `what_is_kept_reads_back_with_its_lines`,
     `the_model_s_log_is_kept_beside_the_plan_with_its_result` (`work::story`)
   - `step_one_numbers_the_sung_lines`, `step_two_gives_each_scene_its_lines`,
     `answers_are_read_through_fences_and_junk`,
