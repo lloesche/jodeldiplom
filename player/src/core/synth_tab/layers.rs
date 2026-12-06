@@ -1,35 +1,21 @@
-//! The Synth tab's layers ([`crate::core::book::LayerBook`]): the
-//! instrument selected's layers added, taken out and swapped, each an edit
-//! of its layers (one step of the tab's history), saved, set back and
-//! dropped with the instrument's other edits ([`super::library`]). Its
-//! layers all sound together, so they are kept in their order by name
-//! ([`sort_layers`]), easy to find; an instrument has [`MOST_LAYERS`] at
-//! most.
+//! The Synth tab's layers: the instrument selected's layers added, taken
+//! out and swapped, each an edit of the instrument (one step of the tab's
+//! history), saved, set back and dropped with its other edits
+//! ([`super::library`]). Every instrument has them, built in or the
+//! user's own: a plain one is an instrument of one layer. Its layers all
+//! sound together, so they are kept in their order by label, easy to find;
+//! an instrument has [`MOST_LAYERS`] at most.
 //!
 //! - **Add a layer**, chosen from a list ([`Picking`]), the new one shown:
-//!   **New layer** (a patch made new on the engine shown, at
-//!   its defaults, named after the instrument and a number, `Brass 1`: a
-//!   draft until it is saved, an instrument of the user's own then), or an
-//!   instrument of the library that is one patch (never a layered one: a
-//!   layer is a patch, so no instrument is ever a layer of itself), not one
-//!   of its layers already, not the instrument itself.
-//! - **Add a layer to a patch** makes it layered (the user's own alone, and
-//!   not one that is a layer of another): its patch kept as a draft named
-//!   as a new layer is (`Glow 1`, its edits going with it), and the new
-//!   layer. Saved, the user's `Glow.layers` names both, `Glow 1.txt`
-//!   holds the patch, and `Glow.txt` goes: one change, whole or not at all.
-//!   A built-in patch is never made layered (save it as your own first):
-//!   a layered file never stands over a built-in patch.
-//! - **Swap the layer** shown for another, chosen from the same list.
-//! - **Take out the layer** shown: its instrument stays in the library; the
-//!   last layer stays (a layered instrument strikes one at least; undo
-//!   takes a patch made layered back to one patch).
-//!
-//! A new layer's draft belongs to the layers that name it: its making is a
-//! step of the history, and a draft no layers name any more (a layer taken
-//! out, swapped, the edits discarded, set back or copied away) is taken
-//! out in the same step ([`drop_drafts`]), so none outlives its layers nor
-//! holds its name; an undo puts it back with them.
+//!   **New layer** (a patch made new on the engine shown, at its defaults,
+//!   labelled after its engine), or another instrument of the library,
+//!   whose layers are copied in as they are now (a plain one's labelled
+//!   after it; a label taken numbered, `Chime 2`). A copy is the
+//!   instrument's own: an edit of the one it was copied from later is not
+//!   heard in it. Refused, and said, where the instrument would have more
+//!   than [`MOST_LAYERS`].
+//! - **Swap the layer** shown for another choice of the same list.
+//! - **Take out the layer** shown; the last one stays.
 //!
 //! The list is in the order names are read, a new layer first; its search
 //! and keys are the lists' own ([`SearchList`]).
@@ -37,18 +23,12 @@
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
-use super::{layer, selected, LOW};
+use super::{instrument, layer, selected, shown, LOW};
 use crate::core::keymap::Op;
 use crate::core::pick::{Picked, SearchList};
 use crate::core::{Bench, Effect, State, Struck};
-use crate::instruments::{sort_layers, Kind};
+use crate::instruments::{Instrument, Layer, MOST_LAYERS};
 use crate::library::Origin;
-
-/// The most layers an instrument has: as many as the Synth tab's bench
-/// plays at once ([`crate::sfx::conductor::AUDITION`]), so it always plays
-/// every one, as the game does; and a six-note chord of them is half the
-/// synth's voices.
-pub const MOST_LAYERS: usize = crate::sfx::conductor::AUDITION;
 
 /// What the list chooses for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +44,7 @@ pub enum PickFor {
 pub enum LayerChoice {
     /// A new patch on the engine shown, at its defaults.
     New,
-    /// An instrument of the library, by its name.
+    /// Another instrument of the library, by its name: its layers copied.
     Instrument(String),
 }
 
@@ -88,8 +68,8 @@ pub struct LayerOption {
     pub said: String,
     /// Where its instrument comes from (none: a new layer).
     pub origin: Option<Origin>,
-    /// The layer shown's own (what a swap swaps).
-    pub current: bool,
+    /// How many layers it adds.
+    pub layers: usize,
 }
 
 /// A layer action, as the strip's buttons and the keys ask it.
@@ -117,85 +97,29 @@ impl LayerAsk {
     }
 }
 
-/// The instrument selected's layers as the book has them, if it is layered.
-fn layered(state: &State) -> Option<(String, Vec<String>)> {
+/// The instrument selected's name and its layers as the book has them.
+fn selected_layers(state: &State) -> Option<(String, Vec<Layer>)> {
     let name = selected(state)?.name.clone();
-    let list = state.layers.layered(&name)?.to_vec();
-    Some((name, list))
-}
-
-/// The place of the layer shown among `n`.
-fn shown(state: &State, n: usize) -> usize {
-    state.synth.layer.min(n.saturating_sub(1))
-}
-
-/// The instruments the instrument `name` is a layer of: as the library has
-/// them, and as the layers are edited.
-pub(super) fn layered_users(state: &State, name: &str) -> Vec<String> {
-    let mut users = state.catalog.instrument_users(name).layered;
-    for n in state.layers.users(name) {
-        if !users.contains(&n) {
-            users.push(n);
-        }
-    }
-    users
+    let layers = instrument(state)?.layers().to_vec();
+    Some((name, layers))
 }
 
 /// Whether `ask` does anything to the instrument selected now; else why
 /// not. The strip's fading and every refusal come from here.
 pub fn check(state: &State, ask: LayerAsk) -> Result<(), String> {
-    let Some(e) = selected(state) else {
+    let Some((name, layers)) = selected_layers(state) else {
         return Err("No instrument is selected".to_owned());
     };
-    let name = &e.name;
-    let Some(list) = state.layers.layered(name) else {
-        return match ask {
-            LayerAsk::Add => may_layer(state, name, e.origin),
-            _ => Err(format!(
-                "{name} is one patch: add a layer to it first to layer it"
-            )),
-        };
-    };
     match ask {
-        LayerAsk::Add if list.len() >= MOST_LAYERS => Err(format!(
+        LayerAsk::Add if layers.len() >= MOST_LAYERS => Err(format!(
             "{name} has {MOST_LAYERS} layers, the most an instrument has: \
              take one out or swap one first"
         )),
-        LayerAsk::Remove if list.len() < 2 => Err(format!(
-            "{name}'s last layer stays: a layered instrument strikes one at least"
+        LayerAsk::Remove if layers.len() < 2 => Err(format!(
+            "{name}'s last layer stays: an instrument has one at least"
         )),
         LayerAsk::Add | LayerAsk::Replace | LayerAsk::Remove => Ok(()),
     }
-}
-
-/// Whether the patch `name` (from `origin`) may be made layered; else why
-/// not.
-fn may_layer(state: &State, name: &str, origin: Origin) -> Result<(), String> {
-    if state.patches.patch(name).is_none() {
-        return Err(format!("{name} plays no patch"));
-    }
-    if origin != Origin::Own {
-        return Err(format!(
-            "{name} is built in as one patch: save it as your own (Save as) to layer it"
-        ));
-    }
-    let users = layered_users(state, name);
-    if !users.is_empty() {
-        return Err(format!(
-            "{name} is a layer of {}: a layer is one patch",
-            users.join(", ")
-        ));
-    }
-    Ok(())
-}
-
-/// `list` set as `instrument`'s layers, in their order by name
-/// ([`sort_layers`]); where `shown` (a name) is among them then.
-fn set_layers(state: &mut State, instrument: &str, mut list: Vec<String>, shown: &str) -> usize {
-    sort_layers(&mut list);
-    let at = list.iter().position(|n| n == shown).unwrap_or(0);
-    state.layers.set(&mut state.history, instrument, list);
-    at
 }
 
 /// What each layer action does now, in [`LayerAsk::ALL`]'s order.
@@ -205,43 +129,26 @@ pub fn can(state: &State) -> [bool; LayerAsk::ALL.len()] {
 
 /// The engine a new layer is made on: the layer shown's (none: the first).
 fn engine(state: &State) -> &'static str {
-    layer(state).map_or(AnyParams::ENGINES[0], |(_, p)| p.engine.engine())
+    layer(state).map_or(AnyParams::ENGINES[0], |l| l.patch.engine.engine())
 }
 
-/// A name for a layer of `instrument` made new: `<instrument> <n>`, the
-/// first no instrument of the library has (case aside), no draft has, and
-/// none of `named` (taken already); none if none of the first 99 is.
-fn fresh_name(state: &State, instrument: &str, named: &[String]) -> Option<String> {
-    (1..100).map(|n| format!("{instrument} {n}")).find(|c| {
-        let lower = c.to_lowercase();
-        state.catalog.shelf.check_new(c).is_ok()
-            && state.patches.get(c).is_none()
-            && !named.iter().any(|m| m.to_lowercase() == lower)
-    })
-}
-
-/// Every entry of the list for the instrument selected's layers in `mode`:
-/// a new layer first, then each instrument of the library that may be one
-/// of its layers, in the order names are read.
-pub fn options(state: &State, mode: PickFor) -> Vec<LayerOption> {
+/// Every entry of the list for the instrument selected's layers: a new
+/// layer first, then every other instrument of the library, in the order
+/// names are read.
+pub fn options(state: &State) -> Vec<LayerOption> {
     let Some(e) = selected(state) else {
         return Vec::new();
     };
-    let name = &e.name;
-    let list = state.layers.layered(name).unwrap_or_default();
-    let current = (mode == PickFor::Replace)
-        .then(|| list.get(shown(state, list.len())))
-        .flatten();
     let mut found: Vec<LayerOption> = (state.catalog.shelf.entries().iter())
-        .filter(|c| c.kind == Kind::Patch && &c.name != name)
-        .filter(|c| state.layers.layered(&c.name).is_none())
-        .filter(|c| state.patches.patch(&c.name).is_some())
-        .filter(|c| Some(&c.name) == current || !list.contains(&c.name))
-        .map(|c| LayerOption {
-            choice: LayerChoice::Instrument(c.name.clone()),
-            said: c.name.clone(),
-            origin: Some(c.origin),
-            current: Some(&c.name) == current,
+        .filter(|c| c.name != e.name)
+        .filter_map(|c| {
+            let layers = state.instruments.get(&c.name)?.layers().len();
+            Some(LayerOption {
+                choice: LayerChoice::Instrument(c.name.clone()),
+                said: c.name.clone(),
+                origin: Some(c.origin),
+                layers,
+            })
         })
         .collect();
     found.sort_by(|a, b| crate::browser::natural_cmp(&a.said, &b.said));
@@ -249,7 +156,7 @@ pub fn options(state: &State, mode: PickFor) -> Vec<LayerOption> {
         choice: LayerChoice::New,
         said: format!("New layer on {}", engine(state)),
         origin: None,
-        current: false,
+        layers: 1,
     };
     std::iter::once(new).chain(found).collect()
 }
@@ -259,14 +166,13 @@ pub fn shown_options(state: &State) -> Vec<LayerOption> {
     let Some(p) = &state.synth.picking else {
         return Vec::new();
     };
-    let mut all = options(state, p.mode);
+    let mut all = options(state);
     all.retain(|o| p.list.finds(&o.said));
     all
 }
 
-/// The list opened for `mode` (or closed, if it is the one open), the keys
-/// on the layer shown's own for a swap; refused where it does nothing, and
-/// said why.
+/// The list opened for `mode` (or closed, if it is the one open);
+/// refused where it does nothing, and said why.
 pub(super) fn open(state: &mut State, mode: PickFor) {
     if (state.synth.picking.as_ref()).is_some_and(|p| p.mode == mode) {
         state.synth.picking = None;
@@ -283,159 +189,84 @@ pub(super) fn open(state: &mut State, mode: PickFor) {
     let Some(of) = selected(state).map(|e| e.name.clone()) else {
         return;
     };
-    let cursor = (options(state, mode).iter())
-        .position(|o| o.current)
-        .unwrap_or(0);
     state.synth.header.prompt = None;
     state.synth.picking = Some(Picking {
         mode,
         of,
-        list: SearchList::on(cursor),
+        list: SearchList::on(0),
     });
 }
 
-/// The layer `choice` names, made if it is new (a draft on `engine`'s
-/// defaults, named clear of `named`, which it is added to); none if no
-/// name is free, said.
-fn layer_of(
-    state: &mut State,
-    instrument: &str,
-    choice: LayerChoice,
-    named: &mut Vec<String>,
-) -> Option<String> {
-    let name = match choice {
-        LayerChoice::Instrument(n) => n,
+/// The layers `choice` adds to the instrument `of`, as the book has them
+/// now: a new patch on the engine shown, labelled after it, or a copy of
+/// another instrument's layers (a plain one's labelled as it is named);
+/// none if it is no longer there, or is `of` itself.
+fn copies(state: &State, of: &str, choice: &LayerChoice) -> Option<Vec<Layer>> {
+    match choice {
         LayerChoice::New => {
             let engine = engine(state);
-            let params = AnyParams::of_engine(engine)?;
-            let Some(n) = fresh_name(state, instrument, named) else {
-                state.info(format!("No name is free for a new layer of {instrument}"));
-                return None;
-            };
-            // Made at once, an edit with nothing beneath it (a step of
-            // the history): struck, shown and edited as any layer, kept
-            // when it is saved.
-            state
-                .patches
-                .draft(&mut state.history, &n, Patch::new(params));
-            n
+            let patch = Patch::new(AnyParams::of_engine(engine)?);
+            let label = engine.to_owned();
+            Some(vec![Layer { label, patch }])
         }
-    };
-    named.push(name.clone());
-    Some(name)
+        LayerChoice::Instrument(n) if n == of => None,
+        LayerChoice::Instrument(n) => Some(state.instruments.get(n)?.layers().to_vec()),
+    }
 }
 
-/// `choice` chosen from the list open: a layer added,
-/// or the one shown swapped for it; the list closes. One that is no longer
-/// a choice (the library changed) is refused, and said.
+/// `choice` chosen from the list open: its layers added, or put in the
+/// place of the one shown; the first of them shown, the list closed. One
+/// that is no longer there (the library changed), or would make the
+/// instrument more than [`MOST_LAYERS`], is refused, and said.
 pub(super) fn choose(state: &mut State, choice: LayerChoice) {
     let Some(p) = state.synth.picking.take() else {
         return;
     };
-    if let LayerChoice::Instrument(n) = &choice {
-        if !(options(state, p.mode).iter()).any(|o| o.choice == choice) {
-            state.info(format!("{n} cannot be a layer of {}", p.of));
-            return;
+    let Some((name, mut layers)) = selected_layers(state).filter(|(n, _)| *n == p.of) else {
+        return;
+    };
+    let Some(more) = copies(state, &name, &choice) else {
+        state.info(format!("That is no longer a layer {name} can have"));
+        return;
+    };
+    let was = match p.mode {
+        PickFor::Add => None,
+        PickFor::Replace => Some(layers.remove(shown(state))),
+    };
+    match Instrument::joined(&name, layers, more) {
+        Ok((instrument, given)) => {
+            state.synth.layer = (instrument.layers().iter())
+                .position(|l| given.first() == Some(&l.label))
+                .unwrap_or(0);
+            state.instruments.set(&mut state.history, &name, instrument);
+            let given = given.join(", ");
+            state.info(match was {
+                None => format!("{name}: {given} added"),
+                Some(was) => format!("{name}: {} swapped for {given}", was.label),
+            });
         }
-    }
-    match p.mode {
-        PickFor::Add => add(state, choice),
-        PickFor::Replace => replace(state, choice),
+        Err(why) => state.info(why),
     }
 }
 
-/// A layer `choice` added, which is shown then; a patch
-/// made layered, its patch kept as a draft named as a new layer is (its
-/// edits taken along), and the new layer. One step.
-fn add(state: &mut State, choice: LayerChoice) {
-    if let Err(why) = check(state, LayerAsk::Add) {
-        state.info(why);
-        return;
-    }
-    let Some(instrument) = selected(state).map(|e| e.name.clone()) else {
-        return;
-    };
-    let mut named = Vec::new();
-    match state.layers.layered(&instrument).map(<[String]>::to_vec) {
-        Some(mut list) => {
-            let Some(n) = layer_of(state, &instrument, choice, &mut named) else {
-                return;
-            };
-            list.push(n.clone());
-            state.synth.layer = set_layers(state, &instrument, list, &n);
-            state.info(format!("{instrument}: {n} added as a layer"));
-        }
-        None => make_layered(state, &instrument, choice),
-    }
-}
-
-/// The patch `instrument` made layered, one step: its patch (as edited)
-/// kept as a draft named as a new layer is, its edit going with it (the
-/// patch is as kept again), and the layer `choice`, shown.
-fn make_layered(state: &mut State, instrument: &str, choice: LayerChoice) {
-    let Some(patch) = state.patches.patch(instrument) else {
-        return;
-    };
-    let Some(kept) = fresh_name(state, instrument, &[]) else {
-        state.info(format!("No name is free for {instrument}'s patch"));
-        return;
-    };
-    let Some(n) = layer_of(state, instrument, choice, &mut vec![kept.clone()]) else {
-        return;
-    };
-    let history = &mut state.history;
-    state.patches.draft(history, &kept, patch);
-    state.patches.discard(history, instrument);
-    let list = vec![kept.clone(), n.clone()];
-    state.synth.layer = set_layers(state, instrument, list, &n);
-    state.info(format!(
-        "{instrument} layered: its patch is {kept} (saved with it), {n} added"
-    ));
-}
-
-/// Every new layer's draft no layers name any more taken out, each in the
-/// step of the action under way (an undo puts it back with its layers).
-pub(super) fn drop_drafts(state: &mut State) {
-    let layers = &state.layers;
-    (state.patches).drop_drafts(&mut state.history, |n| layers.names_it(n));
-}
-
-/// The layer shown swapped for `choice`.
-fn replace(state: &mut State, choice: LayerChoice) {
-    if let Err(why) = check(state, LayerAsk::Replace) {
-        state.info(why);
-        return;
-    }
-    let Some((instrument, mut list)) = layered(state) else {
-        return;
-    };
-    let k = shown(state, list.len());
-    let Some(n) = layer_of(state, &instrument, choice, &mut Vec::new()) else {
-        return;
-    };
-    let was = std::mem::replace(&mut list[k], n.clone());
-    state.synth.layer = set_layers(state, &instrument, list, &n);
-    drop_drafts(state);
-    state.info(format!("{instrument}: {was} swapped for {n}"));
-}
-
-/// The layer shown taken out (its instrument stays), the one after it
-/// shown (the last: the one before).
+/// The layer shown taken out, the one after it shown (the last: the one
+/// before).
 fn remove(state: &mut State) {
     if let Err(why) = check(state, LayerAsk::Remove) {
         state.info(why);
         return;
     }
-    let Some((instrument, mut list)) = layered(state) else {
+    let Some((name, mut layers)) = selected_layers(state) else {
         return;
     };
-    let k = shown(state, list.len());
-    let gone = list.remove(k);
-    let n = list.len();
-    state.layers.set(&mut state.history, &instrument, list);
-    drop_drafts(state);
-    state.synth.layer = k.min(n - 1);
-    state.info(format!("{instrument}: {gone} taken out"));
+    let k = shown(state);
+    let gone = layers.remove(k);
+    let n = layers.len();
+    if let Some(instrument) = Instrument::new(&name, layers) {
+        state.instruments.set(&mut state.history, &name, instrument);
+        state.synth.layer = k.min(n - 1);
+        state.info(format!("{name}: {} taken out", gone.label));
+    }
 }
 
 /// What a layer action does: the list opened, or the layer shown taken
@@ -450,8 +281,8 @@ pub(super) fn ask(state: &mut State, ask: LayerAsk) {
 
 /// The layer shown heard alone, once (middle C), as edited.
 pub(super) fn solo(state: &State, fx: &mut Vec<Effect>) {
-    if let Some((_, patch)) = layer(state) {
-        let what = Struck::Patches(vec![patch]);
+    if let Some(l) = layer(state) {
+        let what = Struck::Patches(vec![l.patch]);
         fx.push(Effect::Bench(Bench::Tap { what, note: LOW }));
     }
 }
@@ -486,22 +317,8 @@ pub(super) fn typed(state: &mut State, c: char) -> bool {
     true
 }
 
-/// A draft whose layers are gone from the library (the user's layered
-/// instrument deleted with a new layer not saved) taken out, as its layers
-/// went: not a step (no input made it), its changes forgotten with them.
-fn drop_orphans(state: &mut State) {
-    for name in state.patches.drafts() {
-        if !state.layers.names_it(&name) {
-            state.patches.take_draft(&name);
-            (state.history).forgot(&crate::core::history::Item::Instrument(name));
-        }
-    }
-}
-
-/// The list closed once another instrument is selected; a draft whose
-/// layers are gone taken out.
+/// The list closed once another instrument is selected.
 pub(super) fn settle(state: &mut State) {
-    drop_orphans(state);
     let of = state.synth.picking.as_ref().map(|p| p.of.as_str());
     if of.is_some() && of != selected(state).map(|e| e.name.as_str()) {
         state.synth.picking = None;

@@ -2,11 +2,12 @@
 //! down first in a journal in the user's folder ([`FILE`], whole or not at
 //! all itself: [`durable`]), each file's new bytes (none: it goes) and its
 //! old ones, then made file by file, every write before every removal (so
-//! each moment between holds all that was there or is to be: an instrument
-//! made layered has its `.layers` before its `.txt` goes), the folder made
-//! durable, the journal removed durably. Every change of more than one file
-//! goes through here ([`super::Library`]: an item with its copies, an item
-//! with the items it names, an item written over its file of another kind).
+//! each moment between holds all that was there or is to be), the folder
+//! made durable, the journal removed durably. Every change of the user's
+//! folder by [`super::Library`] goes through here. Each is of one file
+//! today; the journal is held for the planned sync of copied layers with
+//! the instruments they came from, which writes several instruments in one
+//! change (dropped, the journal goes with it).
 //!
 //! - A failure on the way puts back what was made (the old bytes) and the
 //!   journal goes. A put-back that fails too leaves a journal of the

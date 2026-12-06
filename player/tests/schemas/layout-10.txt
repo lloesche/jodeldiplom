@@ -27,5 +27,4 @@ themes/<theme>/theme.toml
 themes/<theme>/events.toml
 themes/<theme>/swaps.toml
 instruments/<instrument>.txt
-instruments/<instrument>.layers
 jingles/<jingle>.toml

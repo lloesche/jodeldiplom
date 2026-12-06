@@ -18,7 +18,7 @@
 //! | [`LOUDNESS`] | a song's loudness as the karaoke plays it (`<song>/loudness.txt`) |
 //! | [`STEM_OUTLINES`] | a song's stems' rough outlines for the queue (`<song>/stems.outlines.txt`) |
 //! | [`DELAYS`] | the singer's delays, an output and a microphone each (`delays.txt`, beside the settings) |
-//! | [`PATCH`] | an instrument kept on the Synth tab (`instruments/<instrument>.txt`) |
+//! | [`PATCH`] | an instrument kept on the Synth tab, its layers (`instruments/<instrument>.txt`) |
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.<hash>.txt`, its manifest `<song>/pieces/story-plan.txt`) |
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
@@ -113,8 +113,8 @@ pub struct Schema {
 /// `.layers`) and their themes' mappings to them
 /// (`themes/<theme>/sounds.toml`), the themes' instruments kept before (taken in at the
 /// start: [`crate::themes::migrate`]).
-/// Version 7 keeps them as instruments (`instruments/<instrument>.txt` and
-/// `.layers`: [`crate::instruments`]) and the themes' mappings as swaps
+/// Version 7 keeps them as instruments (`instruments/<instrument>.txt`, and
+/// `.layers` then: [`crate::instruments`]) and the themes' mappings as swaps
 /// (`themes/<theme>/swaps.toml`), adds the user's jingles
 /// (`jingles/<jingle>.toml`: [`crate::jingle`]) and the themes' events
 /// (`themes/<theme>/events.toml`), the themes' moments kept before
@@ -133,7 +133,9 @@ pub struct Schema {
 /// yardstick, the loudness), each named by its manifest; the files kept
 /// under the old names are read until each piece's worker takes them over.
 /// A data mover's plan (`crate::store::rekey`) written under 9 is read as
-/// it is: its text did not change.
+/// it is: its text did not change. The instruments' `.layers` files were
+/// dropped from 10 in place (an instrument's layers are in its `.txt`
+/// now): nothing moves, the files are no longer read.
 pub const LAYOUT: Schema = Schema::cache("layout", 10).reads_as_is_from(9);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
@@ -212,11 +214,14 @@ pub const STEM_OUTLINES: Schema = Schema::cache("stem-outlines", 1);
 /// The singer's delays measured and nudged ([`crate::store::delays`]).
 pub const DELAYS: Schema = Schema::user("delays", 2);
 
-/// An instrument's patch as kept on the Synth tab, in the user's instruments
-/// ([`crate::instruments`]): its engine, then each parameter that applies by
-/// its name. Version 1 (`patches/<theme>-<atom>.txt`, before there were
-/// themes' folders) named its theme and atom first.
-pub const PATCH: Schema = Schema::user("patch", 2);
+/// An instrument as kept on the Synth tab, in the user's instruments
+/// ([`crate::instruments`]): a plain one's patch (its engine, then each
+/// parameter that applies by its name), else a section a layer, each its
+/// `layer <label>` line and its patch. Version 1
+/// (`patches/<theme>-<atom>.txt`, before there were themes' folders) named
+/// its theme and atom first; version 2 held one patch alone (a version 3
+/// plain one's file is the same).
+pub const PATCH: Schema = Schema::user("patch", 3);
 
 /// A song's story planned for the karaoke ([`crate::work::story::kept`]):
 /// the sung lines it was made from, then the plan as JSON (each scene's

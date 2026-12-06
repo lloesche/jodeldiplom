@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use crate::core::book::{InstrumentBook, JingleBook, LayerBook};
+use crate::core::book::{InstrumentBook, JingleBook};
 use crate::core::Action;
 use crate::instruments::Instrument;
 use crate::jingle::Jingle;
@@ -30,30 +30,12 @@ pub enum ItemJob<T> {
         /// It.
         item: T,
     },
-    /// An item kept under a name no item has ([`Library::save_as`]), with
-    /// the items it copies, each under a name no item has, written first,
-    /// all of it or none ([`Library::save_with_copies`]).
+    /// An item kept under a name no item has ([`Library::save_as`]).
     SaveAs {
         /// The new name.
         name: String,
         /// It.
         item: T,
-        /// The copies it names: each name and item (none: it names none, or
-        /// all copied before).
-        copies: Vec<(String, T)>,
-    },
-    /// An item kept with the items it names (each kept as [`ItemJob::Save`]
-    /// keeps it: an edit of a built-in one, the user's own kept again, or
-    /// a new one of the user's), written first, all of it or none, through
-    /// a journal ([`Library::save_all`]): a layered instrument's layers
-    /// with the patches they name.
-    SaveWith {
-        /// Its name.
-        name: String,
-        /// It (none: as it is, not written).
-        item: Option<T>,
-        /// The items it names, each its name and the item.
-        with: Vec<(String, T)>,
     },
     /// A built-in item set back as built ([`Library::revert`]).
     Revert {
@@ -119,12 +101,8 @@ impl<T: Item> ItemJob<T> {
                 library.save(&name, &item),
                 format!("The {what} {name} was not kept"),
             ),
-            ItemJob::SaveAs { name, item, copies } => (
-                library.save_with_copies(&name, &item, &copies),
-                format!("The {what} {name} was not kept"),
-            ),
-            ItemJob::SaveWith { name, item, with } => (
-                library.save_all(&name, item.as_ref(), &with),
+            ItemJob::SaveAs { name, item } => (
+                library.save_as(&name, &item),
                 format!("The {what} {name} was not kept"),
             ),
             ItemJob::Revert { name } => (
@@ -228,10 +206,8 @@ impl LibraryJob {
 /// the instruments' and the jingles' books, and the catalog.
 #[derive(Clone, Debug)]
 pub struct Reloaded {
-    /// The instruments' patches as on disk.
+    /// The instruments as on disk.
     pub instruments: InstrumentBook,
-    /// The instruments' layers as on disk.
-    pub layers: LayerBook,
     /// The jingles as on disk.
     pub jingles: JingleBook,
     /// Every theme with its tables, and the libraries' lists (the tabs').
@@ -273,7 +249,6 @@ impl Reloaded {
         let set = book.set_of(None);
         Reloaded {
             instruments: InstrumentBook::default().reloaded(instruments),
-            layers: LayerBook::read(instruments),
             catalog: Catalog::read(themes, instruments, (jingles, &set)),
             jingles: book,
             answered: None,

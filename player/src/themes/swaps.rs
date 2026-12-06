@@ -11,10 +11,8 @@
 //! plays on `Chime` plays on `Winter Chime` in Winter. An instrument no
 //! theme swaps is played itself. The first line whose instrument there is
 //! is taken ([`resolve`]); one naming an instrument there is none of is
-//! passed over (and noted). A layered instrument strikes each of its layers
-//! as the theme plays it (each swapped in its turn), so a theme's own
-//! variant of a layer is heard in every layered instrument made of it
-//! ([`struck`]).
+//! passed over (and noted). A swap swaps a whole instrument, every layer of
+//! it: an instrument's layers are its own, never swapped one by one.
 //!
 //! The built-in themes swap in their own variants (`Winter Chime`); Plain
 //! and Classic swap none. The user's file of a theme holds the user's swaps
@@ -27,7 +25,7 @@ use jodel_synth::Patch;
 
 use super::table::{self, Maps, Resolved};
 use super::Themes;
-use crate::instruments::{Instruments, Kind, Shelf};
+use crate::instruments::{Instruments, Shelf};
 use crate::theme::Theme;
 
 /// A theme's file of swaps.
@@ -42,36 +40,6 @@ pub fn maps(themes: &Themes, theme: &str) -> Maps {
 /// where no line swaps it for one there is in `shelf`).
 pub fn resolve(maps: &Maps, shelf: &Shelf, instrument: &str) -> Resolved {
     maps.resolve(instrument, |to| shelf.entry(to).is_some())
-}
-
-/// The patches the instrument `instrument` strikes in `maps`' theme, by
-/// their names: what it is swapped for, a patch; or a layered one's
-/// layers, each swapped for what the theme plays it on (a layer that comes
-/// to no patch is passed over, and noted). None for an instrument there is
-/// none of.
-pub fn struck(maps: &Maps, shelf: &Shelf, instrument: &str) -> Vec<String> {
-    let swapped = resolve(maps, shelf, instrument);
-    if !swapped.found {
-        return Vec::new();
-    }
-    let patch = |name: &str| shelf.entry(name).is_some_and(|e| e.kind == Kind::Patch);
-    if patch(&swapped.value) {
-        return vec![swapped.value];
-    }
-    let layers = shelf.names(&swapped.value).unwrap_or_default();
-    (layers.iter())
-        .filter_map(|layer| {
-            let to = resolve(maps, shelf, layer).value;
-            if !patch(&to) {
-                crate::trace::note(format_args!(
-                    "themes: {}'s {instrument} has a layer {layer} that is no patch there: passed over",
-                    maps.theme()
-                ));
-                return None;
-            }
-            Some(to)
-        })
-        .collect()
 }
 
 /// Swaps `instrument` for `to` in the user's file of `theme` in the user's
@@ -89,16 +57,15 @@ pub fn rename(user: &Path, from: &str, to: &str) -> Result<(), Vec<String>> {
     table::rename(user, FILE, (from, to), table::Names::KeysAndValues)
 }
 
-/// The built-in `theme`'s patch for the instrument `name`: the first patch
-/// it strikes there, as built (the libraries read anew: for tests and tools;
-/// the game's slots are told the book's patches).
+/// The built-in `theme`'s patch for the instrument `name`: the first
+/// layer's (a plain one's: its patch) of what it is swapped for there, as
+/// built (the libraries read anew: for tests and tools; the game's slots
+/// are told the book's patches).
 pub fn built_in_theme_patch(theme: &Theme, name: &str) -> Option<Patch> {
     let instruments = Instruments::built_in();
     let m = maps(&Themes::built_in(), theme.name);
-    let first = struck(&m, &Shelf::of(&instruments), name)
-        .into_iter()
-        .next()?;
-    instruments.patch(&first)
+    let to = resolve(&m, &Shelf::of(&instruments), name);
+    instruments.get(&to.value)?.patches().next()
 }
 
 /// Whether the built-in `theme` swaps `instrument` in its own file (one it

@@ -106,7 +106,7 @@ fn drag(gui: &mut Gui, at: Point, drag: &[Point]) -> Vec<Message> {
 
 /// The patch the Synth tab shows.
 fn patch_shown(state: &State) -> jodel_synth::Patch {
-    synth_tab::layer(state).expect("a patch shown").1
+    synth_tab::layer(state).expect("a patch shown").patch
 }
 
 /// A slider dragged across is one step: `ctrl+z` puts the patch back as
@@ -138,7 +138,8 @@ fn a_synth_slider_drag_is_one_step_undone_and_redone() {
         matches!(&pressed[..], [Message::Grab(Grab::SynthKnob(..), _)]),
         "{pressed:?}"
     );
-    let (name, edited) = synth_tab::layer(shown(&gui)).unwrap();
+    let name = synth_tab::selected(shown(&gui)).unwrap().name.clone();
+    let edited = patch_shown(shown(&gui));
     assert_ne!(edited, built);
     assert_eq!(depth(&gui, Scope::Synth), (1, 0), "one drag, one step");
     undo(&mut gui);
@@ -152,7 +153,8 @@ fn a_synth_slider_drag_is_one_step_undone_and_redone() {
     keys(&mut gui, "b", Modifiers::empty());
     assert!(synth_tab::searching(shown(&gui)));
     undo(&mut gui);
-    assert_eq!(shown(&gui).patches.patch(&name), Some(edited));
+    let plain = shown(&gui).instruments.get(&name).unwrap().plain_patch();
+    assert_eq!(plain, Some(edited));
     assert_eq!(depth(&gui, Scope::Synth), (1, 0));
     let search = shown(&gui).synth.search.clone().unwrap();
     assert_eq!(search.text(), "b");

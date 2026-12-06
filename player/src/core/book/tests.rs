@@ -1,48 +1,70 @@
 use super::*;
 use crate::library::Library;
 
+/// The plain instrument `name`'s patch as `book` has it.
+fn patch(book: &InstrumentBook, name: &str) -> Option<Patch> {
+    book.get(name)?.plain_patch()
+}
+
+/// A plain instrument `by` dB louder.
+fn louder(by: f32) -> impl Fn(&mut Instrument) {
+    move |i| i.patch_mut(0).unwrap().level += by
+}
+
 /// An edit is its instrument's alone; kept, it stands kept until edited
 /// again; reverted, the instrument as built is back; each change moves the
-/// revision, an edit to the same patch does not.
+/// revision, an edit to the same instrument does not.
 #[test]
-fn a_patch_is_edited_kept_and_reverted_by_instrument() {
+fn an_instrument_is_edited_kept_and_reverted() {
     let mut book = InstrumentBook::default();
     let h = &mut History::default();
-    let pop = book.patch("Pop").unwrap();
-    let louder = |p: &mut Patch| p.level += 3.0;
-    book.edit(h, "Pop", louder);
-    let edited = book.patch("Pop").unwrap();
-    assert_eq!(edited.level, pop.level + 3.0);
+    let pop = book.get("Pop").unwrap().clone();
+    book.edit(h, "Pop", louder(3.0));
+    let edited = book.get("Pop").unwrap().clone();
     assert_eq!(
-        book.patch("Halloween Pop"),
-        InstrumentBook::default().patch("Halloween Pop")
+        patch(&book, "Pop").unwrap().level,
+        pop.plain_patch().unwrap().level + 3.0
+    );
+    assert_eq!(
+        book.get("Halloween Pop"),
+        InstrumentBook::default().get("Halloween Pop")
     );
     assert_eq!(book.status("Pop"), Status::Edited);
     assert_eq!(book.stored("Pop"), Some(&pop));
     let at = book.revision();
     book.edit(h, "Pop", |_| {});
     assert_eq!(book.revision(), at);
-    assert_eq!(book.keep("Pop"), Ok(edited));
+    assert_eq!(book.keep("Pop"), Ok(edited.clone()));
     assert_eq!(book.keep("Pop"), Err(Status::Kept));
     assert_eq!(book.keep("Halloween Pop"), Err(Status::AsBuilt));
-    book.edit(h, "Pop", louder);
+    book.edit(h, "Pop", louder(3.0));
     assert_eq!(book.status("Pop"), Status::KeptEdited);
     assert_eq!(book.kept("Pop"), Some(&edited));
     // The edit since dropped: as kept; dropped again, nothing.
     assert!(book.discard(h, "Pop"));
     assert!(!book.discard(h, "Pop"));
-    assert_eq!(book.patch("Pop"), Some(edited));
-    book.edit(h, "Pop", louder);
+    assert_eq!(book.get("Pop"), Some(&edited));
+    book.edit(h, "Pop", louder(3.0));
     assert_eq!(book.revert(h, "Pop"), Some(true));
     assert_eq!(book.revert(h, "Pop"), None);
-    assert_eq!(book.patch("Pop"), Some(pop));
+    assert_eq!(book.get("Pop"), Some(&pop));
     assert!(book.is_empty());
     assert!(book.revision() > at);
     // An edit back to as built is none.
-    book.edit(h, "Pop", louder);
-    book.edit(h, "Pop", |p| p.level -= 3.0);
+    book.edit(h, "Pop", louder(3.0));
+    book.edit(h, "Pop", louder(-3.0));
     assert_eq!(book.status("Pop"), Status::AsBuilt);
-    assert_eq!(book.patch("Brass"), None);
+    let pd = crate::sfx::conductor::Sound {
+        instrument: "Brass".into(),
+        layer: "BrassPd".into(),
+    };
+    let brass = crate::instruments::built_in("Brass").unwrap();
+    assert_eq!(
+        book.sound_patch(&pd),
+        Some(brass.layer("BrassPd").unwrap().patch)
+    );
+    assert_eq!(book.stored_labels("Brass"), ["BrassPd", "BrassSaw"]);
+    assert!(book.stored_labels("Kazoo").is_empty());
     assert_ne!(InstrumentBook::default().revision(), book.revision());
 }
 
@@ -53,37 +75,39 @@ fn a_patch_is_edited_kept_and_reverted_by_instrument() {
 fn the_user_s_own_instrument_and_a_reload() {
     let dir = jodel_testkit::TempDir::new("instrument-book");
     let mut library = Library::<Instrument>::open(dir.join("instruments"));
-    let mut pop = InstrumentBook::default().patch("Pop").unwrap();
+    let mut pop = crate::instruments::built_in_patch("Pop").unwrap();
     pop.reverb = 0.5;
-    library.save_as("Mine", &Instrument::Patch(pop)).unwrap();
-    let mut book = Book::load(library.items(), patch_of);
+    let mine = Instrument::plain("Mine", pop);
+    library.save_as("Mine", &mine).unwrap();
+    let mut book = Book::load(library.items(), Some);
     let h = &mut History::default();
     assert_eq!(book.status("Mine"), Status::Kept);
     assert_eq!(book.beneath("Mine"), None);
-    book.edit(h, "Mine", |p| p.level -= 2.0);
-    book.edit(h, "Chime", |p| p.level -= 2.0);
-    let (mine, chime) = (book.patch("Mine"), book.patch("Chime"));
+    book.edit(h, "Mine", louder(-2.0));
+    book.edit(h, "Chime", louder(-2.0));
+    let (edited, chime) = (book.get("Mine").cloned(), book.get("Chime").cloned());
     let again = book.reloaded(library.items());
-    assert_eq!((again.patch("Mine"), again.patch("Chime")), (mine, chime));
+    assert_eq!(
+        (again.get("Mine").cloned(), again.get("Chime").cloned()),
+        (edited, chime.clone())
+    );
     // A keep the disk does not hold (not written, or failed) is an edit
     // again; one it holds is kept.
     let mut kept = again.clone();
     kept.keep("Chime").unwrap();
     let unwritten = kept.reloaded(library.items());
     assert_eq!(unwritten.status("Chime"), Status::Edited);
-    assert_eq!(unwritten.patch("Chime"), chime);
-    library
-        .save("Chime", &Instrument::Patch(chime.unwrap()))
-        .unwrap();
+    assert_eq!(unwritten.get("Chime").cloned(), chime);
+    library.save("Chime", &chime.clone().unwrap()).unwrap();
     let written = kept.reloaded(library.items());
     assert_eq!(written.status("Chime"), Status::Kept);
     assert_eq!(book.revert(h, "Mine"), Some(false));
-    assert_eq!(book.patch("Mine"), Some(pop));
+    assert_eq!(book.get("Mine"), Some(&mine));
     assert_eq!(book.revert(h, "Mine"), None);
     library.delete("Mine").unwrap();
     let gone = again.reloaded(library.items());
-    assert_eq!(gone.patch("Mine"), None);
-    assert_eq!(gone.patch("Chime"), chime);
+    assert_eq!(gone.get("Mine"), None);
+    assert_eq!(gone.get("Chime").cloned(), chime);
 }
 
 /// A jingle's draft is not what the game plays (its set stands as kept or
@@ -114,17 +138,16 @@ fn as_built_takes_the_edits_the_file_or_both() {
     let h = &mut History::default();
     let built = Some(Origin::BuiltIn);
     assert!(!book.loss("Pop", built).any());
-    book.edit(h, "Pop", |p| p.level += 1.0);
+    book.edit(h, "Pop", louder(1.0));
     let unsaved = book.loss("Pop", built);
     assert_eq!((unsaved.unsaved, unsaved.saved), (true, false));
     book.keep("Pop").unwrap();
     let saved = book.loss("Pop", built);
     assert_eq!((saved.unsaved, saved.saved), (false, true));
-    book.edit(h, "Pop", |p| p.level += 1.0);
+    book.edit(h, "Pop", louder(1.0));
     let both = book.loss("Pop", Some(Origin::Edited));
-    assert_eq!(both, unsaved.with(saved));
     assert_eq!((both.unsaved, both.saved), (true, true));
-    // A layered instrument's own file: no page here, the list says it.
+    // The user's file of one the book has as built: the list says it.
     assert!(book.loss("Brass", Some(Origin::Edited)).saved);
     assert!(!book.loss("Brass", Some(Origin::BuiltIn)).any());
     assert!(!book.loss("Mine", Some(Origin::Own)).any());

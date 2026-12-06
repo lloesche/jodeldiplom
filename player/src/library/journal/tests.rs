@@ -31,7 +31,7 @@ fn a_journal_reads_back_whole_or_not_at_all() {
     let steps = vec![
         step("Horns 1.txt", Some("engine saw\nlevel = 1\n"), None),
         step("Horns.txt", None, Some("engine pd\n\tx\n")),
-        step("Horns.layers", Some("Horns 1\n"), Some("")),
+        step("Horns 2.txt", Some("engine fm\n"), Some("")),
     ];
     let bytes = encode(&steps);
     assert_eq!(decode(&bytes), Some(steps));
@@ -55,7 +55,7 @@ fn a_change_cut_short_is_finished() {
     let (_tmp, dir) = folder("journal-finish", &[("Foo.txt", "engine saw\n")]);
     let steps = vec![
         step("Foo 1.txt", Some("engine saw\n"), None),
-        step("Foo.layers", Some("Foo 1\n"), None),
+        step("Foo 2.txt", Some("engine fm\n"), None),
         step("Foo.txt", None, Some("engine saw\n")),
     ];
     durable::write_atomic(&dir.join(FILE), &encode(&steps)).unwrap();
@@ -64,7 +64,7 @@ fn a_change_cut_short_is_finished() {
     assert_eq!(finish(&dir).unwrap(), Finished::Done);
     assert!(!dir.join(FILE).exists());
     assert_eq!(read(&dir, "Foo.txt"), None);
-    assert_eq!(read(&dir, "Foo.layers").as_deref(), Some("Foo 1\n"));
+    assert_eq!(read(&dir, "Foo 2.txt").as_deref(), Some("engine fm\n"));
     assert_eq!(read(&dir, "Foo 1.txt").as_deref(), Some("engine saw\n"));
     assert_eq!(finish(&dir).unwrap(), Finished::Nothing);
 }
@@ -84,8 +84,8 @@ fn an_unfinished_journal_is_finished_before_a_new_change() {
 }
 
 /// Every write comes before every removal, whatever order the steps are
-/// given in: a write that fails leaves every file there (the patch made
-/// layered keeps its `.txt`), and the journal goes with the put-back.
+/// given in: a write that fails leaves every file there (the one to be
+/// removed is still there), and the journal goes with the put-back.
 #[test]
 fn writes_come_before_removals_and_a_failure_puts_back() {
     let (_tmp, dir) = folder(
@@ -95,18 +95,18 @@ fn writes_come_before_removals_and_a_failure_puts_back() {
     let steps = vec![
         step("Foo.txt", None, Some("engine saw\n")),
         step("Bar.txt", Some("engine fm\n"), Some("engine pd\n")),
-        step("Foo.layers", Some("Foo 1\n"), None),
+        step("Foo 2.txt", Some("engine fm\n"), None),
     ];
     let order: Vec<String> = ordered(steps.clone()).into_iter().map(|s| s.file).collect();
-    assert_eq!(order, ["Bar.txt", "Foo.layers", "Foo.txt"]);
+    assert_eq!(order, ["Bar.txt", "Foo 2.txt", "Foo.txt"]);
     let mut put_fails = |d: &Path, f: &str, b: Option<&[u8]>| match f {
-        "Foo.layers" if b.is_some() => Err(io::Error::other("disk full")),
+        "Foo 2.txt" if b.is_some() => Err(io::Error::other("disk full")),
         _ => put(d, f, b),
     };
     assert!(run_by(&dir, steps, &mut put_fails).is_err());
     assert_eq!(read(&dir, "Foo.txt").as_deref(), Some("engine saw\n"));
     assert_eq!(read(&dir, "Bar.txt").as_deref(), Some("engine pd\n"));
-    assert_eq!(read(&dir, "Foo.layers"), None);
+    assert_eq!(read(&dir, "Foo 2.txt"), None);
     assert!(!dir.join(FILE).exists());
 }
 

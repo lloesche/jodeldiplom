@@ -54,7 +54,7 @@
 
 use jodel_synth::{dsp, maths};
 
-use super::palette::{Atom, BRASS};
+use super::palette::Atom;
 use super::pen::{handwriting, scratch, signature_speed, tap, DATE_SAMPLE};
 use super::sounds::{Note, Score};
 use crate::core::karaoke::result::{
@@ -596,16 +596,14 @@ fn medal(p: &mut Score, medal: Medal) {
 }
 
 /// A brass note on `note` from `t`, at `velocity` and `pan`, held `hold`
-/// seconds: both of the brass's layers.
+/// seconds: on every layer of the brass.
 fn brass(p: &mut Score, t: f64, note: f32, velocity: f32, pan: f32, hold: f64) {
-    for atom in BRASS {
-        p.play(
-            Note::at_secs(t, atom, note)
-                .vel(velocity)
-                .pan(pan)
-                .hold_secs(hold),
-        );
-    }
+    p.play(
+        Note::at_secs(t, Atom::Brass, note)
+            .vel(velocity)
+            .pan(pan)
+            .hold_secs(hold),
+    );
 }
 
 /// How hard a new best's stamp thumps: under the stamp's own, so the

@@ -29,7 +29,8 @@
 //!
 //! With the Effects strip down (−∞ or muted) nothing is played.
 //!
-//! The synth's bank is a slot an instrument ([`conductor::Slots`]): what
+//! The synth's bank is a slot a sound, an instrument's layer
+//! ([`conductor::Slots`]): what
 //! the theme in force (the settings') plays is made ready for the game's
 //! conductor ([`conductor::Stage`]: the jingle each event plays, the slots
 //! its instruments are on, swaps and all) whenever the theme, the stored
@@ -138,10 +139,10 @@ pub struct Sfx {
     /// on them (the game's, the sequencer's preview).
     stages: Stages,
     /// What each slot was told (none: nothing yet), and what that was made
-    /// of: the patches' book's revision, the layers' and the slots' (none:
-    /// not all told yet).
+    /// of: the instruments' book's revision and the slots' (none: not all
+    /// told yet).
     told: Vec<Option<Patch>>,
-    told_of: Option<(u64, u64, u64)>,
+    told_of: Option<(u64, u64)>,
     /// The bench's slots in the synth, and the patches it has in them.
     audition: Option<bench::Audition>,
     /// The keys of the bench held, and the sound they hold (its patches
@@ -222,14 +223,18 @@ impl Sfx {
         if rate == 0 || at == Some(rate) || !takes {
             return;
         }
-        let book = &state.patches;
+        let book = &state.instruments;
         let idle = conductor::idle();
         let slots = self.stages.slots();
-        let bank = conductor::stage::bank(slots, |n| book.patch(n), idle);
+        let bank = conductor::stage::bank(slots, |s| book.sound_patch(s), idle);
         self.told = (0..conductor::stage::SLOTS)
-            .map(|k| slots.named(PatchId::nth(k)).and_then(|n| book.patch(n)))
+            .map(|k| {
+                slots
+                    .sound(PatchId::nth(k))
+                    .and_then(|s| book.sound_patch(s))
+            })
             .collect();
-        self.told_of = Some((book.revision(), state.layers.revision(), slots.revision()));
+        self.told_of = Some((book.revision(), slots.revision()));
         self.audition = Some(bench::Audition::new(idle));
         self.held.clear();
         self.held_instrument = None;
@@ -250,14 +255,17 @@ impl Sfx {
         let Some(theme) = state.catalog.theme(state.theme().name) else {
             return;
         };
-        let patch = |n: &str| state.patches.patch(n).is_some();
+        let layers = |n: &str| state.instruments.stored_labels(n);
         let made = Made {
             theme,
             catalog: &state.catalog,
-            patch: &patch,
+            layers: &layers,
         };
         let jingles = &state.jingles;
-        let revisions = (jingles.stored_revision(), state.patches.stored_revision());
+        let revisions = (
+            jingles.stored_revision(),
+            state.instruments.stored_revision(),
+        );
         let stage = (self.stages).game(made, (revisions.0, revisions.1, || jingles.set_of(None)));
         if let Some(c) = self.conductor.as_mut() {
             c.set_stage(stage);
@@ -271,14 +279,14 @@ impl Sfx {
         if self.conductor.is_none() {
             return;
         }
-        let book = &state.patches;
+        let book = &state.instruments;
         let slots = self.stages.slots();
-        let now = (book.revision(), state.layers.revision(), slots.revision());
+        let now = (book.revision(), slots.revision());
         if self.told_of == Some(now) {
             return;
         }
         let mut out = desk.effects.commands(None);
-        let patch = |id: PatchId| slots.named(id).and_then(|n| book.patch(n));
+        let patch = |id: PatchId| book.sound_patch(slots.sound(id)?);
         let all = tell_patches(&mut self.told, patch, |id, p| out.patch(id, p));
         // The instrument the keys hold, as edited: heard as it is edited.
         if let (Some(instrument), Some(slots)) = (&self.held_instrument, self.audition.as_mut()) {
@@ -377,11 +385,11 @@ impl Sfx {
         let Some(place) = jingles.find(&jingle) else {
             return;
         };
-        let patch = |n: &str| state.patches.patch(n).is_some();
+        let layers = |n: &str| state.instruments.stored_labels(n);
         let made = Made {
             theme,
             catalog: &state.catalog,
-            patch: &patch,
+            layers: &layers,
         };
         let stage = self.stages.preview(made, jingles, place);
         let Some(mut on) = self.on_bench(state, &desk) else {
@@ -590,13 +598,10 @@ impl Sfx {
     }
 }
 
-/// The patches the instrument `name` strikes as the state's books have them
-/// (a layered one's each layer, as edited; one that is no patch passed
-/// over).
+/// The patches the instrument `name` strikes as the state's book has them
+/// (each layer's, as edited; none for one there is none of).
 fn struck(state: &State, name: &str) -> Vec<Patch> {
-    (state.patches.struck(&state.layers, name).into_iter())
-        .filter_map(|(_, p)| p)
-        .collect()
+    (state.instruments.get(name)).map_or_else(Vec::new, |i| i.patches().collect())
 }
 
 /// The bench ready on the desk's frames ([`Sfx::on_bench`]).
@@ -701,7 +706,7 @@ mod tests {
         let of = |book: &InstrumentBook| {
             let book = book.clone();
             let slots = slots.clone();
-            move |id: PatchId| slots.named(id).and_then(|n| book.patch(n))
+            move |id: PatchId| book.sound_patch(slots.sound(id)?)
         };
         let mut told: Vec<Option<Patch>> = (0..conductor::stage::SLOTS)
             .map(|k| of(&book)(PatchId::nth(k)))
@@ -715,7 +720,9 @@ mod tests {
         };
         assert!(tell(&mut told, &book), "nothing to tell");
         let history = &mut crate::core::history::History::default();
-        book.edit(history, "Halloween Pop", |p| p.level += 6.0);
+        book.edit(history, "Halloween Pop", |i| {
+            i.patch_mut(0).unwrap().level += 6.0;
+        });
         assert!(
             !tell_patches(&mut told.clone(), of(&book), |_, _| false),
             "not taken"
@@ -723,15 +730,62 @@ mod tests {
         assert!(tell(&mut told, &book));
         assert!(tell(&mut told, &book));
         assert_eq!(sent, 1, "told once");
-        let pop = slots.slot("Halloween Pop").unwrap();
-        assert_eq!(synth.patch(pop).copied(), book.patch("Halloween Pop"));
+        let plain = conductor::Sound::plain;
+        let patch = |name: &str| book.sound_patch(&plain(name));
+        let pop = slots.slot(&plain("Halloween Pop")).unwrap();
+        assert_eq!(synth.patch(pop).copied(), patch("Halloween Pop"));
         assert_ne!(
             synth.patch(pop),
             crate::themes::swaps::built_in_theme_patch(&HALLOWEEN, "Pop").as_ref()
         );
-        let singer = slots.slot("Halloween Singer").unwrap();
-        assert_eq!(synth.patch(singer).copied(), book.patch("Halloween Singer"));
-        assert!(slots.slot("Pop").is_none(), "Halloween plays its own");
+        let singer = slots.slot(&plain("Halloween Singer")).unwrap();
+        assert_eq!(synth.patch(singer).copied(), patch("Halloween Singer"));
+        assert!(
+            slots.slot(&plain("Pop")).is_none(),
+            "Halloween plays its own"
+        );
+    }
+
+    /// A layer swapped or taken out and not saved yet still sounds as
+    /// kept: the game's slots hold the stored layers, and each is told its
+    /// patch from the edit where it has the layer's label, else as stored,
+    /// never nothing (Brass without its saws; Brass down to one layer,
+    /// labelled as Brass then).
+    #[test]
+    fn a_layer_taken_out_unsaved_still_sounds_as_kept() {
+        use crate::instruments::Instrument;
+        let mut book = InstrumentBook::default();
+        let brass = book.get("Brass").unwrap().clone();
+        let layer = |label: &str| conductor::Sound {
+            instrument: "Brass".to_owned(),
+            layer: label.to_owned(),
+        };
+        let saws = brass.layer("BrassSaw").unwrap().patch;
+        let mut pd = brass.layer("BrassPd").unwrap().patch;
+        pd.level += 3.0;
+        let history = &mut crate::core::history::History::default();
+        let without = vec![crate::instruments::Layer {
+            label: "BrassPd".to_owned(),
+            patch: pd,
+        }];
+        let louder = Instrument::new("Brass", without.clone()).unwrap();
+        assert_eq!(louder.labels(), ["Brass"], "one: labelled as it");
+        book.set(history, "Brass", louder);
+        assert_eq!(book.sound_patch(&layer("BrassSaw")), Some(saws));
+        assert_eq!(
+            book.sound_patch(&layer("BrassPd")),
+            Some(brass.layer("BrassPd").unwrap().patch)
+        );
+        // Two layers, the saws gone, the other edited: that one heard edited.
+        let mut two = without;
+        two.push(crate::instruments::Layer {
+            label: "Air".to_owned(),
+            patch: crate::instruments::built_in_patch("Air").unwrap(),
+        });
+        book.set(history, "Brass", Instrument::new("Brass", two).unwrap());
+        assert_eq!(book.sound_patch(&layer("BrassSaw")), Some(saws));
+        assert_eq!(book.sound_patch(&layer("BrassPd")), Some(pd));
+        assert_eq!(book.sound_patch(&layer("Kazoo")), None);
     }
 
     /// The game's conductor plays the jingles as the user keeps them: the

@@ -4,8 +4,9 @@ The karaoke game's themes (Classic, Halloween, Winter, Spring, Summer,
 Fall, on Plain) are data. Three libraries and a theme's two tables make
 the game's sound, one word each:
 
-- **Instruments**: single sounds saved by name, the Synth tab's (a patch
-  of our synth, or a layered one).
+- **Instruments**: sounds saved by name, the Synth tab's: one to eight
+  layers struck together, each a patch of our synth, all in the
+  instrument's own file.
 - **Jingles**: short tunes of tracks, each track playing one instrument,
   the Sequencer tab's (`docs/jingles.md`).
 - A theme's **events** (which jingle each game event plays) and
@@ -52,9 +53,9 @@ is not a name is noted and passed over.
   (none such: it is silent). The events are listed in `docs/jingles.md`.
 - An instrument a theme does not swap plays itself. A swap keeps a
   jingle's notes and changes its timbre alone (Winter's chime is the
-  Winter Chime in every jingle that plays the Chime). A swap for an
-  instrument there is none of, or of another kind (a patch for a layered
-  one), is noted and passed over for the one beneath.
+  Winter Chime in every jingle that plays the Chime). A swap swaps a
+  whole instrument, every layer of it. A swap for an instrument there is
+  none of is noted and passed over for the one beneath.
 - The diploma's sheet's own sounds (its paper, pen, stamps and tunes)
   are played in code on instruments of their own, with the theme's swaps.
 
@@ -126,45 +127,41 @@ a valid new theme: it is Fall until it has lines of its own.
 
 Instruments and jingles follow one set of rules (`player/src/library/`):
 
-- The built-in items are compiled in (`player/instruments/*.txt` and
-  `*.layers`, `player/jingles/*.toml`). The user's are in the data folder
+- The built-in items are compiled in (`player/instruments/*.txt`,
+  `player/jingles/*.toml`). The user's are in the data folder
   (`instruments/`, `jingles/`), a file an item named as it is.
 - A user's item named like a built-in one is the user's edit of it (an
-  instrument's patch read over the built-in one, a parameter it leaves out
-  the built-in one's; a jingle standing in its place); deleted, the item
+  instrument's layers read over the built-in one's of their labels, a
+  parameter one leaves out the built-in layer's; a jingle standing in its
+  place); deleted, the item
   is as built again (**As built**). One with a name of its own is the
   user's own. A file that does not read is as if it were not there.
 - Names differing in case alone are one item's: a new one, or a rename to
   one, is refused.
 - **Save** writes the item's edits, **Save as** a copy under a new name
-  (a layered instrument's edited layers copied with it, `BrassPd` of
-  `Brass` saved as `Horns` being `Horns Pd`; a jingle's copy keeps its
-  seed, so it sounds the same), **New** makes one (an instrument on the
-  engine shown; a jingle of one empty track), **Rename** and **Delete**
-  act on the user's own: an instrument not while a layered instrument
-  plays it, nor deleted while a jingle or a theme's swap does (a rename
-  takes them along); a jingle not while another plays it inside it, nor
-  deleted while a theme's event does (a rename takes the events' lines
-  along).
-- An instrument's layers are edited on the Synth tab (added, taken out,
-  moved, swapped; a new layer a patch of the user's once saved). Saved,
-  the layers are written with the patches they name that have edits as
-  one change, so a `.layers` never names a patch that is not there.
-  Every change of more than one file of a library goes through a journal
-  in its folder (`change.journal`: every file's new and old bytes written
-  down first, every write made before every removal, each made durable,
-  then the journal gone durably). A failure puts back what was made; a
-  put-back that fails leaves the journal of the put-back. A crash leaves
-  the journal, and the next start finishes it before anything reads the
+  (an instrument's every layer; a jingle's copy keeps its seed, so it
+  sounds the same), **New** makes one (an instrument on the engine shown;
+  a jingle of one empty track), **Rename** and **Delete** act on the
+  user's own: an instrument not deleted while a jingle or a theme's swap
+  plays it (a rename takes them along); a jingle not while another plays
+  it inside it, nor deleted while a theme's event does (a rename takes the
+  events' lines along).
+- An instrument's layers are edited on the Synth tab, on any instrument
+  (added, taken out, swapped). A layer taken from another instrument is a
+  copy of it as it was then: no instrument names another, so editing one
+  never changes another. Its file is `<name>.txt`: a plain one's patch
+  (`engine …`, then `KEY = VALUE` lines), else a section a layer, each its
+  line `layer <label>` and its patch; `#` lines say what it is.
+- Every change of a library's files goes through a journal in its folder
+  (`change.journal`: every file's new and old bytes written down first,
+  every write made before every removal, each made durable, then the
+  journal gone durably). A failure puts back what was made; a put-back
+  that fails leaves the journal of the put-back. A crash leaves the
+  journal, and the next start finishes it before anything reads the
   library (in a session the libraries are not written in too: it only
-  finishes what an earlier one wrote); a new change never starts over
-  one not finished. A journal that does not read is kept aside as
-  `change.journal.unread`, nothing of it done, and said. A patch
-  of the user's own made layered becomes its `.layers` in the same
-  change, its patch kept as its first layer (`Glow 1.txt`) and its `.txt`
-  gone. A layered file never stands over a built-in patch (a built-in
-  patch is layered as a copy of the user's own), and a layer is always a
-  patch.
+  finishes what an earlier one wrote); a new change never starts over one
+  not finished. A journal that does not read is kept aside as
+  `change.journal.unread`, nothing of it done, and said.
 
 An item is shared: editing one changes it wherever it is played, in
 every theme. A theme's own variant is a copy under a new name (Save as),

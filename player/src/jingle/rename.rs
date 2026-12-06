@@ -81,7 +81,7 @@ pub fn rename_instrument(
         .filter(|e| e.origin != Origin::BuiltIn)
         .filter_map(|e| {
             let j = library.items().split(&e.name).1?;
-            let (_, bytes) = library.items().user_bytes(&e.name)?;
+            let bytes = library.items().user_bytes(&e.name)?;
             Some((j, bytes))
         })
         .filter(|(j, _)| j.instruments().contains(&from))
@@ -91,7 +91,7 @@ pub fn rename_instrument(
         j.rename_instrument(from, to);
         let text = instruments_renamed(&String::from_utf8_lossy(&bytes), from, to);
         let done = match Jingle::read(&j.name, &text) {
-            Ok(read) if read == j => library.save_text(&j.name, &j, text.as_bytes()),
+            Ok(read) if read == j => library.save_text(&j.name, text.as_bytes()),
             _ => library.save(&j.name, &j),
         };
         if let Err(e) = done {
@@ -149,7 +149,7 @@ mod tests {
         library.rename("dong", "Dong", || Ok(())).unwrap();
         let dong = library.items().get("Dong").unwrap();
         assert_eq!((dong.seed.as_deref(), dong.key()), (Some("ding"), key));
-        let (_, bytes) = library.items().user_bytes("Dong").unwrap();
+        let bytes = library.items().user_bytes("Dong").unwrap();
         assert!(String::from_utf8(bytes).unwrap().contains("# The bell."));
     }
 }

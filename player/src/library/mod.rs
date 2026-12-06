@@ -1,19 +1,17 @@
 //! A library of named things the user makes on top of the built-in ones:
 //! the instruments ([`crate::instruments`]) and the jingles
-//! ([`crate::jingle`]), each a file by its name, of the kinds its item
-//! says ([`Item`]). The same rules hold for every library:
+//! ([`crate::jingle`]), each a file by its name, with its item's extension
+//! ([`Item`]). The same rules hold for every library:
 //!
 //! - **The built-in items**, compiled into the player (`player/<folder>/`,
 //!   embedded by the build script). Each is whole.
 //! - **The user's items**, in the data folder (`<folder>/`). One named
-//!   like a built-in item, of its kind, is the user's edit of it
-//!   ([`Origin::Edited`]): read over the built-in one (where the item reads
-//!   so: an instrument's patch, a parameter it leaves out the built-in
-//!   one's), else standing in its place; removed, the item is as built
-//!   again. One with a name of its own is the user's own ([`Origin::Own`]).
-//!   A file that does not read is as if it were not there (an edit's
-//!   built-in item stands), and so is one of another kind than the built-in
-//!   item of its name.
+//!   like a built-in item is the user's edit of it ([`Origin::Edited`]):
+//!   read over the built-in one (where the item reads so: an instrument's
+//!   layers, a parameter one leaves out the built-in one's), else standing
+//!   in its place; removed, the item is as built again. One with a name of
+//!   its own is the user's own ([`Origin::Own`]). A file that does not read
+//!   is as if it were not there (an edit's built-in item stands).
 //!
 //! An item's name is exactly its file's: names differing in case alone
 //! are one item's to the library (a new one is refused:
@@ -34,7 +32,6 @@ mod writer;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::hash::Hash;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,39 +44,24 @@ pub trait Item: Clone + PartialEq + fmt::Debug + Send + 'static {
     /// What one is called in what the player says ("instrument").
     const WHAT: &'static str;
 
-    /// A kind of its files.
-    type Kind: Copy + Eq + Hash + fmt::Debug + Send + Sync + 'static;
-
-    /// Every kind of its files, the one taken first first (where the user
-    /// has two files of one name, and no built-in item says which).
-    fn kinds() -> &'static [Self::Kind];
-
-    /// The extension of a file of `kind`.
-    fn extension(kind: Self::Kind) -> &'static str;
-
-    /// Its kind.
-    fn kind(&self) -> Self::Kind;
+    /// The extension of its files.
+    const EXTENSION: &'static str;
 
     /// The built-in items, as the build script embeds them (read once).
     fn built_in() -> &'static BuiltIn<Self>;
 
-    /// The item named `name` in a file of `kind` holding `bytes`, read over
-    /// `under` (the built-in item of its name, where there is one), if it
-    /// reads.
-    fn read(name: &str, kind: Self::Kind, bytes: &[u8], under: Option<&Self>) -> Option<Self>;
+    /// The item named `name` in a file holding `bytes`, read over `under`
+    /// (the built-in item of its name, where there is one), if it reads.
+    fn read(name: &str, bytes: &[u8], under: Option<&Self>) -> Option<Self>;
 
     /// It as its file has it.
     fn to_text(&self) -> String;
 
-    /// The names of the items of its own library it plays (an instrument's
-    /// layers, a jingle's jingles inside it): it cannot be named away from
-    /// under them ([`Shelf::used_by`]).
-    fn names(&self) -> Vec<String>;
-
-    /// Whether it may be written: an item that names nothing where it
-    /// must name something (a layered instrument of no layers) may not.
-    fn whole(&self) -> bool {
-        true
+    /// The names of the items of its own library it plays (a jingle's
+    /// jingles inside it): it cannot be named away from under them
+    /// ([`Shelf::used_by`]).
+    fn names(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Its file's `bytes` as the item renamed from `from` to `to` keeps
@@ -90,11 +72,10 @@ pub trait Item: Clone + PartialEq + fmt::Debug + Send + 'static {
     }
 }
 
-/// The name and kind of the item in the file named `file`, if it is one's.
-pub(crate) fn of_file<T: Item>(file: &str) -> Option<(&str, T::Kind)> {
+/// The name of the item in the file named `file`, if it is one's.
+pub(crate) fn of_file<T: Item>(file: &str) -> Option<&str> {
     let (name, extension) = file.rsplit_once('.')?;
-    let kind = (T::kinds().iter()).find(|k| T::extension(**k) == extension)?;
-    Some((name, *kind))
+    (extension == T::EXTENSION).then_some(name)
 }
 
 /// Where an item comes from.
@@ -110,11 +91,9 @@ pub enum Origin {
 
 /// An item in a library's list ([`Collection::list`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry<K> {
+pub struct Entry {
     /// Its name.
     pub name: String,
-    /// Its kind.
-    pub kind: K,
     /// Where it comes from.
     pub origin: Origin,
 }
@@ -129,17 +108,11 @@ pub enum LibraryError {
     Taken(String),
     /// There is no item of that name.
     Missing(String),
-    /// New items written together are given that name twice (case aside).
-    Twice(String),
     /// It is built in: it can be edited and set back as built, not deleted
     /// or renamed.
     BuiltIn(String),
     /// It is the user's own: there is nothing to set it back to.
     Own(String),
-    /// An edit of a built-in item is of another kind than it.
-    Kind(String),
-    /// It names nothing where it must name something ([Item::whole]).
-    Empty(String),
     /// The file system's.
     Io(io::Error),
     /// Renamed, but these files naming it (they did not read or could not
@@ -153,13 +126,10 @@ impl fmt::Display for LibraryError {
             LibraryError::Name(name, why) => write!(f, "{name:?} cannot be a name: {why}"),
             LibraryError::Taken(name) => write!(f, "there is one named {name} already"),
             LibraryError::Missing(name) => write!(f, "there is none named {name}"),
-            LibraryError::Twice(name) => write!(f, "{name} would be written twice"),
             LibraryError::BuiltIn(name) => write!(f, "{name} is built in"),
             LibraryError::Own(name) => {
                 write!(f, "{name} is your own: nothing is built in under it")
             }
-            LibraryError::Kind(name) => write!(f, "{name} is built in as another kind"),
-            LibraryError::Empty(name) => write!(f, "{name} names nothing"),
             LibraryError::Io(e) => e.fmt(f),
             LibraryError::Remap(files) => {
                 write!(f, "these still name its old name: {}", files.join(", "))
@@ -221,83 +191,70 @@ pub fn check_name(name: &str) -> Result<(), &'static str> {
     crate::store::names::check(name)
 }
 
-/// A library's built-in items: each name's kind and bytes, in their files'
+/// A library's built-in items: each name and its bytes, in their files'
 /// order, and each name by its lower case.
 pub struct BuiltIn<T: Item> {
-    items: Vec<(&'static str, T::Kind, &'static [u8])>,
+    items: Vec<(&'static str, &'static [u8])>,
     lower: HashMap<String, &'static str>,
+    item: std::marker::PhantomData<T>,
 }
 
 impl<T: Item> BuiltIn<T> {
     /// The built-in items in `files` (each a file's name and bytes, as the
     /// build script embeds them).
     pub fn of(files: &'static [(&'static str, &'static [u8])]) -> BuiltIn<T> {
-        let items: Vec<(&'static str, T::Kind, &'static [u8])> = (files.iter())
-            .filter_map(|(file, bytes)| {
-                let (name, kind) = of_file::<T>(file)?;
-                Some((name, kind, *bytes))
-            })
+        let items: Vec<(&'static str, &'static [u8])> = (files.iter())
+            .filter_map(|(file, bytes)| Some((of_file::<T>(file)?, *bytes)))
             .collect();
         let lower = (items.iter())
-            .map(|(name, ..)| (name.to_lowercase(), *name))
+            .map(|(name, _)| (name.to_lowercase(), *name))
             .collect();
-        BuiltIn { items, lower }
+        BuiltIn {
+            items,
+            lower,
+            item: std::marker::PhantomData,
+        }
     }
 
-    /// Every built-in item's file: its name, kind and bytes, in their
-    /// files' order.
+    /// Every built-in item's file: its name and bytes, in their files'
+    /// order.
     #[cfg(test)]
-    pub(crate) fn files(
-        &self,
-    ) -> impl Iterator<Item = (&'static str, T::Kind, &'static [u8])> + '_ {
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&'static str, &'static [u8])> + '_ {
         self.items.iter().copied()
     }
 
-    /// The built-in item `name`'s file: its kind and bytes (the first kind's,
-    /// were there two).
-    pub(crate) fn file(&self, name: &str) -> Option<(T::Kind, &'static [u8])> {
+    /// The built-in item `name`'s file's bytes.
+    pub(crate) fn file(&self, name: &str) -> Option<&'static [u8]> {
         (self.items.iter())
-            .find(|(n, ..)| *n == name)
-            .map(|(_, kind, bytes)| (*kind, *bytes))
+            .find(|(n, _)| *n == name)
+            .map(|(_, bytes)| *bytes)
     }
 }
 
 /// The user's folder as last listed ([`Collection::scan`]): each item's
-/// name and the kinds of its files, and the names by their lower case (more
-/// than one on a file system that tells case apart).
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Index<K> {
-    files: HashMap<String, Vec<K>>,
+/// name, and the names by their lower case (more than one on a file system
+/// that tells case apart).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Index {
+    names: std::collections::HashSet<String>,
     lower: HashMap<String, Vec<String>>,
 }
 
-impl<K> Default for Index<K> {
-    fn default() -> Index<K> {
-        Index {
-            files: HashMap::new(),
-            lower: HashMap::new(),
-        }
-    }
-}
-
-impl<K: Copy + Eq> Index<K> {
+impl Index {
     /// The folder `dir` listed, wherever it is now.
-    fn of<T: Item<Kind = K>>(dir: &Path) -> Index<K> {
+    fn of<T: Item>(dir: &Path) -> Index {
         let mut index = Index::default();
         for file in crate::store::mover::names(dir) {
             if durable::is_temporary(&file) {
                 continue;
             }
-            let Some((name, kind)) = of_file::<T>(&file) else {
+            let Some(name) = of_file::<T>(&file) else {
                 continue;
             };
             if check_name(name).is_err() {
                 continue;
             }
-            let kinds = index.files.entry(name.to_owned()).or_default();
-            if !kinds.contains(&kind) {
-                kinds.push(kind);
-            }
+            index.names.insert(name.to_owned());
             let spelled = index.lower.entry(name.to_lowercase()).or_default();
             if !spelled.iter().any(|n| n == name) {
                 spelled.push(name.to_owned());
@@ -315,7 +272,8 @@ pub struct Collection<T: Item> {
     /// The user's folder, if there is one.
     user: Option<PathBuf>,
     /// It as last listed.
-    index: Index<T::Kind>,
+    index: Index,
+    item: std::marker::PhantomData<T>,
 }
 
 impl<T: Item> Clone for Collection<T> {
@@ -323,6 +281,7 @@ impl<T: Item> Clone for Collection<T> {
         Collection {
             user: self.user.clone(),
             index: self.index.clone(),
+            item: std::marker::PhantomData,
         }
     }
 }
@@ -349,6 +308,7 @@ impl<T: Item> Default for Collection<T> {
         Collection {
             user: None,
             index: Index::default(),
+            item: std::marker::PhantomData,
         }
     }
 }
@@ -364,7 +324,7 @@ impl<T: Item> Collection<T> {
     pub fn over(user: impl Into<PathBuf>) -> Collection<T> {
         let mut items = Collection {
             user: Some(user.into()),
-            index: Index::default(),
+            ..Collection::default()
         };
         items.scan();
         items
@@ -382,51 +342,42 @@ impl<T: Item> Collection<T> {
         self.user.as_deref()
     }
 
-    /// The kind of the user's file of `name` that counts: the built-in
-    /// item's kind if there is one, else the first of [`Item::kinds`] it
-    /// has.
-    fn user_kind(&self, name: &str) -> Option<T::Kind> {
-        let kinds = self.index.files.get(name)?;
-        match T::built_in().file(name) {
-            Some((kind, _)) => kinds.contains(&kind).then_some(kind),
-            None => T::kinds().iter().copied().find(|k| kinds.contains(k)),
-        }
+    /// Whether the user has a file of `name`.
+    fn has_user(&self, name: &str) -> bool {
+        self.index.names.contains(name)
     }
 
-    /// Where the user's file of kind `kind` for `name` is (there or not).
-    fn user_path(&self, name: &str, kind: T::Kind) -> Option<PathBuf> {
+    /// Where the user's file of `name` is (there or not).
+    fn user_path(&self, name: &str) -> Option<PathBuf> {
         let dir = self.user.as_deref()?;
-        Some(dir.join(format!("{name}.{}", T::extension(kind))))
+        Some(dir.join(format!("{name}.{}", T::EXTENSION)))
     }
 
-    /// The user's file of `name` that counts: its kind and bytes.
-    pub(crate) fn user_bytes(&self, name: &str) -> Option<(T::Kind, Vec<u8>)> {
-        let kind = self.user_kind(name)?;
-        let bytes = crate::store::mover::read(&self.user_path(name, kind)?).ok()?;
-        Some((kind, bytes))
+    /// The user's file of `name`'s bytes.
+    pub(crate) fn user_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        if !self.has_user(name) {
+            return None;
+        }
+        crate::store::mover::read(&self.user_path(name)?).ok()
     }
 
     /// Every item there is: the built-in ones (edited or not) in their
     /// files' order, then the user's own in their names' (case aside).
-    pub fn list(&self) -> Vec<Entry<T::Kind>> {
-        let mut list: Vec<Entry<T::Kind>> = (T::built_in().items.iter())
-            .map(|(name, kind, _)| Entry {
+    pub fn list(&self) -> Vec<Entry> {
+        let mut list: Vec<Entry> = (T::built_in().items.iter())
+            .map(|(name, _)| Entry {
                 name: (*name).to_owned(),
-                kind: *kind,
-                origin: match self.user_kind(name) {
-                    Some(_) => Origin::Edited,
-                    None => Origin::BuiltIn,
+                origin: match self.has_user(name) {
+                    true => Origin::Edited,
+                    false => Origin::BuiltIn,
                 },
             })
             .collect();
-        let mut own: Vec<Entry<T::Kind>> = (self.index.files.keys())
+        let mut own: Vec<Entry> = (self.index.names.iter())
             .filter(|name| T::built_in().file(name).is_none())
-            .filter_map(|name| {
-                Some(Entry {
-                    name: name.clone(),
-                    kind: self.user_kind(name)?,
-                    origin: Origin::Own,
-                })
+            .map(|name| Entry {
+                name: name.clone(),
+                origin: Origin::Own,
             })
             .collect();
         own.sort_by_cached_key(|e| (e.name.to_lowercase(), e.name.clone()));
@@ -435,18 +386,16 @@ impl<T: Item> Collection<T> {
     }
 
     /// The item `name` in the list, if there is one.
-    pub fn entry(&self, name: &str) -> Option<Entry<T::Kind>> {
-        let built = T::built_in().file(name).map(|(kind, _)| kind);
-        let user = self.user_kind(name);
-        let (kind, origin) = match (built, user) {
-            (Some(kind), Some(_)) => (kind, Origin::Edited),
-            (Some(kind), None) => (kind, Origin::BuiltIn),
-            (None, Some(kind)) => (kind, Origin::Own),
-            (None, None) => return None,
+    pub fn entry(&self, name: &str) -> Option<Entry> {
+        let built = T::built_in().file(name).is_some();
+        let origin = match (built, self.has_user(name)) {
+            (true, true) => Origin::Edited,
+            (true, false) => Origin::BuiltIn,
+            (false, true) => Origin::Own,
+            (false, false) => return None,
         };
         Some(Entry {
             name: name.to_owned(),
-            kind,
             origin,
         })
     }
@@ -483,20 +432,6 @@ impl<T: Item> Collection<T> {
         }
     }
 
-    /// Whether new items of the user's may be named `names`, written
-    /// together: each as [`Collection::check_new`] checks it, and none given
-    /// twice (case aside).
-    pub fn check_new_all(&self, names: &[&str]) -> Result<(), LibraryError> {
-        for (k, name) in names.iter().enumerate() {
-            self.check_new(name)?;
-            let lower = name.to_lowercase();
-            if names[..k].iter().any(|m| m.to_lowercase() == lower) {
-                return Err(LibraryError::Twice((*name).to_owned()));
-            }
-        }
-        Ok(())
-    }
-
     /// Whether the user's own item `from` may be renamed `to` (to its own
     /// name, or the same in another case, too: [`Library::rename`] refuses
     /// what this refuses).
@@ -522,14 +457,13 @@ impl<T: Item> Collection<T> {
 
     /// Whether an item made for the user may be named `name`: a name a file
     /// can have, none of `named` (names given already, case aside), no
-    /// item's (case aside) but a built-in one's of the kind
-    /// `edit_of_built_in` (none: never), not edited yet, which it then edits.
-    pub fn is_free(&self, name: &str, edit_of_built_in: Option<T::Kind>, named: &[String]) -> bool {
+    /// item's (case aside) but, where `edit_of_built_in`, a built-in one's
+    /// not edited yet, which it then edits.
+    pub fn is_free(&self, name: &str, edit_of_built_in: bool, named: &[String]) -> bool {
         let lower = name.to_lowercase();
         check_name(name).is_ok()
             && !named.iter().any(|n| n.to_lowercase() == lower)
-            && (self.entry(name))
-                .is_none_or(|e| Some(e.kind) == edit_of_built_in && e.origin == Origin::BuiltIn)
+            && (self.entry(name)).is_none_or(|e| edit_of_built_in && e.origin == Origin::BuiltIn)
             && self.clash(name).is_none_or(|n| n == name)
     }
 
@@ -539,7 +473,7 @@ impl<T: Item> Collection<T> {
     pub fn free_name(
         &self,
         wish: &str,
-        edit_of_built_in: Option<T::Kind>,
+        edit_of_built_in: bool,
         named: &mut Vec<String>,
     ) -> Option<String> {
         let name = (1..100)
@@ -554,8 +488,8 @@ impl<T: Item> Collection<T> {
 
     /// The item `name` as built, if it is a built-in one.
     pub fn as_built(&self, name: &str) -> Option<T> {
-        let (kind, bytes) = T::built_in().file(name)?;
-        let item = T::read(name, kind, bytes, None);
+        let bytes = T::built_in().file(name)?;
+        let item = T::read(name, bytes, None);
         if item.is_none() {
             crate::trace::note(format_args!(
                 "{}s: the built-in {name} does not read",
@@ -570,10 +504,10 @@ impl<T: Item> Collection<T> {
     /// none, or it does not read).
     pub fn split(&self, name: &str) -> (Option<T>, Option<T>) {
         let built = self.as_built(name);
-        let Some((kind, bytes)) = self.user_bytes(name) else {
+        let Some(bytes) = self.user_bytes(name) else {
             return (built, None);
         };
-        let mine = T::read(name, kind, &bytes, built.as_ref());
+        let mine = T::read(name, &bytes, built.as_ref());
         if mine.is_none() {
             crate::trace::note(format_args!(
                 "{}s: the user's {name} does not read: passed over",

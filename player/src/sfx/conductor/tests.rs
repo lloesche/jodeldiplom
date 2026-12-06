@@ -38,12 +38,12 @@ impl Commands for Sent {
     }
 }
 
-/// The slot of the instrument `name` in Classic's built-in stage (the
-/// theme the tests' conductors play).
+/// The slot of the plain instrument `name` in Classic's built-in stage
+/// (the theme the tests' conductors play).
 fn pid(name: &str) -> PatchId {
     let (_, slots) = Stage::built_in(&crate::theme::CLASSIC);
     slots
-        .slot(name)
+        .slot(&super::Sound::plain(name))
         .unwrap_or_else(|| panic!("no slot for {name}"))
 }
 
@@ -498,11 +498,13 @@ fn with_no_key_nothing_pitched_low_plays_and_the_pops_sit_high() {
         after,
         Event::Diploma(Diploma::Tick { k: 3, of: 12 }),
     );
-    let pitched = [
-        "Pluck", "BrassSaw", "BrassPd", "Choir", "Pad", "Low", "Pip", "Wah", "PopBody", "Singer",
-        "Burst", "Hiss",
+    let mut pitched = [
+        "Pluck", "Choir", "Pad", "Low", "Pip", "Wah", "PopBody", "Singer", "Burst", "Hiss",
     ]
-    .map(pid);
+    .map(pid)
+    .to_vec();
+    let (classic, _) = Stage::built_in(&crate::theme::CLASSIC);
+    pitched.extend_from_slice(classic.atom(Atom::Brass));
     assert!(out.notes().iter().all(|n| !pitched.contains(&n.1)));
     let pop = pid("Pop");
     assert!(out
@@ -966,19 +968,19 @@ fn a_theme_s_announcer_calls_the_same_in_its_own_voice() {
     assert_ne!(singer(halloween), singer(classic));
 }
 
-/// The synth's bank holds a slot an instrument each theme plays (swaps
-/// and all), each holding its instrument as built, the bench's slots after
-/// them: a conductor on a theme plays only its slots, and so Halloween its
-/// own pop where Classic plays the built-in one.
+/// The synth's bank holds a slot a layer of each instrument each theme
+/// plays (swaps and all), each holding its layer as built, the bench's
+/// slots after them: a conductor on a theme plays only its slots, and so
+/// Halloween its own pop where Classic plays the built-in one.
 #[test]
 fn every_theme_s_instruments_are_in_its_synth_s_bank() {
-    let instruments = crate::instruments::Instruments::built_in();
     for theme in crate::theme::THEMES {
         let (stage, slots) = Stage::built_in(theme);
         let (_, synth) = Conductor::new(RATE, theme);
-        for (id, name) in slots.held() {
-            assert_eq!(synth.patch(id).copied(), instruments.patch(name), "{name}");
-            assert!(stage.names().contains(name), "{name}");
+        for (id, sound) in slots.held() {
+            let built = super::stage::built_in_sound(sound);
+            assert_eq!(synth.patch(id).copied(), built, "{sound:?}");
+            assert!(stage.sounds().contains(sound), "{sound:?}");
         }
         assert!(synth.patch(super::audition(super::AUDITION - 1)).is_some());
         let mut c = Conductor::planner(RATE, theme);
@@ -987,10 +989,14 @@ fn every_theme_s_instruments_are_in_its_synth_s_bank() {
         c.event(&mut out, 0, word(1));
         let ids: Vec<PatchId> = out.notes().iter().map(|n| n.1).collect();
         assert!(!ids.is_empty());
-        assert!(ids.iter().all(|&p| slots.named(p).is_some()));
+        assert!(ids.iter().all(|&p| slots.sound(p).is_some()));
     }
     let (_, halloween) = Stage::built_in(&crate::theme::HALLOWEEN);
-    assert!(halloween.slot("Halloween Pop").is_some() && halloween.slot("Pop").is_none());
+    let plain = super::Sound::plain;
+    assert!(
+        halloween.slot(&plain("Halloween Pop")).is_some()
+            && halloween.slot(&plain("Pop")).is_none()
+    );
 }
 
 /// Whether the jingle Classic's event `event` plays (or one inside it) has

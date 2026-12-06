@@ -1,26 +1,35 @@
 //! The instruments: the synth's sounds, each by its name, the library the
 //! Synth tab makes ([`crate::library`]), knowing nothing of themes or the
 //! game (a theme swaps one for another: [`crate::themes::swaps`]; the
-//! jingles play them: [`crate::jingle`]). An instrument is one of two
-//! kinds ([`Kind`]):
+//! jingles play them: [`crate::jingle`]).
 //!
-//! - **A patch** of our own synth ([`jodel_synth`]): `<name>.txt`, in
-//!   [`cache::PATCH`]'s schema ([`to_text`]: `engine` its engine, then
-//!   each parameter of the patch that applies, `KEY = VALUE`; lines
-//!   starting `#` say what it is).
-//! - **Layered**: `<name>.layers`, an instrument's name a line (`#` a
-//!   remark), every note struck on each (`Brass`: its saw and its phase
-//!   distortion).
+//! An instrument is one to [`MOST_LAYERS`] sounds struck together, its
+//! layers ([`Layer`]: a short label and a patch of our own synth,
+//! [`jodel_synth`]), every one held in the instrument's own file: no
+//! instrument names another. A layer taken from another instrument is a
+//! copy of it as it was then; that one's later edits are its own. Its
+//! layers all sound together, so they are kept in their order by label
+//! ([`crate::browser::natural_cmp`]), easy to find; an instrument of one
+//! layer is plain, that layer labelled as the instrument.
+//!
+//! Its file is `<name>.txt`, in [`cache::PATCH`]'s schema
+//! ([`Instrument::to_text`]): a plain one's patch, `engine` its engine,
+//! then each parameter of the patch that applies, `KEY = VALUE`; several
+//! layers, a section each, starting with its line `layer <label>`, then
+//! its patch the same way. Lines starting `#` say what it is. A section's
+//! patch starts at its `engine` line; the lines before it are the
+//! section's own (none is read yet: a later one may name what it was
+//! copied from).
 //!
 //! The built-in ones are `player/instruments/` (one for each instrument the
-//! jingles and the code play, `Brass`, and each built-in theme's own
-//! variants, named after the theme: `Winter Chime`), each patch whole; the
-//! user's are `instruments/` in the data folder
-//! ([`crate::store::dirs::Data::instruments`]). An edit of a built-in patch
-//! is read over it (a parameter it leaves out is the built-in one's); a
-//! layered edit stands in its place. Editing an instrument changes it
-//! wherever it is played: every theme that plays it plays the edit (a
-//! theme of its own variant keeps one under a new name and swaps it in).
+//! jingles and the code play, and each built-in theme's own variants,
+//! named after the theme: `Winter Chime`), each whole; the user's are
+//! `instruments/` in the data folder
+//! ([`crate::store::dirs::Data::instruments`]). An edit of a built-in one
+//! is read over it (a parameter a layer leaves out is the built-in layer's
+//! of its label). Editing an instrument changes it wherever it is played:
+//! every theme that plays it plays the edit (a theme of its own variant
+//! keeps one under a new name and swaps it in).
 
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
@@ -33,77 +42,220 @@ mod built_in {
     include!(concat!(env!("OUT_DIR"), "/instruments.rs"));
 }
 
-/// An instrument's kind: what its file holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind {
-    /// A patch of the synth: `<name>.txt`.
-    Patch,
-    /// Other instruments struck together: `<name>.layers`.
-    Layered,
-}
+/// The most layers an instrument has: a six-note chord of them is half the
+/// synth's voices.
+pub const MOST_LAYERS: usize = 8;
 
-impl Kind {
-    /// Both kinds, a patch's first.
-    pub const ALL: [Kind; 2] = [Kind::Patch, Kind::Layered];
+/// How a layer's section starts in an instrument's file.
+const LAYER: &str = "layer ";
 
-    /// The extension of its files.
-    pub fn extension(self) -> &'static str {
-        match self {
-            Kind::Patch => "txt",
-            Kind::Layered => "layers",
-        }
-    }
-
-    /// The name and kind of the instrument in the file named `file`, if it
-    /// is one's.
-    pub(crate) fn of_file(file: &str) -> Option<(&str, Kind)> {
-        crate::library::of_file::<Instrument>(file)
-    }
-}
-
-/// An instrument: a patch, or the names of the instruments it strikes
-/// together.
+/// One of an instrument's sounds: its label (unique in its instrument)
+/// and its patch.
 #[derive(Clone, Debug, PartialEq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a patch is plain data, copied as the synth's bank holds it; few instruments are held at a time"
-)]
-pub enum Instrument {
-    /// A patch of the synth.
-    Patch(Patch),
-    /// The instruments it is layered of, by their names, in order.
-    Layers(Vec<String>),
+pub struct Layer {
+    /// What it is called in its instrument.
+    pub label: String,
+    /// Its patch.
+    pub patch: Patch,
+}
+
+/// An instrument: its layers, one to [`MOST_LAYERS`], in their order by
+/// label, no two labelled alike; a plain one's labelled as the instrument.
+/// Only made whole ([`Instrument::new`], [`Instrument::joined`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instrument {
+    layers: Vec<Layer>,
+}
+
+/// Whether `label` may be a layer's: a name a file could have
+/// ([`crate::store::names::check`]: no line breaks, nothing at its ends
+/// that would be lost).
+fn sound_label(label: &str) -> bool {
+    crate::store::names::check(label).is_ok()
+}
+
+/// `wish`, or numbered where one of `layers` has it (`Chime 2`; `Chime 3`
+/// for a `Chime 2` taken: numbered from its name without its number): the
+/// first label none of them has.
+fn free_label(layers: &[Layer], wish: &str) -> String {
+    let free = |l: &String| layers.iter().all(|m| m.label != *l);
+    let base = (wish.rsplit_once(' '))
+        .filter(|(_, n)| n.parse::<u32>().is_ok())
+        .map_or(wish, |(base, _)| base);
+    std::iter::once(wish.to_owned())
+        .chain((2..).map(|n| format!("{base} {n}")))
+        .find(free)
+        .expect("fewer layers than numbers")
 }
 
 impl Instrument {
-    /// Its patch, if it is one.
-    pub fn patch(&self) -> Option<&Patch> {
-        match self {
-            Instrument::Patch(p) => Some(p),
-            Instrument::Layers(_) => None,
+    /// The instrument `name` of the one layer `patch`.
+    pub fn plain(name: &str, patch: Patch) -> Instrument {
+        let label = name.to_owned();
+        Instrument {
+            layers: vec![Layer { label, patch }],
         }
     }
+
+    /// The instrument `name` of `layers`, in their order by label (one
+    /// alone labelled `name`); none if there are none, more than
+    /// [`MOST_LAYERS`], two labelled alike, or a label that cannot be one.
+    pub fn new(name: &str, mut layers: Vec<Layer>) -> Option<Instrument> {
+        if let [one] = layers.as_mut_slice() {
+            name.clone_into(&mut one.label);
+        }
+        layers.sort_by(|a, b| crate::browser::natural_cmp(&a.label, &b.label));
+        let alike = layers.windows(2).any(|w| w[0].label == w[1].label);
+        let whole = (1..=MOST_LAYERS).contains(&layers.len())
+            && !alike
+            && layers.iter().all(|l| sound_label(&l.label));
+        whole.then_some(Instrument { layers })
+    }
+
+    /// The instrument `name` of `layers` and `more` (each of `more`
+    /// labelled clear of the others, `Chime 2` beside a `Chime`), and the
+    /// labels `more` was given, in their order by label; refused past
+    /// [`MOST_LAYERS`], said.
+    pub fn joined(
+        name: &str,
+        mut layers: Vec<Layer>,
+        more: Vec<Layer>,
+    ) -> Result<(Instrument, Vec<String>), String> {
+        let n = layers.len() + more.len();
+        if n > MOST_LAYERS {
+            return Err(format!(
+                "{name} would have {n} layers: an instrument has {MOST_LAYERS} at most"
+            ));
+        }
+        let kept: Vec<String> = layers.iter().map(|l| l.label.clone()).collect();
+        for mut layer in more {
+            layer.label = free_label(&layers, &layer.label);
+            layers.push(layer);
+        }
+        let made = Instrument::new(name, layers)
+            .ok_or_else(|| format!("{name}'s layers cannot be labelled so"))?;
+        let given = (made.labels().into_iter())
+            .filter(|l| !kept.contains(l))
+            .collect();
+        Ok((made, given))
+    }
+
+    /// Its layers, in their order by label.
+    pub fn layers(&self) -> &[Layer] {
+        &self.layers
+    }
+
+    /// Its layers' labels, in their order.
+    pub fn labels(&self) -> Vec<String> {
+        self.layers.iter().map(|l| l.label.clone()).collect()
+    }
+
+    /// Its layer labelled `label`, if it has one.
+    pub fn layer(&self, label: &str) -> Option<&Layer> {
+        self.layers.iter().find(|l| l.label == label)
+    }
+
+    /// Its layers' patches, in their order.
+    pub fn patches(&self) -> impl Iterator<Item = Patch> + '_ {
+        self.layers.iter().map(|l| l.patch)
+    }
+
+    /// Its patch, if it is plain.
+    pub fn plain_patch(&self) -> Option<Patch> {
+        match self.layers.as_slice() {
+            [one] => Some(one.patch),
+            _ => None,
+        }
+    }
+
+    /// The patch of its layer at `k`, to change (its label stays).
+    pub fn patch_mut(&mut self, k: usize) -> Option<&mut Patch> {
+        self.layers.get_mut(k).map(|l| &mut l.patch)
+    }
+
+    /// The same, named `name`: a plain one's layer labelled so.
+    pub fn named(mut self, name: &str) -> Instrument {
+        if let [one] = self.layers.as_mut_slice() {
+            name.clone_into(&mut one.label);
+        }
+        self
+    }
+
+    /// Its file's text, in [`cache::PATCH`]'s version (see the module): a
+    /// plain one's patch, else a section a layer.
+    pub fn to_text(&self) -> String {
+        let body = match self.layers.as_slice() {
+            [one] => one.patch.to_text(),
+            all => (all.iter())
+                .map(|l| format!("{LAYER}{}\n{}", l.label, l.patch.to_text()))
+                .collect(),
+        };
+        cache::PATCH.wrap(&body)
+    }
+
+    /// The instrument `name` in its file's `text`, each layer read over
+    /// `under`'s of its label (none: over its engine's defaults); in any
+    /// version of [`cache::PATCH`] up to this player's (the user's work is
+    /// kept; a built-in file has no header), or none if it is not whole.
+    pub fn from_text(name: &str, text: &str, under: Option<&Instrument>) -> Option<Instrument> {
+        let (version, body) = cache::PATCH.open(text)?;
+        if version > cache::PATCH.version {
+            return None;
+        }
+        let layers = sections(name, body)?
+            .into_iter()
+            .map(|(label, lines)| {
+                let beneath = under.and_then(|i| i.layer(&label)).map(|l| l.patch);
+                let patch = read_body(&lines, beneath, |_| false)?;
+                Some(Layer { label, patch })
+            })
+            .collect::<Option<Vec<Layer>>>()?;
+        Instrument::new(name, layers)
+    }
+}
+
+/// The lines of `body` it says something on: not blank, not `#` remarks.
+fn said(body: &str) -> impl Iterator<Item = &str> {
+    (body.lines()).filter(|l| {
+        let l = l.trim_start();
+        !(l.is_empty() || l.starts_with('#'))
+    })
+}
+
+/// The layers in an instrument's file's `body`: each one's label and its
+/// patch's lines (from its `engine` line on: those before it its own); one
+/// labelled `name` holding them all where no line starts a layer. None
+/// where a line stands before the first layer's.
+fn sections(name: &str, body: &str) -> Option<Vec<(String, String)>> {
+    let mut lines = said(body).peekable();
+    if !lines.peek()?.starts_with(LAYER) {
+        let all: Vec<&str> = lines.collect();
+        if all.iter().any(|l| l.starts_with(LAYER)) {
+            return None;
+        }
+        let all = all.iter().map(|l| format!("{l}\n")).collect();
+        return Some(vec![(name.to_owned(), all)]);
+    }
+    let mut found: Vec<(String, String)> = Vec::new();
+    for line in lines {
+        match line.strip_prefix(LAYER) {
+            Some(label) => found.push((label.trim().to_owned(), String::new())),
+            None => {
+                let (_, patch) = found.last_mut()?;
+                if !patch.is_empty() || line.starts_with("engine ") {
+                    patch.push_str(line);
+                    patch.push('\n');
+                }
+            }
+        }
+    }
+    Some(found)
 }
 
 impl Item for Instrument {
     const WHAT: &'static str = "instrument";
 
-    type Kind = Kind;
-
-    fn kinds() -> &'static [Kind] {
-        &Kind::ALL
-    }
-
-    fn extension(kind: Kind) -> &'static str {
-        kind.extension()
-    }
-
-    fn kind(&self) -> Kind {
-        match self {
-            Instrument::Patch(_) => Kind::Patch,
-            Instrument::Layers(_) => Kind::Layered,
-        }
-    }
+    const EXTENSION: &'static str = "txt";
 
     fn built_in() -> &'static BuiltIn<Instrument> {
         static BUILT_IN: std::sync::LazyLock<BuiltIn<Instrument>> =
@@ -111,37 +263,13 @@ impl Item for Instrument {
         &BUILT_IN
     }
 
-    /// A patch read over `under`'s patch (none: over its engine's
-    /// defaults, [`from_text`]); layers as they are.
-    fn read(_name: &str, kind: Kind, bytes: &[u8], under: Option<&Instrument>) -> Option<Self> {
-        let text = std::str::from_utf8(bytes).ok()?;
-        match kind {
-            Kind::Patch => {
-                let under = under.and_then(Instrument::patch).copied();
-                from_text(text, under).map(Instrument::Patch)
-            }
-            Kind::Layered => layers_from_text(text).map(Instrument::Layers),
-        }
+    /// Its layers read over `under`'s ([`Instrument::from_text`]).
+    fn read(name: &str, bytes: &[u8], under: Option<&Instrument>) -> Option<Self> {
+        Instrument::from_text(name, std::str::from_utf8(bytes).ok()?, under)
     }
 
     fn to_text(&self) -> String {
-        match self {
-            Instrument::Patch(p) => to_text(p),
-            Instrument::Layers(names) => names.iter().map(|n| format!("{n}\n")).collect(),
-        }
-    }
-
-    fn names(&self) -> Vec<String> {
-        match self {
-            Instrument::Patch(_) => Vec::new(),
-            Instrument::Layers(names) => names.clone(),
-        }
-    }
-
-    /// A layered instrument strikes one layer at least (a file of none
-    /// would not read).
-    fn whole(&self) -> bool {
-        !matches!(self, Instrument::Layers(names) if names.is_empty())
+        Instrument::to_text(self)
     }
 }
 
@@ -152,64 +280,26 @@ pub type Instruments = Collection<Instrument>;
 pub type Shelf = crate::library::Shelf<Instrument>;
 
 /// An instrument in the list.
-pub type Entry = crate::library::Entry<Kind>;
+pub type Entry = crate::library::Entry;
 
-impl Collection<Instrument> {
-    /// The instrument `name`'s patch as it stands, if it is one.
-    pub fn patch(&self, name: &str) -> Option<Patch> {
-        match self.get(name)? {
-            Instrument::Patch(p) => Some(p),
-            Instrument::Layers(_) => None,
-        }
-    }
-
-    /// The patches the instrument `name` strikes, each by its instrument's
-    /// name, as they stand: a patch's itself, a layered one's each layer's
-    /// (a layer that is no patch there is passed over, and noted); none if
-    /// it strikes none. (The game strikes them through a theme's swaps:
-    /// [`crate::themes::swaps::struck`].)
-    #[cfg(test)]
-    pub fn patches(&self, name: &str) -> Option<Vec<(String, Patch)>> {
-        let found: Vec<(String, Patch)> = match self.get(name)? {
-            Instrument::Patch(p) => vec![(name.to_owned(), p)],
-            Instrument::Layers(names) => (names.into_iter())
-                .filter_map(|layer| {
-                    let patch = self.patch(&layer);
-                    if patch.is_none() {
-                        crate::trace::note(format_args!(
-                            "instruments: {name}'s layer {layer} is no patch: passed over"
-                        ));
-                    }
-                    Some((layer, patch?))
-                })
-                .collect(),
-        };
-        (!found.is_empty()).then_some(found)
-    }
-}
-
-/// The built-in instrument `name`'s patch, as built, if it is one.
-pub fn built_in_patch(name: &str) -> Option<Patch> {
+/// The built-in instrument `name` as built, if there is one.
+pub fn built_in(name: &str) -> Option<Instrument> {
     static BUILT_IN: std::sync::LazyLock<Instruments> =
         std::sync::LazyLock::new(Instruments::built_in);
-    BUILT_IN.patch(name)
+    BUILT_IN.get(name)
 }
 
-/// `patch` as a user's file has it, in [`cache::PATCH`]'s version.
-pub fn to_text(patch: &Patch) -> String {
-    cache::PATCH.wrap(&patch.to_text())
+/// The built-in plain instrument `name`'s patch, as built, if it is one
+/// (an atom's: [`crate::sfx::conductor::Atom`]).
+pub fn built_in_patch(name: &str) -> Option<Patch> {
+    built_in(name)?.plain_patch()
 }
 
 /// The patch in `body` (its lines, `#` remarks and those `skip` says
 /// passed over), read over `under` (none: over its engine's defaults).
 fn read_body(body: &str, under: Option<Patch>, skip: impl Fn(&str) -> bool) -> Option<Patch> {
-    let said = |l: &&str| {
-        let l = l.trim_start();
-        !(l.is_empty() || l.starts_with('#') || skip(l))
-    };
-    let body: String = body
-        .lines()
-        .filter(said)
+    let body: String = said(body)
+        .filter(|l| !skip(l.trim_start()))
         .map(|l| format!("{l}\n"))
         .collect();
     let under = match under {
@@ -222,22 +312,10 @@ fn read_body(body: &str, under: Option<Patch>, skip: impl Fn(&str) -> bool) -> O
     Patch::from_text(under, &body)
 }
 
-/// The patch in an instrument's file's `text`, read over `under` (none:
-/// over its engine's defaults); in any version of [`cache::PATCH`] up to
-/// this player's (the user's work is kept; a built-in file has no header),
-/// or none.
-pub fn from_text(text: &str, under: Option<Patch>) -> Option<Patch> {
-    let (version, body) = cache::PATCH.open(text)?;
-    if version > cache::PATCH.version {
-        return None;
-    }
-    read_body(body, under, |_| false)
-}
-
-/// The patch in an instrument's file as the player kept them before there
-/// was a library ([`from_text`]), version 1's lines naming its theme and
-/// atom read past: for taking those files over ([`crate::store::rekey`],
-/// [`crate::themes::migrate`]).
+/// The patch in a plain instrument's file as the player kept them before
+/// there was a library, version 1's lines naming its theme and atom read
+/// past (and later versions' plain files as they are): for taking those
+/// files over ([`crate::store::rekey`], [`crate::themes::migrate`]).
 pub fn from_v1_text(text: &str, under: Option<Patch>) -> Option<Patch> {
     let (version, body) = cache::PATCH.open(text)?;
     if version > cache::PATCH.version {
@@ -246,25 +324,6 @@ pub fn from_v1_text(text: &str, under: Option<Patch>) -> Option<Patch> {
     read_body(body, under, |l| {
         version == 1 && (l.starts_with("theme ") || l.starts_with("atom "))
     })
-}
-
-/// The names in a layered instrument's file's `text`: a line each, `#` a
-/// remark; none if it names none. In their order by name ([`sort_layers`]),
-/// whatever the file's.
-pub fn layers_from_text(text: &str) -> Option<Vec<String>> {
-    let mut names: Vec<String> = (text.lines().map(str::trim))
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_owned)
-        .collect();
-    sort_layers(&mut names);
-    (!names.is_empty()).then_some(names)
-}
-
-/// A layered instrument's layers in their order by name, the way names are
-/// read ([`crate::browser::natural_cmp`]): its layers all sound together,
-/// so their order says nothing but where to find one.
-pub fn sort_layers(names: &mut [String]) {
-    names.sort_by(|a, b| crate::browser::natural_cmp(a, b));
 }
 
 #[cfg(test)]

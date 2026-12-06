@@ -28,7 +28,7 @@ use toml::{Table, Value};
 
 use super::{apart, capitalised, relative, Step};
 use crate::events::{By, EventId};
-use crate::jingle::{Jingle, Jingles, Toml, Track};
+use crate::jingle::{Jingle, Jingles, Track};
 use crate::library::Item;
 use crate::store::dirs::Data;
 use crate::themes::{events, user_file, Source, Themes, PLAIN};
@@ -206,8 +206,8 @@ impl World {
     /// ([`crate::library::Collection::free_name`]; in Plain a built-in
     /// one's, as its edit).
     fn free_name(&mut self, theme: &str, wish: &str) -> Option<String> {
-        let edit = (theme == PLAIN).then_some(Toml);
-        self.library.free_name(wish, edit, &mut self.named)
+        self.library
+            .free_name(wish, theme == PLAIN, &mut self.named)
     }
 }
 

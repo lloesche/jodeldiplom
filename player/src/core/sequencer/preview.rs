@@ -350,12 +350,11 @@ pub fn pitch(state: &State, t: &Notes, k: usize) -> Option<f32> {
 }
 
 /// The patches the instrument `name` is struck on as the theme heard
-/// through swaps it, as the book has them (a layered one's each layer).
+/// swaps it, as the book has them (each of its layers').
 pub fn struck(state: &State, name: &str) -> Vec<jodel_synth::Patch> {
     let Some(entry) = state.catalog.theme(theme(state)) else {
         return Vec::new();
     };
-    (crate::themes::swaps::struck(&entry.swaps, &state.catalog.shelf, name).iter())
-        .filter_map(|n| state.patches.patch(n))
-        .collect()
+    let to = crate::themes::swaps::resolve(&entry.swaps, &state.catalog.shelf, name);
+    (state.instruments.get(&to.value)).map_or_else(Vec::new, |i| i.patches().collect())
 }

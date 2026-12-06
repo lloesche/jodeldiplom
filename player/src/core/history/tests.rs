@@ -7,15 +7,32 @@ use crate::core::sequencer::{JingleLibrary, SeqAction};
 use crate::core::synth_tab::{InstrumentLibrary, SynthAction};
 use crate::core::test_disk::Disk;
 use crate::core::{update, Action, Effect};
+use crate::instruments::Instrument;
 use crate::jingle::edit::{Edit, NoteOp, TrackOp};
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 use crate::view::header::PromptView;
+use jodel_synth::Patch;
 
-/// The instrument `name` with Pop's patch at `level`.
+/// The built-in plain instrument `name`'s patch.
+fn built(name: &str) -> Patch {
+    crate::instruments::built_in_patch(name).unwrap()
+}
+
+/// The plain instrument `name`'s patch as `state` has it.
+fn plain(state: &State, name: &str) -> Option<Patch> {
+    state.instruments.get(name)?.plain_patch()
+}
+
+/// The plain instrument `name` with Pop's patch at `level`.
 fn at(name: &str, level: f32) -> Snapshot {
-    let mut patch = InstrumentBook::default().patch("Pop").unwrap();
+    let mut patch = built("Pop");
     patch.level = level;
-    Patch::snapshot(name, patch)
+    Instrument::snapshot(name, Instrument::plain(name, patch))
+}
+
+/// A plain instrument `by` dB louder.
+fn louder(by: f32) -> impl Fn(&mut Instrument) {
+    move |i| i.patch_mut(0).unwrap().level += by
 }
 
 /// The instrument `name` changed from `from` to `to` by the user's input,
@@ -191,22 +208,22 @@ fn each_edit_of_a_book_is_one_step() {
         h.depth(scope).0
     };
     let mut book = InstrumentBook::default();
-    let mut louder = book.patch("Pop").unwrap();
-    louder.level += 2.0;
-    book.edit(&mut h, "Pop", |p| p.level += 1.0);
+    let mut two = built("Pop");
+    two.level += 2.0;
+    book.edit(&mut h, "Pop", louder(1.0));
     assert_eq!(steps(&mut h, SYNTH), 1);
-    assert!(book.set(&mut h, "Pop", louder));
+    assert!(book.set(&mut h, "Pop", Instrument::plain("Pop", two)));
     assert_eq!(steps(&mut h, SYNTH), 2);
     book.keep("Pop").unwrap();
     assert_eq!(steps(&mut h, SYNTH), 2, "a keep is none");
-    book.edit(&mut h, "Pop", |p| p.level += 1.0);
+    book.edit(&mut h, "Pop", louder(1.0));
     assert_eq!(steps(&mut h, SYNTH), 3);
     assert!(book.discard(&mut h, "Pop"));
     assert_eq!(steps(&mut h, SYNTH), 4);
     assert_eq!(book.revert(&mut h, "Pop"), Some(true));
     assert_eq!(steps(&mut h, SYNTH), 5);
-    let built = book.patch("Pop").unwrap();
-    assert!(!book.set(&mut h, "Pop", built));
+    let as_built = book.get("Pop").unwrap().clone();
+    assert!(!book.set(&mut h, "Pop", as_built));
     assert!(!book.discard(&mut h, "Pop"));
     assert_eq!(book.revert(&mut h, "Pop"), None);
     book.edit(&mut h, "Pop", |_| {});
@@ -244,8 +261,10 @@ fn slide(state: &mut State, share: f32) {
     update(state, Action::Gesture(Gesture::Release));
 }
 
+/// The layer shown: its label and its patch.
 fn shown(state: &State) -> (String, Patch) {
-    synth_tab::layer(state).unwrap()
+    let l = synth_tab::layer(state).unwrap();
+    (l.label.clone(), l.patch)
 }
 
 /// Bell edited, then Pluck, then Chime selected: an undo takes Pluck's
@@ -255,7 +274,6 @@ fn shown(state: &State) -> (String, Patch) {
 fn an_undo_selects_what_it_puts_back() {
     let disk = Disk::new("history-reselect");
     let mut state = synth_tab(&disk);
-    let book = InstrumentBook::default();
     synth(&mut state, SynthAction::Pick("Bell".into()));
     slide(&mut state, 0.2);
     let bell = shown(&state).1;
@@ -263,14 +281,11 @@ fn an_undo_selects_what_it_puts_back() {
     slide(&mut state, 0.7);
     synth(&mut state, SynthAction::Pick("Chime".into()));
     key(&mut state, Op::Undo);
-    assert_eq!(
-        shown(&state),
-        ("Pluck".into(), book.patch("Pluck").unwrap())
-    );
+    assert_eq!(shown(&state), ("Pluck".into(), built("Pluck")));
     assert_eq!(state.synth.instrument.as_deref(), Some("Pluck"));
     key(&mut state, Op::Undo);
-    assert_eq!(shown(&state), ("Bell".into(), book.patch("Bell").unwrap()));
-    assert_eq!(state.patches.status("Bell"), Status::AsBuilt);
+    assert_eq!(shown(&state), ("Bell".into(), built("Bell")));
+    assert_eq!(state.instruments.status("Bell"), Status::AsBuilt);
     key(&mut state, Op::Redo);
     assert_eq!(shown(&state), ("Bell".into(), bell));
     // A layer of the instrument selected: shown.
@@ -280,10 +295,8 @@ fn an_undo_selects_what_it_puts_back() {
     synth(&mut state, SynthAction::Layer(1));
     key(&mut state, Op::Undo);
     assert_eq!(state.synth.instrument.as_deref(), Some("Brass"));
-    assert_eq!(
-        shown(&state),
-        ("BrassPd".into(), book.patch("BrassPd").unwrap())
-    );
+    let pd = crate::instruments::built_in("Brass").unwrap().layers()[0].clone();
+    assert_eq!(shown(&state), (pd.label, pd.patch));
 }
 
 /// A jingle edited, another selected: an undo selects it and puts it back,
@@ -351,7 +364,7 @@ fn as_built_sets_back_any_change_and_is_undone() {
     assert!(question.ends_with("Your unsaved edits go."), "{question}");
     let fx = synth(&mut state, SynthAction::Confirm);
     assert!(jobs(&fx).is_empty(), "no file: nothing written");
-    assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
+    assert_eq!(state.instruments.status("Pop"), Status::AsBuilt);
     key(&mut state, Op::Undo);
     assert_eq!(shown(&state).1, edited);
     // Saved: its saved changes go; edited again too: both.
@@ -366,10 +379,10 @@ fn as_built_sets_back_any_change_and_is_undone() {
     let revert = LibraryJob::Instrument(ItemJob::Revert { name: "Pop".into() });
     assert_eq!(jobs(&fx), [&revert]);
     disk.run(&mut state, fx);
-    assert_eq!(state.patches.status("Pop"), Status::AsBuilt);
+    assert_eq!(state.instruments.status("Pop"), Status::AsBuilt);
     key(&mut state, Op::Undo);
-    assert_eq!(state.patches.status("Pop"), Status::Edited);
-    assert_eq!(state.patches.kept("Pop"), None, "the file stays gone");
+    assert_eq!(state.instruments.status("Pop"), Status::Edited);
+    assert_eq!(state.instruments.kept("Pop"), None, "the file stays gone");
     // A jingle edited, not saved: As built does something too.
     let mut state = disk.state(Side::Sequencer);
     update(
@@ -484,14 +497,14 @@ fn save_as_drops_the_edits_as_it_is_asked() {
     }
     synth(&mut state, SynthAction::Confirm);
     assert_eq!(
-        state.patches.status("Pop"),
+        state.instruments.status("Pop"),
         Status::AsBuilt,
         "dropped at once"
     );
     assert_eq!(state.history.depth(SYNTH), (2, 0));
     synth(&mut state, SynthAction::Pick("Chime".into()));
     key(&mut state, Op::Undo);
-    assert_eq!(state.patches.patch("Pop"), Some(edited));
+    assert_eq!(plain(&state, "Pop"), Some(edited));
 }
 
 /// `name` written over the prompt's.
@@ -531,7 +544,7 @@ fn undo_follows_renames_and_deletes() {
     let fx = key(&mut state, Op::Accept);
     disk.run(&mut state, fx);
     key(&mut state, Op::Undo);
-    assert_eq!(state.patches.patch("Glimmer"), Some(made));
+    assert_eq!(plain(&state, "Glimmer"), Some(made));
     assert!(state
         .message
         .as_ref()
@@ -549,7 +562,7 @@ fn undo_follows_renames_and_deletes() {
     make(&mut disk, &mut state, "Glimmer");
     let again = shown(&state).1;
     key(&mut state, Op::Undo);
-    assert_eq!(state.patches.patch("Glimmer"), Some(again));
+    assert_eq!(plain(&state, "Glimmer"), Some(again));
     assert_eq!(state.message.as_ref().unwrap().text, "Nothing to undo");
     // Gone from the disk behind the history's back: passed over.
     slide(&mut state, 0.4);

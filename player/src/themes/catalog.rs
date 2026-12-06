@@ -3,9 +3,9 @@
 //! is built in and whether the user has a folder of it, its tables read
 //! (its events' jingles and its instruments' swaps: [`super::table`]), the
 //! jingle each event plays and the instrument each one the game plays is
-//! swapped for there; beside them the instruments ([`Shelf`]: each
-//! layered one's layers too, and by kind, what a swap is chosen from) and
-//! the jingles ([`crate::jingle::Shelf`]). It is read once where the
+//! swapped for there; beside them the instruments ([`Shelf`], and by name,
+//! what a swap is chosen from) and the jingles ([`crate::jingle::Shelf`]).
+//! It is read once where the
 //! themes and the libraries are (at the start, and on the library's
 //! thread after each of its jobs), so the window never reads a file to
 //! draw it.
@@ -16,7 +16,7 @@ use std::sync::{Arc, LazyLock};
 use super::table::{Maps, Resolved};
 use super::{built_in_file, events, swaps, Source, Themes, MANIFEST};
 use crate::events::EventId;
-use crate::instruments::{Entry, Instruments, Kind, Shelf};
+use crate::instruments::{Entry, Instruments, Shelf};
 use crate::jingle::{JingleSet, Jingles};
 use crate::sfx::conductor::Atom;
 
@@ -48,14 +48,10 @@ pub struct ThemeEntry {
 pub struct Catalog {
     /// Every theme, by its name's order.
     pub themes: Arc<[ThemeEntry]>,
-    /// The instruments' patches, by their names' order: what a swap of
-    /// one is chosen from.
-    pub patches: Arc<[Entry]>,
-    /// Its layered instruments, the same way.
-    pub layered: Arc<[Entry]>,
+    /// The instruments, by their names' order: what a swap is chosen from.
+    pub instruments: Arc<[Entry]>,
     /// The instruments as the Synth tab lists them: every one in the
-    /// list's order, each layered one's layers, the names a new one cannot
-    /// have.
+    /// list's order, the names a new one cannot have.
     pub shelf: Shelf,
     /// The jingles the same way.
     pub jingles: crate::jingle::Shelf,
@@ -95,12 +91,10 @@ fn played_by(jingles: &JingleSet) -> BTreeMap<String, Vec<String>> {
     by
 }
 
-/// What plays an instrument: the layered instruments it is a layer of, the
-/// jingles that play it, the themes that swap it in ([`Catalog::instrument_users`]).
+/// What plays an instrument: the jingles that play it, the themes that
+/// swap it in ([`Catalog::instrument_users`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Users {
-    /// The layered instruments.
-    pub layered: Vec<String>,
     /// The jingles.
     pub jingles: Vec<String>,
     /// The themes.
@@ -110,14 +104,13 @@ pub struct Users {
 impl Users {
     /// Whether nothing plays it.
     pub fn is_empty(&self) -> bool {
-        self.layered.is_empty() && self.jingles.is_empty() && self.themes.is_empty()
+        self.jingles.is_empty() && self.themes.is_empty()
     }
 
-    /// What plays it, said (`a layer of Big Brass; played by the jingle
-    /// zap; swapped in by winter`).
+    /// What plays it, said (`played by the jingles zap; swapped in by the
+    /// themes winter`).
     pub fn said(&self) -> String {
         let parts = [
-            ("a layer of", &self.layered),
             ("played by the jingles", &self.jingles),
             ("swapped in by the themes", &self.themes),
         ];
@@ -228,14 +221,11 @@ impl Catalog {
                 (name, look)
             })
             .collect();
-        let mut list = shelf.entries().to_vec();
-        list.sort_by(|a, b| a.name.cmp(&b.name));
-        let (patches, layered): (Vec<Entry>, Vec<Entry>) =
-            list.into_iter().partition(|e| e.kind == Kind::Patch);
+        let mut instruments = shelf.entries().to_vec();
+        instruments.sort_by(|a, b| a.name.cmp(&b.name));
         Catalog {
             themes: entries,
-            patches: patches.into(),
-            layered: layered.into(),
+            instruments: instruments.into(),
             shelf,
             jingles: jingle_shelf,
             played_by: Arc::new(played_by),
@@ -244,27 +234,12 @@ impl Catalog {
         }
     }
 
-    /// The instruments of `kind`, by name.
-    pub fn instruments(&self, kind: Kind) -> &[Entry] {
-        match kind {
-            Kind::Patch => &self.patches,
-            Kind::Layered => &self.layered,
-        }
-    }
-
-    /// The layered instrument `name`'s layers, in order.
-    pub fn layers(&self, name: &str) -> Option<&[String]> {
-        self.shelf.names(name)
-    }
-
-    /// What plays the instrument `name`: the layered instruments it is a
-    /// layer of, the jingles that play it, and the themes whose swaps (any
-    /// of their layers') swap it in. It cannot be deleted while any does,
-    /// nor renamed while a layered one does (the jingles and the user's
-    /// swaps are renamed with it: [`crate::store::library`]).
+    /// What plays the instrument `name`: the jingles that play it, and the
+    /// themes whose swaps (any of their layers') swap it in. It cannot be
+    /// deleted while any does (the jingles and the user's swaps are renamed
+    /// with it: [`crate::store::library`]).
     pub fn instrument_users(&self, name: &str) -> Users {
         Users {
-            layered: (self.shelf.used_by(name).into_iter().map(str::to_owned)).collect(),
             jingles: self.played_by.get(name).cloned().unwrap_or_default(),
             themes: (self.themes.iter())
                 .filter(|t| t.swaps.maps_to(name))
@@ -334,10 +309,8 @@ mod tests {
             .find(|r| r.key == "points-good")
             .unwrap();
         assert_eq!(points.value, "chime-good");
-        assert!(c.patches.iter().any(|e| e.name == "Chime"));
-        assert!(c.patches.windows(2).all(|w| w[0].name <= w[1].name));
-        assert!(c.layered.iter().all(|e| e.kind == Kind::Layered));
-        assert_eq!(c.layers("Brass").unwrap(), ["BrassPd", "BrassSaw"]);
+        assert!(c.instruments.iter().any(|e| e.name == "Brass"));
+        assert!(c.instruments.windows(2).all(|w| w[0].name <= w[1].name));
         assert!(c.jingles.entry("rung-x32").is_some());
     }
 }

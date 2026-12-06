@@ -147,7 +147,6 @@ fn conducting_allocates_nothing() {
 fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     use std::sync::Arc;
 
-    use jodeldiplom::instruments::built_in_patch;
     use jodeldiplom::sfx::bench::{Bench, Held};
     use jodeldiplom::sfx::conductor::{audition, idle, stage, Atom, Made, Stages};
     use jodeldiplom::theme::{Theme, CLASSIC, HALLOWEEN};
@@ -156,16 +155,16 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     const RATE: u32 = 48_000;
     const BLOCK: usize = 480;
     let catalog = Catalog::default();
-    let has = |n: &str| built_in_patch(n).is_some();
     let made = |theme: &Theme| Made {
         theme: catalog.theme(theme.name).unwrap(),
         catalog: &catalog,
-        patch: &has,
+        layers: &stage::built_in_labels,
     };
     let jingles = || (*jodeldiplom::jingle::built_in()).clone();
     let mut stages = Stages::default();
     let classic = Arc::clone(stages.game(made(&CLASSIC), (1, 1, jingles)));
-    let mut synth = Conductor::synth(RATE, stage::bank(stages.slots(), built_in_patch, idle()));
+    let bank = stage::bank(stages.slots(), stage::built_in_sound, idle());
+    let mut synth = Conductor::synth(RATE, bank);
     let mut c = Conductor::on(RATE, classic);
     let mut keys = Bench::new(RATE);
     let word = Event::Word {
@@ -196,7 +195,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     let halloween = Arc::clone(stages.game(made(&HALLOWEEN), (1, 1, jingles)));
     let slots = stages.slots();
     let told: Vec<_> = (slots.held())
-        .map(|(id, name)| (id, built_in_patch(name).unwrap()))
+        .map(|(id, sound)| (id, stage::built_in_sound(sound).unwrap()))
         .collect();
     let atoms: Vec<_> = (Atom::ALL.iter())
         .map(|a| swaps::built_in_theme_patch(&HALLOWEEN, a.name()).unwrap())
@@ -206,7 +205,7 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
         swaps::built_in_theme_patch(&CLASSIC, Atom::Bell.name()).unwrap(),
     );
     // The instrument a voice's slot holds.
-    let whose = |v: &jodel_synth::VoiceView| slots.named(v.patch);
+    let whose = |v: &jodel_synth::VoiceView| slots.sound(v.patch);
     let classics = |v: &jodel_synth::VoiceView| classic_slots.iter().any(|(id, _)| *id == v.patch);
     let choir = audition(0);
     assert!(synth.set_patch(choir, bell));
@@ -242,8 +241,8 @@ fn a_theme_switched_as_it_sounds_plays_its_patches_and_allocates_nothing() {
     c.event(&mut synth, at, word);
     steps(&mut synth, 2);
     let pops_now = (synth.voices())
-        .filter(|v| whose(v).is_some_and(|n| n.ends_with("Pop")))
-        .map(|v| whose(&v) == Some("Halloween Pop"))
+        .filter(|v| whose(v).is_some_and(|s| s.instrument.ends_with("Pop")))
+        .map(|v| whose(&v).is_some_and(|s| s.instrument == "Halloween Pop"))
         .fold((0, true), |(n, all), new| (n + 1, all && new));
     let at = synth.frame();
     for k in [0, 2] {

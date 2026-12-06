@@ -630,9 +630,10 @@ fn instruments(what: What) -> Vec<String> {
             ..
         } = command
         {
-            let name = slots.named(patch).filter(|n| !names.iter().any(|m| m == n));
+            let name = (slots.sound(patch).map(|s| &s.instrument))
+                .filter(|n| !names.iter().any(|m| m == *n));
             if let Some(name) = name {
-                names.push(name.to_owned());
+                names.push(name.clone());
             }
         }
     }

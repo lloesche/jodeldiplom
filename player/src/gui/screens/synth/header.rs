@@ -1,5 +1,5 @@
 //! The Synth tab's header ([`crate::gui::screens::header`]): the instrument
-//! selected (its name, a layered one, an edited built-in one or the user's
+//! selected (its name, one of several layers, an edited built-in one or the user's
 //! own marked, edits not saved marked) and its actions, or the prompt in
 //! their place.
 
@@ -11,7 +11,6 @@ use crate::core::synth_tab::{InstrumentLibrary, SynthAction};
 use crate::core::Action;
 use crate::gui::screens::header::{self, Bar, Press};
 use crate::gui::window::Message;
-use crate::instruments::Kind;
 use crate::view::synth::SynthView;
 
 /// The prefix of the header's ids.
@@ -54,10 +53,7 @@ pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
 /// The instrument's name, and its marks (a layered one's too).
 fn title<'a>(m: &SynthView) -> Element<'a, Message> {
     let item = (m.instrument.as_ref()).map(|s| (s.name.as_str(), s.origin, s.unsaved));
-    let layered = m
-        .instrument
-        .as_ref()
-        .is_some_and(|s| s.kind == Kind::Layered);
+    let layered = m.instrument.as_ref().is_some_and(|s| s.layers > 1);
     let extra: &[&'static str] = if layered { &["layered"] } else { &[] };
     let none = m
         .waiting

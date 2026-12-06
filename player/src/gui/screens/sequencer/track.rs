@@ -4,8 +4,8 @@
 //! down; the one unfolded before easing shut at the same time, its roll
 //! only drawn while it folds: a press there edits nothing). Unfolded, its head
 //! keeps its name, `M`, `S` and level, and right of them its controls take
-//! its steps' place (its instrument a step either way and the patches it
-//! plays in the theme heard through; its name written by the keys; Play it
+//! its steps' place (its instrument a step either way and the instrument
+//! it plays in the theme heard through; its name written by the keys; Play it
 //! alone, and from the cursor); under its head, on a track of notes (on
 //! the grid, or timed by seconds), its piano roll
 //! ([`sequencer::piano_roll`]: its columns the other rows', or its own
@@ -127,10 +127,10 @@ fn unfolding<'a>(s: &SeqView, t: usize, share: f32) -> Element<'a, Message> {
 }
 
 /// The chosen track's controls, in its head right of its name: its
-/// instrument a step either way (a track of one) and the patches it plays
-/// in the theme heard through; its name written by the keys (pressed:
-/// "Rename", or "Name it" while it has none); Play it alone and from the
-/// cursor.
+/// instrument a step either way (a track of one) and the instrument it
+/// plays in the theme heard through, where it is swapped; its name written
+/// by the keys (pressed: "Rename", or "Name it" while it has none); Play it
+/// alone and from the cursor.
 fn controls<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
     let mut line: Row<Element<'a, Message>> =
         Row::new().spacing(space::S).align_y(Alignment::Center);
@@ -140,9 +140,9 @@ fn controls<'a>(s: &SeqView, t: usize, track: &Track) -> Element<'a, Message> {
         line = line.push(instrument(s, t, one));
     }
     let now = track.instrument().filter(|_| one.is_some());
-    let plays = now
-        .filter(|now| !s.plays.is_empty() && !(s.plays.len() == 1 && s.plays[0] == *now))
-        .map(|_| format!("plays {}", s.plays.join(" + ")))
+    let plays = (s.plays.as_deref())
+        .filter(|plays| now.is_some_and(|now| now != *plays))
+        .map(|plays| format!("plays {plays}"))
         .unwrap_or_default();
     line = line.push(
         label(plays)

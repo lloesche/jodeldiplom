@@ -728,10 +728,11 @@ mod tests {
     fn every_patch_is_within_its_parameters_ranges() {
         let instruments = crate::instruments::Instruments::built_in();
         for e in instruments.list() {
-            let Some(p) = instruments.patch(&e.name) else {
-                continue;
-            };
-            for n in p.knobs().filter(|n| n.applies) {
+            let instrument = instruments.get(&e.name).unwrap();
+            let knobs = instrument
+                .patches()
+                .flat_map(|p| p.knobs().collect::<Vec<_>>());
+            for n in knobs.filter(|n| n.applies) {
                 let (spec, v) = (n.spec, n.value);
                 let to = spec.kind.clamp(v);
                 assert!(

@@ -4,9 +4,9 @@ use crate::library::Library;
 use crate::themes::table::Mapped;
 use crate::themes::Source;
 
-/// The built-in swaps: Winter's chime its own, Classic's none; a layered
-/// instrument strikes its layers as the theme plays each; the built-in
-/// patch of an atom is the one its theme swaps in.
+/// The built-in swaps: Winter's chime its own, Classic's none, Brass
+/// itself (a swap swaps whole instruments); the built-in patch of an atom
+/// is the one its theme swaps in.
 #[test]
 fn a_built_in_theme_swaps_in_its_own_variants() {
     let themes = Themes::built_in();
@@ -15,22 +15,21 @@ fn a_built_in_theme_swaps_in_its_own_variants() {
     let chime = resolve(&winter, &shelf, "Chime");
     assert_eq!(chime.value, "Winter Chime");
     assert_eq!(chime.from, Mapped::Own(Source::BuiltIn));
-    assert_eq!(struck(&winter, &shelf, "Chime"), ["Winter Chime"]);
+
     let classic = maps(&themes, "classic");
     assert!(classic.keys().is_empty());
     let pop = resolve(&classic, &shelf, "Pop");
     assert_eq!((pop.value.as_str(), &pop.from), ("Pop", &Mapped::Default));
-    assert_eq!(struck(&winter, &shelf, "Brass"), ["BrassPd", "BrassSaw"]);
-    assert!(struck(&winter, &shelf, "Kazoo").is_empty());
-    let pop = Instruments::built_in().patch("Winter Pop").unwrap();
+    assert_eq!(resolve(&winter, &shelf, "Brass").value, "Brass");
+    assert!(!resolve(&winter, &shelf, "Kazoo").found);
+    let pop = crate::instruments::built_in_patch("Winter Pop").unwrap();
     assert_eq!(
         built_in_theme_patch(&crate::theme::WINTER, "Pop"),
         Some(pop)
     );
 }
 
-/// A user's swap swaps in an instrument of the user's own (a layered one
-/// strikes its layers, each swapped as the theme plays it), and one there
+/// A user's swap swaps in an instrument of the user's own, and one there
 /// is none of is passed over for the one beneath; taken away, the
 /// built-in swap stands again; an instrument renamed takes its swaps
 /// along.
@@ -39,17 +38,15 @@ fn a_user_s_swap_plays_an_instrument_of_their_own() {
     let dir = jodel_testkit::TempDir::new("swaps-user");
     let data = crate::store::dirs::Data(dir.join("data"));
     let mut library = Library::<Instrument>::open(data.instruments());
+    let pop = crate::instruments::built_in_patch("Pop").unwrap();
     library
-        .save_as(
-            "Thin Brass",
-            &Instrument::Layers(vec!["BrassPd".into(), "Chime".into()]),
-        )
+        .save_as("Thin Brass", &Instrument::plain("Thin Brass", pop))
         .unwrap();
     let shelf = Shelf::of(library.items());
     set(&data.themes(), "winter", "Brass", Some("Thin Brass")).unwrap();
     set(&data.themes(), "winter", "Pop", Some("Nowhere")).unwrap();
     let m = maps(&Themes::over(data.themes()), "winter");
-    assert_eq!(struck(&m, &shelf, "Brass"), ["BrassPd", "Winter Chime"]);
+    assert_eq!(resolve(&m, &shelf, "Brass").value, "Thin Brass");
     let pop = resolve(&m, &shelf, "Pop");
     assert_eq!(pop.value, "Winter Pop");
     assert_eq!(pop.passed[0].value, "Nowhere");
@@ -64,7 +61,7 @@ fn a_user_s_swap_plays_an_instrument_of_their_own() {
     set(&data.themes(), "winter", "Lean Brass", None).unwrap();
     set(&data.themes(), "winter", "Brass", None).unwrap();
     let m = maps(&Themes::over(data.themes()), "winter");
-    assert_eq!(struck(&m, &shelf, "Brass"), ["BrassPd", "BrassSaw"]);
+    assert_eq!(resolve(&m, &shelf, "Brass").value, "Brass");
 }
 
 /// A rename whose new name a theme's swaps already have a line of is

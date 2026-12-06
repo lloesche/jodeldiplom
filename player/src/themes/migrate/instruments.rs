@@ -1,19 +1,20 @@
 //! The instruments the user kept in their themes before there was a
-//! library (`themes/<theme>/instruments/<atom>.txt`, and `<name>.layers`),
-//! taken into the instruments ([`plan`]):
+//! library (`themes/<theme>/instruments/<atom>.txt`), taken into the
+//! instruments ([`plan`]):
 //!
 //! - **Plain's** becomes the user's edit of the built-in instrument of its
 //!   name (`instruments/<atom>.txt`): it was read over Plain's built-in
 //!   instrument, which is that one (one named like no built-in instrument,
 //!   an instrument of the user's own).
-//! - **Another theme's**, a built-in instrument's (`Nib`, `Brass`),
+//! - **Another theme's**, a built-in instrument's (`Nib`),
 //!   becomes an instrument of the user's named after the theme (`Halloween
 //!   Nib`, the theme's name capitalised; the user's edit of the built-in
 //!   one where there is one of that name, `Halloween Pop`), read over what
 //!   it stood on, as it sounded. The theme's `swaps.toml` in the user's
 //!   themes swaps it in (`Nib = "Halloween Nib"`), unless the theme swaps
 //!   it so already.
-//! - **What cannot be taken** is kept apart: a file that did not read, one
+//! - **What cannot be taken** is kept apart: a file that did not read or
+//!   is no patch (a layered one's `.layers`, which no player reads now), one
 //!   of a folder that is no theme, one of another theme's that is no
 //!   built-in instrument's, one whose instrument's name is taken, and a
 //!   theme's every file where its `swaps.toml` does not read (it could not
@@ -28,7 +29,7 @@ use std::path::{Path, PathBuf};
 use jodel_synth::Patch;
 
 use super::{apart, capitalised, relative, Step};
-use crate::instruments::{self, Instruments, Kind};
+use crate::instruments::{self, Instrument, Instruments};
 use crate::store::dirs::Data;
 use crate::themes::table::{self, Mapped};
 use crate::themes::{swaps, user_file, Source, Themes, PLAIN};
@@ -36,12 +37,11 @@ use crate::themes::{swaps, user_file, Source, Themes, PLAIN};
 /// The old folder of a user's theme the instruments were kept in.
 pub const OLD: &str = "instruments";
 
-/// An old instrument's file: its theme, its name, its kind, where it is and
-/// what it holds.
+/// An old instrument's file: its theme, its name (none: no patch's file),
+/// where it is and what it holds.
 struct Old {
     theme: String,
-    name: String,
-    kind: Option<Kind>,
+    name: Option<String>,
     file: PathBuf,
     bytes: Vec<u8>,
 }
@@ -61,14 +61,10 @@ fn old_files(themes: &Path) -> Vec<Old> {
             let Ok(bytes) = crate::store::mover::read(&path) else {
                 continue;
             };
-            let (name, kind) = match Kind::of_file(&file) {
-                Some((name, kind)) => (name.to_owned(), Some(kind)),
-                None => (file.clone(), None),
-            };
+            let name = crate::library::of_file::<Instrument>(&file).map(str::to_owned);
             found.push(Old {
                 theme: theme.clone(),
                 name,
-                kind,
                 file: path,
                 bytes,
             });
@@ -84,7 +80,6 @@ fn old_files(themes: &Path) -> Vec<Old> {
 /// read over the one beneath, from the bottom up.
 fn beneath(old: &[Old], chain: &[String], name: &str) -> Option<Patch> {
     let built = Themes::built_in();
-    let library = Instruments::built_in();
     let mut under = None;
     for (k, theme) in chain.iter().enumerate().rev() {
         // Its built-in instrument: a whole patch.
@@ -94,12 +89,12 @@ fn beneath(old: &[Old], chain: &[String], name: &str) -> Option<Patch> {
             _ if theme == PLAIN => Some(name.to_owned()),
             _ => None,
         };
-        if let Some(patch) = instrument.and_then(|i| library.patch(&i)) {
+        if let Some(patch) = instrument.and_then(|i| instruments::built_in_patch(&i)) {
             under = Some(patch);
         }
         // The user's old file over it.
-        let mine = (old.iter())
-            .find(|o| k > 0 && o.theme == *theme && o.name == name && o.kind == Some(Kind::Patch));
+        let mine =
+            (old.iter()).find(|o| k > 0 && o.theme == *theme && o.name.as_deref() == Some(name));
         if let Some(text) = mine.and_then(|o| std::str::from_utf8(&o.bytes).ok()) {
             under = instruments::from_v1_text(text, under).or(under);
         }
@@ -141,17 +136,14 @@ pub(super) fn plan(data: &Data) -> Vec<Step> {
             .then(|| take(&themes, &library, &old, o, &mut named))
             .flatten();
         match took {
-            Some((name, bytes, map)) => {
-                let kind = o.kind.unwrap_or(Kind::Patch);
-                let file = data
-                    .instruments()
-                    .join(format!("{name}.{}", kind.extension()));
+            Some((old_name, name, bytes, map)) => {
+                let file = data.instruments().join(format!("{name}.txt"));
                 writes.push(Step::Write(relative(data, &file), bytes));
                 if map {
                     let table = (mapped.entry(o.theme.clone())).or_insert_with(|| {
                         maps.get(&o.theme).cloned().flatten().unwrap_or_default()
                     });
-                    table.insert(o.name.clone(), toml::Value::String(name));
+                    table.insert(old_name, toml::Value::String(name));
                 }
             }
             None => {
@@ -175,56 +167,58 @@ pub(super) fn plan(data: &Data) -> Vec<Step> {
     writes
 }
 
-/// What the old file `o` becomes among the instruments: its name, its
-/// file's bytes, and whether its theme swaps it in anew; none if it cannot
-/// be taken (kept apart). `named` holds the names this plan has given, so
-/// no two are given one.
+/// What the old file `o` becomes among the instruments: its old name, its
+/// new one, its file's bytes, and whether its theme swaps it in anew; none
+/// if it cannot be taken (kept apart). `named` holds the names this plan
+/// has given, so no two are given one.
 fn take(
     themes: &Themes,
     library: &Instruments,
     old: &[Old],
     o: &Old,
     named: &mut Vec<String>,
-) -> Option<(String, Vec<u8>, bool)> {
-    let kind = o.kind?;
+) -> Option<(String, String, Vec<u8>, bool)> {
+    let Some(old_name) = o.name.clone() else {
+        crate::trace::note(format_args!(
+            "migrate: {}: {} is no patch: it is kept apart",
+            o.theme,
+            o.file.display()
+        ));
+        return None;
+    };
     let chain = themes.chain(&o.theme);
     if chain.is_empty() {
         crate::trace::note(format_args!(
-            "migrate: {} is no theme: its {} is kept apart",
-            o.theme, o.name
+            "migrate: {} is no theme: its {old_name} is kept apart",
+            o.theme
         ));
         return None;
     }
-    if o.theme != PLAIN && library.as_built(&o.name).is_none() {
+    if o.theme != PLAIN && library.as_built(&old_name).is_none() {
         crate::trace::note(format_args!(
-            "migrate: {}'s {} is no built-in instrument's: it is kept apart",
-            o.theme, o.name
+            "migrate: {}'s {old_name} is no built-in instrument's: it is kept apart",
+            o.theme
         ));
         return None;
     }
     let text = std::str::from_utf8(&o.bytes).ok()?;
-    let bytes = match kind {
-        Kind::Patch => {
-            let under = beneath(old, chain, &o.name);
-            instruments::to_text(&instruments::from_v1_text(text, under)?).into_bytes()
-        }
-        Kind::Layered => {
-            instruments::layers_from_text(text)?;
-            o.bytes.clone()
-        }
-    };
+    let under = beneath(old, chain, &old_name);
+    let patch = instruments::from_v1_text(text, under)?;
     // A name no instrument of the user's has (case aside), nor one
-    // planned; a built-in instrument's of its kind (its edit).
-    if o.theme == PLAIN {
-        if !library.is_free(&o.name, Some(kind), named) {
+    // planned; a built-in instrument's (its edit).
+    let (name, map) = if o.theme == PLAIN {
+        if !library.is_free(&old_name, true, named) {
             return None;
         }
-        named.push(o.name.clone());
-        return Some((o.name.clone(), bytes, false));
-    }
-    let base = format!("{} {}", capitalised(&o.theme), o.name);
-    let name = library.free_name(&base, Some(kind), named)?;
-    let first = swaps::maps(themes, &o.theme).mappings(&o.name);
-    let map = first.first().is_none_or(|m| m.value != name);
-    Some((name, bytes, map))
+        named.push(old_name.clone());
+        (old_name.clone(), false)
+    } else {
+        let base = format!("{} {old_name}", capitalised(&o.theme));
+        let name = library.free_name(&base, true, named)?;
+        let first = swaps::maps(themes, &o.theme).mappings(&old_name);
+        let map = first.first().is_none_or(|m| m.value != name);
+        (name, map)
+    };
+    let bytes = Instrument::plain(&name, patch).to_text().into_bytes();
+    Some((old_name, name, bytes, map))
 }

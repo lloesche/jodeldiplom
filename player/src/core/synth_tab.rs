@@ -2,21 +2,20 @@
 //! nothing of themes or the game. On the left the instrument library, one list
 //! ([`State::shelf`]: the built-in instruments, then the user's own; an edited
 //! built-in one and the user's own marked), searched by name after `/`;
-//! the instrument selected is loaded into the editor in the middle: its patch
-//! (its engine, its envelope, its parameters, by their tables:
-//! [`jodel_synth::params`]), a layered instrument's layers each edited on its
-//! own, added, taken out, moved and swapped ([`layers`]: a patch made
-//! layered too). An edit lives in the state's books of instruments and
-//! their layers ([`crate::core::book`]) until it is saved or discarded,
-//! each a step of the tab's history ([`crate::core::history`]: `ctrl+z`
-//! undoes it); the
+//! the instrument selected is loaded into the editor in the middle: its
+//! layers, the one shown's patch (its engine, its envelope, its
+//! parameters, by their tables: [`jodel_synth::params`]), each layer
+//! edited on its own, added, taken out and swapped ([`layers`]). An edit
+//! lives in the state's book of instruments ([`crate::core::book`]) until
+//! it is saved or discarded, each a step of the tab's history
+//! ([`crate::core::history`]: `ctrl+z` undoes it); the
 //! header's actions write the library ([`library`]: New, Save, Save as, As
 //! built, Discard edits, Rename, Delete), the name a new instrument is given checked as
 //! the library checks it. The keyboard plays the instrument selected, as
 //! edited: two octaves on screen, and the computer's keys (`a` to `'` the
 //! white keys, `w e t y u o p` the black ones, `z` and `x` an octave down
 //! and up), each note held as long as its key (its own: the others held
-//! hold on); a layered instrument's note is struck on every layer.
+//! hold on); a note is struck on every layer.
 
 pub mod layers;
 mod library;
@@ -32,7 +31,7 @@ use jodel_synth::Patch;
 use super::header::{self, Header};
 use super::keymap::Op;
 use super::{Bench, Effect, Side, State, Struck};
-use crate::instruments::{Entry, Kind};
+use crate::instruments::{Entry, Instrument, Layer};
 use crate::sfx::bench::Held;
 
 /// The keyboard's lowest note on screen (C4).
@@ -48,7 +47,7 @@ const OCTAVES: i32 = 2;
 pub struct SynthTab {
     /// The instrument selected, by its name (none: the first listed).
     pub instrument: Option<String>,
-    /// Which of its layers is shown (a layered instrument's).
+    /// Which of its layers is shown, by its place.
     pub layer: usize,
     /// The search: what is typed, and whether it is still typed.
     pub search: Option<Search>,
@@ -114,7 +113,7 @@ pub enum SynthAction {
     /// Every key let go of (the window left).
     LetGo,
     /// A layer action ([`layers`]): the list opened to add or swap one,
-    /// the layer shown taken out or moved.
+    /// the layer shown taken out.
     Layers(LayerAsk),
     /// A layer chosen from the list open.
     LayerChoose(LayerChoice),
@@ -136,48 +135,40 @@ pub fn selected(state: &State) -> Option<&Entry> {
     header::selected::<InstrumentLibrary>(state)
 }
 
-/// The selected instrument's patches, each by its instrument's name, as the
-/// books have them (edited, saved, or built in): a patch's itself, a layered
-/// instrument's each layer, as edited (one that is no patch passed over).
-pub fn patches(state: &State) -> Vec<(String, Patch)> {
-    let Some(entry) = selected(state) else {
-        return Vec::new();
-    };
-    (state.patches.struck(&state.layers, &entry.name).into_iter())
-        .filter_map(|(n, p)| Some((n, p?)))
-        .collect()
+/// The instrument selected, as the book has it (edited, saved, or built
+/// in).
+pub fn instrument(state: &State) -> Option<&Instrument> {
+    state.instruments.get(&selected(state)?.name)
 }
 
-/// The instrument `entry`'s kind as edited: layered where its layers are
-/// (a patch made layered, not saved yet, too). The list, the header and
-/// the library's actions all go by it.
-pub fn kind(state: &State, entry: &Entry) -> Kind {
-    match state.layers.layered(&entry.name) {
-        Some(_) => Kind::Layered,
-        None => entry.kind,
-    }
+/// How many layers the instrument `name` has as the book has it (none
+/// for one it has not).
+pub fn layer_count(state: &State, name: &str) -> usize {
+    state.instruments.get(name).map_or(0, |i| i.layers().len())
 }
 
-/// The names of `entry`'s patches with edits not saved yet (a new layer
-/// among them), its layers as edited.
-pub(crate) fn unsaved(state: &State, entry: &Entry) -> Vec<String> {
-    (state.patches.struck(&state.layers, &entry.name).into_iter())
-        .map(|(n, _)| n)
-        .filter(|n| state.patches.status(n).is_edited())
-        .collect()
+/// How many layers the instrument selected has (none selected: none).
+fn selected_layers(state: &State) -> usize {
+    selected(state).map_or(0, |e| layer_count(state, &e.name))
 }
 
-/// Whether `entry` has edits not saved yet: of its patches, or of its
-/// layers (what the list's dot, the header and Save go by).
+/// The place of the layer shown among the instrument selected's.
+pub fn shown(state: &State) -> usize {
+    state
+        .synth
+        .layer
+        .min(selected_layers(state).saturating_sub(1))
+}
+
+/// Whether `entry` has edits not saved yet (what the list's dot, the
+/// header and Save go by).
 pub fn has_edits(state: &State, entry: &Entry) -> bool {
-    state.layers.status(&entry.name).is_edited() || !unsaved(state, entry).is_empty()
+    state.instruments.status(&entry.name).is_edited()
 }
 
-/// The layer shown: its instrument's name and its patch.
-pub fn layer(state: &State) -> Option<(String, Patch)> {
-    let all = patches(state);
-    let k = state.synth.layer.min(all.len().saturating_sub(1));
-    all.into_iter().nth(k)
+/// The layer shown, as edited.
+pub fn layer(state: &State) -> Option<&Layer> {
+    instrument(state)?.layers().get(shown(state))
 }
 
 /// The note on the keyboard at the computer key's place `k`, the keys
@@ -186,11 +177,17 @@ pub fn key_note(octave: i32, k: u8) -> f32 {
     LOW + 12.0 * octave as f32 + f32::from(k)
 }
 
-/// The layer shown changed by `change`, if that changes it.
+/// The layer shown's patch changed by `change`, if that changes it.
 fn edit(state: &mut State, change: impl FnOnce(&mut Patch)) {
-    if let Some((name, _)) = layer(state) {
-        state.patches.edit(&mut state.history, &name, change);
-    }
+    let Some(name) = selected(state).map(|e| e.name.clone()) else {
+        return;
+    };
+    let k = shown(state);
+    state.instruments.edit(&mut state.history, &name, |i| {
+        if let Some(p) = i.patch_mut(k) {
+            change(p);
+        }
+    });
 }
 
 /// The instrument `name` selected, its first layer shown.
@@ -201,37 +198,17 @@ fn select(state: &mut State, name: &str) {
     }
 }
 
-/// The patch `name` shown after an undo or a redo put it back
-/// ([`crate::core::history::restore`]): as the layer of the instrument
-/// selected that it is, else as a layer of an instrument it is one of
-/// (a new layer, not in the library yet), else as the instrument selected.
-pub(crate) fn reveal(state: &mut State, name: &str) {
-    if let Some(k) = patches(state).iter().position(|(n, _)| n == name) {
-        state.synth.layer = k;
-        return;
-    }
-    let of = state.layers.users(name).into_iter().next();
-    match of.filter(|_| state.catalog.shelf.entry(name).is_none()) {
-        Some(instrument) => {
-            select(state, &instrument);
-            if let Some(k) = patches(state).iter().position(|(n, _)| n == name) {
-                state.synth.layer = k;
-            }
-        }
-        None => select(state, name),
-    }
-}
-
-/// The instrument `name`'s layers shown after an undo or a redo put them
-/// back (`was`: before): it selected, the first layer that changed shown
-/// (none changed: the one shown stays).
-pub(crate) fn reveal_layers(state: &mut State, name: &str, was: &[String]) {
+/// The instrument `name` shown after an undo or a redo put it back
+/// ([`crate::core::history::restore`]; `was`: before): it selected, the
+/// first layer it did not have shown (none: the one shown stays, where it
+/// still is).
+pub(crate) fn reveal(state: &mut State, name: &str, was: &Instrument) {
     select(state, name);
-    let now = patches(state);
-    let n = now.len().max(was.len());
-    if let Some(k) = (0..n).find(|&k| now.get(k).map(|(l, _)| l) != was.get(k)) {
-        state.synth.layer = k.min(now.len().saturating_sub(1));
-    }
+    let Some(now) = instrument(state) else {
+        return;
+    };
+    let new = (now.layers().iter()).position(|l| !was.layers().contains(l));
+    state.synth.layer = new.unwrap_or(state.synth.layer).min(now.layers().len() - 1);
 }
 
 /// A note of the keyboard pressed, on the instrument selected, held by `held`.
@@ -285,8 +262,7 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
     match what {
         SynthAction::Pick(name) => select(state, &name),
         SynthAction::Layer(k) => {
-            let n = patches(state).len();
-            state.synth.layer = k.min(n.saturating_sub(1));
+            state.synth.layer = k.min(selected_layers(state).saturating_sub(1));
         }
         SynthAction::Engine(name) => {
             if let Some(engine) = AnyParams::of_engine(name) {
@@ -403,7 +379,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     match op {
         Op::Open => act(state, SynthAction::Tap, fx),
         Op::SynthAtom(by) => {
-            let n = patches(state).len().max(1) as i32;
+            let n = selected_layers(state).max(1) as i32;
             state.synth.layer = (state.synth.layer as i32 + i32::from(by)).rem_euclid(n) as usize;
         }
         Op::SynthNote(k) => {

@@ -92,8 +92,7 @@ impl App {
                     // with its failure (the one way a wait for it ends).
                     let s = &self.state;
                     let answer = Reloaded {
-                        instruments: s.patches.clone(),
-                        layers: s.layers.clone(),
+                        instruments: s.instruments.clone(),
                         jingles: s.jingles.clone(),
                         catalog: s.catalog.clone(),
                         answered: Some(Answered {

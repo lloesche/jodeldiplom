@@ -1,6 +1,6 @@
 //! The Synth tab's middle: the instrument's layers (the one shown lit,
-//! one with edits not saved marked; a patch's itself alone) and under them
-//! the layer actions (add, swap, take out, move; each faded where it does
+//! one not as saved marked; a plain one's one) and under them the layer
+//! actions (add, swap, take out; each faded where it does
 //! nothing, its key beside it) and a ▶ for the layer shown alone, and the
 //! shown layer's patch: its
 //! engine (a segmented choice), its envelope (the curve beside its four
@@ -42,7 +42,7 @@ pub fn layer_id(place: usize) -> String {
     format!("synth-layer-{place}")
 }
 
-/// The middle of the tab: the layers (a layered instrument's), the patch.
+/// The middle of the tab: the layers, the shown one's patch.
 pub fn view<'a>(m: &SynthView) -> Element<'a, Message> {
     let Some(p) = &m.patch else {
         let said = match (&m.waiting, &m.instrument) {
@@ -73,8 +73,8 @@ pub fn layer_ask_id(ask: LayerAsk) -> &'static str {
 /// The id of the ▶ that plays the layer shown alone.
 pub const LAYER_SOLO: &str = "synth-layer-solo";
 
-/// The instrument's layers (a patch's itself alone), the one shown lit;
-/// one with edits not saved marked; under them the layer actions, each
+/// The instrument's layers (a plain one's one), the one shown lit; one not
+/// as saved marked; under them the layer actions, each
 /// faded where it does nothing, its key beside it, and the ▶ that plays the
 /// layer shown alone.
 fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
@@ -123,7 +123,7 @@ fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
     let caption = if m.layers.len() > 1 {
         "struck together; ← → the one edited"
     } else {
-        "one patch: add a layer to strike more together"
+        "one layer: add one to strike more together"
     };
     column![
         row![label("Layers"), chips.wrap()]

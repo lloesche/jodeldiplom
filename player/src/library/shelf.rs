@@ -11,13 +11,13 @@ use super::{Collection, Entry, Item, LibraryError};
 
 /// Every item of a library, as last read: its entries in the list's order
 /// ([`Collection::list`]), the names each plays of its own library
-/// ([`Item::names`]: an instrument's layers, a jingle's jingles), and the
+/// ([`Item::names`]: a jingle's jingles), and the
 /// names a new item cannot have (checked as the library checks them).
 pub struct Shelf<T: Item> {
     /// The library it was read from (its folder's index: names alone).
     items: Collection<T>,
     /// Every item, in the list's order.
-    entries: Vec<Entry<T::Kind>>,
+    entries: Vec<Entry>,
     /// What each item that plays others plays, by its name.
     names: HashMap<String, Vec<String>>,
 }
@@ -74,12 +74,12 @@ impl<T: Item> Shelf<T> {
 
     /// Every item, in the list's order: the built-in ones, then the user's
     /// own.
-    pub fn entries(&self) -> &[Entry<T::Kind>] {
+    pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
     /// The item `name`, if there is one.
-    pub fn entry(&self, name: &str) -> Option<&Entry<T::Kind>> {
+    pub fn entry(&self, name: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.name == name)
     }
 
@@ -105,12 +105,6 @@ impl<T: Item> Shelf<T> {
     /// ([`Collection::check_new`]).
     pub fn check_new(&self, name: &str) -> Result<(), LibraryError> {
         self.items.check_new(name)
-    }
-
-    /// Whether new items may be named `names`, written together, as the
-    /// library checks them ([`Collection::check_new_all`]).
-    pub fn check_new_all(&self, names: &[&str]) -> Result<(), LibraryError> {
-        self.items.check_new_all(names)
     }
 
     /// Whether the user's own item `from` may be renamed `to`, as the

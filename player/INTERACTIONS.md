@@ -1661,13 +1661,12 @@ really found, as its workers tell it: never a progress they did not tell.
   Sequencer tab's too, one flow: `core::header`), the keyboard across the
   foot. Its keys: `↑` `↓` the instruments (`pgup` `pgdn` ten at a time,
   `home` `end`), `enter` plays the instrument once (middle C), `/`
-  searches them by name (`esc` clears the search), `←` `→` a layered
+  searches them by name (`esc` clears the search), `←` `→` the
   instrument's layers, `a` to `'` the keyboard (`z` `x` an octave down
   and up), `C` a new instrument, `K` saves, `A` saves as, `E` renames,
   `U` (or `ctrl+z`) undoes the edits, `del` deletes the user's own
   instrument or sets an edited built-in one back as built, `+` adds a
-  layer, `L` swaps the layer shown, `-` takes it out, `<` `>` move it
-  (Y7). None of the
+  layer, `L` swaps the layer shown, `-` takes it out (Y7). None of the
   Synth, Sequencer and Themes tabs' keys hides a key bound anywhere (`N`
   skips, `R` goes to the artist, `ctrl+s` saves the queue, as on every
   tab) but `←` `→`, meant so (the layers; the grid's steps). The header's
@@ -1676,8 +1675,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_synth_tab_opens_and_a_click_loads_an_instrument`
   - `the_tabs_keys_hide_none_bound_anywhere` (`core::synth_tab`)
 - **Y2.** The list is every instrument of the library: the built-in ones
-  in their files' order, then the user's own; a layered instrument, a
-  built-in one with the user's edit over it ("edited") and the user's own
+  in their files' order, then the user's own; one of several layers
+  ("layered"), a built-in one with the user's edit over it ("edited") and the user's own
   ("yours") each marked, one with edits not saved with the accent's dot,
   each with a ▶ that plays it once (nothing selected). A click or the
   arrows select one and load it into the editor. The search (`/`, or a
@@ -1690,10 +1689,10 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_synth_tab_opens_and_a_click_loads_an_instrument`
   - `the_search_lists_the_instruments_it_finds` (`core::synth_tab`)
   - `the_keyboard_plays_the_selected_instrument` (`core::synth_tab`)
-- **Y3.** The patch shown is edited by its sliders, choices and switches,
-  each parameter's range from the patch's tables, a value off the patch
-  beneath (as built; the user's own: as saved) in the accent; a layered
-  instrument shows its layers, each edited on its own. The edits live in
+- **Y3.** The patch of the layer shown is edited by its sliders, choices
+  and switches, each parameter's range from the patch's tables, a value
+  off the layer of its label beneath (as built; the user's own: as saved)
+  in the accent; each layer is edited on its own. The edits live in
   the state's book of instruments, by name, until they are saved or
   discarded (each a step of the tab's history: Z1); the game's synth is told an edit once, the patch changed alone
   (with nothing edited nothing is sent: the game sounds as it is made,
@@ -1702,19 +1701,17 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_synth_slider_edits_the_patch_saved_then_set_back`
   - `every_engine_shows_whole_and_is_pressed`
   - `the_synth_is_told_a_patch_once_when_it_changes`
-  - `a_patch_is_edited_kept_and_reverted_by_instrument` (`core::book`)
+  - `an_instrument_is_edited_kept_and_reverted` (`core::book`)
 - **Y4.** The header names the instrument (its marks beside it) and holds
   its actions, each faded where it does nothing to it: New (an instrument
-  on the engine shown at its defaults), Save, Save as (a layered
-  instrument's edited layers copied, named after it and the rest of the
-  layer's name past its own, `BrassPd` of `Brass` saved as `Horns` being
-  `Horns Pd`; refused where a layer is no patch; one job, whole or not at
-  all; the original's edits dropped as it is asked), As built
-  (lit whenever a built-in instrument is not as built: Z6), Discard edits
-  (nothing written), Rename and Delete (the user's own alone;
-  a rename waits until its edits are saved or discarded; neither while a
-  layered instrument plays it; no delete while a jingle or a theme's swap
-  does, which a rename takes along). A name is asked in the header's
+  on the engine shown at its defaults), Save, Save as (the instrument
+  whole, every layer, one file; the original's edits dropped as it is
+  asked), As built (lit whenever a built-in instrument is not as built:
+  Z6), Discard edits (nothing written), Rename and Delete (the user's own
+  alone; a rename waits until its edits are saved or discarded; no delete
+  while a jingle or a theme's swap plays it, which a rename takes along).
+  Each acts on the instrument as a whole, its layers and their patches
+  together. A name is asked in the header's
   place (`enter` does it, `esc` or Cancel leaves it) and checked as it is
   written as the library checks it, case aside; Delete and As built are
   asked to be confirmed. What is made, copied or renamed is selected once
@@ -1722,24 +1719,23 @@ really found, as its workers tell it: never a progress they did not tell.
   said). Every change is written in the user's instruments in the data
   folder, whole or not at all. While the user's older data is not all
   taken in, every action that writes is refused up front with a notice
-  (Discard edits is not). An instrument a layered instrument's edited
-  layers name is in use as a saved one's is: neither renamed nor deleted.
+  (Discard edits is not).
   - `save_as_asks_a_name_and_checks_it`
   - `a_built_in_instrument_is_edited_saved_and_set_back` (`core::synth_tab`)
   - `a_new_instrument_is_named_renamed_and_deleted` (`core::synth_tab`)
-  - `a_layered_instrument_is_saved_as_a_copy_of_its_edited_layers` (`core::synth_tab`)
+  - `an_instrument_is_saved_as_a_copy_of_all_its_layers` (`core::synth_tab`)
   - `an_instrument_a_jingle_or_a_swap_plays_is_renamed_with_them_not_deleted` (`core::synth_tab`)
   - `a_read_only_library_refuses_every_write` (`core::synth_tab`)
   - `a_failed_write_gives_up_the_wait` (`core::synth_tab`)
-  - `copies_are_named_at_a_word_s_edge` (`core::synth_tab`)
-  - `an_instrument_saved_with_copies_is_written_whole_or_not_at_all` (`instruments`)
+  - `a_rename_to_its_own_name_is_refused_and_copies_wait_apart` (`core::synth_tab`)
+  - `a_file_that_cannot_be_read_refuses_the_change` (`instruments`)
   - `an_edit_stands_over_the_built_in_instrument` (`instruments`)
   - `the_user_s_own_instruments_are_made_renamed_and_deleted` (`instruments`)
   - `instruments_are_kept_and_found_while_the_data_folder_moves` (`instruments`)
   - `the_old_instruments_are_taken_into_the_instruments` (`themes::migrate`)
   - `an_interrupted_migration_ends_the_same` (`themes::migrate`)
-- **Y5.** The keyboard plays the instrument selected, as edited (a
-  layered one's note struck on every layer), on slots of the game's synth
+- **Y5.** The keyboard plays the instrument selected, as edited (a note
+  struck on every layer), on slots of the game's synth
   of the bench's own: a press holds the key under the pointer, sliding
   from key to key; a computer key holds its note as long as it is held;
   every note held is let go of as another instrument is selected, as the
@@ -1754,52 +1750,49 @@ really found, as its workers tell it: never a progress they did not tell.
   chunk on.
   - `rendering_allocates_nothing` (synth)
   - `playing_live_allocates_nothing_on_the_mixer_thread` (output)
-- **Y7.** The instrument selected's layers (a patch's itself alone) show
-  in the editor, under them their actions, each faded where it does
-  nothing, its key beside it, and a ▶ that plays the layer shown alone.
-  Add layer (`+`) opens a list over the patch (its keys alone: typed, it
-  searches; `enter` chooses, `esc` clears the search, then closes it):
-  New layer (a patch on the engine shown at its defaults, named after the
-  instrument and a number, `Brass 1`, a draft until saved: its making a
-  step, gone in the same step once no layers name it, back by an undo)
-  and the library's instruments that are one patch, not the instrument,
-  not one of its layers; a layered instrument is never a choice, so no
-  instrument is a layer of itself. The one chosen is shown then; the
-  layers all sound together, so they are kept in order by name; an
-  instrument has 8 layers at most (Add layer refused there, and why
-  said). On a patch of the user's own it makes it layered: its patch kept
-  as a new layer named the same way, its edits with it, and the new one; a built-in patch is not made layered (Save as
-  first), nor one that is a layer of another. Swap (`L`) swaps the layer
-  shown from the same list, its own marked; Take out (`-`) takes it out
-  (its instrument stays; the last layer stays).
-  Each is one step of the tab's history (Z1), saved, set back (As built:
-  the layers as built; a new layer stays the user's) and dropped (Discard
-  edits) with the instrument's other edits; Save writes the layers with
-  every patch of theirs that has edits, a new layer among them, as one
-  job, whole or not at all (a patch made layered: its `.layers`, its patch
-  the first layer's file, its `.txt` gone once the `.layers` is there).
-  Every change of several of a library's files goes through one journal:
-  every write before every removal, each durable; a failure put back (a
-  put-back that fails is finished at the next start); a change a crash cut
-  short is finished at the start before anything reads the library; a new
-  change never starts over one not finished; one that does not read is set
-  aside and said. A layered instrument of no layers is never written. The
-  list shows a patch made layered as layered. Save as copies a
-  new layer as an edited one (`Brass 1` of `Brass` saved as `Horns`:
-  `Horns 1`). The keyboard plays the layers as edited, the game as saved.
-  The list closes as another instrument is selected or the tab is left.
+- **Y7.** An instrument is one to eight layers struck together, each a
+  short label and a patch, all in the instrument's own file
+  (`<name>.txt`: a plain one's patch, else a section a layer, each
+  starting `layer <label>`); no instrument names another. The instrument
+  selected's layers show in the editor (a plain one's one), one not as
+  saved marked, under them their actions, each faded where it does
+  nothing, its key beside it, and a ▶ that plays the layer shown alone;
+  they work on every instrument, built in or the user's own. Add layer
+  (`+`) opens a list over the patch (its keys alone: typed, it searches;
+  `enter` chooses, `esc` clears the search, then closes it): New layer (a
+  patch on the engine shown at its defaults, labelled after its engine)
+  and every other instrument of the library, whose layers are copied in
+  as they are then (a plain one's labelled after it; a label taken
+  numbered): its later edits never reach the copy, and no instrument is
+  made for a layer. The first added is shown; the layers all sound
+  together, so they are kept in order by label; an instrument has 8
+  layers at most (Add layer refused there, and a choice that would take it
+  past refused, nothing changed; why said). Swap (`L`) puts a choice of
+  the same list in the place of the layer shown; Take out (`-`) takes it
+  out (the last layer stays; one left, the instrument is plain again).
+  Each is one step of the tab's history (Z1), saved, set back (As built)
+  and dropped (Discard edits) with the instrument's other edits; Save
+  writes the instrument, one file. Every change of a library's files goes
+  through one journal: every write before every removal, each durable; a
+  failure put back (a put-back that fails is finished at the next start);
+  a change a crash cut short is finished at the start before anything
+  reads the library; a new change never starts over one not finished;
+  one that does not read is set aside and said. A file that does not read
+  whole (no layer, more than eight, two labelled alike, a line before
+  the first layer's) is as if it were not there. The list marks an
+  instrument of several layers. The keyboard plays the layers as edited,
+  the game as saved. The list closes as another instrument is selected or
+  the tab is left.
   - `the_layer_strip_adds_takes_out_and_swaps_layers`
-  - `a_layer_is_added_new_or_from_the_library_and_saved_over_the_built_in_one` (`core::synth_tab::layers`)
+  - `a_layer_is_added_to_a_built_in_instrument_and_set_back_as_built` (`core::synth_tab::layers`)
+  - `a_layer_added_from_another_instrument_is_a_copy` (`core::synth_tab::layers`)
   - `layers_are_taken_out_and_swapped_one_undo_step_each` (`core::synth_tab::layers`)
-  - `an_instrument_has_eight_layers_at_most_kept_in_order_by_name` (`core::synth_tab::layers`)
-  - `a_patch_of_the_user_s_is_made_layered_and_saved_as_one_change` (`core::synth_tab::layers`)
-  - `an_instrument_an_edit_layers_is_in_use_and_choices_are_checked` (`core::synth_tab::layers`)
-  - `a_new_layer_stays_over_a_reload_and_an_undo` (`core::synth_tab::layers`)
-  - `a_new_layer_is_copied_with_save_as` (`core::synth_tab::layers`)
-  - `a_new_layer_s_draft_goes_with_its_layers_and_comes_back_by_undo` (`core::synth_tab::layers`)
-  - `a_patch_made_layered_is_listed_as_layered` (`core::synth_tab::layers`)
+  - `an_instrument_has_eight_layers_at_most_kept_in_order_by_label` (`core::synth_tab::layers`)
+  - `a_plain_instrument_of_the_user_s_takes_layers_and_choices_are_checked` (`core::synth_tab::layers`)
+  - `a_layered_instrument_is_listed_as_layered` (`core::synth_tab::layers`)
+  - `an_instrument_reads_back_as_it_was_written` (`instruments`)
+  - `an_instrument_is_one_to_eight_layers_labelled_apart` (`instruments`)
   - `the_keys_move_search_choose_and_close` (`core::pick`)
-  - `a_layered_instrument_of_no_layers_is_refused_and_one_made_layered_is_one_change` (`instruments`)
   - `a_journal_reads_back_whole_or_not_at_all` (`library::journal`)
   - `a_change_cut_short_is_finished` (`library::journal`)
   - `an_unfinished_journal_is_finished_before_a_new_change` (`library::journal`)
@@ -1969,7 +1962,7 @@ really found, as its workers tell it: never a progress they did not tell.
 - **H3.** Swaps: every instrument the theme swaps for another, its own
   lines and its bases', the last row adding one (the instruments the game
   plays that it does not swap, listed first); what it is swapped for is
-  chosen from the instruments of its kind; ▶ plays the instrument, then
+  chosen from every instrument (a swap swaps a whole instrument, every layer of it); ▶ plays the instrument, then
   what it is swapped for (the second called off by the next compare).
   Set back (or Delete, a swap of the user's own over none) takes the
   user's line away. A swap's key follows its instrument renamed, and a
@@ -2157,10 +2150,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `each_shader_edit_is_one_step`
 - **Z4.** An undo or a redo puts each item of its step back as an edit
   not saved (heard and drawn as any edit) and selects it so the change
-  shows: an instrument's patch as the layer of the instrument selected
-  that it is, else as a layer of the instrument it is one of (a new
-  layer), else as the instrument selected; an instrument's layers with it
-  selected, the first layer that changed shown; a jingle selected, its
+  shows: an instrument selected, its first layer whose patch it did not
+  have shown (none: the one shown stays); a jingle selected, its
   cursor kept within it, and where its tracks are others than they were
   (one added or taken away) the tracks muted, soloed and chosen let go
   of; a look selected, the list's cursor on it, and the first pass that

@@ -836,19 +836,7 @@ impl Jingle {
 impl Item for Jingle {
     const WHAT: &'static str = "jingle";
 
-    type Kind = Toml;
-
-    fn kinds() -> &'static [Toml] {
-        &[Toml]
-    }
-
-    fn extension(_: Toml) -> &'static str {
-        "toml"
-    }
-
-    fn kind(&self) -> Toml {
-        Toml
-    }
+    const EXTENSION: &'static str = "toml";
 
     fn built_in() -> &'static BuiltIn<Jingle> {
         static BUILT_IN: std::sync::LazyLock<BuiltIn<Jingle>> =
@@ -858,7 +846,7 @@ impl Item for Jingle {
 
     /// The jingle in the file, whole (an edit of a built-in one stands in
     /// its place); one that does not read is noted, and taken for none.
-    fn read(name: &str, _: Toml, bytes: &[u8], _under: Option<&Jingle>) -> Option<Jingle> {
+    fn read(name: &str, bytes: &[u8], _under: Option<&Jingle>) -> Option<Jingle> {
         let text = String::from_utf8_lossy(bytes);
         Jingle::read(name, &text)
             .map_err(|e| crate::trace::note(format_args!("jingles: {name}.toml: {e}")))
@@ -882,10 +870,6 @@ impl Item for Jingle {
         rename::renamed(bytes, from, to)
     }
 }
-
-/// A jingle's file's one kind: TOML.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Toml;
 
 /// The jingles as read: the built-in ones and the user's over them.
 pub type Jingles = Collection<Jingle>;

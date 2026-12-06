@@ -2,7 +2,7 @@
 //! game's sounds, planned live in the
 //! song's tempo and key, as timed notes for our own synthesizer
 //! ([`jodel_synth::Synth`], made with the conductor: [`Conductor::new`];
-//! its bank a slot an instrument, [`stage::Slots`], so a theme is the
+//! its bank a slot a sound (an instrument's layer), [`stage::Slots`], so a theme is the
 //! jingles and the instruments the conductor plays: [`Conductor::set_stage`]).
 //!
 //! The conductor plans on the thread that reads the game (where the
@@ -101,7 +101,7 @@ pub use palette::Atom;
 pub use playing::{note_pitch, preview_first, preview_lead, Filter, Since, TrackMask};
 pub use sheet::{Entry, Sheet};
 pub(crate) use sounds::Score;
-pub use stage::{audition, Made, Slots, Stage, Stages, AUDITION};
+pub use stage::{audition, Made, Slots, Sound, Stage, Stages, AUDITION};
 
 use crate::core::singing::rung;
 use std::sync::Arc;
@@ -265,13 +265,12 @@ impl Conductor {
     /// If the synth takes no such rate (32 to 192 kHz).
     pub fn new(rate: u32, theme: &Theme) -> (Conductor, Synth) {
         let (_, slots) = Stage::built_in(theme);
-        let patch = crate::instruments::built_in_patch;
-        let synth = Conductor::synth(rate, stage::bank(&slots, patch, idle()));
+        let synth = Conductor::synth(rate, stage::bank(&slots, stage::built_in_sound, idle()));
         (Conductor::planner(rate, theme), synth)
     }
 
     /// The synth a conductor's notes are for, at `rate` Hz, playing `bank`
-    /// (a slot an instrument: [`stage::bank`]), its bus set (lifted by [`LEVEL`]:
+    /// (a slot a sound: [`stage::bank`]), its bus set (lifted by [`LEVEL`]:
     /// the effects path adds no gain of its own; to be moved to where it
     /// renders: a synth on the effects path, at the device's rate), at the
     /// free clock's tempo.

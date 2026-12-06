@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{files_under, Step, UNMATCHED};
-use crate::instruments::Instruments;
+use crate::instruments::built_in_patch;
 use crate::store::cache;
 use crate::theme::Theme;
 use crate::themes::migrate;
@@ -35,7 +35,7 @@ fn whose(file: &Path) -> Option<(&'static Theme, bool, String)> {
     let name = file.file_name()?.to_str()?.strip_suffix(".txt")?;
     let (theme_name, atom) = name.rsplit_once('-')?;
     let theme = Theme::named(theme_name)?;
-    Instruments::built_in().patch(atom)?;
+    built_in_patch(atom)?;
     let text = std::fs::read_to_string(file).ok()?;
     let (version, body) = cache::PATCH.open(&text)?;
     let says = body.starts_with(&format!("theme {theme_name}\natom {atom}\n"));
@@ -72,6 +72,7 @@ mod tests {
 
     use super::super::{run, UNMATCHED};
     use super::*;
+    use crate::instruments::Instruments;
     use crate::store::song::{self, Songs};
     use crate::theme::{CLASSIC, HALLOWEEN};
     use crate::themes::Themes;
@@ -127,8 +128,8 @@ mod tests {
         let shelf = crate::instruments::Shelf::of(&instruments);
         let patch = |theme: &crate::theme::Theme, name: &str| {
             let maps = crate::themes::swaps::maps(&themes, theme.name);
-            let struck = crate::themes::swaps::struck(&maps, &shelf, name);
-            instruments.patch(&struck[0]).unwrap()
+            let to = crate::themes::swaps::resolve(&maps, &shelf, name).value;
+            instruments.get(&to).unwrap().plain_patch().unwrap()
         };
         assert_eq!(patch(&CLASSIC, "Pop"), pop);
         assert_eq!(patch(&HALLOWEEN, "Chime"), chime);

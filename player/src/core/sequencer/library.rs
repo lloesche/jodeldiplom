@@ -27,7 +27,7 @@ use crate::core::book::Loss;
 use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
 use crate::core::keymap::Op;
 use crate::core::Effect;
-use crate::jingle::{Jingle, Shelf, Toml};
+use crate::jingle::{Jingle, Shelf};
 use crate::library::{Entry, Origin};
 use crate::store::library::{ItemJob, LibraryJob};
 
@@ -47,7 +47,7 @@ fn unsaved(state: &State, name: &str) -> bool {
 /// rewritten for the jingles inside it: neither while one plays it. The
 /// themes' events are renamed with it, so it is only not deleted while
 /// they play it.
-fn removal(state: &State, e: &Entry<Toml>, ask: Ask) -> Result<String, String> {
+fn removal(state: &State, e: &Entry, ask: Ask) -> Result<String, String> {
     let name = &e.name;
     if e.origin != Origin::Own {
         return Err(format!(
@@ -152,7 +152,6 @@ impl Desk for JingleLibrary {
         let job = ItemJob::SaveAs {
             name: name.to_owned(),
             item: Jingle::blank(name, FIRST_INSTRUMENT),
-            copies: Vec::new(),
         };
         header::send::<JingleLibrary>(job, fx);
         header::wait::<JingleLibrary>(state, name);
@@ -168,7 +167,6 @@ impl Desk for JingleLibrary {
         let job = ItemJob::SaveAs {
             name: name.to_owned(),
             item,
-            copies: Vec::new(),
         };
         header::send::<JingleLibrary>(job, fx);
         state.jingles.discard(&mut state.history, from);

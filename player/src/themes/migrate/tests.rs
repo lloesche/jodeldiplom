@@ -30,15 +30,19 @@ fn partial(theme: &Theme, name: &str, lines: &str) -> String {
     format!("jodeldiplom-cache patch 2 by jodeldiplom x\nengine {engine}\n{lines}")
 }
 
-/// The patches `theme` of the data folder `data` plays `name` on (swaps
-/// and layers as it has them).
+/// The patches `theme` of the data folder `data` plays `name` on (swapped
+/// as it swaps it, each layer's).
 fn played(data: &Data, theme: &str, name: &str) -> Vec<Patch> {
     let themes = Themes::over(data.themes());
     let instruments = Instruments::over(data.instruments());
     let maps = swaps::maps(&themes, theme);
-    (swaps::struck(&maps, &Shelf::of(&instruments), name).iter())
-        .map(|n| instruments.patch(n).unwrap())
-        .collect()
+    let to = swaps::resolve(&maps, &Shelf::of(&instruments), name).value;
+    instruments.get(&to).unwrap().patches().collect()
+}
+
+/// The plain instrument `name` of `instruments`' patch.
+fn plain(instruments: &Instruments, name: &str) -> Patch {
+    instruments.get(name).unwrap().plain_patch().unwrap()
 }
 
 /// Every file under `dir`, each with what it holds.
@@ -88,8 +92,9 @@ fn cut(data: &Data, name: &str, steps: &[Step], done: usize) {
 /// nib a little softer (its level alone), Halloween's chime with more
 /// reverb (its reverb alone, over Halloween's own), Halloween's nib longer
 /// (over Plain's edited one), a theme of the user's on Fall with its own
-/// pop (over Fall's), Plain's brass on its phase distortion alone, and
-/// what cannot be taken: a file that is no patch, a folder that is no
+/// pop (over Fall's), and what cannot be taken: Plain's brass on its phase
+/// distortion alone (a `.layers` no player reads now), a file that is no
+/// patch, a folder that is no
 /// theme, a file that is no instrument, one of Fall's that is no built-in
 /// instrument's, and a theme's whose swaps' file does not read.
 fn old_data(dir: &jodel_testkit::TempDir) -> Data {
@@ -195,16 +200,11 @@ fn check(data: &Data) {
         std::fs::read_to_string(data.themes().join("halloween").join(swaps::FILE)).unwrap();
     assert_eq!(halloween, "Nib = \"Halloween Nib\"\n");
     assert!(!data.themes().join("halloween").join(MANIFEST).exists());
-    assert_eq!(
-        played(data, "winter", "Brass"),
-        [instruments.patch("BrassPd").unwrap()]
-    );
+    assert_eq!(played(data, "winter", "Brass").len(), 2, "as built");
     // Whole patches where they were flattened.
     let nib = std::fs::read_to_string(data.instruments().join("Halloween Nib.txt")).unwrap();
-    assert_eq!(
-        crate::instruments::from_text(&nib, None),
-        Some(expected()[2].2)
-    );
+    let read = crate::instruments::Instrument::from_text("Halloween Nib", &nib, None);
+    assert_eq!(read.and_then(|i| i.plain_patch()), Some(expected()[2].2));
     for theme in [PLAIN, "halloween", "mine", "fall", "ghost"] {
         assert!(!data.themes().join(theme).join(OLD).exists(), "{theme}");
     }
@@ -216,6 +216,7 @@ fn check(data: &Data) {
         "not a patch"
     );
     assert_eq!(read(apart.join(PLAIN).join(OLD).join("notes.md")), "mine");
+    assert!(apart.join(PLAIN).join(OLD).join("Brass.layers").exists());
     assert!(apart.join("ghost").join(OLD).join("Pop.txt").exists());
     assert!(apart.join("fall").join(OLD).join("Kazoo.txt").exists());
     assert!(apart.join("broken").join(OLD).join("Pop.txt").exists());
@@ -300,7 +301,7 @@ notes = [{ vel = 0.5, tiers = [\"Great\"] }, { step = 240, vel = 0.5 }]
 ";
 
 /// The data folder in layout 6: the user's sounds (a patch of their own,
-/// an edit of the built-in pop, a layered one), Winter's mappings to them,
+/// an edit of the built-in pop), Winter's mappings to them,
 /// Plain's zap and lost edited, Winter's phrase's call, a theme of the
 /// user's own (on Fall) with a moment of its own, a moment file that does
 /// not read; and the plan an older player left half done (a sound and
@@ -310,19 +311,16 @@ fn layout_6(dir: &jodel_testkit::TempDir) -> Data {
     let sounds = data.0.join(layout::OLD_SOUNDS);
     let mut mine = built(&CLASSIC, "Pop");
     mine.level -= 4.0;
-    put(
-        &sounds.join("Mine.txt"),
-        &crate::instruments::to_text(&mine),
-    );
+    let text = |name: &str| crate::instruments::Instrument::plain(name, mine).to_text();
+    put(&sounds.join("Mine.txt"), &text("Mine"));
     put(
         &sounds.join("Pop.txt"),
         &partial(&CLASSIC, "Pop", "voice level = -2\n"),
     );
-    put(&sounds.join("Thin Brass.layers"), "BrassPd\n");
     let themes = data.themes();
     put(
         &themes.join("winter").join(layout::OLD_MAP),
-        "Pop = \"Mine\"\nBrass = \"Thin Brass\"\n",
+        "Pop = \"Mine\"\n",
     );
     let moments = |theme: &str, file: &str| themes.join(theme).join("moments").join(file);
     put(
@@ -344,10 +342,7 @@ fn layout_6(dir: &jodel_testkit::TempDir) -> Data {
     );
     put(&moments("mine", "odd.toml"), "lands = ");
     let older = vec![
-        Step::Write(
-            "sounds/Older.txt".into(),
-            crate::instruments::to_text(&mine).into_bytes(),
-        ),
+        Step::Write("sounds/Older.txt".into(), text("Older").into_bytes()),
         Step::Write(
             "themes/fall/sounds.toml".into(),
             b"Pop = \"Older\"\n".to_vec(),
@@ -368,11 +363,11 @@ fn jingle_of(data: &Data, theme: &str, event: EventId) -> Option<Jingle> {
     let instruments = Instruments::over(data.instruments());
     let set = Arc::new(JingleBook::default().reloaded(&jingles).set_of(None));
     let catalog = Catalog::read(&themes, &instruments, (&jingles, &set));
-    let patch = |n: &str| instruments.patch(n).is_some();
+    let layers = |n: &str| instruments.get(n).map_or_else(Vec::new, |i| i.labels());
     let made = Made {
         theme: catalog.theme(theme).unwrap(),
         catalog: &catalog,
-        patch: &patch,
+        layers: &layers,
     };
     let (stage, _) = Stage::alone(set, made);
     Some(stage.jingles().at(stage.jingle(event)?).clone())
@@ -390,15 +385,8 @@ fn check_layout(data: &Data) {
     assert_eq!(instruments.entry("Mine").unwrap().origin, Origin::Own);
     assert_eq!(instruments.entry("Pop").unwrap().origin, Origin::Edited);
     assert_eq!(instruments.entry("Older").unwrap().origin, Origin::Own);
-    assert_eq!(
-        played(data, "winter", "Pop"),
-        [instruments.patch("Mine").unwrap()]
-    );
-    assert_eq!(played(data, "winter", "Brass").len(), 1);
-    assert_eq!(
-        played(data, "fall", "Pop"),
-        [instruments.patch("Older").unwrap()]
-    );
+    assert_eq!(played(data, "winter", "Pop"), [plain(&instruments, "Mine")]);
+    assert_eq!(played(data, "fall", "Pop"), [plain(&instruments, "Older")]);
     let zap = jingle_of(data, "classic", EventId::ZAP).unwrap();
     assert_eq!(
         (zap.name.as_str(), zap.lands),

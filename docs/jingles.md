@@ -107,7 +107,7 @@ plays only where the hit comes 80 ms after the event at least.
 | `kind` | `"notes"` (the other kinds below) |
 | `name` | the track's name (shown on the Sequencer tab; part of its variations' key) |
 | `when` | `"keyless"`: only with no key known (in place of what a key would pitch) |
-| `instrument` | its instrument, by name (a layered one strikes each of its layers; a theme may swap it for another) |
+| `instrument` | its instrument, by name (each of its layers struck; a theme may swap it for another) |
 | `level` | 0 to 1, its notes' velocities taken by it (1) |
 | `anchor` | `"hit"` (the default) or `"event"` |
 | `at_bars`, `at`, `at_secs` | where it starts: bars, ticks, seconds |

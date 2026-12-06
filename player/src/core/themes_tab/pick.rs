@@ -15,7 +15,6 @@ use super::{line, refused, set, Row, Section, SwapRow};
 use crate::core::keymap::Op;
 use crate::core::pick::{Picked, SearchList};
 use crate::core::{Effect, State};
-use crate::instruments::Kind;
 use crate::library::Origin;
 
 /// What a list chooses.
@@ -70,8 +69,6 @@ pub struct Picking {
 pub struct Choice {
     /// Its name.
     pub name: String,
-    /// A layered instrument (in a list of both kinds).
-    pub layered: bool,
     /// Where it comes from.
     pub origin: Origin,
 }
@@ -79,29 +76,17 @@ pub struct Choice {
 /// Everything `pick` chooses from, by name.
 pub fn choices(state: &State, pick: &Pick) -> Vec<Choice> {
     let catalog = &state.catalog;
-    let choice = |e: &crate::instruments::Entry, layered: bool| Choice {
+    let choice = |e: &crate::library::Entry| Choice {
         name: e.name.clone(),
-        layered,
         origin: e.origin,
     };
     match pick {
-        Pick::Jingle(_) => (catalog.jingles.entries().iter())
-            .map(|e| Choice {
-                name: e.name.clone(),
-                layered: false,
-                origin: e.origin,
-            })
-            .collect(),
-        Pick::To(instrument) => {
-            let kind = (catalog.shelf.entry(instrument)).map_or(Kind::Patch, |e| e.kind);
-            (catalog.instruments(kind).iter())
-                .map(|e| choice(e, false))
-                .collect()
-        }
+        Pick::Jingle(_) => catalog.jingles.entries().iter().map(choice).collect(),
+        Pick::To(_) => catalog.instruments.iter().map(choice).collect(),
         Pick::From => (super::instruments(state).iter())
             .filter(|r| !super::in_effect(r))
             .filter_map(|r| catalog.shelf.entry(&r.key))
-            .map(|e| choice(e, e.kind == Kind::Layered))
+            .map(choice)
             .collect(),
     }
 }

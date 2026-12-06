@@ -1,10 +1,11 @@
 //! The sound library and the themes' tables of layout version 6 taken
 //! into version 7's places ([`plan`]): each of the user's sounds
-//! (`sounds/<name>.txt`, `.layers`) is an instrument of theirs
-//! (`instruments/`), each theme's `sounds.toml` its `swaps.toml` (the same
-//! lines: a role was an instrument swapped), and each theme's moments
-//! edited become jingles ([`super::moments`]). A file whose new place holds
-//! another already is kept apart.
+//! (`sounds/<name>.txt`) is an instrument of theirs (`instruments/`), each
+//! theme's `sounds.toml` its `swaps.toml` (the same lines: a role was an
+//! instrument swapped), and each theme's moments edited become jingles
+//! ([`super::moments`]). A file whose new place holds another already is
+//! kept apart, and so is a layered sound (`sounds/<name>.layers`: no
+//! player reads one now).
 
 use std::path::{Path, PathBuf};
 
@@ -31,7 +32,10 @@ pub(super) fn plan(data: &Data) -> Vec<Step> {
             continue;
         }
         let from = old.join(&file);
-        let to = data.instruments().join(&file);
+        let to = match file.ends_with(".txt") {
+            true => data.instruments().join(&file),
+            false => apart(data, &[OLD_SOUNDS], &from, &mut taken),
+        };
         moved(
             data,
             (&from, &to),

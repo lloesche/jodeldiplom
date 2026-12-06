@@ -47,7 +47,7 @@ classic 48000 steady120 nokey payout 7354814914360f51
 classic 48000 steady120 nokey zap 4c7253b6fcda101a
 classic 48000 steady120 nokey countup 6d84057487c16edb
 classic 48000 steady120 nokey found eaacb414b6e52c02
-classic 48000 steady120 nokey sheet d009ea9f17fc6a69
+classic 48000 steady120 nokey sheet b4ce65a665d7734f
 classic 48000 steady120 nokey lost-mid 82d6994f07bc84bc
 classic 48000 steady120 aminor run 1b74db5c8a5d0ada
 classic 48000 steady120 aminor jumps 550917b32c7bb9ca
@@ -98,7 +98,7 @@ classic 48000 steady120 aminor payout 148e8494bc4a13e0
 classic 48000 steady120 aminor zap 4c7253b6fcda101a
 classic 48000 steady120 aminor countup 8b1e4b98811a4bea
 classic 48000 steady120 aminor found e4d6050977c52c73
-classic 48000 steady120 aminor sheet d009ea9f17fc6a69
+classic 48000 steady120 aminor sheet b4ce65a665d7734f
 classic 48000 steady120 aminor lost-mid 817e7e705675ce5f
 classic 48000 steady120 cmajor run 9bfe5986533cda56
 classic 48000 steady120 cmajor jumps aa0760af2b9fa8b1
@@ -149,7 +149,7 @@ classic 48000 steady120 cmajor payout 09be7a3633809265
 classic 48000 steady120 cmajor zap 4c7253b6fcda101a
 classic 48000 steady120 cmajor countup c46203f69af8fdd4
 classic 48000 steady120 cmajor found 9c63a3c9cc05535e
-classic 48000 steady120 cmajor sheet d009ea9f17fc6a69
+classic 48000 steady120 cmajor sheet b4ce65a665d7734f
 classic 48000 steady120 cmajor lost-mid eab25a4ba2d36547
 classic 48000 steady120 dminor run b7c861d4291562b9
 classic 48000 steady120 dminor jumps 393c0c49209f8661
@@ -200,7 +200,7 @@ classic 48000 steady120 dminor payout 2a9145a3f8c20824
 classic 48000 steady120 dminor zap 4c7253b6fcda101a
 classic 48000 steady120 dminor countup fb37f8afccc13900
 classic 48000 steady120 dminor found b6bebaf58f9d0a0d
-classic 48000 steady120 dminor sheet d009ea9f17fc6a69
+classic 48000 steady120 dminor sheet b4ce65a665d7734f
 classic 48000 steady120 dminor lost-mid 790e21029acc5284
 classic 48000 steady120 fmajor run 88d786d937eededd
 classic 48000 steady120 fmajor jumps 1966744df80fa090
@@ -251,7 +251,7 @@ classic 48000 steady120 fmajor payout d94a78d8053f27b7
 classic 48000 steady120 fmajor zap 4c7253b6fcda101a
 classic 48000 steady120 fmajor countup 4e897aea777d2b52
 classic 48000 steady120 fmajor found e945179eb6e18b24
-classic 48000 steady120 fmajor sheet d009ea9f17fc6a69
+classic 48000 steady120 fmajor sheet b4ce65a665d7734f
 classic 48000 steady120 fmajor lost-mid a94b1a833d2acbae
 classic 48000 steady97 nokey run 3c4b4a6b796efe1b f6e6f5b9617ed700
 classic 48000 steady97 nokey jumps 1d0eff61e1ed0574 e1a7eece88cf318e
@@ -302,7 +302,7 @@ classic 48000 steady97 nokey payout 50e6a3e593e60c12 672dabeb5d4bc755
 classic 48000 steady97 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 steady97 nokey countup 6d84057487c16edb c7a20fc70fedf154
 classic 48000 steady97 nokey found eaacb414b6e52c02 ffff4f33f5781d1c
-classic 48000 steady97 nokey sheet d009ea9f17fc6a69
+classic 48000 steady97 nokey sheet b4ce65a665d7734f
 classic 48000 steady97 nokey lost-mid 8e3edc317178f4c2 0bb88feceabb0342
 classic 48000 steady97 aminor run 9417b96c8c60694d 651982b88e9c33c5
 classic 48000 steady97 aminor jumps 26d4e9e018355478 5ca87ab515fea8d2
@@ -353,7 +353,7 @@ classic 48000 steady97 aminor payout dbb6a76cc0931fd1 51fb2346aa777de4
 classic 48000 steady97 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 steady97 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 classic 48000 steady97 aminor found e4d6050977c52c73 92ea19441fbf3a68
-classic 48000 steady97 aminor sheet d009ea9f17fc6a69
+classic 48000 steady97 aminor sheet b4ce65a665d7734f
 classic 48000 steady97 aminor lost-mid 75678cb6d939722f 0bb88feceabb0342
 classic 48000 steady97 cmajor run 352b3993548da80b
 classic 48000 steady97 cmajor jumps c3125fd3dcd79651
@@ -404,7 +404,7 @@ classic 48000 steady97 cmajor payout 940b9d1ba67efb9b
 classic 48000 steady97 cmajor zap 4c7253b6fcda101a
 classic 48000 steady97 cmajor countup c46203f69af8fdd4
 classic 48000 steady97 cmajor found 9c63a3c9cc05535e
-classic 48000 steady97 cmajor sheet d009ea9f17fc6a69
+classic 48000 steady97 cmajor sheet b4ce65a665d7734f
 classic 48000 steady97 cmajor lost-mid 6fcda8af6c90fd05
 classic 48000 steady97 dminor run e29f083545971c1b
 classic 48000 steady97 dminor jumps 5e8edf6f19909a02
@@ -455,7 +455,7 @@ classic 48000 steady97 dminor payout 0cbcad5326350eff
 classic 48000 steady97 dminor zap 4c7253b6fcda101a
 classic 48000 steady97 dminor countup fb37f8afccc13900
 classic 48000 steady97 dminor found b6bebaf58f9d0a0d
-classic 48000 steady97 dminor sheet d009ea9f17fc6a69
+classic 48000 steady97 dminor sheet b4ce65a665d7734f
 classic 48000 steady97 dminor lost-mid b3b6b178ee264be4
 classic 48000 steady97 fmajor run 9a9edee93707137d 189a867793dedf79
 classic 48000 steady97 fmajor jumps b35ebff1500ebef1 9e5e681fbdd24296
@@ -506,7 +506,7 @@ classic 48000 steady97 fmajor payout c80aa9b0be8a96f7 9807b31639d3aef5
 classic 48000 steady97 fmajor zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 steady97 fmajor countup 4e897aea777d2b52 12b46a01c4f0d76b
 classic 48000 steady97 fmajor found e945179eb6e18b24 5e766738890b0982
-classic 48000 steady97 fmajor sheet d009ea9f17fc6a69
+classic 48000 steady97 fmajor sheet b4ce65a665d7734f
 classic 48000 steady97 fmajor lost-mid 343e2c9a293b883c 0bb88feceabb0342
 classic 48000 three134 nokey run c575528c02654c66 9c0aa9d5213c624c
 classic 48000 three134 nokey jumps 2fdbc2a32951b854 4bc0facd359124e7
@@ -557,7 +557,7 @@ classic 48000 three134 nokey payout 76a8626a52647cd2 e2efdf7088f36d60
 classic 48000 three134 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 three134 nokey countup 6d84057487c16edb c7a20fc70fedf154
 classic 48000 three134 nokey found eaacb414b6e52c02 ffff4f33f5781d1c
-classic 48000 three134 nokey sheet d009ea9f17fc6a69
+classic 48000 three134 nokey sheet b4ce65a665d7734f
 classic 48000 three134 nokey lost-mid eb0bc8e05723a237 0bb88feceabb0342
 classic 48000 three134 aminor run de087cd47acdb357 02fe1a54dc75195f
 classic 48000 three134 aminor jumps 1898d6e8205a3f93 d0280750d159723d
@@ -608,7 +608,7 @@ classic 48000 three134 aminor payout 38a65cf46fccc75a 643625902ccb03b7
 classic 48000 three134 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 three134 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 classic 48000 three134 aminor found e4d6050977c52c73 92ea19441fbf3a68
-classic 48000 three134 aminor sheet d009ea9f17fc6a69
+classic 48000 three134 aminor sheet b4ce65a665d7734f
 classic 48000 three134 aminor lost-mid db9d5390cc0c5dbf 0bb88feceabb0342
 classic 48000 three134 cmajor run e49ed9bb15f73a67
 classic 48000 three134 cmajor jumps 82e07d57028c0f27
@@ -659,7 +659,7 @@ classic 48000 three134 cmajor payout 639643d84cdf04f3
 classic 48000 three134 cmajor zap 4c7253b6fcda101a
 classic 48000 three134 cmajor countup c46203f69af8fdd4
 classic 48000 three134 cmajor found 9c63a3c9cc05535e
-classic 48000 three134 cmajor sheet d009ea9f17fc6a69
+classic 48000 three134 cmajor sheet b4ce65a665d7734f
 classic 48000 three134 cmajor lost-mid f0a6e58c8ccda146
 classic 48000 three134 dminor run bc047d4a1ba4826e
 classic 48000 three134 dminor jumps 30abf4ad614c61d5
@@ -710,7 +710,7 @@ classic 48000 three134 dminor payout 353339b9f99b9a66
 classic 48000 three134 dminor zap 4c7253b6fcda101a
 classic 48000 three134 dminor countup fb37f8afccc13900
 classic 48000 three134 dminor found b6bebaf58f9d0a0d
-classic 48000 three134 dminor sheet d009ea9f17fc6a69
+classic 48000 three134 dminor sheet b4ce65a665d7734f
 classic 48000 three134 dminor lost-mid 11cc6738588df698
 classic 48000 three134 fmajor run b4218bdbd9f07547 771d0b78756bb482
 classic 48000 three134 fmajor jumps a9f4f11832d6877d b171de2631a153fb
@@ -761,7 +761,7 @@ classic 48000 three134 fmajor payout 55190703a56b5485 621f070c10cab516
 classic 48000 three134 fmajor zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 three134 fmajor countup 4e897aea777d2b52 12b46a01c4f0d76b
 classic 48000 three134 fmajor found e945179eb6e18b24 5e766738890b0982
-classic 48000 three134 fmajor sheet d009ea9f17fc6a69
+classic 48000 three134 fmajor sheet b4ce65a665d7734f
 classic 48000 three134 fmajor lost-mid 954665ec1cbbbd38 0bb88feceabb0342
 classic 48000 free nokey run ccb19b0a84a3e98b 4f64fc951072cd49
 classic 48000 free nokey jumps 4e1d10bc327262da 094eb7c61003f9f1
@@ -812,7 +812,7 @@ classic 48000 free nokey payout 77f26c26815034a1 584bd0c22e53d0ee
 classic 48000 free nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 free nokey countup 6d84057487c16edb c7a20fc70fedf154
 classic 48000 free nokey found eaacb414b6e52c02 ffff4f33f5781d1c
-classic 48000 free nokey sheet d009ea9f17fc6a69 7f0ab3121b20d108
+classic 48000 free nokey sheet b4ce65a665d7734f 45e6aaa5a1baea5d
 classic 48000 free nokey lost-mid 942c18a625151c72 0bb88feceabb0342
 classic 48000 free aminor run ba32a9a023e53158 5239ce9dc6bd4ecf
 classic 48000 free aminor jumps 3071fbc9af307f48 8b9418c9c96fa578
@@ -863,7 +863,7 @@ classic 48000 free aminor payout 7439770290e3e47a 7014e94f331dc282
 classic 48000 free aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 free aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 classic 48000 free aminor found e4d6050977c52c73 92ea19441fbf3a68
-classic 48000 free aminor sheet d009ea9f17fc6a69
+classic 48000 free aminor sheet b4ce65a665d7734f
 classic 48000 free aminor lost-mid 88483b114d8842bc 0bb88feceabb0342
 classic 48000 free cmajor run 483493b1a0efb4fa
 classic 48000 free cmajor jumps 8a5a02da8ba27601
@@ -914,7 +914,7 @@ classic 48000 free cmajor payout caf4462b8aa361c7
 classic 48000 free cmajor zap 4c7253b6fcda101a
 classic 48000 free cmajor countup c46203f69af8fdd4
 classic 48000 free cmajor found 9c63a3c9cc05535e
-classic 48000 free cmajor sheet d009ea9f17fc6a69
+classic 48000 free cmajor sheet b4ce65a665d7734f
 classic 48000 free cmajor lost-mid fab5e5d1892e9de6
 classic 48000 free dminor run 91f45113d20d33c8
 classic 48000 free dminor jumps 0f07725f83e37e7f
@@ -965,7 +965,7 @@ classic 48000 free dminor payout 0b2273de12799c53
 classic 48000 free dminor zap 4c7253b6fcda101a
 classic 48000 free dminor countup fb37f8afccc13900
 classic 48000 free dminor found b6bebaf58f9d0a0d
-classic 48000 free dminor sheet d009ea9f17fc6a69
+classic 48000 free dminor sheet b4ce65a665d7734f
 classic 48000 free dminor lost-mid 155091f7ae74ca08
 classic 48000 free fmajor run 963b66c145090122 b208d105dc5a24f3
 classic 48000 free fmajor jumps b414fe9a569a5569 017755c71d9369b4
@@ -1016,7 +1016,7 @@ classic 48000 free fmajor payout af9a647886552193 298054fabfb5c40f
 classic 48000 free fmajor zap 4c7253b6fcda101a 8be8b0176e53d776
 classic 48000 free fmajor countup 4e897aea777d2b52 12b46a01c4f0d76b
 classic 48000 free fmajor found e945179eb6e18b24 5e766738890b0982
-classic 48000 free fmajor sheet d009ea9f17fc6a69
+classic 48000 free fmajor sheet b4ce65a665d7734f
 classic 48000 free fmajor lost-mid 44f977d18f0f7b36 0bb88feceabb0342
 classic 44100 steady120 nokey run f41f97a1988721bf
 classic 44100 steady120 nokey jumps 0dbde488e62dbd06
@@ -1067,7 +1067,7 @@ classic 44100 steady120 nokey payout be0b708e02192f8f
 classic 44100 steady120 nokey zap 4c7253b6fcda101a
 classic 44100 steady120 nokey countup 620fc1a0c624892d
 classic 44100 steady120 nokey found ee0f3a89cb636870
-classic 44100 steady120 nokey sheet 3547841bfb465e49
+classic 44100 steady120 nokey sheet cfd57111869e197c
 classic 44100 steady120 nokey lost-mid 5aa7369a37b1965b
 classic 44100 steady120 aminor run 06830ba0143c2ab8
 classic 44100 steady120 aminor jumps 93d914eb68fed05e
@@ -1118,7 +1118,7 @@ classic 44100 steady120 aminor payout a54deac61197c83f
 classic 44100 steady120 aminor zap 4c7253b6fcda101a
 classic 44100 steady120 aminor countup 8e444b5efd6cbe01
 classic 44100 steady120 aminor found 41cfae6f12341ce9
-classic 44100 steady120 aminor sheet 3547841bfb465e49
+classic 44100 steady120 aminor sheet cfd57111869e197c
 classic 44100 steady120 aminor lost-mid a33b06f9faf5230d
 classic 44100 steady120 cmajor run 80608387388488bc
 classic 44100 steady120 cmajor jumps e6968a860ebf077a
@@ -1169,7 +1169,7 @@ classic 44100 steady120 cmajor payout 69412a2516b517b4
 classic 44100 steady120 cmajor zap 4c7253b6fcda101a
 classic 44100 steady120 cmajor countup c3462d29aadd5a22
 classic 44100 steady120 cmajor found 35bc6f36a7b191f4
-classic 44100 steady120 cmajor sheet 3547841bfb465e49
+classic 44100 steady120 cmajor sheet cfd57111869e197c
 classic 44100 steady120 cmajor lost-mid 22f853d71a2e283c
 classic 44100 steady120 dminor run 1d1eb8b19a62faab
 classic 44100 steady120 dminor jumps f2b6d63b19ef23a6
@@ -1220,7 +1220,7 @@ classic 44100 steady120 dminor payout 85cd8041ef3cc047
 classic 44100 steady120 dminor zap 4c7253b6fcda101a
 classic 44100 steady120 dminor countup d4f27eaf68d8f808
 classic 44100 steady120 dminor found 52d4aa96f5101275
-classic 44100 steady120 dminor sheet 3547841bfb465e49
+classic 44100 steady120 dminor sheet cfd57111869e197c
 classic 44100 steady120 dminor lost-mid 2c341683f0d4bd7f
 classic 44100 steady120 fmajor run 39b2f9bce22d3314
 classic 44100 steady120 fmajor jumps b0353b6b78484529
@@ -1271,7 +1271,7 @@ classic 44100 steady120 fmajor payout 187fe028a4be551e
 classic 44100 steady120 fmajor zap 4c7253b6fcda101a
 classic 44100 steady120 fmajor countup 901edc59b90136ae
 classic 44100 steady120 fmajor found bdefad334137c1a8
-classic 44100 steady120 fmajor sheet 3547841bfb465e49
+classic 44100 steady120 fmajor sheet cfd57111869e197c
 classic 44100 steady120 fmajor lost-mid 32cd936b5f86d03e
 classic 44100 steady97 nokey run 5110ea1fbdd949e6
 classic 44100 steady97 nokey jumps 551a4caac1201bdd
@@ -1322,7 +1322,7 @@ classic 44100 steady97 nokey payout 0c4a2519440f2a2b
 classic 44100 steady97 nokey zap 4c7253b6fcda101a
 classic 44100 steady97 nokey countup 620fc1a0c624892d
 classic 44100 steady97 nokey found ee0f3a89cb636870
-classic 44100 steady97 nokey sheet 3547841bfb465e49
+classic 44100 steady97 nokey sheet cfd57111869e197c
 classic 44100 steady97 nokey lost-mid f853b8a5ba7dd40e
 classic 44100 steady97 aminor run 0bc9efc6859fa4c5
 classic 44100 steady97 aminor jumps d77e92a95b7e1c0b
@@ -1373,7 +1373,7 @@ classic 44100 steady97 aminor payout a01b2073a23701f0
 classic 44100 steady97 aminor zap 4c7253b6fcda101a
 classic 44100 steady97 aminor countup 8e444b5efd6cbe01
 classic 44100 steady97 aminor found 41cfae6f12341ce9
-classic 44100 steady97 aminor sheet 3547841bfb465e49
+classic 44100 steady97 aminor sheet cfd57111869e197c
 classic 44100 steady97 aminor lost-mid e8bdf568e9ac02bc
 classic 44100 steady97 cmajor run 1703c540439ac099
 classic 44100 steady97 cmajor jumps be752478adf0d1b3
@@ -1424,7 +1424,7 @@ classic 44100 steady97 cmajor payout beb54805581588d0
 classic 44100 steady97 cmajor zap 4c7253b6fcda101a
 classic 44100 steady97 cmajor countup c3462d29aadd5a22
 classic 44100 steady97 cmajor found 35bc6f36a7b191f4
-classic 44100 steady97 cmajor sheet 3547841bfb465e49
+classic 44100 steady97 cmajor sheet cfd57111869e197c
 classic 44100 steady97 cmajor lost-mid e51a738ec44bf7d9
 classic 44100 steady97 dminor run 31ac637956bcf46c
 classic 44100 steady97 dminor jumps 37afcfe6a4ffea59
@@ -1475,7 +1475,7 @@ classic 44100 steady97 dminor payout 0a01c474a35f6306
 classic 44100 steady97 dminor zap 4c7253b6fcda101a
 classic 44100 steady97 dminor countup d4f27eaf68d8f808
 classic 44100 steady97 dminor found 52d4aa96f5101275
-classic 44100 steady97 dminor sheet 3547841bfb465e49
+classic 44100 steady97 dminor sheet cfd57111869e197c
 classic 44100 steady97 dminor lost-mid 918362db8cb6302f
 classic 44100 steady97 fmajor run 6c1c4e91118dacc4
 classic 44100 steady97 fmajor jumps e5023ad90a38327c
@@ -1526,7 +1526,7 @@ classic 44100 steady97 fmajor payout d482a8ea8dc2df17
 classic 44100 steady97 fmajor zap 4c7253b6fcda101a
 classic 44100 steady97 fmajor countup 901edc59b90136ae
 classic 44100 steady97 fmajor found bdefad334137c1a8
-classic 44100 steady97 fmajor sheet 3547841bfb465e49
+classic 44100 steady97 fmajor sheet cfd57111869e197c
 classic 44100 steady97 fmajor lost-mid 6d5fcbd3d036bc61
 classic 44100 three134 nokey run b14a6802b0d1ef94
 classic 44100 three134 nokey jumps 8cf3fa55ed065c96
@@ -1577,7 +1577,7 @@ classic 44100 three134 nokey payout 09732619557d667e
 classic 44100 three134 nokey zap 4c7253b6fcda101a
 classic 44100 three134 nokey countup 620fc1a0c624892d
 classic 44100 three134 nokey found ee0f3a89cb636870
-classic 44100 three134 nokey sheet 3547841bfb465e49
+classic 44100 three134 nokey sheet cfd57111869e197c
 classic 44100 three134 nokey lost-mid 5334d9467ffa83de
 classic 44100 three134 aminor run fa9b8df0dd125094
 classic 44100 three134 aminor jumps bed4432346310fd2
@@ -1628,7 +1628,7 @@ classic 44100 three134 aminor payout 53e42e8d20ed9f27
 classic 44100 three134 aminor zap 4c7253b6fcda101a
 classic 44100 three134 aminor countup 8e444b5efd6cbe01
 classic 44100 three134 aminor found 41cfae6f12341ce9
-classic 44100 three134 aminor sheet 3547841bfb465e49
+classic 44100 three134 aminor sheet cfd57111869e197c
 classic 44100 three134 aminor lost-mid b7ee7b723109ffcb
 classic 44100 three134 cmajor run 14c30baf23b13e95
 classic 44100 three134 cmajor jumps 6cb223e2a3233b06
@@ -1679,7 +1679,7 @@ classic 44100 three134 cmajor payout 8a6b3a65555f4a6e
 classic 44100 three134 cmajor zap 4c7253b6fcda101a
 classic 44100 three134 cmajor countup c3462d29aadd5a22
 classic 44100 three134 cmajor found 35bc6f36a7b191f4
-classic 44100 three134 cmajor sheet 3547841bfb465e49
+classic 44100 three134 cmajor sheet cfd57111869e197c
 classic 44100 three134 cmajor lost-mid 39959634e17baf42
 classic 44100 three134 dminor run 65e36469c3605040
 classic 44100 three134 dminor jumps f20e563989b29c8f
@@ -1730,7 +1730,7 @@ classic 44100 three134 dminor payout a3b5d237c62b2cc5
 classic 44100 three134 dminor zap 4c7253b6fcda101a
 classic 44100 three134 dminor countup d4f27eaf68d8f808
 classic 44100 three134 dminor found 52d4aa96f5101275
-classic 44100 three134 dminor sheet 3547841bfb465e49
+classic 44100 three134 dminor sheet cfd57111869e197c
 classic 44100 three134 dminor lost-mid e62c36f5ac5749f3
 classic 44100 three134 fmajor run fe4745407fd6ee47
 classic 44100 three134 fmajor jumps 6f59e517d43fb4bd
@@ -1781,7 +1781,7 @@ classic 44100 three134 fmajor payout abc8f9d5cb5a21d5
 classic 44100 three134 fmajor zap 4c7253b6fcda101a
 classic 44100 three134 fmajor countup 901edc59b90136ae
 classic 44100 three134 fmajor found bdefad334137c1a8
-classic 44100 three134 fmajor sheet 3547841bfb465e49
+classic 44100 three134 fmajor sheet cfd57111869e197c
 classic 44100 three134 fmajor lost-mid d8c23f9d1c8e3065
 classic 44100 free nokey run 4a459f048e188db4
 classic 44100 free nokey jumps 4698210d37e6559d
@@ -1832,7 +1832,7 @@ classic 44100 free nokey payout 6aa905cc338631ee
 classic 44100 free nokey zap 4c7253b6fcda101a
 classic 44100 free nokey countup 620fc1a0c624892d
 classic 44100 free nokey found ee0f3a89cb636870
-classic 44100 free nokey sheet 3547841bfb465e49
+classic 44100 free nokey sheet cfd57111869e197c
 classic 44100 free nokey lost-mid 422231bc626e3a40
 classic 44100 free aminor run 144cf5b3e97f3513
 classic 44100 free aminor jumps 736a538d7f7cc4b2
@@ -1883,7 +1883,7 @@ classic 44100 free aminor payout 7259f45ff4dd5353
 classic 44100 free aminor zap 4c7253b6fcda101a
 classic 44100 free aminor countup 8e444b5efd6cbe01
 classic 44100 free aminor found 41cfae6f12341ce9
-classic 44100 free aminor sheet 3547841bfb465e49
+classic 44100 free aminor sheet cfd57111869e197c
 classic 44100 free aminor lost-mid 4f8bd25c88b7c8a1
 classic 44100 free cmajor run 4f0eff09abad93b5
 classic 44100 free cmajor jumps 37e0ef72a5c081f7
@@ -1934,7 +1934,7 @@ classic 44100 free cmajor payout 51a910d89fc46fe5
 classic 44100 free cmajor zap 4c7253b6fcda101a
 classic 44100 free cmajor countup c3462d29aadd5a22
 classic 44100 free cmajor found 35bc6f36a7b191f4
-classic 44100 free cmajor sheet 3547841bfb465e49
+classic 44100 free cmajor sheet cfd57111869e197c
 classic 44100 free cmajor lost-mid 2008ae25e9cf34d9
 classic 44100 free dminor run 2cc1b96bfbdab461
 classic 44100 free dminor jumps 0fe604adeeb6d1f0
@@ -1985,7 +1985,7 @@ classic 44100 free dminor payout ea18fd234b5b21a6
 classic 44100 free dminor zap 4c7253b6fcda101a
 classic 44100 free dminor countup d4f27eaf68d8f808
 classic 44100 free dminor found 52d4aa96f5101275
-classic 44100 free dminor sheet 3547841bfb465e49
+classic 44100 free dminor sheet cfd57111869e197c
 classic 44100 free dminor lost-mid 04d71493592f375a
 classic 44100 free fmajor run cb57d660da2b0606
 classic 44100 free fmajor jumps 6c760ea20141907d
@@ -2036,7 +2036,7 @@ classic 44100 free fmajor payout e9719c6271ece2e7
 classic 44100 free fmajor zap 4c7253b6fcda101a
 classic 44100 free fmajor countup 901edc59b90136ae
 classic 44100 free fmajor found bdefad334137c1a8
-classic 44100 free fmajor sheet 3547841bfb465e49
+classic 44100 free fmajor sheet cfd57111869e197c
 classic 44100 free fmajor lost-mid 2fcc90ab679aa263
 halloween 48000 steady97 nokey run 9a70a5b8966d9186 3e891db0e9457582
 halloween 48000 steady97 nokey jumps 866bedb12c6a68b1 fa0f97094ccd272e
@@ -2087,7 +2087,7 @@ halloween 48000 steady97 nokey payout 13b3835797806260 f6b6a0e28395ffe0
 halloween 48000 steady97 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 halloween 48000 steady97 nokey countup 6d84057487c16edb c7a20fc70fedf154
 halloween 48000 steady97 nokey found 8f006ab6cd23fce6 2c9906fc8041686f
-halloween 48000 steady97 nokey sheet c0680abb43e4dff3 fa609dac46acfe7b
+halloween 48000 steady97 nokey sheet 14a6be1321bdba8b 78c725b313a95d51
 halloween 48000 steady97 nokey lost-mid b39d2f2f6e58c874 0bb88feceabb0342
 halloween 48000 steady97 aminor run 97448e7ee5143f5f f2d675b9265b78ac
 halloween 48000 steady97 aminor jumps b96adee1fd8c4854 c5f097f3ad81ba02
@@ -2138,7 +2138,7 @@ halloween 48000 steady97 aminor payout e666b6c5b4bd5d03 989b3290d718bb1a
 halloween 48000 steady97 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 halloween 48000 steady97 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 halloween 48000 steady97 aminor found 8c5c52b2f35f165f ea0075ce9f5c908d
-halloween 48000 steady97 aminor sheet c0680abb43e4dff3 fa609dac46acfe7b
+halloween 48000 steady97 aminor sheet 14a6be1321bdba8b 78c725b313a95d51
 halloween 48000 steady97 aminor lost-mid a15e304ede5af1ec 0bb88feceabb0342
 winter 48000 steady97 nokey run fb56e9b5e397e5d1 ecada0460995b076
 winter 48000 steady97 nokey jumps 0dad1b8ccfce3977 f22352b9a0995bab
@@ -2189,7 +2189,7 @@ winter 48000 steady97 nokey payout 15a32643a0f9ed1b 021b1a68fd6b9a7f
 winter 48000 steady97 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 winter 48000 steady97 nokey countup 6d84057487c16edb c7a20fc70fedf154
 winter 48000 steady97 nokey found 4563e4ddcdb8c807 5354efb72bc98b3e
-winter 48000 steady97 nokey sheet 354ce1cd93c2dfed 36ffcf40992ab1e6
+winter 48000 steady97 nokey sheet 4ed2c86766960faf eede17b8254917c6
 winter 48000 steady97 nokey lost-mid 6aa89940d3b45b30 0bb88feceabb0342
 winter 48000 steady97 aminor run 5c39b1ff69131d0f 3746bc1377fe84ac
 winter 48000 steady97 aminor jumps 863550d1bcf00288 033f1f4ac11c46ba
@@ -2240,7 +2240,7 @@ winter 48000 steady97 aminor payout a2508f1248cb23a3 8878b873c22925a5
 winter 48000 steady97 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 winter 48000 steady97 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 winter 48000 steady97 aminor found 58691a52b7e2771b bddfdc5aafda9041
-winter 48000 steady97 aminor sheet 354ce1cd93c2dfed 36ffcf40992ab1e6
+winter 48000 steady97 aminor sheet 4ed2c86766960faf eede17b8254917c6
 winter 48000 steady97 aminor lost-mid 18a90c736371e4de 0bb88feceabb0342
 spring 48000 steady97 nokey run f110f84644c2997d c7e8613f1d62872e
 spring 48000 steady97 nokey jumps e732eb19c9e0f8bb bc0a4c1396cf6fbb
@@ -2291,7 +2291,7 @@ spring 48000 steady97 nokey payout 1408c6c872a3ebb8 d342cd399591b99c
 spring 48000 steady97 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 spring 48000 steady97 nokey countup 6d84057487c16edb c7a20fc70fedf154
 spring 48000 steady97 nokey found df2ae830b95a3f81 b5451985b19635c3
-spring 48000 steady97 nokey sheet 017dd9e154e46fde 1f8f09a4c09cd523
+spring 48000 steady97 nokey sheet 2244fd2c0709bbe9 f1f0f784a1e98002
 spring 48000 steady97 nokey lost-mid ee233d98e3c31249 0bb88feceabb0342
 spring 48000 steady97 aminor run 8bd333b73c0fee39 9f83480c1c394a0c
 spring 48000 steady97 aminor jumps 366aea16c805920e 4bcff9e7dca70dca
@@ -2342,7 +2342,7 @@ spring 48000 steady97 aminor payout 23cf3654ee144121 24cde46a21d8ca54
 spring 48000 steady97 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 spring 48000 steady97 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 spring 48000 steady97 aminor found 70dd126189f56765 206bab8f03b1b92c
-spring 48000 steady97 aminor sheet 017dd9e154e46fde 1f8f09a4c09cd523
+spring 48000 steady97 aminor sheet 2244fd2c0709bbe9 f1f0f784a1e98002
 spring 48000 steady97 aminor lost-mid 73b2d1a7b4400b4f 0bb88feceabb0342
 summer 48000 steady97 nokey run 85b8d1e0849cb5d0 c1acc7f53adcdc71
 summer 48000 steady97 nokey jumps 94a1169353b4438e 44b686510d7f9969
@@ -2393,7 +2393,7 @@ summer 48000 steady97 nokey payout 2da2cdee3d825b8c f5636c46290f10f8
 summer 48000 steady97 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 summer 48000 steady97 nokey countup 6d84057487c16edb c7a20fc70fedf154
 summer 48000 steady97 nokey found c78e50b7bb27d17c f221d1bc0d3b2693
-summer 48000 steady97 nokey sheet 32244f59be1cc952 0df543b3c29a73b4
+summer 48000 steady97 nokey sheet 0b395cd470dc0591 c49bb1c869f0f4a5
 summer 48000 steady97 nokey lost-mid 8b88995b0498d50e 0bb88feceabb0342
 summer 48000 steady97 aminor run 5c9a7d2e4d19a6bf fb9d30d89be7b875
 summer 48000 steady97 aminor jumps 42b7b3099b200cfa 3ecfcd65caa2f10d
@@ -2444,7 +2444,7 @@ summer 48000 steady97 aminor payout 21483b0bce2845c9 8cf379fbb19a38ba
 summer 48000 steady97 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 summer 48000 steady97 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 summer 48000 steady97 aminor found 513b67c2c50c4f93 915b64991990d3ff
-summer 48000 steady97 aminor sheet 32244f59be1cc952 0df543b3c29a73b4
+summer 48000 steady97 aminor sheet 0b395cd470dc0591 c49bb1c869f0f4a5
 summer 48000 steady97 aminor lost-mid 48ea53ab149f2ab0 0bb88feceabb0342
 fall 48000 steady97 nokey run 417ec469a775d6d7 bc73aec69c3015b9
 fall 48000 steady97 nokey jumps 61aeda466e7fa8b0 2644b089dafb4207
@@ -2495,7 +2495,7 @@ fall 48000 steady97 nokey payout efbd85a890d7fac2 c966650acdd611a9
 fall 48000 steady97 nokey zap 4c7253b6fcda101a 8be8b0176e53d776
 fall 48000 steady97 nokey countup 6d84057487c16edb c7a20fc70fedf154
 fall 48000 steady97 nokey found 0eeaf681cc9aa5e2 525ece7378e1e69a
-fall 48000 steady97 nokey sheet e392722119851207 803a018fae419614
+fall 48000 steady97 nokey sheet 25225361719082e7 64f57b46c94aee41
 fall 48000 steady97 nokey lost-mid abbc05853beb8dc6 0bb88feceabb0342
 fall 48000 steady97 aminor run 9b04fb085de58f59 79c7c21cf5d63b33
 fall 48000 steady97 aminor jumps a136bd63d72c72bb fc70a065ae4213ed
@@ -2546,7 +2546,7 @@ fall 48000 steady97 aminor payout 9c09096af838f1a5 ef7849515b4350f2
 fall 48000 steady97 aminor zap 4c7253b6fcda101a 8be8b0176e53d776
 fall 48000 steady97 aminor countup 8b1e4b98811a4bea 1c1d88d9a2794988
 fall 48000 steady97 aminor found 1b1bb802aee136a9 f784e8dc54f22521
-fall 48000 steady97 aminor sheet e392722119851207 803a018fae419614
+fall 48000 steady97 aminor sheet 25225361719082e7 64f57b46c94aee41
 fall 48000 steady97 aminor lost-mid 792b3c647fced2b8 0bb88feceabb0342
 bench nokey 120 0 b458451739cec765 Pop,PopBody
 bench nokey 120 1 d1d32bfc2c7ddbfb Pop,PopBody
@@ -2557,15 +2557,15 @@ bench nokey 120 5 dc1f356c84fcf882 Tick,Pip,Whirr,Wah
 bench nokey 120 6 247bd6125b81e322 Pop,PopBody,Pluck
 bench nokey 120 7 667847c7f44e8f92 Pop,PopBody,Glint,Pluck,Chime
 bench nokey 120 8 e86a0c6588b13a65 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench nokey 120 9 624635038ff8c369 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench nokey 120 10 20f028bb069d7e32 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench nokey 120 9 624635038ff8c369 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench nokey 120 10 20f028bb069d7e32 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench nokey 120 11 b190d93f4210825f Chime
 bench nokey 120 12 643f0baeba8b3264 Chime,Pluck
-bench nokey 120 13 4614954358801560 Chime,Pluck,BrassPd,BrassSaw
-bench nokey 120 14 a32ef73681eeaa4d Chime,Pluck,BrassPd,BrassSaw
-bench nokey 120 15 c4fc07fddcd9d86c Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench nokey 120 16 fa0d425d64da7113 Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench nokey 120 17 7ea9afa0705276b1 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench nokey 120 13 4614954358801560 Chime,Pluck,Brass
+bench nokey 120 14 a32ef73681eeaa4d Chime,Pluck,Brass
+bench nokey 120 15 c4fc07fddcd9d86c Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench nokey 120 16 fa0d425d64da7113 Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench nokey 120 17 7ea9afa0705276b1 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench nokey 120 18 2d06800538d394c2 Burst,Singer
 bench nokey 120 19 2d06800538d394c2 Burst,Singer,Hiss
 bench nokey 120 20 2d06800538d394c2 Burst,Singer
@@ -2586,14 +2586,14 @@ bench nokey 120 34 91d8f02f42102505 Chime,Glitter
 bench nokey 120 35 e70ef1669f58aaaf Chime
 bench nokey 120 36 b190d93f4210825f Chime
 bench nokey 120 37 643f0baeba8b3264 Chime,Pluck
-bench nokey 120 38 4614954358801560 Chime,Pluck,BrassPd,BrassSaw
-bench nokey 120 39 a32ef73681eeaa4d Chime,Pluck,BrassPd,BrassSaw
-bench nokey 120 40 c4fc07fddcd9d86c Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench nokey 120 38 4614954358801560 Chime,Pluck,Brass
+bench nokey 120 39 a32ef73681eeaa4d Chime,Pluck,Brass
+bench nokey 120 40 c4fc07fddcd9d86c Chime,Pluck,Brass,Choir,Low,Glitter
 bench nokey 120 41 2d06800538d394c2 Pluck
 bench nokey 120 42 1e9e3fd51ec88f11 Pluck,Chime
 bench nokey 120 43 ad65f5eb8fa23371 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench nokey 120 44 1a96cea4d87a5a63 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench nokey 120 45 a4ab8323b6d5444e Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench nokey 120 44 1a96cea4d87a5a63 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench nokey 120 45 a4ab8323b6d5444e Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench nokey 120 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench nokey 120 47 d83246e4052b7b66 Ping,Glass
 bench nokey 120 48 72b03b506f124357 Ping,Glass
@@ -2608,9 +2608,9 @@ bench nokey 120 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench nokey 120 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench nokey 120 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench nokey 120 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench nokey 120 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench nokey 120 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench nokey 120 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench nokey 120 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench nokey 120 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench nokey 120 63 56df7b2ba007a245 Nib,Snap,Glass
 bench nokey 120 64 fda622f456a87a3d Nib,Snap,Knock
 bench nokey 120 65 6818ac203604ce9d Snap,Knock
@@ -2624,15 +2624,15 @@ bench nokey 88.8 5 dc1f356c84fcf882 Tick,Pip,Whirr,Wah
 bench nokey 88.8 6 247bd6125b81e322 Pop,PopBody,Pluck
 bench nokey 88.8 7 667847c7f44e8f92 Pop,PopBody,Glint,Pluck,Chime
 bench nokey 88.8 8 cc3fff5b17c620a2 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench nokey 88.8 9 d6f58c454f875128 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench nokey 88.8 10 bdd5b904c24c6410 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench nokey 88.8 9 d6f58c454f875128 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench nokey 88.8 10 bdd5b904c24c6410 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench nokey 88.8 11 7c3cf4a0f8725452 Chime
 bench nokey 88.8 12 9b6b376efa4dc656 Chime,Pluck
-bench nokey 88.8 13 244d821889e9bcb6 Chime,Pluck,BrassPd,BrassSaw
-bench nokey 88.8 14 b8c8217e0889dd3b Chime,Pluck,BrassPd,BrassSaw
-bench nokey 88.8 15 7b957108f0e24c64 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench nokey 88.8 16 cd6a03022e838914 Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench nokey 88.8 17 0f0b05588f651668 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench nokey 88.8 13 244d821889e9bcb6 Chime,Pluck,Brass
+bench nokey 88.8 14 b8c8217e0889dd3b Chime,Pluck,Brass
+bench nokey 88.8 15 7b957108f0e24c64 Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench nokey 88.8 16 cd6a03022e838914 Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench nokey 88.8 17 0f0b05588f651668 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench nokey 88.8 18 2d06800538d394c2 Burst,Singer
 bench nokey 88.8 19 2d06800538d394c2 Burst,Singer,Hiss
 bench nokey 88.8 20 2d06800538d394c2 Burst,Singer
@@ -2653,14 +2653,14 @@ bench nokey 88.8 34 91d8f02f42102505 Chime,Glitter
 bench nokey 88.8 35 71b4e5b9fcc582ed Chime
 bench nokey 88.8 36 7c3cf4a0f8725452 Chime
 bench nokey 88.8 37 9b6b376efa4dc656 Chime,Pluck
-bench nokey 88.8 38 244d821889e9bcb6 Chime,Pluck,BrassPd,BrassSaw
-bench nokey 88.8 39 b8c8217e0889dd3b Chime,Pluck,BrassPd,BrassSaw
-bench nokey 88.8 40 7b957108f0e24c64 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench nokey 88.8 38 244d821889e9bcb6 Chime,Pluck,Brass
+bench nokey 88.8 39 b8c8217e0889dd3b Chime,Pluck,Brass
+bench nokey 88.8 40 7b957108f0e24c64 Chime,Pluck,Brass,Choir,Low,Glitter
 bench nokey 88.8 41 2d06800538d394c2 Pluck
 bench nokey 88.8 42 1e9e3fd51ec88f11 Pluck,Chime
 bench nokey 88.8 43 a8da92e90bbce971 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench nokey 88.8 44 7e3ac5b3704557be Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench nokey 88.8 45 16471fc47a8a432a Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench nokey 88.8 44 7e3ac5b3704557be Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench nokey 88.8 45 16471fc47a8a432a Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench nokey 88.8 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench nokey 88.8 47 d83246e4052b7b66 Ping,Glass
 bench nokey 88.8 48 72b03b506f124357 Ping,Glass
@@ -2675,9 +2675,9 @@ bench nokey 88.8 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench nokey 88.8 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench nokey 88.8 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench nokey 88.8 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench nokey 88.8 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench nokey 88.8 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench nokey 88.8 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench nokey 88.8 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench nokey 88.8 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench nokey 88.8 63 56df7b2ba007a245 Nib,Snap,Glass
 bench nokey 88.8 64 fda622f456a87a3d Nib,Snap,Knock
 bench nokey 88.8 65 6818ac203604ce9d Snap,Knock
@@ -2691,15 +2691,15 @@ bench aminor 120 5 01afaaf5014db67f Tick,Pip,Whirr,Wah
 bench aminor 120 6 7c41a3881d065979 Pop,PopBody,Pluck
 bench aminor 120 7 a44a52d141b0914c Pop,PopBody,Glint,Pluck,Chime
 bench aminor 120 8 deed448414505c9e Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench aminor 120 9 689dbc20e28118fb Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench aminor 120 10 6eed1381a1587542 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench aminor 120 9 689dbc20e28118fb Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench aminor 120 10 6eed1381a1587542 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench aminor 120 11 fed03661901546ed Chime
 bench aminor 120 12 f620ad9d7c8dddf9 Chime,Pluck
-bench aminor 120 13 7a2cfa03e6724e93 Chime,Pluck,BrassPd,BrassSaw
-bench aminor 120 14 cad0e505387c271d Chime,Pluck,BrassPd,BrassSaw
-bench aminor 120 15 65b8682ecffa5745 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench aminor 120 16 2006fa90196f7a5e Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench aminor 120 17 5c8af358488c3589 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench aminor 120 13 7a2cfa03e6724e93 Chime,Pluck,Brass
+bench aminor 120 14 cad0e505387c271d Chime,Pluck,Brass
+bench aminor 120 15 65b8682ecffa5745 Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench aminor 120 16 2006fa90196f7a5e Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench aminor 120 17 5c8af358488c3589 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench aminor 120 18 51e595c919a2f767 Burst,Singer
 bench aminor 120 19 24812cd495d2aa58 Burst,Singer,Hiss
 bench aminor 120 20 b52676ff321ce1b5 Burst,Singer
@@ -2720,14 +2720,14 @@ bench aminor 120 34 54671985d36110cc Chime,Glitter
 bench aminor 120 35 5953314c1b44542d Chime
 bench aminor 120 36 fed03661901546ed Chime
 bench aminor 120 37 f620ad9d7c8dddf9 Chime,Pluck
-bench aminor 120 38 7a2cfa03e6724e93 Chime,Pluck,BrassPd,BrassSaw
-bench aminor 120 39 cad0e505387c271d Chime,Pluck,BrassPd,BrassSaw
-bench aminor 120 40 ee6db0c28557503c Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench aminor 120 38 7a2cfa03e6724e93 Chime,Pluck,Brass
+bench aminor 120 39 cad0e505387c271d Chime,Pluck,Brass
+bench aminor 120 40 ee6db0c28557503c Chime,Pluck,Brass,Choir,Low,Glitter
 bench aminor 120 41 46483a644169650b Pluck
 bench aminor 120 42 188076a09c0bbf7c Pluck,Chime
 bench aminor 120 43 47c5b8af013e6f16 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench aminor 120 44 4eb0019a0c507cf3 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench aminor 120 45 4b171fc27bb0a706 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench aminor 120 44 4eb0019a0c507cf3 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench aminor 120 45 4b171fc27bb0a706 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench aminor 120 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench aminor 120 47 d83246e4052b7b66 Ping,Glass
 bench aminor 120 48 72b03b506f124357 Ping,Glass
@@ -2742,9 +2742,9 @@ bench aminor 120 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench aminor 120 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench aminor 120 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench aminor 120 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench aminor 120 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench aminor 120 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench aminor 120 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench aminor 120 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench aminor 120 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench aminor 120 63 56df7b2ba007a245 Nib,Snap,Glass
 bench aminor 120 64 fda622f456a87a3d Nib,Snap,Knock
 bench aminor 120 65 6818ac203604ce9d Snap,Knock
@@ -2758,15 +2758,15 @@ bench aminor 88.8 5 01afaaf5014db67f Tick,Pip,Whirr,Wah
 bench aminor 88.8 6 817073d9fd3ac966 Pop,PopBody,Pluck
 bench aminor 88.8 7 052451aaa4eeb498 Pop,PopBody,Glint,Pluck,Chime
 bench aminor 88.8 8 395656d40170cc64 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench aminor 88.8 9 2c7e78cad283f423 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench aminor 88.8 10 8d046fd16a3a123a Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench aminor 88.8 9 2c7e78cad283f423 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench aminor 88.8 10 8d046fd16a3a123a Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench aminor 88.8 11 6dd03860927b97eb Chime
 bench aminor 88.8 12 99b6fea0763661d3 Chime,Pluck
-bench aminor 88.8 13 b4917c616a9083a7 Chime,Pluck,BrassPd,BrassSaw
-bench aminor 88.8 14 a832e9a38786a0bc Chime,Pluck,BrassPd,BrassSaw
-bench aminor 88.8 15 504b920f2d58991e Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench aminor 88.8 16 20cb1223d10a101f Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench aminor 88.8 17 2a8afd2d87beeab9 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench aminor 88.8 13 b4917c616a9083a7 Chime,Pluck,Brass
+bench aminor 88.8 14 a832e9a38786a0bc Chime,Pluck,Brass
+bench aminor 88.8 15 504b920f2d58991e Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench aminor 88.8 16 20cb1223d10a101f Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench aminor 88.8 17 2a8afd2d87beeab9 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench aminor 88.8 18 b23d1ffe4ef36ee8 Burst,Singer
 bench aminor 88.8 19 233283a7a10595f6 Burst,Singer,Hiss
 bench aminor 88.8 20 8e61a8945400ae17 Burst,Singer
@@ -2787,14 +2787,14 @@ bench aminor 88.8 34 54671985d36110cc Chime,Glitter
 bench aminor 88.8 35 4a98940c59a20d04 Chime
 bench aminor 88.8 36 6dd03860927b97eb Chime
 bench aminor 88.8 37 99b6fea0763661d3 Chime,Pluck
-bench aminor 88.8 38 b4917c616a9083a7 Chime,Pluck,BrassPd,BrassSaw
-bench aminor 88.8 39 a832e9a38786a0bc Chime,Pluck,BrassPd,BrassSaw
-bench aminor 88.8 40 1c444d7accfafcd9 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench aminor 88.8 38 b4917c616a9083a7 Chime,Pluck,Brass
+bench aminor 88.8 39 a832e9a38786a0bc Chime,Pluck,Brass
+bench aminor 88.8 40 1c444d7accfafcd9 Chime,Pluck,Brass,Choir,Low,Glitter
 bench aminor 88.8 41 30b17925331597e7 Pluck
 bench aminor 88.8 42 6eef2eef92f59d58 Pluck,Chime
 bench aminor 88.8 43 057e5e8740e9a197 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench aminor 88.8 44 cdf8c508ee69b954 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench aminor 88.8 45 a7da0d97bccf108d Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench aminor 88.8 44 cdf8c508ee69b954 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench aminor 88.8 45 a7da0d97bccf108d Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench aminor 88.8 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench aminor 88.8 47 d83246e4052b7b66 Ping,Glass
 bench aminor 88.8 48 72b03b506f124357 Ping,Glass
@@ -2809,9 +2809,9 @@ bench aminor 88.8 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench aminor 88.8 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench aminor 88.8 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench aminor 88.8 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench aminor 88.8 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench aminor 88.8 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench aminor 88.8 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench aminor 88.8 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench aminor 88.8 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench aminor 88.8 63 56df7b2ba007a245 Nib,Snap,Glass
 bench aminor 88.8 64 fda622f456a87a3d Nib,Snap,Knock
 bench aminor 88.8 65 6818ac203604ce9d Snap,Knock
@@ -2825,15 +2825,15 @@ bench cmajor 120 5 eccc4e3475fa911f Tick,Pip,Whirr,Wah
 bench cmajor 120 6 ade82664d4caaed5 Pop,PopBody,Pluck
 bench cmajor 120 7 36cee8943311e653 Pop,PopBody,Glint,Pluck,Chime
 bench cmajor 120 8 7e87d28268030d40 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench cmajor 120 9 1a5423ce02ed29d2 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench cmajor 120 10 b19458519d01c9bd Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench cmajor 120 9 1a5423ce02ed29d2 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench cmajor 120 10 b19458519d01c9bd Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench cmajor 120 11 69467ac5300a2eec Chime
 bench cmajor 120 12 09d015c8da216e49 Chime,Pluck
-bench cmajor 120 13 cca31890eac7f0f1 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 120 14 0c0e8d552719fd59 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 120 15 50b847cc429dcec4 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench cmajor 120 16 9925549f266a21e8 Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench cmajor 120 17 0efc66e56223786f SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench cmajor 120 13 cca31890eac7f0f1 Chime,Pluck,Brass
+bench cmajor 120 14 0c0e8d552719fd59 Chime,Pluck,Brass
+bench cmajor 120 15 50b847cc429dcec4 Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench cmajor 120 16 9925549f266a21e8 Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench cmajor 120 17 0efc66e56223786f SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench cmajor 120 18 8192f97e150f48e6 Burst,Singer
 bench cmajor 120 19 81f6b8293d9c27ce Burst,Singer,Hiss
 bench cmajor 120 20 2630fc39037e629d Burst,Singer
@@ -2854,14 +2854,14 @@ bench cmajor 120 34 a00f50a8006a54af Chime,Glitter
 bench cmajor 120 35 2f127543b887489a Chime
 bench cmajor 120 36 69467ac5300a2eec Chime
 bench cmajor 120 37 09d015c8da216e49 Chime,Pluck
-bench cmajor 120 38 cca31890eac7f0f1 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 120 39 0c0e8d552719fd59 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 120 40 ff04bf44bc2a55c9 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench cmajor 120 38 cca31890eac7f0f1 Chime,Pluck,Brass
+bench cmajor 120 39 0c0e8d552719fd59 Chime,Pluck,Brass
+bench cmajor 120 40 ff04bf44bc2a55c9 Chime,Pluck,Brass,Choir,Low,Glitter
 bench cmajor 120 41 aaeff65555a3543a Pluck
 bench cmajor 120 42 d95ccdc62c95084a Pluck,Chime
 bench cmajor 120 43 16790404a7f069f4 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench cmajor 120 44 949076f1035f8cd0 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench cmajor 120 45 0b3d2a9f1db643a3 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench cmajor 120 44 949076f1035f8cd0 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench cmajor 120 45 0b3d2a9f1db643a3 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench cmajor 120 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench cmajor 120 47 d83246e4052b7b66 Ping,Glass
 bench cmajor 120 48 72b03b506f124357 Ping,Glass
@@ -2876,9 +2876,9 @@ bench cmajor 120 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench cmajor 120 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench cmajor 120 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench cmajor 120 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench cmajor 120 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench cmajor 120 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench cmajor 120 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench cmajor 120 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench cmajor 120 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench cmajor 120 63 56df7b2ba007a245 Nib,Snap,Glass
 bench cmajor 120 64 fda622f456a87a3d Nib,Snap,Knock
 bench cmajor 120 65 6818ac203604ce9d Snap,Knock
@@ -2892,15 +2892,15 @@ bench cmajor 88.8 5 eccc4e3475fa911f Tick,Pip,Whirr,Wah
 bench cmajor 88.8 6 e6ca37b03649e053 Pop,PopBody,Pluck
 bench cmajor 88.8 7 8a9aa2705063e375 Pop,PopBody,Glint,Pluck,Chime
 bench cmajor 88.8 8 94042aa4a5431975 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench cmajor 88.8 9 8b70c3160d3dd316 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench cmajor 88.8 10 e15823a198addcbd Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench cmajor 88.8 9 8b70c3160d3dd316 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench cmajor 88.8 10 e15823a198addcbd Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench cmajor 88.8 11 18d6b84797d6b427 Chime
 bench cmajor 88.8 12 b64e95fb27b279fd Chime,Pluck
-bench cmajor 88.8 13 4c444e3ddbb86c61 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 88.8 14 b737883fb53454b7 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 88.8 15 08f21714db9c61e4 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench cmajor 88.8 16 8ce96e95dca63283 Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench cmajor 88.8 17 9cb43a3198e12022 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench cmajor 88.8 13 4c444e3ddbb86c61 Chime,Pluck,Brass
+bench cmajor 88.8 14 b737883fb53454b7 Chime,Pluck,Brass
+bench cmajor 88.8 15 08f21714db9c61e4 Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench cmajor 88.8 16 8ce96e95dca63283 Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench cmajor 88.8 17 9cb43a3198e12022 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench cmajor 88.8 18 60b2d736a6f2d258 Burst,Singer
 bench cmajor 88.8 19 e4b392c887eb2296 Burst,Singer,Hiss
 bench cmajor 88.8 20 f815b1c686e39e72 Burst,Singer
@@ -2921,14 +2921,14 @@ bench cmajor 88.8 34 a00f50a8006a54af Chime,Glitter
 bench cmajor 88.8 35 01beb056f2567db4 Chime
 bench cmajor 88.8 36 18d6b84797d6b427 Chime
 bench cmajor 88.8 37 b64e95fb27b279fd Chime,Pluck
-bench cmajor 88.8 38 4c444e3ddbb86c61 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 88.8 39 b737883fb53454b7 Chime,Pluck,BrassPd,BrassSaw
-bench cmajor 88.8 40 6eb288e021f460d7 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench cmajor 88.8 38 4c444e3ddbb86c61 Chime,Pluck,Brass
+bench cmajor 88.8 39 b737883fb53454b7 Chime,Pluck,Brass
+bench cmajor 88.8 40 6eb288e021f460d7 Chime,Pluck,Brass,Choir,Low,Glitter
 bench cmajor 88.8 41 d62926ea7e1e551d Pluck
 bench cmajor 88.8 42 5cc9de209c64b523 Pluck,Chime
 bench cmajor 88.8 43 c3ec204d29949e79 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench cmajor 88.8 44 0f8a785dff5f0270 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench cmajor 88.8 45 872f571f7e1d8e33 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench cmajor 88.8 44 0f8a785dff5f0270 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench cmajor 88.8 45 872f571f7e1d8e33 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench cmajor 88.8 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench cmajor 88.8 47 d83246e4052b7b66 Ping,Glass
 bench cmajor 88.8 48 72b03b506f124357 Ping,Glass
@@ -2943,9 +2943,9 @@ bench cmajor 88.8 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench cmajor 88.8 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench cmajor 88.8 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench cmajor 88.8 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench cmajor 88.8 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench cmajor 88.8 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench cmajor 88.8 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench cmajor 88.8 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench cmajor 88.8 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench cmajor 88.8 63 56df7b2ba007a245 Nib,Snap,Glass
 bench cmajor 88.8 64 fda622f456a87a3d Nib,Snap,Knock
 bench cmajor 88.8 65 6818ac203604ce9d Snap,Knock
@@ -2959,15 +2959,15 @@ bench dminor 120 5 01afaaf5014db67f Tick,Pip,Whirr,Wah
 bench dminor 120 6 7c41a3881d065979 Pop,PopBody,Pluck
 bench dminor 120 7 a44a52d141b0914c Pop,PopBody,Glint,Pluck,Chime
 bench dminor 120 8 deed448414505c9e Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench dminor 120 9 689dbc20e28118fb Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench dminor 120 10 6eed1381a1587542 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench dminor 120 9 689dbc20e28118fb Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench dminor 120 10 6eed1381a1587542 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench dminor 120 11 fed03661901546ed Chime
 bench dminor 120 12 f620ad9d7c8dddf9 Chime,Pluck
-bench dminor 120 13 7a2cfa03e6724e93 Chime,Pluck,BrassPd,BrassSaw
-bench dminor 120 14 cad0e505387c271d Chime,Pluck,BrassPd,BrassSaw
-bench dminor 120 15 65b8682ecffa5745 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench dminor 120 16 2006fa90196f7a5e Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench dminor 120 17 5c8af358488c3589 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench dminor 120 13 7a2cfa03e6724e93 Chime,Pluck,Brass
+bench dminor 120 14 cad0e505387c271d Chime,Pluck,Brass
+bench dminor 120 15 65b8682ecffa5745 Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench dminor 120 16 2006fa90196f7a5e Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench dminor 120 17 5c8af358488c3589 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench dminor 120 18 51e595c919a2f767 Burst,Singer
 bench dminor 120 19 24812cd495d2aa58 Burst,Singer,Hiss
 bench dminor 120 20 b52676ff321ce1b5 Burst,Singer
@@ -2988,14 +2988,14 @@ bench dminor 120 34 54671985d36110cc Chime,Glitter
 bench dminor 120 35 5953314c1b44542d Chime
 bench dminor 120 36 fed03661901546ed Chime
 bench dminor 120 37 f620ad9d7c8dddf9 Chime,Pluck
-bench dminor 120 38 7a2cfa03e6724e93 Chime,Pluck,BrassPd,BrassSaw
-bench dminor 120 39 cad0e505387c271d Chime,Pluck,BrassPd,BrassSaw
-bench dminor 120 40 ee6db0c28557503c Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench dminor 120 38 7a2cfa03e6724e93 Chime,Pluck,Brass
+bench dminor 120 39 cad0e505387c271d Chime,Pluck,Brass
+bench dminor 120 40 ee6db0c28557503c Chime,Pluck,Brass,Choir,Low,Glitter
 bench dminor 120 41 46483a644169650b Pluck
 bench dminor 120 42 188076a09c0bbf7c Pluck,Chime
 bench dminor 120 43 47c5b8af013e6f16 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench dminor 120 44 4eb0019a0c507cf3 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench dminor 120 45 4b171fc27bb0a706 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench dminor 120 44 4eb0019a0c507cf3 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench dminor 120 45 4b171fc27bb0a706 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench dminor 120 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench dminor 120 47 d83246e4052b7b66 Ping,Glass
 bench dminor 120 48 72b03b506f124357 Ping,Glass
@@ -3010,9 +3010,9 @@ bench dminor 120 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench dminor 120 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench dminor 120 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench dminor 120 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench dminor 120 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench dminor 120 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench dminor 120 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench dminor 120 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench dminor 120 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench dminor 120 63 56df7b2ba007a245 Nib,Snap,Glass
 bench dminor 120 64 fda622f456a87a3d Nib,Snap,Knock
 bench dminor 120 65 6818ac203604ce9d Snap,Knock
@@ -3026,15 +3026,15 @@ bench dminor 88.8 5 01afaaf5014db67f Tick,Pip,Whirr,Wah
 bench dminor 88.8 6 817073d9fd3ac966 Pop,PopBody,Pluck
 bench dminor 88.8 7 052451aaa4eeb498 Pop,PopBody,Glint,Pluck,Chime
 bench dminor 88.8 8 395656d40170cc64 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench dminor 88.8 9 2c7e78cad283f423 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench dminor 88.8 10 8d046fd16a3a123a Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench dminor 88.8 9 2c7e78cad283f423 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench dminor 88.8 10 8d046fd16a3a123a Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench dminor 88.8 11 6dd03860927b97eb Chime
 bench dminor 88.8 12 99b6fea0763661d3 Chime,Pluck
-bench dminor 88.8 13 b4917c616a9083a7 Chime,Pluck,BrassPd,BrassSaw
-bench dminor 88.8 14 a832e9a38786a0bc Chime,Pluck,BrassPd,BrassSaw
-bench dminor 88.8 15 504b920f2d58991e Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench dminor 88.8 16 20cb1223d10a101f Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench dminor 88.8 17 2a8afd2d87beeab9 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench dminor 88.8 13 b4917c616a9083a7 Chime,Pluck,Brass
+bench dminor 88.8 14 a832e9a38786a0bc Chime,Pluck,Brass
+bench dminor 88.8 15 504b920f2d58991e Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench dminor 88.8 16 20cb1223d10a101f Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench dminor 88.8 17 2a8afd2d87beeab9 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench dminor 88.8 18 b23d1ffe4ef36ee8 Burst,Singer
 bench dminor 88.8 19 233283a7a10595f6 Burst,Singer,Hiss
 bench dminor 88.8 20 8e61a8945400ae17 Burst,Singer
@@ -3055,14 +3055,14 @@ bench dminor 88.8 34 54671985d36110cc Chime,Glitter
 bench dminor 88.8 35 4a98940c59a20d04 Chime
 bench dminor 88.8 36 6dd03860927b97eb Chime
 bench dminor 88.8 37 99b6fea0763661d3 Chime,Pluck
-bench dminor 88.8 38 b4917c616a9083a7 Chime,Pluck,BrassPd,BrassSaw
-bench dminor 88.8 39 a832e9a38786a0bc Chime,Pluck,BrassPd,BrassSaw
-bench dminor 88.8 40 1c444d7accfafcd9 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench dminor 88.8 38 b4917c616a9083a7 Chime,Pluck,Brass
+bench dminor 88.8 39 a832e9a38786a0bc Chime,Pluck,Brass
+bench dminor 88.8 40 1c444d7accfafcd9 Chime,Pluck,Brass,Choir,Low,Glitter
 bench dminor 88.8 41 30b17925331597e7 Pluck
 bench dminor 88.8 42 6eef2eef92f59d58 Pluck,Chime
 bench dminor 88.8 43 057e5e8740e9a197 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench dminor 88.8 44 cdf8c508ee69b954 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench dminor 88.8 45 a7da0d97bccf108d Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench dminor 88.8 44 cdf8c508ee69b954 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench dminor 88.8 45 a7da0d97bccf108d Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench dminor 88.8 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench dminor 88.8 47 d83246e4052b7b66 Ping,Glass
 bench dminor 88.8 48 72b03b506f124357 Ping,Glass
@@ -3077,9 +3077,9 @@ bench dminor 88.8 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench dminor 88.8 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench dminor 88.8 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench dminor 88.8 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench dminor 88.8 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench dminor 88.8 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench dminor 88.8 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench dminor 88.8 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench dminor 88.8 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench dminor 88.8 63 56df7b2ba007a245 Nib,Snap,Glass
 bench dminor 88.8 64 fda622f456a87a3d Nib,Snap,Knock
 bench dminor 88.8 65 6818ac203604ce9d Snap,Knock
@@ -3093,15 +3093,15 @@ bench fmajor 120 5 8b641ba1dec2ce73 Tick,Pip,Whirr,Wah
 bench fmajor 120 6 051e3041ef14ed3b Pop,PopBody,Pluck
 bench fmajor 120 7 2df1a10a21ccefac Pop,PopBody,Glint,Pluck,Chime
 bench fmajor 120 8 0415c711aee27e62 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench fmajor 120 9 e731a2854f9bd2d5 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench fmajor 120 10 15bfccf3c6f2c8d0 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench fmajor 120 9 e731a2854f9bd2d5 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench fmajor 120 10 15bfccf3c6f2c8d0 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench fmajor 120 11 aa6783814de666a5 Chime
 bench fmajor 120 12 de1637bc51f0f3c7 Chime,Pluck
-bench fmajor 120 13 ca5813b8845cfc73 Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 120 14 f9678b04498cec26 Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 120 15 af9d25404caf1889 Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench fmajor 120 16 f1291c22e929b1df Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench fmajor 120 17 9f7f6c69de17c5f6 SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench fmajor 120 13 ca5813b8845cfc73 Chime,Pluck,Brass
+bench fmajor 120 14 f9678b04498cec26 Chime,Pluck,Brass
+bench fmajor 120 15 af9d25404caf1889 Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench fmajor 120 16 f1291c22e929b1df Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench fmajor 120 17 9f7f6c69de17c5f6 SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench fmajor 120 18 3f9c8ab43da96ace Burst,Singer
 bench fmajor 120 19 5184ce200e21e625 Burst,Singer,Hiss
 bench fmajor 120 20 56040b164be0080b Burst,Singer
@@ -3122,14 +3122,14 @@ bench fmajor 120 34 beb542a2c74fd6a1 Chime,Glitter
 bench fmajor 120 35 722f872486def318 Chime
 bench fmajor 120 36 aa6783814de666a5 Chime
 bench fmajor 120 37 de1637bc51f0f3c7 Chime,Pluck
-bench fmajor 120 38 ca5813b8845cfc73 Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 120 39 f9678b04498cec26 Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 120 40 973fd3d3cf418ccb Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench fmajor 120 38 ca5813b8845cfc73 Chime,Pluck,Brass
+bench fmajor 120 39 f9678b04498cec26 Chime,Pluck,Brass
+bench fmajor 120 40 973fd3d3cf418ccb Chime,Pluck,Brass,Choir,Low,Glitter
 bench fmajor 120 41 6df50f16f965b360 Pluck
 bench fmajor 120 42 3f3545a85600e953 Pluck,Chime
 bench fmajor 120 43 e869574da4a488c6 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench fmajor 120 44 3400c3bc0bdf5d99 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench fmajor 120 45 6e8d4d3ca34da60c Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench fmajor 120 44 3400c3bc0bdf5d99 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench fmajor 120 45 6e8d4d3ca34da60c Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench fmajor 120 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench fmajor 120 47 d83246e4052b7b66 Ping,Glass
 bench fmajor 120 48 72b03b506f124357 Ping,Glass
@@ -3144,9 +3144,9 @@ bench fmajor 120 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench fmajor 120 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench fmajor 120 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench fmajor 120 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench fmajor 120 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench fmajor 120 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench fmajor 120 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench fmajor 120 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench fmajor 120 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench fmajor 120 63 56df7b2ba007a245 Nib,Snap,Glass
 bench fmajor 120 64 fda622f456a87a3d Nib,Snap,Knock
 bench fmajor 120 65 6818ac203604ce9d Snap,Knock
@@ -3160,15 +3160,15 @@ bench fmajor 88.8 5 8b641ba1dec2ce73 Tick,Pip,Whirr,Wah
 bench fmajor 88.8 6 d419a01901d2a62d Pop,PopBody,Pluck
 bench fmajor 88.8 7 19c8928011d14057 Pop,PopBody,Glint,Pluck,Chime
 bench fmajor 88.8 8 dba0bf9021c8d815 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC
-bench fmajor 88.8 9 4b9e146fc1fc1289 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Pad
-bench fmajor 88.8 10 56d79809e89af53f Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,BrassPd,BrassSaw,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
+bench fmajor 88.8 9 4b9e146fc1fc1289 Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Pad
+bench fmajor 88.8 10 56d79809e89af53f Pop,PopBody,Glint,CoinA,Pluck,Chime,Clack,Thud,Ching,CoinB,CoinC,Brass,Glitter,Burst,Singer,Hiss,Whoosh,Low,Pad
 bench fmajor 88.8 11 c11d289c6a55f8f9 Chime
 bench fmajor 88.8 12 1420a5cf33052151 Chime,Pluck
-bench fmajor 88.8 13 03537c22c5404039 Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 88.8 14 a973437f3b0a20db Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 88.8 15 091755a2ec49121d Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter,Burst,Singer,Hiss
-bench fmajor 88.8 16 f4f9f8695a447c2c Chime,CoinB,CoinA,CoinC,BrassPd,BrassSaw,Low,Glitter
-bench fmajor 88.8 17 6151cd2ea864096b SlamKick,SlamClap,SlamCrash,Choir,BrassPd,BrassSaw,Low,Chime,CoinB,CoinC,CoinA,Glitter
+bench fmajor 88.8 13 03537c22c5404039 Chime,Pluck,Brass
+bench fmajor 88.8 14 a973437f3b0a20db Chime,Pluck,Brass
+bench fmajor 88.8 15 091755a2ec49121d Chime,Pluck,Brass,Choir,Low,Glitter,Burst,Singer,Hiss
+bench fmajor 88.8 16 f4f9f8695a447c2c Chime,CoinB,CoinA,CoinC,Brass,Low,Glitter
+bench fmajor 88.8 17 6151cd2ea864096b SlamKick,SlamClap,SlamCrash,Choir,Brass,Low,Chime,CoinB,CoinC,CoinA,Glitter
 bench fmajor 88.8 18 96743d55b33b1168 Burst,Singer
 bench fmajor 88.8 19 1156b8302ab80c44 Burst,Singer,Hiss
 bench fmajor 88.8 20 1d58bf6ff9a3de4b Burst,Singer
@@ -3189,14 +3189,14 @@ bench fmajor 88.8 34 beb542a2c74fd6a1 Chime,Glitter
 bench fmajor 88.8 35 be4741ae940e2bcd Chime
 bench fmajor 88.8 36 c11d289c6a55f8f9 Chime
 bench fmajor 88.8 37 1420a5cf33052151 Chime,Pluck
-bench fmajor 88.8 38 03537c22c5404039 Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 88.8 39 a973437f3b0a20db Chime,Pluck,BrassPd,BrassSaw
-bench fmajor 88.8 40 0d9991f6a2e37efa Chime,Pluck,BrassPd,BrassSaw,Choir,Low,Glitter
+bench fmajor 88.8 38 03537c22c5404039 Chime,Pluck,Brass
+bench fmajor 88.8 39 a973437f3b0a20db Chime,Pluck,Brass
+bench fmajor 88.8 40 0d9991f6a2e37efa Chime,Pluck,Brass,Choir,Low,Glitter
 bench fmajor 88.8 41 5e7b2af25e41b7b9 Pluck
 bench fmajor 88.8 42 957a9dfc94a87584 Pluck,Chime
 bench fmajor 88.8 43 3368758efbb5f383 Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC
-bench fmajor 88.8 44 4017ae25e503d53a Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw
-bench fmajor 88.8 45 04754bff150c03fc Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,BrassPd,BrassSaw,Glitter
+bench fmajor 88.8 44 4017ae25e503d53a Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass
+bench fmajor 88.8 45 04754bff150c03fc Pluck,Chime,Clack,Thud,Ching,CoinA,CoinB,CoinC,Brass,Glitter
 bench fmajor 88.8 46 185e7c77eb10e5de Rustle,Air,Snap,Knock,Crack
 bench fmajor 88.8 47 d83246e4052b7b66 Ping,Glass
 bench fmajor 88.8 48 72b03b506f124357 Ping,Glass
@@ -3211,9 +3211,9 @@ bench fmajor 88.8 56 4ebcfe2e3e31af4d Nib,Snap,Bell,Hum
 bench fmajor 88.8 57 69e572cc12fe7046 Nib,Bell,Glass,Hum
 bench fmajor 88.8 58 a2f6d86984f48b96 Thump,Crack,Nib,Snap,Plucked
 bench fmajor 88.8 59 73c94c998a9a3183 Thump,Crack,Nib,Snap,Bell,Plucked
-bench fmajor 88.8 60 4032a9bb01d4054d Thump,Crack,Nib,Snap,BrassSaw,BrassPd,Bell,Glass
+bench fmajor 88.8 60 4c11902cedd02b07 Thump,Crack,Nib,Snap,Brass,Bell,Glass
 bench fmajor 88.8 61 a64bbf6e1ca59025 Rush,Thump,Crack
-bench fmajor 88.8 62 4bfde6cbce9d5e74 Rush,Thump,Crack,Roll,BrassSaw,BrassPd,Glass
+bench fmajor 88.8 62 c84b047c7137aa0d Rush,Thump,Crack,Roll,Brass,Glass
 bench fmajor 88.8 63 56df7b2ba007a245 Nib,Snap,Glass
 bench fmajor 88.8 64 fda622f456a87a3d Nib,Snap,Knock
 bench fmajor 88.8 65 6818ac203604ce9d Snap,Knock

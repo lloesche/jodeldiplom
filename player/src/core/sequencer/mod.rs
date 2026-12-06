@@ -43,7 +43,7 @@ use super::keymap::Op;
 use super::{Effect, Side, State};
 use crate::jingle::cursor::{Focus, On};
 use crate::jingle::edit::Row;
-use crate::jingle::{Jingle, Toml};
+use crate::jingle::Jingle;
 use crate::library::Entry;
 
 pub(crate) use library::JingleLibrary;
@@ -126,13 +126,13 @@ pub enum SeqAction {
 
 /// The jingles listed: the library's, those whose names hold the search
 /// (case aside).
-pub fn listed(state: &State) -> impl Iterator<Item = &Entry<Toml>> + '_ {
+pub fn listed(state: &State) -> impl Iterator<Item = &Entry> + '_ {
     header::listed::<JingleLibrary>(state)
 }
 
 /// The jingle selected ([`header::selected`]: the one named, else the
 /// first listed; none while the one named is waited for).
-pub fn selected(state: &State) -> Option<&Entry<Toml>> {
+pub fn selected(state: &State) -> Option<&Entry> {
     header::selected::<JingleLibrary>(state)
 }
 

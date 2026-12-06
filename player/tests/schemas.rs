@@ -117,9 +117,7 @@ fn the_layout_is_pinned() {
     text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::events::FILE);
     text += &format!("{themes}/<theme>/{}\n", jodeldiplom::themes::swaps::FILE);
     let instruments = jodeldiplom::store::dirs::INSTRUMENTS;
-    for kind in jodeldiplom::instruments::Kind::ALL {
-        text += &format!("{instruments}/<instrument>.{}\n", kind.extension());
-    }
+    text += &format!("{instruments}/<instrument>.txt\n");
     let jingles = jodeldiplom::store::dirs::JINGLES;
     text += &format!("{jingles}/<jingle>.toml\n");
     pinned(&cache::LAYOUT, "txt", cache::LAYOUT.wrap(&text).as_bytes());
@@ -381,22 +379,39 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
-    use jodeldiplom::instruments::{from_text, from_v1_text, to_text};
-    // The bubble's pop edited: a longer decay, more reverb, mono.
-    let built = jodeldiplom::instruments::built_in_patch("Pop").unwrap();
+    use jodeldiplom::instruments::{built_in, built_in_patch, from_v1_text, Instrument, Layer};
+    // The bubble's pop edited (a longer decay, more reverb, mono), with
+    // the air under it as a second layer.
+    let built = built_in_patch("Pop").unwrap();
     let mut pop = built;
     pop.adsr.decay = 0.25;
     pop.reverb = 0.3;
     pop.mono = true;
-    let kept = pinned(&cache::PATCH, "txt", to_text(&pop).as_bytes());
+    let air = built_in_patch("Air").unwrap();
+    let layers = vec![
+        Layer {
+            label: "Pop".into(),
+            patch: pop,
+        },
+        Layer {
+            label: "Air".into(),
+            patch: air,
+        },
+    ];
+    let both = Instrument::new("Pop", layers).unwrap();
+    let kept = pinned(&cache::PATCH, "txt", both.to_text().as_bytes());
     let kept = String::from_utf8(kept).unwrap();
-    assert_eq!(from_text(&kept, Some(built)), Some(pop));
-    // The sample of this version reads as a sound's file.
-    let now = std::fs::read_to_string(sample(&cache::PATCH, cache::PATCH.version, "txt")).unwrap();
-    assert_eq!(from_text(&now, Some(built)), Some(pop));
-    // The user's work: every version's sample is still read (version 1's
-    // theme and atom read past), and so is a file without a header.
-    for version in 1..=cache::PATCH.version {
+    let under = built_in("Pop").unwrap();
+    assert_eq!(
+        Instrument::from_text("Pop", &kept, Some(&under)),
+        Some(both)
+    );
+    // A plain one's file of this version is its patch, as version 2's.
+    let plain = Instrument::plain("Pop", pop).to_text();
+    assert_eq!(from_v1_text(&plain, Some(built)), Some(pop));
+    // The user's work: every older version's sample is still read (version
+    // 1's theme and atom read past), and so is a file without a header.
+    for version in 1..cache::PATCH.version {
         let text = std::fs::read_to_string(sample(&cache::PATCH, version, "txt")).unwrap();
         assert_eq!(
             from_v1_text(&text, Some(built)),
@@ -405,7 +420,7 @@ fn patch_files_are_pinned_and_every_version_is_read() {
         );
     }
     assert_eq!(
-        from_text(&headerless(kept.as_bytes()), Some(built)),
+        from_v1_text(&headerless(plain.as_bytes()), Some(built)),
         Some(pop)
     );
 }

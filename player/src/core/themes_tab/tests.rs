@@ -156,7 +156,7 @@ fn a_swap_is_added_heard_and_deleted() {
     op(&mut state, Op::Open);
     let from = pick::shown(&state);
     assert!(from.iter().any(|c| c.name == "Chime"));
-    assert!(from.iter().any(|c| c.name == "Brass" && c.layered));
+    assert!(from.iter().any(|c| c.name == "Brass"));
     themes(&mut state, ThemesAction::Choose("Chime".into()));
     let open = state
         .themes_tab
@@ -166,7 +166,7 @@ fn a_swap_is_added_heard_and_deleted() {
     assert_eq!(open.pick, Pick::To("Chime".into()));
     let to = pick::shown(&state);
     assert_eq!(to[open.list.cursor].name, "Chime", "on itself");
-    assert!(to.iter().all(|c| !c.layered));
+    assert!(to.iter().any(|c| c.name == "Brass"), "any instrument");
     // Itself chosen: nothing to swap.
     assert!(themes(&mut state, ThemesAction::Choose("Chime".into())).is_empty());
     op(&mut state, Op::Bottom);

@@ -14,7 +14,6 @@ use super::choices::{Entry, List, Mark};
 use crate::core::themes_tab::{self, Choice, Pick, Section, SwapRow};
 use crate::core::State;
 use crate::events::{By, EventId};
-use crate::instruments::Kind;
 use crate::library::Origin;
 use crate::theme::Theme;
 use crate::themes::table::{Mapped, Resolved};
@@ -73,8 +72,6 @@ pub struct SwapView {
     pub k: usize,
     /// The instrument swapped.
     pub instrument: String,
-    /// Whether it is a layered one.
-    pub layered: bool,
     /// What it is swapped for.
     pub to: String,
     /// Where the swap comes from, said.
@@ -211,12 +208,10 @@ fn swaps(state: &State) -> Vec<SwapView> {
         SwapRow::Swap(i) => Some(i),
         SwapRow::Add => None,
     };
-    let shelf = &state.catalog.shelf;
     (themes_tab::swaps(state).into_iter().enumerate())
         .map(|(k, r)| SwapView {
             k,
             instrument: r.key.clone(),
-            layered: shelf.entry(&r.key).is_some_and(|e| e.kind == Kind::Layered),
             to: r.value.clone(),
             from: from_said(r),
             reset: r.user_mapped().then(|| {
@@ -232,18 +227,14 @@ fn swaps(state: &State) -> Vec<SwapView> {
         .collect()
 }
 
-/// What a choice is, in a few words: a layered instrument, an edited
-/// built-in one, the user's own.
+/// What a choice is, in a word: an edited built-in one, the user's own.
 fn detail(c: &Choice) -> String {
-    let origin = match c.origin {
-        Origin::BuiltIn => None,
-        Origin::Edited => Some("edited"),
-        Origin::Own => Some("yours"),
+    let said = match c.origin {
+        Origin::BuiltIn => "",
+        Origin::Edited => "edited",
+        Origin::Own => "yours",
     };
-    let said: Vec<&str> = (c.layered.then_some("layered").into_iter())
-        .chain(origin)
-        .collect();
-    said.join(" · ")
+    said.to_owned()
 }
 
 /// The list open, if one is.

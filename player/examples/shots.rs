@@ -1120,7 +1120,7 @@ fn main() {
                 let mut s = state.clone();
                 s.side = Side::Synth;
                 jodeldiplom::core::update(&mut s, Action::Synth(SynthAction::Pick("Pop".into())));
-                let pop = s.patches.patch("Pop").unwrap();
+                let pop = s.instruments.get("Pop").unwrap().plain_patch().unwrap();
                 let knob = |key: &str| pop.find(key).unwrap().k;
                 for a in [
                     SynthAction::Slide {

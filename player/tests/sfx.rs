@@ -475,7 +475,7 @@ fn the_synth_tab_plays_the_instrument_selected() {
     // side, its first frame the one heard as it is cued.
     let made = |name: &str, at: usize, phase: usize| {
         let (_, mut synth) = Conductor::new(RATE, &CLASSIC);
-        let patch = state.patches.patch(name).unwrap();
+        let patch = state.instruments.get(name).unwrap().plain_patch().unwrap();
         assert!(synth.set_patch(audition(0), patch));
         let mut out = Shifted {
             synth: &mut synth,
@@ -554,10 +554,14 @@ fn the_synth_is_told_a_patch_once_when_it_changes() {
     let own = frame(&state);
     assert!(own > made, "another theme: its own instruments told");
     assert_eq!(frame(&state), own, "once");
-    (state.patches).edit(&mut state.history, "Halloween Pop", |p| p.level += 6.0);
+    (state.instruments).edit(&mut state.history, "Halloween Pop", |i| {
+        i.patch_mut(0).unwrap().level += 6.0;
+    });
     assert_eq!(frame(&state), own + 1, "an edit: once");
     assert_eq!(frame(&state), own + 1);
-    state.patches.revert(&mut state.history, "Halloween Pop");
+    state
+        .instruments
+        .revert(&mut state.history, "Halloween Pop");
     assert_eq!(frame(&state), own + 2, "set back: once again");
     assert_eq!(effects.view().missed, 0);
 }

@@ -73,7 +73,7 @@ The player keeps two folders (`store/dirs.rs`):
 | Folder | What | Where |
 |---|---|---|
 | Settings | `config.toml`, the session and the saved queues, the karaoke recordings, the record of a data move under way | fixed: `%APPDATA%\Jodeldiplom`, `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom` (`$XDG_CONFIG_HOME`); with `--config FILE`, that file's folder |
-| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt` or `.layers`), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
+| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and cut-out and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt`, its layers in it), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
 
 **A song's folder.** Everything kept about a song is in one folder,
 `songs/ab/cd/abcd…`, named by the song's key: the 128-bit xxh3 of the
@@ -1809,75 +1809,69 @@ The capitals keep their commands here (`M` the beat pulse, `S` stop);
 ### The Synth tab
 
 The Synth tab (`tab` to it, after the Mixer) is a synth and nothing else:
-it knows nothing of themes or the game, it makes **instruments**, each a
-single sound saved by name. On the left the instrument library, one
+it knows nothing of themes or the game, it makes **instruments**, each
+saved by name: one to eight sounds struck together, its **layers**, each
+a patch of the synth held in the instrument's own file (a plain one is
+an instrument of one layer). On the left the instrument library, one
 list: the built-in instruments, then your own (marked "yours"), a
-built-in one you edited marked "edited", a layered one marked too, one
-with edits not saved with a dot, each with a ▶ that plays it once. `/`
-(or a click on the field over it) searches it by name. A click or the
-arrows load an instrument into the editor in the middle: its engine (a
-segmented choice of the synth's ten), its envelope (its curve beside its
-four sliders) and its parameters in their groups, each a slider over its
-range, a choice or a switch, a value off the instrument beneath (as
-built; your own: as saved) in the accent. A layered instrument (the
-brass: two patches struck together) shows its layers, each edited on its
-own; a patch shows itself as its one layer.
+built-in one you edited marked "edited", one of several layers marked
+"layered", one with edits not saved with a dot, each with a ▶ that plays
+it once. `/` (or a click on the field over it) searches it by name. A
+click or the arrows load an instrument into the editor in the middle:
+its layers, and the one shown's engine (a segmented choice of the
+synth's ten), its envelope (its curve beside its four sliders) and its
+parameters in their groups, each a slider over its range, a choice or a
+switch, a value off the layer beneath (as built; your own: as saved) in
+the accent. Each layer is edited on its own; one not as saved is marked.
 
 Under the layers their actions, each faded where it does nothing, and a
-▶ that plays the layer shown alone (`core::synth_tab::layers`):
+▶ that plays the layer shown alone (`core::synth_tab::layers`). They
+work on every instrument, built in or your own:
 
 - **Add layer** (`+`) opens a list over the patch, searched as you type:
-  **New layer** (a patch on the engine shown at its defaults, named after
-  the instrument and a number, `Brass 1`; it is yours once saved) and the
-  library's instruments that are one patch, not the instrument itself and
-  not one of its layers already (a layer is never layered, so no
-  instrument is ever a layer of itself). The one chosen is shown. On a
-  patch of your own, Add layer makes it layered: its patch is kept as a
-  new layer named the same way (`Glow 1`, its edits with it), with the
-  new one. An instrument has 8 layers at most (as many as the keyboard
-  plays at once). A built-in patch is not made layered
-  (save it as your own first), nor a patch that is a layer of another.
-- **Swap** (`L`) swaps the layer shown for another, from the same list
-  (renaming the instrument itself stays the header's Rename).
-- **Take out** (`-`) takes the layer shown out (its instrument stays in
-  the library); the last layer stays, so a layered instrument strikes one
-  at least (`ctrl+z` takes a patch made layered back to one patch).
+  **New layer** (a patch on the engine shown at its defaults, labelled
+  after its engine) and every other instrument of the library. Another
+  instrument's layers are **copied** in as they are now (a plain one's
+  labelled after it, the brass's as its own two; a label taken is
+  numbered, `Chime 2`): editing that instrument later does not change the
+  copy. The first one added is shown. An instrument has 8 layers at most
+  (as many as the keyboard plays at once): one that would take it past
+  that is refused, and why is said.
+- **Swap** (`L`) puts another choice of the same list in the place of the
+  layer shown (renaming the instrument itself stays the header's Rename).
+- **Take out** (`-`) takes the layer shown out; the last layer stays, and
+  an instrument taken down to one is plain again.
 
-The layers all sound together, so they are kept in order by name, easy
-to find. Each is an edit of the instrument's layers, one step of the tab's history,
-saved, set back and dropped with its other edits: Save writes the layers
-with every patch of theirs that has edits (a new layer among them) as one
-change through a journal, whole or not at all (`instruments/Brass.layers`
-over the built-in one; a patch of yours made layered becomes
-`Glow.layers`, its patch `Glow 1.txt`, its `Glow.txt` gone); As built
-takes a built-in instrument's layers back as built (a new layer stays an
-instrument of yours); Discard edits drops them. The keyboard and the ▶
-play the layers as edited; the game plays them as saved.
+The layers all sound together, so they are kept in order by label, easy
+to find. Each action is an edit of the instrument, one step of the
+tab's history, saved, set back and dropped with its other edits: Save
+writes the instrument whole (`instruments/Brass.txt` over the built-in
+one, a section a layer); As built takes a built-in instrument back as
+built; Discard edits drops them. No instrument is ever made for a layer,
+and no instrument names another. The keyboard and the ▶ play the layers
+as edited; the game plays them as saved.
 
 The header names the instrument and holds its actions, each faded where
 it does nothing to it: **New** (an instrument on the engine shown, at
 its defaults), **Save** (a built-in instrument's edit is kept as your
 file over it, `instruments/<instrument>.txt` in the data folder, read
 over the built-in one at every start; your own is written again),
-**Save as** (the instrument as it is now as a new one of your own; a
-layered one's edited layers are copied with it, named after the new
-instrument and the rest of the layer's name, `BrassPd` of `Brass` saved
-as `Horns` being `Horns Pd`, the other layers staying the originals),
+**Save as** (the instrument as it is now, every layer, as a new one of
+your own; its edits not saved go with the copy),
 **As built** (lit whenever a built-in instrument is not as built: its
 edits not saved dropped and your file over it taken away, the question
 saying which of them goes; `ctrl+z` brings the edits back), **Discard
 edits** (what is not saved dropped; `ctrl+z` brings it back), **Rename**
 (your own instruments only; the jingles and the themes' swaps naming it
 follow it) and **Delete** (your own instruments only, and not one a
-layered instrument plays, saved or as its layers are edited, nor a jingle
-or a theme's swap). A name is asked
+jingle or a theme's swap plays). A name is asked
 in the header and checked as you write it (a name another instrument
 has, case aside, or one a file cannot have, is refused, and why is
 said); Delete and As built ask first. The Sequencer tab's header is the
 same. See `docs/themes.md` for the files.
 
 At the foot a keyboard of two octaves from C4 plays the instrument
-selected, as edited (a layered one on all its layers): a press holds the
+selected, as edited (every layer of it): a press holds the
 key under the pointer (sliding from key to key), and the computer's keys
 play it too, each note held as long as its key, the letters written on
 the keys they play.
@@ -1889,7 +1883,7 @@ the keys they play.
 | `home` `end` | the first, the last instrument |
 | `enter` | play the instrument once (middle C) |
 | `/` | search the instruments by name (`enter` keeps it, `esc` clears it) |
-| `←` `→` | a layered instrument's layer before, after |
+| `←` `→` | the instrument's layer before, after |
 | `+` (or `=`) | add a layer (a list opens: type to search it, `enter` chooses, `esc` clears the search, then closes it) |
 | `L` | swap the layer shown for another (the list opens) |
 | `-` | take the layer shown out |
@@ -2100,7 +2094,7 @@ A keep that cannot be written is said and stays an edit.
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
-| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, a patch as the synth writes it as text, or a layered instrument) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; the lyrics editor's where every change of a song's lyrics passes, `core::lyric_edit`, and put back by the editor on that song) |
+| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, each one to eight layers, every one a patch as the synth writes it as text, in one file) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; the lyrics editor's where every change of a song's lyrics passes, `core::lyric_edit`, and put back by the editor on that song) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |

@@ -1,6 +1,6 @@
 //! The Synth tab's instrument library: the search over the list (`/`, or a
 //! click on it, types it), then a row an instrument, the selected one with the
-//! accent's bar: a layered instrument, an edited built-in one and the user's
+//! accent's bar: one of several layers, an edited built-in one and the user's
 //! own each marked with a tag, one with edits not saved with the accent's
 //! dot, ▶ last to hear it once; a click loads one into the editor.
 
@@ -13,7 +13,6 @@ use crate::gui::look::{self, size, space, Tone};
 use crate::gui::screens::header;
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
-use crate::instruments::Kind;
 use crate::library::Origin;
 use crate::view::header::origin_said;
 use crate::view::synth::{InstrumentRow, SynthView};
@@ -91,7 +90,7 @@ fn instrument_row<'a>(r: &InstrumentRow) -> Element<'a, Message> {
         .wrapping(text::Wrapping::None)
         .width(Fill);
     let mut line = row![name].spacing(space::S).align_y(Alignment::Center);
-    if r.kind == Kind::Layered {
+    if r.layers > 1 {
         line = line.push(widgets::tag("layered", Tone::Faint));
     }
     if let Some(said) = origin_said(r.origin) {

@@ -276,7 +276,7 @@ pub enum Op {
     SynthDelete,
     /// Synth: drop the instrument's edits not saved yet.
     SynthDiscard,
-    /// Synth: a layer added (the list to choose it from opened; a patch of the user's made layered).
+    /// Synth: a layer added (the list to choose it from opened).
     SynthAddLayer,
     /// Synth: the layer shown swapped for another (the list opened).
     SynthReplaceLayer,

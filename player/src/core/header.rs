@@ -279,15 +279,12 @@ pub(crate) trait Desk {
     fn shown(_state: &mut State, _name: &str) {}
 }
 
-/// An item of `D`'s library as its list has it.
-pub(crate) type EntryOf<D> = Entry<<<D as Desk>::Item as Item>::Kind>;
-
 /// The items `page up` and `page down` step over.
 const PAGE: isize = 10;
 
 /// The items `D`'s tab lists: the library's, those whose names hold the
 /// search (case aside).
-pub(crate) fn listed<D: Desk>(state: &State) -> impl Iterator<Item = &EntryOf<D>> + '_ {
+pub(crate) fn listed<D: Desk>(state: &State) -> impl Iterator<Item = &Entry> + '_ {
     let search = D::search(state);
     (D::shelf(state).entries().iter()).filter(move |e| Search::finds(search, &e.name))
 }
@@ -295,7 +292,7 @@ pub(crate) fn listed<D: Desk>(state: &State) -> impl Iterator<Item = &EntryOf<D>
 /// The item selected on `D`'s tab: the one named, else (none named, or
 /// one the library does not have and none waited for) the first listed;
 /// none while the one named is waited for.
-pub(crate) fn selected<D: Desk>(state: &State) -> Option<&EntryOf<D>> {
+pub(crate) fn selected<D: Desk>(state: &State) -> Option<&Entry> {
     let shelf = D::shelf(state);
     let first = || {
         listed::<D>(state)

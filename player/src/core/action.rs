@@ -781,8 +781,7 @@ pub enum Bench {
 /// What the bench strikes a note on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Struck {
-    /// An instrument by its name: its patches as the book has them (a
-    /// layered one's each layer; [`crate::core::book::InstrumentBook::struck`]).
+    /// An instrument by its name: its layers' patches as the book has them.
     Instrument(String),
     /// These patches, together (an instrument as a theme plays it).
     Patches(Vec<jodel_synth::Patch>),

@@ -4,7 +4,7 @@
 //! and its actions: [`header`]; the prompt in their place while a name is
 //! written or a removal confirmed), the instrument library down the left
 //! ([`instruments`]: the search over the list, a click loads an instrument), the
-//! instrument's patch in the middle ([`patch`]: a layered instrument's layers,
+//! instrument's patch in the middle ([`patch`]: the instrument's layers,
 //! the shown one's engine, its envelope's curve and sliders, its parameters),
 //! and the keyboard across the foot (two octaves from C4, the keys held
 //! lit, the computer's keys written on theirs). A slider's press holds the

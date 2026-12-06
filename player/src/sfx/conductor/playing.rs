@@ -824,8 +824,12 @@ mod tests {
             .unwrap();
         let stinger = stage.jingles().at(place);
         let all = heard(place, Filter::ALL);
-        let pluck = slots.slot("Pluck").unwrap();
-        let chime = slots.slot("Chime").unwrap();
+        let pluck = slots
+            .slot(&crate::sfx::conductor::Sound::plain("Pluck"))
+            .unwrap();
+        let chime = slots
+            .slot(&crate::sfx::conductor::Sound::plain("Chime"))
+            .unwrap();
         // The arpeggio: the last track of plucks, its notes in sixteenths.
         let arpeggio = (stinger.tracks().iter())
             .rposition(|t| matches!(t, Track::Notes(n) if n.instrument == "Pluck" && n.lasts))
@@ -885,7 +889,9 @@ mod tests {
             heard(place, filter)
         };
         let whoosh = alone("payout", &|n| n.instrument == "Whoosh");
-        let slot = slots.slot("Whoosh").unwrap();
+        let slot = slots
+            .slot(&crate::sfx::conductor::Sound::plain("Whoosh"))
+            .unwrap();
         assert!(!whoosh.is_empty(), "silent alone");
         assert!(
             whoosh.iter().all(|&n| n == (slot, 48_000 - 24_000)),

@@ -103,9 +103,10 @@ fn frames_until(gui: &mut Gui, what: &str, done: impl Fn(&Gui) -> bool) {
     }
 }
 
-/// The patch the tab shows, and whose it is.
+/// The patch the tab shows, and its layer's label.
 fn patch_shown(state: &State) -> (String, jodel_synth::Patch) {
-    synth_tab::layer(state).expect("a patch shown")
+    let l = synth_tab::layer(state).expect("a patch shown");
+    (l.label.clone(), l.patch)
 }
 
 /// The tab opens from its tab; a click on an instrument in the library loads
@@ -167,9 +168,7 @@ fn the_layer_strip_adds_takes_out_and_swaps_layers() {
         return;
     };
     let names = |gui: &Gui| -> Vec<String> {
-        (synth_tab::patches(shown(gui)).into_iter())
-            .map(|(n, _)| n)
-            .collect()
+        synth_tab::instrument(shown(gui)).map_or_else(Vec::new, |i| i.labels())
     };
     assert_eq!(names(&gui), ["BrassPd", "BrassSaw"]);
     let opened = click(&mut gui, synth::layer_ask_id(LayerAsk::Add));
@@ -258,7 +257,13 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
     // Saved: written down as it is.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("Save"));
-    assert_eq!(shown(&gui).patches.kept(&name), Some(&edited));
+    let kept = |gui: &Gui| {
+        shown(gui)
+            .instruments
+            .kept(&name)
+            .and_then(|i| i.plain_patch())
+    };
+    assert_eq!(kept(&gui), Some(edited));
     // As built: asked first; confirmed, as built, nothing kept.
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::action_id("As built"));
@@ -266,10 +271,10 @@ fn a_synth_slider_edits_the_patch_saved_then_set_back() {
         shown(&gui).synth.header.prompt.as_ref().map(|p| p.ask),
         Some(Ask::AsBuilt)
     );
-    assert_eq!(shown(&gui).patches.kept(&name), Some(&edited), "not yet");
+    assert_eq!(kept(&gui), Some(edited), "not yet");
     let _ = gui.update(Message::Frame(Instant::now()));
     click(&mut gui, synth::PROMPT_OK);
-    assert!(shown(&gui).patches.is_empty());
+    assert!(shown(&gui).instruments.is_empty());
     assert_eq!(patch_shown(shown(&gui)).1, built);
 }
 

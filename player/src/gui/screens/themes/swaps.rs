@@ -1,6 +1,6 @@
 //! The Themes tab's swaps: every swap in effect in the theme a row on a
-//! scrolled panel ([`table`]), each the instrument swapped (a layered one
-//! marked), what it is swapped for on its chip (the list of its kind), ▶
+//! scrolled panel ([`table`]), each the instrument swapped, what it is
+//! swapped for on its chip (the list of the instruments), ▶
 //! to hear the instrument and then what it is swapped for, the user's own
 //! line set back (or, with none beneath it, deleted), where the swap
 //! comes from; last the row that adds a swap.
@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Fill, Padding, Widget as _};
 use super::act;
 use super::table::{self, TableRow};
 use crate::core::themes_tab::{Pick, Row, Section, ThemesAction};
-use crate::gui::look::{self, size, space, Tone};
+use crate::gui::look::{self, size, space};
 use crate::gui::widgets;
 use crate::gui::window::Message;
 use crate::view::themes::{SwapView, ThemesView};
@@ -48,16 +48,13 @@ pub fn view<'a>(m: &ThemesView) -> Element<'a, Message> {
     table::panel(list, ROWS)
 }
 
-/// A swap's row: the instrument (layered marked), the arrow, what it is
-/// swapped for, ▶, its set-back, where it comes from.
+/// A swap's row: the instrument, the arrow, what it is swapped for, ▶, its
+/// set-back, where it comes from.
 fn swap_row<'a>(r: &SwapView) -> Element<'a, Message> {
     let section = Section::Swaps;
-    let mut name = row![table::name(r.selected, r.instrument.clone(), Fill)]
+    let name = row![table::name(r.selected, r.instrument.clone(), Fill)]
         .spacing(space::XS)
         .align_y(Alignment::Center);
-    if r.layered {
-        name = name.push(widgets::tag("layered", Tone::Faint));
-    }
     let key = r.instrument.clone();
     table::view(TableRow {
         table: section,

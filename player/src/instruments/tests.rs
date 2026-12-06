@@ -14,26 +14,35 @@ fn library(dir: &jodel_testkit::TempDir) -> (Library<Instrument>, PathBuf) {
     (Library::<Instrument>::open(&user), user)
 }
 
-/// The built-in instruments: one named like each atom, a patch, Brass layered
-/// of two of them, and the themes' own variants; each reads, and every
-/// patch is whole (read over its engine's defaults). The list holds them
-/// in their names' order, none of them edited.
+/// The built-in plain instrument `name`'s patch.
+fn patch(name: &str) -> Patch {
+    built_in_patch(name).unwrap()
+}
+
+/// A layer labelled `label` of `patch`.
+fn layer(label: &str, patch: Patch) -> Layer {
+    let label = label.to_owned();
+    Layer { label, patch }
+}
+
+/// The built-in instruments: one named like each atom (Brass of two
+/// layers, the rest plain), and the themes' own variants; each reads,
+/// whole (every layer read over its engine's defaults). The list holds
+/// them in their names' order, none of them edited.
 #[test]
 fn the_built_in_instruments_are_the_game_s() {
     let instruments = Instruments::built_in();
     for atom in Atom::ALL {
         let entry = instruments.entry(atom.name()).unwrap();
-        assert_eq!((entry.kind, entry.origin), (Kind::Patch, Origin::BuiltIn));
+        assert_eq!(entry.origin, Origin::BuiltIn);
+        assert!(built_in(atom.name()).is_some(), "{}", atom.name());
     }
-    assert_eq!(
-        instruments.get("Brass"),
-        Some(Instrument::Layers(vec![
-            "BrassPd".into(),
-            "BrassSaw".into()
-        ]))
-    );
-    assert!(instruments.patch("Winter Chime").is_some());
-    assert!(instruments.patch("Halloween Pop").is_some());
+    let brass = instruments.get("Brass").unwrap();
+    assert_eq!(brass.labels(), ["BrassPd", "BrassSaw"]);
+    let engines: Vec<&str> = brass.patches().map(|p| p.engine.engine()).collect();
+    assert_eq!(engines, ["phase", "analog"]);
+    assert!(built_in_patch("Winter Chime").is_some());
+    assert!(built_in_patch("Halloween Pop").is_some());
     let list = instruments.list();
     assert!(list.iter().all(|e| e.origin == Origin::BuiltIn));
     let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
@@ -48,9 +57,7 @@ fn the_built_in_instruments_are_the_game_s() {
             e.name
         );
         assert!(instruments.get(&e.name).is_some(), "{}", e.name);
-        let Some((_, bytes)) = Instrument::built_in().file(&e.name) else {
-            panic!("{}", e.name)
-        };
+        let bytes = Instrument::built_in().file(&e.name).unwrap();
         assert!(!bytes.contains(&b'\r'), "{}: LF line endings", e.name);
     }
     assert_eq!(instruments.entry("Kazoo"), None);
@@ -58,43 +65,42 @@ fn the_built_in_instruments_are_the_game_s() {
     assert_eq!(instruments.clash("chime").as_deref(), Some("Chime"));
 }
 
-/// The user's edit of a built-in instrument: read over it (a file naming its
-/// level alone is the built-in instrument a little louder), listed as edited;
-/// one that does not read, or of the other kind (a stray `Brass.txt`), is
-/// as if it were not there; set back, as built again. Saving one of the
-/// other kind, or under another case, is refused.
+/// The user's edit of a built-in instrument: read over it (a file naming
+/// its level alone is the built-in instrument a little louder), listed as
+/// edited; one that does not read is as if it were not there; set back, as
+/// built again. A layered edit of a plain built-in one stands in its place,
+/// each layer read over the built-in layer of its label. Saving under
+/// another case is refused.
 #[test]
 fn an_edit_stands_over_the_built_in_instrument() {
     let dir = jodel_testkit::TempDir::new("instruments-edit");
     let (mut library, user) = library(&dir);
-    let built = library.items().patch("Chime").unwrap();
+    let built = patch("Chime");
     let mut louder = built;
     louder.level += 4.0;
-    library.save("Chime", &Instrument::Patch(louder)).unwrap();
+    library
+        .save("Chime", &Instrument::plain("Chime", louder))
+        .unwrap();
     let file = user.join("Chime.txt");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.starts_with("jodeldiplom-cache patch") && !text.contains('\r'));
+    assert!(text.starts_with("jodeldiplom-cache patch 3") && !text.contains('\r'));
+    assert!(!text.contains("layer "), "a plain one's file is its patch");
     let instruments = library.items().clone();
-    assert_eq!(instruments.patch("Chime"), Some(louder));
+    let chime = || instruments.get("Chime").unwrap().plain_patch();
+    assert_eq!(chime(), Some(louder));
     assert_eq!(
         instruments.as_built("Chime"),
-        Some(Instrument::Patch(built))
+        Some(Instrument::plain("Chime", built))
     );
     assert_eq!(instruments.entry("Chime").unwrap().origin, Origin::Edited);
-    let chime = instruments
-        .list()
-        .into_iter()
-        .find(|e| e.name == "Chime")
-        .unwrap();
-    assert_eq!(chime.origin, Origin::Edited);
     // Its level alone; a file that does not read.
     put(
         &file,
         &format!("engine fm\nvoice level = {}\n", louder.level),
     );
-    assert_eq!(instruments.patch("Chime"), Some(louder));
+    assert_eq!(chime(), Some(louder));
     put(&file, "not an instrument");
-    assert_eq!(instruments.patch("Chime"), Some(built));
+    assert_eq!(chime(), Some(built));
     // Set back.
     library.revert("Chime").unwrap();
     library.revert("Chime").unwrap();
@@ -103,19 +109,23 @@ fn an_edit_stands_over_the_built_in_instrument() {
         library.items().entry("Chime").unwrap().origin,
         Origin::BuiltIn
     );
-    // Of the other kind: passed over, and refused; under another case:
-    // refused.
-    put(&user.join("Brass.txt"), "engine fm\n");
-    let instruments = Instruments::over(&user);
-    assert_eq!(instruments.entry("Brass").unwrap().origin, Origin::BuiltIn);
-    assert_eq!(instruments.get("Brass"), instruments.as_built("Brass"));
-    let layers = Instrument::Layers(vec!["Pop".into()]);
+    // Brass's one layer louder, by its level alone: the rest its own.
+    put(
+        &user.join("Brass.txt"),
+        &format!(
+            "layer BrassPd\nengine phase\nvoice level = -1\nlayer Low\n{}",
+            patch("Low").to_text()
+        ),
+    );
+    let brass = Instruments::over(&user).get("Brass").unwrap();
+    let mut pd = (built_in("Brass").unwrap().layer("BrassPd").unwrap()).patch;
+    pd.level = -1.0;
+    assert_eq!(brass.labels(), ["BrassPd", "Low"]);
+    assert_eq!(brass.layer("BrassPd").unwrap().patch, pd);
+    assert_eq!(brass.layer("Low").unwrap().patch, patch("Low"));
+    std::fs::remove_file(user.join("Brass.txt")).unwrap();
     assert!(matches!(
-        library.save("Chime", &layers),
-        Err(LibraryError::Kind(_))
-    ));
-    assert!(matches!(
-        library.save("chime", &Instrument::Patch(built)),
+        library.save("chime", &Instrument::plain("chime", built)),
         Err(LibraryError::Taken(_))
     ));
     // A file made by hand under another case is an instrument of its own, never
@@ -123,9 +133,9 @@ fn an_edit_stands_over_the_built_in_instrument() {
     put(&user.join("pop.txt"), "engine analog\n");
     let mut library = Library::<Instrument>::open(&user);
     assert_eq!(library.items().entry("pop").unwrap().origin, Origin::Own);
-    let pop = library.items().patch("Pop").unwrap();
+    let pop = Instrument::plain("Pop", patch("Pop"));
     assert!(matches!(
-        library.save("Pop", &Instrument::Patch(pop)),
+        library.save("Pop", &pop),
         Err(LibraryError::Taken(n)) if n == "pop"
     ));
     assert_eq!(
@@ -133,47 +143,33 @@ fn an_edit_stands_over_the_built_in_instrument() {
         "engine analog\n"
     );
     library.delete("pop").unwrap();
-    // A layered one stands in the built-in one's place.
-    let brass = Instrument::Layers(vec!["BrassPd".into()]);
-    library.save("Brass", &brass).unwrap();
-    assert_eq!(library.items().get("Brass"), Some(brass));
-    assert!(!user.join("Brass.txt").exists());
 }
 
-/// The user's own instruments: kept under a name no instrument has (case aside),
-/// listed after the built-in ones in their names' order, renamed (in
-/// case alone too) and deleted; a built-in instrument is neither, and a name
-/// taken or one a file cannot have is refused.
+/// The user's own instruments: kept under a name no instrument has (case
+/// aside), listed after the built-in ones in their names' order, renamed
+/// (in case alone too: a plain one's layer then labelled by its new name)
+/// and deleted; a built-in instrument is neither, and a name taken or one a
+/// file cannot have is refused.
 #[test]
 fn the_user_s_own_instruments_are_made_renamed_and_deleted() {
     let dir = jodel_testkit::TempDir::new("instruments-own");
     let (mut library, user) = library(&dir);
-    let mut pop = library.items().patch("Pop").unwrap();
+    let mut pop = patch("Pop");
     pop.reverb = 0.7;
-    let wet = Instrument::Patch(pop);
+    let wet = Instrument::plain("wet pop", pop);
     library.save_as("wet pop", &wet).unwrap();
-    let big = Instrument::Layers(vec!["Pop".into(), "wet pop".into()]);
+    let layers = vec![layer("Pop", patch("Pop")), layer("wet pop", pop)];
+    let big = Instrument::new("Big Brass", layers).unwrap();
     library.save_as("Big Brass", &big).unwrap();
     let instruments = library.items();
     assert_eq!(instruments.get("wet pop"), Some(wet.clone()));
     assert_eq!(instruments.entry("wet pop").unwrap().origin, Origin::Own);
-    let struck = instruments.patches("Big Brass").unwrap();
-    let names: Vec<&str> = struck.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["Pop", "wet pop"]);
-    assert_eq!(struck[1].1, pop);
-    assert_eq!(instruments.patches("Chime").unwrap().len(), 1);
-    let own: Vec<(String, Kind)> = (instruments.list().into_iter())
+    assert_eq!(instruments.get("Big Brass"), Some(big));
+    let own: Vec<String> = (instruments.list().into_iter())
         .filter(|e| e.origin == Origin::Own)
-        .map(|e| (e.name, e.kind))
+        .map(|e| e.name)
         .collect();
-    assert_eq!(
-        own,
-        [
-            ("Big Brass".to_owned(), Kind::Layered),
-            ("wet pop".to_owned(), Kind::Patch)
-        ]
-    );
-    assert_eq!(instruments.list().last().unwrap().name, "wet pop");
+    assert_eq!(own, ["Big Brass", "wet pop"]);
     // Taken, case aside; not a name.
     for taken in ["Wet Pop", "chime", "big brass"] {
         assert!(
@@ -189,14 +185,8 @@ fn the_user_s_own_instruments_are_made_renamed_and_deleted() {
         library.save("WET POP", &wet),
         Err(LibraryError::Taken(_))
     ));
-    // Kept again: whole, its kind changed.
-    let other = Instrument::Layers(vec!["Pop".into()]);
-    library.save("wet pop", &other).unwrap();
-    assert_eq!(library.items().get("wet pop"), Some(other));
-    assert!(!user.join("wet pop.txt").exists());
-    library.save("wet pop", &wet).unwrap();
-    assert!(!user.join("wet pop.layers").exists());
-    // Renamed: what is done between sees both names.
+    // Renamed: what is done between sees both names; a plain one's layer
+    // follows its name.
     let mut seen = None;
     library
         .rename("wet pop", "Soggy", || {
@@ -206,7 +196,10 @@ fn the_user_s_own_instruments_are_made_renamed_and_deleted() {
         })
         .unwrap();
     assert_eq!(seen, Some((true, true)));
-    assert_eq!(library.items().get("Soggy"), Some(wet.clone()));
+    assert_eq!(
+        library.items().get("Soggy"),
+        Some(wet.clone().named("Soggy"))
+    );
     assert_eq!(library.items().entry("wet pop"), None);
     // A failure between keeps the old name.
     let failed = library.rename("Soggy", "Damp", || {
@@ -217,7 +210,7 @@ fn the_user_s_own_instruments_are_made_renamed_and_deleted() {
     library.delete("Damp").unwrap();
     // In case alone: in place.
     library.rename("Soggy", "SOGGY", || Ok(())).unwrap();
-    assert_eq!(library.items().get("SOGGY"), Some(wet.clone()));
+    assert_eq!(library.items().get("SOGGY"), Some(wet.named("SOGGY")));
     let names = crate::store::mover::names(&user);
     assert!(names.contains(&"SOGGY.txt".to_owned()), "{names:?}");
     assert!(!names.contains(&"Soggy.txt".to_owned()), "{names:?}");
@@ -255,20 +248,21 @@ fn the_user_s_own_instruments_are_made_renamed_and_deleted() {
 fn instruments_are_kept_and_found_while_the_data_folder_moves() {
     let dir = jodel_testkit::TempDir::new("instruments-moving");
     let (old, new) = (dir.join("old/instruments"), dir.join("new/instruments"));
-    let mut pop = Instruments::built_in().patch("Pop").unwrap();
+    let mut pop = patch("Pop");
     pop.level += 3.0;
+    let louder = Instrument::plain("Pop", pop);
     Library::<Instrument>::open(&old)
-        .save("Pop", &Instrument::Patch(pop))
+        .save("Pop", &louder)
         .unwrap();
     let settings = dir.join("settings");
     crate::store::mover::begin(&settings, &[(dir.join("old"), dir.join("new"))]).unwrap();
-    assert_eq!(Instruments::over(&old).patch("Pop"), Some(pop));
+    assert_eq!(Instruments::over(&old).get("Pop"), Some(louder.clone()));
     Library::<Instrument>::open(&old)
-        .save_as("Mine", &Instrument::Patch(pop))
+        .save_as("Mine", &louder.clone().named("Mine"))
         .unwrap();
     assert!(new.join("Mine.txt").exists());
     crate::store::mover::finish(&settings);
-    assert_eq!(Instruments::over(&new).patch("Pop"), Some(pop));
+    assert_eq!(Instruments::over(&new).get("Pop"), Some(louder));
     Library::<Instrument>::open(&old).revert("Pop").unwrap();
     assert_eq!(
         Instruments::over(&new).entry("Pop").unwrap().origin,
@@ -280,103 +274,113 @@ fn instruments_are_kept_and_found_while_the_data_folder_moves() {
     );
 }
 
-/// A patch reads back as it was written, over what it stands on; what it
-/// is (`#` lines) read past, and version 1's theme and atom by
-/// [`from_v1_text`] alone; a later version is not read.
+/// An instrument reads back as it was written, over what it stands on: a
+/// plain one's file its patch alone, a layered one's a section a layer;
+/// what it is (`#` lines) read past, and a layer's own lines before its
+/// patch; version 1's theme and atom by [`from_v1_text`] alone, version
+/// 2's plain file as it is; a later version is not read.
 #[test]
-fn a_patch_reads_back_as_it_was_written() {
-    let built = Instruments::built_in().patch("Glint").unwrap();
-    let mut glint = built;
+fn an_instrument_reads_back_as_it_was_written() {
+    let built = Instrument::plain("Glint", patch("Glint"));
+    let mut glint = patch("Glint");
     glint.adsr.decay = 0.4;
     glint.mono = true;
     glint.slide = 0.05;
-    let text = to_text(&glint);
-    assert_eq!(from_text(&text, Some(built)), Some(glint));
-    assert_eq!(from_v1_text(&text, Some(built)), Some(glint));
+    let plain = Instrument::plain("Glint", glint);
+    let text = plain.to_text();
+    let read = |text: &str| Instrument::from_text("Glint", text, Some(&built));
+    assert_eq!(read(&text), Some(plain.clone()));
+    assert_eq!(from_v1_text(&text, Some(patch("Glint"))), Some(glint));
     let said = text.replacen("\nengine", "\n# A glint.\nengine", 1);
-    assert_eq!(from_text(&said, Some(built)), Some(glint));
+    assert_eq!(read(&said), Some(plain.clone()));
     let v1 = text
         .replacen("\nengine", "\ntheme classic\natom Glint\nengine", 1)
-        .replace("patch 2 by", "patch 1 by");
-    assert_eq!(from_v1_text(&v1, Some(built)), Some(glint));
-    let later = text.replace("patch 2 by", "patch 9 by");
-    assert_eq!(from_text(&later, Some(built)), None);
-    assert_eq!(from_text("engine kazoo\n", None), None);
-    assert_eq!(layers_from_text("# none\n\n"), None);
-    assert_eq!(
-        layers_from_text("# two\n BrassSaw \nBrassPd\n"),
-        Some(vec!["BrassPd".into(), "BrassSaw".into()])
-    );
-}
-
-/// A layered instrument saved with copies of its layers is one write: the
-/// copies, then the layered file; a name taken, or given twice, refuses
-/// all of it, and a write that fails takes the copies written back.
-#[test]
-fn an_instrument_saved_with_copies_is_written_whole_or_not_at_all() {
-    let dir = jodel_testkit::TempDir::new("instruments-copies");
-    let (mut library, user) = library(&dir);
-    let pop = library.items().patch("Pop").unwrap();
-    let layers = Instrument::Layers(vec!["Mine Pd".into(), "Pop".into()]);
-    let copies = vec![("Mine Pd".to_owned(), Instrument::Patch(pop))];
-    let twice = vec![
-        ("Mine Pd".to_owned(), Instrument::Patch(pop)),
-        ("mine pd".to_owned(), Instrument::Patch(pop)),
-    ];
-    assert!(library.save_with_copies("Mine", &layers, &twice).is_err());
-    let taken = vec![("Chime".to_owned(), Instrument::Patch(pop))];
-    assert!(library.save_with_copies("Mine", &layers, &taken).is_err());
-    assert!(
-        library.items().entry("Mine Pd").is_none(),
-        "nothing written"
-    );
-    // The layered file cannot be written (a folder where it goes): the
-    // copy written before it is taken back.
-    std::fs::create_dir_all(user.join("Mine.layers")).unwrap();
-    assert!(library.save_with_copies("Mine", &layers, &copies).is_err());
-    assert!(library.items().entry("Mine Pd").is_none(), "taken back");
-    std::fs::remove_dir(user.join("Mine.layers")).unwrap();
-    let mut library = Library::<Instrument>::open(&user);
-    library.save_with_copies("Mine", &layers, &copies).unwrap();
-    assert_eq!(library.items().get("Mine"), Some(layers));
-    assert_eq!(library.items().patch("Mine Pd"), Some(pop));
-}
-
-/// A layered instrument of no layers is never written (its file would not
-/// read), alone or with others; a patch made layered with the patch it
-/// names is one change: its layers' file written, its patch's gone.
-#[test]
-fn a_layered_instrument_of_no_layers_is_refused_and_one_made_layered_is_one_change() {
-    let dir = jodel_testkit::TempDir::new("instruments-layers-write");
-    let (mut lib, user) = library(&dir);
-    let empty = Instrument::Layers(Vec::new());
-    assert!(matches!(
-        lib.save("Hollow", &empty),
-        Err(LibraryError::Empty(_))
-    ));
-    assert!(matches!(
-        lib.save_all("Hollow", Some(&empty), &[]),
-        Err(LibraryError::Empty(_))
-    ));
-    let chime = lib.items().get("Chime").unwrap();
-    lib.save_as("Glow", &chime).unwrap();
-    let layers = Instrument::Layers(vec!["Glow 1".into()]);
-    lib.save_all("Glow", Some(&layers), &[("Glow 1".into(), chime.clone())])
-        .unwrap();
-    assert!(user.join("Glow.layers").exists() && user.join("Glow 1.txt").exists());
-    assert!(!user.join("Glow.txt").exists());
-    assert_eq!(lib.items().get("Glow"), Some(layers));
-    // With none to name, only the items named are kept.
-    let mut louder = chime.patch().copied().unwrap();
-    louder.level += 1.0;
-    lib.save_all(
-        "Glow",
-        None,
-        &[("Glow 1".into(), Instrument::Patch(louder))],
+        .replace("patch 3 by", "patch 1 by");
+    assert_eq!(from_v1_text(&v1, Some(patch("Glint"))), Some(glint));
+    let v2 = text.replace("patch 3 by", "patch 2 by");
+    assert_eq!(read(&v2), Some(plain));
+    let later = text.replace("patch 3 by", "patch 9 by");
+    assert_eq!(read(&later), None);
+    assert_eq!(Instrument::from_text("K", "engine kazoo\n", None), None);
+    // Two layers: in their order by label whatever the file's, each
+    // section's own lines before its patch passed over (a later player's).
+    let two = Instrument::new(
+        "Duo",
+        vec![layer("Zing", glint), layer("Air", patch("Air"))],
     )
     .unwrap();
-    assert_eq!(lib.items().get("Glow 1"), Some(Instrument::Patch(louder)));
-    assert!(user.join("Glow.layers").exists());
+    assert_eq!(two.labels(), ["Air", "Zing"]);
+    let text = two.to_text();
+    assert!(text.contains("\nlayer Air\nengine ") && text.contains("\nlayer Zing\nengine "));
+    assert_eq!(Instrument::from_text("Duo", &text, None), Some(two.clone()));
+    let from = text.replace("layer Zing\n", "layer Zing\nfrom Glint\n");
+    assert_eq!(Instrument::from_text("Duo", &from, None), Some(two));
+}
+
+/// An instrument is whole or does not read: one to [`MOST_LAYERS`]
+/// layers, no two labelled alike, nothing before its first layer; one
+/// layer alone is labelled as its instrument.
+#[test]
+fn an_instrument_is_one_to_eight_layers_labelled_apart() {
+    let p = patch("Pop");
+    let many = |n: usize| {
+        (0..n)
+            .map(|k| layer(&format!("L{k}"), p))
+            .collect::<Vec<_>>()
+    };
+    assert!(Instrument::new("X", Vec::new()).is_none());
+    assert!(Instrument::new("X", many(MOST_LAYERS)).is_some());
+    assert!(Instrument::new("X", many(MOST_LAYERS + 1)).is_none());
+    assert!(Instrument::new("X", vec![layer("A", p), layer("A", p)]).is_none());
+    assert!(Instrument::new("X", vec![layer("A", p), layer("", p)]).is_none());
+    assert_eq!(
+        Instrument::new("X", vec![layer("A", p)]).unwrap().labels(),
+        ["X"]
+    );
+    // The labels sorted as names are read: `L2` before `L10`.
+    let sorted = Instrument::new("X", vec![layer("L10", p), layer("L2", p)]).unwrap();
+    assert_eq!(sorted.labels(), ["L2", "L10"]);
+    let body = p.to_text();
+    let text = |s: String| cache::PATCH.wrap(&s);
+    let read = |s: String| Instrument::from_text("X", &text(s), None);
+    assert!(
+        read(format!("layer A\n{body}layer A\n{body}")).is_none(),
+        "alike"
+    );
+    assert!(read(format!("{body}layer A\n{body}")).is_none(), "before");
+    let nine: String = (0..9).map(|k| format!("layer L{k}\n{body}")).collect();
+    assert!(read(nine).is_none(), "too many");
+    assert!(read("layer A\n".to_owned()).is_none(), "no patch");
+    // Joined: labels made clear of the others, refused past the most.
+    let (joined, given) = Instrument::joined(
+        "X",
+        vec![layer("Pop", p)],
+        vec![layer("Pop", p), layer("Air", p)],
+    )
+    .unwrap();
+    assert_eq!(given, ["Air", "Pop 2"]);
+    assert_eq!(joined.labels(), ["Air", "Pop", "Pop 2"]);
+    let why = Instrument::joined("X", many(7), many(2)).unwrap_err();
+    assert!(why.contains("9 layers"), "{why}");
+    // A copy beside its own copy: numbered from its name.
+    let (_, given) = Instrument::joined(
+        "X",
+        vec![layer("Chime", p), layer("Chime 2", p)],
+        vec![layer("Chime 2", p)],
+    )
+    .unwrap();
+    assert_eq!(given, ["Chime 3"]);
+    // One alone: labelled as its instrument.
+    let (_, given) = Instrument::joined("X", Vec::new(), vec![layer("Pop", p)]).unwrap();
+    assert_eq!(given, ["X"]);
+    // No parameter of any engine is taken for a layer's line.
+    for engine in AnyParams::ENGINES {
+        let patch = Patch::new(AnyParams::of_engine(engine).unwrap());
+        assert!(
+            patch.knobs().all(|n| !n.spec.key().starts_with(LAYER)),
+            "{engine}"
+        );
+    }
 }
 
 /// A file of an item's that is there but cannot be read (here a folder
@@ -386,22 +390,13 @@ fn a_layered_instrument_of_no_layers_is_refused_and_one_made_layered_is_one_chan
 #[test]
 fn a_file_that_cannot_be_read_refuses_the_change() {
     let dir = jodel_testkit::TempDir::new("instruments-unreadable");
-    let (mut lib, user) = library(&dir);
-    let chime = lib.items().get("Chime").unwrap();
-    lib.save_as("Foo", &chime).unwrap();
-    durable::create_dir_all(&user.join("Foo.layers")).unwrap();
-    durable::write_atomic(&user.join("Foo.layers").join("x"), b"x").unwrap();
-    let mut louder = chime.patch().copied().unwrap();
-    louder.level += 1.0;
-    assert!(matches!(
-        lib.save("Foo", &Instrument::Patch(louder)),
-        Err(LibraryError::Io(_))
-    ));
+    let user = dir.join("instruments");
+    durable::create_dir_all(&user.join("Foo.txt")).unwrap();
+    durable::write_atomic(&user.join("Foo.txt").join("x"), b"x").unwrap();
+    let mut lib = Library::<Instrument>::open(&user);
+    let foo = Instrument::plain("Foo", patch("Chime"));
+    assert!(matches!(lib.save("Foo", &foo), Err(LibraryError::Io(_))));
     assert!(lib.delete("Foo").is_err());
-    let kept = crate::instruments::from_text(
-        &std::fs::read_to_string(user.join("Foo.txt")).unwrap(),
-        None,
-    );
-    assert_eq!(kept.map(Instrument::Patch), Some(chime));
+    assert!(user.join("Foo.txt").join("x").exists());
     assert!(!user.join("change.journal").exists());
 }

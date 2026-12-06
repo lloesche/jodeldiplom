@@ -8,7 +8,7 @@
 //! whether the keys are the grid's, the song's key, the tracks muted or
 //! soloed), and for the track chosen its settings ([`Knob`]), the
 //! instruments it can be played on (a jingle inside: the jingles it may
-//! play) and the patches it plays in the theme heard through; on a track
+//! play) and the instrument it plays in the theme heard through; on a track
 //! of notes, the note under the cursor in its roll; the previews'
 //! transpose and theme. Its
 //! outline ([`SequencerView`]'s `Display`) is what the shots write.
@@ -105,9 +105,9 @@ pub struct SeqView {
     /// jingle selected: [`grid::may_play_inside`]), by name; none for any
     /// other track.
     pub inside: Vec<String>,
-    /// The patches the chosen track's instrument plays in the theme heard
-    /// through, by name (a layered one's each layer's, swaps and all).
-    pub plays: Vec<String>,
+    /// The instrument the chosen track's instrument plays in the theme
+    /// heard through (swapped, or itself), if there is one.
+    pub plays: Option<String>,
     /// The previews' own: the tracks muted and soloed, the transpose.
     pub hearing: preview::Hearing,
     /// The theme the previews are heard through.
@@ -195,9 +195,9 @@ impl SeqView {
         let catalog = &state.catalog;
         let plays = (chosen.and_then(|t| t.instrument()))
             .zip(catalog.theme(theme))
-            .map_or_else(Vec::new, |(i, theme)| {
-                crate::themes::swaps::struck(&theme.swaps, &catalog.shelf, i)
-            });
+            .map(|(i, theme)| crate::themes::swaps::resolve(&theme.swaps, &catalog.shelf, i))
+            .filter(|r| r.found)
+            .map(|r| r.value);
         Some(SeqView {
             span,
             track: tab.track,
@@ -301,8 +301,8 @@ impl fmt::Display for SeqView {
         for k in &self.knobs {
             writeln!(f, "  {} = {}", k.name(), k.text())?;
         }
-        if !self.plays.is_empty() {
-            writeln!(f, "  plays {}", self.plays.join(" + "))?;
+        if let Some(plays) = &self.plays {
+            writeln!(f, "  plays {plays}")?;
         }
         writeln!(
             f,

@@ -1,30 +1,19 @@
 //! A library's items as the window edits them ([`Book`]), by name: each
 //! item beneath the user's file (as built; none: the user's own), what is
 //! kept of it (the user's file), and what is edited and not kept yet. The
-//! instruments' patches are one ([`InstrumentBook`]: the Synth tab edits,
-//! keeps and reverts them, and the game plays each as the book has it,
-//! edits heard at once), the jingles another ([`JingleBook`]: the
-//! sequencer's; the game plays each kept or as built, a draft heard on its
-//! Play alone), the looks a third ([`LookBook`]: the Shader tab's, by id;
-//! the built-in presets beneath, the user's kept presets over them or their
-//! own, written by [`crate::store::looks`]). The instruments' layers are a
-//! fourth ([`LayerBook`]: each instrument's layers by name, none for a
-//! patch alone; the Synth tab adds, takes out, moves and swaps them). The
-//! library writes what is kept
-//! ([`crate::store::library`]) and the book is read again once it has
-//! ([`Book::reloaded`]); its revision says when anything changed. Every
-//! edit (an edit, an edit dropped, one set back as built) is noted in the
-//! history as it is made ([`crate::core::history`]): undone, the item's
-//! value is put back as its edit ([`Book::put`]).
-//!
-//! A book may hold a **draft**: an item the library does not have yet,
-//! nothing beneath it and nothing kept ([`Book::draft`]: a layer made new
-//! on the Synth tab, an instrument of the user's own once it is saved). Its
-//! making is a step of the history ([`InstrumentBook::draft`]); it belongs
-//! to the layers that name it, taken out (a step too) once none does
-//! ([`InstrumentBook::drop_drafts`]); an edit of it is never dropped
-//! (there is nothing beneath it to drop it to). It is carried over every
-//! reload, the library not having it, until an item of its name is read.
+//! instruments are one ([`InstrumentBook`]: the Synth tab edits, keeps and
+//! reverts them, their layers and their patches alike, and the game plays
+//! each as the book has it, edits heard at once), the jingles another
+//! ([`JingleBook`]: the sequencer's; the game plays each kept or as built,
+//! a draft heard on its Play alone), the looks a third ([`LookBook`]: the
+//! Shader tab's, by id; the built-in presets beneath, the user's kept
+//! presets over them or their own, written by [`crate::store::looks`]).
+//! The library writes what is kept ([`crate::store::library`]) and the
+//! book is read again once it has ([`Book::reloaded`]); its revision says
+//! when anything changed. Every edit (an edit, an edit dropped, one set
+//! back as built) is noted in the history as it is made
+//! ([`crate::core::history`]): undone, the item's value is put back as its
+//! edit ([`Book::put`]).
 
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
@@ -33,10 +22,11 @@ use std::sync::{Arc, LazyLock};
 use jodel_looks::{presets, Look};
 use jodel_synth::Patch;
 
-use super::history::{History, Recorded, Snapshot};
+use super::history::{History, Recorded};
 use crate::instruments::{Instrument, Instruments};
 use crate::jingle::{Jingle, JingleSet, Jingles};
 use crate::library::{next_revision, Collection, Item, Origin};
+use crate::sfx::conductor::Sound;
 
 /// Where an item stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,15 +72,6 @@ impl Loss {
     pub fn any(self) -> bool {
         self.unsaved || self.saved
     }
-
-    /// What this and `other` take together (a layered instrument's
-    /// layers).
-    pub fn with(self, other: Loss) -> Loss {
-        Loss {
-            unsaved: self.unsaved || other.unsaved,
-            saved: self.saved || other.saved,
-        }
-    }
 }
 
 /// An item: beneath the user's file, the user's file, the edit.
@@ -127,11 +108,6 @@ impl<V> Page<V> {
     fn stored(&self) -> Option<&V> {
         self.kept.as_ref().or(self.beneath.as_ref())
     }
-
-    /// Whether it is a draft: nothing beneath it, nothing kept.
-    fn is_draft(&self) -> bool {
-        self.beneath.is_none() && self.kept.is_none()
-    }
 }
 
 /// A library's items (each as a `V`), edited or kept, by their names.
@@ -145,17 +121,8 @@ pub struct Book<V> {
     stored_revision: u64,
 }
 
-/// The instruments' patches (a layered instrument has none of its own).
-pub type InstrumentBook = Book<Patch>;
-
-/// The instruments' layers, by their instruments' names, in order: every
-/// instrument has a page, a layered one's its layers' names. An empty list
-/// means **a patch alone** (never a layered instrument of no layers: the
-/// tab keeps one layer at least, and the library refuses to write a layered
-/// file of none, [`crate::library::Item::whole`]); a patch's page is there
-/// so that making it layered is an edit like any other.
-/// [`LayerBook::layered`] reads it so.
-pub type LayerBook = Book<Vec<String>>;
+/// The instruments, each its layers.
+pub type InstrumentBook = Book<Instrument>;
 
 /// The jingles.
 pub type JingleBook = Book<Jingle>;
@@ -164,17 +131,9 @@ pub type JingleBook = Book<Jingle>;
 /// own), the user's kept presets over them or their own.
 pub type LookBook = Book<Look>;
 
-/// The patch of an instrument, if it is one.
-fn patch_of(i: Instrument) -> Option<Patch> {
-    i.patch().copied()
-}
-
 /// The built-in instruments' book.
 static INSTRUMENTS: LazyLock<InstrumentBook> =
-    LazyLock::new(|| Book::load(&Instruments::built_in(), patch_of));
-
-/// The built-in instruments' layers.
-static LAYERS: LazyLock<LayerBook> = LazyLock::new(|| LayerBook::read(&Instruments::built_in()));
+    LazyLock::new(|| Book::load(&Instruments::built_in(), Some));
 
 /// The built-in jingles' book.
 static JINGLES: LazyLock<JingleBook> = LazyLock::new(|| Book::load(&Jingles::built_in(), Some));
@@ -206,13 +165,6 @@ impl Default for JingleBook {
     /// The built-in jingles, as built.
     fn default() -> JingleBook {
         JINGLES.renewed()
-    }
-}
-
-impl Default for LayerBook {
-    /// The built-in instruments' layers, as built.
-    fn default() -> LayerBook {
-        LAYERS.renewed()
     }
 }
 
@@ -268,21 +220,13 @@ impl<V: Clone + PartialEq> Book<V> {
     /// what this one has that is not on disk carried over, where its item
     /// is still there: each edit not kept yet, and a keep the disk does not
     /// hold (not written yet, or failed) as an edit: a keep is a keep once
-    /// it is on disk. A draft is carried over while no item of its name is
-    /// read (one read is another's: a draft saved is kept first).
+    /// it is on disk.
     pub fn carried_onto(&self, mut fresh: Book<V>) -> Book<V> {
         let pages = Arc::make_mut(&mut fresh.pages);
         for (name, was) in self.pages.iter() {
-            let draft = was.is_draft() && was.edited.is_some();
             let Some(now) = pages.get_mut(name) else {
-                if draft {
-                    pages.insert(name.clone(), was.clone());
-                }
                 continue;
             };
-            if draft && now.stored().is_some() {
-                continue;
-            }
             let carried = match (&was.edited, &was.kept) {
                 (Some(edit), _) => Some(edit.clone()),
                 (None, Some(kept)) if now.kept.as_ref() != Some(kept) => Some(kept.clone()),
@@ -385,57 +329,10 @@ impl<V: Clone + PartialEq> Book<V> {
         true
     }
 
-    /// A new item `name`, `value`, the library does not have yet: a draft
-    /// (an edit with nothing beneath it, nothing kept), recorded nowhere
-    /// (what an undo puts back: [`InstrumentBook::draft`] records it); none
-    /// made where the book has an item of that name. Whether it was made.
-    pub(crate) fn put_draft(&mut self, name: &str, value: V) -> bool {
-        if self.get(name).is_some() {
-            return false;
-        }
-        let page = Page {
-            beneath: None,
-            kept: None,
-            edited: Some(value),
-        };
-        Arc::make_mut(&mut self.pages).insert(name.to_owned(), page);
-        self.revision = next_revision();
-        true
-    }
-
-    /// Whether the item `name` is a draft ([`Book::put_draft`]).
-    pub fn is_draft(&self, name: &str) -> bool {
-        self.pages.get(name).is_some_and(Page::is_draft)
-    }
-
-    /// The draft `name` taken out of the book, recorded nowhere: its value,
-    /// if it was one (an item of the library is never taken out).
-    pub(crate) fn take_draft(&mut self, name: &str) -> Option<V> {
-        if !self.is_draft(name) {
-            return None;
-        }
-        let page = Arc::make_mut(&mut self.pages).remove(name)?;
-        self.revision = next_revision();
-        page.edited
-    }
-
-    /// The names of its drafts.
-    pub fn drafts(&self) -> Vec<String> {
-        (self.pages.iter())
-            .filter(|(_, p)| p.is_draft())
-            .map(|(n, _)| n.clone())
-            .collect()
-    }
-
     /// The item `name` kept as it is now: what to write, or where it stands
-    /// when there is nothing to (as built, or kept already). A draft stays
-    /// one until the library is read with it ([`Book::carried_onto`]): one
-    /// whose write fails is still there, not kept.
+    /// when there is nothing to (as built, or kept already).
     pub fn keep(&mut self, name: &str) -> Result<V, Status> {
         let status = self.status(name);
-        if self.is_draft(name) {
-            return self.get(name).cloned().ok_or(status);
-        }
         let edited = self.pages.get(name).and_then(|p| p.edited.clone());
         let (Some(value), Some(page)) = (edited, Arc::make_mut(&mut self.pages).get_mut(name))
         else {
@@ -472,10 +369,9 @@ impl<V: Recorded> Book<V> {
     }
 
     /// The item `name`'s edit not kept yet dropped: it is as kept, or as
-    /// built, again; whether there was one (a draft has nothing to go back
-    /// to: it stays).
+    /// built, again; whether there was one.
     pub fn discard(&mut self, history: &mut History, name: &str) -> bool {
-        if (self.pages.get(name)).is_none_or(|p| p.edited.is_none() || p.is_draft()) {
+        if (self.pages.get(name)).is_none_or(|p| p.edited.is_none()) {
             return false;
         }
         let before = self.get(name).cloned();
@@ -497,7 +393,7 @@ impl<V: Recorded> Book<V> {
         let page = self.pages.get(name)?;
         let own = page.beneath.is_none();
         let kept = page.kept.is_some();
-        if (page.edited.is_none() && (own || !kept)) || page.is_draft() {
+        if page.edited.is_none() && (own || !kept) {
             return None;
         }
         let at = Arc::make_mut(&mut self.pages).get_mut(name)?;
@@ -530,112 +426,24 @@ impl InstrumentBook {
     /// what this one has that is not on disk carried over
     /// ([`Book::carried_onto`]).
     pub fn reloaded(&self, instruments: &Instruments) -> InstrumentBook {
-        self.carried_onto(Book::load(instruments, patch_of))
+        self.carried_onto(Book::load(instruments, Some))
     }
 
-    /// The instrument `name`'s patch: edited, kept, or as built.
-    pub fn patch(&self, name: &str) -> Option<Patch> {
-        self.get(name).copied()
+    /// The patch the synth's slot of `sound` plays: the edited instrument's
+    /// layer of its label, else the stored one's (the game's stages are
+    /// made of stored labels, so a layer swapped or taken out and not saved
+    /// yet still sounds as kept).
+    pub fn sound_patch(&self, sound: &Sound) -> Option<Patch> {
+        let of = |i: &Instrument| i.layer(&sound.layer).map(|l| l.patch);
+        (self.get(&sound.instrument).and_then(of))
+            .or_else(|| self.stored(&sound.instrument).and_then(of))
     }
 
-    /// A new layer's patch `patch` made a draft named `name` (none made
-    /// where the book has that name), noted in `history`: undone, it is
-    /// gone again; whether it was made.
-    pub(crate) fn draft(&mut self, history: &mut History, name: &str, patch: Patch) -> bool {
-        let made = self.put_draft(name, patch);
-        if made {
-            history.note(
-                Snapshot::Instrument {
-                    name: name.to_owned(),
-                    patch: None,
-                },
-                Patch::snapshot(name, patch),
-            );
-        }
-        made
-    }
-
-    /// Every draft no layers name (`named` says which are) taken out,
-    /// each noted in `history`: undone, it is back. A new layer belongs to
-    /// the layers that name it, so none outlives them (nor holds its name).
-    pub(crate) fn drop_drafts(&mut self, history: &mut History, named: impl Fn(&str) -> bool) {
-        for name in self.drafts() {
-            if named(&name) {
-                continue;
-            }
-            if let Some(patch) = self.take_draft(&name) {
-                let gone = Snapshot::Instrument {
-                    name: name.clone(),
-                    patch: None,
-                };
-                history.note(Patch::snapshot(&name, patch), gone);
-            }
-        }
-    }
-
-    /// What the instrument `name` strikes, each by its instrument's name,
-    /// with its patch as the book has it: a layered one's each layer as
-    /// `layers` has them, edited or not (one that is no patch here: none);
-    /// a patch's (a draft's too) itself; none at all for one neither has.
-    pub fn struck(&self, layers: &LayerBook, name: &str) -> Vec<(String, Option<Patch>)> {
-        let names: Vec<&str> = match layers.layered(name) {
-            Some(l) => l.iter().map(String::as_str).collect(),
-            None if self.get(name).is_some() => vec![name],
-            None => Vec::new(),
-        };
-        (names.into_iter())
-            .map(|n| (n.to_owned(), self.patch(n)))
-            .collect()
-    }
-}
-
-impl LayerBook {
-    /// Every instrument of `instruments`' layers as read: a layered one's
-    /// names, a patch's none; beneath the user's file (as built), and the
-    /// user's file (a built-in patch's edit, a patch too, is none here:
-    /// its layers are as built).
-    pub fn read(instruments: &Instruments) -> LayerBook {
-        let layers = |i: Instrument| match i {
-            Instrument::Layers(names) => names,
-            Instrument::Patch(_) => Vec::new(),
-        };
-        let (mut built, mut kept) = (Vec::new(), Vec::new());
-        for entry in instruments.list() {
-            let (b, mine) = instruments.split(&entry.name);
-            let built_in = b.is_some();
-            built.extend(b.map(layers).map(|l| (entry.name.clone(), l)));
-            let mine = mine.map(layers).filter(|l| !built_in || !l.is_empty());
-            kept.extend(mine.map(|l| (entry.name, l)));
-        }
-        Book::of(built, kept)
-    }
-
-    /// The book read again from `instruments` (after the library changed),
-    /// what this one has that is not on disk carried over
-    /// ([`Book::carried_onto`]).
-    pub fn reloaded(&self, instruments: &Instruments) -> LayerBook {
-        self.carried_onto(LayerBook::read(instruments))
-    }
-
-    /// The instrument `name`'s layers as the book has them (edited, kept or
-    /// as built), if it is layered (a patch alone: none).
-    pub fn layered(&self, name: &str) -> Option<&[String]> {
-        self.get(name).filter(|l| !l.is_empty()).map(Vec::as_slice)
-    }
-
-    /// Whether any instrument's layers (as the book has them, edits too)
-    /// hold `name`.
-    pub fn names_it(&self, name: &str) -> bool {
-        (self.names()).any(|n| self.layered(n).is_some_and(|l| l.iter().any(|m| m == name)))
-    }
-
-    /// The instruments whose layers (as the book has them, edits too) hold
-    /// `name`, in their names' order.
-    pub fn users(&self, name: &str) -> Vec<String> {
-        (self.names())
-            .filter(|n| self.layered(n).is_some_and(|l| l.iter().any(|m| m == name)))
-            .map(str::to_owned)
-            .collect()
+    /// The labels of the instrument `name`'s layers as stored (kept, or as
+    /// built: what the game plays the layers of), none for one there is
+    /// none of.
+    pub fn stored_labels(&self, name: &str) -> Vec<String> {
+        self.stored(name).map_or_else(Vec::new, Instrument::labels)
     }
 }
 

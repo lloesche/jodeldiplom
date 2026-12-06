@@ -6,7 +6,7 @@ use super::*;
 /// The built-in jingles' files: each its name and its text.
 fn built_in_files() -> Vec<(String, String)> {
     (Jingle::built_in().files())
-        .map(|(name, _, bytes)| {
+        .map(|(name, bytes)| {
             let text = String::from_utf8(bytes.to_vec()).expect("text");
             (name.to_owned(), text)
         })

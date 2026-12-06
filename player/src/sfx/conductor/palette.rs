@@ -2,7 +2,7 @@
 //! one in [`Atom::ALL`]): the diploma's sheet's ([`super::sheet`]: its
 //! bells, glass, plucks and hum, its thumps and knocks, the paper's rustle
 //! and the air under it, snaps and cracks of paper, the air a stamp pushes
-//! down, a roll under a fanfare, a pop, the brass's two layers), the pen's
+//! down, a roll under a fanfare, a pop, the brass), the pen's
 //! nib ([`super::pen`]) and the announcer's voice and its consonants (a
 //! stop's burst, a hiss: [`super::call`]). Each is a built-in instrument
 //! named like it (`player/instruments/`), played as the theme in force
@@ -32,7 +32,7 @@ macro_rules! atoms {
             /// Every atom, in its order.
             pub const ALL: [Atom; [$(Atom::$name),*].len()] = [$(Atom::$name),*];
 
-            /// Its name, as written in the code (`BrassSaw`): its
+            /// Its name, as written in the code (`Brass`): its
             /// instrument's.
             pub fn name(self) -> &'static str {
                 match self {
@@ -50,8 +50,7 @@ macro_rules! atoms {
 
 atoms! {
     Pop,
-    BrassSaw,
-    BrassPd,
+    Brass,
     Singer,
     Burst,
     Hiss,
@@ -70,6 +69,3 @@ atoms! {
     Roll,
     Nib,
 }
-
-/// The brass's two layers (the diploma's sheet plays them together).
-pub(super) const BRASS: [Atom; 2] = [Atom::BrassSaw, Atom::BrassPd];
