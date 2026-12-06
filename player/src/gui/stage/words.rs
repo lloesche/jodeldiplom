@@ -415,7 +415,7 @@ impl Stage {
                 (
                     l,
                     start,
-                    self.least(word_text(song, l, w), smallest, pad, p) + gap,
+                    self.least(pill_text(song, l, w), smallest, pad, p) + gap,
                 )
             })
             .collect();
@@ -428,7 +428,7 @@ impl Stage {
         let mut pills = Vec::with_capacity(words.len());
         let mut at = HashMap::with_capacity(words.len());
         for (k, &(l, w, start, end, left)) in words.iter().enumerate() {
-            let text = word_text(song, l, w);
+            let text = pill_text(song, l, w);
             let next = words.get(k + 1).map_or(f64::INFINITY, |next| next.4);
             let room = map.span(left, next) - gap;
             let mut px = text_px;
@@ -543,7 +543,7 @@ impl Stage {
                     lean: s.lean,
                     label: Some(word.x.0 + word.text_at),
                 };
-                (make, word_text(song, word.line, word.word), word.px)
+                (make, pill_text(song, word.line, word.word), word.px)
             })
             .collect();
         let mut frame = StageFrame::default();
@@ -723,6 +723,117 @@ pub(super) fn word_text<'a>(song: &Song<'a>, l: usize, w: usize) -> &'a str {
         .map_or("", |w| w.text.as_str())
 }
 
+/// Line `l`'s word `w`'s label on its pill: [`pill_label`] of its text.
+fn pill_text<'a>(song: &Song<'a>, l: usize, w: usize) -> &'a str {
+    pill_label(word_text(song, l, w))
+}
+
+/// A word's `text` as its pill shows it: the punctuation at its start and
+/// end taken off (quotes, commas, stops, brackets, dashes and the like, in
+/// any script), everything inside kept (contractions, hyphens, dashes,
+/// letters and digits of every script). An apostrophe ending it straight
+/// after a letter stays, as it marks a letter left out ("singin'"), unless
+/// the word opened with a single quote, which it then closes ("'word'").
+/// A word of punctuation alone keeps its text, so no pill is empty.
+pub(super) fn pill_label(text: &str) -> &str {
+    let inner = text.trim_start_matches(is_punctuation);
+    let opened_single = text[..text.len() - inner.len()].contains(['\'', '\u{2018}']);
+    let core = inner.trim_end_matches(is_punctuation);
+    if core.is_empty() {
+        return text;
+    }
+    let after = &inner[core.len()..];
+    let elided = !opened_single
+        && after.starts_with(['\'', '\u{2019}'])
+        && core.chars().next_back().is_some_and(char::is_alphabetic);
+    match after.chars().next() {
+        Some(c) if elided => &inner[..core.len() + c.len_utf8()],
+        _ => core,
+    }
+}
+
+/// Whether `c` is in one of Unicode's punctuation categories (Pc, Pd, Ps,
+/// Pe, Pi, Pf, Po), for the blocks lyrics are written in: ASCII, Latin-1,
+/// Greek, Armenian, Hebrew, Arabic, Devanagari, Thai, General Punctuation,
+/// the bracket blocks, CJK, the small and the full-width forms. Symbols
+/// (`$`, `+`, `~`) and letter-like marks (the katakana long vowel `ー`)
+/// are not.
+fn is_punctuation(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_punctuation() && !"$+<=>^`|~".contains(c);
+    }
+    const RANGES: &[(u32, u32)] = &[
+        (0xA1, 0xA1),
+        (0xA7, 0xA7),
+        (0xAB, 0xAB),
+        (0xB6, 0xB7),
+        (0xBB, 0xBB),
+        (0xBF, 0xBF),
+        (0x37E, 0x37E),
+        (0x387, 0x387),
+        (0x55A, 0x55F),
+        (0x589, 0x58A),
+        (0x5BE, 0x5BE),
+        (0x5C0, 0x5C0),
+        (0x5C3, 0x5C3),
+        (0x5C6, 0x5C6),
+        (0x5F3, 0x5F4),
+        (0x60C, 0x60D),
+        (0x61B, 0x61B),
+        (0x61D, 0x61F),
+        (0x66A, 0x66D),
+        (0x6D4, 0x6D4),
+        (0x964, 0x965),
+        (0x970, 0x970),
+        (0xE4F, 0xE4F),
+        (0xE5A, 0xE5B),
+        (0x2010, 0x2027),
+        (0x2030, 0x2043),
+        (0x2045, 0x2051),
+        (0x2053, 0x205E),
+        (0x207D, 0x207E),
+        (0x208D, 0x208E),
+        (0x2308, 0x230B),
+        (0x2329, 0x232A),
+        (0x2768, 0x2775),
+        (0x27C5, 0x27C6),
+        (0x27E6, 0x27EF),
+        (0x2983, 0x2998),
+        (0x29D8, 0x29DB),
+        (0x29FC, 0x29FD),
+        (0x2CF9, 0x2CFC),
+        (0x2CFE, 0x2CFF),
+        (0x2E00, 0x2E2E),
+        (0x2E30, 0x2E4F),
+        (0x2E52, 0x2E5D),
+        (0x3001, 0x3003),
+        (0x3008, 0x3011),
+        (0x3014, 0x301F),
+        (0x3030, 0x3030),
+        (0x303D, 0x303D),
+        (0x30A0, 0x30A0),
+        (0x30FB, 0x30FB),
+        (0xFE10, 0xFE19),
+        (0xFE30, 0xFE52),
+        (0xFE54, 0xFE61),
+        (0xFE63, 0xFE63),
+        (0xFE68, 0xFE68),
+        (0xFE6A, 0xFE6B),
+        (0xFF01, 0xFF03),
+        (0xFF05, 0xFF0A),
+        (0xFF0C, 0xFF0F),
+        (0xFF1A, 0xFF1B),
+        (0xFF1F, 0xFF20),
+        (0xFF3B, 0xFF3D),
+        (0xFF3F, 0xFF3F),
+        (0xFF5B, 0xFF5B),
+        (0xFF5D, 0xFF5D),
+        (0xFF5F, 0xFF65),
+    ];
+    let c = c as u32;
+    RANGES.iter().any(|&(a, b)| (a..=b).contains(&c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Snake, Word};
@@ -820,6 +931,97 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A pill's label loses the punctuation at its word's ends, everything
+    /// inside kept, whatever the script; a word of punctuation alone keeps
+    /// its text.
+    #[test]
+    fn a_pill_s_label_drops_the_punctuation_at_its_ends() {
+        for (text, label) in [
+            ("\"word\"", "word"),
+            ("word,", "word"),
+            ("\"word,\"", "word"),
+            ("(word)", "word"),
+            ("[word]!", "word"),
+            ("«word»", "word"),
+            ("\u{201c}word\u{201d}", "word"),
+            ("\u{2018}word\u{2019}", "word"),
+            ("'word'", "word"),
+            ("word...", "word"),
+            ("word?!", "word"),
+            ("word:", "word"),
+            ("word;", "word"),
+            ("-word-", "word"),
+            ("\u{2014}word\u{2014}", "word"),
+            ("don't", "don't"),
+            ("rock'n'roll,", "rock'n'roll"),
+            ("Un-break", "Un-break"),
+            ("G-Unit.", "G-Unit"),
+            ("bub'", "bub'"),
+            ("singin\u{2019},", "singin\u{2019}"),
+            ("'cause", "cause"),
+            ("1999!", "1999"),
+            ("\u{300c}你好\u{300d}", "你好"),
+            ("\u{300e}世界\u{300f}\u{3002}", "世界"),
+            ("\u{ff08}ラーメン\u{ff09}\u{ff01}", "ラーメン"),
+            ("スーパー", "スーパー"),
+            ("Jean\u{2013}Luc,", "Jean\u{2013}Luc"),
+            ("\u{201e}Grüße\u{201c}", "Grüße"),
+            ("\u{201e}Häuser,\u{201c}", "Häuser"),
+            ("\u{2014}", "\u{2014}"),
+            ("...", "..."),
+            ("\"!\"", "\"!\""),
+            ("", ""),
+        ] {
+            assert_eq!(super::pill_label(text), label, "{text:?}");
+        }
+    }
+
+    /// A word's pill shows it without its punctuation, laid out as the
+    /// bare word would be, while the stage's lyric line keeps it.
+    #[test]
+    fn a_pill_drops_the_punctuation_its_lyric_line_keeps() {
+        let picture = |lines| KaraokePicture {
+            bar: 5.0 / 24.0,
+            reach: 0.0,
+            lines,
+            count: None,
+            cue: None,
+            controls: None,
+            next: None,
+            before: Vec::new(),
+            moved: 1.0,
+            score: None,
+            result: None,
+        };
+        let glyphs = |text: &str| {
+            let (singing, lyrics) = sung(vec![vec![(text, 1.0, 1.6)]]);
+            let lines: Vec<_> = lyrics.lines.iter().collect();
+            let shown = crate::view::karaoke::timed_lines(&lines, 1.2).unwrap_or_default();
+            let line = shown
+                .iter()
+                .find(|l| l.id == Some(0))
+                .map(|l| l.text.clone());
+            let song = Song::new(&singing, lines, Some(3.0));
+            let mut stage = Stage::default();
+            let frame = stage.frame(
+                &song,
+                &picture(shown),
+                (0.0, 0.0, 1600.0, 900.0),
+                0.5,
+                1.0 / 60.0,
+            );
+            (text_in_string(&frame), stage.layout.pills[0].long, line)
+        };
+        let (bare, bare_long, _) = glyphs("Hey");
+        let (marked, marked_long, line) = glyphs("\u{201e}Hey,\u{201c}");
+        assert!(!bare.is_empty());
+        assert!(
+            marked == bare && marked_long == bare_long,
+            "{marked:?} vs {bare:?}"
+        );
+        assert_eq!(line.as_deref(), Some("\u{201e}Hey,\u{201c}"));
     }
 
     /// A song of `lines` of words, each its text, start and end (seconds),
@@ -1005,7 +1207,7 @@ mod tests {
         let mut measure = Stage::default();
         (0..pills.len() - 1)
             .map(|k| {
-                let text = super::word_text(song, pills[k].line, pills[k].word);
+                let text = super::pill_text(song, pills[k].line, pills[k].word);
                 let least = measure.least(text, smallest, p * 0.34, p);
                 f64::from(least + p * super::GAP) / (pills[k + 1].left - pills[k].left)
             })
@@ -1043,7 +1245,7 @@ mod tests {
         for k in 0..stage.layout.pills.len() {
             let pill = &stage.layout.pills[k];
             let (time, left, long, px) = (pill.time, pill.left, pill.long, pill.px);
-            let text = super::word_text(&song, pill.line, pill.word);
+            let text = super::pill_text(&song, pill.line, pill.word);
             let least = stage.least(text, text_px, p * 0.34, p);
             let t1 = time.1.max(time.0 + f64::from(least / usual));
             assert!(
