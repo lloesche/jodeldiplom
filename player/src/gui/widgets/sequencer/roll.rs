@@ -367,7 +367,11 @@ impl Roll {
     }
 
     /// What `at` is on among `t`'s notes, if anything: a note's end first,
-    /// then a note, then a cell.
+    /// then a note, then a cell. A cell a note lies on (the few points
+    /// between its bar and the cell's edges: its rounded ends, the gap
+    /// above and below it, the room right of a short pill) is that note's
+    /// too: a press there would otherwise toggle the cell and take the note
+    /// away. The pointer's shape and the press both ask this.
     pub fn hit(&self, at: Point, t: &Notes) -> Option<Hit> {
         let notes = 0..t.notes.len();
         if let Some(k) = notes.clone().rev().find(|&k| self.end(t, k).contains(at)) {
@@ -376,10 +380,11 @@ impl Roll {
         if let Some(k) = notes.rev().find(|&k| self.note(t, k).contains(at)) {
             return Some(Hit::Note(k));
         }
-        Some(Hit::Cell {
-            tick: self.columns().at(at.x)?,
-            row: self.row_at(at.y)?,
-        })
+        let (tick, row) = (self.columns().at(at.x)?, self.row_at(at.y)?);
+        match t.at(tick - self.start, self.span.res, Some(row)).last() {
+            Some(k) => Some(Hit::Note(k)),
+            None => Some(Hit::Cell { tick, row }),
+        }
     }
 
     /// The length a note from `tick` takes with its end dragged to `x`:
@@ -491,7 +496,10 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
                 .piece(),
         );
     }
-    let over = |r: Rectangle| cursor.position().is_some_and(|p| r.contains(p));
+    // A note brightens wherever a press would take it (the hit the pointer's
+    // shape asks too).
+    let hit = cursor.position().and_then(|p| roll.hit(p, t));
+    let over = |k: usize| matches!(hit, Some(Hit::Note(j) | Hit::End(j)) if j == k);
     let focus = view.cursor(On::Roll).filter(|f| f.track == track);
     let focused = focus.and_then(|f| f.note(t, On::Roll, view.span.res));
     if let Some(f) = focus.filter(|_| view.keys && focused.is_none()) {
@@ -502,7 +510,7 @@ pub fn pieces(roll: &Roll, t: &Notes, track: usize, view: &View, cursor: Cursor)
     for (k, note) in t.notes.iter().enumerate() {
         let body = roll.note(t, k);
         let shown = Shown {
-            hovered: over(body),
+            hovered: over(k),
             focused: focused == Some(k),
             bead: false,
         };

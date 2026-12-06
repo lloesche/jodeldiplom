@@ -1842,7 +1842,8 @@ really found, as its workers tell it: never a progress they did not tell.
   level and its controls (its instrument a step either way; Rename, the
   keys writing its name; Alone; From cursor), under it its piano roll on
   the rows' columns (a note's body dragged moves it, its end makes it
-  longer or shorter; a press that does not move changes nothing), its
+  longer or shorter; a press that does not move changes nothing; a press
+  on or just beside a note never takes it away), its
   scale and "follows transpose" on a pitched track, the note's panel; off
   the grid its settings as sliders. A track added and the one chosen
   taken away are the head's. Every edit is a
@@ -1861,6 +1862,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_note_s_end_drags_on_the_finest_steps_and_back_to_a_one_shot` (`gui::widgets::sequencer`)
   - `a_note_s_body_drags_it_over_steps_and_rows` (`gui::widgets::sequencer`)
   - `a_drag_ends_as_its_roll_folds` (`gui::widgets::sequencer`)
+  - `a_press_on_or_beside_a_note_never_takes_it_away` (`gui::widgets::sequencer`)
   - `the_overview_chooses_notes_and_snaps_the_level` (`gui::widgets::sequencer`)
 - **S3.** Everything is heard where it is made, by the bench's player on
   the game's synth, as the game plays it (its landing rule, the song's

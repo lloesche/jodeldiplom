@@ -461,6 +461,114 @@ fn a_drag_ends_as_its_roll_folds() {
         .is_none());
 }
 
+/// A press anywhere on a note's bar (its outermost points, its rounded
+/// ends) or just off it (the few points to its cell's edges) never takes
+/// it away: it takes the note (its body or its end), and the pointer's
+/// shape there says what the press does. Further off, on an empty cell, a
+/// press adds a note and the note stays.
+#[test]
+fn a_press_on_or_beside_a_note_never_takes_it_away() {
+    use iced::widget::canvas::Program;
+    use iced::{mouse, Event};
+    use std::rc::Rc;
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let area = Rectangle::with_size(Size::new(900.0, 600.0));
+    // A held note, a range, a one-shot's short pill.
+    for (jingle, k) in [(moment(), 0), (moment(), 2), (shots(), 0), (shots(), 2)] {
+        let m = Rc::new(jingle);
+        let v = View {
+            selected: Some(0),
+            ..view(&m)
+        };
+        let sheet = roll::Sheet {
+            jingle: Rc::clone(&m),
+            track: 0,
+            view: v,
+            on_action: Box::new(|a: Action, _: super::By| a),
+        };
+        let t = notes(&m, 0);
+        let note = t.notes[k];
+        let body = Roll::local(area.size(), t, &v).note(t, k);
+        let (l, r) = (body.x, body.x + body.width - 0.01);
+        let (top, bottom) = (body.y, body.y + body.height - 0.01);
+        let (cx, cy) = (body.center_x(), body.center_y());
+        let on = [
+            (l, top),
+            (r, top),
+            (l, bottom),
+            (r, bottom),
+            (l, cy),
+            (r, cy),
+            (cx, top),
+            (cx, bottom),
+            (l + 1.0, cy),
+            (cx, top + 1.0),
+        ];
+        let beside = [
+            (l - 0.5, cy),
+            (r + 0.5, cy),
+            (cx, top - 0.5),
+            (cx, bottom + 0.5),
+            (l - 0.5, top - 0.5),
+            (l, bottom + 1.0),
+        ];
+        let off = [(cx, top - 40.0), (cx, bottom + 40.0)];
+        let points = on.iter().map(|&p| (p, true));
+        let points = points.chain(beside.iter().chain(&off).map(|&p| (p, false)));
+        for ((x, y), drawn) in points {
+            let at = Point::new(x, y);
+            let shape = sheet.mouse_interaction(&Held::default(), area, Cursor::Available(at));
+            let mut held = Held::default();
+            let said = sheet
+                .update(&mut held, &press, area, Cursor::Available(at))
+                .and_then(|a| a.into_inner().0);
+            let mut after = (*m).clone();
+            let edit = match &said {
+                Some(Action::Press { edit, .. }) => edit.clone(),
+                Some(Action::Edit(e)) => Some(e.clone()),
+                _ => None,
+            };
+            if let Some(e) = &edit {
+                after.apply(e).unwrap();
+            }
+            let kept = notes(&after, 0).notes.contains(&note);
+            assert!(kept, "note {k} taken away by a press at {at:?}: {said:?}");
+            // The pointer's shape and the press from one hit.
+            match shape {
+                mouse::Interaction::Grab => {
+                    assert!(matches!(held.grip(), Some(Grip::Body(_))), "{at:?}");
+                    assert!(edit.is_none(), "{at:?}");
+                }
+                mouse::Interaction::ResizingHorizontally => {
+                    assert!(matches!(held.grip(), Some(Grip::End(_))), "{at:?}");
+                    assert!(said.is_none(), "{at:?}");
+                }
+                mouse::Interaction::Pointer => {
+                    assert!(held.grip().is_none(), "{at:?}");
+                    assert!(
+                        matches!(
+                            edit,
+                            Some(Edit::Track {
+                                op: TrackOp::Toggle { .. },
+                                ..
+                            })
+                        ),
+                        "{at:?}"
+                    );
+                }
+                // Off the grid: nothing.
+                other => assert!(
+                    said.is_none() && held.grip().is_none(),
+                    "{other:?} at {at:?}"
+                ),
+            }
+            if drawn {
+                assert!(held.grip().is_some(), "a press on the bar at {at:?}");
+            }
+        }
+    }
+}
+
 /// A row: a press on a step with a note chooses it, taking nothing away;
 /// the level's LEDs set the level on its step.
 #[test]
